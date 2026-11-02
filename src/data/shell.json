@@ -1,0 +1,52 @@
+{
+  "brand": {
+    "name": "Workspace",
+    "description": "Build your app",
+    "home": "bounded-contexts"
+  },
+  "primaryNavigation": [
+    { "id": "domain", "title": "DOMAIN" },
+    { "id": "repositories", "title": "REPOSITORIES" },
+    { "id": "review", "title": "REVIEW" },
+    { "id": "index", "title": "INDEX" },
+    { "id": "prompts", "title": "PROMPTS" }
+  ],
+  "groups": [
+    {
+      "title": "Domain model",
+      "items": [
+        { "id": "bounded-contexts", "title": "Bounded contexts", "icon": "contexts" }
+      ]
+    },
+    {
+      "title": "Bounded contexts",
+      "items": [
+        { "id": "bounded-contexts/CTX-PR-REVIEW", "title": "Review & resolution process", "icon": "contexts" },
+        { "id": "dashboard", "title": "Dashboard", "icon": "dashboard" }
+      ]
+    },
+    {
+      "title": "Processes",
+      "items": [
+        { "id": "authentication-process", "title": "Authentication process", "icon": "authentication" },
+        { "id": "registration-process", "title": "Registration process", "icon": "registration" },
+        { "id": "managing-epic-workspaces", "title": "Managing Epic workspaces", "icon": "workspaces" },
+        { "id": "raising-flags-findings", "title": "Raising flags & findings", "icon": "findings" }
+      ]
+    },
+    {
+      "title": "Workspace",
+      "items": [
+        { "id": "integrations", "title": "Integrations", "icon": "integrations" },
+        { "id": "automations", "title": "Automations", "icon": "automations" }
+      ]
+    }
+  ],
+  "footer": {
+    "title": "Support",
+    "items": [
+      { "id": "help", "title": "Help Center", "icon": "help" },
+      { "id": "settings", "title": "Settings", "icon": "settings" }
+    ]
+  }
+}

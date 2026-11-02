@@ -1,0 +1,354 @@
+{
+  "concepts": [
+    {
+      "id": "CON-FINDING",
+      "contextId": "CTX-PR-REVIEW",
+      "name": "Finding",
+      "definition": "A concern with its own identity and lifecycle, created directly or from an accepted Flag. It retains its initial content revision and advances independently through a current immutable content revision.",
+      "kind": "AggregateRoot",
+      "notes": "Source: flag-finding-ddd.md, Recommended domain model and Acceptance behavior.\n\nFields\nFindingId\nowner, whose detailed shape is not specified\nOrigin: Direct or AcceptedFlag(FlagId)\nInitialContentRevisionId\nCurrentContentRevisionId\nCreatedAt and UpdatedAt\n\nResponsibilities and invariants\nDirect creation does not fabricate a Flag, raising actor, or acceptance decision.\nAn accepted Finding initially points to the exact revision pinned by the Flag decision. Acceptance acknowledges the Flag verdict, revision and one Finding identity together; an identical operation replay returns the same result.\nInitialContentRevisionId retains the accepted basis. Later edits create a new immutable revision and advance CurrentContentRevisionId; they do not overwrite accepted content.\nFlagId and FindingId are separate identities. Equal text is not proof of concern continuity.\nReporter and authored evidence belong to the shared revision. Flag history, decisions, publication state and Remark identities have separate lifecycles.\nRemark remains an independent aggregate, even if its initial creation participates in the acceptance transaction.\n\nBoundary\nFinding directly contains its identity and origin values. ConcernContentRevision and VerificationObservation are referenced artifacts, not Finding-owned child entities. Their nested value objects are shown through the shared-content path.\n\nStatus and open decisions\nThis imports a recommended design, not business approval or executable review behavior. Owner shape, resolution policy and detailed Finding lifecycle remain open. Proposed comment body and independent placement must be pinned; whether they live in the content revision or a separate AcceptanceProposalRevision remains undecided.\nThe document's companion source inspection and test counts have not been independently reproduced here.",
+      "reviewStatus": "Draft"
+    },
+    {
+      "id": "CON-FLAG",
+      "contextId": "CTX-PR-REVIEW",
+      "name": "Flag",
+      "definition": "An independently addressable concern observation with stable identity, editable Raised content and a terminal Accepted or Dismissed verdict. Acceptance preserves the Flag and links it to a distinct Finding identity.",
+      "kind": "AggregateRoot",
+      "notes": "Source: flag-finding-ddd.md, Executive decision, Recommended domain model and provenance sections.\n\nFields described by the source\nFlagId, owner, Raised/Accepted/Dismissed state, DraftContentRevisionId, RaisedAt, RaisedBy, optional supplied Reporter, optional AcceptedDecision and DismissedDecision.\nAcceptedDecision pins AcceptedContentRevisionId and FindingId with decision time and authority. Acceptance is atomic with initial Finding creation; publication remains a separate effect.\n\nScope\nThis record establishes Finding's related Flag boundary and shared content references. Detailed Flag members and executable accept/dismiss behavior are not introduced by this model definition.\n\nSource difference\ncontext-ddd.md left dismissal closure unresolved. This newer recommendation explicitly describes terminal Dismissed. The existing process scenarios retain their earlier source snapshot; neither snapshot records business approval.",
+      "reviewStatus": "Draft"
+    },
+    {
+      "id": "CON-FINDING-ID",
+      "contextId": "CTX-PR-REVIEW",
+      "name": "FindingId",
+      "definition": "The stable identity value of a Finding, independent of any originating Flag identity.",
+      "kind": "ValueObject",
+      "notes": "Source: flag-finding-ddd.md, Recommended domain model.\nWorking value-object classification for the typed identity shown by the source. A textual ID match does not establish identity continuity; the origin link does. Format and validation policy are unspecified.",
+      "reviewStatus": "Draft"
+    },
+    {
+      "id": "CON-FINDING-ORIGIN",
+      "contextId": "CTX-PR-REVIEW",
+      "name": "FindingOrigin",
+      "definition": "The creation basis of a Finding: Direct, or AcceptedFlag with the originating FlagId.",
+      "kind": "ValueObject",
+      "notes": "Source: flag-finding-ddd.md, Recommended domain model and Direct Finding creation.\nFields: discriminator Direct or AcceptedFlag; FlagId only for AcceptedFlag. Direct creation has no Flag link and no fabricated acceptance. The source calls this field Origin; FindingOrigin names its value type in this model.",
+      "reviewStatus": "Draft"
+    },
+    {
+      "id": "CON-CONTENT-REVISION",
+      "contextId": "CTX-PR-REVIEW",
+      "name": "ConcernContentRevision",
+      "definition": "A persistent identity-bearing immutable artifact containing the exact authored concern content that Flag decisions and Finding revision pointers can share.",
+      "kind": "Entity",
+      "notes": "Source: flag-finding-ddd.md, What belongs in the immutable content revision.\n\nFields\nRevisionId, RepositoryAdmissionScope, SchemaVersion, canonical metadata, exact report bytes and block metadata, Title, ShortDescription, Severity, CodeExcerpts, primary/selected source evidence, ClaimAssessment, ChainOfEvents, ReproductionReport, supplied Reporter, citations and document captures where supplied.\n\nInvariants\nUse an opaque RevisionId with a cryptographic digest over a versioned canonical envelope and exact report bytes. Preserve CRLF/UTF-8 byte fidelity, reversible blocks and null-versus-empty distinctions. Compare lengths and exact bytes before reusing a digest match.\nRevision references are repository-scoped. A digest never authorizes cross-repository or cross-tenant access; external code references require their own repository admission check.\nLifecycle status, raising/decision actors and dates, Finding current pointers, Remark IDs, publication state and operation receipts are outside the authored content revision.\nAccepted Flag and initial Finding can pin one revision without duplicating accepted bytes. Later Finding edits create a new revision.\n\nClassification and boundary\nThe source explicitly describes a persistent identity-bearing artifact, not a value object. It is modeled as an unowned Entity referenced by Finding and Flag, without inventing an aggregate or repository for each evidence child.\nThe comment proposal's body and independent placement must be pinned, but placement in this revision versus AcceptanceProposalRevision remains an open design alternative.",
+      "reviewStatus": "Draft"
+    },
+    {
+      "id": "CON-VERIFICATION-OBSERVATION",
+      "contextId": "CTX-PR-REVIEW",
+      "name": "VerificationObservation",
+      "definition": "An identified observation about one concern content revision and one pinned source state, retained independently from later verification observations.",
+      "kind": "Entity",
+      "notes": "Source: flag-finding-ddd.md, Verification should become observation-based.\nFields: Id, ConcernContentRevisionId, SourcePin, Outcome, optional RecordedAt, ReproductionDate, SuppliedAuthority, Preconditions and Scope.\nSourcePin permits repository plus commit without an invented file path. Execution observations and verification conclusions remain distinct. The verification Outcome vocabulary is not fixed by this document.\nA later observation does not rewrite accepted evidence. Current evidence may advance through a new Finding content revision while the Flag retains its original accepted basis. Attribution corrections preserve the original and record correction provenance.\nThis is referenced evidence with an explicit identity, not a Finding-owned child entity or a newly assumed aggregate root.",
+      "reviewStatus": "Draft"
+    },
+    {
+      "id": "CON-REPOSITORY-ADMISSION-SCOPE",
+      "contextId": "CTX-PR-REVIEW",
+      "name": "RepositoryAdmissionScope",
+      "definition": "The repository scope within which an immutable content revision and its source references are admitted.",
+      "kind": "ValueObject",
+      "notes": "Source: flag-finding-ddd.md, What belongs in the immutable content revision.\nThe source names this revision field and the scoped reference (RepositoryKey, RevisionId). Its detailed value contract is still draft. Content deduplication does not replace repository admission or authorize access to another tenant.",
+      "reviewStatus": "Draft"
+    },
+    {
+      "id": "CON-SEVERITY",
+      "contextId": "CTX-PR-REVIEW",
+      "name": "Severity",
+      "definition": "The severity assessment authored as part of an exact concern content revision.",
+      "kind": "ValueObject",
+      "notes": "Source: flag-finding-ddd.md, What belongs in the immutable content revision.\nExplicitly described as value-like. The source does not prescribe a severity enum or calculation policy; no levels are invented.",
+      "reviewStatus": "Draft"
+    },
+    {
+      "id": "CON-REPORTER",
+      "contextId": "CTX-PR-REVIEW",
+      "name": "Reporter",
+      "definition": "Supplied attribution representing the originator or author of the concern, shared by Flag and Finding through their content revision.",
+      "kind": "ValueObject",
+      "notes": "Source: flag-finding-ddd.md, Reporter, raising attribution, verification, and accepting authority.\nFields: DisplayName required; Initials optional; ExternalSubject optional only when genuinely supplied.\nReporter is not inferred from RaisedBy, DecidedBy, ExecutionRun.SuppliedBy, DocumentCapture.SuppliedBy, verification authority or publication actor. A supplied label is not an authenticated identity.",
+      "reviewStatus": "Draft"
+    },
+    {
+      "id": "CON-CODE-EXCERPT",
+      "contextId": "CTX-PR-REVIEW",
+      "name": "CodeExcerpt",
+      "definition": "Authored source evidence retained with the exact concern content revision and its code placement.",
+      "kind": "ValueObject",
+      "notes": "Source: flag-finding-ddd.md, What belongs in the immutable content revision.\nDraft value-like evidence composition. The detailed excerpt contract is not supplied. Source placement uses CodeReference and must satisfy repository admission; no runtime entity identity is invented.",
+      "reviewStatus": "Draft"
+    },
+    {
+      "id": "CON-CODE-REFERENCE",
+      "contextId": "CTX-PR-REVIEW",
+      "name": "CodeReference",
+      "definition": "A value identifying source code placement and its repository-qualified source state.",
+      "kind": "ValueObject",
+      "notes": "Source: flag-finding-ddd.md, What belongs in the immutable content revision and Verification should become observation-based.\nExplicitly described as value-like. LineRange describes the selected lines. The full existing code-reference contract is not included in the document. A verification SourcePin can omit CodeReference when repository and commit are sufficient.",
+      "reviewStatus": "Draft"
+    },
+    {
+      "id": "CON-LINE-RANGE",
+      "contextId": "CTX-PR-REVIEW",
+      "name": "LineRange",
+      "definition": "The selected source-line range used by a code reference.",
+      "kind": "ValueObject",
+      "notes": "Source: flag-finding-ddd.md, What belongs in the immutable content revision.\nExplicitly described as value-like. Exact endpoint fields and inclusive/exclusive conventions are not specified in this source and remain open.",
+      "reviewStatus": "Draft"
+    },
+    {
+      "id": "CON-CLAIM-ASSESSMENT",
+      "contextId": "CTX-PR-REVIEW",
+      "name": "ClaimAssessment",
+      "definition": "The authored assessment of the concern's claim, pinned within its content revision.",
+      "kind": "ValueObject",
+      "notes": "Source: flag-finding-ddd.md, What belongs in the immutable content revision.\nDraft value-like evidence composition. The source names this content field without a detailed contract or separate identity; no assessment outcomes are invented.",
+      "reviewStatus": "Draft"
+    },
+    {
+      "id": "CON-CHAIN-OF-EVENTS",
+      "contextId": "CTX-PR-REVIEW",
+      "name": "ChainOfEvents",
+      "definition": "The authored explanation of the sequence supporting a concern, preserved in the exact content revision.",
+      "kind": "ValueObject",
+      "notes": "Source: flag-finding-ddd.md, What belongs in the immutable content revision.\nDraft value-like content composition. Its detailed element schema is not supplied. It describes concern evidence, not an event-sourcing journal.",
+      "reviewStatus": "Draft"
+    },
+    {
+      "id": "CON-REPRODUCTION-REPORT",
+      "contextId": "CTX-PR-REVIEW",
+      "name": "ReproductionReport",
+      "definition": "The authored reproduction plan and retained execution evidence associated with a concern revision.",
+      "kind": "ValueObject",
+      "notes": "Source: flag-finding-ddd.md, Verification should become observation-based.\nA plan may contain method, instructions, command and environment without proving execution. Retained runs and verification conclusions are distinct.\nA null run inventory means provenance is unavailable; an initialized empty inventory means no runs are retained. Acceptance must not synthesize a reproduced result from prose.\nDraft value-like evidence composition; detailed historical report contracts are not independently available.",
+      "reviewStatus": "Draft"
+    },
+    {
+      "id": "CON-EXECUTION-RUN",
+      "contextId": "CTX-PR-REVIEW",
+      "name": "ExecutionRun",
+      "definition": "A retained execution observation carrying its supplied provenance and actual run outcome.",
+      "kind": "ValueObject",
+      "notes": "Source: flag-finding-ddd.md, provenance vocabulary and Verification should become observation-based.\nRetain SuppliedBy separately from Reporter and decision authority. Preserve reproduced, not_reproduced, inconclusive, blocked and not_run as distinct run outcomes. Preserve supplied execution outputs and null-versus-empty inventories.\nDraft value-like evidence child. The document does not provide a separate run identity or a complete field contract.",
+      "reviewStatus": "Draft"
+    },
+    {
+      "id": "CON-CITATION",
+      "contextId": "CTX-PR-REVIEW",
+      "name": "Citation",
+      "definition": "Authored documentary evidence and its captures, available before acceptance and retained in the shared concern content revision.",
+      "kind": "ValueObject",
+      "notes": "Source: flag-finding-ddd.md, Citations belong on Flag too.\nCitations and captures are common concern content for both Flag and Finding. Promotion does not initialize them to fabricated empty evidence.\nReport references must resolve inside the pinned report revision. Capture inventories preserve null versus initialized empty.\nDraft value-like evidence child; the full citation schema is not supplied.",
+      "reviewStatus": "Draft"
+    },
+    {
+      "id": "CON-DOCUMENT-CAPTURE",
+      "contextId": "CTX-PR-REVIEW",
+      "name": "DocumentCapture",
+      "definition": "A captured source passage with its supplied attribution, retained as citation evidence.",
+      "kind": "ValueObject",
+      "notes": "Source: flag-finding-ddd.md, provenance vocabulary and Citations belong on Flag too.\nSuppliedBy identifies who supplied the passage and remains distinct from Reporter, raising attribution and decision authority. Preserve supplied captures and null-versus-empty inventories. Draft value-like evidence child; detailed fields are not supplied.",
+      "reviewStatus": "Draft"
+    },
+    {
+      "id": "CON-SOURCE-PIN",
+      "contextId": "CTX-PR-REVIEW",
+      "name": "SourcePin",
+      "definition": "The exact source state assessed by a verification observation: repository, commit and optional code placement.",
+      "kind": "ValueObject",
+      "notes": "Source: flag-finding-ddd.md, Verification should become observation-based.\nFields: RepositoryKey, Commit, optional CodeReference. Repository plus commit is valid without a fabricated file path. This model uses the nested SourcePin shape explicitly shown in the recommendation.",
+      "reviewStatus": "Draft"
+    },
+    {
+      "id": "CON-REMARK",
+      "contextId": "CTX-PR-REVIEW",
+      "name": "Remark",
+      "definition": "An independent local communication aggregate that may have its initial creation included in the acceptance commit while later editing proceeds separately.",
+      "kind": "AggregateRoot",
+      "notes": "Source: flag-finding-ddd.md, Evidence status and the real consistency boundary.\nThe companion analysis reports Remark as a separate aggregate; that implementation claim is not independently reproduced here. Co-storage beside Finding does not establish child ownership. Model classification remains Draft.\nFinding references Remark identities. Publication has its own durable operation and result; provider failure does not undo local acceptance.",
+      "reviewStatus": "Draft"
+    }
+  ],
+  "relationships": [
+    {
+      "contextId": "CTX-PR-REVIEW",
+      "sourceId": "CON-FINDING",
+      "role": "FindingId",
+      "targetId": "CON-FINDING-ID",
+      "kind": "Contains"
+    },
+    {
+      "contextId": "CTX-PR-REVIEW",
+      "sourceId": "CON-FINDING",
+      "role": "Origin",
+      "targetId": "CON-FINDING-ORIGIN",
+      "kind": "Contains"
+    },
+    {
+      "contextId": "CTX-PR-REVIEW",
+      "sourceId": "CON-FINDING",
+      "role": "InitialContentRevisionId",
+      "targetId": "CON-CONTENT-REVISION",
+      "kind": "References"
+    },
+    {
+      "contextId": "CTX-PR-REVIEW",
+      "sourceId": "CON-FINDING",
+      "role": "CurrentContentRevisionId",
+      "targetId": "CON-CONTENT-REVISION",
+      "kind": "References"
+    },
+    {
+      "contextId": "CTX-PR-REVIEW",
+      "sourceId": "CON-FINDING",
+      "role": "Remarks",
+      "targetId": "CON-REMARK",
+      "kind": "References"
+    },
+    {
+      "contextId": "CTX-PR-REVIEW",
+      "sourceId": "CON-FINDING-ORIGIN",
+      "role": "AcceptedFlag",
+      "targetId": "CON-FLAG",
+      "kind": "References"
+    },
+    {
+      "contextId": "CTX-PR-REVIEW",
+      "sourceId": "CON-FLAG",
+      "role": "DraftContentRevisionId",
+      "targetId": "CON-CONTENT-REVISION",
+      "kind": "References"
+    },
+    {
+      "contextId": "CTX-PR-REVIEW",
+      "sourceId": "CON-FLAG",
+      "role": "AcceptedDecision.AcceptedContentRevisionId",
+      "targetId": "CON-CONTENT-REVISION",
+      "kind": "References"
+    },
+    {
+      "contextId": "CTX-PR-REVIEW",
+      "sourceId": "CON-CONTENT-REVISION",
+      "role": "RepositoryAdmissionScope",
+      "targetId": "CON-REPOSITORY-ADMISSION-SCOPE",
+      "kind": "Contains"
+    },
+    {
+      "contextId": "CTX-PR-REVIEW",
+      "sourceId": "CON-CONTENT-REVISION",
+      "role": "Severity",
+      "targetId": "CON-SEVERITY",
+      "kind": "Contains"
+    },
+    {
+      "contextId": "CTX-PR-REVIEW",
+      "sourceId": "CON-CONTENT-REVISION",
+      "role": "Reporter",
+      "targetId": "CON-REPORTER",
+      "kind": "Contains"
+    },
+    {
+      "contextId": "CTX-PR-REVIEW",
+      "sourceId": "CON-CONTENT-REVISION",
+      "role": "CodeExcerpts",
+      "targetId": "CON-CODE-EXCERPT",
+      "kind": "Contains"
+    },
+    {
+      "contextId": "CTX-PR-REVIEW",
+      "sourceId": "CON-CONTENT-REVISION",
+      "role": "ClaimAssessment",
+      "targetId": "CON-CLAIM-ASSESSMENT",
+      "kind": "Contains"
+    },
+    {
+      "contextId": "CTX-PR-REVIEW",
+      "sourceId": "CON-CONTENT-REVISION",
+      "role": "ChainOfEvents",
+      "targetId": "CON-CHAIN-OF-EVENTS",
+      "kind": "Contains"
+    },
+    {
+      "contextId": "CTX-PR-REVIEW",
+      "sourceId": "CON-CONTENT-REVISION",
+      "role": "ReproductionReport",
+      "targetId": "CON-REPRODUCTION-REPORT",
+      "kind": "Contains"
+    },
+    {
+      "contextId": "CTX-PR-REVIEW",
+      "sourceId": "CON-CONTENT-REVISION",
+      "role": "Citations",
+      "targetId": "CON-CITATION",
+      "kind": "Contains"
+    },
+    {
+      "contextId": "CTX-PR-REVIEW",
+      "sourceId": "CON-CODE-EXCERPT",
+      "role": "CodeReference",
+      "targetId": "CON-CODE-REFERENCE",
+      "kind": "Contains"
+    },
+    {
+      "contextId": "CTX-PR-REVIEW",
+      "sourceId": "CON-CODE-REFERENCE",
+      "role": "LineRange",
+      "targetId": "CON-LINE-RANGE",
+      "kind": "Contains"
+    },
+    {
+      "contextId": "CTX-PR-REVIEW",
+      "sourceId": "CON-REPRODUCTION-REPORT",
+      "role": "ExecutionRuns",
+      "targetId": "CON-EXECUTION-RUN",
+      "kind": "Contains"
+    },
+    {
+      "contextId": "CTX-PR-REVIEW",
+      "sourceId": "CON-REPRODUCTION-REPORT",
+      "role": "Verification",
+      "targetId": "CON-VERIFICATION-OBSERVATION",
+      "kind": "References"
+    },
+    {
+      "contextId": "CTX-PR-REVIEW",
+      "sourceId": "CON-CITATION",
+      "role": "Captures",
+      "targetId": "CON-DOCUMENT-CAPTURE",
+      "kind": "Contains"
+    },
+    {
+      "contextId": "CTX-PR-REVIEW",
+      "sourceId": "CON-VERIFICATION-OBSERVATION",
+      "role": "SourcePin",
+      "targetId": "CON-SOURCE-PIN",
+      "kind": "Contains"
+    },
+    {
+      "contextId": "CTX-PR-REVIEW",
+      "sourceId": "CON-VERIFICATION-OBSERVATION",
+      "role": "ConcernContentRevisionId",
+      "targetId": "CON-CONTENT-REVISION",
+      "kind": "References"
+    },
+    {
+      "contextId": "CTX-PR-REVIEW",
+      "sourceId": "CON-SOURCE-PIN",
+      "role": "CodeReference",
+      "targetId": "CON-CODE-REFERENCE",
+      "kind": "Contains"
+    }
+  ]
+}

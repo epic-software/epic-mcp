@@ -1,0 +1,223 @@
+{
+  "description": "Review a change, raise observations as Flags, and decide which concerns need follow-up as Findings.",
+  "contextId": "CTX-PR-REVIEW",
+  "source": "Pull Request Review and Finding Resolution, revision 0.1",
+  "sourceNote": "These working scenarios derive from the draft context. Business approval is not recorded. Detailed specifications were not supplied. Undecided outcomes remain open.",
+  "scenarios": [
+    {
+      "id": "identify-review-subject",
+      "title": "Identify the review subject",
+      "businessPurpose": "Make the change under review unambiguous so observations and later decisions concern the intended Repository and Pull Request.",
+      "startingFacts": {
+        "preconditions": [
+          "A Repository and an external Pull Request have been selected."
+        ],
+        "assumptions": [
+          "A selected Pull Request can be named without settling whether an identified revision is required."
+        ]
+      },
+      "interaction": {
+        "participant": "Review initiator",
+        "trigger": "A change is selected for code review.",
+        "informationUsed": [
+          "The selected Repository and the external Pull Request's identity.",
+          "Pull Request identity and provider state supplied by Azure DevOps."
+        ],
+        "actions": [
+          "The initiator identifies the change to review.",
+          "The initiator establishes which Repository and external Pull Request the review concerns."
+        ]
+      },
+      "successfulOutcome": [
+        "The review subject identifies its Repository and external Pull Request.",
+        "Azure DevOps remains authoritative for Pull Request identity and provider state."
+      ],
+      "alternativeOutcomes": [
+        {
+          "title": "The change is ambiguous",
+          "outcome": "An unambiguous review subject has not been established.",
+          "unresolved": "The source does not specify rejection or interruption handling."
+        }
+      ],
+      "openQuestions": [
+        {
+          "question": "Does review target the Pull Request generally or an identified revision?",
+          "blocks": "Review-subject identity, evidence applicability and change correlation."
+        },
+        {
+          "question": "Does Repository mean external code only, or also a local registration?",
+          "blocks": "Repository responsibilities and terminology."
+        }
+      ],
+      "sourceSections": "3, 5, 6 and 10"
+    },
+    {
+      "id": "raise-flag",
+      "title": "Raise a Flag",
+      "businessPurpose": "Make an observation visible for a review judgment while preserving the distinction between a possible concern and an accepted Finding.",
+      "startingFacts": {
+        "preconditions": [
+          "The review subject has been identified.",
+          "A Scan has produced an observation about that subject."
+        ],
+        "assumptions": [
+          "This scenario starts with a produced observation. Whether every Scan must produce Flags remains undecided."
+        ]
+      },
+      "interaction": {
+        "participant": "Review initiator; Scan produces the observation",
+        "trigger": "A Scan produces an observation about the review subject.",
+        "informationUsed": [
+          "The identified review subject.",
+          "The observation produced by its Scan."
+        ],
+        "actions": [
+          "The Scan emits the observation as a Flag.",
+          "The Flag is made available for a reviewer to assess."
+        ]
+      },
+      "successfulOutcome": [
+        "The Flag is available for acceptance or dismissal.",
+        "The observation has not yet been accepted into a Finding."
+      ],
+      "alternativeOutcomes": [
+        {
+          "title": "No observation is produced",
+          "outcome": "No observation is available to raise as a Flag.",
+          "unresolved": "The overall outcome of a zero-observation Scan is not specified."
+        },
+        {
+          "title": "The Scan is interrupted",
+          "outcome": "A completed Scan outcome has not been established.",
+          "unresolved": "Interruption, retry and completion rules require a business decision."
+        }
+      ],
+      "openQuestions": [
+        {
+          "question": "What do interrupted or zero-observation Scans mean to the business?",
+          "blocks": "Scan completion and alternative-outcome behavior."
+        },
+        {
+          "question": "What are the Scan execution and Flow/version rules?",
+          "blocks": "Detailed Scan design."
+        },
+        {
+          "question": "Who owns Flags, and how do they relate structurally to a Scan?",
+          "blocks": "Aggregate boundaries and ownership."
+        }
+      ],
+      "sourceSections": "2, 3, 7 and 9"
+    },
+    {
+      "id": "accept-flag",
+      "title": "Accept a Flag into a Finding",
+      "businessPurpose": "Establish which observed concern warrants durable follow-up so it can be communicated and assessed against later changes.",
+      "startingFacts": {
+        "preconditions": [
+          "A Scan-produced Flag is available for review."
+        ],
+        "assumptions": [
+          "The reviewer can make this decision. Eligibility, delegation and automation rules remain unapproved."
+        ]
+      },
+      "interaction": {
+        "participant": "Flag reviewer",
+        "trigger": "The reviewer decides the observation warrants follow-up.",
+        "informationUsed": [
+          "The Flag's observation and its review subject.",
+          "The concern assessed by the reviewer; detailed evidence requirements remain open."
+        ],
+        "actions": [
+          "The reviewer assesses the observation using the relevant review information.",
+          "The reviewer accepts the Flag as a concern warranting follow-up."
+        ]
+      },
+      "successfulOutcome": [
+        "Acceptance closes the Flag.",
+        "Acceptance results in a Finding for durable concern follow-up."
+      ],
+      "alternativeOutcomes": [
+        {
+          "title": "The reviewer chooses dismissal",
+          "outcome": "The dismissal scenario describes this alternative review judgment.",
+          "unresolved": "Dismissal's effect on Flag closure remains open."
+        },
+        {
+          "title": "Reviewers disagree",
+          "outcome": "The draft specifies no rule for deciding which judgment takes precedence.",
+          "unresolved": "Disagreement and concurrent-decision behavior require a business decision."
+        }
+      ],
+      "openQuestions": [
+        {
+          "question": "Who may accept a Flag, delegate the decision or automate it?",
+          "blocks": "Reviewer eligibility and decision authority."
+        },
+        {
+          "question": "How are repeated or conflicting review decisions handled?",
+          "blocks": "Decision consistency and concurrent review behavior."
+        },
+        {
+          "question": "What additional rules govern the stated acceptance consequence?",
+          "blocks": "Detailed acceptance behavior; the referenced business-rule specification was not supplied."
+        }
+      ],
+      "sourceSections": "2, 3, 5, 6 and 9"
+    },
+    {
+      "id": "dismiss-flag",
+      "title": "Dismiss a Flag",
+      "businessPurpose": "Distinguish an observation that is dismissed from a concern accepted for follow-up, preserving the review judgment without implying Finding resolution.",
+      "startingFacts": {
+        "preconditions": [
+          "A Scan-produced Flag is available for review."
+        ],
+        "assumptions": [
+          "The reviewer can make this decision. Eligibility and delegation rules remain unapproved."
+        ]
+      },
+      "interaction": {
+        "participant": "Flag reviewer",
+        "trigger": "The reviewer chooses dismissal rather than acceptance.",
+        "informationUsed": [
+          "The Flag's observation and its review subject.",
+          "The information the reviewer uses to assess the observation."
+        ],
+        "actions": [
+          "The reviewer assesses the observation.",
+          "The reviewer dismisses the Flag rather than accepting it."
+        ]
+      },
+      "successfulOutcome": [
+        "The review judgment is dismissal rather than acceptance into a Finding.",
+        "Dismissal is an alternative Flag-review outcome, not a failed Finding-resolution process."
+      ],
+      "alternativeOutcomes": [
+        {
+          "title": "The reviewer accepts the concern",
+          "outcome": "The acceptance scenario establishes a Finding for follow-up."
+        },
+        {
+          "title": "Reviewers disagree or review is interrupted",
+          "outcome": "No precedence or interrupted-review outcome is specified.",
+          "unresolved": "These paths need business decisions before their behavior can be defined."
+        }
+      ],
+      "openQuestions": [
+        {
+          "question": "What is the exact effect of dismissal on Flag closure?",
+          "blocks": "Flag lifecycle and dismissal behavior."
+        },
+        {
+          "question": "Who may dismiss a Flag, delegate the decision or automate it?",
+          "blocks": "Reviewer eligibility and decision authority."
+        },
+        {
+          "question": "How are disagreement and interrupted reviews handled?",
+          "blocks": "Alternative review outcomes and decision consistency."
+        }
+      ],
+      "sourceSections": "2, 5, 6 and 8"
+    }
+  ]
+}

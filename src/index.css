@@ -1,0 +1,247 @@
+@import "tailwindcss";
+@import "tw-animate-css";
+
+@custom-variant dark (&:is(.dark *));
+
+@font-face {
+    font-family: "Silkscreen";
+    font-style: normal;
+    font-weight: 400;
+    font-display: swap;
+    src: url("/fonts/silkscreen-latin-400.woff2") format("woff2");
+}
+
+:root {
+    --app-header-height: 6rem;
+    --background: #f0f4f8;
+    --foreground: #162536;
+    --card: hsl(0 0% 100%);
+    --card-foreground: #162536;
+    --muted: #eef3f8;
+    --muted-foreground: #607185;
+    --accent: #e0eaf5;
+    --accent-foreground: #16466d;
+    --primary: #0369a1;
+    --primary-foreground: #ffffff;
+    --secondary: #e8eef5;
+    --secondary-foreground: #233b53;
+    --destructive: hsl(0 72% 51%);
+    --border: #dce4ee;
+    --input: #cbd5e1;
+    --ring: #3c83b8;
+    --radius: 0.625rem;
+    --sidebar: #e2e8f0;
+    --sidebar-foreground: #34485e;
+    --sidebar-primary: #0369a1;
+    --sidebar-primary-foreground: #ffffff;
+    --sidebar-accent: #e0eaf5;
+    --sidebar-accent-foreground: #16466d;
+    --sidebar-border: #dce4ee;
+    --sidebar-ring: #3c83b8;
+    --scenario-surface: #deedff;
+    --scenario-panel: #f6faff;
+    --scenario-border: #acc9e6;
+    --scenario-foreground: #163b5a;
+    --scenario-muted: #3b5f7c;
+}
+
+.dark {
+    --background: #101a26;
+    --foreground: #f2f5fa;
+    --card: #101a26;
+    --card-foreground: #f2f5fa;
+    --muted: #182535;
+    --muted-foreground: #a1afbf;
+    --accent: #22364b;
+    --accent-foreground: #d6eaff;
+    --primary: #9fd2ff;
+    --primary-foreground: #101a26;
+    --secondary: #182535;
+    --secondary-foreground: #d6eaff;
+    --destructive: hsl(0 72% 60%);
+    --border: #26384b;
+    --input: #344e68;
+    --ring: #9fd2ff;
+    --sidebar: #080f17;
+    --sidebar-foreground: #b8c6d7;
+    --sidebar-primary: #9fd2ff;
+    --sidebar-primary-foreground: #101a26;
+    --sidebar-accent: #22364b;
+    --sidebar-accent-foreground: #d6eaff;
+    --sidebar-border: #26384b;
+    --sidebar-ring: #9fd2ff;
+    --scenario-surface: #173653;
+    --scenario-panel: #10273d;
+    --scenario-border: #41698a;
+    --scenario-foreground: #e9f4ff;
+    --scenario-muted: #c1d6ea;
+}
+
+@theme inline {
+    --font-brand: "Silkscreen", monospace;
+    --font-sans: "Inter", "Segoe UI", Arial, sans-serif;
+    --color-background: var(--background);
+    --color-foreground: var(--foreground);
+    --color-popover: var(--card);
+    --color-popover-foreground: var(--foreground);
+    --color-card: var(--card);
+    --color-card-foreground: var(--card-foreground);
+    --color-muted: var(--muted);
+    --color-muted-foreground: var(--muted-foreground);
+    --color-accent: var(--accent);
+    --color-accent-foreground: var(--accent-foreground);
+    --color-primary: var(--primary);
+    --color-primary-foreground: var(--primary-foreground);
+    --color-secondary: var(--secondary);
+    --color-secondary-foreground: var(--secondary-foreground);
+    --color-destructive: var(--destructive);
+    --color-border: var(--border);
+    --color-input: var(--input);
+    --color-ring: var(--ring);
+    --radius-sm: calc(var(--radius) - 4px);
+    --radius-md: calc(var(--radius) - 2px);
+    --radius-lg: var(--radius);
+    --radius-xl: calc(var(--radius) + 4px);
+    --color-sidebar: var(--sidebar);
+    --color-sidebar-foreground: var(--sidebar-foreground);
+    --color-sidebar-primary: var(--sidebar-primary);
+    --color-sidebar-primary-foreground: var(--sidebar-primary-foreground);
+    --color-sidebar-accent: var(--sidebar-accent);
+    --color-sidebar-accent-foreground: var(--sidebar-accent-foreground);
+    --color-sidebar-border: var(--sidebar-border);
+    --color-sidebar-ring: var(--sidebar-ring);
+    --color-scenario-surface: var(--scenario-surface);
+    --color-scenario-panel: var(--scenario-panel);
+    --color-scenario-border: var(--scenario-border);
+    --color-scenario-foreground: var(--scenario-foreground);
+    --color-scenario-muted: var(--scenario-muted);
+}
+
+@media (min-width: 640px) {
+    :root {
+        --app-header-height: 3.5rem;
+    }
+}
+
+@layer base {
+    * {
+        @apply border-border outline-ring/50;
+    }
+
+    body {
+        @apply bg-background font-sans text-foreground antialiased;
+        margin: 0;
+    }
+
+    button, a {
+        -webkit-tap-highlight-color: transparent;
+    }
+}
+
+@media (prefers-reduced-motion: reduce) {
+    *, *::before, *::after {
+        animation-duration: 0.01ms !important;
+        transition-duration: 0.01ms !important;
+    }
+}
+
+.model-workspace {
+    container-type: inline-size;
+}
+
+@container (min-width: 780px) {
+    .model-workspace-inspecting {
+        grid-template-columns: minmax(0, 1fr) 21rem;
+    }
+}
+
+.model-diagram svg {
+    max-width: none;
+}
+
+.model-diagram .node {
+    cursor: pointer;
+    outline: none;
+}
+
+.model-diagram .node rect {
+    fill: var(--card) !important;
+    stroke: var(--border) !important;
+    stroke-width: 1.5px;
+    rx: 3px;
+    ry: 3px;
+}
+
+.model-diagram .node .outer-path > path:first-child {
+    fill: var(--card) !important;
+}
+
+.model-diagram .node .outer-path > path:not(:first-child) {
+    fill: none !important;
+    stroke: var(--border) !important;
+}
+
+.model-diagram .node[data-kind="AggregateRoot"] .outer-path > path:not(:first-child) {
+    stroke: var(--primary) !important;
+    stroke-width: 2px;
+}
+
+.model-diagram .node[data-selected="true"] .outer-path > path:first-child,
+.model-diagram .node:hover .outer-path > path:first-child,
+.model-diagram .node:focus-visible .outer-path > path:first-child {
+    fill: var(--accent) !important;
+}
+
+.model-diagram .node[data-selected="true"] .outer-path > path:not(:first-child),
+.model-diagram .node:hover .outer-path > path:not(:first-child),
+.model-diagram .node:focus-visible .outer-path > path:not(:first-child) {
+    stroke: var(--ring) !important;
+    stroke-width: 2px;
+}
+
+.model-diagram .node[data-kind="AggregateRoot"] rect {
+    stroke: var(--primary) !important;
+    stroke-width: 2px;
+}
+
+.model-diagram .node[data-kind="ValueObject"] rect {
+    stroke-dasharray: 4 3;
+}
+
+.model-diagram .node[data-selected="true"] rect,
+.model-diagram .node:hover rect,
+.model-diagram .node:focus-visible rect {
+    fill: var(--accent) !important;
+    stroke: var(--ring) !important;
+    stroke-width: 3px;
+}
+
+.model-diagram text {
+    fill: var(--foreground) !important;
+    font-family: var(--font-sans) !important;
+    font-size: 13px !important;
+}
+
+.model-diagram .nodeLabel {
+    color: var(--foreground) !important;
+}
+
+.model-diagram .relation,
+.model-diagram .flowchart-link,
+.model-diagram .node line,
+.model-diagram .divider {
+    stroke: var(--muted-foreground) !important;
+}
+
+.model-diagram .divider path {
+    stroke: var(--border) !important;
+}
+
+.model-diagram .edge-pattern-dotted {
+    stroke-dasharray: 3 3;
+}
+
+.model-diagram marker path {
+    fill: var(--muted-foreground) !important;
+    stroke: var(--muted-foreground) !important;
+}

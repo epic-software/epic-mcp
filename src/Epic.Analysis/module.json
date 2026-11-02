@@ -1,0 +1,10 @@
+{
+  "id": "analysis",
+  "contractApi": 1,
+  "entryAssembly": "Epic.Analysis.dll",
+  "entryType": "Epic.Analysis.AnalysisModule",
+  "requires": [],
+  "optionalIntegrations": [
+    "findings"
+  ]
+}

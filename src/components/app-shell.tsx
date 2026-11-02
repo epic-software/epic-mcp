@@ -1,0 +1,69 @@
+import { Fragment } from "react"
+
+import { AppHeader } from "@/components/app-header"
+import { AppSidebar } from "@/components/app-sidebar"
+import { ThemeToggle } from "@/components/theme-toggle"
+import {
+  Breadcrumb,
+  BreadcrumbItem,
+  BreadcrumbLink,
+  BreadcrumbList,
+  BreadcrumbPage,
+  BreadcrumbSeparator,
+} from "@/components/ui/breadcrumb"
+import { Separator } from "@/components/ui/separator"
+import { SidebarInset, SidebarProvider, SidebarTrigger } from "@/components/ui/sidebar"
+import type { AppShellProps } from "@/viewmodels/app-shell"
+
+export function AppShell({ viewModel, page, children }: AppShellProps) {
+  const activeSection = viewModel.primaryNavigation.find((item) => item.id === page.id)?.id ?? "domain"
+  const showDomainSidebar = activeSection === "domain"
+
+  return (
+    <SidebarProvider className="pt-(--app-header-height)">
+      <a
+        href="#page-content"
+        onClick={(event) => {
+          event.preventDefault()
+          document.getElementById("page-content")?.focus()
+        }}
+        className="sr-only focus:not-sr-only focus:fixed focus:top-2 focus:left-2 focus:z-50 focus:rounded-md focus:bg-background focus:px-4 focus:py-2 focus:ring-2 focus:ring-ring"
+      >
+        Skip to content
+      </a>
+      <AppHeader viewModel={viewModel} activePage={activeSection} />
+      {showDomainSidebar && <AppSidebar viewModel={viewModel} activePage={page.id} />}
+      <SidebarInset className="min-w-0" aria-label={page.title}>
+        <header className="sticky top-(--app-header-height) z-20 flex h-14 shrink-0 items-center gap-3 border-b bg-background px-4 sm:px-6">
+          {showDomainSidebar && <><SidebarTrigger className="-ml-1" /><Separator orientation="vertical" className="h-4!" /></>}
+          <Breadcrumb className="min-w-0 flex-1">
+            <BreadcrumbList className="flex-nowrap text-sm font-medium">
+              {page.breadcrumbs.map((crumb, index) => {
+                const isLast = index === page.breadcrumbs.length - 1
+
+                return (
+                  <Fragment key={`${index}-${crumb.title}`}>
+                    {index > 0 && <BreadcrumbSeparator className="hidden sm:block" />}
+                    <BreadcrumbItem className={isLast ? "min-w-0" : "hidden shrink-0 sm:inline-flex"}>
+                      {isLast ? (
+                        <BreadcrumbPage className="truncate">{crumb.title}</BreadcrumbPage>
+                      ) : crumb.href ? (
+                        <BreadcrumbLink href={crumb.href}>{crumb.title}</BreadcrumbLink>
+                      ) : (
+                        <span>{crumb.title}</span>
+                      )}
+                    </BreadcrumbItem>
+                  </Fragment>
+                )
+              })}
+            </BreadcrumbList>
+          </Breadcrumb>
+          <ThemeToggle />
+        </header>
+        <div id="page-content" tabIndex={-1} className="flex flex-1 flex-col outline-none">
+          {children}
+        </div>
+      </SidebarInset>
+    </SidebarProvider>
+  )
+}

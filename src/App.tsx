@@ -1,0 +1,136 @@
+import { useEffect, useSyncExternalStore } from "react"
+
+import { AppShell } from "@/components/app-shell"
+import { ConceptDefinitionsProvider } from "@/components/concept-definitions"
+import { BoundedContextsPage, ContextDetailPage } from "@/components/model-pages"
+import { ConceptDetailPage } from "@/components/concept-detail-page"
+import { ReviewPage } from "@/components/review-page"
+import { ProcessScenariosPage } from "@/components/process-scenarios-page"
+import { Button } from "@/components/ui/button"
+import reviewScenarios from "@/data/code-review-scenarios.json"
+import reviewWorkflow from "@/data/review-workflow.json"
+import shell from "@/data/shell.json"
+import { useReviewFindings } from "@/hooks/use-review-findings"
+import { findingDetail, parseReviewRoute } from "@/lib/finding-navigation"
+import { useModel } from "@/hooks/use-model"
+import { conceptHref, contextHref } from "@/lib/model-navigation"
+import type {
+  NavigationItem,
+  PageViewModel,
+  ShellViewModel,
+} from "@/viewmodels/app-shell"
+
+const viewModel: ShellViewModel = shell
+const reviewProcessId = "raising-flags-findings"
+
+function subscribeToPage(onChange: () => void) {
+  window.addEventListener("hashchange", onChange)
+  return () => window.removeEventListener("hashchange", onChange)
+}
+
+function getPageId() {
+  const id = window.location.hash.slice(1)
+  return !id || id === "domain" ? viewModel.brand.home : id
+}
+
+function findPage(items: NavigationItem[], id: string, parents: string[]): PageViewModel | undefined {
+  for (const item of items) {
+    if (item.id === id) {
+      return {
+        id: item.id,
+        title: item.title,
+        breadcrumbs: [...parents, item.title].map((title) => ({ title })),
+      }
+    }
+
+    const child = item.items && findPage(item.items, id, [...parents, item.title])
+    if (child) return child
+  }
+}
+
+function resolvePage(id: string): PageViewModel {
+  const primaryPage = viewModel.primaryNavigation.find((item) => item.id === id)
+  if (primaryPage) return { id, title: primaryPage.title, breadcrumbs: [{ title: primaryPage.title }] }
+
+  for (const group of [...viewModel.groups, viewModel.footer]) {
+    const page = findPage(group.items, id, [group.title])
+    if (page) return page
+  }
+
+  return { id: "not-found", title: "Page not found", breadcrumbs: [{ title: "Page not found" }] }
+}
+
+export function App() {
+  const pageId = useSyncExternalStore(subscribeToPage, getPageId)
+  const review = useReviewFindings()
+  const isReviewPage = pageId === "review" || pageId.startsWith("review/")
+  const reviewRoute = parseReviewRoute(pageId)
+  const { model, error, retry, saveContext, saveConcept, createMember, saveRelationship, removeRelationship, saveField, removeField } = useModel()
+  const isReviewScenariosPage = pageId === reviewProcessId || pageId === `${reviewProcessId}/scenarios`
+  const isModelPage = pageId === "bounded-contexts" || pageId.startsWith("bounded-contexts/")
+  const match = /^bounded-contexts\/([^/]+)(\/concepts(?:\/([^/]+))?)?$/.exec(pageId)
+  let contextId: string | undefined
+  let conceptId: string | undefined
+  try { contextId = match ? decodeURIComponent(match[1]) : undefined; conceptId = match?.[3] ? decodeURIComponent(match[3]) : undefined } catch { contextId = undefined; conceptId = undefined }
+  const context = model?.boundedContexts.find((item) => item.id === contextId)
+  const concept = model?.concepts.find((item) => item.id === conceptId && item.contextId === contextId)
+  const showConcepts = Boolean(match?.[2])
+  let page = resolvePage(pageId)
+  const reviewProcess = resolvePage(reviewProcessId)
+  if (isReviewPage) {
+    const detail = reviewRoute?.findingId ? findingDetail(review.model, reviewRoute.findingId) : null
+    const collectionTitle = reviewRoute?.collection === "flags" ? "Flags" : reviewRoute?.collection === "archive" ? "Archive" : "Findings"
+    page = { id: "review", title: detail ? `${detail.finding.id}: ${detail.content.title}` : reviewRoute?.findingId ? "Finding not found" : reviewRoute ? collectionTitle : "Review page not found", breadcrumbs: [{ title: "REVIEW", href: "#review" }, { title: collectionTitle, href: detail ? "#review" : undefined }, ...(detail ? [{ title: detail.finding.id }] : [])] }
+  }
+  if (isReviewScenariosPage) {
+    page = {
+      ...reviewProcess,
+      title: `Scenarios: ${reviewProcess.title}`,
+      breadcrumbs: [
+        { title: "Processes" },
+        { title: reviewProcess.title, href: `#${reviewProcessId}` },
+        { title: "Scenarios" },
+      ],
+    }
+  }
+  if (context) {
+    page = {
+      id: pageId,
+      title: concept ? `${concept.name}: ${context.name}` : conceptId ? "Concept not found" : showConcepts ? `Concepts: ${context.name}` : context.name,
+      breadcrumbs: [
+        { title: "Bounded contexts", href: "#bounded-contexts" },
+        { title: context.name, href: showConcepts ? contextHref(context.id) : undefined },
+        ...(showConcepts ? [{ title: "Concepts", href: conceptId ? `${contextHref(context.id)}/concepts` : undefined }] : []),
+        ...(concept ? [{ title: concept.name, href: conceptHref(context.id, concept.id) }] : conceptId ? [{ title: "Concept not found" }] : []),
+      ],
+    }
+  } else if (isModelPage && !model) {
+    page = { id: "bounded-contexts", title: "Bounded contexts", breadcrumbs: [{ title: "Bounded contexts" }] }
+  }
+
+  useEffect(() => {
+    document.title = `${page.title} | ${viewModel.brand.name}`
+  }, [page.title])
+
+  useEffect(() => {
+    window.scrollTo({ top: 0, left: 0 })
+  }, [pageId])
+
+  return (
+    <ConceptDefinitionsProvider model={model} contextId={isReviewScenariosPage ? reviewScenarios.contextId : contextId} pageKey={pageId}>
+    <AppShell viewModel={viewModel} page={page}>
+      {isModelPage && error ? <div role="alert" className="m-auto max-w-md space-y-4 rounded-xl border p-6"><h1 className="font-semibold">Unable to load the domain model</h1><p className="text-sm text-muted-foreground">{error}</p><Button variant="outline" onClick={retry}>Try again</Button></div>
+        : isModelPage && !model ? <p role="status" className="p-4 text-sm text-muted-foreground">Loading domain model...</p>
+        : pageId === "bounded-contexts" && model ? <BoundedContextsPage model={model} onSave={saveContext} />
+        : context && concept && model ? <ConceptDetailPage key={concept.id} context={context} concept={concept} model={model} onSaveConcept={saveConcept} onCreateMember={createMember} onSaveRelationship={saveRelationship} onRemoveRelationship={removeRelationship} onSaveField={saveField} onRemoveField={removeField} />
+        : context && conceptId ? <div className="space-y-3 p-6"><h1 className="text-xl font-semibold">Concept not found</h1><a className="text-sm underline" href={`${contextHref(context.id)}/concepts`}>Back to concepts</a></div>
+        : context && model ? <ContextDetailPage key={context.id} context={context} concepts={model.concepts.filter((concept) => concept.contextId === context.id)} model={model} showConcepts={showConcepts} workflow={context.id === reviewWorkflow.contextId ? reviewWorkflow : undefined} onSaveContext={saveContext} onSaveConcept={saveConcept} onSaveField={saveField} onRemoveField={removeField} />
+        : isModelPage ? <div className="space-y-3 p-6"><h1 className="text-xl font-semibold">Bounded context not found</h1><a className="text-sm underline" href="#bounded-contexts">All bounded contexts</a></div>
+        : isReviewScenariosPage ? <ProcessScenariosPage title={reviewProcess.title} viewModel={reviewScenarios} />
+        : isReviewPage ? <ReviewPage route={reviewRoute} model={review.model} onSaveRemark={review.updateRemark} onCreateSample={review.createSample} onReset={review.reset} />
+        : viewModel.primaryNavigation.some((item) => item.id === pageId) ? <div className="mx-auto flex w-full max-w-[1600px] flex-1 flex-col gap-6 px-4 py-8 sm:px-8"><h1 className="text-2xl font-semibold tracking-tight">{page.title}</h1><div className="flex min-h-56 flex-col items-center justify-center gap-2 rounded-xl border border-dashed bg-card px-6 text-center"><h2 className="text-sm font-medium">No {page.title.toLowerCase()} content yet</h2><p className="text-sm text-muted-foreground">This page is ready for content.</p></div></div>
+        : null}
+    </AppShell>
+    </ConceptDefinitionsProvider>
+  )
+}
