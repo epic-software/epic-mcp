@@ -14,38 +14,14 @@ namespace Epic.Labs.Findings;
 /// <summary>
 /// Serializes admission with SQLite's writer lock so replay works across host processes.
 /// </summary>
-internal sealed class SqliteFindingRepository(IDbContextFactory<FindingsDbContext> factory) : IFindingRepository
+internal sealed class FindingSqlRepository(IDbContextFactory<FindingsDbContext> factory) : IFindingRepository
 {
     /// <inheritdoc/>
-    public async ValueTask InitializeAsync(CancellationToken cancellationToken)
-    {
-        await using var db = await factory.CreateDbContextAsync(cancellationToken);
-        var path = db.Database.GetDbConnection().DataSource;
-        Directory.CreateDirectory(Path.GetDirectoryName(path)!);
-        await db.Database.OpenConnectionAsync(cancellationToken);
-        await using (var command = db.Database.GetDbConnection().CreateCommand())
-        {
-            command.CommandText = "SELECT 1 FROM pragma_table_info('findings') WHERE name = 'operation_key'";
-            if (await command.ExecuteScalarAsync(cancellationToken) is not null)
-                throw new LegacyFindingsDatabaseException();
-        }
-
-        await db.Database.MigrateAsync(cancellationToken);
-        await db.Database.ExecuteSqlRawAsync("PRAGMA journal_mode=WAL;", cancellationToken);
-
-        if (string.Equals(Environment.GetEnvironmentVariable("MCP_FINDINGS_SEED_DEMO"), "true", StringComparison.OrdinalIgnoreCase))
-        {
-            var demo = new RegisterFinding("demo-finding-registration-v1", "Demo Finding", "Example of retained evidence.",
-                "demo-owner", "demo-repository", "demo-revision-001", 1, "demo", "");
-            await RegisterAsync(demo.Validate(), "demo-finding-001", DateTimeOffset.UnixEpoch, cancellationToken);
-        }
-    }
+    public ValueTask InitializeAsync(CancellationToken cancellationToken) =>
+        FindingsDatabaseMigrator.ApplyAsync(factory, cancellationToken);
 
     /// <inheritdoc/>
     public ValueTask<Finding> RegisterAsync(FindingRegistration request, CancellationToken cancellationToken) =>
-        RegisterAsync(request, Guid.NewGuid().ToString("N"), DateTimeOffset.UtcNow, cancellationToken);
-
-    private ValueTask<Finding> RegisterAsync(FindingRegistration request, string id, DateTimeOffset now, CancellationToken cancellationToken) =>
         ExecuteAsync(async db =>
         {
             var key = request.OperationKey.Value;
@@ -73,12 +49,11 @@ internal sealed class SqliteFindingRepository(IDbContextFactory<FindingsDbContex
                 if (retained.Reference != revision.Reference || !retained.HasSameContent(revision) ||
                     receipt.Finding.OwnerReference != request.Owner.Value)
                     throw new InvalidDataException("Registration receipt does not match the retained Finding.");
-                if (id == "demo-finding-001" && (receipt.FindingId != id || receipt.CommittedUtcTicks != now.UtcTicks))
-                    throw new InvalidOperationException("Demo registration conflicts with an existing Finding.");
                 return Summary(receipt.Finding, key, receipt.Finding.InitialRevision);
             }
 
-            var finding = DomainFinding.CreateDirect(new(id), request.Owner, revision, now);
+            var now = DateTimeOffset.UtcNow;
+            var finding = DomainFinding.CreateDirect(new(Guid.NewGuid().ToString("N")), request.Owner, revision, now);
             var row = await AddFindingAsync(db, finding, cancellationToken);
             db.Add(new RegistrationReceiptRow
             {
@@ -112,7 +87,8 @@ internal sealed class SqliteFindingRepository(IDbContextFactory<FindingsDbContex
         {
             Detail = new(finding.Owner.Value, row.OriginKind, finding.Origin.FlagId?.Value, finding.UpdatedAt,
                 Detail(finding.InitialContentRevision), Detail(finding.CurrentContentRevision),
-                finding.RemarkIds.Select(x => x.Value).ToArray())
+                finding.Notes.Select(note => new NoteDetail(note.Id.Value, note.Body, note.CreatedAt, note.UpdatedAt,
+                    note.Placement is { } placement ? CodeLocationPayload.FromDomain(placement) : null)).ToArray())
         };
     }, cancellationToken);
 
@@ -156,7 +132,7 @@ internal sealed class SqliteFindingRepository(IDbContextFactory<FindingsDbContex
     }, cancellationToken);
 
     private static IQueryable<FindingRow> WithDetails(FindingsDbContext db) => db.Set<FindingRow>()
-        .Include(x => x.Receipt).Include(x => x.InitialRevision).Include(x => x.CurrentRevision).Include(x => x.RemarkLinks);
+        .Include(x => x.Receipt).Include(x => x.InitialRevision).Include(x => x.CurrentRevision).Include(x => x.Notes);
 
     /// <summary>
     /// Stages the complete Finding state for the caller's unit of work.
@@ -184,13 +160,19 @@ internal sealed class SqliteFindingRepository(IDbContextFactory<FindingsDbContex
             CreatedOffsetMinutes = (short)finding.CreatedAt.Offset.TotalMinutes,
             UpdatedOffsetMinutes = (short)finding.UpdatedAt.Offset.TotalMinutes
         };
-        for (var ordinal = 0; ordinal < finding.RemarkIds.Count; ordinal++)
+        for (var ordinal = 0; ordinal < finding.Notes.Count; ordinal++)
         {
-            row.RemarkLinks.Add(new RemarkLinkRow
+            var note = finding.Notes[ordinal];
+            row.Notes.Add(new NoteRow
             {
                 FindingId = row.FindingId,
                 Ordinal = ordinal,
-                RemarkId = finding.RemarkIds[ordinal].Value
+                NoteId = note.Id.Value,
+                Body = note.Body,
+                CreatedAt = note.CreatedAt,
+                UpdatedAt = note.UpdatedAt,
+                PlacementJson = note.Placement is { } placement
+                    ? JsonSerializer.Serialize(CodeLocationPayload.FromDomain(placement), ModuleContract.Json) : null
             });
         }
 
@@ -253,7 +235,15 @@ internal sealed class SqliteFindingRepository(IDbContextFactory<FindingsDbContex
         },
         ReadRevision(row.InitialRevision), ReadRevision(row.CurrentRevision), At(row.CreatedUtcTicks, row.CreatedOffsetMinutes),
         At(row.UpdatedUtcTicks, row.UpdatedOffsetMinutes),
-        row.RemarkLinks.OrderBy(x => x.Ordinal).Select(x => new RemarkId(x.RemarkId)).ToArray());
+        row.Notes.OrderBy(x => x.Ordinal).Select(ReadNote).ToArray());
+
+    private static Note ReadNote(NoteRow row)
+    {
+        var placement = row.PlacementJson is null ? null :
+            (JsonSerializer.Deserialize<CodeLocationPayload>(row.PlacementJson, ModuleContract.Json)
+                ?? throw new InvalidDataException("Stored Note placement is invalid.")).ToDomain();
+        return DomainFinding.RestoreNote(new(row.FindingId), new(row.NoteId), row.Body, row.CreatedAt, row.UpdatedAt, placement);
+    }
 
     private static RevisionDetail Detail(ConcernContentRevision revision) => new(revision.Reference.Scope.RepositoryKey.Value,
         revision.Reference.RevisionId.Value, revision.SchemaVersion, revision.Digest, revision.Content.Title,
@@ -286,9 +276,3 @@ internal sealed class SqliteFindingRepository(IDbContextFactory<FindingsDbContex
         }
     }
 }
-
-/// <summary>
-/// Provides a path-free recovery diagnostic for the original schema.
-/// </summary>
-internal sealed class LegacyFindingsDatabaseException() : InvalidOperationException(
-    "Legacy Findings database requires explicit migration or a new database. Set MCP_FINDINGS_DATABASE to a new path.");

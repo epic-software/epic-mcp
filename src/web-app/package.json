@@ -5,6 +5,7 @@
   "type": "module",
   "scripts": {
     "start": "node server/start.ts",
+    "db:findings": "dotnet run --project ../Epic.Findings.Db --",
     "test": "node --test server/*.test.ts",
     "dev": "vite --host 127.0.0.1",
     "build": "tsc --noEmit && vite build",

@@ -56,10 +56,10 @@ public sealed class AdapterTests
         var path = Path.Combine(directory.Path, "findings.db");
         var request = new RegisterFinding("operation-29", "Title 31", "Description 43", "owner-17", "repo-19", "revision-23", 1, "major", "YQ0K");
         Finding committed;
-        var initial = new SqliteFindingRepository(new TestContextFactory(path));
+        var initial = new FindingSqlRepository(new TestContextFactory(path));
         await initial.InitializeAsync(CancellationToken.None);
         committed = await new FindingService(initial).RegisterAsync(request, CancellationToken.None);
-        var subject = new SqliteFindingRepository(new TestContextFactory(path));
+        var subject = new FindingSqlRepository(new TestContextFactory(path));
 
         var result = await new FindingService(subject).RegisterAsync(request, CancellationToken.None);
 
@@ -73,7 +73,7 @@ public sealed class AdapterTests
     public async Task RegisterAsync_ReusedKeyWithDifferentPayload_RejectsConflict()
     {
         using var directory = new TemporaryDirectory();
-        var subject = new SqliteFindingRepository(new TestContextFactory(Path.Combine(directory.Path, "findings.db")));
+        var subject = new FindingSqlRepository(new TestContextFactory(Path.Combine(directory.Path, "findings.db")));
         await subject.InitializeAsync(CancellationToken.None);
         await new FindingService(subject).RegisterAsync(new("operation-29", "Title 31", "Description 43", "owner-17", "repo-19", "revision-23", 1, "major", "YQ0K"), CancellationToken.None);
 
@@ -87,7 +87,7 @@ public sealed class AdapterTests
     public async Task GetAsync_StoredFinding_MapsAllFieldsWithoutSwapping()
     {
         using var directory = new TemporaryDirectory();
-        var subject = new SqliteFindingRepository(new TestContextFactory(Path.Combine(directory.Path, "findings.db")));
+        var subject = new FindingSqlRepository(new TestContextFactory(Path.Combine(directory.Path, "findings.db")));
         await subject.InitializeAsync(CancellationToken.None);
         var expected = await new FindingService(subject).RegisterAsync(new("operation-29", "Title 31", "Description 43", "owner-17", "repo-19", "revision-23", 1, "major", "YQ0K"), CancellationToken.None);
 
@@ -108,7 +108,7 @@ public sealed class AdapterTests
     public async Task QueryAsync_MatchingDescription_ReturnsOnlyMatchingFinding()
     {
         using var directory = new TemporaryDirectory();
-        var subject = new SqliteFindingRepository(new TestContextFactory(Path.Combine(directory.Path, "findings.db")));
+        var subject = new FindingSqlRepository(new TestContextFactory(Path.Combine(directory.Path, "findings.db")));
         await subject.InitializeAsync(CancellationToken.None);
         var expected = await new FindingService(subject).RegisterAsync(new("key-17", "Title 29", "Needle 31", "owner-17", "repo-19", "revision-23", 1, "major", ""), CancellationToken.None);
         await new FindingService(subject).RegisterAsync(new("key-43", "Different 47", "Excluded 53", "owner-17", "repo-19", "revision-24", 1, "major", ""), CancellationToken.None);
@@ -122,7 +122,7 @@ public sealed class AdapterTests
     public async Task RegisterAsync_ConcurrentSameOperation_CommitsOneIdentity()
     {
         using var directory = new TemporaryDirectory();
-        var subject = new SqliteFindingRepository(new TestContextFactory(Path.Combine(directory.Path, "findings.db")));
+        var subject = new FindingSqlRepository(new TestContextFactory(Path.Combine(directory.Path, "findings.db")));
         await subject.InitializeAsync(CancellationToken.None);
         var request = new RegisterFinding("operation-29", "Title 31", "Description 43", "owner-17", "repo-19", "revision-23", 1, "major", "YQ0K");
 
@@ -144,7 +144,7 @@ public sealed class AdapterTests
     {
         using var directory = new TemporaryDirectory();
         var path = Path.Combine(directory.Path, "findings.db");
-        var subject = new SqliteFindingRepository(new TestContextFactory(path));
+        var subject = new FindingSqlRepository(new TestContextFactory(path));
         await subject.InitializeAsync(CancellationToken.None);
         using var locked = new FileStream(path, FileMode.Open, FileAccess.ReadWrite, FileShare.None);
 

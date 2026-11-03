@@ -13,7 +13,13 @@ public sealed record Finding(string Id, string? OperationKey, string Title, stri
 /// Exposes the validated state and both pinned artifacts.
 /// </summary>
 public sealed record FindingDetail(string OwnerReference, string Origin, string? SourceFlagId,
-    DateTimeOffset UpdatedAt, RevisionDetail InitialRevision, RevisionDetail CurrentRevision, string[] RemarkIds);
+    DateTimeOffset UpdatedAt, RevisionDetail InitialRevision, RevisionDetail CurrentRevision, NoteDetail[] Notes);
+
+/// <summary>
+/// Returns an annotation owned by the containing Finding.
+/// </summary>
+public sealed record NoteDetail(string Id, string Body, DateTimeOffset CreatedAt, DateTimeOffset UpdatedAt,
+    CodeLocationPayload? Placement);
 
 /// <summary>
 /// Returns the scoped artifact identity with the authored evidence and exact report bytes.

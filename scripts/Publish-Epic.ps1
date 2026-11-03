@@ -23,6 +23,10 @@ if ($Runtime) { $common += @('-r', $Runtime) }
 if ($SelfContained -and -not $Runtime) { throw 'Self-contained publish requires -Runtime.' }
 & $Dotnet publish (Join-Path $repository 'src/Epic.Mcp.Host/Epic.Mcp.Host.csproj') @common -o $destination
 if ($LASTEXITCODE) { throw 'Host publish failed.' }
+if (-not $FixtureModules) {
+  & $Dotnet publish (Join-Path $repository 'src/Epic.Findings.Db/Epic.Findings.Db.csproj') @common -o (Join-Path $destination 'tools/findings-db')
+  if ($LASTEXITCODE) { throw 'Findings database tool publish failed.' }
+}
 $packages = @(
   @{ Id = 'analysis'; Project = 'Epic.Analysis' },
   @{ Id = 'findings'; Project = 'Epic.Labs.Findings' },

@@ -1,3 +1,4 @@
+using Epic.Domain.Reviews.Code;
 using Epic.Domain.Reviews.Flag;
 
 namespace Epic.Domain.Reviews;
@@ -57,15 +58,15 @@ public sealed class Finding
     public DateTimeOffset UpdatedAt { get; }
 
     /// <summary>
-    /// References independent communication roots without owning their editing lifecycle.
+    /// Owns local annotations in insertion order.
     /// </summary>
-    public EvidenceList<RemarkId> RemarkIds { get; }
+    public EvidenceList<Note> Notes { get; }
 
     private Finding(FindingId id, OwnerReference owner, FindingOrigin origin, ConcernContentRevision initial,
-        ConcernContentRevision current, DateTimeOffset createdAt, DateTimeOffset updatedAt, EvidenceList<RemarkId> remarkIds)
+        ConcernContentRevision current, DateTimeOffset createdAt, DateTimeOffset updatedAt, EvidenceList<Note> notes)
     {
         Id = id; Owner = owner; Origin = origin; InitialContentRevision = initial; CurrentContentRevision = current;
-        CreatedAt = createdAt; UpdatedAt = updatedAt; RemarkIds = remarkIds;
+        CreatedAt = createdAt; UpdatedAt = updatedAt; Notes = notes;
     }
 
     /// <summary>
@@ -98,22 +99,24 @@ public sealed class Finding
     /// </summary>
     public static Finding Rehydrate(FindingId id, OwnerReference owner, FlagId? sourceFlagId,
         ConcernContentRevision initial, ConcernContentRevision current, DateTimeOffset createdAt,
-        DateTimeOffset updatedAt, IReadOnlyList<RemarkId> remarkIds)
+        DateTimeOffset updatedAt, IReadOnlyList<Note> notes)
     {
         ArgumentNullException.ThrowIfNull(id);
         ArgumentNullException.ThrowIfNull(owner);
         ArgumentNullException.ThrowIfNull(initial);
         ArgumentNullException.ThrowIfNull(current);
-        ArgumentNullException.ThrowIfNull(remarkIds);
+        ArgumentNullException.ThrowIfNull(notes);
         DomainGuard.SameRepository(initial.Reference.Scope, current.Reference.Scope);
         DomainGuard.Chronology(updatedAt, createdAt, nameof(updatedAt));
         if (initial.Reference == current.Reference && !initial.HasSameContent(current))
             throw new ArgumentException("A revision identity cannot refer to different evidence.", nameof(current));
-        var links = new EvidenceList<RemarkId>(remarkIds);
-        if (links.Distinct().Count() != links.Count)
-            throw new ArgumentException("A Finding cannot link the same Remark twice.", nameof(remarkIds));
+        var retained = new EvidenceList<Note>(notes);
+        if (retained.Any(note => note.FindingId != id || note.CreatedAt < createdAt || note.UpdatedAt > updatedAt))
+            throw new ArgumentException("A Note must belong to the Finding and fit its lifetime.", nameof(notes));
+        if (retained.Select(note => note.Id).Distinct().Count() != retained.Count)
+            throw new ArgumentException("Note identities must be unique within the Finding.", nameof(notes));
         var origin = sourceFlagId is null ? FindingOrigin.Direct : FindingOrigin.FromAcceptedFlag(sourceFlagId);
-        return new(id, owner, origin, initial, current, createdAt, updatedAt, links);
+        return new(id, owner, origin, initial, current, createdAt, updatedAt, retained);
     }
 
     private static Finding Create(FindingId id, OwnerReference owner, FindingOrigin origin, ConcernContentRevision content, DateTimeOffset createdAt)
@@ -145,23 +148,66 @@ public sealed class Finding
         }
         if (content.Reference == InitialContentRevision.Reference)
             throw new ArgumentException("A later edit requires a new revision identity.", nameof(content));
-        return new(Id, Owner, Origin, InitialContentRevision, content, CreatedAt, updatedAt, RemarkIds);
+        return new(Id, Owner, Origin, InitialContentRevision, content, CreatedAt, updatedAt, Notes);
     }
 
     /// <summary>
-    /// Links independent communication without incorporating its private state.
+    /// Restores a persisted annotation for validation when rehydrating its Finding.
     /// </summary>
-    /// <param name="remark">Communication that names this Finding.</param>
-    /// <param name="updatedAt">Transition time, no earlier than UpdatedAt.</param>
-    /// <returns>Replacement state, or this instance when already linked.</returns>
-    /// <exception cref="ArgumentException">The Remark is null or belongs to another Finding.</exception>
-    /// <exception cref="ArgumentOutOfRangeException">Time precedes the previous transition.</exception>
-    public Finding LinkRemark(Remark remark, DateTimeOffset updatedAt)
+    public static Note RestoreNote(FindingId findingId, NoteId id, string body, DateTimeOffset createdAt,
+        DateTimeOffset updatedAt, CodeReference? placement) =>
+        new(id, findingId, body, createdAt, updatedAt, placement);
+
+    /// <summary>
+    /// Adds an annotation with an identity unique within this Finding.
+    /// </summary>
+    /// <exception cref="ArgumentException">The note identity is already in use or the body is invalid.</exception>
+    /// <exception cref="ArgumentOutOfRangeException">The change precedes the last Finding transition.</exception>
+    public Finding AddNote(NoteId id, string body, DateTimeOffset at, CodeReference? placement = null)
     {
-        ArgumentNullException.ThrowIfNull(remark);
-        DomainGuard.Chronology(updatedAt, UpdatedAt, nameof(updatedAt));
-        if (remark.FindingId != Id) throw new ArgumentException("The Remark belongs to another Finding.", nameof(remark));
-        if (RemarkIds.Contains(remark.Id)) return this;
-        return new(Id, Owner, Origin, InitialContentRevision, CurrentContentRevision, CreatedAt, updatedAt, new(RemarkIds.Append(remark.Id)));
+        DomainGuard.Chronology(at, UpdatedAt, nameof(at));
+        if (Notes.Any(note => note.Id == id))
+            throw new ArgumentException("A Note already uses this identity.", nameof(id));
+        return WithNotes(Notes.Append(new Note(id, Id, body, at, placement)), at);
     }
+
+    /// <summary>
+    /// Edits a Note body while preserving its source placement.
+    /// </summary>
+    public Finding EditNote(NoteId id, string body, DateTimeOffset at)
+    {
+        var note = GetNote(id);
+        return EditNote(id, body, at, note.Placement);
+    }
+
+    /// <summary>
+    /// Edits a Note body and replaces its placement. Null clears the placement.
+    /// </summary>
+    public Finding EditNote(NoteId id, string body, DateTimeOffset at, CodeReference? placement)
+    {
+        DomainGuard.Chronology(at, UpdatedAt, nameof(at));
+        var note = GetNote(id);
+        var edited = note.Revise(body, at, placement);
+        return WithNotes(Notes.Select(item => item.Id == id ? edited : item), at);
+    }
+
+    /// <summary>
+    /// Removes an annotation from its owner.
+    /// </summary>
+    public Finding RemoveNote(NoteId id, DateTimeOffset at)
+    {
+        DomainGuard.Chronology(at, UpdatedAt, nameof(at));
+        _ = GetNote(id);
+        return WithNotes(Notes.Where(note => note.Id != id), at);
+    }
+
+    private Note GetNote(NoteId id)
+    {
+        ArgumentNullException.ThrowIfNull(id);
+        return Notes.FirstOrDefault(note => note.Id == id)
+            ?? throw new ArgumentException("The Finding does not own this Note.", nameof(id));
+    }
+
+    private Finding WithNotes(IEnumerable<Note> notes, DateTimeOffset at) =>
+        new(Id, Owner, Origin, InitialContentRevision, CurrentContentRevision, CreatedAt, at, new(notes));
 }

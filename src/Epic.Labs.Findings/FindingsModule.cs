@@ -25,7 +25,7 @@ public sealed class FindingsModule : IMcpModule
         new("findings.register", "findings_register"), new("findings.read", "findings_get"), new("findings.query", "findings_query")];
     /// <inheritdoc/>
     public void ConfigureServices(IServiceCollection services) =>
-        ConfigureServices(services, FindingsDatabase.ResolvePath(Environment.GetEnvironmentVariable("MCP_FINDINGS_DATABASE")));
+        ConfigureServices(services, FindingsDatabase.ResolvePath(Environment.GetEnvironmentVariable("EPIC_DATABASE")));
 
     /// <summary>
     /// Binds one explicit database path to the module's short-lived contexts.
@@ -33,7 +33,7 @@ public sealed class FindingsModule : IMcpModule
     internal static void ConfigureServices(IServiceCollection services, string databasePath)
     {
         services.AddDbContextFactory<FindingsDbContext>(options => options.UseSqlite(FindingsDatabase.ConnectionString(databasePath)));
-        services.AddSingleton<IFindingRepository, SqliteFindingRepository>();
+        services.AddSingleton<IFindingRepository, FindingSqlRepository>();
         services.AddSingleton<FindingService>();
         services.AddSingleton<IModuleActions, FindingActions>();
     }

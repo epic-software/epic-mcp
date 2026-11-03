@@ -17,6 +17,23 @@ public sealed class FindingsPersistenceTests
         "repo", "r1", 1, "major", "YQ0K");
     private static readonly DateTimeOffset Later = new(2099, 1, 1, 9, 30, 0, TimeSpan.FromHours(5.5));
 
+    [Fact, Trait("Requirement", "finding-generated-schema")]
+    public async Task GenerateDatabase_MatchesTheFindingModelAndLeavesTheTablesEmpty()
+    {
+        using var directory = new TemporaryDirectory();
+        await using var db = Context(directory);
+        Assert.False(db.Database.HasPendingModelChanges());
+
+        await FindingsDatabaseMigrator.ApplyAsync(db.Database.GetDbConnection().DataSource, Token);
+
+        Assert.Empty(await db.Database.GetPendingMigrationsAsync(Token));
+        Assert.Empty(await db.Set<FindingRow>().ToListAsync(Token));
+        Assert.Empty(await db.Set<NoteRow>().ToListAsync(Token));
+        Assert.Empty(await db.Set<RevisionRow>().ToListAsync(Token));
+        Assert.Empty(await db.Set<RegistrationReceiptRow>().ToListAsync(Token));
+    }
+
+
     [Fact, Trait("Requirement", "finding-revision-integrity")]
     public async Task RegisterAsync_ReusedArtifactIdentity_RejectsChangesAndKeepsOriginalBytes()
     {
@@ -151,11 +168,11 @@ public sealed class FindingsPersistenceTests
         var finding = flag.Accept(new("accepted-finding"), new("accept"), "decider", Later).InitialFinding
             .Revise(current, Later.AddMinutes(1));
         finding = finding
-            .LinkRemark(new(new("second"), finding.Id, "body", Later), Later.AddMinutes(2))
-            .LinkRemark(new(new("first"), finding.Id, "body", Later), Later.AddMinutes(3));
+            .AddNote(new("second"), "First note body", Later.AddMinutes(2))
+            .AddNote(new("first"), "Second note body", Later.AddMinutes(3), new(new("repo"), "commit", "src/example.cs"));
 
         await using var db = Context(directory);
-        await SqliteFindingRepository.AddFindingAsync(db, finding, Token);
+        await FindingSqlRepository.AddFindingAsync(db, finding, Token);
         await db.SaveChangesAsync(Token);
 
         var loaded = (await repository.GetAsync(finding.Id.Value, Token))!;
@@ -166,7 +183,12 @@ public sealed class FindingsPersistenceTests
         Assert.Equal(flag.Id.Value, detail.SourceFlagId);
         Assert.True(finding.CreatedAt.EqualsExact(loaded.RegisteredAt));
         Assert.True(finding.UpdatedAt.EqualsExact(detail.UpdatedAt));
-        Assert.Equal(new[] { "second", "first" }, detail.RemarkIds);
+        Assert.Equal(new[] { "second", "first" }, detail.Notes.Select(note => note.Id));
+        Assert.Equal("First note body", detail.Notes[0].Body);
+        Assert.Null(detail.Notes[0].Placement);
+        Assert.Equal("src/example.cs", detail.Notes[1].Placement!.Path);
+        Assert.True(Later.AddMinutes(3).EqualsExact(detail.Notes[1].CreatedAt));
+        Assert.True(Later.AddMinutes(3).EqualsExact(detail.Notes[1].UpdatedAt));
         Assert.Equal(initial.Reference.RevisionId.Value, detail.InitialRevision.RevisionId);
         Assert.Equal(initial.Digest, detail.InitialRevision.Digest);
         Assert.Equal(current.Reference.RevisionId.Value, detail.CurrentRevision.RevisionId);
@@ -270,7 +292,7 @@ public sealed class FindingsPersistenceTests
             CREATE TABLE findings (id TEXT PRIMARY KEY, operation_key TEXT NOT NULL);
             INSERT INTO findings VALUES ('legacy', 'original');
             """, Token);
-        var repository = new SqliteFindingRepository(new ContextFactory(directory));
+        var repository = new FindingSqlRepository(new ContextFactory(directory));
 
         var error = await Assert.ThrowsAsync<LegacyFindingsDatabaseException>(() => repository.InitializeAsync(Token).AsTask());
 
@@ -278,9 +300,9 @@ public sealed class FindingsPersistenceTests
         Assert.Equal("original", await db.Database.SqlQueryRaw<string>("SELECT operation_key AS Value FROM findings").SingleAsync(Token));
     }
 
-    private static async Task<SqliteFindingRepository> OpenAsync(TemporaryDirectory directory)
+    private static async Task<FindingSqlRepository> OpenAsync(TemporaryDirectory directory)
     {
-        var repository = new SqliteFindingRepository(new ContextFactory(directory));
+        var repository = new FindingSqlRepository(new ContextFactory(directory));
         await repository.InitializeAsync(Token);
         return repository;
     }

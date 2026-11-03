@@ -1,10 +1,10 @@
 namespace Epic.Domain.Reviews;
 
 /// <summary>
-/// Identifies communication independently of the concern it describes.
+/// Identifies a Note within its owning Finding.
 /// </summary>
 /// <remarks>Immutable and safe for concurrent reads. Equality is ordinal and type-specific. No trimming or format inference occurs.</remarks>
-public sealed record RemarkId
+public sealed record NoteId
 {
     /// <summary>
     /// Preserves supplied text without silently rewriting identity or attribution.
@@ -16,5 +16,5 @@ public sealed record RemarkId
     /// </summary>
     /// <param name="value">Nonblank opaque text, retained exactly.</param>
     /// <exception cref="ArgumentException">The value is null, empty or whitespace.</exception>
-    public RemarkId(string value) => Value = DomainGuard.Text(value, nameof(value));
+    public NoteId(string value) => Value = DomainGuard.Text(value, nameof(value));
 }

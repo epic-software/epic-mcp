@@ -3,17 +3,17 @@ using Epic.Domain.Reviews.Code;
 namespace Epic.Domain.Reviews;
 
 /// <summary>
-/// Keeps local communication editing independent of Finding evidence and external publication.
+/// Retains a local annotation within its owning Finding.
 /// </summary>
 /// <remarks>Immutable and safe for concurrent reads. No provider, thread lifecycle or publication success is inferred.</remarks>
-public sealed class Remark
+public sealed class Note
 {
     /// <summary>
-    /// Preserves independent communication identity.
+    /// Identifies the annotation within its Finding.
     /// </summary>
-    public RemarkId Id { get; }
+    public NoteId Id { get; }
     /// <summary>
-    /// References the concern being communicated.
+    /// Identifies the owning Finding.
     /// </summary>
     public FindingId FindingId { get; }
     /// <summary>
@@ -34,22 +34,26 @@ public sealed class Remark
     public DateTimeOffset UpdatedAt { get; }
 
     /// <summary>
-    /// Establishes communication without fabricating publication state.
+    /// Creates a Note for its owning Finding.
     /// </summary>
-    /// <param name="id">Stable independent identity.</param>
-    /// <param name="findingId">Concern being communicated.</param>
+    /// <param name="id">Stable identity within the Finding.</param>
+    /// <param name="findingId">Owning Finding.</param>
     /// <param name="body">Nonblank authored text, retained exactly.</param>
     /// <param name="createdAt">Original creation time and offset.</param>
     /// <param name="placement">Optional supplied code placement; admission is external.</param>
     /// <exception cref="ArgumentException">A required identity or body is absent.</exception>
-    public Remark(RemarkId id, FindingId findingId, string body, DateTimeOffset createdAt, CodeReference? placement = null)
+    internal Note(NoteId id, FindingId findingId, string body, DateTimeOffset createdAt, CodeReference? placement = null)
         : this(id, findingId, body, createdAt, createdAt, placement) { }
 
-    private Remark(RemarkId id, FindingId findingId, string body, DateTimeOffset createdAt, DateTimeOffset updatedAt, CodeReference? placement)
+    /// <summary>
+    /// Restores retained Note state for aggregate validation.
+    /// </summary>
+    internal Note(NoteId id, FindingId findingId, string body, DateTimeOffset createdAt, DateTimeOffset updatedAt, CodeReference? placement)
     {
         Id = id ?? throw new ArgumentNullException(nameof(id));
         FindingId = findingId ?? throw new ArgumentNullException(nameof(findingId));
         Body = DomainGuard.Text(body, nameof(body));
+        DomainGuard.Chronology(updatedAt, createdAt, nameof(updatedAt));
         CreatedAt = createdAt; UpdatedAt = updatedAt; Placement = placement;
     }
 
@@ -62,7 +66,7 @@ public sealed class Remark
     /// <returns>Replacement communication with the same identity and creation provenance.</returns>
     /// <exception cref="ArgumentException">The body is absent.</exception>
     /// <exception cref="ArgumentOutOfRangeException">Time precedes the previous edit.</exception>
-    public Remark Revise(string body, DateTimeOffset updatedAt, CodeReference? placement = null)
+    internal Note Revise(string body, DateTimeOffset updatedAt, CodeReference? placement)
     {
         DomainGuard.Chronology(updatedAt, UpdatedAt, nameof(updatedAt));
         return new(Id, FindingId, body, CreatedAt, updatedAt, placement);

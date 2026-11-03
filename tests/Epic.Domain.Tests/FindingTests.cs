@@ -22,7 +22,7 @@ public sealed class FindingTests
         Assert.Equal(Samples.At, finding.CreatedAt);
         Assert.Equal(Samples.At.Offset, finding.CreatedAt.Offset);
         Assert.Equal(finding.CreatedAt, finding.UpdatedAt);
-        Assert.Empty(finding.RemarkIds);
+        Assert.Empty(finding.Notes);
     }
 
     [Theory]
@@ -91,21 +91,50 @@ public sealed class FindingTests
     }
 
     [Fact]
-    public void LinkRemark_RetainsIndependentIdentityAndRejectsAnotherFinding()
+    [Trait("Requirement", "finding-note-ownership")]
+    public void Notes_ChangeThroughFindingWithoutChangingEvidence()
     {
         var finding = Samples.Finding();
-        var remark = new Remark(new("remark-a"), finding.Id, "Exact communication", Samples.At);
+        var id = new NoteId("note-a");
+        var placement = new Epic.Domain.Reviews.Code.CodeReference(new("repository-a"), "commit", "file.cs");
+        var added = finding.AddNote(id, "Original", Samples.At, placement);
+        var edited = added.EditNote(id, "Edited", Samples.At.AddMinutes(1));
+        var cleared = edited.EditNote(id, "Edited", Samples.At.AddMinutes(2), null);
+        var removed = cleared.RemoveNote(id, Samples.At.AddMinutes(3));
 
-        var linked = finding.LinkRemark(remark, Samples.At);
-        var changedRemark = remark.Revise("Updated communication", Samples.At.AddMinutes(1));
+        Assert.Empty(finding.Notes);
+        Assert.Equal("Original", Assert.Single(added.Notes).Body);
+        var note = Assert.Single(edited.Notes);
+        Assert.Equal(finding.Id, note.FindingId);
+        Assert.Equal(id, note.Id);
+        Assert.Equal("Edited", note.Body);
+        Assert.Equal(placement, note.Placement);
+        Assert.Equal(Samples.At, note.CreatedAt);
+        Assert.Equal(edited.UpdatedAt, note.UpdatedAt);
+        Assert.Null(Assert.Single(cleared.Notes).Placement);
+        Assert.Empty(removed.Notes);
+        Assert.Same(finding.CurrentContentRevision, removed.CurrentContentRevision);
+        Assert.Throws<ArgumentException>(() => added.AddNote(id, "Duplicate", Samples.At));
+        Assert.Throws<ArgumentException>(() => finding.EditNote(id, "Absent", Samples.At));
+        Assert.Throws<ArgumentException>(() => finding.RemoveNote(id, Samples.At));
+        Assert.Throws<ArgumentException>(() => added.EditNote(id, " ", Samples.At));
+        Assert.Throws<ArgumentOutOfRangeException>(() => edited.RemoveNote(id, Samples.At));
+    }
 
-        Assert.Equal(remark.Id, Assert.Single(linked.RemarkIds));
-        Assert.Empty(finding.RemarkIds);
-        Assert.Same(linked, linked.LinkRemark(changedRemark, Samples.At.AddMinutes(1)));
-        Assert.Equal("Exact communication", remark.Body);
-        Assert.Equal("Updated communication", changedRemark.Body);
-        Assert.Same(finding.CurrentContentRevision, linked.CurrentContentRevision);
-        Assert.Throws<ArgumentException>(() => finding.LinkRemark(new(new("other"), new("other-finding"), "Body", Samples.At), Samples.At));
-        Assert.Throws<ArgumentOutOfRangeException>(() => finding.LinkRemark(remark, Samples.At.AddTicks(-1)));
+    [Fact]
+    [Trait("Requirement", "finding-note-ownership")]
+    public void Rehydrate_RejectsForeignDuplicateOrOutOfLifetimeNotes()
+    {
+        var finding = Samples.Finding();
+        var note = Assert.Single(finding.AddNote(new("note-a"), "Body", Samples.At).Notes);
+        var foreign = Finding.RestoreNote(new("other"), note.Id, "Body", Samples.At, Samples.At, null);
+        var late = Finding.RestoreNote(finding.Id, note.Id, "Body", Samples.At, Samples.At.AddMinutes(1), null);
+
+        Finding Restore(params Note[] notes) => Finding.Rehydrate(finding.Id, finding.Owner, null,
+            finding.InitialContentRevision, finding.CurrentContentRevision, finding.CreatedAt, finding.UpdatedAt, notes);
+
+        Assert.Throws<ArgumentException>(() => Restore(foreign));
+        Assert.Throws<ArgumentException>(() => Restore(note, note));
+        Assert.Throws<ArgumentException>(() => Restore(late));
     }
 }

@@ -1,3 +1,4 @@
+using System;
 using Microsoft.EntityFrameworkCore.Migrations;
 
 #nullable disable
@@ -93,19 +94,23 @@ public partial class _20261103082744_InitialFindings : Migration
             });
 
         migrationBuilder.CreateTable(
-            name: "finding_remark_links",
+            name: "finding_notes",
             columns: table => new
             {
                 finding_id = table.Column<string>(type: "TEXT", nullable: false),
                 ordinal = table.Column<int>(type: "INTEGER", nullable: false),
-                remark_id = table.Column<string>(type: "TEXT", nullable: false)
+                note_id = table.Column<string>(type: "TEXT", nullable: false),
+                body = table.Column<string>(type: "TEXT", nullable: false),
+                created_at = table.Column<DateTimeOffset>(type: "TEXT", nullable: false),
+                updated_at = table.Column<DateTimeOffset>(type: "TEXT", nullable: false),
+                placement_json = table.Column<string>(type: "TEXT", nullable: true)
             },
             constraints: table =>
             {
-                table.PrimaryKey("PK_finding_remark_links", x => new { x.finding_id, x.ordinal });
-                table.CheckConstraint("ck_remark_ordinal", "ordinal >= 0");
+                table.PrimaryKey("PK_finding_notes", x => new { x.finding_id, x.ordinal });
+                table.CheckConstraint("ck_note_ordinal", "ordinal >= 0");
                 table.ForeignKey(
-                    name: "FK_finding_remark_links_findings_finding_id",
+                    name: "FK_finding_notes_findings_finding_id",
                     column: x => x.finding_id,
                     principalTable: "findings",
                     principalColumn: "finding_id",
@@ -119,9 +124,9 @@ public partial class _20261103082744_InitialFindings : Migration
             unique: true);
 
         migrationBuilder.CreateIndex(
-            name: "IX_finding_remark_links_finding_id_remark_id",
-            table: "finding_remark_links",
-            columns: new[] { "finding_id", "remark_id" },
+            name: "IX_finding_notes_finding_id_note_id",
+            table: "finding_notes",
+            columns: new[] { "finding_id", "note_id" },
             unique: true);
 
         migrationBuilder.CreateIndex(
@@ -153,7 +158,7 @@ public partial class _20261103082744_InitialFindings : Migration
             name: "finding_registration_receipts");
 
         migrationBuilder.DropTable(
-            name: "finding_remark_links");
+            name: "finding_notes");
 
         migrationBuilder.DropTable(
             name: "findings");

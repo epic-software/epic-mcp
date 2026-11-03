@@ -2,7 +2,7 @@ node_modules/
 dist/
 .vite/
 *.local
-data/*.sqlite*
+src/web-app/data/*.sqlite*
 
 # Local .NET tooling and folder deployments
 .tools/

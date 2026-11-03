@@ -38,11 +38,11 @@ internal sealed class FindingsDbContext(DbContextOptions<FindingsDbContext> opti
         findings.HasIndex(x => new { x.CreatedUtcTicks, x.FindingId }).IsDescending(true, false);
         findings.HasIndex(x => new { x.UpdatedUtcTicks, x.FindingId });
 
-        var links = model.Entity<RemarkLinkRow>();
-        links.ToTable("finding_remark_links", table => table.HasCheckConstraint("ck_remark_ordinal", "ordinal >= 0"));
-        links.HasKey(x => new { x.FindingId, x.Ordinal });
-        links.HasIndex(x => new { x.FindingId, x.RemarkId }).IsUnique();
-        links.HasOne<FindingRow>().WithMany(x => x.RemarkLinks).HasForeignKey(x => x.FindingId);
+        var notes = model.Entity<NoteRow>();
+        notes.ToTable("finding_notes", table => table.HasCheckConstraint("ck_note_ordinal", "ordinal >= 0"));
+        notes.HasKey(x => new { x.FindingId, x.Ordinal });
+        notes.HasIndex(x => new { x.FindingId, x.NoteId }).IsUnique();
+        notes.HasOne<FindingRow>().WithMany(x => x.Notes).HasForeignKey(x => x.FindingId);
 
         var receipts = model.Entity<RegistrationReceiptRow>();
         receipts.ToTable("finding_registration_receipts", table =>
@@ -92,18 +92,22 @@ internal sealed class FindingRow
     public long Version { get; set; }
     public RevisionRow InitialRevision { get; set; } = null!;
     public RevisionRow CurrentRevision { get; set; } = null!;
-    public List<RemarkLinkRow> RemarkLinks { get; } = [];
+    public List<NoteRow> Notes { get; } = [];
     public RegistrationReceiptRow? Receipt { get; set; }
 }
 
 /// <summary>
-/// Preserves link order without embedding independent Remark bodies.
+/// Retains a Finding-owned annotation and its insertion order.
 /// </summary>
-internal sealed class RemarkLinkRow
+internal sealed class NoteRow
 {
     public required string FindingId { get; init; }
     public int Ordinal { get; init; }
-    public required string RemarkId { get; init; }
+    public required string NoteId { get; init; }
+    public required string Body { get; init; }
+    public DateTimeOffset CreatedAt { get; init; }
+    public DateTimeOffset UpdatedAt { get; init; }
+    public string? PlacementJson { get; init; }
 }
 
 /// <summary>

@@ -5,14 +5,28 @@ using Microsoft.EntityFrameworkCore.Design;
 namespace Epic.Labs.Findings.Persistence;
 
 /// <summary>
-/// Shares connection policy between runtime and EF tooling.
+/// Gives the Epic host and maintenance tools a common SQLite location.
 /// </summary>
-internal static class FindingsDatabase
+public static class FindingsDatabase
 {
-    internal static string ResolvePath(string? configured) => Path.GetFullPath(
-        string.IsNullOrWhiteSpace(configured) ? Path.Combine("data", "findings.db") : configured,
-        AppContext.BaseDirectory);
+    /// <summary>
+    /// Resolves an explicit path or the user's shared Epic database.
+    /// </summary>
+    public static string ResolvePath(string? configured = null)
+    {
+        configured ??= Environment.GetEnvironmentVariable("EPIC_DATABASE");
+        if (string.IsNullOrWhiteSpace(configured))
+            return Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "Epic", "epic.db");
 
+        if (!Path.IsPathFullyQualified(configured))
+            throw new ArgumentException("Use an absolute Epic database path.", nameof(configured));
+
+        return Path.GetFullPath(configured);
+    }
+
+    /// <summary>
+    /// Enables foreign keys for every connection to the shared schema.
+    /// </summary>
     internal static string ConnectionString(string path) => new SqliteConnectionStringBuilder
     {
         DataSource = path,
@@ -29,6 +43,5 @@ internal sealed class FindingsDbContextFactory : IDesignTimeDbContextFactory<Fin
 {
     /// <inheritdoc/>
     public FindingsDbContext CreateDbContext(string[] args) => new(new DbContextOptionsBuilder<FindingsDbContext>()
-        .UseSqlite(FindingsDatabase.ConnectionString(FindingsDatabase.ResolvePath(
-            Environment.GetEnvironmentVariable("MCP_FINDINGS_DATABASE")))).Options);
+        .UseSqlite(FindingsDatabase.ConnectionString(FindingsDatabase.ResolvePath())).Options);
 }

@@ -1,6 +1,7 @@
 import { randomUUID } from "node:crypto"
 import { mkdirSync, readFileSync } from "node:fs"
-import { dirname, resolve } from "node:path"
+import { homedir } from "node:os"
+import { dirname, isAbsolute, join, resolve } from "node:path"
 import { DatabaseSync } from "node:sqlite"
 
 import {
@@ -25,10 +26,22 @@ const conceptColumns = "id, context_id AS contextId, name, definition, kind, not
 const relationshipColumns = "context_id AS contextId, source_id AS sourceId, role, target_id AS targetId, kind"
 const fieldColumns = "id, context_id AS contextId, concept_id AS conceptId, name, data_type AS dataType, required, notes"
 
+function epicDatabasePath() {
+  const configured = process.env.EPIC_DATABASE
+  if (configured?.trim()) {
+    if (!isAbsolute(configured)) throw new Error("Use an absolute Epic database path.")
+    return configured
+  }
+  const localData = process.platform === "win32"
+    ? process.env.LOCALAPPDATA ?? join(homedir(), "AppData", "Local")
+    : process.env.XDG_DATA_HOME ?? join(homedir(), ".local", "share")
+  return join(localData, "Epic", "epic.db")
+}
+
 export class ModelStore {
   readonly database: DatabaseSync
 
-  constructor(path = process.env.DDD_DATABASE ?? resolve("data/model.sqlite")) {
+  constructor(path = epicDatabasePath()) {
     if (path !== ":memory:") mkdirSync(dirname(resolve(path)), { recursive: true })
     this.database = new DatabaseSync(path)
     this.database.exec("PRAGMA foreign_keys = ON; PRAGMA busy_timeout = 5000;")

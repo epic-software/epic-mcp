@@ -18,18 +18,18 @@ function create(store: ModelStore, name: string, kind: ConceptInput["kind"]) {
   return store.saveConcept(contextId, { name, definition: `${name} definition.`, kind, reviewStatus: "Draft", notes: "" }, undefined, true)
 }
 
-test("Finding structure separates owned identity and origin from shared revision evidence and other roots", (t) => {
+test("Finding structure separates owned identity, origin and Notes from shared revision evidence and other roots", (t) => {
   const store = memory(t)
   const model = store.readModel()
   const items = describeConceptStructure(findingId, model.concepts, model.relationships)
   assert.deepEqual(items.slice(0, 2).map((item) => item.membership), ["Owned", "Owned"])
-  assert.deepEqual(items.filter((item) => item.membership === "Owned").map((item) => item.concept.name), ["FindingId", "FindingOrigin"])
-  assert.deepEqual(items.filter((item) => item.concept.kind === "Entity").map((item) => item.concept.name), ["ConcernContentRevision", "VerificationObservation"])
+  assert.deepEqual(items.filter((item) => item.membership === "Owned").map((item) => item.concept.name), ["FindingId", "FindingOrigin", "Note"])
+  assert.deepEqual(items.filter((item) => item.concept.kind === "Entity").map((item) => item.concept.name), ["Note", "ConcernContentRevision", "VerificationObservation"])
   assert.equal(items.filter((item) => item.concept.kind === "ValueObject").length, 15)
   assert.equal(items.find((item) => item.concept.name === "Reporter")!.membership, "Referenced")
   assert.equal(items.find((item) => item.concept.name === "ConcernContentRevision")!.paths.length, 2)
   assert.ok(items.find((item) => item.concept.name === "LineRange")!.paths.some((path) => path.includes("SourcePin")))
-  assert.deepEqual(items.filter((item) => item.concept.kind === "AggregateRoot").map((item) => item.concept.name), ["Flag", "Remark"])
+  assert.deepEqual(items.filter((item) => item.concept.kind === "AggregateRoot").map((item) => item.concept.name), ["Flag"])
   assert.ok(model.relationships.filter((edge) => edge.targetId === "CON-CONTENT-REVISION").every((edge) => edge.kind === "References"))
   assert.match(store.getConcept(contextId, "CON-REPORTER").notes, /not inferred from RaisedBy/)
   assert.match(store.getConcept(contextId, "CON-SOURCE-PIN").notes, /without a fabricated file path/)
@@ -135,7 +135,7 @@ test("version-one schema update preserves user records and imports Finding once"
     assert.equal(store.getConcept(contextId, "USER-ROOT").reviewStatus, "Approved")
     const reporter = store.getConcept(contextId, "CON-REPORTER")
     store.saveConcept(contextId, { ...reporter, notes: "User reporter notes" }, reporter.id)
-    store.removeRelationship(contextId, findingId, "Remarks")
+    store.removeRelationship(contextId, findingId, "Notes")
     store.close()
     store = new ModelStore(path)
     assert.equal(store.readModel().concepts.length, 32)
@@ -155,7 +155,7 @@ test("HTTP structure, member creation and relationship editing preserve context 
   assert.equal(structureResponse.status, 200)
   const structure = await structureResponse.json() as { root: Concept; items: { concept: Concept }[] }
   assert.equal(structure.root.kind, "AggregateRoot")
-  assert.equal(structure.items.filter((item) => item.concept.kind === "Entity").length, 2)
+  assert.equal(structure.items.filter((item) => item.concept.kind === "Entity").length, 3)
   const created = await send("/members", "POST", { concept: { name: "Review annotation", definition: "A modeled annotation.", kind: "Entity", reviewStatus: "Draft" }, role: "Annotations" })
   assert.equal(created.status, 201)
   const member = (await created.json()).concept as Concept

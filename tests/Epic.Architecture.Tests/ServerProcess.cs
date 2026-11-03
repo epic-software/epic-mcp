@@ -44,7 +44,7 @@ internal sealed class ServerProcess : IAsyncDisposable
             ["MCP_MODULES"] = selection, ["MCP_MODULE_ROOT"] = moduleRoot ?? Path.Combine(PublishRoot, "modules"),
             ["MCP_UI_URL"] = server.Http.BaseAddress!.ToString(), ["MCP_UI_TOKEN"] = Token,
             ["MCP_TEST_DIAGNOSTICS"] = "1", ["MCP_TEST_SHUTDOWN_FILE"] = server.ShutdownPath,
-            ["MCP_FINDINGS_DATABASE"] = Path.ChangeExtension(server.ShutdownPath, ".db"),
+            ["EPIC_DATABASE"] = Path.ChangeExtension(server.ShutdownPath, ".db"),
             ["MCP_FINDINGS_SEED_DEMO"] = null, ["MCP_ALLOWED_ACTIONS"] = null, ["EPIC_FIXTURE"] = null,
             ["DOTNET_ROOT"] = Path.GetDirectoryName(Dotnet)
         };

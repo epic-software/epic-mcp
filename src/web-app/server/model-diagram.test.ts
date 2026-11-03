@@ -71,7 +71,7 @@ test("focused Finding model always includes its aggregate root and direct types 
   t.after(() => store.close())
   const model = store.readModel()
   const focused = selectModelConcepts(model.concepts, model.relationships, "CON-FINDING", false)
-  assert.deepEqual(focused.map((concept) => concept.name), ["ConcernContentRevision", "Finding", "FindingId", "FindingOrigin", "Remark"])
+  assert.deepEqual(focused.map((concept) => concept.name), ["ConcernContentRevision", "Finding", "FindingId", "FindingOrigin", "Note"])
   assert.equal(focused.find((concept) => concept.id === "CON-FINDING")!.kind, "AggregateRoot")
   assert.equal(createModelDiagram(focused, model.relationships).edgeCount, 4)
   assert.equal(selectModelConcepts(model.concepts, model.relationships, "CON-FINDING", true).length, model.concepts.length)

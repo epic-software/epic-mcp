@@ -1,3 +1,4 @@
+using System.Diagnostics;
 using System.Text.Json;
 using ModelContextProtocol.Protocol;
 using Xunit;
@@ -18,7 +19,7 @@ public sealed class RecoveryTests
         var input = CompositionCases.ValidArguments("findings_register");
         string committedId;
         string committedAt;
-        await using (var first = await ServerProcess.StartAsync("findings", extra: new() { ["MCP_FINDINGS_DATABASE"] = path }))
+        await using (var first = await ServerProcess.StartAsync("findings", extra: new() { ["EPIC_DATABASE"] = path }))
         {
             var discarded = await first.Client.CallToolAsync("findings_register", input);
             Assert.False(discarded.IsError == true);
@@ -27,7 +28,7 @@ public sealed class RecoveryTests
             committedId = stored.GetProperty("id").GetString()!;
             committedAt = stored.GetProperty("registeredAt").GetString()!;
         }
-        await using var subject = await ServerProcess.StartAsync("findings", extra: new() { ["MCP_FINDINGS_DATABASE"] = path });
+        await using var subject = await ServerProcess.StartAsync("findings", extra: new() { ["EPIC_DATABASE"] = path });
 
         var replay = await subject.Client.CallToolAsync("findings_register", input);
         Assert.False(replay.IsError == true);
@@ -45,7 +46,7 @@ public sealed class RecoveryTests
     public async Task Register_TwoPublishedHostsReconcileTheSameOperation()
     {
         var path = Path.Combine(ServerProcess.Repository, "artifacts", "tests", Guid.NewGuid() + ".db");
-        var environment = new Dictionary<string, string?> { ["MCP_FINDINGS_DATABASE"] = path };
+        var environment = new Dictionary<string, string?> { ["EPIC_DATABASE"] = path };
         await using var first = await ServerProcess.StartAsync("findings", extra: environment);
         await using var second = await ServerProcess.StartAsync("findings", extra: environment);
         var input = CompositionCases.ValidArguments("findings_register")["request"]!;
@@ -57,25 +58,54 @@ public sealed class RecoveryTests
         Assert.Single((await second.ActionJsonAsync("findings.query", new { })).EnumerateArray());
     }
 
-    [Theory, Trait("Requirement", "finding-demo-seed")]
+    [Theory, Trait("Requirement", "finding-startup-empty")]
     [InlineData(null)]
     [InlineData("true")]
-    public async Task Initialize_SeedsOnlyOnOptInAndReconcilesOnRestart(string? seed)
+    public async Task Initialize_StartsEmptyEvenWithTheFormerDemoSetting(string? seed)
     {
         var path = Path.Combine(ServerProcess.Repository, "artifacts", "tests", Guid.NewGuid() + ".db");
         var environment = new Dictionary<string, string?>
         {
-            ["MCP_FINDINGS_DATABASE"] = path, ["MCP_FINDINGS_SEED_DEMO"] = seed
+            ["EPIC_DATABASE"] = path, ["MCP_FINDINGS_SEED_DEMO"] = seed
         };
         for (var attempt = 0; attempt < 2; attempt++)
         {
             await using var host = await ServerProcess.StartAsync("findings", extra: environment);
             var rows = await host.ActionJsonAsync("findings.query", new { });
-            if (seed is null)
-                Assert.Empty(rows.EnumerateArray());
-            else
-                Assert.Equal("demo-finding-001", Assert.Single(rows.EnumerateArray()).GetProperty("id").GetString());
+            Assert.Empty(rows.EnumerateArray());
         }
+    }
+
+    [Fact, Trait("Requirement", "finding-standalone-migration")]
+    public async Task DatabaseTool_PreparesFileBeforeMcpStartsAndCanBeRerun()
+    {
+        var path = Path.Combine(ServerProcess.Repository, "artifacts", "tests", Guid.NewGuid() + ".db");
+        var tool = Path.Combine(ServerProcess.PublishRoot, "tools", "findings-db", "Epic.Findings.Db.dll");
+
+        for (var attempt = 0; attempt < 2; attempt++)
+        {
+            var start = new ProcessStartInfo(ServerProcess.Dotnet)
+            {
+                RedirectStandardOutput = true,
+                RedirectStandardError = true,
+                UseShellExecute = false
+            };
+            start.ArgumentList.Add(tool);
+            start.ArgumentList.Add(path);
+            using var process = Process.Start(start)!;
+            var output = process.StandardOutput.ReadToEndAsync();
+            var errors = process.StandardError.ReadToEndAsync();
+            using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(30));
+            try { await process.WaitForExitAsync(timeout.Token); }
+            catch (OperationCanceledException) { process.Kill(entireProcessTree: true); throw; }
+            Assert.True(process.ExitCode == 0, await errors);
+            Assert.Contains(path, await output, StringComparison.Ordinal);
+        }
+
+        Assert.True(File.Exists(path));
+        await using var host = await ServerProcess.StartAsync("findings", extra: new() { ["EPIC_DATABASE"] = path });
+        var rows = await host.ActionJsonAsync("findings.query", new { });
+        Assert.Empty(rows.EnumerateArray());
     }
 
     [Fact, Trait("Requirement", "finding-startup")]
@@ -86,7 +116,7 @@ public sealed class RecoveryTests
         await File.WriteAllBytesAsync(path, new byte[1024]);
 
         var result = await ServerProcess.FailedStartAsync("findings", Path.Combine(ServerProcess.PublishRoot, "modules"),
-            new() { ["MCP_FINDINGS_DATABASE"] = path });
+            new() { ["EPIC_DATABASE"] = path });
 
         Assert.Equal(1, result.ExitCode);
         Assert.Contains("MOD030:", result.Error, StringComparison.Ordinal);
