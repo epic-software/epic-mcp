@@ -143,10 +143,9 @@ public sealed class AdapterTests
     public async Task QueryAsync_InaccessibleStore_ReturnsSafeClassifiedFailure()
     {
         using var directory = new TemporaryDirectory();
-        var path = Path.Combine(directory.Path, "findings.db");
+        // A directory cannot be opened as a SQLite database on any supported OS.
+        var path = directory.Path;
         var subject = new SqliteFindingRepository(new TestContextFactory(path));
-        await subject.InitializeAsync(CancellationToken.None);
-        using var locked = new FileStream(path, FileMode.Open, FileAccess.ReadWrite, FileShare.None);
 
         var error = await Assert.ThrowsAsync<McpException>(() => subject.QueryAsync(null, CancellationToken.None).AsTask());
 
