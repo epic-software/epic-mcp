@@ -16,7 +16,7 @@ On Windows PowerShell:
 irm https://raw.githubusercontent.com/epic-software/epic-mcp/main/scripts/install.ps1 | iex
 ```
 
-The scripts can be inspected at [install.sh](scripts/install.sh) and [install.ps1](scripts/install.ps1), or downloaded and inspected before execution. macOS and Linux require `curl`, `tar`, and Python 3. Windows requires PowerShell and an x64 processor. Supported bundles are Windows x64, Linux x64/arm64, and macOS x64/arm64. macOS security settings may require allowing an unsigned executable. Release assets include the .NET runtime; no SDK, GitHub CLI, or GitHub account is required once the repository is public. Until then, public download commands cannot access this internal repository.
+The scripts can be inspected at [install.sh](scripts/install.sh) and [install.ps1](scripts/install.ps1), or downloaded and inspected before execution. macOS and Linux require `curl`, `tar`, and Python 3. Windows requires PowerShell and an x64 processor. Supported bundles are Windows x64, Linux x64, and macOS ARM64 (Apple silicon). macOS security settings may require allowing an unsigned executable. Release assets include the .NET runtime; no SDK, GitHub CLI, or GitHub account is required once the repository is public. Until then, public download commands cannot access this internal repository.
 
 The installer verifies the downloaded archive against the release checksum and installs into `~/.local/share/epic-mcp/current` (or `$XDG_DATA_HOME/epic-mcp/current`) on macOS/Linux and `%LOCALAPPDATA%\EpicMcp\current` on Windows. It prints the command to register the server with Codex. For example, on macOS/Linux:
 
