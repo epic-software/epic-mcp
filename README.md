@@ -31,6 +31,17 @@ Run the install command again to update; the registered path stays the same. Sto
 
 Each successful push to `main` publishes a prerelease tagged with the workflow run and attempt number; the installer chooses the highest numbered main build, independent of completion order. These prereleases are retained until manually removed, and do not replace stable GitHub releases. The installed `VERSION` file identifies the build. If installation fails, check network access, GitHub API rate limits, platform support and the release page; the installer leaves the previous version in place if a download or verification fails.
 
+## Windows release signing setup
+
+Before enabling releases, configure Microsoft Artifact Signing and the GitHub `windows-signing` environment. A missing or unsuccessful signing setup fails the release; it does not publish an unsigned Windows bundle. Pull request builds do not access signing credentials or invoke the signing service.
+
+1. In Azure, use an Artifact Signing account with a validated identity and a **Public Trust** certificate profile. Create a Microsoft Entra application and service principal, and grant it the **Artifact Signing Certificate Profile Signer** role scoped to the signing account or certificate profile.
+2. Configure a GitHub Actions federated identity credential for that application with audience `api://AzureADTokenExchange` and subject `repo:epic-software/epic-mcp:environment:windows-signing`. In GitHub, create the `windows-signing` environment and restrict its deployment branches to `main` before enabling the credential. Use environment protection and reviewers as appropriate for your release policy.
+3. Add environment secrets `AZURE_CLIENT_ID`, `AZURE_TENANT_ID`, and `AZURE_SUBSCRIPTION_ID`, and environment variables `ARTIFACT_SIGNING_ENDPOINT` (the account's regional HTTPS endpoint), `ARTIFACT_SIGNING_ACCOUNT`, and `ARTIFACT_SIGNING_PROFILE`. These values come from your Azure configuration; do not commit credentials.
+4. After the signing PR is merged, confirm a main workflow completes its signing job and publishes a release. The job verifies the Authenticode signatures and timestamps, refreshes module hashes, and smoke-tests the signed bundle before publishing. On Windows, check the installed host with `Get-AuthenticodeSignature "$env:LOCALAPPDATA\EpicMcp\current\Epic.Mcp.Host.exe"`.
+
+The Windows host and Epic-owned managed assemblies are signed; third-party binaries retain their original signatures. Microsoft Artifact Signing does not supply Apple Developer ID signing or notarization, which are separate macOS setup tasks. Linux and macOS bundles currently have checksums but no publisher signature; a checksum downloaded alongside an archive detects corruption, but on its own does not establish publisher identity.
+
 ## Prerequisites
 
 - The exact .NET SDK version in `global.json` (currently a .NET 11 release candidate).
