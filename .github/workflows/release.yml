@@ -1,0 +1,73 @@
+name: Build and release MCP
+on:
+  push:
+    branches: [main]
+  pull_request:
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  package:
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - { runner: windows-latest, rid: win-x64 }
+          - { runner: ubuntu-latest, rid: linux-x64 }
+          - { runner: ubuntu-24.04-arm, rid: linux-arm64 }
+          - { runner: macos-15-intel, rid: osx-x64 }
+          - { runner: macos-latest, rid: osx-arm64 }
+    runs-on: ${{ matrix.runner }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-dotnet@v4
+        with:
+          global-json-file: global.json
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+      - name: Test
+        shell: pwsh
+        run: |
+          ./scripts/Test-Epic.ps1
+          if ($IsWindows) { ./scripts/test-install.ps1 }
+      - name: Publish and smoke test
+        shell: pwsh
+        run: |
+          ./scripts/Publish-Epic.ps1 -Runtime '${{ matrix.rid }}' -SelfContained -Output 'artifacts/package'
+          node scripts/smoke-package.cjs artifacts/package
+          if ($LASTEXITCODE) { exit $LASTEXITCODE }
+      - name: Archive and checksum
+        shell: pwsh
+        run: |
+          $rid = '${{ matrix.rid }}'
+          $name = if ($IsWindows) { "epic-$rid.zip" } else { "epic-$rid.tar.gz" }
+          New-Item -ItemType Directory -Force artifacts/release | Out-Null
+          $archive = Join-Path (Resolve-Path artifacts/release) $name
+          if ($IsWindows) { Compress-Archive -Path artifacts/package/* -DestinationPath $archive }
+          else { tar -czf $archive -C artifacts/package .; if ($LASTEXITCODE) { exit $LASTEXITCODE } }
+          (Get-FileHash $archive -Algorithm SHA256).Hash.ToLowerInvariant() | Set-Content "$archive.sha256" -NoNewline
+      - uses: actions/upload-artifact@v4
+        with:
+          name: package-${{ matrix.rid }}
+          path: artifacts/release/*
+          if-no-files-found: error
+  release:
+    if: github.event_name == 'push' && github.ref == 'refs/heads/main'
+    needs: package
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          path: release
+          pattern: package-*
+          merge-multiple: true
+      - name: Publish commit-associated prerelease
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+          SHA: ${{ github.sha }}
+          TAG: main-${{ github.run_number }}-${{ github.run_attempt }}
+        run: gh release create "$TAG" release/* --target "$SHA" --title "Main build $TAG" --notes "Automated main build for commit $SHA." --prerelease --latest=false

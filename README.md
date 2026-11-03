@@ -2,6 +2,35 @@
 
 Epic MCP is a modular MCP server with a .NET host and optional modules for analysis, findings, and prompt assistance. The repository also contains a TypeScript model workspace.
 
+## Install
+
+Once this repository is public, install the latest successful main build with:
+
+```sh
+curl -fsSL https://raw.githubusercontent.com/epic-software/epic-mcp/main/scripts/install.sh | sh
+```
+
+On Windows PowerShell:
+
+```powershell
+irm https://raw.githubusercontent.com/epic-software/epic-mcp/main/scripts/install.ps1 | iex
+```
+
+The scripts can be inspected at [install.sh](scripts/install.sh) and [install.ps1](scripts/install.ps1), or downloaded and inspected before execution. macOS and Linux require `curl`, `tar`, and Python 3. Windows requires PowerShell and an x64 processor. Supported bundles are Windows x64, Linux x64/arm64, and macOS x64/arm64. macOS security settings may require allowing an unsigned executable. Release assets include the .NET runtime; no SDK, GitHub CLI, or GitHub account is required once the repository is public. Until then, public download commands cannot access this internal repository.
+
+The installer verifies the downloaded archive against the release checksum and installs into `~/.local/share/epic-mcp/current` (or `$XDG_DATA_HOME/epic-mcp/current`) on macOS/Linux and `%LOCALAPPDATA%\EpicMcp\current` on Windows. It prints the command to register the server with Codex. For example, on macOS/Linux:
+
+```sh
+codex mcp add epic --env MCP_MODULES=prompt-assistance -- "$HOME/.local/share/epic-mcp/current/Epic.Mcp.Host"
+codex mcp list
+```
+
+Use the path printed by the installer if `XDG_DATA_HOME` is set, or on Windows. Other MCP clients can use the same executable as a stdio server with the `MCP_MODULES` environment variable. The value is a comma-separated list of `analysis`, `findings`, and `prompt-assistance`; an unset value selects the core host only. Consult your client's documentation for its configuration format. The installer does not change client configuration.
+
+Run the install command again to update; the registered path stays the same. Stop clients using the server first, especially on Windows where running files may be locked. To uninstall, remove the `epic` registration from each client (for Codex, `codex mcp remove epic`) and delete the installation directory. This does not remove module data; see [findings persistence](src/Epic.Labs.Findings/README.md).
+
+Each successful push to `main` publishes a prerelease tagged with the workflow run and attempt number; the installer chooses the highest numbered main build, independent of completion order. These prereleases are retained until manually removed, and do not replace stable GitHub releases. The installed `VERSION` file identifies the build. If installation fails, check network access, GitHub API rate limits, platform support and the release page; the installer leaves the previous version in place if a download or verification fails.
+
 ## Prerequisites
 
 - The exact .NET SDK version in `global.json` (currently a .NET 11 release candidate).
