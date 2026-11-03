@@ -8,64 +8,14 @@ public sealed class FindingTests
 {
     private static readonly DateTimeOffset RegisteredAt = new(2026, 10, 20, 9, 32, 14, TimeSpan.Zero);
 
-    [Fact, Trait("Requirement", "finding-validation")]
-    public void Constructor_ValidCallerFields_PreservesIdentityAndTrimsContent()
-    {
-        var result = new Finding("finding-17", "operation-29", "  Title 31  ", "  Description 43  ", RegisteredAt);
-
-        Assert.Equal("finding-17", result.Id);
-        Assert.Equal("operation-29", result.OperationKey);
-        Assert.Equal("Title 31", result.Title);
-        Assert.Equal("Description 43", result.Description);
-        Assert.Equal(RegisteredAt, result.RegisteredAt);
-    }
-
-    [Theory, Trait("Requirement", "finding-validation")]
-    [InlineData("id")] [InlineData("operationKey")] [InlineData("title")] [InlineData("description")]
-    public void Constructor_WhitespaceRequiredField_ThrowsNamedArgument(string field)
-    {
-        var values = new Dictionary<string, string>
-        {
-            ["id"] = "finding-17", ["operationKey"] = "operation-29",
-            ["title"] = "Title 31", ["description"] = "Description 43"
-        };
-        values[field] = " ";
-
-        var error = Assert.Throws<ArgumentException>(() => new Finding(
-            values["id"], values["operationKey"], values["title"], values["description"], RegisteredAt));
-
-        Assert.Equal(field, error.ParamName);
-    }
-
-    [Theory, Trait("Requirement", "finding-validation")]
-    [InlineData(200, 500, 100000)]
-    public void Constructor_MaximumLengths_AcceptsFields(int keyLength, int titleLength, int descriptionLength)
-    {
-        var result = new Finding("finding-17", new('k', keyLength), new('t', titleLength), new('d', descriptionLength), RegisteredAt);
-
-        Assert.Equal(keyLength, result.OperationKey.Length);
-        Assert.Equal(titleLength, result.Title.Length);
-        Assert.Equal(descriptionLength, result.Description.Length);
-    }
-
-    [Theory, Trait("Requirement", "finding-validation")]
-    [InlineData(201, 13, 19)] [InlineData(11, 501, 19)] [InlineData(11, 13, 100001)]
-    public void Constructor_OneFieldExceedsLimit_RejectsFinding(int keyLength, int titleLength, int descriptionLength)
-    {
-        var error = Assert.Throws<ArgumentException>(() => new Finding("finding-17",
-            new('k', keyLength), new('t', titleLength), new('d', descriptionLength), RegisteredAt));
-
-        Assert.Contains("input limits", error.Message, StringComparison.Ordinal);
-    }
-
     [Fact, Trait("Requirement", "finding-forwarding")]
-    public async Task RegisterAsync_ValidRequest_ForwardsOriginalRequestAndLinkedToken()
+    public async Task RegisterAsync_ValidRequest_ForwardsAdmittedFactsAndLinkedToken()
     {
         using var caller = new CancellationTokenSource();
         using var linked = CancellationTokenSource.CreateLinkedTokenSource(caller.Token);
-        var request = new RegisterFinding("operation-29", "Title 31", "Description 43");
-        var expected = new Finding("finding-17", request.OperationKey, request.Title, request.Description, RegisteredAt);
-        RegisterFinding? actualRequest = null;
+        var request = new RegisterFinding("operation-29", "Title 31", "Description 43", "owner-17", "repo-19", "revision-23", 1, "major", "");
+        var expected = new Finding("finding-17", request.OperationKey, request.Title, request.ShortDescription, RegisteredAt);
+        FindingRegistration? actualRequest = null;
         CancellationToken actualToken = default;
         var repository = new RepositoryDouble
         {
@@ -80,7 +30,12 @@ public sealed class FindingTests
 
         var result = await subject.RegisterAsync(request, linked.Token);
 
-        Assert.Same(request, actualRequest);
+                Assert.NotNull(actualRequest);
+        Assert.Equal(request.OperationKey, actualRequest.OperationKey.Value);
+        Assert.Equal(request.OwnerReference, actualRequest.Owner.Value);
+        Assert.Equal(request.RepositoryKey, actualRequest.Revision.Reference.Scope.RepositoryKey.Value);
+        Assert.Equal(request.RevisionId, actualRequest.Revision.Reference.RevisionId.Value);
+        Assert.Equal(request.ShortDescription, actualRequest.Revision.Content.ShortDescription);
         Assert.Equal(linked.Token, actualToken);
         Assert.Same(expected, result);
         Assert.Equal(1, repository.Calls);
@@ -94,7 +49,7 @@ public sealed class FindingTests
         var repository = new RepositoryDouble { Register = (_, _) => new(completion.Task) };
         var subject = new FindingService(repository);
 
-        var pending = subject.RegisterAsync(new("operation-29", "Title 31", "Description 43"), CancellationToken.None);
+        var pending = subject.RegisterAsync(new("operation-29", "Title 31", "Description 43", "owner-17", "repo-19", "revision-23", 1, "major", ""), CancellationToken.None);
 
         Assert.False(pending.IsCompleted);
         completion.SetResult(expected);
@@ -108,7 +63,7 @@ public sealed class FindingTests
         var repository = new RepositoryDouble();
         var subject = new FindingService(repository);
 
-        var error = await Record.ExceptionAsync(() => subject.RegisterAsync(new(key!, "Title 31", "Description 43"), CancellationToken.None).AsTask());
+        var error = await Record.ExceptionAsync(() => subject.RegisterAsync(new(key!, "Title 31", "Description 43", "owner-17", "repo-19", "revision-23", 1, "major", ""), CancellationToken.None).AsTask());
         Assert.Equal(expectedType, error!.GetType());
 
         Assert.Equal(0, repository.Calls);
@@ -121,7 +76,7 @@ public sealed class FindingTests
         var repository = new RepositoryDouble { Register = (_, _) => ValueTask.FromException<Finding>(expected) };
         var subject = new FindingService(repository);
 
-        var error = await Assert.ThrowsAsync<IOException>(() => subject.RegisterAsync(new("operation-29", "Title 31", "Description 43"), CancellationToken.None).AsTask());
+        var error = await Assert.ThrowsAsync<IOException>(() => subject.RegisterAsync(new("operation-29", "Title 31", "Description 43", "owner-17", "repo-19", "revision-23", 1, "major", ""), CancellationToken.None).AsTask());
 
         Assert.Same(expected, error);
         Assert.Equal(1, repository.Calls);

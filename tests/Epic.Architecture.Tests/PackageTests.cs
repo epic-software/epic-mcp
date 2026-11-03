@@ -83,17 +83,20 @@ public sealed class PackageTests
 
     [Theory, Trait("Requirement", "project-boundaries")]
     [InlineData("Epic.Analysis", "../Epic.Mcp/Epic.Mcp.csproj")]
-    [InlineData("Epic.Labs.Findings", "../Epic.Mcp/Epic.Mcp.csproj")]
+    [InlineData("Epic.Labs.Findings", "../Epic.Domain/Epic.Domain.csproj", "../Epic.Mcp/Epic.Mcp.csproj")]
     [InlineData("Epic.PromptAssistance", "../Epic.Mcp/Epic.Mcp.csproj")]
     [InlineData("Epic.Mcp.Host", "../Epic.Mcp/Epic.Mcp.csproj")]
-    [InlineData("Epic.Mcp", null)]
-    public void ReadProject_ProductionProject_HasOnlyExpectedProjectDependency(string project, string? expected)
+    [InlineData("Epic.Mcp")]
+    [InlineData("Epic.Domain")]
+    public void ReadProject_ProductionProject_HasOnlyExpectedProjectDependencies(string project, params string[] expected)
     {
         var path = Path.Combine(ServerProcess.Repository, "src", project, project + ".csproj");
 
-        var result = XDocument.Load(path).Descendants("ProjectReference").Select(element => (string)element.Attribute("Include")!).ToArray();
+        var document = XDocument.Load(path);
+        var result = document.Descendants("ProjectReference").Select(element => (string)element.Attribute("Include")!);
 
-        Assert.Equal(expected is null ? Array.Empty<string>() : [expected], result);
+        Assert.Equal(expected, result.Order(StringComparer.Ordinal));
+        if (project == "Epic.Domain") Assert.Empty(document.Descendants("PackageReference"));
     }
 
     private static string BrokenAnalysis(bool corrupt)

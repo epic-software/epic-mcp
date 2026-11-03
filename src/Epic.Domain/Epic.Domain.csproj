@@ -1,0 +1,5 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <PropertyGroup>
+    <Description>Review aggregates and immutable evidence without storage or transport dependencies.</Description>
+  </PropertyGroup>
+</Project>

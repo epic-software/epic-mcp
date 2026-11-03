@@ -1,5 +1,8 @@
+using Epic.Labs.Findings.Persistence;
+using Microsoft.EntityFrameworkCore;
 using Epic.Mcp;
 using Microsoft.Extensions.DependencyInjection;
+using Microsoft.Extensions.Logging;
 
 namespace Epic.Labs.Findings;
 
@@ -21,16 +24,32 @@ public sealed class FindingsModule : IMcpModule
     public IReadOnlyCollection<ModuleCapability> Capabilities => [
         new("findings.register", "findings_register"), new("findings.read", "findings_get"), new("findings.query", "findings_query")];
     /// <inheritdoc/>
-    public void ConfigureServices(IServiceCollection services)
+    public void ConfigureServices(IServiceCollection services) =>
+        ConfigureServices(services, FindingsDatabase.ResolvePath(Environment.GetEnvironmentVariable("MCP_FINDINGS_DATABASE")));
+
+    /// <summary>
+    /// Binds one explicit database path to the module's short-lived contexts.
+    /// </summary>
+    internal static void ConfigureServices(IServiceCollection services, string databasePath)
     {
-        services.AddSingleton<IFindingRepository>(_ => new SqliteFindingRepository(
-            Environment.GetEnvironmentVariable("MCP_FINDINGS_DATABASE") ?? Path.Combine(AppContext.BaseDirectory, "data", "findings.db")));
+        services.AddDbContextFactory<FindingsDbContext>(options => options.UseSqlite(FindingsDatabase.ConnectionString(databasePath)));
+        services.AddSingleton<IFindingRepository, SqliteFindingRepository>();
         services.AddSingleton<FindingService>();
         services.AddSingleton<IModuleActions, FindingActions>();
     }
     /// <inheritdoc/>
     public void ConfigureMcp(IMcpServerBuilder server) => server.WithTools<FindingTools>().WithResources<FindingTools>();
     /// <inheritdoc/>
-    public ValueTask InitializeAsync(IServiceProvider services, CancellationToken cancellationToken) =>
-        services.GetRequiredService<IFindingRepository>().InitializeAsync(cancellationToken);
+    public async ValueTask InitializeAsync(IServiceProvider services, CancellationToken cancellationToken)
+    {
+        try
+        {
+            await services.GetRequiredService<IFindingRepository>().InitializeAsync(cancellationToken);
+        }
+        catch (LegacyFindingsDatabaseException error)
+        {
+            services.GetService<ILogger<FindingsModule>>()?.LogError("{Recovery}", error.Message);
+            throw;
+        }
+    }
 }

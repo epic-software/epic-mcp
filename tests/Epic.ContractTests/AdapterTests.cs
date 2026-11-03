@@ -1,3 +1,5 @@
+using Epic.Labs.Findings.Persistence;
+using Microsoft.EntityFrameworkCore;
 using Epic.Analysis;
 using Epic.Labs.Findings;
 using ModelContextProtocol;
@@ -52,16 +54,14 @@ public sealed class AdapterTests
     {
         using var directory = new TemporaryDirectory();
         var path = Path.Combine(directory.Path, "findings.db");
-        var request = new RegisterFinding("operation-29", "Title 31", "Description 43");
+        var request = new RegisterFinding("operation-29", "Title 31", "Description 43", "owner-17", "repo-19", "revision-23", 1, "major", "YQ0K");
         Finding committed;
-        using (var initial = new SqliteFindingRepository(path))
-        {
-            await initial.InitializeAsync(CancellationToken.None);
-            committed = await initial.RegisterAsync(request, CancellationToken.None);
-        }
-        using var subject = new SqliteFindingRepository(path);
+        var initial = new SqliteFindingRepository(new TestContextFactory(path));
+        await initial.InitializeAsync(CancellationToken.None);
+        committed = await new FindingService(initial).RegisterAsync(request, CancellationToken.None);
+        var subject = new SqliteFindingRepository(new TestContextFactory(path));
 
-        var result = await subject.RegisterAsync(request, CancellationToken.None);
+        var result = await new FindingService(subject).RegisterAsync(request, CancellationToken.None);
 
         Assert.Equal(committed, result);
         Assert.Equal("operation-29", result.OperationKey);
@@ -73,12 +73,12 @@ public sealed class AdapterTests
     public async Task RegisterAsync_ReusedKeyWithDifferentPayload_RejectsConflict()
     {
         using var directory = new TemporaryDirectory();
-        using var subject = new SqliteFindingRepository(Path.Combine(directory.Path, "findings.db"));
+        var subject = new SqliteFindingRepository(new TestContextFactory(Path.Combine(directory.Path, "findings.db")));
         await subject.InitializeAsync(CancellationToken.None);
-        await subject.RegisterAsync(new("operation-29", "Title 31", "Description 43"), CancellationToken.None);
+        await new FindingService(subject).RegisterAsync(new("operation-29", "Title 31", "Description 43", "owner-17", "repo-19", "revision-23", 1, "major", "YQ0K"), CancellationToken.None);
 
         var error = await Assert.ThrowsAsync<ArgumentException>(() =>
-            subject.RegisterAsync(new("operation-29", "Different title 47", "Different description 53"), CancellationToken.None).AsTask());
+            new FindingService(subject).RegisterAsync(new("operation-29", "Different title 47", "Different description 53", "owner-17", "repo-19", "revision-23", 1, "major", ""), CancellationToken.None).AsTask());
 
         Assert.Contains("Operation key", error.Message, StringComparison.Ordinal);
     }
@@ -87,23 +87,31 @@ public sealed class AdapterTests
     public async Task GetAsync_StoredFinding_MapsAllFieldsWithoutSwapping()
     {
         using var directory = new TemporaryDirectory();
-        using var subject = new SqliteFindingRepository(Path.Combine(directory.Path, "findings.db"));
+        var subject = new SqliteFindingRepository(new TestContextFactory(Path.Combine(directory.Path, "findings.db")));
         await subject.InitializeAsync(CancellationToken.None);
-        var expected = await subject.RegisterAsync(new("operation-29", "Title 31", "Description 43"), CancellationToken.None);
+        var expected = await new FindingService(subject).RegisterAsync(new("operation-29", "Title 31", "Description 43", "owner-17", "repo-19", "revision-23", 1, "major", "YQ0K"), CancellationToken.None);
 
         var result = await subject.GetAsync(expected.Id, CancellationToken.None);
 
-        Assert.Equal(expected, result);
+        Assert.NotNull(result?.Detail);
+        Assert.Equal(expected, result with { Detail = null });
+        Assert.Equal("owner-17", result.Detail.OwnerReference);
+        Assert.Equal("direct", result.Detail.Origin);
+        Assert.Null(result.Detail.SourceFlagId);
+        Assert.Equal("repo-19", result.Detail.InitialRevision.RepositoryKey);
+        Assert.Equal("revision-23", result.Detail.InitialRevision.RevisionId);
+        Assert.Equal(new byte[] { 97, 13, 10 }, result.Detail.InitialRevision.ReportBytes);
+        Assert.Equal(result.Detail.InitialRevision.Digest, result.Detail.CurrentRevision.Digest);
     }
 
     [Fact, Trait("Requirement", "finding-storage")]
     public async Task QueryAsync_MatchingDescription_ReturnsOnlyMatchingFinding()
     {
         using var directory = new TemporaryDirectory();
-        using var subject = new SqliteFindingRepository(Path.Combine(directory.Path, "findings.db"));
+        var subject = new SqliteFindingRepository(new TestContextFactory(Path.Combine(directory.Path, "findings.db")));
         await subject.InitializeAsync(CancellationToken.None);
-        var expected = await subject.RegisterAsync(new("key-17", "Title 29", "Needle 31"), CancellationToken.None);
-        await subject.RegisterAsync(new("key-43", "Different 47", "Excluded 53"), CancellationToken.None);
+        var expected = await new FindingService(subject).RegisterAsync(new("key-17", "Title 29", "Needle 31", "owner-17", "repo-19", "revision-23", 1, "major", ""), CancellationToken.None);
+        await new FindingService(subject).RegisterAsync(new("key-43", "Different 47", "Excluded 53", "owner-17", "repo-19", "revision-24", 1, "major", ""), CancellationToken.None);
 
         var result = await subject.QueryAsync(" needle ", CancellationToken.None);
 
@@ -114,15 +122,21 @@ public sealed class AdapterTests
     public async Task RegisterAsync_ConcurrentSameOperation_CommitsOneIdentity()
     {
         using var directory = new TemporaryDirectory();
-        using var subject = new SqliteFindingRepository(Path.Combine(directory.Path, "findings.db"));
+        var subject = new SqliteFindingRepository(new TestContextFactory(Path.Combine(directory.Path, "findings.db")));
         await subject.InitializeAsync(CancellationToken.None);
-        var request = new RegisterFinding("operation-29", "Title 31", "Description 43");
+        var request = new RegisterFinding("operation-29", "Title 31", "Description 43", "owner-17", "repo-19", "revision-23", 1, "major", "YQ0K");
 
-        var results = await Task.WhenAll(Enumerable.Range(0, 100).Select(_ => subject.RegisterAsync(request, CancellationToken.None).AsTask()));
+        var results = await Task.WhenAll(Enumerable.Range(0, 100).Select(_ => new FindingService(subject).RegisterAsync(request, CancellationToken.None).AsTask()));
 
         Assert.Equal(100, results.Length);
         Assert.Single(results.Select(result => result.Id).Distinct(StringComparer.Ordinal));
         Assert.All(results, result => Assert.Equal(request.OperationKey, result.OperationKey));
+    }
+
+    private sealed class TestContextFactory(string path) : IDbContextFactory<FindingsDbContext>
+    {
+        public FindingsDbContext CreateDbContext() => new(new DbContextOptionsBuilder<FindingsDbContext>()
+            .UseSqlite(FindingsDatabase.ConnectionString(path)).Options);
     }
 
     [Fact, Trait("Requirement", "finding-storage")]
@@ -130,7 +144,7 @@ public sealed class AdapterTests
     {
         using var directory = new TemporaryDirectory();
         var path = Path.Combine(directory.Path, "findings.db");
-        using var subject = new SqliteFindingRepository(path);
+        var subject = new SqliteFindingRepository(new TestContextFactory(path));
         await subject.InitializeAsync(CancellationToken.None);
         using var locked = new FileStream(path, FileMode.Open, FileAccess.ReadWrite, FileShare.None);
 

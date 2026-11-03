@@ -53,6 +53,7 @@ public sealed class BehaviorTests
 
     [Theory, Trait("Requirement", "http-input")]
     [InlineData("analysis.analyze", "null")] [InlineData("findings.register", "null")] [InlineData("prompt.evaluate", "null")]
+    [InlineData("findings.register", """{"operationKey":"old","title":"Title","description":"Old"}""")]
     [InlineData("analysis.analyze", "{}")] [InlineData("findings.register", "{}")] [InlineData("prompt.evaluate", "{}")]
     public async Task PostAction_DeliberatelyInvalidInput_ReturnsBadRequest(string action, string json)
     {

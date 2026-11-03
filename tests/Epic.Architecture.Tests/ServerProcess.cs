@@ -45,7 +45,7 @@ internal sealed class ServerProcess : IAsyncDisposable
             ["MCP_UI_URL"] = server.Http.BaseAddress!.ToString(), ["MCP_UI_TOKEN"] = Token,
             ["MCP_TEST_DIAGNOSTICS"] = "1", ["MCP_TEST_SHUTDOWN_FILE"] = server.ShutdownPath,
             ["MCP_FINDINGS_DATABASE"] = Path.ChangeExtension(server.ShutdownPath, ".db"),
-            ["MCP_ALLOWED_ACTIONS"] = null, ["EPIC_FIXTURE"] = null,
+            ["MCP_FINDINGS_SEED_DEMO"] = null, ["MCP_ALLOWED_ACTIONS"] = null, ["EPIC_FIXTURE"] = null,
             ["DOTNET_ROOT"] = Path.GetDirectoryName(Dotnet)
         };
         if (extra is not null) foreach (var pair in extra) environment[pair.Key] = pair.Value;
@@ -59,7 +59,9 @@ internal sealed class ServerProcess : IAsyncDisposable
         try
         {
             using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(20));
-            server.Client = await McpClient.CreateAsync(server.transport, cancellationToken: timeout.Token);
+            // The published host can migrate its database before it answers discovery.
+            var clientOptions = new McpClientOptions { DiscoverProbeTimeout = Timeout.InfiniteTimeSpan };
+            server.Client = await McpClient.CreateAsync(server.transport, clientOptions, cancellationToken: timeout.Token);
             await server.ready.Task.WaitAsync(timeout.Token);
             return server;
         }

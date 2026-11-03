@@ -1,4 +1,5 @@
 using System.Text.Json;
+using ModelContextProtocol.Protocol;
 using Xunit;
 
 namespace Epic.Architecture.Tests;
@@ -14,22 +15,81 @@ public sealed class RecoveryTests
     public async Task Register_AfterCommittedResponseIsDiscarded_ReconcilesOneIdentityAfterRestart()
     {
         var path = Path.Combine(ServerProcess.Repository, "artifacts", "tests", Guid.NewGuid() + ".db");
-        var input = new { operationKey = "operation-29", title = "Title 31", description = "Description 43" };
+        var input = CompositionCases.ValidArguments("findings_register");
         string committedId;
+        string committedAt;
         await using (var first = await ServerProcess.StartAsync("findings", extra: new() { ["MCP_FINDINGS_DATABASE"] = path }))
         {
-            using var discarded = await first.ActionAsync("findings.register", input);
-            discarded.EnsureSuccessStatusCode();
+            var discarded = await first.Client.CallToolAsync("findings_register", input);
+            Assert.False(discarded.IsError == true);
             var rows = await first.ActionJsonAsync("findings.query", new { text = "Title 31" });
-            committedId = Assert.Single(rows.EnumerateArray()).GetProperty("id").GetString()!;
+            var stored = Assert.Single(rows.EnumerateArray());
+            committedId = stored.GetProperty("id").GetString()!;
+            committedAt = stored.GetProperty("registeredAt").GetString()!;
         }
         await using var subject = await ServerProcess.StartAsync("findings", extra: new() { ["MCP_FINDINGS_DATABASE"] = path });
 
-        var result = await subject.ActionJsonAsync("findings.register", input);
+        var replay = await subject.Client.CallToolAsync("findings_register", input);
+        Assert.False(replay.IsError == true);
+        using var resultJson = JsonDocument.Parse(Assert.Single(replay.Content.OfType<TextContentBlock>()).Text);
+        var result = resultJson.RootElement;
 
         Assert.Equal(committedId, result.GetProperty("id").GetString());
+        Assert.Equal(committedAt, result.GetProperty("registeredAt").GetString());
         Assert.Equal("operation-29", result.GetProperty("operationKey").GetString());
         Assert.Equal("Title 31", result.GetProperty("title").GetString());
         Assert.Equal("Description 43", result.GetProperty("description").GetString());
+    }
+
+    [Fact, Trait("Requirement", "finding-process-replay")]
+    public async Task Register_TwoPublishedHostsReconcileTheSameOperation()
+    {
+        var path = Path.Combine(ServerProcess.Repository, "artifacts", "tests", Guid.NewGuid() + ".db");
+        var environment = new Dictionary<string, string?> { ["MCP_FINDINGS_DATABASE"] = path };
+        await using var first = await ServerProcess.StartAsync("findings", extra: environment);
+        await using var second = await ServerProcess.StartAsync("findings", extra: environment);
+        var input = CompositionCases.ValidArguments("findings_register")["request"]!;
+
+        var results = await Task.WhenAll(first.ActionJsonAsync("findings.register", input), second.ActionJsonAsync("findings.register", input));
+
+        Assert.Equal(results[0].GetProperty("id").GetString(), results[1].GetProperty("id").GetString());
+        Assert.Equal(results[0].GetProperty("registeredAt").GetString(), results[1].GetProperty("registeredAt").GetString());
+        Assert.Single((await second.ActionJsonAsync("findings.query", new { })).EnumerateArray());
+    }
+
+    [Theory, Trait("Requirement", "finding-demo-seed")]
+    [InlineData(null)]
+    [InlineData("true")]
+    public async Task Initialize_SeedsOnlyOnOptInAndReconcilesOnRestart(string? seed)
+    {
+        var path = Path.Combine(ServerProcess.Repository, "artifacts", "tests", Guid.NewGuid() + ".db");
+        var environment = new Dictionary<string, string?>
+        {
+            ["MCP_FINDINGS_DATABASE"] = path, ["MCP_FINDINGS_SEED_DEMO"] = seed
+        };
+        for (var attempt = 0; attempt < 2; attempt++)
+        {
+            await using var host = await ServerProcess.StartAsync("findings", extra: environment);
+            var rows = await host.ActionJsonAsync("findings.query", new { });
+            if (seed is null)
+                Assert.Empty(rows.EnumerateArray());
+            else
+                Assert.Equal("demo-finding-001", Assert.Single(rows.EnumerateArray()).GetProperty("id").GetString());
+        }
+    }
+
+    [Fact, Trait("Requirement", "finding-startup")]
+    public async Task Initialize_CorruptDatabaseBlocksPublishedHostReadiness()
+    {
+        var path = Path.Combine(ServerProcess.Repository, "artifacts", "tests", Guid.NewGuid() + ".db");
+        Directory.CreateDirectory(Path.GetDirectoryName(path)!);
+        await File.WriteAllBytesAsync(path, new byte[1024]);
+
+        var result = await ServerProcess.FailedStartAsync("findings", Path.Combine(ServerProcess.PublishRoot, "modules"),
+            new() { ["MCP_FINDINGS_DATABASE"] = path });
+
+        Assert.Equal(1, result.ExitCode);
+        Assert.Contains("MOD030:", result.Error, StringComparison.Ordinal);
+        Assert.Empty(result.Output);
     }
 }

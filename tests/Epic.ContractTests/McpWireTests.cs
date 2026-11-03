@@ -97,10 +97,23 @@ public sealed class McpWireTests
             case "findings_get":
             case "findings_query":
                 var finding = await fixture.Services.GetRequiredService<Epic.Labs.Findings.FindingService>()
-                    .RegisterAsync(new("operation-29", "Title 31", "Description 43"), CancellationToken.None);
+                    .RegisterAsync(new("operation-29", "Title 31", "Description 43", "owner-17", "repo-19", "revision-23", 1, "major", ""), CancellationToken.None);
                 arguments[tool == "findings_get" ? "id" : "text"] = tool == "findings_get" ? finding.Id : "Title 31";
                 expected = JsonSerializer.Serialize(new { id = finding.Id, operationKey = "operation-29", title = "Title 31", description = "Description 43", registeredAt = finding.RegisteredAt }, ModuleContract.Json);
-                if (tool == "findings_query") expected = "[" + expected + "]";
+                if (tool == "findings_query")
+                    expected = "[" + expected + "]";
+                else
+                {
+                    var projection = System.Text.Json.Nodes.JsonNode.Parse(expected)!.AsObject();
+                    var detail = await fixture.Services.GetRequiredService<Epic.Labs.Findings.FindingService>()
+                        .GetAsync(finding.Id, CancellationToken.None);
+                    var options = new JsonSerializerOptions(ModuleContract.Json)
+                    {
+                        DefaultIgnoreCondition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingNull
+                    };
+                    projection["detail"] = JsonSerializer.SerializeToNode(detail!.Detail, options);
+                    expected = projection.ToJsonString();
+                }
                 break;
             case "prompt_efficiency_metrics":
                 await fixture.Services.GetRequiredService<PromptService>().EvaluateAsync(new("test output"), CancellationToken.None);
@@ -112,8 +125,9 @@ public sealed class McpWireTests
         var result = await fixture.Client.CallToolAsync(tool, arguments);
 
         Assert.False(result.IsError == true);
+        var actual = Assert.Single(result.Content.OfType<TextContentBlock>()).Text;
         Assert.True(System.Text.Json.Nodes.JsonNode.DeepEquals(System.Text.Json.Nodes.JsonNode.Parse(expected),
-            System.Text.Json.Nodes.JsonNode.Parse(Assert.Single(result.Content.OfType<TextContentBlock>()).Text)));
+            System.Text.Json.Nodes.JsonNode.Parse(actual)), $"Expected {expected}{Environment.NewLine}Actual {actual}");
     }
 
     [Theory, Trait("Requirement", "mcp-wire")]
@@ -152,6 +166,30 @@ public sealed class McpWireTests
             json.RootElement.GetProperty("content").GetProperty("text").GetString());
     }
 
+    [Fact, Trait("Requirement", "finding-registration-wire")]
+    public async Task CallToolAsync_RegistrationRejectsLegacyAndConflictingRequests()
+    {
+        await using var fixture = await WireFixture.StartAsync(new Epic.Labs.Findings.FindingsModule());
+        var request = new Epic.Labs.Findings.RegisterFinding("operation-29", "Title 31", "Description 43",
+            "owner-17", "repo-19", "revision-23", 1, "major", "");
+        var legacy = await fixture.Client.CallToolAsync("findings_register", new Dictionary<string, object?>
+        {
+            ["request"] = new { operationKey = request.OperationKey, title = request.Title, description = request.ShortDescription }
+        });
+        Assert.True(legacy.IsError);
+
+        var valid = await fixture.Client.CallToolAsync("findings_register", new Dictionary<string, object?> { ["request"] = request });
+        Assert.False(valid.IsError == true);
+        var conflict = await fixture.Client.CallToolAsync("findings_register", new Dictionary<string, object?>
+        {
+            ["request"] = request with { OwnerReference = "different-owner" }
+        });
+        Assert.True(conflict.IsError);
+        var query = await fixture.Client.CallToolAsync("findings_query");
+        using var rows = JsonDocument.Parse(Assert.Single(query.Content.OfType<TextContentBlock>()).Text);
+        Assert.Single(rows.RootElement.EnumerateArray());
+    }
+
     [Fact, Trait("Requirement", "mcp-wire")]
     public async Task CallToolAsync_DeliberatelyInvalidPrompt_ReturnsToolFailure()
     {
@@ -167,11 +205,16 @@ public sealed class McpWireTests
 internal sealed class WireFixture : IAsyncDisposable
 {
     private readonly IHost host;
-    private readonly TemporaryDirectory storage = new();
+    private readonly TemporaryDirectory storage;
     internal McpClient Client { get; private set; } = null!;
     internal RecordingStream ClientWrites { get; }
     internal IServiceProvider Services => host.Services;
-    private WireFixture(IHost host, RecordingStream writes) { this.host = host; ClientWrites = writes; }
+    private WireFixture(IHost host, RecordingStream writes, TemporaryDirectory storage)
+    {
+        this.host = host;
+        this.storage = storage;
+        ClientWrites = writes;
+    }
 
     internal static async Task<WireFixture> StartAsync(IMcpModule module)
     {
@@ -182,17 +225,15 @@ internal sealed class WireFixture : IAsyncDisposable
         builder.Logging.ClearProviders();
         builder.Services.AddSingleton<ICapabilityAuthorization>(new Epic.Mcp.Host.CapabilityAuthorization(null));
         var mcp = builder.Services.AddMcpServer().WithStreamServerTransport(input.Reader.AsStream(), output.Writer.AsStream());
-        module.ConfigureServices(builder.Services);
+        var storage = new TemporaryDirectory();
+        if (module is Epic.Labs.Findings.FindingsModule)
+            Epic.Labs.Findings.FindingsModule.ConfigureServices(builder.Services, Path.Combine(storage.Path, "findings.db"));
+        else
+            module.ConfigureServices(builder.Services);
         module.ConfigureMcp(mcp);
         var host = builder.Build();
-        var fixture = new WireFixture(host, writes);
-        var previousDatabase = Environment.GetEnvironmentVariable("MCP_FINDINGS_DATABASE");
-        try
-        {
-            Environment.SetEnvironmentVariable("MCP_FINDINGS_DATABASE", Path.Combine(fixture.storage.Path, "findings.db"));
-            await module.InitializeAsync(host.Services, CancellationToken.None);
-        }
-        finally { Environment.SetEnvironmentVariable("MCP_FINDINGS_DATABASE", previousDatabase); }
+        var fixture = new WireFixture(host, writes, storage);
+        await module.InitializeAsync(host.Services, CancellationToken.None);
         await host.StartAsync();
         using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(10));
         fixture.Client = await McpClient.CreateAsync(new StreamTransport(writes, output.Reader.AsStream()),

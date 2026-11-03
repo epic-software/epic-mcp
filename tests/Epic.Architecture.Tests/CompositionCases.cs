@@ -28,7 +28,7 @@ internal static class CompositionCases
     internal static Dictionary<string, object?> ValidArguments(string tool) => tool switch
     {
         "analysis_analyze_code" => new() { ["request"] = new { code = "class Subject17 {}" } },
-        "findings_register" => new() { ["request"] = new { operationKey = "operation-29", title = "Title 31", description = "Description 43" } },
+        "findings_register" => new() { ["request"] = new { operationKey = "operation-29", title = "Title 31", shortDescription = "Description 43", ownerReference = "owner-17", repositoryKey = "repo-19", revisionId = "revision-23", evidenceSchemaVersion = 1, severity = "major", reportBase64 = "" } },
         "prompt_evaluate" => new() { ["request"] = new { prompt = "Verify the required behavior and return the requested output." } },
         "prompt_select_instruction" => new() { ["prompt"] = "Verify the required behavior and return the requested output." },
         _ => throw new ArgumentOutOfRangeException(nameof(tool))
