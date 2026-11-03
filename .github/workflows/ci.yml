@@ -16,7 +16,14 @@ jobs:
       - uses: actions/setup-dotnet@v4
         with:
           global-json-file: global.json
+      - name: Publish host and test fixtures
+        shell: pwsh
+        run: |
+          ./scripts/Publish-Epic.ps1 -Output artifacts/epic
+          ./scripts/Publish-Epic.ps1 -Output artifacts/epic-fixtures -FixtureModules
       - name: Test .NET solution
+        env:
+          EPIC_TEST_DOTNET: ${{ env.DOTNET_ROOT }}\dotnet.exe
         run: dotnet test Epic.slnx
   node:
     runs-on: ubuntu-latest
