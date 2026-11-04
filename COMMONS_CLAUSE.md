@@ -10,4 +10,4 @@ Software: Epic MCP
 
 License: Apache License, Version 2.0
 
-Licensor: [COPYRIGHT HOLDER]
+Licensor: Dimaros B.V.
