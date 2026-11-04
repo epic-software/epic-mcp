@@ -23,7 +23,7 @@ On Linux or macOS:
 curl -fsSL https://raw.githubusercontent.com/epic-software/epic-mcp/main/scripts/install.sh | sh
 ```
 
-Review [install.ps1](https://github.com/epic-software/epic-mcp/blob/codex/issue-12-installer/scripts/install.ps1) or [install.sh](https://github.com/epic-software/epic-mcp/blob/codex/issue-12-installer/scripts/install.sh) before running them.
+Review [install.ps1](https://github.com/epic-software/epic-mcp/blob/codex/issue-12-installer/scripts/install.ps1) or [install.sh](https://github.com/epic-software/epic-mcp/blob/codex/issue-12-installer/scripts/install.sh) before running them. The installers download the newest successful `main` prerelease, verify its SHA-256 checksum, and install it at a stable path. They print the exact command for registering the server with Codex. Copy and run that command, then check that Codex has the registration:
 
 ```sh
 codex mcp list
