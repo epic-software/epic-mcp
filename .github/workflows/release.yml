@@ -12,7 +12,6 @@ jobs:
         include:
           - { runner: windows-latest, rid: win-x64 }
           - { runner: ubuntu-latest, rid: linux-x64 }
-          - { runner: macos-latest, rid: osx-arm64 }
     runs-on: ${{ matrix.runner }}
     steps:
       - uses: actions/checkout@v4
