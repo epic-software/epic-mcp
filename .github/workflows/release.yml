@@ -1,7 +1,7 @@
 name: Build and release MCP
 on:
   push:
-    branches: [main]
+    branches: [main, codex/windows-artifact-signing]
   pull_request:
   workflow_dispatch:
 permissions:
@@ -52,7 +52,7 @@ jobs:
           path: artifacts/release/*
           if-no-files-found: error
   sign-windows:
-    if: github.event_name == 'push' && github.ref == 'refs/heads/main'
+    if: github.event_name == 'push' && (github.ref == 'refs/heads/main' || github.ref == 'refs/heads/codex/windows-artifact-signing')
     needs: package
     runs-on: windows-latest
     environment: production
@@ -119,7 +119,7 @@ jobs:
           path: artifacts/signed/*
           if-no-files-found: error
   release:
-    if: github.event_name == 'push' && github.ref == 'refs/heads/main'
+    if: github.event_name == 'push' && (github.ref == 'refs/heads/main' || github.ref == 'refs/heads/codex/windows-artifact-signing')
     needs: [package, sign-windows]
     runs-on: ubuntu-latest
     permissions:
@@ -139,7 +139,7 @@ jobs:
           GH_TOKEN: ${{ github.token }}
           GH_REPO: ${{ github.repository }}
           SHA: ${{ github.sha }}
-          TAG: main-${{ github.run_number }}-${{ github.run_attempt }}
+          TAG: ${{ github.ref == 'refs/heads/main' && 'main' || 'signing-test' }}-${{ github.run_number }}-${{ github.run_attempt }}
         run: |
           cp release/signed/* release/unsigned/
-          gh release create "$TAG" release/unsigned/* --target "$SHA" --title "Main build $TAG" --notes "Automated main build for commit $SHA." --prerelease --latest=false
+          gh release create "$TAG" release/unsigned/* --target "$SHA" --title "Build $TAG" --notes "Automated build for commit $SHA." --prerelease --latest=false
