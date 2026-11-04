@@ -96,7 +96,7 @@ public sealed class McpWireTests
                 break;
             case "findings_get":
             case "findings_query":
-                var finding = await fixture.Services.GetRequiredService<Epic.Labs.Findings.FindingService>()
+                var finding = await fixture.Services.GetRequiredService<Epic.Application.Findings.FindingService>()
                     .RegisterAsync(new("operation-29", "Title 31", "Description 43", "owner-17", "repo-19", "revision-23", 1, "major", ""), CancellationToken.None);
                 arguments[tool == "findings_get" ? "id" : "text"] = tool == "findings_get" ? finding.Id : "Title 31";
                 expected = JsonSerializer.Serialize(new { id = finding.Id, operationKey = "operation-29", title = "Title 31", description = "Description 43", registeredAt = finding.RegisteredAt }, ModuleContract.Json);
@@ -105,7 +105,7 @@ public sealed class McpWireTests
                 else
                 {
                     var projection = System.Text.Json.Nodes.JsonNode.Parse(expected)!.AsObject();
-                    var detail = await fixture.Services.GetRequiredService<Epic.Labs.Findings.FindingService>()
+                    var detail = await fixture.Services.GetRequiredService<Epic.Application.Findings.FindingService>()
                         .GetAsync(finding.Id, CancellationToken.None);
                     var options = new JsonSerializerOptions(ModuleContract.Json)
                     {
@@ -170,7 +170,7 @@ public sealed class McpWireTests
     public async Task CallToolAsync_RegistrationRejectsLegacyAndConflictingRequests()
     {
         await using var fixture = await WireFixture.StartAsync(new Epic.Labs.Findings.FindingsModule());
-        var request = new Epic.Labs.Findings.RegisterFinding("operation-29", "Title 31", "Description 43",
+        var request = new Epic.Application.Findings.RegisterFinding("operation-29", "Title 31", "Description 43",
             "owner-17", "repo-19", "revision-23", 1, "major", "");
         var legacy = await fixture.Client.CallToolAsync("findings_register", new Dictionary<string, object?>
         {

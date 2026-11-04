@@ -1,6 +1,8 @@
 import { useEffect, useRef, useState } from "react"
 import { createPortal } from "react-dom"
 import { Button } from "@/components/ui/button"
+import { parseIndexTrail } from "@/lib/index-navigation"
+import type { PageViewModel } from "@/viewmodels/app-shell"
 import type { App } from "@modelcontextprotocol/ext-apps"
 
 const uri = "ui://epic/index/app.html"
@@ -19,7 +21,7 @@ type IndexConnection = Pick<App, "readServerResource" | "callServerTool" | "getH
 type IndexActions = { folder: boolean; upload: boolean; summarize: boolean; busy: boolean; summarizing: boolean }
 
 export function IndexPage({ app, onTrail, toolbar }: {
-  app: IndexConnection; onTrail: (trail: string[]) => void; toolbar: HTMLDivElement | null
+  app: IndexConnection; onTrail: (trail: PageViewModel["breadcrumbs"]) => void; toolbar: HTMLDivElement | null
 }) {
   const frame = useRef<HTMLIFrameElement>(null)
   const [html, setHtml] = useState<string>()
@@ -36,8 +38,12 @@ export function IndexPage({ app, onTrail, toolbar }: {
       const child = frame.current?.contentWindow
       if (!child || event.source !== child) return
       if (event.data?.type === "epic-index-trail") {
-        const trail: unknown = event.data.trail
-        if (Array.isArray(trail) && trail.length <= 3 && trail.every((title) => typeof title === "string" && title.trim())) onTrail(trail)
+        const trail = parseIndexTrail(event.data.trail)
+        if (trail) onTrail(trail.map(({ title, destination }) => ({
+          title, onSelect: destination ? () => {
+            frame.current?.contentWindow?.postMessage({ type: "epic-index-navigate", destination }, "*")
+          } : undefined,
+        })))
         return
       }
       if (event.data?.type === "epic-index-actions") {

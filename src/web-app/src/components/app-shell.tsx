@@ -17,6 +17,7 @@ import type { AppShellProps } from "@/viewmodels/app-shell"
 export function AppShell({ viewModel, page, children, displayControl }: AppShellProps) {
   const activeSection = viewModel.primaryNavigation.find((item) => item.id === page.id)?.id ?? "domain"
   const showDomainSidebar = activeSection === "domain"
+  const hasIndexTrail = page.breadcrumbs.some((crumb) => crumb.onSelect)
 
   return (
     <SidebarProvider className="pt-(--app-header-height)">
@@ -35,17 +36,21 @@ export function AppShell({ viewModel, page, children, displayControl }: AppShell
       <SidebarInset className="min-w-0" aria-label={page.title}>
         <header className="sticky top-(--app-header-height) z-20 flex h-14 shrink-0 items-center gap-3 border-b bg-background px-4 sm:px-6">
           {showDomainSidebar && <><SidebarTrigger className="-ml-1" /><Separator orientation="vertical" className="h-4!" /></>}
-          <Breadcrumb className="min-w-0 flex-1">
-            <BreadcrumbList className="flex-nowrap text-sm font-medium">
+          <Breadcrumb className={hasIndexTrail ? "min-w-0 flex-1 overflow-x-auto" : "min-w-0 flex-1"}>
+            <BreadcrumbList className={hasIndexTrail ? "w-max flex-nowrap text-sm font-medium" : "flex-nowrap text-sm font-medium"}>
               {page.breadcrumbs.map((crumb, index) => {
                 const isLast = index === page.breadcrumbs.length - 1
 
                 return (
                   <Fragment key={`${index}-${crumb.title}`}>
-                    {index > 0 && <BreadcrumbSeparator className="hidden sm:block" />}
-                    <BreadcrumbItem className={isLast ? "min-w-0" : "hidden shrink-0 sm:inline-flex"}>
+                    {index > 0 && <BreadcrumbSeparator className={hasIndexTrail ? "shrink-0" : "hidden sm:block"} />}
+                    <BreadcrumbItem className={isLast ? "min-w-0" : hasIndexTrail ? "shrink-0" : "hidden shrink-0 sm:inline-flex"}>
                       {isLast ? (
                         <BreadcrumbPage className="truncate">{crumb.title}</BreadcrumbPage>
+                      ) : crumb.onSelect ? (
+                        <BreadcrumbLink asChild className="cursor-pointer underline-offset-4 hover:underline focus-visible:underline">
+                          <button type="button" onClick={crumb.onSelect}>{crumb.title}</button>
+                        </BreadcrumbLink>
                       ) : crumb.href ? (
                         <BreadcrumbLink href={crumb.href}>{crumb.title}</BreadcrumbLink>
                       ) : (

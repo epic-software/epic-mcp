@@ -1,5 +1,6 @@
 using System.Diagnostics;
 using System.Text.Json;
+using Microsoft.Data.Sqlite;
 using ModelContextProtocol.Protocol;
 using Xunit;
 
@@ -76,13 +77,37 @@ public sealed class RecoveryTests
         }
     }
 
-    [Fact, Trait("Requirement", "finding-standalone-migration")]
-    public async Task DatabaseTool_PreparesFileBeforeMcpStartsAndCanBeRerun()
+    [Fact, Trait("Requirement", "database-standalone-migration")]
+    public async Task DatabaseTool_PreparesWholeSchemaBeforeMcpStartsAndCanBeRerun()
     {
         var path = Path.Combine(ServerProcess.Repository, "artifacts", "tests", Guid.NewGuid() + ".db");
         var tool = Path.Combine(ServerProcess.PublishRoot, "tools", "findings-db", "Epic.Findings.Db.dll");
 
-        for (var attempt = 0; attempt < 2; attempt++)
+        await Task.WhenAll(PrepareAsync(), PrepareAsync());
+        await PrepareAsync();
+
+        await using (var connection = new SqliteConnection(new SqliteConnectionStringBuilder
+        {
+            DataSource = path, Mode = SqliteOpenMode.ReadOnly, Pooling = false
+        }.ToString()))
+        {
+            await connection.OpenAsync();
+            await using var command = connection.CreateCommand();
+            command.CommandText = "SELECT count(*) FROM __EFMigrationsHistory";
+            Assert.Equal(1L, await command.ExecuteScalarAsync());
+            command.CommandText = "SELECT count(*) FROM concept";
+            Assert.Equal(31L, await command.ExecuteScalarAsync());
+            command.CommandText = "SELECT count(*) FROM index_documents";
+            Assert.Equal(0L, await command.ExecuteScalarAsync());
+            command.CommandText = "PRAGMA journal_mode";
+            Assert.Equal("wal", await command.ExecuteScalarAsync());
+        }
+
+        await using var host = await ServerProcess.StartAsync("findings", extra: new() { ["EPIC_DATABASE"] = path });
+        var rows = await host.ActionJsonAsync("findings.query", new { });
+        Assert.Empty(rows.EnumerateArray());
+
+        async Task PrepareAsync()
         {
             var start = new ProcessStartInfo(ServerProcess.Dotnet)
             {
@@ -101,11 +126,6 @@ public sealed class RecoveryTests
             Assert.True(process.ExitCode == 0, await errors);
             Assert.Contains(path, await output, StringComparison.Ordinal);
         }
-
-        Assert.True(File.Exists(path));
-        await using var host = await ServerProcess.StartAsync("findings", extra: new() { ["EPIC_DATABASE"] = path });
-        var rows = await host.ActionJsonAsync("findings.query", new { });
-        Assert.Empty(rows.EnumerateArray());
     }
 
     [Fact, Trait("Requirement", "finding-startup")]

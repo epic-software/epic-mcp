@@ -1,6 +1,7 @@
 <Project Sdk="Microsoft.NET.Sdk">
   <PropertyGroup><OutputType>Exe</OutputType></PropertyGroup>
   <ItemGroup>
-    <ProjectReference Include="../Epic.Labs.Findings/Epic.Labs.Findings.csproj" />
+    <ProjectReference Include="../Epic.Infra.Sql/Epic.Infra.Sql.csproj" />
+    <ProjectReference Include="../Epic.Infra.Sql.Legacy/Epic.Infra.Sql.Legacy.csproj" />
   </ItemGroup>
 </Project>

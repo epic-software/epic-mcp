@@ -1,5 +1,6 @@
-using Epic.Labs.Findings.Persistence;
-using Microsoft.EntityFrameworkCore;
+using Epic.Application.Findings;
+using Epic.Infra.Sql;
+using Epic.Infra.Sql.Findings;
 using Epic.Mcp;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Logging;
@@ -25,18 +26,15 @@ public sealed class FindingsModule : IMcpModule
         new("findings.register", "findings_register"), new("findings.read", "findings_get"), new("findings.query", "findings_query")];
     /// <inheritdoc/>
     public void ConfigureServices(IServiceCollection services) =>
-        ConfigureServices(services, FindingsDatabase.ResolvePath(Environment.GetEnvironmentVariable("EPIC_DATABASE")));
+        ConfigureServices(services, EpicDatabase.ResolvePath());
 
     /// <summary>
     /// Binds one explicit database path to the module's short-lived contexts.
     /// </summary>
     internal static void ConfigureServices(IServiceCollection services, string databasePath)
     {
-        services.AddDbContextFactory<FindingsDbContext>(options => options.UseSqlite(FindingsDatabase.ConnectionString(databasePath)));
-        services.AddSingleton<IFindingRepository, FindingSqlRepository>();
+        services.AddFindingsPersistence(databasePath);
         services.AddSingleton<FindingService>();
-        services.AddSingleton<IWorkspaceReviewCatalog, WorkspaceReviewCatalog>();
-        services.AddSingleton<IWorkspaceFlagReview, WorkspaceFlagReview>();
         services.AddSingleton<IModuleActions, FindingActions>();
     }
     /// <inheritdoc/>
@@ -48,7 +46,7 @@ public sealed class FindingsModule : IMcpModule
         {
             await services.GetRequiredService<IFindingRepository>().InitializeAsync(cancellationToken);
         }
-        catch (LegacyFindingsDatabaseException error)
+        catch (EpicDatabaseSchemaException error)
         {
             services.GetService<ILogger<FindingsModule>>()?.LogError("{Recovery}", error.Message);
             throw;

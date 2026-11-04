@@ -1,0 +1,5 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <ItemGroup>
+    <ProjectReference Include="../Epic.Domain/Epic.Domain.csproj" />
+  </ItemGroup>
+</Project>

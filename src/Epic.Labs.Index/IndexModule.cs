@@ -1,3 +1,4 @@
+using Epic.Infra.Sql;
 using Epic.Mcp;
 using Microsoft.Extensions.DependencyInjection;
 using ModelContextProtocol.Extensions.Apps;
@@ -26,8 +27,7 @@ public sealed class IndexModule : IMcpModule
     /// <inheritdoc/>
     public void ConfigureServices(IServiceCollection services)
     {
-        var database = ResolvePath("EPIC_DATABASE",
-            Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "Epic", "epic.db");
+        var database = EpicDatabase.ResolvePath();
         var root = ResolvePath("EPIC_INDEX_UPLOAD_ROOT",
             Environment.GetFolderPath(Environment.SpecialFolder.ApplicationData), "Epic");
         services.AddSingleton(new IndexStore(database, new UploadStorage(root)));

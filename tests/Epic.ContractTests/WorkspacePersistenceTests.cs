@@ -1,5 +1,11 @@
+using System.Text.Json;
+using Epic.Application.Findings;
+using Epic.Domain.Reviews.PullRequest;
 using Epic.Labs.Findings;
-using Epic.Labs.Findings.Persistence;
+using Epic.Infra.Sql;
+using Epic.Infra.Sql.Findings;
+using Epic.Infra.Sql.Legacy;
+using Epic.Mcp;
 using Microsoft.Data.Sqlite;
 using Microsoft.Extensions.DependencyInjection;
 using Xunit;
@@ -16,13 +22,14 @@ public sealed class WorkspacePersistenceTests
         var database = Path.Combine(directory.Path, "epic.db");
         var source = Path.Combine(directory.Path, "workspaces.json");
         var organization = Guid.NewGuid();
-        var payload = """
+        var checkoutPath = Path.Combine(directory.Path, "hosted");
+        var payload = $$$"""
             {
               "schemaVersion": 4,
               "workspaces": [{
                 "id": "10000000-0000-0000-0000-000000000001", "key": "team", "name": "Team",
                 "repositories": [
-                  {"id": "20000000-0000-0000-0000-000000000001", "name": "Hosted", "cacheRepositoryKey": "hosted"},
+                  {"id": "20000000-0000-0000-0000-000000000001", "name": "Hosted", "cacheRepositoryKey": "hosted", "checkoutPath": {{{JsonSerializer.Serialize(checkoutPath)}}}},
                   {"id": "20000000-0000-0000-0000-000000000002", "name": "Local", "cacheRepositoryKey": "local"}
                 ],
                 "links": [{
@@ -41,22 +48,35 @@ public sealed class WorkspacePersistenceTests
         Assert.False(File.Exists(database));
         Assert.Equal(2, preview.RepositoryCount);
 
-        await FindingsDatabaseMigrator.ApplyAsync(database);
+        await EpicDatabaseMigrator.ApplyAsync(database);
         var services = new ServiceCollection();
         FindingsModule.ConfigureServices(services, database);
         await using var provider = services.BuildServiceProvider();
+        var url = new Uri("https://dev.azure.com/team/project/_git/hosted/pullrequest/21");
+        var observation = new PullRequest(new("ado", "https://dev.azure.com/team", "r1"), 21, null, null,
+            "refs/heads/topic", null, "Review", "open", false, null, null, null, url, DateTimeOffset.UtcNow);
         var finding = await provider.GetRequiredService<FindingService>().RegisterAsync(
-            new("workspace-test", "Retained Finding", "Description", "owner", "repo", "r1", 1, "major", ""),
+            new("workspace-test", "Retained Finding", "Description", "owner", "hosted", "r1", 1, "major", "", PullRequest: observation),
             CancellationToken.None);
         await preview.ApplyAsync(database);
         await preview.ApplyAsync(database);
 
-        await using var connection = new SqliteConnection(FindingsDatabase.ConnectionString(database));
+        var review = provider.GetRequiredService<IWorkspaceReviewCatalog>();
+        var hosted = Assert.Single(await review.ReadAsync(CancellationToken.None), item => item.RepositoryName == "Hosted");
+        var pullRequest = Assert.Single(hosted.PullRequests);
+        Assert.Equal(21L, pullRequest.Number);
+        Assert.Equal(url.AbsoluteUri, pullRequest.WebUrl);
+        Assert.Equal(finding.Id, Assert.Single(pullRequest.Findings).Id);
+        Assert.Equal(url.AbsoluteUri, Assert.Single(await review.ReadFindingsAsync(CancellationToken.None)).PullRequestUrl);
+
+        await using var connection = new SqliteConnection(EpicDatabase.ConnectionString(database));
         await connection.OpenAsync();
         Assert.Equal(finding.Id, await ScalarAsync(connection, "SELECT finding_id FROM findings"));
         var checkouts = await WorkspaceSqlQuery.ListAsync(database, organization);
         Assert.Equal(new[] { "Hosted", "Local" }, checkouts.Select(item => item.CheckoutName));
         Assert.All(checkouts, item => Assert.Equal("team", item.Code));
+        Assert.Equal(checkoutPath, checkouts[0].CheckoutPath);
+        Assert.Null(checkouts[1].CheckoutPath);
         Assert.Empty(await WorkspaceSqlQuery.ListAsync(database, Guid.NewGuid()));
         Assert.Equal("Local", await ScalarAsync(connection, """
             SELECT r.origin FROM epic_repositories r JOIN epic_workspace_repositories a ON a.repository_id = r.id

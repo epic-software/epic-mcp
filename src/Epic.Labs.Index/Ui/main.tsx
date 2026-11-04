@@ -14,20 +14,12 @@ import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@
 import { Textarea } from "@/components/ui/textarea"
 
 import { highlightCode } from "@/lib/code-highlighting"
+import { indexDestination, indexKey, indexView, type IndexCatalog, type IndexDocument, type IndexFolder, type IndexLocation, type KnowledgeIndex } from "@/lib/index-navigation"
 
 import { callIndex, encodeFile } from "./bridge"
 import "./index.css"
 
-type Workspace = { id: string; name: string; code: string }
-type KnowledgeIndex = { workspaceId: string; shortKey: string; title: string; description: string }
-type IndexFolder = { id: string; workspaceId: string; indexKey: string; name: string }
-type IndexDocument = { id: string; folderId: string; title: string; description: string; originalFileName: string }
-type Catalog = { workspaces: Workspace[]; indexes: KnowledgeIndex[]; folders: IndexFolder[]; documents: IndexDocument[] }
 type Action = "index" | "folder" | "upload"
-
-function indexKey(index: KnowledgeIndex) {
-  return index.workspaceId + "/" + index.shortKey
-}
 
 function cleanMarkdown(markdown: string) {
   return markdown.replace(/\uE200cite(?:\uE202[\w.-]+)+\uE201/g, "")
@@ -106,9 +98,8 @@ function DocumentReader({ index, document }: { index: KnowledgeIndex; document: 
 }
 
 function IndexApp() {
-  const [catalog, setCatalog] = useState<Catalog>()
-  const [selectedIndex, setSelectedIndex] = useState("")
-  const [selectedDocument, setSelectedDocument] = useState("")
+  const [catalog, setCatalog] = useState<IndexCatalog>()
+  const [location, setLocation] = useState<IndexLocation>({ view: "home" })
   const [action, setAction] = useState<Action>()
   const [workspaceId, setWorkspaceId] = useState("")
   const [uploadFolder, setUploadFolder] = useState("")
@@ -123,7 +114,7 @@ function IndexApp() {
 
   useEffect(() => {
     let active = true
-    void callIndex<Catalog>("catalog").then((result) => {
+    void callIndex<IndexCatalog>("catalog").then((result) => {
       if (active) setCatalog(result)
     }).catch((error: unknown) => {
       if (active) setLoadError(errorMessage(error))
@@ -131,26 +122,17 @@ function IndexApp() {
     return () => { active = false }
   }, [])
 
-  const indexes = catalog?.indexes ?? []
-  const index = indexes.length === 1 ? indexes[0] : indexes.find((item) => indexKey(item) === selectedIndex)
-  const folders = catalog?.folders.filter((item) => item.workspaceId === index?.workspaceId && item.indexKey === index?.shortKey) ?? []
-  const documents = catalog?.documents.filter((item) => folders.some((folder) => folder.id === item.folderId)) ?? []
-  const activeDocument = documents.find((item) => item.id === selectedDocument)
-    ?? folders.map((folder) => documents.find((item) => item.folderId === folder.id)).find(Boolean)
-
-  const workspaceName = catalog?.workspaces.find((item) => item.id === index?.workspaceId)?.name
+  const { indexes, index, workspace, folders, documents, activeDocument, trail } = useMemo(() => indexView(catalog, location), [catalog, location])
   useEffect(() => {
-    const trail = index && workspaceName ? [workspaceName, index.title] : []
-    if (activeDocument && trail.length) trail.push(activeDocument.title)
     window.parent.postMessage({ type: "epic-index-trail", trail }, "*")
-  }, [workspaceName, index, activeDocument])
+  }, [trail])
 
   function openAction(next: Action, file?: File) {
     setUploadNotice("")
     setActionError("")
     setDropError("")
     setDroppedFile(file)
-    setWorkspaceId(index?.workspaceId ?? catalog?.workspaces[0]?.id ?? "")
+    setWorkspaceId(workspace?.id ?? catalog?.workspaces[0]?.id ?? "")
     setUploadFolder(activeDocument?.folderId ?? folders[0]?.id ?? "")
     setAction(next)
   }
@@ -197,9 +179,21 @@ function IndexApp() {
     if (operation === "summarize" && activeDocument) void summarizeDocument(index, activeDocument)
   })
 
+  const navigate = useEffectEvent((destination: unknown) => {
+    if (busy) return
+    const next = indexDestination(destination, index)
+    if (!next) return
+    setAction(undefined)
+    setDroppedFile(undefined)
+    setDropError("")
+    setLocation(next)
+  })
+
   useEffect(() => {
     function receive(event: MessageEvent) {
-      if (event.source === window.parent && event.data?.type === "epic-index-action") toolbarAction(event.data.action)
+      if (event.source !== window.parent) return
+      if (event.data?.type === "epic-index-action") toolbarAction(event.data.action)
+      if (event.data?.type === "epic-index-navigate") navigate(event.data.destination)
     }
     window.addEventListener("message", receive)
     return () => window.removeEventListener("message", receive)
@@ -227,8 +221,7 @@ function IndexApp() {
           workspaceId, shortKey: field("shortKey"), title: field("title"), description: field("description"),
         })
         setCatalog((current) => current && { ...current, indexes: [...current.indexes, saved] })
-        setSelectedIndex(indexKey(saved))
-        setSelectedDocument("")
+        setLocation({ view: "index", key: indexKey(saved) })
       } else if (index && action === "folder") {
         const saved = await callIndex<IndexFolder>("createFolder", {
           workspaceId: index.workspaceId, shortKey: index.shortKey, name: field("name"),
@@ -246,7 +239,7 @@ function IndexApp() {
           fileName: file.name, contentBase64: await encodeFile(file), title: authoredTitle ?? null, description: "",
         })
         setCatalog((current) => current && { ...current, documents: [...current.documents, saved] })
-        setSelectedDocument(saved.id)
+        setLocation({ view: "index", key: indexKey(index), documentId: saved.id })
         void summarizeDocument(index, saved, !authoredTitle)
       }
       setAction(undefined)
@@ -268,7 +261,7 @@ function IndexApp() {
           : index && activeDocument ? <DocumentReader key={indexKey(index) + "/" + activeDocument.id} index={index} document={activeDocument} />
           : <div className="rounded-xl border border-dashed bg-card px-6 py-12 text-center">
             <FileText className="mx-auto mb-3 size-7 text-muted-foreground" aria-hidden />
-            <h1 className="text-lg font-semibold">{index?.title ?? "Knowledge Index"}</h1>
+            <h1 className="text-lg font-semibold">{index?.title ?? workspace?.name ?? "Knowledge Index"}</h1>
             {index?.description && <p className="mt-2 text-sm text-muted-foreground">{index.description}</p>}
             {index && folders.length > 0 ? <>
               <Button type="button" variant="outline" data-dragging={dragging}
@@ -315,9 +308,9 @@ function IndexApp() {
           <Button variant="ghost" size="icon-sm" aria-label="Create index" title="Create index" disabled={!catalog?.workspaces.length}
             onClick={() => openAction("index")}><Plus aria-hidden /></Button>
         </div>
-        {indexes.length > 1 ? <Select value={index ? indexKey(index) : ""} onValueChange={(value) => {
-          setSelectedIndex(value)
-          setSelectedDocument("")
+        {indexes.length > 1 || (!index && indexes.length > 0) ? <Select value={index ? indexKey(index) : ""} onValueChange={(key) => {
+          setDropError("")
+          setLocation({ view: "index", key })
         }}>
           <SelectTrigger className="w-full bg-background" aria-label="Knowledge index"><SelectValue placeholder="Choose an index" /></SelectTrigger>
           <SelectContent>{indexes.map((item) => <SelectItem key={indexKey(item)} value={indexKey(item)}>
@@ -338,7 +331,7 @@ function IndexApp() {
                   <Button key={item.id} variant={item.id === activeDocument?.id ? "secondary" : "ghost"} size="sm"
                     className="w-full justify-start px-2" title={item.originalFileName}
                     aria-current={item.id === activeDocument?.id ? "true" : undefined}
-                    onClick={() => setSelectedDocument(item.id)}>
+                    onClick={() => setLocation({ view: "index", key: indexKey(index), documentId: item.id })}>
                     <FileText aria-hidden /><span className="truncate">{item.originalFileName}</span>
                   </Button>)}
                 {!documents.some((item) => item.folderId === folder.id) &&

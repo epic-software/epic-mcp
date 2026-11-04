@@ -1,7 +1,7 @@
+using Epic.Infra.Sql;
 using Epic.Mcp;
-using Microsoft.Data.Sqlite;
-using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.DependencyInjection;
+using Microsoft.Extensions.Logging;
 using ModelContextProtocol.Extensions.Apps;
 
 namespace Epic.Labs.Workspace;
@@ -21,12 +21,9 @@ public sealed class WorkspaceModule : IMcpModule
     /// <inheritdoc/>
     public void ConfigureServices(IServiceCollection services)
     {
-        var path = Environment.GetEnvironmentVariable("EPIC_DATABASE");
-        if (string.IsNullOrWhiteSpace(path))
-            path = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "Epic", "epic.db");
-        if (!Path.IsPathFullyQualified(path)) throw new ArgumentException("Use an absolute Epic database path.");
-        var connection = new SqliteConnectionStringBuilder { DataSource = path, ForeignKeys = true, Pooling = false }.ToString();
-        services.AddDbContextFactory<WorkspaceDbContext>(options => options.UseSqlite(connection));
+        var path = EpicDatabase.ResolvePath();
+        services.AddDbContextFactory<WorkspaceDbContext>(options => EpicDatabase.Configure(options, path));
+        services.AddSingleton(new WorkspaceDatabasePath(path));
         services.AddSingleton<WorkspaceModelService>();
     }
 
@@ -37,8 +34,16 @@ public sealed class WorkspaceModule : IMcpModule
     /// <inheritdoc/>
     public async ValueTask InitializeAsync(IServiceProvider services, CancellationToken cancellationToken)
     {
-        var factory = services.GetRequiredService<IDbContextFactory<WorkspaceDbContext>>();
-        await using var db = await factory.CreateDbContextAsync(cancellationToken);
-        await WorkspaceSchema.InitializeAsync(db, cancellationToken);
+        try
+        {
+            await EpicDatabaseMigrator.ApplyAsync(services.GetRequiredService<WorkspaceDatabasePath>().Value, cancellationToken);
+        }
+        catch (EpicDatabaseSchemaException error)
+        {
+            services.GetService<ILogger<WorkspaceModule>>()?.LogError("{Recovery}", error.Message);
+            throw;
+        }
     }
+
+    private sealed record WorkspaceDatabasePath(string Value);
 }

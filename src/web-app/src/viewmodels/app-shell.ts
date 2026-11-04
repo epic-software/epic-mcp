@@ -26,7 +26,7 @@ export interface ShellViewModel {
 export interface PageViewModel {
   id: string
   title: string
-  breadcrumbs: { title: string; href?: string }[]
+  breadcrumbs: { title: string; href?: string; onSelect?: () => void }[]
 }
 
 export interface AppShellProps {

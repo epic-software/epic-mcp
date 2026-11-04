@@ -21,33 +21,33 @@ public sealed record RepositoryIdentity(string Provider, string Organization, st
 public sealed class PullRequest
 {
     /// <summary>Provider identity of the repository receiving the change.</summary>
-    public RepositoryIdentity TargetRepository { get; }
+    public RepositoryIdentity TargetRepository { get; private set; } = null!;
     /// <summary>Provider number when one exists.</summary>
     public long? Number { get; }
     /// <summary>Provider identifier for a pull request without a number.</summary>
-    public string? ExternalReference { get; }
+    public string? ExternalReference { get; private set; }
     /// <summary>Provider identity of the source repository, which may be a fork.</summary>
-    public RepositoryIdentity? SourceRepository { get; }
+    public RepositoryIdentity? SourceRepository { get; private set; }
     /// <summary>Observed source ref.</summary>
-    public string? SourceRefName { get; }
+    public string? SourceRefName { get; private set; }
     /// <summary>Observed target ref.</summary>
-    public string? TargetRefName { get; }
+    public string? TargetRefName { get; private set; }
     /// <summary>Display title from the provider.</summary>
-    public string? Title { get; }
+    public string? Title { get; private set; }
     /// <summary>Lifecycle status from the provider.</summary>
-    public string? Status { get; }
+    public string? Status { get; private set; }
     /// <summary>Draft state independent of the lifecycle status.</summary>
-    public bool? IsDraft { get; }
+    public bool? IsDraft { get; private set; }
     /// <summary>Remote author when supplied.</summary>
-    public string? CreatedBy { get; }
+    public string? CreatedBy { get; private set; }
     /// <summary>Provider creation time in UTC.</summary>
-    public DateTimeOffset? CreatedAtUtc { get; }
+    public DateTimeOffset? CreatedAtUtc { get; private set; }
     /// <summary>Provider closure time in UTC.</summary>
-    public DateTimeOffset? ClosedAtUtc { get; }
+    public DateTimeOffset? ClosedAtUtc { get; private set; }
     /// <summary>Browser link to the pull request.</summary>
-    public Uri? WebUrl { get; }
+    public Uri? WebUrl { get; private set; }
     /// <summary>Time Epic successfully observed the metadata.</summary>
-    public DateTimeOffset ObservedAtUtc { get; }
+    public DateTimeOffset ObservedAtUtc { get; private set; }
 
     /// <summary>Distinguishes numeric and external identities in the target repository.</summary>
     public string Reference => Number is { } number ? "number:" + number.ToString(CultureInfo.InvariantCulture) : "external:" + ExternalReference;
@@ -57,6 +57,16 @@ public sealed class PullRequest
         RepositoryIdentity? sourceRepository, string? sourceRefName, string? targetRefName,
         string? title, string? status, bool? isDraft, string? createdBy, DateTimeOffset? createdAtUtc,
         DateTimeOffset? closedAtUtc, Uri? webUrl, DateTimeOffset observedAtUtc)
+        : this(number, externalReference, sourceRepository, sourceRefName, targetRefName, title, status, isDraft,
+            createdBy, createdAtUtc, closedAtUtc, webUrl, observedAtUtc)
+    {
+        TargetRepository = targetRepository ?? throw new ArgumentNullException(nameof(targetRepository));
+    }
+
+    // The repository identity is restored separately from these observed facts.
+    private PullRequest(long? number, string? externalReference, RepositoryIdentity? sourceRepository,
+        string? sourceRefName, string? targetRefName, string? title, string? status, bool? isDraft,
+        string? createdBy, DateTimeOffset? createdAtUtc, DateTimeOffset? closedAtUtc, Uri? webUrl, DateTimeOffset observedAtUtc)
     {
         if (number is <= 0 || number is null && string.IsNullOrWhiteSpace(externalReference))
             throw new ArgumentException("A pull request needs a positive number or an external reference.", nameof(number));
@@ -64,7 +74,6 @@ public sealed class PullRequest
             throw new ArgumentException("The pull request URL must use HTTP or HTTPS.", nameof(webUrl));
         if (closedAtUtc < createdAtUtc)
             throw new ArgumentException("Closure cannot precede creation.", nameof(closedAtUtc));
-        TargetRepository = targetRepository ?? throw new ArgumentNullException(nameof(targetRepository));
         Number = number;
         ExternalReference = externalReference is null ? null : DomainGuard.Text(externalReference, nameof(externalReference));
         SourceRepository = sourceRepository;
@@ -78,5 +87,36 @@ public sealed class PullRequest
         ClosedAtUtc = closedAtUtc?.ToUniversalTime();
         WebUrl = webUrl;
         ObservedAtUtc = observedAtUtc.ToUniversalTime();
+    }
+
+    /// <summary>
+    /// Advances provider metadata for the same pull request and fills a missing fork identity on an equal observation.
+    /// </summary>
+    public void ApplyObservation(PullRequest observation)
+    {
+        ArgumentNullException.ThrowIfNull(observation);
+        if (TargetRepository != observation.TargetRepository || Reference != observation.Reference)
+            throw new ArgumentException("The pull request does not match the retained repository identity.", nameof(observation));
+
+        if (observation.ObservedAtUtc > ObservedAtUtc)
+        {
+            ExternalReference = observation.ExternalReference;
+            SourceRepository = observation.SourceRepository;
+            SourceRefName = observation.SourceRefName;
+            TargetRefName = observation.TargetRefName;
+            Title = observation.Title;
+            Status = observation.Status;
+            IsDraft = observation.IsDraft;
+            CreatedBy = observation.CreatedBy;
+            CreatedAtUtc = observation.CreatedAtUtc;
+            ClosedAtUtc = observation.ClosedAtUtc;
+            WebUrl = observation.WebUrl;
+            ObservedAtUtc = observation.ObservedAtUtc;
+        }
+        else if (observation.ObservedAtUtc == ObservedAtUtc && SourceRepository is null &&
+            observation.SourceRepository is not null && SourceRefName == observation.SourceRefName)
+        {
+            SourceRepository = observation.SourceRepository;
+        }
     }
 }

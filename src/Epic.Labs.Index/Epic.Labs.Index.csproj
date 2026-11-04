@@ -10,10 +10,10 @@
     <ProjectReference Include="../Epic.Mcp/Epic.Mcp.csproj" />
     <PackageReference Include="ModelContextProtocol" Version="2.3.0" />
     <PackageReference Include="ModelContextProtocol.Extensions.Apps" Version="2.3.0" />
-    <PackageReference Include="Microsoft.EntityFrameworkCore.Sqlite" Version="11.0.0-rc.3.26522.148" />
+    <ProjectReference Include="../Epic.Infra.Sql/Epic.Infra.Sql.csproj" />
     <None Update="module.json" CopyToOutputDirectory="PreserveNewest" CopyToPublishDirectory="PreserveNewest" />
     <EmbeddedResource Include="obj/index-ui/index.html" LogicalName="index.html" />
-    <IndexUiSource Include="Ui/*.html;Ui/*.tsx;Ui/*.ts;Ui/*.css;$(IndexToolchainDir)/package*.json;$(IndexToolchainDir)/vite.index.config.ts;$(IndexToolchainDir)/src/index.css;$(IndexToolchainDir)/src/components/ui/*.tsx;$(IndexToolchainDir)/src/lib/utils.ts;$(IndexToolchainDir)/src/lib/code-highlighting.ts;$(IndexToolchainDir)/src/assets/*" />
+    <IndexUiSource Include="Ui/*.html;Ui/*.tsx;Ui/*.ts;Ui/*.css;$(IndexToolchainDir)/package*.json;$(IndexToolchainDir)/vite.index.config.ts;$(IndexToolchainDir)/src/index.css;$(IndexToolchainDir)/src/components/ui/*.tsx;$(IndexToolchainDir)/src/lib/utils.ts;$(IndexToolchainDir)/src/lib/code-highlighting.ts;$(IndexToolchainDir)/src/lib/index-navigation.ts;$(IndexToolchainDir)/src/assets/*" />
   </ItemGroup>
   <Target Name="RestoreIndexUi" BeforeTargets="BuildIndexUi">
     <Exec WorkingDirectory="$(IndexToolchainDir)" Command="npm ci --no-audit --no-fund" Condition="!Exists('$(IndexToolchainDir)/node_modules/.package-lock.json') Or !Exists('$(IndexToolchainDir)/node_modules/marked/package.json') Or !Exists('$(IndexToolchainDir)/node_modules/dompurify/package.json')" />

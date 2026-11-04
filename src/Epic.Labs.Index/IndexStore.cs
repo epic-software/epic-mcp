@@ -1,5 +1,6 @@
 using System.Security.Cryptography;
 using System.Text;
+using Epic.Infra.Sql;
 using Epic.Labs.Index.Domain;
 using Microsoft.Data.Sqlite;
 
@@ -11,46 +12,14 @@ namespace Epic.Labs.Index;
 internal sealed class IndexStore(string databasePath, UploadStorage storage)
 {
     private static readonly UTF8Encoding Utf8 = new(false, true);
-    private readonly string connectionString = new SqliteConnectionStringBuilder
-    {
-        DataSource = databasePath, Mode = SqliteOpenMode.ReadWrite, Pooling = false, ForeignKeys = true
-    }.ToString();
+    private readonly string connectionString = EpicDatabase.ConnectionString(databasePath, SqliteOpenMode.ReadWrite);
 
     /// <summary>
-    /// Installs module-owned tables and reconciles uploads interrupted by a prior host process.
+    /// Reconciles uploads interrupted by a prior host process.
     /// </summary>
     internal void Initialize(CancellationToken cancellationToken)
     {
         using var db = Open();
-        using var schema = Command(db, """
-            CREATE TABLE IF NOT EXISTS index_catalog (
-                workspace_id TEXT NOT NULL REFERENCES epic_workspaces(id),
-                short_key TEXT NOT NULL, title TEXT NOT NULL, description TEXT NOT NULL,
-                PRIMARY KEY (workspace_id, short_key)
-            );
-            CREATE TABLE IF NOT EXISTS index_folders (
-                id TEXT NOT NULL PRIMARY KEY, workspace_id TEXT NOT NULL, index_key TEXT NOT NULL,
-                name TEXT NOT NULL, name_key TEXT NOT NULL,
-                FOREIGN KEY (workspace_id, index_key) REFERENCES index_catalog(workspace_id, short_key),
-                UNIQUE (workspace_id, index_key, name_key), UNIQUE (workspace_id, index_key, id)
-            );
-            CREATE TABLE IF NOT EXISTS index_documents (
-                workspace_id TEXT NOT NULL, index_key TEXT NOT NULL, folder_id TEXT NOT NULL,
-                id TEXT NOT NULL, original_file_name TEXT NOT NULL, file_name_key TEXT NOT NULL,
-                title TEXT NOT NULL, description TEXT NOT NULL, size INTEGER NOT NULL, digest TEXT NOT NULL,
-                ready INTEGER NOT NULL DEFAULT 0 CHECK (ready IN (0, 1)),
-                PRIMARY KEY (workspace_id, index_key, id), UNIQUE (folder_id, file_name_key),
-                FOREIGN KEY (workspace_id, index_key, folder_id) REFERENCES index_folders(workspace_id, index_key, id)
-            );
-            CREATE TABLE IF NOT EXISTS index_summary_requests (
-                workspace_id TEXT NOT NULL, index_key TEXT NOT NULL, document_id TEXT NOT NULL,
-                request_id TEXT NOT NULL UNIQUE, suggest_title INTEGER NOT NULL, completed INTEGER NOT NULL DEFAULT 0,
-                PRIMARY KEY (workspace_id, index_key, document_id),
-                FOREIGN KEY (workspace_id, index_key, document_id) REFERENCES index_documents(workspace_id, index_key, id)
-            );
-            """);
-        schema.ExecuteNonQuery();
-
         var workspaces = Read(db, """
             SELECT w.id, w.code, w.name FROM epic_workspaces w
             WHERE EXISTS (SELECT 1 FROM index_documents d WHERE d.workspace_id = w.id AND d.ready = 0)

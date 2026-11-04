@@ -71,6 +71,22 @@ public sealed class WorkspaceAppTests
             Assert.Equal(31, model.GetProperty("concepts").GetArrayLength());
             Assert.Equal(24, model.GetProperty("relationships").GetArrayLength());
             Assert.Empty(model.GetProperty("fields").EnumerateArray());
+            var workspace = Path.Combine(ServerProcess.Repository, "src", "Epic.Labs.Workspace");
+            using var seed = JsonDocument.Parse(await File.ReadAllTextAsync(Path.Combine(workspace, "seed.json")));
+            using var definitions = JsonDocument.Parse(await File.ReadAllTextAsync(Path.Combine(workspace, "finding-model.json")));
+            var concepts = seed.RootElement.GetProperty("concepts").EnumerateArray()
+                .Concat(definitions.RootElement.GetProperty("concepts").EnumerateArray())
+                .GroupBy(item => item.GetProperty("id").GetString()).Select(group => group.Last());
+            AssertSeed("boundedContexts", seed.RootElement.GetProperty("boundedContexts").EnumerateArray());
+            AssertSeed("concepts", concepts);
+            AssertSeed("relationships", definitions.RootElement.GetProperty("relationships").EnumerateArray());
+
+            void AssertSeed(string collection, IEnumerable<JsonElement> expected)
+            {
+                var stored = model.GetProperty(collection).EnumerateArray().ToArray();
+                foreach (var item in expected)
+                    Assert.Contains(stored, row => JsonElement.DeepEquals(item, row));
+            }
             await Error(server, "context_create", "Name is required", ("input", Context(" ")));
             await Error(server, "context_create", "Purpose is required", ("input", new { name = "Invalid", purpose = " ", reviewStatus = "Draft" }));
             await Error(server, "context_create", "Review status", ("input", new { name = "Invalid", purpose = "Purpose", reviewStatus = "Published" }));

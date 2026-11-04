@@ -1,7 +1,9 @@
 using Epic.Domain.Reviews;
 using Epic.Domain.Reviews.Flag;
-using Epic.Labs.Findings;
-using Epic.Labs.Findings.Persistence;
+using Epic.Domain.Reviews.PullRequest;
+using Epic.Application.Findings;
+using Epic.Infra.Sql;
+using Epic.Infra.Sql.Findings;
 using Microsoft.Data.Sqlite;
 using Microsoft.EntityFrameworkCore;
 using ModelContextProtocol;
@@ -24,8 +26,9 @@ public sealed class FindingsPersistenceTests
         await using var db = Context(directory);
         Assert.False(db.Database.HasPendingModelChanges());
 
-        await FindingsDatabaseMigrator.ApplyAsync(db.Database.GetDbConnection().DataSource, Token);
+        await EpicDatabaseMigrator.ApplyAsync(db.Database.GetDbConnection().DataSource, Token);
 
+        Assert.Single(await db.Database.GetAppliedMigrationsAsync(Token));
         Assert.Empty(await db.Database.GetPendingMigrationsAsync(Token));
         Assert.Empty(await db.Set<FindingRow>().ToListAsync(Token));
         Assert.Empty(await db.Set<NoteRow>().ToListAsync(Token));
@@ -56,8 +59,42 @@ public sealed class FindingsPersistenceTests
         Assert.True(loaded.IsDraft);
         Assert.Null(loaded.CreatedBy);
         Assert.Equal(Later.ToUniversalTime(), loaded.ObservedAtUtc);
+        Assert.Equal(observation.WebUrl, loaded.WebUrl);
         Assert.Equal(registered.Id, (await service.RegisterAsync(Request with { PullRequest = observation }, Token)).Id);
         await Assert.ThrowsAsync<ArgumentException>(() => service.RegisterAsync(Request, Token).AsTask());
+    }
+
+    [Fact, Trait("Requirement", "finding-pull-request-link")]
+    public async Task RegisterAsync_UpdatesSharedPullRequestFromNewerObservationsAndEnrichesEqualObservations()
+    {
+        using var directory = new TemporaryDirectory();
+        var service = new FindingService(await OpenAsync(directory));
+        var target = new RepositoryIdentity("github", "organization", "native-target");
+        var fork = new RepositoryIdentity("github", "fork-owner", "native-source");
+
+        var first = await Register("first", Observe(Later, "Initial", null));
+        await Register("equal", Observe(Later, "Same time", fork));
+        var enriched = (await service.GetAsync(first.Id, Token))!.Detail!.PullRequest!;
+        Assert.Equal("Initial", enriched.Title);
+        Assert.Equal(fork, enriched.SourceRepository);
+
+        var newer = Later.AddHours(1);
+        var latest = await Register("newer", Observe(newer, "Latest", fork));
+        await Register("older", Observe(Later, "Older", null));
+
+        var retained = (await service.GetAsync(first.Id, Token))!.Detail!.PullRequest!;
+        Assert.Equal("Latest", retained.Title);
+        Assert.Equal(newer.ToUniversalTime(), retained.ObservedAtUtc);
+        Assert.Equal(fork, retained.SourceRepository);
+        Assert.Equal("Latest", (await service.GetAsync(latest.Id, Token))!.Detail!.PullRequest!.Title);
+        await using var db = Context(directory);
+        Assert.Equal(1, await db.Set<PullRequest>().CountAsync(Token));
+
+        ValueTask<Epic.Application.Findings.Finding> Register(string operation, PullRequest observation) =>
+            service.RegisterAsync(Request with { OperationKey = operation, PullRequest = observation }, Token);
+
+        PullRequest Observe(DateTimeOffset time, string title, RepositoryIdentity? source) =>
+            new(target, 21, null, source, "refs/heads/topic", null, title, "open", false, null, null, null, null, time);
     }
 
     [Fact, Trait("Requirement", "finding-display-identity")]
@@ -326,8 +363,10 @@ public sealed class FindingsPersistenceTests
         Assert.DoesNotContain(matches, match => match.Id == finding.Id);
     }
 
-    [Fact, Trait("Requirement", "finding-legacy-database")]
-    public async Task InitializeAsync_LegacySchemaFailsWithRecoveryPathAndLeavesDataIntact()
+    [Theory, Trait("Requirement", "database-schema-lineage")]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task InitializeAsync_UnrecognizedSchemaFailsWithRecoveryPathAndLeavesDataIntact(bool withHistory)
     {
         using var directory = new TemporaryDirectory();
         await using var db = Context(directory);
@@ -335,12 +374,21 @@ public sealed class FindingsPersistenceTests
             CREATE TABLE findings (id TEXT PRIMARY KEY, operation_key TEXT NOT NULL);
             INSERT INTO findings VALUES ('legacy', 'original');
             """, Token);
+        if (withHistory)
+        {
+            await db.Database.ExecuteSqlRawAsync("""
+                CREATE TABLE __EFMigrationsHistory (MigrationId TEXT PRIMARY KEY, ProductVersion TEXT NOT NULL);
+                INSERT INTO __EFMigrationsHistory VALUES ('20261103082744_InitialFindings', '11.0');
+                """, Token);
+        }
+
         var repository = new FindingSqlRepository(new ContextFactory(directory));
+        var error = await Assert.ThrowsAsync<EpicDatabaseSchemaException>(() => repository.InitializeAsync(Token).AsTask());
 
-        var error = await Assert.ThrowsAsync<LegacyFindingsDatabaseException>(() => repository.InitializeAsync(Token).AsTask());
-
-        Assert.Contains("Legacy Findings database", error.Message);
+        Assert.Contains("Unsupported Epic database schema", error.Message);
         Assert.Equal("original", await db.Database.SqlQueryRaw<string>("SELECT operation_key AS Value FROM findings").SingleAsync(Token));
+        Assert.Empty(await db.Database.SqlQueryRaw<string>(
+            "SELECT name AS Value FROM sqlite_schema WHERE name IN ('__EFMigrationsLock', 'bounded_context', 'index_catalog')").ToListAsync(Token));
     }
 
     private static async Task<FindingSqlRepository> OpenAsync(TemporaryDirectory directory)
@@ -350,15 +398,15 @@ public sealed class FindingsPersistenceTests
         return repository;
     }
 
-    private static FindingsDbContext Context(TemporaryDirectory directory) => new ContextFactory(directory).CreateDbContext();
+    private static EpicDbContext Context(TemporaryDirectory directory) => new ContextFactory(directory).CreateDbContext();
 
-    private sealed class ContextFactory(TemporaryDirectory directory) : IDbContextFactory<FindingsDbContext>
+    private sealed class ContextFactory(TemporaryDirectory directory) : IDbContextFactory<EpicDbContext>
     {
-        public FindingsDbContext CreateDbContext()
+        public EpicDbContext CreateDbContext()
         {
-            var connection = new SqliteConnectionStringBuilder(FindingsDatabase.ConnectionString(
+            var connection = new SqliteConnectionStringBuilder(EpicDatabase.ConnectionString(
                 Path.Combine(directory.Path, "findings.db"))) { DefaultTimeout = 1 };
-            return new(new DbContextOptionsBuilder<FindingsDbContext>().UseSqlite(connection.ToString()).Options);
+            return new(new DbContextOptionsBuilder<EpicDbContext>().UseSqlite(connection.ToString()).Options);
         }
     }
 }

@@ -1,5 +1,5 @@
 using Epic.Analysis;
-using Epic.Labs.Findings;
+using Epic.Application.Findings;
 using Epic.Mcp;
 using Microsoft.Extensions.DependencyInjection;
 

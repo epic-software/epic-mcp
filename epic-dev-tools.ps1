@@ -4,7 +4,7 @@
 .SYNOPSIS
 Opens the local Epic development menu on Windows.
 .DESCRIPTION
-Uses the repository's Findings migrator and registers the
+Uses the shared Epic database migrator and registers the
 published stdio host with Codex. Stores the optional MCP UI token encrypted for the
 current Windows user. SQLite backups use the online backup API.
 #>

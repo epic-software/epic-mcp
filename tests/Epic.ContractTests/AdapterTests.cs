@@ -1,7 +1,8 @@
-using Epic.Labs.Findings.Persistence;
+using Epic.Infra.Sql;
+using Epic.Infra.Sql.Findings;
 using Microsoft.EntityFrameworkCore;
 using Epic.Analysis;
-using Epic.Labs.Findings;
+using Epic.Application.Findings;
 using ModelContextProtocol;
 using Xunit;
 
@@ -133,10 +134,9 @@ public sealed class AdapterTests
         Assert.All(results, result => Assert.Equal(request.OperationKey, result.OperationKey));
     }
 
-    private sealed class TestContextFactory(string path) : IDbContextFactory<FindingsDbContext>
+    private sealed class TestContextFactory(string path) : IDbContextFactory<EpicDbContext>
     {
-        public FindingsDbContext CreateDbContext() => new(new DbContextOptionsBuilder<FindingsDbContext>()
-            .UseSqlite(FindingsDatabase.ConnectionString(path)).Options);
+        public EpicDbContext CreateDbContext() => EpicDbContextFactory.Create(path);
     }
 
     [Fact, Trait("Requirement", "finding-storage")]

@@ -64,10 +64,10 @@ function resolvePage(id: string): PageViewModel {
 }
 
 export function App({ gateway, displayControl, renderIndexPage }: {
-  gateway: WorkspaceGateway; displayControl?: ReactNode; renderIndexPage: (onTrail: (trail: string[]) => void, toolbar: HTMLDivElement | null) => ReactNode
+  gateway: WorkspaceGateway; displayControl?: ReactNode; renderIndexPage: (onTrail: (trail: PageViewModel["breadcrumbs"]) => void, toolbar: HTMLDivElement | null) => ReactNode
 }) {
   const pageId = useSyncExternalStore(subscribeToPage, getPageId)
-  const [indexTrail, setIndexTrail] = useState<string[]>([])
+  const [indexTrail, setIndexTrail] = useState<PageViewModel["breadcrumbs"]>([])
   const [indexToolbar, setIndexToolbar] = useState<HTMLDivElement | null>(null)
   const isReviewPage = pageId === "review" || pageId.startsWith("review/")
   const review = useReviewFindings(gateway, isReviewPage)
@@ -85,7 +85,7 @@ export function App({ gateway, displayControl, renderIndexPage }: {
   const showConcepts = Boolean(match?.[2])
   let page = resolvePage(pageId)
   if (pageId === "index" && indexTrail.length) {
-    page = { id: "index", title: indexTrail[indexTrail.length - 1], breadcrumbs: indexTrail.map((title) => ({ title })) }
+    page = { id: "index", title: indexTrail[indexTrail.length - 1].title, breadcrumbs: indexTrail }
   }
   const reviewProcess = resolvePage(reviewProcessId)
   if (isReviewPage) {

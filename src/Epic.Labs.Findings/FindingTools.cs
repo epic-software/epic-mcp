@@ -1,5 +1,6 @@
 using System.ComponentModel;
 using System.Text.Json;
+using Epic.Application.Findings;
 using Epic.Mcp;
 using ModelContextProtocol.Server;
 
