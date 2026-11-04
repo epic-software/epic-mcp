@@ -23,7 +23,7 @@ On Linux or macOS:
 curl -fsSL https://raw.githubusercontent.com/epic-software/epic-mcp/main/scripts/install.sh | sh
 ```
 
-Review [install.ps1](scripts/install.ps1) or [install.sh](scripts/install.sh) before running it. The installers download the newest successful `main` prerelease, verify its SHA-256 checksum, and install it at a stable path. They print the exact command for registering the server with Codex. Copy and run that command, then check that Codex has the registration:
+Review [install.ps1](https://github.com/epic-software/epic-mcp/blob/codex/issue-12-installer/scripts/install.ps1) or [install.sh](https://github.com/epic-software/epic-mcp/blob/codex/issue-12-installer/scripts/install.sh) before running them.
 
 ```sh
 codex mcp list
@@ -43,7 +43,7 @@ For building from source, continue with [Build from source](#build-from-source).
 
 There is no bundle for Windows ARM64, Linux ARM64, or Intel macOS. macOS security settings may require you to allow an unsigned executable. No .NET SDK, GitHub CLI, or GitHub account is required to run a published bundle.
 
-Until the repository is public, the public raw-script and release-download URLs above will not work for general users. A release also needs to have been published by a successful push to `main).
+Until the repository is public, the public raw-script and release-download URLs above will not work for general users. A release also needs to have been published by a successful push to `main`.
 
 ### Register with Codex
 
@@ -54,7 +54,7 @@ codex mcp add epic --env MCP_MODULES=prompt-assistance -- "$HOME/.local/share/ep
 codex mcp list
 ```
 
-For Windows, the server executable is `%LOCALAPPDATA%\\EpicMcp\\current\\Epic.Mcp.Host.exe`; copy the PowerShell command printed by the installer. Restart or reload Codex if the new server does not appear in the current session. `codex mcp list` confirms the saved registration; it does not by itself prove that the server started or that tool calls work.
+For Windows, the server executable is `%LOCALAPPDATA%\EpicMcp\current\Epic.Mcp.Host.exe`; copy the PowerShell command printed by the installer. Restart or reload Codex if the new server does not appear in the current session. `codex mcp list` confirms the saved registration; it does not by itself prove that the server started or that tool calls work.
 
 The example selects the `prompt-assistance` module. See [Module selection](#module-selection) to choose other modules.
 
@@ -71,7 +71,7 @@ To update, run the same installer again. The `current` installation path stays t
 To remove Epic MCP:
 
 1. Remove the `epic` server registration from every client. For Codex, run `codex mcp remove epic`.
-2. Delete the installation directory printed by the installer. The defaults are `$HOME/.local/share/epic-mcp` (or `$XDG_DATA_HOME/epic-mcp`) on Linux/macOS and `%LOCALAPPDATA%\\EpicMcp` on Windows.
+2. Delete the installation directory printed by the installer. The defaults are `$HOME/.local/share/epic-mcp` (or `$XDG_DATA_HOME/epic-mcp`) on Linux/macOS and `%LOCALAPPDATA%\EpicMcp` on Windows.
 
 This removes the server files, not module data. See [Findings data](src/Epic.Labs.Findings/README.md) for its persistence and configuration.
 
