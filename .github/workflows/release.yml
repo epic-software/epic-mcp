@@ -55,7 +55,7 @@ jobs:
     if: github.event_name == 'push' && github.ref == 'refs/heads/main'
     needs: package
     runs-on: windows-latest
-    environment: windows-signing
+    environment: production
     permissions:
       contents: read
       id-token: write
@@ -90,9 +90,9 @@ jobs:
       - name: Sign Windows binaries
         uses: azure/artifact-signing-action@c7ab2a863ab5f9a846ddb8265964877ef296ee82 # v2
         with:
-          endpoint: ${{ vars.ARTIFACT_SIGNING_ENDPOINT }}
-          signing-account-name: ${{ vars.ARTIFACT_SIGNING_ACCOUNT }}
-          certificate-profile-name: ${{ vars.ARTIFACT_SIGNING_PROFILE }}
+          endpoint: https://weu.codesigning.azure.net/
+          signing-account-name: dmr-epic-prd-sgn
+          certificate-profile-name: dmr-epic-prd-pub-trust
           files-catalog: ${{ github.workspace }}\artifacts\package\signing-targets.txt
           exclude-environment-credential: true
           exclude-azure-cli-credential: false
