@@ -1,10 +1,116 @@
-# Getting started
+# Epic MCP onboarding
 
-This is a source-build guide; a packaged release and supported platform matrix have not yet been established. The repository pins the exact .NET SDK in `global.json` (currently a .NET 11 preview) and requires PowerShell and Node.js 24 or newer. Install that SDK before building.
+## Quick start
 
-## Build and verify
+Choose the path that matches what you want to do:
 
-From the repository root:
+- **Use Epic MCP:** install a self-contained release bundle. You do not need the .NET SDK. The install commands below become usable after the repository is public and a successful `main` build has published a release.
+- **Build or change Epic MCP:** use the source-build steps below. This requires the exact .NET SDK pinned in `global.json`.
+
+### Install a release bundle
+
+Supported bundles are Windows x64, Linux x64, and macOS ARM64 (Apple silicon). The bundles include the .NET runtime.
+
+On Windows, open PowerShell:
+
+```powershell
+irm https://raw.githubusercontent.com/epic-software/epic-mcp/main/scripts/install.ps1 | iex
+```
+
+On Linux or macOS:
+
+```sh
+curl -fsSL https://raw.githubusercontent.com/epic-software/epic-mcp/main/scripts/install.sh | sh
+```
+
+Review [install.ps1](scripts/install.ps1) or [install.sh](scripts/install.sh) before running it. The installers download the newest successful `main` prerelease, verify its SHA-256 checksum, and install it at a stable path. They print the exact command for registering the server with Codex. Copy and run that command, then check that Codex has the registration:
+
+```sh
+codex mcp list
+```
+
+For building from source, continue with [Build from source](#build-from-source).
+
+## Install and run
+
+### Requirements and supported platforms
+
+| Platform | Bundle | Installer requirements |
+| --- | --- | --- |
+| Windows x64 | `win-x64` | PowerShell and an x64 processor |
+| Linux x64 | `linux-x64` | `curl`, `tar`, and Python 3 |
+| macOS ARM64 (Apple silicon) | `osx-arm64` | `curl`, `tar`, and Python 3 |
+
+There is no bundle for Windows ARM64, Linux ARM64, or Intel macOS. macOS security settings may require you to allow an unsigned executable. No .NET SDK, GitHub CLI, or GitHub account is required to run a published bundle.
+
+Until the repository is public, the public raw-script and release-download URLs above will not work for general users. A release also needs to have been published by a successful push to `main).
+
+### Register with Codex
+
+The installer prints a command using the actual installation path. Use that command, since it accounts for your platform and any custom `XDG_DATA_HOME` path. For a default Linux or macOS install, the command has this shape:
+
+```sh
+codex mcp add epic --env MCP_MODULES=prompt-assistance -- "$HOME/.local/share/epic-mcp/current/Epic.Mcp.Host"
+codex mcp list
+```
+
+For Windows, the server executable is `%LOCALAPPDATA%\\EpicMcp\\current\\Epic.Mcp.Host.exe`; copy the PowerShell command printed by the installer. Restart or reload Codex if the new server does not appear in the current session. `codex mcp list` confirms the saved registration; it does not by itself prove that the server started or that tool calls work.
+
+The example selects the `prompt-assistance` module. See [Module selection](#module-selection) to choose other modules.
+
+### Use another MCP client
+
+Epic MCP uses a local stdio transport. In a client that supports local stdio servers, set its command to the installed executable path, leave its arguments empty, and set `MCP_MODULES` in the server process environment. On Windows, use `Epic.Mcp.Host.exe`; on Linux and macOS, use `Epic.Mcp.Host`.
+
+The configuration file format and reload behavior depend on the client. Use that client's instructions to register a local stdio server. The Codex CLI example above should not be copied into a different client's configuration without adapting its format.
+
+### Update or remove
+
+To update, run the same installer again. The `current` installation path stays the same, so client registrations continue to point to the updated files. Stop clients using the server before updating, especially on Windows where running files may be locked. If a download or checksum verification fails, the installer keeps the previous installation in place.
+
+To remove Epic MCP:
+
+1. Remove the `epic` server registration from every client. For Codex, run `codex mcp remove epic`.
+2. Delete the installation directory printed by the installer. The defaults are `$HOME/.local/share/epic-mcp` (or `$XDG_DATA_HOME/epic-mcp`) on Linux/macOS and `%LOCALAPPDATA%\\EpicMcp` on Windows.
+
+This removes the server files, not module data. See [Findings data](src/Epic.Labs.Findings/README.md) for its persistence and configuration.
+
+### Release selection
+
+Successful pushes to `main` publish prereleases tagged `main-<run>-<attempt>`. The installer selects the highest run and attempt numbers, not simply the most recently published release. These builds are prereleases and do not replace stable GitHub releases. The installed `VERSION` file contains the selected tag. See the [release page](https://github.com/epic-software/epic-mcp/releases) for published assets.
+
+## Build from source
+
+Use this section if you want to change the code, run the repository verification commands, or use a source-built host. Normal installation does not require these tools.
+
+### Prerequisites
+
+- Git, to clone the repository.
+- The exact .NET SDK pinned in `global.json`: `11.0.100-rc.3.26522.148`. The repository disables SDK roll-forward.
+- PowerShell 7 or later, for the repository scripts.
+- Node.js 24 or later, for the separate TypeScript workspace and its verification.
+
+Check the installed versions from the repository root:
+
+```powershell
+dotnet --version
+pwsh --version
+node --version
+npm --version
+```
+
+`dotnet --version` should print `11.0.100-rc.3.26522.148`.
+
+### Clone and verify
+
+Clone the public repository, or your fork if you are contributing:
+
+```sh
+git clone https://github.com/epic-software/epic-mcp.git
+cd epic-mcp
+```
+
+From the repository root, run the .NET and TypeScript verification steps:
 
 ```powershell
 ./scripts/Test-Epic.ps1
@@ -13,24 +119,72 @@ npm test
 npm run build
 ```
 
-The .NET script publishes the real host and modules and test fixtures, then runs the solution tests. Results are written under `artifacts/verification`. To publish a separate host for use with a client, run `./scripts/Publish-Epic.ps1`; it writes to `artifacts/epic` and requires an empty destination.
+`Test-Epic.ps1` publishes the production host and modules plus test fixtures, then runs the solution tests. Results are written under `artifacts/verification`. The npm commands verify the separate TypeScript workspace.
 
-## Connect an MCP client
+### Publish a source-built host
 
-The host uses stdio. In a client that accepts a command, arguments and environment variables for a local MCP server, use `dotnet` as the command and the absolute path to `artifacts/epic/Epic.Mcp.Host.dll` as its argument. Select modules through `MCP_MODULES`; an unset value selects the core host only. The following illustrates the common JSON shape on Windows; replace the path and adapt the wrapper to your client:
+To publish the host and its modules for a local MCP client:
+
+```powershell
+./scripts/Publish-Epic.ps1
+```
+
+The script writes to `artifacts/epic`. Its destination must be empty so that old module files cannot remain beside the new publish. It uses the SDK from `global.json`.
+
+### Register a source-built host with Codex
+
+The source-built host is a framework-dependent .NET application. Register it by launching `dotnet` with the absolute path to the published DLL:
+
+```sh
+codex mcp add epic-source --env MCP_MODULES=prompt-assistance -- dotnet /absolute/path/to/epic-mcp/artifacts/epic/Epic.Mcp.Host.dll
+codex mcp list
+```
+
+Replace the example path with the absolute path on your machine. Restart or reload Codex if needed. To remove this registration, run `codex mcp remove epic-source`.
+
+### Register with another MCP client
+
+For clients that accept a command, arguments, and environment variables, the source-build configuration has this shape:
 
 ```json
 {
   "command": "dotnet",
-  "args": ["C:\\path\\to\\epic-mcp\\artifacts\\epic\\Epic.Mcp.Host.dll"],
-  "env": { "MCP_MODULES": "prompt-assistance" }
+  "args": ["/absolute/path/to/epic-mcp/artifacts/epic/Epic.Mcp.Host.dll"],
+  "env": {
+    "MCP_MODULES": "prompt-assistance"
+  }
 }
 ```
 
-Restart the client, inspect the server's discovered tools, and invoke `prompt_select_instruction` with a non-empty `prompt`, for example `Explain this code`. The exact client configuration format varies; this example still needs verification with a named client and the pinned SDK.
+This is a generic stdio configuration shape. MCP clients use different configuration formats, and this example has not been tested end to end with a named client. Configure the equivalent command, DLL argument, and environment variable using your client's documentation.
 
-Available module IDs are `analysis`, `findings`, and `prompt-assistance`; separate them with commas to select more than one. Findings uses a local database; see [its configuration](src/Epic.Labs.Findings/README.md). Restrict actions with `MCP_ALLOWED_ACTIONS` when appropriate; if unset, all selected actions are allowed.
+After registering a server, use the client to inspect its discovered tools and, for example, invoke `prompt_select_instruction` with a non-empty `prompt` such as `Explain this code`. The host source defines that tool and input. Client interoperability still needs a real client test.
 
-## Model workspace
+### Module selection
 
-The TypeScript model workspace is separate from the MCP stdio host. After `npm ci`, run `npm run build` and `npm start`, then visit http://127.0.0.1:3000. Its default SQLite file is `data/model.sqlite`; `DDD_DATABASE` overrides the path.
+Set `MCP_MODULES` to a comma-separated list of module IDs:
+
+- `analysis`
+- `findings`
+- `prompt-assistance`
+
+For example: `MCP_MODULES=analysis,prompt-assistance`. If the variable is unset or empty, the host loads the core host only. Unknown or malformed IDs cause startup to fail rather than silently selecting a different set of modules.
+
+Findings uses local database storage. See [Findings configuration and persistence](src/Epic.Labs.Findings/README.md). The host also supports `MCP_ALLOWED_ACTIONS` to restrict available actions; when unset, actions from selected modules are allowed.
+
+### What has and has not been verified
+
+The repository source defines the installer targets, release asset names, installation paths, checksum checks, and stdio host configuration. PR checks for the release-bundle change run the packaged host's MCP initialization and tool-discovery smoke test on Windows x64, Linux x64, and macOS ARM64.
+
+Those checks do not exercise public release publication, public downloads, installation on a user's machine, Codex registration, or another MCP client's configuration and tool call. The source-build client examples above also have not been tested end to end. Do not treat `codex mcp list` alone as proof that the server started successfully.
+
+## TypeScript model workspace
+
+The TypeScript model workspace is separate from the MCP stdio host. From the repository root, run `npm ci`, then:
+
+```sh
+npm run build
+npm start
+```
+
+Open http://127.0.0.1:3000. The default SQLite file is `data/model.sqlite`; `DDD_DATABASE` overrides its path.
