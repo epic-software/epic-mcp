@@ -1,4 +1,6 @@
 using System.Text.RegularExpressions;
+using System.Text.Json;
+using Epic.Domain.Reviews.PullRequest;
 using Microsoft.EntityFrameworkCore;
 
 namespace Epic.Labs.Findings.Persistence;
@@ -19,6 +21,15 @@ internal sealed class FindingsDbContext(DbContextOptions<FindingsDbContext> opti
         });
         revisions.HasKey(x => new { x.RepositoryKey, x.RevisionId });
 
+        var pullRequests = model.Entity<PullRequestRow>();
+        pullRequests.ToTable("pull_requests", table => table.HasCheckConstraint("ck_pull_request_identity",
+            "(number IS NOT NULL AND number > 0) OR (number IS NULL AND external_reference IS NOT NULL AND length(trim(external_reference)) > 0)"));
+        pullRequests.HasKey(x => new { x.RepositoryKey, x.Reference });
+        pullRequests.HasIndex(x => new { x.Provider, x.Organization, x.NativeRepositoryId, x.Reference }).IsUnique();
+        pullRequests.Property(x => x.SourceRepository).HasConversion(
+            value => JsonSerializer.Serialize(value, (JsonSerializerOptions?)null),
+            value => JsonSerializer.Deserialize<RepositoryIdentity>(value, (JsonSerializerOptions?)null));
+
         var findings = model.Entity<FindingRow>();
         findings.ToTable("findings", table =>
         {
@@ -37,6 +48,8 @@ internal sealed class FindingsDbContext(DbContextOptions<FindingsDbContext> opti
             .HasForeignKey(x => new { x.RepositoryKey, x.CurrentRevisionId }).OnDelete(DeleteBehavior.Restrict);
         findings.HasIndex(x => new { x.CreatedUtcTicks, x.FindingId }).IsDescending(true, false);
         findings.HasIndex(x => new { x.UpdatedUtcTicks, x.FindingId });
+        findings.HasOne(x => x.PullRequest).WithMany()
+            .HasForeignKey(x => new { x.RepositoryKey, x.PullRequestReference }).OnDelete(DeleteBehavior.Restrict);
 
         var notes = model.Entity<NoteRow>();
         notes.ToTable("finding_notes", table => table.HasCheckConstraint("ck_note_ordinal", "ordinal >= 0"));
@@ -80,6 +93,8 @@ internal sealed class FindingRow
 {
     public required string FindingId { get; init; }
     public required string OwnerReference { get; init; }
+    public string? PullRequestReference { get; set; }
+    public PullRequestRow? PullRequest { get; set; }
     public required string RepositoryKey { get; init; }
     public required string OriginKind { get; init; }
     public string? SourceFlagId { get; init; }

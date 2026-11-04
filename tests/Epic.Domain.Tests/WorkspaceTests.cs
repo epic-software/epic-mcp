@@ -70,7 +70,8 @@ public sealed class WorkspaceTests
     {
         var source = NewWorkspace("source");
         var destination = NewWorkspace("destination");
-        var repository = source.CreateRepository("Billing");
+        var repository = source.CreateRepository("Billing", shortName: "billing");
+        Assert.Equal("billing", repository.ShortName);
         Assert.Equal(RepositoryOrigin.Local, repository.Origin);
         Assert.Empty(repository.Remotes);
         var id = repository.Id;

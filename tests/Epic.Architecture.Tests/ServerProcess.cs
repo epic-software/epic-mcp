@@ -6,6 +6,7 @@ using System.Net.Http.Json;
 using System.Net.Sockets;
 using System.Text.Json;
 using ModelContextProtocol.Client;
+using ModelContextProtocol.Protocol;
 
 namespace Epic.Architecture.Tests;
 
@@ -31,7 +32,7 @@ internal sealed class ServerProcess : IAsyncDisposable
     }
     public const string Token = "epic-test-token-with-at-least-32-characters";
 
-    public static async Task<ServerProcess> StartAsync(string? selection, string? moduleRoot = null, Dictionary<string, string?>? extra = null)
+    public static async Task<ServerProcess> StartAsync(string? selection, string? moduleRoot = null, Dictionary<string, string?>? extra = null, ClientCapabilities? capabilities = null)
     {
         using var listener = new TcpListener(IPAddress.Loopback, 0);
         listener.Start();
@@ -60,7 +61,7 @@ internal sealed class ServerProcess : IAsyncDisposable
         {
             using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(20));
             // The published host can migrate its database before it answers discovery.
-            var clientOptions = new McpClientOptions { DiscoverProbeTimeout = Timeout.InfiniteTimeSpan };
+            var clientOptions = new McpClientOptions { DiscoverProbeTimeout = Timeout.InfiniteTimeSpan, Capabilities = capabilities };
             server.Client = await McpClient.CreateAsync(server.transport, clientOptions, cancellationToken: timeout.Token);
             await server.ready.Task.WaitAsync(timeout.Token);
             return server;

@@ -1,0 +1,24 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <PropertyGroup>
+    <Description>Workspace knowledge indexes, Markdown uploads, and dossiers.</Description>
+    <EnableDynamicLoading>true</EnableDynamicLoading>
+    <CopyLocalLockFileAssemblies>true</CopyLocalLockFileAssemblies>
+    <NoWarn>$(NoWarn);MCPEXP003</NoWarn>
+    <IndexToolchainDir>$(MSBuildProjectDirectory)/../web-app</IndexToolchainDir>
+  </PropertyGroup>
+  <ItemGroup>
+    <ProjectReference Include="../Epic.Mcp/Epic.Mcp.csproj" />
+    <PackageReference Include="ModelContextProtocol" Version="2.3.0" />
+    <PackageReference Include="ModelContextProtocol.Extensions.Apps" Version="2.3.0" />
+    <PackageReference Include="Microsoft.EntityFrameworkCore.Sqlite" Version="11.0.0-rc.3.26522.148" />
+    <None Update="module.json" CopyToOutputDirectory="PreserveNewest" CopyToPublishDirectory="PreserveNewest" />
+    <EmbeddedResource Include="obj/index-ui/index.html" LogicalName="index.html" />
+    <IndexUiSource Include="Ui/*.html;Ui/*.tsx;Ui/*.ts;Ui/*.css;$(IndexToolchainDir)/package*.json;$(IndexToolchainDir)/vite.index.config.ts;$(IndexToolchainDir)/src/index.css;$(IndexToolchainDir)/src/components/ui/*.tsx;$(IndexToolchainDir)/src/lib/utils.ts;$(IndexToolchainDir)/src/lib/code-highlighting.ts;$(IndexToolchainDir)/src/assets/*" />
+  </ItemGroup>
+  <Target Name="RestoreIndexUi" BeforeTargets="BuildIndexUi">
+    <Exec WorkingDirectory="$(IndexToolchainDir)" Command="npm ci --no-audit --no-fund" Condition="!Exists('$(IndexToolchainDir)/node_modules/.package-lock.json') Or !Exists('$(IndexToolchainDir)/node_modules/marked/package.json') Or !Exists('$(IndexToolchainDir)/node_modules/dompurify/package.json')" />
+  </Target>
+  <Target Name="BuildIndexUi" BeforeTargets="PrepareForBuild" Inputs="@(IndexUiSource)" Outputs="$(MSBuildProjectDirectory)/obj/index-ui/index.html">
+    <Exec WorkingDirectory="$(IndexToolchainDir)" Command="npm run build:index" />
+  </Target>
+</Project>

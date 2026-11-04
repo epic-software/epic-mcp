@@ -1,5 +1,7 @@
 using System.Text.Json.Serialization;
 using Epic.Domain.Reviews;
+using Epic.Domain.Reviews.Base;
+using Epic.Domain.Reviews.PullRequest;
 
 namespace Epic.Labs.Findings;
 
@@ -13,7 +15,8 @@ public sealed record Finding(string Id, string? OperationKey, string Title, stri
 /// Exposes the validated state and both pinned artifacts.
 /// </summary>
 public sealed record FindingDetail(string OwnerReference, string Origin, string? SourceFlagId,
-    DateTimeOffset UpdatedAt, RevisionDetail InitialRevision, RevisionDetail CurrentRevision, NoteDetail[] Notes);
+    DateTimeOffset UpdatedAt, RevisionDetail InitialRevision, RevisionDetail CurrentRevision, NoteDetail[] Notes,
+    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] PullRequest? PullRequest = null);
 
 /// <summary>
 /// Returns an annotation owned by the containing Finding.
@@ -32,7 +35,7 @@ public sealed record RevisionDetail(string RepositoryKey, string RevisionId, int
 /// </summary>
 public sealed record RegisterFinding(string OperationKey, string Title, string ShortDescription, string OwnerReference,
     string RepositoryKey, string RevisionId, int EvidenceSchemaVersion, string Severity, string ReportBase64,
-    EvidencePayloadV1? OptionalEvidence = null, string? BlockMetadata = null)
+    EvidencePayloadV1? OptionalEvidence = null, string? BlockMetadata = null, PullRequest? PullRequest = null)
 {
     internal FindingRegistration Validate()
     {
@@ -51,14 +54,14 @@ public sealed record RegisterFinding(string OperationKey, string Title, string S
         }
 
         var content = (OptionalEvidence ?? new()).ToContent(Title, ShortDescription, Severity);
-        return new(operationKey, owner, new(reference, EvidenceSchemaVersion, content, report, BlockMetadata));
+        return new(operationKey, owner, new(reference, EvidenceSchemaVersion, content, report, BlockMetadata), PullRequest);
     }
 }
 
 /// <summary>
 /// Carries admitted registration facts across the persistence boundary.
 /// </summary>
-public sealed record FindingRegistration(OperationKey OperationKey, OwnerReference Owner, ConcernContentRevision Revision);
+public sealed record FindingRegistration(OperationKey OperationKey, OwnerReference Owner, ConcernContentRevision Revision, PullRequest? PullRequest = null);
 
 /// <summary>
 /// Owns durable registration and retrieval independently of the storage provider.

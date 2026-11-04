@@ -8,6 +8,32 @@ import type {
   ReviewWorkspaceViewModel,
 } from "../viewmodels/findings.ts"
 
+export const emptyReviewFilters: ReviewFilters = {
+  query: "",
+  pullRequestNumber: "",
+  severity: "",
+  repositoryKey: "",
+  publication: "",
+}
+
+export function reviewRepositoryName(rows: readonly ReviewRowViewModel[], filters: ReviewFilters): string {
+  if (filters.repositoryKey) {
+    return rows.find(row => row.owner.repositoryKey === filters.repositoryKey)?.owner.repositoryName
+      ?? "All repositories"
+  }
+
+  const visible = filterReviewRows(rows, filters)
+  const owners = visible.length ? visible : rows
+  const owner = owners[0]?.owner
+  return owner && owners.every(row => row.owner.repositoryKey === owner.repositoryKey)
+    ? owner.repositoryName : "All repositories"
+}
+
+export function primaryCodeExcerpt(content: ConcernContentRevisionViewModel) {
+  const excerpts = content.codeExcerpts
+  return excerpts?.find(excerpt => excerpt.id === content.primaryCodeExcerptId) ?? excerpts?.[0]
+}
+
 export const findingHref = (id: string) =>
   `#review/findings/${encodeURIComponent(id)}`
 export const collectionHref = (collection: ReviewCollection) =>
@@ -68,11 +94,11 @@ export function reviewRows(
   model: ReviewWorkspaceViewModel,
   collection: ReviewCollection,
 ): ReviewRowViewModel[] {
-  if (collection === "flags")
-    return model.flags
-      .filter((flag) => flag.state === "Raised")
+  const flags: ReviewRowViewModel[] = collection === "findings" ? [] : model.flags
+      .filter(flag => (flag.state === "Raised") === (collection === "flags"))
       .map((flag) => ({
         id: flag.id,
+        displayId: flag.displayId,
         kind: "Flag",
         owner: flag.owner,
         content: revision(
@@ -81,10 +107,11 @@ export function reviewRows(
           flag.owner.repositoryKey,
         ),
         date: flag.raisedAt,
-        originLabel: "Raised",
+        originLabel: flag.state,
         remark: null,
       }))
-  return model.findings
+  if (collection === "flags") return flags
+  const findings: ReviewRowViewModel[] = model.findings
     .filter(
       (finding) =>
         model.archivedFindingIds.includes(finding.id) ===
@@ -92,6 +119,8 @@ export function reviewRows(
     )
     .map((finding) => ({
       id: finding.id,
+      displayId: finding.displayId,
+      raisedBy: finding.raisedBy,
       kind: "Finding",
       owner: finding.owner,
       content: revision(
@@ -105,6 +134,7 @@ export function reviewRows(
       remark:
         model.remarks.find((item) => item.findingId === finding.id) ?? null,
     }))
+  return [...flags, ...findings]
 }
 
 export function filterReviewRows(
@@ -112,7 +142,10 @@ export function filterReviewRows(
   filters: ReviewFilters,
 ): ReviewRowViewModel[] {
   const query = filters.query.trim().toLocaleLowerCase()
+  const pullRequest = filters.pullRequestNumber.trim().replace(/^#\s*/, "")
   return rows.filter((row) => {
+    if (pullRequest && String(row.owner.pullRequestNumber ?? "") !== pullRequest)
+      return false
     if (filters.severity && row.content.severity.label !== filters.severity)
       return false
     if (
@@ -127,6 +160,7 @@ export function filterReviewRows(
       return false
     const text = [
       row.id,
+      row.displayId,
       row.content.title,
       row.content.shortDescription,
       row.owner.repositoryName,
@@ -136,6 +170,7 @@ export function filterReviewRows(
         : `PR #${row.owner.pullRequestNumber}`,
       row.content.reporter?.name,
       row.content.reporter?.role,
+      row.raisedBy?.name,
       row.remark?.categoryDraft,
       ...(row.content.codeExcerpts?.map((excerpt) => excerpt.path) ?? []),
       row.remark?.path,
@@ -185,6 +220,17 @@ export function groupReviewRows(
     : result
 }
 
+export function formatReviewTimestamp(value: string): string | null {
+  const date = new Date(value)
+  if (Number.isNaN(date.getTime())) return null
+  const parts = new Intl.DateTimeFormat("en-GB", {
+    day: "2-digit", month: "2-digit", year: "numeric",
+    hour: "2-digit", minute: "2-digit", hourCycle: "h23",
+  }).formatToParts(date)
+  const part = (type: Intl.DateTimeFormatPartTypes) => parts.find(item => item.type === type)?.value
+  return `${part("day")}-${part("month")}-${part("year")} ${part("hour")}:${part("minute")}`
+}
+
 export function formatReviewDate(value: string): string {
   const date = new Date(value)
   return Number.isNaN(date.getTime())
@@ -195,71 +241,4 @@ export function formatReviewDate(value: string): string {
         year: "numeric",
         timeZone: "UTC",
       }).format(date)
-}
-
-export function createSampleFinding(
-  model: ReviewWorkspaceViewModel,
-  input: { title: string; description: string },
-  now: string,
-): { model: ReviewWorkspaceViewModel; id: string } {
-  const title = input.title.trim()
-  const description = input.description.trim()
-  if (!title || !description)
-    throw new Error("Title and description are required.")
-  const owner = model.findings[0]?.owner
-  if (!owner) throw new Error("No sample repository is available.")
-  let number = 1
-  while (
-    model.findings.some(
-      (finding) => finding.id === `FND-${String(number).padStart(3, "0")}`,
-    )
-  )
-    number++
-  const id = `FND-${String(number).padStart(3, "0")}`
-  const revisionId = `SAMPLE-${id}-1`
-  return {
-    id,
-    model: {
-      ...model,
-      findings: [
-        ...model.findings,
-        {
-          id,
-          owner,
-          origin: { kind: "Direct" },
-          initialContentRevisionId: revisionId,
-          currentContentRevisionId: revisionId,
-          createdAt: now,
-          updatedAt: now,
-        },
-      ],
-      contentRevisions: [
-        ...model.contentRevisions,
-        {
-          id: revisionId,
-          repositoryKey: owner.repositoryKey,
-          title,
-          shortDescription: description,
-          severity: { label: "Unspecified", tone: "neutral" },
-          reporter: null,
-          claimAssessment: null,
-          codeExcerpts: null,
-          chainOfEvents: null,
-          reproductionReport: null,
-          citations: null,
-        },
-      ],
-      remarks: [
-        ...model.remarks,
-        {
-          findingId: id,
-          body: "",
-          path: null,
-          lineLabel: "",
-          publicationStatus: "Not posted",
-          categoryDraft: "",
-        },
-      ],
-    },
-  }
 }

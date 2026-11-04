@@ -30,13 +30,13 @@ public sealed class FindingTools
     /// <summary>
     /// Authorizes retrieval of one durable Finding.
     /// </summary>
-    /// <param name="id">Exact result or Finding identity.</param>
+    /// <param name="id">Retained Finding identity or short display ID.</param>
     /// <param name="service">Module-owned application service supplied by DI.</param>
     /// <param name="authorization">Caller permission and operation-budget policy.</param>
     /// <param name="cancellationToken">Caller cancellation forwarded to awaited application work; it cannot undo a committed write.</param>
     /// <returns>The persisted Finding, or null when absent.</returns>
     /// <exception cref="UnauthorizedAccessException">The caller is not permitted to use this capability.</exception>
-    [McpServerTool(Name = "findings_get"), Description("Read a persisted Finding by identity.")]
+    [McpServerTool(Name = "findings_get"), Description("Read a persisted Finding by retained identity or short display ID.")]
     public static ValueTask<Finding?> GetAsync(string id, FindingService service, ICapabilityAuthorization authorization, CancellationToken cancellationToken)
     {
         authorization.Demand("findings.read");

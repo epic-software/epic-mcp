@@ -14,6 +14,7 @@ public sealed class FindingTests
 
         Assert.Equal("finding-a", finding.Id.Value);
         Assert.Equal("owner-a", finding.Owner.Value);
+        Assert.Equal(finding.InitialContentRevisionId.Scope.RepositoryKey, finding.Repository);
         Assert.Null(finding.Origin.FlagId);
         Assert.Same(revision, finding.InitialContentRevision);
         Assert.Same(revision, finding.CurrentContentRevision);

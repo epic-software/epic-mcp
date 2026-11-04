@@ -1,5 +1,6 @@
 using System.Text;
 using Epic.Domain.Reviews;
+using Epic.Domain.Reviews.Base;
 using Epic.Domain.Reviews.Code;
 using Epic.Domain.Reviews.Flag;
 
@@ -12,7 +13,7 @@ internal static class Samples
     internal static ConcernContent Content(string title = "Concern", EvidenceList<CodeExcerpt>? excerpts = null,
         EvidenceList<Citation>? citations = null, Reporter? reporter = null, ReproductionReport? reproduction = null) =>
         new(title, "Evidence description", new("Authored severity"), reporter, excerpts,
-            new("Claim"), new("Cause then effect"), reproduction, citations);
+            new("Claim"), new([new("Cause then effect")]), reproduction, citations);
     internal static ConcernContentRevision Revision(string id = "revision-a", string repository = "repository-a",
         ConcernContent? content = null, string report = "Exact report\r\n", string? blocks = null, int schema = 1) =>
         new(new(Scope(repository), new(id)), schema, content ?? Content(), Encoding.UTF8.GetBytes(report), blocks);

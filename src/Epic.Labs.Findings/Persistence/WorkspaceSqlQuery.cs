@@ -22,7 +22,7 @@ public static class WorkspaceSqlQuery
         await connection.OpenAsync(cancellationToken);
         await using var command = connection.CreateCommand();
         command.CommandText = """
-            SELECT w.id, w.code, w.name, a.repository_id, a.checkout_name, r.origin
+            SELECT w.id, w.code, w.name, a.repository_id, a.checkout_name, r.origin, a.checkout_path
             FROM epic_workspaces w
             LEFT JOIN epic_workspace_repositories a ON a.workspace_id = w.id
             LEFT JOIN epic_repositories r ON r.id = a.repository_id
@@ -37,7 +37,8 @@ public static class WorkspaceSqlQuery
             result.Add(new(reader.GetGuid(0), reader.GetString(1), reader.GetString(2),
                 reader.IsDBNull(3) ? null : reader.GetGuid(3),
                 reader.IsDBNull(4) ? null : reader.GetString(4),
-                reader.IsDBNull(5) ? null : Enum.Parse<RepositoryOrigin>(reader.GetString(5))));
+                reader.IsDBNull(5) ? null : Enum.Parse<RepositoryOrigin>(reader.GetString(5)),
+                reader.IsDBNull(6) ? null : reader.GetString(6)));
         }
 
         return result;
@@ -48,4 +49,4 @@ public static class WorkspaceSqlQuery
 /// Lists a checkout and its workspace, with an empty checkout for a workspace with no members.
 /// </summary>
 public sealed record WorkspaceCheckout(Guid WorkspaceId, string Code, string Name, Guid? RepositoryId,
-    string? CheckoutName, RepositoryOrigin? Origin);
+    string? CheckoutName, RepositoryOrigin? Origin, string? CheckoutPath = null);

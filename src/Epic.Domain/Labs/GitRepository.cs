@@ -19,6 +19,11 @@ public sealed class GitRepository
     public Guid OrganizationId { get; }
 
     /// <summary>
+    /// Gives the repository a compact label independent of its checkout.
+    /// </summary>
+    public string? ShortName { get; }
+
+    /// <summary>
     /// Records where the repository came from, independently of its current remotes.
     /// </summary>
     public RepositoryOrigin Origin { get; }
@@ -46,13 +51,17 @@ public sealed class GitRepository
     /// <summary>
     /// Registers a repository independently of a checkout.
     /// </summary>
-    public GitRepository(Guid id, Guid organizationId, RepositoryOrigin origin = RepositoryOrigin.Unknown)
+    public GitRepository(Guid id, Guid organizationId, RepositoryOrigin origin = RepositoryOrigin.Unknown, string? shortName = null)
     {
         Id = LabsGuard.Identity(id, nameof(id));
         OrganizationId = LabsGuard.Identity(organizationId, nameof(organizationId));
         if (!Enum.IsDefined(origin))
             throw new ArgumentOutOfRangeException(nameof(origin));
 
+        if (shortName is not null)
+            ArgumentException.ThrowIfNullOrWhiteSpace(shortName);
+
+        ShortName = shortName?.Trim();
         Origin = origin;
         Remotes = _remotes.AsReadOnly();
     }

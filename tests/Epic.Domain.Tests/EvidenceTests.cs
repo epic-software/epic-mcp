@@ -1,4 +1,5 @@
 using Epic.Domain.Reviews;
+using Epic.Domain.Reviews.Base;
 using Epic.Domain.Reviews.Code;
 using Epic.Domain.Reviews.Flag;
 using Epic.Domain.Reviews.Verification;
@@ -125,7 +126,12 @@ public sealed class EvidenceTests
     {
         Assert.Throws<ArgumentException>(() => new Reporter(" "));
         Assert.Throws<ArgumentException>(() => new ClaimAssessment(""));
-        Assert.Throws<ArgumentException>(() => new ChainOfEvents(" "));
+        Assert.Throws<ArgumentException>(() => new ChainOfEventsStep(" "));
+        Assert.Throws<ArgumentException>(() => new ConcernContent("title", "description", new("custom"),
+            chainOfEvents: new([new("explains the concern", "unknown-excerpt")])));
+        var excerpt = new CodeExcerpt(new(new("repo"), "commit", "file"), "source", "excerpt");
+        Assert.Throws<ArgumentException>(() => new ConcernContent("title", "description", new("custom"),
+            codeExcerpts: new([excerpt, excerpt])));
         Assert.Throws<ArgumentException>(() => new DocumentCapture(""));
         Assert.Throws<ArgumentException>(() => new Citation(""));
         Assert.Throws<ArgumentException>(() => new ReproductionReport(""));

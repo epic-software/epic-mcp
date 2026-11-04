@@ -1,20 +1,20 @@
 @import "tailwindcss";
 @import "tw-animate-css";
 
-@custom-variant dark (&:is(.dark *));
+@custom-variant dark (&:is([data-theme="dark"] *));
 
 @font-face {
     font-family: "Silkscreen";
     font-style: normal;
     font-weight: 400;
     font-display: swap;
-    src: url("/fonts/silkscreen-latin-400.woff2") format("woff2");
+    src: url("./assets/silkscreen-latin-400.woff2") format("woff2");
 }
 
 :root {
     --app-header-height: 6rem;
-    --background: #f0f4f8;
-    --foreground: #162536;
+    --background: var(--color-background-primary, #f0f4f8);
+    --foreground: var(--color-text-primary, #162536);
     --card: hsl(0 0% 100%);
     --card-foreground: #162536;
     --muted: #eef3f8;
@@ -45,9 +45,9 @@
     --scenario-muted: #3b5f7c;
 }
 
-.dark {
-    --background: #101a26;
-    --foreground: #f2f5fa;
+:root[data-theme="dark"] {
+    --background: var(--color-background-primary, #101a26);
+    --foreground: var(--color-text-primary, #f2f5fa);
     --card: #101a26;
     --card-foreground: #f2f5fa;
     --muted: #182535;
@@ -245,3 +245,23 @@
     fill: var(--muted-foreground) !important;
     stroke: var(--muted-foreground) !important;
 }
+
+.epic-source-code {
+    --syntax-keyword: #7437a2;
+    --syntax-string: #276b3b;
+    --syntax-value: #9a4715;
+    --syntax-name: #075986;
+}
+
+:root[data-theme="dark"] .epic-source-code {
+    --syntax-keyword: #dcb4ff;
+    --syntax-string: #9bd6a5;
+    --syntax-value: #ffc18a;
+    --syntax-name: #99d8fb;
+}
+
+.epic-source-code :is(.hljs-keyword, .hljs-meta, .hljs-selector-tag) { color: var(--syntax-keyword); }
+.epic-source-code :is(.hljs-string, .hljs-regexp, .hljs-addition) { color: var(--syntax-string); }
+.epic-source-code :is(.hljs-number, .hljs-literal, .hljs-symbol) { color: var(--syntax-value); }
+.epic-source-code :is(.hljs-title, .hljs-built_in, .hljs-type, .hljs-variable, .hljs-attr, .hljs-name) { color: var(--syntax-name); }
+.epic-source-code :is(.hljs-comment, .hljs-quote) { color: var(--muted-foreground); }

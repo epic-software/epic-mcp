@@ -4,7 +4,7 @@
 .SYNOPSIS
 Opens the local Epic development menu on Windows.
 .DESCRIPTION
-Uses the repository's Findings migrator and Vite development server. Registers the
+Uses the repository's Findings migrator and registers the
 published stdio host with Codex. Stores the optional MCP UI token encrypted for the
 current Windows user. SQLite backups use the online backup API.
 #>
@@ -16,7 +16,6 @@ param(
 
 $ErrorActionPreference = 'Stop'
 $repo = $PSScriptRoot
-$web = Join-Path $repo 'src/web-app'
 $tokenFile = Join-Path $repo '.tools/epic-dev/mcp-ui-token.local'
 $defaultUiUrl = 'http://127.0.0.1:5078'
 
@@ -43,30 +42,6 @@ function New-EpicDatabase {
     $arguments = @('run', '--project', 'src/Epic.Findings.Db', '--', $database)
     & $dotnet @arguments
     if ($LASTEXITCODE -ne 0) { throw "Database preparation failed with exit code $LASTEXITCODE." }
-}
-
-function Start-WebApplication {
-    $npm = Get-Tool npm.cmd
-    $node = Get-Tool node
-    $major = & $node -p 'Number(process.versions.node.split(".")[0])'
-    if ($LASTEXITCODE -ne 0 -or [int]$major -lt 24) { throw 'The web app requires Node.js 24 or later.' }
-
-    if (-not (Test-Path -LiteralPath (Join-Path $web 'node_modules/.bin/vite.cmd') -PathType Leaf)) {
-        Push-Location $web
-        try {
-            & $npm ci
-            if ($LASTEXITCODE -ne 0) { throw "npm ci failed with exit code $LASTEXITCODE." }
-        }
-        finally { Pop-Location }
-    }
-
-    Write-Host 'Starting Vite in this terminal. Open the URL it prints. Press Ctrl+C to stop.'
-    Push-Location $web
-    try {
-        & $npm run dev
-        if ($LASTEXITCODE -ne 0) { throw "Vite exited with code $LASTEXITCODE." }
-    }
-    finally { Pop-Location }
 }
 
 function Register-EpicMcp {
@@ -146,7 +121,7 @@ if ($StartMcp) {
             throw 'Published host missing. Run option 3 to register Epic again.'
         }
         $env:MCP_MODULE_ROOT = Join-Path (Split-Path -Parent $McpHost) 'modules'
-        $env:MCP_MODULES = 'analysis,findings,prompt-assistance'
+        $env:MCP_MODULES = 'analysis,findings,index,prompt-assistance,workspace'
         $env:EPIC_DATABASE = Get-EpicDatabasePath
         if (Test-Path -LiteralPath $tokenFile -PathType Leaf) {
             $encrypted = [IO.File]::ReadAllText($tokenFile).Trim()
@@ -170,7 +145,6 @@ try {
         Write-Host ''
         Write-Host 'Epic development tools'
         Write-Host '  1) Generate database'
-        Write-Host '  2) Start web application outside MCP'
         Write-Host '  3) Register MCP with Codex'
         Write-Host '  4) Update secrets'
         Write-Host '  5) Backup SQLite database'
@@ -180,7 +154,6 @@ try {
         try {
             switch ($choice) {
                 '1' { New-EpicDatabase }
-                '2' { Start-WebApplication }
                 '3' { Register-EpicMcp }
                 '4' { Update-McpSecrets }
                 '5' { Backup-EpicDatabase }

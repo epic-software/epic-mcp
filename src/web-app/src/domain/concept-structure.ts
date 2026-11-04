@@ -1,36 +1,9 @@
-import { ValidationError, type Concept, type ConceptRelationship } from "./model.ts"
+import type { Concept, ConceptRelationship } from "./model.ts"
 
 export interface StructureItem {
   concept: Concept
   membership: "Owned" | "Referenced"
   paths: string[]
-}
-
-export function validateRelationship(edge: ConceptRelationship, concepts: Concept[], relationships: ConceptRelationship[]) {
-  const source = concepts.find((concept) => concept.id === edge.sourceId)
-  const target = concepts.find((concept) => concept.id === edge.targetId)
-  if (!source || !target || source.contextId !== edge.contextId || target.contextId !== edge.contextId) {
-    throw new ValidationError("Both definitions must belong to the selected bounded context.")
-  }
-  if (edge.kind === "References") return
-  if (!source.kind || (target.kind !== "Entity" && target.kind !== "ValueObject")) {
-    throw new ValidationError("Only classified definitions can contain entities or value objects. Aggregate roots are referenced independently.")
-  }
-  if (source.kind === "ValueObject" && target.kind !== "ValueObject") {
-    throw new ValidationError("A value object can contain other value objects, not identity-bearing entities.")
-  }
-  const others = relationships.filter((item) => !(item.sourceId === edge.sourceId && item.role === edge.role))
-  if (target.kind === "Entity" && others.some((item) => item.kind === "Contains" && item.targetId === target.id && item.sourceId !== source.id)) {
-    throw new ValidationError("An entity definition can have one containing definition. Use References for shared artifacts.")
-  }
-  const visited = new Set<string>()
-  function reachesSource(id: string): boolean {
-    if (id === source!.id) return true
-    if (visited.has(id)) return false
-    visited.add(id)
-    return others.some((item) => item.kind === "Contains" && item.sourceId === id && reachesSource(item.targetId))
-  }
-  if (reachesSource(target.id)) throw new ValidationError("Containment cannot form a cycle.")
 }
 
 export function describeConceptStructure(rootId: string, concepts: Concept[], relationships: ConceptRelationship[]): StructureItem[] {

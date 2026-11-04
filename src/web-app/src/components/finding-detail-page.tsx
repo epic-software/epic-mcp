@@ -6,17 +6,11 @@ import {
   FileCode2,
   GitBranch,
   GitPullRequest,
-  Pencil,
-  Save,
-  X,
 } from "lucide-react"
 
 import { Badge } from "@/components/ui/badge"
 import { Button } from "@/components/ui/button"
-import { Input } from "@/components/ui/input"
-import { Label } from "@/components/ui/label"
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs"
-import { Textarea } from "@/components/ui/textarea"
 import {
   CodeExcerpt,
   CopyButton,
@@ -37,123 +31,25 @@ export const reviewTabListClass =
 export const reviewTabClass =
   "shrink-0 rounded-none border-b-2 border-transparent px-3 py-3 data-[state=active]:border-primary data-[state=active]:bg-transparent data-[state=active]:shadow-none"
 
-type UpdateRemark = (
-  id: string,
-  draft: Partial<
-    Pick<ReviewRemarkViewModel, "body" | "lineLabel" | "categoryDraft">
-  >,
-) => void
-
-export function ReviewComment({
-  id,
-  remark,
-  onSave,
-}: {
-  id: string
-  remark: ReviewRemarkViewModel | null
-  onSave: UpdateRemark
-}) {
-  const [editing, setEditing] = useState(false)
-  const [body, setBody] = useState(remark?.body ?? "")
-  const [lineLabel, setLineLabel] = useState(remark?.lineLabel ?? "")
-  const [feedback, setFeedback] = useState("")
+export function ReviewComment({ remark }: { remark: ReviewRemarkViewModel | null }) {
   if (!remark)
     return <EmptyEvidence>No review comment has been supplied.</EmptyEvidence>
+
   return (
-    <section aria-label="Review comment editor" className="space-y-4">
+    <section aria-label="Review comment" className="space-y-4">
       <div className="flex flex-wrap items-center gap-2">
-        <h3 className="mr-auto text-sm font-semibold">
-          Suggested review comment
-        </h3>
-        <Badge variant="outline">Browser draft</Badge>
+        <h3 className="mr-auto text-sm font-semibold">Suggested review comment</h3>
         <CopyButton text={remark.body} label="Copy review comment" />
       </div>
-      {editing ? (
-        <form
-          className="space-y-4"
-          onSubmit={(event) => {
-            event.preventDefault()
-            if (!body.trim()) return
-            onSave(id, { body: body.trim(), lineLabel: lineLabel.trim() })
-            setEditing(false)
-            setFeedback("Browser draft updated. Reload restores the sample.")
-          }}
-        >
-          <div className="grid gap-2">
-            <Label htmlFor={`${id}-comment-lines`}>Comment lines</Label>
-            <Input
-              id={`${id}-comment-lines`}
-              value={lineLabel}
-              onChange={(event) => setLineLabel(event.target.value)}
-              className="max-w-40"
-            />
-          </div>
-          <div className="grid gap-2">
-            <Label htmlFor={`${id}-comment-body`}>Review comment</Label>
-            <Textarea
-              id={`${id}-comment-body`}
-              autoFocus
-              required
-              rows={6}
-              value={body}
-              onChange={(event) => setBody(event.target.value)}
-            />
-          </div>
-          <div className="flex flex-wrap gap-2">
-            <Button type="submit" size="sm" disabled={!body.trim()}>
-              <Save />
-              Save browser draft
-            </Button>
-            <Button
-              type="button"
-              size="sm"
-              variant="outline"
-              onClick={() => setEditing(false)}
-            >
-              <X />
-              Cancel
-            </Button>
-          </div>
-        </form>
-      ) : (
-        <>
-          <p className="flex flex-wrap items-center gap-x-3 gap-y-1 text-xs text-muted-foreground">
-            <span>
-              Comment lines{" "}
-              <strong className="ml-1 text-foreground">
-                {remark.lineLabel || "Not supplied"}
-              </strong>
-            </span>
-            <span className="break-all font-mono">
-              {remark.path ?? "No code placement supplied"}
-            </span>
-          </p>
-          <p className="whitespace-pre-wrap rounded-lg border bg-card p-4 text-sm leading-7">
-            {remark.body || "No comment body supplied."}
-          </p>
-          <Button
-            variant="outline"
-            size="sm"
-            onClick={() => {
-              setBody(remark.body)
-              setLineLabel(remark.lineLabel)
-              setFeedback("")
-              setEditing(true)
-            }}
-          >
-            <Pencil />
-            Edit review comment
-          </Button>
-        </>
-      )}
-      <p role="status" className="text-xs text-muted-foreground">
-        {feedback ||
-          "Sample preview. Edits stay in memory until reload. Posting and review decisions are not connected."}
+      <p className="break-all font-mono text-xs text-muted-foreground">
+        {remark.path ?? "No code placement supplied"} · {remark.lineLabel || "No lines supplied"}
+      </p>
+      <p className="whitespace-pre-wrap rounded-lg border bg-card p-4 text-sm leading-7">
+        {remark.body || "No comment body supplied."}
       </p>
     </section>
   )
 }
-
 function RecordField({
   label,
   children,
@@ -198,8 +94,8 @@ export function FindingRecord({ detail }: { detail: FindingDetailViewModel }) {
         <RecordField label="Category draft">
           {remark?.categoryDraft || "Unassigned"}
         </RecordField>
-        <RecordField label="Reporter">
-          {content.reporter?.name ?? "Not supplied"}
+        <RecordField label={content.reporter || !finding.raisedBy ? "Reporter" : "Source Flag raised by"}>
+          {content.reporter?.name ?? finding.raisedBy?.name ?? "Not supplied"}
         </RecordField>
         <RecordField label="Created">
           {formatReviewDate(finding.createdAt)}
@@ -208,12 +104,12 @@ export function FindingRecord({ detail }: { detail: FindingDetailViewModel }) {
       <RecordDetails>
         <dl className="grid gap-4">
           <RecordField label="Finding ID">
-            <span className="font-mono">{finding.id}</span>
+            <span className="min-w-0 wrap-anywhere font-mono">{finding.displayId ?? finding.id}</span>
           </RecordField>
           <RecordField label="Origin">
             {finding.origin.kind === "Direct"
               ? "Direct creation"
-              : `Accepted Flag: ${finding.origin.flagId}`}
+              : `Accepted Flag: ${finding.raisedBy?.flagDisplayId ?? finding.origin.flagId}`}
           </RecordField>
           <RecordField label="Initial content revision">
             <span className="font-mono">
@@ -241,27 +137,37 @@ export function FindingRecord({ detail }: { detail: FindingDetailViewModel }) {
 
 export function ConcernSummary({
   content,
+  compact = false,
 }: {
   content: ConcernContentRevisionViewModel
+  compact?: boolean
 }) {
   return (
     <section className="space-y-5">
-      <h2 className="text-base font-semibold">Executive summary</h2>
+      {!compact && <h2 className="text-base font-semibold">Executive summary</h2>}
+      <p className="text-sm leading-7 text-muted-foreground">{content.shortDescription}</p>
       {content.claimAssessment ? (
         <>
-          <p className="text-sm leading-7 text-muted-foreground">
-            {content.claimAssessment.executiveSummary}
-          </p>
-          <div className="space-y-2">
-            <h3 className="text-xs font-semibold">Likelihood to occur</h3>
-            <p className="text-sm leading-7 text-muted-foreground">
-              {content.claimAssessment.likelihood ??
-                "No likelihood assessment supplied."}
-            </p>
-          </div>
+          {!compact && (
+            <>
+              <h3 className="text-sm font-semibold">Claim assessment</h3>
+              <p className="whitespace-pre-line text-sm leading-7 text-muted-foreground">
+                {content.claimAssessment.text}
+              </p>
+            </>
+          )}
+          {(!compact || content.claimAssessment.likelihood?.trim()) && (
+            <div className="space-y-2">
+              <h3 className="text-xs font-semibold">Likelihood to occur</h3>
+              <p className="text-sm leading-7 text-muted-foreground">
+                {content.claimAssessment.likelihood ??
+                  "No likelihood assessment supplied."}
+              </p>
+            </div>
+          )}
         </>
       ) : (
-        <EmptyEvidence>No claim assessment supplied.</EmptyEvidence>
+        !compact && <EmptyEvidence>No claim assessment supplied.</EmptyEvidence>
       )}
     </section>
   )
@@ -271,12 +177,10 @@ export function FindingDetailPage({
   detail,
   findingIds,
   backHref,
-  onSaveRemark,
 }: {
   detail: FindingDetailViewModel
   findingIds: readonly string[]
   backHref: string
-  onSaveRemark: UpdateRemark
 }) {
   const [tab, setTab] = useState("overview")
   const { finding, content, remark } = detail
@@ -325,7 +229,6 @@ export function FindingDetailPage({
           >
             <ChevronRight />
           </Button>
-          <Badge variant="outline">Sample data</Badge>
         </div>
       </div>
       <div className="space-y-5">
@@ -333,7 +236,7 @@ export function FindingDetailPage({
           <p className="flex items-center gap-2 text-xs text-muted-foreground">
             <GitPullRequest className="size-4" aria-hidden="true" />
             Code review<span aria-hidden="true">/</span>
-            <span className="font-mono">{finding.id}</span>
+            <span className="min-w-0 wrap-anywhere font-mono">{finding.displayId ?? finding.id}</span>
           </p>
           <div className="flex flex-wrap gap-2">
             <Button size="sm" variant="outline" onClick={() => setTab("code")}>
@@ -356,7 +259,7 @@ export function FindingDetailPage({
                 size="sm"
                 variant="outline"
                 disabled
-                title="No pull request URL is supplied in this sample."
+                title="No pull request URL supplied."
               >
                 <GitPullRequest />
                 Open pull request
@@ -427,9 +330,7 @@ export function FindingDetailPage({
                 )}
                 <ReviewComment
                   key={finding.id}
-                  id={finding.id}
                   remark={remark}
-                  onSave={onSaveRemark}
                 />
               </section>
             </TabsContent>
@@ -444,25 +345,23 @@ export function FindingDetailPage({
                 <EmptyEvidence>No events recorded.</EmptyEvidence>
               ) : (
                 <ol className="space-y-7">
-                  {content.chainOfEvents.map((event, index) => (
-                    <li key={index} className="flex min-w-0 gap-4">
-                      <span className="flex size-7 shrink-0 items-center justify-center rounded-full border bg-muted text-xs font-semibold">
-                        {index + 1}
-                      </span>
-                      <div className="min-w-0 flex-1 space-y-3">
-                        <h3 className="text-sm font-semibold">{event.title}</h3>
-                        <p className="text-sm leading-7 text-muted-foreground">
-                          {event.description}
-                        </p>
-                        {event.excerptIndex !== null &&
-                          content.codeExcerpts?.[event.excerptIndex] && (
-                            <CodeExcerpt
-                              excerpt={content.codeExcerpts[event.excerptIndex]}
-                            />
-                          )}
-                      </div>
-                    </li>
-                  ))}
+                  {content.chainOfEvents.map((event, index) => {
+                    const excerpt = event.codeExcerptId === null ? undefined
+                      : content.codeExcerpts?.find((item) => item.id === event.codeExcerptId)
+                    return (
+                      <li key={index} className="flex min-w-0 gap-4">
+                        <span className="flex size-7 shrink-0 items-center justify-center rounded-full border bg-muted text-xs font-semibold">
+                          {index + 1}
+                        </span>
+                        <div className="min-w-0 flex-1 space-y-3">
+                          <p className="text-sm leading-7 text-muted-foreground">
+                            {event.description}
+                          </p>
+                          {excerpt && <CodeExcerpt excerpt={excerpt} />}
+                        </div>
+                      </li>
+                    )
+                  })}
                 </ol>
               )}
             </TabsContent>
@@ -529,6 +428,8 @@ export function FindingDetailPage({
                     )}
                   </section>
                 </>
+              ) : content.reproductionPlan ? (
+                <p className="whitespace-pre-wrap text-sm leading-7 text-muted-foreground">{content.reproductionPlan}</p>
               ) : (
                 <EmptyEvidence>No reproduction report supplied.</EmptyEvidence>
               )}

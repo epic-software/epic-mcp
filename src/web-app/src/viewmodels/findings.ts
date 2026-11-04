@@ -13,9 +13,12 @@ export interface ReviewOwnerViewModel {
 }
 
 export interface CodeExcerptViewModel {
+  id: string | null
   path: string
   language: string
   firstLine: number
+  sourceLines?: string | null
+  highlightedLineLabel?: string
   lines: readonly string[]
   highlightedLines: readonly number[]
 }
@@ -28,17 +31,18 @@ export interface ConcernContentRevisionViewModel {
   severity: { label: string; tone: SeverityTone }
   reporter: { name: string; role: string } | null
   claimAssessment: {
-    executiveSummary: string
+    text: string
     likelihood: string | null
   } | null
   codeExcerpts: readonly CodeExcerptViewModel[] | null
+  primaryCodeExcerptId?: string | null
   chainOfEvents:
     | readonly {
-        title: string
         description: string
-        excerptIndex: number | null
+        codeExcerptId: string | null
       }[]
     | null
+  reproductionPlan?: string | null
   reproductionReport: {
     preconditions: string
     instructions: readonly string[]
@@ -67,9 +71,17 @@ export interface ConcernContentRevisionViewModel {
     | null
 }
 
+export interface FlagAttribution {
+  name: string
+  raisedAt: string
+  flagDisplayId: string
+}
+
 export interface FindingViewModel {
   id: string
+  displayId?: string
   owner: ReviewOwnerViewModel
+  raisedBy?: FlagAttribution | null
   origin: { kind: "Direct" } | { kind: "AcceptedFlag"; flagId: string }
   initialContentRevisionId: string
   currentContentRevisionId: string
@@ -79,6 +91,7 @@ export interface FindingViewModel {
 
 export interface FlagViewModel {
   id: string
+  displayId?: string
   owner: ReviewOwnerViewModel
   state: "Raised" | "Accepted" | "Dismissed"
   contentRevisionId: string
@@ -113,16 +126,19 @@ export interface FindingDetailViewModel {
 
 export interface ReviewRowViewModel {
   id: string
+  displayId?: string
   kind: "Finding" | "Flag"
   owner: ReviewOwnerViewModel
   content: ConcernContentRevisionViewModel
   date: string
   originLabel: string
+  raisedBy?: FlagAttribution | null
   remark: ReviewRemarkViewModel | null
 }
 
 export interface ReviewFilters {
   query: string
+  pullRequestNumber: string
   severity: string
   repositoryKey: string
   publication: string

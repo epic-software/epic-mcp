@@ -1,0 +1,74 @@
+import type { BoundedContext, BoundedContextInput, Concept, ConceptInput, ConceptRelationship, ConceptRelationshipInput, ConceptField, ConceptFieldInput, DomainModel } from "@/domain/model"
+
+export interface WorkspaceReviewRepository {
+  workspaceName: string
+  repositoryName: string
+  shortName: string | null
+  checkoutPath: string | null
+  pullRequests: {
+    number: number | null
+    externalReference: string | null
+    title: string | null
+    status: string | null
+    isDraft: boolean | null
+    webUrl: string | null
+    observedAtUtc: string
+    findings: { id: string; displayId: string; title: string; description: string; severity: string }[]
+  }[]
+}
+
+export interface PersistedFinding {
+  id: string
+  displayId: string
+  repositoryKey: string
+  repositoryName: string | null
+  pullRequestNumber: number | null
+  pullRequestUrl: string | null
+  branch: string | null
+  sourceFlagId: string | null
+  raisedBy?: { name: string; raisedAt: string; flagDisplayId: string } | null
+  createdAt: string
+  updatedAt: string
+  initialRevision: PersistedFindingRevision
+  currentRevision: PersistedFindingRevision
+}
+
+export interface PersistedFlag {
+  id: string
+  displayId: string
+  repositoryKey: string
+  pullRequestNumber: number | null
+  pullRequestUrl: string | null
+  branch: string | null
+  status: "Raised" | "Accepted" | "Dismissed"
+  raisedAt: string
+  findingId: string | null
+  revision: PersistedFindingRevision
+}
+
+export interface PersistedFindingRevision {
+  id: string
+  title: string
+  description: string
+  severity: string
+  chainOfEvents: { description: string; codeExcerptId: string | null }[] | null
+  codeExcerpts: { id: string | null; path: string; lines: string | null; text: string; commit: string; highlightedRanges: { startLine: number; endLine: number }[] }[] | null
+  reporterName: string | null
+  primaryCodeExcerptId?: string | null
+  claimAssessment: string | null
+  reproductionPlan: string | null
+}
+
+export interface WorkspaceGateway {
+  decideFlag(id: string, accept: boolean): Promise<void>
+  readFindings(signal?: AbortSignal): Promise<{ findings: PersistedFinding[]; flags: PersistedFlag[] }>
+  readReviewCatalog(signal?: AbortSignal): Promise<WorkspaceReviewRepository[]>
+  readModel(signal?: AbortSignal): Promise<DomainModel>
+  saveBoundedContext(input: BoundedContextInput, id?: string): Promise<BoundedContext>
+  saveConcept(contextId: string, input: ConceptInput, id?: string): Promise<Concept>
+  createMember(contextId: string, sourceId: string, input: ConceptInput, role: string): Promise<{ concept: Concept; relationships: ConceptRelationship[] }>
+  saveRelationship(contextId: string, sourceId: string, input: ConceptRelationshipInput): Promise<ConceptRelationship>
+  removeRelationship(contextId: string, sourceId: string, role: string): Promise<void>
+  saveField(contextId: string, conceptId: string, input: ConceptFieldInput, id?: string): Promise<ConceptField>
+  removeField(contextId: string, conceptId: string, id: string): Promise<void>
+}

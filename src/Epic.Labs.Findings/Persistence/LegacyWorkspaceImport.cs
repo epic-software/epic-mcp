@@ -14,7 +14,7 @@ public sealed class LegacyWorkspaceImport
     private static readonly JsonSerializerOptions Json = new(JsonSerializerDefaults.Web);
 
     private readonly List<Workspace> _workspaces = [];
-    private readonly Dictionary<Guid, (GitRepository Repository, string? LegacyKey)> _repositories = [];
+    private readonly Dictionary<Guid, (GitRepository Repository, string? LegacyKey, string? CheckoutPath)> _repositories = [];
     private readonly Dictionary<(RemoteProvider Provider, string Url), ProviderConnection> _connections = [];
 
     private LegacyWorkspaceImport() { }
@@ -72,9 +72,12 @@ public sealed class LegacyWorkspaceImport
 
                 var memberLinks = key is null ? [] : links[key].ToArray();
                 var details = key is null ? null : catalog.GetValueOrDefault(key);
-                var repository = new GitRepository(member.Id, organizationId, ResolveOrigin(details, memberLinks));
+                var repository = new GitRepository(member.Id, organizationId, ResolveOrigin(details, memberLinks), member.ShortName);
                 workspace.AssignRepository(repository, member.Name);
-                if (!import._repositories.TryAdd(repository.Id, (repository, key)))
+                var checkoutPath = member.CheckoutPath ?? details?.CheckoutPath;
+                if (checkoutPath is not null && !Path.IsPathFullyQualified(checkoutPath))
+                    throw new InvalidDataException("A checkout path must be absolute.");
+                if (!import._repositories.TryAdd(repository.Id, (repository, key, checkoutPath)))
                     throw new InvalidDataException("The same repository ID appears more than once.");
 
                 if (key is not null)
@@ -120,17 +123,31 @@ public sealed class LegacyWorkspaceImport
                 ("provider", provider.Provider.ToString()), ("service_url", provider.ServiceUrl.AbsoluteUri));
         }
 
-        foreach (var (repository, key) in _repositories.Values)
+        foreach (var (repository, key, checkoutPath) in _repositories.Values)
         {
             await InsertAsync(transaction, "epic_repositories", cancellationToken,
                 ("id", repository.Id), ("organization_id", repository.OrganizationId),
                 ("origin", repository.Origin.ToString()), ("legacy_key", key));
 
+            if (repository.ShortName is { } shortName)
+            {
+                await using var update = transaction.Connection!.CreateCommand();
+                update.Transaction = transaction;
+                update.CommandText = """
+                    UPDATE epic_repositories SET short_name = $shortName
+                    WHERE id = $id AND (short_name IS NULL OR short_name = $shortName)
+                    """;
+                update.Parameters.AddWithValue("$id", repository.Id.ToString("D"));
+                update.Parameters.AddWithValue("$shortName", shortName);
+                if (await update.ExecuteNonQueryAsync(cancellationToken) != 1)
+                    throw new InvalidDataException("The import conflicts with an existing repository short name.");
+            }
+
             var assignment = repository.Assignment!;
             await InsertAsync(transaction, "epic_workspace_repositories", cancellationToken,
                 ("repository_id", repository.Id), ("workspace_id", assignment.WorkspaceId),
                 ("organization_id", repository.OrganizationId), ("checkout_name", assignment.CheckoutName),
-                ("checkout_name_key", assignment.CheckoutNameKey));
+                ("checkout_name_key", assignment.CheckoutNameKey), ("checkout_path", checkoutPath));
 
             for (var ordinal = 0; ordinal < repository.Remotes.Count; ordinal++)
             {
@@ -233,10 +250,10 @@ public sealed class LegacyWorkspaceImport
 
     private sealed record Export(int SchemaVersion, WorkspaceEntry[]? Workspaces, CatalogRepository[]? Repositories);
     private sealed record WorkspaceEntry(Guid Id, string Key, string Name, Member[]? Repositories, Link[]? Links);
-    private sealed record Member(Guid Id, string Name, string? CacheRepositoryKey);
+    private sealed record Member(Guid Id, string Name, string? CacheRepositoryKey, string? CheckoutPath, string? ShortName);
     private sealed record Link(string RemoteUrl, string RepositoryKey, Route? Route);
     private sealed record Route(string? ProviderId, string OrganizationUrl, string Project, string Repository);
-    private sealed record CatalogRepository(string Key, Identity? Identity, string[]? Remotes);
+    private sealed record CatalogRepository(string Key, Identity? Identity, string[]? Remotes, string? CheckoutPath);
     private sealed record Identity(string? ProviderId, string? OrganizationUrl, string? ProjectId, string? RepositoryId);
     private sealed record Locator(string Project, string Repository);
 }

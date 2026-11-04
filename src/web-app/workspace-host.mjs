@@ -1,0 +1,37 @@
+import { AppBridge, PostMessageTransport } from "@modelcontextprotocol/ext-apps/app-bridge"
+
+const frame = document.querySelector("iframe")
+const status = document.querySelector("#status")
+const token = document.documentElement.dataset.bridgeToken
+const dark = matchMedia("(prefers-color-scheme: dark)")
+const hostInfo = { name: "Epic Workspace browser host", version: "1.0.0" }
+const bridge = new AppBridge(null, hostInfo, { serverTools: {}, serverResources: {} }, {
+  hostContext: { theme: dark.matches ? "dark" : "light", displayMode: "inline", availableDisplayModes: ["inline"] },
+})
+
+async function forward(path, params) {
+  const response = await fetch(path, {
+    method: "POST",
+    headers: { "Content-Type": "application/json", "X-Epic-Bridge": token },
+    body: JSON.stringify(params),
+  })
+  if (!response.ok) throw new Error("Epic could not complete this request.")
+  return response.json()
+}
+
+bridge.oncalltool = (params) => forward("/tool", params)
+bridge.onreadresource = (params) => forward("/resource", params)
+const timeout = setTimeout(() => { status.textContent = "Workspace could not connect. Reload to try again." }, 15000)
+bridge.oninitialized = async () => {
+  clearTimeout(timeout)
+  try {
+    await bridge.sendToolInput({ arguments: {} })
+    await bridge.sendToolResult(await forward("/launch", {}))
+    status.hidden = true
+  } catch {
+    status.textContent = "Workspace could not start. Reload to try again."
+  }
+}
+dark.addEventListener("change", () => bridge.sendHostContextChange({ theme: dark.matches ? "dark" : "light" }))
+await bridge.connect(new PostMessageTransport(frame.contentWindow, frame.contentWindow))
+frame.src = "/view"

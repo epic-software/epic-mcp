@@ -1,6 +1,7 @@
-import { useRef, useState } from "react"
+import { useRef, useState, type Dispatch, type SetStateAction } from "react"
 import {
   ChevronDown,
+  ChevronLeft,
   ChevronRight,
   ChevronsDownUp,
   ChevronsUpDown,
@@ -8,23 +9,12 @@ import {
   Filter,
   GitPullRequest,
   MessageSquare,
-  Plus,
-  RotateCcw,
   Search,
   SlidersHorizontal,
 } from "lucide-react"
 
 import { Badge } from "@/components/ui/badge"
 import { Button } from "@/components/ui/button"
-import {
-  Dialog,
-  DialogContent,
-  DialogDescription,
-  DialogFooter,
-  DialogHeader,
-  DialogTitle,
-  DialogTrigger,
-} from "@/components/ui/dialog"
 import {
   DropdownMenu,
   DropdownMenuCheckboxItem,
@@ -65,7 +55,6 @@ import {
   TableRow,
 } from "@/components/ui/table"
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs"
-import { Textarea } from "@/components/ui/textarea"
 import {
   ConcernSummary,
   ReviewComment,
@@ -81,10 +70,13 @@ import {
 } from "@/components/review-primitives"
 import {
   collectionHref,
+  emptyReviewFilters,
   filterReviewRows,
   findingHref,
   formatReviewDate,
+  formatReviewTimestamp,
   groupReviewRows,
+  primaryCodeExcerpt,
   reviewRows,
 } from "@/lib/finding-navigation"
 import { cn } from "@/lib/utils"
@@ -92,17 +84,10 @@ import type {
   ReviewCollection,
   ReviewFilters,
   ReviewGrouping,
-  ReviewRemarkViewModel,
   ReviewRowViewModel,
   ReviewWorkspaceViewModel,
 } from "@/viewmodels/findings"
 
-const emptyFilters: ReviewFilters = {
-  query: "",
-  severity: "",
-  repositoryKey: "",
-  publication: "",
-}
 const collections: { value: ReviewCollection; label: string }[] = [
   { value: "flags", label: "Flags" },
   { value: "findings", label: "Findings" },
@@ -143,108 +128,19 @@ function FilterSelect({
   )
 }
 
-function NewSampleFinding({
-  onCreate,
-}: {
-  onCreate: (input: { title: string; description: string }) => string
-}) {
-  const [open, setOpen] = useState(false)
-  const [title, setTitle] = useState("")
-  const [description, setDescription] = useState("")
-  return (
-    <Dialog open={open} onOpenChange={setOpen}>
-      <DialogTrigger asChild>
-        <Button size="sm">
-          <Plus />
-          New Finding
-        </Button>
-      </DialogTrigger>
-      <DialogContent className="max-h-[90dvh] overflow-y-auto sm:max-w-lg">
-        <DialogHeader>
-          <DialogTitle>New sample Finding</DialogTitle>
-          <DialogDescription>
-            Create a direct Finding in the sample repository. It stays in memory
-            until reload and has no originating Flag.
-          </DialogDescription>
-        </DialogHeader>
-        <form
-          className="grid gap-5"
-          onSubmit={(event) => {
-            event.preventDefault()
-            if (!title.trim() || !description.trim()) return
-            const id = onCreate({ title, description })
-            setTitle("")
-            setDescription("")
-            setOpen(false)
-            window.location.hash = findingHref(id)
-          }}
-        >
-          <div className="grid gap-2">
-            <Label htmlFor="sample-finding-title">Title</Label>
-            <Input
-              id="sample-finding-title"
-              required
-              maxLength={200}
-              value={title}
-              onChange={(event) => setTitle(event.target.value)}
-            />
-          </div>
-          <div className="grid gap-2">
-            <Label htmlFor="sample-finding-description">
-              Short description
-            </Label>
-            <Textarea
-              id="sample-finding-description"
-              required
-              rows={4}
-              value={description}
-              onChange={(event) => setDescription(event.target.value)}
-            />
-          </div>
-          <p className="text-xs leading-6 text-muted-foreground">
-            Severity, attribution and evidence remain unspecified until
-            supplied.
-          </p>
-          <DialogFooter>
-            <Button
-              type="button"
-              variant="outline"
-              onClick={() => setOpen(false)}
-            >
-              Cancel
-            </Button>
-            <Button
-              type="submit"
-              disabled={!title.trim() || !description.trim()}
-            >
-              Create sample Finding
-            </Button>
-          </DialogFooter>
-        </form>
-      </DialogContent>
-    </Dialog>
-  )
-}
-
 export function FindingsPage({
   model,
   collection,
-  onSaveRemark,
-  onCreateSample,
-  onReset,
+  filters,
+  setFilters,
+  onDecideFlag,
 }: {
   model: ReviewWorkspaceViewModel
   collection: ReviewCollection
-  onSaveRemark: (
-    id: string,
-    draft: Partial<
-      Pick<ReviewRemarkViewModel, "body" | "lineLabel" | "categoryDraft">
-    >,
-  ) => void
-  onCreateSample: (input: { title: string; description: string }) => string
-  onReset: () => void
+  filters: ReviewFilters
+  setFilters: Dispatch<SetStateAction<ReviewFilters>>
+  onDecideFlag: (id: string, accept: boolean) => Promise<void>
 }) {
-  const [filters, setFilters] = useState<ReviewFilters>(emptyFilters)
   const [grouping, setGrouping] = useState<ReviewGrouping>("severity")
   const [columns, setColumns] = useState({
     location: true,
@@ -254,20 +150,30 @@ export function FindingsPage({
   const [collapsed, setCollapsed] = useState<Set<string>>(new Set())
   const [quickview, setQuickview] = useState<{
     id: string
+    kind: ReviewRowViewModel["kind"]
     mode: "summary" | "comment"
   } | null>(null)
-  const [feedback, setFeedback] = useState("")
+  const [savingDecision, setSavingDecision] = useState(false)
+  const [decisionError, setDecisionError] = useState("")
   const searchRef = useRef<HTMLInputElement>(null)
   const rows = reviewRows(model, collection)
   const filtered = filterReviewRows(rows, filters)
   const groups = groupReviewRows(filtered, grouping)
   const allCollapsed =
     groups.length > 0 && groups.every((group) => collapsed.has(group.key))
-  const selectedRow = rows.find((row) => row.id === quickview?.id)
+  const orderedRows = groups.flatMap((group) => group.rows)
+  const selectedRow = orderedRows.find((row) => row.id === quickview?.id && row.kind === quickview.kind)
+  const selectedExcerpt = selectedRow && primaryCodeExcerpt(selectedRow.content)
+  const navigationRows = orderedRows.filter(row => row.kind === selectedRow?.kind)
+  const recordLabel = selectedRow?.kind === "Flag" ? "flag" : "finding"
+  const selectedPosition = navigationRows.findIndex(row => row === selectedRow)
+  const previousRow = navigationRows[selectedPosition - 1]
+  const nextRow = selectedPosition >= 0 ? navigationRows[selectedPosition + 1] : undefined
   const activeFilters = [
     filters.severity,
     filters.repositoryKey,
     filters.publication,
+    filters.pullRequestNumber,
   ].filter(Boolean).length
   const totalColumns = 3 + Object.values(columns).filter(Boolean).length
   const repositories = [
@@ -293,8 +199,23 @@ export function FindingsPage({
     })
   }
   function openRow(row: ReviewRowViewModel) {
-    setQuickview({ id: row.id, mode: "summary" })
+    setDecisionError("")
+    setQuickview({ id: row.id, kind: row.kind, mode: "summary" })
   }
+  async function decideFlag(accept: boolean) {
+    if (!selectedRow || savingDecision) return
+    setSavingDecision(true)
+    setDecisionError("")
+    try {
+      await onDecideFlag(selectedRow.id, accept)
+      setQuickview(null)
+    } catch (error) {
+      setDecisionError(error instanceof Error ? error.message : "Could not save the Flag decision.")
+    } finally {
+      setSavingDecision(false)
+    }
+  }
+
   const collectionLabel = collections.find(
     (item) => item.value === collection,
   )!.label
@@ -303,10 +224,9 @@ export function FindingsPage({
       <div className="flex flex-wrap items-start justify-between gap-4">
         <div className="space-y-2">
           <h1 className="flex items-center gap-3 text-2xl font-semibold tracking-tight">
-            Findings
+            {collectionLabel}
             <Badge variant="secondary" className="rounded-md font-normal">
-              {model.findings.length +
-                model.flags.filter((flag) => flag.state === "Raised").length}
+              {rows.length}
             </Badge>
           </h1>
           <p className="text-xs text-muted-foreground">
@@ -319,26 +239,11 @@ export function FindingsPage({
             Repository review
           </p>
         </div>
-        <div className="flex flex-wrap items-center gap-2">
-          <Button
-            size="sm"
-            variant="outline"
-            onClick={() => {
-              onReset()
-              setFeedback("Sample data restored. Browser drafts were cleared.")
-            }}
-          >
-            <RotateCcw />
-            Reset sample data
-          </Button>
-          <NewSampleFinding onCreate={onCreateSample} />
-          <Badge variant="outline">Sample data</Badge>
-        </div>
       </div>
       <Tabs
         value={collection}
         onValueChange={(value) => {
-          setFilters(emptyFilters)
+          setFilters(emptyReviewFilters)
           setCollapsed(new Set())
           window.location.hash = collectionHref(value as ReviewCollection)
         }}
@@ -408,6 +313,12 @@ export function FindingsPage({
                     onChange={(value) => changeFilter("repositoryKey", value)}
                     options={repositories}
                   />
+                  <div className="grid gap-2">
+                    <Label htmlFor="review-pr-number">PR number</Label>
+                    <Input id="review-pr-number" inputMode="numeric" placeholder="e.g. 7600"
+                      value={filters.pullRequestNumber}
+                      onChange={(event) => changeFilter("pullRequestNumber", event.target.value)} />
+                  </div>
                   {collection !== "flags" && (
                     <FilterSelect
                       label="Publication"
@@ -421,7 +332,7 @@ export function FindingsPage({
                   <Button
                     variant="outline"
                     size="sm"
-                    onClick={() => setFilters(emptyFilters)}
+                    onClick={() => setFilters(emptyReviewFilters)}
                   >
                     Clear filters
                   </Button>
@@ -494,13 +405,8 @@ export function FindingsPage({
               </Button>
             </div>
           </div>
-          <p className="text-xs leading-6 text-muted-foreground">
-            Sample preview. Category and comment edits stay in memory. Reload
-            restores the sample. Posting is not connected.
-          </p>
           <p role="status" className="text-xs text-muted-foreground">
-            {feedback ||
-              `${filtered.length} of ${rows.length} ${collection === "flags" ? "flags" : "findings"} in ${groups.length} ${groups.length === 1 ? "group" : "groups"}`}
+            {`${filtered.length} of ${rows.length} ${collection === "flags" ? "flags" : collection === "archive" ? "records" : "findings"} in ${groups.length} ${groups.length === 1 ? "group" : "groups"}`}
           </p>
           {filtered.length === 0 ? (
             <div className="flex min-h-56 flex-col items-center justify-center gap-3 rounded-lg border border-dashed p-6 text-center">
@@ -523,7 +429,7 @@ export function FindingsPage({
                   variant="outline"
                   size="sm"
                   onClick={() => {
-                    setFilters(emptyFilters)
+                    setFilters(emptyReviewFilters)
                     searchRef.current?.focus()
                   }}
                 >
@@ -532,20 +438,20 @@ export function FindingsPage({
               )}
             </div>
           ) : (
-            <div
-              role="region"
-              aria-label={`${collectionLabel} table, scroll horizontally for all columns`}
-              tabIndex={0}
-              className="min-w-0 overflow-hidden rounded-lg border bg-card outline-none focus-visible:ring-2 focus-visible:ring-ring"
+            <Table
+              aria-label={collectionLabel}
+              className="min-w-[1040px] table-fixed"
+              containerProps={{
+                role: "region",
+                "aria-label": `${collectionLabel} table, scroll horizontally for all columns`,
+                tabIndex: 0,
+                className: "min-w-0 rounded-lg border bg-card outline-none focus-visible:ring-2 focus-visible:ring-ring",
+              }}
             >
-              <Table
-                aria-label={collectionLabel}
-                className="min-w-[1040px] table-fixed"
-              >
                 <TableHeader>
                   <TableRow className="hover:bg-transparent">
                     <TableHead className="w-32 pl-4">
-                      {collection === "flags" ? "Flag" : "Finding"}
+                      {collection === "flags" ? "Flag" : collection === "archive" ? "Record" : "Finding"}
                     </TableHead>
                     <TableHead>Description</TableHead>
                     {columns.location && (
@@ -605,9 +511,11 @@ export function FindingsPage({
                       </TableCell>
                     </TableRow>
                     {!collapsed.has(group.key) &&
-                      group.rows.map((row) => (
-                        <TableRow
-                          key={row.id}
+                      group.rows.map((row) => {
+                        const excerpt = primaryCodeExcerpt(row.content)
+                        const lines = excerpt?.highlightedLineLabel || excerpt?.sourceLines || row.remark?.lineLabel
+                        return <TableRow
+                          key={`${row.kind}:${row.id}`}
                           className="hover:bg-muted/20"
                         >
                           <TableCell className="space-y-2 px-4 py-5 align-top whitespace-normal">
@@ -616,17 +524,17 @@ export function FindingsPage({
                                 <Button
                                   asChild
                                   variant="link"
-                                  className="h-auto p-0 font-mono text-xs font-semibold text-foreground"
+                                  className="h-auto max-w-full justify-start p-0 text-left font-mono text-xs font-semibold whitespace-normal wrap-anywhere text-foreground"
                                 >
-                                  <a href={findingHref(row.id)}>{row.id}</a>
+                                  <a href={findingHref(row.id)}>{row.displayId ?? row.id}</a>
                                 </Button>
                               ) : (
                                 <Button
                                   variant="link"
-                                  className="h-auto p-0 font-mono text-xs font-semibold text-foreground"
+                                  className="h-auto max-w-full justify-start p-0 text-left font-mono text-xs font-semibold whitespace-normal wrap-anywhere text-foreground"
                                   onClick={() => openRow(row)}
                                 >
-                                  {row.id}
+                                  {row.displayId ?? row.id}
                                 </Button>
                               )}
                             </div>
@@ -651,7 +559,7 @@ export function FindingsPage({
                                 <Button
                                   asChild
                                   variant="link"
-                                  className="h-auto justify-start p-0 text-left text-xs leading-6 font-semibold whitespace-normal text-foreground"
+                                  className="h-auto min-w-0 max-w-full justify-start p-0 text-left text-xs leading-6 font-semibold whitespace-normal wrap-anywhere text-foreground"
                                 >
                                   <a href={findingHref(row.id)}>
                                     {row.content.title}
@@ -660,7 +568,7 @@ export function FindingsPage({
                               ) : (
                                 <Button
                                   variant="link"
-                                  className="h-auto justify-start p-0 text-left text-xs leading-6 font-semibold whitespace-normal text-foreground"
+                                  className="h-auto min-w-0 max-w-full justify-start p-0 text-left text-xs leading-6 font-semibold whitespace-normal wrap-anywhere text-foreground"
                                   onClick={() => openRow(row)}
                                 >
                                   {row.content.title}
@@ -686,45 +594,26 @@ export function FindingsPage({
                           {columns.location && (
                             <TableCell className="space-y-1 py-5 whitespace-normal">
                               <p className="break-all font-mono text-[10px] leading-5">
-                                {row.remark?.path ??
-                                  row.content.codeExcerpts?.[0]?.path ??
+                                {excerpt?.path ?? row.remark?.path ??
                                   "Not supplied"}
                               </p>
                               <p className="text-[10px] text-muted-foreground">
-                                {row.remark?.lineLabel
-                                  ? `Lines ${row.remark.lineLabel}`
-                                  : "No line placement"}
+                                {lines ? `Lines ${lines}` : "No line placement"}
                               </p>
                             </TableCell>
                           )}
                           {columns.category && (
                             <TableCell className="py-5">
-                              {row.remark ? (
-                                <Input
-                                  aria-label={`Category for ${row.id}`}
-                                  className="h-8 text-xs"
-                                  placeholder="Unassigned"
-                                  value={row.remark.categoryDraft}
-                                  onChange={(event) =>
-                                    onSaveRemark(row.id, {
-                                      categoryDraft: event.target.value,
-                                    })
-                                  }
-                                />
-                              ) : (
-                                <span className="text-xs text-muted-foreground">
-                                  Unassigned
-                                </span>
-                              )}
+                              <span className="text-xs text-muted-foreground">{row.remark?.categoryDraft || "Unassigned"}</span>
                             </TableCell>
                           )}
                           {columns.reporter && (
                             <TableCell className="space-y-1 py-5 whitespace-normal">
                               <p className="text-xs font-medium">
-                                {row.content.reporter?.name ?? "Not supplied"}
+                                {row.content.reporter?.name ?? row.raisedBy?.name ?? "Not supplied"}
                               </p>
                               <p className="text-[10px] text-muted-foreground">
-                                {row.content.reporter?.role}
+                                {row.content.reporter ? row.content.reporter.role : row.raisedBy && "Raised the source Flag"}
                               </p>
                             </TableCell>
                           )}
@@ -733,7 +622,7 @@ export function FindingsPage({
                               <Button
                                 size="icon-sm"
                                 variant="ghost"
-                                aria-label={`Quickview ${row.id}`}
+                                aria-label={`Quickview ${row.displayId ?? row.id}`}
                                 onClick={() => openRow(row)}
                               >
                                 <Eye />
@@ -741,10 +630,10 @@ export function FindingsPage({
                               <Button
                                 size="icon-sm"
                                 variant="ghost"
-                                aria-label={`Comment ${row.id}`}
+                                aria-label={`Comment ${row.displayId ?? row.id}`}
                                 disabled={row.kind === "Flag"}
                                 onClick={() =>
-                                  setQuickview({ id: row.id, mode: "comment" })
+                                  setQuickview({ id: row.id, kind: row.kind, mode: "comment" })
                                 }
                               >
                                 <MessageSquare />
@@ -754,7 +643,7 @@ export function FindingsPage({
                                   asChild
                                   size="icon-sm"
                                   variant="outline"
-                                  aria-label={`Details ${row.id}`}
+                                  aria-label={`Details ${row.displayId ?? row.id}`}
                                 >
                                   <a href={findingHref(row.id)}>
                                     <Search />
@@ -764,15 +653,14 @@ export function FindingsPage({
                             </div>
                           </TableCell>
                         </TableRow>
-                      ))}
+                      })}
                   </TableBody>
                 ))}
-              </Table>
-            </div>
+            </Table>
           )}
           <p className="pt-2 text-xs text-muted-foreground">
             Showing {filtered.length} of {rows.length}{" "}
-            {collection === "flags" ? "flags" : "findings"}
+            {collection === "flags" ? "flags" : collection === "archive" ? "records" : "findings"}
           </p>
         </TabsContent>
       </Tabs>
@@ -783,36 +671,60 @@ export function FindingsPage({
         }}
       >
         <SheetContent className="w-full gap-0 overflow-y-auto sm:max-w-2xl">
-          <SheetHeader className="border-b p-6 pr-12">
-            <SheetTitle>
-              {selectedRow?.id}:{" "}
-              {quickview?.mode === "comment" ? "Review comment" : "Quick view"}
-            </SheetTitle>
-            <SheetDescription>{selectedRow?.content.title}</SheetDescription>
+          <SheetHeader className="gap-4 border-b p-6 pr-12">
+            {selectedRow && (
+              <nav aria-label={selectedRow.kind === "Flag" ? "Flag navigation" : "Finding navigation"} className="flex flex-wrap items-center justify-between gap-2 border-b pb-4">
+                <Button size="sm" variant="outline" disabled={!previousRow || savingDecision}
+                  onClick={() => previousRow && setQuickview({ id: previousRow.id, kind: previousRow.kind, mode: quickview?.mode ?? "summary" })}>
+                  <ChevronLeft />
+                  Previous {recordLabel}
+                </Button>
+                <span role="status" className="text-xs tabular-nums text-muted-foreground">
+                  {selectedPosition + 1} of {navigationRows.length} {recordLabel}s
+                </span>
+                <Button size="sm" variant="outline" disabled={!nextRow || savingDecision}
+                  onClick={() => nextRow && setQuickview({ id: nextRow.id, kind: nextRow.kind, mode: quickview?.mode ?? "summary" })}>
+                  Next {recordLabel}
+                  <ChevronRight />
+                </Button>
+              </nav>
+            )}
+            {selectedRow && (
+              <div className="flex flex-wrap items-center gap-3">
+                <span className="min-w-0 max-w-full wrap-anywhere font-mono text-sm">{selectedRow.displayId ?? selectedRow.id}</span>
+                <SeverityBadge severity={selectedRow.content.severity} />
+              </div>
+            )}
+            <SheetTitle className="wrap-anywhere text-2xl leading-tight tracking-tight">{selectedRow?.content.title}</SheetTitle>
+            <SheetDescription>
+              {selectedRow && <>
+                {selectedRow.content.reporter || !selectedRow.raisedBy ? "Reported by " : "Raised by "}
+                {selectedRow.content.reporter?.name ?? selectedRow.raisedBy?.name ?? "Not recorded"}
+                {" at "}
+                {formatReviewTimestamp(selectedRow.content.reporter ? selectedRow.date
+                  : selectedRow.raisedBy?.raisedAt ?? selectedRow.date) ?? "Not recorded"}
+              </>}
+            </SheetDescription>
           </SheetHeader>
           {selectedRow && (
             <div className="space-y-6 p-6">
-              <SeverityBadge severity={selectedRow.content.severity} />
               {quickview?.mode === "comment" ? (
                 <ReviewComment
                   key={selectedRow.id}
-                  id={selectedRow.id}
                   remark={selectedRow.remark}
-                  onSave={onSaveRemark}
                 />
               ) : (
                 <>
-                  <ConcernSummary content={selectedRow.content} />
-                  {selectedRow.content.codeExcerpts?.[0] && (
-                    <CodeExcerpt
-                      excerpt={selectedRow.content.codeExcerpts[0]}
-                    />
-                  )}
-                  {selectedRow.kind === "Flag" && (
-                    <p className="text-xs leading-6 text-muted-foreground">
-                      Raised Flag. Acceptance and dismissal require a connected
-                      review workflow.
-                    </p>
+                  <ConcernSummary content={selectedRow.content} compact />
+                  {selectedExcerpt && <CodeExcerpt excerpt={selectedExcerpt} />}
+                  {selectedRow.kind === "Flag" && selectedRow.originLabel === "Raised" && (
+                    <div className="space-y-2">
+                      {decisionError && <p role="alert" className="text-sm text-destructive">{decisionError}</p>}
+                      <div className="flex flex-wrap justify-end gap-2">
+                        <Button variant="outline" disabled={savingDecision} onClick={() => void decideFlag(false)}>Dismiss</Button>
+                        <Button disabled={savingDecision} onClick={() => void decideFlag(true)}>Accept</Button>
+                      </div>
+                    </div>
                   )}
                 </>
               )}

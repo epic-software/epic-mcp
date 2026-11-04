@@ -1,3 +1,5 @@
+using Epic.Domain.Reviews.Base;
+
 namespace Epic.Domain.Reviews.Flag;
 
 /// <summary>
@@ -17,6 +19,12 @@ public sealed class Flag
     /// Retains opaque ownership without assuming an owner schema.
     /// </summary>
     public OwnerReference Owner { get; }
+
+    /// <summary>
+    /// Exposes the repository that admits this Flag's evidence.
+    /// </summary>
+    public RepositoryKey Repository => DraftContentRevisionId.Scope.RepositoryKey;
+
     /// <summary>
     /// Restricts editing to Raised and preserves terminal verdicts.
     /// </summary>

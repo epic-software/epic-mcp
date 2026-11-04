@@ -1,5 +1,6 @@
 using System.Text;
 using Epic.Domain.Reviews;
+using Epic.Domain.Reviews.Base;
 using Xunit;
 
 namespace Epic.Domain.Tests;
@@ -88,7 +89,7 @@ public sealed class RevisionTests
     {
         var revision = Samples.Revision();
 
-        Assert.Equal("ef479c0ddfe21eac8586278b317c5dcee333f6ca1c8759d0da358e12fc250fe4", revision.Digest);
+        Assert.Equal("ab882395713e75d67dcf8c622b8456362e62a3224bc64fb7827dc0aa863fa771", revision.Digest);
     }
 
     [Fact]

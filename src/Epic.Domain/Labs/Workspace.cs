@@ -57,9 +57,9 @@ public sealed class Workspace
     /// <summary>
     /// Creates an Epic repository registration in this workspace.
     /// </summary>
-    public GitRepository CreateRepository(string checkoutName, RepositoryOrigin origin = RepositoryOrigin.Local)
+    public GitRepository CreateRepository(string checkoutName, RepositoryOrigin origin = RepositoryOrigin.Local, string? shortName = null)
     {
-        var repository = new GitRepository(Guid.NewGuid(), OrganizationId, origin);
+        var repository = new GitRepository(Guid.NewGuid(), OrganizationId, origin, shortName);
         AssignRepository(repository, checkoutName);
         return repository;
     }

@@ -1,6 +1,8 @@
 using System.Security.Cryptography;
 using System.Text.Json;
 using Epic.Domain.Reviews;
+using Epic.Domain.Reviews.Base;
+using Epic.Domain.Reviews.PullRequest;
 using Epic.Labs.Findings.Persistence;
 using Epic.Mcp;
 using Microsoft.Data.Sqlite;
@@ -32,8 +34,9 @@ internal sealed class FindingSqlRepository(IDbContextFactory<FindingsDbContext> 
                 Owner = request.Owner.Value,
                 Repository = revision.Reference.Scope.RepositoryKey.Value,
                 Revision = revision.Reference.RevisionId.Value,
-                revision.Digest
-            }));
+                revision.Digest,
+                PullRequest = request.PullRequest is { } pull ? new { pull.TargetRepository, pull.Reference } : null
+            }, new JsonSerializerOptions { DefaultIgnoreCondition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingNull }));
 
             await db.Database.OpenConnectionAsync(cancellationToken);
             cancellationToken.ThrowIfCancellationRequested();
@@ -55,6 +58,8 @@ internal sealed class FindingSqlRepository(IDbContextFactory<FindingsDbContext> 
             var now = DateTimeOffset.UtcNow;
             var finding = DomainFinding.CreateDirect(new(Guid.NewGuid().ToString("N")), request.Owner, revision, now);
             var row = await AddFindingAsync(db, finding, cancellationToken);
+            if (request.PullRequest is { } observation)
+                row.PullRequest = await ObservePullRequestAsync(db, row.RepositoryKey, observation, cancellationToken);
             db.Add(new RegistrationReceiptRow
             {
                 OperationKey = key,
@@ -81,6 +86,14 @@ internal sealed class FindingSqlRepository(IDbContextFactory<FindingsDbContext> 
     public ValueTask<Finding?> GetAsync(string id, CancellationToken cancellationToken) => ExecuteAsync(async db =>
     {
         var row = await WithDetails(db).AsNoTracking().SingleOrDefaultAsync(x => x.FindingId == id, cancellationToken);
+        if (row is null && id.StartsWith("FND-", StringComparison.OrdinalIgnoreCase) &&
+            long.TryParse(id.AsSpan(4), System.Globalization.NumberStyles.None, System.Globalization.CultureInfo.InvariantCulture, out var number))
+        {
+            var retainedId = await FindingDisplayNumber.Query(db).Where(x => x.Number == number)
+                .Select(x => x.FindingId).SingleOrDefaultAsync(cancellationToken);
+            if (retainedId is not null)
+                row = await WithDetails(db).AsNoTracking().SingleAsync(x => x.FindingId == retainedId, cancellationToken);
+        }
         if (row is null) return null;
         var finding = Rehydrate(row);
         return Summary(row, row.Receipt?.OperationKey, row.CurrentRevision) with
@@ -88,7 +101,7 @@ internal sealed class FindingSqlRepository(IDbContextFactory<FindingsDbContext> 
             Detail = new(finding.Owner.Value, row.OriginKind, finding.Origin.FlagId?.Value, finding.UpdatedAt,
                 Detail(finding.InitialContentRevision), Detail(finding.CurrentContentRevision),
                 finding.Notes.Select(note => new NoteDetail(note.Id.Value, note.Body, note.CreatedAt, note.UpdatedAt,
-                    note.Placement is { } placement ? CodeLocationPayload.FromDomain(placement) : null)).ToArray())
+                    note.Placement is { } placement ? CodeLocationPayload.FromDomain(placement) : null)).ToArray(), row.PullRequest?.ToDomain())
         };
     }, cancellationToken);
 
@@ -131,8 +144,97 @@ internal sealed class FindingSqlRepository(IDbContextFactory<FindingsDbContext> 
         return true;
     }, cancellationToken);
 
+    /// <summary>Imports retained evidence and its pull request in the same transaction.</summary>
+    internal ValueTask<bool> ImportAsync(string id, FindingRegistration request, ConcernContentRevision original, DateTimeOffset createdAt,
+        DateTimeOffset updatedAt, CancellationToken cancellationToken) => ExecuteAsync(async db =>
+    {
+        var observation = request.PullRequest ?? throw new ArgumentException("A pull request observation is required.", nameof(request));
+        var repository = request.Revision.Reference.Scope.RepositoryKey.Value;
+        await db.Database.OpenConnectionAsync(cancellationToken);
+        using var transaction = ((SqliteConnection)db.Database.GetDbConnection()).BeginTransaction(deferred: false);
+        using var enlistment = db.Database.UseTransaction(transaction);
+        var target = observation.TargetRepository;
+        var provider = target.Provider switch { "ado" => "AzureDevOps", "github" => "GitHub", _ => target.Provider };
+        var organization = target.Organization.TrimEnd('/');
+        var known = await db.Database.SqlQuery<string>($"""
+            SELECT DISTINCT r.id AS Value FROM epic_repositories r
+            JOIN epic_repository_remotes m ON m.repository_id = r.id
+            JOIN epic_provider_connections p ON p.id = m.connection_id
+            WHERE r.legacy_key = {repository} AND p.provider = {provider}
+                AND rtrim(p.service_url, '/') = {organization} COLLATE NOCASE
+                AND json_extract(m.repository_locator, '$.repository') = {target.NativeRepositoryId}
+            """).ToListAsync(cancellationToken);
+        if (known.Count != 1)
+            throw new ArgumentException("The Finding owner and pull request must resolve to one registered repository.", nameof(request));
+
+        var existing = await db.Set<FindingRow>().Include(x => x.InitialRevision).Include(x => x.CurrentRevision)
+            .SingleOrDefaultAsync(x => x.FindingId == id, cancellationToken);
+        var pullRequest = await ObservePullRequestAsync(db, repository, observation, cancellationToken);
+        if (existing is not null)
+        {
+            if (existing.RepositoryKey != repository || existing.PullRequestReference != pullRequest.Reference ||
+                existing.OwnerReference != request.Owner.Value || existing.CreatedUtcTicks != createdAt.UtcTicks)
+                throw new ArgumentException("The Finding ID already refers to different imported evidence.", nameof(id));
+
+            var initial = ReadRevision(existing.InitialRevision);
+            var current = ReadRevision(existing.CurrentRevision);
+            if (!Matches(initial, original) && !Matches(initial, request.Revision))
+                throw new ArgumentException("The retained initial evidence differs from the import source.", nameof(id));
+            if (!Matches(current, request.Revision))
+            {
+                if (!Matches(current, original))
+                    throw new ArgumentException("The Finding already has a different current revision.", nameof(id));
+                await AdmitRevisionAsync(db, request.Revision, cancellationToken);
+                existing.CurrentRevisionId = request.Revision.Reference.RevisionId.Value;
+                existing.Version = checked(existing.Version + 1);
+            }
+        }
+        else
+        {
+            var finding = DomainFinding.Rehydrate(new(id), request.Owner, null, request.Revision, request.Revision,
+                createdAt, updatedAt, []);
+            var row = await AddFindingAsync(db, finding, cancellationToken);
+            row.PullRequest = pullRequest;
+        }
+
+        await db.SaveChangesAsync(cancellationToken);
+        transaction.Commit();
+        return existing is null;
+    }, cancellationToken);
+
+    private static bool Matches(ConcernContentRevision retained, ConcernContentRevision candidate) =>
+        retained.Reference == candidate.Reference && retained.HasSameContent(candidate);
+
+    private static async Task<PullRequestRow> ObservePullRequestAsync(FindingsDbContext db, string repositoryKey,
+        PullRequest value, CancellationToken token)
+    {
+        var target = value.TargetRepository;
+        var row = await db.Set<PullRequestRow>().FindAsync([repositoryKey, value.Reference], token);
+        if (row is null)
+        {
+            row = new PullRequestRow
+            {
+                RepositoryKey = repositoryKey, Reference = value.Reference,
+                Provider = target.Provider, Organization = target.Organization, NativeRepositoryId = target.NativeRepositoryId
+            };
+            db.Add(row);
+        }
+        else if (row.Provider != target.Provider || row.Organization != target.Organization ||
+            row.NativeRepositoryId != target.NativeRepositoryId)
+        {
+            throw new ArgumentException("The pull request does not match the retained repository identity.");
+        }
+
+        if (db.Entry(row).State == EntityState.Added || value.ObservedAtUtc > row.ObservedAtUtc)
+            row.Observe(value);
+        else if (value.ObservedAtUtc == row.ObservedAtUtc && row.SourceRepository is null &&
+            value.SourceRepository is not null && row.SourceRefName == value.SourceRefName)
+            row.SourceRepository = value.SourceRepository;
+        return row;
+    }
+
     private static IQueryable<FindingRow> WithDetails(FindingsDbContext db) => db.Set<FindingRow>()
-        .Include(x => x.Receipt).Include(x => x.InitialRevision).Include(x => x.CurrentRevision).Include(x => x.Notes);
+        .Include(x => x.Receipt).Include(x => x.InitialRevision).Include(x => x.CurrentRevision).Include(x => x.Notes).Include(x => x.PullRequest);
 
     /// <summary>
     /// Stages the complete Finding state for the caller's unit of work.
@@ -206,16 +308,20 @@ internal sealed class FindingSqlRepository(IDbContextFactory<FindingsDbContext> 
         });
     }
 
+    /// <summary>Reads the persisted evidence envelope without loading the report.</summary>
+    internal static EvidencePayloadV1 ReadEvidence(byte[] payload) =>
+        JsonSerializer.Deserialize<StoredEvidence>(payload, ModuleContract.Json) is { Version: 1, Payload: not null } evidence
+            ? evidence.Payload
+            : throw new InvalidDataException("Missing or unsupported evidence payload.");
+
     private static ConcernContentRevision ReadRevision(RevisionRow row)
     {
-        var evidence = JsonSerializer.Deserialize<StoredEvidence>(row.EvidencePayloadJson, ModuleContract.Json);
-        if (evidence is not { Version: 1, Payload: not null })
-            throw new InvalidDataException("Missing or unsupported evidence payload.");
+        var evidence = ReadEvidence(row.EvidencePayloadJson);
         ConcernContentRevision revision;
         try
         {
             revision = new(new(new(new(row.RepositoryKey)), new(row.RevisionId)), row.EvidenceSchemaVersion,
-                evidence.Payload.ToContent(row.Title, row.ShortDescription, row.Severity), row.ReportBytes, row.BlockMetadata);
+                evidence.ToContent(row.Title, row.ShortDescription, row.Severity), row.ReportBytes, row.BlockMetadata);
         }
         catch (ArgumentException error)
         {

@@ -5,14 +5,16 @@ $repository = Split-Path $PSScriptRoot -Parent
 $executable = (Get-Command $Dotnet -ErrorAction Stop).Source
 $run = 'artifacts/verification/' + [Guid]::NewGuid().ToString('N')
 $runRoot = Join-Path $repository $run
+$web = Join-Path $repository 'src/web-app'
 New-Item -ItemType Directory -Force -Path $runRoot | Out-Null
 
 function Get-EpicSourceManifest {
   $sourceRoots = @(Get-ChildItem (Join-Path $repository 'src') -Directory -Filter 'Epic.*' | Select-Object -ExpandProperty FullName) + @(
-    (Join-Path $repository 'tests'), (Join-Path $repository 'scripts'))
+    (Join-Path $repository 'tests'), (Join-Path $repository 'scripts'), (Join-Path $web 'src'), (Join-Path $web 'tests'))
   $files = @(Get-ChildItem $sourceRoots -Recurse -File | Where-Object { $_.FullName -notmatch '[\\/](bin|obj)[\\/]' }) + @(
     Get-Item (Join-Path $repository 'global.json'), (Join-Path $repository 'Directory.Build.props'),
       (Join-Path $repository 'src/Directory.Build.props'), (Join-Path $repository 'Epic.slnx'))
+  $files += @(Get-ChildItem $web -File)
   $files | Sort-Object FullName | ForEach-Object {
     [ordered]@{ Path = [IO.Path]::GetRelativePath($repository, $_.FullName).Replace('\','/'); Sha256 = (Get-FileHash -LiteralPath $_.FullName -Algorithm SHA256).Hash }
   }
@@ -26,6 +28,12 @@ Write-EpicJson (Join-Path $runRoot 'source-manifest.json') $sourceManifest
 
 & (Join-Path $PSScriptRoot 'Publish-Epic.ps1') -Dotnet $executable -Output ($run + '/epic')
 & (Join-Path $PSScriptRoot 'Publish-Epic.ps1') -Dotnet $executable -Output ($run + '/fixtures') -FixtureModules
+Push-Location $web
+try {
+  & npm test
+  if ($LASTEXITCODE) { throw 'Workspace verification failed.' }
+}
+finally { Pop-Location }
 $previous = @{}
 foreach ($name in @('EPIC_TEST_DOTNET', 'EPIC_TEST_PUBLISH_ROOT', 'EPIC_TEST_FIXTURE_ROOT')) {
   $previous[$name] = [Environment]::GetEnvironmentVariable($name)

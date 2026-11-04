@@ -1,0 +1,27 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <PropertyGroup>
+    <EnableDynamicLoading>true</EnableDynamicLoading>
+    <CopyLocalLockFileAssemblies>true</CopyLocalLockFileAssemblies>
+    <NoWarn>$(NoWarn);MCPEXP003</NoWarn>
+    <WorkspaceUiDir>$(MSBuildProjectDirectory)/../web-app</WorkspaceUiDir>
+  </PropertyGroup>
+  <ItemGroup>
+    <ProjectReference Include="../Epic.Mcp/Epic.Mcp.csproj" />
+    <PackageReference Include="ModelContextProtocol" Version="2.3.0" />
+    <PackageReference Include="ModelContextProtocol.Extensions.Apps" Version="2.3.0" />
+    <PackageReference Include="Microsoft.EntityFrameworkCore.Sqlite" Version="11.0.0-rc.3.26522.148" />
+    <None Update="module.json" CopyToOutputDirectory="PreserveNewest" CopyToPublishDirectory="PreserveNewest" />
+    <EmbeddedResource Include="$(WorkspaceUiDir)/dist-mcp/workspace.html" LogicalName="workspace.html" />
+    <EmbeddedResource Include="$(WorkspaceUiDir)/node_modules/mermaid/dist/mermaid.min.js" LogicalName="mermaid.js" />
+    <EmbeddedResource Include="schema.sql" LogicalName="schema.sql" />
+    <EmbeddedResource Include="seed.json" LogicalName="seed.json" />
+    <EmbeddedResource Include="finding-model.json" LogicalName="finding-model.json" />
+    <WorkspaceUiSource Include="$(WorkspaceUiDir)/src/**/*;$(WorkspaceUiDir)/*.json;$(WorkspaceUiDir)/index.html;$(WorkspaceUiDir)/vite.config.ts" />
+  </ItemGroup>
+  <Target Name="RestoreWorkspaceUi" BeforeTargets="BuildWorkspaceUi">
+    <Exec WorkingDirectory="$(WorkspaceUiDir)" Command="npm ci --no-audit --no-fund" Condition="!Exists('$(WorkspaceUiDir)/node_modules/mermaid/dist/mermaid.min.js') Or !Exists('$(WorkspaceUiDir)/node_modules/.package-lock.json')" />
+  </Target>
+  <Target Name="BuildWorkspaceUi" BeforeTargets="PrepareForBuild" Inputs="@(WorkspaceUiSource)" Outputs="$(WorkspaceUiDir)/dist-mcp/workspace.html">
+    <Exec WorkingDirectory="$(WorkspaceUiDir)" Command="npm run build" />
+  </Target>
+</Project>

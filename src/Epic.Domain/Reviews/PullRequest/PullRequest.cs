@@ -1,0 +1,82 @@
+using System.Globalization;
+
+namespace Epic.Domain.Reviews.PullRequest;
+
+/// <summary>
+/// Pins a provider repository identity independently of checkout names and remote URLs.
+/// </summary>
+public sealed record RepositoryIdentity(string Provider, string Organization, string NativeRepositoryId)
+{
+    /// <summary>Preserves the provider that owns the native identity.</summary>
+    public string Provider { get; } = DomainGuard.Text(Provider, nameof(Provider));
+    /// <summary>Retains the organization scope of the native identity.</summary>
+    public string Organization { get; } = DomainGuard.Text(Organization, nameof(Organization));
+    /// <summary>Retains the exact provider repository identifier.</summary>
+    public string NativeRepositoryId { get; } = DomainGuard.Text(NativeRepositoryId, nameof(NativeRepositoryId));
+}
+
+/// <summary>
+/// Records an observation of a provider-owned pull request without assuming its lifecycle.
+/// </summary>
+public sealed class PullRequest
+{
+    /// <summary>Provider identity of the repository receiving the change.</summary>
+    public RepositoryIdentity TargetRepository { get; }
+    /// <summary>Provider number when one exists.</summary>
+    public long? Number { get; }
+    /// <summary>Provider identifier for a pull request without a number.</summary>
+    public string? ExternalReference { get; }
+    /// <summary>Provider identity of the source repository, which may be a fork.</summary>
+    public RepositoryIdentity? SourceRepository { get; }
+    /// <summary>Observed source ref.</summary>
+    public string? SourceRefName { get; }
+    /// <summary>Observed target ref.</summary>
+    public string? TargetRefName { get; }
+    /// <summary>Display title from the provider.</summary>
+    public string? Title { get; }
+    /// <summary>Lifecycle status from the provider.</summary>
+    public string? Status { get; }
+    /// <summary>Draft state independent of the lifecycle status.</summary>
+    public bool? IsDraft { get; }
+    /// <summary>Remote author when supplied.</summary>
+    public string? CreatedBy { get; }
+    /// <summary>Provider creation time in UTC.</summary>
+    public DateTimeOffset? CreatedAtUtc { get; }
+    /// <summary>Provider closure time in UTC.</summary>
+    public DateTimeOffset? ClosedAtUtc { get; }
+    /// <summary>Browser link to the pull request.</summary>
+    public Uri? WebUrl { get; }
+    /// <summary>Time Epic successfully observed the metadata.</summary>
+    public DateTimeOffset ObservedAtUtc { get; }
+
+    /// <summary>Distinguishes numeric and external identities in the target repository.</summary>
+    public string Reference => Number is { } number ? "number:" + number.ToString(CultureInfo.InvariantCulture) : "external:" + ExternalReference;
+
+    /// <summary>Captures the provider metadata and validates its stable identity.</summary>
+    public PullRequest(RepositoryIdentity targetRepository, long? number, string? externalReference,
+        RepositoryIdentity? sourceRepository, string? sourceRefName, string? targetRefName,
+        string? title, string? status, bool? isDraft, string? createdBy, DateTimeOffset? createdAtUtc,
+        DateTimeOffset? closedAtUtc, Uri? webUrl, DateTimeOffset observedAtUtc)
+    {
+        if (number is <= 0 || number is null && string.IsNullOrWhiteSpace(externalReference))
+            throw new ArgumentException("A pull request needs a positive number or an external reference.", nameof(number));
+        if (webUrl is not null && (!webUrl.IsAbsoluteUri || webUrl.Scheme is not ("http" or "https")))
+            throw new ArgumentException("The pull request URL must use HTTP or HTTPS.", nameof(webUrl));
+        if (closedAtUtc < createdAtUtc)
+            throw new ArgumentException("Closure cannot precede creation.", nameof(closedAtUtc));
+        TargetRepository = targetRepository ?? throw new ArgumentNullException(nameof(targetRepository));
+        Number = number;
+        ExternalReference = externalReference is null ? null : DomainGuard.Text(externalReference, nameof(externalReference));
+        SourceRepository = sourceRepository;
+        SourceRefName = sourceRefName;
+        TargetRefName = targetRefName;
+        Title = title;
+        Status = status;
+        IsDraft = isDraft;
+        CreatedBy = createdBy;
+        CreatedAtUtc = createdAtUtc?.ToUniversalTime();
+        ClosedAtUtc = closedAtUtc?.ToUniversalTime();
+        WebUrl = webUrl;
+        ObservedAtUtc = observedAtUtc.ToUniversalTime();
+    }
+}

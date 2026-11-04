@@ -1,4 +1,5 @@
 using Epic.Domain.Reviews;
+using Epic.Domain.Reviews.Base;
 using Epic.Domain.Reviews.Code;
 using Epic.Domain.Reviews.Verification;
 
@@ -9,18 +10,18 @@ namespace Epic.Labs.Findings;
 /// </summary>
 public sealed record EvidencePayloadV1(
     ReporterPayload? Reporter = null, CodeExcerptPayload[]? CodeExcerpts = null, string? ClaimAssessment = null,
-    string? ChainOfEvents = null, ReproductionPayload? ReproductionReport = null, CitationPayload[]? Citations = null)
+    ChainOfEventsStepPayload[]? ChainOfEvents = null, ReproductionPayload? ReproductionReport = null, CitationPayload[]? Citations = null)
 {
     internal ConcernContent ToContent(string title, string shortDescription, string severity) => new(
         title, shortDescription, new(severity), Reporter is null ? null : new(Reporter.DisplayName, Reporter.Initials, Reporter.ExternalSubject),
-        Map(CodeExcerpts, x => new CodeExcerpt((x.Reference ?? throw new ArgumentException("An excerpt requires a source location.")).ToDomain(), x.Text)),
-        ClaimAssessment is null ? null : new(ClaimAssessment), ChainOfEvents is null ? null : new(ChainOfEvents),
+        Map(CodeExcerpts, x => new CodeExcerpt((x.Reference ?? throw new ArgumentException("An excerpt requires a source location.")).ToDomain(), x.Text, x.Id)),
+        ClaimAssessment is null ? null : new(ClaimAssessment), ChainOfEvents is null ? null : new(Map(ChainOfEvents, x => new ChainOfEventsStep(x.Description, x.CodeExcerptId))!),
         ReproductionReport?.ToDomain(), Map(Citations, x => new Citation(x.Reference, x.Description,
             Map(x.Captures, c => new DocumentCapture(c.Passage, c.SuppliedBy)))));
 
     internal static EvidencePayloadV1 FromContent(ConcernContent content) => new(
-        content.Reporter is { } reporter ? new(reporter.DisplayName, reporter.Initials, reporter.ExternalSubject) : null, content.CodeExcerpts?.Select(x => new CodeExcerptPayload(CodeLocationPayload.FromDomain(x.CodeReference), x.Text)).ToArray(),
-        content.ClaimAssessment?.Text, content.ChainOfEvents?.Text, ReproductionPayload.FromDomain(content.ReproductionReport),
+        content.Reporter is { } reporter ? new(reporter.DisplayName, reporter.Initials, reporter.ExternalSubject) : null, content.CodeExcerpts?.Select(x => new CodeExcerptPayload(CodeLocationPayload.FromDomain(x.CodeReference), x.Text, x.Id)).ToArray(),
+        content.ClaimAssessment?.Text, content.ChainOfEvents?.Steps.Select(x => new ChainOfEventsStepPayload(x.Description, x.CodeExcerptId)).ToArray(), ReproductionPayload.FromDomain(content.ReproductionReport),
         content.Citations?.Select(x => new CitationPayload(x.Reference, x.Description,
             x.Captures?.Select(c => new CapturePayload(c.Passage, c.SuppliedBy)).ToArray())).ToArray());
 
@@ -41,7 +42,12 @@ public sealed record CodeLocationPayload(string RepositoryKey, string Commit, st
 /// <summary>
 /// Retains an ordered excerpt and its source location.
 /// </summary>
-public sealed record CodeExcerptPayload(CodeLocationPayload Reference, string Text);
+public sealed record CodeExcerptPayload(CodeLocationPayload Reference, string Text, string? Id = null);
+
+/// <summary>
+/// Retains an ordered step and its optional revision-scoped excerpt identity.
+/// </summary>
+public sealed record ChainOfEventsStepPayload(string Description, string? CodeExcerptId = null);
 
 /// <summary>
 /// Retains an ordered citation and its optional captures.

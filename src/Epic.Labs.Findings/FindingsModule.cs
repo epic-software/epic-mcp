@@ -35,6 +35,8 @@ public sealed class FindingsModule : IMcpModule
         services.AddDbContextFactory<FindingsDbContext>(options => options.UseSqlite(FindingsDatabase.ConnectionString(databasePath)));
         services.AddSingleton<IFindingRepository, FindingSqlRepository>();
         services.AddSingleton<FindingService>();
+        services.AddSingleton<IWorkspaceReviewCatalog, WorkspaceReviewCatalog>();
+        services.AddSingleton<IWorkspaceFlagReview, WorkspaceFlagReview>();
         services.AddSingleton<IModuleActions, FindingActions>();
     }
     /// <inheritdoc/>

@@ -4,21 +4,25 @@
   "version": "0.1.0",
   "type": "module",
   "scripts": {
-    "start": "node server/start.ts",
-    "db:findings": "dotnet run --project ../Epic.Findings.Db --",
-    "test": "node --test server/*.test.ts",
-    "dev": "vite --host 127.0.0.1",
+    "workspace": "node start-workspace.mjs",
+    "test": "node --test tests/*.test.ts",
     "build": "tsc --noEmit && vite build",
-    "preview": "vite preview --host 127.0.0.1",
+    "build:index": "tsc --noEmit && vite build --config vite.index.config.ts",
     "typecheck": "tsc --noEmit"
   },
   "engines": {
     "node": ">=24.0.0"
   },
   "dependencies": {
+    "@modelcontextprotocol/client": "2.4.0",
+    "@modelcontextprotocol/ext-apps": "2.0.4",
     "class-variance-authority": "^0.7.1",
     "clsx": "^2.1.1",
+    "dompurify": "3.4.17",
+    "highlight.js": "11.11.2",
+    "lowlight": "3.3.0",
     "lucide-react": "^1.66.0",
+    "marked": "16.4.2",
     "mermaid": "11.17.2",
     "radix-ui": "^1.8.1",
     "react": "^19.3.1",
@@ -32,8 +36,10 @@
     "@types/react": "^19.3.0",
     "@types/react-dom": "^19.3.0",
     "@vitejs/plugin-react": "^6.1.2",
+    "rolldown": "1.2.16",
     "tailwindcss": "^4.3.3",
     "typescript": "^7.0.2",
-    "vite": "^8.3.5"
+    "vite": "^8.3.5",
+    "vite-plugin-singlefile": "2.3.4"
   }
 }

@@ -1,4 +1,4 @@
-import { useState } from "react"
+import { useMemo, useState } from "react"
 import {
   Check,
   ChevronDown,
@@ -10,6 +10,7 @@ import {
   Info,
 } from "lucide-react"
 
+import { highlightCode } from "@/lib/code-highlighting"
 import { Badge } from "@/components/ui/badge"
 import { Button } from "@/components/ui/button"
 import {
@@ -115,6 +116,7 @@ export function CopyButton({ text, label }: { text: string; label: string }) {
 }
 
 export function CodeExcerpt({ excerpt }: { excerpt: CodeExcerptViewModel }) {
+  const tokens = useMemo(() => highlightCode(excerpt.path, excerpt.language, excerpt.lines), [excerpt])
   return (
     <section
       aria-label={`Source code: ${excerpt.path}`}
@@ -129,7 +131,7 @@ export function CodeExcerpt({ excerpt }: { excerpt: CodeExcerptViewModel }) {
           className="min-w-0 flex-1 truncate text-xs font-medium"
           title={excerpt.path}
         >
-          {excerpt.path.split("/").at(-1)}
+          {excerpt.path.split("/").at(-1)}{excerpt.sourceLines && `:${excerpt.sourceLines}`}
         </span>
         <span className="text-[10px] text-muted-foreground">
           {excerpt.language}
@@ -146,7 +148,7 @@ export function CodeExcerpt({ excerpt }: { excerpt: CodeExcerptViewModel }) {
         className="overflow-x-auto py-3 outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring"
       >
         <pre className="min-w-max text-xs leading-7">
-          <code>
+          <code className="epic-source-code">
             {excerpt.lines.map((line, index) => (
               <span
                 key={index}
@@ -163,7 +165,9 @@ export function CodeExcerpt({ excerpt }: { excerpt: CodeExcerptViewModel }) {
                 >
                   {excerpt.firstLine + index}
                 </span>
-                <span>{line || " "}</span>
+                <span>{line ? tokens[index]?.map((token, tokenIndex) => (
+                  <span key={tokenIndex} className={token.className}>{token.text}</span>
+                )) : " "}</span>
                 {"\n"}
               </span>
             ))}

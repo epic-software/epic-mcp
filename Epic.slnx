@@ -5,6 +5,8 @@
     <Project Path="src/Epic.Mcp.Host/Epic.Mcp.Host.csproj" />
     <Project Path="src/Epic.Analysis/Epic.Analysis.csproj" />
     <Project Path="src/Epic.Labs.Findings/Epic.Labs.Findings.csproj" />
+    <Project Path="src/Epic.Labs.Workspace/Epic.Labs.Workspace.csproj" />
+    <Project Path="src/Epic.Labs.Index/Epic.Labs.Index.csproj" />
     <Project Path="src/Epic.Findings.Db/Epic.Findings.Db.csproj" />
     <Project Path="src/Epic.PromptAssistance/Epic.PromptAssistance.csproj" />
   </Folder>

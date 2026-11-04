@@ -34,6 +34,47 @@ public sealed class FindingsPersistenceTests
     }
 
 
+    [Fact, Trait("Requirement", "finding-pull-request-link")]
+    public async Task RegisterAsync_PersistsAnExternalPullRequestAndKeepsItsForkAndDraftState()
+    {
+        using var directory = new TemporaryDirectory();
+        var repository = await OpenAsync(directory);
+        var service = new FindingService(repository);
+        var target = new Epic.Domain.Reviews.PullRequest.RepositoryIdentity("github", "organization", "native-target");
+        var source = new Epic.Domain.Reviews.PullRequest.RepositoryIdentity("github", "fork-owner", "native-source");
+        var observation = new Epic.Domain.Reviews.PullRequest.PullRequest(target, null, "change/A-21", source,
+            "refs/heads/topic", "refs/heads/main", "Changes", "open", true, null, null, null,
+            new Uri("https://example.test/review/change-A-21"), Later);
+        var registered = await service.RegisterAsync(Request with { PullRequest = observation }, Token);
+
+        var loaded = (await service.GetAsync(registered.Id, Token))!.Detail!.PullRequest!;
+        Assert.Equal("external:change/A-21", loaded.Reference);
+        Assert.Equal(target, loaded.TargetRepository);
+        Assert.Equal(source, loaded.SourceRepository);
+        Assert.Equal("refs/heads/main", loaded.TargetRefName);
+        Assert.Equal("open", loaded.Status);
+        Assert.True(loaded.IsDraft);
+        Assert.Null(loaded.CreatedBy);
+        Assert.Equal(Later.ToUniversalTime(), loaded.ObservedAtUtc);
+        Assert.Equal(registered.Id, (await service.RegisterAsync(Request with { PullRequest = observation }, Token)).Id);
+        await Assert.ThrowsAsync<ArgumentException>(() => service.RegisterAsync(Request, Token).AsTask());
+    }
+
+    [Fact, Trait("Requirement", "finding-display-identity")]
+    public async Task DisplayNumbers_AreUniqueAndReplayKeepsTheSameNumber()
+    {
+        using var directory = new TemporaryDirectory();
+        var repository = await OpenAsync(directory);
+        var service = new FindingService(repository);
+        var first = await service.RegisterAsync(Request, Token);
+        var second = await service.RegisterAsync(Request with { OperationKey = "second" }, Token);
+        Assert.Equal(first.Id, (await service.GetAsync("FND-0001", Token))!.Id);
+        Assert.Equal(second.Id, (await service.GetAsync("FND-0002", Token))!.Id);
+
+        Assert.Equal(first.Id, (await service.RegisterAsync(Request, Token)).Id);
+        Assert.Null(await service.GetAsync("FND-0003", Token));
+    }
+
     [Fact, Trait("Requirement", "finding-revision-integrity")]
     public async Task RegisterAsync_ReusedArtifactIdentity_RejectsChangesAndKeepsOriginalBytes()
     {
@@ -157,9 +198,9 @@ public sealed class FindingsPersistenceTests
             RevisionId = "r2",
             EvidenceSchemaVersion = 2,
             OptionalEvidence = new(
-                CodeExcerpts: [new(new("source", "commit", "file.cs", "3-5"), "exact excerpt")],
+                CodeExcerpts: [new(new("source", "commit", "file.cs", "3-5"), "exact excerpt", "excerpt-1")],
                 ClaimAssessment: "assessed",
-                ChainOfEvents: "first then second",
+                ChainOfEvents: [new("first", "excerpt-1"), new("then second")],
                 ReproductionReport: new("verify", Verification:
                     [new("observation", "repo", "r1", "source", "commit", "observed",
                         Location: new("source", "commit", "file.cs"), RecordedAt: Later, SuppliedAuthority: "reviewer")]))
@@ -195,6 +236,8 @@ public sealed class FindingsPersistenceTests
         Assert.Equal(current.Digest, detail.CurrentRevision.Digest);
         Assert.Equal(current.SchemaVersion, detail.CurrentRevision.EvidenceSchemaVersion);
         var evidence = detail.CurrentRevision.OptionalEvidence;
+        Assert.Equal("excerpt-1", Assert.Single(evidence.CodeExcerpts!).Id);
+        Assert.Equal(new[] { new ChainOfEventsStepPayload("first", "excerpt-1"), new("then second") }, evidence.ChainOfEvents);
         Assert.Equal(current.Content, evidence.ToContent(detail.CurrentRevision.Title,
             detail.CurrentRevision.ShortDescription, detail.CurrentRevision.Severity));
         Assert.True(Later.EqualsExact(Assert.Single(evidence.ReproductionReport!.Verification!).RecordedAt!.Value));

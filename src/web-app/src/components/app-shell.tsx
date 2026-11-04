@@ -2,7 +2,6 @@ import { Fragment } from "react"
 
 import { AppHeader } from "@/components/app-header"
 import { AppSidebar } from "@/components/app-sidebar"
-import { ThemeToggle } from "@/components/theme-toggle"
 import {
   Breadcrumb,
   BreadcrumbItem,
@@ -15,7 +14,7 @@ import { Separator } from "@/components/ui/separator"
 import { SidebarInset, SidebarProvider, SidebarTrigger } from "@/components/ui/sidebar"
 import type { AppShellProps } from "@/viewmodels/app-shell"
 
-export function AppShell({ viewModel, page, children }: AppShellProps) {
+export function AppShell({ viewModel, page, children, displayControl }: AppShellProps) {
   const activeSection = viewModel.primaryNavigation.find((item) => item.id === page.id)?.id ?? "domain"
   const showDomainSidebar = activeSection === "domain"
 
@@ -58,7 +57,7 @@ export function AppShell({ viewModel, page, children }: AppShellProps) {
               })}
             </BreadcrumbList>
           </Breadcrumb>
-          <ThemeToggle />
+          {displayControl}
         </header>
         <div id="page-content" tabIndex={-1} className="flex flex-1 flex-col outline-none">
           {children}

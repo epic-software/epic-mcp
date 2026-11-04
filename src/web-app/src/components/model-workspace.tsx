@@ -1,4 +1,4 @@
-import { useEffect, useId, useMemo, useRef, useState } from "react"
+import { useContext, useEffect, useId, useMemo, useRef, useState } from "react"
 import { Maximize, PanelRightClose, PanelRightOpen, ZoomIn, ZoomOut } from "lucide-react"
 
 import { ModelFieldsPanel, type FieldActions } from "@/components/model-fields-panel"
@@ -7,6 +7,7 @@ import { Label } from "@/components/ui/label"
 import { Sheet, SheetContent, SheetDescription, SheetHeader, SheetTitle } from "@/components/ui/sheet"
 import type { Concept, DomainModel } from "@/domain/model"
 import { useIsMobile } from "@/hooks/use-mobile"
+import { WorkspaceDiagramRenderer } from "@/lib/workspace-diagram-renderer"
 import { createModelDiagram, selectModelConcepts } from "@/viewmodels/model-diagram"
 
 function fitClassCompartments(svg: SVGSVGElement) {
@@ -76,6 +77,7 @@ function fitClassCompartments(svg: SVGSVGElement) {
 
 export function ModelWorkspace({ concepts, model, initialId, ...actions }: FieldActions & { concepts: Concept[]; model: DomainModel; initialId?: string }) {
   const root = concepts.find((concept) => concept.id === initialId) ?? concepts.find((concept) => concept.kind === "AggregateRoot") ?? concepts[0]
+  const loadRenderer = useContext(WorkspaceDiagramRenderer)
   const [expanded, setExpanded] = useState(false)
   const [showFields, setShowFields] = useState(true)
   const diagramConcepts = useMemo(() => selectModelConcepts(concepts, model.relationships, root?.id, expanded), [concepts, expanded, model.relationships, root?.id])
@@ -89,15 +91,23 @@ export function ModelWorkspace({ concepts, model, initialId, ...actions }: Field
   const [revision, setRevision] = useState(0)
   const host = useRef<HTMLDivElement>(null)
   const selectionId = useId()
+  const renderId = useRef(0)
   const isMobile = useIsMobile()
   const selected = concepts.find((concept) => concept.id === selectedId) ?? root
 
   useEffect(() => {
     let cancelled = false
+    const diagramId = selectionId.replace(/[^a-zA-Z0-9_-]/g, "") + "-" + ++renderId.current
     setLoading(true)
     setError("")
     if (concepts.length === 0) { host.current?.replaceChildren(); setLoading(false); return }
-    void import("mermaid").then(async ({ default: mermaid }) => {
+    if (!loadRenderer) {
+      setError("The diagram renderer is unavailable. Use the definition selector to inspect fields.")
+      setLoading(false)
+      return
+    }
+    void loadRenderer().then(async (mermaid) => {
+      if (cancelled) return
       const rowSpacing = Math.max(32, ...Object.entries(diagram.memberCounts).filter(([id]) => id !== root?.id).map(([, count]) => count * 24 + 32))
       // Mermaid's unified class renderer reads spacing from the state configuration.
       mermaid.initialize({ startOnLoad: false, securityLevel: "strict", htmlLabels: false, theme: "base", look: "classic", fontFamily: "Segoe UI, Arial, sans-serif", fontSize: 13, suppressErrorRendering: true, state: { nodeSpacing: rowSpacing, rankSpacing: 80 }, class: { htmlLabels: false, hideEmptyMembersBox: true, nodeSpacing: rowSpacing, rankSpacing: 80, diagramPadding: 16 } })
@@ -107,7 +117,7 @@ export function ModelWorkspace({ concepts, model, initialId, ...actions }: Field
       staging.style.cssText = "position:fixed;inset:0;opacity:0;pointer-events:none;z-index:-1"
       document.body.append(staging)
       let svg: string
-      try { ({ svg } = await mermaid.render(`model-${crypto.randomUUID()}`, diagram.source, staging)) }
+      try { ({ svg } = await mermaid.render(`model-${diagramId}`, diagram.source, staging)) }
       finally { staging.remove() }
       if (cancelled || !host.current) return
       host.current.innerHTML = svg
@@ -138,7 +148,7 @@ export function ModelWorkspace({ concepts, model, initialId, ...actions }: Field
       setLoading(false)
     }).catch(() => { if (!cancelled) { setError("The model could not be rendered. Use the definition selector to inspect fields."); setLoading(false) } })
     return () => { cancelled = true }
-  }, [diagram, revision, concepts.length, root?.id])
+  }, [diagram, revision, concepts.length, root?.id, selectionId, loadRenderer])
 
   useEffect(() => {
     host.current?.querySelectorAll<SVGElement>("g.node").forEach((element) => {

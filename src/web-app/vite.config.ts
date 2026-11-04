@@ -1,26 +1,30 @@
 import { fileURLToPath, URL } from "node:url"
-import { defineConfig } from "vite"
+import { defineConfig, type Plugin } from "vite"
 import react from "@vitejs/plugin-react"
 import tailwindcss from "@tailwindcss/vite"
-import { createApiHandler } from "./server/api.ts"
-import { ModelStore } from "./server/store.ts"
+import { viteSingleFile } from "vite-plugin-singlefile"
 
-function modelApi() {
-  let store: ModelStore | undefined
-  const configure = (server: import("vite").ViteDevServer | import("vite").PreviewServer) => {
-    store = new ModelStore()
-    server.middlewares.use("/api", (request, response) => {
-      // Connect strips the mount path before calling this middleware.
-      request.url = `/api${request.url}`
-      void createApiHandler(store!)(request, response)
-    })
-    server.httpServer?.once("close", () => { store?.close(); store = undefined })
+function verifyWorkspaceAsset(): Plugin {
+  return {
+    name: "epic-workspace-asset",
+    apply: "build",
+    enforce: "post",
+    generateBundle: {
+      order: "post",
+      handler(_options, bundle) {
+        const html = bundle["workspace.html"]
+        if (Object.keys(bundle).length !== 1 || html?.type !== "asset" || typeof html.source !== "string") {
+          this.error("Epic Workspace must build to one self-contained HTML resource.")
+        }
+        html.source = html.source.replace(/\r\n|\r|\n/g, "\r\n")
+      },
+    },
   }
-  return { name: "ddd-model-api", configureServer: configure, configurePreviewServer: configure }
 }
 
 export default defineConfig({
-  plugins: [react(), tailwindcss(), modelApi()],
+  plugins: [react(), tailwindcss(), viteSingleFile({ outputFileName: "workspace.html", removeViteModuleLoader: true }), verifyWorkspaceAsset()],
+  build: { outDir: "dist-mcp" },
   resolve: {
     alias: { "@": fileURLToPath(new URL("./src", import.meta.url)) },
   },

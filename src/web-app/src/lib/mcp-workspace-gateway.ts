@@ -1,0 +1,28 @@
+import type { App } from "@modelcontextprotocol/ext-apps"
+import type { PersistedFinding, PersistedFlag, WorkspaceGateway, WorkspaceReviewRepository } from "./workspace-gateway.ts"
+
+export function createMcpWorkspaceGateway(app: Pick<App, "callServerTool">): WorkspaceGateway {
+  async function call<T>(operation: string, args: Record<string, unknown>, signal?: AbortSignal): Promise<T> {
+    const result = await app.callServerTool({ name: "workspace_" + operation, arguments: args }, { signal })
+    if (result.isError) {
+      const message = result.content.find((block) => block.type === "text")
+      throw new Error(message?.text || "Unable to complete the Workspace operation.")
+    }
+    if (!result.structuredContent) throw new Error("The Epic server returned no Workspace data.")
+    return result.structuredContent as T
+  }
+
+  return {
+    async decideFlag(id, accept) { await call("flag_decide", { id, accept }) },
+    readFindings: (signal) => call<{ findings: PersistedFinding[]; flags: PersistedFlag[] }>("findings_list", {}, signal),
+    readReviewCatalog: async (signal) => (await call<{ repositories: WorkspaceReviewRepository[] }>("review_catalog", {}, signal)).repositories,
+    readModel: (signal) => call("model_get", {}, signal),
+    saveBoundedContext: (input, id) => id === undefined ? call("context_create", { input }) : call("context_update", { id, input }),
+    saveConcept: (contextId, input, id) => id === undefined ? call("concept_create", { contextId, input }) : call("concept_update", { contextId, id, input }),
+    createMember: (contextId, sourceId, input, role) => call("member_create", { contextId, sourceId, input, role }),
+    saveRelationship: (contextId, sourceId, input) => call("relationship_save", { contextId, sourceId, input }),
+    async removeRelationship(contextId, sourceId, role) { await call("relationship_delete", { contextId, sourceId, role }) },
+    saveField: (contextId, conceptId, input, id) => id === undefined ? call("field_create", { contextId, conceptId, input }) : call("field_update", { contextId, conceptId, id, input }),
+    async removeField(contextId, conceptId, id) { await call("field_delete", { contextId, conceptId, id }) },
+  }
+}

@@ -33,6 +33,7 @@ public sealed class FlagTests
 
         Assert.Equal(flag.Id, updated.Id);
         Assert.Equal(flag.Owner, updated.Owner);
+        Assert.Equal(flag.DraftContentRevisionId.Scope.RepositoryKey, updated.Repository);
         Assert.Equal(flag.RaisedAt, updated.RaisedAt);
         Assert.Equal(flag.RaisedBy, updated.RaisedBy);
         Assert.Same(next, updated.DraftContentRevision);

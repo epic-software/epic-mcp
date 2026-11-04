@@ -5,6 +5,8 @@ const string usage = """
       Epic.Findings.Db [database-path]
       Epic.Findings.Db import-workspaces <workspaces.json> <organization-guid> [--apply]
       Epic.Findings.Db list-workspaces <organization-guid>
+      Epic.Findings.Db import-pr-finding <finding.json> <pull-request.json>
+      Epic.Findings.Db import-pr-flags <flags-directory> <pull-request.json>
     The default database is %LOCALAPPDATA%\Epic\epic.db. EPIC_DATABASE overrides it.
     """;
 if (args is ["--help"] or ["-h"])
@@ -22,6 +24,30 @@ ConsoleCancelEventHandler onCancel = (_, eventArgs) =>
 Console.CancelKeyPress += onCancel;
 try
 {
+    if (args.FirstOrDefault() == "import-pr-flags")
+    {
+        if (args.Length != 3)
+        {
+            Console.Error.WriteLine(usage);
+            return 2;
+        }
+        var count = await LegacyPullRequestFlagImport.ApplyAsync(FindingsDatabase.ResolvePath(), args[1], args[2], stopping.Token);
+        Console.WriteLine($"Imported or verified {count} Flags.");
+        return 0;
+    }
+
+    if (args.FirstOrDefault() == "import-pr-finding")
+    {
+        if (args.Length != 3)
+        {
+            Console.Error.WriteLine(usage);
+            return 2;
+        }
+        var id = await LegacyPullRequestFindingImport.ApplyAsync(FindingsDatabase.ResolvePath(), args[1], args[2], stopping.Token);
+        Console.WriteLine($"Imported or verified Finding {id}.");
+        return 0;
+    }
+
     if (args.FirstOrDefault() == "list-workspaces")
     {
         if (args.Length != 2 || !Guid.TryParse(args[1], out var organizationId) || organizationId == Guid.Empty)
@@ -33,7 +59,7 @@ try
         var checkouts = await WorkspaceSqlQuery.ListAsync(FindingsDatabase.ResolvePath(), organizationId, stopping.Token);
         foreach (var checkout in checkouts)
         {
-            var member = checkout.RepositoryId is null ? "(empty)" : $"{checkout.CheckoutName} [{checkout.Origin}]";
+            var member = checkout.RepositoryId is null ? "(empty)" : $"{checkout.CheckoutName} [{checkout.Origin}] {checkout.CheckoutPath}";
             Console.WriteLine($"{checkout.Code} | {checkout.Name} | {member}");
         }
 
