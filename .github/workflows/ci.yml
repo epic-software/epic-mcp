@@ -10,7 +10,11 @@ permissions:
 
 jobs:
   dotnet:
-    runs-on: windows-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [windows-latest, ubuntu-latest]
+    runs-on: ${{ matrix.os }}
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-dotnet@v4
@@ -22,11 +26,16 @@ jobs:
           ./scripts/Publish-Epic.ps1 -Output artifacts/epic
           ./scripts/Publish-Epic.ps1 -Output artifacts/epic-fixtures -FixtureModules
       - name: Test .NET solution
+        shell: pwsh
         env:
-          EPIC_TEST_DOTNET: ${{ env.DOTNET_ROOT }}\dotnet.exe
+          EPIC_TEST_DOTNET: ${{ env.DOTNET_ROOT }}/${{ runner.os == 'Windows' && 'dotnet.exe' || 'dotnet' }}
         run: dotnet test Epic.slnx
   node:
-    runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [windows-latest, ubuntu-latest]
+    runs-on: ${{ matrix.os }}
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-node@v4
