@@ -16,9 +16,9 @@ On Windows PowerShell:
 irm https://raw.githubusercontent.com/epic-software/epic-mcp/main/scripts/install.ps1 | iex
 ```
 
-The scripts can be inspected at [install.sh](scripts/install.sh) and [install.ps1](scripts/install.ps1), or downloaded and inspected before execution. macOS and Linux require `curl`, `tar`, and Python 3. Windows requires PowerShell and an x64 processor. Supported bundles are Windows x64, Linux x64, and macOS ARM64 (Apple silicon). macOS security settings may require allowing an unsigned executable. Release assets include the .NET runtime; no SDK, GitHub CLI, or GitHub account is required once the repository is public. Until then, public download commands cannot access this internal repository.
+The scripts can be inspected at [install.sh](scripts/install.sh) and [install.ps1](scripts/install.ps1), or downloaded and inspected before execution. Linux requires `curl`, `tar`, and Python 3. Windows requires PowerShell and an x64 processor. Automated releases provide Windows x64 and Linux x64 bundles. macOS bundles are not currently built by CI. Release assets include the .NET runtime; no SDK, GitHub CLI, or GitHub account is required once the repository is public. Until then, public download commands cannot access this internal repository.
 
-The installer verifies the downloaded archive against the release checksum and installs into `~/.local/share/epic-mcp/current` (or `$XDG_DATA_HOME/epic-mcp/current`) on macOS/Linux and `%LOCALAPPDATA%\EpicMcp\current` on Windows. It prints the command to register the server with Codex. For example, on macOS/Linux:
+The installer verifies the downloaded archive against the release checksum and installs into `~/.local/share/epic-mcp/current` (or `$XDG_DATA_HOME/epic-mcp/current`) on Linux and `%LOCALAPPDATA%\EpicMcp\current` on Windows. It prints the command to register the server with Codex. For example, on Linux:
 
 ```sh
 codex mcp add epic --env MCP_MODULES=prompt-assistance -- "$HOME/.local/share/epic-mcp/current/Epic.Mcp.Host"
@@ -33,14 +33,14 @@ Each successful push to `main` publishes a prerelease tagged with the workflow r
 
 ## Windows release signing setup
 
-Before enabling releases, configure Microsoft Artifact Signing and the GitHub `production` environment. A missing or unsuccessful signing setup fails the release; it does not publish an unsigned Windows bundle. Pull request builds do not access signing credentials or invoke the signing service.
+Before enabling releases, configure Microsoft Artifact Signing and the GitHub `production` environment. A missing or unsuccessful signing setup fails the release; it does not publish an unsigned Windows bundle. Branch pushes and manual workflow runs build and test packages. Only pushes to `main` invoke signing in `production` and publish a release.
 
 1. In Azure, use an Artifact Signing account with a validated identity and a **Public Trust** certificate profile. Create a Microsoft Entra application and service principal, and grant it the **Artifact Signing Certificate Profile Signer** role scoped to the signing account or certificate profile.
 2. Configure a GitHub Actions federated identity credential for that application with audience `api://AzureADTokenExchange` and subject `repo:epic-software/epic-mcp:environment:production`. In GitHub, use the existing `production` environment and restrict its deployment branches to `main` before enabling the credential. Use environment protection and reviewers as appropriate for your release policy.
 3. In the `production` environment, add variables `SIGNING_AZURE_CLIENT_ID`, `SIGNING_AZURE_TENANT_ID`, and `SIGNING_AZURE_SUBSCRIPTION_ID` for the existing signing service principal and subscription. Authentication uses the federated identity from step 2, so no client secret is required. The workflow configures the non-secret signing destination directly: endpoint `https://weu.codesigning.azure.net/`, signing account `dmr-epic-prd-sgn`, and certificate profile `dmr-epic-prd-pub-trust`.
-4. After the signing PR is merged, confirm a main workflow completes its signing job and publishes a release. The job verifies the Authenticode signatures and timestamps, refreshes module hashes, and smoke-tests the signed bundle before publishing. On Windows, check the installed host with `Get-AuthenticodeSignature "$env:LOCALAPPDATA\EpicMcp\current\Epic.Mcp.Host.exe"`.
+4. When validating the setup, confirm a main workflow completes its signing job and publishes a release. The job verifies the Authenticode signatures and timestamps, refreshes module hashes, and smoke-tests the signed bundle before publishing. On Windows, check the installed host with `Get-AuthenticodeSignature "$env:LOCALAPPDATA\EpicMcp\current\Epic.Mcp.Host.exe"`.
 
-The Windows host and Epic-owned managed assemblies are signed; third-party binaries retain their original signatures. Microsoft Artifact Signing does not supply Apple Developer ID signing or notarization, which are separate macOS setup tasks. Linux and macOS bundles currently have checksums but no publisher signature; a checksum downloaded alongside an archive detects corruption, but on its own does not establish publisher identity.
+The Windows host and Epic-owned managed assemblies are signed; third-party binaries retain their original signatures. Microsoft Artifact Signing does not supply Apple Developer ID signing or notarization, which are separate macOS setup tasks. Linux bundles have checksums but no publisher signature; a checksum downloaded alongside an archive detects corruption, but on its own does not establish publisher identity.
 
 ## Prerequisites
 
