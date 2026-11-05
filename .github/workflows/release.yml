@@ -142,4 +142,4 @@ jobs:
           TAG: main-${{ github.run_number }}-${{ github.run_attempt }}
         run: |
           cp release/signed/* release/unsigned/
-          gh release create "$TAG" release/unsigned/* --target "$SHA" --title "Build $TAG" --notes "Automated build for commit $SHA." --prerelease --latest=false
+          gh release create "$TAG" release/unsigned/* --target "$SHA" --title "Main build $TAG" --notes "Automated main build for commit $SHA." --prerelease --latest=false
