@@ -32,4 +32,4 @@ The TypeScript workspace can be built and served locally with `npm run build` fo
 
 ## Contributing
 
-See [CONTRIBUTING.md](CONTRIBUTING.md). An open-source license has not yet been selected; repository visibility alone does not grant reuse rights.
+See [CONTRIBUTING.md](CONTRIBUTING.md). Epic MCP is licensed under Apache License 2.0 subject to the Commons Clause. These terms make the project source-available; see [LICENSE](LICENSE) and [COMMONS_CLAUSE.md](COMMONS_CLAUSE.md).
