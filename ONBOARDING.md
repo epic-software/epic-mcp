@@ -45,6 +45,46 @@ There is no bundle for Windows ARM64, Linux ARM64, or Intel macOS. macOS securit
 
 Until the repository is public, the public raw-script and release-download URLs above will not work for general users. A release also needs to have been published by a successful push to `main`.
 
+### Azure DevOps personal access token
+
+For Azure DevOps access, set an environment variable named `EPIC_ADO_PAT` to your Azure DevOps personal access token (PAT). Make it available to the process that launches Epic MCP, including your MCP client.
+
+#### Create a PAT
+
+1. Sign in to your organization at `https://dev.azure.com/<your-organization>`.
+2. Open **User settings** (top right), select **Personal access tokens**, then **+ New Token**.
+3. Enter a descriptive name (for example, `Epic MCP`), select the organization containing your repositories, and choose an expiration date.
+4. Under **Scopes**, select **Custom defined** and grant only the permissions needed for your Azure DevOps tasks. For reading repositories and pull requests, use **Code (Read)**; posting pull request comments requires **Code (Read & write)**. The token cannot grant access beyond your own account permissions.
+5. Select **Create**, then copy the token immediately into a password manager. Azure DevOps shows its value only once. If you lose it, create a replacement or regenerate the token.
+
+See Microsoft's [PAT documentation](https://learn.microsoft.com/en-us/azure/devops/organizations/accounts/use-personal-access-tokens-to-authenticate?view=azure-devops) for details. If token creation or a required scope is unavailable, contact your Azure DevOps organization administrator.
+
+#### Set `EPIC_ADO_PAT`
+
+In PowerShell, set it for the current session:
+
+```powershell
+$env:EPIC_ADO_PAT = "<your-azure-devops-pat>"
+```
+
+To persist it for your Windows user:
+
+```powershell
+[Environment]::SetEnvironmentVariable("EPIC_ADO_PAT", "<your-azure-devops-pat>", "User")
+```
+
+In Bash or Zsh, set it for the current session:
+
+```sh
+export EPIC_ADO_PAT="<your-azure-devops-pat>"
+```
+
+Replace the placeholder locally with your token. Start your MCP client from that session so the server inherits the variable. After changing a persistent Windows user variable, open a new terminal and restart your MCP client; sign out and back in if it still has the old environment. For a client with an explicit server environment configuration, supply `EPIC_ADO_PAT` through that client's supported secret configuration.
+
+Treat the PAT as a password: do not commit it, include it in shared MCP configuration, or print it in logs. Literal token values entered in shell commands may be saved in shell history. Replace `EPIC_ADO_PAT` when the token expires or is regenerated, and revoke a token if it is exposed.
+
+This documents the Azure DevOps credential setup requirement. The current host and modules do not yet consume `EPIC_ADO_PAT`; it is not needed for the local build and test commands.
+
 ### Register with Codex
 
 The installer prints a command using the actual installation path. Use that command, since it accounts for your platform and any custom `XDG_DATA_HOME` path. For a default Linux or macOS install, the command has this shape:
