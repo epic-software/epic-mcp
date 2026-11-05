@@ -7,14 +7,16 @@ on:
 permissions:
   contents: read
 jobs:
+  verify:
+    uses: ./.github/workflows/ci.yml
   package:
+    needs: verify
     strategy:
       fail-fast: false
       matrix:
         include:
           - { runner: windows-latest, rid: win-x64 }
           - { runner: ubuntu-latest, rid: linux-x64 }
-          - { runner: macos-latest, rid: osx-arm64 }
     runs-on: ${{ matrix.runner }}
     steps:
       - uses: actions/checkout@v4
@@ -24,11 +26,10 @@ jobs:
       - uses: actions/setup-node@v4
         with:
           node-version: 24
-      - name: Test
+      - name: Test Windows installer
+        if: runner.os == 'Windows'
         shell: pwsh
-        run: |
-          ./scripts/Test-Epic.ps1
-          if ($IsWindows) { ./scripts/test-install.ps1 }
+        run: ./scripts/test-install.ps1
       - name: Publish and smoke test
         shell: pwsh
         run: |
