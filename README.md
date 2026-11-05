@@ -31,6 +31,12 @@ Run the install command again to update; the registered path stays the same. Sto
 
 The release workflow calls the shared verification workflow to run .NET tests and Node tests/build on Windows and Linux before packaging. It then checks the Windows installer and smoke-tests each packaged host. Each successful push to `main` publishes a prerelease tagged with the workflow run and attempt number; the installer chooses the highest numbered main build, independent of completion order. These prereleases are retained until manually removed, and do not replace stable GitHub releases. The installed `VERSION` file identifies the build. If installation fails, check network access, GitHub API rate limits, platform support and the release page; the installer leaves the previous version in place if a download or verification fails.
 
+## Azure DevOps authentication
+
+For Azure DevOps access, set `EPIC_ADO_PAT` to your Azure DevOps personal access token and make it available to the process that launches your MCP client and Epic MCP. See [Azure DevOps personal access token setup](ONBOARDING.md#azure-devops-personal-access-token) for token creation, permission scopes, and PowerShell/Bash environment variable commands.
+
+Keep the token private and replace it when it expires or is regenerated. The current host and modules do not yet consume this variable; local builds and tests do not require it.
+
 ## Windows release signing setup
 
 Before enabling releases, configure Microsoft Artifact Signing and the GitHub `production` environment. A missing or unsuccessful signing setup fails the release; it does not publish an unsigned Windows bundle. Pull request builds and manual workflow runs verify and package without accessing signing credentials. Only pushes to `main` invoke signing in `production` and publish a release.
