@@ -29,11 +29,11 @@ Use the path printed by the installer if `XDG_DATA_HOME` is set, or on Windows. 
 
 Run the install command again to update; the registered path stays the same. Stop clients using the server first, especially on Windows where running files may be locked. To uninstall, remove the `epic` registration from each client (for Codex, `codex mcp remove epic`) and delete the installation directory. This does not remove module data; see [findings persistence](src/Epic.Labs.Findings/README.md).
 
-Each successful push to `main` publishes a prerelease tagged with the workflow run and attempt number; the installer chooses the highest numbered main build, independent of completion order. These prereleases are retained until manually removed, and do not replace stable GitHub releases. The installed `VERSION` file identifies the build. If installation fails, check network access, GitHub API rate limits, platform support and the release page; the installer leaves the previous version in place if a download or verification fails.
+The release workflow calls the shared verification workflow to run .NET tests and Node tests/build on Windows and Linux before packaging. It then checks the Windows installer and smoke-tests each packaged host. Each successful push to `main` publishes a prerelease tagged with the workflow run and attempt number; the installer chooses the highest numbered main build, independent of completion order. These prereleases are retained until manually removed, and do not replace stable GitHub releases. The installed `VERSION` file identifies the build. If installation fails, check network access, GitHub API rate limits, platform support and the release page; the installer leaves the previous version in place if a download or verification fails.
 
 ## Windows release signing setup
 
-Before enabling releases, configure Microsoft Artifact Signing and the GitHub `production` environment. A missing or unsuccessful signing setup fails the release; it does not publish an unsigned Windows bundle. Branch pushes and manual workflow runs build and test packages. Only pushes to `main` invoke signing in `production` and publish a release.
+Before enabling releases, configure Microsoft Artifact Signing and the GitHub `production` environment. A missing or unsuccessful signing setup fails the release; it does not publish an unsigned Windows bundle. Pull request builds and manual workflow runs verify and package without accessing signing credentials. Only pushes to `main` invoke signing in `production` and publish a release.
 
 1. In Azure, use an Artifact Signing account with a validated identity and a **Public Trust** certificate profile. Create a Microsoft Entra application and service principal, and grant it the **Artifact Signing Certificate Profile Signer** role scoped to the signing account or certificate profile.
 2. Configure a GitHub Actions federated identity credential for that application with audience `api://AzureADTokenExchange` and subject `repo:epic-software/epic-mcp:environment:production`. In GitHub, use the existing `production` environment and restrict its deployment branches to `main` before enabling the credential. Use environment protection and reviewers as appropriate for your release policy.
@@ -72,4 +72,4 @@ The TypeScript workspace can be built and served locally with `npm run build` fo
 
 ## Contributing
 
-See [CONTRIBUTING.md](CONTRIBUTING.md). An open-source license has not yet been selected; repository visibility alone does not grant reuse rights.
+See [CONTRIBUTING.md](CONTRIBUTING.md). Epic MCP is licensed under Apache License 2.0 subject to the Commons Clause. These terms make the project source-available; see [LICENSE](LICENSE) and [COMMONS_CLAUSE.md](COMMONS_CLAUSE.md).
