@@ -16,7 +16,7 @@ export interface FieldActions {
 }
 
 function FieldEditor({ field, onSave, onCancel }: { field?: ConceptField; onSave: (input: ConceptFieldInput) => Promise<void>; onCancel: () => void }) {
-  const [draft, setDraft] = useState<ConceptFieldInput>(field ?? { name: "", dataType: "", required: false, notes: "" })
+  const [draft, setDraft] = useState<ConceptFieldInput>(field ? { ...field, expectedVersion: field.version ?? 0 } : { name: "", dataType: "", required: false, notes: "" })
   const [saving, setSaving] = useState(false)
   const [error, setError] = useState("")
   async function submit(event: FormEvent<HTMLFormElement>) {

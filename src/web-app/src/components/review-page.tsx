@@ -1,22 +1,41 @@
-import { useRef, type Dispatch, type SetStateAction } from "react"
+import type { Dispatch, SetStateAction } from "react"
+import { ChevronLeft, ChevronRight } from "lucide-react"
 
 import { FindingDetailPage } from "@/components/finding-detail-page"
 import { FindingsPage } from "@/components/findings-page"
 import { Button } from "@/components/ui/button"
-import {
-  collectionHref,
-  findingDetail,
-  parseReviewRoute,
-  reviewRows,
-} from "@/lib/finding-navigation"
+import { findingHref, type parseReviewRoute } from "@/lib/finding-navigation"
 import type {
+  FindingDetailViewModel,
   ReviewCollection,
   ReviewFilters,
   ReviewWorkspaceViewModel,
 } from "@/viewmodels/findings"
 
+export function FindingNavigation({ id, findingIds }: { id: string; findingIds: readonly string[] }) {
+  const position = findingIds.indexOf(id)
+  return (
+    <nav aria-label="Finding navigation" className="flex shrink-0 items-center gap-1.5 sm:gap-2">
+      <Button size="icon-sm" variant="outline" aria-label="Previous finding" disabled={position <= 0}
+        onClick={() => { window.location.hash = findingHref(findingIds[position - 1]) }}>
+        <ChevronLeft aria-hidden="true" />
+      </Button>
+      <span className="text-xs tabular-nums whitespace-nowrap text-muted-foreground">
+        {position < 0 ? "Archived finding" : `${position + 1} of ${findingIds.length}`}
+      </span>
+      <Button size="icon-sm" variant="outline" aria-label="Next finding"
+        disabled={position < 0 || position >= findingIds.length - 1}
+        onClick={() => { window.location.hash = findingHref(findingIds[position + 1]) }}>
+        <ChevronRight aria-hidden="true" />
+      </Button>
+    </nav>
+  )
+}
+
 export function ReviewPage({
   route,
+  detail,
+  collection,
   model,
   loading,
   loadError,
@@ -25,6 +44,8 @@ export function ReviewPage({
   onDecideFlag,
 }: {
   route: ReturnType<typeof parseReviewRoute>
+  detail: FindingDetailViewModel | null
+  collection: ReviewCollection
   model: ReviewWorkspaceViewModel
   loading: boolean
   loadError: boolean
@@ -32,17 +53,6 @@ export function ReviewPage({
   setFilters: Dispatch<SetStateAction<ReviewFilters>>
   onDecideFlag: (id: string, accept: boolean) => Promise<void>
 }) {
-  const lastCollection = useRef<ReviewCollection>("findings")
-  if (route && !route.findingId) lastCollection.current = route.collection
-  const detail = route?.findingId ? findingDetail(model, route.findingId) : null
-  const backCollection = (lastCollection.current === "archive" || model.archivedFindingIds.includes(
-    route?.findingId ?? "",
-  ))
-    ? "archive"
-    : lastCollection.current
-  const collection = route?.findingId
-    ? backCollection
-    : (route?.collection ?? "findings")
   return (
     <>
       {loadError && <p role="alert" className="px-6 pt-4">Could not load persisted Findings.</p>}
@@ -56,15 +66,7 @@ export function ReviewPage({
         />
       </div>
       {detail ? (
-        <FindingDetailPage
-          key={detail.finding.id}
-          detail={detail}
-          findingIds={reviewRows(
-            model,
-            collection === "archive" ? "archive" : "findings",
-          ).filter(row => row.kind === "Finding").map((row) => row.id)}
-          backHref={collectionHref(collection)}
-        />
+        <FindingDetailPage key={detail.finding.id} detail={detail} />
       ) : (
         route?.findingId && loading ? <p role="status" className="p-6">Loading Findings...</p> : (!route || route.findingId) && (
           <div className="space-y-4 p-6">
@@ -76,9 +78,6 @@ export function ReviewPage({
                 ? "This Finding is unavailable."
                 : "This review destination does not exist."}
             </p>
-            <Button asChild variant="outline">
-              <a href="#review">Back to findings</a>
-            </Button>
           </div>
         )
       )}

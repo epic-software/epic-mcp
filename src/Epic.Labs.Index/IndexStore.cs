@@ -7,29 +7,12 @@ using Microsoft.Data.Sqlite;
 namespace Epic.Labs.Index;
 
 /// <summary>
-/// Publishes metadata only after the corresponding Markdown file is present.
+/// Keeps the document and its exact uploaded bytes in one SQLite transaction.
 /// </summary>
-internal sealed class IndexStore(string databasePath, UploadStorage storage)
+internal sealed class IndexStore(string databasePath)
 {
     private static readonly UTF8Encoding Utf8 = new(false, true);
     private readonly string connectionString = EpicDatabase.ConnectionString(databasePath, SqliteOpenMode.ReadWrite);
-
-    /// <summary>
-    /// Reconciles uploads interrupted by a prior host process.
-    /// </summary>
-    internal void Initialize(CancellationToken cancellationToken)
-    {
-        using var db = Open();
-        var workspaces = Read(db, """
-            SELECT w.id, w.code, w.name FROM epic_workspaces w
-            WHERE EXISTS (SELECT 1 FROM index_documents d WHERE d.workspace_id = w.id AND d.ready = 0)
-            """, Workspace);
-        foreach (var workspace in workspaces)
-        {
-            using var lease = storage.Acquire(workspace.Id, workspace.Code, cancellationToken);
-            Recover(db, workspace);
-        }
-    }
 
     /// <summary>
     /// Gives the page a consistent view of destinations and completed uploads.
@@ -40,16 +23,16 @@ internal sealed class IndexStore(string databasePath, UploadStorage storage)
         using var snapshot = db.BeginTransaction(deferred: true);
         var catalog = new
         {
-            workspaces = Read(db, "SELECT id, code, name FROM epic_workspaces ORDER BY name, id", Workspace, snapshot),
+            workspaces = Read(db, "SELECT WorkspaceId, Code, Name FROM Workspaces ORDER BY Name, WorkspaceId", Workspace, snapshot),
             indexes = Read(db, """
-                SELECT workspace_id, short_key, title, description FROM index_catalog ORDER BY title, short_key
+                SELECT WorkspaceId, IndexKey, title, description FROM Indexes ORDER BY title, IndexKey
                 """, row => new IndexRow(row.GetGuid(0), row.GetString(1), row.GetString(2), row.GetString(3)), snapshot),
             folders = Read(db, """
-                SELECT id, workspace_id, index_key, name FROM index_folders ORDER BY name, id
+                SELECT FolderId, WorkspaceId, IndexKey, Name FROM IndexFolders ORDER BY Name, FolderId
                 """, row => new FolderRow(row.GetGuid(0), row.GetGuid(1), row.GetString(2), row.GetString(3)), snapshot),
             documents = Read(db, """
-                SELECT id, folder_id, title, description, size, original_file_name FROM index_documents
-                WHERE ready = 1 ORDER BY title, id
+                SELECT DocumentId, FolderId, Title, Description, Size, OriginalFileName FROM IndexDocuments
+                ORDER BY Title, DocumentId
                 """, row => new DocumentRow(row.GetString(0), row.GetGuid(1), row.GetString(2), row.GetString(3),
                     row.GetInt64(4), row.GetString(5)), snapshot)
         };
@@ -66,10 +49,8 @@ internal sealed class IndexStore(string databasePath, UploadStorage storage)
         var index = new KnowledgeIndex(workspaceId, shortKey, title, description);
         using var db = Open();
         var workspace = GetWorkspace(db, workspaceId);
-        storage.ValidateFolder(workspace.Code, shortKey, "a");
-        using var lease = storage.Acquire(workspace.Id, workspace.Code, cancellationToken);
         using var insert = Command(db, """
-            INSERT INTO index_catalog (workspace_id, short_key, title, description)
+            INSERT INTO Indexes (WorkspaceId, IndexKey, title, description)
             VALUES ($workspace, $key, $title, $description)
             """, ("$workspace", workspace.DatabaseId), ("$key", index.ShortKey), ("$title", index.Title),
             ("$description", index.Description));
@@ -87,13 +68,12 @@ internal sealed class IndexStore(string databasePath, UploadStorage storage)
         var index = new KnowledgeIndex(workspaceId, shortKey, shortKey, "");
         var folder = index.CreateFolder(name);
         using var exists = Command(db, """
-            SELECT 1 FROM index_catalog WHERE workspace_id = $workspace AND short_key = $key
+            SELECT 1 FROM Indexes WHERE WorkspaceId = $workspace AND IndexKey = $key
             """, ("$workspace", workspace.DatabaseId), ("$key", shortKey));
         if (exists.ExecuteScalar() is null) throw new ArgumentException("Choose an index in this workspace.");
 
-        storage.ValidateFolder(workspace.Code, shortKey, folder.Name);
         using var insert = Command(db, """
-            INSERT INTO index_folders (id, workspace_id, index_key, name, name_key)
+            INSERT INTO IndexFolders (FolderId, WorkspaceId, IndexKey, name, NameKey)
             VALUES ($id, $workspace, $key, $name, $nameKey)
             """, ("$id", folder.Id.ToString("D")), ("$workspace", workspace.DatabaseId), ("$key", shortKey),
             ("$name", folder.Name), ("$nameKey", folder.Name.ToUpperInvariant()));
@@ -109,88 +89,95 @@ internal sealed class IndexStore(string databasePath, UploadStorage storage)
     {
         using var db = Open();
         var workspace = GetWorkspace(db, workspaceId);
-        using var lookup = Command(db, """
-            SELECT name FROM index_folders WHERE id = $folder AND workspace_id = $workspace AND index_key = $key
-            """, ("$folder", folderId.ToString("D")), ("$workspace", workspace.DatabaseId), ("$key", shortKey));
-        var folder = lookup.ExecuteScalar() as string ?? throw new ArgumentException("Choose a folder in this index.");
-
         var bytes = Decode(contentBase64);
         var digest = Convert.ToHexString(SHA256.HashData(bytes));
-        using var lease = storage.Acquire(workspace.Id, workspace.Code, cancellationToken);
-        Recover(db, workspace);
+        using var transaction = db.BeginTransaction();
+        using var lookup = Command(db, """
+            SELECT 1 FROM IndexFolders WHERE FolderId = $folder AND WorkspaceId = $workspace AND IndexKey = $key
+            """, ("$folder", folderId.ToString("D")), ("$workspace", workspace.DatabaseId), ("$key", shortKey));
+        lookup.Transaction = transaction;
+        if (lookup.ExecuteScalar() is null) throw new ArgumentException("Choose a folder in this index.");
+
         for (var attempt = 0; attempt < 8; attempt++)
         {
             cancellationToken.ThrowIfCancellationRequested();
             var document = new MarkdownDocument(DocumentId.New(), fileName, bytes.Length, title, description);
-            var (staged, final) = storage.Paths(workspace.Code, shortKey, folder, document.Id, create: true);
-            if (File.Exists(staged) || File.Exists(final) || Directory.Exists(staged) || Directory.Exists(final)) continue;
-
             using var reserve = Command(db, """
-                INSERT INTO index_documents (workspace_id, index_key, folder_id, id, original_file_name, file_name_key,
-                    title, description, size, digest)
+                INSERT INTO IndexDocuments (WorkspaceId, IndexKey, FolderId, DocumentId, OriginalFileName, FileNameKey,
+                    Title, Description, Size, Digest)
                 VALUES ($workspace, $key, $folder, $id, $file, $nameKey, $title, $description, $size, $digest)
-                ON CONFLICT (workspace_id, index_key, id) DO NOTHING
+                ON CONFLICT (WorkspaceId, IndexKey, DocumentId) DO NOTHING
                 """, ("$workspace", workspace.DatabaseId), ("$key", shortKey), ("$folder", folderId.ToString("D")),
                 ("$id", document.Id.Value), ("$file", document.OriginalFileName), ("$nameKey", document.OriginalFileName.ToUpperInvariant()),
                 ("$title", document.Title), ("$description", document.Description), ("$size", document.Size), ("$digest", digest));
+            reserve.Transaction = transaction;
             if (reserve.ExecuteNonQuery() == 0) continue;
 
-            using (var file = new FileStream(staged, FileMode.CreateNew, FileAccess.Write, FileShare.None))
-            {
-                file.Write(bytes);
-                file.Flush(flushToDisk: true);
-            }
-            File.Move(staged, final);
-            Complete(db, workspace.DatabaseId, shortKey, document.Id.Value, ready: true);
+            using var save = Command(db, """
+                INSERT INTO IndexDocumentPayloads (WorkspaceId, IndexKey, DocumentId, MarkdownBytes)
+                VALUES ($workspace, $key, $id, $bytes)
+                """, ("$workspace", workspace.DatabaseId), ("$key", shortKey), ("$id", document.Id.Value), ("$bytes", bytes));
+            save.Transaction = transaction;
+            save.ExecuteNonQuery();
+            cancellationToken.ThrowIfCancellationRequested();
+            transaction.Commit();
             return new(document.Id.Value, folderId, document.Title, document.Description, document.Size, document.OriginalFileName);
         }
 
         throw new InvalidOperationException("Epic could not reserve a document ID. Retry the upload.");
     }
 
-    /// <summary>
-    /// Reads only published files in the selected workspace index.
-    /// </summary>
+    /// <summary>Reads the verified Markdown in the selected workspace index.</summary>
     internal string ReadMarkdown(Guid workspaceId, string shortKey, DocumentId id)
     {
         using var db = Open();
-        var workspace = GetWorkspace(db, workspaceId);
-        var (folder, size, digest) = StoredDocument(db, workspace.DatabaseId, shortKey, id);
-        var (_, path) = storage.Paths(workspace.Code, shortKey, folder, id, create: false);
-        using var stream = File.OpenRead(path);
-        if (stream.Length != size || size > MarkdownDocument.MaximumSize)
-            throw new InvalidOperationException("The stored Markdown file no longer matches its upload.");
-        var bytes = new byte[(int)size];
-        stream.ReadExactly(bytes);
-        if (Convert.ToHexString(SHA256.HashData(bytes)) != digest)
-            throw new InvalidOperationException("The stored Markdown file no longer matches its upload.");
+        return ReadMarkdown(db, GetWorkspace(db, workspaceId).DatabaseId, shortKey, id.Value);
+    }
+
+    /// <summary>Reads the document bound to the active conversation request.</summary>
+    internal string ReadSummary(Guid requestId)
+    {
+        using var db = Open();
+        using var snapshot = db.BeginTransaction(deferred: true);
+        var request = GetSummaryRequest(db, requestId, snapshot);
+        return ReadMarkdown(db, request.WorkspaceId, request.IndexKey, request.DocumentId, snapshot);
+    }
+
+    private static string ReadMarkdown(SqliteConnection db, string workspace, string index, string document,
+        SqliteTransaction? transaction = null)
+    {
+        var stored = Read(db, """
+            SELECT p.MarkdownBytes, d.Size, d.Digest FROM IndexDocuments d
+            JOIN IndexDocumentPayloads p USING (WorkspaceId, IndexKey, DocumentId)
+            WHERE d.WorkspaceId = $workspace AND d.IndexKey = $key AND d.DocumentId = $id
+            """, row => (Bytes: row.GetFieldValue<byte[]>(0), Size: row.GetInt64(1), Digest: row.GetString(2)),
+            transaction, ("$workspace", workspace), ("$key", index), ("$id", document));
+        if (stored.Count == 0) throw new ArgumentException("The document is unavailable in this index.");
+        var (bytes, size, digest) = stored[0];
+        if (bytes.Length != size || size > MarkdownDocument.MaximumSize || Convert.ToHexString(SHA256.HashData(bytes)) != digest)
+            throw new InvalidOperationException("The stored Markdown no longer matches its upload.");
 
         var markdown = Utf8.GetString(bytes);
         return markdown.StartsWith('\uFEFF') ? markdown[1..] : markdown;
     }
 
-    /// <summary>
-    /// Binds an agent request to a ready document and supplies its verified local path.
-    /// </summary>
+    /// <summary>Binds an agent request to an immutable document identity.</summary>
     internal object RequestSummary(Guid workspaceId, string shortKey, DocumentId id, bool suggestTitle)
     {
         using var db = Open();
         var workspace = GetWorkspace(db, workspaceId);
-        var (folder, size, digest) = StoredDocument(db, workspace.DatabaseId, shortKey, id);
-        var (_, path) = storage.Paths(workspace.Code, shortKey, folder, id, create: false);
-        if (!UploadStorage.Matches(path, size, digest))
-            throw new InvalidOperationException("The stored Markdown file no longer matches its upload.");
+        _ = ReadMarkdown(db, workspace.DatabaseId, shortKey, id.Value);
 
         var requestId = Guid.NewGuid();
         using var reserve = Command(db, """
-            INSERT INTO index_summary_requests (workspace_id, index_key, document_id, request_id, suggest_title)
+            INSERT INTO IndexSummaryRequests (WorkspaceId, IndexKey, DocumentId, RequestId, SuggestTitle)
             VALUES ($workspace, $key, $document, $request, $suggestTitle)
-            ON CONFLICT (workspace_id, index_key, document_id) DO UPDATE SET
-                request_id = excluded.request_id, suggest_title = excluded.suggest_title, completed = 0
+            ON CONFLICT (WorkspaceId, IndexKey, DocumentId) DO UPDATE SET
+                RequestId = excluded.RequestId, SuggestTitle = excluded.SuggestTitle, completed = 0
             """, ("$workspace", workspace.DatabaseId), ("$key", shortKey), ("$document", id.Value),
             ("$request", requestId.ToString("D")), ("$suggestTitle", suggestTitle));
         reserve.ExecuteNonQuery();
-        return new { requestId, path, suggestTitle };
+        return new { requestId, suggestTitle };
     }
 
     /// <summary>
@@ -223,9 +210,9 @@ internal sealed class IndexStore(string databasePath, UploadStorage storage)
 
         var title = request.SuggestTitle && !string.IsNullOrWhiteSpace(suggestedTitle) ? suggestedTitle : request.Title;
         using var update = Command(db, """
-            UPDATE index_documents SET description = $description, title = $title
-            WHERE workspace_id = $workspace AND index_key = $key AND id = $document AND ready = 1;
-            UPDATE index_summary_requests SET completed = 1 WHERE request_id = $request;
+            UPDATE IndexDocuments SET description = $description, title = $title
+            WHERE WorkspaceId = $workspace AND IndexKey = $key AND DocumentId = $document;
+            UPDATE IndexSummaryRequests SET completed = 1 WHERE RequestId = $request;
             """, ("$description", description), ("$title", title), ("$workspace", request.WorkspaceId),
             ("$key", request.IndexKey), ("$document", request.DocumentId), ("$request", requestId.ToString("D")));
         update.Transaction = transaction;
@@ -234,24 +221,12 @@ internal sealed class IndexStore(string databasePath, UploadStorage storage)
         return new { title, description };
     }
 
-    private static (string Folder, long Size, string Digest) StoredDocument(SqliteConnection db, string workspace, string shortKey, DocumentId id)
-    {
-        var document = Read(db, """
-            SELECT f.name, d.size, d.digest
-            FROM index_documents d JOIN index_folders f ON f.id = d.folder_id
-            WHERE d.workspace_id = $workspace AND d.index_key = $key AND d.id = $id AND d.ready = 1
-            """, row => (row.GetString(0), row.GetInt64(1), row.GetString(2)),
-            null, ("$workspace", workspace), ("$key", shortKey), ("$id", id.Value));
-        if (document.Count == 0) throw new ArgumentException("The document is unavailable in this index.");
-        return document[0];
-    }
-
     private static SummaryRequest GetSummaryRequest(SqliteConnection db, Guid requestId, SqliteTransaction? transaction = null) =>
         Read(db, """
-            SELECT r.workspace_id, r.index_key, r.document_id, r.suggest_title, r.completed, d.title, d.description
-            FROM index_summary_requests r JOIN index_documents d
-              ON d.workspace_id = r.workspace_id AND d.index_key = r.index_key AND d.id = r.document_id
-            WHERE r.request_id = $request AND d.ready = 1
+            SELECT r.WorkspaceId, r.IndexKey, r.DocumentId, r.SuggestTitle, r.completed, d.title, d.description
+            FROM IndexSummaryRequests r JOIN IndexDocuments d
+              ON d.WorkspaceId = r.WorkspaceId AND d.IndexKey = r.IndexKey AND d.DocumentId = r.DocumentId
+            WHERE r.RequestId = $request
             """, row => new SummaryRequest(row.GetString(0), row.GetString(1), row.GetString(2),
                 row.GetBoolean(3), row.GetBoolean(4), row.GetString(5), row.GetString(6)),
             transaction, ("$request", requestId.ToString("D"))).SingleOrDefault() ??
@@ -259,43 +234,6 @@ internal sealed class IndexStore(string databasePath, UploadStorage storage)
 
     private sealed record SummaryRequest(string WorkspaceId, string IndexKey, string DocumentId,
         bool SuggestTitle, bool Completed, string Title, string Description);
-
-    private void Recover(SqliteConnection db, WorkspaceRow workspace)
-    {
-        var pending = Read(db, """
-            SELECT d.index_key, f.name, d.id, d.size, d.digest
-            FROM index_documents d JOIN index_folders f ON f.id = d.folder_id
-            WHERE d.workspace_id = $workspace AND d.ready = 0
-            """, row => new PendingUpload(row.GetString(0), row.GetString(1), new DocumentId(row.GetString(2)),
-                row.GetInt64(3), row.GetString(4)), null, ("$workspace", workspace.DatabaseId));
-        foreach (var item in pending)
-        {
-            var (staged, final) = storage.Paths(workspace.Code, item.IndexKey, item.FolderName, item.Id, create: false);
-            var hasStaged = File.Exists(staged);
-            var hasFinal = File.Exists(final);
-            var ready = !hasStaged && hasFinal && UploadStorage.Matches(final, item.Size, item.Digest);
-            if (hasStaged && !hasFinal && !Directory.Exists(final) && UploadStorage.Matches(staged, item.Size, item.Digest))
-            {
-                File.Move(staged, final);
-                ready = true;
-            }
-            else if (hasStaged)
-            {
-                File.Delete(staged);
-            }
-
-            Complete(db, workspace.DatabaseId, item.IndexKey, item.Id.Value, ready);
-        }
-    }
-
-    private static void Complete(SqliteConnection db, string workspace, string key, string id, bool ready)
-    {
-        using var command = Command(db,
-            (ready ? "UPDATE index_documents SET ready = 1" : "DELETE FROM index_documents") +
-            " WHERE workspace_id = $workspace AND index_key = $key AND id = $id AND ready = 0",
-            ("$workspace", workspace), ("$key", key), ("$id", id));
-        command.ExecuteNonQuery();
-    }
 
     private static byte[] Decode(string encoded)
     {
@@ -328,7 +266,7 @@ internal sealed class IndexStore(string databasePath, UploadStorage storage)
     }
 
     private static WorkspaceRow GetWorkspace(SqliteConnection db, Guid id) =>
-        Read(db, "SELECT id, code, name FROM epic_workspaces WHERE id = $id COLLATE NOCASE", Workspace,
+        Read(db, "SELECT WorkspaceId, Code, Name FROM Workspaces WHERE WorkspaceId = $id COLLATE NOCASE", Workspace,
             null, ("$id", id.ToString("D"))).SingleOrDefault() ??
         throw new ArgumentException("Choose a registered Epic workspace.");
 
@@ -360,8 +298,6 @@ internal sealed class IndexStore(string databasePath, UploadStorage storage)
     {
         internal string DatabaseId { get; init; } = Id.ToString("D");
     }
-
-    private sealed record PendingUpload(string IndexKey, string FolderName, DocumentId Id, long Size, string Digest);
 
     /// <summary>Identifies a workspace-relative index in the UI.</summary>
     internal sealed record IndexRow(Guid WorkspaceId, string ShortKey, string Title, string Description);

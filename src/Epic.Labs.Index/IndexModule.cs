@@ -18,7 +18,7 @@ public sealed class IndexModule : IMcpModule
     public IReadOnlyCollection<McpFeature> Features => [
         new("tool", IndexTools.CatalogName), new("tool", IndexTools.CreateName),
         new("tool", IndexTools.FolderName), new("tool", IndexTools.UploadName), new("tool", IndexTools.ReadName),
-        new("tool", IndexTools.RequestSummaryName), new("tool", IndexTools.SummaryStatusName), new("tool", IndexTools.SaveSummaryName), new("resource", "index_app")];
+        new("tool", IndexTools.RequestSummaryName), new("tool", IndexTools.ReadSummaryName), new("tool", IndexTools.SummaryStatusName), new("tool", IndexTools.SaveSummaryName), new("resource", "index_app")];
 
     /// <inheritdoc/>
     public IReadOnlyCollection<ModuleCapability> Capabilities => [
@@ -28,9 +28,7 @@ public sealed class IndexModule : IMcpModule
     public void ConfigureServices(IServiceCollection services)
     {
         var database = EpicDatabase.ResolvePath();
-        var root = ResolvePath("EPIC_INDEX_UPLOAD_ROOT",
-            Environment.GetFolderPath(Environment.SpecialFolder.ApplicationData), "Epic");
-        services.AddSingleton(new IndexStore(database, new UploadStorage(root)));
+        services.AddSingleton(new IndexStore(database));
     }
 
     /// <inheritdoc/>
@@ -38,19 +36,8 @@ public sealed class IndexModule : IMcpModule
         server.WithTools<IndexTools>().WithResources([CreatePage()]).WithMcpApps();
 
     /// <inheritdoc/>
-    public ValueTask InitializeAsync(IServiceProvider services, CancellationToken cancellationToken)
-    {
-        services.GetRequiredService<IndexStore>().Initialize(cancellationToken);
-        return ValueTask.CompletedTask;
-    }
-
-    private static string ResolvePath(string variable, params string[] fallback)
-    {
-        var path = Environment.GetEnvironmentVariable(variable);
-        if (string.IsNullOrWhiteSpace(path)) path = Path.Combine(fallback);
-        if (!Path.IsPathFullyQualified(path)) throw new ArgumentException($"{variable} must be an absolute path.");
-        return Path.GetFullPath(path);
-    }
+    public ValueTask InitializeAsync(IServiceProvider services, CancellationToken cancellationToken) =>
+        EpicDatabaseMigrator.VerifyAsync(EpicDatabase.ResolvePath(), cancellationToken);
 
     private static McpServerResource CreatePage()
     {

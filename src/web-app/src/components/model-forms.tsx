@@ -45,7 +45,7 @@ export function ContextForm({ context, onSave, onCancel }: {
   onSave: (input: BoundedContextInput) => Promise<void>
   onCancel: () => void
 }) {
-  const [draft, setDraft] = useState<BoundedContextInput>(context ?? { name: "", purpose: "", scope: "", exclusions: "", notes: "", reviewStatus: "Draft" })
+  const [draft, setDraft] = useState<BoundedContextInput>(context ? { ...context, expectedVersion: context.version ?? 0 } : { name: "", purpose: "", scope: "", exclusions: "", notes: "", reviewStatus: "Draft" })
   const [saving, setSaving] = useState(false)
   const [error, setError] = useState("")
   function change(key: keyof BoundedContextInput, value: string) { setDraft((current) => ({ ...current, [key]: value })) }
@@ -78,7 +78,7 @@ export function ConceptForm({ concept, contextName, initialKind = null, member =
   onSave: (input: ConceptInput) => Promise<void>
   onCancel: () => void
 }) {
-  const [draft, setDraft] = useState<ConceptInput>(concept ?? { name: "", definition: "", kind: initialKind, notes: "", reviewStatus: "Draft" })
+  const [draft, setDraft] = useState<ConceptInput>(concept ? { ...concept, expectedVersion: concept.version ?? 0 } : { name: "", definition: "", kind: initialKind, notes: "", reviewStatus: "Draft" })
   const [saving, setSaving] = useState(false)
   const [error, setError] = useState("")
   function change(key: keyof ConceptInput, value: string | null) { setDraft((current) => ({ ...current, [key]: value })) }

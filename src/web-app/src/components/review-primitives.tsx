@@ -57,7 +57,7 @@ export function SeverityBadge({
     <Badge
       variant="outline"
       className={cn(
-        "gap-1 text-[11px] font-medium",
+        "rounded-[5px] font-normal",
         severityClasses[severity.tone],
       )}
     >
@@ -120,15 +120,15 @@ export function CodeExcerpt({ excerpt }: { excerpt: CodeExcerptViewModel }) {
   return (
     <section
       aria-label={`Source code: ${excerpt.path}`}
-      className="min-w-0 overflow-hidden rounded-lg border bg-card"
+      className="min-w-0 overflow-hidden rounded-xl border bg-card shadow-xs"
     >
-      <div className="flex min-w-0 items-center gap-2 border-b bg-muted/30 px-3 py-2">
+      <div className="flex min-w-0 items-center gap-3 border-b px-4 py-2">
         <FileCode2
           className="size-4 shrink-0 text-muted-foreground"
           aria-hidden="true"
         />
         <span
-          className="min-w-0 flex-1 truncate text-xs font-medium"
+          className="min-w-0 flex-1 truncate font-mono text-xs font-semibold"
           title={excerpt.path}
         >
           {excerpt.path.split("/").at(-1)}{excerpt.sourceLines && `:${excerpt.sourceLines}`}
@@ -145,9 +145,9 @@ export function CodeExcerpt({ excerpt }: { excerpt: CodeExcerptViewModel }) {
         tabIndex={0}
         role="region"
         aria-label={`Scrollable code: ${excerpt.path}`}
-        className="overflow-x-auto py-3 outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring"
+        className="max-h-[40rem] overflow-auto bg-code-background text-code-foreground outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring"
       >
-        <pre className="min-w-max text-xs leading-7">
+        <pre className="min-w-max py-3.5 font-mono text-xs leading-6">
           <code className="epic-source-code">
             {excerpt.lines.map((line, index) => (
               <span
@@ -156,12 +156,12 @@ export function CodeExcerpt({ excerpt }: { excerpt: CodeExcerptViewModel }) {
                   "flex border-l-2 border-transparent pr-5",
                   excerpt.highlightedLines.includes(
                     excerpt.firstLine + index,
-                  ) && "border-primary bg-accent/60",
+                  ) && "border-code-highlight bg-code-highlight/10",
                 )}
               >
                 <span
                   aria-hidden="true"
-                  className="w-12 shrink-0 pr-4 text-right text-muted-foreground"
+                  className="w-[54px] shrink-0 pr-4 text-right text-code-gutter"
                 >
                   {excerpt.firstLine + index}
                 </span>

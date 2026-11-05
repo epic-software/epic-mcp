@@ -176,10 +176,8 @@ const contentRevisions: ConcernContentRevisionViewModel[] = descriptions.map(
       item.id === "002"
         ? { name: "Alex Morgan", role: "Engineer" }
         : { name: "Code reviewer", role: "Review agent" },
-    claimAssessment: {
-      text: item.summary,
-      likelihood: item.likelihood,
-    },
+    claimRationale: item.summary,
+    likelihood: item.likelihood,
     codeExcerpts: item.id === "001" ? [paymentExcerpt] : null,
     chainOfEvents:
       item.id === "001"

@@ -1,0 +1,104 @@
+using Epic.Domain.Labs;
+using Microsoft.Data.Sqlite;
+
+namespace Epic.Infra.Sql;
+
+/// <summary>Persists local registrations in the checkout catalog used by Workspace Review.</summary>
+public sealed class WorkspaceRegistrationStore(string databasePath)
+{
+    /// <summary>Checks whether onboarding is needed, including when a workspace was imported.</summary>
+    public bool HasWorkspaces()
+    {
+        using var connection = new SqliteConnection(EpicDatabase.ConnectionString(databasePath, SqliteOpenMode.ReadOnly));
+        connection.Open();
+        using var command = connection.CreateCommand();
+        command.CommandText = "SELECT EXISTS (SELECT 1 FROM Workspaces)";
+        return (long)command.ExecuteScalar()! != 0;
+    }
+
+    /// <summary>
+    /// Supplies a navigation identity only when the catalog identifies one workspace unambiguously.
+    /// </summary>
+    public (Guid Id, string Code, string Name)? ReadSingleWorkspace()
+    {
+        using var connection = new SqliteConnection(EpicDatabase.ConnectionString(databasePath, SqliteOpenMode.ReadOnly));
+        connection.Open();
+        using var command = connection.CreateCommand();
+        command.CommandText = "SELECT WorkspaceId, Code, Name FROM Workspaces LIMIT 2";
+        using var reader = command.ExecuteReader();
+        if (!reader.Read()) return null;
+        var workspace = (reader.GetGuid(0), reader.GetString(1), reader.GetString(2));
+        return reader.Read() ? null : workspace;
+    }
+
+    /// <summary>Commits the aggregate and its checkouts together and recognizes an identical retry.</summary>
+    public bool TryRegister(Workspace workspace, IReadOnlyDictionary<Guid, (string Path, string? ShortName)> checkouts, CancellationToken cancellationToken)
+    {
+        cancellationToken.ThrowIfCancellationRequested();
+        using var connection = new SqliteConnection(EpicDatabase.ConnectionString(databasePath));
+        connection.Open();
+        using var transaction = connection.BeginTransaction();
+        using var command = connection.CreateCommand();
+        command.Transaction = transaction;
+        command.CommandText = """
+            INSERT INTO Workspaces (WorkspaceId, OrganizationId, Code, Name)
+            VALUES ($workspace, $organization, $code, $name)
+            ON CONFLICT (WorkspaceId) DO NOTHING
+            """;
+        command.Parameters.AddWithValue("$workspace", workspace.Id.ToString("D"));
+        command.Parameters.AddWithValue("$organization", workspace.OrganizationId.ToString("D"));
+        command.Parameters.AddWithValue("$code", workspace.Code);
+        command.Parameters.AddWithValue("$name", workspace.Name);
+        if (command.ExecuteNonQuery() == 0)
+        {
+            command.CommandText = """
+                SELECT a.CheckoutPath, a.CheckoutName, r.ShortName
+                FROM Workspaces w
+                LEFT JOIN WorkspaceRepositories a ON a.WorkspaceId = w.WorkspaceId
+                LEFT JOIN Repositories r ON r.RepositoryId = a.RepositoryId
+                WHERE w.WorkspaceId = $workspace AND w.OrganizationId = $organization AND w.Code = $code AND w.Name = $name
+                """;
+            using var reader = command.ExecuteReader();
+            if (!reader.Read()) return false;
+            var retained = new HashSet<(string? Path, string? Name, string? ShortName)>();
+            do retained.Add((reader.IsDBNull(0) ? null : reader.GetString(0),
+                reader.IsDBNull(1) ? null : reader.GetString(1), reader.IsDBNull(2) ? null : reader.GetString(2)));
+            while (reader.Read());
+            return checkouts.Count == 0 ? retained.SetEquals([(null, null, null)])
+                : retained.SetEquals(workspace.Repositories.Select(checkout =>
+                    ((string?)checkouts[checkout.RepositoryId].Path, (string?)checkout.CheckoutName, checkouts[checkout.RepositoryId].ShortName)));
+        }
+
+        command.Parameters.Clear();
+        command.CommandText = """
+            INSERT INTO Repositories (RepositoryId, OrganizationId, Origin, ShortName)
+            VALUES ($repository, $organization, $origin, $shortName);
+            INSERT INTO WorkspaceRepositories
+                (RepositoryId, WorkspaceId, OrganizationId, CheckoutName, CheckoutNameKey, CheckoutPath)
+            VALUES ($repository, $workspace, $organization, $checkoutName, $checkoutNameKey, $path);
+            """;
+        command.Parameters.AddWithValue("$workspace", workspace.Id.ToString("D"));
+        command.Parameters.AddWithValue("$organization", workspace.OrganizationId.ToString("D"));
+        command.Parameters.AddWithValue("$origin", RepositoryOrigin.Local.ToString());
+        var repositoryId = command.Parameters.Add("$repository", SqliteType.Text);
+        var checkoutName = command.Parameters.Add("$checkoutName", SqliteType.Text);
+        var checkoutNameKey = command.Parameters.Add("$checkoutNameKey", SqliteType.Text);
+        var path = command.Parameters.Add("$path", SqliteType.Text);
+        var shortName = command.Parameters.Add("$shortName", SqliteType.Text);
+        foreach (var checkout in workspace.Repositories)
+        {
+            cancellationToken.ThrowIfCancellationRequested();
+            repositoryId.Value = checkout.RepositoryId.ToString("D");
+            checkoutName.Value = checkout.CheckoutName;
+            checkoutNameKey.Value = checkout.CheckoutNameKey;
+            path.Value = checkouts[checkout.RepositoryId].Path;
+            shortName.Value = (object?)checkouts[checkout.RepositoryId].ShortName ?? DBNull.Value;
+            command.ExecuteNonQuery();
+        }
+
+        cancellationToken.ThrowIfCancellationRequested();
+        transaction.Commit();
+        return true;
+    }
+}
+

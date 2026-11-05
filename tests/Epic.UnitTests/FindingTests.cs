@@ -1,4 +1,4 @@
-using Epic.Application.Findings;
+using Epic.Labs.Findings;
 using Xunit;
 
 namespace Epic.UnitTests;
@@ -6,6 +6,7 @@ namespace Epic.UnitTests;
 [Trait("Boundary", "Unit")]
 public sealed class FindingTests
 {
+    private static readonly Guid RepositoryId = new("10000000-0000-0000-0000-000000000001");
     private static readonly DateTimeOffset RegisteredAt = new(2026, 10, 20, 9, 32, 14, TimeSpan.Zero);
 
     [Fact, Trait("Requirement", "finding-forwarding")]
@@ -13,7 +14,7 @@ public sealed class FindingTests
     {
         using var caller = new CancellationTokenSource();
         using var linked = CancellationTokenSource.CreateLinkedTokenSource(caller.Token);
-        var request = new RegisterFinding("operation-29", "Title 31", "Description 43", "owner-17", "repo-19", "revision-23", 1, "major", "");
+        var request = new RegisterFinding("operation-29", "Title 31", "Description 43", "owner-17", "repo-19", "revision-23", 1, "major", "", RepositoryId);
         var expected = new Finding("finding-17", request.OperationKey, request.Title, request.ShortDescription, RegisteredAt);
         FindingRegistration? actualRequest = null;
         CancellationToken actualToken = default;
@@ -34,6 +35,7 @@ public sealed class FindingTests
         Assert.Equal(request.OperationKey, actualRequest.OperationKey.Value);
         Assert.Equal(request.OwnerReference, actualRequest.Owner.Value);
         Assert.Equal(request.RepositoryKey, actualRequest.Revision.Reference.Scope.RepositoryKey.Value);
+        Assert.Equal(RepositoryId, actualRequest.RepositoryId);
         Assert.Equal(request.RevisionId, actualRequest.Revision.Reference.RevisionId.Value);
         Assert.Equal(request.ShortDescription, actualRequest.Revision.Content.ShortDescription);
         Assert.Equal(linked.Token, actualToken);
@@ -49,7 +51,7 @@ public sealed class FindingTests
         var repository = new RepositoryDouble { Register = (_, _) => new(completion.Task) };
         var subject = new FindingService(repository);
 
-        var pending = subject.RegisterAsync(new("operation-29", "Title 31", "Description 43", "owner-17", "repo-19", "revision-23", 1, "major", ""), CancellationToken.None);
+        var pending = subject.RegisterAsync(new("operation-29", "Title 31", "Description 43", "owner-17", "repo-19", "revision-23", 1, "major", "", RepositoryId), CancellationToken.None);
 
         Assert.False(pending.IsCompleted);
         completion.SetResult(expected);
@@ -63,7 +65,7 @@ public sealed class FindingTests
         var repository = new RepositoryDouble();
         var subject = new FindingService(repository);
 
-        var error = await Record.ExceptionAsync(() => subject.RegisterAsync(new(key!, "Title 31", "Description 43", "owner-17", "repo-19", "revision-23", 1, "major", ""), CancellationToken.None).AsTask());
+        var error = await Record.ExceptionAsync(() => subject.RegisterAsync(new(key!, "Title 31", "Description 43", "owner-17", "repo-19", "revision-23", 1, "major", "", RepositoryId), CancellationToken.None).AsTask());
         Assert.Equal(expectedType, error!.GetType());
 
         Assert.Equal(0, repository.Calls);
@@ -76,7 +78,7 @@ public sealed class FindingTests
         var repository = new RepositoryDouble { Register = (_, _) => ValueTask.FromException<Finding>(expected) };
         var subject = new FindingService(repository);
 
-        var error = await Assert.ThrowsAsync<IOException>(() => subject.RegisterAsync(new("operation-29", "Title 31", "Description 43", "owner-17", "repo-19", "revision-23", 1, "major", ""), CancellationToken.None).AsTask());
+        var error = await Assert.ThrowsAsync<IOException>(() => subject.RegisterAsync(new("operation-29", "Title 31", "Description 43", "owner-17", "repo-19", "revision-23", 1, "major", "", RepositoryId), CancellationToken.None).AsTask());
 
         Assert.Same(expected, error);
         Assert.Equal(1, repository.Calls);

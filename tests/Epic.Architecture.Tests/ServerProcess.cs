@@ -50,6 +50,8 @@ internal sealed class ServerProcess : IAsyncDisposable
             ["DOTNET_ROOT"] = Path.GetDirectoryName(Dotnet)
         };
         if (extra is not null) foreach (var pair in extra) environment[pair.Key] = pair.Value;
+        if (environment["EPIC_DATABASE"] is { } database && !File.Exists(database))
+            await PrepareDatabaseAsync(database);
         server.transport = new StdioClientTransport(new()
         {
             Command = Dotnet, Arguments = [Path.Combine(PublishRoot, "Epic.Mcp.Host.dll")],
@@ -60,7 +62,6 @@ internal sealed class ServerProcess : IAsyncDisposable
         try
         {
             using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(20));
-            // The published host can migrate its database before it answers discovery.
             var clientOptions = new McpClientOptions { DiscoverProbeTimeout = Timeout.InfiniteTimeSpan, Capabilities = capabilities };
             server.Client = await McpClient.CreateAsync(server.transport, clientOptions, cancellationToken: timeout.Token);
             await server.ready.Task.WaitAsync(timeout.Token);
@@ -71,6 +72,26 @@ internal sealed class ServerProcess : IAsyncDisposable
             await server.DisposeAsync();
             throw new InvalidOperationException(string.Join(Environment.NewLine, server.Errors), error);
         }
+    }
+
+    internal static async Task PrepareDatabaseAsync(string path)
+    {
+        var start = new ProcessStartInfo(Dotnet)
+        {
+            RedirectStandardError = true,
+            RedirectStandardOutput = true,
+            UseShellExecute = false
+        };
+        start.ArgumentList.Add(Path.Combine(PublishRoot, "tools", "findings-db", "Epic.Findings.Db.dll"));
+        start.ArgumentList.Add(path);
+        using var process = Process.Start(start)!;
+        var error = process.StandardError.ReadToEndAsync();
+        var output = process.StandardOutput.ReadToEndAsync();
+        using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(30));
+        try { await process.WaitForExitAsync(timeout.Token); }
+        catch (OperationCanceledException) { process.Kill(entireProcessTree: true); throw; }
+        if (process.ExitCode != 0)
+            throw new InvalidOperationException((await error) + (await output));
     }
 
     public async Task<JsonElement> ProbeAsync() => (await Http.GetFromJsonAsync<JsonElement>("/_test/probe"));

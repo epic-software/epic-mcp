@@ -26,3 +26,30 @@ test("the gateway surfaces application errors from mutations", async () => {
   })
   await assert.rejects(gateway.removeField("context", "concept", "field"), /Field not found/)
 })
+
+test("workspace setup sends the selected folders with editable repository names and short keys", async () => {
+  const root = "C:\\Repositories"
+  const listing = { path: root, parent: "C:\\", folders: ["api", "web"].map((name) => ({ name, path: `${root}\\${name}` })) }
+  const controller = new AbortController()
+  const requests: unknown[] = []
+  const gateway = createMcpWorkspaceGateway({
+    async callServerTool(request, options) {
+      requests.push(request)
+      if (request.name === "workspace_browse_folders") {
+        assert.equal(options?.signal, controller.signal)
+        return { content: [], structuredContent: listing }
+      }
+      return { content: [], structuredContent: { id: "draft", code: "epic-dev", name: "Epic Development" } }
+    },
+  })
+  assert.deepEqual(await gateway.browseFolders(undefined, controller.signal), listing)
+  const selected = (await gateway.browseFolders(root, controller.signal)).folders.map((folder) => ({
+    path: folder.path, name: `${folder.name} service`, shortKey: folder.name.toUpperCase(),
+  }))
+  assert.deepEqual(await gateway.launchWorkspace("draft", "Epic Development", selected), { id: "draft", code: "epic-dev", name: "Epic Development" })
+  assert.deepEqual(requests, [
+    { name: "workspace_browse_folders", arguments: {} },
+    { name: "workspace_browse_folders", arguments: { path: root } },
+    { name: "workspace_launch", arguments: { draftId: "draft", name: "Epic Development", repositories: selected } },
+  ])
+})

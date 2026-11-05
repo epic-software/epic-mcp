@@ -41,7 +41,8 @@ foreach ($package in $packages) {
   & $Dotnet publish (Join-Path $repository ($projectRoot + '/' + $package.Project + '/' + $package.Project + '.csproj')) @common -o $moduleDirectory
   if ($LASTEXITCODE) { throw ('Module publish failed: ' + $package.Id) }
   # Only boundary assemblies are unified by the loader.
-  foreach ($shared in @('Epic.Mcp', 'ModelContextProtocol', 'ModelContextProtocol.Core', 'Microsoft.Extensions.DependencyInjection.Abstractions')) {
+  foreach ($shared in @('Epic.Mcp', 'ModelContextProtocol', 'ModelContextProtocol.Core', 'ModelContextProtocol.Extensions.Apps',
+      'Microsoft.Extensions.DependencyInjection.Abstractions', 'Microsoft.Extensions.Options', 'Microsoft.Extensions.Logging.Abstractions')) {
     foreach ($extension in @('.dll', '.pdb', '.xml')) {
       $sharedPath = Join-Path $moduleDirectory ($shared + $extension)
       if (Test-Path -LiteralPath $sharedPath) { Remove-Item -LiteralPath $sharedPath }

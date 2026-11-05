@@ -5,40 +5,42 @@ using Microsoft.EntityFrameworkCore.Metadata.Builders;
 
 namespace Epic.Infra.Sql.Findings;
 
-/// <summary>Maps the observed pull request while keeping the local repository key in storage.</summary>
+/// <summary>
+/// Gives the retained observation a stable local identity and enforces its canonical provider key.
+/// </summary>
 internal sealed class PullRequestConfiguration : IEntityTypeConfiguration<PullRequest>
 {
-    /// <summary>Identifies the local repository that owns the observation.</summary>
-    internal const string RepositoryKey = "RepositoryKey";
-
-    /// <summary>Stores the computed provider reference for foreign keys.</summary>
-    internal const string StoredReference = "StoredReference";
+    internal const string RepositoryId = "RepositoryId";
+    internal const string ProviderPrKey = "ProviderPrKey";
+    internal const string PullRequestId = "PullRequestId";
 
     /// <inheritdoc/>
     public void Configure(EntityTypeBuilder<PullRequest> builder)
     {
-        builder.ToTable("pull_requests", table => table.HasCheckConstraint("ck_pull_request_identity",
-            "(number IS NOT NULL AND number > 0) OR (number IS NULL AND external_reference IS NOT NULL AND length(trim(external_reference)) > 0)"));
+        builder.ToTable("PullRequests", table => table.HasCheckConstraint("CK_PullRequests_Identity", """
+            (Number IS NOT NULL AND Number > 0 AND ProviderPrKey = 'number:' || CAST(Number AS TEXT))
+            OR (Number IS NULL AND ExternalReference IS NOT NULL AND length(trim(ExternalReference)) > 0
+                AND ProviderPrKey = 'external:' || ExternalReference)
+            """));
         builder.Ignore(x => x.Reference);
-        builder.Property<string>(RepositoryKey);
-        builder.Property<string>(StoredReference).HasColumnName("reference");
-        builder.HasKey(RepositoryKey, StoredReference);
+        builder.Property<string>(RepositoryId);
+        builder.Property<string>(ProviderPrKey).IsRequired();
+        builder.Property<string>(PullRequestId).ValueGeneratedNever();
+        builder.HasKey(PullRequestId);
+        builder.HasAlternateKey(RepositoryId, PullRequestId);
+        builder.HasIndex(RepositoryId, ProviderPrKey).IsUnique();
+        builder.HasOne<RepositoryRow>().WithMany().HasForeignKey(RepositoryId).OnDelete(DeleteBehavior.Restrict);
         builder.ComplexProperty(x => x.TargetRepository, repository =>
         {
             repository.IsRequired();
-            repository.Property(x => x.Provider).HasColumnName("provider");
-            repository.Property(x => x.Organization).HasColumnName("organization");
-            repository.Property(x => x.NativeRepositoryId).HasColumnName("native_repository_id");
+            repository.Property(x => x.Provider).HasColumnName("Provider");
+            repository.Property(x => x.Organization).HasColumnName("ProviderOrganization");
+            repository.Property(x => x.NativeRepositoryId).HasColumnName("NativeRepositoryId");
         });
-        builder.HasIndex("TargetRepository.Provider", "TargetRepository.Organization", "TargetRepository.NativeRepositoryId", StoredReference)
-            .HasDatabaseName("IX_pull_requests_provider_organization_native_repository_id_reference").IsUnique();
-
         builder.Property(x => x.Number);
         builder.Property(x => x.SourceRepository).HasConversion(
             value => JsonSerializer.Serialize(value, (JsonSerializerOptions?)null),
             value => JsonSerializer.Deserialize<RepositoryIdentity>(value, (JsonSerializerOptions?)null));
-        builder.Property(x => x.WebUrl).HasConversion(
-            value => value!.AbsoluteUri,
-            value => new Uri(value));
+        builder.Property(x => x.WebUrl).HasConversion(value => value!.AbsoluteUri, value => new Uri(value));
     }
 }

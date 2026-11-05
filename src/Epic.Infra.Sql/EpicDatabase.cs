@@ -1,3 +1,4 @@
+using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Data.Sqlite;
 using Microsoft.EntityFrameworkCore;
 
@@ -39,9 +40,13 @@ public static class EpicDatabase
         }.ToString();
     }
 
+    /// <summary>Creates one context per operation without coupling module lifetimes.</summary>
+    public static void AddEpicPersistence(this IServiceCollection services, string path) =>
+        services.AddDbContextFactory<EpicDbContext>(options => Configure(options, path));
+
     /// <summary>
     /// Shares provider settings between dependency injection and design-time tooling.
     /// </summary>
-    public static void Configure(DbContextOptionsBuilder options, string databasePath) =>
-        options.UseSqlite(ConnectionString(databasePath));
+    public static void Configure(DbContextOptionsBuilder options, string databasePath, SqliteOpenMode mode = SqliteOpenMode.ReadWrite) =>
+        options.UseSqlite(ConnectionString(databasePath, mode));
 }

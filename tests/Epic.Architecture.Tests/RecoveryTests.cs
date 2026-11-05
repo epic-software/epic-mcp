@@ -94,10 +94,10 @@ public sealed class RecoveryTests
             await connection.OpenAsync();
             await using var command = connection.CreateCommand();
             command.CommandText = "SELECT count(*) FROM __EFMigrationsHistory";
-            Assert.Equal(1L, await command.ExecuteScalarAsync());
-            command.CommandText = "SELECT count(*) FROM concept";
+            Assert.Equal(2L, await command.ExecuteScalarAsync());
+            command.CommandText = "SELECT count(*) FROM Concepts";
             Assert.Equal(31L, await command.ExecuteScalarAsync());
-            command.CommandText = "SELECT count(*) FROM index_documents";
+            command.CommandText = "SELECT count(*) FROM IndexDocuments";
             Assert.Equal(0L, await command.ExecuteScalarAsync());
             command.CommandText = "PRAGMA journal_mode";
             Assert.Equal("wal", await command.ExecuteScalarAsync());
@@ -126,6 +126,28 @@ public sealed class RecoveryTests
             Assert.True(process.ExitCode == 0, await errors);
             Assert.Contains(path, await output, StringComparison.Ordinal);
         }
+    }
+
+    [Fact, Trait("Requirement", "database-physical-schema")]
+    public async Task Initialize_MissingTableWithCurrentHistoryBlocksReadiness()
+    {
+        var path = Path.Combine(ServerProcess.Repository, "artifacts", "tests", Guid.NewGuid() + ".db");
+        await ServerProcess.PrepareDatabaseAsync(path);
+        await using (var connection = new SqliteConnection(new SqliteConnectionStringBuilder
+        {
+            DataSource = path, Pooling = false
+        }.ToString()))
+        {
+            await connection.OpenAsync();
+            await using var command = connection.CreateCommand();
+            command.CommandText = "DROP TABLE IndexSummaryRequests";
+            await command.ExecuteNonQueryAsync();
+        }
+
+        var result = await ServerProcess.FailedStartAsync("findings", Path.Combine(ServerProcess.PublishRoot, "modules"),
+            new() { ["EPIC_DATABASE"] = path });
+        Assert.Equal(1, result.ExitCode);
+        Assert.Contains("Missing database column IndexSummaryRequests.", result.Error, StringComparison.Ordinal);
     }
 
     [Fact, Trait("Requirement", "finding-startup")]

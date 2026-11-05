@@ -1,0 +1,68 @@
+using WorkspaceAggregate = Epic.Domain.Labs.Workspace;
+
+namespace Epic.Labs.Workspace;
+
+/// <summary>Turns a setup draft and existing checkout folders into a local workspace.</summary>
+internal sealed class WorkspaceRegistration(IWorkspaceRegistrationStore store, IRepositoryFolders folders)
+{
+    private static readonly Guid LocalOrganizationId = new("99b7162e-af26-46ca-90bf-1c4b4363538a");
+
+    /// <summary>Gives each setup view a stable identity for launch retries.</summary>
+    public WorkspaceEntry Entry(bool create = false)
+    {
+        var firstWorkspace = !store.HasWorkspaces();
+        var workspace = firstWorkspace ? null : store.ReadSingleWorkspace();
+        return create || firstWorkspace
+            ? new("setup", firstWorkspace, Guid.NewGuid(), workspace)
+            : new("workspace", false, null, workspace);
+    }
+
+    /// <summary>Delegates platform folder navigation through the filesystem port.</summary>
+    public RepositoryFolderListing BrowseFolders(string? path, CancellationToken cancellationToken) => folders.Read(path, cancellationToken);
+
+    /// <summary>Validates all folders before the catalog commits any registration.</summary>
+    public WorkspaceAggregate Launch(Guid draftId, string name, WorkspaceRepositoryInput[] repositories, CancellationToken cancellationToken)
+    {
+        WorkspaceAggregate workspace;
+        var checkouts = new Dictionary<Guid, (string Path, string? ShortName)>();
+        try
+        {
+            workspace = new(draftId, LocalOrganizationId, draftId.ToString("N")[..20], name);
+            var uniqueFolders = new HashSet<string>(folders.PathComparer);
+            foreach (var input in repositories)
+            {
+                cancellationToken.ThrowIfCancellationRequested();
+                var path = folders.NormalizeExistingFolder(input.Path);
+                if (!uniqueFolders.Add(path)) throw new WorkspaceSetupException("Each repository folder can only be added once.");
+
+                if (string.IsNullOrWhiteSpace(input.Name))
+                    throw new WorkspaceSetupException("A repository name is required.");
+                if (string.IsNullOrWhiteSpace(input.ShortKey))
+                    throw new WorkspaceSetupException("A repository short key is required.");
+
+                var repository = workspace.CreateRepository(input.Name.Trim(), shortName: input.ShortKey.Trim());
+                checkouts.Add(repository.Id, (path, repository.ShortName));
+            }
+        }
+        catch (ArgumentException error)
+        {
+            throw new WorkspaceSetupException(error.Message);
+        }
+        catch (InvalidOperationException error)
+        {
+            throw new WorkspaceSetupException(error.Message);
+        }
+
+        if (!store.TryRegister(workspace, checkouts, cancellationToken))
+            throw new WorkspaceSetupException("This setup was already used to launch a workspace. Open a new setup to create another one.");
+        return workspace;
+    }
+}
+
+/// <summary>Tells the view whether to show setup or open the existing workspace.</summary>
+internal sealed record WorkspaceEntry(string Mode, bool FirstWorkspace, Guid? DraftId, RegisteredWorkspace? Workspace);
+
+/// <summary>
+/// Keeps user-chosen repository labels independent of the selected folder path.
+/// </summary>
+internal sealed record WorkspaceRepositoryInput(string Path, string Name, string ShortKey);

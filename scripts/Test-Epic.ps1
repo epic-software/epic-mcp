@@ -13,6 +13,7 @@ function Get-EpicSourceManifest {
     (Join-Path $repository 'tests'), (Join-Path $repository 'scripts'), (Join-Path $web 'src'), (Join-Path $web 'tests'))
   $files = @(Get-ChildItem $sourceRoots -Recurse -File | Where-Object { $_.FullName -notmatch '[\\/](bin|obj)[\\/]' }) + @(
     Get-Item (Join-Path $repository 'global.json'), (Join-Path $repository 'Directory.Build.props'),
+      (Join-Path $repository 'Directory.Packages.props'), (Join-Path $repository '.config/dotnet-tools.json'),
       (Join-Path $repository 'src/Directory.Build.props'), (Join-Path $repository 'Epic.slnx'))
   $files += @(Get-ChildItem $web -File)
   $files | Sort-Object FullName | ForEach-Object {

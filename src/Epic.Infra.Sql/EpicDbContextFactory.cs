@@ -1,3 +1,4 @@
+using Microsoft.Data.Sqlite;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.EntityFrameworkCore.Design;
 
@@ -14,15 +15,15 @@ internal sealed class EpicDbContextFactory : IDesignTimeDbContextFactory<EpicDbC
     /// <summary>
     /// Opens independent units of work with the same settings as the module.
     /// </summary>
-    internal static EpicDbContext Create(string path) => new(Options(path));
+    internal static EpicDbContext Create(string path, SqliteOpenMode mode = SqliteOpenMode.ReadWriteCreate) => new(Options(path, mode));
 
     /// <summary>
     /// Shares the adapter options with the maintenance tool.
     /// </summary>
-    internal static DbContextOptions<EpicDbContext> Options(string path)
+    internal static DbContextOptions<EpicDbContext> Options(string path, SqliteOpenMode mode = SqliteOpenMode.ReadWriteCreate)
     {
         var options = new DbContextOptionsBuilder<EpicDbContext>();
-        EpicDatabase.Configure(options, path);
+        EpicDatabase.Configure(options, path, mode);
         return options.Options;
     }
 }

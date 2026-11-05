@@ -1,7 +1,7 @@
 import { randomBytes } from "node:crypto"
-import { existsSync } from "node:fs"
+import { existsSync, readFileSync } from "node:fs"
 import { createServer } from "node:http"
-import { dirname, resolve } from "node:path"
+import { dirname, isAbsolute, resolve } from "node:path"
 import { fileURLToPath } from "node:url"
 import { Client } from "@modelcontextprotocol/client"
 import { StdioClientTransport } from "@modelcontextprotocol/client/stdio"
@@ -9,6 +9,8 @@ import { rolldown } from "rolldown"
 
 const publishedHost = process.argv[2]
 if (!publishedHost) throw new Error("Pass the path to the published Epic.Mcp.Host.dll.")
+const workspaceUiPath = process.env.EPIC_WORKSPACE_UI
+if (workspaceUiPath && !isAbsolute(workspaceUiPath)) throw new Error("EPIC_WORKSPACE_UI must be an absolute HTML path.")
 
 const resourceUris = new Set(["epic://workspace/mermaid.js", "ui://epic/index/app.html"])
 const mimeType = "text/html;profile=mcp-app"
@@ -98,7 +100,7 @@ try {
         if (request.url === "/host.js") return send(response, "text/javascript; charset=utf-8", script)
         if (request.url === "/view") {
           response.setHeader("Content-Security-Policy", "default-src 'none'; script-src 'unsafe-inline'; style-src 'unsafe-inline'; font-src data:; img-src data:; connect-src 'none'; frame-ancestors 'self'; base-uri 'none'; form-action 'none'")
-          return send(response, "text/html; charset=utf-8", view.text)
+          return send(response, "text/html; charset=utf-8", workspaceUiPath ? readFileSync(workspaceUiPath, "utf8") : view.text)
         }
         return response.writeHead(404).end()
       }

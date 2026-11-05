@@ -5,6 +5,7 @@ export type ReviewStatus = typeof reviewStatuses[number]
 export type ConceptKind = typeof conceptKinds[number]
 
 export interface BoundedContextInput {
+  expectedVersion?: number
   name: string
   purpose: string
   scope: string
@@ -14,10 +15,12 @@ export interface BoundedContextInput {
 }
 
 export interface BoundedContext extends BoundedContextInput {
+  version?: number
   id: string
 }
 
 export interface ConceptInput {
+  expectedVersion?: number
   name: string
   definition: string
   kind: ConceptKind | null
@@ -26,6 +29,7 @@ export interface ConceptInput {
 }
 
 export interface Concept extends ConceptInput {
+  version?: number
   id: string
   contextId: string
 }
@@ -38,6 +42,7 @@ export interface DomainModel {
 }
 
 export interface ConceptFieldInput {
+  expectedVersion?: number
   name: string
   dataType: string
   required: boolean
@@ -45,6 +50,7 @@ export interface ConceptFieldInput {
 }
 
 export interface ConceptField extends ConceptFieldInput {
+  version?: number
   id: string
   contextId: string
   conceptId: string

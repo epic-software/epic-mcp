@@ -1,5 +1,5 @@
 using Epic.Analysis;
-using Epic.Application.Findings;
+using Epic.Labs.Findings;
 using Epic.Mcp;
 using Microsoft.Extensions.DependencyInjection;
 
@@ -14,7 +14,6 @@ internal sealed class RepositoryDouble : IFindingRepository
     internal Func<string, CancellationToken, ValueTask<Finding?>> Get { get; set; } = (_, _) => throw new InvalidOperationException("Unexpected retrieval.");
     internal Func<string?, CancellationToken, ValueTask<IReadOnlyList<Finding>>> Query { get; set; } = (_, _) => throw new InvalidOperationException("Unexpected query.");
     internal int Calls { get; private set; }
-    public ValueTask InitializeAsync(CancellationToken cancellationToken) => throw new InvalidOperationException("Unexpected initialization.");
     public ValueTask<Finding> RegisterAsync(FindingRegistration request, CancellationToken cancellationToken)
     {
         ArgumentNullException.ThrowIfNull(request);

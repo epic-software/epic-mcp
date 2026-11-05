@@ -25,13 +25,18 @@ public sealed class WorkspaceAppTests
         Assert.Equal(Uri, ui["resourceUri"]!.GetValue<string>());
         Assert.Contains("model", ui["visibility"]!.AsArray().Select(value => value!.GetValue<string>()));
         Assert.Contains("app", ui["visibility"]!.AsArray().Select(value => value!.GetValue<string>()));
-        foreach (var tool in tools.Where(tool => tool.Name != "workspace_open"))
+        var create = Assert.Single(tools, tool => tool.Name == "create_workspace");
+        var createUi = create.ProtocolTool.Meta!["ui"]!;
+        Assert.Equal(Uri, createUi["resourceUri"]!.GetValue<string>());
+        Assert.Contains("model", createUi["visibility"]!.AsArray().Select(value => value!.GetValue<string>()));
+        foreach (var tool in tools.Where(tool => tool.Name is not ("workspace_open" or "create_workspace")))
             Assert.Equal("app", Assert.Single(tool.ProtocolTool.Meta!["ui"]!["visibility"]!.AsArray())!.GetValue<string>());
 
         var launch = await server.Client.CallToolAsync("workspace_open");
-        Assert.Equal("Epic Workspace: 1 bounded contexts, 31 concepts and 24 relationships.",
+        Assert.Equal("Open the Epic view to create your first workspace.",
             Assert.IsType<TextContentBlock>(Assert.Single(launch.Content)).Text);
-        Assert.Equal(31, launch.StructuredContent!.Value.GetProperty("conceptCount").GetInt32());
+        Assert.Equal("setup", launch.StructuredContent!.Value.GetProperty("mode").GetString());
+        Assert.True(launch.StructuredContent.Value.GetProperty("firstWorkspace").GetBoolean());
 
         var resource = Assert.Single(await server.Client.ListResourcesAsync(), item => item.Uri == Uri);
         Assert.Equal(Uri, resource.Uri);
@@ -55,6 +60,90 @@ public sealed class WorkspaceAppTests
         var renderer = Assert.IsType<TextResourceContents>(Assert.Single((await server.Client.ReadResourceAsync(rendererUri)).Contents));
         Assert.Equal("text/javascript", renderer.MimeType);
         Assert.Contains("globalThis[\"mermaid\"]", renderer.Text);
+    }
+
+    [Fact]
+    [Trait("Requirement", "workspace-setup")]
+    public async Task Setup_OpensOnFirstLaunchAndOnRequestAndPersistsSelectedFoldersAtomically()
+    {
+        var root = Path.Combine(ServerProcess.Repository, "artifacts", "tests", $"workspace-setup-{Guid.NewGuid():N}");
+        var folders = new[] { "web", "api", "data" }.Select(name => Directory.CreateDirectory(Path.Combine(root, name)).FullName).ToArray();
+        var repositories = folders.Select((path, index) => new
+        {
+            path, name = index == 0 ? "Web client" : Path.GetFileName(path),
+            shortKey = Path.GetFileName(path).ToUpperInvariant()
+        }).ToArray();
+        var environment = new Dictionary<string, string?> { ["EPIC_DATABASE"] = Path.Combine(root, "epic.db") };
+
+        await using (var server = await ServerProcess.StartAsync("findings,workspace", extra: environment, capabilities: Apps))
+        {
+            var listing = await Call(server, "browse_folders", ("path", root));
+            Assert.Equal(root, listing.GetProperty("path").GetString());
+            Assert.Equal(Path.GetDirectoryName(root), listing.GetProperty("parent").GetString());
+            Assert.Equal(folders.Order(), listing.GetProperty("folders").EnumerateArray()
+                .Select(folder => folder.GetProperty("path").GetString()).Order());
+            await Error(server, "browse_folders", "absolute folder path", ("path", "relative-folder"));
+            await Error(server, "browse_folders", "could not open", ("path", Path.Combine(root, "missing")));
+
+            var draft = await server.Client.CallToolAsync("create_workspace");
+            Assert.True(draft.StructuredContent!.Value.GetProperty("firstWorkspace").GetBoolean());
+            var draftId = draft.StructuredContent.Value.GetProperty("draftId").GetGuid();
+
+            await Error(server, "launch", "no longer available", ("draftId", draftId), ("name", "Epic Development"),
+                ("repositories", new[] { repositories[0], repositories[1] with { path = Path.Combine(root, "missing") } }));
+            await Error(server, "launch", "only be added once", ("draftId", draftId), ("name", "Epic Development"),
+                ("repositories", new[] { repositories[0], repositories[0] }));
+            await Error(server, "launch", "repository name is required", ("draftId", draftId), ("name", "Epic Development"),
+                ("repositories", new[] { repositories[0] with { name = " " } }));
+            await Error(server, "launch", "short key is required", ("draftId", draftId), ("name", "Epic Development"),
+                ("repositories", new[] { repositories[0] with { shortKey = " " } }));
+            await Error(server, "launch", "already in use", ("draftId", draftId), ("name", "Epic Development"),
+                ("repositories", new[] { repositories[0], repositories[1] with { name = "WEB CLIENT" } }));
+            Assert.True((await Call(server, "open")).GetProperty("firstWorkspace").GetBoolean());
+            Assert.Empty((await Call(server, "review_catalog")).GetProperty("repositories").EnumerateArray());
+
+            var first = await Launch(" Epic Development ");
+            Assert.Equal(draftId, first.GetProperty("id").GetGuid());
+            Assert.Equal("Epic Development", first.GetProperty("name").GetString());
+            Assert.Equal(draftId.ToString("N")[..20], first.GetProperty("code").GetString());
+            Assert.True(JsonElement.DeepEquals(first, await Launch("Epic Development")));
+            Assert.True(JsonElement.DeepEquals(first, await Call(server, "launch", ("draftId", draftId),
+                ("name", "Epic Development"), ("repositories", repositories.Reverse().ToArray()))));
+            await Error(server, "launch", "already used", ("draftId", draftId), ("name", "Other"), ("repositories", repositories));
+            await Error(server, "launch", "already used", ("draftId", draftId), ("name", "Epic Development"),
+                ("repositories", new[] { repositories[0] with { name = "Changed client" }, repositories[1], repositories[2] }));
+            await Error(server, "launch", "already used", ("draftId", draftId), ("name", "Epic Development"),
+                ("repositories", new[] { repositories[0] with { shortKey = "OTHER" }, repositories[1], repositories[2] }));
+
+            Task<JsonElement> Launch(string name) => Call(server, "launch", ("draftId", draftId), ("name", name), ("repositories", repositories));
+        }
+
+        await using (var server = await ServerProcess.StartAsync("findings,workspace", extra: environment, capabilities: Apps))
+        {
+            var open = await Call(server, "open");
+            Assert.Equal("workspace", open.GetProperty("mode").GetString());
+            Assert.Equal(31, open.GetProperty("conceptCount").GetInt32());
+            var identity = open.GetProperty("workspace");
+            Assert.Equal("Epic Development", identity.GetProperty("name").GetString());
+            Assert.Equal(identity.GetProperty("id").GetGuid().ToString("N")[..20], identity.GetProperty("code").GetString());
+            var catalog = (await Call(server, "review_catalog")).GetProperty("repositories").EnumerateArray().ToArray();
+            Assert.All(catalog, item => Assert.Equal("Epic Development", item.GetProperty("workspaceName").GetString()));
+            Assert.Equal(folders.Order(), catalog.Select(item => item.GetProperty("checkoutPath").GetString()).Order());
+            foreach (var expected in repositories)
+            {
+                var retained = Assert.Single(catalog, item => item.GetProperty("checkoutPath").GetString() == expected.path);
+                Assert.Equal(expected.name, retained.GetProperty("repositoryName").GetString());
+                Assert.Equal(expected.shortKey, retained.GetProperty("shortName").GetString());
+            }
+
+            var next = (await server.Client.CallToolAsync("create_workspace")).StructuredContent!.Value;
+            Assert.Equal("setup", next.GetProperty("mode").GetString());
+            Assert.False(next.GetProperty("firstWorkspace").GetBoolean());
+            var second = await Call(server, "launch", ("draftId", next.GetProperty("draftId").GetGuid()), ("name", "Second workspace"), ("repositories", Array.Empty<object>()));
+            Assert.Equal("Second workspace", second.GetProperty("name").GetString());
+            var ambiguous = await Call(server, "open");
+            Assert.True(!ambiguous.TryGetProperty("workspace", out var selection) || selection.ValueKind == JsonValueKind.Null);
+        }
     }
 
     [Fact]
@@ -85,7 +174,8 @@ public sealed class WorkspaceAppTests
             {
                 var stored = model.GetProperty(collection).EnumerateArray().ToArray();
                 foreach (var item in expected)
-                    Assert.Contains(stored, row => JsonElement.DeepEquals(item, row));
+                    Assert.Contains(stored, row => item.EnumerateObject().All(property =>
+                        row.TryGetProperty(property.Name, out var value) && JsonElement.DeepEquals(property.Value, value)));
             }
             await Error(server, "context_create", "Name is required", ("input", Context(" ")));
             await Error(server, "context_create", "Purpose is required", ("input", new { name = "Invalid", purpose = " ", reviewStatus = "Draft" }));
@@ -95,6 +185,7 @@ public sealed class WorkspaceAppTests
             await Error(server, "concept_create", "Definition is required", ("contextId", contextId), ("input", new { name = "Invalid", definition = " ", kind = "Entity", reviewStatus = "Draft" }));
             await Error(server, "concept_create", "Kind must", ("contextId", contextId), ("input", Concept("Invalid", "Service")));
             Assert.Equal(contextId, Id(await Call(server, "context_update", ("id", contextId), ("input", Context("Collections")))));
+            await Error(server, "context_update", "changed", ("id", contextId), ("input", Context("Stale draft")));
             rootId = Id(await Call(server, "concept_create", ("contextId", contextId), ("input", Concept("Payment", "AggregateRoot"))));
             await Error(server, "concept_create", "name is already", ("contextId", contextId), ("input", Concept(" payment ", "Entity")));
             await Error(server, "concept_update", "not found", ("contextId", SeedContext), ("id", rootId), ("input", Concept("Other", "Entity")));
@@ -133,6 +224,59 @@ public sealed class WorkspaceAppTests
             Assert.Equal(24, after.GetProperty("relationships").GetArrayLength());
             Assert.Contains(after.GetProperty("concepts").EnumerateArray(), item => item.GetProperty("name").GetString() == "Installment");
         }
+    }
+
+    [Fact, Trait("Requirement", "flag-decision-provenance")]
+    public async Task FlagAcceptance_CommitsOneFindingAndReturnsItOnConcurrentReplay()
+    {
+        var path = Path.Combine(ServerProcess.Repository, "artifacts", "tests", Guid.NewGuid() + ".db");
+        var environment = new Dictionary<string, string?> { ["EPIC_DATABASE"] = path };
+        await using var first = await ServerProcess.StartAsync("findings,workspace", extra: environment, capabilities: Apps);
+        await using var second = await ServerProcess.StartAsync("findings,workspace", extra: environment, capabilities: Apps);
+        var registration = JsonSerializer.SerializeToElement(CompositionCases.ValidArguments("findings_register")["request"]!)
+            .EnumerateObject().ToDictionary(property => property.Name, property => (object?)property.Value);
+        registration["repositoryId"] = Guid.NewGuid();
+        await first.ActionJsonAsync("findings.register", registration);
+        await using var db = new Microsoft.Data.Sqlite.SqliteConnection(new Microsoft.Data.Sqlite.SqliteConnectionStringBuilder
+        {
+            DataSource = path, ForeignKeys = true, Pooling = false
+        }.ToString());
+        await db.OpenAsync();
+        await using var command = db.CreateCommand();
+        command.CommandText = """
+            INSERT INTO Flags (FlagId, RepositoryId, OwnerReference, RevisionId, RaisedBy, RaisedUtcTicks,
+                RaisedOffsetMinutes)
+            SELECT 'reviewed-flag', RepositoryId, OwnerReference, InitialRevisionId, 'raiser', CreatedUtcTicks - 10000000, 0
+            FROM Findings;
+            INSERT INTO FlagDisplayNumbers (FlagId) VALUES ('reviewed-flag');
+            """;
+        await command.ExecuteNonQueryAsync();
+
+        var results = await Task.WhenAll(
+            Call(first, "flag_decide", ("id", "reviewed-flag"), ("accept", true)),
+            Call(second, "flag_decide", ("id", "reviewed-flag"), ("accept", true))).WaitAsync(TimeSpan.FromSeconds(30));
+        var findingId = results[0].GetProperty("findingId").GetString();
+        Assert.False(string.IsNullOrWhiteSpace(findingId));
+        Assert.Equal(findingId, results[1].GetProperty("findingId").GetString());
+
+        command.CommandText = "SELECT count(*) FROM Findings";
+        Assert.Equal(2L, await command.ExecuteScalarAsync());
+        command.CommandText = """
+            SELECT count(*) FROM FlagDecisions d JOIN Findings f
+                ON f.FindingId = d.FindingId AND f.RepositoryId = d.RepositoryId
+                AND f.InitialRevisionId = d.ReviewedRevisionId
+            WHERE d.FlagId = 'reviewed-flag';
+            """;
+        Assert.Equal(1L, await command.ExecuteScalarAsync());
+        var overview = await Call(first, "findings_list");
+        var flag = Assert.Single(overview.GetProperty("flags").EnumerateArray());
+        Assert.Equal(findingId, flag.GetProperty("findingId").GetString());
+        Assert.Equal("Accepted", flag.GetProperty("status").GetString());
+
+        command.CommandText = "UPDATE FlagDecisions SET FindingInitialRevisionId = 'wrong-revision'";
+        await Assert.ThrowsAsync<Microsoft.Data.Sqlite.SqliteException>(() => command.ExecuteNonQueryAsync());
+        command.CommandText = "UPDATE FlagDecisions SET RepositoryId = 'other-repository'";
+        await Assert.ThrowsAsync<Microsoft.Data.Sqlite.SqliteException>(() => command.ExecuteNonQueryAsync());
     }
 
     [Fact]
@@ -177,12 +321,14 @@ public sealed class WorkspaceAppTests
         await using var server = await ServerProcess.StartAsync("workspace",
             extra: new() { ["MCP_ALLOWED_ACTIONS"] = "workspace.read" }, capabilities: Apps);
         await Error(server, "context_create", "not authorized", ("input", Context("Denied")));
+        await Error(server, "browse_folders", "not authorized");
+        await Error(server, "launch", "not authorized", ("draftId", Guid.NewGuid()), ("name", "Denied"), ("repositories", Array.Empty<object>()));
         Assert.Single((await Call(server, "model_get")).GetProperty("boundedContexts").EnumerateArray());
     }
 
-    private static object Context(string name) => new { name, purpose = "Describe the boundary.", reviewStatus = "Draft" };
-    private static object Concept(string name, string? kind) => new { name, definition = "Describe the definition.", kind, reviewStatus = "Draft" };
-    private static object Field(string name, bool required) => new { name, dataType = "datetime", required };
+    private static object Context(string name) => new { name, purpose = "Describe the boundary.", reviewStatus = "Draft", expectedVersion = 0 };
+    private static object Concept(string name, string? kind) => new { name, definition = "Describe the definition.", kind, reviewStatus = "Draft", expectedVersion = 0 };
+    private static object Field(string name, bool required) => new { name, dataType = "datetime", required, expectedVersion = 0 };
     private static object Link(string role, string targetId, string kind) => new { role, targetId, kind };
     private static string Id(JsonElement value) => value.GetProperty("id").GetString()!;
 

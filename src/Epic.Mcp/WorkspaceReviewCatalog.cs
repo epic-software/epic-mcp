@@ -17,7 +17,7 @@ public interface IWorkspaceReviewCatalog
 public interface IWorkspaceFlagReview
 {
     /// <summary>Accepts or dismisses a raised Flag and persists the result.</summary>
-    ValueTask DecideAsync(string id, bool accept, CancellationToken cancellationToken);
+    ValueTask<string?> DecideAsync(string id, bool accept, string actor, DateTimeOffset now, CancellationToken cancellationToken);
 }
 
 /// <summary>Projects the retained Flag, pull request scope and optional accepted Finding.</summary>
@@ -33,9 +33,11 @@ public sealed record WorkspaceFinding(string Id, string DisplayId, string Reposi
 /// <summary>Identifies who raised the source Flag and when.</summary>
 public sealed record WorkspaceFlagAttribution(string Name, DateTimeOffset RaisedAt, string FlagDisplayId);
 
-/// <summary>Provides a scoped revision summary without loading the report bytes.</summary>
+/// <summary>Provides scoped review evidence without sending the full report to the client.</summary>
 public sealed record WorkspaceFindingRevision(string Id, string Title, string Description, string Severity,
-    WorkspaceChainStep[]? ChainOfEvents = null, WorkspaceCodeExcerpt[]? CodeExcerpts = null, string? ClaimAssessment = null, string? ReproductionPlan = null, string? ReporterName = null, string? PrimaryCodeExcerptId = null);
+    WorkspaceChainStep[]? ChainOfEvents = null, WorkspaceCodeExcerpt[]? CodeExcerpts = null, string? ClaimAssessment = null,
+    string? ReproductionPlan = null, string? ReporterName = null, string? PrimaryCodeExcerptId = null,
+    int? ReproductionRunCount = null, string? ClaimRationale = null, string? Likelihood = null);
 
 /// <summary>Connects an explanation to supporting evidence when supplied.</summary>
 public sealed record WorkspaceChainStep(string Description, string? CodeExcerptId);
@@ -49,7 +51,7 @@ public sealed record WorkspaceLineRange(int StartLine, int EndLine);
 
 /// <summary>Connects a workspace checkout to its repository-scoped review records.</summary>
 public sealed record WorkspaceReviewRepository(string WorkspaceName, string RepositoryName, string? ShortName, string? CheckoutPath,
-    WorkspaceReviewPullRequest[] PullRequests);
+    string RepositoryId, WorkspaceReviewPullRequest[] PullRequests);
 
 /// <summary>Shows provider context and the Findings attached to one pull request.</summary>
 public sealed record WorkspaceReviewPullRequest(long? Number, string? ExternalReference, string? Title,

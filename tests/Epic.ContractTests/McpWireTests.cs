@@ -96,8 +96,8 @@ public sealed class McpWireTests
                 break;
             case "findings_get":
             case "findings_query":
-                var finding = await fixture.Services.GetRequiredService<Epic.Application.Findings.FindingService>()
-                    .RegisterAsync(new("operation-29", "Title 31", "Description 43", "owner-17", "repo-19", "revision-23", 1, "major", ""), CancellationToken.None);
+                var finding = await fixture.Services.GetRequiredService<Epic.Labs.Findings.FindingService>()
+                    .RegisterAsync(new("operation-29", "Title 31", "Description 43", "owner-17", "repo-19", "revision-23", 1, "major", "", FixtureIds.Repository), CancellationToken.None);
                 arguments[tool == "findings_get" ? "id" : "text"] = tool == "findings_get" ? finding.Id : "Title 31";
                 expected = JsonSerializer.Serialize(new { id = finding.Id, operationKey = "operation-29", title = "Title 31", description = "Description 43", registeredAt = finding.RegisteredAt }, ModuleContract.Json);
                 if (tool == "findings_query")
@@ -105,7 +105,7 @@ public sealed class McpWireTests
                 else
                 {
                     var projection = System.Text.Json.Nodes.JsonNode.Parse(expected)!.AsObject();
-                    var detail = await fixture.Services.GetRequiredService<Epic.Application.Findings.FindingService>()
+                    var detail = await fixture.Services.GetRequiredService<Epic.Labs.Findings.FindingService>()
                         .GetAsync(finding.Id, CancellationToken.None);
                     var options = new JsonSerializerOptions(ModuleContract.Json)
                     {
@@ -170,8 +170,8 @@ public sealed class McpWireTests
     public async Task CallToolAsync_RegistrationRejectsLegacyAndConflictingRequests()
     {
         await using var fixture = await WireFixture.StartAsync(new Epic.Labs.Findings.FindingsModule());
-        var request = new Epic.Application.Findings.RegisterFinding("operation-29", "Title 31", "Description 43",
-            "owner-17", "repo-19", "revision-23", 1, "major", "");
+        var request = new Epic.Labs.Findings.RegisterFinding("operation-29", "Title 31", "Description 43",
+            "owner-17", "repo-19", "revision-23", 1, "major", "", FixtureIds.Repository);
         var legacy = await fixture.Client.CallToolAsync("findings_register", new Dictionary<string, object?>
         {
             ["request"] = new { operationKey = request.OperationKey, title = request.Title, description = request.ShortDescription }
@@ -227,7 +227,11 @@ internal sealed class WireFixture : IAsyncDisposable
         var mcp = builder.Services.AddMcpServer().WithStreamServerTransport(input.Reader.AsStream(), output.Writer.AsStream());
         var storage = new TemporaryDirectory();
         if (module is Epic.Labs.Findings.FindingsModule)
-            Epic.Labs.Findings.FindingsModule.ConfigureServices(builder.Services, Path.Combine(storage.Path, "findings.db"));
+        {
+            var path = Path.Combine(storage.Path, "findings.db");
+            await Epic.Infra.Sql.EpicDatabaseMigrator.ApplyAsync(path);
+            Epic.Labs.Findings.FindingsModule.ConfigureServices(builder.Services, path);
+        }
         else
             module.ConfigureServices(builder.Services);
         module.ConfigureMcp(mcp);

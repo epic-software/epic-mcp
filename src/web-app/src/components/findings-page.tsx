@@ -223,7 +223,7 @@ export function FindingsPage({
     <div className="mx-auto w-full min-w-0 max-w-[1600px] space-y-6 px-4 py-6 sm:px-8 lg:px-12">
       <div className="flex flex-wrap items-start justify-between gap-4">
         <div className="space-y-2">
-          <h1 className="flex items-center gap-3 text-2xl font-semibold tracking-tight">
+          <h1 className="flex items-center gap-3 text-3xl leading-tight font-semibold tracking-tight">
             {collectionLabel}
             <Badge variant="secondary" className="rounded-md font-normal">
               {rows.length}
@@ -473,10 +473,7 @@ export function FindingsPage({
                     <TableRow className="hover:bg-transparent">
                       <TableCell
                         colSpan={totalColumns}
-                        className={cn(
-                          "border-y px-0 py-0",
-                          severityClasses[group.tone],
-                        )}
+                        className="border-y bg-muted/40 px-0 py-0"
                       >
                         <Button
                           variant="ghost"
@@ -494,7 +491,7 @@ export function FindingsPage({
                           <span>{group.label}</span>
                           <Badge
                             variant="outline"
-                            className="rounded-sm border-current/15 px-1.5 py-0 text-[10px] text-current"
+                            className={cn("rounded-sm px-1.5 py-0 font-mono text-[10px]", severityClasses[group.tone])}
                           >
                             {group.rows.length}
                           </Badge>
@@ -538,7 +535,7 @@ export function FindingsPage({
                                 </Button>
                               )}
                             </div>
-                            {row.remark && (
+                            {row.remark && row.remark.publicationStatus !== "Not posted" && (
                               <PublicationBadge
                                 status={row.remark.publicationStatus}
                               />

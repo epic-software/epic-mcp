@@ -1,10 +1,17 @@
 import type { BoundedContext, BoundedContextInput, Concept, ConceptInput, ConceptRelationship, ConceptRelationshipInput, ConceptField, ConceptFieldInput, DomainModel } from "@/domain/model"
 
+export interface WorkspaceIdentity {
+  id: string
+  code: string
+  name: string
+}
+
 export interface WorkspaceReviewRepository {
   workspaceName: string
   repositoryName: string
   shortName: string | null
   checkoutPath: string | null
+  repositoryId: string
   pullRequests: {
     number: number | null
     externalReference: string | null
@@ -56,7 +63,10 @@ export interface PersistedFindingRevision {
   reporterName: string | null
   primaryCodeExcerptId?: string | null
   claimAssessment: string | null
+  claimRationale?: string | null
+  likelihood?: string | null
   reproductionPlan: string | null
+  reproductionRunCount?: number | null
 }
 
 export interface WorkspaceGateway {

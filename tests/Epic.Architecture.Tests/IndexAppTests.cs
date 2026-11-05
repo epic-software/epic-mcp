@@ -1,4 +1,3 @@
-using System.Security.Cryptography;
 using System.Text;
 using System.Text.Json;
 using Microsoft.Data.Sqlite;
@@ -17,9 +16,9 @@ public sealed class IndexAppTests
         """{"extensions":{"io.modelcontextprotocol/ui":{"mimeTypes":["text/html;profile=mcp-app"]}}}""")!;
 
     [Fact]
-    public async Task PublishedIndex_UploadsExactBytesAndRecoversInterruptedWrites()
+    public async Task PublishedIndex_UploadsExactBytesAndRollsBackFailedPayloadWrites()
     {
-        var (database, root, environment) = Paths();
+        var (database, environment) = Paths();
         var bytes = Encoding.UTF8.GetBytes("\uFEFF# Test quality\r\nSelected passage.\r\n");
         var encoded = Convert.ToBase64String(bytes);
         string folderId;
@@ -29,7 +28,7 @@ public sealed class IndexAppTests
         await using (var server = await ServerProcess.StartAsync("findings,index,workspace", extra: environment, capabilities: Apps))
         {
             await SqlAsync(database, """
-                INSERT INTO epic_workspaces (id, organization_id, code, name) VALUES
+                INSERT INTO Workspaces (WorkspaceId, OrganizationId, Code, Name) VALUES
                 ('10000000-0000-0000-0000-000000000001', '20000000-0000-0000-0000-000000000001', 'team', 'Team'),
                 ('10000000-0000-0000-0000-000000000002', '20000000-0000-0000-0000-000000000002', 'team', 'Other Team');
                 """);
@@ -44,10 +43,8 @@ public sealed class IndexAppTests
             var catalog = await Call(server, "catalog");
             Assert.Equal(2, catalog.GetProperty("workspaces").GetArrayLength());
             await Call(server, "create", ("workspaceId", WorkspaceId), ("shortKey", "research"), ("title", "Research"), ("description", ""));
-            await Error(server, "create", "already reserved", ("workspaceId", OtherWorkspaceId), ("shortKey", "research"),
+            await Call(server, "create", ("workspaceId", OtherWorkspaceId), ("shortKey", "research"),
                 ("title", "Research"), ("description", ""));
-            await Error(server, "folder_create", "240 characters", ("workspaceId", WorkspaceId), ("shortKey", "research"),
-                ("name", new string('a', 200)));
             var folder = await Call(server, "folder_create", ("workspaceId", WorkspaceId), ("shortKey", "research"), ("name", "Reports"));
             folderId = folder.GetProperty("id").GetString()!;
 
@@ -62,9 +59,7 @@ public sealed class IndexAppTests
             savedId = result.GetProperty("id").GetString()!;
             Assert.Matches("^[0123456789abcdefghjkmnpqrstvwxyz]{8}$", savedId);
             Assert.Equal(bytes.Length, result.GetProperty("size").GetInt64());
-            var destination = Path.Combine(root, "team", "index", "research", "uploads", "Reports");
-            var savedPath = Path.Combine(destination, savedId + ".md");
-            Assert.Equal(bytes, await File.ReadAllBytesAsync(savedPath));
+            Assert.Equal(Convert.ToHexString(bytes), await ScalarAsync(database, "SELECT hex(MarkdownBytes) FROM IndexDocumentPayloads"));
             var readArgs = new (string, object?)[] { ("workspaceId", WorkspaceId), ("shortKey", "research"), ("documentId", savedId) };
             var summaryTool = Assert.Single(tools, item => item.Name == "index_document_summary_save");
             Assert.Null(summaryTool.ProtocolTool.Meta?["ui"]);
@@ -72,7 +67,9 @@ public sealed class IndexAppTests
             var firstRequest = await Call(server, "document_summary_request", requestArgs);
             var request = await Call(server, "document_summary_request", requestArgs);
             summaryRequestId = request.GetProperty("requestId").GetString()!;
-            Assert.Equal(savedPath, request.GetProperty("path").GetString());
+            Assert.False(request.TryGetProperty("path", out _));
+            var summarySource = await Call(server, "document_summary_read", ("requestId", summaryRequestId));
+            Assert.Equal("# Test quality\r\nSelected passage.\r\n", summarySource.GetProperty("markdown").GetString());
             Assert.False(request.TryGetProperty("markdown", out _));
             Assert.False((await Call(server, "document_summary_status", ("requestId", summaryRequestId))).GetProperty("completed").GetBoolean());
             await Error(server, "document_summary_save", "superseded",
@@ -87,66 +84,49 @@ public sealed class IndexAppTests
             Assert.Equal(summary.GetProperty("description").GetString(), replay.GetProperty("description").GetString());
             await Error(server, "document_summary_request", "unavailable in this index",
                 ("workspaceId", OtherWorkspaceId), ("shortKey", "research"), ("documentId", savedId), ("suggestTitle", false));
-            Assert.Equal(bytes, await File.ReadAllBytesAsync(savedPath));
             var opened = await Call(server, "document_read", readArgs);
             Assert.Equal("# Test quality\r\nSelected passage.\r\n", opened.GetProperty("markdown").GetString());
             await Error(server, "document_read", "unavailable in this index",
                 ("workspaceId", OtherWorkspaceId), ("shortKey", "research"), ("documentId", savedId));
-            var changed = (byte[])bytes.Clone();
-            changed[^3] = (byte)'!';
-            await File.WriteAllBytesAsync(savedPath, changed);
-            await Error(server, "document_read", "no longer matches", readArgs);
-            await File.WriteAllBytesAsync(savedPath, bytes);
-
-            var digest = Convert.ToHexString(SHA256.HashData(bytes));
-            await File.WriteAllBytesAsync(Path.Combine(destination, "00000001.tmp"), bytes);
-            await File.WriteAllBytesAsync(Path.Combine(destination, "00000002.md"), bytes);
-            await File.WriteAllBytesAsync(Path.Combine(destination, "00000003.tmp"), [0xff]);
-            await SqlAsync(database, $"""
-                INSERT INTO index_documents (workspace_id, index_key, folder_id, id, original_file_name,
-                    file_name_key, title, description, size, digest)
-                VALUES
-                ('{WorkspaceId}', 'research', '{folderId}', '00000001', 'Staged.md', 'STAGED.MD', 'Staged', '', {bytes.Length}, '{digest}'),
-                ('{WorkspaceId}', 'research', '{folderId}', '00000002', 'Moved.md', 'MOVED.MD', 'Moved', '', {bytes.Length}, '{digest}'),
-                ('{WorkspaceId}', 'research', '{folderId}', '00000003', 'Partial.md', 'PARTIAL.MD', 'Partial', '', {bytes.Length}, '{digest}'),
-                ('{WorkspaceId}', 'research', '{folderId}', '00000004', 'Reserved.md', 'RESERVED.MD', 'Reserved', '', {bytes.Length}, '{digest}');
-                """);
-            Assert.Single((await Call(server, "catalog")).GetProperty("documents").EnumerateArray());
-            await Error(server, "document_read", "unavailable in this index",
-                ("workspaceId", WorkspaceId), ("shortKey", "research"), ("documentId", "00000001"));
+            await SqlAsync(database, "CREATE TRIGGER FailUpload BEFORE INSERT ON IndexDocumentPayloads BEGIN SELECT RAISE(ABORT, 'test rollback'); END;");
+            var failed = await Invoke(server, "upload", UploadArguments(folderId, "Rollback.md", encoded));
+            Assert.True(failed.IsError);
+            Assert.Equal(1L, await ScalarAsync(database, "SELECT count(*) FROM IndexDocuments"));
+            await SqlAsync(database, "DROP TRIGGER FailUpload;");
         }
 
         environment["MCP_ALLOWED_ACTIONS"] = "index.read";
         await using var restarted = await ServerProcess.StartAsync("findings,index,workspace", extra: environment, capabilities: Apps);
         var documents = (await Call(restarted, "catalog")).GetProperty("documents").EnumerateArray().ToArray();
-        Assert.Equal(3, documents.Length);
-        var recovered = await Call(restarted, "document_read",
-            ("workspaceId", WorkspaceId), ("shortKey", "research"), ("documentId", "00000001"));
-        Assert.Contains("Selected passage.", recovered.GetProperty("markdown").GetString());
+        Assert.Single(documents);
         var savedDocument = Assert.Single(documents, document => document.GetProperty("id").GetString() == savedId);
         Assert.Equal("First sentence. Second sentence. Third sentence.", savedDocument.GetProperty("description").GetString());
         Assert.True((await Call(restarted, "document_summary_status", ("requestId", summaryRequestId))).GetProperty("completed").GetBoolean());
         await Error(restarted, "document_summary_save", "not authorized",
             ("requestId", summaryRequestId), ("sentences", new[] { "Read only." }));
-        var folderPath = Path.Combine(root, "team", "index", "research", "uploads", "Reports");
-        Assert.Equal(bytes, await File.ReadAllBytesAsync(Path.Combine(folderPath, "00000001.md")));
-        Assert.Equal(bytes, await File.ReadAllBytesAsync(Path.Combine(folderPath, "00000002.md")));
-        Assert.Empty(Directory.GetFiles(folderPath, "*.tmp"));
         await Error(restarted, "upload", "not authorized", UploadArguments(folderId, "Read only.md", encoded));
     }
 
-    private static (string Database, string Root, Dictionary<string, string?> Environment) Paths()
+    private static (string Database, Dictionary<string, string?> Environment) Paths()
     {
         var directory = Path.Combine(ServerProcess.Repository, "artifacts", "tests", "index-" + Guid.NewGuid().ToString("N"));
         Directory.CreateDirectory(directory);
         var database = Path.Combine(directory, "epic.db");
-        var root = Path.Combine(directory, "uploads");
-        return (database, root, new() { ["EPIC_DATABASE"] = database, ["EPIC_INDEX_UPLOAD_ROOT"] = root });
+        return (database, new() { ["EPIC_DATABASE"] = database });
     }
 
     private static (string, object?)[] UploadArguments(string folderId, string file, string encoded) =>
         [("workspaceId", WorkspaceId), ("shortKey", "research"), ("folderId", folderId), ("fileName", file),
             ("contentBase64", encoded), ("title", null), ("description", null)];
+
+    private static async Task<object?> ScalarAsync(string path, string sql)
+    {
+        await using var db = new SqliteConnection(new SqliteConnectionStringBuilder { DataSource = path, Pooling = false }.ToString());
+        await db.OpenAsync();
+        using var command = db.CreateCommand();
+        command.CommandText = sql;
+        return await command.ExecuteScalarAsync();
+    }
 
     private static async Task SqlAsync(string path, string sql)
     {

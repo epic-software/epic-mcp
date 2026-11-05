@@ -34,6 +34,18 @@ export function primaryCodeExcerpt(content: ConcernContentRevisionViewModel) {
   return excerpts?.find(excerpt => excerpt.id === content.primaryCodeExcerptId) ?? excerpts?.[0]
 }
 
+export function chainEvidence(content: ConcernContentRevisionViewModel) {
+  const excerpts = content.codeExcerpts ?? []
+  const steps = (content.chainOfEvents ?? []).map(event => ({
+    ...event,
+    excerpt: event.codeExcerptId == null
+      ? undefined
+      : excerpts.find(excerpt => excerpt.id === event.codeExcerptId),
+  }))
+  const linked = new Set(steps.map(step => step.excerpt))
+  return { steps, unlinkedExcerpts: excerpts.filter(excerpt => !linked.has(excerpt)) }
+}
+
 export const findingHref = (id: string) =>
   `#review/findings/${encodeURIComponent(id)}`
 export const collectionHref = (collection: ReviewCollection) =>

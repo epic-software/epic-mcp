@@ -71,12 +71,20 @@ internal sealed class IndexTools(IndexStore store, ICapabilityAuthorization auth
     /// <summary>Names the app operation that reserves a document summary.</summary>
     internal const string RequestSummaryName = "index_document_summary_request";
 
+    /// <summary>Names the conversation operation that reads a reserved summary source.</summary>
+    internal const string ReadSummaryName = "index_document_summary_read";
+
+    /// <summary>Reads only the document bound to the request and requires Index read access.</summary>
+    [McpServerTool(Name = ReadSummaryName, ReadOnly = true, Destructive = false)]
+    [Description("Reads the stored Markdown selected for an Epic Index summary. Use the request ID from the Index conversation message.")]
+    public CallToolResult ReadSummary(Guid requestId) => Run("index.read", () => new { markdown = store.ReadSummary(requestId) });
+
     /// <summary>Names the app operation that observes a saved summary.</summary>
     internal const string SummaryStatusName = "index_document_summary_status";
 
     /// <summary>Prepares a document reference for handoff to the conversation.</summary>
     [McpServerTool(Name = RequestSummaryName, ReadOnly = false, Destructive = false)]
-    [Description("Reserves an Index summary request and returns the local Markdown file path.")]
+    [Description("Reserves an Index summary request for a stored Markdown document.")]
     [McpAppUi(ResourceUri = WorkspaceUri, Visibility = [McpUiToolVisibility.App])]
     public CallToolResult RequestSummary(Guid workspaceId, string shortKey, string documentId, bool suggestTitle) =>
         Run("index.write", () =>
@@ -109,7 +117,7 @@ internal sealed class IndexTools(IndexStore store, ICapabilityAuthorization auth
         }
         catch (UnauthorizedAccessException)
         {
-            return Error("Index access is not authorized or the upload directory is inaccessible.");
+            return Error("Index access is not authorized.");
         }
         catch (Exception error) when (error is ArgumentException or FormatException or InvalidOperationException)
         {

@@ -1,4 +1,5 @@
 import type { ReactNode } from "react"
+import type { WorkspaceIdentity } from "../lib/workspace-gateway.ts"
 
 export interface NavigationItem {
   id: string
@@ -26,7 +27,7 @@ export interface ShellViewModel {
 export interface PageViewModel {
   id: string
   title: string
-  breadcrumbs: { title: string; href?: string; onSelect?: () => void }[]
+  breadcrumbs: { title: string; href?: string; onSelect?: () => void; showOnMobile?: boolean }[]
 }
 
 export interface AppShellProps {
@@ -34,4 +35,13 @@ export interface AppShellProps {
   viewModel: ShellViewModel
   page: PageViewModel
   children?: ReactNode
+}
+
+export function workspaceShell(shell: ShellViewModel, workspace?: WorkspaceIdentity): ShellViewModel {
+  if (!workspace) return shell
+  return {
+    ...shell,
+    brand: { ...shell.brand, name: workspace.code, description: workspace.name },
+    groups: shell.groups.map(group => group.title === "Workspace" ? { ...group, title: workspace.code } : group),
+  }
 }

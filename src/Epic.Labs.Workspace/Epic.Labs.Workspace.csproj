@@ -7,8 +7,9 @@
   </PropertyGroup>
   <ItemGroup>
     <ProjectReference Include="../Epic.Mcp/Epic.Mcp.csproj" />
-    <PackageReference Include="ModelContextProtocol" Version="2.3.0" />
-    <PackageReference Include="ModelContextProtocol.Extensions.Apps" Version="2.3.0" />
+    <PackageReference Include="ModelContextProtocol" />
+    <PackageReference Include="Microsoft.EntityFrameworkCore.Sqlite" />
+    <PackageReference Include="ModelContextProtocol.Extensions.Apps" />
     <ProjectReference Include="../Epic.Infra.Sql/Epic.Infra.Sql.csproj" />
     <None Update="module.json" CopyToOutputDirectory="PreserveNewest" CopyToPublishDirectory="PreserveNewest" />
     <EmbeddedResource Include="$(WorkspaceUiDir)/dist-mcp/workspace.html" LogicalName="workspace.html" />

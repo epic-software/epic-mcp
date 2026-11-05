@@ -1,6 +1,6 @@
 using System.ComponentModel;
 using System.Text.Json;
-using Epic.Application.Findings;
+using Epic.Labs.Findings;
 using Epic.Mcp;
 using ModelContextProtocol.Server;
 
@@ -26,7 +26,7 @@ public sealed class FindingTools
         ICapabilityAuthorization authorization, CancellationToken cancellationToken)
     {
         authorization.Demand("findings.register");
-        return service.RegisterAsync(request, cancellationToken);
+        return FindingProtocol.Execute(() => service.RegisterAsync(request, cancellationToken));
     }
     /// <summary>
     /// Authorizes retrieval of one durable Finding.
@@ -41,7 +41,7 @@ public sealed class FindingTools
     public static ValueTask<Finding?> GetAsync(string id, FindingService service, ICapabilityAuthorization authorization, CancellationToken cancellationToken)
     {
         authorization.Demand("findings.read");
-        return service.GetAsync(id, cancellationToken);
+        return FindingProtocol.Execute(() => service.GetAsync(id, cancellationToken));
     }
     /// <summary>
     /// Authorizes the bounded recent Finding query.
@@ -57,7 +57,7 @@ public sealed class FindingTools
         CancellationToken cancellationToken, string? text = null)
     {
         authorization.Demand("findings.query");
-        return service.QueryAsync(text, cancellationToken);
+        return FindingProtocol.Execute(() => service.QueryAsync(text, cancellationToken));
     }
     /// <summary>
     /// Authorizes and serializes a recent Finding view.
@@ -71,7 +71,7 @@ public sealed class FindingTools
     public static async ValueTask<string> RecentAsync(FindingService service, ICapabilityAuthorization authorization, CancellationToken cancellationToken)
     {
         authorization.Demand("findings.query");
-        return JsonSerializer.Serialize(await service.QueryAsync(null, cancellationToken), ModuleContract.Json);
+        return JsonSerializer.Serialize(await FindingProtocol.Execute(() => service.QueryAsync(null, cancellationToken)), ModuleContract.Json);
     }
 }
 
@@ -88,12 +88,12 @@ internal sealed class FindingActions(FindingService service, ICapabilityAuthoriz
     public async ValueTask<object?> InvokeAsync(string action, JsonElement input, CancellationToken cancellationToken)
     {
         authorization.Demand(action);
-        return action switch
+        return await FindingProtocol.Execute<object?>(async () => action switch
         {
             "findings.register" => await service.RegisterAsync(input.Deserialize<RegisterFinding>(ModuleContract.Json)!, cancellationToken),
             "findings.read" => await service.GetAsync(input.GetProperty("id").GetString()!, cancellationToken),
             "findings.query" => await service.QueryAsync(input.TryGetProperty("text", out var text) ? text.GetString() : null, cancellationToken),
             _ => throw new ArgumentException("Unknown action.")
-        };
+        });
     }
 }

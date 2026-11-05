@@ -3,6 +3,7 @@ import { test } from "node:test"
 
 import { reviewFindings } from "./review-fixtures.ts"
 import {
+  chainEvidence,
   collectionHref,
   filterReviewRows,
   findingDetail,
@@ -225,4 +226,29 @@ test("the designated code excerpt wins over the first excerpt", () => {
   const first = content.codeExcerpts![0]
   const primary = { ...first, id: "primary", highlightedLineLabel: "12-14" }
   assert.equal(primaryCodeExcerpt({ ...content, codeExcerpts: [first, primary], primaryCodeExcerptId: "primary" }), primary)
+})
+
+test("chain evidence displays authored links inline and keeps unassigned excerpts separate", () => {
+  const content = findingDetail(reviewFindings, "FND-001")!.content
+  const linked = content.codeExcerpts![0]
+  const unlinked = { ...linked, id: "unlinked" }
+  const anonymous = { ...linked, id: null }
+  const excerpts = [unlinked, linked, anonymous]
+  const chain = chainEvidence({
+    ...content,
+    codeExcerpts: excerpts,
+    chainOfEvents: [
+      { description: "First linked step", codeExcerptId: linked.id },
+      { description: "Second linked step", codeExcerptId: linked.id },
+      { description: "Unlinked step", codeExcerptId: null },
+      { description: "Missing excerpt", codeExcerptId: "missing" },
+    ],
+  })
+  assert.deepEqual(chain.steps.map(step => step.excerpt), [linked, linked, undefined, undefined])
+  assert.deepEqual(chain.unlinkedExcerpts, [unlinked, anonymous])
+  assert.deepEqual(chainEvidence({ ...content, codeExcerpts: excerpts, chainOfEvents: null }), {
+    steps: [],
+    unlinkedExcerpts: excerpts,
+  })
+  assert.deepEqual(chainEvidence({ ...content, codeExcerpts: null }).unlinkedExcerpts, [])
 })

@@ -33,18 +33,19 @@ export function AppShell({ viewModel, page, children, displayControl }: AppShell
       </a>
       <AppHeader viewModel={viewModel} activePage={activeSection} />
       {showDomainSidebar && <AppSidebar viewModel={viewModel} activePage={page.id} />}
-      <SidebarInset className="min-w-0" aria-label={page.title}>
+      <SidebarInset className="workspace-canvas min-w-0" aria-label={page.title}>
         <header className="sticky top-(--app-header-height) z-20 flex h-14 shrink-0 items-center gap-3 border-b bg-background px-4 sm:px-6">
           {showDomainSidebar && <><SidebarTrigger className="-ml-1" /><Separator orientation="vertical" className="h-4!" /></>}
           <Breadcrumb className={hasIndexTrail ? "min-w-0 flex-1 overflow-x-auto" : "min-w-0 flex-1"}>
             <BreadcrumbList className={hasIndexTrail ? "w-max flex-nowrap text-sm font-medium" : "flex-nowrap text-sm font-medium"}>
               {page.breadcrumbs.map((crumb, index) => {
                 const isLast = index === page.breadcrumbs.length - 1
+                const showSeparator = hasIndexTrail || page.breadcrumbs[index - 1]?.showOnMobile
 
                 return (
                   <Fragment key={`${index}-${crumb.title}`}>
-                    {index > 0 && <BreadcrumbSeparator className={hasIndexTrail ? "shrink-0" : "hidden sm:block"} />}
-                    <BreadcrumbItem className={isLast ? "min-w-0" : hasIndexTrail ? "shrink-0" : "hidden shrink-0 sm:inline-flex"}>
+                    {index > 0 && <BreadcrumbSeparator className={showSeparator ? "shrink-0" : "hidden sm:block"} />}
+                    <BreadcrumbItem className={isLast ? "min-w-0" : hasIndexTrail || crumb.showOnMobile ? "shrink-0" : "hidden shrink-0 sm:inline-flex"}>
                       {isLast ? (
                         <BreadcrumbPage className="truncate">{crumb.title}</BreadcrumbPage>
                       ) : crumb.onSelect ? (

@@ -82,7 +82,8 @@ export function useReviewFindings(gateway: WorkspaceGateway, enabled: boolean) {
             id: revision.id, repositoryKey, title: revision.title,
             shortDescription: revision.description, severity: { label, tone },
             reporter: revision.reporterName ? { name: revision.reporterName, role: "" } : null,
-            claimAssessment: revision.claimAssessment ? { text: revision.claimAssessment, likelihood: null } : null,
+            claimRationale: revision.claimRationale ?? null,
+            likelihood: revision.likelihood ?? null,
             primaryCodeExcerptId: revision.primaryCodeExcerptId,
             codeExcerpts: revision.codeExcerpts?.map((excerpt) => {
               const firstLine = Number(excerpt.lines?.match(/^\d+/)?.[0] ?? 1)
@@ -95,7 +96,7 @@ export function useReviewFindings(gateway: WorkspaceGateway, enabled: boolean) {
                   startLine === endLine ? String(startLine) : `${startLine}-${endLine}`).join(", ") }
             }) ?? null,
             chainOfEvents: revision.chainOfEvents, reproductionReport: null,
-            reproductionPlan: revision.reproductionPlan, citations: null,
+            reproductionPlan: revision.reproductionPlan, reproductionRunCount: revision.reproductionRunCount, citations: null,
           } as const
         }),
       ],

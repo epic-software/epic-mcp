@@ -1,6 +1,7 @@
+using Epic.Mcp;
+using Epic.Labs.Workspace.Definitions;
 using System.ComponentModel;
 using System.Text.Json;
-using Epic.Mcp;
 using ModelContextProtocol.Extensions.Apps;
 using ModelContextProtocol.Protocol;
 using ModelContextProtocol.Server;
@@ -9,7 +10,8 @@ namespace Epic.Labs.Workspace;
 
 /// <summary>Projects the Workspace application operations onto explicit MCP contracts.</summary>
 [McpServerToolType]
-internal sealed class WorkspaceTools(WorkspaceModelService service, ICapabilityAuthorization authorization)
+internal sealed class WorkspaceTools(DefinitionService service, WorkspaceRegistration registration,
+    ICapabilityAuthorization authorization)
 {
     /// <summary>Uses a stable URI so hosts can associate this View with its tools.</summary>
     internal const string Uri = "ui://epic/workspace/app.html";
@@ -17,6 +19,9 @@ internal sealed class WorkspaceTools(WorkspaceModelService service, ICapabilityA
     /// <summary>Gives composition the exact registered tool inventory.</summary>
     internal static IReadOnlyList<string> Names { get; } = [
         "workspace_open",
+        "create_workspace",
+        "workspace_browse_folders",
+        "workspace_launch",
         "workspace_model_get",
         "workspace_review_catalog",
         "workspace_findings_list",
@@ -32,16 +37,43 @@ internal sealed class WorkspaceTools(WorkspaceModelService service, ICapabilityA
         "workspace_relationship_save",
         "workspace_relationship_delete"];
 
-    /// <summary>Opens Epic Workspace and summarizes its current domain model.</summary>
+    /// <summary>Opens setup until the catalog has a workspace, then opens Epic Workspace.</summary>
     [McpServerTool(Name = "workspace_open", ReadOnly = true, Destructive = false, Title = "Open Epic Workspace")]
-    [Description("Opens Epic Workspace and summarizes its current domain model.")]
+    [Description("Opens Epic Workspace, or shows setup when no workspace has been registered yet.")]
     [McpAppUi(ResourceUri = Uri, Visibility = [McpUiToolVisibility.Model, McpUiToolVisibility.App])]
     [McpMeta("openai/ui", JsonValue = """{"entrypoints":[{"type":"thread"}]}""")]
     public CallToolResult Open(CancellationToken cancellationToken) => Run("workspace.read", () =>
     {
+        var entry = registration.Entry();
+        if (entry.FirstWorkspace) return Result(entry, "Open the Epic view to create your first workspace.");
+
         var model = service.Read(cancellationToken);
-        var counts = new { contextCount = model.BoundedContexts.Length, conceptCount = model.Concepts.Length, relationshipCount = model.Relationships.Length };
+        var counts = new { entry.Mode, entry.Workspace, contextCount = model.BoundedContexts.Length, conceptCount = model.Concepts.Length, relationshipCount = model.Relationships.Length };
         return Result(counts, $"Epic Workspace: {counts.contextCount} bounded contexts, {counts.conceptCount} concepts and {counts.relationshipCount} relationships.");
+    });
+
+    /// <summary>Opens a fresh draft when the user asks to create an Epic workspace.</summary>
+    [McpServerTool(Name = "create_workspace", ReadOnly = true, Destructive = false, Title = "Create Epic Workspace")]
+    [Description("Shows the setup screen when the user asks to create a new Epic workspace. The user names it, selects repository folders, and launches it from the view.")]
+    [McpAppUi(ResourceUri = Uri, Visibility = [McpUiToolVisibility.Model, McpUiToolVisibility.App])]
+    public CallToolResult CreateWorkspace() => Run("workspace.write", () =>
+        Result(registration.Entry(create: true), "Name the workspace and choose its repository folders in the Epic view."));
+
+    /// <summary>Provides folder navigation for the user's checkout selection.</summary>
+    [McpServerTool(Name = "workspace_browse_folders", ReadOnly = true, Destructive = false)]
+    [Description("Lists the immediate child folders of an absolute path on the Epic host for the setup folder picker.")]
+    [McpAppUi(ResourceUri = Uri, Visibility = [McpUiToolVisibility.App])]
+    public CallToolResult BrowseFolders(CancellationToken cancellationToken, string? path = null) => Run("workspace.write", () =>
+        Result(registration.BrowseFolders(path, cancellationToken)));
+
+    /// <summary>Registers the confirmed draft and its checkout folders as one operation.</summary>
+    [McpServerTool(Name = "workspace_launch", ReadOnly = false, Destructive = false, Idempotent = true)]
+    [Description("Registers the workspace and selected repository folders with their names and short keys.")]
+    [McpAppUi(ResourceUri = Uri, Visibility = [McpUiToolVisibility.App])]
+    public CallToolResult LaunchWorkspace(Guid draftId, string name, WorkspaceRepositoryInput[] repositories, CancellationToken cancellationToken) => Run("workspace.write", () =>
+    {
+        var workspace = registration.Launch(draftId, name, repositories, cancellationToken);
+        return Result(new { workspace.Id, workspace.Code, workspace.Name });
     });
 
     /// <summary>Loads the current domain model.</summary>
@@ -93,8 +125,8 @@ internal sealed class WorkspaceTools(WorkspaceModelService service, ICapabilityA
         authorization.Demand("workspace.write");
         authorization.Demand("findings.register");
         var review = reviews.SingleOrDefault() ?? throw new InvalidOperationException("The Findings module is unavailable.");
-        await review.DecideAsync(id, accept, cancellationToken);
-        return Result(new { saved = true });
+        var findingId = await review.DecideAsync(id, accept, Environment.UserName, DateTimeOffset.UtcNow, cancellationToken);
+        return Result(new { saved = true, findingId });
     }
 
     /// <summary>Creates a bounded context.</summary>
@@ -196,15 +228,17 @@ internal sealed class WorkspaceTools(WorkspaceModelService service, ICapabilityA
             authorization.Demand(action);
             return operation();
         }
-        catch (WorkspaceModelException error)
+        catch (Exception error) when (error is DefinitionEditException or WorkspaceSetupException)
         {
-            return new CallToolResult { IsError = true, Content = [new TextContentBlock { Text = error.Message }] };
+            return Error(error.Message);
         }
         catch (UnauthorizedAccessException)
         {
-            return new CallToolResult { IsError = true, Content = [new TextContentBlock { Text = "Workspace access is not authorized." }] };
+            return Error("Workspace access is not authorized.");
         }
     }
+
+    private static CallToolResult Error(string message) => new() { IsError = true, Content = [new TextContentBlock { Text = message }] };
 
     private static CallToolResult Result<T>(T value, string? summary = null) => new()
     {

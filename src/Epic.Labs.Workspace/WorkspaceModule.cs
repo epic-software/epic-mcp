@@ -1,3 +1,5 @@
+using Epic.Labs.Workspace.Definitions;
+using Epic.Labs.Workspace.Persistence;
 using Epic.Infra.Sql;
 using Epic.Mcp;
 using Microsoft.Extensions.DependencyInjection;
@@ -22,9 +24,10 @@ public sealed class WorkspaceModule : IMcpModule
     public void ConfigureServices(IServiceCollection services)
     {
         var path = EpicDatabase.ResolvePath();
-        services.AddDbContextFactory<WorkspaceDbContext>(options => EpicDatabase.Configure(options, path));
+        services.AddWorkspacePersistence(path);
         services.AddSingleton(new WorkspaceDatabasePath(path));
-        services.AddSingleton<WorkspaceModelService>();
+        services.AddSingleton<DefinitionService>();
+        services.AddSingleton<WorkspaceRegistration>();
     }
 
     /// <inheritdoc/>
@@ -36,7 +39,7 @@ public sealed class WorkspaceModule : IMcpModule
     {
         try
         {
-            await EpicDatabaseMigrator.ApplyAsync(services.GetRequiredService<WorkspaceDatabasePath>().Value, cancellationToken);
+            await EpicDatabaseMigrator.VerifyAsync(services.GetRequiredService<WorkspaceDatabasePath>().Value, cancellationToken);
         }
         catch (EpicDatabaseSchemaException error)
         {

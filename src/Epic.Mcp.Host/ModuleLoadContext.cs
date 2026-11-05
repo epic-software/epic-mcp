@@ -2,6 +2,9 @@ using System.Reflection;
 using System.Runtime.Loader;
 using Epic.Mcp;
 using Microsoft.Extensions.DependencyInjection;
+using Microsoft.Extensions.Logging;
+using Microsoft.Extensions.Options;
+using ModelContextProtocol.Extensions.Apps;
 using ModelContextProtocol.Server;
 
 namespace Epic.Mcp.Host;
@@ -10,7 +13,7 @@ namespace Epic.Mcp.Host;
 /// Shares boundary identities and resolves private managed and native dependencies per selected module.
 /// </summary>
 /// <remarks>
-/// Non-collectible and not a security boundary. Exactly the contract, SDK, SDK core and DI-abstraction boundary assemblies are unified with Default. Other framework dependencies use normal runtime fallback.
+/// Shares SDK and hosting contracts with Default so modules can contribute tool metadata, options, and diagnostics to the same host.
 /// </remarks>
 public sealed class ModuleLoadContext : AssemblyLoadContext
 {
@@ -20,7 +23,10 @@ public sealed class ModuleLoadContext : AssemblyLoadContext
         typeof(IMcpModule).Assembly,
         typeof(IMcpServerBuilder).Assembly,
         typeof(McpServer).Assembly,
-        typeof(IServiceCollection).Assembly
+        typeof(McpAppUiAttribute).Assembly,
+        typeof(IServiceCollection).Assembly,
+        typeof(IConfigureOptions<>).Assembly,
+        typeof(ILogger).Assembly
     }.Distinct().ToDictionary(assembly => assembly.GetName().Name!, StringComparer.Ordinal);
 
     /// <summary>

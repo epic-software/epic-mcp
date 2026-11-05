@@ -1,18 +1,18 @@
-import { useEffect, useState, useSyncExternalStore, type ReactNode } from "react"
+import { useEffect, useRef, useState, useSyncExternalStore, type ReactNode } from "react"
 
 import { RepositoryReviews } from "@/components/repository-reviews"
 import { AppShell } from "@/components/app-shell"
 import { ConceptDefinitionsProvider } from "@/components/concept-definitions"
 import { BoundedContextsPage, ContextDetailPage } from "@/components/model-pages"
 import { ConceptDetailPage } from "@/components/concept-detail-page"
-import { ReviewPage } from "@/components/review-page"
+import { FindingNavigation, ReviewPage } from "@/components/review-page"
 import { ProcessScenariosPage } from "@/components/process-scenarios-page"
 import { Button } from "@/components/ui/button"
 import reviewScenarios from "@/data/code-review-scenarios.json"
 import reviewWorkflow from "@/data/review-workflow.json"
 import shell from "@/data/shell.json"
 import { useReviewFindings } from "@/hooks/use-review-findings"
-import { emptyReviewFilters, findingDetail, parseReviewRoute, reviewRepositoryName, reviewRows } from "@/lib/finding-navigation"
+import { collectionHref, emptyReviewFilters, findingDetail, parseReviewRoute, reviewRepositoryName, reviewRows } from "@/lib/finding-navigation"
 import { useModel } from "@/hooks/use-model"
 import { conceptHref, contextHref } from "@/lib/model-navigation"
 import type {
@@ -21,7 +21,9 @@ import type {
   ShellViewModel,
 } from "@/viewmodels/app-shell"
 
-import type { WorkspaceGateway } from "@/lib/workspace-gateway"
+import type { ReviewCollection } from "@/viewmodels/findings"
+import { workspaceShell } from "@/viewmodels/app-shell"
+import type { WorkspaceGateway, WorkspaceIdentity } from "@/lib/workspace-gateway"
 
 const viewModel: ShellViewModel = shell
 const reviewProcessId = "raising-flags-findings"
@@ -63,9 +65,10 @@ function resolvePage(id: string): PageViewModel {
   return { id: "not-found", title: "Page not found", breadcrumbs: [{ title: "Page not found" }] }
 }
 
-export function App({ gateway, displayControl, renderIndexPage }: {
-  gateway: WorkspaceGateway; displayControl?: ReactNode; renderIndexPage: (onTrail: (trail: PageViewModel["breadcrumbs"]) => void, toolbar: HTMLDivElement | null) => ReactNode
+export function App({ gateway, workspace, displayControl, renderIndexPage }: {
+  gateway: WorkspaceGateway; workspace?: WorkspaceIdentity; displayControl?: ReactNode; renderIndexPage: (onTrail: (trail: PageViewModel["breadcrumbs"]) => void, toolbar: HTMLDivElement | null) => ReactNode
 }) {
+  const navigation = workspaceShell(viewModel, workspace)
   const pageId = useSyncExternalStore(subscribeToPage, getPageId)
   const [indexTrail, setIndexTrail] = useState<PageViewModel["breadcrumbs"]>([])
   const [indexToolbar, setIndexToolbar] = useState<HTMLDivElement | null>(null)
@@ -73,6 +76,16 @@ export function App({ gateway, displayControl, renderIndexPage }: {
   const review = useReviewFindings(gateway, isReviewPage)
   const [reviewFilters, setReviewFilters] = useState(emptyReviewFilters)
   const reviewRoute = parseReviewRoute(pageId)
+  const lastReviewCollection = useRef<ReviewCollection>("findings")
+  if (!isReviewPage) lastReviewCollection.current = "findings"
+  if (reviewRoute && !reviewRoute.findingId) lastReviewCollection.current = reviewRoute.collection
+  const findingId = reviewRoute?.findingId
+  const reviewCollection = findingId
+    ? review.model.archivedFindingIds.includes(findingId) ? "archive" : lastReviewCollection.current
+    : reviewRoute?.collection ?? "findings"
+  const detail = findingId ? findingDetail(review.model, findingId) : null
+  const findingIds = detail ? reviewRows(review.model, reviewCollection === "archive" ? "archive" : "findings")
+    .filter(row => row.kind === "Finding").map(row => row.id) : []
   const { model, error, retry, saveContext, saveConcept, createMember, saveRelationship, removeRelationship, saveField, removeField } = useModel(gateway)
   const isReviewScenariosPage = pageId === reviewProcessId || pageId === `${reviewProcessId}/scenarios`
   const isModelPage = pageId === "bounded-contexts" || pageId.startsWith("bounded-contexts/")
@@ -89,11 +102,20 @@ export function App({ gateway, displayControl, renderIndexPage }: {
   }
   const reviewProcess = resolvePage(reviewProcessId)
   if (isReviewPage) {
-    const detail = reviewRoute?.findingId ? findingDetail(review.model, reviewRoute.findingId) : null
-    const collectionTitle = reviewRoute?.collection === "flags" ? "Flags" : reviewRoute?.collection === "archive" ? "Archive" : "Findings"
+    const collectionTitle = reviewCollection === "flags" ? "Flags" : reviewCollection === "archive" ? "Archive" : "Findings"
     const repositoryName = detail?.finding.owner.repositoryName
-      ?? reviewRepositoryName(reviewRows(review.model, reviewRoute?.collection ?? "findings"), reviewFilters)
-    page = { id: "review", title: detail ? `${detail.finding.displayId ?? detail.finding.id}: ${detail.content.title}` : reviewRoute?.findingId ? "Finding not found" : reviewRoute ? collectionTitle : "Review page not found", breadcrumbs: [{ title: repositoryName, href: "#review" }, { title: collectionTitle, href: detail ? "#review" : undefined }, ...(detail ? [{ title: detail.finding.displayId ?? detail.finding.id }] : [])] }
+      ?? reviewRepositoryName(reviewRows(review.model, reviewCollection), reviewFilters)
+    const findingLabel = detail ? detail.finding.displayId ?? detail.finding.id : findingId
+    const currentCrumb = findingLabel ?? (reviewRoute ? null : "Review page not found")
+    page = {
+      id: "review",
+      title: detail ? `${findingLabel}: ${detail.content.title}` : findingId ? "Finding not found" : currentCrumb ?? collectionTitle,
+      breadcrumbs: [
+        { title: repositoryName, href: "#review" },
+        { title: collectionTitle, href: currentCrumb ? collectionHref(reviewCollection) : undefined, showOnMobile: Boolean(currentCrumb) },
+        ...(currentCrumb ? [{ title: currentCrumb }] : []),
+      ],
+    }
   }
   if (isReviewScenariosPage) {
     page = {
@@ -122,8 +144,8 @@ export function App({ gateway, displayControl, renderIndexPage }: {
   }
 
   useEffect(() => {
-    document.title = `${page.title} | ${viewModel.brand.name}`
-  }, [page.title])
+    document.title = `${page.title} | ${navigation.brand.name}`
+  }, [page.title, navigation.brand.name])
 
   useEffect(() => {
     window.scrollTo({ top: 0, left: 0 })
@@ -131,9 +153,10 @@ export function App({ gateway, displayControl, renderIndexPage }: {
 
   return (
     <ConceptDefinitionsProvider model={model} contextId={isReviewScenariosPage ? reviewScenarios.contextId : contextId} pageKey={pageId}>
-    <AppShell viewModel={viewModel} page={page} displayControl={<>
+    <AppShell viewModel={navigation} page={page} displayControl={<>
       {pageId === "index" && <div ref={setIndexToolbar} className="flex shrink-0 items-center gap-1 sm:gap-2" />}
       {displayControl}
+      {detail && <FindingNavigation id={detail.finding.id} findingIds={findingIds} />}
     </>}>
       {isModelPage && error ? <div role="alert" className="m-auto max-w-md space-y-4 rounded-xl border p-6"><h1 className="font-semibold">Unable to load the domain model</h1><p className="text-sm text-muted-foreground">{error}</p><Button variant="outline" onClick={retry}>Try again</Button></div>
         : isModelPage && !model ? <p role="status" className="p-4 text-sm text-muted-foreground">Loading domain model...</p>
@@ -145,7 +168,7 @@ export function App({ gateway, displayControl, renderIndexPage }: {
         : isReviewScenariosPage ? <ProcessScenariosPage title={reviewProcess.title} viewModel={reviewScenarios} />
         : pageId === "repositories" ? <RepositoryReviews gateway={gateway} />
         : pageId === "index" ? renderIndexPage(setIndexTrail, indexToolbar)
-        : isReviewPage ? <ReviewPage route={reviewRoute} model={review.model} loading={review.loading} loadError={review.loadError} filters={reviewFilters} setFilters={setReviewFilters} onDecideFlag={review.decideFlag} />
+        : isReviewPage ? <ReviewPage route={reviewRoute} detail={detail} collection={reviewCollection} model={review.model} loading={review.loading} loadError={review.loadError} filters={reviewFilters} setFilters={setReviewFilters} onDecideFlag={review.decideFlag} />
         : viewModel.primaryNavigation.some((item) => item.id === pageId) ? <div className="mx-auto flex w-full max-w-[1600px] flex-1 flex-col gap-6 px-4 py-8 sm:px-8"><h1 className="text-2xl font-semibold tracking-tight">{page.title}</h1><div className="flex min-h-56 flex-col items-center justify-center gap-2 rounded-xl border border-dashed bg-card px-6 text-center"><h2 className="text-sm font-medium">No {page.title.toLowerCase()} content yet</h2><p className="text-sm text-muted-foreground">This page is ready for content.</p></div></div>
         : null}
     </AppShell>

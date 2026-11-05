@@ -19,12 +19,12 @@ public static class WorkspaceSqlQuery
         await connection.OpenAsync(cancellationToken);
         await using var command = connection.CreateCommand();
         command.CommandText = """
-            SELECT w.id, w.code, w.name, a.repository_id, a.checkout_name, r.origin, a.checkout_path
-            FROM epic_workspaces w
-            LEFT JOIN epic_workspace_repositories a ON a.workspace_id = w.id
-            LEFT JOIN epic_repositories r ON r.id = a.repository_id
-            WHERE w.organization_id = $organization
-            ORDER BY w.code, a.checkout_name_key
+            SELECT w.WorkspaceId, w.code, w.name, a.RepositoryId, a.CheckoutName, r.origin, a.CheckoutPath
+            FROM Workspaces w
+            LEFT JOIN WorkspaceRepositories a ON a.WorkspaceId = w.WorkspaceId
+            LEFT JOIN Repositories r ON r.RepositoryId = a.RepositoryId
+            WHERE w.OrganizationId = $organization
+            ORDER BY w.code, a.CheckoutNameKey
             """;
         command.Parameters.AddWithValue("$organization", organizationId.ToString("D"));
         await using var reader = await command.ExecuteReaderAsync(cancellationToken);

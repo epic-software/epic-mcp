@@ -1,7 +1,26 @@
 import type { App } from "@modelcontextprotocol/ext-apps"
-import type { PersistedFinding, PersistedFlag, WorkspaceGateway, WorkspaceReviewRepository } from "./workspace-gateway.ts"
+import type { PersistedFinding, PersistedFlag, WorkspaceGateway, WorkspaceIdentity, WorkspaceReviewRepository } from "./workspace-gateway.ts"
 
-export function createMcpWorkspaceGateway(app: Pick<App, "callServerTool">): WorkspaceGateway {
+export type WorkspaceEntry = ({ mode: "workspace" } | { mode: "setup"; firstWorkspace: boolean; draftId: string }) & { workspace?: WorkspaceIdentity }
+
+export interface RepositoryFolderListing {
+  path: string
+  parent: string | null
+  folders: { name: string; path: string }[]
+}
+
+export interface WorkspaceRepositoryDraft {
+  path: string
+  name: string
+  shortKey: string
+}
+
+export interface WorkspaceSetupGateway {
+  browseFolders: (path?: string, signal?: AbortSignal) => Promise<RepositoryFolderListing>
+  launchWorkspace: (draftId: string, name: string, repositories: WorkspaceRepositoryDraft[]) => Promise<WorkspaceIdentity>
+}
+
+export function createMcpWorkspaceGateway(app: Pick<App, "callServerTool">): WorkspaceGateway & WorkspaceSetupGateway {
   async function call<T>(operation: string, args: Record<string, unknown>, signal?: AbortSignal): Promise<T> {
     const result = await app.callServerTool({ name: "workspace_" + operation, arguments: args }, { signal })
     if (result.isError) {
@@ -13,6 +32,8 @@ export function createMcpWorkspaceGateway(app: Pick<App, "callServerTool">): Wor
   }
 
   return {
+    browseFolders: (path, signal) => call("browse_folders", path === undefined ? {} : { path }, signal),
+    launchWorkspace: (draftId, name, repositories) => call("launch", { draftId, name, repositories }),
     async decideFlag(id, accept) { await call("flag_decide", { id, accept }) },
     readFindings: (signal) => call<{ findings: PersistedFinding[]; flags: PersistedFlag[] }>("findings_list", {}, signal),
     readReviewCatalog: async (signal) => (await call<{ repositories: WorkspaceReviewRepository[] }>("review_catalog", {}, signal)).repositories,

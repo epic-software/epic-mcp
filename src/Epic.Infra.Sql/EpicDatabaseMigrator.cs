@@ -38,8 +38,7 @@ public static class EpicDatabaseMigrator
         {
             if (applied.Length < migrations.Length)
                 await db.Database.MigrateAsync(deadline.Token);
-            else if (db.Database.HasPendingModelChanges())
-                throw new InvalidOperationException("The Epic database model has changes without an EF migration.");
+            await VerifyAsync(db, deadline.Token);
 
             await using var command = connection.CreateCommand();
             command.CommandText = "PRAGMA journal_mode;";
@@ -54,6 +53,40 @@ public static class EpicDatabaseMigrator
         {
             throw new TimeoutException("Epic database preparation timed out. Check for active writers or an abandoned EF migration lock.");
         }
+    }
+
+    /// <summary>Checks the deployed schema before a module begins serving.</summary>
+    public static async ValueTask VerifyAsync(string databasePath, CancellationToken cancellationToken = default)
+    {
+        if (!File.Exists(databasePath))
+            throw new EpicDatabaseSchemaException();
+        await using var db = EpicDbContextFactory.Create(databasePath, SqliteOpenMode.ReadWrite);
+        await db.Database.OpenConnectionAsync(cancellationToken);
+        await VerifyAsync(db, cancellationToken);
+    }
+
+    private static async ValueTask VerifyAsync(EpicDbContext db, CancellationToken cancellationToken)
+    {
+        var connection = (SqliteConnection)db.Database.GetDbConnection();
+        var applied = await ReadHistoryAsync(connection, cancellationToken);
+        if (!applied.SequenceEqual(db.Database.GetMigrations()))
+            throw new EpicDatabaseSchemaException();
+        if (db.Database.HasPendingModelChanges())
+            throw new InvalidOperationException("The Epic database model has changes without an EF migration.");
+
+        await using var command = connection.CreateCommand();
+        command.CommandText = """
+            SELECT s.name, c.name FROM sqlite_schema s, pragma_table_info(s.name) c WHERE s.type = 'table'
+            """;
+        var columns = new HashSet<(string Table, string Column)>();
+        await using (var reader = await command.ExecuteReaderAsync(cancellationToken))
+            while (await reader.ReadAsync(cancellationToken))
+                columns.Add((reader.GetString(0), reader.GetString(1)));
+
+        foreach (var table in db.Model.GetRelationalModel().Tables)
+            foreach (var column in table.Columns)
+                if (!columns.Contains((table.Name, column.Name)))
+                    throw new EpicDatabaseSchemaException($"Missing database column {table.Name}.{column.Name}.");
     }
 
     private static async Task<string[]> ReadHistoryAsync(SqliteConnection connection, CancellationToken cancellationToken)
@@ -99,5 +132,5 @@ public static class EpicDatabaseMigrator
 /// <summary>
 /// Gives operators a recovery path without exposing the configured file location.
 /// </summary>
-public sealed class EpicDatabaseSchemaException() : InvalidOperationException(
-    "Unsupported Epic database schema. Use a new absolute EPIC_DATABASE path for a fresh start, or use the Epic version that owns this file.");
+public sealed class EpicDatabaseSchemaException(string? detail = null) : InvalidOperationException(
+    (detail is null ? "" : detail + " ") + "Unsupported Epic database schema. Use the database maintenance command to prepare a fresh absolute EPIC_DATABASE path, or use the Epic version that owns this file.");

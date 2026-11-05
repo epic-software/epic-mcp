@@ -1,4 +1,5 @@
-using Epic.Application.Findings;
+using Epic.Labs.Findings.Persistence;
+using Epic.Labs.Findings;
 using Epic.Infra.Sql;
 using Epic.Infra.Sql.Findings;
 using Epic.Mcp;
@@ -34,6 +35,7 @@ public sealed class FindingsModule : IMcpModule
     internal static void ConfigureServices(IServiceCollection services, string databasePath)
     {
         services.AddFindingsPersistence(databasePath);
+        services.AddSingleton(new FindingsDatabasePath(databasePath));
         services.AddSingleton<FindingService>();
         services.AddSingleton<IModuleActions, FindingActions>();
     }
@@ -44,7 +46,7 @@ public sealed class FindingsModule : IMcpModule
     {
         try
         {
-            await services.GetRequiredService<IFindingRepository>().InitializeAsync(cancellationToken);
+            await EpicDatabaseMigrator.VerifyAsync(services.GetRequiredService<FindingsDatabasePath>().Value, cancellationToken);
         }
         catch (EpicDatabaseSchemaException error)
         {
@@ -52,4 +54,6 @@ public sealed class FindingsModule : IMcpModule
             throw;
         }
     }
+
+    private sealed record FindingsDatabasePath(string Value);
 }

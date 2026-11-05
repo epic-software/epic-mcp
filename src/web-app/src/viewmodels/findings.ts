@@ -30,10 +30,8 @@ export interface ConcernContentRevisionViewModel {
   shortDescription: string
   severity: { label: string; tone: SeverityTone }
   reporter: { name: string; role: string } | null
-  claimAssessment: {
-    text: string
-    likelihood: string | null
-  } | null
+  claimRationale: string | null
+  likelihood: string | null
   codeExcerpts: readonly CodeExcerptViewModel[] | null
   primaryCodeExcerptId?: string | null
   chainOfEvents:
@@ -43,6 +41,7 @@ export interface ConcernContentRevisionViewModel {
       }[]
     | null
   reproductionPlan?: string | null
+  reproductionRunCount?: number | null
   reproductionReport: {
     preconditions: string
     instructions: readonly string[]

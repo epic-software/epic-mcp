@@ -1,3 +1,5 @@
+import { applyTheme, isTheme } from "@/lib/theme"
+
 type PendingCall = {
   resolve(value: unknown): void
   reject(error: Error): void
@@ -7,11 +9,13 @@ let nextId = 0
 const pending = new Map<number, PendingCall>()
 
 window.addEventListener("message", (event) => {
-  if (event.source !== window.parent || event.data?.type !== "epic-index-result") return
-  if (event.data.theme === "dark" || event.data.theme === "light") {
-    document.documentElement.dataset.theme = event.data.theme
-    document.documentElement.style.colorScheme = event.data.theme
+  if (event.source !== window.parent) return
+  if (event.data?.type === "epic-index-theme") {
+    if (isTheme(event.data.theme)) applyTheme(event.data.theme)
+    return
   }
+  if (event.data?.type !== "epic-index-result") return
+  if (isTheme(event.data.theme)) applyTheme(event.data.theme)
   const call = pending.get(event.data.id)
   if (!call) return
   pending.delete(event.data.id)

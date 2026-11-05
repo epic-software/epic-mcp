@@ -1,89 +1,112 @@
 @import "tailwindcss";
 @import "tw-animate-css";
 
-@custom-variant dark (&:is([data-theme="dark"] *));
-
-@font-face {
-    font-family: "Silkscreen";
-    font-style: normal;
-    font-weight: 400;
-    font-display: swap;
-    src: url("./assets/silkscreen-latin-400.woff2") format("woff2");
-}
+@custom-variant dark (&:where(.dark, .dark *));
 
 :root {
+    color-scheme: light;
     --app-header-height: 6rem;
-    --background: var(--color-background-primary, #f0f4f8);
-    --foreground: var(--color-text-primary, #162536);
-    --card: hsl(0 0% 100%);
-    --card-foreground: #162536;
-    --muted: #eef3f8;
-    --muted-foreground: #607185;
-    --accent: #e0eaf5;
-    --accent-foreground: #16466d;
+    --radius: 0.5rem;
+    --page-tint: radial-gradient(ellipse at 15% 0%, rgba(251, 146, 60, 0.06), transparent 65%);
+    --canvas-vignette: radial-gradient(ellipse at center, transparent 0%, rgba(248, 250, 252, 0.9) 100%);
+    --grid-major: rgba(42, 143, 216, 0.10);
+    --grid-minor: rgba(42, 143, 216, 0.035);
+    --background: #f8fafc;
+    --foreground: #202a3b;
+    --card: #ffffff;
+    --card-foreground: #202a3b;
+    --popover: #ffffff;
+    --popover-foreground: #202a3b;
+    --muted: #e4e9ef;
+    --muted-foreground: #64748b;
+    --accent: #e0f2fe;
+    --accent-foreground: #202a3b;
     --primary: #0369a1;
     --primary-foreground: #ffffff;
-    --secondary: #e8eef5;
-    --secondary-foreground: #233b53;
-    --destructive: hsl(0 72% 51%);
-    --border: #dce4ee;
-    --input: #cbd5e1;
-    --ring: #3c83b8;
-    --radius: 0.625rem;
-    --sidebar: #e2e8f0;
-    --sidebar-foreground: #34485e;
-    --sidebar-primary: #0369a1;
-    --sidebar-primary-foreground: #ffffff;
-    --sidebar-accent: #e0eaf5;
-    --sidebar-accent-foreground: #16466d;
-    --sidebar-border: #dce4ee;
-    --sidebar-ring: #3c83b8;
-    --scenario-surface: #deedff;
-    --scenario-panel: #f6faff;
-    --scenario-border: #acc9e6;
-    --scenario-foreground: #163b5a;
-    --scenario-muted: #3b5f7c;
+    --action: #7dd3fc;
+    --action-foreground: #0f172a;
+    --destructive: #b91c1c;
+    --destructive-foreground: #ffffff;
+    --border: #cfd6df;
+    --input: #cbd2dc;
+    --ring: #0284c7;
+    --sidebar: #f2f4f6;
+    --sidebar-foreground: #202a3b;
+    --sidebar-accent: #e0f2fe;
+    --sidebar-border: var(--border);
+    --top-navigation: #ffffff;
+    --top-navigation-foreground: #202a3b;
+    --top-navigation-accent: #e0f2fe;
+    --status-review: #a21caf;
+    --status-review-bg: #fdf4ff;
+    --code-background: #ffffff;
+    --code-foreground: #1f2328;
+    --code-gutter: #656d76;
+    --code-highlight: #b45309;
+    --syntax-keyword: #7437a2;
+    --syntax-string: #276b3b;
+    --syntax-value: #9a4715;
+    --syntax-name: #075986;
+    --scenario-surface: #e4e9ef;
+    --scenario-panel: #ffffff;
+    --scenario-border: #cfd6df;
+    --scenario-foreground: #202a3b;
+    --scenario-muted: #64748b;
 }
 
-:root[data-theme="dark"] {
-    --background: var(--color-background-primary, #101a26);
-    --foreground: var(--color-text-primary, #f2f5fa);
-    --card: #101a26;
-    --card-foreground: #f2f5fa;
-    --muted: #182535;
-    --muted-foreground: #a1afbf;
-    --accent: #22364b;
-    --accent-foreground: #d6eaff;
-    --primary: #9fd2ff;
-    --primary-foreground: #101a26;
-    --secondary: #182535;
-    --secondary-foreground: #d6eaff;
-    --destructive: hsl(0 72% 60%);
-    --border: #26384b;
-    --input: #344e68;
-    --ring: #9fd2ff;
-    --sidebar: #080f17;
-    --sidebar-foreground: #b8c6d7;
-    --sidebar-primary: #9fd2ff;
-    --sidebar-primary-foreground: #101a26;
-    --sidebar-accent: #22364b;
-    --sidebar-accent-foreground: #d6eaff;
-    --sidebar-border: #26384b;
-    --sidebar-ring: #9fd2ff;
-    --scenario-surface: #173653;
-    --scenario-panel: #10273d;
-    --scenario-border: #41698a;
+.dark {
+    color-scheme: dark;
+    --canvas-vignette: radial-gradient(ellipse at center, transparent 0%, rgba(10, 7, 5, 0.9) 100%);
+    --grid-major: rgba(42, 143, 216, 0.18);
+    --grid-minor: rgba(42, 143, 216, 0.06);
+    --background: #0a0a0b;
+    --foreground: #e3e7eb;
+    --card: #141619;
+    --card-foreground: #e3e7eb;
+    --popover: #181b20;
+    --popover-foreground: #e3e7eb;
+    --muted: #20242b;
+    --muted-foreground: #aeb7c5;
+    --accent: #203847;
+    --accent-foreground: #e0f2fe;
+    --primary: #7dd3fc;
+    --primary-foreground: #0f172a;
+    --destructive: #f87171;
+    --destructive-foreground: #0f172a;
+    --border: #343a45;
+    --input: #535e72;
+    --ring: #7dd3fc;
+    --sidebar: #101113;
+    --sidebar-foreground: #e3e7eb;
+    --sidebar-accent: #203847;
+    --top-navigation: #101113;
+    --top-navigation-foreground: #e3e7eb;
+    --top-navigation-accent: #203847;
+    --status-review: #f0abfc;
+    --status-review-bg: #3b0764;
+    --code-background: #0d1117;
+    --code-foreground: #e6edf3;
+    --code-gutter: #8d96a0;
+    --code-highlight: #fcd34d;
+    --syntax-keyword: #dcb4ff;
+    --syntax-string: #9bd6a5;
+    --syntax-value: #ffc18a;
+    --syntax-name: #99d8fb;
+    --scenario-surface: #182832;
+    --scenario-panel: #101b23;
+    --scenario-border: #3c5969;
     --scenario-foreground: #e9f4ff;
     --scenario-muted: #c1d6ea;
 }
 
 @theme inline {
     --font-brand: "Silkscreen", monospace;
-    --font-sans: "Inter", "Segoe UI", Arial, sans-serif;
+    --font-sans: "Segoe UI", Arial, Helvetica, sans-serif;
+    --font-mono: Consolas, "Cascadia Mono", "Courier New", monospace;
     --color-background: var(--background);
     --color-foreground: var(--foreground);
-    --color-popover: var(--card);
-    --color-popover-foreground: var(--foreground);
+    --color-popover: var(--popover);
+    --color-popover-foreground: var(--popover-foreground);
     --color-card: var(--card);
     --color-card-foreground: var(--card-foreground);
     --color-muted: var(--muted);
@@ -92,9 +115,12 @@
     --color-accent-foreground: var(--accent-foreground);
     --color-primary: var(--primary);
     --color-primary-foreground: var(--primary-foreground);
-    --color-secondary: var(--secondary);
-    --color-secondary-foreground: var(--secondary-foreground);
+    --color-action: var(--action);
+    --color-action-foreground: var(--action-foreground);
+    --color-secondary: var(--muted);
+    --color-secondary-foreground: var(--foreground);
     --color-destructive: var(--destructive);
+    --color-destructive-foreground: var(--destructive-foreground);
     --color-border: var(--border);
     --color-input: var(--input);
     --color-ring: var(--ring);
@@ -104,12 +130,21 @@
     --radius-xl: calc(var(--radius) + 4px);
     --color-sidebar: var(--sidebar);
     --color-sidebar-foreground: var(--sidebar-foreground);
-    --color-sidebar-primary: var(--sidebar-primary);
-    --color-sidebar-primary-foreground: var(--sidebar-primary-foreground);
+    --color-sidebar-primary: var(--primary);
+    --color-sidebar-primary-foreground: var(--primary-foreground);
     --color-sidebar-accent: var(--sidebar-accent);
-    --color-sidebar-accent-foreground: var(--sidebar-accent-foreground);
+    --color-sidebar-accent-foreground: var(--sidebar-foreground);
     --color-sidebar-border: var(--sidebar-border);
-    --color-sidebar-ring: var(--sidebar-ring);
+    --color-sidebar-ring: var(--ring);
+    --color-top-navigation: var(--top-navigation);
+    --color-top-navigation-foreground: var(--top-navigation-foreground);
+    --color-top-navigation-accent: var(--top-navigation-accent);
+    --color-status-review: var(--status-review);
+    --color-status-review-bg: var(--status-review-bg);
+    --color-code-background: var(--code-background);
+    --color-code-foreground: var(--code-foreground);
+    --color-code-gutter: var(--code-gutter);
+    --color-code-highlight: var(--code-highlight);
     --color-scenario-surface: var(--scenario-surface);
     --color-scenario-panel: var(--scenario-panel);
     --color-scenario-border: var(--scenario-border);
@@ -129,7 +164,7 @@
     }
 
     body {
-        @apply bg-background font-sans text-foreground antialiased;
+        @apply bg-background font-sans text-sm leading-normal text-foreground;
         margin: 0;
     }
 
@@ -138,10 +173,51 @@
     }
 }
 
+#root {
+    --font-sans: "Segoe UI", Arial, Helvetica, sans-serif;
+    --font-mono: Consolas, "Cascadia Mono", "Courier New", monospace;
+    --font-weight-normal: 400;
+    font-family: var(--font-sans);
+    font-weight: 400;
+}
+
+.workspace-setup,
+.workspace-canvas {
+    background-color: var(--background);
+    background-image:
+        var(--canvas-vignette),
+        var(--page-tint),
+        linear-gradient(var(--grid-major) 1px, transparent 1px),
+        linear-gradient(90deg, var(--grid-major) 1px, transparent 1px),
+        linear-gradient(var(--grid-minor) 1px, transparent 1px),
+        linear-gradient(90deg, var(--grid-minor) 1px, transparent 1px);
+    background-size: 100% 100%, 100% 100%, 100px 100px, 100px 100px, 20px 20px, 20px 20px;
+}
+
+.empty-epicness-glow {
+    opacity: 0.5;
+    animation: empty-epicness-glow 8s ease-in-out infinite;
+}
+
+@keyframes empty-epicness-glow {
+    0%, 100% {
+        opacity: 0.5;
+        text-shadow: 0 0 10px rgba(252, 211, 77, 0), 0 0 24px rgba(252, 211, 77, 0);
+    }
+    50% {
+        opacity: 0.65;
+        text-shadow: 0 0 10px rgba(252, 211, 77, 0.35), 0 0 24px rgba(252, 211, 77, 0.16);
+    }
+}
+
 @media (prefers-reduced-motion: reduce) {
     *, *::before, *::after {
         animation-duration: 0.01ms !important;
         transition-duration: 0.01ms !important;
+    }
+
+    .empty-epicness-glow {
+        animation-duration: 12s !important;
     }
 }
 
@@ -244,20 +320,6 @@
 .model-diagram marker path {
     fill: var(--muted-foreground) !important;
     stroke: var(--muted-foreground) !important;
-}
-
-.epic-source-code {
-    --syntax-keyword: #7437a2;
-    --syntax-string: #276b3b;
-    --syntax-value: #9a4715;
-    --syntax-name: #075986;
-}
-
-:root[data-theme="dark"] .epic-source-code {
-    --syntax-keyword: #dcb4ff;
-    --syntax-string: #9bd6a5;
-    --syntax-value: #ffc18a;
-    --syntax-name: #99d8fb;
 }
 
 .epic-source-code :is(.hljs-keyword, .hljs-meta, .hljs-selector-tag) { color: var(--syntax-keyword); }

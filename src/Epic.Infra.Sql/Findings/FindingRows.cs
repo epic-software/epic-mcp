@@ -7,6 +7,7 @@ namespace Epic.Infra.Sql.Findings;
 /// </summary>
 internal sealed class RevisionRow
 {
+    public required string RepositoryId { get; init; }
     public required string RepositoryKey { get; init; }
     public required string RevisionId { get; init; }
     public int EvidenceSchemaVersion { get; init; }
@@ -26,11 +27,10 @@ internal sealed class FindingRow
 {
     public required string FindingId { get; init; }
     public required string OwnerReference { get; init; }
-    public string? PullRequestReference { get; set; }
+    public string? PullRequestId { get; set; }
     public PullRequest? PullRequest { get; set; }
-    public required string RepositoryKey { get; init; }
-    public required string OriginKind { get; init; }
-    public string? SourceFlagId { get; init; }
+    public required string RepositoryId { get; init; }
+    public FlagDecisionRow? FlagDecision { get; set; }
     public required string InitialRevisionId { get; init; }
     public required string CurrentRevisionId { get; set; }
     public long CreatedUtcTicks { get; init; }
