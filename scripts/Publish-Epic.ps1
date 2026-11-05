@@ -23,6 +23,8 @@ if ($Runtime) { $common += @('-r', $Runtime) }
 if ($SelfContained -and -not $Runtime) { throw 'Self-contained publish requires -Runtime.' }
 & $Dotnet publish (Join-Path $repository 'src/Epic.Mcp.Host/Epic.Mcp.Host.csproj') @common -o $destination
 if ($LASTEXITCODE) { throw 'Host publish failed.' }
+$moduleCommon = @($common)
+$moduleCommon[3] = 'false'
 $packages = @(
   @{ Id = 'analysis'; Project = 'Epic.Analysis' },
   @{ Id = 'findings'; Project = 'Epic.Labs.Findings' },
@@ -31,7 +33,9 @@ $packages = @(
 foreach ($package in $packages) {
   $moduleDirectory = Join-Path $destination ('modules/' + $package.Id)
   $projectRoot = if ($FixtureModules -and $package.Id -ne 'prompt-assistance') { 'tests/Fixtures' } else { 'src' }
-  & $Dotnet publish (Join-Path $repository ($projectRoot + '/' + $package.Project + '/' + $package.Project + '.csproj')) @common -o $moduleDirectory
+  # Modules share the host's runtime. Bundling another runtime in each module
+  # creates duplicate framework assembly identities in the module load context.
+  & $Dotnet publish (Join-Path $repository ($projectRoot + '/' + $package.Project + '/' + $package.Project + '.csproj')) @moduleCommon -o $moduleDirectory
   if ($LASTEXITCODE) { throw ('Module publish failed: ' + $package.Id) }
   # Only boundary assemblies are unified by the loader.
   foreach ($shared in @('Epic.Mcp', 'ModelContextProtocol', 'ModelContextProtocol.Core', 'Microsoft.Extensions.DependencyInjection.Abstractions')) {
