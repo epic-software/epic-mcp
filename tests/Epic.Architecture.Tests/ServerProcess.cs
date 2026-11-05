@@ -91,10 +91,16 @@ internal sealed class ServerProcess : IAsyncDisposable
         {
             using var response = await Http.PostAsync("/_test/stop", null);
             response.EnsureSuccessStatusCode();
-            var completion = Client.Completion;
-            var details = await completion.WaitAsync(TimeSpan.FromSeconds(10));
-            await Client.DisposeAsync();
-            ExitCode = ((StdioClientCompletionDetails)details).ExitCode;
+            try
+            {
+                // Disposing first can complete the session without stdio process details.
+                var completion = await Client.Completion.WaitAsync(TimeSpan.FromSeconds(10));
+                ExitCode = ((StdioClientCompletionDetails)completion).ExitCode;
+            }
+            finally
+            {
+                await Client.DisposeAsync();
+            }
         }
     }
     public async ValueTask DisposeAsync() { await StopAsync(); Http.Dispose(); }
