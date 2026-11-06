@@ -146,8 +146,8 @@ public sealed class AdapterTests
         using var directory = new TemporaryDirectory();
         var path = Path.Combine(directory.Path, "findings.db");
         var subject = new FindingSqlRepository(new TestContextFactory(path));
-        await EpicDatabaseMigrator.ApplyAsync(path);
-        using var locked = new FileStream(path, FileMode.Open, FileAccess.ReadWrite, FileShare.None);
+        // A directory cannot be opened as a SQLite database on Windows or Linux.
+        Directory.CreateDirectory(path);
 
         var error = await Assert.ThrowsAsync<FindingStorageException>(() => subject.QueryAsync(null, CancellationToken.None).AsTask());
 
