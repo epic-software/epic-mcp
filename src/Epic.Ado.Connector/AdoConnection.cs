@@ -1,3 +1,4 @@
+using Epic.Ado.Connector.PullRequests;
 using Epic.Ado.Connector.TestCases;
 using Epic.Ado.Connector.Work;
 using Microsoft.TeamFoundation.Policy.WebApi;
@@ -22,15 +23,10 @@ public sealed class AdoConnection : IDisposable
     {
         this.connection = connection;
         PullRequests = new PullRequestService(git, policy);
-        Repositories = new RepositoryService(git);
         WorkItems = new WorkItemRetriever(workItemTracking);
         TestCases = new TestCaseRetriever(WorkItems);
+        RelatedWorkItems = new RelatedWorkItemRetriever(WorkItems, TestCases);
     }
-
-    /// <summary>
-    /// Repositories of the organization.
-    /// </summary>
-    public IRepositoryService Repositories { get; }
 
     /// <summary>
     /// Pull requests of the organization.
@@ -46,6 +42,23 @@ public sealed class AdoConnection : IDisposable
     /// Test cases of the organization.
     /// </summary>
     public ITestCaseRetriever TestCases { get; }
+
+    /// <summary>
+    /// Complete work item context for reports, including expanded test cases.
+    /// </summary>
+    public IRelatedWorkItemRetriever RelatedWorkItems { get; }
+
+    /// <summary>
+    /// Uses the token supplied to the MCP process so credentials stay outside stored settings.
+    /// </summary>
+    public static Task<AdoConnection> ConnectAsync(Uri organizationUrl, CancellationToken cancellationToken)
+    {
+        ArgumentNullException.ThrowIfNull(organizationUrl);
+        var token = Environment.GetEnvironmentVariable("EPIC_ADO_PAT");
+        if (string.IsNullOrWhiteSpace(token))
+            throw new InvalidOperationException("Set EPIC_ADO_PAT in the MCP environment before connecting to Azure DevOps.");
+        return ConnectAsync(organizationUrl, token, cancellationToken);
+    }
 
     /// <summary>
     /// Connects with a personal access token and resolves the service clients.

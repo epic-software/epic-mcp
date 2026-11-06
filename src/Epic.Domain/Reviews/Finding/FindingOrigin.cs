@@ -25,5 +25,5 @@ public sealed record FindingOrigin
     /// <param name="flagId">Non-null accepted Flag identity.</param>
     /// <returns>An immutable origin value.</returns>
     /// <exception cref="ArgumentNullException">The Flag identity is null.</exception>
-    internal static FindingOrigin FromAcceptedFlag(FlagId flagId) => new(flagId ?? throw new ArgumentNullException(nameof(flagId)));
+    public static FindingOrigin FromAcceptedFlag(FlagId flagId) => new(flagId ?? throw new ArgumentNullException(nameof(flagId)));
 }

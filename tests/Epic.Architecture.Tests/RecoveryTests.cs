@@ -94,7 +94,7 @@ public sealed class RecoveryTests
             await connection.OpenAsync();
             await using var command = connection.CreateCommand();
             command.CommandText = "SELECT count(*) FROM __EFMigrationsHistory";
-            Assert.Equal(2L, await command.ExecuteScalarAsync());
+            Assert.Equal(4L, await command.ExecuteScalarAsync());
             command.CommandText = "SELECT count(*) FROM Concepts";
             Assert.Equal(31L, await command.ExecuteScalarAsync());
             command.CommandText = "SELECT count(*) FROM IndexDocuments";

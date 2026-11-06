@@ -5,12 +5,19 @@ using Epic.Mcp;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Logging;
 using ModelContextProtocol.Extensions.Apps;
+using ModelContextProtocol.Server;
 
 namespace Epic.Labs.Workspace;
 
 /// <summary>Hosts the Domain workspace without a second web server.</summary>
 public sealed class WorkspaceModule : IMcpModule
 {
+    private const string ToolSelectionInstructions =
+        "For requests to open, init, initialize, create or start an Epic workspace, call create_workspace. " +
+        "For requests to open, read, show or inspect an Azure DevOps work item or workitem, call open_work_item. " +
+        "workspace_open is reserved for the application to resume an existing workspace. " +
+        "Follow the selected tool's prerequisites and dossier workflow.";
+
     /// <inheritdoc/>
     public string Id => "workspace";
     /// <inheritdoc/>
@@ -24,15 +31,20 @@ public sealed class WorkspaceModule : IMcpModule
     public void ConfigureServices(IServiceCollection services)
     {
         var path = EpicDatabase.ResolvePath();
+        services.Configure<McpServerOptions>(options => options.ServerInstructions = string.Join("\r\n",
+            new[] { options.ServerInstructions, ToolSelectionInstructions }.Where(instruction => !string.IsNullOrWhiteSpace(instruction))));
         services.AddWorkspacePersistence(path);
         services.AddSingleton(new WorkspaceDatabasePath(path));
         services.AddSingleton<DefinitionService>();
         services.AddSingleton<WorkspaceRegistration>();
+        services.AddSingleton<RepositoryPullRequests>();
+        services.AddSingleton<SettingsService>();
     }
 
     /// <inheritdoc/>
     public void ConfigureMcp(IMcpServerBuilder server) =>
-        server.WithTools<WorkspaceTools>().WithResources([WorkspaceResource.Create(), WorkspaceResource.CreateDiagramRenderer()]).WithMcpApps();
+        server.WithTools<WorkspaceTools>().WithTools<WorkItemTools>()
+            .WithResources([WorkspaceResource.Create(), WorkspaceResource.CreateDiagramRenderer()]).WithMcpApps();
 
     /// <inheritdoc/>
     public async ValueTask InitializeAsync(IServiceProvider services, CancellationToken cancellationToken)

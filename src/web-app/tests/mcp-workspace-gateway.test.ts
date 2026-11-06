@@ -8,6 +8,7 @@ test("the gateway uses structured results and passes the model read cancellation
   const model = modelFixture()
   const controller = new AbortController()
   const gateway = createMcpWorkspaceGateway({
+    async openLink() { throw new Error("Unexpected external link.") },
     async callServerTool(request, options) {
       assert.deepEqual(request, { name: "workspace_model_get", arguments: {} })
       assert.equal(options?.signal, controller.signal)
@@ -19,6 +20,7 @@ test("the gateway uses structured results and passes the model read cancellation
 
 test("the gateway surfaces application errors from mutations", async () => {
   const gateway = createMcpWorkspaceGateway({
+    async openLink() { throw new Error("Unexpected external link.") },
     async callServerTool(request) {
       assert.deepEqual(request, { name: "workspace_field_delete", arguments: { contextId: "context", conceptId: "concept", id: "field" } })
       return { isError: true, content: [{ type: "text", text: "Field not found in this definition." }] }
@@ -33,6 +35,7 @@ test("workspace setup sends the selected folders with editable repository names 
   const controller = new AbortController()
   const requests: unknown[] = []
   const gateway = createMcpWorkspaceGateway({
+    async openLink() { throw new Error("Unexpected external link.") },
     async callServerTool(request, options) {
       requests.push(request)
       if (request.name === "workspace_browse_folders") {
@@ -52,4 +55,70 @@ test("workspace setup sends the selected folders with editable repository names 
     { name: "workspace_browse_folders", arguments: { path: root } },
     { name: "workspace_launch", arguments: { draftId: "draft", name: "Epic Development", repositories: selected } },
   ])
+})
+
+
+test("settings reads preserve cancellation and saves send preferences without credentials", async () => {
+  const requests: unknown[] = []
+  const controller = new AbortController()
+  const settings = { azureDevOpsOrganizationUrl: "https://dev.azure.com/contoso", azureDevOpsCommentWritingStyle: "Use short sentences.", azureDevOpsPatConfigured: true }
+  const gateway = createMcpWorkspaceGateway({
+    async openLink() { throw new Error("Unexpected external link.") },
+    async callServerTool(request, options) {
+      requests.push(request)
+      if (request.name === "workspace_settings_get") assert.equal(options?.signal, controller.signal)
+      return { content: [], structuredContent: { ...settings } }
+    },
+  })
+  assert.deepEqual(await gateway.readSettings(controller.signal), settings)
+  assert.deepEqual(await gateway.saveSettings({ azureDevOpsOrganizationUrl: settings.azureDevOpsOrganizationUrl, azureDevOpsCommentWritingStyle: settings.azureDevOpsCommentWritingStyle }), settings)
+  assert.deepEqual(requests, [
+    { name: "workspace_settings_get", arguments: {} },
+    { name: "workspace_settings_save", arguments: { azureDevOpsOrganizationUrl: settings.azureDevOpsOrganizationUrl, azureDevOpsCommentWritingStyle: settings.azureDevOpsCommentWritingStyle } },
+  ])
+})
+
+test("repository browsing stays read-only and review and detail calls preserve their explicit scope", async () => {
+  const controller = new AbortController()
+  const requests: unknown[] = []
+  const summary = { number: 42, isLocal: true }
+  const gateway = createMcpWorkspaceGateway({
+    async openLink() { throw new Error("Unexpected external link.") },
+    async callServerTool(request, options) {
+      requests.push(request)
+      if (request.name === "workspace_review_catalog") {
+        assert.equal(options?.signal, controller.signal)
+        return { content: [], structuredContent: { repositories: [] } }
+      }
+      if (request.name === "workspace_pull_request_detail") {
+        assert.equal(options?.signal, controller.signal)
+        return { content: [], structuredContent: { repositoryId: "repo", repositoryName: "Repository", details: { summary } } }
+      }
+      return { content: [], structuredContent: summary }
+    },
+  })
+  assert.deepEqual(await gateway.readReviewCatalog(controller.signal), [])
+  assert.deepEqual(await gateway.reviewPullRequest("repo", 42), summary)
+  assert.equal((await gateway.readPullRequestDetail("repo", 42, controller.signal)).repositoryId, "repo")
+  assert.deepEqual(requests, [
+    { name: "workspace_review_catalog", arguments: {} },
+    { name: "workspace_pull_request_review", arguments: { repositoryId: "repo", number: 42 } },
+    { name: "workspace_pull_request_detail", arguments: { repositoryId: "repo", number: 42 } },
+  ])
+})
+
+
+test("Azure DevOps links open through the MCP host and surface blocked navigation", async () => {
+  const url = "https://dev.azure.com/contoso/project/_git/repo/pullrequest/42"
+  const calls: unknown[] = []
+  const gateway = createMcpWorkspaceGateway({
+    async callServerTool() { throw new Error("Unexpected server tool.") },
+    async openLink(request) {
+      calls.push(request)
+      return calls.length === 1 ? {} : { isError: true }
+    },
+  })
+  await gateway.openExternalLink(url)
+  await assert.rejects(gateway.openExternalLink(url), /host could not open/)
+  assert.deepEqual(calls, [{ url }, { url }])
 })

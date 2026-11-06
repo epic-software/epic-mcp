@@ -18,6 +18,7 @@ public sealed class IndexModule : IMcpModule
     public IReadOnlyCollection<McpFeature> Features => [
         new("tool", IndexTools.CatalogName), new("tool", IndexTools.CreateName),
         new("tool", IndexTools.FolderName), new("tool", IndexTools.UploadName), new("tool", IndexTools.ReadName),
+        new("tool", IndexTools.SaveWorkItemDossierName),
         new("tool", IndexTools.RequestSummaryName), new("tool", IndexTools.ReadSummaryName), new("tool", IndexTools.SummaryStatusName), new("tool", IndexTools.SaveSummaryName), new("resource", "index_app")];
 
     /// <inheritdoc/>

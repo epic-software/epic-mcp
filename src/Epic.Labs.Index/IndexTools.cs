@@ -1,5 +1,6 @@
 using System.ComponentModel;
 using System.Text.Json;
+using System.Text;
 using Epic.Mcp;
 using Microsoft.Data.Sqlite;
 using ModelContextProtocol.Extensions.Apps;
@@ -9,7 +10,7 @@ using ModelContextProtocol.Server;
 namespace Epic.Labs.Index;
 
 /// <summary>
-/// Exposes Index operations to the Epic SPA through its existing MCP connection.
+/// Exposes document operations to the Epic SPA and calling agent through the existing MCP connection.
 /// </summary>
 [McpServerToolType]
 internal sealed class IndexTools(IndexStore store, ICapabilityAuthorization authorization)
@@ -28,6 +29,9 @@ internal sealed class IndexTools(IndexStore store, ICapabilityAuthorization auth
     /// <summary>Names the upload operation.</summary>
     internal const string UploadName = "index_upload";
 
+    /// <summary>Names the agent operation that stores a dossier summary as a document.</summary>
+    internal const string SaveWorkItemDossierName = WorkItemDossierContract.SaveToolName;
+
     /// <summary>Names the operation used to open a saved document.</summary>
     internal const string ReadName = "index_document_read";
 
@@ -41,8 +45,27 @@ internal sealed class IndexTools(IndexStore store, ICapabilityAuthorization auth
     /// <summary>Lists registered workspaces and their Index contents.</summary>
     [McpServerTool(Name = CatalogName, ReadOnly = true, Destructive = false)]
     [Description("Lists Epic workspaces and their knowledge indexes, folders, and uploaded Markdown.")]
-    [McpAppUi(ResourceUri = WorkspaceUri, Visibility = [McpUiToolVisibility.App])]
+    [McpAppUi(ResourceUri = WorkspaceUri, Visibility = [McpUiToolVisibility.Model, McpUiToolVisibility.App])]
     public CallToolResult Catalog() => Run("index.read", () => store.Catalog());
+
+    /// <summary>Saves the calling agent's summary as document content rather than description metadata.</summary>
+    [McpServerTool(Name = SaveWorkItemDossierName, ReadOnly = false, Destructive = false, Title = "Save work item dossier to Epic Index")]
+    [Description("Saves the calling agent's work item summary as a new Markdown document in an existing Epic Index folder. Use the exact dossierTemplate returned by open_work_item: # Dossier: <title>, ## Executive summary, ## Facts, # Requirements, ## People, ## Opinions, with the supplied table columns. Cite work item URLs in Sourced? and relevant People or Opinions cells. Use index_catalog to resolve workspaceId, shortKey and folderId. fileName must be a safe .md leaf name. Existing filenames are rejected. The document title comes from the dossier heading; description is optional list metadata. Returns the persisted document ID and metadata.")]
+    public CallToolResult SaveWorkItemDossier(Guid workspaceId, string shortKey, Guid folderId, string fileName,
+        [Description("Complete dossier Markdown with the required headings, tables, executive summary and source links.")] string markdown,
+        CancellationToken cancellationToken, string? description = null) =>
+        Run("index.write", () =>
+        {
+            cancellationToken.ThrowIfCancellationRequested();
+            ArgumentException.ThrowIfNullOrWhiteSpace(markdown);
+            var text = markdown.ReplaceLineEndings("\r\n");
+            var encoding = new UTF8Encoding(false, true);
+            if (encoding.GetByteCount(text) > Domain.MarkdownDocument.MaximumSize)
+                throw new ArgumentException("Markdown documents are limited to 10 MiB.", nameof(markdown));
+            var title = WorkItemDossierMarkdown.ReadTitle(text);
+            return store.Upload(workspaceId, shortKey, folderId, fileName, Convert.ToBase64String(encoding.GetBytes(text)),
+                title, description, cancellationToken);
+        });
 
     /// <summary>Starts an index in an existing workspace.</summary>
     [McpServerTool(Name = CreateName, ReadOnly = false, Destructive = false)]

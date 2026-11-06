@@ -63,16 +63,24 @@ public sealed class Finding
     /// </summary>
     public DateTimeOffset UpdatedAt { get; }
 
+    private readonly List<Note> notes = [];
+
     /// <summary>
-    /// Owns local annotations in insertion order.
+    /// Owns local annotations without exposing mutable membership.
     /// </summary>
-    public EvidenceList<Note> Notes { get; }
+    public EvidenceList<Note> Notes => new(notes);
+
+    private Finding()
+    {
+        Id = null!; Owner = null!; Origin = null!;
+        InitialContentRevision = null!; CurrentContentRevision = null!;
+    }
 
     private Finding(FindingId id, OwnerReference owner, FindingOrigin origin, ConcernContentRevision initial,
         ConcernContentRevision current, DateTimeOffset createdAt, DateTimeOffset updatedAt, EvidenceList<Note> notes)
     {
         Id = id; Owner = owner; Origin = origin; InitialContentRevision = initial; CurrentContentRevision = current;
-        CreatedAt = createdAt; UpdatedAt = updatedAt; Notes = notes;
+        CreatedAt = createdAt; UpdatedAt = updatedAt; this.notes.AddRange(notes);
     }
 
     /// <summary>

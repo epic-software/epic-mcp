@@ -31,9 +31,9 @@ export function AppShell({ viewModel, page, children, displayControl }: AppShell
       >
         Skip to content
       </a>
-      <AppHeader viewModel={viewModel} activePage={activeSection} />
+      <AppHeader viewModel={viewModel} activePage={page.id === "settings" ? "settings" : activeSection} />
       {showDomainSidebar && <AppSidebar viewModel={viewModel} activePage={page.id} />}
-      <SidebarInset className="workspace-canvas min-w-0" aria-label={page.title}>
+      <SidebarInset className="min-w-0" aria-label={page.title}>
         <header className="sticky top-(--app-header-height) z-20 flex h-14 shrink-0 items-center gap-3 border-b bg-background px-4 sm:px-6">
           {showDomainSidebar && <><SidebarTrigger className="-ml-1" /><Separator orientation="vertical" className="h-4!" /></>}
           <Breadcrumb className={hasIndexTrail ? "min-w-0 flex-1 overflow-x-auto" : "min-w-0 flex-1"}>

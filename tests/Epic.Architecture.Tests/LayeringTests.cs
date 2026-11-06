@@ -25,7 +25,8 @@ public sealed class LayeringTests
     {
         var module = Path.Combine(ServerProcess.Repository, "src", "Epic.Labs.Workspace");
         var files = Directory.EnumerateFiles(Path.Combine(module, "Definitions"), "*.cs", SearchOption.AllDirectories)
-            .Append(Path.Combine(module, "WorkspaceRegistration.cs"));
+            .Append(Path.Combine(module, "WorkspaceRegistration.cs"))
+            .Append(Path.Combine(module, "RepositoryPullRequests.cs"));
         foreach (var file in files)
         {
             var source = File.ReadAllText(file);

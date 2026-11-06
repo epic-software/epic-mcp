@@ -1,0 +1,139 @@
+using Epic.Domain;
+using Epic.Labs.Workspace;
+using Epic.Labs.Workspace.Persistence;
+using Epic.Mcp;
+using ModelContextProtocol.Protocol;
+using Xunit;
+
+namespace Epic.UnitTests;
+
+[Trait("Requirement", "ado-work-item-index-document")]
+[Collection("Azure DevOps environment")]
+public sealed class WorkItemToolTests
+{
+    [Fact]
+    public async Task Read_ReturnsCompleteMarkdownProvenanceAndIndexHandoff()
+    {
+        using var cancellation = new CancellationTokenSource();
+        var source = new Source { Signal = cancellation.Token };
+        var authorization = new Authorization();
+        var result = await new WorkItemTools(source, authorization).Read(42, cancellation.Token);
+        Assert.NotEqual(true, result.IsError);
+        Assert.Equal(1, source.Reads);
+        Assert.Equal(new[] { "workspace.read" }, authorization.Actions);
+        Assert.Equal(42, result.StructuredContent!.Value.GetProperty("workItemId").GetInt32());
+        Assert.Equal(Source.Markdown, result.StructuredContent.Value.GetProperty("markdown").GetString());
+        Assert.Equal(Source.Url, result.StructuredContent.Value.GetProperty("sourceUrl").GetString());
+        var instructions = Assert.IsType<TextContentBlock>(Assert.Single(result.Content)).Text;
+        Assert.Contains("index_catalog", instructions);
+        Assert.Contains("index_work_item_dossier_save", instructions);
+        Assert.Contains("Sourced?", instructions);
+        Assert.Equal(WorkItemDossierContract.Template.ReplaceLineEndings("\r\n"),
+            result.StructuredContent.Value.GetProperty("dossierTemplate").GetString());
+    }
+
+    [Theory]
+    [InlineData(0)]
+    [InlineData(-1)]
+    public async Task Read_InvalidIdFailsBeforeProviderAccess(int id)
+    {
+        var source = new Source();
+        var result = await new WorkItemTools(source, new Authorization()).Read(id, CancellationToken.None);
+        Assert.True(result.IsError);
+        Assert.Equal(0, source.Reads);
+    }
+
+    [Fact]
+    public async Task Read_DeniedPermissionDoesNotFetchSourceEvidence()
+    {
+        var source = new Source();
+        var result = await new WorkItemTools(source, new Authorization { Denied = true }).Read(42, CancellationToken.None);
+        Assert.True(result.IsError);
+        Assert.Contains("not authorized", Assert.IsType<TextContentBlock>(Assert.Single(result.Content)).Text);
+        Assert.Equal(0, source.Reads);
+        Assert.Null(result.StructuredContent);
+    }
+
+    [Fact]
+    public async Task Read_ProviderFailureReturnsNoPartialMarkdown()
+    {
+        var source = new Source { Failure = new WorkItemReportAccessException("Complete work item context is unavailable.") };
+        var result = await new WorkItemTools(source, new Authorization()).Read(42, CancellationToken.None);
+        Assert.True(result.IsError);
+        Assert.Null(result.StructuredContent);
+        Assert.Equal("Complete work item context is unavailable.", Assert.IsType<TextContentBlock>(Assert.Single(result.Content)).Text);
+    }
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task Read_CancellationPropagatesWithoutReturningPartialSource(bool beforeRead)
+    {
+        using var cancellation = new CancellationTokenSource();
+        var source = new Source { Signal = cancellation.Token, Failure = new OperationCanceledException(cancellation.Token) };
+        if (beforeRead) cancellation.Cancel();
+        await Assert.ThrowsAnyAsync<OperationCanceledException>(() => new WorkItemTools(source, new Authorization()).Read(42, cancellation.Token));
+        Assert.Equal(beforeRead ? 0 : 1, source.Reads);
+    }
+
+    [Fact]
+    public async Task Read_MissingOrganizationReportsSettingsBeforeCredentialOrNetworkAccess()
+    {
+        var source = new AdoWorkItemReportSource(new SettingsStore());
+        var result = await new WorkItemTools(source, new Authorization()).Read(42, CancellationToken.None);
+        Assert.True(result.IsError);
+        Assert.Contains("organization in Settings", Assert.IsType<TextContentBlock>(Assert.Single(result.Content)).Text);
+    }
+
+    [Fact]
+    public async Task Read_MissingCredentialsReportsHostConfigurationWithoutNetworkAccess()
+    {
+        var previous = Environment.GetEnvironmentVariable("EPIC_ADO_PAT");
+        try
+        {
+            Environment.SetEnvironmentVariable("EPIC_ADO_PAT", null);
+            var source = new AdoWorkItemReportSource(new SettingsStore { Settings = new Settings(new Uri("https://dev.azure.com/example")) });
+            var result = await new WorkItemTools(source, new Authorization()).Read(42, CancellationToken.None);
+            Assert.True(result.IsError);
+            Assert.Contains("EPIC_ADO_PAT", Assert.IsType<TextContentBlock>(Assert.Single(result.Content)).Text);
+        }
+        finally { Environment.SetEnvironmentVariable("EPIC_ADO_PAT", previous); }
+    }
+
+    private sealed class Source : IWorkItemReportSource
+    {
+        internal const string Url = "https://dev.azure.com/example/Project/_workitems/edit/42";
+        internal const string Markdown = "# User Story 42: Checkout\r\n\r\n## Acceptance criteria\r\nA valid order is accepted.\r\n\r\n## Test Case 43\r\n1. Place the order.\r\n";
+        internal CancellationToken Signal { get; init; }
+        internal Exception? Failure { get; init; }
+        internal int Reads { get; private set; }
+
+        public Task<WorkItemReport> ReadAsync(int workItemId, CancellationToken cancellationToken)
+        {
+            Reads++;
+            Assert.Equal(42, workItemId);
+            Assert.Equal(Signal, cancellationToken);
+            if (Failure is not null) throw Failure;
+            return Task.FromResult(new WorkItemReport(42, "Checkout", Url, Markdown));
+        }
+    }
+
+    private sealed class Authorization : ICapabilityAuthorization
+    {
+        internal bool Denied { get; init; }
+        internal List<string> Actions { get; } = [];
+        public bool Allows(string action) => !Denied;
+        public void Demand(string action)
+        {
+            Actions.Add(action);
+            if (Denied) throw new UnauthorizedAccessException();
+        }
+    }
+
+    private sealed class SettingsStore : ISettingsStore
+    {
+        internal Settings Settings { get; init; } = new();
+        public Settings Read(CancellationToken cancellationToken) => Settings;
+        public void Save(Settings settings, CancellationToken cancellationToken) => throw new NotSupportedException();
+    }
+}

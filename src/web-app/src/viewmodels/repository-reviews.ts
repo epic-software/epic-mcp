@@ -1,6 +1,6 @@
 import type { WorkspaceReviewRepository } from "../lib/workspace-gateway.ts"
 
-export type RepositoryReviewFilter = "all" | "pull-requests" | "findings"
+export type RepositoryReviewFilter = "all" | "pull-requests"
 
 export function filterRepositoryReviews(
   repositories: readonly WorkspaceReviewRepository[],
@@ -16,7 +16,6 @@ export function filterRepositoryReviews(
         .some(value => value?.toLowerCase().includes(search)))
     if (!repositoryMatches && pullRequests.length === 0) return []
     if (filter === "pull-requests" && pullRequests.length === 0) return []
-    if (filter === "findings" && !pullRequests.some(pull => pull.findings.length > 0)) return []
     return [{ ...repository, pullRequests }]
   })
 }

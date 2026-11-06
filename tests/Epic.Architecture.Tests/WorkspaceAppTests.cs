@@ -20,16 +20,22 @@ public sealed class WorkspaceAppTests
         var tools = await server.Client.ListToolsAsync();
         var open = Assert.Single(tools, tool => tool.Name == "workspace_open");
         var ui = open.ProtocolTool.Meta!["ui"]!;
-        var entrypoint = Assert.Single(open.ProtocolTool.Meta!["openai/ui"]!["entrypoints"]!.AsArray());
-        Assert.Equal("thread", entrypoint!["type"]!.GetValue<string>());
         Assert.Equal(Uri, ui["resourceUri"]!.GetValue<string>());
-        Assert.Contains("model", ui["visibility"]!.AsArray().Select(value => value!.GetValue<string>()));
-        Assert.Contains("app", ui["visibility"]!.AsArray().Select(value => value!.GetValue<string>()));
+        Assert.Equal("app", Assert.Single(ui["visibility"]!.AsArray())!.GetValue<string>());
+        Assert.Null(open.ProtocolTool.Meta?["openai/ui"]);
         var create = Assert.Single(tools, tool => tool.Name == "create_workspace");
+        var entrypoint = Assert.Single(create.ProtocolTool.Meta!["openai/ui"]!["entrypoints"]!.AsArray());
+        Assert.Equal("thread", entrypoint!["type"]!.GetValue<string>());
         var createUi = create.ProtocolTool.Meta!["ui"]!;
         Assert.Equal(Uri, createUi["resourceUri"]!.GetValue<string>());
         Assert.Contains("model", createUi["visibility"]!.AsArray().Select(value => value!.GetValue<string>()));
-        foreach (var tool in tools.Where(tool => tool.Name is not ("workspace_open" or "create_workspace")))
+        Assert.Contains("app", createUi["visibility"]!.AsArray().Select(value => value!.GetValue<string>()));
+        Assert.Contains("create_workspace", server.Client.ServerInstructions!);
+        Assert.Contains("open_work_item", server.Client.ServerInstructions!);
+        Assert.DoesNotContain(tools, tool => tool.Name == "workspace_work_item_read");
+        var workItem = Assert.Single(tools, tool => tool.Name == "open_work_item");
+        Assert.Null(workItem.ProtocolTool.Meta?["ui"]);
+        foreach (var tool in tools.Where(tool => tool.Name is not ("workspace_open" or "create_workspace" or "open_work_item")))
             Assert.Equal("app", Assert.Single(tool.ProtocolTool.Meta!["ui"]!["visibility"]!.AsArray())!.GetValue<string>());
 
         var launch = await server.Client.CallToolAsync("workspace_open");
@@ -245,8 +251,8 @@ public sealed class WorkspaceAppTests
         await using var command = db.CreateCommand();
         command.CommandText = """
             INSERT INTO Flags (FlagId, RepositoryId, OwnerReference, RevisionId, RaisedBy, RaisedUtcTicks,
-                RaisedOffsetMinutes)
-            SELECT 'reviewed-flag', RepositoryId, OwnerReference, InitialRevisionId, 'raiser', CreatedUtcTicks - 10000000, 0
+                RaisedOffsetMinutes, State)
+            SELECT 'reviewed-flag', RepositoryId, OwnerReference, InitialRevisionId, 'raiser', CreatedUtcTicks - 10000000, 0, 'Raised'
             FROM Findings;
             INSERT INTO FlagDisplayNumbers (FlagId) VALUES ('reviewed-flag');
             """;
@@ -320,10 +326,42 @@ public sealed class WorkspaceAppTests
     {
         await using var server = await ServerProcess.StartAsync("workspace",
             extra: new() { ["MCP_ALLOWED_ACTIONS"] = "workspace.read" }, capabilities: Apps);
+        Assert.Empty((await Call(server, "review_catalog")).GetProperty("repositories").EnumerateArray());
+        await Error(server, "pull_request_review", "not authorized", ("repositoryId", "outside"), ("number", 42));
         await Error(server, "context_create", "not authorized", ("input", Context("Denied")));
         await Error(server, "browse_folders", "not authorized");
         await Error(server, "launch", "not authorized", ("draftId", Guid.NewGuid()), ("name", "Denied"), ("repositories", Array.Empty<object>()));
         Assert.Single((await Call(server, "model_get")).GetProperty("boundedContexts").EnumerateArray());
+    }
+
+    [Fact]
+    public async Task Settings_PersistAcrossRestartAndRejectInvalidEditsWithoutExposingTheToken()
+    {
+        var path = Path.Combine(ServerProcess.Repository, "artifacts", "tests", Guid.NewGuid() + ".db");
+        const string token = "settings-test-token";
+        var environment = new Dictionary<string, string?> { ["EPIC_DATABASE"] = path, ["EPIC_ADO_PAT"] = token };
+        var style = "Use short sentences.\r\n".PadRight(1000, 'x');
+        await using (var server = await ServerProcess.StartAsync("workspace", extra: environment, capabilities: Apps))
+        {
+            var initial = await Call(server, "settings_get");
+            Assert.Equal(JsonValueKind.Null, initial.GetProperty("azureDevOpsOrganizationUrl").ValueKind);
+            Assert.True(initial.GetProperty("azureDevOpsPatConfigured").GetBoolean());
+            var saved = await Call(server, "settings_save", ("azureDevOpsOrganizationUrl", "https://dev.azure.com/contoso"), ("azureDevOpsCommentWritingStyle", style));
+            Assert.Equal(style, saved.GetProperty("azureDevOpsCommentWritingStyle").GetString());
+            Assert.DoesNotContain(token, saved.GetRawText());
+            await Error(server, "settings_save", "1000 characters", ("azureDevOpsOrganizationUrl", "https://dev.azure.com/other"), ("azureDevOpsCommentWritingStyle", style + "x"));
+            await Error(server, "settings_save", "HTTPS", ("azureDevOpsOrganizationUrl", "http://dev.azure.com/other"), ("azureDevOpsCommentWritingStyle", "Other"));
+        }
+        await using (var reopened = await ServerProcess.StartAsync("workspace", extra: environment, capabilities: Apps))
+        {
+            var saved = await Call(reopened, "settings_get");
+            Assert.Equal("https://dev.azure.com/contoso", saved.GetProperty("azureDevOpsOrganizationUrl").GetString());
+            Assert.Equal(style, saved.GetProperty("azureDevOpsCommentWritingStyle").GetString());
+        }
+        environment["MCP_ALLOWED_ACTIONS"] = "workspace.read";
+        await using var readOnly = await ServerProcess.StartAsync("workspace", extra: environment, capabilities: Apps);
+        await Error(readOnly, "settings_save", "not authorized", ("azureDevOpsOrganizationUrl", "https://dev.azure.com/other"), ("azureDevOpsCommentWritingStyle", "Denied"));
+        Assert.Equal(style, (await Call(readOnly, "settings_get")).GetProperty("azureDevOpsCommentWritingStyle").GetString());
     }
 
     private static object Context(string name) => new { name, purpose = "Describe the boundary.", reviewStatus = "Draft", expectedVersion = 0 };
@@ -334,14 +372,18 @@ public sealed class WorkspaceAppTests
 
     private static async Task<JsonElement> Call(ServerProcess server, string operation, params (string Name, object Value)[] arguments)
     {
-        var result = await server.Client.CallToolAsync("workspace_" + operation, arguments.ToDictionary(pair => pair.Name, pair => (object?)pair.Value));
+        using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(30));
+        var result = await server.Client.CallToolAsync("workspace_" + operation,
+            arguments.ToDictionary(pair => pair.Name, pair => (object?)pair.Value), cancellationToken: timeout.Token);
         Assert.False(result.IsError == true, string.Join(" ", result.Content.OfType<TextContentBlock>().Select(item => item.Text)));
         return result.StructuredContent!.Value;
     }
 
     private static async Task Error(ServerProcess server, string operation, string message, params (string Name, object Value)[] arguments)
     {
-        var result = await server.Client.CallToolAsync("workspace_" + operation, arguments.ToDictionary(pair => pair.Name, pair => (object?)pair.Value));
+        using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(30));
+        var result = await server.Client.CallToolAsync("workspace_" + operation,
+            arguments.ToDictionary(pair => pair.Name, pair => (object?)pair.Value), cancellationToken: timeout.Token);
         Assert.True(result.IsError == true);
         Assert.Contains(message, Assert.IsType<TextContentBlock>(Assert.Single(result.Content)).Text);
     }

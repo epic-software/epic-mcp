@@ -181,8 +181,7 @@
     font-weight: 400;
 }
 
-.workspace-setup,
-.workspace-canvas {
+.workspace-setup {
     background-color: var(--background);
     background-image:
         var(--canvas-vignette),

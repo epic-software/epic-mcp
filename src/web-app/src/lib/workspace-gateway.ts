@@ -12,6 +12,7 @@ export interface WorkspaceReviewRepository {
   shortName: string | null
   checkoutPath: string | null
   repositoryId: string
+  loadError: string | null
   pullRequests: {
     number: number | null
     externalReference: string | null
@@ -20,8 +21,30 @@ export interface WorkspaceReviewRepository {
     isDraft: boolean | null
     webUrl: string | null
     observedAtUtc: string
-    findings: { id: string; displayId: string; title: string; description: string; severity: string }[]
+    isLocal: boolean
   }[]
+}
+
+export interface RepositoryPullRequestDetail {
+  repositoryId: string
+  repositoryName: string
+  details: PullRequestReviewDetails
+}
+
+export interface PullRequestReviewDetails {
+  summary: WorkspaceReviewRepository["pullRequests"][number]
+  createdBy: string
+  sourceBranch: string
+  targetBranch: string
+  description: string | null
+  mergeStatus: string
+  requiredApprovals: number | null
+  activeThreads: number
+  resolvedThreads: number
+  commits: { id: string; author: string; comment: string }[]
+  changes: { path: string; changeType: string; addedLines: number | null; modifiedLines: number | null; removedLines: number | null }[]
+  reviewers: { displayName: string; isRequired: boolean; vote: number }[]
+  policies: { name: string; status: string; isBlocking: boolean }[]
 }
 
 export interface PersistedFinding {
@@ -69,10 +92,25 @@ export interface PersistedFindingRevision {
   reproductionRunCount?: number | null
 }
 
+export const COMMENT_WRITING_STYLE_MAX_LENGTH = 1000
+
+export interface WorkspaceSettings {
+  azureDevOpsOrganizationUrl: string | null
+  azureDevOpsCommentWritingStyle: string
+  azureDevOpsPatConfigured: boolean
+}
+
+export type WorkspaceSettingsInput = Pick<WorkspaceSettings, "azureDevOpsOrganizationUrl" | "azureDevOpsCommentWritingStyle">
+
 export interface WorkspaceGateway {
+  openExternalLink(url: string): Promise<void>
+  readSettings(signal?: AbortSignal): Promise<WorkspaceSettings>
+  saveSettings(input: WorkspaceSettingsInput): Promise<WorkspaceSettings>
   decideFlag(id: string, accept: boolean): Promise<void>
   readFindings(signal?: AbortSignal): Promise<{ findings: PersistedFinding[]; flags: PersistedFlag[] }>
   readReviewCatalog(signal?: AbortSignal): Promise<WorkspaceReviewRepository[]>
+  readPullRequestDetail(repositoryId: string, number: number, signal?: AbortSignal): Promise<RepositoryPullRequestDetail>
+  reviewPullRequest(repositoryId: string, number: number): Promise<WorkspaceReviewRepository["pullRequests"][number]>
   readModel(signal?: AbortSignal): Promise<DomainModel>
   saveBoundedContext(input: BoundedContextInput, id?: string): Promise<BoundedContext>
   saveConcept(contextId: string, input: ConceptInput, id?: string): Promise<Concept>

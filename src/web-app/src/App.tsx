@@ -1,7 +1,10 @@
 import { useEffect, useRef, useState, useSyncExternalStore, type ReactNode } from "react"
 
 import { RepositoryReviews } from "@/components/repository-reviews"
+import { PullRequestDetailPage } from "@/components/pull-request-detail"
+import { parsePullRequestRoute } from "@/viewmodels/pull-request-detail"
 import { AppShell } from "@/components/app-shell"
+import { SettingsPage } from "@/components/settings-page"
 import { ConceptDefinitionsProvider } from "@/components/concept-definitions"
 import { BoundedContextsPage, ContextDetailPage } from "@/components/model-pages"
 import { ConceptDetailPage } from "@/components/concept-detail-page"
@@ -96,7 +99,9 @@ export function App({ gateway, workspace, displayControl, renderIndexPage }: {
   const context = model?.boundedContexts.find((item) => item.id === contextId)
   const concept = model?.concepts.find((item) => item.id === conceptId && item.contextId === contextId)
   const showConcepts = Boolean(match?.[2])
+  const pullRequestRoute = parsePullRequestRoute(pageId)
   let page = resolvePage(pageId)
+  if (pullRequestRoute) page = { id: "repositories", title: `Pull request #${pullRequestRoute.number}`, breadcrumbs: [{ title: "Repositories", href: "#repositories" }, { title: `Pull request #${pullRequestRoute.number}` }] }
   if (pageId === "index" && indexTrail.length) {
     page = { id: "index", title: indexTrail[indexTrail.length - 1].title, breadcrumbs: indexTrail }
   }
@@ -166,7 +171,9 @@ export function App({ gateway, workspace, displayControl, renderIndexPage }: {
         : context && model ? <ContextDetailPage key={context.id} context={context} concepts={model.concepts.filter((concept) => concept.contextId === context.id)} model={model} showConcepts={showConcepts} workflow={context.id === reviewWorkflow.contextId ? reviewWorkflow : undefined} onSaveContext={saveContext} onSaveConcept={saveConcept} onSaveField={saveField} onRemoveField={removeField} />
         : isModelPage ? <div className="space-y-3 p-6"><h1 className="text-xl font-semibold">Bounded context not found</h1><a className="text-sm underline" href="#bounded-contexts">All bounded contexts</a></div>
         : isReviewScenariosPage ? <ProcessScenariosPage title={reviewProcess.title} viewModel={reviewScenarios} />
+        : pageId === "settings" ? <SettingsPage gateway={gateway} />
         : pageId === "repositories" ? <RepositoryReviews gateway={gateway} />
+        : pullRequestRoute ? <PullRequestDetailPage key={pageId} gateway={gateway} repositoryId={pullRequestRoute.repositoryId} number={pullRequestRoute.number} />
         : pageId === "index" ? renderIndexPage(setIndexTrail, indexToolbar)
         : isReviewPage ? <ReviewPage route={reviewRoute} detail={detail} collection={reviewCollection} model={review.model} loading={review.loading} loadError={review.loadError} filters={reviewFilters} setFilters={setReviewFilters} onDecideFlag={review.decideFlag} />
         : viewModel.primaryNavigation.some((item) => item.id === pageId) ? <div className="mx-auto flex w-full max-w-[1600px] flex-1 flex-col gap-6 px-4 py-8 sm:px-8"><h1 className="text-2xl font-semibold tracking-tight">{page.title}</h1><div className="flex min-h-56 flex-col items-center justify-center gap-2 rounded-xl border border-dashed bg-card px-6 text-center"><h2 className="text-sm font-medium">No {page.title.toLowerCase()} content yet</h2><p className="text-sm text-muted-foreground">This page is ready for content.</p></div></div>

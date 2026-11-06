@@ -6,18 +6,18 @@ import { filterRepositoryReviews } from "../src/viewmodels/repository-reviews.ts
 
 const repositories: WorkspaceReviewRepository[] = [
   {
-    repositoryId: "pricing", workspaceName: "Energy", repositoryName: "Pricing service", shortName: "price", checkoutPath: "C:\\Repos\\Pricing",
+    loadError: null, repositoryId: "pricing", workspaceName: "Energy", repositoryName: "Pricing service", shortName: "price", checkoutPath: "C:\\Repos\\Pricing",
     pullRequests: [
       { number: 42, externalReference: null, title: "Fix rounding", status: "Active", isDraft: false, webUrl: "https://example.com/pulls/42", observedAtUtc: "2026-11-05T10:00:00Z",
-        findings: [{ id: "finding-1", displayId: "F1", title: "Lost precision", description: "Rounding removes a significant digit.", severity: "High" }] },
-      { number: 7, externalReference: null, title: "Update dependencies", status: "Completed", isDraft: null, webUrl: null, observedAtUtc: "2026-11-04T10:00:00Z", findings: [] },
+        isLocal: false },
+      { number: 7, externalReference: null, title: "Update dependencies", status: "Completed", isDraft: null, webUrl: null, observedAtUtc: "2026-11-04T10:00:00Z", isLocal: true },
     ],
   },
   {
-    repositoryId: "web", workspaceName: "Energy", repositoryName: "Customer portal", shortName: null, checkoutPath: null,
-    pullRequests: [{ number: null, externalReference: "refs/reviews/ABC", title: null, status: null, isDraft: true, webUrl: null, observedAtUtc: "2026-11-03T10:00:00Z", findings: [] }],
+    loadError: null, repositoryId: "web", workspaceName: "Energy", repositoryName: "Customer portal", shortName: null, checkoutPath: null,
+    pullRequests: [{ number: null, externalReference: "refs/reviews/ABC", title: null, status: null, isDraft: true, webUrl: null, observedAtUtc: "2026-11-03T10:00:00Z", isLocal: true }],
   },
-  { repositoryId: "docs", workspaceName: "Handbook", repositoryName: "Documentation", shortName: "docs", checkoutPath: "C:\\Handbook", pullRequests: [] },
+  { loadError: null, repositoryId: "docs", workspaceName: "Handbook", repositoryName: "Documentation", shortName: "docs", checkoutPath: "C:\\Handbook", pullRequests: [] },
 ]
 
 test("repository search includes names, short keys, workspaces and checkout paths without hiding their pull requests", () => {
@@ -41,11 +41,10 @@ test("pull request search keeps its owning checkout and narrows the displayed re
   assert.deepEqual(repositories, before)
 })
 
-test("repository filters combine with search and only count findings in the matching pull requests", () => {
+test("repository filters combine with search and preserve external and local pull requests", () => {
   assert.deepEqual(filterRepositoryReviews(repositories, "", "pull-requests"), repositories.slice(0, 2))
-  assert.deepEqual(filterRepositoryReviews(repositories, "", "findings"), [repositories[0]])
-  assert.deepEqual(filterRepositoryReviews(repositories, "dependencies", "findings"), [])
-  assert.deepEqual(filterRepositoryReviews(repositories, "rounding", "findings")[0].pullRequests, [repositories[0].pullRequests[0]])
+  assert.deepEqual(filterRepositoryReviews(repositories, "dependencies", "pull-requests")[0].pullRequests, [repositories[0].pullRequests[1]])
+  assert.deepEqual(filterRepositoryReviews(repositories, "rounding", "pull-requests")[0].pullRequests, [repositories[0].pullRequests[0]])
   assert.deepEqual(filterRepositoryReviews(repositories, "docs", "pull-requests"), [])
 })
 

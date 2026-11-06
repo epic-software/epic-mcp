@@ -1,0 +1,31 @@
+using Epic.Domain.Reviews.PullRequest;
+using Epic.Infra.Sql.Findings;
+using Microsoft.EntityFrameworkCore;
+
+namespace Epic.Infra.Sql;
+
+/// <summary>Keeps one canonical local identity across review admission and Finding registration.</summary>
+internal static class PullRequestObservations
+{
+    /// <summary>Stages a provider observation in the caller's transaction.</summary>
+    internal static async Task<PullRequest> StageAsync(EpicDbContext db, string repositoryId,
+        PullRequest value, CancellationToken token)
+    {
+        var retained = await db.Set<PullRequest>().SingleOrDefaultAsync(row =>
+            EF.Property<string>(row, PullRequestConfiguration.RepositoryId) == repositoryId &&
+            EF.Property<string>(row, PullRequestConfiguration.ProviderPrKey) == value.Reference, token);
+        if (retained is not null)
+        {
+            retained.ApplyObservation(value);
+            return retained;
+        }
+
+        var entry = db.Entry(value);
+        entry.Property(PullRequestConfiguration.RepositoryId).CurrentValue = repositoryId;
+        entry.Property(PullRequestConfiguration.ProviderPrKey).CurrentValue = value.Reference;
+        entry.Property(PullRequestConfiguration.PullRequestId).CurrentValue = Guid.NewGuid().ToString("D");
+        db.Add(value);
+        return value;
+    }
+
+}

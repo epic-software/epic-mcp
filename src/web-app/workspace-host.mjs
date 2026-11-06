@@ -5,7 +5,7 @@ const status = document.querySelector("#status")
 const token = document.documentElement.dataset.bridgeToken
 const dark = matchMedia("(prefers-color-scheme: dark)")
 const hostInfo = { name: "Epic Workspace browser host", version: "1.0.0" }
-const bridge = new AppBridge(null, hostInfo, { serverTools: {}, serverResources: {} }, {
+const bridge = new AppBridge(null, hostInfo, { serverTools: {}, serverResources: {}, openLinks: {} }, {
   hostContext: { theme: dark.matches ? "dark" : "light", displayMode: "inline", availableDisplayModes: ["inline"] },
 })
 
@@ -21,6 +21,15 @@ async function forward(path, params) {
 
 bridge.oncalltool = (params) => forward("/tool", params)
 bridge.onreadresource = (params) => forward("/resource", params)
+bridge.onopenlink = async ({ url }) => {
+  const target = new URL(url)
+  if (target.protocol !== "https:" || target.username || target.password) return { isError: true }
+  const tab = window.open("about:blank", "_blank")
+  if (!tab) return { isError: true }
+  tab.opener = null
+  tab.location.replace(target.href)
+  return {}
+}
 const timeout = setTimeout(() => { status.textContent = "Workspace could not connect. Reload to try again." }, 15000)
 bridge.oninitialized = async () => {
   clearTimeout(timeout)

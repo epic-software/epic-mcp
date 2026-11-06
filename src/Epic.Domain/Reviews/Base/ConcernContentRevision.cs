@@ -39,6 +39,12 @@ public sealed class ConcernContentRevision
     /// </summary>
     public string Digest { get; }
 
+    private ConcernContentRevision()
+    {
+        Reference = null!; Content = null!; Digest = null!;
+        reportBytes = []; canonicalEnvelope = [];
+    }
+
     /// <summary>
     /// Snapshots evidence without silently normalizing report bytes.
     /// </summary>

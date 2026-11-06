@@ -1,3 +1,4 @@
+import { Settings2 } from "lucide-react"
 import { ThemeSwitch } from "@/components/theme-switch"
 import { cn } from "@/lib/utils"
 import type { ShellViewModel } from "@/viewmodels/app-shell"
@@ -28,7 +29,7 @@ export function AppHeader({ viewModel, activePage }: { viewModel: ShellViewModel
           ))}
         </ul>
       </nav>
-      <div className="absolute top-2 right-3 flex h-8 items-center sm:static sm:h-14 sm:shrink-0 sm:px-5"><ThemeSwitch /></div>
+      <div className="absolute top-2 right-3 flex h-8 items-center gap-3 sm:static sm:h-14 sm:shrink-0 sm:px-5"><a href="#settings" aria-label="Settings" aria-current={activePage === "settings" ? "page" : undefined} className="inline-flex size-8 items-center justify-center rounded-md outline-none hover:bg-top-navigation-accent focus-visible:ring-2 focus-visible:ring-current"><Settings2 className="size-4" aria-hidden="true" /></a><ThemeSwitch /></div>
     </header>
   )
 }

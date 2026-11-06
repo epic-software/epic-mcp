@@ -1,6 +1,6 @@
 using Microsoft.TeamFoundation.SourceControl.WebApi;
 
-namespace Epic.Ado.Connector;
+namespace Epic.Ado.Connector.PullRequests;
 
 /// <summary>
 /// Reads repositories through the Azure DevOps Git client.
