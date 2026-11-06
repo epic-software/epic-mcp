@@ -27,6 +27,8 @@ if (-not $FixtureModules) {
   & $Dotnet publish (Join-Path $repository 'src/Epic.Findings.Db/Epic.Findings.Db.csproj') @common -o (Join-Path $destination 'tools/findings-db')
   if ($LASTEXITCODE) { throw 'Findings database tool publish failed.' }
 }
+$moduleCommon = @($common)
+$moduleCommon[3] = 'false'
 $packages = @(
   @{ Id = 'analysis'; Project = 'Epic.Analysis' },
   @{ Id = 'findings'; Project = 'Epic.Labs.Findings' },
@@ -38,7 +40,9 @@ if (-not $FixtureModules) {
 foreach ($package in $packages) {
   $moduleDirectory = Join-Path $destination ('modules/' + $package.Id)
   $projectRoot = if ($FixtureModules -and $package.Id -ne 'prompt-assistance') { 'tests/Fixtures' } else { 'src' }
-  & $Dotnet publish (Join-Path $repository ($projectRoot + '/' + $package.Project + '/' + $package.Project + '.csproj')) @common -o $moduleDirectory
+  # Modules share the host's runtime. Bundling another runtime in each module
+  # creates duplicate framework assembly identities in the module load context.
+  & $Dotnet publish (Join-Path $repository ($projectRoot + '/' + $package.Project + '/' + $package.Project + '.csproj')) @moduleCommon -o $moduleDirectory
   if ($LASTEXITCODE) { throw ('Module publish failed: ' + $package.Id) }
   # Only boundary assemblies are unified by the loader.
   foreach ($shared in @('Epic.Mcp', 'ModelContextProtocol', 'ModelContextProtocol.Core', 'ModelContextProtocol.Extensions.Apps',

@@ -56,6 +56,18 @@ public sealed class CancellationTests
         Assert.Equal(0, server.ExitCode);
     }
 
+    [Fact, Trait("Requirement", "shutdown")]
+    public async Task StopAsync_IdleHost_PreservesProcessCompletionDetails()
+    {
+        await using var server = await ServerProcess.StartAsync("");
+
+        await server.StopAsync();
+
+        var completion = Assert.IsType<ModelContextProtocol.Client.StdioClientCompletionDetails>(await server.Client.Completion);
+        Assert.Equal(0, completion.ExitCode);
+        Assert.Equal(0, server.ExitCode);
+    }
+
     private static JsonRpcRequest WaitingRequest() => new()
     {
         Id = new RequestId("cancel-probe-17"), Method = RequestMethods.ToolsCall,

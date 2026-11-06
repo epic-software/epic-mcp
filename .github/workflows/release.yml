@@ -1,0 +1,149 @@
+name: Build and release MCP
+on:
+  push:
+    branches: [main]
+  pull_request:
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  verify:
+    uses: ./.github/workflows/ci.yml
+  package:
+    needs: verify
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - { runner: windows-latest, rid: win-x64 }
+          - { runner: ubuntu-latest, rid: linux-x64 }
+    runs-on: ${{ matrix.runner }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-dotnet@v4
+        with:
+          global-json-file: global.json
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+      - name: Test Windows installer
+        if: runner.os == 'Windows'
+        shell: pwsh
+        run: ./scripts/test-install.ps1
+      - name: Publish and smoke test
+        shell: pwsh
+        run: |
+          ./scripts/Publish-Epic.ps1 -Runtime '${{ matrix.rid }}' -SelfContained -Output 'artifacts/package'
+          if ($IsWindows) { ./scripts/Update-EpicModuleHashes.ps1 -PackageRoot artifacts/package }
+          node scripts/smoke-package.cjs artifacts/package
+          if ($LASTEXITCODE) { exit $LASTEXITCODE }
+      - name: Archive and checksum
+        shell: pwsh
+        run: |
+          $rid = '${{ matrix.rid }}'
+          $name = if ($IsWindows) { "epic-$rid.zip" } else { "epic-$rid.tar.gz" }
+          New-Item -ItemType Directory -Force artifacts/release | Out-Null
+          $archive = Join-Path (Resolve-Path artifacts/release) $name
+          if ($IsWindows) { Compress-Archive -Path artifacts/package/* -DestinationPath $archive }
+          else { tar -czf $archive -C artifacts/package .; if ($LASTEXITCODE) { exit $LASTEXITCODE } }
+          (Get-FileHash $archive -Algorithm SHA256).Hash.ToLowerInvariant() | Set-Content "$archive.sha256" -NoNewline
+      - uses: actions/upload-artifact@v4
+        with:
+          name: package-${{ matrix.rid }}
+          path: artifacts/release/*
+          if-no-files-found: error
+  sign-windows:
+    if: github.event_name == 'push' && github.ref == 'refs/heads/main'
+    needs: package
+    runs-on: windows-latest
+    environment: production
+    permissions:
+      contents: read
+      id-token: write
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-dotnet@v4
+        with:
+          global-json-file: global.json
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+      - uses: actions/download-artifact@v4
+        with:
+          name: package-win-x64
+          path: artifacts/unsigned
+      - name: Extract Windows bundle and select project binaries
+        shell: pwsh
+        run: |
+          Expand-Archive artifacts/unsigned/epic-win-x64.zip artifacts/package
+          $paths = @(
+            'Epic.Mcp.Host.exe', 'Epic.Mcp.Host.dll', 'Epic.Mcp.dll',
+            'modules/analysis/Epic.Analysis.dll', 'modules/findings/Epic.Labs.Findings.dll',
+            'modules/findings/Epic.Domain.dll', 'modules/prompt-assistance/Epic.PromptAssistance.dll'
+          )
+          foreach ($path in $paths) {
+            if (-not (Test-Path -LiteralPath (Join-Path artifacts/package $path) -PathType Leaf)) { throw "Missing signing target: $path" }
+          }
+          [IO.File]::WriteAllLines((Join-Path (Resolve-Path artifacts/package).Path 'signing-targets.txt'), $paths)
+      - name: Azure login with federated identity
+        uses: azure/login@7184910d9eb2b1c5e48f7073824a90609bb9b6d6 # v2.3.1
+        with:
+          client-id: ${{ vars.SIGNING_AZURE_CLIENT_ID }}
+          tenant-id: ${{ vars.SIGNING_AZURE_TENANT_ID }}
+          subscription-id: ${{ vars.SIGNING_AZURE_SUBSCRIPTION_ID }}
+      - name: Sign Windows binaries
+        uses: azure/artifact-signing-action@c7ab2a863ab5f9a846ddb8265964877ef296ee82 # v2
+        with:
+          endpoint: https://weu.codesigning.azure.net/
+          signing-account-name: dmr-epic-prd-sgn
+          certificate-profile-name: dmr-epic-prd-pub-trust
+          files-catalog: ${{ github.workspace }}\artifacts\package\signing-targets.txt
+          exclude-environment-credential: true
+          exclude-azure-cli-credential: false
+      - name: Verify signatures and package
+        shell: pwsh
+        run: |
+          $root = (Resolve-Path artifacts/package).Path
+          $catalog = Join-Path $root 'signing-targets.txt'
+          foreach ($path in Get-Content -LiteralPath $catalog) {
+            $signature = Get-AuthenticodeSignature -LiteralPath (Join-Path $root $path)
+            if ($signature.Status -ne 'Valid' -or -not $signature.TimeStamperCertificate) { throw "Invalid or untimestamped signature: $path ($($signature.Status))" }
+          }
+          Remove-Item -LiteralPath $catalog
+          ./scripts/Update-EpicModuleHashes.ps1 -PackageRoot $root
+          node scripts/smoke-package.cjs $root
+          if ($LASTEXITCODE) { exit $LASTEXITCODE }
+          New-Item -ItemType Directory -Force artifacts/signed | Out-Null
+          $archive = Join-Path (Resolve-Path artifacts/signed) 'epic-win-x64.zip'
+          Compress-Archive -Path "$root/*" -DestinationPath $archive
+          (Get-FileHash $archive -Algorithm SHA256).Hash.ToLowerInvariant() | Set-Content "$archive.sha256" -NoNewline
+      - uses: actions/upload-artifact@v4
+        with:
+          name: signed-win-x64
+          path: artifacts/signed/*
+          if-no-files-found: error
+  release:
+    if: github.event_name == 'push' && github.ref == 'refs/heads/main'
+    needs: [package, sign-windows]
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          path: release/unsigned
+          pattern: package-*
+          merge-multiple: true
+      - uses: actions/download-artifact@v4
+        with:
+          name: signed-win-x64
+          path: release/signed
+      - name: Publish commit-associated prerelease
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+          SHA: ${{ github.sha }}
+          TAG: main-${{ github.run_number }}-${{ github.run_attempt }}
+        run: |
+          cp release/signed/* release/unsigned/
+          gh release create "$TAG" release/unsigned/* --target "$SHA" --title "Main build $TAG" --notes "Automated main build for commit $SHA." --prerelease --latest=false
