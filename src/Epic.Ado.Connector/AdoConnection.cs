@@ -1,3 +1,4 @@
+using System.Runtime.Loader;
 using Epic.Ado.Connector.PullRequests;
 using Epic.Ado.Connector.TestCases;
 using Epic.Ado.Connector.Work;
@@ -71,6 +72,8 @@ public sealed class AdoConnection : IDisposable
     {
         ArgumentNullException.ThrowIfNull(organizationUrl);
         ArgumentException.ThrowIfNullOrWhiteSpace(personalAccessToken);
+        // The SDK resolves JSON type converters by name while discovering organization services.
+        using var reflection = AssemblyLoadContext.EnterContextualReflection(typeof(AdoConnection).Assembly);
         var connection = new VssConnection(organizationUrl, new VssBasicCredential(string.Empty, personalAccessToken));
         try
         {
