@@ -39,6 +39,10 @@ public sealed class IndexAppTests
             var tools = await server.Client.ListToolsAsync();
             var upload = Assert.Single(tools, tool => tool.Name == "index_upload");
             Assert.Equal("ui://epic/workspace/app.html", upload.ProtocolTool.Meta!["ui"]!["resourceUri"]!.GetValue<string>());
+            var addDocument = Assert.Single(tools, tool => tool.Name == "index_work_item_dossier_save");
+            Assert.Null(addDocument.ProtocolTool.Meta?["ui"]);
+            var catalogTool = Assert.Single(tools, tool => tool.Name == "index_catalog");
+            Assert.Contains("model", catalogTool.ProtocolTool.Meta!["ui"]!["visibility"]!.AsArray().Select(value => value!.GetValue<string>()));
 
             var catalog = await Call(server, "catalog");
             Assert.Equal(2, catalog.GetProperty("workspaces").GetArrayLength());

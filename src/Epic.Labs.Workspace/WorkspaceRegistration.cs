@@ -5,7 +5,8 @@ namespace Epic.Labs.Workspace;
 /// <summary>Turns a setup draft and existing checkout folders into a local workspace.</summary>
 internal sealed class WorkspaceRegistration(IWorkspaceRegistrationStore store, IRepositoryFolders folders)
 {
-    private static readonly Guid LocalOrganizationId = new("99b7162e-af26-46ca-90bf-1c4b4363538a");
+    /// <summary>Scopes setup and repository reviews to the same installation catalog.</summary>
+    internal static readonly Guid LocalOrganizationId = new("99b7162e-af26-46ca-90bf-1c4b4363538a");
 
     /// <summary>Gives each setup view a stable identity for launch retries.</summary>
     public WorkspaceEntry Entry(bool create = false)

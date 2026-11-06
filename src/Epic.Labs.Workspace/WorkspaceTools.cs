@@ -10,8 +10,8 @@ namespace Epic.Labs.Workspace;
 
 /// <summary>Projects the Workspace application operations onto explicit MCP contracts.</summary>
 [McpServerToolType]
-internal sealed class WorkspaceTools(DefinitionService service, WorkspaceRegistration registration,
-    ICapabilityAuthorization authorization)
+internal sealed class WorkspaceTools(DefinitionService service, WorkspaceRegistration registration, SettingsService settings,
+    RepositoryPullRequests pullRequests, ICapabilityAuthorization authorization)
 {
     /// <summary>Uses a stable URI so hosts can associate this View with its tools.</summary>
     internal const string Uri = "ui://epic/workspace/app.html";
@@ -20,10 +20,15 @@ internal sealed class WorkspaceTools(DefinitionService service, WorkspaceRegistr
     internal static IReadOnlyList<string> Names { get; } = [
         "workspace_open",
         "create_workspace",
+        WorkItemTools.ReadName,
         "workspace_browse_folders",
         "workspace_launch",
         "workspace_model_get",
+        "workspace_settings_get",
+        "workspace_settings_save",
         "workspace_review_catalog",
+        "workspace_pull_request_review",
+        "workspace_pull_request_detail",
         "workspace_findings_list",
         "workspace_flag_decide",
         "workspace_context_create",
@@ -38,10 +43,9 @@ internal sealed class WorkspaceTools(DefinitionService service, WorkspaceRegistr
         "workspace_relationship_delete"];
 
     /// <summary>Opens setup until the catalog has a workspace, then opens Epic Workspace.</summary>
-    [McpServerTool(Name = "workspace_open", ReadOnly = true, Destructive = false, Title = "Open Epic Workspace")]
-    [Description("Opens Epic Workspace, or shows setup when no workspace has been registered yet.")]
-    [McpAppUi(ResourceUri = Uri, Visibility = [McpUiToolVisibility.Model, McpUiToolVisibility.App])]
-    [McpMeta("openai/ui", JsonValue = """{"entrypoints":[{"type":"thread"}]}""")]
+    [McpServerTool(Name = "workspace_open", ReadOnly = true, Destructive = false, Title = "Resume Epic Workspace")]
+    [Description("Resumes the selected Epic workspace for the application, showing setup when the catalog is empty.")]
+    [McpAppUi(ResourceUri = Uri, Visibility = [McpUiToolVisibility.App])]
     public CallToolResult Open(CancellationToken cancellationToken) => Run("workspace.read", () =>
     {
         var entry = registration.Entry();
@@ -52,10 +56,11 @@ internal sealed class WorkspaceTools(DefinitionService service, WorkspaceRegistr
         return Result(counts, $"Epic Workspace: {counts.contextCount} bounded contexts, {counts.conceptCount} concepts and {counts.relationshipCount} relationships.");
     });
 
-    /// <summary>Opens a fresh draft when the user asks to create an Epic workspace.</summary>
-    [McpServerTool(Name = "create_workspace", ReadOnly = true, Destructive = false, Title = "Create Epic Workspace")]
-    [Description("Shows the setup screen when the user asks to create a new Epic workspace. The user names it, selects repository folders, and launches it from the view.")]
+    /// <summary>Opens setup for requests to open, initialize or create an Epic workspace.</summary>
+    [McpServerTool(Name = "create_workspace", ReadOnly = true, Destructive = false, Title = "Open, initialize or create Epic workspace")]
+    [Description("Use this when the user wants to open, init, initialize, create or start an Epic workspace, including 'I want to open an Epic workspace', 'init Epic workspace' and 'create an Epic workspace'. Opens a fresh setup draft, including when workspaces already exist. The user names the workspace, selects repository folders and launches it from the view.")]
     [McpAppUi(ResourceUri = Uri, Visibility = [McpUiToolVisibility.Model, McpUiToolVisibility.App])]
+    [McpMeta("openai/ui", JsonValue = """{"entrypoints":[{"type":"thread"}]}""")]
     public CallToolResult CreateWorkspace() => Run("workspace.write", () =>
         Result(registration.Entry(create: true), "Name the workspace and choose its repository folders in the Epic view."));
 
@@ -85,17 +90,55 @@ internal sealed class WorkspaceTools(DefinitionService service, WorkspaceRegistr
         return Result(service.Read(cancellationToken));
     });
 
-    /// <summary>Reads repository review records from the selected Findings module.</summary>
-    [McpServerTool(Name = "workspace_review_catalog", ReadOnly = true, Destructive = false)]
-    [Description("Lists Workspace repositories, pull requests and linked Findings.")]
+    /// <summary>Returns installation preferences without exposing provider credentials.</summary>
+    [McpServerTool(Name = "workspace_settings_get", ReadOnly = true, Destructive = false)]
+    [Description("Reads the Azure DevOps organization URL and comment writing style.")]
     [McpAppUi(ResourceUri = Uri, Visibility = [McpUiToolVisibility.App])]
-    public async Task<CallToolResult> GetReviewCatalog(IEnumerable<IWorkspaceReviewCatalog> catalogs,
-        CancellationToken cancellationToken)
+    public CallToolResult ReadSettings(CancellationToken cancellationToken) => Run("workspace.read", () =>
+        SettingsResult(settings.Read(cancellationToken)));
+
+    /// <summary>Commits the two preferences only after domain validation.</summary>
+    [McpServerTool(Name = "workspace_settings_save", ReadOnly = false, Destructive = false, Idempotent = true)]
+    [Description("Saves the Azure DevOps organization URL and comment writing style, limited to 1000 characters.")]
+    [McpAppUi(ResourceUri = Uri, Visibility = [McpUiToolVisibility.App])]
+    public CallToolResult SaveSettings(string? azureDevOpsOrganizationUrl, string azureDevOpsCommentWritingStyle,
+        CancellationToken cancellationToken) => Run("workspace.write", () =>
+            SettingsResult(settings.Save(azureDevOpsOrganizationUrl, azureDevOpsCommentWritingStyle, cancellationToken)));
+
+    /// <summary>Browses provider requests without retaining them or querying Findings.</summary>
+    [McpServerTool(Name = "workspace_review_catalog", ReadOnly = true, Destructive = false)]
+    [Description("Lists Workspace repositories and their external Azure DevOps pull requests.")]
+    [McpAppUi(ResourceUri = Uri, Visibility = [McpUiToolVisibility.App])]
+    public async Task<CallToolResult> GetReviewCatalog(CancellationToken cancellationToken)
     {
         authorization.Demand("workspace.read");
-        authorization.Demand("findings.query");
-        var catalog = catalogs.SingleOrDefault();
-        return Result(new { repositories = catalog is null ? [] : await catalog.ReadAsync(cancellationToken) });
+        return Result(new { repositories = await pullRequests.ListAsync(cancellationToken) });
+    }
+
+    /// <summary>Retains only the pull request explicitly chosen for local review.</summary>
+    [McpServerTool(Name = "workspace_pull_request_review", ReadOnly = false, Destructive = false, Idempotent = true)]
+    [Description("Pulls the selected Azure DevOps request into local review storage.")]
+    [McpAppUi(ResourceUri = Uri, Visibility = [McpUiToolVisibility.App])]
+    public async Task<CallToolResult> ReviewPullRequest(string repositoryId, int number, CancellationToken cancellationToken)
+    {
+        try
+        {
+            authorization.Demand("workspace.write");
+            return Result(await pullRequests.ReviewAsync(repositoryId, number, cancellationToken));
+        }
+        catch (PullRequestAccessException error) { return Error(error.Message); }
+        catch (UnauthorizedAccessException) { return Error("Workspace access is not authorized."); }
+    }
+
+    /// <summary>Keeps detail browsing restricted to requests already selected for review.</summary>
+    [McpServerTool(Name = "workspace_pull_request_detail", ReadOnly = true, Destructive = false)]
+    [Description("Reads provider details for a locally retained pull request review.")]
+    [McpAppUi(ResourceUri = Uri, Visibility = [McpUiToolVisibility.App])]
+    public async Task<CallToolResult> PullRequestDetail(string repositoryId, int number, CancellationToken cancellationToken)
+    {
+        authorization.Demand("workspace.read");
+        try { return Result(await pullRequests.DetailAsync(repositoryId, number, cancellationToken)); }
+        catch (PullRequestAccessException error) { return Error(error.Message); }
     }
 
     /// <summary>Lists persisted Findings in the review overview.</summary>
@@ -221,6 +264,13 @@ internal sealed class WorkspaceTools(DefinitionService service, WorkspaceRegistr
         return Result(new { removed = true });
     });
 
+    private static CallToolResult SettingsResult(Epic.Domain.Settings value) => Result(new
+    {
+        AzureDevOpsOrganizationUrl = value.AzureDevOpsOrganizationUrl?.AbsoluteUri,
+        value.AzureDevOpsCommentWritingStyle,
+        AzureDevOpsPatConfigured = !string.IsNullOrWhiteSpace(Environment.GetEnvironmentVariable("EPIC_ADO_PAT"))
+    });
+
     private CallToolResult Run(string action, Func<CallToolResult> operation)
     {
         try
@@ -228,7 +278,7 @@ internal sealed class WorkspaceTools(DefinitionService service, WorkspaceRegistr
             authorization.Demand(action);
             return operation();
         }
-        catch (Exception error) when (error is DefinitionEditException or WorkspaceSetupException)
+        catch (Exception error) when (error is DefinitionEditException or WorkspaceSetupException or SettingsEditException)
         {
             return Error(error.Message);
         }

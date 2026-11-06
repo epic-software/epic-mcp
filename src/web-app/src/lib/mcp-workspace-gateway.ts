@@ -20,7 +20,7 @@ export interface WorkspaceSetupGateway {
   launchWorkspace: (draftId: string, name: string, repositories: WorkspaceRepositoryDraft[]) => Promise<WorkspaceIdentity>
 }
 
-export function createMcpWorkspaceGateway(app: Pick<App, "callServerTool">): WorkspaceGateway & WorkspaceSetupGateway {
+export function createMcpWorkspaceGateway(app: Pick<App, "callServerTool" | "openLink">): WorkspaceGateway & WorkspaceSetupGateway {
   async function call<T>(operation: string, args: Record<string, unknown>, signal?: AbortSignal): Promise<T> {
     const result = await app.callServerTool({ name: "workspace_" + operation, arguments: args }, { signal })
     if (result.isError) {
@@ -32,12 +32,20 @@ export function createMcpWorkspaceGateway(app: Pick<App, "callServerTool">): Wor
   }
 
   return {
+    async openExternalLink(url) {
+      const result = await app.openLink({ url })
+      if (result.isError) throw new Error("The host could not open this link.")
+    },
     browseFolders: (path, signal) => call("browse_folders", path === undefined ? {} : { path }, signal),
     launchWorkspace: (draftId, name, repositories) => call("launch", { draftId, name, repositories }),
     async decideFlag(id, accept) { await call("flag_decide", { id, accept }) },
     readFindings: (signal) => call<{ findings: PersistedFinding[]; flags: PersistedFlag[] }>("findings_list", {}, signal),
     readReviewCatalog: async (signal) => (await call<{ repositories: WorkspaceReviewRepository[] }>("review_catalog", {}, signal)).repositories,
+    reviewPullRequest: (repositoryId, number) => call("pull_request_review", { repositoryId, number }),
+    readPullRequestDetail: (repositoryId, number, signal) => call("pull_request_detail", { repositoryId, number }, signal),
     readModel: (signal) => call("model_get", {}, signal),
+    readSettings: (signal) => call("settings_get", {}, signal),
+    saveSettings: (input) => call("settings_save", { ...input }),
     saveBoundedContext: (input, id) => id === undefined ? call("context_create", { input }) : call("context_update", { id, input }),
     saveConcept: (contextId, input, id) => id === undefined ? call("concept_create", { contextId, input }) : call("concept_update", { contextId, id, input }),
     createMember: (contextId, sourceId, input, role) => call("member_create", { contextId, sourceId, input, role }),

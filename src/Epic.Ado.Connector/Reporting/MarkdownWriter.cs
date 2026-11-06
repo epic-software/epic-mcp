@@ -16,12 +16,25 @@ public sealed partial class MarkdownWriter : IMarkdownWriter
     private static readonly HashSet<string> HeadingFields = ["System.Id", "System.WorkItemType", "System.Title", "System.State", "System.AssignedTo"];
 
     /// <inheritdoc />
+    public string Render(RelatedWorkItems workItems)
+    {
+        ArgumentNullException.ThrowIfNull(workItems);
+        var text = new StringBuilder();
+        AppendWorkItem(text, workItems.Root, 1, workItems.TestCases.ToDictionary(item => item.Id));
+        return text.ToString().ReplaceLineEndings("\r\n");
+    }
+
+    /// <inheritdoc />
+    public Task<string> WriteAsync(RelatedWorkItems workItems, string directory, CancellationToken cancellationToken) =>
+        WriteAsync(Render(workItems), directory, $"work-item-{workItems.Root.Id}", cancellationToken);
+
+    /// <inheritdoc />
     public Task<string> WriteAsync(WorkItemInfo workItem, string directory, CancellationToken cancellationToken)
     {
         ArgumentNullException.ThrowIfNull(workItem);
         var text = new StringBuilder();
         AppendWorkItem(text, workItem, 1);
-        return WriteAsync(text, directory, $"work-item-{workItem.Id}", cancellationToken);
+        return WriteAsync(text.ToString(), directory, $"work-item-{workItem.Id}", cancellationToken);
     }
 
     /// <inheritdoc />
@@ -31,24 +44,28 @@ public sealed partial class MarkdownWriter : IMarkdownWriter
         var text = new StringBuilder();
         AppendHeader(text, 1, "Test Case", testCase.Id, testCase.Title, testCase.State, testCase.AssignedTo, testCase.Fields);
         AppendSteps(text, 2, testCase.Steps);
-        return WriteAsync(text, directory, $"test-case-{testCase.Id}", cancellationToken);
+        return WriteAsync(text.ToString(), directory, $"test-case-{testCase.Id}", cancellationToken);
     }
 
-    private static async Task<string> WriteAsync(StringBuilder text, string directory, string name, CancellationToken cancellationToken)
+    private static async Task<string> WriteAsync(string text, string directory, string name, CancellationToken cancellationToken)
     {
+        cancellationToken.ThrowIfCancellationRequested();
         Directory.CreateDirectory(directory);
         var path = Path.Combine(directory, name + ".md");
-        await File.WriteAllTextAsync(path, text.ToString(), cancellationToken);
+        await File.WriteAllTextAsync(path, text.ReplaceLineEndings("\r\n"), cancellationToken);
         return path;
     }
 
-    private static void AppendWorkItem(StringBuilder text, WorkItemInfo item, int level)
+    private static void AppendWorkItem(StringBuilder text, WorkItemInfo item, int level, IReadOnlyDictionary<int, TestCaseInfo>? testCases = null)
     {
-        AppendHeader(text, level, item.Type, item.Id, item.Title, item.State, item.AssignedTo, item.Fields);
+        var testCase = testCases?.GetValueOrDefault(item.Id);
+        AppendHeader(text, level, item.Type, item.Id, item.Title, item.State, item.AssignedTo, testCase?.Fields ?? item.Fields);
+        if (testCase is not null)
+            AppendSteps(text, level + 1, testCase.Steps);
         AppendAttachments(text, level + 1, item.Attachments);
         AppendComments(text, level + 1, item.Comments);
-        AppendLinked(text, level + 1, "Children", item.Children);
-        AppendLinked(text, level + 1, "Related", item.Related);
+        AppendLinked(text, level + 1, "Children", item.Children, testCases);
+        AppendLinked(text, level + 1, "Related", item.Related, testCases);
     }
 
     private static void AppendHeader(StringBuilder text, int level, string type, int id, string title, string state, string? assignedTo,
@@ -98,13 +115,14 @@ public sealed partial class MarkdownWriter : IMarkdownWriter
         }
     }
 
-    private static void AppendLinked(StringBuilder text, int level, string title, IReadOnlyList<WorkItemInfo> items)
+    private static void AppendLinked(StringBuilder text, int level, string title, IReadOnlyList<WorkItemInfo> items,
+        IReadOnlyDictionary<int, TestCaseInfo>? testCases)
     {
         if (items.Count == 0)
             return;
         AppendHeading(text, level, title);
         foreach (var item in items)
-            AppendWorkItem(text, item, level + 1);
+            AppendWorkItem(text, item, level + 1, testCases);
     }
 
     private static void AppendSteps(StringBuilder text, int level, IReadOnlyList<TestStep> steps)

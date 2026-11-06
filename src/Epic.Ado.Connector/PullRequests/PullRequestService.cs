@@ -1,7 +1,8 @@
 using Microsoft.TeamFoundation.Policy.WebApi;
 using Microsoft.TeamFoundation.SourceControl.WebApi;
+using Microsoft.VisualStudio.Services.Common;
 
-namespace Epic.Ado.Connector;
+namespace Epic.Ado.Connector.PullRequests;
 
 /// <summary>
 /// Reads pull requests through the Azure DevOps Git and policy clients.
@@ -9,6 +10,7 @@ namespace Epic.Ado.Connector;
 public sealed class PullRequestService(GitHttpClient gitClient, PolicyHttpClient policyClient) : IPullRequestService
 {
     private const int PageSize = 100;
+    private const int FileDiffBatchSize = 10;
     private const string MinimumApproverCountSetting = "minimumApproverCount";
     private static readonly Guid MinimumReviewersPolicy = new("fa4e907d-c16b-4a4c-9dfa-4906e5d171dd");
 
@@ -24,8 +26,12 @@ public sealed class PullRequestService(GitHttpClient gitClient, PolicyHttpClient
             result.AddRange(page.Select(ToInfo));
         }
         while (page.Count == PageSize);
-        return result;
+        return result.OrderByDescending(pull => pull.Number).ToArray();
     }
+
+    /// <inheritdoc />
+    public async Task<PullRequestInfo> ReadAsync(string project, string repository, int pullRequestNumber, CancellationToken cancellationToken) =>
+        ToInfo(await gitClient.GetPullRequestAsync(project, repository, pullRequestNumber, cancellationToken: cancellationToken));
 
     /// <inheritdoc />
     public async Task<PullRequestDetail> GetAsync(string project, string repository, int pullRequestNumber, CancellationToken cancellationToken)
@@ -46,21 +52,71 @@ public sealed class PullRequestService(GitHttpClient gitClient, PolicyHttpClient
         return commits.Select(commit => new PullRequestCommit(commit.CommitId, commit.Author.Name, commit.Comment)).ToArray();
     }
 
-    private async Task<IReadOnlyList<PullRequestChange>> ChangesAsync(string project, string repository, int pullRequestNumber, CancellationToken cancellationToken)
+    /// <summary>Reads all files from the latest iteration and requests text diffs in provider-sized batches.</summary>
+    internal async Task<IReadOnlyList<PullRequestChange>> ChangesAsync(string project, string repository, int pullRequestNumber, CancellationToken cancellationToken)
     {
         var iterations = await gitClient.GetPullRequestIterationsAsync(project, repository, pullRequestNumber, cancellationToken: cancellationToken);
-        var latest = iterations.Max(iteration => iteration.Id!.Value);
+        var latestIteration = iterations.OrderByDescending(iteration => iteration.Id).FirstOrDefault();
+        if (latestIteration?.Id is not { } latest) return [];
         var result = new List<PullRequestChange>();
         int? top = null, skip = null;
         do
         {
             var page = await gitClient.GetPullRequestIterationChangesAsync(project, repository, pullRequestNumber, latest, top, skip, compareTo: 0, cancellationToken: cancellationToken);
-            result.AddRange(page.ChangeEntries.Where(change => !change.Item.IsFolder).Select(change => new PullRequestChange(change.Item.Path, change.ChangeType.ToString())));
+            result.AddRange(page.ChangeEntries.Where(change => !change.Item.IsFolder).Select(change => new PullRequestChange(change.Item.Path, change.ChangeType.ToString()) { OriginalPath = change.OriginalPath }));
             top = page.NextTop;
             skip = page.NextSkip;
         }
         while (top > 0);
-        return result;
+        if (latestIteration.CommonRefCommit?.CommitId is not { } baseline || latestIteration.SourceRefCommit?.CommitId is not { } target)
+            return result;
+        var diffs = new Dictionary<string, FileDiff>(StringComparer.Ordinal);
+        foreach (var batch in result.Chunk(FileDiffBatchSize))
+            await CollectDiffsAsync(batch);
+        return result.Select(change => diffs.TryGetValue(change.Path, out var diff) && diff.LineDiffBlocks is not null
+            ? WithCounts(change, diff.LineDiffBlocks) : change).ToArray();
+
+        async Task CollectDiffsAsync(PullRequestChange[] batch)
+        {
+            var criteria = new FileDiffsCriteria
+            {
+                BaseVersionCommit = baseline, TargetVersionCommit = target,
+                FileDiffParams = batch.Select(change => new FileDiffParams { Path = change.Path, OriginalPath = change.OriginalPath ?? change.Path })
+            };
+            try
+            {
+                foreach (var diff in await gitClient.GetFileDiffsAsync(criteria, project, repository, cancellationToken: cancellationToken))
+                    diffs[diff.Path ?? diff.OriginalPath] = diff;
+            }
+            catch (VssServiceException error) when (error.Message.StartsWith("VS403420:", StringComparison.Ordinal))
+            {
+                // Azure DevOps rejects the whole batch when one path is unavailable at the requested commits.
+                if (batch.Length > 1)
+                    foreach (var change in batch)
+                        await CollectDiffsAsync([change]);
+            }
+        }
+    }
+
+    /// <summary>Counts replaced lines once and keeps unmatched insertions and deletions separate.</summary>
+    internal static PullRequestChange WithCounts(PullRequestChange change, IEnumerable<LineDiffBlock> blocks)
+    {
+        var added = 0;
+        var modified = 0;
+        var removed = 0;
+        foreach (var block in blocks)
+        {
+            if (block.ChangeType == LineDiffBlockChangeType.Add) added += block.ModifiedLinesCount;
+            else if (block.ChangeType == LineDiffBlockChangeType.Delete) removed += block.OriginalLinesCount;
+            else if (block.ChangeType == LineDiffBlockChangeType.Edit)
+            {
+                var replaced = Math.Min(block.OriginalLinesCount, block.ModifiedLinesCount);
+                modified += replaced;
+                added += block.ModifiedLinesCount - replaced;
+                removed += block.OriginalLinesCount - replaced;
+            }
+        }
+        return change with { AddedLines = added, ModifiedLines = modified, RemovedLines = removed };
     }
 
     private async Task<PullRequestThreads> ThreadsAsync(string project, string repository, int pullRequestNumber, CancellationToken cancellationToken)
@@ -90,5 +146,12 @@ public sealed class PullRequestService(GitHttpClient gitClient, PolicyHttpClient
         GitRefs.BranchName(pullRequest.SourceRefName),
         GitRefs.BranchName(pullRequest.TargetRefName),
         pullRequest.Description,
-        (pullRequest.Reviewers ?? []).Select(reviewer => new PullRequestReviewer(reviewer.DisplayName, reviewer.IsRequired, (ReviewerVote)reviewer.Vote)).ToArray());
+        (pullRequest.Reviewers ?? []).Select(reviewer => new PullRequestReviewer(reviewer.DisplayName, reviewer.IsRequired, (ReviewerVote)reviewer.Vote)).ToArray())
+        {
+            RepositoryId = pullRequest.Repository.Id,
+            SourceRepositoryId = pullRequest.ForkSource?.Repository?.Id ?? pullRequest.Repository.Id,
+            IsDraft = pullRequest.IsDraft ?? false,
+            CreatedAtUtc = new DateTimeOffset(DateTime.SpecifyKind(pullRequest.CreationDate, DateTimeKind.Utc)),
+            ClosedAtUtc = pullRequest.ClosedDate == default ? null : new DateTimeOffset(DateTime.SpecifyKind(pullRequest.ClosedDate, DateTimeKind.Utc))
+        };
 }

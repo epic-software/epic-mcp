@@ -21,7 +21,7 @@ const client = new Client({ name: "Epic Workspace browser host", version: "1.0.0
 const modulesRoot = resolve(dirname(publishedHost), "modules")
 const hasIndex = existsSync(resolve(modulesRoot, "index", "module.json"))
 const env = { MCP_MODULES: hasIndex ? "findings,index,workspace" : "findings,workspace", MCP_MODULE_ROOT: modulesRoot }
-for (const key of ["EPIC_DATABASE", "EPIC_INDEX_UPLOAD_ROOT", "MCP_ALLOWED_ACTIONS"]) {
+for (const key of ["EPIC_DATABASE", "EPIC_INDEX_UPLOAD_ROOT", "MCP_ALLOWED_ACTIONS", "EPIC_ADO_PAT"]) {
   if (process.env[key] !== undefined) env[key] = process.env[key]
 }
 const transport = new StdioClientTransport({

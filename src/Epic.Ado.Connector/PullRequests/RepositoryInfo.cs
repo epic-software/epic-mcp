@@ -1,4 +1,4 @@
-namespace Epic.Ado.Connector;
+namespace Epic.Ado.Connector.PullRequests;
 
 /// <summary>
 /// Describes one Git repository of a project.

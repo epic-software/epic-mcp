@@ -50,6 +50,11 @@ public sealed class Flag
     /// </summary>
     public FlagDecision? Decision { get; }
 
+    private Flag()
+    {
+        Id = null!; Owner = null!; DraftContentRevision = null!; RaisedBy = null!;
+    }
+
     private Flag(FlagId id, OwnerReference owner, ConcernContentRevision content, DateTimeOffset raisedAt,
         string raisedBy, FlagState state, FlagDecision? decision)
     {

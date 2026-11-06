@@ -3,9 +3,6 @@ namespace Epic.Mcp;
 /// <summary>Lets Workspace show durable review data without depending on the Findings module assembly.</summary>
 public interface IWorkspaceReviewCatalog
 {
-    /// <summary>Returns registered workspaces and their linked review records.</summary>
-    ValueTask<WorkspaceReviewRepository[]> ReadAsync(CancellationToken cancellationToken);
-
     /// <summary>Reads Finding summaries across repositories, including those without pull requests.</summary>
     ValueTask<WorkspaceFinding[]> ReadFindingsAsync(CancellationToken cancellationToken);
 
@@ -48,14 +45,3 @@ public sealed record WorkspaceCodeExcerpt(string? Id, string Path, string? Lines
 
 /// <summary>Preserves an inclusive line range from retained evidence.</summary>
 public sealed record WorkspaceLineRange(int StartLine, int EndLine);
-
-/// <summary>Connects a workspace checkout to its repository-scoped review records.</summary>
-public sealed record WorkspaceReviewRepository(string WorkspaceName, string RepositoryName, string? ShortName, string? CheckoutPath,
-    string RepositoryId, WorkspaceReviewPullRequest[] PullRequests);
-
-/// <summary>Shows provider context and the Findings attached to one pull request.</summary>
-public sealed record WorkspaceReviewPullRequest(long? Number, string? ExternalReference, string? Title,
-    string? Status, bool? IsDraft, string? WebUrl, DateTimeOffset ObservedAtUtc, WorkspaceReviewFinding[] Findings);
-
-/// <summary>Summarizes durable authored evidence for a pull request.</summary>
-public sealed record WorkspaceReviewFinding(string Id, string DisplayId, string Title, string Description, string Severity);

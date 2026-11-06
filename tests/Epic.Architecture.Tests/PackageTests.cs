@@ -86,7 +86,7 @@ public sealed class PackageTests
     [InlineData("Epic.Infra.Sql", "../Epic.Domain/Epic.Domain.csproj")]
     [InlineData("Epic.Labs.Findings", "../Epic.Infra.Sql/Epic.Infra.Sql.csproj", "../Epic.Mcp/Epic.Mcp.csproj")]
     [InlineData("Epic.Labs.Index", "../Epic.Infra.Sql/Epic.Infra.Sql.csproj", "../Epic.Mcp/Epic.Mcp.csproj")]
-    [InlineData("Epic.Labs.Workspace", "../Epic.Infra.Sql/Epic.Infra.Sql.csproj", "../Epic.Mcp/Epic.Mcp.csproj")]
+    [InlineData("Epic.Labs.Workspace", "../Epic.Ado.Connector/Epic.Ado.Connector.csproj", "../Epic.Infra.Sql/Epic.Infra.Sql.csproj", "../Epic.Mcp/Epic.Mcp.csproj")]
     [InlineData("Epic.Findings.Db", "../Epic.Infra.Sql/Epic.Infra.Sql.csproj")]
     [InlineData("Epic.PromptAssistance", "../Epic.Mcp/Epic.Mcp.csproj")]
     [InlineData("Epic.Mcp.Host", "../Epic.Mcp/Epic.Mcp.csproj")]

@@ -9,6 +9,22 @@ namespace Epic.Ado.Connector.Reporting;
 public interface IMarkdownWriter
 {
     /// <summary>
+    /// Renders report context for callers that send Markdown directly instead of writing a file.
+    /// </summary>
+    /// <param name="workItems">Retrieved context, including parsed test cases.</param>
+    /// <returns>UTF-16 Markdown text with CRLF line endings.</returns>
+    string Render(RelatedWorkItems workItems);
+
+    /// <summary>
+    /// Writes the complete work item context with expanded test steps to work-item-{id}.md.
+    /// </summary>
+    /// <param name="workItems">Retrieved context, including parsed test cases.</param>
+    /// <param name="directory">Target directory, created when missing.</param>
+    /// <param name="cancellationToken">Cancels the write.</param>
+    /// <returns>Path of the written file.</returns>
+    Task<string> WriteAsync(RelatedWorkItems workItems, string directory, CancellationToken cancellationToken);
+
+    /// <summary>
     /// Writes one work item with its linked items, attachments and comments to work-item-{id}.md in the directory.
     /// </summary>
     /// <param name="workItem">Work item to write.</param>

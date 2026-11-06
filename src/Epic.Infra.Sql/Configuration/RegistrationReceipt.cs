@@ -1,0 +1,21 @@
+using Epic.Domain.Reviews;
+
+namespace Epic.Infra.Sql.Findings;
+
+/// <summary>
+/// Retains the operation receipt independently of the Finding's business state.
+/// </summary>
+internal sealed class RegistrationReceiptRow
+{
+    public required string OperationKey { get; init; }
+    public required byte[] RequestFingerprint { get; init; }
+    public required FindingId FindingId { get; init; }
+    public long CommittedUtcTicks { get; init; }
+    public short CommittedOffsetMinutes { get; init; }
+    public Finding Finding { get; set; } = null!;
+}
+
+/// <summary>
+/// Keeps Flag display numbering independent of aggregate identity.
+/// </summary>
+internal sealed record FlagDisplayNumber(Epic.Domain.Reviews.Flag.FlagId FlagId, long Number = 0);

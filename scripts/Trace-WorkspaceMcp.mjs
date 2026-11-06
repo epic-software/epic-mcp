@@ -6,7 +6,8 @@ import { PassThrough } from "node:stream"
 
 const [command, ...args] = process.argv.slice(2)
 if (!command) throw new Error("Pass the Epic launch command and its arguments.")
-if (args.length === 1 && args[0] === "--current") {
+const useCurrentBuild = args.length === 1 && args[0] === "--current"
+if (useCurrentBuild) {
   const artifacts = resolve(import.meta.dirname, "../artifacts")
   const pointer = join(artifacts, "dev-tools", "current.txt")
   const build = readFileSync(pointer, "utf8").trim()
@@ -17,7 +18,8 @@ if (args.length === 1 && args[0] === "--current") {
   }
   args[0] = join(directory, "Epic.Mcp.Host.dll")
 }
-const workspaceUiPath = process.env.EPIC_WORKSPACE_UI
+// Serve the view published with the selected tool catalog.
+const workspaceUiPath = useCurrentBuild ? undefined : process.env.EPIC_WORKSPACE_UI
 if (workspaceUiPath && !isAbsolute(workspaceUiPath)) throw new Error("EPIC_WORKSPACE_UI must be an absolute HTML path.")
 const log = process.env.EPIC_UI_TRACE_LOG
 const child = spawn(command, args, { stdio: ["pipe", "pipe", "inherit"], windowsHide: true })
@@ -67,7 +69,8 @@ forward(process.stdin, child.stdin, ({ method, params, id }) => {
     trace(method, { uri: params?.uri })
   } else if (method === "tools/list") {
     trace(method)
-  } else if (method === "tools/call" && params?.name?.startsWith("workspace_")) {
+  } else if (method === "tools/call" && (params?.name?.startsWith("workspace_") ||
+      params?.name === "create_workspace" || params?.name === "open_work_item")) {
     trace(method, { tool: params.name })
   }
 })

@@ -1,5 +1,7 @@
 using Epic.Labs.Findings.Persistence;
 using Epic.Domain.Reviews;
+using Epic.Domain.Reviews.Base;
+using DomainFinding = Epic.Domain.Reviews.Finding;
 using Epic.Domain.Reviews.Flag;
 using Epic.Domain.Reviews.PullRequest;
 using Epic.Labs.Findings;
@@ -26,14 +28,18 @@ public sealed class FindingsPersistenceTests
         using var directory = new TemporaryDirectory();
         await using var db = Context(directory);
         Assert.False(db.Database.HasPendingModelChanges());
+        Assert.NotNull(db.Model.FindEntityType(typeof(DomainFinding)));
+        Assert.NotNull(db.Model.FindEntityType(typeof(Flag)));
+        Assert.NotNull(db.Model.FindEntityType(typeof(FlagDecision)));
+        Assert.DoesNotContain(db.Model.GetEntityTypes(), entity => new[] { "FindingRow", "FlagRow", "FlagDecisionRow" }.Contains(entity.ClrType.Name));
 
         await EpicDatabaseMigrator.ApplyAsync(db.Database.GetDbConnection().DataSource, Token);
 
         Assert.Equal(db.Database.GetMigrations(), await db.Database.GetAppliedMigrationsAsync(Token));
         Assert.Empty(await db.Database.GetPendingMigrationsAsync(Token));
-        Assert.Empty(await db.Set<FindingRow>().ToListAsync(Token));
-        Assert.Empty(await db.Set<NoteRow>().ToListAsync(Token));
-        Assert.Empty(await db.Set<RevisionRow>().ToListAsync(Token));
+        Assert.Empty(await db.Set<DomainFinding>().ToListAsync(Token));
+        Assert.Empty(await db.Set<Note>().ToListAsync(Token));
+        Assert.Empty(await db.Set<ConcernContentRevision>().ToListAsync(Token));
         Assert.Empty(await db.Set<RegistrationReceiptRow>().ToListAsync(Token));
     }
 
@@ -114,10 +120,10 @@ public sealed class FindingsPersistenceTests
         await Assert.ThrowsAsync<ArgumentException>(() => service.RegisterAsync(Request with { RepositoryId = Guid.Empty }, Token).AsTask());
         var left = await service.RegisterAsync(Request with { RepositoryId = first }, Token);
         var right = await service.RegisterAsync(Request with { OperationKey = "other", RepositoryId = second, ReportBase64 = "" }, Token);
-        var rows = await db.Set<FindingRow>().AsNoTracking().ToDictionaryAsync(row => row.FindingId, row => row.RepositoryId, Token);
+        var rows = await db.Set<DomainFinding>().AsNoTracking().Select(row => new { row.Id, RepositoryId = EF.Property<string>(row, "RepositoryId") }).ToDictionaryAsync(row => row.Id.Value, row => row.RepositoryId, Token);
         Assert.Equal(first.ToString("D"), rows[left.Id]);
         Assert.Equal(second.ToString("D"), rows[right.Id]);
-        Assert.Equal(2, await db.Set<RevisionRow>().CountAsync(Token));
+        Assert.Equal(2, await db.Set<ConcernContentRevision>().CountAsync(Token));
     }
 
     [Fact, Trait("Requirement", "finding-display-identity")]
@@ -212,10 +218,10 @@ public sealed class FindingsPersistenceTests
         var finding = await new FindingService(repository).RegisterAsync(Request, Token);
         await using var first = Context(directory);
         await using var second = Context(directory);
-        var current = await first.Set<FindingRow>().FindAsync(finding.Id);
-        var stale = await second.Set<FindingRow>().FindAsync(finding.Id);
-        current!.Version++;
-        stale!.Version++;
+        var current = await first.Set<DomainFinding>().FindAsync(new FindingId(finding.Id));
+        var stale = await second.Set<DomainFinding>().FindAsync(new FindingId(finding.Id));
+        first.Entry(current!).Property<long>("Version").CurrentValue++;
+        second.Entry(stale!).Property<long>("Version").CurrentValue++;
         await first.SaveChangesAsync(Token);
 
         await Assert.ThrowsAsync<DbUpdateConcurrencyException>(() => second.SaveChangesAsync(Token));
@@ -233,14 +239,8 @@ public sealed class FindingsPersistenceTests
         command.CommandText = "PRAGMA foreign_keys";
         Assert.Equal(1L, await command.ExecuteScalarAsync(Token));
 
-        db.Add(new FindingRow
-        {
-            FindingId = "invalid",
-            OwnerReference = "owner",
-            RepositoryId = "another-repo",
-            InitialRevisionId = "r1",
-            CurrentRevisionId = "r1"
-        });
+        await FindingSqlRepository.AddFindingAsync(db,
+            DomainFinding.CreateDirect(new("invalid"), new("owner"), Request.Validate().Revision, Later), Token, "another-repo");
 
         var error = await Assert.ThrowsAsync<DbUpdateException>(() => db.SaveChangesAsync(Token));
         Assert.Equal(787, Assert.IsType<SqliteException>(error.InnerException).SqliteExtendedErrorCode);
@@ -273,18 +273,9 @@ public sealed class FindingsPersistenceTests
 
         await using var db = Context(directory);
         db.Add(new RepositoryRow { RepositoryId = FixtureIds.Repository.ToString("D"), OrganizationId = Guid.Empty.ToString("D"), Origin = "Local" });
-        var row = await FindingSqlRepository.AddFindingAsync(db, finding, Token, FixtureIds.Repository.ToString("D"));
-        db.Add(new FlagRow
-        {
-            FlagId = flag.Id.Value, RepositoryId = row.RepositoryId, OwnerReference = flag.Owner.Value,
-            RevisionId = row.InitialRevisionId, RaisedBy = "raiser", RaisedUtcTicks = Later.AddHours(-1).UtcTicks
-        });
-        db.Add(new FlagDecisionRow
-        {
-            FlagId = flag.Id.Value, RepositoryId = row.RepositoryId, ReviewedRevisionId = row.InitialRevisionId,
-            Outcome = "Accepted", FindingId = row.FindingId, FindingInitialRevisionId = row.InitialRevisionId,
-            DecidedBy = "decider", DecidedUtcTicks = Later.UtcTicks
-        });
+        await StageFlagAsync(db, flag.Accept(new("accepted-finding"), new("accept"), "decider", Later).Flag,
+            FixtureIds.Repository.ToString("D"));
+        await FindingSqlRepository.AddFindingAsync(db, finding, Token, FixtureIds.Repository.ToString("D"));
         await db.SaveChangesAsync(Token);
 
         var loaded = (await repository.GetAsync(finding.Id.Value, Token))!;
@@ -336,7 +327,7 @@ public sealed class FindingsPersistenceTests
         transaction.Rollback();
 
         Assert.Empty(await service.QueryAsync(null, Token));
-        Assert.Equal(0, await db.Set<RevisionRow>().CountAsync(Token));
+        Assert.Equal(0, await db.Set<ConcernContentRevision>().CountAsync(Token));
         Assert.Equal(0, await db.Set<RegistrationReceiptRow>().CountAsync(Token));
     }
 
@@ -358,7 +349,7 @@ public sealed class FindingsPersistenceTests
         var error = await Assert.ThrowsAsync<FindingStorageException>(() => service.RegisterAsync(Request, Token).AsTask());
         Assert.Equal(FindingStorageFailure.OutcomeUnknown, error.Failure);
         Assert.Empty(await service.QueryAsync(null, Token));
-        Assert.Equal(0, await db.Set<RevisionRow>().CountAsync(Token));
+        Assert.Equal(0, await db.Set<ConcernContentRevision>().CountAsync(Token));
         Assert.Equal(0, await db.Set<RegistrationReceiptRow>().CountAsync(Token));
         await db.Database.ExecuteSqlRawAsync("DROP TRIGGER fail_commit", Token);
 
@@ -373,20 +364,11 @@ public sealed class FindingsPersistenceTests
         var repository = await OpenAsync(directory);
         var finding = await new FindingService(repository).RegisterAsync(Request, Token);
         await using var db = Context(directory);
-        var repositoryId = await db.Set<FindingRow>().Select(row => row.RepositoryId).SingleAsync(Token);
+        var repositoryId = await db.Set<DomainFinding>().Select(row => EF.Property<string>(row, "RepositoryId")).SingleAsync(Token);
         for (var index = 0; index < 102; index++)
         {
-            db.Add(new FindingRow
-            {
-                FindingId = $"test-{index:D3}",
-                OwnerReference = "owner",
-                RepositoryId = repositoryId,
-                InitialRevisionId = "r1",
-                CurrentRevisionId = "r1",
-                CreatedUtcTicks = Later.UtcTicks,
-                UpdatedUtcTicks = Later.UtcTicks,
-                CreatedOffsetMinutes = (short)Later.Offset.TotalMinutes
-            });
+            await FindingSqlRepository.AddFindingAsync(db, DomainFinding.CreateDirect(new($"test-{index:D3}"),
+                new("owner"), Request.Validate().Revision, Later), Token, repositoryId);
         }
         await db.SaveChangesAsync(Token);
 
@@ -423,6 +405,48 @@ public sealed class FindingsPersistenceTests
         Assert.Equal("original", await db.Database.SqlQueryRaw<string>("SELECT operation_key AS Value FROM findings").SingleAsync(Token));
         Assert.Empty(await db.Database.SqlQueryRaw<string>(
             "SELECT name AS Value FROM sqlite_schema WHERE name IN ('__EFMigrationsLock', 'BoundedContexts', 'Indexes')").ToListAsync(Token));
+    }
+
+    [Fact, Trait("Requirement", "flag-decision-provenance")]
+    public async Task DbContext_RoundTripsDomainDismissalWithItsOperationReasonAndOffsets()
+    {
+        using var directory = new TemporaryDirectory();
+        await OpenAsync(directory);
+        var raisedAt = Later.AddHours(-1);
+        var dismissed = Flag.Raise(new("dismissed"), new("owner"), Request.Validate().Revision, raisedAt, "raiser")
+            .Dismiss(new("dismiss-operation"), "reviewer", Later, "Retained reason");
+        await using (var db = Context(directory))
+        {
+            db.Add(new RepositoryRow { RepositoryId = FixtureIds.Repository.ToString("D"), OrganizationId = Guid.Empty.ToString("D"), Origin = "Local" });
+            await StageFlagAsync(db, dismissed, FixtureIds.Repository.ToString("D"));
+            await db.SaveChangesAsync(Token);
+        }
+        await using var reopened = Context(directory);
+        var retained = await reopened.Set<Flag>().Include(x => x.Decision).Include(x => x.DraftContentRevision).SingleAsync(Token);
+        Assert.Equal(FlagState.Dismissed, retained.State);
+        Assert.True(raisedAt.EqualsExact(retained.RaisedAt));
+        Assert.Equal(dismissed.Decision, retained.Decision);
+        Assert.Equal("dismiss-operation", retained.Decision!.OperationKey.Value);
+        Assert.Equal("Retained reason", retained.Decision.Reason);
+        Assert.True(Later.EqualsExact(retained.Decision.DecidedAt));
+        Assert.True(dismissed.DraftContentRevision.HasSameContent(retained.DraftContentRevision));
+    }
+
+    private static async Task StageFlagAsync(EpicDbContext db, Flag flag, string repositoryId)
+    {
+        var revision = await FindingSqlRepository.AdmitRevisionAsync(db, repositoryId, flag.DraftContentRevision, Token);
+        var entry = db.Entry(flag);
+        entry.Property("RepositoryId").CurrentValue = repositoryId;
+        entry.Property("RevisionId").CurrentValue = revision.Reference.RevisionId.Value;
+        entry.Reference(x => x.DraftContentRevision).CurrentValue = revision;
+        if (flag.Decision is { } decision)
+        {
+            var retained = db.Entry(decision);
+            retained.Property("FlagId").CurrentValue = flag.Id;
+            retained.Property("RepositoryId").CurrentValue = repositoryId;
+            retained.Property("ReviewedRevisionId").CurrentValue = revision.Reference.RevisionId.Value;
+        }
+        db.Add(flag);
     }
 
     private static async Task<FindingSqlRepository> OpenAsync(TemporaryDirectory directory)

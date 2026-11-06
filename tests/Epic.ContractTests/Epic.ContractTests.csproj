@@ -6,6 +6,8 @@
     <ProjectReference Include="../../src/Epic.Analysis/Epic.Analysis.csproj" />
     <ProjectReference Include="../../src/Epic.Infra.Sql/Epic.Infra.Sql.csproj" />
     <ProjectReference Include="../../src/Epic.Labs.Findings/Epic.Labs.Findings.csproj" />
+    <ProjectReference Include="../../src/Epic.Labs.Workspace/Epic.Labs.Workspace.csproj" />
+    <ProjectReference Include="../../src/Epic.Labs.Index/Epic.Labs.Index.csproj" />
     <ProjectReference Include="../../src/Epic.PromptAssistance/Epic.PromptAssistance.csproj" />
     <PackageReference Include="Microsoft.NET.Test.Sdk" />
     <PackageReference Include="xunit" />

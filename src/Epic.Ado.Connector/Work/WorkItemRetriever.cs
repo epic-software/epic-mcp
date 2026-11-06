@@ -12,48 +12,59 @@ public sealed class WorkItemRetriever(WorkItemTrackingHttpClient client) : IWork
 {
     private const int BatchSize = 200;
     private const string ChildLink = "System.LinkTypes.Hierarchy-Forward";
-    private const string HierarchyLinkPrefix = "System.LinkTypes.Hierarchy";
     private const string AttachmentLink = "AttachedFile";
     private const string WorkItemUrlSegment = "/_apis/wit/workItems/";
 
     /// <inheritdoc />
-    public Task<IReadOnlyList<WorkItemInfo>> RetrieveAsync(RetrieveWorkItems request, CancellationToken cancellationToken)
+    public async Task<IReadOnlyList<WorkItemInfo>> RetrieveAsync(RetrieveWorkItems request, CancellationToken cancellationToken)
     {
         ArgumentNullException.ThrowIfNull(request);
         ArgumentOutOfRangeException.ThrowIfLessThan(request.Depth, 1);
-        ArgumentOutOfRangeException.ThrowIfGreaterThan(request.Depth, 2);
         var ids = request.WorkItemIds.Select(id => int.Parse(id, CultureInfo.InvariantCulture)).ToArray();
-        return RetrieveAsync(ids, request, request.Depth, [], cancellationToken);
-    }
-
-    private async Task<IReadOnlyList<WorkItemInfo>> RetrieveAsync(int[] ids, RetrieveWorkItems request, int depth, HashSet<int> visited, CancellationToken cancellationToken)
-    {
-        var pending = ids.Where(visited.Add).ToArray();
-        if (pending.Length == 0)
-            return [];
+        var visited = new HashSet<int>();
+        var result = new List<WorkItemInfo>();
+        var pending = ids.Where(visited.Add).Select(id => (Id: id, Depth: request.Depth, Target: result)).ToList();
         var expand = request.FetchChildren || request.FetchRelated || request.FetchAttachments ? WorkItemExpand.Relations : WorkItemExpand.None;
-        var result = new List<WorkItemInfo>(pending.Length);
-        foreach (var batch in pending.Chunk(BatchSize))
+        while (pending.Count > 0)
         {
-            var items = await client.GetWorkItemsAsync(batch, expand: expand, cancellationToken: cancellationToken);
-            foreach (var item in items)
-                result.Add(await ToInfoAsync(item, request, depth, visited, cancellationToken));
+            cancellationToken.ThrowIfCancellationRequested();
+            var next = new List<(int Id, int Depth, List<WorkItemInfo> Target)>();
+            foreach (var batch in pending.Chunk(BatchSize))
+            {
+                var items = (await client.GetWorkItemsAsync(batch.Select(entry => entry.Id), expand: expand, cancellationToken: cancellationToken))
+                    .ToDictionary(item => item.Id!.Value);
+                foreach (var (id, depth, target) in batch)
+                {
+                    var item = items[id];
+                    var children = new List<WorkItemInfo>();
+                    var related = new List<WorkItemInfo>();
+                    target.Add(await ToInfoAsync(item, request, children, related, cancellationToken));
+                    if (depth == 0)
+                        continue;
+                    var relations = item.Relations ?? [];
+                    if (request.FetchChildren)
+                        Follow(LinkedIds(relations, relation => relation.Rel == ChildLink), children);
+                    if (request.FetchRelated)
+                        Follow(LinkedIds(relations, relation => relation.Rel != ChildLink), related);
+
+                    void Follow(IEnumerable<int> linkedIds, List<WorkItemInfo> destination)
+                    {
+                        foreach (var linkedId in linkedIds.Where(visited.Add))
+                            next.Add((linkedId, depth - 1, destination));
+                    }
+                }
+            }
+            pending = next;
         }
         return result;
     }
 
-    private async Task<WorkItemInfo> ToInfoAsync(WorkItem item, RetrieveWorkItems request, int depth, HashSet<int> visited, CancellationToken cancellationToken)
+    private async Task<WorkItemInfo> ToInfoAsync(WorkItem item, RetrieveWorkItems request,
+        IReadOnlyList<WorkItemInfo> children, IReadOnlyList<WorkItemInfo> related, CancellationToken cancellationToken)
     {
         var id = item.Id!.Value;
         var fields = item.Fields.Where(field => field.Value is not null).ToDictionary(field => field.Key, field => Text(field.Value));
         var relations = item.Relations ?? [];
-        var follow = depth > 0;
-        var children = request.FetchChildren && follow
-            ? await RetrieveAsync(LinkedIds(relations, relation => relation.Rel == ChildLink), request, depth - 1, visited, cancellationToken)
-            : [];
-        var related = request.FetchRelated && follow
-            ? await RetrieveAsync(LinkedIds(relations, relation => !relation.Rel.StartsWith(HierarchyLinkPrefix, StringComparison.Ordinal)), request, depth - 1, visited, cancellationToken)
-            : [];
         var attachments = request.FetchAttachments
             ? relations.Where(relation => relation.Rel == AttachmentLink).Select(ToAttachment).ToArray()
             : [];
@@ -70,7 +81,8 @@ public sealed class WorkItemRetriever(WorkItemTrackingHttpClient client) : IWork
         string? continuationToken = null;
         do
         {
-            var page = await client.GetCommentsAsync(project, workItemId, continuationToken: continuationToken, cancellationToken: cancellationToken);
+            var page = await client.GetCommentsAsync(project, workItemId, continuationToken: continuationToken,
+                order: CommentSortOrder.Asc, cancellationToken: cancellationToken);
             result.AddRange((page.Comments ?? []).Select(comment => new WorkItemComment(comment.Id, comment.CreatedBy.DisplayName, comment.CreatedDate, comment.Text)));
             continuationToken = page.ContinuationToken;
         }

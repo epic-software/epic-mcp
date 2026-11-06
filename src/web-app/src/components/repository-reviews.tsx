@@ -1,33 +1,41 @@
 import { useEffect, useState } from "react"
-import { ChevronDown, Clock3, ExternalLink, Folder, FolderGit2, GitPullRequest, Search, SlidersHorizontal } from "lucide-react"
+import { AlertTriangle, Clock3, Folder, FolderGit2, GitPullRequest, Search, SlidersHorizontal } from "lucide-react"
 
+import { AzureDevOpsLink } from "@/components/azure-devops-link"
+import { Alert, AlertDescription, AlertTitle } from "@/components/ui/alert"
 import { Badge } from "@/components/ui/badge"
 import { Button } from "@/components/ui/button"
-import { Collapsible, CollapsibleContent, CollapsibleTrigger } from "@/components/ui/collapsible"
+import { Card, CardContent, CardFooter, CardHeader } from "@/components/ui/card"
 import {
   DropdownMenu, DropdownMenuContent, DropdownMenuLabel, DropdownMenuRadioGroup,
   DropdownMenuRadioItem, DropdownMenuSeparator, DropdownMenuTrigger,
 } from "@/components/ui/dropdown-menu"
 import { Input } from "@/components/ui/input"
-import { findingHref, formatReviewDate } from "@/lib/finding-navigation"
+import { formatReviewDate } from "@/lib/finding-navigation"
 import type { WorkspaceGateway, WorkspaceReviewRepository } from "@/lib/workspace-gateway"
 import { filterRepositoryReviews, type RepositoryReviewFilter } from "@/viewmodels/repository-reviews"
+import { pullRequestHref } from "@/viewmodels/pull-request-detail"
 
 const filters: { value: RepositoryReviewFilter; label: string }[] = [
   { value: "all", label: "All repositories" },
   { value: "pull-requests", label: "With pull requests" },
-  { value: "findings", label: "With findings" },
 ]
 
 type PullRequest = WorkspaceReviewRepository["pullRequests"][number]
 
-function PullRequestReviewCard({ pull }: { pull: PullRequest }) {
+function PullRequestReviewCard({ pull, onReview, openLink }: {
+  pull: PullRequest
+  onReview: (pull: PullRequest) => Promise<void>
+  openLink: WorkspaceGateway["openExternalLink"]
+}) {
+  const [pending, setPending] = useState(false)
+  const [error, setError] = useState("")
   const reference = pull.number === null ? pull.externalReference : `#${pull.number}`
   const title = pull.title ?? "Pull request"
 
-  return <article aria-label={reference ? `${reference}: ${title}` : title}
-    className="flex min-w-0 flex-col rounded-xl border bg-card p-5 shadow-xs">
-    <header className="flex min-w-0 items-start gap-3 border-b pb-4">
+  return <Card role="article" aria-label={reference ? `${reference}: ${title}` : title}
+    className="min-w-0 gap-0 rounded-xl p-5 shadow-xs">
+    <CardHeader className="flex min-w-0 items-start gap-3 border-b px-0 pb-4">
       <div className="flex size-10 shrink-0 items-center justify-center rounded-full border border-primary/20 bg-primary/10 text-primary">
         <GitPullRequest aria-hidden="true" className="size-5" />
       </div>
@@ -39,38 +47,32 @@ function PullRequestReviewCard({ pull }: { pull: PullRequest }) {
           {pull.isDraft && <Badge variant="outline" className="px-1.5 py-0 text-[10px] font-normal">Draft</Badge>}
         </div>
       </div>
-    </header>
-    <Collapsible defaultOpen className="flex-1 py-3">
-      <div className="mb-3 flex items-center justify-between gap-2">
-        <h4 className="flex items-center gap-2 text-sm font-medium">Findings <span className="text-xs font-normal text-muted-foreground">{pull.findings.length}</span></h4>
-        <CollapsibleTrigger asChild>
-          <Button variant="ghost" size="icon-xs" className="group" aria-label={`Toggle findings for ${reference ?? title}`}>
-            <ChevronDown aria-hidden="true" className="transition-transform group-data-[state=open]:rotate-180" />
-          </Button>
-        </CollapsibleTrigger>
-      </div>
-      <CollapsibleContent>
-        {pull.findings.length === 0 ? <p className="py-3 text-sm text-muted-foreground">No linked findings.</p> : <ul className="space-y-3">
-          {pull.findings.map(finding => <li key={finding.id} className="space-y-1">
-            <a href={findingHref(finding.id)} className="rounded-sm text-sm font-medium text-primary underline-offset-4 outline-none hover:underline focus-visible:ring-2 focus-visible:ring-ring">{finding.title}</a>
-            <p className="break-words text-xs leading-relaxed text-muted-foreground">{finding.description}</p>
-            <p className="break-words text-xs text-muted-foreground">{finding.severity} · {finding.displayId}</p>
-          </li>)}
-        </ul>}
-      </CollapsibleContent>
-    </Collapsible>
-    <footer className="flex flex-wrap items-center justify-between gap-x-3 gap-y-2 border-t pt-3 text-xs text-muted-foreground">
+    </CardHeader>
+    <CardContent className="flex flex-1 flex-col items-start gap-3 px-0 py-4">
+      <p className="text-sm text-muted-foreground">{pull.isLocal ? "Available locally for review." : "Available in Azure DevOps."}</p>
+      {pull.number !== null && <Button size="sm" disabled={pending} onClick={async () => {
+        setPending(true)
+        setError("")
+        try { await onReview(pull) } catch (error) { setError(error instanceof Error ? error.message : "Could not start the review.") }
+        finally { setPending(false) }
+      }}>{pending ? "Opening review..." : pull.isLocal ? "Open review" : "Review"}</Button>}
+      {error && <p role="alert" className="text-sm text-destructive">{error}</p>}
+    </CardContent>
+    <CardFooter className="flex flex-wrap items-center justify-between gap-x-3 gap-y-2 border-t px-0 text-xs [.border-t]:pt-3 text-muted-foreground">
       <p className="flex items-center gap-1.5"><Clock3 aria-hidden="true" className="size-3.5 shrink-0" />Observed <time dateTime={pull.observedAtUtc}>{formatReviewDate(pull.observedAtUtc)}</time> UTC</p>
-      {pull.webUrl && <a href={pull.webUrl} target="_blank" rel="noreferrer"
-        className="inline-flex items-center gap-1 rounded-sm text-primary underline-offset-4 outline-none hover:underline focus-visible:ring-2 focus-visible:ring-ring">
-        Open pull request<ExternalLink aria-hidden="true" className="size-3" />
-        <span className="sr-only"> {reference ?? title} (opens in a new tab)</span>
-      </a>}
-    </footer>
-  </article>
+      {pull.webUrl && <AzureDevOpsLink url={pull.webUrl} openLink={openLink} variant="link">
+        Open in Azure DevOps<span className="sr-only"> {reference ?? title}</span>
+      </AzureDevOpsLink>}
+    </CardFooter>
+  </Card>
 }
 
-function RepositoryReviewGroup({ repository }: { repository: WorkspaceReviewRepository }) {
+function RepositoryReviewGroup({ repository, onReview, onRetry, openLink }: {
+  repository: WorkspaceReviewRepository
+  onReview: (pull: PullRequest) => Promise<void>
+  onRetry: () => void
+  openLink: WorkspaceGateway["openExternalLink"]
+}) {
   return <section aria-label={`${repository.repositoryName} in ${repository.workspaceName}`} className="min-w-0 space-y-4">
     <header className="flex flex-col gap-3 border-b pb-4 sm:flex-row sm:items-center sm:justify-between">
       <div className="flex min-w-0 items-start gap-3">
@@ -88,12 +90,20 @@ function RepositoryReviewGroup({ repository }: { repository: WorkspaceReviewRepo
           </p>}
         </div>
       </div>
-      <p className="shrink-0 text-sm text-muted-foreground">{repository.pullRequests.length} pull {repository.pullRequests.length === 1 ? "request" : "requests"}</p>
+      {!repository.loadError && <p className="shrink-0 text-sm text-muted-foreground">{repository.pullRequests.length} pull {repository.pullRequests.length === 1 ? "request" : "requests"}</p>}
     </header>
-    {repository.pullRequests.length === 0 ? <p className="rounded-xl border border-dashed px-5 py-8 text-sm text-muted-foreground">No linked pull requests.</p>
+    {repository.loadError ? <Alert variant="destructive">
+      <AlertTriangle aria-hidden="true" />
+      <AlertTitle>Azure DevOps pull requests unavailable</AlertTitle>
+      <AlertDescription className="min-w-0 wrap-anywhere">
+        <p>{repository.loadError}</p>
+        <Button variant="outline" size="sm" className="mt-2" onClick={onRetry}>Try again</Button>
+      </AlertDescription>
+    </Alert>
+      : repository.pullRequests.length === 0 ? <p className="rounded-xl border border-dashed px-5 py-8 text-sm text-muted-foreground">No Azure DevOps pull requests.</p>
       : <div className="grid gap-4 md:grid-cols-2 xl:grid-cols-3">
         {repository.pullRequests.map(pull => <PullRequestReviewCard
-          key={pull.number !== null ? `number:${pull.number}` : `external:${pull.externalReference}`} pull={pull} />)}
+          key={pull.number !== null ? `number:${pull.number}` : `external:${pull.externalReference}`} pull={pull} onReview={onReview} openLink={openLink} />)}
       </div>}
   </section>
 }
@@ -111,8 +121,8 @@ export function RepositoryReviews({ gateway }: { gateway: WorkspaceGateway }) {
     setError("")
     gateway.readReviewCatalog(controller.signal).then(result => {
       if (!controller.signal.aborted) setRepositories(result)
-    }, () => {
-      if (!controller.signal.aborted) setError("Could not load repository reviews.")
+    }, error => {
+      if (!controller.signal.aborted) setError(error instanceof Error ? error.message : "Could not load pull requests.")
     })
     return () => controller.abort()
   }, [gateway, attempt])
@@ -125,13 +135,13 @@ export function RepositoryReviews({ gateway }: { gateway: WorkspaceGateway }) {
   return <section className="mx-auto flex w-full max-w-[1600px] flex-1 flex-col gap-6 px-4 py-8 sm:px-8">
     <header className="space-y-2">
       <h1 className="text-3xl font-semibold tracking-tight">Repositories</h1>
-      <p className="text-sm text-muted-foreground">Pull requests and findings across your workspace repositories.</p>
+      <p className="text-sm text-muted-foreground">Azure DevOps pull requests across your workspace repositories.</p>
     </header>
     <div className="flex flex-col gap-4 border-y py-5 sm:flex-row sm:items-center sm:justify-between">
       <div>
         <h2 className="text-lg font-semibold">Overview</h2>
         <p role="status" className="mt-1 text-sm text-muted-foreground">
-          {repositories ? `${visible.length}${filtered ? ` of ${repositories.length}` : ""} ${repositories.length === 1 ? "repository" : "repositories"} · ${pullCount} pull ${pullCount === 1 ? "request" : "requests"}` : error ? "Repository reviews unavailable" : "Loading repository reviews..."}
+          {repositories ? `${visible.length}${filtered ? ` of ${repositories.length}` : ""} ${repositories.length === 1 ? "repository" : "repositories"} · ${pullCount} pull ${pullCount === 1 ? "request" : "requests"}` : error ? "Pull requests unavailable" : "Loading pull requests..."}
         </p>
       </div>
       <div className="flex min-w-0 flex-wrap items-center gap-2 sm:flex-nowrap">
@@ -166,7 +176,13 @@ export function RepositoryReviews({ gateway }: { gateway: WorkspaceGateway }) {
       <p className="text-sm text-muted-foreground">{repositories.length === 0 ? "No repositories are registered in this Workspace." : "Try another search or clear the filters."}</p>
       {filtered && <Button variant="outline" onClick={clearFilters}>Clear filters</Button>}
     </div> : <div className="space-y-8">
-      {visible.map(repository => <RepositoryReviewGroup key={JSON.stringify([repository.workspaceName, repository.repositoryId, repository.checkoutPath])} repository={repository} />)}
+      {visible.map(repository => <RepositoryReviewGroup key={JSON.stringify([repository.workspaceName, repository.repositoryId, repository.checkoutPath])} repository={repository} openLink={gateway.openExternalLink} onRetry={() => setAttempt(value => value + 1)} onReview={async pull => {
+        if (pull.number === null) return
+        const local = pull.isLocal ? pull : await gateway.reviewPullRequest(repository.repositoryId, pull.number)
+        setRepositories(current => current?.map(item => item.repositoryId === repository.repositoryId
+          ? { ...item, pullRequests: item.pullRequests.map(value => value.number === local.number ? local : value) } : item))
+        window.location.hash = pullRequestHref(repository.repositoryId, pull.number)
+      }} />)}
     </div>}
   </section>
 }

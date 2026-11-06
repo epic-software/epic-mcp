@@ -1,4 +1,4 @@
-namespace Epic.Ado.Connector;
+namespace Epic.Ado.Connector.PullRequests;
 
 /// <summary>
 /// Describes one Azure DevOps pull request.
@@ -13,7 +13,19 @@ namespace Epic.Ado.Connector;
 /// <param name="Description">Description as entered by the author, null when absent.</param>
 /// <param name="Reviewers">Reviewers with their current vote, empty when none are assigned.</param>
 public sealed record PullRequestInfo(int Number, string Title, string Status, string MergeStatus, string CreatedBy,
-    string SourceBranch, string TargetBranch, string? Description, IReadOnlyList<PullRequestReviewer> Reviewers);
+    string SourceBranch, string TargetBranch, string? Description, IReadOnlyList<PullRequestReviewer> Reviewers)
+{
+    /// <summary>Retains the provider repository identity independently of its display name.</summary>
+    public Guid RepositoryId { get; init; }
+    /// <summary>Distinguishes fork sources from the target repository.</summary>
+    public Guid? SourceRepositoryId { get; init; }
+    /// <summary>Preserves draft state independently of lifecycle status.</summary>
+    public bool? IsDraft { get; init; }
+    /// <summary>Records provider creation time rather than a local import time.</summary>
+    public DateTimeOffset CreatedAtUtc { get; init; }
+    /// <summary>Preserves the provider closure time when supplied.</summary>
+    public DateTimeOffset? ClosedAtUtc { get; init; }
+}
 
 /// <summary>
 /// Describes one pull request with what the review screen shows beyond the summary.
@@ -40,7 +52,17 @@ public sealed record PullRequestCommit(string Id, string Author, string Comment)
 /// </summary>
 /// <param name="Path">Repository path of the file after the change.</param>
 /// <param name="ChangeType">Add, Edit, Delete, Rename or a combination such as "Edit, Rename".</param>
-public sealed record PullRequestChange(string Path, string ChangeType);
+public sealed record PullRequestChange(string Path, string ChangeType)
+{
+    /// <summary>Counts inserted lines when the provider supplies a text diff.</summary>
+    public int? AddedLines { get; init; }
+    /// <summary>Counts replaced lines independently of inserted and removed lines.</summary>
+    public int? ModifiedLines { get; init; }
+    /// <summary>Counts removed lines when the provider supplies a text diff.</summary>
+    public int? RemovedLines { get; init; }
+    /// <summary>Preserves the old path for renamed files.</summary>
+    public string? OriginalPath { get; init; }
+}
 
 /// <summary>
 /// Counts the comment threads of a pull request by resolution.

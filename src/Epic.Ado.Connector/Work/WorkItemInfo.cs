@@ -4,11 +4,11 @@ namespace Epic.Ado.Connector.Work;
 /// Selects the work items to retrieve and what to retrieve with them.
 /// </summary>
 /// <param name="WorkItemIds">Work item ids as text.</param>
-/// <param name="FetchRelated">True to include linked work items other than parent and children.</param>
+/// <param name="FetchRelated">True to include linked work items other than children, including parents and test cases.</param>
 /// <param name="FetchChildren">True to include child work items.</param>
 /// <param name="FetchAttachments">True to include attachment metadata.</param>
 /// <param name="FetchComments">True to include the discussion comments.</param>
-/// <param name="Depth">Link hops to follow for children and related items: 1 or 2.</param>
+/// <param name="Depth">Positive number of link hops to follow for children and related items.</param>
 public sealed record RetrieveWorkItems(IReadOnlyCollection<string> WorkItemIds, bool FetchRelated = false, bool FetchChildren = false,
     bool FetchAttachments = false, bool FetchComments = false, int Depth = 1);
 
@@ -22,7 +22,7 @@ public sealed record RetrieveWorkItems(IReadOnlyCollection<string> WorkItemIds, 
 /// <param name="AssignedTo">Display name of the assignee, null when unassigned.</param>
 /// <param name="Fields">Every field by reference name, values as text: identities by display name, dates in ISO 8601.</param>
 /// <param name="Children">Child work items, empty when not requested or absent.</param>
-/// <param name="Related">Linked work items other than parent and children, empty when not requested or absent.</param>
+/// <param name="Related">Linked work items other than children, including parents, empty when not requested or absent.</param>
 /// <param name="Attachments">Attached files, empty when not requested or absent.</param>
 /// <param name="Comments">Discussion comments, oldest first, empty when not requested or absent.</param>
 public sealed record WorkItemInfo(int Id, string Type, string Title, string State, string? AssignedTo,

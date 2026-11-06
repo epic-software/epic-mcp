@@ -1,0 +1,47 @@
+using Epic.Domain.Reviews.PullRequest;
+using Epic.Infra.Sql;
+using Epic.Infra.Sql.Findings;
+using Microsoft.EntityFrameworkCore;
+
+namespace Epic.Labs.Workspace.Persistence;
+
+/// <summary>Persists only requests admitted by an explicit review operation.</summary>
+internal sealed class RepositoryReviewStore(string databasePath) : IRepositoryReviewStore
+{
+    /// <inheritdoc/>
+    public async Task<RepositoryReviewCheckout[]> ListAsync(CancellationToken cancellationToken)
+    {
+        await using var db = EpicDbContextFactory.Create(databasePath);
+        var organization = WorkspaceRegistration.LocalOrganizationId.ToString("D");
+        var checkouts = await (from checkout in db.Set<WorkspaceRepositoryRow>().AsNoTracking()
+            join workspace in db.Set<WorkspaceRow>() on checkout.WorkspaceId equals workspace.WorkspaceId
+            join repository in db.Set<RepositoryRow>() on checkout.RepositoryId equals repository.RepositoryId
+            where workspace.OrganizationId == organization
+            orderby workspace.Name, checkout.CheckoutName
+            select new { workspace.Name, checkout.CheckoutName, checkout.CheckoutPath, checkout.RepositoryId, repository.ShortName })
+            .ToListAsync(cancellationToken);
+        var ids = checkouts.Select(x => x.RepositoryId).ToArray();
+        var local = await db.Set<PullRequest>().AsNoTracking()
+            .Where(x => ids.Contains(EF.Property<string>(x, "RepositoryId")) && x.Number != null)
+            .Select(x => new { RepositoryId = EF.Property<string>(x, "RepositoryId"), Number = x.Number!.Value }).ToListAsync(cancellationToken);
+        var numbers = local.ToLookup(x => x.RepositoryId, x => x.Number);
+        return checkouts.Select(x => new RepositoryReviewCheckout(x.Name, x.CheckoutName, x.ShortName, x.CheckoutPath,
+            x.RepositoryId, numbers[x.RepositoryId].ToArray())).ToArray();
+    }
+
+    /// <inheritdoc/>
+    public async Task RetainAsync(string repositoryId, PullRequest pull, CancellationToken cancellationToken)
+    {
+        await using var db = EpicDbContextFactory.Create(databasePath);
+        await using var transaction = await db.Database.BeginTransactionAsync(cancellationToken);
+        var organization = WorkspaceRegistration.LocalOrganizationId.ToString("D");
+        var registered = await (from checkout in db.Set<WorkspaceRepositoryRow>()
+            join workspace in db.Set<WorkspaceRow>() on checkout.WorkspaceId equals workspace.WorkspaceId
+            where checkout.RepositoryId == repositoryId && workspace.OrganizationId == organization
+            select checkout).AnyAsync(cancellationToken);
+        if (!registered) throw new PullRequestAccessException("The repository is no longer registered in this workspace.");
+        await PullRequestObservations.StageAsync(db, repositoryId, pull, cancellationToken);
+        await db.SaveChangesAsync(cancellationToken);
+        await transaction.CommitAsync(cancellationToken);
+    }
+}

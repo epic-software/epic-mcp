@@ -1,9 +1,10 @@
 using Microsoft.EntityFrameworkCore;
+using Epic.Domain.Reviews;
 
 namespace Epic.Infra.Sql.Findings;
 
 /// <summary>Formats the database-assigned number for user-facing references.</summary>
-internal sealed record FindingDisplayNumber(string FindingId, long Number = 0)
+internal sealed record FindingDisplayNumber(FindingId FindingId, long Number = 0)
 {
     /// <summary>Provides a composable join for Finding projections.</summary>
     internal static IQueryable<FindingDisplayNumber> Query(EpicDbContext db) =>

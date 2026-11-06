@@ -5,9 +5,12 @@ import { createInterface } from "node:readline"
 
 const { transport } = JSON.parse(readFileSync(0, "utf8").trim())
 const [host] = process.argv.slice(2)
+const env = { ...process.env, ...transport.env }
+// The candidate path replaces --current, so mirror its embedded view selection.
+if (transport.args[2] === "--current") delete env.EPIC_WORKSPACE_UI
 const child = spawn(transport.command, [...transport.args.slice(0, 2), host], {
   cwd: transport.cwd ?? undefined,
-  env: { ...process.env, ...transport.env },
+  env,
   stdio: ["pipe", "pipe", "inherit"],
   windowsHide: true
 })
@@ -58,20 +61,37 @@ try {
   const { tools } = await request("tools/list")
   const open = tools.find(tool => tool.name === "workspace_open")
   assert.equal(open?._meta?.ui?.resourceUri, workspace)
-  assert(open?._meta?.["openai/ui"]?.entrypoints?.some(entry => entry.type === "thread"),
+  const create = tools.find(tool => tool.name === "create_workspace")
+  assert.equal(create?._meta?.ui?.resourceUri, workspace)
+  assert(create?._meta?.ui?.visibility?.includes("model"), "Workspace setup must be available to the agent.")
+  assert(create?._meta?.["openai/ui"]?.entrypoints?.some(entry => entry.type === "thread"),
     "Workspace must expose a native thread entrypoint.")
+  assert(tools.some(tool => tool.name === "open_work_item"), "Epic must expose open_work_item.")
+  assert(init.instructions?.includes("create_workspace") && init.instructions?.includes("open_work_item"),
+    "Epic must advertise its agent tool selection instructions.")
+  for (const name of ["workspace_review_catalog", "workspace_pull_request_review", "workspace_pull_request_detail"]) {
+    const ui = tools.find(tool => tool.name === name)?._meta?.ui
+    assert.equal(ui?.resourceUri, workspace, name + " must belong to the Workspace view.")
+    assert.deepEqual(ui.visibility, ["app"], name + " must be app-only.")
+  }
   for (const uri of [workspace, "ui://epic/index/app.html"]) {
     const { contents } = await request("resources/read", { uri })
     assert(contents.some(content => content.uri === uri && content.mimeType === "text/html;profile=mcp-app" && content.text),
       "Missing app HTML for " + uri)
-    if (uri === workspace && transport.env?.EPIC_WORKSPACE_UI) {
+    if (uri === workspace && env.EPIC_WORKSPACE_UI) {
       assert.equal(contents.find(content => content.uri === uri).text,
-        readFileSync(transport.env.EPIC_WORKSPACE_UI, "utf8"), "Workspace must serve the configured UI build.")
+        readFileSync(env.EPIC_WORKSPACE_UI, "utf8"), "Workspace must serve the configured UI build.")
     }
   }
   assert(["workspace", "setup"].includes((await call("workspace_open"))?.mode), "Workspace could not open.")
   assert(Array.isArray((await call("index_catalog"))?.workspaces), "Index could not read its catalog.")
-  console.log("Verified stdio, Workspace and Index.")
+  const invalidReview = await request("tools/call", {
+    name: "workspace_pull_request_review", arguments: { repositoryId: "", number: 0 }
+  })
+  assert(invalidReview.isError && invalidReview.content?.some(block =>
+    block.type === "text" && block.text === "Choose a valid pull request number."),
+  "The Workspace review tool must reject an invalid request before accessing the provider or writing a review.")
+  console.log("Verified stdio, Workspace, pull request review and Index.")
 } catch (error) {
   console.error("Epic verification failed. " + error.message)
   process.exitCode = 1

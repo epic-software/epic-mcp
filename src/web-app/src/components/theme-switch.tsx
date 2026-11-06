@@ -1,20 +1,16 @@
-import { useId } from "react"
 import { Moon, Sun } from "lucide-react"
 
 import { useTheme } from "@/components/theme-provider"
-import { Label } from "@/components/ui/label"
-import { Switch } from "@/components/ui/switch"
-import { cn } from "@/lib/utils"
+import { Button } from "@/components/ui/button"
 
 export function ThemeSwitch() {
-  const id = useId()
   const { theme, setTheme } = useTheme()
+  const nextTheme = theme === "dark" ? "light" : "dark"
+  const label = `Switch to ${nextTheme} theme`
+  const Icon = nextTheme === "light" ? Sun : Moon
 
-  return <div className="flex shrink-0 items-center gap-2">
-    <Sun aria-hidden="true" className={cn("size-4", theme === "light" ? "text-foreground" : "text-muted-foreground")} />
-    <Label htmlFor={id} className="sr-only">Dark mode</Label>
-    <Switch id={id} checked={theme === "dark"} onCheckedChange={checked => setTheme(checked ? "dark" : "light")}
-      title={theme === "dark" ? "Switch to light theme" : "Switch to dark theme"} />
-    <Moon aria-hidden="true" className={cn("size-4", theme === "dark" ? "text-foreground" : "text-muted-foreground")} />
-  </div>
+  return <Button type="button" variant="ghost" size="icon-sm" aria-label={label} title={label}
+    className="shrink-0" onClick={() => setTheme(nextTheme)}>
+    <Icon aria-hidden="true" />
+  </Button>
 }

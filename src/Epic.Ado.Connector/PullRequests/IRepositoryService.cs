@@ -1,4 +1,4 @@
-namespace Epic.Ado.Connector;
+namespace Epic.Ado.Connector.PullRequests;
 
 /// <summary>
 /// Reads the Git repositories of an Azure DevOps project.

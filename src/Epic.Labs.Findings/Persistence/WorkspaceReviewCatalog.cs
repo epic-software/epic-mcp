@@ -3,6 +3,9 @@ using Epic.Infra.Sql.Findings;
 using System.Text;
 using System.Text.Json;
 using Epic.Labs.Findings;
+using Epic.Domain.Reviews.Flag;
+using Epic.Domain.Reviews.Base;
+using DomainFinding = Epic.Domain.Reviews.Finding;
 using Epic.Domain.Reviews.PullRequest;
 using Epic.Mcp;
 using Microsoft.EntityFrameworkCore;
@@ -15,88 +18,34 @@ namespace Epic.Labs.Findings.Persistence;
 internal sealed class WorkspaceReviewCatalog(IDbContextFactory<EpicDbContext> factory) : IWorkspaceReviewCatalog
 {
     /// <inheritdoc/>
-    public async ValueTask<WorkspaceReviewRepository[]> ReadAsync(CancellationToken cancellationToken)
-    {
-        await using var db = await factory.CreateDbContextAsync(cancellationToken);
-        var checkouts = await db.Database.SqlQueryRaw<Checkout>("""
-            SELECT w.Name AS WorkspaceName, a.CheckoutName AS RepositoryName, a.CheckoutPath,
-                a.RepositoryId, r.ShortName
-            FROM WorkspaceRepositories a
-            JOIN Workspaces w ON w.WorkspaceId = a.WorkspaceId
-            JOIN Repositories r ON r.RepositoryId = a.RepositoryId
-            ORDER BY w.Name, a.CheckoutName
-            """).ToListAsync(cancellationToken);
-        var ids = checkouts.Select(x => x.RepositoryId).Distinct().ToArray();
-        var pulls = await db.Set<PullRequest>().AsNoTracking()
-            .Where(x => ids.Contains(EF.Property<string>(x, PullRequestConfiguration.RepositoryId)))
-            .OrderBy(x => x.Number).ThenBy(x => x.ExternalReference)
-            .Select(x => new
-            {
-                RepositoryId = EF.Property<string>(x, PullRequestConfiguration.RepositoryId),
-                PullRequestId = EF.Property<string>(x, PullRequestConfiguration.PullRequestId),
-                x.Number, x.ExternalReference, x.Title, x.Status, x.IsDraft, x.WebUrl, x.ObservedAtUtc
-            }).ToListAsync(cancellationToken);
-        var findings = await db.Set<FindingRow>().AsNoTracking()
-            .Where(x => x.PullRequestId != null && ids.Contains(x.RepositoryId))
-            .Join(FindingDisplayNumber.Query(db), finding => finding.FindingId, number => number.FindingId,
-                (x, display) => new { x.PullRequestId, x.FindingId, display.Number,
-                    x.CurrentRevision.Title, x.CurrentRevision.ShortDescription, x.CurrentRevision.Severity })
-            .OrderBy(x => x.FindingId).ToListAsync(cancellationToken);
-        var byPull = findings.ToLookup(x => x.PullRequestId,
-            x => new WorkspaceReviewFinding(x.FindingId, FindingDisplayNumber.Format(x.Number), x.Title, x.ShortDescription, x.Severity));
-        var byRepository = pulls.ToLookup(x => x.RepositoryId, x =>
-            new WorkspaceReviewPullRequest(x.Number, x.ExternalReference, x.Title, x.Status, x.IsDraft,
-                x.WebUrl?.AbsoluteUri, x.ObservedAtUtc, byPull[x.PullRequestId].ToArray()));
-        return checkouts.Select(x => new WorkspaceReviewRepository(x.WorkspaceName, x.RepositoryName,
-            x.ShortName, x.CheckoutPath, x.RepositoryId, byRepository[x.RepositoryId].ToArray())).ToArray();
-    }
-
-    /// <inheritdoc/>
     public async ValueTask<WorkspaceFinding[]> ReadFindingsAsync(CancellationToken cancellationToken)
     {
         await using var db = await factory.CreateDbContextAsync(cancellationToken);
-        var labels = (await db.Database.SqlQueryRaw<RepositoryLabel>("""
-            SELECT r.RepositoryId, coalesce(r.ShortName, a.CheckoutName) AS Name
-            FROM Repositories r LEFT JOIN WorkspaceRepositories a ON a.RepositoryId = r.RepositoryId
-            """).ToListAsync(cancellationToken)).ToDictionary(x => x.RepositoryId, x => x.Name);
-        var origins = (await (
-            from decision in db.Set<FlagDecisionRow>().AsNoTracking()
-            join flag in db.Set<FlagRow>() on decision.FlagId equals flag.FlagId
-            join display in db.Set<FlagDisplayNumber>() on flag.FlagId equals display.FlagId
-            where decision.FindingId != null
-            select new { FindingId = decision.FindingId!, flag.FlagId, flag.RaisedBy, flag.RaisedUtcTicks,
-                flag.RaisedOffsetMinutes, display.Number }).ToListAsync(cancellationToken))
-            .ToDictionary(x => x.FindingId);
-        var rows = await db.Set<FindingRow>().AsNoTracking()
-            .Join(FindingDisplayNumber.Query(db), finding => finding.FindingId, number => number.FindingId,
-                (x, display) => new
-                {
-                    x.FindingId, display.Number, x.RepositoryId,
-                    x.CreatedUtcTicks, x.UpdatedUtcTicks,
-                    PullRequestNumber = x.PullRequest == null ? null : x.PullRequest.Number,
-                    Url = x.PullRequest == null ? null : x.PullRequest.WebUrl,
-                    Branch = x.PullRequest == null ? null : x.PullRequest.SourceRefName,
-                    Initial = new WorkspaceFindingRevision(x.InitialRevisionId, x.InitialRevision.Title,
-                        x.InitialRevision.ShortDescription, x.InitialRevision.Severity),
-                    Current = new WorkspaceFindingRevision(x.CurrentRevisionId, x.CurrentRevision.Title,
-                        x.CurrentRevision.ShortDescription, x.CurrentRevision.Severity),
-                    InitialEvidence = x.InitialRevision.EvidencePayloadJson,
-                    CurrentEvidence = x.CurrentRevision.EvidencePayloadJson,
-                    InitialMetadata = x.InitialRevision.BlockMetadata,
-                    CurrentMetadata = x.CurrentRevision.BlockMetadata,
-                    InitialReport = x.InitialRevision.BlockMetadata == null ? null : x.InitialRevision.ReportBytes,
-                    CurrentReport = x.CurrentRevision.BlockMetadata == null ? null : x.CurrentRevision.ReportBytes
-                }).OrderByDescending(x => x.CreatedUtcTicks).ThenBy(x => x.FindingId).ToListAsync(cancellationToken);
-        return rows.Select(x =>
+        var labels = (await (from repository in db.Set<RepositoryRow>()
+            join checkout in db.Set<WorkspaceRepositoryRow>() on repository.RepositoryId equals checkout.RepositoryId into checkouts
+            from checkout in checkouts.DefaultIfEmpty()
+            select new RepositoryLabel(repository.RepositoryId, repository.ShortName ?? checkout.CheckoutName)).ToListAsync(cancellationToken))
+            .ToDictionary(x => x.RepositoryId, x => x.Name);
+        var origins = (await db.Set<Flag>().Include(x => x.Decision)
+            .Where(x => x.Decision != null && x.Decision.FindingId != null)
+            .Join(db.Set<FlagDisplayNumber>(), x => x.Id, number => number.FlagId, (flag, number) => new { Flag = flag, number.Number })
+            .ToListAsync(cancellationToken)).ToDictionary(x => x.Flag.Decision!.FindingId!);
+        var pulls = await db.Set<PullRequest>().ToDictionaryAsync(x => EF.Property<string>(x, "PullRequestId"), cancellationToken);
+        var rows = await FindingSqlRepository.WithDetails(db).OrderByDescending(x => x.CreatedAt).ThenBy(x => x.Id)
+            .Join(db.Set<FindingDisplayNumber>(), x => x.Id, number => number.FindingId, (finding, number) => new { Finding = finding, number.Number })
+            .ToListAsync(cancellationToken);
+        return rows.Select(row =>
         {
-            origins.TryGetValue(x.FindingId, out var origin);
-            return new WorkspaceFinding(x.FindingId, FindingDisplayNumber.Format(x.Number), x.RepositoryId,
-                labels.GetValueOrDefault(x.RepositoryId), x.PullRequestNumber, x.Url?.AbsoluteUri, x.Branch,
-                origin?.FlagId, new(x.CreatedUtcTicks, TimeSpan.Zero), new(x.UpdatedUtcTicks, TimeSpan.Zero),
-                WithEvidence(x.Initial, x.InitialEvidence, x.InitialMetadata, x.InitialReport),
-                WithEvidence(x.Current, x.CurrentEvidence, x.CurrentMetadata, x.CurrentReport),
-                origin is null ? null : new WorkspaceFlagAttribution(origin.RaisedBy,
-                    At(origin.RaisedUtcTicks, origin.RaisedOffsetMinutes), FormatFlagNumber(origin.Number)));
+            var finding = row.Finding;
+            var repositoryId = db.Entry(finding).Property<string>("RepositoryId").CurrentValue!;
+            var pullId = db.Entry(finding).Property<string?>("PullRequestId").CurrentValue;
+            var pull = pullId is null ? null : pulls.GetValueOrDefault(pullId);
+            origins.TryGetValue(finding.Id, out var origin);
+            return new WorkspaceFinding(finding.Id.Value, FindingDisplayNumber.Format(row.Number), repositoryId,
+                labels.GetValueOrDefault(repositoryId), pull?.Number, pull?.WebUrl?.AbsoluteUri, pull?.SourceRefName,
+                finding.Origin.FlagId?.Value, finding.CreatedAt, finding.UpdatedAt,
+                Revision(finding.InitialContentRevision), Revision(finding.CurrentContentRevision), origin is null ? null :
+                    new WorkspaceFlagAttribution(origin.Flag.RaisedBy, origin.Flag.RaisedAt, FormatFlagNumber(origin.Number)));
         }).ToArray();
     }
 
@@ -104,50 +53,32 @@ internal sealed class WorkspaceReviewCatalog(IDbContextFactory<EpicDbContext> fa
     public async ValueTask<WorkspaceFlag[]> ReadFlagsAsync(CancellationToken cancellationToken)
     {
         await using var db = await factory.CreateDbContextAsync(cancellationToken);
-        var rows = await (
-            from flag in db.Set<FlagRow>().AsNoTracking()
-            join display in db.Set<FlagDisplayNumber>() on flag.FlagId equals display.FlagId
-            orderby flag.RaisedUtcTicks descending, flag.FlagId
-            select new
-            {
-                flag.FlagId, display.Number, flag.RepositoryId, flag.RaisedUtcTicks, flag.RaisedOffsetMinutes, flag.RaisedBy,
-                PullRequestNumber = flag.PullRequest == null ? null : flag.PullRequest.Number,
-                Url = flag.PullRequest == null ? null : flag.PullRequest.WebUrl,
-                Branch = flag.PullRequest == null ? null : flag.PullRequest.SourceRefName,
-                Outcome = flag.Decision == null ? "Raised" : flag.Decision.Outcome,
-                FindingId = flag.Decision == null ? null : flag.Decision.FindingId,
-                Summary = new WorkspaceFindingRevision(flag.RevisionId, flag.Revision.Title, flag.Revision.ShortDescription, flag.Revision.Severity),
-                flag.Revision.EvidencePayloadJson, Metadata = flag.Revision.BlockMetadata,
-                Report = flag.Revision.BlockMetadata == null ? null : flag.Revision.ReportBytes
-            }).ToListAsync(cancellationToken);
-        return rows.Select(row => new WorkspaceFlag(row.FlagId, FormatFlagNumber(row.Number), row.RepositoryId,
-            row.PullRequestNumber, row.Url?.AbsoluteUri, row.Branch, row.Outcome,
-            At(row.RaisedUtcTicks, row.RaisedOffsetMinutes), row.FindingId,
-            WithEvidence(row.Summary, row.EvidencePayloadJson, row.Metadata, row.Report) with { ReporterName = row.RaisedBy })).ToArray();
+        var pulls = await db.Set<PullRequest>().ToDictionaryAsync(x => EF.Property<string>(x, "PullRequestId"), cancellationToken);
+        var rows = await db.Set<Flag>().Include(x => x.DraftContentRevision).Include(x => x.Decision)
+            .OrderByDescending(x => x.RaisedAt).ThenBy(x => x.Id)
+            .Join(db.Set<FlagDisplayNumber>(), x => x.Id, number => number.FlagId, (flag, number) => new { Flag = flag, number.Number })
+            .ToListAsync(cancellationToken);
+        return rows.Select(row =>
+        {
+            var flag = row.Flag;
+            var pullId = db.Entry(flag).Property<string?>("PullRequestId").CurrentValue;
+            var pull = pullId is null ? null : pulls.GetValueOrDefault(pullId);
+            return new WorkspaceFlag(flag.Id.Value, FormatFlagNumber(row.Number), db.Entry(flag).Property<string>("RepositoryId").CurrentValue!,
+                pull?.Number, pull?.WebUrl?.AbsoluteUri, pull?.SourceRefName, flag.State.ToString(), flag.RaisedAt,
+                flag.Decision?.FindingId?.Value, Revision(flag.DraftContentRevision) with { ReporterName = flag.RaisedBy });
+        }).ToArray();
     }
 
-    private static DateTimeOffset At(long ticks, short offset) =>
-        new DateTimeOffset(ticks, TimeSpan.Zero).ToOffset(TimeSpan.FromMinutes(offset));
-
-    private static WorkspaceFindingRevision WithEvidence(WorkspaceFindingRevision revision, byte[] payload,
-        string? metadata, byte[]? report)
+    private static WorkspaceFindingRevision Revision(ConcernContentRevision revision)
     {
-        var evidence = FindingSqlRepository.ReadEvidence(payload);
-        var presentation = ReadPresentation(metadata, report, evidence.ClaimAssessment);
-        return revision with
-        {
-            ChainOfEvents = evidence.ChainOfEvents?.Select(step => new WorkspaceChainStep(step.Description, step.CodeExcerptId)).ToArray(),
-            CodeExcerpts = evidence.CodeExcerpts?.Select(excerpt =>
-                new WorkspaceCodeExcerpt(excerpt.Id, excerpt.Reference.Path, excerpt.Reference.Lines, excerpt.Text, excerpt.Reference.Commit,
-                    excerpt.Id is { } id ? presentation?.HighlightedRanges?.GetValueOrDefault(id) ?? [] : [])).ToArray(),
-            ClaimAssessment = evidence.ClaimAssessment,
-            ClaimRationale = presentation?.ClaimRationale,
-            Likelihood = presentation?.Likelihood,
-            ReproductionPlan = evidence.ReproductionReport?.Plan,
-            ReproductionRunCount = evidence.ReproductionReport?.ExecutionRuns?.Length,
-            ReporterName = evidence.Reporter?.DisplayName,
-            PrimaryCodeExcerptId = presentation?.PrimaryCodeExcerptId
-        };
+        var evidence = EvidencePayloadV1.FromContent(revision.Content);
+        var presentation = ReadPresentation(revision.BlockMetadata, revision.GetReportBytes(), evidence.ClaimAssessment);
+        return new(revision.Reference.RevisionId.Value, revision.Content.Title, revision.Content.ShortDescription, revision.Content.Severity.Value,
+            evidence.ChainOfEvents?.Select(step => new WorkspaceChainStep(step.Description, step.CodeExcerptId)).ToArray(),
+            evidence.CodeExcerpts?.Select(excerpt => new WorkspaceCodeExcerpt(excerpt.Id, excerpt.Reference.Path, excerpt.Reference.Lines,
+                excerpt.Text, excerpt.Reference.Commit, excerpt.Id is { } id ? presentation?.HighlightedRanges?.GetValueOrDefault(id) ?? [] : [])).ToArray(),
+            evidence.ClaimAssessment, evidence.ReproductionReport?.Plan, evidence.Reporter?.DisplayName, presentation?.PrimaryCodeExcerptId,
+            evidence.ReproductionReport?.ExecutionRuns?.Length, presentation?.ClaimRationale, presentation?.Likelihood);
     }
 
     private static EvidencePresentation? ReadPresentation(string? metadata, byte[]? report, string? assessment)
@@ -238,5 +169,4 @@ internal sealed class WorkspaceReviewCatalog(IDbContextFactory<EpicDbContext> fa
 
     private sealed record RepositoryLabel(string RepositoryId, string? Name);
 
-    private sealed record Checkout(string WorkspaceName, string RepositoryName, string? CheckoutPath, string RepositoryId, string? ShortName);
 }

@@ -7,6 +7,7 @@
   </PropertyGroup>
   <ItemGroup>
     <ProjectReference Include="../Epic.Mcp/Epic.Mcp.csproj" />
+    <ProjectReference Include="../Epic.Ado.Connector/Epic.Ado.Connector.csproj" />
     <PackageReference Include="ModelContextProtocol" />
     <PackageReference Include="Microsoft.EntityFrameworkCore.Sqlite" />
     <PackageReference Include="ModelContextProtocol.Extensions.Apps" />

@@ -252,7 +252,7 @@ function IndexApp() {
 
   const actionTitle = action === "index" ? "Create index" : action === "folder" ? "Create folder" : "Upload Markdown"
 
-  return <div className="workspace-canvas grid min-h-dvh bg-background text-foreground md:grid-cols-[minmax(0,1fr)_minmax(15rem,21rem)]">
+  return <div className="grid min-h-dvh bg-background text-foreground md:grid-cols-[minmax(0,1fr)_minmax(15rem,21rem)]">
     <main className="order-2 min-w-0 md:order-1">
       <div className="mx-auto max-w-4xl px-5 py-6 sm:px-8">
         {uploadNotice && <p role="status" className="mb-4 text-sm text-muted-foreground">{uploadNotice}</p>}
