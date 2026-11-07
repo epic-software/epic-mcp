@@ -69,6 +69,26 @@ public sealed class WorkspaceAppTests
     }
 
     [Fact]
+    [Trait("Requirement", "project-boundaries")]
+    public async Task PublishedModule_LoadsProviderBoundariesOnlyInWorkspace()
+    {
+        await using var server = await ServerProcess.StartAsync("workspace");
+
+        var result = await server.Client.CallToolAsync("open_work_item", new Dictionary<string, object?> { ["workItemId"] = 42 });
+        Assert.True(result.IsError);
+        Assert.Contains("organization in Settings", Assert.IsType<TextContentBlock>(Assert.Single(result.Content)).Text);
+
+        var probe = await server.ProbeAsync();
+        var contexts = probe.GetProperty("contexts").EnumerateArray().ToArray();
+        foreach (var assembly in new[] { "Epic.Ports", "Epic.Contracts" })
+        {
+            var context = Assert.Single(contexts, context => context.GetProperty("assemblies").EnumerateArray()
+                .Any(item => item.GetProperty("name").GetString() == assembly));
+            Assert.Equal("module:workspace", context.GetProperty("name").GetString());
+        }
+    }
+
+    [Fact]
     [Trait("Requirement", "workspace-setup")]
     public async Task Setup_OpensOnFirstLaunchAndOnRequestAndPersistsSelectedFoldersAtomically()
     {

@@ -1,3 +1,4 @@
+using Epic.Ports;
 using Epic.Mcp;
 using Epic.Labs.Workspace.Definitions;
 using System.ComponentModel;
@@ -107,7 +108,7 @@ internal sealed class WorkspaceTools(DefinitionService service, WorkspaceRegistr
 
     /// <summary>Browses provider requests without retaining them or querying Findings.</summary>
     [McpServerTool(Name = "workspace_review_catalog", ReadOnly = true, Destructive = false)]
-    [Description("Lists Workspace repositories and their external Azure DevOps pull requests.")]
+    [Description("Lists Workspace repositories and their active Azure DevOps pull requests.")]
     [McpAppUi(ResourceUri = Uri, Visibility = [McpUiToolVisibility.App])]
     public async Task<CallToolResult> GetReviewCatalog(CancellationToken cancellationToken)
     {

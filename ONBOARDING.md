@@ -208,13 +208,17 @@ Set `MCP_MODULES` to a comma-separated list of module IDs:
 
 - `analysis`
 - `findings`
-- `index` (requires `findings`)
+- `index`
 - `prompt-assistance`
 - `workspace`
 
 For example: `MCP_MODULES=analysis,prompt-assistance`. If the variable is unset or empty, the host loads the core host only. Unknown or malformed IDs cause startup to fail rather than silently selecting a different set of modules.
 
-Findings, Index, and Workspace use the shared SQLite database. The host supports `MCP_ALLOWED_ACTIONS` to restrict actions. An unset value allows actions from selected modules.
+Findings, Index, and Workspace use the shared SQLite database. Select `MCP_MODULES=index` with a prepared database for standalone Index agent tools. Select `workspace,index` for the embedded Index UI. Use the host and modules from the same build. The module API is now version 2 so older packages fail at startup with a contract mismatch. The host supports `MCP_ALLOWED_ACTIONS` to restrict actions. An unset value allows actions from selected modules.
+
+- The optional HTTP shell lists selected modules. Its action list contains only authorized actions backed by a registered HTTP handler.
+- Workspace and Index remain available through their MCP tools. Posting their action IDs to `/api/actions/{action}` returns HTTP 404.
+- [Composition tests](tests/Epic.Architecture.Tests/CompositionTests.cs) exercise every advertised HTTP action with Workspace and Index selected and verify MCP discovery for both modules.
 
 ### Database setup
 

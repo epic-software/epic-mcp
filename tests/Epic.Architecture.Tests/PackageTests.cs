@@ -83,10 +83,14 @@ public sealed class PackageTests
 
     [Theory, Trait("Requirement", "project-boundaries")]
     [InlineData("Epic.Analysis", "../Epic.Mcp/Epic.Mcp.csproj")]
+    [InlineData("Epic.Ado.Connector", "../Epic.Contracts/Epic.Contracts.csproj", "../Epic.Ports/Epic.Ports.csproj")]
+    [InlineData("Epic.Contracts")]
+    [InlineData("Epic.Ports", "../Epic.Contracts/Epic.Contracts.csproj", "../Epic.Domain/Epic.Domain.csproj")]
     [InlineData("Epic.Infra.Sql", "../Epic.Domain/Epic.Domain.csproj")]
     [InlineData("Epic.Labs.Findings", "../Epic.Infra.Sql/Epic.Infra.Sql.csproj", "../Epic.Mcp/Epic.Mcp.csproj")]
     [InlineData("Epic.Labs.Index", "../Epic.Infra.Sql/Epic.Infra.Sql.csproj", "../Epic.Mcp/Epic.Mcp.csproj")]
-    [InlineData("Epic.Labs.Workspace", "../Epic.Ado.Connector/Epic.Ado.Connector.csproj", "../Epic.Infra.Sql/Epic.Infra.Sql.csproj", "../Epic.Mcp/Epic.Mcp.csproj")]
+    [InlineData("Epic.Labs.Workspace", "../Epic.Ado.Connector/Epic.Ado.Connector.csproj", "../Epic.Contracts/Epic.Contracts.csproj",
+        "../Epic.Infra.Sql/Epic.Infra.Sql.csproj", "../Epic.Mcp/Epic.Mcp.csproj", "../Epic.Ports/Epic.Ports.csproj")]
     [InlineData("Epic.Findings.Db", "../Epic.Infra.Sql/Epic.Infra.Sql.csproj")]
     [InlineData("Epic.PromptAssistance", "../Epic.Mcp/Epic.Mcp.csproj")]
     [InlineData("Epic.Mcp.Host", "../Epic.Mcp/Epic.Mcp.csproj")]
@@ -100,7 +104,7 @@ public sealed class PackageTests
         var result = document.Descendants("ProjectReference").Select(element => (string)element.Attribute("Include")!);
 
         Assert.Equal(expected, result.Order(StringComparer.Ordinal));
-        if (project == "Epic.Domain") Assert.Empty(document.Descendants("PackageReference"));
+        if (project is "Epic.Contracts" or "Epic.Domain" or "Epic.Ports") Assert.Empty(document.Descendants("PackageReference"));
     }
 
     private static string BrokenAnalysis(bool corrupt)
@@ -117,7 +121,7 @@ public sealed class PackageTests
         {
             switch (defect)
             {
-                case "contract": manifest["contractApi"] = 2; break;
+                case "contract": manifest["contractApi"] = 1; break;
                 case "requires":
                 case "cycle": manifest["requires"] = new System.Text.Json.Nodes.JsonArray("findings"); break;
                 case "id": manifest["id"] = "wrong"; break;

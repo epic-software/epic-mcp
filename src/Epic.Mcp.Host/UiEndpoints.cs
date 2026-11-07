@@ -38,6 +38,15 @@ internal static class UiEndpoints
     /// <param name="token">Validated bearer secret; only a fixed-time SHA256 comparison is retained.</param>
     public static void Map(WebApplication app, IReadOnlyList<LoadedModule> modules, CapabilityRegistry registry, string token)
     {
+        var handlers = app.Services.GetServices<IModuleActions>().ToDictionary(handler => handler.ModuleId, StringComparer.Ordinal);
+        var httpActions = new Dictionary<string, IModuleActions>(StringComparer.Ordinal);
+        foreach (var item in modules)
+        {
+            if (!handlers.TryGetValue(item.Module.Id, out var handler)) continue;
+            foreach (var capability in item.Module.Capabilities)
+                httpActions.Add(capability.Action, handler);
+        }
+
         var tokenHash = SHA256.HashData(Encoding.UTF8.GetBytes(token));
         app.Use(async (context, next) =>
         {
@@ -81,29 +90,34 @@ internal static class UiEndpoints
         app.MapGet("/", () => Results.Content(Shell, "text/html"));
         app.MapGet("/shell.js", () => Results.Content(ShellScript, "text/javascript"));
         app.MapGet("/health/ready", () => registry.Ready ? Results.Ok() : Results.StatusCode(503));
-        app.MapGet("/api/capabilities", () => registry.Document());
-        app.MapPost("/api/actions/{action}", async (string action, JsonElement input, HttpContext context,
-            ICapabilityAuthorization authorization, IEnumerable<IModuleActions> handlers) =>
+        object DescribeHttpCapabilities(ICapabilityAuthorization authorization) => new
         {
-            if (!registry.Exists(action)) return Results.NotFound();
+            registry.Ready,
+            Modules = registry.Ready ? modules.Select(item => item.Module.Id).ToArray() : [],
+            Actions = registry.Ready ? httpActions.Keys.Where(authorization.Allows).Order(StringComparer.Ordinal).ToArray() : []
+        };
+        app.MapGet("/api/capabilities", DescribeHttpCapabilities);
+        app.MapPost("/api/actions/{action}", async (string action, JsonElement input, HttpContext context,
+            ICapabilityAuthorization authorization) =>
+        {
+            if (!registry.Ready || !httpActions.TryGetValue(action, out var handler)) return Results.NotFound();
             if (!authorization.Allows(action)) return Results.StatusCode(403);
             if (input.ValueKind != JsonValueKind.Object) return Results.BadRequest();
-            var owner = modules.Single(item => item.Module.Capabilities.Any(capability => capability.Action == action));
-            var handler = handlers.Single(handler => handler.ModuleId == owner.Module.Id);
             return Results.Json(await handler.InvokeAsync(action, input, context.RequestAborted), ModuleContract.Json);
         });
         app.MapPost("/api/submissions/evaluate", async (PromptEvaluationRequest request, PromptSubmissionPipeline pipeline, HttpContext context) =>
             Results.Json(new { Evaluation = await pipeline.EvaluateAsync(request.Prompt, context.RequestAborted) }, ModuleContract.Json));
         app.MapGet("/ui/prompt/efficiency.js", (ICapabilityAuthorization authorization) =>
         {
-            if (!registry.Exists("prompt.metrics.read")) return Results.NotFound();
+            if (!registry.Ready || !httpActions.ContainsKey("prompt.metrics.read")) return Results.NotFound();
             authorization.Demand("prompt.metrics.read");
             var module = modules.Single(item => item.Module.Id == "prompt-assistance");
             return Results.File(Path.Combine(module.Plan.Directory, "ui", "efficiency.js"), "text/javascript");
         });
         if (Diagnostics.Enabled)
         {
-            app.MapGet("/_test/probe", () => Diagnostics.Snapshot(registry));
+            app.MapGet("/_test/probe", (ICapabilityAuthorization authorization) =>
+                Diagnostics.Snapshot(registry, DescribeHttpCapabilities(authorization)));
             app.MapPost("/_test/stop", (IHostApplicationLifetime lifetime) => { lifetime.StopApplication(); return Results.Ok(); });
         }
     }

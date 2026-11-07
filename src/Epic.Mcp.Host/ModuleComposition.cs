@@ -40,6 +40,13 @@ public static class ModuleComposition
             catch (ModuleException) { throw; }
             catch (Exception error) { throw new ModuleException("MOD020", $"Cannot load '{plan.Manifest.Id}'.", error); }
         }
+        foreach (var item in loaded)
+        {
+            if (item.Module is not IMcpAppIntegration integration) continue;
+            var appHost = loaded.SingleOrDefault(candidate => candidate.Module.Id == integration.AppHostModuleId)?.Module;
+            if (appHost is IMcpAppHost app)
+                integration.AttachToApp(app.AppResourceUri);
+        }
         ValidateFeatures(loaded.Select(item => item.Module));
         return loaded;
     }

@@ -1,27 +1,31 @@
 using System.Globalization;
-using Epic.Ado.Connector;
 using Epic.Ado.Connector.Reporting;
+using Epic.Ado.Connector.TestCases;
+using Epic.Contracts;
+using Epic.Ports;
+using Microsoft.TeamFoundation.WorkItemTracking.WebApi;
 
-namespace Epic.Labs.Workspace.Persistence;
+namespace Epic.Ado.Connector.Work;
 
 /// <summary>
-/// Reuses the connector report pipeline without temporary files or Index dependencies.
+/// Collects ADO evidence and renders the same Markdown as the connector's file reports.
 /// </summary>
-internal sealed class AdoWorkItemReportSource(ISettingsStore settings) : IWorkItemReportSource
+public sealed class AdoWorkItemReportSource(Func<string?> readToken) : IWorkItemReportSource
 {
     /// <inheritdoc />
-    public async Task<WorkItemReport> ReadAsync(int workItemId, CancellationToken cancellationToken)
+    public async Task<WorkItemReport> ReadAsync(Uri organization, int workItemId, CancellationToken cancellationToken)
     {
         ArgumentOutOfRangeException.ThrowIfLessThan(workItemId, 1);
         cancellationToken.ThrowIfCancellationRequested();
-        var organization = settings.Read(cancellationToken).AzureDevOpsOrganizationUrl
-            ?? throw new WorkItemReportAccessException("Choose an Azure DevOps organization in Settings before reading work items.");
-        if (string.IsNullOrWhiteSpace(Environment.GetEnvironmentVariable("EPIC_ADO_PAT")))
+        var token = readToken();
+        if (string.IsNullOrWhiteSpace(token))
             throw new WorkItemReportAccessException("Set EPIC_ADO_PAT on the Epic host with Azure DevOps work item read access.");
         try
         {
-            using var connection = await AdoConnection.ConnectAsync(organization, cancellationToken);
-            var context = await connection.RelatedWorkItems.RetrieveAsync(workItemId, cancellationToken);
+            using var connection = new AdoConnection(organization, token);
+            var workItems = new WorkItemRetriever(await connection.GetClientAsync<WorkItemTrackingHttpClient>(cancellationToken));
+            var retriever = new RelatedWorkItemRetriever(workItems, new TestCaseRetriever(workItems));
+            var context = await retriever.RetrieveAsync(workItemId, cancellationToken);
             var sourceUrl = organization.AbsoluteUri.TrimEnd('/') + "/" + Uri.EscapeDataString(context.Root.Fields["System.TeamProject"])
                 + "/_workitems/edit/" + workItemId.ToString(CultureInfo.InvariantCulture);
             return new(workItemId, context.Root.Title, sourceUrl, new MarkdownWriter().Render(context));

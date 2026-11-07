@@ -1,5 +1,7 @@
 <Project Sdk="Microsoft.NET.Sdk">
   <ItemGroup>
+    <ProjectReference Include="../Epic.Contracts/Epic.Contracts.csproj" />
+    <ProjectReference Include="../Epic.Ports/Epic.Ports.csproj" />
     <PackageReference Include="Microsoft.TeamFoundationServer.Client" />
     <PackageReference Include="System.Configuration.ConfigurationManager" />
     <PackageReference Include="System.Security.Cryptography.Xml" />

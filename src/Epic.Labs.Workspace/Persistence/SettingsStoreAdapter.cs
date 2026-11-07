@@ -1,4 +1,5 @@
 namespace Epic.Labs.Workspace.Persistence;
+using Epic.Domain;
 
 /// <summary>
 /// Binds the module's settings port to the shared EF database.
@@ -6,7 +7,7 @@ namespace Epic.Labs.Workspace.Persistence;
 internal sealed class SettingsStoreAdapter(Epic.Infra.Sql.SettingsStore store) : ISettingsStore
 {
     /// <inheritdoc/>
-    public Epic.Domain.Settings Read(CancellationToken cancellationToken) => store.Read(cancellationToken);
+    public Settings Read(CancellationToken cancellationToken) => store.Read(cancellationToken);
     /// <inheritdoc/>
-    public void Save(Epic.Domain.Settings settings, CancellationToken cancellationToken) => store.Save(settings, cancellationToken);
+    public void Save(Settings settings, CancellationToken cancellationToken) => store.Save(settings, cancellationToken);
 }

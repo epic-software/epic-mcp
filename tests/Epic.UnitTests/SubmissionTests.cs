@@ -71,7 +71,7 @@ public sealed class SubmissionTests
 
     private static CapabilityRegistry Registry(IMcpModule[] modules)
     {
-        var registry = new CapabilityRegistry(modules, new CapabilityAuthorization(null));
+        var registry = new CapabilityRegistry(modules);
         registry.MarkReady();
         return registry;
     }
