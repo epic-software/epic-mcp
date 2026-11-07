@@ -1,6 +1,6 @@
 using System.Text;
 using System.Text.Json;
-using Epic.Mcp;
+using Epic.Contracts.Dossiers;
 using ModelContextProtocol;
 using Microsoft.Data.Sqlite;
 using ModelContextProtocol.Protocol;
@@ -146,13 +146,17 @@ public sealed class IndexAppTests
         var catalog = await Call(server, "catalog");
         Assert.Equal(WorkspaceId, catalog.GetProperty("workspaces")[0].GetProperty("id").GetString());
         var folderId = catalog.GetProperty("folders")[0].GetProperty("id").GetString();
-        var dossier = WorkItemDossierContract.Template.Replace("<title>", "Checkout", StringComparison.Ordinal)
+        var dossier = WorkItemDossierSchema.Template.Replace("<title>", "Checkout", StringComparison.Ordinal)
             .Replace("## Executive summary", "## Executive summary\n\nCheckout evidence was reviewed.", StringComparison.Ordinal);
         var saved = await Call(server, "work_item_dossier_save", ("workspaceId", WorkspaceId), ("shortKey", "research"),
             ("folderId", folderId), ("fileName", "checkout.md"), ("markdown", dossier));
         Assert.Equal("Checkout", saved.GetProperty("title").GetString());
         Assert.Equal(saved.GetProperty("id").GetString(),
             (await Call(server, "catalog")).GetProperty("documents")[0].GetProperty("id").GetString());
+        var schemaContext = Assert.Single((await server.ProbeAsync()).GetProperty("contexts").EnumerateArray(),
+            context => context.GetProperty("assemblies").EnumerateArray()
+                .Any(assembly => assembly.GetProperty("name").GetString() == "Epic.Contracts"));
+        Assert.Equal("module:index", schemaContext.GetProperty("name").GetString());
 
         var upload = UploadArguments(folderId!, "upload.md", Convert.ToBase64String(Encoding.UTF8.GetBytes("# Upload")));
         var error = await Assert.ThrowsAsync<McpProtocolException>(() => Invoke(server, "upload", upload));

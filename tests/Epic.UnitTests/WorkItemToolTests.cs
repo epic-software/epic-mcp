@@ -31,7 +31,28 @@ public sealed class WorkItemToolTests
         Assert.Contains("index_catalog", instructions);
         Assert.Contains("index_work_item_dossier_save", instructions);
         Assert.Contains("Sourced?", instructions);
-        Assert.Equal(WorkItemDossierContract.Template.ReplaceLineEndings("\r\n"),
+        const string expectedTemplate = """
+            # Dossier: <title>
+
+            ## Executive summary
+
+            ## Facts
+            | Id | Claim | Value | Valid for | Page | Sourced? |
+            | --- | --- | --- | --- | --- | --- |
+
+            # Requirements
+            | Id | Claim | Value | Valid for | Page | Sourced? |
+            | --- | --- | --- | --- | --- | --- |
+
+            ## People
+            | Name | Role and organization | What they did or said |
+            | --- | --- | --- |
+
+            ## Opinions
+            | Holder | Position | Page |
+            | --- | --- | --- |
+            """;
+        Assert.Equal(expectedTemplate.ReplaceLineEndings("\r\n"),
             result.StructuredContent.Value.GetProperty("dossierTemplate").GetString());
     }
 

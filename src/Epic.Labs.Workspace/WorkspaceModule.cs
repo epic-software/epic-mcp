@@ -17,7 +17,7 @@ public sealed class WorkspaceModule : IMcpModule, IMcpAppHost
 {
     private const string ToolSelectionInstructions =
         "For requests to open, init, initialize, create or start an Epic workspace, call create_workspace. " +
-        "For requests to open, read, show or inspect an Azure DevOps work item or workitem, call open_work_item. " +
+        "For requests to open, read, show or inspect an Azure DevOps work item or workitem, call " + WorkItemTools.ReadName + ". " +
         "workspace_open is reserved for the application to resume an existing workspace. " +
         "Follow the selected tool's prerequisites and dossier workflow.";
 

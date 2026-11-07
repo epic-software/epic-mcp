@@ -1,6 +1,7 @@
 using System.ComponentModel;
 using System.Text.Json;
 using System.Text;
+using Epic.Contracts.Dossiers;
 using Epic.Mcp;
 using Microsoft.Data.Sqlite;
 using ModelContextProtocol.Protocol;
@@ -14,7 +15,7 @@ namespace Epic.Labs.Index;
 internal sealed class IndexTools(IndexStore store, ICapabilityAuthorization authorization)
 {
     /// <summary>Names the catalog operation used when the Index route opens.</summary>
-    internal const string CatalogName = "index_catalog";
+    internal const string CatalogName = WorkItemDossierHandoff.CatalogToolName;
 
     /// <summary>Names the workspace index creation operation.</summary>
     internal const string CreateName = "index_create";
@@ -26,7 +27,7 @@ internal sealed class IndexTools(IndexStore store, ICapabilityAuthorization auth
     internal const string UploadName = "index_upload";
 
     /// <summary>Names the agent operation that stores a dossier summary as a document.</summary>
-    internal const string SaveWorkItemDossierName = WorkItemDossierContract.SaveToolName;
+    internal const string SaveWorkItemDossierName = WorkItemDossierHandoff.SaveToolName;
 
     /// <summary>Names the operation used to open a saved document.</summary>
     internal const string ReadName = "index_document_read";
@@ -44,7 +45,10 @@ internal sealed class IndexTools(IndexStore store, ICapabilityAuthorization auth
 
     /// <summary>Saves the calling agent's summary as document content rather than description metadata.</summary>
     [McpServerTool(Name = SaveWorkItemDossierName, ReadOnly = false, Destructive = false, Title = "Save work item dossier to Epic Index")]
-    [Description("Saves the calling agent's work item summary as a new Markdown document in an existing Epic Index folder. Use the exact dossierTemplate returned by open_work_item: # Dossier: <title>, ## Executive summary, ## Facts, # Requirements, ## People, ## Opinions, with the supplied table columns. Cite work item URLs in Sourced? and relevant People or Opinions cells. Use index_catalog to resolve workspaceId, shortKey and folderId. fileName must be a safe .md leaf name. Existing filenames are rejected. The document title comes from the dossier heading; description is optional list metadata. Returns the persisted document ID and metadata.")]
+    [Description("Saves the calling agent's work item summary as a new Markdown document in an existing Epic Index folder. Follow the dossierTemplate and instructions returned by " +
+        WorkItemDossierHandoff.OpenToolName + ". Use " + CatalogName + " to resolve workspaceId, shortKey and folderId. " +
+        "fileName must be a safe .md leaf name. Existing filenames are rejected. The document title comes from the dossier heading. " +
+        "The description is optional list metadata. Returns the persisted document ID and metadata.")]
     public CallToolResult SaveWorkItemDossier(Guid workspaceId, string shortKey, Guid folderId, string fileName,
         [Description("Complete dossier Markdown with the required headings, tables, executive summary and source links.")] string markdown,
         CancellationToken cancellationToken, string? description = null) =>
@@ -56,7 +60,7 @@ internal sealed class IndexTools(IndexStore store, ICapabilityAuthorization auth
             var encoding = new UTF8Encoding(false, true);
             if (encoding.GetByteCount(text) > Domain.MarkdownDocument.MaximumSize)
                 throw new ArgumentException("Markdown documents are limited to 10 MiB.", nameof(markdown));
-            var title = WorkItemDossierMarkdown.ReadTitle(text);
+            var title = WorkItemDossierSchema.ReadTitle(text);
             return store.Upload(workspaceId, shortKey, folderId, fileName, Convert.ToBase64String(encoding.GetBytes(text)),
                 title, description, cancellationToken);
         });
