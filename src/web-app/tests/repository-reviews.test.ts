@@ -10,12 +10,12 @@ const repositories: WorkspaceReviewRepository[] = [
     pullRequests: [
       { number: 42, externalReference: null, title: "Fix rounding", status: "Active", isDraft: false, webUrl: "https://example.com/pulls/42", observedAtUtc: "2026-11-05T10:00:00Z",
         isLocal: false },
-      { number: 7, externalReference: null, title: "Update dependencies", status: "Completed", isDraft: null, webUrl: null, observedAtUtc: "2026-11-04T10:00:00Z", isLocal: true },
+      { number: 7, externalReference: null, title: "Update dependencies", status: "Active", isDraft: null, webUrl: null, observedAtUtc: "2026-11-04T10:00:00Z", isLocal: true },
     ],
   },
   {
     loadError: null, repositoryId: "web", workspaceName: "Energy", repositoryName: "Customer portal", shortName: null, checkoutPath: null,
-    pullRequests: [{ number: null, externalReference: "refs/reviews/ABC", title: null, status: null, isDraft: true, webUrl: null, observedAtUtc: "2026-11-03T10:00:00Z", isLocal: true }],
+    pullRequests: [{ number: null, externalReference: "refs/reviews/ABC", title: null, status: "Active", isDraft: true, webUrl: null, observedAtUtc: "2026-11-03T10:00:00Z", isLocal: true }],
   },
   { loadError: null, repositoryId: "docs", workspaceName: "Handbook", repositoryName: "Documentation", shortName: "docs", checkoutPath: "C:\\Handbook", pullRequests: [] },
 ]
@@ -46,6 +46,26 @@ test("repository filters combine with search and preserve external and local pul
   assert.deepEqual(filterRepositoryReviews(repositories, "dependencies", "pull-requests")[0].pullRequests, [repositories[0].pullRequests[1]])
   assert.deepEqual(filterRepositoryReviews(repositories, "rounding", "pull-requests")[0].pullRequests, [repositories[0].pullRequests[0]])
   assert.deepEqual(filterRepositoryReviews(repositories, "docs", "pull-requests"), [])
+})
+
+test("only active requests appear in repository matches, pull request searches and the active filter", () => {
+  const [pricing, web] = repositories
+  const activeDraft = web.pullRequests[0]
+  const closedRequests = [
+    { ...pricing.pullRequests[1], status: "Completed" },
+    { ...pricing.pullRequests[0], number: 8, title: "Old fix", status: "Abandoned" },
+    { ...activeDraft, status: null },
+  ]
+  const catalog = [
+    { ...pricing, pullRequests: closedRequests },
+    { ...web, pullRequests: [activeDraft, ...closedRequests.slice(0, 2)] },
+  ]
+
+  assert.deepEqual(filterRepositoryReviews(catalog, "", "all"), [{ ...pricing, pullRequests: [] }, web])
+  assert.deepEqual(filterRepositoryReviews(catalog, "pricing", "all"), [{ ...pricing, pullRequests: [] }])
+  assert.deepEqual(filterRepositoryReviews(catalog, "", "pull-requests"), [web])
+  for (const query of ["dependencies", "#7", "old fix", "#8"])
+    assert.deepEqual(filterRepositoryReviews(catalog, query, "all"), [])
 })
 
 test("missing metadata never becomes a search result and unmatched or empty catalogs stay empty", () => {

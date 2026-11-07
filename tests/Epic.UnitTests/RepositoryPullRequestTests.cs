@@ -1,5 +1,7 @@
+using Epic.Contracts;
 using Epic.Domain.Reviews.PullRequest;
 using Epic.Labs.Workspace;
+using Epic.Ports;
 using Xunit;
 
 namespace Epic.UnitTests;
@@ -12,7 +14,7 @@ public sealed class RepositoryPullRequestTests
     {
         var store = new Store();
         var source = new Source();
-        var service = new RepositoryPullRequests(store, source);
+        var service = new RepositoryPullRequests(store, new Origin(), source);
         var repository = Assert.Single(await service.ListAsync(CancellationToken.None));
         Assert.Equal(new long?[] { 42, 7 }, repository.PullRequests.Select(x => x.Number));
         Assert.False(repository.PullRequests[0].IsLocal);
@@ -27,7 +29,7 @@ public sealed class RepositoryPullRequestTests
     {
         var store = new Store();
         var source = new Source();
-        var result = await new RepositoryPullRequests(store, source).ReviewAsync("repo", 42, CancellationToken.None);
+        var result = await new RepositoryPullRequests(store, new Origin(), source).ReviewAsync("repo", 42, CancellationToken.None);
         Assert.True(result.IsLocal);
         Assert.Equal(42, result.Number);
         Assert.Equal(42, Assert.Single(store.Retained).Number);
@@ -40,12 +42,12 @@ public sealed class RepositoryPullRequestTests
     {
         var store = new Store();
         var source = new Source { Error = new PullRequestAccessException("Provider unavailable.") };
-        var result = Assert.Single(await new RepositoryPullRequests(store, source).ListAsync(CancellationToken.None));
+        var result = Assert.Single(await new RepositoryPullRequests(store, new Origin(), source).ListAsync(CancellationToken.None));
         Assert.Equal("Provider unavailable.", result.LoadError);
         Assert.Empty(result.PullRequests);
         Assert.Empty(store.Retained);
         source.Error = new OperationCanceledException();
-        await Assert.ThrowsAsync<OperationCanceledException>(() => new RepositoryPullRequests(store, source).ListAsync(CancellationToken.None));
+        await Assert.ThrowsAsync<OperationCanceledException>(() => new RepositoryPullRequests(store, new Origin(), source).ListAsync(CancellationToken.None));
     }
 
     [Fact]
@@ -53,7 +55,7 @@ public sealed class RepositoryPullRequestTests
     {
         var store = new Store();
         var source = new Source();
-        var service = new RepositoryPullRequests(store, source);
+        var service = new RepositoryPullRequests(store, new Origin(), source);
         await Assert.ThrowsAsync<PullRequestAccessException>(() => service.ReviewAsync("outside", 42, CancellationToken.None));
         await Assert.ThrowsAsync<PullRequestAccessException>(() => service.ReviewAsync("repo", 0, CancellationToken.None));
         Assert.Equal(0, source.ReadCount);
@@ -69,11 +71,14 @@ public sealed class RepositoryPullRequestTests
     {
         var store = new Store();
         var source = new Source();
-        var service = new RepositoryPullRequests(store, source);
+        var service = new RepositoryPullRequests(store, new Origin(), source);
         await Assert.ThrowsAsync<PullRequestAccessException>(() => service.DetailAsync("repo", 42, CancellationToken.None));
         Assert.Equal(0, source.DetailCount);
         var detail = await service.DetailAsync("repo", 7, CancellationToken.None);
         Assert.Equal(7, detail.Details.Summary.Number);
+        Assert.True(detail.Details.Summary.IsLocal);
+        Assert.Equal("Fix 7", detail.Details.Summary.Title);
+        Assert.Equal("/src/file.cs", Assert.Single(detail.Details.Changes).Path);
         Assert.Equal(1, source.DetailCount);
         Assert.Empty(store.Retained);
     }
@@ -94,6 +99,17 @@ public sealed class RepositoryPullRequestTests
         }
     }
 
+    private sealed class Origin : ICheckoutOriginReader
+    {
+        internal const string Url = "https://dev.azure.com/example/Project/_git/Repository";
+
+        public Task<string> ReadAsync(string? checkoutPath, CancellationToken cancellationToken)
+        {
+            Assert.Equal("C:/repo", checkoutPath);
+            return Task.FromResult(Url);
+        }
+    }
+
     private sealed class Source : IRepositoryPullRequestSource
     {
         internal int ReadCount { get; private set; }
@@ -101,22 +117,23 @@ public sealed class RepositoryPullRequestTests
         internal int DetailCount { get; private set; }
         internal Exception? Error { get; set; }
         internal bool ReturnWrongNumber { get; set; }
-        public Task<IReadOnlyList<PullRequest>> ListAsync(string? path, CancellationToken cancellationToken)
+        public Task<IReadOnlyList<PullRequest>> ListAsync(string origin, CancellationToken cancellationToken)
         {
-            Assert.Equal("C:/repo", path);
+            Assert.Equal(Origin.Url, origin);
             ListCount++;
             if (Error is not null) throw Error;
             return Task.FromResult<IReadOnlyList<PullRequest>>([Pull(42), Pull(7)]);
         }
-        public Task<PullRequestReviewDetails> ReadDetailAsync(string? path, int number, CancellationToken cancellationToken)
+        public Task<(PullRequest Observation, PullRequestEvidence Evidence)> ReadDetailAsync(string origin, int number, CancellationToken cancellationToken)
         {
+            Assert.Equal(Origin.Url, origin);
             DetailCount++;
-            return Task.FromResult(new PullRequestReviewDetails(new(number, null, "Title", "Active", false, null, DateTimeOffset.UtcNow, true),
-                "Author", "fix", "main", null, "Succeeded", [], [], [], [], 0, 0, null));
+            return Task.FromResult((Pull(number), new PullRequestEvidence(
+                "Author", "fix", "main", null, "Succeeded", [], [new("/src/file.cs", "Edit", 1, 2, 3)], [], [], 0, 0, null)));
         }
-        public Task<PullRequest> ReadAsync(string? path, int number, CancellationToken cancellationToken)
+        public Task<PullRequest> ReadAsync(string origin, int number, CancellationToken cancellationToken)
         {
-            Assert.Equal("C:/repo", path);
+            Assert.Equal(Origin.Url, origin);
             ReadCount++;
             if (Error is not null) throw Error;
             return Task.FromResult(Pull(ReturnWrongNumber ? 99 : number));

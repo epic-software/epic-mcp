@@ -1,0 +1,28 @@
+namespace Epic.Contracts;
+
+/// <summary>
+/// Carries provider evidence independently of Workspace membership and review decisions.
+/// </summary>
+public sealed record PullRequestEvidence(string CreatedBy, string SourceBranch, string TargetBranch,
+    string? Description, string MergeStatus, PullRequestCommit[] Commits, PullRequestChange[] Changes,
+    PullRequestReviewer[] Reviewers, PullRequestPolicy[] Policies, int ActiveThreads, int ResolvedThreads, int? RequiredApprovals);
+
+/// <summary>
+/// Preserves commit identity and its authored explanation.
+/// </summary>
+public sealed record PullRequestCommit(string Id, string Author, string Comment);
+
+/// <summary>
+/// Keeps missing line counts distinct from zero changes.
+/// </summary>
+public sealed record PullRequestChange(string Path, string ChangeType, int? AddedLines, int? ModifiedLines, int? RemovedLines);
+
+/// <summary>
+/// Preserves reviewer votes and required participation as separate provider facts.
+/// </summary>
+public sealed record PullRequestReviewer(string DisplayName, bool IsRequired, int Vote);
+
+/// <summary>
+/// Distinguishes blocking policies from advisory checks.
+/// </summary>
+public sealed record PullRequestPolicy(string Name, string Status, bool IsBlocking);

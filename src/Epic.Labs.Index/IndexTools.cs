@@ -3,7 +3,6 @@ using System.Text.Json;
 using System.Text;
 using Epic.Mcp;
 using Microsoft.Data.Sqlite;
-using ModelContextProtocol.Extensions.Apps;
 using ModelContextProtocol.Protocol;
 using ModelContextProtocol.Server;
 
@@ -12,11 +11,8 @@ namespace Epic.Labs.Index;
 /// <summary>
 /// Exposes document operations to the Epic SPA and calling agent through the existing MCP connection.
 /// </summary>
-[McpServerToolType]
 internal sealed class IndexTools(IndexStore store, ICapabilityAuthorization authorization)
 {
-    private const string WorkspaceUri = "ui://epic/workspace/app.html";
-
     /// <summary>Names the catalog operation used when the Index route opens.</summary>
     internal const string CatalogName = "index_catalog";
 
@@ -38,14 +34,12 @@ internal sealed class IndexTools(IndexStore store, ICapabilityAuthorization auth
     /// <summary>Reads one completed document in the selected workspace and index.</summary>
     [McpServerTool(Name = ReadName, ReadOnly = true, Destructive = false)]
     [Description("Reads the Markdown content of a completed Epic Index document.")]
-    [McpAppUi(ResourceUri = WorkspaceUri, Visibility = [McpUiToolVisibility.App])]
     public CallToolResult Read(Guid workspaceId, string shortKey, string documentId) =>
         Run("index.read", () => new { markdown = store.ReadMarkdown(workspaceId, shortKey, new Domain.DocumentId(documentId)) });
 
     /// <summary>Lists registered workspaces and their Index contents.</summary>
     [McpServerTool(Name = CatalogName, ReadOnly = true, Destructive = false)]
     [Description("Lists Epic workspaces and their knowledge indexes, folders, and uploaded Markdown.")]
-    [McpAppUi(ResourceUri = WorkspaceUri, Visibility = [McpUiToolVisibility.Model, McpUiToolVisibility.App])]
     public CallToolResult Catalog() => Run("index.read", () => store.Catalog());
 
     /// <summary>Saves the calling agent's summary as document content rather than description metadata.</summary>
@@ -70,7 +64,6 @@ internal sealed class IndexTools(IndexStore store, ICapabilityAuthorization auth
     /// <summary>Starts an index in an existing workspace.</summary>
     [McpServerTool(Name = CreateName, ReadOnly = false, Destructive = false)]
     [Description("Creates a knowledge index in a registered Epic workspace.")]
-    [McpAppUi(ResourceUri = WorkspaceUri, Visibility = [McpUiToolVisibility.App])]
     public CallToolResult Create(Guid workspaceId, string shortKey, string title, string? description,
         CancellationToken cancellationToken) =>
         Run("index.write", () => store.CreateIndex(workspaceId, shortKey, title, description ?? "", cancellationToken));
@@ -78,14 +71,12 @@ internal sealed class IndexTools(IndexStore store, ICapabilityAuthorization auth
     /// <summary>Creates a flat upload destination within an index.</summary>
     [McpServerTool(Name = FolderName, ReadOnly = false, Destructive = false)]
     [Description("Creates a folder in an Epic knowledge index.")]
-    [McpAppUi(ResourceUri = WorkspaceUri, Visibility = [McpUiToolVisibility.App])]
     public CallToolResult CreateFolder(Guid workspaceId, string shortKey, string name) =>
         Run("index.write", () => store.CreateFolder(workspaceId, shortKey, name));
 
     /// <summary>Saves one UTF-8 Markdown file and returns its metadata.</summary>
     [McpServerTool(Name = UploadName, ReadOnly = false, Destructive = false)]
     [Description("Uploads one base64-encoded UTF-8 Markdown file to an Epic knowledge index folder.")]
-    [McpAppUi(ResourceUri = WorkspaceUri, Visibility = [McpUiToolVisibility.App])]
     public CallToolResult Upload(Guid workspaceId, string shortKey, Guid folderId, string fileName,
         string contentBase64, string? title, string? description, CancellationToken cancellationToken) =>
         Run("index.write", () => store.Upload(workspaceId, shortKey, folderId, fileName, contentBase64,
@@ -108,7 +99,6 @@ internal sealed class IndexTools(IndexStore store, ICapabilityAuthorization auth
     /// <summary>Prepares a document reference for handoff to the conversation.</summary>
     [McpServerTool(Name = RequestSummaryName, ReadOnly = false, Destructive = false)]
     [Description("Reserves an Index summary request for a stored Markdown document.")]
-    [McpAppUi(ResourceUri = WorkspaceUri, Visibility = [McpUiToolVisibility.App])]
     public CallToolResult RequestSummary(Guid workspaceId, string shortKey, string documentId, bool suggestTitle) =>
         Run("index.write", () =>
         {
@@ -119,7 +109,6 @@ internal sealed class IndexTools(IndexStore store, ICapabilityAuthorization auth
     /// <summary>Reports whether an agent completed the requested summary.</summary>
     [McpServerTool(Name = SummaryStatusName, ReadOnly = true, Destructive = false)]
     [Description("Checks whether a requested Index summary has been saved.")]
-    [McpAppUi(ResourceUri = WorkspaceUri, Visibility = [McpUiToolVisibility.App])]
     public CallToolResult SummaryStatus(Guid requestId) => Run("index.read", () => store.SummaryStatus(requestId));
 
     /// <summary>Names the operation that persists a generated description.</summary>

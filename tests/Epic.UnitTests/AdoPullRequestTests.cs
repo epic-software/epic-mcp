@@ -32,11 +32,10 @@ public sealed class AdoPullRequestTests
     public void Origin_RejectsNonAzureOrigins(string remote) => Assert.Null(AdoRepositoryAddress.Parse(remote));
 
     [Fact]
-    public async Task List_PagesAllStatusesAndKeepsProviderIdentityDraftAndDates()
+    public async Task List_RequestsActivePagesAndKeepsProviderIdentityDraftAndDates()
     {
         using var git = new Git();
-        using var policy = new PolicyHttpClient(new Uri("https://dev.azure.com/example"), new VssBasicCredential("", "test"));
-        var service = new PullRequestService(git, policy);
+        var service = new PullRequestService(git, UnexpectedPolicyClient);
         using var cancellation = new CancellationTokenSource();
         git.Signal = cancellation.Token;
         var pulls = await service.ListAsync("Project", "Repository", cancellation.Token);
@@ -55,8 +54,7 @@ public sealed class AdoPullRequestTests
     public async Task Read_RequestsOnlyTheSelectedMetadataAndPassesCancellation()
     {
         using var git = new Git();
-        using var policy = new PolicyHttpClient(new Uri("https://dev.azure.com/example"), new VssBasicCredential("", "test"));
-        var service = new PullRequestService(git, policy);
+        var service = new PullRequestService(git, UnexpectedPolicyClient);
         using var cancellation = new CancellationTokenSource();
         git.Signal = cancellation.Token;
         Assert.Equal(42, (await service.ReadAsync("Project", "Repository", 42, cancellation.Token)).Number);
@@ -85,10 +83,9 @@ public sealed class AdoPullRequestTests
     public async Task Detail_BatchesFileDiffsWithinTheAzureDevOpsLimit()
     {
         using var git = new Git();
-        using var policy = new PolicyHttpClient(new Uri("https://dev.azure.com/example"), new VssBasicCredential("", "test"));
         using var cancellation = new CancellationTokenSource();
         git.Signal = cancellation.Token;
-        var changes = await new PullRequestService(git, policy).ChangesAsync("Project", "Repository", 42, cancellation.Token);
+        var changes = await new PullRequestService(git, UnexpectedPolicyClient).ChangesAsync("Project", "Repository", 42, cancellation.Token);
 
         Assert.Equal(new[] { 10, 1 }, git.DiffBatches);
         Assert.Equal(11, changes.Count);
@@ -99,14 +96,16 @@ public sealed class AdoPullRequestTests
     public async Task Detail_KeepsFilesWhenAzureDevOpsRejectsOneDiff()
     {
         using var git = new Git { MissingDiffPath = "/file-2.cs" };
-        using var policy = new PolicyHttpClient(new Uri("https://dev.azure.com/example"), new VssBasicCredential("", "test"));
-        var changes = await new PullRequestService(git, policy).ChangesAsync("Project", "Repository", 42, CancellationToken.None);
+        var changes = await new PullRequestService(git, UnexpectedPolicyClient).ChangesAsync("Project", "Repository", 42, CancellationToken.None);
 
         Assert.Equal(11, changes.Count);
         Assert.Null(changes[1].AddedLines);
         Assert.All(changes.Where(change => change.Path != git.MissingDiffPath), change => Assert.Equal(1, change.AddedLines));
         Assert.Equal(new[] { 10 }.Concat(Enumerable.Repeat(1, 11)), git.DiffBatches);
     }
+
+    private static Task<PolicyHttpClient> UnexpectedPolicyClient(CancellationToken cancellationToken) =>
+        throw new InvalidOperationException("Metadata and file diffs must use only the Git client.");
 
     private sealed class Git() : GitHttpClient(new Uri("https://dev.azure.com/example"), new VssBasicCredential("", "test"))
     {
@@ -123,7 +122,7 @@ public sealed class AdoPullRequestTests
             Assert.Equal("Project", project);
             Assert.Equal("Repository", repositoryId);
             Assert.Equal(Signal, cancellationToken);
-            Assert.Equal(PullRequestStatus.All, searchCriteria.Status);
+            Assert.Equal(PullRequestStatus.Active, searchCriteria.Status);
             Assert.Equal(100, top);
             Offsets.Add(skip!.Value);
             return Task.FromResult(Enumerable.Range(skip.Value + 1, Math.Min(100, 101 - skip.Value)).Select(Pull).ToList());

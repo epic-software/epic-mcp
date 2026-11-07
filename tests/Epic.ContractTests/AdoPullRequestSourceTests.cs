@@ -1,5 +1,6 @@
-using Epic.Labs.Workspace;
+using Epic.Ado.Connector.PullRequests;
 using Epic.Labs.Workspace.Persistence;
+using Epic.Ports;
 using Xunit;
 
 namespace Epic.ContractTests;
@@ -11,10 +12,10 @@ public sealed class AdoPullRequestSourceTests
     public async Task Origin_RejectsOrdinaryFoldersBeforeGitCanInheritAParentRepository()
     {
         using var directory = new TemporaryDirectory();
-        var source = new AdoPullRequestSource(new UnusedSettings());
-        var error = await Assert.ThrowsAsync<PullRequestAccessException>(() => source.ListAsync(directory.Path, CancellationToken.None));
+        var origins = new GitCheckoutOriginReader();
+        var error = await Assert.ThrowsAsync<PullRequestAccessException>(() => origins.ReadAsync(directory.Path, CancellationToken.None));
         Assert.Contains("not a Git repository root", error.Message);
-        await Assert.ThrowsAnyAsync<OperationCanceledException>(() => source.ListAsync(directory.Path, new CancellationToken(true)));
+        await Assert.ThrowsAnyAsync<OperationCanceledException>(() => origins.ReadAsync(directory.Path, new CancellationToken(true)));
     }
 
     [Fact]
@@ -27,15 +28,26 @@ public sealed class AdoPullRequestSourceTests
         await File.WriteAllTextAsync(Path.Combine(git, "HEAD"), "ref: refs/heads/main\r\n");
         await File.WriteAllTextAsync(Path.Combine(git, "config"),
             "[core]\r\nrepositoryformatversion = 0\r\nbare = false\r\n[remote \"origin\"]\r\nurl = https://github.com/example/repository\r\n");
-        var source = new AdoPullRequestSource(new UnusedSettings());
+        var source = new AdoPullRequestSource(_ => throw new InvalidOperationException("Unsupported origins must not read Settings."),
+            UnexpectedCredentials);
         using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(15));
-        var error = await Assert.ThrowsAsync<PullRequestAccessException>(() => source.ListAsync(directory.Path, timeout.Token));
+        var origin = await new GitCheckoutOriginReader().ReadAsync(directory.Path, timeout.Token);
+        Assert.Equal("https://github.com/example/repository", origin);
+        var error = await Assert.ThrowsAsync<PullRequestAccessException>(() => source.ListAsync(origin, timeout.Token));
         Assert.Contains("Azure DevOps origin remote", error.Message);
     }
 
-    private sealed class UnusedSettings : ISettingsStore
+    [Fact]
+    public async Task Origin_RejectsAnotherOrganizationBeforeReadingCredentials()
     {
-        public Epic.Domain.Settings Read(CancellationToken cancellationToken) => throw new InvalidOperationException("Provider settings must not be read for unsupported origins.");
-        public void Save(Epic.Domain.Settings settings, CancellationToken cancellationToken) => throw new InvalidOperationException();
+        var source = new AdoPullRequestSource(_ => new Uri("https://dev.azure.com/configured"), UnexpectedCredentials);
+        const string origin = "https://dev.azure.com/other/Project/_git/Repository";
+
+        var error = await Assert.ThrowsAsync<PullRequestAccessException>(() => source.ListAsync(origin, CancellationToken.None));
+
+        Assert.Contains("organization differs from Settings", error.Message);
     }
+
+    private static string? UnexpectedCredentials() =>
+        throw new InvalidOperationException("An untrusted origin must not read provider credentials.");
 }

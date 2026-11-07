@@ -18,7 +18,7 @@ import { pullRequestHref } from "@/viewmodels/pull-request-detail"
 
 const filters: { value: RepositoryReviewFilter; label: string }[] = [
   { value: "all", label: "All repositories" },
-  { value: "pull-requests", label: "With pull requests" },
+  { value: "pull-requests", label: "With active pull requests" },
 ]
 
 type PullRequest = WorkspaceReviewRepository["pullRequests"][number]
@@ -100,7 +100,7 @@ function RepositoryReviewGroup({ repository, onReview, onRetry, openLink }: {
         <Button variant="outline" size="sm" className="mt-2" onClick={onRetry}>Try again</Button>
       </AlertDescription>
     </Alert>
-      : repository.pullRequests.length === 0 ? <p className="rounded-xl border border-dashed px-5 py-8 text-sm text-muted-foreground">No Azure DevOps pull requests.</p>
+      : repository.pullRequests.length === 0 ? <p className="rounded-xl border border-dashed px-5 py-8 text-sm text-muted-foreground">No active Azure DevOps pull requests.</p>
       : <div className="grid gap-4 md:grid-cols-2 xl:grid-cols-3">
         {repository.pullRequests.map(pull => <PullRequestReviewCard
           key={pull.number !== null ? `number:${pull.number}` : `external:${pull.externalReference}`} pull={pull} onReview={onReview} openLink={openLink} />)}
@@ -135,7 +135,7 @@ export function RepositoryReviews({ gateway }: { gateway: WorkspaceGateway }) {
   return <section className="mx-auto flex w-full max-w-[1600px] flex-1 flex-col gap-6 px-4 py-8 sm:px-8">
     <header className="space-y-2">
       <h1 className="text-3xl font-semibold tracking-tight">Repositories</h1>
-      <p className="text-sm text-muted-foreground">Azure DevOps pull requests across your workspace repositories.</p>
+      <p className="text-sm text-muted-foreground">Active Azure DevOps pull requests across your workspace repositories.</p>
     </header>
     <div className="flex flex-col gap-4 border-y py-5 sm:flex-row sm:items-center sm:justify-between">
       <div>

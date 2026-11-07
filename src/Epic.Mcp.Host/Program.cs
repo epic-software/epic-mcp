@@ -24,7 +24,7 @@ try
     builder.Logging.AddJsonConsole();
     builder.Services.Configure<ConsoleLoggerOptions>(options => options.LogToStandardErrorThreshold = LogLevel.Trace);
     using var authorization = new RateLimitedAuthorization(new CapabilityAuthorization(Environment.GetEnvironmentVariable("MCP_ALLOWED_ACTIONS")));
-    var registry = new CapabilityRegistry(modules.Select(item => item.Module).ToArray(), authorization);
+    var registry = new CapabilityRegistry(modules.Select(item => item.Module).ToArray());
     builder.Services.AddSingleton<ICapabilityAuthorization>(authorization);
     builder.Services.AddSingleton(registry);
     builder.Services.AddSingleton<PromptSubmissionPipeline>();

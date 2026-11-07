@@ -1,6 +1,7 @@
 using System.ComponentModel;
 using System.Text.Json;
 using Epic.Mcp;
+using Epic.Ports;
 using ModelContextProtocol.Protocol;
 using ModelContextProtocol.Server;
 
@@ -10,7 +11,7 @@ namespace Epic.Labs.Workspace;
 /// Hands source evidence to the calling agent so it can author an Index summary document.
 /// </summary>
 [McpServerToolType]
-internal sealed class WorkItemTools(IWorkItemReportSource source, ICapabilityAuthorization authorization)
+internal sealed class WorkItemTools(WorkItemReports reports, ICapabilityAuthorization authorization)
 {
     /// <summary>
     /// Gives composition the agent function's stable name.
@@ -29,9 +30,7 @@ internal sealed class WorkItemTools(IWorkItemReportSource source, ICapabilityAut
         try
         {
             authorization.Demand("workspace.read");
-            ArgumentOutOfRangeException.ThrowIfLessThan(workItemId, 1);
-            cancellationToken.ThrowIfCancellationRequested();
-            var report = await source.ReadAsync(workItemId, cancellationToken);
+            var report = await reports.ReadAsync(workItemId, cancellationToken);
             return new CallToolResult
             {
                 StructuredContent = JsonSerializer.SerializeToElement(new

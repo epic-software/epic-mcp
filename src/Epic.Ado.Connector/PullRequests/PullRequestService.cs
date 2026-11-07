@@ -7,7 +7,7 @@ namespace Epic.Ado.Connector.PullRequests;
 /// <summary>
 /// Reads pull requests through the Azure DevOps Git and policy clients.
 /// </summary>
-public sealed class PullRequestService(GitHttpClient gitClient, PolicyHttpClient policyClient) : IPullRequestService
+public sealed class PullRequestService(GitHttpClient gitClient, Func<CancellationToken, Task<PolicyHttpClient>> getPolicyClient) : IPullRequestService
 {
     private const int PageSize = 100;
     private const int FileDiffBatchSize = 10;
@@ -17,7 +17,7 @@ public sealed class PullRequestService(GitHttpClient gitClient, PolicyHttpClient
     /// <inheritdoc />
     public async Task<IReadOnlyList<PullRequestInfo>> ListAsync(string project, string repository, CancellationToken cancellationToken)
     {
-        var criteria = new GitPullRequestSearchCriteria { Status = PullRequestStatus.All };
+        var criteria = new GitPullRequestSearchCriteria { Status = PullRequestStatus.Active };
         var result = new List<PullRequestInfo>();
         List<GitPullRequest> page;
         do
@@ -37,6 +37,7 @@ public sealed class PullRequestService(GitHttpClient gitClient, PolicyHttpClient
     public async Task<PullRequestDetail> GetAsync(string project, string repository, int pullRequestNumber, CancellationToken cancellationToken)
     {
         var pullRequest = await gitClient.GetPullRequestAsync(project, repository, pullRequestNumber, cancellationToken: cancellationToken);
+        var policyClient = await getPolicyClient(cancellationToken);
         var commits = CommitsAsync(project, repository, pullRequestNumber, cancellationToken);
         var changes = ChangesAsync(project, repository, pullRequestNumber, cancellationToken);
         var threads = ThreadsAsync(project, repository, pullRequestNumber, cancellationToken);

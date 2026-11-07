@@ -1,5 +1,7 @@
 using System.Text;
 using System.Text.Json;
+using Epic.Mcp;
+using ModelContextProtocol;
 using Microsoft.Data.Sqlite;
 using ModelContextProtocol.Protocol;
 using Xunit;
@@ -25,7 +27,7 @@ public sealed class IndexAppTests
         string savedId;
         string summaryRequestId;
 
-        await using (var server = await ServerProcess.StartAsync("findings,index,workspace", extra: environment, capabilities: Apps))
+        await using (var server = await ServerProcess.StartAsync("index,workspace", extra: environment, capabilities: Apps))
         {
             await SqlAsync(database, """
                 INSERT INTO Workspaces (WorkspaceId, OrganizationId, Code, Name) VALUES
@@ -38,7 +40,9 @@ public sealed class IndexAppTests
             Assert.DoesNotMatch(@"<(?:script|link)\b[^>]*(?:src|href)=", html.Text[..html.Text.IndexOf("<script", StringComparison.Ordinal)]);
             var tools = await server.Client.ListToolsAsync();
             var upload = Assert.Single(tools, tool => tool.Name == "index_upload");
-            Assert.Equal("ui://epic/workspace/app.html", upload.ProtocolTool.Meta!["ui"]!["resourceUri"]!.GetValue<string>());
+            var uploadUi = upload.ProtocolTool.Meta!["ui"]!;
+            Assert.Equal("ui://epic/workspace/app.html", uploadUi["resourceUri"]!.GetValue<string>());
+            Assert.Equal("app", Assert.Single(uploadUi["visibility"]!.AsArray())!.GetValue<string>());
             var addDocument = Assert.Single(tools, tool => tool.Name == "index_work_item_dossier_save");
             Assert.Null(addDocument.ProtocolTool.Meta?["ui"]);
             var catalogTool = Assert.Single(tools, tool => tool.Name == "index_catalog");
@@ -100,8 +104,12 @@ public sealed class IndexAppTests
         }
 
         environment["MCP_ALLOWED_ACTIONS"] = "index.read";
-        await using var restarted = await ServerProcess.StartAsync("findings,index,workspace", extra: environment, capabilities: Apps);
-        var documents = (await Call(restarted, "catalog")).GetProperty("documents").EnumerateArray().ToArray();
+        await using var restarted = await ServerProcess.StartAsync("index,workspace", extra: environment, capabilities: Apps);
+
+        var persistedCatalog = await Call(restarted, "catalog");
+        Assert.Contains(persistedCatalog.GetProperty("workspaces").EnumerateArray(),
+            workspace => workspace.GetProperty("id").GetString() == WorkspaceId);
+        var documents = persistedCatalog.GetProperty("documents").EnumerateArray().ToArray();
         Assert.Single(documents);
         var savedDocument = Assert.Single(documents, document => document.GetProperty("id").GetString() == savedId);
         Assert.Equal("First sentence. Second sentence. Third sentence.", savedDocument.GetProperty("description").GetString());
@@ -109,6 +117,46 @@ public sealed class IndexAppTests
         await Error(restarted, "document_summary_save", "not authorized",
             ("requestId", summaryRequestId), ("sentences", new[] { "Read only." }));
         await Error(restarted, "upload", "not authorized", UploadArguments(folderId, "Read only.md", encoded));
+    }
+
+    [Fact, Trait("Requirement", "index-composition")]
+    public async Task PublishedIndex_AloneExposesAgentToolsAndPersistsADossier()
+    {
+        var (database, environment) = Paths();
+        await using var server = await ServerProcess.StartAsync("index", extra: environment, capabilities: Apps);
+        await SqlAsync(database, """
+            INSERT INTO Workspaces (WorkspaceId, OrganizationId, Code, Name) VALUES
+            ('10000000-0000-0000-0000-000000000001', '20000000-0000-0000-0000-000000000001', 'team', 'Team');
+            INSERT INTO Indexes (WorkspaceId, IndexKey, Title, Description) VALUES
+            ('10000000-0000-0000-0000-000000000001', 'research', 'Research', '');
+            INSERT INTO IndexFolders (FolderId, WorkspaceId, IndexKey, Name, NameKey) VALUES
+            ('30000000-0000-0000-0000-000000000001', '10000000-0000-0000-0000-000000000001', 'research', 'Reports', 'REPORTS');
+            """);
+
+        var snapshot = await server.DiscoverAsync();
+        Assert.Equal(new[] { "index_catalog", "index_document_summary_read", "index_document_summary_save", "index_work_item_dossier_save" },
+            snapshot.Tools);
+        Assert.Equal(snapshot.Tools, snapshot.Declarations.Select(feature => feature.Name).Order(StringComparer.Ordinal));
+        Assert.Empty(snapshot.Resources);
+        var tools = await server.Client.ListToolsAsync();
+        Assert.All(tools, tool => Assert.Null(tool.ProtocolTool.Meta?["ui"]));
+        var probe = await server.ProbeAsync();
+        Assert.Equal("index", Assert.Single(probe.GetProperty("initializationCounts").EnumerateObject()).Name);
+
+        var catalog = await Call(server, "catalog");
+        Assert.Equal(WorkspaceId, catalog.GetProperty("workspaces")[0].GetProperty("id").GetString());
+        var folderId = catalog.GetProperty("folders")[0].GetProperty("id").GetString();
+        var dossier = WorkItemDossierContract.Template.Replace("<title>", "Checkout", StringComparison.Ordinal)
+            .Replace("## Executive summary", "## Executive summary\n\nCheckout evidence was reviewed.", StringComparison.Ordinal);
+        var saved = await Call(server, "work_item_dossier_save", ("workspaceId", WorkspaceId), ("shortKey", "research"),
+            ("folderId", folderId), ("fileName", "checkout.md"), ("markdown", dossier));
+        Assert.Equal("Checkout", saved.GetProperty("title").GetString());
+        Assert.Equal(saved.GetProperty("id").GetString(),
+            (await Call(server, "catalog")).GetProperty("documents")[0].GetProperty("id").GetString());
+
+        var upload = UploadArguments(folderId!, "upload.md", Convert.ToBase64String(Encoding.UTF8.GetBytes("# Upload")));
+        var error = await Assert.ThrowsAsync<McpProtocolException>(() => Invoke(server, "upload", upload));
+        Assert.Equal(McpErrorCode.InvalidParams, error.ErrorCode);
     }
 
     private static (string Database, Dictionary<string, string?> Environment) Paths()

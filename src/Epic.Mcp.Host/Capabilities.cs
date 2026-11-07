@@ -37,8 +37,7 @@ public sealed class CapabilityAuthorization(string? allowedActions) : ICapabilit
 /// Startup mutation is single-threaded. Read methods are safe after MarkReady when metadata remains unchanged.
 /// </remarks>
 /// <param name="modules">Selected module metadata in initialization order; callers must not mutate it.</param>
-/// <param name="authorization">Permission policy used to filter UI actions.</param>
-public sealed class CapabilityRegistry(IReadOnlyList<IMcpModule> modules, ICapabilityAuthorization authorization)
+public sealed class CapabilityRegistry(IReadOnlyList<IMcpModule> modules)
 {
     /// <summary>
     /// Snapshots declared primitives so diagnostics can compare them with actual SDK discovery.
@@ -76,17 +75,6 @@ public sealed class CapabilityRegistry(IReadOnlyList<IMcpModule> modules, ICapab
     /// <param name="action">Ordinal action identifier.</param>
     /// <returns>True when a ready selected module declares the action; this is not a permission check.</returns>
     public bool Exists(string action) => Ready && modules.Any(item => item.Capabilities.Any(capability => capability.Action == action));
-    /// <summary>
-    /// Projects readiness, selected module IDs and sorted authorized action IDs.
-    /// </summary>
-    /// <returns>The camel-case JSON projection consumed by the host shell.</returns>
-    public object Document() => new
-    {
-        Ready,
-        Modules = Ready ? modules.Select(item => item.Id).ToArray() : [],
-        Actions = Ready ? modules.SelectMany(item => item.Capabilities).Where(capability => authorization.Allows(capability.Action))
-            .Select(capability => capability.Action).Order(StringComparer.Ordinal).ToArray() : []
-    };
 }
 
 /// <summary>

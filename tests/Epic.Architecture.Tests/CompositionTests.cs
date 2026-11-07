@@ -73,6 +73,44 @@ public sealed class CompositionTests
             result.GetProperty("actions").EnumerateArray().Select(value => value.GetString()));
     }
 
+    [Fact, Trait("Requirement", "composition-capabilities")]
+    public async Task HttpActions_MixedComposition_AdvertisesOnlyDispatchableActions()
+    {
+        await using var server = await ServerProcess.StartAsync("analysis,findings,index,prompt-assistance,workspace");
+
+        var result = await server.Http.GetFromJsonAsync<JsonElement>("/api/capabilities");
+        var actions = result.GetProperty("actions").EnumerateArray().Select(value => value.GetString()!).ToArray();
+        Assert.Equal(new[] { "analysis", "findings", "index", "prompt-assistance", "workspace" },
+            result.GetProperty("modules").EnumerateArray().Select(value => value.GetString()));
+        Assert.Equal(CompositionCases.Actions.Values.SelectMany(value => value).Order(StringComparer.Ordinal), actions);
+
+        foreach (var action in actions)
+        {
+            object input = action switch
+            {
+                "analysis.analyze" => CompositionCases.ValidArguments("analysis_analyze_code")["request"]!,
+                "analysis.result.read" or "findings.read" => new { id = "unknown" },
+                "findings.register" => CompositionCases.ValidArguments("findings_register")["request"]!,
+                "findings.query" or "prompt.metrics.read" => new { },
+                "prompt.select-instruction" or "prompt.evaluate" or "prompt.improve" =>
+                    new { prompt = "Verify the required behavior and return the requested output." },
+                _ => throw new InvalidOperationException($"Missing HTTP test input for {action}.")
+            };
+            using var response = await server.ActionAsync(action, input);
+            Assert.True(response.StatusCode == HttpStatusCode.OK, $"HTTP action '{action}' returned {response.StatusCode}.");
+        }
+
+        foreach (var action in new[] { "workspace.read", "workspace.write", "index.read", "index.write" })
+        {
+            using var response = await server.ActionAsync(action, new { });
+            Assert.Equal(HttpStatusCode.NotFound, response.StatusCode);
+        }
+
+        var tools = await server.Client.ListToolsAsync();
+        Assert.Contains(tools, tool => tool.Name == "workspace_model_get");
+        Assert.Contains(tools, tool => tool.Name == "index_catalog");
+    }
+
     [Theory, Trait("Requirement", "disabled-calls")]
     [InlineData("analysis")] [InlineData("findings")] [InlineData("prompt-assistance")]
     public async Task CallToolAsync_UnselectedModule_RejectsValidRequestWithoutLoadingAssembly(string module)

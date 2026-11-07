@@ -26,11 +26,16 @@ public sealed class LayeringTests
         var module = Path.Combine(ServerProcess.Repository, "src", "Epic.Labs.Workspace");
         var files = Directory.EnumerateFiles(Path.Combine(module, "Definitions"), "*.cs", SearchOption.AllDirectories)
             .Append(Path.Combine(module, "WorkspaceRegistration.cs"))
-            .Append(Path.Combine(module, "RepositoryPullRequests.cs"));
+            .Append(Path.Combine(module, "RepositoryPullRequests.cs"))
+            .Append(Path.Combine(module, "WorkItemReports.cs"));
         foreach (var file in files)
         {
             var source = File.ReadAllText(file);
-            foreach (var dependency in new[] { "Epic.Infra.Sql", "Microsoft.EntityFrameworkCore", "Microsoft.Data.Sqlite", "ModelContextProtocol", "Directory.", "File." })
+            foreach (var dependency in new[]
+            {
+                "Epic.Ado.Connector", "Epic.Infra.Sql", "Microsoft.TeamFoundation", "Microsoft.VisualStudio.Services",
+                "Microsoft.EntityFrameworkCore", "Microsoft.Data.Sqlite", "ModelContextProtocol", "Directory.", "File."
+            })
                 Assert.DoesNotContain(dependency, source, StringComparison.Ordinal);
         }
     }

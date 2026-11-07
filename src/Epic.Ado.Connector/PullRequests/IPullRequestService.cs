@@ -6,12 +6,12 @@ namespace Epic.Ado.Connector.PullRequests;
 public interface IPullRequestService
 {
     /// <summary>
-    /// Lists every pull request of the repository, regardless of status.
+    /// Lists active pull requests of the repository.
     /// </summary>
     /// <param name="project">Project name or id.</param>
     /// <param name="repository">Repository name or id.</param>
     /// <param name="cancellationToken">Cancels the underlying requests.</param>
-    /// <returns>All pull requests, newest first.</returns>
+    /// <returns>Active pull requests, newest first.</returns>
     Task<IReadOnlyList<PullRequestInfo>> ListAsync(string project, string repository, CancellationToken cancellationToken);
 
     /// <summary>Reads only the selected request's metadata for local review admission.</summary>

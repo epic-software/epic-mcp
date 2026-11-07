@@ -1,9 +1,11 @@
 using System.Text.Json;
+using Epic.Contracts;
 using Epic.Domain.Reviews.PullRequest;
 using Epic.Infra.Sql;
 using Epic.Infra.Sql.Findings;
 using Epic.Labs.Workspace;
 using Epic.Labs.Workspace.Persistence;
+using Epic.Ports;
 using Microsoft.EntityFrameworkCore;
 using Xunit;
 
@@ -21,7 +23,7 @@ public sealed class RepositoryPullRequestPersistenceTests
         var id = await RegisterAsync(database);
         var store = new RepositoryReviewStore(database);
         var source = new Source();
-        var service = new RepositoryPullRequests(store, source);
+        var service = new RepositoryPullRequests(store, new Origin(), source);
         var catalog = Assert.Single(await service.ListAsync(CancellationToken.None));
         Assert.Equal(2, catalog.PullRequests.Length);
         Assert.All(catalog.PullRequests, pull => Assert.False(pull.IsLocal));
@@ -39,7 +41,7 @@ public sealed class RepositoryPullRequestPersistenceTests
             Assert.Equal("refs/heads/fix", retained.SourceRefName);
         }
 
-        var restarted = new RepositoryPullRequests(new RepositoryReviewStore(database), source);
+        var restarted = new RepositoryPullRequests(new RepositoryReviewStore(database), new Origin(), source);
         var reloaded = Assert.Single(await restarted.ListAsync(CancellationToken.None));
         Assert.True(reloaded.PullRequests.Single(x => x.Number == 42).IsLocal);
         Assert.False(reloaded.PullRequests.Single(x => x.Number == 7).IsLocal);
@@ -82,15 +84,20 @@ public sealed class RepositoryPullRequestPersistenceTests
         return repository;
     }
 
+    private sealed class Origin : ICheckoutOriginReader
+    {
+        public Task<string> ReadAsync(string? checkoutPath, CancellationToken cancellationToken) =>
+            Task.FromResult("https://dev.azure.com/example/Project/_git/Repository");
+    }
+
     private sealed class Source : IRepositoryPullRequestSource
     {
         internal bool Fail { get; set; }
-        public Task<IReadOnlyList<PullRequest>> ListAsync(string? path, CancellationToken cancellationToken) =>
+        public Task<IReadOnlyList<PullRequest>> ListAsync(string origin, CancellationToken cancellationToken) =>
             Fail ? throw new PullRequestAccessException("Provider unavailable.") : Task.FromResult<IReadOnlyList<PullRequest>>([Pull(42), Pull(7)]);
-        public Task<PullRequestReviewDetails> ReadDetailAsync(string? path, int number, CancellationToken cancellationToken) =>
-            Task.FromResult(new PullRequestReviewDetails(new(number, null, "Title", "Active", false, null, DateTimeOffset.UtcNow, true),
-                "Author", "fix", "main", null, "Succeeded", [], [], [], [], 0, 0, null));
-        public Task<PullRequest> ReadAsync(string? path, int number, CancellationToken cancellationToken) =>
+        public Task<(PullRequest Observation, PullRequestEvidence Evidence)> ReadDetailAsync(string origin, int number, CancellationToken cancellationToken) =>
+            throw new NotSupportedException();
+        public Task<PullRequest> ReadAsync(string origin, int number, CancellationToken cancellationToken) =>
             Fail ? throw new PullRequestAccessException("Provider unavailable.") : Task.FromResult(Pull(number));
         internal static PullRequest Pull(int number) => new(new("ado", "https://dev.azure.com/example", "native-repository"), number, null, null,
             "refs/heads/fix", "refs/heads/main", "Fix " + number, "Active", false, "Author", null, null, null, DateTimeOffset.UtcNow);

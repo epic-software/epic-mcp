@@ -1,6 +1,6 @@
 {
   "id": "findings",
-  "contractApi": 1,
+  "contractApi": 2,
   "entryAssembly": "Epic.Labs.Findings.dll",
   "entryType": "Epic.Labs.Findings.FindingsModule",
   "requires": [],

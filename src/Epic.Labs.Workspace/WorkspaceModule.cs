@@ -1,7 +1,10 @@
+using Epic.Ado.Connector.PullRequests;
+using Epic.Ado.Connector.Work;
 using Epic.Labs.Workspace.Definitions;
 using Epic.Labs.Workspace.Persistence;
 using Epic.Infra.Sql;
 using Epic.Mcp;
+using Epic.Ports;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Logging;
 using ModelContextProtocol.Extensions.Apps;
@@ -10,7 +13,7 @@ using ModelContextProtocol.Server;
 namespace Epic.Labs.Workspace;
 
 /// <summary>Hosts the Domain workspace without a second web server.</summary>
-public sealed class WorkspaceModule : IMcpModule
+public sealed class WorkspaceModule : IMcpModule, IMcpAppHost
 {
     private const string ToolSelectionInstructions =
         "For requests to open, init, initialize, create or start an Epic workspace, call create_workspace. " +
@@ -20,6 +23,8 @@ public sealed class WorkspaceModule : IMcpModule
 
     /// <inheritdoc/>
     public string Id => "workspace";
+    /// <inheritdoc/>
+    public string AppResourceUri => WorkspaceTools.Uri;
     /// <inheritdoc/>
     public IReadOnlyCollection<McpFeature> Features => [
         ..WorkspaceTools.Names.Select(name => new McpFeature("tool", name)), new("resource", "workspace_app"), new("resource", "workspace_diagram_renderer")];
@@ -34,6 +39,14 @@ public sealed class WorkspaceModule : IMcpModule
         services.Configure<McpServerOptions>(options => options.ServerInstructions = string.Join("\r\n",
             new[] { options.ServerInstructions, ToolSelectionInstructions }.Where(instruction => !string.IsNullOrWhiteSpace(instruction))));
         services.AddWorkspacePersistence(path);
+        services.AddSingleton<ICheckoutOriginReader, GitCheckoutOriginReader>();
+        services.AddSingleton<IWorkItemReportSource>(_ => new AdoWorkItemReportSource(ReadAdoToken));
+        services.AddSingleton<IRepositoryPullRequestSource>(provider =>
+        {
+            var settings = provider.GetRequiredService<ISettingsStore>();
+            return new AdoPullRequestSource(token => settings.Read(token).AzureDevOpsOrganizationUrl, ReadAdoToken);
+        });
+        services.AddSingleton<WorkItemReports>();
         services.AddSingleton(new WorkspaceDatabasePath(path));
         services.AddSingleton<DefinitionService>();
         services.AddSingleton<WorkspaceRegistration>();
@@ -59,6 +72,8 @@ public sealed class WorkspaceModule : IMcpModule
             throw;
         }
     }
+
+    private static string? ReadAdoToken() => Environment.GetEnvironmentVariable("EPIC_ADO_PAT");
 
     private sealed record WorkspaceDatabasePath(string Value);
 }

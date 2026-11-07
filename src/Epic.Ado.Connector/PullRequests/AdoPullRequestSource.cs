@@ -1,0 +1,110 @@
+using Epic.Domain.Reviews.PullRequest;
+using Epic.Ports;
+using Microsoft.TeamFoundation.Policy.WebApi;
+using Microsoft.TeamFoundation.SourceControl.WebApi;
+using Evidence = Epic.Contracts;
+
+namespace Epic.Ado.Connector.PullRequests;
+
+/// <summary>
+/// Reads provider observations and evidence for the registered repository origin.
+/// </summary>
+public sealed class AdoPullRequestSource(Func<CancellationToken, Uri?> readConfiguredOrganization, Func<string?> readToken)
+    : IRepositoryPullRequestSource
+{
+    /// <inheritdoc />
+    public async Task<IReadOnlyList<PullRequest>> ListAsync(string origin, CancellationToken cancellationToken)
+    {
+        var address = Address(origin, cancellationToken);
+        using var connection = Open(address);
+        var service = await ConnectGitAsync(connection, cancellationToken);
+        try
+        {
+            var pulls = await service.ListAsync(address.Project, address.Repository, cancellationToken);
+            var observed = DateTimeOffset.UtcNow;
+            return pulls.Select(pull => Observation(address, pull, observed)).ToArray();
+        }
+        catch (OperationCanceledException) { throw; }
+        catch (Exception) { throw new PullRequestAccessException("Could not list Azure DevOps pull requests. Check the organization and code read access."); }
+    }
+
+    /// <inheritdoc />
+    public async Task<PullRequest> ReadAsync(string origin, int number, CancellationToken cancellationToken)
+    {
+        var address = Address(origin, cancellationToken);
+        using var connection = Open(address);
+        var service = await ConnectGitAsync(connection, cancellationToken);
+        try { return Observation(address, await service.ReadAsync(address.Project, address.Repository, number, cancellationToken), DateTimeOffset.UtcNow); }
+        catch (OperationCanceledException) { throw; }
+        catch (Exception) { throw new PullRequestAccessException("Could not read the selected Azure DevOps pull request. Check that it exists and code read access is available."); }
+    }
+
+    /// <inheritdoc />
+    public async Task<(PullRequest Observation, Evidence.PullRequestEvidence Evidence)> ReadDetailAsync(string origin, int number, CancellationToken cancellationToken)
+    {
+        var address = Address(origin, cancellationToken);
+        using var connection = Open(address);
+        var service = await ConnectGitAsync(connection, cancellationToken);
+        try
+        {
+            var detail = await service.GetAsync(address.Project, address.Repository, number, cancellationToken);
+            var pull = Observation(address, detail.Summary, DateTimeOffset.UtcNow);
+            return (pull, new(detail.Summary.CreatedBy, detail.Summary.SourceBranch, detail.Summary.TargetBranch, detail.Summary.Description, detail.Summary.MergeStatus,
+                detail.Commits.Select(x => new Evidence.PullRequestCommit(x.Id, x.Author, x.Comment)).ToArray(),
+                detail.Changes.Select(x => new Evidence.PullRequestChange(x.Path, x.ChangeType, x.AddedLines, x.ModifiedLines, x.RemovedLines)).ToArray(),
+                detail.Summary.Reviewers.Select(x => new Evidence.PullRequestReviewer(x.DisplayName, x.IsRequired, (int)x.Vote)).ToArray(),
+                detail.Policies.Select(x => new Evidence.PullRequestPolicy(x.Name, x.Status, x.IsBlocking)).ToArray(),
+                detail.Threads.Active, detail.Threads.Resolved, detail.RequiredApprovals));
+        }
+        catch (OperationCanceledException) { throw; }
+        catch (Exception) { throw new PullRequestAccessException("Could not load pull request details from Azure DevOps. Check code and policy read access."); }
+    }
+
+    private AdoRepositoryAddress Address(string origin, CancellationToken cancellationToken)
+    {
+        cancellationToken.ThrowIfCancellationRequested();
+        var address = AdoRepositoryAddress.Parse(origin)
+            ?? throw new PullRequestAccessException("This checkout needs an Azure DevOps origin remote to list pull requests.");
+        var organization = readConfiguredOrganization(cancellationToken);
+        if (organization is not null && !SameOrganization(organization, address.OrganizationUrl))
+            throw new PullRequestAccessException("The checkout's Azure DevOps organization differs from Settings.");
+        return address;
+    }
+
+    private static bool SameOrganization(Uri left, Uri right)
+    {
+        static string Key(Uri url) => url.Host.EndsWith(".visualstudio.com", StringComparison.OrdinalIgnoreCase)
+            ? url.Host[..^".visualstudio.com".Length] : url.Host.Equals("dev.azure.com", StringComparison.OrdinalIgnoreCase) ? Uri.UnescapeDataString(url.AbsolutePath.Trim('/')) : url.AbsoluteUri.TrimEnd('/');
+        return Key(left).Equals(Key(right), StringComparison.OrdinalIgnoreCase);
+    }
+
+    private AdoConnection Open(AdoRepositoryAddress address)
+    {
+        var token = readToken();
+        if (string.IsNullOrWhiteSpace(token)) throw new PullRequestAccessException("Set EPIC_ADO_PAT on the Epic host with Azure DevOps code read access.");
+        try { return new AdoConnection(address.OrganizationUrl, token); }
+        catch (OperationCanceledException) { throw; }
+        catch (Exception) { throw ConnectionFailure(); }
+    }
+
+    private static async Task<IPullRequestService> ConnectGitAsync(AdoConnection connection, CancellationToken cancellationToken)
+    {
+        try
+        {
+            return new PullRequestService(await connection.GetClientAsync<GitHttpClient>(cancellationToken),
+                connection.GetClientAsync<PolicyHttpClient>);
+        }
+        catch (OperationCanceledException) { throw; }
+        catch (Exception) { throw ConnectionFailure(); }
+    }
+
+    private static PullRequestAccessException ConnectionFailure() =>
+        new("Could not connect to Azure DevOps. Check EPIC_ADO_PAT and organization access.");
+
+    private static PullRequest Observation(AdoRepositoryAddress address, PullRequestInfo pull, DateTimeOffset observed) =>
+        new(new("ado", address.OrganizationUrl.AbsoluteUri.TrimEnd('/'), pull.RepositoryId.ToString("D")),
+            pull.Number, null, pull.SourceRepositoryId is { } source ? new("ado", address.OrganizationUrl.AbsoluteUri.TrimEnd('/'), source.ToString("D")) : null,
+            "refs/heads/" + pull.SourceBranch, "refs/heads/" + pull.TargetBranch, pull.Title, pull.Status, pull.IsDraft,
+            pull.CreatedBy, pull.CreatedAtUtc, pull.ClosedAtUtc, new Uri(address.OrganizationUrl.AbsoluteUri.TrimEnd('/') + "/"
+                + Uri.EscapeDataString(address.Project) + "/_git/" + Uri.EscapeDataString(address.Repository) + "/pullrequest/" + pull.Number), observed);
+}

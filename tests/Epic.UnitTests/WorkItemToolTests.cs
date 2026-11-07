@@ -1,23 +1,26 @@
+using Epic.Ado.Connector.Work;
+using Epic.Contracts;
 using Epic.Domain;
 using Epic.Labs.Workspace;
-using Epic.Labs.Workspace.Persistence;
 using Epic.Mcp;
+using Epic.Ports;
 using ModelContextProtocol.Protocol;
 using Xunit;
 
 namespace Epic.UnitTests;
 
 [Trait("Requirement", "ado-work-item-index-document")]
-[Collection("Azure DevOps environment")]
 public sealed class WorkItemToolTests
 {
+    private static readonly Uri Organization = new("https://dev.azure.com/example");
+
     [Fact]
     public async Task Read_ReturnsCompleteMarkdownProvenanceAndIndexHandoff()
     {
         using var cancellation = new CancellationTokenSource();
         var source = new Source { Signal = cancellation.Token };
         var authorization = new Authorization();
-        var result = await new WorkItemTools(source, authorization).Read(42, cancellation.Token);
+        var result = await CreateTools(source, authorization).Read(42, cancellation.Token);
         Assert.NotEqual(true, result.IsError);
         Assert.Equal(1, source.Reads);
         Assert.Equal(new[] { "workspace.read" }, authorization.Actions);
@@ -38,7 +41,7 @@ public sealed class WorkItemToolTests
     public async Task Read_InvalidIdFailsBeforeProviderAccess(int id)
     {
         var source = new Source();
-        var result = await new WorkItemTools(source, new Authorization()).Read(id, CancellationToken.None);
+        var result = await CreateTools(source, new Authorization()).Read(id, CancellationToken.None);
         Assert.True(result.IsError);
         Assert.Equal(0, source.Reads);
     }
@@ -47,7 +50,7 @@ public sealed class WorkItemToolTests
     public async Task Read_DeniedPermissionDoesNotFetchSourceEvidence()
     {
         var source = new Source();
-        var result = await new WorkItemTools(source, new Authorization { Denied = true }).Read(42, CancellationToken.None);
+        var result = await CreateTools(source, new Authorization { Denied = true }).Read(42, CancellationToken.None);
         Assert.True(result.IsError);
         Assert.Contains("not authorized", Assert.IsType<TextContentBlock>(Assert.Single(result.Content)).Text);
         Assert.Equal(0, source.Reads);
@@ -58,7 +61,7 @@ public sealed class WorkItemToolTests
     public async Task Read_ProviderFailureReturnsNoPartialMarkdown()
     {
         var source = new Source { Failure = new WorkItemReportAccessException("Complete work item context is unavailable.") };
-        var result = await new WorkItemTools(source, new Authorization()).Read(42, CancellationToken.None);
+        var result = await CreateTools(source, new Authorization()).Read(42, CancellationToken.None);
         Assert.True(result.IsError);
         Assert.Null(result.StructuredContent);
         Assert.Equal("Complete work item context is unavailable.", Assert.IsType<TextContentBlock>(Assert.Single(result.Content)).Text);
@@ -72,33 +75,34 @@ public sealed class WorkItemToolTests
         using var cancellation = new CancellationTokenSource();
         var source = new Source { Signal = cancellation.Token, Failure = new OperationCanceledException(cancellation.Token) };
         if (beforeRead) cancellation.Cancel();
-        await Assert.ThrowsAnyAsync<OperationCanceledException>(() => new WorkItemTools(source, new Authorization()).Read(42, cancellation.Token));
+        await Assert.ThrowsAnyAsync<OperationCanceledException>(() => CreateTools(source, new Authorization()).Read(42, cancellation.Token));
         Assert.Equal(beforeRead ? 0 : 1, source.Reads);
     }
 
     [Fact]
     public async Task Read_MissingOrganizationReportsSettingsBeforeCredentialOrNetworkAccess()
     {
-        var source = new AdoWorkItemReportSource(new SettingsStore());
-        var result = await new WorkItemTools(source, new Authorization()).Read(42, CancellationToken.None);
+        var source = new Source();
+        var result = await CreateTools(source, new Authorization(), new SettingsStore()).Read(42, CancellationToken.None);
         Assert.True(result.IsError);
         Assert.Contains("organization in Settings", Assert.IsType<TextContentBlock>(Assert.Single(result.Content)).Text);
+        Assert.Equal(0, source.Reads);
     }
 
-    [Fact]
-    public async Task Read_MissingCredentialsReportsHostConfigurationWithoutNetworkAccess()
+    [Theory]
+    [InlineData(null)]
+    [InlineData("")]
+    [InlineData(" ")]
+    public async Task Read_MissingCredentialsReportsHostConfigurationWithoutNetworkAccess(string? token)
     {
-        var previous = Environment.GetEnvironmentVariable("EPIC_ADO_PAT");
-        try
-        {
-            Environment.SetEnvironmentVariable("EPIC_ADO_PAT", null);
-            var source = new AdoWorkItemReportSource(new SettingsStore { Settings = new Settings(new Uri("https://dev.azure.com/example")) });
-            var result = await new WorkItemTools(source, new Authorization()).Read(42, CancellationToken.None);
-            Assert.True(result.IsError);
-            Assert.Contains("EPIC_ADO_PAT", Assert.IsType<TextContentBlock>(Assert.Single(result.Content)).Text);
-        }
-        finally { Environment.SetEnvironmentVariable("EPIC_ADO_PAT", previous); }
+        var source = new AdoWorkItemReportSource(() => token);
+        var result = await CreateTools(source, new Authorization()).Read(42, CancellationToken.None);
+        Assert.True(result.IsError);
+        Assert.Contains("EPIC_ADO_PAT", Assert.IsType<TextContentBlock>(Assert.Single(result.Content)).Text);
     }
+
+    private static WorkItemTools CreateTools(IWorkItemReportSource source, Authorization authorization, SettingsStore? settings = null) =>
+        new(new WorkItemReports(settings ?? new SettingsStore { Settings = new Settings(Organization) }, source), authorization);
 
     private sealed class Source : IWorkItemReportSource
     {
@@ -108,9 +112,10 @@ public sealed class WorkItemToolTests
         internal Exception? Failure { get; init; }
         internal int Reads { get; private set; }
 
-        public Task<WorkItemReport> ReadAsync(int workItemId, CancellationToken cancellationToken)
+        public Task<WorkItemReport> ReadAsync(Uri organization, int workItemId, CancellationToken cancellationToken)
         {
             Reads++;
+            Assert.Equal(Organization, organization);
             Assert.Equal(42, workItemId);
             Assert.Equal(Signal, cancellationToken);
             if (Failure is not null) throw Failure;

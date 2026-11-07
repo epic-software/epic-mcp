@@ -17,14 +17,15 @@ internal static class Diagnostics
     /// Snapshots load contexts and startup evidence without loading another module.
     /// </summary>
     /// <param name="registry">Ready or starting composition registry.</param>
+    /// <param name="httpCapabilities">The same authorized action inventory shown by the HTTP shell.</param>
     /// <returns>Diagnostic JSON projection; this is not a public production API.</returns>
-    public static object Snapshot(CapabilityRegistry registry) => new
+    public static object Snapshot(CapabilityRegistry registry, object httpCapabilities) => new
     {
         registry.Ready,
         registry.InitializationCounts,
         registry.ServiceRegistrationCounts,
         registry.DeclaredFeatures,
-        Capabilities = registry.Document(),
+        Capabilities = httpCapabilities,
         Contexts = AssemblyLoadContext.All.Select(context => new
         {
             context.Name, context.IsCollectible,

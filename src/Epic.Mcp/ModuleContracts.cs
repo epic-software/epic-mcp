@@ -9,9 +9,9 @@ namespace Epic.Mcp;
 public static class ModuleContract
 {
     /// <summary>
-    /// Requires host and module manifests to declare version 1 without version-range compatibility.
+    /// Requires host and module manifests to declare version 2 without version-range compatibility.
     /// </summary>
-    public const int ApiVersion = 1;
+    public const int ApiVersion = 2;
     /// <summary>
     /// Provides immutable camel-case web JSON settings for concurrent boundary serialization.
     /// </summary>
@@ -123,8 +123,11 @@ public interface ICapabilityAuthorization
 }
 
 /// <summary>
-/// Routes selected UI requests without moving module-owned DTOs into the host contract assembly.
+/// Routes selected HTTP actions without moving module-owned DTOs into the host contract assembly.
 /// </summary>
+/// <remarks>
+/// Register one handler per module to expose all of that module's declared capabilities over HTTP.
+/// </remarks>
 public interface IModuleActions
 {
     /// <summary>

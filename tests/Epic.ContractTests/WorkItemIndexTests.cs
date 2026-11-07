@@ -1,12 +1,14 @@
 using System.Text;
+using Epic.Contracts;
+using Epic.Domain;
 using Epic.Infra.Sql;
 using Epic.Labs.Index;
 using Epic.Labs.Index.Domain;
 using Epic.Labs.Workspace;
 using Epic.Mcp;
+using Epic.Ports;
 using Microsoft.Data.Sqlite;
 using Microsoft.Extensions.DependencyInjection;
-using ModelContextProtocol.Extensions.Apps;
 using ModelContextProtocol.Protocol;
 using Xunit;
 
@@ -53,7 +55,7 @@ public sealed class WorkItemIndexTests
         Assert.Null(Assert.Single(tools, tool => tool.Name == "open_work_item").ProtocolTool.Meta?["ui"]);
         Assert.Null(Assert.Single(tools, tool => tool.Name == "index_work_item_dossier_save").ProtocolTool.Meta?["ui"]);
         var catalogTool = Assert.Single(tools, tool => tool.Name == "index_catalog");
-        Assert.Contains("model", catalogTool.ProtocolTool.Meta!["ui"]!["visibility"]!.AsArray().Select(value => value!.GetValue<string>()));
+        Assert.Null(catalogTool.ProtocolTool.Meta?["ui"]);
         Assert.Contains(new WorkspaceModule().Features, feature => feature.Name == "open_work_item");
         Assert.Contains(new IndexModule().Features, feature => feature.Name == "index_work_item_dossier_save");
 
@@ -234,13 +236,20 @@ public sealed class WorkItemIndexTests
     {
         internal const string Markdown = "# User Story 42: Checkout\r\nState: Active\r\nAccept valid orders.\r\n## Test Case 43\r\n1. Place an order.\r\n";
         internal int Reads { get; private set; }
-        public Task<WorkItemReport> ReadAsync(int workItemId, CancellationToken cancellationToken)
+        public Task<WorkItemReport> ReadAsync(Uri organization, int workItemId, CancellationToken cancellationToken)
         {
             cancellationToken.ThrowIfCancellationRequested();
+            Assert.Equal(new Uri("https://dev.azure.com/example"), organization);
             Assert.Equal(42, workItemId);
             Reads++;
             return Task.FromResult(new WorkItemReport(42, "Checkout", SourceUrl, Markdown));
         }
+    }
+
+    private sealed class SettingsStore : ISettingsStore
+    {
+        public Settings Read(CancellationToken cancellationToken) => new(new Uri("https://dev.azure.com/example"));
+        public void Save(Settings settings, CancellationToken cancellationToken) => throw new NotSupportedException();
     }
 
     private sealed class Authorization : ICapabilityAuthorization
@@ -261,10 +270,14 @@ public sealed class WorkItemIndexTests
         public void ConfigureServices(IServiceCollection services)
         {
             services.AddSingleton(new IndexStore(database));
-            services.AddSingleton<IWorkItemReportSource>(source);
+            services.AddSingleton(new WorkItemReports(new SettingsStore(), source));
             services.AddSingleton<ICapabilityAuthorization>(authorization);
         }
-        public void ConfigureMcp(IMcpServerBuilder server) => server.WithTools<WorkItemTools>().WithTools<IndexTools>().WithMcpApps();
+        public void ConfigureMcp(IMcpServerBuilder server)
+        {
+            server.WithTools<WorkItemTools>();
+            IndexToolSurface.Register(server);
+        }
         public ValueTask InitializeAsync(IServiceProvider services, CancellationToken cancellationToken) =>
             EpicDatabaseMigrator.VerifyAsync(database, cancellationToken);
     }

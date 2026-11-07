@@ -9,6 +9,8 @@
   </Folder>
   <Folder Name="/src/domain/">
     <Project Path="src/Epic.Domain/Epic.Domain.csproj" />
+    <Project Path="src/Epic.Contracts/Epic.Contracts.csproj" />
+    <Project Path="src/Epic.Ports/Epic.Ports.csproj" />
     <Project Path="src/Epic.Labs.Findings/Epic.Labs.Findings.csproj" />
     <Project Path="src/Epic.Labs.Workspace/Epic.Labs.Workspace.csproj" />
     <Project Path="src/Epic.Labs.Index/Epic.Labs.Index.csproj" />
