@@ -110,7 +110,7 @@ export function ModelWorkspace({ concepts, model, initialId, ...actions }: Field
       if (cancelled) return
       const rowSpacing = Math.max(32, ...Object.entries(diagram.memberCounts).filter(([id]) => id !== root?.id).map(([, count]) => count * 24 + 32))
       // Mermaid's unified class renderer reads spacing from the state configuration.
-      mermaid.initialize({ startOnLoad: false, securityLevel: "strict", htmlLabels: false, theme: "base", look: "classic", fontFamily: "Segoe UI, Arial, sans-serif", fontSize: 13, suppressErrorRendering: true, state: { nodeSpacing: rowSpacing, rankSpacing: 80 }, class: { htmlLabels: false, hideEmptyMembersBox: true, nodeSpacing: rowSpacing, rankSpacing: 80, diagramPadding: 16 } })
+      mermaid.initialize({ startOnLoad: false, securityLevel: "strict", htmlLabels: false, layout: "dagre", theme: "base", look: "classic", fontFamily: "Segoe UI, Arial, sans-serif", fontSize: 13, suppressErrorRendering: true, state: { nodeSpacing: rowSpacing, rankSpacing: 80 }, class: { htmlLabels: false, hideEmptyMembersBox: true, nodeSpacing: rowSpacing, rankSpacing: 80, diagramPadding: 16 } })
       // Measure with the same font and styles used by the displayed class compartments.
       const staging = document.createElement("div")
       staging.className = "model-diagram"
