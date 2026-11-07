@@ -1,6 +1,7 @@
-@import "../../web-app/src/index.css";
-@source "./";
-@source "../../web-app/src/components/ui";
+@import "tailwindcss";
+@import "tw-animate-css";
+@import "@epic/web-ui/theme.css";
+@source "../node_modules/@epic/web-ui/components";
 
 @layer components {
   .markdown-content { @apply min-w-0 space-y-4 wrap-break-word leading-7; }

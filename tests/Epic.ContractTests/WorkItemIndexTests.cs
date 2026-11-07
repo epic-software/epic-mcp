@@ -7,6 +7,7 @@ using Epic.Labs.Index;
 using Epic.Labs.Index.Domain;
 using Epic.Labs.Workspace;
 using Epic.Mcp;
+using Epic.Mcp.Host;
 using Epic.Ports;
 using Microsoft.Data.Sqlite;
 using Microsoft.Extensions.DependencyInjection;
@@ -56,7 +57,7 @@ public sealed class WorkItemIndexTests
         Assert.Null(Assert.Single(tools, tool => tool.Name == "open_work_item").ProtocolTool.Meta?["ui"]);
         Assert.Null(Assert.Single(tools, tool => tool.Name == "index_work_item_dossier_save").ProtocolTool.Meta?["ui"]);
         var catalogTool = Assert.Single(tools, tool => tool.Name == "index_catalog");
-        Assert.Null(catalogTool.ProtocolTool.Meta?["ui"]);
+        Assert.Equal("ui://epic/index/app.html", catalogTool.ProtocolTool.Meta?["ui"]?["resourceUri"]?.GetValue<string>());
         Assert.Contains(new WorkspaceModule().Features, feature => feature.Name == "open_work_item");
         Assert.Contains(new IndexModule().Features, feature => feature.Name == "index_work_item_dossier_save");
 
@@ -64,6 +65,9 @@ public sealed class WorkItemIndexTests
         Assert.NotEqual(true, evidence.IsError);
         Assert.Equal(Source.Markdown, evidence.StructuredContent!.Value.GetProperty("markdown").GetString());
         Assert.Equal(SourceUrl, evidence.StructuredContent.Value.GetProperty("sourceUrl").GetString());
+        var instructions = Assert.IsType<TextContentBlock>(Assert.Single(evidence.Content)).Text;
+        Assert.Contains("index_catalog", instructions);
+        Assert.Contains("index_work_item_dossier_save", instructions);
         var template = evidence.StructuredContent.Value.GetProperty("dossierTemplate").GetString()!;
         Assert.StartsWith("# Dossier: <title>\r\n", template);
         Assert.Contains("# Requirements\r\n| Id | Claim | Value | Valid for | Page | Sourced? |", template);
@@ -90,6 +94,26 @@ public sealed class WorkItemIndexTests
         var duplicate = await fixture.Client.CallToolAsync("index_work_item_dossier_save", Arguments(folderId));
         Assert.True(duplicate.IsError);
         Assert.Equal(1L, await CountAsync(database));
+    }
+
+    [Fact]
+    public async Task WorkspaceOnly_ReturnsDossierEvidenceWithoutAdvertisingIndex()
+    {
+        using var directory = new TemporaryDirectory();
+        var (database, _) = await PrepareAsync(directory.Path);
+        await using var fixture = await WireFixture.StartAsync(new AgentModule(database, new Source(), new Authorization(), includeIndex: false));
+        var tool = Assert.Single(await fixture.Client.ListToolsAsync());
+        Assert.Equal("open_work_item", tool.Name);
+        Assert.DoesNotContain("index_work_item_dossier_save", tool.Description);
+
+        var result = await fixture.Client.CallToolAsync(tool.Name, new Dictionary<string, object?> { ["workItemId"] = 42 });
+        Assert.NotEqual(true, result.IsError);
+        Assert.Equal(Source.Markdown, result.StructuredContent!.Value.GetProperty("markdown").GetString());
+        Assert.Equal(WorkItemDossierSchema.Template, result.StructuredContent.Value.GetProperty("dossierTemplate").GetString());
+        var instructions = Assert.IsType<TextContentBlock>(Assert.Single(result.Content)).Text;
+        Assert.Contains("Return the dossier in the conversation.", instructions);
+        Assert.DoesNotContain("index_catalog", instructions);
+        Assert.DoesNotContain("index_work_item_dossier_save", instructions);
     }
 
     [Theory]
@@ -256,7 +280,7 @@ public sealed class WorkItemIndexTests
         }
     }
 
-    private sealed class AgentModule(string database, Source source, Authorization authorization) : IMcpModule
+    private sealed class AgentModule(string database, Source source, Authorization authorization, bool includeIndex = true) : IMcpModule
     {
         public string Id => "agent-workflow";
         public IReadOnlyCollection<McpFeature> Features => [];
@@ -266,11 +290,14 @@ public sealed class WorkItemIndexTests
             services.AddSingleton(new IndexStore(database));
             services.AddSingleton(new WorkItemReports(source));
             services.AddSingleton<ICapabilityAuthorization>(authorization);
+            var capabilities = new CapabilityRegistry(includeIndex ? [new IndexModule()] : []);
+            capabilities.MarkReady();
+            services.AddSingleton<ICapabilityAvailability>(capabilities);
         }
         public void ConfigureMcp(IMcpServerBuilder server)
         {
             server.WithTools<WorkItemTools>();
-            IndexToolSurface.Register(server);
+            if (includeIndex) IndexToolSurface.Register(server);
         }
         public ValueTask InitializeAsync(IServiceProvider services, CancellationToken cancellationToken) =>
             EpicDatabaseMigrator.VerifyAsync(database, cancellationToken);

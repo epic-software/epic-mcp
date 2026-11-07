@@ -4,7 +4,7 @@ const frame = document.querySelector("iframe")
 const status = document.querySelector("#status")
 const token = document.documentElement.dataset.bridgeToken
 const dark = matchMedia("(prefers-color-scheme: dark)")
-const hostInfo = { name: "Epic Workspace browser host", version: "1.0.0" }
+const hostInfo = { name: document.title + " browser host", version: "1.0.0" }
 const bridge = new AppBridge(null, hostInfo, { serverTools: {}, serverResources: {}, openLinks: {} }, {
   hostContext: { theme: dark.matches ? "dark" : "light", displayMode: "inline", availableDisplayModes: ["inline"] },
 })
@@ -30,7 +30,7 @@ bridge.onopenlink = async ({ url }) => {
   tab.location.replace(target.href)
   return {}
 }
-const timeout = setTimeout(() => { status.textContent = "Workspace could not connect. Reload to try again." }, 15000)
+const timeout = setTimeout(() => { status.textContent = "The app could not connect. Reload to try again." }, 15000)
 bridge.oninitialized = async () => {
   clearTimeout(timeout)
   try {
@@ -38,7 +38,7 @@ bridge.oninitialized = async () => {
     await bridge.sendToolResult(await forward("/launch", {}))
     status.hidden = true
   } catch {
-    status.textContent = "Workspace could not start. Reload to try again."
+    status.textContent = "The app could not start. Reload to try again."
   }
 }
 dark.addEventListener("change", () => bridge.sendHostContextChange({ theme: dark.matches ? "dark" : "light" }))

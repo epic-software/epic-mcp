@@ -37,7 +37,7 @@ public sealed class CapabilityAuthorization(string? allowedActions) : ICapabilit
 /// Startup mutation is single-threaded. Read methods are safe after MarkReady when metadata remains unchanged.
 /// </remarks>
 /// <param name="modules">Selected module metadata in initialization order; callers must not mutate it.</param>
-public sealed class CapabilityRegistry(IReadOnlyList<IMcpModule> modules)
+public sealed class CapabilityRegistry(IReadOnlyList<IMcpModule> modules) : ICapabilityAvailability
 {
     /// <summary>
     /// Snapshots declared primitives so diagnostics can compare them with actual SDK discovery.

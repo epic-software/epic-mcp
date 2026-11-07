@@ -1,3 +1,4 @@
+using Epic.Contracts.Dossiers;
 using Epic.Infra.Sql;
 using Epic.Mcp;
 using Microsoft.Extensions.DependencyInjection;
@@ -7,30 +8,26 @@ using ModelContextProtocol.Server;
 namespace Epic.Labs.Index;
 
 /// <summary>
-/// Supplies the Index page and its workspace-scoped upload operations.
+/// Supplies the Index app and its workspace-scoped document operations.
 /// </summary>
-public sealed class IndexModule : IMcpModule, IMcpAppIntegration
+public sealed class IndexModule : IMcpModule
 {
     private const string PageName = "index_app";
-    private string? appResourceUri;
+
+    /// <summary>
+    /// Associates Index tools with the Index app resource.
+    /// </summary>
+    internal const string AppUri = "ui://epic/index/app.html";
 
     /// <inheritdoc/>
     public string Id => "index";
 
     /// <inheritdoc/>
-    public string AppHostModuleId => "workspace";
-
-    /// <inheritdoc/>
-    public void AttachToApp(string resourceUri) => appResourceUri = resourceUri;
-
-    /// <inheritdoc/>
-    public IReadOnlyCollection<McpFeature> Features => appResourceUri is null
-        ? [..IndexToolSurface.Features(appResourceUri)]
-        : [..IndexToolSurface.Features(appResourceUri), new("resource", PageName)];
+    public IReadOnlyCollection<McpFeature> Features => [.. IndexToolSurface.Features, new("resource", PageName)];
 
     /// <inheritdoc/>
     public IReadOnlyCollection<ModuleCapability> Capabilities => [
-        new("index.read", IndexTools.CatalogName), new("index.write", IndexTools.SaveWorkItemDossierName)];
+        new(WorkItemDossierHandoff.CatalogAction, IndexTools.CatalogName), new(WorkItemDossierHandoff.SaveAction, IndexTools.SaveWorkItemDossierName)];
 
     /// <inheritdoc/>
     public void ConfigureServices(IServiceCollection services)
@@ -42,9 +39,8 @@ public sealed class IndexModule : IMcpModule, IMcpAppIntegration
     /// <inheritdoc/>
     public void ConfigureMcp(IMcpServerBuilder server)
     {
-        IndexToolSurface.Register(server, appResourceUri);
-        if (appResourceUri is not null)
-            server.WithResources([CreatePage()]).WithMcpApps();
+        IndexToolSurface.Register(server);
+        server.WithResources([CreatePage()]).WithMcpApps();
     }
 
     /// <inheritdoc/>
@@ -62,7 +58,7 @@ public sealed class IndexModule : IMcpModule, IMcpAppIntegration
         });
         var resource = McpServerResource.Create(() => html.Value, new()
         {
-            Name = PageName, Title = "Epic Index", UriTemplate = "ui://epic/index/app.html",
+            Name = PageName, Title = "Epic Index", UriTemplate = AppUri,
             Description = "Browse, read, and upload Markdown in an Epic workspace index.", MimeType = McpApps.HtmlMimeType
         });
         McpApps.SetResourceUi(resource, new() { Csp = new() });

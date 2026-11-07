@@ -88,7 +88,9 @@ public sealed class PackageTests
     [InlineData("Epic.Ports", "../Epic.Contracts/Epic.Contracts.csproj", "../Epic.Domain/Epic.Domain.csproj")]
     [InlineData("Epic.Infra.Sql", "../Epic.Domain/Epic.Domain.csproj")]
     [InlineData("Epic.Labs.Findings", "../Epic.Infra.Sql/Epic.Infra.Sql.csproj", "../Epic.Mcp/Epic.Mcp.csproj")]
-    [InlineData("Epic.Labs.Index", "../Epic.Contracts/Epic.Contracts.csproj", "../Epic.Infra.Sql/Epic.Infra.Sql.csproj", "../Epic.Mcp/Epic.Mcp.csproj")]
+    [InlineData("Epic.Labs.Index", "../Epic.Contracts/Epic.Contracts.csproj", "../Epic.Infra.Sql/Epic.Infra.Sql.csproj",
+        "../Epic.Labs.Index.Domain/Epic.Labs.Index.Domain.csproj", "../Epic.Mcp/Epic.Mcp.csproj")]
+    [InlineData("Epic.Labs.Index.Domain")]
     [InlineData("Epic.Labs.Workspace", "../Epic.Contracts/Epic.Contracts.csproj",
         "../Epic.Infra.Sql/Epic.Infra.Sql.csproj", "../Epic.Mcp/Epic.Mcp.csproj", "../Epic.Ports/Epic.Ports.csproj")]
     [InlineData("Epic.Workspace.Package", "../Epic.Ado.Connector/Epic.Ado.Connector.csproj", "../Epic.Infra.Sql/Epic.Infra.Sql.csproj",
@@ -106,7 +108,8 @@ public sealed class PackageTests
         var result = document.Descendants("ProjectReference").Select(element => (string)element.Attribute("Include")!);
 
         Assert.Equal(expected, result.Order(StringComparer.Ordinal));
-        if (project is "Epic.Contracts" or "Epic.Domain" or "Epic.Ports") Assert.Empty(document.Descendants("PackageReference"));
+        if (project is "Epic.Contracts" or "Epic.Domain" or "Epic.Labs.Index.Domain" or "Epic.Ports")
+            Assert.Empty(document.Descendants("PackageReference"));
     }
 
     private static string BrokenAnalysis(bool corrupt)

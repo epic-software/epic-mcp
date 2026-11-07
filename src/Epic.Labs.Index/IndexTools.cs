@@ -14,6 +14,14 @@ namespace Epic.Labs.Index;
 /// </summary>
 internal sealed class IndexTools(IndexStore store, ICapabilityAuthorization authorization)
 {
+    /// <summary>
+    /// Opens the Index app without fetching document content for the agent.
+    /// </summary>
+    [McpServerTool(Name = "index_open", ReadOnly = true, Destructive = false, Title = "Open Epic Index")]
+    [McpMeta("openai/ui", JsonValue = """{"entrypoints":[{"type":"thread"}]}""")]
+    [Description("Opens Epic Index to browse and upload Markdown documents.")]
+    public CallToolResult Open() => Run(WorkItemDossierHandoff.CatalogAction, () => new { opened = true });
+
     /// <summary>Names the catalog operation used when the Index route opens.</summary>
     internal const string CatalogName = WorkItemDossierHandoff.CatalogToolName;
 
@@ -41,18 +49,17 @@ internal sealed class IndexTools(IndexStore store, ICapabilityAuthorization auth
     /// <summary>Lists registered workspaces and their Index contents.</summary>
     [McpServerTool(Name = CatalogName, ReadOnly = true, Destructive = false)]
     [Description("Lists Epic workspaces and their knowledge indexes, folders, and uploaded Markdown.")]
-    public CallToolResult Catalog() => Run("index.read", () => store.Catalog());
+    public CallToolResult Catalog() => Run(WorkItemDossierHandoff.CatalogAction, () => store.Catalog());
 
     /// <summary>Saves the calling agent's summary as document content rather than description metadata.</summary>
     [McpServerTool(Name = SaveWorkItemDossierName, ReadOnly = false, Destructive = false, Title = "Save work item dossier to Epic Index")]
-    [Description("Saves the calling agent's work item summary as a new Markdown document in an existing Epic Index folder. Follow the dossierTemplate and instructions returned by " +
-        WorkItemDossierHandoff.OpenToolName + ". Use " + CatalogName + " to resolve workspaceId, shortKey and folderId. " +
+    [Description("Saves a Markdown work item dossier in an existing Epic Index folder. Use " + CatalogName + " to resolve workspaceId, shortKey and folderId. " +
         "fileName must be a safe .md leaf name. Existing filenames are rejected. The document title comes from the dossier heading. " +
         "The description is optional list metadata. Returns the persisted document ID and metadata.")]
     public CallToolResult SaveWorkItemDossier(Guid workspaceId, string shortKey, Guid folderId, string fileName,
         [Description("Complete dossier Markdown with the required headings, tables, executive summary and source links.")] string markdown,
         CancellationToken cancellationToken, string? description = null) =>
-        Run("index.write", () =>
+        Run(WorkItemDossierHandoff.SaveAction, () =>
         {
             cancellationToken.ThrowIfCancellationRequested();
             ArgumentException.ThrowIfNullOrWhiteSpace(markdown);

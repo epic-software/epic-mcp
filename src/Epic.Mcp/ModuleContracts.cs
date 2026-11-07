@@ -123,6 +123,17 @@ public interface ICapabilityAuthorization
 }
 
 /// <summary>
+/// Lets optional workflows check the capabilities of initialized modules.
+/// </summary>
+public interface ICapabilityAvailability
+{
+    /// <summary>
+    /// Reports whether a selected module is ready to serve the action.
+    /// </summary>
+    bool Exists(string action);
+}
+
+/// <summary>
 /// Routes selected HTTP actions without moving module-owned DTOs into the host contract assembly.
 /// </summary>
 /// <remarks>

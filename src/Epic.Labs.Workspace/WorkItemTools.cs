@@ -9,10 +9,10 @@ using ModelContextProtocol.Server;
 namespace Epic.Labs.Workspace;
 
 /// <summary>
-/// Hands source evidence to the calling agent so it can author an Index summary document.
+/// Hands source evidence to the calling agent so it can author a dossier.
 /// </summary>
 [McpServerToolType]
-internal sealed class WorkItemTools(WorkItemReports reports, ICapabilityAuthorization authorization)
+internal sealed class WorkItemTools(WorkItemReports reports, ICapabilityAuthorization authorization, ICapabilityAvailability capabilities)
 {
     /// <summary>
     /// Gives composition the agent function's stable name.
@@ -24,15 +24,16 @@ internal sealed class WorkItemTools(WorkItemReports reports, ICapabilityAuthoriz
         "Include acceptance criteria and test coverage where supported. Use N/A in " + WorkItemDossierSchema.PageColumn +
         " for unpaginated work items, and Not stated for unknown validity or roles. Cite work item URLs in " +
         WorkItemDossierSchema.SourceColumn + " and relevant evidence cells. " +
-        "Do not invent facts, people, opinions, page numbers or test results. Keep empty tables when no evidence supports rows. " +
-        "Use " + WorkItemDossierHandoff.CatalogToolName + " to select the user's workspace, index and folder, then call " +
+        "Do not invent facts, people, opinions, page numbers or test results. Keep empty tables when no evidence supports rows. ";
+
+    private const string IndexInstructions = "Use " + WorkItemDossierHandoff.CatalogToolName + " to select the user's workspace, index and folder, then call " +
         WorkItemDossierHandoff.SaveToolName + " to save the dossier as a document. Report its returned document ID after saving.";
 
     /// <summary>
-    /// Returns report Markdown for an agent to summarize and save through Index.
+    /// Returns report Markdown and offers a save handoff when the caller can complete it.
     /// </summary>
     [McpServerTool(Name = ReadName, ReadOnly = true, Destructive = false, Title = "Open work item")]
-    [Description("Use this when the user asks to open, read, show or inspect a work item or workitem. Retrieves its complete context and linked evidence from the configured provider. Returns Markdown, a source URL and dossierTemplate for the calling agent to summarize and save as an Index document. " + Instructions)]
+    [Description("Use this when the user asks to open, read, show or inspect a work item or workitem. Retrieves its complete context and linked evidence from the configured provider. Returns Markdown, a source URL, a dossier template and instructions.")]
     public async Task<CallToolResult> Read(
         [Description("Positive work item ID in the configured provider's scope.")] int workItemId,
         CancellationToken cancellationToken)
@@ -41,6 +42,8 @@ internal sealed class WorkItemTools(WorkItemReports reports, ICapabilityAuthoriz
         {
             authorization.Demand("workspace.read");
             var report = await reports.ReadAsync(workItemId, cancellationToken);
+            var canSave = capabilities.Exists(WorkItemDossierHandoff.CatalogAction) && authorization.Allows(WorkItemDossierHandoff.CatalogAction)
+                && capabilities.Exists(WorkItemDossierHandoff.SaveAction) && authorization.Allows(WorkItemDossierHandoff.SaveAction);
             return new CallToolResult
             {
                 StructuredContent = JsonSerializer.SerializeToElement(new
@@ -50,7 +53,7 @@ internal sealed class WorkItemTools(WorkItemReports reports, ICapabilityAuthoriz
                 }, ModuleContract.Json),
                 Content = [new TextContentBlock
                 {
-                    Text = Instructions
+                    Text = Instructions + (canSave ? IndexInstructions : "Return the dossier in the conversation.")
                 }]
             };
         }

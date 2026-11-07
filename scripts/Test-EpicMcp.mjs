@@ -58,6 +58,7 @@ try {
   assert(init.capabilities?.tools && init.capabilities?.resources, "Epic must expose tools and app resources.")
   send({ method: "notifications/initialized" })
   const workspace = "ui://epic/workspace/app.html"
+  const index = "ui://epic/index/app.html"
   const { tools } = await request("tools/list")
   const open = tools.find(tool => tool.name === "workspace_open")
   assert.equal(open?._meta?.ui?.resourceUri, workspace)
@@ -74,7 +75,12 @@ try {
     assert.equal(ui?.resourceUri, workspace, name + " must belong to the Workspace view.")
     assert.deepEqual(ui.visibility, ["app"], name + " must be app-only.")
   }
-  for (const uri of [workspace, "ui://epic/index/app.html"]) {
+  const indexOpen = tools.find(tool => tool.name === "index_open")
+  assert.equal(indexOpen?._meta?.ui?.resourceUri, index)
+  assert(indexOpen?._meta?.["openai/ui"]?.entrypoints?.some(entry => entry.type === "thread"),
+    "Index must expose its own native thread entrypoint.")
+  assert.equal(tools.find(tool => tool.name === "index_upload")?._meta?.ui?.resourceUri, index)
+  for (const uri of [workspace, index]) {
     const { contents } = await request("resources/read", { uri })
     assert(contents.some(content => content.uri === uri && content.mimeType === "text/html;profile=mcp-app" && content.text),
       "Missing app HTML for " + uri)
@@ -84,6 +90,7 @@ try {
     }
   }
   assert(["workspace", "setup"].includes((await call("workspace_open"))?.mode), "Workspace could not open.")
+  assert.equal((await call("index_open"))?.opened, true)
   assert(Array.isArray((await call("index_catalog"))?.workspaces), "Index could not read its catalog.")
   const invalidReview = await request("tools/call", {
     name: "workspace_pull_request_review", arguments: { repositoryId: "", number: 0 }

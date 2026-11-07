@@ -68,13 +68,11 @@ function resolvePage(id: string): PageViewModel {
   return { id: "not-found", title: "Page not found", breadcrumbs: [{ title: "Page not found" }] }
 }
 
-export function App({ gateway, workspace, findingsAvailable, displayControl, renderIndexPage }: {
-  gateway: WorkspaceGateway; workspace?: WorkspaceIdentity; findingsAvailable: boolean; displayControl?: ReactNode; renderIndexPage: (onTrail: (trail: PageViewModel["breadcrumbs"]) => void, toolbar: HTMLDivElement | null) => ReactNode
+export function App({ gateway, workspace, findingsAvailable, displayControl }: {
+  gateway: WorkspaceGateway; workspace?: WorkspaceIdentity; findingsAvailable: boolean; displayControl?: ReactNode
 }) {
   const navigation = workspaceShell(viewModel, workspace)
   const pageId = useSyncExternalStore(subscribeToPage, getPageId)
-  const [indexTrail, setIndexTrail] = useState<PageViewModel["breadcrumbs"]>([])
-  const [indexToolbar, setIndexToolbar] = useState<HTMLDivElement | null>(null)
   const isReviewPage = pageId === "review" || pageId.startsWith("review/")
   const review = useReviewFindings(gateway, isReviewPage && findingsAvailable)
   const [reviewFilters, setReviewFilters] = useState(emptyReviewFilters)
@@ -102,9 +100,6 @@ export function App({ gateway, workspace, findingsAvailable, displayControl, ren
   const pullRequestRoute = parsePullRequestRoute(pageId)
   let page = resolvePage(isReviewPage && !findingsAvailable ? "review" : pageId)
   if (pullRequestRoute) page = { id: "repositories", title: `Pull request #${pullRequestRoute.number}`, breadcrumbs: [{ title: "Repositories", href: "#repositories" }, { title: `Pull request #${pullRequestRoute.number}` }] }
-  if (pageId === "index" && indexTrail.length) {
-    page = { id: "index", title: indexTrail[indexTrail.length - 1].title, breadcrumbs: indexTrail }
-  }
   const reviewProcess = resolvePage(reviewProcessId)
   if (isReviewPage && findingsAvailable) {
     const collectionTitle = reviewCollection === "flags" ? "Flags" : reviewCollection === "archive" ? "Archive" : "Findings"
@@ -159,7 +154,6 @@ export function App({ gateway, workspace, findingsAvailable, displayControl, ren
   return (
     <ConceptDefinitionsProvider model={model} contextId={isReviewScenariosPage ? reviewScenarios.contextId : contextId} pageKey={pageId}>
     <AppShell viewModel={navigation} page={page} displayControl={<>
-      {pageId === "index" && <div ref={setIndexToolbar} className="flex shrink-0 items-center gap-1 sm:gap-2" />}
       {displayControl}
       {detail && <FindingNavigation id={detail.finding.id} findingIds={findingIds} />}
     </>}>
@@ -174,7 +168,6 @@ export function App({ gateway, workspace, findingsAvailable, displayControl, ren
         : pageId === "settings" ? <SettingsPage gateway={gateway} />
         : pageId === "repositories" ? <RepositoryReviews gateway={gateway} />
         : pullRequestRoute ? <PullRequestDetailPage key={pageId} gateway={gateway} repositoryId={pullRequestRoute.repositoryId} number={pullRequestRoute.number} />
-        : pageId === "index" ? renderIndexPage(setIndexTrail, indexToolbar)
         : isReviewPage && !findingsAvailable ? <p role="status" className="p-6">Enable the Findings module to view Findings and review Flags.</p>
         : isReviewPage ? <ReviewPage route={reviewRoute} detail={detail} collection={reviewCollection} model={review.model} loading={review.loading} loadError={review.loadError} filters={reviewFilters} setFilters={setReviewFilters} onDecideFlag={review.decideFlag} />
         : viewModel.primaryNavigation.some((item) => item.id === pageId) ? <div className="mx-auto flex w-full max-w-[1600px] flex-1 flex-col gap-6 px-4 py-8 sm:px-8"><h1 className="text-2xl font-semibold tracking-tight">{page.title}</h1><div className="flex min-h-56 flex-col items-center justify-center gap-2 rounded-xl border border-dashed bg-card px-6 text-center"><h2 className="text-sm font-medium">No {page.title.toLowerCase()} content yet</h2><p className="text-sm text-muted-foreground">This page is ready for content.</p></div></div>

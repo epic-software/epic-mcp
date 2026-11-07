@@ -1,7 +1,6 @@
 using System.Text;
 using System.Text.Json;
 using Epic.Contracts.Dossiers;
-using ModelContextProtocol;
 using Microsoft.Data.Sqlite;
 using ModelContextProtocol.Protocol;
 using Xunit;
@@ -41,7 +40,7 @@ public sealed class IndexAppTests
             var tools = await server.Client.ListToolsAsync();
             var upload = Assert.Single(tools, tool => tool.Name == "index_upload");
             var uploadUi = upload.ProtocolTool.Meta!["ui"]!;
-            Assert.Equal("ui://epic/workspace/app.html", uploadUi["resourceUri"]!.GetValue<string>());
+            Assert.Equal(Uri, uploadUi["resourceUri"]!.GetValue<string>());
             Assert.Equal("app", Assert.Single(uploadUi["visibility"]!.AsArray())!.GetValue<string>());
             var addDocument = Assert.Single(tools, tool => tool.Name == "index_work_item_dossier_save");
             Assert.Null(addDocument.ProtocolTool.Meta?["ui"]);
@@ -104,7 +103,7 @@ public sealed class IndexAppTests
         }
 
         environment["MCP_ALLOWED_ACTIONS"] = "index.read";
-        await using var restarted = await ServerProcess.StartAsync("index,workspace", extra: environment, capabilities: Apps);
+        await using var restarted = await ServerProcess.StartAsync("index", extra: environment, capabilities: Apps);
 
         var persistedCatalog = await Call(restarted, "catalog");
         Assert.Contains(persistedCatalog.GetProperty("workspaces").EnumerateArray(),
@@ -120,7 +119,7 @@ public sealed class IndexAppTests
     }
 
     [Fact, Trait("Requirement", "index-composition")]
-    public async Task PublishedIndex_AloneExposesAgentToolsAndPersistsADossier()
+    public async Task PublishedIndex_AloneExposesItsAppAndPersistsADossier()
     {
         var (database, environment) = Paths();
         await using var server = await ServerProcess.StartAsync("index", extra: environment, capabilities: Apps);
@@ -134,12 +133,16 @@ public sealed class IndexAppTests
             """);
 
         var snapshot = await server.DiscoverAsync();
-        Assert.Equal(new[] { "index_catalog", "index_document_summary_read", "index_document_summary_save", "index_work_item_dossier_save" },
-            snapshot.Tools);
-        Assert.Equal(snapshot.Tools, snapshot.Declarations.Select(feature => feature.Name).Order(StringComparer.Ordinal));
-        Assert.Empty(snapshot.Resources);
+        Assert.Equal(new[] { "index_catalog", "index_create", "index_document_read", "index_document_summary_read",
+            "index_document_summary_request", "index_document_summary_save", "index_document_summary_status", "index_folder_create",
+            "index_open", "index_upload", "index_work_item_dossier_save" }, snapshot.Tools);
+        Assert.Equal(snapshot.Tools, snapshot.Declarations.Where(feature => feature.Kind == "tool").Select(feature => feature.Name).Order(StringComparer.Ordinal));
+        Assert.Equal("index_app", Assert.Single(snapshot.Resources));
         var tools = await server.Client.ListToolsAsync();
-        Assert.All(tools, tool => Assert.Null(tool.ProtocolTool.Meta?["ui"]));
+        var open = Assert.Single(tools, tool => tool.Name == "index_open").ProtocolTool.Meta!;
+        Assert.Equal(Uri, open["ui"]!["resourceUri"]!.GetValue<string>());
+        Assert.Contains(open["openai/ui"]!["entrypoints"]!.AsArray(), item => item?["type"]?.GetValue<string>() == "thread");
+        Assert.True((await Call(server, "open")).GetProperty("opened").GetBoolean());
         var probe = await server.ProbeAsync();
         Assert.Equal("index", Assert.Single(probe.GetProperty("initializationCounts").EnumerateObject()).Name);
 
@@ -158,9 +161,6 @@ public sealed class IndexAppTests
                 .Any(assembly => assembly.GetProperty("name").GetString() == "Epic.Contracts"));
         Assert.Equal("module:index", schemaContext.GetProperty("name").GetString());
 
-        var upload = UploadArguments(folderId!, "upload.md", Convert.ToBase64String(Encoding.UTF8.GetBytes("# Upload")));
-        var error = await Assert.ThrowsAsync<McpProtocolException>(() => Invoke(server, "upload", upload));
-        Assert.Equal(McpErrorCode.InvalidParams, error.ErrorCode);
     }
 
     private static (string Database, Dictionary<string, string?> Environment) Paths()

@@ -61,6 +61,8 @@ From the repository root:
 ./scripts/Test-Epic.ps1
 npm --prefix src/web-app ci
 npm --prefix src/web-app run build
+npm --prefix src/index-web ci
+npm --prefix src/index-web run build
 ```
 
 The verification script publishes the host and modules, then runs the TypeScript and .NET tests. It writes results under `artifacts/verification`.
@@ -73,7 +75,7 @@ To publish the MCP host and modules separately:
 
 This writes to `artifacts/epic`. Set `MCP_MODULES` to select modules for the stdio host. Prepare the database before enabling Findings, Workspace, or Index. See [module selection and database setup](ONBOARDING.md#module-selection).
 
-Run the [Workspace browser launcher](ONBOARDING.md#typescript-workspace) against the published host to open the view locally.
+Run either [browser launcher](ONBOARDING.md#typescript-apps) against the published host to open Workspace or Index locally.
 
 ## Contributing
 

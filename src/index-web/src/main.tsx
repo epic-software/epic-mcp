@@ -1,22 +1,24 @@
-import { useEffect, useEffectEvent, useMemo, useState, type FormEvent } from "react"
+import { useEffect, useMemo, useState, type FormEvent } from "react"
 import { createRoot } from "react-dom/client"
+import { applyHostStyleVariables, type McpUiHostContext } from "@modelcontextprotocol/ext-apps"
+import { useApp } from "@modelcontextprotocol/ext-apps/react"
 import { ChevronRight, FileText, Folder, Plus, Upload } from "lucide-react"
 import DOMPurify from "dompurify"
 import { marked } from "marked"
 
-import { Alert, AlertDescription } from "@/components/ui/alert"
-import { Button } from "@/components/ui/button"
-import { Collapsible, CollapsibleContent, CollapsibleTrigger } from "@/components/ui/collapsible"
-import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from "@/components/ui/dialog"
-import { Input } from "@/components/ui/input"
-import { Label } from "@/components/ui/label"
-import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select"
-import { Textarea } from "@/components/ui/textarea"
+import { Alert, AlertDescription } from "@epic/web-ui/components/alert"
+import { Button } from "@epic/web-ui/components/button"
+import { Collapsible, CollapsibleContent, CollapsibleTrigger } from "@epic/web-ui/components/collapsible"
+import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from "@epic/web-ui/components/dialog"
+import { Input } from "@epic/web-ui/components/input"
+import { Label } from "@epic/web-ui/components/label"
+import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@epic/web-ui/components/select"
+import { Textarea } from "@epic/web-ui/components/textarea"
 
-import { highlightCode } from "@/lib/code-highlighting"
-import { indexDestination, indexKey, indexView, type IndexCatalog, type IndexDocument, type IndexFolder, type IndexLocation, type KnowledgeIndex } from "@/lib/index-navigation"
+import { highlightCode } from "@epic/web-ui/code-highlighting"
+import { indexDestination, indexKey, indexView, type IndexCatalog, type IndexDestination, type IndexDocument, type IndexFolder, type IndexLocation, type KnowledgeIndex } from "./index-navigation"
 
-import { callIndex, encodeFile } from "./bridge"
+import { createIndexGateway, encodeFile, type IndexGateway } from "./gateway"
 import "./index.css"
 
 type Action = "index" | "folder" | "upload"
@@ -62,21 +64,21 @@ function errorMessage(error: unknown) {
   return error instanceof Error ? error.message : "Epic could not complete the Index operation."
 }
 
-function DocumentReader({ index, document }: { index: KnowledgeIndex; document: IndexDocument }) {
+function DocumentReader({ index, document, gateway }: { index: KnowledgeIndex; document: IndexDocument; gateway: IndexGateway }) {
   const [markdown, setMarkdown] = useState<string>()
   const [error, setError] = useState("")
 
   useEffect(() => {
-    let active = true
-    void callIndex<{ markdown: string }>("read", {
+    const abort = new AbortController()
+    void gateway.call<{ markdown: string }>("read", {
       workspaceId: index.workspaceId, shortKey: index.shortKey, documentId: document.id,
-    }).then((result) => {
-      if (active) setMarkdown(result.markdown)
+    }, abort.signal).then((result) => {
+      if (!abort.signal.aborted) setMarkdown(result.markdown)
     }).catch((failure: unknown) => {
-      if (active) setError(errorMessage(failure))
+      if (!abort.signal.aborted) setError(errorMessage(failure))
     })
-    return () => { active = false }
-  }, [index.workspaceId, index.shortKey, document.id])
+    return () => abort.abort()
+  }, [gateway, index.workspaceId, index.shortKey, document.id])
 
   const html = useMemo(() => markdown === undefined ? "" : DOMPurify.sanitize(marked.parse(cleanMarkdown(markdown), { async: false, renderer }), {
     ALLOWED_TAGS: ["a", "blockquote", "br", "code", "del", "em", "h1", "h2", "h3", "h4", "h5", "h6", "hr",
@@ -97,7 +99,8 @@ function DocumentReader({ index, document }: { index: KnowledgeIndex; document: 
   </article>
 }
 
-function IndexApp() {
+function IndexApp({ gateway }: { gateway: IndexGateway }) {
+  const { call: callIndex } = gateway
   const [catalog, setCatalog] = useState<IndexCatalog>()
   const [location, setLocation] = useState<IndexLocation>({ view: "home" })
   const [action, setAction] = useState<Action>()
@@ -113,19 +116,16 @@ function IndexApp() {
   const [loadError, setLoadError] = useState("")
 
   useEffect(() => {
-    let active = true
-    void callIndex<IndexCatalog>("catalog").then((result) => {
-      if (active) setCatalog(result)
+    const abort = new AbortController()
+    void callIndex<IndexCatalog>("catalog", {}, abort.signal).then((result) => {
+      if (!abort.signal.aborted) setCatalog(result)
     }).catch((error: unknown) => {
-      if (active) setLoadError(errorMessage(error))
+      if (!abort.signal.aborted) setLoadError(errorMessage(error))
     })
-    return () => { active = false }
-  }, [])
+    return () => abort.abort()
+  }, [callIndex])
 
   const { indexes, index, workspace, folders, documents, activeDocument, trail } = useMemo(() => indexView(catalog, location), [catalog, location])
-  useEffect(() => {
-    window.parent.postMessage({ type: "epic-index-trail", trail }, "*")
-  }, [trail])
 
   function openAction(next: Action, file?: File) {
     setUploadNotice("")
@@ -146,9 +146,7 @@ function IndexApp() {
         const { markdown } = await callIndex<{ markdown: string }>("read", target)
         suggestTitle = documentTitle(cleanMarkdown(markdown)) !== document.title
       }
-      const { requestId, delivery } = await callIndex<{ requestId: string; delivery: "accepted" | "unknown" | "rejected" }>(
-        "requestSummary", { ...target, suggestTitle: suggestTitle ?? false },
-      )
+      const { requestId, delivery } = await gateway.requestSummary({ ...target, suggestTitle: suggestTitle ?? false })
       if (delivery === "rejected") throw new Error("The host declined the summary request.")
       setUploadNotice(delivery === "accepted" ? "Summary requested in the conversation." : "Summary delivery is uncertain. Check the conversation before retrying.")
       for (let attempt = 0; attempt < 40; attempt++) {
@@ -172,14 +170,7 @@ function IndexApp() {
     }
   }
 
-  const toolbarAction = useEffectEvent((operation: unknown) => {
-    if (!index || action || busy || summarizing) return
-    if (operation === "folder") openAction("folder")
-    if (operation === "upload" && folders.length) openAction("upload")
-    if (operation === "summarize" && activeDocument) void summarizeDocument(index, activeDocument)
-  })
-
-  const navigate = useEffectEvent((destination: unknown) => {
+  function navigate(destination: IndexDestination) {
     if (busy) return
     const next = indexDestination(destination, index)
     if (!next) return
@@ -187,26 +178,9 @@ function IndexApp() {
     setDroppedFile(undefined)
     setDropError("")
     setLocation(next)
-  })
+  }
 
-  useEffect(() => {
-    function receive(event: MessageEvent) {
-      if (event.source !== window.parent) return
-      if (event.data?.type === "epic-index-action") toolbarAction(event.data.action)
-      if (event.data?.type === "epic-index-navigate") navigate(event.data.destination)
-    }
-    window.addEventListener("message", receive)
-    return () => window.removeEventListener("message", receive)
-  }, [])
-
-  const canCreateFolder = Boolean(index)
-  const canUpload = folders.length > 0
-  const canSummarize = Boolean(activeDocument)
   const toolbarBusy = busy || summarizing || Boolean(action)
-  useEffect(() => {
-    window.parent.postMessage({ type: "epic-index-actions", folder: canCreateFolder, upload: canUpload,
-      summarize: canSummarize, busy: toolbarBusy, summarizing }, "*")
-  }, [canCreateFolder, canUpload, canSummarize, toolbarBusy, summarizing])
 
   async function submit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault()
@@ -240,7 +214,8 @@ function IndexApp() {
         })
         setCatalog((current) => current && { ...current, documents: [...current.documents, saved] })
         setLocation({ view: "index", key: indexKey(index), documentId: saved.id })
-        void summarizeDocument(index, saved, !authoredTitle)
+        if (gateway.canMessage) void summarizeDocument(index, saved, !authoredTitle)
+        else setUploadNotice("Markdown uploaded.")
       }
       setAction(undefined)
     } catch (error) {
@@ -252,13 +227,29 @@ function IndexApp() {
 
   const actionTitle = action === "index" ? "Create index" : action === "folder" ? "Create folder" : "Upload Markdown"
 
-  return <div className="grid min-h-dvh bg-background text-foreground md:grid-cols-[minmax(0,1fr)_minmax(15rem,21rem)]">
+  return <div className="grid min-h-dvh grid-rows-[auto_auto_1fr] bg-background text-foreground md:grid-cols-[minmax(0,1fr)_minmax(15rem,21rem)] md:grid-rows-[auto_1fr]">
+    <header className="flex flex-wrap items-center justify-between gap-2 border-b px-5 py-3 md:col-span-2">
+      <nav aria-label="Index breadcrumb" className="flex flex-wrap items-center gap-1">
+        {trail.length === 0 ? <span className="font-semibold">Epic Index</span> : trail.map(({ title, destination }, position) =>
+          <span key={position} className="flex items-center gap-1">
+            {position > 0 && <ChevronRight className="size-3 text-muted-foreground" aria-hidden />}
+            {destination ? <Button variant="ghost" size="sm" disabled={busy} onClick={() => navigate(destination)}>{title}</Button>
+              : <span aria-current="page" className="font-semibold">{title}</span>}
+          </span>)}
+      </nav>
+      {index && <div className="flex flex-wrap items-center gap-2">
+        <Button variant="outline" size="sm" disabled={toolbarBusy} onClick={() => openAction("folder")}>New folder</Button>
+        <Button size="sm" disabled={toolbarBusy || !folders.length} onClick={() => openAction("upload")}>Upload</Button>
+        {activeDocument && gateway.canMessage && <Button variant="outline" size="sm" disabled={toolbarBusy}
+          onClick={() => void summarizeDocument(index, activeDocument)}>{summarizing ? "Summarizing…" : "Summarize"}</Button>}
+      </div>}
+    </header>
     <main className="order-2 min-w-0 md:order-1">
       <div className="mx-auto max-w-4xl px-5 py-6 sm:px-8">
         {uploadNotice && <p role="status" className="mb-4 text-sm text-muted-foreground">{uploadNotice}</p>}
         {loadError ? <Alert variant="destructive"><AlertDescription>{loadError}</AlertDescription></Alert>
           : !catalog ? <p role="status" className="text-sm text-muted-foreground">Loading Index…</p>
-          : index && activeDocument ? <DocumentReader key={indexKey(index) + "/" + activeDocument.id} index={index} document={activeDocument} />
+          : index && activeDocument ? <DocumentReader key={indexKey(index) + "/" + activeDocument.id} index={index} document={activeDocument} gateway={gateway} />
           : <div className="rounded-xl border border-dashed bg-card px-6 py-12 text-center">
             <FileText className="mx-auto mb-3 size-7 text-muted-foreground" aria-hidden />
             <h1 className="text-lg font-semibold">{index?.title ?? workspace?.name ?? "Knowledge Index"}</h1>
@@ -392,4 +383,30 @@ function IndexApp() {
   </div>
 }
 
-createRoot(document.getElementById("root")!).render(<IndexApp />)
+function IndexView() {
+  const { app, isConnected, error } = useApp({
+    appInfo: { name: "epic-index", title: "Epic Index", version: "1.0.0" },
+    capabilities: {},
+    strict: true,
+  })
+  const gateway = useMemo(() => app && isConnected ? createIndexGateway(app) : null, [app, isConnected])
+
+  useEffect(() => {
+    if (!app || !isConnected) return
+    function applyContext(context?: McpUiHostContext) {
+      if (context?.theme) document.documentElement.classList.toggle("dark", context.theme === "dark")
+      if (context?.styles?.variables) applyHostStyleVariables(context.styles.variables)
+    }
+    applyContext(app.getHostContext())
+    app.addEventListener("hostcontextchanged", applyContext)
+    return () => app.removeEventListener("hostcontextchanged", applyContext)
+  }, [app, isConnected])
+
+  if (error) return <p className="p-6" role="alert">Could not connect to Epic Index. {error.message}</p>
+  if (!gateway) return <p className="p-6" role="status">Connecting to Epic Index…</p>
+  return <IndexApp gateway={gateway} />
+}
+
+createRoot(document.getElementById("root")!).render(window.parent === window
+  ? <p className="p-6">Open Epic Index from an MCP Apps host using index_open.</p>
+  : <IndexView />)

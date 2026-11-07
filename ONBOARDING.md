@@ -156,9 +156,11 @@ From the repository root, run the .NET and TypeScript verification steps:
 ./scripts/Test-Epic.ps1
 npm --prefix src/web-app ci
 npm --prefix src/web-app run build
+npm --prefix src/index-web ci
+npm --prefix src/index-web run build
 ```
 
-`Test-Epic.ps1` publishes the production host and modules plus test fixtures, then runs the TypeScript and .NET tests. Results are written under `artifacts/verification`. The npm commands check a standalone TypeScript build.
+`Test-Epic.ps1` publishes the production host and modules plus test fixtures, then runs the TypeScript and .NET tests. Results are written under `artifacts/verification`. Workspace and Index each build with their own npm package and share UI components through `src/web-ui`. `dotnet test tests/Epic.Domain.Tests` exercises both domain projects without running npm.
 
 - The storage contract test checks that an inaccessible database produces a classified failure without exposing the path. It uses a directory at the database path so it exercises the same failure on Windows and Linux. [Adapter tests](tests/Epic.ContractTests/AdapterTests.cs)
 - The shutdown tests verify that an idle or busy host can stop and retain the stdio process exit code. [Cancellation tests](tests/Epic.Architecture.Tests/CancellationTests.cs)
@@ -214,7 +216,9 @@ Set `MCP_MODULES` to a comma-separated list of module IDs:
 
 For example: `MCP_MODULES=analysis,prompt-assistance`. If the variable is unset or empty, the host loads the core host only. Unknown or malformed IDs cause startup to fail rather than silently selecting a different set of modules.
 
-Findings, Index, and Workspace use the shared SQLite database. Select `MCP_MODULES=index` with a prepared database for standalone Index agent tools. Select `workspace,index` for the embedded Index UI. Use the host and modules from the same build. The module API is now version 2 so older packages fail at startup with a contract mismatch. The host supports `MCP_ALLOWED_ACTIONS` to restrict actions. An unset value allows actions from selected modules.
+Findings, Index, and Workspace use the shared SQLite database. Select `MCP_MODULES=index` with a prepared database to use the Index tools. Call `index_open` to open the standalone Index app in an MCP Apps client. Index uses workspace records already in the database to scope documents. Use the host and modules from the same build. The module API is now version 2 so older packages fail at startup with a contract mismatch. The host supports `MCP_ALLOWED_ACTIONS` to restrict actions. An unset value allows actions from selected modules.
+
+`open_work_item` returns the evidence and dossier template. It offers the Index save steps when both `index.read` and `index.write` are available and authorized. Otherwise, it asks the agent to return the dossier in the conversation.
 
 - The optional HTTP shell lists selected modules. Its action list contains only authorized actions backed by a registered HTTP handler.
 - Workspace and Index remain available through their MCP tools. Posting their action IDs to `/api/actions/{action}` returns HTTP 404.
@@ -243,13 +247,18 @@ The repository source defines the installer targets, release asset names, instal
 
 Those checks do not exercise public release publication, public downloads, installation on a user's machine, Codex registration, or another MCP client's configuration and tool call. The source-build client examples above also have not been tested end to end. Do not treat `codex mcp list` alone as proof that the server started successfully.
 
-## TypeScript workspace
+## TypeScript apps
 
-The browser launcher connects to the published MCP host. Publish the host and [prepare the database](#database-setup) first. Run these commands from the repository root:
+The browser launchers connect to the published MCP host. Publish the host and [prepare the database](#database-setup) first. Run the commands for the app you want from the repository root.
 
 ```powershell
 npm --prefix src/web-app ci
 node ./src/web-app/start-workspace.mjs ./artifacts/epic/Epic.Mcp.Host.dll
 ```
 
-Open the local URL printed by the launcher.
+```powershell
+npm --prefix src/index-web ci
+node ./src/index-web/start-index.mjs ./artifacts/epic/Epic.Mcp.Host.dll
+```
+
+Open the local URL printed by the launcher. The Index launcher loads the Index module on its own.

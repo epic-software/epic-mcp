@@ -27,6 +27,7 @@ try
     var registry = new CapabilityRegistry(modules.Select(item => item.Module).ToArray());
     builder.Services.AddSingleton<ICapabilityAuthorization>(authorization);
     builder.Services.AddSingleton(registry);
+    builder.Services.AddSingleton<ICapabilityAvailability>(registry);
     builder.Services.AddSingleton<PromptSubmissionPipeline>();
     var mcp = builder.Services.AddMcpServer().WithStdioServerTransport();
     foreach (var item in modules)
