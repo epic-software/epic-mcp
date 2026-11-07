@@ -71,6 +71,7 @@ internal sealed class EpicDbContext(DbContextOptions<EpicDbContext> options) : D
         model.ApplyConfiguration(new RepositoryRemoteConfiguration());
         model.ApplyConfiguration(new RepositoryConfiguration());
         model.ApplyConfiguration(new PullRequestConfiguration());
+        model.ApplyConfiguration(new WorkspacePullRequestReviewConfiguration());
         model.ApplyConfiguration(new RevisionConfiguration());
         model.ApplyConfiguration(new FindingConfiguration());
         model.ApplyConfiguration(new NoteConfiguration());

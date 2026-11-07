@@ -14,14 +14,20 @@ namespace Epic.Labs.Findings;
 /// <remarks>
 /// Metadata accessors have no side effects. Configure methods run before provider construction; initialization completes before readiness. See IMcpModule for lifecycle and cancellation ownership.
 /// </remarks>
-public sealed class FindingsModule : IMcpModule
+public sealed class FindingsModule : IMcpModule, IMcpAppIntegration
 {
+    private string? appResourceUri;
+
     /// <inheritdoc/>
     public string Id => "findings";
     /// <inheritdoc/>
+    public string AppHostModuleId => "workspace";
+    /// <inheritdoc/>
+    public void AttachToApp(string resourceUri) => appResourceUri = resourceUri;
+    /// <inheritdoc/>
     public IReadOnlyCollection<McpFeature> Features => [
         new("tool", "findings_register"), new("tool", "findings_get"), new("tool", "findings_query"),
-        new("resource", "findings_recent")];
+        new("resource", "findings_recent"), ..(appResourceUri is null ? [] : WorkspaceReviewTools.Features)];
     /// <inheritdoc/>
     public IReadOnlyCollection<ModuleCapability> Capabilities => [
         new("findings.register", "findings_register"), new("findings.read", "findings_get"), new("findings.query", "findings_query")];
@@ -40,7 +46,12 @@ public sealed class FindingsModule : IMcpModule
         services.AddSingleton<IModuleActions, FindingActions>();
     }
     /// <inheritdoc/>
-    public void ConfigureMcp(IMcpServerBuilder server) => server.WithTools<FindingTools>().WithResources<FindingTools>();
+    public void ConfigureMcp(IMcpServerBuilder server)
+    {
+        server.WithTools<FindingTools>().WithResources<FindingTools>();
+        if (appResourceUri is not null)
+            WorkspaceReviewTools.Register(server, appResourceUri);
+    }
     /// <inheritdoc/>
     public async ValueTask InitializeAsync(IServiceProvider services, CancellationToken cancellationToken)
     {

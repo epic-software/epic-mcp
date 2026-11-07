@@ -219,6 +219,8 @@ Findings, Index, and Workspace use the shared SQLite database. Select `MCP_MODUL
 - The optional HTTP shell lists selected modules. Its action list contains only authorized actions backed by a registered HTTP handler.
 - Workspace and Index remain available through their MCP tools. Posting their action IDs to `/api/actions/{action}` returns HTTP 404.
 - [Composition tests](tests/Epic.Architecture.Tests/CompositionTests.cs) exercise every advertised HTTP action with Workspace and Index selected and verify MCP discovery for both modules.
+- Select `workspace,findings` to list persisted Findings and decide Flags in Workspace. The list includes entries with and without pull requests, with stored numbers, URLs, and source branches for linked entries. Workspace alone shows an enable-Findings message on the Review page. [Workspace app tests](tests/Epic.Architecture.Tests/WorkspaceAppTests.cs)
+- Select **Review** before opening a pull request in Workspace. Linking a Finding to the pull request only records provider evidence. [Pull request persistence tests](tests/Epic.ContractTests/RepositoryPullRequestPersistenceTests.cs)
 
 ### Database setup
 
@@ -230,6 +232,8 @@ dotnet ./artifacts/epic/tools/findings-db/Epic.Findings.Db.dll $env:EPIC_DATABAS
 ```
 
 Use the database tool from the same build as the server. The host validates the schema during startup. If no path is set, the database tool and host use the Epic database under the user's local application data directory.
+
+When upgrading an existing database, select **Review** again for previously reviewed pull requests. The database retains their observations and Finding links. The earlier schema recorded observations without tracking the review choice.
 
 ### What has and has not been verified
 

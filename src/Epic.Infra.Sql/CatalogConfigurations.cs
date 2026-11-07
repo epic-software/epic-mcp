@@ -1,3 +1,4 @@
+using Epic.Domain.Reviews.PullRequest;
 using Epic.Infra.Sql.Findings;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.EntityFrameworkCore.Metadata.Builders;
@@ -10,6 +11,9 @@ internal sealed record WorkspaceRow(string WorkspaceId, string OrganizationId, s
 /// <summary>Retains a registered checkout and the organization that owns both ends.</summary>
 internal sealed record WorkspaceRepositoryRow(string RepositoryId, string WorkspaceId, string OrganizationId,
     string CheckoutName, string CheckoutNameKey, string? CheckoutPath);
+
+/// <summary>Records the user's review choice independently of the provider observation.</summary>
+internal sealed record WorkspacePullRequestReviewRow(string PullRequestId);
 
 /// <summary>Identifies a provider endpoint within a local organization.</summary>
 internal sealed record ProviderConnectionRow(string ConnectionId, string OrganizationId, string Provider, string ServiceUrl);
@@ -44,6 +48,18 @@ internal sealed class WorkspaceRepositoryConfiguration : IEntityTypeConfiguratio
             .HasPrincipalKey(x => new { x.RepositoryId, x.OrganizationId }).OnDelete(DeleteBehavior.Restrict);
         builder.HasOne<WorkspaceRow>().WithMany().HasForeignKey(x => new { x.WorkspaceId, x.OrganizationId })
             .HasPrincipalKey(x => new { x.WorkspaceId, x.OrganizationId }).OnDelete(DeleteBehavior.Restrict);
+    }
+}
+
+/// <summary>Keeps one explicit Workspace review per retained pull request.</summary>
+internal sealed class WorkspacePullRequestReviewConfiguration : IEntityTypeConfiguration<WorkspacePullRequestReviewRow>
+{
+    /// <inheritdoc/>
+    public void Configure(EntityTypeBuilder<WorkspacePullRequestReviewRow> builder)
+    {
+        builder.ToTable("WorkspacePullRequestReviews");
+        builder.HasKey(x => x.PullRequestId);
+        builder.HasOne<PullRequest>().WithOne().HasForeignKey<WorkspacePullRequestReviewRow>(x => x.PullRequestId);
     }
 }
 

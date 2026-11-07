@@ -66,7 +66,7 @@ internal interface IRepositoryReviewStore
 {
     /// <summary>Reads membership and numbers already selected for review.</summary>
     Task<RepositoryReviewCheckout[]> ListAsync(CancellationToken cancellationToken);
-    /// <summary>Commits one observation under its registered repository.</summary>
+    /// <summary>Commits the observation and its explicit review together under the registered repository.</summary>
     Task RetainAsync(string repositoryId, PullRequest pull, CancellationToken cancellationToken);
 }
 

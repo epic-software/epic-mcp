@@ -725,6 +725,16 @@ namespace Epic.Infra.Sql.Migrations
                         });
                 });
 
+            modelBuilder.Entity("Epic.Infra.Sql.WorkspacePullRequestReviewRow", b =>
+                {
+                    b.Property<string>("PullRequestId")
+                        .HasColumnType("TEXT");
+
+                    b.HasKey("PullRequestId");
+
+                    b.ToTable("WorkspacePullRequestReviews", (string)null);
+                });
+
             modelBuilder.Entity("Epic.Infra.Sql.WorkspaceRepositoryRow", b =>
                 {
                     b.Property<string>("RepositoryId")
@@ -1142,6 +1152,15 @@ namespace Epic.Infra.Sql.Migrations
                         .HasForeignKey("RepositoryId", "OrganizationId")
                         .HasPrincipalKey("RepositoryId", "OrganizationId")
                         .OnDelete(DeleteBehavior.Restrict)
+                        .IsRequired();
+                });
+
+            modelBuilder.Entity("Epic.Infra.Sql.WorkspacePullRequestReviewRow", b =>
+                {
+                    b.HasOne("Epic.Domain.Reviews.PullRequest.PullRequest", null)
+                        .WithOne()
+                        .HasForeignKey("Epic.Infra.Sql.WorkspacePullRequestReviewRow", "PullRequestId")
+                        .OnDelete(DeleteBehavior.Cascade)
                         .IsRequired();
                 });
 

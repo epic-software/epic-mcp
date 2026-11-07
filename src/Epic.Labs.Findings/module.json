@@ -4,5 +4,5 @@
   "entryAssembly": "Epic.Labs.Findings.dll",
   "entryType": "Epic.Labs.Findings.FindingsModule",
   "requires": [],
-  "optionalIntegrations": []
+  "optionalIntegrations": ["workspace"]
 }

@@ -71,7 +71,7 @@ function ConnectedWorkspace({ app, entry, onOpenWorkspace }: { app: McpApp; entr
     {!entry ? <p className="p-6" role="status">Opening Epic Workspace...</p>
       : entry.mode === "setup" ? <WorkspaceSetup key={entry.draftId} entry={entry} gateway={gateway} displayControl={control} onOpenWorkspace={onOpenWorkspace} />
       : <WorkspaceDiagramRenderer.Provider value={loadDiagramRenderer}>
-        <App gateway={gateway} workspace={entry.workspace} displayControl={control} renderIndexPage={(onTrail, toolbar) => <IndexPage app={app} onTrail={onTrail} toolbar={toolbar} />} />
+        <App gateway={gateway} workspace={entry.workspace} findingsAvailable={entry.findingsAvailable} displayControl={control} renderIndexPage={(onTrail, toolbar) => <IndexPage app={app} onTrail={onTrail} toolbar={toolbar} />} />
       </WorkspaceDiagramRenderer.Provider>}
   </ThemeProvider>
 }
@@ -94,10 +94,11 @@ function WorkspaceView() {
         const identity = data?.workspace as Partial<WorkspaceIdentity> | null | undefined
         const workspace = identity && typeof identity.id === "string" && typeof identity.code === "string" && typeof identity.name === "string"
           ? { id: identity.id, code: identity.code, name: identity.name } : undefined
+        const findingsAvailable = data?.findingsAvailable === true
         if (data?.mode === "setup" && typeof data.firstWorkspace === "boolean" && typeof data.draftId === "string") {
-          setEntry({ mode: "setup", firstWorkspace: data.firstWorkspace, draftId: data.draftId, workspace })
+          setEntry({ mode: "setup", firstWorkspace: data.firstWorkspace, draftId: data.draftId, workspace, findingsAvailable })
         } else if (data?.mode === "workspace") {
-          setEntry({ mode: "workspace", workspace })
+          setEntry({ mode: "workspace", workspace, findingsAvailable })
         } else {
           setLaunchError("Epic did not return a workspace entry.")
           return
@@ -110,7 +111,8 @@ function WorkspaceView() {
   if (error) return <p className="p-6" role="alert">Could not connect to Epic Workspace: {error.message}</p>
   if (launchError) return <p className="p-6" role="alert">{launchError}</p>
   if (!isConnected || !app) return <p className="p-6" role="status">Connecting to Epic Workspace...</p>
-  return <ConnectedWorkspace app={app} entry={entry} onOpenWorkspace={workspace => setEntry({ mode: "workspace", workspace })} />
+  return <ConnectedWorkspace app={app} entry={entry} onOpenWorkspace={workspace => setEntry(current =>
+    current && { mode: "workspace", workspace, findingsAvailable: current.findingsAvailable })} />
 }
 
 createRoot(document.getElementById("root")!).render(
