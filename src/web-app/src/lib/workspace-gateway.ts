@@ -42,7 +42,7 @@ export interface PullRequestReviewDetails {
   activeThreads: number
   resolvedThreads: number
   commits: { id: string; author: string; comment: string }[]
-  changes: { path: string; changeType: string; addedLines: number | null; modifiedLines: number | null; removedLines: number | null }[]
+  changes: { path: string; changeType: string; addedLines: number | null; modifiedLines: number | null; removedLines: number | null; webUrl?: string | null }[]
   reviewers: { displayName: string; isRequired: boolean; vote: number }[]
   policies: { name: string; status: string; isBlocking: boolean }[]
 }

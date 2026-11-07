@@ -2,6 +2,7 @@ using System.IO.Pipelines;
 using System.Text;
 using System.Threading.Channels;
 using System.Text.Json;
+using System.Text.Json.Nodes;
 using Epic.Analysis;
 using Epic.Mcp;
 using Epic.PromptAssistance;
@@ -164,6 +165,44 @@ public sealed class McpWireTests
         Assert.Equal("text", json.RootElement.GetProperty("content").GetProperty("type").GetString());
         Assert.Equal("State the expected behavior and the evidence that will verify it." + Environment.NewLine + "Write a test",
             json.RootElement.GetProperty("content").GetProperty("text").GetString());
+    }
+
+    [Fact, Trait("Requirement", "finding-registration-wire")]
+    public async Task CallToolAsync_FindingPullRequest_PreservesThePublicObservationFields()
+    {
+        await using var fixture = await WireFixture.StartAsync(new Epic.Labs.Findings.FindingsModule());
+        var pull = JsonNode.Parse("""
+            {
+              "targetRepository": { "provider": "ado", "organization": "https://dev.azure.com/example", "nativeRepositoryId": "target" },
+              "number": 42,
+              "externalReference": "review-42",
+              "sourceRepository": { "provider": "ado", "organization": "https://dev.azure.com/example", "nativeRepositoryId": "fork" },
+              "sourceRefName": "refs/heads/topic",
+              "targetRefName": "refs/heads/main",
+              "title": "Review",
+              "status": "Completed",
+              "isDraft": false,
+              "createdBy": "Author",
+              "createdAtUtc": "2026-01-01T00:00:00+00:00",
+              "closedAtUtc": "2026-01-02T00:00:00+00:00",
+              "webUrl": "https://example.test/review/42",
+              "observedAtUtc": "2026-01-03T00:00:00+00:00",
+              "reference": "ignored input"
+            }
+            """)!.AsObject();
+        var request = JsonSerializer.SerializeToNode(Epic.Architecture.Tests.CompositionCases.ValidArguments("findings_register")["request"],
+            ModuleContract.Json)!.AsObject();
+        request["pullRequest"] = pull.DeepClone();
+
+        var registered = await fixture.Client.CallToolAsync("findings_register", new Dictionary<string, object?> { ["request"] = request });
+        Assert.False(registered.IsError == true, string.Join("", registered.Content.OfType<TextContentBlock>().Select(block => block.Text)));
+        var id = JsonNode.Parse(Assert.IsType<TextContentBlock>(Assert.Single(registered.Content)).Text)!["id"]!.GetValue<string>();
+        var result = await fixture.Client.CallToolAsync("findings_get", new Dictionary<string, object?> { ["id"] = id });
+        Assert.False(result.IsError == true);
+
+        pull["reference"] = "number:42";
+        var actual = JsonNode.Parse(Assert.IsType<TextContentBlock>(Assert.Single(result.Content)).Text)!["detail"]!["pullRequest"];
+        Assert.True(JsonNode.DeepEquals(pull, actual), $"Expected {pull}{Environment.NewLine}Actual {actual}");
     }
 
     [Fact, Trait("Requirement", "finding-registration-wire")]

@@ -12,11 +12,11 @@ namespace Epic.Labs.Workspace;
 
 /// <summary>Projects the Workspace application operations onto explicit MCP contracts.</summary>
 [McpServerToolType]
-internal sealed class WorkspaceTools(DefinitionService service, WorkspaceRegistration registration, SettingsService settings,
+internal sealed class WorkspaceTools(DefinitionService service, WorkspaceRegistration registration,
     RepositoryPullRequests pullRequests, ICapabilityAuthorization authorization, IServiceProviderIsService services)
 {
     /// <summary>Uses a stable URI so hosts can associate this View with its tools.</summary>
-    internal const string Uri = "ui://epic/workspace/app.html";
+    internal const string Uri = WorkspaceModule.AppUri;
 
     /// <summary>Gives composition the exact registered tool inventory.</summary>
     internal static IReadOnlyList<string> Names { get; } = [
@@ -26,8 +26,6 @@ internal sealed class WorkspaceTools(DefinitionService service, WorkspaceRegistr
         "workspace_browse_folders",
         "workspace_launch",
         "workspace_model_get",
-        "workspace_settings_get",
-        "workspace_settings_save",
         "workspace_review_catalog",
         "workspace_pull_request_review",
         "workspace_pull_request_detail",
@@ -90,24 +88,9 @@ internal sealed class WorkspaceTools(DefinitionService service, WorkspaceRegistr
         return Result(service.Read(cancellationToken));
     });
 
-    /// <summary>Returns installation preferences without exposing provider credentials.</summary>
-    [McpServerTool(Name = "workspace_settings_get", ReadOnly = true, Destructive = false)]
-    [Description("Reads the Azure DevOps organization URL and comment writing style.")]
-    [McpAppUi(ResourceUri = Uri, Visibility = [McpUiToolVisibility.App])]
-    public CallToolResult ReadSettings(CancellationToken cancellationToken) => Run("workspace.read", () =>
-        SettingsResult(settings.Read(cancellationToken)));
-
-    /// <summary>Commits the two preferences only after domain validation.</summary>
-    [McpServerTool(Name = "workspace_settings_save", ReadOnly = false, Destructive = false, Idempotent = true)]
-    [Description("Saves the Azure DevOps organization URL and comment writing style, limited to 1000 characters.")]
-    [McpAppUi(ResourceUri = Uri, Visibility = [McpUiToolVisibility.App])]
-    public CallToolResult SaveSettings(string? azureDevOpsOrganizationUrl, string azureDevOpsCommentWritingStyle,
-        CancellationToken cancellationToken) => Run("workspace.write", () =>
-            SettingsResult(settings.Save(azureDevOpsOrganizationUrl, azureDevOpsCommentWritingStyle, cancellationToken)));
-
     /// <summary>Browses provider requests without retaining them or querying Findings.</summary>
     [McpServerTool(Name = "workspace_review_catalog", ReadOnly = true, Destructive = false)]
-    [Description("Lists Workspace repositories and their active Azure DevOps pull requests.")]
+    [Description("Lists Workspace repositories and their active pull requests.")]
     [McpAppUi(ResourceUri = Uri, Visibility = [McpUiToolVisibility.App])]
     public async Task<CallToolResult> GetReviewCatalog(CancellationToken cancellationToken)
     {
@@ -117,7 +100,7 @@ internal sealed class WorkspaceTools(DefinitionService service, WorkspaceRegistr
 
     /// <summary>Retains only the pull request explicitly chosen for local review.</summary>
     [McpServerTool(Name = "workspace_pull_request_review", ReadOnly = false, Destructive = false, Idempotent = true)]
-    [Description("Pulls the selected Azure DevOps request into local review storage.")]
+    [Description("Pulls the selected request into local review storage.")]
     [McpAppUi(ResourceUri = Uri, Visibility = [McpUiToolVisibility.App])]
     public async Task<CallToolResult> ReviewPullRequest(string repositoryId, int number, CancellationToken cancellationToken)
     {
@@ -233,13 +216,6 @@ internal sealed class WorkspaceTools(DefinitionService service, WorkspaceRegistr
         return Result(new { removed = true });
     });
 
-    private static CallToolResult SettingsResult(Epic.Domain.Settings value) => Result(new
-    {
-        AzureDevOpsOrganizationUrl = value.AzureDevOpsOrganizationUrl?.AbsoluteUri,
-        value.AzureDevOpsCommentWritingStyle,
-        AzureDevOpsPatConfigured = !string.IsNullOrWhiteSpace(Environment.GetEnvironmentVariable("EPIC_ADO_PAT"))
-    });
-
     private CallToolResult Run(string action, Func<CallToolResult> operation)
     {
         try
@@ -247,7 +223,7 @@ internal sealed class WorkspaceTools(DefinitionService service, WorkspaceRegistr
             authorization.Demand(action);
             return operation();
         }
-        catch (Exception error) when (error is DefinitionEditException or WorkspaceSetupException or SettingsEditException)
+        catch (Exception error) when (error is DefinitionEditException or WorkspaceSetupException)
         {
             return Error(error.Message);
         }

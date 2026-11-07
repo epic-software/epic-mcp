@@ -221,6 +221,8 @@ Findings, Index, and Workspace use the shared SQLite database. Select `MCP_MODUL
 - [Composition tests](tests/Epic.Architecture.Tests/CompositionTests.cs) exercise every advertised HTTP action with Workspace and Index selected and verify MCP discovery for both modules.
 - Select `workspace,findings` to list persisted Findings and decide Flags in Workspace. The list includes entries with and without pull requests, with stored numbers, URLs, and source branches for linked entries. Workspace alone shows an enable-Findings message on the Review page. [Workspace app tests](tests/Epic.Architecture.Tests/WorkspaceAppTests.cs)
 - Select **Review** before opening a pull request in Workspace. Linking a Finding to the pull request only records provider evidence. [Pull request persistence tests](tests/Epic.ContractTests/RepositoryPullRequestPersistenceTests.cs)
+- The bundled Workspace package routes pull request reads by the checkout's Git origin. It uses Azure DevOps for numeric work item IDs. Register additional providers in the package composition and supply provider links through the review contracts. [Workspace package](src/Epic.Workspace.Package/WorkspacePackage.cs)
+- Findings accepts and returns pull request observations through a dedicated MCP payload. The server derives `reference` from the submitted number or external reference. [Findings wire tests](tests/Epic.ContractTests/McpWireTests.cs)
 
 ### Database setup
 

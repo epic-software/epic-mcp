@@ -237,20 +237,13 @@ public sealed class WorkItemIndexTests
     {
         internal const string Markdown = "# User Story 42: Checkout\r\nState: Active\r\nAccept valid orders.\r\n## Test Case 43\r\n1. Place an order.\r\n";
         internal int Reads { get; private set; }
-        public Task<WorkItemReport> ReadAsync(Uri organization, int workItemId, CancellationToken cancellationToken)
+        public Task<WorkItemReport> ReadAsync(int workItemId, CancellationToken cancellationToken)
         {
             cancellationToken.ThrowIfCancellationRequested();
-            Assert.Equal(new Uri("https://dev.azure.com/example"), organization);
             Assert.Equal(42, workItemId);
             Reads++;
             return Task.FromResult(new WorkItemReport(42, "Checkout", SourceUrl, Markdown));
         }
-    }
-
-    private sealed class SettingsStore : ISettingsStore
-    {
-        public Settings Read(CancellationToken cancellationToken) => new(new Uri("https://dev.azure.com/example"));
-        public void Save(Settings settings, CancellationToken cancellationToken) => throw new NotSupportedException();
     }
 
     private sealed class Authorization : ICapabilityAuthorization
@@ -271,7 +264,7 @@ public sealed class WorkItemIndexTests
         public void ConfigureServices(IServiceCollection services)
         {
             services.AddSingleton(new IndexStore(database));
-            services.AddSingleton(new WorkItemReports(new SettingsStore(), source));
+            services.AddSingleton(new WorkItemReports(source));
             services.AddSingleton<ICapabilityAuthorization>(authorization);
         }
         public void ConfigureMcp(IMcpServerBuilder server)

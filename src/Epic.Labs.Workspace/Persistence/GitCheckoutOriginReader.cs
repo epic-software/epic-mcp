@@ -46,7 +46,7 @@ internal sealed class GitCheckoutOriginReader : ICheckoutOriginReader
             }
             var remote = (await output).Trim();
             if (process.ExitCode != 0 || remote.Length == 0)
-                throw new PullRequestAccessException("This checkout needs an Azure DevOps origin remote to list pull requests.");
+                throw new PullRequestAccessException("This checkout needs a Git origin remote to list pull requests.");
             return remote;
         }
         catch (Exception error) when (error is Win32Exception or DirectoryNotFoundException or InvalidOperationException)

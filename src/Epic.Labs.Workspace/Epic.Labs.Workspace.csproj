@@ -7,14 +7,12 @@
   </PropertyGroup>
   <ItemGroup>
     <ProjectReference Include="../Epic.Mcp/Epic.Mcp.csproj" />
-    <ProjectReference Include="../Epic.Ado.Connector/Epic.Ado.Connector.csproj" />
     <ProjectReference Include="../Epic.Contracts/Epic.Contracts.csproj" />
     <ProjectReference Include="../Epic.Ports/Epic.Ports.csproj" />
     <PackageReference Include="ModelContextProtocol" />
     <PackageReference Include="Microsoft.EntityFrameworkCore.Sqlite" />
     <PackageReference Include="ModelContextProtocol.Extensions.Apps" />
     <ProjectReference Include="../Epic.Infra.Sql/Epic.Infra.Sql.csproj" />
-    <None Update="module.json" CopyToOutputDirectory="PreserveNewest" CopyToPublishDirectory="PreserveNewest" />
     <EmbeddedResource Include="$(WorkspaceUiDir)/dist-mcp/workspace.html" LogicalName="workspace.html" />
     <EmbeddedResource Include="$(WorkspaceUiDir)/node_modules/mermaid/dist/mermaid.min.js" LogicalName="mermaid.js" />
     <WorkspaceUiSource Include="$(WorkspaceUiDir)/src/**/*;$(WorkspaceUiDir)/*.json;$(WorkspaceUiDir)/index.html;$(WorkspaceUiDir)/vite.config.ts" />

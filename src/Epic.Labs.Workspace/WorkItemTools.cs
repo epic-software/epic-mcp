@@ -31,10 +31,10 @@ internal sealed class WorkItemTools(WorkItemReports reports, ICapabilityAuthoriz
     /// <summary>
     /// Returns report Markdown for an agent to summarize and save through Index.
     /// </summary>
-    [McpServerTool(Name = ReadName, ReadOnly = true, Destructive = false, Title = "Open Azure DevOps work item")]
-    [Description("Use this when the user asks to open, read, show or inspect an Azure DevOps work item or workitem, for example 'open workitem 42 in Azure DevOps'. Retrieves its complete context and all reachable linked work items, including test cases and expanded shared steps, from the organization in Settings. Returns Markdown, a source URL and dossierTemplate for the calling agent to summarize and save as an Index document. " + Instructions)]
+    [McpServerTool(Name = ReadName, ReadOnly = true, Destructive = false, Title = "Open work item")]
+    [Description("Use this when the user asks to open, read, show or inspect a work item or workitem. Retrieves its complete context and linked evidence from the configured provider. Returns Markdown, a source URL and dossierTemplate for the calling agent to summarize and save as an Index document. " + Instructions)]
     public async Task<CallToolResult> Read(
-        [Description("Positive Azure DevOps work item ID in the configured organization.")] int workItemId,
+        [Description("Positive work item ID in the configured provider's scope.")] int workItemId,
         CancellationToken cancellationToken)
     {
         try

@@ -8,9 +8,9 @@ namespace Epic.Ports;
 public interface IWorkItemReportSource
 {
     /// <summary>
-    /// Reads the work item and its linked evidence from the selected organization.
+    /// Reads the work item and its linked evidence in the provider's configured scope.
     /// </summary>
-    Task<WorkItemReport> ReadAsync(Uri organization, int workItemId, CancellationToken cancellationToken);
+    Task<WorkItemReport> ReadAsync(int workItemId, CancellationToken cancellationToken);
 }
 
 /// <summary>

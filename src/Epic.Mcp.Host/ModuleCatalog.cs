@@ -40,7 +40,7 @@ public sealed class ModuleCatalog(string root)
             ["findings"] = ("Epic.Labs.Findings.dll", "Epic.Labs.Findings.FindingsModule"),
             ["index"] = ("Epic.Labs.Index.dll", "Epic.Labs.Index.IndexModule"),
             ["prompt-assistance"] = ("Epic.PromptAssistance.dll", "Epic.PromptAssistance.PromptAssistanceModule"),
-            ["workspace"] = ("Epic.Labs.Workspace.dll", "Epic.Labs.Workspace.WorkspaceModule")
+            ["workspace"] = ("Epic.Workspace.Package.dll", "Epic.Workspace.Package.WorkspacePackage")
         };
 
     /// <summary>

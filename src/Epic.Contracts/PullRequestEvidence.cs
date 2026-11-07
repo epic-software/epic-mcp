@@ -15,7 +15,8 @@ public sealed record PullRequestCommit(string Id, string Author, string Comment)
 /// <summary>
 /// Keeps missing line counts distinct from zero changes.
 /// </summary>
-public sealed record PullRequestChange(string Path, string ChangeType, int? AddedLines, int? ModifiedLines, int? RemovedLines);
+public sealed record PullRequestChange(string Path, string ChangeType, int? AddedLines, int? ModifiedLines, int? RemovedLines,
+    string? WebUrl = null);
 
 /// <summary>
 /// Preserves reviewer votes and required participation as separate provider facts.

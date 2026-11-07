@@ -10,8 +10,11 @@ namespace Epic.Ado.Connector.PullRequests;
 /// Reads provider observations and evidence for the registered repository origin.
 /// </summary>
 public sealed class AdoPullRequestSource(Func<CancellationToken, Uri?> readConfiguredOrganization, Func<string?> readToken)
-    : IRepositoryPullRequestSource
+    : IRepositoryPullRequestProvider
 {
+    /// <inheritdoc />
+    public bool Supports(string origin) => AdoRepositoryAddress.Parse(origin) is not null;
+
     /// <inheritdoc />
     public async Task<IReadOnlyList<PullRequest>> ListAsync(string origin, CancellationToken cancellationToken)
     {
@@ -51,7 +54,8 @@ public sealed class AdoPullRequestSource(Func<CancellationToken, Uri?> readConfi
             var pull = Observation(address, detail.Summary, DateTimeOffset.UtcNow);
             return (pull, new(detail.Summary.CreatedBy, detail.Summary.SourceBranch, detail.Summary.TargetBranch, detail.Summary.Description, detail.Summary.MergeStatus,
                 detail.Commits.Select(x => new Evidence.PullRequestCommit(x.Id, x.Author, x.Comment)).ToArray(),
-                detail.Changes.Select(x => new Evidence.PullRequestChange(x.Path, x.ChangeType, x.AddedLines, x.ModifiedLines, x.RemovedLines)).ToArray(),
+                detail.Changes.Select(x => new Evidence.PullRequestChange(x.Path, x.ChangeType, x.AddedLines, x.ModifiedLines, x.RemovedLines,
+                    pull.WebUrl!.AbsoluteUri + "?_a=files&path=" + Uri.EscapeDataString(x.Path))).ToArray(),
                 detail.Summary.Reviewers.Select(x => new Evidence.PullRequestReviewer(x.DisplayName, x.IsRequired, (int)x.Vote)).ToArray(),
                 detail.Policies.Select(x => new Evidence.PullRequestPolicy(x.Name, x.Status, x.IsBlocking)).ToArray(),
                 detail.Threads.Active, detail.Threads.Resolved, detail.RequiredApprovals));

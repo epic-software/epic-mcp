@@ -1,7 +1,7 @@
 import { useEffect, useState } from "react"
 import { AlertTriangle, ArrowLeft, ArrowRight, CheckCircle2, ChevronRight, Clock3, GitBranch, GitCommitHorizontal, GitPullRequest } from "lucide-react"
 
-import { AzureDevOpsLink } from "@/components/azure-devops-link"
+import { ProviderLink } from "@/components/provider-link"
 import { Alert, AlertDescription, AlertTitle } from "@/components/ui/alert"
 import { Badge } from "@/components/ui/badge"
 import { Button } from "@/components/ui/button"
@@ -58,7 +58,7 @@ function PullRequestDetailContent({ detail, openLink }: {
             <code className="max-w-full break-all rounded-md border bg-muted/40 px-2 py-1">{data.targetBranch}</code>
           </div>
         </div>
-        {pull.webUrl && <AzureDevOpsLink url={pull.webUrl} openLink={openLink}>Open in Azure DevOps</AzureDevOpsLink>}
+        {pull.webUrl && <ProviderLink url={pull.webUrl} openLink={openLink}>Open pull request</ProviderLink>}
       </div>
     </header>
     <div className="grid items-start gap-6 xl:grid-cols-[minmax(0,1fr)_19rem]">
@@ -87,8 +87,7 @@ function PullRequestDetailContent({ detail, openLink }: {
                   </CollapsibleTrigger>
                   <CollapsibleContent className="space-y-2 border-t bg-muted/20 px-6 py-4 text-sm">
                     <Badge variant="outline">{change.changeType}</Badge>
-                    <p className="text-xs text-muted-foreground">Review the full file diff in Azure DevOps.</p>
-                    {pull.webUrl && <AzureDevOpsLink url={pull.webUrl + "?_a=files&path=" + encodeURIComponent(change.path)} openLink={openLink} variant="link">Open file diff</AzureDevOpsLink>}
+                    {change.webUrl && <ProviderLink url={change.webUrl} openLink={openLink} variant="link">Open file diff</ProviderLink>}
                   </CollapsibleContent>
                 </Collapsible>)}
               {data.changes.length > 0 && <div className="grid grid-cols-[minmax(0,1fr)_3rem_3.5rem_3.5rem] gap-2 border-t bg-muted/30 px-3 py-4 sm:gap-4 sm:px-5">
@@ -149,7 +148,7 @@ function PullRequestDetailContent({ detail, openLink }: {
           {state.tone === "warning" && <Alert className={tones.warning}><AlertTitle className="text-xs">{state.pending.length ? "Required review pending" : state.title}</AlertTitle><AlertDescription className="text-xs text-foreground/85">{state.message}</AlertDescription></Alert>}
         </CardContent>
         <CardFooter className="flex-col items-stretch gap-3 px-5">
-          {pull.webUrl && <AzureDevOpsLink url={pull.webUrl} openLink={openLink} variant="default">Open in Azure DevOps</AzureDevOpsLink>}
+          {pull.webUrl && <ProviderLink url={pull.webUrl} openLink={openLink} variant="default">Open pull request</ProviderLink>}
           <Button variant="link" size="sm" onClick={() => document.getElementById("pull-request-requirements")?.scrollIntoView({ behavior: "smooth", block: "start" })}>Review requirements</Button>
           <p className="text-center text-[11px] text-muted-foreground">Observed {formatReviewDate(pull.observedAtUtc)} UTC</p>
         </CardFooter>

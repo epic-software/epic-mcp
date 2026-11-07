@@ -17,6 +17,5 @@ internal static class WorkspacePersistence
         services.AddSingleton<IWorkspaceRegistrationStore>(new WorkspaceRegistrationAdapter(new WorkspaceRegistrationStore(path)));
         services.AddSingleton<IRepositoryFolders, RepositoryFolderBrowser>();
         services.AddSingleton<IRepositoryReviewStore>(new RepositoryReviewStore(path));
-        services.AddSingleton<ISettingsStore>(new SettingsStoreAdapter(new SettingsStore(path)));
     }
 }

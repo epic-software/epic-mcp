@@ -80,7 +80,7 @@ public sealed class RepositoryPullRequestPersistenceTests
         using var services = registrations.BuildServiceProvider();
         var findings = new FindingService(services.GetRequiredService<IFindingRepository>());
         var finding = await findings.RegisterAsync(new("operation", "Title", "Description", "owner", "repo", "revision", 1,
-            "major", "", Guid.Parse(id), PullRequest: Source.Pull(42)), CancellationToken.None);
+            "major", "", Guid.Parse(id), PullRequest: PullRequestPayload.FromDomain(Source.Pull(42))), CancellationToken.None);
         if (upgrade) await EpicDatabaseMigrator.ApplyAsync(database);
 
         var source = new Source();

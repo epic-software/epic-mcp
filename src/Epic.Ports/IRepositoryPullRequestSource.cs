@@ -24,6 +24,13 @@ public interface IRepositoryPullRequestSource
     Task<(PullRequest Observation, PullRequestEvidence Evidence)> ReadDetailAsync(string origin, int number, CancellationToken cancellationToken);
 }
 
+/// <summary>Lets the composition root route a checkout to its pull request provider.</summary>
+public interface IRepositoryPullRequestProvider : IRepositoryPullRequestSource
+{
+    /// <summary>Recognizes a Git origin before reading credentials or making a request.</summary>
+    bool Supports(string origin);
+}
+
 /// <summary>
 /// Reports an unavailable pull request without exposing provider credentials.
 /// </summary>

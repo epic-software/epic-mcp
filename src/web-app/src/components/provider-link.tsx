@@ -4,7 +4,7 @@ import { ExternalLink } from "lucide-react"
 import { Button } from "@/components/ui/button"
 import { Input } from "@/components/ui/input"
 
-export function AzureDevOpsLink({ url, openLink, children, variant = "outline" }: {
+export function ProviderLink({ url, openLink, children, variant = "outline" }: {
   url: string
   openLink: (url: string) => Promise<void>
   children: ReactNode
@@ -19,7 +19,7 @@ export function AzureDevOpsLink({ url, openLink, children, variant = "outline" }
     }}>{children}<ExternalLink aria-hidden="true" /></Button>
     {blocked && <>
       <p role="alert" className="text-xs text-destructive">The host could not open this link. Copy the URL to open it in your browser.</p>
-      <Input aria-label="Azure DevOps URL" readOnly value={url} onFocus={event => event.currentTarget.select()} className="h-8 font-mono text-xs" />
+      <Input aria-label="Provider URL" readOnly value={url} onFocus={event => event.currentTarget.select()} className="h-8 font-mono text-xs" />
     </>}
   </div>
 }
