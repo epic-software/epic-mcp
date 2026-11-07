@@ -88,7 +88,7 @@ public sealed class PackageTests
     [InlineData("Epic.Ports", "../Epic.Contracts/Epic.Contracts.csproj", "../Epic.Domain/Epic.Domain.csproj")]
     [InlineData("Epic.Infra.Sql", "../Epic.Domain/Epic.Domain.csproj")]
     [InlineData("Epic.Labs.Findings", "../Epic.Infra.Sql/Epic.Infra.Sql.csproj", "../Epic.Mcp/Epic.Mcp.csproj")]
-    [InlineData("Epic.Labs.Index", "../Epic.Infra.Sql/Epic.Infra.Sql.csproj", "../Epic.Mcp/Epic.Mcp.csproj")]
+    [InlineData("Epic.Labs.Index", "../Epic.Contracts/Epic.Contracts.csproj", "../Epic.Infra.Sql/Epic.Infra.Sql.csproj", "../Epic.Mcp/Epic.Mcp.csproj")]
     [InlineData("Epic.Labs.Workspace", "../Epic.Ado.Connector/Epic.Ado.Connector.csproj", "../Epic.Contracts/Epic.Contracts.csproj",
         "../Epic.Infra.Sql/Epic.Infra.Sql.csproj", "../Epic.Mcp/Epic.Mcp.csproj", "../Epic.Ports/Epic.Ports.csproj")]
     [InlineData("Epic.Findings.Db", "../Epic.Infra.Sql/Epic.Infra.Sql.csproj")]

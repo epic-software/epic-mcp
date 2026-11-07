@@ -7,6 +7,7 @@
     <IndexToolchainDir>$(MSBuildProjectDirectory)/../web-app</IndexToolchainDir>
   </PropertyGroup>
   <ItemGroup>
+    <ProjectReference Include="../Epic.Contracts/Epic.Contracts.csproj" />
     <ProjectReference Include="../Epic.Mcp/Epic.Mcp.csproj" />
     <PackageReference Include="ModelContextProtocol" />
     <PackageReference Include="ModelContextProtocol.Extensions.Apps" />

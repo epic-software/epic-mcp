@@ -1,5 +1,6 @@
 using System.Text;
 using Epic.Contracts;
+using Epic.Contracts.Dossiers;
 using Epic.Domain;
 using Epic.Infra.Sql;
 using Epic.Labs.Index;
@@ -186,7 +187,7 @@ public sealed class WorkItemIndexTests
     {
         using var directory = new TemporaryDirectory();
         var (database, folderId) = await PrepareAsync(directory.Path);
-        var markdown = WorkItemDossierContract.Template.Replace("<title>", "Unspecified work", StringComparison.Ordinal)
+        var markdown = WorkItemDossierSchema.Template.Replace("<title>", "Unspecified work", StringComparison.Ordinal)
             .Replace("## Executive summary", "## Executive summary\r\nNo requirements or attributed statements were supplied.", StringComparison.Ordinal);
         var tools = new IndexTools(new IndexStore(database), new Authorization());
         Assert.NotEqual(true, tools.SaveWorkItemDossier(WorkspaceId, "research", folderId, "empty.md", markdown, CancellationToken.None).IsError);
