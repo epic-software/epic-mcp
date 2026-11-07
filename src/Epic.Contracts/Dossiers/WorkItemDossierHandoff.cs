@@ -1,7 +1,7 @@
 namespace Epic.Contracts.Dossiers;
 
 /// <summary>
-/// Keeps the wire names used by the agent handoff in one feature contract.
+/// Keeps the tool names and permissions used by the agent handoff in one feature contract.
 /// </summary>
 public static class WorkItemDossierHandoff
 {
@@ -19,4 +19,14 @@ public static class WorkItemDossierHandoff
     /// Identifies the operation that admits a completed dossier.
     /// </summary>
     public const string SaveToolName = "index_work_item_dossier_save";
+
+    /// <summary>
+    /// Identifies the permission needed to locate a dossier destination.
+    /// </summary>
+    public const string CatalogAction = "index.read";
+
+    /// <summary>
+    /// Identifies the permission needed to persist a dossier.
+    /// </summary>
+    public const string SaveAction = "index.write";
 }

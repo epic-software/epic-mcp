@@ -42,20 +42,9 @@ export function indexView(catalog: IndexCatalog | undefined, location: IndexLoca
   return { indexes, index, workspace, folders, documents, activeDocument, trail }
 }
 
-export function indexDestination(destination: unknown, index: KnowledgeIndex | undefined): IndexLocation | undefined {
+export function indexDestination(destination: IndexDestination, index: KnowledgeIndex | undefined): IndexLocation | undefined {
   if (destination === "home") return { view: "home" }
   if (destination === "workspace" && index) return { view: "workspace", workspaceId: index.workspaceId }
   if (destination === "upload" && index) return { view: "index", key: indexKey(index) }
 }
 
-export function parseIndexTrail(value: unknown): IndexCrumb[] | undefined {
-  if (!Array.isArray(value) || value.length > 4) return
-  const trail: IndexCrumb[] = []
-  for (const crumb of value) {
-    if (!crumb || typeof crumb !== "object" || typeof crumb.title !== "string" || !crumb.title.trim()) return
-    const { title, destination } = crumb
-    if (destination !== undefined && destination !== "home" && destination !== "workspace" && destination !== "upload") return
-    trail.push({ title, destination })
-  }
-  return trail
-}

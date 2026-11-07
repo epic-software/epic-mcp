@@ -8,7 +8,6 @@
     { "id": "domain", "title": "DOMAIN" },
     { "id": "repositories", "title": "REPOSITORIES" },
     { "id": "review", "title": "REVIEW" },
-    { "id": "index", "title": "INDEX" },
     { "id": "prompts", "title": "PROMPTS" }
   ],
   "groups": [

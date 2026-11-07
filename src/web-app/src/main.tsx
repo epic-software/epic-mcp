@@ -7,7 +7,6 @@ import type { App as McpApp, McpUiHostContext } from "@modelcontextprotocol/ext-
 import { App } from "@/App"
 import { ThemeProvider } from "@/components/theme-provider"
 import { initializeTheme } from "@/lib/theme"
-import { IndexPage } from "@/components/index-page"
 import { Button } from "@/components/ui/button"
 import { WorkspaceSetup } from "@/components/workspace-setup"
 import { createMcpWorkspaceGateway, type WorkspaceEntry } from "@/lib/mcp-workspace-gateway"
@@ -71,7 +70,7 @@ function ConnectedWorkspace({ app, entry, onOpenWorkspace }: { app: McpApp; entr
     {!entry ? <p className="p-6" role="status">Opening Epic Workspace...</p>
       : entry.mode === "setup" ? <WorkspaceSetup key={entry.draftId} entry={entry} gateway={gateway} displayControl={control} onOpenWorkspace={onOpenWorkspace} />
       : <WorkspaceDiagramRenderer.Provider value={loadDiagramRenderer}>
-        <App gateway={gateway} workspace={entry.workspace} findingsAvailable={entry.findingsAvailable} displayControl={control} renderIndexPage={(onTrail, toolbar) => <IndexPage app={app} onTrail={onTrail} toolbar={toolbar} />} />
+        <App gateway={gateway} workspace={entry.workspace} findingsAvailable={entry.findingsAvailable} displayControl={control} />
       </WorkspaceDiagramRenderer.Provider>}
   </ThemeProvider>
 }

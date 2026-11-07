@@ -4,5 +4,5 @@
   "entryAssembly": "Epic.Labs.Index.dll",
   "entryType": "Epic.Labs.Index.IndexModule",
   "requires": [],
-  "optionalIntegrations": ["workspace"]
+  "optionalIntegrations": []
 }

@@ -4,22 +4,25 @@
     <EnableDynamicLoading>true</EnableDynamicLoading>
     <CopyLocalLockFileAssemblies>true</CopyLocalLockFileAssemblies>
     <NoWarn>$(NoWarn);MCPEXP003</NoWarn>
-    <IndexToolchainDir>$(MSBuildProjectDirectory)/../web-app</IndexToolchainDir>
+    <IndexUiDir>$(MSBuildProjectDirectory)/../index-web</IndexUiDir>
   </PropertyGroup>
   <ItemGroup>
     <ProjectReference Include="../Epic.Contracts/Epic.Contracts.csproj" />
+    <ProjectReference Include="../Epic.Labs.Index.Domain/Epic.Labs.Index.Domain.csproj" />
     <ProjectReference Include="../Epic.Mcp/Epic.Mcp.csproj" />
     <PackageReference Include="ModelContextProtocol" />
     <PackageReference Include="ModelContextProtocol.Extensions.Apps" />
     <ProjectReference Include="../Epic.Infra.Sql/Epic.Infra.Sql.csproj" />
     <None Update="module.json" CopyToOutputDirectory="PreserveNewest" CopyToPublishDirectory="PreserveNewest" />
-    <EmbeddedResource Include="obj/index-ui/index.html" LogicalName="index.html" />
-    <IndexUiSource Include="Ui/*.html;Ui/*.tsx;Ui/*.ts;Ui/*.css;$(IndexToolchainDir)/package*.json;$(IndexToolchainDir)/vite.index.config.ts;$(IndexToolchainDir)/src/index.css;$(IndexToolchainDir)/src/components/ui/*.tsx;$(IndexToolchainDir)/src/lib/utils.ts;$(IndexToolchainDir)/src/lib/code-highlighting.ts;$(IndexToolchainDir)/src/lib/index-navigation.ts;$(IndexToolchainDir)/src/assets/*" />
+    <EmbeddedResource Include="$(IndexUiDir)/dist/index.html" LogicalName="index.html" />
+    <IndexUiDependencies Include="$(IndexUiDir)/package*.json;$(IndexUiDir)/.npmrc;$(MSBuildProjectDirectory)/../web-ui/**/*" />
+    <IndexUiSource Include="$(IndexUiDir)/src/**/*;$(IndexUiDir)/index.html;$(IndexUiDir)/vite.config.ts;$(IndexUiDir)/tsconfig.json;@(IndexUiDependencies)" />
   </ItemGroup>
-  <Target Name="RestoreIndexUi" BeforeTargets="BuildIndexUi">
-    <Exec WorkingDirectory="$(IndexToolchainDir)" Command="npm ci --no-audit --no-fund" Condition="!Exists('$(IndexToolchainDir)/node_modules/.package-lock.json') Or !Exists('$(IndexToolchainDir)/node_modules/marked/package.json') Or !Exists('$(IndexToolchainDir)/node_modules/dompurify/package.json')" />
+  <Target Name="RestoreIndexUi" BeforeTargets="BuildIndexUi" Inputs="@(IndexUiDependencies)"
+          Outputs="$(IndexUiDir)/node_modules/.package-lock.json;$(IndexUiDir)/node_modules/@epic/web-ui/package.json">
+    <Exec WorkingDirectory="$(IndexUiDir)" Command="npm ci --no-audit --no-fund" />
   </Target>
-  <Target Name="BuildIndexUi" BeforeTargets="PrepareForBuild" Inputs="@(IndexUiSource)" Outputs="$(MSBuildProjectDirectory)/obj/index-ui/index.html">
-    <Exec WorkingDirectory="$(IndexToolchainDir)" Command="npm run build:index" />
+  <Target Name="BuildIndexUi" BeforeTargets="PrepareForBuild" Inputs="@(IndexUiSource)" Outputs="$(IndexUiDir)/dist/index.html">
+    <Exec WorkingDirectory="$(IndexUiDir)" Command="npm run build" />
   </Target>
 </Project>

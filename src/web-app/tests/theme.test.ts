@@ -47,7 +47,7 @@ test("sandboxed or unavailable browser storage never blocks theme selection", ()
   assert.doesNotThrow(() => writeThemePreference("light", broken))
 })
 
-test("embedded view theme messages accept only light and dark values", () => {
+test("theme values accept only light and dark", () => {
   assert.equal(isTheme("light"), true)
   assert.equal(isTheme("dark"), true)
   for (const value of ["Dark", "system", "", null, undefined, true, { theme: "dark" }]) assert.equal(isTheme(value), false)

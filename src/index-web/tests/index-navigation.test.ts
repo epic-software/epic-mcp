@@ -1,6 +1,6 @@
 import assert from "node:assert/strict"
 import { test } from "node:test"
-import { indexDestination, indexKey, indexView, parseIndexTrail, type IndexCatalog } from "../src/lib/index-navigation.ts"
+import { indexDestination, indexKey, indexView, type IndexCatalog } from "../src/index-navigation.ts"
 
 const research = { workspaceId: "team", shortKey: "research", title: "Research", description: "" }
 const reports = { id: "reports", workspaceId: "team", indexKey: "research", name: "Reports" }
@@ -31,20 +31,19 @@ test("the index breadcrumb returns from a document to uploads and the workspace 
     { title: "Research", destination: "upload" },
     { title: "First report" },
   ])
-  const upload = indexDestination(reader.trail[2].destination, reader.index)!
+  const uploadCrumb = reader.trail[2].destination
+  assert.ok(uploadCrumb)
+  const upload = indexDestination(uploadCrumb, reader.index)!
   assert.equal(indexView(fullCatalog, upload).activeDocument, undefined)
-  const team = indexDestination(reader.trail[1].destination, reader.index)!
+  const teamCrumb = reader.trail[1].destination
+  assert.ok(teamCrumb)
+  const team = indexDestination(teamCrumb, reader.index)!
   const workspace = indexView(fullCatalog, team)
   assert.equal(workspace.index, undefined)
   assert.deepEqual(workspace.indexes, [research])
-  const home = indexDestination(workspace.trail[0].destination, workspace.index)!
+  const homeCrumb = workspace.trail[0].destination
+  assert.ok(homeCrumb)
+  const home = indexDestination(homeCrumb, workspace.index)!
   assert.deepEqual(indexView(fullCatalog, home).indexes, [research, other])
 })
 
-test("the Index bridge accepts only known breadcrumb destinations", () => {
-  const trail = parseIndexTrail([{ title: "Index", destination: "home" }, { title: "Research" }])
-  assert.equal(trail?.[0].destination, "home")
-  assert.equal(trail?.[1].title, "Research")
-  assert.equal(parseIndexTrail([{ title: "Index", destination: "#review" }]), undefined)
-  assert.equal(parseIndexTrail([null]), undefined)
-})

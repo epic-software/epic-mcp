@@ -14,6 +14,7 @@
     <Project Path="src/Epic.Labs.Findings/Epic.Labs.Findings.csproj" />
     <Project Path="src/Epic.Labs.Workspace/Epic.Labs.Workspace.csproj" />
     <Project Path="src/Epic.Labs.Index/Epic.Labs.Index.csproj" />
+    <Project Path="src/Epic.Labs.Index.Domain/Epic.Labs.Index.Domain.csproj" />
     <Project Path="src/Epic.PromptAssistance/Epic.PromptAssistance.csproj" />
   </Folder>
   <Folder Name="/src/mcp/">

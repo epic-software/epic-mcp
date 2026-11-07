@@ -11,16 +11,13 @@ namespace Epic.Labs.Index;
 /// </summary>
 internal static class IndexToolSurface
 {
-    private static readonly ToolMethod[] AgentTools =
+    private static readonly ToolMethod[] Tools =
     [
+        Describe(nameof(IndexTools.Open), [McpUiToolVisibility.Model, McpUiToolVisibility.App]),
         Describe(nameof(IndexTools.Catalog), [McpUiToolVisibility.Model, McpUiToolVisibility.App]),
         Describe(nameof(IndexTools.SaveWorkItemDossier)),
         Describe(nameof(IndexTools.ReadSummary)),
-        Describe(nameof(IndexTools.SaveSummary))
-    ];
-
-    private static readonly ToolMethod[] AppOnlyTools =
-    [
+        Describe(nameof(IndexTools.SaveSummary)),
         AppOnly(nameof(IndexTools.Read)),
         AppOnly(nameof(IndexTools.Create)),
         AppOnly(nameof(IndexTools.CreateFolder)),
@@ -32,17 +29,12 @@ internal static class IndexToolSurface
     /// <summary>
     /// Describes the same tools that will be registered for this composition.
     /// </summary>
-    internal static IEnumerable<McpFeature> Features(string? appResourceUri) =>
-        SelectTools(appResourceUri).Select(tool => new McpFeature("tool", tool.Name));
+    internal static IEnumerable<McpFeature> Features => Tools.Select(tool => new McpFeature("tool", tool.Name));
 
     /// <summary>
-    /// Associates app tools with the selected app host while keeping standalone tools callable without UI metadata.
+    /// Registers the Index tools with their declared app and model visibility.
     /// </summary>
-    internal static void Register(IMcpServerBuilder server, string? appResourceUri = null) =>
-        server.WithTools(SelectTools(appResourceUri).Select(tool => Create(tool, appResourceUri)));
-
-    private static IEnumerable<ToolMethod> SelectTools(string? appResourceUri) =>
-        appResourceUri is null ? AgentTools : AgentTools.Concat(AppOnlyTools);
+    internal static void Register(IMcpServerBuilder server) => server.WithTools(Tools.Select(Create));
 
     private static ToolMethod AppOnly(string methodName) => Describe(methodName, [McpUiToolVisibility.App]);
 
@@ -55,12 +47,12 @@ internal static class IndexToolSurface
         return new(method, name, visibility);
     }
 
-    private static McpServerTool Create(ToolMethod registration, string? appResourceUri)
+    private static McpServerTool Create(ToolMethod registration)
     {
         var tool = McpServerTool.Create(registration.Method,
             context => ActivatorUtilities.CreateInstance<IndexTools>(context.Services!));
-        if (appResourceUri is not null && registration.Visibility is { } visibility)
-            McpApps.SetAppUi(tool, new() { ResourceUri = appResourceUri, Visibility = visibility });
+        if (registration.Visibility is { } visibility)
+            McpApps.SetAppUi(tool, new() { ResourceUri = IndexModule.AppUri, Visibility = visibility });
         return tool;
     }
 

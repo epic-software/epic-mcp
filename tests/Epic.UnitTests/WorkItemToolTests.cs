@@ -56,6 +56,25 @@ public sealed class WorkItemToolTests
     }
 
     [Theory]
+    [InlineData(false, null)]
+    [InlineData(true, "index.read")]
+    [InlineData(true, "index.write")]
+    public async Task Read_WithoutUsableIndexActions_ReturnsDossierInstructionsForConversation(bool indexSelected, string? deniedAction)
+    {
+        var authorization = new Authorization { DeniedAction = deniedAction };
+        var result = await CreateTools(new Source(), authorization, indexSelected).Read(42, CancellationToken.None);
+
+        Assert.NotEqual(true, result.IsError);
+        Assert.Equal(Source.Markdown, result.StructuredContent!.Value.GetProperty("markdown").GetString());
+        Assert.StartsWith("# Dossier:", result.StructuredContent.Value.GetProperty("dossierTemplate").GetString());
+        var instructions = Assert.IsType<TextContentBlock>(Assert.Single(result.Content)).Text;
+        Assert.Contains("Return the dossier in the conversation.", instructions);
+        Assert.DoesNotContain("index_catalog", instructions);
+        Assert.DoesNotContain("index_work_item_dossier_save", instructions);
+        Assert.Equal(new[] { "workspace.read" }, authorization.Actions);
+    }
+
+    [Theory]
     [InlineData(0)]
     [InlineData(-1)]
     public async Task Read_InvalidIdFailsBeforeProviderAccess(int id)
@@ -120,8 +139,13 @@ public sealed class WorkItemToolTests
         Assert.Contains("EPIC_ADO_PAT", Assert.IsType<TextContentBlock>(Assert.Single(result.Content)).Text);
     }
 
-    private static WorkItemTools CreateTools(IWorkItemReportSource source, Authorization authorization) =>
-        new(new WorkItemReports(source), authorization);
+    private static WorkItemTools CreateTools(IWorkItemReportSource source, Authorization authorization, bool indexSelected = true) =>
+        new(new WorkItemReports(source), authorization, new Capabilities(indexSelected));
+
+    private sealed class Capabilities(bool indexSelected) : ICapabilityAvailability
+    {
+        public bool Exists(string action) => indexSelected && action is "index.read" or "index.write";
+    }
 
     private sealed class Source : IWorkItemReportSource
     {
@@ -144,12 +168,13 @@ public sealed class WorkItemToolTests
     private sealed class Authorization : ICapabilityAuthorization
     {
         internal bool Denied { get; init; }
+        internal string? DeniedAction { get; init; }
         internal List<string> Actions { get; } = [];
-        public bool Allows(string action) => !Denied;
+        public bool Allows(string action) => !Denied && action != DeniedAction;
         public void Demand(string action)
         {
             Actions.Add(action);
-            if (Denied) throw new UnauthorizedAccessException();
+            if (!Allows(action)) throw new UnauthorizedAccessException();
         }
     }
 
