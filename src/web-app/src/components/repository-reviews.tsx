@@ -1,7 +1,7 @@
 import { useEffect, useState } from "react"
 import { AlertTriangle, Clock3, Folder, FolderGit2, GitPullRequest, Search, SlidersHorizontal } from "lucide-react"
 
-import { AzureDevOpsLink } from "@/components/azure-devops-link"
+import { ProviderLink } from "@/components/provider-link"
 import { Alert, AlertDescription, AlertTitle } from "@/components/ui/alert"
 import { Badge } from "@/components/ui/badge"
 import { Button } from "@/components/ui/button"
@@ -49,7 +49,7 @@ function PullRequestReviewCard({ pull, onReview, openLink }: {
       </div>
     </CardHeader>
     <CardContent className="flex flex-1 flex-col items-start gap-3 px-0 py-4">
-      <p className="text-sm text-muted-foreground">{pull.isLocal ? "Available locally for review." : "Available in Azure DevOps."}</p>
+      <p className="text-sm text-muted-foreground">{pull.isLocal ? "Available locally for review." : "Available from the provider."}</p>
       {pull.number !== null && <Button size="sm" disabled={pending} onClick={async () => {
         setPending(true)
         setError("")
@@ -60,9 +60,9 @@ function PullRequestReviewCard({ pull, onReview, openLink }: {
     </CardContent>
     <CardFooter className="flex flex-wrap items-center justify-between gap-x-3 gap-y-2 border-t px-0 text-xs [.border-t]:pt-3 text-muted-foreground">
       <p className="flex items-center gap-1.5"><Clock3 aria-hidden="true" className="size-3.5 shrink-0" />Observed <time dateTime={pull.observedAtUtc}>{formatReviewDate(pull.observedAtUtc)}</time> UTC</p>
-      {pull.webUrl && <AzureDevOpsLink url={pull.webUrl} openLink={openLink} variant="link">
-        Open in Azure DevOps<span className="sr-only"> {reference ?? title}</span>
-      </AzureDevOpsLink>}
+      {pull.webUrl && <ProviderLink url={pull.webUrl} openLink={openLink} variant="link">
+        Open pull request<span className="sr-only"> {reference ?? title}</span>
+      </ProviderLink>}
     </CardFooter>
   </Card>
 }
@@ -94,13 +94,13 @@ function RepositoryReviewGroup({ repository, onReview, onRetry, openLink }: {
     </header>
     {repository.loadError ? <Alert variant="destructive">
       <AlertTriangle aria-hidden="true" />
-      <AlertTitle>Azure DevOps pull requests unavailable</AlertTitle>
+      <AlertTitle>Pull requests unavailable</AlertTitle>
       <AlertDescription className="min-w-0 wrap-anywhere">
         <p>{repository.loadError}</p>
         <Button variant="outline" size="sm" className="mt-2" onClick={onRetry}>Try again</Button>
       </AlertDescription>
     </Alert>
-      : repository.pullRequests.length === 0 ? <p className="rounded-xl border border-dashed px-5 py-8 text-sm text-muted-foreground">No active Azure DevOps pull requests.</p>
+      : repository.pullRequests.length === 0 ? <p className="rounded-xl border border-dashed px-5 py-8 text-sm text-muted-foreground">No active pull requests.</p>
       : <div className="grid gap-4 md:grid-cols-2 xl:grid-cols-3">
         {repository.pullRequests.map(pull => <PullRequestReviewCard
           key={pull.number !== null ? `number:${pull.number}` : `external:${pull.externalReference}`} pull={pull} onReview={onReview} openLink={openLink} />)}
@@ -135,7 +135,7 @@ export function RepositoryReviews({ gateway }: { gateway: WorkspaceGateway }) {
   return <section className="mx-auto flex w-full max-w-[1600px] flex-1 flex-col gap-6 px-4 py-8 sm:px-8">
     <header className="space-y-2">
       <h1 className="text-3xl font-semibold tracking-tight">Repositories</h1>
-      <p className="text-sm text-muted-foreground">Active Azure DevOps pull requests across your workspace repositories.</p>
+      <p className="text-sm text-muted-foreground">Active pull requests across your workspace repositories.</p>
     </header>
     <div className="flex flex-col gap-4 border-y py-5 sm:flex-row sm:items-center sm:justify-between">
       <div>

@@ -32,7 +32,7 @@ internal sealed class RepositoryPullRequests(IRepositoryReviewStore store, IChec
             ?? throw new PullRequestAccessException("The repository is not registered in this workspace.");
         var origin = await origins.ReadAsync(checkout.CheckoutPath, cancellationToken);
         var pull = await source.ReadAsync(origin, number, cancellationToken);
-        if (pull.Number != number) throw new PullRequestAccessException("Azure DevOps returned a different pull request.");
+        if (pull.Number != number) throw new PullRequestAccessException("The provider returned a different pull request.");
         await store.RetainAsync(repositoryId, pull, cancellationToken);
         return Summary(pull, true);
     }
@@ -46,7 +46,7 @@ internal sealed class RepositoryPullRequests(IRepositoryReviewStore store, IChec
             throw new PullRequestAccessException("Choose Review on the repository page before opening this pull request.");
         var origin = await origins.ReadAsync(checkout.CheckoutPath, cancellationToken);
         var (pull, evidence) = await source.ReadDetailAsync(origin, number, cancellationToken);
-        if (pull.Number != number) throw new PullRequestAccessException("Azure DevOps returned a different pull request.");
+        if (pull.Number != number) throw new PullRequestAccessException("The provider returned a different pull request.");
         var details = new PullRequestReviewDetails(Summary(pull, true), evidence.CreatedBy, evidence.SourceBranch,
             evidence.TargetBranch, evidence.Description, evidence.MergeStatus, evidence.Commits, evidence.Changes,
             evidence.Reviewers, evidence.Policies, evidence.ActiveThreads, evidence.ResolvedThreads, evidence.RequiredApprovals);

@@ -10,13 +10,15 @@ namespace Epic.Ado.Connector.Work;
 /// <summary>
 /// Collects ADO evidence and renders the same Markdown as the connector's file reports.
 /// </summary>
-public sealed class AdoWorkItemReportSource(Func<string?> readToken) : IWorkItemReportSource
+public sealed class AdoWorkItemReportSource(Func<CancellationToken, Uri?> readConfiguredOrganization, Func<string?> readToken) : IWorkItemReportSource
 {
     /// <inheritdoc />
-    public async Task<WorkItemReport> ReadAsync(Uri organization, int workItemId, CancellationToken cancellationToken)
+    public async Task<WorkItemReport> ReadAsync(int workItemId, CancellationToken cancellationToken)
     {
         ArgumentOutOfRangeException.ThrowIfLessThan(workItemId, 1);
         cancellationToken.ThrowIfCancellationRequested();
+        var organization = readConfiguredOrganization(cancellationToken)
+            ?? throw new WorkItemReportAccessException("Choose an Azure DevOps organization in Settings before reading work items.");
         var token = readToken();
         if (string.IsNullOrWhiteSpace(token))
             throw new WorkItemReportAccessException("Set EPIC_ADO_PAT on the Epic host with Azure DevOps work item read access.");

@@ -34,7 +34,8 @@ public sealed class LayeringTests
             foreach (var dependency in new[]
             {
                 "Epic.Ado.Connector", "Epic.Infra.Sql", "Microsoft.TeamFoundation", "Microsoft.VisualStudio.Services",
-                "Microsoft.EntityFrameworkCore", "Microsoft.Data.Sqlite", "ModelContextProtocol", "Directory.", "File."
+                "Microsoft.EntityFrameworkCore", "Microsoft.Data.Sqlite", "ModelContextProtocol", "Directory.", "File.",
+                "AzureDevOps", "Azure DevOps"
             })
                 Assert.DoesNotContain(dependency, source, StringComparison.Ordinal);
         }

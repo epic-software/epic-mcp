@@ -4,9 +4,9 @@ using Epic.Ports;
 namespace Epic.Labs.Workspace;
 
 /// <summary>
-/// Scopes work item reads to the organization selected in Workspace settings.
+/// Keeps source validation ahead of provider access.
 /// </summary>
-internal sealed class WorkItemReports(ISettingsStore settings, IWorkItemReportSource source)
+internal sealed class WorkItemReports(IWorkItemReportSource source)
 {
     /// <summary>
     /// Collects complete source evidence without writing a local dossier.
@@ -15,8 +15,6 @@ internal sealed class WorkItemReports(ISettingsStore settings, IWorkItemReportSo
     {
         ArgumentOutOfRangeException.ThrowIfLessThan(workItemId, 1);
         cancellationToken.ThrowIfCancellationRequested();
-        var organization = settings.Read(cancellationToken).AzureDevOpsOrganizationUrl
-            ?? throw new WorkItemReportAccessException("Choose an Azure DevOps organization in Settings before reading work items.");
-        return source.ReadAsync(organization, workItemId, cancellationToken);
+        return source.ReadAsync(workItemId, cancellationToken);
     }
 }

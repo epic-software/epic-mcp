@@ -55,19 +55,20 @@ public sealed class FindingsPersistenceTests
         var observation = new Epic.Domain.Reviews.PullRequest.PullRequest(target, null, "change/A-21", source,
             "refs/heads/topic", "refs/heads/main", "Changes", "open", true, null, null, null,
             new Uri("https://example.test/review/change-A-21"), Later);
-        var registered = await service.RegisterAsync(Request with { PullRequest = observation }, Token);
+        var request = Request with { PullRequest = PullRequestPayload.FromDomain(observation) };
+        var registered = await service.RegisterAsync(request, Token);
 
         var loaded = (await service.GetAsync(registered.Id, Token))!.Detail!.PullRequest!;
         Assert.Equal("external:change/A-21", loaded.Reference);
-        Assert.Equal(target, loaded.TargetRepository);
-        Assert.Equal(source, loaded.SourceRepository);
+        Assert.Equal(new PullRequestRepositoryPayload("github", "organization", "native-target"), loaded.TargetRepository);
+        Assert.Equal(new PullRequestRepositoryPayload("github", "fork-owner", "native-source"), loaded.SourceRepository);
         Assert.Equal("refs/heads/main", loaded.TargetRefName);
         Assert.Equal("open", loaded.Status);
         Assert.True(loaded.IsDraft);
         Assert.Null(loaded.CreatedBy);
         Assert.Equal(Later.ToUniversalTime(), loaded.ObservedAtUtc);
         Assert.Equal(observation.WebUrl, loaded.WebUrl);
-        Assert.Equal(registered.Id, (await service.RegisterAsync(Request with { PullRequest = observation }, Token)).Id);
+        Assert.Equal(registered.Id, (await service.RegisterAsync(request, Token)).Id);
         await Assert.ThrowsAsync<ArgumentException>(() => service.RegisterAsync(Request, Token).AsTask());
     }
 
@@ -78,12 +79,13 @@ public sealed class FindingsPersistenceTests
         var service = new FindingService(await OpenAsync(directory));
         var target = new RepositoryIdentity("github", "organization", "native-target");
         var fork = new RepositoryIdentity("github", "fork-owner", "native-source");
+        var forkPayload = new PullRequestRepositoryPayload("github", "fork-owner", "native-source");
 
         var first = await Register("first", Observe(Later, "Initial", null));
         await Register("equal", Observe(Later, "Same time", fork));
         var enriched = (await service.GetAsync(first.Id, Token))!.Detail!.PullRequest!;
         Assert.Equal("Initial", enriched.Title);
-        Assert.Equal(fork, enriched.SourceRepository);
+        Assert.Equal(forkPayload, enriched.SourceRepository);
 
         var newer = Later.AddHours(1);
         var latest = await Register("newer", Observe(newer, "Latest", fork));
@@ -92,13 +94,13 @@ public sealed class FindingsPersistenceTests
         var retained = (await service.GetAsync(first.Id, Token))!.Detail!.PullRequest!;
         Assert.Equal("Latest", retained.Title);
         Assert.Equal(newer.ToUniversalTime(), retained.ObservedAtUtc);
-        Assert.Equal(fork, retained.SourceRepository);
+        Assert.Equal(forkPayload, retained.SourceRepository);
         Assert.Equal("Latest", (await service.GetAsync(latest.Id, Token))!.Detail!.PullRequest!.Title);
         await using var db = Context(directory);
         Assert.Equal(1, await db.Set<PullRequest>().CountAsync(Token));
 
         ValueTask<Epic.Labs.Findings.Finding> Register(string operation, PullRequest observation) =>
-            service.RegisterAsync(Request with { OperationKey = operation, PullRequest = observation }, Token);
+            service.RegisterAsync(Request with { OperationKey = operation, PullRequest = PullRequestPayload.FromDomain(observation) }, Token);
 
         PullRequest Observe(DateTimeOffset time, string title, RepositoryIdentity? source) =>
             new(target, 21, null, source, "refs/heads/topic", null, title, "open", false, null, null, null, null, time);

@@ -35,7 +35,7 @@ $packages = @(
   @{ Id = 'prompt-assistance'; Project = 'Epic.PromptAssistance' }
 )
 if (-not $FixtureModules) {
-  $packages += @{ Id = 'workspace'; Project = 'Epic.Labs.Workspace' }, @{ Id = 'index'; Project = 'Epic.Labs.Index' }
+  $packages += @{ Id = 'workspace'; Project = 'Epic.Workspace.Package' }, @{ Id = 'index'; Project = 'Epic.Labs.Index' }
 }
 foreach ($package in $packages) {
   $moduleDirectory = Join-Path $destination ('modules/' + $package.Id)

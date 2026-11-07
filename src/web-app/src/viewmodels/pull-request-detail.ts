@@ -25,7 +25,7 @@ export function pullRequestReviewState(detail: PullRequestReviewDetails) {
   const remaining = Math.max(0, required - approved)
   const blocked = conflicts || rejected || remaining > 0 || pending.length > 0 || passed < checks.length
   let title = "Review in progress"
-  let message = "Azure DevOps is evaluating this pull request."
+  let message = "The provider is evaluating this pull request."
   let tone: "warning" | "success" | "neutral" = "neutral"
   if (detail.summary.status === "Completed" || detail.summary.status === "Abandoned") {
     title = detail.summary.status === "Completed" ? "Pull request completed" : "Pull request abandoned"
@@ -44,7 +44,7 @@ export function pullRequestReviewState(detail: PullRequestReviewDetails) {
   } else if (detail.mergeStatus === "Succeeded") {
     tone = "success"
     title = "Review requirements satisfied"
-    message = "The observed approvals and required checks are satisfied. Open Azure DevOps for the current merge decision."
+    message = "The observed approvals and required checks are satisfied. Open the pull request for the current merge decision."
   }
   return { approved, required: detail.requiredApprovals, pending, checks, passed, conflicts, title, message, tone }
 }

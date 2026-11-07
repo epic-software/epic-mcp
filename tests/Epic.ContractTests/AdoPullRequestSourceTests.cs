@@ -1,6 +1,10 @@
 using Epic.Ado.Connector.PullRequests;
+using Epic.Contracts;
+using Epic.Domain.Reviews.PullRequest;
 using Epic.Labs.Workspace.Persistence;
 using Epic.Ports;
+using Epic.Workspace.Package;
+using Microsoft.Extensions.DependencyInjection;
 using Xunit;
 
 namespace Epic.ContractTests;
@@ -48,6 +52,58 @@ public sealed class AdoPullRequestSourceTests
         Assert.Contains("organization differs from Settings", error.Message);
     }
 
+    [Fact]
+    public async Task WorkspacePackage_RoutesTheCheckoutToAnAdditionalProvider()
+    {
+        var registrations = new ServiceCollection();
+        var provider = new AlternateProvider();
+        registrations.AddSingleton<IRepositoryPullRequestProvider>(provider);
+        new WorkspacePackage().ConfigureServices(registrations);
+        using var services = registrations.BuildServiceProvider();
+        var source = services.GetRequiredService<IRepositoryPullRequestSource>();
+        var origin = AlternateProvider.Origin;
+
+        Assert.Same(provider.Pull, Assert.Single(await source.ListAsync(origin, CancellationToken.None)));
+        Assert.Same(provider.Pull, await source.ReadAsync(origin, 42, CancellationToken.None));
+        var detail = await source.ReadDetailAsync(origin, 42, CancellationToken.None);
+        Assert.Same(provider.Pull, detail.Observation);
+        Assert.Equal("https://code.example.test/diff", Assert.Single(detail.Evidence.Changes).WebUrl);
+    }
+
+    [Theory]
+    [InlineData(0, "No pull request provider")]
+    [InlineData(2, "More than one pull request provider")]
+    public async Task WorkspacePackage_RejectsOriginsWithoutOneProvider(int matches, string message)
+    {
+        var registrations = new ServiceCollection();
+        for (var i = 0; i < matches; i++) registrations.AddSingleton<IRepositoryPullRequestProvider>(new AlternateProvider());
+        new WorkspacePackage().ConfigureServices(registrations);
+        using var services = registrations.BuildServiceProvider();
+        var source = services.GetRequiredService<IRepositoryPullRequestSource>();
+
+        var error = await Assert.ThrowsAsync<PullRequestAccessException>(async () =>
+            await source.ListAsync(AlternateProvider.Origin, CancellationToken.None));
+        Assert.Contains(message, error.Message);
+    }
+
     private static string? UnexpectedCredentials() =>
         throw new InvalidOperationException("An untrusted origin must not read provider credentials.");
+
+    private sealed class AlternateProvider : IRepositoryPullRequestProvider
+    {
+        internal const string Origin = "https://code.example.test/team/repo";
+        internal PullRequest Pull { get; } = new(new("alternate", "team", "repo"), 42, null, null,
+            "topic", "main", "Change", "Active", false, "Author", null, null, new Uri(Origin), DateTimeOffset.UnixEpoch);
+
+        public bool Supports(string origin) => origin == Origin;
+
+        public Task<IReadOnlyList<PullRequest>> ListAsync(string origin, CancellationToken cancellationToken) =>
+            Task.FromResult<IReadOnlyList<PullRequest>>([Pull]);
+
+        public Task<PullRequest> ReadAsync(string origin, int number, CancellationToken cancellationToken) => Task.FromResult(Pull);
+
+        public Task<(PullRequest Observation, PullRequestEvidence Evidence)> ReadDetailAsync(string origin, int number, CancellationToken cancellationToken) =>
+            Task.FromResult((Pull, new PullRequestEvidence("Author", "topic", "main", null, "Succeeded", [],
+                [new("file.cs", "Edit", 1, 0, 0, "https://code.example.test/diff")], [], [], 0, 0, null)));
+    }
 }

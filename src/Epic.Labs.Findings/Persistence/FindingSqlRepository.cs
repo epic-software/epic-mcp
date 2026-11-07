@@ -87,7 +87,7 @@ internal sealed class FindingSqlRepository(IDbContextFactory<EpicDbContext> fact
                 validated.UpdatedAt, Detail(validated.InitialContentRevision), Detail(validated.CurrentContentRevision),
                 validated.Notes.Select(note => new NoteDetail(note.Id.Value, note.Body, note.CreatedAt, note.UpdatedAt,
                     note.Placement is { } placement ? CodeLocationPayload.FromDomain(placement) : null)).ToArray(),
-                pull)
+                pull is null ? null : PullRequestPayload.FromDomain(pull))
         };
     }, cancellationToken);
 

@@ -1,6 +1,5 @@
 using Epic.Ado.Connector.Work;
 using Epic.Contracts;
-using Epic.Domain;
 using Epic.Labs.Workspace;
 using Epic.Mcp;
 using Epic.Ports;
@@ -103,11 +102,10 @@ public sealed class WorkItemToolTests
     [Fact]
     public async Task Read_MissingOrganizationReportsSettingsBeforeCredentialOrNetworkAccess()
     {
-        var source = new Source();
-        var result = await CreateTools(source, new Authorization(), new SettingsStore()).Read(42, CancellationToken.None);
+        var source = new AdoWorkItemReportSource(_ => null, () => throw new InvalidOperationException("Credentials were requested."));
+        var result = await CreateTools(source, new Authorization()).Read(42, CancellationToken.None);
         Assert.True(result.IsError);
         Assert.Contains("organization in Settings", Assert.IsType<TextContentBlock>(Assert.Single(result.Content)).Text);
-        Assert.Equal(0, source.Reads);
     }
 
     [Theory]
@@ -116,14 +114,14 @@ public sealed class WorkItemToolTests
     [InlineData(" ")]
     public async Task Read_MissingCredentialsReportsHostConfigurationWithoutNetworkAccess(string? token)
     {
-        var source = new AdoWorkItemReportSource(() => token);
+        var source = new AdoWorkItemReportSource(_ => Organization, () => token);
         var result = await CreateTools(source, new Authorization()).Read(42, CancellationToken.None);
         Assert.True(result.IsError);
         Assert.Contains("EPIC_ADO_PAT", Assert.IsType<TextContentBlock>(Assert.Single(result.Content)).Text);
     }
 
-    private static WorkItemTools CreateTools(IWorkItemReportSource source, Authorization authorization, SettingsStore? settings = null) =>
-        new(new WorkItemReports(settings ?? new SettingsStore { Settings = new Settings(Organization) }, source), authorization);
+    private static WorkItemTools CreateTools(IWorkItemReportSource source, Authorization authorization) =>
+        new(new WorkItemReports(source), authorization);
 
     private sealed class Source : IWorkItemReportSource
     {
@@ -133,10 +131,9 @@ public sealed class WorkItemToolTests
         internal Exception? Failure { get; init; }
         internal int Reads { get; private set; }
 
-        public Task<WorkItemReport> ReadAsync(Uri organization, int workItemId, CancellationToken cancellationToken)
+        public Task<WorkItemReport> ReadAsync(int workItemId, CancellationToken cancellationToken)
         {
             Reads++;
-            Assert.Equal(Organization, organization);
             Assert.Equal(42, workItemId);
             Assert.Equal(Signal, cancellationToken);
             if (Failure is not null) throw Failure;
@@ -156,10 +153,4 @@ public sealed class WorkItemToolTests
         }
     }
 
-    private sealed class SettingsStore : ISettingsStore
-    {
-        internal Settings Settings { get; init; } = new();
-        public Settings Read(CancellationToken cancellationToken) => Settings;
-        public void Save(Settings settings, CancellationToken cancellationToken) => throw new NotSupportedException();
-    }
 }
