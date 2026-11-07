@@ -30,7 +30,7 @@ internal sealed class WorkspaceReviewCatalog(IDbContextFactory<EpicDbContext> fa
             .Where(x => x.Decision != null && x.Decision.FindingId != null)
             .Join(db.Set<FlagDisplayNumber>(), x => x.Id, number => number.FlagId, (flag, number) => new { Flag = flag, number.Number })
             .ToListAsync(cancellationToken)).ToDictionary(x => x.Flag.Decision!.FindingId!);
-        var pulls = await db.Set<PullRequest>().ToDictionaryAsync(x => EF.Property<string>(x, "PullRequestId"), cancellationToken);
+        var pulls = await ReadPullRequestsAsync(db, cancellationToken);
         var rows = await FindingSqlRepository.WithDetails(db).OrderByDescending(x => x.CreatedAt).ThenBy(x => x.Id)
             .Join(db.Set<FindingDisplayNumber>(), x => x.Id, number => number.FindingId, (finding, number) => new { Finding = finding, number.Number })
             .ToListAsync(cancellationToken);
@@ -53,7 +53,7 @@ internal sealed class WorkspaceReviewCatalog(IDbContextFactory<EpicDbContext> fa
     public async ValueTask<WorkspaceFlag[]> ReadFlagsAsync(CancellationToken cancellationToken)
     {
         await using var db = await factory.CreateDbContextAsync(cancellationToken);
-        var pulls = await db.Set<PullRequest>().ToDictionaryAsync(x => EF.Property<string>(x, "PullRequestId"), cancellationToken);
+        var pulls = await ReadPullRequestsAsync(db, cancellationToken);
         var rows = await db.Set<Flag>().Include(x => x.DraftContentRevision).Include(x => x.Decision)
             .OrderByDescending(x => x.RaisedAt).ThenBy(x => x.Id)
             .Join(db.Set<FlagDisplayNumber>(), x => x.Id, number => number.FlagId, (flag, number) => new { Flag = flag, number.Number })
@@ -68,6 +68,11 @@ internal sealed class WorkspaceReviewCatalog(IDbContextFactory<EpicDbContext> fa
                 flag.Decision?.FindingId?.Value, Revision(flag.DraftContentRevision) with { ReporterName = flag.RaisedBy });
         }).ToArray();
     }
+
+    private static Task<Dictionary<string, PullRequest>> ReadPullRequestsAsync(EpicDbContext db, CancellationToken cancellationToken) =>
+        db.Set<PullRequest>()
+            .Select(pull => new { Id = EF.Property<string>(pull, PullRequestConfiguration.PullRequestId), Pull = pull })
+            .ToDictionaryAsync(row => row.Id, row => row.Pull, cancellationToken);
 
     private static WorkspaceFindingRevision Revision(ConcernContentRevision revision)
     {

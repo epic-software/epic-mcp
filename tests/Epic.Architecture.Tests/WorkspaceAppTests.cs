@@ -1,5 +1,6 @@
 using System.Text.Json;
 using System.Text.RegularExpressions;
+using ModelContextProtocol;
 using ModelContextProtocol.Protocol;
 using Xunit;
 
@@ -33,6 +34,13 @@ public sealed class WorkspaceAppTests
         Assert.Contains("create_workspace", server.Client.ServerInstructions!);
         Assert.Contains("open_work_item", server.Client.ServerInstructions!);
         Assert.DoesNotContain(tools, tool => tool.Name == "workspace_work_item_read");
+        foreach (var reviewTool in new[] { "workspace_findings_list", "workspace_flag_decide" })
+        {
+            Assert.DoesNotContain(tools, tool => tool.Name == reviewTool);
+            var error = await Assert.ThrowsAsync<McpProtocolException>(() => server.Client.CallToolAsync(reviewTool).AsTask());
+            Assert.Equal(McpErrorCode.InvalidParams, error.ErrorCode);
+            Assert.Contains($"Unknown tool: '{reviewTool}'", error.Message, StringComparison.Ordinal);
+        }
         var workItem = Assert.Single(tools, tool => tool.Name == "open_work_item");
         Assert.Null(workItem.ProtocolTool.Meta?["ui"]);
         foreach (var tool in tools.Where(tool => tool.Name is not ("workspace_open" or "create_workspace" or "open_work_item")))
@@ -43,6 +51,9 @@ public sealed class WorkspaceAppTests
             Assert.IsType<TextContentBlock>(Assert.Single(launch.Content)).Text);
         Assert.Equal("setup", launch.StructuredContent!.Value.GetProperty("mode").GetString());
         Assert.True(launch.StructuredContent.Value.GetProperty("firstWorkspace").GetBoolean());
+        Assert.False(launch.StructuredContent.Value.GetProperty("findingsAvailable").GetBoolean());
+        var draft = await server.Client.CallToolAsync("create_workspace");
+        Assert.False(draft.StructuredContent!.Value.GetProperty("findingsAvailable").GetBoolean());
 
         var resource = Assert.Single(await server.Client.ListResourcesAsync(), item => item.Uri == Uri);
         Assert.Equal(Uri, resource.Uri);
@@ -148,6 +159,7 @@ public sealed class WorkspaceAppTests
         {
             var open = await Call(server, "open");
             Assert.Equal("workspace", open.GetProperty("mode").GetString());
+            Assert.True(open.GetProperty("findingsAvailable").GetBoolean());
             Assert.Equal(31, open.GetProperty("conceptCount").GetInt32());
             var identity = open.GetProperty("workspace");
             Assert.Equal("Epic Development", identity.GetProperty("name").GetString());
@@ -252,16 +264,43 @@ public sealed class WorkspaceAppTests
         }
     }
 
-    [Fact, Trait("Requirement", "flag-decision-provenance")]
-    public async Task FlagAcceptance_CommitsOneFindingAndReturnsItOnConcurrentReplay()
+    [Theory, InlineData(false), InlineData(true)]
+    [Trait("Requirement", "flag-decision-provenance"), Trait("Requirement", "finding-pull-request-link")]
+    public async Task FlagAcceptance_CommitsOneFindingAndReturnsItOnConcurrentReplay(bool withPullRequest)
     {
         var path = Path.Combine(ServerProcess.Repository, "artifacts", "tests", Guid.NewGuid() + ".db");
         var environment = new Dictionary<string, string?> { ["EPIC_DATABASE"] = path };
         await using var first = await ServerProcess.StartAsync("findings,workspace", extra: environment, capabilities: Apps);
         await using var second = await ServerProcess.StartAsync("findings,workspace", extra: environment, capabilities: Apps);
+        var tools = await first.Client.ListToolsAsync();
+        foreach (var reviewTool in new[] { "workspace_findings_list", "workspace_flag_decide" })
+        {
+            var tool = Assert.Single(tools, tool => tool.Name == reviewTool);
+            var ui = tool.ProtocolTool.Meta!["ui"]!;
+            Assert.Equal(Uri, ui["resourceUri"]!.GetValue<string>());
+            Assert.Equal("app", Assert.Single(ui["visibility"]!.AsArray())!.GetValue<string>());
+            var arguments = tool.ProtocolTool.InputSchema.TryGetProperty("properties", out var properties)
+                ? properties.EnumerateObject().Select(property => property.Name).Order(StringComparer.Ordinal).ToArray() : [];
+            Assert.Equal(reviewTool == "workspace_flag_decide" ? new[] { "accept", "id" } : [], arguments);
+        }
+        Assert.True((await Call(first, "open")).GetProperty("findingsAvailable").GetBoolean());
+        var draft = await first.Client.CallToolAsync("create_workspace");
+        Assert.True(draft.StructuredContent!.Value.GetProperty("findingsAvailable").GetBoolean());
         var registration = JsonSerializer.SerializeToElement(CompositionCases.ValidArguments("findings_register")["request"]!)
             .EnumerateObject().ToDictionary(property => property.Name, property => (object?)property.Value);
         registration["repositoryId"] = Guid.NewGuid();
+        const long pullRequestNumber = 42;
+        const string pullRequestUrl = "https://example.test/pull/42";
+        const string sourceBranch = "refs/heads/review";
+        if (withPullRequest)
+            registration["pullRequest"] = new
+            {
+                targetRepository = new { provider = "ado", organization = "https://dev.azure.com/example", nativeRepositoryId = "repo" },
+                number = pullRequestNumber,
+                webUrl = pullRequestUrl,
+                sourceRefName = sourceBranch,
+                observedAtUtc = DateTimeOffset.UtcNow
+            };
         await first.ActionJsonAsync("findings.register", registration);
         await using var db = new Microsoft.Data.Sqlite.SqliteConnection(new Microsoft.Data.Sqlite.SqliteConnectionStringBuilder
         {
@@ -271,8 +310,8 @@ public sealed class WorkspaceAppTests
         await using var command = db.CreateCommand();
         command.CommandText = """
             INSERT INTO Flags (FlagId, RepositoryId, OwnerReference, RevisionId, RaisedBy, RaisedUtcTicks,
-                RaisedOffsetMinutes, State)
-            SELECT 'reviewed-flag', RepositoryId, OwnerReference, InitialRevisionId, 'raiser', CreatedUtcTicks - 10000000, 0, 'Raised'
+                RaisedOffsetMinutes, State, PullRequestId)
+            SELECT 'reviewed-flag', RepositoryId, OwnerReference, InitialRevisionId, 'raiser', CreatedUtcTicks - 10000000, 0, 'Raised', PullRequestId
             FROM Findings;
             INSERT INTO FlagDisplayNumbers (FlagId) VALUES ('reviewed-flag');
             """;
@@ -298,6 +337,14 @@ public sealed class WorkspaceAppTests
         var flag = Assert.Single(overview.GetProperty("flags").EnumerateArray());
         Assert.Equal(findingId, flag.GetProperty("findingId").GetString());
         Assert.Equal("Accepted", flag.GetProperty("status").GetString());
+        var findings = overview.GetProperty("findings").EnumerateArray().ToArray();
+        Assert.Equal(2, findings.Length);
+        Assert.All(findings.Append(flag), item =>
+        {
+            Assert.Equal(withPullRequest ? pullRequestNumber : (long?)null, item.GetProperty("pullRequestNumber").Deserialize<long?>());
+            Assert.Equal(withPullRequest ? pullRequestUrl : null, item.GetProperty("pullRequestUrl").GetString());
+            Assert.Equal(withPullRequest ? sourceBranch : null, item.GetProperty("branch").GetString());
+        });
 
         command.CommandText = "UPDATE FlagDecisions SET FindingInitialRevisionId = 'wrong-revision'";
         await Assert.ThrowsAsync<Microsoft.Data.Sqlite.SqliteException>(() => command.ExecuteNonQueryAsync());

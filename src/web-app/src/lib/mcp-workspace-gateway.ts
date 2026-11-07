@@ -1,7 +1,10 @@
 import type { App } from "@modelcontextprotocol/ext-apps"
 import type { PersistedFinding, PersistedFlag, WorkspaceGateway, WorkspaceIdentity, WorkspaceReviewRepository } from "./workspace-gateway.ts"
 
-export type WorkspaceEntry = ({ mode: "workspace" } | { mode: "setup"; firstWorkspace: boolean; draftId: string }) & { workspace?: WorkspaceIdentity }
+export type WorkspaceEntry = ({ mode: "workspace" } | { mode: "setup"; firstWorkspace: boolean; draftId: string }) & {
+  workspace?: WorkspaceIdentity
+  findingsAvailable: boolean
+}
 
 export interface RepositoryFolderListing {
   path: string

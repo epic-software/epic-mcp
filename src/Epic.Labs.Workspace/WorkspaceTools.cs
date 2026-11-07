@@ -3,6 +3,7 @@ using Epic.Mcp;
 using Epic.Labs.Workspace.Definitions;
 using System.ComponentModel;
 using System.Text.Json;
+using Microsoft.Extensions.DependencyInjection;
 using ModelContextProtocol.Extensions.Apps;
 using ModelContextProtocol.Protocol;
 using ModelContextProtocol.Server;
@@ -12,7 +13,7 @@ namespace Epic.Labs.Workspace;
 /// <summary>Projects the Workspace application operations onto explicit MCP contracts.</summary>
 [McpServerToolType]
 internal sealed class WorkspaceTools(DefinitionService service, WorkspaceRegistration registration, SettingsService settings,
-    RepositoryPullRequests pullRequests, ICapabilityAuthorization authorization)
+    RepositoryPullRequests pullRequests, ICapabilityAuthorization authorization, IServiceProviderIsService services)
 {
     /// <summary>Uses a stable URI so hosts can associate this View with its tools.</summary>
     internal const string Uri = "ui://epic/workspace/app.html";
@@ -30,8 +31,6 @@ internal sealed class WorkspaceTools(DefinitionService service, WorkspaceRegistr
         "workspace_review_catalog",
         "workspace_pull_request_review",
         "workspace_pull_request_detail",
-        "workspace_findings_list",
-        "workspace_flag_decide",
         "workspace_context_create",
         "workspace_context_update",
         "workspace_concept_create",
@@ -50,10 +49,10 @@ internal sealed class WorkspaceTools(DefinitionService service, WorkspaceRegistr
     public CallToolResult Open(CancellationToken cancellationToken) => Run("workspace.read", () =>
     {
         var entry = registration.Entry();
-        if (entry.FirstWorkspace) return Result(entry, "Open the Epic view to create your first workspace.");
+        if (entry.FirstWorkspace) return EntryResult(entry, "Open the Epic view to create your first workspace.");
 
         var model = service.Read(cancellationToken);
-        var counts = new { entry.Mode, entry.Workspace, contextCount = model.BoundedContexts.Length, conceptCount = model.Concepts.Length, relationshipCount = model.Relationships.Length };
+        var counts = new { entry.Mode, entry.Workspace, FindingsAvailable, contextCount = model.BoundedContexts.Length, conceptCount = model.Concepts.Length, relationshipCount = model.Relationships.Length };
         return Result(counts, $"Epic Workspace: {counts.contextCount} bounded contexts, {counts.conceptCount} concepts and {counts.relationshipCount} relationships.");
     });
 
@@ -63,7 +62,7 @@ internal sealed class WorkspaceTools(DefinitionService service, WorkspaceRegistr
     [McpAppUi(ResourceUri = Uri, Visibility = [McpUiToolVisibility.Model, McpUiToolVisibility.App])]
     [McpMeta("openai/ui", JsonValue = """{"entrypoints":[{"type":"thread"}]}""")]
     public CallToolResult CreateWorkspace() => Run("workspace.write", () =>
-        Result(registration.Entry(create: true), "Name the workspace and choose its repository folders in the Epic view."));
+        EntryResult(registration.Entry(create: true), "Name the workspace and choose its repository folders in the Epic view."));
 
     /// <summary>Provides folder navigation for the user's checkout selection.</summary>
     [McpServerTool(Name = "workspace_browse_folders", ReadOnly = true, Destructive = false)]
@@ -140,37 +139,6 @@ internal sealed class WorkspaceTools(DefinitionService service, WorkspaceRegistr
         authorization.Demand("workspace.read");
         try { return Result(await pullRequests.DetailAsync(repositoryId, number, cancellationToken)); }
         catch (PullRequestAccessException error) { return Error(error.Message); }
-    }
-
-    /// <summary>Lists persisted Findings in the review overview.</summary>
-    [McpServerTool(Name = "workspace_findings_list", ReadOnly = true, Destructive = false)]
-    [Description("Lists persisted Findings and their optional pull request numbers.")]
-    [McpAppUi(ResourceUri = Uri, Visibility = [McpUiToolVisibility.App])]
-    public async Task<CallToolResult> ListFindings(IEnumerable<IWorkspaceReviewCatalog> catalogs,
-        CancellationToken cancellationToken)
-    {
-        authorization.Demand("workspace.read");
-        authorization.Demand("findings.query");
-        var catalog = catalogs.SingleOrDefault();
-        return Result(new
-        {
-            findings = catalog is null ? [] : await catalog.ReadFindingsAsync(cancellationToken),
-            flags = catalog is null ? [] : await catalog.ReadFlagsAsync(cancellationToken)
-        });
-    }
-
-    /// <summary>Applies the decision selected by the Workspace user.</summary>
-    [McpServerTool(Name = "workspace_flag_decide", ReadOnly = false, Destructive = false)]
-    [Description("Accepts or dismisses one raised Flag in the local review.")]
-    [McpAppUi(ResourceUri = Uri, Visibility = [McpUiToolVisibility.App])]
-    public async Task<CallToolResult> DecideFlag(string id, bool accept, IEnumerable<IWorkspaceFlagReview> reviews,
-        CancellationToken cancellationToken)
-    {
-        authorization.Demand("workspace.write");
-        authorization.Demand("findings.register");
-        var review = reviews.SingleOrDefault() ?? throw new InvalidOperationException("The Findings module is unavailable.");
-        var findingId = await review.DecideAsync(id, accept, Environment.UserName, DateTimeOffset.UtcNow, cancellationToken);
-        return Result(new { saved = true, findingId });
     }
 
     /// <summary>Creates a bounded context.</summary>
@@ -290,6 +258,11 @@ internal sealed class WorkspaceTools(DefinitionService service, WorkspaceRegistr
     }
 
     private static CallToolResult Error(string message) => new() { IsError = true, Content = [new TextContentBlock { Text = message }] };
+
+    private bool FindingsAvailable => services.IsService(typeof(IWorkspaceReviewCatalog)) && services.IsService(typeof(IWorkspaceFlagReview));
+
+    private CallToolResult EntryResult(WorkspaceEntry entry, string summary) =>
+        Result(new { entry.Mode, entry.FirstWorkspace, entry.DraftId, entry.Workspace, FindingsAvailable }, summary);
 
     private static CallToolResult Result<T>(T value, string? summary = null) => new()
     {

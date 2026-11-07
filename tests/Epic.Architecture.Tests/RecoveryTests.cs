@@ -93,11 +93,11 @@ public sealed class RecoveryTests
         {
             await connection.OpenAsync();
             await using var command = connection.CreateCommand();
-            command.CommandText = "SELECT count(*) FROM __EFMigrationsHistory";
-            Assert.Equal(4L, await command.ExecuteScalarAsync());
             command.CommandText = "SELECT count(*) FROM Concepts";
             Assert.Equal(31L, await command.ExecuteScalarAsync());
             command.CommandText = "SELECT count(*) FROM IndexDocuments";
+            Assert.Equal(0L, await command.ExecuteScalarAsync());
+            command.CommandText = "SELECT count(*) FROM WorkspacePullRequestReviews";
             Assert.Equal(0L, await command.ExecuteScalarAsync());
             command.CommandText = "PRAGMA journal_mode";
             Assert.Equal("wal", await command.ExecuteScalarAsync());

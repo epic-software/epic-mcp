@@ -6,7 +6,7 @@ using Microsoft.EntityFrameworkCore;
 
 namespace Epic.Labs.Workspace.Persistence;
 
-/// <summary>Persists only requests admitted by an explicit review operation.</summary>
+/// <summary>Uses an explicit review record to distinguish user intent from shared observations.</summary>
 internal sealed class RepositoryReviewStore(string databasePath) : IRepositoryReviewStore
 {
     /// <inheritdoc/>
@@ -22,9 +22,11 @@ internal sealed class RepositoryReviewStore(string databasePath) : IRepositoryRe
             select new { workspace.Name, checkout.CheckoutName, checkout.CheckoutPath, checkout.RepositoryId, repository.ShortName })
             .ToListAsync(cancellationToken);
         var ids = checkouts.Select(x => x.RepositoryId).ToArray();
-        var local = await db.Set<PullRequest>().AsNoTracking()
-            .Where(x => ids.Contains(EF.Property<string>(x, "RepositoryId")) && x.Number != null)
-            .Select(x => new { RepositoryId = EF.Property<string>(x, "RepositoryId"), Number = x.Number!.Value }).ToListAsync(cancellationToken);
+        var local = await (from review in db.Set<WorkspacePullRequestReviewRow>()
+            join pull in db.Set<PullRequest>() on review.PullRequestId equals EF.Property<string>(pull, PullRequestConfiguration.PullRequestId)
+            let repositoryId = EF.Property<string>(pull, PullRequestConfiguration.RepositoryId)
+            where ids.Contains(repositoryId) && pull.Number != null
+            select new { RepositoryId = repositoryId, Number = pull.Number!.Value }).ToListAsync(cancellationToken);
         var numbers = local.ToLookup(x => x.RepositoryId, x => x.Number);
         return checkouts.Select(x => new RepositoryReviewCheckout(x.Name, x.CheckoutName, x.ShortName, x.CheckoutPath,
             x.RepositoryId, numbers[x.RepositoryId].ToArray())).ToArray();
@@ -41,7 +43,10 @@ internal sealed class RepositoryReviewStore(string databasePath) : IRepositoryRe
             where checkout.RepositoryId == repositoryId && workspace.OrganizationId == organization
             select checkout).AnyAsync(cancellationToken);
         if (!registered) throw new PullRequestAccessException("The repository is no longer registered in this workspace.");
-        await PullRequestObservations.StageAsync(db, repositoryId, pull, cancellationToken);
+        var observation = await PullRequestObservations.StageAsync(db, repositoryId, pull, cancellationToken);
+        var pullRequestId = db.Entry(observation).Property<string>(PullRequestConfiguration.PullRequestId).CurrentValue!;
+        if (!await db.Set<WorkspacePullRequestReviewRow>().AnyAsync(review => review.PullRequestId == pullRequestId, cancellationToken))
+            db.Add(new WorkspacePullRequestReviewRow(pullRequestId));
         await db.SaveChangesAsync(cancellationToken);
         await transaction.CommitAsync(cancellationToken);
     }

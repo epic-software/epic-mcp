@@ -4,6 +4,7 @@
     <ProjectReference Include="../Epic.Mcp/Epic.Mcp.csproj" />
     <ProjectReference Include="../Epic.Infra.Sql/Epic.Infra.Sql.csproj" />
     <PackageReference Include="ModelContextProtocol" />
+    <PackageReference Include="ModelContextProtocol.Extensions.Apps" />
     <PackageReference Include="Microsoft.EntityFrameworkCore.Sqlite" />
     <None Update="module.json" CopyToOutputDirectory="PreserveNewest" CopyToPublishDirectory="PreserveNewest" />
     <None Update="ui/**/*" CopyToOutputDirectory="PreserveNewest" CopyToPublishDirectory="PreserveNewest" />
