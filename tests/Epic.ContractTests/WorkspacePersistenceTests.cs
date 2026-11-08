@@ -67,7 +67,8 @@ public sealed class WorkspacePersistenceTests
             CancellationToken.None);
 
         var review = provider.GetRequiredService<IWorkspaceReviewCatalog>();
-        var revision = Assert.Single(await review.ReadFindingsAsync(CancellationToken.None)).CurrentRevision;
+        var snapshot = await review.ReadAsync(CancellationToken.None);
+        var revision = Assert.Single(snapshot.Findings).CurrentRevision;
         Assert.Equal(assessment, revision.ClaimAssessment);
         Assert.Equal(assessmentMatchesSource ? rationale : null, revision.ClaimRationale);
         Assert.Equal(closedBlock ? likelihoodText : null, revision.Likelihood);

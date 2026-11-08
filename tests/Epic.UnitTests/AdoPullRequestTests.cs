@@ -31,6 +31,30 @@ public sealed class AdoPullRequestTests
     [InlineData("C:/repository")]
     public void Origin_RejectsNonAzureOrigins(string remote) => Assert.Null(AdoRepositoryAddress.Parse(remote));
 
+    [Theory]
+    [InlineData("https://dev.azure.com/ORGANIZATION/Project/_git/Repository")]
+    [InlineData("https://organization.visualstudio.com/Project/_git/Repository")]
+    [InlineData("git@ssh.dev.azure.com:v3/organization/Project/Repository")]
+    public void Observation_UsesCanonicalRepositoryIdentityAcrossOriginAliases(string remote)
+    {
+        var pull = new PullRequestInfo(42, "Change", "Active", "Succeeded", "Author", "topic", "main", null, [])
+        {
+            RepositoryId = Guid.NewGuid(),
+            SourceRepositoryId = Guid.NewGuid()
+        };
+        var canonical = AdoRepositoryAddress.Parse("https://dev.azure.com/organization/Project/_git/Repository")!;
+        var alias = AdoRepositoryAddress.Parse(remote)!;
+
+        var expected = AdoPullRequestSource.Observation(canonical, pull, DateTimeOffset.UnixEpoch);
+        var actual = AdoPullRequestSource.Observation(alias, pull, DateTimeOffset.UnixEpoch);
+
+        Assert.Equal(expected.Identity, actual.Identity);
+        Assert.Equal(expected.SourceRepository, actual.SourceRepository);
+        Assert.Equal("https://dev.azure.com/organization", actual.TargetRepository.Organization);
+        Assert.Equal(alias.OrganizationUrl.AbsoluteUri.TrimEnd('/') + "/Project/_git/Repository/pullrequest/42",
+            actual.WebUrl!.AbsoluteUri);
+    }
+
     [Fact]
     public async Task List_RequestsActivePagesAndKeepsProviderIdentityDraftAndDates()
     {

@@ -52,14 +52,6 @@ foreach ($package in $packages) {
       if (Test-Path -LiteralPath $sharedPath) { Remove-Item -LiteralPath $sharedPath }
     }
   }
-  $manifestPath = Join-Path $moduleDirectory 'module.json'
-  $manifest = Get-Content -LiteralPath $manifestPath -Raw | ConvertFrom-Json -AsHashtable
-  $manifest.files = [ordered]@{}
-  Get-ChildItem $moduleDirectory -Recurse -File | Where-Object FullName -ne $manifestPath | Sort-Object FullName | ForEach-Object {
-    $relative = [IO.Path]::GetRelativePath($moduleDirectory, $_.FullName).Replace('\', '/')
-    $manifest.files[$relative] = (Get-FileHash -LiteralPath $_.FullName -Algorithm SHA256).Hash
-  }
-  $json = ($manifest | ConvertTo-Json -Depth 10) -replace "\r?\n", "`r`n"
-  [IO.File]::WriteAllText($manifestPath, $json + "`r`n", [Text.UTF8Encoding]::new($false))
 }
+& (Join-Path $PSScriptRoot 'Update-EpicModuleHashes.ps1') -PackageRoot $destination
 Write-Output ('Published Epic to ' + $destination)

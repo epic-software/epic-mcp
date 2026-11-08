@@ -1,4 +1,6 @@
+using System.Data.Common;
 using Epic.Labs.Findings.Persistence;
+using Epic.Domain.Labs;
 using Epic.Domain.Reviews;
 using Epic.Domain.Reviews.Base;
 using DomainFinding = Epic.Domain.Reviews.Finding;
@@ -9,6 +11,7 @@ using Epic.Infra.Sql;
 using Epic.Infra.Sql.Findings;
 using Microsoft.Data.Sqlite;
 using Microsoft.EntityFrameworkCore;
+using Microsoft.EntityFrameworkCore.Diagnostics;
 using ModelContextProtocol;
 using Xunit;
 
@@ -104,6 +107,49 @@ public sealed class FindingsPersistenceTests
 
         PullRequest Observe(DateTimeOffset time, string title, RepositoryIdentity? source) =>
             new(target, 21, null, source, "refs/heads/topic", null, title, "open", false, null, null, null, null, time);
+    }
+
+    [Theory, Trait("Requirement", "finding-pull-request-link")]
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task RegisterAsync_MatchesResolvedHostedIdentityWithoutParsingOpaqueLocator(bool hasIdentity)
+    {
+        using var directory = new TemporaryDirectory();
+        var service = new FindingService(await OpenAsync(directory));
+        var repositoryId = FixtureIds.Repository.ToString("D");
+        var organization = Guid.NewGuid();
+        var provider = new ProviderConnection(Guid.NewGuid(), organization, RemoteProvider.GitHub, new Uri("https://api.github.com"));
+        var target = new RepositoryIdentity("github", "acme", "native-billing");
+        var repository = new GitRepository(FixtureIds.Repository, organization);
+        var remote = repository.LinkHostedRemote(new Uri("https://github.com/acme/billing.git"), provider, "acme/billing", target);
+        var hosted = remote.HostedTarget!;
+        await using var db = Context(directory);
+        db.AddRange(
+            new RepositoryRow { RepositoryId = repositoryId, OrganizationId = organization.ToString("D"), Origin = "GitHub" },
+            new ProviderConnectionRow(provider.Id.ToString("D"), organization.ToString("D"), provider.Provider.ToString(), provider.ServiceUrl.AbsoluteUri),
+            new RepositoryRemoteRow(repositoryId, 0, organization.ToString("D"), remote.CloneUrl.AbsoluteUri,
+                hosted.ConnectionId.ToString("D"), hosted.RepositoryLocator, hasIdentity ? hosted.Identity : null));
+        await db.SaveChangesAsync(Token);
+
+        await Assert.ThrowsAsync<ArgumentException>(() => Register(new("ado", target.Organization, target.NativeRepositoryId)));
+        await Assert.ThrowsAsync<ArgumentException>(() => Register(new(target.Provider, "other", target.NativeRepositoryId)));
+        await Assert.ThrowsAsync<ArgumentException>(() => Register(new(target.Provider, target.Organization, "other")));
+        Assert.Empty(await db.Set<PullRequest>().ToListAsync(Token));
+        if (hasIdentity)
+        {
+            var finding = await Register(target);
+            Assert.Equal(PullRequestPayload.FromDomain(Observe(target)), (await service.GetAsync(finding.Id, Token))!.Detail!.PullRequest);
+        }
+        else
+        {
+            await Assert.ThrowsAsync<ArgumentException>(() => Register(target));
+        }
+
+        Task<Epic.Labs.Findings.Finding> Register(RepositoryIdentity identity) =>
+            service.RegisterAsync(Request with { PullRequest = PullRequestPayload.FromDomain(Observe(identity)) }, Token).AsTask();
+
+        PullRequest Observe(RepositoryIdentity identity) =>
+            new(identity, 42, null, null, null, null, "Change", "open", false, null, null, null, null, Later);
     }
 
     [Fact, Trait("Requirement", "finding-repository-scope")]
@@ -434,6 +480,38 @@ public sealed class FindingsPersistenceTests
         Assert.True(dismissed.DraftContentRevision.HasSameContent(retained.DraftContentRevision));
     }
 
+    [Fact, Trait("Requirement", "labs-workspace-findings")]
+    public async Task WorkspaceReviewCatalog_ReadsOneSnapshotWhenAFlagIsAcceptedBetweenQueries()
+    {
+        using var directory = new TemporaryDirectory();
+        await OpenAsync(directory);
+        var repositoryId = FixtureIds.Repository.ToString("D");
+        var flag = Flag.Raise(new("concurrent-flag"), new("owner"), Request.Validate().Revision, Later.AddHours(-1), "raiser");
+        await using (var db = Context(directory))
+        {
+            await db.Database.ExecuteSqlRawAsync("PRAGMA journal_mode = WAL", Token);
+            db.Add(new RepositoryRow { RepositoryId = repositoryId, OrganizationId = Guid.Empty.ToString("D"), Origin = "Local" });
+            await StageFlagAsync(db, flag, repositoryId);
+            db.Add(new FlagDisplayNumber(flag.Id));
+            await db.SaveChangesAsync(Token);
+        }
+
+        var review = new WorkspaceFlagReview(new ContextFactory(directory));
+        var accept = new AcceptBeforeFlagsQuery(token => review.DecideAsync(flag.Id.Value, true, "decider", Later, token));
+        var catalog = new WorkspaceReviewCatalog(new ContextFactory(directory, accept));
+
+        var before = await catalog.ReadAsync(Token);
+        Assert.NotNull(accept.FindingId);
+        Assert.Empty(before.Findings);
+        Assert.Equal(nameof(FlagState.Raised), Assert.Single(before.Flags).Status);
+        Assert.Null(before.Flags[0].FindingId);
+
+        var after = await catalog.ReadAsync(Token);
+        Assert.Equal(accept.FindingId, Assert.Single(after.Findings).Id);
+        Assert.Equal(accept.FindingId, Assert.Single(after.Flags).FindingId);
+        Assert.Equal(nameof(FlagState.Accepted), after.Flags[0].Status);
+    }
+
     private static async Task StageFlagAsync(EpicDbContext db, Flag flag, string repositoryId)
     {
         var revision = await FindingSqlRepository.AdmitRevisionAsync(db, repositoryId, flag.DraftContentRevision, Token);
@@ -460,13 +538,30 @@ public sealed class FindingsPersistenceTests
 
     private static EpicDbContext Context(TemporaryDirectory directory) => new ContextFactory(directory).CreateDbContext();
 
-    private sealed class ContextFactory(TemporaryDirectory directory) : IDbContextFactory<EpicDbContext>
+    private sealed class ContextFactory(TemporaryDirectory directory, DbCommandInterceptor? interceptor = null) : IDbContextFactory<EpicDbContext>
     {
         public EpicDbContext CreateDbContext()
         {
             var connection = new SqliteConnectionStringBuilder(EpicDatabase.ConnectionString(
                 Path.Combine(directory.Path, "findings.db"))) { DefaultTimeout = 1 };
-            return new(new DbContextOptionsBuilder<EpicDbContext>().UseSqlite(connection.ToString()).Options);
+            var options = new DbContextOptionsBuilder<EpicDbContext>().UseSqlite(connection.ToString());
+            if (interceptor is not null) options.AddInterceptors(interceptor);
+            return new(options.Options);
+        }
+    }
+
+    private sealed class AcceptBeforeFlagsQuery(Func<CancellationToken, ValueTask<string?>> accept) : DbCommandInterceptor
+    {
+        private int flagQueries;
+        internal string? FindingId { get; private set; }
+
+        public override async ValueTask<InterceptionResult<DbDataReader>> ReaderExecutingAsync(DbCommand command,
+            CommandEventData eventData, InterceptionResult<DbDataReader> result, CancellationToken cancellationToken = default)
+        {
+            // The first query reads attribution for Findings. The second reads the Flag inventory.
+            if (command.CommandText.Contains("\"FlagDisplayNumbers\"", StringComparison.Ordinal) && ++flagQueries == 2)
+                FindingId = await accept(cancellationToken);
+            return result;
         }
     }
 }

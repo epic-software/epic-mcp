@@ -714,6 +714,9 @@ namespace Epic.Infra.Sql.Migrations
                         .IsRequired()
                         .HasColumnType("TEXT");
 
+                    b.Property<string>("ProviderIdentity")
+                        .HasColumnType("TEXT");
+
                     b.Property<string>("RepositoryLocator")
                         .HasColumnType("TEXT");
 

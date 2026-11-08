@@ -8,7 +8,7 @@ namespace Epic.Mcp.Host;
 /// Describes a trusted package before any module code executes.
 /// </summary>
 /// <param name="Id">Stable lowercase catalog identifier.</param>
-/// <param name="ContractApi">Exact required host API version, currently 2.</param>
+/// <param name="ContractApi">Exact required host API version.</param>
 /// <param name="EntryAssembly">Fixed catalog-owned DLL filename.</param>
 /// <param name="EntryType">Fixed fully qualified entry type.</param>
 /// <param name="Requires">Dependencies that must be explicitly selected.</param>

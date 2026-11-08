@@ -30,6 +30,18 @@ public sealed record AdoRepositoryAddress(Uri OrganizationUrl, string Project, s
         return null;
     }
 
+    /// <summary>Uses one identity for organization URLs that route to the same provider account.</summary>
+    internal static string OrganizationKey(Uri url)
+    {
+        const string legacySuffix = ".visualstudio.com";
+        var name = url.Host.EndsWith(legacySuffix, StringComparison.OrdinalIgnoreCase)
+            ? url.Host[..^legacySuffix.Length]
+            : url.Host.Equals("dev.azure.com", StringComparison.OrdinalIgnoreCase)
+                ? Uri.UnescapeDataString(url.AbsolutePath.Trim('/'))
+                : null;
+        return name is null ? url.AbsoluteUri.TrimEnd('/') : "https://dev.azure.com/" + Uri.EscapeDataString(name.ToLowerInvariant());
+    }
+
     private static AdoRepositoryAddress? Create(string organization, string project, string repository) =>
         string.IsNullOrWhiteSpace(project) || string.IsNullOrWhiteSpace(repository) ? null : new(new Uri(organization), project, repository);
 }
