@@ -6,6 +6,11 @@ export interface WorkspaceIdentity {
   name: string
 }
 
+export interface PullRequestIdentity {
+  repository: { provider: string; organization: string; nativeRepositoryId: string }
+  reference: string
+}
+
 export interface WorkspaceReviewRepository {
   workspaceName: string
   repositoryName: string
@@ -14,6 +19,7 @@ export interface WorkspaceReviewRepository {
   repositoryId: string
   loadError: string | null
   pullRequests: {
+    identity: PullRequestIdentity
     number: number | null
     externalReference: string | null
     title: string | null
@@ -109,8 +115,8 @@ export interface WorkspaceGateway {
   decideFlag(id: string, accept: boolean): Promise<void>
   readFindings(signal?: AbortSignal): Promise<{ findings: PersistedFinding[]; flags: PersistedFlag[] }>
   readReviewCatalog(signal?: AbortSignal): Promise<WorkspaceReviewRepository[]>
-  readPullRequestDetail(repositoryId: string, number: number, signal?: AbortSignal): Promise<RepositoryPullRequestDetail>
-  reviewPullRequest(repositoryId: string, number: number): Promise<WorkspaceReviewRepository["pullRequests"][number]>
+  readPullRequestDetail(repositoryId: string, identity: PullRequestIdentity, signal?: AbortSignal): Promise<RepositoryPullRequestDetail>
+  reviewPullRequest(repositoryId: string, identity: PullRequestIdentity): Promise<WorkspaceReviewRepository["pullRequests"][number]>
   readModel(signal?: AbortSignal): Promise<DomainModel>
   saveBoundedContext(input: BoundedContextInput, id?: string): Promise<BoundedContext>
   saveConcept(contextId: string, input: ConceptInput, id?: string): Promise<Concept>

@@ -29,7 +29,7 @@ public sealed class RepositoryPullRequestTests
     {
         var store = new Store();
         var source = new Source();
-        var result = await new RepositoryPullRequests(store, new Origin(), source).ReviewAsync("repo", 42, CancellationToken.None);
+        var result = await new RepositoryPullRequests(store, new Origin(), source).ReviewAsync("repo", Pull(42).Identity, CancellationToken.None);
         Assert.True(result.IsLocal);
         Assert.Equal(42, result.Number);
         Assert.Equal(42, Assert.Single(store.Retained).Number);
@@ -51,18 +51,17 @@ public sealed class RepositoryPullRequestTests
     }
 
     [Fact]
-    public async Task Review_RejectsUnknownRepositoriesInvalidNumbersAndFailedOrMismatchedProviderReads()
+    public async Task Review_RejectsUnknownCheckoutsAndFailedOrMismatchedProviderReads()
     {
         var store = new Store();
         var source = new Source();
         var service = new RepositoryPullRequests(store, new Origin(), source);
-        await Assert.ThrowsAsync<PullRequestAccessException>(() => service.ReviewAsync("outside", 42, CancellationToken.None));
-        await Assert.ThrowsAsync<PullRequestAccessException>(() => service.ReviewAsync("repo", 0, CancellationToken.None));
+        await Assert.ThrowsAsync<PullRequestAccessException>(() => service.ReviewAsync("outside", Pull(42).Identity, CancellationToken.None));
         Assert.Equal(0, source.ReadCount);
         source.ReturnWrongNumber = true;
-        await Assert.ThrowsAsync<PullRequestAccessException>(() => service.ReviewAsync("repo", 42, CancellationToken.None));
+        await Assert.ThrowsAsync<PullRequestAccessException>(() => service.ReviewAsync("repo", Pull(42).Identity, CancellationToken.None));
         source.Error = new PullRequestAccessException("Access denied.");
-        await Assert.ThrowsAsync<PullRequestAccessException>(() => service.ReviewAsync("repo", 42, CancellationToken.None));
+        await Assert.ThrowsAsync<PullRequestAccessException>(() => service.ReviewAsync("repo", Pull(42).Identity, CancellationToken.None));
         Assert.Empty(store.Retained);
     }
 
@@ -72,9 +71,9 @@ public sealed class RepositoryPullRequestTests
         var store = new Store();
         var source = new Source();
         var service = new RepositoryPullRequests(store, new Origin(), source);
-        await Assert.ThrowsAsync<PullRequestAccessException>(() => service.DetailAsync("repo", 42, CancellationToken.None));
+        await Assert.ThrowsAsync<PullRequestAccessException>(() => service.DetailAsync("repo", Pull(42).Identity, CancellationToken.None));
         Assert.Equal(0, source.DetailCount);
-        var detail = await service.DetailAsync("repo", 7, CancellationToken.None);
+        var detail = await service.DetailAsync("repo", Pull(7).Identity, CancellationToken.None);
         Assert.Equal(7, detail.Details.Summary.Number);
         Assert.True(detail.Details.Summary.IsLocal);
         Assert.Equal("Fix 7", detail.Details.Summary.Title);
@@ -90,7 +89,7 @@ public sealed class RepositoryPullRequestTests
     {
         internal List<PullRequest> Retained { get; } = [];
         public Task<RepositoryReviewCheckout[]> ListAsync(CancellationToken cancellationToken) =>
-            Task.FromResult<RepositoryReviewCheckout[]>([new("Workspace", "Repository", "repo", "C:/repo", "repo", [7])]);
+            Task.FromResult<RepositoryReviewCheckout[]>([new("Workspace", "Repository", "repo", "C:/repo", "repo", [Pull(7).Identity])]);
         public Task RetainAsync(string repositoryId, PullRequest pull, CancellationToken cancellationToken)
         {
             Assert.Equal("repo", repositoryId);
@@ -124,19 +123,22 @@ public sealed class RepositoryPullRequestTests
             if (Error is not null) throw Error;
             return Task.FromResult<IReadOnlyList<PullRequest>>([Pull(42), Pull(7)]);
         }
-        public Task<(PullRequest Observation, PullRequestEvidence Evidence)> ReadDetailAsync(string origin, int number, CancellationToken cancellationToken)
+        public Task<(PullRequest Observation, PullRequestEvidence Evidence)> ReadDetailAsync(string origin, PullRequestIdentity identity, CancellationToken cancellationToken)
         {
             Assert.Equal(Origin.Url, origin);
             DetailCount++;
-            return Task.FromResult((Pull(number), new PullRequestEvidence(
+            return Task.FromResult((PullFor(identity), new PullRequestEvidence(
                 "Author", "fix", "main", null, "Succeeded", [], [new("/src/file.cs", "Edit", 1, 2, 3)], [], [], 0, 0, null)));
         }
-        public Task<PullRequest> ReadAsync(string origin, int number, CancellationToken cancellationToken)
+        private static PullRequest PullFor(PullRequestIdentity identity) =>
+            new[] { Pull(42), Pull(7) }.Single(pull => pull.Identity == identity);
+
+        public Task<PullRequest> ReadAsync(string origin, PullRequestIdentity identity, CancellationToken cancellationToken)
         {
             Assert.Equal(Origin.Url, origin);
             ReadCount++;
             if (Error is not null) throw Error;
-            return Task.FromResult(Pull(ReturnWrongNumber ? 99 : number));
+            return Task.FromResult(ReturnWrongNumber ? Pull(99) : PullFor(identity));
         }
     }
 }

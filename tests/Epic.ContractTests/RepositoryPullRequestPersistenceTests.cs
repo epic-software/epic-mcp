@@ -35,9 +35,9 @@ public sealed class RepositoryPullRequestPersistenceTests
         await using (var db = EpicDbContextFactory.Create(database))
             Assert.Empty(await db.Set<PullRequest>().ToListAsync());
 
-        var local = await service.ReviewAsync(id, 42, CancellationToken.None);
+        var local = await service.ReviewAsync(id, Source.Pull(42).Identity, CancellationToken.None);
         Assert.True(local.IsLocal);
-        await service.ReviewAsync(id, 42, CancellationToken.None);
+        await service.ReviewAsync(id, Source.Pull(42).Identity, CancellationToken.None);
         await using (var db = EpicDbContextFactory.Create(database))
         {
             var retained = Assert.Single(await db.Set<PullRequest>().ToListAsync());
@@ -57,22 +57,17 @@ public sealed class RepositoryPullRequestPersistenceTests
         var failed = Assert.Single(await restarted.ListAsync(CancellationToken.None));
         Assert.NotNull(failed.LoadError);
         Assert.Empty(failed.PullRequests);
-        await Assert.ThrowsAsync<PullRequestAccessException>(() => restarted.ReviewAsync(id, 7, CancellationToken.None));
+        await Assert.ThrowsAsync<PullRequestAccessException>(() => restarted.ReviewAsync(id, Source.Pull(7).Identity, CancellationToken.None));
         await using var final = EpicDbContextFactory.Create(database);
         Assert.Equal(1, await final.Set<PullRequest>().CountAsync());
     }
 
-    [Theory, InlineData(false), InlineData(true)]
-    public async Task FindingObservation_RequiresExplicitWorkspaceReview(bool upgrade)
+    [Fact]
+    public async Task FindingObservation_RequiresExplicitWorkspaceReview()
     {
         using var directory = new TemporaryDirectory();
         var database = Path.Combine(directory.Path, "epic.db");
-        if (upgrade)
-        {
-            await using var previous = EpicDbContextFactory.Create(database);
-            await previous.GetService<IMigrator>().MigrateAsync("20261105143003_AddSettings");
-        }
-        else await EpicDatabaseMigrator.ApplyAsync(database);
+        await EpicDatabaseMigrator.ApplyAsync(database);
 
         var id = await RegisterAsync(database);
         var registrations = new ServiceCollection();
@@ -81,27 +76,72 @@ public sealed class RepositoryPullRequestPersistenceTests
         var findings = new FindingService(services.GetRequiredService<IFindingRepository>());
         var finding = await findings.RegisterAsync(new("operation", "Title", "Description", "owner", "repo", "revision", 1,
             "major", "", Guid.Parse(id), PullRequest: PullRequestPayload.FromDomain(Source.Pull(42))), CancellationToken.None);
-        if (upgrade) await EpicDatabaseMigrator.ApplyAsync(database);
 
         var source = new Source();
         var workspace = new RepositoryPullRequests(new RepositoryReviewStore(database), new Origin(), source);
         var catalog = Assert.Single(await workspace.ListAsync(CancellationToken.None));
         Assert.All(catalog.PullRequests, pull => Assert.False(pull.IsLocal));
-        await Assert.ThrowsAsync<PullRequestAccessException>(() => workspace.DetailAsync(id, 42, CancellationToken.None));
+        await Assert.ThrowsAsync<PullRequestAccessException>(() => workspace.DetailAsync(id, Source.Pull(42).Identity, CancellationToken.None));
 
         var reviews = await Task.WhenAll(
-            Task.Run(() => workspace.ReviewAsync(id, 42, CancellationToken.None)),
-            Task.Run(() => workspace.ReviewAsync(id, 42, CancellationToken.None)));
+            Task.Run(() => workspace.ReviewAsync(id, Source.Pull(42).Identity, CancellationToken.None)),
+            Task.Run(() => workspace.ReviewAsync(id, Source.Pull(42).Identity, CancellationToken.None)));
         Assert.All(reviews, review => Assert.True(review.IsLocal));
 
         var restarted = new RepositoryPullRequests(new RepositoryReviewStore(database), new Origin(), source);
         var reloaded = Assert.Single(await restarted.ListAsync(CancellationToken.None));
         Assert.True(Assert.Single(reloaded.PullRequests, pull => pull.Number == 42).IsLocal);
         Assert.False(Assert.Single(reloaded.PullRequests, pull => pull.Number == 7).IsLocal);
-        Assert.True((await restarted.DetailAsync(id, 42, CancellationToken.None)).Details.Summary.IsLocal);
+        Assert.True((await restarted.DetailAsync(id, Source.Pull(42).Identity, CancellationToken.None)).Details.Summary.IsLocal);
         Assert.Equal(42, (await findings.GetAsync(finding.Id, CancellationToken.None))!.Detail!.PullRequest!.Number);
         await using var db = EpicDbContextFactory.Create(database);
         Assert.Single(await db.Set<PullRequest>().ToListAsync());
+    }
+
+    [Fact]
+    public async Task Migration_PreservesRetainedIdentityAndRejectsSameNumberAtNewOriginUntilReviewed()
+    {
+        using var directory = new TemporaryDirectory();
+        var database = Path.Combine(directory.Path, "epic.db");
+        await using var db = EpicDbContextFactory.Create(database);
+        await db.GetService<IMigrator>().MigrateAsync("20261107081654_AddWorkspacePullRequestReviews");
+        var id = await RegisterAsync(database);
+        var original = Source.Pull(42);
+        var originalId = Guid.NewGuid().ToString("D");
+        await db.Database.ExecuteSqlInterpolatedAsync($"""
+            INSERT INTO PullRequests (PullRequestId, RepositoryId, ProviderPrKey, Provider, ProviderOrganization, NativeRepositoryId, Number, ObservedAtUtc)
+            VALUES ({originalId}, {id}, {original.Reference}, {original.TargetRepository.Provider}, {original.TargetRepository.Organization},
+                {original.TargetRepository.NativeRepositoryId}, {original.Number!.Value}, {original.ObservedAtUtc});
+            INSERT INTO WorkspacePullRequestReviews (PullRequestId) VALUES ({originalId});
+            """);
+
+        await EpicDatabaseMigrator.VerifyAsync(database, EpicDatabaseFeature.Index);
+        await Assert.ThrowsAsync<EpicDatabaseSchemaException>(async () =>
+            await EpicDatabaseMigrator.VerifyAsync(database, EpicDatabaseFeature.Workspace));
+        await Assert.ThrowsAsync<EpicDatabaseSchemaException>(async () =>
+            await EpicDatabaseMigrator.VerifyAsync(database, EpicDatabaseFeature.Findings));
+        await EpicDatabaseMigrator.ApplyAsync(database);
+
+        var origin = new Origin();
+        var source = new Source();
+        var service = new RepositoryPullRequests(new RepositoryReviewStore(database), origin, source);
+        Assert.True((await service.DetailAsync(id, original.Identity, CancellationToken.None)).Details.Summary.IsLocal);
+        origin.Repository = "replacement";
+        var replacement = Source.Pull(42, "replacement");
+        var opaque = Source.Pull(null, "replacement", "reviews/42");
+        var catalog = Assert.Single(await service.ListAsync(CancellationToken.None));
+        Assert.All(catalog.PullRequests, pull => Assert.False(pull.IsLocal));
+        await Assert.ThrowsAsync<PullRequestAccessException>(() => service.DetailAsync(id, original.Identity, CancellationToken.None));
+        await Assert.ThrowsAsync<PullRequestAccessException>(() => service.ReviewAsync(id, original.Identity, CancellationToken.None));
+
+        Assert.True((await service.ReviewAsync(id, replacement.Identity, CancellationToken.None)).IsLocal);
+        Assert.True((await service.ReviewAsync(id, opaque.Identity, CancellationToken.None)).IsLocal);
+        var restarted = new RepositoryPullRequests(new RepositoryReviewStore(database), origin, source);
+        Assert.Equal(replacement.Identity, (await restarted.DetailAsync(id, replacement.Identity, CancellationToken.None)).Details.Summary.Identity);
+        Assert.Equal(opaque.Identity, (await restarted.DetailAsync(id, opaque.Identity, CancellationToken.None)).Details.Summary.Identity);
+        Assert.Equal(3, await db.Set<PullRequest>().CountAsync());
+        Assert.Equal(3, await db.Set<WorkspacePullRequestReviewRow>().CountAsync());
+        Assert.True(await db.Set<WorkspacePullRequestReviewRow>().AnyAsync(row => row.PullRequestId == originalId));
     }
 
     [Fact]
@@ -133,20 +173,31 @@ public sealed class RepositoryPullRequestPersistenceTests
 
     private sealed class Origin : ICheckoutOriginReader
     {
-        public Task<string> ReadAsync(string? checkoutPath, CancellationToken cancellationToken) =>
-            Task.FromResult("https://dev.azure.com/example/Project/_git/Repository");
+        internal string Repository { get; set; } = "native-repository";
+
+        public Task<string> ReadAsync(string? checkoutPath, CancellationToken cancellationToken) => Task.FromResult(Repository);
     }
 
     private sealed class Source : IRepositoryPullRequestSource
     {
         internal bool Fail { get; set; }
         public Task<IReadOnlyList<PullRequest>> ListAsync(string origin, CancellationToken cancellationToken) =>
-            Fail ? throw new PullRequestAccessException("Provider unavailable.") : Task.FromResult<IReadOnlyList<PullRequest>>([Pull(42), Pull(7)]);
-        public Task<(PullRequest Observation, PullRequestEvidence Evidence)> ReadDetailAsync(string origin, int number, CancellationToken cancellationToken) =>
-            Task.FromResult((Pull(number), new PullRequestEvidence("Author", "fix", "main", null, "Succeeded", [], [], [], [], 0, 0, null)));
-        public Task<PullRequest> ReadAsync(string origin, int number, CancellationToken cancellationToken) =>
-            Fail ? throw new PullRequestAccessException("Provider unavailable.") : Task.FromResult(Pull(number));
-        internal static PullRequest Pull(int number) => new(new("ado", "https://dev.azure.com/example", "native-repository"), number, null, null,
+            Fail ? throw new PullRequestAccessException("Provider unavailable.") : Task.FromResult<IReadOnlyList<PullRequest>>(Observations(origin));
+
+        public Task<(PullRequest Observation, PullRequestEvidence Evidence)> ReadDetailAsync(string origin, PullRequestIdentity identity, CancellationToken cancellationToken) =>
+            Task.FromResult((Find(origin, identity), new PullRequestEvidence("Author", "fix", "main", null, "Succeeded", [], [], [], [], 0, 0, null)));
+
+        public Task<PullRequest> ReadAsync(string origin, PullRequestIdentity identity, CancellationToken cancellationToken) =>
+            Fail ? throw new PullRequestAccessException("Provider unavailable.") : Task.FromResult(Find(origin, identity));
+
+        private static PullRequest Find(string origin, PullRequestIdentity identity) =>
+            Observations(origin).Single(pull => pull.Reference == identity.Reference);
+
+        private static PullRequest[] Observations(string origin) => origin == "replacement"
+            ? [Pull(42, origin), Pull(null, origin, "reviews/42")] : [Pull(42, origin), Pull(7, origin)];
+
+        internal static PullRequest Pull(int? number, string repository = "native-repository", string? externalReference = null) =>
+            new(new("ado", "https://dev.azure.com/example", repository), number, externalReference, null,
             "refs/heads/fix", "refs/heads/main", "Fix " + number, "Active", false, "Author", null, null, null, DateTimeOffset.UtcNow);
     }
 }

@@ -4,7 +4,6 @@ using Epic.Contracts.Dossiers;
 using Epic.Domain;
 using Epic.Infra.Sql;
 using Epic.Labs.Index;
-using Epic.Labs.Index.Domain;
 using Epic.Labs.Workspace;
 using Epic.Mcp;
 using Epic.Mcp.Host;
@@ -83,7 +82,7 @@ public sealed class WorkItemIndexTests
         Assert.Matches("^[0123456789abcdefghjkmnpqrstvwxyz]{8}$", documentId);
         Assert.Equal("Checkout", metadata.GetProperty("title").GetString());
         Assert.Equal("Work item dossier", metadata.GetProperty("description").GetString());
-        var markdown = new IndexStore(database).ReadMarkdown(WorkspaceId, "research", new DocumentId(documentId));
+        var markdown = new IndexDocuments(new IndexStore(database)).ReadMarkdown(WorkspaceId, "research", documentId);
         Assert.Equal(Dossier.ReplaceLineEndings("\r\n"), markdown);
         Assert.Equal(Encoding.UTF8.GetByteCount(markdown), metadata.GetProperty("size").GetInt64());
         Assert.DoesNotMatch(@"(?<!\r)\n|\r(?!\n)", markdown);
@@ -162,7 +161,7 @@ public sealed class WorkItemIndexTests
             "summary" => Dossier.Replace("Story 42 requires accepting valid orders. Test case 43 describes coverage; no execution result was supplied.", "", StringComparison.Ordinal),
             _ => Dossier.Replace("# Dossier: Checkout", "# Dossier: <title>", StringComparison.Ordinal)
         };
-        var result = new IndexTools(new IndexStore(database), new Authorization()).SaveWorkItemDossier(
+        var result = new IndexTools(new IndexDocuments(new IndexStore(database)), new Authorization()).SaveWorkItemDossier(
             WorkspaceId, "research", folderId, "work-item-42.md", markdown, CancellationToken.None);
         Assert.True(result.IsError);
         Assert.Contains("dossier template", Assert.IsType<TextContentBlock>(Assert.Single(result.Content)).Text);
@@ -181,7 +180,7 @@ public sealed class WorkItemIndexTests
         using var directory = new TemporaryDirectory();
         var (database, folderId) = await PrepareAsync(directory.Path);
         var markdown = defect switch { "utf8" => Dossier + "\uD800", "size" => new string('x', 10 * 1024 * 1024 + 1), _ => Dossier };
-        var result = new IndexTools(new IndexStore(database), new Authorization()).SaveWorkItemDossier(
+        var result = new IndexTools(new IndexDocuments(new IndexStore(database)), new Authorization()).SaveWorkItemDossier(
             defect == "workspace" ? Guid.NewGuid() : WorkspaceId, defect == "index" ? "other" : "research",
             defect == "folder" ? Guid.NewGuid() : folderId, defect == "filename" ? "../work-item-42.md" : "work-item-42.md",
             markdown, CancellationToken.None);
@@ -194,7 +193,7 @@ public sealed class WorkItemIndexTests
     {
         using var directory = new TemporaryDirectory();
         var (database, folderId) = await PrepareAsync(directory.Path);
-        var tools = new IndexTools(new IndexStore(database), new Authorization());
+        var tools = new IndexTools(new IndexDocuments(new IndexStore(database)), new Authorization());
         using var cancellation = new CancellationTokenSource();
         cancellation.Cancel();
         Assert.ThrowsAny<OperationCanceledException>(() => tools.SaveWorkItemDossier(
@@ -213,7 +212,7 @@ public sealed class WorkItemIndexTests
         var (database, folderId) = await PrepareAsync(directory.Path);
         var markdown = WorkItemDossierSchema.Template.Replace("<title>", "Unspecified work", StringComparison.Ordinal)
             .Replace("## Executive summary", "## Executive summary\r\nNo requirements or attributed statements were supplied.", StringComparison.Ordinal);
-        var tools = new IndexTools(new IndexStore(database), new Authorization());
+        var tools = new IndexTools(new IndexDocuments(new IndexStore(database)), new Authorization());
         Assert.NotEqual(true, tools.SaveWorkItemDossier(WorkspaceId, "research", folderId, "empty.md", markdown, CancellationToken.None).IsError);
         Assert.NotEqual(true, tools.SaveWorkItemDossier(WorkspaceId, "research", folderId, "escaped.md",
             Dossier.Replace("Work item state", "Work item \\| state", StringComparison.Ordinal), CancellationToken.None).IsError);
@@ -234,9 +233,9 @@ public sealed class WorkItemIndexTests
             INSERT INTO Workspaces (WorkspaceId, OrganizationId, Code, Name) VALUES
             ('10000000-0000-0000-0000-000000000001', '20000000-0000-0000-0000-000000000001', 'team', 'Team');
             """);
-        var store = new IndexStore(database);
-        store.CreateIndex(WorkspaceId, "research", "Research", "", CancellationToken.None);
-        return (database, store.CreateFolder(WorkspaceId, "research", "Work items").Id);
+        var documents = new IndexDocuments(new IndexStore(database));
+        documents.CreateIndex(WorkspaceId, "research", "Research", "", CancellationToken.None);
+        return (database, documents.CreateFolder(WorkspaceId, "research", "Work items").Id);
     }
 
     private static async Task SqlAsync(string database, string sql)
@@ -287,7 +286,8 @@ public sealed class WorkItemIndexTests
         public IReadOnlyCollection<ModuleCapability> Capabilities => [];
         public void ConfigureServices(IServiceCollection services)
         {
-            services.AddSingleton(new IndexStore(database));
+            services.AddSingleton<IIndexStore>(new IndexStore(database));
+            services.AddSingleton<IndexDocuments>();
             services.AddSingleton(new WorkItemReports(source));
             services.AddSingleton<ICapabilityAuthorization>(authorization);
             var capabilities = new CapabilityRegistry(includeIndex ? [new IndexModule()] : []);
@@ -300,6 +300,6 @@ public sealed class WorkItemIndexTests
             if (includeIndex) IndexToolSurface.Register(server);
         }
         public ValueTask InitializeAsync(IServiceProvider services, CancellationToken cancellationToken) =>
-            EpicDatabaseMigrator.VerifyAsync(database, cancellationToken);
+            EpicDatabaseMigrator.VerifyAsync(database, EpicDatabaseFeature.Index, cancellationToken);
     }
 }

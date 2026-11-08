@@ -1,3 +1,4 @@
+using System.Globalization;
 using Epic.Domain.Reviews.PullRequest;
 using Epic.Ports;
 using Microsoft.TeamFoundation.Policy.WebApi;
@@ -32,26 +33,29 @@ public sealed class AdoPullRequestSource(Func<CancellationToken, Uri?> readConfi
     }
 
     /// <inheritdoc />
-    public async Task<PullRequest> ReadAsync(string origin, int number, CancellationToken cancellationToken)
+    public async Task<PullRequest> ReadAsync(string origin, PullRequestIdentity identity, CancellationToken cancellationToken)
     {
+        var number = Number(identity, cancellationToken);
         var address = Address(origin, cancellationToken);
         using var connection = Open(address);
         var service = await ConnectGitAsync(connection, cancellationToken);
-        try { return Observation(address, await service.ReadAsync(address.Project, address.Repository, number, cancellationToken), DateTimeOffset.UtcNow); }
+        try { return Match(identity, Observation(address, await service.ReadAsync(address.Project, address.Repository, number, cancellationToken), DateTimeOffset.UtcNow)); }
+        catch (PullRequestAccessException) { throw; }
         catch (OperationCanceledException) { throw; }
         catch (Exception) { throw new PullRequestAccessException("Could not read the selected Azure DevOps pull request. Check that it exists and code read access is available."); }
     }
 
     /// <inheritdoc />
-    public async Task<(PullRequest Observation, Evidence.PullRequestEvidence Evidence)> ReadDetailAsync(string origin, int number, CancellationToken cancellationToken)
+    public async Task<(PullRequest Observation, Evidence.PullRequestEvidence Evidence)> ReadDetailAsync(string origin, PullRequestIdentity identity, CancellationToken cancellationToken)
     {
+        var number = Number(identity, cancellationToken);
         var address = Address(origin, cancellationToken);
         using var connection = Open(address);
         var service = await ConnectGitAsync(connection, cancellationToken);
         try
         {
             var detail = await service.GetAsync(address.Project, address.Repository, number, cancellationToken);
-            var pull = Observation(address, detail.Summary, DateTimeOffset.UtcNow);
+            var pull = Match(identity, Observation(address, detail.Summary, DateTimeOffset.UtcNow));
             return (pull, new(detail.Summary.CreatedBy, detail.Summary.SourceBranch, detail.Summary.TargetBranch, detail.Summary.Description, detail.Summary.MergeStatus,
                 detail.Commits.Select(x => new Evidence.PullRequestCommit(x.Id, x.Author, x.Comment)).ToArray(),
                 detail.Changes.Select(x => new Evidence.PullRequestChange(x.Path, x.ChangeType, x.AddedLines, x.ModifiedLines, x.RemovedLines,
@@ -60,9 +64,23 @@ public sealed class AdoPullRequestSource(Func<CancellationToken, Uri?> readConfi
                 detail.Policies.Select(x => new Evidence.PullRequestPolicy(x.Name, x.Status, x.IsBlocking)).ToArray(),
                 detail.Threads.Active, detail.Threads.Resolved, detail.RequiredApprovals));
         }
+        catch (PullRequestAccessException) { throw; }
         catch (OperationCanceledException) { throw; }
         catch (Exception) { throw new PullRequestAccessException("Could not load pull request details from Azure DevOps. Check code and policy read access."); }
     }
+
+    private static int Number(PullRequestIdentity identity, CancellationToken cancellationToken)
+    {
+        cancellationToken.ThrowIfCancellationRequested();
+        const string prefix = "number:";
+        if (identity.Repository.Provider != "ado" || !identity.Reference.StartsWith(prefix, StringComparison.Ordinal) ||
+            !int.TryParse(identity.Reference.AsSpan(prefix.Length), NumberStyles.None, CultureInfo.InvariantCulture, out var number) || number <= 0)
+            throw new PullRequestAccessException("Choose a valid Azure DevOps pull request.");
+        return number;
+    }
+
+    private static PullRequest Match(PullRequestIdentity identity, PullRequest observation) =>
+        observation.Identity == identity ? observation : throw new PullRequestAccessException("The provider returned a different pull request.");
 
     private AdoRepositoryAddress Address(string origin, CancellationToken cancellationToken)
     {

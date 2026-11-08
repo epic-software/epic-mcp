@@ -57,7 +57,7 @@ public sealed class FindingsModule : IMcpModule, IMcpAppIntegration
     {
         try
         {
-            await EpicDatabaseMigrator.VerifyAsync(services.GetRequiredService<FindingsDatabasePath>().Value, cancellationToken);
+            await EpicDatabaseMigrator.VerifyAsync(services.GetRequiredService<FindingsDatabasePath>().Value, EpicDatabaseFeature.Findings, cancellationToken);
         }
         catch (EpicDatabaseSchemaException error)
         {

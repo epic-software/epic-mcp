@@ -12,12 +12,12 @@ internal sealed class RepositoryPullRequestRouter(IEnumerable<IRepositoryPullReq
         Select(origin, cancellationToken).ListAsync(origin, cancellationToken);
 
     /// <inheritdoc/>
-    public Task<PullRequest> ReadAsync(string origin, int number, CancellationToken cancellationToken) =>
-        Select(origin, cancellationToken).ReadAsync(origin, number, cancellationToken);
+    public Task<PullRequest> ReadAsync(string origin, PullRequestIdentity identity, CancellationToken cancellationToken) =>
+        Select(origin, cancellationToken).ReadAsync(origin, identity, cancellationToken);
 
     /// <inheritdoc/>
-    public Task<(PullRequest Observation, PullRequestEvidence Evidence)> ReadDetailAsync(string origin, int number, CancellationToken cancellationToken) =>
-        Select(origin, cancellationToken).ReadDetailAsync(origin, number, cancellationToken);
+    public Task<(PullRequest Observation, PullRequestEvidence Evidence)> ReadDetailAsync(string origin, PullRequestIdentity identity, CancellationToken cancellationToken) =>
+        Select(origin, cancellationToken).ReadDetailAsync(origin, identity, cancellationToken);
 
     private IRepositoryPullRequestProvider Select(string origin, CancellationToken cancellationToken)
     {

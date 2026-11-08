@@ -2,6 +2,7 @@ using Epic.Contracts.Dossiers;
 using Epic.Infra.Sql;
 using Epic.Mcp;
 using Microsoft.Extensions.DependencyInjection;
+using Microsoft.Extensions.Logging;
 using ModelContextProtocol.Extensions.Apps;
 using ModelContextProtocol.Server;
 
@@ -33,7 +34,9 @@ public sealed class IndexModule : IMcpModule
     public void ConfigureServices(IServiceCollection services)
     {
         var database = EpicDatabase.ResolvePath();
-        services.AddSingleton(new IndexStore(database));
+        services.AddSingleton<IIndexStore>(new IndexStore(database));
+        services.AddSingleton<IndexDocuments>();
+        services.AddSingleton(new IndexDatabasePath(database));
     }
 
     /// <inheritdoc/>
@@ -44,8 +47,20 @@ public sealed class IndexModule : IMcpModule
     }
 
     /// <inheritdoc/>
-    public ValueTask InitializeAsync(IServiceProvider services, CancellationToken cancellationToken) =>
-        EpicDatabaseMigrator.VerifyAsync(EpicDatabase.ResolvePath(), cancellationToken);
+    public async ValueTask InitializeAsync(IServiceProvider services, CancellationToken cancellationToken)
+    {
+        try
+        {
+            await EpicDatabaseMigrator.VerifyAsync(services.GetRequiredService<IndexDatabasePath>().Value, EpicDatabaseFeature.Index, cancellationToken);
+        }
+        catch (EpicDatabaseSchemaException error)
+        {
+            services.GetService<ILogger<IndexModule>>()?.LogError("{Recovery}", error.Message);
+            throw;
+        }
+    }
+
+    private sealed record IndexDatabasePath(string Value);
 
     private static McpServerResource CreatePage()
     {

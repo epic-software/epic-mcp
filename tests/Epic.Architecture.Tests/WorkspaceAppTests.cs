@@ -394,7 +394,8 @@ public sealed class WorkspaceAppTests
         await using var server = await ServerProcess.StartAsync("workspace",
             extra: new() { ["MCP_ALLOWED_ACTIONS"] = "workspace.read" }, capabilities: Apps);
         Assert.Empty((await Call(server, "review_catalog")).GetProperty("repositories").EnumerateArray());
-        await Error(server, "pull_request_review", "not authorized", ("repositoryId", "outside"), ("number", 42));
+        var identity = new { repository = new { provider = "ado", organization = "team", nativeRepositoryId = "repo" }, reference = "number:42" };
+        await Error(server, "pull_request_review", "not authorized", ("repositoryId", "outside"), ("identity", identity));
         await Error(server, "context_create", "not authorized", ("input", Context("Denied")));
         await Error(server, "browse_folders", "not authorized");
         await Error(server, "launch", "not authorized", ("draftId", Guid.NewGuid()), ("name", "Denied"), ("repositories", Array.Empty<object>()));

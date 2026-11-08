@@ -81,7 +81,8 @@ test("settings reads preserve cancellation and saves send preferences without cr
 test("repository browsing stays read-only and review and detail calls preserve their explicit scope", async () => {
   const controller = new AbortController()
   const requests: unknown[] = []
-  const summary = { number: 42, isLocal: true }
+  const identity = { repository: { provider: "example", organization: "team", nativeRepositoryId: "repo" }, reference: "external:review/42" }
+  const summary = { identity, number: null, isLocal: true }
   const gateway = createMcpWorkspaceGateway({
     async openLink() { throw new Error("Unexpected external link.") },
     async callServerTool(request, options) {
@@ -98,12 +99,12 @@ test("repository browsing stays read-only and review and detail calls preserve t
     },
   })
   assert.deepEqual(await gateway.readReviewCatalog(controller.signal), [])
-  assert.deepEqual(await gateway.reviewPullRequest("repo", 42), summary)
-  assert.equal((await gateway.readPullRequestDetail("repo", 42, controller.signal)).repositoryId, "repo")
+  assert.deepEqual(await gateway.reviewPullRequest("repo", identity), summary)
+  assert.equal((await gateway.readPullRequestDetail("repo", identity, controller.signal)).repositoryId, "repo")
   assert.deepEqual(requests, [
     { name: "workspace_review_catalog", arguments: {} },
-    { name: "workspace_pull_request_review", arguments: { repositoryId: "repo", number: 42 } },
-    { name: "workspace_pull_request_detail", arguments: { repositoryId: "repo", number: 42 } },
+    { name: "workspace_pull_request_review", arguments: { repositoryId: "repo", identity } },
+    { name: "workspace_pull_request_detail", arguments: { repositoryId: "repo", identity } },
   ])
 })
 

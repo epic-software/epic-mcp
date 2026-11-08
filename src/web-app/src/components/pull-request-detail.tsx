@@ -10,7 +10,7 @@ import { Collapsible, CollapsibleContent, CollapsibleTrigger } from "@/component
 import { Separator } from "@/components/ui/separator"
 import { Skeleton } from "@/components/ui/skeleton"
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs"
-import type { RepositoryPullRequestDetail, WorkspaceGateway } from "@/lib/workspace-gateway"
+import type { PullRequestIdentity, RepositoryPullRequestDetail, WorkspaceGateway } from "@/lib/workspace-gateway"
 import { formatReviewDate } from "@/lib/finding-navigation"
 import { lineTotals, pullRequestReviewState, reviewerVote } from "@/viewmodels/pull-request-detail"
 
@@ -45,7 +45,7 @@ function PullRequestDetailContent({ detail, openLink }: {
         <div className="min-w-0 space-y-3">
           <div className="flex flex-wrap items-center gap-2 text-sm text-muted-foreground">
             <GitPullRequest aria-hidden="true" className="size-4 text-primary" /><span>{detail.repositoryName}</span>
-            <span className="font-mono">#{pull.number}</span>
+            <span className="font-mono">{pull.number === null ? pull.externalReference : `#${pull.number}`}</span>
             {pull.status && <Badge variant="outline">{pull.status}</Badge>}
             {pull.isDraft && <Badge variant="secondary">Draft</Badge>}
           </div>
@@ -157,7 +157,7 @@ function PullRequestDetailContent({ detail, openLink }: {
   </div>
 }
 
-export function PullRequestDetailPage({ gateway, repositoryId, number }: { gateway: WorkspaceGateway; repositoryId: string; number: number }) {
+export function PullRequestDetailPage({ gateway, repositoryId, identity }: { gateway: WorkspaceGateway; repositoryId: string; identity: PullRequestIdentity }) {
   const [detail, setDetail] = useState<RepositoryPullRequestDetail>()
   const [error, setError] = useState("")
   const [attempt, setAttempt] = useState(0)
@@ -165,13 +165,13 @@ export function PullRequestDetailPage({ gateway, repositoryId, number }: { gatew
     const controller = new AbortController()
     setDetail(undefined)
     setError("")
-    gateway.readPullRequestDetail(repositoryId, number, controller.signal).then(value => {
+    gateway.readPullRequestDetail(repositoryId, identity, controller.signal).then(value => {
       if (!controller.signal.aborted) setDetail(value)
     }, error => {
       if (!controller.signal.aborted) setError(error instanceof Error ? error.message : "Could not load the pull request.")
     })
     return () => controller.abort()
-  }, [gateway, repositoryId, number, attempt])
+  }, [gateway, repositoryId, identity, attempt])
   if (error) return <div className="m-auto w-full max-w-lg space-y-4 p-6"><Alert variant="destructive"><AlertTriangle /><AlertTitle>Could not open pull request</AlertTitle><AlertDescription>{error}</AlertDescription></Alert><div className="flex gap-2"><Button variant="outline" onClick={() => setAttempt(value => value + 1)}>Try again</Button><Button variant="ghost" asChild><a href="#repositories">Back to repositories</a></Button></div></div>
   if (!detail) return <div role="status" className="mx-auto w-full max-w-[1600px] space-y-6 p-8"><span className="sr-only">Loading pull request...</span><Skeleton className="h-10 w-2/3" /><div className="grid gap-6 xl:grid-cols-[minmax(0,1fr)_19rem]"><Skeleton className="h-96" /><Skeleton className="h-96" /></div></div>
   return <PullRequestDetailContent detail={detail} openLink={gateway.openExternalLink} />
