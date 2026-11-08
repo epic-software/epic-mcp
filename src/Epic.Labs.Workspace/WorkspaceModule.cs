@@ -57,7 +57,7 @@ public sealed class WorkspaceModule : IMcpModule, IMcpAppHost
     {
         try
         {
-            await EpicDatabaseMigrator.VerifyAsync(services.GetRequiredService<WorkspaceDatabasePath>().Value, cancellationToken);
+            await EpicDatabaseMigrator.VerifyAsync(services.GetRequiredService<WorkspaceDatabasePath>().Value, EpicDatabaseFeature.Workspace, cancellationToken);
         }
         catch (EpicDatabaseSchemaException error)
         {

@@ -3,6 +3,17 @@ using Microsoft.EntityFrameworkCore;
 
 namespace Epic.Infra.Sql;
 
+/// <summary>Identifies a feature's readiness boundary in the shared SQLite file.</summary>
+public enum EpicDatabaseFeature
+{
+    /// <summary>Requires review data and provider repository identity.</summary>
+    Findings,
+    /// <summary>Requires workspace registration, definitions, settings, and retained reviews.</summary>
+    Workspace,
+    /// <summary>Requires Index storage and registered workspace destinations.</summary>
+    Index
+}
+
 /// <summary>
 /// Owns schema changes for the shared SQLite file.
 /// </summary>
@@ -38,7 +49,7 @@ public static class EpicDatabaseMigrator
         {
             if (applied.Length < migrations.Length)
                 await db.Database.MigrateAsync(deadline.Token);
-            await VerifyAsync(db, deadline.Token);
+            await VerifyCurrentAsync(db, deadline.Token);
 
             await using var command = connection.CreateCommand();
             command.CommandText = "PRAGMA journal_mode;";
@@ -55,38 +66,67 @@ public static class EpicDatabaseMigrator
         }
     }
 
-    /// <summary>Checks the deployed schema before a module begins serving.</summary>
-    public static async ValueTask VerifyAsync(string databasePath, CancellationToken cancellationToken = default)
+    /// <summary>Checks the feature's own schema and shared tables it needs before serving.</summary>
+    public static async ValueTask VerifyAsync(string databasePath, EpicDatabaseFeature feature, CancellationToken cancellationToken = default)
     {
         if (!File.Exists(databasePath))
             throw new EpicDatabaseSchemaException();
         await using var db = EpicDbContextFactory.Create(databasePath, SqliteOpenMode.ReadWrite);
         await db.Database.OpenConnectionAsync(cancellationToken);
-        await VerifyAsync(db, cancellationToken);
+        var (requiredMigration, tables) = Scope(feature);
+        var applied = await ReadHistoryAsync((SqliteConnection)db.Database.GetDbConnection(), cancellationToken);
+        if (!applied.SequenceEqual(db.Database.GetMigrations().Take(applied.Length)) ||
+            !applied.Any(id => id.EndsWith("_" + requiredMigration, StringComparison.Ordinal)))
+            throw new EpicDatabaseSchemaException();
+
+        await VerifyColumnsAsync(db, tables, cancellationToken);
     }
 
-    private static async ValueTask VerifyAsync(EpicDbContext db, CancellationToken cancellationToken)
+    private static (string RequiredMigration, string[] Tables) Scope(EpicDatabaseFeature feature) => feature switch
     {
-        var connection = (SqliteConnection)db.Database.GetDbConnection();
-        var applied = await ReadHistoryAsync(connection, cancellationToken);
+        EpicDatabaseFeature.Findings => (nameof(Migrations.ScopePullRequestIdentity),
+            ["Repositories", "RepositoryRemotes", "ProviderConnections", "PullRequests", "ContentRevisions",
+                "Findings", "FindingNotes", "FindingRegistrationReceipts", "FindingDisplayNumbers", "Flags",
+                "FlagDecisions", "FlagDisplayNumbers"]),
+        EpicDatabaseFeature.Workspace => (nameof(Migrations.ScopePullRequestIdentity),
+            ["Settings", "Workspaces", "WorkspaceRepositories", "Repositories", "PullRequests", "WorkspacePullRequestReviews",
+                "BoundedContexts", "Concepts", "ConceptFields", "ConceptRelationships"]),
+        EpicDatabaseFeature.Index => (nameof(Migrations.EpicBaseline),
+            ["Workspaces", "Indexes", "IndexFolders", "IndexDocuments", "IndexDocumentPayloads", "IndexSummaryRequests"]),
+        _ => throw new ArgumentOutOfRangeException(nameof(feature))
+    };
+
+    private static async ValueTask VerifyCurrentAsync(EpicDbContext db, CancellationToken cancellationToken)
+    {
+        var applied = await ReadHistoryAsync((SqliteConnection)db.Database.GetDbConnection(), cancellationToken);
         if (!applied.SequenceEqual(db.Database.GetMigrations()))
             throw new EpicDatabaseSchemaException();
         if (db.Database.HasPendingModelChanges())
             throw new InvalidOperationException("The Epic database model has changes without an EF migration.");
 
-        await using var command = connection.CreateCommand();
+        await VerifyColumnsAsync(db, null, cancellationToken);
+    }
+
+    private static async ValueTask VerifyColumnsAsync(EpicDbContext db, string[]? tables, CancellationToken cancellationToken)
+    {
+        await using var command = db.Database.GetDbConnection().CreateCommand();
         command.CommandText = """
-            SELECT s.name, c.name FROM sqlite_schema s, pragma_table_info(s.name) c WHERE s.type = 'table'
+            SELECT s.name, c.name FROM sqlite_schema s, pragma_table_xinfo(s.name) c WHERE s.type = 'table'
             """;
         var columns = new HashSet<(string Table, string Column)>();
         await using (var reader = await command.ExecuteReaderAsync(cancellationToken))
             while (await reader.ReadAsync(cancellationToken))
                 columns.Add((reader.GetString(0), reader.GetString(1)));
 
-        foreach (var table in db.Model.GetRelationalModel().Tables)
-            foreach (var column in table.Columns)
-                if (!columns.Contains((table.Name, column.Name)))
-                    throw new EpicDatabaseSchemaException($"Missing database column {table.Name}.{column.Name}.");
+        var model = db.Model.GetRelationalModel();
+        foreach (var table in tables ?? model.Tables.Select(table => table.Name))
+        {
+            var required = model.FindTable(table, null)
+                ?? throw new InvalidOperationException($"Readiness scope refers to an unknown table {table}.");
+            foreach (var column in required.Columns)
+                if (!columns.Contains((table, column.Name)))
+                    throw new EpicDatabaseSchemaException($"Missing database column {table}.{column.Name}.");
+        }
     }
 
     private static async Task<string[]> ReadHistoryAsync(SqliteConnection connection, CancellationToken cancellationToken)

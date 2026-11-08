@@ -128,8 +128,11 @@ public sealed class RecoveryTests
         }
     }
 
-    [Fact, Trait("Requirement", "database-physical-schema")]
-    public async Task Initialize_MissingTableWithCurrentHistoryBlocksReadiness()
+    [Theory, Trait("Requirement", "database-physical-schema")]
+    [InlineData("IndexSummaryRequests", "index", "findings,workspace")]
+    [InlineData("WorkspacePullRequestReviews", "workspace", "findings,index")]
+    [InlineData("FindingRegistrationReceipts", "findings", "workspace,index")]
+    public async Task Initialize_MissingTableBlocksOnlyTheFeatureThatNeedsIt(string table, string affected, string unaffected)
     {
         var path = Path.Combine(ServerProcess.Repository, "artifacts", "tests", Guid.NewGuid() + ".db");
         await ServerProcess.PrepareDatabaseAsync(path);
@@ -140,14 +143,19 @@ public sealed class RecoveryTests
         {
             await connection.OpenAsync();
             await using var command = connection.CreateCommand();
-            command.CommandText = "DROP TABLE IndexSummaryRequests";
+            command.CommandText = $"DROP TABLE {table}";
             await command.ExecuteNonQueryAsync();
         }
 
-        var result = await ServerProcess.FailedStartAsync("findings", Path.Combine(ServerProcess.PublishRoot, "modules"),
-            new() { ["EPIC_DATABASE"] = path });
+        var environment = new Dictionary<string, string?> { ["EPIC_DATABASE"] = path };
+        var result = await ServerProcess.FailedStartAsync(affected, Path.Combine(ServerProcess.PublishRoot, "modules"), environment);
         Assert.Equal(1, result.ExitCode);
-        Assert.Contains("Missing database column IndexSummaryRequests.", result.Error, StringComparison.Ordinal);
+        Assert.Contains($"Missing database column {table}.", result.Error, StringComparison.Ordinal);
+
+        await using var server = await ServerProcess.StartAsync(unaffected, extra: environment);
+        var initialized = (await server.ProbeAsync()).GetProperty("initializationCounts");
+        foreach (var module in unaffected.Split(','))
+            Assert.Equal(1, initialized.GetProperty(module).GetInt32());
     }
 
     [Fact, Trait("Requirement", "finding-startup")]

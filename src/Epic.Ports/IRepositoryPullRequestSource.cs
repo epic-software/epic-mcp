@@ -14,14 +14,14 @@ public interface IRepositoryPullRequestSource
     Task<IReadOnlyList<PullRequest>> ListAsync(string origin, CancellationToken cancellationToken);
 
     /// <summary>
-    /// Observes one selected request before local admission.
+    /// Observes the exact provider repository and request selected from the checkout's catalog.
     /// </summary>
-    Task<PullRequest> ReadAsync(string origin, int number, CancellationToken cancellationToken);
+    Task<PullRequest> ReadAsync(string origin, PullRequestIdentity identity, CancellationToken cancellationToken);
 
     /// <summary>
-    /// Reads the provider evidence for a selected review.
+    /// Reads evidence only for the selected provider identity at the current checkout origin.
     /// </summary>
-    Task<(PullRequest Observation, PullRequestEvidence Evidence)> ReadDetailAsync(string origin, int number, CancellationToken cancellationToken);
+    Task<(PullRequest Observation, PullRequestEvidence Evidence)> ReadDetailAsync(string origin, PullRequestIdentity identity, CancellationToken cancellationToken);
 }
 
 /// <summary>Lets the composition root route a checkout to its pull request provider.</summary>

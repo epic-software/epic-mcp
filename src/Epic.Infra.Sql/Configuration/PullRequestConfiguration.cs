@@ -12,6 +12,7 @@ internal sealed class PullRequestConfiguration : IEntityTypeConfiguration<PullRe
 {
     internal const string RepositoryId = "RepositoryId";
     internal const string ProviderPrKey = "ProviderPrKey";
+    private const string ProviderRepositoryKey = "ProviderRepositoryKey";
     internal const string PullRequestId = "PullRequestId";
 
     /// <inheritdoc/>
@@ -23,12 +24,16 @@ internal sealed class PullRequestConfiguration : IEntityTypeConfiguration<PullRe
                 AND ProviderPrKey = 'external:' || ExternalReference)
             """));
         builder.Ignore(x => x.Reference);
+        builder.Ignore(x => x.Identity);
         builder.Property<string>(RepositoryId);
         builder.Property<string>(ProviderPrKey).IsRequired();
         builder.Property<string>(PullRequestId).ValueGeneratedNever();
         builder.HasKey(PullRequestId);
         builder.HasAlternateKey(RepositoryId, PullRequestId);
-        builder.HasIndex(RepositoryId, ProviderPrKey).IsUnique();
+        builder.Property<string>(ProviderRepositoryKey)
+            .HasComputedColumnSql("json_array(Provider, ProviderOrganization, NativeRepositoryId)", stored: false)
+            .IsRequired();
+        builder.HasIndex(RepositoryId, ProviderPrKey, ProviderRepositoryKey).IsUnique();
         builder.HasOne<RepositoryRow>().WithMany().HasForeignKey(RepositoryId).OnDelete(DeleteBehavior.Restrict);
         builder.ComplexProperty(x => x.TargetRepository, repository =>
         {

@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState, useSyncExternalStore, type ReactNode } from "react"
+import { useEffect, useMemo, useRef, useState, useSyncExternalStore, type ReactNode } from "react"
 
 import { RepositoryReviews } from "@/components/repository-reviews"
 import { PullRequestDetailPage } from "@/components/pull-request-detail"
@@ -97,9 +97,13 @@ export function App({ gateway, workspace, findingsAvailable, displayControl }: {
   const context = model?.boundedContexts.find((item) => item.id === contextId)
   const concept = model?.concepts.find((item) => item.id === conceptId && item.contextId === contextId)
   const showConcepts = Boolean(match?.[2])
-  const pullRequestRoute = parsePullRequestRoute(pageId)
+  const pullRequestRoute = useMemo(() => parsePullRequestRoute(pageId), [pageId])
   let page = resolvePage(isReviewPage && !findingsAvailable ? "review" : pageId)
-  if (pullRequestRoute) page = { id: "repositories", title: `Pull request #${pullRequestRoute.number}`, breadcrumbs: [{ title: "Repositories", href: "#repositories" }, { title: `Pull request #${pullRequestRoute.number}` }] }
+  if (pullRequestRoute) {
+    const reference = pullRequestRoute.identity.reference.replace(/^number:/, "#").replace(/^external:/, "")
+    const title = `Pull request ${reference}`
+    page = { id: "repositories", title, breadcrumbs: [{ title: "Repositories", href: "#repositories" }, { title }] }
+  }
   const reviewProcess = resolvePage(reviewProcessId)
   if (isReviewPage && findingsAvailable) {
     const collectionTitle = reviewCollection === "flags" ? "Flags" : reviewCollection === "archive" ? "Archive" : "Findings"
@@ -167,7 +171,7 @@ export function App({ gateway, workspace, findingsAvailable, displayControl }: {
         : isReviewScenariosPage ? <ProcessScenariosPage title={reviewProcess.title} viewModel={reviewScenarios} />
         : pageId === "settings" ? <SettingsPage gateway={gateway} />
         : pageId === "repositories" ? <RepositoryReviews gateway={gateway} />
-        : pullRequestRoute ? <PullRequestDetailPage key={pageId} gateway={gateway} repositoryId={pullRequestRoute.repositoryId} number={pullRequestRoute.number} />
+        : pullRequestRoute ? <PullRequestDetailPage key={pageId} gateway={gateway} repositoryId={pullRequestRoute.repositoryId} identity={pullRequestRoute.identity} />
         : isReviewPage && !findingsAvailable ? <p role="status" className="p-6">Enable the Findings module to view Findings and review Flags.</p>
         : isReviewPage ? <ReviewPage route={reviewRoute} detail={detail} collection={reviewCollection} model={review.model} loading={review.loading} loadError={review.loadError} filters={reviewFilters} setFilters={setReviewFilters} onDecideFlag={review.decideFlag} />
         : viewModel.primaryNavigation.some((item) => item.id === pageId) ? <div className="mx-auto flex w-full max-w-[1600px] flex-1 flex-col gap-6 px-4 py-8 sm:px-8"><h1 className="text-2xl font-semibold tracking-tight">{page.title}</h1><div className="flex min-h-56 flex-col items-center justify-center gap-2 rounded-xl border border-dashed bg-card px-6 text-center"><h2 className="text-sm font-medium">No {page.title.toLowerCase()} content yet</h2><p className="text-sm text-muted-foreground">This page is ready for content.</p></div></div>

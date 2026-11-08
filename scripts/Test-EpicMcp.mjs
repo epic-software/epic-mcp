@@ -92,12 +92,17 @@ try {
   assert(["workspace", "setup"].includes((await call("workspace_open"))?.mode), "Workspace could not open.")
   assert.equal((await call("index_open"))?.opened, true)
   assert(Array.isArray((await call("index_catalog"))?.workspaces), "Index could not read its catalog.")
-  const invalidReview = await request("tools/call", {
-    name: "workspace_pull_request_review", arguments: { repositoryId: "", number: 0 }
-  })
-  assert(invalidReview.isError && invalidReview.content?.some(block =>
-    block.type === "text" && block.text === "Choose a valid pull request number."),
-  "The Workspace review tool must reject an invalid request before accessing the provider or writing a review.")
+  const identity = { repository: { provider: "test", organization: "team", nativeRepositoryId: "repo" }, reference: "external:review/42" }
+  for (const name of ["workspace_pull_request_review", "workspace_pull_request_detail"]) {
+    assert(tools.find(tool => tool.name === name)?.inputSchema?.required?.includes("identity"),
+      name + " must require the complete provider identity.")
+    const result = await request("tools/call", {
+      name, arguments: { repositoryId: "unregistered-review-smoke", identity }
+    })
+    assert(result.isError && result.content?.some(block =>
+      block.type === "text" && block.text === "The repository is not registered in this workspace."),
+    name + " must bind an opaque identity and reject an unknown checkout before accessing the provider.")
+  }
   console.log("Verified stdio, Workspace, pull request review and Index.")
 } catch (error) {
   console.error("Epic verification failed. " + error.message)

@@ -14,7 +14,7 @@ import { Input } from "@/components/ui/input"
 import { formatReviewDate } from "@/lib/finding-navigation"
 import type { WorkspaceGateway, WorkspaceReviewRepository } from "@/lib/workspace-gateway"
 import { filterRepositoryReviews, type RepositoryReviewFilter } from "@/viewmodels/repository-reviews"
-import { pullRequestHref } from "@/viewmodels/pull-request-detail"
+import { pullRequestHref, pullRequestKey } from "@/viewmodels/pull-request-detail"
 
 const filters: { value: RepositoryReviewFilter; label: string }[] = [
   { value: "all", label: "All repositories" },
@@ -50,12 +50,12 @@ function PullRequestReviewCard({ pull, onReview, openLink }: {
     </CardHeader>
     <CardContent className="flex flex-1 flex-col items-start gap-3 px-0 py-4">
       <p className="text-sm text-muted-foreground">{pull.isLocal ? "Available locally for review." : "Available from the provider."}</p>
-      {pull.number !== null && <Button size="sm" disabled={pending} onClick={async () => {
+      <Button size="sm" disabled={pending} onClick={async () => {
         setPending(true)
         setError("")
         try { await onReview(pull) } catch (error) { setError(error instanceof Error ? error.message : "Could not start the review.") }
         finally { setPending(false) }
-      }}>{pending ? "Opening review..." : pull.isLocal ? "Open review" : "Review"}</Button>}
+      }}>{pending ? "Opening review..." : pull.isLocal ? "Open review" : "Review"}</Button>
       {error && <p role="alert" className="text-sm text-destructive">{error}</p>}
     </CardContent>
     <CardFooter className="flex flex-wrap items-center justify-between gap-x-3 gap-y-2 border-t px-0 text-xs [.border-t]:pt-3 text-muted-foreground">
@@ -103,7 +103,7 @@ function RepositoryReviewGroup({ repository, onReview, onRetry, openLink }: {
       : repository.pullRequests.length === 0 ? <p className="rounded-xl border border-dashed px-5 py-8 text-sm text-muted-foreground">No active pull requests.</p>
       : <div className="grid gap-4 md:grid-cols-2 xl:grid-cols-3">
         {repository.pullRequests.map(pull => <PullRequestReviewCard
-          key={pull.number !== null ? `number:${pull.number}` : `external:${pull.externalReference}`} pull={pull} onReview={onReview} openLink={openLink} />)}
+          key={pullRequestKey(pull.identity)} pull={pull} onReview={onReview} openLink={openLink} />)}
       </div>}
   </section>
 }
@@ -177,11 +177,11 @@ export function RepositoryReviews({ gateway }: { gateway: WorkspaceGateway }) {
       {filtered && <Button variant="outline" onClick={clearFilters}>Clear filters</Button>}
     </div> : <div className="space-y-8">
       {visible.map(repository => <RepositoryReviewGroup key={JSON.stringify([repository.workspaceName, repository.repositoryId, repository.checkoutPath])} repository={repository} openLink={gateway.openExternalLink} onRetry={() => setAttempt(value => value + 1)} onReview={async pull => {
-        if (pull.number === null) return
-        const local = pull.isLocal ? pull : await gateway.reviewPullRequest(repository.repositoryId, pull.number)
+        const local = pull.isLocal ? pull : await gateway.reviewPullRequest(repository.repositoryId, pull.identity)
+        const reviewed = pullRequestKey(local.identity)
         setRepositories(current => current?.map(item => item.repositoryId === repository.repositoryId
-          ? { ...item, pullRequests: item.pullRequests.map(value => value.number === local.number ? local : value) } : item))
-        window.location.hash = pullRequestHref(repository.repositoryId, pull.number)
+          ? { ...item, pullRequests: item.pullRequests.map(value => pullRequestKey(value.identity) === reviewed ? local : value) } : item))
+        window.location.hash = pullRequestHref(repository.repositoryId, local.identity)
       }} />)}
     </div>}
   </section>

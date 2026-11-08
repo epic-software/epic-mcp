@@ -50,6 +50,7 @@ public sealed class IndexAppTests
             var catalog = await Call(server, "catalog");
             Assert.Equal(2, catalog.GetProperty("workspaces").GetArrayLength());
             await Call(server, "create", ("workspaceId", WorkspaceId), ("shortKey", "research"), ("title", "Research"), ("description", ""));
+            await Error(server, "create", "already exists", ("workspaceId", WorkspaceId), ("shortKey", "research"), ("title", "Duplicate"), ("description", ""));
             await Call(server, "create", ("workspaceId", OtherWorkspaceId), ("shortKey", "research"),
                 ("title", "Research"), ("description", ""));
             var folder = await Call(server, "folder_create", ("workspaceId", WorkspaceId), ("shortKey", "research"), ("name", "Reports"));

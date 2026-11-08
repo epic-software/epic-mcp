@@ -224,7 +224,8 @@ Findings, Index, and Workspace use the shared SQLite database. Select `MCP_MODUL
 - Workspace and Index remain available through their MCP tools. Posting their action IDs to `/api/actions/{action}` returns HTTP 404.
 - [Composition tests](tests/Epic.Architecture.Tests/CompositionTests.cs) exercise every advertised HTTP action with Workspace and Index selected and verify MCP discovery for both modules.
 - Select `workspace,findings` to list persisted Findings and decide Flags in Workspace. The list includes entries with and without pull requests, with stored numbers, URLs, and source branches for linked entries. Workspace alone shows an enable-Findings message on the Review page. [Workspace app tests](tests/Epic.Architecture.Tests/WorkspaceAppTests.cs)
-- Select **Review** before opening a pull request in Workspace. Linking a Finding to the pull request only records provider evidence. [Pull request persistence tests](tests/Epic.ContractTests/RepositoryPullRequestPersistenceTests.cs)
+- Select **Review** before opening a pull request in Workspace. Linking a Finding to the pull request only records provider evidence. The review follows the provider repository and request reference. If the checkout changes origin, select **Review** on the new request. The review and detail tools take an `identity` from the catalog, and numeric-only review links must be reopened from the repository page. [Pull request persistence tests](tests/Epic.ContractTests/RepositoryPullRequestPersistenceTests.cs)
+- Index validates uploads and summaries before persistence. A duplicate index, folder, or filename produces a conflict. A failed upload leaves neither metadata nor payload bytes. Completing the same summary request again returns the committed result. [Index application tests](tests/Epic.Architecture.Tests/IndexAppTests.cs)
 - The bundled Workspace package routes pull request reads by the checkout's Git origin. It uses Azure DevOps for numeric work item IDs. Register additional providers in the package composition and supply provider links through the review contracts. [Workspace package](src/Epic.Workspace.Package/WorkspacePackage.cs)
 - Findings accepts and returns pull request observations through a dedicated MCP payload. The server derives `reference` from the submitted number or external reference. [Findings wire tests](tests/Epic.ContractTests/McpWireTests.cs)
 
@@ -237,9 +238,9 @@ $env:EPIC_DATABASE = Join-Path $PWD 'artifacts/epic.db'
 dotnet ./artifacts/epic/tools/findings-db/Epic.Findings.Db.dll $env:EPIC_DATABASE
 ```
 
-Use the database tool from the same build as the server. The host validates the schema during startup. If no path is set, the database tool and host use the Epic database under the user's local application data directory.
+Use the database tool from the same build as the server. It prepares the complete shared schema. At startup, each selected feature checks the migrations and tables it needs. Index also checks the shared workspace catalog because documents need a registered destination. A missing Index table blocks Index readiness. With Index disabled, Findings and Workspace can still start when their own schema is valid. If no path is set, the database tool and host use the Epic database under the user's local application data directory. [Readiness tests](tests/Epic.Architecture.Tests/RecoveryTests.cs)
 
-When upgrading an existing database, select **Review** again for previously reviewed pull requests. The database retains their observations and Finding links. The earlier schema recorded observations without tracking the review choice.
+The database tool preserves retained reviews and Finding links during the identity upgrade. Databases from before explicit review tracking retain their observations and Finding links. Select **Review** for any request that only has an observation. [Upgrade tests](tests/Epic.ContractTests/RepositoryPullRequestPersistenceTests.cs)
 
 ### What has and has not been verified
 

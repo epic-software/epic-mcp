@@ -1,3 +1,4 @@
+using Epic.Domain.Reviews.PullRequest;
 using Epic.Ports;
 using Epic.Mcp;
 using Epic.Labs.Workspace.Definitions;
@@ -102,12 +103,12 @@ internal sealed class WorkspaceTools(DefinitionService service, WorkspaceRegistr
     [McpServerTool(Name = "workspace_pull_request_review", ReadOnly = false, Destructive = false, Idempotent = true)]
     [Description("Pulls the selected request into local review storage.")]
     [McpAppUi(ResourceUri = Uri, Visibility = [McpUiToolVisibility.App])]
-    public async Task<CallToolResult> ReviewPullRequest(string repositoryId, int number, CancellationToken cancellationToken)
+    public async Task<CallToolResult> ReviewPullRequest(string repositoryId, PullRequestIdentity identity, CancellationToken cancellationToken)
     {
         try
         {
             authorization.Demand("workspace.write");
-            return Result(await pullRequests.ReviewAsync(repositoryId, number, cancellationToken));
+            return Result(await pullRequests.ReviewAsync(repositoryId, identity, cancellationToken));
         }
         catch (PullRequestAccessException error) { return Error(error.Message); }
         catch (UnauthorizedAccessException) { return Error("Workspace access is not authorized."); }
@@ -117,10 +118,10 @@ internal sealed class WorkspaceTools(DefinitionService service, WorkspaceRegistr
     [McpServerTool(Name = "workspace_pull_request_detail", ReadOnly = true, Destructive = false)]
     [Description("Reads provider details for a locally retained pull request review.")]
     [McpAppUi(ResourceUri = Uri, Visibility = [McpUiToolVisibility.App])]
-    public async Task<CallToolResult> PullRequestDetail(string repositoryId, int number, CancellationToken cancellationToken)
+    public async Task<CallToolResult> PullRequestDetail(string repositoryId, PullRequestIdentity identity, CancellationToken cancellationToken)
     {
         authorization.Demand("workspace.read");
-        try { return Result(await pullRequests.DetailAsync(repositoryId, number, cancellationToken)); }
+        try { return Result(await pullRequests.DetailAsync(repositoryId, identity, cancellationToken)); }
         catch (PullRequestAccessException error) { return Error(error.Message); }
     }
 

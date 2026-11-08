@@ -13,7 +13,10 @@ internal static class PullRequestObservations
     {
         var retained = await db.Set<PullRequest>().SingleOrDefaultAsync(row =>
             EF.Property<string>(row, PullRequestConfiguration.RepositoryId) == repositoryId &&
-            EF.Property<string>(row, PullRequestConfiguration.ProviderPrKey) == value.Reference, token);
+            EF.Property<string>(row, PullRequestConfiguration.ProviderPrKey) == value.Reference &&
+            row.TargetRepository.Provider == value.TargetRepository.Provider &&
+            row.TargetRepository.Organization == value.TargetRepository.Organization &&
+            row.TargetRepository.NativeRepositoryId == value.TargetRepository.NativeRepositoryId, token);
         if (retained is not null)
         {
             retained.ApplyObservation(value);

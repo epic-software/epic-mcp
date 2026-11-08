@@ -25,11 +25,12 @@ internal sealed class RepositoryReviewStore(string databasePath) : IRepositoryRe
         var local = await (from review in db.Set<WorkspacePullRequestReviewRow>()
             join pull in db.Set<PullRequest>() on review.PullRequestId equals EF.Property<string>(pull, PullRequestConfiguration.PullRequestId)
             let repositoryId = EF.Property<string>(pull, PullRequestConfiguration.RepositoryId)
-            where ids.Contains(repositoryId) && pull.Number != null
-            select new { RepositoryId = repositoryId, Number = pull.Number!.Value }).ToListAsync(cancellationToken);
-        var numbers = local.ToLookup(x => x.RepositoryId, x => x.Number);
+            where ids.Contains(repositoryId)
+            select new { RepositoryId = repositoryId, pull.TargetRepository, Reference = EF.Property<string>(pull, PullRequestConfiguration.ProviderPrKey) })
+            .ToListAsync(cancellationToken);
+        var reviews = local.ToLookup(x => x.RepositoryId, x => new PullRequestIdentity(x.TargetRepository, x.Reference));
         return checkouts.Select(x => new RepositoryReviewCheckout(x.Name, x.CheckoutName, x.ShortName, x.CheckoutPath,
-            x.RepositoryId, numbers[x.RepositoryId].ToArray())).ToArray();
+            x.RepositoryId, reviews[x.RepositoryId].ToArray())).ToArray();
     }
 
     /// <inheritdoc/>

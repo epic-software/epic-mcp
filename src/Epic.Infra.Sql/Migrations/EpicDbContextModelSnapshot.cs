@@ -336,6 +336,12 @@ namespace Epic.Infra.Sql.Migrations
                         .IsRequired()
                         .HasColumnType("TEXT");
 
+                    b.Property<string>("ProviderRepositoryKey")
+                        .IsRequired()
+                        .ValueGeneratedOnAddOrUpdate()
+                        .HasColumnType("TEXT")
+                        .HasComputedColumnSql("json_array(Provider, ProviderOrganization, NativeRepositoryId)", false);
+
                     b.Property<string>("RepositoryId")
                         .IsRequired()
                         .HasColumnType("TEXT");
@@ -380,7 +386,7 @@ namespace Epic.Infra.Sql.Migrations
 
                     b.HasKey("PullRequestId");
 
-                    b.HasIndex("RepositoryId", "ProviderPrKey")
+                    b.HasIndex("RepositoryId", "ProviderPrKey", "ProviderRepositoryKey")
                         .IsUnique();
 
                     b.ToTable("PullRequests", null, t =>

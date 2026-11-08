@@ -16,6 +16,18 @@ public sealed record RepositoryIdentity(string Provider, string Organization, st
 }
 
 /// <summary>
+/// Identifies a review across checkout changes and provider-specific reference formats.
+/// </summary>
+public sealed record PullRequestIdentity(RepositoryIdentity Repository, string Reference)
+{
+    /// <summary>Keeps otherwise identical references distinct across repositories.</summary>
+    public RepositoryIdentity Repository { get; } = Repository ?? throw new ArgumentNullException(nameof(Repository));
+
+    /// <summary>Preserves the canonical reference assigned by the provider observation.</summary>
+    public string Reference { get; } = DomainGuard.Text(Reference, nameof(Reference));
+}
+
+/// <summary>
 /// Records an observation of a provider-owned pull request without assuming its lifecycle.
 /// </summary>
 public sealed class PullRequest
@@ -51,6 +63,9 @@ public sealed class PullRequest
 
     /// <summary>Distinguishes numeric and external identities in the target repository.</summary>
     public string Reference => Number is { } number ? "number:" + number.ToString(CultureInfo.InvariantCulture) : "external:" + ExternalReference;
+
+    /// <summary>Identifies the request independently of the local checkout.</summary>
+    public PullRequestIdentity Identity => new(TargetRepository, Reference);
 
     /// <summary>Captures the provider metadata and validates its stable identity.</summary>
     public PullRequest(RepositoryIdentity targetRepository, long? number, string? externalReference,
@@ -95,7 +110,7 @@ public sealed class PullRequest
     public void ApplyObservation(PullRequest observation)
     {
         ArgumentNullException.ThrowIfNull(observation);
-        if (TargetRepository != observation.TargetRepository || Reference != observation.Reference)
+        if (Identity != observation.Identity)
             throw new ArgumentException("The pull request does not match the retained repository identity.", nameof(observation));
 
         if (observation.ObservedAtUtc > ObservedAtUtc)

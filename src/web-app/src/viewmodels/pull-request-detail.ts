@@ -1,17 +1,22 @@
-import type { PullRequestReviewDetails } from "../lib/workspace-gateway.ts"
+import type { PullRequestIdentity, PullRequestReviewDetails } from "../lib/workspace-gateway.ts"
 
-export function parsePullRequestRoute(pageId: string): { repositoryId: string; number: number } | null {
-  const match = /^repositories\/([^/]+)\/pull-requests\/([1-9][0-9]*)$/.exec(pageId)
+export function parsePullRequestRoute(pageId: string): { repositoryId: string; identity: PullRequestIdentity } | null {
+  const match = /^repositories\/([^/]+)\/pull-requests\/([^/]+)\/([^/]+)\/([^/]+)\/([^/]+)$/.exec(pageId)
   if (!match) return null
   try {
-    const repositoryId = decodeURIComponent(match[1])
-    const number = Number(match[2])
-    return repositoryId.trim() && Number.isSafeInteger(number) ? { repositoryId, number } : null
+    const parts = match.slice(1).map(decodeURIComponent)
+    if (parts.some(part => !part.trim())) return null
+    const [repositoryId, provider, organization, nativeRepositoryId, reference] = parts
+    return { repositoryId, identity: { repository: { provider, organization, nativeRepositoryId }, reference } }
   } catch { return null }
 }
 
-export function pullRequestHref(repositoryId: string, number: number) {
-  return `#repositories/${encodeURIComponent(repositoryId)}/pull-requests/${number}`
+export function pullRequestKey({ repository, reference }: PullRequestIdentity) {
+  return [repository.provider, repository.organization, repository.nativeRepositoryId, reference].map(encodeURIComponent).join("/")
+}
+
+export function pullRequestHref(repositoryId: string, identity: PullRequestIdentity) {
+  return `#repositories/${encodeURIComponent(repositoryId)}/pull-requests/${pullRequestKey(identity)}`
 }
 
 export function pullRequestReviewState(detail: PullRequestReviewDetails) {
