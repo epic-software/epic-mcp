@@ -3,12 +3,12 @@ namespace Epic.Mcp;
 /// <summary>Lets Workspace show durable review data without depending on the Findings module assembly.</summary>
 public interface IWorkspaceReviewCatalog
 {
-    /// <summary>Reads Finding summaries across repositories, including those without pull requests.</summary>
-    ValueTask<WorkspaceFinding[]> ReadFindingsAsync(CancellationToken cancellationToken);
-
-    /// <summary>Reads retained Flags and their review state.</summary>
-    ValueTask<WorkspaceFlag[]> ReadFlagsAsync(CancellationToken cancellationToken);
+    /// <summary>Reads Findings and Flags from the same committed review state.</summary>
+    ValueTask<WorkspaceReviewSnapshot> ReadAsync(CancellationToken cancellationToken);
 }
+
+/// <summary>Keeps Flag decisions and their resulting Findings together in the catalog.</summary>
+public sealed record WorkspaceReviewSnapshot(WorkspaceFinding[] Findings, WorkspaceFlag[] Flags);
 
 /// <summary>Applies an explicit local review decision.</summary>
 public interface IWorkspaceFlagReview

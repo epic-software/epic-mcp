@@ -225,7 +225,10 @@ test("the designated code excerpt wins over the first excerpt", () => {
   const content = findingDetail(reviewFindings, "FND-001")!.content
   const first = content.codeExcerpts![0]
   const primary = { ...first, id: "primary", highlightedLineLabel: "12-14" }
-  assert.equal(primaryCodeExcerpt({ ...content, codeExcerpts: [first, primary], primaryCodeExcerptId: "primary" }), primary)
+  const detail = { ...content, codeExcerpts: [first, primary], primaryCodeExcerptId: "primary" }
+  assert.equal(primaryCodeExcerpt(detail), primary)
+  assert.equal(primaryCodeExcerpt({ ...detail, primaryCodeExcerptId: "unavailable" }), first)
+  assert.equal(primaryCodeExcerpt({ ...detail, codeExcerpts: [] }), undefined)
 })
 
 test("chain evidence displays authored links inline and keeps unassigned excerpts separate", () => {

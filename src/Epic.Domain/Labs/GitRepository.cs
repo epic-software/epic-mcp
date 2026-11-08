@@ -1,3 +1,5 @@
+using Epic.Domain.Reviews.PullRequest;
+
 namespace Epic.Domain.Labs;
 
 /// <summary>
@@ -84,18 +86,19 @@ public sealed class GitRepository
     }
 
     /// <summary>
-    /// Links a clone source to the hosted repository that accepts API commands.
+    /// Links a clone source to the repository identity resolved by its provider.
     /// </summary>
-    public RepositoryRemote LinkHostedRemote(Uri cloneUrl, ProviderConnection connection, string repositoryLocator)
+    public RepositoryRemote LinkHostedRemote(Uri cloneUrl, ProviderConnection connection, string repositoryLocator, RepositoryIdentity identity)
     {
         ArgumentNullException.ThrowIfNull(connection);
         ArgumentException.ThrowIfNullOrWhiteSpace(repositoryLocator);
+        ArgumentNullException.ThrowIfNull(identity);
         if (connection.OrganizationId != OrganizationId)
         {
             throw new InvalidOperationException("The provider connection belongs to a different organization.");
         }
 
-        return AddRemote(new(Guid.NewGuid(), cloneUrl, new(connection.Id, repositoryLocator)));
+        return AddRemote(new(Guid.NewGuid(), cloneUrl, new(connection.Id, repositoryLocator, identity)));
     }
 
     /// <summary>
@@ -105,9 +108,10 @@ public sealed class GitRepository
 
     private RepositoryRemote AddRemote(RepositoryRemote remote)
     {
-        if (_remotes.Any(existing => existing.HostedTarget == remote.HostedTarget
-            && (remote.HostedTarget is not null
-                || string.Equals(existing.CloneUrl.AbsoluteUri, remote.CloneUrl.AbsoluteUri, StringComparison.Ordinal))))
+        if (_remotes.Any(existing => remote.HostedTarget is { } target
+            ? existing.HostedTarget is { } hosted && hosted.ConnectionId == target.ConnectionId
+                && (hosted.Identity == target.Identity || hosted.RepositoryLocator == target.RepositoryLocator)
+            : existing.HostedTarget is null && string.Equals(existing.CloneUrl.AbsoluteUri, remote.CloneUrl.AbsoluteUri, StringComparison.Ordinal)))
         {
             throw new InvalidOperationException("This remote is already linked.");
         }
@@ -158,10 +162,11 @@ public sealed class RepositoryRemote
 /// </summary>
 public sealed record HostedRepositoryTarget
 {
-    internal HostedRepositoryTarget(Guid connectionId, string repositoryLocator)
+    internal HostedRepositoryTarget(Guid connectionId, string repositoryLocator, RepositoryIdentity identity)
     {
         ConnectionId = connectionId;
         RepositoryLocator = repositoryLocator;
+        Identity = identity;
     }
 
     /// <summary>
@@ -173,4 +178,7 @@ public sealed record HostedRepositoryTarget
     /// Preserves the adapter's locator without interpreting its format.
     /// </summary>
     public string RepositoryLocator { get; }
+
+    /// <summary>Matches pull request targets without interpreting the provider's locator.</summary>
+    public RepositoryIdentity Identity { get; }
 }

@@ -84,7 +84,7 @@ public static class EpicDatabaseMigrator
 
     private static (string RequiredMigration, string[] Tables) Scope(EpicDatabaseFeature feature) => feature switch
     {
-        EpicDatabaseFeature.Findings => (nameof(Migrations.ScopePullRequestIdentity),
+        EpicDatabaseFeature.Findings => (nameof(Migrations.ResolveHostedRepositoryIdentity),
             ["Repositories", "RepositoryRemotes", "ProviderConnections", "PullRequests", "ContentRevisions",
                 "Findings", "FindingNotes", "FindingRegistrationReceipts", "FindingDisplayNumbers", "Flags",
                 "FlagDecisions", "FlagDisplayNumbers"]),

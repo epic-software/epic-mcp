@@ -88,16 +88,9 @@ public sealed class AdoPullRequestSource(Func<CancellationToken, Uri?> readConfi
         var address = AdoRepositoryAddress.Parse(origin)
             ?? throw new PullRequestAccessException("This checkout needs an Azure DevOps origin remote to list pull requests.");
         var organization = readConfiguredOrganization(cancellationToken);
-        if (organization is not null && !SameOrganization(organization, address.OrganizationUrl))
+        if (organization is not null && AdoRepositoryAddress.OrganizationKey(organization) != AdoRepositoryAddress.OrganizationKey(address.OrganizationUrl))
             throw new PullRequestAccessException("The checkout's Azure DevOps organization differs from Settings.");
         return address;
-    }
-
-    private static bool SameOrganization(Uri left, Uri right)
-    {
-        static string Key(Uri url) => url.Host.EndsWith(".visualstudio.com", StringComparison.OrdinalIgnoreCase)
-            ? url.Host[..^".visualstudio.com".Length] : url.Host.Equals("dev.azure.com", StringComparison.OrdinalIgnoreCase) ? Uri.UnescapeDataString(url.AbsolutePath.Trim('/')) : url.AbsoluteUri.TrimEnd('/');
-        return Key(left).Equals(Key(right), StringComparison.OrdinalIgnoreCase);
     }
 
     private AdoConnection Open(AdoRepositoryAddress address)
@@ -123,10 +116,14 @@ public sealed class AdoPullRequestSource(Func<CancellationToken, Uri?> readConfi
     private static PullRequestAccessException ConnectionFailure() =>
         new("Could not connect to Azure DevOps. Check EPIC_ADO_PAT and organization access.");
 
-    private static PullRequest Observation(AdoRepositoryAddress address, PullRequestInfo pull, DateTimeOffset observed) =>
-        new(new("ado", address.OrganizationUrl.AbsoluteUri.TrimEnd('/'), pull.RepositoryId.ToString("D")),
-            pull.Number, null, pull.SourceRepositoryId is { } source ? new("ado", address.OrganizationUrl.AbsoluteUri.TrimEnd('/'), source.ToString("D")) : null,
+    /// <summary>Pins repository identity independently of the endpoint used to connect or browse.</summary>
+    internal static PullRequest Observation(AdoRepositoryAddress address, PullRequestInfo pull, DateTimeOffset observed)
+    {
+        var organization = AdoRepositoryAddress.OrganizationKey(address.OrganizationUrl);
+        return new(new("ado", organization, pull.RepositoryId.ToString("D")),
+            pull.Number, null, pull.SourceRepositoryId is { } source ? new("ado", organization, source.ToString("D")) : null,
             "refs/heads/" + pull.SourceBranch, "refs/heads/" + pull.TargetBranch, pull.Title, pull.Status, pull.IsDraft,
             pull.CreatedBy, pull.CreatedAtUtc, pull.ClosedAtUtc, new Uri(address.OrganizationUrl.AbsoluteUri.TrimEnd('/') + "/"
                 + Uri.EscapeDataString(address.Project) + "/_git/" + Uri.EscapeDataString(address.Repository) + "/pullrequest/" + pull.Number), observed);
+    }
 }

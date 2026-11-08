@@ -8,6 +8,7 @@ using Epic.Domain.Reviews.Base;
 using DomainFinding = Epic.Domain.Reviews.Finding;
 using Epic.Domain.Reviews.PullRequest;
 using Epic.Mcp;
+using Microsoft.Data.Sqlite;
 using Microsoft.EntityFrameworkCore;
 
 namespace Epic.Labs.Findings.Persistence;
@@ -18,9 +19,22 @@ namespace Epic.Labs.Findings.Persistence;
 internal sealed class WorkspaceReviewCatalog(IDbContextFactory<EpicDbContext> factory) : IWorkspaceReviewCatalog
 {
     /// <inheritdoc/>
-    public async ValueTask<WorkspaceFinding[]> ReadFindingsAsync(CancellationToken cancellationToken)
+    public async ValueTask<WorkspaceReviewSnapshot> ReadAsync(CancellationToken cancellationToken)
     {
         await using var db = await factory.CreateDbContextAsync(cancellationToken);
+        await db.Database.OpenConnectionAsync(cancellationToken);
+        using var transaction = ((SqliteConnection)db.Database.GetDbConnection()).BeginTransaction(deferred: true);
+        using var enlistment = db.Database.UseTransaction(transaction);
+        var pulls = await ReadPullRequestsAsync(db, cancellationToken);
+        var findings = await ReadFindingsAsync(db, pulls, cancellationToken);
+        var flags = await ReadFlagsAsync(db, pulls, cancellationToken);
+        await transaction.CommitAsync(cancellationToken);
+        return new(findings, flags);
+    }
+
+    private static async Task<WorkspaceFinding[]> ReadFindingsAsync(EpicDbContext db,
+        IReadOnlyDictionary<string, PullRequest> pulls, CancellationToken cancellationToken)
+    {
         var labels = (await (from repository in db.Set<RepositoryRow>()
             join checkout in db.Set<WorkspaceRepositoryRow>() on repository.RepositoryId equals checkout.RepositoryId into checkouts
             from checkout in checkouts.DefaultIfEmpty()
@@ -30,7 +44,6 @@ internal sealed class WorkspaceReviewCatalog(IDbContextFactory<EpicDbContext> fa
             .Where(x => x.Decision != null && x.Decision.FindingId != null)
             .Join(db.Set<FlagDisplayNumber>(), x => x.Id, number => number.FlagId, (flag, number) => new { Flag = flag, number.Number })
             .ToListAsync(cancellationToken)).ToDictionary(x => x.Flag.Decision!.FindingId!);
-        var pulls = await ReadPullRequestsAsync(db, cancellationToken);
         var rows = await FindingSqlRepository.WithDetails(db).OrderByDescending(x => x.CreatedAt).ThenBy(x => x.Id)
             .Join(db.Set<FindingDisplayNumber>(), x => x.Id, number => number.FindingId, (finding, number) => new { Finding = finding, number.Number })
             .ToListAsync(cancellationToken);
@@ -49,11 +62,9 @@ internal sealed class WorkspaceReviewCatalog(IDbContextFactory<EpicDbContext> fa
         }).ToArray();
     }
 
-    /// <inheritdoc/>
-    public async ValueTask<WorkspaceFlag[]> ReadFlagsAsync(CancellationToken cancellationToken)
+    private static async Task<WorkspaceFlag[]> ReadFlagsAsync(EpicDbContext db,
+        IReadOnlyDictionary<string, PullRequest> pulls, CancellationToken cancellationToken)
     {
-        await using var db = await factory.CreateDbContextAsync(cancellationToken);
-        var pulls = await ReadPullRequestsAsync(db, cancellationToken);
         var rows = await db.Set<Flag>().Include(x => x.DraftContentRevision).Include(x => x.Decision)
             .OrderByDescending(x => x.RaisedAt).ThenBy(x => x.Id)
             .Join(db.Set<FlagDisplayNumber>(), x => x.Id, number => number.FlagId, (flag, number) => new { Flag = flag, number.Number })

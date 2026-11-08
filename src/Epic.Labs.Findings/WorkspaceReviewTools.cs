@@ -29,11 +29,7 @@ internal sealed class WorkspaceReviewTools(IWorkspaceReviewCatalog catalog, IWor
     {
         authorization.Demand("workspace.read");
         authorization.Demand("findings.query");
-        return Result(new
-        {
-            findings = await catalog.ReadFindingsAsync(cancellationToken),
-            flags = await catalog.ReadFlagsAsync(cancellationToken)
-        });
+        return Result(await catalog.ReadAsync(cancellationToken));
     }
 
     /// <summary>Applies the decision selected by the Workspace user.</summary>

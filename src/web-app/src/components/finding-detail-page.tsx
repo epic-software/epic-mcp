@@ -18,7 +18,7 @@ import {
   RecordDetails,
   SeverityBadge,
 } from "@/components/review-primitives"
-import { chainEvidence, formatReviewDate } from "@/lib/finding-navigation"
+import { chainEvidence, formatReviewDate, primaryCodeExcerpt } from "@/lib/finding-navigation"
 import type {
   ConcernContentRevisionViewModel,
   FindingDetailViewModel,
@@ -94,7 +94,7 @@ export function FindingRecord({ detail }: { detail: FindingDetailViewModel }) {
           </RecordField>
           <RecordField label="Relative path">
             <span className="font-mono text-[11px]">
-              {remark?.path ?? content.codeExcerpts?.[0]?.path ?? "Not supplied"}
+              {remark?.path ?? primaryCodeExcerpt(content)?.path ?? "Not supplied"}
             </span>
           </RecordField>
           <RecordField label="Category draft">
@@ -173,7 +173,7 @@ export function ConcernSummary({
 export function FindingDetailPage({ detail }: { detail: FindingDetailViewModel }) {
   const [tab, setTab] = useState("overview")
   const { finding, content, remark } = detail
-  const primaryCode = content.codeExcerpts?.[0]
+  const primaryCode = primaryCodeExcerpt(content)
   const reproduction = content.reproductionReport
   const { steps, unlinkedExcerpts } = chainEvidence(content)
   return (

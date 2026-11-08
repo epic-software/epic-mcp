@@ -1,6 +1,6 @@
 {
   "id": "index",
-  "contractApi": 2,
+  "contractApi": 3,
   "entryAssembly": "Epic.Labs.Index.dll",
   "entryType": "Epic.Labs.Index.IndexModule",
   "requires": [],

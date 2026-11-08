@@ -1,29 +1,82 @@
-const { spawn } = require('node:child_process');
+const assert = require('node:assert/strict');
+const { execFileSync, spawn } = require('node:child_process');
+const { mkdtempSync, readdirSync, rmSync } = require('node:fs');
+const os = require('node:os');
 const path = require('node:path');
 const readline = require('node:readline');
 
-const root = process.argv[2];
-const executable = path.join(root, process.platform === 'win32' ? 'Epic.Mcp.Host.exe' : 'Epic.Mcp.Host');
-const child = spawn(executable, [], { env: { ...process.env, MCP_MODULES: 'prompt-assistance' }, stdio: ['pipe', 'pipe', 'inherit'] });
-const timeout = setTimeout(() => { console.error('MCP smoke test timed out'); child.kill(); process.exitCode = 1; }, 30000);
-child.on('error', error => { console.error(error); clearTimeout(timeout); process.exitCode = 1; });
-child.on('exit', code => { clearTimeout(timeout); if (!passed) { console.error(`MCP server exited before smoke test completed: ${code}`); process.exitCode = 1; } });
-let passed = false;
-function send(message) { child.stdin.write(JSON.stringify(message) + '\n'); }
-readline.createInterface({ input: child.stdout }).on('line', line => {
+const requiredTools = [
+  'analysis_analyze_code',
+  'findings_register',
+  'index_catalog',
+  'prompt_evaluate',
+  'workspace_open',
+  'workspace_findings_list',
+];
+
+async function verifyHost(executable, env) {
+  const child = spawn(executable, [], { env, stdio: ['pipe', 'pipe', 'inherit'], windowsHide: true });
+  const closed = new Promise(resolve => child.once('close', resolve));
+  let failure;
+  child.on('error', error => { failure = error; });
+  child.stdin.on('error', error => { failure ??= error; });
+  const timeout = setTimeout(() => {
+    failure = new Error('MCP smoke test timed out.');
+    child.kill();
+  }, 30_000);
+  const lines = readline.createInterface({ input: child.stdout, crlfDelay: Infinity });
+  function send(message) {
+    child.stdin.write(JSON.stringify({ jsonrpc: '2.0', ...message }) + '\n');
+  }
+
   try {
-    const response = JSON.parse(line);
-    if (response.error) throw new Error(JSON.stringify(response.error));
-    if (response.id === 1) {
-      if (!response.result?.protocolVersion) throw new Error('Missing initialization result');
-      send({ jsonrpc: '2.0', method: 'notifications/initialized' });
-      send({ jsonrpc: '2.0', id: 2, method: 'tools/list', params: {} });
-    } else if (response.id === 2) {
-      if (!response.result?.tools?.some(tool => tool.name === 'prompt_evaluate')) throw new Error('Prompt module tool missing');
-      passed = true;
-      clearTimeout(timeout);
-      child.kill();
+    send({ id: 1, method: 'initialize', params: {
+      protocolVersion: '2025-11-25',
+      capabilities: { extensions: { 'io.modelcontextprotocol/ui': { mimeTypes: ['text/html;profile=mcp-app'] } } },
+      clientInfo: { name: 'package-smoke-test', version: '1' },
+    } });
+    for await (const line of lines) {
+      const response = JSON.parse(line);
+      if (response.error) throw new Error(JSON.stringify(response.error));
+      if (response.id === 1) {
+        assert(response.result?.protocolVersion, 'Missing initialization result.');
+        send({ method: 'notifications/initialized' });
+        send({ id: 2, method: 'tools/list', params: {} });
+      } else if (response.id === 2) {
+        const tools = new Set(response.result?.tools?.map(tool => tool.name));
+        for (const name of requiredTools) assert(tools.has(name), 'Missing packaged tool ' + name);
+        return;
+      }
     }
-  } catch (error) { console.error(error); child.kill(); process.exitCode = 1; }
+    throw failure ?? new Error('MCP server exited before smoke test completed.');
+  } finally {
+    clearTimeout(timeout);
+    lines.close();
+    child.kill();
+    await closed;
+  }
+}
+
+async function main() {
+  const root = path.resolve(process.argv[2]);
+  const modulesRoot = path.join(root, 'modules');
+  const modules = readdirSync(modulesRoot, { withFileTypes: true }).filter(entry => entry.isDirectory()).map(entry => entry.name);
+  const scratch = mkdtempSync(path.join(os.tmpdir(), 'epic-package-'));
+  const extension = process.platform === 'win32' ? '.exe' : '';
+  try {
+    const database = path.join(scratch, 'epic.db');
+    execFileSync(path.join(root, 'tools', 'findings-db', 'Epic.Findings.Db' + extension), [database],
+      { stdio: 'inherit', timeout: 30_000, windowsHide: true });
+    const env = { ...process.env, MCP_MODULES: modules.join(','), MCP_MODULE_ROOT: modulesRoot, EPIC_DATABASE: database };
+    delete env.MCP_UI_URL;
+    await verifyHost(path.join(root, 'Epic.Mcp.Host' + extension), env);
+    console.log('Verified packaged MCP modules ' + modules.join(', '));
+  } finally {
+    rmSync(scratch, { recursive: true, force: true });
+  }
+}
+
+main().catch(error => {
+  console.error(error);
+  process.exitCode = 1;
 });
-send({ jsonrpc: '2.0', id: 1, method: 'initialize', params: { protocolVersion: '2025-03-26', capabilities: {}, clientInfo: { name: 'package-smoke-test', version: '1' } } });

@@ -140,24 +140,13 @@ internal sealed class FindingSqlRepository(IDbContextFactory<EpicDbContext> fact
         }
         if (observation is { } pull)
         {
-            var remotes = await (from remote in db.Set<RepositoryRemoteRow>()
-                join provider in db.Set<ProviderConnectionRow>() on remote.ConnectionId equals provider.ConnectionId
-                where remote.RepositoryId == id
-                select new { provider.Provider, provider.ServiceUrl, remote.RepositoryLocator }).ToListAsync(token);
-            var target = pull.TargetRepository;
-            var providerName = target.Provider switch { "ado" => "AzureDevOps", "github" => "GitHub", _ => target.Provider };
-            if (remotes.Count != 0 && !remotes.Any(remote => remote.Provider == providerName
-                && remote.ServiceUrl.TrimEnd('/').Equals(target.Organization.TrimEnd('/'), StringComparison.OrdinalIgnoreCase)
-                && remote.RepositoryLocator is not null && MatchesRepository(remote.RepositoryLocator, target.NativeRepositoryId)))
+            var hostedIdentities = await db.Set<RepositoryRemoteRow>()
+                .Where(remote => remote.RepositoryId == id && remote.ConnectionId != null)
+                .Select(remote => remote.ProviderIdentity).ToListAsync(token);
+            if (hostedIdentities.Count != 0 && !hostedIdentities.Contains(pull.TargetRepository))
                 throw new ArgumentException("The pull request target does not match this repository.", nameof(observation));
         }
         return id;
-    }
-
-    private static bool MatchesRepository(string locator, string repository)
-    {
-        using var document = JsonDocument.Parse(locator);
-        return document.RootElement.GetProperty("repository").GetString() == repository;
     }
 
     /// <summary>Preserves the latest observation for the repository-qualified pull request.</summary>

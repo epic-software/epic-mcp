@@ -1,6 +1,6 @@
 {
   "id": "analysis",
-  "contractApi": 2,
+  "contractApi": 3,
   "entryAssembly": "Epic.Analysis.dll",
   "entryType": "Epic.Analysis.AnalysisModule",
   "requires": [],

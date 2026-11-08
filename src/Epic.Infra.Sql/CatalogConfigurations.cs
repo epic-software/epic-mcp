@@ -20,7 +20,7 @@ internal sealed record ProviderConnectionRow(string ConnectionId, string Organiz
 
 /// <summary>Retains the ordered remotes known for a repository.</summary>
 internal sealed record RepositoryRemoteRow(string RepositoryId, int Ordinal, string OrganizationId, string CloneUrl,
-    string? ConnectionId, string? RepositoryLocator);
+    string? ConnectionId, string? RepositoryLocator, RepositoryIdentity? ProviderIdentity);
 
 /// <summary>Lets the same workspace code exist in different organizations.</summary>
 internal sealed class WorkspaceConfiguration : IEntityTypeConfiguration<WorkspaceRow>
@@ -89,6 +89,8 @@ internal sealed class RepositoryRemoteConfiguration : IEntityTypeConfiguration<R
             table.HasCheckConstraint("CK_RepositoryRemotes_HostedTarget", "(ConnectionId IS NULL) = (RepositoryLocator IS NULL)");
         });
         builder.HasKey(x => new { x.RepositoryId, x.Ordinal });
+        builder.Property(x => x.ProviderIdentity).HasConversion(
+            value => ReviewJson.Write(value), value => ReviewJson.Read<RepositoryIdentity>(value));
         builder.HasOne<RepositoryRow>().WithMany().HasForeignKey(x => new { x.RepositoryId, x.OrganizationId })
             .HasPrincipalKey(x => new { x.RepositoryId, x.OrganizationId }).OnDelete(DeleteBehavior.Restrict);
         builder.HasOne<ProviderConnectionRow>().WithMany().HasForeignKey(x => new { x.ConnectionId, x.OrganizationId })

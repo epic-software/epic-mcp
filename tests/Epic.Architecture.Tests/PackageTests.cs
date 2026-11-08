@@ -126,7 +126,7 @@ public sealed class PackageTests
         {
             switch (defect)
             {
-                case "contract": manifest["contractApi"] = 1; break;
+                case "contract": manifest["contractApi"] = 2; break;
                 case "requires":
                 case "cycle": manifest["requires"] = new System.Text.Json.Nodes.JsonArray("findings"); break;
                 case "id": manifest["id"] = "wrong"; break;

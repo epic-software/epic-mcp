@@ -9,9 +9,9 @@ namespace Epic.Mcp;
 public static class ModuleContract
 {
     /// <summary>
-    /// Requires host and module manifests to declare version 2 without version-range compatibility.
+    /// Requires host and module manifests to declare version 3 without version-range compatibility.
     /// </summary>
-    public const int ApiVersion = 2;
+    public const int ApiVersion = 3;
     /// <summary>
     /// Provides immutable camel-case web JSON settings for concurrent boundary serialization.
     /// </summary>
