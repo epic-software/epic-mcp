@@ -22,6 +22,7 @@ internal sealed class WorkspaceTools(DefinitionService service, WorkspaceRegistr
     /// <summary>Gives composition the exact registered tool inventory.</summary>
     internal static IReadOnlyList<string> Names { get; } = [
         "workspace_open",
+        "workspace_catalog",
         "create_workspace",
         WorkItemTools.ReadName,
         "workspace_browse_folders",
@@ -51,7 +52,7 @@ internal sealed class WorkspaceTools(DefinitionService service, WorkspaceRegistr
         if (entry.FirstWorkspace) return EntryResult(entry, "Open the Epic view to create your first workspace.");
 
         var model = service.Read(cancellationToken);
-        var counts = new { entry.Mode, entry.Workspace, FindingsAvailable, contextCount = model.BoundedContexts.Length, conceptCount = model.Concepts.Length, relationshipCount = model.Relationships.Length };
+        var counts = new { entry.Mode, entry.Workspace, entry.Workspaces, FindingsAvailable, contextCount = model.BoundedContexts.Length, conceptCount = model.Concepts.Length, relationshipCount = model.Relationships.Length };
         return Result(counts, $"Epic Workspace: {counts.contextCount} bounded contexts, {counts.conceptCount} concepts and {counts.relationshipCount} relationships.");
     });
 
@@ -62,6 +63,11 @@ internal sealed class WorkspaceTools(DefinitionService service, WorkspaceRegistr
     [McpMeta("openai/ui", JsonValue = """{"entrypoints":[{"type":"thread"}]}""")]
     public CallToolResult CreateWorkspace() => Run("workspace.write", () =>
         EntryResult(registration.Entry(create: true), "Name the workspace and choose its repository folders in the Epic view."));
+
+    /// <summary>Finds workspace and repository IDs without contacting a Git provider.</summary>
+    [McpServerTool(Name = "workspace_catalog", ReadOnly = true, Destructive = false)]
+    [Description("Lists local workspaces and their registered repositories. Use the workspace ID, repository ID and short key when registering a Flag.")]
+    public CallToolResult Catalog() => Run("workspace.read", () => Result(new { workspaces = registration.Catalog() }));
 
     /// <summary>Provides folder navigation for the user's checkout selection.</summary>
     [McpServerTool(Name = "workspace_browse_folders", ReadOnly = true, Destructive = false)]
@@ -93,22 +99,22 @@ internal sealed class WorkspaceTools(DefinitionService service, WorkspaceRegistr
     [McpServerTool(Name = "workspace_review_catalog", ReadOnly = true, Destructive = false)]
     [Description("Lists Workspace repositories and their active pull requests.")]
     [McpAppUi(ResourceUri = Uri, Visibility = [McpUiToolVisibility.App])]
-    public async Task<CallToolResult> GetReviewCatalog(CancellationToken cancellationToken)
+    public async Task<CallToolResult> GetReviewCatalog(Guid workspaceId, CancellationToken cancellationToken)
     {
         authorization.Demand("workspace.read");
-        return Result(new { repositories = await pullRequests.ListAsync(cancellationToken) });
+        return Result(new { repositories = await pullRequests.ListAsync(workspaceId, cancellationToken) });
     }
 
     /// <summary>Retains only the pull request explicitly chosen for local review.</summary>
     [McpServerTool(Name = "workspace_pull_request_review", ReadOnly = false, Destructive = false, Idempotent = true)]
     [Description("Pulls the selected request into local review storage.")]
     [McpAppUi(ResourceUri = Uri, Visibility = [McpUiToolVisibility.App])]
-    public async Task<CallToolResult> ReviewPullRequest(string repositoryId, PullRequestIdentity identity, CancellationToken cancellationToken)
+    public async Task<CallToolResult> ReviewPullRequest(Guid workspaceId, string repositoryId, PullRequestIdentity identity, CancellationToken cancellationToken)
     {
         try
         {
             authorization.Demand("workspace.write");
-            return Result(await pullRequests.ReviewAsync(repositoryId, identity, cancellationToken));
+            return Result(await pullRequests.ReviewAsync(workspaceId, repositoryId, identity, cancellationToken));
         }
         catch (PullRequestAccessException error) { return Error(error.Message); }
         catch (UnauthorizedAccessException) { return Error("Workspace access is not authorized."); }
@@ -118,10 +124,10 @@ internal sealed class WorkspaceTools(DefinitionService service, WorkspaceRegistr
     [McpServerTool(Name = "workspace_pull_request_detail", ReadOnly = true, Destructive = false)]
     [Description("Reads provider details for a locally retained pull request review.")]
     [McpAppUi(ResourceUri = Uri, Visibility = [McpUiToolVisibility.App])]
-    public async Task<CallToolResult> PullRequestDetail(string repositoryId, PullRequestIdentity identity, CancellationToken cancellationToken)
+    public async Task<CallToolResult> PullRequestDetail(Guid workspaceId, string repositoryId, PullRequestIdentity identity, CancellationToken cancellationToken)
     {
         authorization.Demand("workspace.read");
-        try { return Result(await pullRequests.DetailAsync(repositoryId, identity, cancellationToken)); }
+        try { return Result(await pullRequests.DetailAsync(workspaceId, repositoryId, identity, cancellationToken)); }
         catch (PullRequestAccessException error) { return Error(error.Message); }
     }
 
@@ -239,7 +245,7 @@ internal sealed class WorkspaceTools(DefinitionService service, WorkspaceRegistr
     private bool FindingsAvailable => services.IsService(typeof(IWorkspaceReviewCatalog)) && services.IsService(typeof(IWorkspaceFlagReview));
 
     private CallToolResult EntryResult(WorkspaceEntry entry, string summary) =>
-        Result(new { entry.Mode, entry.FirstWorkspace, entry.DraftId, entry.Workspace, FindingsAvailable }, summary);
+        Result(new { entry.Mode, entry.FirstWorkspace, entry.DraftId, entry.Workspace, entry.Workspaces, FindingsAvailable }, summary);
 
     private static CallToolResult Result<T>(T value, string? summary = null) => new()
     {

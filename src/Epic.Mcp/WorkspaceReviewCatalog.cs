@@ -4,7 +4,7 @@ namespace Epic.Mcp;
 public interface IWorkspaceReviewCatalog
 {
     /// <summary>Reads Findings and Flags from the same committed review state.</summary>
-    ValueTask<WorkspaceReviewSnapshot> ReadAsync(CancellationToken cancellationToken);
+    ValueTask<WorkspaceReviewSnapshot> ReadAsync(Guid workspaceId, CancellationToken cancellationToken);
 }
 
 /// <summary>Keeps Flag decisions and their resulting Findings together in the catalog.</summary>
@@ -14,12 +14,12 @@ public sealed record WorkspaceReviewSnapshot(WorkspaceFinding[] Findings, Worksp
 public interface IWorkspaceFlagReview
 {
     /// <summary>Accepts or dismisses a raised Flag and persists the result.</summary>
-    ValueTask<string?> DecideAsync(string id, bool accept, string actor, DateTimeOffset now, CancellationToken cancellationToken);
+    ValueTask<string?> DecideAsync(Guid workspaceId, string id, bool accept, string actor, DateTimeOffset now, CancellationToken cancellationToken);
 }
 
 /// <summary>Projects the retained Flag, pull request scope and optional accepted Finding.</summary>
 public sealed record WorkspaceFlag(string Id, string DisplayId, string RepositoryKey, long? PullRequestNumber, string? PullRequestUrl,
-    string? Branch, string Status, DateTimeOffset RaisedAt, string? FindingId, WorkspaceFindingRevision Revision);
+    string? Branch, string Status, DateTimeOffset RaisedAt, string? FindingId, WorkspaceFindingRevision Revision, string? RepositoryName);
 
 /// <summary>Projects the retained identity, revision summaries and review scope.</summary>
 public sealed record WorkspaceFinding(string Id, string DisplayId, string RepositoryKey, string? RepositoryName,

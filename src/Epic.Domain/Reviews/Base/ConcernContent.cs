@@ -17,7 +17,7 @@ public sealed record ConcernContent
     /// </summary>
     public string ShortDescription { get; }
     /// <summary>
-    /// Authored severity without an assumed enum or score.
+    /// Severity selected from the review scale.
     /// </summary>
     public Severity Severity { get; }
     /// <summary>
@@ -50,7 +50,7 @@ public sealed record ConcernContent
     /// </summary>
     /// <param name="title">Nonblank exact authored title.</param>
     /// <param name="shortDescription">Nonblank exact authored concern description.</param>
-    /// <param name="severity">Authored severity without an assumed enum or score.</param>
+    /// <param name="severity">Severity selected from the review scale.</param>
     /// <param name="reporter">Optional supplied authorship, never inferred from workflow actors.</param>
     /// <param name="codeExcerpts">Optional source evidence; null and empty remain distinct.</param>
     /// <param name="claimAssessment">Optional authored claim assessment.</param>

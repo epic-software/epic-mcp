@@ -17,7 +17,9 @@ public static class FindingsPersistence
     public static void AddFindingsPersistence(this IServiceCollection services, string databasePath)
     {
         services.AddEpicPersistence(databasePath);
-        services.AddSingleton<IFindingRepository, FindingSqlRepository>();
+        services.AddSingleton<FindingSqlRepository>();
+        services.AddSingleton<IFindingRepository>(provider => provider.GetRequiredService<FindingSqlRepository>());
+        services.AddSingleton<IFlagRegistrationStore>(provider => provider.GetRequiredService<FindingSqlRepository>());
         services.AddSingleton<IWorkspaceReviewCatalog, WorkspaceReviewCatalog>();
         services.AddSingleton<IWorkspaceFlagReview, WorkspaceFlagReview>();
     }

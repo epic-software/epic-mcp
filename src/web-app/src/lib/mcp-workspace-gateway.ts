@@ -3,6 +3,7 @@ import type { PersistedFinding, PersistedFlag, WorkspaceGateway, WorkspaceIdenti
 
 export type WorkspaceEntry = ({ mode: "workspace" } | { mode: "setup"; firstWorkspace: boolean; draftId: string }) & {
   workspace?: WorkspaceIdentity
+  workspaces: WorkspaceIdentity[]
   findingsAvailable: boolean
 }
 
@@ -23,7 +24,7 @@ export interface WorkspaceSetupGateway {
   launchWorkspace: (draftId: string, name: string, repositories: WorkspaceRepositoryDraft[]) => Promise<WorkspaceIdentity>
 }
 
-export function createMcpWorkspaceGateway(app: Pick<App, "callServerTool" | "openLink">): WorkspaceGateway & WorkspaceSetupGateway {
+export function createMcpWorkspaceGateway(app: Pick<App, "callServerTool" | "openLink">, workspaceId?: string): WorkspaceGateway & WorkspaceSetupGateway {
   async function call<T>(operation: string, args: Record<string, unknown>, signal?: AbortSignal): Promise<T> {
     const result = await app.callServerTool({ name: "workspace_" + operation, arguments: args }, { signal })
     if (result.isError) {
@@ -34,6 +35,11 @@ export function createMcpWorkspaceGateway(app: Pick<App, "callServerTool" | "ope
     return result.structuredContent as T
   }
 
+  function scoped<T>(operation: string, args: Record<string, unknown>, signal?: AbortSignal) {
+    if (!workspaceId) return Promise.reject(new Error("Select a workspace first."))
+    return call<T>(operation, { workspaceId, ...args }, signal)
+  }
+
   return {
     async openExternalLink(url) {
       const result = await app.openLink({ url })
@@ -41,11 +47,11 @@ export function createMcpWorkspaceGateway(app: Pick<App, "callServerTool" | "ope
     },
     browseFolders: (path, signal) => call("browse_folders", path === undefined ? {} : { path }, signal),
     launchWorkspace: (draftId, name, repositories) => call("launch", { draftId, name, repositories }),
-    async decideFlag(id, accept) { await call("flag_decide", { id, accept }) },
-    readFindings: (signal) => call<{ findings: PersistedFinding[]; flags: PersistedFlag[] }>("findings_list", {}, signal),
-    readReviewCatalog: async (signal) => (await call<{ repositories: WorkspaceReviewRepository[] }>("review_catalog", {}, signal)).repositories,
-    reviewPullRequest: (repositoryId, identity) => call("pull_request_review", { repositoryId, identity }),
-    readPullRequestDetail: (repositoryId, identity, signal) => call("pull_request_detail", { repositoryId, identity }, signal),
+    async decideFlag(id, accept) { await scoped("flag_decide", { id, accept }) },
+    readFindings: (signal) => scoped<{ findings: PersistedFinding[]; flags: PersistedFlag[] }>("findings_list", {}, signal),
+    readReviewCatalog: async (signal) => (await scoped<{ repositories: WorkspaceReviewRepository[] }>("review_catalog", {}, signal)).repositories,
+    reviewPullRequest: (repositoryId, identity) => scoped("pull_request_review", { repositoryId, identity }),
+    readPullRequestDetail: (repositoryId, identity, signal) => scoped("pull_request_detail", { repositoryId, identity }, signal),
     readModel: (signal) => call("model_get", {}, signal),
     readSettings: (signal) => call("settings_get", {}, signal),
     saveSettings: (input) => call("settings_save", { ...input }),

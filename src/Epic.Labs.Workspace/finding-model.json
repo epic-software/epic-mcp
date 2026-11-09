@@ -69,7 +69,7 @@
       "name": "Severity",
       "definition": "The severity assessment authored as part of an exact concern content revision.",
       "kind": "ValueObject",
-      "notes": "Source: flag-finding-ddd.md, What belongs in the immutable content revision.\nExplicitly described as value-like. The source does not prescribe a severity enum or calculation policy; no levels are invented.",
+      "notes": "Source: flag-finding-ddd.md, What belongs in the immutable content revision.\nThe review scale uses Critical, High, Medium and Low. Flag registration defaults to Medium when the impact is uncertain.",
       "reviewStatus": "Draft"
     },
     {

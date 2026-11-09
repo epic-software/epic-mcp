@@ -9,10 +9,10 @@ namespace Epic.Labs.Workspace;
 internal sealed class RepositoryPullRequests(IRepositoryReviewStore store, ICheckoutOriginReader origins, IRepositoryPullRequestSource source)
 {
     /// <summary>Reads provider metadata without admitting it to local storage.</summary>
-    internal async Task<RepositoryPullRequestCatalog[]> ListAsync(CancellationToken cancellationToken)
+    internal async Task<RepositoryPullRequestCatalog[]> ListAsync(Guid workspaceId, CancellationToken cancellationToken)
     {
         var result = new List<RepositoryPullRequestCatalog>();
-        foreach (var checkout in await store.ListAsync(cancellationToken))
+        foreach (var checkout in await store.ListAsync(workspaceId, cancellationToken))
         {
             try
             {
@@ -25,22 +25,22 @@ internal sealed class RepositoryPullRequests(IRepositoryReviewStore store, IChec
     }
 
     /// <summary>Rechecks the provider before retaining only the request chosen for review.</summary>
-    internal async Task<RepositoryPullRequestSummary> ReviewAsync(string repositoryId, PullRequestIdentity identity, CancellationToken cancellationToken)
+    internal async Task<RepositoryPullRequestSummary> ReviewAsync(Guid workspaceId, string repositoryId, PullRequestIdentity identity, CancellationToken cancellationToken)
     {
-        var checkout = (await store.ListAsync(cancellationToken)).SingleOrDefault(x => x.RepositoryId == repositoryId)
+        var checkout = (await store.ListAsync(workspaceId, cancellationToken)).SingleOrDefault(x => x.RepositoryId == repositoryId)
             ?? throw new PullRequestAccessException("The repository is not registered in this workspace.");
         var origin = await origins.ReadAsync(checkout.CheckoutPath, cancellationToken);
         var preview = await source.ReadAsync(origin, identity, cancellationToken);
         var pull = preview.Observation;
         if (pull.Identity != identity) throw new PullRequestAccessException("The provider returned a different pull request.");
-        await store.RetainAsync(repositoryId, pull, cancellationToken);
+        await store.RetainAsync(workspaceId, repositoryId, pull, cancellationToken);
         return Summary(pull, preview.Description, true);
     }
 
     /// <summary>Requires a local review before reading its provider detail.</summary>
-    internal async Task<RepositoryPullRequestDetail> DetailAsync(string repositoryId, PullRequestIdentity identity, CancellationToken cancellationToken)
+    internal async Task<RepositoryPullRequestDetail> DetailAsync(Guid workspaceId, string repositoryId, PullRequestIdentity identity, CancellationToken cancellationToken)
     {
-        var checkout = (await store.ListAsync(cancellationToken)).SingleOrDefault(x => x.RepositoryId == repositoryId)
+        var checkout = (await store.ListAsync(workspaceId, cancellationToken)).SingleOrDefault(x => x.RepositoryId == repositoryId)
             ?? throw new PullRequestAccessException("The repository is not registered in this workspace.");
         if (!checkout.LocalReviews.Contains(identity))
             throw new PullRequestAccessException("Choose Review on the repository page before opening this pull request.");
@@ -66,9 +66,9 @@ internal sealed class RepositoryPullRequests(IRepositoryReviewStore store, IChec
 internal interface IRepositoryReviewStore
 {
     /// <summary>Reads membership and the exact provider requests already selected for review.</summary>
-    Task<RepositoryReviewCheckout[]> ListAsync(CancellationToken cancellationToken);
+    Task<RepositoryReviewCheckout[]> ListAsync(Guid workspaceId, CancellationToken cancellationToken);
     /// <summary>Commits the observation and its explicit review together under the registered repository.</summary>
-    Task RetainAsync(string repositoryId, PullRequest pull, CancellationToken cancellationToken);
+    Task RetainAsync(Guid workspaceId, string repositoryId, PullRequest pull, CancellationToken cancellationToken);
 }
 
 /// <summary>Scopes external reads and local membership to a registered checkout.</summary>

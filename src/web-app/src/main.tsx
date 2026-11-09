@@ -21,7 +21,8 @@ loadEpicBrandFont()
 initializeTheme()
 
 function ConnectedWorkspace({ app, entry, onOpenWorkspace }: { app: McpApp; entry: WorkspaceEntry | null; onOpenWorkspace: (workspace?: WorkspaceIdentity) => void }) {
-  const gateway = useMemo(() => createMcpWorkspaceGateway(app), [app])
+  const workspaceId = entry?.workspace?.id
+  const gateway = useMemo(() => createMcpWorkspaceGateway(app, workspaceId), [app, workspaceId])
   const loadDiagramRenderer = useMemo(() => createDiagramRendererLoader(app), [app])
   const [host, setHost] = useState(() => app.getHostContext())
   const [displayError, setDisplayError] = useState("")
@@ -69,9 +70,16 @@ function ConnectedWorkspace({ app, entry, onOpenWorkspace }: { app: McpApp; entr
     {!entry ? <p className="p-6" role="status">Opening Epic Workspace...</p>
       : entry.mode === "setup" ? <WorkspaceSetup key={entry.draftId} entry={entry} gateway={gateway} displayControl={control} onOpenWorkspace={onOpenWorkspace} />
       : <WorkspaceDiagramRenderer.Provider value={loadDiagramRenderer}>
-        <App gateway={gateway} workspace={entry.workspace} findingsAvailable={entry.findingsAvailable} displayControl={control} />
+        <App key={workspaceId} gateway={gateway} workspace={entry.workspace} workspaces={entry.workspaces}
+          onSelectWorkspace={onOpenWorkspace} findingsAvailable={entry.findingsAvailable} displayControl={control} />
       </WorkspaceDiagramRenderer.Provider>}
   </ThemeProvider>
+}
+
+function workspaceIdentity(value: unknown): WorkspaceIdentity | undefined {
+  if (!value || typeof value !== "object") return undefined
+  const { id, code, name } = value as Partial<WorkspaceIdentity>
+  if (typeof id === "string" && typeof code === "string" && typeof name === "string") return { id, code, name }
 }
 
 function WorkspaceView() {
@@ -89,14 +97,16 @@ function WorkspaceView() {
           return
         }
         const data = result.structuredContent as Record<string, unknown> | undefined
-        const identity = data?.workspace as Partial<WorkspaceIdentity> | null | undefined
-        const workspace = identity && typeof identity.id === "string" && typeof identity.code === "string" && typeof identity.name === "string"
-          ? { id: identity.id, code: identity.code, name: identity.name } : undefined
+        const workspaces = Array.isArray(data?.workspaces)
+          ? data.workspaces.map(workspaceIdentity).filter((item): item is WorkspaceIdentity => Boolean(item))
+          : []
+        const initial = workspaceIdentity(data?.workspace)
+        const workspace = workspaces.find(item => item.id === initial?.id)
         const findingsAvailable = data?.findingsAvailable === true
         if (data?.mode === "setup" && typeof data.firstWorkspace === "boolean" && typeof data.draftId === "string") {
-          setEntry({ mode: "setup", firstWorkspace: data.firstWorkspace, draftId: data.draftId, workspace, findingsAvailable })
+          setEntry({ mode: "setup", firstWorkspace: data.firstWorkspace, draftId: data.draftId, workspace, workspaces, findingsAvailable })
         } else if (data?.mode === "workspace") {
-          setEntry({ mode: "workspace", workspace, findingsAvailable })
+          setEntry({ mode: "workspace", workspace, workspaces, findingsAvailable })
         } else {
           setLaunchError("Epic did not return a workspace entry.")
           return
@@ -110,7 +120,12 @@ function WorkspaceView() {
   if (launchError) return <p className="p-6" role="alert">{launchError}</p>
   if (!isConnected || !app) return <p className="p-6" role="status">Connecting to Epic Workspace...</p>
   return <ConnectedWorkspace app={app} entry={entry} onOpenWorkspace={workspace => setEntry(current =>
-    current && { mode: "workspace", workspace, findingsAvailable: current.findingsAvailable })} />
+    current && {
+      mode: "workspace",
+      workspace,
+      workspaces: workspace && !current.workspaces.some(item => item.id === workspace.id) ? [...current.workspaces, workspace] : current.workspaces,
+      findingsAvailable: current.findingsAvailable,
+    })} />
 }
 
 createRoot(document.getElementById("root")!).render(

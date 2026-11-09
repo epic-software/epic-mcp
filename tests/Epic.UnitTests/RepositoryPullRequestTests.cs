@@ -9,13 +9,14 @@ namespace Epic.UnitTests;
 [Trait("Requirement", "labs-workspace-pull-requests")]
 public sealed class RepositoryPullRequestTests
 {
+    private static readonly Guid WorkspaceId = Guid.NewGuid();
     [Fact]
     public async Task Browse_ListsExternalRequestsWithoutPersistingThemOrHidingRequestsAlreadyLocal()
     {
         var store = new Store();
         var source = new Source();
         var service = new RepositoryPullRequests(store, new Origin(), source);
-        var repository = Assert.Single(await service.ListAsync(CancellationToken.None));
+        var repository = Assert.Single(await service.ListAsync(WorkspaceId, CancellationToken.None));
         Assert.Equal(new long?[] { 42, 7 }, repository.PullRequests.Select(x => x.Number));
         Assert.Equal("Author", repository.PullRequests[0].CreatedBy);
         Assert.Equal("Provider description", repository.PullRequests[0].Description);
@@ -32,7 +33,7 @@ public sealed class RepositoryPullRequestTests
     {
         var store = new Store();
         var source = new Source();
-        var result = await new RepositoryPullRequests(store, new Origin(), source).ReviewAsync("repo", Pull(42).Identity, CancellationToken.None);
+        var result = await new RepositoryPullRequests(store, new Origin(), source).ReviewAsync(WorkspaceId, "repo", Pull(42).Identity, CancellationToken.None);
         Assert.True(result.IsLocal);
         Assert.Equal(42, result.Number);
         Assert.Equal("Author", result.CreatedBy);
@@ -47,12 +48,12 @@ public sealed class RepositoryPullRequestTests
     {
         var store = new Store();
         var source = new Source { Error = new PullRequestAccessException("Provider unavailable.") };
-        var result = Assert.Single(await new RepositoryPullRequests(store, new Origin(), source).ListAsync(CancellationToken.None));
+        var result = Assert.Single(await new RepositoryPullRequests(store, new Origin(), source).ListAsync(WorkspaceId, CancellationToken.None));
         Assert.Equal("Provider unavailable.", result.LoadError);
         Assert.Empty(result.PullRequests);
         Assert.Empty(store.Retained);
         source.Error = new OperationCanceledException();
-        await Assert.ThrowsAsync<OperationCanceledException>(() => new RepositoryPullRequests(store, new Origin(), source).ListAsync(CancellationToken.None));
+        await Assert.ThrowsAsync<OperationCanceledException>(() => new RepositoryPullRequests(store, new Origin(), source).ListAsync(WorkspaceId, CancellationToken.None));
     }
 
     [Fact]
@@ -61,12 +62,12 @@ public sealed class RepositoryPullRequestTests
         var store = new Store();
         var source = new Source();
         var service = new RepositoryPullRequests(store, new Origin(), source);
-        await Assert.ThrowsAsync<PullRequestAccessException>(() => service.ReviewAsync("outside", Pull(42).Identity, CancellationToken.None));
+        await Assert.ThrowsAsync<PullRequestAccessException>(() => service.ReviewAsync(WorkspaceId, "outside", Pull(42).Identity, CancellationToken.None));
         Assert.Equal(0, source.ReadCount);
         source.ReturnWrongNumber = true;
-        await Assert.ThrowsAsync<PullRequestAccessException>(() => service.ReviewAsync("repo", Pull(42).Identity, CancellationToken.None));
+        await Assert.ThrowsAsync<PullRequestAccessException>(() => service.ReviewAsync(WorkspaceId, "repo", Pull(42).Identity, CancellationToken.None));
         source.Error = new PullRequestAccessException("Access denied.");
-        await Assert.ThrowsAsync<PullRequestAccessException>(() => service.ReviewAsync("repo", Pull(42).Identity, CancellationToken.None));
+        await Assert.ThrowsAsync<PullRequestAccessException>(() => service.ReviewAsync(WorkspaceId, "repo", Pull(42).Identity, CancellationToken.None));
         Assert.Empty(store.Retained);
     }
 
@@ -76,9 +77,9 @@ public sealed class RepositoryPullRequestTests
         var store = new Store();
         var source = new Source();
         var service = new RepositoryPullRequests(store, new Origin(), source);
-        await Assert.ThrowsAsync<PullRequestAccessException>(() => service.DetailAsync("repo", Pull(42).Identity, CancellationToken.None));
+        await Assert.ThrowsAsync<PullRequestAccessException>(() => service.DetailAsync(WorkspaceId, "repo", Pull(42).Identity, CancellationToken.None));
         Assert.Equal(0, source.DetailCount);
-        var detail = await service.DetailAsync("repo", Pull(7).Identity, CancellationToken.None);
+        var detail = await service.DetailAsync(WorkspaceId, "repo", Pull(7).Identity, CancellationToken.None);
         Assert.Equal(7, detail.Details.Summary.Number);
         Assert.True(detail.Details.Summary.IsLocal);
         Assert.Equal("Fix 7", detail.Details.Summary.Title);
@@ -95,9 +96,9 @@ public sealed class RepositoryPullRequestTests
     private sealed class Store : IRepositoryReviewStore
     {
         internal List<PullRequest> Retained { get; } = [];
-        public Task<RepositoryReviewCheckout[]> ListAsync(CancellationToken cancellationToken) =>
+        public Task<RepositoryReviewCheckout[]> ListAsync(Guid workspaceId, CancellationToken cancellationToken) =>
             Task.FromResult<RepositoryReviewCheckout[]>([new("Workspace", "Repository", "repo", "C:/repo", "repo", [Pull(7).Identity])]);
-        public Task RetainAsync(string repositoryId, PullRequest pull, CancellationToken cancellationToken)
+        public Task RetainAsync(Guid workspaceId, string repositoryId, PullRequest pull, CancellationToken cancellationToken)
         {
             Assert.Equal("repo", repositoryId);
             Retained.Add(pull);

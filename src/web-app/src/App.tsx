@@ -11,6 +11,7 @@ import { ConceptDetailPage } from "@/components/concept-detail-page"
 import { FindingNavigation, ReviewPage } from "@/components/review-page"
 import { ProcessScenariosPage } from "@/components/process-scenarios-page"
 import { Button } from "@/components/ui/button"
+import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select"
 import reviewScenarios from "@/data/code-review-scenarios.json"
 import reviewWorkflow from "@/data/review-workflow.json"
 import shell from "@/data/shell.json"
@@ -68,13 +69,18 @@ function resolvePage(id: string): PageViewModel {
   return { id: "not-found", title: "Page not found", breadcrumbs: [{ title: "Page not found" }] }
 }
 
-export function App({ gateway, workspace, findingsAvailable, displayControl }: {
-  gateway: WorkspaceGateway; workspace?: WorkspaceIdentity; findingsAvailable: boolean; displayControl?: ReactNode
+export function App({ gateway, workspace, workspaces, onSelectWorkspace, findingsAvailable, displayControl }: {
+  gateway: WorkspaceGateway
+  workspace?: WorkspaceIdentity
+  workspaces: WorkspaceIdentity[]
+  onSelectWorkspace: (workspace: WorkspaceIdentity) => void
+  findingsAvailable: boolean
+  displayControl?: ReactNode
 }) {
   const navigation = workspaceShell(viewModel, workspace)
   const pageId = useSyncExternalStore(subscribeToPage, getPageId)
   const isReviewPage = pageId === "review" || pageId.startsWith("review/")
-  const review = useReviewFindings(gateway, isReviewPage && findingsAvailable)
+  const review = useReviewFindings(gateway, isReviewPage && findingsAvailable && Boolean(workspace))
   const [reviewFilters, setReviewFilters] = useState(emptyReviewFilters)
   const reviewRoute = parseReviewRoute(pageId)
   const lastReviewCollection = useRef<ReviewCollection>("findings")
@@ -155,9 +161,29 @@ export function App({ gateway, workspace, findingsAvailable, displayControl }: {
     window.scrollTo({ top: 0, left: 0 })
   }, [pageId])
 
+  function selectWorkspace(id: string) {
+    const selected = workspaces.find(item => item.id === id)
+    if (!selected || selected.id === workspace?.id) return
+    if (pullRequestRoute) window.location.hash = "#repositories"
+    if (findingId) window.location.hash = collectionHref(reviewCollection)
+    onSelectWorkspace(selected)
+  }
+
+  const workspaceControl = (
+    <Select value={workspace?.id ?? ""} onValueChange={selectWorkspace}>
+      <SelectTrigger aria-label="Workspace" size="sm"
+        className="w-[clamp(7rem,36vw,13rem)] min-w-0 border-top-navigation-accent bg-top-navigation text-top-navigation-foreground data-[placeholder]:text-top-navigation-foreground/80 sm:w-[clamp(8rem,20vw,14rem)]">
+        <SelectValue placeholder="Select workspace" />
+      </SelectTrigger>
+      <SelectContent position="popper" align="end" className="max-w-[calc(100vw-1rem)]">
+        {workspaces.map(item => <SelectItem key={item.id} value={item.id}>{item.name}</SelectItem>)}
+      </SelectContent>
+    </Select>
+  )
+
   return (
     <ConceptDefinitionsProvider model={model} contextId={isReviewScenariosPage ? reviewScenarios.contextId : contextId} pageKey={pageId}>
-    <AppShell viewModel={navigation} page={page} displayControl={<>
+    <AppShell viewModel={navigation} page={page} workspaceControl={workspaceControl} displayControl={<>
       {displayControl}
       {detail && <FindingNavigation id={detail.finding.id} findingIds={findingIds} />}
     </>}>
@@ -170,6 +196,8 @@ export function App({ gateway, workspace, findingsAvailable, displayControl }: {
         : isModelPage ? <div className="space-y-3 p-6"><h1 className="text-xl font-semibold">Bounded context not found</h1><a className="text-sm underline" href="#bounded-contexts">All bounded contexts</a></div>
         : isReviewScenariosPage ? <ProcessScenariosPage title={reviewProcess.title} viewModel={reviewScenarios} />
         : pageId === "settings" ? <SettingsPage gateway={gateway} />
+        : !workspace && (pageId === "repositories" || pullRequestRoute || isReviewPage)
+          ? <p role="status" className="p-6">Select a workspace to see its repositories and review records.</p>
         : pageId === "repositories" ? <RepositoryReviews gateway={gateway} />
         : pullRequestRoute ? <PullRequestDetailPage key={pageId} gateway={gateway} repositoryId={pullRequestRoute.repositoryId} identity={pullRequestRoute.identity} />
         : isReviewPage && !findingsAvailable ? <p role="status" className="p-6">Enable the Findings module to view Findings and review Flags.</p>

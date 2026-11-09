@@ -22,7 +22,7 @@ public sealed class FindingsPersistenceTests
 {
     private static readonly CancellationToken Token = CancellationToken.None;
     private static readonly RegisterFinding Request = new(" exact ", "First", "Description", "owner",
-        "repo", "r1", 1, "major", "YQ0K", FixtureIds.Repository);
+        "repo", "r1", 1, "High", "YQ0K", FixtureIds.Repository);
     private static readonly DateTimeOffset Later = new(2099, 1, 1, 9, 30, 0, TimeSpan.FromHours(5.5));
 
     [Fact, Trait("Requirement", "finding-generated-schema")]
@@ -486,28 +486,44 @@ public sealed class FindingsPersistenceTests
         using var directory = new TemporaryDirectory();
         await OpenAsync(directory);
         var repositoryId = FixtureIds.Repository.ToString("D");
-        var flag = Flag.Raise(new("concurrent-flag"), new("owner"), Request.Validate().Revision, Later.AddHours(-1), "raiser");
+        var workspaceId = Guid.NewGuid();
+        var organizationId = Guid.NewGuid().ToString("D");
+        var original = Request.Validate().Revision;
+        var legacySeverity = ReviewJson.Read<Severity>("""{"Value":"major"}""");
+        var revision = new ConcernContentRevision(original.Reference, original.SchemaVersion,
+            new(original.Content.Title, original.Content.ShortDescription, legacySeverity), original.GetReportBytes());
+        var flag = Flag.Raise(new("concurrent-flag"), new("owner"), revision, Later.AddHours(-1), "raiser");
         await using (var db = Context(directory))
         {
             await db.Database.ExecuteSqlRawAsync("PRAGMA journal_mode = WAL", Token);
-            db.Add(new RepositoryRow { RepositoryId = repositoryId, OrganizationId = Guid.Empty.ToString("D"), Origin = "Local" });
+            db.Add(new WorkspaceRow(workspaceId.ToString("D"), organizationId, "workspace", "Workspace"));
+            db.Add(new RepositoryRow { RepositoryId = repositoryId, OrganizationId = organizationId, Origin = "Local" });
+            db.Add(new WorkspaceRepositoryRow(repositoryId, workspaceId.ToString("D"), organizationId, "Repo", "REPO", null));
             await StageFlagAsync(db, flag, repositoryId);
             db.Add(new FlagDisplayNumber(flag.Id));
             await db.SaveChangesAsync(Token);
         }
 
         var review = new WorkspaceFlagReview(new ContextFactory(directory));
-        var accept = new AcceptBeforeFlagsQuery(token => review.DecideAsync(flag.Id.Value, true, "decider", Later, token));
+        var accept = new AcceptBeforeFlagsQuery(token => review.DecideAsync(workspaceId, flag.Id.Value, true, "decider", Later, token));
         var catalog = new WorkspaceReviewCatalog(new ContextFactory(directory, accept));
 
-        var before = await catalog.ReadAsync(Token);
+        var before = await catalog.ReadAsync(workspaceId, Token);
         Assert.NotNull(accept.FindingId);
         Assert.Empty(before.Findings);
-        Assert.Equal(nameof(FlagState.Raised), Assert.Single(before.Flags).Status);
+        var raised = Assert.Single(before.Flags);
+        Assert.Equal(nameof(FlagState.Raised), raised.Status);
+        Assert.Equal("Medium", raised.Revision.Severity);
         Assert.Null(before.Flags[0].FindingId);
 
-        var after = await catalog.ReadAsync(Token);
-        Assert.Equal(accept.FindingId, Assert.Single(after.Findings).Id);
+        var after = await catalog.ReadAsync(workspaceId, Token);
+        var finding = Assert.Single(after.Findings);
+        Assert.Equal(accept.FindingId, finding.Id);
+        Assert.Equal("Medium", finding.InitialRevision.Severity);
+        await using var retained = Context(directory);
+        var stored = Assert.Single(await retained.Set<ConcernContentRevision>().ToListAsync(Token));
+        Assert.Equal("major", stored.Content.Severity.Value);
+        Assert.Equal(revision.Digest, stored.Digest);
         Assert.Equal(accept.FindingId, Assert.Single(after.Flags).FindingId);
         Assert.Equal(nameof(FlagState.Accepted), after.Flags[0].Status);
     }

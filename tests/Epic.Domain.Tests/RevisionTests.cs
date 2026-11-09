@@ -89,7 +89,7 @@ public sealed class RevisionTests
     {
         var revision = Samples.Revision();
 
-        Assert.Equal("ab882395713e75d67dcf8c622b8456362e62a3224bc64fb7827dc0aa863fa771", revision.Digest);
+        Assert.Equal("52291863fb79f51949a36daadc8e78e348ecd5fa551f87bc27c664781c1ab4b1", revision.Digest);
     }
 
     [Fact]

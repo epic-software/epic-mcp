@@ -13,15 +13,18 @@ namespace Epic.Labs.Findings.Persistence;
 internal sealed class WorkspaceFlagReview(IDbContextFactory<EpicDbContext> factory) : IWorkspaceFlagReview
 {
     /// <inheritdoc/>
-    public async ValueTask<string?> DecideAsync(string id, bool accept, string actor, DateTimeOffset now, CancellationToken cancellationToken)
+    public async ValueTask<string?> DecideAsync(Guid workspaceId, string id, bool accept, string actor, DateTimeOffset now, CancellationToken cancellationToken)
     {
         await using var db = await factory.CreateDbContextAsync(cancellationToken);
         await db.Database.OpenConnectionAsync(cancellationToken);
         using var transaction = ((SqliteConnection)db.Database.GetDbConnection()).BeginTransaction(deferred: false);
         using var enlistment = db.Database.UseTransaction(transaction);
         var identity = new FlagId(id);
+        var scope = workspaceId.ToString("D");
+        var repositories = db.Set<WorkspaceRepositoryRow>().Where(row => row.WorkspaceId == scope).Select(row => row.RepositoryId);
         var flag = await db.Set<Flag>().Include(x => x.Decision).Include(x => x.DraftContentRevision)
-            .SingleOrDefaultAsync(x => x.Id == identity, cancellationToken) ?? throw new ArgumentException("Flag does not exist.", nameof(id));
+            .SingleOrDefaultAsync(x => x.Id == identity && repositories.Contains(EF.Property<string>(x, "RepositoryId")), cancellationToken)
+            ?? throw new ArgumentException("Flag does not exist in the selected workspace.", nameof(id));
         if (flag.Decision is { } previous)
             return (previous.FindingId is not null) == accept ? previous.FindingId?.Value : throw new InvalidOperationException("This Flag already has a different decision.");
         var entry = db.Entry(flag);

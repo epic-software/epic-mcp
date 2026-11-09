@@ -1,3 +1,4 @@
+using System.ComponentModel;
 using System.Text.Json.Serialization;
 using Epic.Domain.Reviews;
 using Epic.Domain.Reviews.Base;
@@ -34,7 +35,8 @@ public sealed record RevisionDetail(string RepositoryKey, string RevisionId, int
 /// Requires explicit attribution, scope and artifact identity at the registration boundary.
 /// </summary>
 public sealed record RegisterFinding(string OperationKey, string Title, string ShortDescription, string OwnerReference,
-    string RepositoryKey, string RevisionId, int EvidenceSchemaVersion, string Severity, string ReportBase64,
+    string RepositoryKey, string RevisionId, int EvidenceSchemaVersion,
+    [property: Description("Choose Critical, High, Medium or Low.")] string Severity, string ReportBase64,
     Guid RepositoryId, EvidencePayloadV1? OptionalEvidence = null, string? BlockMetadata = null, PullRequestPayload? PullRequest = null)
 {
     /// <summary>Admits the transport fields as validated registration facts.</summary>

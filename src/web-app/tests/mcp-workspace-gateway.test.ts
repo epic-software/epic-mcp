@@ -98,16 +98,16 @@ test("repository browsing stays read-only and review and detail calls preserve t
       }
       return { content: [], structuredContent: summary }
     },
-  })
+  }, "workspace-a")
   assert.deepEqual(await gateway.readReviewCatalog(controller.signal), repositories)
   assert.deepEqual(await gateway.reviewPullRequest("repo", identity), summary)
   const detail = await gateway.readPullRequestDetail("repo", identity, controller.signal)
   assert.equal(detail.repositoryId, "repo")
   assert.equal(detail.details.commentCount, 4)
   assert.deepEqual(requests, [
-    { name: "workspace_review_catalog", arguments: {} },
-    { name: "workspace_pull_request_review", arguments: { repositoryId: "repo", identity } },
-    { name: "workspace_pull_request_detail", arguments: { repositoryId: "repo", identity } },
+    { name: "workspace_review_catalog", arguments: { workspaceId: "workspace-a" } },
+    { name: "workspace_pull_request_review", arguments: { workspaceId: "workspace-a", repositoryId: "repo", identity } },
+    { name: "workspace_pull_request_detail", arguments: { workspaceId: "workspace-a", repositoryId: "repo", identity } },
   ])
 })
 

@@ -14,7 +14,7 @@ public sealed class FindingTests
     {
         using var caller = new CancellationTokenSource();
         using var linked = CancellationTokenSource.CreateLinkedTokenSource(caller.Token);
-        var request = new RegisterFinding("operation-29", "Title 31", "Description 43", "owner-17", "repo-19", "revision-23", 1, "major", "", RepositoryId);
+        var request = new RegisterFinding("operation-29", "Title 31", "Description 43", "owner-17", "repo-19", "revision-23", 1, "High", "", RepositoryId);
         var expected = new Finding("finding-17", request.OperationKey, request.Title, request.ShortDescription, RegisteredAt);
         FindingRegistration? actualRequest = null;
         CancellationToken actualToken = default;
@@ -51,7 +51,7 @@ public sealed class FindingTests
         var repository = new RepositoryDouble { Register = (_, _) => new(completion.Task) };
         var subject = new FindingService(repository);
 
-        var pending = subject.RegisterAsync(new("operation-29", "Title 31", "Description 43", "owner-17", "repo-19", "revision-23", 1, "major", "", RepositoryId), CancellationToken.None);
+        var pending = subject.RegisterAsync(new("operation-29", "Title 31", "Description 43", "owner-17", "repo-19", "revision-23", 1, "High", "", RepositoryId), CancellationToken.None);
 
         Assert.False(pending.IsCompleted);
         completion.SetResult(expected);
@@ -65,7 +65,7 @@ public sealed class FindingTests
         var repository = new RepositoryDouble();
         var subject = new FindingService(repository);
 
-        var error = await Record.ExceptionAsync(() => subject.RegisterAsync(new(key!, "Title 31", "Description 43", "owner-17", "repo-19", "revision-23", 1, "major", "", RepositoryId), CancellationToken.None).AsTask());
+        var error = await Record.ExceptionAsync(() => subject.RegisterAsync(new(key!, "Title 31", "Description 43", "owner-17", "repo-19", "revision-23", 1, "High", "", RepositoryId), CancellationToken.None).AsTask());
         Assert.Equal(expectedType, error!.GetType());
 
         Assert.Equal(0, repository.Calls);
@@ -78,7 +78,7 @@ public sealed class FindingTests
         var repository = new RepositoryDouble { Register = (_, _) => ValueTask.FromException<Finding>(expected) };
         var subject = new FindingService(repository);
 
-        var error = await Assert.ThrowsAsync<IOException>(() => subject.RegisterAsync(new("operation-29", "Title 31", "Description 43", "owner-17", "repo-19", "revision-23", 1, "major", "", RepositoryId), CancellationToken.None).AsTask());
+        var error = await Assert.ThrowsAsync<IOException>(() => subject.RegisterAsync(new("operation-29", "Title 31", "Description 43", "owner-17", "repo-19", "revision-23", 1, "High", "", RepositoryId), CancellationToken.None).AsTask());
 
         Assert.Same(expected, error);
         Assert.Equal(1, repository.Calls);

@@ -98,7 +98,7 @@ public sealed class McpWireTests
             case "findings_get":
             case "findings_query":
                 var finding = await fixture.Services.GetRequiredService<Epic.Labs.Findings.FindingService>()
-                    .RegisterAsync(new("operation-29", "Title 31", "Description 43", "owner-17", "repo-19", "revision-23", 1, "major", "", FixtureIds.Repository), CancellationToken.None);
+                    .RegisterAsync(new("operation-29", "Title 31", "Description 43", "owner-17", "repo-19", "revision-23", 1, "High", "", FixtureIds.Repository), CancellationToken.None);
                 arguments[tool == "findings_get" ? "id" : "text"] = tool == "findings_get" ? finding.Id : "Title 31";
                 expected = JsonSerializer.Serialize(new { id = finding.Id, operationKey = "operation-29", title = "Title 31", description = "Description 43", registeredAt = finding.RegisteredAt }, ModuleContract.Json);
                 if (tool == "findings_query")
@@ -210,7 +210,7 @@ public sealed class McpWireTests
     {
         await using var fixture = await WireFixture.StartAsync(new Epic.Labs.Findings.FindingsModule());
         var request = new Epic.Labs.Findings.RegisterFinding("operation-29", "Title 31", "Description 43",
-            "owner-17", "repo-19", "revision-23", 1, "major", "", FixtureIds.Repository);
+            "owner-17", "repo-19", "revision-23", 1, "High", "", FixtureIds.Repository);
         var legacy = await fixture.Client.CallToolAsync("findings_register", new Dictionary<string, object?>
         {
             ["request"] = new { operationKey = request.OperationKey, title = request.Title, description = request.ShortDescription }

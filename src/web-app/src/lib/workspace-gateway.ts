@@ -73,6 +73,7 @@ export interface PersistedFinding {
 }
 
 export interface PersistedFlag {
+  repositoryName?: string | null
   id: string
   displayId: string
   repositoryKey: string

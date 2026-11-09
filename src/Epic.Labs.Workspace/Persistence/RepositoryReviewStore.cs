@@ -10,14 +10,15 @@ namespace Epic.Labs.Workspace.Persistence;
 internal sealed class RepositoryReviewStore(string databasePath) : IRepositoryReviewStore
 {
     /// <inheritdoc/>
-    public async Task<RepositoryReviewCheckout[]> ListAsync(CancellationToken cancellationToken)
+    public async Task<RepositoryReviewCheckout[]> ListAsync(Guid workspaceId, CancellationToken cancellationToken)
     {
         await using var db = EpicDbContextFactory.Create(databasePath);
         var organization = WorkspaceRegistration.LocalOrganizationId.ToString("D");
+        var scope = workspaceId.ToString("D");
         var checkouts = await (from checkout in db.Set<WorkspaceRepositoryRow>().AsNoTracking()
             join workspace in db.Set<WorkspaceRow>() on checkout.WorkspaceId equals workspace.WorkspaceId
             join repository in db.Set<RepositoryRow>() on checkout.RepositoryId equals repository.RepositoryId
-            where workspace.OrganizationId == organization
+            where workspace.WorkspaceId == scope && workspace.OrganizationId == organization
             orderby workspace.Name, checkout.CheckoutName
             select new { workspace.Name, checkout.CheckoutName, checkout.CheckoutPath, checkout.RepositoryId, repository.ShortName })
             .ToListAsync(cancellationToken);
@@ -34,14 +35,15 @@ internal sealed class RepositoryReviewStore(string databasePath) : IRepositoryRe
     }
 
     /// <inheritdoc/>
-    public async Task RetainAsync(string repositoryId, PullRequest pull, CancellationToken cancellationToken)
+    public async Task RetainAsync(Guid workspaceId, string repositoryId, PullRequest pull, CancellationToken cancellationToken)
     {
         await using var db = EpicDbContextFactory.Create(databasePath);
         await using var transaction = await db.Database.BeginTransactionAsync(cancellationToken);
         var organization = WorkspaceRegistration.LocalOrganizationId.ToString("D");
+        var scope = workspaceId.ToString("D");
         var registered = await (from checkout in db.Set<WorkspaceRepositoryRow>()
             join workspace in db.Set<WorkspaceRow>() on checkout.WorkspaceId equals workspace.WorkspaceId
-            where checkout.RepositoryId == repositoryId && workspace.OrganizationId == organization
+            where checkout.RepositoryId == repositoryId && workspace.WorkspaceId == scope && workspace.OrganizationId == organization
             select checkout).AnyAsync(cancellationToken);
         if (!registered) throw new PullRequestAccessException("The repository is no longer registered in this workspace.");
         var observation = await PullRequestObservations.StageAsync(db, repositoryId, pull, cancellationToken);

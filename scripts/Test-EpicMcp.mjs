@@ -90,6 +90,10 @@ try {
     }
   }
   assert(["workspace", "setup"].includes((await call("workspace_open"))?.mode), "Workspace could not open.")
+  const { workspaces } = await call("workspace_catalog")
+  assert(Array.isArray(workspaces), "Workspace could not read its catalog.")
+  const workspaceId = workspaces[0]?.id ?? "00000000-0000-0000-0000-000000000000"
+  assert(tools.some(tool => tool.name === "flags_register"), "Epic must expose Flag registration.")
   assert.equal((await call("index_open"))?.opened, true)
   assert(Array.isArray((await call("index_catalog"))?.workspaces), "Index could not read its catalog.")
   const identity = { repository: { provider: "test", organization: "team", nativeRepositoryId: "repo" }, reference: "external:review/42" }
@@ -97,7 +101,7 @@ try {
     assert(tools.find(tool => tool.name === name)?.inputSchema?.required?.includes("identity"),
       name + " must require the complete provider identity.")
     const result = await request("tools/call", {
-      name, arguments: { repositoryId: "unregistered-review-smoke", identity }
+      name, arguments: { workspaceId, repositoryId: "unregistered-review-smoke", identity }
     })
     assert(result.isError && result.content?.some(block =>
       block.type === "text" && block.text === "The repository is not registered in this workspace."),

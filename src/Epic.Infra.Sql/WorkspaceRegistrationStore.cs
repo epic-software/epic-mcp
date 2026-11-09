@@ -3,32 +3,38 @@ using Microsoft.Data.Sqlite;
 
 namespace Epic.Infra.Sql;
 
+/// <summary>Identifies a workspace and its review destinations without exposing local paths.</summary>
+public sealed record WorkspaceCatalogEntry(Guid Id, string Code, string Name, WorkspaceRepositoryEntry[] Repositories);
+
+/// <summary>Identifies a registered repository independently of its provider.</summary>
+public sealed record WorkspaceRepositoryEntry(Guid Id, string Name, string ShortKey);
+
 /// <summary>Persists local registrations in the checkout catalog used by Workspace Review.</summary>
 public sealed class WorkspaceRegistrationStore(string databasePath)
 {
-    /// <summary>Checks whether onboarding is needed, including when a workspace was imported.</summary>
-    public bool HasWorkspaces()
+    /// <summary>Includes empty workspaces and the repository identities needed to register evidence.</summary>
+    public WorkspaceCatalogEntry[] List(Guid organizationId)
     {
         using var connection = new SqliteConnection(EpicDatabase.ConnectionString(databasePath, SqliteOpenMode.ReadOnly));
         connection.Open();
         using var command = connection.CreateCommand();
-        command.CommandText = "SELECT EXISTS (SELECT 1 FROM Workspaces)";
-        return (long)command.ExecuteScalar()! != 0;
-    }
-
-    /// <summary>
-    /// Supplies a navigation identity only when the catalog identifies one workspace unambiguously.
-    /// </summary>
-    public (Guid Id, string Code, string Name)? ReadSingleWorkspace()
-    {
-        using var connection = new SqliteConnection(EpicDatabase.ConnectionString(databasePath, SqliteOpenMode.ReadOnly));
-        connection.Open();
-        using var command = connection.CreateCommand();
-        command.CommandText = "SELECT WorkspaceId, Code, Name FROM Workspaces LIMIT 2";
+        command.CommandText = """
+            SELECT w.WorkspaceId, w.Code, w.Name, c.RepositoryId, c.CheckoutName, COALESCE(r.ShortName, c.CheckoutName)
+            FROM Workspaces w
+            LEFT JOIN WorkspaceRepositories c ON c.WorkspaceId = w.WorkspaceId
+            LEFT JOIN Repositories r ON r.RepositoryId = c.RepositoryId
+            WHERE w.OrganizationId = $organization
+            ORDER BY w.Name, w.WorkspaceId, c.CheckoutNameKey
+            """;
+        command.Parameters.AddWithValue("$organization", organizationId.ToString("D"));
         using var reader = command.ExecuteReader();
-        if (!reader.Read()) return null;
-        var workspace = (reader.GetGuid(0), reader.GetString(1), reader.GetString(2));
-        return reader.Read() ? null : workspace;
+        var rows = new List<(Guid Id, string Code, string Name, WorkspaceRepositoryEntry? Repository)>();
+        while (reader.Read())
+            rows.Add((reader.GetGuid(0), reader.GetString(1), reader.GetString(2),
+                reader.IsDBNull(3) ? null : new(reader.GetGuid(3), reader.GetString(4), reader.GetString(5))));
+        return rows.GroupBy(row => (row.Id, row.Code, row.Name)).Select(group =>
+            new WorkspaceCatalogEntry(group.Key.Id, group.Key.Code, group.Key.Name,
+                group.Select(row => row.Repository).OfType<WorkspaceRepositoryEntry>().ToArray())).ToArray();
     }
 
     /// <summary>Commits the aggregate and its checkouts together and recognizes an identical retry.</summary>

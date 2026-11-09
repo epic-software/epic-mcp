@@ -14,7 +14,7 @@ import { Separator } from "@/components/ui/separator"
 import { SidebarInset, SidebarProvider, SidebarTrigger } from "@/components/ui/sidebar"
 import type { AppShellProps } from "@/viewmodels/app-shell"
 
-export function AppShell({ viewModel, page, children, displayControl }: AppShellProps) {
+export function AppShell({ viewModel, page, children, displayControl, workspaceControl }: AppShellProps) {
   const activeSection = viewModel.primaryNavigation.find((item) => item.id === page.id)?.id ?? "domain"
   const showDomainSidebar = activeSection === "domain"
   const hasIndexTrail = page.breadcrumbs.some((crumb) => crumb.onSelect)
@@ -31,7 +31,7 @@ export function AppShell({ viewModel, page, children, displayControl }: AppShell
       >
         Skip to content
       </a>
-      <AppHeader viewModel={viewModel} activePage={page.id === "settings" ? "settings" : activeSection} />
+      <AppHeader viewModel={viewModel} activePage={page.id === "settings" ? "settings" : activeSection} workspaceControl={workspaceControl} />
       {showDomainSidebar && <AppSidebar viewModel={viewModel} activePage={page.id} />}
       <SidebarInset className="min-w-0" aria-label={page.title}>
         <header className="sticky top-(--app-header-height) z-20 flex h-14 shrink-0 items-center gap-3 border-b bg-background px-4 sm:px-6">

@@ -16,7 +16,7 @@ namespace Epic.Labs.Findings.Persistence;
 /// <summary>
 /// Serializes admission with SQLite's writer lock so replay works across host processes.
 /// </summary>
-internal sealed class FindingSqlRepository(IDbContextFactory<EpicDbContext> factory) : IFindingRepository
+internal sealed partial class FindingSqlRepository(IDbContextFactory<EpicDbContext> factory) : IFindingRepository, IFlagRegistrationStore
 {
     /// <inheritdoc/>
     public ValueTask<Finding> RegisterAsync(FindingRegistration request, CancellationToken cancellationToken) => ExecuteAsync(async db =>
@@ -197,7 +197,7 @@ internal sealed class FindingSqlRepository(IDbContextFactory<EpicDbContext> fact
 
     private static RevisionDetail Detail(ConcernContentRevision revision) => new(revision.Reference.Scope.RepositoryKey.Value,
         revision.Reference.RevisionId.Value, revision.SchemaVersion, revision.Digest, revision.Content.Title,
-        revision.Content.ShortDescription, revision.Content.Severity.Value, EvidencePayloadV1.FromContent(revision.Content),
+        revision.Content.ShortDescription, revision.Content.Severity.DisplayValue, EvidencePayloadV1.FromContent(revision.Content),
         revision.GetReportBytes(), revision.BlockMetadata);
 
     private static Finding Summary(DomainFinding finding, string? key, ConcernContentRevision revision) =>

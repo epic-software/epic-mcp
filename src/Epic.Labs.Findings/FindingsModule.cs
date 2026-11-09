@@ -26,7 +26,7 @@ public sealed class FindingsModule : IMcpModule, IMcpAppIntegration
     public void AttachToApp(string resourceUri) => appResourceUri = resourceUri;
     /// <inheritdoc/>
     public IReadOnlyCollection<McpFeature> Features => [
-        new("tool", "findings_register"), new("tool", "findings_get"), new("tool", "findings_query"),
+        new("tool", "findings_register"), new("tool", FlagTools.RegisterName), new("tool", "findings_get"), new("tool", "findings_query"),
         new("resource", "findings_recent"), ..(appResourceUri is null ? [] : WorkspaceReviewTools.Features)];
     /// <inheritdoc/>
     public IReadOnlyCollection<ModuleCapability> Capabilities => [
@@ -48,7 +48,7 @@ public sealed class FindingsModule : IMcpModule, IMcpAppIntegration
     /// <inheritdoc/>
     public void ConfigureMcp(IMcpServerBuilder server)
     {
-        server.WithTools<FindingTools>().WithResources<FindingTools>();
+        server.WithTools<FindingTools>().WithTools<FlagTools>().WithResources<FindingTools>();
         if (appResourceUri is not null)
             WorkspaceReviewTools.Register(server, appResourceUri);
     }

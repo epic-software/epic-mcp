@@ -24,22 +24,22 @@ internal sealed class WorkspaceReviewTools(IWorkspaceReviewCatalog catalog, IWor
 
     /// <summary>Reads the review inventory under both modules' permissions.</summary>
     [McpServerTool(Name = ListName, ReadOnly = true, Destructive = false)]
-    [Description("Lists persisted Findings and their optional pull request numbers.")]
-    public async Task<CallToolResult> ListFindings(CancellationToken cancellationToken)
+    [Description("Lists Findings and Flags for repositories registered in the selected workspace.")]
+    public async Task<CallToolResult> ListFindings(Guid workspaceId, CancellationToken cancellationToken)
     {
         authorization.Demand("workspace.read");
         authorization.Demand("findings.query");
-        return Result(await catalog.ReadAsync(cancellationToken));
+        return Result(await catalog.ReadAsync(workspaceId, cancellationToken));
     }
 
     /// <summary>Applies the decision selected by the Workspace user.</summary>
     [McpServerTool(Name = DecideName, ReadOnly = false, Destructive = false)]
     [Description("Accepts or dismisses one raised Flag in the local review.")]
-    public async Task<CallToolResult> DecideFlag(string id, bool accept, CancellationToken cancellationToken)
+    public async Task<CallToolResult> DecideFlag(Guid workspaceId, string id, bool accept, CancellationToken cancellationToken)
     {
         authorization.Demand("workspace.write");
         authorization.Demand("findings.register");
-        var findingId = await review.DecideAsync(id, accept, Environment.UserName, DateTimeOffset.UtcNow, cancellationToken);
+        var findingId = await review.DecideAsync(workspaceId, id, accept, Environment.UserName, DateTimeOffset.UtcNow, cancellationToken);
         return Result(new { saved = true, findingId });
     }
 

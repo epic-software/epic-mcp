@@ -1,3 +1,4 @@
+using System.ComponentModel;
 using Epic.Domain.Reviews;
 using Epic.Domain.Reviews.Base;
 using Epic.Domain.Reviews.Code;
@@ -9,8 +10,12 @@ namespace Epic.Labs.Findings;
 /// Pins the wire and storage shape of optional authored evidence independently of the domain types.
 /// </summary>
 public sealed record EvidencePayloadV1(
-    ReporterPayload? Reporter = null, CodeExcerptPayload[]? CodeExcerpts = null, string? ClaimAssessment = null,
-    ChainOfEventsStepPayload[]? ChainOfEvents = null, ReproductionPayload? ReproductionReport = null, CitationPayload[]? Citations = null)
+    [property: Description("Reporter attribution when supplied by the source.")] ReporterPayload? Reporter = null,
+    [property: Description("Exact relevant code with repository key, commit, file and line range. Give excerpts IDs to reference them from the chain of events.")] CodeExcerptPayload[]? CodeExcerpts = null,
+    [property: Description("Explain what the evidence supports, what is inferred and what remains uncertain.")] string? ClaimAssessment = null,
+    [property: Description("Ordered steps from the trigger to the consequence. Link each step to its code excerpt when available.")] ChainOfEventsStepPayload[]? ChainOfEvents = null,
+    [property: Description("Preconditions, exact reproduction steps and expected behavior, plus observed results and outputs from runs that took place.")] ReproductionPayload? ReproductionReport = null,
+    [property: Description("Relevant sources with exact captures and attribution when available.")] CitationPayload[]? Citations = null)
 {
     /// <summary>Restores authored evidence through the domain invariants.</summary>
     public ConcernContent ToContent(string title, string shortDescription, string severity) => new(
@@ -66,7 +71,10 @@ public sealed record CapturePayload(string Passage, string? SuppliedBy = null);
 /// <summary>
 /// Retains the authored reproduction plan and ordered evidence.
 /// </summary>
-public sealed record ReproductionPayload(string Plan, ExecutionPayload[]? ExecutionRuns = null, ObservationPayload[]? Verification = null)
+public sealed record ReproductionPayload(
+    [property: Description("Include the environment, preconditions, commands or numbered steps, and expected result.")] string Plan,
+    [property: Description("Report only observed executions with actual outcomes and outputs. Use an empty array if none ran and null if run history is unknown.")] ExecutionPayload[]? ExecutionRuns = null,
+    [property: Description("Include verification observations with their source revision and provenance when available.")] ObservationPayload[]? Verification = null)
 {
     internal ReproductionReport ToDomain() => new(Plan,
         EvidencePayloadV1.Map(ExecutionRuns, x => new ExecutionRun(x.ToOutcome(), x.SuppliedBy, x.Output)),

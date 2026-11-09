@@ -12,7 +12,7 @@ internal static class Samples
     internal static RepositoryAdmissionScope Scope(string key = "repository-a") => new(new(key));
     internal static ConcernContent Content(string title = "Concern", EvidenceList<CodeExcerpt>? excerpts = null,
         EvidenceList<Citation>? citations = null, Reporter? reporter = null, ReproductionReport? reproduction = null) =>
-        new(title, "Evidence description", new("Authored severity"), reporter, excerpts,
+        new(title, "Evidence description", new("Medium"), reporter, excerpts,
             new("Claim"), new([new("Cause then effect")]), reproduction, citations);
     internal static ConcernContentRevision Revision(string id = "revision-a", string repository = "repository-a",
         ConcernContent? content = null, string report = "Exact report\r\n", string? blocks = null, int schema = 1) =>

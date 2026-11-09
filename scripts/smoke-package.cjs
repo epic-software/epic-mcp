@@ -8,9 +8,11 @@ const readline = require('node:readline');
 const requiredTools = [
   'analysis_analyze_code',
   'findings_register',
+  'flags_register',
   'index_catalog',
   'prompt_evaluate',
   'workspace_open',
+  'workspace_catalog',
   'workspace_findings_list',
 ];
 

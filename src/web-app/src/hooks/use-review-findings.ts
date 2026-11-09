@@ -33,7 +33,7 @@ export function useReviewFindings(gateway: WorkspaceGateway, enabled: boolean) {
         displayId: flag.displayId,
         owner: {
           repositoryKey: flag.repositoryKey,
-          repositoryName: persisted.findings.find(finding => finding.repositoryKey === flag.repositoryKey)?.repositoryName ?? flag.repositoryKey,
+          repositoryName: flag.repositoryName ?? flag.repositoryKey,
           branch: flag.branch,
           commit: flag.revision.codeExcerpts?.[0]?.commit ?? null,
           pullRequestNumber: flag.pullRequestNumber,

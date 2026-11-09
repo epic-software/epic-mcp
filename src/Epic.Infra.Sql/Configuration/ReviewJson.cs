@@ -23,6 +23,7 @@ internal static class ReviewJson
         var options = new JsonSerializerOptions();
         options.Converters.Add(new EvidenceListConverterFactory());
         options.Converters.Add(new ChainConverter());
+        options.Converters.Add(new SeverityConverter());
         return options;
     }
 
@@ -39,6 +40,25 @@ internal static class ReviewJson
             new(JsonSerializer.Deserialize<T[]>(ref reader, options) ?? throw new JsonException("Evidence is missing."));
         public override void Write(Utf8JsonWriter writer, EvidenceList<T> value, JsonSerializerOptions options) =>
             JsonSerializer.Serialize(writer, value.ToArray(), options);
+    }
+
+    private sealed class SeverityConverter : JsonConverter<Severity>
+    {
+        public override Severity Read(ref Utf8JsonReader reader, Type type, JsonSerializerOptions options)
+        {
+            using var document = JsonDocument.ParseValue(ref reader);
+            if (!document.RootElement.TryGetProperty(nameof(Severity.Value), out var value) ||
+                value.ValueKind != JsonValueKind.String || string.IsNullOrWhiteSpace(value.GetString()))
+                throw new JsonException("Stored severity is missing.");
+            return Severity.FromRetained(value.GetString()!);
+        }
+
+        public override void Write(Utf8JsonWriter writer, Severity value, JsonSerializerOptions options)
+        {
+            writer.WriteStartObject();
+            writer.WriteString(nameof(Severity.Value), value.Value);
+            writer.WriteEndObject();
+        }
     }
 
     private sealed class ChainConverter : JsonConverter<ChainOfEvents>

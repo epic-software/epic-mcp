@@ -30,7 +30,6 @@ public sealed class EvidenceTests
     [Fact]
     public void OpaqueValues_PreserveExactTextWithoutInventingFormatsOrVocabulary()
     {
-        Assert.Equal(" custom severity ", new Severity(" custom severity ").Value);
         Assert.Equal("author-defined range", new LineRange("author-defined range").Value);
         Assert.Equal("needs another observation", new VerificationOutcome("needs another observation").Value);
         Assert.Equal("same", new FindingId("same").Value);
@@ -41,6 +40,20 @@ public sealed class EvidenceTests
         Assert.Throws<ArgumentNullException>(() => new RepositoryKey(null!));
         Assert.Throws<ArgumentException>(() => new Severity(""));
     }
+
+    [Theory]
+    [InlineData("Critical", "Critical")]
+    [InlineData("high", "High")]
+    [InlineData("Medium", "Medium")]
+    [InlineData("Low", "Low")]
+    public void Severity_UsesTheCanonicalReviewScale(string input, string expected) =>
+        Assert.Equal(expected, new Severity(input).Value);
+
+    [Theory]
+    [InlineData("major")]
+    [InlineData("1")]
+    public void Severity_RejectsUnknownLabels(string input) =>
+        Assert.Throws<ArgumentException>(() => new Severity(input));
 
     [Theory]
     [InlineData(ExecutionOutcome.Reproduced)]

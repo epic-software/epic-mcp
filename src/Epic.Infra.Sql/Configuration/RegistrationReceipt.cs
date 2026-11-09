@@ -18,4 +18,8 @@ internal sealed class RegistrationReceiptRow
 /// <summary>
 /// Keeps Flag display numbering independent of aggregate identity.
 /// </summary>
-internal sealed record FlagDisplayNumber(Epic.Domain.Reviews.Flag.FlagId FlagId, long Number = 0);
+internal sealed record FlagDisplayNumber(Epic.Domain.Reviews.Flag.FlagId FlagId, long Number = 0)
+{
+    /// <summary>Formats the stable identifier used in Workspace and registration receipts.</summary>
+    internal static string Format(long number) => FormattableString.Invariant($"FLG-{number:D4}");
+}

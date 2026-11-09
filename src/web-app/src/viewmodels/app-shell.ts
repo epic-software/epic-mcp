@@ -32,6 +32,7 @@ export interface PageViewModel {
 
 export interface AppShellProps {
   displayControl?: ReactNode
+  workspaceControl?: ReactNode
   viewModel: ShellViewModel
   page: PageViewModel
   children?: ReactNode

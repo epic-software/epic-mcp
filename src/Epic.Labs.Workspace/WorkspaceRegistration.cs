@@ -11,12 +11,16 @@ internal sealed class WorkspaceRegistration(IWorkspaceRegistrationStore store, I
     /// <summary>Gives each setup view a stable identity for launch retries.</summary>
     public WorkspaceEntry Entry(bool create = false)
     {
-        var firstWorkspace = !store.HasWorkspaces();
-        var workspace = firstWorkspace ? null : store.ReadSingleWorkspace();
+        var workspaces = Catalog();
+        var firstWorkspace = workspaces.Length == 0;
+        var workspace = workspaces.Length == 1 ? workspaces[0] : null;
         return create || firstWorkspace
-            ? new("setup", firstWorkspace, Guid.NewGuid(), workspace)
-            : new("workspace", false, null, workspace);
+            ? new("setup", firstWorkspace, Guid.NewGuid(), workspace, workspaces)
+            : new("workspace", false, null, workspace, workspaces);
     }
+
+    /// <summary>Lists registered workspace identities and their review destinations.</summary>
+    public RegisteredWorkspace[] Catalog() => store.List(LocalOrganizationId);
 
     /// <summary>Delegates platform folder navigation through the filesystem port.</summary>
     public RepositoryFolderListing BrowseFolders(string? path, CancellationToken cancellationToken) => folders.Read(path, cancellationToken);
@@ -61,9 +65,15 @@ internal sealed class WorkspaceRegistration(IWorkspaceRegistrationStore store, I
 }
 
 /// <summary>Tells the view whether to show setup or open the existing workspace.</summary>
-internal sealed record WorkspaceEntry(string Mode, bool FirstWorkspace, Guid? DraftId, RegisteredWorkspace? Workspace);
+internal sealed record WorkspaceEntry(string Mode, bool FirstWorkspace, Guid? DraftId, RegisteredWorkspace? Workspace, RegisteredWorkspace[] Workspaces);
 
 /// <summary>
 /// Keeps user-chosen repository labels independent of the selected folder path.
 /// </summary>
 internal sealed record WorkspaceRepositoryInput(string Path, string Name, string ShortKey);
+
+/// <summary>Keeps the navigation and review destinations tied to their registered workspace.</summary>
+internal sealed record RegisteredWorkspace(Guid Id, string Code, string Name, RegisteredRepository[] Repositories);
+
+/// <summary>Identifies a registered checkout without contacting its provider.</summary>
+internal sealed record RegisteredRepository(Guid Id, string Name, string ShortKey);
