@@ -14,13 +14,13 @@ namespace Epic.UnitTests;
 public sealed class AdoWorkItemTests
 {
     [Fact]
-    public async Task RetrieveAndWrite_AllLinksIncludeDeepTestCasesWithoutCyclesOrDuplicateItems()
+    public async Task RetrieveAndWrite_StopsAfterOneHopAndExpandsDirectTestCases()
     {
         using var client = new WorkItemClient();
         using var cancellation = new CancellationTokenSource();
         client.Signal = cancellation.Token;
         client.Items[1] = Item(1, "User Story", Link(2), Link(6, "System.LinkTypes.Hierarchy-Reverse"),
-            Link(7, "System.LinkTypes.Related"), new WorkItemRelation
+            Link(7, "System.LinkTypes.Related"), Link(3, "Microsoft.VSTS.Common.TestedBy-Forward"), new WorkItemRelation
             {
                 Rel = "AttachedFile", Url = "https://dev.azure.com/example/_apis/wit/attachments/11111111-1111-1111-1111-111111111111",
                 Attributes = new Dictionary<string, object> { ["name"] = "spec.txt" }
@@ -28,30 +28,29 @@ public sealed class AdoWorkItemTests
         client.Items[1].Fields["System.AssignedTo"] = new IdentityRef { DisplayName = "Reviewer" };
         client.Items[1].Fields["System.Description"] = "<p>First paragraph</p><p>Second | paragraph</p>";
         client.Items[1].Fields["System.CreatedDate"] = new DateTime(2026, 11, 5, 10, 0, 0, DateTimeKind.Utc);
-        client.Items[2] = Item(2, "Task", Link(3), Link(7, "System.LinkTypes.Related"));
-        client.Items[3] = Item(3, "Task", Link(4));
-        client.Items[4] = Item(4, "Task", Link(5, "Microsoft.VSTS.Common.TestedBy-Forward"));
-        client.Items[5] = TestCase(5, Link(4, "Microsoft.VSTS.Common.TestedBy-Reverse"));
-        client.Items[6] = Item(6, "Feature", Link(1));
+        client.Items[2] = Item(2, "Task", Link(4), Link(7, "System.LinkTypes.Related"));
+        client.Items[3] = TestCase(3, Link(1, "Microsoft.VSTS.Common.TestedBy-Reverse"));
+        client.Items[4] = Item(4);
+        client.Items[5] = TestCase(5);
+        client.Items[6] = Item(6, "Feature", Link(1), Link(5, "Microsoft.VSTS.Common.TestedBy-Forward"));
         client.Items[7] = Item(7, "Bug", Link(1, "System.LinkTypes.Related"));
         client.Items[8] = SharedSteps();
 
         var context = await Retriever(client).RetrieveAsync(1, cancellation.Token);
 
-        Assert.Equal(Enumerable.Range(1, 7), Flatten(context.Root).Select(item => item.Id).Order());
+        Assert.Equal(new[] { 1, 2, 3, 6, 7 }, Flatten(context.Root).Select(item => item.Id).Order());
         Assert.Equal(new[] { 2 }, context.Root.Children.Select(item => item.Id));
-        Assert.Equal(new[] { 6, 7 }, context.Root.Related.Select(item => item.Id));
+        Assert.Equal(new[] { 6, 7, 3 }, context.Root.Related.Select(item => item.Id));
         Assert.Equal(new[] { "First comment", "Second comment" }, context.Root.Comments.Select(comment => comment.Text));
         Assert.Equal("Reviewer", context.Root.AssignedTo);
         Assert.Equal("2026-11-05T10:00:00.0000000Z", context.Root.Fields["System.CreatedDate"]);
         var testCase = Assert.Single(context.TestCases);
-        Assert.Equal(5, testCase.Id);
+        Assert.Equal(3, testCase.Id);
         Assert.Equal(new[] { "<p>Open page</p>", "<p>Sign in</p>" }, testCase.Steps.Select(step => step.Action));
         Assert.Equal(8, testCase.Steps[1].SharedStepsId);
         Assert.DoesNotContain("Microsoft.VSTS.TCM.Steps", testCase.Fields.Keys);
-        Assert.Equal(2, client.Requests.SelectMany(request => request.Ids).Count(id => id == 5));
-        Assert.All(Enumerable.Range(1, 7).Where(id => id != 5), id =>
-            Assert.Single(client.Requests.SelectMany(request => request.Ids), requested => requested == id));
+        var requestedIds = client.Requests.SelectMany(request => request.Ids).Order();
+        Assert.Equal(new[] { 1, 2, 3, 3, 6, 7, 8 }, requestedIds);
 
         using var report = new ReportDirectory();
         IMarkdownWriter writer = new MarkdownWriter();
@@ -59,8 +58,8 @@ public sealed class AdoWorkItemTests
         var markdown = await File.ReadAllTextAsync(path, cancellation.Token);
         Assert.Equal(writer.Render(context), markdown);
         Assert.Equal(System.IO.Path.Combine(report.Path, "work-item-1.md"), path);
-        Assert.Equal(7, Regex.Matches(markdown, @"(?m)^#{1,6} (User Story|Task|Feature|Bug|Test Case) \d+:").Count);
-        Assert.Contains("Test Case 5: Item 5", markdown);
+        Assert.Equal(5, Regex.Matches(markdown, @"(?m)^#{1,6} (User Story|Task|Feature|Bug|Test Case) \d+:").Count);
+        Assert.Contains("Test Case 3: Item 3", markdown);
         Assert.Contains("1. Open page", markdown);
         Assert.Contains("Expected: Page loads", markdown);
         Assert.Contains("2. Sign in", markdown);

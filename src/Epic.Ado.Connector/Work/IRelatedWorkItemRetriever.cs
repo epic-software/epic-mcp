@@ -1,12 +1,12 @@
 namespace Epic.Ado.Connector.Work;
 
 /// <summary>
-/// Collects the work item context needed for a report without truncating linked test coverage.
+/// Bounds work item report retrieval to the root and its direct links.
 /// </summary>
 public interface IRelatedWorkItemRetriever
 {
     /// <summary>
-    /// Follows every work item link from the root and expands test cases for MarkdownWriter.
+    /// Follows one link hop from the root and expands test cases for MarkdownWriter.
     /// </summary>
     /// <param name="workItemId">Positive root work item id.</param>
     /// <param name="cancellationToken">Cancels retrieval, including shared test steps.</param>
