@@ -1,50 +1,54 @@
-type Workspace = { id: string; name: string; code: string }
+export type Workspace = { id: string; name: string; code: string }
 export type KnowledgeIndex = { workspaceId: string; shortKey: string; title: string; description: string }
 export type IndexFolder = { id: string; workspaceId: string; indexKey: string; name: string }
 export type IndexDocument = { id: string; folderId: string; title: string; description: string; originalFileName: string }
-export type IndexCatalog = { workspaces: Workspace[]; indexes: KnowledgeIndex[]; folders: IndexFolder[]; documents: IndexDocument[] }
+export type IndexCatalog = {
+  workspaces: Workspace[]
+  indexes: KnowledgeIndex[]
+  folders: IndexFolder[]
+  documents: IndexDocument[]
+  projectKey?: string | null
+  projectWorkspaceId?: string | null
+}
 
 export type IndexLocation =
   | { view: "home" }
   | { view: "workspace"; workspaceId: string }
-  | { view: "index"; key: string; documentId?: string }
+  | { view: "sources"; key: string; documentId?: string }
 
-export type IndexDestination = "home" | "workspace" | "upload"
+export type IndexDestination = "workspace" | "upload"
 export type IndexCrumb = { title: string; destination?: IndexDestination }
 
 export function indexKey(index: KnowledgeIndex) {
   return index.workspaceId + "/" + index.shortKey
 }
 
+export function indexDocuments(catalog: IndexCatalog, index: KnowledgeIndex) {
+  const folders = catalog.folders.filter((item) => item.workspaceId === index.workspaceId && item.indexKey === index.shortKey)
+  const folderIds = new Set(folders.map((folder) => folder.id))
+  return { folders, documents: catalog.documents.filter((item) => folderIds.has(item.folderId)) }
+}
+
 export function indexView(catalog: IndexCatalog | undefined, location: IndexLocation) {
-  const allIndexes = catalog?.indexes ?? []
-  const indexes = location.view === "workspace"
-    ? allIndexes.filter((item) => item.workspaceId === location.workspaceId)
-    : allIndexes
-  const index = location.view === "index" ? indexes.find((item) => indexKey(item) === location.key)
-    : location.view === "home" && indexes.length === 1 ? indexes[0] : undefined
+  const index = location.view === "sources" ? catalog?.indexes.find((item) => indexKey(item) === location.key) : undefined
   const workspaceId = location.view === "workspace" ? location.workspaceId : index?.workspaceId
-  const workspace = catalog?.workspaces.find((item) => item.id === workspaceId)
-  const folders = catalog?.folders.filter((item) => item.workspaceId === index?.workspaceId && item.indexKey === index?.shortKey) ?? []
-  const documents = catalog?.documents.filter((item) => folders.some((folder) => folder.id === item.folderId)) ?? []
-  const activeDocument = location.view === "index" ? documents.find((item) => item.id === location.documentId) : undefined
+  const workspace = workspaceId ? catalog?.workspaces.find((item) => item.id === workspaceId)
+    : catalog?.workspaces.find((item) => item.id === catalog.projectWorkspaceId) ?? catalog?.workspaces[0]
+  const indexes = catalog?.indexes.filter((item) => item.workspaceId === workspace?.id) ?? []
+  const { folders, documents } = catalog && index ? indexDocuments(catalog, index) : { folders: [], documents: [] }
+  const activeDocument = location.view === "sources" ? documents.find((item) => item.id === location.documentId) : undefined
 
   const trail: IndexCrumb[] = []
-  if (workspace) {
-    trail.push({ title: "Index", destination: "home" })
-    trail.push({ title: workspace.name, destination: index ? "workspace" : undefined })
-    if (index) {
-      trail.push({ title: index.title, destination: activeDocument ? "upload" : undefined })
-      if (activeDocument) trail.push({ title: activeDocument.title })
-    }
+  if (workspace && index) {
+    trail.push({ title: workspace.name, destination: "workspace" })
+    trail.push({ title: index.title, destination: activeDocument ? "upload" : undefined })
+    if (activeDocument) trail.push({ title: activeDocument.title })
   }
 
   return { indexes, index, workspace, folders, documents, activeDocument, trail }
 }
 
-export function indexDestination(destination: IndexDestination, index: KnowledgeIndex | undefined): IndexLocation | undefined {
-  if (destination === "home") return { view: "home" }
-  if (destination === "workspace" && index) return { view: "workspace", workspaceId: index.workspaceId }
-  if (destination === "upload" && index) return { view: "index", key: indexKey(index) }
+export function indexDestination(destination: IndexDestination, index: KnowledgeIndex): IndexLocation {
+  return destination === "workspace" ? { view: "workspace", workspaceId: index.workspaceId }
+    : { view: "sources", key: indexKey(index) }
 }
-

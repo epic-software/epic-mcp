@@ -20,6 +20,25 @@ internal sealed record IndexDocumentPayloadRow(string WorkspaceId, string IndexK
 internal sealed record IndexSummaryRequestRow(string WorkspaceId, string IndexKey, string DocumentId,
     string RequestId, bool SuggestTitle, bool Completed);
 
+/// <summary>
+/// Keeps a project's selected workspace independent of host-specific project structures.
+/// </summary>
+internal sealed record IndexProjectWorkspaceRow(string ProjectKey, string WorkspaceId);
+
+/// <summary>
+/// Removes a project preference when its workspace is removed.
+/// </summary>
+internal sealed class IndexProjectWorkspaceConfiguration : IEntityTypeConfiguration<IndexProjectWorkspaceRow>
+{
+    /// <inheritdoc/>
+    public void Configure(EntityTypeBuilder<IndexProjectWorkspaceRow> builder)
+    {
+        builder.ToTable("IndexProjectWorkspaces");
+        builder.HasKey(x => x.ProjectKey);
+        builder.HasOne<WorkspaceRow>().WithMany().HasForeignKey(x => x.WorkspaceId).OnDelete(DeleteBehavior.Cascade);
+    }
+}
+
 /// <summary>Scopes each index key to its owning workspace.</summary>
 internal sealed class IndexConfiguration : IEntityTypeConfiguration<IndexRow>
 {

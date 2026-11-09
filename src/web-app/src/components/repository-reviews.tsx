@@ -1,13 +1,13 @@
 import { useEffect, useState } from "react"
-import { AlertTriangle, Clock3, Folder, FolderGit2, GitPullRequest, Search, SlidersHorizontal } from "lucide-react"
+import { AlertTriangle, Clock3, Ellipsis, ExternalLink, Folder, FolderGit2, GitPullRequest, Search, SlidersHorizontal } from "lucide-react"
 
-import { ProviderLink } from "@/components/provider-link"
+import { ProviderLinkFallback } from "@/components/provider-link"
 import { Alert, AlertDescription, AlertTitle } from "@/components/ui/alert"
 import { Badge } from "@/components/ui/badge"
 import { Button } from "@/components/ui/button"
 import { Card, CardContent, CardFooter, CardHeader } from "@/components/ui/card"
 import {
-  DropdownMenu, DropdownMenuContent, DropdownMenuLabel, DropdownMenuRadioGroup,
+  DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuLabel, DropdownMenuRadioGroup,
   DropdownMenuRadioItem, DropdownMenuSeparator, DropdownMenuTrigger,
 } from "@/components/ui/dropdown-menu"
 import { Input } from "@/components/ui/input"
@@ -30,8 +30,11 @@ function PullRequestReviewCard({ pull, onReview, openLink }: {
 }) {
   const [pending, setPending] = useState(false)
   const [error, setError] = useState("")
+  const [linkBlocked, setLinkBlocked] = useState(false)
   const reference = pull.number === null ? pull.externalReference : `#${pull.number}`
   const title = pull.title ?? "Pull request"
+  const author = pull.createdBy?.trim()
+  const url = pull.webUrl
 
   return <Card role="article" aria-label={reference ? `${reference}: ${title}` : title}
     className="min-w-0 gap-0 rounded-xl p-5 shadow-xs">
@@ -42,27 +45,43 @@ function PullRequestReviewCard({ pull, onReview, openLink }: {
       <div className="min-w-0 flex-1">
         <h3 className="line-clamp-2 break-words font-semibold" title={title}>{title}</h3>
         <div className="mt-1.5 flex flex-wrap items-center gap-x-2 gap-y-1 text-xs text-muted-foreground">
-          {reference && <span className="max-w-full truncate font-mono" title={reference}>{reference}</span>}
+          {(reference || author) && <span className="min-w-0 wrap-anywhere">
+            {reference && <span className="font-mono">{reference}</span>}
+            {author && <>{reference && <span aria-hidden="true"> · </span>}opened by {author}</>}
+          </span>}
           {pull.status && <Badge variant="outline" className="px-1.5 py-0 text-[10px] font-normal">{pull.status}</Badge>}
           {pull.isDraft && <Badge variant="outline" className="px-1.5 py-0 text-[10px] font-normal">Draft</Badge>}
         </div>
       </div>
+      {url && <DropdownMenu>
+        <DropdownMenuTrigger asChild>
+          <Button variant="ghost" size="icon-sm" className="shrink-0" aria-label={`Actions for pull request ${reference ?? title}`}>
+            <Ellipsis aria-hidden="true" />
+          </Button>
+        </DropdownMenuTrigger>
+        <DropdownMenuContent align="end">
+          <DropdownMenuItem onSelect={async () => {
+            setLinkBlocked(false)
+            try { await openLink(url) } catch { setLinkBlocked(true) }
+          }}>
+            <ExternalLink aria-hidden="true" />Open pull request
+          </DropdownMenuItem>
+        </DropdownMenuContent>
+      </DropdownMenu>}
     </CardHeader>
-    <CardContent className="flex flex-1 flex-col items-start gap-3 px-0 py-4">
-      <p className="text-sm text-muted-foreground">{pull.isLocal ? "Available locally for review." : "Available from the provider."}</p>
-      <Button size="sm" disabled={pending} onClick={async () => {
+    <CardContent className="flex-1 space-y-3 px-0 py-4">
+      <p className="whitespace-pre-wrap wrap-anywhere text-sm text-muted-foreground">{pull.description?.trim() || "No description provided."}</p>
+      {error && <p role="alert" className="text-sm text-destructive">{error}</p>}
+      {url && linkBlocked && <div className="space-y-1"><ProviderLinkFallback url={url} /></div>}
+    </CardContent>
+    <CardFooter className="flex flex-wrap items-center justify-between gap-x-3 gap-y-2 border-t px-0 text-xs [.border-t]:pt-3 text-muted-foreground">
+      <p className="flex items-center gap-1.5"><Clock3 aria-hidden="true" className="size-3.5 shrink-0" />Observed <time dateTime={pull.observedAtUtc}>{formatReviewDate(pull.observedAtUtc)}</time> UTC</p>
+      <Button size="sm" className="ml-auto" disabled={pending} onClick={async () => {
         setPending(true)
         setError("")
         try { await onReview(pull) } catch (error) { setError(error instanceof Error ? error.message : "Could not start the review.") }
         finally { setPending(false) }
       }}>{pending ? "Opening review..." : pull.isLocal ? "Open review" : "Review"}</Button>
-      {error && <p role="alert" className="text-sm text-destructive">{error}</p>}
-    </CardContent>
-    <CardFooter className="flex flex-wrap items-center justify-between gap-x-3 gap-y-2 border-t px-0 text-xs [.border-t]:pt-3 text-muted-foreground">
-      <p className="flex items-center gap-1.5"><Clock3 aria-hidden="true" className="size-3.5 shrink-0" />Observed <time dateTime={pull.observedAtUtc}>{formatReviewDate(pull.observedAtUtc)}</time> UTC</p>
-      {pull.webUrl && <ProviderLink url={pull.webUrl} openLink={openLink} variant="link">
-        Open pull request<span className="sr-only"> {reference ?? title}</span>
-      </ProviderLink>}
     </CardFooter>
   </Card>
 }

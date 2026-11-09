@@ -17,6 +17,9 @@ public sealed class RepositoryPullRequestTests
         var service = new RepositoryPullRequests(store, new Origin(), source);
         var repository = Assert.Single(await service.ListAsync(CancellationToken.None));
         Assert.Equal(new long?[] { 42, 7 }, repository.PullRequests.Select(x => x.Number));
+        Assert.Equal("Author", repository.PullRequests[0].CreatedBy);
+        Assert.Equal("Provider description", repository.PullRequests[0].Description);
+        Assert.Null(repository.PullRequests[1].Description);
         Assert.False(repository.PullRequests[0].IsLocal);
         Assert.True(repository.PullRequests[1].IsLocal);
         Assert.Null(repository.LoadError);
@@ -32,6 +35,8 @@ public sealed class RepositoryPullRequestTests
         var result = await new RepositoryPullRequests(store, new Origin(), source).ReviewAsync("repo", Pull(42).Identity, CancellationToken.None);
         Assert.True(result.IsLocal);
         Assert.Equal(42, result.Number);
+        Assert.Equal("Author", result.CreatedBy);
+        Assert.Equal("Provider description", result.Description);
         Assert.Equal(42, Assert.Single(store.Retained).Number);
         Assert.Equal(1, source.ReadCount);
         Assert.Equal(0, source.ListCount);
@@ -77,7 +82,9 @@ public sealed class RepositoryPullRequestTests
         Assert.Equal(7, detail.Details.Summary.Number);
         Assert.True(detail.Details.Summary.IsLocal);
         Assert.Equal("Fix 7", detail.Details.Summary.Title);
+        Assert.Equal("Detail description", detail.Details.Summary.Description);
         Assert.Equal("/src/file.cs", Assert.Single(detail.Details.Changes).Path);
+        Assert.Equal(4, detail.Details.CommentCount);
         Assert.Equal(1, source.DetailCount);
         Assert.Empty(store.Retained);
     }
@@ -116,29 +123,31 @@ public sealed class RepositoryPullRequestTests
         internal int DetailCount { get; private set; }
         internal Exception? Error { get; set; }
         internal bool ReturnWrongNumber { get; set; }
-        public Task<IReadOnlyList<PullRequest>> ListAsync(string origin, CancellationToken cancellationToken)
+        public Task<IReadOnlyList<PullRequestPreview>> ListAsync(string origin, CancellationToken cancellationToken)
         {
             Assert.Equal(Origin.Url, origin);
             ListCount++;
             if (Error is not null) throw Error;
-            return Task.FromResult<IReadOnlyList<PullRequest>>([Pull(42), Pull(7)]);
+            return Task.FromResult<IReadOnlyList<PullRequestPreview>>([Preview(Pull(42)), Preview(Pull(7))]);
         }
         public Task<(PullRequest Observation, PullRequestEvidence Evidence)> ReadDetailAsync(string origin, PullRequestIdentity identity, CancellationToken cancellationToken)
         {
             Assert.Equal(Origin.Url, origin);
             DetailCount++;
             return Task.FromResult((PullFor(identity), new PullRequestEvidence(
-                "Author", "fix", "main", null, "Succeeded", [], [new("/src/file.cs", "Edit", 1, 2, 3)], [], [], 0, 0, null)));
+                "Author", "fix", "main", "Detail description", "Succeeded", [], [new("/src/file.cs", "Edit", 1, 2, 3)], [], [], 0, 0, 4, null)));
         }
+        private static PullRequestPreview Preview(PullRequest pull) => new(pull, pull.Number == 42 ? "Provider description" : null);
+
         private static PullRequest PullFor(PullRequestIdentity identity) =>
             new[] { Pull(42), Pull(7) }.Single(pull => pull.Identity == identity);
 
-        public Task<PullRequest> ReadAsync(string origin, PullRequestIdentity identity, CancellationToken cancellationToken)
+        public Task<PullRequestPreview> ReadAsync(string origin, PullRequestIdentity identity, CancellationToken cancellationToken)
         {
             Assert.Equal(Origin.Url, origin);
             ReadCount++;
             if (Error is not null) throw Error;
-            return Task.FromResult(ReturnWrongNumber ? Pull(99) : PullFor(identity));
+            return Task.FromResult(Preview(ReturnWrongNumber ? Pull(99) : PullFor(identity)));
         }
     }
 }

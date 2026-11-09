@@ -92,7 +92,10 @@ public sealed class RepositoryPullRequestPersistenceTests
         var reloaded = Assert.Single(await restarted.ListAsync(CancellationToken.None));
         Assert.True(Assert.Single(reloaded.PullRequests, pull => pull.Number == 42).IsLocal);
         Assert.False(Assert.Single(reloaded.PullRequests, pull => pull.Number == 7).IsLocal);
-        Assert.True((await restarted.DetailAsync(id, Source.Pull(42).Identity, CancellationToken.None)).Details.Summary.IsLocal);
+        var detail = await restarted.DetailAsync(id, Source.Pull(42).Identity, CancellationToken.None);
+        Assert.True(detail.Details.Summary.IsLocal);
+        var json = JsonSerializer.SerializeToElement(detail, JsonSerializerOptions.Web);
+        Assert.Equal(0, json.GetProperty("details").GetProperty("commentCount").GetInt32());
         Assert.Equal(42, (await findings.GetAsync(finding.Id, CancellationToken.None))!.Detail!.PullRequest!.Number);
         await using var db = EpicDbContextFactory.Create(database);
         Assert.Single(await db.Set<PullRequest>().ToListAsync());
@@ -115,12 +118,14 @@ public sealed class RepositoryPullRequestPersistenceTests
             INSERT INTO WorkspacePullRequestReviews (PullRequestId) VALUES ({originalId});
             """);
 
-        await EpicDatabaseMigrator.VerifyAsync(database, EpicDatabaseFeature.Index);
+        await Assert.ThrowsAsync<EpicDatabaseSchemaException>(async () =>
+            await EpicDatabaseMigrator.VerifyAsync(database, EpicDatabaseFeature.Index));
         await Assert.ThrowsAsync<EpicDatabaseSchemaException>(async () =>
             await EpicDatabaseMigrator.VerifyAsync(database, EpicDatabaseFeature.Workspace));
         await Assert.ThrowsAsync<EpicDatabaseSchemaException>(async () =>
             await EpicDatabaseMigrator.VerifyAsync(database, EpicDatabaseFeature.Findings));
         await EpicDatabaseMigrator.ApplyAsync(database);
+        await EpicDatabaseMigrator.VerifyAsync(database, EpicDatabaseFeature.Index);
 
         var origin = new Origin();
         var source = new Source();
@@ -181,14 +186,14 @@ public sealed class RepositoryPullRequestPersistenceTests
     private sealed class Source : IRepositoryPullRequestSource
     {
         internal bool Fail { get; set; }
-        public Task<IReadOnlyList<PullRequest>> ListAsync(string origin, CancellationToken cancellationToken) =>
-            Fail ? throw new PullRequestAccessException("Provider unavailable.") : Task.FromResult<IReadOnlyList<PullRequest>>(Observations(origin));
+        public Task<IReadOnlyList<PullRequestPreview>> ListAsync(string origin, CancellationToken cancellationToken) =>
+            Fail ? throw new PullRequestAccessException("Provider unavailable.") : Task.FromResult<IReadOnlyList<PullRequestPreview>>(Observations(origin).Select(pull => new PullRequestPreview(pull, null)).ToArray());
 
         public Task<(PullRequest Observation, PullRequestEvidence Evidence)> ReadDetailAsync(string origin, PullRequestIdentity identity, CancellationToken cancellationToken) =>
-            Task.FromResult((Find(origin, identity), new PullRequestEvidence("Author", "fix", "main", null, "Succeeded", [], [], [], [], 0, 0, null)));
+            Task.FromResult((Find(origin, identity), new PullRequestEvidence("Author", "fix", "main", null, "Succeeded", [], [], [], [], 0, 0, 0, null)));
 
-        public Task<PullRequest> ReadAsync(string origin, PullRequestIdentity identity, CancellationToken cancellationToken) =>
-            Fail ? throw new PullRequestAccessException("Provider unavailable.") : Task.FromResult(Find(origin, identity));
+        public Task<PullRequestPreview> ReadAsync(string origin, PullRequestIdentity identity, CancellationToken cancellationToken) =>
+            Fail ? throw new PullRequestAccessException("Provider unavailable.") : Task.FromResult(new PullRequestPreview(Find(origin, identity), null));
 
         private static PullRequest Find(string origin, PullRequestIdentity identity) =>
             Observations(origin).Single(pull => pull.Reference == identity.Reference);

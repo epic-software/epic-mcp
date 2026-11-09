@@ -33,7 +33,7 @@ public sealed record PullRequestInfo(int Number, string Title, string Status, st
 /// <param name="Summary">The pull request as the list shows it.</param>
 /// <param name="Commits">Commits in the pull request.</param>
 /// <param name="Changes">Files changed between the target branch and the latest iteration.</param>
-/// <param name="Threads">Comment threads with a human comment, by resolution.</param>
+/// <param name="Threads">Conversation and comment counts from the provider.</param>
 /// <param name="Policies">Branch policies evaluated for the pull request.</param>
 /// <param name="RequiredApprovals">Approvals the blocking minimum reviewers policy demands, null when there is none.</param>
 public sealed record PullRequestDetail(PullRequestInfo Summary, IReadOnlyList<PullRequestCommit> Commits, IReadOnlyList<PullRequestChange> Changes,
@@ -50,7 +50,7 @@ public sealed record PullRequestCommit(string Id, string Author, string Comment)
 /// <summary>
 /// Describes one changed file in a pull request.
 /// </summary>
-/// <param name="Path">Repository path of the file after the change.</param>
+/// <param name="Path">Repository path of the file, using the original path when Azure DevOps omits the current path.</param>
 /// <param name="ChangeType">Add, Edit, Delete, Rename or a combination such as "Edit, Rename".</param>
 public sealed record PullRequestChange(string Path, string ChangeType)
 {
@@ -65,11 +65,12 @@ public sealed record PullRequestChange(string Path, string ChangeType)
 }
 
 /// <summary>
-/// Counts the comment threads of a pull request by resolution.
+/// Separates the number of conversations from the number of comments they contain.
 /// </summary>
 /// <param name="Active">Threads that are active or pending.</param>
 /// <param name="Resolved">Threads that are fixed, closed, won't fix or by design.</param>
-public sealed record PullRequestThreads(int Active, int Resolved);
+/// <param name="CommentCount">Visible non-system comments, including replies across all thread statuses.</param>
+public sealed record PullRequestThreads(int Active, int Resolved, int CommentCount);
 
 /// <summary>
 /// Describes one branch policy evaluation on a pull request.

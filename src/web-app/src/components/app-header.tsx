@@ -1,5 +1,6 @@
 import { Settings2 } from "lucide-react"
-import { ThemeSwitch } from "@/components/theme-switch"
+import { EpicWordmark } from "@epic/web-ui/components/epic-wordmark"
+import { ThemeSwitch } from "@epic/web-ui/components/theme-switch"
 import { cn } from "@/lib/utils"
 import type { ShellViewModel } from "@/viewmodels/app-shell"
 
@@ -7,8 +8,8 @@ export function AppHeader({ viewModel, activePage }: { viewModel: ShellViewModel
   return (
     <header className="fixed inset-x-0 top-0 z-30 flex h-(--app-header-height) flex-col border-b border-top-navigation-accent bg-top-navigation text-top-navigation-foreground sm:flex-row">
       <div className="flex h-12 shrink-0 items-center px-4 sm:h-14 sm:w-36 sm:px-6 md:w-64">
-        <a href="#domain" aria-label="EPIC home" className="rounded-sm font-brand text-[26px] leading-none outline-none focus-visible:ring-2 focus-visible:ring-current focus-visible:ring-offset-4 focus-visible:ring-offset-top-navigation">
-          EPIC
+        <a href="#domain" aria-label="EPIC home" className="rounded-sm outline-none focus-visible:ring-2 focus-visible:ring-current focus-visible:ring-offset-4 focus-visible:ring-offset-top-navigation">
+          <EpicWordmark />
         </a>
       </div>
       <nav aria-label="EPIC pages" className="flex h-12 min-w-0 items-center overflow-x-auto px-2 sm:h-14 sm:flex-1 sm:px-4">

@@ -16,7 +16,7 @@ export async function startMcpApp({ publishedHost, title, modules, launchTool, r
   })
   const modulesRoot = resolve(dirname(publishedHost), "modules")
   const env = { MCP_MODULES: modules, MCP_MODULE_ROOT: modulesRoot }
-  for (const key of ["EPIC_DATABASE", "MCP_ALLOWED_ACTIONS", "EPIC_ADO_PAT"]) {
+  for (const key of ["EPIC_DATABASE", "MCP_ALLOWED_ACTIONS", "EPIC_ADO_PAT", "EPIC_PROJECT_KEY"]) {
     if (process.env[key] !== undefined) env[key] = process.env[key]
   }
   const transport = new StdioClientTransport({

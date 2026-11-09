@@ -5,13 +5,32 @@ using Epic.Labs.Index.Domain;
 namespace Epic.Labs.Index;
 
 /// <summary>Applies Index admission and summary rules before handing data to storage.</summary>
-internal sealed class IndexDocuments(IIndexStore store)
+internal sealed partial class IndexDocuments(IIndexStore store)
 {
     private static readonly UTF8Encoding Utf8 = new(false, true);
     private const string SizeError = "Markdown uploads are limited to 10 MiB.";
 
     /// <summary>Lists the workspaces and their Index contents.</summary>
-    internal IndexCatalog Catalog() => store.Catalog();
+    internal IndexCatalog Catalog(string? projectKey) => store.Catalog(ResolveProjectKey(projectKey));
+
+    /// <summary>
+    /// Gives hosts a shared identity without requiring them to expose the same project model.
+    /// </summary>
+    internal static string? ResolveProjectKey(string? projectKey)
+    {
+        projectKey ??= Environment.GetEnvironmentVariable("EPIC_PROJECT_KEY");
+        if (projectKey is null) return null;
+        var key = projectKey.Trim();
+        if (key.Length is 0 or > 512 || key.Any(char.IsControl))
+            throw new ArgumentException("Choose a project key of 1 to 512 characters without control characters.");
+        return key;
+    }
+
+    /// <summary>
+    /// Requires an explicit project context before storing its preferred workspace.
+    /// </summary>
+    internal void LinkProjectWorkspace(string projectKey, Guid workspaceId) =>
+        store.LinkProjectWorkspace(ResolveProjectKey(projectKey) ?? throw new ArgumentException("Choose a project key."), workspaceId);
 
     /// <summary>Admits the index metadata before storing it.</summary>
     internal IndexEntry CreateIndex(Guid workspaceId, string shortKey, string title, string description, CancellationToken cancellationToken)
@@ -35,6 +54,12 @@ internal sealed class IndexDocuments(IIndexStore store)
         string? title, string? description, CancellationToken cancellationToken)
     {
         cancellationToken.ThrowIfCancellationRequested();
+        var bytes = DecodeUpload(contentBase64);
+        return Save(workspaceId, shortKey, folderId, fileName, bytes, title, description, cancellationToken);
+    }
+
+    private static byte[] DecodeUpload(string contentBase64)
+    {
         ArgumentNullException.ThrowIfNull(contentBase64);
         if (contentBase64.Length > (MarkdownDocument.MaximumSize + 2) / 3 * 4)
             throw new ArgumentException(SizeError);
@@ -45,7 +70,7 @@ internal sealed class IndexDocuments(IIndexStore store)
 
         try { Utf8.GetCharCount(bytes); }
         catch (DecoderFallbackException) { throw new ArgumentException("The Markdown file must contain valid UTF-8."); }
-        return Save(workspaceId, shortKey, folderId, fileName, bytes, title, description, cancellationToken);
+        return bytes;
     }
 
     /// <summary>Validates the dossier contract and admits the normalized report in one save.</summary>

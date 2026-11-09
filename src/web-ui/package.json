@@ -6,8 +6,14 @@
   "exports": {
     "./components/*": "./components/*.tsx",
     "./utils": "./utils.ts",
+    "./theme": "./theme.ts",
+    "./brand-font": "./brand-font.ts",
     "./code-highlighting": "./code-highlighting.mjs",
     "./theme.css": "./theme.css"
+  },
+  "dependencies": {
+    "dompurify": "3.4.17",
+    "marked": "16.4.2"
   },
   "peerDependencies": {
     "class-variance-authority": "^0.7.1",

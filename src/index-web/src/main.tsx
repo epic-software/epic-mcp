@@ -2,9 +2,7 @@ import { useEffect, useMemo, useState, type FormEvent } from "react"
 import { createRoot } from "react-dom/client"
 import { applyHostStyleVariables, type McpUiHostContext } from "@modelcontextprotocol/ext-apps"
 import { useApp } from "@modelcontextprotocol/ext-apps/react"
-import { ChevronRight, FileText, Folder, Plus, Upload } from "lucide-react"
-import DOMPurify from "dompurify"
-import { marked } from "marked"
+import { Check, ChevronRight, FileText, Folder, FolderPlus, Link2, ListChecks, Plus, Upload } from "lucide-react"
 
 import { Alert, AlertDescription } from "@epic/web-ui/components/alert"
 import { Button } from "@epic/web-ui/components/button"
@@ -15,50 +13,18 @@ import { Label } from "@epic/web-ui/components/label"
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@epic/web-ui/components/select"
 import { Textarea } from "@epic/web-ui/components/textarea"
 
-import { highlightCode } from "@epic/web-ui/code-highlighting"
-import { indexDestination, indexKey, indexView, type IndexCatalog, type IndexDestination, type IndexDocument, type IndexFolder, type IndexLocation, type KnowledgeIndex } from "./index-navigation"
+import { Markdown } from "@epic/web-ui/components/markdown"
+import { ThemeProvider } from "@epic/web-ui/components/theme-provider"
+import { initializeTheme, type Theme } from "@epic/web-ui/theme"
+import { indexDestination, indexKey, indexView, type IndexCatalog, type IndexDocument, type IndexFolder, type IndexLocation, type KnowledgeIndex } from "./index-navigation"
 
-import { createIndexGateway, encodeFile, type IndexGateway } from "./gateway"
+import { createIndexGateway, type IndexGateway } from "./gateway"
+import { IndexLayout } from "./index-layout"
+import { cleanMarkdown, documentTitle, MarkdownDropzone, prepareMarkdownUpload } from "./markdown-upload"
+import { DossierPanel } from "./dossier-panel"
 import "./index.css"
 
 type Action = "index" | "folder" | "upload"
-
-function cleanMarkdown(markdown: string) {
-  return markdown.replace(/\uE200cite(?:\uE202[\w.-]+)+\uE201/g, "")
-}
-
-const renderer = new marked.Renderer()
-renderer.code = ({ text, lang }) => {
-  const language = lang?.trim().split(/\s+/, 1)[0] ?? ""
-  const tokens = highlightCode("." + language, language, text.split("\n"))
-  const code = tokens.map((line) => line.map(({ text, className }) => {
-    const escaped = text.replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;")
-    return className ? `<span class="${className}">${escaped}</span>` : escaped
-  }).join("")).join("\n")
-  return `<pre class="epic-source-code"><code>${code}\n</code></pre>\n`
-}
-
-DOMPurify.addHook("uponSanitizeAttribute", (_node, attribute) => {
-  if (attribute.attrName === "class") {
-    attribute.attrValue = attribute.attrValue.split(/\s+/)
-      .filter((name) => /^(epic-source-code|hljs-[\w-]+)$/.test(name)).join(" ")
-  }
-})
-
-function documentTitle(markdown: string) {
-  const frontMatter = /^---[ \t]*\r?\n([\s\S]*?)\r?\n---[ \t]*(?:\r?\n|$)/.exec(markdown)
-  const title = frontMatter?.[1].match(/^title:[ \t]*(.+)$/m)?.[1].trim()
-  if (title) return title.replace(/^(["'])(.*)\1$/, "$2")
-  const body = frontMatter ? markdown.slice(frontMatter[0].length) : markdown
-  for (const token of marked.lexer(body)) {
-    if (token.type === "heading" && token.depth === 1 && token.text.trim()) return token.text.trim()
-  }
-}
-
-function validateFile(file: File) {
-  if (!file.name.toLowerCase().endsWith(".md")) throw new Error("Choose a Markdown file ending in .md.")
-  if (file.size > 10 * 1024 * 1024) throw new Error("Markdown uploads are limited to 10 MiB.")
-}
 
 function errorMessage(error: unknown) {
   return error instanceof Error ? error.message : "Epic could not complete the Index operation."
@@ -80,13 +46,6 @@ function DocumentReader({ index, document, gateway }: { index: KnowledgeIndex; d
     return () => abort.abort()
   }, [gateway, index.workspaceId, index.shortKey, document.id])
 
-  const html = useMemo(() => markdown === undefined ? "" : DOMPurify.sanitize(marked.parse(cleanMarkdown(markdown), { async: false, renderer }), {
-    ALLOWED_TAGS: ["a", "blockquote", "br", "code", "del", "em", "h1", "h2", "h3", "h4", "h5", "h6", "hr",
-      "li", "ol", "p", "pre", "span", "strong", "table", "tbody", "td", "th", "thead", "tr", "ul"],
-    ALLOWED_ATTR: ["href", "title", "align", "start", "class"],
-    ALLOW_DATA_ATTR: false,
-  }), [markdown])
-
   return <article aria-label={document.title}>
     <header className="mb-7 border-b pb-4">
       <h1 className="text-2xl font-semibold tracking-tight">{document.title}</h1>
@@ -94,43 +53,42 @@ function DocumentReader({ index, document, gateway }: { index: KnowledgeIndex; d
     </header>
     {error ? <Alert variant="destructive"><AlertDescription>{error}</AlertDescription></Alert>
       : markdown === undefined ? <p role="status" className="text-sm text-muted-foreground">Loading Markdown…</p>
-      : !html ? <p className="text-sm text-muted-foreground">This document is empty.</p>
-      : <div className="markdown-content" dangerouslySetInnerHTML={{ __html: html }} />}
+      : <Markdown markdown={cleanMarkdown(markdown)} emptyMessage="This document is empty." />}
   </article>
 }
 
-function IndexApp({ gateway }: { gateway: IndexGateway }) {
+function IndexApp({ gateway, projectKey }: { gateway: IndexGateway; projectKey?: string }) {
   const { call: callIndex } = gateway
   const [catalog, setCatalog] = useState<IndexCatalog>()
-  const [location, setLocation] = useState<IndexLocation>({ view: "home" })
+  const [{ location, visit }, setNavigation] = useState<{ location: IndexLocation; visit: number }>({
+    location: { view: "home" }, visit: 0,
+  })
   const [action, setAction] = useState<Action>()
   const [workspaceId, setWorkspaceId] = useState("")
   const [uploadFolder, setUploadFolder] = useState("")
   const [droppedFile, setDroppedFile] = useState<File>()
-  const [dragging, setDragging] = useState(false)
-  const [dropError, setDropError] = useState("")
   const [busy, setBusy] = useState(false)
   const [summarizing, setSummarizing] = useState(false)
   const [actionError, setActionError] = useState("")
   const [uploadNotice, setUploadNotice] = useState("")
   const [loadError, setLoadError] = useState("")
+  const [projectError, setProjectError] = useState("")
 
   useEffect(() => {
     const abort = new AbortController()
-    void callIndex<IndexCatalog>("catalog", {}, abort.signal).then((result) => {
+    void callIndex<IndexCatalog>("catalog", { projectKey }, abort.signal).then((result) => {
       if (!abort.signal.aborted) setCatalog(result)
     }).catch((error: unknown) => {
       if (!abort.signal.aborted) setLoadError(errorMessage(error))
     })
     return () => abort.abort()
-  }, [callIndex])
+  }, [callIndex, projectKey])
 
   const { indexes, index, workspace, folders, documents, activeDocument, trail } = useMemo(() => indexView(catalog, location), [catalog, location])
 
   function openAction(next: Action, file?: File) {
     setUploadNotice("")
     setActionError("")
-    setDropError("")
     setDroppedFile(file)
     setWorkspaceId(workspace?.id ?? catalog?.workspaces[0]?.id ?? "")
     setUploadFolder(activeDocument?.folderId ?? folders[0]?.id ?? "")
@@ -170,14 +128,26 @@ function IndexApp({ gateway }: { gateway: IndexGateway }) {
     }
   }
 
-  function navigate(destination: IndexDestination) {
-    if (busy) return
-    const next = indexDestination(destination, index)
-    if (!next) return
-    setAction(undefined)
-    setDroppedFile(undefined)
-    setDropError("")
-    setLocation(next)
+  function navigate(next: IndexLocation) {
+    setUploadNotice("")
+    setProjectError("")
+    setNavigation((current) => ({ location: next, visit: current.visit + 1 }))
+  }
+
+  async function linkProjectWorkspace() {
+    if (!catalog?.projectKey || !workspace || busy) return
+    setBusy(true)
+    setProjectError("")
+    try {
+      const { workspaceId } = await callIndex<{ workspaceId: string }>("linkProjectWorkspace", {
+        projectKey: catalog.projectKey, workspaceId: workspace.id,
+      })
+      setCatalog((current) => current && { ...current, projectWorkspaceId: workspaceId })
+    } catch (error) {
+      setProjectError(errorMessage(error))
+    } finally {
+      setBusy(false)
+    }
   }
 
   const toolbarBusy = busy || summarizing || Boolean(action)
@@ -195,7 +165,7 @@ function IndexApp({ gateway }: { gateway: IndexGateway }) {
           workspaceId, shortKey: field("shortKey"), title: field("title"), description: field("description"),
         })
         setCatalog((current) => current && { ...current, indexes: [...current.indexes, saved] })
-        setLocation({ view: "index", key: indexKey(saved) })
+        navigate({ view: "workspace", workspaceId: saved.workspaceId })
       } else if (index && action === "folder") {
         const saved = await callIndex<IndexFolder>("createFolder", {
           workspaceId: index.workspaceId, shortKey: index.shortKey, name: field("name"),
@@ -205,16 +175,14 @@ function IndexApp({ gateway }: { gateway: IndexGateway }) {
         const picked = fields.get("file")
         const file = picked instanceof File && picked.name ? picked : droppedFile
         if (!file) throw new Error("Choose a Markdown file.")
-        validateFile(file)
-        const markdown = new TextDecoder("utf-8", { fatal: true }).decode(await file.arrayBuffer())
-        const authoredTitle = documentTitle(cleanMarkdown(markdown))
+        const upload = await prepareMarkdownUpload(file)
         const saved = await callIndex<IndexDocument>("upload", {
           workspaceId: index.workspaceId, shortKey: index.shortKey, folderId: uploadFolder,
-          fileName: file.name, contentBase64: await encodeFile(file), title: authoredTitle ?? null, description: "",
+          ...upload, description: "",
         })
         setCatalog((current) => current && { ...current, documents: [...current.documents, saved] })
-        setLocation({ view: "index", key: indexKey(index), documentId: saved.id })
-        if (gateway.canMessage) void summarizeDocument(index, saved, !authoredTitle)
+        navigate({ view: "sources", key: indexKey(index), documentId: saved.id })
+        if (gateway.canMessage) void summarizeDocument(index, saved, !upload.title)
         else setUploadNotice("Markdown uploaded.")
       }
       setAction(undefined)
@@ -227,112 +195,102 @@ function IndexApp({ gateway }: { gateway: IndexGateway }) {
 
   const actionTitle = action === "index" ? "Create index" : action === "folder" ? "Create folder" : "Upload Markdown"
 
-  return <div className="grid min-h-dvh grid-rows-[auto_auto_1fr] bg-background text-foreground md:grid-cols-[minmax(0,1fr)_minmax(15rem,21rem)] md:grid-rows-[auto_1fr]">
-    <header className="flex flex-wrap items-center justify-between gap-2 border-b px-5 py-3 md:col-span-2">
-      <nav aria-label="Index breadcrumb" className="flex flex-wrap items-center gap-1">
-        {trail.length === 0 ? <span className="font-semibold">Epic Index</span> : trail.map(({ title, destination }, position) =>
-          <span key={position} className="flex items-center gap-1">
-            {position > 0 && <ChevronRight className="size-3 text-muted-foreground" aria-hidden />}
-            {destination ? <Button variant="ghost" size="sm" disabled={busy} onClick={() => navigate(destination)}>{title}</Button>
-              : <span aria-current="page" className="font-semibold">{title}</span>}
-          </span>)}
-      </nav>
-      {index && <div className="flex flex-wrap items-center gap-2">
-        <Button variant="outline" size="sm" disabled={toolbarBusy} onClick={() => openAction("folder")}>New folder</Button>
-        <Button size="sm" disabled={toolbarBusy || !folders.length} onClick={() => openAction("upload")}>Upload</Button>
-        {activeDocument && gateway.canMessage && <Button variant="outline" size="sm" disabled={toolbarBusy}
-          onClick={() => void summarizeDocument(index, activeDocument)}>{summarizing ? "Summarizing…" : "Summarize"}</Button>}
-      </div>}
-    </header>
-    <main className="order-2 min-w-0 md:order-1">
-      <div className="mx-auto max-w-4xl px-5 py-6 sm:px-8">
-        {uploadNotice && <p role="status" className="mb-4 text-sm text-muted-foreground">{uploadNotice}</p>}
-        {loadError ? <Alert variant="destructive"><AlertDescription>{loadError}</AlertDescription></Alert>
-          : !catalog ? <p role="status" className="text-sm text-muted-foreground">Loading Index…</p>
-          : index && activeDocument ? <DocumentReader key={indexKey(index) + "/" + activeDocument.id} index={index} document={activeDocument} gateway={gateway} />
-          : <div className="rounded-xl border border-dashed bg-card px-6 py-12 text-center">
-            <FileText className="mx-auto mb-3 size-7 text-muted-foreground" aria-hidden />
-            <h1 className="text-lg font-semibold">{index?.title ?? workspace?.name ?? "Knowledge Index"}</h1>
-            {index?.description && <p className="mt-2 text-sm text-muted-foreground">{index.description}</p>}
-            {index && folders.length > 0 ? <>
-              <Button type="button" variant="outline" data-dragging={dragging}
-                className="mt-5 h-auto w-full max-w-md flex-col gap-2 whitespace-normal border-2 border-dashed px-4 py-8 data-[dragging=true]:border-primary data-[dragging=true]:bg-accent"
-                onClick={() => openAction("upload")}
-                onDragOver={(event) => {
-                  if (!event.dataTransfer.types.includes("Files")) return
-                  event.preventDefault()
-                  event.dataTransfer.dropEffect = "copy"
-                  setDragging(true)
-                }}
-                onDragLeave={() => setDragging(false)}
-                onDrop={(event) => {
-                  event.preventDefault()
-                  setDragging(false)
-                  const files = event.dataTransfer.files
-                  if (files.length !== 1) {
-                    setDropError("Drop one Markdown file at a time.")
-                    return
-                  }
-                  try {
-                    validateFile(files[0])
-                    openAction("upload", files[0])
-                  } catch (error) {
-                    setDropError(errorMessage(error))
-                  }
-                }}>
-                <Upload className="size-6" aria-hidden />
-                <span className="pointer-events-none">Drop a Markdown file here or click to browse</span>
-                <span className="pointer-events-none text-xs font-normal text-muted-foreground">.md files up to 10 MiB</span>
+  const indexRail = <aside aria-label="Epic Indexes" className="min-w-0">
+      <div className="space-y-4 p-3">
+        <Button type="button" className="w-full justify-start" disabled={toolbarBusy || !catalog?.workspaces.length}
+          onClick={() => openAction("index")}><Plus aria-hidden /> Create index</Button>
+        <nav aria-label="Workspaces" className="space-y-2">
+          <h2 className="px-2 text-xs font-medium uppercase tracking-wide text-muted-foreground">Workspaces</h2>
+          <ul className="space-y-1">
+            {catalog?.workspaces.map((item) => <li key={item.id}>
+              <Button type="button" variant={item.id === workspace?.id ? "secondary" : "ghost"}
+                className="w-full justify-start gap-2 px-2" title={item.name}
+                aria-current={item.id === workspace?.id ? "true" : undefined} disabled={toolbarBusy}
+                onClick={() => navigate({ view: "workspace", workspaceId: item.id })}>
+                <Folder className="text-muted-foreground" aria-hidden />
+                <span className="min-w-0 flex-1 truncate text-start">{item.name}</span>
+                {item.id === catalog.projectWorkspaceId ? <Check className="size-3" aria-label="Linked project workspace" />
+                  : <ChevronRight className="size-3 text-muted-foreground" aria-hidden />}
               </Button>
-              {dropError && <p role="alert" className="mt-2 text-sm text-destructive">{dropError}</p>}
-            </> : <p className="mt-2 text-sm text-muted-foreground">{index
-              ? "Create a folder to start uploading Markdown."
-              : indexes.length ? "Choose an index in the file explorer."
-              : catalog.workspaces.length ? "Create an index to organize your Markdown files." : "Register an Epic workspace before creating an index."}</p>}
-          </div>}
-      </div>
-    </main>
-    <aside aria-label="File explorer" className="order-1 min-w-0 border-b bg-sidebar text-sidebar-foreground md:order-2 md:border-b-0 md:border-l">
-      <div className="space-y-4 p-4">
-        <div className="flex items-center justify-between gap-2">
-          <h2 className="font-semibold text-foreground">File explorer</h2>
-          <Button variant="ghost" size="icon-sm" aria-label="Create index" title="Create index" disabled={!catalog?.workspaces.length}
-            onClick={() => openAction("index")}><Plus aria-hidden /></Button>
-        </div>
-        {indexes.length > 1 || (!index && indexes.length > 0) ? <Select value={index ? indexKey(index) : ""} onValueChange={(key) => {
-          setDropError("")
-          setLocation({ view: "index", key })
-        }}>
-          <SelectTrigger className="w-full bg-background" aria-label="Knowledge index"><SelectValue placeholder="Choose an index" /></SelectTrigger>
-          <SelectContent>{indexes.map((item) => <SelectItem key={indexKey(item)} value={indexKey(item)}>
-            {item.title} ({catalog?.workspaces.find((workspace) => workspace.id === item.workspaceId)?.code})
-          </SelectItem>)}</SelectContent>
-        </Select> : index && <div className="rounded-md border bg-background px-3 py-2 text-sm font-medium">{index.title}</div>}
-        {index && <>
-          <nav aria-label="Index folders and documents" className="space-y-1">
-            {folders.map((folder) => <Collapsible key={folder.id} defaultOpen>
-              <CollapsibleTrigger asChild>
-                <Button variant="ghost" size="sm" className="group w-full justify-start px-2 font-medium">
-                  <ChevronRight className="transition-transform group-data-[state=open]:rotate-90" aria-hidden />
-                  <Folder aria-hidden /><span className="truncate">{folder.name}</span>
-                </Button>
-              </CollapsibleTrigger>
-              <CollapsibleContent className="ml-4 border-l pl-2">
-                {documents.filter((item) => item.folderId === folder.id).map((item) =>
-                  <Button key={item.id} variant={item.id === activeDocument?.id ? "secondary" : "ghost"} size="sm"
-                    className="w-full justify-start px-2" title={item.originalFileName}
-                    aria-current={item.id === activeDocument?.id ? "true" : undefined}
-                    onClick={() => setLocation({ view: "index", key: indexKey(index), documentId: item.id })}>
-                    <FileText aria-hidden /><span className="truncate">{item.originalFileName}</span>
-                  </Button>)}
-                {!documents.some((item) => item.folderId === folder.id) &&
-                  <p className="px-2 py-1 text-xs text-muted-foreground">No Markdown files</p>}
-              </CollapsibleContent>
-            </Collapsible>)}
-          </nav>
-        </>}
+            </li>)}
+          </ul>
+        </nav>
       </div>
     </aside>
+
+  return <>
+    {catalog && workspace && !index ? <DossierPanel key={visit} sidebar={indexRail} workspace={workspace}
+      indexes={indexes} catalog={catalog} gateway={gateway}
+      onHome={() => navigate({ view: "home" })}
+      projectError={projectError}
+      projectControl={catalog.projectKey && (workspace.id === catalog.projectWorkspaceId
+        ? <span className="flex items-center gap-2 text-sm text-muted-foreground" title="Linked project workspace">
+          <Check className="size-4" aria-hidden /><span className="sr-only sm:not-sr-only">Project workspace</span>
+        </span>
+        : <Button variant="outline" size="sm" disabled={toolbarBusy} onClick={() => void linkProjectWorkspace()}>
+          <Link2 aria-hidden /><span className="sr-only sm:not-sr-only">Link project to this workspace</span>
+        </Button>)}
+      refreshCatalog={async () => setCatalog(await callIndex<IndexCatalog>("catalog", { projectKey }))}
+      onSources={(item) => navigate({ view: "sources", key: indexKey(item) })} />
+    : <IndexLayout sidebar={indexRail} onHome={() => navigate({ view: "home" })}
+      crumbs={index ? trail.map(({ title, destination }) => ({
+        title, onSelect: destination ? () => navigate(indexDestination(destination, index)) : undefined, disabled: toolbarBusy,
+      })) : [{ title: "Epic Indexes" }]}
+      actions={index && <>
+        <Button variant="outline" size="sm" disabled={toolbarBusy} onClick={() => openAction("folder")}>
+          <FolderPlus aria-hidden /><span className="sr-only sm:not-sr-only">New folder</span>
+        </Button>
+        <Button size="sm" disabled={toolbarBusy || !folders.length} onClick={() => openAction("upload")}>
+          <Upload aria-hidden /><span className="sr-only sm:not-sr-only">Upload</span>
+        </Button>
+        {activeDocument && gateway.canMessage && <Button variant="outline" size="sm" disabled={toolbarBusy}
+          onClick={() => void summarizeDocument(index, activeDocument)}>
+          <ListChecks aria-hidden /><span className="sr-only sm:not-sr-only">{summarizing ? "Summarizing…" : "Summarize"}</span>
+        </Button>}
+      </>}>
+      {loadError ? <div className="p-5"><Alert variant="destructive" role="alert"><AlertDescription>{loadError}</AlertDescription></Alert></div>
+        : !catalog ? <p role="status" className="p-5 text-sm text-muted-foreground">Loading Index…</p>
+        : index ? <>
+          <div className="grid lg:grid-cols-[minmax(10rem,15rem)_minmax(0,1fr)]">
+            <nav aria-label="Source folders and documents" className="min-w-0 space-y-1 border-b bg-muted/20 p-3 lg:border-e lg:border-b-0">
+              <h2 className="px-2 text-xs font-semibold text-muted-foreground">Folders</h2>
+              {folders.map((folder) => <Collapsible key={folder.id} defaultOpen>
+                <CollapsibleTrigger asChild>
+                  <Button variant="ghost" size="sm" className="group w-full justify-start px-2 font-medium">
+                    <ChevronRight className="transition-transform group-data-[state=open]:rotate-90" aria-hidden />
+                    <Folder aria-hidden /><span className="truncate">{folder.name}</span>
+                  </Button>
+                </CollapsibleTrigger>
+                <CollapsibleContent className="ml-4 border-l pl-2">
+                  {documents.filter((item) => item.folderId === folder.id).map((item) =>
+                    <Button key={item.id} variant={item.id === activeDocument?.id ? "secondary" : "ghost"} size="sm"
+                      className="w-full justify-start px-2" title={item.originalFileName}
+                      aria-current={item.id === activeDocument?.id ? "true" : undefined}
+                      disabled={toolbarBusy} onClick={() => navigate({ view: "sources", key: indexKey(index), documentId: item.id })}>
+                      <FileText aria-hidden /><span className="truncate">{item.originalFileName}</span>
+                    </Button>)}
+                  {!documents.some((item) => item.folderId === folder.id) &&
+                    <p className="px-2 py-1 text-xs text-muted-foreground">No Markdown files</p>}
+                </CollapsibleContent>
+              </Collapsible>)}
+            </nav>
+            <div className="min-w-0 px-5 py-6">
+              {uploadNotice && <p role="status" className="mb-4 text-sm text-muted-foreground">{uploadNotice}</p>}
+              {activeDocument ? <DocumentReader key={indexKey(index) + "/" + activeDocument.id} index={index} document={activeDocument} gateway={gateway} />
+                : <section>
+                  <h1 className="text-lg font-semibold">Sources</h1>
+                  {index.description && <p className="mt-1 text-sm text-muted-foreground">{index.description}</p>}
+                  {folders.length > 0 ? <div className="mt-5">
+                    <MarkdownDropzone disabled={toolbarBusy} onChoose={([file]) => openAction("upload", file)} />
+                  </div> : <p className="mt-2 text-sm text-muted-foreground">Create a folder to start uploading Markdown.</p>}
+                </section>}
+            </div>
+          </div>
+        </> : <div className="p-5">
+          <h1 className="text-lg font-semibold">Workspaces</h1>
+          <p className="mt-1 text-sm text-muted-foreground">Register an Epic workspace before creating an index.</p>
+        </div>}
+    </IndexLayout>}
     <Dialog open={Boolean(action)} onOpenChange={(open) => { if (!open && !busy) setAction(undefined) }}>
       <DialogContent showCloseButton={!busy}>
         <DialogHeader>
@@ -380,21 +338,33 @@ function IndexApp({ gateway }: { gateway: IndexGateway }) {
         </form>
       </DialogContent>
     </Dialog>
-  </div>
+  </>
 }
 
 function IndexView() {
+  const [projectKey, setProjectKey] = useState<string>()
+  const [hostTheme, setHostTheme] = useState<Theme>()
   const { app, isConnected, error } = useApp({
     appInfo: { name: "epic-index", title: "Epic Index", version: "1.0.0" },
     capabilities: {},
     strict: true,
+    onAppCreated: (app) => {
+      function readProject(value: unknown) {
+        if (typeof value === "string" && value.trim()) setProjectKey(value.trim())
+      }
+      app.addEventListener("toolinput", (input) => readProject(input.arguments?.projectKey))
+      app.addEventListener("toolresult", ({ structuredContent }) => {
+        if (structuredContent && typeof structuredContent === "object" && "projectKey" in structuredContent)
+          readProject(structuredContent.projectKey)
+      })
+    },
   })
   const gateway = useMemo(() => app && isConnected ? createIndexGateway(app) : null, [app, isConnected])
 
   useEffect(() => {
     if (!app || !isConnected) return
     function applyContext(context?: McpUiHostContext) {
-      if (context?.theme) document.documentElement.classList.toggle("dark", context.theme === "dark")
+      if (context?.theme) setHostTheme(context.theme)
       if (context?.styles?.variables) applyHostStyleVariables(context.styles.variables)
     }
     applyContext(app.getHostContext())
@@ -404,9 +374,12 @@ function IndexView() {
 
   if (error) return <p className="p-6" role="alert">Could not connect to Epic Index. {error.message}</p>
   if (!gateway) return <p className="p-6" role="status">Connecting to Epic Index…</p>
-  return <IndexApp gateway={gateway} />
+  return <ThemeProvider hostTheme={hostTheme}>
+    <IndexApp key={projectKey} gateway={gateway} projectKey={projectKey} />
+  </ThemeProvider>
 }
 
+initializeTheme()
 createRoot(document.getElementById("root")!).render(window.parent === window
   ? <p className="p-6">Open Epic Index from an MCP Apps host using index_open.</p>
   : <IndexView />)

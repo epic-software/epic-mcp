@@ -54,12 +54,10 @@ import {
   TableHeader,
   TableRow,
 } from "@/components/ui/table"
-import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs"
+import { Tabs, TabsContent, TabsList, TabsTrigger, reviewTabClass, reviewTabCountClass, reviewTabListClass } from "@/components/ui/tabs"
 import {
   ConcernSummary,
   ReviewComment,
-  reviewTabClass,
-  reviewTabListClass,
 } from "@/components/finding-detail-page"
 import {
   CodeExcerpt,
@@ -260,7 +258,7 @@ export function FindingsPage({
               className={reviewTabClass}
             >
               {item.label}
-              <span className="rounded bg-muted px-1.5 text-[10px]">
+              <span className={reviewTabCountClass}>
                 {reviewRows(model, item.value).length}
               </span>
             </TabsTrigger>

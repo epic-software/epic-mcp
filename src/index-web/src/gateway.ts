@@ -2,7 +2,16 @@ import type { App } from "@modelcontextprotocol/ext-apps"
 
 const names = {
   catalog: "index_catalog",
+  linkProjectWorkspace: "index_project_workspace_link",
   read: "index_document_read",
+  dossiers: "index_dossier_list",
+  dossier: "index_dossier_read",
+  dossierActivity: "index_dossier_activity",
+  dossierPage: "index_dossier_page_read",
+  dossierSource: "index_dossier_source_read",
+  dossierEdit: "index_dossier_edit",
+  dossierSave: "index_dossier_save",
+  dossierUpload: "index_dossier_upload",
   create: "index_create",
   createFolder: "index_folder_create",
   upload: "index_upload",

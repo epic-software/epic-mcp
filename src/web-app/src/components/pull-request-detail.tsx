@@ -1,5 +1,6 @@
 import { useEffect, useState } from "react"
-import { AlertTriangle, ArrowLeft, ArrowRight, CheckCircle2, ChevronRight, Clock3, GitBranch, GitCommitHorizontal, GitPullRequest } from "lucide-react"
+import { AlertTriangle, ArrowLeft, ArrowRight, CheckCircle2, ChevronRight, Clock3, GitBranch, GitCommitHorizontal, GitPullRequest, MessageSquare } from "lucide-react"
+import { Markdown } from "@epic/web-ui/components/markdown"
 
 import { ProviderLink } from "@/components/provider-link"
 import { Alert, AlertDescription, AlertTitle } from "@/components/ui/alert"
@@ -9,7 +10,7 @@ import { Card, CardContent, CardFooter, CardHeader, CardTitle } from "@/componen
 import { Collapsible, CollapsibleContent, CollapsibleTrigger } from "@/components/ui/collapsible"
 import { Separator } from "@/components/ui/separator"
 import { Skeleton } from "@/components/ui/skeleton"
-import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs"
+import { Tabs, TabsContent, TabsList, TabsTrigger, reviewTabClass, reviewTabCountClass, reviewTabListClass } from "@/components/ui/tabs"
 import type { PullRequestIdentity, RepositoryPullRequestDetail, WorkspaceGateway } from "@/lib/workspace-gateway"
 import { formatReviewDate } from "@/lib/finding-navigation"
 import { lineTotals, pullRequestReviewState, reviewerVote } from "@/viewmodels/pull-request-detail"
@@ -65,12 +66,24 @@ function PullRequestDetailContent({ detail, openLink }: {
       <div className="min-w-0 space-y-7">
         <Alert className={tones[state.tone]}><StatusIcon aria-hidden="true" /><AlertTitle>{state.title}</AlertTitle>
           <AlertDescription className="text-foreground/85">{state.message}</AlertDescription></Alert>
-        <Tabs defaultValue="files">
-          <TabsList aria-label="Pull request evidence">
-            <TabsTrigger value="files">Files changed<Badge variant="secondary">{data.changes.length}</Badge></TabsTrigger>
-            <TabsTrigger value="commits">Commits<Badge variant="secondary">{data.commits.length}</Badge></TabsTrigger>
-            <TabsTrigger value="description">Description</TabsTrigger>
+        <Tabs defaultValue="overview">
+          <TabsList aria-label="Pull request sections" className={reviewTabListClass}>
+            <TabsTrigger value="overview" className={reviewTabClass}>Overview</TabsTrigger>
+            <TabsTrigger value="files" className={reviewTabClass}>
+              Files changed <span className={reviewTabCountClass}>{data.changes.length}</span>
+            </TabsTrigger>
+            <TabsTrigger value="commits" className={reviewTabClass}>
+              Commits <span className={reviewTabCountClass}>{data.commits.length}</span>
+            </TabsTrigger>
           </TabsList>
+          <TabsContent value="overview">
+            <Card className="shadow-none">
+              <CardHeader><CardTitle><h2>Description</h2></CardTitle></CardHeader>
+              <CardContent>
+                <Markdown markdown={data.description ?? ""} emptyMessage="No description provided." />
+              </CardContent>
+            </Card>
+          </TabsContent>
           <TabsContent value="files" className="space-y-4">
             <div className="flex items-center justify-between gap-3"><h2 className="text-base font-semibold">Files changed</h2><span className="text-xs text-muted-foreground">{data.changes.length} files</span></div>
             <Card className="gap-0 overflow-hidden rounded-xl py-0 shadow-none">
@@ -106,7 +119,6 @@ function PullRequestDetailContent({ detail, openLink }: {
                   <div className="min-w-0 space-y-1"><p className="break-words text-sm font-medium">{commit.comment}</p><p className="text-xs text-muted-foreground">{commit.author} · <code>{commit.id.slice(0, 8)}</code></p></div></div>)}
             </Card>
           </TabsContent>
-          <TabsContent value="description"><Card><CardContent><p className="whitespace-pre-wrap break-words text-sm leading-relaxed">{data.description || "No description provided."}</p></CardContent></Card></TabsContent>
         </Tabs>
         <section id="pull-request-requirements" className="scroll-mt-6 space-y-4" aria-labelledby="requirements-title">
           <h2 id="requirements-title" className="text-base font-semibold">Review requirements</h2>
@@ -150,6 +162,10 @@ function PullRequestDetailContent({ detail, openLink }: {
         <CardFooter className="flex-col items-stretch gap-3 px-5">
           {pull.webUrl && <ProviderLink url={pull.webUrl} openLink={openLink} variant="default">Open pull request</ProviderLink>}
           <Button variant="link" size="sm" onClick={() => document.getElementById("pull-request-requirements")?.scrollIntoView({ behavior: "smooth", block: "start" })}>Review requirements</Button>
+          <p className="flex items-center justify-center gap-1.5 text-xs text-muted-foreground">
+            <MessageSquare aria-hidden="true" className="size-3.5 shrink-0" />
+            {data.commentCount} {data.commentCount === 1 ? "comment" : "comments"}
+          </p>
           <p className="text-center text-[11px] text-muted-foreground">Observed {formatReviewDate(pull.observedAtUtc)} UTC</p>
         </CardFooter>
       </Card>

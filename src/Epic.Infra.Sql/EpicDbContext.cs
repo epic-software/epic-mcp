@@ -85,5 +85,7 @@ internal sealed class EpicDbContext(DbContextOptions<EpicDbContext> options) : D
         model.ApplyConfiguration(new IndexDocumentConfiguration());
         model.ApplyConfiguration(new IndexDocumentPayloadConfiguration());
         model.ApplyConfiguration(new IndexSummaryRequestConfiguration());
+        model.ApplyConfiguration(new IndexProjectWorkspaceConfiguration());
+        DossierSchema.Configure(model);
     }
 }

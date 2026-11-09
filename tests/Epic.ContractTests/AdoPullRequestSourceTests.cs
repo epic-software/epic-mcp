@@ -78,10 +78,13 @@ public sealed class AdoPullRequestSourceTests
         var source = services.GetRequiredService<IRepositoryPullRequestSource>();
         var origin = AlternateProvider.Origin;
 
-        Assert.Same(provider.Pull, Assert.Single(await source.ListAsync(origin, CancellationToken.None)));
-        Assert.Same(provider.Pull, await source.ReadAsync(origin, provider.Pull.Identity, CancellationToken.None));
+        var preview = Assert.Single(await source.ListAsync(origin, CancellationToken.None));
+        Assert.Same(provider.Pull, preview.Observation);
+        Assert.Equal("Provider description", preview.Description);
+        Assert.Equal(preview, await source.ReadAsync(origin, provider.Pull.Identity, CancellationToken.None));
         var detail = await source.ReadDetailAsync(origin, provider.Pull.Identity, CancellationToken.None);
         Assert.Same(provider.Pull, detail.Observation);
+        Assert.Equal(2, detail.Evidence.CommentCount);
         Assert.Equal("https://code.example.test/diff", Assert.Single(detail.Evidence.Changes).WebUrl);
     }
 
@@ -112,20 +115,20 @@ public sealed class AdoPullRequestSourceTests
 
         public bool Supports(string origin) => origin == Origin;
 
-        public Task<IReadOnlyList<PullRequest>> ListAsync(string origin, CancellationToken cancellationToken) =>
-            Task.FromResult<IReadOnlyList<PullRequest>>([Pull]);
+        public Task<IReadOnlyList<PullRequestPreview>> ListAsync(string origin, CancellationToken cancellationToken) =>
+            Task.FromResult<IReadOnlyList<PullRequestPreview>>([new(Pull, "Provider description")]);
 
-        public Task<PullRequest> ReadAsync(string origin, PullRequestIdentity identity, CancellationToken cancellationToken)
+        public Task<PullRequestPreview> ReadAsync(string origin, PullRequestIdentity identity, CancellationToken cancellationToken)
         {
             Assert.Equal(Pull.Identity, identity);
-            return Task.FromResult(Pull);
+            return Task.FromResult(new PullRequestPreview(Pull, "Provider description"));
         }
 
         public Task<(PullRequest Observation, PullRequestEvidence Evidence)> ReadDetailAsync(string origin, PullRequestIdentity identity, CancellationToken cancellationToken)
         {
             Assert.Equal(Pull.Identity, identity);
             return Task.FromResult((Pull, new PullRequestEvidence("Author", "topic", "main", null, "Succeeded", [],
-                [new("file.cs", "Edit", 1, 0, 0, "https://code.example.test/diff")], [], [], 0, 0, null)));
+                [new("file.cs", "Edit", 1, 0, 0, "https://code.example.test/diff")], [], [], 0, 0, 2, null)));
         }
     }
 }

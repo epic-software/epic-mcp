@@ -12,7 +12,7 @@ public sealed class KnowledgeIndexTests
         var workspaceId = Guid.NewGuid();
         var index = new KnowledgeIndex(workspaceId, "research", "Research", "Reading notes");
         var folder = index.CreateFolder("Testing reports");
-        var dossier = index.CreateDossier("Test quality", "");
+        var dossier = index.CreateDossier("Test quality", "", "  Check status codes.  ");
 
         Assert.Equal(workspaceId, index.WorkspaceId);
         Assert.Equal("research", index.ShortKey);
@@ -21,6 +21,9 @@ public sealed class KnowledgeIndexTests
         Assert.Same(folder, Assert.Single(index.Folders));
         Assert.Equal("Testing reports", folder.Name);
         Assert.Equal(dossier.Id, Assert.Single(index.DossierIds));
+        Assert.Equal("Check status codes.", dossier.ExecutiveSummary);
+        Assert.Throws<ArgumentException>(() => index.CreateDossier("Incomplete", "", " "));
+        Assert.Throws<ArgumentException>(() => dossier.Edit("Incomplete", "", " "));
         Assert.Throws<InvalidOperationException>(() => index.CreateFolder("TESTING REPORTS"));
         Assert.Single(index.Folders);
     }

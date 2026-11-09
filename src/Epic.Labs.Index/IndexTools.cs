@@ -10,15 +10,16 @@ namespace Epic.Labs.Index;
 /// <summary>
 /// Exposes document operations to the Epic SPA and calling agent through the existing MCP connection.
 /// </summary>
-internal sealed class IndexTools(IndexDocuments documents, ICapabilityAuthorization authorization)
+internal sealed partial class IndexTools(IndexDocuments documents, ICapabilityAuthorization authorization)
 {
     /// <summary>
     /// Opens the Index app without fetching document content for the agent.
     /// </summary>
     [McpServerTool(Name = "index_open", ReadOnly = true, Destructive = false, Title = "Open Epic Index")]
     [McpMeta("openai/ui", JsonValue = """{"entrypoints":[{"type":"thread"}]}""")]
-    [Description("Opens Epic Index to browse and upload Markdown documents.")]
-    public CallToolResult Open() => Run(WorkItemDossierHandoff.CatalogAction, () => new { opened = true });
+    [Description("Opens Epic Index to browse and upload Markdown documents. When working in a project, pass the same stable project key each time so Index can open its linked workspace.")]
+    public CallToolResult Open([Description("Stable project identifier, such as a shared key or a repository root.")] string? projectKey = null) =>
+        Run(WorkItemDossierHandoff.CatalogAction, () => new { opened = true, projectKey = IndexDocuments.ResolveProjectKey(projectKey) });
 
     /// <summary>Names the catalog operation used when the Index route opens.</summary>
     internal const string CatalogName = WorkItemDossierHandoff.CatalogToolName;
@@ -46,8 +47,19 @@ internal sealed class IndexTools(IndexDocuments documents, ICapabilityAuthorizat
 
     /// <summary>Lists registered workspaces and their Index contents.</summary>
     [McpServerTool(Name = CatalogName, ReadOnly = true, Destructive = false)]
-    [Description("Lists Epic workspaces and their knowledge indexes, folders, and uploaded Markdown.")]
-    public CallToolResult Catalog() => Run(WorkItemDossierHandoff.CatalogAction, () => documents.Catalog());
+    [Description("Lists Epic workspaces, their Index contents, and the linked workspace when a project key is available.")]
+    public CallToolResult Catalog(string? projectKey = null) => Run(WorkItemDossierHandoff.CatalogAction, () => documents.Catalog(projectKey));
+
+    /// <summary>
+    /// Remembers the workspace selected by the user for this project.
+    /// </summary>
+    [McpServerTool(Name = "index_project_workspace_link", ReadOnly = false, Destructive = false, Idempotent = true)]
+    [Description("Links a stable project key to the selected Epic workspace.")]
+    public CallToolResult LinkProjectWorkspace(string projectKey, Guid workspaceId) => Run("index.write", () =>
+    {
+        documents.LinkProjectWorkspace(projectKey, workspaceId);
+        return new { workspaceId };
+    });
 
     /// <summary>Saves the calling agent's summary as document content rather than description metadata.</summary>
     [McpServerTool(Name = SaveWorkItemDossierName, ReadOnly = false, Destructive = false, Title = "Save work item dossier to Epic Index")]

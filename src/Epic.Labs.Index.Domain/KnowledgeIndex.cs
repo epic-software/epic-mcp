@@ -79,9 +79,9 @@ public sealed class KnowledgeIndex
     /// <summary>
     /// Creates a dossier and registers its identity with this index.
     /// </summary>
-    public Dossier CreateDossier(string title, string description)
+    public Dossier CreateDossier(string title, string description, string executiveSummary)
     {
-        var dossier = new Dossier(title, description);
+        var dossier = new Dossier(title, description, executiveSummary);
         dossierIds.Add(dossier.Id);
         return dossier;
     }

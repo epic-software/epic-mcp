@@ -26,6 +26,11 @@ public sealed record SourceReference
     public string Locator { get; }
 
     /// <summary>
+    /// Links evidence to a retained upload when it comes from the Index library.
+    /// </summary>
+    public string? DocumentId { get; }
+
+    /// <summary>
     /// Keeps an optional page or section for finding the passage within the document.
     /// </summary>
     public string? PassageLocation { get; }
@@ -44,7 +49,7 @@ public sealed record SourceReference
     /// Captures a passage and the facts needed to cite it.
     /// </summary>
     public SourceReference(string title, string locator, string exactPassage, DateTimeOffset retrievedAt,
-        string? publication = null, DateOnly? publishedOn = null, string? passageLocation = null)
+        string? publication = null, DateOnly? publishedOn = null, string? passageLocation = null, string? documentId = null)
     {
         ArgumentException.ThrowIfNullOrWhiteSpace(title);
         ArgumentException.ThrowIfNullOrWhiteSpace(locator);
@@ -53,6 +58,7 @@ public sealed record SourceReference
         Publication = publication;
         PublishedOn = publishedOn;
         Locator = locator;
+        DocumentId = documentId is null ? null : new DocumentId(documentId).Value;
         PassageLocation = passageLocation;
         ExactPassage = exactPassage;
         RetrievedAt = retrievedAt;

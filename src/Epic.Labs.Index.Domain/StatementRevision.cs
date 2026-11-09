@@ -10,7 +10,7 @@ public sealed class StatementRevision
     /// <summary>
     /// Pins a specific version of the claim.
     /// </summary>
-    public Guid RevisionId { get; } = Guid.NewGuid();
+    public Guid RevisionId { get; }
 
     /// <summary>
     /// Identifies the claim whose wording this revision preserves.
@@ -41,7 +41,7 @@ public sealed class StatementRevision
     /// Snapshots a claim and its evidence for future citations.
     /// </summary>
     internal StatementRevision(Guid dossierId, Guid statementId, string content,
-        IEnumerable<SourceReference> sourceReferences, DateTimeOffset createdAt)
+        IEnumerable<SourceReference> sourceReferences, DateTimeOffset createdAt, Guid? revisionId = null)
     {
         ArgumentException.ThrowIfNullOrWhiteSpace(content);
         ArgumentNullException.ThrowIfNull(sourceReferences);
@@ -49,6 +49,7 @@ public sealed class StatementRevision
         if (SourceReferences.Any(reference => reference is null))
             throw new ArgumentException("Source references cannot contain null entries.", nameof(sourceReferences));
 
+        RevisionId = revisionId ?? Guid.NewGuid();
         DossierId = dossierId;
         StatementId = statementId;
         Content = content;

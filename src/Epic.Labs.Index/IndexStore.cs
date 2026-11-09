@@ -6,12 +6,12 @@ using Microsoft.Data.Sqlite;
 namespace Epic.Labs.Index;
 
 /// <summary>Keeps metadata and bytes consistent through SQLite transactions.</summary>
-internal sealed class IndexStore(string databasePath) : IIndexStore
+internal sealed partial class IndexStore(string databasePath) : IIndexStore
 {
     private readonly string connectionString = EpicDatabase.ConnectionString(databasePath, SqliteOpenMode.ReadWrite);
 
     /// <inheritdoc/>
-    public IndexCatalog Catalog() => Execute(db =>
+    public IndexCatalog Catalog(string? projectKey) => Execute(db =>
     {
         using var snapshot = db.BeginTransaction(deferred: true);
         var workspaces = Read(db, "SELECT WorkspaceId, Code, Name FROM Workspaces ORDER BY Name, WorkspaceId",
@@ -27,8 +27,23 @@ internal sealed class IndexStore(string databasePath) : IIndexStore
             ORDER BY Title, DocumentId
             """, row => new IndexDocument(row.GetString(0), row.GetGuid(1), row.GetString(2), row.GetString(3),
                 row.GetInt64(4), row.GetString(5)), snapshot);
+        var projectWorkspace = projectKey is null ? null : Read(db,
+            "SELECT WorkspaceId FROM IndexProjectWorkspaces WHERE ProjectKey = $project",
+            row => (Guid?)row.GetGuid(0), snapshot, ("$project", projectKey)).SingleOrDefault();
         snapshot.Commit();
-        return new IndexCatalog(workspaces, indexes, folders, documents);
+        return new IndexCatalog(workspaces, indexes, folders, documents, projectKey, projectWorkspace);
+    });
+
+    /// <inheritdoc/>
+    public void LinkProjectWorkspace(string projectKey, Guid workspaceId) => Execute(db =>
+    {
+        using var link = Command(db, """
+            INSERT INTO IndexProjectWorkspaces (ProjectKey, WorkspaceId)
+            SELECT $project, WorkspaceId FROM Workspaces WHERE WorkspaceId = $workspace COLLATE NOCASE
+            ON CONFLICT (ProjectKey) DO UPDATE SET WorkspaceId = excluded.WorkspaceId
+            """, ("$project", projectKey), ("$workspace", workspaceId.ToString("D")));
+        if (link.ExecuteNonQuery() != 1) throw new ArgumentException("Choose a registered Epic workspace.");
+        return true;
     });
 
     /// <inheritdoc/>
@@ -68,6 +83,16 @@ internal sealed class IndexStore(string databasePath) : IIndexStore
         var workspace = GetWorkspaceId(db, workspaceId);
         var digest = Convert.ToHexString(SHA256.HashData(bytes));
         using var transaction = db.BeginTransaction();
+        if (!InsertUpload(db, transaction, workspace, shortKey, folderId, document, bytes, digest, cancellationToken))
+            return false;
+        cancellationToken.ThrowIfCancellationRequested();
+        transaction.Commit();
+        return true;
+    });
+
+    private static bool InsertUpload(SqliteConnection db, SqliteTransaction transaction, string workspace, string shortKey,
+        Guid folderId, MarkdownDocument document, byte[] bytes, string digest, CancellationToken cancellationToken)
+    {
         using var lookup = Command(db, """
             SELECT 1 FROM IndexFolders WHERE FolderId = $folder AND WorkspaceId = $workspace AND IndexKey = $key
             """, ("$folder", folderId.ToString("D")), ("$workspace", workspace), ("$key", shortKey));
@@ -92,10 +117,8 @@ internal sealed class IndexStore(string databasePath) : IIndexStore
             """, ("$workspace", workspace), ("$key", shortKey), ("$id", document.Id.Value), ("$bytes", bytes));
         save.Transaction = transaction;
         save.ExecuteNonQuery();
-        cancellationToken.ThrowIfCancellationRequested();
-        transaction.Commit();
         return true;
-    });
+    }
 
     /// <inheritdoc/>
     public byte[] ReadDocument(Guid workspaceId, string shortKey, DocumentId id) =>

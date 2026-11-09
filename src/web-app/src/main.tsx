@@ -5,19 +5,18 @@ import { applyHostStyleVariables } from "@modelcontextprotocol/ext-apps"
 import type { App as McpApp, McpUiHostContext } from "@modelcontextprotocol/ext-apps"
 
 import { App } from "@/App"
-import { ThemeProvider } from "@/components/theme-provider"
-import { initializeTheme } from "@/lib/theme"
+import { ThemeProvider } from "@epic/web-ui/components/theme-provider"
+import { initializeTheme } from "@epic/web-ui/theme"
 import { Button } from "@/components/ui/button"
 import { WorkspaceSetup } from "@/components/workspace-setup"
 import { createMcpWorkspaceGateway, type WorkspaceEntry } from "@/lib/mcp-workspace-gateway"
 import type { WorkspaceIdentity } from "@/lib/workspace-gateway"
 import { createDiagramRendererLoader, WorkspaceDiagramRenderer } from "@/lib/workspace-diagram-renderer"
 import "@/index.css"
-import silkscreen from "@/assets/silkscreen-latin-400.woff2?inline"
+import { loadEpicBrandFont } from "@epic/web-ui/brand-font"
 
 // Register the bundled bytes because the app sandbox can reject font URL loads.
-const brandFontBytes = Uint8Array.from(atob(silkscreen.split(",")[1]), character => character.charCodeAt(0))
-document.fonts.add(new FontFace("Silkscreen", brandFontBytes, { style: "normal", weight: "400", display: "swap" }))
+loadEpicBrandFont()
 
 initializeTheme()
 

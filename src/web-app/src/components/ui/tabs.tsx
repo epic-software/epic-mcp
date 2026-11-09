@@ -3,6 +3,12 @@ import { Tabs as TabsPrimitive } from "radix-ui"
 
 import { cn } from "@/lib/utils"
 
+export const reviewTabListClass =
+  "flex-wrap justify-start gap-x-1 gap-y-2 rounded-none border-0 bg-transparent p-0 pb-1"
+export const reviewTabClass =
+  "relative shrink-0 text-sm data-[state=active]:bg-transparent data-[state=active]:text-foreground data-[state=active]:shadow-none after:absolute after:inset-x-0 after:-bottom-1 after:h-0.5 after:rounded-full data-[state=active]:after:bg-foreground"
+export const reviewTabCountClass = "rounded bg-muted px-1.5 text-[10px]"
+
 function Tabs({ className, ...props }: React.ComponentProps<typeof TabsPrimitive.Root>) {
   return <TabsPrimitive.Root data-slot="tabs" className={cn("flex min-w-0 flex-col gap-4", className)} {...props} />
 }

@@ -1,49 +1,68 @@
 import assert from "node:assert/strict"
 import { test } from "node:test"
-import { indexDestination, indexKey, indexView, type IndexCatalog } from "../src/index-navigation.ts"
+import { indexDestination, indexDocuments, indexKey, indexView, type IndexCatalog } from "../src/index-navigation.ts"
 
 const research = { workspaceId: "team", shortKey: "research", title: "Research", description: "" }
+const operations = { ...research, shortKey: "operations", title: "Operations" }
+const otherResearch = { ...research, workspaceId: "other", title: "Other research" }
 const reports = { id: "reports", workspaceId: "team", indexKey: "research", name: "Reports" }
+const otherReports = { ...reports, id: "other-reports", workspaceId: "other" }
 const document = { id: "first", folderId: "reports", title: "First report", description: "", originalFileName: "first.md" }
+const otherDocument = { ...document, id: "second", folderId: "other-reports" }
 const catalog: IndexCatalog = {
-  workspaces: [{ id: "team", code: "team", name: "Team" }, { id: "other", code: "other", name: "Other" }],
-  indexes: [research],
-  folders: [reports],
-  documents: [document],
+  workspaces: [
+    { id: "team", code: "team", name: "Team" },
+    { id: "other", code: "other", name: "Other" },
+    { id: "empty", code: "empty", name: "Empty" },
+  ],
+  indexes: [research, operations, otherResearch],
+  folders: [reports, otherReports],
+  documents: [document, otherDocument],
 }
 
-test("opening a populated index selects its upload view before a document is selected", () => {
+test("the landing view selects a workspace without opening an index or source document", () => {
   const initial = indexView(catalog, { view: "home" })
-  assert.equal(initial.index, research)
+  assert.equal(initial.workspace?.id, "team")
+  assert.deepEqual(initial.indexes, [research, operations])
+  assert.equal(initial.index, undefined)
   assert.equal(initial.activeDocument, undefined)
-  assert.deepEqual(initial.trail.map((crumb) => crumb.title), ["Index", "Team", "Research"])
-  assert.equal(initial.trail.at(-1)?.destination, undefined)
 })
 
-test("the index breadcrumb returns from a document to uploads and the workspace breadcrumb scopes the index picker", () => {
-  const other = { ...research, workspaceId: "other", title: "Other research" }
-  const fullCatalog = { ...catalog, indexes: [research, other] }
-  const reader = indexView(fullCatalog, { view: "index", key: indexKey(research), documentId: document.id })
+test("workspace selection includes every owned index and allows workspaces with no indexes", () => {
+  const other = indexView(catalog, { view: "workspace", workspaceId: "other" })
+  assert.deepEqual(other.indexes, [otherResearch])
+  const empty = indexView(catalog, { view: "workspace", workspaceId: "empty" })
+  assert.equal(empty.workspace?.id, "empty")
+  assert.deepEqual(empty.indexes, [])
+})
+
+test("a project link chooses the landing workspace while explicit navigation can open another", () => {
+  const linked = { ...catalog, projectWorkspaceId: "other" }
+  assert.equal(indexView(linked, { view: "home" }).workspace?.id, "other")
+  assert.equal(indexView(linked, { view: "workspace", workspaceId: "team" }).workspace?.id, "team")
+  assert.equal(indexView({ ...linked, projectWorkspaceId: "removed" }, { view: "home" }).workspace?.id, "team")
+})
+
+test("sources and editor attachments resolve within the owning index even when short keys match", () => {
+  assert.deepEqual(indexDocuments(catalog, research), { folders: [reports], documents: [document] })
+  assert.deepEqual(indexDocuments(catalog, otherResearch), { folders: [otherReports], documents: [otherDocument] })
+  const wrongDocument = indexView(catalog, { view: "sources", key: indexKey(research), documentId: otherDocument.id })
+  assert.equal(wrongDocument.activeDocument, undefined)
+})
+
+test("source breadcrumbs return to uploads or the workspace dossier list", () => {
+  const reader = indexView(catalog, { view: "sources", key: indexKey(research), documentId: document.id })
   assert.equal(reader.activeDocument, document)
+  assert.equal(reader.index, research)
   assert.deepEqual(reader.trail, [
-    { title: "Index", destination: "home" },
     { title: "Team", destination: "workspace" },
     { title: "Research", destination: "upload" },
     { title: "First report" },
   ])
-  const uploadCrumb = reader.trail[2].destination
-  assert.ok(uploadCrumb)
-  const upload = indexDestination(uploadCrumb, reader.index)!
-  assert.equal(indexView(fullCatalog, upload).activeDocument, undefined)
-  const teamCrumb = reader.trail[1].destination
-  assert.ok(teamCrumb)
-  const team = indexDestination(teamCrumb, reader.index)!
-  const workspace = indexView(fullCatalog, team)
+  const upload = indexView(catalog, indexDestination("upload", research))
+  assert.equal(upload.index, research)
+  assert.equal(upload.activeDocument, undefined)
+  const workspace = indexView(catalog, indexDestination("workspace", research))
   assert.equal(workspace.index, undefined)
-  assert.deepEqual(workspace.indexes, [research])
-  const homeCrumb = workspace.trail[0].destination
-  assert.ok(homeCrumb)
-  const home = indexDestination(homeCrumb, workspace.index)!
-  assert.deepEqual(indexView(fullCatalog, home).indexes, [research, other])
+  assert.deepEqual(workspace.indexes, [research, operations])
 })
-

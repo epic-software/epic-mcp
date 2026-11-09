@@ -30,10 +30,11 @@ internal sealed class RepositoryPullRequests(IRepositoryReviewStore store, IChec
         var checkout = (await store.ListAsync(cancellationToken)).SingleOrDefault(x => x.RepositoryId == repositoryId)
             ?? throw new PullRequestAccessException("The repository is not registered in this workspace.");
         var origin = await origins.ReadAsync(checkout.CheckoutPath, cancellationToken);
-        var pull = await source.ReadAsync(origin, identity, cancellationToken);
+        var preview = await source.ReadAsync(origin, identity, cancellationToken);
+        var pull = preview.Observation;
         if (pull.Identity != identity) throw new PullRequestAccessException("The provider returned a different pull request.");
         await store.RetainAsync(repositoryId, pull, cancellationToken);
-        return Summary(pull, true);
+        return Summary(pull, preview.Description, true);
     }
 
     /// <summary>Requires a local review before reading its provider detail.</summary>
@@ -46,18 +47,19 @@ internal sealed class RepositoryPullRequests(IRepositoryReviewStore store, IChec
         var origin = await origins.ReadAsync(checkout.CheckoutPath, cancellationToken);
         var (pull, evidence) = await source.ReadDetailAsync(origin, identity, cancellationToken);
         if (pull.Identity != identity) throw new PullRequestAccessException("The provider returned a different pull request.");
-        var details = new PullRequestReviewDetails(Summary(pull, true), evidence.CreatedBy, evidence.SourceBranch,
+        var details = new PullRequestReviewDetails(Summary(pull, evidence.Description, true), evidence.CreatedBy, evidence.SourceBranch,
             evidence.TargetBranch, evidence.Description, evidence.MergeStatus, evidence.Commits, evidence.Changes,
-            evidence.Reviewers, evidence.Policies, evidence.ActiveThreads, evidence.ResolvedThreads, evidence.RequiredApprovals);
+            evidence.Reviewers, evidence.Policies, evidence.ActiveThreads, evidence.ResolvedThreads, evidence.CommentCount, evidence.RequiredApprovals);
         return new(repositoryId, checkout.RepositoryName, details);
     }
 
-    private static RepositoryPullRequestCatalog Project(RepositoryReviewCheckout checkout, IReadOnlyList<PullRequest> pulls, string? error) =>
+    private static RepositoryPullRequestCatalog Project(RepositoryReviewCheckout checkout, IReadOnlyList<PullRequestPreview> pulls, string? error) =>
         new(checkout.WorkspaceName, checkout.RepositoryName, checkout.ShortName, checkout.CheckoutPath, checkout.RepositoryId,
-            pulls.Select(pull => Summary(pull, checkout.LocalReviews.Contains(pull.Identity))).ToArray(), error);
+            pulls.Select(preview => Summary(preview.Observation, preview.Description, checkout.LocalReviews.Contains(preview.Observation.Identity))).ToArray(), error);
 
-    private static RepositoryPullRequestSummary Summary(PullRequest pull, bool isLocal) =>
-        new(pull.Identity, pull.Number, pull.ExternalReference, pull.Title, pull.Status, pull.IsDraft, pull.WebUrl?.AbsoluteUri, pull.ObservedAtUtc, isLocal);
+    private static RepositoryPullRequestSummary Summary(PullRequest pull, string? description, bool isLocal) =>
+        new(pull.Identity, pull.Number, pull.ExternalReference, pull.Title, pull.CreatedBy, description,
+            pull.Status, pull.IsDraft, pull.WebUrl?.AbsoluteUri, pull.ObservedAtUtc, isLocal);
 }
 
 /// <summary>Keeps the review use case independent of its storage provider.</summary>
@@ -78,5 +80,5 @@ internal sealed record RepositoryPullRequestCatalog(string WorkspaceName, string
     string? CheckoutPath, string RepositoryId, RepositoryPullRequestSummary[] PullRequests, string? LoadError);
 
 /// <summary>Projects external metadata and local membership without Finding data.</summary>
-internal sealed record RepositoryPullRequestSummary(PullRequestIdentity Identity, long? Number, string? ExternalReference, string? Title, string? Status,
-    bool? IsDraft, string? WebUrl, DateTimeOffset ObservedAtUtc, bool IsLocal);
+internal sealed record RepositoryPullRequestSummary(PullRequestIdentity Identity, long? Number, string? ExternalReference, string? Title,
+    string? CreatedBy, string? Description, string? Status, bool? IsDraft, string? WebUrl, DateTimeOffset ObservedAtUtc, bool IsLocal);

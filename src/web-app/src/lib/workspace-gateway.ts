@@ -23,6 +23,8 @@ export interface WorkspaceReviewRepository {
     number: number | null
     externalReference: string | null
     title: string | null
+    createdBy: string | null
+    description: string | null
     status: string | null
     isDraft: boolean | null
     webUrl: string | null
@@ -47,6 +49,7 @@ export interface PullRequestReviewDetails {
   requiredApprovals: number | null
   activeThreads: number
   resolvedThreads: number
+  commentCount: number
   commits: { id: string; author: string; comment: string }[]
   changes: { path: string; changeType: string; addedLines: number | null; modifiedLines: number | null; removedLines: number | null; webUrl?: string | null }[]
   reviewers: { displayName: string; isRequired: boolean; vote: number }[]

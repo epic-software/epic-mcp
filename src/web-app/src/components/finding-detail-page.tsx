@@ -10,7 +10,7 @@ import {
 import { Badge } from "@/components/ui/badge"
 import { Button } from "@/components/ui/button"
 import { Card } from "@/components/ui/card"
-import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs"
+import { Tabs, TabsContent, TabsList, TabsTrigger, reviewTabClass, reviewTabListClass } from "@/components/ui/tabs"
 import {
   CodeExcerpt,
   CopyButton,
@@ -24,11 +24,6 @@ import type {
   FindingDetailViewModel,
   ReviewRemarkViewModel,
 } from "@/viewmodels/findings"
-
-export const reviewTabListClass =
-  "flex-wrap justify-start gap-x-1 gap-y-2 rounded-none border-0 bg-transparent p-0 pb-1"
-export const reviewTabClass =
-  "relative shrink-0 text-sm data-[state=active]:bg-transparent data-[state=active]:text-foreground data-[state=active]:shadow-none after:absolute after:inset-x-0 after:-bottom-1 after:h-0.5 after:rounded-full data-[state=active]:after:bg-foreground"
 
 function FindingSectionTitle({ number, children }: { number: string; children: string }) {
   return (

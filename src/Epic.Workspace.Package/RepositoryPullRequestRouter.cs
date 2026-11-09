@@ -8,11 +8,11 @@ namespace Epic.Workspace.Package;
 internal sealed class RepositoryPullRequestRouter(IEnumerable<IRepositoryPullRequestProvider> providers) : IRepositoryPullRequestSource
 {
     /// <inheritdoc/>
-    public Task<IReadOnlyList<PullRequest>> ListAsync(string origin, CancellationToken cancellationToken) =>
+    public Task<IReadOnlyList<PullRequestPreview>> ListAsync(string origin, CancellationToken cancellationToken) =>
         Select(origin, cancellationToken).ListAsync(origin, cancellationToken);
 
     /// <inheritdoc/>
-    public Task<PullRequest> ReadAsync(string origin, PullRequestIdentity identity, CancellationToken cancellationToken) =>
+    public Task<PullRequestPreview> ReadAsync(string origin, PullRequestIdentity identity, CancellationToken cancellationToken) =>
         Select(origin, cancellationToken).ReadAsync(origin, identity, cancellationToken);
 
     /// <inheritdoc/>

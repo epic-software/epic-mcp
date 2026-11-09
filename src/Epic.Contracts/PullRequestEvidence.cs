@@ -2,10 +2,11 @@ namespace Epic.Contracts;
 
 /// <summary>
 /// Carries provider evidence independently of Workspace membership and review decisions.
+/// The comment count includes visible comments and replies and excludes system messages.
 /// </summary>
 public sealed record PullRequestEvidence(string CreatedBy, string SourceBranch, string TargetBranch,
     string? Description, string MergeStatus, PullRequestCommit[] Commits, PullRequestChange[] Changes,
-    PullRequestReviewer[] Reviewers, PullRequestPolicy[] Policies, int ActiveThreads, int ResolvedThreads, int? RequiredApprovals);
+    PullRequestReviewer[] Reviewers, PullRequestPolicy[] Policies, int ActiveThreads, int ResolvedThreads, int CommentCount, int? RequiredApprovals);
 
 /// <summary>
 /// Preserves commit identity and its authored explanation.

@@ -17,7 +17,7 @@ public sealed class AdoPullRequestSource(Func<CancellationToken, Uri?> readConfi
     public bool Supports(string origin) => AdoRepositoryAddress.Parse(origin) is not null;
 
     /// <inheritdoc />
-    public async Task<IReadOnlyList<PullRequest>> ListAsync(string origin, CancellationToken cancellationToken)
+    public async Task<IReadOnlyList<PullRequestPreview>> ListAsync(string origin, CancellationToken cancellationToken)
     {
         var address = Address(origin, cancellationToken);
         using var connection = Open(address);
@@ -26,20 +26,25 @@ public sealed class AdoPullRequestSource(Func<CancellationToken, Uri?> readConfi
         {
             var pulls = await service.ListAsync(address.Project, address.Repository, cancellationToken);
             var observed = DateTimeOffset.UtcNow;
-            return pulls.Select(pull => Observation(address, pull, observed)).ToArray();
+            return pulls.Select(pull => Preview(address, pull, observed)).ToArray();
         }
         catch (OperationCanceledException) { throw; }
         catch (Exception) { throw new PullRequestAccessException("Could not list Azure DevOps pull requests. Check the organization and code read access."); }
     }
 
     /// <inheritdoc />
-    public async Task<PullRequest> ReadAsync(string origin, PullRequestIdentity identity, CancellationToken cancellationToken)
+    public async Task<PullRequestPreview> ReadAsync(string origin, PullRequestIdentity identity, CancellationToken cancellationToken)
     {
         var number = Number(identity, cancellationToken);
         var address = Address(origin, cancellationToken);
         using var connection = Open(address);
         var service = await ConnectGitAsync(connection, cancellationToken);
-        try { return Match(identity, Observation(address, await service.ReadAsync(address.Project, address.Repository, number, cancellationToken), DateTimeOffset.UtcNow)); }
+        try
+        {
+            var preview = Preview(address, await service.ReadAsync(address.Project, address.Repository, number, cancellationToken), DateTimeOffset.UtcNow);
+            Match(identity, preview.Observation);
+            return preview;
+        }
         catch (PullRequestAccessException) { throw; }
         catch (OperationCanceledException) { throw; }
         catch (Exception) { throw new PullRequestAccessException("Could not read the selected Azure DevOps pull request. Check that it exists and code read access is available."); }
@@ -62,7 +67,7 @@ public sealed class AdoPullRequestSource(Func<CancellationToken, Uri?> readConfi
                     pull.WebUrl!.AbsoluteUri + "?_a=files&path=" + Uri.EscapeDataString(x.Path))).ToArray(),
                 detail.Summary.Reviewers.Select(x => new Evidence.PullRequestReviewer(x.DisplayName, x.IsRequired, (int)x.Vote)).ToArray(),
                 detail.Policies.Select(x => new Evidence.PullRequestPolicy(x.Name, x.Status, x.IsBlocking)).ToArray(),
-                detail.Threads.Active, detail.Threads.Resolved, detail.RequiredApprovals));
+                detail.Threads.Active, detail.Threads.Resolved, detail.Threads.CommentCount, detail.RequiredApprovals));
         }
         catch (PullRequestAccessException) { throw; }
         catch (OperationCanceledException) { throw; }
@@ -116,8 +121,11 @@ public sealed class AdoPullRequestSource(Func<CancellationToken, Uri?> readConfi
     private static PullRequestAccessException ConnectionFailure() =>
         new("Could not connect to Azure DevOps. Check EPIC_ADO_PAT and organization access.");
 
-    /// <summary>Pins repository identity independently of the endpoint used to connect or browse.</summary>
-    internal static PullRequest Observation(AdoRepositoryAddress address, PullRequestInfo pull, DateTimeOffset observed)
+    /// <summary>Preserves provider text for the overview without an additional detail request.</summary>
+    internal static PullRequestPreview Preview(AdoRepositoryAddress address, PullRequestInfo pull, DateTimeOffset observed) =>
+        new(Observation(address, pull, observed), pull.Description);
+
+    private static PullRequest Observation(AdoRepositoryAddress address, PullRequestInfo pull, DateTimeOffset observed)
     {
         var organization = AdoRepositoryAddress.OrganizationKey(address.OrganizationUrl);
         return new(new("ado", organization, pull.RepositoryId.ToString("D")),

@@ -91,8 +91,10 @@ public static class EpicDatabaseMigrator
         EpicDatabaseFeature.Workspace => (nameof(Migrations.ScopePullRequestIdentity),
             ["Settings", "Workspaces", "WorkspaceRepositories", "Repositories", "PullRequests", "WorkspacePullRequestReviews",
                 "BoundedContexts", "Concepts", "ConceptFields", "ConceptRelationships"]),
-        EpicDatabaseFeature.Index => (nameof(Migrations.EpicBaseline),
-            ["Workspaces", "Indexes", "IndexFolders", "IndexDocuments", "IndexDocumentPayloads", "IndexSummaryRequests"]),
+        EpicDatabaseFeature.Index => (nameof(Migrations.AddIndexProjectWorkspaceAndPageHierarchy),
+            ["Workspaces", "Indexes", "IndexProjectWorkspaces", "IndexFolders", "IndexDocuments", "IndexDocumentPayloads", "IndexSummaryRequests",
+                "IndexDossiers", "IndexRecordings", "IndexRecordingRevisions", "IndexStatementRevisions",
+                "IndexDossierRevisions", "IndexDossierPageLinks", "IndexDossierSources"]),
         _ => throw new ArgumentOutOfRangeException(nameof(feature))
     };
 

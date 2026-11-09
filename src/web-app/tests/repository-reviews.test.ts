@@ -8,14 +8,14 @@ const repositories: WorkspaceReviewRepository[] = [
   {
     loadError: null, repositoryId: "pricing", workspaceName: "Energy", repositoryName: "Pricing service", shortName: "price", checkoutPath: "C:\\Repos\\Pricing",
     pullRequests: [
-      { identity: { repository: { provider: "ado", organization: "energy", nativeRepositoryId: "pricing" }, reference: "number:42" }, number: 42, externalReference: null, title: "Fix rounding", status: "Active", isDraft: false, webUrl: "https://example.com/pulls/42", observedAtUtc: "2026-11-05T10:00:00Z",
+      { identity: { repository: { provider: "ado", organization: "energy", nativeRepositoryId: "pricing" }, reference: "number:42" }, number: 42, externalReference: null, title: "Fix rounding", createdBy: "Alex Morgan", description: "Use consistent precision.", status: "Active", isDraft: false, webUrl: "https://example.com/pulls/42", observedAtUtc: "2026-11-05T10:00:00Z",
         isLocal: false },
-      { identity: { repository: { provider: "ado", organization: "energy", nativeRepositoryId: "pricing" }, reference: "number:7" }, number: 7, externalReference: null, title: "Update dependencies", status: "Active", isDraft: null, webUrl: null, observedAtUtc: "2026-11-04T10:00:00Z", isLocal: true },
+      { identity: { repository: { provider: "ado", organization: "energy", nativeRepositoryId: "pricing" }, reference: "number:7" }, number: 7, externalReference: null, title: "Update dependencies", createdBy: null, description: null, status: "Active", isDraft: null, webUrl: null, observedAtUtc: "2026-11-04T10:00:00Z", isLocal: true },
     ],
   },
   {
     loadError: null, repositoryId: "web", workspaceName: "Energy", repositoryName: "Customer portal", shortName: null, checkoutPath: null,
-    pullRequests: [{ identity: { repository: { provider: "alternate", organization: "energy", nativeRepositoryId: "web" }, reference: "external:refs/reviews/ABC" }, number: null, externalReference: "refs/reviews/ABC", title: null, status: "Active", isDraft: true, webUrl: null, observedAtUtc: "2026-11-03T10:00:00Z", isLocal: true }],
+    pullRequests: [{ identity: { repository: { provider: "alternate", organization: "energy", nativeRepositoryId: "web" }, reference: "external:refs/reviews/ABC" }, number: null, externalReference: "refs/reviews/ABC", title: null, createdBy: null, description: null, status: "Active", isDraft: true, webUrl: null, observedAtUtc: "2026-11-03T10:00:00Z", isLocal: true }],
   },
   { loadError: null, repositoryId: "docs", workspaceName: "Handbook", repositoryName: "Documentation", shortName: "docs", checkoutPath: "C:\\Handbook", pullRequests: [] },
 ]

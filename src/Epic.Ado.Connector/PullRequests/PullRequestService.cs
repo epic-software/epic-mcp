@@ -64,7 +64,13 @@ public sealed class PullRequestService(GitHttpClient gitClient, Func<Cancellatio
         do
         {
             var page = await gitClient.GetPullRequestIterationChangesAsync(project, repository, pullRequestNumber, latest, top, skip, compareTo: 0, cancellationToken: cancellationToken);
-            result.AddRange(page.ChangeEntries.Where(change => !change.Item.IsFolder).Select(change => new PullRequestChange(change.Item.Path, change.ChangeType.ToString()) { OriginalPath = change.OriginalPath }));
+            foreach (var change in page.ChangeEntries.Where(change => change.Item is { IsFolder: false }))
+            {
+                // Azure DevOps can omit the current path for a deleted file.
+                var path = string.IsNullOrEmpty(change.Item.Path) ? change.OriginalPath : change.Item.Path;
+                if (!string.IsNullOrEmpty(path))
+                    result.Add(new(path, change.ChangeType.ToString()) { OriginalPath = change.OriginalPath });
+            }
             top = page.NextTop;
             skip = page.NextSkip;
         }
@@ -120,13 +126,15 @@ public sealed class PullRequestService(GitHttpClient gitClient, Func<Cancellatio
         return change with { AddedLines = added, ModifiedLines = modified, RemovedLines = removed };
     }
 
-    private async Task<PullRequestThreads> ThreadsAsync(string project, string repository, int pullRequestNumber, CancellationToken cancellationToken)
+    /// <summary>Reads comment and conversation counts from a single provider response.</summary>
+    internal async Task<PullRequestThreads> ThreadsAsync(string project, string repository, int pullRequestNumber, CancellationToken cancellationToken)
     {
         var threads = await gitClient.GetThreadsAsync(project, repository, pullRequestNumber, cancellationToken: cancellationToken);
         var conversations = threads.Where(thread => !thread.IsDeleted && (thread.Comments ?? []).Any(comment => comment.CommentType != CommentType.System)).ToArray();
         return new(
             conversations.Count(thread => thread.Status is CommentThreadStatus.Active or CommentThreadStatus.Pending),
-            conversations.Count(thread => thread.Status is CommentThreadStatus.Fixed or CommentThreadStatus.WontFix or CommentThreadStatus.Closed or CommentThreadStatus.ByDesign));
+            conversations.Count(thread => thread.Status is CommentThreadStatus.Fixed or CommentThreadStatus.WontFix or CommentThreadStatus.Closed or CommentThreadStatus.ByDesign),
+            conversations.Sum(thread => thread.Comments.Count(comment => !comment.IsDeleted && comment.CommentType != CommentType.System)));
     }
 
     private static string ArtifactId(Guid projectId, int pullRequestNumber) => $"vstfs:///CodeReview/CodeReviewId/{projectId}/{pullRequestNumber}";

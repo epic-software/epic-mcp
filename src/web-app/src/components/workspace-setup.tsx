@@ -1,7 +1,7 @@
 import { useEffect, useState, type FormEvent, type ReactNode } from "react"
 import { ArrowRight, ArrowUp, Folder, FolderPlus, X } from "lucide-react"
 
-import { ThemeSwitch } from "@/components/theme-switch"
+import { ThemeSwitch } from "@epic/web-ui/components/theme-switch"
 import { Button } from "@/components/ui/button"
 import { Card, CardContent } from "@/components/ui/card"
 import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle, DialogTrigger } from "@/components/ui/dialog"

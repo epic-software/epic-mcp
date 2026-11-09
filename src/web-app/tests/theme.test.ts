@@ -1,7 +1,7 @@
 import assert from "node:assert/strict"
 import { test } from "node:test"
 
-import { isTheme, readThemePreference, resolveTheme, themeStorageKey, writeThemePreference } from "../src/lib/theme.ts"
+import { isTheme, readThemePreference, resolveTheme, themeStorageKey, writeThemePreference } from "../../web-ui/theme.ts"
 
 function storage(value: string | null) {
   const values = new Map(value === null ? [] : [[themeStorageKey, value]])

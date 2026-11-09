@@ -35,9 +35,9 @@ public sealed class AdoPullRequestTests
     [InlineData("https://dev.azure.com/ORGANIZATION/Project/_git/Repository")]
     [InlineData("https://organization.visualstudio.com/Project/_git/Repository")]
     [InlineData("git@ssh.dev.azure.com:v3/organization/Project/Repository")]
-    public void Observation_UsesCanonicalRepositoryIdentityAcrossOriginAliases(string remote)
+    public void Preview_KeepsProviderTextAndCanonicalIdentityAcrossOriginAliases(string remote)
     {
-        var pull = new PullRequestInfo(42, "Change", "Active", "Succeeded", "Author", "topic", "main", null, [])
+        var pull = new PullRequestInfo(42, "Change", "Active", "Succeeded", "Author", "topic", "main", "Provider description", [])
         {
             RepositoryId = Guid.NewGuid(),
             SourceRepositoryId = Guid.NewGuid()
@@ -45,9 +45,12 @@ public sealed class AdoPullRequestTests
         var canonical = AdoRepositoryAddress.Parse("https://dev.azure.com/organization/Project/_git/Repository")!;
         var alias = AdoRepositoryAddress.Parse(remote)!;
 
-        var expected = AdoPullRequestSource.Observation(canonical, pull, DateTimeOffset.UnixEpoch);
-        var actual = AdoPullRequestSource.Observation(alias, pull, DateTimeOffset.UnixEpoch);
+        var expected = AdoPullRequestSource.Preview(canonical, pull, DateTimeOffset.UnixEpoch).Observation;
+        var preview = AdoPullRequestSource.Preview(alias, pull, DateTimeOffset.UnixEpoch);
+        var actual = preview.Observation;
 
+        Assert.Equal("Provider description", preview.Description);
+        Assert.Equal("Author", actual.CreatedBy);
         Assert.Equal(expected.Identity, actual.Identity);
         Assert.Equal(expected.SourceRepository, actual.SourceRepository);
         Assert.Equal("https://dev.azure.com/organization", actual.TargetRepository.Organization);
@@ -128,6 +131,66 @@ public sealed class AdoPullRequestTests
         Assert.Equal(new[] { 10 }.Concat(Enumerable.Repeat(1, 11)), git.DiffBatches);
     }
 
+    [Fact]
+    public async Task Detail_UsesOriginalPathForDeletedFilesAndSkipsEntriesWithoutAPath()
+    {
+        using var git = new Git
+        {
+            ExtraChanges =
+            [
+                new() { Item = new GitItem(), OriginalPath = "/deleted.cs", ChangeType = VersionControlChangeType.Delete },
+                new() { Item = new GitItem(), ChangeType = VersionControlChangeType.Delete }
+            ]
+        };
+
+        var changes = await new PullRequestService(git, UnexpectedPolicyClient).ChangesAsync("Project", "Repository", 42, CancellationToken.None);
+
+        Assert.Equal(12, changes.Count);
+        var deleted = Assert.Single(changes, change => change.ChangeType == "Delete");
+        Assert.Equal("/deleted.cs", deleted.Path);
+        Assert.Contains("/deleted.cs", git.DiffPaths);
+    }
+
+    [Fact]
+    public async Task Detail_CountsCommentsAndRepliesAcrossThreadStatuses()
+    {
+        using var cancellation = new CancellationTokenSource();
+        using var git = new Git
+        {
+            Signal = cancellation.Token,
+            Threads =
+            [
+                new() { Status = CommentThreadStatus.Active, Comments =
+                [
+                    new() { Id = 1, CommentType = CommentType.Text },
+                    new() { Id = 2, ParentCommentId = 1, CommentType = CommentType.Text },
+                    new() { Id = 3, ParentCommentId = 1, CommentType = CommentType.Text, IsDeleted = true }
+                ] },
+                new() { Status = CommentThreadStatus.Fixed, Comments = [new() { CommentType = CommentType.Text }] },
+                new() { Status = CommentThreadStatus.Unknown, Comments = [new() { CommentType = CommentType.CodeChange }] },
+                new() { Status = CommentThreadStatus.Active, Comments = [new() { CommentType = CommentType.System }] },
+                new() { Status = CommentThreadStatus.Active, IsDeleted = true, Comments = [new() { CommentType = CommentType.Text }] },
+                new() { Status = CommentThreadStatus.Active }
+            ]
+        };
+
+        var counts = await new PullRequestService(git, UnexpectedPolicyClient).ThreadsAsync("Project", "Repository", 42, cancellation.Token);
+
+        Assert.Equal(1, counts.Active);
+        Assert.Equal(1, counts.Resolved);
+        Assert.Equal(4, counts.CommentCount);
+    }
+
+    [Fact]
+    public async Task Detail_ReportsZeroCommentsForAnEmptyPullRequest()
+    {
+        using var git = new Git();
+
+        var counts = await new PullRequestService(git, UnexpectedPolicyClient).ThreadsAsync("Project", "Repository", 42, CancellationToken.None);
+
+        Assert.Equal(0, counts.CommentCount);
+    }
+
     private static Task<PolicyHttpClient> UnexpectedPolicyClient(CancellationToken cancellationToken) =>
         throw new InvalidOperationException("Metadata and file diffs must use only the Git client.");
 
@@ -136,9 +199,12 @@ public sealed class AdoPullRequestTests
         internal Guid RepositoryId { get; } = Guid.NewGuid();
         internal List<int> Offsets { get; } = [];
         internal List<int> DiffBatches { get; } = [];
+        internal List<string> DiffPaths { get; } = [];
+        internal GitPullRequestChange[] ExtraChanges { get; init; } = [];
         internal string? MissingDiffPath { get; init; }
         internal CancellationToken Signal { get; set; }
         internal int ReadCount { get; private set; }
+        internal List<GitPullRequestCommentThread> Threads { get; init; } = [];
 
         public override Task<List<GitPullRequest>> GetPullRequestsAsync(string project, string repositoryId, GitPullRequestSearchCriteria searchCriteria,
             int? maxCommentLength = null, int? skip = null, int? top = null, object? userState = null, CancellationToken cancellationToken = default)
@@ -163,6 +229,16 @@ public sealed class AdoPullRequestTests
             return Task.FromResult(Pull(pullRequestId));
         }
 
+        public override Task<List<GitPullRequestCommentThread>> GetThreadsAsync(string project, string repositoryId, int pullRequestId,
+            int? iteration = null, int? baseIteration = null, object? userState = null, CancellationToken cancellationToken = default)
+        {
+            Assert.Equal("Project", project);
+            Assert.Equal("Repository", repositoryId);
+            Assert.Equal(42, pullRequestId);
+            Assert.Equal(Signal, cancellationToken);
+            return Task.FromResult(Threads);
+        }
+
         public override Task<List<GitPullRequestIteration>> GetPullRequestIterationsAsync(string project, string repositoryId, int pullRequestId,
             bool? includeCommits = null, object? userState = null, CancellationToken cancellationToken = default) =>
             Task.FromResult(new List<GitPullRequestIteration>
@@ -178,7 +254,7 @@ public sealed class AdoPullRequestTests
                 ChangeEntries = Enumerable.Range(1, 11).Select(number => new GitPullRequestChange
                 {
                     Item = new GitItem { Path = $"/file-{number}.cs" }, ChangeType = VersionControlChangeType.Edit
-                }).ToArray()
+                }).Concat(ExtraChanges).ToArray()
             });
 
         public override Task<List<FileDiff>> GetFileDiffsAsync(FileDiffsCriteria fileDiffsCriteria, string project, string repositoryId,
@@ -188,6 +264,7 @@ public sealed class AdoPullRequestTests
             var files = fileDiffsCriteria.FileDiffParams.ToArray();
             Assert.InRange(files.Length, 1, 10);
             DiffBatches.Add(files.Length);
+            DiffPaths.AddRange(files.Select(file => file.Path));
             if (files.Any(file => file.Path == MissingDiffPath))
                 throw new VssServiceException("VS403420: The item does not exist at the specified version.");
             return Task.FromResult(files.Select(file => new FileDiff

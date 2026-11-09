@@ -183,3 +183,21 @@
 .epic-source-code :is(.hljs-number, .hljs-literal, .hljs-symbol) { color: var(--syntax-value); }
 .epic-source-code :is(.hljs-title, .hljs-built_in, .hljs-type, .hljs-variable, .hljs-attr, .hljs-name) { color: var(--syntax-name); }
 .epic-source-code :is(.hljs-comment, .hljs-quote) { color: var(--muted-foreground); }
+
+@layer components {
+  .markdown-content { @apply min-w-0 space-y-4 wrap-break-word leading-7; }
+  .markdown-content :is(h1, h2, h3, h4, h5, h6) { @apply mt-8 font-semibold tracking-tight first:mt-0; }
+  .markdown-content h1 { @apply text-3xl; }
+  .markdown-content h2 { @apply border-b pb-2 text-2xl; }
+  .markdown-content h3 { @apply text-xl; }
+  .markdown-content ul { @apply list-disc pl-6; }
+  .markdown-content ol { @apply list-decimal pl-6; }
+  .markdown-content li + li { @apply mt-1; }
+  .markdown-content a { @apply text-primary underline underline-offset-4; }
+  .markdown-content blockquote { @apply border-l-4 pl-4 text-muted-foreground; }
+  .markdown-content pre { @apply overflow-x-auto rounded-lg bg-muted p-4 text-sm; }
+  .markdown-content :not(pre) > code { @apply rounded bg-muted px-1.5 py-0.5 text-sm; }
+  .markdown-content table { @apply block w-full overflow-x-auto text-sm; }
+  .markdown-content :is(th, td) { @apply border px-3 py-2 text-left; }
+  .markdown-content th { @apply bg-muted font-semibold; }
+}

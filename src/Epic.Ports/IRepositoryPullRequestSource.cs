@@ -11,18 +11,21 @@ public interface IRepositoryPullRequestSource
     /// <summary>
     /// Browses active pull requests at the registered origin without a local write.
     /// </summary>
-    Task<IReadOnlyList<PullRequest>> ListAsync(string origin, CancellationToken cancellationToken);
+    Task<IReadOnlyList<PullRequestPreview>> ListAsync(string origin, CancellationToken cancellationToken);
 
     /// <summary>
     /// Observes the exact provider repository and request selected from the checkout's catalog.
     /// </summary>
-    Task<PullRequest> ReadAsync(string origin, PullRequestIdentity identity, CancellationToken cancellationToken);
+    Task<PullRequestPreview> ReadAsync(string origin, PullRequestIdentity identity, CancellationToken cancellationToken);
 
     /// <summary>
     /// Reads evidence only for the selected provider identity at the current checkout origin.
     /// </summary>
     Task<(PullRequest Observation, PullRequestEvidence Evidence)> ReadDetailAsync(string origin, PullRequestIdentity identity, CancellationToken cancellationToken);
 }
+
+/// <summary>Carries provider description text for the overview without making it part of the retained observation.</summary>
+public sealed record PullRequestPreview(PullRequest Observation, string? Description);
 
 /// <summary>Lets the composition root route a checkout to its pull request provider.</summary>
 public interface IRepositoryPullRequestProvider : IRepositoryPullRequestSource

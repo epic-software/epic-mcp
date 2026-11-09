@@ -82,25 +82,28 @@ test("repository browsing stays read-only and review and detail calls preserve t
   const controller = new AbortController()
   const requests: unknown[] = []
   const identity = { repository: { provider: "example", organization: "team", nativeRepositoryId: "repo" }, reference: "external:review/42" }
-  const summary = { identity, number: null, isLocal: true }
+  const summary = { identity, number: null, createdBy: "Alex Morgan", description: "Provider description", isLocal: true }
+  const repositories = [{ repositoryId: "repo", pullRequests: [{ ...summary, isLocal: false }] }]
   const gateway = createMcpWorkspaceGateway({
     async openLink() { throw new Error("Unexpected external link.") },
     async callServerTool(request, options) {
       requests.push(request)
       if (request.name === "workspace_review_catalog") {
         assert.equal(options?.signal, controller.signal)
-        return { content: [], structuredContent: { repositories: [] } }
+        return { content: [], structuredContent: { repositories } }
       }
       if (request.name === "workspace_pull_request_detail") {
         assert.equal(options?.signal, controller.signal)
-        return { content: [], structuredContent: { repositoryId: "repo", repositoryName: "Repository", details: { summary } } }
+        return { content: [], structuredContent: { repositoryId: "repo", repositoryName: "Repository", details: { summary, commentCount: 4 } } }
       }
       return { content: [], structuredContent: summary }
     },
   })
-  assert.deepEqual(await gateway.readReviewCatalog(controller.signal), [])
+  assert.deepEqual(await gateway.readReviewCatalog(controller.signal), repositories)
   assert.deepEqual(await gateway.reviewPullRequest("repo", identity), summary)
-  assert.equal((await gateway.readPullRequestDetail("repo", identity, controller.signal)).repositoryId, "repo")
+  const detail = await gateway.readPullRequestDetail("repo", identity, controller.signal)
+  assert.equal(detail.repositoryId, "repo")
+  assert.equal(detail.details.commentCount, 4)
   assert.deepEqual(requests, [
     { name: "workspace_review_catalog", arguments: {} },
     { name: "workspace_pull_request_review", arguments: { repositoryId: "repo", identity } },
