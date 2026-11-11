@@ -79,7 +79,15 @@ try {
   assert.equal(indexOpen?._meta?.ui?.resourceUri, index)
   assert(indexOpen?._meta?.["openai/ui"]?.entrypoints?.some(entry => entry.type === "thread"),
     "Index must expose its own native thread entrypoint.")
-  assert.equal(tools.find(tool => tool.name === "index_upload")?._meta?.ui?.resourceUri, index)
+  for (const tool of tools.filter(tool => tool.name.startsWith("index_") && tool.name !== "index_open")) {
+    assert.equal(tool._meta?.ui?.resourceUri, undefined, tool.name + " must return data without opening Index.")
+    assert.equal(tool._meta?.["openai/outputTemplate"], undefined, tool.name + " must not attach a UI template.")
+    assert.equal(tool._meta?.["openai/ui"], undefined, tool.name + " must not be a native entrypoint.")
+  }
+  for (const name of ["index_create", "index_folder_create", "index_upload", "index_dossier_edit", "index_dossier_upload"]) {
+    assert.deepEqual(tools.find(tool => tool.name === name)?._meta?.ui?.visibility, ["model", "app"],
+      name + " must be available directly to the agent and the open app.")
+  }
   for (const uri of [workspace, index]) {
     const { contents } = await request("resources/read", { uri })
     assert(contents.some(content => content.uri === uri && content.mimeType === "text/html;profile=mcp-app" && content.text),

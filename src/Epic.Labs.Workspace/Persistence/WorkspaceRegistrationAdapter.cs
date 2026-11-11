@@ -8,6 +8,10 @@ namespace Epic.Labs.Workspace.Persistence;
 internal sealed class WorkspaceRegistrationAdapter(Epic.Infra.Sql.WorkspaceRegistrationStore store) : IWorkspaceRegistrationStore
 {
     /// <inheritdoc/>
+    public string? CheckoutPath(Guid organizationId, Guid workspaceId, Guid repositoryId) =>
+        store.CheckoutPath(organizationId, workspaceId, repositoryId);
+
+    /// <inheritdoc/>
     public RegisteredWorkspace[] List(Guid organizationId) => store.List(organizationId)
         .Select(workspace => new RegisteredWorkspace(workspace.Id, workspace.Code, workspace.Name,
             workspace.Repositories.Select(repository => new RegisteredRepository(repository.Id, repository.Name, repository.ShortKey)).ToArray()))

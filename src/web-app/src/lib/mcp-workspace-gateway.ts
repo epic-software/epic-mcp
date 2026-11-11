@@ -26,7 +26,7 @@ export interface WorkspaceSetupGateway {
 
 export function createMcpWorkspaceGateway(app: Pick<App, "callServerTool" | "openLink">, workspaceId?: string): WorkspaceGateway & WorkspaceSetupGateway {
   async function call<T>(operation: string, args: Record<string, unknown>, signal?: AbortSignal): Promise<T> {
-    const result = await app.callServerTool({ name: "workspace_" + operation, arguments: args }, { signal })
+    const result = await app.callServerTool({ name: operation, arguments: args }, { signal })
     if (result.isError) {
       const message = result.content.find((block) => block.type === "text")
       throw new Error(message?.text || "Unable to complete the Workspace operation.")
@@ -45,22 +45,25 @@ export function createMcpWorkspaceGateway(app: Pick<App, "callServerTool" | "ope
       const result = await app.openLink({ url })
       if (result.isError) throw new Error("The host could not open this link.")
     },
-    browseFolders: (path, signal) => call("browse_folders", path === undefined ? {} : { path }, signal),
-    launchWorkspace: (draftId, name, repositories) => call("launch", { draftId, name, repositories }),
-    async decideFlag(id, accept) { await scoped("flag_decide", { id, accept }) },
-    readFindings: (signal) => scoped<{ findings: PersistedFinding[]; flags: PersistedFlag[] }>("findings_list", {}, signal),
-    readReviewCatalog: async (signal) => (await scoped<{ repositories: WorkspaceReviewRepository[] }>("review_catalog", {}, signal)).repositories,
-    reviewPullRequest: (repositoryId, identity) => scoped("pull_request_review", { repositoryId, identity }),
-    readPullRequestDetail: (repositoryId, identity, signal) => scoped("pull_request_detail", { repositoryId, identity }, signal),
-    readModel: (signal) => call("model_get", {}, signal),
-    readSettings: (signal) => call("settings_get", {}, signal),
-    saveSettings: (input) => call("settings_save", { ...input }),
-    saveBoundedContext: (input, id) => id === undefined ? call("context_create", { input }) : call("context_update", { id, input }),
-    saveConcept: (contextId, input, id) => id === undefined ? call("concept_create", { contextId, input }) : call("concept_update", { contextId, id, input }),
-    createMember: (contextId, sourceId, input, role) => call("member_create", { contextId, sourceId, input, role }),
-    saveRelationship: (contextId, sourceId, input) => call("relationship_save", { contextId, sourceId, input }),
-    async removeRelationship(contextId, sourceId, role) { await call("relationship_delete", { contextId, sourceId, role }) },
-    saveField: (contextId, conceptId, input, id) => id === undefined ? call("field_create", { contextId, conceptId, input }) : call("field_update", { contextId, conceptId, id, input }),
-    async removeField(contextId, conceptId, id) { await call("field_delete", { contextId, conceptId, id }) },
+    browseFolders: (path, signal) => call("workspace_browse_folders", path === undefined ? {} : { path }, signal),
+    launchWorkspace: (draftId, name, repositories) => call("workspace_launch", { draftId, name, repositories }),
+    async decideFlag(id, accept) { await scoped("workspace_flag_decide", { id, accept }) },
+    readFindings: (signal) => scoped<{ findings: PersistedFinding[]; flags: PersistedFlag[] }>("workspace_findings_list", {}, signal),
+    readReviewCatalog: async (signal) => (await scoped<{ repositories: WorkspaceReviewRepository[] }>("workspace_review_catalog", {}, signal)).repositories,
+    listRepositoryChanges: (repositoryId, comparison, signal) => scoped("repository_changes_list", { repositoryId, comparison }, signal),
+    readRepositoryPatch: (repositoryId, { layer, path }, headCommit, baseCommit, signal) =>
+      scoped("repository_changes_patch", { repositoryId, layer, path, headCommit, baseCommit }, signal),
+    reviewPullRequest: (repositoryId, identity) => scoped("workspace_pull_request_review", { repositoryId, identity }),
+    readPullRequestDetail: (repositoryId, identity, signal) => scoped("workspace_pull_request_detail", { repositoryId, identity }, signal),
+    readModel: (signal) => call("workspace_model_get", {}, signal),
+    readSettings: (signal) => call("workspace_settings_get", {}, signal),
+    saveSettings: (input) => call("workspace_settings_save", { ...input }),
+    saveBoundedContext: (input, id) => id === undefined ? call("workspace_context_create", { input }) : call("workspace_context_update", { id, input }),
+    saveConcept: (contextId, input, id) => id === undefined ? call("workspace_concept_create", { contextId, input }) : call("workspace_concept_update", { contextId, id, input }),
+    createMember: (contextId, sourceId, input, role) => call("workspace_member_create", { contextId, sourceId, input, role }),
+    saveRelationship: (contextId, sourceId, input) => call("workspace_relationship_save", { contextId, sourceId, input }),
+    async removeRelationship(contextId, sourceId, role) { await call("workspace_relationship_delete", { contextId, sourceId, role }) },
+    saveField: (contextId, conceptId, input, id) => id === undefined ? call("workspace_field_create", { contextId, conceptId, input }) : call("workspace_field_update", { contextId, conceptId, id, input }),
+    async removeField(contextId, conceptId, id) { await call("workspace_field_delete", { contextId, conceptId, id }) },
   }
 }

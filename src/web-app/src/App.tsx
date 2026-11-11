@@ -1,5 +1,6 @@
 import { useEffect, useMemo, useRef, useState, useSyncExternalStore, type ReactNode } from "react"
 
+import { ChangesPage } from "@/components/changes-page"
 import { RepositoryReviews } from "@/components/repository-reviews"
 import { PullRequestDetailPage } from "@/components/pull-request-detail"
 import { parsePullRequestRoute } from "@/viewmodels/pull-request-detail"
@@ -198,6 +199,9 @@ export function App({ gateway, workspace, workspaces, onSelectWorkspace, finding
         : pageId === "settings" ? <SettingsPage gateway={gateway} />
         : !workspace && (pageId === "repositories" || pullRequestRoute || isReviewPage)
           ? <p role="status" className="p-6">Select a workspace to see its repositories and review records.</p>
+        : pageId === "changes" ? workspace
+          ? <ChangesPage key={workspace.id} gateway={gateway} repositories={workspace.repositories ?? []} />
+          : <p role="status" className="p-6">Select a workspace to see repository changes.</p>
         : pageId === "repositories" ? <RepositoryReviews gateway={gateway} />
         : pullRequestRoute ? <PullRequestDetailPage key={pageId} gateway={gateway} repositoryId={pullRequestRoute.repositoryId} identity={pullRequestRoute.identity} />
         : isReviewPage && !findingsAvailable ? <p role="status" className="p-6">Enable the Findings module to view Findings and review Flags.</p>

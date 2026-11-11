@@ -37,6 +37,26 @@ public sealed class WorkspaceRegistrationStore(string databasePath)
                 group.Select(row => row.Repository).OfType<WorkspaceRepositoryEntry>().ToArray())).ToArray();
     }
 
+    /// <summary>
+    /// Resolves one registered checkout without exposing paths outside the installation and workspace.
+    /// </summary>
+    public string? CheckoutPath(Guid organizationId, Guid workspaceId, Guid repositoryId)
+    {
+        using var connection = new SqliteConnection(EpicDatabase.ConnectionString(databasePath, SqliteOpenMode.ReadOnly));
+        connection.Open();
+        using var command = connection.CreateCommand();
+        command.CommandText = """
+            SELECT c.CheckoutPath
+            FROM WorkspaceRepositories c
+            JOIN Workspaces w ON w.WorkspaceId = c.WorkspaceId AND w.OrganizationId = c.OrganizationId
+            WHERE c.WorkspaceId = $workspace AND c.OrganizationId = $organization AND c.RepositoryId = $repository
+            """;
+        command.Parameters.AddWithValue("$workspace", workspaceId.ToString("D"));
+        command.Parameters.AddWithValue("$organization", organizationId.ToString("D"));
+        command.Parameters.AddWithValue("$repository", repositoryId.ToString("D"));
+        return command.ExecuteScalar() as string;
+    }
+
     /// <summary>Commits the aggregate and its checkouts together and recognizes an identical retry.</summary>
     public bool TryRegister(Workspace workspace, IReadOnlyDictionary<Guid, (string Path, string? ShortName)> checkouts, CancellationToken cancellationToken)
     {
@@ -107,4 +127,3 @@ public sealed class WorkspaceRegistrationStore(string databasePath)
         return true;
     }
 }
-

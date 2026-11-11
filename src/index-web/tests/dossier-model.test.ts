@@ -19,7 +19,7 @@ test("dossier drafts preserve the selected main page and subpage order and retai
   assert.deepEqual(draft.sourceIds, ["source"])
 })
 
-test("Pages groups top-level entries and each parent orders its children", () => {
+test("Topics groups top-level entries and each parent orders its children", () => {
   const { mainPage } = newDossier()
   const parent = newPage()
   const child = newPage()

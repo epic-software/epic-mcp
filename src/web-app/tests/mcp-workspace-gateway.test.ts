@@ -126,3 +126,25 @@ test("Azure DevOps links open through the MCP host and surface blocked navigatio
   await assert.rejects(gateway.openExternalLink(url), /host could not open/)
   assert.deepEqual(calls, [{ url }, { url }])
 })
+
+test("repository changes use repository tools and pass the list endpoints to the selected patch", async () => {
+  const calls: [unknown, AbortSignal | undefined][] = []
+  const file = { path: "both.txt", layer: "staged", status: "M" } as const
+  const list = { branch: "feature", headCommit: "head", baseRef: null, baseCommit: null, files: [file] }
+  const patch = { state: "text", text: "+staged\n" }
+  const gateway = createMcpWorkspaceGateway({
+    async callServerTool(request, options) {
+      calls.push([request, options?.signal])
+      return { content: [], structuredContent: request.name.endsWith("_list") ? list : patch }
+    },
+    async openLink() { return {} },
+  }, "workspace")
+  const { signal } = new AbortController()
+
+  assert.deepEqual(await gateway.listRepositoryChanges("repo", "workingTree", signal), list)
+  assert.deepEqual(await gateway.readRepositoryPatch("repo", file, list.headCommit, list.baseCommit, signal), patch)
+  assert.deepEqual(calls, [
+    [{ name: "repository_changes_list", arguments: { workspaceId: "workspace", repositoryId: "repo", comparison: "workingTree" } }, signal],
+    [{ name: "repository_changes_patch", arguments: { workspaceId: "workspace", repositoryId: "repo", layer: "staged", path: "both.txt", headCommit: "head", baseCommit: null } }, signal],
+  ])
+})

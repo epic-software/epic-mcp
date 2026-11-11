@@ -26,7 +26,7 @@ internal sealed class WorkspaceRegistration(IWorkspaceRegistrationStore store, I
     public RepositoryFolderListing BrowseFolders(string? path, CancellationToken cancellationToken) => folders.Read(path, cancellationToken);
 
     /// <summary>Validates all folders before the catalog commits any registration.</summary>
-    public WorkspaceAggregate Launch(Guid draftId, string name, WorkspaceRepositoryInput[] repositories, CancellationToken cancellationToken)
+    public RegisteredWorkspace Launch(Guid draftId, string name, WorkspaceRepositoryInput[] repositories, CancellationToken cancellationToken)
     {
         WorkspaceAggregate workspace;
         var checkouts = new Dictionary<Guid, (string Path, string? ShortName)>();
@@ -60,7 +60,8 @@ internal sealed class WorkspaceRegistration(IWorkspaceRegistrationStore store, I
 
         if (!store.TryRegister(workspace, checkouts, cancellationToken))
             throw new WorkspaceSetupException("This setup was already used to launch a workspace. Open a new setup to create another one.");
-        return workspace;
+        // A successful retry may have built new in-memory IDs. Only the catalog owns the persisted IDs.
+        return Catalog().Single(item => item.Id == workspace.Id);
     }
 }
 

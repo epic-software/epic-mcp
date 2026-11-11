@@ -56,7 +56,7 @@ public sealed class WorkItemIndexTests
         Assert.Null(Assert.Single(tools, tool => tool.Name == "open_work_item").ProtocolTool.Meta?["ui"]);
         Assert.Null(Assert.Single(tools, tool => tool.Name == "index_work_item_dossier_save").ProtocolTool.Meta?["ui"]);
         var catalogTool = Assert.Single(tools, tool => tool.Name == "index_catalog");
-        Assert.Equal("ui://epic/index/app.html", catalogTool.ProtocolTool.Meta?["ui"]?["resourceUri"]?.GetValue<string>());
+        Assert.Null(catalogTool.ProtocolTool.Meta?["ui"]?["resourceUri"]);
         Assert.Contains(new WorkspaceModule().Features, feature => feature.Name == "open_work_item");
         Assert.Contains(new IndexModule().Features, feature => feature.Name == "index_work_item_dossier_save");
 

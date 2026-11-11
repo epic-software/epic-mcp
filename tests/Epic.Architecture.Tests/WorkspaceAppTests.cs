@@ -71,7 +71,8 @@ public sealed class WorkspaceAppTests
         Assert.Equal("fullscreen", display["preferredDisplayMode"]!.GetValue<string>());
         Assert.Equal(new[] { "inline", "fullscreen" },
             display["availableDisplayModes"]!.AsArray().Select(mode => mode!.GetValue<string>()));
-        Assert.InRange(System.Text.Encoding.UTF8.GetByteCount(contents.Text), 1, 1_150_000);
+        // Allow the Changes viewer while keeping the diagram renderer out of the initial app payload.
+        Assert.InRange(System.Text.Encoding.UTF8.GetByteCount(contents.Text), 1, 1_160_000);
 
         const string rendererUri = "epic://workspace/mermaid.js";
         var renderer = Assert.IsType<TextResourceContents>(Assert.Single((await server.Client.ReadResourceAsync(rendererUri)).Contents));

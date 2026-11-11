@@ -78,8 +78,12 @@ function ConnectedWorkspace({ app, entry, onOpenWorkspace }: { app: McpApp; entr
 
 function workspaceIdentity(value: unknown): WorkspaceIdentity | undefined {
   if (!value || typeof value !== "object") return undefined
-  const { id, code, name } = value as Partial<WorkspaceIdentity>
-  if (typeof id === "string" && typeof code === "string" && typeof name === "string") return { id, code, name }
+  const { id, code, name, repositories } = value as Partial<WorkspaceIdentity>
+  if (typeof id === "string" && typeof code === "string" && typeof name === "string") {
+    return { id, code, name, repositories: Array.isArray(repositories)
+      ? repositories.filter(repository => repository && typeof repository.id === "string" && typeof repository.name === "string")
+      : [] }
+  }
 }
 
 function WorkspaceView() {

@@ -4,7 +4,34 @@ export interface WorkspaceIdentity {
   id: string
   code: string
   name: string
+  repositories?: WorkspaceRepositoryIdentity[]
 }
+
+export interface WorkspaceRepositoryIdentity {
+  id: string
+  name: string
+}
+
+export type RepositoryComparison = "workingTree" | "againstMain"
+export type ChangeLayer = "staged" | "unstaged" | "conflict" | "committed"
+
+export interface ChangedFile {
+  path: string
+  oldPath?: string | null
+  layer: ChangeLayer
+  status: string
+}
+
+export interface RepositoryChangeList {
+  branch: string | null
+  headCommit: string | null
+  baseRef: string | null
+  baseCommit: string | null
+  files: ChangedFile[]
+}
+
+export type RepositoryPatch = { state: "text"; text: string }
+  | { state: "binary" | "conflict" | "tooLarge" | "empty" | "directory" }
 
 export interface PullRequestIdentity {
   repository: { provider: string; organization: string; nativeRepositoryId: string }
@@ -118,6 +145,8 @@ export interface WorkspaceGateway {
   saveSettings(input: WorkspaceSettingsInput): Promise<WorkspaceSettings>
   decideFlag(id: string, accept: boolean): Promise<void>
   readFindings(signal?: AbortSignal): Promise<{ findings: PersistedFinding[]; flags: PersistedFlag[] }>
+  listRepositoryChanges(repositoryId: string, comparison: RepositoryComparison, signal?: AbortSignal): Promise<RepositoryChangeList>
+  readRepositoryPatch(repositoryId: string, file: ChangedFile, headCommit: string | null, baseCommit: string | null, signal?: AbortSignal): Promise<RepositoryPatch>
   readReviewCatalog(signal?: AbortSignal): Promise<WorkspaceReviewRepository[]>
   readPullRequestDetail(repositoryId: string, identity: PullRequestIdentity, signal?: AbortSignal): Promise<RepositoryPullRequestDetail>
   reviewPullRequest(repositoryId: string, identity: PullRequestIdentity): Promise<WorkspaceReviewRepository["pullRequests"][number]>

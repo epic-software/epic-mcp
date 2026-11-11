@@ -2,7 +2,6 @@ import { useEffect, useMemo, useState } from "react"
 import { FileText, Pencil } from "lucide-react"
 import { Alert, AlertDescription } from "@epic/web-ui/components/alert"
 import { Button } from "@epic/web-ui/components/button"
-import { Markdown } from "@epic/web-ui/components/markdown"
 import { ThemeSwitch } from "@epic/web-ui/components/theme-switch"
 
 import { DossierActivity } from "./dossier-activity"
@@ -11,20 +10,23 @@ import { DossierNavigation, type DossierSection } from "./dossier-navigation"
 import { DossierUpload } from "./dossier-upload"
 import type { IndexGateway } from "./gateway"
 import type { IndexDocument, IndexFolder } from "./index-navigation"
-import { IndexLayout } from "./index-layout"
+import { IndexLayout, type WorkspaceNavigation } from "./index-layout"
+import { IndexMarkdown as Markdown } from "./index-markdown"
 
 type ContentTarget = { kind: "page"; link: DossierLink } | { kind: "source"; source: DossierSource }
 type Target = ContentTarget | { kind: "activity" | "uploads" }
 
-export function DossierReader({ view, workspaceName, scope, folders, documents, gateway, busy, error, onBack, onEdit, onNewPage, onUploaded }: {
+export function DossierReader({ view, indexTitle, workspaceNavigation, scope, folders, documents, gateway, busy, error, onHome, onBack, onEdit, onNewPage, onUploaded }: {
   view: DossierRead
-  workspaceName: string
+  indexTitle: string
+  workspaceNavigation: WorkspaceNavigation
   scope: DossierScope
   folders: IndexFolder[]
   documents: IndexDocument[]
   gateway: IndexGateway
   busy: boolean
   error: string
+  onHome: () => void
   onBack: () => void
   onEdit: () => void
   onNewPage: (parent: string | null) => void
@@ -57,8 +59,9 @@ export function DossierReader({ view, workspaceName, scope, folders, documents, 
     needsSummary={!view.executiveSummary.trim()} disabled={busy} uploading={uploading}
     onUploadingChange={setUploading} onUploaded={onUploaded} />
 
-  return <IndexLayout sidebar={sidebar} onHome={navigationBusy ? undefined : onBack}
-    crumbs={[{ title: workspaceName, onSelect: navigationBusy ? undefined : onBack }, { title: view.dossier.title }]}
+  return <IndexLayout sidebar={sidebar} onHome={navigationBusy ? undefined : onHome}
+    workspaceNavigation={{ ...workspaceNavigation, disabled: navigationBusy || workspaceNavigation.disabled }}
+    crumbs={[{ title: indexTitle, onSelect: onBack, disabled: navigationBusy }, { title: view.dossier.title }]}
     actions={<>
       <Button type="button" variant="outline" size="sm" disabled={navigationBusy} onClick={onEdit}>
         <Pencil aria-hidden /><span className="sr-only sm:not-sr-only">Edit dossier</span>

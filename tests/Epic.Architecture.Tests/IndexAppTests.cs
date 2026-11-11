@@ -55,8 +55,8 @@ public sealed class IndexAppTests
             var tools = await server.Client.ListToolsAsync();
             var upload = Assert.Single(tools, tool => tool.Name == "index_upload");
             var uploadUi = upload.ProtocolTool.Meta!["ui"]!;
-            Assert.Equal(Uri, uploadUi["resourceUri"]!.GetValue<string>());
-            Assert.Equal("app", Assert.Single(uploadUi["visibility"]!.AsArray())!.GetValue<string>());
+            Assert.Null(uploadUi["resourceUri"]);
+            Assert.Equal(new[] { "model", "app" }, uploadUi["visibility"]!.AsArray().Select(value => value!.GetValue<string>()));
             var addDocument = Assert.Single(tools, tool => tool.Name == "index_work_item_dossier_save");
             Assert.Null(addDocument.ProtocolTool.Meta?["ui"]);
             var catalogTool = Assert.Single(tools, tool => tool.Name == "index_catalog");
@@ -321,7 +321,7 @@ public sealed class IndexAppTests
             }));
 
             var upload = Assert.Single(await server.Client.ListToolsAsync(), tool => tool.Name == "index_dossier_upload");
-            Assert.Equal("app", Assert.Single(upload.ProtocolTool.Meta!["ui"]!["visibility"]!.AsArray())!.GetValue<string>());
+            Assert.Equal(new[] { "model", "app" }, upload.ProtocolTool.Meta!["ui"]!["visibility"]!.AsArray().Select(value => value!.GetValue<string>()));
 
             await SqlAsync(database, "UPDATE IndexDossierRevisions SET ExecutiveSummary = '', CreatedAtUtc = NULL");
             var revision = Guid.NewGuid();
@@ -391,7 +391,7 @@ public sealed class IndexAppTests
         await Error(readOnly, "dossier_upload", "not authorized", Upload(Guid.NewGuid(), "Denied.md"));
     }
 
-    [Fact, Trait("Requirement", "index-composition")]
+    [Fact, Trait("Requirement", "index-composition"), Trait("Requirement", "index-mermaid-preview"), Trait("Requirement", "index-explicit-open")]
     public async Task PublishedIndex_AloneExposesItsAppAndPersistsADossier()
     {
         var (database, environment) = Paths();
@@ -412,11 +412,34 @@ public sealed class IndexAppTests
             "index_dossier_source_read", "index_dossier_upload", "index_folder_create", "index_open", "index_project_workspace_link",
             "index_upload", "index_work_item_dossier_save" }, snapshot.Tools);
         Assert.Equal(snapshot.Tools, snapshot.Declarations.Where(feature => feature.Kind == "tool").Select(feature => feature.Name).Order(StringComparer.Ordinal));
-        Assert.Equal("index_app", Assert.Single(snapshot.Resources));
+        Assert.Equal(new[] { "index_app", "index_diagram_renderer" }, snapshot.Resources);
+        Assert.Equal(snapshot.Resources, snapshot.Declarations.Where(feature => feature.Kind == "resource")
+            .Select(feature => feature.Name).Order(StringComparer.Ordinal));
+        const string rendererUri = "epic://index/mermaid.js";
+        var html = Assert.IsType<TextResourceContents>(Assert.Single((await server.Client.ReadResourceAsync(Uri)).Contents));
+        Assert.Contains(rendererUri, html.Text);
+        Assert.DoesNotContain("""globalThis["mermaid"]""", html.Text);
+        var renderer = Assert.IsType<TextResourceContents>(Assert.Single((await server.Client.ReadResourceAsync(rendererUri)).Contents));
+        Assert.Equal("text/javascript", renderer.MimeType);
+        Assert.Contains("""globalThis["mermaid"]""", renderer.Text);
         var tools = await server.Client.ListToolsAsync();
         var open = Assert.Single(tools, tool => tool.Name == "index_open").ProtocolTool.Meta!;
         Assert.Equal(Uri, open["ui"]!["resourceUri"]!.GetValue<string>());
         Assert.Contains(open["openai/ui"]!["entrypoints"]!.AsArray(), item => item?["type"]?.GetValue<string>() == "thread");
+        Assert.All(tools.Where(tool => tool.Name != "index_open"), tool =>
+        {
+            Assert.Null(tool.ProtocolTool.Meta?["ui"]?["resourceUri"]);
+            Assert.Null(tool.ProtocolTool.Meta?["openai/outputTemplate"]);
+            Assert.Null(tool.ProtocolTool.Meta?["openai/ui"]);
+        });
+        foreach (var name in new[] { "index_catalog", "index_create", "index_folder_create", "index_upload",
+            "index_document_read", "index_dossier_edit", "index_dossier_upload", "index_dossier_save",
+            "index_dossier_list", "index_dossier_read", "index_dossier_page_read", "index_dossier_source_read" })
+        {
+            var tool = Assert.Single(tools, tool => tool.Name == name);
+            Assert.Equal(new[] { "model", "app" }, tool.ProtocolTool.Meta!["ui"]!["visibility"]!.AsArray()
+                .Select(value => value!.GetValue<string>()));
+        }
         Assert.True((await Call(server, "open")).GetProperty("opened").GetBoolean());
         var probe = await server.ProbeAsync();
         Assert.Equal("index", Assert.Single(probe.GetProperty("initializationCounts").EnumerateObject()).Name);

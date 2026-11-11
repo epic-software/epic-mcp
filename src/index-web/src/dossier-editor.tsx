@@ -104,7 +104,7 @@ export function DossierEditor({ initial, focusPageId, documents, onSave, onCance
             editPage(position, (value) => ({ ...value, parentPageId: parent === "main" ? null : parent }))}>
             <SelectTrigger id={page.id + "-parent"} className="w-full"><SelectValue /></SelectTrigger>
             <SelectContent>
-              <SelectItem value="main">Top level under Pages</SelectItem>
+              <SelectItem value="main">Top level under Topics</SelectItem>
               {pageParentOptions(pages, page.id).map(({ page: parent }) =>
                 <SelectItem key={parent.id} value={parent.id}>{parent.title || "Untitled page"}</SelectItem>)}
             </SelectContent>

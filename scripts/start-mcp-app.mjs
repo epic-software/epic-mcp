@@ -68,8 +68,8 @@ export async function startMcpApp({ publishedHost, title, modules, launchTool, r
     if (typeof uri !== "string" || !uri.startsWith("ui://")) {
       throw new Error("The published server did not advertise " + title + ".")
     }
-    const allowedTools = new Set(tools.filter(tool => tool._meta?.ui?.resourceUri === uri
-      && tool._meta.ui.visibility?.includes("app")).map(tool => tool.name))
+    const allowedTools = new Set(tools.filter(tool => tool._meta?.ui?.visibility?.includes("app")
+      && (!tool._meta.ui.resourceUri || tool._meta.ui.resourceUri === uri)).map(tool => tool.name))
     const { contents } = await client.readResource({ uri })
     const view = contents.find(item => item.uri === uri && item.mimeType === mimeType && typeof item.text === "string")
     if (!view) throw new Error("Epic did not return HTML for " + title + ".")

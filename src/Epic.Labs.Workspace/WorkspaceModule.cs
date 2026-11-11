@@ -27,7 +27,9 @@ public sealed class WorkspaceModule : IMcpModule, IMcpAppHost
     public string AppResourceUri => AppUri;
     /// <inheritdoc/>
     public IReadOnlyCollection<McpFeature> Features => [
-        ..WorkspaceTools.Names.Select(name => new McpFeature("tool", name)), new("resource", "workspace_app"), new("resource", "workspace_diagram_renderer")];
+        ..WorkspaceTools.Names.Select(name => new McpFeature("tool", name)),
+        new("tool", RepositoryChangesTools.ListName), new("tool", RepositoryChangesTools.PatchName),
+        new("resource", "workspace_app"), new("resource", "workspace_diagram_renderer")];
     /// <inheritdoc/>
     public IReadOnlyCollection<ModuleCapability> Capabilities => [
         new("workspace.read", "workspace_model_get"), new("workspace.write", "workspace_context_create")];
@@ -45,11 +47,13 @@ public sealed class WorkspaceModule : IMcpModule, IMcpAppHost
         services.AddSingleton<DefinitionService>();
         services.AddSingleton<WorkspaceRegistration>();
         services.AddSingleton<RepositoryPullRequests>();
+        services.AddSingleton<IRepositoryDiffReader, GitRepositoryDiffReader>();
+        services.AddSingleton<RepositoryChanges>();
     }
 
     /// <inheritdoc/>
     public void ConfigureMcp(IMcpServerBuilder server) =>
-        server.WithTools<WorkspaceTools>().WithTools<WorkItemTools>()
+        server.WithTools<WorkspaceTools>().WithTools<WorkItemTools>().WithTools<RepositoryChangesTools>()
             .WithResources([WorkspaceResource.Create(), WorkspaceResource.CreateDiagramRenderer()]).WithMcpApps();
 
     /// <inheritdoc/>

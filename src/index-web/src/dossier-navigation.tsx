@@ -14,7 +14,8 @@ const sections = [
   { id: "activity", title: "Activity log", icon: History },
 ] as const
 
-const menuRow = "h-auto min-w-0 justify-start px-2 py-1.5 text-start whitespace-normal hover:bg-sidebar-accent hover:text-sidebar-accent-foreground aria-[current=page]:bg-sidebar-accent aria-[current=page]:text-sidebar-accent-foreground"
+const menuTextSize = "text-xs"
+const menuRow = `${menuTextSize} h-auto min-w-0 justify-start px-2 py-1.5 text-start whitespace-normal hover:bg-sidebar-accent hover:text-sidebar-accent-foreground aria-[current=page]:bg-sidebar-accent aria-[current=page]:text-sidebar-accent-foreground`
 
 type PageListProps = {
   pages: Map<string | null, DossierLink[]>
@@ -31,8 +32,8 @@ function DossierPageList(props: PageListProps) {
   const children = pages.get(parent)
   if (!children?.length) return null
 
-  const pageRow = menuRow + (parent ? " min-h-7 text-xs leading-4 font-normal" : " min-h-8")
-  return <ul aria-label={parent === null ? "Pages" : undefined}
+  const pageRow = menuRow + (parent ? " min-h-7 leading-4 font-normal" : " min-h-8")
+  return <ul aria-label={parent === null ? "Topics" : undefined}
     className={parent ? "ms-3.5 min-w-0 space-y-0.5 border-s border-sidebar-border ps-2.5 py-0.5" : "space-y-0.5"}>
     {children.map((link) => {
       const active = selectedPage === link.pageId
@@ -105,7 +106,7 @@ export function DossierNavigation({ pages, selectedSection, selectedPage, disabl
           setCollapsedSearch(new Set())
         }} />
     </div>
-    <nav aria-label="Dossier pages and sources" className="space-y-4">
+    <nav aria-label="Dossier topics and sources" className="space-y-4">
       {visibleSections.length > 0 && <div className="space-y-1">
         <h2 className="px-2 text-xs font-medium uppercase tracking-wide text-muted-foreground">Dossier</h2>
         <ul className="space-y-0.5">{visibleSections.map(({ id, title, icon: Icon }) => <li key={id}>
@@ -116,10 +117,10 @@ export function DossierNavigation({ pages, selectedSection, selectedPage, disabl
         </li>)}</ul>
       </div>}
       {(!term || pageGroups.has(null)) && <div className="space-y-1">
-        <h2 className="px-2 text-xs font-medium uppercase tracking-wide text-muted-foreground">Pages</h2>
+        <h2 className="px-2 text-xs font-medium uppercase tracking-wide text-muted-foreground">Topics</h2>
         <DossierPageList pages={pageGroups} selectedPage={selectedPage} disabled={disabled}
           collapsed={term ? collapsedSearch : collapsed} onToggle={togglePage} onSelect={onPage} />
-        {!term && <Button type="button" variant="outline" size="sm" className="w-full justify-start px-2"
+        {!term && <Button type="button" variant="outline" size="sm" className={`${menuTextSize} w-full justify-start px-2`}
           disabled={disabled} onClick={onNewPage}><Plus aria-hidden /> Create page</Button>}
       </div>}
       {term && visibleSections.length === 0 && !pageGroups.has(null) &&

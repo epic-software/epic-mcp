@@ -17,7 +17,7 @@ internal sealed partial class IndexTools(IndexDocuments documents, ICapabilityAu
     /// </summary>
     [McpServerTool(Name = "index_open", ReadOnly = true, Destructive = false, Title = "Open Epic Index")]
     [McpMeta("openai/ui", JsonValue = """{"entrypoints":[{"type":"thread"}]}""")]
-    [Description("Opens Epic Index to browse and upload Markdown documents. When working in a project, pass the same stable project key each time so Index can open its linked workspace.")]
+    [Description("Opens the native Epic Index app. Call only when the user explicitly asks to open the app or browse its interface. Use the data tools directly for reads, uploads, index creation and dossier changes. When working in a project, pass the same stable project key each time so Index can open its linked workspace.")]
     public CallToolResult Open([Description("Stable project identifier, such as a shared key or a repository root.")] string? projectKey = null) =>
         Run(WorkItemDossierHandoff.CatalogAction, () => new { opened = true, projectKey = IndexDocuments.ResolveProjectKey(projectKey) });
 

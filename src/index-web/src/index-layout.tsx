@@ -2,12 +2,22 @@ import { Fragment, type ReactNode } from "react"
 import { PanelsTopLeft } from "lucide-react"
 import { EpicWordmark } from "@epic/web-ui/components/epic-wordmark"
 import { Breadcrumb, BreadcrumbItem, BreadcrumbLink, BreadcrumbList, BreadcrumbPage, BreadcrumbSeparator } from "@epic/web-ui/components/breadcrumb"
+import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@epic/web-ui/components/select"
+import type { Workspace } from "./index-navigation"
 
 type Crumb = { title: string; onSelect?: () => void; disabled?: boolean }
 
-export function IndexLayout({ sidebar, onHome, crumbs, actions, children }: {
+export type WorkspaceNavigation = {
+  current: Workspace
+  workspaces: Workspace[]
+  onSelect: (workspaceId: string) => void
+  disabled?: boolean
+}
+
+export function IndexLayout({ sidebar, onHome, workspaceNavigation, crumbs, actions, children }: {
   sidebar?: ReactNode
   onHome?: () => void
+  workspaceNavigation?: WorkspaceNavigation
   crumbs: Crumb[]
   actions?: ReactNode
   children: ReactNode
@@ -25,8 +35,20 @@ export function IndexLayout({ sidebar, onHome, crumbs, actions, children }: {
       <span className="h-4 w-px shrink-0 bg-border" aria-hidden />
       <Breadcrumb className="min-w-0 flex-1 overflow-x-auto">
         <BreadcrumbList className="w-max flex-nowrap text-sm font-medium">
+          {workspaceNavigation && <BreadcrumbItem>
+            <Select value={workspaceNavigation.current.id} onValueChange={workspaceNavigation.onSelect}
+              disabled={workspaceNavigation.disabled}>
+              <SelectTrigger aria-label="Switch workspace" size="sm" className="border-0 px-0 font-medium shadow-none dark:bg-transparent">
+                <SelectValue />
+              </SelectTrigger>
+              <SelectContent position="popper" align="start">
+                {workspaceNavigation.workspaces.map((workspace) =>
+                  <SelectItem key={workspace.id} value={workspace.id}>{workspace.name}</SelectItem>)}
+              </SelectContent>
+            </Select>
+          </BreadcrumbItem>}
           {crumbs.map(({ title, onSelect, disabled }, index) => <Fragment key={index}>
-            {index > 0 && <BreadcrumbSeparator className="shrink-0" />}
+            {(workspaceNavigation || index > 0) && <BreadcrumbSeparator className="shrink-0" />}
             <BreadcrumbItem>
               {onSelect ? <BreadcrumbLink asChild className="cursor-pointer underline-offset-4 hover:underline focus-visible:underline">
                 <button type="button" disabled={disabled} onClick={onSelect}>{title}</button>

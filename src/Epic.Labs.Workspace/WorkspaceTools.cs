@@ -81,10 +81,7 @@ internal sealed class WorkspaceTools(DefinitionService service, WorkspaceRegistr
     [Description("Registers the workspace and selected repository folders with their names and short keys.")]
     [McpAppUi(ResourceUri = Uri, Visibility = [McpUiToolVisibility.App])]
     public CallToolResult LaunchWorkspace(Guid draftId, string name, WorkspaceRepositoryInput[] repositories, CancellationToken cancellationToken) => Run("workspace.write", () =>
-    {
-        var workspace = registration.Launch(draftId, name, repositories, cancellationToken);
-        return Result(new { workspace.Id, workspace.Code, workspace.Name });
-    });
+        Result(registration.Launch(draftId, name, repositories, cancellationToken)));
 
     /// <summary>Loads the current domain model.</summary>
     [McpServerTool(Name = "workspace_model_get", ReadOnly = true, Destructive = false)]

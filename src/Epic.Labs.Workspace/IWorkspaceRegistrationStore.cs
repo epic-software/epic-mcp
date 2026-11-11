@@ -7,6 +7,11 @@ namespace Epic.Labs.Workspace;
 /// </summary>
 internal interface IWorkspaceRegistrationStore
 {
+    /// <summary>
+    /// Resolves a checkout only when it belongs to the workspace and installation.
+    /// </summary>
+    string? CheckoutPath(Guid organizationId, Guid workspaceId, Guid repositoryId);
+
     /// <summary>Identifies the workspaces and review destinations available in this installation.</summary>
     RegisteredWorkspace[] List(Guid organizationId);
 

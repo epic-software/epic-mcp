@@ -8,6 +8,7 @@
     "./utils": "./utils.ts",
     "./theme": "./theme.ts",
     "./brand-font": "./brand-font.ts",
+    "./diagram-renderer": "./diagram-renderer.ts",
     "./code-highlighting": "./code-highlighting.mjs",
     "./theme.css": "./theme.css"
   },

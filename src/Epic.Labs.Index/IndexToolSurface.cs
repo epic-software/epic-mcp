@@ -7,7 +7,7 @@ using ModelContextProtocol.Server;
 namespace Epic.Labs.Index;
 
 /// <summary>
-/// Uses one tool inventory for composition and registration so app operations cannot leak into agent discovery.
+/// Keeps tool visibility separate from the explicit Index app launcher.
 /// </summary>
 internal static class IndexToolSurface
 {
@@ -25,12 +25,12 @@ internal static class IndexToolSurface
         Describe(nameof(IndexTools.SaveDossier), [McpUiToolVisibility.Model, McpUiToolVisibility.App]),
         AppOnly(nameof(IndexTools.ReadDossierActivity)),
         AppOnly(nameof(IndexTools.LinkProjectWorkspace)),
-        AppOnly(nameof(IndexTools.EditDossier)),
-        AppOnly(nameof(IndexTools.UploadDossierSource)),
-        AppOnly(nameof(IndexTools.Read)),
-        AppOnly(nameof(IndexTools.Create)),
-        AppOnly(nameof(IndexTools.CreateFolder)),
-        AppOnly(nameof(IndexTools.Upload)),
+        Describe(nameof(IndexTools.EditDossier), [McpUiToolVisibility.Model, McpUiToolVisibility.App]),
+        Describe(nameof(IndexTools.UploadDossierSource), [McpUiToolVisibility.Model, McpUiToolVisibility.App]),
+        Describe(nameof(IndexTools.Read), [McpUiToolVisibility.Model, McpUiToolVisibility.App]),
+        Describe(nameof(IndexTools.Create), [McpUiToolVisibility.Model, McpUiToolVisibility.App]),
+        Describe(nameof(IndexTools.CreateFolder), [McpUiToolVisibility.Model, McpUiToolVisibility.App]),
+        Describe(nameof(IndexTools.Upload), [McpUiToolVisibility.Model, McpUiToolVisibility.App]),
         AppOnly(nameof(IndexTools.RequestSummary)),
         AppOnly(nameof(IndexTools.SummaryStatus))
     ];
@@ -61,7 +61,11 @@ internal static class IndexToolSurface
         var tool = McpServerTool.Create(registration.Method,
             context => ActivatorUtilities.CreateInstance<IndexTools>(context.Services!));
         if (registration.Visibility is { } visibility)
-            McpApps.SetAppUi(tool, new() { ResourceUri = IndexModule.AppUri, Visibility = visibility });
+            McpApps.SetAppUi(tool, new()
+            {
+                ResourceUri = registration.Method.Name == nameof(IndexTools.Open) ? IndexModule.AppUri : null,
+                Visibility = visibility
+            });
         return tool;
     }
 

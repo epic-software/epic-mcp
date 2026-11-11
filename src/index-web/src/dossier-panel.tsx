@@ -6,7 +6,7 @@ import { Input } from "@epic/web-ui/components/input"
 
 import { DossierEditor } from "./dossier-editor"
 import { DossierReader } from "./dossier-reader"
-import { IndexLayout } from "./index-layout"
+import { IndexLayout, type WorkspaceNavigation } from "./index-layout"
 import { newDossier, newPage, type DossierDraft, type DossierEntry, type DossierRead, type DossierScope } from "./dossier-model"
 import type { IndexGateway } from "./gateway"
 import { indexDocuments, indexKey, type IndexCatalog, type KnowledgeIndex, type Workspace } from "./index-navigation"
@@ -21,13 +21,16 @@ function scope(index: KnowledgeIndex, dossierId: string): DossierScope {
 
 type IndexDossiers = { index: KnowledgeIndex } & ({ dossiers: DossierEntry[] } | { error: string })
 
-export function DossierPanel({ sidebar, workspace, indexes, catalog, gateway, onHome, onSources, refreshCatalog, projectControl, projectError }: {
+export function DossierPanel({ sidebar, workspace, workspaceNavigation, activeIndex, indexes, catalog, gateway, onHome, onIndex, onSources, refreshCatalog, projectControl, projectError }: {
   sidebar: ReactNode
   workspace: Workspace
+  workspaceNavigation: WorkspaceNavigation
+  activeIndex?: KnowledgeIndex
   indexes: KnowledgeIndex[]
   catalog: IndexCatalog
   gateway: IndexGateway
   onHome: () => void
+  onIndex: (index: KnowledgeIndex) => void
   onSources: (index: KnowledgeIndex) => void
   refreshCatalog: () => Promise<void>
   projectControl?: ReactNode
@@ -41,6 +44,7 @@ export function DossierPanel({ sidebar, workspace, indexes, catalog, gateway, on
   const [busy, setBusy] = useState(false)
   const [error, setError] = useState("")
   const [attempt, setAttempt] = useState(0)
+  const workspaceCrumb = { ...workspaceNavigation, disabled: busy || workspaceNavigation.disabled }
 
   useEffect(() => {
     const abort = new AbortController()
@@ -87,10 +91,15 @@ export function DossierPanel({ sidebar, workspace, indexes, catalog, gateway, on
 
   async function save(index: KnowledgeIndex, next: DossierDraft) {
     const { workspaceId, shortKey } = index
-    const saved = await call<DossierEntry>("dossierSave", { workspaceId, shortKey, draft: next })
-    const view = await call<DossierRead>("dossier", { ...scope(index, saved.id), revisionId: saved.revisionId })
-    remember(index, view)
-    setDraft(undefined)
+    setBusy(true)
+    try {
+      const saved = await call<DossierEntry>("dossierSave", { workspaceId, shortKey, draft: next })
+      const view = await call<DossierRead>("dossier", { ...scope(index, saved.id), revisionId: saved.revisionId })
+      remember(index, view)
+      setDraft(undefined)
+    } finally {
+      setBusy(false)
+    }
   }
 
   function remember(index: KnowledgeIndex, view: DossierRead) {
@@ -112,7 +121,9 @@ export function DossierPanel({ sidebar, workspace, indexes, catalog, gateway, on
     if (refreshed.status === "rejected") setError(message(refreshed.reason))
   }
 
-  if (draft) return <IndexLayout crumbs={[{ title: workspace.name }, { title: draft.value.title || "Create dossier" }]}>
+  if (draft) return <IndexLayout workspaceNavigation={workspaceCrumb}
+    crumbs={[{ title: draft.index.title, onSelect: () => onIndex(draft.index), disabled: busy },
+      { title: draft.value.title || "Create dossier" }]}>
     <section className="mx-auto max-w-4xl px-5 py-6">
       <DossierEditor initial={draft.value} focusPageId={draft.focusPageId} documents={indexDocuments(catalog, draft.index).documents}
         onSave={(next) => save(draft.index, next)} onCancel={() => setDraft(undefined)} />
@@ -122,12 +133,10 @@ export function DossierPanel({ sidebar, workspace, indexes, catalog, gateway, on
   if (opened) {
     const { index, view } = opened
     const { folders, documents } = indexDocuments(catalog, index)
-    return <DossierReader key={view.dossier.id} view={view} workspaceName={workspace.name} scope={scope(index, view.dossier.id)}
+    return <DossierReader key={view.dossier.id} view={view} indexTitle={index.title}
+      workspaceNavigation={workspaceCrumb} scope={scope(index, view.dossier.id)}
       folders={folders} documents={documents} gateway={gateway} busy={busy} error={error}
-      onBack={() => {
-        setOpened(undefined)
-        setError("")
-      }}
+      onHome={onHome} onBack={() => onIndex(index)}
       onEdit={() => void edit(index, view.dossier)} onNewPage={(parent) => void edit(index, view.dossier, parent)}
       onUploaded={() => refreshDossier(index, view.dossier.id)} />
   }
@@ -138,7 +147,8 @@ export function DossierPanel({ sidebar, workspace, indexes, catalog, gateway, on
   const term = query.trim().toLowerCase()
   const count = groups?.reduce((total, group) => total + ("dossiers" in group ? group.dossiers.length : 0), 0)
 
-  return <IndexLayout sidebar={sidebar} onHome={onHome} crumbs={[{ title: workspace.name }]} actions={projectControl}>
+  return <IndexLayout sidebar={sidebar} onHome={onHome} workspaceNavigation={workspaceCrumb}
+    crumbs={[{ title: activeIndex?.title ?? "Dashboard" }]} actions={projectControl}>
     <section aria-label={workspace.name + " dossiers"}>
       {failure && <div className="px-5 pt-4">{failure}</div>}
       {indexes.length === 0 ? <p className="px-5 py-6 text-sm text-muted-foreground">This workspace has no indexes yet.</p> : <>

@@ -2,7 +2,7 @@ import { useEffect, useMemo, useState, type FormEvent } from "react"
 import { createRoot } from "react-dom/client"
 import { applyHostStyleVariables, type McpUiHostContext } from "@modelcontextprotocol/ext-apps"
 import { useApp } from "@modelcontextprotocol/ext-apps/react"
-import { Check, ChevronRight, FileText, Folder, FolderPlus, Link2, ListChecks, Plus, Upload } from "lucide-react"
+import { BookOpen, Check, ChevronRight, FileText, Folder, FolderPlus, LayoutDashboard, Link2, ListChecks, Plus, Upload } from "lucide-react"
 
 import { Alert, AlertDescription } from "@epic/web-ui/components/alert"
 import { Button } from "@epic/web-ui/components/button"
@@ -13,13 +13,13 @@ import { Label } from "@epic/web-ui/components/label"
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@epic/web-ui/components/select"
 import { Textarea } from "@epic/web-ui/components/textarea"
 
-import { Markdown } from "@epic/web-ui/components/markdown"
 import { ThemeProvider } from "@epic/web-ui/components/theme-provider"
 import { initializeTheme, type Theme } from "@epic/web-ui/theme"
 import { indexDestination, indexKey, indexView, type IndexCatalog, type IndexDocument, type IndexFolder, type IndexLocation, type KnowledgeIndex } from "./index-navigation"
 
 import { createIndexGateway, type IndexGateway } from "./gateway"
-import { IndexLayout } from "./index-layout"
+import { IndexLayout, type WorkspaceNavigation } from "./index-layout"
+import { createIndexDiagramRenderer, IndexDiagramRenderer, IndexMarkdown as Markdown } from "./index-markdown"
 import { cleanMarkdown, documentTitle, MarkdownDropzone, prepareMarkdownUpload } from "./markdown-upload"
 import { DossierPanel } from "./dossier-panel"
 import "./index.css"
@@ -84,7 +84,7 @@ function IndexApp({ gateway, projectKey }: { gateway: IndexGateway; projectKey?:
     return () => abort.abort()
   }, [callIndex, projectKey])
 
-  const { indexes, index, workspace, folders, documents, activeDocument, trail } = useMemo(() => indexView(catalog, location), [catalog, location])
+  const { indexes, dossierIndexes, index, workspace, folders, documents, activeDocument, trail } = useMemo(() => indexView(catalog, location), [catalog, location])
 
   function openAction(next: Action, file?: File) {
     setUploadNotice("")
@@ -194,23 +194,31 @@ function IndexApp({ gateway, projectKey }: { gateway: IndexGateway; projectKey?:
   }
 
   const actionTitle = action === "index" ? "Create index" : action === "folder" ? "Create folder" : "Upload Markdown"
+  const workspaceNavigation: WorkspaceNavigation | undefined = catalog && workspace ? {
+    current: workspace, workspaces: catalog.workspaces, disabled: toolbarBusy,
+    onSelect: (workspaceId) => navigate({ view: "workspace", workspaceId }),
+  } : undefined
+  const openDashboard = () => navigate(workspace ? { view: "workspace", workspaceId: workspace.id } : { view: "home" })
 
   const indexRail = <aside aria-label="Epic Indexes" className="min-w-0">
       <div className="space-y-4 p-3">
         <Button type="button" className="w-full justify-start" disabled={toolbarBusy || !catalog?.workspaces.length}
           onClick={() => openAction("index")}><Plus aria-hidden /> Create index</Button>
-        <nav aria-label="Workspaces" className="space-y-2">
-          <h2 className="px-2 text-xs font-medium uppercase tracking-wide text-muted-foreground">Workspaces</h2>
+        <nav aria-label="Indexes" className="space-y-2">
+          <h2 className="px-2 text-xs font-medium uppercase tracking-wide text-muted-foreground">Indexes</h2>
           <ul className="space-y-1">
-            {catalog?.workspaces.map((item) => <li key={item.id}>
-              <Button type="button" variant={item.id === workspace?.id ? "secondary" : "ghost"}
-                className="w-full justify-start gap-2 px-2" title={item.name}
-                aria-current={item.id === workspace?.id ? "true" : undefined} disabled={toolbarBusy}
-                onClick={() => navigate({ view: "workspace", workspaceId: item.id })}>
-                <Folder className="text-muted-foreground" aria-hidden />
-                <span className="min-w-0 flex-1 truncate text-start">{item.name}</span>
-                {item.id === catalog.projectWorkspaceId ? <Check className="size-3" aria-label="Linked project workspace" />
-                  : <ChevronRight className="size-3 text-muted-foreground" aria-hidden />}
+            <li><Button type="button" variant={!index ? "secondary" : "ghost"}
+              className="w-full justify-start gap-2 px-2" aria-current={!index ? "page" : undefined}
+              disabled={toolbarBusy || !workspace} onClick={openDashboard}>
+              <LayoutDashboard className="text-muted-foreground" aria-hidden /> Dashboard
+            </Button></li>
+            {indexes.map((item) => <li key={indexKey(item)}>
+              <Button type="button" variant={index && indexKey(item) === indexKey(index) ? "secondary" : "ghost"}
+                className="w-full justify-start gap-2 px-2" title={item.title}
+                aria-current={index && indexKey(item) === indexKey(index) ? "page" : undefined} disabled={toolbarBusy}
+                onClick={() => navigate({ view: "index", key: indexKey(item) })}>
+                <BookOpen className="text-muted-foreground" aria-hidden />
+                <span className="min-w-0 flex-1 truncate text-start">{item.title}</span>
               </Button>
             </li>)}
           </ul>
@@ -219,9 +227,10 @@ function IndexApp({ gateway, projectKey }: { gateway: IndexGateway; projectKey?:
     </aside>
 
   return <>
-    {catalog && workspace && !index ? <DossierPanel key={visit} sidebar={indexRail} workspace={workspace}
-      indexes={indexes} catalog={catalog} gateway={gateway}
-      onHome={() => navigate({ view: "home" })}
+    {catalog && workspace && workspaceNavigation && location.view !== "sources" ? <DossierPanel key={visit}
+      sidebar={indexRail} workspace={workspace} workspaceNavigation={workspaceNavigation}
+      activeIndex={index} indexes={dossierIndexes} catalog={catalog} gateway={gateway}
+      onHome={openDashboard} onIndex={(item) => navigate({ view: "index", key: indexKey(item) })}
       projectError={projectError}
       projectControl={catalog.projectKey && (workspace.id === catalog.projectWorkspaceId
         ? <span className="flex items-center gap-2 text-sm text-muted-foreground" title="Linked project workspace">
@@ -232,7 +241,7 @@ function IndexApp({ gateway, projectKey }: { gateway: IndexGateway; projectKey?:
         </Button>)}
       refreshCatalog={async () => setCatalog(await callIndex<IndexCatalog>("catalog", { projectKey }))}
       onSources={(item) => navigate({ view: "sources", key: indexKey(item) })} />
-    : <IndexLayout sidebar={indexRail} onHome={() => navigate({ view: "home" })}
+    : <IndexLayout sidebar={indexRail} onHome={openDashboard} workspaceNavigation={workspaceNavigation}
       crumbs={index ? trail.map(({ title, destination }) => ({
         title, onSelect: destination ? () => navigate(indexDestination(destination, index)) : undefined, disabled: toolbarBusy,
       })) : [{ title: "Epic Indexes" }]}
@@ -360,6 +369,7 @@ function IndexView() {
     },
   })
   const gateway = useMemo(() => app && isConnected ? createIndexGateway(app) : null, [app, isConnected])
+  const renderDiagram = useMemo(() => app && isConnected ? createIndexDiagramRenderer(app) : undefined, [app, isConnected])
 
   useEffect(() => {
     if (!app || !isConnected) return
@@ -375,7 +385,9 @@ function IndexView() {
   if (error) return <p className="p-6" role="alert">Could not connect to Epic Index. {error.message}</p>
   if (!gateway) return <p className="p-6" role="status">Connecting to Epic Index…</p>
   return <ThemeProvider hostTheme={hostTheme}>
-    <IndexApp key={projectKey} gateway={gateway} projectKey={projectKey} />
+    <IndexDiagramRenderer.Provider value={renderDiagram}>
+      <IndexApp key={projectKey} gateway={gateway} projectKey={projectKey} />
+    </IndexDiagramRenderer.Provider>
   </ThemeProvider>
 }
 
