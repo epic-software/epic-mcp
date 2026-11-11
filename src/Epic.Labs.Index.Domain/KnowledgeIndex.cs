@@ -14,7 +14,7 @@ public sealed class KnowledgeIndex
     public Guid WorkspaceId { get; }
 
     /// <summary>
-    /// Addresses the index within the workspace and anchors its upload directory.
+    /// Keeps index lookup independent of its display title within the workspace.
     /// </summary>
     public string ShortKey { get; }
 
@@ -29,7 +29,7 @@ public sealed class KnowledgeIndex
     public string Description { get; }
 
     /// <summary>
-    /// Keeps folder membership flat so every document has a single directory.
+    /// Keeps folder membership flat so every document has one owning folder.
     /// </summary>
     public IReadOnlyCollection<Folder> Folders => folders.Values;
 
@@ -64,7 +64,7 @@ public sealed class KnowledgeIndex
     }
 
     /// <summary>
-    /// Adds a directory whose name cannot collide with another folder in the index.
+    /// Prevents ambiguous folder selection by reserving each name within the index.
     /// </summary>
     public Folder CreateFolder(string name)
     {

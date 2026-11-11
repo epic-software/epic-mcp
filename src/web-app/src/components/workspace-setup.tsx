@@ -102,7 +102,7 @@ export function WorkspaceSetup({ entry, gateway, displayControl, onOpenWorkspace
   function addRepository(path: string) {
     setPickerOpen(false)
     setError("")
-    if (repositories.some((repository) => repository.path.toLowerCase() === path.toLowerCase())) {
+    if (repositories.some((repository) => repository.path === path)) {
       setError("That repository folder is already selected.")
       return
     }

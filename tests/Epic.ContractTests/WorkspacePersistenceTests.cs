@@ -5,7 +5,6 @@ using Epic.Labs.Findings;
 using Epic.Domain.Reviews.PullRequest;
 using Epic.Infra.Sql;
 using Epic.Infra.Sql.Findings;
-using Microsoft.Data.Sqlite;
 using Microsoft.Extensions.DependencyInjection;
 using Xunit;
 
@@ -77,12 +76,5 @@ public sealed class WorkspacePersistenceTests
         Assert.Equal(assessmentMatchesSource ? rationale : null, revision.ClaimRationale);
         Assert.Equal(closedBlock ? likelihoodText : null, revision.Likelihood);
         Assert.Equal(runCount, revision.ReproductionRunCount);
-    }
-
-    private static async Task<object?> ScalarAsync(SqliteConnection connection, string sql)
-    {
-        await using var command = connection.CreateCommand();
-        command.CommandText = sql;
-        return await command.ExecuteScalarAsync();
     }
 }

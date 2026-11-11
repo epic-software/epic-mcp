@@ -205,7 +205,7 @@ export function App({ gateway, workspace, workspaces, onSelectWorkspace, finding
         : pageId === "repositories" ? <RepositoryReviews gateway={gateway} />
         : pullRequestRoute ? <PullRequestDetailPage key={pageId} gateway={gateway} repositoryId={pullRequestRoute.repositoryId} identity={pullRequestRoute.identity} />
         : isReviewPage && !findingsAvailable ? <p role="status" className="p-6">Enable the Findings module to view Findings and review Flags.</p>
-        : isReviewPage ? <ReviewPage route={reviewRoute} detail={detail} collection={reviewCollection} model={review.model} loading={review.loading} loadError={review.loadError} filters={reviewFilters} setFilters={setReviewFilters} onDecideFlag={review.decideFlag} />
+        : isReviewPage ? <ReviewPage route={reviewRoute} detail={detail} collection={reviewCollection} model={review.model} loading={review.loading} loadError={review.loadError} filters={reviewFilters} setFilters={setReviewFilters} onDecideFlag={review.decideFlag} openLink={gateway.openExternalLink} />
         : viewModel.primaryNavigation.some((item) => item.id === pageId) ? <div className="mx-auto flex w-full max-w-[1600px] flex-1 flex-col gap-6 px-4 py-8 sm:px-8"><h1 className="text-2xl font-semibold tracking-tight">{page.title}</h1><div className="flex min-h-56 flex-col items-center justify-center gap-2 rounded-xl border border-dashed bg-card px-6 text-center"><h2 className="text-sm font-medium">No {page.title.toLowerCase()} content yet</h2><p className="text-sm text-muted-foreground">This page is ready for content.</p></div></div>
         : null}
     </AppShell>

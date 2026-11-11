@@ -1,14 +1,17 @@
-import { createContext, useContext, useEffect, useRef, type ComponentProps } from "react"
+import { createContext, useContext, useEffect, useRef, useState, type ComponentProps, type MouseEvent } from "react"
 import { Markdown } from "@epic/web-ui/components/markdown"
+import { ExternalLinkFallback } from "@epic/web-ui/components/external-link-fallback"
 import { useTheme } from "@epic/web-ui/components/theme-provider"
 import { createDiagramRendererLoader } from "@epic/web-ui/diagram-renderer"
 import type { Theme } from "@epic/web-ui/theme"
 import type { App } from "@modelcontextprotocol/ext-apps"
+import { externalMarkdownUrl } from "./markdown-links"
 
 const diagramRendererUri = "epic://index/mermaid.js"
 type RenderDiagram = ReturnType<typeof createIndexDiagramRenderer>
 
 export const IndexDiagramRenderer = createContext<RenderDiagram | undefined>(undefined)
+export const IndexLinkOpener = createContext<((url: string) => Promise<void>) | undefined>(undefined)
 
 let nextDiagramId = 0
 
@@ -96,7 +99,33 @@ async function showDiagram(code: HTMLElement, render: RenderDiagram, theme: Them
 export function IndexMarkdown(props: ComponentProps<typeof Markdown>) {
   const container = useRef<HTMLDivElement>(null)
   const render = useContext(IndexDiagramRenderer)
+  const openLink = useContext(IndexLinkOpener)
+  const [blockedUrl, setBlockedUrl] = useState<string>()
+  const [linkError, setLinkError] = useState<string>()
   const { theme } = useTheme()
+
+  useEffect(() => {
+    setBlockedUrl(undefined)
+    setLinkError(undefined)
+  }, [props.markdown])
+
+  async function followLink(event: MouseEvent<HTMLDivElement>) {
+    if (event.defaultPrevented || event.button > 1 || !(event.target instanceof Element)) return
+    const anchor = event.target.closest("a[href]")
+    const href = anchor?.getAttribute("href")?.trim()
+    if (!href || href.startsWith("#")) return
+    event.preventDefault()
+    setBlockedUrl(undefined)
+    setLinkError(undefined)
+    let url: string | null
+    try { url = externalMarkdownUrl(href) }
+    catch { setLinkError("Only HTTP and HTTPS links can be opened."); return }
+    if (!url) return
+    try {
+      if (!openLink) throw new Error("Host link opening is unavailable.")
+      await openLink(url)
+    } catch { setBlockedUrl(url) }
+  }
 
   useEffect(() => {
     if (!render) return
@@ -106,5 +135,9 @@ export function IndexMarkdown(props: ComponentProps<typeof Markdown>) {
     return () => abort.abort()
   }, [render, theme, props.markdown])
 
-  return <div className="min-w-0" ref={container}><Markdown {...props} /></div>
+  return <div className="min-w-0 space-y-2">
+    <div ref={container} onClick={followLink} onAuxClick={followLink}><Markdown {...props} /></div>
+    {linkError && <p role="alert" className="text-xs text-destructive">{linkError}</p>}
+    {blockedUrl && <ExternalLinkFallback url={blockedUrl} />}
+  </div>
 }

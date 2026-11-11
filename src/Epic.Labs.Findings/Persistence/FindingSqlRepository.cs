@@ -197,7 +197,7 @@ internal sealed partial class FindingSqlRepository(IDbContextFactory<EpicDbConte
 
     private static RevisionDetail Detail(ConcernContentRevision revision) => new(revision.Reference.Scope.RepositoryKey.Value,
         revision.Reference.RevisionId.Value, revision.SchemaVersion, revision.Digest, revision.Content.Title,
-        revision.Content.ShortDescription, revision.Content.Severity.DisplayValue, EvidencePayloadV1.FromContent(revision.Content),
+        revision.Content.ShortDescription, revision.Content.Severity.DisplayValue, EvidencePayload.FromContent(revision.Content),
         revision.GetReportBytes(), revision.BlockMetadata);
 
     private static Finding Summary(DomainFinding finding, string? key, ConcernContentRevision revision) =>

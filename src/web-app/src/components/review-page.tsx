@@ -42,6 +42,7 @@ export function ReviewPage({
   filters,
   setFilters,
   onDecideFlag,
+  openLink,
 }: {
   route: ReturnType<typeof parseReviewRoute>
   detail: FindingDetailViewModel | null
@@ -52,6 +53,7 @@ export function ReviewPage({
   filters: ReviewFilters
   setFilters: Dispatch<SetStateAction<ReviewFilters>>
   onDecideFlag: (id: string, accept: boolean) => Promise<void>
+  openLink: (url: string) => Promise<void>
 }) {
   return (
     <>
@@ -66,7 +68,7 @@ export function ReviewPage({
         />
       </div>
       {detail ? (
-        <FindingDetailPage key={detail.finding.id} detail={detail} />
+        <FindingDetailPage key={detail.finding.id} detail={detail} openLink={openLink} />
       ) : (
         route?.findingId && loading ? <p role="status" className="p-6">Loading Findings...</p> : (!route || route.findingId) && (
           <div className="space-y-4 p-6">

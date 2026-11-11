@@ -42,7 +42,7 @@ public sealed partial class MarkdownWriter : IMarkdownWriter
     {
         ArgumentNullException.ThrowIfNull(testCase);
         var text = new StringBuilder();
-        AppendHeader(text, 1, "Test Case", testCase.Id, testCase.Title, testCase.State, testCase.AssignedTo, testCase.Fields);
+        AppendHeader(text, 1, testCase);
         AppendSteps(text, 2, testCase.Steps);
         return WriteAsync(text.ToString(), directory, $"test-case-{testCase.Id}", cancellationToken);
     }
@@ -59,7 +59,7 @@ public sealed partial class MarkdownWriter : IMarkdownWriter
     private static void AppendWorkItem(StringBuilder text, WorkItemInfo item, int level, IReadOnlyDictionary<int, TestCaseInfo>? testCases = null)
     {
         var testCase = testCases?.GetValueOrDefault(item.Id);
-        AppendHeader(text, level, item.Type, item.Id, item.Title, item.State, item.AssignedTo, testCase?.Fields ?? item.Fields);
+        AppendHeader(text, level, item, testCase?.Fields ?? item.Fields);
         if (testCase is not null)
             AppendSteps(text, level + 1, testCase.Steps);
         AppendAttachments(text, level + 1, item.Attachments);
@@ -68,10 +68,20 @@ public sealed partial class MarkdownWriter : IMarkdownWriter
         AppendLinked(text, level + 1, "Related", item.Related, testCases);
     }
 
-    private static void AppendHeader(StringBuilder text, int level, string type, int id, string title, string state, string? assignedTo,
-        IReadOnlyDictionary<string, string> fields)
+    private static void AppendHeader(StringBuilder text, int level, WorkItemInfo item, IReadOnlyDictionary<string, string> fields)
     {
-        AppendHeading(text, level, $"{type} {id}: {title}");
+        AppendHeading(text, level, $"{item.Type} {item.Id}: {item.Title}");
+        AppendFields(text, level, item.State, item.AssignedTo, fields);
+    }
+
+    private static void AppendHeader(StringBuilder text, int level, TestCaseInfo item)
+    {
+        AppendHeading(text, level, $"Test Case {item.Id}: {item.Title}");
+        AppendFields(text, level, item.State, item.AssignedTo, item.Fields);
+    }
+
+    private static void AppendFields(StringBuilder text, int level, string state, string? assignedTo, IReadOnlyDictionary<string, string> fields)
+    {
         var rows = new List<(string Label, string Value)> { ("State", state) };
         if (assignedTo is not null)
             rows.Add(("Assigned to", assignedTo));

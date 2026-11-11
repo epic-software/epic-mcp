@@ -3,7 +3,7 @@ using System.Security.Cryptography;
 namespace Epic.Labs.Index.Domain;
 
 /// <summary>
-/// Keeps document filenames short and independent of the source name.
+/// Keeps document identity independent of uploaded filenames and display metadata.
 /// </summary>
 public sealed record DocumentId
 {
@@ -16,12 +16,7 @@ public sealed record DocumentId
     public string Value { get; }
 
     /// <summary>
-    /// Gives storage the same fixed-length filename for every document.
-    /// </summary>
-    public string StoredFileName => Value + ".md";
-
-    /// <summary>
-    /// Admits only canonical identifiers so case variants cannot name the same file.
+    /// Admits only canonical identifiers so case variants cannot name the same document.
     /// </summary>
     public DocumentId(string value)
     {

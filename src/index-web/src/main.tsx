@@ -19,7 +19,7 @@ import { indexDestination, indexKey, indexView, type IndexCatalog, type IndexDoc
 
 import { createIndexGateway, type IndexGateway } from "./gateway"
 import { IndexLayout, type WorkspaceNavigation } from "./index-layout"
-import { createIndexDiagramRenderer, IndexDiagramRenderer, IndexMarkdown as Markdown } from "./index-markdown"
+import { createIndexDiagramRenderer, IndexDiagramRenderer, IndexLinkOpener, IndexMarkdown as Markdown } from "./index-markdown"
 import { cleanMarkdown, documentTitle, MarkdownDropzone, prepareMarkdownUpload } from "./markdown-upload"
 import { DossierPanel } from "./dossier-panel"
 import "./index.css"
@@ -386,7 +386,9 @@ function IndexView() {
   if (!gateway) return <p className="p-6" role="status">Connecting to Epic Index…</p>
   return <ThemeProvider hostTheme={hostTheme}>
     <IndexDiagramRenderer.Provider value={renderDiagram}>
+      <IndexLinkOpener.Provider value={gateway.openExternalLink}>
       <IndexApp key={projectKey} gateway={gateway} projectKey={projectKey} />
+      </IndexLinkOpener.Provider>
     </IndexDiagramRenderer.Provider>
   </ThemeProvider>
 }

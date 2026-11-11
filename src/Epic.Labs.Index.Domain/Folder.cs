@@ -8,12 +8,12 @@ public sealed class Folder
     private readonly Dictionary<string, MarkdownDocument> documents = new(StringComparer.OrdinalIgnoreCase);
 
     /// <summary>
-    /// Addresses a folder independently of its storage name.
+    /// Keeps folder identity independent of its display name.
     /// </summary>
     public Guid Id { get; } = Guid.NewGuid();
 
     /// <summary>
-    /// Supplies a stable label and directory segment for the folder.
+    /// Gives documents a readable grouping in the index catalog.
     /// </summary>
     public string Name { get; }
 
@@ -23,7 +23,7 @@ public sealed class Folder
     public IReadOnlyCollection<MarkdownDocument> Documents => documents.Values;
 
     /// <summary>
-    /// Reserves a safe name for one directory level.
+    /// Keeps folder labels subject to the same naming rules as uploads.
     /// </summary>
     internal Folder(string name)
     {

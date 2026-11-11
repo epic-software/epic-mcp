@@ -48,24 +48,21 @@ test("repository filters combine with search and preserve external and local pul
   assert.deepEqual(filterRepositoryReviews(repositories, "docs", "pull-requests"), [])
 })
 
-test("only active requests appear in repository matches, pull request searches and the active filter", () => {
+test("provider display statuses do not hide active catalog requests from cards, search or filters", () => {
   const [pricing, web] = repositories
   const activeDraft = web.pullRequests[0]
-  const closedRequests = [
-    { ...pricing.pullRequests[1], status: "Completed" },
-    { ...pricing.pullRequests[0], number: 8, title: "Old fix", status: "Abandoned" },
+  const requests = [
+    { ...pricing.pullRequests[1], status: "open" },
+    { ...pricing.pullRequests[0], status: "active" },
     { ...activeDraft, status: null },
   ]
-  const catalog = [
-    { ...pricing, pullRequests: closedRequests },
-    { ...web, pullRequests: [activeDraft, ...closedRequests.slice(0, 2)] },
-  ]
+  const catalog = [{ ...pricing, pullRequests: requests }]
 
-  assert.deepEqual(filterRepositoryReviews(catalog, "", "all"), [{ ...pricing, pullRequests: [] }, web])
-  assert.deepEqual(filterRepositoryReviews(catalog, "pricing", "all"), [{ ...pricing, pullRequests: [] }])
-  assert.deepEqual(filterRepositoryReviews(catalog, "", "pull-requests"), [web])
-  for (const query of ["dependencies", "#7", "old fix", "#8"])
-    assert.deepEqual(filterRepositoryReviews(catalog, query, "all"), [])
+  assert.deepEqual(filterRepositoryReviews(catalog, "", "all"), catalog)
+  assert.deepEqual(filterRepositoryReviews(catalog, "pricing", "all"), catalog)
+  assert.deepEqual(filterRepositoryReviews(catalog, "", "pull-requests"), catalog)
+  for (const [query, request] of [["dependencies", requests[0]], ["#42", requests[1]], ["reviews/abc", requests[2]]] as const)
+    assert.deepEqual(filterRepositoryReviews(catalog, query, "pull-requests")[0].pullRequests, [request])
 })
 
 test("missing metadata never becomes a search result and unmatched or empty catalogs stay empty", () => {

@@ -50,7 +50,7 @@ The signing job derives its targets from the Windows package. It signs the host,
 
 ## Prerequisites
 
-- The exact .NET SDK version in `global.json` (currently a .NET 11 release candidate).
+- The .NET 11 SDK version pinned in `global.json`. Source builds target .NET 11 and C# 15.
 - PowerShell and Node.js 24 or later.
 
 ## Build and test

@@ -9,7 +9,7 @@ namespace Epic.Labs.Findings;
 /// <summary>
 /// Pins the wire and storage shape of optional authored evidence independently of the domain types.
 /// </summary>
-public sealed record EvidencePayloadV1(
+public sealed record EvidencePayload(
     [property: Description("Reporter attribution when supplied by the source.")] ReporterPayload? Reporter = null,
     [property: Description("Exact relevant code with repository key, commit, file and line range. Give excerpts IDs to reference them from the chain of events.")] CodeExcerptPayload[]? CodeExcerpts = null,
     [property: Description("Explain what the evidence supports, what is inferred and what remains uncertain.")] string? ClaimAssessment = null,
@@ -25,8 +25,8 @@ public sealed record EvidencePayloadV1(
         ReproductionReport?.ToDomain(), Map(Citations, x => new Citation(x.Reference, x.Description,
             Map(x.Captures, c => new DocumentCapture(c.Passage, c.SuppliedBy)))));
 
-    /// <summary>Projects retained evidence into its versioned payload.</summary>
-    public static EvidencePayloadV1 FromContent(ConcernContent content) => new(
+    /// <summary>Projects retained evidence independently of the domain types.</summary>
+    public static EvidencePayload FromContent(ConcernContent content) => new(
         content.Reporter is { } reporter ? new(reporter.DisplayName, reporter.Initials, reporter.ExternalSubject) : null, content.CodeExcerpts?.Select(x => new CodeExcerptPayload(CodeLocationPayload.FromDomain(x.CodeReference), x.Text, x.Id)).ToArray(),
         content.ClaimAssessment?.Text, content.ChainOfEvents?.Steps.Select(x => new ChainOfEventsStepPayload(x.Description, x.CodeExcerptId)).ToArray(), ReproductionPayload.FromDomain(content.ReproductionReport),
         content.Citations?.Select(x => new CitationPayload(x.Reference, x.Description,
@@ -77,8 +77,8 @@ public sealed record ReproductionPayload(
     [property: Description("Include verification observations with their source revision and provenance when available.")] ObservationPayload[]? Verification = null)
 {
     internal ReproductionReport ToDomain() => new(Plan,
-        EvidencePayloadV1.Map(ExecutionRuns, x => new ExecutionRun(x.ToOutcome(), x.SuppliedBy, x.Output)),
-        EvidencePayloadV1.Map(Verification, x => x.ToDomain()));
+        EvidencePayload.Map(ExecutionRuns, x => new ExecutionRun(x.ToOutcome(), x.SuppliedBy, x.Output)),
+        EvidencePayload.Map(Verification, x => x.ToDomain()));
 
     internal static ReproductionPayload? FromDomain(ReproductionReport? value) => value is null ? null : new(
         value.Plan, value.ExecutionRuns?.Select(x => new ExecutionPayload(x.Outcome.ToString(), x.SuppliedBy, x.Output)).ToArray(),

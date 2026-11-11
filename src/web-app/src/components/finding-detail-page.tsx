@@ -8,6 +8,7 @@ import {
 } from "lucide-react"
 
 import { Badge } from "@/components/ui/badge"
+import { ProviderLink } from "@/components/provider-link"
 import { Button } from "@/components/ui/button"
 import { Card } from "@/components/ui/card"
 import { Tabs, TabsContent, TabsList, TabsTrigger, reviewTabClass, reviewTabListClass } from "@/components/ui/tabs"
@@ -165,7 +166,7 @@ export function ConcernSummary({
   )
 }
 
-export function FindingDetailPage({ detail }: { detail: FindingDetailViewModel }) {
+export function FindingDetailPage({ detail, openLink }: { detail: FindingDetailViewModel; openLink: (url: string) => Promise<void> }) {
   const [tab, setTab] = useState("overview")
   const { finding, content, remark } = detail
   const primaryCode = primaryCodeExcerpt(content)
@@ -186,16 +187,10 @@ export function FindingDetailPage({ detail }: { detail: FindingDetailViewModel }
               Open reviewed code
             </Button>
             {finding.owner.pullRequestUrl ? (
-              <Button asChild size="sm" variant="outline">
-                <a
-                  href={finding.owner.pullRequestUrl}
-                  target="_blank"
-                  rel="noreferrer"
-                >
-                  <GitPullRequest />
-                  Open pull request
-                </a>
-              </Button>
+              <ProviderLink url={finding.owner.pullRequestUrl} openLink={openLink}>
+                <GitPullRequest />
+                Open pull request
+              </ProviderLink>
             ) : (
               <Button
                 size="sm"

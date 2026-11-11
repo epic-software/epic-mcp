@@ -29,7 +29,7 @@ public sealed record NoteDetail(string Id, string Body, DateTimeOffset CreatedAt
 /// Returns the scoped artifact identity with the authored evidence and exact report bytes.
 /// </summary>
 public sealed record RevisionDetail(string RepositoryKey, string RevisionId, int EvidenceSchemaVersion, string Digest,
-    string Title, string ShortDescription, string Severity, EvidencePayloadV1 OptionalEvidence, byte[] ReportBytes, string? BlockMetadata);
+    string Title, string ShortDescription, string Severity, EvidencePayload OptionalEvidence, byte[] ReportBytes, string? BlockMetadata);
 
 /// <summary>
 /// Requires explicit attribution, scope and artifact identity at the registration boundary.
@@ -37,7 +37,7 @@ public sealed record RevisionDetail(string RepositoryKey, string RevisionId, int
 public sealed record RegisterFinding(string OperationKey, string Title, string ShortDescription, string OwnerReference,
     string RepositoryKey, string RevisionId, int EvidenceSchemaVersion,
     [property: Description("Choose Critical, High, Medium or Low.")] string Severity, string ReportBase64,
-    Guid RepositoryId, EvidencePayloadV1? OptionalEvidence = null, string? BlockMetadata = null, PullRequestPayload? PullRequest = null)
+    Guid RepositoryId, EvidencePayload? OptionalEvidence = null, string? BlockMetadata = null, PullRequestPayload? PullRequest = null)
 {
     /// <summary>Admits the transport fields as validated registration facts.</summary>
     public FindingRegistration Validate()

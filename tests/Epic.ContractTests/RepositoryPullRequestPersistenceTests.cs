@@ -116,7 +116,7 @@ public sealed class RepositoryPullRequestPersistenceTests
         var (workspaceId, id) = await RegisterAsync(database);
         var original = Source.Pull(42);
         var originalId = Guid.NewGuid().ToString("D");
-        await db.Database.ExecuteSqlInterpolatedAsync($"""
+        await db.Database.ExecuteSqlAsync($"""
             INSERT INTO PullRequests (PullRequestId, RepositoryId, ProviderPrKey, Provider, ProviderOrganization, NativeRepositoryId, Number, ObservedAtUtc)
             VALUES ({originalId}, {id}, {original.Reference}, {original.TargetRepository.Provider}, {original.TargetRepository.Organization},
                 {original.TargetRepository.NativeRepositoryId}, {original.Number!.Value}, {original.ObservedAtUtc});

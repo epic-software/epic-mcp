@@ -39,7 +39,7 @@
     }
 
     .empty-epicness-glow {
-        animation-duration: 12s !important;
+        animation: none !important;
     }
 }
 

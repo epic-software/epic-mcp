@@ -29,7 +29,7 @@ public sealed class KnowledgeIndexTests
     }
 
     [Fact]
-    public void Document_UsesShortStoredNameAndRetainsOriginalMetadata()
+    public void Document_UsesCanonicalIdentityAndRetainsOriginalMetadata()
     {
         var index = CreateIndex();
         var folder = index.CreateFolder("Reports");
@@ -39,7 +39,7 @@ public sealed class KnowledgeIndexTests
 
         Assert.Same(document, Assert.Single(folder.Documents));
         Assert.Equal(id, document.Id);
-        Assert.Equal("7k3m9q2d.md", document.Id.StoredFileName);
+        Assert.Equal("7k3m9q2d", document.Id.Value);
         Assert.Equal("A long research report.MD", document.OriginalFileName);
         Assert.Equal("A long research report", document.Title);
         Assert.Empty(document.Description);

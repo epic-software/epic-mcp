@@ -95,7 +95,7 @@ internal sealed class WorkspaceReviewCatalog(IDbContextFactory<EpicDbContext> fa
 
     private static WorkspaceFindingRevision Revision(ConcernContentRevision revision)
     {
-        var evidence = EvidencePayloadV1.FromContent(revision.Content);
+        var evidence = EvidencePayload.FromContent(revision.Content);
         var presentation = ReadPresentation(revision.BlockMetadata, revision.GetReportBytes(), evidence.ClaimAssessment);
         return new(revision.Reference.RevisionId.Value, revision.Content.Title, revision.Content.ShortDescription, revision.Content.Severity.DisplayValue,
             evidence.ChainOfEvents?.Select(step => new WorkspaceChainStep(step.Description, step.CodeExcerptId)).ToArray(),

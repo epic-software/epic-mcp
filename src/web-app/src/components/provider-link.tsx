@@ -2,7 +2,7 @@ import { useState, type ComponentProps, type ReactNode } from "react"
 import { ExternalLink } from "lucide-react"
 
 import { Button } from "@/components/ui/button"
-import { Input } from "@/components/ui/input"
+import { ExternalLinkFallback } from "@epic/web-ui/components/external-link-fallback"
 
 export function ProviderLink({ url, openLink, children, variant = "outline" }: {
   url: string
@@ -17,13 +17,8 @@ export function ProviderLink({ url, openLink, children, variant = "outline" }: {
       setBlocked(false)
       try { await openLink(url) } catch { setBlocked(true) }
     }}>{children}<ExternalLink aria-hidden="true" /></Button>
-    {blocked && <ProviderLinkFallback url={url} />}
+    {blocked && <ExternalLinkFallback url={url} />}
   </div>
 }
 
-export function ProviderLinkFallback({ url }: { url: string }) {
-  return <>
-    <p role="alert" className="text-xs text-destructive">The host could not open this link. Copy the URL to open it in your browser.</p>
-    <Input aria-label="Provider URL" readOnly value={url} onFocus={event => event.currentTarget.select()} className="h-8 font-mono text-xs" />
-  </>
-}
+export { ExternalLinkFallback as ProviderLinkFallback }

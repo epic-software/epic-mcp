@@ -266,6 +266,34 @@ public sealed class AdoWorkItemTests
         Assert.False(Directory.Exists(report.Path));
     }
 
+    [Theory]
+    [InlineData("work-item")]
+    [InlineData("test-case")]
+    [InlineData("related")]
+    public async Task Write_HeaderAndFieldOutputIsIdenticalAcrossEntryPoints(string entryPoint)
+    {
+        using var report = new ReportDirectory();
+        var fields = new Dictionary<string, string>
+        {
+            ["System.Title"] = "Excluded duplicate title",
+            ["System.State"] = "Excluded duplicate state",
+            ["Custom.Note"] = "A | B",
+            ["System.Description"] = "<p>First</p><p>Second</p>"
+        };
+        var item = new WorkItemInfo(5, "Test Case", "Title", "Active", "Reviewer", fields, [], [], [], []);
+        var testCase = new TestCaseInfo(5, "Title", "Active", "Reviewer", fields, []);
+        IMarkdownWriter writer = new MarkdownWriter();
+        var path = entryPoint switch
+        {
+            "work-item" => await writer.WriteAsync(item, report.Path, CancellationToken.None),
+            "test-case" => await writer.WriteAsync(testCase, report.Path, CancellationToken.None),
+            _ => await writer.WriteAsync(new RelatedWorkItems(item with { Fields = new Dictionary<string, string>() }, [testCase]), report.Path, CancellationToken.None)
+        };
+
+        Assert.Equal("# Test Case 5: Title\r\n\r\n| | |\r\n| - | - |\r\n| State | Active |\r\n| Assigned to | Reviewer |\r\n| Note | A \\| B |\r\n\r\n## Description\r\n\r\nFirst\r\nSecond\r\n\r\n",
+            await File.ReadAllTextAsync(path));
+    }
+
     private static IRelatedWorkItemRetriever Retriever(WorkItemClient client)
     {
         var workItems = new WorkItemRetriever(client);

@@ -1,7 +1,7 @@
 namespace Epic.Labs.Index.Domain;
 
 /// <summary>
-/// Keeps names usable as individual Windows path segments.
+/// Keeps catalog names subject to one Windows-safe naming policy.
 /// </summary>
 internal static class UploadName
 {
@@ -12,7 +12,7 @@ internal static class UploadName
     };
 
     /// <summary>
-    /// Rejects ambiguous names before they can be used as filesystem segments.
+    /// Keeps index keys, folder labels and upload filenames consistent across clients.
     /// </summary>
     internal static void Validate(string value, string parameterName)
     {

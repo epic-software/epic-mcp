@@ -39,7 +39,7 @@ internal sealed record RegisterFlag(
     string Title,
     [property: Description("State the concern and its concrete consequence.")] string ShortDescription,
     [property: Description("Identify who raised the Flag.")] string RaisedBy,
-    [property: Description("Supply all available fields. Include the chain of events and reproduction plan whenever the evidence supports them.")] EvidencePayloadV1 Evidence,
+    [property: Description("Supply all available fields. Include the chain of events and reproduction plan whenever the evidence supports them.")] EvidencePayload Evidence,
     [property: Description("Choose Critical, High, Medium or Low. Use Medium when impact is uncertain.")] SeverityLevel Severity = SeverityLevel.Medium,
     [property: Description("Include the full review report if available.")] string? ReportMarkdown = null)
 {

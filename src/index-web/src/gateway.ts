@@ -19,7 +19,7 @@ const names = {
   summaryStatus: "index_document_summary_status",
 }
 
-export function createIndexGateway(app: Pick<App, "callServerTool" | "getHostCapabilities" | "sendMessage">) {
+export function createIndexGateway(app: Pick<App, "callServerTool" | "getHostCapabilities" | "sendMessage" | "openLink">) {
   const canMessage = Boolean(app.getHostCapabilities()?.message?.text)
 
   async function call<T>(operation: keyof typeof names, args: Record<string, unknown> = {}, signal?: AbortSignal): Promise<T> {
@@ -53,7 +53,12 @@ export function createIndexGateway(app: Pick<App, "callServerTool" | "getHostCap
     return { requestId, delivery }
   }
 
-  return { call, requestSummary, canMessage }
+  async function openExternalLink(url: string) {
+    const result = await app.openLink({ url })
+    if (result.isError) throw new Error("The host could not open this link.")
+  }
+
+  return { call, requestSummary, canMessage, openExternalLink }
 }
 
 export type IndexGateway = ReturnType<typeof createIndexGateway>

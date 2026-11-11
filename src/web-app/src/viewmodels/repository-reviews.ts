@@ -11,8 +11,7 @@ export function filterRepositoryReviews(
   return repositories.flatMap(repository => {
     const repositoryMatches = [repository.repositoryName, repository.shortName, repository.workspaceName, repository.checkoutPath]
       .some(value => value?.toLowerCase().includes(search))
-    const activePullRequests = repository.pullRequests.filter(pull => pull.status === "Active")
-    const pullRequests = repositoryMatches ? activePullRequests : activePullRequests.filter(pull =>
+    const pullRequests = repositoryMatches ? repository.pullRequests : repository.pullRequests.filter(pull =>
       [pull.title, pull.number === null ? null : `#${pull.number}`, pull.externalReference]
         .some(value => value?.toLowerCase().includes(search)))
     if (!repositoryMatches && pullRequests.length === 0) return []
