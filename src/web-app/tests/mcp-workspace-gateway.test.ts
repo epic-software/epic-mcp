@@ -96,11 +96,12 @@ test("repository browsing stays read-only and review and detail calls preserve t
         assert.equal(options?.signal, controller.signal)
         return { content: [], structuredContent: { repositoryId: "repo", repositoryName: "Repository", details: { summary, commentCount: 4 } } }
       }
+      assert.equal(options?.signal, controller.signal)
       return { content: [], structuredContent: summary }
     },
   }, "workspace-a")
   assert.deepEqual(await gateway.readReviewCatalog(controller.signal), repositories)
-  assert.deepEqual(await gateway.reviewPullRequest("repo", identity), summary)
+  assert.deepEqual(await gateway.reviewPullRequest("repo", identity, controller.signal), summary)
   const detail = await gateway.readPullRequestDetail("repo", identity, controller.signal)
   assert.equal(detail.repositoryId, "repo")
   assert.equal(detail.details.commentCount, 4)

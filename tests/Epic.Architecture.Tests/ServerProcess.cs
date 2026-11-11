@@ -76,25 +76,7 @@ internal sealed class ServerProcess : IAsyncDisposable
         }
     }
 
-    internal static async Task PrepareDatabaseAsync(string path)
-    {
-        var start = new ProcessStartInfo(Dotnet)
-        {
-            RedirectStandardError = true,
-            RedirectStandardOutput = true,
-            UseShellExecute = false
-        };
-        start.ArgumentList.Add(Path.Combine(PublishRoot, "tools", "findings-db", "Epic.Findings.Db.dll"));
-        start.ArgumentList.Add(path);
-        using var process = Process.Start(start)!;
-        var error = process.StandardError.ReadToEndAsync();
-        var output = process.StandardOutput.ReadToEndAsync();
-        using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(30));
-        try { await process.WaitForExitAsync(timeout.Token); }
-        catch (OperationCanceledException) { process.Kill(entireProcessTree: true); throw; }
-        if (process.ExitCode != 0)
-            throw new InvalidOperationException((await error) + (await output));
-    }
+    internal static Task PrepareDatabaseAsync(string path) => Epic.Infra.Sql.EpicDatabaseMigrator.ApplyAsync(path).AsTask();
 
     public async Task<JsonElement> ProbeAsync() => (await Http.GetFromJsonAsync<JsonElement>("/_test/probe"));
     public async Task<HttpResponseMessage> ActionAsync(string action, object input) =>
@@ -129,12 +111,13 @@ internal sealed class ServerProcess : IAsyncDisposable
     }
     public async ValueTask DisposeAsync() { await StopAsync(); Http.Dispose(); }
 
-    public static string CopyModules()
+    public static string CopyModules(string? sourceRoot = null)
     {
+        sourceRoot ??= Path.Combine(PublishRoot, "modules");
         var root = Path.Combine(Repository, "artifacts", "tests", Guid.NewGuid().ToString("N"), "modules");
-        foreach (var source in Directory.EnumerateFiles(Path.Combine(PublishRoot, "modules"), "*", SearchOption.AllDirectories))
+        foreach (var source in Directory.EnumerateFiles(sourceRoot, "*", SearchOption.AllDirectories))
         {
-            var target = Path.Combine(root, Path.GetRelativePath(Path.Combine(PublishRoot, "modules"), source));
+            var target = Path.Combine(root, Path.GetRelativePath(sourceRoot, source));
             Directory.CreateDirectory(Path.GetDirectoryName(target)!);
             File.Copy(source, target);
         }

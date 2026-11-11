@@ -3,7 +3,6 @@ using System.Text;
 using System.Threading.Channels;
 using System.Text.Json;
 using System.Text.Json.Nodes;
-using Epic.Analysis;
 using Epic.Mcp;
 using Epic.PromptAssistance;
 using Microsoft.Extensions.DependencyInjection;
@@ -39,17 +38,17 @@ public sealed class McpWireTests
     }
 
     [Fact, Trait("Requirement", "mcp-wire")]
-    public async Task ListToolsAsync_AnalysisRegistration_ExposesIndependentWireInventory()
+    public async Task ListToolsAsync_PromptRegistration_ExposesIndependentWireInventory()
     {
-        await using var fixture = await WireFixture.StartAsync(new AnalysisModule());
+        await using var fixture = await WireFixture.StartAsync(new PromptAssistanceModule());
 
         var tools = await fixture.Client.ListToolsAsync();
 
-        Assert.Equal(new[] { "analysis_analyze_code", "analysis_get_result" }, tools.Select(tool => tool.Name).Order(StringComparer.Ordinal));
-        using var input = JsonDocument.Parse(tools.Single(tool => tool.Name == "analysis_analyze_code").JsonSchema.ToString());
+        Assert.Equal(new[] { "prompt_efficiency_metrics", "prompt_evaluate", "prompt_select_instruction" }, tools.Select(tool => tool.Name).Order(StringComparer.Ordinal));
+        using var input = JsonDocument.Parse(tools.Single(tool => tool.Name == "prompt_evaluate").JsonSchema.ToString());
         Assert.Equal("object", input.RootElement.GetProperty("type").GetString());
         Assert.Contains("request", input.RootElement.GetProperty("required").EnumerateArray().Select(value => value.GetString()));
-        Assert.Equal("string", input.RootElement.GetProperty("properties").GetProperty("request").GetProperty("properties").GetProperty("code").GetProperty("type").GetString());
+        Assert.Equal("string", input.RootElement.GetProperty("properties").GetProperty("request").GetProperty("properties").GetProperty("prompt").GetProperty("type").GetString());
     }
 
 
@@ -57,13 +56,12 @@ public sealed class McpWireTests
     /// Validates disabled-call success fixtures against selected production registrations.
     /// </summary>
     [Theory, Trait("Requirement", "mcp-wire")]
-    [InlineData("analysis", "analysis_analyze_code")] [InlineData("findings", "findings_register")]
+    [InlineData("findings", "findings_register")]
     [InlineData("prompt-assistance", "prompt_select_instruction")] [InlineData("prompt-assistance", "prompt_evaluate")]
     public async Task CallToolAsync_SuccessFixture_SatisfiesProductionContract(string id, string tool)
     {
         IMcpModule module = id switch
         {
-            "analysis" => new AnalysisModule(),
             "findings" => new Epic.Labs.Findings.FindingsModule(),
             "prompt-assistance" => new PromptAssistanceModule(),
             _ => throw new ArgumentOutOfRangeException(nameof(id))
@@ -79,22 +77,16 @@ public sealed class McpWireTests
 
 
     [Theory, Trait("Requirement", "mcp-wire")]
-    [InlineData("analysis_get_result")] [InlineData("findings_get")]
+    [InlineData("findings_get")]
     [InlineData("findings_query")] [InlineData("prompt_efficiency_metrics")]
     public async Task CallToolAsync_ReadPrimitive_ProjectsArrangedApplicationState(string tool)
     {
-        IMcpModule module = tool.StartsWith("analysis", StringComparison.Ordinal) ? new AnalysisModule() :
-            tool.StartsWith("findings", StringComparison.Ordinal) ? new Epic.Labs.Findings.FindingsModule() : new PromptAssistanceModule();
+        IMcpModule module = tool.StartsWith("findings", StringComparison.Ordinal) ? new Epic.Labs.Findings.FindingsModule() : new PromptAssistanceModule();
         await using var fixture = await WireFixture.StartAsync(module);
         var arguments = new Dictionary<string, object?>();
         string expected;
         switch (tool)
         {
-            case "analysis_get_result":
-                var analysis = await fixture.Services.GetRequiredService<AnalysisService>().AnalyzeAsync(new("class Subject17 {}"), CancellationToken.None);
-                arguments["id"] = analysis.Id;
-                expected = "{\"id\":\"" + analysis.Id + "\",\"issues\":[]}";
-                break;
             case "findings_get":
             case "findings_query":
                 var finding = await fixture.Services.GetRequiredService<Epic.Labs.Findings.FindingService>()
@@ -132,14 +124,13 @@ public sealed class McpWireTests
     }
 
     [Theory, Trait("Requirement", "mcp-wire")]
-    [InlineData("analysis", "analysis://results/recent", "[]")]
     [InlineData("findings", "findings://recent", "[]")]
     [InlineData("prompt-assistance", "prompt://metrics", "{\"evaluations\":0,\"characters\":0,\"averageScore\":0}")]
     public async Task ReadResourceAsync_ProductionRegistration_ReturnsExactEmptyProjection(string id, string uri, string expected)
     {
         IMcpModule module = id switch
         {
-            "analysis" => new AnalysisModule(), "findings" => new Epic.Labs.Findings.FindingsModule(),
+            "findings" => new Epic.Labs.Findings.FindingsModule(),
             "prompt-assistance" => new PromptAssistanceModule(), _ => throw new ArgumentOutOfRangeException(nameof(id))
         };
         await using var fixture = await WireFixture.StartAsync(module);

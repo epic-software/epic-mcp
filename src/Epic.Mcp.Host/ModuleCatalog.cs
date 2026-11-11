@@ -36,7 +36,6 @@ public sealed class ModuleCatalog(string root)
     private static readonly IReadOnlyDictionary<string, (string Assembly, string Type)> Entries =
         new Dictionary<string, (string, string)>(StringComparer.Ordinal)
         {
-            ["analysis"] = ("Epic.Analysis.dll", "Epic.Analysis.AnalysisModule"),
             ["findings"] = ("Epic.Labs.Findings.dll", "Epic.Labs.Findings.FindingsModule"),
             ["index"] = ("Epic.Labs.Index.dll", "Epic.Labs.Index.IndexModule"),
             ["prompt-assistance"] = ("Epic.PromptAssistance.dll", "Epic.PromptAssistance.PromptAssistanceModule"),

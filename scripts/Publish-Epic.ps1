@@ -23,14 +23,9 @@ if ($Runtime) { $common += @('-r', $Runtime) }
 if ($SelfContained -and -not $Runtime) { throw 'Self-contained publish requires -Runtime.' }
 & $Dotnet publish (Join-Path $repository 'src/Epic.Mcp.Host/Epic.Mcp.Host.csproj') @common -o $destination
 if ($LASTEXITCODE) { throw 'Host publish failed.' }
-if (-not $FixtureModules) {
-  & $Dotnet publish (Join-Path $repository 'src/Epic.Findings.Db/Epic.Findings.Db.csproj') @common -o (Join-Path $destination 'tools/findings-db')
-  if ($LASTEXITCODE) { throw 'Findings database tool publish failed.' }
-}
 $moduleCommon = @($common)
 $moduleCommon[3] = 'false'
 $packages = @(
-  @{ Id = 'analysis'; Project = 'Epic.Analysis' },
   @{ Id = 'findings'; Project = 'Epic.Labs.Findings' },
   @{ Id = 'prompt-assistance'; Project = 'Epic.PromptAssistance' }
 )
@@ -39,7 +34,7 @@ if (-not $FixtureModules) {
 }
 foreach ($package in $packages) {
   $moduleDirectory = Join-Path $destination ('modules/' + $package.Id)
-  $projectRoot = if ($FixtureModules -and $package.Id -ne 'prompt-assistance') { 'tests/Fixtures' } else { 'src' }
+  $projectRoot = if ($FixtureModules) { 'tests/Fixtures' } else { 'src' }
   # Modules share the host's runtime. Bundling another runtime in each module
   # creates duplicate framework assembly identities in the module load context.
   & $Dotnet publish (Join-Path $repository ($projectRoot + '/' + $package.Project + '/' + $package.Project + '.csproj')) @moduleCommon -o $moduleDirectory

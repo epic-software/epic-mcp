@@ -10,10 +10,10 @@ namespace Epic.UnitTests;
 public sealed class PolicyTests
 {
     [Theory, Trait("Requirement", "authorization")]
-    [InlineData(null, "analysis.analyze", true)]
-    [InlineData("", "analysis.analyze", false)]
-    [InlineData(" analysis.analyze , findings.read ", "findings.read", true)]
-    [InlineData("analysis.analyze", "Analysis.Analyze", false)]
+    [InlineData(null, "prompt.evaluate", true)]
+    [InlineData("", "prompt.evaluate", false)]
+    [InlineData(" prompt.evaluate , findings.read ", "findings.read", true)]
+    [InlineData("prompt.evaluate", "Prompt.Evaluate", false)]
     public void Allows_PermissionConfiguration_ReturnsExactDecision(string? configured, string action, bool expected)
     {
         var subject = new CapabilityAuthorization(configured);
@@ -29,7 +29,7 @@ public sealed class PolicyTests
         var limiter = new LimiterDouble(true);
         using var subject = new RateLimitedAuthorization(new CapabilityAuthorization(""), limiter);
 
-        Assert.Throws<UnauthorizedAccessException>(() => subject.Demand("analysis.analyze"));
+        Assert.Throws<UnauthorizedAccessException>(() => subject.Demand("prompt.evaluate"));
 
         Assert.Empty(limiter.Requests);
     }
@@ -39,9 +39,9 @@ public sealed class PolicyTests
     public void Demand_BudgetDecision_AcquiresOnePermitAndDisposesLease(bool granted)
     {
         var limiter = new LimiterDouble(granted);
-        using var subject = new RateLimitedAuthorization(new CapabilityAuthorization("analysis.analyze"), limiter);
+        using var subject = new RateLimitedAuthorization(new CapabilityAuthorization("prompt.evaluate"), limiter);
 
-        var error = Record.Exception(() => subject.Demand("analysis.analyze"));
+        var error = Record.Exception(() => subject.Demand("prompt.evaluate"));
 
         Assert.Equal(new[] { 1 }, limiter.Requests);
         Assert.Equal(1, limiter.Lease.Disposals);

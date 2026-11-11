@@ -1,4 +1,3 @@
-using Epic.Analysis;
 using Epic.Labs.Findings;
 using Epic.Mcp;
 using Microsoft.Extensions.DependencyInjection;
@@ -22,20 +21,6 @@ internal sealed class RepositoryDouble : IFindingRepository
     }
     public ValueTask<Finding?> GetAsync(string id, CancellationToken cancellationToken) { Calls++; return Get(id, cancellationToken); }
     public ValueTask<IReadOnlyList<Finding>> QueryAsync(string? text, CancellationToken cancellationToken) { Calls++; return Query(text, cancellationToken); }
-}
-
-internal sealed class AnalyzerDouble(Func<AnalysisRequest, CancellationToken, ValueTask<IReadOnlyList<AnalysisIssue>>> invoke)
-    : ICodeAnalyzer, ICodeAnalyzerFactory
-{
-    internal int FactoryCalls { get; private set; }
-    internal int AnalysisCalls { get; private set; }
-    public ICodeAnalyzer Create() { FactoryCalls++; return this; }
-    public ValueTask<IReadOnlyList<AnalysisIssue>> AnalyzeAsync(AnalysisRequest request, CancellationToken cancellationToken)
-    {
-        ArgumentNullException.ThrowIfNull(request);
-        AnalysisCalls++;
-        return invoke(request, cancellationToken);
-    }
 }
 
 internal sealed class EvaluatorDouble(Func<PromptEvaluationRequest, CancellationToken, ValueTask<PromptEvaluationResult>> invoke) : IPromptEvaluator

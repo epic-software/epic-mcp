@@ -53,7 +53,7 @@ export function createMcpWorkspaceGateway(app: Pick<App, "callServerTool" | "ope
     listRepositoryChanges: (repositoryId, comparison, signal) => scoped("repository_changes_list", { repositoryId, comparison }, signal),
     readRepositoryPatch: (repositoryId, { layer, path }, headCommit, baseCommit, signal) =>
       scoped("repository_changes_patch", { repositoryId, layer, path, headCommit, baseCommit }, signal),
-    reviewPullRequest: (repositoryId, identity) => scoped("workspace_pull_request_review", { repositoryId, identity }),
+    reviewPullRequest: (repositoryId, identity, signal) => scoped("workspace_pull_request_review", { repositoryId, identity }, signal),
     readPullRequestDetail: (repositoryId, identity, signal) => scoped("workspace_pull_request_detail", { repositoryId, identity }, signal),
     readModel: (signal) => call("workspace_model_get", {}, signal),
     readSettings: (signal) => call("workspace_settings_get", {}, signal),

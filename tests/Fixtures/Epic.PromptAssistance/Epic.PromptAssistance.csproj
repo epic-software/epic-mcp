@@ -3,5 +3,5 @@
 <ItemGroup>
 <ProjectReference Include="../../../src/Epic.Mcp/Epic.Mcp.csproj" Private="false" ExcludeAssets="runtime" />
 <ProjectReference Include="../Private.V1/Private.V1.csproj" />
-<None Include="../../../src/Epic.Analysis/module.json" Link="module.json" CopyToPublishDirectory="PreserveNewest" />
+<None Include="../../../src/Epic.PromptAssistance/module.json" Link="module.json" CopyToPublishDirectory="PreserveNewest" />
 </ItemGroup></Project>

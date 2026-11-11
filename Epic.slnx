@@ -1,10 +1,6 @@
 <Solution>
-  <Folder Name="/src/">
-    <Project Path="src/Epic.Analysis/Epic.Analysis.csproj" />
-  </Folder>
   <Folder Name="/src/infra/">
     <Project Path="src/Epic.Ado.Connector/Epic.Ado.Connector.csproj" />
-    <Project Path="src/Epic.Findings.Db/Epic.Findings.Db.csproj" />
     <Project Path="src/Epic.Infra.Sql/Epic.Infra.Sql.csproj" />
   </Folder>
   <Folder Name="/src/domain/">

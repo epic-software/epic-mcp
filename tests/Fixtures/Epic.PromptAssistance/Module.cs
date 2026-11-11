@@ -1,13 +1,13 @@
 using Epic.Mcp;
 using Microsoft.Extensions.DependencyInjection;
 
-namespace Epic.Analysis;
+namespace Epic.PromptAssistance;
 
-public sealed class AnalysisModule : IMcpModule
+public sealed class PromptAssistanceModule : IMcpModule
 {
-    public string Id => Environment.GetEnvironmentVariable("EPIC_FIXTURE") == "id" ? "wrong" : "analysis";
+    public string Id => Environment.GetEnvironmentVariable("EPIC_FIXTURE") == "id" ? "wrong" : "prompt-assistance";
     public IReadOnlyCollection<McpFeature> Features => [new("tool",
-        Environment.GetEnvironmentVariable("EPIC_FIXTURE") == "collision" ? "duplicate" : "analysis_wait")];
+        Environment.GetEnvironmentVariable("EPIC_FIXTURE") == "collision" ? "duplicate" : "prompt_wait")];
     public IReadOnlyCollection<ModuleCapability> Capabilities => [];
     public void ConfigureServices(IServiceCollection services)
     {
@@ -36,6 +36,6 @@ public sealed class ProbeLifetime : IDisposable
     public void Dispose()
     {
         var path = Environment.GetEnvironmentVariable("EPIC_FIXTURE_DISPOSAL_FILE");
-        if (path is not null) File.AppendAllText(path, "analysis\r\n");
+        if (path is not null) File.AppendAllText(path, "prompt-assistance\r\n");
     }
 }

@@ -174,6 +174,8 @@ npm --prefix src/index-web run build
 - Each test process uses an isolated package directory under `artifacts/tests/packages-*` and deletes it when the collection finishes, so local deployments and earlier runs cannot supply stale packages.
 - The suites below share one xUnit collection. They run sequentially because xUnit 2 shares collection fixtures across classes through that collection. Tests outside the collection do not publish packages.
 - Package preparation failures must fail the selected tests and include the publisher output.
+- Process tests provision isolated databases through the shared SQL migrator before starting the published host. Preparation must support concurrent callers and repeated runs. [Recovery tests](tests/Epic.Architecture.Tests/RecoveryTests.cs)
+- Composition discovery, isolation and capabilities cover all four Findings and Prompt Assistance combinations. Mixed-module checks also select Workspace and Index. Lifecycle and dependency-isolation fixtures use Findings and Prompt Assistance. [Composition tests](tests/Epic.Architecture.Tests/CompositionTests.cs) [Package tests](tests/Epic.Architecture.Tests/PackageTests.cs)
 - Use `dotnet test Epic.slnx --logger trx` for standard reports in each test project's `TestResults` directory. CI associates runs with the checked-out commit. The optional wrapper no longer writes source manifests or custom verification JSON.
 
 | Suite | Behavior exercised against the prepared packages |
@@ -183,7 +185,7 @@ npm --prefix src/index-web run build
 | [CompositionTests](tests/Epic.Architecture.Tests/CompositionTests.cs) | Module selection, discovery, and isolation |
 | [IndexAppTests](tests/Epic.Architecture.Tests/IndexAppTests.cs) | Index app behavior and persisted sources |
 | [PackageTests](tests/Epic.Architecture.Tests/PackageTests.cs) | Package integrity, dependency isolation, and startup failures |
-| [RecoveryTests](tests/Epic.Architecture.Tests/RecoveryTests.cs) | Database preparation, persistence, and recovery |
+| [RecoveryTests](tests/Epic.Architecture.Tests/RecoveryTests.cs) | Shared SQL preparation, persistence, and recovery |
 | [RepositoryChangesTests](tests/Epic.Architecture.Tests/RepositoryChangesTests.cs) | Repository changes through the Workspace host |
 | [WorkspaceAppTests](tests/Epic.Architecture.Tests/WorkspaceAppTests.cs) | Workspace app behavior and persisted edits |
 
@@ -233,13 +235,12 @@ After registering a server, use the client to inspect its discovered tools and, 
 
 Set `MCP_MODULES` to a comma-separated list of module IDs:
 
-- `analysis`
 - `findings`
 - `index`
 - `prompt-assistance`
 - `workspace`
 
-For example: `MCP_MODULES=analysis,prompt-assistance`. If the variable is unset or empty, the host loads the core host only. Unknown or malformed IDs cause startup to fail rather than silently selecting a different set of modules.
+For example: `MCP_MODULES=findings,prompt-assistance`. If the variable is unset or empty, the host loads the core host only. Unknown or malformed IDs cause startup to fail rather than silently selecting a different set of modules.
 
 Findings, Index, and Workspace use the shared SQLite database. Select `MCP_MODULES=index` with a prepared database to use the Index tools. Call `index_open` to open the standalone Index app in an MCP Apps client. Index uses workspace records already in the database to scope documents. Module API version 3 requires the host and all selected packages to come from the same build. The host supports `MCP_ALLOWED_ACTIONS` to restrict actions. An unset value allows actions from selected modules.
 
@@ -270,7 +271,7 @@ Findings, Index, and Workspace use the shared SQLite database. Select `MCP_MODUL
 - A saved dossier revision pins its executive summary, main page, subpage order and parent relationships, cited statement revisions and source selections. Omit `parentPageId` for a top-level page. Save with the expected current revision and a fresh revision ID. Reuse that ID for an identical retry. A stale edit returns a conflict. Pinned pages and uploads stay readable in older revisions. [Index app tests](tests/Epic.Architecture.Tests/IndexAppTests.cs)
 - Use `index_dossier_list` and `index_dossier_read` to find a subject and read its main page with the navigation map. Use its revision ID with `index_dossier_page_read` and `index_dossier_source_read` to retrieve a single page or original upload. `index_dossier_save` requires `index.write`. Reads require `index.read`. [Dossier tools](src/Epic.Labs.Index/DossierTools.cs)
 - Call `index_open` only when the user explicitly requests the native Index app. It is the only Index tool that advertises a UI resource and thread entrypoint. Catalog reads, index and folder creation, uploads, and dossier reads and changes return data directly. The open app calls those same data tools through the MCP bridge. [Index tool registration](src/Epic.Labs.Index/IndexToolSurface.cs) [Index app tests](tests/Epic.Architecture.Tests/IndexAppTests.cs) [Work item Index tests](tests/Epic.ContractTests/WorkItemIndexTests.cs)
-- Index requires the `AddIndexProjectWorkspaceAndPageHierarchy` schema. Prepare an existing database with the Epic database tool before running the updated Index module. Existing dossier pages start at the top level. [Database setup](#database-setup)
+- Index requires the `AddIndexProjectWorkspaceAndPageHierarchy` schema. Prepare an existing database with EF Core tooling before running the updated Index module. Existing dossier pages start at the top level. [Database setup](#database-setup)
 - Index gives each document an eight-character lowercase Crockford Base32 identity within its index and retains the original upload filename as metadata. Markdown bytes live in SQLite, so the domain identity does not define a storage filename. [Document identity tests](tests/Epic.Domain.Tests/KnowledgeIndexTests.cs) [Index storage](src/Epic.Labs.Index/IndexStore.cs)
 - Index validates uploads and summaries before persistence. A duplicate index, folder, or filename produces a conflict. A failed upload leaves neither metadata nor payload bytes. Completing the same summary request again returns the committed result. [Index application tests](tests/Epic.Architecture.Tests/IndexAppTests.cs)
 - The bundled Workspace package routes pull request reads by the checkout's Git origin. It uses Azure DevOps for numeric work item IDs. Register additional providers in the package composition and supply provider links through the review contracts. [Workspace package](src/Epic.Workspace.Package/WorkspacePackage.cs)
@@ -282,16 +283,17 @@ Findings, Index, and Workspace use the shared SQLite database. Select `MCP_MODUL
 
 ### Database setup
 
-For a source build, provision an absolute database path and pass the same `EPIC_DATABASE` value to the MCP host.
+From the repository root, provision an absolute database path and pass the same `EPIC_DATABASE` value to the MCP host.
 
 ```powershell
 $env:EPIC_DATABASE = Join-Path $PWD 'artifacts/epic.db'
-dotnet ./artifacts/epic/tools/findings-db/Epic.Findings.Db.dll $env:EPIC_DATABASE
+dotnet tool restore
+dotnet ef database update --project src/Epic.Infra.Sql -- $env:EPIC_DATABASE
 ```
 
-Use the database tool from the same build as the server. It prepares the complete shared schema. At startup, each selected feature checks the migrations and tables it needs. Index also checks the shared workspace catalog because documents need a registered destination. A missing Index table blocks Index readiness. With Index disabled, Findings and Workspace can still start when their own schema is valid. If no path is set, the database tool and host use the Epic database under the user's local application data directory. [Readiness tests](tests/Epic.Architecture.Tests/RecoveryTests.cs)
+Run the pinned EF Core tool from the same source revision as the server. It prepares the complete shared schema. Release bundles contain no database command, so provisioning requires the source checkout and SDK. At startup, each selected feature checks the migrations and tables it needs. Index also checks the shared workspace catalog because documents need a registered destination. A missing Index table blocks Index readiness. With Index disabled, Findings and Workspace can still start when their own schema is valid. If no path is set, EF Core tooling and the host use the Epic database under the user's local application data directory. [Readiness tests](tests/Epic.Architecture.Tests/RecoveryTests.cs)
 
-The database tool preserves retained reviews and Finding links during the identity upgrade. Databases from before explicit review tracking retain their observations and Finding links. Select **Review** for any request that only has an observation. [Upgrade tests](tests/Epic.ContractTests/RepositoryPullRequestPersistenceTests.cs)
+The EF Core migrations preserve retained reviews and Finding links during the identity upgrade. Databases from before explicit review tracking retain their observations and Finding links. Select **Review** for any request that only has an observation. [Upgrade tests](tests/Epic.ContractTests/RepositoryPullRequestPersistenceTests.cs)
 
 ### What has and has not been verified
 
@@ -314,3 +316,17 @@ node ./src/index-web/start-index.mjs ./artifacts/epic/Epic.Mcp.Host.dll
 ```
 
 Open the local URL printed by the launcher. The Index launcher loads the Index module on its own.
+
+### Pull request retrieval
+
+- Selecting Review opens the pull request page immediately so provider latency has visible feedback. Keep the selected title, repository and reference above a page skeleton until review retention and detail retrieval finish.
+- Use a labeled loading status and decorative placeholders for the description, files, commits, reviewers and checks. Respect reduced motion for skeletons and spinners. Do not imply measured progress when the provider supplies none.
+- Retain an external request only after an explicit Review selection. Local reviews and direct detail navigation stay read-only. Use the provider identity returned by retention for the detail read.
+- Keep Repositories available during retrieval. Pass cancellation through both requests and do not start a detail read after navigation cancels retention. A completed retention can remain stored after cancellation.
+- Surface retrieval failures with Try again and Back to repositories so a failed provider call does not leave a permanent loader.
+
+### Sources
+
+- [Pull request loading flow](src/web-app/src/lib/pull-request-loading.ts)
+- [Retrieval contract tests](src/web-app/tests/pull-request-loading.test.ts)
+- [MCP gateway contract tests](src/web-app/tests/mcp-workspace-gateway.test.ts)

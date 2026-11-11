@@ -16,7 +16,7 @@ public sealed class PackageTests
         var root = ServerProcess.CopyModules();
         ApplyDefect(root, defect);
 
-        var result = await ServerProcess.FailedStartAsync(defect == "cycle" ? "analysis,findings" : "analysis", root);
+        var result = await ServerProcess.FailedStartAsync(defect == "cycle" ? "findings,prompt-assistance" : "prompt-assistance", root);
 
         Assert.Equal(1, result.ExitCode);
         Assert.StartsWith(code + ":", result.Error, StringComparison.Ordinal);
@@ -25,16 +25,15 @@ public sealed class PackageTests
 
     [Theory, Trait("Requirement", "composition-isolation")]
     [InlineData(false)] [InlineData(true)]
-    public async Task Probe_UnselectedBrokenDependency_DoesNotLoadAnalysis(bool corrupt)
+    public async Task Probe_UnselectedBrokenDependency_DoesNotLoadPromptAssistance(bool corrupt)
     {
-        var root = BrokenAnalysis(corrupt);
+        var root = BrokenPrompt(corrupt);
         await using var server = await ServerProcess.StartAsync("findings", root);
 
         var result = await server.ProbeAsync();
 
         var names = result.GetProperty("contexts").EnumerateArray().SelectMany(context => context.GetProperty("assemblies").EnumerateArray()).Select(assembly => assembly.GetProperty("name").GetString()).ToArray();
-        Assert.DoesNotContain("Epic.Analysis", names);
-        Assert.DoesNotContain(names, name => name!.StartsWith("Microsoft.CodeAnalysis", StringComparison.Ordinal));
+        Assert.DoesNotContain("Epic.PromptAssistance", names);
         Assert.True(result.GetProperty("ready").GetBoolean());
     }
 
@@ -42,9 +41,9 @@ public sealed class PackageTests
     [InlineData(false)] [InlineData(true)]
     public async Task Start_SelectedBrokenDependency_FailsIntegrityBeforeTransport(bool corrupt)
     {
-        var root = BrokenAnalysis(corrupt);
+        var root = BrokenPrompt(corrupt);
 
-        var result = await ServerProcess.FailedStartAsync("analysis", root);
+        var result = await ServerProcess.FailedStartAsync("prompt-assistance", root);
 
         Assert.Equal(1, result.ExitCode);
         Assert.StartsWith("MOD020:", result.Error, StringComparison.Ordinal);
@@ -52,11 +51,11 @@ public sealed class PackageTests
     }
 
     [Theory, Trait("Requirement", "startup-failures")]
-    [InlineData("collision", "analysis,findings", "MOD021")]
-    [InlineData("id", "analysis", "MOD014")]
-    [InlineData("initialize", "analysis", "MOD030")]
-    [InlineData("registration", "analysis", "MOD020")]
-    [InlineData("scope", "analysis", "MOD020")]
+    [InlineData("collision", "findings,prompt-assistance", "MOD021")]
+    [InlineData("id", "prompt-assistance", "MOD014")]
+    [InlineData("initialize", "prompt-assistance", "MOD030")]
+    [InlineData("registration", "prompt-assistance", "MOD020")]
+    [InlineData("scope", "prompt-assistance", "MOD020")]
     public async Task Start_InjectedFailure_NeverStartsTransport(string mode, string selection, string code)
     {
         var root = Path.Combine(ServerProcess.FixtureRoot, "modules");
@@ -71,7 +70,7 @@ public sealed class PackageTests
     [Fact, Trait("Requirement", "composition-isolation")]
     public async Task Probe_ConflictingPrivateVersions_BindsEachVersionInItsOwnContext()
     {
-        await using var server = await ServerProcess.StartAsync("analysis,findings", Path.Combine(ServerProcess.FixtureRoot, "modules"));
+        await using var server = await ServerProcess.StartAsync("findings,prompt-assistance", Path.Combine(ServerProcess.FixtureRoot, "modules"));
 
         var result = await server.ProbeAsync();
 
@@ -79,11 +78,10 @@ public sealed class PackageTests
             .Select(context => new KeyValuePair<string, string?>(context.GetProperty("name").GetString()!,
                 context.GetProperty("assemblies").EnumerateArray().Single(assembly => assembly.GetProperty("name").GetString() == "PrivateLib").GetProperty("version").GetString()))
             .OrderBy(item => item.Key, StringComparer.Ordinal).ToArray();
-        Assert.Equal(new[] { new KeyValuePair<string, string?>("module:analysis", "1.0.0.0"), new("module:findings", "2.0.0.0") }, versions);
+        Assert.Equal(new[] { new KeyValuePair<string, string?>("module:findings", "2.0.0.0"), new("module:prompt-assistance", "1.0.0.0") }, versions);
     }
 
     [Theory, Trait("Requirement", "project-boundaries")]
-    [InlineData("Epic.Analysis", "../Epic.Mcp/Epic.Mcp.csproj")]
     [InlineData("Epic.Ado.Connector", "../Epic.Contracts/Epic.Contracts.csproj", "../Epic.Ports/Epic.Ports.csproj")]
     [InlineData("Epic.Contracts")]
     [InlineData("Epic.Ports", "../Epic.Contracts/Epic.Contracts.csproj", "../Epic.Domain/Epic.Domain.csproj")]
@@ -96,7 +94,6 @@ public sealed class PackageTests
         "../Epic.Infra.Sql/Epic.Infra.Sql.csproj", "../Epic.Mcp/Epic.Mcp.csproj", "../Epic.Ports/Epic.Ports.csproj")]
     [InlineData("Epic.Workspace.Package", "../Epic.Ado.Connector/Epic.Ado.Connector.csproj", "../Epic.Infra.Sql/Epic.Infra.Sql.csproj",
         "../Epic.Labs.Workspace/Epic.Labs.Workspace.csproj", "../Epic.Mcp/Epic.Mcp.csproj", "../Epic.Ports/Epic.Ports.csproj")]
-    [InlineData("Epic.Findings.Db", "../Epic.Infra.Sql/Epic.Infra.Sql.csproj")]
     [InlineData("Epic.PromptAssistance", "../Epic.Mcp/Epic.Mcp.csproj")]
     [InlineData("Epic.Mcp.Host", "../Epic.Mcp/Epic.Mcp.csproj")]
     [InlineData("Epic.Mcp")]
@@ -113,17 +110,17 @@ public sealed class PackageTests
             Assert.Empty(document.Descendants("PackageReference"));
     }
 
-    private static string BrokenAnalysis(bool corrupt)
+    private static string BrokenPrompt(bool corrupt)
     {
-        var root = ServerProcess.CopyModules();
-        var path = Path.Combine(root, "analysis", "Microsoft.CodeAnalysis.CSharp.dll");
+        var root = ServerProcess.CopyModules(Path.Combine(ServerProcess.FixtureRoot, "modules"));
+        var path = Path.Combine(root, "prompt-assistance", "PrivateLib.dll");
         if (corrupt) File.WriteAllBytes(path, [1, 2, 3]); else File.Delete(path);
         return root;
     }
 
     private static void ApplyDefect(string root, string defect)
     {
-        ServerProcess.ChangeManifest(root, "analysis", manifest =>
+        ServerProcess.ChangeManifest(root, "prompt-assistance", manifest =>
         {
             switch (defect)
             {
@@ -131,11 +128,11 @@ public sealed class PackageTests
                 case "requires":
                 case "cycle": manifest["requires"] = new System.Text.Json.Nodes.JsonArray("findings"); break;
                 case "id": manifest["id"] = "wrong"; break;
-                case "path": manifest["entryAssembly"] = "../Epic.Analysis.dll"; break;
-                case "assembly": File.Delete(Path.Combine(root, "analysis", "Epic.Analysis.dll")); break;
+                case "path": manifest["entryAssembly"] = "../Epic.PromptAssistance.dll"; break;
+                case "assembly": File.Delete(Path.Combine(root, "prompt-assistance", "Epic.PromptAssistance.dll")); break;
                 default: throw new ArgumentOutOfRangeException(nameof(defect));
             }
         });
-        if (defect == "cycle") ServerProcess.ChangeManifest(root, "findings", manifest => manifest["requires"] = new System.Text.Json.Nodes.JsonArray("analysis"));
+        if (defect == "cycle") ServerProcess.ChangeManifest(root, "findings", manifest => manifest["requires"] = new System.Text.Json.Nodes.JsonArray("prompt-assistance"));
     }
 }

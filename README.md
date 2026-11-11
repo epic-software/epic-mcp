@@ -1,6 +1,6 @@
 # Epic MCP
 
-Epic MCP is a modular .NET server for analysis, findings, prompt assistance, workspace reviews, and knowledge indexes. Its Workspace and Index views use TypeScript.
+Epic MCP is a modular .NET server for findings, prompt assistance, workspace reviews, and knowledge indexes. Its Workspace and Index views use TypeScript.
 
 ## Install
 
@@ -46,7 +46,7 @@ Before enabling releases, configure Microsoft Artifact Signing and the GitHub `p
 3. In the `production` environment, add variables `SIGNING_AZURE_CLIENT_ID`, `SIGNING_AZURE_TENANT_ID`, and `SIGNING_AZURE_SUBSCRIPTION_ID` for the existing signing service principal and subscription. Authentication uses the federated identity from step 2, so no client secret is required. The workflow configures the non-secret signing destination directly: endpoint `https://weu.codesigning.azure.net/`, signing account `dmr-epic-prd-sgn`, and certificate profile `dmr-epic-prd-pub-trust`.
 4. When validating the setup, confirm a main workflow completes its signing job and publishes a release. The job verifies the Authenticode signatures and timestamps, refreshes module hashes, and smoke-tests the signed bundle before publishing. On Windows, check the installed host with `Get-AuthenticodeSignature "$env:LOCALAPPDATA\EpicMcp\current\Epic.Mcp.Host.exe"`.
 
-The signing job derives its targets from the Windows package. It signs the host, database tool, and Epic-owned module binaries. Third-party binaries retain their original signatures. The release smoke test starts every packaged module against a temporary database and checks tool discovery. Microsoft Artifact Signing does not supply Apple Developer ID signing or notarization, which are separate macOS setup tasks. Linux bundles have checksums but no publisher signature; a checksum downloaded alongside an archive detects corruption, but on its own does not establish publisher identity.
+The signing job derives its targets from the Windows package. It signs the host and Epic-owned module binaries. Third-party binaries retain their original signatures. The release smoke test starts every packaged module against a temporary database prepared with the source checkout's pinned EF Core tooling and checks tool discovery. Microsoft Artifact Signing does not supply Apple Developer ID signing or notarization, which are separate macOS setup tasks. Linux bundles have checksums but no publisher signature; a checksum downloaded alongside an archive detects corruption, but on its own does not establish publisher identity.
 
 ## Prerequisites
 

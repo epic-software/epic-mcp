@@ -1,4 +1,3 @@
-using System.Diagnostics;
 using System.Text.Json;
 using Microsoft.Data.Sqlite;
 using ModelContextProtocol.Protocol;
@@ -78,14 +77,15 @@ public sealed class RecoveryTests
         }
     }
 
-    [Fact, Trait("Requirement", "database-standalone-migration")]
-    public async Task DatabaseTool_PreparesWholeSchemaBeforeMcpStartsAndCanBeRerun()
+    [Fact, Trait("Requirement", "database-preparation")]
+    public async Task DatabasePreparation_PreparesWholeSchemaBeforeMcpStartsAndCanBeRerun()
     {
         var path = Path.Combine(ServerProcess.Repository, "artifacts", "tests", Guid.NewGuid() + ".db");
-        var tool = Path.Combine(ServerProcess.PublishRoot, "tools", "findings-db", "Epic.Findings.Db.dll");
 
-        await Task.WhenAll(PrepareAsync(), PrepareAsync());
-        await PrepareAsync();
+        await Task.WhenAll(
+            Task.Run(() => ServerProcess.PrepareDatabaseAsync(path)),
+            Task.Run(() => ServerProcess.PrepareDatabaseAsync(path)));
+        await ServerProcess.PrepareDatabaseAsync(path);
 
         await using (var connection = new SqliteConnection(new SqliteConnectionStringBuilder
         {
@@ -107,26 +107,6 @@ public sealed class RecoveryTests
         await using var host = await ServerProcess.StartAsync("findings", extra: new() { ["EPIC_DATABASE"] = path });
         var rows = await host.ActionJsonAsync("findings.query", new { });
         Assert.Empty(rows.EnumerateArray());
-
-        async Task PrepareAsync()
-        {
-            var start = new ProcessStartInfo(ServerProcess.Dotnet)
-            {
-                RedirectStandardOutput = true,
-                RedirectStandardError = true,
-                UseShellExecute = false
-            };
-            start.ArgumentList.Add(tool);
-            start.ArgumentList.Add(path);
-            using var process = Process.Start(start)!;
-            var output = process.StandardOutput.ReadToEndAsync();
-            var errors = process.StandardError.ReadToEndAsync();
-            using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(30));
-            try { await process.WaitForExitAsync(timeout.Token); }
-            catch (OperationCanceledException) { process.Kill(entireProcessTree: true); throw; }
-            Assert.True(process.ExitCode == 0, await errors);
-            Assert.Contains(path, await output, StringComparison.Ordinal);
-        }
     }
 
     [Theory, Trait("Requirement", "database-physical-schema")]

@@ -2,12 +2,12 @@ using Epic.Mcp;
 using Microsoft.Extensions.DependencyInjection;
 using ModelContextProtocol.Server;
 
-namespace Epic.Analysis;
+namespace Epic.PromptAssistance;
 
 [McpServerToolType]
 public sealed class FixtureTools
 {
-    [McpServerTool(Name = "analysis_wait")]
+    [McpServerTool(Name = "prompt_wait")]
     public static async Task<string> WaitAsync(CancellationToken cancellationToken)
     {
         var path = Environment.GetEnvironmentVariable("EPIC_FIXTURE_CANCELLATION_FILE");

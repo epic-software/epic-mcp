@@ -12,11 +12,9 @@ public sealed class CompositionTests
 {
     public static TheoryData<string, string[]> Compositions => new()
     {
-        { "", [] }, { "analysis", ["analysis"] }, { "findings", ["findings"] },
-        { "prompt-assistance", ["prompt-assistance"] }, { "analysis,findings", ["analysis", "findings"] },
-        { "analysis,prompt-assistance", ["analysis", "prompt-assistance"] },
-        { "findings,prompt-assistance", ["findings", "prompt-assistance"] },
-        { "analysis,findings,prompt-assistance", ["analysis", "findings", "prompt-assistance"] }
+        { "", [] }, { "findings", ["findings"] },
+        { "prompt-assistance", ["prompt-assistance"] },
+        { "findings,prompt-assistance", ["findings", "prompt-assistance"] }
     };
 
     /// <summary>
@@ -77,11 +75,11 @@ public sealed class CompositionTests
     [Fact, Trait("Requirement", "composition-capabilities")]
     public async Task HttpActions_MixedComposition_AdvertisesOnlyDispatchableActions()
     {
-        await using var server = await ServerProcess.StartAsync("analysis,findings,index,prompt-assistance,workspace");
+        await using var server = await ServerProcess.StartAsync("findings,index,prompt-assistance,workspace");
 
         var result = await server.Http.GetFromJsonAsync<JsonElement>("/api/capabilities");
         var actions = result.GetProperty("actions").EnumerateArray().Select(value => value.GetString()!).ToArray();
-        Assert.Equal(new[] { "analysis", "findings", "index", "prompt-assistance", "workspace" },
+        Assert.Equal(new[] { "findings", "index", "prompt-assistance", "workspace" },
             result.GetProperty("modules").EnumerateArray().Select(value => value.GetString()));
         Assert.Equal(CompositionCases.Actions.Values.SelectMany(value => value).Order(StringComparer.Ordinal), actions);
 
@@ -89,8 +87,7 @@ public sealed class CompositionTests
         {
             object input = action switch
             {
-                "analysis.analyze" => CompositionCases.ValidArguments("analysis_analyze_code")["request"]!,
-                "analysis.result.read" or "findings.read" => new { id = "unknown" },
+                "findings.read" => new { id = "unknown" },
                 "findings.register" => CompositionCases.ValidArguments("findings_register")["request"]!,
                 "findings.query" or "prompt.metrics.read" => new { },
                 "prompt.select-instruction" or "prompt.evaluate" or "prompt.improve" =>
@@ -113,7 +110,7 @@ public sealed class CompositionTests
     }
 
     [Theory, Trait("Requirement", "disabled-calls")]
-    [InlineData("analysis")] [InlineData("findings")] [InlineData("prompt-assistance")]
+    [InlineData("findings")] [InlineData("prompt-assistance")]
     public async Task CallToolAsync_UnselectedModule_RejectsValidRequestWithoutLoadingAssembly(string module)
     {
         await using var server = await ServerProcess.StartAsync("");
@@ -127,7 +124,7 @@ public sealed class CompositionTests
     }
 
     [Theory, Trait("Requirement", "disabled-calls")]
-    [InlineData("analysis.analyze", "analysis_analyze_code")] [InlineData("findings.register", "findings_register")] [InlineData("prompt.evaluate", "prompt_evaluate")]
+    [InlineData("findings.register", "findings_register")] [InlineData("prompt.evaluate", "prompt_evaluate")]
     public async Task PostAction_UnselectedCapability_ReturnsNotFound(string action, string tool)
     {
         await using var server = await ServerProcess.StartAsync("");
@@ -161,7 +158,7 @@ public sealed class CompositionTests
     }
 
     [Theory, Trait("Requirement", "startup-failures")]
-    [InlineData("typo", "MOD001")] [InlineData("analysis,analysis", "MOD002")] [InlineData("analysis,,findings", "MOD003")]
+    [InlineData("typo", "MOD001")] [InlineData("analysis", "MOD001")] [InlineData("findings,findings", "MOD002")] [InlineData("findings,,prompt-assistance", "MOD003")]
     public async Task Start_InvalidSelection_ExitsBeforeProtocolOutput(string value, string code)
     {
         var root = Path.Combine(ServerProcess.PublishRoot, "modules");

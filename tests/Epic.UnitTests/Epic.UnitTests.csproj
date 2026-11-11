@@ -3,7 +3,6 @@
   <ItemGroup>
     <ProjectReference Include="../../src/Epic.Mcp.Host/Epic.Mcp.Host.csproj" />
     <ProjectReference Include="../../src/Epic.Ado.Connector/Epic.Ado.Connector.csproj" />
-    <ProjectReference Include="../../src/Epic.Analysis/Epic.Analysis.csproj" />
     <ProjectReference Include="../../src/Epic.Labs.Findings/Epic.Labs.Findings.csproj" />
     <ProjectReference Include="../../src/Epic.Labs.Workspace/Epic.Labs.Workspace.csproj" />
     <ProjectReference Include="../../src/Epic.PromptAssistance/Epic.PromptAssistance.csproj" />

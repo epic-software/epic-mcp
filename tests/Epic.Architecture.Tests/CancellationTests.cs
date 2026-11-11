@@ -13,7 +13,7 @@ public sealed class CancellationTests
     public async Task SendCancellation_ActiveRequest_CancelsWorkAndLeavesHostReady()
     {
         var path = Path.Combine(ServerProcess.Repository, "artifacts", "tests", Guid.NewGuid() + ".txt");
-        await using var server = await ServerProcess.StartAsync("analysis", Path.Combine(ServerProcess.FixtureRoot, "modules"),
+        await using var server = await ServerProcess.StartAsync("findings", Path.Combine(ServerProcess.FixtureRoot, "modules"),
             new() { ["EPIC_FIXTURE_CANCELLATION_FILE"] = path });
         var request = WaitingRequest();
         var pending = server.Client.SendRequestAsync(request);
@@ -31,7 +31,7 @@ public sealed class CancellationTests
     public async Task StopAsync_ActiveRequest_CancelsWorkBeforeExit()
     {
         var path = Path.Combine(ServerProcess.Repository, "artifacts", "tests", Guid.NewGuid() + ".txt");
-        await using var server = await ServerProcess.StartAsync("analysis", Path.Combine(ServerProcess.FixtureRoot, "modules"),
+        await using var server = await ServerProcess.StartAsync("findings", Path.Combine(ServerProcess.FixtureRoot, "modules"),
             new() { ["EPIC_FIXTURE_CANCELLATION_FILE"] = path });
         var pending = server.Client.SendRequestAsync(WaitingRequest());
         Assert.Equal(new[] { "started" }, await FileEvidence.WaitForLinesAsync(path, 1));
@@ -48,12 +48,12 @@ public sealed class CancellationTests
     public async Task StopAsync_SelectedServices_DisposesEachServiceOnce()
     {
         var path = Path.Combine(ServerProcess.Repository, "artifacts", "tests", Guid.NewGuid() + ".txt");
-        await using var server = await ServerProcess.StartAsync("analysis,findings", Path.Combine(ServerProcess.FixtureRoot, "modules"),
+        await using var server = await ServerProcess.StartAsync("findings,prompt-assistance", Path.Combine(ServerProcess.FixtureRoot, "modules"),
             new() { ["EPIC_FIXTURE_DISPOSAL_FILE"] = path });
 
         await server.StopAsync();
 
-        Assert.Equal(new[] { "analysis", "findings" }, (await FileEvidence.WaitForLinesAsync(path, 2)).Order(StringComparer.Ordinal));
+        Assert.Equal(new[] { "findings", "prompt-assistance" }, (await FileEvidence.WaitForLinesAsync(path, 2)).Order(StringComparer.Ordinal));
         Assert.Equal(0, server.ExitCode);
     }
 
@@ -72,6 +72,6 @@ public sealed class CancellationTests
     private static JsonRpcRequest WaitingRequest() => new()
     {
         Id = new RequestId("cancel-probe-17"), Method = RequestMethods.ToolsCall,
-        Params = new JsonObject { ["name"] = "analysis_wait" }
+        Params = new JsonObject { ["name"] = "findings_wait" }
     };
 }

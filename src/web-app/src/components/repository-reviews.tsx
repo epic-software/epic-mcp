@@ -13,8 +13,9 @@ import {
 import { Input } from "@/components/ui/input"
 import { formatReviewDate } from "@/lib/finding-navigation"
 import type { WorkspaceGateway, WorkspaceReviewRepository } from "@/lib/workspace-gateway"
+import type { PullRequestSelection } from "@/lib/pull-request-loading"
 import { filterRepositoryReviews, type RepositoryReviewFilter } from "@/viewmodels/repository-reviews"
-import { pullRequestHref, pullRequestKey } from "@/viewmodels/pull-request-detail"
+import { pullRequestKey } from "@/viewmodels/pull-request-detail"
 
 const filters: { value: RepositoryReviewFilter; label: string }[] = [
   { value: "all", label: "All repositories" },
@@ -25,11 +26,9 @@ type PullRequest = WorkspaceReviewRepository["pullRequests"][number]
 
 function PullRequestReviewCard({ pull, onReview, openLink }: {
   pull: PullRequest
-  onReview: (pull: PullRequest) => Promise<void>
+  onReview: (pull: PullRequest) => void
   openLink: WorkspaceGateway["openExternalLink"]
 }) {
-  const [pending, setPending] = useState(false)
-  const [error, setError] = useState("")
   const [linkBlocked, setLinkBlocked] = useState(false)
   const reference = pull.number === null ? pull.externalReference : `#${pull.number}`
   const title = pull.title ?? "Pull request"
@@ -71,24 +70,18 @@ function PullRequestReviewCard({ pull, onReview, openLink }: {
     </CardHeader>
     <CardContent className="flex-1 space-y-3 px-0 py-4">
       <p className="whitespace-pre-wrap wrap-anywhere text-sm text-muted-foreground">{pull.description?.trim() || "No description provided."}</p>
-      {error && <p role="alert" className="text-sm text-destructive">{error}</p>}
       {url && linkBlocked && <div className="space-y-1"><ProviderLinkFallback url={url} /></div>}
     </CardContent>
     <CardFooter className="flex flex-wrap items-center justify-between gap-x-3 gap-y-2 border-t px-0 text-xs [.border-t]:pt-3 text-muted-foreground">
       <p className="flex items-center gap-1.5"><Clock3 aria-hidden="true" className="size-3.5 shrink-0" />Observed <time dateTime={pull.observedAtUtc}>{formatReviewDate(pull.observedAtUtc)}</time> UTC</p>
-      <Button size="sm" className="ml-auto" disabled={pending} onClick={async () => {
-        setPending(true)
-        setError("")
-        try { await onReview(pull) } catch (error) { setError(error instanceof Error ? error.message : "Could not start the review.") }
-        finally { setPending(false) }
-      }}>{pending ? "Opening review..." : pull.isLocal ? "Open review" : "Review"}</Button>
+      <Button size="sm" className="ml-auto" onClick={() => onReview(pull)}>{pull.isLocal ? "Open review" : "Review"}</Button>
     </CardFooter>
   </Card>
 }
 
 function RepositoryReviewGroup({ repository, onReview, onRetry, openLink }: {
   repository: WorkspaceReviewRepository
-  onReview: (pull: PullRequest) => Promise<void>
+  onReview: (pull: PullRequest) => void
   onRetry: () => void
   openLink: WorkspaceGateway["openExternalLink"]
 }) {
@@ -127,7 +120,7 @@ function RepositoryReviewGroup({ repository, onReview, onRetry, openLink }: {
   </section>
 }
 
-export function RepositoryReviews({ gateway }: { gateway: WorkspaceGateway }) {
+export function RepositoryReviews({ gateway, onOpenPullRequest }: { gateway: WorkspaceGateway; onOpenPullRequest: (selection: PullRequestSelection) => void }) {
   const [repositories, setRepositories] = useState<WorkspaceReviewRepository[]>()
   const [error, setError] = useState("")
   const [attempt, setAttempt] = useState(0)
@@ -195,13 +188,8 @@ export function RepositoryReviews({ gateway }: { gateway: WorkspaceGateway }) {
       <p className="text-sm text-muted-foreground">{repositories.length === 0 ? "No repositories are registered in this Workspace." : "Try another search or clear the filters."}</p>
       {filtered && <Button variant="outline" onClick={clearFilters}>Clear filters</Button>}
     </div> : <div className="space-y-8">
-      {visible.map(repository => <RepositoryReviewGroup key={JSON.stringify([repository.workspaceName, repository.repositoryId, repository.checkoutPath])} repository={repository} openLink={gateway.openExternalLink} onRetry={() => setAttempt(value => value + 1)} onReview={async pull => {
-        const local = pull.isLocal ? pull : await gateway.reviewPullRequest(repository.repositoryId, pull.identity)
-        const reviewed = pullRequestKey(local.identity)
-        setRepositories(current => current?.map(item => item.repositoryId === repository.repositoryId
-          ? { ...item, pullRequests: item.pullRequests.map(value => pullRequestKey(value.identity) === reviewed ? local : value) } : item))
-        window.location.hash = pullRequestHref(repository.repositoryId, local.identity)
-      }} />)}
+      {visible.map(repository => <RepositoryReviewGroup key={JSON.stringify([repository.workspaceName, repository.repositoryId, repository.checkoutPath])} repository={repository} openLink={gateway.openExternalLink} onRetry={() => setAttempt(value => value + 1)}
+        onReview={pull => onOpenPullRequest({ repositoryId: repository.repositoryId, repositoryName: repository.repositoryName, summary: pull })} />)}
     </div>}
   </section>
 }

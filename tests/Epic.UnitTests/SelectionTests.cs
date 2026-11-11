@@ -19,7 +19,7 @@ public sealed class SelectionTests
     }
 
     [Theory, Trait("Requirement", "selection")]
-    [InlineData("findings, analysis", new[] { "analysis", "findings" })]
+    [InlineData("prompt-assistance, findings", new[] { "findings", "prompt-assistance" })]
     [InlineData(" prompt-assistance ", new[] { "prompt-assistance" })]
     public void Parse_ValidIdentifiers_ReturnsTrimmedOrdinalOrder(string value, string[] expected)
     {
@@ -29,11 +29,11 @@ public sealed class SelectionTests
     }
 
     [Theory, Trait("Requirement", "selection")]
-    [InlineData("analysis,analysis", "MOD002", "analysis")]
-    [InlineData("analysis,,findings", "MOD003", "Malformed")]
-    [InlineData("analysis,", "MOD003", "Malformed")]
-    [InlineData("Analysis", "MOD003", "Malformed")]
-    [InlineData("../analysis", "MOD003", "Malformed")]
+    [InlineData("findings,findings", "MOD002", "findings")]
+    [InlineData("findings,,prompt-assistance", "MOD003", "Malformed")]
+    [InlineData("findings,", "MOD003", "Malformed")]
+    [InlineData("Findings", "MOD003", "Malformed")]
+    [InlineData("../findings", "MOD003", "Malformed")]
     public void Parse_InvalidValue_ThrowsClassifiedError(string value, string code, string context)
     {
         var error = Assert.Throws<ModuleException>(() => ModuleSelection.Parse(value));

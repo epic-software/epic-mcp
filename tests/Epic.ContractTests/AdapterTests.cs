@@ -2,7 +2,6 @@ using Epic.Labs.Findings.Persistence;
 using Epic.Infra.Sql;
 using Epic.Infra.Sql.Findings;
 using Microsoft.EntityFrameworkCore;
-using Epic.Analysis;
 using Epic.Labs.Findings;
 using ModelContextProtocol;
 using Xunit;
@@ -12,45 +11,6 @@ namespace Epic.ContractTests;
 [Trait("Boundary", "Contract")]
 public sealed class AdapterTests
 {
-    [Fact, Trait("Requirement", "roslyn-contract")]
-    public async Task AnalyzeAsync_SyntaxError_ProjectsIndependentDiagnosticFields()
-    {
-        var subject = new RoslynCodeAnalyzer();
-
-        var result = await subject.AnalyzeAsync(new("class Subject17 {\n int field29 = ;\n}"), CancellationToken.None);
-
-        var issue = Assert.Single(result);
-        Assert.Equal("CS1525", issue.Code);
-        Assert.Equal("Error", issue.Severity);
-        Assert.Equal(2, issue.Line);
-        Assert.Equal(16, issue.Column);
-        Assert.Contains("Invalid expression", issue.Message, StringComparison.Ordinal);
-    }
-
-    [Theory, Trait("Requirement", "roslyn-contract")]
-    [InlineData(null, typeof(ArgumentNullException))] [InlineData("", typeof(ArgumentException))] [InlineData(" ", typeof(ArgumentException))]
-    public async Task AnalyzeAsync_BlankCode_RejectsNamedArgument(string? code, Type expectedType)
-    {
-        var subject = new RoslynCodeAnalyzer();
-
-        var error = await Record.ExceptionAsync(() => subject.AnalyzeAsync(new(code!), CancellationToken.None).AsTask());
-        Assert.Equal(expectedType, error!.GetType());
-
-        Assert.Equal("request.Code", ((ArgumentException)error!).ParamName);
-    }
-
-    [Fact, Trait("Requirement", "roslyn-contract")]
-    public async Task AnalyzeAsync_PreCancelledToken_ReportsCallerCancellation()
-    {
-        var subject = new RoslynCodeAnalyzer();
-        using var caller = new CancellationTokenSource();
-        caller.Cancel();
-
-        var error = await Assert.ThrowsAsync<OperationCanceledException>(() => subject.AnalyzeAsync(new("class Subject17 {}"), caller.Token).AsTask());
-
-        Assert.Equal(caller.Token, error.CancellationToken);
-    }
-
     [Fact, Trait("Requirement", "finding-storage")]
     public async Task RegisterAsync_CommittedOperationAfterReopen_ReconcilesOriginalFinding()
     {

@@ -4,7 +4,7 @@
 .SYNOPSIS
 Opens the local Epic development menu on Windows.
 .DESCRIPTION
-Uses the shared Epic database migrator and registers the
+Uses EF Core tooling for the shared Epic database and registers the
 published stdio host with Codex. Stores the optional MCP UI token encrypted for the
 current Windows user. SQLite backups use the online backup API.
 #>
@@ -39,7 +39,10 @@ function New-EpicDatabase {
     $database = Get-EpicDatabasePath
     Write-Host "Epic database: $database"
     $dotnet = Get-Tool dotnet
-    $arguments = @('run', '--project', 'src/Epic.Findings.Db', '--', $database)
+    & $dotnet tool restore
+    if ($LASTEXITCODE -ne 0) { throw "Tool restore failed with exit code $LASTEXITCODE." }
+    [void][IO.Directory]::CreateDirectory([IO.Path]::GetDirectoryName($database))
+    $arguments = @('ef', 'database', 'update', '--project', 'src/Epic.Infra.Sql', '--', $database)
     & $dotnet @arguments
     if ($LASTEXITCODE -ne 0) { throw "Database preparation failed with exit code $LASTEXITCODE." }
 }
@@ -121,7 +124,7 @@ if ($StartMcp) {
             throw 'Published host missing. Run option 3 to register Epic again.'
         }
         $env:MCP_MODULE_ROOT = Join-Path (Split-Path -Parent $McpHost) 'modules'
-        $env:MCP_MODULES = 'analysis,findings,index,prompt-assistance,workspace'
+        $env:MCP_MODULES = 'findings,index,prompt-assistance,workspace'
         $env:EPIC_DATABASE = Get-EpicDatabasePath
         if (Test-Path -LiteralPath $tokenFile -PathType Leaf) {
             $encrypted = [IO.File]::ReadAllText($tokenFile).Trim()

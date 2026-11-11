@@ -149,7 +149,7 @@ export interface WorkspaceGateway {
   readRepositoryPatch(repositoryId: string, file: ChangedFile, headCommit: string | null, baseCommit: string | null, signal?: AbortSignal): Promise<RepositoryPatch>
   readReviewCatalog(signal?: AbortSignal): Promise<WorkspaceReviewRepository[]>
   readPullRequestDetail(repositoryId: string, identity: PullRequestIdentity, signal?: AbortSignal): Promise<RepositoryPullRequestDetail>
-  reviewPullRequest(repositoryId: string, identity: PullRequestIdentity): Promise<WorkspaceReviewRepository["pullRequests"][number]>
+  reviewPullRequest(repositoryId: string, identity: PullRequestIdentity, signal?: AbortSignal): Promise<WorkspaceReviewRepository["pullRequests"][number]>
   readModel(signal?: AbortSignal): Promise<DomainModel>
   saveBoundedContext(input: BoundedContextInput, id?: string): Promise<BoundedContext>
   saveConcept(contextId: string, input: ConceptInput, id?: string): Promise<Concept>

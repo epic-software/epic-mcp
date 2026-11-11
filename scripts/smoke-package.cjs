@@ -6,7 +6,6 @@ const path = require('node:path');
 const readline = require('node:readline');
 
 const requiredTools = [
-  'analysis_analyze_code',
   'findings_register',
   'flags_register',
   'index_catalog',
@@ -67,8 +66,10 @@ async function main() {
   const extension = process.platform === 'win32' ? '.exe' : '';
   try {
     const database = path.join(scratch, 'epic.db');
-    execFileSync(path.join(root, 'tools', 'findings-db', 'Epic.Findings.Db' + extension), [database],
-      { stdio: 'inherit', timeout: 30_000, windowsHide: true });
+    const repository = path.resolve(__dirname, '..');
+    const options = { cwd: repository, stdio: 'inherit', timeout: 120_000, windowsHide: true };
+    execFileSync('dotnet', ['tool', 'restore'], options);
+    execFileSync('dotnet', ['ef', 'database', 'update', '--project', 'src/Epic.Infra.Sql', '--', database], options);
     const env = { ...process.env, MCP_MODULES: modules.join(','), MCP_MODULE_ROOT: modulesRoot, EPIC_DATABASE: database };
     delete env.MCP_UI_URL;
     await verifyHost(path.join(root, 'Epic.Mcp.Host' + extension), env);
