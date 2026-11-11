@@ -1,8 +1,8 @@
 using System.ComponentModel;
 using System.Text;
-using Epic.Domain.Reviews;
-using Epic.Domain.Reviews.Base;
-using Epic.Domain.Reviews.Flag;
+using Epic.Labs.Findings.Domain;
+using Epic.Labs.Findings.Domain.Base;
+using Epic.Labs.Findings.Domain.Flag;
 using Epic.Mcp;
 using ModelContextProtocol;
 using ModelContextProtocol.Server;

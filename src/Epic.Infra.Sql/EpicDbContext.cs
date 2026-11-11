@@ -1,8 +1,8 @@
 using Epic.Infra.Sql.Findings;
 using Epic.Infra.Sql.Configuration;
-using Epic.Domain.Reviews;
-using Epic.Domain.Reviews.Base;
-using Epic.Domain.Reviews.Flag;
+using Epic.Labs.Findings.Domain;
+using Epic.Labs.Findings.Domain.Base;
+using Epic.Labs.Findings.Domain.Flag;
 using Microsoft.EntityFrameworkCore;
 
 namespace Epic.Infra.Sql;

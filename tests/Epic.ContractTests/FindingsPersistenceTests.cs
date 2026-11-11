@@ -1,10 +1,10 @@
 using System.Data.Common;
 using Epic.Labs.Findings.Persistence;
 using Epic.Domain.Labs;
-using Epic.Domain.Reviews;
-using Epic.Domain.Reviews.Base;
-using DomainFinding = Epic.Domain.Reviews.Finding;
-using Epic.Domain.Reviews.Flag;
+using Epic.Labs.Findings.Domain;
+using Epic.Labs.Findings.Domain.Base;
+using DomainFinding = Epic.Labs.Findings.Domain.Finding;
+using Epic.Labs.Findings.Domain.Flag;
 using Epic.Domain.Reviews.PullRequest;
 using Epic.Labs.Findings;
 using Epic.Infra.Sql;

@@ -1,4 +1,4 @@
-using Epic.Domain.Reviews;
+using Epic.Labs.Findings.Domain;
 using Xunit;
 
 namespace Epic.Domain.Tests;
@@ -97,7 +97,7 @@ public sealed class FindingTests
     {
         var finding = Samples.Finding();
         var id = new NoteId("note-a");
-        var placement = new Epic.Domain.Reviews.Code.CodeReference(new("repository-a"), "commit", "file.cs");
+        var placement = new Epic.Labs.Findings.Domain.Code.CodeReference(new("repository-a"), "commit", "file.cs");
         var added = finding.AddNote(id, "Original", Samples.At, placement);
         var edited = added.EditNote(id, "Edited", Samples.At.AddMinutes(1));
         var cleared = edited.EditNote(id, "Edited", Samples.At.AddMinutes(2), null);

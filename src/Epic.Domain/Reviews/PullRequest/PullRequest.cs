@@ -8,11 +8,11 @@ namespace Epic.Domain.Reviews.PullRequest;
 public sealed record RepositoryIdentity(string Provider, string Organization, string NativeRepositoryId)
 {
     /// <summary>Preserves the provider that owns the native identity.</summary>
-    public string Provider { get; } = DomainGuard.Text(Provider, nameof(Provider));
+    public string Provider { get; } = PullRequestGuard.Text(Provider, nameof(Provider));
     /// <summary>Retains the organization scope of the native identity.</summary>
-    public string Organization { get; } = DomainGuard.Text(Organization, nameof(Organization));
+    public string Organization { get; } = PullRequestGuard.Text(Organization, nameof(Organization));
     /// <summary>Retains the exact provider repository identifier.</summary>
-    public string NativeRepositoryId { get; } = DomainGuard.Text(NativeRepositoryId, nameof(NativeRepositoryId));
+    public string NativeRepositoryId { get; } = PullRequestGuard.Text(NativeRepositoryId, nameof(NativeRepositoryId));
 }
 
 /// <summary>
@@ -24,7 +24,7 @@ public sealed record PullRequestIdentity(RepositoryIdentity Repository, string R
     public RepositoryIdentity Repository { get; } = Repository ?? throw new ArgumentNullException(nameof(Repository));
 
     /// <summary>Preserves the canonical reference assigned by the provider observation.</summary>
-    public string Reference { get; } = DomainGuard.Text(Reference, nameof(Reference));
+    public string Reference { get; } = PullRequestGuard.Text(Reference, nameof(Reference));
 }
 
 /// <summary>
@@ -90,7 +90,7 @@ public sealed class PullRequest
         if (closedAtUtc < createdAtUtc)
             throw new ArgumentException("Closure cannot precede creation.", nameof(closedAtUtc));
         Number = number;
-        ExternalReference = externalReference is null ? null : DomainGuard.Text(externalReference, nameof(externalReference));
+        ExternalReference = externalReference is null ? null : PullRequestGuard.Text(externalReference, nameof(externalReference));
         SourceRepository = sourceRepository;
         SourceRefName = sourceRefName;
         TargetRefName = targetRefName;

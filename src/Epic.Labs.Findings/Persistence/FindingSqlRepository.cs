@@ -2,13 +2,13 @@ using Epic.Infra.Sql;
 using Epic.Infra.Sql.Findings;
 using System.Security.Cryptography;
 using System.Text.Json;
-using Epic.Domain.Reviews;
-using Epic.Domain.Reviews.Base;
+using Epic.Labs.Findings.Domain;
+using Epic.Labs.Findings.Domain.Base;
 using Epic.Domain.Reviews.PullRequest;
 using Epic.Labs.Findings;
 using Microsoft.Data.Sqlite;
 using Microsoft.EntityFrameworkCore;
-using DomainFinding = Epic.Domain.Reviews.Finding;
+using DomainFinding = Epic.Labs.Findings.Domain.Finding;
 using Finding = Epic.Labs.Findings.Finding;
 
 namespace Epic.Labs.Findings.Persistence;

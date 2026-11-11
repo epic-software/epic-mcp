@@ -164,7 +164,16 @@ npm --prefix src/index-web run build
 
 - `./scripts/Test-Epic.ps1` is an optional shortcut for `dotnet test Epic.slnx --logger trx` and both `npm test` commands. It stops on the first failure and restores the caller's directory.
 - Workspace and Index each build with their own npm package and share UI components through `src/web-ui`.
-- `dotnet test tests/Epic.Domain.Tests` exercises both domain projects without running npm.
+- `dotnet test tests/Epic.Domain.Tests` exercises all three domain projects without running npm.
+
+### Domain ownership contract
+
+- Findings owns its aggregates, Flags, Notes, revisions and evidence in `Epic.Labs.Findings.Domain`. Keeping these types out of `Epic.Domain` prevents the shared model from owning a module's lifecycle.
+- `Epic.Domain` retains settings, workspace repositories and provider pull request observations because Workspace and provider adapters use them independently of Findings.
+- `Epic.Domain`, `Epic.Labs.Findings.Domain` and `Epic.Labs.Index.Domain` reference only framework assemblies. None references another domain project, a module, persistence or transport. [Domain boundary tests](tests/Epic.Domain.Tests/BoundaryTests.cs)
+- Findings references its domain directly. Shared SQL references both the shared domain and the Findings domain because it maps both models. Provider ports keep their reference to the shared domain. [Project dependency tests](tests/Epic.Architecture.Tests/PackageTests.cs)
+- This breaks C# references to the moved `Epic.Domain.Reviews` types. Their namespace is now `Epic.Labs.Findings.Domain`, with the existing `Base`, `Code`, `Flag` and `Verification` subnamespaces. The shared `Epic.Domain.Reviews.PullRequest` types retain their names.
+- SQL table mappings retain their schema. The current EF model snapshot uses the new type names; historical migration metadata describes the model at each migration. [Schema and persistence tests](tests/Epic.ContractTests/FindingsPersistenceTests.cs)
 
 ### Test execution contract
 
@@ -251,7 +260,7 @@ Findings, Index, and Workspace use the shared SQLite database. Select `MCP_MODUL
 - [Composition tests](tests/Epic.Architecture.Tests/CompositionTests.cs) exercise every advertised HTTP action with Workspace and Index selected and verify MCP discovery for both modules.
 - Select a workspace from the dropdown at the top right. Epic selects the only workspace automatically and asks you to choose when several exist. Repositories, pull request details, Findings and Flags stay within the selected workspace. Epic reads Findings and Flags in one committed snapshot, including records without a pull request. [Workspace app tests](tests/Epic.Architecture.Tests/WorkspaceAppTests.cs)
 - Select `workspace,findings` to register and review Flags. Use `workspace_catalog` to resolve the workspace and repository, then `flags_register` with a stable Flag ID. Supply available code excerpts, the chain of events, reproduction steps, any observed runs, verification and citations. Keep inferred steps distinct from observed results. Workspace alone shows an enable-Findings message on the Review page. [Flag registration](src/Epic.Labs.Findings/FlagTools.cs)
-- Review severity uses Critical, High, Medium and Low. Flag registration defaults to Medium. New Finding and Flag evidence rejects severity labels outside the scale. Older labels outside the scale display as Medium, with their original evidence available for digest verification. [Severity](src/Epic.Domain/Reviews/Base/Severity.cs)
+- Review severity uses Critical, High, Medium and Low. Flag registration defaults to Medium. New Finding and Flag evidence rejects severity labels outside the scale. Older labels outside the scale display as Medium, with their original evidence available for digest verification. [Severity](src/Epic.Labs.Findings.Domain/Base/Severity.cs)
 - The repository catalog receives active pull requests from its provider. Cards, search and repository filters retain those requests regardless of the provider's display status, including `open` or a missing status. [Repository filtering tests](src/web-app/tests/repository-reviews.test.ts)
 - Workspace setup checks exact duplicate folder selections in the browser. The server applies the host path comparison rule before saving: case-sensitive paths on Linux and case-insensitive paths on Windows. [Setup comparison tests](tests/Epic.UnitTests/WorkspaceSetupTests.cs)
 - **Open pull request** on a Finding uses the MCP host link API. If the host refuses, a selectable URL remains available. [Provider link](src/web-app/src/components/provider-link.tsx) [Gateway tests](src/web-app/tests/mcp-workspace-gateway.test.ts)

@@ -1,7 +1,7 @@
-using Epic.Domain.Reviews;
-using Epic.Domain.Reviews.Base;
-using Epic.Domain.Reviews.Code;
-using Epic.Domain.Reviews.Flag;
+using Epic.Labs.Findings.Domain;
+using Epic.Labs.Findings.Domain.Base;
+using Epic.Labs.Findings.Domain.Code;
+using Epic.Labs.Findings.Domain.Flag;
 using Epic.Domain.Reviews.PullRequest;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.EntityFrameworkCore.Metadata.Builders;

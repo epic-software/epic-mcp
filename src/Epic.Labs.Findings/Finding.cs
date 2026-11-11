@@ -1,7 +1,7 @@
 using System.ComponentModel;
 using System.Text.Json.Serialization;
-using Epic.Domain.Reviews;
-using Epic.Domain.Reviews.Base;
+using Epic.Labs.Findings.Domain;
+using Epic.Labs.Findings.Domain.Base;
 using Epic.Domain.Reviews.PullRequest;
 
 namespace Epic.Labs.Findings;

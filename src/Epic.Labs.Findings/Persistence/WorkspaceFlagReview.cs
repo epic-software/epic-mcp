@@ -1,6 +1,6 @@
 using Epic.Infra.Sql;
-using Epic.Domain.Reviews;
-using Epic.Domain.Reviews.Flag;
+using Epic.Labs.Findings.Domain;
+using Epic.Labs.Findings.Domain.Flag;
 using Epic.Mcp;
 using Microsoft.Data.Sqlite;
 using Microsoft.EntityFrameworkCore;
@@ -33,7 +33,7 @@ internal sealed class WorkspaceFlagReview(IDbContextFactory<EpicDbContext> facto
         var pullRequestId = entry.Property<string?>("PullRequestId").CurrentValue;
         var operation = new OperationKey("workspace-flag:" + id);
         Flag updated;
-        Epic.Domain.Reviews.Finding? finding = null;
+        Epic.Labs.Findings.Domain.Finding? finding = null;
         if (accept)
         {
             var acceptance = flag.Accept(new(Guid.NewGuid().ToString("N")), operation, actor, now);

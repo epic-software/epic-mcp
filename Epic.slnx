@@ -5,6 +5,7 @@
   </Folder>
   <Folder Name="/src/domain/">
     <Project Path="src/Epic.Domain/Epic.Domain.csproj" />
+    <Project Path="src/Epic.Labs.Findings.Domain/Epic.Labs.Findings.Domain.csproj" />
     <Project Path="src/Epic.Contracts/Epic.Contracts.csproj" />
     <Project Path="src/Epic.Ports/Epic.Ports.csproj" />
     <Project Path="src/Epic.Labs.Findings/Epic.Labs.Findings.csproj" />

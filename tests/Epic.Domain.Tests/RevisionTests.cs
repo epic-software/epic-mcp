@@ -1,6 +1,6 @@
 using System.Text;
-using Epic.Domain.Reviews;
-using Epic.Domain.Reviews.Base;
+using Epic.Labs.Findings.Domain;
+using Epic.Labs.Findings.Domain.Base;
 using Xunit;
 
 namespace Epic.Domain.Tests;

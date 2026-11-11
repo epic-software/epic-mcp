@@ -1,7 +1,7 @@
 using System.Text.Json;
 using System.Text.Json.Serialization;
-using Epic.Domain.Reviews;
-using Epic.Domain.Reviews.Base;
+using Epic.Labs.Findings.Domain;
+using Epic.Labs.Findings.Domain.Base;
 
 namespace Epic.Infra.Sql.Findings;
 

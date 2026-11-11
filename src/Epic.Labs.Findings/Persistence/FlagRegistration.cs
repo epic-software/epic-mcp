@@ -1,4 +1,4 @@
-using Epic.Domain.Reviews.Flag;
+using Epic.Labs.Findings.Domain.Flag;
 using Epic.Infra.Sql;
 using Epic.Infra.Sql.Findings;
 using Microsoft.Data.Sqlite;

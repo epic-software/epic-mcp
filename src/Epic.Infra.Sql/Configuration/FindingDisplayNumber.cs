@@ -1,5 +1,5 @@
 using Microsoft.EntityFrameworkCore;
-using Epic.Domain.Reviews;
+using Epic.Labs.Findings.Domain;
 
 namespace Epic.Infra.Sql.Findings;
 
