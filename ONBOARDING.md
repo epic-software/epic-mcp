@@ -153,14 +153,39 @@ cd epic-mcp
 From the repository root, run the .NET and TypeScript verification steps:
 
 ```powershell
-./scripts/Test-Epic.ps1
+dotnet test Epic.slnx
 npm --prefix src/web-app ci
+npm --prefix src/web-app test
 npm --prefix src/web-app run build
 npm --prefix src/index-web ci
+npm --prefix src/index-web test
 npm --prefix src/index-web run build
 ```
 
-`Test-Epic.ps1` publishes the production host and modules plus test fixtures, then runs the TypeScript and .NET tests. Results are written under `artifacts/verification`. Workspace and Index each build with their own npm package and share UI components through `src/web-ui`. `dotnet test tests/Epic.Domain.Tests` exercises both domain projects without running npm.
+- `./scripts/Test-Epic.ps1` is an optional shortcut for `dotnet test Epic.slnx --logger trx` and both `npm test` commands. It stops on the first failure and restores the caller's directory.
+- Workspace and Index each build with their own npm package and share UI components through `src/web-ui`.
+- `dotnet test tests/Epic.Domain.Tests` exercises both domain projects without running npm.
+
+### Test execution contract
+
+- A clean checkout with the documented prerequisites must support `dotnet test Epic.slnx` without a separate publish command or test-specific environment variables.
+- Selecting a published-host test in the IDE must prepare the same packages as the command line, using the .NET host running the tests and the test assembly's build configuration.
+- The [published package fixture](tests/Epic.Architecture.Tests/PublishedPackages.cs) calls the existing [publisher](scripts/Publish-Epic.ps1) once for production modules and once for fixture modules before the selected process tests run. PowerShell 7 must be available as `pwsh` on `PATH`.
+- Each test process uses an isolated package directory under `artifacts/tests/packages-*` and deletes it when the collection finishes, so local deployments and earlier runs cannot supply stale packages.
+- The suites below share one xUnit collection. They run sequentially because xUnit 2 shares collection fixtures across classes through that collection. Tests outside the collection do not publish packages.
+- Package preparation failures must fail the selected tests and include the publisher output.
+- Use `dotnet test Epic.slnx --logger trx` for standard reports in each test project's `TestResults` directory. CI associates runs with the checked-out commit. The optional wrapper no longer writes source manifests or custom verification JSON.
+
+| Suite | Behavior exercised against the prepared packages |
+| --- | --- |
+| [BehaviorTests](tests/Epic.Architecture.Tests/BehaviorTests.cs) | Authorization and transport behavior |
+| [CancellationTests](tests/Epic.Architecture.Tests/CancellationTests.cs) | Cancellation, service disposal, and shutdown |
+| [CompositionTests](tests/Epic.Architecture.Tests/CompositionTests.cs) | Module selection, discovery, and isolation |
+| [IndexAppTests](tests/Epic.Architecture.Tests/IndexAppTests.cs) | Index app behavior and persisted sources |
+| [PackageTests](tests/Epic.Architecture.Tests/PackageTests.cs) | Package integrity, dependency isolation, and startup failures |
+| [RecoveryTests](tests/Epic.Architecture.Tests/RecoveryTests.cs) | Database preparation, persistence, and recovery |
+| [RepositoryChangesTests](tests/Epic.Architecture.Tests/RepositoryChangesTests.cs) | Repository changes through the Workspace host |
+| [WorkspaceAppTests](tests/Epic.Architecture.Tests/WorkspaceAppTests.cs) | Workspace app behavior and persisted edits |
 
 - The storage contract test checks that an inaccessible database produces a classified failure without exposing the path. It uses a directory at the database path so it exercises the same failure on Windows and Linux. [Adapter tests](tests/Epic.ContractTests/AdapterTests.cs)
 - The shutdown tests verify that an idle or busy host can stop and retain the stdio process exit code. [Cancellation tests](tests/Epic.Architecture.Tests/CancellationTests.cs)

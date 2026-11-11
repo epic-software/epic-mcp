@@ -9,6 +9,7 @@ namespace Epic.Architecture.Tests;
 /// Verifies repository changes through the published MCP host and a real local checkout.
 /// </summary>
 [Trait("Requirement", "repository-changes")]
+[Collection(PublishedPackagesCollection.Name)]
 public sealed class RepositoryChangesTests
 {
     [Fact]

@@ -5,6 +5,7 @@ using Xunit;
 namespace Epic.Architecture.Tests;
 
 [Trait("Boundary", "Process")]
+[Collection(PublishedPackagesCollection.Name)]
 public sealed class PackageTests
 {
     [Theory, Trait("Requirement", "startup-failures")]

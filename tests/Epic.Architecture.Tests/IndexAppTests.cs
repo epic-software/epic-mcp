@@ -9,6 +9,7 @@ using Xunit;
 namespace Epic.Architecture.Tests;
 
 [Trait("Requirement", "index-upload")]
+[Collection(PublishedPackagesCollection.Name)]
 public sealed class IndexAppTests
 {
     private const string Uri = "ui://epic/index/app.html";

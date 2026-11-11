@@ -7,6 +7,7 @@ using Xunit;
 namespace Epic.Architecture.Tests;
 
 [Trait("Requirement", "workspace-mcp-app")]
+[Collection(PublishedPackagesCollection.Name)]
 public sealed class WorkspaceAppTests
 {
     private const string Uri = "ui://epic/workspace/app.html";

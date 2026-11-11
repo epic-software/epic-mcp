@@ -25,15 +25,8 @@ jobs:
           cache-dependency-path: |
             src/web-app/package-lock.json
             src/index-web/package-lock.json
-      - name: Publish host and test fixtures
-        shell: pwsh
-        run: |
-          ./scripts/Publish-Epic.ps1 -Output artifacts/epic
-          ./scripts/Publish-Epic.ps1 -Output artifacts/epic-fixtures -FixtureModules
       - name: Test .NET solution
         shell: pwsh
-        env:
-          EPIC_TEST_DOTNET: ${{ env.DOTNET_ROOT }}/${{ runner.os == 'Windows' && 'dotnet.exe' || 'dotnet' }}
         run: dotnet test Epic.slnx
   node:
     strategy:

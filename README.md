@@ -58,14 +58,17 @@ The signing job derives its targets from the Windows package. It signs the host,
 From the repository root:
 
 ```powershell
-./scripts/Test-Epic.ps1
+dotnet test Epic.slnx
 npm --prefix src/web-app ci
+npm --prefix src/web-app test
 npm --prefix src/web-app run build
 npm --prefix src/index-web ci
+npm --prefix src/index-web test
 npm --prefix src/index-web run build
 ```
 
-The verification script publishes the host and modules, then runs the TypeScript and .NET tests. It writes results under `artifacts/verification`.
+- The .NET tests prepare their own packages, including when selected in the IDE. See the [test execution contract](ONBOARDING.md#test-execution-contract) for prerequisites, suite coverage, and reports.
+- `./scripts/Test-Epic.ps1` is an optional shortcut for the .NET and both frontend test commands. It stops on the first failure.
 
 To publish the MCP host and modules separately:
 

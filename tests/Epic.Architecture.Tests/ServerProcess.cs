@@ -4,6 +4,7 @@ using System.Net;
 using System.Net.Http.Headers;
 using System.Net.Http.Json;
 using System.Net.Sockets;
+using System.Runtime.InteropServices;
 using System.Text.Json;
 using ModelContextProtocol.Client;
 using ModelContextProtocol.Protocol;
@@ -13,9 +14,10 @@ namespace Epic.Architecture.Tests;
 internal sealed class ServerProcess : IAsyncDisposable
 {
     public static string Repository { get; } = FindRepository();
-    public static string PublishRoot => Environment.GetEnvironmentVariable("EPIC_TEST_PUBLISH_ROOT") ?? Path.Combine(Repository, "artifacts", "epic");
-    public static string FixtureRoot => Environment.GetEnvironmentVariable("EPIC_TEST_FIXTURE_ROOT") ?? Path.Combine(Repository, "artifacts", "epic-fixtures");
-    public static string Dotnet => Environment.GetEnvironmentVariable("EPIC_TEST_DOTNET") ?? Path.Combine(Repository, ".tools", "dotnet", "dotnet.exe");
+    public static string PublishRoot => Path.Combine(PublishedPackages.Root, "epic");
+    public static string FixtureRoot => Path.Combine(PublishedPackages.Root, "fixtures");
+    public static string Dotnet { get; } = Path.GetFullPath(Path.Combine(RuntimeEnvironment.GetRuntimeDirectory(), "..", "..", "..",
+        OperatingSystem.IsWindows() ? "dotnet.exe" : "dotnet"));
     public McpClient Client { get; private set; } = null!;
     public HttpClient Http { get; }
     public ConcurrentQueue<string> Errors { get; } = new();

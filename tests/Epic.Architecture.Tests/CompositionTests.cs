@@ -7,6 +7,7 @@ using Xunit;
 namespace Epic.Architecture.Tests;
 
 [Trait("Boundary", "Process")]
+[Collection(PublishedPackagesCollection.Name)]
 public sealed class CompositionTests
 {
     public static TheoryData<string, string[]> Compositions => new()
