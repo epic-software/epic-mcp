@@ -19,7 +19,7 @@ internal sealed class WorkItemTools(WorkItemReports reports, ICapabilityAuthoriz
     /// </summary>
     internal const string ReadName = WorkItemDossierHandoff.OpenToolName;
 
-    private const string Instructions = "Summarize the complete work item evidence using dossierTemplate exactly. " +
+    private const string Instructions = "Summarize the supplied work item evidence using dossierTemplate exactly. " +
         "Replace " + WorkItemDossierSchema.TitlePlaceholder + " and write the executive summary. Preserve all headings and table columns. " +
         "Include acceptance criteria and test coverage where supported. Use N/A in " + WorkItemDossierSchema.PageColumn +
         " for unpaginated work items, and Not stated for unknown validity or roles. Cite work item URLs in " +
@@ -33,7 +33,7 @@ internal sealed class WorkItemTools(WorkItemReports reports, ICapabilityAuthoriz
     /// Returns report Markdown and offers a save handoff when the caller can complete it.
     /// </summary>
     [McpServerTool(Name = ReadName, ReadOnly = true, Destructive = false, Title = "Open work item")]
-    [Description("Use this when the user asks to open, read, show or inspect a work item or workitem. Retrieves its complete context and linked evidence from the configured provider. Returns Markdown, a source URL, a dossier template and instructions.")]
+    [Description("Use this when the user asks to open, read, show or inspect a work item or workitem. Retrieves the work item and its direct links from the configured provider. Returns Markdown, a source URL, a dossier template and instructions.")]
     public async Task<CallToolResult> Read(
         [Description("Positive work item ID in the configured provider's scope.")] int workItemId,
         CancellationToken cancellationToken)

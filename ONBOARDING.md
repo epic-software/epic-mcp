@@ -218,7 +218,7 @@ For example: `MCP_MODULES=analysis,prompt-assistance`. If the variable is unset 
 
 Findings, Index, and Workspace use the shared SQLite database. Select `MCP_MODULES=index` with a prepared database to use the Index tools. Call `index_open` to open the standalone Index app in an MCP Apps client. Index uses workspace records already in the database to scope documents. Module API version 3 requires the host and all selected packages to come from the same build. The host supports `MCP_ALLOWED_ACTIONS` to restrict actions. An unset value allows actions from selected modules.
 
-`open_work_item` returns the evidence and dossier template. It offers the Index save steps when both `index.read` and `index.write` are available and authorized. Otherwise, it asks the agent to return the dossier in the conversation.
+`open_work_item` returns a dossier template and evidence from the requested work item and its direct links. It offers the Index save steps when both `index.read` and `index.write` are available and authorized. Otherwise, it asks the agent to return the dossier in the conversation.
 
 - The optional HTTP shell lists selected modules. Its action list contains only authorized actions backed by a registered HTTP handler.
 - Workspace and Index remain available through their MCP tools. Posting their action IDs to `/api/actions/{action}` returns HTTP 404.

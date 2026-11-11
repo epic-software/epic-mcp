@@ -13,8 +13,9 @@ public sealed class RelatedWorkItemRetriever(IWorkItemRetriever workItems, ITest
     {
         ArgumentOutOfRangeException.ThrowIfLessThan(workItemId, 1);
         cancellationToken.ThrowIfCancellationRequested();
+        // Never raise the report depth above 1. Following more links can retrieve the whole backlog.
         var items = await workItems.RetrieveAsync(new RetrieveWorkItems([workItemId.ToString(CultureInfo.InvariantCulture)],
-            FetchRelated: true, FetchChildren: true, FetchAttachments: true, FetchComments: true, Depth: int.MaxValue), cancellationToken);
+            FetchRelated: true, FetchChildren: true, FetchAttachments: true, FetchComments: true, Depth: 1), cancellationToken);
         var root = items.Single();
         var pending = new Stack<WorkItemInfo>([root]);
         var testCaseIds = new List<string>();
