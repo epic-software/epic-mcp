@@ -1,4 +1,4 @@
-using Epic.Domain.Labs;
+using Epic.Labs.Workspace.Domain;
 using Epic.Labs.Workspace;
 using Xunit;
 

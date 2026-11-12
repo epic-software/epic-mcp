@@ -1,8 +1,7 @@
+using Epic.Providers.Contracts.WorkItems;
 using Epic.Ado.Connector.Work;
-using Epic.Contracts;
 using Epic.Labs.Workspace;
 using Epic.Mcp;
-using Epic.Ports;
 using ModelContextProtocol.Protocol;
 using Xunit;
 
@@ -121,7 +120,7 @@ public sealed class WorkItemToolTests
     [Fact]
     public async Task Read_MissingOrganizationReportsSettingsBeforeCredentialOrNetworkAccess()
     {
-        var source = new AdoWorkItemReportSource(_ => null, () => throw new InvalidOperationException("Credentials were requested."));
+        var source = new AdoWorkItemReportService(_ => null, () => throw new InvalidOperationException("Credentials were requested."));
         var result = await CreateTools(source, new Authorization()).Read(42, CancellationToken.None);
         Assert.True(result.IsError);
         Assert.Contains("organization in Settings", Assert.IsType<TextContentBlock>(Assert.Single(result.Content)).Text);
@@ -133,13 +132,13 @@ public sealed class WorkItemToolTests
     [InlineData(" ")]
     public async Task Read_MissingCredentialsReportsHostConfigurationWithoutNetworkAccess(string? token)
     {
-        var source = new AdoWorkItemReportSource(_ => Organization, () => token);
+        var source = new AdoWorkItemReportService(_ => Organization, () => token);
         var result = await CreateTools(source, new Authorization()).Read(42, CancellationToken.None);
         Assert.True(result.IsError);
         Assert.Contains("EPIC_ADO_PAT", Assert.IsType<TextContentBlock>(Assert.Single(result.Content)).Text);
     }
 
-    private static WorkItemTools CreateTools(IWorkItemReportSource source, Authorization authorization, bool indexSelected = true) =>
+    private static WorkItemTools CreateTools(IWorkItemReportService source, Authorization authorization, bool indexSelected = true) =>
         new(new WorkItemReports(source), authorization, new Capabilities(indexSelected));
 
     private sealed class Capabilities(bool indexSelected) : ICapabilityAvailability
@@ -147,7 +146,7 @@ public sealed class WorkItemToolTests
         public bool Exists(string action) => indexSelected && action is "index.read" or "index.write";
     }
 
-    private sealed class Source : IWorkItemReportSource
+    private sealed class Source : IWorkItemReportService
     {
         internal const string Url = "https://dev.azure.com/example/Project/_workitems/edit/42";
         internal const string Markdown = "# User Story 42: Checkout\r\n\r\n## Acceptance criteria\r\nA valid order is accepted.\r\n\r\n## Test Case 43\r\n1. Place the order.\r\n";
@@ -155,13 +154,13 @@ public sealed class WorkItemToolTests
         internal Exception? Failure { get; init; }
         internal int Reads { get; private set; }
 
-        public Task<WorkItemReport> ReadAsync(int workItemId, CancellationToken cancellationToken)
+        public Task<WorkItemReportDto> GenerateReportAsync(int workItemId, CancellationToken cancellationToken)
         {
             Reads++;
             Assert.Equal(42, workItemId);
             Assert.Equal(Signal, cancellationToken);
             if (Failure is not null) throw Failure;
-            return Task.FromResult(new WorkItemReport(42, "Checkout", Url, Markdown));
+            return Task.FromResult(new WorkItemReportDto(42, "Checkout", Url, Markdown));
         }
     }
 

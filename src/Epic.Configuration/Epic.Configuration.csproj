@@ -1,0 +1,5 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <PropertyGroup>
+    <Description>Validated installation configuration shared by independently composed modules.</Description>
+  </PropertyGroup>
+</Project>

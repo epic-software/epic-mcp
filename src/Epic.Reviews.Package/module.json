@@ -1,0 +1,10 @@
+{
+  "id": "reviews",
+  "contractApi": 3,
+  "entryAssembly": "Epic.Reviews.Package.dll",
+  "entryType": "Epic.Reviews.Package.ReviewsPackage",
+  "requires": [],
+  "optionalIntegrations": [
+    "workspace"
+  ]
+}

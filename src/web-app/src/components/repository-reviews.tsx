@@ -24,9 +24,10 @@ const filters: { value: RepositoryReviewFilter; label: string }[] = [
 
 type PullRequest = WorkspaceReviewRepository["pullRequests"][number]
 
-function PullRequestReviewCard({ pull, onReview, openLink }: {
+function PullRequestReviewCard({ pull, onReview, openLink, reviewsAvailable }: {
   pull: PullRequest
   onReview: (pull: PullRequest) => void
+  reviewsAvailable: boolean
   openLink: WorkspaceGateway["openExternalLink"]
 }) {
   const [linkBlocked, setLinkBlocked] = useState(false)
@@ -74,15 +75,16 @@ function PullRequestReviewCard({ pull, onReview, openLink }: {
     </CardContent>
     <CardFooter className="flex flex-wrap items-center justify-between gap-x-3 gap-y-2 border-t px-0 text-xs [.border-t]:pt-3 text-muted-foreground">
       <p className="flex items-center gap-1.5"><Clock3 aria-hidden="true" className="size-3.5 shrink-0" />Observed <time dateTime={pull.observedAtUtc}>{formatReviewDate(pull.observedAtUtc)}</time> UTC</p>
-      <Button size="sm" className="ml-auto" onClick={() => onReview(pull)}>{pull.isLocal ? "Open review" : "Review"}</Button>
+      <Button size="sm" className="ml-auto" disabled={!reviewsAvailable} onClick={() => onReview(pull)}>{pull.isLocal ? "Open review" : "Review"}</Button>
     </CardFooter>
   </Card>
 }
 
-function RepositoryReviewGroup({ repository, onReview, onRetry, openLink }: {
+function RepositoryReviewGroup({ repository, onReview, onRetry, openLink, reviewsAvailable }: {
   repository: WorkspaceReviewRepository
   onReview: (pull: PullRequest) => void
   onRetry: () => void
+  reviewsAvailable: boolean
   openLink: WorkspaceGateway["openExternalLink"]
 }) {
   return <section aria-label={`${repository.repositoryName} in ${repository.workspaceName}`} className="min-w-0 space-y-4">
@@ -104,6 +106,9 @@ function RepositoryReviewGroup({ repository, onReview, onRetry, openLink }: {
       </div>
       {!repository.loadError && <p className="shrink-0 text-sm text-muted-foreground">{repository.pullRequests.length} pull {repository.pullRequests.length === 1 ? "request" : "requests"}</p>}
     </header>
+    {repository.reviewError && <Alert><AlertTitle>Review status unavailable</AlertTitle><AlertDescription>
+      <p>{repository.reviewError}</p><Button variant="outline" size="sm" className="mt-2" onClick={onRetry}>Try again</Button>
+    </AlertDescription></Alert>}
     {repository.loadError ? <Alert variant="destructive">
       <AlertTriangle aria-hidden="true" />
       <AlertTitle>Pull requests unavailable</AlertTitle>
@@ -115,12 +120,12 @@ function RepositoryReviewGroup({ repository, onReview, onRetry, openLink }: {
       : repository.pullRequests.length === 0 ? <p className="rounded-xl border border-dashed px-5 py-8 text-sm text-muted-foreground">No active pull requests.</p>
       : <div className="grid gap-4 md:grid-cols-2 xl:grid-cols-3">
         {repository.pullRequests.map(pull => <PullRequestReviewCard
-          key={pullRequestKey(pull.identity)} pull={pull} onReview={onReview} openLink={openLink} />)}
+          key={pullRequestKey(pull.identity)} pull={pull} onReview={onReview} openLink={openLink} reviewsAvailable={reviewsAvailable && !repository.reviewError} />)}
       </div>}
   </section>
 }
 
-export function RepositoryReviews({ gateway, onOpenPullRequest }: { gateway: WorkspaceGateway; onOpenPullRequest: (selection: PullRequestSelection) => void }) {
+export function RepositoryReviews({ gateway, onOpenPullRequest, reviewsAvailable }: { gateway: WorkspaceGateway; reviewsAvailable: boolean; onOpenPullRequest: (selection: PullRequestSelection) => void }) {
   const [repositories, setRepositories] = useState<WorkspaceReviewRepository[]>()
   const [error, setError] = useState("")
   const [attempt, setAttempt] = useState(0)
@@ -149,6 +154,7 @@ export function RepositoryReviews({ gateway, onOpenPullRequest }: { gateway: Wor
       <h1 className="text-3xl font-semibold tracking-tight">Repositories</h1>
       <p className="text-sm text-muted-foreground">Active pull requests across your workspace repositories.</p>
     </header>
+    {!reviewsAvailable && <p role="status" className="text-sm text-muted-foreground">Enable the Reviews module to start or open a pull request review.</p>}
     <div className="flex flex-col gap-4 border-y py-5 sm:flex-row sm:items-center sm:justify-between">
       <div>
         <h2 className="text-lg font-semibold">Overview</h2>
@@ -188,7 +194,7 @@ export function RepositoryReviews({ gateway, onOpenPullRequest }: { gateway: Wor
       <p className="text-sm text-muted-foreground">{repositories.length === 0 ? "No repositories are registered in this Workspace." : "Try another search or clear the filters."}</p>
       {filtered && <Button variant="outline" onClick={clearFilters}>Clear filters</Button>}
     </div> : <div className="space-y-8">
-      {visible.map(repository => <RepositoryReviewGroup key={JSON.stringify([repository.workspaceName, repository.repositoryId, repository.checkoutPath])} repository={repository} openLink={gateway.openExternalLink} onRetry={() => setAttempt(value => value + 1)}
+      {visible.map(repository => <RepositoryReviewGroup key={JSON.stringify([repository.workspaceName, repository.repositoryId, repository.checkoutPath])} repository={repository} reviewsAvailable={reviewsAvailable} openLink={gateway.openExternalLink} onRetry={() => setAttempt(value => value + 1)}
         onReview={pull => onOpenPullRequest({ repositoryId: repository.repositoryId, repositoryName: repository.repositoryName, summary: pull })} />)}
     </div>}
   </section>

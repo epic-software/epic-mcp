@@ -52,9 +52,9 @@ public sealed class WorkspaceAppTests
             Assert.IsType<TextContentBlock>(Assert.Single(launch.Content)).Text);
         Assert.Equal("setup", launch.StructuredContent!.Value.GetProperty("mode").GetString());
         Assert.True(launch.StructuredContent.Value.GetProperty("firstWorkspace").GetBoolean());
-        Assert.False(launch.StructuredContent.Value.GetProperty("findingsAvailable").GetBoolean());
+        Assert.False(launch.StructuredContent.Value.GetProperty("reviewsAvailable").GetBoolean());
         var draft = await server.Client.CallToolAsync("create_workspace");
-        Assert.False(draft.StructuredContent!.Value.GetProperty("findingsAvailable").GetBoolean());
+        Assert.False(draft.StructuredContent!.Value.GetProperty("reviewsAvailable").GetBoolean());
 
         var resource = Assert.Single(await server.Client.ListResourcesAsync(), item => item.Uri == Uri);
         Assert.Equal(Uri, resource.Uri);
@@ -72,8 +72,8 @@ public sealed class WorkspaceAppTests
         Assert.Equal("fullscreen", display["preferredDisplayMode"]!.GetValue<string>());
         Assert.Equal(new[] { "inline", "fullscreen" },
             display["availableDisplayModes"]!.AsArray().Select(mode => mode!.GetValue<string>()));
-        // Allow the Changes viewer while keeping the diagram renderer out of the initial app payload.
-        Assert.InRange(System.Text.Encoding.UTF8.GetByteCount(contents.Text), 1, 1_160_000);
+        // Allow commit selection, the file tree and the diff viewer while keeping the diagram renderer in a separate resource.
+        Assert.InRange(System.Text.Encoding.UTF8.GetByteCount(contents.Text), 1, 1_190_000);
 
         const string rendererUri = "epic://workspace/mermaid.js";
         var renderer = Assert.IsType<TextResourceContents>(Assert.Single((await server.Client.ReadResourceAsync(rendererUri)).Contents));
@@ -81,23 +81,34 @@ public sealed class WorkspaceAppTests
         Assert.Contains("globalThis[\"mermaid\"]", renderer.Text);
     }
 
-    [Fact]
+    [Theory]
+    [InlineData("workspace")]
+    [InlineData("reviews")]
     [Trait("Requirement", "project-boundaries")]
-    public async Task PublishedModule_LoadsProviderBoundariesOnlyInWorkspace()
+    public async Task PublishedModule_SharesProviderServicesAndCatalogContracts(string selection)
     {
-        await using var server = await ServerProcess.StartAsync("workspace");
+        await using var server = await ServerProcess.StartAsync(selection);
 
-        var result = await server.Client.CallToolAsync("open_work_item", new Dictionary<string, object?> { ["workItemId"] = 42 });
-        Assert.True(result.IsError);
-        Assert.Contains("organization in Settings", Assert.IsType<TextContentBlock>(Assert.Single(result.Content)).Text);
+        if (selection == "workspace")
+        {
+            var result = await server.Client.CallToolAsync("open_work_item", new Dictionary<string, object?> { ["workItemId"] = 42 });
+            Assert.True(result.IsError);
+            Assert.Contains("organization in Settings", Assert.IsType<TextContentBlock>(Assert.Single(result.Content)).Text);
+        }
 
         var probe = await server.ProbeAsync();
         var contexts = probe.GetProperty("contexts").EnumerateArray().ToArray();
-        foreach (var assembly in new[] { "Epic.Ports", "Epic.Contracts" })
+        foreach (var assembly in new[] { "Epic.Providers.Contracts", "Epic.Labs.Workspace.Contracts", "Epic.Labs.Reviews.Contracts", "Epic.Labs.Index.Contracts" })
         {
             var context = Assert.Single(contexts, context => context.GetProperty("assemblies").EnumerateArray()
                 .Any(item => item.GetProperty("name").GetString() == assembly));
-            Assert.Equal("module:workspace", context.GetProperty("name").GetString());
+            Assert.Equal("Default", context.GetProperty("name").GetString());
+        }
+        foreach (var adapter in selection == "workspace" ? new[] { "Epic.Ado.Connector" } : new[] { "Epic.Ado.Connector", "Epic.Infra.Git" })
+        {
+            var context = Assert.Single(contexts, context => context.GetProperty("assemblies").EnumerateArray()
+                .Any(item => item.GetProperty("name").GetString() == adapter));
+            Assert.Equal("module:" + selection, context.GetProperty("name").GetString());
         }
     }
 
@@ -114,7 +125,7 @@ public sealed class WorkspaceAppTests
         }).ToArray();
         var environment = new Dictionary<string, string?> { ["EPIC_DATABASE"] = Path.Combine(root, "epic.db") };
 
-        await using (var server = await ServerProcess.StartAsync("findings,workspace", extra: environment, capabilities: Apps))
+        await using (var server = await ServerProcess.StartAsync("reviews,workspace", extra: environment, capabilities: Apps))
         {
             var listing = await Call(server, "browse_folders", ("path", root));
             Assert.Equal(root, listing.GetProperty("path").GetString());
@@ -139,7 +150,7 @@ public sealed class WorkspaceAppTests
             await Error(server, "launch", "already in use", ("draftId", draftId), ("name", "Epic Development"),
                 ("repositories", new[] { repositories[0], repositories[1] with { name = "WEB CLIENT" } }));
             Assert.True((await Call(server, "open")).GetProperty("firstWorkspace").GetBoolean());
-            Assert.Empty((await Call(server, "review_catalog", ("workspaceId", Guid.Empty))).GetProperty("repositories").EnumerateArray());
+            Assert.DoesNotContain(await server.Client.ListToolsAsync(), tool => tool.Name == "workspace_review_catalog");
 
             var first = await Launch(" Epic Development ");
             Assert.Equal(draftId, first.GetProperty("id").GetGuid());
@@ -157,16 +168,16 @@ public sealed class WorkspaceAppTests
             Task<JsonElement> Launch(string name) => Call(server, "launch", ("draftId", draftId), ("name", name), ("repositories", repositories));
         }
 
-        await using (var server = await ServerProcess.StartAsync("findings,workspace", extra: environment, capabilities: Apps))
+        await using (var server = await ServerProcess.StartAsync("reviews,workspace", extra: environment, capabilities: Apps))
         {
             var open = await Call(server, "open");
             Assert.Equal("workspace", open.GetProperty("mode").GetString());
-            Assert.True(open.GetProperty("findingsAvailable").GetBoolean());
+            Assert.True(open.GetProperty("reviewsAvailable").GetBoolean());
             Assert.Equal(31, open.GetProperty("conceptCount").GetInt32());
             var identity = open.GetProperty("workspace");
             Assert.Equal("Epic Development", identity.GetProperty("name").GetString());
             Assert.Equal(identity.GetProperty("id").GetGuid().ToString("N")[..20], identity.GetProperty("code").GetString());
-            var catalog = (await Call(server, "review_catalog", ("workspaceId", identity.GetProperty("id").GetGuid()))).GetProperty("repositories").EnumerateArray().ToArray();
+            var catalog = (await Call(server, "reviews_catalog", ("workspaceId", identity.GetProperty("id").GetGuid()))).GetProperty("repositories").EnumerateArray().ToArray();
             Assert.All(catalog, item => Assert.Equal("Epic Development", item.GetProperty("workspaceName").GetString()));
             Assert.Equal(folders.Order(), catalog.Select(item => item.GetProperty("checkoutPath").GetString()).Order());
             foreach (var expected in repositories)
@@ -183,7 +194,7 @@ public sealed class WorkspaceAppTests
             Assert.Equal("Second workspace", second.GetProperty("name").GetString());
             var ambiguous = await Call(server, "open");
             Assert.Equal(2, ambiguous.GetProperty("workspaces").GetArrayLength());
-            Assert.Empty((await Call(server, "review_catalog", ("workspaceId", second.GetProperty("id").GetGuid())))
+            Assert.Empty((await Call(server, "reviews_catalog", ("workspaceId", second.GetProperty("id").GetGuid())))
                 .GetProperty("repositories").EnumerateArray());
             Assert.True(!ambiguous.TryGetProperty("workspace", out var selection) || selection.ValueKind == JsonValueKind.Null);
         }
@@ -197,7 +208,7 @@ public sealed class WorkspaceAppTests
         string contextId;
         string rootId;
         string fieldId;
-        await using (var server = await ServerProcess.StartAsync("findings,workspace", extra: environment, capabilities: Apps))
+        await using (var server = await ServerProcess.StartAsync("reviews,workspace", extra: environment, capabilities: Apps))
         {
             var model = await Call(server, "model_get");
             Assert.Equal(31, model.GetProperty("concepts").GetArrayLength());
@@ -275,8 +286,8 @@ public sealed class WorkspaceAppTests
     {
         var path = Path.Combine(ServerProcess.Repository, "artifacts", "tests", Guid.NewGuid() + ".db");
         var environment = new Dictionary<string, string?> { ["EPIC_DATABASE"] = path };
-        await using var first = await ServerProcess.StartAsync("findings,workspace", extra: environment, capabilities: Apps);
-        await using var second = await ServerProcess.StartAsync("findings,workspace", extra: environment, capabilities: Apps);
+        await using var first = await ServerProcess.StartAsync("reviews,workspace", extra: environment, capabilities: Apps);
+        await using var second = await ServerProcess.StartAsync("reviews,workspace", extra: environment, capabilities: Apps);
         var tools = await first.Client.ListToolsAsync();
         foreach (var reviewTool in new[] { "workspace_findings_list", "workspace_flag_decide" })
         {
@@ -288,9 +299,9 @@ public sealed class WorkspaceAppTests
                 ? properties.EnumerateObject().Select(property => property.Name).Order(StringComparer.Ordinal).ToArray() : [];
             Assert.Equal(reviewTool == "workspace_flag_decide" ? new[] { "accept", "id", "workspaceId" } : ["workspaceId"], arguments);
         }
-        Assert.True((await Call(first, "open")).GetProperty("findingsAvailable").GetBoolean());
+        Assert.True((await Call(first, "open")).GetProperty("reviewsAvailable").GetBoolean());
         var draft = await first.Client.CallToolAsync("create_workspace");
-        Assert.True(draft.StructuredContent!.Value.GetProperty("findingsAvailable").GetBoolean());
+        Assert.True(draft.StructuredContent!.Value.GetProperty("reviewsAvailable").GetBoolean());
         var registration = JsonSerializer.SerializeToElement(CompositionCases.ValidArguments("findings_register")["request"]!)
             .EnumerateObject().ToDictionary(property => property.Name, property => (object?)property.Value);
         var workspaceId = draft.StructuredContent.Value.GetProperty("draftId").GetGuid();
@@ -310,7 +321,7 @@ public sealed class WorkspaceAppTests
                 sourceRefName = sourceBranch,
                 observedAtUtc = DateTimeOffset.UtcNow
             };
-        await first.ActionJsonAsync("findings.register", registration);
+        await first.ActionJsonAsync("reviews.register", registration);
         await using var db = new Microsoft.Data.Sqlite.SqliteConnection(new Microsoft.Data.Sqlite.SqliteConnectionStringBuilder
         {
             DataSource = path, ForeignKeys = true, Pooling = false
@@ -364,7 +375,7 @@ public sealed class WorkspaceAppTests
     [Fact, Trait("Requirement", "workspace-scoped-review"), Trait("Requirement", "flag-registration-evidence")]
     public async Task FlagRegistration_PersistsSuppliedEvidenceOnlyInTheSelectedWorkspace()
     {
-        await using var server = await ServerProcess.StartAsync("findings,workspace", capabilities: Apps);
+        await using var server = await ServerProcess.StartAsync("reviews,workspace", capabilities: Apps);
         var first = await CreateWorkspace("First");
         var second = await CreateWorkspace("Second");
         var tools = await server.Client.ListToolsAsync();
@@ -396,7 +407,7 @@ public sealed class WorkspaceAppTests
         var finding = new { operationKey = "second-finding", title = "Second workspace concern", shortDescription = "Review evidence.",
             ownerReference = "second", repositoryId = second.Repository, repositoryKey = "repo", revisionId = "second-revision",
             evidenceSchemaVersion = 1, severity = "High", reportBase64 = "" };
-        await server.ActionJsonAsync("findings.register", finding);
+        await server.ActionJsonAsync("reviews.register", finding);
         var firstReview = await Call(server, "findings_list", ("workspaceId", first.Workspace));
         var flag = Assert.Single(firstReview.GetProperty("flags").EnumerateArray());
         var revision = flag.GetProperty("revision");
@@ -465,11 +476,16 @@ public sealed class WorkspaceAppTests
     [Fact]
     public async Task AppVisibilityDoesNotGrantWritePermission()
     {
-        await using var server = await ServerProcess.StartAsync("workspace",
+        await using var server = await ServerProcess.StartAsync("reviews,workspace",
             extra: new() { ["MCP_ALLOWED_ACTIONS"] = "workspace.read" }, capabilities: Apps);
-        Assert.Empty((await Call(server, "review_catalog", ("workspaceId", Guid.Empty))).GetProperty("repositories").EnumerateArray());
+        await Error(server, "reviews_catalog", "not authorized", ("workspaceId", Guid.Empty));
         var identity = new { repository = new { provider = "ado", organization = "team", nativeRepositoryId = "repo" }, reference = "number:42" };
-        await Error(server, "pull_request_review", "not authorized", ("workspaceId", Guid.NewGuid()), ("repositoryId", "outside"), ("identity", identity));
+        var denied = await server.Client.CallToolAsync("reviews_pull_request_review", new Dictionary<string, object?>
+        {
+            ["workspaceId"] = Guid.NewGuid(), ["repositoryId"] = "outside", ["identity"] = identity
+        });
+        Assert.True(denied.IsError);
+        Assert.Contains("not authorized", Assert.IsType<TextContentBlock>(Assert.Single(denied.Content)).Text);
         await Error(server, "context_create", "not authorized", ("input", Context("Denied")));
         await Error(server, "browse_folders", "not authorized");
         await Error(server, "launch", "not authorized", ("draftId", Guid.NewGuid()), ("name", "Denied"), ("repositories", Array.Empty<object>()));
@@ -515,7 +531,7 @@ public sealed class WorkspaceAppTests
     private static async Task<JsonElement> Call(ServerProcess server, string operation, params (string Name, object Value)[] arguments)
     {
         using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(30));
-        var result = await server.Client.CallToolAsync("workspace_" + operation,
+        var result = await server.Client.CallToolAsync(operation.StartsWith("reviews_", StringComparison.Ordinal) ? operation : "workspace_" + operation,
             arguments.ToDictionary(pair => pair.Name, pair => (object?)pair.Value), cancellationToken: timeout.Token);
         Assert.False(result.IsError == true, string.Join(" ", result.Content.OfType<TextContentBlock>().Select(item => item.Text)));
         return result.StructuredContent!.Value;
@@ -524,7 +540,7 @@ public sealed class WorkspaceAppTests
     private static async Task Error(ServerProcess server, string operation, string message, params (string Name, object Value)[] arguments)
     {
         using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(30));
-        var result = await server.Client.CallToolAsync("workspace_" + operation,
+        var result = await server.Client.CallToolAsync(operation.StartsWith("reviews_", StringComparison.Ordinal) ? operation : "workspace_" + operation,
             arguments.ToDictionary(pair => pair.Name, pair => (object?)pair.Value), cancellationToken: timeout.Token);
         Assert.True(result.IsError == true);
         Assert.Contains(message, Assert.IsType<TextContentBlock>(Assert.Single(result.Content)).Text);

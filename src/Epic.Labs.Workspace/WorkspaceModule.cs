@@ -28,7 +28,7 @@ public sealed class WorkspaceModule : IMcpModule, IMcpAppHost
     /// <inheritdoc/>
     public IReadOnlyCollection<McpFeature> Features => [
         ..WorkspaceTools.Names.Select(name => new McpFeature("tool", name)),
-        new("tool", RepositoryChangesTools.ListName), new("tool", RepositoryChangesTools.PatchName),
+        new("tool", RepositoryChangesTools.ListName), new("tool", RepositoryChangesTools.PatchName), new("tool", RepositoryChangesTools.CommitsName),
         new("resource", "workspace_app"), new("resource", "workspace_diagram_renderer")];
     /// <inheritdoc/>
     public IReadOnlyCollection<ModuleCapability> Capabilities => [
@@ -41,12 +41,10 @@ public sealed class WorkspaceModule : IMcpModule, IMcpAppHost
         services.Configure<McpServerOptions>(options => options.ServerInstructions = string.Join("\r\n",
             new[] { options.ServerInstructions, ToolSelectionInstructions }.Where(instruction => !string.IsNullOrWhiteSpace(instruction))));
         services.AddWorkspacePersistence(path);
-        services.AddSingleton<ICheckoutOriginReader, GitCheckoutOriginReader>();
         services.AddSingleton<WorkItemReports>();
         services.AddSingleton(new WorkspaceDatabasePath(path));
         services.AddSingleton<DefinitionService>();
         services.AddSingleton<WorkspaceRegistration>();
-        services.AddSingleton<RepositoryPullRequests>();
         services.AddSingleton<IRepositoryDiffReader, GitRepositoryDiffReader>();
         services.AddSingleton<RepositoryChanges>();
     }

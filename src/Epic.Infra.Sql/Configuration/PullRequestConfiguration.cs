@@ -1,5 +1,5 @@
 using System.Text.Json;
-using Epic.Domain.Reviews.PullRequest;
+using Epic.Labs.Reviews.Domain.PullRequests;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.EntityFrameworkCore.Metadata.Builders;
 
@@ -45,7 +45,7 @@ internal sealed class PullRequestConfiguration : IEntityTypeConfiguration<PullRe
         builder.Property(x => x.Number);
         builder.Property(x => x.SourceRepository).HasConversion(
             value => JsonSerializer.Serialize(value, (JsonSerializerOptions?)null),
-            value => JsonSerializer.Deserialize<RepositoryIdentity>(value, (JsonSerializerOptions?)null));
+            value => JsonSerializer.Deserialize<PullRequestRepository>(value, (JsonSerializerOptions?)null));
         builder.Property(x => x.WebUrl).HasConversion(value => value!.AbsoluteUri, value => new Uri(value));
     }
 }

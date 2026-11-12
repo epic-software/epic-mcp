@@ -88,27 +88,32 @@ test("repository browsing stays read-only and review and detail calls preserve t
     async openLink() { throw new Error("Unexpected external link.") },
     async callServerTool(request, options) {
       requests.push(request)
-      if (request.name === "workspace_review_catalog") {
+      if (request.name === "reviews_catalog") {
         assert.equal(options?.signal, controller.signal)
         return { content: [], structuredContent: { repositories } }
       }
-      if (request.name === "workspace_pull_request_detail") {
+      if (request.name === "reviews_list") {
+        assert.equal(options?.signal, controller.signal)
+        return { content: [], structuredContent: { reviews: [{ repositoryId: "repo", identity }] } }
+      }
+      if (request.name === "reviews_pull_request_detail") {
         assert.equal(options?.signal, controller.signal)
         return { content: [], structuredContent: { repositoryId: "repo", repositoryName: "Repository", details: { summary, commentCount: 4 } } }
       }
       assert.equal(options?.signal, controller.signal)
       return { content: [], structuredContent: summary }
     },
-  }, "workspace-a")
-  assert.deepEqual(await gateway.readReviewCatalog(controller.signal), repositories)
+  }, "workspace-a", true)
+  assert.deepEqual(await gateway.readReviewCatalog(controller.signal), [{ ...repositories[0], pullRequests: [summary] }])
   assert.deepEqual(await gateway.reviewPullRequest("repo", identity, controller.signal), summary)
   const detail = await gateway.readPullRequestDetail("repo", identity, controller.signal)
   assert.equal(detail.repositoryId, "repo")
   assert.equal(detail.details.commentCount, 4)
   assert.deepEqual(requests, [
-    { name: "workspace_review_catalog", arguments: { workspaceId: "workspace-a" } },
-    { name: "workspace_pull_request_review", arguments: { workspaceId: "workspace-a", repositoryId: "repo", identity } },
-    { name: "workspace_pull_request_detail", arguments: { workspaceId: "workspace-a", repositoryId: "repo", identity } },
+    { name: "reviews_catalog", arguments: { workspaceId: "workspace-a" } },
+    { name: "reviews_list", arguments: { workspaceId: "workspace-a" } },
+    { name: "reviews_pull_request_review", arguments: { workspaceId: "workspace-a", repositoryId: "repo", identity } },
+    { name: "reviews_pull_request_detail", arguments: { workspaceId: "workspace-a", repositoryId: "repo", identity } },
   ])
 })
 
@@ -131,7 +136,7 @@ test("Azure DevOps links open through the MCP host and surface blocked navigatio
 test("repository changes use repository tools and pass the list endpoints to the selected patch", async () => {
   const calls: [unknown, AbortSignal | undefined][] = []
   const file = { path: "both.txt", layer: "staged", status: "M" } as const
-  const list = { branch: "feature", headCommit: "head", baseRef: null, baseCommit: null, files: [file] }
+  const list = { branch: "feature", headCommit: "head", baseRef: null, baseCommit: null, comparison: "workingTree" as const, commit: null, files: [file] }
   const patch = { state: "text", text: "+staged\n" }
   const gateway = createMcpWorkspaceGateway({
     async callServerTool(request, options) {
@@ -143,9 +148,79 @@ test("repository changes use repository tools and pass the list endpoints to the
   const { signal } = new AbortController()
 
   assert.deepEqual(await gateway.listRepositoryChanges("repo", "workingTree", signal), list)
-  assert.deepEqual(await gateway.readRepositoryPatch("repo", file, list.headCommit, list.baseCommit, signal), patch)
+  assert.deepEqual(await gateway.readRepositoryPatch("repo", file, list, signal), patch)
   assert.deepEqual(calls, [
     [{ name: "repository_changes_list", arguments: { workspaceId: "workspace", repositoryId: "repo", comparison: "workingTree" } }, signal],
-    [{ name: "repository_changes_patch", arguments: { workspaceId: "workspace", repositoryId: "repo", layer: "staged", path: "both.txt", headCommit: "head", baseCommit: null } }, signal],
+    [{ name: "repository_changes_patch", arguments: { workspaceId: "workspace", repositoryId: "repo", layer: "staged", path: "both.txt", headCommit: "head", baseCommit: null, comparison: "workingTree", commit: null } }, signal],
+  ])
+})
+
+test("Workspace alone does not call Reviews catalog or membership tools", async () => {
+  const requests: string[] = []
+  const gateway = createMcpWorkspaceGateway({
+    async openLink() { return {} },
+    async callServerTool(request) {
+      requests.push(request.name)
+      throw new Error("A disabled module must not be called.")
+    },
+  }, "workspace-a", false)
+  await assert.rejects(gateway.readReviewCatalog(), /Enable the Reviews module/)
+  assert.deepEqual(requests, [])
+})
+
+test("an unavailable Reviews membership read preserves provider browsing and exposes a separate review error", async () => {
+  const repositories = [{ repositoryId: "repo", pullRequests: [{
+    identity: { repository: { provider: "ado", organization: "team", nativeRepositoryId: "native" }, reference: "number:42" }, isLocal: false,
+  }] }]
+  const gateway = createMcpWorkspaceGateway({
+    async openLink() { return {} },
+    async callServerTool(request) {
+      if (request.name === "reviews_catalog")
+        return { content: [], structuredContent: { repositories } }
+      assert.equal(request.name, "reviews_list")
+      return { isError: true, content: [{ type: "text", text: "Reviews access is not authorized." }] }
+    },
+  }, "workspace-a", true)
+  const catalog = await gateway.readReviewCatalog()
+  assert.equal(catalog.length, 1)
+  assert.equal(catalog[0].pullRequests.length, 1)
+  assert.equal(catalog[0].pullRequests[0].isLocal, false)
+  assert.equal(catalog[0].reviewError, "Reviews access is not authorized.")
+})
+
+test("cancelling an optional membership read still cancels the catalog operation", async () => {
+  const controller = new AbortController()
+  const gateway = createMcpWorkspaceGateway({
+    async openLink() { return {} },
+    async callServerTool(request) {
+      if (request.name === "reviews_catalog")
+        return { content: [], structuredContent: { repositories: [] } }
+      controller.abort()
+      throw new DOMException("Cancelled", "AbortError")
+    },
+  }, "workspace-a", true)
+  await assert.rejects(gateway.readReviewCatalog(controller.signal), { name: "AbortError" })
+})
+
+test("selected commit comparisons and suggestions preserve repository scope and cancellation", async () => {
+  const calls: [unknown, AbortSignal | undefined][] = []
+  const controller = new AbortController()
+  const file = { path: "src/file.ts", layer: "committed", status: "M" } as const
+  const changes = { branch: "feature", headCommit: "head", baseRef: "base", baseCommit: "base", comparison: "againstCommit" as const, commit: "base", files: [file] }
+  const commits = [{ sha: "base", shortSha: "base", subject: "Change", author: "Author", committedAt: "2026-01-01T00:00:00Z" }]
+  const gateway = createMcpWorkspaceGateway({
+    async openLink() { return {} },
+    async callServerTool(request, options) {
+      calls.push([request, options?.signal])
+      return { content: [], structuredContent: request.name === "repository_commits_list" ? commits : changes }
+    },
+  }, "workspace")
+  assert.deepEqual(await gateway.listRepositoryCommits("repo", "Change", controller.signal), commits)
+  assert.deepEqual(await gateway.listRepositoryChanges("repo", "againstCommit", controller.signal, "base"), changes)
+  await gateway.readRepositoryPatch("repo", file, changes, controller.signal)
+  assert.deepEqual(calls, [
+    [{ name: "repository_commits_list", arguments: { workspaceId: "workspace", repositoryId: "repo", query: "Change" } }, controller.signal],
+    [{ name: "repository_changes_list", arguments: { workspaceId: "workspace", repositoryId: "repo", comparison: "againstCommit", commit: "base" } }, controller.signal],
+    [{ name: "repository_changes_patch", arguments: { workspaceId: "workspace", repositoryId: "repo", layer: "committed", path: "src/file.ts", headCommit: "head", baseCommit: "base", comparison: "againstCommit", commit: "base" } }, controller.signal],
   ])
 })

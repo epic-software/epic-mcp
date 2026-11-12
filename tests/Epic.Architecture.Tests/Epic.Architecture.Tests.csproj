@@ -1,7 +1,8 @@
 <Project Sdk="Microsoft.NET.Sdk">
   <PropertyGroup><IsTestProject>true</IsTestProject><IsPackable>false</IsPackable></PropertyGroup>
   <ItemGroup>
-    <ProjectReference Include="../../src/Epic.Contracts/Epic.Contracts.csproj" />
+    <ProjectReference Include="../../src/Epic.Labs.Index.Contracts/Epic.Labs.Index.Contracts.csproj" />
+    <ProjectReference Include="../../src/Epic.Providers.Contracts/Epic.Providers.Contracts.csproj" />
     <ProjectReference Include="../../src/Epic.Infra.Sql/Epic.Infra.Sql.csproj" />
     <ProjectReference Include="../../src/Epic.Mcp.Host/Epic.Mcp.Host.csproj" />
     <PackageReference Include="Microsoft.EntityFrameworkCore.Sqlite" />

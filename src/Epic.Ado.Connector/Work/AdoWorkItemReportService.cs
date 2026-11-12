@@ -1,0 +1,40 @@
+using Epic.Providers.Contracts.WorkItems;
+using System.Globalization;
+using Epic.Ado.Connector.Reporting;
+using Epic.Ado.Connector.TestCases;
+using Microsoft.TeamFoundation.WorkItemTracking.WebApi;
+
+namespace Epic.Ado.Connector.Work;
+
+/// <summary>
+/// Collects ADO evidence and renders the same Markdown as the connector's file reports.
+/// </summary>
+public sealed class AdoWorkItemReportService(Func<CancellationToken, Uri?> readConfiguredOrganization, Func<string?> readToken) : IWorkItemReportService
+{
+    /// <inheritdoc />
+    public async Task<WorkItemReportDto> GenerateReportAsync(int workItemId, CancellationToken cancellationToken)
+    {
+        ArgumentOutOfRangeException.ThrowIfLessThan(workItemId, 1);
+        cancellationToken.ThrowIfCancellationRequested();
+        var organization = readConfiguredOrganization(cancellationToken)
+            ?? throw new WorkItemReportAccessException("Choose an Azure DevOps organization in Settings before reading work items.");
+        var token = readToken();
+        if (string.IsNullOrWhiteSpace(token))
+            throw new WorkItemReportAccessException("Set EPIC_ADO_PAT on the Epic host with Azure DevOps work item read access.");
+        try
+        {
+            using var connection = new AdoConnection(organization, token);
+            var workItems = new WorkItemRetriever(await connection.GetClientAsync<WorkItemTrackingHttpClient>(cancellationToken));
+            var retriever = new RelatedWorkItemRetriever(workItems, new TestCaseRetriever(workItems));
+            var context = await retriever.RetrieveAsync(workItemId, cancellationToken);
+            var sourceUrl = organization.AbsoluteUri.TrimEnd('/') + "/" + Uri.EscapeDataString(context.Root.Fields["System.TeamProject"])
+                + "/_workitems/edit/" + workItemId.ToString(CultureInfo.InvariantCulture);
+            return new(workItemId, context.Root.Title, sourceUrl, new MarkdownWriter().Render(context));
+        }
+        catch (OperationCanceledException) { throw; }
+        catch (Exception)
+        {
+            throw new WorkItemReportAccessException("Could not read the complete Azure DevOps work item context. Check EPIC_ADO_PAT, the organization and work item read access.");
+        }
+    }
+}

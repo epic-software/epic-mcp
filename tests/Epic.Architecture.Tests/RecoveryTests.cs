@@ -20,16 +20,16 @@ public sealed class RecoveryTests
         var input = CompositionCases.ValidArguments("findings_register");
         string committedId;
         string committedAt;
-        await using (var first = await ServerProcess.StartAsync("findings", extra: new() { ["EPIC_DATABASE"] = path }))
+        await using (var first = await ServerProcess.StartAsync("reviews", extra: new() { ["EPIC_DATABASE"] = path }))
         {
             var discarded = await first.Client.CallToolAsync("findings_register", input);
             Assert.False(discarded.IsError == true);
-            var rows = await first.ActionJsonAsync("findings.query", new { text = "Title 31" });
+            var rows = await first.ActionJsonAsync("reviews.query", new { text = "Title 31" });
             var stored = Assert.Single(rows.EnumerateArray());
             committedId = stored.GetProperty("id").GetString()!;
             committedAt = stored.GetProperty("registeredAt").GetString()!;
         }
-        await using var subject = await ServerProcess.StartAsync("findings", extra: new() { ["EPIC_DATABASE"] = path });
+        await using var subject = await ServerProcess.StartAsync("reviews", extra: new() { ["EPIC_DATABASE"] = path });
 
         var replay = await subject.Client.CallToolAsync("findings_register", input);
         Assert.False(replay.IsError == true);
@@ -48,15 +48,15 @@ public sealed class RecoveryTests
     {
         var path = Path.Combine(ServerProcess.Repository, "artifacts", "tests", Guid.NewGuid() + ".db");
         var environment = new Dictionary<string, string?> { ["EPIC_DATABASE"] = path };
-        await using var first = await ServerProcess.StartAsync("findings", extra: environment);
-        await using var second = await ServerProcess.StartAsync("findings", extra: environment);
+        await using var first = await ServerProcess.StartAsync("reviews", extra: environment);
+        await using var second = await ServerProcess.StartAsync("reviews", extra: environment);
         var input = CompositionCases.ValidArguments("findings_register")["request"]!;
 
-        var results = await Task.WhenAll(first.ActionJsonAsync("findings.register", input), second.ActionJsonAsync("findings.register", input));
+        var results = await Task.WhenAll(first.ActionJsonAsync("reviews.register", input), second.ActionJsonAsync("reviews.register", input));
 
         Assert.Equal(results[0].GetProperty("id").GetString(), results[1].GetProperty("id").GetString());
         Assert.Equal(results[0].GetProperty("registeredAt").GetString(), results[1].GetProperty("registeredAt").GetString());
-        Assert.Single((await second.ActionJsonAsync("findings.query", new { })).EnumerateArray());
+        Assert.Single((await second.ActionJsonAsync("reviews.query", new { })).EnumerateArray());
     }
 
     [Theory, Trait("Requirement", "finding-startup-empty")]
@@ -71,8 +71,8 @@ public sealed class RecoveryTests
         };
         for (var attempt = 0; attempt < 2; attempt++)
         {
-            await using var host = await ServerProcess.StartAsync("findings", extra: environment);
-            var rows = await host.ActionJsonAsync("findings.query", new { });
+            await using var host = await ServerProcess.StartAsync("reviews", extra: environment);
+            var rows = await host.ActionJsonAsync("reviews.query", new { });
             Assert.Empty(rows.EnumerateArray());
         }
     }
@@ -104,15 +104,17 @@ public sealed class RecoveryTests
             Assert.Equal("wal", await command.ExecuteScalarAsync());
         }
 
-        await using var host = await ServerProcess.StartAsync("findings", extra: new() { ["EPIC_DATABASE"] = path });
-        var rows = await host.ActionJsonAsync("findings.query", new { });
+        await using var host = await ServerProcess.StartAsync("reviews", extra: new() { ["EPIC_DATABASE"] = path });
+        var rows = await host.ActionJsonAsync("reviews.query", new { });
         Assert.Empty(rows.EnumerateArray());
     }
 
     [Theory, Trait("Requirement", "database-physical-schema")]
-    [InlineData("IndexSummaryRequests", "index", "findings,workspace")]
-    [InlineData("WorkspacePullRequestReviews", "workspace", "findings,index")]
-    [InlineData("FindingRegistrationReceipts", "findings", "workspace,index")]
+    [InlineData("IndexSummaryRequests", "index", "reviews,workspace")]
+    [InlineData("WorkspacePullRequestReviews", "reviews", "workspace,index")]
+    [InlineData("PullRequests", "reviews", "workspace,index")]
+    [InlineData("Settings", "reviews,workspace", "index")]
+    [InlineData("FindingRegistrationReceipts", "reviews", "workspace,index")]
     public async Task Initialize_MissingTableBlocksOnlyTheFeatureThatNeedsIt(string table, string affected, string unaffected)
     {
         var path = Path.Combine(ServerProcess.Repository, "artifacts", "tests", Guid.NewGuid() + ".db");
@@ -146,7 +148,7 @@ public sealed class RecoveryTests
         Directory.CreateDirectory(Path.GetDirectoryName(path)!);
         await File.WriteAllBytesAsync(path, new byte[1024]);
 
-        var result = await ServerProcess.FailedStartAsync("findings", Path.Combine(ServerProcess.PublishRoot, "modules"),
+        var result = await ServerProcess.FailedStartAsync("reviews", Path.Combine(ServerProcess.PublishRoot, "modules"),
             new() { ["EPIC_DATABASE"] = path });
 
         Assert.Equal(1, result.ExitCode);

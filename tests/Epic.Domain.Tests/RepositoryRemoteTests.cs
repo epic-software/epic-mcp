@@ -1,5 +1,4 @@
-using Epic.Domain.Labs;
-using Epic.Domain.Reviews.PullRequest;
+using Epic.Labs.Workspace.Domain;
 using Xunit;
 
 namespace Epic.Domain.Tests;

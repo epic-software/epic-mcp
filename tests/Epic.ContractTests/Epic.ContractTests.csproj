@@ -1,12 +1,19 @@
 <Project Sdk="Microsoft.NET.Sdk">
   <PropertyGroup><IsTestProject>true</IsTestProject><IsPackable>false</IsPackable></PropertyGroup>
   <ItemGroup>
+    <ProjectReference Include="../../src/Epic.Providers.Contracts/Epic.Providers.Contracts.csproj" />
+    <ProjectReference Include="../../src/Epic.Labs.Index.Contracts/Epic.Labs.Index.Contracts.csproj" />
+    <ProjectReference Include="../../src/Epic.Labs.Reviews.Contracts/Epic.Labs.Reviews.Contracts.csproj" />
+    <ProjectReference Include="../../src/Epic.Labs.Workspace.Contracts/Epic.Labs.Workspace.Contracts.csproj" />
+    <ProjectReference Include="../../src/Epic.Labs.Workspace.Domain/Epic.Labs.Workspace.Domain.csproj" />
+    <ProjectReference Include="../../src/Epic.Configuration/Epic.Configuration.csproj" />
+    <ProjectReference Include="../../src/Epic.Reviews.Package/Epic.Reviews.Package.csproj" />
     <Compile Include="../Epic.Architecture.Tests/CompositionCases.cs" Link="WireFixtures.cs" />
     <ProjectReference Include="../../src/Epic.Mcp.Host/Epic.Mcp.Host.csproj" />
     <ProjectReference Include="../../src/Epic.Ado.Connector/Epic.Ado.Connector.csproj" />
     <ProjectReference Include="../../src/Epic.Workspace.Package/Epic.Workspace.Package.csproj" />
     <ProjectReference Include="../../src/Epic.Infra.Sql/Epic.Infra.Sql.csproj" />
-    <ProjectReference Include="../../src/Epic.Labs.Findings/Epic.Labs.Findings.csproj" />
+    <ProjectReference Include="../../src/Epic.Labs.Reviews/Epic.Labs.Reviews.csproj" />
     <ProjectReference Include="../../src/Epic.Labs.Workspace/Epic.Labs.Workspace.csproj" />
     <ProjectReference Include="../../src/Epic.Labs.Index/Epic.Labs.Index.csproj" />
     <ProjectReference Include="../../src/Epic.PromptAssistance/Epic.PromptAssistance.csproj" />

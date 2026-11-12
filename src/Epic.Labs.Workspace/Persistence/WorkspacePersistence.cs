@@ -12,10 +12,10 @@ internal static class WorkspacePersistence
 {
     internal static void AddWorkspacePersistence(this IServiceCollection services, string path)
     {
+        services.AddWorkspaceCatalog(path);
         services.AddDbContextFactory<DefinitionDbContext>(options => EpicDatabase.Configure(options, path));
         services.AddSingleton<IDefinitionStore, DefinitionStore>();
         services.AddSingleton<IWorkspaceRegistrationStore>(new WorkspaceRegistrationAdapter(new WorkspaceRegistrationStore(path)));
         services.AddSingleton<IRepositoryFolders, RepositoryFolderBrowser>();
-        services.AddSingleton<IRepositoryReviewStore>(new RepositoryReviewStore(path));
     }
 }

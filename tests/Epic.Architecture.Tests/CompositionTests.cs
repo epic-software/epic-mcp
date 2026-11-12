@@ -12,9 +12,9 @@ public sealed class CompositionTests
 {
     public static TheoryData<string, string[]> Compositions => new()
     {
-        { "", [] }, { "findings", ["findings"] },
+        { "", [] }, { "reviews", ["reviews"] },
         { "prompt-assistance", ["prompt-assistance"] },
-        { "findings,prompt-assistance", ["findings", "prompt-assistance"] }
+        { "prompt-assistance,reviews", ["prompt-assistance", "reviews"] }
     };
 
     /// <summary>
@@ -33,6 +33,54 @@ public sealed class CompositionTests
         Assert.Equal(snapshot.Tools, snapshot.Declarations.Where(feature => feature.Kind == "tool").Select(feature => feature.Name).Order(StringComparer.Ordinal));
         Assert.Equal(snapshot.Resources, snapshot.Declarations.Where(feature => feature.Kind == "resource").Select(feature => feature.Name).Order(StringComparer.Ordinal));
         Assert.Equal(snapshot.Prompts, snapshot.Declarations.Where(feature => feature.Kind == "prompt").Select(feature => feature.Name).Order(StringComparer.Ordinal));
+    }
+
+    [Theory, Trait("Requirement", "pull-request-review-boundaries")]
+    [InlineData("reviews", true)]
+    [InlineData("workspace", false)]
+    [InlineData("reviews,workspace", true)]
+    public async Task Reviews_ModuleSelection_ControlsOwnershipAndChecksScopeBeforeProviderAccess(string selection, bool available)
+    {
+        await using var server = await ServerProcess.StartAsync(selection);
+        var tools = await server.Client.ListToolsAsync();
+        Assert.DoesNotContain(tools, tool => tool.Name is "workspace_review_catalog" or "workspace_pull_request_review" or "workspace_pull_request_detail");
+        var reviewNames = new[] { "reviews_list", "reviews_pull_request_review", "reviews_pull_request_detail" };
+        Assert.Equal(available, tools.Any(tool => tool.Name == "reviews_catalog"));
+        foreach (var name in reviewNames)
+            Assert.Equal(available, tools.Any(tool => tool.Name == name));
+        if (!available) return;
+        var workspaceId = Guid.NewGuid();
+        var catalog = await server.Client.CallToolAsync("reviews_catalog", new Dictionary<string, object?> { ["workspaceId"] = workspaceId });
+        Assert.False(catalog.IsError == true);
+        Assert.Empty(catalog.StructuredContent!.Value.GetProperty("repositories").EnumerateArray());
+        var listed = await server.Client.CallToolAsync("reviews_list",
+            new Dictionary<string, object?> { ["workspaceId"] = workspaceId });
+        Assert.False(listed.IsError == true);
+        Assert.Empty(listed.StructuredContent!.Value.GetProperty("reviews").EnumerateArray());
+        foreach (var name in reviewNames.Skip(1))
+        {
+            var result = await server.Client.CallToolAsync(name, new Dictionary<string, object?>
+            {
+                ["workspaceId"] = workspaceId, ["repositoryId"] = "unregistered",
+                ["identity"] = new { repository = new { provider = "test", organization = "team", nativeRepositoryId = "repo" }, reference = "external:42" }
+            });
+            Assert.True(result.IsError);
+            Assert.Equal("The repository is not registered in this workspace.",
+                Assert.IsType<ModelContextProtocol.Protocol.TextContentBlock>(Assert.Single(result.Content)).Text);
+        }
+    }
+
+    [Fact, Trait("Requirement", "workspace-catalog-contracts")]
+    public async Task CatalogContracts_HaveOneSharedIdentityAcrossIndependentModules()
+    {
+        await using var server = await ServerProcess.StartAsync("index,reviews,workspace");
+        var contexts = (await server.ProbeAsync()).GetProperty("contexts").EnumerateArray().ToArray();
+        foreach (var name in new[] { "Epic.Providers.Contracts", "Epic.Labs.Workspace.Contracts", "Epic.Labs.Reviews.Contracts", "Epic.Labs.Index.Contracts" })
+        {
+            var owner = Assert.Single(contexts, context => context.GetProperty("assemblies").EnumerateArray()
+                .Any(assembly => assembly.GetProperty("name").GetString() == name));
+            Assert.Equal("Default", owner.GetProperty("name").GetString());
+        }
     }
 
     [Theory, MemberData(nameof(Compositions)), Trait("Requirement", "composition-isolation")]
@@ -75,11 +123,11 @@ public sealed class CompositionTests
     [Fact, Trait("Requirement", "composition-capabilities")]
     public async Task HttpActions_MixedComposition_AdvertisesOnlyDispatchableActions()
     {
-        await using var server = await ServerProcess.StartAsync("findings,index,prompt-assistance,workspace");
+        await using var server = await ServerProcess.StartAsync("index,prompt-assistance,reviews,workspace");
 
         var result = await server.Http.GetFromJsonAsync<JsonElement>("/api/capabilities");
         var actions = result.GetProperty("actions").EnumerateArray().Select(value => value.GetString()!).ToArray();
-        Assert.Equal(new[] { "findings", "index", "prompt-assistance", "workspace" },
+        Assert.Equal(new[] { "index", "prompt-assistance", "reviews", "workspace" },
             result.GetProperty("modules").EnumerateArray().Select(value => value.GetString()));
         Assert.Equal(CompositionCases.Actions.Values.SelectMany(value => value).Order(StringComparer.Ordinal), actions);
 
@@ -87,9 +135,9 @@ public sealed class CompositionTests
         {
             object input = action switch
             {
-                "findings.read" => new { id = "unknown" },
-                "findings.register" => CompositionCases.ValidArguments("findings_register")["request"]!,
-                "findings.query" or "prompt.metrics.read" => new { },
+                "reviews.read" => new { id = "unknown" },
+                "reviews.register" => CompositionCases.ValidArguments("findings_register")["request"]!,
+                "reviews.query" or "prompt.metrics.read" => new { },
                 "prompt.select-instruction" or "prompt.evaluate" or "prompt.improve" =>
                     new { prompt = "Verify the required behavior and return the requested output." },
                 _ => throw new InvalidOperationException($"Missing HTTP test input for {action}.")
@@ -110,7 +158,7 @@ public sealed class CompositionTests
     }
 
     [Theory, Trait("Requirement", "disabled-calls")]
-    [InlineData("findings")] [InlineData("prompt-assistance")]
+    [InlineData("reviews")] [InlineData("prompt-assistance")]
     public async Task CallToolAsync_UnselectedModule_RejectsValidRequestWithoutLoadingAssembly(string module)
     {
         await using var server = await ServerProcess.StartAsync("");
@@ -124,7 +172,7 @@ public sealed class CompositionTests
     }
 
     [Theory, Trait("Requirement", "disabled-calls")]
-    [InlineData("findings.register", "findings_register")] [InlineData("prompt.evaluate", "prompt_evaluate")]
+    [InlineData("reviews.register", "findings_register")] [InlineData("prompt.evaluate", "prompt_evaluate")]
     public async Task PostAction_UnselectedCapability_ReturnsNotFound(string action, string tool)
     {
         await using var server = await ServerProcess.StartAsync("");
@@ -158,7 +206,7 @@ public sealed class CompositionTests
     }
 
     [Theory, Trait("Requirement", "startup-failures")]
-    [InlineData("typo", "MOD001")] [InlineData("analysis", "MOD001")] [InlineData("findings,findings", "MOD002")] [InlineData("findings,,prompt-assistance", "MOD003")]
+    [InlineData("typo", "MOD001")] [InlineData("analysis", "MOD001")] [InlineData("reviews,reviews", "MOD002")] [InlineData("reviews,,prompt-assistance", "MOD003")]
     public async Task Start_InvalidSelection_ExitsBeforeProtocolOutput(string value, string code)
     {
         var root = Path.Combine(ServerProcess.PublishRoot, "modules");

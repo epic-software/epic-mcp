@@ -1,0 +1,66 @@
+namespace Epic.Labs.Workspace.Domain;
+
+/// <summary>
+/// Identifies which provider adapter handles hosted operations.
+/// </summary>
+public enum RemoteProvider
+{
+    /// <summary>
+    /// Routes commands to GitHub.
+    /// </summary>
+    GitHub = 1,
+
+    /// <summary>
+    /// Routes commands to Azure DevOps.
+    /// </summary>
+    AzureDevOps = 2
+}
+
+/// <summary>
+/// Gives the application a stable way to resolve a provider adapter and its credentials.
+/// </summary>
+public sealed class ProviderConnection
+{
+    /// <summary>
+    /// Identifies the connection independently of its service address.
+    /// </summary>
+    public Guid Id { get; }
+
+    /// <summary>
+    /// Restricts use of the connection to its owning organization.
+    /// </summary>
+    public Guid OrganizationId { get; }
+
+    /// <summary>
+    /// Selects the provider API implementation.
+    /// </summary>
+    public RemoteProvider Provider { get; }
+
+    /// <summary>
+    /// Identifies the service instance that receives API commands.
+    /// </summary>
+    public Uri ServiceUrl { get; }
+
+    /// <summary>
+    /// Registers a service instance that can be referenced by hosted operations.
+    /// </summary>
+    public ProviderConnection(Guid id, Guid organizationId, RemoteProvider provider, Uri serviceUrl)
+    {
+        Id = WorkspaceGuard.Identity(id, nameof(id));
+        OrganizationId = WorkspaceGuard.Identity(organizationId, nameof(organizationId));
+        if (!Enum.IsDefined(provider))
+        {
+            throw new ArgumentOutOfRangeException(nameof(provider));
+        }
+
+        ArgumentNullException.ThrowIfNull(serviceUrl);
+        if (!serviceUrl.IsAbsoluteUri || serviceUrl.Scheme != Uri.UriSchemeHttps || serviceUrl.Host.Length == 0
+            || serviceUrl.UserInfo.Length != 0 || serviceUrl.Query.Length != 0 || serviceUrl.Fragment.Length != 0)
+        {
+            throw new ArgumentException("Use an absolute HTTPS service URL without user information, query or fragment.", nameof(serviceUrl));
+        }
+
+        Provider = provider;
+        ServiceUrl = serviceUrl;
+    }
+}

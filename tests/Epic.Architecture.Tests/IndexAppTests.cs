@@ -1,7 +1,7 @@
 using System.Security.Cryptography;
 using System.Text;
 using System.Text.Json;
-using Epic.Contracts.Dossiers;
+using Epic.Labs.Index.Contracts.Dossiers;
 using Microsoft.Data.Sqlite;
 using ModelContextProtocol.Protocol;
 using Xunit;
@@ -457,8 +457,8 @@ public sealed class IndexAppTests
             (await Call(server, "catalog")).GetProperty("documents")[0].GetProperty("id").GetString());
         var schemaContext = Assert.Single((await server.ProbeAsync()).GetProperty("contexts").EnumerateArray(),
             context => context.GetProperty("assemblies").EnumerateArray()
-                .Any(assembly => assembly.GetProperty("name").GetString() == "Epic.Contracts"));
-        Assert.Equal("module:index", schemaContext.GetProperty("name").GetString());
+                .Any(assembly => assembly.GetProperty("name").GetString() == "Epic.Labs.Index.Contracts"));
+        Assert.Equal("Default", schemaContext.GetProperty("name").GetString());
 
     }
 

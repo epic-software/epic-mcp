@@ -8,27 +8,47 @@ internal sealed class RepositoryChanges(IWorkspaceRegistrationStore registration
     /// <summary>
     /// Resolves the checkout before listing local or committed changes.
     /// </summary>
-    internal Task<RepositoryChangeList> ListAsync(Guid workspaceId, Guid repositoryId, string comparison, CancellationToken cancellationToken)
+    internal Task<RepositoryChangeList> ListAsync(Guid workspaceId, Guid repositoryId, string comparison, string? commit, CancellationToken cancellationToken)
     {
-        if (comparison is not ("workingTree" or "againstMain"))
-            throw new RepositoryChangesException("Choose Working tree or Against main.");
-        return reader.ListAsync(Checkout(workspaceId, repositoryId, cancellationToken), comparison == "againstMain", cancellationToken);
+        ValidateComparison(comparison, commit);
+        return reader.ListAsync(Checkout(workspaceId, repositoryId, cancellationToken), comparison, commit, cancellationToken);
     }
 
     /// <summary>
     /// Resolves a file and its layer again so stale selections cannot read unrelated files.
     /// </summary>
     internal async Task<RepositoryPatch> PatchAsync(Guid workspaceId, Guid repositoryId, string layer, string path,
-        string? headCommit, string? baseCommit, CancellationToken cancellationToken)
+        string? headCommit, string? baseCommit, string comparison, string? commit, CancellationToken cancellationToken)
     {
         if (layer is not ("committed" or "staged" or "unstaged" or "conflict"))
             throw new RepositoryChangesException("Choose a valid change layer.");
+        ValidateComparison(comparison, commit);
+        if ((layer == "committed") == (comparison == "workingTree"))
+            throw new RepositoryChangesException("The file layer does not belong to this comparison.");
         var checkout = Checkout(workspaceId, repositoryId, cancellationToken);
-        var changes = await reader.ListAsync(checkout, layer == "committed", cancellationToken);
+        var changes = await reader.ListAsync(checkout, comparison, commit, cancellationToken);
         var file = changes.Files.FirstOrDefault(file => file.Layer == layer && file.Path == path);
         if (file is null || changes.HeadCommit != headCommit || changes.BaseCommit != baseCommit)
             throw new RepositoryChangesException("This change is no longer in the comparison. Refresh the file list.");
         return await reader.PatchAsync(checkout, changes, file, cancellationToken);
+    }
+
+    /// <summary>
+    /// Searches only the registered checkout's locally available history.
+    /// </summary>
+    internal Task<RepositoryCommit[]> CommitsAsync(Guid workspaceId, Guid repositoryId, string? query, CancellationToken cancellationToken)
+    {
+        if (query?.Length > 200 || query?.Any(char.IsControl) == true)
+            throw new RepositoryChangesException("Use a commit SHA or message of at most 200 characters.");
+        return reader.CommitsAsync(Checkout(workspaceId, repositoryId, cancellationToken), query?.Trim(), cancellationToken);
+    }
+
+    private static void ValidateComparison(string comparison, string? commit)
+    {
+        if (comparison is not ("workingTree" or "againstMain" or "previousCommit" or "againstCommit"))
+            throw new RepositoryChangesException("Choose Working tree, Main or master, Previous commit, or Select commit.");
+        if (comparison == "againstCommit" && (string.IsNullOrWhiteSpace(commit) || commit.Length > 256 || commit.Any(char.IsControl)))
+            throw new RepositoryChangesException("Choose a commit or enter its SHA.");
     }
 
     private string Checkout(Guid workspaceId, Guid repositoryId, CancellationToken cancellationToken)
@@ -47,7 +67,10 @@ internal interface IRepositoryDiffReader
     /// <summary>
     /// Captures file metadata without generating patches.
     /// </summary>
-    Task<RepositoryChangeList> ListAsync(string checkout, bool againstMain, CancellationToken cancellationToken);
+    Task<RepositoryChangeList> ListAsync(string checkout, string comparison, string? commit, CancellationToken cancellationToken);
+
+    /// <summary>Provides bounded commit suggestions without fetching remote history.</summary>
+    Task<RepositoryCommit[]> CommitsAsync(string checkout, string? query, CancellationToken cancellationToken);
 
     /// <summary>
     /// Reads the patch for an entry resolved from Git.
@@ -58,7 +81,13 @@ internal interface IRepositoryDiffReader
 /// <summary>
 /// Identifies the comparison endpoints and the separate layers in a checkout.
 /// </summary>
-internal sealed record RepositoryChangeList(string? Branch, string? HeadCommit, string? BaseRef, string? BaseCommit, RepositoryChangedFile[] Files);
+internal sealed record RepositoryChangeList(string? Branch, string? HeadCommit, string? BaseRef, string? BaseCommit, RepositoryChangedFile[] Files,
+    string Comparison = "workingTree", string? Commit = null);
+
+/// <summary>
+/// Makes a suggested commit identifiable without loading its diff.
+/// </summary>
+internal sealed record RepositoryCommit(string Sha, string ShortSha, string Subject, string Author, string CommittedAt);
 
 /// <summary>
 /// Identifies a file within one comparison layer, retaining the original path of a rename.

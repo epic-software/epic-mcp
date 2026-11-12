@@ -22,7 +22,7 @@ initializeTheme()
 
 function ConnectedWorkspace({ app, entry, onOpenWorkspace }: { app: McpApp; entry: WorkspaceEntry | null; onOpenWorkspace: (workspace?: WorkspaceIdentity) => void }) {
   const workspaceId = entry?.workspace?.id
-  const gateway = useMemo(() => createMcpWorkspaceGateway(app, workspaceId), [app, workspaceId])
+  const gateway = useMemo(() => createMcpWorkspaceGateway(app, workspaceId, entry?.reviewsAvailable), [app, workspaceId, entry?.reviewsAvailable])
   const loadDiagramRenderer = useMemo(() => createDiagramRendererLoader(app), [app])
   const [host, setHost] = useState(() => app.getHostContext())
   const [displayError, setDisplayError] = useState("")
@@ -71,7 +71,7 @@ function ConnectedWorkspace({ app, entry, onOpenWorkspace }: { app: McpApp; entr
       : entry.mode === "setup" ? <WorkspaceSetup key={entry.draftId} entry={entry} gateway={gateway} displayControl={control} onOpenWorkspace={onOpenWorkspace} />
       : <WorkspaceDiagramRenderer.Provider value={loadDiagramRenderer}>
         <App key={workspaceId} gateway={gateway} workspace={entry.workspace} workspaces={entry.workspaces}
-          onSelectWorkspace={onOpenWorkspace} findingsAvailable={entry.findingsAvailable} displayControl={control} />
+          onSelectWorkspace={onOpenWorkspace} reviewsAvailable={entry.reviewsAvailable} displayControl={control} />
       </WorkspaceDiagramRenderer.Provider>}
   </ThemeProvider>
 }
@@ -106,11 +106,11 @@ function WorkspaceView() {
           : []
         const initial = workspaceIdentity(data?.workspace)
         const workspace = workspaces.find(item => item.id === initial?.id)
-        const findingsAvailable = data?.findingsAvailable === true
+        const reviewsAvailable = data?.reviewsAvailable === true
         if (data?.mode === "setup" && typeof data.firstWorkspace === "boolean" && typeof data.draftId === "string") {
-          setEntry({ mode: "setup", firstWorkspace: data.firstWorkspace, draftId: data.draftId, workspace, workspaces, findingsAvailable })
+          setEntry({ mode: "setup", firstWorkspace: data.firstWorkspace, draftId: data.draftId, workspace, workspaces, reviewsAvailable })
         } else if (data?.mode === "workspace") {
-          setEntry({ mode: "workspace", workspace, workspaces, findingsAvailable })
+          setEntry({ mode: "workspace", workspace, workspaces, reviewsAvailable })
         } else {
           setLaunchError("Epic did not return a workspace entry.")
           return
@@ -128,7 +128,7 @@ function WorkspaceView() {
       mode: "workspace",
       workspace,
       workspaces: workspace && !current.workspaces.some(item => item.id === workspace.id) ? [...current.workspaces, workspace] : current.workspaces,
-      findingsAvailable: current.findingsAvailable,
+      reviewsAvailable: current.reviewsAvailable,
     })} />
 }
 

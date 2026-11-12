@@ -36,7 +36,7 @@ public sealed class ModuleCatalog(string root)
     private static readonly IReadOnlyDictionary<string, (string Assembly, string Type)> Entries =
         new Dictionary<string, (string, string)>(StringComparer.Ordinal)
         {
-            ["findings"] = ("Epic.Labs.Findings.dll", "Epic.Labs.Findings.FindingsModule"),
+            ["reviews"] = ("Epic.Reviews.Package.dll", "Epic.Reviews.Package.ReviewsPackage"),
             ["index"] = ("Epic.Labs.Index.dll", "Epic.Labs.Index.IndexModule"),
             ["prompt-assistance"] = ("Epic.PromptAssistance.dll", "Epic.PromptAssistance.PromptAssistanceModule"),
             ["workspace"] = ("Epic.Workspace.Package.dll", "Epic.Workspace.Package.WorkspacePackage")
@@ -70,7 +70,8 @@ public sealed class ModuleCatalog(string root)
                 var assemblyPath = Path.Combine(directory, entry.Assembly);
                 if (!File.Exists(assemblyPath)) throw new ModuleException("MOD010", $"Entry assembly missing for '{id}'.");
                 RejectLinks(assemblyPath);
-                if (File.Exists(Path.Combine(directory, "Epic.Mcp.dll")))
+                if (new[] { "Epic.Mcp", "Epic.Providers.Contracts", "Epic.Labs.Workspace.Contracts", "Epic.Labs.Reviews.Contracts", "Epic.Labs.Index.Contracts" }
+                    .Any(contract => File.Exists(Path.Combine(directory, contract + ".dll"))))
                     throw new ModuleException("MOD020", $"Private contract copy in '{id}'.");
                 VerifyFiles(directory, manifest);
                 plans.Add(id, new(manifest, directory, assemblyPath));

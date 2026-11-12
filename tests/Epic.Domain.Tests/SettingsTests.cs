@@ -1,4 +1,4 @@
-using Epic.Domain;
+using Epic.Configuration;
 using Xunit;
 
 namespace Epic.Domain.Tests;
@@ -8,7 +8,7 @@ public sealed class SettingsTests
     [Fact]
     public void ConfigureAzureDevOps_PreservesTheOrganizationAndAuthoredWritingStyle()
     {
-        var settings = new Settings();
+        var settings = new AzureDevOpsSettings();
         Assert.Null(settings.AzureDevOpsOrganizationUrl);
         Assert.Equal("", settings.AzureDevOpsCommentWritingStyle);
         var organization = new Uri("https://dev.azure.com/contoso");
@@ -31,8 +31,8 @@ public sealed class SettingsTests
     {
         var original = new Uri("https://dev.azure.com/original");
         var invalid = new Uri(url, UriKind.RelativeOrAbsolute);
-        Assert.Throws<ArgumentException>(() => new Settings(invalid));
-        var settings = new Settings(original, "Original style");
+        Assert.Throws<ArgumentException>(() => new AzureDevOpsSettings(invalid));
+        var settings = new AzureDevOpsSettings(original, "Original style");
         Assert.Throws<ArgumentException>(() => settings.ConfigureAzureDevOps(invalid, "Replacement style"));
         Assert.Equal(original, settings.AzureDevOpsOrganizationUrl);
         Assert.Equal("Original style", settings.AzureDevOpsCommentWritingStyle);
@@ -44,12 +44,12 @@ public sealed class SettingsTests
         var original = new Uri("https://dev.azure.com/original");
         var accepted = new string('a', 1000);
         var rejected = accepted + "b";
-        var settings = new Settings(original, accepted);
-        Assert.Throws<ArgumentException>(() => new Settings(original, rejected));
+        var settings = new AzureDevOpsSettings(original, accepted);
+        Assert.Throws<ArgumentException>(() => new AzureDevOpsSettings(original, rejected));
         Assert.Throws<ArgumentException>(() => settings.ConfigureAzureDevOps(new("https://dev.azure.com/replacement"), rejected));
         Assert.Equal(original, settings.AzureDevOpsOrganizationUrl);
         Assert.Equal(accepted, settings.AzureDevOpsCommentWritingStyle);
-        Assert.Throws<ArgumentNullException>(() => new Settings(original, null!));
+        Assert.Throws<ArgumentNullException>(() => new AzureDevOpsSettings(original, null!));
         Assert.Throws<ArgumentNullException>(() => settings.ConfigureAzureDevOps(original, null!));
         Assert.Equal(accepted, settings.AzureDevOpsCommentWritingStyle);
     }

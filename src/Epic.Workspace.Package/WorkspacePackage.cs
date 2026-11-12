@@ -1,9 +1,8 @@
-using Epic.Ado.Connector.PullRequests;
+using Epic.Providers.Contracts.WorkItems;
 using Epic.Ado.Connector.Work;
 using Epic.Infra.Sql;
 using Epic.Labs.Workspace;
 using Epic.Mcp;
-using Epic.Ports;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.DependencyInjection.Extensions;
 
@@ -30,9 +29,7 @@ public sealed class WorkspacePackage : IMcpModule, IMcpAppHost
         workspace.ConfigureServices(services);
         var settings = new SettingsStore(EpicDatabase.ResolvePath());
         services.AddSingleton(settings);
-        services.AddSingleton<IRepositoryPullRequestProvider>(_ => new AdoPullRequestSource(Organization, ReadAdoToken));
-        services.TryAddSingleton<IRepositoryPullRequestSource, RepositoryPullRequestRouter>();
-        services.TryAddSingleton<IWorkItemReportSource>(_ => new AdoWorkItemReportSource(Organization, ReadAdoToken));
+        services.TryAddSingleton<IWorkItemReportService>(_ => new AdoWorkItemReportService(Organization, ReadAdoToken));
 
         Uri? Organization(CancellationToken token) => settings.Read(token).AzureDevOpsOrganizationUrl;
     }

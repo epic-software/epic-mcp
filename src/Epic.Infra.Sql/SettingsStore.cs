@@ -1,4 +1,4 @@
-using Epic.Domain;
+using Epic.Configuration;
 using Microsoft.Data.Sqlite;
 using Microsoft.EntityFrameworkCore;
 
@@ -12,17 +12,17 @@ public sealed class SettingsStore(string databasePath)
     /// <summary>
     /// Returns the preferences without tracking them beyond this unit of work.
     /// </summary>
-    public Settings Read(CancellationToken cancellationToken = default)
+    public AzureDevOpsSettings Read(CancellationToken cancellationToken = default)
     {
         cancellationToken.ThrowIfCancellationRequested();
         using var db = EpicDbContextFactory.Create(databasePath, SqliteOpenMode.ReadOnly);
-        return db.Set<Settings>().AsNoTracking().Single();
+        return db.Set<AzureDevOpsSettings>().AsNoTracking().Single();
     }
 
     /// <summary>
     /// Saves both preferences together after domain validation.
     /// </summary>
-    public void Save(Settings settings, CancellationToken cancellationToken = default)
+    public void Save(AzureDevOpsSettings settings, CancellationToken cancellationToken = default)
     {
         ArgumentNullException.ThrowIfNull(settings);
         cancellationToken.ThrowIfCancellationRequested();

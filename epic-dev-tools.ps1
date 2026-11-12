@@ -124,7 +124,7 @@ if ($StartMcp) {
             throw 'Published host missing. Run option 3 to register Epic again.'
         }
         $env:MCP_MODULE_ROOT = Join-Path (Split-Path -Parent $McpHost) 'modules'
-        $env:MCP_MODULES = 'findings,index,prompt-assistance,workspace'
+        $env:MCP_MODULES = 'index,prompt-assistance,reviews,workspace'
         $env:EPIC_DATABASE = Get-EpicDatabasePath
         if (Test-Path -LiteralPath $tokenFile -PathType Leaf) {
             $encrypted = [IO.File]::ReadAllText($tokenFile).Trim()

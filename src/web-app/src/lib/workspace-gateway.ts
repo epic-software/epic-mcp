@@ -12,7 +12,7 @@ export interface WorkspaceRepositoryIdentity {
   name: string
 }
 
-export type RepositoryComparison = "workingTree" | "againstMain"
+export type RepositoryComparison = "workingTree" | "againstMain" | "previousCommit" | "againstCommit"
 export type ChangeLayer = "staged" | "unstaged" | "conflict" | "committed"
 
 export interface ChangedFile {
@@ -28,6 +28,16 @@ export interface RepositoryChangeList {
   baseRef: string | null
   baseCommit: string | null
   files: ChangedFile[]
+  comparison: RepositoryComparison
+  commit: string | null
+}
+
+export interface RepositoryCommit {
+  sha: string
+  shortSha: string
+  subject: string
+  author: string
+  committedAt: string
 }
 
 export type RepositoryPatch = { state: "text"; text: string }
@@ -39,6 +49,7 @@ export interface PullRequestIdentity {
 }
 
 export interface WorkspaceReviewRepository {
+  reviewError?: string
   workspaceName: string
   repositoryName: string
   shortName: string | null
@@ -145,8 +156,9 @@ export interface WorkspaceGateway {
   saveSettings(input: WorkspaceSettingsInput): Promise<WorkspaceSettings>
   decideFlag(id: string, accept: boolean): Promise<void>
   readFindings(signal?: AbortSignal): Promise<{ findings: PersistedFinding[]; flags: PersistedFlag[] }>
-  listRepositoryChanges(repositoryId: string, comparison: RepositoryComparison, signal?: AbortSignal): Promise<RepositoryChangeList>
-  readRepositoryPatch(repositoryId: string, file: ChangedFile, headCommit: string | null, baseCommit: string | null, signal?: AbortSignal): Promise<RepositoryPatch>
+  listRepositoryChanges(repositoryId: string, comparison: RepositoryComparison, signal?: AbortSignal, commit?: string): Promise<RepositoryChangeList>
+  listRepositoryCommits(repositoryId: string, query?: string, signal?: AbortSignal): Promise<RepositoryCommit[]>
+  readRepositoryPatch(repositoryId: string, file: ChangedFile, changes: RepositoryChangeList, signal?: AbortSignal): Promise<RepositoryPatch>
   readReviewCatalog(signal?: AbortSignal): Promise<WorkspaceReviewRepository[]>
   readPullRequestDetail(repositoryId: string, identity: PullRequestIdentity, signal?: AbortSignal): Promise<RepositoryPullRequestDetail>
   reviewPullRequest(repositoryId: string, identity: PullRequestIdentity, signal?: AbortSignal): Promise<WorkspaceReviewRepository["pullRequests"][number]>

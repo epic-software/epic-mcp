@@ -1,5 +1,5 @@
-using Epic.Labs.Findings.Domain;
-using Epic.Labs.Findings.Domain.Flag;
+using Epic.Labs.Reviews.Domain;
+using Epic.Labs.Reviews.Domain.Flag;
 using Xunit;
 
 namespace Epic.Domain.Tests;

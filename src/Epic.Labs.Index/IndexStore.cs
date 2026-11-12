@@ -1,3 +1,4 @@
+using Epic.Labs.Workspace.Contracts;
 using System.Security.Cryptography;
 using Epic.Infra.Sql;
 using Epic.Labs.Index.Domain;
@@ -14,8 +15,8 @@ internal sealed partial class IndexStore(string databasePath) : IIndexStore
     public IndexCatalog Catalog(string? projectKey) => Execute(db =>
     {
         using var snapshot = db.BeginTransaction(deferred: true);
-        var workspaces = Read(db, "SELECT WorkspaceId, Code, Name FROM Workspaces ORDER BY Name, WorkspaceId",
-            row => new IndexWorkspace(row.GetGuid(0), row.GetString(1), row.GetString(2)), snapshot);
+        IWorkspaceCatalog catalog = new SqlWorkspaceCatalog(db, snapshot);
+        var workspaces = catalog.ListWorkspaces().Select(row => new IndexWorkspace(row.Id, row.Code, row.Name)).ToArray();
         var indexes = Read(db, """
             SELECT WorkspaceId, IndexKey, Title, Description FROM Indexes ORDER BY Title, IndexKey
             """, row => new IndexEntry(row.GetGuid(0), row.GetString(1), row.GetString(2), row.GetString(3)), snapshot);
@@ -37,12 +38,15 @@ internal sealed partial class IndexStore(string databasePath) : IIndexStore
     /// <inheritdoc/>
     public void LinkProjectWorkspace(string projectKey, Guid workspaceId) => Execute(db =>
     {
+        using var transaction = db.BeginTransaction(deferred: false);
+        var workspace = GetWorkspaceId(db, workspaceId, transaction);
         using var link = Command(db, """
-            INSERT INTO IndexProjectWorkspaces (ProjectKey, WorkspaceId)
-            SELECT $project, WorkspaceId FROM Workspaces WHERE WorkspaceId = $workspace COLLATE NOCASE
+            INSERT INTO IndexProjectWorkspaces (ProjectKey, WorkspaceId) VALUES ($project, $workspace)
             ON CONFLICT (ProjectKey) DO UPDATE SET WorkspaceId = excluded.WorkspaceId
-            """, ("$project", projectKey), ("$workspace", workspaceId.ToString("D")));
-        if (link.ExecuteNonQuery() != 1) throw new ArgumentException("Choose a registered Epic workspace.");
+            """, ("$project", projectKey), ("$workspace", workspace));
+        link.Transaction = transaction;
+        link.ExecuteNonQuery();
+        transaction.Commit();
         return true;
     });
 
@@ -226,10 +230,12 @@ internal sealed partial class IndexStore(string databasePath) : IIndexStore
         }
     }
 
-    private static string GetWorkspaceId(SqliteConnection db, Guid id) =>
-        Read(db, "SELECT WorkspaceId FROM Workspaces WHERE WorkspaceId = $id COLLATE NOCASE", row => row.GetString(0),
-            null, ("$id", id.ToString("D"))).SingleOrDefault() ??
-        throw new ArgumentException("Choose a registered Epic workspace.");
+    private static string GetWorkspaceId(SqliteConnection db, Guid id, SqliteTransaction? transaction = null)
+    {
+        IWorkspaceCatalog catalog = new SqlWorkspaceCatalog(db, transaction);
+        return catalog.FindWorkspace(id)?.Id.ToString("D")
+            ?? throw new ArgumentException("Choose a registered Epic workspace.");
+    }
 
     private static List<T> Read<T>(SqliteConnection db, string sql, Func<SqliteDataReader, T> read,
         SqliteTransaction? transaction = null, params (string Name, object Value)[] parameters)

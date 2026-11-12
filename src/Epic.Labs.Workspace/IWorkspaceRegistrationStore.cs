@@ -1,4 +1,4 @@
-using Epic.Domain.Labs;
+using Epic.Labs.Workspace.Domain;
 
 namespace Epic.Labs.Workspace;
 
@@ -18,5 +18,5 @@ internal interface IWorkspaceRegistrationStore
     /// <summary>
     /// Commits the aggregate and checkout paths together and reconciles an identical retry.
     /// </summary>
-    bool TryRegister(Epic.Domain.Labs.Workspace workspace, IReadOnlyDictionary<Guid, (string Path, string? ShortName)> checkouts, CancellationToken cancellationToken);
+    bool TryRegister(Epic.Labs.Workspace.Domain.Workspace workspace, IReadOnlyDictionary<Guid, (string Path, string? ShortName)> checkouts, CancellationToken cancellationToken);
 }

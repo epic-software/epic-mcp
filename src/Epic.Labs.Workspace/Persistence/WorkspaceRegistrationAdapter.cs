@@ -1,4 +1,4 @@
-using Epic.Domain.Labs;
+using Epic.Labs.Workspace.Domain;
 
 namespace Epic.Labs.Workspace.Persistence;
 
@@ -18,6 +18,6 @@ internal sealed class WorkspaceRegistrationAdapter(Epic.Infra.Sql.WorkspaceRegis
         .ToArray();
 
     /// <inheritdoc/>
-    public bool TryRegister(Epic.Domain.Labs.Workspace workspace, IReadOnlyDictionary<Guid, (string Path, string? ShortName)> checkouts,
+    public bool TryRegister(Epic.Labs.Workspace.Domain.Workspace workspace, IReadOnlyDictionary<Guid, (string Path, string? ShortName)> checkouts,
         CancellationToken cancellationToken) => store.TryRegister(workspace, checkouts, cancellationToken);
 }

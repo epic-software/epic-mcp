@@ -45,8 +45,8 @@ public sealed class AdoPullRequestTests
         var canonical = AdoRepositoryAddress.Parse("https://dev.azure.com/organization/Project/_git/Repository")!;
         var alias = AdoRepositoryAddress.Parse(remote)!;
 
-        var expected = AdoPullRequestSource.Preview(canonical, pull, DateTimeOffset.UnixEpoch).Observation;
-        var preview = AdoPullRequestSource.Preview(alias, pull, DateTimeOffset.UnixEpoch);
+        var expected = AdoPullRequestQueryService.Preview(canonical, pull, DateTimeOffset.UnixEpoch).Observation;
+        var preview = AdoPullRequestQueryService.Preview(alias, pull, DateTimeOffset.UnixEpoch);
         var actual = preview.Observation;
 
         Assert.Equal("Provider description", preview.Description);

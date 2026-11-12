@@ -1,16 +1,16 @@
-using Epic.Domain;
+using Epic.Configuration;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.EntityFrameworkCore.Metadata.Builders;
 
 namespace Epic.Infra.Sql.Configuration;
 
 /// <summary>
-/// Persists the actual settings aggregate and bounds installation-wide configuration.
+/// Keeps provider preferences on the existing installation settings schema.
 /// </summary>
-internal sealed class SettingsConfiguration : IEntityTypeConfiguration<Settings>
+internal sealed class SettingsConfiguration : IEntityTypeConfiguration<AzureDevOpsSettings>
 {
     /// <inheritdoc/>
-    public void Configure(EntityTypeBuilder<Settings> builder)
+    public void Configure(EntityTypeBuilder<AzureDevOpsSettings> builder)
     {
         builder.ToTable("Settings", table =>
         {
@@ -20,7 +20,7 @@ internal sealed class SettingsConfiguration : IEntityTypeConfiguration<Settings>
         builder.HasKey(x => x.Id);
         builder.Property(x => x.Id).ValueGeneratedNever();
         builder.Property(x => x.AzureDevOpsOrganizationUrl).HasConversion(value => value!.AbsoluteUri, value => new Uri(value, UriKind.Absolute));
-        builder.Property(x => x.AzureDevOpsCommentWritingStyle).HasMaxLength(Settings.MaximumCommentWritingStyleLength).IsRequired();
-        builder.HasData(new Settings());
+        builder.Property(x => x.AzureDevOpsCommentWritingStyle).HasMaxLength(AzureDevOpsSettings.MaximumCommentWritingStyleLength).IsRequired();
+        builder.HasData(new AzureDevOpsSettings());
     }
 }

@@ -1,7 +1,10 @@
 <Project Sdk="Microsoft.NET.Sdk">
   <ItemGroup>
-    <ProjectReference Include="../Epic.Labs.Findings.Domain/Epic.Labs.Findings.Domain.csproj" />
-    <ProjectReference Include="../Epic.Domain/Epic.Domain.csproj" />
+    <ProjectReference Include="../Epic.Labs.Workspace.Contracts/Epic.Labs.Workspace.Contracts.csproj" />
+    <ProjectReference Include="../Epic.Providers.Contracts/Epic.Providers.Contracts.csproj" />
+    <ProjectReference Include="../Epic.Labs.Reviews.Domain/Epic.Labs.Reviews.Domain.csproj" />
+    <ProjectReference Include="../Epic.Labs.Workspace.Domain/Epic.Labs.Workspace.Domain.csproj" />
+    <ProjectReference Include="../Epic.Configuration/Epic.Configuration.csproj" />
     <PackageReference Include="Microsoft.EntityFrameworkCore.Sqlite" />
     <PackageReference Include="SQLitePCLRaw.bundle_e_sqlite3" />
     <PackageReference Include="Microsoft.EntityFrameworkCore.Design" PrivateAssets="all" />

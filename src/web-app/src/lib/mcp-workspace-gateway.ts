@@ -1,10 +1,11 @@
+import { mergeReviewMembership, type PullRequestReviewReference } from "./review-membership.ts"
 import type { App } from "@modelcontextprotocol/ext-apps"
 import type { PersistedFinding, PersistedFlag, WorkspaceGateway, WorkspaceIdentity, WorkspaceReviewRepository } from "./workspace-gateway.ts"
 
 export type WorkspaceEntry = ({ mode: "workspace" } | { mode: "setup"; firstWorkspace: boolean; draftId: string }) & {
   workspace?: WorkspaceIdentity
   workspaces: WorkspaceIdentity[]
-  findingsAvailable: boolean
+  reviewsAvailable: boolean
 }
 
 export interface RepositoryFolderListing {
@@ -24,7 +25,7 @@ export interface WorkspaceSetupGateway {
   launchWorkspace: (draftId: string, name: string, repositories: WorkspaceRepositoryDraft[]) => Promise<WorkspaceIdentity>
 }
 
-export function createMcpWorkspaceGateway(app: Pick<App, "callServerTool" | "openLink">, workspaceId?: string): WorkspaceGateway & WorkspaceSetupGateway {
+export function createMcpWorkspaceGateway(app: Pick<App, "callServerTool" | "openLink">, workspaceId?: string, reviewsAvailable = false): WorkspaceGateway & WorkspaceSetupGateway {
   async function call<T>(operation: string, args: Record<string, unknown>, signal?: AbortSignal): Promise<T> {
     const result = await app.callServerTool({ name: operation, arguments: args }, { signal })
     if (result.isError) {
@@ -49,12 +50,27 @@ export function createMcpWorkspaceGateway(app: Pick<App, "callServerTool" | "ope
     launchWorkspace: (draftId, name, repositories) => call("workspace_launch", { draftId, name, repositories }),
     async decideFlag(id, accept) { await scoped("workspace_flag_decide", { id, accept }) },
     readFindings: (signal) => scoped<{ findings: PersistedFinding[]; flags: PersistedFlag[] }>("workspace_findings_list", {}, signal),
-    readReviewCatalog: async (signal) => (await scoped<{ repositories: WorkspaceReviewRepository[] }>("workspace_review_catalog", {}, signal)).repositories,
-    listRepositoryChanges: (repositoryId, comparison, signal) => scoped("repository_changes_list", { repositoryId, comparison }, signal),
-    readRepositoryPatch: (repositoryId, { layer, path }, headCommit, baseCommit, signal) =>
-      scoped("repository_changes_patch", { repositoryId, layer, path, headCommit, baseCommit }, signal),
-    reviewPullRequest: (repositoryId, identity, signal) => scoped("workspace_pull_request_review", { repositoryId, identity }, signal),
-    readPullRequestDetail: (repositoryId, identity, signal) => scoped("workspace_pull_request_detail", { repositoryId, identity }, signal),
+    readReviewCatalog: async (signal) => {
+      if (!reviewsAvailable) throw new Error("Enable the Reviews module to browse pull requests.")
+      const [catalog, membership] = await Promise.all([
+        scoped<{ repositories: WorkspaceReviewRepository[] }>("reviews_catalog", {}, signal),
+        scoped<{ reviews: PullRequestReviewReference[] }>("reviews_list", {}, signal).then(
+          result => ({ reviews: result.reviews, reviewError: undefined }),
+          error => {
+            if (signal?.aborted) throw error
+            return { reviews: [], reviewError: error instanceof Error ? error.message : "Could not load review status." }
+          },
+        ),
+      ])
+      const repositories = mergeReviewMembership(catalog.repositories, membership.reviews)
+      return membership.reviewError ? repositories.map(repository => ({ ...repository, reviewError: membership.reviewError })) : repositories
+    },
+    listRepositoryChanges: (repositoryId, comparison, signal, commit) => scoped("repository_changes_list", { repositoryId, comparison, ...(commit ? { commit } : {}) }, signal),
+    listRepositoryCommits: (repositoryId, query, signal) => scoped("repository_commits_list", { repositoryId, ...(query ? { query } : {}) }, signal),
+    readRepositoryPatch: (repositoryId, { layer, path }, { headCommit, baseCommit, comparison, commit }, signal) =>
+      scoped("repository_changes_patch", { repositoryId, layer, path, headCommit, baseCommit, comparison, commit }, signal),
+    reviewPullRequest: (repositoryId, identity, signal) => scoped("reviews_pull_request_review", { repositoryId, identity }, signal),
+    readPullRequestDetail: (repositoryId, identity, signal) => scoped("reviews_pull_request_detail", { repositoryId, identity }, signal),
     readModel: (signal) => call("workspace_model_get", {}, signal),
     readSettings: (signal) => call("workspace_settings_get", {}, signal),
     saveSettings: (input) => call("workspace_settings_save", { ...input }),

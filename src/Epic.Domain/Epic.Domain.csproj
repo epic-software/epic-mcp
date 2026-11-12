@@ -1,5 +1,0 @@
-<Project Sdk="Microsoft.NET.Sdk">
-  <PropertyGroup>
-    <Description>Shared settings, workspace repositories, and provider pull request observations without storage or transport dependencies.</Description>
-  </PropertyGroup>
-</Project>

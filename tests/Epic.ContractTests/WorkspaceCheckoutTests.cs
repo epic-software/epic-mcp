@@ -1,40 +1,49 @@
-using Epic.Domain.Labs;
 using Epic.Infra.Sql;
 using Epic.Infra.Sql.Findings;
+using Epic.Labs.Workspace.Contracts;
 using Xunit;
 
 namespace Epic.ContractTests;
 
 public sealed class WorkspaceCheckoutTests
 {
-    [Fact, Trait("Requirement", "labs-workspace-storage")]
-    public async Task ListAsync_UsesOrganizationScopeAndPreservesEmptyWorkspacesAndCheckoutOrder()
+    [Fact, Trait("Requirement", "workspace-catalog-contracts")]
+    public async Task Catalog_PreservesOrganizationScopeEmptyWorkspacesAndCheckoutOrder()
     {
         using var directory = new TemporaryDirectory();
         var path = Path.Combine(directory.Path, "epic.db");
         await EpicDatabaseMigrator.ApplyAsync(path);
         var organization = Guid.NewGuid();
-        var emptyId = Guid.NewGuid().ToString("D");
-        var populatedId = Guid.NewGuid().ToString("D");
+        var emptyId = Guid.NewGuid();
+        var populatedId = Guid.NewGuid();
         await using (var db = EpicDbContextFactory.Create(path))
         {
-            db.AddRange(new WorkspaceRow(emptyId, organization.ToString("D"), "a-empty", "Empty"),
-                new WorkspaceRow(populatedId, organization.ToString("D"), "b-members", "Members"),
+            db.AddRange(new WorkspaceRow(emptyId.ToString("D"), organization.ToString("D"), "a-empty", "Empty"),
+                new WorkspaceRow(populatedId.ToString("D"), organization.ToString("D"), "b-members", "Members"),
                 new WorkspaceRow(Guid.NewGuid().ToString("D"), Guid.NewGuid().ToString("D"), "outside", "Outside"));
             foreach (var name in new[] { "Zulu", "Alpha" })
             {
                 var id = Guid.NewGuid().ToString("D");
                 db.Add(new RepositoryRow { RepositoryId = id, OrganizationId = organization.ToString("D"), Origin = "Local" });
-                db.Add(new WorkspaceRepositoryRow(id, populatedId, organization.ToString("D"), name, name.ToUpperInvariant(), "C:/checkouts/" + name));
+                db.Add(new WorkspaceRepositoryRow(id, populatedId.ToString("D"), organization.ToString("D"), name, name.ToUpperInvariant(), "C:/checkouts/" + name));
             }
             await db.SaveChangesAsync();
         }
-        var rows = await WorkspaceSqlQuery.ListAsync(path, organization);
-        Assert.Equal(new[] { "a-empty", "b-members", "b-members" }, rows.Select(x => x.Code));
-        Assert.Null(rows[0].RepositoryId);
-        Assert.Null(rows[0].Origin);
-        Assert.Equal(new[] { "Alpha", "Zulu" }, rows.Skip(1).Select(x => x.CheckoutName));
-        Assert.All(rows.Skip(1), row => { Assert.Equal(RepositoryOrigin.Local, row.Origin); Assert.Equal("C:/checkouts/" + row.CheckoutName, row.CheckoutPath); });
-        await Assert.ThrowsAnyAsync<OperationCanceledException>(() => WorkspaceSqlQuery.ListAsync(path, organization, new CancellationToken(true)));
+        IWorkspaceCatalog catalog = new SqlWorkspaceCatalog(path);
+        Assert.Equal(new[] { "a-empty", "b-members" }, catalog.ListWorkspaces(organization).Select(row => row.Code));
+        Assert.Equal(3, catalog.ListWorkspaces().Count);
+        Assert.Equal(emptyId, catalog.FindWorkspace(emptyId)!.Id);
+        Assert.Null(catalog.FindWorkspace(Guid.NewGuid()));
+        Assert.Empty(catalog.ListRepositories(emptyId));
+        var repositories = catalog.ListRepositories(populatedId, organization);
+        Assert.Equal(new[] { "Alpha", "Zulu" }, repositories.Select(row => row.RepositoryName));
+        Assert.All(repositories, row => { Assert.Equal(populatedId, row.WorkspaceId); Assert.Equal("C:/checkouts/" + row.RepositoryName, row.CheckoutPath); });
+        Assert.Empty(catalog.ListRepositories(populatedId, Guid.NewGuid()));
+        Assert.Empty(catalog.ListRepositories(Guid.NewGuid()));
+        var token = new CancellationToken(true);
+        Assert.ThrowsAny<OperationCanceledException>(() => catalog.ListWorkspaces(cancellationToken: token));
+        Assert.ThrowsAny<OperationCanceledException>(() => catalog.FindWorkspace(emptyId, token));
+        Assert.ThrowsAny<OperationCanceledException>(() => catalog.ListRepositories(populatedId, cancellationToken: token));
+        Assert.ThrowsAny<OperationCanceledException>(() => catalog.FindRepository(Guid.NewGuid(), token));
     }
 }

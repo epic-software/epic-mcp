@@ -1,4 +1,4 @@
-using Epic.Labs.Findings.Domain;
+using Epic.Labs.Reviews.Domain;
 
 namespace Epic.Infra.Sql.Findings;
 
@@ -18,7 +18,7 @@ internal sealed class RegistrationReceiptRow
 /// <summary>
 /// Keeps Flag display numbering independent of aggregate identity.
 /// </summary>
-internal sealed record FlagDisplayNumber(Epic.Labs.Findings.Domain.Flag.FlagId FlagId, long Number = 0)
+internal sealed record FlagDisplayNumber(Epic.Labs.Reviews.Domain.Flag.FlagId FlagId, long Number = 0)
 {
     /// <summary>Formats the stable identifier used in Workspace and registration receipts.</summary>
     internal static string Format(long number) => FormattableString.Invariant($"FLG-{number:D4}");

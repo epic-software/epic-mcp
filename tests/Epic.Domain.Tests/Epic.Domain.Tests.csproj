@@ -1,9 +1,10 @@
 <Project Sdk="Microsoft.NET.Sdk">
   <PropertyGroup><IsTestProject>true</IsTestProject><IsPackable>false</IsPackable></PropertyGroup>
   <ItemGroup>
-    <ProjectReference Include="../../src/Epic.Labs.Findings.Domain/Epic.Labs.Findings.Domain.csproj" />
+    <ProjectReference Include="../../src/Epic.Labs.Reviews.Domain/Epic.Labs.Reviews.Domain.csproj" />
     <None Include="../../src/Epic.Labs.Workspace/finding-model.json" Link="finding-model.json" CopyToOutputDirectory="PreserveNewest" />
-    <ProjectReference Include="../../src/Epic.Domain/Epic.Domain.csproj" />
+    <ProjectReference Include="../../src/Epic.Labs.Workspace.Domain/Epic.Labs.Workspace.Domain.csproj" />
+    <ProjectReference Include="../../src/Epic.Configuration/Epic.Configuration.csproj" />
     <ProjectReference Include="../../src/Epic.Labs.Index.Domain/Epic.Labs.Index.Domain.csproj" />
     <PackageReference Include="Microsoft.NET.Test.Sdk" />
     <PackageReference Include="xunit" />

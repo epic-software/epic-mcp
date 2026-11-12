@@ -70,10 +70,10 @@ try {
   assert(tools.some(tool => tool.name === "open_work_item"), "Epic must expose open_work_item.")
   assert(init.instructions?.includes("create_workspace") && init.instructions?.includes("open_work_item"),
     "Epic must advertise its agent tool selection instructions.")
-  for (const name of ["workspace_review_catalog", "workspace_pull_request_review", "workspace_pull_request_detail"]) {
+  for (const name of ["reviews_catalog", "reviews_pull_request_review", "reviews_pull_request_detail"]) {
     const ui = tools.find(tool => tool.name === name)?._meta?.ui
     assert.equal(ui?.resourceUri, workspace, name + " must belong to the Workspace view.")
-    assert.deepEqual(ui.visibility, ["app"], name + " must be app-only.")
+    assert.deepEqual(ui.visibility, ["model", "app"], name + " visibility must match its module ownership.")
   }
   const indexOpen = tools.find(tool => tool.name === "index_open")
   assert.equal(indexOpen?._meta?.ui?.resourceUri, index)
@@ -105,7 +105,7 @@ try {
   assert.equal((await call("index_open"))?.opened, true)
   assert(Array.isArray((await call("index_catalog"))?.workspaces), "Index could not read its catalog.")
   const identity = { repository: { provider: "test", organization: "team", nativeRepositoryId: "repo" }, reference: "external:review/42" }
-  for (const name of ["workspace_pull_request_review", "workspace_pull_request_detail"]) {
+  for (const name of ["reviews_pull_request_review", "reviews_pull_request_detail"]) {
     assert(tools.find(tool => tool.name === name)?.inputSchema?.required?.includes("identity"),
       name + " must require the complete provider identity.")
     const result = await request("tools/call", {

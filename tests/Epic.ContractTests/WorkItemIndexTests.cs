@@ -1,13 +1,12 @@
+using Epic.Providers.Contracts.WorkItems;
 using System.Text;
-using Epic.Contracts;
-using Epic.Contracts.Dossiers;
-using Epic.Domain;
+using Epic.Labs.Index.Contracts.Dossiers;
+using Epic.Configuration;
 using Epic.Infra.Sql;
 using Epic.Labs.Index;
 using Epic.Labs.Workspace;
 using Epic.Mcp;
 using Epic.Mcp.Host;
-using Epic.Ports;
 using Microsoft.Data.Sqlite;
 using Microsoft.Extensions.DependencyInjection;
 using ModelContextProtocol.Protocol;
@@ -256,16 +255,16 @@ public sealed class WorkItemIndexTests
         return (long)(await command.ExecuteScalarAsync())!;
     }
 
-    private sealed class Source : IWorkItemReportSource
+    private sealed class Source : IWorkItemReportService
     {
         internal const string Markdown = "# User Story 42: Checkout\r\nState: Active\r\nAccept valid orders.\r\n## Test Case 43\r\n1. Place an order.\r\n";
         internal int Reads { get; private set; }
-        public Task<WorkItemReport> ReadAsync(int workItemId, CancellationToken cancellationToken)
+        public Task<WorkItemReportDto> GenerateReportAsync(int workItemId, CancellationToken cancellationToken)
         {
             cancellationToken.ThrowIfCancellationRequested();
             Assert.Equal(42, workItemId);
             Reads++;
-            return Task.FromResult(new WorkItemReport(42, "Checkout", SourceUrl, Markdown));
+            return Task.FromResult(new WorkItemReportDto(42, "Checkout", SourceUrl, Markdown));
         }
     }
 

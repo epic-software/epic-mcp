@@ -1,6 +1,6 @@
 using System.ComponentModel;
 using System.Text.Json;
-using Epic.Domain;
+using Epic.Configuration;
 using Epic.Infra.Sql;
 using Epic.Labs.Workspace;
 using Epic.Mcp;
@@ -39,7 +39,7 @@ internal sealed class AdoSettingsTools(SettingsStore store, ICapabilityAuthoriza
         return settings;
     });
 
-    private CallToolResult Run(string action, Func<Settings> operation)
+    private CallToolResult Run(string action, Func<AzureDevOpsSettings> operation)
     {
         try
         {

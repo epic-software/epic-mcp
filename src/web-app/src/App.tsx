@@ -1,5 +1,6 @@
 import { useEffect, useMemo, useRef, useState, useSyncExternalStore, type ReactNode } from "react"
 
+import { changesPage, type ChangesNavigation } from "@/lib/repository-changes"
 import { ChangesPage } from "@/components/changes-page"
 import { RepositoryReviews } from "@/components/repository-reviews"
 import { PullRequestDetailPage } from "@/components/pull-request-detail"
@@ -71,18 +72,19 @@ function resolvePage(id: string): PageViewModel {
   return { id: "not-found", title: "Page not found", breadcrumbs: [{ title: "Page not found" }] }
 }
 
-export function App({ gateway, workspace, workspaces, onSelectWorkspace, findingsAvailable, displayControl }: {
+export function App({ gateway, workspace, workspaces, onSelectWorkspace, reviewsAvailable, displayControl }: {
   gateway: WorkspaceGateway
   workspace?: WorkspaceIdentity
   workspaces: WorkspaceIdentity[]
   onSelectWorkspace: (workspace: WorkspaceIdentity) => void
-  findingsAvailable: boolean
+  reviewsAvailable: boolean
   displayControl?: ReactNode
 }) {
   const navigation = workspaceShell(viewModel, workspace)
+  const [changesNavigation, setChangesNavigation] = useState<ChangesNavigation>()
   const pageId = useSyncExternalStore(subscribeToPage, getPageId)
   const isReviewPage = pageId === "review" || pageId.startsWith("review/")
-  const review = useReviewFindings(gateway, isReviewPage && findingsAvailable && Boolean(workspace))
+  const review = useReviewFindings(gateway, isReviewPage && reviewsAvailable && Boolean(workspace))
   const [reviewFilters, setReviewFilters] = useState(emptyReviewFilters)
   const reviewRoute = parseReviewRoute(pageId)
   const lastReviewCollection = useRef<ReviewCollection>("findings")
@@ -110,14 +112,15 @@ export function App({ gateway, workspace, workspaces, onSelectWorkspace, finding
   const selectedPullRequest = pullRequestRoute && pullRequestSelection?.repositoryId === pullRequestRoute.repositoryId
     && pullRequestKey(pullRequestSelection.summary.identity) === pullRequestKey(pullRequestRoute.identity) ? pullRequestSelection : undefined
   useEffect(() => { if (!pullRequestRoute) setPullRequestSelection(undefined) }, [pullRequestRoute])
-  let page = resolvePage(isReviewPage && !findingsAvailable ? "review" : pageId)
+  let page = resolvePage(isReviewPage && !reviewsAvailable ? "review" : pageId)
   if (pullRequestRoute) {
     const reference = pullRequestRoute.identity.reference.replace(/^number:/, "#").replace(/^external:/, "")
     const title = `Pull request ${reference}`
     page = { id: "repositories", title, breadcrumbs: [{ title: "Repositories", href: "#repositories" }, { title }] }
   }
+  if (pageId === "changes") page = changesPage(workspace?.repositories?.some(repository => repository.id === changesNavigation?.repositoryId) ? changesNavigation : undefined)
   const reviewProcess = resolvePage(reviewProcessId)
-  if (isReviewPage && findingsAvailable) {
+  if (isReviewPage && reviewsAvailable) {
     const collectionTitle = reviewCollection === "flags" ? "Flags" : reviewCollection === "archive" ? "Archive" : "Findings"
     const repositoryName = detail?.finding.owner.repositoryName
       ?? reviewRepositoryName(reviewRows(review.model, reviewCollection), reviewFilters)
@@ -205,14 +208,16 @@ export function App({ gateway, workspace, workspaces, onSelectWorkspace, finding
         : !workspace && (pageId === "repositories" || pullRequestRoute || isReviewPage)
           ? <p role="status" className="p-6">Select a workspace to see its repositories and review records.</p>
         : pageId === "changes" ? workspace
-          ? <ChangesPage key={workspace.id} gateway={gateway} repositories={workspace.repositories ?? []} />
+          ? <ChangesPage key={workspace.id} gateway={gateway} repositories={workspace.repositories ?? []} onNavigationChange={setChangesNavigation} />
           : <p role="status" className="p-6">Select a workspace to see repository changes.</p>
-        : pageId === "repositories" ? <RepositoryReviews gateway={gateway} onOpenPullRequest={selection => {
+        : pageId === "repositories" && !reviewsAvailable ? <p role="status" className="p-6">Enable the Reviews module to browse pull requests.</p>
+        : pageId === "repositories" ? <RepositoryReviews gateway={gateway} reviewsAvailable={reviewsAvailable} onOpenPullRequest={selection => {
           setPullRequestSelection(selection)
           window.location.hash = pullRequestHref(selection.repositoryId, selection.summary.identity)
         }} />
+        : pullRequestRoute && !reviewsAvailable ? <p role="status" className="p-6">Enable the Reviews module to open a pull request review.</p>
         : pullRequestRoute ? <PullRequestDetailPage key={pageId} gateway={gateway} repositoryId={pullRequestRoute.repositoryId} identity={pullRequestRoute.identity} selection={selectedPullRequest} />
-        : isReviewPage && !findingsAvailable ? <p role="status" className="p-6">Enable the Findings module to view Findings and review Flags.</p>
+        : isReviewPage && !reviewsAvailable ? <p role="status" className="p-6">Enable the Reviews module to view Findings and review Flags.</p>
         : isReviewPage ? <ReviewPage route={reviewRoute} detail={detail} collection={reviewCollection} model={review.model} loading={review.loading} loadError={review.loadError} filters={reviewFilters} setFilters={setReviewFilters} onDecideFlag={review.decideFlag} openLink={gateway.openExternalLink} />
         : viewModel.primaryNavigation.some((item) => item.id === pageId) ? <div className="mx-auto flex w-full max-w-[1600px] flex-1 flex-col gap-6 px-4 py-8 sm:px-8"><h1 className="text-2xl font-semibold tracking-tight">{page.title}</h1><div className="flex min-h-56 flex-col items-center justify-center gap-2 rounded-xl border border-dashed bg-card px-6 text-center"><h2 className="text-sm font-medium">No {page.title.toLowerCase()} content yet</h2><p className="text-sm text-muted-foreground">This page is ready for content.</p></div></div>
         : null}

@@ -53,12 +53,12 @@ public sealed class BehaviorTests
     }
 
     [Theory, Trait("Requirement", "http-input")]
-    [InlineData("findings.register", "null")] [InlineData("prompt.evaluate", "null")]
-    [InlineData("findings.register", """{"operationKey":"old","title":"Title","description":"Old"}""")]
-    [InlineData("findings.register", "{}")] [InlineData("prompt.evaluate", "{}")]
+    [InlineData("reviews.register", "null")] [InlineData("prompt.evaluate", "null")]
+    [InlineData("reviews.register", """{"operationKey":"old","title":"Title","description":"Old"}""")]
+    [InlineData("reviews.register", "{}")] [InlineData("prompt.evaluate", "{}")]
     public async Task PostAction_DeliberatelyInvalidInput_ReturnsBadRequest(string action, string json)
     {
-        await using var server = await ServerProcess.StartAsync("findings,prompt-assistance");
+        await using var server = await ServerProcess.StartAsync("prompt-assistance,reviews");
         using var input = JsonDocument.Parse(json);
 
         using var result = await server.ActionAsync(action, input.RootElement);
@@ -68,11 +68,11 @@ public sealed class BehaviorTests
 
 
     [Theory, Trait("Requirement", "http-input")]
-    [InlineData("findings.register", "findings_register", new[] { "description", "id", "operationKey", "registeredAt", "title" })]
+    [InlineData("reviews.register", "findings_register", new[] { "description", "id", "operationKey", "registeredAt", "title" })]
     [InlineData("prompt.evaluate", "prompt_evaluate", new[] { "diagnostics", "score" })]
     public async Task PostAction_ValidInput_UsesSelectedModuleSchema(string action, string tool, string[] fields)
     {
-        await using var server = await ServerProcess.StartAsync("findings,prompt-assistance");
+        await using var server = await ServerProcess.StartAsync("prompt-assistance,reviews");
         var input = CompositionCases.ValidArguments(tool)["request"]!;
 
         using var response = await server.ActionAsync(action, input);

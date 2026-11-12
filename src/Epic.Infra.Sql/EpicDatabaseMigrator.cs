@@ -7,8 +7,8 @@ namespace Epic.Infra.Sql;
 public enum EpicDatabaseFeature
 {
     /// <summary>Requires review data and provider repository identity.</summary>
-    Findings,
-    /// <summary>Requires workspace registration, definitions, settings, and retained reviews.</summary>
+    Reviews,
+    /// <summary>Requires workspace registration, definitions and settings.</summary>
     Workspace,
     /// <summary>Requires Index storage and registered workspace destinations.</summary>
     Index
@@ -84,12 +84,13 @@ public static class EpicDatabaseMigrator
 
     private static (string RequiredMigration, string[] Tables) Scope(EpicDatabaseFeature feature) => feature switch
     {
-        EpicDatabaseFeature.Findings => (nameof(Migrations.ResolveHostedRepositoryIdentity),
-            ["Repositories", "RepositoryRemotes", "ProviderConnections", "PullRequests", "ContentRevisions",
+        EpicDatabaseFeature.Reviews => (nameof(Migrations.ResolveHostedRepositoryIdentity),
+            ["Settings", "Workspaces", "WorkspaceRepositories", "WorkspacePullRequestReviews",
+                "Repositories", "RepositoryRemotes", "ProviderConnections", "PullRequests", "ContentRevisions",
                 "Findings", "FindingNotes", "FindingRegistrationReceipts", "FindingDisplayNumbers", "Flags",
                 "FlagDecisions", "FlagDisplayNumbers"]),
         EpicDatabaseFeature.Workspace => (nameof(Migrations.ScopePullRequestIdentity),
-            ["Settings", "Workspaces", "WorkspaceRepositories", "Repositories", "PullRequests", "WorkspacePullRequestReviews",
+            ["Settings", "Workspaces", "WorkspaceRepositories", "Repositories",
                 "BoundedContexts", "Concepts", "ConceptFields", "ConceptRelationships"]),
         EpicDatabaseFeature.Index => (nameof(Migrations.AddIndexProjectWorkspaceAndPageHierarchy),
             ["Workspaces", "Indexes", "IndexProjectWorkspaces", "IndexFolders", "IndexDocuments", "IndexDocumentPayloads", "IndexSummaryRequests",

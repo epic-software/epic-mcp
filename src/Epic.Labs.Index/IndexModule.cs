@@ -1,4 +1,4 @@
-using Epic.Contracts.Dossiers;
+using Epic.Labs.Index.Contracts.Dossiers;
 using Epic.Infra.Sql;
 using Epic.Mcp;
 using Microsoft.Extensions.DependencyInjection;
@@ -37,6 +37,7 @@ public sealed class IndexModule : IMcpModule
     public void ConfigureServices(IServiceCollection services)
     {
         var database = EpicDatabase.ResolvePath();
+        services.AddWorkspaceCatalog(database);
         services.AddSingleton<IIndexStore>(new IndexStore(database));
         services.AddSingleton<IndexDocuments>();
         services.AddSingleton(new IndexDatabasePath(database));

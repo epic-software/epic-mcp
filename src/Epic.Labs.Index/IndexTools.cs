@@ -1,6 +1,6 @@
 using System.ComponentModel;
 using System.Text.Json;
-using Epic.Contracts.Dossiers;
+using Epic.Labs.Index.Contracts.Dossiers;
 using Epic.Mcp;
 using ModelContextProtocol.Protocol;
 using ModelContextProtocol.Server;

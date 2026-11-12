@@ -18,7 +18,7 @@ namespace Epic.Infra.Sql.Migrations
 #pragma warning disable 612, 618
             modelBuilder.HasAnnotation("ProductVersion", "10.0.10");
 
-            modelBuilder.Entity("Epic.Labs.Findings.Domain.Base.ConcernContentRevision", b =>
+            modelBuilder.Entity("Epic.Labs.Reviews.Domain.Base.ConcernContentRevision", b =>
                 {
                     b.Property<string>("RepositoryId")
                         .HasColumnType("TEXT");
@@ -79,7 +79,7 @@ namespace Epic.Infra.Sql.Migrations
                         });
                 });
 
-            modelBuilder.Entity("Epic.Labs.Findings.Domain.Finding", b =>
+            modelBuilder.Entity("Epic.Labs.Reviews.Domain.Finding", b =>
                 {
                     b.Property<string>("Id")
                         .HasColumnType("TEXT")
@@ -151,7 +151,7 @@ namespace Epic.Infra.Sql.Migrations
                         });
                 });
 
-            modelBuilder.Entity("Epic.Labs.Findings.Domain.Flag.Flag", b =>
+            modelBuilder.Entity("Epic.Labs.Reviews.Domain.Flag.Flag", b =>
                 {
                     b.Property<string>("Id")
                         .HasColumnType("TEXT")
@@ -203,7 +203,7 @@ namespace Epic.Infra.Sql.Migrations
                         });
                 });
 
-            modelBuilder.Entity("Epic.Labs.Findings.Domain.Flag.FlagDecision", b =>
+            modelBuilder.Entity("Epic.Labs.Reviews.Domain.Flag.FlagDecision", b =>
                 {
                     b.Property<string>("FlagId")
                         .HasColumnType("TEXT");
@@ -269,7 +269,7 @@ namespace Epic.Infra.Sql.Migrations
                         });
                 });
 
-            modelBuilder.Entity("Epic.Labs.Findings.Domain.Note", b =>
+            modelBuilder.Entity("Epic.Labs.Reviews.Domain.Note", b =>
                 {
                     b.Property<string>("FindingId")
                         .HasColumnType("TEXT");
@@ -306,7 +306,7 @@ namespace Epic.Infra.Sql.Migrations
                         });
                 });
 
-            modelBuilder.Entity("Epic.Domain.Reviews.PullRequest.PullRequest", b =>
+            modelBuilder.Entity("Epic.Labs.Reviews.Domain.PullRequests.PullRequest", b =>
                 {
                     b.Property<string>("PullRequestId")
                         .HasColumnType("TEXT");
@@ -364,7 +364,7 @@ namespace Epic.Infra.Sql.Migrations
                     b.Property<string>("WebUrl")
                         .HasColumnType("TEXT");
 
-                    b.ComplexProperty(typeof(Dictionary<string, object>), "TargetRepository", "Epic.Domain.Reviews.PullRequest.PullRequest.TargetRepository#RepositoryIdentity", b1 =>
+                    b.ComplexProperty(typeof(Dictionary<string, object>), "TargetRepository", "Epic.Labs.Reviews.Domain.PullRequests.PullRequest.TargetRepository#PullRequestRepository", b1 =>
                         {
                             b1.IsRequired();
 
@@ -395,7 +395,7 @@ namespace Epic.Infra.Sql.Migrations
                         });
                 });
 
-            modelBuilder.Entity("Epic.Domain.Settings", b =>
+            modelBuilder.Entity("Epic.Configuration.AzureDevOpsSettings", b =>
                 {
                     b.Property<int>("Id")
                         .HasColumnType("INTEGER");
@@ -1203,7 +1203,7 @@ namespace Epic.Infra.Sql.Migrations
                         });
                 });
 
-            modelBuilder.Entity("Epic.Labs.Findings.Domain.Base.ConcernContentRevision", b =>
+            modelBuilder.Entity("Epic.Labs.Reviews.Domain.Base.ConcernContentRevision", b =>
                 {
                     b.HasOne("Epic.Infra.Sql.Findings.RepositoryRow", null)
                         .WithMany()
@@ -1212,21 +1212,21 @@ namespace Epic.Infra.Sql.Migrations
                         .IsRequired();
                 });
 
-            modelBuilder.Entity("Epic.Labs.Findings.Domain.Finding", b =>
+            modelBuilder.Entity("Epic.Labs.Reviews.Domain.Finding", b =>
                 {
-                    b.HasOne("Epic.Labs.Findings.Domain.Base.ConcernContentRevision", "CurrentContentRevision")
+                    b.HasOne("Epic.Labs.Reviews.Domain.Base.ConcernContentRevision", "CurrentContentRevision")
                         .WithMany()
                         .HasForeignKey("RepositoryId", "CurrentRevisionId")
                         .OnDelete(DeleteBehavior.Restrict)
                         .IsRequired();
 
-                    b.HasOne("Epic.Labs.Findings.Domain.Base.ConcernContentRevision", "InitialContentRevision")
+                    b.HasOne("Epic.Labs.Reviews.Domain.Base.ConcernContentRevision", "InitialContentRevision")
                         .WithMany()
                         .HasForeignKey("RepositoryId", "InitialRevisionId")
                         .OnDelete(DeleteBehavior.Restrict)
                         .IsRequired();
 
-                    b.HasOne("Epic.Domain.Reviews.PullRequest.PullRequest", null)
+                    b.HasOne("Epic.Labs.Reviews.Domain.PullRequests.PullRequest", null)
                         .WithMany()
                         .HasForeignKey("RepositoryId", "PullRequestId")
                         .HasPrincipalKey("RepositoryId", "PullRequestId")
@@ -1237,15 +1237,15 @@ namespace Epic.Infra.Sql.Migrations
                     b.Navigation("InitialContentRevision");
                 });
 
-            modelBuilder.Entity("Epic.Labs.Findings.Domain.Flag.Flag", b =>
+            modelBuilder.Entity("Epic.Labs.Reviews.Domain.Flag.Flag", b =>
                 {
-                    b.HasOne("Epic.Domain.Reviews.PullRequest.PullRequest", null)
+                    b.HasOne("Epic.Labs.Reviews.Domain.PullRequests.PullRequest", null)
                         .WithMany()
                         .HasForeignKey("RepositoryId", "PullRequestId")
                         .HasPrincipalKey("RepositoryId", "PullRequestId")
                         .OnDelete(DeleteBehavior.Restrict);
 
-                    b.HasOne("Epic.Labs.Findings.Domain.Base.ConcernContentRevision", "DraftContentRevision")
+                    b.HasOne("Epic.Labs.Reviews.Domain.Base.ConcernContentRevision", "DraftContentRevision")
                         .WithMany()
                         .HasForeignKey("RepositoryId", "RevisionId")
                         .OnDelete(DeleteBehavior.Restrict)
@@ -1254,32 +1254,32 @@ namespace Epic.Infra.Sql.Migrations
                     b.Navigation("DraftContentRevision");
                 });
 
-            modelBuilder.Entity("Epic.Labs.Findings.Domain.Flag.FlagDecision", b =>
+            modelBuilder.Entity("Epic.Labs.Reviews.Domain.Flag.FlagDecision", b =>
                 {
-                    b.HasOne("Epic.Labs.Findings.Domain.Finding", null)
+                    b.HasOne("Epic.Labs.Reviews.Domain.Finding", null)
                         .WithOne()
-                        .HasForeignKey("Epic.Labs.Findings.Domain.Flag.FlagDecision", "RepositoryId", "FindingId", "FindingInitialRevisionId")
-                        .HasPrincipalKey("Epic.Labs.Findings.Domain.Finding", "RepositoryId", "Id", "InitialRevisionId")
+                        .HasForeignKey("Epic.Labs.Reviews.Domain.Flag.FlagDecision", "RepositoryId", "FindingId", "FindingInitialRevisionId")
+                        .HasPrincipalKey("Epic.Labs.Reviews.Domain.Finding", "RepositoryId", "Id", "InitialRevisionId")
                         .OnDelete(DeleteBehavior.Restrict);
 
-                    b.HasOne("Epic.Labs.Findings.Domain.Flag.Flag", null)
+                    b.HasOne("Epic.Labs.Reviews.Domain.Flag.Flag", null)
                         .WithOne("Decision")
-                        .HasForeignKey("Epic.Labs.Findings.Domain.Flag.FlagDecision", "RepositoryId", "FlagId", "ReviewedRevisionId")
-                        .HasPrincipalKey("Epic.Labs.Findings.Domain.Flag.Flag", "RepositoryId", "Id", "RevisionId")
+                        .HasForeignKey("Epic.Labs.Reviews.Domain.Flag.FlagDecision", "RepositoryId", "FlagId", "ReviewedRevisionId")
+                        .HasPrincipalKey("Epic.Labs.Reviews.Domain.Flag.Flag", "RepositoryId", "Id", "RevisionId")
                         .OnDelete(DeleteBehavior.Restrict)
                         .IsRequired();
                 });
 
-            modelBuilder.Entity("Epic.Labs.Findings.Domain.Note", b =>
+            modelBuilder.Entity("Epic.Labs.Reviews.Domain.Note", b =>
                 {
-                    b.HasOne("Epic.Labs.Findings.Domain.Finding", null)
+                    b.HasOne("Epic.Labs.Reviews.Domain.Finding", null)
                         .WithMany("notes")
                         .HasForeignKey("FindingId")
                         .OnDelete(DeleteBehavior.Cascade)
                         .IsRequired();
                 });
 
-            modelBuilder.Entity("Epic.Domain.Reviews.PullRequest.PullRequest", b =>
+            modelBuilder.Entity("Epic.Labs.Reviews.Domain.PullRequests.PullRequest", b =>
                 {
                     b.HasOne("Epic.Infra.Sql.Findings.RepositoryRow", null)
                         .WithMany()
@@ -1379,7 +1379,7 @@ namespace Epic.Infra.Sql.Migrations
 
             modelBuilder.Entity("Epic.Infra.Sql.Findings.FindingDisplayNumber", b =>
                 {
-                    b.HasOne("Epic.Labs.Findings.Domain.Finding", null)
+                    b.HasOne("Epic.Labs.Reviews.Domain.Finding", null)
                         .WithOne()
                         .HasForeignKey("Epic.Infra.Sql.Findings.FindingDisplayNumber", "FindingId")
                         .OnDelete(DeleteBehavior.Cascade)
@@ -1388,7 +1388,7 @@ namespace Epic.Infra.Sql.Migrations
 
             modelBuilder.Entity("Epic.Infra.Sql.Findings.FlagDisplayNumber", b =>
                 {
-                    b.HasOne("Epic.Labs.Findings.Domain.Flag.Flag", null)
+                    b.HasOne("Epic.Labs.Reviews.Domain.Flag.Flag", null)
                         .WithOne()
                         .HasForeignKey("Epic.Infra.Sql.Findings.FlagDisplayNumber", "FlagId")
                         .OnDelete(DeleteBehavior.Cascade)
@@ -1397,7 +1397,7 @@ namespace Epic.Infra.Sql.Migrations
 
             modelBuilder.Entity("Epic.Infra.Sql.Findings.RegistrationReceiptRow", b =>
                 {
-                    b.HasOne("Epic.Labs.Findings.Domain.Finding", "Finding")
+                    b.HasOne("Epic.Labs.Reviews.Domain.Finding", "Finding")
                         .WithOne()
                         .HasForeignKey("Epic.Infra.Sql.Findings.RegistrationReceiptRow", "FindingId")
                         .OnDelete(DeleteBehavior.Restrict)
@@ -1479,7 +1479,7 @@ namespace Epic.Infra.Sql.Migrations
 
             modelBuilder.Entity("Epic.Infra.Sql.WorkspacePullRequestReviewRow", b =>
                 {
-                    b.HasOne("Epic.Domain.Reviews.PullRequest.PullRequest", null)
+                    b.HasOne("Epic.Labs.Reviews.Domain.PullRequests.PullRequest", null)
                         .WithOne()
                         .HasForeignKey("Epic.Infra.Sql.WorkspacePullRequestReviewRow", "PullRequestId")
                         .OnDelete(DeleteBehavior.Cascade)
@@ -1539,12 +1539,12 @@ namespace Epic.Infra.Sql.Migrations
                         .IsRequired();
                 });
 
-            modelBuilder.Entity("Epic.Labs.Findings.Domain.Finding", b =>
+            modelBuilder.Entity("Epic.Labs.Reviews.Domain.Finding", b =>
                 {
                     b.Navigation("notes");
                 });
 
-            modelBuilder.Entity("Epic.Labs.Findings.Domain.Flag.Flag", b =>
+            modelBuilder.Entity("Epic.Labs.Reviews.Domain.Flag.Flag", b =>
                 {
                     b.Navigation("Decision");
                 });

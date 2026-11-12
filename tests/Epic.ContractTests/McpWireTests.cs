@@ -1,9 +1,15 @@
+using Epic.Configuration;
+using Epic.Providers.Contracts.Git;
+using Epic.Providers.Contracts.PullRequests;
 using System.IO.Pipelines;
 using System.Text;
 using System.Threading.Channels;
 using System.Text.Json;
 using System.Text.Json.Nodes;
 using Epic.Mcp;
+using Epic.Infra.Sql;
+using Epic.Infra.Sql.Findings;
+using Microsoft.EntityFrameworkCore;
 using Epic.PromptAssistance;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Hosting;
@@ -56,13 +62,13 @@ public sealed class McpWireTests
     /// Validates disabled-call success fixtures against selected production registrations.
     /// </summary>
     [Theory, Trait("Requirement", "mcp-wire")]
-    [InlineData("findings", "findings_register")]
+    [InlineData("reviews", "findings_register")]
     [InlineData("prompt-assistance", "prompt_select_instruction")] [InlineData("prompt-assistance", "prompt_evaluate")]
     public async Task CallToolAsync_SuccessFixture_SatisfiesProductionContract(string id, string tool)
     {
         IMcpModule module = id switch
         {
-            "findings" => new Epic.Labs.Findings.FindingsModule(),
+            "reviews" => new Epic.Labs.Reviews.ReviewsModule(),
             "prompt-assistance" => new PromptAssistanceModule(),
             _ => throw new ArgumentOutOfRangeException(nameof(id))
         };
@@ -81,7 +87,7 @@ public sealed class McpWireTests
     [InlineData("findings_query")] [InlineData("prompt_efficiency_metrics")]
     public async Task CallToolAsync_ReadPrimitive_ProjectsArrangedApplicationState(string tool)
     {
-        IMcpModule module = tool.StartsWith("findings", StringComparison.Ordinal) ? new Epic.Labs.Findings.FindingsModule() : new PromptAssistanceModule();
+        IMcpModule module = tool.StartsWith("findings", StringComparison.Ordinal) ? new Epic.Labs.Reviews.ReviewsModule() : new PromptAssistanceModule();
         await using var fixture = await WireFixture.StartAsync(module);
         var arguments = new Dictionary<string, object?>();
         string expected;
@@ -89,7 +95,7 @@ public sealed class McpWireTests
         {
             case "findings_get":
             case "findings_query":
-                var finding = await fixture.Services.GetRequiredService<Epic.Labs.Findings.FindingService>()
+                var finding = await fixture.Services.GetRequiredService<Epic.Labs.Reviews.FindingService>()
                     .RegisterAsync(new("operation-29", "Title 31", "Description 43", "owner-17", "repo-19", "revision-23", 1, "High", "", FixtureIds.Repository), CancellationToken.None);
                 arguments[tool == "findings_get" ? "id" : "text"] = tool == "findings_get" ? finding.Id : "Title 31";
                 expected = JsonSerializer.Serialize(new { id = finding.Id, operationKey = "operation-29", title = "Title 31", description = "Description 43", registeredAt = finding.RegisteredAt }, ModuleContract.Json);
@@ -98,7 +104,7 @@ public sealed class McpWireTests
                 else
                 {
                     var projection = System.Text.Json.Nodes.JsonNode.Parse(expected)!.AsObject();
-                    var detail = await fixture.Services.GetRequiredService<Epic.Labs.Findings.FindingService>()
+                    var detail = await fixture.Services.GetRequiredService<Epic.Labs.Reviews.FindingService>()
                         .GetAsync(finding.Id, CancellationToken.None);
                     var options = new JsonSerializerOptions(ModuleContract.Json)
                     {
@@ -124,13 +130,13 @@ public sealed class McpWireTests
     }
 
     [Theory, Trait("Requirement", "mcp-wire")]
-    [InlineData("findings", "findings://recent", "[]")]
+    [InlineData("reviews", "findings://recent", "[]")]
     [InlineData("prompt-assistance", "prompt://metrics", "{\"evaluations\":0,\"characters\":0,\"averageScore\":0}")]
     public async Task ReadResourceAsync_ProductionRegistration_ReturnsExactEmptyProjection(string id, string uri, string expected)
     {
         IMcpModule module = id switch
         {
-            "findings" => new Epic.Labs.Findings.FindingsModule(),
+            "reviews" => new Epic.Labs.Reviews.ReviewsModule(),
             "prompt-assistance" => new PromptAssistanceModule(), _ => throw new ArgumentOutOfRangeException(nameof(id))
         };
         await using var fixture = await WireFixture.StartAsync(module);
@@ -161,7 +167,7 @@ public sealed class McpWireTests
     [Fact, Trait("Requirement", "finding-registration-wire")]
     public async Task CallToolAsync_FindingPullRequest_PreservesThePublicObservationFields()
     {
-        await using var fixture = await WireFixture.StartAsync(new Epic.Labs.Findings.FindingsModule());
+        await using var fixture = await WireFixture.StartAsync(new Epic.Labs.Reviews.ReviewsModule());
         var pull = JsonNode.Parse("""
             {
               "targetRepository": { "provider": "ado", "organization": "https://dev.azure.com/example", "nativeRepositoryId": "target" },
@@ -199,8 +205,8 @@ public sealed class McpWireTests
     [Fact, Trait("Requirement", "finding-registration-wire")]
     public async Task CallToolAsync_RegistrationRejectsLegacyAndConflictingRequests()
     {
-        await using var fixture = await WireFixture.StartAsync(new Epic.Labs.Findings.FindingsModule());
-        var request = new Epic.Labs.Findings.RegisterFinding("operation-29", "Title 31", "Description 43",
+        await using var fixture = await WireFixture.StartAsync(new Epic.Labs.Reviews.ReviewsModule());
+        var request = new Epic.Labs.Reviews.RegisterFinding("operation-29", "Title 31", "Description 43",
             "owner-17", "repo-19", "revision-23", 1, "High", "", FixtureIds.Repository);
         var legacy = await fixture.Client.CallToolAsync("findings_register", new Dictionary<string, object?>
         {
@@ -218,6 +224,68 @@ public sealed class McpWireTests
         var query = await fixture.Client.CallToolAsync("findings_query");
         using var rows = JsonDocument.Parse(Assert.Single(query.Content.OfType<TextContentBlock>()).Text);
         Assert.Single(rows.RootElement.EnumerateArray());
+    }
+
+
+    [Fact, Trait("Requirement", "pull-request-review-boundaries")]
+    public async Task CallToolAsync_ReviewsAlone_RetainsAndReadsAReviewWithoutWorkspaceServices()
+    {
+        var provider = new ReviewProvider();
+        await using var fixture = await WireFixture.StartAsync(new Epic.Labs.Reviews.ReviewsModule(), provider, provider);
+        var workspace = Guid.NewGuid();
+        var repository = Guid.NewGuid().ToString("D");
+        var organization = InstallationDefaults.OrganizationId.ToString("D");
+        await using (var db = await fixture.Services.GetRequiredService<IDbContextFactory<EpicDbContext>>().CreateDbContextAsync())
+        {
+            db.AddRange(new WorkspaceRow(workspace.ToString("D"), organization, "review", "Review"),
+                new RepositoryRow { RepositoryId = repository, OrganizationId = organization, Origin = "Local" },
+                new WorkspaceRepositoryRow(repository, workspace.ToString("D"), organization, "Repository", "REPOSITORY", "C:/repo"));
+            await db.SaveChangesAsync();
+        }
+        var catalog = await fixture.Client.CallToolAsync("reviews_catalog", new Dictionary<string, object?> { ["workspaceId"] = workspace });
+        Assert.False(catalog.IsError == true);
+        var providerRepository = Assert.Single(catalog.StructuredContent!.Value.GetProperty("repositories").EnumerateArray());
+        Assert.Equal(repository, providerRepository.GetProperty("repositoryId").GetString());
+        Assert.False(Assert.Single(providerRepository.GetProperty("pullRequests").EnumerateArray()).GetProperty("isLocal").GetBoolean());
+        var arguments = new Dictionary<string, object?>
+        {
+            ["workspaceId"] = workspace, ["repositoryId"] = repository, ["identity"] = provider.Observation.Identity
+        };
+        Assert.True((await fixture.Client.CallToolAsync("reviews_pull_request_detail", arguments)).IsError);
+        Assert.Equal(0, provider.DetailReads);
+        for (var attempt = 0; attempt < 2; attempt++)
+        {
+            var reviewed = await fixture.Client.CallToolAsync("reviews_pull_request_review", arguments);
+            Assert.False(reviewed.IsError == true);
+            Assert.True(reviewed.StructuredContent!.Value.GetProperty("isLocal").GetBoolean());
+        }
+        var listed = await fixture.Client.CallToolAsync("reviews_list", new Dictionary<string, object?> { ["workspaceId"] = workspace });
+        var reference = Assert.Single(listed.StructuredContent!.Value.GetProperty("reviews").EnumerateArray());
+        Assert.Equal(repository, reference.GetProperty("repositoryId").GetString());
+        Assert.Equal("external:reviews/42", reference.GetProperty("identity").GetProperty("reference").GetString());
+        var detail = await fixture.Client.CallToolAsync("reviews_pull_request_detail", arguments);
+        Assert.False(detail.IsError == true);
+        Assert.Equal(2, detail.StructuredContent!.Value.GetProperty("details").GetProperty("commentCount").GetInt32());
+        await using var retained = await fixture.Services.GetRequiredService<IDbContextFactory<EpicDbContext>>().CreateDbContextAsync();
+        Assert.Single(await retained.Set<Epic.Labs.Reviews.Domain.PullRequests.PullRequest>().ToListAsync());
+        Assert.Single(await retained.Set<WorkspacePullRequestReviewRow>().ToListAsync());
+    }
+
+    private sealed class ReviewProvider : IPullRequestQueryService, IGitOriginQueryService
+    {
+        internal PullRequestSnapshotDto Observation { get; } = new(new("test", "team", "native"), null, "reviews/42",
+            null, "topic", "main", "Review", "open", false, null, null, null, null, DateTimeOffset.UnixEpoch);
+        internal int DetailReads { get; private set; }
+        public Task<string> GetOriginAsync(string? checkoutPath, CancellationToken token) => Task.FromResult("origin");
+        public Task<IReadOnlyList<PullRequestPreviewDto>> ListActiveAsync(string origin, CancellationToken token) =>
+            Task.FromResult<IReadOnlyList<PullRequestPreviewDto>>([new(Observation, "Description")]);
+        public Task<PullRequestPreviewDto> GetAsync(string origin, PullRequestLocatorDto identity, CancellationToken token) =>
+            Task.FromResult(new PullRequestPreviewDto(Observation, "Description"));
+        public Task<(PullRequestSnapshotDto Observation, PullRequestEvidenceDto Evidence)> GetDetailsAsync(string origin, PullRequestLocatorDto identity, CancellationToken token)
+        {
+            DetailReads++;
+            return Task.FromResult((Observation, new PullRequestEvidenceDto("Author", "topic", "main", "Description", "Succeeded", [], [], [], [], 0, 0, 2, null)));
+        }
     }
 
     [Fact, Trait("Requirement", "mcp-wire")]
@@ -246,7 +314,7 @@ internal sealed class WireFixture : IAsyncDisposable
         ClientWrites = writes;
     }
 
-    internal static async Task<WireFixture> StartAsync(IMcpModule module)
+    internal static async Task<WireFixture> StartAsync(IMcpModule module, IPullRequestQueryService? source = null, IGitOriginQueryService? origins = null)
     {
         var input = new Pipe();
         var output = new Pipe();
@@ -256,11 +324,13 @@ internal sealed class WireFixture : IAsyncDisposable
         builder.Services.AddSingleton<ICapabilityAuthorization>(new Epic.Mcp.Host.CapabilityAuthorization(null));
         var mcp = builder.Services.AddMcpServer().WithStreamServerTransport(input.Reader.AsStream(), output.Writer.AsStream());
         var storage = new TemporaryDirectory();
-        if (module is Epic.Labs.Findings.FindingsModule)
+        if (module is Epic.Labs.Reviews.ReviewsModule)
         {
-            var path = Path.Combine(storage.Path, "findings.db");
+            var path = Path.Combine(storage.Path, "reviews.db");
             await Epic.Infra.Sql.EpicDatabaseMigrator.ApplyAsync(path);
-            Epic.Labs.Findings.FindingsModule.ConfigureServices(builder.Services, path);
+            Epic.Labs.Reviews.ReviewsModule.ConfigureServices(builder.Services, path);
+            builder.Services.AddSingleton<IGitOriginQueryService>(origins ?? new Epic.Infra.Git.GitOriginQueryService());
+            builder.Services.AddSingleton<IPullRequestQueryService>(source ?? new Epic.Ado.Connector.PullRequests.RoutingPullRequestQueryService([]));
         }
         else
             module.ConfigureServices(builder.Services);

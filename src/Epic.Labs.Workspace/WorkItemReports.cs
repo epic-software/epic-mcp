@@ -1,20 +1,19 @@
-using Epic.Contracts;
-using Epic.Ports;
+using Epic.Providers.Contracts.WorkItems;
 
 namespace Epic.Labs.Workspace;
 
 /// <summary>
-/// Keeps source validation ahead of provider access.
+/// Rejects invalid requests before generating a report through the provider.
 /// </summary>
-internal sealed class WorkItemReports(IWorkItemReportSource source)
+internal sealed class WorkItemReports(IWorkItemReportService reports)
 {
     /// <summary>
-    /// Collects complete source evidence without writing a local dossier.
+    /// Keeps report generation separate from dossier storage.
     /// </summary>
-    internal Task<WorkItemReport> ReadAsync(int workItemId, CancellationToken cancellationToken)
+    internal Task<WorkItemReportDto> GenerateReportAsync(int workItemId, CancellationToken cancellationToken)
     {
         ArgumentOutOfRangeException.ThrowIfLessThan(workItemId, 1);
         cancellationToken.ThrowIfCancellationRequested();
-        return source.ReadAsync(workItemId, cancellationToken);
+        return reports.GenerateReportAsync(workItemId, cancellationToken);
     }
 }

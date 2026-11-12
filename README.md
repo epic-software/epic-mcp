@@ -1,6 +1,6 @@
 # Epic MCP
 
-Epic MCP is a modular .NET server for findings, prompt assistance, workspace reviews, and knowledge indexes. Its Workspace and Index views use TypeScript.
+Epic MCP is a modular .NET server for reviews, prompt assistance, workspaces, and knowledge indexes. Its Workspace and Index views use TypeScript.
 
 ## Install
 
@@ -35,7 +35,7 @@ The release workflow calls the shared verification workflow to run .NET tests an
 
 For Azure DevOps access, set `EPIC_ADO_PAT` to your Azure DevOps personal access token and make it available to the process that launches your MCP client and Epic MCP. See [Azure DevOps personal access token setup](ONBOARDING.md#azure-devops-personal-access-token) for token creation, permission scopes, and PowerShell/Bash environment variable commands.
 
-Workspace uses the token to fetch Azure DevOps work items and pull requests. Keep it private and replace it when it expires or is regenerated. Local builds and tests run without a live token.
+Workspace uses the token to fetch Azure DevOps work items. Reviews uses it to browse pull requests and read review evidence. Keep it private and replace it when it expires or is regenerated. Local builds and tests run without a live token.
 
 ## Windows release signing setup
 
@@ -76,7 +76,7 @@ To publish the MCP host and modules separately:
 ./scripts/Publish-Epic.ps1
 ```
 
-This writes to `artifacts/epic`. Set `MCP_MODULES` to select modules for the stdio host. Prepare the database before enabling Findings, Workspace, or Index. See [module selection and database setup](ONBOARDING.md#module-selection).
+This writes to `artifacts/epic`. Set `MCP_MODULES` to select modules for the stdio host. Prepare the database before enabling Reviews, Workspace, or Index. See [module selection and database setup](ONBOARDING.md#module-selection).
 
 Run either [browser launcher](ONBOARDING.md#typescript-apps) against the published host to open Workspace or Index locally.
 

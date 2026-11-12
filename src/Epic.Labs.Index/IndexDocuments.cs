@@ -1,5 +1,5 @@
 using System.Text;
-using Epic.Contracts.Dossiers;
+using Epic.Labs.Index.Contracts.Dossiers;
 using Epic.Labs.Index.Domain;
 
 namespace Epic.Labs.Index;

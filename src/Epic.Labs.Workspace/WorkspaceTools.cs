@@ -1,5 +1,4 @@
-using Epic.Domain.Reviews.PullRequest;
-using Epic.Ports;
+using Epic.Labs.Reviews.Contracts;
 using Epic.Mcp;
 using Epic.Labs.Workspace.Definitions;
 using System.ComponentModel;
@@ -14,7 +13,7 @@ namespace Epic.Labs.Workspace;
 /// <summary>Projects the Workspace application operations onto explicit MCP contracts.</summary>
 [McpServerToolType]
 internal sealed class WorkspaceTools(DefinitionService service, WorkspaceRegistration registration,
-    RepositoryPullRequests pullRequests, ICapabilityAuthorization authorization, IServiceProviderIsService services)
+    ICapabilityAuthorization authorization, IServiceProviderIsService services)
 {
     /// <summary>Uses a stable URI so hosts can associate this View with its tools.</summary>
     internal const string Uri = WorkspaceModule.AppUri;
@@ -28,9 +27,6 @@ internal sealed class WorkspaceTools(DefinitionService service, WorkspaceRegistr
         "workspace_browse_folders",
         "workspace_launch",
         "workspace_model_get",
-        "workspace_review_catalog",
-        "workspace_pull_request_review",
-        "workspace_pull_request_detail",
         "workspace_context_create",
         "workspace_context_update",
         "workspace_concept_create",
@@ -52,7 +48,7 @@ internal sealed class WorkspaceTools(DefinitionService service, WorkspaceRegistr
         if (entry.FirstWorkspace) return EntryResult(entry, "Open the Epic view to create your first workspace.");
 
         var model = service.Read(cancellationToken);
-        var counts = new { entry.Mode, entry.Workspace, entry.Workspaces, FindingsAvailable, contextCount = model.BoundedContexts.Length, conceptCount = model.Concepts.Length, relationshipCount = model.Relationships.Length };
+        var counts = new { entry.Mode, entry.Workspace, entry.Workspaces, ReviewsAvailable, contextCount = model.BoundedContexts.Length, conceptCount = model.Concepts.Length, relationshipCount = model.Relationships.Length };
         return Result(counts, $"Epic Workspace: {counts.contextCount} bounded contexts, {counts.conceptCount} concepts and {counts.relationshipCount} relationships.");
     });
 
@@ -91,42 +87,6 @@ internal sealed class WorkspaceTools(DefinitionService service, WorkspaceRegistr
     {
         return Result(service.Read(cancellationToken));
     });
-
-    /// <summary>Browses provider requests without retaining them or querying Findings.</summary>
-    [McpServerTool(Name = "workspace_review_catalog", ReadOnly = true, Destructive = false)]
-    [Description("Lists Workspace repositories and their active pull requests.")]
-    [McpAppUi(ResourceUri = Uri, Visibility = [McpUiToolVisibility.App])]
-    public async Task<CallToolResult> GetReviewCatalog(Guid workspaceId, CancellationToken cancellationToken)
-    {
-        authorization.Demand("workspace.read");
-        return Result(new { repositories = await pullRequests.ListAsync(workspaceId, cancellationToken) });
-    }
-
-    /// <summary>Retains only the pull request explicitly chosen for local review.</summary>
-    [McpServerTool(Name = "workspace_pull_request_review", ReadOnly = false, Destructive = false, Idempotent = true)]
-    [Description("Pulls the selected request into local review storage.")]
-    [McpAppUi(ResourceUri = Uri, Visibility = [McpUiToolVisibility.App])]
-    public async Task<CallToolResult> ReviewPullRequest(Guid workspaceId, string repositoryId, PullRequestIdentity identity, CancellationToken cancellationToken)
-    {
-        try
-        {
-            authorization.Demand("workspace.write");
-            return Result(await pullRequests.ReviewAsync(workspaceId, repositoryId, identity, cancellationToken));
-        }
-        catch (PullRequestAccessException error) { return Error(error.Message); }
-        catch (UnauthorizedAccessException) { return Error("Workspace access is not authorized."); }
-    }
-
-    /// <summary>Keeps detail browsing restricted to requests already selected for review.</summary>
-    [McpServerTool(Name = "workspace_pull_request_detail", ReadOnly = true, Destructive = false)]
-    [Description("Reads provider details for a locally retained pull request review.")]
-    [McpAppUi(ResourceUri = Uri, Visibility = [McpUiToolVisibility.App])]
-    public async Task<CallToolResult> PullRequestDetail(Guid workspaceId, string repositoryId, PullRequestIdentity identity, CancellationToken cancellationToken)
-    {
-        authorization.Demand("workspace.read");
-        try { return Result(await pullRequests.DetailAsync(workspaceId, repositoryId, identity, cancellationToken)); }
-        catch (PullRequestAccessException error) { return Error(error.Message); }
-    }
 
     /// <summary>Creates a bounded context.</summary>
     [McpServerTool(Name = "workspace_context_create", ReadOnly = false, Destructive = false)]
@@ -239,10 +199,10 @@ internal sealed class WorkspaceTools(DefinitionService service, WorkspaceRegistr
 
     private static CallToolResult Error(string message) => new() { IsError = true, Content = [new TextContentBlock { Text = message }] };
 
-    private bool FindingsAvailable => services.IsService(typeof(IWorkspaceReviewCatalog)) && services.IsService(typeof(IWorkspaceFlagReview));
+    private bool ReviewsAvailable => services.IsService(typeof(IWorkspaceReviewCatalog)) && services.IsService(typeof(IWorkspaceFlagReview));
 
     private CallToolResult EntryResult(WorkspaceEntry entry, string summary) =>
-        Result(new { entry.Mode, entry.FirstWorkspace, entry.DraftId, entry.Workspace, entry.Workspaces, FindingsAvailable }, summary);
+        Result(new { entry.Mode, entry.FirstWorkspace, entry.DraftId, entry.Workspace, entry.Workspaces, ReviewsAvailable }, summary);
 
     private static CallToolResult Result<T>(T value, string? summary = null) => new()
     {

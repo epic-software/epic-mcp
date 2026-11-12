@@ -12,7 +12,7 @@ public sealed class PolicyTests
     [Theory, Trait("Requirement", "authorization")]
     [InlineData(null, "prompt.evaluate", true)]
     [InlineData("", "prompt.evaluate", false)]
-    [InlineData(" prompt.evaluate , findings.read ", "findings.read", true)]
+    [InlineData(" prompt.evaluate , reviews.read ", "reviews.read", true)]
     [InlineData("prompt.evaluate", "Prompt.Evaluate", false)]
     public void Allows_PermissionConfiguration_ReturnsExactDecision(string? configured, string action, bool expected)
     {

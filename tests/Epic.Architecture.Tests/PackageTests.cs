@@ -16,10 +16,25 @@ public sealed class PackageTests
         var root = ServerProcess.CopyModules();
         ApplyDefect(root, defect);
 
-        var result = await ServerProcess.FailedStartAsync(defect == "cycle" ? "findings,prompt-assistance" : "prompt-assistance", root);
+        var result = await ServerProcess.FailedStartAsync(defect == "cycle" ? "prompt-assistance,reviews" : "prompt-assistance", root);
 
         Assert.Equal(1, result.ExitCode);
         Assert.StartsWith(code + ":", result.Error, StringComparison.Ordinal);
+        Assert.Empty(result.Output);
+    }
+
+    [Theory, Trait("Requirement", "workspace-catalog-contracts")]
+    [InlineData("Epic.Providers.Contracts")]
+    [InlineData("Epic.Labs.Workspace.Contracts")]
+    [InlineData("Epic.Labs.Reviews.Contracts")]
+    [InlineData("Epic.Labs.Index.Contracts")]
+    public async Task CatalogContracts_RejectPrivateCopiesBeforeModuleLoading(string assembly)
+    {
+        var root = ServerProcess.CopyModules();
+        File.Copy(Path.Combine(ServerProcess.PublishRoot, assembly + ".dll"), Path.Combine(root, "reviews", assembly + ".dll"));
+        var result = await ServerProcess.FailedStartAsync("reviews", root);
+        Assert.Equal(1, result.ExitCode);
+        Assert.Contains("Private contract copy", result.Error, StringComparison.Ordinal);
         Assert.Empty(result.Output);
     }
 
@@ -28,7 +43,7 @@ public sealed class PackageTests
     public async Task Probe_UnselectedBrokenDependency_DoesNotLoadPromptAssistance(bool corrupt)
     {
         var root = BrokenPrompt(corrupt);
-        await using var server = await ServerProcess.StartAsync("findings", root);
+        await using var server = await ServerProcess.StartAsync("reviews", root);
 
         var result = await server.ProbeAsync();
 
@@ -51,7 +66,7 @@ public sealed class PackageTests
     }
 
     [Theory, Trait("Requirement", "startup-failures")]
-    [InlineData("collision", "findings,prompt-assistance", "MOD021")]
+    [InlineData("collision", "prompt-assistance,reviews", "MOD021")]
     [InlineData("id", "prompt-assistance", "MOD014")]
     [InlineData("initialize", "prompt-assistance", "MOD030")]
     [InlineData("registration", "prompt-assistance", "MOD020")]
@@ -70,7 +85,7 @@ public sealed class PackageTests
     [Fact, Trait("Requirement", "composition-isolation")]
     public async Task Probe_ConflictingPrivateVersions_BindsEachVersionInItsOwnContext()
     {
-        await using var server = await ServerProcess.StartAsync("findings,prompt-assistance", Path.Combine(ServerProcess.FixtureRoot, "modules"));
+        await using var server = await ServerProcess.StartAsync("prompt-assistance,reviews", Path.Combine(ServerProcess.FixtureRoot, "modules"));
 
         var result = await server.ProbeAsync();
 
@@ -78,28 +93,29 @@ public sealed class PackageTests
             .Select(context => new KeyValuePair<string, string?>(context.GetProperty("name").GetString()!,
                 context.GetProperty("assemblies").EnumerateArray().Single(assembly => assembly.GetProperty("name").GetString() == "PrivateLib").GetProperty("version").GetString()))
             .OrderBy(item => item.Key, StringComparer.Ordinal).ToArray();
-        Assert.Equal(new[] { new KeyValuePair<string, string?>("module:findings", "2.0.0.0"), new("module:prompt-assistance", "1.0.0.0") }, versions);
+        Assert.Equal(new[] { new KeyValuePair<string, string?>("module:prompt-assistance", "1.0.0.0"), new("module:reviews", "2.0.0.0") }, versions);
     }
 
     [Theory, Trait("Requirement", "project-boundaries")]
-    [InlineData("Epic.Ado.Connector", "../Epic.Contracts/Epic.Contracts.csproj", "../Epic.Ports/Epic.Ports.csproj")]
-    [InlineData("Epic.Contracts")]
-    [InlineData("Epic.Ports", "../Epic.Contracts/Epic.Contracts.csproj", "../Epic.Domain/Epic.Domain.csproj")]
-    [InlineData("Epic.Infra.Sql", "../Epic.Domain/Epic.Domain.csproj", "../Epic.Labs.Findings.Domain/Epic.Labs.Findings.Domain.csproj")]
-    [InlineData("Epic.Labs.Findings", "../Epic.Infra.Sql/Epic.Infra.Sql.csproj",
-        "../Epic.Labs.Findings.Domain/Epic.Labs.Findings.Domain.csproj", "../Epic.Mcp/Epic.Mcp.csproj")]
-    [InlineData("Epic.Labs.Findings.Domain")]
-    [InlineData("Epic.Labs.Index", "../Epic.Contracts/Epic.Contracts.csproj", "../Epic.Infra.Sql/Epic.Infra.Sql.csproj",
-        "../Epic.Labs.Index.Domain/Epic.Labs.Index.Domain.csproj", "../Epic.Mcp/Epic.Mcp.csproj")]
+    [InlineData("Epic.Ado.Connector", "../Epic.Providers.Contracts/Epic.Providers.Contracts.csproj")]
+    [InlineData("Epic.Providers.Contracts")]
+    [InlineData("Epic.Infra.Sql", "../Epic.Configuration/Epic.Configuration.csproj", "../Epic.Labs.Reviews.Domain/Epic.Labs.Reviews.Domain.csproj", "../Epic.Labs.Workspace.Contracts/Epic.Labs.Workspace.Contracts.csproj", "../Epic.Labs.Workspace.Domain/Epic.Labs.Workspace.Domain.csproj", "../Epic.Providers.Contracts/Epic.Providers.Contracts.csproj")]
+    [InlineData("Epic.Labs.Reviews", "../Epic.Configuration/Epic.Configuration.csproj", "../Epic.Infra.Sql/Epic.Infra.Sql.csproj", "../Epic.Labs.Reviews.Contracts/Epic.Labs.Reviews.Contracts.csproj", "../Epic.Labs.Reviews.Domain/Epic.Labs.Reviews.Domain.csproj", "../Epic.Labs.Workspace.Contracts/Epic.Labs.Workspace.Contracts.csproj", "../Epic.Mcp/Epic.Mcp.csproj", "../Epic.Providers.Contracts/Epic.Providers.Contracts.csproj")]
+    [InlineData("Epic.Infra.Git", "../Epic.Providers.Contracts/Epic.Providers.Contracts.csproj")]
+    [InlineData("Epic.Reviews.Package", "../Epic.Ado.Connector/Epic.Ado.Connector.csproj", "../Epic.Configuration/Epic.Configuration.csproj", "../Epic.Infra.Git/Epic.Infra.Git.csproj", "../Epic.Infra.Sql/Epic.Infra.Sql.csproj", "../Epic.Labs.Reviews/Epic.Labs.Reviews.csproj", "../Epic.Mcp/Epic.Mcp.csproj", "../Epic.Providers.Contracts/Epic.Providers.Contracts.csproj")]
+    [InlineData("Epic.Labs.Reviews.Domain")]
+    [InlineData("Epic.Labs.Reviews.Contracts", "../Epic.Providers.Contracts/Epic.Providers.Contracts.csproj")]
+    [InlineData("Epic.Labs.Index", "../Epic.Infra.Sql/Epic.Infra.Sql.csproj", "../Epic.Labs.Index.Contracts/Epic.Labs.Index.Contracts.csproj", "../Epic.Labs.Index.Domain/Epic.Labs.Index.Domain.csproj", "../Epic.Labs.Workspace.Contracts/Epic.Labs.Workspace.Contracts.csproj", "../Epic.Mcp/Epic.Mcp.csproj")]
     [InlineData("Epic.Labs.Index.Domain")]
-    [InlineData("Epic.Labs.Workspace", "../Epic.Contracts/Epic.Contracts.csproj",
-        "../Epic.Infra.Sql/Epic.Infra.Sql.csproj", "../Epic.Mcp/Epic.Mcp.csproj", "../Epic.Ports/Epic.Ports.csproj")]
-    [InlineData("Epic.Workspace.Package", "../Epic.Ado.Connector/Epic.Ado.Connector.csproj", "../Epic.Infra.Sql/Epic.Infra.Sql.csproj",
-        "../Epic.Labs.Workspace/Epic.Labs.Workspace.csproj", "../Epic.Mcp/Epic.Mcp.csproj", "../Epic.Ports/Epic.Ports.csproj")]
+    [InlineData("Epic.Labs.Index.Contracts")]
+    [InlineData("Epic.Labs.Workspace", "../Epic.Configuration/Epic.Configuration.csproj", "../Epic.Infra.Sql/Epic.Infra.Sql.csproj", "../Epic.Labs.Index.Contracts/Epic.Labs.Index.Contracts.csproj", "../Epic.Labs.Reviews.Contracts/Epic.Labs.Reviews.Contracts.csproj", "../Epic.Labs.Workspace.Contracts/Epic.Labs.Workspace.Contracts.csproj", "../Epic.Labs.Workspace.Domain/Epic.Labs.Workspace.Domain.csproj", "../Epic.Mcp/Epic.Mcp.csproj", "../Epic.Providers.Contracts/Epic.Providers.Contracts.csproj")]
+    [InlineData("Epic.Workspace.Package", "../Epic.Ado.Connector/Epic.Ado.Connector.csproj", "../Epic.Configuration/Epic.Configuration.csproj", "../Epic.Infra.Sql/Epic.Infra.Sql.csproj", "../Epic.Labs.Workspace/Epic.Labs.Workspace.csproj", "../Epic.Mcp/Epic.Mcp.csproj", "../Epic.Providers.Contracts/Epic.Providers.Contracts.csproj")]
     [InlineData("Epic.PromptAssistance", "../Epic.Mcp/Epic.Mcp.csproj")]
-    [InlineData("Epic.Mcp.Host", "../Epic.Mcp/Epic.Mcp.csproj")]
+    [InlineData("Epic.Mcp.Host", "../Epic.Labs.Index.Contracts/Epic.Labs.Index.Contracts.csproj", "../Epic.Labs.Reviews.Contracts/Epic.Labs.Reviews.Contracts.csproj", "../Epic.Labs.Workspace.Contracts/Epic.Labs.Workspace.Contracts.csproj", "../Epic.Mcp/Epic.Mcp.csproj", "../Epic.Providers.Contracts/Epic.Providers.Contracts.csproj")]
     [InlineData("Epic.Mcp")]
-    [InlineData("Epic.Domain")]
+    [InlineData("Epic.Labs.Workspace.Domain")]
+    [InlineData("Epic.Labs.Workspace.Contracts", "../Epic.Providers.Contracts/Epic.Providers.Contracts.csproj")]
+    [InlineData("Epic.Configuration")]
     public void ReadProject_ProductionProject_HasOnlyExpectedProjectDependencies(string project, params string[] expected)
     {
         var path = Path.Combine(ServerProcess.Repository, "src", project, project + ".csproj");
@@ -108,7 +124,7 @@ public sealed class PackageTests
         var result = document.Descendants("ProjectReference").Select(element => (string)element.Attribute("Include")!);
 
         Assert.Equal(expected, result.Order(StringComparer.Ordinal));
-        if (project is "Epic.Contracts" or "Epic.Domain" or "Epic.Labs.Findings.Domain" or "Epic.Labs.Index.Domain" or "Epic.Ports")
+        if (project is "Epic.Providers.Contracts" or "Epic.Labs.Workspace.Domain" or "Epic.Labs.Workspace.Contracts" or "Epic.Configuration" or "Epic.Labs.Reviews.Domain" or "Epic.Labs.Reviews.Contracts" or "Epic.Labs.Index.Domain" or "Epic.Labs.Index.Contracts")
             Assert.Empty(document.Descendants("PackageReference"));
     }
 
@@ -128,13 +144,13 @@ public sealed class PackageTests
             {
                 case "contract": manifest["contractApi"] = 2; break;
                 case "requires":
-                case "cycle": manifest["requires"] = new System.Text.Json.Nodes.JsonArray("findings"); break;
+                case "cycle": manifest["requires"] = new System.Text.Json.Nodes.JsonArray("reviews"); break;
                 case "id": manifest["id"] = "wrong"; break;
                 case "path": manifest["entryAssembly"] = "../Epic.PromptAssistance.dll"; break;
                 case "assembly": File.Delete(Path.Combine(root, "prompt-assistance", "Epic.PromptAssistance.dll")); break;
                 default: throw new ArgumentOutOfRangeException(nameof(defect));
             }
         });
-        if (defect == "cycle") ServerProcess.ChangeManifest(root, "findings", manifest => manifest["requires"] = new System.Text.Json.Nodes.JsonArray("prompt-assistance"));
+        if (defect == "cycle") ServerProcess.ChangeManifest(root, "reviews", manifest => manifest["requires"] = new System.Text.Json.Nodes.JsonArray("prompt-assistance"));
     }
 }

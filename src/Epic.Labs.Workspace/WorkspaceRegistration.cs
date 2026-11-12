@@ -1,4 +1,5 @@
-using WorkspaceAggregate = Epic.Domain.Labs.Workspace;
+using Epic.Configuration;
+using WorkspaceAggregate = Epic.Labs.Workspace.Domain.Workspace;
 
 namespace Epic.Labs.Workspace;
 
@@ -6,7 +7,7 @@ namespace Epic.Labs.Workspace;
 internal sealed class WorkspaceRegistration(IWorkspaceRegistrationStore store, IRepositoryFolders folders)
 {
     /// <summary>Scopes setup and repository reviews to the same installation catalog.</summary>
-    internal static readonly Guid LocalOrganizationId = new("99b7162e-af26-46ca-90bf-1c4b4363538a");
+    internal static readonly Guid LocalOrganizationId = InstallationDefaults.OrganizationId;
 
     /// <summary>Gives each setup view a stable identity for launch retries.</summary>
     public WorkspaceEntry Entry(bool create = false)

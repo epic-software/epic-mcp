@@ -1,8 +1,8 @@
-using Epic.Mcp;
+using Epic.Labs.Reviews.Contracts;
 using System.Text;
 using System.Text.Json;
-using Epic.Labs.Findings;
-using Epic.Domain.Reviews.PullRequest;
+using Epic.Labs.Reviews;
+using Epic.Labs.Reviews.Domain.PullRequests;
 using Epic.Infra.Sql;
 using Epic.Infra.Sql.Findings;
 using Microsoft.Extensions.DependencyInjection;
@@ -24,7 +24,7 @@ public sealed class WorkspacePersistenceTests
         var database = Path.Combine(directory.Path, "epic.db");
         await EpicDatabaseMigrator.ApplyAsync(database);
         var services = new ServiceCollection();
-        FindingsModule.ConfigureServices(services, database);
+        ReviewsModule.ConfigureServices(services, database);
         await using var provider = services.BuildServiceProvider();
 
         var workspaceId = Guid.NewGuid();

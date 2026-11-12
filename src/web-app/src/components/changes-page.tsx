@@ -1,10 +1,13 @@
-import { useEffect, useState } from "react"
+import { useCallback, useEffect, useState } from "react"
 import { GitBranch, RefreshCw } from "lucide-react"
 
+import { CommitCombobox } from "@/components/commit-combobox"
+import { ChangedFilesTree } from "@/components/changed-files-tree"
+import { patchRows, type ChangesNavigation } from "@/lib/repository-changes"
 import { Badge } from "@/components/ui/badge"
 import { Button } from "@/components/ui/button"
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select"
-import type { ChangedFile, ChangeLayer, RepositoryChangeList, RepositoryComparison, RepositoryPatch, WorkspaceGateway, WorkspaceRepositoryIdentity } from "@/lib/workspace-gateway"
+import type { ChangedFile, ChangeLayer, RepositoryChangeList, RepositoryCommit, RepositoryComparison, RepositoryPatch, WorkspaceGateway, WorkspaceRepositoryIdentity } from "@/lib/workspace-gateway"
 import { cn } from "@/lib/utils"
 
 type Filter = "all" | "staged" | "unstaged"
@@ -18,27 +21,42 @@ const filters = [
 
 const comparisons = [
   { id: "workingTree", label: "Working tree" },
-  { id: "againstMain", label: "Against main" },
+  { id: "againstMain", label: "Main / master" },
+  { id: "previousCommit", label: "Previous commit" },
+  { id: "againstCommit", label: "Select commit" },
 ] as const
 
 const layerLabels: Record<ChangeLayer, string> = {
   staged: "Staged", unstaged: "Unstaged", conflict: "Conflicts", committed: "Committed",
 }
 
-const statusLabels: Record<string, string> = {
-  A: "Added", D: "Deleted", M: "Modified", R: "Renamed", C: "Copied",
-  T: "Type changed", U: "Conflict", "?": "Untracked",
-}
-
 function errorMessage(error: unknown, fallback: string) {
   return error instanceof Error ? error.message : fallback
 }
 
-export function ChangesPage({ gateway, repositories }: { gateway: WorkspaceGateway; repositories: WorkspaceRepositoryIdentity[] }) {
+export function ChangesPage({ gateway, repositories, onNavigationChange }: { gateway: WorkspaceGateway; repositories: WorkspaceRepositoryIdentity[]; onNavigationChange?: (navigation: ChangesNavigation | undefined) => void }) {
   const [repositoryId, setRepositoryId] = useState(repositories[0]?.id ?? "")
   const [comparison, setComparison] = useState<RepositoryComparison>("workingTree")
   const [refresh, setRefresh] = useState(0)
   const [filter, setFilter] = useState<Filter>("all")
+  const [commitSelection, setCommitSelection] = useState<{ repositoryId: string; commit: RepositoryCommit }>()
+  const selectedCommit = commitSelection?.repositoryId === repositoryId ? commitSelection.commit : undefined
+  const repositoryName = repositories.find(repository => repository.id === repositoryId)?.name ?? "Repository"
+  const resetComparison = useCallback(() => { setComparison("workingTree"); setRefresh(value => value + 1) }, [])
+  const headChanged = useCallback((headCommit: string | null | undefined, headError = false) => {
+    onNavigationChange?.({ repositoryId, repositoryName, headCommit, headError, onSelect: resetComparison })
+  }, [onNavigationChange, repositoryId, repositoryName, resetComparison])
+  useEffect(() => () => onNavigationChange?.(undefined), [onNavigationChange])
+  useEffect(() => {
+    if (!repositoryId || comparison !== "againstCommit" || selectedCommit) return
+    const controller = new AbortController()
+    headChanged(undefined)
+    gateway.listRepositoryChanges(repositoryId, "workingTree", controller.signal).then(
+      data => { if (!controller.signal.aborted) headChanged(data.headCommit) },
+      () => { if (!controller.signal.aborted) headChanged(undefined, true) },
+    )
+    return () => controller.abort()
+  }, [gateway, repositoryId, comparison, selectedCommit, refresh, headChanged])
 
   return (
     <section className="mx-auto w-full max-w-[1600px] space-y-5 px-4 py-6 sm:px-8">
@@ -62,16 +80,26 @@ export function ChangesPage({ gateway, repositories }: { gateway: WorkspaceGatew
           {comparisons.map(option => <Button key={option.id} size="sm" aria-pressed={comparison === option.id}
             variant={comparison === option.id ? "secondary" : "ghost"} onClick={() => setComparison(option.id)}>{option.label}</Button>)}
         </div>
-        <Comparison key={JSON.stringify([repositoryId, comparison, refresh])} gateway={gateway} repositoryId={repositoryId} comparison={comparison} filter={filter} onFilterChange={setFilter} />
+        {comparison === "againstCommit" && <div className="space-y-2">
+          <CommitCombobox key={repositoryId} gateway={gateway} repositoryId={repositoryId} value={selectedCommit}
+            onSelect={commit => setCommitSelection({ repositoryId, commit })} />
+          {selectedCommit?.subject && <p className="text-sm text-muted-foreground">{selectedCommit.subject}</p>}
+        </div>}
+        {comparison === "againstCommit" && !selectedCommit ? <p role="status" className="rounded-lg border bg-card p-6 text-sm">Choose a commit to compare with HEAD.</p>
+          : <Comparison key={JSON.stringify([repositoryId, comparison, selectedCommit?.sha, refresh])} gateway={gateway} repositoryId={repositoryId}
+            comparison={comparison} commit={comparison === "againstCommit" ? selectedCommit?.sha : undefined}
+            filter={filter} onFilterChange={setFilter} onHeadChange={headChanged} />}
       </>}
     </section>
   )
 }
 
-function Comparison({ gateway, repositoryId, comparison, filter, onFilterChange }: {
+function Comparison({ gateway, repositoryId, comparison, commit, filter, onFilterChange, onHeadChange }: {
   gateway: WorkspaceGateway
   repositoryId: string
   comparison: RepositoryComparison
+  commit?: string
+  onHeadChange: (headCommit: string | null | undefined, headError?: boolean) => void
   filter: Filter
   onFilterChange: (filter: Filter) => void
 }) {
@@ -80,18 +108,27 @@ function Comparison({ gateway, repositoryId, comparison, filter, onFilterChange 
 
   useEffect(() => {
     const controller = new AbortController()
-    void gateway.listRepositoryChanges(repositoryId, comparison, controller.signal).then(
-      data => { if (!controller.signal.aborted) setResult({ data }) },
-      error => { if (!controller.signal.aborted) setResult({ error: errorMessage(error, "Could not list repository changes.") }) },
+    onHeadChange(undefined)
+    void gateway.listRepositoryChanges(repositoryId, comparison, controller.signal, commit).then(
+      data => { if (!controller.signal.aborted) { setResult({ data }); onHeadChange(data.headCommit) } },
+      error => {
+        if (controller.signal.aborted) return
+        setResult({ error: errorMessage(error, "Could not list repository changes.") })
+        if (comparison === "workingTree") { onHeadChange(undefined, true); return }
+        gateway.listRepositoryChanges(repositoryId, "workingTree", controller.signal).then(
+          data => { if (!controller.signal.aborted) onHeadChange(data.headCommit) },
+          () => { if (!controller.signal.aborted) onHeadChange(undefined, true) },
+        )
+      },
     )
     return () => controller.abort()
-  }, [gateway, repositoryId, comparison])
+  }, [gateway, repositoryId, comparison, commit, onHeadChange])
 
   if (!result) return <p role="status" className="text-sm text-muted-foreground">Reading changes...</p>
   if ("error" in result) return <p role="alert" className="rounded-lg border bg-card p-4 text-sm">{result.error}</p>
 
   const changes = result.data
-  const groups: ChangeLayer[] = comparison === "againstMain" ? ["committed"]
+  const groups: ChangeLayer[] = comparison !== "workingTree" ? ["committed"]
     : filter === "all" ? ["staged", "unstaged", "conflict"] : [filter]
   const visibleGroups = groups.map(layer => ({ layer, files: changes.files.filter(file => file.layer === layer) }))
     .filter(group => group.files.length > 0)
@@ -106,7 +143,7 @@ function Comparison({ gateway, repositoryId, comparison, filter, onFilterChange 
         <span className="font-mono text-xs text-muted-foreground" title={changes.headCommit ?? undefined}>
           {changes.headCommit?.slice(0, 8) ?? "No commits yet"}
         </span>
-        {changes.baseRef && <Badge variant="outline" title={changes.baseCommit ?? undefined}>Merge base with {changes.baseRef} · {changes.baseCommit?.slice(0, 8)}</Badge>}
+        {changes.baseRef && <Badge variant="outline" title={changes.baseCommit ?? undefined}>{comparison === "againstMain" ? "Merge base with" : "Compared with"} {comparison === "againstCommit" ? changes.baseCommit?.slice(0, 8) : changes.baseRef + " · " + changes.baseCommit?.slice(0, 8)}</Badge>}
         {comparison === "workingTree" && <div role="group" aria-label="Change filter" className="flex flex-wrap gap-1">
           {filters.map(option => <Button key={option.id} size="sm" aria-pressed={filter === option.id}
             variant={filter === option.id ? "secondary" : "ghost"} onClick={() => onFilterChange(option.id)}>
@@ -121,17 +158,8 @@ function Comparison({ gateway, repositoryId, comparison, filter, onFilterChange 
           <div aria-label="Changed files" className="max-h-[36vh] overflow-auto rounded-lg border bg-card p-2 lg:max-h-[65vh]">
             {visibleGroups.map(group => <div key={group.layer} className="pb-2 last:pb-0">
               <h2 className="px-2 py-1.5 text-xs font-semibold text-muted-foreground">{layerLabels[group.layer]} ({group.files.length})</h2>
-              <ul>{group.files.map(file => <li key={file.path}>
-                <button type="button" aria-pressed={visibleSelection === file}
-                  onClick={() => setSelected(file)}
-                  className={cn("flex w-full items-start justify-between gap-2 rounded-md p-2 text-left hover:bg-muted focus-visible:outline-2 focus-visible:outline-ring",
-                    visibleSelection === file && "bg-accent text-accent-foreground")}>
-                  <span className="min-w-0 break-all font-mono text-xs">{file.path}
-                    {file.oldPath && <span className="mt-1 block text-muted-foreground">From {file.oldPath}</span>}
-                  </span>
-                  <Badge variant="outline" className="shrink-0 text-[10px]">{statusLabels[file.status] ?? file.status}</Badge>
-                </button>
-              </li>)}</ul>
+              <ChangedFilesTree files={group.files} label={`${layerLabels[group.layer]} files`}
+                selected={visibleSelection} onSelect={setSelected} />
             </div>)}
           </div>
           {visibleSelection ? <Patch key={JSON.stringify([visibleSelection.layer, visibleSelection.path])} gateway={gateway}
@@ -152,16 +180,15 @@ const patchMessages: Record<Exclude<RepositoryPatch["state"], "text">, string> =
 
 function Patch({ gateway, repositoryId, file, changes }: { gateway: WorkspaceGateway; repositoryId: string; file: ChangedFile; changes: RepositoryChangeList }) {
   const [result, setResult] = useState<Result<RepositoryPatch>>()
-  const { headCommit, baseCommit } = changes
 
   useEffect(() => {
     const controller = new AbortController()
-    void gateway.readRepositoryPatch(repositoryId, file, headCommit, baseCommit, controller.signal).then(
+    void gateway.readRepositoryPatch(repositoryId, file, changes, controller.signal).then(
       data => { if (!controller.signal.aborted) setResult({ data }) },
       error => { if (!controller.signal.aborted) setResult({ error: errorMessage(error, "Could not load the patch.") }) },
     )
     return () => controller.abort()
-  }, [gateway, repositoryId, file, headCommit, baseCommit])
+  }, [gateway, repositoryId, file, changes])
 
   return (
     <div className="min-w-0 self-start overflow-hidden rounded-lg border bg-card">
@@ -178,17 +205,20 @@ function Patch({ gateway, repositoryId, file, changes }: { gateway: WorkspaceGat
 }
 
 function PatchLines({ text }: { text: string }) {
-  let inHunk = false
+  const rows = patchRows(text)
+  if (rows.length === 0) return <p role="status" className="p-4 text-sm text-muted-foreground">This change has no modified text lines.</p>
   return <pre aria-label="Unified diff" tabIndex={0} className="max-h-[65vh] overflow-auto py-2 text-xs leading-6">
-    <code className="block min-w-max">{text.replace(/\r?\n$/, "").split(/\r?\n/).map((line, index) => {
-      if (line.startsWith("diff --git ")) inHunk = false
-      const hunk = line.startsWith("@@")
-      if (hunk) inHunk = true
-      return <span key={index} className={cn("block px-4",
-        hunk && "bg-sky-50 text-sky-900 dark:bg-sky-950/60 dark:text-sky-200",
-        inHunk && line.startsWith("+") && "bg-emerald-50 text-emerald-900 dark:bg-emerald-950/60 dark:text-emerald-200",
-        inHunk && line.startsWith("-") && "bg-red-50 text-red-900 dark:bg-red-950/60 dark:text-red-200",
-      )}>{line}{"\n"}</span>
-    })}</code>
+    <code className="block min-w-max">{rows.map((row, index) => <span key={index}
+      className={cn("grid grid-cols-[3rem_3rem_1.5rem_minmax(0,1fr)] pr-4",
+        row.kind === "hunk" && "bg-sky-50 text-sky-900 dark:bg-sky-950/60 dark:text-sky-200",
+        row.kind === "addition" && "bg-emerald-50 text-emerald-900 dark:bg-emerald-950/60 dark:text-emerald-200",
+        row.kind === "deletion" && "bg-red-50 text-red-900 dark:bg-red-950/60 dark:text-red-200",
+        row.kind === "annotation" && "text-muted-foreground",
+      )}>
+      <span aria-hidden="true" className="select-none pr-2 text-right text-muted-foreground">{row.oldLine}</span>
+      <span aria-hidden="true" className="select-none pr-2 text-right text-muted-foreground">{row.newLine}</span>
+      <span aria-hidden="true" className="select-none text-center">{row.kind === "addition" ? "+" : row.kind === "deletion" ? "-" : ""}</span>
+      <span className="whitespace-pre">{row.text}{"\n"}</span>
+    </span>)}</code>
   </pre>
 }

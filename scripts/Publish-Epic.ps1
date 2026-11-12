@@ -26,7 +26,7 @@ if ($LASTEXITCODE) { throw 'Host publish failed.' }
 $moduleCommon = @($common)
 $moduleCommon[3] = 'false'
 $packages = @(
-  @{ Id = 'findings'; Project = 'Epic.Labs.Findings' },
+  @{ Id = 'reviews'; Project = $(if ($FixtureModules) { 'Epic.Labs.Reviews' } else { 'Epic.Reviews.Package' }) },
   @{ Id = 'prompt-assistance'; Project = 'Epic.PromptAssistance' }
 )
 if (-not $FixtureModules) {
@@ -40,7 +40,7 @@ foreach ($package in $packages) {
   & $Dotnet publish (Join-Path $repository ($projectRoot + '/' + $package.Project + '/' + $package.Project + '.csproj')) @moduleCommon -o $moduleDirectory
   if ($LASTEXITCODE) { throw ('Module publish failed: ' + $package.Id) }
   # Only boundary assemblies are unified by the loader.
-  foreach ($shared in @('Epic.Mcp', 'ModelContextProtocol', 'ModelContextProtocol.Core', 'ModelContextProtocol.Extensions.Apps',
+  foreach ($shared in @('Epic.Mcp', 'Epic.Providers.Contracts', 'Epic.Labs.Workspace.Contracts', 'Epic.Labs.Reviews.Contracts', 'Epic.Labs.Index.Contracts', 'ModelContextProtocol', 'ModelContextProtocol.Core', 'ModelContextProtocol.Extensions.Apps',
       'Microsoft.Extensions.DependencyInjection.Abstractions', 'Microsoft.Extensions.Options', 'Microsoft.Extensions.Logging.Abstractions')) {
     foreach ($extension in @('.dll', '.pdb', '.xml')) {
       $sharedPath = Join-Path $moduleDirectory ($shared + $extension)

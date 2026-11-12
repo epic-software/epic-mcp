@@ -1,0 +1,7 @@
+<Project Sdk="Microsoft.NET.Sdk">
+<PropertyGroup><AssemblyName>Epic.Reviews.Package</AssemblyName><EnableDynamicLoading>true</EnableDynamicLoading><CopyLocalLockFileAssemblies>true</CopyLocalLockFileAssemblies></PropertyGroup>
+<ItemGroup>
+<ProjectReference Include="../../../src/Epic.Mcp/Epic.Mcp.csproj" Private="false" ExcludeAssets="runtime" />
+<ProjectReference Include="../Private.V2/Private.V2.csproj" />
+<None Include="../../../src/Epic.Reviews.Package/module.json" Link="module.json" CopyToPublishDirectory="PreserveNewest" />
+</ItemGroup></Project>

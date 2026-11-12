@@ -1,8 +1,8 @@
+using Epic.Providers.Contracts.WorkItems;
 using System.ComponentModel;
 using System.Text.Json;
-using Epic.Contracts.Dossiers;
+using Epic.Labs.Index.Contracts.Dossiers;
 using Epic.Mcp;
-using Epic.Ports;
 using ModelContextProtocol.Protocol;
 using ModelContextProtocol.Server;
 
@@ -17,7 +17,7 @@ internal sealed class WorkItemTools(WorkItemReports reports, ICapabilityAuthoriz
     /// <summary>
     /// Gives composition the agent function's stable name.
     /// </summary>
-    internal const string ReadName = WorkItemDossierHandoff.OpenToolName;
+    internal const string ReadName = "open_work_item";
 
     private const string Instructions = "Summarize the supplied work item evidence using dossierTemplate exactly. " +
         "Replace " + WorkItemDossierSchema.TitlePlaceholder + " and write the executive summary. Preserve all headings and table columns. " +
@@ -41,7 +41,7 @@ internal sealed class WorkItemTools(WorkItemReports reports, ICapabilityAuthoriz
         try
         {
             authorization.Demand("workspace.read");
-            var report = await reports.ReadAsync(workItemId, cancellationToken);
+            var report = await reports.GenerateReportAsync(workItemId, cancellationToken);
             var canSave = capabilities.Exists(WorkItemDossierHandoff.CatalogAction) && authorization.Allows(WorkItemDossierHandoff.CatalogAction)
                 && capabilities.Exists(WorkItemDossierHandoff.SaveAction) && authorization.Allows(WorkItemDossierHandoff.SaveAction);
             return new CallToolResult
