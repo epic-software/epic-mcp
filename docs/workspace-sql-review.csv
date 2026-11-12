@@ -1,0 +1,37 @@
+Path,Status,Decision,SHA256
+src/Epic.Workspace.Catalog.Data.Sql/Epic.Workspace.Catalog.Data.Sql.csproj,Reviewed,Reviewed dependencies; no direct SQL; EF centrally pinned where needed,CE8EFE1A8CE81B0B952C0ADC02A8AC551FE25883C4C9F7CD47DADB5D3C35E7F4
+src/Epic.Workspace.Catalog.Data.Sql/SqliteRepositoryReferenceRegistrationService.cs,Reviewed,Replaced SQL upsert with transactional EF admission,EF86CF131D523BACF24A9ED2E090590A9AF83AD27A8795626771578F2DF3CA37
+src/Epic.Workspace.Catalog.Data.Sql/SqliteWorkspaceCatalogQueryService.cs,Reviewed,Replaced raw reads with scoped EF LINQ projections,61FDA0596318FC1A17E0E5239C47C293DB9A68EC33B74F35C92CC27856F00CC0
+src/Epic.Workspace.Catalog.Data.Sql/SqliteWorkspaceCatalogSchemaService.cs,Reviewed,Replaced metadata helper call with empty EF projection probes,7C81B71F75F05B6BF7916C6AB417A84D22B3D7ABB3C9BF73CFBACBB932E02A89
+src/Epic.Workspace.Catalog.Data.Sql/WorkspaceCatalogDbContext.cs,Reviewed,Reviewed independent EF projection model and borrowed resource ownership,042246679045AA4DE93E271A809EE55BF4B41215B2EDBD043583066AA74B5180
+src/Epic.Workspace.Catalog.Data.Sql/WorkspaceCatalogSqlRegistration.cs,Reviewed,Reviewed DI; no database execution during registration,1F09206E1C10B9337E3A1F63B779874B3BE8BAB6F840B329D24B9A8FD92A9F3D
+src/Epic.Workspace.Contracts/CatalogRecords.cs,Reviewed,Reviewed published contracts; no persistence or direct SQL,0B7E87D73474FC2B5A3185A952F0ADDC395B10ED8D1E1D44290D645DCDFEF27A
+src/Epic.Workspace.Contracts/Epic.Workspace.Contracts.csproj,Reviewed,Reviewed dependencies; no direct SQL; EF centrally pinned where needed Reviewed published contracts; no persistence or direct SQL,44A81F012B6084EB9F776BE881D0A0B8814556166A32AF1CC3A39640170CFC60
+src/Epic.Workspace.Contracts/IWorkspaceCatalogQueryService.cs,Reviewed,Reviewed published contracts; no persistence or direct SQL,FFC154CE4CCC9E5B0643FD097493C46DECC7A1DF35CCF5A23C90B04FD9D66C15
+src/Epic.Workspace.Contracts/WorkspaceCatalogScope.cs,Reviewed,Reviewed published contracts; no persistence or direct SQL,0F5E5702B417DBD0662928B45D5651BC3830A6B0066A2637BD09547D1118BA49
+src/Epic.Workspace.Data.Sql/Epic.Workspace.Data.Sql.csproj,Reviewed,Reviewed dependencies; no direct SQL; EF centrally pinned where needed,417E85A198C6F85667F02EE49E3B7167665BECC0E083DB5EB1837B2FFA0CC764
+src/Epic.Workspace.Data.Sql/Mappings/CatalogConfigurations.cs,Reviewed,Reviewed EF mapping; fixed check constraint expressions only,A9CC4F7B0A13CE6AF68637147FCDC151464F551226C82E0987E3D821AC89C3D9
+src/Epic.Workspace.Data.Sql/Mappings/RepositoryConfiguration.cs,Reviewed,Reviewed EF mapping; fixed check constraint expressions only,4FDA4C6B07B159CC5FE0E47B0A9A1612876A7ABF93ED2E02D7BA32418EC28913
+src/Epic.Workspace.Data.Sql/SqliteWorkspaceRegistrationStorageService.cs,Reviewed,Replaced raw reads and writes with EF projections and tracked inserts,0CAB400A17073AB6921EC5EABBB43814D6B9DBA864D0FBCACCA0EE36A6C92957
+src/Epic.Workspace.Data.Sql/WorkspaceDataModel.cs,Reviewed,Reviewed owner model composition; no direct SQL,EC21E9F87F8B1B98AA96B5D6AFA23AF5559D80D6261591BDAF147E9D65E1F43C
+src/Epic.Workspace.Data.Sql/WorkspaceDbContext.cs,Reviewed,Reviewed operation context lifetime and shared connection policy,3B912B676B02694C38A26C6AB1D6C294F5754CA8E660213D4D36F40FD18674F3
+src/Epic.Workspace.Data.Sql/WorkspacePersistence.cs,Reviewed,Reviewed DI and shared schema metadata checks; no direct business SQL,173522F6865A7975CE783EA76CE757F42D0B533937C32C861693BCF3862378A6
+src/Epic.Workspace.Domain/BranchState.cs,Reviewed,Reviewed domain code; no persistence or direct SQL,6A74DE4E3B94808462F93EA476F2BA5429375D752141B15CD19E7E85E99D888A
+src/Epic.Workspace.Domain/Epic.Workspace.Domain.csproj,Reviewed,Reviewed dependencies; no direct SQL; EF centrally pinned where needed Reviewed domain code; no persistence or direct SQL,1EC4D6D1EC18732BF32CA1CDAA383010B4A0B72A467157ACE80C1EF85F99EC9A
+src/Epic.Workspace.Domain/GitBranch.cs,Reviewed,Reviewed domain code; no persistence or direct SQL,775189A6CCDE66AED6BB9B6F76EE064E564DAEC0977FCC223FF2E85989C85876
+src/Epic.Workspace.Domain/GitRepository.cs,Reviewed,Reviewed domain code; no persistence or direct SQL,54B17DC463FB64D60EEDC147AEDD86BF3B1270E3C11D4293E2E8225C1F77117A
+src/Epic.Workspace.Domain/ProviderConnection.cs,Reviewed,Reviewed domain code; no persistence or direct SQL,B964B97ACF5C5A66369CA7ED75AB7CD6167607DA7A7C19FA7184F46CE5ED0B3D
+src/Epic.Workspace.Domain/RepositoryIdentity.cs,Reviewed,Reviewed domain code; no persistence or direct SQL,E64DDD070CA560930BEBEB386B82B0F26FF69E314A677BFA504CE6810B850822
+src/Epic.Workspace.Domain/RepositoryOrigin.cs,Reviewed,Reviewed domain code; no persistence or direct SQL,33C85053635C702A62A5C56A5569B96A4EA8C9E2EA77676BA453033AA62662B7
+src/Epic.Workspace.Domain/Workspace.cs,Reviewed,Reviewed domain code; no persistence or direct SQL,C17C7B02B6DC82570C9F07F4A609403B0465CCEEA75A5D22AFF3BBA9001DEF84
+src/Epic.Workspace.Domain/WorkspaceGuard.cs,Reviewed,Reviewed domain code; no persistence or direct SQL,00104448E1205B5B2B52CCBE23693520C6D5508F1A81600562F415A2067E9692
+src/Epic.Workspace/Epic.Workspace.csproj,Reviewed,Reviewed dependencies; no direct SQL; EF centrally pinned where needed,CAB56ECFC5F31CD6BDE0E075245D0938C46781E0469147AA9B021D7F87017209
+src/Epic.Workspace/IWorkspaceRegistrationStorageService.cs,Reviewed,Reviewed application or filesystem code; no direct SQL,6F993F2F4597B9FECEFC3CB8EC6D2E9BCB6A0CFED7AF96B6669F0CDA3F24A5DE
+src/Epic.Workspace/Persistence/GitDiffCommand.cs,Reviewed,Reviewed application or filesystem code; no direct SQL,6B6F837F18D27747CFA515C37B0C9856A7969D5ED18EACA20D14FD5367A2F86B
+src/Epic.Workspace/Persistence/GitRepositoryDiffReader.cs,Reviewed,Reviewed application or filesystem code; no direct SQL,BEDBA83E0865CB3A10079EBDEF8D513A70D8DFDE8288403C68B8B7D2C790F113
+src/Epic.Workspace/Persistence/RepositoryFolderBrowser.cs,Reviewed,Reviewed application or filesystem code; no direct SQL,D635BCBB75A3593EF0CEA73E6BC5D9FCC54981C62DA1D3C84915020EB79D1930
+src/Epic.Workspace/RepositoryChanges.cs,Reviewed,Reviewed application or filesystem code; no direct SQL,9A657EDEEA2B0E110CFF4FA14CC15A8D6F18B43FEF9DE9A62F7441AAD1C5151A
+src/Epic.Workspace/RepositoryFolders.cs,Reviewed,Reviewed application or filesystem code; no direct SQL,64190A5E8DCC56B4F13F36B461B0C2E0F2F591D9AC1EEC98003B4ACC59893227
+src/Epic.Workspace/WorkItemReports.cs,Reviewed,Reviewed application or filesystem code; no direct SQL,DA82AF11AE0E2FA1B014DCDF160CDE7A910140692D68872C93A4664A6E02CEF1
+src/Epic.Workspace/WorkspaceRegistration.cs,Reviewed,Reviewed application or filesystem code; no direct SQL,F37DB06A603DD76F948FD6CBF7D4B5739E5B80A2EDE67554A2D421663427690C
+src/Epic.Workspace/WorkspaceSetupException.cs,Reviewed,Reviewed application or filesystem code; no direct SQL,986B8D6382188F5A2C11025D015067505657D74CF1203DEAE09F804308F2FC76

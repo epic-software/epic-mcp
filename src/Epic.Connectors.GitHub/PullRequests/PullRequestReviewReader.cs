@@ -1,0 +1,116 @@
+using Epic.Connectors.GitHub.PullRequests.Dtos;
+using Epic.Connectors.GitHub.Transport;
+using Epic.Reviews.Contracts.PullRequests;
+
+namespace Epic.Connectors.GitHub.PullRequests;
+
+/// <summary>
+/// Pages native conversations and checks independently without mixing pull request revisions.
+/// </summary>
+internal sealed class PullRequestReviewReader(GitHubApiConnection connection)
+{
+    /// <summary>
+    /// Retains native thread resolution and provider review decisions for policy mapping.
+    /// </summary>
+    internal async Task<PullRequestReviewObservation> ReadAsync(
+        GitHubRepositoryAddress address,
+        PullDto expected,
+        CancellationToken cancellationToken)
+    {
+        var threadPager = new GraphQlPager();
+        var checkPager = new GraphQlPager();
+        string? threadCursor = null;
+        string? checkCursor = null;
+        var readThreads = true;
+        var readChecks = true;
+        var activeThreads = 0;
+        var resolvedThreads = 0;
+        int? commentCount = null;
+        ProtectionDto? protection = null;
+        string? decision = null;
+        var checks = new List<CheckDto>();
+
+        do
+        {
+            var variables = new ReviewVariables(
+                address.Owner, address.Repository, expected.Number,
+                threadCursor, checkCursor, readThreads, readChecks);
+            ReviewDataDto data = await connection.QueryAsync<ReviewDataDto, ReviewVariables>(
+                PullRequestQueries.ReviewEvidence, variables, cancellationToken).ConfigureAwait(false);
+            ReviewPullDto pullRequest = data.Repository?.PullRequest
+                ?? throw new PullRequestAccessException("The GitHub pull request is no longer available.");
+
+            ValidateRevision(pullRequest, expected);
+
+            commentCount ??= pullRequest.Comments.TotalCount;
+            protection = pullRequest.BaseRef?.BranchProtectionRule;
+            decision = pullRequest.ReviewDecision;
+
+            if (readThreads)
+            {
+                PageDto<ReviewThreadDto> page = pullRequest.ReviewThreads
+                    ?? throw GitHubApiConnection.InvalidResponse();
+
+                foreach (ReviewThreadDto thread in page.Nodes)
+                {
+                    if (thread.Comments.TotalCount < 0)
+                    {
+                        throw GitHubApiConnection.InvalidResponse();
+                    }
+
+                    if (thread.Comments.TotalCount == 0)
+                    {
+                        continue;
+                    }
+
+                    if (thread.IsResolved)
+                    {
+                        resolvedThreads++;
+                    }
+                    else
+                    {
+                        activeThreads++;
+                    }
+
+                    commentCount += thread.Comments.TotalCount;
+                }
+
+                threadCursor = threadPager.Next(page.PageInfo);
+                readThreads = threadCursor is not null;
+            }
+
+            if (readChecks)
+            {
+                CommitNodeDto[] nodes = pullRequest.Commits?.Nodes
+                    ?? throw GitHubApiConnection.InvalidResponse();
+                RollupDto? rollup = nodes.SingleOrDefault()?.Commit.StatusCheckRollup;
+
+                if (rollup is not null)
+                {
+                    checks.AddRange(rollup.Contexts.Nodes);
+                    checkCursor = checkPager.Next(rollup.Contexts.PageInfo);
+                }
+                else
+                {
+                    checkCursor = null;
+                }
+
+                readChecks = checkCursor is not null;
+            }
+        }
+        while (readThreads || readChecks);
+
+        return new PullRequestReviewObservation(
+            activeThreads, resolvedThreads, commentCount ?? 0, protection, decision, checks);
+    }
+
+    private static void ValidateRevision(ReviewPullDto observed, PullDto expected)
+    {
+        if (observed.HeadRefOid != expected.Head.Sha || observed.BaseRefOid != expected.Base.Sha)
+        {
+            throw new PullRequestAccessException(
+                "The GitHub pull request changed during retrieval. Reload its evidence.",
+                PullRequestFailureKind.StaleRevision);
+        }
+    }
+}

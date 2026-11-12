@@ -4,13 +4,17 @@ import { test } from "node:test"
 import { createMcpWorkspaceGateway } from "../src/lib/mcp-workspace-gateway.ts"
 import { modelFixture } from "./model-fixture.ts"
 
+function gatewayWithDomainDrivenDesign(...args: Parameters<typeof createMcpWorkspaceGateway>) {
+  return createMcpWorkspaceGateway(args[0], args[1], args[2], true)
+}
+
 test("the gateway uses structured results and passes the model read cancellation signal to the bridge", async () => {
   const model = modelFixture()
   const controller = new AbortController()
-  const gateway = createMcpWorkspaceGateway({
+  const gateway = gatewayWithDomainDrivenDesign({
     async openLink() { throw new Error("Unexpected external link.") },
     async callServerTool(request, options) {
-      assert.deepEqual(request, { name: "workspace_model_get", arguments: {} })
+      assert.deepEqual(request, { name: "domain_driven_design_model_get", arguments: {} })
       assert.equal(options?.signal, controller.signal)
       return { content: [], structuredContent: { ...model } }
     },
@@ -19,10 +23,10 @@ test("the gateway uses structured results and passes the model read cancellation
 })
 
 test("the gateway surfaces application errors from mutations", async () => {
-  const gateway = createMcpWorkspaceGateway({
+  const gateway = gatewayWithDomainDrivenDesign({
     async openLink() { throw new Error("Unexpected external link.") },
     async callServerTool(request) {
-      assert.deepEqual(request, { name: "workspace_field_delete", arguments: { contextId: "context", conceptId: "concept", id: "field" } })
+      assert.deepEqual(request, { name: "domain_driven_design_field_delete", arguments: { contextId: "context", conceptId: "concept", id: "field" } })
       return { isError: true, content: [{ type: "text", text: "Field not found in this definition." }] }
     },
   })
@@ -34,7 +38,7 @@ test("workspace setup sends the selected folders with editable repository names 
   const listing = { path: root, parent: "C:\\", folders: ["api", "web"].map((name) => ({ name, path: `${root}\\${name}` })) }
   const controller = new AbortController()
   const requests: unknown[] = []
-  const gateway = createMcpWorkspaceGateway({
+  const gateway = gatewayWithDomainDrivenDesign({
     async openLink() { throw new Error("Unexpected external link.") },
     async callServerTool(request, options) {
       requests.push(request)
@@ -58,23 +62,27 @@ test("workspace setup sends the selected folders with editable repository names 
 })
 
 
-test("settings reads preserve cancellation and saves send preferences without credentials", async () => {
+test("settings discovery and edits use owner-scoped tools and preserve cancellation", async () => {
   const requests: unknown[] = []
   const controller = new AbortController()
+  const page = { id: "connector.ado", title: "Azure DevOps", fields: [] }
   const settings = { azureDevOpsOrganizationUrl: "https://dev.azure.com/contoso", azureDevOpsCommentWritingStyle: "Use short sentences.", azureDevOpsPatConfigured: true }
-  const gateway = createMcpWorkspaceGateway({
+  const gateway = gatewayWithDomainDrivenDesign({
     async openLink() { throw new Error("Unexpected external link.") },
     async callServerTool(request, options) {
       requests.push(request)
-      if (request.name === "workspace_settings_get") assert.equal(options?.signal, controller.signal)
-      return { content: [], structuredContent: { ...settings } }
+      assert.equal(options?.signal, controller.signal)
+      return { content: [], structuredContent: request.name === "settings_pages_list" ? { pages: [page] } : { ...settings } }
     },
   })
-  assert.deepEqual(await gateway.readSettings(controller.signal), settings)
-  assert.deepEqual(await gateway.saveSettings({ azureDevOpsOrganizationUrl: settings.azureDevOpsOrganizationUrl, azureDevOpsCommentWritingStyle: settings.azureDevOpsCommentWritingStyle }), settings)
+  assert.deepEqual(await gateway.listSettingsPages(controller.signal), [page])
+  assert.deepEqual(await gateway.getSettingsPage(page.id, controller.signal), settings)
+  const values = { azureDevOpsOrganizationUrl: settings.azureDevOpsOrganizationUrl, azureDevOpsCommentWritingStyle: settings.azureDevOpsCommentWritingStyle }
+  assert.deepEqual(await gateway.saveSettingsPage(page.id, values, controller.signal), settings)
   assert.deepEqual(requests, [
-    { name: "workspace_settings_get", arguments: {} },
-    { name: "workspace_settings_save", arguments: { azureDevOpsOrganizationUrl: settings.azureDevOpsOrganizationUrl, azureDevOpsCommentWritingStyle: settings.azureDevOpsCommentWritingStyle } },
+    { name: "settings_pages_list", arguments: {} },
+    { name: "settings_page_get", arguments: { pageId: page.id } },
+    { name: "settings_page_save", arguments: { pageId: page.id, values } },
   ])
 })
 
@@ -84,7 +92,7 @@ test("repository browsing stays read-only and review and detail calls preserve t
   const identity = { repository: { provider: "example", organization: "team", nativeRepositoryId: "repo" }, reference: "external:review/42" }
   const summary = { identity, number: null, createdBy: "Alex Morgan", description: "Provider description", isLocal: true }
   const repositories = [{ repositoryId: "repo", pullRequests: [{ ...summary, isLocal: false }] }]
-  const gateway = createMcpWorkspaceGateway({
+  const gateway = gatewayWithDomainDrivenDesign({
     async openLink() { throw new Error("Unexpected external link.") },
     async callServerTool(request, options) {
       requests.push(request)
@@ -121,7 +129,7 @@ test("repository browsing stays read-only and review and detail calls preserve t
 test("Azure DevOps links open through the MCP host and surface blocked navigation", async () => {
   const url = "https://dev.azure.com/contoso/project/_git/repo/pullrequest/42"
   const calls: unknown[] = []
-  const gateway = createMcpWorkspaceGateway({
+  const gateway = gatewayWithDomainDrivenDesign({
     async callServerTool() { throw new Error("Unexpected server tool.") },
     async openLink(request) {
       calls.push(request)
@@ -138,7 +146,7 @@ test("repository changes use repository tools and pass the list endpoints to the
   const file = { path: "both.txt", layer: "staged", status: "M" } as const
   const list = { branch: "feature", headCommit: "head", baseRef: null, baseCommit: null, comparison: "workingTree" as const, commit: null, files: [file] }
   const patch = { state: "text", text: "+staged\n" }
-  const gateway = createMcpWorkspaceGateway({
+  const gateway = gatewayWithDomainDrivenDesign({
     async callServerTool(request, options) {
       calls.push([request, options?.signal])
       return { content: [], structuredContent: request.name.endsWith("_list") ? list : patch }
@@ -157,7 +165,7 @@ test("repository changes use repository tools and pass the list endpoints to the
 
 test("Workspace alone does not call Reviews catalog or membership tools", async () => {
   const requests: string[] = []
-  const gateway = createMcpWorkspaceGateway({
+  const gateway = gatewayWithDomainDrivenDesign({
     async openLink() { return {} },
     async callServerTool(request) {
       requests.push(request.name)
@@ -172,7 +180,7 @@ test("an unavailable Reviews membership read preserves provider browsing and exp
   const repositories = [{ repositoryId: "repo", pullRequests: [{
     identity: { repository: { provider: "ado", organization: "team", nativeRepositoryId: "native" }, reference: "number:42" }, isLocal: false,
   }] }]
-  const gateway = createMcpWorkspaceGateway({
+  const gateway = gatewayWithDomainDrivenDesign({
     async openLink() { return {} },
     async callServerTool(request) {
       if (request.name === "reviews_catalog")
@@ -190,7 +198,7 @@ test("an unavailable Reviews membership read preserves provider browsing and exp
 
 test("cancelling an optional membership read still cancels the catalog operation", async () => {
   const controller = new AbortController()
-  const gateway = createMcpWorkspaceGateway({
+  const gateway = gatewayWithDomainDrivenDesign({
     async openLink() { return {} },
     async callServerTool(request) {
       if (request.name === "reviews_catalog")
@@ -208,7 +216,7 @@ test("selected commit comparisons and suggestions preserve repository scope and 
   const file = { path: "src/file.ts", layer: "committed", status: "M" } as const
   const changes = { branch: "feature", headCommit: "head", baseRef: "base", baseCommit: "base", comparison: "againstCommit" as const, commit: "base", files: [file] }
   const commits = [{ sha: "base", shortSha: "base", subject: "Change", author: "Author", committedAt: "2026-01-01T00:00:00Z" }]
-  const gateway = createMcpWorkspaceGateway({
+  const gateway = gatewayWithDomainDrivenDesign({
     async openLink() { return {} },
     async callServerTool(request, options) {
       calls.push([request, options?.signal])
@@ -222,5 +230,31 @@ test("selected commit comparisons and suggestions preserve repository scope and 
     [{ name: "repository_commits_list", arguments: { workspaceId: "workspace", repositoryId: "repo", query: "Change" } }, controller.signal],
     [{ name: "repository_changes_list", arguments: { workspaceId: "workspace", repositoryId: "repo", comparison: "againstCommit", commit: "base" } }, controller.signal],
     [{ name: "repository_changes_patch", arguments: { workspaceId: "workspace", repositoryId: "repo", layer: "committed", path: "src/file.ts", headCommit: "head", baseCommit: "base", comparison: "againstCommit", commit: "base" } }, controller.signal],
+  ])
+})
+
+
+test("review overview continuations detail reads and explicit verdicts preserve scope and cancellation", async () => {
+  const controller = new AbortController()
+  const requests: unknown[] = []
+  const receipt = { flagId: "flag", verdict: "Accepted", findingId: "finding", decidedBy: "Reviewer", decidedAt: "2026-11-12T10:00:00Z" }
+  const snapshot = { findings: { items: [], nextCursor: null }, flags: { items: [], nextCursor: 42 } }
+  const gateway = gatewayWithDomainDrivenDesign({
+    async openLink() { throw new Error("Unexpected link") },
+    async callServerTool(request, options) {
+      requests.push(request)
+      if (request.name !== "workspace_flag_decide") assert.equal(options?.signal, controller.signal)
+      return { content: [], structuredContent: request.name === "workspace_findings_list" ? snapshot : request.name === "workspace_flag_decide" ? receipt : { id: "detail" } }
+    },
+  }, "workspace", true)
+  assert.deepEqual(await gateway.readReviewOverview({ pageSize: 2, findingCursor: 0, flagCursor: 50 }, controller.signal), snapshot)
+  await gateway.readFindingDetail("finding", controller.signal)
+  await gateway.readFlagDetail("flag", controller.signal)
+  assert.deepEqual(await gateway.decideFlag("flag", "Accepted"), receipt)
+  assert.deepEqual(requests, [
+    { name: "workspace_findings_list", arguments: { workspaceId: "workspace", pageSize: 2, findingCursor: 0, flagCursor: 50 } },
+    { name: "reviews_finding_detail", arguments: { workspaceId: "workspace", findingId: "finding" } },
+    { name: "reviews_flag_detail", arguments: { workspaceId: "workspace", flagId: "flag" } },
+    { name: "workspace_flag_decide", arguments: { workspaceId: "workspace", flagId: "flag", verdict: "Accepted" } },
   ])
 })

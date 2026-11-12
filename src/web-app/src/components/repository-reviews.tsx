@@ -12,7 +12,7 @@ import {
 } from "@/components/ui/dropdown-menu"
 import { Input } from "@/components/ui/input"
 import { formatReviewDate } from "@/lib/finding-navigation"
-import type { WorkspaceGateway, WorkspaceReviewRepository } from "@/lib/workspace-gateway"
+import type { WorkspaceGateway, RepositoryReviewCatalog } from "@/lib/workspace-gateway"
 import type { PullRequestSelection } from "@/lib/pull-request-loading"
 import { filterRepositoryReviews, type RepositoryReviewFilter } from "@/viewmodels/repository-reviews"
 import { pullRequestKey } from "@/viewmodels/pull-request-detail"
@@ -22,7 +22,7 @@ const filters: { value: RepositoryReviewFilter; label: string }[] = [
   { value: "pull-requests", label: "With active pull requests" },
 ]
 
-type PullRequest = WorkspaceReviewRepository["pullRequests"][number]
+type PullRequest = RepositoryReviewCatalog["pullRequests"][number]
 
 function PullRequestReviewCard({ pull, onReview, openLink, reviewsAvailable }: {
   pull: PullRequest
@@ -81,7 +81,7 @@ function PullRequestReviewCard({ pull, onReview, openLink, reviewsAvailable }: {
 }
 
 function RepositoryReviewGroup({ repository, onReview, onRetry, openLink, reviewsAvailable }: {
-  repository: WorkspaceReviewRepository
+  repository: RepositoryReviewCatalog
   onReview: (pull: PullRequest) => void
   onRetry: () => void
   reviewsAvailable: boolean
@@ -126,7 +126,7 @@ function RepositoryReviewGroup({ repository, onReview, onRetry, openLink, review
 }
 
 export function RepositoryReviews({ gateway, onOpenPullRequest, reviewsAvailable }: { gateway: WorkspaceGateway; reviewsAvailable: boolean; onOpenPullRequest: (selection: PullRequestSelection) => void }) {
-  const [repositories, setRepositories] = useState<WorkspaceReviewRepository[]>()
+  const [repositories, setRepositories] = useState<RepositoryReviewCatalog[]>()
   const [error, setError] = useState("")
   const [attempt, setAttempt] = useState(0)
   const [query, setQuery] = useState("")

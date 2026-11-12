@@ -45,4 +45,4 @@ if ! mv "$stage" "$current"; then
 fi
 rm -rf "$backup"
 printf 'Installed %s at %s\n' "$tag" "$current"
-printf 'Register with Codex: codex mcp add epic --env MCP_MODULES=prompt-assistance -- "%s/Epic.Mcp.Host"\n' "$current"
+printf 'Register with Codex: codex mcp add epic --env MCP_MODULES=reviews,index,workspace-catalog,domain-driven-design -- "%s/Epic.Mcp.Host"\n' "$current"

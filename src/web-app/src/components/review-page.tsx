@@ -1,3 +1,4 @@
+import type { FlagVerdict } from "@/lib/review-contracts"
 import type { Dispatch, SetStateAction } from "react"
 import { ChevronLeft, ChevronRight } from "lucide-react"
 
@@ -42,6 +43,9 @@ export function ReviewPage({
   filters,
   setFilters,
   onDecideFlag,
+  onReadDetail,
+  hasMore,
+  onLoadMore,
   openLink,
 }: {
   route: ReturnType<typeof parseReviewRoute>
@@ -52,7 +56,10 @@ export function ReviewPage({
   loadError: boolean
   filters: ReviewFilters
   setFilters: Dispatch<SetStateAction<ReviewFilters>>
-  onDecideFlag: (id: string, accept: boolean) => Promise<void>
+  onDecideFlag: (id: string, verdict: FlagVerdict) => Promise<void>
+  onReadDetail: (kind: "Finding" | "Flag", id: string, signal?: AbortSignal) => Promise<void>
+  hasMore: boolean
+  onLoadMore: () => Promise<void>
   openLink: (url: string) => Promise<void>
 }) {
   return (
@@ -65,7 +72,9 @@ export function ReviewPage({
           filters={filters}
           setFilters={setFilters}
           onDecideFlag={onDecideFlag}
+          onReadDetail={onReadDetail}
         />
+        {hasMore && <div className="px-6 pb-6"><p className="mb-2 text-xs text-muted-foreground">Filters apply to loaded reviews.</p><Button disabled={loading} onClick={() => void onLoadMore()}>Load more reviews</Button></div>}
       </div>
       {detail ? (
         <FindingDetailPage key={detail.finding.id} detail={detail} openLink={openLink} />

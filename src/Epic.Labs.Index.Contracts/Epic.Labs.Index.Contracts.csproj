@@ -1,5 +1,0 @@
-<Project Sdk="Microsoft.NET.Sdk">
-  <PropertyGroup>
-    <Description>Published Index handoff and dossier format without application, domain, persistence or transport dependencies.</Description>
-  </PropertyGroup>
-</Project>

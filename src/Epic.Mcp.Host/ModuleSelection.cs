@@ -26,14 +26,14 @@ public static partial class ModuleSelection
     private static partial Regex Identifier();
 
     /// <summary>
-    /// Parses operator selection without silently enabling dependencies.
+    /// Keeps Workspace available while selecting optional feature modules.
     /// </summary>
-    /// <param name="value">Comma-separated lowercase IDs; null, empty or whitespace selects core only.</param>
+    /// <param name="value">Comma-separated lowercase IDs; null, empty or whitespace selects Workspace only.</param>
     /// <returns>Trimmed, unique identifiers in ordinal order. Catalog validation resolves known IDs later.</returns>
     /// <exception cref="ModuleException">MOD002 for duplicate IDs or MOD003 for invalid tokens; no module code executes.</exception>
     public static IReadOnlyList<string> Parse(string? value)
     {
-        if (string.IsNullOrWhiteSpace(value)) return [];
+        if (string.IsNullOrWhiteSpace(value)) return ["workspace"];
         var selected = new HashSet<string>(StringComparer.Ordinal);
         foreach (var token in value.Split(','))
         {
@@ -41,6 +41,7 @@ public static partial class ModuleSelection
             if (!Identifier().IsMatch(id)) throw new ModuleException("MOD003", "Malformed module selection.");
             if (!selected.Add(id)) throw new ModuleException("MOD002", $"Duplicate module '{id}'.");
         }
+        selected.Add("workspace");
         return selected.Order(StringComparer.Ordinal).ToArray();
     }
 }

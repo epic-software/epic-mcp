@@ -38,7 +38,13 @@ export interface AppShellProps {
   children?: ReactNode
 }
 
-export function workspaceShell(shell: ShellViewModel, workspace?: WorkspaceIdentity): ShellViewModel {
+export function workspaceShell(shell: ShellViewModel, workspace?: WorkspaceIdentity, domainDrivenDesignAvailable = false): ShellViewModel {
+  if (!domainDrivenDesignAvailable) shell = {
+    ...shell,
+    brand: { ...shell.brand, home: "changes" },
+    primaryNavigation: shell.primaryNavigation.filter(item => item.id !== "domain"),
+    groups: [],
+  }
   if (!workspace) return shell
   return {
     ...shell,

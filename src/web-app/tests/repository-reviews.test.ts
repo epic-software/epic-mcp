@@ -1,10 +1,10 @@
 import assert from "node:assert/strict"
 import { test } from "node:test"
 
-import type { WorkspaceReviewRepository } from "../src/lib/workspace-gateway.ts"
+import type { RepositoryReviewCatalog } from "../src/lib/workspace-gateway.ts"
 import { filterRepositoryReviews } from "../src/viewmodels/repository-reviews.ts"
 
-const repositories: WorkspaceReviewRepository[] = [
+const repositories: RepositoryReviewCatalog[] = [
   {
     loadError: null, repositoryId: "pricing", workspaceName: "Energy", repositoryName: "Pricing service", shortName: "price", checkoutPath: "C:\\Repos\\Pricing",
     pullRequests: [

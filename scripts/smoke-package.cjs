@@ -9,10 +9,13 @@ const requiredTools = [
   'findings_register',
   'flags_register',
   'index_catalog',
-  'prompt_evaluate',
   'workspace_open',
   'workspace_catalog',
+  'domain_driven_design_model_get',
   'workspace_findings_list',
+  'settings_pages_list',
+  'settings_page_get',
+  'settings_page_save',
 ];
 
 async function verifyHost(executable, env) {
@@ -69,7 +72,7 @@ async function main() {
     const repository = path.resolve(__dirname, '..');
     const options = { cwd: repository, stdio: 'inherit', timeout: 120_000, windowsHide: true };
     execFileSync('dotnet', ['tool', 'restore'], options);
-    execFileSync('dotnet', ['ef', 'database', 'update', '--project', 'src/Epic.Infra.Sql', '--', database], options);
+    execFileSync('dotnet', ['ef', 'database', 'update', '--project', 'src/Epic.Database.Migrations', '--', database], options);
     const env = { ...process.env, MCP_MODULES: modules.join(','), MCP_MODULE_ROOT: modulesRoot, EPIC_DATABASE: database };
     delete env.MCP_UI_URL;
     await verifyHost(path.join(root, 'Epic.Mcp.Host' + extension), env);

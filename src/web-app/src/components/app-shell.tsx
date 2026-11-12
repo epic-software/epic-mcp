@@ -15,7 +15,7 @@ import { SidebarInset, SidebarProvider, SidebarTrigger } from "@/components/ui/s
 import type { AppShellProps } from "@/viewmodels/app-shell"
 
 export function AppShell({ viewModel, page, children, displayControl, workspaceControl }: AppShellProps) {
-  const activeSection = viewModel.primaryNavigation.find((item) => item.id === page.id)?.id ?? "domain"
+  const activeSection = viewModel.primaryNavigation.find((item) => item.id === page.id)?.id ?? (viewModel.primaryNavigation.some(item => item.id === "domain") ? "domain" : viewModel.brand.home)
   const showDomainSidebar = activeSection === "domain"
   const hasIndexTrail = page.breadcrumbs.some((crumb) => crumb.onSelect)
 

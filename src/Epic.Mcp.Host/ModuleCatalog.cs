@@ -11,7 +11,7 @@ namespace Epic.Mcp.Host;
 /// <param name="ContractApi">Exact required host API version.</param>
 /// <param name="EntryAssembly">Fixed catalog-owned DLL filename.</param>
 /// <param name="EntryType">Fixed fully qualified entry type.</param>
-/// <param name="Requires">Dependencies that must be explicitly selected.</param>
+/// <param name="Requires">Dependencies that must be selected; Workspace is always included.</param>
 /// <param name="OptionalIntegrations">Informational integration IDs; their absence does not enable another module.</param>
 /// <param name="Files">Relative package path to SHA256 hex digest map; null or empty is rejected.</param>
 public sealed record ModuleManifest(string Id, int ContractApi, string EntryAssembly, string EntryType,
@@ -36,16 +36,17 @@ public sealed class ModuleCatalog(string root)
     private static readonly IReadOnlyDictionary<string, (string Assembly, string Type)> Entries =
         new Dictionary<string, (string, string)>(StringComparer.Ordinal)
         {
-            ["reviews"] = ("Epic.Reviews.Package.dll", "Epic.Reviews.Package.ReviewsPackage"),
-            ["index"] = ("Epic.Labs.Index.dll", "Epic.Labs.Index.IndexModule"),
-            ["prompt-assistance"] = ("Epic.PromptAssistance.dll", "Epic.PromptAssistance.PromptAssistanceModule"),
-            ["workspace"] = ("Epic.Workspace.Package.dll", "Epic.Workspace.Package.WorkspacePackage")
+            ["domain-driven-design"] = ("Epic.Modules.DomainDrivenDesign.dll", "Epic.Modules.DomainDrivenDesign.DomainDrivenDesignModule"),
+            ["workspace-catalog"] = ("Epic.Modules.WorkspaceCatalog.dll", "Epic.Modules.WorkspaceCatalog.WorkspaceCatalogModule"),
+            ["reviews"] = ("Epic.Modules.Reviews.dll", "Epic.Modules.Reviews.ReviewsModule"),
+            ["index"] = ("Epic.Modules.Index.dll", "Epic.Modules.Index.IndexModule"),
+            ["workspace"] = ("Epic.Modules.Workspace.dll", "Epic.Modules.Workspace.WorkspaceModule")
         };
 
     /// <summary>
     /// Produces deterministic dependency-first plans without loading assemblies.
     /// </summary>
-    /// <param name="selected">Unique stable IDs from ModuleSelection.Parse; required modules must appear explicitly.</param>
+    /// <param name="selected">Unique stable IDs from ModuleSelection.Parse, including mandatory Workspace.</param>
     /// <returns>Selected plans in dependency order, with ordinal ordering between independent modules.</returns>
     /// <exception cref="ModuleException">MOD001, MOD010 through MOD014, or MOD020 identifies catalog, dependency, identity or package validation failure.</exception>
     public IReadOnlyList<ModulePlan> ResolveAndValidate(IReadOnlyList<string> selected)
@@ -70,7 +71,7 @@ public sealed class ModuleCatalog(string root)
                 var assemblyPath = Path.Combine(directory, entry.Assembly);
                 if (!File.Exists(assemblyPath)) throw new ModuleException("MOD010", $"Entry assembly missing for '{id}'.");
                 RejectLinks(assemblyPath);
-                if (new[] { "Epic.Mcp", "Epic.Providers.Contracts", "Epic.Labs.Workspace.Contracts", "Epic.Labs.Reviews.Contracts", "Epic.Labs.Index.Contracts" }
+                if (new[] { "Epic.Mcp", "Epic.Configuration", "Epic.Workspace.Contracts", "Epic.Reviews.Contracts" }
                     .Any(contract => File.Exists(Path.Combine(directory, contract + ".dll"))))
                     throw new ModuleException("MOD020", $"Private contract copy in '{id}'.");
                 VerifyFiles(directory, manifest);

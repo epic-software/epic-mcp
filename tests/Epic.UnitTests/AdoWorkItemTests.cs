@@ -1,7 +1,7 @@
 using System.Text.RegularExpressions;
-using Epic.Ado.Connector.Reporting;
-using Epic.Ado.Connector.TestCases;
-using Epic.Ado.Connector.Work;
+using Epic.Connectors.Ado.Reporting;
+using Epic.Connectors.Ado.TestCases;
+using Epic.Connectors.Ado.Work;
 using Microsoft.TeamFoundation.WorkItemTracking.WebApi;
 using Microsoft.TeamFoundation.WorkItemTracking.WebApi.Models;
 using Microsoft.VisualStudio.Services.Common;
@@ -13,6 +13,37 @@ namespace Epic.UnitTests;
 [Trait("Requirement", "ado-related-work-items")]
 public sealed class AdoWorkItemTests
 {
+    [Fact, Trait("Requirement", "ado-work-item-index-document")]
+    public void DossierTemplate_KeepsEvidenceAuthoringWithTheAdoSource()
+    {
+        const string expectedTemplate = """
+            # Dossier: <title>
+
+            ## Executive summary
+
+            ## Facts
+            | Id | Claim | Value | Valid for | Page | Sourced? |
+            | --- | --- | --- | --- | --- | --- |
+
+            # Requirements
+            | Id | Claim | Value | Valid for | Page | Sourced? |
+            | --- | --- | --- | --- | --- | --- |
+
+            ## People
+            | Name | Role and organization | What they did or said |
+            | --- | --- | --- |
+
+            ## Opinions
+            | Holder | Position | Page |
+            | --- | --- | --- |
+            """;
+        Assert.Equal(expectedTemplate.ReplaceLineEndings("\r\n"), WorkItemDossierTemplate.Markdown);
+        Assert.Contains("Sourced?", WorkItemDossierTemplate.Instructions);
+        Assert.Contains("Do not invent", WorkItemDossierTemplate.Instructions);
+        Assert.DoesNotContain("index_", WorkItemDossierTemplate.Instructions);
+        AssertCrLf(WorkItemDossierTemplate.Markdown);
+    }
+
     [Fact]
     public async Task RetrieveAndWrite_StopsAfterOneHopAndExpandsDirectTestCases()
     {

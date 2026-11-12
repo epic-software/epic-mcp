@@ -1,0 +1,29 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <PropertyGroup>
+    <Description>Loads the Index module and selects its storage implementation.</Description>
+    <EnableDynamicLoading>true</EnableDynamicLoading>
+    <CopyLocalLockFileAssemblies>true</CopyLocalLockFileAssemblies>
+    <NoWarn>$(NoWarn);MCPEXP003</NoWarn>
+    <IndexUiDir>$(MSBuildProjectDirectory)/../index-app</IndexUiDir>
+  </PropertyGroup>
+  <ItemGroup>
+    <ProjectReference Include="../Epic.Index/Epic.Index.csproj" />
+    <ProjectReference Include="../Epic.Index.Data.Sql/Epic.Index.Data.Sql.csproj" />
+    <ProjectReference Include="../Epic.Infra.Sqlite/Epic.Infra.Sqlite.csproj" />
+    <ProjectReference Include="../Epic.Mcp/Epic.Mcp.csproj" />
+    <PackageReference Include="ModelContextProtocol" />
+    <PackageReference Include="ModelContextProtocol.Extensions.Apps" />
+    <None Update="module.json" CopyToOutputDirectory="PreserveNewest" CopyToPublishDirectory="PreserveNewest" />
+    <EmbeddedResource Include="$(IndexUiDir)/dist/index.html" LogicalName="index.html" />
+    <EmbeddedResource Include="$(IndexUiDir)/node_modules/mermaid/dist/mermaid.min.js" LogicalName="mermaid.js" />
+    <IndexUiDependencies Include="$(IndexUiDir)/package*.json;$(IndexUiDir)/.npmrc;$(MSBuildProjectDirectory)/../web-ui/**/*" />
+    <IndexUiSource Include="$(IndexUiDir)/src/**/*;$(IndexUiDir)/index.html;$(IndexUiDir)/vite.config.ts;$(IndexUiDir)/tsconfig.json;@(IndexUiDependencies)" />
+  </ItemGroup>
+  <Target Name="RestoreIndexUi" BeforeTargets="BuildIndexUi" Inputs="@(IndexUiDependencies)"
+          Outputs="$(IndexUiDir)/node_modules/.package-lock.json;$(IndexUiDir)/node_modules/@epic/web-ui/package.json;$(IndexUiDir)/node_modules/mermaid/dist/mermaid.min.js">
+    <Exec WorkingDirectory="$(IndexUiDir)" Command="npm ci --no-audit --no-fund" />
+  </Target>
+  <Target Name="BuildIndexUi" BeforeTargets="PrepareForBuild" Inputs="@(IndexUiSource)" Outputs="$(IndexUiDir)/dist/index.html">
+    <Exec WorkingDirectory="$(IndexUiDir)" Command="npm run build" />
+  </Target>
+</Project>

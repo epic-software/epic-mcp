@@ -2,10 +2,10 @@ import assert from "node:assert/strict"
 import { readFileSync } from "node:fs"
 import { test } from "node:test"
 
-import { calculateReadingProgress, filterScenarios, selectActiveScenario } from "../src/lib/scenario-navigation.ts"
-import type { ProcessScenariosViewModel } from "../src/viewmodels/process-scenarios.ts"
+import { calculateReadingProgress, filterScenarios, selectActiveScenario } from "../src/modules/domain-driven-design/lib/scenario-navigation.ts"
+import type { ProcessScenariosViewModel } from "../src/modules/domain-driven-design/viewmodels/process-scenarios.ts"
 
-const model = JSON.parse(readFileSync(new URL("../src/data/code-review-scenarios.json", import.meta.url), "utf8")) as ProcessScenariosViewModel
+const model = JSON.parse(readFileSync(new URL("../src/modules/domain-driven-design/data/code-review-scenarios.json", import.meta.url), "utf8")) as ProcessScenariosViewModel
 
 test("scenario search covers business fields and preserves source order", () => {
   const ids = (query: string) => filterScenarios(model.scenarios, query).map((scenario) => scenario.id)

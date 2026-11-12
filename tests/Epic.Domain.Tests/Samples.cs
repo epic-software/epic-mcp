@@ -1,8 +1,8 @@
 using System.Text;
-using Epic.Labs.Reviews.Domain;
-using Epic.Labs.Reviews.Domain.Base;
-using Epic.Labs.Reviews.Domain.Code;
-using Epic.Labs.Reviews.Domain.Flag;
+using Epic.Reviews.Domain;
+using Epic.Reviews.Domain.Base;
+using Epic.Reviews.Domain.Code;
+using Epic.Reviews.Domain.Flag;
 
 namespace Epic.Domain.Tests;
 
@@ -17,6 +17,6 @@ internal static class Samples
     internal static ConcernContentRevision Revision(string id = "revision-a", string repository = "repository-a",
         ConcernContent? content = null, string report = "Exact report\r\n", string? blocks = null, int schema = 1) =>
         new(new(Scope(repository), new(id)), schema, content ?? Content(), Encoding.UTF8.GetBytes(report), blocks);
-    internal static Flag Flag() => Epic.Labs.Reviews.Domain.Flag.Flag.Raise(new("flag-a"), new("owner-a"), Revision(), At, "raising supplier");
-    internal static Finding Finding() => Epic.Labs.Reviews.Domain.Finding.CreateDirect(new("finding-a"), new("owner-a"), Revision(), At);
+    internal static Flag Flag() => Epic.Reviews.Domain.Flag.Flag.Raise(new("flag-a"), new("owner-a"), Revision(), At, "raising supplier");
+    internal static Finding Finding() => Epic.Reviews.Domain.Finding.CreateDirect(new("finding-a"), new("owner-a"), Revision(), At);
 }

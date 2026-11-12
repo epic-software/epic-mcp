@@ -1,0 +1,18 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <PropertyGroup>
+    <EnableDynamicLoading>true</EnableDynamicLoading>
+    <CopyLocalLockFileAssemblies>true</CopyLocalLockFileAssemblies>
+  </PropertyGroup>
+  <ItemGroup>
+    <ProjectReference Include="../Epic.Reviews.Data.Sql/Epic.Reviews.Data.Sql.csproj" />
+    <ProjectReference Include="../Epic.Configuration/Epic.Configuration.csproj" />
+    <ProjectReference Include="../Epic.Connectors.Ado/Epic.Connectors.Ado.csproj" />
+    <ProjectReference Include="../Epic.Connectors.GitHub/Epic.Connectors.GitHub.csproj" />
+    <ProjectReference Include="../Epic.Infra.Git/Epic.Infra.Git.csproj" />
+    <ProjectReference Include="../Epic.Infra.Sqlite/Epic.Infra.Sqlite.csproj" />
+    <ProjectReference Include="../Epic.Reviews/Epic.Reviews.csproj" />
+    <ProjectReference Include="../Epic.Mcp/Epic.Mcp.csproj" />
+    <ProjectReference Include="../Epic.Reviews.Contracts/Epic.Reviews.Contracts.csproj" />
+    <None Update="module.json" CopyToOutputDirectory="PreserveNewest" CopyToPublishDirectory="PreserveNewest" />
+  </ItemGroup>
+</Project>

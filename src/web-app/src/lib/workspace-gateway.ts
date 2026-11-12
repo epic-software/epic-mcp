@@ -1,4 +1,5 @@
-import type { BoundedContext, BoundedContextInput, Concept, ConceptInput, ConceptRelationship, ConceptRelationshipInput, ConceptField, ConceptFieldInput, DomainModel } from "@/domain/model"
+import type { FlagVerdict, FlagDecisionReceipt, ReviewSnapshot, ReviewContinuation, FindingDetail, FlagDetail } from "./review-contracts.ts"
+import type { DomainDrivenDesignGateway } from "../modules/domain-driven-design/gateway.ts"
 
 export interface WorkspaceIdentity {
   id: string
@@ -48,7 +49,7 @@ export interface PullRequestIdentity {
   reference: string
 }
 
-export interface WorkspaceReviewRepository {
+export interface RepositoryReviewCatalog {
   reviewError?: string
   workspaceName: string
   repositoryName: string
@@ -78,7 +79,7 @@ export interface RepositoryPullRequestDetail {
 }
 
 export interface PullRequestReviewDetails {
-  summary: WorkspaceReviewRepository["pullRequests"][number]
+  summary: RepositoryReviewCatalog["pullRequests"][number]
   createdBy: string
   sourceBranch: string
   targetBranch: string
@@ -89,85 +90,39 @@ export interface PullRequestReviewDetails {
   resolvedThreads: number
   commentCount: number
   commits: { id: string; author: string; comment: string }[]
-  changes: { path: string; changeType: string; addedLines: number | null; modifiedLines: number | null; removedLines: number | null; webUrl?: string | null }[]
-  reviewers: { displayName: string; isRequired: boolean; vote: number }[]
+  changes: { path: string; changeType: string; addedLines: number | null; modifiedLines: number | null; removedLines: number | null; webUrl?: string | null; originalPath?: string | null }[]
+  reviewers: { displayName: string; isRequired: boolean | null; vote: number }[]
   policies: { name: string; status: string; isBlocking: boolean }[]
 }
 
-export interface PersistedFinding {
-  id: string
-  displayId: string
-  repositoryKey: string
-  repositoryName: string | null
-  pullRequestNumber: number | null
-  pullRequestUrl: string | null
-  branch: string | null
-  sourceFlagId: string | null
-  raisedBy?: { name: string; raisedAt: string; flagDisplayId: string } | null
-  createdAt: string
-  updatedAt: string
-  initialRevision: PersistedFindingRevision
-  currentRevision: PersistedFindingRevision
-}
 
-export interface PersistedFlag {
-  repositoryName?: string | null
+export type SettingsValues = Record<string, string | boolean | null>
+export interface SettingsFieldDefinition {
   id: string
-  displayId: string
-  repositoryKey: string
-  pullRequestNumber: number | null
-  pullRequestUrl: string | null
-  branch: string | null
-  status: "Raised" | "Accepted" | "Dismissed"
-  raisedAt: string
-  findingId: string | null
-  revision: PersistedFindingRevision
+  label: string
+  editor: "url" | "multiline" | "status"
+  readOnly: boolean
+  maximumLength?: number | null
 }
-
-export interface PersistedFindingRevision {
+export interface SettingsPageDefinition {
   id: string
   title: string
-  description: string
-  severity: string
-  chainOfEvents: { description: string; codeExcerptId: string | null }[] | null
-  codeExcerpts: { id: string | null; path: string; lines: string | null; text: string; commit: string; highlightedRanges: { startLine: number; endLine: number }[] }[] | null
-  reporterName: string | null
-  primaryCodeExcerptId?: string | null
-  claimAssessment: string | null
-  claimRationale?: string | null
-  likelihood?: string | null
-  reproductionPlan: string | null
-  reproductionRunCount?: number | null
+  fields: SettingsFieldDefinition[]
 }
 
-export const COMMENT_WRITING_STYLE_MAX_LENGTH = 1000
-
-export interface WorkspaceSettings {
-  azureDevOpsOrganizationUrl: string | null
-  azureDevOpsCommentWritingStyle: string
-  azureDevOpsPatConfigured: boolean
-}
-
-export type WorkspaceSettingsInput = Pick<WorkspaceSettings, "azureDevOpsOrganizationUrl" | "azureDevOpsCommentWritingStyle">
-
-export interface WorkspaceGateway {
+export interface WorkspaceGateway extends DomainDrivenDesignGateway {
   openExternalLink(url: string): Promise<void>
-  readSettings(signal?: AbortSignal): Promise<WorkspaceSettings>
-  saveSettings(input: WorkspaceSettingsInput): Promise<WorkspaceSettings>
-  decideFlag(id: string, accept: boolean): Promise<void>
-  readFindings(signal?: AbortSignal): Promise<{ findings: PersistedFinding[]; flags: PersistedFlag[] }>
+  listSettingsPages(signal?: AbortSignal): Promise<SettingsPageDefinition[]>
+  getSettingsPage(pageId: string, signal?: AbortSignal): Promise<SettingsValues>
+  saveSettingsPage(pageId: string, values: SettingsValues, signal?: AbortSignal): Promise<SettingsValues>
+  decideFlag(flagId: string, verdict: FlagVerdict, signal?: AbortSignal): Promise<FlagDecisionReceipt>
+  readReviewOverview(continuation?: ReviewContinuation, signal?: AbortSignal): Promise<ReviewSnapshot>
+  readFindingDetail(findingId: string, signal?: AbortSignal): Promise<FindingDetail>
+  readFlagDetail(flagId: string, signal?: AbortSignal): Promise<FlagDetail>
   listRepositoryChanges(repositoryId: string, comparison: RepositoryComparison, signal?: AbortSignal, commit?: string): Promise<RepositoryChangeList>
   listRepositoryCommits(repositoryId: string, query?: string, signal?: AbortSignal): Promise<RepositoryCommit[]>
   readRepositoryPatch(repositoryId: string, file: ChangedFile, changes: RepositoryChangeList, signal?: AbortSignal): Promise<RepositoryPatch>
-  readReviewCatalog(signal?: AbortSignal): Promise<WorkspaceReviewRepository[]>
+  readReviewCatalog(signal?: AbortSignal): Promise<RepositoryReviewCatalog[]>
   readPullRequestDetail(repositoryId: string, identity: PullRequestIdentity, signal?: AbortSignal): Promise<RepositoryPullRequestDetail>
-  reviewPullRequest(repositoryId: string, identity: PullRequestIdentity, signal?: AbortSignal): Promise<WorkspaceReviewRepository["pullRequests"][number]>
-  readModel(signal?: AbortSignal): Promise<DomainModel>
-  saveBoundedContext(input: BoundedContextInput, id?: string): Promise<BoundedContext>
-  saveConcept(contextId: string, input: ConceptInput, id?: string): Promise<Concept>
-  createMember(contextId: string, sourceId: string, input: ConceptInput, role: string): Promise<{ concept: Concept; relationships: ConceptRelationship[] }>
-  saveRelationship(contextId: string, sourceId: string, input: ConceptRelationshipInput): Promise<ConceptRelationship>
-  removeRelationship(contextId: string, sourceId: string, role: string): Promise<void>
-  saveField(contextId: string, conceptId: string, input: ConceptFieldInput, id?: string): Promise<ConceptField>
-  removeField(contextId: string, conceptId: string, id: string): Promise<void>
+  reviewPullRequest(repositoryId: string, identity: PullRequestIdentity, signal?: AbortSignal): Promise<RepositoryReviewCatalog["pullRequests"][number]>
 }

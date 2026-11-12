@@ -6,7 +6,7 @@ import type {
 } from "../src/viewmodels/findings.ts"
 
 const owner = {
-  repositoryKey: "sample-commerce",
+  repositoryId: "sample-commerce",
   repositoryName: "commerce-api",
   branch: "feature/order-processing",
   commit: "4f8a2c1",
@@ -168,7 +168,7 @@ const descriptions = [
 const contentRevisions: ConcernContentRevisionViewModel[] = descriptions.map(
   (item) => ({
     id: `REV-${item.id}-1`,
-    repositoryKey: owner.repositoryKey,
+    repositoryId: owner.repositoryId,
     title: item.title,
     shortDescription: item.description,
     severity: { label: item.severity, tone: item.tone as SeverityTone },
@@ -202,16 +202,9 @@ const contentRevisions: ConcernContentRevisionViewModel[] = descriptions.map(
     reproductionReport:
       item.id === "001"
         ? {
-            preconditions:
-              "Use a test payment adapter and an order that has not been submitted.",
-            instructions: [
-              "Create an order with a valid payment method.",
-              "Submit two requests for the same order before the first request completes.",
-              "Inspect the payment adapter calls and the final order state.",
-            ],
-            expectedResult: "One submission produces one payment operation.",
-            actualResult: null,
+            plan: "Use a test payment adapter and submit two concurrent requests for the same order. Expect one payment operation.",
             runs: [],
+            verification: null,
           }
         : null,
     citations: [

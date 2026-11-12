@@ -1,10 +1,12 @@
-using Epic.Labs.Reviews.Contracts;
+using Epic.Workspace.Catalog.Data.Sql;
+using Epic.Database.Migrations;
+using Epic.Reviews.Contracts;
+using Epic.Reviews.Data.Sql;
+using Epic.Modules.Reviews;
 using System.Text;
 using System.Text.Json;
-using Epic.Labs.Reviews;
-using Epic.Labs.Reviews.Domain.PullRequests;
-using Epic.Infra.Sql;
-using Epic.Infra.Sql.Findings;
+using Epic.Reviews;
+using Epic.Reviews.Domain.PullRequests;
 using Microsoft.Extensions.DependencyInjection;
 using Xunit;
 
@@ -24,7 +26,9 @@ public sealed class WorkspacePersistenceTests
         var database = Path.Combine(directory.Path, "epic.db");
         await EpicDatabaseMigrator.ApplyAsync(database);
         var services = new ServiceCollection();
-        ReviewsModule.ConfigureServices(services, database);
+        services.AddReviewsPersistence(database);
+            services.AddWorkspaceCatalog(database);
+        services.AddSingleton<FindingService>();
         await using var provider = services.BuildServiceProvider();
 
         var workspaceId = Guid.NewGuid();
@@ -32,15 +36,9 @@ public sealed class WorkspacePersistenceTests
         var organizationId = Guid.NewGuid().ToString("D");
         await using (var context = EpicDbContextFactory.Create(database))
         {
-            context.Add(new WorkspaceRow(workspaceId.ToString("D"), organizationId, "workspace", "Workspace"));
-            context.Add(new WorkspaceRepositoryRow(repositoryId.ToString("D"), workspaceId.ToString("D"), organizationId, "Repo", "REPO", null));
-            context.Set<RepositoryRow>().Add(new()
-            {
-                RepositoryId = repositoryId.ToString("D"),
-                OrganizationId = organizationId,
-                Origin = "Local"
-            });
-            await context.SaveChangesAsync();
+            context.InsertWorkspace(workspaceId.ToString("D"), organizationId, "workspace", "Workspace");
+            context.InsertRepository(repositoryId.ToString("D"), organizationId, "Local");
+            context.InsertCheckout(repositoryId.ToString("D"), workspaceId.ToString("D"), organizationId, "Repo", "REPO", null);
         }
 
         const string rationale = "The handler writes a response header after enqueueing work.";
@@ -69,12 +67,14 @@ public sealed class WorkspacePersistenceTests
                 BlockMetadata: metadata, OptionalEvidence: new(ClaimAssessment: assessment, ReproductionReport: new("Send a request.", runs))),
             CancellationToken.None);
 
-        var review = provider.GetRequiredService<IWorkspaceReviewCatalog>();
-        var snapshot = await review.ReadAsync(workspaceId, CancellationToken.None);
-        var revision = Assert.Single(snapshot.Findings).CurrentRevision;
-        Assert.Equal(assessment, revision.ClaimAssessment);
-        Assert.Equal(assessmentMatchesSource ? rationale : null, revision.ClaimRationale);
-        Assert.Equal(closedBlock ? likelihoodText : null, revision.Likelihood);
-        Assert.Equal(runCount, revision.ReproductionRunCount);
+        var review = provider.GetRequiredService<IReviewQueryService>();
+        var snapshot = await review.ReadAsync(new(workspaceId), CancellationToken.None);
+        var summary = Assert.Single(snapshot.Findings.Items);
+        var detail = await review.FindFindingAsync(workspaceId, summary.Id, CancellationToken.None);
+        var revision = detail!.CurrentRevision;
+        Assert.Equal(assessment, revision.Evidence.ClaimAssessment);
+        Assert.Equal(assessmentMatchesSource ? rationale : null, revision.Presentation.ClaimRationale);
+        Assert.Equal(closedBlock ? likelihoodText : null, revision.Presentation.Likelihood);
+        Assert.Equal(runCount, revision.Evidence.Reproduction!.Runs?.Length);
     }
 }

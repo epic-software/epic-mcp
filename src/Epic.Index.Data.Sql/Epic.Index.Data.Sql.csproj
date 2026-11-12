@@ -1,0 +1,10 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <ItemGroup>
+    <ProjectReference Include="../Epic.Infra.Sqlite/Epic.Infra.Sqlite.csproj" />
+    <ProjectReference Include="../Epic.Workspace.Catalog.Data.Sql/Epic.Workspace.Catalog.Data.Sql.csproj" />
+    <ProjectReference Include="../Epic.Index/Epic.Index.csproj" />
+    <ProjectReference Include="../Epic.Index.Domain/Epic.Index.Domain.csproj" />
+    <ProjectReference Include="../Epic.Workspace.Contracts/Epic.Workspace.Contracts.csproj" />
+    <PackageReference Include="Microsoft.EntityFrameworkCore.Sqlite" />
+  </ItemGroup>
+</Project>

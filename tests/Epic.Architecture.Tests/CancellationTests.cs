@@ -13,7 +13,7 @@ public sealed class CancellationTests
     public async Task SendCancellation_ActiveRequest_CancelsWorkAndLeavesHostReady()
     {
         var path = Path.Combine(ServerProcess.Repository, "artifacts", "tests", Guid.NewGuid() + ".txt");
-        await using var server = await ServerProcess.StartAsync("reviews", Path.Combine(ServerProcess.FixtureRoot, "modules"),
+        await using var server = await ServerProcess.StartAsync("reviews,workspace-catalog", Path.Combine(ServerProcess.FixtureRoot, "modules"),
             new() { ["EPIC_FIXTURE_CANCELLATION_FILE"] = path });
         var request = WaitingRequest();
         var pending = server.Client.SendRequestAsync(request);
@@ -31,7 +31,7 @@ public sealed class CancellationTests
     public async Task StopAsync_ActiveRequest_CancelsWorkBeforeExit()
     {
         var path = Path.Combine(ServerProcess.Repository, "artifacts", "tests", Guid.NewGuid() + ".txt");
-        await using var server = await ServerProcess.StartAsync("reviews", Path.Combine(ServerProcess.FixtureRoot, "modules"),
+        await using var server = await ServerProcess.StartAsync("reviews,workspace-catalog", Path.Combine(ServerProcess.FixtureRoot, "modules"),
             new() { ["EPIC_FIXTURE_CANCELLATION_FILE"] = path });
         var pending = server.Client.SendRequestAsync(WaitingRequest());
         Assert.Equal(new[] { "started" }, await FileEvidence.WaitForLinesAsync(path, 1));
@@ -48,12 +48,12 @@ public sealed class CancellationTests
     public async Task StopAsync_SelectedServices_DisposesEachServiceOnce()
     {
         var path = Path.Combine(ServerProcess.Repository, "artifacts", "tests", Guid.NewGuid() + ".txt");
-        await using var server = await ServerProcess.StartAsync("prompt-assistance,reviews", Path.Combine(ServerProcess.FixtureRoot, "modules"),
+        await using var server = await ServerProcess.StartAsync("index,reviews,workspace-catalog", Path.Combine(ServerProcess.FixtureRoot, "modules"),
             new() { ["EPIC_FIXTURE_DISPOSAL_FILE"] = path });
 
         await server.StopAsync();
 
-        Assert.Equal(new[] { "prompt-assistance", "reviews" }, (await FileEvidence.WaitForLinesAsync(path, 2)).Order(StringComparer.Ordinal));
+        Assert.Equal(new[] { "index", "reviews" }, (await FileEvidence.WaitForLinesAsync(path, 2)).Order(StringComparer.Ordinal));
         Assert.Equal(0, server.ExitCode);
     }
 

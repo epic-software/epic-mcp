@@ -1,6 +1,6 @@
 import assert from "node:assert/strict"
 import { test } from "node:test"
-import { describeConceptStructure } from "../src/domain/concept-structure.ts"
+import { describeConceptStructure } from "../src/modules/domain-driven-design/domain/concept-structure.ts"
 import { modelFixture } from "./model-fixture.ts"
 
 const findingId = "CON-FINDING"

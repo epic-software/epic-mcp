@@ -42,7 +42,7 @@ function New-EpicDatabase {
     & $dotnet tool restore
     if ($LASTEXITCODE -ne 0) { throw "Tool restore failed with exit code $LASTEXITCODE." }
     [void][IO.Directory]::CreateDirectory([IO.Path]::GetDirectoryName($database))
-    $arguments = @('ef', 'database', 'update', '--project', 'src/Epic.Infra.Sql', '--', $database)
+    $arguments = @('ef', 'database', 'update', '--project', 'src/Epic.Database.Migrations', '--', $database)
     & $dotnet @arguments
     if ($LASTEXITCODE -ne 0) { throw "Database preparation failed with exit code $LASTEXITCODE." }
 }
@@ -124,7 +124,7 @@ if ($StartMcp) {
             throw 'Published host missing. Run option 3 to register Epic again.'
         }
         $env:MCP_MODULE_ROOT = Join-Path (Split-Path -Parent $McpHost) 'modules'
-        $env:MCP_MODULES = 'index,prompt-assistance,reviews,workspace'
+        $env:MCP_MODULES = 'reviews,index,workspace-catalog,domain-driven-design'
         $env:EPIC_DATABASE = Get-EpicDatabasePath
         if (Test-Path -LiteralPath $tokenFile -PathType Leaf) {
             $encrypted = [IO.File]::ReadAllText($tokenFile).Trim()

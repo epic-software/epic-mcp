@@ -12,20 +12,20 @@ export const emptyReviewFilters: ReviewFilters = {
   query: "",
   pullRequestNumber: "",
   severity: "",
-  repositoryKey: "",
+  repositoryId: "",
   publication: "",
 }
 
 export function reviewRepositoryName(rows: readonly ReviewRowViewModel[], filters: ReviewFilters): string {
-  if (filters.repositoryKey) {
-    return rows.find(row => row.owner.repositoryKey === filters.repositoryKey)?.owner.repositoryName
+  if (filters.repositoryId) {
+    return rows.find(row => row.owner.repositoryId === filters.repositoryId)?.owner.repositoryName
       ?? "All repositories"
   }
 
   const visible = filterReviewRows(rows, filters)
   const owners = visible.length ? visible : rows
   const owner = owners[0]?.owner
-  return owner && owners.every(row => row.owner.repositoryKey === owner.repositoryKey)
+  return owner && owners.every(row => row.owner.repositoryId === owner.repositoryId)
     ? owner.repositoryName : "All repositories"
 }
 
@@ -70,10 +70,10 @@ export function parseReviewRoute(
 function revision(
   model: ReviewWorkspaceViewModel,
   id: string,
-  repositoryKey: string,
+  repositoryId: string,
 ): ConcernContentRevisionViewModel {
   const content = model.contentRevisions.find(
-    (item) => item.id === id && item.repositoryKey === repositoryKey,
+    (item) => item.id === id && item.repositoryId === repositoryId,
   )
   if (!content)
     throw new Error(`Content revision ${id} is unavailable in this repository.`)
@@ -86,17 +86,18 @@ export function findingDetail(
 ): FindingDetailViewModel | null {
   const finding = model.findings.find((item) => item.id === id)
   if (!finding) return null
+  if (model.contentRevisions.some(content => content.repositoryId === finding.owner.repositoryId && [finding.currentContentRevisionId, finding.initialContentRevisionId].includes(content.id) && content.evidenceLoaded === false)) return null
   return {
     finding,
     content: revision(
       model,
       finding.currentContentRevisionId,
-      finding.owner.repositoryKey,
+      finding.owner.repositoryId,
     ),
     initialContent: revision(
       model,
       finding.initialContentRevisionId,
-      finding.owner.repositoryKey,
+      finding.owner.repositoryId,
     ),
     remark: model.remarks.find((item) => item.findingId === id) ?? null,
   }
@@ -116,9 +117,11 @@ export function reviewRows(
         content: revision(
           model,
           flag.contentRevisionId,
-          flag.owner.repositoryKey,
+          flag.owner.repositoryId,
         ),
         date: flag.raisedAt,
+        raisedBy: flag.raisedBy,
+        decision: flag.decision,
         originLabel: flag.state,
         remark: null,
       }))
@@ -138,7 +141,7 @@ export function reviewRows(
       content: revision(
         model,
         finding.currentContentRevisionId,
-        finding.owner.repositoryKey,
+        finding.owner.repositoryId,
       ),
       date: finding.createdAt,
       originLabel:
@@ -161,8 +164,8 @@ export function filterReviewRows(
     if (filters.severity && row.content.severity.label !== filters.severity)
       return false
     if (
-      filters.repositoryKey &&
-      row.owner.repositoryKey !== filters.repositoryKey
+      filters.repositoryId &&
+      row.owner.repositoryId !== filters.repositoryId
     )
       return false
     if (
@@ -210,7 +213,7 @@ export function groupReviewRows(
       grouping === "severity"
         ? row.content.severity.label
         : grouping === "repository"
-          ? row.owner.repositoryKey
+          ? row.owner.repositoryId
           : "all"
     if (!groups.has(key))
       groups.set(key, {

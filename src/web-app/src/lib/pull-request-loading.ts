@@ -1,9 +1,9 @@
-import type { PullRequestIdentity, WorkspaceGateway, WorkspaceReviewRepository } from "./workspace-gateway.ts"
+import type { PullRequestIdentity, WorkspaceGateway, RepositoryReviewCatalog } from "./workspace-gateway.ts"
 
 export interface PullRequestSelection {
   repositoryId: string
   repositoryName: string
-  summary: WorkspaceReviewRepository["pullRequests"][number]
+  summary: RepositoryReviewCatalog["pullRequests"][number]
 }
 
 export async function loadPullRequestDetail(gateway: Pick<WorkspaceGateway, "reviewPullRequest" | "readPullRequestDetail">,

@@ -1,3 +1,4 @@
+using Epic.Database.Migrations;
 using System.Collections.Concurrent;
 using System.Diagnostics;
 using System.Net;
@@ -76,7 +77,7 @@ internal sealed class ServerProcess : IAsyncDisposable
         }
     }
 
-    internal static Task PrepareDatabaseAsync(string path) => Epic.Infra.Sql.EpicDatabaseMigrator.ApplyAsync(path).AsTask();
+    internal static Task PrepareDatabaseAsync(string path) => Epic.Database.Migrations.EpicDatabaseMigrator.ApplyAsync(path).AsTask();
 
     public async Task<JsonElement> ProbeAsync() => (await Http.GetFromJsonAsync<JsonElement>("/_test/probe"));
     public async Task<HttpResponseMessage> ActionAsync(string action, object input) =>
@@ -138,6 +139,12 @@ internal sealed class ServerProcess : IAsyncDisposable
         start.ArgumentList.Add(Path.Combine(PublishRoot, "Epic.Mcp.Host.dll"));
         start.Environment["MCP_MODULES"] = selection; start.Environment["MCP_MODULE_ROOT"] = root;
         start.Environment.Remove("MCP_UI_URL"); start.Environment.Remove("EPIC_FIXTURE");
+        if (extra?.ContainsKey("EPIC_DATABASE") != true)
+        {
+            var database = Path.Combine(Repository, "artifacts", "tests", Guid.NewGuid() + ".db");
+            await PrepareDatabaseAsync(database);
+            start.Environment["EPIC_DATABASE"] = database;
+        }
         if (extra is not null) foreach (var (key, value) in extra) start.Environment[key] = value;
         using var process = Process.Start(start)!;
         var error = process.StandardError.ReadToEndAsync();

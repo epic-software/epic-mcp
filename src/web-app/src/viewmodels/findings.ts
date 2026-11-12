@@ -1,10 +1,11 @@
+import type { ReproductionEvidence, FlagDecisionReceipt } from "../lib/review-contracts.ts"
 // Presentation contracts describe evidence without establishing domain policy.
 export type ReviewCollection = "flags" | "findings" | "archive"
 export type SeverityTone = "critical" | "high" | "medium" | "low" | "neutral"
 export type PublicationStatus = "Not posted" | "Posted" | "Needs linking"
 
 export interface ReviewOwnerViewModel {
-  repositoryKey: string
+  repositoryId: string
   repositoryName: string
   branch: string | null
   commit: string | null
@@ -16,7 +17,9 @@ export interface CodeExcerptViewModel {
   id: string | null
   path: string
   language: string
-  firstLine: number
+  firstLine: number | null
+  repositoryKey?: string
+  commit?: string
   sourceLines?: string | null
   highlightedLineLabel?: string
   lines: readonly string[]
@@ -25,11 +28,13 @@ export interface CodeExcerptViewModel {
 
 export interface ConcernContentRevisionViewModel {
   id: string
-  repositoryKey: string
+  repositoryId: string
   title: string
   shortDescription: string
   severity: { label: string; tone: SeverityTone }
   reporter: { name: string; role: string } | null
+  evidenceLoaded?: boolean
+  claimAssessment?: string | null
   claimRationale: string | null
   likelihood: string | null
   codeExcerpts: readonly CodeExcerptViewModel[] | null
@@ -40,32 +45,14 @@ export interface ConcernContentRevisionViewModel {
         codeExcerptId: string | null
       }[]
     | null
-  reproductionPlan?: string | null
-  reproductionRunCount?: number | null
-  reproductionReport: {
-    preconditions: string
-    instructions: readonly string[]
-    expectedResult: string
-    actualResult: string | null
-    runs:
-      | readonly {
-          outcome:
-            | "reproduced"
-            | "not_reproduced"
-            | "inconclusive"
-            | "blocked"
-            | "not_run"
-          suppliedBy: string
-          output: string
-        }[]
-      | null
-  } | null
+  reproductionReport: ReproductionEvidence | null
   citations:
     | readonly {
         title: string
         description: string
         reference: string
         url: string | null
+        captures?: readonly { passage: string; suppliedBy: string | null }[] | null
       }[]
     | null
 }
@@ -89,6 +76,8 @@ export interface FindingViewModel {
 }
 
 export interface FlagViewModel {
+  raisedBy?: FlagAttribution
+  decision?: FlagDecisionReceipt | null
   id: string
   displayId?: string
   owner: ReviewOwnerViewModel
@@ -124,6 +113,7 @@ export interface FindingDetailViewModel {
 }
 
 export interface ReviewRowViewModel {
+  decision?: FlagDecisionReceipt | null
   id: string
   displayId?: string
   kind: "Finding" | "Flag"
@@ -139,7 +129,7 @@ export interface ReviewFilters {
   query: string
   pullRequestNumber: string
   severity: string
-  repositoryKey: string
+  repositoryId: string
   publication: string
 }
 

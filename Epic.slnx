@@ -1,28 +1,46 @@
 <Solution>
-  <Folder Name="/src/infra/">
-    <Project Path="src/Epic.Ado.Connector/Epic.Ado.Connector.csproj" />
-    <Project Path="src/Epic.Infra.Git/Epic.Infra.Git.csproj" />
-    <Project Path="src/Epic.Infra.Sql/Epic.Infra.Sql.csproj" />
-    <Project Path="src/Epic.Configuration/Epic.Configuration.csproj" />
+  <Folder Name="/src/connectors/">
+    <Project Path="src/Epic.Connectors.Ado/Epic.Connectors.Ado.csproj" />
+    <Project Path="src/Epic.Connectors.GitHub/Epic.Connectors.GitHub.csproj" />
   </Folder>
-  <Folder Name="/src/domain/">
-    <Project Path="src/Epic.Labs.Workspace.Domain/Epic.Labs.Workspace.Domain.csproj" />
-    <Project Path="src/Epic.Labs.Workspace.Contracts/Epic.Labs.Workspace.Contracts.csproj" />
-    <Project Path="src/Epic.Labs.Reviews.Domain/Epic.Labs.Reviews.Domain.csproj" />
-    <Project Path="src/Epic.Labs.Reviews.Contracts/Epic.Labs.Reviews.Contracts.csproj" />
-    <Project Path="src/Epic.Providers.Contracts/Epic.Providers.Contracts.csproj" />
-    <Project Path="src/Epic.Labs.Reviews/Epic.Labs.Reviews.csproj" />
-    <Project Path="src/Epic.Labs.Workspace/Epic.Labs.Workspace.csproj" />
-    <Project Path="src/Epic.Labs.Index/Epic.Labs.Index.csproj" />
-    <Project Path="src/Epic.Labs.Index.Domain/Epic.Labs.Index.Domain.csproj" />
-    <Project Path="src/Epic.Labs.Index.Contracts/Epic.Labs.Index.Contracts.csproj" />
-    <Project Path="src/Epic.PromptAssistance/Epic.PromptAssistance.csproj" />
+  <Folder Name="/src/infra/">
+    <Project Path="src/Epic.Configuration/Epic.Configuration.csproj" />
+    <Project Path="src/Epic.Infra.Git/Epic.Infra.Git.csproj" />
+    <Project Path="src/Epic.Infra.Sqlite/Epic.Infra.Sqlite.csproj" />
+    <Project Path="src/Epic.Database.Migrations/Epic.Database.Migrations.csproj" />
+  </Folder>
+  <Folder Name="/src/modules/ddd/">
+    <Project Path="src/Epic.DomainDrivenDesign.Domain/Epic.DomainDrivenDesign.Domain.csproj" />
+    <Project Path="src/Epic.DomainDrivenDesign.Data.Sql/Epic.DomainDrivenDesign.Data.Sql.csproj" />
+    <Project Path="src/Epic.Modules.DomainDrivenDesign/Epic.Modules.DomainDrivenDesign.csproj" />
+  </Folder>
+  <Folder Name="/src/modules/workspace-catalog/">
+    <Project Path="src/Epic.Workspace.Contracts/Epic.Workspace.Contracts.csproj" />
+    <Project Path="src/Epic.Workspace.Catalog.Data.Sql/Epic.Workspace.Catalog.Data.Sql.csproj" />
+    <Project Path="src/Epic.Modules.WorkspaceCatalog/Epic.Modules.WorkspaceCatalog.csproj" />
+  </Folder>
+  <Folder Name="/src/modules/index/">
+    <Project Path="src/Epic.Index/Epic.Index.csproj" />
+    <Project Path="src/Epic.Index.Domain/Epic.Index.Domain.csproj" />
+    <Project Path="src/Epic.Index.Data.Sql/Epic.Index.Data.Sql.csproj" />
+    <Project Path="src/Epic.Modules.Index/Epic.Modules.Index.csproj" />
+  </Folder>
+  <Folder Name="/src/modules/reviews/">
+    <Project Path="src/Epic.Reviews/Epic.Reviews.csproj" />
+    <Project Path="src/Epic.Reviews.Contracts/Epic.Reviews.Contracts.csproj" />
+    <Project Path="src/Epic.Reviews.Domain/Epic.Reviews.Domain.csproj" />
+    <Project Path="src/Epic.Reviews.Data.Sql/Epic.Reviews.Data.Sql.csproj" />
+    <Project Path="src/Epic.Modules.Reviews/Epic.Modules.Reviews.csproj" />
+  </Folder>
+  <Folder Name="/src/modules/workspace/">
+    <Project Path="src/Epic.Workspace/Epic.Workspace.csproj" />
+    <Project Path="src/Epic.Workspace.Domain/Epic.Workspace.Domain.csproj" />
+    <Project Path="src/Epic.Workspace.Data.Sql/Epic.Workspace.Data.Sql.csproj" />
+    <Project Path="src/Epic.Modules.Workspace/Epic.Modules.Workspace.csproj" />
   </Folder>
   <Folder Name="/src/mcp/">
     <Project Path="src/Epic.Mcp/Epic.Mcp.csproj" />
     <Project Path="src/Epic.Mcp.Host/Epic.Mcp.Host.csproj" />
-    <Project Path="src/Epic.Workspace.Package/Epic.Workspace.Package.csproj" />
-    <Project Path="src/Epic.Reviews.Package/Epic.Reviews.Package.csproj" />
   </Folder>
   <Folder Name="/tests/"><Project Path="tests/Epic.Domain.Tests/Epic.Domain.Tests.csproj" /><Project Path="tests/Epic.ContractTests/Epic.ContractTests.csproj" /><Project Path="tests/Epic.UnitTests/Epic.UnitTests.csproj" /><Project Path="tests/Epic.Architecture.Tests/Epic.Architecture.Tests.csproj" /></Folder>
 </Solution>

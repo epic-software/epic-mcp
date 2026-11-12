@@ -7,20 +7,24 @@ namespace Epic.UnitTests;
 public sealed class SelectionTests
 {
     /// <summary>
-    /// Pins core-only selection without touching a filesystem or transport.
+    /// Keeps workspace setup available before any optional feature is selected.
     /// </summary>
     [Theory, Trait("Requirement", "selection")]
     [InlineData(null)] [InlineData("")] [InlineData(" \t ")]
-    public void Parse_BlankValue_ReturnsNoModules(string? value)
+    public void Parse_BlankValue_ReturnsWorkspace(string? value)
     {
         var result = ModuleSelection.Parse(value);
 
-        Assert.Empty(result);
+        Assert.Equal(new[] { "workspace" }, result);
     }
 
     [Theory, Trait("Requirement", "selection")]
-    [InlineData("prompt-assistance, reviews", new[] { "prompt-assistance", "reviews" })]
-    [InlineData(" prompt-assistance ", new[] { "prompt-assistance" })]
+    [InlineData("index, reviews", new[] { "index", "reviews", "workspace" })]
+    [InlineData(" index ", new[] { "index", "workspace" })]
+    [InlineData("reviews", new[] { "reviews", "workspace" })]
+    [InlineData("index", new[] { "index", "workspace" })]
+    [InlineData("workspace", new[] { "workspace" })]
+    [InlineData("workspace,reviews", new[] { "reviews", "workspace" })]
     public void Parse_ValidIdentifiers_ReturnsTrimmedOrdinalOrder(string value, string[] expected)
     {
         var result = ModuleSelection.Parse(value);
@@ -30,7 +34,8 @@ public sealed class SelectionTests
 
     [Theory, Trait("Requirement", "selection")]
     [InlineData("reviews,reviews", "MOD002", "reviews")]
-    [InlineData("reviews,,prompt-assistance", "MOD003", "Malformed")]
+    [InlineData("workspace,workspace", "MOD002", "workspace")]
+    [InlineData("reviews,,index", "MOD003", "Malformed")]
     [InlineData("reviews,", "MOD003", "Malformed")]
     [InlineData("Reviews", "MOD003", "Malformed")]
     [InlineData("../reviews", "MOD003", "Malformed")]

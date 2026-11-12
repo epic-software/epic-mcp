@@ -1,0 +1,11 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <PropertyGroup>
+    <Description>Workspace knowledge indexes, Markdown uploads, and dossiers.</Description>
+    <NoWarn>$(NoWarn);MCPEXP003</NoWarn>
+  </PropertyGroup>
+  <ItemGroup>
+    <ProjectReference Include="../Epic.Workspace.Contracts/Epic.Workspace.Contracts.csproj" />
+    <ProjectReference Include="../Epic.Index.Domain/Epic.Index.Domain.csproj" />
+    <ProjectReference Include="../Epic.Mcp/Epic.Mcp.csproj" />
+  </ItemGroup>
+</Project>

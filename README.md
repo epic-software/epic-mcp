@@ -1,6 +1,6 @@
 # Epic MCP
 
-Epic MCP is a modular .NET server for reviews, prompt assistance, workspaces, and knowledge indexes. Its Workspace and Index views use TypeScript.
+Epic MCP is a modular .NET server for workspaces, reviews and knowledge indexes. Its Workspace and Index views use TypeScript.
 
 ## Install
 
@@ -21,11 +21,11 @@ The scripts can be inspected at [install.sh](scripts/install.sh) and [install.ps
 The installer verifies the downloaded archive against the release checksum and installs into `~/.local/share/epic-mcp/current` (or `$XDG_DATA_HOME/epic-mcp/current`) on Linux and `%LOCALAPPDATA%\EpicMcp\current` on Windows. It prints the command to register the server with Codex. For example, on Linux:
 
 ```sh
-codex mcp add epic --env MCP_MODULES=prompt-assistance -- "$HOME/.local/share/epic-mcp/current/Epic.Mcp.Host"
+codex mcp add epic --env MCP_MODULES=reviews,index,workspace-catalog,domain-driven-design -- "$HOME/.local/share/epic-mcp/current/Epic.Mcp.Host"
 codex mcp list
 ```
 
-Use the path printed by the installer if `XDG_DATA_HOME` is set, or on Windows. Other MCP clients can use the same executable as a stdio server with the `MCP_MODULES` environment variable. See [module selection](ONBOARDING.md#module-selection) for available modules and dependencies. The installer leaves client configuration to you.
+Use the path printed by the installer if `XDG_DATA_HOME` is set, or on Windows. Every host startup loads Workspace and requires a prepared database. Follow [database setup](ONBOARDING.md#database-setup) before starting it. Other MCP clients can use the same executable as a stdio server with the `MCP_MODULES` environment variable. See [module selection](ONBOARDING.md#module-selection) for available modules and dependencies. The installer leaves client configuration to you.
 
 Run the install command again to update the same registered path. Stop clients using the server first, especially on Windows where running files may be locked. To uninstall, remove the `epic` registration from each client (for Codex, `codex mcp remove epic`) and delete the installation directory. See [database setup](ONBOARDING.md#database-setup) for the separately stored module data.
 
@@ -36,6 +36,12 @@ The release workflow calls the shared verification workflow to run .NET tests an
 For Azure DevOps access, set `EPIC_ADO_PAT` to your Azure DevOps personal access token and make it available to the process that launches your MCP client and Epic MCP. See [Azure DevOps personal access token setup](ONBOARDING.md#azure-devops-personal-access-token) for token creation, permission scopes, and PowerShell/Bash environment variable commands.
 
 Workspace uses the token to fetch Azure DevOps work items. Reviews uses it to browse pull requests and read review evidence. Keep it private and replace it when it expires or is regenerated. Local builds and tests run without a live token.
+
+For GitHub pull requests, set `EPIC_GITHUB_TOKEN` on the Epic host. Reviews selects the connector from each checkout's origin. See [GitHub connector setup and behavior](ONBOARDING.md#github-connector) for permissions, supported features and provider differences.
+
+The [preserved GitHub connector proposal](docs/design/github-connector.md) records the broader design before the Reviews ownership correction.
+
+The [active connector design](docs/design/github-connector.initial-scope.md) specifies Reviews-owned ports and connector behavior. See [Reviews requirements](docs/requirements/reviews-connectors.md) for module ownership, repository discovery and verification coverage.
 
 ## Windows release signing setup
 
@@ -62,13 +68,15 @@ dotnet test Epic.slnx
 npm --prefix src/web-app ci
 npm --prefix src/web-app test
 npm --prefix src/web-app run build
-npm --prefix src/index-web ci
-npm --prefix src/index-web test
-npm --prefix src/index-web run build
+npm --prefix src/index-app ci
+npm --prefix src/index-app test
+npm --prefix src/index-app run build
 ```
 
 - The .NET tests prepare their own packages, including when selected in the IDE. See the [test execution contract](ONBOARDING.md#test-execution-contract) for prerequisites, suite coverage, and reports.
 - `./scripts/Test-Epic.ps1` is an optional shortcut for the .NET and both frontend test commands. It stops on the first failure.
+
+See [data ownership, the SQL review and the .NET 11 assessment](DATA.md) for adapter boundaries, settings discovery, query decisions and remaining API-port work.
 
 To publish the MCP host and modules separately:
 
@@ -76,7 +84,7 @@ To publish the MCP host and modules separately:
 ./scripts/Publish-Epic.ps1
 ```
 
-This writes to `artifacts/epic`. Set `MCP_MODULES` to select modules for the stdio host. Prepare the database before enabling Reviews, Workspace, or Index. See [module selection and database setup](ONBOARDING.md#module-selection).
+This writes to `artifacts/epic`. Set `MCP_MODULES` to select modules for the stdio host. Workspace always loads, so prepare the database before starting the host. See [module selection and database setup](ONBOARDING.md#module-selection).
 
 Run either [browser launcher](ONBOARDING.md#typescript-apps) against the published host to open Workspace or Index locally.
 

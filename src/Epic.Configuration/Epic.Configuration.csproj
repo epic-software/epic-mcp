@@ -1,5 +1,5 @@
 <Project Sdk="Microsoft.NET.Sdk">
   <PropertyGroup>
-    <Description>Validated installation configuration shared by independently composed modules.</Description>
+    <Description>Owner-defined configuration specifications, JSON storage contracts and selected-owner discovery.</Description>
   </PropertyGroup>
 </Project>

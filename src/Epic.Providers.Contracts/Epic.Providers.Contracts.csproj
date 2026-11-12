@@ -1,5 +1,0 @@
-<Project Sdk="Microsoft.NET.Sdk">
-  <PropertyGroup>
-    <Description>Provider query services and exchanged data without domain, adapter or transport dependencies.</Description>
-  </PropertyGroup>
-</Project>

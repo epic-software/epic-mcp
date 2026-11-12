@@ -1,8 +1,0 @@
-{
-  "id": "workspace",
-  "contractApi": 3,
-  "entryAssembly": "Epic.Workspace.Package.dll",
-  "entryType": "Epic.Workspace.Package.WorkspacePackage",
-  "requires": [],
-  "optionalIntegrations": []
-}

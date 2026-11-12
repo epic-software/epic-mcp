@@ -1,9 +1,13 @@
 <Project Sdk="Microsoft.NET.Sdk">
   <PropertyGroup><IsTestProject>true</IsTestProject><IsPackable>false</IsPackable></PropertyGroup>
   <ItemGroup>
-    <ProjectReference Include="../../src/Epic.Labs.Index.Contracts/Epic.Labs.Index.Contracts.csproj" />
-    <ProjectReference Include="../../src/Epic.Providers.Contracts/Epic.Providers.Contracts.csproj" />
-    <ProjectReference Include="../../src/Epic.Infra.Sql/Epic.Infra.Sql.csproj" />
+    <ProjectReference Include="../../src/Epic.Modules.DomainDrivenDesign/Epic.Modules.DomainDrivenDesign.csproj" />
+    <ProjectReference Include="../../src/Epic.Modules.WorkspaceCatalog/Epic.Modules.WorkspaceCatalog.csproj" />
+    <ProjectReference Include="../../src/Epic.DomainDrivenDesign.Domain/Epic.DomainDrivenDesign.Domain.csproj" />
+    <ProjectReference Include="../../src/Epic.Modules.Workspace/Epic.Modules.Workspace.csproj" />
+    <ProjectReference Include="../../src/Epic.Modules.Index/Epic.Modules.Index.csproj" />
+    <ProjectReference Include="../../src/Epic.Reviews.Contracts/Epic.Reviews.Contracts.csproj" />
+    <ProjectReference Include="../../src/Epic.Database.Migrations/Epic.Database.Migrations.csproj" />
     <ProjectReference Include="../../src/Epic.Mcp.Host/Epic.Mcp.Host.csproj" />
     <PackageReference Include="Microsoft.EntityFrameworkCore.Sqlite" />
     <PackageReference Include="SQLitePCLRaw.bundle_e_sqlite3" />

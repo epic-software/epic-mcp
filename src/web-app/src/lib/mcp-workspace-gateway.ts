@@ -1,11 +1,13 @@
+import { createDomainDrivenDesignGateway } from "../modules/domain-driven-design/gateway.ts"
 import { mergeReviewMembership, type PullRequestReviewReference } from "./review-membership.ts"
 import type { App } from "@modelcontextprotocol/ext-apps"
-import type { PersistedFinding, PersistedFlag, WorkspaceGateway, WorkspaceIdentity, WorkspaceReviewRepository } from "./workspace-gateway.ts"
+import type { SettingsPageDefinition, WorkspaceGateway, WorkspaceIdentity, RepositoryReviewCatalog } from "./workspace-gateway.ts"
 
 export type WorkspaceEntry = ({ mode: "workspace" } | { mode: "setup"; firstWorkspace: boolean; draftId: string }) & {
   workspace?: WorkspaceIdentity
   workspaces: WorkspaceIdentity[]
   reviewsAvailable: boolean
+  domainDrivenDesignAvailable: boolean
 }
 
 export interface RepositoryFolderListing {
@@ -25,7 +27,7 @@ export interface WorkspaceSetupGateway {
   launchWorkspace: (draftId: string, name: string, repositories: WorkspaceRepositoryDraft[]) => Promise<WorkspaceIdentity>
 }
 
-export function createMcpWorkspaceGateway(app: Pick<App, "callServerTool" | "openLink">, workspaceId?: string, reviewsAvailable = false): WorkspaceGateway & WorkspaceSetupGateway {
+export function createMcpWorkspaceGateway(app: Pick<App, "callServerTool" | "openLink">, workspaceId?: string, reviewsAvailable = false, domainDrivenDesignAvailable = false): WorkspaceGateway & WorkspaceSetupGateway {
   async function call<T>(operation: string, args: Record<string, unknown>, signal?: AbortSignal): Promise<T> {
     const result = await app.callServerTool({ name: operation, arguments: args }, { signal })
     if (result.isError) {
@@ -42,18 +44,21 @@ export function createMcpWorkspaceGateway(app: Pick<App, "callServerTool" | "ope
   }
 
   return {
+    ...createDomainDrivenDesignGateway(call, domainDrivenDesignAvailable),
     async openExternalLink(url) {
       const result = await app.openLink({ url })
       if (result.isError) throw new Error("The host could not open this link.")
     },
     browseFolders: (path, signal) => call("workspace_browse_folders", path === undefined ? {} : { path }, signal),
     launchWorkspace: (draftId, name, repositories) => call("workspace_launch", { draftId, name, repositories }),
-    async decideFlag(id, accept) { await scoped("workspace_flag_decide", { id, accept }) },
-    readFindings: (signal) => scoped<{ findings: PersistedFinding[]; flags: PersistedFlag[] }>("workspace_findings_list", {}, signal),
+    decideFlag: (flagId, verdict, signal) => scoped("workspace_flag_decide", { flagId, verdict }, signal),
+    readReviewOverview: (continuation = {}, signal) => scoped("workspace_findings_list", { ...continuation }, signal),
+    readFindingDetail: (findingId, signal) => scoped("reviews_finding_detail", { findingId }, signal),
+    readFlagDetail: (flagId, signal) => scoped("reviews_flag_detail", { flagId }, signal),
     readReviewCatalog: async (signal) => {
       if (!reviewsAvailable) throw new Error("Enable the Reviews module to browse pull requests.")
       const [catalog, membership] = await Promise.all([
-        scoped<{ repositories: WorkspaceReviewRepository[] }>("reviews_catalog", {}, signal),
+        scoped<{ repositories: RepositoryReviewCatalog[] }>("reviews_catalog", {}, signal),
         scoped<{ reviews: PullRequestReviewReference[] }>("reviews_list", {}, signal).then(
           result => ({ reviews: result.reviews, reviewError: undefined }),
           error => {
@@ -71,15 +76,8 @@ export function createMcpWorkspaceGateway(app: Pick<App, "callServerTool" | "ope
       scoped("repository_changes_patch", { repositoryId, layer, path, headCommit, baseCommit, comparison, commit }, signal),
     reviewPullRequest: (repositoryId, identity, signal) => scoped("reviews_pull_request_review", { repositoryId, identity }, signal),
     readPullRequestDetail: (repositoryId, identity, signal) => scoped("reviews_pull_request_detail", { repositoryId, identity }, signal),
-    readModel: (signal) => call("workspace_model_get", {}, signal),
-    readSettings: (signal) => call("workspace_settings_get", {}, signal),
-    saveSettings: (input) => call("workspace_settings_save", { ...input }),
-    saveBoundedContext: (input, id) => id === undefined ? call("workspace_context_create", { input }) : call("workspace_context_update", { id, input }),
-    saveConcept: (contextId, input, id) => id === undefined ? call("workspace_concept_create", { contextId, input }) : call("workspace_concept_update", { contextId, id, input }),
-    createMember: (contextId, sourceId, input, role) => call("workspace_member_create", { contextId, sourceId, input, role }),
-    saveRelationship: (contextId, sourceId, input) => call("workspace_relationship_save", { contextId, sourceId, input }),
-    async removeRelationship(contextId, sourceId, role) { await call("workspace_relationship_delete", { contextId, sourceId, role }) },
-    saveField: (contextId, conceptId, input, id) => id === undefined ? call("workspace_field_create", { contextId, conceptId, input }) : call("workspace_field_update", { contextId, conceptId, id, input }),
-    async removeField(contextId, conceptId, id) { await call("workspace_field_delete", { contextId, conceptId, id }) },
+    listSettingsPages: async (signal) => (await call<{ pages: SettingsPageDefinition[] }>("settings_pages_list", {}, signal)).pages,
+    getSettingsPage: (pageId, signal) => call("settings_page_get", { pageId }, signal),
+    saveSettingsPage: (pageId, values, signal) => call("settings_page_save", { pageId, values }, signal),
   }
 }

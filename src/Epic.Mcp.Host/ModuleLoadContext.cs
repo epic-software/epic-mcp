@@ -1,4 +1,3 @@
-using Epic.Providers.Contracts.Repositories;
 using System.Reflection;
 using System.Runtime.Loader;
 using Epic.Mcp;
@@ -22,10 +21,9 @@ public sealed class ModuleLoadContext : AssemblyLoadContext
     private static readonly IReadOnlyDictionary<string, Assembly> Shared = new[]
     {
         typeof(IMcpModule).Assembly,
-        typeof(Epic.Labs.Workspace.Contracts.IWorkspaceCatalog).Assembly,
-        typeof(Epic.Labs.Reviews.Contracts.IWorkspaceReviewCatalog).Assembly,
-        typeof(Epic.Labs.Index.Contracts.Dossiers.WorkItemDossierSchema).Assembly,
-        typeof(Epic.Providers.Contracts.Repositories.ProviderRepositoryDto).Assembly,
+        typeof(Epic.Configuration.IConfigurationOwner).Assembly,
+        typeof(Epic.Workspace.Contracts.IWorkspaceCatalogQueryService).Assembly,
+        typeof(Epic.Reviews.Contracts.IReviewQueryService).Assembly,
         typeof(IMcpServerBuilder).Assembly,
         typeof(McpServer).Assembly,
         typeof(McpAppUiAttribute).Assembly,

@@ -1,5 +1,6 @@
-using Epic.Labs.Workspace.Domain;
-using Epic.Labs.Workspace;
+using WorkspaceAggregate = Epic.Workspace.Domain.Workspace;
+using Epic.Workspace.Domain;
+using Epic.Workspace;
 using Xunit;
 
 namespace Epic.UnitTests;
@@ -36,13 +37,13 @@ public sealed class WorkspaceSetupTests
         public RepositoryFolderListing Read(string? path, CancellationToken cancellationToken) => throw new NotSupportedException();
     }
 
-    private sealed class RegistrationStore : IWorkspaceRegistrationStore
+    private sealed class RegistrationStore : IWorkspaceRegistrationStorageService
     {
         private RegisteredWorkspace[] workspaces = [];
         public string[] Paths { get; private set; } = [];
         public string? CheckoutPath(Guid organizationId, Guid workspaceId, Guid repositoryId) => throw new NotSupportedException();
         public RegisteredWorkspace[] List(Guid organizationId) => workspaces;
-        public bool TryRegister(Workspace workspace, IReadOnlyDictionary<Guid, (string Path, string? ShortName)> checkouts, CancellationToken cancellationToken)
+        public bool TryRegister(WorkspaceAggregate workspace, IReadOnlyDictionary<Guid, (string Path, string? ShortName)> checkouts, CancellationToken cancellationToken)
         {
             Paths = checkouts.Values.Select(checkout => checkout.Path).ToArray();
             workspaces = [new(workspace.Id, workspace.Code, workspace.Name, [])];

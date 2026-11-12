@@ -1,0 +1,68 @@
+import { useEffect, useRef, useState, type FormEvent } from "react"
+import { Badge } from "@/components/ui/badge"
+import { Button } from "@/components/ui/button"
+import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card"
+import { Input } from "@/components/ui/input"
+import { Textarea } from "@/components/ui/textarea"
+import { editableSettingsValues, settingsValidationError } from "@/lib/settings-values"
+import type { SettingsPageDefinition, SettingsValues, WorkspaceGateway } from "@/lib/workspace-gateway"
+
+type Gateway = Pick<WorkspaceGateway, "getSettingsPage" | "saveSettingsPage">
+export function SettingsPageForm({ page, gateway, onSavingChange }: { page: SettingsPageDefinition; gateway: Gateway; onSavingChange: (saving: boolean) => void }) {
+  const [original, setOriginal] = useState<SettingsValues>()
+  const [values, setValues] = useState<SettingsValues>({})
+  const [error, setError] = useState<string>()
+  const [saved, setSaved] = useState(false)
+  const [saving, setSaving] = useState(false)
+  const [attempt, setAttempt] = useState(0)
+  const saveRequest = useRef<AbortController | null>(null)
+  useEffect(() => {
+    const controller = new AbortController()
+    setError(undefined)
+    setOriginal(undefined)
+    setValues({})
+    setSaved(false)
+    setSaving(false)
+    onSavingChange(false)
+    gateway.getSettingsPage(page.id, controller.signal).then(value => {
+      if (!controller.signal.aborted) { setOriginal(value); setValues(value) }
+    }).catch(failure => { if (!controller.signal.aborted) setError(failure instanceof Error ? failure.message : "Could not load settings.") })
+    return () => { controller.abort(); saveRequest.current?.abort(); onSavingChange(false) }
+  }, [gateway, page.id, attempt, onSavingChange])
+  const validation = settingsValidationError(page, values)
+  const changed = original && JSON.stringify(editableSettingsValues(page, values)) !== JSON.stringify(editableSettingsValues(page, original))
+  async function save(event: FormEvent<HTMLFormElement>) {
+    event.preventDefault()
+    if (saving || !changed || validation) return
+    const controller = new AbortController()
+    saveRequest.current = controller
+    setSaving(true); onSavingChange(true); setError(undefined); setSaved(false)
+    try {
+      const result = await gateway.saveSettingsPage(page.id, editableSettingsValues(page, values), controller.signal)
+      if (!controller.signal.aborted) { setOriginal(result); setValues(result); setSaved(true) }
+    } catch (failure) {
+      if (!controller.signal.aborted) setError(failure instanceof Error ? failure.message : "Could not save settings.")
+    } finally {
+      if (!controller.signal.aborted) { setSaving(false); onSavingChange(false) }
+    }
+  }
+  if (!original) return error ? <div className="space-y-3"><p role="alert">{error}</p><Button variant="outline" onClick={() => setAttempt(value => value + 1)}>Try again</Button></div> : <p role="status">Loading settings...</p>
+  return <Card><CardHeader><CardTitle>{page.title}</CardTitle></CardHeader><CardContent>
+    <form onSubmit={save} className="space-y-6">
+      {page.fields.map(field => {
+        const id = page.id + "-" + field.id
+        const value = values[field.id]
+        if (field.readOnly) return <div key={field.id} className="flex items-center justify-between gap-4"><span className="text-sm font-medium">{field.label}</span><Badge variant="outline">{typeof value === "boolean" ? value ? "Configured" : "Not configured" : String(value ?? "")}</Badge></div>
+        const update = (value: string) => { setValues(previous => ({ ...previous, [field.id]: value })); setSaved(false) }
+        return <div key={field.id} className="grid gap-2">
+          <label className="text-sm font-medium" htmlFor={id}>{field.label}</label>
+          {field.editor === "multiline" ? <Textarea id={id} className="min-h-40 resize-y" value={String(value ?? "")} maxLength={field.maximumLength ?? undefined} disabled={saving} onChange={event => update(event.target.value)} />
+            : <Input id={id} type="url" value={String(value ?? "")} disabled={saving} onChange={event => update(event.target.value)} />}
+          {field.maximumLength != null && <p className="text-xs text-muted-foreground">{String(value ?? "").length} / {field.maximumLength} characters</p>}
+        </div>
+      })}
+      {(error || validation) && <p role="alert" className="text-sm text-destructive">{error || validation}</p>}
+      <div className="flex items-center gap-3"><Button type="submit" disabled={saving || !changed || !!validation} className="bg-action text-action-foreground hover:bg-action/90">{saving ? "Saving..." : "Save settings"}</Button>{saved && <p role="status" className="text-sm text-muted-foreground">Settings saved.</p>}</div>
+    </form>
+  </CardContent></Card>
+}

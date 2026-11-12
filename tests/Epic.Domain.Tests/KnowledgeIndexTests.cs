@@ -1,4 +1,4 @@
-using Epic.Labs.Index.Domain;
+using Epic.Index.Domain;
 using Xunit;
 
 namespace Epic.Domain.Tests;

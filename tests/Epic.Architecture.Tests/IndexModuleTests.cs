@@ -1,0 +1,73 @@
+using System.Reflection;
+using System.Runtime.CompilerServices;
+using Epic.Index;
+using System.Xml.Linq;
+using Epic.Mcp;
+using Epic.Modules.Index;
+using ModelContextProtocol.Server;
+using Xunit;
+
+namespace Epic.Architecture.Tests;
+
+[Trait("Requirement", "index-module")]
+public sealed class IndexModuleTests
+{
+    [Fact]
+    public void EntryPoint_OwnsTheModuleWithoutASecondModuleInTheFeatureLibrary()
+    {
+        var entryAssembly = typeof(IndexModule).Assembly;
+        Assert.Equal("Epic.Modules.Index", entryAssembly.GetName().Name);
+        Assert.Equal(typeof(IndexModule), Assert.Single(entryAssembly.GetTypes(),
+            type => typeof(IMcpModule).IsAssignableFrom(type)));
+
+        var featureAssembly = Assembly.Load("Epic.Index");
+        Assert.DoesNotContain(featureAssembly.GetTypes(), type => typeof(IMcpModule).IsAssignableFrom(type));
+        Assert.DoesNotContain(featureAssembly.GetReferencedAssemblies(),
+            reference => reference.Name is "Epic.Modules.Index" or "Epic.Index.Data.Sql" or "Epic.Infra.Sqlite");
+    }
+
+    [Fact]
+    public void FeatureAssembly_ExposesItsContractsWithoutFriendAssemblies()
+    {
+        var featureAssembly = typeof(IndexDocuments).Assembly;
+        Assert.Empty(featureAssembly.GetCustomAttributes<InternalsVisibleToAttribute>());
+        Assert.True(typeof(IIndexStorageService).IsPublic);
+        Assert.DoesNotContain(Assembly.Load("Epic.Index.Data.Sql").GetExportedTypes(),
+            type => type.Name is "SqliteIndexStorageService" or "IndexDbContext");
+    }
+
+    [Fact]
+    public void ModuleAssembly_OwnsReaderResourcesInsteadOfTheFeatureLibrary()
+    {
+        Assert.Equal(new[] { "index.html", "mermaid.js" },
+            typeof(IndexModule).Assembly.GetManifestResourceNames().Order(StringComparer.Ordinal));
+        Assert.Empty(Assembly.Load("Epic.Index").GetManifestResourceNames());
+    }
+
+    [Fact]
+    public void ModuleAssembly_OwnsEveryIndexToolDefinition()
+    {
+        static IEnumerable<MethodInfo> ToolMethods(Assembly assembly) => assembly.GetTypes()
+            .SelectMany(type => type.GetMethods(BindingFlags.Public | BindingFlags.Instance | BindingFlags.DeclaredOnly))
+            .Where(method => method.GetCustomAttribute<McpServerToolAttribute>() is not null);
+
+        var methods = ToolMethods(typeof(IndexModule).Assembly).ToArray();
+        Assert.Contains(methods, method => method.GetCustomAttribute<McpServerToolAttribute>()!.Name == "index_open");
+        Assert.Contains(methods, method => method.GetCustomAttribute<McpServerToolAttribute>()!.Name == "index_upload");
+        Assert.Contains(methods, method => method.GetCustomAttribute<McpServerToolAttribute>()!.Name == "index_dossier_save");
+        Assert.Equal(new IndexModule().Features.Where(feature => feature.Kind == "tool").Select(feature => feature.Name).Order(StringComparer.Ordinal),
+            methods.Select(method => method.GetCustomAttribute<McpServerToolAttribute>()!.Name).Order(StringComparer.Ordinal));
+        Assert.Empty(ToolMethods(Assembly.Load("Epic.Index")));
+    }
+
+    [Fact]
+    public void FeatureProject_DoesNotBuildTheFrontendOrReferenceTheMcpSdk()
+    {
+        var project = XDocument.Load(Path.Combine(ServerProcess.Repository, "src", "Epic.Index", "Epic.Index.csproj"));
+        Assert.Empty(project.Descendants("EmbeddedResource"));
+        Assert.DoesNotContain(project.Descendants("Exec"),
+            command => ((string?)command.Attribute("Command"))?.Contains("npm", StringComparison.OrdinalIgnoreCase) == true);
+        Assert.DoesNotContain(project.Descendants("PackageReference"),
+            reference => ((string?)reference.Attribute("Include"))?.StartsWith("ModelContextProtocol", StringComparison.Ordinal) == true);
+    }
+}

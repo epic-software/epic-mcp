@@ -1,8 +1,0 @@
-<Project Sdk="Microsoft.NET.Sdk">
-  <PropertyGroup>
-    <Description>Published workspace catalog reads without domain, persistence or transport dependencies.</Description>
-  </PropertyGroup>
-  <ItemGroup>
-    <ProjectReference Include="../Epic.Providers.Contracts/Epic.Providers.Contracts.csproj" />
-  </ItemGroup>
-</Project>

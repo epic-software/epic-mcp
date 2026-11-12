@@ -1,9 +1,9 @@
-using Epic.Configuration;
-using Epic.Providers.Contracts.Repositories;
+using Epic.Workspace.Catalog.Data.Sql;
+using Epic.Database.Migrations;
+using Epic.Infra.Sqlite;
+using Epic.Workspace.Contracts;
+using Epic.Reviews.Contracts.Repositories;
 using System.Data;
-using Epic.Infra.Sql;
-using Epic.Infra.Sql.Findings;
-using Epic.Labs.Workspace.Contracts;
 using Microsoft.Data.Sqlite;
 using Microsoft.EntityFrameworkCore;
 using Xunit;
@@ -22,17 +22,16 @@ public sealed class WorkspaceCatalogTests
         var repositoryId = Guid.NewGuid();
         var connectionId = Guid.NewGuid();
         var organization = Guid.NewGuid().ToString("D");
-        var identity = new Epic.Labs.Workspace.Domain.RepositoryIdentity("ado", "https://dev.azure.com/team", "opaque/native:id");
+        var identity = new Epic.Workspace.Domain.RepositoryIdentity("ado", "https://dev.azure.com/team", "opaque/native:id");
         await using (var db = EpicDbContextFactory.Create(path))
         {
-            db.AddRange(new RepositoryRow { RepositoryId = repositoryId.ToString("D"), OrganizationId = organization, Origin = "Local" },
-                new ProviderConnectionRow(connectionId.ToString("D"), organization, "AzureDevOps", "https://dev.azure.com/team"),
-                new RepositoryRemoteRow(repositoryId.ToString("D"), 0, organization, "https://example.test/clone", null, null, null),
-                new RepositoryRemoteRow(repositoryId.ToString("D"), 1, organization, "https://example.test/legacy", connectionId.ToString("D"), "legacy/locator", null),
-                new RepositoryRemoteRow(repositoryId.ToString("D"), 2, organization, "https://example.test/hosted", connectionId.ToString("D"), "opaque/locator", identity));
-            await db.SaveChangesAsync();
+            db.InsertRepository(repositoryId.ToString("D"), organization, "Local");
+            db.InsertProvider(connectionId.ToString("D"), organization, "AzureDevOps", "https://dev.azure.com/team");
+            db.InsertRemote(repositoryId.ToString("D"), 0, organization, "https://example.test/clone", null, null, null);
+            db.InsertRemote(repositoryId.ToString("D"), 1, organization, "https://example.test/legacy", connectionId.ToString("D"), "legacy/locator", null);
+            db.InsertRemote(repositoryId.ToString("D"), 2, organization, "https://example.test/hosted", connectionId.ToString("D"), "opaque/locator", System.Text.Json.JsonSerializer.Serialize(identity));
         }
-        IWorkspaceCatalog catalog = new SqlWorkspaceCatalog(path);
+        IWorkspaceCatalogQueryService catalog = new SqliteWorkspaceCatalogQueryService(path);
         Assert.Null(catalog.FindRepository(Guid.NewGuid()));
         var registration = catalog.FindRepository(repositoryId)!;
         Assert.Equal(repositoryId, registration.RepositoryId);
@@ -43,8 +42,8 @@ public sealed class WorkspaceCatalogTests
         Assert.Equal("opaque/locator", hosted.RepositoryLocator);
         Assert.Equal(new ProviderRepositoryDto(identity.Provider, identity.Organization, identity.NativeRepositoryId), hosted.Identity);
         await using var reopened = EpicDbContextFactory.Create(path);
-        Assert.Equal(3, await reopened.Set<RepositoryRemoteRow>().CountAsync());
-        Assert.Empty(await reopened.Set<Epic.Labs.Reviews.Domain.PullRequests.PullRequest>().ToArrayAsync());
+        Assert.Equal(3, await reopened.Database.SqlQueryRaw<int>("SELECT count(*) AS Value FROM RepositoryRemotes").SingleAsync());
+        Assert.Empty(await reopened.Set<Epic.Reviews.Domain.PullRequests.PullRequest>().ToArrayAsync());
     }
 
     [Fact]
@@ -57,18 +56,18 @@ public sealed class WorkspaceCatalogTests
         db.Open();
         using (var transaction = db.BeginTransaction(deferred: false))
         {
-            IWorkspaceCatalog catalog = new SqlWorkspaceCatalog(db, transaction);
+            IWorkspaceCatalogQueryService catalog = new SqliteWorkspaceCatalogQueryService(db, transaction);
             using var remove = db.CreateCommand();
             remove.Transaction = transaction;
             remove.CommandText = "DELETE FROM WorkspaceRepositories WHERE WorkspaceId = $workspace";
             remove.Parameters.AddWithValue("$workspace", workspaceId.ToString("D"));
             remove.ExecuteNonQuery();
             Assert.Empty(catalog.ListRepositories(workspaceId));
-            Assert.Single(new SqlWorkspaceCatalog(path).ListRepositories(workspaceId));
+            Assert.Single(new SqliteWorkspaceCatalogQueryService(path).ListRepositories(workspaceId));
             Assert.Equal(ConnectionState.Open, db.State);
             transaction.Rollback();
         }
-        Assert.Single(new SqlWorkspaceCatalog(db).ListRepositories(workspaceId));
+        Assert.Single(new SqliteWorkspaceCatalogQueryService(db).ListRepositories(workspaceId));
         Assert.Equal(ConnectionState.Open, db.State);
     }
 
@@ -81,7 +80,7 @@ public sealed class WorkspaceCatalogTests
         using var db = new SqliteConnection(EpicDatabase.ConnectionString(path));
         db.Open();
         using var snapshot = db.BeginTransaction(deferred: true);
-        IWorkspaceCatalog catalog = new SqlWorkspaceCatalog(db, snapshot);
+        IWorkspaceCatalogQueryService catalog = new SqliteWorkspaceCatalogQueryService(db, snapshot);
         Assert.Single(catalog.ListRepositories(workspaceId));
         using (var writer = new SqliteConnection(EpicDatabase.ConnectionString(path)))
         {
@@ -92,15 +91,15 @@ public sealed class WorkspaceCatalogTests
             remove.ExecuteNonQuery();
         }
         Assert.Single(catalog.ListRepositories(workspaceId));
-        Assert.Empty(new SqlWorkspaceCatalog(path).ListRepositories(workspaceId));
+        Assert.Empty(new SqliteWorkspaceCatalogQueryService(path).ListRepositories(workspaceId));
         snapshot.Commit();
     }
 
     [Fact]
     public void PublishedContract_HasNoDomainPersistenceOrTransportDependency()
     {
-        var references = typeof(IWorkspaceCatalog).Assembly.GetReferencedAssemblies();
-        Assert.Equal(new[] { "Epic.Providers.Contracts" }, references.Where(reference => !reference.Name!.StartsWith("System.", StringComparison.Ordinal))
+        var references = typeof(IWorkspaceCatalogQueryService).Assembly.GetReferencedAssemblies();
+        Assert.Equal(new[] { "Epic.Reviews.Contracts" }, references.Where(reference => !reference.Name!.StartsWith("System.", StringComparison.Ordinal))
             .Select(reference => reference.Name).Order(StringComparer.Ordinal));
     }
 
@@ -109,12 +108,11 @@ public sealed class WorkspaceCatalogTests
         await EpicDatabaseMigrator.ApplyAsync(path);
         var workspaceId = Guid.NewGuid();
         var repositoryId = Guid.NewGuid();
-        var organization = InstallationDefaults.OrganizationId.ToString("D");
+        var organization = WorkspaceCatalogScope.OrganizationId.ToString("D");
         await using var db = EpicDbContextFactory.Create(path);
-        db.AddRange(new WorkspaceRow(workspaceId.ToString("D"), organization, "catalog", "Catalog"),
-            new RepositoryRow { RepositoryId = repositoryId.ToString("D"), OrganizationId = organization, Origin = "Local" },
-            new WorkspaceRepositoryRow(repositoryId.ToString("D"), workspaceId.ToString("D"), organization, "Repository", "REPOSITORY", "C:/repo"));
-        await db.SaveChangesAsync();
+        db.InsertWorkspace(workspaceId.ToString("D"), organization, "catalog", "Catalog");
+        db.InsertRepository(repositoryId.ToString("D"), organization, "Local");
+        db.InsertCheckout(repositoryId.ToString("D"), workspaceId.ToString("D"), organization, "Repository", "REPOSITORY", "C:/repo");
         return (workspaceId, repositoryId);
     }
 }

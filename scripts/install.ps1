@@ -40,5 +40,5 @@ try {
   }
   if (Test-Path $backup) { Remove-Item -LiteralPath $backup -Recurse -Force }
   Write-Host "Installed $tag at $current"
-  Write-Host "Register with Codex: codex mcp add epic --env MCP_MODULES=prompt-assistance -- `"$current\Epic.Mcp.Host.exe`""
+  Write-Host "Register with Codex: codex mcp add epic --env MCP_MODULES=reviews,index,workspace-catalog,domain-driven-design -- `"$current\Epic.Mcp.Host.exe`""
 } finally { Remove-Item -LiteralPath $stage -Recurse -Force }

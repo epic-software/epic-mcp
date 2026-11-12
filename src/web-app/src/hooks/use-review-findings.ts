@@ -1,22 +1,32 @@
-import { useEffect, useMemo, useState } from "react"
+import { useCallback, useEffect, useMemo, useRef, useState } from "react"
+import type { WorkspaceGateway } from "@/lib/workspace-gateway"
+import type { FindingDetail, FlagDetail, FlagVerdict, ReviewSnapshot } from "@/lib/review-contracts"
+import { projectReviews } from "@/lib/review-projection"
 
-import type { PersistedFinding, PersistedFlag, WorkspaceGateway } from "@/lib/workspace-gateway"
-import type {
-  ReviewWorkspaceViewModel,
-} from "@/viewmodels/findings"
+const empty: ReviewSnapshot = { findings: { items: [], nextCursor: null }, flags: { items: [], nextCursor: null } }
 
-export function useReviewFindings(gateway: WorkspaceGateway, enabled: boolean) {
-  const [persisted, setPersisted] = useState<{ findings: PersistedFinding[]; flags: PersistedFlag[] }>({ findings: [], flags: [] })
+export function useReviewFindings(gateway: WorkspaceGateway, enabled: boolean, findingId?: string | null) {
+  const session = useRef<AbortController | null>(null)
+  const [snapshot, setSnapshot] = useState(empty)
+  const [findingDetails, setFindingDetails] = useState<Record<string, FindingDetail>>({})
+  const [flagDetails, setFlagDetails] = useState<Record<string, FlagDetail>>({})
   const [loadError, setLoadError] = useState(false)
   const [loading, setLoading] = useState(false)
+  const [detailLoading, setDetailLoading] = useState(false)
+
   useEffect(() => {
+    setSnapshot(empty)
+    setFindingDetails({})
+    setFlagDetails({})
+    setLoading(false)
     if (!enabled) return
     const controller = new AbortController()
+    session.current = controller
     setLoading(true)
     setLoadError(false)
-    gateway.readFindings(controller.signal).then((findings) => {
+    gateway.readReviewOverview({}, controller.signal).then(result => {
       if (controller.signal.aborted) return
-      setPersisted(findings)
+      setSnapshot(result)
       setLoading(false)
     }, () => {
       if (controller.signal.aborted) return
@@ -26,87 +36,59 @@ export function useReviewFindings(gateway: WorkspaceGateway, enabled: boolean) {
     return () => controller.abort()
   }, [enabled, gateway])
 
-  const reviewModel = useMemo<ReviewWorkspaceViewModel>(() => {
-    return {
-      flags: persisted.flags.map((flag) => ({
-        id: flag.id,
-        displayId: flag.displayId,
-        owner: {
-          repositoryKey: flag.repositoryKey,
-          repositoryName: flag.repositoryName ?? flag.repositoryKey,
-          branch: flag.branch,
-          commit: flag.revision.codeExcerpts?.[0]?.commit ?? null,
-          pullRequestNumber: flag.pullRequestNumber,
-          pullRequestUrl: flag.pullRequestUrl,
-        },
-        state: flag.status,
-        contentRevisionId: flag.revision.id,
-        raisedAt: flag.raisedAt,
-        findingId: flag.findingId,
-      })),
-      remarks: [],
-      archivedFindingIds: [],
-      findings: [
-        ...persisted.findings.map((finding) => ({
-          id: finding.id,
-          displayId: finding.displayId,
-          raisedBy: finding.raisedBy,
-          owner: {
-            repositoryKey: finding.repositoryKey,
-            repositoryName: finding.repositoryName ?? finding.repositoryKey,
-            branch: finding.branch,
-            commit: finding.currentRevision.codeExcerpts?.length === 1 ? finding.currentRevision.codeExcerpts[0].commit : null,
-            pullRequestNumber: finding.pullRequestNumber,
-            pullRequestUrl: finding.pullRequestUrl,
-          },
-          origin: finding.sourceFlagId
-            ? { kind: "AcceptedFlag" as const, flagId: finding.sourceFlagId }
-            : { kind: "Direct" as const },
-          initialContentRevisionId: finding.initialRevision.id,
-          currentContentRevisionId: finding.currentRevision.id,
-          createdAt: finding.createdAt,
-          updatedAt: finding.updatedAt,
-        })),
-      ],
-      contentRevisions: [
-        ...[
-          ...persisted.findings.flatMap(finding => [finding.currentRevision, finding.initialRevision]
-            .map(revision => ({ repositoryKey: finding.repositoryKey, revision }))),
-          ...persisted.flags.map(flag => ({ repositoryKey: flag.repositoryKey, revision: flag.revision })),
-        ].map(({ repositoryKey, revision }) => {
-          const label = revision.severity
-          const severity = label.toLowerCase()
-          const tone = severity === "critical" || severity === "high" || severity === "medium" || severity === "low"
-            ? severity : "neutral"
-          return {
-            id: revision.id, repositoryKey, title: revision.title,
-            shortDescription: revision.description, severity: { label, tone },
-            reporter: revision.reporterName ? { name: revision.reporterName, role: "" } : null,
-            claimRationale: revision.claimRationale ?? null,
-            likelihood: revision.likelihood ?? null,
-            primaryCodeExcerptId: revision.primaryCodeExcerptId,
-            codeExcerpts: revision.codeExcerpts?.map((excerpt) => {
-              const firstLine = Number(excerpt.lines?.match(/^\d+/)?.[0] ?? 1)
-              const lines = excerpt.text.split(/\r\n|\n|\r/)
-              const highlightedLines = lines.map((_, index) => firstLine + index)
-                .filter(line => excerpt.highlightedRanges?.some(range => line >= range.startLine && line <= range.endLine))
-              return { id: excerpt.id, path: excerpt.path, language: "", firstLine,
-                sourceLines: excerpt.lines, lines, highlightedLines,
-                highlightedLineLabel: excerpt.highlightedRanges?.map(({ startLine, endLine }) =>
-                  startLine === endLine ? String(startLine) : `${startLine}-${endLine}`).join(", ") }
-            }) ?? null,
-            chainOfEvents: revision.chainOfEvents, reproductionReport: null,
-            reproductionPlan: revision.reproductionPlan, reproductionRunCount: revision.reproductionRunCount, citations: null,
-          } as const
-        }),
-      ],
+  const readDetail = useCallback(async (kind: "Finding" | "Flag", id: string, signal?: AbortSignal) => {
+    if (kind === "Finding") {
+      const detail = await gateway.readFindingDetail(id, signal)
+      if (!signal?.aborted) setFindingDetails(previous => ({ ...previous, [id]: detail }))
+    } else {
+      const detail = await gateway.readFlagDetail(id, signal)
+      if (!signal?.aborted) setFlagDetails(previous => ({ ...previous, [id]: detail }))
     }
-  }, [persisted])
+  }, [gateway])
 
-  async function decideFlag(id: string, accept: boolean) {
-    await gateway.decideFlag(id, accept)
-    setPersisted(await gateway.readFindings())
+  useEffect(() => {
+    setDetailLoading(false)
+    if (!enabled || !findingId) return
+    const controller = new AbortController()
+    setDetailLoading(true)
+    readDetail("Finding", findingId, controller.signal).catch(() => {
+      if (!controller.signal.aborted) setLoadError(true)
+    }).finally(() => {
+      if (!controller.signal.aborted) setDetailLoading(false)
+    })
+    return () => controller.abort()
+  }, [enabled, findingId, readDetail])
+
+  const model = useMemo(() => projectReviews(snapshot.findings.items, snapshot.flags.items, Object.values(findingDetails), Object.values(flagDetails)), [snapshot, findingDetails, flagDetails])
+  const hasMore = snapshot.findings.nextCursor !== null || snapshot.flags.nextCursor !== null
+
+  async function loadMore() {
+    if (loading || !hasMore) return
+    const signal = session.current?.signal
+    if (!signal || signal.aborted) return
+    setLoading(true)
+    setLoadError(false)
+    try {
+      const next = await gateway.readReviewOverview({ findingCursor: snapshot.findings.nextCursor ?? 0, flagCursor: snapshot.flags.nextCursor ?? 0 }, signal)
+      if (signal.aborted) return
+      setSnapshot(previous => ({
+        findings: { items: [...new Map([...previous.findings.items, ...next.findings.items].map(item => [item.id, item])).values()], nextCursor: next.findings.nextCursor },
+        flags: { items: [...new Map([...previous.flags.items, ...next.flags.items].map(item => [item.id, item])).values()], nextCursor: next.flags.nextCursor },
+      }))
+    } catch { if (!signal.aborted) setLoadError(true) }
+    finally { if (!signal.aborted) setLoading(false) }
   }
 
-  return { model: reviewModel, loading, loadError, decideFlag }
+  async function decideFlag(id: string, verdict: FlagVerdict) {
+    const signal = session.current?.signal
+    if (!signal || signal.aborted) return
+    await gateway.decideFlag(id, verdict, signal)
+    const refreshed = await gateway.readReviewOverview({}, signal)
+    if (signal.aborted) return
+    setFindingDetails({})
+    setFlagDetails({})
+    setSnapshot(refreshed)
+  }
+
+  return { model, loading: loading || detailLoading, loadError, decideFlag, readDetail, hasMore, loadMore }
 }

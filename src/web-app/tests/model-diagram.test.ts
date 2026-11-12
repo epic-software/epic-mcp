@@ -1,8 +1,8 @@
 import assert from "node:assert/strict"
 import { test } from "node:test"
 
-import { describeConceptStructure } from "../src/domain/concept-structure.ts"
-import { createModelDiagram, selectModelConcepts } from "../src/viewmodels/model-diagram.ts"
+import { describeConceptStructure } from "../src/modules/domain-driven-design/domain/concept-structure.ts"
+import { createModelDiagram, selectModelConcepts } from "../src/modules/domain-driven-design/viewmodels/model-diagram.ts"
 import { modelFixture } from "./model-fixture.ts"
 
 test("model diagram deduplicates shared connections, preserves relationship kinds and excludes unrelated definitions", () => {

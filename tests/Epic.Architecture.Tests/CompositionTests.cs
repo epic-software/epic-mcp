@@ -12,9 +12,12 @@ public sealed class CompositionTests
 {
     public static TheoryData<string, string[]> Compositions => new()
     {
-        { "", [] }, { "reviews", ["reviews"] },
-        { "prompt-assistance", ["prompt-assistance"] },
-        { "prompt-assistance,reviews", ["prompt-assistance", "reviews"] }
+        { "", ["workspace"] },
+        { "workspace-catalog", ["workspace", "workspace-catalog"] },
+        { "domain-driven-design", ["workspace", "domain-driven-design"] },
+        { "reviews,workspace-catalog", ["workspace", "workspace-catalog", "reviews"] },
+        { "index", ["workspace", "index"] },
+        { "index,reviews,workspace-catalog,domain-driven-design", ["workspace", "domain-driven-design", "index", "workspace-catalog", "reviews"] }
     };
 
     /// <summary>
@@ -28,17 +31,17 @@ public sealed class CompositionTests
         var snapshot = await server.DiscoverAsync();
 
         Assert.Equal(modules.SelectMany(module => CompositionCases.Tools[module]).Order(StringComparer.Ordinal), snapshot.Tools);
-        Assert.Equal(modules.Select(module => CompositionCases.Resources[module]).Order(StringComparer.Ordinal), snapshot.Resources);
-        Assert.Equal(modules.Contains("prompt-assistance") ? ["prompt_improve"] : Array.Empty<string>(), snapshot.Prompts);
+        Assert.Equal(modules.SelectMany(module => CompositionCases.Resources[module]).Order(StringComparer.Ordinal), snapshot.Resources);
+        Assert.Empty(snapshot.Prompts);
         Assert.Equal(snapshot.Tools, snapshot.Declarations.Where(feature => feature.Kind == "tool").Select(feature => feature.Name).Order(StringComparer.Ordinal));
         Assert.Equal(snapshot.Resources, snapshot.Declarations.Where(feature => feature.Kind == "resource").Select(feature => feature.Name).Order(StringComparer.Ordinal));
         Assert.Equal(snapshot.Prompts, snapshot.Declarations.Where(feature => feature.Kind == "prompt").Select(feature => feature.Name).Order(StringComparer.Ordinal));
     }
 
     [Theory, Trait("Requirement", "pull-request-review-boundaries")]
-    [InlineData("reviews", true)]
+    [InlineData("reviews,workspace-catalog", true)]
     [InlineData("workspace", false)]
-    [InlineData("reviews,workspace", true)]
+    [InlineData("reviews,workspace,workspace-catalog", true)]
     public async Task Reviews_ModuleSelection_ControlsOwnershipAndChecksScopeBeforeProviderAccess(string selection, bool available)
     {
         await using var server = await ServerProcess.StartAsync(selection);
@@ -61,7 +64,7 @@ public sealed class CompositionTests
         {
             var result = await server.Client.CallToolAsync(name, new Dictionary<string, object?>
             {
-                ["workspaceId"] = workspaceId, ["repositoryId"] = "unregistered",
+                ["workspaceId"] = workspaceId, ["repositoryId"] = Guid.NewGuid(),
                 ["identity"] = new { repository = new { provider = "test", organization = "team", nativeRepositoryId = "repo" }, reference = "external:42" }
             });
             Assert.True(result.IsError);
@@ -70,12 +73,25 @@ public sealed class CompositionTests
         }
     }
 
+    [Fact, Trait("Requirement", "owner-settings-storage")]
+    public async Task Settings_DiscoverySharesOneConnectorPageAcrossSelectedModuleContexts()
+    {
+        await using var server = await ServerProcess.StartAsync("reviews,index,workspace-catalog");
+        var result = await server.Client.CallToolAsync("settings_pages_list");
+        Assert.False(result.IsError == true);
+        var page = Assert.Single(result.StructuredContent!.Value.GetProperty("pages").EnumerateArray());
+        Assert.Equal("connector.ado", page.GetProperty("id").GetString());
+        Assert.Equal("connector.ado.settings.read", page.GetProperty("readAction").GetString());
+        Assert.Equal("connector.ado.settings.write", page.GetProperty("saveAction").GetString());
+        Assert.Equal(3, page.GetProperty("fields").GetArrayLength());
+    }
+
     [Fact, Trait("Requirement", "workspace-catalog-contracts")]
     public async Task CatalogContracts_HaveOneSharedIdentityAcrossIndependentModules()
     {
-        await using var server = await ServerProcess.StartAsync("index,reviews,workspace");
+        await using var server = await ServerProcess.StartAsync("index,reviews,workspace,workspace-catalog");
         var contexts = (await server.ProbeAsync()).GetProperty("contexts").EnumerateArray().ToArray();
-        foreach (var name in new[] { "Epic.Providers.Contracts", "Epic.Labs.Workspace.Contracts", "Epic.Labs.Reviews.Contracts", "Epic.Labs.Index.Contracts" })
+        foreach (var name in new[] { "Epic.Reviews.Contracts", "Epic.Configuration", "Epic.Workspace.Contracts", "Epic.Reviews.Contracts" })
         {
             var owner = Assert.Single(contexts, context => context.GetProperty("assemblies").EnumerateArray()
                 .Any(assembly => assembly.GetProperty("name").GetString() == name));
@@ -98,9 +114,10 @@ public sealed class CompositionTests
             contexts.Where(context => context.GetProperty("name").GetString()!.StartsWith("module:", StringComparison.Ordinal)).Select(context => context.GetProperty("name").GetString()).Order(StringComparer.Ordinal));
         Assert.All(contexts.Where(context => context.GetProperty("name").GetString()!.StartsWith("module:", StringComparison.Ordinal)),
             context => Assert.False(context.GetProperty("isCollectible").GetBoolean()));
-        Assert.Equal(modules.Select(module => new KeyValuePair<string, int>(module, 1)),
+        Assert.Equal(modules.Select(module => new KeyValuePair<string, int>(module, 1)).OrderBy(item => item.Key, StringComparer.Ordinal),
             probe.GetProperty("initializationCounts").EnumerateObject().OrderBy(item => item.Name, StringComparer.Ordinal).Select(item => new KeyValuePair<string, int>(item.Name, item.Value.GetInt32())));
-        Assert.Equal(modules, probe.GetProperty("serviceRegistrationCounts").EnumerateObject().Select(item => item.Name).Order(StringComparer.Ordinal));
+        Assert.Equal(modules.Order(StringComparer.Ordinal), probe.GetProperty("serviceRegistrationCounts").EnumerateObject().Select(item => item.Name).Order(StringComparer.Ordinal));
+        Assert.Equal("workspace", probe.GetProperty("initializationCounts").EnumerateObject().First().Name);
         Assert.All(probe.GetProperty("serviceRegistrationCounts").EnumerateObject(), item => Assert.True(item.Value.GetInt32() > 0));
         Assert.Equal(1, allAssemblies.Count(name => name == "Epic.Mcp"));
         Assert.DoesNotContain(contexts.Single(context => context.GetProperty("name").GetString() == "Default").GetProperty("assemblies").EnumerateArray(),
@@ -123,11 +140,11 @@ public sealed class CompositionTests
     [Fact, Trait("Requirement", "composition-capabilities")]
     public async Task HttpActions_MixedComposition_AdvertisesOnlyDispatchableActions()
     {
-        await using var server = await ServerProcess.StartAsync("index,prompt-assistance,reviews,workspace");
+        await using var server = await ServerProcess.StartAsync("index,reviews,workspace,workspace-catalog");
 
         var result = await server.Http.GetFromJsonAsync<JsonElement>("/api/capabilities");
         var actions = result.GetProperty("actions").EnumerateArray().Select(value => value.GetString()!).ToArray();
-        Assert.Equal(new[] { "index", "prompt-assistance", "reviews", "workspace" },
+        Assert.Equal(new[] { "workspace", "index", "workspace-catalog", "reviews" },
             result.GetProperty("modules").EnumerateArray().Select(value => value.GetString()));
         Assert.Equal(CompositionCases.Actions.Values.SelectMany(value => value).Order(StringComparer.Ordinal), actions);
 
@@ -137,9 +154,7 @@ public sealed class CompositionTests
             {
                 "reviews.read" => new { id = "unknown" },
                 "reviews.register" => CompositionCases.ValidArguments("findings_register")["request"]!,
-                "reviews.query" or "prompt.metrics.read" => new { },
-                "prompt.select-instruction" or "prompt.evaluate" or "prompt.improve" =>
-                    new { prompt = "Verify the required behavior and return the requested output." },
+                "reviews.query" => new { },
                 _ => throw new InvalidOperationException($"Missing HTTP test input for {action}.")
             };
             using var response = await server.ActionAsync(action, input);
@@ -153,12 +168,12 @@ public sealed class CompositionTests
         }
 
         var tools = await server.Client.ListToolsAsync();
-        Assert.Contains(tools, tool => tool.Name == "workspace_model_get");
+        Assert.DoesNotContain(tools, tool => tool.Name == "domain_driven_design_model_get");
         Assert.Contains(tools, tool => tool.Name == "index_catalog");
     }
 
     [Theory, Trait("Requirement", "disabled-calls")]
-    [InlineData("reviews")] [InlineData("prompt-assistance")]
+    [InlineData("reviews")] [InlineData("index")]
     public async Task CallToolAsync_UnselectedModule_RejectsValidRequestWithoutLoadingAssembly(string module)
     {
         await using var server = await ServerProcess.StartAsync("");
@@ -167,12 +182,14 @@ public sealed class CompositionTests
 
         var error = await Assert.ThrowsAsync<McpProtocolException>(() => server.Client.CallToolAsync(name, arguments).AsTask());
 
-        Assert.Equal(McpErrorCode.MethodNotFound, error.ErrorCode);
-        Assert.DoesNotContain(CompositionCases.Assemblies[module], (await server.ProbeAsync()).ToString(), StringComparison.Ordinal);
+        Assert.Equal(McpErrorCode.InvalidParams, error.ErrorCode);
+        var assemblies = (await server.ProbeAsync()).GetProperty("contexts").EnumerateArray()
+            .SelectMany(context => context.GetProperty("assemblies").EnumerateArray()).Select(assembly => assembly.GetProperty("name").GetString());
+        Assert.DoesNotContain(CompositionCases.Assemblies[module], assemblies);
     }
 
     [Theory, Trait("Requirement", "disabled-calls")]
-    [InlineData("reviews.register", "findings_register")] [InlineData("prompt.evaluate", "prompt_evaluate")]
+    [InlineData("reviews.register", "findings_register")]
     public async Task PostAction_UnselectedCapability_ReturnsNotFound(string action, string tool)
     {
         await using var server = await ServerProcess.StartAsync("");
@@ -182,31 +199,26 @@ public sealed class CompositionTests
         Assert.Equal(HttpStatusCode.NotFound, response.StatusCode);
     }
 
-    [Theory, Trait("Requirement", "composition-capabilities")]
-    [InlineData("", HttpStatusCode.NotFound)] [InlineData("prompt-assistance", HttpStatusCode.OK)]
-    public async Task GetDashboard_ModuleSelection_ControlsAssetAvailability(string selection, HttpStatusCode expected)
-    {
-        await using var server = await ServerProcess.StartAsync(selection);
-
-        using var response = await server.Http.GetAsync("/ui/prompt/efficiency.js");
-
-        Assert.Equal(expected, response.StatusCode);
-    }
 
     [Theory, Trait("Requirement", "selection")]
     [InlineData(null)] [InlineData("")] [InlineData("  ")]
-    public async Task Start_BlankSelection_ReachesCoreReadiness(string? value)
+    public async Task Start_BlankSelection_InitializesOnlyWorkspaceAndOffersSetup(string? value)
     {
         await using var server = await ServerProcess.StartAsync(value);
 
         var result = await server.ProbeAsync();
 
         Assert.True(result.GetProperty("ready").GetBoolean());
-        Assert.Empty(result.GetProperty("initializationCounts").EnumerateObject());
+        var initialized = Assert.Single(result.GetProperty("initializationCounts").EnumerateObject());
+        Assert.Equal("workspace", initialized.Name);
+        Assert.Equal(1, initialized.Value.GetInt32());
+        var setup = await server.Client.CallToolAsync("create_workspace");
+        Assert.False(setup.IsError == true);
+        Assert.Equal("setup", setup.StructuredContent!.Value.GetProperty("mode").GetString());
     }
 
     [Theory, Trait("Requirement", "startup-failures")]
-    [InlineData("typo", "MOD001")] [InlineData("analysis", "MOD001")] [InlineData("reviews,reviews", "MOD002")] [InlineData("reviews,,prompt-assistance", "MOD003")]
+    [InlineData("typo", "MOD001")] [InlineData("prompt-assistance", "MOD001")] [InlineData("analysis", "MOD001")] [InlineData("reviews,reviews", "MOD002")] [InlineData("reviews,,index", "MOD003")]
     public async Task Start_InvalidSelection_ExitsBeforeProtocolOutput(string value, string code)
     {
         var root = Path.Combine(ServerProcess.PublishRoot, "modules");

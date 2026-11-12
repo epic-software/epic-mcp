@@ -141,6 +141,7 @@ export function CodeExcerpt({ excerpt }: { excerpt: CodeExcerptViewModel }) {
           label={`Copy ${excerpt.path}`}
         />
       </div>
+      {excerpt.repositoryKey && <p className="px-4 py-2 text-xs text-muted-foreground">Source: {excerpt.repositoryKey} / {excerpt.commit ?? "Commit not supplied"}. {excerpt.firstLine === null ? "Line numbers unknown." : ""}</p>}
       <div
         tabIndex={0}
         role="region"
@@ -154,16 +155,14 @@ export function CodeExcerpt({ excerpt }: { excerpt: CodeExcerptViewModel }) {
                 key={index}
                 className={cn(
                   "flex border-l-2 border-transparent pr-5",
-                  excerpt.highlightedLines.includes(
-                    excerpt.firstLine + index,
-                  ) && "border-code-highlight bg-code-highlight/10",
+                  excerpt.firstLine !== null && excerpt.highlightedLines.includes(excerpt.firstLine + index) && "border-code-highlight bg-code-highlight/10",
                 )}
               >
                 <span
                   aria-hidden="true"
                   className="w-[54px] shrink-0 pr-4 text-right text-code-gutter"
                 >
-                  {excerpt.firstLine + index}
+                  {excerpt.firstLine === null ? "" : excerpt.firstLine + index}
                 </span>
                 <span>{line ? tokens[index]?.map((token, tokenIndex) => (
                   <span key={tokenIndex} className={token.className}>{token.text}</span>

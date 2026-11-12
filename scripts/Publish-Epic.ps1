@@ -26,21 +26,21 @@ if ($LASTEXITCODE) { throw 'Host publish failed.' }
 $moduleCommon = @($common)
 $moduleCommon[3] = 'false'
 $packages = @(
-  @{ Id = 'reviews'; Project = $(if ($FixtureModules) { 'Epic.Labs.Reviews' } else { 'Epic.Reviews.Package' }) },
-  @{ Id = 'prompt-assistance'; Project = 'Epic.PromptAssistance' }
+  @{ Id = 'reviews'; Project = $(if ($FixtureModules) { 'Epic.Reviews' } else { 'Epic.Modules.Reviews' }) },
+  @{ Id = 'index'; Project = 'Epic.Modules.Index' },
+  @{ Id = 'workspace'; Project = 'Epic.Modules.Workspace' },
+  @{ Id = 'workspace-catalog'; Project = 'Epic.Modules.WorkspaceCatalog' },
+  @{ Id = 'domain-driven-design'; Project = 'Epic.Modules.DomainDrivenDesign' }
 )
-if (-not $FixtureModules) {
-  $packages += @{ Id = 'workspace'; Project = 'Epic.Workspace.Package' }, @{ Id = 'index'; Project = 'Epic.Labs.Index' }
-}
 foreach ($package in $packages) {
   $moduleDirectory = Join-Path $destination ('modules/' + $package.Id)
-  $projectRoot = if ($FixtureModules) { 'tests/Fixtures' } else { 'src' }
+  $projectRoot = if ($FixtureModules -and $package.Id -in @('reviews', 'index')) { 'tests/Fixtures' } else { 'src' }
   # Modules share the host's runtime. Bundling another runtime in each module
   # creates duplicate framework assembly identities in the module load context.
   & $Dotnet publish (Join-Path $repository ($projectRoot + '/' + $package.Project + '/' + $package.Project + '.csproj')) @moduleCommon -o $moduleDirectory
   if ($LASTEXITCODE) { throw ('Module publish failed: ' + $package.Id) }
   # Only boundary assemblies are unified by the loader.
-  foreach ($shared in @('Epic.Mcp', 'Epic.Providers.Contracts', 'Epic.Labs.Workspace.Contracts', 'Epic.Labs.Reviews.Contracts', 'Epic.Labs.Index.Contracts', 'ModelContextProtocol', 'ModelContextProtocol.Core', 'ModelContextProtocol.Extensions.Apps',
+  foreach ($shared in @('Epic.Mcp', 'Epic.Configuration', 'Epic.Workspace.Contracts', 'Epic.Reviews.Contracts', 'ModelContextProtocol', 'ModelContextProtocol.Core', 'ModelContextProtocol.Extensions.Apps',
       'Microsoft.Extensions.DependencyInjection.Abstractions', 'Microsoft.Extensions.Options', 'Microsoft.Extensions.Logging.Abstractions')) {
     foreach ($extension in @('.dll', '.pdb', '.xml')) {
       $sharedPath = Join-Path $moduleDirectory ($shared + $extension)

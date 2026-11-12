@@ -1,5 +1,5 @@
-using Epic.Ado.Connector;
-using Epic.Ado.Connector.PullRequests;
+using Epic.Connectors.Ado;
+using Epic.Connectors.Ado.PullRequests;
 using Microsoft.TeamFoundation.Policy.WebApi;
 using Microsoft.TeamFoundation.SourceControl.WebApi;
 using Microsoft.VisualStudio.Services.Common;

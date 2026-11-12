@@ -42,7 +42,7 @@ public sealed class CapabilityRegistry(IReadOnlyList<IMcpModule> modules) : ICap
     /// <summary>
     /// Snapshots declared primitives so diagnostics can compare them with actual SDK discovery.
     /// </summary>
-    public IReadOnlyDictionary<string, McpFeature[]> DeclaredFeatures { get; } = modules.ToDictionary(item => item.Id, item => item.Features.ToArray(), StringComparer.Ordinal);
+    public Dictionary<string, McpFeature[]> DeclaredFeatures { get; } = modules.ToDictionary(item => item.Id, item => item.Features.ToArray(), StringComparer.Ordinal);
     /// <summary>
     /// Records service descriptor additions per selected module during single-threaded startup.
     /// </summary>
@@ -75,33 +75,4 @@ public sealed class CapabilityRegistry(IReadOnlyList<IMcpModule> modules) : ICap
     /// <param name="action">Ordinal action identifier.</param>
     /// <returns>True when a ready selected module declares the action; this is not a permission check.</returns>
     public bool Exists(string action) => Ready && modules.Any(item => item.Capabilities.Any(capability => capability.Action == action));
-}
-
-/// <summary>
-/// Invokes the optional evaluation port only when the initialized composition exposes it.
-/// </summary>
-/// <param name="registry">Initialized capability metadata.</param>
-/// <param name="authorization">Caller permission and optional operation-budget policy.</param>
-/// <param name="evaluator">Selected evaluation implementation, or null when the module is absent.</param>
-public sealed class PromptSubmissionPipeline(CapabilityRegistry registry, ICapabilityAuthorization authorization, IPromptEvaluator? evaluator = null)
-{
-    /// <summary>
-    /// Skips absent prompt assistance and awaits the selected evaluator otherwise.
-    /// </summary>
-    /// <remarks>
-    /// Does not catch evaluation failures; their exception identity is preserved. A missing module causes no evaluator call.
-    /// </remarks>
-    /// <param name="prompt">Caller text forwarded without rewriting.</param>
-    /// <param name="cancellationToken">Caller token forwarded unchanged to evaluation.</param>
-    /// <returns>The original evaluation result, or null when no ready prompt capability exists.</returns>
-    /// <exception cref="UnauthorizedAccessException">The selected action is not permitted.</exception>
-    /// <exception cref="InvalidOperationException">Metadata exposes prompt evaluation but no evaluator was registered.</exception>
-    public ValueTask<PromptEvaluationResult?> EvaluateAsync(string prompt, CancellationToken cancellationToken)
-    {
-        if (!registry.Exists("prompt.evaluate")) return ValueTask.FromResult<PromptEvaluationResult?>(null);
-        authorization.Demand("prompt.evaluate");
-        return EvaluateCoreAsync(prompt, cancellationToken);
-    }
-    private async ValueTask<PromptEvaluationResult?> EvaluateCoreAsync(string prompt, CancellationToken cancellationToken) =>
-        await (evaluator ?? throw new InvalidOperationException("Selected prompt evaluator is missing.")).EvaluateAsync(new(prompt), cancellationToken);
 }

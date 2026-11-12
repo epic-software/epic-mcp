@@ -1,9 +1,10 @@
-using Epic.Labs.Workspace.Domain;
+using WorkspaceAggregate = Epic.Workspace.Domain.Workspace;
+using Epic.Workspace.Domain;
 using Xunit;
 
 namespace Epic.Domain.Tests;
 
-[Trait("Requirement", "labs-workspace")]
+[Trait("Requirement", "workspace-domain")]
 public sealed class WorkspaceTests
 {
     private readonly Guid _organizationId = Guid.NewGuid();
@@ -90,6 +91,6 @@ public sealed class WorkspaceTests
         Assert.Same(remote, repository.PrimaryRemote);
     }
 
-    private Workspace NewWorkspace(string code = "lab", string name = "Lab") =>
+    private WorkspaceAggregate NewWorkspace(string code = "lab", string name = "Lab") =>
         new(Guid.NewGuid(), _organizationId, code, name);
 }

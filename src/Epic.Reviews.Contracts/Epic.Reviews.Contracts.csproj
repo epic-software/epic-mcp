@@ -1,0 +1,5 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <PropertyGroup>
+    <Description>Reviews-owned application ports and published responses without domain, persistence or provider SDK dependencies.</Description>
+  </PropertyGroup>
+</Project>

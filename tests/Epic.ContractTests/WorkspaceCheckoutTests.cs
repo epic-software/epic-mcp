@@ -1,6 +1,6 @@
-using Epic.Infra.Sql;
-using Epic.Infra.Sql.Findings;
-using Epic.Labs.Workspace.Contracts;
+using Epic.Workspace.Catalog.Data.Sql;
+using Epic.Database.Migrations;
+using Epic.Workspace.Contracts;
 using Xunit;
 
 namespace Epic.ContractTests;
@@ -18,18 +18,17 @@ public sealed class WorkspaceCheckoutTests
         var populatedId = Guid.NewGuid();
         await using (var db = EpicDbContextFactory.Create(path))
         {
-            db.AddRange(new WorkspaceRow(emptyId.ToString("D"), organization.ToString("D"), "a-empty", "Empty"),
-                new WorkspaceRow(populatedId.ToString("D"), organization.ToString("D"), "b-members", "Members"),
-                new WorkspaceRow(Guid.NewGuid().ToString("D"), Guid.NewGuid().ToString("D"), "outside", "Outside"));
+            db.InsertWorkspace(emptyId.ToString("D"), organization.ToString("D"), "a-empty", "Empty");
+            db.InsertWorkspace(populatedId.ToString("D"), organization.ToString("D"), "b-members", "Members");
+            db.InsertWorkspace(Guid.NewGuid().ToString("D"), Guid.NewGuid().ToString("D"), "outside", "Outside");
             foreach (var name in new[] { "Zulu", "Alpha" })
             {
                 var id = Guid.NewGuid().ToString("D");
-                db.Add(new RepositoryRow { RepositoryId = id, OrganizationId = organization.ToString("D"), Origin = "Local" });
-                db.Add(new WorkspaceRepositoryRow(id, populatedId.ToString("D"), organization.ToString("D"), name, name.ToUpperInvariant(), "C:/checkouts/" + name));
+                db.InsertRepository(id, organization.ToString("D"), "Local");
+                db.InsertCheckout(id, populatedId.ToString("D"), organization.ToString("D"), name, name.ToUpperInvariant(), "C:/checkouts/" + name);
             }
-            await db.SaveChangesAsync();
         }
-        IWorkspaceCatalog catalog = new SqlWorkspaceCatalog(path);
+        IWorkspaceCatalogQueryService catalog = new SqliteWorkspaceCatalogQueryService(path);
         Assert.Equal(new[] { "a-empty", "b-members" }, catalog.ListWorkspaces(organization).Select(row => row.Code));
         Assert.Equal(3, catalog.ListWorkspaces().Count);
         Assert.Equal(emptyId, catalog.FindWorkspace(emptyId)!.Id);

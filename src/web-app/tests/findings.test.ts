@@ -23,7 +23,7 @@ const filters: ReviewFilters = {
   query: "",
   pullRequestNumber: "",
   severity: "",
-  repositoryKey: "",
+  repositoryId: "",
   publication: "",
 }
 
@@ -112,7 +112,7 @@ test("Finding detail resolves repository-scoped current and initial revisions wi
     contentRevisions: [
       {
         ...nextContent,
-        repositoryKey: "another-repository",
+        repositoryId: "another-repository",
         title: "Foreign content",
       },
       ...reviewFindings.contentRevisions,
@@ -131,14 +131,14 @@ test("Finding detail resolves repository-scoped current and initial revisions wi
           ...model,
           contentRevisions: model.contentRevisions.filter(
             (content) =>
-              content.repositoryKey !== original.finding.owner.repositoryKey,
+              content.repositoryId !== original.finding.owner.repositoryId,
           ),
         },
         "FND-001",
       ),
     /unavailable in this repository/,
   )
-  assert.equal(original.content.reproductionReport!.actualResult, null)
+  assert.match(original.content.reproductionReport!.plan, /Expect one payment operation/)
   assert.deepEqual(original.content.reproductionReport!.runs, [])
   assert.equal(
     findingDetail(model, "FND-002")!.content.reproductionReport,
@@ -162,13 +162,13 @@ test("review search and combined filters cover identity content location attribu
     filterReviewRows(rows, {
       ...filters,
       severity: "High",
-      repositoryKey: "sample-commerce",
+      repositoryId: "sample-commerce",
       publication: "Posted",
     }).map((row) => row.id),
     ["FND-002"],
   )
   assert.equal(
-    filterReviewRows(rows, { ...filters, repositoryKey: "foreign" }).length,
+    filterReviewRows(rows, { ...filters, repositoryId: "foreign" }).length,
     0,
   )
   const edited = rows.map((row) =>
@@ -203,22 +203,22 @@ test("review grouping orders severity and preserves rows through repository and 
 
 test("the PR number filter matches exact numbers and combines with repository scope", () => {
   const source = reviewRows(reviewFindings, "findings")[0]
-  const row = (id: string, repositoryKey: string, pullRequestNumber: number | null) => ({
-    ...source, id, owner: { ...source.owner, repositoryKey, pullRequestNumber },
+  const row = (id: string, repositoryId: string, pullRequestNumber: number | null) => ({
+    ...source, id, owner: { ...source.owner, repositoryId, pullRequestNumber },
   })
   const rows = [row("match", "pricing", 7600), row("other-repo", "other", 7600),
     row("prefix", "pricing", 76001), row("no-pr", "pricing", null)]
   assert.deepEqual(filterReviewRows(rows, {
-    ...filters, pullRequestNumber: "#7600", repositoryKey: "pricing",
+    ...filters, pullRequestNumber: "#7600", repositoryId: "pricing",
   }).map((finding) => finding.id), ["match"])
 })
 
 test("the review breadcrumb names one repository and falls back for mixed results", () => {
   const row = reviewRows(reviewFindings, "findings")[0]
-  const other = { ...row, owner: { ...row.owner, repositoryKey: "other", repositoryName: "other-repo" } }
+  const other = { ...row, owner: { ...row.owner, repositoryId: "other", repositoryName: "other-repo" } }
   assert.equal(reviewRepositoryName([row], filters), row.owner.repositoryName)
   assert.equal(reviewRepositoryName([row, other], filters), "All repositories")
-  assert.equal(reviewRepositoryName([row, other], { ...filters, repositoryKey: "other" }), "other-repo")
+  assert.equal(reviewRepositoryName([row, other], { ...filters, repositoryId: "other" }), "other-repo")
 })
 
 test("the designated code excerpt wins over the first excerpt", () => {

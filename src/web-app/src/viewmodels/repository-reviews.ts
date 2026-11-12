@@ -1,12 +1,12 @@
-import type { WorkspaceReviewRepository } from "../lib/workspace-gateway.ts"
+import type { RepositoryReviewCatalog } from "../lib/workspace-gateway.ts"
 
 export type RepositoryReviewFilter = "all" | "pull-requests"
 
 export function filterRepositoryReviews(
-  repositories: readonly WorkspaceReviewRepository[],
+  repositories: readonly RepositoryReviewCatalog[],
   query: string,
   filter: RepositoryReviewFilter,
-): WorkspaceReviewRepository[] {
+): RepositoryReviewCatalog[] {
   const search = query.trim().toLowerCase()
   return repositories.flatMap(repository => {
     const repositoryMatches = [repository.repositoryName, repository.shortName, repository.workspaceName, repository.checkoutPath]

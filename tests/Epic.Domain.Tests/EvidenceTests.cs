@@ -1,8 +1,8 @@
-using Epic.Labs.Reviews.Domain;
-using Epic.Labs.Reviews.Domain.Base;
-using Epic.Labs.Reviews.Domain.Code;
-using Epic.Labs.Reviews.Domain.Flag;
-using Epic.Labs.Reviews.Domain.Verification;
+using Epic.Reviews.Domain;
+using Epic.Reviews.Domain.Base;
+using Epic.Reviews.Domain.Code;
+using Epic.Reviews.Domain.Flag;
+using Epic.Reviews.Domain.Verification;
 using Xunit;
 
 namespace Epic.Domain.Tests;

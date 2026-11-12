@@ -1,5 +1,5 @@
 <Project Sdk="Microsoft.NET.Sdk">
   <ItemGroup>
-    <ProjectReference Include="../Epic.Providers.Contracts/Epic.Providers.Contracts.csproj" />
+    <ProjectReference Include="../Epic.Reviews.Contracts/Epic.Reviews.Contracts.csproj" />
   </ItemGroup>
 </Project>

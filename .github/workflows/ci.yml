@@ -24,7 +24,7 @@ jobs:
           cache: npm
           cache-dependency-path: |
             src/web-app/package-lock.json
-            src/index-web/package-lock.json
+            src/index-app/package-lock.json
       - name: Test .NET solution
         shell: pwsh
         run: dotnet test Epic.slnx
@@ -33,7 +33,7 @@ jobs:
       fail-fast: false
       matrix:
         os: [windows-latest, ubuntu-latest]
-        app: [web-app, index-web]
+        app: [web-app, index-app]
     runs-on: ${{ matrix.os }}
     defaults:
       run:

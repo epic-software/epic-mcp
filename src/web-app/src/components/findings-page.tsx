@@ -1,4 +1,6 @@
-import { useRef, useState, type Dispatch, type SetStateAction } from "react"
+import { ChainDetails, CitationDetails, ReproductionDetails } from "@/components/review-evidence"
+import type { FlagVerdict } from "@/lib/review-contracts"
+import { useEffect, useRef, useState, type Dispatch, type SetStateAction } from "react"
 import {
   ChevronDown,
   ChevronLeft,
@@ -132,12 +134,14 @@ export function FindingsPage({
   filters,
   setFilters,
   onDecideFlag,
+  onReadDetail,
 }: {
   model: ReviewWorkspaceViewModel
   collection: ReviewCollection
   filters: ReviewFilters
   setFilters: Dispatch<SetStateAction<ReviewFilters>>
-  onDecideFlag: (id: string, accept: boolean) => Promise<void>
+  onDecideFlag: (id: string, verdict: FlagVerdict) => Promise<void>
+  onReadDetail: (kind: "Finding" | "Flag", id: string, signal?: AbortSignal) => Promise<void>
 }) {
   const [grouping, setGrouping] = useState<ReviewGrouping>("severity")
   const [columns, setColumns] = useState({
@@ -151,6 +155,16 @@ export function FindingsPage({
     kind: ReviewRowViewModel["kind"]
     mode: "summary" | "comment"
   } | null>(null)
+  const [detailError, setDetailError] = useState("")
+  useEffect(() => {
+    if (!quickview) return
+    const controller = new AbortController()
+    setDetailError("")
+    void onReadDetail(quickview.kind, quickview.id, controller.signal).catch(error => {
+      if (!controller.signal.aborted) setDetailError(error instanceof Error ? error.message : "Could not load evidence.")
+    })
+    return () => controller.abort()
+  }, [quickview?.kind, quickview?.id, onReadDetail])
   const [savingDecision, setSavingDecision] = useState(false)
   const [decisionError, setDecisionError] = useState("")
   const searchRef = useRef<HTMLInputElement>(null)
@@ -169,7 +183,7 @@ export function FindingsPage({
   const nextRow = selectedPosition >= 0 ? navigationRows[selectedPosition + 1] : undefined
   const activeFilters = [
     filters.severity,
-    filters.repositoryKey,
+    filters.repositoryId,
     filters.publication,
     filters.pullRequestNumber,
   ].filter(Boolean).length
@@ -177,8 +191,8 @@ export function FindingsPage({
   const repositories = [
     ...new Map(
       rows.map((row) => [
-        row.owner.repositoryKey,
-        { value: row.owner.repositoryKey, label: row.owner.repositoryName },
+        row.owner.repositoryId,
+        { value: row.owner.repositoryId, label: row.owner.repositoryName },
       ]),
     ).values(),
   ]
@@ -200,12 +214,12 @@ export function FindingsPage({
     setDecisionError("")
     setQuickview({ id: row.id, kind: row.kind, mode: "summary" })
   }
-  async function decideFlag(accept: boolean) {
+  async function decideFlag(verdict: FlagVerdict) {
     if (!selectedRow || savingDecision) return
     setSavingDecision(true)
     setDecisionError("")
     try {
-      await onDecideFlag(selectedRow.id, accept)
+      await onDecideFlag(selectedRow.id, verdict)
       setQuickview(null)
     } catch (error) {
       setDecisionError(error instanceof Error ? error.message : "Could not save the Flag decision.")
@@ -307,8 +321,8 @@ export function FindingsPage({
                   />
                   <FilterSelect
                     label="Repository"
-                    value={filters.repositoryKey}
-                    onChange={(value) => changeFilter("repositoryKey", value)}
+                    value={filters.repositoryId}
+                    onChange={(value) => changeFilter("repositoryId", value)}
                     options={repositories}
                   />
                   <div className="grid gap-2">
@@ -654,7 +668,7 @@ export function FindingsPage({
             </Table>
           )}
           <p className="pt-2 text-xs text-muted-foreground">
-            Showing {filtered.length} of {rows.length}{" "}
+            Showing {filtered.length} of {rows.length} loaded{" "}
             {collection === "flags" ? "flags" : collection === "archive" ? "records" : "findings"}
           </p>
         </TabsContent>
@@ -693,11 +707,10 @@ export function FindingsPage({
             <SheetTitle className="wrap-anywhere text-2xl leading-tight tracking-tight">{selectedRow?.content.title}</SheetTitle>
             <SheetDescription>
               {selectedRow && <>
-                {selectedRow.content.reporter || !selectedRow.raisedBy ? "Reported by " : "Raised by "}
-                {selectedRow.content.reporter?.name ?? selectedRow.raisedBy?.name ?? "Not recorded"}
-                {" at "}
-                {formatReviewTimestamp(selectedRow.content.reporter ? selectedRow.date
-                  : selectedRow.raisedBy?.raisedAt ?? selectedRow.date) ?? "Not recorded"}
+                Reporter: {selectedRow.content.reporter?.name ?? "Not supplied"}.
+                {selectedRow.raisedBy && <> Flag raised by {selectedRow.raisedBy.name} at {formatReviewTimestamp(selectedRow.raisedBy.raisedAt) ?? "Time not supplied"}.</>}
+                {selectedRow.decision && <> {selectedRow.decision.verdict} by {selectedRow.decision.decidedBy} at {formatReviewTimestamp(selectedRow.decision.decidedAt) ?? "Time not supplied"}.</>}
+
               </>}
             </SheetDescription>
           </SheetHeader>
@@ -710,19 +723,27 @@ export function FindingsPage({
                 />
               ) : (
                 <>
-                  <ConcernSummary content={selectedRow.content} compact />
-                  {selectedExcerpt && <CodeExcerpt excerpt={selectedExcerpt} />}
+                  {detailError && <p role="alert">{detailError}</p>}
+                  {selectedRow.content.evidenceLoaded === false && !detailError && <p role="status">Loading evidence...</p>}
+                  <ConcernSummary content={selectedRow.content} compact={selectedRow.kind !== "Flag"} />
+                  {selectedRow.kind === "Finding" && selectedExcerpt && <CodeExcerpt excerpt={selectedExcerpt} />}
+                  {selectedRow.kind === "Flag" && selectedRow.content.evidenceLoaded !== false && <>
+                    <section className="space-y-3 border-t pt-5"><h3 className="font-semibold">Chain of events and source evidence</h3><ChainDetails content={selectedRow.content} /></section>
+                    <section className="space-y-3 border-t pt-5"><h3 className="font-semibold">Reproduction and verification</h3><ReproductionDetails content={selectedRow.content} /></section>
+                    <section className="space-y-3 border-t pt-5"><h3 className="font-semibold">Sources</h3><CitationDetails content={selectedRow.content} /></section>
+                  </>}
                   {selectedRow.kind === "Flag" && selectedRow.originLabel === "Raised" && (
                     <div className="space-y-2">
                       {decisionError && <p role="alert" className="text-sm text-destructive">{decisionError}</p>}
                       <div className="flex flex-wrap justify-end gap-2">
-                        <Button variant="outline" disabled={savingDecision} onClick={() => void decideFlag(false)}>Dismiss</Button>
-                        <Button disabled={savingDecision} onClick={() => void decideFlag(true)}>Accept</Button>
+                        <Button variant="outline" disabled={savingDecision || selectedRow.content.evidenceLoaded === false || Boolean(detailError)} onClick={() => void decideFlag("Dismissed")}>Dismiss</Button>
+                        <Button disabled={savingDecision} onClick={() => void decideFlag("Accepted")}>Accept</Button>
                       </div>
                     </div>
                   )}
                 </>
               )}
+              {selectedRow.kind === "Flag" && selectedRow.decision?.findingId && <Button asChild variant="outline"><a href={findingHref(selectedRow.decision.findingId)}>Open accepted Finding</a></Button>}
               {selectedRow.kind === "Finding" && (
                 <Button
                   asChild

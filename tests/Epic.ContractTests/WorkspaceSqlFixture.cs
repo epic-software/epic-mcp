@@ -1,0 +1,41 @@
+using Microsoft.EntityFrameworkCore;
+
+namespace Epic.ContractTests;
+
+/// <summary>
+/// Keeps fixture setup independent of the adapter's private CLR mappings.
+/// </summary>
+internal static class WorkspaceSqlFixture
+{
+    /// <summary>
+    /// Establishes catalog scope through the deployed schema.
+    /// </summary>
+    internal static void InsertWorkspace(this DbContext db, string id, string organization, string code, string name) =>
+        db.Database.ExecuteSql($"INSERT INTO Workspaces (WorkspaceId, OrganizationId, Code, Name) VALUES ({id}, {organization}, {code}, {name})");
+
+    /// <summary>
+    /// Supplies repository identity independently of checkout membership.
+    /// </summary>
+    internal static void InsertRepository(this DbContext db, string id, string organization, string origin, string? shortName = null) =>
+        db.Database.ExecuteSql($"INSERT INTO Repositories (RepositoryId, OrganizationId, Origin, ShortName) VALUES ({id}, {organization}, {origin}, {shortName})");
+
+    /// <summary>
+    /// Exercises membership constraints without depending on the adapter's row classes.
+    /// </summary>
+    internal static void InsertCheckout(this DbContext db, string repository, string workspace, string organization,
+        string name, string nameKey, string? path) =>
+        db.Database.ExecuteSql($"INSERT INTO WorkspaceRepositories (RepositoryId, WorkspaceId, OrganizationId, CheckoutName, CheckoutNameKey, CheckoutPath) VALUES ({repository}, {workspace}, {organization}, {name}, {nameKey}, {path})");
+
+    /// <summary>
+    /// Establishes the endpoint scope required by hosted remote fixtures.
+    /// </summary>
+    internal static void InsertProvider(this DbContext db, string id, string organization, string provider, string url) =>
+        db.Database.ExecuteSql($"INSERT INTO ProviderConnections (ConnectionId, OrganizationId, Provider, ServiceUrl) VALUES ({id}, {organization}, {provider}, {url})");
+
+    /// <summary>
+    /// Allows resolved and unresolved provider observations to be arranged independently.
+    /// </summary>
+    internal static void InsertRemote(this DbContext db, string repository, int ordinal, string organization, string url,
+        string? connection, string? locator, string? identity) =>
+        db.Database.ExecuteSql($"INSERT INTO RepositoryRemotes (RepositoryId, Ordinal, OrganizationId, CloneUrl, ConnectionId, RepositoryLocator, ProviderIdentity) VALUES ({repository}, {ordinal}, {organization}, {url}, {connection}, {locator}, {identity})");
+}

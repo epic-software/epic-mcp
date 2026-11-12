@@ -60,6 +60,7 @@ public sealed class PublishedPackages : IAsyncLifetime
             "-Dotnet", ServerProcess.Dotnet, "-Output", Path.GetRelativePath(ServerProcess.Repository, Path.Combine(Root, name)),
             "-Configuration", typeof(PublishedPackages).Assembly.GetCustomAttribute<AssemblyConfigurationAttribute>()!.Configuration
         }) start.ArgumentList.Add(argument);
+        start.Environment["ArtifactsPath"] = Path.Combine(Root, "build", name);
         if (fixtures) start.ArgumentList.Add("-FixtureModules");
 
         using var process = Process.Start(start)!;

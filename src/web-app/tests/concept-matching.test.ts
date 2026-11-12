@@ -1,8 +1,8 @@
 import assert from "node:assert/strict"
 import { test } from "node:test"
 
-import type { Concept } from "../src/domain/model.ts"
-import { createConceptMatcher } from "../src/lib/concept-matching.ts"
+import type { Concept } from "../src/modules/domain-driven-design/domain/model.ts"
+import { createConceptMatcher } from "../src/modules/domain-driven-design/lib/concept-matching.ts"
 
 function concept(name: string, contextId = "review"): Concept {
   return { id: `${contextId}:${name}`, contextId, name, definition: `${name} in ${contextId}.`, kind: null, notes: "", reviewStatus: "Draft" }

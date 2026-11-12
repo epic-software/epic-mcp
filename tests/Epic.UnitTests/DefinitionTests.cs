@@ -1,4 +1,4 @@
-using Epic.Labs.Workspace.Definitions.Domain;
+using Epic.DomainDrivenDesign.Domain;
 using Xunit;
 
 namespace Epic.UnitTests;

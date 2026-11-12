@@ -1,15 +1,18 @@
-using Epic.Configuration;
-using Epic.Providers.Contracts.Git;
-using Epic.Providers.Contracts.PullRequests;
-using Epic.Labs.Reviews.Contracts;
+using Epic.Index.Data.Sql;
+using Epic.Workspace.Catalog.Data.Sql;
+using Epic.Workspace.Data.Sql;
+using Epic.Reviews.Data.Sql;
+using Epic.Database.Migrations;
+using Epic.Infra.Sqlite;
+using Epic.Workspace.Contracts;
+using Epic.Reviews.Contracts.Git;
+using Epic.Reviews.Contracts.PullRequests;
+using Epic.Reviews.Contracts;
 using System.Text.Json;
-using Epic.Labs.Reviews.Domain.PullRequests;
-using Epic.Infra.Sql;
-using Epic.Infra.Sql.Findings;
-using Epic.Labs.Reviews;
-using Epic.Labs.Reviews.Persistence;
-using Epic.Labs.Workspace;
-using Epic.Labs.Workspace.Persistence;
+using Epic.Reviews.Domain.PullRequests;
+using Epic.Reviews;
+using Epic.Workspace;
+using Epic.Workspace.Persistence;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.EntityFrameworkCore.Infrastructure;
 using Microsoft.EntityFrameworkCore.Migrations;
@@ -28,13 +31,13 @@ public sealed class RepositoryPullRequestPersistenceTests
         var database = Path.Combine(directory.Path, "epic.db");
         await EpicDatabaseMigrator.ApplyAsync(database);
         var (workspaceId, id) = await RegisterAsync(database);
-        var store = new RepositoryReviewStore(database);
+        var store = new SqlitePullRequestReviewStorageService(database);
         var source = new Source();
         var service = new ReviewSession(database, new Origin(), source);
         var (otherWorkspaceId, otherRepositoryId) = await RegisterAsync(database);
         var catalog = Assert.Single(await service.ListAsync(workspaceId, CancellationToken.None));
-        Assert.Equal(id, catalog.RepositoryId);
-        Assert.Equal(otherRepositoryId, Assert.Single(await service.ListAsync(otherWorkspaceId, CancellationToken.None)).RepositoryId);
+        Assert.Equal(Guid.Parse(id), catalog.RepositoryId);
+        Assert.Equal(Guid.Parse(otherRepositoryId), Assert.Single(await service.ListAsync(otherWorkspaceId, CancellationToken.None)).RepositoryId);
         await Assert.ThrowsAsync<PullRequestAccessException>(() => service.ReviewAsync(otherWorkspaceId, id, Source.Pull(42).Identity, CancellationToken.None));
         await Assert.ThrowsAsync<PullRequestAccessException>(() => service.DetailAsync(otherWorkspaceId, id, Source.Pull(42).Identity, CancellationToken.None));
         Assert.Equal(2, catalog.PullRequests.Length);
@@ -55,7 +58,7 @@ public sealed class RepositoryPullRequestPersistenceTests
 
         var restarted = new ReviewSession(database, new Origin(), source);
         var reloaded = Assert.Single(await restarted.ListAsync(workspaceId, CancellationToken.None));
-        Assert.Contains(await restarted.ReviewsAsync(workspaceId), review => review.RepositoryId == id && review.Identity == Source.Pull(42).Identity);
+        Assert.Contains(await restarted.ReviewsAsync(workspaceId), review => review.RepositoryId == Guid.Parse(id) && review.Identity == Source.Pull(42).Identity);
         Assert.False(reloaded.PullRequests.Single(x => x.Number == 7).IsLocal);
         var json = JsonSerializer.SerializeToElement(reloaded, JsonSerializerOptions.Web);
         Assert.All(json.GetProperty("pullRequests").EnumerateArray(), pull => Assert.False(pull.TryGetProperty("findings", out _)));
@@ -79,8 +82,9 @@ public sealed class RepositoryPullRequestPersistenceTests
         var (workspaceId, id) = await RegisterAsync(database);
         var registrations = new ServiceCollection();
         registrations.AddReviewsPersistence(database);
+            registrations.AddWorkspaceCatalog(database);
         using var services = registrations.BuildServiceProvider();
-        var findings = new FindingService(services.GetRequiredService<IFindingRepository>());
+        var findings = new FindingService(services.GetRequiredService<IFindingStorageService>());
         var finding = await findings.RegisterAsync(new("operation", "Title", "Description", "owner", "repo", "revision", 1,
             "High", "", Guid.Parse(id), PullRequest: PullRequestPayload.FromDomain(PullRequestMapping.ToDomain(Source.Pull(42)))), CancellationToken.None);
 
@@ -97,7 +101,7 @@ public sealed class RepositoryPullRequestPersistenceTests
 
         var restarted = new ReviewSession(database, new Origin(), source);
         var reloaded = Assert.Single(await restarted.ListAsync(workspaceId, CancellationToken.None));
-        Assert.Contains(await restarted.ReviewsAsync(workspaceId), review => review.RepositoryId == id && review.Identity == Source.Pull(42).Identity);
+        Assert.Contains(await restarted.ReviewsAsync(workspaceId), review => review.RepositoryId == Guid.Parse(id) && review.Identity == Source.Pull(42).Identity);
         Assert.False(Assert.Single(reloaded.PullRequests, pull => pull.Number == 7).IsLocal);
         var detail = await restarted.DetailAsync(workspaceId, id, Source.Pull(42).Identity, CancellationToken.None);
         Assert.True(detail.Details.Summary.IsLocal);
@@ -125,14 +129,14 @@ public sealed class RepositoryPullRequestPersistenceTests
             INSERT INTO WorkspacePullRequestReviews (PullRequestId) VALUES ({originalId});
             """);
 
-        await Assert.ThrowsAsync<EpicDatabaseSchemaException>(async () =>
-            await EpicDatabaseMigrator.VerifyAsync(database, EpicDatabaseFeature.Index));
-        await Assert.ThrowsAsync<EpicDatabaseSchemaException>(async () =>
-            await EpicDatabaseMigrator.VerifyAsync(database, EpicDatabaseFeature.Workspace));
-        await Assert.ThrowsAsync<EpicDatabaseSchemaException>(async () =>
-            await EpicDatabaseMigrator.VerifyAsync(database, EpicDatabaseFeature.Reviews));
+        await Assert.ThrowsAsync<SqliteSchemaException>(async () =>
+            await IndexSqlRegistration.VerifySchemaAsync(database, CancellationToken.None));
+        await Assert.ThrowsAsync<SqliteSchemaException>(async () =>
+            await WorkspacePersistence.VerifySchemaAsync(database, CancellationToken.None));
+        await Assert.ThrowsAsync<SqliteSchemaException>(async () =>
+            await ReviewsPersistence.VerifySchemaAsync(database, CancellationToken.None));
         await EpicDatabaseMigrator.ApplyAsync(database);
-        await EpicDatabaseMigrator.VerifyAsync(database, EpicDatabaseFeature.Index);
+        await IndexSqlRegistration.VerifySchemaAsync(database, CancellationToken.None);
 
         var origin = new Origin();
         var source = new Source();
@@ -163,9 +167,9 @@ public sealed class RepositoryPullRequestPersistenceTests
         var database = Path.Combine(directory.Path, "epic.db");
         await EpicDatabaseMigrator.ApplyAsync(database);
         var (workspaceId, id) = await RegisterAsync(database, Guid.NewGuid());
-        var store = new RepositoryReviewStore(database);
+        var store = new SqlitePullRequestReviewStorageService(database);
         Assert.Empty(await store.ListAsync(workspaceId, CancellationToken.None));
-        await Assert.ThrowsAsync<PullRequestAccessException>(() => store.RetainAsync(workspaceId, id, PullRequestMapping.ToDomain(Source.Pull(42)), CancellationToken.None));
+        await Assert.ThrowsAsync<PullRequestAccessException>(() => store.RetainAsync(workspaceId, Guid.Parse(id), PullRequestMapping.ToDomain(Source.Pull(42)), CancellationToken.None));
         await using var db = EpicDbContextFactory.Create(database);
         Assert.Empty(await db.Set<PullRequest>().ToListAsync());
     }
@@ -177,14 +181,13 @@ public sealed class RepositoryPullRequestPersistenceTests
         var database = Path.Combine(directory.Path, "epic.db");
         await EpicDatabaseMigrator.ApplyAsync(database);
         var (workspaceId, repositoryId) = await RegisterAsync(database);
-        Assert.Single(new SqlWorkspaceCatalog(database).ListRepositories(workspaceId));
+        Assert.Single(new SqliteWorkspaceCatalogQueryService(database).ListRepositories(workspaceId));
         await using (var db = EpicDbContextFactory.Create(database))
         {
-            db.Remove(await db.Set<WorkspaceRepositoryRow>().SingleAsync(row => row.RepositoryId == repositoryId));
-            await db.SaveChangesAsync();
+            await db.Database.ExecuteSqlAsync($"DELETE FROM WorkspaceRepositories WHERE RepositoryId = {repositoryId}");
         }
-        var error = await Assert.ThrowsAsync<PullRequestAccessException>(() => new RepositoryReviewStore(database)
-            .RetainAsync(workspaceId, repositoryId, PullRequestMapping.ToDomain(Source.Pull(42)), CancellationToken.None));
+        var error = await Assert.ThrowsAsync<PullRequestAccessException>(() => new SqlitePullRequestReviewStorageService(database)
+            .RetainAsync(workspaceId, Guid.Parse(repositoryId), PullRequestMapping.ToDomain(Source.Pull(42)), CancellationToken.None));
         Assert.Equal("The repository is no longer registered in this workspace.", error.Message);
         await using var reopened = EpicDbContextFactory.Create(database);
         Assert.Empty(await reopened.Set<PullRequest>().ToArrayAsync());
@@ -192,29 +195,28 @@ public sealed class RepositoryPullRequestPersistenceTests
 
     private static async Task<(Guid WorkspaceId, string RepositoryId)> RegisterAsync(string database, Guid? organizationId = null)
     {
-        var organization = (organizationId ?? InstallationDefaults.OrganizationId).ToString("D");
+        var organization = (organizationId ?? WorkspaceCatalogScope.OrganizationId).ToString("D");
         var workspaceId = Guid.NewGuid();
         var workspace = workspaceId.ToString("D");
         var repository = Guid.NewGuid().ToString("D");
         await using var db = EpicDbContextFactory.Create(database);
-        db.Add(new WorkspaceRow(workspace, organization, workspaceId.ToString("N")[..20], "Workspace"));
-        db.Add(new RepositoryRow { RepositoryId = repository, OrganizationId = organization, Origin = "Local", ShortName = "repo" });
-        db.Add(new WorkspaceRepositoryRow(repository, workspace, organization, "Repository", "REPOSITORY", "C:/repo"));
-        await db.SaveChangesAsync();
+        db.InsertWorkspace(workspace, organization, workspaceId.ToString("N")[..20], "Workspace");
+        db.InsertRepository(repository, organization, "Local", "repo");
+        db.InsertCheckout(repository, workspace, organization, "Repository", "REPOSITORY", "C:/repo");
         return (workspaceId, repository);
     }
 
 
     private sealed class ReviewSession(string database, IGitOriginQueryService origin, IPullRequestQueryService source)
     {
-        private readonly RepositoryPullRequests browsing = new(new SqlWorkspaceCatalog(database), origin, source);
-        private readonly RepositoryReviewStore store = new(database);
+        private readonly RepositoryPullRequests browsing = new(new SqliteWorkspaceCatalogQueryService(database), origin, source);
+        private readonly SqlitePullRequestReviewStorageService store = new(database);
         public Task<RepositoryPullRequestCatalog[]> ListAsync(Guid workspaceId, CancellationToken token) => browsing.ListAsync(workspaceId, token);
         public Task<PullRequestReviewReference[]> ReviewsAsync(Guid workspaceId) => store.ListAsync(workspaceId, CancellationToken.None);
         public Task<PullRequestSummary> ReviewAsync(Guid workspaceId, string repositoryId, PullRequestLocatorDto identity, CancellationToken token) =>
-            new PullRequestReviews(new SqlWorkspaceCatalog(database), store, origin, source).ReviewAsync(workspaceId, repositoryId, identity, token);
+            new PullRequestReviews(new SqliteWorkspaceCatalogQueryService(database), store, origin, source).ReviewAsync(workspaceId, Guid.Parse(repositoryId), identity, token);
         public Task<RepositoryPullRequestDetail> DetailAsync(Guid workspaceId, string repositoryId, PullRequestLocatorDto identity, CancellationToken token) =>
-            new PullRequestReviews(new SqlWorkspaceCatalog(database), store, origin, source).DetailAsync(workspaceId, repositoryId, identity, token);
+            new PullRequestReviews(new SqliteWorkspaceCatalogQueryService(database), store, origin, source).DetailAsync(workspaceId, Guid.Parse(repositoryId), identity, token);
     }
 
     private sealed class Origin : IGitOriginQueryService

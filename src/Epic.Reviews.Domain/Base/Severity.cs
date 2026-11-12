@@ -1,0 +1,66 @@
+using System.Text.Json.Serialization;
+
+namespace Epic.Reviews.Domain;
+
+/// <summary>
+/// Gives Flags and Findings one severity scale.
+/// </summary>
+/// <remarks>Authors choose the impact classification. The domain does not calculate severity from evidence.</remarks>
+[JsonConverter(typeof(JsonStringEnumConverter<SeverityLevel>))]
+public enum SeverityLevel
+{
+    /// <summary>
+    /// Supplies the display fallback for retained labels outside the supported scale.
+    /// </summary>
+    Medium,
+    /// <summary>
+    /// Identifies an authored Critical classification.
+    /// </summary>
+    Critical,
+    /// <summary>
+    /// Identifies an authored High classification.
+    /// </summary>
+    High,
+    /// <summary>
+    /// Identifies an authored Low classification.
+    /// </summary>
+    Low
+}
+
+/// <summary>
+/// Records a severity while preserving the original bytes of retained review evidence.
+/// </summary>
+public sealed record Severity
+{
+    /// <summary>
+    /// Preserves the value that participates in the immutable revision digest.
+    /// </summary>
+    public string Value { get; }
+
+    /// <summary>
+    /// Uses the default level for historical labels outside the current scale.
+    /// </summary>
+    [JsonIgnore]
+    public string DisplayValue => LevelName(Value) ?? nameof(SeverityLevel.Medium);
+
+    /// <summary>
+    /// Validates and canonicalizes a newly authored severity.
+    /// </summary>
+    /// <param name="value">Critical, High, Medium or Low, compared without case and without trimming.</param>
+    /// <exception cref="ArgumentException">The value does not name a supported level, including null or blank input.</exception>
+    public Severity(string value) : this(value, retainValue: false)
+    {
+    }
+
+    private Severity(string value, bool retainValue) => Value = retainValue
+        ? DomainGuard.Text(value, nameof(value))
+        : LevelName(value) ?? throw new ArgumentException("Choose Critical, High, Medium or Low.", nameof(value));
+
+    /// <summary>
+    /// Restores the original label for digest verification before presenting it on the current scale.
+    /// </summary>
+    internal static Severity FromRetained(string value) => new(value, retainValue: true);
+
+    private static string? LevelName(string value) =>
+        Enum.GetNames<SeverityLevel>().FirstOrDefault(name => name.Equals(value, StringComparison.OrdinalIgnoreCase));
+}

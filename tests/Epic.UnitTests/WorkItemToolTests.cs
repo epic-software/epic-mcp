@@ -1,6 +1,7 @@
-using Epic.Providers.Contracts.WorkItems;
-using Epic.Ado.Connector.Work;
-using Epic.Labs.Workspace;
+using Epic.Modules.Workspace;
+using Epic.Reviews.Contracts.WorkItems;
+using Epic.Connectors.Ado.Work;
+using Epic.Workspace;
 using Epic.Mcp;
 using ModelContextProtocol.Protocol;
 using Xunit;
@@ -13,7 +14,7 @@ public sealed class WorkItemToolTests
     private static readonly Uri Organization = new("https://dev.azure.com/example");
 
     [Fact]
-    public async Task Read_ReturnsCompleteMarkdownProvenanceAndIndexHandoff()
+    public async Task Read_ReturnsCompleteEvidenceAndSourceFormatWithoutChoosingStorage()
     {
         using var cancellation = new CancellationTokenSource();
         var source = new Source { Signal = cancellation.Token };
@@ -26,51 +27,11 @@ public sealed class WorkItemToolTests
         Assert.Equal(Source.Markdown, result.StructuredContent.Value.GetProperty("markdown").GetString());
         Assert.Equal(Source.Url, result.StructuredContent.Value.GetProperty("sourceUrl").GetString());
         var instructions = Assert.IsType<TextContentBlock>(Assert.Single(result.Content)).Text;
-        Assert.Contains("index_catalog", instructions);
-        Assert.Contains("index_work_item_dossier_save", instructions);
-        Assert.Contains("Sourced?", instructions);
-        const string expectedTemplate = """
-            # Dossier: <title>
-
-            ## Executive summary
-
-            ## Facts
-            | Id | Claim | Value | Valid for | Page | Sourced? |
-            | --- | --- | --- | --- | --- | --- |
-
-            # Requirements
-            | Id | Claim | Value | Valid for | Page | Sourced? |
-            | --- | --- | --- | --- | --- | --- |
-
-            ## People
-            | Name | Role and organization | What they did or said |
-            | --- | --- | --- |
-
-            ## Opinions
-            | Holder | Position | Page |
-            | --- | --- | --- |
-            """;
-        Assert.Equal(expectedTemplate.ReplaceLineEndings("\r\n"),
-            result.StructuredContent.Value.GetProperty("dossierTemplate").GetString());
-    }
-
-    [Theory]
-    [InlineData(false, null)]
-    [InlineData(true, "index.read")]
-    [InlineData(true, "index.write")]
-    public async Task Read_WithoutUsableIndexActions_ReturnsDossierInstructionsForConversation(bool indexSelected, string? deniedAction)
-    {
-        var authorization = new Authorization { DeniedAction = deniedAction };
-        var result = await CreateTools(new Source(), authorization, indexSelected).Read(42, CancellationToken.None);
-
-        Assert.NotEqual(true, result.IsError);
-        Assert.Equal(Source.Markdown, result.StructuredContent!.Value.GetProperty("markdown").GetString());
-        Assert.StartsWith("# Dossier:", result.StructuredContent.Value.GetProperty("dossierTemplate").GetString());
-        var instructions = Assert.IsType<TextContentBlock>(Assert.Single(result.Content)).Text;
+        Assert.StartsWith(Source.Instructions, instructions);
         Assert.Contains("Return the dossier in the conversation.", instructions);
-        Assert.DoesNotContain("index_catalog", instructions);
-        Assert.DoesNotContain("index_work_item_dossier_save", instructions);
-        Assert.Equal(new[] { "workspace.read" }, authorization.Actions);
+        Assert.Contains("only when the user explicitly requests saving", instructions);
+        Assert.DoesNotContain("index_", instructions);
+        Assert.Equal(Source.Template, result.StructuredContent.Value.GetProperty("dossierTemplate").GetString());
     }
 
     [Theory]
@@ -120,7 +81,7 @@ public sealed class WorkItemToolTests
     [Fact]
     public async Task Read_MissingOrganizationReportsSettingsBeforeCredentialOrNetworkAccess()
     {
-        var source = new AdoWorkItemReportService(_ => null, () => throw new InvalidOperationException("Credentials were requested."));
+        var source = new AdoWorkItemReportService(_ => ValueTask.FromResult<Uri?>(null), () => throw new InvalidOperationException("Credentials were requested."));
         var result = await CreateTools(source, new Authorization()).Read(42, CancellationToken.None);
         Assert.True(result.IsError);
         Assert.Contains("organization in Settings", Assert.IsType<TextContentBlock>(Assert.Single(result.Content)).Text);
@@ -132,22 +93,18 @@ public sealed class WorkItemToolTests
     [InlineData(" ")]
     public async Task Read_MissingCredentialsReportsHostConfigurationWithoutNetworkAccess(string? token)
     {
-        var source = new AdoWorkItemReportService(_ => Organization, () => token);
+        var source = new AdoWorkItemReportService(_ => ValueTask.FromResult<Uri?>(Organization), () => token);
         var result = await CreateTools(source, new Authorization()).Read(42, CancellationToken.None);
         Assert.True(result.IsError);
         Assert.Contains("EPIC_ADO_PAT", Assert.IsType<TextContentBlock>(Assert.Single(result.Content)).Text);
     }
 
-    private static WorkItemTools CreateTools(IWorkItemReportService source, Authorization authorization, bool indexSelected = true) =>
-        new(new WorkItemReports(source), authorization, new Capabilities(indexSelected));
-
-    private sealed class Capabilities(bool indexSelected) : ICapabilityAvailability
-    {
-        public bool Exists(string action) => indexSelected && action is "index.read" or "index.write";
-    }
-
+    private static WorkItemTools CreateTools(IWorkItemReportService source, Authorization authorization) =>
+        new(new WorkItemReports(source), authorization);
     private sealed class Source : IWorkItemReportService
     {
+        internal const string Template = "# Source report: <title>\r\n\r\n## Source evidence";
+        internal const string Instructions = "Use the source report format and cite the evidence.";
         internal const string Url = "https://dev.azure.com/example/Project/_workitems/edit/42";
         internal const string Markdown = "# User Story 42: Checkout\r\n\r\n## Acceptance criteria\r\nA valid order is accepted.\r\n\r\n## Test Case 43\r\n1. Place the order.\r\n";
         internal CancellationToken Signal { get; init; }
@@ -160,7 +117,7 @@ public sealed class WorkItemToolTests
             Assert.Equal(42, workItemId);
             Assert.Equal(Signal, cancellationToken);
             if (Failure is not null) throw Failure;
-            return Task.FromResult(new WorkItemReportDto(42, "Checkout", Url, Markdown));
+            return Task.FromResult(new WorkItemReportDto(42, "Checkout", Url, Markdown, Template, Instructions));
         }
     }
 

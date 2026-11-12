@@ -105,15 +105,6 @@ internal static class UiEndpoints
             if (input.ValueKind != JsonValueKind.Object) return Results.BadRequest();
             return Results.Json(await handler.InvokeAsync(action, input, context.RequestAborted), ModuleContract.Json);
         });
-        app.MapPost("/api/submissions/evaluate", async (PromptEvaluationRequest request, PromptSubmissionPipeline pipeline, HttpContext context) =>
-            Results.Json(new { Evaluation = await pipeline.EvaluateAsync(request.Prompt, context.RequestAborted) }, ModuleContract.Json));
-        app.MapGet("/ui/prompt/efficiency.js", (ICapabilityAuthorization authorization) =>
-        {
-            if (!registry.Ready || !httpActions.ContainsKey("prompt.metrics.read")) return Results.NotFound();
-            authorization.Demand("prompt.metrics.read");
-            var module = modules.Single(item => item.Module.Id == "prompt-assistance");
-            return Results.File(Path.Combine(module.Plan.Directory, "ui", "efficiency.js"), "text/javascript");
-        });
         if (Diagnostics.Enabled)
         {
             app.MapGet("/_test/probe", (ICapabilityAuthorization authorization) =>
@@ -148,20 +139,10 @@ internal static class UiEndpoints
             const section = document.createElement('section');
             const title = document.createElement('h2'); title.textContent = name; section.append(title);
             for (const action of capabilities.actions.filter(action =>
-              name === 'prompt-assistance' ? action.startsWith('prompt.') :
               action.startsWith(name + '.'))) {
               const label = document.createElement('p'); label.textContent = action; section.append(label);
             }
             main.append(section);
-          }
-          if (capabilities.actions.includes('prompt.metrics.read')) {
-            const panel = document.createElement('section'); main.append(panel);
-            const asset = await fetch('/ui/prompt/efficiency.js', { headers });
-            if (asset.ok) {
-              // Authenticated module code runs only after capability discovery.
-              const source = URL.createObjectURL(new Blob([await asset.text()], { type: 'text/javascript' }));
-              try { (await import(source)).render(panel, headers); } finally { URL.revokeObjectURL(source); }
-            }
           }
         });
         """;

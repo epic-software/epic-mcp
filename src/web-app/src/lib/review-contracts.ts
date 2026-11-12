@@ -1,0 +1,92 @@
+export type FlagVerdict = "Accepted" | "Dismissed"
+export type FlagStatus = "Raised" | FlagVerdict
+export type ReviewSeverity = "Critical" | "High" | "Medium" | "Low"
+export type ExecutionStatus = "Reproduced" | "NotReproduced" | "Inconclusive" | "Blocked" | "NotRun"
+
+export interface FlagDecisionReceipt {
+  flagId: string
+  verdict: FlagVerdict
+  findingId: string | null
+  decidedBy: string
+  decidedAt: string
+}
+export interface ReviewScope {
+  repositoryId: string
+  repositoryName: string | null
+  pullRequest: { number: number | null; url: string | null; branch: string | null } | null
+}
+export interface Reporter { displayName: string; initials: string | null; externalSubject: string | null }
+export interface RevisionSummary {
+  id: string
+  repositoryKey: string
+  title: string
+  description: string
+  severity: ReviewSeverity
+  reporter: Reporter | null
+}
+export interface FlagAttribution { name: string; raisedAt: string; flagDisplayId: string }
+export interface FindingSummary {
+  id: string
+  displayId: string
+  scope: ReviewScope
+  revision: RevisionSummary
+  initialRevisionId: string
+  sourceFlagId: string | null
+  raisedBy: FlagAttribution | null
+  createdAt: string
+  updatedAt: string
+}
+export interface FlagSummary {
+  id: string
+  displayId: string
+  scope: ReviewScope
+  revision: RevisionSummary
+  status: FlagStatus
+  raisedBy: FlagAttribution
+  decision: FlagDecisionReceipt | null
+}
+export interface ReviewPage<T> { items: T[]; nextCursor: number | null }
+export interface ReviewSnapshot { findings: ReviewPage<FindingSummary>; flags: ReviewPage<FlagSummary> }
+export interface ReviewContinuation { findingCursor?: number | null; flagCursor?: number | null; pageSize?: number }
+export interface CodeExcerpt {
+  id: string | null
+  repositoryKey: string
+  path: string
+  sourceLines: string | null
+  startLine: number | null
+  text: string
+  commit: string
+  highlightedRanges: { startLine: number; endLine: number }[]
+}
+export interface VerificationEvidence {
+  id: string
+  revisionRepositoryKey: string
+  revisionId: string
+  sourceRepositoryKey: string
+  sourceCommit: string
+  outcome: string
+  location: { repositoryKey: string; commit: string; path: string; sourceLines: string | null } | null
+  recordedAt: string | null
+  reproductionDate: string | null
+  suppliedAuthority: string | null
+  preconditions: string | null
+  scope: string | null
+}
+export interface ReproductionEvidence {
+  plan: string
+  runs: { outcome: ExecutionStatus; suppliedBy: string | null; output: string | null }[] | null
+  verification: VerificationEvidence[] | null
+}
+export interface Citation { reference: string; description: string | null; captures: { passage: string; suppliedBy: string | null }[] | null }
+export interface ReviewEvidence {
+  reporter: Reporter | null
+  claimAssessment: string | null
+  codeExcerpts: CodeExcerpt[] | null
+  chainOfEvents: { description: string; codeExcerptId: string | null }[] | null
+  reproduction: ReproductionEvidence | null
+  citations: Citation[] | null
+}
+export interface ReviewPresentation { primaryCodeExcerptId: string | null; claimRationale: string | null; likelihood: string | null }
+export interface EvidenceRevision extends Omit<RevisionSummary, "reporter"> { evidence: ReviewEvidence; presentation: ReviewPresentation }
+export interface FindingDetail { summary: FindingSummary; initialRevision: EvidenceRevision; currentRevision: EvidenceRevision }
+export interface FlagDetail { summary: FlagSummary; revision: EvidenceRevision }

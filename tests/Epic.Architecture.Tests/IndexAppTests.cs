@@ -1,7 +1,6 @@
 using System.Security.Cryptography;
 using System.Text;
 using System.Text.Json;
-using Epic.Labs.Index.Contracts.Dossiers;
 using Microsoft.Data.Sqlite;
 using ModelContextProtocol.Protocol;
 using Xunit;
@@ -18,7 +17,7 @@ public sealed class IndexAppTests
     private static readonly ClientCapabilities Apps = JsonSerializer.Deserialize<ClientCapabilities>(
         """{"extensions":{"io.modelcontextprotocol/ui":{"mimeTypes":["text/html;profile=mcp-app"]}}}""")!;
 
-    [Fact, Trait("Requirement", "index-project-workspace")]
+    [Fact]
     public async Task PublishedIndex_UploadsExactBytesAndRollsBackFailedPayloadWrites()
     {
         var (database, environment) = Paths();
@@ -58,24 +57,14 @@ public sealed class IndexAppTests
             var uploadUi = upload.ProtocolTool.Meta!["ui"]!;
             Assert.Null(uploadUi["resourceUri"]);
             Assert.Equal(new[] { "model", "app" }, uploadUi["visibility"]!.AsArray().Select(value => value!.GetValue<string>()));
-            var addDocument = Assert.Single(tools, tool => tool.Name == "index_work_item_dossier_save");
-            Assert.Null(addDocument.ProtocolTool.Meta?["ui"]);
+            Assert.DoesNotContain(tools, tool => tool.Name == "index_work_item_dossier_save");
             var catalogTool = Assert.Single(tools, tool => tool.Name == "index_catalog");
             Assert.Contains("model", catalogTool.ProtocolTool.Meta!["ui"]!["visibility"]!.AsArray().Select(value => value!.GetValue<string>()));
 
             var catalog = await Call(server, "catalog");
             Assert.Equal(2, catalog.GetProperty("workspaces").GetArrayLength());
-            Assert.Equal("review-project", (await Call(server, "open", ("projectKey", " review-project ")))
-                .GetProperty("projectKey").GetString());
-            await Error(server, "project_workspace_link", "registered Epic workspace",
-                ("projectKey", "review-project"), ("workspaceId", Guid.NewGuid()));
-            await Call(server, "project_workspace_link", ("projectKey", "review-project"), ("workspaceId", WorkspaceId));
-            await Call(server, "project_workspace_link", ("projectKey", "review-project"), ("workspaceId", OtherWorkspaceId));
-            await Call(server, "project_workspace_link", ("projectKey", "separate-project"), ("workspaceId", WorkspaceId));
-            Assert.Equal(OtherWorkspaceId, (await Call(server, "catalog", ("projectKey", "review-project")))
-                .GetProperty("projectWorkspaceId").GetString());
-            Assert.Equal(WorkspaceId, (await Call(server, "catalog", ("projectKey", "separate-project")))
-                .GetProperty("projectWorkspaceId").GetString());
+            Assert.Equal(new[] { "documents", "folders", "indexes", "workspaces" },
+                catalog.EnumerateObject().Select(property => property.Name).Order(StringComparer.Ordinal));
             await Call(server, "create", ("workspaceId", WorkspaceId), ("shortKey", "research"), ("title", "Research"), ("description", ""));
             await Error(server, "create", "already exists", ("workspaceId", WorkspaceId), ("shortKey", "research"), ("title", "Duplicate"), ("description", ""));
             await Call(server, "create", ("workspaceId", OtherWorkspaceId), ("shortKey", "research"),
@@ -131,13 +120,10 @@ public sealed class IndexAppTests
         }
 
         environment["MCP_ALLOWED_ACTIONS"] = "index.read";
-        environment["EPIC_PROJECT_KEY"] = "review-project";
         await using var restarted = await ServerProcess.StartAsync("index", extra: environment, capabilities: Apps);
 
         var persistedCatalog = await Call(restarted, "catalog");
-        Assert.Equal(OtherWorkspaceId, persistedCatalog.GetProperty("projectWorkspaceId").GetString());
-        await Error(restarted, "project_workspace_link", "not authorized",
-            ("projectKey", "review-project"), ("workspaceId", WorkspaceId));
+        Assert.Equal(2, persistedCatalog.GetProperty("workspaces").GetArrayLength());
         Assert.Contains(persistedCatalog.GetProperty("workspaces").EnumerateArray(),
             workspace => workspace.GetProperty("id").GetString() == WorkspaceId);
         var documents = persistedCatalog.GetProperty("documents").EnumerateArray().ToArray();
@@ -393,7 +379,7 @@ public sealed class IndexAppTests
     }
 
     [Fact, Trait("Requirement", "index-composition"), Trait("Requirement", "index-mermaid-preview"), Trait("Requirement", "index-explicit-open")]
-    public async Task PublishedIndex_AloneExposesItsAppAndPersistsADossier()
+    public async Task PublishedIndex_ImplicitWorkspaceExposesBothAppsAndPersistsADossier()
     {
         var (database, environment) = Paths();
         await using var server = await ServerProcess.StartAsync("index", extra: environment, capabilities: Apps);
@@ -410,10 +396,10 @@ public sealed class IndexAppTests
         Assert.Equal(new[] { "index_catalog", "index_create", "index_document_read", "index_document_summary_read",
             "index_document_summary_request", "index_document_summary_save", "index_document_summary_status",
             "index_dossier_activity", "index_dossier_edit", "index_dossier_list", "index_dossier_page_read", "index_dossier_read", "index_dossier_save",
-            "index_dossier_source_read", "index_dossier_upload", "index_folder_create", "index_open", "index_project_workspace_link",
-            "index_upload", "index_work_item_dossier_save" }, snapshot.Tools);
+            "index_dossier_source_read", "index_dossier_upload", "index_folder_create", "index_open",
+            "index_upload" }.Concat(CompositionCases.Tools["workspace"]).Order(StringComparer.Ordinal), snapshot.Tools);
         Assert.Equal(snapshot.Tools, snapshot.Declarations.Where(feature => feature.Kind == "tool").Select(feature => feature.Name).Order(StringComparer.Ordinal));
-        Assert.Equal(new[] { "index_app", "index_diagram_renderer" }, snapshot.Resources);
+        Assert.Equal(new[] { "index_app", "index_diagram_renderer" }.Concat(CompositionCases.Resources["workspace"]).Order(StringComparer.Ordinal), snapshot.Resources);
         Assert.Equal(snapshot.Resources, snapshot.Declarations.Where(feature => feature.Kind == "resource")
             .Select(feature => feature.Name).Order(StringComparer.Ordinal));
         const string rendererUri = "epic://index/mermaid.js";
@@ -424,10 +410,16 @@ public sealed class IndexAppTests
         Assert.Equal("text/javascript", renderer.MimeType);
         Assert.Contains("""globalThis["mermaid"]""", renderer.Text);
         var tools = await server.Client.ListToolsAsync();
+        foreach (var name in new[] { "index_open", "index_catalog" })
+        {
+            var tool = Assert.Single(tools, tool => tool.Name == name);
+            if (tool.ProtocolTool.InputSchema.TryGetProperty("properties", out var properties))
+                Assert.Empty(properties.EnumerateObject());
+        }
         var open = Assert.Single(tools, tool => tool.Name == "index_open").ProtocolTool.Meta!;
         Assert.Equal(Uri, open["ui"]!["resourceUri"]!.GetValue<string>());
         Assert.Contains(open["openai/ui"]!["entrypoints"]!.AsArray(), item => item?["type"]?.GetValue<string>() == "thread");
-        Assert.All(tools.Where(tool => tool.Name != "index_open"), tool =>
+        Assert.All(tools.Where(tool => tool.Name.StartsWith("index_", StringComparison.Ordinal) && tool.Name != "index_open"), tool =>
         {
             Assert.Null(tool.ProtocolTool.Meta?["ui"]?["resourceUri"]);
             Assert.Null(tool.ProtocolTool.Meta?["openai/outputTemplate"]);
@@ -441,24 +433,34 @@ public sealed class IndexAppTests
             Assert.Equal(new[] { "model", "app" }, tool.ProtocolTool.Meta!["ui"]!["visibility"]!.AsArray()
                 .Select(value => value!.GetValue<string>()));
         }
-        Assert.True((await Call(server, "open")).GetProperty("opened").GetBoolean());
+        var opened = await Call(server, "open");
+        Assert.True(opened.GetProperty("opened").GetBoolean());
+        Assert.Equal(new[] { "opened" }, opened.EnumerateObject().Select(property => property.Name));
         var probe = await server.ProbeAsync();
-        Assert.Equal("index", Assert.Single(probe.GetProperty("initializationCounts").EnumerateObject()).Name);
+        Assert.Equal(new[] { "workspace", "index" }, probe.GetProperty("initializationCounts").EnumerateObject().Select(item => item.Name));
 
         var catalog = await Call(server, "catalog");
         Assert.Equal(WorkspaceId, catalog.GetProperty("workspaces")[0].GetProperty("id").GetString());
         var folderId = catalog.GetProperty("folders")[0].GetProperty("id").GetString();
-        var dossier = WorkItemDossierSchema.Template.Replace("<title>", "Checkout", StringComparison.Ordinal)
-            .Replace("## Executive summary", "## Executive summary\n\nCheckout evidence was reviewed.", StringComparison.Ordinal);
-        var saved = await Call(server, "work_item_dossier_save", ("workspaceId", WorkspaceId), ("shortKey", "research"),
-            ("folderId", folderId), ("fileName", "checkout.md"), ("markdown", dossier));
+        const string markdown = "# Checkout\n\nA report can use its own headings and columns.\n";
+        var saved = await Call(server, "upload", ("workspaceId", WorkspaceId), ("shortKey", "research"),
+            ("folderId", folderId), ("fileName", "checkout.md"),
+            ("contentBase64", Convert.ToBase64String(Encoding.UTF8.GetBytes(markdown))),
+            ("title", "Checkout"), ("description", null));
         Assert.Equal("Checkout", saved.GetProperty("title").GetString());
         Assert.Equal(saved.GetProperty("id").GetString(),
             (await Call(server, "catalog")).GetProperty("documents")[0].GetProperty("id").GetString());
-        var schemaContext = Assert.Single((await server.ProbeAsync()).GetProperty("contexts").EnumerateArray(),
+        var contexts = (await server.ProbeAsync()).GetProperty("contexts").EnumerateArray().ToArray();
+        var indexContext = Assert.Single(contexts, context => context.GetProperty("name").GetString() == "module:index");
+        var indexAssemblies = indexContext.GetProperty("assemblies").EnumerateArray()
+            .Select(assembly => assembly.GetProperty("name").GetString()).ToArray();
+        foreach (var name in new[] { "Epic.Modules.Index", "Epic.Index", "Epic.Index.Domain", "Epic.Index.Data.Sql" })
+            Assert.Contains(name, indexAssemblies);
+        Assert.DoesNotContain(indexAssemblies, name => name?.StartsWith("Epic.Labs.Index", StringComparison.Ordinal) == true
+            || name == "Epic.Index.Package");
+        Assert.DoesNotContain(contexts,
             context => context.GetProperty("assemblies").EnumerateArray()
                 .Any(assembly => assembly.GetProperty("name").GetString() == "Epic.Labs.Index.Contracts"));
-        Assert.Equal("Default", schemaContext.GetProperty("name").GetString());
 
     }
 

@@ -1,16 +1,16 @@
 <Project Sdk="Microsoft.NET.Sdk">
   <PropertyGroup><IsTestProject>true</IsTestProject><IsPackable>false</IsPackable></PropertyGroup>
   <ItemGroup>
-    <ProjectReference Include="../../src/Epic.Configuration/Epic.Configuration.csproj" />
-    <ProjectReference Include="../../src/Epic.Providers.Contracts/Epic.Providers.Contracts.csproj" />
-    <ProjectReference Include="../../src/Epic.Labs.Reviews.Contracts/Epic.Labs.Reviews.Contracts.csproj" />
-    <ProjectReference Include="../../src/Epic.Labs.Workspace.Contracts/Epic.Labs.Workspace.Contracts.csproj" />
-    <ProjectReference Include="../../src/Epic.Labs.Workspace.Domain/Epic.Labs.Workspace.Domain.csproj" />
+    <ProjectReference Include="../../src/Epic.DomainDrivenDesign.Domain/Epic.DomainDrivenDesign.Domain.csproj" />
+    <ProjectReference Include="../../src/Epic.Modules.Workspace/Epic.Modules.Workspace.csproj" />
+    <ProjectReference Include="../../src/Epic.Reviews.Contracts/Epic.Reviews.Contracts.csproj" />
+    <ProjectReference Include="../../src/Epic.Workspace.Contracts/Epic.Workspace.Contracts.csproj" />
+    <ProjectReference Include="../../src/Epic.Workspace.Domain/Epic.Workspace.Domain.csproj" />
     <ProjectReference Include="../../src/Epic.Mcp.Host/Epic.Mcp.Host.csproj" />
-    <ProjectReference Include="../../src/Epic.Ado.Connector/Epic.Ado.Connector.csproj" />
-    <ProjectReference Include="../../src/Epic.Labs.Reviews/Epic.Labs.Reviews.csproj" />
-    <ProjectReference Include="../../src/Epic.Labs.Workspace/Epic.Labs.Workspace.csproj" />
-    <ProjectReference Include="../../src/Epic.PromptAssistance/Epic.PromptAssistance.csproj" />
+    <ProjectReference Include="../../src/Epic.Connectors.Ado/Epic.Connectors.Ado.csproj" />
+    <ProjectReference Include="../../src/Epic.Connectors.GitHub/Epic.Connectors.GitHub.csproj" />
+    <ProjectReference Include="../../src/Epic.Reviews/Epic.Reviews.csproj" />
+    <ProjectReference Include="../../src/Epic.Workspace/Epic.Workspace.csproj" />
     <PackageReference Include="Microsoft.NET.Test.Sdk" />
     <PackageReference Include="xunit" />
     <PackageReference Include="xunit.runner.visualstudio"><PrivateAssets>all</PrivateAssets></PackageReference>

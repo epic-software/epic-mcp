@@ -1,0 +1,10 @@
+{
+  "id": "workspace-catalog",
+  "contractApi": 3,
+  "entryAssembly": "Epic.Modules.WorkspaceCatalog.dll",
+  "entryType": "Epic.Modules.WorkspaceCatalog.WorkspaceCatalogModule",
+  "requires": [
+    "workspace"
+  ],
+  "optionalIntegrations": []
+}

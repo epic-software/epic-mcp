@@ -1,4 +1,4 @@
-using Epic.Labs.Reviews;
+using Epic.Reviews;
 using Xunit;
 
 namespace Epic.UnitTests;

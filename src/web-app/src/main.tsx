@@ -22,7 +22,7 @@ initializeTheme()
 
 function ConnectedWorkspace({ app, entry, onOpenWorkspace }: { app: McpApp; entry: WorkspaceEntry | null; onOpenWorkspace: (workspace?: WorkspaceIdentity) => void }) {
   const workspaceId = entry?.workspace?.id
-  const gateway = useMemo(() => createMcpWorkspaceGateway(app, workspaceId, entry?.reviewsAvailable), [app, workspaceId, entry?.reviewsAvailable])
+  const gateway = useMemo(() => createMcpWorkspaceGateway(app, workspaceId, entry?.reviewsAvailable, entry?.domainDrivenDesignAvailable), [app, workspaceId, entry?.reviewsAvailable, entry?.domainDrivenDesignAvailable])
   const loadDiagramRenderer = useMemo(() => createDiagramRendererLoader(app), [app])
   const [host, setHost] = useState(() => app.getHostContext())
   const [displayError, setDisplayError] = useState("")
@@ -71,7 +71,7 @@ function ConnectedWorkspace({ app, entry, onOpenWorkspace }: { app: McpApp; entr
       : entry.mode === "setup" ? <WorkspaceSetup key={entry.draftId} entry={entry} gateway={gateway} displayControl={control} onOpenWorkspace={onOpenWorkspace} />
       : <WorkspaceDiagramRenderer.Provider value={loadDiagramRenderer}>
         <App key={workspaceId} gateway={gateway} workspace={entry.workspace} workspaces={entry.workspaces}
-          onSelectWorkspace={onOpenWorkspace} reviewsAvailable={entry.reviewsAvailable} displayControl={control} />
+          onSelectWorkspace={onOpenWorkspace} reviewsAvailable={entry.reviewsAvailable} domainDrivenDesignAvailable={entry.domainDrivenDesignAvailable} displayControl={control} />
       </WorkspaceDiagramRenderer.Provider>}
   </ThemeProvider>
 }
@@ -107,10 +107,11 @@ function WorkspaceView() {
         const initial = workspaceIdentity(data?.workspace)
         const workspace = workspaces.find(item => item.id === initial?.id)
         const reviewsAvailable = data?.reviewsAvailable === true
+        const domainDrivenDesignAvailable = data?.domainDrivenDesignAvailable === true
         if (data?.mode === "setup" && typeof data.firstWorkspace === "boolean" && typeof data.draftId === "string") {
-          setEntry({ mode: "setup", firstWorkspace: data.firstWorkspace, draftId: data.draftId, workspace, workspaces, reviewsAvailable })
+          setEntry({ mode: "setup", firstWorkspace: data.firstWorkspace, draftId: data.draftId, workspace, workspaces, reviewsAvailable, domainDrivenDesignAvailable })
         } else if (data?.mode === "workspace") {
-          setEntry({ mode: "workspace", workspace, workspaces, reviewsAvailable })
+          setEntry({ mode: "workspace", workspace, workspaces, reviewsAvailable, domainDrivenDesignAvailable })
         } else {
           setLaunchError("Epic did not return a workspace entry.")
           return
@@ -129,6 +130,7 @@ function WorkspaceView() {
       workspace,
       workspaces: workspace && !current.workspaces.some(item => item.id === workspace.id) ? [...current.workspaces, workspace] : current.workspaces,
       reviewsAvailable: current.reviewsAvailable,
+      domainDrivenDesignAvailable: current.domainDrivenDesignAvailable,
     })} />
 }
 

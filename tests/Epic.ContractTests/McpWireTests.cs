@@ -1,16 +1,16 @@
-using Epic.Configuration;
-using Epic.Providers.Contracts.Git;
-using Epic.Providers.Contracts.PullRequests;
+using Epic.Workspace.Catalog.Data.Sql;
+using Epic.Reviews.Data.Sql;
+using Epic.Database.Migrations;
+using Epic.Workspace.Contracts;
+using Epic.Reviews.Contracts.Git;
+using Epic.Reviews.Contracts.PullRequests;
 using System.IO.Pipelines;
 using System.Text;
 using System.Threading.Channels;
 using System.Text.Json;
 using System.Text.Json.Nodes;
 using Epic.Mcp;
-using Epic.Infra.Sql;
-using Epic.Infra.Sql.Findings;
 using Microsoft.EntityFrameworkCore;
-using Epic.PromptAssistance;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Hosting;
 using Microsoft.Extensions.Logging;
@@ -26,68 +26,42 @@ public sealed class McpWireTests
     [Fact, Trait("Requirement", "mcp-wire")]
     public async Task CallToolAsync_ProductionRegistration_ConstructsRequestAndProjectsResult()
     {
-        await using var fixture = await WireFixture.StartAsync(new PromptAssistanceModule());
-        var request = new PromptEvaluationRequest("Please verify this defined behavior and return the requested output.");
-
-        var result = await fixture.Client.CallToolAsync("prompt_evaluate", new Dictionary<string, object?> { ["request"] = request });
+        await using var fixture = await WireFixture.StartAsync(new Epic.Modules.Reviews.ReviewsModule());
+        var arguments = Epic.Architecture.Tests.CompositionCases.ValidArguments("findings_register");
+        var result = await fixture.Client.CallToolAsync("findings_register", arguments);
 
         Assert.False(result.IsError == true);
-        var content = Assert.Single(result.Content.OfType<TextContentBlock>());
-        using var document = JsonDocument.Parse(content.Text);
-        Assert.Equal(1, document.RootElement.GetProperty("score").GetDouble());
-        Assert.Empty(document.RootElement.GetProperty("diagnostics").EnumerateArray());
+        using var document = JsonDocument.Parse(Assert.Single(result.Content.OfType<TextContentBlock>()).Text);
+        Assert.Equal("Title 31", document.RootElement.GetProperty("title").GetString());
+        Assert.Equal("Description 43", document.RootElement.GetProperty("description").GetString());
         using var sent = JsonDocument.Parse(fixture.ClientWrites.Lines.Single(line => line.Contains("\"tools/call\"", StringComparison.Ordinal)));
         Assert.Equal("2.0", sent.RootElement.GetProperty("jsonrpc").GetString());
-        Assert.Equal("prompt_evaluate", sent.RootElement.GetProperty("params").GetProperty("name").GetString());
-        Assert.Equal(request.Prompt, sent.RootElement.GetProperty("params").GetProperty("arguments").GetProperty("request").GetProperty("prompt").GetString());
+        Assert.Equal("findings_register", sent.RootElement.GetProperty("params").GetProperty("name").GetString());
+        Assert.Equal("Description 43", sent.RootElement.GetProperty("params").GetProperty("arguments").GetProperty("request").GetProperty("shortDescription").GetString());
         Assert.Equal(JsonValueKind.Number, sent.RootElement.GetProperty("id").ValueKind);
     }
 
     [Fact, Trait("Requirement", "mcp-wire")]
-    public async Task ListToolsAsync_PromptRegistration_ExposesIndependentWireInventory()
+    public async Task ListToolsAsync_ReviewsRegistration_ExposesIndependentWireInventory()
     {
-        await using var fixture = await WireFixture.StartAsync(new PromptAssistanceModule());
-
+        await using var fixture = await WireFixture.StartAsync(new Epic.Modules.Reviews.ReviewsModule());
         var tools = await fixture.Client.ListToolsAsync();
 
-        Assert.Equal(new[] { "prompt_efficiency_metrics", "prompt_evaluate", "prompt_select_instruction" }, tools.Select(tool => tool.Name).Order(StringComparer.Ordinal));
-        using var input = JsonDocument.Parse(tools.Single(tool => tool.Name == "prompt_evaluate").JsonSchema.ToString());
+        Assert.Equal(new[] { "findings_get", "findings_query", "findings_register", "flags_register", "reviews_catalog", "reviews_list", "reviews_pull_request_detail", "reviews_pull_request_review" },
+            tools.Select(tool => tool.Name).Order(StringComparer.Ordinal));
+        using var input = JsonDocument.Parse(tools.Single(tool => tool.Name == "findings_register").JsonSchema.ToString());
         Assert.Equal("object", input.RootElement.GetProperty("type").GetString());
         Assert.Contains("request", input.RootElement.GetProperty("required").EnumerateArray().Select(value => value.GetString()));
-        Assert.Equal("string", input.RootElement.GetProperty("properties").GetProperty("request").GetProperty("properties").GetProperty("prompt").GetProperty("type").GetString());
-    }
-
-
-    /// <summary>
-    /// Validates disabled-call success fixtures against selected production registrations.
-    /// </summary>
-    [Theory, Trait("Requirement", "mcp-wire")]
-    [InlineData("reviews", "findings_register")]
-    [InlineData("prompt-assistance", "prompt_select_instruction")] [InlineData("prompt-assistance", "prompt_evaluate")]
-    public async Task CallToolAsync_SuccessFixture_SatisfiesProductionContract(string id, string tool)
-    {
-        IMcpModule module = id switch
-        {
-            "reviews" => new Epic.Labs.Reviews.ReviewsModule(),
-            "prompt-assistance" => new PromptAssistanceModule(),
-            _ => throw new ArgumentOutOfRangeException(nameof(id))
-        };
-        await using var fixture = await WireFixture.StartAsync(module);
-
-        var result = await fixture.Client.CallToolAsync(
-            tool, Epic.Architecture.Tests.CompositionCases.ValidArguments(tool));
-
-        Assert.False(result.IsError == true, string.Join("", result.Content.OfType<TextContentBlock>().Select(block => block.Text)));
-        Assert.Single(result.Content.OfType<TextContentBlock>());
+        Assert.Equal("string", input.RootElement.GetProperty("properties").GetProperty("request").GetProperty("properties").GetProperty("title").GetProperty("type").GetString());
     }
 
 
     [Theory, Trait("Requirement", "mcp-wire")]
     [InlineData("findings_get")]
-    [InlineData("findings_query")] [InlineData("prompt_efficiency_metrics")]
+    [InlineData("findings_query")]
     public async Task CallToolAsync_ReadPrimitive_ProjectsArrangedApplicationState(string tool)
     {
-        IMcpModule module = tool.StartsWith("findings", StringComparison.Ordinal) ? new Epic.Labs.Reviews.ReviewsModule() : new PromptAssistanceModule();
+        IMcpModule module = new Epic.Modules.Reviews.ReviewsModule();
         await using var fixture = await WireFixture.StartAsync(module);
         var arguments = new Dictionary<string, object?>();
         string expected;
@@ -95,7 +69,7 @@ public sealed class McpWireTests
         {
             case "findings_get":
             case "findings_query":
-                var finding = await fixture.Services.GetRequiredService<Epic.Labs.Reviews.FindingService>()
+                var finding = await fixture.Services.GetRequiredService<Epic.Reviews.FindingService>()
                     .RegisterAsync(new("operation-29", "Title 31", "Description 43", "owner-17", "repo-19", "revision-23", 1, "High", "", FixtureIds.Repository), CancellationToken.None);
                 arguments[tool == "findings_get" ? "id" : "text"] = tool == "findings_get" ? finding.Id : "Title 31";
                 expected = JsonSerializer.Serialize(new { id = finding.Id, operationKey = "operation-29", title = "Title 31", description = "Description 43", registeredAt = finding.RegisteredAt }, ModuleContract.Json);
@@ -104,7 +78,7 @@ public sealed class McpWireTests
                 else
                 {
                     var projection = System.Text.Json.Nodes.JsonNode.Parse(expected)!.AsObject();
-                    var detail = await fixture.Services.GetRequiredService<Epic.Labs.Reviews.FindingService>()
+                    var detail = await fixture.Services.GetRequiredService<Epic.Reviews.FindingService>()
                         .GetAsync(finding.Id, CancellationToken.None);
                     var options = new JsonSerializerOptions(ModuleContract.Json)
                     {
@@ -113,10 +87,6 @@ public sealed class McpWireTests
                     projection["detail"] = JsonSerializer.SerializeToNode(detail!.Detail, options);
                     expected = projection.ToJsonString();
                 }
-                break;
-            case "prompt_efficiency_metrics":
-                await fixture.Services.GetRequiredService<PromptService>().EvaluateAsync(new("test output"), CancellationToken.None);
-                expected = "{\"evaluations\":1,\"characters\":11,\"averageScore\":0.667}";
                 break;
             default: throw new ArgumentOutOfRangeException(nameof(tool));
         }
@@ -131,13 +101,12 @@ public sealed class McpWireTests
 
     [Theory, Trait("Requirement", "mcp-wire")]
     [InlineData("reviews", "findings://recent", "[]")]
-    [InlineData("prompt-assistance", "prompt://metrics", "{\"evaluations\":0,\"characters\":0,\"averageScore\":0}")]
     public async Task ReadResourceAsync_ProductionRegistration_ReturnsExactEmptyProjection(string id, string uri, string expected)
     {
         IMcpModule module = id switch
         {
-            "reviews" => new Epic.Labs.Reviews.ReviewsModule(),
-            "prompt-assistance" => new PromptAssistanceModule(), _ => throw new ArgumentOutOfRangeException(nameof(id))
+            "reviews" => new Epic.Modules.Reviews.ReviewsModule(),
+            _ => throw new ArgumentOutOfRangeException(nameof(id))
         };
         await using var fixture = await WireFixture.StartAsync(module);
 
@@ -149,25 +118,11 @@ public sealed class McpWireTests
         Assert.Equal(expected, resource.Text);
     }
 
-    [Fact, Trait("Requirement", "mcp-wire")]
-    public async Task GetPromptAsync_ProductionRegistration_PreservesCallerTextAfterInstruction()
-    {
-        await using var fixture = await WireFixture.StartAsync(new PromptAssistanceModule());
-
-        var result = await fixture.Client.GetPromptAsync("prompt_improve", new Dictionary<string, object?> { ["prompt"] = "Write a test" });
-
-        var message = Assert.Single(result.Messages);
-        using var json = JsonDocument.Parse(JsonSerializer.Serialize(message, ModuleContract.Json));
-        Assert.Equal("user", json.RootElement.GetProperty("role").GetString());
-        Assert.Equal("text", json.RootElement.GetProperty("content").GetProperty("type").GetString());
-        Assert.Equal("State the expected behavior and the evidence that will verify it." + Environment.NewLine + "Write a test",
-            json.RootElement.GetProperty("content").GetProperty("text").GetString());
-    }
 
     [Fact, Trait("Requirement", "finding-registration-wire")]
     public async Task CallToolAsync_FindingPullRequest_PreservesThePublicObservationFields()
     {
-        await using var fixture = await WireFixture.StartAsync(new Epic.Labs.Reviews.ReviewsModule());
+        await using var fixture = await WireFixture.StartAsync(new Epic.Modules.Reviews.ReviewsModule());
         var pull = JsonNode.Parse("""
             {
               "targetRepository": { "provider": "ado", "organization": "https://dev.azure.com/example", "nativeRepositoryId": "target" },
@@ -205,8 +160,8 @@ public sealed class McpWireTests
     [Fact, Trait("Requirement", "finding-registration-wire")]
     public async Task CallToolAsync_RegistrationRejectsLegacyAndConflictingRequests()
     {
-        await using var fixture = await WireFixture.StartAsync(new Epic.Labs.Reviews.ReviewsModule());
-        var request = new Epic.Labs.Reviews.RegisterFinding("operation-29", "Title 31", "Description 43",
+        await using var fixture = await WireFixture.StartAsync(new Epic.Modules.Reviews.ReviewsModule());
+        var request = new Epic.Reviews.RegisterFinding("operation-29", "Title 31", "Description 43",
             "owner-17", "repo-19", "revision-23", 1, "High", "", FixtureIds.Repository);
         var legacy = await fixture.Client.CallToolAsync("findings_register", new Dictionary<string, object?>
         {
@@ -231,16 +186,15 @@ public sealed class McpWireTests
     public async Task CallToolAsync_ReviewsAlone_RetainsAndReadsAReviewWithoutWorkspaceServices()
     {
         var provider = new ReviewProvider();
-        await using var fixture = await WireFixture.StartAsync(new Epic.Labs.Reviews.ReviewsModule(), provider, provider);
+        await using var fixture = await WireFixture.StartAsync(new Epic.Modules.Reviews.ReviewsModule(), provider, provider);
         var workspace = Guid.NewGuid();
         var repository = Guid.NewGuid().ToString("D");
-        var organization = InstallationDefaults.OrganizationId.ToString("D");
-        await using (var db = await fixture.Services.GetRequiredService<IDbContextFactory<EpicDbContext>>().CreateDbContextAsync())
+        var organization = WorkspaceCatalogScope.OrganizationId.ToString("D");
+        await using (var db = EpicDbContextFactory.Create(fixture.DatabasePath))
         {
-            db.AddRange(new WorkspaceRow(workspace.ToString("D"), organization, "review", "Review"),
-                new RepositoryRow { RepositoryId = repository, OrganizationId = organization, Origin = "Local" },
-                new WorkspaceRepositoryRow(repository, workspace.ToString("D"), organization, "Repository", "REPOSITORY", "C:/repo"));
-            await db.SaveChangesAsync();
+            db.InsertWorkspace(workspace.ToString("D"), organization, "review", "Review");
+            db.InsertRepository(repository, organization, "Local");
+            db.InsertCheckout(repository, workspace.ToString("D"), organization, "Repository", "REPOSITORY", "C:/repo");
         }
         var catalog = await fixture.Client.CallToolAsync("reviews_catalog", new Dictionary<string, object?> { ["workspaceId"] = workspace });
         Assert.False(catalog.IsError == true);
@@ -266,8 +220,8 @@ public sealed class McpWireTests
         var detail = await fixture.Client.CallToolAsync("reviews_pull_request_detail", arguments);
         Assert.False(detail.IsError == true);
         Assert.Equal(2, detail.StructuredContent!.Value.GetProperty("details").GetProperty("commentCount").GetInt32());
-        await using var retained = await fixture.Services.GetRequiredService<IDbContextFactory<EpicDbContext>>().CreateDbContextAsync();
-        Assert.Single(await retained.Set<Epic.Labs.Reviews.Domain.PullRequests.PullRequest>().ToListAsync());
+        await using var retained = await fixture.Services.GetRequiredService<IDbContextFactory<ReviewsDbContext>>().CreateDbContextAsync();
+        Assert.Single(await retained.Set<Epic.Reviews.Domain.PullRequests.PullRequest>().ToListAsync());
         Assert.Single(await retained.Set<WorkspacePullRequestReviewRow>().ToListAsync());
     }
 
@@ -289,11 +243,14 @@ public sealed class McpWireTests
     }
 
     [Fact, Trait("Requirement", "mcp-wire")]
-    public async Task CallToolAsync_DeliberatelyInvalidPrompt_ReturnsToolFailure()
+    public async Task CallToolAsync_DeliberatelyInvalidFinding_ReturnsToolFailure()
     {
-        await using var fixture = await WireFixture.StartAsync(new PromptAssistanceModule());
-
-        var result = await fixture.Client.CallToolAsync("prompt_evaluate", new Dictionary<string, object?> { ["request"] = new { prompt = "" } });
+        await using var fixture = await WireFixture.StartAsync(new Epic.Modules.Reviews.ReviewsModule());
+        var arguments = Epic.Architecture.Tests.CompositionCases.ValidArguments("findings_register");
+        var request = JsonSerializer.SerializeToNode(arguments["request"], ModuleContract.Json)!.AsObject();
+        request["title"] = "";
+        arguments["request"] = request;
+        var result = await fixture.Client.CallToolAsync("findings_register", arguments);
 
         Assert.True(result.IsError);
         Assert.NotEmpty(Assert.Single(result.Content.OfType<TextContentBlock>()).Text);
@@ -314,6 +271,8 @@ internal sealed class WireFixture : IAsyncDisposable
         ClientWrites = writes;
     }
 
+    internal string DatabasePath => Path.Combine(storage.Path, "reviews.db");
+
     internal static async Task<WireFixture> StartAsync(IMcpModule module, IPullRequestQueryService? source = null, IGitOriginQueryService? origins = null)
     {
         var input = new Pipe();
@@ -324,20 +283,27 @@ internal sealed class WireFixture : IAsyncDisposable
         builder.Services.AddSingleton<ICapabilityAuthorization>(new Epic.Mcp.Host.CapabilityAuthorization(null));
         var mcp = builder.Services.AddMcpServer().WithStreamServerTransport(input.Reader.AsStream(), output.Writer.AsStream());
         var storage = new TemporaryDirectory();
-        if (module is Epic.Labs.Reviews.ReviewsModule)
+        if (module is Epic.Modules.Reviews.ReviewsModule)
         {
             var path = Path.Combine(storage.Path, "reviews.db");
-            await Epic.Infra.Sql.EpicDatabaseMigrator.ApplyAsync(path);
-            Epic.Labs.Reviews.ReviewsModule.ConfigureServices(builder.Services, path);
+            await Epic.Database.Migrations.EpicDatabaseMigrator.ApplyAsync(path);
+            builder.Services.AddReviewsPersistence(path);
+            builder.Services.AddWorkspaceCatalog(path);
+            builder.Services.AddSingleton<Epic.Reviews.FindingService>();
+            builder.Services.AddSingleton<Epic.Reviews.RepositoryPullRequests>();
+            builder.Services.AddSingleton<Epic.Reviews.PullRequestReviews>();
             builder.Services.AddSingleton<IGitOriginQueryService>(origins ?? new Epic.Infra.Git.GitOriginQueryService());
-            builder.Services.AddSingleton<IPullRequestQueryService>(source ?? new Epic.Ado.Connector.PullRequests.RoutingPullRequestQueryService([]));
+            builder.Services.AddSingleton<IPullRequestQueryService>(source ?? new Epic.Modules.Reviews.RoutingPullRequestServices([]));
         }
         else
             module.ConfigureServices(builder.Services);
         module.ConfigureMcp(mcp);
         var host = builder.Build();
         var fixture = new WireFixture(host, writes, storage);
-        await module.InitializeAsync(host.Services, CancellationToken.None);
+        if (module is Epic.Modules.Reviews.ReviewsModule)
+            await ReviewsPersistence.VerifySchemaAsync(fixture.DatabasePath, CancellationToken.None);
+        else
+            await module.InitializeAsync(host.Services, CancellationToken.None);
         await host.StartAsync();
         using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(10));
         fixture.Client = await McpClient.CreateAsync(new StreamTransport(writes, output.Reader.AsStream()),

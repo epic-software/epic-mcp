@@ -1,5 +1,5 @@
-using Epic.Providers.Contracts.Git;
-using Epic.Providers.Contracts.PullRequests;
+using Epic.Reviews.Contracts.Git;
+using Epic.Reviews.Contracts.PullRequests;
 using System.ComponentModel;
 using System.Diagnostics;
 

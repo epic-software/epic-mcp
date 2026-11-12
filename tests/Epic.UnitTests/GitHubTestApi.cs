@@ -1,0 +1,97 @@
+using System.Collections.Concurrent;
+using System.Net;
+using System.Text;
+using System.Text.Json;
+using Epic.Connectors.GitHub;
+using Epic.Connectors.GitHub.Transport;
+using Epic.Reviews.Contracts.PullRequests;
+
+namespace Epic.UnitTests;
+
+internal sealed class GitHubTestApi : HttpMessageHandler
+{
+    internal ConcurrentQueue<(HttpMethod Method, string Path, JsonElement Body)> Requests { get; } = new();
+    internal Func<string, JsonElement, object?> Respond { get; set; } = (_, _) => throw new InvalidOperationException("Unexpected API request.");
+    internal Func<CancellationToken, Task<HttpResponseMessage>>? SendResponse { get; set; }
+    internal HttpStatusCode Status { get; set; } = HttpStatusCode.OK;
+    internal CancellationToken Signal { get; set; }
+    internal Func<string, string?>? NextPage { get; set; }
+    internal GitHubApiConnection Connect(Func<string?>? token = null) => new(new HttpClient(this), token ?? (() => "test-secret"));
+    internal static PullRequestLocatorDto Identity(int number = 42, long repository = 123) =>
+        new(new("github", "https://github.com/team", repository.ToString(System.Globalization.CultureInfo.InvariantCulture)), "number:" + number);
+
+    internal static object Pull(int number = 42, string state = "open", string? merged = null, bool deletedFork = false) => new
+    {
+        number, title = "Fix " + number, state, merged_at = merged, body = "Provider description", draft = true,
+        user = new { login = "author" }, created_at = "2026-11-01T12:00:00Z", closed_at = state == "closed" ? "2026-11-02T12:00:00Z" : null,
+        html_url = "https://github.com/team/repo/pull/" + number, mergeable_state = "clean", commits = 1, changed_files = 1,
+        head = new { @ref = "topic", sha = "head", repo = deletedFork ? null : new { id = 456L, owner = new { login = "ForkOwner" } } },
+        @base = new { @ref = "main", sha = "base", repo = new { id = 123L, owner = new { login = "Team" } } },
+        requested_reviewers = new[] { new { login = "waiting" } }, requested_teams = new[] { new { slug = "maintainers" } }
+    };
+
+    internal static object ReviewPage(bool second = false, bool paginate = false) => new
+    {
+        data = new { repository = new { pullRequest = new
+        {
+            headRefOid = "head", baseRefOid = "base", reviewDecision = "REVIEW_REQUIRED", comments = new { totalCount = 2 },
+            baseRef = new { branchProtectionRule = new
+            {
+                requiresApprovingReviews = true, requiredApprovingReviewCount = 1,
+                requiresStatusChecks = true, requiredStatusCheckContexts = new[] { "missing" }
+            } },
+            reviewThreads = new
+            {
+                nodes = new[] { new { isResolved = second, comments = new { totalCount = second ? 3 : 2 } } },
+                pageInfo = new { hasNextPage = paginate && !second, endCursor = "threads-1" }
+            },
+            commits = new { nodes = new[] { new { commit = new { statusCheckRollup = new { contexts = new
+            {
+                nodes = new object[] { new { name = second ? "advisory" : "build", status = "COMPLETED", conclusion = "SUCCESS", isRequired = !second } },
+                pageInfo = new { hasNextPage = paginate && !second, endCursor = "checks-1" }
+            } } } } } }
+        } } }
+    };
+
+    internal static object Detail(string path, JsonElement body, bool paginate = false)
+    {
+        if (path == "/repos/team/repo/pulls/42") return Pull();
+        if (path.Contains("/commits?")) return new[] { new { sha = "commit", commit = new { author = new { name = "Author" }, message = "Reason" } } };
+        if (path.Contains("/files?")) return new[] { new { filename = "new.cs", previous_filename = "old.cs", status = "renamed", additions = 4, deletions = 2, blob_url = "https://github.com/team/repo/blob/head/new.cs" } };
+        if (path.Contains("/reviews?")) return new[]
+        {
+            new { id = 1, user = new { login = "reviewer" }, state = "APPROVED", body = "Approved", submitted_at = "2026-11-01T01:00:00Z" },
+            new { id = 2, user = new { login = "reviewer" }, state = "COMMENTED", body = "", submitted_at = "2026-11-01T02:00:00Z" },
+            new { id = 3, user = new { login = "changes" }, state = "CHANGES_REQUESTED", body = "", submitted_at = "2026-11-01T03:00:00Z" },
+            new { id = 4, user = new { login = "dismissed" }, state = "APPROVED", body = "", submitted_at = "2026-11-01T04:00:00Z" },
+            new { id = 5, user = new { login = "dismissed" }, state = "DISMISSED", body = "", submitted_at = "2026-11-01T05:00:00Z" }
+        };
+        if (path.Contains("/rules/branches/")) return new object[]
+        {
+            new { type = "pull_request", parameters = new { required_approving_review_count = 2 } },
+            new { type = "required_status_checks", parameters = new { required_status_checks = new[] { new { context = "build" } } } }
+        };
+        if (path == "/graphql") return ReviewPage(body.GetProperty("variables").GetProperty("threads").ValueKind == JsonValueKind.String, paginate);
+        throw new InvalidOperationException("Unexpected API request: " + path);
+    }
+
+    protected override async Task<HttpResponseMessage> SendAsync(HttpRequestMessage request, CancellationToken cancellationToken)
+    {
+        Xunit.Assert.Equal("https", request.RequestUri!.Scheme);
+        Xunit.Assert.Equal("api.github.com", request.RequestUri.Host);
+        Xunit.Assert.Equal("Bearer", request.Headers.Authorization!.Scheme);
+        Xunit.Assert.Equal("test-secret", request.Headers.Authorization.Parameter);
+        Xunit.Assert.NotEmpty(request.Headers.UserAgent);
+        Xunit.Assert.Equal("2026-03-10", Xunit.Assert.Single(request.Headers.GetValues("X-GitHub-Api-Version")));
+        Xunit.Assert.True(cancellationToken.CanBeCanceled);
+        Signal = cancellationToken;
+        var body = request.Content is null ? default : JsonDocument.Parse(await request.Content.ReadAsStringAsync(cancellationToken)).RootElement.Clone();
+        var path = request.RequestUri.PathAndQuery;
+        Requests.Enqueue((request.Method, path, body));
+        if (SendResponse is not null) return await SendResponse(cancellationToken);
+        var result = Respond(path, body);
+        var response = new HttpResponseMessage(Status) { Content = new StringContent(JsonSerializer.Serialize(result), Encoding.UTF8, "application/json") };
+        if (NextPage?.Invoke(path) is { } next) response.Headers.TryAddWithoutValidation("Link", "<" + next + ">; rel=\"next\"");
+        return response;
+    }
+}

@@ -1,11 +1,10 @@
-using Epic.Configuration;
-using Epic.Providers.Contracts.Git;
-using Epic.Providers.Contracts.PullRequests;
-using Epic.Labs.Reviews.Contracts;
-using Epic.Labs.Workspace.Contracts;
-using Epic.Labs.Reviews.Domain.PullRequests;
-using Epic.Labs.Workspace;
-using Epic.Labs.Reviews;
+using Epic.Workspace.Contracts;
+using Epic.Reviews.Contracts.Git;
+using Epic.Reviews.Contracts.PullRequests;
+using Epic.Reviews.Contracts;
+using Epic.Reviews.Domain.PullRequests;
+using Epic.Workspace;
+using Epic.Reviews;
 using Xunit;
 
 namespace Epic.UnitTests;
@@ -13,7 +12,7 @@ namespace Epic.UnitTests;
 [Trait("Requirement", "labs-workspace-pull-requests")]
 public sealed class RepositoryPullRequestTests
 {
-    private const string RepositoryId = "10000000-0000-0000-0000-000000000001";
+    private static readonly Guid RepositoryId = new("10000000-0000-0000-0000-000000000001");
     private static readonly Guid WorkspaceId = Guid.NewGuid();
     [Fact]
     public async Task Browse_ListsExternalRequestsWithoutPersistingThemOrHidingRequestsAlreadyLocal()
@@ -67,7 +66,7 @@ public sealed class RepositoryPullRequestTests
         var store = new Store();
         var source = new Source();
         var service = new PullRequestReviews(store, store, new Origin(), source);
-        await Assert.ThrowsAsync<PullRequestAccessException>(() => service.ReviewAsync(WorkspaceId, "outside", Pull(42).Identity, CancellationToken.None));
+        await Assert.ThrowsAsync<PullRequestAccessException>(() => service.ReviewAsync(WorkspaceId, Guid.NewGuid(), Pull(42).Identity, CancellationToken.None));
         Assert.Equal(0, source.ReadCount);
         source.ReturnWrongNumber = true;
         await Assert.ThrowsAsync<PullRequestAccessException>(() => service.ReviewAsync(WorkspaceId, RepositoryId, Pull(42).Identity, CancellationToken.None));
@@ -120,22 +119,22 @@ public sealed class RepositoryPullRequestTests
     private static PullRequestSnapshotDto Pull(int number) => new(new("ado", "https://dev.azure.com/example", "native"), number, null, null,
         "refs/heads/fix", "refs/heads/main", "Fix " + number, "Active", false, "Author", null, null, null, DateTimeOffset.UtcNow);
 
-    private sealed class Store : IRepositoryReviewStore, IWorkspaceCatalog
+    private sealed class Store : IPullRequestReviewStorageService, IWorkspaceCatalogQueryService
     {
         internal List<PullRequest> Retained { get; } = [];
         public IReadOnlyList<RepositoryCheckout> ListRepositories(Guid workspaceId, Guid? organizationId = null, CancellationToken cancellationToken = default)
         {
             cancellationToken.ThrowIfCancellationRequested();
             Assert.Equal(WorkspaceId, workspaceId);
-            Assert.Equal(InstallationDefaults.OrganizationId, organizationId);
-            return [new(workspaceId, "Workspace", Guid.Parse(RepositoryId), "Repository", "repo", "C:/repo")];
+            Assert.Equal(WorkspaceCatalogScope.OrganizationId, organizationId);
+            return [new(workspaceId, "Workspace", RepositoryId, "Repository", "repo", "C:/repo")];
         }
         public IReadOnlyList<WorkspaceSummary> ListWorkspaces(Guid? organizationId = null, CancellationToken cancellationToken = default) => throw new NotSupportedException();
         public WorkspaceSummary? FindWorkspace(Guid workspaceId, CancellationToken cancellationToken = default) => throw new NotSupportedException();
         public RepositoryRegistration? FindRepository(Guid repositoryId, CancellationToken cancellationToken = default) => throw new NotSupportedException();
-        Task<PullRequestReviewReference[]> IRepositoryReviewStore.ListAsync(Guid workspaceId, CancellationToken cancellationToken) =>
+        Task<PullRequestReviewReference[]> IPullRequestReviewStorageService.ListAsync(Guid workspaceId, CancellationToken cancellationToken) =>
             Task.FromResult<PullRequestReviewReference[]>([new(RepositoryId, Pull(7).Identity)]);
-        public Task RetainAsync(Guid workspaceId, string repositoryId, PullRequest pull, CancellationToken cancellationToken)
+        public Task RetainAsync(Guid workspaceId, Guid repositoryId, PullRequest pull, CancellationToken cancellationToken)
         {
             Assert.Equal(RepositoryId, repositoryId);
             Retained.Add(pull);

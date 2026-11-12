@@ -1,3 +1,4 @@
+import { ChainDetails, CitationDetails, ReproductionDetails } from "@/components/review-evidence"
 import { useId, useState } from "react"
 import {
   FileCode2,
@@ -7,7 +8,6 @@ import {
   Zap,
 } from "lucide-react"
 
-import { Badge } from "@/components/ui/badge"
 import { ProviderLink } from "@/components/provider-link"
 import { Button } from "@/components/ui/button"
 import { Card } from "@/components/ui/card"
@@ -19,7 +19,7 @@ import {
   RecordDetails,
   SeverityBadge,
 } from "@/components/review-primitives"
-import { chainEvidence, formatReviewDate, primaryCodeExcerpt } from "@/lib/finding-navigation"
+import { formatReviewDate, primaryCodeExcerpt } from "@/lib/finding-navigation"
 import type {
   ConcernContentRevisionViewModel,
   FindingDetailViewModel,
@@ -170,8 +170,6 @@ export function FindingDetailPage({ detail, openLink }: { detail: FindingDetailV
   const [tab, setTab] = useState("overview")
   const { finding, content, remark } = detail
   const primaryCode = primaryCodeExcerpt(content)
-  const reproduction = content.reproductionReport
-  const { steps, unlinkedExcerpts } = chainEvidence(content)
   return (
     <article aria-labelledby="finding-title" className="mx-auto w-full min-w-0 max-w-7xl px-4 py-6 sm:px-6">
       <header className="pb-8 sm:pb-10">
@@ -249,8 +247,7 @@ export function FindingDetailPage({ detail, openLink }: { detail: FindingDetailV
                 {primaryCode ? (
                   <>
                     <p className="break-all text-xs text-muted-foreground">
-                      Lines {primaryCode.firstLine} to{" "}
-                      {primaryCode.firstLine + primaryCode.lines.length - 1}
+                      {primaryCode.firstLine === null ? "Source line numbers unknown" : <>Lines {primaryCode.firstLine} to {primaryCode.firstLine + primaryCode.lines.length - 1}</>}
                       <span className="ml-3">Source (right)</span>
                       <span className="mt-1 block font-mono text-[11px]">
                         {primaryCode.path}
@@ -272,115 +269,11 @@ export function FindingDetailPage({ detail, openLink }: { detail: FindingDetailV
             </TabsContent>
             <TabsContent value="chain" className="space-y-6">
               <FindingSectionTitle number="02">Chain of events</FindingSectionTitle>
-              {content.chainOfEvents === null ? (
-                <EmptyEvidence>No chain of events supplied.</EmptyEvidence>
-              ) : steps.length === 0 ? (
-                <EmptyEvidence>No events recorded.</EmptyEvidence>
-              ) : (
-                <ol className="space-y-7">
-                  {steps.map(({ description, excerpt }, index) => (
-                    <li key={index} className="flex min-w-0 gap-4">
-                      <span className="flex size-7 shrink-0 items-center justify-center rounded-full border font-mono text-[11px] text-muted-foreground">
-                        {index + 1}
-                      </span>
-                      <div className="min-w-0 flex-1 space-y-3">
-                        <p className="text-sm leading-7 text-muted-foreground">
-                          {description}
-                        </p>
-                        {excerpt && <CodeExcerpt excerpt={excerpt} />}
-                      </div>
-                    </li>
-                  ))}
-                </ol>
-              )}
-              {unlinkedExcerpts.length > 0 && (
-                <section aria-label="Code excerpts" className="space-y-4 border-t pt-6">
-                  <h3 className="text-sm font-semibold">Code excerpts</h3>
-                  {unlinkedExcerpts.map((excerpt, index) => (
-                    <CodeExcerpt key={excerpt.id ?? index} excerpt={excerpt} />
-                  ))}
-                </section>
-              )}
-              {steps.length > 0 && !content.codeExcerpts?.length && (
-                <EmptyEvidence>No code excerpts supplied.</EmptyEvidence>
-              )}
+              <ChainDetails content={content} />
             </TabsContent>
             <TabsContent value="reproduction" className="space-y-6">
               <FindingSectionTitle number="03">Reproduction</FindingSectionTitle>
-              {reproduction ? (
-                <>
-                  <p className="text-sm leading-7 text-muted-foreground">
-                    {reproduction.preconditions}
-                  </p>
-                  <ol className="space-y-4">
-                    {reproduction.instructions.map((step, index) => (
-                      <li key={index} className="flex gap-3 text-sm leading-7">
-                        <span className="flex size-7 shrink-0 items-center justify-center rounded-full border font-mono text-[11px] text-muted-foreground">
-                          {index + 1}
-                        </span>
-                        {step}
-                      </li>
-                    ))}
-                  </ol>
-                  <div className="grid gap-4 md:grid-cols-2">
-                    <section className="space-y-2 rounded-lg border bg-card p-4">
-                      <h3 className="text-sm font-semibold">Expected result</h3>
-                      <p className="text-sm leading-7 text-muted-foreground">
-                        {reproduction.expectedResult}
-                      </p>
-                    </section>
-                    <section className="space-y-2 rounded-lg border bg-muted/40 p-4">
-                      <h3 className="text-sm font-semibold">Actual result</h3>
-                      <p className="text-sm leading-7 text-muted-foreground">
-                        {reproduction.actualResult ??
-                          "No observed result supplied."}
-                      </p>
-                    </section>
-                  </div>
-                  <section className="space-y-3 border-t pt-5">
-                    <h3 className="text-sm font-semibold">
-                      Execution evidence
-                    </h3>
-                    {reproduction.runs === null ? (
-                      <EmptyEvidence>
-                        Execution provenance is unavailable.
-                      </EmptyEvidence>
-                    ) : reproduction.runs.length === 0 ? (
-                      <EmptyEvidence>
-                        No execution runs retained. This plan does not establish
-                        reproduction or verification.
-                      </EmptyEvidence>
-                    ) : (
-                      reproduction.runs.map((run, index) => (
-                        <div
-                          key={index}
-                          className="space-y-2 rounded-lg border p-4"
-                        >
-                          <Badge variant="outline">{run.outcome}</Badge>
-                          <p className="text-xs text-muted-foreground">
-                            Supplied by {run.suppliedBy}
-                          </p>
-                          <pre className="overflow-x-auto text-xs">
-                            {run.output}
-                          </pre>
-                        </div>
-                      ))
-                    )}
-                  </section>
-                </>
-              ) : content.reproductionPlan ? (
-                <>
-                  <p className="whitespace-pre-wrap text-sm leading-7 text-muted-foreground">{content.reproductionPlan}</p>
-                  {content.reproductionRunCount == null && (
-                    <p className="text-xs text-muted-foreground">Reproduction provenance is unavailable.</p>
-                  )}
-                  {content.reproductionRunCount === 0 && (
-                    <p className="text-xs text-muted-foreground">No reproduction runs retained.</p>
-                  )}
-                </>
-              ) : (
-                <EmptyEvidence>No reproduction report supplied.</EmptyEvidence>
-              )}
+              <ReproductionDetails content={content} />
             </TabsContent>
             <TabsContent value="code" className="space-y-5">
               <FindingSectionTitle number="04">Reviewed code</FindingSectionTitle>
@@ -403,41 +296,7 @@ export function FindingDetailPage({ detail, openLink }: { detail: FindingDetailV
             </TabsContent>
             <TabsContent value="sources" className="space-y-5">
               <FindingSectionTitle number="05">Sources</FindingSectionTitle>
-              {content.citations === null ? (
-                <EmptyEvidence>No citation inventory supplied.</EmptyEvidence>
-              ) : content.citations.length === 0 ? (
-                <EmptyEvidence>No citations retained.</EmptyEvidence>
-              ) : (
-                <ul className="space-y-4">
-                  {content.citations.map((citation, index) => (
-                    <li
-                      key={index}
-                      className="space-y-2 rounded-lg border bg-card p-5"
-                    >
-                      <h3 className="text-sm font-semibold">
-                        {citation.url ? (
-                          <a
-                            className="text-primary underline"
-                            href={citation.url}
-                            target="_blank"
-                            rel="noreferrer"
-                          >
-                            {citation.title}
-                          </a>
-                        ) : (
-                          citation.title
-                        )}
-                      </h3>
-                      <p className="text-sm leading-7 text-muted-foreground">
-                        {citation.description}
-                      </p>
-                      <p className="break-all font-mono text-xs text-muted-foreground">
-                        {citation.reference}
-                      </p>
-                    </li>
-                  ))}
-                </ul>
-              )}
+              <CitationDetails content={content} />
             </TabsContent>
           </div>
           <FindingRecord detail={detail} />

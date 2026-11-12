@@ -8,20 +8,20 @@ import { parsePullRequestRoute, pullRequestHref, pullRequestKey } from "@/viewmo
 import type { PullRequestSelection } from "@/lib/pull-request-loading"
 import { AppShell } from "@/components/app-shell"
 import { SettingsPage } from "@/components/settings-page"
-import { ConceptDefinitionsProvider } from "@/components/concept-definitions"
-import { BoundedContextsPage, ContextDetailPage } from "@/components/model-pages"
-import { ConceptDetailPage } from "@/components/concept-detail-page"
+import { ConceptDefinitionsProvider } from "@/modules/domain-driven-design/components/concept-definitions"
+import { BoundedContextsPage, ContextDetailPage } from "@/modules/domain-driven-design/components/model-pages"
+import { ConceptDetailPage } from "@/modules/domain-driven-design/components/concept-detail-page"
 import { FindingNavigation, ReviewPage } from "@/components/review-page"
-import { ProcessScenariosPage } from "@/components/process-scenarios-page"
+import { ProcessScenariosPage } from "@/modules/domain-driven-design/components/process-scenarios-page"
 import { Button } from "@/components/ui/button"
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select"
-import reviewScenarios from "@/data/code-review-scenarios.json"
-import reviewWorkflow from "@/data/review-workflow.json"
+import reviewScenarios from "@/modules/domain-driven-design/data/code-review-scenarios.json"
+import reviewWorkflow from "@/modules/domain-driven-design/data/review-workflow.json"
 import shell from "@/data/shell.json"
 import { useReviewFindings } from "@/hooks/use-review-findings"
 import { collectionHref, emptyReviewFilters, findingDetail, parseReviewRoute, reviewRepositoryName, reviewRows } from "@/lib/finding-navigation"
-import { useModel } from "@/hooks/use-model"
-import { conceptHref, contextHref } from "@/lib/model-navigation"
+import { useModel } from "@/modules/domain-driven-design/hooks/use-model"
+import { conceptHref, contextHref } from "@/modules/domain-driven-design/lib/model-navigation"
 import type {
   NavigationItem,
   PageViewModel,
@@ -35,6 +35,10 @@ import type { WorkspaceGateway, WorkspaceIdentity } from "@/lib/workspace-gatewa
 const viewModel: ShellViewModel = shell
 const reviewProcessId = "raising-flags-findings"
 
+function isDomainPage(pageId: string) {
+  return pageId.startsWith("bounded-contexts") || viewModel.groups.some(group => group.items.some(item => pageId === item.id || pageId.startsWith(item.id + "/")))
+}
+
 function subscribeToPage(onChange: () => void) {
   window.addEventListener("hashchange", onChange)
   return () => window.removeEventListener("hashchange", onChange)
@@ -42,7 +46,7 @@ function subscribeToPage(onChange: () => void) {
 
 function getPageId() {
   const id = window.location.hash.slice(1)
-  return !id || id === "domain" ? viewModel.brand.home : id
+  return id || "home"
 }
 
 function findPage(items: NavigationItem[], id: string, parents: string[]): PageViewModel | undefined {
@@ -72,21 +76,23 @@ function resolvePage(id: string): PageViewModel {
   return { id: "not-found", title: "Page not found", breadcrumbs: [{ title: "Page not found" }] }
 }
 
-export function App({ gateway, workspace, workspaces, onSelectWorkspace, reviewsAvailable, displayControl }: {
+export function App({ gateway, workspace, workspaces, onSelectWorkspace, reviewsAvailable, domainDrivenDesignAvailable, displayControl }: {
   gateway: WorkspaceGateway
   workspace?: WorkspaceIdentity
   workspaces: WorkspaceIdentity[]
   onSelectWorkspace: (workspace: WorkspaceIdentity) => void
   reviewsAvailable: boolean
+  domainDrivenDesignAvailable: boolean
   displayControl?: ReactNode
 }) {
-  const navigation = workspaceShell(viewModel, workspace)
+  const navigation = workspaceShell(viewModel, workspace, domainDrivenDesignAvailable)
   const [changesNavigation, setChangesNavigation] = useState<ChangesNavigation>()
-  const pageId = useSyncExternalStore(subscribeToPage, getPageId)
+  const requestedPageId = useSyncExternalStore(subscribeToPage, getPageId)
+  const pageId = requestedPageId === "home" || requestedPageId === "domain" ? navigation.brand.home : requestedPageId
   const isReviewPage = pageId === "review" || pageId.startsWith("review/")
-  const review = useReviewFindings(gateway, isReviewPage && reviewsAvailable && Boolean(workspace))
-  const [reviewFilters, setReviewFilters] = useState(emptyReviewFilters)
   const reviewRoute = parseReviewRoute(pageId)
+  const review = useReviewFindings(gateway, isReviewPage && reviewsAvailable && Boolean(workspace), reviewRoute?.findingId)
+  const [reviewFilters, setReviewFilters] = useState(emptyReviewFilters)
   const lastReviewCollection = useRef<ReviewCollection>("findings")
   if (!isReviewPage) lastReviewCollection.current = "findings"
   if (reviewRoute && !reviewRoute.findingId) lastReviewCollection.current = reviewRoute.collection
@@ -97,7 +103,7 @@ export function App({ gateway, workspace, workspaces, onSelectWorkspace, reviews
   const detail = findingId ? findingDetail(review.model, findingId) : null
   const findingIds = detail ? reviewRows(review.model, reviewCollection === "archive" ? "archive" : "findings")
     .filter(row => row.kind === "Finding").map(row => row.id) : []
-  const { model, error, retry, saveContext, saveConcept, createMember, saveRelationship, removeRelationship, saveField, removeField } = useModel(gateway)
+  const { model, error, retry, saveContext, saveConcept, createMember, saveRelationship, removeRelationship, saveField, removeField } = useModel(gateway, domainDrivenDesignAvailable)
   const isReviewScenariosPage = pageId === reviewProcessId || pageId === `${reviewProcessId}/scenarios`
   const isModelPage = pageId === "bounded-contexts" || pageId.startsWith("bounded-contexts/")
   const match = /^bounded-contexts\/([^/]+)(\/concepts(?:\/([^/]+))?)?$/.exec(pageId)
@@ -196,7 +202,8 @@ export function App({ gateway, workspace, workspaces, onSelectWorkspace, reviews
       {displayControl}
       {detail && <FindingNavigation id={detail.finding.id} findingIds={findingIds} />}
     </>}>
-      {isModelPage && error ? <div role="alert" className="m-auto max-w-md space-y-4 rounded-xl border p-6"><h1 className="font-semibold">Unable to load the domain model</h1><p className="text-sm text-muted-foreground">{error}</p><Button variant="outline" onClick={retry}>Try again</Button></div>
+      {!domainDrivenDesignAvailable && isDomainPage(pageId) ? <p role="status" className="p-6">Enable the DomainDrivenDesign module to use DOMAIN.</p>
+        : isModelPage && error ? <div role="alert" className="m-auto max-w-md space-y-4 rounded-xl border p-6"><h1 className="font-semibold">Unable to load the domain model</h1><p className="text-sm text-muted-foreground">{error}</p><Button variant="outline" onClick={retry}>Try again</Button></div>
         : isModelPage && !model ? <p role="status" className="p-4 text-sm text-muted-foreground">Loading domain model...</p>
         : pageId === "bounded-contexts" && model ? <BoundedContextsPage model={model} onSave={saveContext} />
         : context && concept && model ? <ConceptDetailPage key={concept.id} context={context} concept={concept} model={model} onSaveConcept={saveConcept} onCreateMember={createMember} onSaveRelationship={saveRelationship} onRemoveRelationship={removeRelationship} onSaveField={saveField} onRemoveField={removeField} />
@@ -218,7 +225,7 @@ export function App({ gateway, workspace, workspaces, onSelectWorkspace, reviews
         : pullRequestRoute && !reviewsAvailable ? <p role="status" className="p-6">Enable the Reviews module to open a pull request review.</p>
         : pullRequestRoute ? <PullRequestDetailPage key={pageId} gateway={gateway} repositoryId={pullRequestRoute.repositoryId} identity={pullRequestRoute.identity} selection={selectedPullRequest} />
         : isReviewPage && !reviewsAvailable ? <p role="status" className="p-6">Enable the Reviews module to view Findings and review Flags.</p>
-        : isReviewPage ? <ReviewPage route={reviewRoute} detail={detail} collection={reviewCollection} model={review.model} loading={review.loading} loadError={review.loadError} filters={reviewFilters} setFilters={setReviewFilters} onDecideFlag={review.decideFlag} openLink={gateway.openExternalLink} />
+        : isReviewPage ? <ReviewPage route={reviewRoute} detail={detail} collection={reviewCollection} model={review.model} loading={review.loading} loadError={review.loadError} filters={reviewFilters} setFilters={setReviewFilters} onDecideFlag={review.decideFlag} onReadDetail={review.readDetail} hasMore={review.hasMore} onLoadMore={review.loadMore} openLink={gateway.openExternalLink} />
         : viewModel.primaryNavigation.some((item) => item.id === pageId) ? <div className="mx-auto flex w-full max-w-[1600px] flex-1 flex-col gap-6 px-4 py-8 sm:px-8"><h1 className="text-2xl font-semibold tracking-tight">{page.title}</h1><div className="flex min-h-56 flex-col items-center justify-center gap-2 rounded-xl border border-dashed bg-card px-6 text-center"><h2 className="text-sm font-medium">No {page.title.toLowerCase()} content yet</h2><p className="text-sm text-muted-foreground">This page is ready for content.</p></div></div>
         : null}
     </AppShell>
