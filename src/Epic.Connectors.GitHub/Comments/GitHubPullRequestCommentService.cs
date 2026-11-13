@@ -41,7 +41,7 @@ public sealed partial class GitHubPullRequestCommentService : IPullRequestCommen
         else
         {
             if (anchor.SourceRevision != pull.Head.Sha) throw Stale();
-            var files = await connection.ListAsync<FileDto>(path + "/pulls/" + pull.Number + "/files", cancellationToken);
+            var files = await connection.ListAsync<FileDto>(path + "/pulls/" + pull.Number + "/files", cancellationToken, pull.Base.Repo!.Id);
             var file = files.SingleOrDefault(file => file.Filename == anchor.Path);
             if (file?.Patch is null || !Commentable(file.Patch, anchor))
                 throw new PullRequestAccessException("GitHub cannot anchor this comment to the selected source lines.", PullRequestFailureKind.UnsupportedOperation);

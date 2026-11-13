@@ -1,8 +1,8 @@
+using Epic.Connectors.Ado.Work;
+using Epic.Mcp;
 using Epic.Modules.Workspace;
 using Epic.Reviews.Contracts.WorkItems;
-using Epic.Connectors.Ado.Work;
 using Epic.Workspace;
-using Epic.Mcp;
 using ModelContextProtocol.Protocol;
 using Xunit;
 
@@ -11,7 +11,7 @@ namespace Epic.UnitTests;
 [Trait("Requirement", "ado-work-item-index-document")]
 public sealed class WorkItemToolTests
 {
-    private static readonly Uri Organization = new("https://dev.azure.com/example");
+    private static readonly Uri s_organization = new("https://dev.azure.com/example");
 
     [Fact]
     public async Task Read_ReturnsCompleteEvidenceAndSourceFormatWithoutChoosingStorage()
@@ -19,7 +19,7 @@ public sealed class WorkItemToolTests
         using var cancellation = new CancellationTokenSource();
         var source = new Source { Signal = cancellation.Token };
         var authorization = new Authorization();
-        var result = await CreateTools(source, authorization).Read(42, cancellation.Token);
+        CallToolResult result = await CreateTools(source, authorization).Read(42, cancellation.Token);
         Assert.NotEqual(true, result.IsError);
         Assert.Equal(1, source.Reads);
         Assert.Equal(new[] { "workspace.read" }, authorization.Actions);
@@ -40,7 +40,7 @@ public sealed class WorkItemToolTests
     public async Task Read_InvalidIdFailsBeforeProviderAccess(int id)
     {
         var source = new Source();
-        var result = await CreateTools(source, new Authorization()).Read(id, CancellationToken.None);
+        CallToolResult result = await CreateTools(source, new Authorization()).Read(id, CancellationToken.None);
         Assert.True(result.IsError);
         Assert.Equal(0, source.Reads);
     }
@@ -49,7 +49,7 @@ public sealed class WorkItemToolTests
     public async Task Read_DeniedPermissionDoesNotFetchSourceEvidence()
     {
         var source = new Source();
-        var result = await CreateTools(source, new Authorization { Denied = true }).Read(42, CancellationToken.None);
+        CallToolResult result = await CreateTools(source, new Authorization { Denied = true }).Read(42, CancellationToken.None);
         Assert.True(result.IsError);
         Assert.Contains("not authorized", Assert.IsType<TextContentBlock>(Assert.Single(result.Content)).Text);
         Assert.Equal(0, source.Reads);
@@ -60,7 +60,7 @@ public sealed class WorkItemToolTests
     public async Task Read_ProviderFailureReturnsNoPartialMarkdown()
     {
         var source = new Source { Failure = new WorkItemReportAccessException("Complete work item context is unavailable.") };
-        var result = await CreateTools(source, new Authorization()).Read(42, CancellationToken.None);
+        CallToolResult result = await CreateTools(source, new Authorization()).Read(42, CancellationToken.None);
         Assert.True(result.IsError);
         Assert.Null(result.StructuredContent);
         Assert.Equal("Complete work item context is unavailable.", Assert.IsType<TextContentBlock>(Assert.Single(result.Content)).Text);
@@ -73,7 +73,11 @@ public sealed class WorkItemToolTests
     {
         using var cancellation = new CancellationTokenSource();
         var source = new Source { Signal = cancellation.Token, Failure = new OperationCanceledException(cancellation.Token) };
-        if (beforeRead) cancellation.Cancel();
+        if (beforeRead)
+        {
+            cancellation.Cancel();
+        }
+
         await Assert.ThrowsAnyAsync<OperationCanceledException>(() => CreateTools(source, new Authorization()).Read(42, cancellation.Token));
         Assert.Equal(beforeRead ? 0 : 1, source.Reads);
     }
@@ -82,9 +86,20 @@ public sealed class WorkItemToolTests
     public async Task Read_MissingOrganizationReportsSettingsBeforeCredentialOrNetworkAccess()
     {
         var source = new AdoWorkItemReportService(_ => ValueTask.FromResult<Uri?>(null), () => throw new InvalidOperationException("Credentials were requested."));
-        var result = await CreateTools(source, new Authorization()).Read(42, CancellationToken.None);
+        CallToolResult result = await CreateTools(source, new Authorization()).Read(42, CancellationToken.None);
         Assert.True(result.IsError);
         Assert.Contains("organization in Settings", Assert.IsType<TextContentBlock>(Assert.Single(result.Content)).Text);
+    }
+
+    [Fact]
+    public async Task Read_UntrustedOrganization_ReportsErrorBeforeCredentialAccess()
+    {
+        var source = new AdoWorkItemReportService(_ => ValueTask.FromResult<Uri?>(new Uri("https://untrusted.example/contoso")),
+            () => throw new InvalidOperationException("Credentials were requested."));
+
+        CallToolResult result = await CreateTools(source, new Authorization()).Read(42, CancellationToken.None);
+
+        Assert.True(result.IsError);
     }
 
     [Theory]
@@ -93,8 +108,8 @@ public sealed class WorkItemToolTests
     [InlineData(" ")]
     public async Task Read_MissingCredentialsReportsHostConfigurationWithoutNetworkAccess(string? token)
     {
-        var source = new AdoWorkItemReportService(_ => ValueTask.FromResult<Uri?>(Organization), () => token);
-        var result = await CreateTools(source, new Authorization()).Read(42, CancellationToken.None);
+        var source = new AdoWorkItemReportService(_ => ValueTask.FromResult<Uri?>(s_organization), () => token);
+        CallToolResult result = await CreateTools(source, new Authorization()).Read(42, CancellationToken.None);
         Assert.True(result.IsError);
         Assert.Contains("EPIC_ADO_PAT", Assert.IsType<TextContentBlock>(Assert.Single(result.Content)).Text);
     }
@@ -116,7 +131,11 @@ public sealed class WorkItemToolTests
             Reads++;
             Assert.Equal(42, workItemId);
             Assert.Equal(Signal, cancellationToken);
-            if (Failure is not null) throw Failure;
+            if (Failure is not null)
+            {
+                throw Failure;
+            }
+
             return Task.FromResult(new WorkItemReportDto(42, "Checkout", Url, Markdown, Template, Instructions));
         }
     }
@@ -130,7 +149,10 @@ public sealed class WorkItemToolTests
         public void Demand(string action)
         {
             Actions.Add(action);
-            if (!Allows(action)) throw new UnauthorizedAccessException();
+            if (!Allows(action))
+            {
+                throw new UnauthorizedAccessException();
+            }
         }
     }
 

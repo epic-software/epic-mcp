@@ -42,17 +42,5 @@ internal sealed class EpicDbContext(DbContextOptions<EpicDbContext> options) : D
         ReviewsDataModel.Configure(model);
         IndexDataModel.Configure(model);
         SettingsDataModel.Configure(model);
-        AddReference(model, "ContentRevisions", "Repositories", "RepositoryId");
-        AddReference(model, "PullRequests", "Repositories", "RepositoryId");
-        AddReference(model, "Indexes", "Workspaces", "WorkspaceId");
-    }
-
-    // Deployment owns cross-owner constraints; the published model keeps private row types out of its source contracts.
-    private static void AddReference(ModelBuilder model, string table, string principalTable, string foreignKey)
-    {
-        var dependent = model.Model.GetEntityTypes().Single(entity => entity.GetTableName() == table);
-        var principal = model.Model.GetEntityTypes().Single(entity => entity.GetTableName() == principalTable);
-        model.Entity(dependent.ClrType).HasOne(principal.ClrType).WithMany()
-            .HasForeignKey(foreignKey).OnDelete(DeleteBehavior.Restrict);
     }
 }

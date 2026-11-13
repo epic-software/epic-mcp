@@ -107,3 +107,26 @@ internal sealed class IndexSummaryRequestConfiguration : IEntityTypeConfiguratio
         builder.Property(x => x.Completed).HasDefaultValue(false);
     }
 }
+
+
+/// <summary>
+/// Retains the original result so later summary edits cannot change an upload replay.
+/// </summary>
+internal sealed record IndexUploadReceiptRow(string UploadId, string WorkspaceId, string IndexKey, string DocumentId,
+    string RequestHash, string ReceiptJson);
+
+/// <summary>
+/// Keeps a replay identity and its document in the same owner transaction.
+/// </summary>
+internal sealed class IndexUploadReceiptConfiguration : IEntityTypeConfiguration<IndexUploadReceiptRow>
+{
+    /// <inheritdoc/>
+    public void Configure(EntityTypeBuilder<IndexUploadReceiptRow> builder)
+    {
+        builder.ToTable("IndexUploadReceipts");
+        builder.HasKey(row => row.UploadId);
+        builder.HasOne<IndexDocumentRow>().WithMany()
+            .HasForeignKey(row => new { row.WorkspaceId, row.IndexKey, row.DocumentId })
+            .OnDelete(DeleteBehavior.Restrict);
+    }
+}

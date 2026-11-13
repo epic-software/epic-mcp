@@ -8,7 +8,6 @@ using Epic.Connectors.GitHub.PullRequests;
 using Epic.Infra.Git;
 using Epic.Modules.Reviews;
 using Epic.Mcp;
-using Epic.Workspace.Persistence;
 using Epic.Modules.Workspace;
 using Microsoft.Extensions.DependencyInjection;
 using Xunit;

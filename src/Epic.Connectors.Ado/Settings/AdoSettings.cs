@@ -42,10 +42,8 @@ public sealed class AdoSettings
 
     private static void Validate(Uri? organizationUrl, string commentWritingStyle)
     {
-        if (organizationUrl is not null && (!organizationUrl.IsAbsoluteUri || organizationUrl.Scheme != Uri.UriSchemeHttps
-            || organizationUrl.Host.Length == 0 || organizationUrl.UserInfo.Length != 0
-            || organizationUrl.Query.Length != 0 || organizationUrl.Fragment.Length != 0))
-            throw new ArgumentException("Use an absolute HTTPS organization URL without user information, query or fragment.", nameof(organizationUrl));
+        if (organizationUrl is not null && !AdoOrganizationUrl.TryCreate(organizationUrl, out _))
+            throw new ArgumentException("Use https://dev.azure.com/{organization} or https://{organization}.visualstudio.com.", nameof(organizationUrl));
         ArgumentNullException.ThrowIfNull(commentWritingStyle);
         if (commentWritingStyle.Length > MaximumCommentWritingStyleLength)
             throw new ArgumentException("Comment writing style cannot exceed 1000 characters.", nameof(commentWritingStyle));

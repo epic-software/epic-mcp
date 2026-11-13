@@ -13,8 +13,13 @@ namespace Epic.Modules.DomainDrivenDesign;
 public sealed class DomainDrivenDesignModule : IMcpModule, IMcpAppIntegration
 {
     private string? appResourceUri;
+    /// <summary>
+    /// Keeps selection and runtime identity tied to this module.
+    /// </summary>
+    public const string ModuleId = "domain-driven-design";
+
     /// <inheritdoc/>
-    public string Id => "domain-driven-design";
+    public string Id => ModuleId;
     /// <inheritdoc/>
     public string AppHostModuleId => "workspace";
     /// <inheritdoc/>

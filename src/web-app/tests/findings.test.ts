@@ -124,20 +124,10 @@ test("Finding detail resolves repository-scoped current and initial revisions wi
   assert.equal(detail.initialContent.id, original.content.id)
   assert.equal(detail.initialContent.title, original.content.title)
   assert.equal(findingDetail(model, "missing"), null)
-  assert.throws(
-    () =>
-      findingDetail(
-        {
-          ...model,
-          contentRevisions: model.contentRevisions.filter(
-            (content) =>
-              content.repositoryId !== original.finding.owner.repositoryId,
-          ),
-        },
-        "FND-001",
-      ),
-    /unavailable in this repository/,
-  )
+  assert.equal(findingDetail({
+    ...model,
+    contentRevisions: model.contentRevisions.filter(content => content.repositoryId !== original.finding.owner.repositoryId),
+  }, "FND-001"), null)
   assert.match(original.content.reproductionReport!.plan, /Expect one payment operation/)
   assert.deepEqual(original.content.reproductionReport!.runs, [])
   assert.equal(
@@ -154,9 +144,9 @@ test("review search and combined filters cover identity content location attribu
   assert.deepEqual(ids("PAYMENTRETRYPOLICY.CS"), ["FND-003"])
   assert.deepEqual(ids("alex morgan"), ["FND-002"])
   assert.deepEqual(ids("Concurrency"), ["FND-001"])
-  assert.equal(ids("PR #248").length, 5)
-  assert.equal(ids("feature/order-processing").length, 5)
-  assert.equal(ids(" ").length, 5)
+  assert.equal(ids("PR #248").length, rows.length)
+  assert.equal(ids("feature/order-processing").length, rows.length)
+  assert.equal(ids(" ").length, rows.length)
   assert.deepEqual(ids("no match"), [])
   assert.deepEqual(
     filterReviewRows(rows, {
@@ -196,8 +186,8 @@ test("review grouping orders severity and preserves rows through repository and 
     groups[1].rows.map((row) => row.id),
     ["FND-003", "FND-002"],
   )
-  assert.equal(groupReviewRows(rows, "repository")[0].rows.length, 5)
-  assert.equal(groupReviewRows(rows, "none")[0].rows.length, 5)
+  assert.equal(groupReviewRows(rows, "repository")[0].rows.length, rows.length)
+  assert.equal(groupReviewRows(rows, "none")[0].rows.length, rows.length)
   assert.deepEqual(groupReviewRows([], "severity"), [])
 })
 

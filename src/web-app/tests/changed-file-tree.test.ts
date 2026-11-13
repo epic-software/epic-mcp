@@ -1,7 +1,7 @@
 import assert from "node:assert/strict"
 import { test } from "node:test"
 
-import { changedFileId, changedFileTree } from "../src/lib/changed-file-tree.ts"
+import { changedFileId, changedFileTree, changedFileType } from "../src/lib/changed-file-tree.ts"
 import type { ChangedFile } from "../src/lib/workspace-gateway.ts"
 
 test("changed paths share folders, sort folders before files and retain the patch target", () => {
@@ -62,4 +62,16 @@ test("case-sensitive and special Git paths retain separate identities without ob
   assert.equal(nodes.get(changedFileId(files[4]))!.name, "file\\name.ts")
   const empty = changedFileTree([])
   assert.deepEqual(empty.nodes.get(empty.rootId)!.children, [])
+})
+
+test("file icons recognize C#, PowerShell, JavaScript and Markdown extensions without changing Git paths", () => {
+  for (const [type, paths] of [
+    ["csharp", ["src/Aggregate.cs", "scripts/probe.CSX"]],
+    ["powershell", ["scripts/build.ps1", "tools/Module.psm1", "tools/Module.PSD1"]],
+    ["javascript", ["src/app.js", "src/view.jsx", "scripts/start.mjs", "scripts/test.CJS"]],
+    ["markdown", ["docs/README.md", "docs/design.MARKDOWN"]],
+  ] as const) for (const path of paths) assert.equal(changedFileType(path), type, path)
+  for (const path of ["README", "cs", "config.json", "docs.md/README", "scripts.ps1/", "src/file.ts"]) {
+    assert.equal(changedFileType(path), undefined, path)
+  }
 })

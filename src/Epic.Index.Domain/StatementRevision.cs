@@ -44,14 +44,39 @@ public sealed class StatementRevision
     /// <summary>
     /// Snapshots a claim and its evidence for future citations.
     /// </summary>
-    internal StatementRevision(Guid dossierId, Guid statementId, string content,
+    /// <param name="dossierId">The nonempty dossier identity that scopes reuse.</param>
+    /// <param name="statementId">The nonempty identity shared by the claim's revisions.</param>
+    /// <param name="content">Nonblank Markdown retained verbatim.</param>
+    /// <param name="sourceReferences">The complete evidence sequence, without null entries.</param>
+    /// <param name="createdAt">The caller-supplied save time.</param>
+    /// <param name="revisionId">A nonempty reserved revision identity, or null to allocate one.</param>
+    /// <exception cref="ArgumentNullException">Content or sources are null.</exception>
+    /// <exception cref="ArgumentException">An identity, content or source entry is invalid.</exception>
+    public StatementRevision(Guid dossierId, Guid statementId, string content,
         IEnumerable<SourceReference> sourceReferences, DateTimeOffset createdAt, Guid? revisionId = null)
     {
+        if (dossierId == Guid.Empty)
+        {
+            throw new ArgumentException("A dossier ID is required.", nameof(dossierId));
+        }
+
+        if (statementId == Guid.Empty)
+        {
+            throw new ArgumentException("A statement ID is required.", nameof(statementId));
+        }
+
+        if (revisionId == Guid.Empty)
+        {
+            throw new ArgumentException("A revision ID is required.", nameof(revisionId));
+        }
+
         ArgumentException.ThrowIfNullOrWhiteSpace(content);
         ArgumentNullException.ThrowIfNull(sourceReferences);
         SourceReferences = sourceReferences.ToImmutableArray();
         if (SourceReferences.Any(reference => reference is null))
+        {
             throw new ArgumentException("Source references cannot contain null entries.", nameof(sourceReferences));
+        }
 
         RevisionId = revisionId ?? Guid.NewGuid();
         DossierId = dossierId;

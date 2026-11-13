@@ -9,7 +9,6 @@ test("Changes uses the shared breadcrumb with repository name and current HEAD o
   assert.deepEqual(page.breadcrumbs.map(crumb => crumb.title), ["Changes", "Billing", "abcdef01"])
   assert.equal(page.breadcrumbs[0].onSelect, onSelect)
   assert.equal(page.breadcrumbs[1].onSelect, onSelect)
-  assert(page.breadcrumbs[0].showOnMobile)
   assert.equal(changesPage({ repositoryId: "repo", repositoryName: "Billing", headCommit: null, onSelect }).breadcrumbs[2].title, "No commits yet")
   assert.equal(changesPage({ repositoryId: "repo", repositoryName: "Billing", headCommit: undefined, onSelect }).breadcrumbs[2].title, "Reading commit...")
 })

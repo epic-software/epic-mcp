@@ -54,11 +54,9 @@ public sealed class RepositoryService : IRepositoryService
 
     private async Task<AdoConnection> OpenAsync(CancellationToken token)
     {
-        var organization = await readOrganization!(token) ?? throw new PullRequestAccessException("Configure the Azure DevOps organization before browsing repositories.");
-        if (!organization.IsAbsoluteUri || organization.Scheme != Uri.UriSchemeHttps || !organization.IsDefaultPort ||
-            organization.UserInfo.Length != 0 || organization.Query.Length != 0 || organization.Fragment.Length != 0 ||
-            AdoRepositoryAddress.Parse(organization.AbsoluteUri.TrimEnd('/') + "/discovery/_git/repository") is null)
-            throw new ArgumentException("Choose an Azure DevOps organization URL.");
+        var configured = await readOrganization!(token) ?? throw new PullRequestAccessException("Configure the Azure DevOps organization before browsing repositories.");
+        if (!AdoOrganizationUrl.TryCreate(configured, out var organization))
+            throw new PullRequestAccessException("The configured organization is not an Azure DevOps Services URL.", PullRequestFailureKind.Validation);
         var secret = readToken!();
         if (string.IsNullOrWhiteSpace(secret)) throw new PullRequestAccessException("Set EPIC_ADO_PAT before browsing repositories.", PullRequestFailureKind.MissingCredentials);
         return new(organization, secret);

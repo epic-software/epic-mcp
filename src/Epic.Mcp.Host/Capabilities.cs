@@ -31,7 +31,7 @@ public sealed class CapabilityAuthorization(string? allowedActions) : ICapabilit
 }
 
 /// <summary>
-/// Exposes initialized module metadata without owning loader handles or authorizing operations.
+/// Exposes initialized module metadata independently of caller authorization.
 /// </summary>
 /// <remarks>
 /// Startup mutation is single-threaded. Read methods are safe after MarkReady when metadata remains unchanged.

@@ -11,134 +11,236 @@ namespace Epic.Connectors.Ado.Comments;
 /// </summary>
 public sealed class AdoPullRequestCommentService : IPullRequestCommentService
 {
-    private readonly AdoPullRequestAccess access;
-    private readonly GitHttpClient? suppliedGit;
+    private readonly AdoPullRequestAccess _access;
 
     /// <summary>
-    /// Keeps provider configuration outside Reviews use cases.
+    /// Keeps provider configuration outside Reviews use cases and defers credentials until a valid request.
     /// </summary>
-    public AdoPullRequestCommentService(Func<CancellationToken, ValueTask<Uri?>> readConfiguredOrganization, Func<string?> readToken) =>
-        access = new(readConfiguredOrganization, readToken);
+    public AdoPullRequestCommentService(
+        Func<CancellationToken, ValueTask<Uri?>> readConfiguredOrganization,
+        Func<string?> readToken)
+        : this(new AdoPullRequestAccess(readConfiguredOrganization, readToken))
+    {
+    }
 
-    internal AdoPullRequestCommentService(GitHttpClient git) : this(_ => ValueTask.FromResult<Uri?>(null), () => null) => suppliedGit = git;
+    /// <summary>
+    /// Uses the production preflight and connection lifetime when transport is substituted.
+    /// </summary>
+    internal AdoPullRequestCommentService(AdoPullRequestAccess access)
+    {
+        ArgumentNullException.ThrowIfNull(access);
+        _access = access;
+    }
 
     /// <inheritdoc />
-    public Task<CommentReferenceDto> PostAsync(string origin, PullRequestLocatorDto identity, string content, CommentAnchorDto? anchor, CancellationToken cancellationToken)
+    public Task<CommentReferenceDto> PostAsync(
+        string origin,
+        PullRequestLocatorDto identity,
+        string content,
+        CommentAnchorDto? anchor,
+        CancellationToken cancellationToken)
     {
         ArgumentException.ThrowIfNullOrWhiteSpace(content);
-        return ExecuteAsync(origin, identity, async (git, address, number) =>
+        (PullRequestLocatorDto canonicalIdentity, int pullRequestNumber) =
+            AdoPullRequestAccess.ParseIdentity(identity, cancellationToken);
+        return _access.ExecuteAsync(origin, canonicalIdentity, async (connection, address) =>
         {
-            var pull = await MatchAsync(git, address, number, identity, cancellationToken);
-            GitPullRequestCommentThreadContext? context = null;
-            if (anchor is not null)
+            GitHttpClient git = await connection.GetClientAsync<GitHttpClient>(cancellationToken).ConfigureAwait(false);
+            GitPullRequest pullRequest = await ReadAndValidatePullRequestAsync(
+                git, address, pullRequestNumber, canonicalIdentity, cancellationToken).ConfigureAwait(false);
+            GitPullRequestCommentThreadContext? context = anchor is null ? null
+                : await AdoCommentAnchorReader.ReadAsync(
+                    git, address, pullRequestNumber, pullRequest, anchor, cancellationToken).ConfigureAwait(false);
+            GitPullRequestCommentThread request = CreateThread(content, anchor, context);
+            GitPullRequestCommentThread created = await git.CreateThreadAsync(
+                request, address.Project, address.Repository, pullRequestNumber,
+                cancellationToken: cancellationToken).ConfigureAwait(false);
+            return CreateCommentReference(canonicalIdentity, anchor is null ? CommentKind.General : CommentKind.File, created);
+        }, isWrite: true, cancellationToken);
+    }
+
+    /// <inheritdoc />
+    public Task<CommentReferenceDto> ReplyAsync(
+        string origin, CommentReferenceDto target, string content, CancellationToken cancellationToken)
+    {
+        ArgumentException.ThrowIfNullOrWhiteSpace(content);
+        (int threadId, short commentId) = ParseCommentReference(target);
+        (PullRequestLocatorDto canonicalIdentity, int pullRequestNumber) =
+            AdoPullRequestAccess.ParseIdentity(target.PullRequest, cancellationToken);
+        return _access.ExecuteAsync(origin, canonicalIdentity, async (connection, address) =>
+        {
+            GitHttpClient git = await connection.GetClientAsync<GitHttpClient>(cancellationToken).ConfigureAwait(false);
+            await ValidateCommentMembershipAsync(
+                git, address, pullRequestNumber, canonicalIdentity, target.Kind, threadId, commentId,
+                cancellationToken).ConfigureAwait(false);
+            var request = new Comment
             {
-                if (pull.LastMergeSourceCommit?.CommitId != anchor.SourceRevision) throw Stale();
-                var iterations = await git.GetPullRequestIterationsAsync(address.Project, address.Repository, number, cancellationToken: cancellationToken);
-                var iteration = iterations.OrderByDescending(item => item.Id).FirstOrDefault();
-                if (iteration?.SourceRefCommit?.CommitId != anchor.SourceRevision || iteration.Id is null) throw Stale();
-                context = new() { IterationContext = new() { FirstComparingIteration = 0, SecondComparingIteration = checked((short)iteration.Id.Value) } };
+                Content = content,
+                CommentType = CommentType.Text,
+                ParentCommentId = commentId
+            };
+            Comment created = await git.CreateCommentAsync(
+                request, address.Project, address.Repository, pullRequestNumber, threadId,
+                cancellationToken: cancellationToken).ConfigureAwait(false);
+            ValidateCommentReceipt(created);
+            if (created.ParentCommentId != commentId || created.Id == commentId)
+            {
+                throw AdoPullRequestFailure.InvalidResponse(isWrite: true);
             }
-            var thread = await git.CreateThreadAsync(new GitPullRequestCommentThread
+
+            return new CommentReferenceDto(
+                canonicalIdentity, target.Kind, created.Id.ToString(CultureInfo.InvariantCulture),
+                threadId.ToString(CultureInfo.InvariantCulture));
+        }, isWrite: true, cancellationToken);
+    }
+
+    /// <inheritdoc />
+    public Task EditAsync(
+        string origin, CommentReferenceDto target, string content, CancellationToken cancellationToken)
+    {
+        ArgumentException.ThrowIfNullOrWhiteSpace(content);
+        (int threadId, short commentId) = ParseCommentReference(target);
+        (PullRequestLocatorDto canonicalIdentity, int pullRequestNumber) =
+            AdoPullRequestAccess.ParseIdentity(target.PullRequest, cancellationToken);
+        return _access.ExecuteAsync(origin, canonicalIdentity, async (connection, address) =>
+        {
+            GitHttpClient git = await connection.GetClientAsync<GitHttpClient>(cancellationToken).ConfigureAwait(false);
+            await ValidateCommentMembershipAsync(
+                git, address, pullRequestNumber, canonicalIdentity, target.Kind, threadId, commentId,
+                cancellationToken).ConfigureAwait(false);
+            Comment updated = await git.UpdateCommentAsync(
+                new Comment { Content = content }, address.Project, address.Repository, pullRequestNumber,
+                threadId, commentId, cancellationToken: cancellationToken).ConfigureAwait(false);
+            ValidateCommentReceipt(updated);
+            if (updated.Id != commentId)
             {
-                Status = CommentThreadStatus.Active,
-                Comments = [new Comment { Content = content, CommentType = CommentType.Text }],
-                PullRequestThreadContext = context,
-                ThreadContext = anchor is null ? null : new()
-                {
-                    FilePath = "/" + anchor.Path,
-                    RightFileStart = new() { Line = anchor.StartLine, Offset = 1 },
-                    RightFileEnd = new() { Line = anchor.EndLine, Offset = 1 }
-                }
-            }, address.Project, address.Repository, number, cancellationToken: cancellationToken);
-            return new CommentReferenceDto(identity, anchor is null ? CommentKind.General : CommentKind.File,
-                thread.Comments.Single().Id.ToString(CultureInfo.InvariantCulture), thread.Id.ToString(CultureInfo.InvariantCulture));
-        }, cancellationToken);
+                throw AdoPullRequestFailure.InvalidResponse(isWrite: true);
+            }
+        }, isWrite: true, cancellationToken);
     }
 
     /// <inheritdoc />
-    public Task<CommentReferenceDto> ReplyAsync(string origin, CommentReferenceDto target, string content, CancellationToken cancellationToken)
+    public Task DeleteAsync(string origin, CommentReferenceDto target, CancellationToken cancellationToken)
     {
-        ArgumentException.ThrowIfNullOrWhiteSpace(content);
-        var (threadId, _) = Native(target);
-        return ExecuteAsync(origin, target.PullRequest, async (git, address, number) =>
+        (int threadId, short commentId) = ParseCommentReference(target);
+        (PullRequestLocatorDto canonicalIdentity, int pullRequestNumber) =
+            AdoPullRequestAccess.ParseIdentity(target.PullRequest, cancellationToken);
+        return _access.ExecuteAsync(origin, canonicalIdentity, async (connection, address) =>
         {
-            await ValidateAsync(git, address, number, target, cancellationToken);
-            var created = await git.CreateCommentAsync(new Comment { Content = content, CommentType = CommentType.Text },
-                address.Project, address.Repository, number, threadId, cancellationToken: cancellationToken);
-            return target with { CommentId = created.Id.ToString(CultureInfo.InvariantCulture) };
-        }, cancellationToken);
+            GitHttpClient git = await connection.GetClientAsync<GitHttpClient>(cancellationToken).ConfigureAwait(false);
+            await ValidateCommentMembershipAsync(
+                git, address, pullRequestNumber, canonicalIdentity, target.Kind, threadId, commentId,
+                cancellationToken).ConfigureAwait(false);
+            await git.DeleteCommentAsync(
+                address.Project, address.Repository, pullRequestNumber, threadId, commentId,
+                cancellationToken: cancellationToken).ConfigureAwait(false);
+        }, isWrite: true, cancellationToken);
     }
 
-    /// <inheritdoc />
-    public async Task EditAsync(string origin, CommentReferenceDto target, string content, CancellationToken cancellationToken)
-    {
-        ArgumentException.ThrowIfNullOrWhiteSpace(content);
-        var (threadId, commentId) = Native(target);
-        await ExecuteAsync(origin, target.PullRequest, async (git, address, number) =>
+    private static GitPullRequestCommentThread CreateThread(
+        string content, CommentAnchorDto? anchor, GitPullRequestCommentThreadContext? context) =>
+        new()
         {
-            await ValidateAsync(git, address, number, target, cancellationToken);
-            await git.UpdateCommentAsync(new Comment { Content = content }, address.Project, address.Repository, number, threadId, commentId, cancellationToken: cancellationToken);
-            return true;
-        }, cancellationToken);
-    }
+            Status = CommentThreadStatus.Active,
+            Comments = [new Comment { Content = content, CommentType = CommentType.Text }],
+            PullRequestThreadContext = context,
+            ThreadContext = anchor is null ? null : new()
+            {
+                FilePath = "/" + anchor.Path,
+                RightFileStart = new() { Line = anchor.StartLine, Offset = 1 },
+                RightFileEnd = new() { Line = anchor.EndLine, Offset = 1 }
+            }
+        };
 
-    /// <inheritdoc />
-    public async Task DeleteAsync(string origin, CommentReferenceDto target, CancellationToken cancellationToken)
+    private static CommentReferenceDto CreateCommentReference(
+        PullRequestLocatorDto identity, CommentKind kind, GitPullRequestCommentThread thread)
     {
-        var (threadId, commentId) = Native(target);
-        await ExecuteAsync(origin, target.PullRequest, async (git, address, number) =>
+        if (thread is null || thread.Id <= 0 || thread.IsDeleted || thread.Comments?.Count != 1
+            || (thread.ThreadContext is null ? CommentKind.General : CommentKind.File) != kind)
         {
-            await ValidateAsync(git, address, number, target, cancellationToken);
-            await git.DeleteCommentAsync(address.Project, address.Repository, number, threadId, commentId, cancellationToken: cancellationToken);
-            return true;
-        }, cancellationToken);
-    }
-
-    private async Task<T> ExecuteAsync<T>(string origin, PullRequestLocatorDto identity, Func<GitHttpClient, AdoRepositoryAddress, int, Task<T>> action, CancellationToken token)
-    {
-        var number = AdoPullRequestAccess.Number(identity, token);
-        var address = await access.AddressAsync(origin, token);
-        AdoPullRequestAccess.MatchOrganization(address, identity);
-        try
-        {
-            using var connection = suppliedGit is null ? access.Open(address) : null;
-            var git = suppliedGit ?? await connection!.GetClientAsync<GitHttpClient>(token);
-            return await action(git, address, number);
+            throw AdoPullRequestFailure.InvalidResponse(isWrite: true);
         }
-        catch (OperationCanceledException) when (token.IsCancellationRequested) { throw; }
-        catch (PullRequestAccessException) { throw; }
-        catch (Exception)
+
+        Comment comment = thread.Comments[0];
+        ValidateCommentReceipt(comment);
+        return new CommentReferenceDto(
+            identity, kind, comment.Id.ToString(CultureInfo.InvariantCulture), thread.Id.ToString(CultureInfo.InvariantCulture));
+    }
+
+    private static void ValidateCommentReceipt(Comment comment)
+    {
+        if (comment is null || comment.Id <= 0 || comment.IsDeleted || comment.CommentType != CommentType.Text)
         {
-            throw new PullRequestAccessException("Azure DevOps could not complete the comment operation. A dispatched write may have completed.");
+            throw AdoPullRequestFailure.InvalidResponse(isWrite: true);
         }
     }
 
-    private static async Task<GitPullRequest> MatchAsync(GitHttpClient git, AdoRepositoryAddress address, int number, PullRequestLocatorDto identity, CancellationToken token)
+    private static async Task<GitPullRequest> ReadAndValidatePullRequestAsync(
+        GitHttpClient git,
+        AdoRepositoryAddress address,
+        int pullRequestNumber,
+        PullRequestLocatorDto identity,
+        CancellationToken cancellationToken)
     {
-        var pull = await git.GetPullRequestAsync(address.Project, address.Repository, number, cancellationToken: token);
-        if (pull.PullRequestId != number || pull.Repository?.Id.ToString("D") != identity.Repository.NativeRepositoryId)
-            throw new PullRequestAccessException("Azure DevOps returned another PR or repository.", PullRequestFailureKind.IdentityMismatch);
-        return pull;
+        GitPullRequest pullRequest = await git.GetPullRequestAsync(
+            address.Project, address.Repository, pullRequestNumber, cancellationToken: cancellationToken).ConfigureAwait(false);
+        if (pullRequest?.Repository is null || pullRequest.Repository.Id == Guid.Empty || pullRequest.PullRequestId <= 0)
+        {
+            throw AdoPullRequestFailure.InvalidResponse();
+        }
+
+        if (pullRequest.PullRequestId != pullRequestNumber
+            || pullRequest.Repository.Id != Guid.Parse(identity.Repository.NativeRepositoryId))
+        {
+            throw new PullRequestAccessException(
+                "Azure DevOps returned another pull request or repository.", PullRequestFailureKind.IdentityMismatch);
+        }
+
+        return pullRequest;
     }
 
-    private static async Task ValidateAsync(GitHttpClient git, AdoRepositoryAddress address, int number, CommentReferenceDto target, CancellationToken token)
+    private static async Task ValidateCommentMembershipAsync(
+        GitHttpClient git,
+        AdoRepositoryAddress address,
+        int pullRequestNumber,
+        PullRequestLocatorDto identity,
+        CommentKind kind,
+        int threadId,
+        short commentId,
+        CancellationToken cancellationToken)
     {
-        await MatchAsync(git, address, number, target.PullRequest, token);
-        var (threadId, commentId) = Native(target);
-        var thread = await git.GetPullRequestThreadAsync(address.Project, address.Repository, number, threadId, cancellationToken: token);
-        if (thread.Id != threadId || thread.Comments.All(comment => comment.Id != commentId || comment.IsDeleted) ||
-            (thread.ThreadContext is null ? CommentKind.General : CommentKind.File) != target.Kind)
-            throw new PullRequestAccessException("The Azure DevOps comment belongs to another thread or is unavailable.", PullRequestFailureKind.IdentityMismatch);
+        await ReadAndValidatePullRequestAsync(
+            git, address, pullRequestNumber, identity, cancellationToken).ConfigureAwait(false);
+        GitPullRequestCommentThread thread = await git.GetPullRequestThreadAsync(
+            address.Project, address.Repository, pullRequestNumber, threadId,
+            cancellationToken: cancellationToken).ConfigureAwait(false);
+        if (thread?.Comments is null)
+        {
+            throw AdoPullRequestFailure.InvalidResponse();
+        }
+
+        if (thread.Id != threadId || thread.IsDeleted
+            || !thread.Comments.Any(comment =>
+                comment is { IsDeleted: false, CommentType: CommentType.Text } && comment.Id == commentId)
+            || (thread.ThreadContext is null ? CommentKind.General : CommentKind.File) != kind)
+        {
+            throw new PullRequestAccessException(
+                "The Azure DevOps comment belongs to another thread or is unavailable.", PullRequestFailureKind.IdentityMismatch);
+        }
     }
 
-    private static (int Thread, int Comment) Native(CommentReferenceDto target)
+    private static (int ThreadId, short CommentId) ParseCommentReference(CommentReferenceDto target)
     {
         ArgumentNullException.ThrowIfNull(target);
-        if (!Enum.IsDefined(target.Kind) || !int.TryParse(target.ThreadId, NumberStyles.None, CultureInfo.InvariantCulture, out var thread) || thread <= 0 ||
-            !int.TryParse(target.CommentId, NumberStyles.None, CultureInfo.InvariantCulture, out var comment) || comment <= 0)
+        if (!Enum.IsDefined(target.Kind)
+            || !int.TryParse(target.ThreadId, NumberStyles.None, CultureInfo.InvariantCulture, out int threadId)
+            || threadId <= 0
+            || !short.TryParse(target.CommentId, NumberStyles.None, CultureInfo.InvariantCulture, out short commentId)
+            || commentId <= 0)
+        {
             throw new ArgumentException("Choose a valid Azure DevOps comment reference.", nameof(target));
-        return (thread, comment);
-    }
+        }
 
-    private static PullRequestAccessException Stale() => new("The Azure DevOps source revision changed. Reload before commenting.", PullRequestFailureKind.StaleRevision);
+        return (threadId, commentId);
+    }
 }

@@ -2,4 +2,7 @@
   <PropertyGroup>
     <Description>Reviews-owned application ports and published responses without domain, persistence or provider SDK dependencies.</Description>
   </PropertyGroup>
+  <ItemGroup>
+    <ProjectReference Include="../Epic.Workspace.Contracts/Epic.Workspace.Contracts.csproj" />
+  </ItemGroup>
 </Project>

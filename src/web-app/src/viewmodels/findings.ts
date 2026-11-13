@@ -1,3 +1,4 @@
+import type { Immutable } from "../lib/review-state.ts"
 import type { ReproductionEvidence, FlagDecisionReceipt } from "../lib/review-contracts.ts"
 // Presentation contracts describe evidence without establishing domain policy.
 export type ReviewCollection = "flags" | "findings" | "archive"
@@ -45,7 +46,7 @@ export interface ConcernContentRevisionViewModel {
         codeExcerptId: string | null
       }[]
     | null
-  reproductionReport: ReproductionEvidence | null
+  reproductionReport: Immutable<ReproductionEvidence> | null
   citations:
     | readonly {
         title: string
@@ -113,6 +114,7 @@ export interface FindingDetailViewModel {
 }
 
 export interface ReviewRowViewModel {
+  flagState?: "Raised" | "Accepted" | "Dismissed"
   decision?: FlagDecisionReceipt | null
   id: string
   displayId?: string

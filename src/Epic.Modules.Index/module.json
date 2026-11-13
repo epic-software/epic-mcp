@@ -1,8 +1,0 @@
-{
-  "id": "index",
-  "contractApi": 3,
-  "entryAssembly": "Epic.Modules.Index.dll",
-  "entryType": "Epic.Modules.Index.IndexModule",
-  "requires": ["workspace"],
-  "optionalIntegrations": []
-}

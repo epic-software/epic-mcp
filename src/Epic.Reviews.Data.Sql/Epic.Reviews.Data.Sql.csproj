@@ -1,7 +1,6 @@
 <Project Sdk="Microsoft.NET.Sdk">
   <ItemGroup>
     <ProjectReference Include="../Epic.Infra.Sqlite/Epic.Infra.Sqlite.csproj" />
-    <ProjectReference Include="../Epic.Workspace.Catalog.Data.Sql/Epic.Workspace.Catalog.Data.Sql.csproj" />
     <ProjectReference Include="../Epic.Reviews/Epic.Reviews.csproj" />
     <ProjectReference Include="../Epic.Reviews.Domain/Epic.Reviews.Domain.csproj" />
     <ProjectReference Include="../Epic.Workspace.Contracts/Epic.Workspace.Contracts.csproj" />

@@ -2,7 +2,7 @@
 
 Connect Epic to your MCP client, then create a workspace for your local repositories.
 
-Setup currently requires a source checkout and the pinned .NET SDK, even with a release bundle, because database provisioning is not bundled.
+Release installation includes database preparation. Contributors use one command surface for source setup and updates.
 
 ## Build from source
 
@@ -18,28 +18,30 @@ Run these commands in PowerShell:
 ```powershell
 git clone https://github.com/epic-software/epic-mcp.git
 cd epic-mcp
-./scripts/Publish-Epic.ps1
+./epic.ps1 doctor
+./epic.ps1 setup -Register
 ```
 
-The script builds the web apps and publishes Epic to `artifacts/epic`. The output directory must be empty. Run the remaining commands from the repository root.
+Setup publishes a fresh build, prepares a database copy, verifies Workspace, Reviews and Index over stdio, then selects it and registers `epic` with Codex. Omit `-Register` to print the registration command for inspection. Use `-Database <absolute-path>` to choose a database. Stop clients before repeating setup or updating. See [the command guide](scripts/README.md).
 
 ## Database setup
 
-Every Epic host needs a prepared database. Create one before connecting your client:
+Setup and release installation prepare the database. To prepare one explicitly with an existing source publish:
 
 ```powershell
-$env:EPIC_DATABASE = Join-Path $PWD 'artifacts/epic.db'
-dotnet tool restore
-dotnet ef database update --project src/Epic.Database.Migrations -- $env:EPIC_DATABASE
+./epic.ps1 database -Build artifacts/epic -Database "$PWD/artifacts/epic.db"
 ```
 
-Pass this same absolute `EPIC_DATABASE` path to the client. When upgrading, run the database command from the same source revision as the host.
+Pass the same absolute `EPIC_DATABASE` path to the client. The default is the per-user `Epic/epic.db` path. Stop clients and back up before direct database preparation. `setup` and `update` prepare a copy and retain the previous database during activation.
+
+Index now requires `AddIndexUploadReceipts`. Upload callers must supply `uploadId` and retain it for an identical retry. See [upload replay checks](tests/Epic.ContractTests/IndexUploadTests.cs).
 
 ## Connect your MCP client
 
-For Codex, run this after database setup:
+`setup -Register` configures Codex. For manual registration of a publish at `artifacts/epic`, run this after database setup:
 
 ```powershell
+$env:EPIC_DATABASE = Join-Path $PWD 'artifacts/epic.db'
 codex mcp add epic --env "EPIC_DATABASE=$env:EPIC_DATABASE" --env MCP_MODULES=reviews,index,workspace-catalog,domain-driven-design -- dotnet "$PWD/artifacts/epic/Epic.Mcp.Host.dll"
 codex mcp list
 ```
@@ -52,7 +54,15 @@ For another local stdio client, use:
 | Arguments | Absolute path to `artifacts/epic/Epic.Mcp.Host.dll` |
 | Environment | `EPIC_DATABASE` as above; `MCP_MODULES` from the table below |
 
-Restart your client. The registration list confirms configuration; creating a workspace checks that Epic runs.
+Set `EPIC_DATABASE` to the prepared path before using that manual command. Restart your client. Source clients registered by setup use a stable named launcher. Run `./epic.ps1 update -Name epic` after stopping clients to publish, verify and select another source build.
+
+## Workspace links
+
+- [Workspace context link checks](tests/Epic.ContractTests/WorkspaceContextTests.cs) cover project defaults and thread overrides.
+- Open or resume uses `workspace_open`. Creating a new workspace uses `create_workspace`.
+- Choosing a workspace links the current chat and establishes its project's default when none exists. Turn on **Settings > Workspace linking > Ask before linking a workspace to a chat or project** to review each link first. The saved setting applies to this Epic installation.
+- Host adapters pass stable `context` identities or the `epic/context` request metadata envelope. Project IDs are required for project inheritance; Epic does not infer them from display names.
+- For a browser integration, set `EPIC_WORKSPACE_CONTEXT` to a JSON object with `authority`, `threadId` and `projectId` before starting the Workspace launcher.
 
 ## Create your first workspace
 
@@ -74,7 +84,9 @@ Set `MCP_MODULES` to a comma-separated list. The registration above enables all 
 | `workspace-catalog` | Published workspace and repository discovery through `workspace_catalog`. |
 | `domain-driven-design` | The DOMAIN navigation, bounded contexts, definitions, fields and relationships in the Workspace app. |
 
-An unset or empty `MCP_MODULES` loads Workspace only. Add `domain-driven-design` to enable DOMAIN. Add `workspace-catalog` when selecting Reviews; dependencies must be selected explicitly. See [DomainDrivenDesign requirements](docs/requirements/domain-driven-design.md) for ownership and permission changes.
+An unset or empty `MCP_MODULES` loads Workspace only. Add `domain-driven-design` to enable DOMAIN. Add `workspace-catalog` when selecting Reviews; dependencies must be selected explicitly. See [DomainDrivenDesign boundary checks](tests/Epic.Architecture.Tests/DomainDrivenDesignTests.cs) for ownership and permission changes.
+
+All modules ship in one flat release. Configuration selects active features; modules are not installed independently. `MCP_MODULE_ROOT` is unsupported. Apply database migrations before starting an updated release. See [module composition checks](tests/Epic.Architecture.Tests/CompositionTests.cs) and [dependency rules](tests/Epic.Architecture.Tests/LayeringTests.cs).
 
 ## Provider credentials
 
@@ -90,7 +102,7 @@ $env:EPIC_ADO_PAT = '<your-pat>'
 
 In Bash or Zsh, use `export EPIC_ADO_PAT='<your-pat>'`.
 
-Set your organization URL, `https://dev.azure.com/<organization>`, under **Settings > Azure DevOps** in Workspace before fetching work items. Each selected owner publishes its configuration specification to the database; saved JSON values remain separate. Apply `PersistConfigurationSpecs` through database setup before starting this version. See [configuration requirements](docs/requirements/configuration.md).
+Set your organization URL, `https://dev.azure.com/<organization>`, under **Settings > Azure DevOps** in Workspace before fetching work items. Each selected owner publishes its configuration specification to the database; saved JSON values remain separate. Apply `PersistConfigurationSpecs` through database setup before starting this version. See [configuration boundary checks](tests/Epic.Architecture.Tests/ConfigurationBoundaryTests.cs).
 
 ### GitHub connector
 
@@ -102,40 +114,43 @@ $env:EPIC_GITHUB_TOKEN = '<your-token>'
 
 In Bash or Zsh, use `export EPIC_GITHUB_TOKEN='<your-token>'`.
 
+MCP client `env` entries apply to the server process, but their values remain plain text in the client configuration. An external Windows launcher can load a token encrypted for the current user and pass it only to Epic. Source updates accept a wrapper whose last three arguments are the current trace launcher, .NET executable and named build selection. Candidate checks unwrap it without reading the credential.
+
 Reviews selects the provider from each repository's Git origin. GitHub support covers `github.com`; GitHub Enterprise is unsupported.
 
 ## Release bundles
 
 When public releases are available, use the [install commands in the README](README.md#install). CI builds Windows x64 and Linux x64 bundles with the .NET runtime included.
 
-Use a source checkout at the installed release's `VERSION` tag for [database setup](#database-setup). Then register the installed executable using the command printed by the installer, adding `EPIC_DATABASE` and your chosen `MCP_MODULES`.
+The installer prepares the database with the migration executable from that release. Register the installed executable using its printed command, which includes `EPIC_DATABASE` and all optional modules. No checkout, SDK or EF tooling is required.
 
-Run the installer again to update. Stop clients using Epic first. To remove it, unregister the server and delete its installation directory. The database is stored separately.
+Run the installer again to update. Stop clients using Epic first. Database and activation failures preserve the prior installation; successful updates retain a database backup. See [recovery limits](scripts/README.md#update-guarantees-and-recovery). To remove it, unregister the server and delete its installation directory. The database is stored separately.
 
 ## TypeScript apps
 
 To use Workspace or Index in a browser, publish the host and prepare the database first. From that same PowerShell session, run one launcher:
 
 ```powershell
-node ./src/web-app/start-workspace.mjs ./artifacts/epic/Epic.Mcp.Host.dll
+./epic.ps1 workspace
 ```
 
 ```powershell
-node ./src/index-app/start-index.mjs ./artifacts/epic/Epic.Mcp.Host.dll
+./epic.ps1 index
 ```
 
-Open the local URL printed by the launcher. The Workspace launcher enables Reviews, WorkspaceCatalog and DomainDrivenDesign; the Index launcher enables Index.
+Open the local URL printed by the launcher. The Workspace launcher enables Reviews and WorkspaceCatalog by default; `MCP_MODULES` can also select DomainDrivenDesign. The Index launcher enables Index.
 
 The browser launchers currently forward `EPIC_ADO_PAT` but omit `EPIC_GITHUB_TOKEN`. Use an MCP client configured with the GitHub token for GitHub reviews.
 
 ## Test execution contract
 
-Contributor checks live in [Build and test](README.md#build-and-test). Published-host tests prepare their own packages and databases, including individual IDE runs; no manual publish is needed. Contract fixtures configure their own storage paths and verify adapter readiness; published-host tests exercise module composition and lifecycle. Each package variant uses its own build directory so publishing cannot replace or invalidate the test runner's build outputs. Keep `pwsh` on `PATH`. Add `--logger trx` to `dotnet test Epic.slnx` for reports.
+Contributor checks live in [Build and test](README.md#build-and-test). Published-host tests prepare their own packages and databases, including individual IDE runs; no manual publish is needed. Contract fixtures configure their own storage paths and verify adapter readiness; published-host tests exercise module composition and lifecycle. Each package variant uses its own build directory so publishing cannot replace or invalidate the test runner's build outputs. Keep `pwsh` on `PATH`. `./epic.ps1 test -Suite dotnet` uses Microsoft.Testing.Platform and writes per-module TRX reports under `artifacts/test-results`.
 
 ## Sources
 
-- [Publisher](scripts/Publish-Epic.ps1)
+- [Command guide](scripts/README.md)
+- [Publisher](scripts/build/Publish-Epic.ps1)
 - [Database path configuration](src/Epic.Infra.Sqlite/EpicDatabase.cs)
 - [Module selection](src/Epic.Mcp.Host/ModuleSelection.cs)
-- [Browser launcher](scripts/start-mcp-app.mjs)
-- [Data ownership and storage](DATA.md)
+- [Browser launcher](scripts/browser/start-mcp-app.mjs)
+- [Owner persistence checks](tests/Epic.ContractTests/ModulePersistenceBoundaryTests.cs)

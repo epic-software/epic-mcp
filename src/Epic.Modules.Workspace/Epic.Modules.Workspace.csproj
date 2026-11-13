@@ -2,11 +2,10 @@
   <PropertyGroup>
     <Description>Loads the Workspace module and selects storage and provider implementations.</Description>
     <WorkspaceUiDir>$(MSBuildProjectDirectory)/../web-app</WorkspaceUiDir>
-    <EnableDynamicLoading>true</EnableDynamicLoading>
-    <CopyLocalLockFileAssemblies>true</CopyLocalLockFileAssemblies>
     <NoWarn>$(NoWarn);MCPEXP003</NoWarn>
   </PropertyGroup>
   <ItemGroup>
+    <ProjectReference Include="../Epic.Infra.Git/Epic.Infra.Git.csproj" />
     <ProjectReference Include="../Epic.Workspace.Data.Sql/Epic.Workspace.Data.Sql.csproj" />
     <ProjectReference Include="../Epic.Configuration/Epic.Configuration.csproj" />
     <ProjectReference Include="../Epic.Connectors.Ado/Epic.Connectors.Ado.csproj" />
@@ -16,7 +15,6 @@
     <ProjectReference Include="../Epic.Reviews.Contracts/Epic.Reviews.Contracts.csproj" />
     <PackageReference Include="ModelContextProtocol" />
     <PackageReference Include="ModelContextProtocol.Extensions.Apps" />
-    <None Update="module.json" CopyToOutputDirectory="PreserveNewest" CopyToPublishDirectory="PreserveNewest" />
     <EmbeddedResource Include="$(WorkspaceUiDir)/dist-mcp/workspace.html" LogicalName="workspace.html" />
     <EmbeddedResource Include="$(WorkspaceUiDir)/node_modules/mermaid/dist/mermaid.min.js" LogicalName="mermaid.js" />
     <WorkspaceUiDependencies Include="$(WorkspaceUiDir)/package*.json;$(WorkspaceUiDir)/.npmrc;$(MSBuildProjectDirectory)/../web-ui/**/*" />

@@ -1,11 +1,10 @@
-using Epic.Workspace.Catalog.Data.Sql;
 using Epic.Infra.Sqlite;
-using Microsoft.EntityFrameworkCore;
 using Epic.Reviews;
 using Epic.Reviews.Contracts;
-using Epic.Mcp;
+using Epic.Workspace.Contracts;
+using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.DependencyInjection;
-
+using Microsoft.Extensions.DependencyInjection.Extensions;
 using Microsoft.Extensions.Logging;
 
 namespace Epic.Reviews.Data.Sql;
@@ -23,11 +22,13 @@ public static class ReviewsPersistence
     /// <remarks>
     /// Registers storage and query adapters. Domain decision policy belongs to the application layer.
     /// Registration does not apply migrations; readiness checks require deployment to provision the schema.
+    /// Registration timestamps use the caller-selected TimeProvider, or TimeProvider.System when none was supplied.
     /// </remarks>
     public static void AddReviewsPersistence(this IServiceCollection services, string databasePath)
     {
+        services.TryAddSingleton(TimeProvider.System);
         services.AddDbContextFactory<ReviewsDbContext>(options => EpicDatabase.Configure(options, databasePath));
-        services.AddSingleton<SqlitePullRequestReviewStorageService>(new SqlitePullRequestReviewStorageService(databasePath));
+        services.AddSingleton<SqlitePullRequestReviewStorageService>(provider => new SqlitePullRequestReviewStorageService(databasePath, provider.GetRequiredService<IWorkspaceCatalogQueryService>()));
         services.AddSingleton<IPullRequestReviewStorageService>(provider => provider.GetRequiredService<SqlitePullRequestReviewStorageService>());
         services.AddSingleton<SqliteFindingStorageService>();
         services.AddSingleton<IFindingStorageService>(provider => provider.GetRequiredService<SqliteFindingStorageService>());
@@ -48,7 +49,6 @@ public static class ReviewsPersistence
         SqliteSchemaValidationService.ReportFailureAsync(async () =>
         {
             await using var db = ReviewsDbContext.Create(databasePath);
-            await SqliteSchemaValidationService.VerifyAsync(db, "ResolveHostedRepositoryIdentity", cancellationToken);
-            await SqliteWorkspaceCatalogSchemaService.VerifyReadyAsync(databasePath, cancellationToken);
+            await SqliteSchemaValidationService.VerifyAsync(db, "IsolateModulePersistence", cancellationToken);
         }, logger);
 }

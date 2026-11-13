@@ -1,4 +1,5 @@
 using Epic.Connectors.Ado.Repositories;
+using Epic.Reviews.Contracts.PullRequests;
 using Epic.Reviews.Contracts.Repositories;
 using Microsoft.TeamFoundation.SourceControl.WebApi;
 using Microsoft.VisualStudio.Services.Common;
@@ -28,7 +29,8 @@ public sealed class AdoRepositoryTests
     {
         var service = new RepositoryService(_ => ValueTask.FromResult<Uri?>(new("https://untrusted.example")),
             () => throw new InvalidOperationException("Credentials must remain unread."));
-        await Assert.ThrowsAsync<ArgumentException>(() => service.ListAsync("Project", CancellationToken.None));
+        var error = await Assert.ThrowsAsync<PullRequestAccessException>(() => service.ListAsync("Project", CancellationToken.None));
+        Assert.Equal(PullRequestFailureKind.Validation, error.Kind);
     }
 
     [Fact]

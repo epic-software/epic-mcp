@@ -1,7 +1,7 @@
 import assert from "node:assert/strict"
 import { test } from "node:test"
 
-import { isTheme, readThemePreference, resolveTheme, themeStorageKey, writeThemePreference } from "../../web-ui/theme.ts"
+import { readThemePreference, resolveTheme, themeStorageKey, writeThemePreference } from "../../web-ui/theme.ts"
 
 function storage(value: string | null) {
   const values = new Map(value === null ? [] : [[themeStorageKey, value]])
@@ -45,10 +45,4 @@ test("sandboxed or unavailable browser storage never blocks theme selection", ()
   assert.equal(readThemePreference(broken), "system")
   assert.doesNotThrow(() => writeThemePreference("dark", denied))
   assert.doesNotThrow(() => writeThemePreference("light", broken))
-})
-
-test("theme values accept only light and dark", () => {
-  assert.equal(isTheme("light"), true)
-  assert.equal(isTheme("dark"), true)
-  for (const value of ["Dark", "system", "", null, undefined, true, { theme: "dark" }]) assert.equal(isTheme(value), false)
 })

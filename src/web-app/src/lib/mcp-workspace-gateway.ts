@@ -3,11 +3,27 @@ import { mergeReviewMembership, type PullRequestReviewReference } from "./review
 import type { App } from "@modelcontextprotocol/ext-apps"
 import type { SettingsPageDefinition, WorkspaceGateway, WorkspaceIdentity, RepositoryReviewCatalog } from "./workspace-gateway.ts"
 
+export interface WorkspaceContext {
+  authority: string
+  threadId?: string | null
+  projectId?: string | null
+}
+
+export interface WorkspaceContextSelection {
+  workspaceId: string | null
+  source: "thread" | "project" | null
+  context: WorkspaceContext | null
+  requiresConfirmation?: boolean
+  requestedWorkspaceId?: string | null
+}
+
 export type WorkspaceEntry = ({ mode: "workspace" } | { mode: "setup"; firstWorkspace: boolean; draftId: string }) & {
   workspace?: WorkspaceIdentity
   workspaces: WorkspaceIdentity[]
   reviewsAvailable: boolean
   domainDrivenDesignAvailable: boolean
+  context?: WorkspaceContext
+  selectionSource?: "thread" | "project" | "explicit" | null
 }
 
 export interface RepositoryFolderListing {
@@ -23,6 +39,9 @@ export interface WorkspaceRepositoryDraft {
 }
 
 export interface WorkspaceSetupGateway {
+  linkWorkspaceContext: (workspaceId: string, context: WorkspaceContext, scope: "thread" | "project", signal?: AbortSignal, confirmed?: boolean) => Promise<WorkspaceContextSelection>
+  unlinkWorkspaceContext: (context: WorkspaceContext, scope: "thread" | "project", signal?: AbortSignal) => Promise<WorkspaceContextSelection>
+  resolveWorkspaceContext: (context: WorkspaceContext, signal?: AbortSignal) => Promise<WorkspaceContextSelection>
   browseFolders: (path?: string, signal?: AbortSignal) => Promise<RepositoryFolderListing>
   launchWorkspace: (draftId: string, name: string, repositories: WorkspaceRepositoryDraft[]) => Promise<WorkspaceIdentity>
 }
@@ -49,6 +68,9 @@ export function createMcpWorkspaceGateway(app: Pick<App, "callServerTool" | "ope
       const result = await app.openLink({ url })
       if (result.isError) throw new Error("The host could not open this link.")
     },
+    linkWorkspaceContext: (workspaceId, context, scope, signal, confirmed) => call("workspace_context_link", { workspaceId, context, scope, ...(confirmed ? { confirmed: true } : {}) }, signal),
+    unlinkWorkspaceContext: (context, scope, signal) => call("workspace_context_unlink", { context, scope }, signal),
+    resolveWorkspaceContext: (context, signal) => call("workspace_context_resolve", { context }, signal),
     browseFolders: (path, signal) => call("workspace_browse_folders", path === undefined ? {} : { path }, signal),
     launchWorkspace: (draftId, name, repositories) => call("workspace_launch", { draftId, name, repositories }),
     decideFlag: (flagId, verdict, signal) => scoped("workspace_flag_decide", { flagId, verdict }, signal),

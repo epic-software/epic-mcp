@@ -18,7 +18,7 @@ public sealed class ConfigurationCatalog
                 || string.IsNullOrWhiteSpace(definition.ReadAction) || string.IsNullOrWhiteSpace(definition.SaveAction)
                 || definition.Fields.Select(field => field.Id).Distinct(StringComparer.Ordinal).Count() != definition.Fields.Length
                 || definition.Fields.Any(field => string.IsNullOrWhiteSpace(field.Id) || string.IsNullOrWhiteSpace(field.Label)
-                    || field.Editor is not ("url" or "multiline" or "status") || field.MaximumLength is <= 0
+                    || field.Editor is not ("url" or "multiline" or "status" or "toggle") || field.MaximumLength is <= 0
                     || (field.Editor == "status" && !field.ReadOnly)))
                 throw new InvalidOperationException("Invalid settings page definition.");
             if (pages.TryGetValue(definition.Id, out var previous))

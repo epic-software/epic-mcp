@@ -1,4 +1,4 @@
-import type { FlagVerdict, FlagDecisionReceipt, ReviewSnapshot, ReviewContinuation, FindingDetail, FlagDetail } from "./review-contracts.ts"
+import type { ReviewGateway } from "./review-gateway.ts"
 import type { DomainDrivenDesignGateway } from "../modules/domain-driven-design/gateway.ts"
 
 export interface WorkspaceIdentity {
@@ -100,7 +100,7 @@ export type SettingsValues = Record<string, string | boolean | null>
 export interface SettingsFieldDefinition {
   id: string
   label: string
-  editor: "url" | "multiline" | "status"
+  editor: "url" | "multiline" | "status" | "toggle"
   readOnly: boolean
   maximumLength?: number | null
 }
@@ -110,15 +110,11 @@ export interface SettingsPageDefinition {
   fields: SettingsFieldDefinition[]
 }
 
-export interface WorkspaceGateway extends DomainDrivenDesignGateway {
+export interface WorkspaceGateway extends DomainDrivenDesignGateway, ReviewGateway {
   openExternalLink(url: string): Promise<void>
   listSettingsPages(signal?: AbortSignal): Promise<SettingsPageDefinition[]>
   getSettingsPage(pageId: string, signal?: AbortSignal): Promise<SettingsValues>
   saveSettingsPage(pageId: string, values: SettingsValues, signal?: AbortSignal): Promise<SettingsValues>
-  decideFlag(flagId: string, verdict: FlagVerdict, signal?: AbortSignal): Promise<FlagDecisionReceipt>
-  readReviewOverview(continuation?: ReviewContinuation, signal?: AbortSignal): Promise<ReviewSnapshot>
-  readFindingDetail(findingId: string, signal?: AbortSignal): Promise<FindingDetail>
-  readFlagDetail(flagId: string, signal?: AbortSignal): Promise<FlagDetail>
   listRepositoryChanges(repositoryId: string, comparison: RepositoryComparison, signal?: AbortSignal, commit?: string): Promise<RepositoryChangeList>
   listRepositoryCommits(repositoryId: string, query?: string, signal?: AbortSignal): Promise<RepositoryCommit[]>
   readRepositoryPatch(repositoryId: string, file: ChangedFile, changes: RepositoryChangeList, signal?: AbortSignal): Promise<RepositoryPatch>

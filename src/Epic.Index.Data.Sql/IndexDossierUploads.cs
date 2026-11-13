@@ -3,7 +3,6 @@ using System.Security.Cryptography;
 using System.Text;
 using System.Text.Json;
 using Epic.Index.Domain;
-using Epic.Mcp;
 using Microsoft.Data.Sqlite;
 
 namespace Epic.Index.Data.Sql;
@@ -16,9 +15,9 @@ internal sealed partial class SqliteIndexStorageService
     {
         cancellationToken.ThrowIfCancellationRequested();
         using var transaction = db.BeginTransaction(deferred: false);
-        var workspace = GetWorkspaceId(db, workspaceId, transaction);
+        var workspace = GetWorkspaceId(workspaceId);
         var digest = Convert.ToHexString(SHA256.HashData(bytes));
-        var request = JsonSerializer.SerializeToUtf8Bytes(new { folderId, document.OriginalFileName, document.Title, digest }, ModuleContract.Json);
+        var request = JsonSerializer.SerializeToUtf8Bytes(new { folderId, document.OriginalFileName, document.Title, digest }, JsonSerializerOptions.Web);
         var requestHash = "upload/" + Convert.ToHexString(SHA256.HashData(request));
         if (executiveSummary is not null)
             requestHash += "/" + Convert.ToHexString(SHA256.HashData(Encoding.UTF8.GetBytes(executiveSummary)));

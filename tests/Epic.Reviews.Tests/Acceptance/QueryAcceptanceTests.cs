@@ -1,0 +1,155 @@
+using Epic.Reviews.Contracts;
+using Epic.Reviews.Data.Sql;
+using Epic.Testing;
+using Microsoft.EntityFrameworkCore;
+using Xunit;
+using DomainFinding = Epic.Reviews.Domain.Finding;
+
+namespace Epic.Reviews.Tests.Acceptance;
+
+public sealed class QueryAcceptanceTests
+{
+    public static TheoryData<string, string[]> SearchCases => new()
+    {
+        { "  éChEc  ", ["accent"] },
+        { "%", ["accent"] },
+        { "_", ["accent"] },
+        { "echec", ["plain"] },
+        { "absent", [] }
+    };
+
+    /// <summary>
+    /// Search must trim input and use literal ordinal case-insensitive matching across title and description.
+    /// </summary>
+    /// <param name="term">A Unicode term, SQL wildcard character or absent term.</param>
+    /// <param name="operations">The independent expected registration identities in result order.</param>
+    [Theory]
+    [MemberData(nameof(SearchCases))]
+    [EpicRequirement("BR-REVIEW-READS")]
+    public async Task QueryAsync_LiteralSearch_ReturnsExactMatchingRegistrations(string term, string[] operations)
+    {
+        await using var scenario = await ReviewsScenario.CreateAsync();
+        await scenario.ExecuteAsync<FindingService, Reviews.Finding>((service, token) =>
+            service.RegisterAsync(new("accent", "ÉCHEC 100% queue", "Literal_name", "owner", "REPO", "r-accent", 1, "High", "",
+                ReviewsScenario.Repository), token).AsTask());
+        await scenario.ExecuteAsync<FindingService, Reviews.Finding>((service, token) =>
+            service.RegisterAsync(new("plain", "Echec 1000 queue", "Different description", "owner", "REPO", "r-plain", 1, "Low", "",
+                ReviewsScenario.Repository), token).AsTask());
+
+        IReadOnlyList<Reviews.Finding> results = await scenario.ExecuteAsync<FindingService, IReadOnlyList<Reviews.Finding>>(
+            (service, token) => service.QueryAsync(term, token).AsTask());
+
+        Assert.Equal(operations, results.Select(item => item.OperationKey));
+    }
+
+    /// <summary>
+    /// Equal creation times must use stable identity ordering and enforce the 100-result bound.
+    /// </summary>
+    [Fact]
+    [EpicRequirement("BR-REVIEW-READS")]
+    public async Task QueryAsync_EqualCreationTimes_ReturnsFirst100Identities()
+    {
+        await using var scenario = await ReviewsScenario.CreateAsync();
+        var revision = new RegisterFinding("seed", "Bounded queue", "Description", "owner", "REPO", "bounded", 1, "Low", "",
+            ReviewsScenario.Repository).Validate().Revision;
+        await using (var db = scenario.OpenContext())
+        {
+            foreach (int index in Enumerable.Range(0, 102).Reverse())
+                await SqliteFindingStorageService.AddFindingAsync(db, DomainFinding.CreateDirect(new($"ordered-{index:D3}"), new("owner"),
+                    revision, ReviewsScenario.DecidedAt), scenario.Token, ReviewsScenario.Repository.ToString("D"));
+            await db.SaveChangesAsync(scenario.Token);
+        }
+
+        IReadOnlyList<Reviews.Finding> results = await scenario.ExecuteAsync<FindingService, IReadOnlyList<Reviews.Finding>>(
+            (service, token) => service.QueryAsync("", token).AsTask());
+
+        Assert.Equal(100, results.Count);
+        Assert.Equal(Enumerable.Range(0, 100).Select(index => $"ordered-{index:D3}"), results.Select(item => item.Id));
+    }
+
+    /// <summary>
+    /// The initial overview must return the latest bounded entries with independent continuation cursors.
+    /// </summary>
+    [Fact]
+    [EpicRequirement("BR-REVIEW-READS")]
+    public async Task ReadAsync_FirstPage_ReturnsLatestTwoCollections()
+    {
+        await using var scenario = await ArrangePagesAsync();
+
+        ReviewSnapshot page = await scenario.SnapshotAsync(size: 2);
+
+        Assert.Equal(new[] { "third", "second" }, page.Flags.Items.Select(item => item.Id));
+        Assert.Equal(new[] { "third", "second" }, page.Findings.Items.Select(item => item.SourceFlagId));
+        Assert.Equal(2L, page.Flags.NextCursor);
+        Assert.Equal(2L, page.Findings.NextCursor);
+    }
+
+    public static TheoryData<bool, bool, string[], string[]> Continuations => new()
+    {
+        { true, true, ["first"], ["first"] },
+        { true, false, ["first"], ["third", "second"] },
+        { false, true, ["third", "second"], ["first"] }
+    };
+
+    /// <summary>
+    /// Continuing one collection must not advance the other; supplied cursors are exclusive.
+    /// </summary>
+    /// <param name="continueFindings">Whether to supply the first Finding cursor.</param>
+    /// <param name="continueFlags">Whether to supply the first Flag cursor.</param>
+    /// <param name="findings">The expected Finding origin identities in order.</param>
+    /// <param name="flags">The expected Flag identities in order.</param>
+    [Theory]
+    [MemberData(nameof(Continuations))]
+    [EpicRequirement("BR-REVIEW-READS")]
+    public async Task ReadAsync_Continuation_UsesIndependentExclusiveCursors(bool continueFindings, bool continueFlags, string[] findings, string[] flags)
+    {
+        await using var scenario = await ArrangePagesAsync();
+        ReviewSnapshot initial = await scenario.SnapshotAsync(size: 2);
+
+        ReviewSnapshot page = await scenario.SnapshotAsync(size: 2,
+            findingCursor: continueFindings ? initial.Findings.NextCursor : null,
+            flagCursor: continueFlags ? initial.Flags.NextCursor : null);
+
+        Assert.Equal(findings, page.Findings.Items.Select(item => item.SourceFlagId));
+        Assert.Equal(flags, page.Flags.Items.Select(item => item.Id));
+        Assert.Equal(continueFindings ? null : 2L, page.Findings.NextCursor);
+        Assert.Equal(continueFlags ? null : 2L, page.Flags.NextCursor);
+    }
+
+    /// <summary>
+    /// Out-of-range page sizes and negative cursors must fail as caller errors.
+    /// </summary>
+    /// <param name="size">The requested per-collection count; only 1 through 100 is supported.</param>
+    /// <param name="findingCursor">An optional exclusive display-number bound.</param>
+    /// <param name="flagCursor">An independent optional exclusive display-number bound.</param>
+    [Theory]
+    [InlineData(0, null, null)]
+    [InlineData(101, null, null)]
+    [InlineData(50, -1L, null)]
+    [InlineData(50, null, -1L)]
+    [EpicRequirement("BR-REVIEW-READS")]
+    public async Task ReadAsync_InvalidBounds_RejectsQuery(int size, long? findingCursor, long? flagCursor)
+    {
+        await using var scenario = await ReviewsScenario.CreateAsync();
+
+        ArgumentOutOfRangeException error = await Assert.ThrowsAsync<ArgumentOutOfRangeException>(() =>
+            scenario.SnapshotAsync(size: size, findingCursor: findingCursor, flagCursor: flagCursor));
+
+        Assert.Equal("query", error.ParamName);
+    }
+
+    private static async Task<ReviewsScenario> ArrangePagesAsync()
+    {
+        ReviewsScenario scenario = await ReviewsScenario.CreateAsync();
+        try
+        {
+            foreach (string id in new[] { "first", "second", "third" })
+            {
+                await scenario.RaiseAsync(id);
+                await scenario.DecideAsync(id, FlagVerdict.Accepted);
+            }
+            return scenario;
+        }
+        catch { await scenario.DisposeAsync(); throw; }
+    }
+}

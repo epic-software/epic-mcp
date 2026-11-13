@@ -1,11 +1,7 @@
 <Project Sdk="Microsoft.NET.Sdk">
-  <PropertyGroup><EnableDynamicLoading>true</EnableDynamicLoading><CopyLocalLockFileAssemblies>true</CopyLocalLockFileAssemblies></PropertyGroup>
   <ItemGroup>
-    <ProjectReference Include="../Epic.Workspace.Catalog.Data.Sql/Epic.Workspace.Catalog.Data.Sql.csproj" />
     <ProjectReference Include="../Epic.Workspace.Contracts/Epic.Workspace.Contracts.csproj" />
-    <ProjectReference Include="../Epic.Infra.Sqlite/Epic.Infra.Sqlite.csproj" />
     <ProjectReference Include="../Epic.Mcp/Epic.Mcp.csproj" />
     <PackageReference Include="ModelContextProtocol" />
-    <None Update="module.json" CopyToOutputDirectory="PreserveNewest" CopyToPublishDirectory="PreserveNewest" />
   </ItemGroup>
 </Project>

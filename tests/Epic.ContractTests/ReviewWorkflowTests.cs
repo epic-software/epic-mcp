@@ -4,6 +4,7 @@ using Epic.Infra.Sqlite;
 using Epic.Reviews;
 using Epic.Reviews.Contracts;
 using Epic.Reviews.Data.Sql;
+using Epic.Reviews.Domain.Base;
 using Microsoft.Data.Sqlite;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.EntityFrameworkCore.Diagnostics;
@@ -19,24 +20,24 @@ public sealed class ReviewWorkflowTests
     public async Task Decision_PreservesThreeActorsAndReturnsOriginalProvenanceOnReplay()
     {
         using var directory = new TemporaryDirectory();
-        var fixture = await Fixture.CreateAsync(directory);
+        Fixture fixture = await Fixture.CreateAsync(directory);
         await fixture.RaiseAsync("one");
-        var before = await fixture.Query.FindFlagAsync(fixture.Workspace, "one", CancellationToken.None);
+        FlagDetail? before = await fixture.Query.FindFlagAsync(fixture.Workspace, "one", CancellationToken.None);
         Assert.Equal("Evidence author", before!.Revision.Evidence.Reporter!.DisplayName);
         Assert.Equal("Flag raiser", before.Summary.RaisedBy.Name);
 
-        var receipt = await fixture.DecideAsync("one", FlagVerdict.Accepted);
+        FlagDecisionReceipt receipt = await fixture.DecideAsync("one", FlagVerdict.Accepted);
         Assert.Equal("Decision reviewer", receipt.DecidedBy);
         Assert.Equal(fixture.Now, receipt.DecidedAt);
         Assert.NotNull(receipt.FindingId);
-        var replay = await fixture.Decisions.DecideAsync(new(fixture.Workspace, "one", FlagVerdict.Accepted, "Retrying reviewer"), CancellationToken.None);
+        FlagDecisionReceipt replay = await fixture.Decisions.DecideAsync(new(fixture.Workspace, "one", FlagVerdict.Accepted, "Retrying reviewer"), CancellationToken.None);
         Assert.Equal(receipt, replay);
         await Assert.ThrowsAsync<FlagDecisionConflictException>(() => fixture.DecideAsync("one", FlagVerdict.Dismissed));
-        var flag = await fixture.Query.FindFlagAsync(fixture.Workspace, "one", CancellationToken.None);
+        FlagDetail? flag = await fixture.Query.FindFlagAsync(fixture.Workspace, "one", CancellationToken.None);
         Assert.Equal(receipt, flag!.Summary.Decision);
         Assert.Equal(FlagStatus.Accepted, flag.Summary.Status);
         Assert.Equal("Evidence author", flag.Revision.Evidence.Reporter!.DisplayName);
-        var finding = await fixture.Query.FindFindingAsync(fixture.Workspace, receipt.FindingId!, CancellationToken.None);
+        Reviews.Contracts.FindingDetail? finding = await fixture.Query.FindFindingAsync(fixture.Workspace, receipt.FindingId!, CancellationToken.None);
         Assert.Equal("Flag raiser", finding!.Summary.RaisedBy!.Name);
         Assert.Equal("Evidence author", finding.CurrentRevision.Evidence.Reporter!.DisplayName);
         Assert.Equal(fixture.Repository, finding.Summary.Scope.RepositoryId);
@@ -47,11 +48,11 @@ public sealed class ReviewWorkflowTests
     public async Task ConcurrentAcceptance_EstablishesExactlyOneFinding()
     {
         using var directory = new TemporaryDirectory();
-        var fixture = await Fixture.CreateAsync(directory);
+        Fixture fixture = await Fixture.CreateAsync(directory);
         await fixture.RaiseAsync("concurrent");
-        var receipts = await Task.WhenAll(Enumerable.Range(0, 2).Select(_ => Task.Run(() => fixture.DecideAsync("concurrent", FlagVerdict.Accepted))));
+        FlagDecisionReceipt[] receipts = await Task.WhenAll(Enumerable.Range(0, 2).Select(_ => Task.Run(() => fixture.DecideAsync("concurrent", FlagVerdict.Accepted))));
         Assert.Equal(receipts[0], receipts[1]);
-        var snapshot = await fixture.Query.ReadAsync(new(fixture.Workspace), CancellationToken.None);
+        ReviewSnapshot snapshot = await fixture.Query.ReadAsync(new(fixture.Workspace), CancellationToken.None);
         Assert.Equal(receipts[0].FindingId, Assert.Single(snapshot.Findings.Items).Id);
         Assert.Equal(receipts[0], Assert.Single(snapshot.Flags.Items).Decision);
     }
@@ -62,11 +63,11 @@ public sealed class ReviewWorkflowTests
     public async Task CancellationAndCommitFailure_LeaveNoPartialDecisionAndAllowRetry(FlagVerdict verdict)
     {
         using var directory = new TemporaryDirectory();
-        var fixture = await Fixture.CreateAsync(directory);
+        Fixture fixture = await Fixture.CreateAsync(directory);
         await fixture.RaiseAsync("failure");
         await Assert.ThrowsAnyAsync<OperationCanceledException>(() => fixture.Decisions.DecideAsync(
             new(fixture.Workspace, "failure", verdict, "reviewer"), new CancellationToken(true)));
-        await using (var db = EpicDbContextFactory.Create(fixture.Path))
+        await using (EpicDbContext db = EpicDbContextFactory.Create(fixture.Path))
         {
             await db.Database.ExecuteSqlRawAsync("""
                 CREATE TABLE decision_commit_probe (finding_id TEXT REFERENCES Findings(FindingId) DEFERRABLE INITIALLY DEFERRED);
@@ -74,14 +75,18 @@ public sealed class ReviewWorkflowTests
                 BEGIN INSERT INTO decision_commit_probe VALUES ('absent'); END;
                 """);
         }
-        var failure = await Assert.ThrowsAsync<ReviewStorageException>(() => fixture.DecideAsync("failure", verdict));
+        ReviewStorageException failure = await Assert.ThrowsAsync<ReviewStorageException>(() => fixture.DecideAsync("failure", verdict));
         Assert.Equal(ReviewStorageFailure.OutcomeUnknown, failure.Failure);
         Assert.IsType<SqliteException>(failure.InnerException);
-        var unchanged = await fixture.Query.ReadAsync(new(fixture.Workspace), CancellationToken.None);
+        ReviewSnapshot unchanged = await fixture.Query.ReadAsync(new(fixture.Workspace), CancellationToken.None);
         Assert.Empty(unchanged.Findings.Items);
         Assert.Equal(FlagStatus.Raised, Assert.Single(unchanged.Flags.Items).Status);
-        await using (var db = EpicDbContextFactory.Create(fixture.Path)) await db.Database.ExecuteSqlRawAsync("DROP TRIGGER fail_decision_commit");
-        var receipt = await fixture.DecideAsync("failure", verdict);
+        await using (EpicDbContext db = EpicDbContextFactory.Create(fixture.Path))
+        {
+            await db.Database.ExecuteSqlRawAsync("DROP TRIGGER fail_decision_commit");
+        }
+
+        FlagDecisionReceipt receipt = await fixture.DecideAsync("failure", verdict);
         Assert.Equal(verdict, receipt.Verdict);
         Assert.Equal(verdict == FlagVerdict.Accepted, receipt.FindingId is not null);
         Assert.Equal(receipt, await fixture.DecideAsync("failure", verdict));
@@ -91,13 +96,13 @@ public sealed class ReviewWorkflowTests
     public async Task ForeignAndUnknownIdentities_CannotReadOrDecideEvidence()
     {
         using var directory = new TemporaryDirectory();
-        var fixture = await Fixture.CreateAsync(directory);
+        Fixture fixture = await Fixture.CreateAsync(directory);
         await fixture.RaiseAsync("scoped");
         var foreign = Guid.NewGuid();
         await Assert.ThrowsAsync<FlagNotFoundException>(() => fixture.Decisions.DecideAsync(new(foreign, "scoped", FlagVerdict.Accepted, "reviewer"), CancellationToken.None));
         await Assert.ThrowsAsync<FlagNotFoundException>(() => fixture.DecideAsync("absent", FlagVerdict.Accepted));
         Assert.Null(await fixture.Query.FindFlagAsync(foreign, "scoped", CancellationToken.None));
-        var receipt = await fixture.DecideAsync("scoped", FlagVerdict.Accepted);
+        FlagDecisionReceipt receipt = await fixture.DecideAsync("scoped", FlagVerdict.Accepted);
         Assert.Null(await fixture.Query.FindFindingAsync(foreign, receipt.FindingId!, CancellationToken.None));
     }
 
@@ -105,7 +110,7 @@ public sealed class ReviewWorkflowTests
     public async Task Detail_PreservesCanonicalAssessmentExecutionsVerificationAndCapturedCitations()
     {
         using var directory = new TemporaryDirectory();
-        var fixture = await Fixture.CreateAsync(directory);
+        Fixture fixture = await Fixture.CreateAsync(directory);
         await fixture.RaiseAsync("evidence", new(
             new("Evidence author", "EA", "subject"),
             [new(new("source-repository", "commit", "Queue.cs", "L42-L45"), "Queue();", "excerpt")],
@@ -114,19 +119,19 @@ public sealed class ReviewWorkflowTests
                 [new("observation", "REPO", "flag-evidence", "source-repository", "commit", "Verified",
                     new("source-repository", "commit", "Queue.cs", "L42-L45"), fixture.Now, fixture.Now, "Verifier", "Precondition", "Scope")]),
             [new("https://example.test/evidence", "Source description", [new("Exact passage", "Source author")])]));
-        var detail = (await fixture.Query.FindFlagAsync(fixture.Workspace, "evidence", CancellationToken.None))!;
-        var evidence = detail.Revision.Evidence;
+        FlagDetail detail = (await fixture.Query.FindFlagAsync(fixture.Workspace, "evidence", CancellationToken.None))!;
+        ReviewEvidence evidence = detail.Revision.Evidence;
         Assert.Equal("Canonical assessment without imported metadata.", evidence.ClaimAssessment);
         Assert.Null(detail.Revision.Presentation.ClaimRationale);
-        var excerpt = Assert.Single(evidence.CodeExcerpts!.Value);
+        CodeExcerpt excerpt = Assert.Single(evidence.CodeExcerpts!.Value);
         Assert.Equal("source-repository", excerpt.RepositoryKey);
         Assert.Equal("L42-L45", excerpt.SourceLines);
         Assert.Null(excerpt.StartLine);
         Assert.Equal("Exact output", Assert.Single(evidence.Reproduction!.Runs!.Value).Output);
-        var verification = Assert.Single(evidence.Reproduction.Verification!.Value);
+        VerificationEvidence verification = Assert.Single(evidence.Reproduction.Verification!.Value);
         Assert.Equal("Verifier", verification.SuppliedAuthority);
         Assert.Equal("source-repository", verification.Location!.RepositoryKey);
-        var capture = Assert.Single(Assert.Single(evidence.Citations!.Value).Captures!.Value);
+        Capture capture = Assert.Single(Assert.Single(evidence.Citations!.Value).Captures!.Value);
         Assert.Equal("Exact passage", capture.Passage);
         Assert.Equal("Source author", capture.SuppliedBy);
     }
@@ -135,11 +140,11 @@ public sealed class ReviewWorkflowTests
     public async Task Detail_KeepsUnknownAndEmptyEvidenceInventoriesDistinct()
     {
         using var directory = new TemporaryDirectory();
-        var fixture = await Fixture.CreateAsync(directory);
+        Fixture fixture = await Fixture.CreateAsync(directory);
         await fixture.RaiseAsync("unknown", new(ReproductionReport: new("Plan", null, null)));
         await fixture.RaiseAsync("empty", new(CodeExcerpts: [], ChainOfEvents: [], ReproductionReport: new("Plan", [], []), Citations: []));
-        var unknown = (await fixture.Query.FindFlagAsync(fixture.Workspace, "unknown", CancellationToken.None))!.Revision.Evidence;
-        var empty = (await fixture.Query.FindFlagAsync(fixture.Workspace, "empty", CancellationToken.None))!.Revision.Evidence;
+        ReviewEvidence unknown = (await fixture.Query.FindFlagAsync(fixture.Workspace, "unknown", CancellationToken.None))!.Revision.Evidence;
+        ReviewEvidence empty = (await fixture.Query.FindFlagAsync(fixture.Workspace, "empty", CancellationToken.None))!.Revision.Evidence;
         Assert.Null(unknown.CodeExcerpts);
         Assert.Null(unknown.Reproduction!.Runs);
         Assert.Null(unknown.Reproduction.Verification);
@@ -159,10 +164,10 @@ public sealed class ReviewWorkflowTests
     public async Task SourceNumbering_RecognizesOnlyExplicitPositiveNumericCoordinates(string lines, int? start)
     {
         using var directory = new TemporaryDirectory();
-        var fixture = await Fixture.CreateAsync(directory);
+        Fixture fixture = await Fixture.CreateAsync(directory);
         await fixture.RaiseAsync("lines", new(CodeExcerpts: [new(new("source", "commit", "File.cs", lines), "text", "excerpt")]));
-        var detail = await fixture.Query.FindFlagAsync(fixture.Workspace, "lines", CancellationToken.None);
-        var excerpt = Assert.Single(detail!.Revision.Evidence.CodeExcerpts!.Value);
+        FlagDetail? detail = await fixture.Query.FindFlagAsync(fixture.Workspace, "lines", CancellationToken.None);
+        CodeExcerpt excerpt = Assert.Single(detail!.Revision.Evidence.CodeExcerpts!.Value);
         Assert.Equal(start, excerpt.StartLine);
         Assert.Equal(lines, excerpt.SourceLines);
     }
@@ -172,28 +177,121 @@ public sealed class ReviewWorkflowTests
     {
         using var directory = new TemporaryDirectory();
         var commands = new RecordedCommands();
-        var fixture = await Fixture.CreateAsync(directory, commands);
-        for (var i = 0; i < 5; i++) await fixture.RaiseAsync("page-" + i);
+        Fixture fixture = await Fixture.CreateAsync(directory, commands);
+        for (var i = 0; i < 5; i++)
+        {
+            await fixture.RaiseAsync("page-" + i);
+        }
+
         await fixture.DecideAsync("page-0", FlagVerdict.Accepted);
         await fixture.DecideAsync("page-1", FlagVerdict.Accepted);
         commands.Sql.Clear();
-        var first = await fixture.Query.ReadAsync(new(fixture.Workspace, 2), CancellationToken.None);
+        ReviewSnapshot first = await fixture.Query.ReadAsync(new(fixture.Workspace, 2), CancellationToken.None);
         Assert.Equal(2, first.Findings.Items.Length);
         Assert.Null(first.Findings.NextCursor);
         Assert.Equal(new[] { "page-4", "page-3" }, first.Flags.Items.Select(flag => flag.Id));
         Assert.NotNull(first.Flags.NextCursor);
         Assert.All(commands.Sql, sql => Assert.DoesNotContain("ReportBytes", sql, StringComparison.Ordinal));
-        var second = await fixture.Query.ReadAsync(new(fixture.Workspace, 2, 0, first.Flags.NextCursor), CancellationToken.None);
-        var third = await fixture.Query.ReadAsync(new(fixture.Workspace, 2, 0, second.Flags.NextCursor), CancellationToken.None);
+        ReviewSnapshot second = await fixture.Query.ReadAsync(new(fixture.Workspace, 2, 0, first.Flags.NextCursor), CancellationToken.None);
+        ReviewSnapshot third = await fixture.Query.ReadAsync(new(fixture.Workspace, 2, 0, second.Flags.NextCursor), CancellationToken.None);
         Assert.Empty(second.Findings.Items);
         Assert.Equal(new[] { "page-2", "page-1", "page-0" }, second.Flags.Items.Concat(third.Flags.Items).Select(flag => flag.Id));
         Assert.Null(third.Flags.NextCursor);
-        await using (var db = EpicDbContextFactory.Create(fixture.Path))
+        await using (EpicDbContext db = EpicDbContextFactory.Create(fixture.Path))
+        {
             await db.Database.ExecuteSqlRawAsync("UPDATE ContentRevisions SET ReportBytes = X'78' WHERE RevisionId = 'flag-page-4'");
+        }
+
         Assert.NotEmpty((await fixture.Query.ReadAsync(new(fixture.Workspace), CancellationToken.None)).Flags.Items);
-        var corrupt = await Assert.ThrowsAsync<ReviewStorageException>(() => fixture.Query.FindFlagAsync(fixture.Workspace, "page-4", CancellationToken.None));
+        ReviewStorageException corrupt = await Assert.ThrowsAsync<ReviewStorageException>(() => fixture.Query.FindFlagAsync(fixture.Workspace, "page-4", CancellationToken.None));
         Assert.Equal(ReviewStorageFailure.Unavailable, corrupt.Failure);
         Assert.IsType<InvalidDataException>(corrupt.InnerException);
+    }
+
+    [Theory]
+    [InlineData(false, "Title")]
+    [InlineData(false, "ShortDescription")]
+    [InlineData(false, "Severity")]
+    [InlineData(true, "Title")]
+    [InlineData(true, "ShortDescription")]
+    [InlineData(true, "Severity")]
+    public async Task Detail_RejectsSummaryMetadataThatDiffersFromCanonicalEvidence(bool accepted, string column)
+    {
+        using var directory = new TemporaryDirectory();
+        Fixture fixture = await Fixture.CreateAsync(directory);
+        await fixture.RaiseAsync("metadata");
+        FlagDecisionReceipt? receipt = accepted ? await fixture.DecideAsync("metadata", FlagVerdict.Accepted) : null;
+        await using (EpicDbContext db = EpicDbContextFactory.Create(fixture.Path))
+        {
+            Assert.Contains(column, new[] { "Title", "ShortDescription", "Severity" });
+            var sql = column switch
+            {
+                "Title" => "UPDATE ContentRevisions SET Title = 'tampered' WHERE RevisionId = 'flag-metadata'",
+                "ShortDescription" => "UPDATE ContentRevisions SET ShortDescription = 'tampered' WHERE RevisionId = 'flag-metadata'",
+                _ => "UPDATE ContentRevisions SET Severity = 'tampered' WHERE RevisionId = 'flag-metadata'"
+            };
+            await db.Database.ExecuteSqlRawAsync(sql);
+        }
+
+        ReviewStorageException failure = await Assert.ThrowsAsync<ReviewStorageException>(async () =>
+        {
+            if (receipt is null)
+            {
+                await fixture.Query.FindFlagAsync(fixture.Workspace, "metadata", CancellationToken.None);
+            }
+            else
+            {
+                await fixture.Query.FindFindingAsync(fixture.Workspace, receipt.FindingId!, CancellationToken.None);
+            }
+        });
+        Assert.Equal(ReviewStorageFailure.Unavailable, failure.Failure);
+        Assert.IsType<InvalidDataException>(failure.InnerException);
+    }
+
+    [Theory]
+    [InlineData("initial", "{")]
+    [InlineData("initial", "[]")]
+    [InlineData("current", "[]")]
+    [InlineData("current", "{\"Severity\":[]}")]
+    [InlineData("current", "{\"Title\":\"\",\"ShortDescription\":\"Consequence\",\"Severity\":{\"Value\":\"High\"}}")]
+    [InlineData("flag", "[]")]
+    public async Task Detail_TranslatesMalformedStoredJsonToStorageFailure(string target, string json)
+    {
+        using var directory = new TemporaryDirectory();
+        Fixture fixture = await Fixture.CreateAsync(directory);
+        await fixture.RaiseAsync("json");
+        FlagDecisionReceipt receipt = await fixture.DecideAsync("json", FlagVerdict.Accepted);
+        SqliteFindingStorageService findings = ReviewAdapters.Findings(new Factory(fixture.Path));
+        Finding original = (await findings.GetAsync(receipt.FindingId!, CancellationToken.None))!;
+        ConcernContentRevision next = new RegisterFinding("next", "Current", "Consequence", "owner",
+            original.Detail!.InitialRevision.RepositoryKey, "current", 1, "High", "", fixture.Repository).Validate().Revision;
+        await findings.ReviseAsync(receipt.FindingId!, next, fixture.Now.AddMinutes(1), CancellationToken.None);
+        await using (EpicDbContext db = EpicDbContextFactory.Create(fixture.Path))
+        {
+            var revision = target == "current" ? "current" : "flag-json";
+            await db.Database.ExecuteSqlAsync($"UPDATE ContentRevisions SET ContentJson = {json} WHERE RevisionId = {revision}");
+        }
+
+        ReviewStorageException failure = await Assert.ThrowsAsync<ReviewStorageException>(async () =>
+        {
+            if (target == "flag")
+            {
+                await fixture.Query.FindFlagAsync(fixture.Workspace, "json", CancellationToken.None);
+            }
+            else
+            {
+                await fixture.Query.FindFindingAsync(fixture.Workspace, receipt.FindingId!, CancellationToken.None);
+            }
+        });
+        Assert.Equal(ReviewStorageFailure.Unavailable, failure.Failure);
+        if (json.Contains("Consequence", StringComparison.Ordinal))
+        {
+            Assert.IsType<InvalidDataException>(failure.InnerException);
+        }
+        else
+        {
+            Assert.IsAssignableFrom<System.Text.Json.JsonException>(failure.InnerException);
+        }
     }
 
     [Theory]
@@ -202,7 +300,7 @@ public sealed class ReviewWorkflowTests
     public async Task Overview_RejectsUnboundedPageSizes(int size)
     {
         using var directory = new TemporaryDirectory();
-        var fixture = await Fixture.CreateAsync(directory);
+        Fixture fixture = await Fixture.CreateAsync(directory);
         await Assert.ThrowsAsync<ArgumentOutOfRangeException>(() => fixture.Query.ReadAsync(new(fixture.Workspace, size), CancellationToken.None));
     }
 
@@ -210,22 +308,22 @@ public sealed class ReviewWorkflowTests
     public async Task ImportedPresentation_RetainsValidHighlightsWithoutChangingSourcePlacement()
     {
         using var directory = new TemporaryDirectory();
-        var fixture = await Fixture.CreateAsync(directory);
+        Fixture fixture = await Fixture.CreateAsync(directory);
         var metadata = """
             {"evidencePresentation":{"primaryCodeExcerptId":"excerpt","highlightedRanges":{"excerpt":[
                 {"startLine":-1,"endLine":2},{"startLine":45,"endLine":42},{"startLine":42,"endLine":43}]}}}
             """;
         var evidence = new EvidencePayload(CodeExcerpts: [new(new("source-repository", "commit", "File.cs", "42-43"), "first\r\nsecond", "excerpt")]);
-        var retained = await new FindingService(new SqliteFindingStorageService(new Factory(fixture.Path))).RegisterAsync(
+        Finding retained = await new FindingService(ReviewAdapters.Findings(new Factory(fixture.Path))).RegisterAsync(
             new("imported", "Concern", "Consequence", "owner", "authored-key", "imported", 1, "High", "", fixture.Repository,
                 OptionalEvidence: evidence, BlockMetadata: metadata), CancellationToken.None);
-        var detail = await fixture.Query.FindFindingAsync(fixture.Workspace, retained.Id, CancellationToken.None);
+        Reviews.Contracts.FindingDetail? detail = await fixture.Query.FindFindingAsync(fixture.Workspace, retained.Id, CancellationToken.None);
         Assert.Equal("excerpt", detail!.CurrentRevision.Presentation.PrimaryCodeExcerptId);
-        var excerpt = Assert.Single(detail.CurrentRevision.Evidence.CodeExcerpts!.Value);
+        CodeExcerpt excerpt = Assert.Single(detail.CurrentRevision.Evidence.CodeExcerpts!.Value);
         Assert.Equal("source-repository", excerpt.RepositoryKey);
         Assert.Equal("42-43", excerpt.SourceLines);
         Assert.Equal(42, excerpt.StartLine);
-        var range = Assert.Single(excerpt.HighlightedRanges);
+        LineRange range = Assert.Single(excerpt.HighlightedRanges);
         Assert.Equal((42, 43), (range.StartLine, range.EndLine));
     }
 
@@ -235,10 +333,10 @@ public sealed class ReviewWorkflowTests
         internal Guid Workspace => workspace;
         internal Guid Repository => repository;
         internal DateTimeOffset Now { get; } = DateTimeOffset.UtcNow.AddMinutes(5);
-        internal IReviewQueryService Query => new SqliteReviewQueryService(new Factory(path, interceptor));
-        internal IFlagDecisionService Decisions => new FlagDecisionService(new SqliteFlagDecisionStorageService(new Factory(path)), new Clock(Now));
+        internal IReviewQueryService Query => ReviewAdapters.Query(new Factory(path, interceptor));
+        internal IFlagDecisionService Decisions => new FlagDecisionService(ReviewAdapters.Decisions(new Factory(path)), new Clock(Now));
         internal Task<FlagDecisionReceipt> DecideAsync(string id, FlagVerdict verdict) => Decisions.DecideAsync(new(workspace, id, verdict, "Decision reviewer"), CancellationToken.None);
-        internal async Task RaiseAsync(string id, EvidencePayload? evidence = null) => await new SqliteFindingStorageService(new Factory(path)).RegisterAsync(
+        internal async Task RaiseAsync(string id, EvidencePayload? evidence = null) => await ReviewAdapters.Findings(new Factory(path)).RegisterAsync(
             new RegisterFlag(id, workspace, repository, "Concern " + id, "Consequence", "Flag raiser", evidence ?? new(new("Evidence author"))), CancellationToken.None);
 
         internal static async Task<Fixture> CreateAsync(TemporaryDirectory directory, DbCommandInterceptor? interceptor = null)
@@ -248,7 +346,7 @@ public sealed class ReviewWorkflowTests
             var workspace = Guid.NewGuid();
             var repository = Guid.NewGuid();
             var organization = Guid.NewGuid().ToString("D");
-            await using var db = EpicDbContextFactory.Create(path);
+            await using EpicDbContext db = EpicDbContextFactory.Create(path);
             db.InsertWorkspace(workspace.ToString("D"), organization, "workspace", "Workspace");
             db.InsertRepository(repository.ToString("D"), organization, "Local");
             db.InsertCheckout(repository.ToString("D"), workspace.ToString("D"), organization, "Repository", "REPO", null);
@@ -265,8 +363,12 @@ public sealed class ReviewWorkflowTests
     {
         public ReviewsDbContext CreateDbContext()
         {
-            var options = new DbContextOptionsBuilder<ReviewsDbContext>().UseSqlite(EpicDatabase.ConnectionString(path));
-            if (interceptor is not null) options.AddInterceptors(interceptor);
+            DbContextOptionsBuilder<ReviewsDbContext> options = new DbContextOptionsBuilder<ReviewsDbContext>().UseSqlite(EpicDatabase.ConnectionString(path));
+            if (interceptor is not null)
+            {
+                options.AddInterceptors(interceptor);
+            }
+
             return new(options.Options);
         }
     }

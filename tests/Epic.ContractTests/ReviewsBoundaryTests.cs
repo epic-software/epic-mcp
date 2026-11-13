@@ -19,7 +19,7 @@ public sealed class ReviewsBoundaryTests
         foreach (var type in new[]
         {
             typeof(IWorkItemReportService), typeof(IPullRequestCommentService), typeof(IRepositoryService), typeof(IGitOriginQueryService),
-            typeof(WorkItemReportDto), typeof(ProviderRepositoryDto), typeof(PullRequestLocatorDto),
+            typeof(WorkItemReportDto), typeof(PullRequestLocatorDto),
             typeof(PullRequestSnapshotDto), typeof(PullRequestPreviewDto), typeof(PullRequestEvidenceDto),
             typeof(PullRequestCommitDto), typeof(PullRequestChangeDto), typeof(PullRequestReviewerDto), typeof(PullRequestPolicyDto)
         }) Assert.Same(assembly, type.Assembly);
@@ -31,9 +31,9 @@ public sealed class ReviewsBoundaryTests
     }
 
     [Fact]
-    public void ReviewsBoundary_HasOnlyFrameworkDependencies()
+    public void ReviewsBoundary_DependsOnlyOnFrameworkAndWorkspaceIdentityContracts()
     {
         Assert.All(typeof(IPullRequestQueryService).Assembly.GetReferencedAssemblies(), reference =>
-            Assert.StartsWith("System.", reference.Name!, StringComparison.Ordinal));
+            Assert.True(reference.Name == "Epic.Workspace.Contracts" || reference.Name!.StartsWith("System.", StringComparison.Ordinal)));
     }
 }

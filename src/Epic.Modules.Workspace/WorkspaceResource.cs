@@ -23,7 +23,7 @@ internal static class WorkspaceResource
             Uri = WorkspaceTools.Uri, MimeType = McpApps.HtmlMimeType, Text = Html.Value, Meta = (JsonObject?)meta?.DeepClone()
         }, new()
         {
-            Name = "workspace_app", Title = "Epic Workspace", UriTemplate = WorkspaceTools.Uri,
+            Name = "workspace_app", Title = "Epic workspace", UriTemplate = WorkspaceTools.Uri,
             Description = "Interactive Epic domain modeling workspace.", MimeType = McpApps.HtmlMimeType
         });
         McpApps.SetResourceUi(resource, new() { Csp = new() });

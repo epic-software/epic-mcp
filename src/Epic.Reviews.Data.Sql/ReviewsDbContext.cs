@@ -1,5 +1,5 @@
-using Epic.Reviews;
 using Epic.Infra.Sqlite;
+using Epic.Reviews;
 using Microsoft.Data.Sqlite;
 using Microsoft.EntityFrameworkCore;
 
@@ -10,16 +10,28 @@ namespace Epic.Reviews.Data.Sql;
 /// </summary>
 internal sealed class ReviewsDbContext(DbContextOptions<ReviewsDbContext> options) : DbContext(options)
 {
-    private static readonly ReviewMaterialization Materialization = new();
+    private static readonly ReviewMaterialization s_materialization = new();
     /// <inheritdoc/>
-    protected override void OnConfiguring(DbContextOptionsBuilder options) => options.AddInterceptors(Materialization);
+    protected override void OnConfiguring(DbContextOptionsBuilder options) => options.AddInterceptors(s_materialization);
     /// <inheritdoc/>
-    public override int SaveChanges(bool acceptAllChangesOnSuccess) { ReviewsChangeTracking.PrepareChanges(this); return base.SaveChanges(acceptAllChangesOnSuccess); }
+    public override int SaveChanges(bool acceptAllChangesOnSuccess)
+    {
+        ReviewsChangeTracking.PrepareChanges(this);
+        return base.SaveChanges(acceptAllChangesOnSuccess);
+    }
     /// <inheritdoc/>
     public override Task<int> SaveChangesAsync(bool acceptAllChangesOnSuccess, CancellationToken cancellationToken = default)
-    { ReviewsChangeTracking.PrepareChanges(this); return base.SaveChangesAsync(acceptAllChangesOnSuccess, cancellationToken); }
+    {
+        ReviewsChangeTracking.PrepareChanges(this);
+        return base.SaveChangesAsync(acceptAllChangesOnSuccess, cancellationToken);
+    }
     /// <inheritdoc/>
-    protected override void OnModelCreating(ModelBuilder model) => ReviewsDataModel.Configure(model);
+    protected override void OnModelCreating(ModelBuilder model)
+    {
+        ReviewsDataModel.Configure(model);
+        model.HasDbFunction(typeof(ReviewTextSearch).GetMethod(nameof(ReviewTextSearch.Contains))!)
+            .HasName("epic_contains");
+    }
     /// <summary>
     /// Creates an operation-owned context for the selected database file and access mode.
     /// </summary>

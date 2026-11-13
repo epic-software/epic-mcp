@@ -1,5 +1,4 @@
 using System.Text.Json.Serialization;
-using Epic.Index.Domain;
 
 namespace Epic.Index;
 
@@ -28,7 +27,7 @@ public sealed record DossierEmbedDraft(Guid StatementRevisionId, int Offset);
 /// <summary>
 /// Supplies the exact wording and captured sources of a statement revision used by a page.
 /// </summary>
-public sealed record DossierStatementDraft(Guid Id, Guid RevisionId, string Markdown, SourceReference[] Sources);
+public sealed record DossierStatementDraft(Guid Id, Guid RevisionId, string Markdown, SourceReferenceDraft[] Sources);
 
 /// <summary>
 /// Identifies a saved dossier revision without loading its pages or sources.

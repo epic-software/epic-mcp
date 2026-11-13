@@ -11,8 +11,8 @@ export interface ChangesNavigation {
 export function changesPage(navigation?: ChangesNavigation): PageViewModel {
   if (!navigation) return { id: "changes", title: "Changes", breadcrumbs: [{ title: "Changes" }] }
   return { id: "changes", title: "Changes", breadcrumbs: [
-    { title: "Changes", onSelect: navigation.onSelect, showOnMobile: true },
-    { title: navigation.repositoryName, onSelect: navigation.onSelect, showOnMobile: true },
+    { title: "Changes", onSelect: navigation.onSelect },
+    { title: navigation.repositoryName, onSelect: navigation.onSelect },
     { title: navigation.headError ? "Commit unavailable" : navigation.headCommit === undefined ? "Reading commit..." : navigation.headCommit?.slice(0, 8) ?? "No commits yet" },
   ] }
 }

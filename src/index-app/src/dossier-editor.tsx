@@ -8,14 +8,16 @@ import { Label } from "@epic/web-ui/components/label"
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@epic/web-ui/components/select"
 import { Textarea } from "@epic/web-ui/components/textarea"
 
-import { dossierDraftForSave, makeMainPage, newPage, pageParentOptions, removeDossierPage, siblingPosition, type DossierDraft, type PageLinkDraft } from "./dossier-model"
+import { dossierDraftForSave, makeMainPage, newPage, pageParentOptions, removeDossierPage, siblingPosition, type DossierDraft, type DossierEntry, type PageLinkDraft } from "./dossier-model"
+import { MarkdownTextarea } from "./markdown-textarea"
 import type { IndexDocument } from "./index-navigation"
 
-export function DossierEditor({ initial, focusPageId, documents, onSave, onCancel }: {
+export function DossierEditor({ initial, focusPageId, documents, onSave, onSaved, onCancel }: {
   initial: DossierDraft
   focusPageId?: string
   documents: IndexDocument[]
-  onSave: (draft: DossierDraft) => Promise<void>
+  onSave: (draft: DossierDraft) => Promise<DossierEntry>
+  onSaved: (receipt: DossierEntry) => void
   onCancel: () => void
 }) {
   const [title, setTitle] = useState(initial.title)
@@ -25,6 +27,7 @@ export function DossierEditor({ initial, focusPageId, documents, onSave, onCance
   const [sourceIds, setSourceIds] = useState(initial.sourceIds)
   const [saving, setSaving] = useState(false)
   const [error, setError] = useState("")
+  const [receipt, setReceipt] = useState<DossierEntry>()
   const attempt = useRef<{ payload: string; id: string }>(null)
 
   function editPage(position: number, update: (value: PageLinkDraft) => PageLinkDraft) {
@@ -44,7 +47,7 @@ export function DossierEditor({ initial, focusPageId, documents, onSave, onCance
 
   async function submit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault()
-    if (saving) return
+    if (saving || receipt) return
     if (!executiveSummary.trim()) {
       setError("An executive summary is required.")
       return
@@ -54,14 +57,23 @@ export function DossierEditor({ initial, focusPageId, documents, onSave, onCance
     if (attempt.current?.payload !== payload) attempt.current = { payload, id: crypto.randomUUID() }
     setError("")
     setSaving(true)
+    let saved: DossierEntry
     try {
-      await onSave({ ...draft, revisionId: attempt.current.id })
+      saved = await onSave({ ...draft, revisionId: attempt.current.id })
     } catch (failure) {
       setError(failure instanceof Error ? failure.message : "Could not save the dossier.")
+      return
     } finally {
       setSaving(false)
     }
+    setReceipt(saved)
+    onSaved(saved)
   }
+
+  if (receipt) return <div role="status" className="space-y-3">
+    <p>Dossier saved.</p>
+    <Button type="button" onClick={onCancel}>Return to dossiers</Button>
+  </div>
 
   return <form className="space-y-5" onSubmit={submit}>
     <h1 className="text-xl font-semibold">{focusPageId ? "Create page" : initial.expectedRevisionId ? "Edit dossier" : "Create dossier"}</h1>
@@ -76,7 +88,7 @@ export function DossierEditor({ initial, focusPageId, documents, onSave, onCance
       </div>
       <div className="space-y-2">
         <Label htmlFor="dossier-summary">Executive summary</Label>
-        <Textarea id="dossier-summary" value={executiveSummary} onChange={(event) => setExecutiveSummary(event.target.value)} required />
+        <MarkdownTextarea id="dossier-summary" value={executiveSummary} onValueChange={setExecutiveSummary} required />
       </div>
       {pages.map(({ page, parentPageId }, position) => <section key={page.id} className="min-w-0 space-y-3 rounded-lg border bg-card p-4">
         <div className="flex flex-wrap items-center justify-between gap-2">
@@ -112,13 +124,8 @@ export function DossierEditor({ initial, focusPageId, documents, onSave, onCance
         </div>}
         <div className="space-y-2">
           <Label htmlFor={page.id + "-markdown"}>Markdown</Label>
-          <Textarea id={page.id + "-markdown"} className="min-h-32 font-mono" value={page.markdown}
-            onChange={(event) => {
-              const markdown = event.target.value
-              editPage(position, (value) => ({ ...value, page: {
-                ...value.page, markdown: value.page.markdown.includes("\r\n") ? markdown.replaceAll("\n", "\r\n") : markdown,
-              } }))
-            }} />
+          <MarkdownTextarea id={page.id + "-markdown"} className="min-h-32 font-mono" value={page.markdown}
+            onValueChange={markdown => editPage(position, value => ({ ...value, page: { ...value.page, markdown } }))} />
           {page.embeds.length > 0 && <details className="space-y-2 rounded-md border p-3">
             <summary className="cursor-pointer text-sm font-medium">Pinned claims</summary>
             <p className="text-xs text-muted-foreground">Adjust the insertion offsets after editing Markdown. Offsets start at 0.</p>

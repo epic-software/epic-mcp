@@ -17,10 +17,10 @@ public sealed class AdapterTests
         var path = Path.Combine(directory.Path, "reviews.db");
         var request = new RegisterFinding("operation-29", "Title 31", "Description 43", "owner-17", "repo-19", "revision-23", 1, "High", "YQ0K", FixtureIds.Repository);
         Finding committed;
-        var initial = new SqliteFindingStorageService(new TestContextFactory(path));
+        var initial = ReviewAdapters.Findings(new TestContextFactory(path));
         await EpicDatabaseMigrator.ApplyAsync(path);
         committed = await new FindingService(initial).RegisterAsync(request, CancellationToken.None);
-        var subject = new SqliteFindingStorageService(new TestContextFactory(path));
+        var subject = ReviewAdapters.Findings(new TestContextFactory(path));
 
         var result = await new FindingService(subject).RegisterAsync(request, CancellationToken.None);
 
@@ -34,7 +34,7 @@ public sealed class AdapterTests
     public async Task RegisterAsync_ReusedKeyWithDifferentPayload_RejectsConflict()
     {
         using var directory = new TemporaryDirectory();
-        var subject = new SqliteFindingStorageService(new TestContextFactory(Path.Combine(directory.Path, "reviews.db")));
+        var subject = ReviewAdapters.Findings(new TestContextFactory(Path.Combine(directory.Path, "reviews.db")));
         await EpicDatabaseMigrator.ApplyAsync(Path.Combine(directory.Path, "reviews.db"));
         await new FindingService(subject).RegisterAsync(new("operation-29", "Title 31", "Description 43", "owner-17", "repo-19", "revision-23", 1, "High", "YQ0K", FixtureIds.Repository), CancellationToken.None);
 
@@ -48,7 +48,7 @@ public sealed class AdapterTests
     public async Task GetAsync_StoredFinding_MapsAllFieldsWithoutSwapping()
     {
         using var directory = new TemporaryDirectory();
-        var subject = new SqliteFindingStorageService(new TestContextFactory(Path.Combine(directory.Path, "reviews.db")));
+        var subject = ReviewAdapters.Findings(new TestContextFactory(Path.Combine(directory.Path, "reviews.db")));
         await EpicDatabaseMigrator.ApplyAsync(Path.Combine(directory.Path, "reviews.db"));
         var expected = await new FindingService(subject).RegisterAsync(new("operation-29", "Title 31", "Description 43", "owner-17", "repo-19", "revision-23", 1, "High", "YQ0K", FixtureIds.Repository), CancellationToken.None);
 
@@ -69,7 +69,7 @@ public sealed class AdapterTests
     public async Task QueryAsync_MatchingDescription_ReturnsOnlyMatchingFinding()
     {
         using var directory = new TemporaryDirectory();
-        var subject = new SqliteFindingStorageService(new TestContextFactory(Path.Combine(directory.Path, "reviews.db")));
+        var subject = ReviewAdapters.Findings(new TestContextFactory(Path.Combine(directory.Path, "reviews.db")));
         await EpicDatabaseMigrator.ApplyAsync(Path.Combine(directory.Path, "reviews.db"));
         var expected = await new FindingService(subject).RegisterAsync(new("key-17", "Title 29", "Needle 31", "owner-17", "repo-19", "revision-23", 1, "High", "", FixtureIds.Repository), CancellationToken.None);
         await new FindingService(subject).RegisterAsync(new("key-43", "Different 47", "Excluded 53", "owner-17", "repo-19", "revision-24", 1, "High", "", FixtureIds.Repository), CancellationToken.None);
@@ -83,7 +83,7 @@ public sealed class AdapterTests
     public async Task RegisterAsync_ConcurrentSameOperation_CommitsOneIdentity()
     {
         using var directory = new TemporaryDirectory();
-        var subject = new SqliteFindingStorageService(new TestContextFactory(Path.Combine(directory.Path, "reviews.db")));
+        var subject = ReviewAdapters.Findings(new TestContextFactory(Path.Combine(directory.Path, "reviews.db")));
         await EpicDatabaseMigrator.ApplyAsync(Path.Combine(directory.Path, "reviews.db"));
         var request = new RegisterFinding("operation-29", "Title 31", "Description 43", "owner-17", "repo-19", "revision-23", 1, "High", "YQ0K", FixtureIds.Repository);
 
@@ -104,7 +104,7 @@ public sealed class AdapterTests
     {
         using var directory = new TemporaryDirectory();
         var path = Path.Combine(directory.Path, "reviews.db");
-        var subject = new SqliteFindingStorageService(new TestContextFactory(path));
+        var subject = ReviewAdapters.Findings(new TestContextFactory(path));
         // A directory cannot be opened as a SQLite database on Windows or Linux.
         Directory.CreateDirectory(path);
 

@@ -1,7 +1,7 @@
 using System.Reflection;
 using System.Runtime.CompilerServices;
-using Epic.Index;
 using System.Xml.Linq;
+using Epic.Index;
 using Epic.Mcp;
 using Epic.Modules.Index;
 using ModelContextProtocol.Server;
@@ -15,7 +15,7 @@ public sealed class IndexModuleTests
     [Fact]
     public void EntryPoint_OwnsTheModuleWithoutASecondModuleInTheFeatureLibrary()
     {
-        var entryAssembly = typeof(IndexModule).Assembly;
+        Assembly entryAssembly = typeof(IndexModule).Assembly;
         Assert.Equal("Epic.Modules.Index", entryAssembly.GetName().Name);
         Assert.Equal(typeof(IndexModule), Assert.Single(entryAssembly.GetTypes(),
             type => typeof(IMcpModule).IsAssignableFrom(type)));
@@ -23,15 +23,15 @@ public sealed class IndexModuleTests
         var featureAssembly = Assembly.Load("Epic.Index");
         Assert.DoesNotContain(featureAssembly.GetTypes(), type => typeof(IMcpModule).IsAssignableFrom(type));
         Assert.DoesNotContain(featureAssembly.GetReferencedAssemblies(),
-            reference => reference.Name is "Epic.Modules.Index" or "Epic.Index.Data.Sql" or "Epic.Infra.Sqlite");
+            reference => reference.Name is "Epic.Modules.Index" or "Epic.Index.Data.Sql" or "Epic.Infra.Sqlite" or "Epic.Mcp" or "ModelContextProtocol");
     }
 
     [Fact]
     public void FeatureAssembly_ExposesItsContractsWithoutFriendAssemblies()
     {
-        var featureAssembly = typeof(IndexDocuments).Assembly;
+        Assembly featureAssembly = typeof(IndexDocuments).Assembly;
         Assert.Empty(featureAssembly.GetCustomAttributes<InternalsVisibleToAttribute>());
-        Assert.True(typeof(IIndexStorageService).IsPublic);
+        Assert.True(typeof(IIndexDocumentStore).IsPublic);
         Assert.DoesNotContain(Assembly.Load("Epic.Index.Data.Sql").GetExportedTypes(),
             type => type.Name is "SqliteIndexStorageService" or "IndexDbContext");
     }
@@ -51,7 +51,7 @@ public sealed class IndexModuleTests
             .SelectMany(type => type.GetMethods(BindingFlags.Public | BindingFlags.Instance | BindingFlags.DeclaredOnly))
             .Where(method => method.GetCustomAttribute<McpServerToolAttribute>() is not null);
 
-        var methods = ToolMethods(typeof(IndexModule).Assembly).ToArray();
+        MethodInfo[] methods = ToolMethods(typeof(IndexModule).Assembly).ToArray();
         Assert.Contains(methods, method => method.GetCustomAttribute<McpServerToolAttribute>()!.Name == "index_open");
         Assert.Contains(methods, method => method.GetCustomAttribute<McpServerToolAttribute>()!.Name == "index_upload");
         Assert.Contains(methods, method => method.GetCustomAttribute<McpServerToolAttribute>()!.Name == "index_dossier_save");

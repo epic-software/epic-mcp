@@ -1,0 +1,90 @@
+import type { FindingDetail, FlagDecisionReceipt, FlagDetail, ReviewSnapshot } from "./review-contracts.ts"
+
+export type ReadStatus = "idle" | "loading" | "ready" | "failed"
+export type OverviewFailure = "initial" | "refresh" | "after-decision" | null
+export type Immutable<T> = T extends readonly (infer U)[] ? readonly Immutable<U>[]
+  : T extends object ? { readonly [K in keyof T]: Immutable<T[K]> } : T
+
+interface ReviewState {
+  snapshot: ReviewSnapshot
+  findingDetails: Record<string, FindingDetail>
+  flagDetails: Record<string, FlagDetail>
+  decisions: Record<string, FlagDecisionReceipt>
+  overview: { status: ReadStatus; failure: OverviewFailure }
+  selectedFinding: { id: string | null; status: ReadStatus }
+}
+
+function freeze<T>(value: T): T {
+  if (value && typeof value === "object" && !Object.isFrozen(value)) {
+    Object.values(value).forEach(freeze)
+    Object.freeze(value)
+  }
+  return value
+}
+
+const initial = (): ReviewState => ({
+  snapshot: { findings: { items: [], nextCursor: null }, flags: { items: [], nextCursor: null } },
+  findingDetails: {}, flagDetails: {}, decisions: {},
+  overview: { status: "idle", failure: null }, selectedFinding: { id: null, status: "idle" },
+})
+
+export function createReviewState() {
+  let state = freeze(initial())
+  const listeners = new Set<() => void>()
+  const update = (next: Partial<ReviewState>) => {
+    state = freeze({ ...state, ...next })
+    listeners.forEach(listener => listener())
+  }
+  const flagSummary = (flag: FlagDetail["summary"]) => {
+    const receipt = state.decisions[flag.id]
+    return receipt ? { ...flag, status: receipt.verdict, decision: receipt } : flag
+  }
+  const page = (snapshot: ReviewSnapshot): ReviewSnapshot => ({ ...snapshot,
+    flags: { ...snapshot.flags, items: snapshot.flags.items.map(flagSummary) } })
+  return {
+    getSnapshot: () => state as Immutable<ReviewState>,
+    subscribe: (listener: () => void) => { listeners.add(listener); return () => { listeners.delete(listener) } },
+    reset: () => update(initial()),
+    overview: (status: ReadStatus, failure: OverviewFailure = null) => update({ overview: { status, failure } }),
+    select: (id: string | null, status: ReadStatus) => update({ selectedFinding: { id, status } }),
+    replace(snapshot: ReviewSnapshot) {
+      const owned = structuredClone(snapshot)
+      const findingDetails = Object.fromEntries(Object.entries(state.findingDetails).filter(([id, detail]) => {
+        const summary = owned.findings.items.find(item => item.id === id)
+        return !summary || summary.revision.id === detail.currentRevision.id
+      }))
+      update({ snapshot: page(owned), findingDetails })
+    },
+    append(snapshot: ReviewSnapshot) {
+      const incoming = page(structuredClone(snapshot))
+      const append = <T extends { id: string }>(current: T[], next: T[]) =>
+        [...new Map([...current, ...next].map(item => [item.id, item])).values()]
+      update({ snapshot: {
+        findings: { items: append(state.snapshot.findings.items, incoming.findings.items), nextCursor: incoming.findings.nextCursor },
+        flags: { items: append(state.snapshot.flags.items, incoming.flags.items), nextCursor: incoming.flags.nextCursor },
+      } })
+    },
+    finding(detail: FindingDetail) {
+      const owned = structuredClone(detail)
+      update({ findingDetails: { ...state.findingDetails, [owned.summary.id]: owned } })
+    },
+    flag(detail: FlagDetail) {
+      const owned = structuredClone(detail)
+      update({ flagDetails: { ...state.flagDetails, [owned.summary.id]: { ...owned, summary: flagSummary(owned.summary) } } })
+    },
+    decided(receipt: FlagDecisionReceipt) {
+      const owned = structuredClone(receipt)
+      const decisions = { ...state.decisions, [owned.flagId]: owned }
+      const apply = (flag: FlagDetail["summary"]) => flag.id === owned.flagId
+        ? { ...flag, status: owned.verdict, decision: owned } : flag
+      update({
+        decisions,
+        snapshot: { ...state.snapshot, flags: { ...state.snapshot.flags, items: state.snapshot.flags.items.map(apply) } },
+        flagDetails: Object.fromEntries(Object.entries(state.flagDetails).map(([id, detail]) => [id,
+          { ...detail, summary: apply(detail.summary) }])),
+      })
+    },
+  }
+}
+
+export type ReviewStateStore = ReturnType<typeof createReviewState>

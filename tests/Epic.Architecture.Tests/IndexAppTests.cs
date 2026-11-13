@@ -1,7 +1,9 @@
 using System.Security.Cryptography;
 using System.Text;
 using System.Text.Json;
+using System.Text.Json.Nodes;
 using Microsoft.Data.Sqlite;
+using ModelContextProtocol.Client;
 using ModelContextProtocol.Protocol;
 using Xunit;
 
@@ -14,27 +16,27 @@ public sealed class IndexAppTests
     private const string Uri = "ui://epic/index/app.html";
     private const string WorkspaceId = "10000000-0000-0000-0000-000000000001";
     private const string OtherWorkspaceId = "10000000-0000-0000-0000-000000000002";
-    private static readonly ClientCapabilities Apps = JsonSerializer.Deserialize<ClientCapabilities>(
+    private static readonly ClientCapabilities s_apps = JsonSerializer.Deserialize<ClientCapabilities>(
         """{"extensions":{"io.modelcontextprotocol/ui":{"mimeTypes":["text/html;profile=mcp-app"]}}}""")!;
 
     [Fact]
     public async Task PublishedIndex_UploadsExactBytesAndRollsBackFailedPayloadWrites()
     {
-        var (database, environment) = Paths();
+        (string? database, Dictionary<string, string?>? environment) = Paths();
         var bytes = Encoding.UTF8.GetBytes("\uFEFF# Test quality\r\nSelected passage.\r\n");
         var encoded = Convert.ToBase64String(bytes);
         string folderId;
         string savedId;
         string summaryRequestId;
 
-        await using (var server = await ServerProcess.StartAsync("index,workspace", extra: environment, capabilities: Apps))
+        await using (ServerProcess server = await ServerProcess.StartAsync("index,workspace", extra: environment, capabilities: s_apps))
         {
             await SqlAsync(database, """
                 INSERT INTO Workspaces (WorkspaceId, OrganizationId, Code, Name) VALUES
                 ('10000000-0000-0000-0000-000000000001', '20000000-0000-0000-0000-000000000001', 'team', 'Team'),
                 ('10000000-0000-0000-0000-000000000002', '20000000-0000-0000-0000-000000000002', 'team', 'Other Team');
                 """);
-            var html = Assert.IsType<TextResourceContents>(Assert.Single((await server.Client.ReadResourceAsync(Uri)).Contents));
+            TextResourceContents html = Assert.IsType<TextResourceContents>(Assert.Single((await server.Client.ReadResourceAsync(Uri)).Contents));
             Assert.Equal("text/html;profile=mcp-app", html.MimeType);
             Assert.Contains("Epic Indexes", html.Text);
             Assert.Contains("breadcrumb-separator", html.Text);
@@ -52,16 +54,16 @@ public sealed class IndexAppTests
             Assert.Contains("Executive summary", html.Text);
             Assert.Contains("Upload dossier documents", html.Text);
             Assert.DoesNotMatch(@"<(?:script|link)\b[^>]*(?:src|href)=", html.Text[..html.Text.IndexOf("<script", StringComparison.Ordinal)]);
-            var tools = await server.Client.ListToolsAsync();
-            var upload = Assert.Single(tools, tool => tool.Name == "index_upload");
-            var uploadUi = upload.ProtocolTool.Meta!["ui"]!;
+            IList<McpClientTool> tools = await server.Client.ListToolsAsync();
+            McpClientTool upload = Assert.Single(tools, tool => tool.Name == "index_upload");
+            JsonNode uploadUi = upload.ProtocolTool.Meta!["ui"]!;
             Assert.Null(uploadUi["resourceUri"]);
             Assert.Equal(new[] { "model", "app" }, uploadUi["visibility"]!.AsArray().Select(value => value!.GetValue<string>()));
             Assert.DoesNotContain(tools, tool => tool.Name == "index_work_item_dossier_save");
-            var catalogTool = Assert.Single(tools, tool => tool.Name == "index_catalog");
+            McpClientTool catalogTool = Assert.Single(tools, tool => tool.Name == "index_catalog");
             Assert.Contains("model", catalogTool.ProtocolTool.Meta!["ui"]!["visibility"]!.AsArray().Select(value => value!.GetValue<string>()));
 
-            var catalog = await Call(server, "catalog");
+            JsonElement catalog = await Call(server, "catalog");
             Assert.Equal(2, catalog.GetProperty("workspaces").GetArrayLength());
             Assert.Equal(new[] { "documents", "folders", "indexes", "workspaces" },
                 catalog.EnumerateObject().Select(property => property.Name).Order(StringComparer.Ordinal));
@@ -69,30 +71,30 @@ public sealed class IndexAppTests
             await Error(server, "create", "already exists", ("workspaceId", WorkspaceId), ("shortKey", "research"), ("title", "Duplicate"), ("description", ""));
             await Call(server, "create", ("workspaceId", OtherWorkspaceId), ("shortKey", "research"),
                 ("title", "Research"), ("description", ""));
-            var folder = await Call(server, "folder_create", ("workspaceId", WorkspaceId), ("shortKey", "research"), ("name", "Reports"));
+            JsonElement folder = await Call(server, "folder_create", ("workspaceId", WorkspaceId), ("shortKey", "research"), ("name", "Reports"));
             folderId = folder.GetProperty("id").GetString()!;
 
             await Error(server, "upload", "valid UTF-8", UploadArguments(folderId, "Bad.md", "/w=="));
             await Error(server, "upload", "Choose a folder", UploadArguments(Guid.NewGuid().ToString("D"), "Missing.md", encoded));
             await Error(server, "upload", "Windows-safe", UploadArguments(folderId, "../Bad.md", encoded));
-            var concurrent = await Task.WhenAll(
+            CallToolResult[] concurrent = await Task.WhenAll(
                 Invoke(server, "upload", UploadArguments(folderId, "Research report.md", encoded)),
                 Invoke(server, "upload", UploadArguments(folderId, "RESEARCH REPORT.MD", encoded)));
-            var result = Assert.Single(concurrent, item => item.IsError != true).StructuredContent!.Value;
+            JsonElement result = Assert.Single(concurrent, item => item.IsError != true).StructuredContent!.Value;
             Assert.True(Assert.Single(concurrent, item => item.IsError == true).IsError);
-            savedId = result.GetProperty("id").GetString()!;
+            savedId = result.GetProperty("receipt").GetProperty("documentId").GetString()!;
             Assert.Matches("^[0123456789abcdefghjkmnpqrstvwxyz]{8}$", savedId);
-            Assert.Equal(bytes.Length, result.GetProperty("size").GetInt64());
+            Assert.Equal(bytes.Length, result.GetProperty("receipt").GetProperty("size").GetInt64());
             Assert.Equal(Convert.ToHexString(bytes), await ScalarAsync(database, "SELECT hex(MarkdownBytes) FROM IndexDocumentPayloads"));
             var readArgs = new (string, object?)[] { ("workspaceId", WorkspaceId), ("shortKey", "research"), ("documentId", savedId) };
-            var summaryTool = Assert.Single(tools, item => item.Name == "index_document_summary_save");
+            McpClientTool summaryTool = Assert.Single(tools, item => item.Name == "index_document_summary_save");
             Assert.Null(summaryTool.ProtocolTool.Meta?["ui"]);
-            var requestArgs = readArgs.Append(("suggestTitle", (object?)false)).ToArray();
-            var firstRequest = await Call(server, "document_summary_request", requestArgs);
-            var request = await Call(server, "document_summary_request", requestArgs);
+            (string, object?)[] requestArgs = readArgs.Append(("suggestTitle", (object?)false)).ToArray();
+            JsonElement firstRequest = await Call(server, "document_summary_request", requestArgs);
+            JsonElement request = await Call(server, "document_summary_request", requestArgs);
             summaryRequestId = request.GetProperty("requestId").GetString()!;
             Assert.False(request.TryGetProperty("path", out _));
-            var summarySource = await Call(server, "document_summary_read", ("requestId", summaryRequestId));
+            JsonElement summarySource = await Call(server, "document_summary_read", ("requestId", summaryRequestId));
             Assert.Equal("# Test quality\r\nSelected passage.\r\n", summarySource.GetProperty("markdown").GetString());
             Assert.False(request.TryGetProperty("markdown", out _));
             Assert.False((await Call(server, "document_summary_status", ("requestId", summaryRequestId))).GetProperty("completed").GetBoolean());
@@ -100,35 +102,35 @@ public sealed class IndexAppTests
                 ("requestId", firstRequest.GetProperty("requestId").GetString()), ("sentences", new[] { "Old summary." }));
             await Error(server, "document_summary_save", "one to three",
                 ("requestId", summaryRequestId), ("sentences", new[] { "One.", "Two.", "Three.", "Four." }));
-            var summary = await Call(server, "document_summary_save", ("requestId", summaryRequestId),
+            JsonElement summary = await Call(server, "document_summary_save", ("requestId", summaryRequestId),
                 ("sentences", new[] { "First sentence.", "Second sentence.", "Third sentence." }), ("suggestedTitle", "Ignored title"));
-            Assert.Equal(result.GetProperty("title").GetString(), summary.GetProperty("title").GetString());
+            Assert.Equal(Path.GetFileNameWithoutExtension(result.GetProperty("receipt").GetProperty("originalFileName").GetString()), summary.GetProperty("title").GetString());
             Assert.Equal("First sentence. Second sentence. Third sentence.", summary.GetProperty("description").GetString());
-            var replay = await Call(server, "document_summary_save", ("requestId", summaryRequestId), ("sentences", new[] { "Duplicate delivery." }));
+            JsonElement replay = await Call(server, "document_summary_save", ("requestId", summaryRequestId), ("sentences", new[] { "Duplicate delivery." }));
             Assert.Equal(summary.GetProperty("description").GetString(), replay.GetProperty("description").GetString());
             await Error(server, "document_summary_request", "unavailable in this index",
                 ("workspaceId", OtherWorkspaceId), ("shortKey", "research"), ("documentId", savedId), ("suggestTitle", false));
-            var opened = await Call(server, "document_read", readArgs);
+            JsonElement opened = await Call(server, "document_read", readArgs);
             Assert.Equal("# Test quality\r\nSelected passage.\r\n", opened.GetProperty("markdown").GetString());
             await Error(server, "document_read", "unavailable in this index",
                 ("workspaceId", OtherWorkspaceId), ("shortKey", "research"), ("documentId", savedId));
             await SqlAsync(database, "CREATE TRIGGER FailUpload BEFORE INSERT ON IndexDocumentPayloads BEGIN SELECT RAISE(ABORT, 'test rollback'); END;");
-            var failed = await Invoke(server, "upload", UploadArguments(folderId, "Rollback.md", encoded));
+            CallToolResult failed = await Invoke(server, "upload", UploadArguments(folderId, "Rollback.md", encoded));
             Assert.True(failed.IsError);
             Assert.Equal(1L, await ScalarAsync(database, "SELECT count(*) FROM IndexDocuments"));
             await SqlAsync(database, "DROP TRIGGER FailUpload;");
         }
 
         environment["MCP_ALLOWED_ACTIONS"] = "index.read";
-        await using var restarted = await ServerProcess.StartAsync("index", extra: environment, capabilities: Apps);
+        await using ServerProcess restarted = await ServerProcess.StartAsync("index", extra: environment, capabilities: s_apps);
 
-        var persistedCatalog = await Call(restarted, "catalog");
+        JsonElement persistedCatalog = await Call(restarted, "catalog");
         Assert.Equal(2, persistedCatalog.GetProperty("workspaces").GetArrayLength());
         Assert.Contains(persistedCatalog.GetProperty("workspaces").EnumerateArray(),
             workspace => workspace.GetProperty("id").GetString() == WorkspaceId);
-        var documents = persistedCatalog.GetProperty("documents").EnumerateArray().ToArray();
+        JsonElement[] documents = persistedCatalog.GetProperty("documents").EnumerateArray().ToArray();
         Assert.Single(documents);
-        var savedDocument = Assert.Single(documents, document => document.GetProperty("id").GetString() == savedId);
+        JsonElement savedDocument = Assert.Single(documents, document => document.GetProperty("id").GetString() == savedId);
         Assert.Equal("First sentence. Second sentence. Third sentence.", savedDocument.GetProperty("description").GetString());
         Assert.True((await Call(restarted, "document_summary_status", ("requestId", summaryRequestId))).GetProperty("completed").GetBoolean());
         await Error(restarted, "document_summary_save", "not authorized",
@@ -139,17 +141,17 @@ public sealed class IndexAppTests
     [Fact, Trait("Requirement", "index-dossier-navigation")]
     public async Task PublishedIndex_PinsPagesClaimsAndRawSourcesAcrossEditsAndRestart()
     {
-        var (database, environment) = Paths();
+        (string? database, Dictionary<string, string?>? environment) = Paths();
         var dossierId = Guid.NewGuid();
         var firstId = Guid.NewGuid();
         var mainId = Guid.NewGuid();
         var pageId = Guid.NewGuid();
         var claimRevision = Guid.NewGuid();
         var scope = new (string, object?)[] { ("workspaceId", WorkspaceId), ("shortKey", "research"), ("dossierId", dossierId) };
-        var old = scope.Append(("revisionId", (object?)firstId)).ToArray();
+        (string, object?)[] old = scope.Append(("revisionId", (object?)firstId)).ToArray();
         string documentId;
 
-        await using (var server = await ServerProcess.StartAsync("index", extra: environment, capabilities: Apps))
+        await using (ServerProcess server = await ServerProcess.StartAsync("index", extra: environment, capabilities: s_apps))
         {
             await SqlAsync(database, """
                 INSERT INTO Workspaces (WorkspaceId, OrganizationId, Code, Name) VALUES
@@ -157,13 +159,17 @@ public sealed class IndexAppTests
                 ('10000000-0000-0000-0000-000000000002', '20000000-0000-0000-0000-000000000001', 'other', 'Other');
                 """);
             await Call(server, "create", ("workspaceId", WorkspaceId), ("shortKey", "research"), ("title", "Research"), ("description", ""));
-            var folder = await Call(server, "folder_create", ("workspaceId", WorkspaceId), ("shortKey", "research"), ("name", "Sources"));
-            var upload = await Call(server, "upload", UploadArguments(folder.GetProperty("id").GetString()!, "Evidence.md",
+            JsonElement folder = await Call(server, "folder_create", ("workspaceId", WorkspaceId), ("shortKey", "research"), ("name", "Sources"));
+            JsonElement upload = await Call(server, "upload", UploadArguments(folder.GetProperty("id").GetString()!, "Evidence.md",
                 Convert.ToBase64String(Encoding.UTF8.GetBytes("Evidence survives.\r\n"))));
-            documentId = upload.GetProperty("id").GetString()!;
+            documentId = upload.GetProperty("receipt").GetProperty("documentId").GetString()!;
             var first = new
             {
-                dossierId, revisionId = firstId, expectedRevisionId = (Guid?)null, title = "Invoices", description = "Approval research",
+                dossierId,
+                revisionId = firstId,
+                expectedRevisionId = (Guid?)null,
+                title = "Invoices",
+                description = "Approval research",
                 executiveSummary = "  **Review invoices before payment.**  ",
                 mainPage = new { id = mainId, title = "Overview", markdown = "Start here." },
                 subpages = new object[]
@@ -191,22 +197,24 @@ public sealed class IndexAppTests
             var childPage = new { id = childId, title = "Exceptions", markdown = "Escalate." };
             await Error(server, "dossier_save", "from this dossier", SaveArgs(first with
             {
-                subpages = [new { page = parentPage, parentPageId = Guid.NewGuid() }], statements = []
+                subpages = [new { page = parentPage, parentPageId = Guid.NewGuid() }],
+                statements = []
             }));
             await Error(server, "dossier_save", "own ancestor", SaveArgs(first with
             {
-                subpages = [new { page = parentPage, parentPageId = childId }, new { page = childPage, parentPageId = pageId }], statements = []
+                subpages = [new { page = parentPage, parentPageId = childId }, new { page = childPage, parentPageId = pageId }],
+                statements = []
             }));
             await Error(server, "dossier_save", "Attach the uploaded documents", SaveArgs(first with { sourceIds = [] }));
-            var attempts = await Task.WhenAll(Call(server, "dossier_save", SaveArgs(first)), Call(server, "dossier_save", SaveArgs(first)));
+            JsonElement[] attempts = await Task.WhenAll(Call(server, "dossier_save", SaveArgs(first)), Call(server, "dossier_save", SaveArgs(first)));
             Assert.All(attempts, result => Assert.Equal(firstId, result.GetProperty("revisionId").GetGuid()));
             await Error(server, "dossier_save", "already used", SaveArgs(first with { title = "Different" }));
             Assert.Equal(1L, await ScalarAsync(database, "SELECT count(*) FROM IndexDossierRevisions"));
 
-            var outline = await Call(server, "dossier_read", old);
-            var links = outline.GetProperty("subpages").EnumerateArray().ToArray();
+            JsonElement outline = await Call(server, "dossier_read", old);
+            JsonElement[] links = outline.GetProperty("subpages").EnumerateArray().ToArray();
             Assert.Equal(new[] { "Rules", "Exceptions" }, links.Select(link => link.GetProperty("title").GetString()));
-            var link = links[0];
+            JsonElement link = links[0];
             Assert.Equal("Read to decide who approves.", link.GetProperty("whenToRead").GetString());
             Assert.Equal(JsonValueKind.Null, link.GetProperty("parentPageId").ValueKind);
             Assert.True(link.GetProperty("hasContent").GetBoolean());
@@ -214,33 +222,47 @@ public sealed class IndexAppTests
             Assert.Equal("Start here.", outline.GetProperty("mainPage").GetProperty("markdown").GetString());
             Assert.Equal("**Review invoices before payment.**", outline.GetProperty("executiveSummary").GetString());
             Assert.Equal(documentId, Assert.Single(outline.GetProperty("sources").EnumerateArray()).GetProperty("id").GetString());
-            var page = await Call(server, "dossier_page_read", old.Append(("pageId", (object?)pageId)).ToArray());
+            JsonElement page = await Call(server, "dossier_page_read", old.Append(("pageId", (object?)pageId)).ToArray());
             Assert.Equal("Rule: **Evidence survives.**", page.GetProperty("markdown").GetString());
             Assert.Equal(claimRevision, Assert.Single(page.GetProperty("statements").EnumerateArray()).GetProperty("revisionId").GetGuid());
-            var edit = await Call(server, "dossier_edit", scope);
+            JsonElement edit = await Call(server, "dossier_edit", scope);
             Assert.Equal("Rule: ", edit.GetProperty("subpages")[0].GetProperty("page").GetProperty("markdown").GetString());
             Assert.Equal("**Review invoices before payment.**", edit.GetProperty("executiveSummary").GetString());
 
             var unrelated = first with { dossierId = Guid.NewGuid(), revisionId = Guid.NewGuid() };
             await Error(server, "dossier_save", "pages in this dossier", SaveArgs(unrelated));
             await SqlAsync(database, "CREATE TRIGGER FailSource BEFORE INSERT ON IndexDossierSources BEGIN SELECT RAISE(ABORT, 'test rollback'); END;");
-            var failed = first with { dossierId = Guid.NewGuid(), revisionId = Guid.NewGuid(),
-                mainPage = first.mainPage with { id = Guid.NewGuid() }, subpages = [], statements = [] };
+            var failed = first with
+            {
+                dossierId = Guid.NewGuid(),
+                revisionId = Guid.NewGuid(),
+                mainPage = first.mainPage with { id = Guid.NewGuid() },
+                subpages = [],
+                statements = []
+            };
             await Error(server, "dossier_save", "could not access", SaveArgs(failed));
             Assert.Equal(1L, await ScalarAsync(database, "SELECT count(*) FROM IndexDossiers"));
             await SqlAsync(database, "DROP TRIGGER FailSource;");
 
-            var second = first with { revisionId = Guid.NewGuid(), expectedRevisionId = firstId, executiveSummary = "Use the new guidance.",
-                mainPage = first.mainPage with { markdown = "New guidance." }, subpages = [], sourceIds = [], statements = [] };
+            var second = first with
+            {
+                revisionId = Guid.NewGuid(),
+                expectedRevisionId = firstId,
+                executiveSummary = "Use the new guidance.",
+                mainPage = first.mainPage with { markdown = "New guidance." },
+                subpages = [],
+                sourceIds = [],
+                statements = []
+            };
             await Call(server, "dossier_save", SaveArgs(second));
             await Error(server, "dossier_save", "changed", SaveArgs(second with { revisionId = Guid.NewGuid() }));
             Assert.Equal(firstId, (await Call(server, "dossier_save", SaveArgs(first))).GetProperty("revisionId").GetGuid());
-            var latest = await Call(server, "dossier_read", scope);
+            JsonElement latest = await Call(server, "dossier_read", scope);
             Assert.Equal("New guidance.", latest.GetProperty("mainPage").GetProperty("markdown").GetString());
             Assert.Equal("Use the new guidance.", latest.GetProperty("executiveSummary").GetString());
 
-            var activity = await Call(server, "dossier_activity", scope);
-            var revisions = activity.GetProperty("revisions").EnumerateArray().ToArray();
+            JsonElement activity = await Call(server, "dossier_activity", scope);
+            JsonElement[] revisions = activity.GetProperty("revisions").EnumerateArray().ToArray();
             Assert.Equal(new[] { second.revisionId, firstId }, revisions.Select(revision => revision.GetProperty("revisionId").GetGuid()));
             Assert.Equal(new[] { 2, 1 }, revisions.Select(revision => revision.GetProperty("sequence").GetInt32()));
             Assert.All(revisions, revision => Assert.Equal(TimeSpan.Zero, revision.GetProperty("createdAtUtc").GetDateTimeOffset().Offset));
@@ -256,26 +278,32 @@ public sealed class IndexAppTests
         }
 
         environment["MCP_ALLOWED_ACTIONS"] = "index.read";
-        await using var restarted = await ServerProcess.StartAsync("index", extra: environment, capabilities: Apps);
-        var result = await Call(restarted, "dossier_read", old);
+        await using ServerProcess restarted = await ServerProcess.StartAsync("index", extra: environment, capabilities: s_apps);
+        JsonElement result = await Call(restarted, "dossier_read", old);
         Assert.Equal("Start here.", result.GetProperty("mainPage").GetProperty("markdown").GetString());
         Assert.Equal("**Review invoices before payment.**", result.GetProperty("executiveSummary").GetString());
-        var source = await Call(restarted, "dossier_source_read", old.Append(("documentId", (object?)documentId)).ToArray());
+        JsonElement source = await Call(restarted, "dossier_source_read", old.Append(("documentId", (object?)documentId)).ToArray());
         Assert.Equal("Evidence survives.\r\n", source.GetProperty("markdown").GetString());
-        var catalog = await Call(restarted, "dossier_list", ("workspaceId", WorkspaceId), ("shortKey", "research"));
+        JsonElement catalog = await Call(restarted, "dossier_list", ("workspaceId", WorkspaceId), ("shortKey", "research"));
         Assert.Single(catalog.GetProperty("dossiers").EnumerateArray());
         await Error(restarted, "dossier_save", "not authorized", ("workspaceId", WorkspaceId), ("shortKey", "research"), ("draft", new
         {
-            dossierId, revisionId = Guid.NewGuid(), expectedRevisionId = (Guid?)null, title = "Denied", description = "", executiveSummary = "Denied write.",
+            dossierId,
+            revisionId = Guid.NewGuid(),
+            expectedRevisionId = (Guid?)null,
+            title = "Denied",
+            description = "",
+            executiveSummary = "Denied write.",
             mainPage = new { id = mainId, title = "Main", markdown = "" },
-            subpages = Array.Empty<object>(), sourceIds = Array.Empty<string>()
+            subpages = Array.Empty<object>(),
+            sourceIds = Array.Empty<string>()
         }));
     }
 
     [Fact, Trait("Requirement", "dossier-source-upload")]
     public async Task PublishedIndex_UploadsAndPinsDossierSourcesWithoutChangingOlderRevisions()
     {
-        var (database, environment) = Paths();
+        (string? database, Dictionary<string, string?>? environment) = Paths();
         var dossierId = Guid.NewGuid();
         var initialRevision = Guid.NewGuid();
         var parentId = Guid.NewGuid();
@@ -286,7 +314,7 @@ public sealed class IndexAppTests
             [("workspaceId", WorkspaceId), ("shortKey", "research"), ("dossierId", dossierId), ("uploadRevisionId", revision),
                 ("folderId", folderId), ("fileName", fileName), ("contentBase64", Convert.ToBase64String(bytes)), ("title", "Evidence")];
 
-        await using (var server = await ServerProcess.StartAsync("index", extra: environment, capabilities: Apps))
+        await using (ServerProcess server = await ServerProcess.StartAsync("index", extra: environment, capabilities: s_apps))
         {
             await SqlAsync(database, """
                 INSERT INTO Workspaces (WorkspaceId, OrganizationId, Code, Name) VALUES
@@ -295,7 +323,11 @@ public sealed class IndexAppTests
             await Call(server, "create", ("workspaceId", WorkspaceId), ("shortKey", "research"), ("title", "Research"), ("description", ""));
             await Call(server, "dossier_save", ("workspaceId", WorkspaceId), ("shortKey", "research"), ("draft", new
             {
-                dossierId, revisionId = initialRevision, expectedRevisionId = (Guid?)null, title = "Release", description = "Release evidence.",
+                dossierId,
+                revisionId = initialRevision,
+                expectedRevisionId = (Guid?)null,
+                title = "Release",
+                description = "Release evidence.",
                 executiveSummary = "Check the **release evidence**.",
                 mainPage = new { id = Guid.NewGuid(), title = "Overview", markdown = "Start here." },
                 subpages = new object[]
@@ -307,13 +339,13 @@ public sealed class IndexAppTests
                 sourceIds = Array.Empty<string>()
             }));
 
-            var upload = Assert.Single(await server.Client.ListToolsAsync(), tool => tool.Name == "index_dossier_upload");
+            McpClientTool upload = Assert.Single(await server.Client.ListToolsAsync(), tool => tool.Name == "index_dossier_upload");
             Assert.Equal(new[] { "model", "app" }, upload.ProtocolTool.Meta!["ui"]!["visibility"]!.AsArray().Select(value => value!.GetValue<string>()));
 
             await SqlAsync(database, "UPDATE IndexDossierRevisions SET ExecutiveSummary = '', CreatedAtUtc = NULL");
             var revision = Guid.NewGuid();
             await Error(server, "dossier_upload", "Add an executive summary", Upload(revision, "Release.md"));
-            var firstUpload = Upload(revision, "Release.md").Append(("executiveSummary", (object?)"  Check the **release evidence**.  ")).ToArray();
+            (string, object?)[] firstUpload = Upload(revision, "Release.md").Append(("executiveSummary", (object?)"  Check the **release evidence**.  ")).ToArray();
             await SqlAsync(database, "CREATE TRIGGER FailAttach BEFORE INSERT ON IndexDossierSources BEGIN SELECT RAISE(ABORT, 'test rollback'); END;");
             await Error(server, "dossier_upload", "could not access", firstUpload);
             Assert.Equal(0L, await ScalarAsync(database, "SELECT count(*) FROM IndexFolders"));
@@ -323,7 +355,7 @@ public sealed class IndexAppTests
             Assert.Equal("", await ScalarAsync(database, "SELECT ExecutiveSummary FROM IndexDossierRevisions"));
             await SqlAsync(database, "DROP TRIGGER FailAttach;");
 
-            var attempts = await Task.WhenAll(
+            JsonElement[] attempts = await Task.WhenAll(
                 Call(server, "dossier_upload", firstUpload),
                 Call(server, "dossier_upload", firstUpload),
                 Call(server, "dossier_upload", [.. Upload(Guid.NewGuid(), "Review.md"), ("executiveSummary", "Check the **release evidence**.")]));
@@ -340,49 +372,49 @@ public sealed class IndexAppTests
             await Error(server, "dossier_upload", "already exists", Upload(Guid.NewGuid(), "RELEASE.MD"));
 
             var scope = new (string, object?)[] { ("workspaceId", WorkspaceId), ("shortKey", "research"), ("dossierId", dossierId) };
-            var old = await Call(server, "dossier_read", scope.Append(("revisionId", (object?)initialRevision)).ToArray());
+            JsonElement old = await Call(server, "dossier_read", scope.Append(("revisionId", (object?)initialRevision)).ToArray());
             Assert.Empty(old.GetProperty("sources").EnumerateArray());
             Assert.Equal("", old.GetProperty("executiveSummary").GetString());
-            var current = await Call(server, "dossier_read", scope);
+            JsonElement current = await Call(server, "dossier_read", scope);
             Assert.Equal(old.GetProperty("mainPage").GetProperty("revisionId").GetGuid(), current.GetProperty("mainPage").GetProperty("revisionId").GetGuid());
             Assert.Equal(old.GetProperty("subpages")[0].GetProperty("revisionId").GetGuid(), current.GetProperty("subpages")[0].GetProperty("revisionId").GetGuid());
             Assert.Equal(childId, current.GetProperty("subpages")[0].GetProperty("parentPageId").GetGuid());
             Assert.Equal(parentId, current.GetProperty("subpages")[2].GetProperty("parentPageId").GetGuid());
             Assert.True(current.GetProperty("subpages")[0].GetProperty("hasContent").GetBoolean());
             Assert.False(current.GetProperty("subpages")[1].GetProperty("hasContent").GetBoolean());
-            var edit = await Call(server, "dossier_edit", scope);
+            JsonElement edit = await Call(server, "dossier_edit", scope);
             Assert.Equal(childId, edit.GetProperty("subpages")[0].GetProperty("parentPageId").GetGuid());
             Assert.Equal("Check the **release evidence**.", current.GetProperty("executiveSummary").GetString());
-            var sources = current.GetProperty("sources").EnumerateArray().ToArray();
+            JsonElement[] sources = current.GetProperty("sources").EnumerateArray().ToArray();
             Assert.Equal(new[] { "Release.md", "Review.md" }, sources.Select(source => source.GetProperty("originalFileName").GetString()));
             Assert.All(sources, source => Assert.Equal(bytes.Length, source.GetProperty("size").GetInt64()));
             Assert.All(sources, source => Assert.Equal(Convert.ToHexString(SHA256.HashData(bytes)), source.GetProperty("digest").GetString()));
-            var sourceRead = await Call(server, "dossier_source_read", [.. scope,
+            JsonElement sourceRead = await Call(server, "dossier_source_read", [.. scope,
                 ("revisionId", current.GetProperty("dossier").GetProperty("revisionId").GetGuid()), ("documentId", sources[0].GetProperty("id").GetString())]);
             Assert.Equal(Encoding.UTF8.GetString(bytes), sourceRead.GetProperty("markdown").GetString());
 
-            var activity = await Call(server, "dossier_activity", scope);
-            var revisions = activity.GetProperty("revisions").EnumerateArray().ToArray();
+            JsonElement activity = await Call(server, "dossier_activity", scope);
+            JsonElement[] revisions = activity.GetProperty("revisions").EnumerateArray().ToArray();
             Assert.Equal(new[] { 3, 2, 1 }, revisions.Select(revision => revision.GetProperty("sequence").GetInt32()));
-            var uploads = revisions.Take(2).SelectMany(item => item.GetProperty("changes").EnumerateArray()).ToArray();
+            JsonElement[] uploads = revisions.Take(2).SelectMany(item => item.GetProperty("changes").EnumerateArray()).ToArray();
             Assert.Equal(new[] { "sourceAdded", "summaryUpdated", "sourceAdded" }, uploads.Select(change => change.GetProperty("kind").GetString()));
             Assert.Equal(new[] { "Release.md", "Review.md" }, uploads.Where(change => change.GetProperty("kind").GetString() == "sourceAdded")
                 .Select(change => change.GetProperty("subject").GetString()).Order(StringComparer.Ordinal));
             Assert.Equal(JsonValueKind.Null, revisions[2].GetProperty("createdAtUtc").ValueKind);
-            var older = await Call(server, "dossier_activity", [.. scope, ("beforeSequence", 2)]);
+            JsonElement older = await Call(server, "dossier_activity", [.. scope, ("beforeSequence", 2)]);
             Assert.Equal(initialRevision, Assert.Single(older.GetProperty("revisions").EnumerateArray()).GetProperty("revisionId").GetGuid());
         }
 
         environment["MCP_ALLOWED_ACTIONS"] = "index.read";
-        await using var readOnly = await ServerProcess.StartAsync("index", extra: environment, capabilities: Apps);
+        await using ServerProcess readOnly = await ServerProcess.StartAsync("index", extra: environment, capabilities: s_apps);
         await Error(readOnly, "dossier_upload", "not authorized", Upload(Guid.NewGuid(), "Denied.md"));
     }
 
     [Fact, Trait("Requirement", "index-composition"), Trait("Requirement", "index-mermaid-preview"), Trait("Requirement", "index-explicit-open")]
     public async Task PublishedIndex_ImplicitWorkspaceExposesBothAppsAndPersistsADossier()
     {
-        var (database, environment) = Paths();
-        await using var server = await ServerProcess.StartAsync("index", extra: environment, capabilities: Apps);
+        (string? database, Dictionary<string, string?>? environment) = Paths();
+        await using ServerProcess server = await ServerProcess.StartAsync("index", extra: environment, capabilities: s_apps);
         await SqlAsync(database, """
             INSERT INTO Workspaces (WorkspaceId, OrganizationId, Code, Name) VALUES
             ('10000000-0000-0000-0000-000000000001', '20000000-0000-0000-0000-000000000001', 'team', 'Team');
@@ -392,7 +424,7 @@ public sealed class IndexAppTests
             ('30000000-0000-0000-0000-000000000001', '10000000-0000-0000-0000-000000000001', 'research', 'Reports', 'REPORTS');
             """);
 
-        var snapshot = await server.DiscoverAsync();
+        DiscoverySnapshot snapshot = await server.DiscoverAsync();
         Assert.Equal(new[] { "index_catalog", "index_create", "index_document_read", "index_document_summary_read",
             "index_document_summary_request", "index_document_summary_save", "index_document_summary_status",
             "index_dossier_activity", "index_dossier_edit", "index_dossier_list", "index_dossier_page_read", "index_dossier_read", "index_dossier_save",
@@ -403,20 +435,22 @@ public sealed class IndexAppTests
         Assert.Equal(snapshot.Resources, snapshot.Declarations.Where(feature => feature.Kind == "resource")
             .Select(feature => feature.Name).Order(StringComparer.Ordinal));
         const string rendererUri = "epic://index/mermaid.js";
-        var html = Assert.IsType<TextResourceContents>(Assert.Single((await server.Client.ReadResourceAsync(Uri)).Contents));
+        TextResourceContents html = Assert.IsType<TextResourceContents>(Assert.Single((await server.Client.ReadResourceAsync(Uri)).Contents));
         Assert.Contains(rendererUri, html.Text);
         Assert.DoesNotContain("""globalThis["mermaid"]""", html.Text);
-        var renderer = Assert.IsType<TextResourceContents>(Assert.Single((await server.Client.ReadResourceAsync(rendererUri)).Contents));
+        TextResourceContents renderer = Assert.IsType<TextResourceContents>(Assert.Single((await server.Client.ReadResourceAsync(rendererUri)).Contents));
         Assert.Equal("text/javascript", renderer.MimeType);
         Assert.Contains("""globalThis["mermaid"]""", renderer.Text);
-        var tools = await server.Client.ListToolsAsync();
+        IList<McpClientTool> tools = await server.Client.ListToolsAsync();
         foreach (var name in new[] { "index_open", "index_catalog" })
         {
-            var tool = Assert.Single(tools, tool => tool.Name == name);
-            if (tool.ProtocolTool.InputSchema.TryGetProperty("properties", out var properties))
+            McpClientTool tool = Assert.Single(tools, tool => tool.Name == name);
+            if (tool.ProtocolTool.InputSchema.TryGetProperty("properties", out JsonElement properties))
+            {
                 Assert.Empty(properties.EnumerateObject());
+            }
         }
-        var open = Assert.Single(tools, tool => tool.Name == "index_open").ProtocolTool.Meta!;
+        JsonObject open = Assert.Single(tools, tool => tool.Name == "index_open").ProtocolTool.Meta!;
         Assert.Equal(Uri, open["ui"]!["resourceUri"]!.GetValue<string>());
         Assert.Contains(open["openai/ui"]!["entrypoints"]!.AsArray(), item => item?["type"]?.GetValue<string>() == "thread");
         Assert.All(tools.Where(tool => tool.Name.StartsWith("index_", StringComparison.Ordinal) && tool.Name != "index_open"), tool =>
@@ -429,39 +463,69 @@ public sealed class IndexAppTests
             "index_document_read", "index_dossier_edit", "index_dossier_upload", "index_dossier_save",
             "index_dossier_list", "index_dossier_read", "index_dossier_page_read", "index_dossier_source_read" })
         {
-            var tool = Assert.Single(tools, tool => tool.Name == name);
+            McpClientTool tool = Assert.Single(tools, tool => tool.Name == name);
             Assert.Equal(new[] { "model", "app" }, tool.ProtocolTool.Meta!["ui"]!["visibility"]!.AsArray()
                 .Select(value => value!.GetValue<string>()));
         }
-        var opened = await Call(server, "open");
+        JsonElement opened = await Call(server, "open");
         Assert.True(opened.GetProperty("opened").GetBoolean());
         Assert.Equal(new[] { "opened" }, opened.EnumerateObject().Select(property => property.Name));
-        var probe = await server.ProbeAsync();
+        JsonElement probe = await server.ProbeAsync();
         Assert.Equal(new[] { "workspace", "index" }, probe.GetProperty("initializationCounts").EnumerateObject().Select(item => item.Name));
 
-        var catalog = await Call(server, "catalog");
+        JsonElement catalog = await Call(server, "catalog");
         Assert.Equal(WorkspaceId, catalog.GetProperty("workspaces")[0].GetProperty("id").GetString());
         var folderId = catalog.GetProperty("folders")[0].GetProperty("id").GetString();
         const string markdown = "# Checkout\n\nA report can use its own headings and columns.\n";
-        var saved = await Call(server, "upload", ("workspaceId", WorkspaceId), ("shortKey", "research"),
+        JsonElement saved = await Call(server, "upload", ("uploadId", Guid.NewGuid()), ("workspaceId", WorkspaceId), ("shortKey", "research"),
             ("folderId", folderId), ("fileName", "checkout.md"),
             ("contentBase64", Convert.ToBase64String(Encoding.UTF8.GetBytes(markdown))),
             ("title", "Checkout"), ("description", null));
-        Assert.Equal("Checkout", saved.GetProperty("title").GetString());
-        Assert.Equal(saved.GetProperty("id").GetString(),
+        Assert.True(saved.GetProperty("created").GetBoolean());
+        Assert.Equal("Checkout", (await Call(server, "catalog")).GetProperty("documents")[0].GetProperty("title").GetString());
+        Assert.Equal(saved.GetProperty("receipt").GetProperty("documentId").GetString(),
             (await Call(server, "catalog")).GetProperty("documents")[0].GetProperty("id").GetString());
-        var contexts = (await server.ProbeAsync()).GetProperty("contexts").EnumerateArray().ToArray();
-        var indexContext = Assert.Single(contexts, context => context.GetProperty("name").GetString() == "module:index");
-        var indexAssemblies = indexContext.GetProperty("assemblies").EnumerateArray()
-            .Select(assembly => assembly.GetProperty("name").GetString()).ToArray();
-        foreach (var name in new[] { "Epic.Modules.Index", "Epic.Index", "Epic.Index.Domain", "Epic.Index.Data.Sql" })
-            Assert.Contains(name, indexAssemblies);
-        Assert.DoesNotContain(indexAssemblies, name => name?.StartsWith("Epic.Labs.Index", StringComparison.Ordinal) == true
-            || name == "Epic.Index.Package");
-        Assert.DoesNotContain(contexts,
-            context => context.GetProperty("assemblies").EnumerateArray()
-                .Any(assembly => assembly.GetProperty("name").GetString() == "Epic.Labs.Index.Contracts"));
+        JsonElement initialized = (await server.ProbeAsync()).GetProperty("initializationCounts");
+        Assert.Equal(1, initialized.GetProperty("index").GetInt32());
+        Assert.False(initialized.TryGetProperty("reviews", out _));
 
+    }
+
+    [Fact]
+    public async Task PublishedIndex_ReplaysOneUploadReceiptAcrossTwoConcurrentHostsAndRestart()
+    {
+        (string? database, Dictionary<string, string?>? environment) = Paths();
+        (string, object?)[] request;
+        string id;
+        await using (ServerProcess server = await ServerProcess.StartAsync("index,workspace", extra: environment, capabilities: s_apps))
+        {
+            await SqlAsync(database, """
+                INSERT INTO Workspaces (WorkspaceId, OrganizationId, Code, Name) VALUES
+                ('10000000-0000-0000-0000-000000000001', '20000000-0000-0000-0000-000000000001', 'team', 'Team');
+                """);
+            await Call(server, "create", ("workspaceId", WorkspaceId), ("shortKey", "research"), ("title", "Research"), ("description", ""));
+            JsonElement folder = await Call(server, "folder_create", ("workspaceId", WorkspaceId), ("shortKey", "research"), ("name", "Sources"));
+            request = UploadArguments(folder.GetProperty("id").GetString()!, "Evidence.md", Convert.ToBase64String(Encoding.UTF8.GetBytes("Evidence")));
+            await using ServerProcess second = await ServerProcess.StartAsync("index,workspace", extra: environment, capabilities: s_apps);
+            JsonElement[] results = await Task.WhenAll(Enumerable.Range(0, 8).Select(number => Call(number % 2 == 0 ? server : second, "upload", request)));
+            Assert.Single(results, result => result.GetProperty("created").GetBoolean());
+            id = results[0].GetProperty("receipt").GetProperty("documentId").GetString()!;
+            Assert.All(results, result => Assert.Equal(id, result.GetProperty("receipt").GetProperty("documentId").GetString()));
+            var distinctReceipts = results.Select(result => result.GetProperty("receipt").GetRawText()).Distinct().ToArray();
+            Assert.Single(distinctReceipts);
+            McpClientTool tool = Assert.Single(await server.Client.ListToolsAsync(), item => item.Name == "index_upload");
+            Assert.Contains("uploadId", tool.ProtocolTool.InputSchema.GetProperty("required").EnumerateArray().Select(value => value.GetString()));
+        }
+
+        await using ServerProcess restarted = await ServerProcess.StartAsync("index,workspace", extra: environment, capabilities: s_apps);
+        JsonElement replay = await Call(restarted, "upload", request);
+        Assert.Equal(id, replay.GetProperty("receipt").GetProperty("documentId").GetString());
+        Assert.False(replay.GetProperty("created").GetBoolean());
+        Assert.Equal(1L, await ScalarAsync(database, "SELECT count(*) FROM IndexDocuments"));
+        Assert.Equal(1L, await ScalarAsync(database, "SELECT count(*) FROM IndexUploadReceipts"));
+        (string, object?)[] changed = request.Select(item => item.Item1 == "contentBase64"
+            ? (item.Item1, (object?)Convert.ToBase64String(Encoding.UTF8.GetBytes("Changed"))) : item).ToArray();
+        await Error(restarted, "upload", "different request", changed);
     }
 
     private static (string Database, Dictionary<string, string?> Environment) Paths()
@@ -473,14 +537,14 @@ public sealed class IndexAppTests
     }
 
     private static (string, object?)[] UploadArguments(string folderId, string file, string encoded) =>
-        [("workspaceId", WorkspaceId), ("shortKey", "research"), ("folderId", folderId), ("fileName", file),
+        [("uploadId", Guid.NewGuid()), ("workspaceId", WorkspaceId), ("shortKey", "research"), ("folderId", folderId), ("fileName", file),
             ("contentBase64", encoded), ("title", null), ("description", null)];
 
     private static async Task<object?> ScalarAsync(string path, string sql)
     {
         await using var db = new SqliteConnection(new SqliteConnectionStringBuilder { DataSource = path, Pooling = false }.ToString());
         await db.OpenAsync();
-        using var command = db.CreateCommand();
+        using SqliteCommand command = db.CreateCommand();
         command.CommandText = sql;
         return await command.ExecuteScalarAsync();
     }
@@ -489,21 +553,21 @@ public sealed class IndexAppTests
     {
         await using var db = new SqliteConnection(new SqliteConnectionStringBuilder { DataSource = path, Pooling = false }.ToString());
         await db.OpenAsync();
-        await using var command = db.CreateCommand();
+        await using SqliteCommand command = db.CreateCommand();
         command.CommandText = sql;
         await command.ExecuteNonQueryAsync();
     }
 
     private static async Task<JsonElement> Call(ServerProcess server, string operation, params (string, object?)[] args)
     {
-        var result = await Invoke(server, operation, args);
+        CallToolResult result = await Invoke(server, operation, args);
         Assert.False(result.IsError == true, string.Join(" ", result.Content.OfType<TextContentBlock>().Select(item => item.Text)));
         return result.StructuredContent!.Value;
     }
 
     private static async Task Error(ServerProcess server, string operation, string message, params (string, object?)[] args)
     {
-        var result = await Invoke(server, operation, args);
+        CallToolResult result = await Invoke(server, operation, args);
         Assert.True(result.IsError);
         Assert.Contains(message, Assert.IsType<TextContentBlock>(Assert.Single(result.Content)).Text);
     }

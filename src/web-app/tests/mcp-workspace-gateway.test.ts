@@ -258,3 +258,29 @@ test("review overview continuations detail reads and explicit verdicts preserve 
     { name: "workspace_flag_decide", arguments: { workspaceId: "workspace", flagId: "flag", verdict: "Accepted" } },
   ])
 })
+
+test("context linking keeps host identities explicit and distinguishes thread overrides from project defaults", async () => {
+  const calls: unknown[] = []
+  const context = { authority: "client/account", threadId: "chat", projectId: "project" }
+  const selection = { workspaceId: "workspace", source: "project", context }
+  const controller = new AbortController()
+  const gateway = createMcpWorkspaceGateway({
+    callServerTool: async (request, options) => {
+      calls.push([request, options?.signal])
+      return { content: [], structuredContent: selection }
+    },
+    openLink: async () => ({}),
+  }, "workspace")
+  assert.deepEqual(await gateway.resolveWorkspaceContext(context, controller.signal), selection)
+  await gateway.linkWorkspaceContext("other", context, "thread", controller.signal)
+  await gateway.linkWorkspaceContext("other", context, "project", controller.signal)
+  await gateway.linkWorkspaceContext("other", context, "thread", controller.signal, true)
+  await gateway.unlinkWorkspaceContext(context, "thread", controller.signal)
+  assert.deepEqual(calls, [
+    [{ name: "workspace_context_resolve", arguments: { context } }, controller.signal],
+    [{ name: "workspace_context_link", arguments: { workspaceId: "other", context, scope: "thread" } }, controller.signal],
+    [{ name: "workspace_context_link", arguments: { workspaceId: "other", context, scope: "project" } }, controller.signal],
+    [{ name: "workspace_context_link", arguments: { workspaceId: "other", context, scope: "thread", confirmed: true } }, controller.signal],
+    [{ name: "workspace_context_unlink", arguments: { context, scope: "thread" } }, controller.signal],
+  ])
+})

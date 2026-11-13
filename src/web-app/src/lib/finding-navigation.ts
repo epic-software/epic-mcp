@@ -86,7 +86,8 @@ export function findingDetail(
 ): FindingDetailViewModel | null {
   const finding = model.findings.find((item) => item.id === id)
   if (!finding) return null
-  if (model.contentRevisions.some(content => content.repositoryId === finding.owner.repositoryId && [finding.currentContentRevisionId, finding.initialContentRevisionId].includes(content.id) && content.evidenceLoaded === false)) return null
+  if ([finding.currentContentRevisionId, finding.initialContentRevisionId].some(id =>
+    !model.contentRevisions.some(content => content.repositoryId === finding.owner.repositoryId && content.id === id && content.evidenceLoaded !== false))) return null
   return {
     finding,
     content: revision(
@@ -122,6 +123,7 @@ export function reviewRows(
         date: flag.raisedAt,
         raisedBy: flag.raisedBy,
         decision: flag.decision,
+        flagState: flag.state,
         originLabel: flag.state,
         remark: null,
       }))
@@ -256,4 +258,10 @@ export function formatReviewDate(value: string): string {
         year: "numeric",
         timeZone: "UTC",
       }).format(date)
+}
+
+
+export function canDecideFlag(row: ReviewRowViewModel | undefined, saving: boolean, detailError: string): boolean {
+  return Boolean(row?.kind === "Flag" && row.flagState === "Raised"
+    && row.content.evidenceLoaded === true && !saving && !detailError)
 }

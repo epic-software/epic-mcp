@@ -1,11 +1,10 @@
-import type { ReactNode } from "react"
 import { Settings2 } from "lucide-react"
 import { EpicWordmark } from "@epic/web-ui/components/epic-wordmark"
 import { ThemeSwitch } from "@epic/web-ui/components/theme-switch"
 import { cn } from "@/lib/utils"
 import type { ShellViewModel } from "@/viewmodels/app-shell"
 
-export function AppHeader({ viewModel, activePage, workspaceControl }: { viewModel: ShellViewModel; activePage: string; workspaceControl?: ReactNode }) {
+export function AppHeader({ viewModel, activePage }: { viewModel: ShellViewModel; activePage: string }) {
   return (
     <header className="fixed inset-x-0 top-0 z-30 grid h-(--app-header-height) grid-cols-[auto_minmax(0,1fr)] grid-rows-2 border-b border-top-navigation-accent bg-top-navigation text-top-navigation-foreground sm:grid-cols-[auto_minmax(0,1fr)_auto] sm:grid-rows-1">
       <div className="col-start-1 row-start-1 flex items-center px-4 sm:px-6 lg:w-64">
@@ -32,7 +31,6 @@ export function AppHeader({ viewModel, activePage, workspaceControl }: { viewMod
         </ul>
       </nav>
       <div className="col-start-2 row-start-1 flex min-w-0 items-center justify-end gap-1.5 px-2 sm:col-start-3 sm:gap-2 sm:px-4">
-        {workspaceControl}
         <a href="#settings" aria-label="Settings" aria-current={activePage === "settings" ? "page" : undefined}
           className="inline-flex size-8 shrink-0 items-center justify-center rounded-md outline-none hover:bg-top-navigation-accent focus-visible:ring-2 focus-visible:ring-current">
           <Settings2 className="size-4" aria-hidden="true" />

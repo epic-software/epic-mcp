@@ -11,3 +11,9 @@ using System.Runtime.CompilerServices;
 
 // The composition root registers Reviews services and tool handlers.
 [assembly: InternalsVisibleTo("Epic.Modules.Reviews")]
+
+// The transport-free composition root selects internal application implementations.
+[assembly: InternalsVisibleTo("Epic.Reviews.Composition")]
+
+// The owning acceptance suite verifies real policy and persistence without transport.
+[assembly: InternalsVisibleTo("Epic.Reviews.Tests")]

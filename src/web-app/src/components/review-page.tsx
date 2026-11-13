@@ -1,4 +1,4 @@
-import type { FlagVerdict } from "@/lib/review-contracts"
+import type { FlagVerdict, FlagDecisionReceipt } from "@/lib/review-contracts"
 import type { Dispatch, SetStateAction } from "react"
 import { ChevronLeft, ChevronRight } from "lucide-react"
 
@@ -40,6 +40,8 @@ export function ReviewPage({
   model,
   loading,
   loadError,
+  refreshFailedAfterDecision,
+  onRefresh,
   filters,
   setFilters,
   onDecideFlag,
@@ -54,17 +56,24 @@ export function ReviewPage({
   model: ReviewWorkspaceViewModel
   loading: boolean
   loadError: boolean
+  refreshFailedAfterDecision: boolean
+  onRefresh: () => Promise<unknown>
   filters: ReviewFilters
   setFilters: Dispatch<SetStateAction<ReviewFilters>>
-  onDecideFlag: (id: string, verdict: FlagVerdict) => Promise<void>
+  onDecideFlag: (id: string, verdict: FlagVerdict) => Promise<FlagDecisionReceipt>
   onReadDetail: (kind: "Finding" | "Flag", id: string, signal?: AbortSignal) => Promise<void>
   hasMore: boolean
-  onLoadMore: () => Promise<void>
+  onLoadMore: () => Promise<unknown>
   openLink: (url: string) => Promise<void>
 }) {
   return (
     <>
-      {loadError && <p role="alert" className="px-6 pt-4">Could not load persisted Findings.</p>}
+      {(loadError || refreshFailedAfterDecision) && <div className="space-y-2 px-6 pt-4">
+        <p role="alert">{refreshFailedAfterDecision
+          ? "The Flag decision was saved. Could not refresh reviews. Refresh the list to load the latest Findings."
+          : "Could not load persisted Findings."}</p>
+        <Button variant="outline" disabled={loading} onClick={() => void onRefresh()}>Refresh reviews</Button>
+      </div>}
       <div hidden={!route || Boolean(route.findingId)} className="min-w-0">
         <FindingsPage
           model={model}

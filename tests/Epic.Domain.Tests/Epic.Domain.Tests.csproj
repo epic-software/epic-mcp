@@ -1,5 +1,8 @@
 <Project Sdk="Microsoft.NET.Sdk">
   <PropertyGroup><IsTestProject>true</IsTestProject><IsPackable>false</IsPackable></PropertyGroup>
+  <!-- Existing cancellation cases retain their explicit timing during the runner cutover. -->
+  <PropertyGroup><NoWarn>$(NoWarn);xUnit1051</NoWarn></PropertyGroup>
+  <Import Project="../TestProject.props" />
   <ItemGroup>
     <ProjectReference Include="../../src/Epic.DomainDrivenDesign.Domain/Epic.DomainDrivenDesign.Domain.csproj" />
     <ProjectReference Include="../../src/Epic.Reviews.Domain/Epic.Reviews.Domain.csproj" />
@@ -7,8 +10,5 @@
     <ProjectReference Include="../../src/Epic.Workspace.Domain/Epic.Workspace.Domain.csproj" />
     <ProjectReference Include="../../src/Epic.Workspace.Contracts/Epic.Workspace.Contracts.csproj" />
     <ProjectReference Include="../../src/Epic.Index.Domain/Epic.Index.Domain.csproj" />
-    <PackageReference Include="Microsoft.NET.Test.Sdk" />
-    <PackageReference Include="xunit" />
-    <PackageReference Include="xunit.runner.visualstudio"><PrivateAssets>all</PrivateAssets></PackageReference>
   </ItemGroup>
 </Project>

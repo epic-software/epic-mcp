@@ -25,7 +25,9 @@ public sealed record DocumentId
     {
         ArgumentNullException.ThrowIfNull(value);
         if (value.Length != Length || !value.All(Alphabet.Contains))
+        {
             throw new ArgumentException("Use eight lowercase Crockford Base32 characters.", nameof(value));
+        }
 
         Value = value;
     }

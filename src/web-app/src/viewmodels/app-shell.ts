@@ -1,4 +1,5 @@
 import type { ReactNode } from "react"
+import type { AppBreadcrumb, WorkspaceBreadcrumbNavigation } from "@epic/web-ui/components/app-breadcrumbs"
 import type { WorkspaceIdentity } from "../lib/workspace-gateway.ts"
 
 export interface NavigationItem {
@@ -27,12 +28,12 @@ export interface ShellViewModel {
 export interface PageViewModel {
   id: string
   title: string
-  breadcrumbs: { title: string; href?: string; onSelect?: () => void; showOnMobile?: boolean }[]
+  breadcrumbs: AppBreadcrumb[]
 }
 
 export interface AppShellProps {
   displayControl?: ReactNode
-  workspaceControl?: ReactNode
+  workspaceNavigation?: WorkspaceBreadcrumbNavigation
   viewModel: ShellViewModel
   page: PageViewModel
   children?: ReactNode

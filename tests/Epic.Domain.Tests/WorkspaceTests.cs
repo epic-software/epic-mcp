@@ -1,6 +1,6 @@
-using WorkspaceAggregate = Epic.Workspace.Domain.Workspace;
 using Epic.Workspace.Domain;
 using Xunit;
+using WorkspaceAggregate = Epic.Workspace.Domain.Workspace;
 
 namespace Epic.Domain.Tests;
 
@@ -25,7 +25,7 @@ public sealed class WorkspaceTests
     public void DisplayName_UsesTheSameRuleForCreationAndRename(string name)
     {
         Assert.ThrowsAny<ArgumentException>(() => NewWorkspace("lab-1", name));
-        var workspace = NewWorkspace("lab-1", " Lab ");
+        WorkspaceAggregate workspace = NewWorkspace("lab-1", " Lab ");
         Assert.ThrowsAny<ArgumentException>(() => workspace.Rename(name));
 
         Assert.Equal("Lab", workspace.Name);
@@ -45,7 +45,7 @@ public sealed class WorkspaceTests
     [InlineData("..")]
     public void Creation_RejectsUnsafeCheckoutNames(string name)
     {
-        var workspace = NewWorkspace();
+        WorkspaceAggregate workspace = NewWorkspace();
         Assert.Throws<ArgumentException>(() => workspace.CreateRepository(name));
         Assert.Empty(workspace.Repositories);
     }
@@ -53,7 +53,7 @@ public sealed class WorkspaceTests
     [Fact]
     public void Assignment_RejectsCaseCollisionsAndForeignRepositories()
     {
-        var workspace = NewWorkspace();
+        WorkspaceAggregate workspace = NewWorkspace();
         workspace.CreateRepository("Billing");
         var candidate = new GitRepository(Guid.NewGuid(), _organizationId);
         var foreign = new GitRepository(Guid.NewGuid(), Guid.NewGuid());
@@ -69,14 +69,14 @@ public sealed class WorkspaceTests
     [Fact]
     public void Unassignment_AllowsARepositoryToChangeWorkspacesWithoutLosingRemotes()
     {
-        var source = NewWorkspace("source");
-        var destination = NewWorkspace("destination");
-        var repository = source.CreateRepository("Billing", shortName: "billing");
+        WorkspaceAggregate source = NewWorkspace("source");
+        WorkspaceAggregate destination = NewWorkspace("destination");
+        GitRepository repository = source.CreateRepository("Billing", shortName: "billing");
         Assert.Equal("billing", repository.ShortName);
         Assert.Equal(RepositoryOrigin.Local, repository.Origin);
         Assert.Empty(repository.Remotes);
-        var id = repository.Id;
-        var remote = repository.LinkRemote(new Uri("file:///repos/billing.git"));
+        Guid id = repository.Id;
+        RepositoryRemote remote = repository.LinkRemote(new Uri("file:///repos/billing.git"));
 
         Assert.Throws<InvalidOperationException>(() => destination.AssignRepository(repository, "Billing"));
         Assert.False(destination.UnassignRepository(repository));

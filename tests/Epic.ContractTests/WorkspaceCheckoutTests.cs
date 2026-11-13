@@ -1,6 +1,6 @@
-using Epic.Workspace.Catalog.Data.Sql;
 using Epic.Database.Migrations;
 using Epic.Workspace.Contracts;
+using Epic.Workspace.Data.Sql;
 using Xunit;
 
 namespace Epic.ContractTests;
@@ -16,7 +16,7 @@ public sealed class WorkspaceCheckoutTests
         var organization = Guid.NewGuid();
         var emptyId = Guid.NewGuid();
         var populatedId = Guid.NewGuid();
-        await using (var db = EpicDbContextFactory.Create(path))
+        await using (EpicDbContext db = EpicDbContextFactory.Create(path))
         {
             db.InsertWorkspace(emptyId.ToString("D"), organization.ToString("D"), "a-empty", "Empty");
             db.InsertWorkspace(populatedId.ToString("D"), organization.ToString("D"), "b-members", "Members");
@@ -34,7 +34,7 @@ public sealed class WorkspaceCheckoutTests
         Assert.Equal(emptyId, catalog.FindWorkspace(emptyId)!.Id);
         Assert.Null(catalog.FindWorkspace(Guid.NewGuid()));
         Assert.Empty(catalog.ListRepositories(emptyId));
-        var repositories = catalog.ListRepositories(populatedId, organization);
+        IReadOnlyList<RepositoryCheckout> repositories = catalog.ListRepositories(populatedId, organization);
         Assert.Equal(new[] { "Alpha", "Zulu" }, repositories.Select(row => row.RepositoryName));
         Assert.All(repositories, row => { Assert.Equal(populatedId, row.WorkspaceId); Assert.Equal("C:/checkouts/" + row.RepositoryName, row.CheckoutPath); });
         Assert.Empty(catalog.ListRepositories(populatedId, Guid.NewGuid()));

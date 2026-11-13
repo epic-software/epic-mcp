@@ -4,6 +4,12 @@
     <NoWarn>$(NoWarn);MCPEXP003</NoWarn>
   </PropertyGroup>
   <ItemGroup>
+    <ProjectReference Include="../Epic.Modules.Workspace/Epic.Modules.Workspace.csproj" />
+    <ProjectReference Include="../Epic.Modules.DomainDrivenDesign/Epic.Modules.DomainDrivenDesign.csproj" />
+    <ProjectReference Include="../Epic.Modules.Index/Epic.Modules.Index.csproj" />
+    <ProjectReference Include="../Epic.Modules.WorkspaceCatalog/Epic.Modules.WorkspaceCatalog.csproj" />
+    <ProjectReference Include="../Epic.Modules.Reviews/Epic.Modules.Reviews.csproj" />
+
     <ProjectReference Include="../Epic.Configuration/Epic.Configuration.csproj" />
     <ProjectReference Include="../Epic.Reviews.Contracts/Epic.Reviews.Contracts.csproj" />
     <ProjectReference Include="../Epic.Workspace.Contracts/Epic.Workspace.Contracts.csproj" />

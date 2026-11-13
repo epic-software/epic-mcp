@@ -1,3 +1,4 @@
+using Epic.Workspace.Contracts;
 using Epic.Reviews.Contracts.PullRequests;
 using Epic.Reviews.Contracts.Repositories;
 using Epic.Reviews.Contracts;
@@ -22,15 +23,15 @@ public sealed class ReviewsContractsTests
             Assert.True(type.Namespace == "Epic.Reviews.Contracts" || type.Namespace?.StartsWith("Epic.Reviews.Contracts.", StringComparison.Ordinal) == true);
             Assert.Null(typeof(IMcpModule).Assembly.GetType("Epic.Mcp." + type.Name));
         }
-        Assert.Equal("Epic.Reviews.Contracts", typeof(ProviderRepositoryDto).Assembly.GetName().Name);
-        Assert.Same(typeof(ProviderRepositoryDto).Assembly, typeof(PullRequestSnapshotDto).Assembly);
-        Assert.Same(typeof(ProviderRepositoryDto).Assembly, typeof(PullRequestEvidenceDto).Assembly);
+        Assert.Equal("Epic.Workspace.Contracts", typeof(ProviderRepositoryDto).Assembly.GetName().Name);
+        Assert.NotSame(typeof(ProviderRepositoryDto).Assembly, typeof(PullRequestSnapshotDto).Assembly);
+        Assert.NotSame(typeof(ProviderRepositoryDto).Assembly, typeof(PullRequestEvidenceDto).Assembly);
     }
 
     [Fact]
     public void PublishedReviewApi_HasNoDomainPersistenceApplicationOrTransportDependency()
     {
         var references = typeof(IReviewQueryService).Assembly.GetReferencedAssemblies();
-        Assert.All(references, reference => Assert.StartsWith("System.", reference.Name!, StringComparison.Ordinal));
+        Assert.All(references, reference => Assert.True(reference.Name == "Epic.Workspace.Contracts" || reference.Name!.StartsWith("System.", StringComparison.Ordinal)));
     }
 }

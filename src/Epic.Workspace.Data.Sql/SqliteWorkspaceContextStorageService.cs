@@ -1,0 +1,91 @@
+using Epic.Workspace;
+using Epic.Workspace.Domain;
+using Microsoft.Data.Sqlite;
+using Microsoft.EntityFrameworkCore;
+
+namespace Epic.Workspace.Data.Sql;
+
+/// <summary>
+/// Serializes explicit links with first-project-default admission in one owner transaction.
+/// </summary>
+/// <param name="databasePath">The deployed SQLite database path.</param>
+internal sealed class SqliteWorkspaceContextStorageService(string databasePath) : IWorkspaceContextStorageService
+{
+    /// <inheritdoc />
+    public WorkspaceContextBinding[] Read(Guid organizationId, WorkspaceContextReference[] references, CancellationToken cancellationToken)
+    {
+        cancellationToken.ThrowIfCancellationRequested();
+        if (references.Length == 0)
+        {
+            return [];
+        }
+        using var db = WorkspaceDbContext.Create(databasePath, SqliteOpenMode.ReadOnly);
+        var organization = organizationId.ToString("D");
+        var authorities = references.Select(reference => reference.Authority).Distinct(StringComparer.Ordinal).ToArray();
+        var ids = references.Select(reference => reference.ExternalId).Distinct(StringComparer.Ordinal).ToArray();
+        var rows = db.Set<WorkspaceContextBindingRow>().AsNoTracking()
+            .Where(row => row.OrganizationId == organization && authorities.Contains(row.Authority) && ids.Contains(row.ExternalId)).ToArray();
+        cancellationToken.ThrowIfCancellationRequested();
+        return rows.Select(row => new WorkspaceContextBinding(organizationId, Guid.Parse(row.WorkspaceId),
+                new(row.Authority, row.Scope, row.ExternalId)))
+            .Where(binding => references.Contains(binding.Reference)).ToArray();
+    }
+
+    /// <inheritdoc />
+    public void Link(WorkspaceContextBinding binding, WorkspaceContextBinding? projectDefault, CancellationToken cancellationToken)
+    {
+        cancellationToken.ThrowIfCancellationRequested();
+        if (projectDefault is not null && (binding.Reference.Scope != "thread" || projectDefault.Reference.Scope != "project"
+            || projectDefault.OrganizationId != binding.OrganizationId || projectDefault.WorkspaceId != binding.WorkspaceId
+            || projectDefault.Reference.Authority != binding.Reference.Authority))
+        {
+            throw new ArgumentException("A chat link can initialize only its own project default.", nameof(projectDefault));
+        }
+        using var db = WorkspaceDbContext.Create(databasePath);
+        using var transaction = db.Database.BeginTransaction();
+        Stage(binding, onlyIfMissing: false);
+        if (projectDefault is not null)
+        {
+            Stage(projectDefault, onlyIfMissing: true);
+        }
+        cancellationToken.ThrowIfCancellationRequested();
+        db.SaveChanges();
+        cancellationToken.ThrowIfCancellationRequested();
+        transaction.Commit();
+
+        void Stage(WorkspaceContextBinding candidate, bool onlyIfMissing)
+        {
+            var organization = candidate.OrganizationId.ToString("D");
+            var reference = candidate.Reference;
+            var retained = db.Set<WorkspaceContextBindingRow>().SingleOrDefault(row => row.OrganizationId == organization
+                && row.Authority == reference.Authority && row.Scope == reference.Scope && row.ExternalId == reference.ExternalId);
+            var workspace = candidate.WorkspaceId.ToString("D");
+            if (retained is null)
+            {
+                db.Add(new WorkspaceContextBindingRow(organization, reference.Authority, reference.Scope, reference.ExternalId, workspace));
+            }
+            else if (!onlyIfMissing)
+            {
+                db.Entry(retained).Property(row => row.WorkspaceId).CurrentValue = workspace;
+            }
+        }
+    }
+
+    /// <inheritdoc />
+    public void Unlink(Guid organizationId, WorkspaceContextReference reference, CancellationToken cancellationToken)
+    {
+        cancellationToken.ThrowIfCancellationRequested();
+        using var db = WorkspaceDbContext.Create(databasePath);
+        using var transaction = db.Database.BeginTransaction();
+        var organization = organizationId.ToString("D");
+        var row = db.Set<WorkspaceContextBindingRow>().SingleOrDefault(row => row.OrganizationId == organization
+            && row.Authority == reference.Authority && row.Scope == reference.Scope && row.ExternalId == reference.ExternalId);
+        if (row is not null)
+        {
+            db.Remove(row);
+            db.SaveChanges();
+        }
+        cancellationToken.ThrowIfCancellationRequested();
+        transaction.Commit();
+    }
+}

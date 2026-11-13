@@ -1,8 +1,8 @@
-using DomainFinding = Epic.Reviews.Domain.Finding;
 using Epic.Reviews.Domain;
 using Epic.Reviews.Domain.Base;
 using Epic.Reviews.Domain.Flag;
 using Microsoft.EntityFrameworkCore.Diagnostics;
+using DomainFinding = Epic.Reviews.Domain.Finding;
 
 namespace Epic.Reviews.Data.Sql;
 
@@ -21,8 +21,14 @@ internal sealed class ReviewMaterialization : IMaterializationInterceptor
                 var restored = new ConcernContentRevision(revision.Reference, revision.SchemaVersion, revision.Content,
                     data.GetPropertyValue<byte[]>("reportBytes"), revision.BlockMetadata);
                 if (restored.Digest != revision.Digest || revision.Reference.RevisionId.Value != data.GetPropertyValue<string>("RevisionId")
-                    || revision.Reference.Scope.RepositoryKey.Value != data.GetPropertyValue<string>("RepositoryKey"))
-                    throw new InvalidDataException("Stored revision digest differs from retained evidence.");
+                    || revision.Reference.Scope.RepositoryKey.Value != data.GetPropertyValue<string>("RepositoryKey")
+                    || restored.Content.Title != data.GetPropertyValue<string>("Title")
+                    || restored.Content.ShortDescription != data.GetPropertyValue<string>("ShortDescription")
+                    || restored.Content.Severity.Value != data.GetPropertyValue<string>("Severity"))
+                {
+                    throw new InvalidDataException("Stored revision differs from retained evidence.");
+                }
+
                 return restored;
             }
             catch (ArgumentException error)
@@ -31,14 +37,22 @@ internal sealed class ReviewMaterialization : IMaterializationInterceptor
             }
         }
         if (entity is DomainFinding) { Offset(data, entity, "CreatedAt", "CreatedOffsetMinutes"); Offset(data, entity, "UpdatedAt", "UpdatedOffsetMinutes"); }
-        if (entity is Flag) Offset(data, entity, "RaisedAt", "RaisedOffsetMinutes");
-        if (entity is FlagDecision) Offset(data, entity, "DecidedAt", "DecidedOffsetMinutes");
+        if (entity is Flag)
+        {
+            Offset(data, entity, "RaisedAt", "RaisedOffsetMinutes");
+        }
+
+        if (entity is FlagDecision)
+        {
+            Offset(data, entity, "DecidedAt", "DecidedOffsetMinutes");
+        }
+
         return entity;
     }
 
     private static void Offset(MaterializationInterceptionData data, object entity, string property, string offset)
     {
-        var value = data.GetPropertyValue<DateTimeOffset>(property).ToOffset(TimeSpan.FromMinutes(data.GetPropertyValue<short>(offset)));
+        DateTimeOffset value = data.GetPropertyValue<DateTimeOffset>(property).ToOffset(TimeSpan.FromMinutes(data.GetPropertyValue<short>(offset)));
         data.EntityType.FindProperty(property)!.FieldInfo!.SetValue(entity, value);
     }
 }

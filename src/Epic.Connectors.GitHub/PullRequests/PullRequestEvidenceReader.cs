@@ -46,11 +46,11 @@ internal sealed class PullRequestEvidenceReader
 
         string path = $"{address.ApiPath}/pulls/{pullRequest.Number.ToString(CultureInfo.InvariantCulture)}";
         Task<IReadOnlyList<CommitDto>> commitsTask = _commitReader.ReadAsync(address, pullRequest, cancellationToken);
-        Task<IReadOnlyList<FileDto>> filesTask = _connection.ListAsync<FileDto>($"{path}/files", cancellationToken);
-        Task<IReadOnlyList<ReviewDto>> reviewsTask = _connection.ListAsync<ReviewDto>($"{path}/reviews", cancellationToken);
-        Task<IReadOnlyList<BranchRuleDto>> rulesTask = _connection.ListAsync<BranchRuleDto>(
+        Task<IReadOnlyList<FileDto>> filesTask = _connection.ListAsync<FileDto>($"{path}/files", cancellationToken, pullRequest.Base.Repo!.Id);
+        Task<IReadOnlyList<ReviewDto>> reviewsTask = _connection.ListAsync<ReviewDto>($"{path}/reviews", cancellationToken, pullRequest.Base.Repo!.Id);
+        Task<IReadOnlyList<BranchRuleDto>?> rulesTask = ReadRulesAsync(
             $"{address.ApiPath}/rules/branches/{Uri.EscapeDataString(pullRequest.Base.Ref)}",
-            cancellationToken);
+            pullRequest.Base.Repo!.Id, cancellationToken);
         Task<PullRequestReviewObservation> observationTask = _reviewReader.ReadAsync(address, pullRequest, cancellationToken);
 
         await Task.WhenAll(commitsTask, filesTask, reviewsTask, rulesTask, observationTask).ConfigureAwait(false);
@@ -58,12 +58,16 @@ internal sealed class PullRequestEvidenceReader
         IReadOnlyList<CommitDto> commits = await commitsTask.ConfigureAwait(false);
         IReadOnlyList<FileDto> files = await filesTask.ConfigureAwait(false);
         IReadOnlyList<ReviewDto> reviews = await reviewsTask.ConfigureAwait(false);
-        IReadOnlyList<BranchRuleDto> rules = await rulesTask.ConfigureAwait(false);
+        IReadOnlyList<BranchRuleDto>? rules = await rulesTask.ConfigureAwait(false);
         PullRequestReviewObservation observation = await observationTask.ConfigureAwait(false);
 
         ValidateFiles(files, pullRequest.ChangedFiles.Value);
 
-        (PullRequestPolicyDto[] policies, int? requiredApprovals) = PullRequestPolicyMapping.Map(observation, rules);
+        (PullRequestPolicyDto[] policies, int? requiredApprovals) = PullRequestPolicyMapping.Map(observation, rules ?? []);
+        if (rules is null)
+        {
+            policies = [..policies, new("Repository rules", "Unavailable on this GitHub plan", false)];
+        }
         int submittedReviewBodies = reviews.Count(review =>
             !string.IsNullOrWhiteSpace(review.Body) && review.State != "PENDING");
 
@@ -82,6 +86,18 @@ internal sealed class PullRequestEvidenceReader
             observation.ResolvedThreads,
             observation.CommentCount + submittedReviewBodies,
             requiredApprovals);
+    }
+
+    private async Task<IReadOnlyList<BranchRuleDto>?> ReadRulesAsync(string path, long repositoryId, CancellationToken token)
+    {
+        try
+        {
+            return await _connection.ListAsync<BranchRuleDto>(path, token, repositoryId).ConfigureAwait(false);
+        }
+        catch (GitHubRulesUnavailableException)
+        {
+            return null;
+        }
     }
 
     private static void ValidateFiles(IReadOnlyList<FileDto> files, int expectedCount)

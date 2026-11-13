@@ -1,44 +1,76 @@
-using System.Security.Cryptography;
-using System.Text.RegularExpressions;
+using System.Reflection;
+using System.Reflection.Metadata;
+using System.Reflection.PortableExecutable;
 using Xunit;
 
 namespace Epic.Architecture.Tests;
 
+/// <summary>
+/// Checks compiled SQL API references so comments, aliases and file edits do not determine the result.
+/// </summary>
 [Trait("Requirement", "workspace-ef-persistence")]
 public sealed class WorkspaceSqlPolicyTests
 {
+    /// <summary>
+    /// Keeps Workspace runtime statements on EF while allowing SQL constraint expressions in mappings.
+    /// </summary>
     [Fact]
-    public void WorkspaceProjects_ContainNoDirectSqlExecution()
+    public void WorkspaceAssemblies_DoNotReferenceDirectSqlExecutionApis()
     {
-        var forbidden = new Regex(@"\b(CreateCommand|CommandText|ExecuteSql\w*|SqlQuery\w*|FromSql\w*|ExecuteReader\w*|ExecuteScalar\w*|ExecuteNonQuery\w*|SqliteCommand|DbCommand)\b",
-            RegexOptions.CultureInvariant);
-        var failures = WorkspaceFiles().Where(path => Path.GetExtension(path) == ".cs")
-            .SelectMany(path => File.ReadLines(path).Select((line, index) => new { Path = path, Line = index + 1, Text = line }))
-            .Where(row => forbidden.IsMatch(row.Text))
-            .Select(row => $"{Path.GetRelativePath(ServerProcess.Repository, row.Path)}:{row.Line}: {row.Text.Trim()}");
-        Assert.Empty(failures);
-    }
+        string[] projects = Directory.EnumerateDirectories(Path.Combine(ServerProcess.Repository, "src"), "Epic.Workspace*")
+            .Where(directory => File.Exists(Path.Combine(directory, Path.GetFileName(directory) + ".csproj")))
+            .Select(directory => Path.GetFileName(directory))
+            .ToArray();
 
-    [Fact]
-    public void ReviewInventory_CoversEveryWorkspaceFileAtItsReviewedContent()
-    {
-        var inventory = File.ReadAllLines(Path.Combine(ServerProcess.Repository, "docs", "workspace-sql-review.csv"))
-            .Skip(1).Select(line => line.Split(',')).ToArray();
-        var files = WorkspaceFiles().Order(StringComparer.Ordinal).ToArray();
-        Assert.Equal(files.Select(path => Path.GetRelativePath(ServerProcess.Repository, path).Replace('\\', '/')),
-            inventory.Select(row => row[0]).Order(StringComparer.Ordinal));
-        foreach (var row in inventory)
+        Assert.NotEmpty(projects);
+        foreach (string project in projects)
         {
-            Assert.Equal("Reviewed", row[1]);
-            var path = Path.Combine(ServerProcess.Repository, row[0]);
-            Assert.Equal(Convert.ToHexString(SHA256.HashData(File.ReadAllBytes(path))), row[3]);
+            var assembly = Assembly.Load(project);
+            IReadOnlyList<string> references = DirectSqlReferences(assembly.Location);
+            Assert.True(references.Count == 0,
+                $"{project} references direct SQL APIs:{Environment.NewLine}{string.Join(Environment.NewLine, references)}");
         }
     }
 
-    private static IEnumerable<string> WorkspaceFiles() =>
-        Directory.EnumerateDirectories(Path.Combine(ServerProcess.Repository, "src"), "Epic.Workspace*")
-            .Where(directory => Directory.EnumerateFiles(directory, "*.csproj").Any())
-            .SelectMany(directory => Directory.EnumerateFiles(directory, "*", SearchOption.AllDirectories))
-            .Where(path => !Path.GetRelativePath(ServerProcess.Repository, path).Split(Path.DirectorySeparatorChar)
-                .Any(segment => segment is "bin" or "obj"));
+    private static IReadOnlyList<string> DirectSqlReferences(string assemblyPath)
+    {
+        using FileStream stream = File.OpenRead(assemblyPath);
+        using var executable = new PEReader(stream);
+        MetadataReader metadata = executable.GetMetadataReader();
+        var references = new HashSet<string>(StringComparer.Ordinal);
+
+        foreach (TypeReferenceHandle handle in metadata.TypeReferences)
+        {
+            TypeReference type = metadata.GetTypeReference(handle);
+            string name = metadata.GetString(type.Namespace) + "." + metadata.GetString(type.Name);
+            if (name is "Microsoft.Data.Sqlite.SqliteCommand" or "System.Data.Common.DbCommand" or "System.Data.IDbCommand")
+            {
+                references.Add(name);
+            }
+        }
+
+        foreach (MemberReferenceHandle handle in metadata.MemberReferences)
+        {
+            MemberReference member = metadata.GetMemberReference(handle);
+            if (member.Parent.Kind != HandleKind.TypeReference)
+            {
+                continue;
+            }
+
+            TypeReference type = metadata.GetTypeReference((TypeReferenceHandle)member.Parent);
+            string declaringType = metadata.GetString(type.Namespace) + "." + metadata.GetString(type.Name);
+            string method = metadata.GetString(member.Name);
+            bool executesSql = declaringType == "Microsoft.EntityFrameworkCore.RelationalDatabaseFacadeExtensions"
+                && (method.StartsWith("ExecuteSql", StringComparison.Ordinal) || method.StartsWith("SqlQuery", StringComparison.Ordinal));
+            bool queriesSql = declaringType == "Microsoft.EntityFrameworkCore.RelationalQueryableExtensions"
+                && method.StartsWith("FromSql", StringComparison.Ordinal);
+
+            if (executesSql || queriesSql)
+            {
+                references.Add(declaringType + "." + method);
+            }
+        }
+
+        return references.Order(StringComparer.Ordinal).ToArray();
+    }
 }

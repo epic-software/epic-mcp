@@ -4,6 +4,7 @@ import { Alert, AlertDescription } from "@epic/web-ui/components/alert"
 import { Button } from "@epic/web-ui/components/button"
 import { Input } from "@epic/web-ui/components/input"
 
+import { saveDossier } from "./dossier-save"
 import { DossierEditor } from "./dossier-editor"
 import { DossierReader } from "./dossier-reader"
 import { IndexLayout, type WorkspaceNavigation } from "./index-layout"
@@ -87,25 +88,44 @@ export function DossierPanel({ sidebar, workspace, workspaceNavigation, activeIn
     }
   }
 
-  async function save(index: KnowledgeIndex, next: DossierDraft) {
-    const { workspaceId, shortKey } = index
+  async function save(index: KnowledgeIndex, next: DossierDraft): Promise<DossierEntry> {
     setBusy(true)
+    setError("")
     try {
-      const saved = await call<DossierEntry>("dossierSave", { workspaceId, shortKey, draft: next })
-      const view = await call<DossierRead>("dossier", { ...scope(index, saved.id), revisionId: saved.revisionId })
-      remember(index, view)
-      setDraft(undefined)
+      return await saveDossier(gateway, { workspaceId: index.workspaceId, shortKey: index.shortKey }, next)
     } finally {
       setBusy(false)
     }
   }
 
-  function remember(index: KnowledgeIndex, view: DossierRead) {
-    const saved = view.dossier
+  function saved(index: KnowledgeIndex, receipt: DossierEntry) {
+    rememberEntry(index, receipt)
+    setDraft(undefined)
+    setOpened(undefined)
+    void readSaved(index, receipt)
+  }
+
+  async function readSaved(index: KnowledgeIndex, receipt: DossierEntry) {
+    setBusy(true)
+    try {
+      const view = await call<DossierRead>("dossier", { ...scope(index, receipt.id), revisionId: receipt.revisionId })
+      remember(index, view)
+    } catch (failure) {
+      setError("Dossier saved. " + message(failure))
+    } finally {
+      setBusy(false)
+    }
+  }
+
+  function rememberEntry(index: KnowledgeIndex, saved: DossierEntry) {
     setGroups((current) => current?.map((group) => indexKey(group.index) === indexKey(index) && "dossiers" in group
       ? { index, dossiers: [...group.dossiers.filter((entry) => entry.id !== saved.id), saved]
         .sort((left, right) => left.title.localeCompare(right.title)) }
       : group))
+  }
+
+  function remember(index: KnowledgeIndex, view: DossierRead) {
+    rememberEntry(index, view.dossier)
     setOpened({ index, view })
   }
 
@@ -124,7 +144,7 @@ export function DossierPanel({ sidebar, workspace, workspaceNavigation, activeIn
       { title: draft.value.title || "Create dossier" }]}>
     <section className="mx-auto max-w-4xl px-5 py-6">
       <DossierEditor initial={draft.value} focusPageId={draft.focusPageId} documents={indexDocuments(catalog, draft.index).documents}
-        onSave={(next) => save(draft.index, next)} onCancel={() => setDraft(undefined)} />
+        onSave={(next) => save(draft.index, next)} onSaved={(receipt) => saved(draft.index, receipt)} onCancel={() => setDraft(undefined)} />
     </section>
   </IndexLayout>
 

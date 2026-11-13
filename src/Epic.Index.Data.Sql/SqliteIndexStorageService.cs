@@ -1,9 +1,9 @@
+using System.Security.Cryptography;
+using System.Text.Json;
 using Epic.Index;
-using Epic.Workspace.Catalog.Data.Sql;
+using Epic.Index.Domain;
 using Epic.Infra.Sqlite;
 using Epic.Workspace.Contracts;
-using System.Security.Cryptography;
-using Epic.Index.Domain;
 using Microsoft.Data.Sqlite;
 using Microsoft.EntityFrameworkCore;
 
@@ -18,36 +18,35 @@ namespace Epic.Index.Data.Sql;
 /// and I/O failures are translated to <see cref="IndexStorageException"/>. There is no adapter-level
 /// retry for busy databases. Callers must not mutate request buffers during an operation.
 /// </remarks>
-internal sealed partial class SqliteIndexStorageService(string databasePath) : IIndexStorageService
+internal sealed partial class SqliteIndexStorageService(string databasePath, IWorkspaceCatalogQueryService catalog) : IIndexCatalogStore, IIndexDocumentStore, IIndexSummaryStore, IDossierStore
 {
-    private readonly string connectionString = EpicDatabase.ConnectionString(databasePath, SqliteOpenMode.ReadWrite);
+    private readonly string _connectionString = EpicDatabase.ConnectionString(databasePath, SqliteOpenMode.ReadWrite);
 
     /// <inheritdoc/>
     public IndexCatalog Catalog() => Execute(db =>
     {
-        using var snapshot = db.BeginTransaction(deferred: true);
-        IWorkspaceCatalogQueryService catalog = new SqliteWorkspaceCatalogQueryService(db, snapshot);
-        var workspaces = catalog.ListWorkspaces().Select(row => new IndexWorkspace(row.Id, row.Code, row.Name)).ToArray();
-        var indexes = Read(db, """
+        using SqliteTransaction snapshot = db.BeginTransaction(deferred: true);
+        List<IndexEntry> indexes = Read(db, """
             SELECT WorkspaceId, IndexKey, Title, Description FROM Indexes ORDER BY Title, IndexKey
             """, row => new IndexEntry(row.GetGuid(0), row.GetString(1), row.GetString(2), row.GetString(3)), snapshot);
-        var folders = Read(db, """
+        List<IndexFolder> folders = Read(db, """
             SELECT FolderId, WorkspaceId, IndexKey, Name FROM IndexFolders ORDER BY Name, FolderId
             """, row => new IndexFolder(row.GetGuid(0), row.GetGuid(1), row.GetString(2), row.GetString(3)), snapshot);
-        var documents = Read(db, """
+        List<IndexDocument> documents = Read(db, """
             SELECT DocumentId, FolderId, Title, Description, Size, OriginalFileName FROM IndexDocuments
             ORDER BY Title, DocumentId
             """, row => new IndexDocument(row.GetString(0), row.GetGuid(1), row.GetString(2), row.GetString(3),
                 row.GetInt64(4), row.GetString(5)), snapshot);
         snapshot.Commit();
+        IndexWorkspace[] workspaces = catalog.ListWorkspaces().Select(row => new IndexWorkspace(row.Id, row.Code, row.Name)).ToArray();
         return new IndexCatalog(workspaces, indexes, folders, documents);
     });
 
     /// <inheritdoc/>
     public void CreateIndex(KnowledgeIndex index, CancellationToken cancellationToken) => Execute(db =>
     {
-        using var transaction = db.BeginTransaction(deferred: false);
-        var workspace = GetWorkspaceId(db, index.WorkspaceId, transaction);
+        using SqliteTransaction transaction = db.BeginTransaction(deferred: false);
+        var workspace = GetWorkspaceId(index.WorkspaceId);
         using var context = IndexDbContext.Borrow(db, transaction);
         context.Add(new IndexRow(workspace, index.ShortKey, index.Title, index.Description));
         cancellationToken.ThrowIfCancellationRequested();
@@ -57,43 +56,30 @@ internal sealed partial class SqliteIndexStorageService(string databasePath) : I
     });
 
     /// <inheritdoc/>
-    public void CreateFolder(Guid workspaceId, string shortKey, Folder folder) => Execute(db =>
+    public Folder CreateFolder(Guid workspaceId, string shortKey, string name) => Execute(db =>
     {
-        using var transaction = db.BeginTransaction(deferred: false);
-        var workspace = GetWorkspaceId(db, workspaceId, transaction);
+        using SqliteTransaction transaction = db.BeginTransaction(deferred: false);
+        var workspace = GetWorkspaceId(workspaceId);
+        KnowledgeIndex index = ReadIndex(db, transaction, workspace, shortKey);
+        Folder folder = index.CreateFolder(name);
         using var context = IndexDbContext.Borrow(db, transaction);
-        if (!context.Set<IndexRow>().Any(row => row.WorkspaceId == workspace && row.IndexKey == shortKey))
-            throw new ArgumentException("Choose an index in this workspace.");
         context.Add(new IndexFolderRow(folder.Id.ToString("D"), workspace, shortKey, folder.Name, folder.Name.ToUpperInvariant()));
-        var changed = context.SaveChanges();
+        context.SaveChanges();
         transaction.Commit();
-        return changed;
-    });
-
-    /// <inheritdoc/>
-    public bool TryUpload(Guid workspaceId, string shortKey, Guid folderId, MarkdownDocument document, byte[] bytes,
-        CancellationToken cancellationToken) => Execute(db =>
-    {
-        var digest = Convert.ToHexString(SHA256.HashData(bytes));
-        using var transaction = db.BeginTransaction(deferred: false);
-        var workspace = GetWorkspaceId(db, workspaceId, transaction);
-        if (!InsertUpload(db, transaction, workspace, shortKey, folderId, document, bytes, digest, cancellationToken))
-            return false;
-        cancellationToken.ThrowIfCancellationRequested();
-        transaction.Commit();
-        return true;
+        return folder;
     });
 
     private static bool InsertUpload(SqliteConnection db, SqliteTransaction transaction, string workspace, string shortKey,
         Guid folderId, MarkdownDocument document, byte[] bytes, string digest, CancellationToken cancellationToken)
     {
-        using var lookup = Command(db, """
-            SELECT 1 FROM IndexFolders WHERE FolderId = $folder AND WorkspaceId = $workspace AND IndexKey = $key
-            """, ("$folder", folderId.ToString("D")), ("$workspace", workspace), ("$key", shortKey));
-        lookup.Transaction = transaction;
-        if (lookup.ExecuteScalar() is null) throw new ArgumentException("Choose a folder in this index.");
+        KnowledgeIndex index = ReadIndex(db, transaction, workspace, shortKey);
+        if (index.TryRegisterDocument(folderId, document.Id, document.OriginalFileName,
+                document.Size, document.Title, document.Description) is null)
+        {
+            return false;
+        }
 
-        using var reserve = Command(db, """
+        using SqliteCommand reserve = Command(db, """
             INSERT INTO IndexDocuments (WorkspaceId, IndexKey, FolderId, DocumentId, OriginalFileName, FileNameKey,
                 Title, Description, Size, Digest)
             VALUES ($workspace, $key, $folder, $id, $file, $nameKey, $title, $description, $size, $digest)
@@ -103,9 +89,12 @@ internal sealed partial class SqliteIndexStorageService(string databasePath) : I
             ("$title", document.Title), ("$description", document.Description), ("$size", document.Size), ("$digest", digest));
         reserve.Transaction = transaction;
         cancellationToken.ThrowIfCancellationRequested();
-        if (reserve.ExecuteNonQuery() == 0) return false;
+        if (reserve.ExecuteNonQuery() == 0)
+        {
+            return false;
+        }
 
-        using var save = Command(db, """
+        using SqliteCommand save = Command(db, """
             INSERT INTO IndexDocumentPayloads (WorkspaceId, IndexKey, DocumentId, MarkdownBytes)
             VALUES ($workspace, $key, $id, $bytes)
             """, ("$workspace", workspace), ("$key", shortKey), ("$id", document.Id.Value), ("$bytes", bytes));
@@ -118,8 +107,8 @@ internal sealed partial class SqliteIndexStorageService(string databasePath) : I
     public byte[] ReadDocument(Guid workspaceId, string shortKey, DocumentId id) =>
         Execute(db =>
         {
-            using var snapshot = db.BeginTransaction(deferred: true);
-            var bytes = ReadDocument(db, GetWorkspaceId(db, workspaceId, snapshot), shortKey, id.Value, snapshot);
+            using SqliteTransaction snapshot = db.BeginTransaction(deferred: true);
+            var bytes = ReadDocument(db, GetWorkspaceId(workspaceId), shortKey, id.Value, snapshot);
             snapshot.Commit();
             return bytes;
         });
@@ -127,8 +116,8 @@ internal sealed partial class SqliteIndexStorageService(string databasePath) : I
     /// <inheritdoc/>
     public byte[] ReadSummarySource(Guid requestId) => Execute(db =>
     {
-        using var snapshot = db.BeginTransaction(deferred: true);
-        var request = GetSummaryRequest(db, requestId, snapshot);
+        using SqliteTransaction snapshot = db.BeginTransaction(deferred: true);
+        SummaryRequest request = GetSummaryRequest(db, requestId, snapshot);
         var bytes = ReadDocument(db, request.WorkspaceId, request.IndexKey, request.DocumentId, snapshot);
         snapshot.Commit();
         return bytes;
@@ -137,16 +126,22 @@ internal sealed partial class SqliteIndexStorageService(string databasePath) : I
     private static byte[] ReadDocument(SqliteConnection db, string workspace, string index, string document,
         SqliteTransaction? transaction = null)
     {
-        var stored = Read(db, """
+        List<(byte[] Bytes, long Size, string Digest)> stored = Read(db, """
             SELECT p.MarkdownBytes, d.Size, d.Digest FROM IndexDocuments d
             JOIN IndexDocumentPayloads p USING (WorkspaceId, IndexKey, DocumentId)
             WHERE d.WorkspaceId = $workspace AND d.IndexKey = $key AND d.DocumentId = $id
             """, row => (Bytes: row.GetFieldValue<byte[]>(0), Size: row.GetInt64(1), Digest: row.GetString(2)),
             transaction, ("$workspace", workspace), ("$key", index), ("$id", document));
-        if (stored.Count == 0) throw new ArgumentException("The document is unavailable in this index.");
-        var (bytes, size, digest) = stored[0];
+        if (stored.Count == 0)
+        {
+            throw new ArgumentException("The document is unavailable in this index.");
+        }
+
+        (byte[]? bytes, long size, string? digest) = stored[0];
         if (bytes.Length != size || bytes.Length > MarkdownDocument.MaximumSize || Convert.ToHexString(SHA256.HashData(bytes)) != digest)
+        {
             throw new IndexStorageException("The stored Markdown no longer matches its upload.");
+        }
 
         return bytes;
     }
@@ -154,9 +149,9 @@ internal sealed partial class SqliteIndexStorageService(string databasePath) : I
     /// <inheritdoc/>
     public void ReserveSummary(Guid workspaceId, string shortKey, DocumentId id, IndexSummaryReservation reservation) => Execute(db =>
     {
-        using var transaction = db.BeginTransaction(deferred: false);
-        var workspace = GetWorkspaceId(db, workspaceId, transaction);
-        using var reserve = Command(db, """
+        using SqliteTransaction transaction = db.BeginTransaction(deferred: false);
+        var workspace = GetWorkspaceId(workspaceId);
+        using SqliteCommand reserve = Command(db, """
             INSERT INTO IndexSummaryRequests (WorkspaceId, IndexKey, DocumentId, RequestId, SuggestTitle)
             VALUES ($workspace, $key, $document, $request, $suggestTitle)
             ON CONFLICT (WorkspaceId, IndexKey, DocumentId) DO UPDATE SET
@@ -172,16 +167,19 @@ internal sealed partial class SqliteIndexStorageService(string databasePath) : I
     /// <inheritdoc/>
     public IndexSummaryStatus SummaryStatus(Guid requestId) => Execute(db =>
     {
-        var request = GetSummaryRequest(db, requestId);
+        SummaryRequest request = GetSummaryRequest(db, requestId);
         return new IndexSummaryStatus(request.Completed, request.Title, request.Description);
     });
 
     /// <inheritdoc/>
     public IndexDocumentSummary CompleteSummary(Guid requestId, IndexSummaryUpdate summary) => Execute(db =>
     {
-        using var transaction = db.BeginTransaction();
-        var request = GetSummaryRequest(db, requestId, transaction);
-        if (request.Completed) return new IndexDocumentSummary(request.Title, request.Description);
+        using SqliteTransaction transaction = db.BeginTransaction();
+        SummaryRequest request = GetSummaryRequest(db, requestId, transaction);
+        if (request.Completed)
+        {
+            return new IndexDocumentSummary(request.Title, request.Description);
+        }
 
         var title = summary.TitleFor(request.SuggestTitle, request.Title);
         using var context = IndexDbContext.Borrow(db, transaction);
@@ -215,7 +213,7 @@ internal sealed partial class SqliteIndexStorageService(string databasePath) : I
         const int uniqueConstraint = 2067;
         try
         {
-            using var db = new SqliteConnection(connectionString);
+            using var db = new SqliteConnection(_connectionString);
             db.Open();
             return operation(db);
         }
@@ -223,7 +221,7 @@ internal sealed partial class SqliteIndexStorageService(string databasePath) : I
         {
             throw new IndexStorageException("That index, folder, or filename already exists.", error);
         }
-        catch (Exception error) when (error is SqliteException or IOException)
+        catch (Exception error) when (error is SqliteException or IOException or JsonException)
         {
             throw new IndexStorageException("Epic could not access or update the Index database.", error);
         }
@@ -235,9 +233,8 @@ internal sealed partial class SqliteIndexStorageService(string databasePath) : I
         }
     }
 
-    private static string GetWorkspaceId(SqliteConnection db, Guid id, SqliteTransaction? transaction = null)
+    private string GetWorkspaceId(Guid id)
     {
-        IWorkspaceCatalogQueryService catalog = new SqliteWorkspaceCatalogQueryService(db, transaction);
         return catalog.FindWorkspace(id)?.Id.ToString("D")
             ?? throw new ArgumentException("Choose a registered Epic workspace.");
     }
@@ -245,19 +242,27 @@ internal sealed partial class SqliteIndexStorageService(string databasePath) : I
     private static List<T> Read<T>(SqliteConnection db, string sql, Func<SqliteDataReader, T> read,
         SqliteTransaction? transaction = null, params (string Name, object Value)[] parameters)
     {
-        using var command = Command(db, sql, parameters);
+        using SqliteCommand command = Command(db, sql, parameters);
         command.Transaction = transaction;
-        using var reader = command.ExecuteReader();
+        using SqliteDataReader reader = command.ExecuteReader();
         var result = new List<T>();
-        while (reader.Read()) result.Add(read(reader));
+        while (reader.Read())
+        {
+            result.Add(read(reader));
+        }
+
         return result;
     }
 
     private static SqliteCommand Command(SqliteConnection db, string sql, params (string Name, object Value)[] parameters)
     {
-        var command = db.CreateCommand();
+        SqliteCommand command = db.CreateCommand();
         command.CommandText = sql;
-        foreach (var (name, value) in parameters) command.Parameters.AddWithValue(name, value);
+        foreach ((string? name, object? value) in parameters)
+        {
+            command.Parameters.AddWithValue(name, value);
+        }
+
         return command;
     }
 }

@@ -1,9 +1,10 @@
-using Epic.Workspace.Catalog.Data.Sql;
+using System.Data;
+using System.Reflection;
 using Epic.Database.Migrations;
 using Epic.Infra.Sqlite;
-using Epic.Workspace.Contracts;
 using Epic.Reviews.Contracts.Repositories;
-using System.Data;
+using Epic.Workspace.Contracts;
+using Epic.Workspace.Data.Sql;
 using Microsoft.Data.Sqlite;
 using Microsoft.EntityFrameworkCore;
 using Xunit;
@@ -23,7 +24,7 @@ public sealed class WorkspaceCatalogTests
         var connectionId = Guid.NewGuid();
         var organization = Guid.NewGuid().ToString("D");
         var identity = new Epic.Workspace.Domain.RepositoryIdentity("ado", "https://dev.azure.com/team", "opaque/native:id");
-        await using (var db = EpicDbContextFactory.Create(path))
+        await using (EpicDbContext db = EpicDbContextFactory.Create(path))
         {
             db.InsertRepository(repositoryId.ToString("D"), organization, "Local");
             db.InsertProvider(connectionId.ToString("D"), organization, "AzureDevOps", "https://dev.azure.com/team");
@@ -33,64 +34,64 @@ public sealed class WorkspaceCatalogTests
         }
         IWorkspaceCatalogQueryService catalog = new SqliteWorkspaceCatalogQueryService(path);
         Assert.Null(catalog.FindRepository(Guid.NewGuid()));
-        var registration = catalog.FindRepository(repositoryId)!;
+        RepositoryRegistration registration = catalog.FindRepository(repositoryId)!;
         Assert.Equal(repositoryId, registration.RepositoryId);
         Assert.Equal(2, registration.HostedRepositories.Count);
         Assert.Null(registration.HostedRepositories[0].Identity);
-        var hosted = registration.HostedRepositories[1];
+        HostedRepository hosted = registration.HostedRepositories[1];
         Assert.Equal(connectionId, hosted.ConnectionId);
         Assert.Equal("opaque/locator", hosted.RepositoryLocator);
         Assert.Equal(new ProviderRepositoryDto(identity.Provider, identity.Organization, identity.NativeRepositoryId), hosted.Identity);
-        await using var reopened = EpicDbContextFactory.Create(path);
+        await using EpicDbContext reopened = EpicDbContextFactory.Create(path);
         Assert.Equal(3, await reopened.Database.SqlQueryRaw<int>("SELECT count(*) AS Value FROM RepositoryRemotes").SingleAsync());
         Assert.Empty(await reopened.Set<Epic.Reviews.Domain.PullRequests.PullRequest>().ToArrayAsync());
     }
 
     [Fact]
-    public async Task BorrowedCatalog_SeesUncommittedChangesAndLeavesTransactionOwnershipWithItsCaller()
+    public async Task Catalog_UsesItsOwnConnectionAndCannotSeeUncommittedWorkspaceChanges()
     {
         using var directory = new TemporaryDirectory();
         var path = Path.Combine(directory.Path, "epic.db");
-        var (workspaceId, _) = await SeedAsync(path);
+        (Guid workspaceId, Guid _) = await SeedAsync(path);
         using var db = new SqliteConnection(EpicDatabase.ConnectionString(path));
         db.Open();
-        using (var transaction = db.BeginTransaction(deferred: false))
+        using (SqliteTransaction transaction = db.BeginTransaction(deferred: false))
         {
-            IWorkspaceCatalogQueryService catalog = new SqliteWorkspaceCatalogQueryService(db, transaction);
-            using var remove = db.CreateCommand();
+            IWorkspaceCatalogQueryService catalog = new SqliteWorkspaceCatalogQueryService(path);
+            using SqliteCommand remove = db.CreateCommand();
             remove.Transaction = transaction;
             remove.CommandText = "DELETE FROM WorkspaceRepositories WHERE WorkspaceId = $workspace";
             remove.Parameters.AddWithValue("$workspace", workspaceId.ToString("D"));
             remove.ExecuteNonQuery();
-            Assert.Empty(catalog.ListRepositories(workspaceId));
+            Assert.Single(catalog.ListRepositories(workspaceId));
             Assert.Single(new SqliteWorkspaceCatalogQueryService(path).ListRepositories(workspaceId));
             Assert.Equal(ConnectionState.Open, db.State);
             transaction.Rollback();
         }
-        Assert.Single(new SqliteWorkspaceCatalogQueryService(db).ListRepositories(workspaceId));
+        Assert.Single(new SqliteWorkspaceCatalogQueryService(path).ListRepositories(workspaceId));
         Assert.Equal(ConnectionState.Open, db.State);
     }
 
     [Fact]
-    public async Task BorrowedCatalog_PreservesAReadSnapshotAcrossConcurrentMembershipChanges()
+    public async Task Catalog_RefreshesCommittedFactsIndependentlyOfAnotherOwnersReadSnapshot()
     {
         using var directory = new TemporaryDirectory();
         var path = Path.Combine(directory.Path, "epic.db");
-        var (workspaceId, _) = await SeedAsync(path);
+        (Guid workspaceId, Guid _) = await SeedAsync(path);
         using var db = new SqliteConnection(EpicDatabase.ConnectionString(path));
         db.Open();
-        using var snapshot = db.BeginTransaction(deferred: true);
-        IWorkspaceCatalogQueryService catalog = new SqliteWorkspaceCatalogQueryService(db, snapshot);
+        using SqliteTransaction snapshot = db.BeginTransaction(deferred: true);
+        IWorkspaceCatalogQueryService catalog = new SqliteWorkspaceCatalogQueryService(path);
         Assert.Single(catalog.ListRepositories(workspaceId));
         using (var writer = new SqliteConnection(EpicDatabase.ConnectionString(path)))
         {
             writer.Open();
-            using var remove = writer.CreateCommand();
+            using SqliteCommand remove = writer.CreateCommand();
             remove.CommandText = "DELETE FROM WorkspaceRepositories WHERE WorkspaceId = $workspace";
             remove.Parameters.AddWithValue("$workspace", workspaceId.ToString("D"));
             remove.ExecuteNonQuery();
         }
-        Assert.Single(catalog.ListRepositories(workspaceId));
+        Assert.Empty(catalog.ListRepositories(workspaceId));
         Assert.Empty(new SqliteWorkspaceCatalogQueryService(path).ListRepositories(workspaceId));
         snapshot.Commit();
     }
@@ -98,9 +99,8 @@ public sealed class WorkspaceCatalogTests
     [Fact]
     public void PublishedContract_HasNoDomainPersistenceOrTransportDependency()
     {
-        var references = typeof(IWorkspaceCatalogQueryService).Assembly.GetReferencedAssemblies();
-        Assert.Equal(new[] { "Epic.Reviews.Contracts" }, references.Where(reference => !reference.Name!.StartsWith("System.", StringComparison.Ordinal))
-            .Select(reference => reference.Name).Order(StringComparer.Ordinal));
+        AssemblyName[] references = typeof(IWorkspaceCatalogQueryService).Assembly.GetReferencedAssemblies();
+        Assert.All(references, reference => Assert.StartsWith("System.", reference.Name!, StringComparison.Ordinal));
     }
 
     private static async Task<(Guid WorkspaceId, Guid RepositoryId)> SeedAsync(string path)
@@ -109,7 +109,7 @@ public sealed class WorkspaceCatalogTests
         var workspaceId = Guid.NewGuid();
         var repositoryId = Guid.NewGuid();
         var organization = WorkspaceCatalogScope.OrganizationId.ToString("D");
-        await using var db = EpicDbContextFactory.Create(path);
+        await using EpicDbContext db = EpicDbContextFactory.Create(path);
         db.InsertWorkspace(workspaceId.ToString("D"), organization, "catalog", "Catalog");
         db.InsertRepository(repositoryId.ToString("D"), organization, "Local");
         db.InsertCheckout(repositoryId.ToString("D"), workspaceId.ToString("D"), organization, "Repository", "REPOSITORY", "C:/repo");

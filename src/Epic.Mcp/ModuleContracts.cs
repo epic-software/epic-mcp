@@ -4,14 +4,10 @@ using Microsoft.Extensions.DependencyInjection;
 namespace Epic.Mcp;
 
 /// <summary>
-/// Defines the exact lifecycle version and immutable JSON settings shared across load contexts.
+/// Keeps the current MCP JSON boundary consistent across feature adapters.
 /// </summary>
 public static class ModuleContract
 {
-    /// <summary>
-    /// Requires host and module manifests to declare version 3 without version-range compatibility.
-    /// </summary>
-    public const int ApiVersion = 3;
     /// <summary>
     /// Provides immutable camel-case web JSON settings for concurrent boundary serialization.
     /// </summary>
@@ -42,7 +38,7 @@ public sealed record ModuleCapability(string Action, string FeatureName);
 public interface IMcpModule
 {
     /// <summary>
-    /// Supplies the stable lowercase identifier that must match the package manifest.
+    /// Supplies the module-owned selection identifier.
     /// </summary>
     string Id { get; }
     /// <summary>

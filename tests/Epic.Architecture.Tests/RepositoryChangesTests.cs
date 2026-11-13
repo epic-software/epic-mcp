@@ -25,12 +25,13 @@ public sealed class RepositoryChangesTests
         await Write(checkout, "before.txt", "contents survive the rename\r\n");
         await Git(checkout, "add", "--", ".");
         var database = Path.Combine(root, "epic.db");
-        await using var server = await ServerProcess.StartAsync("workspace", extra: new() { ["EPIC_DATABASE"] = database });
+        await using ServerProcess server = await ServerProcess.StartAsync("workspace", extra: new() { ["EPIC_DATABASE"] = database });
 
-        var draft = Data(await server.Client.CallToolAsync("create_workspace")).GetProperty("draftId").GetGuid();
-        var workspace = Data(await server.Client.CallToolAsync("workspace_launch", new Dictionary<string, object?>
+        Guid draft = Data(await server.Client.CallToolAsync("create_workspace")).GetProperty("draftId").GetGuid();
+        JsonElement workspace = Data(await server.Client.CallToolAsync("workspace_launch", new Dictionary<string, object?>
         {
-            ["draftId"] = draft, ["name"] = "Changes fixture",
+            ["draftId"] = draft,
+            ["name"] = "Changes fixture",
             ["repositories"] = new[]
             {
                 new { path = checkout, name = "Local repository", shortKey = "LOCAL" },
@@ -39,18 +40,21 @@ public sealed class RepositoryChangesTests
         }));
         var repositories = workspace.GetProperty("repositories").EnumerateArray()
             .ToDictionary(item => item.GetProperty("name").GetString()!, item => item.GetProperty("id").GetGuid());
-        var repositoryId = repositories["Local repository"];
-        var other = Data(await server.Client.CallToolAsync("repository_changes_list", new Dictionary<string, object?>
+        Guid repositoryId = repositories["Local repository"];
+        JsonElement other = Data(await server.Client.CallToolAsync("repository_changes_list", new Dictionary<string, object?>
         {
-            ["workspaceId"] = draft, ["repositoryId"] = repositories["Other repository"], ["comparison"] = "workingTree"
+            ["workspaceId"] = draft,
+            ["repositoryId"] = repositories["Other repository"],
+            ["comparison"] = "workingTree"
         }));
         Assert.Equal("other", other.GetProperty("branch").GetString());
         Assert.Empty(other.GetProperty("files").EnumerateArray());
         Assert.Empty(Data(await server.Client.CallToolAsync("repository_commits_list", new Dictionary<string, object?>
         {
-            ["workspaceId"] = draft, ["repositoryId"] = repositories["Other repository"]
+            ["workspaceId"] = draft,
+            ["repositoryId"] = repositories["Other repository"]
         })).EnumerateArray());
-        var unborn = await List("workingTree");
+        JsonElement unborn = await List("workingTree");
         Assert.Null(unborn.GetProperty("headCommit").GetString());
         Assert.Contains("+base line", (await Patch(unborn, "staged", "both.txt")).GetProperty("text").GetString());
 
@@ -79,13 +83,13 @@ public sealed class RepositoryChangesTests
         var indexPath = Path.Combine(checkout, ".git", "index");
         var index = await File.ReadAllBytesAsync(indexPath);
 
-        var local = await List("workingTree");
-        var localFiles = local.GetProperty("files").EnumerateArray().ToArray();
+        JsonElement local = await List("workingTree");
+        JsonElement[] localFiles = local.GetProperty("files").EnumerateArray().ToArray();
         Assert.Equal("feature", local.GetProperty("branch").GetString());
         Assert.Equal(new[] { "staged", "unstaged" }, localFiles.Where(file => FilePath(file) == "both.txt")
             .Select(file => file.GetProperty("layer").GetString()));
         Assert.DoesNotContain(localFiles, file => FilePath(file) == "ignored.txt");
-        var rename = Assert.Single(localFiles, file => FilePath(file) == "after.txt" && file.GetProperty("layer").GetString() == "staged");
+        JsonElement rename = Assert.Single(localFiles, file => FilePath(file) == "after.txt" && file.GetProperty("layer").GetString() == "staged");
         Assert.Equal("before.txt", rename.GetProperty("oldPath").GetString());
         Assert.Contains("rename from before.txt", (await Patch(local, "staged", "after.txt")).GetProperty("text").GetString());
         Assert.Contains("+unstaged rename edit", (await Patch(local, "unstaged", "after.txt")).GetProperty("text").GetString());
@@ -95,21 +99,21 @@ public sealed class RepositoryChangesTests
         Assert.Equal("binary", (await Patch(local, "unstaged", "binary.dat")).GetProperty("state").GetString());
         Assert.Equal("tooLarge", (await Patch(local, "unstaged", "large.txt")).GetProperty("state").GetString());
 
-        var committed = await List("againstMain");
+        JsonElement committed = await List("againstMain");
         Assert.Equal("origin/main", committed.GetProperty("baseRef").GetString());
         Assert.Equal("feature.txt", FilePath(Assert.Single(committed.GetProperty("files").EnumerateArray())));
         Assert.Contains("+branch commit", (await Patch(committed, "committed", "feature.txt")).GetProperty("text").GetString());
-        var previous = await List("previousCommit");
+        JsonElement previous = await List("previousCommit");
         Assert.Equal(baseSha, previous.GetProperty("baseCommit").GetString());
         Assert.Equal("feature.txt", FilePath(Assert.Single(previous.GetProperty("files").EnumerateArray())));
         Assert.Contains("+branch commit", (await Patch(previous, "committed", "feature.txt")).GetProperty("text").GetString());
         var mainSha = await Git(checkout, "rev-parse", "main");
-        var selected = await List("againstCommit", mainSha[..8]);
+        JsonElement selected = await List("againstCommit", mainSha[..8]);
         Assert.Equal(mainSha, selected.GetProperty("baseCommit").GetString());
         Assert.Equal(mainSha, selected.GetProperty("commit").GetString());
         Assert.Contains(selected.GetProperty("files").EnumerateArray(), file => FilePath(file) == "main-only.txt" && file.GetProperty("status").GetString() == "D");
         Assert.Contains("-new on main", (await Patch(selected, "committed", "main-only.txt")).GetProperty("text").GetString());
-        var suggestions = await Commits(null);
+        JsonElement suggestions = await Commits(null);
         Assert.Equal(3, suggestions.GetArrayLength());
         Assert.All(suggestions.EnumerateArray(), commit => Assert.NotEmpty(commit.GetProperty("author").GetString()!));
         Assert.Equal(2, (await Commits("aDvAnCe")).GetArrayLength());
@@ -120,20 +124,26 @@ public sealed class RepositoryChangesTests
         Assert.True((await ReadList("unknown")).IsError);
         Assert.Equal(index, await File.ReadAllBytesAsync(indexPath));
 
-        var unrelated = await server.Client.CallToolAsync("repository_changes_list", new Dictionary<string, object?>
+        CallToolResult unrelated = await server.Client.CallToolAsync("repository_changes_list", new Dictionary<string, object?>
         {
-            ["workspaceId"] = Guid.NewGuid(), ["repositoryId"] = repositoryId, ["comparison"] = "workingTree"
+            ["workspaceId"] = Guid.NewGuid(),
+            ["repositoryId"] = repositoryId,
+            ["comparison"] = "workingTree"
         });
         Assert.True(unrelated.IsError);
         Assert.True((await server.Client.CallToolAsync("repository_commits_list", new Dictionary<string, object?>
         {
-            ["workspaceId"] = Guid.NewGuid(), ["repositoryId"] = repositoryId, ["query"] = "Base"
+            ["workspaceId"] = Guid.NewGuid(),
+            ["repositoryId"] = repositoryId,
+            ["query"] = "Base"
         })).IsError);
         Assert.True((await server.Client.CallToolAsync("repository_commits_list", new Dictionary<string, object?>
         {
-            ["workspaceId"] = draft, ["repositoryId"] = repositoryId, ["query"] = new string('a', 201)
+            ["workspaceId"] = draft,
+            ["repositoryId"] = repositoryId,
+            ["query"] = new string('a', 201)
         })).IsError);
-        var outside = await ReadPatch(local, "unstaged", "../epic.db");
+        CallToolResult outside = await ReadPatch(local, "unstaged", "../epic.db");
         Assert.True(outside.IsError);
         await Git(checkout, "update-ref", "-d", "refs/remotes/origin/main");
         Assert.Equal("main", (await List("againstMain")).GetProperty("baseRef").GetString());
@@ -161,9 +171,14 @@ public sealed class RepositoryChangesTests
         async Task<CallToolResult> ReadPatch(JsonElement list, string layer, string path) => await server.Client.CallToolAsync("repository_changes_patch",
             new Dictionary<string, object?>
             {
-                ["workspaceId"] = draft, ["repositoryId"] = repositoryId, ["layer"] = layer, ["path"] = path,
-                ["headCommit"] = list.GetProperty("headCommit").GetString(), ["baseCommit"] = list.GetProperty("baseCommit").GetString(),
-                ["comparison"] = list.GetProperty("comparison").GetString(), ["commit"] = list.GetProperty("commit").GetString()
+                ["workspaceId"] = draft,
+                ["repositoryId"] = repositoryId,
+                ["layer"] = layer,
+                ["path"] = path,
+                ["headCommit"] = list.GetProperty("headCommit").GetString(),
+                ["baseCommit"] = list.GetProperty("baseCommit").GetString(),
+                ["comparison"] = list.GetProperty("comparison").GetString(),
+                ["commit"] = list.GetProperty("commit").GetString()
             });
     }
 
@@ -187,11 +202,18 @@ public sealed class RepositoryChangesTests
             RedirectStandardError = true
         };
         foreach (var option in new[] { "-c", "user.name=Epic Test", "-c", "user.email=epic@example.invalid", "-c", "core.autocrlf=false", "-c", "commit.gpgSign=false" })
+        {
             start.ArgumentList.Add(option);
-        foreach (var argument in arguments) start.ArgumentList.Add(argument);
-        using var process = Process.Start(start)!;
-        var error = process.StandardError.ReadToEndAsync();
-        var output = process.StandardOutput.ReadToEndAsync();
+        }
+
+        foreach (var argument in arguments)
+        {
+            start.ArgumentList.Add(argument);
+        }
+
+        using Process process = Process.Start(start)!;
+        Task<string> error = process.StandardError.ReadToEndAsync();
+        Task<string> output = process.StandardOutput.ReadToEndAsync();
         using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(15));
         try { await process.WaitForExitAsync(timeout.Token); }
         catch (OperationCanceledException) { process.Kill(entireProcessTree: true); throw; }

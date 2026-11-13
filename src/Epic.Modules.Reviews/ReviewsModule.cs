@@ -1,3 +1,4 @@
+using Epic.Configuration;
 using Epic.Connectors.Ado;
 using Epic.Connectors.Ado.Comments;
 using Epic.Connectors.Ado.PullRequests;
@@ -9,13 +10,13 @@ using Epic.Infra.Git;
 using Epic.Infra.Sqlite;
 using Epic.Mcp;
 using Epic.Reviews;
+using Epic.Reviews.Composition;
 using Epic.Reviews.Contracts;
 using Epic.Reviews.Contracts.Comments;
 using Epic.Reviews.Contracts.Git;
 using Epic.Reviews.Contracts.PullRequests;
 using Epic.Reviews.Contracts.Repositories;
 using Epic.Reviews.Data.Sql;
-using Epic.Configuration;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.DependencyInjection.Extensions;
 using Microsoft.Extensions.Logging;
@@ -29,18 +30,23 @@ namespace Epic.Modules.Reviews;
 /// </summary>
 public sealed class ReviewsModule : IMcpModule, IMcpAppIntegration
 {
-    private string? appResourceUri;
+    /// <summary>
+    /// Keeps selection and runtime identity tied to this module.
+    /// </summary>
+    public const string ModuleId = "reviews";
+
+    private string? _appResourceUri;
 
     /// <inheritdoc />
-    public string Id => "reviews";
+    public string Id => ModuleId;
     /// <inheritdoc />
     public string AppHostModuleId => "workspace";
     /// <inheritdoc />
-    public void AttachToApp(string resourceUri) => appResourceUri = resourceUri;
+    public void AttachToApp(string resourceUri) => _appResourceUri = resourceUri;
     /// <inheritdoc />
     public IReadOnlyCollection<McpFeature> Features => [
         new("tool", "findings_register"), new("tool", FlagTools.RegisterName), new("tool", "findings_get"), new("tool", "findings_query"),
-        new("resource", "findings_recent"), ..PullRequestReviewTools.Features, ..(appResourceUri is null ? [] : ReviewTools.Features)];
+        new("resource", "findings_recent"), ..PullRequestReviewTools.Features, ..(_appResourceUri is null ? [] : ReviewTools.Features)];
     /// <inheritdoc />
     public IReadOnlyCollection<ModuleCapability> Capabilities => [
         new("reviews.register", "findings_register"), new("reviews.read", "findings_get"), new("reviews.query", "findings_query")];
@@ -48,12 +54,7 @@ public sealed class ReviewsModule : IMcpModule, IMcpAppIntegration
     /// <inheritdoc />
     public void ConfigureServices(IServiceCollection services)
     {
-        services.AddReviewsPersistence(EpicDatabase.ResolvePath());
-        services.AddSingleton<FindingService>();
-        services.TryAddSingleton(TimeProvider.System);
-        services.AddSingleton<IFlagDecisionService, FlagDecisionService>();
-        services.AddSingleton<RepositoryPullRequests>();
-        services.AddSingleton<PullRequestReviews>();
+        services.AddReviewsCore(EpicDatabase.ResolvePath());
         services.AddSingleton<IModuleActions, FindingActions>();
         services.TryAddSingleton<IConfigurationStorage>(new SqliteSettingsStorageService(EpicDatabase.ResolvePath()));
         services.TryAddSingleton<IAdoSettingsService, AdoSettingsService>();
@@ -90,8 +91,11 @@ public sealed class ReviewsModule : IMcpModule, IMcpAppIntegration
     public void ConfigureMcp(IMcpServerBuilder server)
     {
         server.WithTools<FindingTools>().WithTools<FlagTools>().WithResources<FindingTools>();
-        PullRequestReviewTools.Register(server, appResourceUri);
-        if (appResourceUri is not null) ReviewTools.Register(server, appResourceUri);
+        PullRequestReviewTools.Register(server, _appResourceUri);
+        if (_appResourceUri is not null)
+        {
+            ReviewTools.Register(server, _appResourceUri);
+        }
     }
 
     /// <inheritdoc />

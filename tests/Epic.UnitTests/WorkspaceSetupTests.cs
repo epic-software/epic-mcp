@@ -1,7 +1,7 @@
-using WorkspaceAggregate = Epic.Workspace.Domain.Workspace;
-using Epic.Workspace.Domain;
 using Epic.Workspace;
+using Epic.Workspace.Domain;
 using Xunit;
+using WorkspaceAggregate = Epic.Workspace.Domain.Workspace;
 
 namespace Epic.UnitTests;
 
@@ -15,11 +15,11 @@ public sealed class WorkspaceSetupTests
     {
         var store = new RegistrationStore();
         var setup = new WorkspaceRegistration(store, new Folders(ignoreCase));
-        var inputs = new[] { new WorkspaceRepositoryInput("/repos/API", "API upper", "UPPER"), new WorkspaceRepositoryInput("/repos/api", "API lower", "LOWER") };
+        WorkspaceRepositoryInput[] inputs = new[] { new WorkspaceRepositoryInput("/repos/API", "API upper", "UPPER"), new WorkspaceRepositoryInput("/repos/api", "API lower", "LOWER") };
 
         if (ignoreCase)
         {
-            var error = Assert.Throws<WorkspaceSetupException>(() => setup.Launch(Guid.NewGuid(), "Workspace", inputs, CancellationToken.None));
+            WorkspaceSetupException error = Assert.Throws<WorkspaceSetupException>(() => setup.Launch(Guid.NewGuid(), "Workspace", inputs, CancellationToken.None));
             Assert.Contains("only be added once", error.Message);
             Assert.Empty(store.Paths);
         }
@@ -39,14 +39,14 @@ public sealed class WorkspaceSetupTests
 
     private sealed class RegistrationStore : IWorkspaceRegistrationStorageService
     {
-        private RegisteredWorkspace[] workspaces = [];
+        private RegisteredWorkspace[] _workspaces = [];
         public string[] Paths { get; private set; } = [];
         public string? CheckoutPath(Guid organizationId, Guid workspaceId, Guid repositoryId) => throw new NotSupportedException();
-        public RegisteredWorkspace[] List(Guid organizationId) => workspaces;
+        public RegisteredWorkspace[] List(Guid organizationId) => _workspaces;
         public bool TryRegister(WorkspaceAggregate workspace, IReadOnlyDictionary<Guid, (string Path, string? ShortName)> checkouts, CancellationToken cancellationToken)
         {
             Paths = checkouts.Values.Select(checkout => checkout.Path).ToArray();
-            workspaces = [new(workspace.Id, workspace.Code, workspace.Name, [])];
+            _workspaces = [new(workspace.Id, workspace.Code, workspace.Name, [])];
             return true;
         }
     }

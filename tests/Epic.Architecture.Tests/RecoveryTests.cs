@@ -67,7 +67,8 @@ public sealed class RecoveryTests
         var path = Path.Combine(ServerProcess.Repository, "artifacts", "tests", Guid.NewGuid() + ".db");
         var environment = new Dictionary<string, string?>
         {
-            ["EPIC_DATABASE"] = path, ["MCP_FINDINGS_SEED_DEMO"] = seed
+            ["EPIC_DATABASE"] = path,
+            ["MCP_FINDINGS_SEED_DEMO"] = seed
         };
         for (var attempt = 0; attempt < 2; attempt++)
         {
@@ -89,7 +90,9 @@ public sealed class RecoveryTests
 
         await using (var connection = new SqliteConnection(new SqliteConnectionStringBuilder
         {
-            DataSource = path, Mode = SqliteOpenMode.ReadOnly, Pooling = false
+            DataSource = path,
+            Mode = SqliteOpenMode.ReadOnly,
+            Pooling = false
         }.ToString()))
         {
             await connection.OpenAsync();
@@ -120,7 +123,7 @@ public sealed class RecoveryTests
         await PrepareWithoutTableAsync(path, table);
 
         var environment = new Dictionary<string, string?> { ["EPIC_DATABASE"] = path };
-        var result = await ServerProcess.FailedStartAsync(affected, Path.Combine(ServerProcess.PublishRoot, "modules"), environment);
+        var result = await ServerProcess.FailedStartAsync(affected, ServerProcess.PublishRoot, environment);
         Assert.Equal(1, result.ExitCode);
         Assert.Contains($"Missing database column {table}.", result.Error, StringComparison.Ordinal);
 
@@ -141,7 +144,7 @@ public sealed class RecoveryTests
         var path = Path.Combine(ServerProcess.Repository, "artifacts", "tests", Guid.NewGuid() + ".db");
         await PrepareWithoutTableAsync(path, table);
 
-        var result = await ServerProcess.FailedStartAsync(selection, Path.Combine(ServerProcess.PublishRoot, "modules"),
+        var result = await ServerProcess.FailedStartAsync(selection, ServerProcess.PublishRoot,
             new() { ["EPIC_DATABASE"] = path });
 
         Assert.Equal(1, result.ExitCode);
@@ -156,7 +159,7 @@ public sealed class RecoveryTests
         Directory.CreateDirectory(Path.GetDirectoryName(path)!);
         await File.WriteAllBytesAsync(path, new byte[1024]);
 
-        var result = await ServerProcess.FailedStartAsync("reviews,workspace-catalog", Path.Combine(ServerProcess.PublishRoot, "modules"),
+        var result = await ServerProcess.FailedStartAsync("reviews,workspace-catalog", ServerProcess.PublishRoot,
             new() { ["EPIC_DATABASE"] = path });
 
         Assert.Equal(1, result.ExitCode);
@@ -168,7 +171,8 @@ public sealed class RecoveryTests
         await ServerProcess.PrepareDatabaseAsync(path);
         await using var connection = new SqliteConnection(new SqliteConnectionStringBuilder
         {
-            DataSource = path, Pooling = false
+            DataSource = path,
+            Pooling = false
         }.ToString());
         await connection.OpenAsync();
         await using var command = connection.CreateCommand();

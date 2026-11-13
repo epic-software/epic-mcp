@@ -1,7 +1,7 @@
 import assert from "node:assert/strict"
 import { test } from "node:test"
 import { projectRevision, projectReviews } from "../src/lib/review-projection.ts"
-import { findingDetail, reviewRows } from "../src/lib/finding-navigation.ts"
+import { canDecideFlag, findingDetail, reviewRows } from "../src/lib/finding-navigation.ts"
 import type { EvidenceRevision, FindingDetail, FindingSummary, FlagDetail, FlagSummary } from "../src/lib/review-contracts.ts"
 
 const revision: EvidenceRevision = {
@@ -79,4 +79,41 @@ test("catalog identity scopes revisions and reporter raiser and decider remain s
   assert.equal(row.raisedBy!.name, "Flag raiser")
   assert.equal(row.decision!.decidedBy, "Decision reviewer")
   assert.equal(row.content.reporter!.name, "Evidence author")
+})
+
+test("a moved Finding cannot overwrite another Finding's genuine shared initial revision in either input order", () => {
+  const moved = { ...finding, id: "moved", initialRevisionId: revision.id,
+    revision: { ...summaryRevision, id: "next", title: "Changed concern", severity: "Low" as const } }
+  for (const findings of [[finding, moved], [moved, finding]]) {
+    const model = projectReviews(findings, [])
+    const original = model.contentRevisions.find(content => content.id === revision.id)!
+    const next = model.contentRevisions.find(content => content.id === "next")!
+    assert.equal(original.title, "Concern")
+    assert.equal(original.severity.label, "High")
+    assert.equal(next.title, "Changed concern")
+    assert.equal(next.severity.label, "Low")
+    assert.equal(findingDetail(model, "moved"), null)
+  }
+  const alone = projectReviews([moved], [])
+  assert.equal(alone.contentRevisions.some(content => content.id === revision.id), false)
+  assert.equal(findingDetail(alone, "moved"), null)
+})
+
+test("Flag decisions require loaded evidence and reject detail failures and pending writes", () => {
+  const raised = { ...flag, status: "Raised" as const, decision: null }
+  const pending = reviewRows(projectReviews([], [raised]), "flags")[0]
+  assert.equal(canDecideFlag(pending, false, ""), false)
+  const loaded = reviewRows(projectReviews([], [raised], [], [{ summary: raised, revision }]), "flags")[0]
+  assert.equal(canDecideFlag(loaded, false, ""), true)
+  assert.equal(canDecideFlag(loaded, false, "Evidence failed"), false)
+  assert.equal(canDecideFlag(loaded, true, ""), false)
+  assert.equal(canDecideFlag({ ...loaded, content: { ...loaded.content, evidenceLoaded: undefined } }, false, ""), false)
+  assert.equal(canDecideFlag(undefined, false, ""), false)
+})
+
+test("decision eligibility uses semantic Flag state independently of its display label", () => {
+  const raised = { ...flag, status: "Raised" as const, decision: null }
+  const row = reviewRows(projectReviews([], [raised], [], [{ summary: raised, revision }]), "flags")[0]
+  assert.equal(canDecideFlag({ ...row, originLabel: "Awaiting review" }, false, ""), true)
+  assert.equal(canDecideFlag({ ...row, flagState: "Accepted", originLabel: "Raised" }, false, ""), false)
 })

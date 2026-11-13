@@ -7,7 +7,7 @@ using Epic.Reviews.Contracts.WorkItems;
 using Epic.Configuration;
 using Microsoft.Extensions.DependencyInjection.Extensions;
 using Microsoft.Extensions.Logging;
-using Epic.Workspace.Persistence;
+using Epic.Infra.Git;
 using Epic.Mcp;
 using Microsoft.Extensions.DependencyInjection;
 using ModelContextProtocol.Extensions.Apps;
@@ -21,17 +21,23 @@ namespace Epic.Modules.Workspace;
 public sealed class WorkspaceModule : IMcpModule, IMcpAppHost
 {
     private const string ToolSelectionInstructions =
-        "For requests to open, init, initialize, create or start an Epic workspace, call create_workspace. " +
+        "For requests to open, start or resume an Epic workspace, call workspace_open. For an explicitly new workspace, call create_workspace. " +
         "For requests to open, read, show or inspect a work item or workitem, call " + WorkItemTools.ReadName + ". " +
-        "workspace_open is reserved for the application to resume an existing workspace. " +
+        "Pass known stable thread and project identities through context or epic/context metadata so Epic can resolve project defaults and thread exceptions. Never invent host IDs. " +
+        "When choosing an unlinked workspace, link the thread and initialize its project default through workspace_context_link. If it returns requiresConfirmation, ask before retrying with confirmed=true. Never pin an inherited project selection merely by opening it. " +
         "Follow the selected tool's prerequisites. Report generation and storage use separate calls. Save reports only when the user requests it.";
 
-    /// <inheritdoc/>
-    public string Id => "workspace";
     /// <summary>
-    /// Keeps the app resource URI stable across module versions.
+    /// Keeps selection and runtime identity tied to this module.
     /// </summary>
-    public const string AppUri = "ui://epic/workspace/app.html";
+    public const string ModuleId = "workspace";
+
+    /// <inheritdoc/>
+    public string Id => ModuleId;
+    /// <summary>
+    /// Prevents hosts from reusing a cached view from the retired Workspace tool contract.
+    /// </summary>
+    public const string AppUri = "ui://epic/workspace/v3/app.html";
 
     /// <inheritdoc/>
     public string AppResourceUri => AppUri;
@@ -39,6 +45,7 @@ public sealed class WorkspaceModule : IMcpModule, IMcpAppHost
     public IReadOnlyCollection<McpFeature> Features => [
         ..SettingsTools.Features,
         ..WorkspaceTools.Names.Select(name => new McpFeature("tool", name)),
+        ..WorkspaceContextTools.Names.Select(name => new McpFeature("tool", name)),
         new("tool", RepositoryChangesTools.ListName), new("tool", RepositoryChangesTools.PatchName), new("tool", RepositoryChangesTools.CommitsName),
         new("resource", "workspace_app"), new("resource", "workspace_diagram_renderer")];
     /// <inheritdoc/>
@@ -54,6 +61,10 @@ public sealed class WorkspaceModule : IMcpModule, IMcpAppHost
         services.AddSingleton<ConfigurationCatalog>();
         services.AddSingleton<WorkItemReports>();
         services.AddSingleton<WorkspaceRegistration>();
+        services.AddSingleton<WorkspaceContextLinks>();
+        services.AddSingleton<WorkspaceLinkSettings>();
+        services.AddSingleton<IConfigurationOwner>(provider => provider.GetRequiredService<WorkspaceLinkSettings>());
+        services.AddSingleton<IRepositoryFolders, RepositoryFolderBrowser>();
         services.AddSingleton<IRepositoryDiffReader, GitRepositoryDiffReader>();
         services.AddSingleton<RepositoryChanges>();
         services.TryAddSingleton<IConfigurationStorage>(new SqliteSettingsStorageService(EpicDatabase.ResolvePath()));
@@ -66,7 +77,7 @@ public sealed class WorkspaceModule : IMcpModule, IMcpAppHost
     public void ConfigureMcp(IMcpServerBuilder server)
     {
         SettingsTools.Register(server, AppUri);
-        server.WithTools<WorkspaceTools>().WithTools<WorkItemTools>().WithTools<RepositoryChangesTools>()
+        server.WithTools<WorkspaceTools>().WithTools<WorkItemTools>().WithTools<RepositoryChangesTools>().WithTools<WorkspaceContextTools>()
             .WithResources([WorkspaceResource.Create(), WorkspaceResource.CreateDiagramRenderer()]).WithMcpApps();
     }
 

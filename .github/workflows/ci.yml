@@ -27,7 +27,17 @@ jobs:
             src/index-app/package-lock.json
       - name: Test .NET solution
         shell: pwsh
-        run: dotnet test Epic.slnx
+        env:
+          EPIC_TEST_EVIDENCE_ROOT: ${{ github.workspace }}/artifacts/requirements
+        run: ./epic.ps1 test -Suite dotnet
+      - name: Retain .NET test evidence
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: dotnet-test-evidence-${{ matrix.os }}
+          path: |
+            artifacts/test-results/
+            artifacts/requirements/
   node:
     strategy:
       fail-fast: false
@@ -48,3 +58,12 @@ jobs:
       - run: npm ci
       - run: npm test
       - run: npm run build
+      - name: Install Index browser fixture dependencies
+        if: matrix.app == 'web-app'
+        run: npm ci --prefix ../index-app
+      - name: Install Chromium
+        if: matrix.app == 'web-app'
+        run: npx playwright install --with-deps chromium
+      - name: Test browser workflows
+        if: matrix.app == 'web-app'
+        run: npm run test:browser

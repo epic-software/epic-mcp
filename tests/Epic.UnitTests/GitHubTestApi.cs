@@ -90,6 +90,7 @@ internal sealed class GitHubTestApi : HttpMessageHandler
         Requests.Enqueue((request.Method, path, body));
         if (SendResponse is not null) return await SendResponse(cancellationToken);
         var result = Respond(path, body);
+        if (result is HttpResponseMessage supplied) return supplied;
         var response = new HttpResponseMessage(Status) { Content = new StringContent(JsonSerializer.Serialize(result), Encoding.UTF8, "application/json") };
         if (NextPage?.Invoke(path) is { } next) response.Headers.TryAddWithoutValidation("Link", "<" + next + ">; rel=\"next\"");
         return response;

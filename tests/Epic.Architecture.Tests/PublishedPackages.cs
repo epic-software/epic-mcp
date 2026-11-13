@@ -29,7 +29,7 @@ public sealed class PublishedPackages : IAsyncLifetime
     /// <summary>
     /// Prepares both package variants before a process test can launch a host.
     /// </summary>
-    public async Task InitializeAsync()
+    public async ValueTask InitializeAsync()
     {
         await PublishAsync("epic", fixtures: false);
         await PublishAsync("fixtures", fixtures: true);
@@ -38,10 +38,19 @@ public sealed class PublishedPackages : IAsyncLifetime
     /// <summary>
     /// Prevents published binaries from accumulating between test runs.
     /// </summary>
-    public Task DisposeAsync()
+    public ValueTask DisposeAsync()
     {
-        if (Directory.Exists(Root)) Directory.Delete(Root, recursive: true);
-        return Task.CompletedTask;
+        string directory = Path.GetFullPath(Root);
+        string allowed = Path.GetFullPath(Path.Combine(ServerProcess.Repository, "artifacts", "tests")) + Path.DirectorySeparatorChar;
+        if (!directory.StartsWith(allowed, StringComparison.OrdinalIgnoreCase))
+        {
+            throw new InvalidOperationException("Package cleanup escaped the test artifact directory.");
+        }
+        if (Directory.Exists(directory))
+        {
+            Directory.Delete(directory, recursive: true);
+        }
+        return ValueTask.CompletedTask;
     }
 
     private static async Task PublishAsync(string name, bool fixtures)
@@ -56,20 +65,45 @@ public sealed class PublishedPackages : IAsyncLifetime
         };
         foreach (var argument in new[]
         {
-            "-NoLogo", "-NoProfile", "-NonInteractive", "-File", Path.Combine(ServerProcess.Repository, "scripts", "Publish-Epic.ps1"),
+            "-NoLogo", "-NoProfile", "-NonInteractive", "-File", Path.Combine(ServerProcess.Repository, "scripts", "build", "Publish-Epic.ps1"),
             "-Dotnet", ServerProcess.Dotnet, "-Output", Path.GetRelativePath(ServerProcess.Repository, Path.Combine(Root, name)),
             "-Configuration", typeof(PublishedPackages).Assembly.GetCustomAttribute<AssemblyConfigurationAttribute>()!.Configuration
-        }) start.ArgumentList.Add(argument);
+        })
+        {
+            start.ArgumentList.Add(argument);
+        }
         start.Environment["ArtifactsPath"] = Path.Combine(Root, "build", name);
-        if (fixtures) start.ArgumentList.Add("-FixtureModules");
+        if (fixtures)
+        {
+            start = new ProcessStartInfo(ServerProcess.Dotnet)
+            {
+                WorkingDirectory = ServerProcess.Repository,
+                RedirectStandardOutput = true,
+                RedirectStandardError = true,
+                UseShellExecute = false,
+                CreateNoWindow = true
+            };
+            foreach (string argument in new[]
+            {
+                "publish", Path.Combine(ServerProcess.Repository, "tests", "Fixtures", "Epic.CompositionHost", "Epic.CompositionHost.csproj"),
+                "-c", typeof(PublishedPackages).Assembly.GetCustomAttribute<AssemblyConfigurationAttribute>()!.Configuration,
+                "-o", Path.Combine(Root, name), "--disable-build-servers", "-m:1", "-p:UseSharedCompilation=false"
+            })
+            {
+                start.ArgumentList.Add(argument);
+            }
+            start.Environment["ArtifactsPath"] = Path.Combine(Root, "build", name);
+        }
 
-        using var process = Process.Start(start)!;
-        var output = process.StandardOutput.ReadToEndAsync();
-        var error = process.StandardError.ReadToEndAsync();
+        using Process process = Process.Start(start)!;
+        Task<string> output = process.StandardOutput.ReadToEndAsync();
+        Task<string> error = process.StandardError.ReadToEndAsync();
         using var timeout = new CancellationTokenSource(TimeSpan.FromMinutes(10));
         try { await process.WaitForExitAsync(timeout.Token); }
         catch (OperationCanceledException) { process.Kill(entireProcessTree: true); throw; }
         if (process.ExitCode != 0)
+        {
             throw new InvalidOperationException($"Package preparation failed for {name} (exit {process.ExitCode}).{Environment.NewLine}{await output}{await error}");
+        }
     }
 }

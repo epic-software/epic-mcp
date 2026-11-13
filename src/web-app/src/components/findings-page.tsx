@@ -1,5 +1,6 @@
+import { ReviewDecisionConflict } from "@/lib/review-feed"
 import { ChainDetails, CitationDetails, ReproductionDetails } from "@/components/review-evidence"
-import type { FlagVerdict } from "@/lib/review-contracts"
+import type { FlagVerdict, FlagDecisionReceipt } from "@/lib/review-contracts"
 import { useEffect, useRef, useState, type Dispatch, type SetStateAction } from "react"
 import {
   ChevronDown,
@@ -69,6 +70,7 @@ import {
   severityClasses,
 } from "@/components/review-primitives"
 import {
+  canDecideFlag,
   collectionHref,
   emptyReviewFilters,
   filterReviewRows,
@@ -115,7 +117,7 @@ function FilterSelect({
         <SelectTrigger aria-label={label} className="w-full">
           <SelectValue />
         </SelectTrigger>
-        <SelectContent>
+        <SelectContent position="popper" align="start">
           <SelectItem value="all">All</SelectItem>
           {options.map((option) => (
             <SelectItem key={option.value} value={option.value}>
@@ -140,7 +142,7 @@ export function FindingsPage({
   collection: ReviewCollection
   filters: ReviewFilters
   setFilters: Dispatch<SetStateAction<ReviewFilters>>
-  onDecideFlag: (id: string, verdict: FlagVerdict) => Promise<void>
+  onDecideFlag: (id: string, verdict: FlagVerdict) => Promise<FlagDecisionReceipt>
   onReadDetail: (kind: "Finding" | "Flag", id: string, signal?: AbortSignal) => Promise<void>
 }) {
   const [grouping, setGrouping] = useState<ReviewGrouping>("severity")
@@ -215,14 +217,15 @@ export function FindingsPage({
     setQuickview({ id: row.id, kind: row.kind, mode: "summary" })
   }
   async function decideFlag(verdict: FlagVerdict) {
-    if (!selectedRow || savingDecision) return
+    if (!selectedRow || !canDecideFlag(selectedRow, savingDecision, detailError)) return
     setSavingDecision(true)
     setDecisionError("")
     try {
       await onDecideFlag(selectedRow.id, verdict)
       setQuickview(null)
     } catch (error) {
-      setDecisionError(error instanceof Error ? error.message : "Could not save the Flag decision.")
+      setDecisionError(error instanceof ReviewDecisionConflict ? "This Flag already has a saved or pending decision. Refresh reviews."
+        : error instanceof Error ? error.message : "Could not save the Flag decision.")
     } finally {
       setSavingDecision(false)
     }
@@ -308,7 +311,8 @@ export function FindingsPage({
                 </PopoverTrigger>
                 <PopoverContent
                   align="end"
-                  className="w-72 max-w-[calc(100vw-2rem)] space-y-4"
+                  collisionPadding={8}
+                  className="max-h-(--radix-popover-content-available-height) w-72 max-w-[calc(100vw-2rem)] space-y-4 overflow-y-auto"
                 >
                   <h2 className="text-sm font-semibold">
                     Filter {collectionLabel.toLowerCase()}
@@ -388,6 +392,7 @@ export function FindingsPage({
                     <DropdownMenuCheckboxItem
                       key={key}
                       checked={columns[key]}
+                      onSelect={(event) => event.preventDefault()}
                       onCheckedChange={(checked) =>
                         setColumns((current) => ({
                           ...current,
@@ -736,8 +741,8 @@ export function FindingsPage({
                     <div className="space-y-2">
                       {decisionError && <p role="alert" className="text-sm text-destructive">{decisionError}</p>}
                       <div className="flex flex-wrap justify-end gap-2">
-                        <Button variant="outline" disabled={savingDecision || selectedRow.content.evidenceLoaded === false || Boolean(detailError)} onClick={() => void decideFlag("Dismissed")}>Dismiss</Button>
-                        <Button disabled={savingDecision} onClick={() => void decideFlag("Accepted")}>Accept</Button>
+                        <Button variant="outline" disabled={!canDecideFlag(selectedRow, savingDecision, detailError)} onClick={() => void decideFlag("Dismissed")}>Dismiss</Button>
+                        <Button disabled={!canDecideFlag(selectedRow, savingDecision, detailError)} onClick={() => void decideFlag("Accepted")}>Accept</Button>
                       </div>
                     </div>
                   )}

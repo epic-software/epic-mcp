@@ -4,8 +4,5 @@
     <ProjectReference Include="../Epic.Reviews.Contracts/Epic.Reviews.Contracts.csproj" />
     <ProjectReference Include="../Epic.Workspace.Contracts/Epic.Workspace.Contracts.csproj" />
     <ProjectReference Include="../Epic.Reviews.Domain/Epic.Reviews.Domain.csproj" />
-    <ProjectReference Include="../Epic.Mcp/Epic.Mcp.csproj" />
-    <PackageReference Include="ModelContextProtocol" />
-    <PackageReference Include="ModelContextProtocol.Extensions.Apps" />
   </ItemGroup>
 </Project>

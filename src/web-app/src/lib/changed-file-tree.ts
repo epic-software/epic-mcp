@@ -40,3 +40,11 @@ export function changedFileTree(files: ChangedFile[]) {
   }
   return { rootId, nodes, expandedItems: [...nodes].filter(([, node]) => !node.file).map(([id]) => id) }
 }
+
+export function changedFileType(path: string): "csharp" | "powershell" | "javascript" | "markdown" | undefined {
+  const extension = /\.([^./]+)$/.exec(path)?.[1].toLowerCase()
+  if (extension === "cs" || extension === "csx") return "csharp"
+  if (extension === "ps1" || extension === "psm1" || extension === "psd1") return "powershell"
+  if (extension === "js" || extension === "jsx" || extension === "mjs" || extension === "cjs") return "javascript"
+  if (extension === "md" || extension === "markdown") return "markdown"
+}

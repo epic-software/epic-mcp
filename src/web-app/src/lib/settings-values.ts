@@ -2,6 +2,7 @@ import type { SettingsPageDefinition, SettingsValues } from "./workspace-gateway
 
 export function editableSettingsValues(page: SettingsPageDefinition, values: SettingsValues): SettingsValues {
   return Object.fromEntries(page.fields.filter(field => !field.readOnly).map(field => {
+    if (field.editor === "toggle") return [field.id, values[field.id] === true]
     const value = typeof values[field.id] === "string" ? values[field.id] as string : ""
     return [field.id, field.editor === "url" ? value.trim() || null : value]
   }))

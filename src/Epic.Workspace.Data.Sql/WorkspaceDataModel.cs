@@ -16,6 +16,7 @@ public static class WorkspaceDataModel
     public static void Configure(ModelBuilder model)
     {
         model.ApplyConfiguration(new WorkspaceConfiguration());
+        model.ApplyConfiguration(new WorkspaceContextConfiguration());
         model.ApplyConfiguration(new WorkspaceRepositoryConfiguration());
         model.ApplyConfiguration(new ProviderConnectionConfiguration());
         model.ApplyConfiguration(new RepositoryRemoteConfiguration());

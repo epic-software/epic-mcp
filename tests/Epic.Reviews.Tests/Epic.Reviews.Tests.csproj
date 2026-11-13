@@ -1,0 +1,12 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <PropertyGroup>
+    <IsTestProject>true</IsTestProject>
+  </PropertyGroup>
+  <Import Project="../TestProject.props" />
+  <ItemGroup>
+    <ProjectReference Include="../../src/Epic.Reviews.Composition/Epic.Reviews.Composition.csproj" />
+    <ProjectReference Include="../../src/Epic.Reviews.Domain/Epic.Reviews.Domain.csproj" />
+    <ProjectReference Include="../../src/Epic.Reviews.Data.Sql/Epic.Reviews.Data.Sql.csproj" />
+    <ProjectReference Include="../../src/Epic.Database.Migrations/Epic.Database.Migrations.csproj" />
+  </ItemGroup>
+</Project>

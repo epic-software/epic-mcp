@@ -1,5 +1,5 @@
-using Epic.Workspace.Catalog.Data.Sql;
-using Epic.Workspace.Persistence;
+using Epic.Workspace.Contracts;
+
 using Epic.Workspace;
 using Epic.Infra.Sqlite;
 using Microsoft.EntityFrameworkCore;
@@ -22,9 +22,10 @@ public static class WorkspacePersistence
     /// <remarks>Registers operation-owned context factories and singleton ports. Deployment must provision the schema before readiness checks.</remarks>
     public static void AddWorkspacePersistence(this IServiceCollection services, string path)
     {
+        services.AddSingleton<IWorkspaceCatalogQueryService>(new SqliteWorkspaceCatalogQueryService(path));
         services.AddDbContextFactory<WorkspaceDbContext>(options => EpicDatabase.Configure(options, path));
         services.AddSingleton<IWorkspaceRegistrationStorageService>(new SqliteWorkspaceRegistrationStorageService(path));
-        services.AddSingleton<IRepositoryFolders, RepositoryFolderBrowser>();
+        services.AddSingleton<IWorkspaceContextStorageService>(new SqliteWorkspaceContextStorageService(path));
     }
 
     /// <summary>
@@ -39,7 +40,7 @@ public static class WorkspacePersistence
         SqliteSchemaValidationService.ReportFailureAsync(async () =>
         {
             await using var db = WorkspaceDbContext.Create(databasePath);
-            await SqliteSchemaValidationService.VerifyAsync(db, "ScopePullRequestIdentity", cancellationToken);
+            await SqliteSchemaValidationService.VerifyAsync(db, "AddWorkspaceContextBindings", cancellationToken);
             await SqliteWorkspaceCatalogSchemaService.VerifyReadyAsync(databasePath, cancellationToken);
         }, logger);
 }

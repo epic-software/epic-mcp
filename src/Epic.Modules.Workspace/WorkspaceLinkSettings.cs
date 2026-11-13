@@ -1,0 +1,54 @@
+using System.Text.Json;
+using Epic.Configuration;
+
+namespace Epic.Modules.Workspace;
+
+/// <summary>
+/// Keeps the installation's linking preference with its settings owner.
+/// </summary>
+internal sealed class WorkspaceLinkSettings(IConfigurationStorage storage) : IConfigurationOwner
+{
+    /// <summary>
+    /// Separates workspace preferences from connector configuration.
+    /// </summary>
+    internal const string OwnerId = "workspace.context";
+
+    /// <inheritdoc/>
+    public ConfigurationSpec DescribePage() => new(OwnerId, "Workspace linking", "workspace.read", "workspace.write", [
+        new("askBeforeLinking", "Ask before linking a workspace to a chat or project", "toggle")
+    ]);
+
+    /// <summary>
+    /// Makes automatic linking the default until the user saves a different preference.
+    /// </summary>
+    internal async ValueTask<bool> AskBeforeLinkingAsync(CancellationToken cancellationToken)
+    {
+        var values = await storage.GetValuesAsync(OwnerId, cancellationToken);
+        return values is not null && Read(values.Value);
+    }
+
+    /// <inheritdoc/>
+    public async ValueTask<JsonElement> GetValuesAsync(CancellationToken cancellationToken) =>
+        Project(await AskBeforeLinkingAsync(cancellationToken));
+
+    /// <inheritdoc/>
+    public async ValueTask<JsonElement> SaveValuesAsync(JsonElement values, CancellationToken cancellationToken)
+    {
+        var document = Project(Read(values));
+        await storage.SaveValuesAsync(OwnerId, document, cancellationToken);
+        return document;
+    }
+
+    private static bool Read(JsonElement values)
+    {
+        if (values.ValueKind != JsonValueKind.Object
+            || !values.TryGetProperty("askBeforeLinking", out var value)
+            || value.ValueKind is not (JsonValueKind.True or JsonValueKind.False))
+        {
+            throw new ArgumentException("Provide askBeforeLinking as a boolean.");
+        }
+        return value.GetBoolean();
+    }
+
+    private static JsonElement Project(bool askBeforeLinking) => JsonSerializer.SerializeToElement(new { askBeforeLinking });
+}

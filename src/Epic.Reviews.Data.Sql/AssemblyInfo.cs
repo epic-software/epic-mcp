@@ -4,3 +4,6 @@ using System.Runtime.CompilerServices;
 [assembly: InternalsVisibleTo("Epic.Database.Migrations")]
 // Persistence tests verify aggregate round trips and transactional failures.
 [assembly: InternalsVisibleTo("Epic.ContractTests")]
+
+// The owning acceptance suite uses real policy and persistence without transport.
+[assembly: InternalsVisibleTo("Epic.Reviews.Tests")]

@@ -1,24 +1,24 @@
 import assert from "node:assert/strict"
 import { test } from "node:test"
 import { describeConceptStructure } from "../src/modules/domain-driven-design/domain/concept-structure.ts"
-import { modelFixture } from "./model-fixture.ts"
+import type { Concept, ConceptRelationship } from "../src/modules/domain-driven-design/domain/model.ts"
 
-const findingId = "CON-FINDING"
-
-test("Finding structure separates owned identity, origin and Notes from shared revision evidence and other roots", () => {
-  const model = modelFixture()
-  const items = describeConceptStructure(findingId, model.concepts, model.relationships)
-  assert.deepEqual(items.slice(0, 2).map((item) => item.membership), ["Owned", "Owned"])
-  assert.deepEqual(items.filter((item) => item.membership === "Owned").map((item) => item.concept.name), ["FindingId", "FindingOrigin", "Note"])
-  assert.deepEqual(items.filter((item) => item.concept.kind === "Entity").map((item) => item.concept.name), ["Note", "ConcernContentRevision", "VerificationObservation"])
-  assert.equal(items.filter((item) => item.concept.kind === "ValueObject").length, 15)
-  assert.equal(items.find((item) => item.concept.name === "Reporter")!.membership, "Referenced")
-  assert.equal(items.find((item) => item.concept.name === "ConcernContentRevision")!.paths.length, 2)
-  assert.ok(items.find((item) => item.concept.name === "LineRange")!.paths.some((path) => path.includes("SourcePin")))
-  assert.deepEqual(items.filter((item) => item.concept.kind === "AggregateRoot").map((item) => item.concept.name), ["Flag"])
-  assert.ok(model.relationships.filter((edge) => edge.targetId === "CON-CONTENT-REVISION").every((edge) => edge.kind === "References"))
-  assert.match(model.concepts.find((concept) => concept.id === "CON-REPORTER")!.notes, /not inferred from RaisedBy/)
-  assert.match(model.concepts.find((concept) => concept.id === "CON-SOURCE-PIN")!.notes, /without a fabricated file path/)
-  assert.match(model.concepts.find((concept) => concept.id === "CON-REPRODUCTION-REPORT")!.notes, /null run inventory means provenance is unavailable/)
-  assert.match(model.concepts.find((concept) => concept.id === "CON-CONTENT-REVISION")!.notes, /null-versus-empty distinctions/)
+test("structure follows owned and referenced types but stops at another aggregate and excludes foreign contexts", () => {
+  const concept = (id: string, kind: Concept["kind"], contextId = "payments"): Concept =>
+    ({ id, name: id, kind, contextId, definition: id, notes: "", reviewStatus: "Draft" })
+  const concepts = [concept("Payment", "AggregateRoot"), concept("Line", "Entity"), concept("Amount", "ValueObject"),
+    concept("Rate", "ValueObject"), concept("Invoice", "AggregateRoot"), concept("InvoiceLine", "Entity"),
+    concept("Foreign", "Entity", "other")]
+  const link = (sourceId: string, targetId: string, kind: ConceptRelationship["kind"], role = targetId): ConceptRelationship =>
+    ({ contextId: "payments", sourceId, targetId, kind, role })
+  const links = [link("Payment", "Line", "Contains"), link("Line", "Amount", "Contains"),
+    link("Payment", "Rate", "References", "CurrentRate"), link("Payment", "Rate", "References", "PriorRate"),
+    link("Rate", "Amount", "References"), link("Payment", "Invoice", "References"),
+    link("Invoice", "InvoiceLine", "Contains"), link("Line", "Payment", "References"),
+    link("Payment", "Foreign", "References")]
+  const structure = describeConceptStructure("Payment", concepts, links)
+  assert.deepEqual(structure.filter(item => item.membership === "Owned").map(item => item.concept.id).sort(), ["Amount", "Line"])
+  assert.deepEqual(structure.filter(item => item.membership === "Referenced").map(item => item.concept.id).sort(), ["Invoice", "Rate"])
+  assert.deepEqual(structure.find(item => item.concept.id === "Rate")!.paths.sort(), ["CurrentRate", "PriorRate"])
+  assert.deepEqual(describeConceptStructure("missing", concepts, links), [])
 })

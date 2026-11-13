@@ -3,7 +3,10 @@ namespace Epic.Reviews.Contracts.PullRequests;
 /// <summary>
 /// Reports an unavailable pull request without exposing provider credentials.
 /// </summary>
-public sealed class PullRequestAccessException(string message, PullRequestFailureKind kind = PullRequestFailureKind.Unavailable) : Exception(message)
+public sealed class PullRequestAccessException(
+    string message,
+    PullRequestFailureKind kind = PullRequestFailureKind.Unavailable,
+    Exception? innerException = null) : Exception(message, innerException)
 {
     /// <summary>
     /// Allows callers to choose recovery without inspecting provider messages.

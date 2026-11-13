@@ -1,11 +1,13 @@
 using System.Collections.Immutable;
+using System.Text.Json;
 using Epic.Reviews.Contracts;
 using Epic.Reviews.Domain.Flag;
-using Epic.Workspace.Catalog.Data.Sql;
+using Epic.Workspace.Contracts;
 using Microsoft.Data.Sqlite;
 using Microsoft.EntityFrameworkCore;
-using DomainFinding = Epic.Reviews.Domain.Finding;
+using Microsoft.EntityFrameworkCore.Storage;
 using Contracts = Epic.Reviews.Contracts;
+using DomainFinding = Epic.Reviews.Domain.Finding;
 
 namespace Epic.Reviews.Data.Sql;
 
@@ -18,20 +20,28 @@ namespace Epic.Reviews.Data.Sql;
 /// digest validation. Continuation cursors are independent exclusive display numbers; they do not hold
 /// a snapshot open across requests. Database failures propagate rather than becoming empty inventories.
 /// </remarks>
-internal sealed class SqliteReviewQueryService(IDbContextFactory<ReviewsDbContext> factory) : IReviewQueryService
+internal sealed class SqliteReviewQueryService(IDbContextFactory<ReviewsDbContext> factory, IWorkspaceCatalogQueryService catalog) : IReviewQueryService
 {
     /// <inheritdoc/>
     public Task<ReviewSnapshot> ReadAsync(ReviewQuery query, CancellationToken cancellationToken)
     {
         ArgumentNullException.ThrowIfNull(query);
-        if (query.PageSize is < 1 or > 100) throw new ArgumentOutOfRangeException(nameof(query), "Page size must be between 1 and 100.");
-        if (query.FindingCursor is < 0 || query.FlagCursor is < 0) throw new ArgumentOutOfRangeException(nameof(query), "Continuation numbers cannot be negative.");
+        if (query.PageSize is < 1 or > 100)
+        {
+            throw new ArgumentOutOfRangeException(nameof(query), "Page size must be between 1 and 100.");
+        }
+
+        if (query.FindingCursor is < 0 || query.FlagCursor is < 0)
+        {
+            throw new ArgumentOutOfRangeException(nameof(query), "Continuation numbers cannot be negative.");
+        }
+
         return InSnapshot(query.WorkspaceId, async (db, labels) =>
         {
             var ids = labels.Keys.ToArray();
-            var findings = await Rows(db, FindingSql, ids).Where(row => query.FindingCursor == null || row.Number < query.FindingCursor)
+            List<SummaryRow> findings = await Rows(db, FindingSql, ids).Where(row => query.FindingCursor == null || row.Number < query.FindingCursor)
                 .OrderByDescending(row => row.Number).Take(query.PageSize + 1).ToListAsync(cancellationToken);
-            var flags = await Rows(db, FlagSql, ids).Where(row => query.FlagCursor == null || row.Number < query.FlagCursor)
+            List<SummaryRow> flags = await Rows(db, FlagSql, ids).Where(row => query.FlagCursor == null || row.Number < query.FlagCursor)
                 .OrderByDescending(row => row.Number).Take(query.PageSize + 1).ToListAsync(cancellationToken);
             return new ReviewSnapshot(Page(findings, query.PageSize, row => Finding(row, labels)),
                 Page(flags, query.PageSize, row => Flag(row, labels)));
@@ -43,12 +53,16 @@ internal sealed class SqliteReviewQueryService(IDbContextFactory<ReviewsDbContex
         InSnapshot<Contracts.FindingDetail?>(workspaceId, async (db, labels) =>
         {
             ArgumentException.ThrowIfNullOrWhiteSpace(findingId);
-            var row = await Rows(db, FindingSql, labels.Keys.ToArray()).SingleOrDefaultAsync(row => row.Id == findingId, cancellationToken);
-            if (row is null) return null;
+            SummaryRow? row = await Rows(db, FindingSql, labels.Keys.ToArray()).SingleOrDefaultAsync(row => row.Id == findingId, cancellationToken);
+            if (row is null)
+            {
+                return null;
+            }
+
             var identity = new Epic.Reviews.Domain.FindingId(findingId);
-            var finding = await SqliteFindingStorageService.WithDetails(db).IgnoreAutoIncludes().SingleAsync(x => x.Id == identity, cancellationToken);
-            var initial = ReviewEvidenceMapper.Map(finding.InitialContentRevision);
-            var current = finding.InitialContentRevisionId == finding.CurrentContentRevisionId ? initial : ReviewEvidenceMapper.Map(finding.CurrentContentRevision);
+            DomainFinding finding = await SqliteFindingStorageService.WithDetails(db).IgnoreAutoIncludes().SingleAsync(x => x.Id == identity, cancellationToken);
+            EvidenceRevision initial = ReviewEvidenceMapper.Map(finding.InitialContentRevision);
+            EvidenceRevision current = finding.InitialContentRevisionId == finding.CurrentContentRevisionId ? initial : ReviewEvidenceMapper.Map(finding.CurrentContentRevision);
             return new(Finding(row, labels), initial, current);
         }, cancellationToken);
 
@@ -57,28 +71,36 @@ internal sealed class SqliteReviewQueryService(IDbContextFactory<ReviewsDbContex
         InSnapshot<FlagDetail?>(workspaceId, async (db, labels) =>
         {
             var identity = new FlagId(flagId);
-            var row = await Rows(db, FlagSql, labels.Keys.ToArray()).SingleOrDefaultAsync(row => row.Id == flagId, cancellationToken);
-            if (row is null) return null;
-            var flag = await db.Set<Epic.Reviews.Domain.Flag.Flag>().Include(x => x.DraftContentRevision).SingleAsync(x => x.Id == identity, cancellationToken);
+            SummaryRow? row = await Rows(db, FlagSql, labels.Keys.ToArray()).SingleOrDefaultAsync(row => row.Id == flagId, cancellationToken);
+            if (row is null)
+            {
+                return null;
+            }
+
+            Flag flag = await db.Set<Epic.Reviews.Domain.Flag.Flag>().Include(x => x.DraftContentRevision).SingleAsync(x => x.Id == identity, cancellationToken);
             return new(Flag(row, labels), ReviewEvidenceMapper.Map(flag.DraftContentRevision));
         }, cancellationToken);
 
     private async Task<T> InSnapshot<T>(Guid workspaceId, Func<ReviewsDbContext, Dictionary<string, string>, Task<T>> read, CancellationToken token)
     {
-        if (workspaceId == Guid.Empty) throw new ArgumentException("A workspace ID is required.", nameof(workspaceId));
+        if (workspaceId == Guid.Empty)
+        {
+            throw new ArgumentException("A workspace ID is required.", nameof(workspaceId));
+        }
+
         try
         {
-            await using var db = await factory.CreateDbContextAsync(token);
+            await using ReviewsDbContext db = await factory.CreateDbContextAsync(token);
             await db.Database.OpenConnectionAsync(token);
-            using var transaction = ((SqliteConnection)db.Database.GetDbConnection()).BeginTransaction(deferred: true);
-            using var enlistment = db.Database.UseTransaction(transaction);
-            var labels = SqliteWorkspaceCatalogQueryService.InContext(db).ListRepositories(workspaceId, cancellationToken: token)
+            using SqliteTransaction transaction = ((SqliteConnection)db.Database.GetDbConnection()).BeginTransaction(deferred: true);
+            using IDbContextTransaction? enlistment = db.Database.UseTransaction(transaction);
+            var labels = catalog.ListRepositories(workspaceId, cancellationToken: token)
                 .ToDictionary(row => row.RepositoryId.ToString("D"), row => row.ShortName ?? row.RepositoryName);
-            var result = await read(db, labels);
+            T? result = await read(db, labels);
             await transaction.CommitAsync(token);
             return result;
         }
-        catch (Exception error) when (error is SqliteException or IOException or InvalidDataException)
+        catch (Exception error) when (error is SqliteException or IOException or InvalidDataException or JsonException)
         {
             throw new ReviewStorageException(ReviewStorageFailure.Unavailable, "The review evidence store is unavailable or corrupt.", error);
         }

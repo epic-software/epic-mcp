@@ -44,7 +44,7 @@ public sealed class GitHubPullRequestQueryService : IPullRequestQueryService
         GitHubRepositoryAddress address = GetRepositoryAddress(origin, cancellationToken);
         IReadOnlyList<PullDto> pullRequests = await _connection.ListAsync<PullDto>(
             $"{address.ApiPath}/pulls?state=open&sort=created&direction=desc",
-            cancellationToken).ConfigureAwait(false);
+            cancellationToken, readRepositoryId: pull => pull.Base.Repo?.Id).ConfigureAwait(false);
         var previews = new List<PullRequestPreviewDto>(pullRequests.Count);
 
         foreach (PullDto pullRequest in pullRequests
@@ -53,7 +53,7 @@ public sealed class GitHubPullRequestQueryService : IPullRequestQueryService
         {
             PullRequestMapping.Validate(pullRequest);
             IReadOnlyList<ReviewDto> reviews = await ReadReviewsAsync(
-                address, pullRequest.Number, cancellationToken).ConfigureAwait(false);
+                address, pullRequest.Number, pullRequest.Base.Repo!.Id, cancellationToken).ConfigureAwait(false);
 
             previews.Add(PullRequestMapping.Preview(pullRequest, reviews, DateTimeOffset.UtcNow));
         }
@@ -70,7 +70,7 @@ public sealed class GitHubPullRequestQueryService : IPullRequestQueryService
         GitHubRepositoryAddress address = GetRepositoryAddress(origin, cancellationToken);
         PullDto pullRequest = await ReadAsync(address, identity, cancellationToken).ConfigureAwait(false);
         IReadOnlyList<ReviewDto> reviews = await ReadReviewsAsync(
-            address, pullRequest.Number, cancellationToken).ConfigureAwait(false);
+            address, pullRequest.Number, pullRequest.Base.Repo!.Id, cancellationToken).ConfigureAwait(false);
 
         return PullRequestMapping.Preview(pullRequest, reviews, DateTimeOffset.UtcNow);
     }
@@ -147,10 +147,11 @@ public sealed class GitHubPullRequestQueryService : IPullRequestQueryService
     private Task<IReadOnlyList<ReviewDto>> ReadReviewsAsync(
         GitHubRepositoryAddress address,
         int number,
+        long repositoryId,
         CancellationToken cancellationToken)
     {
         string path = $"{address.ApiPath}/pulls/{number.ToString(CultureInfo.InvariantCulture)}/reviews";
-        return _connection.ListAsync<ReviewDto>(path, cancellationToken);
+        return _connection.ListAsync<ReviewDto>(path, cancellationToken, repositoryId);
     }
 
     private static int ValidateIdentity(GitHubRepositoryAddress address, PullRequestLocatorDto identity)

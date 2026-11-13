@@ -12,6 +12,7 @@ namespace Epic.UnitTests;
 public sealed class GitHubPullRequestTests
 {
     private const string Origin = "https://github.com/team/repo.git";
+    private const string RulesPlanMessage = "Upgrade to GitHub Pro or make this repository public to enable this feature.";
 
     [Theory]
     [InlineData("https://github.com/Team/repo.git")]
@@ -53,7 +54,7 @@ public sealed class GitHubPullRequestTests
             Respond = (path, _) => path.Contains("/reviews?") ? Array.Empty<object>() : path.EndsWith("page=1", StringComparison.Ordinal)
                 ? Enumerable.Range(1, 100).Select(number => GitHubTestApi.Pull(number)).ToArray() : new[] { GitHubTestApi.Pull(101) },
             NextPage = path => path.Contains("state=open") && path.EndsWith("page=1", StringComparison.Ordinal)
-                ? "https://api.github.com/repos/team/repo/pulls?state=open&sort=created&direction=desc&per_page=100&page=2" : null
+                ? "https://api.github.com/repositories/123/pulls?state=open&sort=created&direction=desc&per_page=100&page=2" : null
         };
         using var connection = api.Connect();
         var pulls = await new GitHubPullRequestQueryService(connection).ListActiveAsync(Origin, CancellationToken.None);
@@ -67,6 +68,7 @@ public sealed class GitHubPullRequestTests
         Assert.Equal("Provider description", pulls[0].Description);
         Assert.Equal(TimeSpan.Zero, pulls[0].Observation.CreatedAtUtc!.Value.Offset);
         Assert.Equal(2, api.Requests.Count(request => request.Path.Contains("state=open")));
+        Assert.Contains(api.Requests, request => request.Path.StartsWith("/repositories/123/pulls?", StringComparison.Ordinal));
     }
 
     [Theory]
@@ -149,6 +151,136 @@ public sealed class GitHubPullRequestTests
         Assert.Equal(comments, evidence.CommentCount);
         Assert.Equal("Succeeded", evidence.MergeStatus);
         Assert.Equal(paginate ? 2 : 1, api.Requests.Count(request => request.Path == "/graphql"));
+    }
+
+    [Fact]
+    public async Task Details_FollowsCanonicalRepositoryIdPaginationForTheSelectedFiles()
+    {
+        using var api = new GitHubTestApi
+        {
+            Respond = (path, body) =>
+            {
+                JsonNode result = JsonSerializer.SerializeToNode(GitHubTestApi.Detail(path, body))!;
+                if (path == "/repos/team/repo/pulls/42") result["changed_files"] = 2;
+                if (path.StartsWith("/repositories/123/", StringComparison.Ordinal)) result[0]!["filename"] = "second.cs";
+                return result;
+            },
+            NextPage = path => path.StartsWith("/repos/team/repo/pulls/42/files?", StringComparison.Ordinal)
+                ? "https://api.github.com/repositories/123/pulls/42/files?per_page=100&page=2" : null
+        };
+        using var connection = api.Connect();
+
+        var result = await new GitHubPullRequestQueryService(connection).GetDetailsAsync(Origin, GitHubTestApi.Identity(), CancellationToken.None);
+
+        Assert.Equal(new[] { "new.cs", "second.cs" }, result.Evidence.Changes.Select(change => change.Path));
+        Assert.Contains(api.Requests, request => request.Path == "/repositories/123/pulls/42/files?per_page=100&page=2");
+    }
+
+    [Theory]
+    [InlineData("https://api.github.com/repositories/999/pulls/42/files?per_page=100&page=2")]
+    [InlineData("https://api.github.com/repositories/123/pulls/7/files?per_page=100&page=2")]
+    [InlineData("https://api.github.com/repositories/123/issues/42/comments?per_page=100&page=2")]
+    [InlineData("https://other.example/repositories/123/pulls/42/files?per_page=100&page=2")]
+    [InlineData("http://api.github.com/repositories/123/pulls/42/files?per_page=100&page=2")]
+    [InlineData("https://user@api.github.com/repositories/123/pulls/42/files?per_page=100&page=2")]
+    [InlineData("https://github.com/repositories/123/pulls/42/files?per_page=100&page=2")]
+    [InlineData("https://api.github.com/repositories/123/pulls/42/files?per_page=100&page=2#fragment")]
+    [InlineData("https://api.github.com/repos/other/repo/pulls/42/files?per_page=100&page=2")]
+    public async Task Details_RejectsPaginationOutsideTheVerifiedRepositoryResource(string next)
+    {
+        using var api = new GitHubTestApi
+        {
+            Respond = (path, body) => GitHubTestApi.Detail(path, body),
+            NextPage = path => path.Contains("/files?") ? next : null
+        };
+        using var connection = api.Connect();
+
+        var error = await Assert.ThrowsAsync<PullRequestAccessException>(() =>
+            new GitHubPullRequestQueryService(connection).GetDetailsAsync(Origin, GitHubTestApi.Identity(), CancellationToken.None));
+
+        Assert.Equal(PullRequestFailureKind.InvalidResponse, error.Kind);
+        Assert.DoesNotContain(api.Requests, request => request.Path.StartsWith("/repositories/", StringComparison.Ordinal));
+    }
+
+    [Fact]
+    public async Task Details_LoadsWithoutPlanRestrictedRulesAndPreservesOtherRequirements()
+    {
+        using var api = new GitHubTestApi
+        {
+            Respond = (path, body) => path.Contains("/rules/branches/")
+                ? new HttpResponseMessage(HttpStatusCode.Forbidden)
+                {
+                    Content = new StringContent(JsonSerializer.Serialize(new { message = RulesPlanMessage }))
+                }
+                : GitHubTestApi.Detail(path, body)
+        };
+        using var connection = api.Connect();
+
+        var result = await new GitHubPullRequestQueryService(connection).GetDetailsAsync(Origin, GitHubTestApi.Identity(), CancellationToken.None);
+
+        Assert.Equal(GitHubTestApi.Identity(), result.Observation.Identity);
+        Assert.Single(result.Evidence.Commits);
+        Assert.Single(result.Evidence.Changes);
+        Assert.Equal("Provider description", result.Evidence.Description);
+        Assert.Equal(1, result.Evidence.RequiredApprovals);
+        Assert.Contains(result.Evidence.Policies, policy => policy.Name == "Repository rules"
+            && policy.Status == "Unavailable on this GitHub plan" && !policy.IsBlocking);
+        Assert.Contains(result.Evidence.Policies, policy => policy.Name == "missing" && policy.IsBlocking && policy.Status == "Pending");
+        Assert.Contains(result.Evidence.Policies, policy => policy.Name == "Required approvals" && policy.IsBlocking && policy.Status == "Pending");
+    }
+
+    [Theory]
+    [InlineData(HttpStatusCode.Forbidden, "{\"message\":\"Resource not accessible by personal access token\"}", PullRequestFailureKind.Permission)]
+    [InlineData(HttpStatusCode.Forbidden, "{\"message\":123}", PullRequestFailureKind.Permission)]
+    [InlineData(HttpStatusCode.Forbidden, "invalid JSON test-secret", PullRequestFailureKind.Permission)]
+    [InlineData(HttpStatusCode.Unauthorized, "{\"message\":\"" + RulesPlanMessage + "\"}", PullRequestFailureKind.Authentication)]
+    [InlineData(HttpStatusCode.NotFound, "{\"message\":\"" + RulesPlanMessage + "\"}", PullRequestFailureKind.Unavailable)]
+    public async Task Details_RejectsRulesAuthorizationAndUnexpectedErrors(HttpStatusCode status, string body, PullRequestFailureKind kind)
+    {
+        using var api = new GitHubTestApi
+        {
+            Respond = (path, request) => path.Contains("/rules/branches/")
+                ? new HttpResponseMessage(status) { Content = new StringContent(body) }
+                : GitHubTestApi.Detail(path, request)
+        };
+        using var connection = api.Connect();
+
+        var error = await Assert.ThrowsAsync<PullRequestAccessException>(() =>
+            new GitHubPullRequestQueryService(connection).GetDetailsAsync(Origin, GitHubTestApi.Identity(), CancellationToken.None));
+
+        Assert.Equal(kind, error.Kind);
+        Assert.DoesNotContain("test-secret", error.ToString());
+    }
+
+    [Fact]
+    public async Task Details_DoesNotIgnorePlanMessageOnAnotherEndpointOrRateLimit()
+    {
+        using var api = new GitHubTestApi
+        {
+            Respond = (path, request) => path.Contains("/files?")
+                ? new HttpResponseMessage(HttpStatusCode.Forbidden)
+                {
+                    Content = new StringContent(JsonSerializer.Serialize(new { message = RulesPlanMessage }))
+                }
+                : GitHubTestApi.Detail(path, request)
+        };
+        using var connection = api.Connect();
+        var service = new GitHubPullRequestQueryService(connection);
+        Assert.Equal(PullRequestFailureKind.Permission, (await Assert.ThrowsAsync<PullRequestAccessException>(() =>
+            service.GetDetailsAsync(Origin, GitHubTestApi.Identity(), CancellationToken.None))).Kind);
+
+        api.Respond = (path, request) =>
+        {
+            if (!path.Contains("/rules/branches/")) return GitHubTestApi.Detail(path, request);
+            var response = new HttpResponseMessage(HttpStatusCode.Forbidden)
+            {
+                Content = new StringContent(JsonSerializer.Serialize(new { message = RulesPlanMessage }))
+            };
+            response.Headers.TryAddWithoutValidation("X-RateLimit-Remaining", "0");
+            return response;
+        };
+        Assert.Equal(PullRequestFailureKind.RateLimit, (await Assert.ThrowsAsync<PullRequestAccessException>(() =>
+            service.GetDetailsAsync(Origin, GitHubTestApi.Identity(), CancellationToken.None))).Kind);
     }
 
     [Fact]
@@ -333,6 +465,23 @@ public sealed class GitHubPullRequestTests
         var error = await Assert.ThrowsAsync<PullRequestAccessException>(() => new GitHubPullRequestQueryService(connection).ListActiveAsync(Origin, CancellationToken.None));
         Assert.DoesNotContain("test-secret", error.ToString());
         Assert.Single(api.Requests);
+    }
+
+    [Fact]
+    public async Task ListActiveAsync_TransportFollowedRedirect_ThrowsInvalidOperationException()
+    {
+        using var api = new GitHubTestApi
+        {
+            SendResponse = _ => Task.FromResult(new HttpResponseMessage(HttpStatusCode.OK)
+            {
+                RequestMessage = new HttpRequestMessage(HttpMethod.Get, "https://other.example/repos/team/repo/pulls"),
+                Content = new StringContent("[]")
+            })
+        };
+        using var connection = api.Connect();
+
+        await Assert.ThrowsAsync<InvalidOperationException>(() =>
+            new GitHubPullRequestQueryService(connection).ListActiveAsync(Origin, CancellationToken.None));
     }
 
     [Fact]

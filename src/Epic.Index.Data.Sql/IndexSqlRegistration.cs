@@ -1,8 +1,7 @@
-using Epic.Infra.Sqlite;
-using Epic.Workspace.Catalog.Data.Sql;
 using Epic.Index;
+using Epic.Infra.Sqlite;
+using Epic.Workspace.Contracts;
 using Microsoft.Extensions.DependencyInjection;
-
 using Microsoft.Extensions.Logging;
 
 namespace Epic.Index.Data.Sql;
@@ -23,7 +22,11 @@ public static class IndexSqlRegistration
     /// </remarks>
     public static void AddIndexDataSql(this IServiceCollection services, string databasePath)
     {
-        services.AddSingleton<IIndexStorageService>(new SqliteIndexStorageService(databasePath));
+        services.AddSingleton(provider => new SqliteIndexStorageService(databasePath, provider.GetRequiredService<IWorkspaceCatalogQueryService>()));
+        services.AddSingleton<IIndexCatalogStore>(provider => provider.GetRequiredService<SqliteIndexStorageService>());
+        services.AddSingleton<IIndexDocumentStore>(provider => provider.GetRequiredService<SqliteIndexStorageService>());
+        services.AddSingleton<IIndexSummaryStore>(provider => provider.GetRequiredService<SqliteIndexStorageService>());
+        services.AddSingleton<IDossierStore>(provider => provider.GetRequiredService<SqliteIndexStorageService>());
     }
 
     /// <summary>
@@ -38,7 +41,6 @@ public static class IndexSqlRegistration
         SqliteSchemaValidationService.ReportFailureAsync(async () =>
         {
             await using var db = IndexDbContext.Create(databasePath);
-            await SqliteSchemaValidationService.VerifyAsync(db, "RemoveIndexProjectWorkspaces", cancellationToken);
-            await SqliteWorkspaceCatalogSchemaService.VerifyReadyAsync(databasePath, cancellationToken);
+            await SqliteSchemaValidationService.VerifyAsync(db, "AddIndexUploadReceipts", cancellationToken);
         }, logger);
 }

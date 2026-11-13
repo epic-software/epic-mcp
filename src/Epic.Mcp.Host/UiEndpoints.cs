@@ -36,14 +36,14 @@ internal static class UiEndpoints
     /// <param name="modules">Successfully initialized modules.</param>
     /// <param name="registry">Ready capability registry.</param>
     /// <param name="token">Validated bearer secret; only a fixed-time SHA256 comparison is retained.</param>
-    public static void Map(WebApplication app, IReadOnlyList<LoadedModule> modules, CapabilityRegistry registry, string token)
+    public static void Map(WebApplication app, IReadOnlyList<IMcpModule> modules, CapabilityRegistry registry, string token)
     {
         var handlers = app.Services.GetServices<IModuleActions>().ToDictionary(handler => handler.ModuleId, StringComparer.Ordinal);
         var httpActions = new Dictionary<string, IModuleActions>(StringComparer.Ordinal);
         foreach (var item in modules)
         {
-            if (!handlers.TryGetValue(item.Module.Id, out var handler)) continue;
-            foreach (var capability in item.Module.Capabilities)
+            if (!handlers.TryGetValue(item.Id, out var handler)) continue;
+            foreach (var capability in item.Capabilities)
                 httpActions.Add(capability.Action, handler);
         }
 
@@ -65,7 +65,10 @@ internal static class UiEndpoints
         });
         var limiter = new FixedWindowRateLimiter(new FixedWindowRateLimiterOptions
         {
-            PermitLimit = 500, Window = TimeSpan.FromSeconds(1), QueueLimit = 0, AutoReplenishment = true
+            PermitLimit = 500,
+            Window = TimeSpan.FromSeconds(1),
+            QueueLimit = 0,
+            AutoReplenishment = true
         });
         app.Lifetime.ApplicationStopped.Register(limiter.Dispose);
         app.Use(async (context, next) =>
@@ -93,7 +96,7 @@ internal static class UiEndpoints
         object DescribeHttpCapabilities(ICapabilityAuthorization authorization) => new
         {
             registry.Ready,
-            Modules = registry.Ready ? modules.Select(item => item.Module.Id).ToArray() : [],
+            Modules = registry.Ready ? modules.Select(item => item.Id).ToArray() : [],
             Actions = registry.Ready ? httpActions.Keys.Where(authorization.Allows).Order(StringComparer.Ordinal).ToArray() : []
         };
         app.MapGet("/api/capabilities", DescribeHttpCapabilities);

@@ -27,6 +27,9 @@ public sealed class AdoSettingsTests
     [InlineData("https://user:password@dev.azure.com/contoso")]
     [InlineData("https://dev.azure.com/contoso?token=value")]
     [InlineData("https://dev.azure.com/contoso#fragment")]
+    [InlineData("https://dev.azure.com:8443/contoso")]
+    [InlineData("https://dev.azure.com.evil.test/contoso")]
+    [InlineData("https://untrusted.example/contoso")]
     public void ConfigureAzureDevOps_RejectsInvalidOrganizationUrlsWithoutChangingSettings(string url)
     {
         var original = new Uri("https://dev.azure.com/original");

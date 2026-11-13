@@ -1,0 +1,159 @@
+using System.Net;
+using Epic.Reviews.Contracts.Comments;
+using Epic.Reviews.Contracts.PullRequests;
+using Microsoft.VisualStudio.Services.Common;
+using Microsoft.VisualStudio.Services.WebApi;
+using Xunit;
+
+namespace Epic.UnitTests;
+
+[Trait("Requirement", "ado-pull-request-adapters")]
+public sealed class AdoPullRequestFailureTests
+{
+    [Theory]
+    [InlineData("list")]
+    [InlineData("get")]
+    [InlineData("details")]
+    [InlineData("policy")]
+    [InlineData("connect")]
+    [InlineData("post")]
+    [InlineData("reply")]
+    [InlineData("edit")]
+    [InlineData("delete")]
+    public async Task Operations_PreserveProviderCauseAndRecoveryKindWithoutLeakingMessage(string operation)
+    {
+        foreach ((Exception cause, PullRequestFailureKind expected) in ProviderFailures())
+        {
+            using var api = new AdoTestApi();
+
+            PullRequestAccessException failure = await Assert.ThrowsAsync<PullRequestAccessException>(() =>
+                InvokeAsync(api, operation, cause, CancellationToken.None));
+
+            Assert.Equal(expected, failure.Kind);
+            Assert.Same(cause, failure.InnerException);
+            Assert.DoesNotContain("test-token", failure.Message);
+            Assert.True(Assert.Single(api.Connections).IsDisposed);
+            int writes = api.Git.CreatedThreads.Count + api.Git.CreatedComments.Count
+                + api.Git.UpdatedComments.Count + api.Git.DeletedComments.Count;
+            bool isWrite = operation is "post" or "reply" or "edit" or "delete";
+            Assert.Equal(isWrite ? 1 : 0, writes);
+            if (isWrite && expected is PullRequestFailureKind.Unavailable or PullRequestFailureKind.InvalidResponse)
+            {
+                Assert.Contains("may have completed", failure.Message);
+            }
+        }
+    }
+
+    [Theory]
+    [InlineData("list")]
+    [InlineData("get")]
+    [InlineData("details")]
+    [InlineData("policy")]
+    [InlineData("connect")]
+    [InlineData("post")]
+    [InlineData("reply")]
+    [InlineData("edit")]
+    [InlineData("delete")]
+    public async Task Operations_LeaveProgrammingErrorsUnchangedAndDisposeConnection(string operation)
+    {
+        foreach (Exception cause in new Exception[] { new InvalidOperationException("Bug"), new NullReferenceException("Bug") })
+        {
+            using var api = new AdoTestApi();
+
+            Exception? failure = await Record.ExceptionAsync(() => InvokeAsync(api, operation, cause, CancellationToken.None));
+
+            Assert.Same(cause, failure);
+            Assert.True(Assert.Single(api.Connections).IsDisposed);
+        }
+    }
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task Operations_PreserveCallerCancellationDuringProviderRead(bool write)
+    {
+        using var api = new AdoTestApi();
+        using var cancellation = new CancellationTokenSource();
+        api.Signal = cancellation.Token;
+        api.Git.OnCall = operation =>
+        {
+            if (operation == "Read")
+            {
+                cancellation.Cancel();
+            }
+        };
+
+        OperationCanceledException failure = await Assert.ThrowsAnyAsync<OperationCanceledException>(() =>
+            write
+                ? api.CreateComments().PostAsync(AdoTestApi.Origin, AdoTestApi.Identity, "Body", null, cancellation.Token)
+                : api.CreateQueries().GetAsync(AdoTestApi.Origin, AdoTestApi.Identity, cancellation.Token));
+
+        Assert.Equal(cancellation.Token, failure.CancellationToken);
+        Assert.Empty(api.Git.CreatedThreads);
+        Assert.True(Assert.Single(api.Connections).IsDisposed);
+    }
+
+    private static Task InvokeAsync(AdoTestApi api, string operation, Exception cause, CancellationToken cancellationToken)
+    {
+        api.Git.Failure = cause;
+        api.Git.FailureAt = operation switch
+        {
+            "list" => "List",
+            "post" => "Post",
+            "reply" => "Reply",
+            "edit" => "Edit",
+            "delete" => "Delete",
+            _ => "Read"
+        };
+
+        if (operation == "connect")
+        {
+            api.ClientFailure = cause;
+        }
+
+        if (operation == "policy")
+        {
+            api.Git.Failure = null;
+            api.Policies.Failure = cause;
+        }
+
+        var target = new CommentReferenceDto(AdoTestApi.Identity, CommentKind.General, "7", "10");
+        return operation switch
+        {
+            "list" => api.CreateQueries().ListActiveAsync(AdoTestApi.Origin, cancellationToken),
+            "get" or "connect" => api.CreateQueries().GetAsync(AdoTestApi.Origin, AdoTestApi.Identity, cancellationToken),
+            "details" or "policy" => api.CreateQueries().GetDetailsAsync(AdoTestApi.Origin, AdoTestApi.Identity, cancellationToken),
+            "post" => api.CreateComments().PostAsync(AdoTestApi.Origin, AdoTestApi.Identity, "Body", null, cancellationToken),
+            "reply" => api.CreateComments().ReplyAsync(AdoTestApi.Origin, target, "Reply", cancellationToken),
+            "edit" => api.CreateComments().EditAsync(AdoTestApi.Origin, target, "Edit", cancellationToken),
+            "delete" => api.CreateComments().DeleteAsync(AdoTestApi.Origin, target, cancellationToken),
+            _ => throw new ArgumentException("Unknown operation.", nameof(operation))
+        };
+    }
+
+    private static IEnumerable<(Exception Cause, PullRequestFailureKind Kind)> ProviderFailures()
+    {
+        (HttpStatusCode Status, PullRequestFailureKind Kind)[] responses =
+        [
+            (HttpStatusCode.Unauthorized, PullRequestFailureKind.Authentication),
+            (HttpStatusCode.Forbidden, PullRequestFailureKind.Permission),
+            (HttpStatusCode.TooManyRequests, PullRequestFailureKind.RateLimit),
+            (HttpStatusCode.BadRequest, PullRequestFailureKind.Validation),
+            (HttpStatusCode.UnprocessableEntity, PullRequestFailureKind.Validation),
+            (HttpStatusCode.NotFound, PullRequestFailureKind.Unavailable),
+            (HttpStatusCode.ServiceUnavailable, PullRequestFailureKind.Unavailable)
+        ];
+        foreach ((HttpStatusCode status, PullRequestFailureKind kind) in responses)
+        {
+            yield return (new HttpRequestException("test-token", null, status), kind);
+            yield return (new VssServiceResponseException(status, "test-token", null!), kind);
+        }
+
+        yield return (new VssAuthenticationException("test-token"), PullRequestFailureKind.Authentication);
+        yield return (new VssUnauthorizedException("test-token"), PullRequestFailureKind.Authentication);
+        yield return (new VssServiceException("test-token"), PullRequestFailureKind.Unavailable);
+        yield return (new OperationCanceledException("Provider timeout"), PullRequestFailureKind.Unavailable);
+        yield return (new Newtonsoft.Json.JsonReaderException("test-token"), PullRequestFailureKind.InvalidResponse);
+        yield return (new System.Text.Json.JsonException("test-token"), PullRequestFailureKind.InvalidResponse);
+    }
+}

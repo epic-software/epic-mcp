@@ -1,44 +1,121 @@
+[CmdletBinding()]
+param(
+  [string]$Version,
+  [string]$Database = $env:EPIC_DATABASE
+)
 $ErrorActionPreference = 'Stop'
 $repo = 'https://github.com/epic-software/epic-mcp'
 $api = 'https://api.github.com/repos/epic-software/epic-mcp/releases'
+if (-not [System.Runtime.InteropServices.RuntimeInformation]::IsOSPlatform([System.Runtime.InteropServices.OSPlatform]::Windows)) { throw 'Use scripts/install.sh on Linux.' }
 $arch = [System.Runtime.InteropServices.RuntimeInformation]::OSArchitecture.ToString()
-$rid = switch ($arch) { 'X64' { 'win-x64' } default { throw "Unsupported Windows architecture: $arch" } }
-$tags = @()
-for ($page = 1; ; $page++) {
-  $releases = @(Invoke-RestMethod "$api`?per_page=100&page=$page")
-  $tags += $releases | Where-Object { -not $_.draft -and $_.prerelease -and $_.tag_name -match '^main-\d+-\d+$' } | Select-Object -ExpandProperty tag_name
-  if ($releases.Count -lt 100) { break }
+if ($arch -ne 'X64') { throw "Unsupported Windows architecture: $arch" }
+if (-not $Database) { $Database = Join-Path $env:LOCALAPPDATA 'Epic/epic.db' }
+if ($Database -notmatch '^(?:[A-Za-z]:[\\/]|\\\\[^\\/]+[\\/][^\\/]+[\\/])') { throw 'EPIC_DATABASE must be an absolute path.' }
+$Database = [IO.Path]::GetFullPath($Database)
+$base = [IO.Path]::GetFullPath((Join-Path $env:LOCALAPPDATA 'EpicMcp'))
+if ($Database.StartsWith($base + [IO.Path]::DirectorySeparatorChar, [StringComparison]::OrdinalIgnoreCase) -or $Database -eq $base) {
+  throw 'Keep EPIC_DATABASE outside the EpicMcp installation directory so updates can replace binaries safely.'
 }
-$tag = $tags | Sort-Object @{ Expression = { [long]($_ -split '-')[1] }; Descending = $true }, @{ Expression = { [long]($_ -split '-')[2] }; Descending = $true } | Select-Object -First 1
-if (-not $tag) { throw 'No successful main release found.' }
-$base = Join-Path $env:LOCALAPPDATA 'EpicMcp'
-New-Item -ItemType Directory -Force -Path $base | Out-Null
+$current = Join-Path $base 'current'
+$lock = Join-Path $base '.install-lock'
 $stage = Join-Path $base ('.install-' + [Guid]::NewGuid().ToString('N'))
-New-Item -ItemType Directory -Path $stage | Out-Null
+$backup = Join-Path $base ('.previous-' + [Guid]::NewGuid().ToString('N'))
+$databaseStage = Join-Path ([IO.Path]::GetDirectoryName($Database)) ('.epic-install-' + [Guid]::NewGuid().ToString('N'))
+$candidate = Join-Path $databaseStage 'epic.db'
+$databaseBackup = $Database + '.previous-' + [Guid]::NewGuid().ToString('N')
+
+function Remove-InstallDirectory([string]$Path, [string]$Parent) {
+  $resolved = [IO.Path]::GetFullPath($Path)
+  $allowed = [IO.Path]::GetFullPath($Parent).TrimEnd([IO.Path]::DirectorySeparatorChar) + [IO.Path]::DirectorySeparatorChar
+  if (-not $resolved.StartsWith($allowed, [StringComparison]::OrdinalIgnoreCase)) { throw 'Installer cleanup escaped its directory.' }
+  if (Test-Path -LiteralPath $resolved) { Remove-Item -LiteralPath $resolved -Recurse -Force }
+}
+
+New-Item -ItemType Directory -Force -Path $base | Out-Null
+try { New-Item -ItemType Directory -Path $lock -ErrorAction Stop | Out-Null }
+catch { throw "Another installation is active. If it was interrupted, stop Epic and remove $lock before retrying." }
+$oldMoved = $false
+$databaseMoved = $false
+$newDatabaseMoved = $false
 try {
-  $asset = "epic-$rid.zip"
-  $archive = Join-Path $stage $asset
-  Invoke-WebRequest "$repo/releases/download/$tag/$asset" -OutFile $archive
-  $checksum = Join-Path $stage 'checksum'
-  Invoke-WebRequest "$repo/releases/download/$tag/$asset.sha256" -OutFile $checksum
-  $expected = (Get-Content -LiteralPath $checksum -Raw).Trim().Split(' ')[0]
-  if ((Get-FileHash -LiteralPath $archive -Algorithm SHA256).Hash -ne $expected) { throw 'Checksum verification failed.' }
-  $contents = Join-Path $stage 'contents'
-  Expand-Archive -LiteralPath $archive -DestinationPath $contents
-  if (-not (Test-Path (Join-Path $contents 'Epic.Mcp.Host.exe')) -or -not (Test-Path (Join-Path $contents 'modules'))) { throw 'Invalid release bundle.' }
-  Set-Content -LiteralPath (Join-Path $contents 'VERSION') -Value $tag
-  $current = Join-Path $base 'current'
-  $backup = Join-Path $base ('.previous-' + [Guid]::NewGuid().ToString('N'))
-  if (Test-Path $current) { Move-Item -LiteralPath $current -Destination $backup }
-  try { Move-Item -LiteralPath $contents -Destination $current }
-  catch {
-    if (Test-Path $backup) {
-      try { Move-Item -LiteralPath $backup -Destination $current }
-      catch { Write-Warning "Restore failed. Your previous installation remains at $backup" }
+  if ($Version -and $Version -notmatch '^main-\d+-\d+$') { throw 'Version must be a main release tag, for example main-10-1.' }
+  if (-not $Version) {
+    Write-Host '[1/4] Finding the latest successful main release...'
+    $tags = @()
+    for ($page = 1; ; $page++) {
+      $releases = @(Invoke-RestMethod "$api`?per_page=100&page=$page")
+      $tags += $releases | Where-Object { -not $_.draft -and $_.prerelease -and $_.tag_name -match '^main-\d+-\d+$' } | Select-Object -ExpandProperty tag_name
+      if ($releases.Count -lt 100) { break }
     }
-    throw
+    $Version = $tags | Sort-Object @{ Expression = { [long]($_ -split '-')[1] }; Descending = $true }, @{ Expression = { [long]($_ -split '-')[2] }; Descending = $true } | Select-Object -First 1
+    if (-not $Version) { throw 'No successful main release found.' }
   }
-  if (Test-Path $backup) { Remove-Item -LiteralPath $backup -Recurse -Force }
-  Write-Host "Installed $tag at $current"
-  Write-Host "Register with Codex: codex mcp add epic --env MCP_MODULES=reviews,index,workspace-catalog,domain-driven-design -- `"$current\Epic.Mcp.Host.exe`""
-} finally { Remove-Item -LiteralPath $stage -Recurse -Force }
+  $versionFile = Join-Path $current 'VERSION'
+  $databaseFile = Join-Path $current 'DATABASE'
+  $upToDate = (Test-Path -LiteralPath $versionFile) -and (Get-Content -LiteralPath $versionFile -Raw).Trim() -eq $Version -and
+    (Test-Path -LiteralPath $databaseFile) -and (Get-Content -LiteralPath $databaseFile -Raw).Trim() -eq $Database -and
+    (Test-Path -LiteralPath $Database -PathType Leaf)
+  if ($upToDate) { Write-Host "Already installed: $Version" }
+  else {
+    Write-Host "[2/4] Downloading and verifying $Version..."
+    New-Item -ItemType Directory -Path $stage | Out-Null
+    $asset = 'epic-win-x64.zip'
+    $archive = Join-Path $stage $asset
+    Invoke-WebRequest "$repo/releases/download/$Version/$asset" -OutFile $archive
+    $checksum = Join-Path $stage 'checksum'
+    Invoke-WebRequest "$repo/releases/download/$Version/$asset.sha256" -OutFile $checksum
+    $expected = (Get-Content -LiteralPath $checksum -Raw).Trim().Split(' ')[0]
+    if ($expected -notmatch '^[a-fA-F0-9]{64}$' -or (Get-FileHash -LiteralPath $archive -Algorithm SHA256).Hash -ne $expected) { throw 'Checksum verification failed.' }
+    $contents = Join-Path $stage 'contents'
+    Expand-Archive -LiteralPath $archive -DestinationPath $contents
+    $required = @('Epic.Mcp.Host.exe', 'Epic.Database.Migrations.exe', 'Epic.Workspace.Contracts.dll', 'Epic.Reviews.Contracts.dll', 'e_sqlite3.dll')
+    $required += @('Workspace', 'DomainDrivenDesign', 'Index', 'WorkspaceCatalog', 'Reviews') | ForEach-Object { "Epic.Modules.$_.dll" }
+    foreach ($file in $required) {
+      if (-not (Test-Path -LiteralPath (Join-Path $contents $file) -PathType Leaf)) { throw "Invalid release bundle: missing $file." }
+    }
+    [IO.File]::WriteAllText((Join-Path $contents 'VERSION'), $Version + "`r`n")
+    [IO.File]::WriteAllText((Join-Path $contents 'DATABASE'), $Database + "`r`n")
+    Write-Host '[3/4] Preparing a database copy. Stop all clients using Epic before updating.'
+    New-Item -ItemType Directory -Force -Path $databaseStage | Out-Null
+    $maintenance = Join-Path $contents 'Epic.Database.Migrations.exe'
+    if (Test-Path -LiteralPath $Database -PathType Leaf) {
+      & $maintenance copy $Database $candidate
+      if ($LASTEXITCODE) { throw 'Database copy failed. The active installation was kept.' }
+    }
+    & $maintenance prepare $candidate
+    if ($LASTEXITCODE) { throw 'Database preparation failed. The active installation was kept.' }
+    if ((Test-Path -LiteralPath "$Database-wal") -or (Test-Path -LiteralPath "$Database-shm")) { throw 'Stop all Epic clients before updating. The active database still has SQLite sidecar files.' }
+    Write-Host '[4/4] Activating the verified release...'
+    try {
+      if (Test-Path -LiteralPath $current) { Move-Item -LiteralPath $current -Destination $backup; $oldMoved = $true }
+      if (Test-Path -LiteralPath $Database) { Move-Item -LiteralPath $Database -Destination $databaseBackup; $databaseMoved = $true }
+      Move-Item -LiteralPath $candidate -Destination $Database
+      $newDatabaseMoved = $true
+      Move-Item -LiteralPath $contents -Destination $current
+    }
+    catch {
+      $activationError = $_
+      try {
+        if ($newDatabaseMoved) { Remove-Item -LiteralPath $Database -Force }
+        if ($databaseMoved) { Move-Item -LiteralPath $databaseBackup -Destination $Database }
+        if ($oldMoved) { Move-Item -LiteralPath $backup -Destination $current }
+      }
+      catch { Write-Warning "Restore failed. Recover the previous binaries from $backup and database from $databaseBackup. $($_.Exception.Message)" }
+      throw "Activation failed. Stop Epic clients and retry. $($activationError.Exception.Message)"
+    }
+    try { Remove-InstallDirectory $backup $base }
+    catch { Write-Warning "Installed successfully. Previous binaries remain at $backup" }
+    Write-Host "Installed $Version at $current"
+    if ($databaseMoved) { Write-Host "Previous database: $databaseBackup" }
+  }
+  Write-Host "Database: $Database"
+  Write-Host "Register with Codex: codex mcp add epic --env `"EPIC_DATABASE=$Database`" --env MCP_MODULES=reviews,index,workspace-catalog,domain-driven-design -- `"$current\Epic.Mcp.Host.exe`""
+  Write-Host 'Reconnect your MCP client. Run this installer again to update.'
+}
+finally {
+  try {
+    Remove-InstallDirectory $stage $base
+    Remove-InstallDirectory $databaseStage ([IO.Path]::GetDirectoryName($Database))
+  }
+  finally { Remove-InstallDirectory $lock $base }
+}

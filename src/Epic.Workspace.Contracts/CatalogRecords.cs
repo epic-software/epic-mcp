@@ -1,5 +1,4 @@
-using Epic.Reviews.Contracts.Repositories;
-
+using Epic.Workspace.Contracts;
 namespace Epic.Workspace.Contracts;
 
 /// <summary>

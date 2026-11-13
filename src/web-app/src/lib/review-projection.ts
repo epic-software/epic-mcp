@@ -1,7 +1,8 @@
+import type { Immutable } from "./review-state.ts"
 import type { EvidenceRevision, FindingDetail, FindingSummary, FlagDetail, FlagSummary, RevisionSummary, ReviewScope } from "./review-contracts.ts"
 import type { ConcernContentRevisionViewModel, ReviewWorkspaceViewModel } from "../viewmodels/findings.ts"
 
-export function projectRevision(repositoryId: string, revision: RevisionSummary | EvidenceRevision): ConcernContentRevisionViewModel {
+export function projectRevision(repositoryId: string, revision: Immutable<RevisionSummary | EvidenceRevision>): ConcernContentRevisionViewModel {
   const evidence = "evidence" in revision ? revision.evidence : null
   const presentation = "presentation" in revision ? revision.presentation : null
   const reporter = evidence ? evidence.reporter : "reporter" in revision ? revision.reporter : null
@@ -34,16 +35,15 @@ export function projectRevision(repositoryId: string, revision: RevisionSummary 
   }
 }
 
-export function projectReviews(findings: readonly FindingSummary[], flags: readonly FlagSummary[], findingDetails: readonly FindingDetail[] = [], flagDetails: readonly FlagDetail[] = []): ReviewWorkspaceViewModel {
+export function projectReviews(findings: Immutable<readonly FindingSummary[]>, flags: Immutable<readonly FlagSummary[]>, findingDetails: Immutable<readonly FindingDetail[]> = [], flagDetails: Immutable<readonly FlagDetail[]> = []): ReviewWorkspaceViewModel {
   const findingMap = new Map(findings.map(finding => [finding.id, finding]))
   const flagMap = new Map(flags.map(flag => [flag.id, flag]))
   findingDetails.forEach(detail => findingMap.set(detail.summary.id, detail.summary))
   flagDetails.forEach(detail => flagMap.set(detail.summary.id, detail.summary))
   const revisions = new Map<string, ConcernContentRevisionViewModel>()
-  const put = (repositoryId: string, revision: RevisionSummary | EvidenceRevision) => revisions.set(repositoryId + "\0" + revision.id, projectRevision(repositoryId, revision))
+  const put = (repositoryId: string, revision: Immutable<RevisionSummary | EvidenceRevision>) => revisions.set(repositoryId + "\0" + revision.id, projectRevision(repositoryId, revision))
   for (const finding of findingMap.values()) {
     put(finding.scope.repositoryId, finding.revision)
-    put(finding.scope.repositoryId, { ...finding.revision, id: finding.initialRevisionId })
   }
   for (const flag of flagMap.values()) put(flag.scope.repositoryId, flag.revision)
   for (const detail of findingDetails) {
@@ -51,7 +51,7 @@ export function projectReviews(findings: readonly FindingSummary[], flags: reado
     put(detail.summary.scope.repositoryId, detail.currentRevision)
   }
   for (const detail of flagDetails) put(detail.summary.scope.repositoryId, detail.revision)
-  function owner(scope: ReviewScope) {
+  function owner(scope: Immutable<ReviewScope>) {
     return {
       repositoryId: scope.repositoryId, repositoryName: scope.repositoryName ?? scope.repositoryId,
       branch: scope.pullRequest?.branch ?? null, commit: null,

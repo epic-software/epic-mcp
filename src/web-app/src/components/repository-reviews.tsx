@@ -1,5 +1,6 @@
 import { useEffect, useState } from "react"
 import { AlertTriangle, Clock3, Ellipsis, ExternalLink, Folder, FolderGit2, GitPullRequest, Search, SlidersHorizontal } from "lucide-react"
+import { Markdown } from "@epic/web-ui/components/markdown"
 
 import { ProviderLinkFallback } from "@/components/provider-link"
 import { Alert, AlertDescription, AlertTitle } from "@/components/ui/alert"
@@ -70,7 +71,9 @@ function PullRequestReviewCard({ pull, onReview, openLink, reviewsAvailable }: {
       </DropdownMenu>}
     </CardHeader>
     <CardContent className="flex-1 space-y-3 px-0 py-4">
-      <p className="whitespace-pre-wrap wrap-anywhere text-sm text-muted-foreground">{pull.description?.trim() || "No description provided."}</p>
+      <div className="min-w-0 text-sm text-muted-foreground">
+        <Markdown markdown={pull.description ?? ""} emptyMessage="No description provided." />
+      </div>
       {url && linkBlocked && <div className="space-y-1"><ProviderLinkFallback url={url} /></div>}
     </CardContent>
     <CardFooter className="flex flex-wrap items-center justify-between gap-x-3 gap-y-2 border-t px-0 text-xs [.border-t]:pt-3 text-muted-foreground">

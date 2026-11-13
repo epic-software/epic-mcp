@@ -1,6 +1,6 @@
 using Epic.Reviews.Contracts;
 using Epic.Reviews.Domain.Flag;
-using Epic.Workspace.Catalog.Data.Sql;
+using Epic.Workspace.Contracts;
 using Microsoft.Data.Sqlite;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.EntityFrameworkCore.Storage;
@@ -11,7 +11,7 @@ namespace Epic.Reviews.Data.Sql;
 /// <summary>
 /// Owns SQL lifetime and atomicity while the application chooses the decision.
 /// </summary>
-internal sealed class SqliteFlagDecisionStorageService(IDbContextFactory<ReviewsDbContext> factory) : IFlagDecisionStorageService
+internal sealed class SqliteFlagDecisionStorageService(IDbContextFactory<ReviewsDbContext> factory, IWorkspaceCatalogQueryService catalog) : IFlagDecisionStorageService
 {
     /// <inheritdoc/>
     public async Task<IFlagDecisionTransaction> BeginAsync(Guid workspaceId, FlagId flagId, CancellationToken cancellationToken)
@@ -24,7 +24,7 @@ internal sealed class SqliteFlagDecisionStorageService(IDbContextFactory<Reviews
             await db.Database.OpenConnectionAsync(cancellationToken);
             transaction = ((SqliteConnection)db.Database.GetDbConnection()).BeginTransaction(deferred: false);
             enlistment = db.Database.UseTransaction(transaction)!;
-            var repositories = SqliteWorkspaceCatalogQueryService.InContext(db).ListRepositories(workspaceId, cancellationToken: cancellationToken)
+            var repositories = catalog.ListRepositories(workspaceId, cancellationToken: cancellationToken)
                 .Select(row => row.RepositoryId.ToString("D")).ToArray();
             var flag = await db.Set<Flag>().Include(x => x.Decision).Include(x => x.DraftContentRevision)
                 .SingleOrDefaultAsync(x => x.Id == flagId && repositories.Contains(EF.Property<string>(x, "RepositoryId")), cancellationToken)

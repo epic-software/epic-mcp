@@ -53,7 +53,7 @@ public sealed class SettingsPageTests
         var page = new Page("selected");
         var catalog = new ConfigurationCatalog([page], storage);
         await catalog.InitializeAsync(CancellationToken.None);
-        var spec = page.DescribePage() with { Title = "Stored title", ReadAction = "persisted.read", SaveAction = "persisted.write" };
+        ConfigurationSpec spec = page.DescribePage() with { Title = "Stored title", ReadAction = "persisted.read", SaveAction = "persisted.write" };
         await storage.SaveSpecificationsAsync([spec], CancellationToken.None);
 
         var denied = new SettingsTools(catalog, new CapabilityAuthorization("selected.read,selected.write"));
@@ -64,7 +64,7 @@ public sealed class SettingsPageTests
         Assert.Equal(0, page.Writes);
 
         var readOnly = new SettingsTools(catalog, new CapabilityAuthorization("persisted.read"));
-        var discovered = Assert.Single((await readOnly.List(CancellationToken.None)).StructuredContent!.Value.GetProperty("pages").EnumerateArray());
+        JsonElement discovered = Assert.Single((await readOnly.List(CancellationToken.None)).StructuredContent!.Value.GetProperty("pages").EnumerateArray());
         Assert.Equal("Stored title", discovered.GetProperty("title").GetString());
         Assert.False((await readOnly.Get("selected", CancellationToken.None)).IsError == true);
         Assert.True((await readOnly.Save("selected", JsonSerializer.SerializeToElement(new { }), CancellationToken.None)).IsError);
@@ -87,7 +87,7 @@ public sealed class SettingsPageTests
         var initial = new Page("module.example", "Original");
         await new ConfigurationCatalog([initial], storage).InitializeAsync(CancellationToken.None);
         Assert.Null(await storage.GetValuesAsync("module.example", CancellationToken.None));
-        var values = JsonSerializer.SerializeToElement(new { retries = 3, enabled = true, nested = new { names = new[] { "first", "second" } } });
+        JsonElement values = JsonSerializer.SerializeToElement(new { retries = 3, enabled = true, nested = new { names = new[] { "first", "second" } } });
         await storage.SaveValuesAsync("module.example", values, CancellationToken.None);
         await storage.SaveValuesAsync("connector.other", JsonSerializer.SerializeToElement(new { endpoint = "other" }), CancellationToken.None);
 
@@ -95,7 +95,7 @@ public sealed class SettingsPageTests
         var updated = new Page("module.example", "Updated", new("instructions", "Instructions", "multiline", MaximumLength: 200));
         var catalog = new ConfigurationCatalog([updated], reopened);
         await catalog.InitializeAsync(CancellationToken.None);
-        var spec = Assert.Single(await catalog.ListPagesAsync(CancellationToken.None));
+        ConfigurationSpec spec = Assert.Single(await catalog.ListPagesAsync(CancellationToken.None));
         Assert.Equal("Updated", spec.Title);
         Assert.Equal(200, Assert.Single(spec.Fields).MaximumLength);
         Assert.Equal(values.GetRawText(), (await reopened.GetValuesAsync("module.example", CancellationToken.None))!.Value.GetRawText());
@@ -116,6 +116,20 @@ public sealed class SettingsPageTests
         await Assert.ThrowsAnyAsync<OperationCanceledException>(async () => await catalog.InitializeAsync(cancelled.Token));
         await Assert.ThrowsAnyAsync<OperationCanceledException>(async () => await catalog.ListPagesAsync(cancelled.Token));
         Assert.Empty(await catalog.ListPagesAsync(CancellationToken.None));
+    }
+
+    [Fact]
+    public async Task Discovery_PersistsBooleanControlsWithoutConvertingTheirValuesToText()
+    {
+        using var directory = new TemporaryDirectory();
+        var path = Path.Combine(directory.Path, "epic.db");
+        await EpicDatabaseMigrator.ApplyAsync(path);
+        var storage = new SqliteSettingsStorageService(path);
+        var catalog = new ConfigurationCatalog([new Page("toggle", field: new("enabled", "Enabled", "toggle"))], storage);
+        await catalog.InitializeAsync(CancellationToken.None);
+        await storage.SaveValuesAsync("toggle", JsonSerializer.SerializeToElement(new { enabled = false }), CancellationToken.None);
+        Assert.Equal("toggle", Assert.Single((await catalog.GetSpecificationAsync("toggle", CancellationToken.None)).Fields).Editor);
+        Assert.Equal(JsonValueKind.False, (await storage.GetValuesAsync("toggle", CancellationToken.None))!.Value.GetProperty("enabled").ValueKind);
     }
 
     private sealed class Page(string id, string title = "Title", ConfigurationField? field = null) : IConfigurationOwner

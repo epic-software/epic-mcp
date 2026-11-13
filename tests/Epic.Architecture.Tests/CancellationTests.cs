@@ -13,7 +13,7 @@ public sealed class CancellationTests
     public async Task SendCancellation_ActiveRequest_CancelsWorkAndLeavesHostReady()
     {
         var path = Path.Combine(ServerProcess.Repository, "artifacts", "tests", Guid.NewGuid() + ".txt");
-        await using var server = await ServerProcess.StartAsync("reviews,workspace-catalog", Path.Combine(ServerProcess.FixtureRoot, "modules"),
+        await using var server = await ServerProcess.StartAsync("reviews,workspace-catalog", ServerProcess.FixtureRoot,
             new() { ["EPIC_FIXTURE_CANCELLATION_FILE"] = path });
         var request = WaitingRequest();
         var pending = server.Client.SendRequestAsync(request);
@@ -31,7 +31,7 @@ public sealed class CancellationTests
     public async Task StopAsync_ActiveRequest_CancelsWorkBeforeExit()
     {
         var path = Path.Combine(ServerProcess.Repository, "artifacts", "tests", Guid.NewGuid() + ".txt");
-        await using var server = await ServerProcess.StartAsync("reviews,workspace-catalog", Path.Combine(ServerProcess.FixtureRoot, "modules"),
+        await using var server = await ServerProcess.StartAsync("reviews,workspace-catalog", ServerProcess.FixtureRoot,
             new() { ["EPIC_FIXTURE_CANCELLATION_FILE"] = path });
         var pending = server.Client.SendRequestAsync(WaitingRequest());
         Assert.Equal(new[] { "started" }, await FileEvidence.WaitForLinesAsync(path, 1));
@@ -48,7 +48,7 @@ public sealed class CancellationTests
     public async Task StopAsync_SelectedServices_DisposesEachServiceOnce()
     {
         var path = Path.Combine(ServerProcess.Repository, "artifacts", "tests", Guid.NewGuid() + ".txt");
-        await using var server = await ServerProcess.StartAsync("index,reviews,workspace-catalog", Path.Combine(ServerProcess.FixtureRoot, "modules"),
+        await using var server = await ServerProcess.StartAsync("index,reviews,workspace-catalog", ServerProcess.FixtureRoot,
             new() { ["EPIC_FIXTURE_DISPOSAL_FILE"] = path });
 
         await server.StopAsync();
@@ -71,7 +71,8 @@ public sealed class CancellationTests
 
     private static JsonRpcRequest WaitingRequest() => new()
     {
-        Id = new RequestId("cancel-probe-17"), Method = RequestMethods.ToolsCall,
+        Id = new RequestId("cancel-probe-17"),
+        Method = RequestMethods.ToolsCall,
         Params = new JsonObject { ["name"] = "findings_wait" }
     };
 }

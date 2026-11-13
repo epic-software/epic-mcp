@@ -26,16 +26,16 @@ jobs:
       - uses: actions/setup-node@v4
         with:
           node-version: 24
-      - name: Test Windows installer
-        if: runner.os == 'Windows'
-        shell: pwsh
-        run: ./scripts/test-install.ps1
       - name: Publish and smoke test
         shell: pwsh
         run: |
-          ./scripts/Publish-Epic.ps1 -Runtime '${{ matrix.rid }}' -SelfContained -Output 'artifacts/package'
-          node scripts/smoke-package.cjs artifacts/package
+          ./epic.ps1 publish -Runtime '${{ matrix.rid }}' -SelfContained -Output 'artifacts/package'
+          node scripts/release/smoke-package.mjs artifacts/package
           if ($LASTEXITCODE) { exit $LASTEXITCODE }
+      - name: Test installer and source update
+        shell: pwsh
+        run: |
+          ./scripts/tests/Test-Installer.ps1 -PackageRoot artifacts/package
       - name: Archive and checksum
         shell: pwsh
         run: |
@@ -75,7 +75,7 @@ jobs:
         shell: pwsh
         run: |
           Expand-Archive artifacts/unsigned/epic-win-x64.zip artifacts/package
-          $paths = @(./scripts/Get-EpicPackageFiles.ps1 -PackageRoot artifacts/package |
+          $paths = @(./scripts/release/Get-EpicPackageFiles.ps1 -PackageRoot artifacts/package |
             Where-Object IsSigningTarget | Select-Object -ExpandProperty RelativePath)
           if (!$paths.Count) { throw 'The package contains no Epic signing targets.' }
           [IO.File]::WriteAllLines((Join-Path (Resolve-Path artifacts/package).Path 'signing-targets.txt'), $paths)
@@ -104,8 +104,7 @@ jobs:
             if ($signature.Status -ne 'Valid' -or -not $signature.TimeStamperCertificate) { throw "Invalid or untimestamped signature: $path ($($signature.Status))" }
           }
           Remove-Item -LiteralPath $catalog
-          ./scripts/Update-EpicModuleHashes.ps1 -PackageRoot $root
-          node scripts/smoke-package.cjs $root
+          node scripts/release/smoke-package.mjs $root
           if ($LASTEXITCODE) { exit $LASTEXITCODE }
           New-Item -ItemType Directory -Force artifacts/signed | Out-Null
           $archive = Join-Path (Resolve-Path artifacts/signed) 'epic-win-x64.zip'

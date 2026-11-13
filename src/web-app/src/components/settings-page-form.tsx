@@ -53,7 +53,11 @@ export function SettingsPageForm({ page, gateway, onSavingChange }: { page: Sett
         const id = page.id + "-" + field.id
         const value = values[field.id]
         if (field.readOnly) return <div key={field.id} className="flex items-center justify-between gap-4"><span className="text-sm font-medium">{field.label}</span><Badge variant="outline">{typeof value === "boolean" ? value ? "Configured" : "Not configured" : String(value ?? "")}</Badge></div>
-        const update = (value: string) => { setValues(previous => ({ ...previous, [field.id]: value })); setSaved(false) }
+        const update = (value: string | boolean) => { setValues(previous => ({ ...previous, [field.id]: value })); setSaved(false) }
+        if (field.editor === "toggle") return <div key={field.id} className="flex items-center gap-3">
+          <input id={id} type="checkbox" className="size-4 accent-action" checked={value === true} disabled={saving} onChange={event => update(event.target.checked)} />
+          <label className="text-sm font-medium" htmlFor={id}>{field.label}</label>
+        </div>
         return <div key={field.id} className="grid gap-2">
           <label className="text-sm font-medium" htmlFor={id}>{field.label}</label>
           {field.editor === "multiline" ? <Textarea id={id} className="min-h-40 resize-y" value={String(value ?? "")} maxLength={field.maximumLength ?? undefined} disabled={saving} onChange={event => update(event.target.value)} />

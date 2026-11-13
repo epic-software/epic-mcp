@@ -135,7 +135,7 @@ export function WorkspaceSetup({ entry, gateway, displayControl, onOpenWorkspace
     <main className="workspace-setup relative flex min-h-dvh flex-col items-center px-5 pt-[clamp(3.5rem,8vh,6.5rem)] pb-8 text-foreground">
       <div className="absolute top-3 right-4 flex items-center gap-3">{displayControl}<ThemeSwitch /></div>
       <header className="w-full text-center">
-        <p aria-label="Epic Workspace" className="font-brand leading-none font-normal text-foreground [font-synthesis:none] [text-shadow:0_5px_var(--border)]">
+        <p aria-label="Epic workspace" className="font-brand leading-none font-normal text-foreground [font-synthesis:none] [text-shadow:0_5px_var(--border)]">
           <span aria-hidden="true" className="block text-6xl sm:text-[5.5rem]">EPIC</span>
           <span aria-hidden="true" className="mt-5 block text-[clamp(2rem,7vw,4rem)] leading-[1.24]">WORKSPACE</span>
         </p>

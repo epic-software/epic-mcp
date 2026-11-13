@@ -19,3 +19,13 @@ test("settings validation follows the contributed field limit", () => {
   assert.equal(settingsValidationError(page, { style: "12345" }), undefined)
   assert.equal(settingsValidationError(page, { style: "123456" }), "Style cannot exceed 5 characters.")
 })
+
+test("settings toggles retain booleans and default to disabled without exposing read-only fields", () => {
+  const toggles: SettingsPageDefinition = { id: "workspace.context", title: "Workspace linking", fields: [
+    { id: "askBeforeLinking", label: "Ask before linking", editor: "toggle", readOnly: false, maximumLength: null },
+    { id: "locked", label: "Locked", editor: "toggle", readOnly: true, maximumLength: null },
+  ] }
+  assert.deepEqual(editableSettingsValues(toggles, { askBeforeLinking: true, locked: true }), { askBeforeLinking: true })
+  assert.deepEqual(editableSettingsValues(toggles, { askBeforeLinking: false }), { askBeforeLinking: false })
+  assert.deepEqual(editableSettingsValues(toggles, {}), { askBeforeLinking: false })
+})

@@ -31,7 +31,9 @@ internal static class UploadName
         var firstDot = value.IndexOf('.');
         var stem = (firstDot < 0 ? value : value[..firstDot]).TrimEnd(' ');
         if (Reserved.Contains(stem) || IsNumberedDevice(stem))
+        {
             throw new ArgumentException("Windows device names cannot be used.", parameterName);
+        }
     }
 
     private static bool IsNumberedDevice(string stem) =>

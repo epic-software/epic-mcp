@@ -20,6 +20,7 @@ public static class IndexDataModel
         model.ApplyConfiguration(new IndexDocumentConfiguration());
         model.ApplyConfiguration(new IndexDocumentPayloadConfiguration());
         model.ApplyConfiguration(new IndexSummaryRequestConfiguration());
+        model.ApplyConfiguration(new IndexUploadReceiptConfiguration());
         DossierSchema.Configure(model);
     }
 }

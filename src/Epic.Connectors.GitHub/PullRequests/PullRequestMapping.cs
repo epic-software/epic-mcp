@@ -1,3 +1,4 @@
+using Epic.Workspace.Contracts;
 using System.Globalization;
 using Epic.Connectors.GitHub.PullRequests.Dtos;
 using Epic.Connectors.GitHub.Transport;
@@ -26,8 +27,11 @@ internal static class PullRequestMapping
 
     internal static string MergeStatus(PullDto pull) => pull.MergeableState switch
     {
-        "clean" or "unstable" => "Succeeded", "dirty" => "Conflicts", "blocked" => "RejectedByPolicy",
-        "behind" or "has_hooks" => "Queued", _ => "NotSet"
+        "clean" or "unstable" => "Succeeded",
+        "dirty" => "Conflicts",
+        "blocked" => "RejectedByPolicy",
+        "behind" or "has_hooks" => "Queued",
+        _ => "NotSet"
     };
 
     internal static PullRequestReviewerDto[] Reviewers(PullDto pull, IReadOnlyList<ReviewDto> reviews)

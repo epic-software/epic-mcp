@@ -35,7 +35,7 @@ internal sealed class ServerProcess : IAsyncDisposable
     }
     public const string Token = "epic-test-token-with-at-least-32-characters";
 
-    public static async Task<ServerProcess> StartAsync(string? selection, string? moduleRoot = null, Dictionary<string, string?>? extra = null, ClientCapabilities? capabilities = null)
+    public static async Task<ServerProcess> StartAsync(string? selection, string? hostDirectory = null, Dictionary<string, string?>? extra = null, ClientCapabilities? capabilities = null)
     {
         using var listener = new TcpListener(IPAddress.Loopback, 0);
         listener.Start();
@@ -45,11 +45,16 @@ internal sealed class ServerProcess : IAsyncDisposable
         Directory.CreateDirectory(Path.GetDirectoryName(server.ShutdownPath)!);
         var environment = new Dictionary<string, string?>
         {
-            ["MCP_MODULES"] = selection, ["MCP_MODULE_ROOT"] = moduleRoot ?? Path.Combine(PublishRoot, "modules"),
-            ["MCP_UI_URL"] = server.Http.BaseAddress!.ToString(), ["MCP_UI_TOKEN"] = Token,
-            ["MCP_TEST_DIAGNOSTICS"] = "1", ["MCP_TEST_SHUTDOWN_FILE"] = server.ShutdownPath,
+            ["MCP_MODULES"] = selection,
+            ["MCP_MODULE_ROOT"] = null,
+            ["MCP_UI_URL"] = server.Http.BaseAddress!.ToString(),
+            ["MCP_UI_TOKEN"] = Token,
+            ["MCP_TEST_DIAGNOSTICS"] = "1",
+            ["MCP_TEST_SHUTDOWN_FILE"] = server.ShutdownPath,
             ["EPIC_DATABASE"] = Path.ChangeExtension(server.ShutdownPath, ".db"),
-            ["MCP_FINDINGS_SEED_DEMO"] = null, ["MCP_ALLOWED_ACTIONS"] = null, ["EPIC_FIXTURE"] = null,
+            ["MCP_FINDINGS_SEED_DEMO"] = null,
+            ["MCP_ALLOWED_ACTIONS"] = null,
+            ["EPIC_FIXTURE"] = null,
             ["DOTNET_ROOT"] = Path.GetDirectoryName(Dotnet)
         };
         if (extra is not null) foreach (var pair in extra) environment[pair.Key] = pair.Value;
@@ -57,8 +62,10 @@ internal sealed class ServerProcess : IAsyncDisposable
             await PrepareDatabaseAsync(database);
         server.transport = new StdioClientTransport(new()
         {
-            Command = Dotnet, Arguments = [Path.Combine(PublishRoot, "Epic.Mcp.Host.dll")],
-            WorkingDirectory = Repository, EnvironmentVariables = environment,
+            Command = Dotnet,
+            Arguments = [HostAssembly(hostDirectory ?? PublishRoot)],
+            WorkingDirectory = Repository,
+            EnvironmentVariables = environment,
             StandardErrorLines = server.ObserveLog,
             ShutdownTimeout = TimeSpan.FromSeconds(10)
         });
@@ -112,32 +119,14 @@ internal sealed class ServerProcess : IAsyncDisposable
     }
     public async ValueTask DisposeAsync() { await StopAsync(); Http.Dispose(); }
 
-    public static string CopyModules(string? sourceRoot = null)
-    {
-        sourceRoot ??= Path.Combine(PublishRoot, "modules");
-        var root = Path.Combine(Repository, "artifacts", "tests", Guid.NewGuid().ToString("N"), "modules");
-        foreach (var source in Directory.EnumerateFiles(sourceRoot, "*", SearchOption.AllDirectories))
-        {
-            var target = Path.Combine(root, Path.GetRelativePath(sourceRoot, source));
-            Directory.CreateDirectory(Path.GetDirectoryName(target)!);
-            File.Copy(source, target);
-        }
-        return root;
-    }
+    private static string HostAssembly(string directory) =>
+        Path.Combine(directory, directory == FixtureRoot ? "Epic.CompositionHost.dll" : "Epic.Mcp.Host.dll");
 
-    public static void ChangeManifest(string root, string id, Action<System.Text.Json.Nodes.JsonObject> change)
-    {
-        var path = Path.Combine(root, id, "module.json");
-        var json = System.Text.Json.Nodes.JsonNode.Parse(File.ReadAllText(path))!.AsObject();
-        change(json);
-        File.WriteAllText(path, json.ToJsonString(new() { WriteIndented = true }).Replace("\r\n", "\n").Replace("\n", "\r\n") + "\r\n");
-    }
-
-    public static async Task<(int ExitCode, string Error, string Output)> FailedStartAsync(string selection, string root, Dictionary<string, string?>? extra = null)
+    public static async Task<(int ExitCode, string Error, string Output)> FailedStartAsync(string selection, string? root = null, Dictionary<string, string?>? extra = null)
     {
         var start = new ProcessStartInfo(Dotnet) { RedirectStandardInput = true, RedirectStandardOutput = true, RedirectStandardError = true, CreateNoWindow = true };
-        start.ArgumentList.Add(Path.Combine(PublishRoot, "Epic.Mcp.Host.dll"));
-        start.Environment["MCP_MODULES"] = selection; start.Environment["MCP_MODULE_ROOT"] = root;
+        start.ArgumentList.Add(HostAssembly(root ?? PublishRoot));
+        start.Environment["MCP_MODULES"] = selection; start.Environment.Remove("MCP_MODULE_ROOT");
         start.Environment.Remove("MCP_UI_URL"); start.Environment.Remove("EPIC_FIXTURE");
         if (extra?.ContainsKey("EPIC_DATABASE") != true)
         {

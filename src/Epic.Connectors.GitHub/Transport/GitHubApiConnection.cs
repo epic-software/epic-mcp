@@ -1,3 +1,4 @@
+using System.Globalization;
 using System.Net;
 using System.Net.Http.Headers;
 using System.Text;
@@ -18,7 +19,8 @@ internal sealed partial class GitHubApiConnection(HttpClient http, Func<string?>
     /// <summary>
     /// Retains response continuation metadata rather than guessing from collection length.
     /// </summary>
-    internal async Task<IReadOnlyList<T>> ListAsync<T>(string path, CancellationToken token)
+    internal async Task<IReadOnlyList<T>> ListAsync<T>(string path, CancellationToken token,
+        long? repositoryId = null, Func<T, long?>? readRepositoryId = null)
     {
         var result = new List<T>();
         var next = path + (path.Contains('?') ? "&" : "?") + "per_page=100&page=1";
@@ -30,8 +32,20 @@ internal sealed partial class GitHubApiConnection(HttpClient http, Func<string?>
             using var response = await SendAsync(HttpMethod.Get, next, null, token);
             var items = await ReadAsync<T[]>(response, token);
             if (items.Any(item => item is null)) throw InvalidResponse();
+            if (readRepositoryId is not null)
+            {
+                foreach (T item in items)
+                {
+                    long? resolved = readRepositoryId(item);
+                    if (resolved is not > 0 || repositoryId is { } expected && expected != resolved)
+                    {
+                        throw InvalidResponse();
+                    }
+                    repositoryId = resolved;
+                }
+            }
             result.AddRange(items);
-            next = Next(response, new Uri(Endpoint, next));
+            next = Next(response, new Uri(Endpoint, next), repositoryId);
         }
         return result;
     }
@@ -48,10 +62,10 @@ internal sealed partial class GitHubApiConnection(HttpClient http, Func<string?>
     /// <summary>
     /// Preserves continuation for endpoints whose paged collection is inside an object.
     /// </summary>
-    internal async Task<(T Data, string? Next)> GetPageAsync<T>(string path, CancellationToken token)
+    internal async Task<(T Data, string? Next)> GetPageAsync<T>(string path, CancellationToken token, long? repositoryId = null)
     {
         using var response = await SendAsync(HttpMethod.Get, path, null, token);
-        return (await ReadAsync<T>(response, token), Next(response, new Uri(Endpoint, path)));
+        return (await ReadAsync<T>(response, token), Next(response, new Uri(Endpoint, path), repositoryId));
     }
 
     /// <summary>
@@ -99,7 +113,17 @@ internal sealed partial class GitHubApiConnection(HttpClient http, Func<string?>
             request.Headers.Add("X-GitHub-Api-Version", "2026-03-10");
             if (body is not null) request.Content = new StringContent(body, Encoding.UTF8, "application/json");
             var response = await http.SendAsync(request, HttpCompletionOption.ResponseHeadersRead, token);
+            if ((response.RequestMessage ?? request).RequestUri != uri)
+            {
+                response.Dispose();
+                throw new InvalidOperationException("The GitHub HTTP client must not follow redirects.");
+            }
             if (response.IsSuccessStatusCode) return response;
+            if ((int)response.StatusCode is >= 300 and < 400)
+            {
+                response.Dispose();
+                throw Failure("GitHub redirected this request. The repository may be renamed or transferred. Update the origin remote.", PullRequestFailureKind.Unavailable);
+            }
             var kind = response.StatusCode switch
             {
                 HttpStatusCode.Unauthorized => PullRequestFailureKind.Authentication,
@@ -110,6 +134,12 @@ internal sealed partial class GitHubApiConnection(HttpClient http, Func<string?>
                 HttpStatusCode.UnprocessableEntity or HttpStatusCode.BadRequest => PullRequestFailureKind.Validation,
                 _ => PullRequestFailureKind.Unavailable
             };
+            if (kind == PullRequestFailureKind.Permission && method == HttpMethod.Get
+                && await RulesUnavailableAsync(uri, response.Content, token))
+            {
+                response.Dispose();
+                throw new GitHubRulesUnavailableException();
+            }
             response.Dispose();
             throw Failure(kind switch
             {
@@ -124,6 +154,28 @@ internal sealed partial class GitHubApiConnection(HttpClient http, Func<string?>
         catch (Exception error) when (error is HttpRequestException or OperationCanceledException or FormatException)
         {
             throw Failure("Could not communicate with GitHub. A dispatched write may have completed.", PullRequestFailureKind.Unavailable);
+        }
+    }
+
+    private static async Task<bool> RulesUnavailableAsync(Uri uri, HttpContent content, CancellationToken token)
+    {
+        string[] segments = uri.AbsolutePath.Split('/', StringSplitOptions.RemoveEmptyEntries);
+        if (segments.Length != 6 || segments[0] != "repos" || segments[3] != "rules" || segments[4] != "branches")
+        {
+            return false;
+        }
+        try
+        {
+            await using var stream = await content.ReadAsStreamAsync(token);
+            using JsonDocument document = await JsonDocument.ParseAsync(stream, cancellationToken: token);
+            return document.RootElement.ValueKind == JsonValueKind.Object
+                && document.RootElement.TryGetProperty("message", out JsonElement message)
+                && message.ValueKind == JsonValueKind.String
+                && message.GetString() == "Upgrade to GitHub Pro or make this repository public to enable this feature.";
+        }
+        catch (Exception error) when (error is JsonException or NotSupportedException or IOException)
+        {
+            return false;
         }
     }
 
@@ -144,7 +196,7 @@ internal sealed partial class GitHubApiConnection(HttpClient http, Func<string?>
     private static JsonTypeInfo<T> Info<T>() => (JsonTypeInfo<T>)(GitHubJsonContext.Default.GetTypeInfo(typeof(T))
         ?? throw new InvalidOperationException("Missing GitHub serialization metadata."));
 
-    private static string? Next(HttpResponseMessage response, Uri current)
+    private static string? Next(HttpResponseMessage response, Uri current, long? repositoryId)
     {
         if (!response.Headers.TryGetValues("Link", out var headers)) return null;
         string? result = null;
@@ -154,11 +206,23 @@ internal sealed partial class GitHubApiConnection(HttpClient http, Func<string?>
                 if (!match.Groups[2].Value.Split(' ').Contains("next", StringComparer.Ordinal)) continue;
                 if (result is not null || !Uri.TryCreate(current, match.Groups[1].Value, out var next) ||
                     next.Scheme != Endpoint.Scheme || next.Authority != Endpoint.Authority || next.UserInfo.Length != 0 ||
-                    next.AbsolutePath != current.AbsolutePath || next.Fragment.Length != 0)
+                    !SameResource(current, next, repositoryId) || next.Fragment.Length != 0)
                     throw Failure("GitHub returned an invalid continuation address.", PullRequestFailureKind.InvalidResponse);
                 result = next.AbsoluteUri;
             }
         return result;
+    }
+
+    private static bool SameResource(Uri current, Uri next, long? repositoryId)
+    {
+        if (next.AbsolutePath == current.AbsolutePath) return true;
+        string[] segments = current.AbsolutePath.Split('/', StringSplitOptions.RemoveEmptyEntries);
+        if (repositoryId is not > 0 || segments.Length < 4 || segments[0] != "repos") return false;
+
+        // GitHub paginates owner/name routes through the immutable repository ID returned by the provider.
+        string canonical = "/repositories/" + repositoryId.Value.ToString(CultureInfo.InvariantCulture)
+            + "/" + string.Join('/', segments.Skip(3));
+        return next.AbsolutePath == canonical;
     }
 
     [GeneratedRegex("<([^>]+)>\\s*;\\s*rel=\"([^\"]+)\"", RegexOptions.CultureInvariant)]

@@ -48,24 +48,20 @@ public sealed class RecordingRevision
         ArgumentNullException.ThrowIfNull(content);
         StatementEmbeds = statementEmbeds?.ToImmutableArray() ?? [];
 
-        var previousOffset = 0;
-        foreach (var embed in StatementEmbeds)
+        if (dossierId == Guid.Empty)
         {
-            if (embed is null || embed.DossierId != dossierId)
-                throw new ArgumentException("Every embed must reference a statement in this dossier.", nameof(statementEmbeds));
-
-            var offset = embed.MarkdownOffset;
-            if (offset < previousOffset || offset > content.Length)
-                throw new ArgumentException("Embed offsets must be in Markdown bounds and reading order.", nameof(statementEmbeds));
-
-            if (offset > 0 && offset < content.Length &&
-                ((char.IsHighSurrogate(content[offset - 1]) && char.IsLowSurrogate(content[offset])) ||
-                 (content[offset - 1] == '\r' && content[offset] == '\n')))
-                throw new ArgumentException("An embed cannot split a surrogate pair or a CRLF line ending.", nameof(statementEmbeds));
-
-            previousOffset = offset;
+            throw new ArgumentException("A dossier ID is required.", nameof(dossierId));
         }
 
+        foreach (StatementEmbed embed in StatementEmbeds)
+        {
+            if (embed is null || embed.DossierId != dossierId)
+            {
+                throw new ArgumentException("Every embed must reference a statement in this dossier.", nameof(statementEmbeds));
+            }
+        }
+
+        MarkdownOffsets.Validate(content, StatementEmbeds.Select(embed => embed.MarkdownOffset), nameof(statementEmbeds));
         Title = title;
         Content = content;
         CreatedAt = createdAt;

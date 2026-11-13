@@ -16,8 +16,10 @@ public sealed class AdoWorkItemReportService(Func<CancellationToken, ValueTask<U
     {
         ArgumentOutOfRangeException.ThrowIfLessThan(workItemId, 1);
         cancellationToken.ThrowIfCancellationRequested();
-        var organization = await readConfiguredOrganization(cancellationToken)
+        var configured = await readConfiguredOrganization(cancellationToken)
             ?? throw new WorkItemReportAccessException("Choose an Azure DevOps organization in Settings before reading work items.");
+        if (!AdoOrganizationUrl.TryCreate(configured, out var organization))
+            throw new WorkItemReportAccessException("The organization in Settings is not an Azure DevOps Services URL.");
         var token = readToken();
         if (string.IsNullOrWhiteSpace(token))
             throw new WorkItemReportAccessException("Set EPIC_ADO_PAT on the Epic host with Azure DevOps work item read access.");
@@ -27,7 +29,7 @@ public sealed class AdoWorkItemReportService(Func<CancellationToken, ValueTask<U
             var workItems = new WorkItemRetriever(await connection.GetClientAsync<WorkItemTrackingHttpClient>(cancellationToken));
             var retriever = new RelatedWorkItemRetriever(workItems, new TestCaseRetriever(workItems));
             var context = await retriever.RetrieveAsync(workItemId, cancellationToken);
-            var sourceUrl = organization.AbsoluteUri.TrimEnd('/') + "/" + Uri.EscapeDataString(context.Root.Fields["System.TeamProject"])
+            var sourceUrl = organization.Value.AbsoluteUri.TrimEnd('/') + "/" + Uri.EscapeDataString(context.Root.Fields["System.TeamProject"])
                 + "/_workitems/edit/" + workItemId.ToString(CultureInfo.InvariantCulture);
             return new(workItemId, context.Root.Title, sourceUrl, new MarkdownWriter().Render(context),
                 WorkItemDossierTemplate.Markdown, WorkItemDossierTemplate.Instructions);

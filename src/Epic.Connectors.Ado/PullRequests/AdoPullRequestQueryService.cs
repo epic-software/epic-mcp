@@ -1,5 +1,4 @@
 using Epic.Reviews.Contracts.PullRequests;
-using Microsoft.TeamFoundation.Policy.WebApi;
 using Microsoft.TeamFoundation.SourceControl.WebApi;
 
 namespace Epic.Connectors.Ado.PullRequests;
@@ -7,99 +6,93 @@ namespace Epic.Connectors.Ado.PullRequests;
 /// <summary>
 /// Reads provider observations and evidence for the registered repository origin.
 /// </summary>
-public sealed class AdoPullRequestQueryService(Func<CancellationToken, ValueTask<Uri?>> readConfiguredOrganization, Func<string?> readToken)
-    : IPullRequestQueryService
+public sealed class AdoPullRequestQueryService : IPullRequestQueryService
 {
-    private readonly AdoPullRequestAccess access = new(readConfiguredOrganization, readToken);
-    /// <inheritdoc />
-    public async Task<IReadOnlyList<PullRequestPreviewDto>> ListActiveAsync(string origin, CancellationToken cancellationToken)
+    private readonly AdoPullRequestAccess _access;
+    private readonly Func<IAdoConnection, IPullRequestPolicyReader> _createPolicyReader;
+
+    /// <summary>
+    /// Keeps provider configuration outside Reviews use cases and defers credentials until a valid request.
+    /// </summary>
+    public AdoPullRequestQueryService(
+        Func<CancellationToken, ValueTask<Uri?>> readConfiguredOrganization,
+        Func<string?> readToken)
+        : this(new AdoPullRequestAccess(readConfiguredOrganization, readToken), static connection => new AdoPullRequestPolicyReader(connection))
     {
-        var address = await access.AddressAsync(origin, cancellationToken);
-        using var connection = access.Open(address);
-        var service = await ConnectGitAsync(connection, cancellationToken);
-        try
-        {
-            var pulls = await service.ListAsync(address.Project, address.Repository, cancellationToken);
-            var observed = DateTimeOffset.UtcNow;
-            return pulls.Select(pull => Preview(address, pull, observed)).ToArray();
-        }
-        catch (OperationCanceledException) { throw; }
-        catch (Exception) { throw new PullRequestAccessException("Could not list Azure DevOps pull requests. Check the organization and code read access."); }
+    }
+
+    /// <summary>
+    /// Uses the production preflight and connection lifetime when transport is substituted.
+    /// </summary>
+    internal AdoPullRequestQueryService(
+        AdoPullRequestAccess access, Func<IAdoConnection, IPullRequestPolicyReader> createPolicyReader)
+    {
+        ArgumentNullException.ThrowIfNull(access);
+        ArgumentNullException.ThrowIfNull(createPolicyReader);
+        _access = access;
+        _createPolicyReader = createPolicyReader;
     }
 
     /// <inheritdoc />
-    public async Task<PullRequestPreviewDto> GetAsync(string origin, PullRequestLocatorDto identity, CancellationToken cancellationToken)
-    {
-        var number = AdoPullRequestAccess.Number(identity, cancellationToken);
-        var address = await access.AddressAsync(origin, cancellationToken);
-        AdoPullRequestAccess.MatchOrganization(address, identity);
-        using var connection = access.Open(address);
-        var service = await ConnectGitAsync(connection, cancellationToken);
-        try
+    public Task<IReadOnlyList<PullRequestPreviewDto>> ListActiveAsync(string origin, CancellationToken cancellationToken) =>
+        _access.ExecuteAsync<IReadOnlyList<PullRequestPreviewDto>>(origin, null, async (connection, address) =>
         {
-            var preview = Preview(address, await service.ReadAsync(address.Project, address.Repository, number, cancellationToken), DateTimeOffset.UtcNow);
-            Match(identity, preview.Observation);
+            PullRequestService service = await CreatePullRequestServiceAsync(connection, cancellationToken).ConfigureAwait(false);
+            IReadOnlyList<PullRequestInfo> pullRequests = await service.ListAsync(
+                address.Project, address.Repository, cancellationToken).ConfigureAwait(false);
+            DateTimeOffset observedAtUtc = DateTimeOffset.UtcNow;
+            return pullRequests.Select(pullRequest =>
+                AdoPullRequestMapping.CreatePreview(address, pullRequest, observedAtUtc)).ToArray();
+        }, isWrite: false, cancellationToken);
+
+    /// <inheritdoc />
+    public Task<PullRequestPreviewDto> GetAsync(
+        string origin, PullRequestLocatorDto identity, CancellationToken cancellationToken)
+    {
+        (PullRequestLocatorDto canonicalIdentity, int pullRequestNumber) =
+            AdoPullRequestAccess.ParseIdentity(identity, cancellationToken);
+        return _access.ExecuteAsync(origin, canonicalIdentity, async (connection, address) =>
+        {
+            PullRequestService service = await CreatePullRequestServiceAsync(connection, cancellationToken).ConfigureAwait(false);
+            PullRequestInfo pullRequest = await service.ReadAsync(
+                address.Project, address.Repository, pullRequestNumber, cancellationToken).ConfigureAwait(false);
+            PullRequestPreviewDto preview = AdoPullRequestMapping.CreatePreview(address, pullRequest, DateTimeOffset.UtcNow);
+            ValidatePullRequestIdentity(canonicalIdentity, preview.Observation);
             return preview;
-        }
-        catch (PullRequestAccessException) { throw; }
-        catch (OperationCanceledException) { throw; }
-        catch (Exception) { throw new PullRequestAccessException("Could not read the selected Azure DevOps pull request. Check that it exists and code read access is available."); }
+        }, isWrite: false, cancellationToken);
     }
 
     /// <inheritdoc />
-    public async Task<(PullRequestSnapshotDto Observation, PullRequestEvidenceDto Evidence)> GetDetailsAsync(string origin, PullRequestLocatorDto identity, CancellationToken cancellationToken)
+    public Task<(PullRequestSnapshotDto Observation, PullRequestEvidenceDto Evidence)> GetDetailsAsync(
+        string origin, PullRequestLocatorDto identity, CancellationToken cancellationToken)
     {
-        var number = AdoPullRequestAccess.Number(identity, cancellationToken);
-        var address = await access.AddressAsync(origin, cancellationToken);
-        AdoPullRequestAccess.MatchOrganization(address, identity);
-        using var connection = access.Open(address);
-        var service = await ConnectGitAsync(connection, cancellationToken);
-        try
+        (PullRequestLocatorDto canonicalIdentity, int pullRequestNumber) =
+            AdoPullRequestAccess.ParseIdentity(identity, cancellationToken);
+        return _access.ExecuteAsync(origin, canonicalIdentity, async (connection, address) =>
         {
-            var detail = await service.GetAsync(address.Project, address.Repository, number, cancellationToken);
-            var pull = Match(identity, Observation(address, detail.Summary, DateTimeOffset.UtcNow));
-            return (pull, new(detail.Summary.CreatedBy, detail.Summary.SourceBranch, detail.Summary.TargetBranch, detail.Summary.Description, detail.Summary.MergeStatus,
-                detail.Commits.Select(x => new PullRequestCommitDto(x.Id, x.Author, x.Comment)).ToArray(),
-                detail.Changes.Select(x => new PullRequestChangeDto(x.Path, x.ChangeType, x.AddedLines, x.ModifiedLines, x.RemovedLines,
-                    pull.WebUrl!.AbsoluteUri + "?_a=files&path=" + Uri.EscapeDataString(x.Path), x.OriginalPath)).ToArray(),
-                detail.Summary.Reviewers.Select(x => new PullRequestReviewerDto(x.DisplayName, x.IsRequired, (int)x.Vote)).ToArray(),
-                detail.Policies.Select(x => new PullRequestPolicyDto(x.Name, x.Status, x.IsBlocking)).ToArray(),
-                detail.Threads.Active, detail.Threads.Resolved, detail.Threads.CommentCount, detail.RequiredApprovals));
-        }
-        catch (PullRequestAccessException) { throw; }
-        catch (OperationCanceledException) { throw; }
-        catch (Exception) { throw new PullRequestAccessException("Could not load pull request details from Azure DevOps. Check code and policy read access."); }
+            PullRequestService service = await CreatePullRequestServiceAsync(connection, cancellationToken).ConfigureAwait(false);
+            PullRequestDetail detail = await service.GetAsync(
+                address.Project, address.Repository, pullRequestNumber, cancellationToken).ConfigureAwait(false);
+            PullRequestSnapshotDto observation = AdoPullRequestMapping.CreateSnapshot(address, detail.Summary, DateTimeOffset.UtcNow);
+            ValidatePullRequestIdentity(canonicalIdentity, observation);
+            Uri webUrl = observation.WebUrl ?? throw AdoPullRequestFailure.InvalidResponse();
+            return (observation, AdoPullRequestMapping.CreateEvidence(detail, webUrl));
+        }, isWrite: false, cancellationToken);
     }
 
-    private static PullRequestSnapshotDto Match(PullRequestLocatorDto identity, PullRequestSnapshotDto observation) =>
-        observation.Identity == identity ? observation : throw new PullRequestAccessException("The provider returned a different pull request.");
-
-    private static async Task<PullRequestService> ConnectGitAsync(AdoConnection connection, CancellationToken cancellationToken)
+    private static void ValidatePullRequestIdentity(PullRequestLocatorDto expected, PullRequestSnapshotDto observation)
     {
-        try
+        if (observation.Identity != expected)
         {
-            return new PullRequestService(await connection.GetClientAsync<GitHttpClient>(cancellationToken),
-                connection.GetClientAsync<PolicyHttpClient>);
+            throw new PullRequestAccessException(
+                "The provider returned a different pull request.", PullRequestFailureKind.IdentityMismatch);
         }
-        catch (OperationCanceledException) { throw; }
-        catch (Exception) { throw ConnectionFailure(); }
     }
 
-    private static PullRequestAccessException ConnectionFailure() =>
-        new("Could not connect to Azure DevOps. Check EPIC_ADO_PAT and organization access.");
-
-    /// <summary>Preserves provider text for the overview without an additional detail request.</summary>
-    internal static PullRequestPreviewDto Preview(AdoRepositoryAddress address, PullRequestInfo pull, DateTimeOffset observed) =>
-        new(Observation(address, pull, observed), pull.Description, pull.MergeStatus,
-            pull.Reviewers.Select(x => new PullRequestReviewerDto(x.DisplayName, x.IsRequired, (int)x.Vote)).ToArray());
-
-    private static PullRequestSnapshotDto Observation(AdoRepositoryAddress address, PullRequestInfo pull, DateTimeOffset observed)
+    private async Task<PullRequestService> CreatePullRequestServiceAsync(
+        IAdoConnection connection, CancellationToken cancellationToken)
     {
-        var organization = AdoRepositoryAddress.OrganizationKey(address.OrganizationUrl);
-        return new(new("ado", organization, pull.RepositoryId.ToString("D")),
-            pull.Number, null, pull.SourceRepositoryId is { } source ? new("ado", organization, source.ToString("D")) : null,
-            "refs/heads/" + pull.SourceBranch, "refs/heads/" + pull.TargetBranch, pull.Title, pull.Status, pull.IsDraft,
-            pull.CreatedBy, pull.CreatedAtUtc, pull.ClosedAtUtc, new Uri(address.OrganizationUrl.AbsoluteUri.TrimEnd('/') + "/"
-                + Uri.EscapeDataString(address.Project) + "/_git/" + Uri.EscapeDataString(address.Repository) + "/pullrequest/" + pull.Number), observed);
+        GitHttpClient git = await connection.GetClientAsync<GitHttpClient>(cancellationToken).ConfigureAwait(false);
+        return new PullRequestService(git, _createPolicyReader(connection));
     }
 }

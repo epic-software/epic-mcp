@@ -15,7 +15,8 @@ public sealed class AdoSettingsService(IConfigurationStorage storage) : IAdoSett
         if (values is null) return new();
         var value = values.Value;
         var url = value.GetProperty("azureDevOpsOrganizationUrl");
-        return new(url.ValueKind == JsonValueKind.Null ? null : new Uri(url.GetString()!, UriKind.Absolute), value.GetProperty("azureDevOpsCommentWritingStyle").GetString()!);
+        Uri? stored = url.ValueKind == JsonValueKind.Null ? null : new Uri(url.GetString()!, UriKind.Absolute);
+        return new(AdoOrganizationUrl.TryCreate(stored, out _) ? stored : null, value.GetProperty("azureDevOpsCommentWritingStyle").GetString()!);
     }
     /// <inheritdoc/>
     public async ValueTask<AdoSettings> SaveSettingsAsync(Uri? organizationUrl, string commentWritingStyle, CancellationToken cancellationToken)

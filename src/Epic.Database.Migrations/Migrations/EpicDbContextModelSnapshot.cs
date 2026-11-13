@@ -16,7 +16,7 @@ partial class EpicDbContextModelSnapshot : ModelSnapshot
     // If you encounter a merge conflict in the line below, it means you need to
     // discard one of the migration branches and recreate its migrations on top of
     // the other branch. See https://aka.ms/efcore-docs-migrations-conflicts for more info.
-    public override string LastMigrationId => "20261112061903_PersistConfigurationSpecs";
+    public override string LastMigrationId => "20261112203707_AddWorkspaceContextBindings";
 
     protected override void BuildModel(ModelBuilder modelBuilder)
     {
@@ -555,6 +555,38 @@ partial class EpicDbContextModelSnapshot : ModelSnapshot
                     .IsUnique();
 
                 b.ToTable("IndexSummaryRequests");
+            });
+
+        modelBuilder.Entity("Epic.Index.Data.Sql.IndexUploadReceiptRow", b =>
+            {
+                b.Property<string>("UploadId")
+                    .HasColumnType("TEXT");
+
+                b.Property<string>("DocumentId")
+                    .IsRequired()
+                    .HasColumnType("TEXT");
+
+                b.Property<string>("IndexKey")
+                    .IsRequired()
+                    .HasColumnType("TEXT");
+
+                b.Property<string>("ReceiptJson")
+                    .IsRequired()
+                    .HasColumnType("TEXT");
+
+                b.Property<string>("RequestHash")
+                    .IsRequired()
+                    .HasColumnType("TEXT");
+
+                b.Property<string>("WorkspaceId")
+                    .IsRequired()
+                    .HasColumnType("TEXT");
+
+                b.HasKey("UploadId");
+
+                b.HasIndex("WorkspaceId", "IndexKey", "DocumentId");
+
+                b.ToTable("IndexUploadReceipts");
             });
 
         modelBuilder.Entity("Epic.Infra.Sqlite.ConfigurationSpecRow", b =>
@@ -1129,6 +1161,38 @@ partial class EpicDbContextModelSnapshot : ModelSnapshot
                     });
             });
 
+        modelBuilder.Entity("Epic.Workspace.Data.Sql.WorkspaceContextBindingRow", b =>
+            {
+                b.Property<string>("OrganizationId")
+                    .HasColumnType("TEXT");
+
+                b.Property<string>("Authority")
+                    .HasColumnType("TEXT");
+
+                b.Property<string>("Scope")
+                    .HasColumnType("TEXT");
+
+                b.Property<string>("ExternalId")
+                    .HasColumnType("TEXT");
+
+                b.Property<string>("WorkspaceId")
+                    .IsRequired()
+                    .HasColumnType("TEXT");
+
+                b.HasKey("OrganizationId", "Authority", "Scope", "ExternalId");
+
+                b.HasIndex("WorkspaceId", "OrganizationId");
+
+                b.ToTable("WorkspaceContextBindings", t =>
+                    {
+                        t.HasCheckConstraint("CK_WorkspaceContextBindings_Authority", "length(Authority) BETWEEN 1 AND 256");
+
+                        t.HasCheckConstraint("CK_WorkspaceContextBindings_ExternalId", "length(ExternalId) BETWEEN 1 AND 512");
+
+                        t.HasCheckConstraint("CK_WorkspaceContextBindings_Scope", "Scope IN ('thread', 'project')");
+                    });
+            });
+
         modelBuilder.Entity("Epic.Workspace.Data.Sql.WorkspaceRepositoryRow", b =>
             {
                 b.Property<string>("RepositoryId")
@@ -1343,20 +1407,20 @@ partial class EpicDbContextModelSnapshot : ModelSnapshot
                     .IsRequired();
             });
 
-        modelBuilder.Entity("Epic.Index.Data.Sql.IndexRow", b =>
-            {
-                b.HasOne("Epic.Workspace.Data.Sql.WorkspaceRow", null)
-                    .WithMany()
-                    .HasForeignKey("WorkspaceId")
-                    .OnDelete(DeleteBehavior.Restrict)
-                    .IsRequired();
-            });
-
         modelBuilder.Entity("Epic.Index.Data.Sql.IndexSummaryRequestRow", b =>
             {
                 b.HasOne("Epic.Index.Data.Sql.IndexDocumentRow", null)
                     .WithOne()
                     .HasForeignKey("Epic.Index.Data.Sql.IndexSummaryRequestRow", "WorkspaceId", "IndexKey", "DocumentId")
+                    .OnDelete(DeleteBehavior.Restrict)
+                    .IsRequired();
+            });
+
+        modelBuilder.Entity("Epic.Index.Data.Sql.IndexUploadReceiptRow", b =>
+            {
+                b.HasOne("Epic.Index.Data.Sql.IndexDocumentRow", null)
+                    .WithMany()
+                    .HasForeignKey("WorkspaceId", "IndexKey", "DocumentId")
                     .OnDelete(DeleteBehavior.Restrict)
                     .IsRequired();
             });
@@ -1396,15 +1460,6 @@ partial class EpicDbContextModelSnapshot : ModelSnapshot
                     .WithOne()
                     .HasForeignKey("Epic.Reviews.Data.Sql.WorkspacePullRequestReviewRow", "PullRequestId")
                     .OnDelete(DeleteBehavior.Cascade)
-                    .IsRequired();
-            });
-
-        modelBuilder.Entity("Epic.Reviews.Domain.Base.ConcernContentRevision", b =>
-            {
-                b.HasOne("Epic.Workspace.Data.Sql.RepositoryRow", null)
-                    .WithMany()
-                    .HasForeignKey("RepositoryId")
-                    .OnDelete(DeleteBehavior.Restrict)
                     .IsRequired();
             });
 
@@ -1475,15 +1530,6 @@ partial class EpicDbContextModelSnapshot : ModelSnapshot
                     .IsRequired();
             });
 
-        modelBuilder.Entity("Epic.Reviews.Domain.PullRequests.PullRequest", b =>
-            {
-                b.HasOne("Epic.Workspace.Data.Sql.RepositoryRow", null)
-                    .WithMany()
-                    .HasForeignKey("RepositoryId")
-                    .OnDelete(DeleteBehavior.Restrict)
-                    .IsRequired();
-            });
-
         modelBuilder.Entity("Epic.Workspace.Data.Sql.RepositoryRemoteRow", b =>
             {
                 b.HasOne("Epic.Workspace.Data.Sql.ProviderConnectionRow", null)
@@ -1496,6 +1542,16 @@ partial class EpicDbContextModelSnapshot : ModelSnapshot
                     .WithMany()
                     .HasForeignKey("RepositoryId", "OrganizationId")
                     .HasPrincipalKey("RepositoryId", "OrganizationId")
+                    .OnDelete(DeleteBehavior.Restrict)
+                    .IsRequired();
+            });
+
+        modelBuilder.Entity("Epic.Workspace.Data.Sql.WorkspaceContextBindingRow", b =>
+            {
+                b.HasOne("Epic.Workspace.Data.Sql.WorkspaceRow", null)
+                    .WithMany()
+                    .HasForeignKey("WorkspaceId", "OrganizationId")
+                    .HasPrincipalKey("WorkspaceId", "OrganizationId")
                     .OnDelete(DeleteBehavior.Restrict)
                     .IsRequired();
             });

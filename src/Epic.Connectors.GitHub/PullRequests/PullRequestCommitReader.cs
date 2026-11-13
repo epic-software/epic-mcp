@@ -26,7 +26,7 @@ internal sealed class PullRequestCommitReader(GitHubApiConnection connection)
         if (pullRequest.Commits <= MaximumPullRequestCommits)
         {
             string path = $"{address.ApiPath}/pulls/{pullRequest.Number.ToString(CultureInfo.InvariantCulture)}/commits";
-            commits = await connection.ListAsync<CommitDto>(path, cancellationToken).ConfigureAwait(false);
+            commits = await connection.ListAsync<CommitDto>(path, cancellationToken, pullRequest.Base.Repo!.Id).ConfigureAwait(false);
         }
         else
         {
@@ -63,7 +63,7 @@ internal sealed class PullRequestCommitReader(GitHubApiConnection connection)
             }
 
             (ComparisonDto comparison, string? nextPage) = await connection.GetPageAsync<ComparisonDto>(
-                path, cancellationToken).ConfigureAwait(false);
+                path, cancellationToken, pullRequest.Base.Repo!.Id).ConfigureAwait(false);
 
             if (comparison.TotalCommits != pullRequest.Commits
                 || string.IsNullOrWhiteSpace(comparison.MergeBaseCommit.Sha))

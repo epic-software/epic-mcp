@@ -1,4 +1,3 @@
-using System.Runtime.Loader;
 using System.Text.Json;
 using Epic.Mcp;
 
@@ -14,7 +13,7 @@ internal static class Diagnostics
     /// </summary>
     public static bool Enabled => Environment.GetEnvironmentVariable("MCP_TEST_DIAGNOSTICS") == "1";
     /// <summary>
-    /// Snapshots load contexts and startup evidence without loading another module.
+    /// Reports selected services and initialization without treating assembly presence as availability.
     /// </summary>
     /// <param name="registry">Ready or starting composition registry.</param>
     /// <param name="httpCapabilities">The same authorized action inventory shown by the HTTP shell.</param>
@@ -25,15 +24,7 @@ internal static class Diagnostics
         registry.InitializationCounts,
         registry.ServiceRegistrationCounts,
         registry.DeclaredFeatures,
-        Capabilities = httpCapabilities,
-        Contexts = AssemblyLoadContext.All.Select(context => new
-        {
-            context.Name, context.IsCollectible,
-            Assemblies = context.Assemblies.Select(assembly => new
-            {
-                Name = assembly.GetName().Name, Version = assembly.GetName().Version?.ToString()
-            }).OrderBy(assembly => assembly.Name, StringComparer.Ordinal).ToArray()
-        }).ToArray()
+        Capabilities = httpCapabilities
     };
     /// <summary>
     /// Records normal shutdown before provider disposal when the test gate supplies a path.

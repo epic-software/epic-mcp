@@ -1,142 +1,44 @@
-using System.Text;
 using Epic.Index.Domain;
 
 namespace Epic.Index;
 
 /// <summary>
-/// Applies Index admission and summary rules before handing data to storage.
+/// Admits document uploads and reads original content through a focused persistence port.
 /// </summary>
-public sealed partial class IndexDocuments(IIndexStorageService store)
+public sealed class IndexDocuments(IIndexDocumentStore store)
 {
-    private static readonly UTF8Encoding Utf8 = new(false, true);
-    private const string SizeError = "Markdown uploads are limited to 10 MiB.";
-
     /// <summary>
-    /// Lists the workspaces and their Index contents.
+    /// Commits an admitted upload or acknowledges its previously committed request.
     /// </summary>
-    public IndexCatalog Catalog() => store.Catalog();
-
-    /// <summary>
-    /// Admits the index metadata before storing it.
-    /// </summary>
-    public IndexEntry CreateIndex(Guid workspaceId, string shortKey, string title, string description, CancellationToken cancellationToken)
+    /// <param name="command">The operation identity, destination, original bytes and metadata.</param>
+    /// <param name="cancellationToken">Cancels admission and the storage operation.</param>
+    /// <returns>A durable receipt and whether this call created the document.</returns>
+    /// <exception cref="ArgumentException">The destination, identity, filename, content or metadata is invalid.</exception>
+    /// <exception cref="FormatException">The content is not valid base64.</exception>
+    /// <exception cref="InvalidOperationException">An operation identity is reused for different input or eight candidate document identities collide.</exception>
+    /// <exception cref="IndexStorageException">Storage cannot commit or validate the retained receipt.</exception>
+    /// <exception cref="OperationCanceledException">Cancellation is requested; a lost response can leave the commit outcome uncertain.</exception>
+    /// <remarks>Retry uncertain outcomes with the same command. A receipt is an acknowledgement, not current catalog metadata.</remarks>
+    public UploadResult Upload(UploadCommand command, CancellationToken cancellationToken)
     {
-        var index = new KnowledgeIndex(workspaceId, shortKey, title, description);
-        store.CreateIndex(index, cancellationToken);
-        return new(workspaceId, index.ShortKey, index.Title, index.Description);
-    }
-
-    /// <summary>
-    /// Validates the index and folder names before storing the folder.
-    /// </summary>
-    public IndexFolder CreateFolder(Guid workspaceId, string shortKey, string name)
-    {
-        var index = new KnowledgeIndex(workspaceId, shortKey, shortKey, "");
-        var folder = index.CreateFolder(name);
-        store.CreateFolder(workspaceId, index.ShortKey, folder);
-        return new(folder.Id, workspaceId, index.ShortKey, folder.Name);
-    }
-
-    /// <summary>
-    /// Admits an upload without changing its original bytes.
-    /// </summary>
-    /// <remarks>
-    /// Requires base64 containing valid UTF-8, at most 10 MiB after decoding, and a Windows-safe
-    /// <c>.md</c> filename. Empty content is allowed. Cancellation is checked before admission and passed
-    /// to storage. Document ID collisions are retried at most eight times; other failures are not retried.
-    /// </remarks>
-    public IndexDocument Upload(Guid workspaceId, string shortKey, Guid folderId, string fileName, string contentBase64,
-        string? title, string? description, CancellationToken cancellationToken)
-    {
+        ArgumentNullException.ThrowIfNull(command);
         cancellationToken.ThrowIfCancellationRequested();
-        var bytes = DecodeUpload(contentBase64);
-        return Save(workspaceId, shortKey, folderId, fileName, bytes, title, description, cancellationToken);
-    }
-
-    private static byte[] DecodeUpload(string contentBase64)
-    {
-        ArgumentNullException.ThrowIfNull(contentBase64);
-        if (contentBase64.Length > (MarkdownDocument.MaximumSize + 2) / 3 * 4)
-            throw new ArgumentException(SizeError);
-
-        var bytes = Convert.FromBase64String(contentBase64);
-        if (bytes.Length > MarkdownDocument.MaximumSize)
-            throw new ArgumentException(SizeError);
-
-        try { Utf8.GetCharCount(bytes); }
-        catch (DecoderFallbackException) { throw new ArgumentException("The Markdown file must contain valid UTF-8."); }
-        return bytes;
-    }
-
-    /// <summary>
-    /// Decodes the original upload for display.
-    /// </summary>
-    public string ReadMarkdown(Guid workspaceId, string shortKey, string documentId) =>
-        Decode(store.ReadDocument(workspaceId, shortKey, new DocumentId(documentId)));
-
-    /// <summary>
-    /// Decodes the exact source attached to a reservation.
-    /// </summary>
-    public string ReadSummary(Guid requestId) => Decode(store.ReadSummarySource(requestId));
-
-    /// <summary>
-    /// Reserves a summary only after the source can be read.
-    /// </summary>
-    public IndexSummaryReservation RequestSummary(Guid workspaceId, string shortKey, string documentId, bool suggestTitle)
-    {
-        var id = new DocumentId(documentId);
-        _ = Decode(store.ReadDocument(workspaceId, shortKey, id));
-        var reservation = new IndexSummaryReservation(Guid.NewGuid(), suggestTitle);
-        store.ReserveSummary(workspaceId, shortKey, id, reservation);
-        return reservation;
-    }
-
-    /// <summary>
-    /// Reads the durable status of a reservation.
-    /// </summary>
-    public IndexSummaryStatus SummaryStatus(Guid requestId) => store.SummaryStatus(requestId);
-
-    /// <summary>
-    /// Validates the authored summary before asking storage to complete the reservation.
-    /// </summary>
-    /// <param name="requestId">An active or completed reservation identity.</param>
-    /// <param name="sentences">One to three nonblank entries, trimmed and joined with spaces; the result must not exceed 700 UTF-16 characters.</param>
-    /// <param name="suggestedTitle">An optional title, trimmed and limited to 150 UTF-16 characters; storage applies the reservation's title policy.</param>
-    /// <returns>The committed metadata, including the prior result when the reservation is already complete.</returns>
-    /// <exception cref="ArgumentException">The sentence list, summary length or title length is invalid.</exception>
-    /// <remarks>Sentence punctuation and factual accuracy are not checked.</remarks>
-    public IndexDocumentSummary SaveSummary(Guid requestId, string[] sentences, string? suggestedTitle)
-    {
-        if (sentences is null || sentences.Length is < 1 or > 3 || sentences.Any(string.IsNullOrWhiteSpace))
-            throw new ArgumentException("Provide one to three summary sentences.", nameof(sentences));
-
-        var description = string.Join(" ", sentences.Select(sentence => sentence.Trim()));
-        if (description.Length > 700)
-            throw new ArgumentException("The summary exceeds 700 characters.", nameof(sentences));
-        suggestedTitle = suggestedTitle?.Trim();
-        if (suggestedTitle?.Length > 150)
-            throw new ArgumentException("The suggested title exceeds 150 characters.", nameof(suggestedTitle));
-
-        return store.CompleteSummary(requestId, new(description, suggestedTitle));
-    }
-
-    private IndexDocument Save(Guid workspaceId, string shortKey, Guid folderId, string fileName, byte[] bytes,
-        string? title, string? description, CancellationToken cancellationToken)
-    {
+        AdmittedUpload upload = AdmittedUpload.Create(command, DocumentId.New());
         for (var attempt = 0; attempt < 8; attempt++)
         {
             cancellationToken.ThrowIfCancellationRequested();
-            var document = new MarkdownDocument(DocumentId.New(), fileName, bytes.Length, title, description);
-            if (store.TryUpload(workspaceId, shortKey, folderId, document, bytes, cancellationToken))
-                return new(document.Id.Value, folderId, document.Title, document.Description, document.Size, document.OriginalFileName);
+            if (store.Upload(upload, cancellationToken) is UploadStoreResult.Committed committed)
+            {
+                return new(committed.Receipt, committed.Created);
+            }
+            upload = upload.WithDocumentId(DocumentId.New());
         }
-
         throw new InvalidOperationException("Epic could not reserve a document ID. Retry the upload.");
     }
 
-    private static string Decode(byte[] bytes)
-    {
-        var markdown = Utf8.GetString(bytes);
-        return markdown.StartsWith('\uFEFF') ? markdown[1..] : markdown;
-    }
+    /// <summary>
+    /// Decodes the verified original upload for display.
+    /// </summary>
+    public string ReadMarkdown(Guid workspaceId, string shortKey, string documentId) =>
+        MarkdownContent.Decode(store.ReadDocument(workspaceId, shortKey, new DocumentId(documentId)));
 }

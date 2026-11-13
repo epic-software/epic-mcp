@@ -1,23 +1,24 @@
-using Epic.Reviews.Data.Sql;
-using Epic.Reviews.Contracts;
-using FindingDetail = Epic.Reviews.FindingDetail;
-using Severity = Epic.Reviews.Domain.Severity;
-using Epic.Database.Migrations;
-using Epic.Infra.Sqlite;
 using System.Data.Common;
 using System.Text.Json;
-using Epic.Workspace.Domain;
+using Epic.Database.Migrations;
+using Epic.Infra.Sqlite;
+using Epic.Reviews;
+using Epic.Reviews.Contracts;
+using Epic.Reviews.Data.Sql;
 using Epic.Reviews.Domain;
 using Epic.Reviews.Domain.Base;
-using DomainFinding = Epic.Reviews.Domain.Finding;
 using Epic.Reviews.Domain.Flag;
 using Epic.Reviews.Domain.PullRequests;
-using Epic.Reviews;
+using Epic.Workspace.Domain;
 using Microsoft.Data.Sqlite;
 using Microsoft.EntityFrameworkCore;
+using Microsoft.EntityFrameworkCore.ChangeTracking;
 using Microsoft.EntityFrameworkCore.Diagnostics;
 using ModelContextProtocol;
 using Xunit;
+using DomainFinding = Epic.Reviews.Domain.Finding;
+using FindingDetail = Epic.Reviews.FindingDetail;
+using Severity = Epic.Reviews.Domain.Severity;
 
 namespace Epic.ContractTests;
 
@@ -33,7 +34,7 @@ public sealed class ReviewsPersistenceTests
     public async Task GenerateDatabase_MatchesTheFindingModelAndLeavesTheTablesEmpty()
     {
         using var directory = new TemporaryDirectory();
-        await using var db = Context(directory);
+        await using EpicDbContext db = Context(directory);
         Assert.False(db.Database.HasPendingModelChanges());
         Assert.NotNull(db.Model.FindEntityType(typeof(DomainFinding)));
         Assert.NotNull(db.Model.FindEntityType(typeof(Flag)));
@@ -55,17 +56,17 @@ public sealed class ReviewsPersistenceTests
     public async Task RegisterAsync_PersistsAnExternalPullRequestAndKeepsItsForkAndDraftState()
     {
         using var directory = new TemporaryDirectory();
-        var repository = await OpenAsync(directory);
+        SqliteFindingStorageService repository = await OpenAsync(directory);
         var service = new FindingService(repository);
         var target = new Epic.Reviews.Domain.PullRequests.PullRequestRepository("github", "organization", "native-target");
         var source = new Epic.Reviews.Domain.PullRequests.PullRequestRepository("github", "fork-owner", "native-source");
         var observation = new Epic.Reviews.Domain.PullRequests.PullRequest(target, null, "change/A-21", source,
             "refs/heads/topic", "refs/heads/main", "Changes", "open", true, null, null, null,
             new Uri("https://example.test/review/change-A-21"), Later);
-        var request = Request with { PullRequest = PullRequestPayload.FromDomain(observation) };
-        var registered = await service.RegisterAsync(request, Token);
+        RegisterFinding request = Request with { PullRequest = PullRequestPayload.FromDomain(observation) };
+        Reviews.Finding registered = await service.RegisterAsync(request, Token);
 
-        var loaded = (await service.GetAsync(registered.Id, Token))!.Detail!.PullRequest!;
+        PullRequestPayload loaded = (await service.GetAsync(registered.Id, Token))!.Detail!.PullRequest!;
         Assert.Equal("external:change/A-21", loaded.Reference);
         Assert.Equal(new PullRequestRepositoryPayload("github", "organization", "native-target"), loaded.TargetRepository);
         Assert.Equal(new PullRequestRepositoryPayload("github", "fork-owner", "native-source"), loaded.SourceRepository);
@@ -88,22 +89,22 @@ public sealed class ReviewsPersistenceTests
         var fork = new PullRequestRepository("github", "fork-owner", "native-source");
         var forkPayload = new PullRequestRepositoryPayload("github", "fork-owner", "native-source");
 
-        var first = await Register("first", Observe(Later, "Initial", null));
+        Reviews.Finding first = await Register("first", Observe(Later, "Initial", null));
         await Register("equal", Observe(Later, "Same time", fork));
-        var enriched = (await service.GetAsync(first.Id, Token))!.Detail!.PullRequest!;
+        PullRequestPayload enriched = (await service.GetAsync(first.Id, Token))!.Detail!.PullRequest!;
         Assert.Equal("Initial", enriched.Title);
         Assert.Equal(forkPayload, enriched.SourceRepository);
 
-        var newer = Later.AddHours(1);
-        var latest = await Register("newer", Observe(newer, "Latest", fork));
+        DateTimeOffset newer = Later.AddHours(1);
+        Reviews.Finding latest = await Register("newer", Observe(newer, "Latest", fork));
         await Register("older", Observe(Later, "Older", null));
 
-        var retained = (await service.GetAsync(first.Id, Token))!.Detail!.PullRequest!;
+        PullRequestPayload retained = (await service.GetAsync(first.Id, Token))!.Detail!.PullRequest!;
         Assert.Equal("Latest", retained.Title);
         Assert.Equal(newer.ToUniversalTime(), retained.ObservedAtUtc);
         Assert.Equal(forkPayload, retained.SourceRepository);
         Assert.Equal("Latest", (await service.GetAsync(latest.Id, Token))!.Detail!.PullRequest!.Title);
-        await using var db = Context(directory);
+        await using EpicDbContext db = Context(directory);
         Assert.Equal(1, await db.Set<PullRequest>().CountAsync(Token));
 
         ValueTask<Epic.Reviews.Finding> Register(string operation, PullRequest observation) =>
@@ -125,9 +126,9 @@ public sealed class ReviewsPersistenceTests
         var provider = new ProviderConnection(Guid.NewGuid(), organization, RemoteProvider.GitHub, new Uri("https://api.github.com"));
         var target = new PullRequestRepository("github", "acme", "native-billing");
         var repository = new GitRepository(FixtureIds.Repository, organization);
-        var remote = repository.LinkHostedRemote(new Uri("https://github.com/acme/billing.git"), provider, "acme/billing", new(target.Provider, target.Organization, target.NativeRepositoryId));
-        var hosted = remote.HostedTarget!;
-        await using var db = Context(directory);
+        RepositoryRemote remote = repository.LinkHostedRemote(new Uri("https://github.com/acme/billing.git"), provider, "acme/billing", new(target.Provider, target.Organization, target.NativeRepositoryId));
+        HostedRepositoryTarget hosted = remote.HostedTarget!;
+        await using EpicDbContext db = Context(directory);
         db.InsertRepository(repositoryId, organization.ToString("D"), "GitHub");
         db.InsertProvider(provider.Id.ToString("D"), organization.ToString("D"), provider.Provider.ToString(), provider.ServiceUrl.AbsoluteUri);
         db.InsertRemote(repositoryId, 0, organization.ToString("D"), remote.CloneUrl.AbsoluteUri,
@@ -139,7 +140,7 @@ public sealed class ReviewsPersistenceTests
         Assert.Empty(await db.Set<PullRequest>().ToListAsync(Token));
         if (hasIdentity)
         {
-            var finding = await Register(target);
+            Reviews.Finding finding = await Register(target);
             Assert.Equal(PullRequestPayload.FromDomain(Observe(target)), (await service.GetAsync(finding.Id, Token))!.Detail!.PullRequest);
         }
         else
@@ -159,16 +160,16 @@ public sealed class ReviewsPersistenceTests
     {
         using var directory = new TemporaryDirectory();
         var service = new FindingService(await OpenAsync(directory));
-        await using var db = Context(directory);
+        await using EpicDbContext db = Context(directory);
         var first = Guid.NewGuid();
         var second = Guid.NewGuid();
         db.InsertRepository(first.ToString("D"), Guid.NewGuid().ToString("D"), "Unknown", "repo");
         db.InsertRepository(second.ToString("D"), Guid.NewGuid().ToString("D"), "Unknown", "repo");
 
         await Assert.ThrowsAsync<ArgumentException>(() => service.RegisterAsync(Request with { RepositoryId = Guid.Empty }, Token).AsTask());
-        var left = await service.RegisterAsync(Request with { RepositoryId = first }, Token);
-        var right = await service.RegisterAsync(Request with { OperationKey = "other", RepositoryId = second, ReportBase64 = "" }, Token);
-        var rows = await db.Set<DomainFinding>().AsNoTracking().Select(row => new { row.Id, RepositoryId = EF.Property<string>(row, "RepositoryId") }).ToDictionaryAsync(row => row.Id.Value, row => row.RepositoryId, Token);
+        Reviews.Finding left = await service.RegisterAsync(Request with { RepositoryId = first }, Token);
+        Reviews.Finding right = await service.RegisterAsync(Request with { OperationKey = "other", RepositoryId = second, ReportBase64 = "" }, Token);
+        Dictionary<string, string> rows = await db.Set<DomainFinding>().AsNoTracking().Select(row => new { row.Id, RepositoryId = EF.Property<string>(row, "RepositoryId") }).ToDictionaryAsync(row => row.Id.Value, row => row.RepositoryId, Token);
         Assert.Equal(first.ToString("D"), rows[left.Id]);
         Assert.Equal(second.ToString("D"), rows[right.Id]);
         Assert.Equal(2, await db.Set<ConcernContentRevision>().CountAsync(Token));
@@ -178,10 +179,10 @@ public sealed class ReviewsPersistenceTests
     public async Task DisplayNumbers_AreUniqueAndReplayKeepsTheSameNumber()
     {
         using var directory = new TemporaryDirectory();
-        var repository = await OpenAsync(directory);
+        SqliteFindingStorageService repository = await OpenAsync(directory);
         var service = new FindingService(repository);
-        var first = await service.RegisterAsync(Request, Token);
-        var second = await service.RegisterAsync(Request with { OperationKey = "second" }, Token);
+        Reviews.Finding first = await service.RegisterAsync(Request, Token);
+        Reviews.Finding second = await service.RegisterAsync(Request with { OperationKey = "second" }, Token);
         Assert.Equal(first.Id, (await service.GetAsync("FND-0001", Token))!.Id);
         Assert.Equal(second.Id, (await service.GetAsync("FND-0002", Token))!.Id);
 
@@ -193,13 +194,13 @@ public sealed class ReviewsPersistenceTests
     public async Task RegisterAsync_ReusedArtifactIdentity_RejectsChangesAndKeepsOriginalBytes()
     {
         using var directory = new TemporaryDirectory();
-        var repository = await OpenAsync(directory);
+        SqliteFindingStorageService repository = await OpenAsync(directory);
         var service = new FindingService(repository);
-        var committed = await service.RegisterAsync(Request, Token);
-        var conflict = Request with { OperationKey = "different", ReportBase64 = "" };
+        Reviews.Finding committed = await service.RegisterAsync(Request, Token);
+        RegisterFinding conflict = Request with { OperationKey = "different", ReportBase64 = "" };
 
         await Assert.ThrowsAsync<ArgumentException>(() => service.RegisterAsync(conflict, Token).AsTask());
-        var loaded = await service.GetAsync(committed.Id, Token);
+        Reviews.Finding? loaded = await service.GetAsync(committed.Id, Token);
         Assert.Equal(new byte[] { 97, 13, 10 }, loaded!.Detail!.CurrentRevision.ReportBytes);
         Assert.Equal(Request.Validate().Revision.Digest, loaded.Detail.CurrentRevision.Digest);
         Assert.Equal(" exact ", loaded.OperationKey);
@@ -210,9 +211,9 @@ public sealed class ReviewsPersistenceTests
     public async Task GetAsync_PreservesOrderedEvidenceAndAbsentVersusEmpty()
     {
         using var directory = new TemporaryDirectory();
-        var repository = await OpenAsync(directory);
+        SqliteFindingStorageService repository = await OpenAsync(directory);
         var service = new FindingService(repository);
-        var request = Request with
+        RegisterFinding request = Request with
         {
             ReportBase64 = "",
             BlockMetadata = "",
@@ -220,9 +221,9 @@ public sealed class ReviewsPersistenceTests
                 ReproductionReport: new("Plan", [new("Blocked", Output: "")]),
                 Citations: [new("First", Captures: [new("B"), new("A")]), new("Second", Captures: [])])
         };
-        var registered = await service.RegisterAsync(request, Token);
+        Reviews.Finding registered = await service.RegisterAsync(request, Token);
 
-        var revision = (await service.GetAsync(registered.Id, Token))!.Detail!.CurrentRevision;
+        RevisionDetail revision = (await service.GetAsync(registered.Id, Token))!.Detail!.CurrentRevision;
         Assert.Empty(revision.ReportBytes);
         Assert.Equal("", revision.BlockMetadata);
         Assert.Equal(request.Validate().Revision.Digest, revision.Digest);
@@ -230,7 +231,7 @@ public sealed class ReviewsPersistenceTests
         Assert.Empty(revision.OptionalEvidence.CodeExcerpts!);
         Assert.Null(revision.OptionalEvidence.ReproductionReport!.Verification);
         Assert.Equal("Blocked", Assert.Single(revision.OptionalEvidence.ReproductionReport.ExecutionRuns!).Outcome);
-        var citations = revision.OptionalEvidence.Citations!;
+        CitationPayload[] citations = revision.OptionalEvidence.Citations!;
         Assert.Equal(new[] { "First", "Second" }, citations.Select(x => x.Reference));
         Assert.Equal(new[] { "B", "A" }, citations[0].Captures!.Select(x => x.Passage));
         Assert.Empty(citations[1].Captures!);
@@ -240,15 +241,15 @@ public sealed class ReviewsPersistenceTests
     public async Task ReviseAsync_KeepsInitialEvidenceAndDoesNotRewriteAnExactReplay()
     {
         using var directory = new TemporaryDirectory();
-        var repository = await OpenAsync(directory);
+        SqliteFindingStorageService repository = await OpenAsync(directory);
         var service = new FindingService(repository);
-        var registered = await service.RegisterAsync(Request, Token);
-        var next = (Request with { RevisionId = "r2", Title = "Next", ReportBase64 = "" }).Validate().Revision;
+        Reviews.Finding registered = await service.RegisterAsync(Request, Token);
+        ConcernContentRevision next = (Request with { RevisionId = "r2", Title = "Next", ReportBase64 = "" }).Validate().Revision;
 
         Assert.True(await repository.ReviseAsync(registered.Id, next, Later, Token));
         Assert.False(await repository.ReviseAsync(registered.Id, next, Later.AddMinutes(1), Token));
 
-        var result = (await service.GetAsync(registered.Id, Token))!;
+        Reviews.Finding result = (await service.GetAsync(registered.Id, Token))!;
         Assert.Equal("r1", result.Detail!.InitialRevision.RevisionId);
         Assert.Equal(new byte[] { 97, 13, 10 }, result.Detail.InitialRevision.ReportBytes);
         Assert.Equal("r2", result.Detail.CurrentRevision.RevisionId);
@@ -262,12 +263,12 @@ public sealed class ReviewsPersistenceTests
     public async Task SaveChangesAsync_StaleVersionRejectsSecondWriter()
     {
         using var directory = new TemporaryDirectory();
-        var repository = await OpenAsync(directory);
-        var finding = await new FindingService(repository).RegisterAsync(Request, Token);
-        await using var first = Context(directory);
-        await using var second = Context(directory);
-        var current = await first.Set<DomainFinding>().FindAsync(new FindingId(finding.Id));
-        var stale = await second.Set<DomainFinding>().FindAsync(new FindingId(finding.Id));
+        SqliteFindingStorageService repository = await OpenAsync(directory);
+        Reviews.Finding finding = await new FindingService(repository).RegisterAsync(Request, Token);
+        await using EpicDbContext first = Context(directory);
+        await using EpicDbContext second = Context(directory);
+        DomainFinding? current = await first.Set<DomainFinding>().FindAsync(new FindingId(finding.Id));
+        DomainFinding? stale = await second.Set<DomainFinding>().FindAsync(new FindingId(finding.Id));
         first.Entry(current!).Property<long>("Version").CurrentValue++;
         second.Entry(stale!).Property<long>("Version").CurrentValue++;
         await first.SaveChangesAsync(Token);
@@ -279,18 +280,25 @@ public sealed class ReviewsPersistenceTests
     public async Task SaveChangesAsync_ForeignKeysRejectCrossRepositoryPointers()
     {
         using var directory = new TemporaryDirectory();
-        var repository = await OpenAsync(directory);
-        await new FindingService(repository).RegisterAsync(Request, Token);
-        await using var db = Context(directory);
+        SqliteFindingStorageService repository = await OpenAsync(directory);
+        var service = new FindingService(repository);
+        Reviews.Finding finding = await service.RegisterAsync(Request, Token);
+        await service.RegisterAsync(Request with
+        {
+            OperationKey = "foreign-repository-operation",
+            RepositoryId = Guid.NewGuid(),
+            RevisionId = "foreign-revision"
+        }, Token);
+        await using EpicDbContext db = Context(directory);
         await db.Database.OpenConnectionAsync(Token);
-        using var command = db.Database.GetDbConnection().CreateCommand();
+        using DbCommand command = db.Database.GetDbConnection().CreateCommand();
         command.CommandText = "PRAGMA foreign_keys";
         Assert.Equal(1L, await command.ExecuteScalarAsync(Token));
 
-        await SqliteFindingStorageService.AddFindingAsync(db,
-            DomainFinding.CreateDirect(new("invalid"), new("owner"), Request.Validate().Revision, Later), Token, "another-repo");
+        DomainFinding tracked = await db.Set<DomainFinding>().IgnoreAutoIncludes().SingleAsync(item => item.Id == new FindingId(finding.Id), Token);
+        db.Entry(tracked).Property<string>("CurrentRevisionId").CurrentValue = "foreign-revision";
 
-        var error = await Assert.ThrowsAsync<DbUpdateException>(() => db.SaveChangesAsync(Token));
+        DbUpdateException error = await Assert.ThrowsAsync<DbUpdateException>(() => db.SaveChangesAsync(Token));
         Assert.Equal(787, Assert.IsType<SqliteException>(error.InnerException).SqliteExtendedErrorCode);
     }
 
@@ -298,9 +306,9 @@ public sealed class ReviewsPersistenceTests
     public async Task GetAsync_RoundTripsAcceptedDomainFindingAndRejectsCorruptEvidence()
     {
         using var directory = new TemporaryDirectory();
-        var repository = await OpenAsync(directory);
-        var initial = Request.Validate().Revision;
-        var current = (Request with
+        SqliteFindingStorageService repository = await OpenAsync(directory);
+        ConcernContentRevision initial = Request.Validate().Revision;
+        ConcernContentRevision current = (Request with
         {
             RevisionId = "r2",
             EvidenceSchemaVersion = 2,
@@ -313,21 +321,21 @@ public sealed class ReviewsPersistenceTests
                         Location: new("source", "commit", "file.cs"), RecordedAt: Later, SuppliedAuthority: "reviewer")]))
         }).Validate().Revision;
         var flag = Flag.Raise(new("flag"), new("accepted-owner"), initial, Later.AddHours(-1), "raiser");
-        var finding = flag.Accept(new("accepted-finding"), new("accept"), "decider", Later).InitialFinding
+        DomainFinding finding = flag.Accept(new("accepted-finding"), new("accept"), "decider", Later).InitialFinding
             .Revise(current, Later.AddMinutes(1));
         finding = finding
             .AddNote(new("second"), "First note body", Later.AddMinutes(2))
             .AddNote(new("first"), "Second note body", Later.AddMinutes(3), new(new("repo"), "commit", "src/example.cs"));
 
-        await using var db = Context(directory);
+        await using EpicDbContext db = Context(directory);
         db.InsertRepository(FixtureIds.Repository.ToString("D"), Guid.Empty.ToString("D"), "Local");
         await StageFlagAsync(db, flag.Accept(new("accepted-finding"), new("accept"), "decider", Later).Flag,
             FixtureIds.Repository.ToString("D"));
         await SqliteFindingStorageService.AddFindingAsync(db, finding, Token, FixtureIds.Repository.ToString("D"));
         await db.SaveChangesAsync(Token);
 
-        var loaded = (await repository.GetAsync(finding.Id.Value, Token))!;
-        var detail = loaded.Detail!;
+        Reviews.Finding loaded = (await repository.GetAsync(finding.Id.Value, Token))!;
+        FindingDetail detail = loaded.Detail!;
         Assert.Null(loaded.OperationKey);
         Assert.Equal(finding.Owner.Value, detail.OwnerReference);
         Assert.Equal("accepted_flag", detail.Origin);
@@ -345,7 +353,7 @@ public sealed class ReviewsPersistenceTests
         Assert.Equal(current.Reference.RevisionId.Value, detail.CurrentRevision.RevisionId);
         Assert.Equal(current.Digest, detail.CurrentRevision.Digest);
         Assert.Equal(current.SchemaVersion, detail.CurrentRevision.EvidenceSchemaVersion);
-        var evidence = detail.CurrentRevision.OptionalEvidence;
+        EvidencePayload evidence = detail.CurrentRevision.OptionalEvidence;
         Assert.Equal("excerpt-1", Assert.Single(evidence.CodeExcerpts!).Id);
         Assert.Equal(new[] { new ChainOfEventsStepPayload("first", "excerpt-1"), new("then second") }, evidence.ChainOfEvents);
         Assert.Equal(current.Content, evidence.ToContent(detail.CurrentRevision.Title,
@@ -354,7 +362,7 @@ public sealed class ReviewsPersistenceTests
 
         await db.Database.ExecuteSqlRawAsync("UPDATE ContentRevisions SET ReportBytes = X'620D0A' WHERE RevisionId = 'r2'", Token);
 
-        var error = await Assert.ThrowsAsync<FindingStorageException>(() => repository.GetAsync(finding.Id.Value, Token).AsTask());
+        FindingStorageException error = await Assert.ThrowsAsync<FindingStorageException>(() => repository.GetAsync(finding.Id.Value, Token).AsTask());
         Assert.IsType<InvalidDataException>(error.InnerException);
     }
 
@@ -362,15 +370,15 @@ public sealed class ReviewsPersistenceTests
     public async Task RegisterAsync_CancelledOrBusyWriterLeavesNoPartialRows()
     {
         using var directory = new TemporaryDirectory();
-        var repository = await OpenAsync(directory);
+        SqliteFindingStorageService repository = await OpenAsync(directory);
         var service = new FindingService(repository);
         await Assert.ThrowsAnyAsync<OperationCanceledException>(() =>
             service.RegisterAsync(Request, new CancellationToken(true)).AsTask());
 
-        await using var db = Context(directory);
+        await using EpicDbContext db = Context(directory);
         await db.Database.OpenConnectionAsync(Token);
-        using var transaction = ((SqliteConnection)db.Database.GetDbConnection()).BeginTransaction(deferred: false);
-        var error = await Assert.ThrowsAsync<FindingStorageException>(() => service.RegisterAsync(Request, Token).AsTask());
+        using SqliteTransaction transaction = ((SqliteConnection)db.Database.GetDbConnection()).BeginTransaction(deferred: false);
+        FindingStorageException error = await Assert.ThrowsAsync<FindingStorageException>(() => service.RegisterAsync(Request, Token).AsTask());
         Assert.Equal(FindingStorageFailure.Unavailable, error.Failure);
         transaction.Rollback();
 
@@ -383,9 +391,9 @@ public sealed class ReviewsPersistenceTests
     public async Task RegisterAsync_CommitFailureReportsUncertainOutcomeAndAllowsReplay()
     {
         using var directory = new TemporaryDirectory();
-        var repository = await OpenAsync(directory);
+        SqliteFindingStorageService repository = await OpenAsync(directory);
         var service = new FindingService(repository);
-        await using var db = Context(directory);
+        await using EpicDbContext db = Context(directory);
         await db.Database.ExecuteSqlRawAsync("""
             CREATE TABLE commit_probe (revision_id TEXT REFERENCES Findings(FindingId) DEFERRABLE INITIALLY DEFERRED);
             CREATE TRIGGER fail_commit AFTER INSERT ON FindingRegistrationReceipts
@@ -394,24 +402,50 @@ public sealed class ReviewsPersistenceTests
             END;
             """, Token);
 
-        var error = await Assert.ThrowsAsync<FindingStorageException>(() => service.RegisterAsync(Request, Token).AsTask());
+        FindingStorageException error = await Assert.ThrowsAsync<FindingStorageException>(() => service.RegisterAsync(Request, Token).AsTask());
         Assert.Equal(FindingStorageFailure.OutcomeUnknown, error.Failure);
         Assert.Empty(await service.QueryAsync(null, Token));
         Assert.Equal(0, await db.Set<ConcernContentRevision>().CountAsync(Token));
         Assert.Equal(0, await db.Set<RegistrationReceiptRow>().CountAsync(Token));
         await db.Database.ExecuteSqlRawAsync("DROP TRIGGER fail_commit", Token);
 
-        var registered = await service.RegisterAsync(Request, Token);
+        Reviews.Finding registered = await service.RegisterAsync(Request, Token);
         Assert.Equal(registered, await service.RegisterAsync(Request, Token));
+    }
+
+    [Theory, Trait("Requirement", "finding-query-unicode")]
+    [InlineData("Éclair", "éCLAIR", true)]
+    [InlineData("ΔΟΚΙΜΗ", "δοκιμη", true)]
+    [InlineData("БАГ", "баг", true)]
+    [InlineData("\U00010400", "\U00010428", true)]
+    [InlineData("Éclair", "eclair", false)]
+    [InlineData("100%_done", "%_", true)]
+    [InlineData("ordinary", "%", false)]
+    public async Task QueryAsync_UsesOrdinalUnicodeCaseFoldingForTitleAndDescription(string value, string term, bool matches)
+    {
+        using var directory = new TemporaryDirectory();
+        SqliteFindingStorageService repository = await OpenAsync(directory);
+        var service = new FindingService(repository);
+        Reviews.Finding title = await service.RegisterAsync(Request with { OperationKey = "title", Title = value }, Token);
+        Reviews.Finding description = await service.RegisterAsync(Request with
+        {
+            OperationKey = "description",
+            RevisionId = "description",
+            Title = "Other",
+            ShortDescription = value
+        }, Token);
+        IReadOnlyList<Reviews.Finding> results = await repository.QueryAsync(" " + term + " ", Token);
+        Assert.Equal(matches ? new[] { title.Id, description.Id }.Order(StringComparer.Ordinal) : [],
+            results.Select(result => result.Id).Order(StringComparer.Ordinal));
     }
 
     [Fact, Trait("Requirement", "finding-query-bound")]
     public async Task QueryAsync_CapsResultsAndOrdersByInstantThenIdentity()
     {
         using var directory = new TemporaryDirectory();
-        var repository = await OpenAsync(directory);
-        var finding = await new FindingService(repository).RegisterAsync(Request, Token);
-        await using var db = Context(directory);
+        SqliteFindingStorageService repository = await OpenAsync(directory);
+        Reviews.Finding finding = await new FindingService(repository).RegisterAsync(Request, Token);
+        await using EpicDbContext db = Context(directory);
         var repositoryId = await db.Set<DomainFinding>().Select(row => EF.Property<string>(row, "RepositoryId")).SingleAsync(Token);
         for (var index = 0; index < 102; index++)
         {
@@ -420,7 +454,7 @@ public sealed class ReviewsPersistenceTests
         }
         await db.SaveChangesAsync(Token);
 
-        var matches = await repository.QueryAsync(" first ", Token);
+        IReadOnlyList<Reviews.Finding> matches = await repository.QueryAsync(" first ", Token);
         Assert.Equal(100, matches.Count);
         Assert.Equal(Enumerable.Range(0, 100).Select(i => $"test-{i:D3}"), matches.Select(x => x.Id));
         Assert.All(matches, match => Assert.True(Later.EqualsExact(match.RegisteredAt)));
@@ -433,7 +467,7 @@ public sealed class ReviewsPersistenceTests
     public async Task InitializeAsync_UnrecognizedSchemaFailsWithRecoveryPathAndLeavesDataIntact(bool withHistory)
     {
         using var directory = new TemporaryDirectory();
-        await using var db = Context(directory);
+        await using EpicDbContext db = Context(directory);
         await db.Database.ExecuteSqlRawAsync("""
             CREATE TABLE findings (id TEXT PRIMARY KEY, operation_key TEXT NOT NULL);
             INSERT INTO findings VALUES ('legacy', 'original');
@@ -446,7 +480,7 @@ public sealed class ReviewsPersistenceTests
                 """, Token);
         }
 
-        var error = await Assert.ThrowsAsync<SqliteSchemaException>(() =>
+        SqliteSchemaException error = await Assert.ThrowsAsync<SqliteSchemaException>(() =>
             EpicDatabaseMigrator.ApplyAsync(db.Database.GetDbConnection().DataSource, Token).AsTask());
 
         Assert.Contains("Unsupported Epic database schema", error.Message);
@@ -460,17 +494,17 @@ public sealed class ReviewsPersistenceTests
     {
         using var directory = new TemporaryDirectory();
         await OpenAsync(directory);
-        var raisedAt = Later.AddHours(-1);
-        var dismissed = Flag.Raise(new("dismissed"), new("owner"), Request.Validate().Revision, raisedAt, "raiser")
+        DateTimeOffset raisedAt = Later.AddHours(-1);
+        Flag dismissed = Flag.Raise(new("dismissed"), new("owner"), Request.Validate().Revision, raisedAt, "raiser")
             .Dismiss(new("dismiss-operation"), "reviewer", Later, "Retained reason");
-        await using (var db = Context(directory))
+        await using (EpicDbContext db = Context(directory))
         {
             db.InsertRepository(FixtureIds.Repository.ToString("D"), Guid.Empty.ToString("D"), "Local");
             await StageFlagAsync(db, dismissed, FixtureIds.Repository.ToString("D"));
             await db.SaveChangesAsync(Token);
         }
-        await using var reopened = Context(directory);
-        var retained = await reopened.Set<Flag>().Include(x => x.Decision).Include(x => x.DraftContentRevision).SingleAsync(Token);
+        await using EpicDbContext reopened = Context(directory);
+        Flag retained = await reopened.Set<Flag>().Include(x => x.Decision).Include(x => x.DraftContentRevision).SingleAsync(Token);
         Assert.Equal(FlagState.Dismissed, retained.State);
         Assert.True(raisedAt.EqualsExact(retained.RaisedAt));
         Assert.Equal(dismissed.Decision, retained.Decision);
@@ -488,12 +522,12 @@ public sealed class ReviewsPersistenceTests
         var repositoryId = FixtureIds.Repository.ToString("D");
         var workspaceId = Guid.NewGuid();
         var organizationId = Guid.NewGuid().ToString("D");
-        var original = Request.Validate().Revision;
-        var legacySeverity = ReviewJson.Read<Severity>("""{"Value":"major"}""");
+        ConcernContentRevision original = Request.Validate().Revision;
+        Severity legacySeverity = ReviewJson.Read<Severity>("""{"Value":"major"}""");
         var revision = new ConcernContentRevision(original.Reference, original.SchemaVersion,
             new(original.Content.Title, original.Content.ShortDescription, legacySeverity), original.GetReportBytes());
         var flag = Flag.Raise(new("concurrent-flag"), new("owner"), revision, Later.AddHours(-1), "raiser");
-        await using (var db = Context(directory))
+        await using (EpicDbContext db = Context(directory))
         {
             await db.Database.ExecuteSqlRawAsync("PRAGMA journal_mode = WAL", Token);
             db.InsertWorkspace(workspaceId.ToString("D"), organizationId, "workspace", "Workspace");
@@ -504,24 +538,24 @@ public sealed class ReviewsPersistenceTests
             await db.SaveChangesAsync(Token);
         }
 
-        var review = new FlagDecisionService(new SqliteFlagDecisionStorageService(new ContextFactory(directory)), new FixedClock(Later));
+        var review = new FlagDecisionService(ReviewAdapters.Decisions(new ContextFactory(directory)), new FixedClock(Later));
         var accept = new AcceptBeforeFlagsQuery(async token => (await review.DecideAsync(new(workspaceId, flag.Id.Value, FlagVerdict.Accepted, "decider"), token)).FindingId);
-        var catalog = new SqliteReviewQueryService(new ContextFactory(directory, accept));
+        SqliteReviewQueryService catalog = ReviewAdapters.Query(new ContextFactory(directory, accept));
 
-        var before = await catalog.ReadAsync(new(workspaceId), Token);
+        ReviewSnapshot before = await catalog.ReadAsync(new(workspaceId), Token);
         Assert.NotNull(accept.FindingId);
         Assert.Empty(before.Findings.Items);
-        var raised = Assert.Single(before.Flags.Items);
+        FlagSummary raised = Assert.Single(before.Flags.Items);
         Assert.Equal(FlagStatus.Raised, raised.Status);
         Assert.Equal(ReviewSeverity.Medium, raised.Revision.Severity);
         Assert.Null(raised.Decision);
 
-        var after = await catalog.ReadAsync(new(workspaceId), Token);
-        var finding = Assert.Single(after.Findings.Items);
+        ReviewSnapshot after = await catalog.ReadAsync(new(workspaceId), Token);
+        FindingSummary finding = Assert.Single(after.Findings.Items);
         Assert.Equal(accept.FindingId, finding.Id);
         Assert.Equal(ReviewSeverity.Medium, finding.Revision.Severity);
-        await using var retained = Context(directory);
-        var stored = Assert.Single(await retained.Set<ConcernContentRevision>().ToListAsync(Token));
+        await using EpicDbContext retained = Context(directory);
+        ConcernContentRevision stored = Assert.Single(await retained.Set<ConcernContentRevision>().ToListAsync(Token));
         Assert.Equal("major", stored.Content.Severity.Value);
         Assert.Equal(revision.Digest, stored.Digest);
         Assert.Equal(accept.FindingId, Assert.Single(after.Flags.Items).Decision!.FindingId);
@@ -530,14 +564,14 @@ public sealed class ReviewsPersistenceTests
 
     private static async Task StageFlagAsync(EpicDbContext db, Flag flag, string repositoryId)
     {
-        var revision = await SqliteFindingStorageService.AdmitRevisionAsync(db, repositoryId, flag.DraftContentRevision, Token);
-        var entry = db.Entry(flag);
+        ConcernContentRevision revision = await SqliteFindingStorageService.AdmitRevisionAsync(db, repositoryId, flag.DraftContentRevision, Token);
+        EntityEntry<Flag> entry = db.Entry(flag);
         entry.Property("RepositoryId").CurrentValue = repositoryId;
         entry.Property("RevisionId").CurrentValue = revision.Reference.RevisionId.Value;
         entry.Reference(x => x.DraftContentRevision).CurrentValue = revision;
         if (flag.Decision is { } decision)
         {
-            var retained = db.Entry(decision);
+            EntityEntry<FlagDecision> retained = db.Entry(decision);
             retained.Property("FlagId").CurrentValue = flag.Id;
             retained.Property("RepositoryId").CurrentValue = repositoryId;
             retained.Property("ReviewedRevisionId").CurrentValue = revision.Reference.RevisionId.Value;
@@ -547,7 +581,7 @@ public sealed class ReviewsPersistenceTests
 
     private static async Task<SqliteFindingStorageService> OpenAsync(TemporaryDirectory directory)
     {
-        var repository = new SqliteFindingStorageService(new ContextFactory(directory));
+        SqliteFindingStorageService repository = ReviewAdapters.Findings(new ContextFactory(directory));
         await EpicDatabaseMigrator.ApplyAsync(Path.Combine(directory.Path, "reviews.db"), Token);
         return repository;
     }
@@ -558,17 +592,26 @@ public sealed class ReviewsPersistenceTests
     {
         ReviewsDbContext IDbContextFactory<ReviewsDbContext>.CreateDbContext()
         {
-            var options = new DbContextOptionsBuilder<ReviewsDbContext>().UseSqlite(EpicDatabase.ConnectionString(Path.Combine(directory.Path, "reviews.db")));
-            if (interceptor is not null) options.AddInterceptors(interceptor);
+            DbContextOptionsBuilder<ReviewsDbContext> options = new DbContextOptionsBuilder<ReviewsDbContext>().UseSqlite(EpicDatabase.ConnectionString(Path.Combine(directory.Path, "reviews.db")));
+            if (interceptor is not null)
+            {
+                options.AddInterceptors(interceptor);
+            }
+
             return new(options.Options);
         }
 
         public EpicDbContext CreateDbContext()
         {
             var connection = new SqliteConnectionStringBuilder(EpicDatabase.ConnectionString(
-                Path.Combine(directory.Path, "reviews.db"))) { DefaultTimeout = 1 };
-            var options = new DbContextOptionsBuilder<EpicDbContext>().UseSqlite(connection.ToString());
-            if (interceptor is not null) options.AddInterceptors(interceptor);
+                Path.Combine(directory.Path, "reviews.db")))
+            { DefaultTimeout = 1 };
+            DbContextOptionsBuilder<EpicDbContext> options = new DbContextOptionsBuilder<EpicDbContext>().UseSqlite(connection.ToString());
+            if (interceptor is not null)
+            {
+                options.AddInterceptors(interceptor);
+            }
+
             return new(options.Options);
         }
     }
@@ -588,7 +631,10 @@ public sealed class ReviewsPersistenceTests
         {
             // A concurrent acceptance between the two pages must not split their committed state.
             if (command.CommandText.Contains("FROM Flags f JOIN FlagDisplayNumbers", StringComparison.Ordinal) && ++flagQueries == 1)
+            {
                 FindingId = await accept(cancellationToken);
+            }
+
             return result;
         }
     }

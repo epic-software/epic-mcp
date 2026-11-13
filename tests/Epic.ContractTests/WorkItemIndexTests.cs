@@ -1,17 +1,21 @@
-using Epic.Modules.Workspace;
-using Epic.Modules.Index;
-using Epic.Index.Data.Sql;
-using Epic.Database.Migrations;
-using Epic.Infra.Sqlite;
-using Epic.Reviews.Contracts.WorkItems;
 using System.Text;
+using System.Text.Json;
 using Epic.Configuration;
+using Epic.Database.Migrations;
 using Epic.Index;
-using Epic.Workspace;
+using Epic.Index.Data.Sql;
+using Epic.Infra.Sqlite;
 using Epic.Mcp;
 using Epic.Mcp.Host;
+using Epic.Modules.Index;
+using Epic.Modules.Workspace;
+using Epic.Reviews.Contracts.WorkItems;
+using Epic.Workspace;
+using Epic.Workspace.Contracts;
+using Epic.Workspace.Data.Sql;
 using Microsoft.Data.Sqlite;
 using Microsoft.Extensions.DependencyInjection;
+using ModelContextProtocol.Client;
 using ModelContextProtocol.Protocol;
 using Xunit;
 
@@ -20,7 +24,7 @@ namespace Epic.ContractTests;
 [Trait("Requirement", "ado-work-item-index-document")]
 public sealed class WorkItemIndexTests
 {
-    private static readonly Guid WorkspaceId = new("10000000-0000-0000-0000-000000000001");
+    private static readonly Guid s_workspaceId = new("10000000-0000-0000-0000-000000000001");
     private const string SourceUrl = "https://dev.azure.com/example/Project/_workitems/edit/42";
     private const string Dossier = """
         # Dossier: Checkout
@@ -51,18 +55,18 @@ public sealed class WorkItemIndexTests
     public async Task SeparateCalls_ReadEvidenceThenUploadTheRequestedReportAsDocumentBody()
     {
         using var directory = new TemporaryDirectory();
-        var (database, folderId) = await PrepareAsync(directory.Path);
+        (string? database, Guid folderId) = await PrepareAsync(directory.Path);
         var source = new Source();
-        await using var fixture = await WireFixture.StartAsync(new AgentModule(database, source, new Authorization()));
-        var tools = await fixture.Client.ListToolsAsync();
+        await using WireFixture fixture = await WireFixture.StartAsync(new AgentModule(database, source, new Authorization()));
+        IList<McpClientTool> tools = await fixture.Client.ListToolsAsync();
         Assert.Null(Assert.Single(tools, tool => tool.Name == "open_work_item").ProtocolTool.Meta?["ui"]);
         Assert.DoesNotContain(tools, tool => tool.Name == "index_work_item_dossier_save");
-        var catalogTool = Assert.Single(tools, tool => tool.Name == "index_catalog");
+        McpClientTool catalogTool = Assert.Single(tools, tool => tool.Name == "index_catalog");
         Assert.Null(catalogTool.ProtocolTool.Meta?["ui"]?["resourceUri"]);
         Assert.Contains(new WorkspaceModule().Features, feature => feature.Name == "open_work_item");
         Assert.Contains(new IndexModule().Features, feature => feature.Name == "index_upload");
 
-        var evidence = await fixture.Client.CallToolAsync("open_work_item", new Dictionary<string, object?> { ["workItemId"] = 42 });
+        CallToolResult evidence = await fixture.Client.CallToolAsync("open_work_item", new Dictionary<string, object?> { ["workItemId"] = 42 });
         Assert.NotEqual(true, evidence.IsError);
         Assert.Equal(Source.Markdown, evidence.StructuredContent!.Value.GetProperty("markdown").GetString());
         Assert.Equal(SourceUrl, evidence.StructuredContent.Value.GetProperty("sourceUrl").GetString());
@@ -72,16 +76,18 @@ public sealed class WorkItemIndexTests
         Assert.DoesNotContain("index_", instructions);
         Assert.Equal(Source.Template, evidence.StructuredContent.Value.GetProperty("dossierTemplate").GetString());
         Assert.Equal(0L, await CountAsync(database));
-        var catalog = await fixture.Client.CallToolAsync("index_catalog");
+        CallToolResult catalog = await fixture.Client.CallToolAsync("index_catalog");
         Assert.Equal(folderId, catalog.StructuredContent!.Value.GetProperty("folders")[0].GetProperty("id").GetGuid());
-        var saved = await fixture.Client.CallToolAsync("index_upload", Arguments(folderId));
+        CallToolResult saved = await fixture.Client.CallToolAsync("index_upload", Arguments(folderId));
         Assert.NotEqual(true, saved.IsError);
-        var metadata = saved.StructuredContent!.Value;
-        var documentId = metadata.GetProperty("id").GetString()!;
+        JsonElement receipt = saved.StructuredContent!.Value.GetProperty("receipt");
+        var documentId = receipt.GetProperty("documentId").GetString()!;
+        CallToolResult refreshed = await fixture.Client.CallToolAsync("index_catalog");
+        JsonElement metadata = Assert.Single(refreshed.StructuredContent!.Value.GetProperty("documents").EnumerateArray());
         Assert.Matches("^[0123456789abcdefghjkmnpqrstvwxyz]{8}$", documentId);
         Assert.Equal("Checkout", metadata.GetProperty("title").GetString());
         Assert.Equal("Work item dossier", metadata.GetProperty("description").GetString());
-        var markdown = new IndexDocuments(new SqliteIndexStorageService(database)).ReadMarkdown(WorkspaceId, "research", documentId);
+        var markdown = new IndexTestApplication(new SqliteIndexStorageService(database, new SqliteWorkspaceCatalogQueryService(database))).Documents.ReadMarkdown(s_workspaceId, "research", documentId);
         Assert.Equal(Dossier.ReplaceLineEndings("\n"), markdown);
         Assert.Equal(Encoding.UTF8.GetByteCount(markdown), metadata.GetProperty("size").GetInt64());
         Assert.DoesNotContain("\r", markdown);
@@ -89,7 +95,7 @@ public sealed class WorkItemIndexTests
         Assert.Equal(1, source.Reads);
         Assert.Equal(1L, await CountAsync(database));
 
-        var duplicate = await fixture.Client.CallToolAsync("index_upload", Arguments(folderId));
+        CallToolResult duplicate = await fixture.Client.CallToolAsync("index_upload", Arguments(folderId));
         Assert.True(duplicate.IsError);
         Assert.Equal(1L, await CountAsync(database));
     }
@@ -98,13 +104,13 @@ public sealed class WorkItemIndexTests
     public async Task WorkspaceOnly_ReturnsDossierEvidenceWithoutAdvertisingIndex()
     {
         using var directory = new TemporaryDirectory();
-        var (database, _) = await PrepareAsync(directory.Path);
-        await using var fixture = await WireFixture.StartAsync(new AgentModule(database, new Source(), new Authorization(), includeIndex: false));
-        var tool = Assert.Single(await fixture.Client.ListToolsAsync());
+        (string? database, Guid _) = await PrepareAsync(directory.Path);
+        await using WireFixture fixture = await WireFixture.StartAsync(new AgentModule(database, new Source(), new Authorization(), includeIndex: false));
+        McpClientTool tool = Assert.Single(await fixture.Client.ListToolsAsync());
         Assert.Equal("open_work_item", tool.Name);
         Assert.DoesNotContain("index_work_item_dossier_save", tool.Description);
 
-        var result = await fixture.Client.CallToolAsync(tool.Name, new Dictionary<string, object?> { ["workItemId"] = 42 });
+        CallToolResult result = await fixture.Client.CallToolAsync(tool.Name, new Dictionary<string, object?> { ["workItemId"] = 42 });
         Assert.NotEqual(true, result.IsError);
         Assert.Equal(Source.Markdown, result.StructuredContent!.Value.GetProperty("markdown").GetString());
         Assert.Equal(Source.Template, result.StructuredContent.Value.GetProperty("dossierTemplate").GetString());
@@ -121,16 +127,16 @@ public sealed class WorkItemIndexTests
     public async Task AgentWorkflow_EnforcesEachPermissionWithoutSavingADocument(string denied, string tool)
     {
         using var directory = new TemporaryDirectory();
-        var (database, folderId) = await PrepareAsync(directory.Path);
+        (string? database, Guid folderId) = await PrepareAsync(directory.Path);
         var source = new Source();
-        await using var fixture = await WireFixture.StartAsync(new AgentModule(database, source, new Authorization { Denied = denied }));
-        var arguments = tool switch
+        await using WireFixture fixture = await WireFixture.StartAsync(new AgentModule(database, source, new Authorization { Denied = denied }));
+        Dictionary<string, object?> arguments = tool switch
         {
             "open_work_item" => new Dictionary<string, object?> { ["workItemId"] = 42 },
             "index_upload" => Arguments(folderId),
             _ => new Dictionary<string, object?>()
         };
-        var result = await fixture.Client.CallToolAsync(tool, arguments);
+        CallToolResult result = await fixture.Client.CallToolAsync(tool, arguments);
         Assert.True(result.IsError);
         Assert.Equal(0, source.Reads);
         Assert.Equal(0L, await CountAsync(database));
@@ -143,13 +149,13 @@ public sealed class WorkItemIndexTests
     public async Task Upload_PreservesSourceFormattingWithoutApplyingAReportSchema(string markdown)
     {
         using var directory = new TemporaryDirectory();
-        var (database, folderId) = await PrepareAsync(directory.Path);
-        var tools = new IndexTools(new IndexDocuments(new SqliteIndexStorageService(database)), new Authorization());
-        var saved = tools.Upload(WorkspaceId, "research", folderId, "report.md",
+        (string? database, Guid folderId) = await PrepareAsync(directory.Path);
+        IndexTools tools = new IndexTestApplication(new SqliteIndexStorageService(database, new SqliteWorkspaceCatalogQueryService(database))).Tools(new Authorization());
+        CallToolResult saved = tools.Upload(Guid.NewGuid(), s_workspaceId, "research", folderId, "report.md",
             Encode(markdown), null, null, CancellationToken.None);
         Assert.NotEqual(true, saved.IsError);
-        var id = saved.StructuredContent!.Value.GetProperty("id").GetString()!;
-        Assert.Equal(markdown, tools.Read(WorkspaceId, "research", id).StructuredContent!.Value.GetProperty("markdown").GetString());
+        var id = saved.StructuredContent!.Value.GetProperty("receipt").GetProperty("documentId").GetString()!;
+        Assert.Equal(markdown, tools.Read(s_workspaceId, "research", id).StructuredContent!.Value.GetProperty("markdown").GetString());
         Assert.Equal(1L, await CountAsync(database));
     }
 
@@ -163,15 +169,15 @@ public sealed class WorkItemIndexTests
     public async Task Upload_RejectsInvalidDestinationNamesEncodingAndOversizedBodies(string defect)
     {
         using var directory = new TemporaryDirectory();
-        var (database, folderId) = await PrepareAsync(directory.Path);
+        (string? database, Guid folderId) = await PrepareAsync(directory.Path);
         var contentBase64 = defect switch
         {
             "utf8" => "/w==",
             "size" => Convert.ToBase64String(new byte[10 * 1024 * 1024 + 1]),
             _ => Encode(Dossier)
         };
-        var result = new IndexTools(new IndexDocuments(new SqliteIndexStorageService(database)), new Authorization()).Upload(
-            defect == "workspace" ? Guid.NewGuid() : WorkspaceId, defect == "index" ? "other" : "research",
+        CallToolResult result = new IndexTestApplication(new SqliteIndexStorageService(database, new SqliteWorkspaceCatalogQueryService(database))).Tools(new Authorization()).Upload(Guid.NewGuid(),
+            defect == "workspace" ? Guid.NewGuid() : s_workspaceId, defect == "index" ? "other" : "research",
             defect == "folder" ? Guid.NewGuid() : folderId, defect == "filename" ? "../work-item-42.md" : "work-item-42.md",
             contentBase64, null, null, CancellationToken.None);
         Assert.True(result.IsError);
@@ -182,15 +188,15 @@ public sealed class WorkItemIndexTests
     public async Task Upload_CancellationAndPayloadFailureLeaveNoPartialDocument()
     {
         using var directory = new TemporaryDirectory();
-        var (database, folderId) = await PrepareAsync(directory.Path);
-        var tools = new IndexTools(new IndexDocuments(new SqliteIndexStorageService(database)), new Authorization());
+        (string? database, Guid folderId) = await PrepareAsync(directory.Path);
+        IndexTools tools = new IndexTestApplication(new SqliteIndexStorageService(database, new SqliteWorkspaceCatalogQueryService(database))).Tools(new Authorization());
         using var cancellation = new CancellationTokenSource();
         cancellation.Cancel();
-        Assert.ThrowsAny<OperationCanceledException>(() => tools.Upload(
-            WorkspaceId, "research", folderId, "work-item-42.md", Encode(Dossier), null, null, cancellation.Token));
+        Assert.ThrowsAny<OperationCanceledException>(() => tools.Upload(Guid.NewGuid(),
+            s_workspaceId, "research", folderId, "work-item-42.md", Encode(Dossier), null, null, cancellation.Token));
         Assert.Equal(0L, await CountAsync(database));
         await SqlAsync(database, "CREATE TRIGGER FailDossier BEFORE INSERT ON IndexDocumentPayloads BEGIN SELECT RAISE(ABORT, 'test rollback'); END;");
-        var failed = tools.Upload(WorkspaceId, "research", folderId, "work-item-42.md", Encode(Dossier), null, null, CancellationToken.None);
+        CallToolResult failed = tools.Upload(Guid.NewGuid(), s_workspaceId, "research", folderId, "work-item-42.md", Encode(Dossier), null, null, CancellationToken.None);
         Assert.True(failed.IsError);
         Assert.Equal(0L, await CountAsync(database));
     }
@@ -201,20 +207,28 @@ public sealed class WorkItemIndexTests
     public async Task Upload_UsesExplicitMetadataOrTheFilenameInsteadOfParsingSourceHeadings(string? title, string expected)
     {
         using var directory = new TemporaryDirectory();
-        var (database, folderId) = await PrepareAsync(directory.Path);
-        var tools = new IndexTools(new IndexDocuments(new SqliteIndexStorageService(database)), new Authorization());
-        var result = tools.Upload(WorkspaceId, "research", folderId, "report.md",
+        (string? database, Guid folderId) = await PrepareAsync(directory.Path);
+        IndexTools tools = new IndexTestApplication(new SqliteIndexStorageService(database, new SqliteWorkspaceCatalogQueryService(database))).Tools(new Authorization());
+        CallToolResult result = tools.Upload(Guid.NewGuid(), s_workspaceId, "research", folderId, "report.md",
             Encode(Dossier), title, null, CancellationToken.None);
         Assert.NotEqual(true, result.IsError);
-        Assert.Equal(expected, result.StructuredContent!.Value.GetProperty("title").GetString());
+        Assert.True(result.StructuredContent!.Value.GetProperty("created").GetBoolean());
+        JsonElement metadata = Assert.Single(tools.Catalog().StructuredContent!.Value.GetProperty("documents").EnumerateArray());
+        Assert.Equal(expected, metadata.GetProperty("title").GetString());
     }
 
     private static string Encode(string markdown) => Convert.ToBase64String(Encoding.UTF8.GetBytes(markdown));
 
     private static Dictionary<string, object?> Arguments(Guid folderId) => new()
     {
-        ["workspaceId"] = WorkspaceId, ["shortKey"] = "research", ["folderId"] = folderId,
-        ["fileName"] = "work-item-42.md", ["contentBase64"] = Encode(Dossier.ReplaceLineEndings("\n")), ["title"] = "Checkout", ["description"] = "Work item dossier"
+        ["uploadId"] = Guid.NewGuid(),
+        ["workspaceId"] = s_workspaceId,
+        ["shortKey"] = "research",
+        ["folderId"] = folderId,
+        ["fileName"] = "work-item-42.md",
+        ["contentBase64"] = Encode(Dossier.ReplaceLineEndings("\n")),
+        ["title"] = "Checkout",
+        ["description"] = "Work item dossier"
     };
 
     private static async Task<(string Database, Guid FolderId)> PrepareAsync(string directory)
@@ -225,16 +239,16 @@ public sealed class WorkItemIndexTests
             INSERT INTO Workspaces (WorkspaceId, OrganizationId, Code, Name) VALUES
             ('10000000-0000-0000-0000-000000000001', '20000000-0000-0000-0000-000000000001', 'team', 'Team');
             """);
-        var documents = new IndexDocuments(new SqliteIndexStorageService(database));
-        documents.CreateIndex(WorkspaceId, "research", "Research", "", CancellationToken.None);
-        return (database, documents.CreateFolder(WorkspaceId, "research", "Work items").Id);
+        var documents = new IndexTestApplication(new SqliteIndexStorageService(database, new SqliteWorkspaceCatalogQueryService(database)));
+        documents.Catalogs.CreateIndex(s_workspaceId, "research", "Research", "", CancellationToken.None);
+        return (database, documents.Catalogs.CreateFolder(s_workspaceId, "research", "Work items").Id);
     }
 
     private static async Task SqlAsync(string database, string sql)
     {
         await using var db = new SqliteConnection(EpicDatabase.ConnectionString(database));
         await db.OpenAsync();
-        await using var command = db.CreateCommand();
+        await using SqliteCommand command = db.CreateCommand();
         command.CommandText = sql;
         await command.ExecuteNonQueryAsync();
     }
@@ -243,7 +257,7 @@ public sealed class WorkItemIndexTests
     {
         await using var db = new SqliteConnection(EpicDatabase.ConnectionString(database));
         await db.OpenAsync();
-        await using var command = db.CreateCommand();
+        await using SqliteCommand command = db.CreateCommand();
         command.CommandText = "SELECT count(*) FROM IndexDocuments";
         return (long)(await command.ExecuteScalarAsync())!;
     }
@@ -269,7 +283,10 @@ public sealed class WorkItemIndexTests
         public bool Allows(string action) => action != Denied;
         public void Demand(string action)
         {
-            if (!Allows(action)) throw new UnauthorizedAccessException();
+            if (!Allows(action))
+            {
+                throw new UnauthorizedAccessException();
+            }
         }
     }
 
@@ -280,7 +297,11 @@ public sealed class WorkItemIndexTests
         public IReadOnlyCollection<ModuleCapability> Capabilities => [];
         public void ConfigureServices(IServiceCollection services)
         {
-            services.AddSingleton<IIndexStorageService>(new SqliteIndexStorageService(database));
+            services.AddSingleton<IWorkspaceCatalogQueryService>(new SqliteWorkspaceCatalogQueryService(database));
+            services.AddIndexDataSql(database);
+            services.AddSingleton<IndexCatalogs>();
+            services.AddSingleton<IndexSummaries>();
+            services.AddSingleton<IndexDossiers>();
             services.AddSingleton<IndexDocuments>();
             services.AddSingleton(new WorkItemReports(source));
             services.AddSingleton<ICapabilityAuthorization>(authorization);
@@ -288,7 +309,10 @@ public sealed class WorkItemIndexTests
         public void ConfigureMcp(IMcpServerBuilder server)
         {
             server.WithTools<WorkItemTools>();
-            if (includeIndex) IndexToolSurface.Register(server);
+            if (includeIndex)
+            {
+                IndexToolSurface.Register(server);
+            }
         }
         public ValueTask InitializeAsync(IServiceProvider services, CancellationToken cancellationToken) =>
             IndexSqlRegistration.VerifySchemaAsync(database, cancellationToken);

@@ -14,7 +14,6 @@ import { ConceptDetailPage } from "@/modules/domain-driven-design/components/con
 import { FindingNavigation, ReviewPage } from "@/components/review-page"
 import { ProcessScenariosPage } from "@/modules/domain-driven-design/components/process-scenarios-page"
 import { Button } from "@/components/ui/button"
-import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select"
 import reviewScenarios from "@/modules/domain-driven-design/data/code-review-scenarios.json"
 import reviewWorkflow from "@/modules/domain-driven-design/data/review-workflow.json"
 import shell from "@/data/shell.json"
@@ -137,7 +136,7 @@ export function App({ gateway, workspace, workspaces, onSelectWorkspace, reviews
       title: detail ? `${findingLabel}: ${detail.content.title}` : findingId ? "Finding not found" : currentCrumb ?? collectionTitle,
       breadcrumbs: [
         { title: repositoryName, href: "#review" },
-        { title: collectionTitle, href: currentCrumb ? collectionHref(reviewCollection) : undefined, showOnMobile: Boolean(currentCrumb) },
+        { title: collectionTitle, href: currentCrumb ? collectionHref(reviewCollection) : undefined },
         ...(currentCrumb ? [{ title: currentCrumb }] : []),
       ],
     }
@@ -169,8 +168,8 @@ export function App({ gateway, workspace, workspaces, onSelectWorkspace, reviews
   }
 
   useEffect(() => {
-    document.title = `${page.title} | ${navigation.brand.name}`
-  }, [page.title, navigation.brand.name])
+    document.title = `${page.title} | Epic workspace`
+  }, [page.title])
 
   useEffect(() => {
     window.scrollTo({ top: 0, left: 0 })
@@ -184,21 +183,9 @@ export function App({ gateway, workspace, workspaces, onSelectWorkspace, reviews
     onSelectWorkspace(selected)
   }
 
-  const workspaceControl = (
-    <Select value={workspace?.id ?? ""} onValueChange={selectWorkspace}>
-      <SelectTrigger aria-label="Workspace" size="sm"
-        className="w-[clamp(7rem,36vw,13rem)] min-w-0 border-top-navigation-accent bg-top-navigation text-top-navigation-foreground data-[placeholder]:text-top-navigation-foreground/80 sm:w-[clamp(8rem,20vw,14rem)]">
-        <SelectValue placeholder="Select workspace" />
-      </SelectTrigger>
-      <SelectContent position="popper" align="end" className="max-w-[calc(100vw-1rem)]">
-        {workspaces.map(item => <SelectItem key={item.id} value={item.id}>{item.name}</SelectItem>)}
-      </SelectContent>
-    </Select>
-  )
-
   return (
     <ConceptDefinitionsProvider model={model} contextId={isReviewScenariosPage ? reviewScenarios.contextId : contextId} pageKey={pageId}>
-    <AppShell viewModel={navigation} page={page} workspaceControl={workspaceControl} displayControl={<>
+    <AppShell viewModel={navigation} page={page} workspaceNavigation={{ current: workspace, workspaces, onSelect: selectWorkspace }} displayControl={<>
       {displayControl}
       {detail && <FindingNavigation id={detail.finding.id} findingIds={findingIds} />}
     </>}>
@@ -225,7 +212,7 @@ export function App({ gateway, workspace, workspaces, onSelectWorkspace, reviews
         : pullRequestRoute && !reviewsAvailable ? <p role="status" className="p-6">Enable the Reviews module to open a pull request review.</p>
         : pullRequestRoute ? <PullRequestDetailPage key={pageId} gateway={gateway} repositoryId={pullRequestRoute.repositoryId} identity={pullRequestRoute.identity} selection={selectedPullRequest} />
         : isReviewPage && !reviewsAvailable ? <p role="status" className="p-6">Enable the Reviews module to view Findings and review Flags.</p>
-        : isReviewPage ? <ReviewPage route={reviewRoute} detail={detail} collection={reviewCollection} model={review.model} loading={review.loading} loadError={review.loadError} filters={reviewFilters} setFilters={setReviewFilters} onDecideFlag={review.decideFlag} onReadDetail={review.readDetail} hasMore={review.hasMore} onLoadMore={review.loadMore} openLink={gateway.openExternalLink} />
+        : isReviewPage ? <ReviewPage route={reviewRoute} detail={detail} collection={reviewCollection} model={review.model} loading={review.loading} loadError={review.loadError} refreshFailedAfterDecision={review.refreshFailedAfterDecision} onRefresh={review.refresh} filters={reviewFilters} setFilters={setReviewFilters} onDecideFlag={review.decideFlag} onReadDetail={review.readDetail} hasMore={review.hasMore} onLoadMore={review.loadMore} openLink={gateway.openExternalLink} />
         : viewModel.primaryNavigation.some((item) => item.id === pageId) ? <div className="mx-auto flex w-full max-w-[1600px] flex-1 flex-col gap-6 px-4 py-8 sm:px-8"><h1 className="text-2xl font-semibold tracking-tight">{page.title}</h1><div className="flex min-h-56 flex-col items-center justify-center gap-2 rounded-xl border border-dashed bg-card px-6 text-center"><h2 className="text-sm font-medium">No {page.title.toLowerCase()} content yet</h2><p className="text-sm text-muted-foreground">This page is ready for content.</p></div></div>
         : null}
     </AppShell>

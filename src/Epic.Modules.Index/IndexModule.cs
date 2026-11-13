@@ -14,8 +14,13 @@ namespace Epic.Modules.Index;
 /// </summary>
 public sealed class IndexModule : IMcpModule
 {
+    /// <summary>
+    /// Keeps selection and runtime identity tied to this module.
+    /// </summary>
+    public const string ModuleId = "index";
+
     /// <inheritdoc/>
-    public string Id => "index";
+    public string Id => ModuleId;
 
     /// <inheritdoc/>
     public IReadOnlyCollection<McpFeature> Features =>
@@ -29,7 +34,10 @@ public sealed class IndexModule : IMcpModule
     public void ConfigureServices(IServiceCollection services)
     {
         services.AddIndexDataSql(EpicDatabase.ResolvePath());
+        services.AddSingleton<IndexCatalogs>();
         services.AddSingleton<IndexDocuments>();
+        services.AddSingleton<IndexSummaries>();
+        services.AddSingleton<IndexDossiers>();
     }
 
     /// <inheritdoc/>
