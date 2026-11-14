@@ -30,7 +30,7 @@ internal sealed class SqliteWorkspaceRegistrationStorageService(string databaseP
     {
         using var db = WorkspaceDbContext.Create(databasePath, SqliteOpenMode.ReadOnly);
         var organization = organizationId.ToString("D");
-        var workspaces = db.Set<WorkspaceRow>().AsNoTracking().Where(row => row.OrganizationId == organization);
+        IQueryable<WorkspaceRow> workspaces = db.Set<WorkspaceRow>().AsNoTracking().Where(row => row.OrganizationId == organization);
         if (_visible is { } visible)
         {
             workspaces = workspaces.Where(row => visible.Contains(row.WorkspaceId));

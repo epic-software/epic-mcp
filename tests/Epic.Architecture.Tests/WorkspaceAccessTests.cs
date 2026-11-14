@@ -38,7 +38,10 @@ public sealed class WorkspaceAccessTests
                 await open.ActionJsonAsync("reviews.register", Finding(name, repository));
                 CallToolResult created = await open.Client.CallToolAsync("index_create", new Dictionary<string, object?>
                 {
-                    ["workspaceId"] = workspace, ["shortKey"] = "research", ["title"] = "Research " + name, ["description"] = ""
+                    ["workspaceId"] = workspace,
+                    ["shortKey"] = "research",
+                    ["title"] = "Research " + name,
+                    ["description"] = ""
                 });
                 Assert.False(created.IsError == true);
             }
@@ -78,9 +81,16 @@ public sealed class WorkspaceAccessTests
 
     private static object Finding(string name, Guid repository) => new
     {
-        operationKey = "operation-" + name, title = "Finding " + name, shortDescription = "Description " + name,
-        ownerReference = "owner", repositoryId = repository, repositoryKey = "repo", revisionId = "revision-" + name,
-        evidenceSchemaVersion = 1, severity = "High", reportBase64 = ""
+        operationKey = "operation-" + name,
+        title = "Finding " + name,
+        shortDescription = "Description " + name,
+        ownerReference = "owner",
+        repositoryId = repository,
+        repositoryKey = "repo",
+        revisionId = "revision-" + name,
+        evidenceSchemaVersion = 1,
+        severity = "High",
+        reportBase64 = ""
     };
 
     private static async Task ArrangeAsync(string path, (Guid Workspace, Guid Repository, string Name)[] arranged)
