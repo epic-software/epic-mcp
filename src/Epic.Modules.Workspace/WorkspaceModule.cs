@@ -1,4 +1,5 @@
 using Epic.Workspace;
+using Epic.Workspace.Contracts;
 using Epic.Workspace.Data.Sql;
 using Epic.Connectors.Ado.Settings;
 using Epic.Connectors.Ado.Work;
@@ -55,7 +56,7 @@ public sealed class WorkspaceModule : IMcpModule, IMcpAppHost
     /// <inheritdoc/>
     public void ConfigureServices(IServiceCollection services)
     {
-        services.AddWorkspacePersistence(EpicDatabase.ResolvePath());
+        services.AddWorkspacePersistence(EpicDatabase.ResolvePath(), WorkspaceAccess.FromEnvironment());
         services.Configure<McpServerOptions>(options => options.ServerInstructions = string.Join("\r\n",
             new[] { options.ServerInstructions, ToolSelectionInstructions }.Where(instruction => !string.IsNullOrWhiteSpace(instruction))));
         services.AddSingleton<ConfigurationCatalog>();

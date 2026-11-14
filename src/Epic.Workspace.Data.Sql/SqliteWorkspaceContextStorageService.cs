@@ -1,4 +1,5 @@
 using Epic.Workspace;
+using Epic.Workspace.Contracts;
 using Epic.Workspace.Domain;
 using Microsoft.Data.Sqlite;
 using Microsoft.EntityFrameworkCore;
@@ -9,7 +10,8 @@ namespace Epic.Workspace.Data.Sql;
 /// Serializes explicit links with first-project-default admission in one owner transaction.
 /// </summary>
 /// <param name="databasePath">The deployed SQLite database path.</param>
-internal sealed class SqliteWorkspaceContextStorageService(string databasePath) : IWorkspaceContextStorageService
+/// <param name="access">The operator's workspace limit. Bindings to other workspaces are not returned or created.</param>
+internal sealed class SqliteWorkspaceContextStorageService(string databasePath, WorkspaceAccess access) : IWorkspaceContextStorageService
 {
     /// <inheritdoc />
     public WorkspaceContextBinding[] Read(Guid organizationId, WorkspaceContextReference[] references, CancellationToken cancellationToken)
@@ -28,7 +30,7 @@ internal sealed class SqliteWorkspaceContextStorageService(string databasePath) 
         cancellationToken.ThrowIfCancellationRequested();
         return rows.Select(row => new WorkspaceContextBinding(organizationId, Guid.Parse(row.WorkspaceId),
                 new(row.Authority, row.Scope, row.ExternalId)))
-            .Where(binding => references.Contains(binding.Reference)).ToArray();
+            .Where(binding => references.Contains(binding.Reference) && access.Allows(binding.WorkspaceId)).ToArray();
     }
 
     /// <inheritdoc />
@@ -40,6 +42,10 @@ internal sealed class SqliteWorkspaceContextStorageService(string databasePath) 
             || projectDefault.Reference.Authority != binding.Reference.Authority))
         {
             throw new ArgumentException("A chat link can initialize only its own project default.", nameof(projectDefault));
+        }
+        if (!access.Allows(binding.WorkspaceId))
+        {
+            throw new ArgumentException("The workspace is not available to this Epic host.", nameof(binding));
         }
         using var db = WorkspaceDbContext.Create(databasePath);
         using var transaction = db.Database.BeginTransaction();

@@ -23,6 +23,12 @@ public sealed partial class SqliteFindingStorageService(IDbContextFactory<Review
     /// <inheritdoc/>
     public ValueTask<Finding> RegisterAsync(FindingRegistration request, CancellationToken cancellationToken) => ExecuteAsync(async db =>
     {
+        // A limited host must not admit, or replay a receipt for, a repository outside its workspaces.
+        if (VisibleRepositories(cancellationToken) is { } visible && !visible.Contains(request.RepositoryId.ToString("D")))
+        {
+            throw new ArgumentException("Choose a repository registered in a workspace this Epic host may use.", nameof(request));
+        }
+
         var key = request.OperationKey.Value;
         ConcernContentRevision revision = request.Revision;
         var fingerprint = SHA256.HashData(JsonSerializer.SerializeToUtf8Bytes(new
@@ -89,13 +95,14 @@ public sealed partial class SqliteFindingStorageService(IDbContextFactory<Review
         using SqliteTransaction transaction = ((SqliteConnection)db.Database.GetDbConnection()).BeginTransaction(deferred: true);
         using IDbContextTransaction? enlistment = db.Database.UseTransaction(transaction);
         var identity = new FindingId(id);
-        DomainFinding? finding = await WithDetails(db).SingleOrDefaultAsync(x => x.Id == identity, cancellationToken);
+        IQueryable<DomainFinding> findings = Visible(WithDetails(db), VisibleRepositories(cancellationToken));
+        DomainFinding? finding = await findings.SingleOrDefaultAsync(x => x.Id == identity, cancellationToken);
         if (finding is null && id.StartsWith("FND-", StringComparison.OrdinalIgnoreCase) && long.TryParse(id.AsSpan(4), out var number))
         {
             FindingDisplayNumber? retained = await db.Set<FindingDisplayNumber>().SingleOrDefaultAsync(x => x.Number == number, cancellationToken);
             if (retained is not null)
             {
-                finding = await WithDetails(db).SingleAsync(x => x.Id == retained.FindingId, cancellationToken);
+                finding = await findings.SingleOrDefaultAsync(x => x.Id == retained.FindingId, cancellationToken);
             }
         }
         if (finding is null)
@@ -125,7 +132,7 @@ public sealed partial class SqliteFindingStorageService(IDbContextFactory<Review
     public ValueTask<IReadOnlyList<Finding>> QueryAsync(string? text, CancellationToken cancellationToken) => ExecuteAsync<IReadOnlyList<Finding>>(async db =>
     {
         var term = text?.Trim() ?? "";
-        IQueryable<DomainFinding> query = db.Set<DomainFinding>().AsNoTracking();
+        IQueryable<DomainFinding> query = Visible(db.Set<DomainFinding>().AsNoTracking(), VisibleRepositories(cancellationToken));
         if (term.Length != 0)
         {
             await db.Database.OpenConnectionAsync(cancellationToken);
@@ -157,7 +164,7 @@ public sealed partial class SqliteFindingStorageService(IDbContextFactory<Review
     public ValueTask<bool> ReviseAsync(string id, ConcernContentRevision revision, DateTimeOffset updatedAt, CancellationToken cancellationToken) => ExecuteAsync(async db =>
     {
         var identity = new FindingId(id);
-        DomainFinding finding = await WithDetails(db).SingleAsync(x => x.Id == identity, cancellationToken);
+        DomainFinding finding = await Visible(WithDetails(db), VisibleRepositories(cancellationToken)).SingleAsync(x => x.Id == identity, cancellationToken);
         DomainFinding updated = finding.Revise(revision, updatedAt);
         if (ReferenceEquals(finding, updated))
         {
@@ -175,6 +182,21 @@ public sealed partial class SqliteFindingStorageService(IDbContextFactory<Review
         await db.SaveChangesAsync(cancellationToken);
         return true;
     }, cancellationToken);
+
+    /// <summary>
+    /// Resolves the repositories a limited host may read Findings for.
+    /// </summary>
+    /// <returns>Catalog repository IDs of the permitted workspaces, or null when the host is not limited.</returns>
+    /// <remarks>
+    /// Finding reads carry no workspace, so an unlimited host keeps reading every retained Finding,
+    /// including those registered for repositories the catalog does not know.
+    /// </remarks>
+    private string[]? VisibleRepositories(CancellationToken token) => catalog.Access.Workspaces?
+        .SelectMany(workspace => catalog.ListRepositories(workspace, cancellationToken: token))
+        .Select(repository => repository.RepositoryId.ToString("D")).Distinct(StringComparer.Ordinal).ToArray();
+
+    private static IQueryable<DomainFinding> Visible(IQueryable<DomainFinding> findings, string[]? repositories) =>
+        repositories is null ? findings : findings.Where(x => repositories.Contains(EF.Property<string>(x, "RepositoryId")));
 
     private string ResolveRepository(Guid repositoryId, PullRequest? observation, CancellationToken token)
     {

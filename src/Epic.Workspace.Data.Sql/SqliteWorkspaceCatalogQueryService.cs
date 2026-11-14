@@ -8,13 +8,28 @@ namespace Epic.Workspace.Data.Sql;
 /// Publishes Workspace-owned catalog facts through operation-owned read-only contexts.
 /// </summary>
 /// <param name="databasePath">The existing Workspace database file.</param>
-public sealed class SqliteWorkspaceCatalogQueryService(string databasePath) : IWorkspaceCatalogQueryService
+/// <param name="access">The operator's workspace limit. Null permits every workspace.</param>
+/// <remarks>
+/// Every member hides workspaces outside <paramref name="access"/>, and the repositories that belong
+/// only to them, as if they were not registered.
+/// </remarks>
+public sealed class SqliteWorkspaceCatalogQueryService(string databasePath, WorkspaceAccess? access = null) : IWorkspaceCatalogQueryService
 {
+    private readonly WorkspaceAccess _access = access ?? WorkspaceAccess.Unrestricted;
+    private readonly string[]? _visible = access?.Workspaces?.Select(id => id.ToString("D")).ToArray();
+
+    /// <inheritdoc/>
+    public WorkspaceAccess Access => _access;
+
     /// <inheritdoc/>
     public IReadOnlyList<WorkspaceSummary> ListWorkspaces(Guid? organizationId = null, CancellationToken cancellationToken = default) =>
         Execute(db =>
         {
             var query = db.Set<WorkspaceRow>().AsNoTracking();
+            if (_visible is { } visible)
+            {
+                query = query.Where(row => visible.Contains(row.WorkspaceId));
+            }
             if (organizationId is { } organization)
             {
                 var id = organization.ToString("D");
@@ -28,6 +43,10 @@ public sealed class SqliteWorkspaceCatalogQueryService(string databasePath) : IW
     public WorkspaceSummary? FindWorkspace(Guid workspaceId, CancellationToken cancellationToken = default) =>
         Execute(db =>
         {
+            if (!_access.Allows(workspaceId))
+            {
+                return null;
+            }
             var id = workspaceId.ToString("D");
             return Read(db.Set<WorkspaceRow>().AsNoTracking().Where(row => row.WorkspaceId == id)
                 .Select(row => new WorkspaceSummary(Guid.Parse(row.WorkspaceId), Guid.Parse(row.OrganizationId), row.Code, row.Name)), cancellationToken).SingleOrDefault();
@@ -37,6 +56,10 @@ public sealed class SqliteWorkspaceCatalogQueryService(string databasePath) : IW
     public IReadOnlyList<RepositoryCheckout> ListRepositories(Guid workspaceId, Guid? organizationId = null,
         CancellationToken cancellationToken = default) => Execute(db =>
     {
+        if (!_access.Allows(workspaceId))
+        {
+            return Array.Empty<RepositoryCheckout>();
+        }
         var id = workspaceId.ToString("D");
         var workspaces = db.Set<WorkspaceRow>().AsNoTracking().Where(row => row.WorkspaceId == id);
         if (organizationId is { } organization)
@@ -59,6 +82,12 @@ public sealed class SqliteWorkspaceCatalogQueryService(string databasePath) : IW
     public RepositoryRegistration? FindRepository(Guid repositoryId, CancellationToken cancellationToken = default) => Execute(db =>
     {
         var id = repositoryId.ToString("D");
+        // A limited host knows a repository only through a checkout in one of its workspaces.
+        if (_visible is { } visible && !db.Set<WorkspaceRepositoryRow>().AsNoTracking()
+                .Any(row => row.RepositoryId == id && visible.Contains(row.WorkspaceId)))
+        {
+            return null;
+        }
         var query = from repository in db.Set<RepositoryRow>().AsNoTracking()
                     where repository.RepositoryId == id
                     join remote in db.Set<RepositoryRemoteRow>().AsNoTracking().Where(row => row.ConnectionId != null)

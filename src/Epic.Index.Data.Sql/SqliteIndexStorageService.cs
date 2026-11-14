@@ -39,6 +39,16 @@ internal sealed partial class SqliteIndexStorageService(string databasePath, IWo
                 row.GetInt64(4), row.GetString(5)), snapshot);
         snapshot.Commit();
         IndexWorkspace[] workspaces = catalog.ListWorkspaces().Select(row => new IndexWorkspace(row.Id, row.Code, row.Name)).ToArray();
+        WorkspaceAccess access = catalog.Access;
+        if (access.IsRestricted)
+        {
+            // These rows are not read through the catalog, so the operator's workspace limit is applied here.
+            indexes = indexes.Where(index => access.Allows(index.WorkspaceId)).ToList();
+            folders = folders.Where(folder => access.Allows(folder.WorkspaceId)).ToList();
+            HashSet<Guid> visible = folders.Select(folder => folder.Id).ToHashSet();
+            documents = documents.Where(document => visible.Contains(document.FolderId)).ToList();
+        }
+
         return new IndexCatalog(workspaces, indexes, folders, documents);
     });
 
@@ -193,16 +203,20 @@ internal sealed partial class SqliteIndexStorageService(string databasePath, IWo
         return new IndexDocumentSummary(title, summary.Description);
     });
 
-    private static SummaryRequest GetSummaryRequest(SqliteConnection db, Guid requestId, SqliteTransaction? transaction = null) =>
-        Read(db, """
+    private SummaryRequest GetSummaryRequest(SqliteConnection db, Guid requestId, SqliteTransaction? transaction = null)
+    {
+        SummaryRequest? request = Read(db, """
             SELECT r.WorkspaceId, r.IndexKey, r.DocumentId, r.SuggestTitle, r.Completed, d.Title, d.Description
             FROM IndexSummaryRequests r JOIN IndexDocuments d
               ON d.WorkspaceId = r.WorkspaceId AND d.IndexKey = r.IndexKey AND d.DocumentId = r.DocumentId
             WHERE r.RequestId = $request
             """, row => new SummaryRequest(row.GetString(0), row.GetString(1), row.GetString(2),
                 row.GetBoolean(3), row.GetBoolean(4), row.GetString(5), row.GetString(6)),
-            transaction, ("$request", requestId.ToString("D"))).SingleOrDefault() ??
-        throw new ArgumentException("The Index summary request is unavailable or superseded.");
+            transaction, ("$request", requestId.ToString("D"))).SingleOrDefault();
+        // A request ID names no workspace, so it must not reach a document outside the operator's limit.
+        return request is not null && catalog.Access.Allows(Guid.Parse(request.WorkspaceId)) ? request
+            : throw new ArgumentException("The Index summary request is unavailable or superseded.");
+    }
 
     private sealed record SummaryRequest(string WorkspaceId, string IndexKey, string DocumentId,
         bool SuggestTitle, bool Completed, string Title, string Description);

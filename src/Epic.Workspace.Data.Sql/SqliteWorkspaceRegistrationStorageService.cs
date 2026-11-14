@@ -1,4 +1,5 @@
 using Epic.Workspace;
+using Epic.Workspace.Contracts;
 using Epic.Workspace.Domain;
 using Microsoft.Data.Sqlite;
 using Microsoft.EntityFrameworkCore;
@@ -9,13 +10,17 @@ namespace Epic.Workspace.Data.Sql;
 /// Persists local registrations in the checkout catalog used by Workspace Review.
 /// </summary>
 /// <param name="databasePath">The shared SQLite database file path.</param>
+/// <param name="access">The operator's workspace limit applied to every read and registration.</param>
 /// <remarks>
 /// Opens an EF context per operation. Registration retains Local provenance and excludes remote and
 /// branch inventories. The caller admits existing checkout paths; this adapter does not validate
-/// filesystem contents, clone repositories or apply migrations.
+/// filesystem contents, clone repositories or apply migrations. Workspaces outside
+/// <paramref name="access"/> are not listed, resolve no checkout path and cannot be registered.
 /// </remarks>
-internal sealed class SqliteWorkspaceRegistrationStorageService(string databasePath) : IWorkspaceRegistrationStorageService
+internal sealed class SqliteWorkspaceRegistrationStorageService(string databasePath, WorkspaceAccess access) : IWorkspaceRegistrationStorageService
 {
+    private readonly string[]? _visible = access.Workspaces?.Select(id => id.ToString("D")).ToArray();
+
     /// <summary>
     /// Includes empty workspaces and the repository identities needed to register evidence.
     /// </summary>
@@ -25,8 +30,12 @@ internal sealed class SqliteWorkspaceRegistrationStorageService(string databaseP
     {
         using var db = WorkspaceDbContext.Create(databasePath, SqliteOpenMode.ReadOnly);
         var organization = organizationId.ToString("D");
-        var query = from workspace in db.Set<WorkspaceRow>().AsNoTracking()
-                    where workspace.OrganizationId == organization
+        var workspaces = db.Set<WorkspaceRow>().AsNoTracking().Where(row => row.OrganizationId == organization);
+        if (_visible is { } visible)
+        {
+            workspaces = workspaces.Where(row => visible.Contains(row.WorkspaceId));
+        }
+        var query = from workspace in workspaces
                     join checkout in db.Set<WorkspaceRepositoryRow>().AsNoTracking()
                         on new { workspace.WorkspaceId, workspace.OrganizationId } equals new { checkout.WorkspaceId, checkout.OrganizationId } into checkouts
                     from checkout in checkouts.DefaultIfEmpty()
@@ -51,6 +60,10 @@ internal sealed class SqliteWorkspaceRegistrationStorageService(string databaseP
     /// <returns>The retained path, or null when membership or a path is absent.</returns>
     public string? CheckoutPath(Guid organizationId, Guid workspaceId, Guid repositoryId)
     {
+        if (!access.Allows(workspaceId))
+        {
+            return null;
+        }
         using var db = WorkspaceDbContext.Create(databasePath, SqliteOpenMode.ReadOnly);
         var organization = organizationId.ToString("D");
         var workspaceKey = workspaceId.ToString("D");
@@ -69,6 +82,7 @@ internal sealed class SqliteWorkspaceRegistrationStorageService(string databaseP
     /// <param name="checkouts">Paths and optional labels keyed by every assigned repository identity.</param>
     /// <param name="cancellationToken">Cancels before admission, between repository staging and before commit.</param>
     /// <returns>True for a commit or matching replay; false when the workspace identity has different retained registration data.</returns>
+    /// <exception cref="WorkspaceSetupException">The host is limited to workspaces that do not include this one.</exception>
     /// <remarks>
     /// Replay compares organization, code, name and the set of path, checkout-name and short-name
     /// triples. String equality is ordinal. Candidate repository GUIDs do not participate in replay
@@ -78,6 +92,10 @@ internal sealed class SqliteWorkspaceRegistrationStorageService(string databaseP
     public bool TryRegister(Epic.Workspace.Domain.Workspace workspace, IReadOnlyDictionary<Guid, (string Path, string? ShortName)> checkouts, CancellationToken cancellationToken)
     {
         cancellationToken.ThrowIfCancellationRequested();
+        if (!access.Allows(workspace.Id))
+        {
+            throw new WorkspaceSetupException("This Epic host is limited to selected workspaces and cannot register another one.");
+        }
         using var db = WorkspaceDbContext.Create(databasePath);
         using var transaction = db.Database.BeginTransaction();
         var workspaceId = workspace.Id.ToString("D");

@@ -11,6 +11,16 @@ namespace Epic.Workspace.Contracts;
 public interface IWorkspaceCatalogQueryService
 {
     /// <summary>
+    /// Publishes the operator's workspace limit to consumers that own reads the catalog cannot filter.
+    /// </summary>
+    /// <value>The policy every member of this catalog applies. The default permits every workspace.</value>
+    /// <remarks>
+    /// Members of this interface already hide workspaces outside the policy. A consumer whose own
+    /// tables are not keyed through a catalog call must apply the same policy to them.
+    /// </remarks>
+    WorkspaceAccess Access => WorkspaceAccess.Unrestricted;
+
+    /// <summary>
     /// Includes empty workspaces so repository membership cannot hide an Index destination.
     /// </summary>
     /// <param name="organizationId">An organization filter, or null for every organization.</param>

@@ -54,6 +54,7 @@ internal sealed class ServerProcess : IAsyncDisposable
             ["EPIC_DATABASE"] = Path.ChangeExtension(server.ShutdownPath, ".db"),
             ["MCP_FINDINGS_SEED_DEMO"] = null,
             ["MCP_ALLOWED_ACTIONS"] = null,
+            ["MCP_ALLOWED_WORKSPACES"] = null,
             ["EPIC_FIXTURE"] = null,
             ["DOTNET_ROOT"] = Path.GetDirectoryName(Dotnet)
         };

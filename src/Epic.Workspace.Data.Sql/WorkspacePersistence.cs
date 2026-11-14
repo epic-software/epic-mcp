@@ -19,13 +19,19 @@ public static class WorkspacePersistence
     /// </summary>
     /// <param name="services">The composition service collection.</param>
     /// <param name="path">The shared SQLite database file path.</param>
-    /// <remarks>Registers operation-owned context factories and singleton ports. Deployment must provision the schema before readiness checks.</remarks>
-    public static void AddWorkspacePersistence(this IServiceCollection services, string path)
+    /// <param name="access">The operator's workspace limit. Null reads <see cref="WorkspaceAccess.EnvironmentVariable"/>.</param>
+    /// <exception cref="ArgumentException">The environment setting contains an entry that is not a workspace ID.</exception>
+    /// <remarks>
+    /// Registers operation-owned context factories and singleton ports. Deployment must provision the schema before readiness checks.
+    /// Every registered adapter applies the same workspace limit, so an omitted argument cannot widen access.
+    /// </remarks>
+    public static void AddWorkspacePersistence(this IServiceCollection services, string path, WorkspaceAccess? access = null)
     {
-        services.AddSingleton<IWorkspaceCatalogQueryService>(new SqliteWorkspaceCatalogQueryService(path));
+        access ??= WorkspaceAccess.FromEnvironment();
+        services.AddSingleton<IWorkspaceCatalogQueryService>(new SqliteWorkspaceCatalogQueryService(path, access));
         services.AddDbContextFactory<WorkspaceDbContext>(options => EpicDatabase.Configure(options, path));
-        services.AddSingleton<IWorkspaceRegistrationStorageService>(new SqliteWorkspaceRegistrationStorageService(path));
-        services.AddSingleton<IWorkspaceContextStorageService>(new SqliteWorkspaceContextStorageService(path));
+        services.AddSingleton<IWorkspaceRegistrationStorageService>(new SqliteWorkspaceRegistrationStorageService(path, access));
+        services.AddSingleton<IWorkspaceContextStorageService>(new SqliteWorkspaceContextStorageService(path, access));
     }
 
     /// <summary>
