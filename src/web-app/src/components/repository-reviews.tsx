@@ -71,8 +71,8 @@ function PullRequestReviewCard({ pull, onReview, openLink, reviewsAvailable }: {
       </DropdownMenu>}
     </CardHeader>
     <CardContent className="flex-1 space-y-3 px-0 py-4">
-      <div className="min-w-0 text-sm text-muted-foreground">
-        <Markdown markdown={pull.description ?? ""} emptyMessage="No description provided." />
+      <div className="min-w-0 space-y-2 text-sm text-muted-foreground">
+        <Markdown markdown={pull.description ?? ""} emptyMessage="No description provided." openLink={openLink} />
       </div>
       {url && linkBlocked && <div className="space-y-1"><ProviderLinkFallback url={url} /></div>}
     </CardContent>

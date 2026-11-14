@@ -142,6 +142,51 @@ test("blocked source navigation exposes a usable link fallback", async ({ page }
   await expect(page.getByRole("textbox", { name: "Provider URL", exact: true })).toHaveValue("https://github.com/example/commerce-api/blob/4f8a2c1/src/Orders/SubmitOrderHandler.cs#L42-L51")
 })
 
+test("links in the comment preview open through the host and never navigate the app", async ({ page }) => {
+  await page.goto("/finding-quickview.html")
+  await page.getByRole("button", { name: "Comment FND-001", exact: true }).click()
+  const sheet = page.getByRole("dialog")
+  await sheet.getByRole("button", { name: "Edit comment", exact: true }).click()
+  await sheet.getByRole("textbox", { name: "Comment text", exact: true }).fill("[docs](https://example.com/docs) [relative](/elsewhere) [route](#settings)")
+  await sheet.getByRole("button", { name: "Preview comment", exact: true }).click()
+  const preview = sheet.getByLabel("Suggested comment preview")
+  const address = page.url()
+  await preview.getByRole("link", { name: "route", exact: true }).click()
+  await preview.getByRole("link", { name: "relative", exact: true }).click()
+  await expect(preview.getByRole("alert")).toHaveText("Only HTTP and HTTPS links can be opened.")
+  await preview.getByRole("link", { name: "docs", exact: true }).click()
+  await expect(page.getByLabel("Opened source URL")).toHaveText("https://example.com/docs")
+  await expect(preview.getByRole("alert")).toHaveCount(0)
+  expect(page.url()).toBe(address)
+})
+
+test("citation links open through the host and unsupported citation schemes are not links", async ({ page }) => {
+  await page.goto("/finding-quickview.html?citationUrl=" + encodeURIComponent("https://example.com/reference"))
+  await page.getByRole("button", { name: "Quickview FND-001", exact: true }).click()
+  const sheet = page.getByRole("dialog")
+  await sheet.getByRole("button", { name: "Advanced details" }).click()
+  await sheet.getByRole("button", { name: "Review snapshot", exact: true }).click()
+  await expect(page.getByLabel("Opened source URL")).toHaveText("https://example.com/reference")
+
+  await page.goto("/finding-quickview.html?citationUrl=" + encodeURIComponent("file:///C:/notes.txt"))
+  await page.getByRole("button", { name: "Quickview FND-001", exact: true }).click()
+  await sheet.getByRole("button", { name: "Advanced details" }).click()
+  await expect(sheet.getByRole("heading", { name: "Review snapshot", exact: true })).toBeVisible()
+  await expect(sheet.getByRole("button", { name: "Review snapshot", exact: true })).toHaveCount(0)
+})
+
+test("a blocked link in the comment preview offers its URL to copy", async ({ page }) => {
+  await page.goto("/finding-quickview.html?blockedLink")
+  await page.getByRole("button", { name: "Comment FND-001", exact: true }).click()
+  const sheet = page.getByRole("dialog")
+  await sheet.getByRole("button", { name: "Edit comment", exact: true }).click()
+  await sheet.getByRole("textbox", { name: "Comment text", exact: true }).fill("[docs](https://example.com/docs)")
+  await sheet.getByRole("button", { name: "Preview comment", exact: true }).click()
+  const preview = sheet.getByLabel("Suggested comment preview")
+  await preview.getByRole("link", { name: "docs", exact: true }).click()
+  await expect(preview.getByRole("textbox", { name: "Provider URL", exact: true })).toHaveValue("https://example.com/docs")
+})
+
 for (const state of ["loading", "error"]) test(`quickview ${state} does not expose an evidence composer`, async ({ page }) => {
   await page.goto(`/finding-quickview.html?${state}`)
   await page.getByRole("button", { name: "Comment FND-001", exact: true }).click()

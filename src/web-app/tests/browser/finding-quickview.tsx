@@ -9,7 +9,8 @@ import { reviewFindings } from "../review-fixtures"
 import "./finding-quickview.css"
 
 const params = new URLSearchParams(location.search)
-const initial = { ...reviewFindings.contentRevisions[0], codeExcerpts: reviewFindings.contentRevisions[0].codeExcerpts!.map(excerpt => ({ ...excerpt, commit: "4f8a2c1" })) }
+const initial = { ...reviewFindings.contentRevisions[0], codeExcerpts: reviewFindings.contentRevisions[0].codeExcerpts!.map(excerpt => ({ ...excerpt, commit: "4f8a2c1" })),
+  citations: reviewFindings.contentRevisions[0].citations?.map(citation => ({ ...citation, url: params.get("citationUrl") })) ?? null }
 const current = { ...initial, id: "current-revision" }
 const model: ReviewWorkspaceViewModel = {
   ...reviewFindings,

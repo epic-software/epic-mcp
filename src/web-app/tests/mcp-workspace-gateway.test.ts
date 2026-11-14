@@ -141,6 +141,21 @@ test("Azure DevOps links open through the MCP host and surface blocked navigatio
   assert.deepEqual(calls, [{ url }, { url }])
 })
 
+test("only HTTP and HTTPS destinations are passed to the MCP host", async () => {
+  const calls: unknown[] = []
+  const gateway = gatewayWithDomainDrivenDesign({
+    async callServerTool() { throw new Error("Unexpected server tool.") },
+    async openLink(request) {
+      calls.push(request)
+      return {}
+    },
+  })
+  for (const url of ["javascript:alert(1)", "JaVaScRiPt:alert(1)", "data:text/html,hello", "file:///C:/notes.txt", "vscode://open", "/relative", "#settings", ""])
+    await assert.rejects(gateway.openExternalLink(url), /Only HTTP and HTTPS/)
+  await gateway.openExternalLink("http://example.com/report")
+  assert.deepEqual(calls, [{ url: "http://example.com/report" }])
+})
+
 test("repository changes use repository tools and pass the list endpoints to the selected patch", async () => {
   const calls: [unknown, AbortSignal | undefined][] = []
   const file = { path: "both.txt", layer: "staged", status: "M" } as const

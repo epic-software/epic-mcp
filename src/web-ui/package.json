@@ -10,6 +10,7 @@
     "./brand-font": "./brand-font.ts",
     "./diagram-renderer": "./diagram-renderer.ts",
     "./code-highlighting": "./code-highlighting.mjs",
+    "./links": "./links.mjs",
     "./theme.css": "./theme.css"
   },
   "dependencies": {

@@ -760,7 +760,7 @@ export function FindingsPage({
                   {selectedRow.kind === "Flag" && selectedRow.content.evidenceLoaded !== false && <>
                     <section className="space-y-3 border-t pt-5"><h3 className="font-semibold">Chain of events and source evidence</h3><ChainDetails content={selectedRow.content} /></section>
                     <section className="space-y-3 border-t pt-5"><h3 className="font-semibold">Reproduction and verification</h3><ReproductionDetails content={selectedRow.content} /></section>
-                    <section className="space-y-3 border-t pt-5"><h3 className="font-semibold">Sources</h3><CitationDetails content={selectedRow.content} /></section>
+                    <section className="space-y-3 border-t pt-5"><h3 className="font-semibold">Sources</h3><CitationDetails content={selectedRow.content} openLink={openLink} /></section>
                   </>}
                   {selectedRow.kind === "Flag" && selectedRow.originLabel === "Raised" && (
                     <div className="space-y-2">

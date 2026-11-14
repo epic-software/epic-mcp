@@ -296,7 +296,7 @@ export function FindingDetailPage({ detail, openLink }: { detail: FindingDetailV
             </TabsContent>
             <TabsContent value="sources" className="space-y-5">
               <FindingSectionTitle number="05">Sources</FindingSectionTitle>
-              <CitationDetails content={content} />
+              <CitationDetails content={content} openLink={openLink} />
             </TabsContent>
           </div>
           <FindingRecord detail={detail} />

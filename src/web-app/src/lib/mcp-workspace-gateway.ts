@@ -1,3 +1,4 @@
+import { externalHttpUrl } from "@epic/web-ui/links"
 import { createDomainDrivenDesignGateway } from "../modules/domain-driven-design/gateway.ts"
 import { mergeReviewMembership, type PullRequestReviewReference } from "./review-membership.ts"
 import type { App } from "@modelcontextprotocol/ext-apps"
@@ -65,7 +66,9 @@ export function createMcpWorkspaceGateway(app: Pick<App, "callServerTool" | "ope
   return {
     ...createDomainDrivenDesignGateway(call, domainDrivenDesignAvailable),
     async openExternalLink(url) {
-      const result = await app.openLink({ url })
+      const target = externalHttpUrl(url)
+      if (!target) throw new Error("Only HTTP and HTTPS links can be opened.")
+      const result = await app.openLink({ url: target })
       if (result.isError) throw new Error("The host could not open this link.")
     },
     linkWorkspaceContext: (workspaceId, context, scope, signal, confirmed) => call("workspace_context_link", { workspaceId, context, scope, ...(confirmed ? { confirmed: true } : {}) }, signal),

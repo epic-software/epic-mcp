@@ -80,8 +80,8 @@ function PullRequestDetailContent({ detail, openLink }: {
           <TabsContent value="overview">
             <Card className="shadow-none">
               <CardHeader><CardTitle><h2>Description</h2></CardTitle></CardHeader>
-              <CardContent>
-                <Markdown markdown={data.description ?? ""} emptyMessage="No description provided." />
+              <CardContent className="space-y-2">
+                <Markdown markdown={data.description ?? ""} emptyMessage="No description provided." openLink={openLink} />
               </CardContent>
             </Card>
           </TabsContent>

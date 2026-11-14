@@ -58,6 +58,23 @@ test("external links use the host and surface application errors and rejected re
   }
 })
 
+test("only HTTP and HTTPS destinations are passed to the host", async () => {
+  const calls: string[] = []
+  const gateway = createIndexGateway({
+    getHostCapabilities: () => ({}),
+    async callServerTool() { assert.fail("Called a server tool to open a link.") },
+    async sendMessage() { assert.fail("Sent a message to open a link.") },
+    async openLink({ url }) {
+      calls.push(url)
+      return {}
+    },
+  })
+  for (const url of ["javascript:alert(1)", "data:text/html,hello", "file:///report.md", "mailto:reader@example.com", "/report", ""])
+    await assert.rejects(gateway.openExternalLink(url), /Only HTTP and HTTPS/)
+  await gateway.openExternalLink("http://example.com:8080/report")
+  assert.deepEqual(calls, ["http://example.com:8080/report"])
+})
+
 function gatewayAnswering(answers: Array<() => unknown>) {
   return createIndexGateway({
     getHostCapabilities: () => ({}),

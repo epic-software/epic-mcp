@@ -1,4 +1,4 @@
-import { randomBytes } from "node:crypto"
+import { randomBytes, timingSafeEqual } from "node:crypto"
 import { readFileSync } from "node:fs"
 import { createServer } from "node:http"
 import { isAbsolute, resolve } from "node:path"
@@ -12,6 +12,9 @@ export async function startMcpApp({ publishedHost, title, modules, launchTool, r
 
   const mimeType = "text/html;profile=mcp-app"
   const token = randomBytes(32).toString("hex")
+  // The host page embeds the bridge token, so the page itself needs a secret: the key in the printed link.
+  // Without it any local process or user could fetch the page and call tools with this launch's session.
+  const pageKey = randomBytes(24).toString("base64url")
   const client = new Client({ name: title + " browser host", version: "1.0.0" }, {
     capabilities: { extensions: { "io.modelcontextprotocol/ui": { mimeTypes: [mimeType] } } },
   })
@@ -102,6 +105,7 @@ export async function startMcpApp({ publishedHost, title, modules, launchTool, r
     viewServer = createServer((request, response) => {
       response.setHeader("Cache-Control", "no-store")
       response.setHeader("X-Content-Type-Options", "nosniff")
+      response.setHeader("Referrer-Policy", "no-referrer")
       if (request.headers.host !== authority(viewServer)) return response.writeHead(403).end()
       if (request.method !== "GET" || request.url !== "/view") return response.writeHead(404).end()
       response.setHeader("Content-Security-Policy", "default-src 'none'; script-src 'unsafe-inline'; style-src 'unsafe-inline'; font-src data:; img-src data:; connect-src 'none'; frame-ancestors " + origin(server) + "; base-uri 'none'; form-action 'none'")
@@ -111,11 +115,18 @@ export async function startMcpApp({ publishedHost, title, modules, launchTool, r
     server = createServer(async (request, response) => {
       response.setHeader("Cache-Control", "no-store")
       response.setHeader("X-Content-Type-Options", "nosniff")
+      // The page address carries the key. Keep it out of the Referer of the view frame and of opened links.
+      response.setHeader("Referrer-Policy", "no-referrer")
       if (request.headers.host !== authority(server)) return response.writeHead(403).end()
 
       try {
         if (request.method === "GET") {
-          if (request.url === "/") {
+          const [path, query = ""] = request.url.split("?", 2)
+          if (path === "/") {
+            if (!sameSecret(new URLSearchParams(query).get("key"), pageKey)) {
+              response.statusCode = 403
+              return send(response, "text/plain; charset=utf-8", "Open the link this launcher printed. Its key changes on every launch.")
+            }
             response.setHeader("Content-Security-Policy", "default-src 'none'; script-src 'self'; style-src 'unsafe-inline'; frame-src " + origin(viewServer) + "; connect-src 'self'; frame-ancestors 'none'; base-uri 'none'")
             return send(response, "text/html; charset=utf-8", hostPage(origin(viewServer) + "/view"))
           }
@@ -124,7 +135,7 @@ export async function startMcpApp({ publishedHost, title, modules, launchTool, r
         }
 
         if (request.method !== "POST" || request.headers.origin !== origin(server)
-          || request.headers["x-epic-bridge"] !== token || request.headers["content-type"] !== "application/json") {
+          || !sameSecret(request.headers["x-epic-bridge"], token) || request.headers["content-type"] !== "application/json") {
           return response.writeHead(403).end()
         }
 
@@ -143,11 +154,20 @@ export async function startMcpApp({ publishedHost, title, modules, launchTool, r
     })
     await listen(server, hostPort)
     await listen(viewServer, 0)
-    console.log(title + ": " + origin(server))
+    const url = origin(server) + "/?key=" + pageKey
+    console.log(title + ": " + url)
+    return { url, stop }
   } catch (error) {
     await stop()
     throw error
   }
+}
+
+function sameSecret(value, secret) {
+  if (typeof value !== "string") return false
+  const given = Buffer.from(value)
+  const expected = Buffer.from(secret)
+  return given.length === expected.length && timingSafeEqual(given, expected)
 }
 
 function resolvePort(value) {

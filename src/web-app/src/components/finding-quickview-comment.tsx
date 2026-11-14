@@ -126,12 +126,12 @@ function FindingCommentVersion({ row, content, openLink, onPostComment, versionL
       <CollapsibleContent className="space-y-5 rounded-lg border bg-muted/20 p-4">
         <section className="space-y-3"><h4 className="text-sm font-semibold">Chain of events</h4><ChainDetails content={content} /></section>
         <section className="space-y-3 border-t pt-4"><h4 className="text-sm font-semibold">Reproduction and verification</h4><ReproductionDetails content={content} /></section>
-        <section className="space-y-3 border-t pt-4"><h4 className="text-sm font-semibold">Sources</h4><CitationDetails content={content} /></section>
+        <section className="space-y-3 border-t pt-4"><h4 className="text-sm font-semibold">Sources</h4><CitationDetails content={content} openLink={openLink} /></section>
       </CollapsibleContent>
-      <div aria-label="Suggested comment preview" className="min-w-0 rounded-xl border bg-card p-4 text-sm leading-7 sm:p-5">
+      <div aria-label="Suggested comment preview" className="min-w-0 space-y-2 rounded-xl border bg-card p-4 text-sm leading-7 sm:p-5">
         {editing && !locked ? <Textarea aria-label="Comment text" value={commentText} onChange={event => setCommentText(event.target.value)}
           maxLength={65000} className="min-h-40 text-sm leading-7" />
-          : <Markdown markdown={uncertain?.body ?? body} emptyMessage="No suggested comment supplied." />}
+          : <Markdown markdown={uncertain?.body ?? body} emptyMessage="No suggested comment supplied." openLink={openLink} />}
       </div>
     </Collapsible>
     <div className="flex flex-wrap items-center justify-between gap-3">

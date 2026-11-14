@@ -140,7 +140,7 @@ To use Workspace or Index in a browser, publish the host and prepare the databas
 ./epic.ps1 index
 ```
 
-Open the local URL printed by the launcher. The Workspace launcher enables Reviews and WorkspaceCatalog by default; `MCP_MODULES` can also select DomainDrivenDesign. The Index launcher enables Index.
+Open the local URL printed by the launcher, including its `key`. The key changes on every launch and the host page refuses requests without it, so another local process or user cannot fetch the page and use your session. The Workspace launcher enables Reviews and WorkspaceCatalog by default; `MCP_MODULES` can also select DomainDrivenDesign. The Index launcher enables Index.
 
 The launcher serves its host page on one loopback port and the app view on a second one, so the app runs on its own origin and cannot reach the host page. Browsers that refuse frames without an origin, such as the browser pane of the Claude desktop app, can therefore show it. Set `EPIC_BROWSER_PORT` to pin the host page's port; the view port stays dynamic.
 
