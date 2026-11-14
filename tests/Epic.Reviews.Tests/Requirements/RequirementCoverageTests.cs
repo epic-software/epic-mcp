@@ -19,7 +19,7 @@ public sealed class RequirementCoverageTests
         string document = "tests/Epic.Reviews.Tests/Requirements/reviews-business-acceptance.json";
         using JsonDocument catalog = JsonDocument.Parse(await File.ReadAllTextAsync(Path.Combine(repository, document), TestContext.Current.CancellationToken));
         string[] canonical = catalog.RootElement.GetProperty("requirements").EnumerateObject().Select(rule => rule.Name).ToArray();
-        Assert.Equal(9, canonical.Length);
+        Assert.Equal(10, canonical.Length);
         MethodInfo[] methods = typeof(RequirementCoverageTests).Assembly.GetTypes()
             .Where(type => type.Namespace == "Epic.Reviews.Tests.Acceptance")
             .SelectMany(type => type.GetMethods(BindingFlags.Instance | BindingFlags.Public | BindingFlags.DeclaredOnly))

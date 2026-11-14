@@ -1,13 +1,14 @@
 import { randomBytes } from "node:crypto"
 import { readFileSync } from "node:fs"
 import { createServer } from "node:http"
-import { dirname, isAbsolute, resolve } from "node:path"
+import { isAbsolute, resolve } from "node:path"
 import { fileURLToPath } from "node:url"
 
 export async function startMcpApp({ publishedHost, title, modules, launchTool, resourceUris = [], uiPath,
   Client, StdioClientTransport, rolldown, bridgeEntry, launchArguments = {} }) {
   if (!publishedHost) throw new Error("Pass the path to the published Epic.Mcp.Host.dll.")
   if (uiPath && !isAbsolute(uiPath)) throw new Error("The UI override must be an absolute HTML path.")
+  const hostPort = resolvePort(process.env.EPIC_BROWSER_PORT)
 
   const mimeType = "text/html;profile=mcp-app"
   const token = randomBytes(32).toString("hex")
@@ -23,14 +24,21 @@ export async function startMcpApp({ publishedHost, title, modules, launchTool, r
   })
   transport.stderr.pipe(process.stderr)
 
-  const hostPage = `<!doctype html><html lang="en" data-bridge-token="${token}">
+  // The app view is served from a second loopback origin. A cross-origin frame cannot read the host page
+  // or its bridge token, and unlike a sandboxed same-origin frame it keeps a real origin, which browsers
+  // that refuse opaque-origin frames (such as the Claude desktop app's browser pane) still render.
+  // Chromium warns that allow-scripts with allow-same-origin can escape the sandbox; that applies to a
+  // same-origin frame, which this is not. The sandbox still blocks popups, modals and top navigation.
+  function hostPage(viewUrl) {
+    return `<!doctype html><html lang="en" data-bridge-token="${token}" data-view-url="${viewUrl}">
   <meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
   <title>${title}</title>
   <style>body{margin:0} iframe{display:block;width:100%;height:100dvh;border:0}
   #status{position:fixed;inset:1rem auto auto 1rem;background:Canvas;color:CanvasText;padding:.5rem}</style>
-  <iframe title="${title}" sandbox="allow-scripts allow-forms"></iframe>
+  <iframe title="${title}" sandbox="allow-scripts allow-forms allow-same-origin"></iframe>
   <p id="status" role="status">Opening ${title}...</p>
   <script type="module" src="/host.js"></script></html>`
+  }
 
   function send(response, type, body) {
     response.setHeader("Content-Type", type)
@@ -48,12 +56,23 @@ export async function startMcpApp({ publishedHost, title, modules, launchTool, r
     return JSON.parse(Buffer.concat(chunks).toString())
   }
 
+  const authority = instance => "127.0.0.1:" + instance.address().port
+  const origin = instance => "http://" + authority(instance)
+  function listen(instance, port) {
+    return new Promise((ready, reject) => {
+      instance.once("error", reject)
+      instance.listen(port, "127.0.0.1", ready)
+    })
+  }
+
   let server
+  let viewServer
   let stopping = false
   async function stop() {
     if (stopping) return
     stopping = true
     server?.close()
+    viewServer?.close()
     await client.close()
   }
   process.once("SIGINT", stop)
@@ -80,27 +99,31 @@ export async function startMcpApp({ publishedHost, title, modules, launchTool, r
     await bundle.close()
     const script = output.find(item => item.type === "chunk").code
 
-    server = createServer(async (request, response) => {
-      const authority = "127.0.0.1:" + server.address().port
+    viewServer = createServer((request, response) => {
       response.setHeader("Cache-Control", "no-store")
       response.setHeader("X-Content-Type-Options", "nosniff")
-      if (request.headers.host !== authority) return response.writeHead(403).end()
+      if (request.headers.host !== authority(viewServer)) return response.writeHead(403).end()
+      if (request.method !== "GET" || request.url !== "/view") return response.writeHead(404).end()
+      response.setHeader("Content-Security-Policy", "default-src 'none'; script-src 'unsafe-inline'; style-src 'unsafe-inline'; font-src data:; img-src data:; connect-src 'none'; frame-ancestors " + origin(server) + "; base-uri 'none'; form-action 'none'")
+      return send(response, "text/html; charset=utf-8", uiPath ? readFileSync(uiPath, "utf8") : view.text)
+    })
+
+    server = createServer(async (request, response) => {
+      response.setHeader("Cache-Control", "no-store")
+      response.setHeader("X-Content-Type-Options", "nosniff")
+      if (request.headers.host !== authority(server)) return response.writeHead(403).end()
 
       try {
         if (request.method === "GET") {
           if (request.url === "/") {
-            response.setHeader("Content-Security-Policy", "default-src 'none'; script-src 'self'; style-src 'unsafe-inline'; frame-src 'self'; connect-src 'self'; frame-ancestors 'none'; base-uri 'none'")
-            return send(response, "text/html; charset=utf-8", hostPage)
+            response.setHeader("Content-Security-Policy", "default-src 'none'; script-src 'self'; style-src 'unsafe-inline'; frame-src " + origin(viewServer) + "; connect-src 'self'; frame-ancestors 'none'; base-uri 'none'")
+            return send(response, "text/html; charset=utf-8", hostPage(origin(viewServer) + "/view"))
           }
           if (request.url === "/host.js") return send(response, "text/javascript; charset=utf-8", script)
-          if (request.url === "/view") {
-            response.setHeader("Content-Security-Policy", "default-src 'none'; script-src 'unsafe-inline'; style-src 'unsafe-inline'; font-src data:; img-src data:; connect-src 'none'; frame-ancestors 'self'; base-uri 'none'; form-action 'none'")
-            return send(response, "text/html; charset=utf-8", uiPath ? readFileSync(uiPath, "utf8") : view.text)
-          }
           return response.writeHead(404).end()
         }
 
-        if (request.method !== "POST" || request.headers.origin !== "http://" + authority
+        if (request.method !== "POST" || request.headers.origin !== origin(server)
           || request.headers["x-epic-bridge"] !== token || request.headers["content-type"] !== "application/json") {
           return response.writeHead(403).end()
         }
@@ -118,13 +141,20 @@ export async function startMcpApp({ publishedHost, title, modules, launchTool, r
         response.writeHead(502).end()
       }
     })
-    await new Promise((ready, reject) => {
-      server.once("error", reject)
-      server.listen(0, "127.0.0.1", ready)
-    })
-    console.log(title + ": http://127.0.0.1:" + server.address().port)
+    await listen(server, hostPort)
+    await listen(viewServer, 0)
+    console.log(title + ": " + origin(server))
   } catch (error) {
     await stop()
     throw error
   }
+}
+
+function resolvePort(value) {
+  if (value === undefined || value === "") return 0
+  const port = Number(value)
+  if (!Number.isInteger(port) || port < 1 || port > 65535) {
+    throw new Error("EPIC_BROWSER_PORT must be a port number from 1 to 65535.")
+  }
+  return port
 }

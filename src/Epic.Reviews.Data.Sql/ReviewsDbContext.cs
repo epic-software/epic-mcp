@@ -8,11 +8,11 @@ namespace Epic.Reviews.Data.Sql;
 /// <summary>
 /// Keeps this module tracking and mapping independent of other module models.
 /// </summary>
-internal sealed class ReviewsDbContext(DbContextOptions<ReviewsDbContext> options) : DbContext(options)
+/// <remarks>Operation contexts are not thread-safe. Dispose each context after its unit of work. Deployment owns migrations.</remarks>
+public sealed class ReviewsDbContext(DbContextOptions<ReviewsDbContext> options) : DbContext(options)
 {
-    private static readonly ReviewMaterialization s_materialization = new();
     /// <inheritdoc/>
-    protected override void OnConfiguring(DbContextOptionsBuilder options) => options.AddInterceptors(s_materialization);
+    protected override void OnConfiguring(DbContextOptionsBuilder options) => ReviewsDataModel.ConfigureRuntime(options);
     /// <inheritdoc/>
     public override int SaveChanges(bool acceptAllChangesOnSuccess)
     {
@@ -38,5 +38,5 @@ internal sealed class ReviewsDbContext(DbContextOptions<ReviewsDbContext> option
     /// <param name="path">The SQLite database file path.</param>
     /// <param name="mode">The open mode; the default requires an existing database.</param>
     /// <returns>A new context that the caller must dispose. No connection or transaction is borrowed.</returns>
-    internal static ReviewsDbContext Create(string path, SqliteOpenMode mode = SqliteOpenMode.ReadWrite) => new(new DbContextOptionsBuilder<ReviewsDbContext>().UseSqlite(EpicDatabase.ConnectionString(path, mode)).Options);
+    public static ReviewsDbContext Create(string path, SqliteOpenMode mode = SqliteOpenMode.ReadWrite) => new(new DbContextOptionsBuilder<ReviewsDbContext>().UseSqlite(EpicDatabase.ConnectionString(path, mode)).Options);
 }

@@ -284,3 +284,17 @@ test("context linking keeps host identities explicit and distinguishes thread ov
     [{ name: "workspace_context_unlink", arguments: { context, scope: "thread" } }, controller.signal],
   ])
 })
+
+test("Finding comment publication forwards exact text placement operation key workspace scope and cancellation", async () => {
+  const signal = new AbortController().signal
+  const requests: unknown[] = []
+  const command = { findingId: "finding", revisionId: "revision", operationKey: "stable-operation", body: "Exact **text**\r\n\r\nEvidence.",
+    placement: { path: "src/file.cs", startLine: 3, endLine: 5, sourceRevision: "head" } }
+  const receipt = { ...command, status: "Posted", comment: null, message: null, postedAt: "2026-11-14T10:00:00Z" }
+  const gateway = gatewayWithDomainDrivenDesign({
+    async openLink() { throw new Error("Unexpected link") },
+    async callServerTool(request, options) { requests.push(request); assert.equal(options?.signal, signal); return { content: [], structuredContent: receipt } },
+  }, "workspace", true)
+  assert.deepEqual(await gateway.postFindingComment(command, signal), receipt)
+  assert.deepEqual(requests, [{ name: "reviews_finding_comment_post", arguments: { workspaceId: "workspace", ...command } }])
+})

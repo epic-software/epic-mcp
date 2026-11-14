@@ -245,3 +245,11 @@ test("chain evidence displays authored links inline and keeps unassigned excerpt
   })
   assert.deepEqual(chainEvidence({ ...content, codeExcerpts: null }).unlinkedExcerpts, [])
 })
+
+test("publication filters retain server acknowledgements without requiring a draft remark", () => {
+  const model: ReviewWorkspaceViewModel = { ...reviewFindings, remarks: [], findings: reviewFindings.findings.map(finding =>
+    ({ ...finding, hasPostedComment: finding.id === "FND-001" })) }
+  const rows = reviewRows(model, "findings")
+  assert.deepEqual(filterReviewRows(rows, { ...filters, publication: "Posted" }).map(row => row.id), ["FND-001"])
+  assert.equal(filterReviewRows(rows, { ...filters, publication: "Not posted" }).length, 4)
+})

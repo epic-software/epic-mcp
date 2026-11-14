@@ -18,12 +18,20 @@ public sealed class FlagRevisionAcceptanceTests
     /// <summary>
     /// Accepting an edited Flag must pin revision B in the decision and both Finding pointers while retaining A unchanged.
     /// </summary>
+    /// <remarks>
+    /// <para>Given a persisted Raised Flag with revision A replaced by B, acceptance by <c>Reviewer U</c> uses the
+    /// fixed decision clock. Independent reads must agree on the returned Finding identity, accepted B revision,
+    /// owner and source Flag.</para>
+    /// <para>Both Finding pointers are checked through the complete B evidence projection.
+    /// <see cref="RetryEvidence.AssertRetainedRevisionsAsync"/> checks that A and B remain separately retained with
+    /// their supplied titles and report bytes. A successful return alone is not the persistence oracle.</para>
+    /// </remarks>
     [Fact]
     [EpicRequirement("BR-REVIEW-ACCEPT")]
     [EpicRequirement("BR-REVIEW-PROVENANCE")]
     public async Task DecideAsync_EvidenceRevisedFromAToB_PinsReviewedRevisionB()
     {
-        await using var scenario = await ReviewsScenario.CreateAsync();
+        await using ReviewsScenario scenario = await ReviewsScenario.CreateAsync();
         await RetryEvidence.ArrangeRevisedAsync(scenario);
 
         FlagDecisionReceipt receipt = await scenario.DecideAsync(RetryEvidence.FlagId, FlagVerdict.Accepted, "Reviewer U");
@@ -44,10 +52,10 @@ public sealed class FlagRevisionAcceptanceTests
         Assert.Equal(RetryEvidence.RevisionB, finding.CurrentRevision.Id);
         RetryEvidence.AssertComplete(finding.InitialRevision.Evidence);
         RetryEvidence.AssertComplete(finding.CurrentRevision.Evidence);
-        await using (var db = scenario.OpenContext())
+        await using (ReviewsDbContext db = scenario.OpenContext())
         {
             Flag retained = await db.Set<Flag>().Include(item => item.Decision).Include(item => item.DraftContentRevision).SingleAsync(scenario.Token);
-            DomainFinding concern = await SqliteFindingStorageService.WithDetails(db).SingleAsync(scenario.Token);
+            DomainFinding concern = await db.Set<DomainFinding>().Include(item => item.InitialContentRevision).Include(item => item.CurrentContentRevision).SingleAsync(scenario.Token);
             Assert.Equal(ReviewsScenario.Workspace.ToString("D"), retained.Owner.Value);
             Assert.Equal(retained.Owner, concern.Owner);
             Assert.Equal("accepted_flag", (await scenario.ExecuteAsync<FindingService, Reviews.Finding?>(
@@ -62,6 +70,14 @@ public sealed class FlagRevisionAcceptanceTests
     /// <summary>
     /// Acceptance must await the transaction contract; a held commit cannot produce an early acknowledgement.
     /// </summary>
+    /// <remarks>
+    /// <para>Given Raised B, <see cref="DecisionProbe.BeforeCommit"/> holds the real transaction contract after
+    /// acquisition and before its inner commit method starts. The acceptance task must remain pending,
+    /// completed-commit count must remain zero, and another read must still observe Raised B.</para>
+    /// <para>Releasing the gate must allow one commit and one disposal before the returned receipt matches the
+    /// terminal snapshot. This covers application awaiting and acknowledgement ordering; it does not pause SQLite
+    /// inside its native COMMIT instruction.</para>
+    /// </remarks>
     [Fact]
     [EpicRequirement("BR-REVIEW-ACCEPT")]
     public async Task DecideAsync_CommitPending_DelaysAcknowledgement()
@@ -69,7 +85,7 @@ public sealed class FlagRevisionAcceptanceTests
         var entered = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
         var release = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
         var probe = new DecisionProbe { BeforeCommit = async token => { entered.TrySetResult(); await release.Task.WaitAsync(token); } };
-        await using var scenario = await ReviewsScenario.CreateAsync(probe.Install);
+        await using ReviewsScenario scenario = await ReviewsScenario.CreateAsync(probe.Install);
         await RetryEvidence.ArrangeRevisedAsync(scenario);
 
         Task<FlagDecisionReceipt> operation = scenario.DecideAsync(RetryEvidence.FlagId, FlagVerdict.Accepted, "Reviewer U");
@@ -97,12 +113,20 @@ public sealed class FlagRevisionAcceptanceTests
     /// <summary>
     /// A forced deferred-constraint failure after writes begin must retain Raised B, no decision and no Finding.
     /// </summary>
+    /// <remarks>
+    /// <para>Given persisted A and current B, a deferred foreign-key trigger allows decision writes to begin but
+    /// rejects commit. The command must throw <c>ReviewStorageException</c> with <c>OutcomeUnknown</c> and SQLite
+    /// extended code <c>787</c>.</para>
+    /// <para>Fresh reads must show Raised B, no decision, no Finding, and the retained A/B titles and reports. The
+    /// injected constraint produces a rollback; the adapter's conservative uncertainty classification is checked
+    /// separately from that observed durable state.</para>
+    /// </remarks>
     [Fact]
     [EpicRequirement("BR-REVIEW-RECOVERY")]
     [EpicRequirement("BR-REVIEW-ACCEPT")]
     public async Task DecideAsync_RevisedEvidenceCommitFails_RetainsUnchangedAAndB()
     {
-        await using var scenario = await ReviewsScenario.CreateAsync();
+        await using ReviewsScenario scenario = await ReviewsScenario.CreateAsync();
         await RetryEvidence.ArrangeRevisedAsync(scenario);
         await RecoveryAcceptanceTests.InstallCommitFailureAsync(scenario);
 
@@ -114,7 +138,7 @@ public sealed class FlagRevisionAcceptanceTests
         await scenario.RestartAsync();
         await DecisionAssertions.RaisedAsync(scenario, RetryEvidence.FlagId, RetryEvidence.RevisionB);
         await RetryEvidence.AssertRetainedRevisionsAsync(scenario);
-        await using var db = scenario.OpenContext();
+        await using ReviewsDbContext db = scenario.OpenContext();
         Assert.Empty(await db.Set<FlagDecision>().ToArrayAsync(scenario.Token));
         Assert.Empty(await db.Set<DomainFinding>().ToArrayAsync(scenario.Token));
     }
@@ -122,11 +146,18 @@ public sealed class FlagRevisionAcceptanceTests
     /// <summary>
     /// Creation must commit a Raised Flag with supplied identity, ownership and attribution before returning its receipt.
     /// </summary>
+    /// <remarks>
+    /// <para>Given a registered workspace/repository in the controlled catalog, raising the fictional retry concern
+    /// supplies its own Flag identity, raiser, fixed raising time and independent reporter. The returned receipt
+    /// must identify Raised revision A with Medium severity.</para>
+    /// <para>A new provider and owner context verify visibility, display identity, repository/owner scope and the
+    /// separate raising/reporter facts. No decision or Finding may appear as a side effect of raising.</para>
+    /// </remarks>
     [Fact]
     [EpicRequirement("BR-REVIEW-EVIDENCE")]
     public async Task RegisterAsync_NewFlag_RetainsRaisedIdentityAndAttribution()
     {
-        await using var scenario = await ReviewsScenario.CreateAsync();
+        await using ReviewsScenario scenario = await ReviewsScenario.CreateAsync();
 
         RegisteredFlag receipt = await RetryEvidence.RaiseAsync(scenario);
 
@@ -142,19 +173,27 @@ public sealed class FlagRevisionAcceptanceTests
         Assert.Equal(ReviewsScenario.RaisedAt, detail.Summary.RaisedBy.RaisedAt);
         Assert.Equal("Original author", detail.Revision.Evidence.Reporter!.DisplayName);
         Assert.Equal(ReviewsScenario.Repository, detail.Summary.Scope.RepositoryId);
-        await using var db = scenario.OpenContext();
+        await using ReviewsDbContext db = scenario.OpenContext();
         Assert.Equal(ReviewsScenario.Workspace.ToString("D"), (await db.Set<Flag>().SingleAsync(scenario.Token)).Owner.Value);
     }
 
     /// <summary>
     /// Enrichment must commit all three ordered causal steps and the supplied plan without inventing execution evidence.
     /// </summary>
+    /// <remarks>
+    /// <para>Given Raised A without the complete package, the replacement supplies B with High severity, excerpts
+    /// E1/E2/E3, the ordered retry explanation and the invoice-42 plan. The save receipt and a fresh read must
+    /// identify Raised B.</para>
+    /// <para>Identity, repository scope and raising attribution must survive the edit. The complete projected
+    /// package retains its authored order and pins; run and verification inventories stay absent. The retained A/B
+    /// title and report checks guard against overwriting the earlier artifact.</para>
+    /// </remarks>
     [Fact]
     [EpicRequirement("BR-REVIEW-EVIDENCE")]
     [EpicRequirement("BR-REVIEW-PROVENANCE")]
     public async Task ReviseAsync_RaisedFlag_CommitsCoherentCallChainAndPlan()
     {
-        await using var scenario = await ReviewsScenario.CreateAsync();
+        await using ReviewsScenario scenario = await ReviewsScenario.CreateAsync();
         await RetryEvidence.RaiseAsync(scenario);
 
         RegisteredFlag receipt = await RetryEvidence.ReviseAsync(scenario);
@@ -175,11 +214,18 @@ public sealed class FlagRevisionAcceptanceTests
     /// <summary>
     /// Creation with the complete package must retain the same causal evidence directly in revision A.
     /// </summary>
+    /// <remarks>
+    /// <para>Given the complete retry package at creation, one registration must retain that package directly in A.
+    /// This variant has no preceding enrichment operation.</para>
+    /// <para>After recreating the provider, the Flag must still be Raised A with no decision or Finding.
+    /// <see cref="RetryEvidence.AssertComplete"/> checks the supplied reporter, ordered chain, excerpt fields, plan
+    /// and absent execution/verification inventories.</para>
+    /// </remarks>
     [Fact]
     [EpicRequirement("BR-REVIEW-EVIDENCE")]
     public async Task RegisterAsync_CompleteEvidence_RetainsCallChainAndPlanInA()
     {
-        await using var scenario = await ReviewsScenario.CreateAsync();
+        await using ReviewsScenario scenario = await ReviewsScenario.CreateAsync();
 
         RegisteredFlag receipt = await RetryEvidence.RaiseAsync(scenario, RetryEvidence.Complete);
 
@@ -189,6 +235,10 @@ public sealed class FlagRevisionAcceptanceTests
         RetryEvidence.AssertComplete((await scenario.FlagAsync(RetryEvidence.FlagId))!.Revision.Evidence);
     }
 
+    /// <summary>
+    /// Keeps the three incoherent replacement packages separate so each admission failure has an independent diagnostic expectation.
+    /// </summary>
+    /// <value>Rows contain an invalid package and the expected ArgumentException parameter: chainOfEvents, codeExcerpts or plan.</value>
     public static TheoryData<EvidencePayload, string> InvalidEvidence => new()
     {
         { RetryEvidence.Complete with { ChainOfEvents = [new("Missing excerpt", "absent-E")] }, "chainOfEvents" },
@@ -201,12 +251,20 @@ public sealed class FlagRevisionAcceptanceTests
     /// </summary>
     /// <param name="evidence">One incoherent replacement package.</param>
     /// <param name="parameter">The stable admission diagnostic identifying the rejected field.</param>
+    /// <remarks>
+    /// <para>Given Raised A, each row supplies one deliberately invalid B package: an unresolved excerpt link, a
+    /// duplicate excerpt identity, or a blank reproduction plan. The expected parameter identifies the specific
+    /// admission failure.</para>
+    /// <para>The edit must throw <c>ArgumentException</c>. A fresh provider must still read Raised A without a
+    /// decision or Finding; an owner-context read must find only the original revision and title. These are
+    /// rejected inputs, not successful wire fixtures.</para>
+    /// </remarks>
     [Theory]
     [MemberData(nameof(InvalidEvidence), DisableDiscoveryEnumeration = true)]
     [EpicRequirement("BR-REVIEW-EVIDENCE")]
     public async Task ReviseAsync_IncoherentEvidence_RejectsWithoutPartialRevision(EvidencePayload evidence, string parameter)
     {
-        await using var scenario = await ReviewsScenario.CreateAsync();
+        await using ReviewsScenario scenario = await ReviewsScenario.CreateAsync();
         await RetryEvidence.RaiseAsync(scenario);
 
         ArgumentException error = await Assert.ThrowsAsync<ArgumentException>(() =>
@@ -215,7 +273,7 @@ public sealed class FlagRevisionAcceptanceTests
         Assert.Equal(parameter, error.ParamName);
         await scenario.RestartAsync();
         await DecisionAssertions.RaisedAsync(scenario, RetryEvidence.FlagId, RetryEvidence.RevisionA);
-        await using var db = scenario.OpenContext();
+        await using ReviewsDbContext db = scenario.OpenContext();
         ConcernContentRevision original = Assert.Single(await db.Set<ConcernContentRevision>().ToArrayAsync(scenario.Token));
         Assert.Equal(RetryEvidence.RevisionA, original.Reference.RevisionId.Value);
         Assert.Equal("Retry drops its payload", original.Content.Title);
@@ -227,13 +285,20 @@ public sealed class FlagRevisionAcceptanceTests
     /// <param name="verdict">Each terminal verdict.</param>
     /// <param name="status">The retained status.</param>
     /// <param name="findingCount">The retained Finding count.</param>
+    /// <remarks>
+    /// <para>Given A has already been accepted or dismissed, a coherent B request must fail with
+    /// <c>InvalidOperationException</c> and terminal-Flag diagnostic context.</para>
+    /// <para>The original complete decision receipt, status, Finding count and A pointer must remain visible. The
+    /// owner store must still contain one revision. The theory obtains the verdict/status/count expectations from
+    /// <see cref="VerdictCases.Terminal"/>.</para>
+    /// </remarks>
     [Theory]
     [MemberData(nameof(VerdictCases.Terminal), MemberType = typeof(VerdictCases))]
     [EpicRequirement("BR-REVIEW-TERMINAL")]
     [EpicRequirement("BR-REVIEW-EVIDENCE")]
     public async Task ReviseAsync_TerminalFlag_RejectsEvidenceChange(FlagVerdict verdict, FlagStatus status, int findingCount)
     {
-        await using var scenario = await ReviewsScenario.CreateAsync();
+        await using ReviewsScenario scenario = await ReviewsScenario.CreateAsync();
         await RetryEvidence.RaiseAsync(scenario);
         FlagDecisionReceipt decision = await scenario.DecideAsync(RetryEvidence.FlagId, verdict);
 
@@ -243,25 +308,35 @@ public sealed class FlagRevisionAcceptanceTests
         await scenario.RestartAsync();
         await DecisionAssertions.TerminalAsync(scenario, decision, status, findingCount);
         Assert.Equal(RetryEvidence.RevisionA, (await scenario.FlagAsync(RetryEvidence.FlagId))!.Revision.Id);
-        await using var db = scenario.OpenContext();
+        await using ReviewsDbContext db = scenario.OpenContext();
         Assert.Single(await db.Set<ConcernContentRevision>().ToArrayAsync(scenario.Token));
     }
 
     /// <summary>
     /// A deliberate update failure after inserting B must roll back both B and the pointer change.
     /// </summary>
+    /// <remarks>
+    /// <para>Given Raised A, a trigger rejects the Flags UPDATE after B has been staged and saved inside the same
+    /// transaction. The revision request must fail as <c>FindingStorageFailure.Unavailable</c>, retaining the
+    /// SQLite exception with extended code <c>1811</c>.</para>
+    /// <para>Provider recreation and an owner-context read must show Raised A and exactly its original artifact.
+    /// This checks rollback of the inserted B and pointer update together, before a successful commit can be
+    /// acknowledged.</para>
+    /// </remarks>
     [Fact]
     [EpicRequirement("BR-REVIEW-RECOVERY")]
     [EpicRequirement("BR-REVIEW-EVIDENCE")]
     public async Task ReviseAsync_WriteFails_RetainsOnlyPreviousRevisionA()
     {
-        await using var scenario = await ReviewsScenario.CreateAsync();
+        await using ReviewsScenario scenario = await ReviewsScenario.CreateAsync();
         await RetryEvidence.RaiseAsync(scenario);
-        await using (var db = scenario.OpenContext())
+        await using (ReviewsDbContext db = scenario.OpenContext())
+        {
             await db.Database.ExecuteSqlRawAsync("""
                 CREATE TRIGGER fail_revision BEFORE UPDATE ON Flags
                 BEGIN SELECT RAISE(ABORT, 'injected revision failure'); END;
                 """, scenario.Token);
+        }
 
         FindingStorageException error = await Assert.ThrowsAsync<FindingStorageException>(() => RetryEvidence.ReviseAsync(scenario));
 
@@ -269,19 +344,26 @@ public sealed class FlagRevisionAcceptanceTests
         Assert.Equal(1811, Assert.IsType<SqliteException>(error.InnerException).SqliteExtendedErrorCode);
         await scenario.RestartAsync();
         await DecisionAssertions.RaisedAsync(scenario, RetryEvidence.FlagId, RetryEvidence.RevisionA);
-        await using var retained = scenario.OpenContext();
+        await using ReviewsDbContext retained = scenario.OpenContext();
         Assert.Equal(RetryEvidence.RevisionA, Assert.Single(await retained.Set<ConcernContentRevision>().ToArrayAsync(scenario.Token)).Reference.RevisionId.Value);
     }
 
     /// <summary>
     /// Retrying the same revision must return the committed receipt without admitting another artifact.
     /// </summary>
+    /// <remarks>
+    /// <para>Given B has committed and its receipt was retained, recreate the provider and submit the same revision
+    /// identity and payload again. The second return must equal the first complete receipt.</para>
+    /// <para>The store must still contain only the expected A/B artifacts with their supplied titles and reports.
+    /// This checks revision replay across composition recreation, rather than only reuse of an in-memory
+    /// object.</para>
+    /// </remarks>
     [Fact]
     [EpicRequirement("BR-REVIEW-EVIDENCE")]
     [EpicRequirement("BR-REVIEW-REPLAY")]
     public async Task ReviseAsync_IdenticalRevisionRetry_ReturnsRetainedReceipt()
     {
-        await using var scenario = await ReviewsScenario.CreateAsync();
+        await using ReviewsScenario scenario = await ReviewsScenario.CreateAsync();
         await RetryEvidence.RaiseAsync(scenario);
         RegisteredFlag original = await RetryEvidence.ReviseAsync(scenario);
         await scenario.RestartAsync();
@@ -295,11 +377,18 @@ public sealed class FlagRevisionAcceptanceTests
     /// <summary>
     /// A changed payload cannot reuse the current immutable revision identity.
     /// </summary>
+    /// <remarks>
+    /// <para>Given Raised A, submit B's different content under A's current identity. Admission must reject the
+    /// attempted immutable-identity rewrite with an <c>ArgumentException</c> naming <c>content</c>.</para>
+    /// <para>The original Raised A snapshot and single retained revision must remain. This case rejects conflicting
+    /// content under an existing identity; identical current-revision replay is covered by
+    /// <see cref="ReviseAsync_IdenticalRevisionRetry_ReturnsRetainedReceipt"/>.</para>
+    /// </remarks>
     [Fact]
     [EpicRequirement("BR-REVIEW-EVIDENCE")]
     public async Task ReviseAsync_RewrittenRevisionIdentity_RetainsOriginalEvidence()
     {
-        await using var scenario = await ReviewsScenario.CreateAsync();
+        await using ReviewsScenario scenario = await ReviewsScenario.CreateAsync();
         await RetryEvidence.RaiseAsync(scenario);
         ReviseFlag rewritten = RetryEvidence.Revision() with { RevisionId = RetryEvidence.RevisionA };
 
@@ -307,10 +396,14 @@ public sealed class FlagRevisionAcceptanceTests
 
         Assert.Equal("content", error.ParamName);
         await DecisionAssertions.RaisedAsync(scenario, RetryEvidence.FlagId, RetryEvidence.RevisionA);
-        await using var db = scenario.OpenContext();
+        await using ReviewsDbContext db = scenario.OpenContext();
         Assert.Single(await db.Set<ConcernContentRevision>().ToArrayAsync(scenario.Token));
     }
 
+    /// <summary>
+    /// Supplies the foreign-workspace and absent-identity variants of revision admission.
+    /// </summary>
+    /// <value>Rows contain selected workspace and requested Flag identity; the valid original Flag remains in its owning workspace.</value>
     public static TheoryData<Guid, string> UnavailableFlags => new()
     {
         { ReviewsScenario.ForeignWorkspace, RetryEvidence.FlagId },
@@ -322,12 +415,19 @@ public sealed class FlagRevisionAcceptanceTests
     /// </summary>
     /// <param name="workspace">A foreign or selected workspace.</param>
     /// <param name="id">The retained foreign Flag or a missing identity.</param>
+    /// <remarks>
+    /// <para>Given the retry Flag belongs to the selected workspace, the rows instead request that Flag through a
+    /// foreign workspace or request an absent Flag in the owning workspace.</para>
+    /// <para>The revision port must throw <c>FlagNotFoundException</c> containing the requested identity. The
+    /// owning workspace must retain Raised A and one artifact. Workspace membership comes from a controlled
+    /// published port; real catalog persistence belongs to the separate contract suite.</para>
+    /// </remarks>
     [Theory]
     [MemberData(nameof(UnavailableFlags))]
     [EpicRequirement("BR-REVIEW-SCOPE")]
     public async Task ReviseAsync_UnavailableFlag_RejectsWithoutWrites(Guid workspace, string id)
     {
-        await using var scenario = await ReviewsScenario.CreateAsync();
+        await using ReviewsScenario scenario = await ReviewsScenario.CreateAsync();
         await RetryEvidence.RaiseAsync(scenario);
         ReviseFlag request = RetryEvidence.Revision() with { WorkspaceId = workspace, FlagId = id };
 
@@ -335,25 +435,35 @@ public sealed class FlagRevisionAcceptanceTests
 
         Assert.Contains("'" + id + "'", error.Message, StringComparison.Ordinal);
         await DecisionAssertions.RaisedAsync(scenario, RetryEvidence.FlagId, RetryEvidence.RevisionA);
-        await using var db = scenario.OpenContext();
+        await using ReviewsDbContext db = scenario.OpenContext();
         Assert.Single(await db.Set<ConcernContentRevision>().ToArrayAsync(scenario.Token));
     }
 
     /// <summary>
     /// A forced registration commit failure must acknowledge no success and roll back the Flag and its initial artifact.
     /// </summary>
+    /// <remarks>
+    /// <para>Given no retained review state, a deferred foreign-key trigger rejects registration commit after
+    /// insertion work begins. Raising must fail with <c>FindingStorageFailure.OutcomeUnknown</c> and SQLite
+    /// extended code <c>787</c>.</para>
+    /// <para>A new provider must read empty Flag/Finding pages, and the owner context must contain no revision.
+    /// This guards against a successful creation acknowledgement or an orphan initial artifact after the forced
+    /// rollback.</para>
+    /// </remarks>
     [Fact]
     [EpicRequirement("BR-REVIEW-EVIDENCE")]
     [EpicRequirement("BR-REVIEW-RECOVERY")]
     public async Task RegisterAsync_CommitFails_LeavesNoFlagOrEvidence()
     {
-        await using var scenario = await ReviewsScenario.CreateAsync();
-        await using (var db = scenario.OpenContext())
+        await using ReviewsScenario scenario = await ReviewsScenario.CreateAsync();
+        await using (ReviewsDbContext db = scenario.OpenContext())
+        {
             await db.Database.ExecuteSqlRawAsync("""
                 CREATE TABLE registration_commit_probe (finding_id TEXT REFERENCES Findings(FindingId) DEFERRABLE INITIALLY DEFERRED);
                 CREATE TRIGGER fail_registration AFTER INSERT ON Flags
                 BEGIN INSERT INTO registration_commit_probe VALUES ('absent'); END;
                 """, scenario.Token);
+        }
 
         FindingStorageException error = await Assert.ThrowsAsync<FindingStorageException>(() => RetryEvidence.RaiseAsync(scenario));
 
@@ -363,26 +473,35 @@ public sealed class FlagRevisionAcceptanceTests
         ReviewSnapshot snapshot = await scenario.SnapshotAsync();
         Assert.Empty(snapshot.Flags.Items);
         Assert.Empty(snapshot.Findings.Items);
-        await using var retained = scenario.OpenContext();
+        await using ReviewsDbContext retained = scenario.OpenContext();
         Assert.Empty(await retained.Set<ConcernContentRevision>().ToArrayAsync(scenario.Token));
     }
 
     /// <summary>
     /// A forced revision commit failure must report uncertainty and roll back the new artifact and pointer together.
     /// </summary>
+    /// <remarks>
+    /// <para>Given Raised A, a deferred constraint rejects commit after the Flags UPDATE. The revision call must
+    /// fail with <c>FindingStorageFailure.OutcomeUnknown</c> and SQLite extended code <c>787</c>.</para>
+    /// <para>Fresh reads must still identify Raised A and its sole artifact. This exercises the commit-failure
+    /// branch, separately from <see cref="ReviseAsync_WriteFails_RetainsOnlyPreviousRevisionA"/>, which rejects the
+    /// update itself.</para>
+    /// </remarks>
     [Fact]
     [EpicRequirement("BR-REVIEW-EVIDENCE")]
     [EpicRequirement("BR-REVIEW-RECOVERY")]
     public async Task ReviseAsync_CommitFails_RetainsPreviousArtifactAndPointer()
     {
-        await using var scenario = await ReviewsScenario.CreateAsync();
+        await using ReviewsScenario scenario = await ReviewsScenario.CreateAsync();
         await RetryEvidence.RaiseAsync(scenario);
-        await using (var db = scenario.OpenContext())
+        await using (ReviewsDbContext db = scenario.OpenContext())
+        {
             await db.Database.ExecuteSqlRawAsync("""
                 CREATE TABLE revision_commit_probe (finding_id TEXT REFERENCES Findings(FindingId) DEFERRABLE INITIALLY DEFERRED);
                 CREATE TRIGGER fail_revision_commit AFTER UPDATE ON Flags
                 BEGIN INSERT INTO revision_commit_probe VALUES ('absent'); END;
                 """, scenario.Token);
+        }
 
         FindingStorageException error = await Assert.ThrowsAsync<FindingStorageException>(() => RetryEvidence.ReviseAsync(scenario));
 
@@ -390,7 +509,7 @@ public sealed class FlagRevisionAcceptanceTests
         Assert.Equal(787, Assert.IsType<SqliteException>(error.InnerException).SqliteExtendedErrorCode);
         await scenario.RestartAsync();
         await DecisionAssertions.RaisedAsync(scenario, RetryEvidence.FlagId, RetryEvidence.RevisionA);
-        await using var retained = scenario.OpenContext();
+        await using ReviewsDbContext retained = scenario.OpenContext();
         Assert.Equal(RetryEvidence.RevisionA, Assert.Single(await retained.Set<ConcernContentRevision>().ToArrayAsync(scenario.Token)).Reference.RevisionId.Value);
     }
 }

@@ -28,11 +28,12 @@ public sealed record PullRequestPayload(PullRequestRepositoryPayload TargetRepos
     /// <summary>
     /// Projects the public observation without exposing aggregate members.
     /// </summary>
-    internal static PullRequestPayload FromDomain(PullRequest value) => new(
+    public static PullRequestPayload FromDomain(PullRequest value) => new(
         PullRequestRepositoryPayload.FromDomain(value.TargetRepository), value.Number, value.ExternalReference,
         value.SourceRepository is { } source ? PullRequestRepositoryPayload.FromDomain(source) : null,
         value.SourceRefName, value.TargetRefName, value.Title, value.Status, value.IsDraft, value.CreatedBy,
-        value.CreatedAtUtc, value.ClosedAtUtc, value.WebUrl, value.ObservedAtUtc) { Reference = value.Reference };
+        value.CreatedAtUtc, value.ClosedAtUtc, value.WebUrl, value.ObservedAtUtc)
+    { Reference = value.Reference };
 }
 
 /// <summary>

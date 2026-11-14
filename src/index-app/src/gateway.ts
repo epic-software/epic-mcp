@@ -18,11 +18,35 @@ const names = {
   summaryStatus: "index_document_summary_status",
 }
 
+// A host answers a request it will not run with a JSON-RPC error, which carries a numeric code.
+// Timeouts and aborts carry a named code and keep their own errors.
+function refusedByHost(failure: unknown): failure is Error & { code: number } {
+  return failure instanceof Error && typeof (failure as { code?: unknown }).code === "number"
+}
+
+function refusalMessage(failure: Error, reachedEpic: boolean) {
+  const detail = failure.message.replace(/^MCP error -?\d+: /, "")
+  const lead = reachedEpic
+    ? "The client did not complete this Index request."
+    : "This client displayed Epic Index but did not run its first request, so Index data cannot load here. " +
+      "If the client cannot run app tools, open Epic from a client that fully supports MCP Apps, " +
+      "or run ./epic.ps1 index from a source checkout."
+  return detail ? `${lead} Client message: ${detail}` : lead
+}
+
 export function createIndexGateway(app: Pick<App, "callServerTool" | "getHostCapabilities" | "sendMessage" | "openLink">) {
   const canMessage = Boolean(app.getHostCapabilities()?.message?.text)
+  let reachedEpic = false
 
   async function call<T>(operation: keyof typeof names, args: Record<string, unknown> = {}, signal?: AbortSignal): Promise<T> {
-    const result = await app.callServerTool({ name: names[operation], arguments: args }, { signal, timeout: 60_000 })
+    let result: Awaited<ReturnType<typeof app.callServerTool>>
+    try {
+      result = await app.callServerTool({ name: names[operation], arguments: args }, { signal, timeout: 60_000 })
+    } catch (failure) {
+      if (signal?.aborted || !refusedByHost(failure)) throw failure
+      throw new Error(refusalMessage(failure, reachedEpic), { cause: failure })
+    }
+    reachedEpic = true
     if (result.isError) {
       const message = result.content.find((block) => block.type === "text")
       throw new Error(message?.text ?? "Epic could not complete the Index operation.")

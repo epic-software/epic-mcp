@@ -56,6 +56,8 @@ For another local stdio client, use:
 
 Set `EPIC_DATABASE` to the prepared path before using that manual command. Restart your client. Source clients registered by setup use a stable named launcher. Run `./epic.ps1 update -Name epic` after stopping clients to publish, verify and select another source build.
 
+Workspace and Index views need a client that advertises the MCP Apps extension at initialize. For any other client, `workspace_open`, `create_workspace` and `index_open` say that the view cannot be displayed and where it is available; the data tools keep working. See [app display checks](tests/Epic.Architecture.Tests/AppDisplayTests.cs).
+
 ## Workspace links
 
 - [Workspace context link checks](tests/Epic.ContractTests/WorkspaceContextTests.cs) cover project defaults and thread overrides.
@@ -139,6 +141,8 @@ To use Workspace or Index in a browser, publish the host and prepare the databas
 ```
 
 Open the local URL printed by the launcher. The Workspace launcher enables Reviews and WorkspaceCatalog by default; `MCP_MODULES` can also select DomainDrivenDesign. The Index launcher enables Index.
+
+The launcher serves its host page on one loopback port and the app view on a second one, so the app runs on its own origin and cannot reach the host page. Browsers that refuse frames without an origin, such as the browser pane of the Claude desktop app, can therefore show it. Set `EPIC_BROWSER_PORT` to pin the host page's port; the view port stays dynamic.
 
 The browser launchers currently forward `EPIC_ADO_PAT` but omit `EPIC_GITHUB_TOKEN`. Use an MCP client configured with the GitHub token for GitHub reviews.
 

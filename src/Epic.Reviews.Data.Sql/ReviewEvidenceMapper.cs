@@ -7,7 +7,7 @@ using Epic.Reviews.Domain;
 using Epic.Reviews.Domain.Base;
 using Contracts = Epic.Reviews.Contracts;
 
-namespace Epic.Reviews;
+namespace Epic.Reviews.Data.Sql;
 
 /// <summary>
 /// Maps validated evidence once for both Findings and Flags.
@@ -27,8 +27,8 @@ internal static class ReviewEvidenceMapper
     /// </remarks>
     internal static Contracts.EvidenceRevision Map(ConcernContentRevision revision)
     {
-        var content = revision.Content;
-        var imported = ReadPresentation(revision.BlockMetadata, revision.GetReportBytes, content.ClaimAssessment?.Text);
+        ConcernContent content = revision.Content;
+        ImportedPresentation? imported = ReadPresentation(revision.BlockMetadata, revision.GetReportBytes, content.ClaimAssessment?.Text);
         var evidence = new Contracts.ReviewEvidence(
             content.Reporter is { } reporter ? new(reporter.DisplayName, reporter.Initials, reporter.ExternalSubject) : null,
             content.ClaimAssessment?.Text,
@@ -50,9 +50,17 @@ internal static class ReviewEvidenceMapper
 
     private static int? StartLine(string? source)
     {
-        if (source is null) return null;
-        var match = Regex.Match(source, @"^(?<start>[1-9][0-9]*)(?:-(?<end>[1-9][0-9]*))?$", RegexOptions.CultureInvariant);
-        if (!match.Success || !int.TryParse(match.Groups["start"].Value, NumberStyles.None, CultureInfo.InvariantCulture, out var start)) return null;
+        if (source is null)
+        {
+            return null;
+        }
+
+        Match match = Regex.Match(source, @"^(?<start>[1-9][0-9]*)(?:-(?<end>[1-9][0-9]*))?$", RegexOptions.CultureInvariant);
+        if (!match.Success || !int.TryParse(match.Groups["start"].Value, NumberStyles.None, CultureInfo.InvariantCulture, out var start))
+        {
+            return null;
+        }
+
         return !match.Groups["end"].Success || (int.TryParse(match.Groups["end"].Value, NumberStyles.None, CultureInfo.InvariantCulture, out var end) && end >= start)
             ? start : null;
     }
@@ -84,16 +92,20 @@ internal static class ReviewEvidenceMapper
     private static ImportedPresentation? ReadPresentation(string? metadata, Func<byte[]> report, string? assessment)
     {
         if (metadata is null)
+        {
             return null;
+        }
 
         try
         {
             using var document = JsonDocument.Parse(metadata);
-            var root = document.RootElement;
-            var presentation = ReadProperty(root, "evidencePresentation")?.Deserialize<ImportedPresentation>(JsonSerializerOptions.Web);
-            var source = ReadProperty(root, "finding") ?? ReadProperty(root, "flag");
+            JsonElement root = document.RootElement;
+            ImportedPresentation? presentation = ReadProperty(root, "evidencePresentation")?.Deserialize<ImportedPresentation>(JsonSerializerOptions.Web);
+            JsonElement? source = ReadProperty(root, "finding") ?? ReadProperty(root, "flag");
             if (source is null)
+            {
                 return presentation;
+            }
 
             return (presentation ?? new(null, null)) with
             {
@@ -108,7 +120,7 @@ internal static class ReviewEvidenceMapper
     }
 
     private static JsonElement? ReadProperty(JsonElement value, string name) =>
-        value.ValueKind == JsonValueKind.Object && value.TryGetProperty(name, out var property)
+        value.ValueKind == JsonValueKind.Object && value.TryGetProperty(name, out JsonElement property)
             && property.ValueKind != JsonValueKind.Null ? property : null;
 
     private static string? ReadString(JsonElement value, string name) =>
@@ -117,7 +129,9 @@ internal static class ReviewEvidenceMapper
     private static string? ReadRationale(JsonElement source, string? assessment)
     {
         if (assessment is null || ReadProperty(source, "claimAssessment") is not { } claim)
+        {
             return null;
+        }
 
         var kind = ReadString(claim, "claimKind");
         var relationship = ReadString(claim, "changeRelationship");
@@ -131,11 +145,19 @@ internal static class ReviewEvidenceMapper
     private static string? ReadLikelihood(JsonElement source, Func<byte[]> report)
     {
         if (ReadProperty(source, "likelihood") is not { } likelihood)
+        {
             return null;
+        }
+
         if (likelihood.ValueKind == JsonValueKind.String)
+        {
             return likelihood.GetString();
+        }
+
         if (ReadString(likelihood, "key") is not { Length: > 0 } key)
+        {
             return null;
+        }
 
         var start = $"<!-- epic-text:{key} -->";
         var end = $"<!-- /epic-text:{key} -->";
@@ -143,18 +165,25 @@ internal static class ReviewEvidenceMapper
         while (reader.ReadLine() is { } line)
         {
             if (line.Trim() != start)
+            {
                 continue;
+            }
 
             var text = new StringBuilder();
             while (reader.ReadLine() is { } body)
             {
                 var marker = body.Trim();
                 if (marker == end)
+                {
                     return text.ToString().Trim();
+                }
                 // A damaged block must not consume another piece of evidence.
                 if (marker.StartsWith("<!-- epic-text:", StringComparison.Ordinal)
                     || marker.StartsWith("<!-- /epic-text:", StringComparison.Ordinal))
+                {
                     return null;
+                }
+
                 text.Append(body).Append('\n');
             }
         }

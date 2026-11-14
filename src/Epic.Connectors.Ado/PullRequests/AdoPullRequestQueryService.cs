@@ -22,6 +22,21 @@ public sealed class AdoPullRequestQueryService : IPullRequestQueryService
     }
 
     /// <summary>
+    /// Selects an owned SDK connection after origin, settings and credential admission.
+    /// </summary>
+    /// <param name="readConfiguredOrganization">Reads the trusted organization for the current operation.</param>
+    /// <param name="readToken">Reads credentials only after request and organization validation.</param>
+    /// <param name="createConnection">Creates the connection owned and disposed by each admitted operation.</param>
+    public AdoPullRequestQueryService(
+        Func<CancellationToken, ValueTask<Uri?>> readConfiguredOrganization, Func<string?> readToken,
+        Func<Uri, string, IAdoConnection> createConnection)
+        : this(new AdoPullRequestAccess(readConfiguredOrganization, readToken,
+            (organization, token) => createConnection(organization.Value, token)), static connection => new AdoPullRequestPolicyReader(connection))
+    {
+        ArgumentNullException.ThrowIfNull(createConnection);
+    }
+
+    /// <summary>
     /// Uses the production preflight and connection lifetime when transport is substituted.
     /// </summary>
     internal AdoPullRequestQueryService(

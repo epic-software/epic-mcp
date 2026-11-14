@@ -5,7 +5,7 @@ namespace Epic.Mcp.Host;
 /// <summary>
 /// Rejects incomplete selections and descriptor collisions before service registration.
 /// </summary>
-internal static class ModuleComposition
+public static class ModuleComposition
 {
     /// <summary>
     /// Constructs selected modules in the release's declared dependency order.
@@ -13,7 +13,7 @@ internal static class ModuleComposition
     /// <param name="selection">Validated selection syntax, including mandatory Workspace.</param>
     /// <param name="registrations">Built-in registrations or test-owned factories.</param>
     /// <returns>Only selected module instances, ready for registration.</returns>
-    internal static IReadOnlyList<IMcpModule> Create(IReadOnlyList<string> selection, IReadOnlyList<ModuleRegistration> registrations)
+    public static IReadOnlyList<IMcpModule> Create(IReadOnlyList<string> selection, IReadOnlyList<ModuleRegistration> registrations)
     {
         var known = new HashSet<string>(StringComparer.Ordinal);
         foreach (ModuleRegistration registration in registrations)
@@ -80,7 +80,7 @@ internal static class ModuleComposition
     /// Protects SDK registration and action routing from ambiguous descriptors.
     /// </summary>
     /// <param name="modules">Selected metadata providers; no lifecycle method is called.</param>
-    internal static void ValidateFeatures(IEnumerable<IMcpModule> modules)
+    public static void ValidateFeatures(IEnumerable<IMcpModule> modules)
     {
         var features = new HashSet<(string, string)>();
         var actions = new HashSet<string>(StringComparer.Ordinal);

@@ -34,6 +34,13 @@ internal static class RetryEvidence
         ],
         new(Plan));
 
+    /// <summary>
+    /// Arranges revision A of the fictional retry concern with fixed ownership, raising time and report bytes.
+    /// </summary>
+    /// <param name="scenario">The isolated scenario whose clock and real registration port are used.</param>
+    /// <param name="evidence">Optional initial package; null selects Original author, while Complete supplies the enriched package at creation.</param>
+    /// <returns>The real creation receipt for the fixture Flag.</returns>
+    /// <remarks>The decision clock is restored even if registration fails. This helper stores supplied evidence; it does not execute a retry job.</remarks>
     internal static async Task<RegisteredFlag> RaiseAsync(ReviewsScenario scenario, EvidencePayload? evidence = null)
     {
         scenario.Clock.Now = ReviewsScenario.RaisedAt;
@@ -47,6 +54,11 @@ internal static class RetryEvidence
         finally { scenario.Clock.Now = ReviewsScenario.DecidedAt; }
     }
 
+    /// <summary>
+    /// Keeps B distinguishable from A so a wrong accepted pointer, author, title or report remains observable.
+    /// </summary>
+    /// <param name="evidence">Optional replacement package; null selects the complete causal chain and plan.</param>
+    /// <returns>A caller-owned B request with the fixture's edited title, description, severity and report.</returns>
     internal static ReviseFlag Revision(EvidencePayload? evidence = null) =>
         new(FlagId, ReviewsScenario.Workspace, RevisionB, "Retry drops its payload after requeue",
             "The replacement job omits invoice-42.", evidence ?? Complete, Domain.SeverityLevel.High, ReportB);
@@ -55,6 +67,11 @@ internal static class RetryEvidence
         scenario.ExecuteAsync<IFlagRegistrationStorageService, RegisteredFlag>((storage, token) =>
             storage.ReviseAsync(request ?? Revision(), token).AsTask());
 
+    /// <summary>
+    /// Requires Raised B to survive provider recreation before acceptance cases begin their decision act.
+    /// </summary>
+    /// <param name="scenario">The scenario in which A is raised and then replaced by B.</param>
+    /// <remarks>Its setup assertion rejects an incomplete arrangement instead of allowing an acceptance test to run against A or a terminal Flag.</remarks>
     internal static async Task ArrangeRevisedAsync(ReviewsScenario scenario)
     {
         await RaiseAsync(scenario);
@@ -63,6 +80,11 @@ internal static class RetryEvidence
         await DecisionAssertions.RaisedAsync(scenario, FlagId, RevisionB);
     }
 
+    /// <summary>
+    /// Checks the retained A/B inventory, supplied titles and exact report bytes without relying on the current pointer alone.
+    /// </summary>
+    /// <param name="scenario">The file whose immutable artifacts are read through a new owner context.</param>
+    /// <remarks>Projected reporter, chain and reproduction assertions belong to AssertComplete; this helper checks the artifact inventory and reports.</remarks>
     internal static async Task AssertRetainedRevisionsAsync(ReviewsScenario scenario)
     {
         await using var db = scenario.OpenContext();
@@ -75,6 +97,11 @@ internal static class RetryEvidence
         Assert.Equal(ReportB, Encoding.UTF8.GetString(revisions[1].GetReportBytes()));
     }
 
+    /// <summary>
+    /// Checks the authored retry explanation and plan without inferring an execution result.
+    /// </summary>
+    /// <param name="evidence">The retained projection expected to contain the fixture reporter, E1/E2/E3 chain, source pins and plan.</param>
+    /// <remarks>Order, excerpt identity/source fields and absent run/verification inventories are part of this assertion. It does not execute the fictional source snippets.</remarks>
     internal static void AssertComplete(ReviewEvidence evidence)
     {
         Assert.Equal("Evidence author", evidence.Reporter!.DisplayName);

@@ -231,7 +231,7 @@ public sealed class McpWireTests
         Assert.Equal(2, detail.StructuredContent!.Value.GetProperty("details").GetProperty("commentCount").GetInt32());
         await using ReviewsDbContext retained = await fixture.Services.GetRequiredService<IDbContextFactory<ReviewsDbContext>>().CreateDbContextAsync();
         Assert.Single(await retained.Set<Epic.Reviews.Domain.PullRequests.PullRequest>().ToListAsync());
-        Assert.Single(await retained.Set<WorkspacePullRequestReviewRow>().ToListAsync());
+        Assert.Equal(1, await retained.Database.SqlQueryRaw<int>("SELECT count(*) AS Value FROM WorkspacePullRequestReviews").SingleAsync());
     }
 
     private sealed class ReviewProvider : IPullRequestQueryService, IGitOriginQueryService

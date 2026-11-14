@@ -16,7 +16,7 @@ partial class EpicDbContextModelSnapshot : ModelSnapshot
     // If you encounter a merge conflict in the line below, it means you need to
     // discard one of the migration branches and recreate its migrations on top of
     // the other branch. See https://aka.ms/efcore-docs-migrations-conflicts for more info.
-    public override string LastMigrationId => "20261112203707_AddWorkspaceContextBindings";
+    public override string LastMigrationId => "20261114094854_AddFindingCommentPublications";
 
     protected override void BuildModel(ModelBuilder modelBuilder)
     {
@@ -620,6 +620,39 @@ partial class EpicDbContextModelSnapshot : ModelSnapshot
                 b.ToTable("SettingsDocuments", t =>
                     {
                         t.HasCheckConstraint("CK_SettingsDocuments_Json", "json_valid(Json)");
+                    });
+            });
+
+        modelBuilder.Entity("Epic.Reviews.Data.Sql.FindingCommentPublication", b =>
+            {
+                b.Property<string>("OperationKey")
+                    .HasColumnType("TEXT");
+
+                b.Property<string>("FindingId")
+                    .IsRequired()
+                    .HasColumnType("TEXT");
+
+                b.Property<string>("ReceiptJson")
+                    .IsRequired()
+                    .HasColumnType("TEXT");
+
+                b.Property<byte[]>("RequestFingerprint")
+                    .IsRequired()
+                    .HasColumnType("BLOB");
+
+                b.Property<string>("Status")
+                    .IsRequired()
+                    .HasColumnType("TEXT");
+
+                b.HasKey("OperationKey");
+
+                b.HasIndex("FindingId", "Status");
+
+                b.ToTable("FindingCommentPublications", t =>
+                    {
+                        t.HasCheckConstraint("CK_FindingCommentPublications_Fingerprint", "length(RequestFingerprint) = 32");
+
+                        t.HasCheckConstraint("CK_FindingCommentPublications_Status", "Status IN ('Uncertain', 'Rejected', 'Posted')");
                     });
             });
 
@@ -1421,6 +1454,15 @@ partial class EpicDbContextModelSnapshot : ModelSnapshot
                 b.HasOne("Epic.Index.Data.Sql.IndexDocumentRow", null)
                     .WithMany()
                     .HasForeignKey("WorkspaceId", "IndexKey", "DocumentId")
+                    .OnDelete(DeleteBehavior.Restrict)
+                    .IsRequired();
+            });
+
+        modelBuilder.Entity("Epic.Reviews.Data.Sql.FindingCommentPublication", b =>
+            {
+                b.HasOne("Epic.Reviews.Domain.Finding", null)
+                    .WithMany()
+                    .HasForeignKey("FindingId")
                     .OnDelete(DeleteBehavior.Restrict)
                     .IsRequired();
             });

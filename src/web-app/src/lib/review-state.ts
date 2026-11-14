@@ -1,4 +1,4 @@
-import type { FindingDetail, FlagDecisionReceipt, FlagDetail, ReviewSnapshot } from "./review-contracts.ts"
+import type { FindingCommentReceipt, FindingDetail, FlagDecisionReceipt, FlagDetail, ReviewSnapshot } from "./review-contracts.ts"
 
 export type ReadStatus = "idle" | "loading" | "ready" | "failed"
 export type OverviewFailure = "initial" | "refresh" | "after-decision" | null
@@ -10,6 +10,7 @@ interface ReviewState {
   findingDetails: Record<string, FindingDetail>
   flagDetails: Record<string, FlagDetail>
   decisions: Record<string, FlagDecisionReceipt>
+  comments: Record<string, FindingCommentReceipt>
   overview: { status: ReadStatus; failure: OverviewFailure }
   selectedFinding: { id: string | null; status: ReadStatus }
 }
@@ -24,7 +25,7 @@ function freeze<T>(value: T): T {
 
 const initial = (): ReviewState => ({
   snapshot: { findings: { items: [], nextCursor: null }, flags: { items: [], nextCursor: null } },
-  findingDetails: {}, flagDetails: {}, decisions: {},
+  findingDetails: {}, flagDetails: {}, decisions: {}, comments: {},
   overview: { status: "idle", failure: null }, selectedFinding: { id: null, status: "idle" },
 })
 
@@ -39,7 +40,10 @@ export function createReviewState() {
     const receipt = state.decisions[flag.id]
     return receipt ? { ...flag, status: receipt.verdict, decision: receipt } : flag
   }
+  const findingSummary = (finding: FindingDetail["summary"]) => Object.values(state.comments).some(comment => comment.findingId === finding.id && comment.status === "Posted")
+    ? { ...finding, hasPostedComment: true } : finding
   const page = (snapshot: ReviewSnapshot): ReviewSnapshot => ({ ...snapshot,
+    findings: { ...snapshot.findings, items: snapshot.findings.items.map(findingSummary) },
     flags: { ...snapshot.flags, items: snapshot.flags.items.map(flagSummary) } })
   return {
     getSnapshot: () => state as Immutable<ReviewState>,
@@ -66,7 +70,20 @@ export function createReviewState() {
     },
     finding(detail: FindingDetail) {
       const owned = structuredClone(detail)
-      update({ findingDetails: { ...state.findingDetails, [owned.summary.id]: owned } })
+      const known = Object.values(state.comments).filter(comment => comment.findingId === owned.summary.id)
+      const comments = [...new Map([...(owned.comments ?? []), ...known].map(comment => [comment.operationKey, comment])).values()]
+      update({ findingDetails: { ...state.findingDetails, [owned.summary.id]: { ...owned, summary: findingSummary(owned.summary), ...(comments.length ? { comments } : {}) } } })
+    },
+    commented(receipt: FindingCommentReceipt) {
+      const owned = structuredClone(receipt)
+      const comments = { ...state.comments, [owned.operationKey]: owned }
+      const detail = state.findingDetails[owned.findingId]
+      const summary = (finding: FindingDetail["summary"]) => finding.id === owned.findingId && owned.status === "Posted" ? { ...finding, hasPostedComment: true } : finding
+      update({ comments,
+        snapshot: { ...state.snapshot, findings: { ...state.snapshot.findings, items: state.snapshot.findings.items.map(summary) } },
+        findingDetails: detail ? { ...state.findingDetails, [owned.findingId]: { ...detail, summary: summary(detail.summary),
+          comments: [...(detail.comments ?? []).filter(comment => comment.operationKey !== owned.operationKey), owned] } } : state.findingDetails,
+      })
     },
     flag(detail: FlagDetail) {
       const owned = structuredClone(detail)

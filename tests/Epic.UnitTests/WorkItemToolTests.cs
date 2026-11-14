@@ -2,7 +2,9 @@ using Epic.Connectors.Ado.Work;
 using Epic.Mcp;
 using Epic.Modules.Workspace;
 using Epic.Reviews.Contracts.WorkItems;
+using Epic.Testing;
 using Epic.Workspace;
+using Microsoft.Extensions.DependencyInjection;
 using ModelContextProtocol.Protocol;
 using Xunit;
 
@@ -114,8 +116,17 @@ public sealed class WorkItemToolTests
         Assert.Contains("EPIC_ADO_PAT", Assert.IsType<TextContentBlock>(Assert.Single(result.Content)).Text);
     }
 
-    private static WorkItemTools CreateTools(IWorkItemReportService source, Authorization authorization) =>
-        new(new WorkItemReports(source), authorization);
+    private static WorkItemCall CreateTools(IWorkItemReportService source, Authorization authorization) => new(source, authorization);
+
+    private sealed record WorkItemCall(IWorkItemReportService Source, ICapabilityAuthorization Authorization)
+    {
+        internal Task<CallToolResult> Read(int workItemId, CancellationToken token) =>
+            RegisteredTools.InvokeAsync(new WorkspaceModule(), services =>
+            {
+                services.AddSingleton(new WorkItemReports(Source));
+                services.AddSingleton(Authorization);
+            }, "open_work_item", new { workItemId }, token);
+    }
     private sealed class Source : IWorkItemReportService
     {
         internal const string Template = "# Source report: <title>\r\n\r\n## Source evidence";

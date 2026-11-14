@@ -157,9 +157,10 @@ public sealed class GitHubPullRequestQueryService : IPullRequestQueryService
     private static int ValidateIdentity(GitHubRepositoryAddress address, PullRequestLocatorDto identity)
     {
         if (identity?.Repository?.Provider != "github"
-            || !identity.Reference.StartsWith(NumberReferencePrefix, StringComparison.Ordinal)
+            || identity.Reference is not { } reference
+            || !reference.StartsWith(NumberReferencePrefix, StringComparison.Ordinal)
             || !int.TryParse(
-                identity.Reference.AsSpan(NumberReferencePrefix.Length),
+                reference.AsSpan(NumberReferencePrefix.Length),
                 NumberStyles.None,
                 CultureInfo.InvariantCulture,
                 out int number)

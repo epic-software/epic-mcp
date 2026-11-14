@@ -8,6 +8,21 @@ namespace Epic.Reviews.Data.Sql;
 /// </summary>
 public static class ReviewsDataModel
 {
+    private static readonly ReviewMaterialization s_materialization = new();
+
+    /// <summary>
+    /// Shares evidence validation with the deployment model without exposing materialization helpers.
+    /// </summary>
+    /// <param name="options">Options for an owner or deployment context containing Reviews mappings.</param>
+    /// <remarks>Reuses one stateless interceptor so operation contexts share EF service-provider caching. Does not open a database.</remarks>
+    public static void ConfigureRuntime(DbContextOptionsBuilder options) => options.AddInterceptors(s_materialization);
+
+    /// <summary>
+    /// Preserves review offsets and immutable evidence columns before a deployment context saves.
+    /// </summary>
+    /// <param name="context">The caller-owned context. Access must be serialized until saving completes.</param>
+    public static void PrepareChanges(DbContext context) => ReviewsChangeTracking.PrepareChanges(context);
+
     /// <summary>
     /// Applies only this owner tables and relationships.
     /// </summary>
@@ -24,6 +39,7 @@ public static class ReviewsDataModel
         model.ApplyConfiguration(new FlagConfiguration());
         model.ApplyConfiguration(new FlagDecisionConfiguration());
         model.ApplyConfiguration(new FindingDisplayNumberConfiguration());
+        model.ApplyConfiguration(new FindingCommentPublicationConfiguration());
         model.ApplyConfiguration(new FlagDisplayNumberConfiguration());
     }
 }

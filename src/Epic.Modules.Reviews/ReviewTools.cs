@@ -1,10 +1,10 @@
-using Epic.Reviews;
-using Epic.Reviews.Contracts;
-using ModelContextProtocol;
 using System.ComponentModel;
 using System.Text.Json;
 using Epic.Mcp;
+using Epic.Reviews;
+using Epic.Reviews.Contracts;
 using Microsoft.Extensions.DependencyInjection;
+using ModelContextProtocol;
 using ModelContextProtocol.Extensions.Apps;
 using ModelContextProtocol.Protocol;
 using ModelContextProtocol.Server;
@@ -14,24 +14,38 @@ namespace Epic.Modules.Reviews;
 /// <summary>
 /// Contributes the Reviews-owned tools to the selected Workspace app.
 /// </summary>
-internal sealed class ReviewTools(IReviewQueryService catalog, IFlagDecisionService review,
+internal sealed class ReviewTools(IReviewQueryService catalog, IFlagDecisionService review, IFindingCommentService comments,
     ICapabilityAuthorization authorization)
 {
     private const string ListName = "workspace_findings_list";
     private const string DecideName = "workspace_flag_decide";
     private const string FindingDetailName = "reviews_finding_detail";
     private const string FlagDetailName = "reviews_flag_detail";
+    private const string PostCommentName = "reviews_finding_comment_post";
 
     /// <summary>
     /// Declares the primitives only when Reviews can attach to Workspace.
     /// </summary>
-    internal static IReadOnlyList<McpFeature> Features { get; } = [new("tool", ListName), new("tool", DecideName), new("tool", FindingDetailName), new("tool", FlagDetailName)];
+    internal static IReadOnlyList<McpFeature> Features { get; } = [new("tool", ListName), new("tool", DecideName), new("tool", FindingDetailName), new("tool", FlagDetailName), new("tool", PostCommentName)];
 
     /// <summary>
     /// Binds the tools to the app resource that Workspace contributes.
     /// </summary>
     internal static void Register(IMcpServerBuilder server, string resourceUri) =>
-        server.WithTools([Create(nameof(ListFindings), resourceUri), Create(nameof(DecideFlag), resourceUri), Create(nameof(FindFinding), resourceUri), Create(nameof(FindFlag), resourceUri)]);
+        server.WithTools([Create(nameof(ListFindings), resourceUri), Create(nameof(DecideFlag), resourceUri), Create(nameof(FindFinding), resourceUri), Create(nameof(FindFlag), resourceUri), Create(nameof(PostComment), resourceUri)]);
+
+    /// <summary>
+    /// Requires write permission before resolving a Finding or dispatching an external comment.
+    /// </summary>
+    [McpServerTool(Name = PostCommentName, ReadOnly = false, Destructive = false, Idempotent = true)]
+    [Description("Posts the exact Finding comment to its retained Azure DevOps or GitHub pull request. Reuse the operation key and payload after response loss. Leave placement null for a general PR comment.")]
+    public async Task<CallToolResult> PostComment(Guid workspaceId, string findingId, string revisionId, Guid operationKey,
+        string body, CancellationToken cancellationToken, Epic.Reviews.Contracts.Comments.CommentAnchorDto? placement = null)
+    {
+        authorization.Demand("workspace.write");
+        authorization.Demand("reviews.register");
+        return await Execute(() => comments.PostAsync(new(workspaceId, findingId, revisionId, operationKey, body, placement), cancellationToken));
+    }
 
     /// <summary>
     /// Reads the review inventory under both modules' permissions.

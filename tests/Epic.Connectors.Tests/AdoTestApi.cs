@@ -9,8 +9,12 @@ using Microsoft.VisualStudio.Services.WebApi;
 using Newtonsoft.Json.Linq;
 using Xunit;
 
-namespace Epic.UnitTests;
+namespace Epic.Connectors.Tests;
 
+/// <summary>
+/// Wires the Azure DevOps services to in-memory SDK clients and counts settings reads, token reads and
+/// connections.
+/// </summary>
 internal sealed class AdoTestApi : IDisposable
 {
     internal const string Origin = "https://dev.azure.com/example/Project/_git/Repository";
@@ -30,38 +34,43 @@ internal sealed class AdoTestApi : IDisposable
     internal static PullRequestLocatorDto Identity =>
         new(new("ado", "https://dev.azure.com/example", RepositoryId.ToString("D")), "number:42");
 
-    internal AdoPullRequestCommentService CreateComments() => new(CreateAccess());
+    internal AdoPullRequestCommentService CreateComments() => new(ReadOrganization, ReadToken, CreateConnection);
 
-    internal AdoPullRequestQueryService CreateQueries() => new(CreateAccess(), connection => Policies);
+    internal AdoPullRequestQueryService CreateQueries() => new(ReadOrganization, ReadToken, CreateConnection);
 
     public void Dispose()
     {
         Git.Dispose();
+        Policies.Dispose();
     }
 
-    private AdoPullRequestAccess CreateAccess() => new(
-        cancellationToken =>
-        {
-            Assert.Equal(Signal, cancellationToken);
-            SettingsReads++;
-            return ValueTask.FromResult(ConfiguredOrganization);
-        },
-        () =>
-        {
-            TokenReads++;
-            return Token;
-        },
-        (organization, token) =>
-        {
-            Assert.Equal(new Uri("https://dev.azure.com/example"), organization.Value);
-            Assert.Equal(Token, token);
-            var connection = new Connection(this);
-            Connections.Add(connection);
-            Git.Signal = Signal;
-            Policies.Signal = Signal;
-            return connection;
-        });
+    private ValueTask<Uri?> ReadOrganization(CancellationToken cancellationToken)
+    {
+        Assert.Equal(Signal, cancellationToken);
+        SettingsReads++;
+        return ValueTask.FromResult(ConfiguredOrganization);
+    }
 
+    private string? ReadToken()
+    {
+        TokenReads++;
+        return Token;
+    }
+
+    private IAdoConnection CreateConnection(Uri organization, string token)
+    {
+        Assert.Equal(new Uri("https://dev.azure.com/example"), organization);
+        Assert.Equal(Token, token);
+        var connection = new Connection(this);
+        Connections.Add(connection);
+        Git.Signal = Signal;
+        Policies.Signal = Signal;
+        return connection;
+    }
+
+    /// <summary>
+    /// Records which SDK clients a service asked for and whether it disposed the connection.
+    /// </summary>
     internal sealed class Connection(AdoTestApi api) : IAdoConnection
     {
         internal List<Type> Clients { get; } = [];
@@ -79,6 +88,7 @@ internal sealed class AdoTestApi : IDisposable
             }
 
             VssHttpClientBase client = typeof(T) == typeof(GitHttpClient) ? api.Git
+                : typeof(T) == typeof(PolicyHttpClient) ? api.Policies.Client
                 : throw new InvalidOperationException("Unexpected SDK client.");
             return Task.FromResult((T)client);
         }
@@ -87,6 +97,9 @@ internal sealed class AdoTestApi : IDisposable
     }
 }
 
+/// <summary>
+/// Answers Git client calls from mutable state and records every write a service dispatches.
+/// </summary>
 internal sealed class AdoTestGit()
     : GitHttpClient(new Uri("https://dev.azure.com/example"), new VssBasicCredential(string.Empty, "test-token"))
 {
@@ -307,24 +320,88 @@ internal sealed class AdoTestGit()
     };
 }
 
-internal sealed class AdoTestPolicy : IPullRequestPolicyReader
+/// <summary>
+/// Returns one approved blocking policy, or the configured failure.
+/// </summary>
+internal sealed class AdoTestPolicy : IDisposable
 {
+    internal AdoTestPolicy() => Client = new ClientCore(this);
+    internal PolicyHttpClient Client { get; }
     internal CancellationToken Signal { get; set; }
     internal Exception? Failure { get; set; }
     internal int Reads { get; private set; }
-
-    public Task<PullRequestPolicies> ReadAsync(Guid projectId, int pullRequestNumber, CancellationToken cancellationToken)
-    {
-        Assert.Equal(Signal, cancellationToken);
-        Assert.Equal(AdoTestApi.ProjectId, projectId);
-        Assert.Equal(42, pullRequestNumber);
-        Reads++;
-        cancellationToken.ThrowIfCancellationRequested();
-        if (Failure is not null)
+    internal List<PolicyEvaluationRecord> Evaluations { get; set; } =
+    [
+        new()
         {
-            throw Failure;
+            Configuration = new()
+            {
+                Type = new() { Id = new("fa4e907d-c16b-4a4c-9dfa-4906e5d171dd"), DisplayName = "Minimum reviewers" },
+                IsBlocking = true,
+                Settings = new JObject { ["minimumApproverCount"] = 2 }
+            },
+            Status = PolicyEvaluationStatus.Approved
         }
+    ];
 
-        return Task.FromResult(new PullRequestPolicies([new("Minimum reviewers", "Approved", true)], 2));
+    public void Dispose() => Client.Dispose();
+
+    private sealed class ClientCore(AdoTestPolicy owner)
+        : PolicyHttpClient(new Uri("https://dev.azure.com/example/"), new Response(owner), disposeHandler: true)
+    {
+        protected override Task<HttpRequestMessage> CreateRequestMessageAsync(HttpMethod method,
+            IEnumerable<KeyValuePair<string, string>>? additionalHeaders, Guid locationId, object? routeValues,
+            ApiResourceVersion version, HttpContent? content, IEnumerable<KeyValuePair<string, string>>? queryParameters,
+            object? userState, CancellationToken cancellationToken, string? mediaType)
+        {
+            Assert.Equal(HttpMethod.Get, method);
+            Assert.NotEqual(Guid.Empty, locationId);
+            Assert.NotNull(routeValues);
+            Assert.Equal(owner.Signal, cancellationToken);
+            cancellationToken.ThrowIfCancellationRequested();
+            owner.Reads++;
+            if (owner.Failure is not null)
+            {
+                throw owner.Failure;
+            }
+
+            var locations = new ApiResourceLocationCollection();
+            locations.AddResourceLocation(new ApiResourceLocation
+            {
+                Id = locationId,
+                Area = "policy",
+                ResourceName = "evaluations",
+                RouteTemplate = "{project}/_apis/policy/evaluations",
+                MinVersion = new Version(1, 0),
+                MaxVersion = new Version(7, 2),
+                ReleasedVersion = new Version(7, 1),
+                ResourceVersion = 1
+            });
+            SetResourceLocations(locations);
+            return base.CreateRequestMessageAsync(method, additionalHeaders, locationId, routeValues, version,
+                content, queryParameters, userState, cancellationToken, mediaType);
+        }
+    }
+
+    private sealed class Response(AdoTestPolicy owner) : HttpMessageHandler
+    {
+        protected override Task<HttpResponseMessage> SendAsync(HttpRequestMessage request, CancellationToken cancellationToken)
+        {
+            ArgumentNullException.ThrowIfNull(request);
+            Assert.Equal(HttpMethod.Get, request.Method);
+            Assert.Equal("dev.azure.com", request.RequestUri!.Host);
+            Assert.Equal($"/example/{AdoTestApi.ProjectId}/_apis/policy/evaluations", request.RequestUri.AbsolutePath);
+            Assert.Contains($"artifactId=vstfs:///CodeReview/CodeReviewId/{AdoTestApi.ProjectId}/42",
+                Uri.UnescapeDataString(request.RequestUri.Query), StringComparison.Ordinal);
+            return Task.FromResult(new HttpResponseMessage(System.Net.HttpStatusCode.OK)
+            {
+                RequestMessage = request,
+                Content = new StringContent(Newtonsoft.Json.JsonConvert.SerializeObject(new
+                {
+                    count = owner.Evaluations.Count,
+                    value = owner.Evaluations
+                }), System.Text.Encoding.UTF8, "application/json")
+            });
+        }
     }
 }

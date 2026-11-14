@@ -6,11 +6,19 @@ using Microsoft.TeamFoundation.Policy.WebApi;
 using Microsoft.TeamFoundation.SourceControl.WebApi;
 using Xunit;
 
-namespace Epic.UnitTests;
+namespace Epic.Connectors.Tests;
 
+/// <summary>
+/// Pins the Azure DevOps read path: what the three queries project, and which inputs stop before settings,
+/// credentials or a connection.
+/// </summary>
 [Trait("Requirement", "ado-pull-request-adapters")]
 public sealed class AdoPullRequestQueryTests
 {
+    /// <summary>
+    /// Projects list, metadata and detail from the provider. Each call opens one connection, uses the Git
+    /// client for metadata and both Git and policy clients for detail, then disposes the connection.
+    /// </summary>
     [Fact]
     public async Task Queries_ProjectOverviewMetadataAndEvidenceThroughOwnedConnections()
     {
@@ -46,10 +54,13 @@ public sealed class AdoPullRequestQueryTests
         Assert.Equal(3, api.Connections.Count);
         Assert.Equal(new[] { typeof(GitHttpClient) }, api.Connections[0].Clients);
         Assert.Equal(new[] { typeof(GitHttpClient) }, api.Connections[1].Clients);
-        Assert.Equal(new[] { typeof(GitHttpClient) }, api.Connections[2].Clients);
+        Assert.Equal(new[] { typeof(GitHttpClient), typeof(PolicyHttpClient) }, api.Connections[2].Clients);
         Assert.All(api.Connections, connection => Assert.True(connection.IsDisposed));
     }
 
+    /// <summary>
+    /// Accepts the repository GUID in D, N and B format and always answers with the canonical identity.
+    /// </summary>
     [Theory]
     [InlineData("D")]
     [InlineData("N")]
@@ -70,6 +81,9 @@ public sealed class AdoPullRequestQueryTests
         Assert.Equal(AdoTestApi.Identity, observation.Identity);
     }
 
+    /// <summary>
+    /// Reports an identity mismatch when the provider answers with another repository or pull request number.
+    /// </summary>
     [Theory]
     [InlineData(false)]
     [InlineData(true)]
@@ -92,6 +106,10 @@ public sealed class AdoPullRequestQueryTests
         }
     }
 
+    /// <summary>
+    /// Rejects a missing, non-positive, overflowing or non-numeric request reference before settings or the
+    /// token are read.
+    /// </summary>
     [Theory]
     [InlineData(null)]
     [InlineData("number:0")]
@@ -113,6 +131,10 @@ public sealed class AdoPullRequestQueryTests
         Assert.Equal(0, api.TokenReads);
     }
 
+    /// <summary>
+    /// Rejects a malformed repository id, and an organization that differs from the origin or from settings,
+    /// before the token is read.
+    /// </summary>
     [Fact]
     public async Task Operations_RejectInvalidRepositoryOrOrganizationBeforeCredentials()
     {
@@ -139,12 +161,15 @@ public sealed class AdoPullRequestQueryTests
         }
     }
 
+    /// <summary>
+    /// Refuses an origin on an untrusted host with a validation kind, before the token is read.
+    /// </summary>
     [Fact]
     public async Task ListActiveAsync_OriginOutsideTrustedHosts_ThrowsBeforeCredentials()
     {
         using var api = new AdoTestApi();
 
-        var error = await Assert.ThrowsAsync<PullRequestAccessException>(() => api.CreateQueries().ListActiveAsync(
+        PullRequestAccessException error = await Assert.ThrowsAsync<PullRequestAccessException>(() => api.CreateQueries().ListActiveAsync(
             "https://nested.example.visualstudio.com/Project/_git/Repository", CancellationToken.None));
 
         Assert.Equal(PullRequestFailureKind.Validation, error.Kind);
@@ -152,6 +177,9 @@ public sealed class AdoPullRequestQueryTests
         Assert.Empty(api.Connections);
     }
 
+    /// <summary>
+    /// Honors a cancelled call in all seven operations before settings, token or connection.
+    /// </summary>
     [Fact]
     public async Task Operations_ObserveCancellationBeforeReadingSettingsOrCredentials()
     {
@@ -182,6 +210,9 @@ public sealed class AdoPullRequestQueryTests
         Assert.Empty(api.Connections);
     }
 
+    /// <summary>
+    /// Names the missing delegate when a service is built without its settings reader or token reader.
+    /// </summary>
     [Fact]
     public void Constructors_RejectNullConfigurationDependencies()
     {
@@ -195,6 +226,9 @@ public sealed class AdoPullRequestQueryTests
             new AdoPullRequestCommentService(_ => ValueTask.FromResult<Uri?>(null), null!)).ParamName);
     }
 
+    /// <summary>
+    /// Reports missing credentials as their own kind and opens no connection.
+    /// </summary>
     [Theory]
     [InlineData(false)]
     [InlineData(true)]

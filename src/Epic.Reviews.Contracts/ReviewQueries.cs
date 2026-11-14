@@ -84,7 +84,13 @@ public sealed record FlagAttribution(string Name, DateTimeOffset RaisedAt, strin
 /// Supports Finding navigation without retrieving evidence bodies.
 /// </summary>
 public sealed record FindingSummary(string Id, string DisplayId, ReviewScope Scope, RevisionSummary Revision,
-    string InitialRevisionId, string? SourceFlagId, FlagAttribution? RaisedBy, DateTimeOffset CreatedAt, DateTimeOffset UpdatedAt);
+    string InitialRevisionId, string? SourceFlagId, FlagAttribution? RaisedBy, DateTimeOffset CreatedAt, DateTimeOffset UpdatedAt)
+{
+    /// <summary>
+    /// Lets inventory filtering retain publication state without loading comment bodies.
+    /// </summary>
+    public bool HasPostedComment { get; init; }
+}
 
 /// <summary>
 /// Keeps observation, authorship and decision roles distinct in list responses.
@@ -95,7 +101,13 @@ public sealed record FlagSummary(string Id, string DisplayId, ReviewScope Scope,
 /// <summary>
 /// Returns the exact evidence needed by the Finding detail view.
 /// </summary>
-public sealed record FindingDetail(FindingSummary Summary, EvidenceRevision InitialRevision, EvidenceRevision CurrentRevision);
+public sealed record FindingDetail(FindingSummary Summary, EvidenceRevision InitialRevision, EvidenceRevision CurrentRevision)
+{
+    /// <summary>
+    /// Reconciles publication after closing the app or losing a write response.
+    /// </summary>
+    public ImmutableArray<FindingCommentReceipt> Comments { get; init; } = [];
+}
 
 /// <summary>
 /// Retains the raised evidence after either terminal verdict.

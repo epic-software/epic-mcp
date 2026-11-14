@@ -1,4 +1,5 @@
 using System.Collections.Concurrent;
+using Epic.Reviews.Contracts.Comments;
 using Epic.Reviews.Contracts.Git;
 using Epic.Reviews.Contracts.PullRequests;
 using Epic.Workspace.Contracts;
@@ -29,7 +30,10 @@ internal sealed class ScenarioCatalog : IWorkspaceCatalogQueryService
         cancellationToken.ThrowIfCancellationRequested();
         MembershipReads.Enqueue((workspaceId, organizationId, cancellationToken));
         if (workspaceId != ReviewsScenario.Workspace && workspaceId != ReviewsScenario.ForeignWorkspace)
+        {
             throw new InvalidOperationException("Unexpected workspace destination.");
+        }
+
         return workspaceId == ReviewsScenario.Workspace && (organizationId is null || organizationId == s_organization)
             ? [new(workspaceId, "Reviews", ReviewsScenario.Repository, "Repository", "REPO", null)] : [];
     }
@@ -44,7 +48,7 @@ internal sealed class ScenarioCatalog : IWorkspaceCatalogQueryService
 /// <summary>
 /// Makes accidental provider traffic fail at the published boundary.
 /// </summary>
-internal sealed class ForbiddenReviewProviders : IGitOriginQueryService, IPullRequestQueryService
+internal sealed class ForbiddenReviewProviders : IGitOriginQueryService, IPullRequestQueryService, IPullRequestCommentService
 {
     private int _calls;
     internal int Calls => Volatile.Read(ref _calls);
@@ -64,4 +68,13 @@ internal sealed class ForbiddenReviewProviders : IGitOriginQueryService, IPullRe
 
     public Task<(PullRequestSnapshotDto Observation, PullRequestEvidenceDto Evidence)> GetDetailsAsync(string origin, PullRequestLocatorDto identity, CancellationToken cancellationToken) =>
         throw Unexpected("pull request provider");
+
+    public Task<CommentReferenceDto> PostAsync(string origin, PullRequestLocatorDto identity, string content, CommentAnchorDto? anchor, CancellationToken cancellationToken) =>
+        throw Unexpected("comment publication");
+    public Task<CommentReferenceDto> ReplyAsync(string origin, CommentReferenceDto target, string content, CancellationToken cancellationToken) =>
+        throw Unexpected("comment reply");
+    public Task EditAsync(string origin, CommentReferenceDto target, string content, CancellationToken cancellationToken) =>
+        throw Unexpected("comment edit");
+    public Task DeleteAsync(string origin, CommentReferenceDto target, CancellationToken cancellationToken) =>
+        throw Unexpected("comment deletion");
 }

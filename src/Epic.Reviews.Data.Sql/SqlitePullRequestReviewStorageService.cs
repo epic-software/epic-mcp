@@ -12,7 +12,7 @@ namespace Epic.Reviews.Data.Sql;
 /// <summary>
 /// Rechecks catalog membership in the transaction that admits a review.
 /// </summary>
-internal sealed class SqlitePullRequestReviewStorageService(string databasePath, IWorkspaceCatalogQueryService catalog) : IPullRequestReviewStorageService
+public sealed class SqlitePullRequestReviewStorageService(string databasePath, IWorkspaceCatalogQueryService catalog) : IPullRequestReviewStorageService
 {
     /// <inheritdoc/>
     public async Task<PullRequestReviewReference[]> ListAsync(Guid workspaceId, CancellationToken token)

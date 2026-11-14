@@ -15,15 +15,4 @@ internal static class ReviewMapping
         decision.FindingId is null ? FlagVerdict.Dismissed : FlagVerdict.Accepted,
         decision.FindingId?.Value, decision.DecidedBy, decision.DecidedAt);
 
-    /// <summary>
-    /// Maps retained historical labels onto the current display scale.
-    /// </summary>
-    internal static ReviewSeverity Severity(string value) => value.ToLowerInvariant() switch
-    {
-        "critical" => ReviewSeverity.Critical,
-        "high" => ReviewSeverity.High,
-        "low" => ReviewSeverity.Low,
-        _ => ReviewSeverity.Medium
-    };
-
 }

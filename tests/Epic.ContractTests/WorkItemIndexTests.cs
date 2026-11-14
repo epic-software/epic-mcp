@@ -87,7 +87,7 @@ public sealed class WorkItemIndexTests
         Assert.Matches("^[0123456789abcdefghjkmnpqrstvwxyz]{8}$", documentId);
         Assert.Equal("Checkout", metadata.GetProperty("title").GetString());
         Assert.Equal("Work item dossier", metadata.GetProperty("description").GetString());
-        var markdown = new IndexTestApplication(new SqliteIndexStorageService(database, new SqliteWorkspaceCatalogQueryService(database))).Documents.ReadMarkdown(s_workspaceId, "research", documentId);
+        var markdown = new IndexTestApplication(new IndexTestStore(database, new SqliteWorkspaceCatalogQueryService(database))).Documents.ReadMarkdown(s_workspaceId, "research", documentId);
         Assert.Equal(Dossier.ReplaceLineEndings("\n"), markdown);
         Assert.Equal(Encoding.UTF8.GetByteCount(markdown), metadata.GetProperty("size").GetInt64());
         Assert.DoesNotContain("\r", markdown);
@@ -100,14 +100,19 @@ public sealed class WorkItemIndexTests
         Assert.Equal(1L, await CountAsync(database));
     }
 
+    /// <summary>
+    /// Keeps source evidence available through the production Workspace tools without enabling Index operations.
+    /// </summary>
+    /// <remarks>The public registration may include other Workspace tools. This case requires exactly one open_work_item tool and no Index tool, then checks the complete source response.</remarks>
     [Fact]
     public async Task WorkspaceOnly_ReturnsDossierEvidenceWithoutAdvertisingIndex()
     {
         using var directory = new TemporaryDirectory();
         (string? database, Guid _) = await PrepareAsync(directory.Path);
         await using WireFixture fixture = await WireFixture.StartAsync(new AgentModule(database, new Source(), new Authorization(), includeIndex: false));
-        McpClientTool tool = Assert.Single(await fixture.Client.ListToolsAsync());
-        Assert.Equal("open_work_item", tool.Name);
+        IList<McpClientTool> tools = await fixture.Client.ListToolsAsync();
+        McpClientTool tool = Assert.Single(tools, candidate => candidate.Name == "open_work_item");
+        Assert.DoesNotContain(tools, candidate => candidate.Name.StartsWith("index_", StringComparison.Ordinal));
         Assert.DoesNotContain("index_work_item_dossier_save", tool.Description);
 
         CallToolResult result = await fixture.Client.CallToolAsync(tool.Name, new Dictionary<string, object?> { ["workItemId"] = 42 });
@@ -150,7 +155,7 @@ public sealed class WorkItemIndexTests
     {
         using var directory = new TemporaryDirectory();
         (string? database, Guid folderId) = await PrepareAsync(directory.Path);
-        IndexTools tools = new IndexTestApplication(new SqliteIndexStorageService(database, new SqliteWorkspaceCatalogQueryService(database))).Tools(new Authorization());
+        IndexTestApplication.IndexToolCalls tools = new IndexTestApplication(new IndexTestStore(database, new SqliteWorkspaceCatalogQueryService(database))).Tools(new Authorization());
         CallToolResult saved = tools.Upload(Guid.NewGuid(), s_workspaceId, "research", folderId, "report.md",
             Encode(markdown), null, null, CancellationToken.None);
         Assert.NotEqual(true, saved.IsError);
@@ -176,7 +181,7 @@ public sealed class WorkItemIndexTests
             "size" => Convert.ToBase64String(new byte[10 * 1024 * 1024 + 1]),
             _ => Encode(Dossier)
         };
-        CallToolResult result = new IndexTestApplication(new SqliteIndexStorageService(database, new SqliteWorkspaceCatalogQueryService(database))).Tools(new Authorization()).Upload(Guid.NewGuid(),
+        CallToolResult result = new IndexTestApplication(new IndexTestStore(database, new SqliteWorkspaceCatalogQueryService(database))).Tools(new Authorization()).Upload(Guid.NewGuid(),
             defect == "workspace" ? Guid.NewGuid() : s_workspaceId, defect == "index" ? "other" : "research",
             defect == "folder" ? Guid.NewGuid() : folderId, defect == "filename" ? "../work-item-42.md" : "work-item-42.md",
             contentBase64, null, null, CancellationToken.None);
@@ -189,7 +194,7 @@ public sealed class WorkItemIndexTests
     {
         using var directory = new TemporaryDirectory();
         (string? database, Guid folderId) = await PrepareAsync(directory.Path);
-        IndexTools tools = new IndexTestApplication(new SqliteIndexStorageService(database, new SqliteWorkspaceCatalogQueryService(database))).Tools(new Authorization());
+        IndexTestApplication.IndexToolCalls tools = new IndexTestApplication(new IndexTestStore(database, new SqliteWorkspaceCatalogQueryService(database))).Tools(new Authorization());
         using var cancellation = new CancellationTokenSource();
         cancellation.Cancel();
         Assert.ThrowsAny<OperationCanceledException>(() => tools.Upload(Guid.NewGuid(),
@@ -208,7 +213,7 @@ public sealed class WorkItemIndexTests
     {
         using var directory = new TemporaryDirectory();
         (string? database, Guid folderId) = await PrepareAsync(directory.Path);
-        IndexTools tools = new IndexTestApplication(new SqliteIndexStorageService(database, new SqliteWorkspaceCatalogQueryService(database))).Tools(new Authorization());
+        IndexTestApplication.IndexToolCalls tools = new IndexTestApplication(new IndexTestStore(database, new SqliteWorkspaceCatalogQueryService(database))).Tools(new Authorization());
         CallToolResult result = tools.Upload(Guid.NewGuid(), s_workspaceId, "research", folderId, "report.md",
             Encode(Dossier), title, null, CancellationToken.None);
         Assert.NotEqual(true, result.IsError);
@@ -239,7 +244,7 @@ public sealed class WorkItemIndexTests
             INSERT INTO Workspaces (WorkspaceId, OrganizationId, Code, Name) VALUES
             ('10000000-0000-0000-0000-000000000001', '20000000-0000-0000-0000-000000000001', 'team', 'Team');
             """);
-        var documents = new IndexTestApplication(new SqliteIndexStorageService(database, new SqliteWorkspaceCatalogQueryService(database)));
+        var documents = new IndexTestApplication(new IndexTestStore(database, new SqliteWorkspaceCatalogQueryService(database)));
         documents.Catalogs.CreateIndex(s_workspaceId, "research", "Research", "", CancellationToken.None);
         return (database, documents.Catalogs.CreateFolder(s_workspaceId, "research", "Work items").Id);
     }
@@ -308,10 +313,10 @@ public sealed class WorkItemIndexTests
         }
         public void ConfigureMcp(IMcpServerBuilder server)
         {
-            server.WithTools<WorkItemTools>();
+            new WorkspaceModule().ConfigureMcp(server);
             if (includeIndex)
             {
-                IndexToolSurface.Register(server);
+                new IndexModule().ConfigureMcp(server);
             }
         }
         public ValueTask InitializeAsync(IServiceProvider services, CancellationToken cancellationToken) =>

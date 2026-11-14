@@ -11,7 +11,7 @@ internal static class CompositionCases
         ["workspace-catalog"] = ["workspace_catalog"],
         ["domain-driven-design"] = ["domain_driven_design_model_get", "domain_driven_design_context_create", "domain_driven_design_context_update", "domain_driven_design_concept_create", "domain_driven_design_concept_update", "domain_driven_design_field_create", "domain_driven_design_field_update", "domain_driven_design_field_delete", "domain_driven_design_member_create", "domain_driven_design_relationship_save", "domain_driven_design_relationship_delete"],
         ["reviews"] = ["reviews_catalog", "findings_register", "findings_get", "findings_query", "flags_register", "reviews_list", "reviews_pull_request_review", "reviews_pull_request_detail",
-            "workspace_findings_list", "workspace_flag_decide", "reviews_finding_detail", "reviews_flag_detail"],
+            "workspace_findings_list", "workspace_flag_decide", "reviews_finding_detail", "reviews_flag_detail", "reviews_finding_comment_post"],
         ["index"] = ["index_open", "index_catalog", "index_document_read", "index_create", "index_folder_create", "index_upload",
             "index_document_summary_read", "index_document_summary_save", "index_document_summary_request", "index_document_summary_status",
             "index_dossier_list", "index_dossier_read", "index_dossier_page_read", "index_dossier_source_read", "index_dossier_activity",
@@ -19,18 +19,27 @@ internal static class CompositionCases
     };
     internal static readonly IReadOnlyDictionary<string, string[]> Actions = new Dictionary<string, string[]>
     {
-        ["workspace"] = [], ["workspace-catalog"] = [], ["domain-driven-design"] = [],
+        ["workspace"] = [],
+        ["workspace-catalog"] = [],
+        ["domain-driven-design"] = [],
         ["reviews"] = ["reviews.register", "reviews.read", "reviews.query"],
         ["index"] = []
     };
     internal static readonly IReadOnlyDictionary<string, string> Assemblies = new Dictionary<string, string>
     {
-        ["workspace"] = "Epic.Modules.Workspace", ["workspace-catalog"] = "Epic.Modules.WorkspaceCatalog", ["domain-driven-design"] = "Epic.Modules.DomainDrivenDesign", ["reviews"] = "Epic.Reviews", ["index"] = "Epic.Modules.Index"
+        ["workspace"] = "Epic.Modules.Workspace",
+        ["workspace-catalog"] = "Epic.Modules.WorkspaceCatalog",
+        ["domain-driven-design"] = "Epic.Modules.DomainDrivenDesign",
+        ["reviews"] = "Epic.Reviews",
+        ["index"] = "Epic.Modules.Index"
     };
     internal static readonly IReadOnlyDictionary<string, string[]> Resources = new Dictionary<string, string[]>
     {
-        ["workspace"] = ["workspace_app", "workspace_diagram_renderer"], ["workspace-catalog"] = [], ["domain-driven-design"] = [],
-        ["reviews"] = ["findings_recent"], ["index"] = ["index_app", "index_diagram_renderer"]
+        ["workspace"] = ["workspace_app", "workspace_diagram_renderer"],
+        ["workspace-catalog"] = [],
+        ["domain-driven-design"] = [],
+        ["reviews"] = ["findings_recent"],
+        ["index"] = ["index_app", "index_diagram_renderer"]
     };
     internal static Dictionary<string, object?> ValidArguments(string tool) => tool switch
     {

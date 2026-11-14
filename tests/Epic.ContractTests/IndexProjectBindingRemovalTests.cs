@@ -33,7 +33,7 @@ public sealed class IndexProjectBindingRemovalTests
         services.AddSingleton<Epic.Workspace.Contracts.IWorkspaceCatalogQueryService>(new Epic.Workspace.Data.Sql.SqliteWorkspaceCatalogQueryService(path));
         services.AddIndexDataSql(path);
         using ServiceProvider provider = services.BuildServiceProvider();
-        var documents = new IndexTestApplication((SqliteIndexStorageService)provider.GetRequiredService<IIndexDocumentStore>());
+        var documents = new IndexTestApplication(new IndexTestStore(path, provider.GetRequiredService<Epic.Workspace.Contracts.IWorkspaceCatalogQueryService>()));
         documents.Catalogs.CreateIndex(workspaceId, "research", "Retained index", "", CancellationToken.None);
         IndexFolder folder = documents.Catalogs.CreateFolder(workspaceId, "research", "Sources");
         const string markdown = "# Retained source\r\nExact bytes.\r\n";

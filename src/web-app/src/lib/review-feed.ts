@@ -1,5 +1,5 @@
 import type { ReviewGateway } from "./review-gateway.ts"
-import type { FlagDecisionReceipt, FlagVerdict } from "./review-contracts.ts"
+import type { FindingCommentReceipt, PostFindingComment, FlagDecisionReceipt, FlagVerdict } from "./review-contracts.ts"
 import { createReviewQueries } from "./review-queries.ts"
 import { createReviewState } from "./review-state.ts"
 
@@ -12,6 +12,22 @@ export function createReviewFeed(gateway: ReviewGateway) {
   const state = createReviewState()
   const queries = createReviewQueries(gateway, state)
   const pending = new Map<string, { verdict: FlagVerdict; promise: Promise<FlagDecisionReceipt> }>()
+  const pendingComments = new Map<string, { command: string; promise: Promise<FindingCommentReceipt> }>()
+  async function postFindingComment(command: PostFindingComment): Promise<FindingCommentReceipt> {
+    const signal = queries.requireSession()
+    const fingerprint = JSON.stringify(command)
+    const existing = pendingComments.get(command.operationKey)
+    if (existing) {
+      if (existing.command !== fingerprint) throw new Error("The comment operation key belongs to different text or placement.")
+      return existing.promise
+    }
+    const promise = gateway.postFindingComment(structuredClone(command), signal).then(receipt => {
+      if (queries.isCurrent(signal)) state.commented(receipt)
+      return receipt
+    }).finally(() => { if (pendingComments.get(command.operationKey)?.promise === promise) pendingComments.delete(command.operationKey) })
+    pendingComments.set(command.operationKey, { command: fingerprint, promise })
+    return promise
+  }
   async function decideFlag(id: string, verdict: FlagVerdict): Promise<FlagDecisionReceipt> {
     const signal = queries.requireSession()
     const retained = state.getSnapshot().decisions[id]
@@ -38,13 +54,14 @@ export function createReviewFeed(gateway: ReviewGateway) {
     return promise
   }
   return {
-    start: () => { pending.clear(); return queries.start() },
+    start: () => { pending.clear(); pendingComments.clear(); return queries.start() },
     dispose: queries.dispose,
     refresh: () => queries.refresh("user"),
     loadMore: queries.loadMore,
     readDetail: queries.readDetail,
     selectFinding: queries.selectFinding,
     decideFlag,
+    postFindingComment,
     getSnapshot: state.getSnapshot,
     subscribe: state.subscribe,
   }

@@ -1,4 +1,4 @@
-import type { FlagVerdict, FlagDecisionReceipt } from "@/lib/review-contracts"
+import type { FindingCommentReceipt, PostFindingComment, FlagVerdict, FlagDecisionReceipt } from "@/lib/review-contracts"
 import type { Dispatch, SetStateAction } from "react"
 import { ChevronLeft, ChevronRight } from "lucide-react"
 
@@ -49,6 +49,7 @@ export function ReviewPage({
   hasMore,
   onLoadMore,
   openLink,
+  onPostComment,
 }: {
   route: ReturnType<typeof parseReviewRoute>
   detail: FindingDetailViewModel | null
@@ -65,6 +66,7 @@ export function ReviewPage({
   hasMore: boolean
   onLoadMore: () => Promise<unknown>
   openLink: (url: string) => Promise<void>
+  onPostComment: (command: PostFindingComment) => Promise<FindingCommentReceipt>
 }) {
   return (
     <>
@@ -82,6 +84,8 @@ export function ReviewPage({
           setFilters={setFilters}
           onDecideFlag={onDecideFlag}
           onReadDetail={onReadDetail}
+          openLink={openLink}
+          onPostComment={onPostComment}
         />
         {hasMore && <div className="px-6 pb-6"><p className="mb-2 text-xs text-muted-foreground">Filters apply to loaded reviews.</p><Button disabled={loading} onClick={() => void onLoadMore()}>Load more reviews</Button></div>}
       </div>

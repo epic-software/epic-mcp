@@ -57,3 +57,55 @@ test("external links use the host and surface application errors and rejected re
     assert.deepEqual(calls, ["https://example.com/evidence"])
   }
 })
+
+function gatewayAnswering(answers: Array<() => unknown>) {
+  return createIndexGateway({
+    getHostCapabilities: () => ({}),
+    async openLink() { assert.fail("Opened a link during an Index request.") },
+    async sendMessage() { assert.fail("Sent a message during an Index request.") },
+    async callServerTool() { return answers.shift()!() as never },
+  })
+}
+
+function refusal(message: string, code: number | string) {
+  return Object.assign(new Error(message), { code })
+}
+
+test("a client that shows the app but refuses its first request is told what that means and where Epic works", async () => {
+  const refused = refusal("MCP error -32603: IPC not available for MCP tool call", -32603)
+  const gateway = gatewayAnswering([() => { throw refused }])
+
+  await assert.rejects(gateway.call("catalog"), (error: Error) => {
+    assert.match(error.message, /^This client displayed Epic Index but did not run its first request/)
+    assert.match(error.message, /a client that fully supports MCP Apps/)
+    assert.match(error.message, /\.\/epic\.ps1 index/)
+    assert.match(error.message, /Client message: IPC not available for MCP tool call$/)
+    assert.equal(error.cause, refused)
+    return true
+  })
+})
+
+test("once a request has reached Epic, a later refusal is reported without doubting the client's app support", async () => {
+  const gateway = gatewayAnswering([
+    () => ({ content: [], structuredContent: { workspaces: [] } }),
+    () => { throw refusal("Unknown tool", -32602) },
+    () => ({ isError: true, content: [{ type: "text", text: "Index access is not authorized." }] }),
+  ])
+
+  assert.deepEqual(await gateway.call("catalog"), { workspaces: [] })
+  await assert.rejects(gateway.call("dossiers"), (error: Error) => {
+    assert.equal(error.message, "The client did not complete this Index request. Client message: Unknown tool")
+    return true
+  })
+  await assert.rejects(gateway.call("catalog"), /^Error: Index access is not authorized\.$/)
+})
+
+test("timed-out and cancelled requests keep their own errors", async () => {
+  const timedOut = refusal("Request timed out", "REQUEST_TIMEOUT")
+  await assert.rejects(gatewayAnswering([() => { throw timedOut }]).call("catalog"), (error) => error === timedOut)
+
+  const cancelled = refusal("Cancelled by navigation", -32800)
+  const abort = new AbortController()
+  abort.abort()
+  await assert.rejects(gatewayAnswering([() => { throw cancelled }]).call("catalog", {}, abort.signal), (error) => error === cancelled)
+})

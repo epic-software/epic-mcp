@@ -1,27 +1,32 @@
-using Epic.Connectors.Ado;
+using Epic.Connectors.Ado.Settings;
 using Xunit;
 
-namespace Epic.UnitTests;
+namespace Epic.Connectors.Tests;
 
 /// <summary>
 /// Pins the hosts that may receive the Azure DevOps access token.
 /// </summary>
 public sealed class AdoOrganizationUrlTests
 {
+    /// <summary>
+    /// Admits both trusted host forms through public settings and retains the caller-owned URL.
+    /// </summary>
     [Theory]
     [InlineData("https://dev.azure.com/contoso")]
     [InlineData("https://DEV.AZURE.COM/contoso/")]
     [InlineData("https://contoso.visualstudio.com")]
-    public void TryCreate_AzureDevOpsServicesUrl_ReturnsTrustedUrl(string url)
+    public void Constructor_AzureDevOpsServicesUrl_RetainsConfiguredUrl(string url)
     {
         var candidate = new Uri(url);
 
-        bool trusted = AdoOrganizationUrl.TryCreate(candidate, out AdoOrganizationUrl? organization);
+        var settings = new AdoSettings(candidate);
 
-        Assert.True(trusted);
-        Assert.Same(candidate, organization!.Value);
+        Assert.Same(candidate, settings.AzureDevOpsOrganizationUrl);
     }
 
+    /// <summary>
+    /// Rejects lookalike hosts, a missing or extra path segment, another port and plain HTTP.
+    /// </summary>
     [Theory]
     [InlineData("https://untrusted.example/contoso")]
     [InlineData("https://dev.azure.com.evil.test/contoso")]
@@ -37,22 +42,23 @@ public sealed class AdoOrganizationUrlTests
     [InlineData("https://dev.azure.com/contoso?token=value")]
     [InlineData("https://dev.azure.com/contoso#fragment")]
     [InlineData("relative/organization")]
-    public void TryCreate_UntrustedUrl_ReturnsFalse(string url)
+    public void Constructor_UntrustedUrl_RejectsConfiguration(string url)
     {
         var candidate = new Uri(url, UriKind.RelativeOrAbsolute);
 
-        bool trusted = AdoOrganizationUrl.TryCreate(candidate, out AdoOrganizationUrl? organization);
+        ArgumentException error = Assert.Throws<ArgumentException>(() => new AdoSettings(candidate));
 
-        Assert.False(trusted);
-        Assert.Null(organization);
+        Assert.Equal("organizationUrl", error.ParamName);
     }
 
+    /// <summary>
+    /// Allows an installation to remain unconfigured without admitting an untrusted URL.
+    /// </summary>
     [Fact]
-    public void TryCreate_NullUrl_ReturnsFalse()
+    public void Constructor_NullUrl_RemainsUnconfigured()
     {
-        bool trusted = AdoOrganizationUrl.TryCreate(null, out AdoOrganizationUrl? organization);
+        var settings = new AdoSettings();
 
-        Assert.False(trusted);
-        Assert.Null(organization);
+        Assert.Null(settings.AzureDevOpsOrganizationUrl);
     }
 }

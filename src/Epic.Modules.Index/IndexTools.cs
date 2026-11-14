@@ -20,10 +20,20 @@ internal sealed partial class IndexTools(IndexCatalogs catalogs, IndexDocuments 
     /// <summary>
     /// Opens the Index app without fetching document content for the agent.
     /// </summary>
+    /// <remarks>
+    /// A client that did not advertise MCP Apps receives <c>opened: false</c> and a text result that
+    /// says where the app is available, so the agent never reports a view nobody can see.
+    /// </remarks>
+    /// <param name="requestContext">Supplies the capabilities the calling client sent at initialize.</param>
+    /// <returns>Whether the app was handed to a client that can display it.</returns>
     [McpServerTool(Name = "index_open", ReadOnly = true, Destructive = false, Title = "Open Epic Index")]
     [McpMeta("openai/ui", JsonValue = """{"entrypoints":[{"type":"thread"}]}""")]
     [Description("Opens the native Epic Index app. Call only when the user explicitly asks to open the app or browse its interface. Use the data tools directly for reads, uploads, index creation and dossier changes.")]
-    public CallToolResult Open() => Run("index.read", () => new { opened = true });
+    public CallToolResult Open(RequestContext<CallToolRequestParams> requestContext) =>
+        McpAppDisplay.IsAvailable(requestContext.Server.ClientCapabilities)
+            ? Run("index.read", () => new { opened = true })
+            : Run("index.read", () => new { opened = false },
+                McpAppDisplay.Unavailable("Epic Index app", "./epic.ps1 index") + " The Index data tools still work in this client.");
 
     /// <summary>
     /// Names the catalog operation used when the Index route opens.
@@ -156,12 +166,15 @@ internal sealed partial class IndexTools(IndexCatalogs catalogs, IndexDocuments 
     public CallToolResult SaveSummary(Guid requestId, string[] sentences, string? suggestedTitle = null) =>
         Run("index.write", () => summaries.SaveSummary(requestId, sentences, suggestedTitle));
 
-    private CallToolResult Run<T>(string action, Func<T> operation)
+    private CallToolResult Run<T>(string action, Func<T> operation, string? summary = null)
     {
         try
         {
             authorization.Demand(action);
-            return new CallToolResult { StructuredContent = JsonSerializer.SerializeToElement(operation(), ModuleContract.Json) };
+            JsonElement content = JsonSerializer.SerializeToElement(operation(), ModuleContract.Json);
+            return summary is null
+                ? new CallToolResult { StructuredContent = content }
+                : new CallToolResult { StructuredContent = content, Content = [new TextContentBlock { Text = summary }] };
         }
         catch (UnauthorizedAccessException)
         {

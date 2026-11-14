@@ -60,6 +60,7 @@ export function projectReviews(findings: Immutable<readonly FindingSummary[]>, f
   }
   return {
     findings: [...findingMap.values()].map(finding => ({
+      hasPostedComment: finding.hasPostedComment,
       id: finding.id, displayId: finding.displayId, owner: owner(finding.scope),
       raisedBy: finding.raisedBy,
       origin: finding.sourceFlagId ? { kind: "AcceptedFlag", flagId: finding.sourceFlagId } : { kind: "Direct" },
@@ -72,5 +73,6 @@ export function projectReviews(findings: Immutable<readonly FindingSummary[]>, f
       contentRevisionId: flag.revision.id, findingId: flag.decision?.findingId ?? null,
     })),
     contentRevisions: [...revisions.values()], remarks: [], archivedFindingIds: [],
+    commentPublications: findingDetails.flatMap(detail => detail.comments ?? []),
   }
 }

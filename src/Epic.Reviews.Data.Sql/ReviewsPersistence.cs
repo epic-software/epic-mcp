@@ -34,6 +34,7 @@ public static class ReviewsPersistence
         services.AddSingleton<IFindingStorageService>(provider => provider.GetRequiredService<SqliteFindingStorageService>());
         services.AddSingleton<IFlagRegistrationStorageService>(provider => provider.GetRequiredService<SqliteFindingStorageService>());
         services.AddSingleton<IReviewQueryService, SqliteReviewQueryService>();
+        services.AddSingleton<IFindingCommentPublicationStorage, SqliteFindingCommentPublicationStorage>();
         services.AddSingleton<IFlagDecisionStorageService, SqliteFlagDecisionStorageService>();
     }
 

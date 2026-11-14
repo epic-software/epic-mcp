@@ -12,6 +12,16 @@ public sealed class ContentionAcceptanceTests
     /// <param name="verdict">Each production terminal verdict.</param>
     /// <param name="status">The winning status.</param>
     /// <param name="findingCount">The winning Finding count.</param>
+    /// <remarks>
+    /// <para>Given the first real SQLite writer holds its transaction, a second connection must return Unavailable
+    /// with SQLite busy code 5 while the first task remains pending. Release and finish that first writer, then
+    /// recreate the provider.</para>
+    /// <para>When Contender retries the same verdict, it must receive the winner's complete receipt and original
+    /// reviewer, with the expected terminal Finding inventory. The theory covers acceptance/acceptance and
+    /// dismissal/dismissal.</para>
+    /// <para>The fixture shortens only its connection wait to one second. This proves actual contention and
+    /// reconciliation, not the duration or throughput of the production 30-second wait.</para>
+    /// </remarks>
     [Theory]
     [MemberData(nameof(VerdictCases.Terminal), MemberType = typeof(VerdictCases))]
     [EpicRequirement("BR-REVIEW-CONTENTION")]
@@ -37,6 +47,16 @@ public sealed class ContentionAcceptanceTests
     /// <param name="contenderVerdict">The opposing verdict used after the writer is released.</param>
     /// <param name="status">The winning status.</param>
     /// <param name="findingCount">The winning Finding count.</param>
+    /// <remarks>
+    /// <para>Given an opposing contender already observed a real busy result while the first writer was held,
+    /// release the winner and recreate the provider. Retrying the opposing verdict must throw
+    /// FlagDecisionConflictException naming contended.</para>
+    /// <para>The winner's receipt, terminal status and Finding count must remain. Rows cover acceptance winning
+    /// over dismissal and dismissal winning over acceptance; an earlier busy result does not authorize replacing
+    /// that winning decision.</para>
+    /// <para>Both writer tasks are owned and drained by the fixture. No arbitrary sleep is used to infer which
+    /// request reached the lock first.</para>
+    /// </remarks>
     [Theory]
     [MemberData(nameof(VerdictCases.Conflicting), MemberType = typeof(VerdictCases))]
     [EpicRequirement("BR-REVIEW-CONTENTION")]

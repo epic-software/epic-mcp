@@ -1,10 +1,16 @@
 using Epic.Connectors.Ado.Settings;
 using Xunit;
 
-namespace Epic.UnitTests;
+namespace Epic.Connectors.Tests;
 
+/// <summary>
+/// Pins the two stored Azure DevOps settings: a trusted organization URL and a bounded writing style.
+/// </summary>
 public sealed class AdoSettingsTests
 {
+    /// <summary>
+    /// Starts empty, stores both values exactly as authored and clears them again.
+    /// </summary>
     [Fact]
     public void ConfigureAzureDevOps_PreservesTheOrganizationAndAuthoredWritingStyle()
     {
@@ -21,6 +27,10 @@ public sealed class AdoSettingsTests
         Assert.Equal("", settings.AzureDevOpsCommentWritingStyle);
     }
 
+    /// <summary>
+    /// Rejects an untrusted organization URL in the constructor and the setter, and leaves the stored pair
+    /// untouched.
+    /// </summary>
     [Theory]
     [InlineData("relative/organization")]
     [InlineData("http://dev.azure.com/contoso")]
@@ -41,6 +51,9 @@ public sealed class AdoSettingsTests
         Assert.Equal("Original style", settings.AzureDevOpsCommentWritingStyle);
     }
 
+    /// <summary>
+    /// Caps the writing style at 1000 characters. A rejected or null style changes neither setting.
+    /// </summary>
     [Fact]
     public void ConfigureAzureDevOps_Accepts1000CharactersAndRejects1001WithoutPartialChanges()
     {

@@ -11,6 +11,13 @@ public sealed class CompositionTests
     /// <summary>
     /// The registered production context factory must use an existing migrated file with WAL, foreign keys and the selected timeout.
     /// </summary>
+    /// <remarks>
+    /// <para>Given the real Reviews core registered against a migrated scenario file, resolve its registered
+    /// context factory and create an operation context.</para>
+    /// <para>The selected connection must target that file in ReadWrite mode with pooling disabled, foreign keys
+    /// enabled and default timeout 30 seconds. Live PRAGMA reads must confirm WAL and foreign-key enforcement. This
+    /// checks production registration, not a separately hand-configured context.</para>
+    /// </remarks>
     [Fact]
     [EpicRequirement("reviews-composition-boundary")]
     [EpicRequirement("test-platform-migration")]
@@ -38,6 +45,12 @@ public sealed class CompositionTests
     /// <summary>
     /// Separate scenario roots must not share files or expose each other's committed review state.
     /// </summary>
+    /// <remarks>
+    /// <para>Given one scenario has committed an addressable Flag and another scenario has its own file/provider,
+    /// read the second overview.</para>
+    /// <para>Both second-scenario pages must be empty and the database paths must differ. The first read proves
+    /// setup actually retained the Flag, so isolation cannot pass because both stores were empty.</para>
+    /// </remarks>
     [Fact]
     [EpicRequirement("reviews-composition-boundary")]
     public async Task ReadAsync_AnotherScenarioHasCommittedFlag_ReturnsEmptyInventory()
@@ -57,6 +70,13 @@ public sealed class CompositionTests
     /// <summary>
     /// Separate operation-owned contexts must not share a mutable SQLite connection.
     /// </summary>
+    /// <remarks>
+    /// <para>Given one context was created through the registered factory, request another operation context from
+    /// the same composition.</para>
+    /// <para>The context and connection instances must differ while their connection strings agree. The case guards
+    /// ownership of mutable connection state; it does not assert model-cache allocation or connection-pool
+    /// internals.</para>
+    /// </remarks>
     [Fact]
     [EpicRequirement("reviews-composition-boundary")]
     public async Task ContextFactory_SecondOperation_CreatesIndependentConnection()

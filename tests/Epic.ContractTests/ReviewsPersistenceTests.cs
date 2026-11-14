@@ -9,6 +9,7 @@ using Epic.Reviews.Domain;
 using Epic.Reviews.Domain.Base;
 using Epic.Reviews.Domain.Flag;
 using Epic.Reviews.Domain.PullRequests;
+using Epic.Testing;
 using Epic.Workspace.Domain;
 using Microsoft.Data.Sqlite;
 using Microsoft.EntityFrameworkCore;
@@ -48,7 +49,7 @@ public sealed class ReviewsPersistenceTests
         Assert.Empty(await db.Set<DomainFinding>().ToListAsync(Token));
         Assert.Empty(await db.Set<Note>().ToListAsync(Token));
         Assert.Empty(await db.Set<ConcernContentRevision>().ToListAsync(Token));
-        Assert.Empty(await db.Set<RegistrationReceiptRow>().ToListAsync(Token));
+        Assert.Equal(0, await db.Database.SqlQueryRaw<int>("SELECT count(*) AS Value FROM FindingRegistrationReceipts").SingleAsync(Token));
     }
 
 
@@ -331,7 +332,7 @@ public sealed class ReviewsPersistenceTests
         db.InsertRepository(FixtureIds.Repository.ToString("D"), Guid.Empty.ToString("D"), "Local");
         await StageFlagAsync(db, flag.Accept(new("accepted-finding"), new("accept"), "decider", Later).Flag,
             FixtureIds.Repository.ToString("D"));
-        await SqliteFindingStorageService.AddFindingAsync(db, finding, Token, FixtureIds.Repository.ToString("D"));
+        await ReviewTestData.StageFindingAsync(db, finding, Token, FixtureIds.Repository.ToString("D"));
         await db.SaveChangesAsync(Token);
 
         Reviews.Finding loaded = (await repository.GetAsync(finding.Id.Value, Token))!;
@@ -384,7 +385,7 @@ public sealed class ReviewsPersistenceTests
 
         Assert.Empty(await service.QueryAsync(null, Token));
         Assert.Equal(0, await db.Set<ConcernContentRevision>().CountAsync(Token));
-        Assert.Equal(0, await db.Set<RegistrationReceiptRow>().CountAsync(Token));
+        Assert.Equal(0, await db.Database.SqlQueryRaw<int>("SELECT count(*) AS Value FROM FindingRegistrationReceipts").SingleAsync(Token));
     }
 
     [Fact, Trait("Requirement", "finding-write-recovery")]
@@ -406,7 +407,7 @@ public sealed class ReviewsPersistenceTests
         Assert.Equal(FindingStorageFailure.OutcomeUnknown, error.Failure);
         Assert.Empty(await service.QueryAsync(null, Token));
         Assert.Equal(0, await db.Set<ConcernContentRevision>().CountAsync(Token));
-        Assert.Equal(0, await db.Set<RegistrationReceiptRow>().CountAsync(Token));
+        Assert.Equal(0, await db.Database.SqlQueryRaw<int>("SELECT count(*) AS Value FROM FindingRegistrationReceipts").SingleAsync(Token));
         await db.Database.ExecuteSqlRawAsync("DROP TRIGGER fail_commit", Token);
 
         Reviews.Finding registered = await service.RegisterAsync(Request, Token);
@@ -449,7 +450,7 @@ public sealed class ReviewsPersistenceTests
         var repositoryId = await db.Set<DomainFinding>().Select(row => EF.Property<string>(row, "RepositoryId")).SingleAsync(Token);
         for (var index = 0; index < 102; index++)
         {
-            await SqliteFindingStorageService.AddFindingAsync(db, DomainFinding.CreateDirect(new($"test-{index:D3}"),
+            await ReviewTestData.StageFindingAsync(db, DomainFinding.CreateDirect(new($"test-{index:D3}"),
                 new("owner"), Request.Validate().Revision, Later), Token, repositoryId);
         }
         await db.SaveChangesAsync(Token);
@@ -523,7 +524,7 @@ public sealed class ReviewsPersistenceTests
         var workspaceId = Guid.NewGuid();
         var organizationId = Guid.NewGuid().ToString("D");
         ConcernContentRevision original = Request.Validate().Revision;
-        Severity legacySeverity = ReviewJson.Read<Severity>("""{"Value":"major"}""");
+        Severity legacySeverity = Severity.FromRetained("major");
         var revision = new ConcernContentRevision(original.Reference, original.SchemaVersion,
             new(original.Content.Title, original.Content.ShortDescription, legacySeverity), original.GetReportBytes());
         var flag = Flag.Raise(new("concurrent-flag"), new("owner"), revision, Later.AddHours(-1), "raiser");
@@ -534,8 +535,8 @@ public sealed class ReviewsPersistenceTests
             db.InsertRepository(repositoryId, organizationId, "Local");
             db.InsertCheckout(repositoryId, workspaceId.ToString("D"), organizationId, "Repo", "REPO", null);
             await StageFlagAsync(db, flag, repositoryId);
-            db.Add(new FlagDisplayNumber(flag.Id));
             await db.SaveChangesAsync(Token);
+            await db.Database.ExecuteSqlAsync($"INSERT INTO FlagDisplayNumbers (FlagId) VALUES ({flag.Id.Value})", Token);
         }
 
         var review = new FlagDecisionService(ReviewAdapters.Decisions(new ContextFactory(directory)), new FixedClock(Later));
@@ -564,7 +565,7 @@ public sealed class ReviewsPersistenceTests
 
     private static async Task StageFlagAsync(EpicDbContext db, Flag flag, string repositoryId)
     {
-        ConcernContentRevision revision = await SqliteFindingStorageService.AdmitRevisionAsync(db, repositoryId, flag.DraftContentRevision, Token);
+        ConcernContentRevision revision = await ReviewTestData.StageRevisionAsync(db, repositoryId, flag.DraftContentRevision, Token);
         EntityEntry<Flag> entry = db.Entry(flag);
         entry.Property("RepositoryId").CurrentValue = repositoryId;
         entry.Property("RevisionId").CurrentValue = revision.Reference.RevisionId.Value;
@@ -623,14 +624,14 @@ public sealed class ReviewsPersistenceTests
 
     private sealed class AcceptBeforeFlagsQuery(Func<CancellationToken, Task<string?>> accept) : DbCommandInterceptor
     {
-        private int flagQueries;
+        private int _flagQueries;
         internal string? FindingId { get; private set; }
 
         public override async ValueTask<InterceptionResult<DbDataReader>> ReaderExecutingAsync(DbCommand command,
             CommandEventData eventData, InterceptionResult<DbDataReader> result, CancellationToken cancellationToken = default)
         {
             // A concurrent acceptance between the two pages must not split their committed state.
-            if (command.CommandText.Contains("FROM Flags f JOIN FlagDisplayNumbers", StringComparison.Ordinal) && ++flagQueries == 1)
+            if (command.CommandText.Contains("FROM Flags f JOIN FlagDisplayNumbers", StringComparison.Ordinal) && ++_flagQueries == 1)
             {
                 FindingId = await accept(cancellationToken);
             }

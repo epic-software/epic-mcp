@@ -22,7 +22,7 @@ public sealed class SettingsPersistenceTests
         await using EpicDbContext db = EpicDbContextFactory.Create(path);
         await Assert.ThrowsAsync<SqliteException>(() => db.Database.ExecuteSqlAsync($"INSERT INTO ConfigurationSpecs (OwnerId, Json) VALUES ({"invalid"}, {"not-json"})"));
         await Assert.ThrowsAsync<SqliteException>(() => db.Database.ExecuteSqlAsync($"INSERT INTO ConfigurationSpecs (OwnerId, Json) VALUES ({"owner.one"}, {"{\"id\":\"owner.two\"}"})"));
-        Assert.Empty(await db.Set<ConfigurationSpecRow>().ToArrayAsync());
+        Assert.Equal(0, await db.Database.SqlQueryRaw<int>("SELECT count(*) AS Value FROM ConfigurationSpecs").SingleAsync());
     }
     [Fact]
     public async Task Settings_PersistOrganizationAndMaximumWritingStyleAcrossServices()
@@ -83,7 +83,7 @@ public sealed class SettingsPersistenceTests
         var path = Path.Combine(directory.Path, "epic.db");
         await EpicDatabaseMigrator.ApplyAsync(path);
         await using EpicDbContext db = EpicDbContextFactory.Create(path);
-        string[] existingOwners = await db.Set<SettingsDocumentRow>().Select(row => row.OwnerId).ToArrayAsync();
+        string[] existingOwners = await db.Database.SqlQueryRaw<string>("SELECT OwnerId AS Value FROM SettingsDocuments").ToArrayAsync();
         var storage = new SqliteSettingsStorageService(path);
         JsonElement first = JsonSerializer.SerializeToElement(new { value = "First" });
         JsonElement second = JsonSerializer.SerializeToElement(new { value = "Second" });
@@ -94,7 +94,7 @@ public sealed class SettingsPersistenceTests
         Assert.Equal("Second", (await storage.GetValuesAsync("module.two", CancellationToken.None))!.Value.GetProperty("value").GetString());
         Assert.Null(await storage.GetValuesAsync("module.unknown", CancellationToken.None));
         Assert.Equal(existingOwners.Concat(["module.one", "module.two"]).Order(StringComparer.Ordinal),
-            (await db.Set<SettingsDocumentRow>().Select(row => row.OwnerId).ToArrayAsync()).Order(StringComparer.Ordinal));
+            (await db.Database.SqlQueryRaw<string>("SELECT OwnerId AS Value FROM SettingsDocuments").ToArrayAsync()).Order(StringComparer.Ordinal));
     }
 
     [Fact]

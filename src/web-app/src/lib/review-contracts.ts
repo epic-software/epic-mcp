@@ -26,6 +26,7 @@ export interface RevisionSummary {
 }
 export interface FlagAttribution { name: string; raisedAt: string; flagDisplayId: string }
 export interface FindingSummary {
+  hasPostedComment?: boolean
   id: string
   displayId: string
   scope: ReviewScope
@@ -88,5 +89,20 @@ export interface ReviewEvidence {
 }
 export interface ReviewPresentation { primaryCodeExcerptId: string | null; claimRationale: string | null; likelihood: string | null }
 export interface EvidenceRevision extends Omit<RevisionSummary, "reporter"> { evidence: ReviewEvidence; presentation: ReviewPresentation }
-export interface FindingDetail { summary: FindingSummary; initialRevision: EvidenceRevision; currentRevision: EvidenceRevision }
+export interface FindingDetail { summary: FindingSummary; initialRevision: EvidenceRevision; currentRevision: EvidenceRevision; comments?: FindingCommentReceipt[] }
 export interface FlagDetail { summary: FlagSummary; revision: EvidenceRevision }
+
+export interface CommentPlacement { path: string; startLine: number; endLine: number; sourceRevision: string }
+export interface PostFindingComment {
+  findingId: string
+  revisionId: string
+  operationKey: string
+  body: string
+  placement: CommentPlacement | null
+}
+export interface FindingCommentReceipt extends PostFindingComment {
+  status: "Uncertain" | "Rejected" | "Posted"
+  comment: { pullRequest: { repository: { provider: string; organization: string; nativeRepositoryId: string }; reference: string }; kind: number; commentId: string; threadId: string | null } | null
+  message: string | null
+  postedAt: string | null
+}

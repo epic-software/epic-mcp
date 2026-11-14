@@ -50,10 +50,16 @@ internal sealed class WorkspaceTools(WorkspaceRegistration registration,
                 ?? throw new WorkspaceSetupException("The workspace is not registered in this installation.") };
         }
         var source = workspaceId is not null ? "explicit" : selection.Source;
-        if (entry.FirstWorkspace) return EntryResult(entry, "Open the Epic view to create your first workspace.", selection.Context, source);
+        if (entry.FirstWorkspace)
+        {
+            return EntryResult(entry, Summary(requestContext, "Open the Epic view to create your first workspace.",
+                "No workspace is registered yet."), selection.Context, source);
+        }
 
         cancellationToken.ThrowIfCancellationRequested();
-        return EntryResult(entry, "Epic workspace: " + entry.Workspace?.Name, selection.Context, source);
+        return EntryResult(entry, Summary(requestContext, "Epic workspace: " + entry.Workspace?.Name,
+            entry.Workspace is { } selected ? $"Selected workspace: {selected.Name}." : "No workspace is selected."),
+            selection.Context, source);
     });
 
     /// <summary>
@@ -64,7 +70,9 @@ internal sealed class WorkspaceTools(WorkspaceRegistration registration,
     [McpAppUi(ResourceUri = Uri, Visibility = [McpUiToolVisibility.Model, McpUiToolVisibility.App])]
     [McpMeta("openai/ui", JsonValue = """{"entrypoints":[{"type":"thread"}]}""")]
     public CallToolResult CreateWorkspace(RequestContext<CallToolRequestParams> requestContext, CancellationToken cancellationToken, WorkspaceContextInput? context = null) => Run("workspace.write", () =>
-        EntryResult(registration.Entry(create: true), "Name the workspace and choose its repository folders in the Epic view.",
+        EntryResult(registration.Entry(create: true), Summary(requestContext,
+                "Name the workspace and choose its repository folders in the Epic view.",
+                "Workspace setup continues in the Epic workspace view."),
             links.Resolve(WorkspaceRequestContext.Read(requestContext, context), cancellationToken).Context));
 
     /// <summary>
@@ -103,6 +111,12 @@ internal sealed class WorkspaceTools(WorkspaceRegistration registration,
     }
 
     private static CallToolResult Error(string message) => new() { IsError = true, Content = [new TextContentBlock { Text = message }] };
+
+    // A client that cannot display the view gets the state and where the view is available, never a prompt to look at it.
+    private static string Summary(RequestContext<CallToolRequestParams> requestContext, string prompt, string state) =>
+        McpAppDisplay.IsAvailable(requestContext.Server.ClientCapabilities)
+            ? prompt
+            : state + " " + McpAppDisplay.Unavailable("Epic workspace view", "./epic.ps1 workspace");
 
     private bool ReviewsAvailable => services.IsService(typeof(IReviewQueryService)) && services.IsService(typeof(IFlagDecisionService));
 

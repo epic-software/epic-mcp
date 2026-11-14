@@ -10,7 +10,7 @@ namespace Epic.Reviews;
 /// <summary>
 /// Keeps the source and available evidence together for Flag admission.
 /// </summary>
-internal sealed record RegisterFlag(
+public sealed record RegisterFlag(
     [property: Description("Stable caller-generated Flag ID. The initial evidence revision ID is flag- followed by this ID.")] string FlagId,
     Guid WorkspaceId,
     Guid RepositoryId,
@@ -24,7 +24,10 @@ internal sealed record RegisterFlag(
     /// <summary>
     /// Constructs the aggregate before its evidence can be persisted.
     /// </summary>
-    internal Flag Raise(string repositoryKey, DateTimeOffset now)
+    /// <param name="repositoryKey">Registered repository scope for the initial immutable revision.</param>
+    /// <param name="now">Raising instant supplied by the operation clock, including its UTC offset.</param>
+    /// <returns>A Raised aggregate. Storage still owns membership checks and atomic persistence.</returns>
+    public Flag Raise(string repositoryKey, DateTimeOffset now)
     {
         ArgumentNullException.ThrowIfNull(Evidence);
         var id = new FlagId(FlagId);
@@ -38,16 +41,19 @@ internal sealed record RegisterFlag(
 /// <summary>
 /// Confirms which raised observation was retained.
 /// </summary>
-internal sealed record RegisteredFlag(string Id, string DisplayId, string Status, string Title, string Severity, string RevisionId);
+public sealed record RegisteredFlag(string Id, string DisplayId, string Status, string Title, string Severity, string RevisionId);
 
 /// <summary>
 /// Commits the Flag, its evidence and its display identity together.
 /// </summary>
-internal interface IFlagRegistrationStorageService
+public interface IFlagRegistrationStorageService
 {
     /// <summary>
     /// Persists an observation under its registered workspace and repository.
     /// </summary>
+    /// <param name="request">Caller-owned identity, attribution and complete initial evidence package.</param>
+    /// <param name="cancellationToken">Cancels admission and writes before commit.</param>
+    /// <returns>The committed Flag and display identity. An uncertain result requires reconciliation.</returns>
     ValueTask<RegisteredFlag> RegisterAsync(RegisterFlag request, CancellationToken cancellationToken);
 
     /// <summary>

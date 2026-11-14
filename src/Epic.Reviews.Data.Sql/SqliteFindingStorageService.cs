@@ -17,7 +17,7 @@ namespace Epic.Reviews.Data.Sql;
 /// <summary>
 /// Serializes admission with SQLite's writer lock so replay works across host processes.
 /// </summary>
-internal sealed partial class SqliteFindingStorageService(IDbContextFactory<ReviewsDbContext> factory, IWorkspaceCatalogQueryService catalog, TimeProvider clock) : IFindingStorageService, IFlagRegistrationStorageService
+public sealed partial class SqliteFindingStorageService(IDbContextFactory<ReviewsDbContext> factory, IWorkspaceCatalogQueryService catalog, TimeProvider clock) : IFindingStorageService, IFlagRegistrationStorageService
 {
     private static readonly JsonSerializerOptions s_fingerprintJson = new() { DefaultIgnoreCondition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingNull };
     /// <inheritdoc/>
@@ -154,7 +154,7 @@ internal sealed partial class SqliteFindingStorageService(IDbContextFactory<Revi
     /// <summary>
     /// Saves the domain transition with EF's original version predicate.
     /// </summary>
-    internal ValueTask<bool> ReviseAsync(string id, ConcernContentRevision revision, DateTimeOffset updatedAt, CancellationToken cancellationToken) => ExecuteAsync(async db =>
+    public ValueTask<bool> ReviseAsync(string id, ConcernContentRevision revision, DateTimeOffset updatedAt, CancellationToken cancellationToken) => ExecuteAsync(async db =>
     {
         var identity = new FindingId(id);
         DomainFinding finding = await WithDetails(db).SingleAsync(x => x.Id == identity, cancellationToken);

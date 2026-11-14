@@ -4,11 +4,19 @@ using Epic.Reviews.Contracts.PullRequests;
 using Microsoft.TeamFoundation.SourceControl.WebApi;
 using Xunit;
 
-namespace Epic.UnitTests;
+namespace Epic.Connectors.Tests;
 
+/// <summary>
+/// Pins the Azure DevOps comment write path: scope, anchoring, receipts and the checks that run before a write
+/// leaves.
+/// </summary>
 [Trait("Requirement", "ado-pull-request-adapters")]
 public sealed class AdoPullRequestCommentTests
 {
+    /// <summary>
+    /// Posts, replies, edits and deletes within the thread the provider assigned. A file comment carries its
+    /// path, line range and change tracking id.
+    /// </summary>
     [Theory]
     [InlineData(false)]
     [InlineData(true)]
@@ -58,6 +66,9 @@ public sealed class AdoPullRequestCommentTests
         Assert.Equal(4, api.TokenReads);
     }
 
+    /// <summary>
+    /// Accepts the repository GUID in D, N and B format and returns references in canonical form.
+    /// </summary>
     [Theory]
     [InlineData("D")]
     [InlineData("N")]
@@ -79,6 +90,9 @@ public sealed class AdoPullRequestCommentTests
         Assert.Equal(new(AdoTestApi.Identity, CommentKind.General, "8", "10"), reply);
     }
 
+    /// <summary>
+    /// Finds the change tracking id of a file that sits on the second page of iteration changes.
+    /// </summary>
     [Fact]
     public async Task Post_ResolvesChangeTrackingAcrossIterationPages()
     {
@@ -112,6 +126,10 @@ public sealed class AdoPullRequestCommentTests
         Assert.Equal(1, api.Git.ChangeRequests[1].Skip);
     }
 
+    /// <summary>
+    /// Refuses a file comment as a stale revision when summary or iteration no longer match the anchored
+    /// commit, or no iteration exists. Nothing is posted.
+    /// </summary>
     [Theory]
     [InlineData("summary")]
     [InlineData("iteration")]
@@ -132,6 +150,10 @@ public sealed class AdoPullRequestCommentTests
         Assert.True(Assert.Single(api.Connections).IsDisposed);
     }
 
+    /// <summary>
+    /// Refuses a file comment when the file is missing or deleted in the iteration (validation) or the change
+    /// list is malformed (invalid response). Nothing is posted.
+    /// </summary>
     [Theory]
     [InlineData("missing", PullRequestFailureKind.Validation)]
     [InlineData("deleted", PullRequestFailureKind.Validation)]
@@ -173,6 +195,9 @@ public sealed class AdoPullRequestCommentTests
         Assert.Empty(api.Git.CreatedThreads);
     }
 
+    /// <summary>
+    /// Refuses an iteration id that is missing, zero or above 32767.
+    /// </summary>
     [Theory]
     [InlineData(null)]
     [InlineData(0)]
@@ -190,6 +215,10 @@ public sealed class AdoPullRequestCommentTests
         Assert.Empty(api.Git.CreatedThreads);
     }
 
+    /// <summary>
+    /// Reports a malformed post receipt as an invalid response, says the write may have completed and sends it
+    /// once.
+    /// </summary>
     [Theory]
     [InlineData("thread")]
     [InlineData("thread-id")]
@@ -255,6 +284,10 @@ public sealed class AdoPullRequestCommentTests
         Assert.True(Assert.Single(api.Connections).IsDisposed);
     }
 
+    /// <summary>
+    /// Reports a malformed reply receipt as an invalid response, says the write may have completed and sends it
+    /// once.
+    /// </summary>
     [Theory]
     [InlineData("null")]
     [InlineData("id")]
@@ -299,6 +332,9 @@ public sealed class AdoPullRequestCommentTests
         Assert.Single(api.Git.CreatedComments);
     }
 
+    /// <summary>
+    /// Reports an edit receipt that names another comment as an invalid response, after a single update.
+    /// </summary>
     [Fact]
     public async Task Edit_RejectsAnotherCommentInWriteReceipt()
     {
@@ -317,6 +353,10 @@ public sealed class AdoPullRequestCommentTests
         Assert.Single(api.Git.UpdatedComments);
     }
 
+    /// <summary>
+    /// Refuses reply, edit and delete with an identity mismatch when the target sits in another repository,
+    /// request or thread, or is missing, deleted, of another kind or system-authored.
+    /// </summary>
     [Theory]
     [InlineData("reply")]
     [InlineData("edit")]
@@ -367,6 +407,9 @@ public sealed class AdoPullRequestCommentTests
         }
     }
 
+    /// <summary>
+    /// Throws synchronously on a malformed comment reference, before settings or the token are read.
+    /// </summary>
     [Theory]
     [InlineData("kind")]
     [InlineData("thread")]
@@ -390,6 +433,10 @@ public sealed class AdoPullRequestCommentTests
         Assert.Equal(0, api.TokenReads);
     }
 
+    /// <summary>
+    /// Throws synchronously on null, empty or blank content for post, reply and edit, before settings or the
+    /// token are read.
+    /// </summary>
     [Theory]
     [InlineData(null)]
     [InlineData("")]

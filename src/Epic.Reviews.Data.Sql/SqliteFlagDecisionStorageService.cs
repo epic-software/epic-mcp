@@ -3,6 +3,7 @@ using Epic.Reviews.Domain.Flag;
 using Epic.Workspace.Contracts;
 using Microsoft.Data.Sqlite;
 using Microsoft.EntityFrameworkCore;
+using Microsoft.EntityFrameworkCore.ChangeTracking;
 using Microsoft.EntityFrameworkCore.Storage;
 using DomainFinding = Epic.Reviews.Domain.Finding;
 
@@ -11,12 +12,12 @@ namespace Epic.Reviews.Data.Sql;
 /// <summary>
 /// Owns SQL lifetime and atomicity while the application chooses the decision.
 /// </summary>
-internal sealed class SqliteFlagDecisionStorageService(IDbContextFactory<ReviewsDbContext> factory, IWorkspaceCatalogQueryService catalog) : IFlagDecisionStorageService
+public sealed class SqliteFlagDecisionStorageService(IDbContextFactory<ReviewsDbContext> factory, IWorkspaceCatalogQueryService catalog) : IFlagDecisionStorageService
 {
     /// <inheritdoc/>
     public async Task<IFlagDecisionTransaction> BeginAsync(Guid workspaceId, FlagId flagId, CancellationToken cancellationToken)
     {
-        var db = await factory.CreateDbContextAsync(cancellationToken);
+        ReviewsDbContext db = await factory.CreateDbContextAsync(cancellationToken);
         SqliteTransaction? transaction = null;
         IDbContextTransaction? enlistment = null;
         try
@@ -26,18 +27,25 @@ internal sealed class SqliteFlagDecisionStorageService(IDbContextFactory<Reviews
             enlistment = db.Database.UseTransaction(transaction)!;
             var repositories = catalog.ListRepositories(workspaceId, cancellationToken: cancellationToken)
                 .Select(row => row.RepositoryId.ToString("D")).ToArray();
-            var flag = await db.Set<Flag>().Include(x => x.Decision).Include(x => x.DraftContentRevision)
+            Flag flag = await db.Set<Flag>().Include(x => x.Decision).Include(x => x.DraftContentRevision)
                 .SingleOrDefaultAsync(x => x.Id == flagId && repositories.Contains(EF.Property<string>(x, "RepositoryId")), cancellationToken)
                 ?? throw new FlagNotFoundException(flagId.Value);
             return new DecisionTransaction(db, transaction, enlistment, flag);
         }
         catch (Exception error)
         {
-            if (enlistment is not null) await enlistment.DisposeAsync();
+            if (enlistment is not null)
+            {
+                await enlistment.DisposeAsync();
+            }
+
             transaction?.Dispose();
             await db.DisposeAsync();
             if (error is SqliteException or IOException or InvalidDataException)
+            {
                 throw new ReviewStorageException(ReviewStorageFailure.Unavailable, "The review store is unavailable.", error);
+            }
+
             throw;
         }
     }
@@ -48,15 +56,15 @@ internal sealed class SqliteFlagDecisionStorageService(IDbContextFactory<Reviews
 
         public async Task CommitAsync(Flag decided, DomainFinding? finding, CancellationToken cancellationToken)
         {
-            var entry = db.Entry(flag);
+            EntityEntry<Flag> entry = db.Entry(flag);
             var repositoryId = entry.Property<string>("RepositoryId").CurrentValue!;
             if (finding is not null)
             {
-                var retained = await SqliteFindingStorageService.AddFindingAsync(db, finding, cancellationToken, repositoryId);
+                DomainFinding retained = await SqliteFindingStorageService.AddFindingAsync(db, finding, cancellationToken, repositoryId);
                 db.Entry(retained).Property("PullRequestId").CurrentValue = entry.Property<string?>("PullRequestId").CurrentValue;
             }
             entry.CurrentValues.SetValues(decided);
-            var decision = db.Entry(decided.Decision!);
+            EntityEntry<FlagDecision> decision = db.Entry(decided.Decision!);
             decision.Property("FlagId").CurrentValue = flag.Id;
             decision.Property("RepositoryId").CurrentValue = repositoryId;
             decision.Property("ReviewedRevisionId").CurrentValue = entry.Property<string>("RevisionId").CurrentValue!;

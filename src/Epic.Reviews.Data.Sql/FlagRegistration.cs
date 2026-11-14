@@ -9,7 +9,7 @@ using Microsoft.EntityFrameworkCore.Storage;
 
 namespace Epic.Reviews.Data.Sql;
 
-internal sealed partial class SqliteFindingStorageService
+public sealed partial class SqliteFindingStorageService
 {
     /// <inheritdoc/>
     public ValueTask<RegisteredFlag> RegisterAsync(RegisterFlag request, CancellationToken cancellationToken) => ExecuteAsync(async db =>

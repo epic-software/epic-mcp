@@ -12,6 +12,13 @@ public sealed class RecoveryAcceptanceTests
     /// A rejected SaveChanges must roll back its staged Finding and retain the provider diagnostic.
     /// </summary>
     /// <param name="verdict">Each terminal verdict.</param>
+    /// <remarks>
+    /// <para>Given a valid Raised Flag, a deliberate SQLite trigger aborts insertion of its decision during
+    /// SaveChanges. Each defined verdict must fail as <c>ReviewStorageFailure.Unavailable</c>.</para>
+    /// <para>The asserted exception chain is ReviewStorageException to DbUpdateException to SqliteException,
+    /// including extended code 1811 and stable save-failure context. Provider recreation must still expose Raised
+    /// evidence with no decision or Finding. This case rejects saving, before commit success.</para>
+    /// </remarks>
     [Theory]
     [MemberData(nameof(VerdictCases.Values), MemberType = typeof(VerdictCases))]
     [EpicRequirement("BR-REVIEW-RECOVERY")]
@@ -37,6 +44,13 @@ public sealed class RecoveryAcceptanceTests
     /// A deferred constraint failure at commit must expose uncertainty and leave no committed half-result.
     /// </summary>
     /// <param name="verdict">Each terminal verdict.</param>
+    /// <remarks>
+    /// <para>Given a valid Raised Flag, a deferred foreign-key trigger permits save work but rejects transaction
+    /// commit. Each verdict must report OutcomeUnknown with the retained SQLite cause and the same-verdict
+    /// reconciliation instruction.</para>
+    /// <para>Fresh state must still be Raised with no decision or Finding. The trigger forces a rollback in this
+    /// fixture; the test does not infer durable state solely from the adapter's uncertainty classification.</para>
+    /// </remarks>
     [Theory]
     [MemberData(nameof(VerdictCases.Values), MemberType = typeof(VerdictCases))]
     [EpicRequirement("BR-REVIEW-RECOVERY")]
@@ -61,6 +75,13 @@ public sealed class RecoveryAcceptanceTests
     /// <param name="verdict">Each terminal verdict.</param>
     /// <param name="status">The required retained status.</param>
     /// <param name="findingCount">The required Finding count.</param>
+    /// <remarks>
+    /// <para>Given an earlier decision attempt failed because of the save trigger, remove that transient fault and
+    /// recreate the provider. Retry the same Flag identity and verdict.</para>
+    /// <para>The retry must commit the expected terminal status and Finding count. The rejected attempt is
+    /// arrangement for the recovery outcome; original failure classification is covered by
+    /// <see cref="DecideAsync_SaveRejected_RollsBackAllDecisionWrites"/>.</para>
+    /// </remarks>
     [Theory]
     [MemberData(nameof(VerdictCases.Terminal), MemberType = typeof(VerdictCases))]
     [EpicRequirement("BR-REVIEW-RECOVERY")]
@@ -84,6 +105,17 @@ public sealed class RecoveryAcceptanceTests
     /// A blocked transaction must receive the exact caller token, remain pending and roll back on cooperative cancellation.
     /// </summary>
     /// <param name="verdict">Each terminal verdict.</param>
+    /// <remarks>
+    /// <para>Given a real acquired transaction, a cancellable gate holds the decorated commit contract. Before
+    /// cancellation, the command must remain pending and the exact linked caller token must reach both membership
+    /// admission and commit.</para>
+    /// <para>Cancelling that caller must produce an OperationCanceledException carrying its token, one commit
+    /// attempt, zero completed commits and one disposal. A fresh provider must still read Raised evidence without a
+    /// decision or Finding.</para>
+    /// <para>The gate sits before the adapter's inner commit method. This checks application awaiting, token
+    /// forwarding and disposal of an acquired transaction; it does not inject cancellation inside SQLite
+    /// SaveChanges.</para>
+    /// </remarks>
     [Theory]
     [MemberData(nameof(VerdictCases.Values), MemberType = typeof(VerdictCases))]
     [EpicRequirement("BR-REVIEW-RECOVERY")]
@@ -134,6 +166,14 @@ public sealed class RecoveryAcceptanceTests
     /// <param name="verdict">Each terminal verdict.</param>
     /// <param name="status">The retained status.</param>
     /// <param name="findingCount">The retained Finding count.</param>
+    /// <remarks>
+    /// <para>Given the real storage commit succeeds, the post-commit hook throws one specific IOException to
+    /// discard its response. Arrangement checks the same exception instance escaped and the committed transaction
+    /// was disposed.</para>
+    /// <para>After clearing the hook, recreating the provider and advancing the clock, a different reviewer retries
+    /// the same verdict. The complete durable receipt, original reviewer/time and Finding inventory must remain
+    /// unchanged. A thrown response error is not evidence that the commit rolled back.</para>
+    /// </remarks>
     [Theory]
     [MemberData(nameof(VerdictCases.Terminal), MemberType = typeof(VerdictCases))]
     [EpicRequirement("BR-REVIEW-RECOVERY")]
@@ -167,6 +207,13 @@ public sealed class RecoveryAcceptanceTests
     /// <param name="verdict">Each terminal verdict.</param>
     /// <param name="status">The retained status.</param>
     /// <param name="findingCount">The retained Finding count.</param>
+    /// <remarks>
+    /// <para>Given the post-commit hook cancels the exact caller only after storage commit succeeds, await the
+    /// decision service's return.</para>
+    /// <para>The caller must be cancelled while the receipt still identifies the committed verdict and Late
+    /// reviewer. A fresh provider must retain the terminal state and expected Finding count. This covers the
+    /// current application's late-cancellation ordering, not cancellation during native commit.</para>
+    /// </remarks>
     [Theory]
     [MemberData(nameof(VerdictCases.Terminal), MemberType = typeof(VerdictCases))]
     [EpicRequirement("BR-REVIEW-RECOVERY")]

@@ -2,7 +2,7 @@ import { AppBridge, PostMessageTransport } from "@modelcontextprotocol/ext-apps/
 
 const frame = document.querySelector("iframe")
 const status = document.querySelector("#status")
-const token = document.documentElement.dataset.bridgeToken
+const { bridgeToken: token, viewUrl } = document.documentElement.dataset
 const dark = matchMedia("(prefers-color-scheme: dark)")
 const hostInfo = { name: document.title + " browser host", version: "1.0.0" }
 const bridge = new AppBridge(null, hostInfo, { serverTools: {}, serverResources: {}, openLinks: {} }, {
@@ -43,4 +43,4 @@ bridge.oninitialized = async () => {
 }
 dark.addEventListener("change", () => bridge.sendHostContextChange({ theme: dark.matches ? "dark" : "light" }))
 await bridge.connect(new PostMessageTransport(frame.contentWindow, frame.contentWindow))
-frame.src = "/view"
+frame.src = viewUrl

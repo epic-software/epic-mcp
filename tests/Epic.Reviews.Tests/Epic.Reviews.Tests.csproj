@@ -4,6 +4,7 @@
   </PropertyGroup>
   <Import Project="../TestProject.props" />
   <ItemGroup>
+    <Compile Include="../Fixtures/ReviewTestData.cs" Link="Fixtures/ReviewTestData.cs" />
     <ProjectReference Include="../../src/Epic.Reviews.Composition/Epic.Reviews.Composition.csproj" />
     <ProjectReference Include="../../src/Epic.Reviews.Domain/Epic.Reviews.Domain.csproj" />
     <ProjectReference Include="../../src/Epic.Reviews.Data.Sql/Epic.Reviews.Data.Sql.csproj" />

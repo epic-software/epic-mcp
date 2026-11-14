@@ -77,6 +77,7 @@ const receipt: FlagDecisionReceipt = { flagId: flag.id, verdict: "Dismissed", fi
 const decision = deferred<FlagDecisionReceipt>()
 const detail = deferred<FindingDetail>()
 const reviews: ReviewGateway = {
+  postFindingComment: async () => { throw new Error("Unexpected comment publication") },
   readReviewOverview: async (): Promise<ReviewSnapshot> => ({ findings: { items: [], nextCursor: 1 }, flags: { items: [flag], nextCursor: null } }),
   decideFlag: () => decision.promise,
   readFindingDetail: () => detail.promise,

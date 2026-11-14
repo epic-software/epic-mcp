@@ -41,7 +41,7 @@ internal sealed class PullRequestService(GitHttpClient gitClient, IPullRequestPo
         if (string.IsNullOrWhiteSpace(source) || string.IsNullOrWhiteSpace(target)
             || iteration is null || iteration.Id is not > 0 || iteration.SourceRefCommit?.CommitId != source)
         {
-            throw new PullRequestAccessException("The pull request iteration differs from its summary. Retry the read.");
+            throw new PullRequestAccessException("The pull request iteration differs from its summary. Retry the read.", PullRequestFailureKind.StaleRevision);
         }
 
         Task<IReadOnlyList<PullRequestCommit>> commits = CommitsAsync(project, repository, pullRequestNumber, cancellationToken);
@@ -60,7 +60,7 @@ internal sealed class PullRequestService(GitHttpClient gitClient, IPullRequestPo
             || pullRequest.Repository.Id != observed.Repository.Id
             || pullRequest.ForkSource?.Repository?.Id != observed.ForkSource?.Repository?.Id)
         {
-            throw new PullRequestAccessException("The pull request changed while its details were loading. Retry the read.");
+            throw new PullRequestAccessException("The pull request changed while its details were loading. Retry the read.", PullRequestFailureKind.StaleRevision);
         }
 
         PullRequestPolicies policies = await evaluations;

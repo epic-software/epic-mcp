@@ -39,7 +39,7 @@ public sealed class WorkspaceAppTests
         Assert.Contains("create_workspace", server.Client.ServerInstructions!);
         Assert.Contains("open_work_item", server.Client.ServerInstructions!);
         Assert.DoesNotContain(tools, tool => tool.Name == "workspace_work_item_read");
-        foreach (var reviewTool in new[] { "workspace_findings_list", "workspace_flag_decide", "reviews_finding_detail", "reviews_flag_detail" })
+        foreach (var reviewTool in new[] { "workspace_findings_list", "workspace_flag_decide", "reviews_finding_detail", "reviews_flag_detail", "reviews_finding_comment_post" })
         {
             Assert.DoesNotContain(tools, tool => tool.Name == reviewTool);
             McpProtocolException error = await Assert.ThrowsAsync<McpProtocolException>(() => server.Client.CallToolAsync(reviewTool).AsTask());
@@ -54,8 +54,8 @@ public sealed class WorkspaceAppTests
         }
 
         CallToolResult launch = await server.Client.CallToolAsync("workspace_open");
-        Assert.Equal("Open the Epic view to create your first workspace.",
-            Assert.IsType<TextContentBlock>(Assert.Single(launch.Content)).Text);
+        Assert.StartsWith("No workspace is registered yet. This client cannot display the Epic workspace view.",
+            Assert.IsType<TextContentBlock>(Assert.Single(launch.Content)).Text, StringComparison.Ordinal);
         Assert.Equal("setup", launch.StructuredContent!.Value.GetProperty("mode").GetString());
         Assert.True(launch.StructuredContent.Value.GetProperty("firstWorkspace").GetBoolean());
         Assert.False(launch.StructuredContent.Value.GetProperty("reviewsAvailable").GetBoolean());
@@ -291,7 +291,7 @@ public sealed class WorkspaceAppTests
         await using ServerProcess first = await ServerProcess.StartAsync("reviews,workspace,workspace-catalog", extra: environment, capabilities: s_apps);
         await using ServerProcess second = await ServerProcess.StartAsync("reviews,workspace,workspace-catalog", extra: environment, capabilities: s_apps);
         IList<McpClientTool> tools = await first.Client.ListToolsAsync();
-        foreach (var reviewTool in new[] { "workspace_findings_list", "workspace_flag_decide", "reviews_finding_detail", "reviews_flag_detail" })
+        foreach (var reviewTool in new[] { "workspace_findings_list", "workspace_flag_decide", "reviews_finding_detail", "reviews_flag_detail", "reviews_finding_comment_post" })
         {
             McpClientTool tool = Assert.Single(tools, tool => tool.Name == reviewTool);
             JsonNode ui = tool.ProtocolTool.Meta!["ui"]!;
@@ -304,6 +304,7 @@ public sealed class WorkspaceAppTests
                 "workspace_flag_decide" => ["flagId", "verdict", "workspaceId"],
                 "reviews_finding_detail" => ["findingId", "workspaceId"],
                 "reviews_flag_detail" => ["flagId", "workspaceId"],
+                "reviews_finding_comment_post" => ["body", "findingId", "operationKey", "placement", "revisionId", "workspaceId"],
                 _ => new[] { "findingCursor", "flagCursor", "pageSize", "workspaceId" }
             }, arguments);
         }
@@ -548,6 +549,10 @@ public sealed class WorkspaceAppTests
         Assert.True(JsonElement.DeepEquals(before, await Call(server, "model_get")));
     }
 
+    /// <summary>
+    /// Retains admitted connector preferences across restarts while rejecting invalid and unauthorized edits without disclosing the token.
+    /// </summary>
+    /// <remarks>The organization rejection checks the supported address format. It does not depend on protocol-name casing in diagnostic prose or contact a provider.</remarks>
     [Fact]
     public async Task Settings_PersistAcrossRestartAndRejectInvalidEditsWithoutExposingTheToken()
     {
@@ -564,7 +569,7 @@ public sealed class WorkspaceAppTests
             Assert.Equal(style, saved.GetProperty("azureDevOpsCommentWritingStyle").GetString());
             Assert.DoesNotContain(token, saved.GetRawText());
             await Error(server, "settings_page_save", "1000 characters", SettingsEdit("https://dev.azure.com/other", style + "x"));
-            await Error(server, "settings_page_save", "HTTPS", SettingsEdit("http://dev.azure.com/other", "Other"));
+            await Error(server, "settings_page_save", "dev.azure.com/{organization}", SettingsEdit("http://dev.azure.com/other", "Other"));
         }
         await using (ServerProcess reopened = await ServerProcess.StartAsync("workspace", extra: environment, capabilities: s_apps))
         {

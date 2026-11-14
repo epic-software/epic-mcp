@@ -8,11 +8,19 @@ using Microsoft.VisualStudio.Services.Common;
 using Microsoft.VisualStudio.Services.WebApi;
 using Xunit;
 
-namespace Epic.UnitTests;
+namespace Epic.Connectors.Tests;
 
+/// <summary>
+/// Pins work item retrieval (link depth, batching, test case expansion) and the Markdown report written from
+/// it.
+/// </summary>
 [Trait("Requirement", "ado-related-work-items")]
 public sealed class AdoWorkItemTests
 {
+    /// <summary>
+    /// Pins the dossier template character for character with CRLF, and that its instructions name no index
+    /// tool.
+    /// </summary>
     [Fact, Trait("Requirement", "ado-work-item-index-document")]
     public void DossierTemplate_KeepsEvidenceAuthoringWithTheAdoSource()
     {
@@ -44,6 +52,10 @@ public sealed class AdoWorkItemTests
         AssertCrLf(WorkItemDossierTemplate.Markdown);
     }
 
+    /// <summary>
+    /// Retrieves the root with its direct links only, expands the linked test case with its shared steps and
+    /// writes all of it to one report file.
+    /// </summary>
     [Fact]
     public async Task RetrieveAndWrite_StopsAfterOneHopAndExpandsDirectTestCases()
     {
@@ -104,6 +116,9 @@ public sealed class AdoWorkItemTests
         AssertCrLf(markdown);
     }
 
+    /// <summary>
+    /// Expands shared steps when the root itself is a test case.
+    /// </summary>
     [Fact]
     public async Task RetrieveAndWrite_TestCaseRootExpandsSharedSteps()
     {
@@ -119,6 +134,9 @@ public sealed class AdoWorkItemTests
         AssertCrLf(markdown);
     }
 
+    /// <summary>
+    /// Makes exactly one request for a root without links.
+    /// </summary>
     [Fact]
     public async Task Retrieve_UnlinkedRootAvoidsTestCaseRequests()
     {
@@ -131,6 +149,9 @@ public sealed class AdoWorkItemTests
         Assert.Single(client.Requests);
     }
 
+    /// <summary>
+    /// Fetches 405 linked items in batches of at most 200.
+    /// </summary>
     [Fact]
     public async Task Retrieve_MoreThanTwoHundredLinksUsesBoundedBatches()
     {
@@ -144,6 +165,9 @@ public sealed class AdoWorkItemTests
         Assert.All(client.Requests, request => Assert.Equal(WorkItemExpand.Relations, request.Expand));
     }
 
+    /// <summary>
+    /// Follows a chain of links up to the requested depth and reads no comments on that path.
+    /// </summary>
     [Theory]
     [InlineData(1, 2)]
     [InlineData(2, 3)]
@@ -158,6 +182,9 @@ public sealed class AdoWorkItemTests
         Assert.Empty(client.CommentRequests);
     }
 
+    /// <summary>
+    /// Places an item reachable by two paths on the shorter one, so its own links still fit within the depth.
+    /// </summary>
     [Fact]
     public async Task Retrieve_ShortestPathPreservesDepthForFurtherLinks()
     {
@@ -174,6 +201,9 @@ public sealed class AdoWorkItemTests
         Assert.Equal(5, Assert.Single(Assert.Single(root.Related).Children).Id);
     }
 
+    /// <summary>
+    /// Rejects a depth of zero or below before any request.
+    /// </summary>
     [Theory]
     [InlineData(0)]
     [InlineData(-1)]
@@ -185,6 +215,9 @@ public sealed class AdoWorkItemTests
         Assert.Empty(client.Requests);
     }
 
+    /// <summary>
+    /// Follows children and other relations independently, and skips relation expansion when both are off.
+    /// </summary>
     [Theory]
     [InlineData(true, false, 2)]
     [InlineData(false, true, 3)]
@@ -200,6 +233,9 @@ public sealed class AdoWorkItemTests
         Assert.Equal(children || related ? WorkItemExpand.Relations : WorkItemExpand.None, client.Requests[0].Expand);
     }
 
+    /// <summary>
+    /// Deduplicates the requested roots and keeps each one a root, even when they link to each other.
+    /// </summary>
     [Fact]
     public async Task Retrieve_DuplicateRootsRemainRootsDespiteTheirLinks()
     {
@@ -212,6 +248,9 @@ public sealed class AdoWorkItemTests
         Assert.Single(client.Requests);
     }
 
+    /// <summary>
+    /// Rejects a root id of zero or below before any request.
+    /// </summary>
     [Theory]
     [InlineData(0)]
     [InlineData(-1)]
@@ -222,6 +261,9 @@ public sealed class AdoWorkItemTests
         Assert.Empty(client.Requests);
     }
 
+    /// <summary>
+    /// Stops after the request in flight when the caller cancels. The next batch is not sent.
+    /// </summary>
     [Fact]
     public async Task Retrieve_CancellationStopsBeforeTheNextLinkBatch()
     {
@@ -234,6 +276,9 @@ public sealed class AdoWorkItemTests
         Assert.Single(client.Requests);
     }
 
+    /// <summary>
+    /// Sends nothing for a call that is already cancelled.
+    /// </summary>
     [Fact]
     public async Task Retrieve_PreCanceledCallAvoidsProviderAccess()
     {
@@ -244,6 +289,9 @@ public sealed class AdoWorkItemTests
         Assert.Empty(client.Requests);
     }
 
+    /// <summary>
+    /// Fails the whole retrieval with the provider's own exception when a linked item cannot be read.
+    /// </summary>
     [Fact]
     public async Task Retrieve_InaccessibleLinkedItemPropagatesFailure()
     {
@@ -255,6 +303,9 @@ public sealed class AdoWorkItemTests
         Assert.Same(failure, error);
     }
 
+    /// <summary>
+    /// Fails when a shared steps reference points at a work item of another type.
+    /// </summary>
     [Fact]
     public async Task Retrieve_InvalidSharedStepTypePropagatesFailure()
     {
@@ -265,6 +316,10 @@ public sealed class AdoWorkItemTests
         Assert.Contains("not a Shared Steps", error.Message);
     }
 
+    /// <summary>
+    /// Writes both report kinds with CRLF only, escaped table pipes and indented multi-line steps, under the
+    /// file name of the kind.
+    /// </summary>
     [Theory]
     [InlineData(false)]
     [InlineData(true)]
@@ -285,6 +340,9 @@ public sealed class AdoWorkItemTests
         AssertCrLf(markdown);
     }
 
+    /// <summary>
+    /// Creates no directory for a call that is already cancelled.
+    /// </summary>
     [Fact]
     public async Task Write_PreCanceledCallCreatesNoDirectory()
     {
@@ -296,6 +354,9 @@ public sealed class AdoWorkItemTests
         Assert.False(Directory.Exists(report.Path));
     }
 
+    /// <summary>
+    /// Renders the same header and field table through all three entry points.
+    /// </summary>
     [Theory]
     [InlineData("work-item")]
     [InlineData("test-case")]
@@ -322,6 +383,22 @@ public sealed class AdoWorkItemTests
 
         Assert.Equal("# Test Case 5: Title\r\n\r\n| | |\r\n| - | - |\r\n| State | Active |\r\n| Assigned to | Reviewer |\r\n| Note | A \\| B |\r\n\r\n## Description\r\n\r\nFirst\r\nSecond\r\n\r\n",
             await File.ReadAllTextAsync(path));
+    }
+
+    /// <summary>
+    /// Pins that tag stripping applies to HTML values only.
+    /// </summary>
+    [Theory]
+    [InlineData("Returns List<string> for every caller")]
+    [InlineData("Fails when a < b and b > c")]
+    public void Render_PlainTextWithAngleBrackets_KeepsTheText(string note)
+    {
+        var fields = new Dictionary<string, string> { ["Custom.Note"] = note };
+        var item = new WorkItemInfo(1, "Task", "Title", "Active", null, fields, [], [], [], []);
+
+        string markdown = new MarkdownWriter().Render(new RelatedWorkItems(item, []));
+
+        Assert.Contains(note, markdown);
     }
 
     private static IRelatedWorkItemRetriever Retriever(WorkItemClient client)

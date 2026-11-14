@@ -48,7 +48,7 @@ public sealed class IndexAdmissionTests
         (string path, Guid workspace, IndexTestApplication documents) = await PrepareAsync(directory);
         IndexFolder folder = documents.Catalogs.CreateFolder(workspace, "research", "Reports");
         documents.Documents.Upload(new(Guid.NewGuid(), new(workspace, "research"), folder.Id, "Report.md", Encode("Passage"), null, null), CancellationToken.None);
-        var restarted = new IndexTestApplication(new SqliteIndexStorageService(path, new SqliteWorkspaceCatalogQueryService(path)));
+        var restarted = new IndexTestApplication(new IndexTestStore(path, new SqliteWorkspaceCatalogQueryService(path)));
 
         Assert.Throws<InvalidOperationException>(() => restarted.Catalogs.CreateFolder(workspace, "research", "REPORTS"));
         Assert.Throws<InvalidOperationException>(() => restarted.Documents.Upload(new(Guid.NewGuid(), new(workspace, "research"), folder.Id, "REPORT.MD", Encode("Other"), null, null), CancellationToken.None));
@@ -72,7 +72,7 @@ public sealed class IndexAdmissionTests
         var draft = new DossierDraft(Guid.NewGuid(), Guid.NewGuid(), null, " Dossier ", null, " Summary ",
             page, [], [upload.DocumentId], [statement]);
         DossierEntry saved = documents.Dossiers.SaveDossier(workspace, "research", draft, CancellationToken.None);
-        var restarted = new IndexTestApplication(new SqliteIndexStorageService(path, new SqliteWorkspaceCatalogQueryService(path)));
+        var restarted = new IndexTestApplication(new IndexTestStore(path, new SqliteWorkspaceCatalogQueryService(path)));
         DossierDraft edited = restarted.Dossiers.EditDossier(workspace, "research", saved.Id);
         Assert.Equal("Dossier", edited.Title);
         Assert.Equal("Main", edited.MainPage.Title);
@@ -114,7 +114,7 @@ public sealed class IndexAdmissionTests
         Guid workspace = Guid.NewGuid();
         await using EpicDbContext db = EpicDbContextFactory.Create(path);
         db.InsertWorkspace(workspace.ToString("D"), WorkspaceCatalogScope.OrganizationId.ToString("D"), "admission", "Admission");
-        var documents = new IndexTestApplication(new SqliteIndexStorageService(path, new SqliteWorkspaceCatalogQueryService(path)));
+        var documents = new IndexTestApplication(new IndexTestStore(path, new SqliteWorkspaceCatalogQueryService(path)));
         documents.Catalogs.CreateIndex(workspace, "research", "Research", "", CancellationToken.None);
         return (path, workspace, documents);
     }

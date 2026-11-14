@@ -5,11 +5,22 @@ using Microsoft.VisualStudio.Services.Common;
 using Microsoft.VisualStudio.Services.WebApi;
 using Xunit;
 
-namespace Epic.UnitTests;
+namespace Epic.Connectors.Tests;
 
+/// <summary>
+/// Pins how every Azure DevOps operation reports a failure: translated, unchanged or cancelled.
+/// </summary>
 [Trait("Requirement", "ado-pull-request-adapters")]
 public sealed class AdoPullRequestFailureTests
 {
+    /// <summary>
+    /// Maps each provider failure to its recovery kind, keeps the cause as inner exception and keeps the token
+    /// out of the message.
+    /// </summary>
+    /// <remarks>
+    /// Every row runs all failures from <c>ProviderFailures</c> against one operation. A write is dispatched
+    /// exactly once. When its outcome is unknown, the message says it may have completed.
+    /// </remarks>
     [Theory]
     [InlineData("list")]
     [InlineData("get")]
@@ -44,6 +55,9 @@ public sealed class AdoPullRequestFailureTests
         }
     }
 
+    /// <summary>
+    /// Lets programming errors through untranslated and still disposes the connection.
+    /// </summary>
     [Theory]
     [InlineData("list")]
     [InlineData("get")]
@@ -67,6 +81,9 @@ public sealed class AdoPullRequestFailureTests
         }
     }
 
+    /// <summary>
+    /// Surfaces the caller's own token when it fires during a provider read, with no write dispatched.
+    /// </summary>
     [Theory]
     [InlineData(false)]
     [InlineData(true)]

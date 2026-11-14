@@ -5,11 +5,17 @@ using Microsoft.TeamFoundation.SourceControl.WebApi;
 using Microsoft.VisualStudio.Services.Common;
 using Xunit;
 
-namespace Epic.UnitTests;
+namespace Epic.Connectors.Tests;
 
+/// <summary>
+/// Pins repository discovery: what it returns, and what it leaves unread until the organization is trusted.
+/// </summary>
 [Trait("Requirement", "repository-discovery")]
 public sealed class AdoRepositoryTests
 {
+    /// <summary>
+    /// Returns the provider's repository id and default branch, and null for a repository without branches.
+    /// </summary>
     [Fact]
     public async Task Discovery_PreservesProviderIdentityAndEmptyRepositoryBranches()
     {
@@ -24,6 +30,9 @@ public sealed class AdoRepositoryTests
         Assert.Null(repositories[1].DefaultBranch);
     }
 
+    /// <summary>
+    /// Fails with a validation kind on an untrusted configured organization, before the token is read.
+    /// </summary>
     [Fact]
     public async Task Discovery_RejectsUntrustedConfigurationBeforeCredentials()
     {
@@ -33,6 +42,9 @@ public sealed class AdoRepositoryTests
         Assert.Equal(PullRequestFailureKind.Validation, error.Kind);
     }
 
+    /// <summary>
+    /// Honors a cancelled call before settings are read.
+    /// </summary>
     [Fact]
     public async Task Discovery_PropagatesCancellationBeforeConfigurationAccess()
     {
@@ -40,6 +52,9 @@ public sealed class AdoRepositoryTests
         await Assert.ThrowsAnyAsync<OperationCanceledException>(() => service.ListAsync("Project", new CancellationToken(true)));
     }
 
+    /// <summary>
+    /// Lets an <see cref="InvalidOperationException"/> from the client surface unchanged.
+    /// </summary>
     [Fact]
     public async Task Discovery_DoesNotHideProgrammingErrorsAsProviderFailures()
     {

@@ -31,7 +31,7 @@ public sealed class IndexQueryTests
         {
             db.InsertWorkspace(workspace.ToString("D"), WorkspaceCatalogScope.OrganizationId.ToString("D"), "queries", "Queries");
         }
-        var store = new SqliteIndexStorageService(path, new SqliteWorkspaceCatalogQueryService(path));
+        var store = new IndexTestStore(path, new SqliteWorkspaceCatalogQueryService(path));
         store.CreateIndex(new KnowledgeIndex(workspace, "research", "Research", ""), CancellationToken.None);
         DossierStatementDraft[] statements = Enumerable.Range(0, count).Select(number => new DossierStatementDraft(Guid.NewGuid(), Guid.NewGuid(), "Claim " + number, [])).ToArray();
         DossierLinkDraft[] links = statements.Select((statement, number) => new DossierLinkDraft(new(Guid.NewGuid(), "Page " + number, "", [new(statement.RevisionId, 0)]))).ToArray();
@@ -66,7 +66,7 @@ public sealed class IndexQueryTests
     }
 
     [Fact]
-    public async Task BorrowedContext_DisposalLeavesConnectionAndTransactionWithTheirCaller()
+    public async Task Catalog_OpenCallerTransaction_PreservesCallerConnectionAndTransaction()
     {
         using var directory = new TemporaryDirectory();
         var path = Path.Combine(directory.Path, "epic.db");
@@ -74,10 +74,8 @@ public sealed class IndexQueryTests
         using var connection = new SqliteConnection(EpicDatabase.ConnectionString(path));
         connection.Open();
         using SqliteTransaction transaction = connection.BeginTransaction(deferred: false);
-        using (var context = IndexDbContext.Borrow(connection, transaction))
-        {
-            Assert.Empty(context.Set<IndexRow>().AsNoTracking());
-        }
+        var store = new IndexTestStore(path, new SqliteWorkspaceCatalogQueryService(path));
+        Assert.Empty(store.Catalog().Indexes);
 
         Assert.Equal(ConnectionState.Open, connection.State);
         using SqliteCommand command = connection.CreateCommand();

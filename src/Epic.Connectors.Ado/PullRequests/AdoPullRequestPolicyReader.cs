@@ -31,6 +31,6 @@ internal sealed class AdoPullRequestPolicyReader(IAdoConnection connection) : IP
                 && evaluation.Configuration.IsBlocking)
             .Max(evaluation => (int?)evaluation.Configuration.Settings[MinimumApproverCountSetting]);
         return new(items.Select(evaluation => new PullRequestPolicy(evaluation.Configuration.Type.DisplayName,
-            evaluation.Status.ToString() ?? "Unknown", evaluation.Configuration.IsBlocking)).ToArray(), approvals);
+            evaluation.Status?.ToString() ?? "Unknown", evaluation.Configuration.IsBlocking)).ToArray(), approvals);
     }
 }

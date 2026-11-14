@@ -1,5 +1,5 @@
 import type { Immutable } from "../lib/review-state.ts"
-import type { ReproductionEvidence, FlagDecisionReceipt } from "../lib/review-contracts.ts"
+import type { FindingCommentReceipt, ReproductionEvidence, FlagDecisionReceipt } from "../lib/review-contracts.ts"
 // Presentation contracts describe evidence without establishing domain policy.
 export type ReviewCollection = "flags" | "findings" | "archive"
 export type SeverityTone = "critical" | "high" | "medium" | "low" | "neutral"
@@ -65,6 +65,7 @@ export interface FlagAttribution {
 }
 
 export interface FindingViewModel {
+  hasPostedComment?: boolean
   id: string
   displayId?: string
   owner: ReviewOwnerViewModel
@@ -99,6 +100,7 @@ export interface ReviewRemarkViewModel {
 }
 
 export interface ReviewWorkspaceViewModel {
+  commentPublications?: readonly Immutable<FindingCommentReceipt>[]
   findings: readonly FindingViewModel[]
   flags: readonly FlagViewModel[]
   contentRevisions: readonly ConcernContentRevisionViewModel[]
@@ -114,6 +116,8 @@ export interface FindingDetailViewModel {
 }
 
 export interface ReviewRowViewModel {
+  hasPostedComment?: boolean
+  commentPublications?: readonly Immutable<FindingCommentReceipt>[]
   flagState?: "Raised" | "Accepted" | "Dismissed"
   decision?: FlagDecisionReceipt | null
   id: string

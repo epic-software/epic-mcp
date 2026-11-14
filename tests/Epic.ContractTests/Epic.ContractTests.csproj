@@ -4,6 +4,8 @@
   <PropertyGroup><NoWarn>$(NoWarn);xUnit1051</NoWarn></PropertyGroup>
   <Import Project="../TestProject.props" />
   <ItemGroup>
+    <Compile Include="../Fixtures/ReviewTestData.cs" Link="Fixtures/ReviewTestData.cs" />
+    <Compile Include="../Fixtures/RegisteredTools.cs" Link="Fixtures/RegisteredTools.cs" />
     <ProjectReference Include="../../src/Epic.DomainDrivenDesign.Domain/Epic.DomainDrivenDesign.Domain.csproj" />
     <ProjectReference Include="../../src/Epic.Modules.Index/Epic.Modules.Index.csproj" />
     <ProjectReference Include="../../src/Epic.Reviews.Contracts/Epic.Reviews.Contracts.csproj" />

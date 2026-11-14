@@ -6,15 +6,15 @@ namespace Epic.Mcp.Host;
 /// <summary>
 /// Owns the service provider, initialization barrier and transport lifetime.
 /// </summary>
-internal static class ModuleHost
+public static class ModuleHost
 {
     /// <summary>
-    /// Allows a test executable to supply factories without adding production plugin hooks.
+    /// Runs a caller-supplied composition through the production startup and transport lifetime.
     /// </summary>
     /// <param name="args">Host command-line arguments.</param>
-    /// <param name="compose">Validated built-in or test-owned composition.</param>
+    /// <param name="compose">Validated release or caller-owned composition. Factories run before host registration.</param>
     /// <returns>The process exit code.</returns>
-    internal static async Task<int> RunAsync(string[] args, Func<IReadOnlyList<IMcpModule>> compose)
+    public static async Task<int> RunAsync(string[] args, Func<IReadOnlyList<IMcpModule>> compose)
     {
         try
         {

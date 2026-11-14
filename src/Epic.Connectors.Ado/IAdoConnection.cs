@@ -3,9 +3,9 @@ using Microsoft.VisualStudio.Services.WebApi;
 namespace Epic.Connectors.Ado;
 
 /// <summary>
-/// Preserves connection ownership while allowing SDK transport substitution inside the connector.
+/// Lets connector composition select SDK transport while each operation owns its connection.
 /// </summary>
-internal interface IAdoConnection : IDisposable
+public interface IAdoConnection : IDisposable
 {
     /// <summary>
     /// Defers authentication for SDK clients until an operation needs them.

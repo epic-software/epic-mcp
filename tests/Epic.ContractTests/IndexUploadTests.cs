@@ -29,7 +29,7 @@ public sealed class IndexUploadTests
         IndexSummaryReservation request = documents.Summaries.RequestSummary(workspace, "research", saved.DocumentId, true);
         documents.Summaries.SaveSummary(request.RequestId, ["New summary."], "New title");
 
-        var restarted = new IndexTestApplication(new SqliteIndexStorageService(path, new SqliteWorkspaceCatalogQueryService(path)));
+        var restarted = new IndexTestApplication(new IndexTestStore(path, new SqliteWorkspaceCatalogQueryService(path)));
         UploadResult[] retries = await Task.WhenAll(Enumerable.Range(0, 8).Select(_ => Task.Run(() =>
             restarted.Documents.Upload(new(operation, new(workspace, "research"), folder, "Evidence.md", Encode(Markdown), null, null), CancellationToken.None))));
         Assert.All(retries, retry => { Assert.Equal(saved, retry.Receipt); Assert.False(retry.Created); });
@@ -92,7 +92,7 @@ public sealed class IndexUploadTests
         (string? path, Guid workspace, Guid folder, IndexTestApplication? documents) = await PrepareAsync(directory);
         UploadReceipt saved = documents.Documents.Upload(new(Guid.NewGuid(), new(workspace, "research"), folder, "Evidence.md", Encode(Markdown), null, null), CancellationToken.None).Receipt;
         var operation = Guid.NewGuid();
-        var store = new SqliteIndexStorageService(path, new SqliteWorkspaceCatalogQueryService(path));
+        var store = new IndexTestStore(path, new SqliteWorkspaceCatalogQueryService(path));
         var bytes = Encoding.UTF8.GetBytes("Other");
         var index = new KnowledgeIndex(workspace, "research", "Research", "");
         Folder candidateFolder = index.CreateFolder("Candidates");
@@ -134,7 +134,7 @@ public sealed class IndexUploadTests
             INSERT INTO IndexDocumentPayloads (WorkspaceId, IndexKey, DocumentId, MarkdownBytes) VALUES ({workspace}, 'research', 'abcdefgh', X'61');
             """);
         await EpicDatabaseMigrator.ApplyAsync(path);
-        var migrated = new IndexDocuments(new SqliteIndexStorageService(path, new SqliteWorkspaceCatalogQueryService(path)));
+        var migrated = new IndexDocuments(new IndexTestStore(path, new SqliteWorkspaceCatalogQueryService(path)));
         Assert.Equal("a", migrated.ReadMarkdown(Guid.Parse(workspace), "research", "abcdefgh"));
         Assert.Equal("Evidence", await db.Database.SqlQueryRaw<string>("SELECT Title AS Value FROM IndexDocuments").SingleAsync());
         Assert.Equal(new byte[] { 97 }, await db.Database.SqlQueryRaw<byte[]>("SELECT MarkdownBytes AS Value FROM IndexDocumentPayloads").SingleAsync());
@@ -150,7 +150,7 @@ public sealed class IndexUploadTests
         var workspace = Guid.NewGuid();
         await using EpicDbContext db = EpicDbContextFactory.Create(path);
         db.InsertWorkspace(workspace.ToString("D"), WorkspaceCatalogScope.OrganizationId.ToString("D"), "uploads", "Uploads");
-        var documents = new IndexTestApplication(new SqliteIndexStorageService(path, new SqliteWorkspaceCatalogQueryService(path)));
+        var documents = new IndexTestApplication(new IndexTestStore(path, new SqliteWorkspaceCatalogQueryService(path)));
         documents.Catalogs.CreateIndex(workspace, "research", "Research", "", CancellationToken.None);
         return (path, workspace, documents.Catalogs.CreateFolder(workspace, "research", "Sources").Id, documents);
     }

@@ -19,3 +19,4 @@ data/*.db*
 
 # Local tooling state
 .lsmcp/
+CLAUDE.md

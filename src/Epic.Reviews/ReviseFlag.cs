@@ -15,7 +15,7 @@ namespace Epic.Reviews;
 /// <param name="Evidence">Supplied evidence; absent inventories remain unknown.</param>
 /// <param name="Severity">The selected review severity.</param>
 /// <param name="ReportMarkdown">An optional report, normalized to CRLF before admission.</param>
-internal sealed record ReviseFlag(string FlagId, Guid WorkspaceId, string RevisionId, string Title,
+public sealed record ReviseFlag(string FlagId, Guid WorkspaceId, string RevisionId, string Title,
     string ShortDescription, EvidencePayload Evidence, SeverityLevel Severity = SeverityLevel.Medium, string? ReportMarkdown = null)
 {
     /// <summary>
@@ -24,7 +24,7 @@ internal sealed record ReviseFlag(string FlagId, Guid WorkspaceId, string Revisi
     /// <param name="repositoryKey">The repository key retained by the Flag.</param>
     /// <returns>Immutable evidence with caller-assigned revision identity.</returns>
     /// <exception cref="ArgumentException">Evidence is incoherent or required text is blank.</exception>
-    internal ConcernContentRevision ToRevision(string repositoryKey)
+    public ConcernContentRevision ToRevision(string repositoryKey)
     {
         ArgumentNullException.ThrowIfNull(Evidence);
         var reference = new RevisionReference(new(new(repositoryKey)), new(RevisionId));

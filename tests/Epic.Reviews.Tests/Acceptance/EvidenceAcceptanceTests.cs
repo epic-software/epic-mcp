@@ -13,6 +13,13 @@ public sealed class EvidenceAcceptanceTests
     /// <summary>
     /// Unavailable evidence inventories must remain absent after persistence and a fresh detail read.
     /// </summary>
+    /// <remarks>
+    /// <para>Given a persisted Flag whose caller supplied only reporter attribution, read its evidence through a
+    /// separate query operation.</para>
+    /// <para>Excerpts, chain, citations and reproduction must remain null, while the supplied reporter survives.
+    /// This distinguishes unknown inventories from the explicitly empty package in
+    /// <see cref="FindFlagAsync_EmptyInventories_RetainsEmptyCollections"/>.</para>
+    /// </remarks>
     [Fact]
     [EpicRequirement("BR-REVIEW-EVIDENCE")]
     public async Task FindFlagAsync_UnknownInventories_RetainsNulls()
@@ -32,6 +39,12 @@ public sealed class EvidenceAcceptanceTests
     /// <summary>
     /// An authored plan is not a recorded execution or verification result.
     /// </summary>
+    /// <remarks>
+    /// <para>Given a persisted Flag with a nonblank reproduction plan and no supplied reporter, run history or
+    /// verification, read its retained evidence.</para>
+    /// <para>The authored plan must survive, run and verification inventories must remain null, and no reporter may
+    /// be inferred. The test retains a plan as data; it executes no queue operation or reproduction command.</para>
+    /// </remarks>
     [Fact]
     [EpicRequirement("BR-REVIEW-EVIDENCE")]
     public async Task FindFlagAsync_PlanOnly_DoesNotInventExecutions()
@@ -50,6 +63,12 @@ public sealed class EvidenceAcceptanceTests
     /// <summary>
     /// Explicitly empty inventories must remain present with zero entries rather than become unknown.
     /// </summary>
+    /// <remarks>
+    /// <para>Given a package with explicit empty excerpt, chain, citation, run and verification arrays, persist it
+    /// and read the Flag detail.</para>
+    /// <para>Every supplied inventory must remain present with zero entries, and the plan must retain its text.
+    /// Null inventories would lose the caller's distinction between known empty and unavailable evidence.</para>
+    /// </remarks>
     [Fact]
     [EpicRequirement("BR-REVIEW-EVIDENCE")]
     public async Task FindFlagAsync_EmptyInventories_RetainsEmptyCollections()
@@ -71,6 +90,13 @@ public sealed class EvidenceAcceptanceTests
     /// <summary>
     /// Independently supplied source pins, times and actors must survive projection without swaps.
     /// </summary>
+    /// <remarks>
+    /// <para>Given independently supplied reporter, excerpt, chain, execution, verification and citation facts, use
+    /// distinct source pins, actors and observation times so swapped fields are observable.</para>
+    /// <para>The detail projection must retain the exact compared records, collection shapes and source text. The
+    /// L-prefixed excerpt placement remains unnumbered, and its highlight inventory stays empty. Reproduced is
+    /// supplied fixture evidence, not a result of executing the fictional plan.</para>
+    /// </remarks>
     [Fact]
     [EpicRequirement("BR-REVIEW-EVIDENCE")]
     public async Task FindFlagAsync_RecordedEvidence_RetainsEverySuppliedField()
@@ -111,6 +137,14 @@ public sealed class EvidenceAcceptanceTests
     /// <summary>
     /// Persisting a later Finding revision must advance current content without rewriting its accepted initial evidence.
     /// </summary>
+    /// <remarks>
+    /// <para>Given acceptance created a Finding from the original Flag evidence, persist a new current Finding
+    /// revision with a different title, author and explicit update time.</para>
+    /// <para>After provider recreation, initial content must still identify the accepted Flag revision and original
+    /// author, while current content identifies the new revision and author. Raising attribution and the original
+    /// Flag decision receipt remain intact. Exact-revision replay is covered by the retained persistence contract
+    /// suite.</para>
+    /// </remarks>
     [Fact]
     [EpicRequirement("BR-REVIEW-PROVENANCE")]
     public async Task ReviseAsync_AcceptedFinding_PreservesInitialEvidenceAndDecision()
@@ -141,6 +175,14 @@ public sealed class EvidenceAcceptanceTests
     /// <summary>
     /// Note editing is pure aggregate behavior and must retain both accepted evidence instances and original note provenance.
     /// </summary>
+    /// <remarks>
+    /// <para>Given a newly accepted Finding with one annotation, edit only that Note body at a later fixed time.
+    /// The returned immutable aggregate must retain both accepted evidence instances and the Note's identity, owner
+    /// and creation time.</para>
+    /// <para>The replacement body and edit time must change, while the earlier aggregate still exposes its original
+    /// body. This is direct domain behavior: no SQLite round trip, publication, or edit after a later Finding
+    /// content revision is exercised.</para>
+    /// </remarks>
     [Fact]
     [EpicRequirement("BR-REVIEW-PROVENANCE")]
     public void EditNote_AcceptedFinding_PreservesEvidenceInstances()
@@ -167,6 +209,13 @@ public sealed class EvidenceAcceptanceTests
     /// <summary>
     /// A bounded overview must remain independent of report-body materialization.
     /// </summary>
+    /// <remarks>
+    /// <para>Given acceptance established a Finding, deliberately replace the shared retained report with invalid
+    /// bytes. Read one summary item per collection through the public overview query.</para>
+    /// <para>The Flag and Finding must still be navigable from summary metadata, including the source Flag link and
+    /// Finding title. The companion detail cases check integrity failure; this case does not treat the report
+    /// itself as valid.</para>
+    /// </remarks>
     [Fact]
     [EpicRequirement("BR-REVIEW-READS")]
     public async Task ReadAsync_CorruptReport_RetainsBoundedSummary()
@@ -183,6 +232,13 @@ public sealed class EvidenceAcceptanceTests
     /// <summary>
     /// Invalid retained UTF-8 is deliberate corruption and must fail Flag detail validation with its integrity cause.
     /// </summary>
+    /// <remarks>
+    /// <para>Given a retained Flag/Finding pair whose shared report was deliberately corrupted, request the Flag
+    /// detail.</para>
+    /// <para>The query must throw <c>ReviewStorageException</c> classified Unavailable with an
+    /// <c>InvalidDataException</c> integrity cause. This covers the Flag detail materialization path, not every
+    /// possible retained-data corruption.</para>
+    /// </remarks>
     [Fact]
     [EpicRequirement("BR-REVIEW-READS")]
     [EpicRequirement("BR-REVIEW-EVIDENCE")]
@@ -199,6 +255,12 @@ public sealed class EvidenceAcceptanceTests
     /// <summary>
     /// Invalid retained UTF-8 must fail Finding detail validation rather than appear as valid evidence.
     /// </summary>
+    /// <remarks>
+    /// <para>Given a retained Flag/Finding pair with corrupted report bytes, obtain the real Finding identity from
+    /// the overview and request its detail.</para>
+    /// <para>The query must fail as Unavailable with the retained integrity cause. A navigable summary must not
+    /// make corrupted initial/current evidence appear valid.</para>
+    /// </remarks>
     [Fact]
     [EpicRequirement("BR-REVIEW-READS")]
     [EpicRequirement("BR-REVIEW-EVIDENCE")]

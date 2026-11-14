@@ -162,13 +162,20 @@ public sealed partial class MarkdownWriter : IMarkdownWriter
 
     private static string PlainText(string value)
     {
-        var text = BlockEnd().Replace(value.Replace("\r", string.Empty), "\n");
-        text = ListItem().Replace(text, "- ");
-        text = Tag().Replace(text, string.Empty);
+        var text = value.Replace("\r", string.Empty);
+        if (Markup().IsMatch(text))
+        {
+            text = BlockEnd().Replace(text, "\n");
+            text = ListItem().Replace(text, "- ");
+            text = Tag().Replace(text, string.Empty);
+        }
         text = WebUtility.HtmlDecode(text).Replace('\u00A0', ' ');
         text = TrailingSpace().Replace(text, string.Empty);
         return BlankLines().Replace(text, "\n\n").Trim();
     }
+
+    [GeneratedRegex(@"</[a-z][a-z0-9]*\s*>|<br\s*/?>", RegexOptions.IgnoreCase)]
+    private static partial Regex Markup();
 
     [GeneratedRegex(@"<br\s*/?>|</(p|div|li|tr|h[1-6])>", RegexOptions.IgnoreCase)]
     private static partial Regex BlockEnd();

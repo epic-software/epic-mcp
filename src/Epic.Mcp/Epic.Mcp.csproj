@@ -1,3 +1,6 @@
-<Project Sdk="Microsoft.NET.Sdk"><ItemGroup>
+<Project Sdk="Microsoft.NET.Sdk"><PropertyGroup>
+  <NoWarn>$(NoWarn);MCPEXP003</NoWarn>
+</PropertyGroup><ItemGroup>
   <PackageReference Include="ModelContextProtocol" />
+  <PackageReference Include="ModelContextProtocol.Extensions.Apps" />
 </ItemGroup></Project>

@@ -59,7 +59,10 @@ public sealed record Severity
     /// <summary>
     /// Restores the original label for digest verification before presenting it on the current scale.
     /// </summary>
-    internal static Severity FromRetained(string value) => new(value, retainValue: true);
+    /// <param name="value">Nonblank persisted label, preserved without current-scale normalization.</param>
+    /// <returns>A retained value whose digest bytes stay unchanged; DisplayValue supplies the current fallback.</returns>
+    /// <exception cref="ArgumentException">The retained label is blank.</exception>
+    public static Severity FromRetained(string value) => new(value, retainValue: true);
 
     private static string? LevelName(string value) =>
         Enum.GetNames<SeverityLevel>().FirstOrDefault(name => name.Equals(value, StringComparison.OrdinalIgnoreCase));

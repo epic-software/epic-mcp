@@ -12,7 +12,7 @@ namespace Epic.Connectors.GitHub.Transport;
 /// <summary>
 /// Restricts credentials to one API origin and keeps provider failures outside Reviews.
 /// </summary>
-internal sealed partial class GitHubApiConnection(HttpClient http, Func<string?> readToken) : IDisposable
+internal sealed partial class GitHubApiConnection(HttpClient http, Func<string?> readToken)
 {
     private static readonly Uri Endpoint = new("https://api.github.com/");
 
@@ -29,7 +29,7 @@ internal sealed partial class GitHubApiConnection(HttpClient http, Func<string?>
         {
             if (!visited.Add(next) || visited.Count > 10000)
                 throw Failure("GitHub returned an incomplete or repeating REST page.", PullRequestFailureKind.IncompleteDetail);
-            using var response = await SendAsync(HttpMethod.Get, next, null, token);
+            using var response = await SendAsync(HttpMethod.Get, next, null, isWrite: false, token);
             var items = await ReadAsync<T[]>(response, token);
             if (items.Any(item => item is null)) throw InvalidResponse();
             if (readRepositoryId is not null)
@@ -55,7 +55,7 @@ internal sealed partial class GitHubApiConnection(HttpClient http, Func<string?>
     /// </summary>
     internal async Task<T> GetAsync<T>(string path, CancellationToken token)
     {
-        using var response = await SendAsync(HttpMethod.Get, path, null, token);
+        using var response = await SendAsync(HttpMethod.Get, path, null, isWrite: false, token);
         return await ReadAsync<T>(response, token);
     }
 
@@ -64,7 +64,7 @@ internal sealed partial class GitHubApiConnection(HttpClient http, Func<string?>
     /// </summary>
     internal async Task<(T Data, string? Next)> GetPageAsync<T>(string path, CancellationToken token, long? repositoryId = null)
     {
-        using var response = await SendAsync(HttpMethod.Get, path, null, token);
+        using var response = await SendAsync(HttpMethod.Get, path, null, isWrite: false, token);
         return (await ReadAsync<T>(response, token), Next(response, new Uri(Endpoint, path), repositoryId));
     }
 
@@ -73,7 +73,7 @@ internal sealed partial class GitHubApiConnection(HttpClient http, Func<string?>
     /// </summary>
     internal async Task<T> WriteAsync<T, TBody>(HttpMethod method, string path, TBody body, CancellationToken token)
     {
-        using var response = await SendAsync(method, path, JsonSerializer.Serialize(body, Info<TBody>()), token);
+        using var response = await SendAsync(method, path, JsonSerializer.Serialize(body, Info<TBody>()), isWrite: true, token);
         return await ReadAsync<T>(response, token);
     }
 
@@ -82,7 +82,7 @@ internal sealed partial class GitHubApiConnection(HttpClient http, Func<string?>
     /// </summary>
     internal async Task DeleteAsync(string path, CancellationToken token)
     {
-        using var response = await SendAsync(HttpMethod.Delete, path, null, token);
+        using var response = await SendAsync(HttpMethod.Delete, path, null, isWrite: true, token);
     }
 
     /// <summary>
@@ -90,13 +90,15 @@ internal sealed partial class GitHubApiConnection(HttpClient http, Func<string?>
     /// </summary>
     internal async Task<T> QueryAsync<T, TVariables>(string query, TVariables variables, CancellationToken token)
     {
-        var envelope = await WriteAsync<GraphResponse<T>, GraphRequest<TVariables>>(HttpMethod.Post, "graphql", new(query, variables), token);
+        var body = JsonSerializer.Serialize(new GraphRequest<TVariables>(query, variables), Info<GraphRequest<TVariables>>());
+        using var response = await SendAsync(HttpMethod.Post, "graphql", body, isWrite: false, token);
+        var envelope = await ReadAsync<GraphResponse<T>>(response, token);
         if (envelope.Errors is { Length: > 0 } || envelope.Data is null)
             throw Failure("GitHub could not read complete evidence. Check repository and pull request read permissions.", PullRequestFailureKind.IncompleteDetail);
         return envelope.Data;
     }
 
-    private async Task<HttpResponseMessage> SendAsync(HttpMethod method, string path, string? body, CancellationToken token)
+    private async Task<HttpResponseMessage> SendAsync(HttpMethod method, string path, string? body, bool isWrite, CancellationToken token)
     {
         token.ThrowIfCancellationRequested();
         if (!Uri.TryCreate(Endpoint, path, out var uri) || uri.Scheme != Endpoint.Scheme || uri.Authority != Endpoint.Authority || uri.UserInfo.Length != 0)
@@ -153,7 +155,8 @@ internal sealed partial class GitHubApiConnection(HttpClient http, Func<string?>
         catch (OperationCanceledException) when (token.IsCancellationRequested) { throw; }
         catch (Exception error) when (error is HttpRequestException or OperationCanceledException or FormatException)
         {
-            throw Failure("Could not communicate with GitHub. A dispatched write may have completed.", PullRequestFailureKind.Unavailable);
+            throw Failure(isWrite ? "Could not communicate with GitHub. A dispatched write may have completed." : "Could not communicate with GitHub.",
+                PullRequestFailureKind.Unavailable);
         }
     }
 
@@ -237,9 +240,6 @@ internal sealed partial class GitHubApiConnection(HttpClient http, Func<string?>
     /// Keeps actionable failures safe at the Reviews boundary.
     /// </summary>
     internal static PullRequestAccessException Failure(string message, PullRequestFailureKind kind) => new(message, kind);
-
-    /// <inheritdoc />
-    public void Dispose() => http.Dispose();
 }
 
 internal sealed record GraphRequest<T>(string Query, T Variables);

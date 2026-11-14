@@ -18,6 +18,7 @@ public static class ReviewsComposition
     {
         services.AddReviewsPersistence(databasePath);
         services.AddSingleton<FindingService>();
+        services.AddSingleton<IFindingCommentService, FindingCommentService>();
         services.AddSingleton<IFlagDecisionService, FlagDecisionService>();
         services.AddSingleton<RepositoryPullRequests>();
         services.AddSingleton<PullRequestReviews>();

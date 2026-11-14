@@ -2,16 +2,38 @@ using Epic.Index;
 using Epic.Index.Data.Sql;
 using Epic.Mcp;
 using Epic.Modules.Index;
+using Epic.Testing;
+using Microsoft.Extensions.DependencyInjection;
+using ModelContextProtocol.Protocol;
 
 namespace Epic.ContractTests;
 
-internal sealed class IndexTestApplication(SqliteIndexStorageService store)
+internal sealed class IndexTestApplication(IndexTestStore store)
 {
     internal IndexCatalogs Catalogs { get; } = new(store);
     internal IndexDocuments Documents { get; } = new(store);
     internal IndexSummaries Summaries { get; } = new(store, store);
     internal IndexDossiers Dossiers { get; } = new(store);
 
-    internal IndexTools Tools(ICapabilityAuthorization authorization) =>
-        new(Catalogs, Documents, Summaries, Dossiers, authorization);
+    internal IndexToolCalls Tools(ICapabilityAuthorization authorization) => new(this, authorization);
+
+    internal sealed record IndexToolCalls(IndexTestApplication Application, ICapabilityAuthorization Authorization)
+    {
+        private CallToolResult Call(string name, object arguments, CancellationToken token = default) =>
+            RegisteredTools.InvokeAsync(new IndexModule(), services =>
+            {
+                services.AddSingleton(Application.Catalogs);
+                services.AddSingleton(Application.Documents);
+                services.AddSingleton(Application.Summaries);
+                services.AddSingleton(Application.Dossiers);
+                services.AddSingleton(Authorization);
+            }, name, arguments, token).GetAwaiter().GetResult();
+
+        internal CallToolResult Catalog() => Call("index_catalog", new { });
+        internal CallToolResult Read(Guid workspaceId, string shortKey, string documentId) =>
+            Call("index_document_read", new { workspaceId, shortKey, documentId });
+        internal CallToolResult Upload(Guid uploadId, Guid workspaceId, string shortKey, Guid folderId,
+            string filename, string contentBase64, string? title, string? description, CancellationToken token) =>
+            Call("index_upload", new { uploadId, workspaceId, shortKey, folderId, fileName = filename, contentBase64, title, description }, token);
+    }
 }

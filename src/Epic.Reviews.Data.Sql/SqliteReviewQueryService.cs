@@ -1,6 +1,7 @@
 using System.Collections.Immutable;
 using System.Text.Json;
 using Epic.Reviews.Contracts;
+using Epic.Reviews.Domain;
 using Epic.Reviews.Domain.Flag;
 using Epic.Workspace.Contracts;
 using Microsoft.Data.Sqlite;
@@ -20,7 +21,7 @@ namespace Epic.Reviews.Data.Sql;
 /// digest validation. Continuation cursors are independent exclusive display numbers; they do not hold
 /// a snapshot open across requests. Database failures propagate rather than becoming empty inventories.
 /// </remarks>
-internal sealed class SqliteReviewQueryService(IDbContextFactory<ReviewsDbContext> factory, IWorkspaceCatalogQueryService catalog) : IReviewQueryService
+public sealed class SqliteReviewQueryService(IDbContextFactory<ReviewsDbContext> factory, IWorkspaceCatalogQueryService catalog) : IReviewQueryService
 {
     /// <inheritdoc/>
     public Task<ReviewSnapshot> ReadAsync(ReviewQuery query, CancellationToken cancellationToken)
@@ -43,7 +44,10 @@ internal sealed class SqliteReviewQueryService(IDbContextFactory<ReviewsDbContex
                 .OrderByDescending(row => row.Number).Take(query.PageSize + 1).ToListAsync(cancellationToken);
             List<SummaryRow> flags = await Rows(db, FlagSql, ids).Where(row => query.FlagCursor == null || row.Number < query.FlagCursor)
                 .OrderByDescending(row => row.Number).Take(query.PageSize + 1).ToListAsync(cancellationToken);
-            return new ReviewSnapshot(Page(findings, query.PageSize, row => Finding(row, labels)),
+            FindingId[] findingIds = findings.Select(row => new Domain.FindingId(row.Id)).ToArray();
+            List<FindingId> posted = await db.Set<FindingCommentPublication>().Where(item => item.Status == FindingCommentStatus.Posted)
+                .Where(item => findingIds.Contains(item.FindingId)).Select(item => item.FindingId).Distinct().ToListAsync(cancellationToken);
+            return new ReviewSnapshot(Page(findings, query.PageSize, row => Finding(row, labels) with { HasPostedComment = posted.Any(id => id.Value == row.Id) }),
                 Page(flags, query.PageSize, row => Flag(row, labels)));
         }, cancellationToken);
     }
@@ -63,7 +67,9 @@ internal sealed class SqliteReviewQueryService(IDbContextFactory<ReviewsDbContex
             DomainFinding finding = await SqliteFindingStorageService.WithDetails(db).IgnoreAutoIncludes().SingleAsync(x => x.Id == identity, cancellationToken);
             EvidenceRevision initial = ReviewEvidenceMapper.Map(finding.InitialContentRevision);
             EvidenceRevision current = finding.InitialContentRevisionId == finding.CurrentContentRevisionId ? initial : ReviewEvidenceMapper.Map(finding.CurrentContentRevision);
-            return new(Finding(row, labels), initial, current);
+            List<FindingCommentPublication> comments = await db.Set<FindingCommentPublication>().AsNoTracking().Where(item => item.FindingId == identity).ToListAsync(cancellationToken);
+            return new(Finding(row, labels) with { HasPostedComment = comments.Any(item => item.Status == FindingCommentStatus.Posted) }, initial, current)
+            { Comments = comments.Select(SqliteFindingCommentPublicationStorage.Read).ToImmutableArray() };
         }, cancellationToken);
 
     /// <inheritdoc/>

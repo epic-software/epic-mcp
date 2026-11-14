@@ -74,6 +74,7 @@ export function createMcpWorkspaceGateway(app: Pick<App, "callServerTool" | "ope
     browseFolders: (path, signal) => call("workspace_browse_folders", path === undefined ? {} : { path }, signal),
     launchWorkspace: (draftId, name, repositories) => call("workspace_launch", { draftId, name, repositories }),
     decideFlag: (flagId, verdict, signal) => scoped("workspace_flag_decide", { flagId, verdict }, signal),
+    postFindingComment: (command, signal) => scoped("reviews_finding_comment_post", { ...command }, signal),
     readReviewOverview: (continuation = {}, signal) => scoped("workspace_findings_list", { ...continuation }, signal),
     readFindingDetail: (findingId, signal) => scoped("reviews_finding_detail", { findingId }, signal),
     readFlagDetail: (flagId, signal) => scoped("reviews_flag_detail", { flagId }, signal),

@@ -87,7 +87,7 @@ public sealed class RepositoryPullRequestPersistenceTests
         using ServiceProvider services = registrations.BuildServiceProvider();
         var findings = new FindingService(services.GetRequiredService<IFindingStorageService>());
         Finding finding = await findings.RegisterAsync(new("operation", "Title", "Description", "owner", "repo", "revision", 1,
-            "High", "", Guid.Parse(id), PullRequest: PullRequestPayload.FromDomain(PullRequestMapping.ToDomain(Source.Pull(42)))), CancellationToken.None);
+            "High", "", Guid.Parse(id), PullRequest: PullRequestPayload.FromDomain(DomainPull(Source.Pull(42)))), CancellationToken.None);
 
         var source = new Source();
         var workspace = new ReviewSession(database, new Origin(), source);
@@ -160,8 +160,8 @@ public sealed class RepositoryPullRequestPersistenceTests
         Assert.Equal(replacement.Identity, (await restarted.DetailAsync(workspaceId, id, replacement.Identity, CancellationToken.None)).Details.Summary.Identity);
         Assert.Equal(opaque.Identity, (await restarted.DetailAsync(workspaceId, id, opaque.Identity, CancellationToken.None)).Details.Summary.Identity);
         Assert.Equal(3, await db.Set<PullRequest>().CountAsync());
-        Assert.Equal(3, await db.Set<WorkspacePullRequestReviewRow>().CountAsync());
-        Assert.True(await db.Set<WorkspacePullRequestReviewRow>().AnyAsync(row => row.PullRequestId == originalId));
+        Assert.Equal(3, await db.Database.SqlQueryRaw<int>("SELECT count(*) AS Value FROM WorkspacePullRequestReviews").SingleAsync());
+        Assert.Equal(1, await db.Database.SqlQuery<int>($"SELECT count(*) AS Value FROM WorkspacePullRequestReviews WHERE PullRequestId = {originalId}").SingleAsync());
     }
 
     [Fact]
@@ -173,7 +173,7 @@ public sealed class RepositoryPullRequestPersistenceTests
         (Guid workspaceId, string? id) = await RegisterAsync(database, Guid.NewGuid());
         var store = new SqlitePullRequestReviewStorageService(database, new SqliteWorkspaceCatalogQueryService(database));
         Assert.Empty(await store.ListAsync(workspaceId, CancellationToken.None));
-        await Assert.ThrowsAsync<PullRequestAccessException>(() => store.RetainAsync(workspaceId, Guid.Parse(id), PullRequestMapping.ToDomain(Source.Pull(42)), CancellationToken.None));
+        await Assert.ThrowsAsync<PullRequestAccessException>(() => store.RetainAsync(workspaceId, Guid.Parse(id), DomainPull(Source.Pull(42)), CancellationToken.None));
         await using EpicDbContext db = EpicDbContextFactory.Create(database);
         Assert.Empty(await db.Set<PullRequest>().ToListAsync());
     }
@@ -191,7 +191,7 @@ public sealed class RepositoryPullRequestPersistenceTests
             await db.Database.ExecuteSqlAsync($"DELETE FROM WorkspaceRepositories WHERE RepositoryId = {repositoryId}");
         }
         PullRequestAccessException error = await Assert.ThrowsAsync<PullRequestAccessException>(() => new SqlitePullRequestReviewStorageService(database, new SqliteWorkspaceCatalogQueryService(database))
-            .RetainAsync(workspaceId, Guid.Parse(repositoryId), PullRequestMapping.ToDomain(Source.Pull(42)), CancellationToken.None));
+            .RetainAsync(workspaceId, Guid.Parse(repositoryId), DomainPull(Source.Pull(42)), CancellationToken.None));
         Assert.Equal("The repository is no longer registered in this workspace.", error.Message);
         await using EpicDbContext reopened = EpicDbContextFactory.Create(database);
         Assert.Empty(await reopened.Set<PullRequest>().ToArrayAsync());
@@ -221,7 +221,7 @@ public sealed class RepositoryPullRequestPersistenceTests
         Assert.True(detail.Details.Summary.IsLocal);
         await using EpicDbContext db = EpicDbContextFactory.Create(database);
         Assert.Single(await db.Set<PullRequest>().ToArrayAsync());
-        Assert.Single(await db.Set<WorkspacePullRequestReviewRow>().ToArrayAsync());
+        Assert.Equal(1, await db.Database.SqlQueryRaw<int>("SELECT count(*) AS Value FROM WorkspacePullRequestReviews").SingleAsync());
         Assert.Empty(await db.Database.SqlQuery<int>($"SELECT Ordinal AS Value FROM RepositoryRemotes WHERE RepositoryId = {repository}").ToArrayAsync());
         Assert.Empty(await db.Database.SqlQuery<string>($"SELECT ConnectionId AS Value FROM ProviderConnections").ToArrayAsync());
     }
@@ -252,10 +252,17 @@ public sealed class RepositoryPullRequestPersistenceTests
 
         var store = new SqlitePullRequestReviewStorageService(database, new SqliteWorkspaceCatalogQueryService(database));
         await Assert.ThrowsAsync<PullRequestAccessException>(() =>
-            store.RetainAsync(workspace, Guid.Parse(repository), PullRequestMapping.ToDomain(pull), CancellationToken.None));
+            store.RetainAsync(workspace, Guid.Parse(repository), DomainPull(pull), CancellationToken.None));
         Assert.Empty(await db.Set<PullRequest>().ToArrayAsync());
-        Assert.Empty(await db.Set<WorkspacePullRequestReviewRow>().ToArrayAsync());
+        Assert.Equal(0, await db.Database.SqlQueryRaw<int>("SELECT count(*) AS Value FROM WorkspacePullRequestReviews").SingleAsync());
     }
+
+    private static PullRequest DomainPull(PullRequestSnapshotDto value) => new(
+        new(value.TargetRepository.Provider, value.TargetRepository.Organization, value.TargetRepository.NativeRepositoryId),
+        value.Number, value.ExternalReference,
+        value.SourceRepository is { } source ? new(source.Provider, source.Organization, source.NativeRepositoryId) : null,
+        value.SourceRefName, value.TargetRefName, value.Title, value.Status, value.IsDraft,
+        value.CreatedBy, value.CreatedAtUtc, value.ClosedAtUtc, value.WebUrl, value.ObservedAtUtc);
 
     private static void RegisterHosted(EpicDbContext db, string repository, string organization, string nativeId, int ordinal)
     {
@@ -290,14 +297,14 @@ public sealed class RepositoryPullRequestPersistenceTests
 
     private sealed class ReviewSession(string database, IGitOriginQueryService origin, IPullRequestQueryService source)
     {
-        private readonly RepositoryPullRequests browsing = new(new SqliteWorkspaceCatalogQueryService(database), origin, source);
-        private readonly SqlitePullRequestReviewStorageService store = new(database, new SqliteWorkspaceCatalogQueryService(database));
-        public Task<RepositoryPullRequestCatalog[]> ListAsync(Guid workspaceId, CancellationToken token) => browsing.ListAsync(workspaceId, token);
-        public Task<PullRequestReviewReference[]> ReviewsAsync(Guid workspaceId) => store.ListAsync(workspaceId, CancellationToken.None);
+        private readonly RepositoryPullRequests _browsing = new(new SqliteWorkspaceCatalogQueryService(database), origin, source);
+        private readonly SqlitePullRequestReviewStorageService _store = new(database, new SqliteWorkspaceCatalogQueryService(database));
+        public Task<RepositoryPullRequestCatalog[]> ListAsync(Guid workspaceId, CancellationToken token) => _browsing.ListAsync(workspaceId, token);
+        public Task<PullRequestReviewReference[]> ReviewsAsync(Guid workspaceId) => _store.ListAsync(workspaceId, CancellationToken.None);
         public Task<PullRequestSummary> ReviewAsync(Guid workspaceId, string repositoryId, PullRequestLocatorDto identity, CancellationToken token) =>
-            new PullRequestReviews(new SqliteWorkspaceCatalogQueryService(database), store, origin, source).ReviewAsync(workspaceId, Guid.Parse(repositoryId), identity, token);
+            new PullRequestReviews(new SqliteWorkspaceCatalogQueryService(database), _store, origin, source).ReviewAsync(workspaceId, Guid.Parse(repositoryId), identity, token);
         public Task<RepositoryPullRequestDetail> DetailAsync(Guid workspaceId, string repositoryId, PullRequestLocatorDto identity, CancellationToken token) =>
-            new PullRequestReviews(new SqliteWorkspaceCatalogQueryService(database), store, origin, source).DetailAsync(workspaceId, Guid.Parse(repositoryId), identity, token);
+            new PullRequestReviews(new SqliteWorkspaceCatalogQueryService(database), _store, origin, source).DetailAsync(workspaceId, Guid.Parse(repositoryId), identity, token);
     }
 
     private sealed class Origin : IGitOriginQueryService

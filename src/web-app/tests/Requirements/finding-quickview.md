@@ -1,0 +1,26 @@
+# Finding quickview
+
+- Keep the comment controls beside the captured code so reviewers can assess placement and text together.
+- Offer Open finding, supplied initial and current versions, Advanced details, Lines, Include and Post to PR. Omit Side and Reviewed revision.
+- Name versions Initial version and Current version because the read contract supplies two snapshots without a complete revision sequence. Disable unavailable version directions.
+- Default to the suggested remark, then the selected revision's rationale or description. Include related code by default. Reproduction steps and documentation references are optional. Disable evidence options when their source is absent.
+- Validate one captured line or one continuous range. Blank Lines selects a general PR comment. Reject unknown commits, disjoint ranges and coordinates outside the captured excerpt. Reset local comment choices and placement when the reviewer changes findings or versions so drafts cannot cross those boundaries.
+- Render Markdown safely. Show retained evidence in Advanced details without adding it to the comment unless selected.
+- Pin provider source links to the captured commit when supplied. Fall back to the owner's commit or branch. Use the host link operation and retain a copyable URL when blocked.
+- Keep Post to PR green with a paper-plane icon. Allow editing the main comment and publish the exact preview, including selected evidence, to the retained Azure DevOps or GitHub PR. Disable missing PRs, invalid text or placement and pending requests. Show provider rejections and success separately.
+- Use a stable operation key for each submitted draft. Lock changes while publication is unconfirmed and reconcile that exact operation after response loss. Retain posted status across refreshes, late reads and app restarts. The [publication requirement](../../../../tests/Epic.Reviews.Tests/Requirements/reviews-business-acceptance.json) owns provider dispatch, durability and scope rules.
+- Fit the controls and Include menu within desktop and mobile sheets in both themes. Keep Open finding and Close visible while scrolling. Preserve Flag decision controls, evidence loading and read errors.
+
+| Verification | Coverage |
+| --- | --- |
+| [Comment unit tests](../finding-comment.test.ts) | Selected evidence, fallback text, line defaults, continuous placement and provider coordinates |
+| [Gateway tests](../mcp-workspace-gateway.test.ts) | Exact comment command, workspace scope and cancellation |
+| [Feed tests](../review-feed.test.ts) | Pending intent sharing, immutable receipts and status after stale reads |
+| [Finding tests](../findings.test.ts) | Publication filtering independently of draft remarks |
+| [Quickview browser tests](../browser/finding-quickview.spec.ts) | Both provider selections, edited text, general and inline posting, failure and retry, real controls, versions, missing evidence, navigation, icon, source fallback, loading, errors, Flags and responsive layout |
+
+## Sources
+
+- [Review gateway](../../src/lib/review-gateway.ts)
+- [Review projection](../../src/lib/review-projection.ts)
+- [Quickview comment](../../src/components/finding-quickview-comment.tsx)

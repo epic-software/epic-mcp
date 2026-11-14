@@ -1,4 +1,4 @@
-import type { FindingDetail, FlagDecisionReceipt, FlagDetail, FlagVerdict, ReviewContinuation, ReviewSnapshot } from "./review-contracts.ts"
+import type { FindingCommentReceipt, PostFindingComment, FindingDetail, FlagDecisionReceipt, FlagDetail, FlagVerdict, ReviewContinuation, ReviewSnapshot } from "./review-contracts.ts"
 
 export interface ReviewReader {
   readReviewOverview(continuation?: ReviewContinuation, signal?: AbortSignal): Promise<ReviewSnapshot>
@@ -10,4 +10,8 @@ export interface FlagDecisionWriter {
   decideFlag(flagId: string, verdict: FlagVerdict, signal?: AbortSignal): Promise<FlagDecisionReceipt>
 }
 
-export type ReviewGateway = ReviewReader & FlagDecisionWriter
+export interface FindingCommentWriter {
+  postFindingComment(command: PostFindingComment, signal?: AbortSignal): Promise<FindingCommentReceipt>
+}
+
+export type ReviewGateway = ReviewReader & FlagDecisionWriter & FindingCommentWriter
