@@ -1,4 +1,4 @@
-using Epic.Connectors.Ado.Work;
+using Epic.Connectors.Ado;
 using Epic.Mcp;
 using Epic.Modules.Workspace;
 using Epic.Reviews.Contracts.WorkItems;
@@ -87,7 +87,7 @@ public sealed class WorkItemToolTests
     [Fact]
     public async Task Read_MissingOrganizationReportsSettingsBeforeCredentialOrNetworkAccess()
     {
-        var source = new AdoWorkItemReportService(_ => ValueTask.FromResult<Uri?>(null), () => throw new InvalidOperationException("Credentials were requested."));
+        IWorkItemReportService source = AdoConnector.Create(_ => ValueTask.FromResult<Uri?>(null), () => throw new InvalidOperationException("Credentials were requested.")).WorkItems;
         CallToolResult result = await CreateTools(source, new Authorization()).Read(42, CancellationToken.None);
         Assert.True(result.IsError);
         Assert.Contains("organization in Settings", Assert.IsType<TextContentBlock>(Assert.Single(result.Content)).Text);
@@ -96,8 +96,8 @@ public sealed class WorkItemToolTests
     [Fact]
     public async Task Read_UntrustedOrganization_ReportsErrorBeforeCredentialAccess()
     {
-        var source = new AdoWorkItemReportService(_ => ValueTask.FromResult<Uri?>(new Uri("https://untrusted.example/contoso")),
-            () => throw new InvalidOperationException("Credentials were requested."));
+        IWorkItemReportService source = AdoConnector.Create(_ => ValueTask.FromResult<Uri?>(new Uri("https://untrusted.example/contoso")),
+            () => throw new InvalidOperationException("Credentials were requested.")).WorkItems;
 
         CallToolResult result = await CreateTools(source, new Authorization()).Read(42, CancellationToken.None);
 
@@ -110,7 +110,8 @@ public sealed class WorkItemToolTests
     [InlineData(" ")]
     public async Task Read_MissingCredentialsReportsHostConfigurationWithoutNetworkAccess(string? token)
     {
-        var source = new AdoWorkItemReportService(_ => ValueTask.FromResult<Uri?>(s_organization), () => token);
+        IWorkItemReportService source = AdoConnector.Create(_ => ValueTask.FromResult<Uri?>(s_organization), () => token,
+            "Set EPIC_ADO_PAT on the Epic host with Azure DevOps code and work item read access.").WorkItems;
         CallToolResult result = await CreateTools(source, new Authorization()).Read(42, CancellationToken.None);
         Assert.True(result.IsError);
         Assert.Contains("EPIC_ADO_PAT", Assert.IsType<TextContentBlock>(Assert.Single(result.Content)).Text);

@@ -3,6 +3,7 @@ using System.Diagnostics;
 using System.Globalization;
 using System.Net;
 using Epic.Connectors.Ado;
+using Epic.Reviews.Contracts.Comments;
 using Epic.Reviews.Contracts.PullRequests;
 using Xunit;
 
@@ -88,7 +89,7 @@ public sealed class AdoDiagnosticsTests
     {
         var listener = new ActivityListener
         {
-            ShouldListenTo = source => source.Name == AdoDiagnostics.ActivitySourceName,
+            ShouldListenTo = source => source.Name == AdoConnector.ActivitySourceName,
             Sample = (ref ActivityCreationOptions<ActivityContext> _) => ActivitySamplingResult.AllData,
             ActivityStopped = reported.Enqueue
         };

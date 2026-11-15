@@ -1,7 +1,5 @@
 using Epic.Configuration;
 using Epic.Connectors.Ado;
-using Epic.Connectors.Ado.Comments;
-using Epic.Connectors.Ado.PullRequests;
 using Epic.Connectors.Ado.Settings;
 using Epic.Connectors.GitHub;
 using Epic.Infra.Git;
@@ -19,7 +17,6 @@ using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.DependencyInjection.Extensions;
 using Microsoft.Extensions.Logging;
 using ModelContextProtocol.Server;
-using AdoRepositoryService = Epic.Connectors.Ado.Repositories.RepositoryService;
 
 namespace Epic.Modules.Reviews;
 
@@ -56,12 +53,11 @@ public sealed class ReviewsModule : IMcpModule, IMcpAppIntegration
         services.AddSingleton<IModuleActions, FindingActions>();
         services.TryAddSingleton<IConfigurationStorage>(new SqliteSettingsStorageService(EpicDatabase.ResolvePath()));
         services.TryAddSingleton<IAdoSettingsService, AdoSettingsService>();
-        services.AddSingleton<IConfigurationOwner>(provider => new AdoSettingsPageService(provider.GetRequiredService<IAdoSettingsService>(), () => Environment.GetEnvironmentVariable("EPIC_ADO_PAT")));
+        services.AddSingleton<IConfigurationOwner>(provider => new AdoSettingsPageService(provider.GetRequiredService<IAdoSettingsService>(), ReadAdoToken));
         services.TryAddSingleton<IGitOriginQueryService, GitOriginQueryService>();
-        services.TryAddSingleton<AdoPullRequestQueryService>(provider => new(
-            token => OrganizationAsync(provider, token), () => Environment.GetEnvironmentVariable("EPIC_ADO_PAT")));
-        services.TryAddSingleton<AdoPullRequestCommentService>(provider => new(
-            token => OrganizationAsync(provider, token), () => Environment.GetEnvironmentVariable("EPIC_ADO_PAT")));
+        services.TryAddSingleton(provider => AdoConnector.Create(
+            cancellationToken => ReadAdoOrganizationAsync(provider, cancellationToken), ReadAdoToken,
+            "Set EPIC_ADO_PAT on the Epic host with Azure DevOps code and work item read access.", provider.GetService<TimeProvider>()));
         services.TryAddKeyedSingleton<HttpClient>("github", (_, _) => new(GitHubConnector.CreateHttpHandler())
         {
             // The GitHub connector applies this to a whole operation, response body included.
@@ -70,8 +66,11 @@ public sealed class ReviewsModule : IMcpModule, IMcpAppIntegration
         services.TryAddSingleton(provider => GitHubConnector.Create(
             provider.GetRequiredKeyedService<HttpClient>("github"), ReadGitHubToken,
             "Set EPIC_GITHUB_TOKEN on the Epic host with repository access.", provider.GetService<TimeProvider>()));
-        services.AddSingleton(provider => new PullRequestProviderRegistration(origin => AdoRepositoryAddress.Parse(origin) is not null,
-            provider.GetRequiredService<AdoPullRequestQueryService>(), provider.GetRequiredService<AdoPullRequestCommentService>()));
+        services.AddSingleton(provider =>
+        {
+            AdoConnector ado = provider.GetRequiredService<AdoConnector>();
+            return new PullRequestProviderRegistration(AdoConnector.Supports, ado.PullRequests, ado.Comments);
+        });
         services.AddSingleton(provider =>
         {
             GitHubConnector github = provider.GetRequiredService<GitHubConnector>();
@@ -81,11 +80,14 @@ public sealed class ReviewsModule : IMcpModule, IMcpAppIntegration
         services.TryAddSingleton<IPullRequestQueryService>(provider => provider.GetRequiredService<RoutingPullRequestServices>());
         services.TryAddSingleton<IPullRequestCommentService>(provider => provider.GetRequiredService<RoutingPullRequestServices>());
         services.TryAddKeyedSingleton<IRepositoryService>("github", (provider, _) => provider.GetRequiredService<GitHubConnector>().Repositories);
-        services.TryAddKeyedSingleton<IRepositoryService>("ado", (provider, _) => new AdoRepositoryService(token => OrganizationAsync(provider, token), () => Environment.GetEnvironmentVariable("EPIC_ADO_PAT")));
+        services.TryAddKeyedSingleton<IRepositoryService>("ado", (provider, _) => provider.GetRequiredService<AdoConnector>().Repositories);
     }
 
-    private static async ValueTask<Uri?> OrganizationAsync(IServiceProvider provider, CancellationToken token) =>
-        (await provider.GetRequiredService<IAdoSettingsService>().GetSettingsAsync(token)).AzureDevOpsOrganizationUrl;
+    private static async ValueTask<Uri?> ReadAdoOrganizationAsync(IServiceProvider provider, CancellationToken cancellationToken) =>
+        (await provider.GetRequiredService<IAdoSettingsService>().GetSettingsAsync(cancellationToken)).OrganizationUrl;
+
+    private static string? ReadAdoToken() => Environment.GetEnvironmentVariable("EPIC_ADO_PAT");
+
     private static string? ReadGitHubToken() => Environment.GetEnvironmentVariable("EPIC_GITHUB_TOKEN");
 
     /// <inheritdoc />

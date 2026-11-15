@@ -411,20 +411,23 @@ public abstract class PullRequestConnectorContract
     }
 
     /// <summary>
-    /// Leaves no doubt about a write that was never sent: the provider answers that the pull request does not
-    /// exist when the connector reads it before writing.
+    /// Leaves no doubt about a write that was never sent: the provider refuses the read of the pull request
+    /// that comes before the write, or fails while handling it.
     /// </summary>
-    [Fact]
-    public async Task Writes_LeaveNoDoubtWhenThePullRequestCannotBeReadFirst()
+    [Theory]
+    [InlineData(HttpStatusCode.NotFound)]
+    [InlineData(HttpStatusCode.ServiceUnavailable)]
+    public async Task Writes_LeaveNoDoubtWhenThePullRequestCannotBeReadFirst(HttpStatusCode status)
     {
         using ConnectorHarness provider = CreateHarness();
-        provider.RefuseReads(HttpStatusCode.NotFound);
+        provider.RefuseReads(status);
 
         PullRequestAccessException failure = await Assert.ThrowsAsync<PullRequestAccessException>(() =>
             provider.Comments.PostAsync(provider.Origin, provider.Identity, "Body", null, CancellationToken.None));
 
         Assert.Equal(PullRequestFailureKind.Unavailable, failure.Kind);
         Assert.False(failure.WriteMayHaveCompleted);
+        Assert.DoesNotContain("may have completed", failure.Message, StringComparison.Ordinal);
         Assert.Equal(0, provider.Writes);
     }
 

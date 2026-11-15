@@ -57,6 +57,46 @@ public sealed class AdoPullRequestFailureTests
     }
 
     /// <summary>
+    /// Leaves no doubt about a write when the provider fails before the write is sent: while the client is
+    /// opened or while the pull request is read. Nothing was written, so the failure does not say that a write
+    /// may have completed, whatever the provider answered.
+    /// </summary>
+    [Theory]
+    [InlineData("post")]
+    [InlineData("reply")]
+    [InlineData("edit")]
+    [InlineData("delete")]
+    public async Task Writes_LeaveNoDoubtWhenTheProviderFailsBeforeTheWriteIsSent(string operation)
+    {
+        foreach (bool whileConnecting in new[] { true, false })
+        {
+            foreach ((Exception cause, PullRequestFailureKind expected) in ProviderFailures())
+            {
+                using var api = new AdoTestApi();
+                if (whileConnecting)
+                {
+                    api.ClientFailure = cause;
+                }
+                else
+                {
+                    api.Git.Failure = cause;
+                    api.Git.FailureAt = "Read";
+                }
+
+                PullRequestAccessException failure = await Assert.ThrowsAsync<PullRequestAccessException>(() =>
+                    WriteAsync(api, operation, CancellationToken.None));
+
+                Assert.Equal(expected, failure.Kind);
+                Assert.False(failure.WriteMayHaveCompleted);
+                Assert.DoesNotContain("may have completed", failure.Message, StringComparison.Ordinal);
+                Assert.Equal(0, api.Git.CreatedThreads.Count + api.Git.CreatedComments.Count
+                    + api.Git.UpdatedComments.Count + api.Git.DeletedComments.Count);
+                Assert.True(Assert.Single(api.Connections).IsDisposed);
+            }
+        }
+    }
+
+    /// <summary>
     /// Lets programming errors through untranslated and still disposes the connection.
     /// </summary>
     [Theory]
@@ -148,12 +188,20 @@ public sealed class AdoPullRequestFailureTests
             api.Policies.Failure = cause;
         }
 
-        var target = new CommentReferenceDto(AdoTestApi.Identity, CommentKind.General, "7", "10");
         return operation switch
         {
             "list" => api.CreateQueries().ListActiveAsync(AdoTestApi.Origin, cancellationToken),
             "get" or "connect" => api.CreateQueries().GetAsync(AdoTestApi.Origin, AdoTestApi.Identity, cancellationToken),
             "details" or "policy" => api.CreateQueries().GetDetailsAsync(AdoTestApi.Origin, AdoTestApi.Identity, cancellationToken),
+            _ => WriteAsync(api, operation, cancellationToken)
+        };
+    }
+
+    private static Task WriteAsync(AdoTestApi api, string operation, CancellationToken cancellationToken)
+    {
+        var target = new CommentReferenceDto(AdoTestApi.Identity, CommentKind.General, "7", "10");
+        return operation switch
+        {
             "post" => api.CreateComments().PostAsync(AdoTestApi.Origin, AdoTestApi.Identity, "Body", null, cancellationToken),
             "reply" => api.CreateComments().ReplyAsync(AdoTestApi.Origin, target, "Reply", cancellationToken),
             "edit" => api.CreateComments().EditAsync(AdoTestApi.Origin, target, "Edit", cancellationToken),

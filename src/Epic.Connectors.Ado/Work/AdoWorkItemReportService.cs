@@ -1,49 +1,63 @@
 using System.Globalization;
 using Epic.Connectors.Ado.Reporting;
-using Epic.Connectors.Ado.TestCases;
+using Epic.Connectors.Ado.Transport;
+using Epic.Reviews.Contracts.PullRequests;
 using Epic.Reviews.Contracts.WorkItems;
 using Microsoft.TeamFoundation.WorkItemTracking.WebApi;
 
 namespace Epic.Connectors.Ado.Work;
 
 /// <summary>
-/// Collects ADO evidence and renders the same Markdown as the connector's file reports.
+/// Reads one work item with its direct links from the organization in Settings and renders it as Markdown.
 /// </summary>
-public sealed class AdoWorkItemReportService(Func<CancellationToken, ValueTask<Uri?>> readConfiguredOrganization, Func<string?> readToken) : IWorkItemReportService
+/// <remarks>
+/// The report is complete or it fails: a linked work item that cannot be read fails the whole report. The
+/// service holds no mutable state and is safe to use from any thread.
+/// </remarks>
+internal sealed class AdoWorkItemReportService : IWorkItemReportService
 {
+    private readonly AdoSession _session;
+
+    /// <summary>
+    /// Creates the service on the session of its connector.
+    /// </summary>
+    internal AdoWorkItemReportService(AdoSession session) => _session = session;
+
     /// <inheritdoc />
     public async Task<WorkItemReportDto> GenerateReportAsync(int workItemId, CancellationToken cancellationToken)
     {
         ArgumentOutOfRangeException.ThrowIfLessThan(workItemId, 1);
-        cancellationToken.ThrowIfCancellationRequested();
-        Uri configured = await readConfiguredOrganization(cancellationToken)
-            ?? throw new WorkItemReportAccessException("Choose an Azure DevOps organization in Settings before reading work items.");
-        if (!AdoOrganizationUrl.TryCreate(configured, out AdoOrganizationUrl? organization))
-        {
-            throw new WorkItemReportAccessException("The organization in Settings is not an Azure DevOps Services URL.");
-        }
-
-        var token = readToken();
-        if (string.IsNullOrWhiteSpace(token))
-        {
-            throw new WorkItemReportAccessException("Set EPIC_ADO_PAT on the Epic host with Azure DevOps work item read access.");
-        }
-
         try
         {
-            using var connection = new AdoConnection(organization, token);
-            var workItems = new WorkItemRetriever(await connection.GetClientAsync<WorkItemTrackingHttpClient>(cancellationToken));
-            var retriever = new RelatedWorkItemRetriever(workItems, new TestCaseRetriever(workItems));
-            RelatedWorkItems context = await retriever.RetrieveAsync(workItemId, cancellationToken);
-            var sourceUrl = organization.Value.AbsoluteUri.TrimEnd('/') + "/" + Uri.EscapeDataString(context.Root.Fields["System.TeamProject"])
-                + "/_workitems/edit/" + workItemId.ToString(CultureInfo.InvariantCulture);
-            return new(workItemId, context.Root.Title, sourceUrl, new MarkdownWriter().Render(context),
-                WorkItemDossierTemplate.Markdown, WorkItemDossierTemplate.Instructions);
+            return await _session.ReadAsync(
+                nameof(GenerateReportAsync),
+                _session.RequireConfiguredOrganizationAsync,
+                static organization => organization,
+                async (connection, organization) =>
+                {
+                    WorkItemTrackingHttpClient client = await connection
+                        .GetClientAsync<WorkItemTrackingHttpClient>(cancellationToken).ConfigureAwait(false);
+                    WorkItemReportContext context = await new WorkItemReader(client)
+                        .ReadAsync(workItemId, cancellationToken).ConfigureAwait(false);
+                    return new WorkItemReportDto(
+                        workItemId,
+                        context.Root.Title,
+                        CreateSourceUrl(organization, context.Root),
+                        WorkItemMarkdown.Render(context),
+                        WorkItemDossierTemplate.Markdown,
+                        WorkItemDossierTemplate.Instructions);
+                },
+                cancellationToken).ConfigureAwait(false);
         }
-        catch (OperationCanceledException) { throw; }
-        catch (Exception)
+        catch (PullRequestAccessException failure)
         {
-            throw new WorkItemReportAccessException("Could not read the complete Azure DevOps work item context. Check EPIC_ADO_PAT, the organization and work item read access.");
+            // The session describes every failure in the connector's own words. The report contract carries that text only.
+            throw new WorkItemReportAccessException(failure.Message);
         }
     }
+
+    private static string CreateSourceUrl(AdoOrganizationUrl organization, WorkItemEvidence workItem) =>
+        organization.Value.AbsoluteUri.TrimEnd('/')
+        + "/" + Uri.EscapeDataString(workItem.Project)
+        + "/_workitems/edit/" + workItem.Id.ToString(CultureInfo.InvariantCulture);
 }

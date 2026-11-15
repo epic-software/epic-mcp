@@ -1,60 +1,119 @@
+using System.Diagnostics.CodeAnalysis;
+using Epic.Connectors.Ado.Transport;
+
 namespace Epic.Connectors.Ado;
 
-/// <summary>Resolves clone URLs without treating checkout labels as provider identifiers.</summary>
-public sealed record AdoRepositoryAddress(Uri OrganizationUrl, string Project, string Repository)
+/// <summary>
+/// Identifies one repository on Azure DevOps Services by its organization, project and name.
+/// </summary>
+/// <remarks>
+/// An address exists only after <see cref="TryParse"/> accepted an origin, so credentials are used only for
+/// origins on an Azure DevOps Services host with an unambiguous repository path. Instances are immutable and
+/// safe to share between threads.
+/// </remarks>
+public sealed record AdoRepositoryAddress
 {
-    /// <summary>Accepts Azure DevOps HTTPS and SSH origins, including legacy hosts.</summary>
-    public static AdoRepositoryAddress? Parse(string remote)
+    internal const string ProviderName = "ado";
+
+    private const string ScpPrefix = "git@ssh." + AdoOrganizationUrl.CloudHost + ":v3/";
+    private const string SshPrefix = "ssh://git@ssh." + AdoOrganizationUrl.CloudHost + "/v3/";
+    private const string GitSegment = "_git";
+
+    private AdoRepositoryAddress(AdoOrganizationUrl organization, string project, string repository)
     {
-        var ssh = false;
-        if (remote.StartsWith("git@ssh.dev.azure.com:v3/", StringComparison.OrdinalIgnoreCase))
-        {
-            remote = "https://dev.azure.com/" + remote["git@ssh.dev.azure.com:v3/".Length..];
-            ssh = true;
-        }
-        else if (remote.StartsWith("ssh://git@ssh.dev.azure.com/v3/", StringComparison.OrdinalIgnoreCase))
-        {
-            remote = "https://dev.azure.com/" + remote["ssh://git@ssh.dev.azure.com/v3/".Length..];
-            ssh = true;
-        }
-        if (!Uri.TryCreate(remote, UriKind.Absolute, out Uri? uri) || uri.Scheme != Uri.UriSchemeHttps)
-        {
-            return null;
-        }
-
-        var parts = uri.AbsolutePath.Split('/', StringSplitOptions.RemoveEmptyEntries).Select(Uri.UnescapeDataString).ToArray();
-        if (uri.Host.Equals("dev.azure.com", StringComparison.OrdinalIgnoreCase))
-        {
-            if (ssh && parts.Length == 3)
-            {
-                return Create("https://dev.azure.com/" + Uri.EscapeDataString(parts[0]), parts[1], parts[2]);
-            }
-
-            if (!ssh && parts.Length == 4 && parts[2] == "_git")
-            {
-                return Create("https://dev.azure.com/" + Uri.EscapeDataString(parts[0]), parts[1], parts[3]);
-            }
-        }
-        if (uri.Host.EndsWith(".visualstudio.com", StringComparison.OrdinalIgnoreCase) && parts.Length == 3 && parts[1] == "_git")
-        {
-            return Create("https://" + uri.Host, parts[0], parts[2]);
-        }
-
-        return null;
+        Organization = organization;
+        Project = project;
+        Repository = repository;
     }
 
-    /// <summary>Uses one identity for organization URLs that route to the same provider account.</summary>
-    internal static string OrganizationKey(Uri url)
+    /// <summary>
+    /// Gets the address of the organization, in the host form and casing of the origin.
+    /// </summary>
+    /// <value>
+    /// <c>https://dev.azure.com/{organization}</c> or <c>https://{organization}.visualstudio.com/</c>.
+    /// </value>
+    public Uri OrganizationUrl => Organization.Value;
+
+    /// <summary>
+    /// Gets the name of the project, decoded.
+    /// </summary>
+    /// <value>A non-empty name.</value>
+    public string Project { get; }
+
+    /// <summary>
+    /// Gets the name of the repository, decoded.
+    /// </summary>
+    /// <value>A non-empty name.</value>
+    public string Repository { get; }
+
+    /// <summary>
+    /// Gets the organization that may receive the access token for this repository.
+    /// </summary>
+    internal AdoOrganizationUrl Organization { get; }
+
+    /// <summary>
+    /// Reads an Azure DevOps HTTPS or SSH clone URL without accepting lookalike hosts.
+    /// </summary>
+    /// <param name="origin">The Git origin of a checkout. May be <see langword="null"/> or empty.</param>
+    /// <param name="address">The repository the origin names, or <see langword="null"/> when it is not accepted.</param>
+    /// <returns>
+    /// <see langword="true"/> for <c>https://dev.azure.com/{organization}/{project}/_git/{repository}</c>,
+    /// <c>https://{organization}.visualstudio.com/{project}/_git/{repository}</c> and the two SSH forms of
+    /// <c>ssh.dev.azure.com</c>; otherwise <see langword="false"/>.
+    /// </returns>
+    public static bool TryParse([NotNullWhen(true)] string? origin, [NotNullWhen(true)] out AdoRepositoryAddress? address)
     {
-        const string legacySuffix = ".visualstudio.com";
-        var name = url.Host.EndsWith(legacySuffix, StringComparison.OrdinalIgnoreCase)
-            ? url.Host[..^legacySuffix.Length]
-            : url.Host.Equals("dev.azure.com", StringComparison.OrdinalIgnoreCase)
-                ? Uri.UnescapeDataString(url.AbsolutePath.Trim('/'))
+        address = null;
+        if (string.IsNullOrWhiteSpace(origin))
+        {
+            return false;
+        }
+
+        // An SSH origin names the same path as HTTPS, without the "_git" segment.
+        string? sshPath = origin.StartsWith(ScpPrefix, StringComparison.OrdinalIgnoreCase) ? origin[ScpPrefix.Length..]
+            : origin.StartsWith(SshPrefix, StringComparison.OrdinalIgnoreCase) ? origin[SshPrefix.Length..]
+            : null;
+        string candidate = sshPath is null ? origin : "https://" + AdoOrganizationUrl.CloudHost + "/" + sshPath;
+        if (!Uri.TryCreate(candidate, UriKind.Absolute, out Uri? uri) || uri.Scheme != Uri.UriSchemeHttps)
+        {
+            return false;
+        }
+
+        string[] parts = uri.AbsolutePath.Split('/', StringSplitOptions.RemoveEmptyEntries).Select(Uri.UnescapeDataString).ToArray();
+        if (uri.Host.Equals(AdoOrganizationUrl.CloudHost, StringComparison.OrdinalIgnoreCase))
+        {
+            if (sshPath is not null)
+            {
+                return parts.Length == 3 && TryCreate(AdoOrganizationUrl.CreateCloudAddress(parts[0]), parts[1], parts[2], out address);
+            }
+
+            return parts.Length == 4 && parts[2] == GitSegment
+                && TryCreate(AdoOrganizationUrl.CreateCloudAddress(parts[0]), parts[1], parts[3], out address);
+        }
+
+        return sshPath is null
+            && AdoOrganizationUrl.IsLegacyHost(uri.Host)
+            && parts.Length == 3 && parts[1] == GitSegment
+            && TryCreate("https://" + uri.Host, parts[0], parts[2], out address);
+    }
+
+    /// <summary>
+    /// Refuses an unsupported origin before any settings or credential lookup.
+    /// </summary>
+    /// <exception cref="Epic.Reviews.Contracts.PullRequests.PullRequestAccessException">
+    /// The origin names no repository on Azure DevOps Services.
+    /// </exception>
+    internal static AdoRepositoryAddress Require(string? origin) =>
+        TryParse(origin, out AdoRepositoryAddress? address) ? address : throw AdoFailure.UnsupportedOrigin();
+
+    private static bool TryCreate(string organizationAddress, string project, string repository, [NotNullWhen(true)] out AdoRepositoryAddress? address)
+    {
+        address = !string.IsNullOrWhiteSpace(project)
+            && !string.IsNullOrWhiteSpace(repository)
+            && Uri.TryCreate(organizationAddress, UriKind.Absolute, out Uri? url)
+            && AdoOrganizationUrl.TryCreate(url, out AdoOrganizationUrl? organization)
+                ? new AdoRepositoryAddress(organization, project, repository)
                 : null;
-        return name is null ? url.AbsoluteUri.TrimEnd('/') : "https://dev.azure.com/" + Uri.EscapeDataString(name.ToLowerInvariant());
+        return address is not null;
     }
-
-    private static AdoRepositoryAddress? Create(string organization, string project, string repository) =>
-        string.IsNullOrWhiteSpace(project) || string.IsNullOrWhiteSpace(repository) ? null : new(new Uri(organization), project, repository);
 }

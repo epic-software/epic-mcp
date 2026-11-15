@@ -1,44 +1,42 @@
 using System.Globalization;
 using Epic.Reviews.Contracts.PullRequests;
-using Epic.Workspace.Contracts;
 
 namespace Epic.Connectors.Ado.PullRequests;
 
 /// <summary>
-/// Keeps provider projection independent of connection lifetime and operation recovery.
+/// Projects what the connector read onto the Reviews contract. Nothing here reaches Azure DevOps.
 /// </summary>
 internal static class AdoPullRequestMapping
 {
     /// <summary>
-    /// Preserves overview text without requiring another provider request.
+    /// Creates the preview of one pull request, with its description and reviewers.
     /// </summary>
+    /// <param name="address">The repository the origin of the checkout names.</param>
+    /// <param name="pullRequest">The pull request as Azure DevOps answered it.</param>
+    /// <param name="observedAtUtc">When the pull request was read.</param>
     internal static PullRequestPreviewDto CreatePreview(
-        AdoRepositoryAddress address, PullRequestInfo pullRequest, DateTimeOffset observedAtUtc) =>
+        AdoRepositoryAddress address, AdoPullRequest pullRequest, DateTimeOffset observedAtUtc) =>
         new(CreateSnapshot(address, pullRequest, observedAtUtc), pullRequest.Description, pullRequest.MergeStatus,
-            pullRequest.Reviewers.Select(CreateReviewer).ToArray());
+            pullRequest.Reviewers.ToArray());
 
     /// <summary>
-    /// Gives equivalent origin aliases one stable identity while preserving their provider web address.
+    /// Creates the observation of one pull request. Every spelling of the same origin yields the same identity,
+    /// while the web address keeps the host form of the origin.
     /// </summary>
+    /// <param name="address">The repository the origin of the checkout names.</param>
+    /// <param name="pullRequest">The pull request as Azure DevOps answered it.</param>
+    /// <param name="observedAtUtc">When the pull request was read.</param>
     internal static PullRequestSnapshotDto CreateSnapshot(
-        AdoRepositoryAddress address, PullRequestInfo pullRequest, DateTimeOffset observedAtUtc)
+        AdoRepositoryAddress address, AdoPullRequest pullRequest, DateTimeOffset observedAtUtc)
     {
-        if (pullRequest.Number <= 0 || pullRequest.RepositoryId == Guid.Empty)
-        {
-            throw AdoPullRequestFailure.InvalidResponse();
-        }
-
-        string organization = AdoRepositoryAddress.OrganizationKey(address.OrganizationUrl);
-        ProviderRepositoryDto? sourceRepository = pullRequest.SourceRepositoryId is { } sourceRepositoryId
-            ? new("ado", organization, sourceRepositoryId.ToString("D"))
-            : null;
+        string organization = address.Organization.Key;
         return new PullRequestSnapshotDto(
-            TargetRepository: new("ado", organization, pullRequest.RepositoryId.ToString("D")),
+            TargetRepository: new(AdoRepositoryAddress.ProviderName, organization, pullRequest.RepositoryId.ToString("D")),
             Number: pullRequest.Number,
             ExternalReference: null,
-            SourceRepository: sourceRepository,
-            SourceRefName: "refs/heads/" + pullRequest.SourceBranch,
-            TargetRefName: "refs/heads/" + pullRequest.TargetBranch,
+            SourceRepository: new(AdoRepositoryAddress.ProviderName, organization, pullRequest.SourceRepositoryId.ToString("D")),
+            SourceRefName: pullRequest.SourceRefName,
+            TargetRefName: pullRequest.TargetRefName,
             Title: pullRequest.Title,
             Status: pullRequest.Status,
             IsDraft: pullRequest.IsDraft,
@@ -50,28 +48,31 @@ internal static class AdoPullRequestMapping
     }
 
     /// <summary>
-    /// Keeps native evidence meanings visible instead of hiding them in a positional constructor.
+    /// Creates the evidence of one pull request.
     /// </summary>
-    internal static PullRequestEvidenceDto CreateEvidence(PullRequestDetail detail, Uri pullRequestWebUrl) =>
-        new(
-            CreatedBy: detail.Summary.CreatedBy,
-            SourceBranch: detail.Summary.SourceBranch,
-            TargetBranch: detail.Summary.TargetBranch,
-            Description: detail.Summary.Description,
-            MergeStatus: detail.Summary.MergeStatus,
-            Commits: detail.Commits.Select(commit => new PullRequestCommitDto(commit.Id, commit.Author, commit.Comment)).ToArray(),
-            Changes: detail.Changes.Select(change => CreateChange(change, pullRequestWebUrl)).ToArray(),
-            Reviewers: detail.Summary.Reviewers.Select(CreateReviewer).ToArray(),
-            Policies: detail.Policies.Select(policy => new PullRequestPolicyDto(policy.Name, policy.Status, policy.IsBlocking)).ToArray(),
-            ActiveThreads: detail.Threads.Active,
-            ResolvedThreads: detail.Threads.Resolved,
-            CommentCount: detail.Threads.CommentCount,
-            RequiredApprovals: detail.RequiredApprovals);
+    /// <param name="address">The repository the origin of the checkout names.</param>
+    /// <param name="evidence">The pull request with what was read about it.</param>
+    internal static PullRequestEvidenceDto CreateEvidence(AdoRepositoryAddress address, AdoPullRequestEvidence evidence)
+    {
+        AdoPullRequest pullRequest = evidence.PullRequest;
+        Uri pullRequestWebUrl = CreatePullRequestWebUrl(address, pullRequest.Number);
+        return new PullRequestEvidenceDto(
+            CreatedBy: pullRequest.CreatedBy,
+            SourceBranch: GitRefs.BranchName(pullRequest.SourceRefName),
+            TargetBranch: GitRefs.BranchName(pullRequest.TargetRefName),
+            Description: pullRequest.Description,
+            MergeStatus: pullRequest.MergeStatus,
+            Commits: evidence.Commits.ToArray(),
+            Changes: evidence.Changes.Select(change => CreateChange(change, pullRequestWebUrl)).ToArray(),
+            Reviewers: pullRequest.Reviewers.ToArray(),
+            Policies: evidence.Policies.Policies.ToArray(),
+            ActiveThreads: evidence.Threads.Active,
+            ResolvedThreads: evidence.Threads.Resolved,
+            CommentCount: evidence.Threads.CommentCount,
+            RequiredApprovals: evidence.Policies.RequiredApprovals);
+    }
 
-    private static PullRequestReviewerDto CreateReviewer(PullRequestReviewer reviewer) =>
-        new(reviewer.DisplayName, reviewer.IsRequired, (int)reviewer.Vote);
-
-    private static PullRequestChangeDto CreateChange(PullRequestChange change, Uri pullRequestWebUrl) =>
+    private static PullRequestChangeDto CreateChange(AdoFileChange change, Uri pullRequestWebUrl) =>
         new(
             Path: change.Path,
             ChangeType: change.ChangeType,

@@ -1,3 +1,4 @@
+using Epic.Connectors.Ado;
 using Epic.Connectors.Ado.Comments;
 using Epic.Reviews.Contracts.Comments;
 using Epic.Reviews.Contracts.PullRequests;
@@ -25,7 +26,7 @@ public sealed class AdoPullRequestCommentTests
         using var api = new AdoTestApi();
         using var cancellation = new CancellationTokenSource();
         api.Signal = cancellation.Token;
-        AdoPullRequestCommentService service = api.CreateComments();
+        IPullRequestCommentService service = api.CreateComments();
 
         CommentReferenceDto posted = await service.PostAsync(
             AdoTestApi.Origin, AdoTestApi.Identity, "Body",
@@ -394,7 +395,7 @@ public sealed class AdoPullRequestCommentTests
                     break;
             }
 
-            AdoPullRequestCommentService service = api.CreateComments();
+            IPullRequestCommentService service = api.CreateComments();
             PullRequestAccessException failure = await Assert.ThrowsAsync<PullRequestAccessException>(() =>
                 operation switch
                 {
@@ -445,7 +446,7 @@ public sealed class AdoPullRequestCommentTests
     public async Task Comments_RejectInvalidContentBeforeSettings(string? content)
     {
         using var api = new AdoTestApi();
-        AdoPullRequestCommentService service = api.CreateComments();
+        IPullRequestCommentService service = api.CreateComments();
 
         await Assert.ThrowsAnyAsync<ArgumentException>(() =>
             service.PostAsync(AdoTestApi.Origin, AdoTestApi.Identity, content!, null, CancellationToken.None));

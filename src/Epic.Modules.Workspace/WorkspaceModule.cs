@@ -1,6 +1,6 @@
 using Epic.Configuration;
+using Epic.Connectors.Ado;
 using Epic.Connectors.Ado.Settings;
-using Epic.Connectors.Ado.Work;
 using Epic.Infra.Git;
 using Epic.Infra.Sqlite;
 using Epic.Mcp;
@@ -71,7 +71,10 @@ public sealed class WorkspaceModule : IMcpModule, IMcpAppHost
         services.TryAddSingleton<IConfigurationStorage>(new SqliteSettingsStorageService(EpicDatabase.ResolvePath()));
         services.TryAddSingleton<IAdoSettingsService, AdoSettingsService>();
         services.AddSingleton<IConfigurationOwner>(provider => new AdoSettingsPageService(provider.GetRequiredService<IAdoSettingsService>(), ReadAdoToken));
-        services.TryAddSingleton<IWorkItemReportService>(provider => new AdoWorkItemReportService(async token => (await provider.GetRequiredService<IAdoSettingsService>().GetSettingsAsync(token)).AzureDevOpsOrganizationUrl, ReadAdoToken));
+        services.TryAddSingleton(provider => AdoConnector.Create(
+            async cancellationToken => (await provider.GetRequiredService<IAdoSettingsService>().GetSettingsAsync(cancellationToken)).OrganizationUrl,
+            ReadAdoToken, "Set EPIC_ADO_PAT on the Epic host with Azure DevOps code and work item read access.", provider.GetService<TimeProvider>()));
+        services.TryAddSingleton<IWorkItemReportService>(provider => provider.GetRequiredService<AdoConnector>().WorkItems);
     }
 
     /// <inheritdoc/>

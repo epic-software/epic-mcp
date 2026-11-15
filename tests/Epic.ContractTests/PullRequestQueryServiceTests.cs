@@ -1,4 +1,4 @@
-using Epic.Connectors.Ado.PullRequests;
+using Epic.Connectors.Ado;
 using Epic.Connectors.Ado.Settings;
 using Epic.Connectors.GitHub;
 using Epic.Infra.Git;
@@ -67,8 +67,8 @@ public sealed class PullRequestQueryServiceTests
         await File.WriteAllTextAsync(Path.Combine(git, "HEAD"), "ref: refs/heads/main\r\n");
         await File.WriteAllTextAsync(Path.Combine(git, "config"),
             "[core]\r\nrepositoryformatversion = 0\r\nbare = false\r\n[remote \"origin\"]\r\nurl = https://github.com/example/repository\r\n");
-        var source = new AdoPullRequestQueryService(_ => throw new InvalidOperationException("Unsupported origins must not read Settings."),
-            UnexpectedCredentials);
+        IPullRequestQueryService source = AdoConnector.Create(_ => throw new InvalidOperationException("Unsupported origins must not read Settings."),
+            UnexpectedCredentials).PullRequests;
         using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(15));
         var origin = await new GitOriginQueryService().GetOriginAsync(directory.Path, timeout.Token);
         Assert.Equal("https://github.com/example/repository", origin);
@@ -79,7 +79,7 @@ public sealed class PullRequestQueryServiceTests
     [Fact]
     public async Task Origin_RejectsAnotherOrganizationBeforeReadingCredentials()
     {
-        var source = new AdoPullRequestQueryService(_ => ValueTask.FromResult<Uri?>(new Uri("https://dev.azure.com/configured")), UnexpectedCredentials);
+        IPullRequestQueryService source = AdoConnector.Create(_ => ValueTask.FromResult<Uri?>(new Uri("https://dev.azure.com/configured")), UnexpectedCredentials).PullRequests;
         const string origin = "https://dev.azure.com/other/Project/_git/Repository";
 
         PullRequestAccessException error = await Assert.ThrowsAsync<PullRequestAccessException>(() => source.ListActiveAsync(origin, CancellationToken.None));
@@ -93,8 +93,8 @@ public sealed class PullRequestQueryServiceTests
     [InlineData("external:reviews/42")]
     public async Task AzureDevOps_RejectsUnsupportedReferencesBeforeAccessingProviderSettings(string reference)
     {
-        var source = new AdoPullRequestQueryService(_ => throw new InvalidOperationException("Invalid references must not read Settings."),
-            UnexpectedCredentials);
+        IPullRequestQueryService source = AdoConnector.Create(_ => throw new InvalidOperationException("Invalid references must not read Settings."),
+            UnexpectedCredentials).PullRequests;
         var identity = new PullRequestLocatorDto(new("ado", "https://dev.azure.com/example", "repo"), reference);
         const string origin = "https://dev.azure.com/example/Project/_git/Repository";
 

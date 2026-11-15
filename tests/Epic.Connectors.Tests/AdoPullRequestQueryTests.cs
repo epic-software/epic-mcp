@@ -1,3 +1,4 @@
+using Epic.Connectors.Ado;
 using Epic.Connectors.Ado.Comments;
 using Epic.Connectors.Ado.PullRequests;
 using Epic.Reviews.Contracts.Comments;
@@ -25,7 +26,7 @@ public sealed class AdoPullRequestQueryTests
         using var api = new AdoTestApi();
         using var cancellation = new CancellationTokenSource();
         api.Signal = cancellation.Token;
-        AdoPullRequestQueryService service = api.CreateQueries();
+        IPullRequestQueryService service = api.CreateQueries();
 
         PullRequestPreviewDto listed = Assert.Single(await service.ListActiveAsync(AdoTestApi.Origin, cancellation.Token));
         PullRequestPreviewDto selected = await service.GetAsync(AdoTestApi.Origin, AdoTestApi.Identity, cancellation.Token);
@@ -56,6 +57,50 @@ public sealed class AdoPullRequestQueryTests
         Assert.Equal(new[] { typeof(GitHttpClient) }, api.Connections[1].Clients);
         Assert.Equal(new[] { typeof(GitHttpClient), typeof(PolicyHttpClient) }, api.Connections[2].Clients);
         Assert.All(api.Connections, connection => Assert.True(connection.IsDisposed));
+    }
+
+    /// <summary>
+    /// Stamps the list, the preview and the detail with the time of the connector's clock.
+    /// </summary>
+    [Fact]
+    public async Task Queries_StampObservationsWithTheConnectorsClock()
+    {
+        var now = new DateTimeOffset(2026, 11, 15, 12, 30, 0, TimeSpan.Zero);
+        using var api = new AdoTestApi { Clock = new FixedClock(now) };
+        IPullRequestQueryService service = api.CreateQueries();
+
+        PullRequestPreviewDto listed = Assert.Single(await service.ListActiveAsync(AdoTestApi.Origin, CancellationToken.None));
+        PullRequestPreviewDto selected = await service.GetAsync(AdoTestApi.Origin, AdoTestApi.Identity, CancellationToken.None);
+        (PullRequestSnapshotDto observation, _) = await service.GetDetailsAsync(AdoTestApi.Origin, AdoTestApi.Identity, CancellationToken.None);
+
+        Assert.Equal(now, listed.Observation.ObservedAtUtc);
+        Assert.Equal(now, selected.Observation.ObservedAtUtc);
+        Assert.Equal(now, observation.ObservedAtUtc);
+    }
+
+    /// <summary>
+    /// Refuses an identity whose organization is no Azure DevOps address as invalid input, before settings or
+    /// the token are read.
+    /// </summary>
+    [Theory]
+    [InlineData("https://github.com/example")]
+    [InlineData("https://dev.azure.com/example/project")]
+    [InlineData("http://dev.azure.com/example")]
+    [InlineData("example")]
+    public async Task Operations_RejectAnIdentityOfAnotherHostBeforeSettings(string organization)
+    {
+        using var api = new AdoTestApi();
+        PullRequestLocatorDto identity = AdoTestApi.Identity with
+        {
+            Repository = AdoTestApi.Identity.Repository with { Organization = organization }
+        };
+
+        PullRequestAccessException failure = await Assert.ThrowsAsync<PullRequestAccessException>(() =>
+            api.CreateQueries().GetAsync(AdoTestApi.Origin, identity, CancellationToken.None));
+
+        Assert.Equal(PullRequestFailureKind.Validation, failure.Kind);
+        Assert.Equal(0, api.SettingsReads);
+        Assert.Equal(0, api.TokenReads);
     }
 
     /// <summary>
@@ -94,7 +139,7 @@ public sealed class AdoPullRequestQueryTests
             using var api = new AdoTestApi();
             api.Git.ReturnedRepositoryId = mismatch == "repository" ? Guid.NewGuid() : AdoTestApi.RepositoryId;
             api.Git.ReturnedNumber = mismatch == "number" ? 43 : 42;
-            AdoPullRequestQueryService service = api.CreateQueries();
+            IPullRequestQueryService service = api.CreateQueries();
 
             PullRequestAccessException failure = await Assert.ThrowsAsync<PullRequestAccessException>(() =>
                 details
@@ -187,8 +232,8 @@ public sealed class AdoPullRequestQueryTests
         var cancelled = new CancellationToken(canceled: true);
         api.Signal = cancelled;
         var target = new CommentReferenceDto(AdoTestApi.Identity, CommentKind.General, "7", "10");
-        AdoPullRequestQueryService queries = api.CreateQueries();
-        AdoPullRequestCommentService comments = api.CreateComments();
+        IPullRequestQueryService queries = api.CreateQueries();
+        IPullRequestCommentService comments = api.CreateComments();
         Func<Task>[] operations =
         [
             () => queries.ListActiveAsync(AdoTestApi.Origin, cancelled),
@@ -211,19 +256,64 @@ public sealed class AdoPullRequestQueryTests
     }
 
     /// <summary>
-    /// Names the missing delegate when a service is built without its settings reader or token reader.
+    /// Names the missing delegate when a connector is built without its settings reader or token reader, and
+    /// refuses an empty instruction for a missing token.
     /// </summary>
     [Fact]
-    public void Constructors_RejectNullConfigurationDependencies()
+    public void Create_RejectsMissingConfigurationDependencies()
     {
         Assert.Equal("readConfiguredOrganization", Assert.Throws<ArgumentNullException>(() =>
-            new AdoPullRequestQueryService(null!, () => null)).ParamName);
+            AdoConnector.Create(null!, () => null)).ParamName);
         Assert.Equal("readToken", Assert.Throws<ArgumentNullException>(() =>
-            new AdoPullRequestQueryService(_ => ValueTask.FromResult<Uri?>(null), null!)).ParamName);
-        Assert.Equal("readConfiguredOrganization", Assert.Throws<ArgumentNullException>(() =>
-            new AdoPullRequestCommentService(null!, () => null)).ParamName);
-        Assert.Equal("readToken", Assert.Throws<ArgumentNullException>(() =>
-            new AdoPullRequestCommentService(_ => ValueTask.FromResult<Uri?>(null), null!)).ParamName);
+            AdoConnector.Create(_ => ValueTask.FromResult<Uri?>(null), null!)).ParamName);
+        Assert.Equal("missingTokenMessage", Assert.Throws<ArgumentException>(() =>
+            AdoConnector.Create(_ => ValueTask.FromResult<Uri?>(null), () => null, " ")).ParamName);
+    }
+
+    /// <summary>
+    /// Builds every service once and shares one session between them.
+    /// </summary>
+    [Fact]
+    public void Create_ReturnsOneServiceOfEachKind()
+    {
+        var connector = AdoConnector.Create(_ => ValueTask.FromResult<Uri?>(null), () => null);
+
+        Assert.NotNull(connector.PullRequests);
+        Assert.NotNull(connector.Comments);
+        Assert.NotNull(connector.Repositories);
+        Assert.NotNull(connector.WorkItems);
+        Assert.Same(connector.PullRequests, connector.PullRequests);
+    }
+
+    /// <summary>
+    /// Tells an Azure DevOps origin from any other without reading settings or credentials.
+    /// </summary>
+    [Theory]
+    [InlineData("https://dev.azure.com/example/Project/_git/Repository", true)]
+    [InlineData("git@ssh.dev.azure.com:v3/example/Project/Repository", true)]
+    [InlineData("https://example.visualstudio.com/Project/_git/Repository", true)]
+    [InlineData("https://github.com/team/repo", false)]
+    [InlineData("", false)]
+    [InlineData(null, false)]
+    public void Supports_TellsAzureDevOpsOriginsFromOthers(string? origin, bool expected) =>
+        Assert.Equal(expected, AdoConnector.Supports(origin));
+
+    /// <summary>
+    /// Shows the host's own instruction when no token is configured, and a neutral sentence when the host
+    /// gave none.
+    /// </summary>
+    [Theory]
+    [InlineData("Set EPIC_ADO_PAT on the Epic host.", "Set EPIC_ADO_PAT on the Epic host.")]
+    [InlineData(null, "No Azure DevOps token is configured.")]
+    public async Task Operations_MissingToken_ShowTheHostsInstruction(string? instruction, string expected)
+    {
+        var connector = AdoConnector.Create(_ => ValueTask.FromResult<Uri?>(null), () => null, instruction);
+
+        PullRequestAccessException failure = await Assert.ThrowsAsync<PullRequestAccessException>(() =>
+            connector.PullRequests.ListActiveAsync(AdoTestApi.Origin, CancellationToken.None));
+
+        Assert.Equal(PullRequestFailureKind.MissingCredentials, failure.Kind);
+        Assert.Equal(expected, failure.Message);
     }
 
     /// <summary>
@@ -243,5 +333,10 @@ public sealed class AdoPullRequestQueryTests
 
         Assert.Equal(PullRequestFailureKind.MissingCredentials, failure.Kind);
         Assert.Empty(api.Connections);
+    }
+
+    private sealed class FixedClock(DateTimeOffset now) : TimeProvider
+    {
+        public override DateTimeOffset GetUtcNow() => now;
     }
 }

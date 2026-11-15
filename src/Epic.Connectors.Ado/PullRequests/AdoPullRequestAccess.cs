@@ -1,177 +1,153 @@
-using System.Diagnostics;
-using System.Runtime.CompilerServices;
+using Epic.Connectors.Ado.Transport;
 using Epic.Reviews.Contracts.PullRequests;
+using Microsoft.TeamFoundation.SourceControl.WebApi;
 
 namespace Epic.Connectors.Ado.PullRequests;
 
 /// <summary>
-/// Keeps preflight validation, connection ownership and failure policy identical for queries and comments.
+/// Admits pull request operations by the origin of the checkout and the identity of the pull request, and
+/// runs them through the session of the connector.
 /// </summary>
+/// <remarks>
+/// The admission reads no credentials. It refuses, in this order: an identity that cannot be read, an origin
+/// that names no Azure DevOps repository, an organization that differs from the one in Settings, and an
+/// identity of another organization than the origin.
+/// </remarks>
 internal sealed class AdoPullRequestAccess
 {
-    private readonly Func<CancellationToken, ValueTask<Uri?>> _readConfiguredOrganization;
-    private readonly Func<string?> _readToken;
-    private readonly Func<AdoOrganizationUrl, string, IAdoConnection> _createConnection;
+    private readonly AdoSession _session;
 
     /// <summary>
-    /// Keeps credential discovery lazy while using the same execution path for every operation.
+    /// Creates the admission for the pull request services of one connector.
     /// </summary>
-    internal AdoPullRequestAccess(
-        Func<CancellationToken, ValueTask<Uri?>> readConfiguredOrganization,
-        Func<string?> readToken)
-        : this(readConfiguredOrganization, readToken, static (organization, token) => new AdoConnection(organization, token))
-    {
-    }
+    internal AdoPullRequestAccess(AdoSession session) => _session = session;
 
     /// <summary>
-    /// Allows transport substitution without bypassing preflight validation or connection disposal.
+    /// Runs a read that is about a whole repository, such as a list of pull requests.
     /// </summary>
-    internal AdoPullRequestAccess(
-        Func<CancellationToken, ValueTask<Uri?>> readConfiguredOrganization,
-        Func<string?> readToken,
-        Func<AdoOrganizationUrl, string, IAdoConnection> createConnection)
-    {
-        ArgumentNullException.ThrowIfNull(readConfiguredOrganization);
-        ArgumentNullException.ThrowIfNull(readToken);
-        ArgumentNullException.ThrowIfNull(createConnection);
-        _readConfiguredOrganization = readConfiguredOrganization;
-        _readToken = readToken;
-        _createConnection = createConnection;
-    }
-
-    /// <summary>
-    /// Shares connection and failure handling without inventing return values for commands.
-    /// </summary>
+    /// <typeparam name="T">What the read returns.</typeparam>
+    /// <param name="operation">The name diagnostics report.</param>
     /// <param name="origin">The Git origin of the checkout.</param>
-    /// <param name="identity">The pull request the operation is about, or nothing for a list.</param>
-    /// <param name="action">The provider work, on a connection that is disposed afterwards.</param>
-    /// <param name="isWrite">Whether the provider work changes anything at Azure DevOps.</param>
+    /// <param name="read">The provider work, with the Git client and the repository the origin names.</param>
     /// <param name="cancellationToken">Cancels the operation on behalf of the caller.</param>
-    /// <param name="operation">The name diagnostics report; the calling member by default.</param>
-    internal async Task ExecuteAsync(
+    /// <returns>The result of the read.</returns>
+    internal Task<T> ReadRepositoryAsync<T>(
+        string operation,
         string origin,
-        PullRequestLocatorDto? identity,
-        Func<IAdoConnection, AdoRepositoryAddress, Task> action,
-        bool isWrite,
-        CancellationToken cancellationToken,
-        [CallerMemberName] string operation = "")
-    {
-        using Activity? activity = AdoDiagnostics.Start(operation, isWrite);
-        try
-        {
-            await ExecuteCoreAsync(origin, identity, action, isWrite, activity, cancellationToken).ConfigureAwait(false);
-        }
-        catch (PullRequestAccessException failure)
-        {
-            AdoDiagnostics.RecordFailure(activity, failure.Kind);
-            throw;
-        }
-    }
-
-    private async Task ExecuteCoreAsync(
-        string origin,
-        PullRequestLocatorDto? identity,
-        Func<IAdoConnection, AdoRepositoryAddress, Task> action,
-        bool isWrite,
-        Activity? activity,
-        CancellationToken cancellationToken)
-    {
-        AdoRepositoryAddress address = await ReadAddressAsync(origin, cancellationToken).ConfigureAwait(false);
-        if (identity is not null
-            && identity.Repository.Organization != AdoRepositoryAddress.OrganizationKey(address.OrganizationUrl))
-        {
-            throw new PullRequestAccessException(
-                "The selected repository belongs to another organization.", PullRequestFailureKind.IdentityMismatch);
-        }
-
-        if (!AdoOrganizationUrl.TryCreate(address.OrganizationUrl, out AdoOrganizationUrl? organization))
-        {
-            throw new PullRequestAccessException(
-                "This checkout needs an Azure DevOps origin remote.", PullRequestFailureKind.Validation);
-        }
-
-        cancellationToken.ThrowIfCancellationRequested();
-        try
-        {
-            string? personalAccessToken = _readToken();
-            if (string.IsNullOrWhiteSpace(personalAccessToken))
+        Func<GitHttpClient, AdoRepositoryAddress, Task<T>> read,
+        CancellationToken cancellationToken) =>
+        _session.ReadAsync(
+            operation,
+            token => AdmitRepositoryAsync(origin, token),
+            static address => address.Organization,
+            async (connection, address) =>
             {
-                throw new PullRequestAccessException(
-                    "Set EPIC_ADO_PAT on the Epic host with Azure DevOps code access.", PullRequestFailureKind.MissingCredentials);
-            }
-
-            using IAdoConnection connection = _createConnection(organization, personalAccessToken);
-            await action(connection, address).ConfigureAwait(false);
-        }
-        catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested)
-        {
-            throw;
-        }
-        catch (Exception error) when (AdoPullRequestFailure.IsExpected(error))
-        {
-            PullRequestAccessException failure = AdoPullRequestFailure.Translate(error, isWrite);
-            AdoDiagnostics.RecordFailure(activity, failure.Kind, error, AdoPullRequestFailure.ReadStatus(error));
-            throw failure;
-        }
-    }
+                GitHttpClient git = await connection.GetClientAsync<GitHttpClient>(cancellationToken).ConfigureAwait(false);
+                return await read(git, address).ConfigureAwait(false);
+            },
+            cancellationToken);
 
     /// <summary>
-    /// Routes observed results through the same lifetime and failure boundary as commands.
+    /// Runs a read of one pull request.
     /// </summary>
-    internal async Task<T> ExecuteAsync<T>(
+    /// <typeparam name="T">What the read returns.</typeparam>
+    /// <param name="operation">The name diagnostics report.</param>
+    /// <param name="origin">The Git origin of the checkout.</param>
+    /// <param name="locator">The identity of the pull request as Reviews holds it.</param>
+    /// <param name="read">The provider work, in the scope of the admitted pull request.</param>
+    /// <param name="cancellationToken">Cancels the operation on behalf of the caller.</param>
+    /// <returns>The result of the read.</returns>
+    internal Task<T> ReadAsync<T>(
+        string operation,
         string origin,
-        PullRequestLocatorDto? identity,
-        Func<IAdoConnection, AdoRepositoryAddress, Task<T>> action,
-        bool isWrite,
-        CancellationToken cancellationToken,
-        [CallerMemberName] string operation = "")
-    {
-        T result = default!;
-        await ExecuteAsync(origin, identity, async (connection, address) =>
-        {
-            result = await action(connection, address).ConfigureAwait(false);
-        }, isWrite, cancellationToken, operation).ConfigureAwait(false);
-        return result;
-    }
+        PullRequestLocatorDto? locator,
+        Func<AdoPullRequestScope, Task<T>> read,
+        CancellationToken cancellationToken) =>
+        _session.ReadAsync(
+            operation,
+            token => AdmitPullRequestAsync(origin, locator, token),
+            static admitted => admitted.Address.Organization,
+            async (connection, admitted) =>
+                await read(await OpenScopeAsync(connection, admitted, cancellationToken).ConfigureAwait(false)).ConfigureAwait(false),
+            cancellationToken);
 
     /// <summary>
-    /// Canonicalizes accepted native encodings before they participate in identity comparisons or receipts.
+    /// Runs a write to one pull request that answers with a receipt, in two steps on one connection: the reads
+    /// that prepare it, and then the write they return.
     /// </summary>
-    internal static (PullRequestLocatorDto Identity, int Number) ParseIdentity(
-        PullRequestLocatorDto identity, CancellationToken cancellationToken)
-    {
-        cancellationToken.ThrowIfCancellationRequested();
-        if (identity?.Repository?.Provider != "ado"
-            || !identity.TryGetNumber(out int number)
-            || !Guid.TryParse(identity.Repository.NativeRepositoryId, out Guid repositoryId)
-            || repositoryId == Guid.Empty
-            || !Uri.TryCreate(identity.Repository.Organization, UriKind.Absolute, out Uri? organization)
-            || organization.Scheme != Uri.UriSchemeHttps
-            || !organization.IsDefaultPort
-            || organization.UserInfo.Length != 0
-            || organization.Query.Length != 0
-            || organization.Fragment.Length != 0)
-        {
-            throw new PullRequestAccessException(
-                "Choose a valid Azure DevOps pull request.", PullRequestFailureKind.Validation);
-        }
+    /// <remarks>
+    /// A failure of the first step leaves no doubt, because nothing was sent yet. From the moment the returned
+    /// write starts, a failure without a usable answer may hide a completed write.
+    /// </remarks>
+    /// <typeparam name="T">What the write returns.</typeparam>
+    /// <param name="operation">The name diagnostics report.</param>
+    /// <param name="origin">The Git origin of the checkout.</param>
+    /// <param name="locator">The identity of the pull request as Reviews holds it.</param>
+    /// <param name="prepare">
+    /// Reads what the write needs, in the scope of the admitted pull request, and returns the write. It must
+    /// not change anything at Azure DevOps itself.
+    /// </param>
+    /// <param name="cancellationToken">Cancels the operation on behalf of the caller.</param>
+    /// <returns>The result of the write.</returns>
+    internal Task<T> WriteAsync<T>(
+        string operation,
+        string origin,
+        PullRequestLocatorDto? locator,
+        Func<AdoPullRequestScope, Task<Func<Task<T>>>> prepare,
+        CancellationToken cancellationToken) =>
+        _session.WriteAsync(
+            operation,
+            token => AdmitPullRequestAsync(origin, locator, token),
+            static admitted => admitted.Address.Organization,
+            async (connection, admitted) =>
+                await prepare(await OpenScopeAsync(connection, admitted, cancellationToken).ConfigureAwait(false)).ConfigureAwait(false),
+            cancellationToken);
 
-        var canonicalIdentity = new PullRequestLocatorDto(
-            new("ado", AdoRepositoryAddress.OrganizationKey(organization), repositoryId.ToString("D")),
-            PullRequestLocatorDto.FormatNumber(number));
-        return (canonicalIdentity, number);
+    /// <summary>
+    /// Runs a write to one pull request that answers with nothing, in the same two steps as a write with a
+    /// receipt.
+    /// </summary>
+    /// <param name="operation">The name diagnostics report.</param>
+    /// <param name="origin">The Git origin of the checkout.</param>
+    /// <param name="locator">The identity of the pull request as Reviews holds it.</param>
+    /// <param name="prepare">
+    /// Reads what the write needs, in the scope of the admitted pull request, and returns the write. It must
+    /// not change anything at Azure DevOps itself.
+    /// </param>
+    /// <param name="cancellationToken">Cancels the operation on behalf of the caller.</param>
+    internal Task WriteAsync(
+        string operation,
+        string origin,
+        PullRequestLocatorDto? locator,
+        Func<AdoPullRequestScope, Task<Func<Task>>> prepare,
+        CancellationToken cancellationToken) =>
+        WriteAsync<bool>(operation, origin, locator, async scope =>
+        {
+            Func<Task> write = await prepare(scope).ConfigureAwait(false);
+            return async () =>
+            {
+                await write().ConfigureAwait(false);
+                return true;
+            };
+        }, cancellationToken);
+
+    /// <summary>
+    /// Resolves the Git client and gathers what an operation on one pull request needs.
+    /// </summary>
+    private static async Task<AdoPullRequestScope> OpenScopeAsync(
+        IAdoConnection connection, AdmittedPullRequest admitted, CancellationToken cancellationToken)
+    {
+        GitHttpClient git = await connection.GetClientAsync<GitHttpClient>(cancellationToken).ConfigureAwait(false);
+        return new AdoPullRequestScope(connection, git, admitted.Address, admitted.Identity, cancellationToken);
     }
 
-    private async ValueTask<AdoRepositoryAddress> ReadAddressAsync(string origin, CancellationToken cancellationToken)
+    private async ValueTask<AdoRepositoryAddress> AdmitRepositoryAsync(string origin, CancellationToken cancellationToken)
     {
-        cancellationToken.ThrowIfCancellationRequested();
         ArgumentException.ThrowIfNullOrWhiteSpace(origin);
-        AdoRepositoryAddress address = AdoRepositoryAddress.Parse(origin)
-            ?? throw new PullRequestAccessException(
-                "This checkout needs an Azure DevOps origin remote.", PullRequestFailureKind.Validation);
-        Uri? organization = await _readConfiguredOrganization(cancellationToken).ConfigureAwait(false);
-        if (organization is not null
-            && AdoRepositoryAddress.OrganizationKey(organization) != AdoRepositoryAddress.OrganizationKey(address.OrganizationUrl))
+        var address = AdoRepositoryAddress.Require(origin);
+        Uri? configured = await _session.ReadConfiguredOrganizationAsync(cancellationToken).ConfigureAwait(false);
+        if (configured is not null
+            && (!AdoOrganizationUrl.TryCreate(configured, out AdoOrganizationUrl? organization) || organization.Key != address.Organization.Key))
         {
             throw new PullRequestAccessException(
                 "The checkout's Azure DevOps organization differs from Settings.", PullRequestFailureKind.Validation);
@@ -179,4 +155,23 @@ internal sealed class AdoPullRequestAccess
 
         return address;
     }
+
+    private async ValueTask<AdmittedPullRequest> AdmitPullRequestAsync(
+        string origin, PullRequestLocatorDto? locator, CancellationToken cancellationToken)
+    {
+        var identity = AdoPullRequestIdentity.Parse(locator);
+        AdoRepositoryAddress address = await AdmitRepositoryAsync(origin, cancellationToken).ConfigureAwait(false);
+        if (identity.OrganizationKey != address.Organization.Key)
+        {
+            throw new PullRequestAccessException(
+                "The selected repository belongs to another organization.", PullRequestFailureKind.IdentityMismatch);
+        }
+
+        return new AdmittedPullRequest(address, identity);
+    }
+
+    /// <summary>
+    /// What the admission of a pull request operation yields.
+    /// </summary>
+    private sealed record AdmittedPullRequest(AdoRepositoryAddress Address, AdoPullRequestIdentity Identity);
 }

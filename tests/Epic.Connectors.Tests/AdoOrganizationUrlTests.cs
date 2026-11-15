@@ -21,7 +21,7 @@ public sealed class AdoOrganizationUrlTests
 
         var settings = new AdoSettings(candidate);
 
-        Assert.Same(candidate, settings.AzureDevOpsOrganizationUrl);
+        Assert.Same(candidate, settings.OrganizationUrl);
     }
 
     /// <summary>
@@ -59,6 +59,6 @@ public sealed class AdoOrganizationUrlTests
     {
         var settings = new AdoSettings();
 
-        Assert.Null(settings.AzureDevOpsOrganizationUrl);
+        Assert.Null(settings.OrganizationUrl);
     }
 }

@@ -32,14 +32,14 @@ public sealed class SettingsPersistenceTests
         await EpicDatabaseMigrator.ApplyAsync(path);
         var service = new AdoSettingsService(new SqliteSettingsStorageService(path));
         AdoSettings initial = await service.GetSettingsAsync(CancellationToken.None);
-        Assert.Null(initial.AzureDevOpsOrganizationUrl);
-        Assert.Equal("", initial.AzureDevOpsCommentWritingStyle);
+        Assert.Null(initial.OrganizationUrl);
+        Assert.Equal("", initial.CommentWritingStyle);
         var organization = new Uri("https://dev.azure.com/contoso");
         var style = "Use short sentences.\r\n".PadRight(1000, 'x');
         await service.SaveSettingsAsync(organization, style, CancellationToken.None);
         AdoSettings retained = await new AdoSettingsService(new SqliteSettingsStorageService(path)).GetSettingsAsync(CancellationToken.None);
-        Assert.Equal(organization, retained.AzureDevOpsOrganizationUrl);
-        Assert.Equal(style, retained.AzureDevOpsCommentWritingStyle);
+        Assert.Equal(organization, retained.OrganizationUrl);
+        Assert.Equal(style, retained.CommentWritingStyle);
     }
 
     [Fact]
@@ -51,7 +51,7 @@ public sealed class SettingsPersistenceTests
         var service = new AdoSettingsService(new SqliteSettingsStorageService(path));
         await service.SaveSettingsAsync(null, "Original style", CancellationToken.None);
         await Assert.ThrowsAsync<ArgumentException>(async () => await service.SaveSettingsAsync(null, new string('x', 1001), CancellationToken.None));
-        Assert.Equal("Original style", (await service.GetSettingsAsync(CancellationToken.None)).AzureDevOpsCommentWritingStyle);
+        Assert.Equal("Original style", (await service.GetSettingsAsync(CancellationToken.None)).CommentWritingStyle);
         await using EpicDbContext db = EpicDbContextFactory.Create(path);
         await Assert.ThrowsAsync<SqliteException>(() => db.Database.ExecuteSqlAsync($"INSERT INTO SettingsDocuments (OwnerId, Json) VALUES ({"invalid"}, {"not-json"})"));
     }
@@ -72,8 +72,8 @@ public sealed class SettingsPersistenceTests
 
         AdoSettings settings = await new AdoSettingsService(storage).GetSettingsAsync(CancellationToken.None);
 
-        Assert.Null(settings.AzureDevOpsOrganizationUrl);
-        Assert.Equal("Original style", settings.AzureDevOpsCommentWritingStyle);
+        Assert.Null(settings.OrganizationUrl);
+        Assert.Equal("Original style", settings.CommentWritingStyle);
     }
 
     [Fact]

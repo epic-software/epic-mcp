@@ -1,5 +1,6 @@
 using Epic.Connectors.Ado;
 using Epic.Connectors.Ado.PullRequests;
+using Epic.Reviews.Contracts.Comments;
 using Epic.Reviews.Contracts.PullRequests;
 using Microsoft.TeamFoundation.Policy.WebApi;
 using Microsoft.TeamFoundation.SourceControl.WebApi;
@@ -27,21 +28,34 @@ public sealed class AdoPullRequestTests
     [InlineData("https://organization.visualstudio.com/Project/_git/Repository", "https://organization.visualstudio.com/", "Project", "Repository")]
     public void Origin_ResolvesProviderAddressWithoutCheckoutLabels(string remote, string organization, string project, string repository)
     {
-        AdoRepositoryAddress address = AdoRepositoryAddress.Parse(remote)!;
+        Assert.True(AdoRepositoryAddress.TryParse(remote, out AdoRepositoryAddress? address));
         Assert.Equal(new Uri(organization), address.OrganizationUrl);
         Assert.Equal(project, address.Project);
         Assert.Equal(repository, address.Repository);
     }
 
     /// <summary>
-    /// Returns null for GitHub, a path without <c>_git</c>, a lookalike host and a local path.
+    /// Refuses GitHub, a path without <c>_git</c> or with extra segments, a lookalike host, a host nested below
+    /// <c>visualstudio.com</c>, plain HTTP, a local path and no origin at all.
     /// </summary>
     [Theory]
     [InlineData("https://github.com/organization/repository")]
     [InlineData("https://dev.azure.com/organization/project/repository")]
+    [InlineData("https://dev.azure.com/organization/project/_git/repository/extra")]
     [InlineData("https://dev.azure.com.evil.test/organization/project/_git/repository")]
+    [InlineData("https://nested.organization.visualstudio.com/project/_git/repository")]
+    [InlineData("https://visualstudio.com/project/_git/repository")]
+    [InlineData("http://dev.azure.com/organization/project/_git/repository")]
+    [InlineData("git@ssh.dev.azure.com:v3/organization/project")]
+    [InlineData("git@ssh.dev.azure.com:v3/organization/project/_git/repository")]
     [InlineData("C:/repository")]
-    public void Origin_RejectsNonAzureOrigins(string remote) => Assert.Null(AdoRepositoryAddress.Parse(remote));
+    [InlineData("")]
+    [InlineData(null)]
+    public void Origin_RejectsNonAzureOrigins(string? remote)
+    {
+        Assert.False(AdoRepositoryAddress.TryParse(remote, out AdoRepositoryAddress? address));
+        Assert.Null(address);
+    }
 
     /// <summary>
     /// Gives every alias of one origin the same canonical identity and keeps the provider's description and
@@ -56,7 +70,7 @@ public sealed class AdoPullRequestTests
     public async Task Preview_KeepsProviderTextAndCanonicalIdentityAcrossOriginAliases(string remote, string connectionOrganization)
     {
         using var git = new Git();
-        AdoPullRequestQueryService service = CreateService(git, organization: new Uri("https://dev.azure.com/organization"), connectionOrganization: new Uri(connectionOrganization));
+        IPullRequestQueryService service = CreateService(git, organization: new Uri("https://dev.azure.com/organization"), connectionOrganization: new Uri(connectionOrganization));
         PullRequestPreviewDto preview = await service.GetAsync(remote,
             new(new("ado", "https://dev.azure.com/organization", git.RepositoryId.ToString("D")), "number:42"), CancellationToken.None);
         PullRequestSnapshotDto actual = preview.Observation;
@@ -66,7 +80,8 @@ public sealed class AdoPullRequestTests
         Assert.Equal(new PullRequestLocatorDto(new("ado", "https://dev.azure.com/organization", git.RepositoryId.ToString("D")), "number:42"), actual.Identity);
         Assert.Equal(actual.TargetRepository, actual.SourceRepository);
         Assert.Equal("https://dev.azure.com/organization", actual.TargetRepository.Organization);
-        Assert.Equal(AdoRepositoryAddress.Parse(remote)!.OrganizationUrl.AbsoluteUri.TrimEnd('/') + "/Project/_git/Repository/pullrequest/42", actual.WebUrl!.AbsoluteUri);
+        Assert.True(AdoRepositoryAddress.TryParse(remote, out AdoRepositoryAddress? address));
+        Assert.Equal(address.OrganizationUrl.AbsoluteUri.TrimEnd('/') + "/Project/_git/Repository/pullrequest/42", actual.WebUrl!.AbsoluteUri);
     }
 
     /// <summary>
@@ -76,7 +91,7 @@ public sealed class AdoPullRequestTests
     public async Task List_RequestsActivePagesAndKeepsProviderIdentityDraftAndDates()
     {
         using var git = new Git();
-        AdoPullRequestQueryService service = CreateService(git);
+        IPullRequestQueryService service = CreateService(git);
         using var cancellation = new CancellationTokenSource();
         git.Signal = cancellation.Token;
         PullRequestSnapshotDto[] pulls = (await service.ListActiveAsync(AdoTestApi.Origin, cancellation.Token)).Select(item => item.Observation).ToArray();
@@ -98,7 +113,7 @@ public sealed class AdoPullRequestTests
     public async Task Read_RequestsOnlyTheSelectedMetadataAndPassesCancellation()
     {
         using var git = new Git();
-        AdoPullRequestQueryService service = CreateService(git);
+        IPullRequestQueryService service = CreateService(git);
         using var cancellation = new CancellationTokenSource();
         git.Signal = cancellation.Token;
         Assert.Equal(42, (await service.GetAsync(AdoTestApi.Origin, AdoTestApi.Identity, cancellation.Token)).Observation.Number);
@@ -242,7 +257,7 @@ public sealed class AdoPullRequestTests
     public async Task Detail_ReturnsEvidenceOnlyWhenSummaryAndIterationRemainOnTheSameCommits()
     {
         using var git = new Git();
-        AdoPullRequestQueryService service = CreateService(git);
+        IPullRequestQueryService service = CreateService(git);
         PullRequestEvidenceDto result = (await service.GetDetailsAsync(AdoTestApi.Origin, AdoTestApi.Identity, CancellationToken.None)).Evidence;
         Assert.Equal(2, git.ReadCount);
         Assert.Equal("head", Assert.Single(result.Commits).Id);
@@ -269,7 +284,7 @@ public sealed class AdoPullRequestTests
             IterationHead = change == "iteration" ? "pushed" : "head",
             IterationIds = change == "iteration-number" ? [1, 2] : change == "missing-iteration" ? [null] : [1]
         };
-        AdoPullRequestQueryService service = CreateService(git);
+        IPullRequestQueryService service = CreateService(git);
         PullRequestAccessException failure = await Assert.ThrowsAsync<PullRequestAccessException>(() =>
             service.GetDetailsAsync(AdoTestApi.Origin, AdoTestApi.Identity, CancellationToken.None));
         Assert.Contains("Retry the read", failure.Message);
@@ -283,7 +298,7 @@ public sealed class AdoPullRequestTests
     public async Task Detail_AStableAdvancedTargetDoesNotInvalidateTheHistoricalIterationTarget()
     {
         using var git = new Git { TargetHeads = ["advanced"] };
-        AdoPullRequestQueryService service = CreateService(git);
+        IPullRequestQueryService service = CreateService(git);
 
         PullRequestEvidenceDto result = (await service.GetDetailsAsync(AdoTestApi.Origin, AdoTestApi.Identity, CancellationToken.None)).Evidence;
 
@@ -357,14 +372,108 @@ public sealed class AdoPullRequestTests
         Assert.Null(result.RequiredApprovals);
     }
 
-    private static AdoPullRequestQueryService CreateService(Git git, AdoTestPolicy? policy = null, Uri? organization = null, Uri? connectionOrganization = null) =>
-        new(_ => ValueTask.FromResult<Uri?>(organization ?? new Uri("https://dev.azure.com/example")), () => "test-token",
-            (selected, token) =>
+    /// <summary>
+    /// Reports a pull request without its repository or its author as an invalid response in all three
+    /// queries, where it used to end in a null reference.
+    /// </summary>
+    [Theory]
+    [InlineData("repository")]
+    [InlineData("author")]
+    public async Task Queries_PullRequestWithoutRequiredFacts_ReportInvalidResponse(string defect)
+    {
+        using var git = new Git { Defect = defect };
+        IPullRequestQueryService service = CreateService(git);
+        Func<Task>[] queries =
+        [
+            () => service.ListActiveAsync(AdoTestApi.Origin, CancellationToken.None),
+            () => service.GetAsync(AdoTestApi.Origin, AdoTestApi.Identity, CancellationToken.None),
+            () => service.GetDetailsAsync(AdoTestApi.Origin, AdoTestApi.Identity, CancellationToken.None)
+        ];
+
+        foreach (Func<Task> query in queries)
+        {
+            PullRequestAccessException failure = await Assert.ThrowsAsync<PullRequestAccessException>(query);
+            Assert.Equal(PullRequestFailureKind.InvalidResponse, failure.Kind);
+        }
+    }
+
+    /// <summary>
+    /// Reports evidence the provider returns in a shape that cannot be read as an invalid response: a missing
+    /// project, a commit without author, an empty thread, iteration, change or diff entry, and a policy
+    /// evaluation without its configuration.
+    /// </summary>
+    [Theory]
+    [InlineData("project")]
+    [InlineData("commit-author")]
+    [InlineData("threads")]
+    [InlineData("iterations")]
+    [InlineData("change")]
+    [InlineData("diff")]
+    [InlineData("policy")]
+    public async Task Detail_MalformedEvidence_ReportsInvalidResponse(string defect)
+    {
+        using var git = new Git { Defect = defect };
+        using var policy = new AdoTestPolicy();
+        if (defect == "policy")
+        {
+            policy.Evaluations = [new PolicyEvaluationRecord()];
+        }
+
+        PullRequestAccessException failure = await Assert.ThrowsAsync<PullRequestAccessException>(() =>
+            CreateService(git, policy).GetDetailsAsync(AdoTestApi.Origin, AdoTestApi.Identity, CancellationToken.None));
+
+        Assert.Equal(PullRequestFailureKind.InvalidResponse, failure.Kind);
+    }
+
+    /// <summary>
+    /// Stops reading changed files when the provider repeats a page instead of advancing, and reports an
+    /// invalid response.
+    /// </summary>
+    [Fact]
+    public async Task Detail_ChangePagesThatDoNotAdvance_ReportInvalidResponseInsteadOfReadingForever()
+    {
+        using var git = new Git { Defect = "cursor" };
+
+        PullRequestAccessException failure = await Assert.ThrowsAsync<PullRequestAccessException>(() =>
+            CreateService(git).GetDetailsAsync(AdoTestApi.Origin, AdoTestApi.Identity, CancellationToken.None));
+
+        Assert.Equal(PullRequestFailureKind.InvalidResponse, failure.Kind);
+        Assert.Equal(2, git.ChangeReads);
+    }
+
+    /// <summary>
+    /// Ignores a minimum approver count that is no whole number, instead of failing the detail read.
+    /// </summary>
+    [Fact]
+    public async Task Policies_MinimumThatIsNoNumber_ReportsNoThreshold()
+    {
+        var evaluation = new PolicyEvaluationRecord
+        {
+            Configuration = new()
+            {
+                Type = new() { Id = new Guid("fa4e907d-c16b-4a4c-9dfa-4906e5d171dd"), DisplayName = "Minimum reviewers" },
+                IsBlocking = true,
+                Settings = new JObject { ["minimumApproverCount"] = "two" }
+            },
+            Status = PolicyEvaluationStatus.Approved
+        };
+        using var git = new Git();
+        using var policy = new AdoTestPolicy { Evaluations = [evaluation] };
+
+        PullRequestEvidenceDto result = (await CreateService(git, policy).GetDetailsAsync(AdoTestApi.Origin, AdoTestApi.Identity, CancellationToken.None)).Evidence;
+
+        Assert.Null(result.RequiredApprovals);
+        Assert.Single(result.Policies);
+    }
+
+    private static IPullRequestQueryService CreateService(Git git, AdoTestPolicy? policy = null, Uri? organization = null, Uri? connectionOrganization = null) =>
+        AdoConnector.Create(_ => ValueTask.FromResult<Uri?>(organization ?? new Uri("https://dev.azure.com/example")), () => "test-token",
+            createConnection: (selected, token) =>
             {
                 Assert.Equal(connectionOrganization ?? organization ?? new Uri("https://dev.azure.com/example"), selected);
                 Assert.Equal("test-token", token);
                 return new SdkConnection(git, policy);
-            });
+            }).PullRequests;
 
     private sealed class SdkConnection(Git git, AdoTestPolicy? supplied) : IAdoConnection
     {
@@ -405,6 +514,12 @@ public sealed class AdoPullRequestTests
         internal List<GitPullRequestCommentThread> Threads { get; init; } = [];
         internal LineDiffBlock[] DiffBlocks { get; init; } = [new() { ChangeType = LineDiffBlockChangeType.Add, ModifiedLinesCount = 1 }];
 
+        /// <summary>
+        /// Names the one thing this provider answers in a shape that cannot be read.
+        /// </summary>
+        internal string? Defect { get; init; }
+        internal int ChangeReads { get; private set; }
+
         public override Task<List<GitPullRequest>> GetPullRequestsAsync(string project, string repositoryId, GitPullRequestSearchCriteria searchCriteria,
             int? maxCommentLength = null, int? skip = null, int? top = null, object? userState = null, CancellationToken cancellationToken = default)
         {
@@ -432,7 +547,7 @@ public sealed class AdoPullRequestTests
             object? userState = null, CancellationToken cancellationToken = default) =>
             Task.FromResult(new List<GitCommitRef>
             {
-                new() { CommitId = "head", Author = new() { Name = "Author" }, Comment = "Change" }
+                new() { CommitId = "head", Author = Defect == "commit-author" ? null : new() { Name = "Author" }, Comment = "Change" }
             });
 
         public override Task<List<GitPullRequestCommentThread>> GetThreadsAsync(string project, string repositoryId, int pullRequestId,
@@ -442,12 +557,12 @@ public sealed class AdoPullRequestTests
             Assert.Equal("Repository", repositoryId);
             Assert.Equal(42, pullRequestId);
             Assert.Equal(Signal, cancellationToken);
-            return Task.FromResult(Threads);
+            return Task.FromResult(Defect == "threads" ? [null!] : Threads);
         }
 
         public override Task<List<GitPullRequestIteration>> GetPullRequestIterationsAsync(string project, string repositoryId, int pullRequestId,
             bool? includeCommits = null, object? userState = null, CancellationToken cancellationToken = default) =>
-            Task.FromResult(new List<GitPullRequestIteration>
+            Task.FromResult(Defect == "iterations" ? [null!] : new List<GitPullRequestIteration>
             {
                 new() { Id = IterationIds[Math.Min(_iterationReads++, IterationIds.Length - 1)], CommonRefCommit = new() { CommitId = "base" }, SourceRefCommit = new() { CommitId = IterationHead },
                     TargetRefCommit = new() { CommitId = "target" } }
@@ -455,15 +570,21 @@ public sealed class AdoPullRequestTests
 
         public override Task<GitPullRequestIterationChanges> GetPullRequestIterationChangesAsync(string project, string repositoryId,
             int pullRequestId, int iterationId, int? top = null, int? skip = null, int? compareTo = null, object? userState = null,
-            CancellationToken cancellationToken = default) =>
-            Task.FromResult(new GitPullRequestIterationChanges
+            CancellationToken cancellationToken = default)
+        {
+            ChangeReads++;
+            Assert.InRange(ChangeReads, 1, 3);
+            return Task.FromResult(new GitPullRequestIterationChanges
             {
                 ChangeEntries = Enumerable.Range(1, 11).Select(number => new GitPullRequestChange
                 {
                     Item = new GitItem { Path = $"/file-{number}.cs" },
                     ChangeType = VersionControlChangeType.Edit
-                }).Concat(ExtraChanges).ToArray()
+                }).Concat(ExtraChanges).Concat(Defect == "change" ? [null!] : Array.Empty<GitPullRequestChange>()).ToArray(),
+                NextTop = Defect == "cursor" ? 11 : 0,
+                NextSkip = Defect == "cursor" ? 11 : 0
             });
+        }
 
         public override Task<List<FileDiff>> GetFileDiffsAsync(FileDiffsCriteria fileDiffsCriteria, string project, string repositoryId,
             object? userState = null, CancellationToken cancellationToken = default)
@@ -478,7 +599,7 @@ public sealed class AdoPullRequestTests
                 throw new VssServiceException("VS403420: The item does not exist at the specified version.");
             }
 
-            return Task.FromResult(files.Select(file => new FileDiff
+            return Task.FromResult(Defect == "diff" ? [null!] : files.Select(file => new FileDiff
             {
                 Path = file.Path,
                 LineDiffBlocks = DiffBlocks
@@ -492,13 +613,17 @@ public sealed class AdoPullRequestTests
             Description = "Provider description",
             Status = PullRequestStatus.Active,
             IsDraft = true,
-            CreatedBy = new IdentityRef { DisplayName = "Author" },
+            CreatedBy = Defect == "author" ? null : new IdentityRef { DisplayName = "Author" },
             CreationDate = new DateTime(2026, 11, 5, 10, 0, 0, DateTimeKind.Utc),
             SourceRefName = "refs/heads/fix",
             TargetRefName = "refs/heads/main",
             LastMergeSourceCommit = new() { CommitId = SourceHeads[Math.Clamp(ReadCount - 1, 0, SourceHeads.Length - 1)] },
             LastMergeTargetCommit = new() { CommitId = TargetHeads[Math.Clamp(ReadCount - 1, 0, TargetHeads.Length - 1)] },
-            Repository = new GitRepository { Id = RepositoryId, ProjectReference = new() { Id = Guid.Parse("11111111-1111-1111-1111-111111111111") } }
+            Repository = Defect == "repository" ? null : new GitRepository
+            {
+                Id = RepositoryId,
+                ProjectReference = Defect == "project" ? null : new() { Id = Guid.Parse("11111111-1111-1111-1111-111111111111") }
+            }
         };
     }
 }

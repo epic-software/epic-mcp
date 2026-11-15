@@ -1,14 +1,18 @@
 namespace Epic.Connectors.Ado.Work;
 
 /// <summary>
-/// Keeps ADO evidence authoring rules with the report source, independent of its storage destination.
+/// The authoring format the Azure DevOps report supplies with its evidence.
 /// </summary>
-public static class WorkItemDossierTemplate
+/// <remarks>
+/// The report contract lets every source supply the format of its own evidence, independent of where a
+/// dossier is stored. That is why this text lives with the Azure DevOps source.
+/// </remarks>
+internal static class WorkItemDossierTemplate
 {
     /// <summary>
-    /// Keeps unsupported claims out of the authored report.
+    /// The instructions for whoever writes the dossier. They keep unsupported claims out of it.
     /// </summary>
-    public const string Instructions = "Summarize the supplied work item evidence using dossierTemplate exactly. " +
+    internal const string Instructions = "Summarize the supplied work item evidence using dossierTemplate exactly. " +
         "Replace <title> and write the executive summary. Preserve all headings and table columns. " +
         "Include acceptance criteria and test coverage where supported. Use N/A in Page " +
         "for unpaginated work items, and Not stated for unknown validity or roles. Cite work item URLs in " +
@@ -16,9 +20,9 @@ public static class WorkItemDossierTemplate
         "Do not invent facts, people, opinions, page numbers or test results. Keep empty tables when no evidence supports rows.";
 
     /// <summary>
-    /// Gives the author empty sections so missing evidence does not require invented rows.
+    /// The dossier with empty sections, so that missing evidence does not ask for invented rows.
     /// </summary>
-    public static string Markdown { get; } = """
+    internal static string Markdown { get; } = """
         # Dossier: <title>
 
         ## Executive summary

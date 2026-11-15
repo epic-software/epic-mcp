@@ -1,6 +1,7 @@
 using Epic.Connectors.Ado;
 using Epic.Connectors.Ado.Comments;
 using Epic.Connectors.Ado.PullRequests;
+using Epic.Reviews.Contracts.Comments;
 using Epic.Reviews.Contracts.PullRequests;
 using Microsoft.TeamFoundation.Policy.WebApi;
 using Microsoft.TeamFoundation.SourceControl.WebApi;
@@ -27,6 +28,7 @@ internal sealed class AdoTestApi : IDisposable
     internal Uri? ConfiguredOrganization { get; set; }
     internal string? Token { get; set; } = "test-token";
     internal Exception? ClientFailure { get; set; }
+    internal TimeProvider? Clock { get; init; }
     internal CancellationToken Signal { get; set; }
     internal int SettingsReads { get; private set; }
     internal int TokenReads { get; private set; }
@@ -34,9 +36,12 @@ internal sealed class AdoTestApi : IDisposable
     internal static PullRequestLocatorDto Identity =>
         new(new("ado", "https://dev.azure.com/example", RepositoryId.ToString("D")), "number:42");
 
-    internal AdoPullRequestCommentService CreateComments() => new(ReadOrganization, ReadToken, CreateConnection);
+    internal IPullRequestCommentService CreateComments() => CreateConnector().Comments;
 
-    internal AdoPullRequestQueryService CreateQueries() => new(ReadOrganization, ReadToken, CreateConnection);
+    internal IPullRequestQueryService CreateQueries() => CreateConnector().PullRequests;
+
+    internal AdoConnector CreateConnector() =>
+        AdoConnector.Create(ReadOrganization, ReadToken, clock: Clock, createConnection: CreateConnection);
 
     public void Dispose()
     {
@@ -95,6 +100,23 @@ internal sealed class AdoTestApi : IDisposable
 
         public void Dispose() => IsDisposed = true;
     }
+}
+
+/// <summary>
+/// Hands out the in-memory SDK clients a test supplies, by their type.
+/// </summary>
+internal sealed class AdoTestConnection(params VssHttpClientBase[] clients) : IAdoConnection
+{
+    internal bool IsDisposed { get; private set; }
+
+    public Task<T> GetClientAsync<T>(CancellationToken cancellationToken) where T : VssHttpClientBase
+    {
+        Assert.False(IsDisposed);
+        cancellationToken.ThrowIfCancellationRequested();
+        return Task.FromResult(clients.OfType<T>().Single());
+    }
+
+    public void Dispose() => IsDisposed = true;
 }
 
 /// <summary>
