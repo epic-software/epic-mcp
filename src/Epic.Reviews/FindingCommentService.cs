@@ -61,19 +61,23 @@ public sealed class FindingCommentService(IReviewQueryService query, IFindingSto
             if (posted.PullRequest != identity || posted.Kind != (command.Placement is null ? CommentKind.General : CommentKind.File)
                 || string.IsNullOrWhiteSpace(posted.CommentId))
             {
-                throw new PullRequestAccessException("The provider did not return a valid comment receipt.", PullRequestFailureKind.InvalidResponse);
+                // The provider accepted the comment, so a receipt that names something else leaves a comment behind.
+                throw new PullRequestAccessException("The provider did not return a valid comment receipt.", PullRequestFailureKind.InvalidResponse)
+                {
+                    WriteMayHaveCompleted = true
+                };
             }
             outcome = claim.Receipt with { Status = FindingCommentStatus.Posted, Comment = posted, Message = null, PostedAt = clock.GetUtcNow() };
         }
         catch (PullRequestAccessException error)
         {
-            bool rejected = !dispatched || error.Kind is PullRequestFailureKind.MissingCredentials or PullRequestFailureKind.Authentication
-                or PullRequestFailureKind.Permission or PullRequestFailureKind.RateLimit or PullRequestFailureKind.Validation
-                or PullRequestFailureKind.IdentityMismatch or PullRequestFailureKind.StaleRevision or PullRequestFailureKind.UnsupportedOperation;
+            // The failure says itself whether the provider may have applied the write. Its kind cannot: an
+            // unavailable pull request is a refusal after "not found" and an open question after a lost answer.
+            bool uncertain = dispatched && error.WriteMayHaveCompleted;
             outcome = claim.Receipt with
             {
-                Status = rejected ? FindingCommentStatus.Rejected : FindingCommentStatus.Uncertain,
-                Message = rejected ? error.Message : UncertainMessage
+                Status = uncertain ? FindingCommentStatus.Uncertain : FindingCommentStatus.Rejected,
+                Message = uncertain ? UncertainMessage : error.Message
             };
         }
         catch (Exception error) when (error is OperationCanceledException or IOException or HttpRequestException)

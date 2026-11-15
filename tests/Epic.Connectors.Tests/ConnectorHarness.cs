@@ -84,6 +84,11 @@ internal abstract class ConnectorHarness : IDisposable
     internal abstract void LoseAnswersToWrites();
 
     /// <summary>
+    /// Makes the provider accept a new comment and answer with a receipt that has no usable id.
+    /// </summary>
+    internal abstract void AnswerWritesWithAnUnusableReceipt();
+
+    /// <summary>
     /// Cancels the given source at the moment the provider is asked for the pull request.
     /// </summary>
     internal abstract void CancelDuringRead(CancellationTokenSource cancellation);

@@ -328,6 +328,7 @@ public sealed class GitHubCommentTests
         PullRequestAccessException error = await Assert.ThrowsAsync<PullRequestAccessException>(() => connection.Comments
             .PostAsync(Origin, GitHubTestApi.Identity(), "Body", null, CancellationToken.None));
         Assert.Equal(PullRequestFailureKind.Unavailable, error.Kind);
+        Assert.True(error.WriteMayHaveCompleted);
         Assert.Single(api.Requests, request => request.Method == HttpMethod.Post);
     }
 
@@ -349,6 +350,7 @@ public sealed class GitHubCommentTests
             .PostAsync(Origin, GitHubTestApi.Identity(), "Body", null, CancellationToken.None));
 
         Assert.Equal(PullRequestFailureKind.Unavailable, error.Kind);
+        Assert.True(error.WriteMayHaveCompleted);
         Assert.Single(api.Requests, request => request.Method == HttpMethod.Post);
     }
 
@@ -374,6 +376,7 @@ public sealed class GitHubCommentTests
             .PostAsync(Origin, GitHubTestApi.Identity(), "Body", null, CancellationToken.None));
 
         Assert.Equal(PullRequestFailureKind.InvalidResponse, error.Kind);
+        Assert.True(error.WriteMayHaveCompleted);
         Assert.Contains("accepted the write", error.Message, StringComparison.Ordinal);
         Assert.Single(api.Requests, request => request.Method == HttpMethod.Post);
     }

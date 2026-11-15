@@ -61,6 +61,12 @@ internal sealed class AdoConnectorHarness : ConnectorHarness
 
     internal override void LoseAnswersToWrites() => FailAt("Post", new HttpRequestException(ProviderText));
 
+    internal override void AnswerWritesWithAnUnusableReceipt() => _api.Git.ThreadResponse = thread =>
+    {
+        thread.Id = 0;
+        return thread;
+    };
+
     internal override void CancelDuringRead(CancellationTokenSource cancellation) => _api.Git.OnCall = operation =>
     {
         if (operation == "Read")

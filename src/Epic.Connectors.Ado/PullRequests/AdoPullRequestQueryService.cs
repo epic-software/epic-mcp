@@ -61,12 +61,12 @@ public sealed class AdoPullRequestQueryService : IPullRequestQueryService
         }, isWrite: false, cancellationToken);
 
     /// <inheritdoc />
-    public Task<PullRequestPreviewDto> GetAsync(
+    public async Task<PullRequestPreviewDto> GetAsync(
         string origin, PullRequestLocatorDto identity, CancellationToken cancellationToken)
     {
         (PullRequestLocatorDto canonicalIdentity, int pullRequestNumber) =
             AdoPullRequestAccess.ParseIdentity(identity, cancellationToken);
-        return _access.ExecuteAsync(origin, canonicalIdentity, async (connection, address) =>
+        return await _access.ExecuteAsync(origin, canonicalIdentity, async (connection, address) =>
         {
             PullRequestService service = await CreatePullRequestServiceAsync(connection, cancellationToken).ConfigureAwait(false);
             PullRequestInfo pullRequest = await service.ReadAsync(
@@ -74,16 +74,16 @@ public sealed class AdoPullRequestQueryService : IPullRequestQueryService
             PullRequestPreviewDto preview = AdoPullRequestMapping.CreatePreview(address, pullRequest, DateTimeOffset.UtcNow);
             ValidatePullRequestIdentity(canonicalIdentity, preview.Observation);
             return preview;
-        }, isWrite: false, cancellationToken);
+        }, isWrite: false, cancellationToken).ConfigureAwait(false);
     }
 
     /// <inheritdoc />
-    public Task<PullRequestDetailsDto> GetDetailsAsync(
+    public async Task<PullRequestDetailsDto> GetDetailsAsync(
         string origin, PullRequestLocatorDto identity, CancellationToken cancellationToken)
     {
         (PullRequestLocatorDto canonicalIdentity, int pullRequestNumber) =
             AdoPullRequestAccess.ParseIdentity(identity, cancellationToken);
-        return _access.ExecuteAsync(origin, canonicalIdentity, async (connection, address) =>
+        return await _access.ExecuteAsync(origin, canonicalIdentity, async (connection, address) =>
         {
             PullRequestService service = await CreatePullRequestServiceAsync(connection, cancellationToken).ConfigureAwait(false);
             PullRequestDetail detail = await service.GetAsync(
@@ -92,7 +92,7 @@ public sealed class AdoPullRequestQueryService : IPullRequestQueryService
             ValidatePullRequestIdentity(canonicalIdentity, observation);
             Uri webUrl = observation.WebUrl ?? throw AdoPullRequestFailure.InvalidResponse();
             return new PullRequestDetailsDto(observation, AdoPullRequestMapping.CreateEvidence(detail, webUrl));
-        }, isWrite: false, cancellationToken);
+        }, isWrite: false, cancellationToken).ConfigureAwait(false);
     }
 
     private static void ValidatePullRequestIdentity(PullRequestLocatorDto expected, PullRequestSnapshotDto observation)

@@ -6,9 +6,11 @@ namespace Epic.Reviews.Contracts.Comments;
 /// Lets Reviews dispatch explicit comment intent without depending on a provider's API.
 /// </summary>
 /// <remarks>
-/// A write is dispatched at most once. When its outcome is unknown, because the answer was lost or the provider
-/// failed while handling it, the failure is <see cref="PullRequestFailureKind.Unavailable"/> or
-/// <see cref="PullRequestFailureKind.InvalidResponse"/> and its message says that the write may have completed.
+/// A write is dispatched at most once. When its outcome is unknown, because the answer was lost, the provider
+/// failed while handling it or its answer cannot be used, the failure sets
+/// <see cref="PullRequestAccessException.WriteMayHaveCompleted"/> and its message says that the write may have
+/// completed. A refusal of the write leaves it unset, whatever its kind. An implementation that cannot tell
+/// whether a failure came before or after the write sets it.
 /// Input is checked before credentials are read, and a failure never carries the provider's own text in its
 /// message.
 /// </remarks>

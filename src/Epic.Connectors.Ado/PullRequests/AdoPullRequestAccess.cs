@@ -1,3 +1,5 @@
+using System.Diagnostics;
+using System.Runtime.CompilerServices;
 using Epic.Reviews.Contracts.PullRequests;
 
 namespace Epic.Connectors.Ado.PullRequests;
@@ -40,11 +42,38 @@ internal sealed class AdoPullRequestAccess
     /// <summary>
     /// Shares connection and failure handling without inventing return values for commands.
     /// </summary>
+    /// <param name="origin">The Git origin of the checkout.</param>
+    /// <param name="identity">The pull request the operation is about, or nothing for a list.</param>
+    /// <param name="action">The provider work, on a connection that is disposed afterwards.</param>
+    /// <param name="isWrite">Whether the provider work changes anything at Azure DevOps.</param>
+    /// <param name="cancellationToken">Cancels the operation on behalf of the caller.</param>
+    /// <param name="operation">The name diagnostics report; the calling member by default.</param>
     internal async Task ExecuteAsync(
         string origin,
         PullRequestLocatorDto? identity,
         Func<IAdoConnection, AdoRepositoryAddress, Task> action,
         bool isWrite,
+        CancellationToken cancellationToken,
+        [CallerMemberName] string operation = "")
+    {
+        using Activity? activity = AdoDiagnostics.Start(operation, isWrite);
+        try
+        {
+            await ExecuteCoreAsync(origin, identity, action, isWrite, activity, cancellationToken).ConfigureAwait(false);
+        }
+        catch (PullRequestAccessException failure)
+        {
+            AdoDiagnostics.RecordFailure(activity, failure.Kind);
+            throw;
+        }
+    }
+
+    private async Task ExecuteCoreAsync(
+        string origin,
+        PullRequestLocatorDto? identity,
+        Func<IAdoConnection, AdoRepositoryAddress, Task> action,
+        bool isWrite,
+        Activity? activity,
         CancellationToken cancellationToken)
     {
         AdoRepositoryAddress address = await ReadAddressAsync(origin, cancellationToken).ConfigureAwait(false);
@@ -80,7 +109,9 @@ internal sealed class AdoPullRequestAccess
         }
         catch (Exception error) when (AdoPullRequestFailure.IsExpected(error))
         {
-            throw AdoPullRequestFailure.Translate(error, isWrite);
+            PullRequestAccessException failure = AdoPullRequestFailure.Translate(error, isWrite);
+            AdoDiagnostics.RecordFailure(activity, failure.Kind, error, AdoPullRequestFailure.ReadStatus(error));
+            throw failure;
         }
     }
 
@@ -92,13 +123,14 @@ internal sealed class AdoPullRequestAccess
         PullRequestLocatorDto? identity,
         Func<IAdoConnection, AdoRepositoryAddress, Task<T>> action,
         bool isWrite,
-        CancellationToken cancellationToken)
+        CancellationToken cancellationToken,
+        [CallerMemberName] string operation = "")
     {
         T result = default!;
         await ExecuteAsync(origin, identity, async (connection, address) =>
         {
             result = await action(connection, address).ConfigureAwait(false);
-        }, isWrite, cancellationToken).ConfigureAwait(false);
+        }, isWrite, cancellationToken, operation).ConfigureAwait(false);
         return result;
     }
 

@@ -12,6 +12,21 @@ public sealed class PullRequestAccessException(
     /// Allows callers to choose recovery without inspecting provider messages.
     /// </summary>
     public PullRequestFailureKind Kind { get; } = kind;
+
+    /// <summary>
+    /// Says whether the provider may have applied the write that this failure ended.
+    /// </summary>
+    /// <value>
+    /// <see langword="true"/> when a write was sent and nothing says whether the provider applied it: no answer
+    /// came back, the provider failed while handling it, or its answer cannot be used.
+    /// <see langword="false"/> for a read, for a write that was never sent and for a write the provider refused.
+    /// </value>
+    /// <remarks>
+    /// <see cref="Kind"/> does not carry this fact: an unavailable resource can be a refusal or a lost answer.
+    /// Whoever throws after sending a write sets it. A caller that repeats a write after such a failure risks a
+    /// second write.
+    /// </remarks>
+    public bool WriteMayHaveCompleted { get; init; }
 }
 
 /// <summary>

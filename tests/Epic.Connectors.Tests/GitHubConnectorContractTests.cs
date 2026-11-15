@@ -85,6 +85,8 @@ internal sealed class GitHubConnectorHarness : ConnectorHarness
     internal override void LoseAnswersToWrites() =>
         _answers[CommentsPath] = () => throw new HttpRequestException(ProviderText);
 
+    internal override void AnswerWritesWithAnUnusableReceipt() => _answers[CommentsPath] = () => new { id = 0 };
+
     internal override void CancelDuringRead(CancellationTokenSource cancellation) => _api.Hold = async (path, signal) =>
     {
         if (path == PullRequestPath)

@@ -14,12 +14,14 @@ namespace Epic.Connectors.Tests;
 public sealed class AdoPullRequestFailureTests
 {
     /// <summary>
-    /// Maps each provider failure to its recovery kind, keeps the cause as inner exception and keeps the token
-    /// out of the message.
+    /// Maps each provider failure to its recovery kind, without attaching the cause and without provider text
+    /// anywhere in the failure.
     /// </summary>
     /// <remarks>
     /// Every row runs all failures from <c>ProviderFailures</c> against one operation. A write is dispatched
-    /// exactly once. When its outcome is unknown, the message says it may have completed.
+    /// exactly once. The failure says that it may have completed, as a fact and in its message, only when its
+    /// outcome is unknown: no answer, a server error or a malformed answer. A refusal such as "not found" means
+    /// it was not applied.
     /// </remarks>
     [Theory]
     [InlineData("list")]
@@ -31,7 +33,7 @@ public sealed class AdoPullRequestFailureTests
     [InlineData("reply")]
     [InlineData("edit")]
     [InlineData("delete")]
-    public async Task Operations_PreserveProviderCauseAndRecoveryKindWithoutLeakingMessage(string operation)
+    public async Task Operations_ReportRecoveryKindWithoutProviderCauseOrText(string operation)
     {
         foreach ((Exception cause, PullRequestFailureKind expected) in ProviderFailures())
         {
@@ -41,17 +43,16 @@ public sealed class AdoPullRequestFailureTests
                 InvokeAsync(api, operation, cause, CancellationToken.None));
 
             Assert.Equal(expected, failure.Kind);
-            Assert.Same(cause, failure.InnerException);
-            Assert.DoesNotContain("test-token", failure.Message);
+            Assert.Null(failure.InnerException);
+            Assert.DoesNotContain("test-token", failure.ToString(), StringComparison.Ordinal);
             Assert.True(Assert.Single(api.Connections).IsDisposed);
             int writes = api.Git.CreatedThreads.Count + api.Git.CreatedComments.Count
                 + api.Git.UpdatedComments.Count + api.Git.DeletedComments.Count;
             bool isWrite = operation is "post" or "reply" or "edit" or "delete";
             Assert.Equal(isWrite ? 1 : 0, writes);
-            if (isWrite && expected is PullRequestFailureKind.Unavailable or PullRequestFailureKind.InvalidResponse)
-            {
-                Assert.Contains("may have completed", failure.Message);
-            }
+            Assert.Equal(isWrite && LeavesOutcomeUnknown(cause, expected), failure.WriteMayHaveCompleted);
+            Assert.Equal(failure.WriteMayHaveCompleted,
+                failure.Message.Contains("may have completed", StringComparison.Ordinal));
         }
     }
 
@@ -108,6 +109,19 @@ public sealed class AdoPullRequestFailureTests
         Assert.Equal(cancellation.Token, failure.CancellationToken);
         Assert.Empty(api.Git.CreatedThreads);
         Assert.True(Assert.Single(api.Connections).IsDisposed);
+    }
+
+    private static bool LeavesOutcomeUnknown(Exception cause, PullRequestFailureKind kind)
+    {
+        HttpStatusCode? status = cause switch
+        {
+            HttpRequestException request => request.StatusCode,
+            VssServiceResponseException response => response.HttpStatusCode,
+            _ => null
+        };
+
+        return kind is PullRequestFailureKind.InvalidResponse
+            || (kind is PullRequestFailureKind.Unavailable && (status is null || (int)status >= 500));
     }
 
     private static Task InvokeAsync(AdoTestApi api, string operation, Exception cause, CancellationToken cancellationToken)

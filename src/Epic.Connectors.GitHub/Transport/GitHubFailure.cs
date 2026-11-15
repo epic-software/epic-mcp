@@ -8,6 +8,11 @@ namespace Epic.Connectors.GitHub.Transport;
 /// <summary>
 /// Keeps recovery kinds and safe messages the same for every operation. No provider text enters a failure.
 /// </summary>
+/// <remarks>
+/// A failure says that a write may have completed in three cases only: no answer came back, GitHub answered
+/// with a server error, or its answer to an accepted write cannot be read. Every other failure of a write is a
+/// refusal, and a refused write was not applied.
+/// </remarks>
 internal static class GitHubFailure
 {
     /// <summary>
@@ -18,7 +23,10 @@ internal static class GitHubFailure
         isWrite
             ? "GitHub accepted the write, but its answer could not be read. Check the pull request before retrying."
             : "GitHub returned malformed provider data.",
-        PullRequestFailureKind.InvalidResponse);
+        PullRequestFailureKind.InvalidResponse)
+    {
+        WriteMayHaveCompleted = isWrite
+    };
 
     /// <summary>
     /// Reports evidence that is shorter than GitHub announced, instead of presenting it as complete.
@@ -41,7 +49,10 @@ internal static class GitHubFailure
         isWrite
             ? "Could not communicate with GitHub. A dispatched write may have completed."
             : "Could not communicate with GitHub.",
-        PullRequestFailureKind.Unavailable);
+        PullRequestFailureKind.Unavailable)
+    {
+        WriteMayHaveCompleted = isWrite
+    };
 
     internal static PullRequestAccessException UnsupportedAddress() => new(
         "GitHub returned an unsupported API address.",
@@ -92,7 +103,10 @@ internal static class GitHubFailure
         {
             return new PullRequestAccessException(
                 "GitHub answered with a server error. A dispatched write may have completed.",
-                PullRequestFailureKind.Unavailable);
+                PullRequestFailureKind.Unavailable)
+            {
+                WriteMayHaveCompleted = true
+            };
         }
 
         string message = kind switch

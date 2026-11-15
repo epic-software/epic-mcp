@@ -159,6 +159,64 @@ public abstract class PullRequestConnectorContract
     }
 
     /// <summary>
+    /// Rejects a comment reference whose id the provider cannot read as an argument error, before credentials
+    /// are read or the provider is reached.
+    /// </summary>
+    [Fact]
+    public async Task Comments_RejectAnUnreadableCommentReferenceBeforeCredentials()
+    {
+        using ConnectorHarness provider = CreateHarness();
+        CommentReferenceDto unreadable = provider.Comment with { CommentId = "not-a-number" };
+        Func<Task>[] operations =
+        [
+            () => provider.Comments.ReplyAsync(provider.Origin, unreadable, "Reply", CancellationToken.None),
+            () => provider.Comments.EditAsync(provider.Origin, unreadable, "Edit", CancellationToken.None),
+            () => provider.Comments.DeleteAsync(provider.Origin, unreadable, CancellationToken.None)
+        ];
+
+        foreach (Func<Task> operation in operations)
+        {
+            await Assert.ThrowsAsync<ArgumentException>(operation);
+        }
+
+        Assert.Equal(0, provider.CredentialReads);
+        Assert.Equal(0, provider.ProviderCalls);
+    }
+
+    /// <summary>
+    /// Returns a task from every call and delivers the failure through it, also for input that is refused
+    /// before anything else happens. A caller that collects tasks before awaiting them never sees a throw from
+    /// the call itself.
+    /// </summary>
+    [Fact]
+    public async Task Operations_DeliverEveryFailureThroughTheReturnedTask()
+    {
+        using ConnectorHarness provider = CreateHarness();
+        PullRequestLocatorDto unusable = provider.Identity with { Reference = "external:42" };
+        CommentReferenceDto unreadable = provider.Comment with { CommentId = "not-a-number" };
+        Func<Task>[] operations =
+        [
+            () => provider.Queries.GetAsync(provider.Origin, unusable, CancellationToken.None),
+            () => provider.Queries.GetDetailsAsync(provider.Origin, unusable, CancellationToken.None),
+            () => provider.Comments.PostAsync(provider.Origin, provider.Identity, " ", null, CancellationToken.None),
+            () => provider.Comments.PostAsync(provider.Origin, unusable, "Body", null, CancellationToken.None),
+            () => provider.Comments.ReplyAsync(provider.Origin, unreadable, "Reply", CancellationToken.None),
+            () => provider.Comments.EditAsync(provider.Origin, unreadable, "Edit", CancellationToken.None),
+            () => provider.Comments.DeleteAsync(provider.Origin, unreadable, CancellationToken.None)
+        ];
+
+        foreach (Func<Task> operation in operations)
+        {
+            Task? pending = null;
+            Exception? thrownByTheCall = Record.Exception(() => { pending = operation(); });
+
+            Assert.Null(thrownByTheCall);
+            Assert.NotNull(pending);
+            await Assert.ThrowsAnyAsync<Exception>(() => pending);
+        }
+    }
+
+    /// <summary>
     /// Honors a call that is already cancelled in all seven operations, before credentials are read or the
     /// provider is reached.
     /// </summary>
@@ -226,6 +284,7 @@ public abstract class PullRequestConnectorContract
             : provider.Queries.ListActiveAsync(provider.Origin, CancellationToken.None));
 
         Assert.Equal(PullRequestFailureKind.MissingCredentials, failure.Kind);
+        Assert.False(failure.WriteMayHaveCompleted);
         Assert.Equal(0, provider.ProviderCalls);
     }
 
@@ -250,6 +309,7 @@ public abstract class PullRequestConnectorContract
         });
 
         Assert.Equal(PullRequestFailureKind.IdentityMismatch, failure.Kind);
+        Assert.False(failure.WriteMayHaveCompleted);
         Assert.Equal(0, provider.Writes);
     }
 
@@ -273,12 +333,14 @@ public abstract class PullRequestConnectorContract
             provider.Queries.GetAsync(provider.Origin, provider.Identity, CancellationToken.None));
 
         Assert.Equal(expected, failure.Kind);
-        Assert.DoesNotContain(ConnectorHarness.ProviderText, failure.Message, StringComparison.Ordinal);
+        Assert.False(failure.WriteMayHaveCompleted);
+        AssertNoProviderText(failure);
     }
 
     /// <summary>
     /// Dispatches a refused write exactly once, maps it to the recovery kind of its status code and keeps the
-    /// provider's text out of the message.
+    /// provider's text out of the message. A refusal says that the write was not applied; a server error leaves
+    /// that open.
     /// </summary>
     [Theory]
     [InlineData(HttpStatusCode.Unauthorized, PullRequestFailureKind.Authentication)]
@@ -295,13 +357,15 @@ public abstract class PullRequestConnectorContract
             provider.Comments.PostAsync(provider.Origin, provider.Identity, "Body", null, CancellationToken.None));
 
         Assert.Equal(expected, failure.Kind);
-        Assert.DoesNotContain(ConnectorHarness.ProviderText, failure.Message, StringComparison.Ordinal);
+        Assert.Equal((int)status >= 500, failure.WriteMayHaveCompleted);
+        AssertNoProviderText(failure);
         Assert.Equal(1, provider.Writes);
     }
 
     /// <summary>
     /// Says that a write may have completed when its outcome is unknown: after a lost answer and after a
-    /// server error. The write is not sent a second time.
+    /// server error. It says so in the message and as a fact the caller can read. The write is not sent a
+    /// second time.
     /// </summary>
     [Theory]
     [InlineData(true)]
@@ -322,8 +386,75 @@ public abstract class PullRequestConnectorContract
             provider.Comments.PostAsync(provider.Origin, provider.Identity, "Body", null, CancellationToken.None));
 
         Assert.Equal(PullRequestFailureKind.Unavailable, failure.Kind);
+        Assert.True(failure.WriteMayHaveCompleted);
         Assert.Contains("may have completed", failure.Message, StringComparison.Ordinal);
-        Assert.DoesNotContain(ConnectorHarness.ProviderText, failure.Message, StringComparison.Ordinal);
+        AssertNoProviderText(failure);
         Assert.Equal(1, provider.Writes);
+    }
+
+    /// <summary>
+    /// Reports a write whose receipt cannot be used as an invalid response that may hide a completed write, and
+    /// does not send it a second time.
+    /// </summary>
+    [Fact]
+    public async Task Writes_ReportAnUnusableReceiptAsAWriteThatMayHaveCompleted()
+    {
+        using ConnectorHarness provider = CreateHarness();
+        provider.AnswerWritesWithAnUnusableReceipt();
+
+        PullRequestAccessException failure = await Assert.ThrowsAsync<PullRequestAccessException>(() =>
+            provider.Comments.PostAsync(provider.Origin, provider.Identity, "Body", null, CancellationToken.None));
+
+        Assert.Equal(PullRequestFailureKind.InvalidResponse, failure.Kind);
+        Assert.True(failure.WriteMayHaveCompleted);
+        Assert.Equal(1, provider.Writes);
+    }
+
+    /// <summary>
+    /// Leaves no doubt about a write that was never sent: the provider answers that the pull request does not
+    /// exist when the connector reads it before writing.
+    /// </summary>
+    [Fact]
+    public async Task Writes_LeaveNoDoubtWhenThePullRequestCannotBeReadFirst()
+    {
+        using ConnectorHarness provider = CreateHarness();
+        provider.RefuseReads(HttpStatusCode.NotFound);
+
+        PullRequestAccessException failure = await Assert.ThrowsAsync<PullRequestAccessException>(() =>
+            provider.Comments.PostAsync(provider.Origin, provider.Identity, "Body", null, CancellationToken.None));
+
+        Assert.Equal(PullRequestFailureKind.Unavailable, failure.Kind);
+        Assert.False(failure.WriteMayHaveCompleted);
+        Assert.Equal(0, provider.Writes);
+    }
+
+    /// <summary>
+    /// Does not claim that a write may have completed when the provider answers that its target does not exist.
+    /// </summary>
+    [Fact]
+    public async Task Writes_DoNotClaimCompletionWhenTheProviderAnswersNotFound()
+    {
+        using ConnectorHarness provider = CreateHarness();
+        provider.RefuseWrites(HttpStatusCode.NotFound);
+
+        PullRequestAccessException failure = await Assert.ThrowsAsync<PullRequestAccessException>(() =>
+            provider.Comments.PostAsync(provider.Origin, provider.Identity, "Body", null, CancellationToken.None));
+
+        Assert.Equal(PullRequestFailureKind.Unavailable, failure.Kind);
+        Assert.False(failure.WriteMayHaveCompleted);
+        Assert.DoesNotContain("may have completed", failure.Message, StringComparison.Ordinal);
+        AssertNoProviderText(failure);
+        Assert.Equal(1, provider.Writes);
+    }
+
+    /// <summary>
+    /// A failure carries nothing of the provider: not in its message, not as its cause, and so not in the text
+    /// that a log or an error report prints for it.
+    /// </summary>
+    private static void AssertNoProviderText(PullRequestAccessException failure)
+    {
+        Assert.DoesNotContain(ConnectorHarness.ProviderText, failure.Message, StringComparison.Ordinal);
+        Assert.Null(failure.InnerException);
+        Assert.DoesNotContain(ConnectorHarness.ProviderText, failure.ToString(), StringComparison.Ordinal);
     }
 }

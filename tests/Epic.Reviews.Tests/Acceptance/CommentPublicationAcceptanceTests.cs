@@ -104,7 +104,11 @@ public sealed class CommentPublicationAcceptanceTests
     [EpicRequirement("BR-REVIEW-COMMENTS")]
     public async Task PostAsync_ProviderResponseLost_BlocksDuplicateAcrossRestart(string provider)
     {
-        var probe = new CommentProviderProbe { Provider = provider, Failure = new PullRequestAccessException("Response lost.", PullRequestFailureKind.Unavailable) };
+        var probe = new CommentProviderProbe
+        {
+            Provider = provider,
+            Failure = new PullRequestAccessException("Response lost.", PullRequestFailureKind.Unavailable) { WriteMayHaveCompleted = true }
+        };
         await using ReviewsScenario scenario = await CreateAsync(probe);
         string id = await RegisterAsync(scenario, provider);
         var command = new PostFindingComment(ReviewsScenario.Workspace, id, "comment-revision", Guid.NewGuid(), "Body");
@@ -140,6 +144,55 @@ public sealed class CommentPublicationAcceptanceTests
         Assert.Equal(FindingCommentStatus.Posted, posted.Status);
         Assert.Equal(2, probe.Posts.Count);
         Assert.Equal(posted, Assert.Single((await scenario.FindingAsync(id))!.Comments));
+    }
+
+    /// <summary>
+    /// A provider failure that leaves no doubt about the write may retry the same exact operation, whatever its kind.
+    /// </summary>
+    [Theory]
+    [InlineData(PullRequestFailureKind.Unavailable)]
+    [InlineData(PullRequestFailureKind.InvalidResponse)]
+    [InlineData(PullRequestFailureKind.IncompleteDetail)]
+    [EpicRequirement("BR-REVIEW-COMMENTS")]
+    public async Task PostAsync_FailureWithoutDoubtAboutTheWrite_AllowsExplicitSameKeyRetry(PullRequestFailureKind kind)
+    {
+        var probe = new CommentProviderProbe { Provider = "github", Failure = new PullRequestAccessException("Pull request not found.", kind) };
+        await using ReviewsScenario scenario = await CreateAsync(probe);
+        string id = await RegisterAsync(scenario, "github");
+        var command = new PostFindingComment(ReviewsScenario.Workspace, id, "comment-revision", Guid.NewGuid(), "Body");
+        FindingCommentReceipt rejected = await PostAsync(scenario, command);
+        Assert.Equal(FindingCommentStatus.Rejected, rejected.Status);
+        Assert.Equal("Pull request not found.", rejected.Message);
+        probe.Failure = null;
+
+        FindingCommentReceipt posted = await PostAsync(scenario, command);
+
+        Assert.Equal(FindingCommentStatus.Posted, posted.Status);
+        Assert.Equal(2, probe.Posts.Count);
+        Assert.Equal(posted, Assert.Single((await scenario.FindingAsync(id))!.Comments));
+    }
+
+    /// <summary>
+    /// A failure that leaves the write in doubt must block redispatch, also when its kind names a refusal.
+    /// </summary>
+    [Fact]
+    [EpicRequirement("BR-REVIEW-COMMENTS")]
+    public async Task PostAsync_FailureThatLeavesTheWriteInDoubt_BlocksRedispatchWhateverItsKind()
+    {
+        var probe = new CommentProviderProbe
+        {
+            Failure = new PullRequestAccessException("Rate limited.", PullRequestFailureKind.RateLimit) { WriteMayHaveCompleted = true }
+        };
+        await using ReviewsScenario scenario = await CreateAsync(probe);
+        string id = await RegisterAsync(scenario, "github");
+        var command = new PostFindingComment(ReviewsScenario.Workspace, id, "comment-revision", Guid.NewGuid(), "Body");
+
+        FindingCommentReceipt uncertain = await PostAsync(scenario, command);
+
+        Assert.Equal(FindingCommentStatus.Uncertain, uncertain.Status);
+        probe.Failure = null;
+        Assert.Equal(uncertain, await PostAsync(scenario, command));
+        Assert.Single(probe.Posts);
     }
 
     /// <summary>

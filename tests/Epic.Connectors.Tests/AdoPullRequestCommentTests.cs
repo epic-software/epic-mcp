@@ -279,6 +279,7 @@ public sealed class AdoPullRequestCommentTests
             api.CreateComments().PostAsync(AdoTestApi.Origin, AdoTestApi.Identity, "Body", null, CancellationToken.None));
 
         Assert.Equal(PullRequestFailureKind.InvalidResponse, failure.Kind);
+        Assert.True(failure.WriteMayHaveCompleted);
         Assert.Contains("may have completed", failure.Message);
         Assert.Single(api.Git.CreatedThreads);
         Assert.True(Assert.Single(api.Connections).IsDisposed);
@@ -328,6 +329,7 @@ public sealed class AdoPullRequestCommentTests
             api.CreateComments().ReplyAsync(AdoTestApi.Origin, Target(), "Reply", CancellationToken.None));
 
         Assert.Equal(PullRequestFailureKind.InvalidResponse, failure.Kind);
+        Assert.True(failure.WriteMayHaveCompleted);
         Assert.Contains("may have completed", failure.Message);
         Assert.Single(api.Git.CreatedComments);
     }
@@ -349,6 +351,7 @@ public sealed class AdoPullRequestCommentTests
             api.CreateComments().EditAsync(AdoTestApi.Origin, Target(), "Edit", CancellationToken.None));
 
         Assert.Equal(PullRequestFailureKind.InvalidResponse, failure.Kind);
+        Assert.True(failure.WriteMayHaveCompleted);
         Assert.Contains("may have completed", failure.Message);
         Assert.Single(api.Git.UpdatedComments);
     }
@@ -408,14 +411,14 @@ public sealed class AdoPullRequestCommentTests
     }
 
     /// <summary>
-    /// Throws synchronously on a malformed comment reference, before settings or the token are read.
+    /// Rejects a malformed comment reference as an argument error, before settings or the token are read.
     /// </summary>
     [Theory]
     [InlineData("kind")]
     [InlineData("thread")]
     [InlineData("comment")]
     [InlineData("range")]
-    public void ExistingComments_RejectInvalidNativeReferencesBeforeSettings(string shape)
+    public async Task ExistingComments_RejectInvalidNativeReferencesBeforeSettings(string shape)
     {
         using var api = new AdoTestApi();
         CommentReferenceDto target = Target() with
@@ -425,39 +428,31 @@ public sealed class AdoPullRequestCommentTests
             CommentId = shape == "comment" ? "0" : shape == "range" ? "32768" : "7"
         };
 
-        Assert.Throws<ArgumentException>(() =>
-        {
-            _ = api.CreateComments().ReplyAsync(AdoTestApi.Origin, target, "Reply", CancellationToken.None);
-        });
+        await Assert.ThrowsAsync<ArgumentException>(() =>
+            api.CreateComments().ReplyAsync(AdoTestApi.Origin, target, "Reply", CancellationToken.None));
         Assert.Equal(0, api.SettingsReads);
         Assert.Equal(0, api.TokenReads);
     }
 
     /// <summary>
-    /// Throws synchronously on null, empty or blank content for post, reply and edit, before settings or the
-    /// token are read.
+    /// Rejects null, empty or blank content for post, reply and edit as an argument error, before settings or
+    /// the token are read.
     /// </summary>
     [Theory]
     [InlineData(null)]
     [InlineData("")]
     [InlineData(" ")]
-    public void Comments_RejectInvalidContentBeforeSettings(string? content)
+    public async Task Comments_RejectInvalidContentBeforeSettings(string? content)
     {
         using var api = new AdoTestApi();
         AdoPullRequestCommentService service = api.CreateComments();
 
-        Assert.ThrowsAny<ArgumentException>(() =>
-        {
-            _ = service.PostAsync(AdoTestApi.Origin, AdoTestApi.Identity, content!, null, CancellationToken.None);
-        });
-        Assert.ThrowsAny<ArgumentException>(() =>
-        {
-            _ = service.ReplyAsync(AdoTestApi.Origin, Target(), content!, CancellationToken.None);
-        });
-        Assert.ThrowsAny<ArgumentException>(() =>
-        {
-            _ = service.EditAsync(AdoTestApi.Origin, Target(), content!, CancellationToken.None);
-        });
+        await Assert.ThrowsAnyAsync<ArgumentException>(() =>
+            service.PostAsync(AdoTestApi.Origin, AdoTestApi.Identity, content!, null, CancellationToken.None));
+        await Assert.ThrowsAnyAsync<ArgumentException>(() =>
+            service.ReplyAsync(AdoTestApi.Origin, Target(), content!, CancellationToken.None));
+        await Assert.ThrowsAnyAsync<ArgumentException>(() =>
+            service.EditAsync(AdoTestApi.Origin, Target(), content!, CancellationToken.None));
 
         Assert.Equal(0, api.SettingsReads);
         Assert.Equal(0, api.TokenReads);
