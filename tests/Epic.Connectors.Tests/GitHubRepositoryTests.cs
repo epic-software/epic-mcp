@@ -1,5 +1,4 @@
 using System.Text.Json;
-using Epic.Connectors.GitHub.Repositories;
 using Epic.Reviews.Contracts.PullRequests;
 using Epic.Reviews.Contracts.Repositories;
 using Xunit;
@@ -20,7 +19,7 @@ public sealed class GitHubRepositoryTests
     {
         using var api = new GitHubTestApi();
         using GitHubTestConnection connection = api.Connect(() => throw new InvalidOperationException("Credentials must remain unread."));
-        var service = new RepositoryService(connection.Http, connection.ReadToken);
+        IRepositoryService service = connection.Repositories;
         await Assert.ThrowsAsync<ArgumentException>(() => service.ListAsync("team/../other", CancellationToken.None));
         await Assert.ThrowsAnyAsync<OperationCanceledException>(() => service.ListAsync("team", new CancellationToken(true)));
         Assert.Empty(api.Requests);
@@ -58,7 +57,7 @@ public sealed class GitHubRepositoryTests
         }
         };
         using GitHubTestConnection connection = api.Connect();
-        IReadOnlyList<RepositoryInfoDto> result = await new RepositoryService(connection.Http, connection.ReadToken).ListAsync("team", CancellationToken.None);
+        IReadOnlyList<RepositoryInfoDto> result = await connection.Repositories.ListAsync("team", CancellationToken.None);
         Assert.Equal(2, result.Count);
         Assert.Equal("main", result[0].DefaultBranch);
         Assert.Null(result[1].DefaultBranch);
@@ -74,7 +73,7 @@ public sealed class GitHubRepositoryTests
     {
         using var api = new GitHubTestApi { Respond = (_, _) => new { data = new { repositoryOwner = (object?)null } } };
         using GitHubTestConnection connection = api.Connect();
-        var service = new RepositoryService(connection.Http, connection.ReadToken);
+        IRepositoryService service = connection.Repositories;
         await Assert.ThrowsAsync<PullRequestAccessException>(() => service.ListAsync("missing", CancellationToken.None));
         api.Respond = (_, _) => new
         {

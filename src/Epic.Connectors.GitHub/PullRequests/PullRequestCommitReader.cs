@@ -18,23 +18,24 @@ internal sealed class PullRequestCommitReader(GitHubApiConnection connection)
     /// </summary>
     internal async Task<IReadOnlyList<CommitDto>> ReadAsync(
         GitHubRepositoryAddress address,
-        PullDto pullRequest,
+        VerifiedPullRequest pullRequest,
+        int expectedCommits,
         CancellationToken cancellationToken)
     {
         IReadOnlyList<CommitDto> commits;
 
-        if (pullRequest.Commits <= MaximumPullRequestCommits)
+        if (expectedCommits <= MaximumPullRequestCommits)
         {
             string path = $"{address.ApiPath}/pulls/{pullRequest.Number.ToString(CultureInfo.InvariantCulture)}/commits";
-            commits = await connection.ListAsync<CommitDto>(path, cancellationToken, pullRequest.Base.Repo!.Id).ConfigureAwait(false);
+            commits = await connection.ListAsync<CommitDto>(path, cancellationToken, pullRequest.RepositoryId).ConfigureAwait(false);
         }
         else
         {
-            commits = await ReadComparisonAsync(address, pullRequest, cancellationToken).ConfigureAwait(false);
+            commits = await ReadComparisonAsync(address, pullRequest, expectedCommits, cancellationToken).ConfigureAwait(false);
         }
 
-        if (commits.Count != pullRequest.Commits
-            || commits.Select(commit => commit.Sha).Distinct(StringComparer.Ordinal).Count() != pullRequest.Commits)
+        if (commits.Count != expectedCommits
+            || commits.Select(commit => commit.Sha).Distinct(StringComparer.Ordinal).Count() != expectedCommits)
         {
             throw CreateIncompleteException();
         }
@@ -44,12 +45,13 @@ internal sealed class PullRequestCommitReader(GitHubApiConnection connection)
 
     private async Task<IReadOnlyList<CommitDto>> ReadComparisonAsync(
         GitHubRepositoryAddress address,
-        PullDto pullRequest,
+        VerifiedPullRequest pullRequest,
+        int expectedCommits,
         CancellationToken cancellationToken)
     {
-        RepositoryDto source = pullRequest.Head.Repo ?? throw CreateIncompleteException();
-        string baseRevision = Uri.EscapeDataString(pullRequest.Base.Sha);
-        string headRevision = Uri.EscapeDataString($"{source.Owner.Login}:{pullRequest.Head.Sha}");
+        RepositoryDto source = pullRequest.Source.Head.Repo ?? throw CreateIncompleteException();
+        string baseRevision = Uri.EscapeDataString(pullRequest.BaseRevision);
+        string headRevision = Uri.EscapeDataString($"{source.Owner.Login}:{pullRequest.HeadRevision}");
         string? path = $"{address.ApiPath}/compare/{baseRevision}...{headRevision}?per_page=100&page=1";
         var commits = new List<CommitDto>();
         var visitedPages = new HashSet<string>(StringComparer.Ordinal);
@@ -63,9 +65,9 @@ internal sealed class PullRequestCommitReader(GitHubApiConnection connection)
             }
 
             (ComparisonDto comparison, string? nextPage) = await connection.GetPageAsync<ComparisonDto>(
-                path, cancellationToken, pullRequest.Base.Repo!.Id).ConfigureAwait(false);
+                path, cancellationToken, pullRequest.RepositoryId).ConfigureAwait(false);
 
-            if (comparison.TotalCommits != pullRequest.Commits
+            if (comparison.TotalCommits != expectedCommits
                 || string.IsNullOrWhiteSpace(comparison.MergeBaseCommit.Sha))
             {
                 throw CreateIncompleteException();
@@ -82,7 +84,7 @@ internal sealed class PullRequestCommitReader(GitHubApiConnection connection)
             path = nextPage;
         }
 
-        if (commits.LastOrDefault()?.Sha != pullRequest.Head.Sha)
+        if (commits.LastOrDefault()?.Sha != pullRequest.HeadRevision)
         {
             throw CreateIncompleteException();
         }

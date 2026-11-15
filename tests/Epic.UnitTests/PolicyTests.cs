@@ -129,7 +129,9 @@ public sealed class PolicyTests
         public override bool IsAcquired => granted;
         public override IEnumerable<string> MetadataNames => [];
         public override bool TryGetMetadata(string metadataName, out object? metadata) { metadata = null; return false; }
-        protected override void Dispose(bool disposing) { if (disposing)
+        protected override void Dispose(bool disposing)
+        {
+            if (disposing)
             {
                 Disposals++;
             }

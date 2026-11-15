@@ -17,13 +17,20 @@ internal sealed class PullRequestEvidenceReader
     private readonly PullRequestReviewReader _reviewReader;
 
     /// <summary>
-    /// Keeps independent evidence operations on the same authenticated connection.
+    /// Receives the readers that share its authenticated connection.
     /// </summary>
-    internal PullRequestEvidenceReader(GitHubApiConnection connection)
+    internal PullRequestEvidenceReader(
+        GitHubApiConnection connection,
+        PullRequestCommitReader commitReader,
+        PullRequestReviewReader reviewReader)
     {
+        ArgumentNullException.ThrowIfNull(connection);
+        ArgumentNullException.ThrowIfNull(commitReader);
+        ArgumentNullException.ThrowIfNull(reviewReader);
+
         _connection = connection;
-        _commitReader = new PullRequestCommitReader(connection);
-        _reviewReader = new PullRequestReviewReader(connection);
+        _commitReader = commitReader;
+        _reviewReader = reviewReader;
     }
 
     /// <summary>
@@ -31,26 +38,29 @@ internal sealed class PullRequestEvidenceReader
     /// </summary>
     internal async Task<PullRequestEvidenceDto> ReadAsync(
         GitHubRepositoryAddress address,
-        PullDto pullRequest,
+        VerifiedPullRequest pullRequest,
         CancellationToken cancellationToken)
     {
-        if (pullRequest.Commits is null || pullRequest.ChangedFiles is null)
+        PullDto source = pullRequest.Source;
+
+        // The list endpoint leaves these counts out; evidence needs the single pull request that carries them.
+        if (source is not { Commits: { } expectedCommits, ChangedFiles: { } expectedFiles })
         {
             throw GitHubApiConnection.InvalidResponse();
         }
 
-        if (pullRequest.ChangedFiles > MaximumChangedFiles)
+        if (expectedFiles > MaximumChangedFiles)
         {
             throw CreateIncompleteException();
         }
 
         string path = $"{address.ApiPath}/pulls/{pullRequest.Number.ToString(CultureInfo.InvariantCulture)}";
-        Task<IReadOnlyList<CommitDto>> commitsTask = _commitReader.ReadAsync(address, pullRequest, cancellationToken);
-        Task<IReadOnlyList<FileDto>> filesTask = _connection.ListAsync<FileDto>($"{path}/files", cancellationToken, pullRequest.Base.Repo!.Id);
-        Task<IReadOnlyList<ReviewDto>> reviewsTask = _connection.ListAsync<ReviewDto>($"{path}/reviews", cancellationToken, pullRequest.Base.Repo!.Id);
+        Task<IReadOnlyList<CommitDto>> commitsTask = _commitReader.ReadAsync(address, pullRequest, expectedCommits, cancellationToken);
+        Task<IReadOnlyList<FileDto>> filesTask = _connection.ListAsync<FileDto>($"{path}/files", cancellationToken, pullRequest.RepositoryId);
+        Task<IReadOnlyList<ReviewDto>> reviewsTask = _connection.ListAsync<ReviewDto>($"{path}/reviews", cancellationToken, pullRequest.RepositoryId);
         Task<IReadOnlyList<BranchRuleDto>?> rulesTask = ReadRulesAsync(
-            $"{address.ApiPath}/rules/branches/{Uri.EscapeDataString(pullRequest.Base.Ref)}",
-            pullRequest.Base.Repo!.Id, cancellationToken);
+            $"{address.ApiPath}/rules/branches/{Uri.EscapeDataString(pullRequest.BaseBranch)}",
+            pullRequest.RepositoryId, cancellationToken);
         Task<PullRequestReviewObservation> observationTask = _reviewReader.ReadAsync(address, pullRequest, cancellationToken);
 
         await Task.WhenAll(commitsTask, filesTask, reviewsTask, rulesTask, observationTask).ConfigureAwait(false);
@@ -61,7 +71,7 @@ internal sealed class PullRequestEvidenceReader
         IReadOnlyList<BranchRuleDto>? rules = await rulesTask.ConfigureAwait(false);
         PullRequestReviewObservation observation = await observationTask.ConfigureAwait(false);
 
-        ValidateFiles(files, pullRequest.ChangedFiles.Value);
+        ValidateFiles(files, expectedFiles);
 
         (PullRequestPolicyDto[] policies, int? requiredApprovals) = PullRequestPolicyMapping.Map(observation, rules ?? []);
         if (rules is null)
@@ -72,15 +82,15 @@ internal sealed class PullRequestEvidenceReader
             !string.IsNullOrWhiteSpace(review.Body) && review.State != "PENDING");
 
         return new PullRequestEvidenceDto(
-            pullRequest.User.Login,
-            pullRequest.Head.Ref,
-            pullRequest.Base.Ref,
-            pullRequest.Body,
-            PullRequestMapping.MergeStatus(pullRequest),
+            source.User.Login,
+            source.Head.Ref,
+            source.Base.Ref,
+            source.Body,
+            PullRequestMapping.MergeStatus(source),
             commits.Select(commit => new PullRequestCommitDto(
                 commit.Sha, commit.Commit.Author?.Name ?? "Unknown", commit.Commit.Message)).ToArray(),
             files.Select(PullRequestMapping.File).ToArray(),
-            PullRequestMapping.Reviewers(pullRequest, reviews),
+            PullRequestMapping.Reviewers(source, reviews),
             policies,
             observation.ActiveThreads,
             observation.ResolvedThreads,

@@ -9,23 +9,33 @@ namespace Epic.Connectors.GitHub.PullRequests;
 
 internal static class PullRequestMapping
 {
-    internal static void Validate(PullDto pull)
+    internal static PullRequestPreviewDto Preview(VerifiedPullRequest pullRequest, IReadOnlyList<ReviewDto> reviews, DateTimeOffset observedAt) =>
+        new(Snapshot(pullRequest, observedAt), pullRequest.Source.Body, MergeStatus(pullRequest.Source), Reviewers(pullRequest.Source, reviews));
+
+    internal static PullRequestSnapshotDto Snapshot(VerifiedPullRequest pullRequest, DateTimeOffset observedAt)
     {
-        if (pull.Number <= 0 || pull.Base.Repo is not { Id: > 0 } || string.IsNullOrWhiteSpace(pull.Head.Sha) ||
-            string.IsNullOrWhiteSpace(pull.Base.Sha) || pull.HtmlUrl.Scheme != "https" || pull.HtmlUrl.Host != "github.com")
-        {
-            throw GitHubApiConnection.InvalidResponse();
-        }
+        PullDto pull = pullRequest.Source;
+        return new PullRequestSnapshotDto(
+            TargetRepository: Repository(pullRequest.BaseRepository),
+            Number: pullRequest.Number,
+            ExternalReference: null,
+            SourceRepository: pull.Head.Repo is null ? null : Repository(pull.Head.Repo),
+            SourceRefName: "refs/heads/" + pull.Head.Ref,
+            TargetRefName: "refs/heads/" + pullRequest.BaseBranch,
+            Title: pull.Title,
+            Status: pull.MergedAt is not null ? "Completed" : pull.State == "open" ? "Active" : "Abandoned",
+            IsDraft: pull.Draft,
+            CreatedBy: pull.User.Login,
+            CreatedAtUtc: pull.CreatedAt,
+            ClosedAtUtc: pull.ClosedAt,
+            WebUrl: pull.HtmlUrl,
+            ObservedAtUtc: observedAt);
     }
 
-    internal static PullRequestPreviewDto Preview(PullDto pull, IReadOnlyList<ReviewDto> reviews, DateTimeOffset observed) =>
-        new(new(Repository(pull.Base.Repo!), pull.Number, null, pull.Head.Repo is null ? null : Repository(pull.Head.Repo),
-            "refs/heads/" + pull.Head.Ref, "refs/heads/" + pull.Base.Ref, pull.Title,
-            pull.MergedAt is not null ? "Completed" : pull.State == "open" ? "Active" : "Abandoned", pull.Draft, pull.User.Login,
-            pull.CreatedAt, pull.ClosedAt, pull.HtmlUrl, observed), pull.Body, MergeStatus(pull), Reviewers(pull, reviews));
-
-    private static ProviderRepositoryDto Repository(RepositoryDto repository) =>
-        new("github", "https://github.com/" + repository.Owner.Login.ToLowerInvariant(), repository.Id.ToString(CultureInfo.InvariantCulture));
+    internal static ProviderRepositoryDto Repository(RepositoryDto repository) => new(
+        GitHubRepositoryAddress.ProviderName,
+        GitHubRepositoryAddress.GetOrganizationUrl(repository.Owner.Login),
+        repository.Id.ToString(CultureInfo.InvariantCulture));
 
     internal static string MergeStatus(PullDto pull) => pull.MergeableState switch
     {

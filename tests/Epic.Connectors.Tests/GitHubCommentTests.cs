@@ -1,7 +1,6 @@
 using System.Net;
 using System.Text.Json;
 using System.Text.Json.Nodes;
-using Epic.Connectors.GitHub.Comments;
 using Epic.Reviews.Contracts.Comments;
 using Epic.Reviews.Contracts.PullRequests;
 using Xunit;
@@ -28,7 +27,7 @@ public sealed class GitHubCommentTests
     {
         using var api = new GitHubTestApi { Respond = Response };
         using GitHubTestConnection connection = api.Connect();
-        var service = new GitHubPullRequestCommentService(connection.Http, connection.ReadToken);
+        IPullRequestCommentService service = connection.Comments;
         PullRequestLocatorDto identity = GitHubTestApi.Identity();
         CommentReferenceDto comment = await service.PostAsync(Origin, identity, "Body",
             inline ? new("/src/file.cs", 3, 5, "head") : null, CancellationToken.None);
@@ -61,14 +60,15 @@ public sealed class GitHubCommentTests
     {
         using var api = new GitHubTestApi { Respond = Response };
         using GitHubTestConnection connection = api.Connect();
-        await new GitHubPullRequestCommentService(connection.Http, connection.ReadToken).PostAsync(Origin, GitHubTestApi.Identity(), "Body",
+        await connection.Comments.PostAsync(Origin, GitHubTestApi.Identity(), "Body",
             new("src/file.cs", 5, 5, "head"), CancellationToken.None);
         Assert.False(api.Requests.Last().Body.TryGetProperty("start_line", out _));
         Assert.Equal(5, api.Requests.Last().Body.GetProperty("line").GetInt32());
     }
 
     /// <summary>
-    /// Replies through the root comment of the file thread and returns the new comment in that thread.
+    /// Replies through the root comment of the file thread and returns the new comment in that thread, after
+    /// reading the pull request once.
     /// </summary>
     [Fact]
     public async Task Comments_RepliesToTheNativeRootOfAnExistingFileThread()
@@ -81,12 +81,13 @@ public sealed class GitHubCommentTests
         };
         using GitHubTestConnection connection = api.Connect();
         var target = new CommentReferenceDto(GitHubTestApi.Identity(), CommentKind.File, "11", "10");
-        CommentReferenceDto result = await new GitHubPullRequestCommentService(connection.Http, connection.ReadToken).ReplyAsync(Origin, target, "Reply", CancellationToken.None);
+        CommentReferenceDto result = await connection.Comments.ReplyAsync(Origin, target, "Reply", CancellationToken.None);
         (HttpMethod Method, string Path, JsonElement Body) request = api.Requests.Last();
         Assert.Equal(HttpMethod.Post, request.Method);
         Assert.Equal("/repos/team/repo/pulls/42/comments/10/replies", request.Path);
         Assert.Equal("Reply", request.Body.GetProperty("body").GetString());
         Assert.Equal(target with { CommentId = "12" }, result);
+        Assert.Single(api.Requests, request => request.Path == "/repos/team/repo/pulls/42");
     }
 
     /// <summary>
@@ -99,7 +100,7 @@ public sealed class GitHubCommentTests
         using GitHubTestConnection connection = api.Connect();
         var target = new CommentReferenceDto(GitHubTestApi.Identity(), CommentKind.General, "11", null);
         PullRequestAccessException error = await Assert.ThrowsAsync<PullRequestAccessException>(() =>
-            new GitHubPullRequestCommentService(connection.Http, connection.ReadToken).ReplyAsync(Origin, target, "Reply", CancellationToken.None));
+            connection.Comments.ReplyAsync(Origin, target, "Reply", CancellationToken.None));
         Assert.Equal(PullRequestFailureKind.UnsupportedOperation, error.Kind);
         Assert.Empty(api.Requests);
     }
@@ -127,7 +128,7 @@ public sealed class GitHubCommentTests
             : Response(path, body)
         };
         using GitHubTestConnection connection = api.Connect();
-        var service = new GitHubPullRequestCommentService(connection.Http, connection.ReadToken);
+        IPullRequestCommentService service = connection.Comments;
         var reference = new CommentReferenceDto(GitHubTestApi.Identity(), inline ? CommentKind.File : CommentKind.General, "10", inline ? "10" : null);
         Assert.Equal(PullRequestFailureKind.IdentityMismatch,
             (await Assert.ThrowsAsync<PullRequestAccessException>(() => service.EditAsync(Origin, reference, "Body", CancellationToken.None))).Kind);
@@ -139,6 +140,28 @@ public sealed class GitHubCommentTests
                 (await Assert.ThrowsAsync<PullRequestAccessException>(() => service.ReplyAsync(Origin, reference, "Reply", CancellationToken.None))).Kind);
         }
 
+        Assert.All(api.Requests, request => Assert.Equal(HttpMethod.Get, request.Method));
+    }
+
+    /// <summary>
+    /// Refuses an edit as an identity mismatch when the comment names its pull request with a relative address.
+    /// </summary>
+    [Fact]
+    public async Task Comments_RejectsACommentWhoseParentAddressIsRelative()
+    {
+        using var api = new GitHubTestApi
+        {
+            Respond = (path, body) => path.Contains("/comments/", StringComparison.Ordinal)
+                ? new { id = 10, pull_request_url = "repos/team/repo/pulls/42", issue_url = "repos/team/repo/issues/42" }
+                : Response(path, body)
+        };
+        using GitHubTestConnection connection = api.Connect();
+        var reference = new CommentReferenceDto(GitHubTestApi.Identity(), CommentKind.General, "10", null);
+
+        PullRequestAccessException error = await Assert.ThrowsAsync<PullRequestAccessException>(() =>
+            connection.Comments.EditAsync(Origin, reference, "Body", CancellationToken.None));
+
+        Assert.Equal(PullRequestFailureKind.IdentityMismatch, error.Kind);
         Assert.All(api.Requests, request => Assert.Equal(HttpMethod.Get, request.Method));
     }
 
@@ -155,7 +178,7 @@ public sealed class GitHubCommentTests
             : Response(path, body)
         };
         using GitHubTestConnection connection = api.Connect();
-        var service = new GitHubPullRequestCommentService(connection.Http, connection.ReadToken);
+        IPullRequestCommentService service = connection.Comments;
         var reference = new CommentReferenceDto(GitHubTestApi.Identity(), CommentKind.File, "11", "10");
         Assert.Equal(PullRequestFailureKind.IdentityMismatch,
             (await Assert.ThrowsAsync<PullRequestAccessException>(() => service.ReplyAsync(Origin, reference, "Reply", CancellationToken.None))).Kind);
@@ -198,7 +221,7 @@ public sealed class GitHubCommentTests
         using GitHubTestConnection connection = api.Connect();
         var anchor = new CommentAnchorDto("src/file.cs", scenario == "outside-diff" ? 8 : 3,
             scenario == "outside-diff" ? 8 : 5, scenario == "stale" ? "observed" : "head");
-        PullRequestAccessException error = await Assert.ThrowsAsync<PullRequestAccessException>(() => new GitHubPullRequestCommentService(connection.Http, connection.ReadToken)
+        PullRequestAccessException error = await Assert.ThrowsAsync<PullRequestAccessException>(() => connection.Comments
             .PostAsync(Origin, GitHubTestApi.Identity(), "Body", anchor, CancellationToken.None));
         Assert.Equal(expected, error.Kind);
         Assert.All(api.Requests, request => Assert.Equal(HttpMethod.Get, request.Method));
@@ -225,7 +248,7 @@ public sealed class GitHubCommentTests
             : new HttpResponseMessage(HttpStatusCode.OK) { Content = new StringContent(JsonSerializer.Serialize(Response(api.Requests.Last().Path, default))) });
         using GitHubTestConnection connection = api.Connect();
         var target = new CommentReferenceDto(GitHubTestApi.Identity(), CommentKind.General, "10", null);
-        await new GitHubPullRequestCommentService(connection.Http, connection.ReadToken).DeleteAsync(Origin, target, CancellationToken.None);
+        await connection.Comments.DeleteAsync(Origin, target, CancellationToken.None);
         Assert.Single(api.Requests, request => request.Method == HttpMethod.Delete);
     }
 
@@ -240,9 +263,56 @@ public sealed class GitHubCommentTests
             ? throw new HttpRequestException("Response lost after dispatch.")
             : Task.FromResult(new HttpResponseMessage(HttpStatusCode.OK) { Content = new StringContent(JsonSerializer.Serialize(GitHubTestApi.Pull())) });
         using GitHubTestConnection connection = api.Connect();
-        PullRequestAccessException error = await Assert.ThrowsAsync<PullRequestAccessException>(() => new GitHubPullRequestCommentService(connection.Http, connection.ReadToken)
+        PullRequestAccessException error = await Assert.ThrowsAsync<PullRequestAccessException>(() => connection.Comments
             .PostAsync(Origin, GitHubTestApi.Identity(), "Body", null, CancellationToken.None));
         Assert.Equal(PullRequestFailureKind.Unavailable, error.Kind);
+        Assert.Single(api.Requests, request => request.Method == HttpMethod.Post);
+    }
+
+    /// <summary>
+    /// Sends a post exactly once when GitHub answers it with a gateway fault.
+    /// </summary>
+    [Fact]
+    public async Task Comments_DoesNotRepeatAPostAfterAGatewayFault()
+    {
+        using var api = new GitHubTestApi
+        {
+            Respond = (path, body) => path.EndsWith("/issues/42/comments", StringComparison.Ordinal)
+                ? new HttpResponseMessage(HttpStatusCode.ServiceUnavailable)
+                : Response(path, body)
+        };
+        using GitHubTestConnection connection = api.Connect();
+
+        PullRequestAccessException error = await Assert.ThrowsAsync<PullRequestAccessException>(() => connection.Comments
+            .PostAsync(Origin, GitHubTestApi.Identity(), "Body", null, CancellationToken.None));
+
+        Assert.Equal(PullRequestFailureKind.Unavailable, error.Kind);
+        Assert.Single(api.Requests, request => request.Method == HttpMethod.Post);
+    }
+
+    /// <summary>
+    /// Says that GitHub accepted a post when its answer has no usable id or cannot be parsed, and does not
+    /// send the post again.
+    /// </summary>
+    [Theory]
+    [InlineData("{}")]
+    [InlineData("{\"id\":0}")]
+    [InlineData("not JSON")]
+    public async Task Comments_ReportsAnAcceptedPostWhoseAnswerCannotBeRead(string answer)
+    {
+        using var api = new GitHubTestApi
+        {
+            Respond = (path, body) => path.EndsWith("/issues/42/comments", StringComparison.Ordinal)
+                ? new HttpResponseMessage(HttpStatusCode.Created) { Content = new StringContent(answer) }
+                : Response(path, body)
+        };
+        using GitHubTestConnection connection = api.Connect();
+
+        PullRequestAccessException error = await Assert.ThrowsAsync<PullRequestAccessException>(() => connection.Comments
+            .PostAsync(Origin, GitHubTestApi.Identity(), "Body", null, CancellationToken.None));
+
+        Assert.Equal(PullRequestFailureKind.InvalidResponse, error.Kind);
+        Assert.Contains("accepted the write", error.Message, StringComparison.Ordinal);
         Assert.Single(api.Requests, request => request.Method == HttpMethod.Post);
     }
 

@@ -4,8 +4,6 @@ using Epic.Connectors.Ado.Comments;
 using Epic.Connectors.Ado.PullRequests;
 using Epic.Connectors.Ado.Settings;
 using Epic.Connectors.GitHub;
-using Epic.Connectors.GitHub.Comments;
-using Epic.Connectors.GitHub.PullRequests;
 using Epic.Infra.Git;
 using Epic.Infra.Sqlite;
 using Epic.Mcp;
@@ -69,17 +67,25 @@ public sealed class ReviewsModule : IMcpModule, IMcpAppIntegration
             AllowAutoRedirect = false,
             UseCookies = false,
             PooledConnectionLifetime = TimeSpan.FromMinutes(2)
-        }));
-        services.TryAddSingleton<GitHubPullRequestQueryService>(provider => new(provider.GetRequiredKeyedService<HttpClient>("github"), ReadGitHubToken));
-        services.TryAddSingleton<GitHubPullRequestCommentService>(provider => new(provider.GetRequiredKeyedService<HttpClient>("github"), ReadGitHubToken));
+        })
+        {
+            // The GitHub connector applies this to a whole operation, response body included.
+            Timeout = TimeSpan.FromSeconds(100)
+        });
+        services.TryAddSingleton(provider => GitHubConnector.Create(
+            provider.GetRequiredKeyedService<HttpClient>("github"), ReadGitHubToken,
+            "Set EPIC_GITHUB_TOKEN on the Epic host with repository access.", provider.GetService<TimeProvider>()));
         services.AddSingleton(provider => new PullRequestProviderRegistration(origin => AdoRepositoryAddress.Parse(origin) is not null,
             provider.GetRequiredService<AdoPullRequestQueryService>(), provider.GetRequiredService<AdoPullRequestCommentService>()));
-        services.AddSingleton(provider => new PullRequestProviderRegistration(origin => GitHubRepositoryAddress.Parse(origin) is not null,
-            provider.GetRequiredService<GitHubPullRequestQueryService>(), provider.GetRequiredService<GitHubPullRequestCommentService>()));
+        services.AddSingleton(provider =>
+        {
+            GitHubConnector github = provider.GetRequiredService<GitHubConnector>();
+            return new PullRequestProviderRegistration(GitHubConnector.Supports, github.PullRequests, github.Comments);
+        });
         services.TryAddSingleton<RoutingPullRequestServices>();
         services.TryAddSingleton<IPullRequestQueryService>(provider => provider.GetRequiredService<RoutingPullRequestServices>());
         services.TryAddSingleton<IPullRequestCommentService>(provider => provider.GetRequiredService<RoutingPullRequestServices>());
-        services.TryAddKeyedSingleton<IRepositoryService>("github", (provider, _) => new Epic.Connectors.GitHub.Repositories.RepositoryService(provider.GetRequiredKeyedService<HttpClient>("github"), ReadGitHubToken));
+        services.TryAddKeyedSingleton<IRepositoryService>("github", (provider, _) => provider.GetRequiredService<GitHubConnector>().Repositories);
         services.TryAddKeyedSingleton<IRepositoryService>("ado", (provider, _) => new AdoRepositoryService(token => OrganizationAsync(provider, token), () => Environment.GetEnvironmentVariable("EPIC_ADO_PAT")));
     }
 

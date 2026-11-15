@@ -35,6 +35,13 @@ jobs:
             Write-Error 'Vulnerable packages found. Update the pinned versions in Directory.Packages.props.'
             exit 1
           }
+      - name: Verify formatting and code style
+        shell: pwsh
+        run: |
+          dotnet format whitespace Epic.slnx --verify-no-changes --no-restore
+          if ($LASTEXITCODE -ne 0) { exit 1 }
+          dotnet format style Epic.slnx --verify-no-changes --no-restore
+          if ($LASTEXITCODE -ne 0) { exit 1 }
       - name: Test .NET solution
         shell: pwsh
         env:

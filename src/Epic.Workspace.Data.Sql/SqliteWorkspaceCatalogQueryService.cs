@@ -69,13 +69,13 @@ public sealed class SqliteWorkspaceCatalogQueryService(string databasePath, Work
             workspaces = workspaces.Where(row => row.OrganizationId == scope);
         }
         IQueryable<RepositoryCheckout> query = from checkout in db.Set<WorkspaceRepositoryRow>().AsNoTracking()
-                    join workspace in workspaces
-                        on new { checkout.WorkspaceId, checkout.OrganizationId } equals new { workspace.WorkspaceId, workspace.OrganizationId }
-                    join repository in db.Set<RepositoryRow>().AsNoTracking()
-                        on new { checkout.RepositoryId, checkout.OrganizationId } equals new { repository.RepositoryId, repository.OrganizationId }
-                    orderby checkout.CheckoutName, checkout.RepositoryId
-                    select new RepositoryCheckout(Guid.Parse(workspace.WorkspaceId), workspace.Name, Guid.Parse(repository.RepositoryId),
-                        checkout.CheckoutName, repository.ShortName, LocalPath(checkout.CheckoutPath));
+                                               join workspace in workspaces
+                                                   on new { checkout.WorkspaceId, checkout.OrganizationId } equals new { workspace.WorkspaceId, workspace.OrganizationId }
+                                               join repository in db.Set<RepositoryRow>().AsNoTracking()
+                                                   on new { checkout.RepositoryId, checkout.OrganizationId } equals new { repository.RepositoryId, repository.OrganizationId }
+                                               orderby checkout.CheckoutName, checkout.RepositoryId
+                                               select new RepositoryCheckout(Guid.Parse(workspace.WorkspaceId), workspace.Name, Guid.Parse(repository.RepositoryId),
+                                                   checkout.CheckoutName, repository.ShortName, LocalPath(checkout.CheckoutPath));
         return Read(query, cancellationToken);
     }, cancellationToken);
 

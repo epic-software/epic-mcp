@@ -8,32 +8,34 @@ namespace Epic.Connectors.GitHub.PullRequests;
 /// <summary>
 /// Translates GitHub observations into the read contract owned by Reviews.
 /// </summary>
-public sealed class GitHubPullRequestQueryService : IPullRequestQueryService
+internal sealed class GitHubPullRequestQueryService : IPullRequestQueryService
 {
-    private const string NumberReferencePrefix = "number:";
+    // Each open pull request costs one reviews request; a few at a time stays below GitHub's concurrency limits.
+    private const int MaximumConcurrentReviewReads = 4;
 
     private readonly GitHubApiConnection _connection;
+    private readonly PullRequestLookup _lookup;
     private readonly PullRequestEvidenceReader _evidenceReader;
+    private readonly TimeProvider _clock;
 
     /// <summary>
-    /// Borrows the host-owned HTTP client, which must disable automatic redirects.
+    /// Shares the transport, the pull request lookup and the clock with the connector's other operations.
     /// </summary>
-    public GitHubPullRequestQueryService(HttpClient httpClient, Func<string?> readToken)
-        : this(new GitHubApiConnection(
-            httpClient ?? throw new ArgumentNullException(nameof(httpClient)),
-            readToken ?? throw new ArgumentNullException(nameof(readToken))))
-    {
-    }
-
-    /// <summary>
-    /// Shares transport policy with the connector's other operations.
-    /// </summary>
-    internal GitHubPullRequestQueryService(GitHubApiConnection connection)
+    internal GitHubPullRequestQueryService(
+        GitHubApiConnection connection,
+        PullRequestLookup lookup,
+        PullRequestEvidenceReader evidenceReader,
+        TimeProvider clock)
     {
         ArgumentNullException.ThrowIfNull(connection);
+        ArgumentNullException.ThrowIfNull(lookup);
+        ArgumentNullException.ThrowIfNull(evidenceReader);
+        ArgumentNullException.ThrowIfNull(clock);
 
         _connection = connection;
-        _evidenceReader = new PullRequestEvidenceReader(connection);
+        _lookup = lookup;
+        _evidenceReader = evidenceReader;
+        _clock = clock;
     }
 
     /// <inheritdoc />
@@ -41,22 +43,32 @@ public sealed class GitHubPullRequestQueryService : IPullRequestQueryService
         string origin,
         CancellationToken cancellationToken)
     {
-        GitHubRepositoryAddress address = GetRepositoryAddress(origin, cancellationToken);
-        IReadOnlyList<PullDto> pullRequests = await _connection.ListAsync<PullDto>(
+        cancellationToken.ThrowIfCancellationRequested();
+
+        var address = GitHubRepositoryAddress.Require(origin);
+        IReadOnlyList<PullDto> listed = await _connection.ListAsync<PullDto>(
             $"{address.ApiPath}/pulls?state=open&sort=created&direction=desc",
             cancellationToken, readRepositoryId: pull => pull.Base.Repo?.Id).ConfigureAwait(false);
-        var previews = new List<PullRequestPreviewDto>(pullRequests.Count);
-
-        foreach (PullDto pullRequest in pullRequests
+        VerifiedPullRequest[] pullRequests = listed
             .OrderByDescending(pullRequest => pullRequest.CreatedAt)
-            .ThenByDescending(pullRequest => pullRequest.Number))
-        {
-            PullRequestMapping.Validate(pullRequest);
-            IReadOnlyList<ReviewDto> reviews = await ReadReviewsAsync(
-                address, pullRequest.Number, pullRequest.Base.Repo!.Id, cancellationToken).ConfigureAwait(false);
+            .ThenByDescending(pullRequest => pullRequest.Number)
+            .Select(VerifiedPullRequest.From)
+            .ToArray();
 
-            previews.Add(PullRequestMapping.Preview(pullRequest, reviews, DateTimeOffset.UtcNow));
-        }
+        var previews = new PullRequestPreviewDto[pullRequests.Length];
+        var options = new ParallelOptions
+        {
+            MaxDegreeOfParallelism = MaximumConcurrentReviewReads,
+            CancellationToken = cancellationToken
+        };
+
+        await Parallel.ForEachAsync(Enumerable.Range(0, pullRequests.Length), options, async (index, token) =>
+        {
+            VerifiedPullRequest pullRequest = pullRequests[index];
+            IReadOnlyList<ReviewDto> reviews = await ReadReviewsAsync(address, pullRequest, token).ConfigureAwait(false);
+
+            previews[index] = PullRequestMapping.Preview(pullRequest, reviews, _clock.GetUtcNow());
+        }).ConfigureAwait(false);
 
         return previews;
     }
@@ -67,12 +79,13 @@ public sealed class GitHubPullRequestQueryService : IPullRequestQueryService
         PullRequestLocatorDto identity,
         CancellationToken cancellationToken)
     {
-        GitHubRepositoryAddress address = GetRepositoryAddress(origin, cancellationToken);
-        PullDto pullRequest = await ReadAsync(address, identity, cancellationToken).ConfigureAwait(false);
-        IReadOnlyList<ReviewDto> reviews = await ReadReviewsAsync(
-            address, pullRequest.Number, pullRequest.Base.Repo!.Id, cancellationToken).ConfigureAwait(false);
+        cancellationToken.ThrowIfCancellationRequested();
 
-        return PullRequestMapping.Preview(pullRequest, reviews, DateTimeOffset.UtcNow);
+        var address = GitHubRepositoryAddress.Require(origin);
+        VerifiedPullRequest pullRequest = await _lookup.ReadAsync(address, identity, cancellationToken).ConfigureAwait(false);
+        IReadOnlyList<ReviewDto> reviews = await ReadReviewsAsync(address, pullRequest, cancellationToken).ConfigureAwait(false);
+
+        return PullRequestMapping.Preview(pullRequest, reviews, _clock.GetUtcNow());
     }
 
     /// <inheritdoc />
@@ -81,113 +94,35 @@ public sealed class GitHubPullRequestQueryService : IPullRequestQueryService
         PullRequestLocatorDto identity,
         CancellationToken cancellationToken)
     {
-        GitHubRepositoryAddress address = GetRepositoryAddress(origin, cancellationToken);
-        PullDto initial = await ReadAsync(address, identity, cancellationToken).ConfigureAwait(false);
+        cancellationToken.ThrowIfCancellationRequested();
+
+        var address = GitHubRepositoryAddress.Require(origin);
+        VerifiedPullRequest initial = await _lookup.ReadAsync(address, identity, cancellationToken).ConfigureAwait(false);
         PullRequestEvidenceDto evidence = await _evidenceReader.ReadAsync(
             address, initial, cancellationToken).ConfigureAwait(false);
-        PullDto current = await ReadAsync(address, identity, cancellationToken).ConfigureAwait(false);
+        VerifiedPullRequest current = await _lookup.ReadAsync(address, identity, cancellationToken).ConfigureAwait(false);
 
         ValidateUnchangedRevision(initial, current);
 
-        PullRequestSnapshotDto observation = PullRequestMapping.Preview(
-            current, [], DateTimeOffset.UtcNow).Observation;
-
-        return (observation, evidence);
-    }
-
-    /// <summary>
-    /// Validates selected identity before comment operations can use provider data.
-    /// </summary>
-    internal Task<PullDto> ReadAsync(
-        string origin,
-        PullRequestLocatorDto identity,
-        CancellationToken cancellationToken)
-    {
-        GitHubRepositoryAddress address = GetRepositoryAddress(origin, cancellationToken);
-        return ReadAsync(address, identity, cancellationToken);
-    }
-
-    /// <summary>
-    /// Rejects unsupported origins before any credential lookup or provider request.
-    /// </summary>
-    internal static GitHubRepositoryAddress GetRepositoryAddress(string origin, CancellationToken cancellationToken)
-    {
-        cancellationToken.ThrowIfCancellationRequested();
-
-        return GitHubRepositoryAddress.Parse(origin)
-            ?? throw new PullRequestAccessException(
-                "This checkout needs a GitHub origin remote.",
-                PullRequestFailureKind.Validation);
-    }
-
-    private async Task<PullDto> ReadAsync(
-        GitHubRepositoryAddress address,
-        PullRequestLocatorDto identity,
-        CancellationToken cancellationToken)
-    {
-        int number = ValidateIdentity(address, identity);
-        string path = $"{address.ApiPath}/pulls/{number.ToString(CultureInfo.InvariantCulture)}";
-        PullDto pullRequest = await _connection.GetAsync<PullDto>(path, cancellationToken).ConfigureAwait(false);
-
-        PullRequestMapping.Validate(pullRequest);
-
-        PullRequestLocatorDto observedIdentity = PullRequestMapping.Preview(
-            pullRequest, [], DateTimeOffset.UtcNow).Observation.Identity;
-
-        if (observedIdentity != identity)
-        {
-            throw new PullRequestAccessException(
-                "GitHub returned a different pull request or repository.",
-                PullRequestFailureKind.IdentityMismatch);
-        }
-
-        return pullRequest;
+        return (PullRequestMapping.Snapshot(current, _clock.GetUtcNow()), evidence);
     }
 
     private Task<IReadOnlyList<ReviewDto>> ReadReviewsAsync(
         GitHubRepositoryAddress address,
-        int number,
-        long repositoryId,
+        VerifiedPullRequest pullRequest,
         CancellationToken cancellationToken)
     {
-        string path = $"{address.ApiPath}/pulls/{number.ToString(CultureInfo.InvariantCulture)}/reviews";
-        return _connection.ListAsync<ReviewDto>(path, cancellationToken, repositoryId);
+        string path = $"{address.ApiPath}/pulls/{pullRequest.Number.ToString(CultureInfo.InvariantCulture)}/reviews";
+        return _connection.ListAsync<ReviewDto>(path, cancellationToken, pullRequest.RepositoryId);
     }
 
-    private static int ValidateIdentity(GitHubRepositoryAddress address, PullRequestLocatorDto identity)
+    private static void ValidateUnchangedRevision(VerifiedPullRequest initial, VerifiedPullRequest current)
     {
-        if (identity?.Repository?.Provider != "github"
-            || identity.Reference is not { } reference
-            || !reference.StartsWith(NumberReferencePrefix, StringComparison.Ordinal)
-            || !int.TryParse(
-                reference.AsSpan(NumberReferencePrefix.Length),
-                NumberStyles.None,
-                CultureInfo.InvariantCulture,
-                out int number)
-            || number <= 0
-            || identity.Repository.Organization != $"https://github.com/{address.Owner.ToLowerInvariant()}"
-            || !long.TryParse(
-                identity.Repository.NativeRepositoryId,
-                NumberStyles.None,
-                CultureInfo.InvariantCulture,
-                out long repositoryId)
-            || repositoryId <= 0)
-        {
-            throw new PullRequestAccessException(
-                "Choose a valid GitHub pull request.",
-                PullRequestFailureKind.Validation);
-        }
-
-        return number;
-    }
-
-    private static void ValidateUnchangedRevision(PullDto initial, PullDto current)
-    {
-        if (initial.Head.Sha != current.Head.Sha
-            || initial.Base.Sha != current.Base.Sha
-            || initial.Base.Ref != current.Base.Ref
-            || initial.Commits != current.Commits
-            || initial.ChangedFiles != current.ChangedFiles)
+        if (initial.HeadRevision != current.HeadRevision
+            || initial.BaseRevision != current.BaseRevision
+            || initial.BaseBranch != current.BaseBranch
+            || initial.Source.Commits != current.Source.Commits
+            || initial.Source.ChangedFiles != current.Source.ChangedFiles)
         {
             throw new PullRequestAccessException(
                 "The GitHub pull request changed during retrieval. Reload its evidence.",

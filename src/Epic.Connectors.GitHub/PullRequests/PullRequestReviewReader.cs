@@ -14,7 +14,7 @@ internal sealed class PullRequestReviewReader(GitHubApiConnection connection)
     /// </summary>
     internal async Task<PullRequestReviewObservation> ReadAsync(
         GitHubRepositoryAddress address,
-        PullDto expected,
+        VerifiedPullRequest expected,
         CancellationToken cancellationToken)
     {
         var threadPager = new GraphQlPager();
@@ -42,9 +42,13 @@ internal sealed class PullRequestReviewReader(GitHubApiConnection connection)
 
             ValidateRevision(pullRequest, expected);
 
-            commentCount ??= pullRequest.Comments.TotalCount;
-            protection = pullRequest.BaseRef?.BranchProtectionRule;
-            decision = pullRequest.ReviewDecision;
+            if (commentCount is null)
+            {
+                // Every page is a later observation. The review facts all come from the first one.
+                commentCount = pullRequest.Comments.TotalCount;
+                protection = pullRequest.BaseRef?.BranchProtectionRule;
+                decision = pullRequest.ReviewDecision;
+            }
 
             if (readThreads)
             {
@@ -104,9 +108,9 @@ internal sealed class PullRequestReviewReader(GitHubApiConnection connection)
             activeThreads, resolvedThreads, commentCount ?? 0, protection, decision, checks);
     }
 
-    private static void ValidateRevision(ReviewPullDto observed, PullDto expected)
+    private static void ValidateRevision(ReviewPullDto observed, VerifiedPullRequest expected)
     {
-        if (observed.HeadRefOid != expected.Head.Sha || observed.BaseRefOid != expected.Base.Sha)
+        if (observed.HeadRefOid != expected.HeadRevision || observed.BaseRefOid != expected.BaseRevision)
         {
             throw new PullRequestAccessException(
                 "The GitHub pull request changed during retrieval. Reload its evidence.",

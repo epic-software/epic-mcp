@@ -1,8 +1,8 @@
+using System.Globalization;
 using System.Net;
 using System.Text.Json;
 using System.Text.Json.Nodes;
 using Epic.Connectors.GitHub;
-using Epic.Connectors.GitHub.PullRequests;
 using Epic.Reviews.Contracts.PullRequests;
 using Xunit;
 
@@ -30,7 +30,10 @@ public sealed class GitHubPullRequestTests
     [InlineData("ssh://git@github.com:22/Team/repo")]
     public void Origin_AcceptsCloneForms(string origin)
     {
-        Assert.Equal(new("Team", "repo"), GitHubRepositoryAddress.Parse(origin));
+        Assert.True(GitHubRepositoryAddress.TryParse(origin, out GitHubRepositoryAddress? address));
+        Assert.Equal("Team", address.Owner);
+        Assert.Equal("repo", address.Repository);
+        Assert.True(GitHubConnector.Supports(origin));
     }
 
     /// <summary>
@@ -52,8 +55,9 @@ public sealed class GitHubPullRequestTests
     {
         using var api = new GitHubTestApi();
         using GitHubTestConnection connection = api.Connect(() => throw new InvalidOperationException("Credentials must remain unread."));
-        var service = new GitHubPullRequestQueryService(connection.Http, connection.ReadToken);
-        Assert.Null(GitHubRepositoryAddress.Parse(origin));
+        IPullRequestQueryService service = connection.PullRequests;
+        Assert.False(GitHubRepositoryAddress.TryParse(origin, out _));
+        Assert.False(GitHubConnector.Supports(origin));
         await Assert.ThrowsAsync<PullRequestAccessException>(() => service.ListActiveAsync(origin, CancellationToken.None));
         Assert.Empty(api.Requests);
     }
@@ -76,7 +80,7 @@ public sealed class GitHubPullRequestTests
                 ? "https://api.github.com/repositories/123/pulls?state=open&sort=created&direction=desc&per_page=100&page=2" : null
         };
         using GitHubTestConnection connection = api.Connect();
-        IReadOnlyList<PullRequestPreviewDto> pulls = await new GitHubPullRequestQueryService(connection.Http, connection.ReadToken).ListActiveAsync(Origin, CancellationToken.None);
+        IReadOnlyList<PullRequestPreviewDto> pulls = await connection.PullRequests.ListActiveAsync(Origin, CancellationToken.None);
         Assert.Equal(101, pulls.Count);
         Assert.Equal(101, pulls[0].Observation.Number);
         Assert.Equal(GitHubTestApi.Identity(101), pulls[0].Observation.Identity);
@@ -91,6 +95,46 @@ public sealed class GitHubPullRequestTests
     }
 
     /// <summary>
+    /// Reads the reviews of several open pull requests at the same time and still returns them newest first.
+    /// </summary>
+    /// <remarks>
+    /// No reviews request is answered until three have arrived, so a reader that asks one by one cannot finish.
+    /// </remarks>
+    [Fact]
+    public async Task List_ReadsReviewsOfSeveralPullRequestsAtTheSameTime()
+    {
+        var waiting = 0;
+        var allArrived = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        using var api = new GitHubTestApi
+        {
+            Respond = (path, _) => path.Contains("/reviews?", StringComparison.Ordinal)
+                ? Array.Empty<object>()
+                : new[] { GitHubTestApi.Pull(1), GitHubTestApi.Pull(2), GitHubTestApi.Pull(3) },
+            Hold = async (path, signal) =>
+            {
+                if (!path.Contains("/reviews?", StringComparison.Ordinal))
+                {
+                    return;
+                }
+
+                if (Interlocked.Increment(ref waiting) == 3)
+                {
+                    allArrived.SetResult();
+                }
+
+                await allArrived.Task.WaitAsync(signal);
+            }
+        };
+        using GitHubTestConnection connection = api.Connect();
+
+        IReadOnlyList<PullRequestPreviewDto> pulls = await connection.PullRequests
+            .ListActiveAsync(Origin, CancellationToken.None).WaitAsync(TimeSpan.FromSeconds(10));
+
+        Assert.Equal(new long?[] { 3, 2, 1 }, pulls.Select(pull => pull.Observation.Number));
+        Assert.Equal(3, api.Requests.Count(request => request.Path.Contains("/reviews?", StringComparison.Ordinal)));
+    }
+
+    /// <summary>
     /// Maps open, closed and merged to Active, Abandoned and Completed, with a null source repository for a
     /// deleted fork.
     /// </summary>
@@ -102,7 +146,7 @@ public sealed class GitHubPullRequestTests
     {
         using var api = new GitHubTestApi { Respond = (path, _) => path.Contains("/reviews?") ? Array.Empty<object>() : GitHubTestApi.Pull(state: state, merged: merged, deletedFork: true) };
         using GitHubTestConnection connection = api.Connect();
-        PullRequestPreviewDto preview = await new GitHubPullRequestQueryService(connection.Http, connection.ReadToken).GetAsync(Origin, GitHubTestApi.Identity(), CancellationToken.None);
+        PullRequestPreviewDto preview = await connection.PullRequests.GetAsync(Origin, GitHubTestApi.Identity(), CancellationToken.None);
         Assert.Equal(expected, preview.Observation.Status);
         Assert.Null(preview.Observation.SourceRepository);
         Assert.Equal(state == "closed", preview.Observation.ClosedAtUtc is not null);
@@ -123,7 +167,7 @@ public sealed class GitHubPullRequestTests
     {
         using var api = new GitHubTestApi();
         using GitHubTestConnection connection = api.Connect(() => throw new InvalidOperationException("No credentials expected."));
-        var service = new GitHubPullRequestQueryService(connection.Http, connection.ReadToken);
+        IPullRequestQueryService service = connection.PullRequests;
         PullRequestLocatorDto identity = GitHubTestApi.Identity() with { Reference = reference! };
         await Assert.ThrowsAsync<PullRequestAccessException>(() => service.GetAsync(Origin, identity, CancellationToken.None));
         await Assert.ThrowsAsync<PullRequestAccessException>(() => service.GetDetailsAsync(Origin, identity, CancellationToken.None));
@@ -139,12 +183,38 @@ public sealed class GitHubPullRequestTests
     {
         using var api = new GitHubTestApi { Respond = (_, _) => GitHubTestApi.Pull() };
         using GitHubTestConnection connection = api.Connect();
-        var service = new GitHubPullRequestQueryService(connection.Http, connection.ReadToken);
+        IPullRequestQueryService service = connection.PullRequests;
         await Assert.ThrowsAsync<PullRequestAccessException>(() => service.GetAsync(Origin,
             GitHubTestApi.Identity() with { Repository = new("ado", "team", "123") }, CancellationToken.None));
         Assert.Empty(api.Requests);
         await Assert.ThrowsAsync<PullRequestAccessException>(() => service.GetDetailsAsync(Origin, GitHubTestApi.Identity(repository: 999), CancellationToken.None));
         Assert.Single(api.Requests);
+    }
+
+    /// <summary>
+    /// Rejects a pull request whose web address is relative or outside github.com as malformed provider data.
+    /// </summary>
+    [Theory]
+    [InlineData("pull/42")]
+    [InlineData("http://github.com/team/repo/pull/42")]
+    [InlineData("https://github.example/team/repo/pull/42")]
+    public async Task Metadata_RejectsAPullRequestWithAnUntrustedWebAddress(string webAddress)
+    {
+        using var api = new GitHubTestApi
+        {
+            Respond = (_, _) =>
+            {
+                JsonNode pull = JsonSerializer.SerializeToNode(GitHubTestApi.Pull())!;
+                pull["html_url"] = webAddress;
+                return pull;
+            }
+        };
+        using GitHubTestConnection connection = api.Connect();
+
+        PullRequestAccessException error = await Assert.ThrowsAsync<PullRequestAccessException>(() =>
+            connection.PullRequests.GetAsync(Origin, GitHubTestApi.Identity(), CancellationToken.None));
+
+        Assert.Equal(PullRequestFailureKind.InvalidResponse, error.Kind);
     }
 
     /// <summary>
@@ -158,7 +228,7 @@ public sealed class GitHubPullRequestTests
     {
         using var api = new GitHubTestApi { Respond = (path, body) => GitHubTestApi.Detail(path, body, paginate) };
         using GitHubTestConnection connection = api.Connect();
-        (PullRequestSnapshotDto Observation, PullRequestEvidenceDto Evidence) result = await new GitHubPullRequestQueryService(connection.Http, connection.ReadToken).GetDetailsAsync(Origin, GitHubTestApi.Identity(), CancellationToken.None);
+        (PullRequestSnapshotDto Observation, PullRequestEvidenceDto Evidence) result = await connection.PullRequests.GetDetailsAsync(Origin, GitHubTestApi.Identity(), CancellationToken.None);
         Assert.Equal(GitHubTestApi.Identity(), result.Observation.Identity);
         PullRequestEvidenceDto evidence = result.Evidence;
         Assert.Equal("commit", Assert.Single(evidence.Commits).Id);
@@ -221,7 +291,7 @@ public sealed class GitHubPullRequestTests
         };
         using GitHubTestConnection connection = api.Connect();
 
-        (PullRequestSnapshotDto Observation, PullRequestEvidenceDto Evidence) result = await new GitHubPullRequestQueryService(connection.Http, connection.ReadToken).GetDetailsAsync(Origin, GitHubTestApi.Identity(), CancellationToken.None);
+        (PullRequestSnapshotDto Observation, PullRequestEvidenceDto Evidence) result = await connection.PullRequests.GetDetailsAsync(Origin, GitHubTestApi.Identity(), CancellationToken.None);
 
         Assert.Equal(new[] { "new.cs", "second.cs" }, result.Evidence.Changes.Select(change => change.Path));
         Assert.Contains(api.Requests, request => request.Path == "/repositories/123/pulls/42/files?per_page=100&page=2");
@@ -251,7 +321,7 @@ public sealed class GitHubPullRequestTests
         using GitHubTestConnection connection = api.Connect();
 
         PullRequestAccessException error = await Assert.ThrowsAsync<PullRequestAccessException>(() =>
-            new GitHubPullRequestQueryService(connection.Http, connection.ReadToken).GetDetailsAsync(Origin, GitHubTestApi.Identity(), CancellationToken.None));
+            connection.PullRequests.GetDetailsAsync(Origin, GitHubTestApi.Identity(), CancellationToken.None));
 
         Assert.Equal(PullRequestFailureKind.InvalidResponse, error.Kind);
         Assert.DoesNotContain(api.Requests, request => request.Path.StartsWith("/repositories/", StringComparison.Ordinal));
@@ -275,7 +345,7 @@ public sealed class GitHubPullRequestTests
         };
         using GitHubTestConnection connection = api.Connect();
 
-        (PullRequestSnapshotDto Observation, PullRequestEvidenceDto Evidence) result = await new GitHubPullRequestQueryService(connection.Http, connection.ReadToken).GetDetailsAsync(Origin, GitHubTestApi.Identity(), CancellationToken.None);
+        (PullRequestSnapshotDto Observation, PullRequestEvidenceDto Evidence) result = await connection.PullRequests.GetDetailsAsync(Origin, GitHubTestApi.Identity(), CancellationToken.None);
 
         Assert.Equal(GitHubTestApi.Identity(), result.Observation.Identity);
         Assert.Single(result.Evidence.Commits);
@@ -309,7 +379,7 @@ public sealed class GitHubPullRequestTests
         using GitHubTestConnection connection = api.Connect();
 
         PullRequestAccessException error = await Assert.ThrowsAsync<PullRequestAccessException>(() =>
-            new GitHubPullRequestQueryService(connection.Http, connection.ReadToken).GetDetailsAsync(Origin, GitHubTestApi.Identity(), CancellationToken.None));
+            connection.PullRequests.GetDetailsAsync(Origin, GitHubTestApi.Identity(), CancellationToken.None));
 
         Assert.Equal(kind, error.Kind);
         Assert.DoesNotContain("test-secret", error.ToString());
@@ -331,7 +401,7 @@ public sealed class GitHubPullRequestTests
                 : GitHubTestApi.Detail(path, request)
         };
         using GitHubTestConnection connection = api.Connect();
-        var service = new GitHubPullRequestQueryService(connection.Http, connection.ReadToken);
+        IPullRequestQueryService service = connection.PullRequests;
         Assert.Equal(PullRequestFailureKind.Permission, (await Assert.ThrowsAsync<PullRequestAccessException>(() =>
             service.GetDetailsAsync(Origin, GitHubTestApi.Identity(), CancellationToken.None))).Kind);
 
@@ -361,7 +431,7 @@ public sealed class GitHubPullRequestTests
     {
         using var api = new GitHubTestApi { Respond = (path, body) => path.Contains("/files?") ? Array.Empty<object>() : GitHubTestApi.Detail(path, body) };
         using GitHubTestConnection connection = api.Connect();
-        var service = new GitHubPullRequestQueryService(connection.Http, connection.ReadToken);
+        IPullRequestQueryService service = connection.PullRequests;
         PullRequestAccessException truncated = await Assert.ThrowsAsync<PullRequestAccessException>(() => service.GetDetailsAsync(Origin, GitHubTestApi.Identity(), CancellationToken.None));
         Assert.Contains("incomplete", truncated.Message);
         api.Respond = (path, body) => path == "/graphql" ? new { data = new { }, errors = new[] { new { message = "private token test-secret" } } } : GitHubTestApi.Detail(path, body);
@@ -385,7 +455,7 @@ public sealed class GitHubPullRequestTests
             : GitHubTestApi.Detail(path, body)
         };
         using GitHubTestConnection connection = api.Connect();
-        PullRequestEvidenceDto evidence = (await new GitHubPullRequestQueryService(connection.Http, connection.ReadToken).GetDetailsAsync(Origin, GitHubTestApi.Identity(), CancellationToken.None)).Evidence;
+        PullRequestEvidenceDto evidence = (await connection.PullRequests.GetDetailsAsync(Origin, GitHubTestApi.Identity(), CancellationToken.None)).Evidence;
         PullRequestChangeDto change = Assert.Single(evidence.Changes);
         Assert.Equal(added, change.AddedLines);
         Assert.Equal(modified, change.ModifiedLines);
@@ -431,9 +501,39 @@ public sealed class GitHubPullRequestTests
         }
         };
         using GitHubTestConnection connection = api.Connect();
-        PullRequestEvidenceDto evidence = (await new GitHubPullRequestQueryService(connection.Http, connection.ReadToken).GetDetailsAsync(Origin, GitHubTestApi.Identity(), CancellationToken.None)).Evidence;
+        PullRequestEvidenceDto evidence = (await connection.PullRequests.GetDetailsAsync(Origin, GitHubTestApi.Identity(), CancellationToken.None)).Evidence;
         Assert.Equal(pageThreads ? 8 : 5, evidence.CommentCount);
         Assert.Equal(2, api.Requests.Count(request => request.Path == "/graphql"));
+    }
+
+    /// <summary>
+    /// Keeps the review decision and the branch protection of the first page when a later page reports others.
+    /// </summary>
+    [Fact]
+    public async Task Details_KeepsReviewDecisionAndProtectionFromTheFirstPage()
+    {
+        using var api = new GitHubTestApi
+        {
+            Respond = (path, body) =>
+            {
+                if (path != "/graphql" || body.GetProperty("variables").GetProperty("threads").ValueKind != JsonValueKind.String)
+                {
+                    return GitHubTestApi.Detail(path, body, paginate: true);
+                }
+
+                JsonNode result = JsonSerializer.SerializeToNode(GitHubTestApi.ReviewPage(second: true, paginate: true))!;
+                JsonNode pull = result["data"]!["repository"]!["pullRequest"]!;
+                pull["reviewDecision"] = "APPROVED";
+                pull["baseRef"] = null;
+                return result;
+            }
+        };
+        using GitHubTestConnection connection = api.Connect();
+
+        PullRequestEvidenceDto evidence = (await connection.PullRequests.GetDetailsAsync(Origin, GitHubTestApi.Identity(), CancellationToken.None)).Evidence;
+
+        Assert.Equal("Pending", Assert.Single(evidence.Policies, policy => policy.Name == "Required approvals").Status);
+        Assert.Contains(evidence.Policies, policy => policy.Name == "missing" && policy.IsBlocking && policy.Status == "Pending");
     }
 
     /// <summary>
@@ -460,7 +560,7 @@ public sealed class GitHubPullRequestTests
             return result;
         };
         using GitHubTestConnection connection = api.Connect();
-        var service = new GitHubPullRequestQueryService(connection.Http, connection.ReadToken);
+        IPullRequestQueryService service = connection.PullRequests;
         Assert.Contains("changed", (await Assert.ThrowsAsync<PullRequestAccessException>(() => service.GetDetailsAsync(Origin, GitHubTestApi.Identity(), CancellationToken.None))).Message);
         changeHead = false;
         Assert.Contains("incomplete", (await Assert.ThrowsAsync<PullRequestAccessException>(() => service.GetDetailsAsync(Origin, GitHubTestApi.Identity(), CancellationToken.None))).Message);
@@ -497,7 +597,7 @@ public sealed class GitHubPullRequestTests
         }
         };
         using GitHubTestConnection connection = api.Connect();
-        PullRequestEvidenceDto evidence = (await new GitHubPullRequestQueryService(connection.Http, connection.ReadToken).GetDetailsAsync(Origin, GitHubTestApi.Identity(), CancellationToken.None)).Evidence;
+        PullRequestEvidenceDto evidence = (await connection.PullRequests.GetDetailsAsync(Origin, GitHubTestApi.Identity(), CancellationToken.None)).Evidence;
         Assert.Equal(expectedMerge, evidence.MergeStatus);
         Assert.Equal(expectedCheck, Assert.Single(evidence.Policies, policy => policy.Name == "build").Status);
     }
@@ -532,7 +632,7 @@ public sealed class GitHubPullRequestTests
         }
         };
         using GitHubTestConnection connection = api.Connect();
-        PullRequestEvidenceDto evidence = (await new GitHubPullRequestQueryService(connection.Http, connection.ReadToken).GetDetailsAsync(Origin, GitHubTestApi.Identity(), CancellationToken.None)).Evidence;
+        PullRequestEvidenceDto evidence = (await connection.PullRequests.GetDetailsAsync(Origin, GitHubTestApi.Identity(), CancellationToken.None)).Evidence;
         Assert.Equal(0, evidence.CommentCount);
         Assert.Equal(0, evidence.ActiveThreads);
         Assert.Equal(0, evidence.ResolvedThreads);
@@ -571,7 +671,7 @@ public sealed class GitHubPullRequestTests
         }
         };
         using GitHubTestConnection connection = api.Connect();
-        PullRequestEvidenceDto evidence = (await new GitHubPullRequestQueryService(connection.Http, connection.ReadToken).GetDetailsAsync(Origin, GitHubTestApi.Identity(), CancellationToken.None)).Evidence;
+        PullRequestEvidenceDto evidence = (await connection.PullRequests.GetDetailsAsync(Origin, GitHubTestApi.Identity(), CancellationToken.None)).Evidence;
         PullRequestPolicyDto policy = Assert.Single(evidence.Policies, policy => policy.Name == "Required conversation resolution");
         Assert.True(policy.IsBlocking);
         Assert.Equal(resolved ? "Approved" : "Pending", policy.Status);
@@ -598,7 +698,7 @@ public sealed class GitHubPullRequestTests
         }
         };
         using GitHubTestConnection connection = api.Connect();
-        PullRequestEvidenceDto evidence = (await new GitHubPullRequestQueryService(connection.Http, connection.ReadToken).GetDetailsAsync(Origin, GitHubTestApi.Identity(), CancellationToken.None)).Evidence;
+        PullRequestEvidenceDto evidence = (await connection.PullRequests.GetDetailsAsync(Origin, GitHubTestApi.Identity(), CancellationToken.None)).Evidence;
         Assert.Contains(evidence.Policies, policy => policy.Name == "build" && policy.Status == "Approved" && !policy.IsBlocking);
         Assert.Contains(evidence.Policies, policy => policy.Name == "build" && policy.Status == "Pending" && policy.IsBlocking);
     }
@@ -617,7 +717,7 @@ public sealed class GitHubPullRequestTests
     {
         using var api = new GitHubTestApi { Status = status, Respond = (_, _) => new { message = "private test-secret" } };
         using GitHubTestConnection connection = api.Connect();
-        PullRequestAccessException error = await Assert.ThrowsAsync<PullRequestAccessException>(() => new GitHubPullRequestQueryService(connection.Http, connection.ReadToken).ListActiveAsync(Origin, CancellationToken.None));
+        PullRequestAccessException error = await Assert.ThrowsAsync<PullRequestAccessException>(() => connection.PullRequests.ListActiveAsync(Origin, CancellationToken.None));
         Assert.DoesNotContain("test-secret", error.ToString());
         Assert.Single(api.Requests);
     }
@@ -639,25 +739,28 @@ public sealed class GitHubPullRequestTests
         using GitHubTestConnection connection = api.Connect();
 
         await Assert.ThrowsAsync<InvalidOperationException>(() =>
-            new GitHubPullRequestQueryService(connection.Http, connection.ReadToken).ListActiveAsync(Origin, CancellationToken.None));
+            connection.PullRequests.ListActiveAsync(Origin, CancellationToken.None));
     }
 
     /// <summary>
-    /// Fails without a token before any request, and honors cancellation before and during a request.
+    /// Fails without a token before any request, with the instruction the host supplied, and honors
+    /// cancellation before and during a request.
     /// </summary>
     [Fact]
     public async Task Access_RejectsMissingTokenAndPreservesCancellationBeforeAndDuringRequests()
     {
         using var api = new GitHubTestApi();
         using GitHubTestConnection connection = api.Connect(() => null);
-        var service = new GitHubPullRequestQueryService(connection.Http, connection.ReadToken);
-        Assert.Contains("EPIC_GITHUB_TOKEN", (await Assert.ThrowsAsync<PullRequestAccessException>(() => service.ListActiveAsync(Origin, CancellationToken.None))).Message);
+        IPullRequestQueryService service = connection.PullRequests;
+        PullRequestAccessException missing = await Assert.ThrowsAsync<PullRequestAccessException>(() => service.ListActiveAsync(Origin, CancellationToken.None));
+        Assert.Equal(PullRequestFailureKind.MissingCredentials, missing.Kind);
+        Assert.Equal(GitHubTestApi.MissingTokenMessage, missing.Message);
         await Assert.ThrowsAnyAsync<OperationCanceledException>(() => service.ListActiveAsync(Origin, new CancellationToken(true)));
         Assert.Empty(api.Requests);
         using var pending = new GitHubTestApi { SendResponse = async signal => { await Task.Delay(Timeout.InfiniteTimeSpan, signal); return new(); } };
         using GitHubTestConnection connected = pending.Connect();
         using var cancellation = new CancellationTokenSource();
-        Task<IReadOnlyList<PullRequestPreviewDto>> request = new GitHubPullRequestQueryService(connected.Http, connected.ReadToken).ListActiveAsync(Origin, cancellation.Token);
+        Task<IReadOnlyList<PullRequestPreviewDto>> request = connected.PullRequests.ListActiveAsync(Origin, cancellation.Token);
         cancellation.Cancel();
         await Assert.ThrowsAnyAsync<OperationCanceledException>(() => request);
         Assert.True(pending.Signal.IsCancellationRequested);
@@ -682,7 +785,172 @@ public sealed class GitHubPullRequestTests
         }
         };
         using GitHubTestConnection connection = api.Connect();
-        PullRequestAccessException error = await Assert.ThrowsAsync<PullRequestAccessException>(() => new GitHubPullRequestQueryService(connection.Http, connection.ReadToken).ListActiveAsync(Origin, CancellationToken.None));
+        PullRequestAccessException error = await Assert.ThrowsAsync<PullRequestAccessException>(() => connection.PullRequests.ListActiveAsync(Origin, CancellationToken.None));
         Assert.DoesNotContain("test-secret", error.ToString());
+    }
+
+    /// <summary>
+    /// Refuses a token with a line break or a non-ASCII character as a credentials problem, before any request
+    /// and without repeating the token.
+    /// </summary>
+    [Theory]
+    [InlineData("test-secret\n")]
+    [InlineData("test-secret\r\n")]
+    [InlineData("test-sécret")]
+    public async Task Access_RejectsATokenThatCannotBeSentBeforeAnyRequest(string token)
+    {
+        using var api = new GitHubTestApi();
+        using GitHubTestConnection connection = api.Connect(() => token);
+
+        PullRequestAccessException error = await Assert.ThrowsAsync<PullRequestAccessException>(() =>
+            connection.PullRequests.ListActiveAsync(Origin, CancellationToken.None));
+
+        Assert.Equal(PullRequestFailureKind.MissingCredentials, error.Kind);
+        Assert.DoesNotContain(token.Trim(), error.ToString(), StringComparison.Ordinal);
+        Assert.Empty(api.Requests);
+    }
+
+    /// <summary>
+    /// Gives up with an unavailable failure when the response body stops arriving, after the client's timeout
+    /// and without a caller cancellation.
+    /// </summary>
+    [Fact]
+    public async Task Access_FailsAsUnavailableWhenTheResponseBodyStalls()
+    {
+        using var api = new GitHubTestApi
+        {
+            Respond = (_, _) => new HttpResponseMessage(HttpStatusCode.OK)
+            {
+                Content = new ScriptedContent(_ => Task.FromResult<Stream>(new StalledStream()))
+            }
+        };
+        using GitHubTestConnection connection = api.Connect();
+        connection.Http.Timeout = TimeSpan.FromMilliseconds(250);
+
+        PullRequestAccessException error = await Assert.ThrowsAsync<PullRequestAccessException>(() =>
+            connection.PullRequests
+                .ListActiveAsync(Origin, CancellationToken.None).WaitAsync(TimeSpan.FromSeconds(10)));
+
+        Assert.Equal(PullRequestFailureKind.Unavailable, error.Kind);
+        Assert.Single(api.Requests);
+    }
+
+    /// <summary>
+    /// Releases a failed response even when its error body cannot be read.
+    /// </summary>
+    [Fact]
+    public async Task Access_DisposesAFailedResponseWhoseBodyCannotBeRead()
+    {
+        using var body = new ScriptedContent(_ => throw new OperationCanceledException("Body read aborted."));
+        using var api = new GitHubTestApi
+        {
+            Respond = (path, request) => path.Contains("/rules/branches/", StringComparison.Ordinal)
+                ? new HttpResponseMessage(HttpStatusCode.Forbidden) { Content = body }
+                : GitHubTestApi.Detail(path, request)
+        };
+        using GitHubTestConnection connection = api.Connect();
+
+        PullRequestAccessException error = await Assert.ThrowsAsync<PullRequestAccessException>(() =>
+            connection.PullRequests.GetDetailsAsync(Origin, GitHubTestApi.Identity(), CancellationToken.None));
+
+        Assert.Equal(PullRequestFailureKind.Unavailable, error.Kind);
+        Assert.True(body.Disposed);
+    }
+
+    /// <summary>
+    /// Repeats a read once after a gateway fault or a lost connection and then returns its result.
+    /// </summary>
+    [Theory]
+    [InlineData(HttpStatusCode.BadGateway)]
+    [InlineData(HttpStatusCode.ServiceUnavailable)]
+    [InlineData(HttpStatusCode.GatewayTimeout)]
+    [InlineData(null)]
+    public async Task Access_RepeatsAReadAfterATransientFailure(HttpStatusCode? fault)
+    {
+        var attempts = 0;
+        using var api = new GitHubTestApi();
+        api.Respond = (_, _) =>
+        {
+            if (Interlocked.Increment(ref attempts) > 1)
+            {
+                return Array.Empty<object>();
+            }
+
+            return fault is { } status ? new HttpResponseMessage(status) : throw new HttpRequestException("Connection lost.");
+        };
+        using GitHubTestConnection connection = api.Connect();
+
+        IReadOnlyList<PullRequestPreviewDto> pulls = await connection.PullRequests.ListActiveAsync(Origin, CancellationToken.None);
+
+        Assert.Empty(pulls);
+        Assert.Equal(2, api.Requests.Count);
+    }
+
+    /// <summary>
+    /// Stops after two repeats of a read that keeps failing, and does not wait out a long <c>Retry-After</c>.
+    /// </summary>
+    [Theory]
+    [InlineData(null, 3)]
+    [InlineData("120", 1)]
+    public async Task Access_StopsRepeatingAReadThatKeepsFailing(string? retryAfter, int requests)
+    {
+        using var api = new GitHubTestApi
+        {
+            Respond = (_, _) =>
+            {
+                var response = new HttpResponseMessage(HttpStatusCode.ServiceUnavailable);
+                if (retryAfter is not null)
+                {
+                    response.Headers.TryAddWithoutValidation("Retry-After", retryAfter);
+                }
+
+                return response;
+            }
+        };
+        using GitHubTestConnection connection = api.Connect();
+
+        PullRequestAccessException error = await Assert.ThrowsAsync<PullRequestAccessException>(() =>
+            connection.PullRequests.ListActiveAsync(Origin, CancellationToken.None));
+
+        Assert.Equal(PullRequestFailureKind.Unavailable, error.Kind);
+        Assert.Equal(requests, api.Requests.Count);
+    }
+
+    /// <summary>
+    /// Tells how long to wait when GitHub rate limits a request, from <c>Retry-After</c> or from the reset time,
+    /// and does not repeat the request.
+    /// </summary>
+    [Theory]
+    [InlineData(HttpStatusCode.TooManyRequests, true, "30 seconds")]
+    [InlineData(HttpStatusCode.Forbidden, false, "60 minutes")]
+    public async Task Access_ReportsHowLongToWaitWhenRateLimited(HttpStatusCode status, bool retryAfter, string expected)
+    {
+        using var api = new GitHubTestApi
+        {
+            Respond = (_, _) =>
+            {
+                var response = new HttpResponseMessage(status);
+                if (retryAfter)
+                {
+                    response.Headers.TryAddWithoutValidation("Retry-After", "30");
+                }
+                else
+                {
+                    response.Headers.TryAddWithoutValidation("X-RateLimit-Remaining", "0");
+                    response.Headers.TryAddWithoutValidation("X-RateLimit-Reset",
+                        DateTimeOffset.UtcNow.AddHours(1).ToUnixTimeSeconds().ToString(CultureInfo.InvariantCulture));
+                }
+
+                return response;
+            }
+        };
+        using GitHubTestConnection connection = api.Connect();
+
+        PullRequestAccessException error = await Assert.ThrowsAsync<PullRequestAccessException>(() =>
+            connection.PullRequests.ListActiveAsync(Origin, CancellationToken.None));
+
+        Assert.Equal(PullRequestFailureKind.RateLimit, error.Kind);
+        Assert.Contains(expected, error.Message, StringComparison.Ordinal);
+        Assert.Single(api.Requests);
     }
 }

@@ -1,7 +1,6 @@
 using Epic.Connectors.Ado.PullRequests;
 using Epic.Connectors.Ado.Settings;
 using Epic.Connectors.GitHub;
-using Epic.Connectors.GitHub.PullRequests;
 using Epic.Infra.Git;
 using Epic.Mcp;
 using Epic.Modules.Reviews;
@@ -9,6 +8,7 @@ using Epic.Modules.Workspace;
 using Epic.Reviews.Contracts.Comments;
 using Epic.Reviews.Contracts.Git;
 using Epic.Reviews.Contracts.PullRequests;
+using Epic.Reviews.Contracts.Repositories;
 using Microsoft.Extensions.DependencyInjection;
 using Xunit;
 
@@ -23,12 +23,28 @@ public sealed class PullRequestQueryServiceTests
         var registrations = new ServiceCollection();
         using var http = new HttpClient();
         registrations.AddSingleton<IAdoSettingsService>(new ForbiddenAdoSettings());
-        registrations.AddSingleton(new GitHubPullRequestQueryService(http, () => null));
+        registrations.AddSingleton(GitHubConnector.Create(http, () => null));
         new ReviewsModule().ConfigureServices(registrations);
         using ServiceProvider services = registrations.BuildServiceProvider();
         IPullRequestQueryService source = services.GetRequiredService<IPullRequestQueryService>();
         PullRequestAccessException error = await Assert.ThrowsAsync<PullRequestAccessException>(() => source.ListActiveAsync("git@github.com:team/repo.git", CancellationToken.None));
         Assert.Equal(PullRequestFailureKind.MissingCredentials, error.Kind);
+    }
+
+    [Fact, Trait("Requirement", "github-pull-requests")]
+    public void ReviewsModule_SharesOneGitHubConnectorBetweenItsServices()
+    {
+        var registrations = new ServiceCollection();
+        new ReviewsModule().ConfigureServices(registrations);
+        using ServiceProvider services = registrations.BuildServiceProvider();
+
+        GitHubConnector connector = services.GetRequiredService<GitHubConnector>();
+        PullRequestProviderRegistration github = Assert.Single(services.GetServices<PullRequestProviderRegistration>(),
+            registration => registration.HandlesOrigin("https://github.com/team/repo"));
+
+        Assert.Same(connector.PullRequests, github.Queries);
+        Assert.Same(connector.Comments, github.Comments);
+        Assert.Same(connector.Repositories, services.GetRequiredKeyedService<IRepositoryService>("github"));
     }
 
     [Fact]

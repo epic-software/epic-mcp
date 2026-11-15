@@ -9,7 +9,7 @@ namespace Epic.Connectors.GitHub.Repositories;
 /// <summary>
 /// Preserves authenticated discovery, including private and empty repositories.
 /// </summary>
-public sealed class RepositoryService : IRepositoryService
+internal sealed class RepositoryService : IRepositoryService
 {
     private readonly GitHubApiConnection _connection;
     private const string Query = """
@@ -22,14 +22,14 @@ public sealed class RepositoryService : IRepositoryService
         """;
 
     /// <summary>
-    /// Reuses the host-owned HTTP client, which must disable automatic redirects.
+    /// Shares the authenticated connection of the connector.
     /// </summary>
-    public RepositoryService(HttpClient httpClient, Func<string?> readToken) : this(new GitHubApiConnection(httpClient, readToken)) { }
+    internal RepositoryService(GitHubApiConnection connection)
+    {
+        ArgumentNullException.ThrowIfNull(connection);
 
-    /// <summary>
-    /// Lets provider fixtures reuse the concrete transport without adding a public connection abstraction.
-    /// </summary>
-    internal RepositoryService(GitHubApiConnection connection) => _connection = connection;
+        _connection = connection;
+    }
 
     /// <inheritdoc />
     public async Task<IReadOnlyList<RepositoryInfoDto>> ListAsync(string scope, CancellationToken cancellationToken)
@@ -50,7 +50,7 @@ public sealed class RepositoryService : IRepositoryService
             foreach (DiscoveredRepositoryDto repository in page.Nodes)
             {
                 if (repository.FullDatabaseId <= 0 || string.IsNullOrWhiteSpace(repository.Name) || !repository.Url.IsAbsoluteUri ||
-                    repository.Url.Scheme != Uri.UriSchemeHttps || repository.Url.Host != "github.com")
+                    repository.Url.Scheme != Uri.UriSchemeHttps || repository.Url.Host != GitHubRepositoryAddress.Host)
                 {
                     throw GitHubApiConnection.InvalidResponse();
                 }
