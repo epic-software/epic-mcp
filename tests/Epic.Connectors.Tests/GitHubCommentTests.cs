@@ -228,6 +228,68 @@ public sealed class GitHubCommentTests
     }
 
     /// <summary>
+    /// Anchors a file comment only when both ends of its range lie on the new side of one hunk. A removed
+    /// line has no number on the new side.
+    /// </summary>
+    [Theory]
+    [InlineData(1, 3, true)]
+    [InlineData(21, 22, true)]
+    [InlineData(3, 20, false)]
+    [InlineData(4, 4, false)]
+    [InlineData(23, 23, false)]
+    public async Task Comments_AnchorsOnlyWithinOneHunkOfTheNewSide(int start, int end, bool commentable)
+    {
+        const string Patch = "@@ -1,3 +1,3 @@\n one\n-old\n+new\n three\n@@ -20,2 +20,3 @@\n twenty\n+added\n last";
+        using var api = new GitHubTestApi
+        {
+            Respond = (path, body) => path.Contains("/files?", StringComparison.Ordinal)
+                ? new[] { new { filename = "src/file.cs", status = "modified", additions = 2, deletions = 1, patch = Patch } }
+                : Response(path, body)
+        };
+        using GitHubTestConnection connection = api.Connect();
+        var anchor = new CommentAnchorDto("src/file.cs", start, end, "head");
+
+        if (!commentable)
+        {
+            PullRequestAccessException error = await Assert.ThrowsAsync<PullRequestAccessException>(() =>
+                connection.Comments.PostAsync(Origin, GitHubTestApi.Identity(), "Body", anchor, CancellationToken.None));
+            Assert.Equal(PullRequestFailureKind.UnsupportedOperation, error.Kind);
+            Assert.All(api.Requests, request => Assert.Equal(HttpMethod.Get, request.Method));
+            return;
+        }
+
+        await connection.Comments.PostAsync(Origin, GitHubTestApi.Identity(), "Body", anchor, CancellationToken.None);
+
+        (HttpMethod Method, string Path, JsonElement Body) post = Assert.Single(api.Requests, request => request.Method == HttpMethod.Post);
+        Assert.Equal("/repos/team/repo/pulls/42/comments", post.Path);
+        Assert.Equal(end, post.Body.GetProperty("line").GetInt32());
+    }
+
+    /// <summary>
+    /// Refuses a file comment as unsupported when a hunk header of the patch cannot be read, because the line
+    /// numbers of that patch are unknown.
+    /// </summary>
+    [Theory]
+    [InlineData("@@ -1,1 +99999999999999999999,1 @@\n+line")]
+    [InlineData("@@ malformed @@\n+line")]
+    public async Task Comments_RejectsAnAnchorWhenAHunkHeaderCannotBeRead(string patch)
+    {
+        using var api = new GitHubTestApi
+        {
+            Respond = (path, body) => path.Contains("/files?", StringComparison.Ordinal)
+                ? new[] { new { filename = "src/file.cs", status = "modified", additions = 1, deletions = 0, patch } }
+                : Response(path, body)
+        };
+        using GitHubTestConnection connection = api.Connect();
+
+        PullRequestAccessException error = await Assert.ThrowsAsync<PullRequestAccessException>(() =>
+            connection.Comments.PostAsync(Origin, GitHubTestApi.Identity(), "Body", new("src/file.cs", 1, 1, "head"), CancellationToken.None));
+
+        Assert.Equal(PullRequestFailureKind.UnsupportedOperation, error.Kind);
+        Assert.All(api.Requests, request => Assert.Equal(HttpMethod.Get, request.Method));
+    }
+
+    /// <summary>
     /// Rejects a line range that starts below one or ends before it starts.
     /// </summary>
     [Theory]

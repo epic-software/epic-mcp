@@ -54,7 +54,7 @@ internal sealed class GitHubPullRequestQueryService : IPullRequestQueryService
         VerifiedPullRequest[] pullRequests = listed
             .OrderByDescending(pullRequest => pullRequest.CreatedAt)
             .ThenByDescending(pullRequest => pullRequest.Number)
-            .Select(VerifiedPullRequest.From)
+            .Select(VerifiedPullRequest.Verify)
             .ToArray();
 
         var previews = new PullRequestPreviewDto[pullRequests.Length];
@@ -69,7 +69,7 @@ internal sealed class GitHubPullRequestQueryService : IPullRequestQueryService
             VerifiedPullRequest pullRequest = pullRequests[index];
             IReadOnlyList<ReviewDto> reviews = await ReadReviewsAsync(address, pullRequest, token).ConfigureAwait(false);
 
-            previews[index] = PullRequestMapping.Preview(pullRequest, reviews, _clock.GetUtcNow());
+            previews[index] = PullRequestSnapshotMapping.MapPreview(pullRequest, reviews, _clock.GetUtcNow());
         }).ConfigureAwait(false);
 
         return previews;
@@ -87,7 +87,7 @@ internal sealed class GitHubPullRequestQueryService : IPullRequestQueryService
         VerifiedPullRequest pullRequest = await _lookup.ReadAsync(address, identity, cancellationToken).ConfigureAwait(false);
         IReadOnlyList<ReviewDto> reviews = await ReadReviewsAsync(address, pullRequest, cancellationToken).ConfigureAwait(false);
 
-        return PullRequestMapping.Preview(pullRequest, reviews, _clock.GetUtcNow());
+        return PullRequestSnapshotMapping.MapPreview(pullRequest, reviews, _clock.GetUtcNow());
     }
 
     /// <inheritdoc />
@@ -106,7 +106,7 @@ internal sealed class GitHubPullRequestQueryService : IPullRequestQueryService
 
         ValidateUnchangedRevision(initial, current);
 
-        return (PullRequestMapping.Snapshot(current, _clock.GetUtcNow()), evidence);
+        return (PullRequestSnapshotMapping.MapSnapshot(current, _clock.GetUtcNow()), evidence);
     }
 
     private Task<IReadOnlyList<ReviewDto>> ReadReviewsAsync(

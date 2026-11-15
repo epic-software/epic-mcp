@@ -1,106 +1,74 @@
 using Epic.Connectors.GitHub.PullRequests.Dtos;
 using Epic.Connectors.GitHub.Transport;
 using Epic.Reviews.Contracts.PullRequests;
+using static Epic.Connectors.GitHub.PullRequests.GitHubVocabulary;
+using static Epic.Connectors.GitHub.PullRequests.ReviewsVocabulary;
 
 namespace Epic.Connectors.GitHub.PullRequests;
 
 /// <summary>
-/// Combines classic protection and branch rules without treating missing required checks as passed.
+/// Presents checks and branch requirements as the policies Reviews shows, without treating a missing required
+/// check as passed.
 /// </summary>
 internal static class PullRequestPolicyMapping
 {
     /// <summary>
-    /// Preserves app-specific check requirements and the strictest observed approval count.
+    /// Lists every observed check, then every required check that nothing reported yet, then the two review
+    /// requirements.
     /// </summary>
-    internal static (PullRequestPolicyDto[] Policies, int? RequiredApprovals) Map(
-        PullRequestReviewObservation observation,
-        IReadOnlyList<BranchRuleDto> rules)
+    internal static PullRequestPolicyDto[] Map(PullRequestReviewObservation observation, BranchRequirements requirements)
     {
-        int? requiredApprovals = observation.Protection?.RequiresApprovingReviews == true
-            ? observation.Protection.RequiredApprovingReviewCount
-            : null;
-        bool requiresResolution = observation.Protection?.RequiresConversationResolution == true;
-        var requiredChecks = new HashSet<(string Context, long? AppId)>();
-
-        if (observation.Protection?.RequiresStatusChecks == true)
-        {
-            foreach (string context in observation.Protection.RequiredStatusCheckContexts)
-            {
-                requiredChecks.Add((context, null));
-            }
-        }
-
-        foreach (BranchRuleDto rule in rules)
-        {
-            if (rule.Type == "pull_request")
-            {
-                RuleParametersDto parameters = rule.Parameters ?? throw GitHubFailure.InvalidResponse();
-
-                if (parameters.RequiredApprovingReviewCount is int count)
-                {
-                    requiredApprovals = Math.Max(requiredApprovals ?? 0, count);
-                }
-
-                requiresResolution |= parameters.RequiredReviewThreadResolution;
-            }
-            else if (rule.Type == "required_status_checks")
-            {
-                RequiredCheckDto[] checks = rule.Parameters?.RequiredStatusChecks
-                    ?? throw GitHubFailure.InvalidResponse();
-
-                foreach (RequiredCheckDto check in checks)
-                {
-                    requiredChecks.Add((check.Context, check.IntegrationId is > 0 ? check.IntegrationId : null));
-                }
-            }
-        }
-
         var policies = observation.Checks
-            .Select(check => new PullRequestPolicyDto(GetName(check), GetStatus(check), check.IsRequired))
+            .Select(check => new PullRequestPolicyDto(GetName(check), MapStatus(check), check.IsRequired))
             .ToList();
 
-        foreach ((string context, long? appId) in requiredChecks)
+        foreach (RequiredCheck required in requirements.RequiredChecks)
         {
-            bool hasRequiredCheck = observation.Checks.Any(check =>
-                GetName(check) == context
-                && check.IsRequired
-                && (appId is null || check.CheckSuite?.App?.DatabaseId == appId));
-
-            if (!hasRequiredCheck)
+            if (!IsReported(observation.Checks, required))
             {
-                policies.Add(new PullRequestPolicyDto(context, "Pending", true));
+                policies.Add(new PullRequestPolicyDto(required.Context, PolicyStatus.Pending, IsBlocking: true));
             }
         }
 
-        if (requiredApprovals > 0 || observation.Decision is not null)
+        if (requirements.RequiredApprovals > 0 || observation.Decision is not null)
         {
-            string status = observation.Decision switch
-            {
-                "APPROVED" => "Approved",
-                "CHANGES_REQUESTED" => "Rejected",
-                _ => "Pending"
-            };
-
-            policies.Add(new PullRequestPolicyDto("Required approvals", status, true));
+            policies.Add(new PullRequestPolicyDto(PolicyName.RequiredApprovals, MapDecision(observation.Decision), IsBlocking: true));
         }
 
-        if (requiresResolution)
+        if (requirements.RequiresConversationResolution)
         {
-            string status = observation.ActiveThreads == 0 ? "Approved" : "Pending";
-            policies.Add(new PullRequestPolicyDto("Required conversation resolution", status, true));
+            string status = observation.ActiveThreads == 0 ? PolicyStatus.Approved : PolicyStatus.Pending;
+            policies.Add(new PullRequestPolicyDto(PolicyName.RequiredConversationResolution, status, IsBlocking: true));
         }
 
-        return (policies.ToArray(), requiredApprovals);
+        return [.. policies];
     }
+
+    /// <summary>
+    /// A required check counts as reported only by a check that GitHub itself marks as required, and by the app
+    /// the requirement names. An optional check of the same name does not satisfy it.
+    /// </summary>
+    private static bool IsReported(IReadOnlyList<CheckDto> checks, RequiredCheck required) => checks.Any(check =>
+        GetName(check) == required.Context
+        && check.IsRequired
+        && (required.AppId is null || check.CheckSuite?.App?.DatabaseId == required.AppId));
 
     private static string GetName(CheckDto check) =>
         check.Name ?? check.Context ?? throw GitHubFailure.InvalidResponse();
 
-    private static string GetStatus(CheckDto check) => (check.Conclusion ?? check.State ?? check.Status) switch
+    private static string MapStatus(CheckDto check) => (check.Conclusion ?? check.State ?? check.Status) switch
     {
-        "SUCCESS" or "NEUTRAL" or "SKIPPED" => "Approved",
-        "FAILURE" or "ERROR" or "TIMED_OUT" or "CANCELLED" or "ACTION_REQUIRED" or "STALE" or "STARTUP_FAILURE" => "Rejected",
-        "IN_PROGRESS" => "Running",
-        _ => "Queued"
+        CheckState.Success or CheckState.Neutral or CheckState.Skipped => PolicyStatus.Approved,
+        CheckState.Failure or CheckState.Error or CheckState.TimedOut or CheckState.Cancelled
+            or CheckState.ActionRequired or CheckState.Stale or CheckState.StartupFailure => PolicyStatus.Rejected,
+        CheckState.InProgress => PolicyStatus.Running,
+        _ => PolicyStatus.Queued
+    };
+
+    private static string MapDecision(string? decision) => decision switch
+    {
+        ReviewDecision.Approved => PolicyStatus.Approved,
+        ReviewDecision.ChangesRequested => PolicyStatus.Rejected,
+        _ => PolicyStatus.Pending
     };
 }

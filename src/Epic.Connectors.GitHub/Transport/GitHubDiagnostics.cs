@@ -16,14 +16,14 @@ internal static class GitHubDiagnostics
 {
     internal const string SourceName = "Epic.Connectors.GitHub";
 
-    private static readonly ActivitySource Source = new(SourceName);
+    private static readonly ActivitySource s_source = new(SourceName);
 
     /// <summary>
     /// Returns nothing when no listener asked for this source, which makes every later call free.
     /// </summary>
     internal static Activity? Start(GitHubRequest request)
     {
-        Activity? activity = Source.StartActivity(request.Method.Method + " " + request.Route.Template, ActivityKind.Client);
+        Activity? activity = s_source.StartActivity(request.Method.Method + " " + request.Route.Template, ActivityKind.Client);
         activity?.SetTag("http.request.method", request.Method.Method);
         activity?.SetTag("http.route", request.Route.Template);
         return activity;

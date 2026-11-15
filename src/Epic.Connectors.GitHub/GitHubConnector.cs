@@ -96,7 +96,7 @@ public sealed class GitHubConnector
         return new GitHubConnector(
             new GitHubPullRequestQueryService(rest, lookup, evidenceReader, time),
             new GitHubPullRequestCommentService(rest, lookup),
-            new RepositoryService(graphQl));
+            new GitHubRepositoryService(graphQl));
     }
 
     /// <summary>

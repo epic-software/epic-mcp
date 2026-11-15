@@ -14,7 +14,10 @@ internal static class GitHubRoutes
 {
     private const string Repository = "repos/{owner}/{repo}";
 
-    internal static readonly Uri Endpoint = new("https://api.github.com/");
+    /// <summary>
+    /// Gets the one origin that requests and credentials are sent to.
+    /// </summary>
+    internal static Uri Endpoint { get; } = new("https://api.github.com/");
 
     internal static GitHubRoute GraphQl { get; } = new("graphql", "graphql");
 

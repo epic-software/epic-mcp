@@ -521,6 +521,116 @@ public sealed class GitHubPullRequestTests
     }
 
     /// <summary>
+    /// Counts a removal and an insertion as a replacement only when no unchanged line lies between them, in
+    /// every hunk. The marker for a missing final newline does not split a replacement.
+    /// </summary>
+    [Theory]
+    [InlineData("@@ -1,3 +1,3 @@\n keep\n-old\n+new\n keep\n@@ -10,1 +10,2 @@\n keep\n+added", 2, 1, 1, 1, 0)]
+    [InlineData("@@ -1,1 +1,1 @@\n-old\n\\ No newline at end of file\n+new", 1, 1, 0, 1, 0)]
+    [InlineData("@@ -1,3 +1,3 @@\n-old\n keep\n+new", 1, 1, 1, 0, 1)]
+    public async Task Files_CountsReplacementsWithinEachRunOfChangedLines(string patch, int additions, int deletions, int added, int modified, int removed)
+    {
+        using var api = new GitHubTestApi
+        {
+            Respond = (path, body) => path.Contains("/files?", StringComparison.Ordinal)
+                ? new[] { new { filename = "file.cs", status = "modified", additions, deletions, patch } }
+                : GitHubTestApi.Detail(path, body)
+        };
+        using GitHubTestConnection connection = api.Connect();
+
+        PullRequestEvidenceDto evidence = (await connection.PullRequests.GetDetailsAsync(Origin, GitHubTestApi.Identity(), CancellationToken.None)).Evidence;
+
+        PullRequestChangeDto change = Assert.Single(evidence.Changes);
+        Assert.Equal(added, change.AddedLines);
+        Assert.Equal(modified, change.ModifiedLines);
+        Assert.Equal(removed, change.RemovedLines);
+    }
+
+    /// <summary>
+    /// Leaves the line counts out when a hunk header of the patch cannot be read, even when the changed lines
+    /// add up to the announced totals.
+    /// </summary>
+    [Fact]
+    public async Task Files_LeavesLineCountsOutWhenAHunkHeaderCannotBeRead()
+    {
+        using var api = new GitHubTestApi
+        {
+            Respond = (path, body) => path.Contains("/files?", StringComparison.Ordinal)
+                ? new[] { new { filename = "file.cs", status = "modified", additions = 1, deletions = 0, patch = "@@ malformed @@\n+line" } }
+                : GitHubTestApi.Detail(path, body)
+        };
+        using GitHubTestConnection connection = api.Connect();
+
+        PullRequestEvidenceDto evidence = (await connection.PullRequests.GetDetailsAsync(Origin, GitHubTestApi.Identity(), CancellationToken.None)).Evidence;
+
+        PullRequestChangeDto change = Assert.Single(evidence.Changes);
+        Assert.Equal("Edit", change.ChangeType);
+        Assert.Null(change.AddedLines);
+        Assert.Null(change.ModifiedLines);
+        Assert.Null(change.RemovedLines);
+    }
+
+    /// <summary>
+    /// Maps each file status to its change type. A whole-file change takes its line counts from the announced
+    /// totals; any other change without a patch has no line counts.
+    /// </summary>
+    [Theory]
+    [InlineData("added", 3, 0, "Add", 3, 0, 0)]
+    [InlineData("removed", 0, 2, "Delete", 0, 0, 2)]
+    [InlineData("copied", 0, 0, "Copy", null, null, null)]
+    [InlineData("modified", 1, 1, "Edit", null, null, null)]
+    public async Task Files_MapsStatusToChangeTypeAndCountsWholeFileChanges(string status, int additions, int deletions, string changeType, int? added, int? modified, int? removed)
+    {
+        using var api = new GitHubTestApi
+        {
+            Respond = (path, body) => path.Contains("/files?", StringComparison.Ordinal)
+                ? new[] { new { filename = "file.cs", status, additions, deletions } }
+                : GitHubTestApi.Detail(path, body)
+        };
+        using GitHubTestConnection connection = api.Connect();
+
+        PullRequestEvidenceDto evidence = (await connection.PullRequests.GetDetailsAsync(Origin, GitHubTestApi.Identity(), CancellationToken.None)).Evidence;
+
+        PullRequestChangeDto change = Assert.Single(evidence.Changes);
+        Assert.Equal(changeType, change.ChangeType);
+        Assert.Equal(added, change.AddedLines);
+        Assert.Equal(modified, change.ModifiedLines);
+        Assert.Equal(removed, change.RemovedLines);
+    }
+
+    /// <summary>
+    /// Shows the review decision as the status of the approval policy, pending while no decision exists.
+    /// </summary>
+    [Theory]
+    [InlineData("APPROVED", "Approved")]
+    [InlineData("CHANGES_REQUESTED", "Rejected")]
+    [InlineData("REVIEW_REQUIRED", "Pending")]
+    [InlineData(null, "Pending")]
+    public async Task Details_MapsTheReviewDecisionToTheApprovalPolicy(string? decision, string expected)
+    {
+        using var api = new GitHubTestApi
+        {
+            Respond = (path, body) =>
+            {
+                JsonNode result = JsonSerializer.SerializeToNode(GitHubTestApi.Detail(path, body))!;
+                if (path == "/graphql")
+                {
+                    result["data"]!["repository"]!["pullRequest"]!["reviewDecision"] = decision;
+                }
+
+                return result;
+            }
+        };
+        using GitHubTestConnection connection = api.Connect();
+
+        PullRequestEvidenceDto evidence = (await connection.PullRequests.GetDetailsAsync(Origin, GitHubTestApi.Identity(), CancellationToken.None)).Evidence;
+
+        PullRequestPolicyDto approvals = Assert.Single(evidence.Policies, policy => policy.Name == "Required approvals");
+        Assert.True(approvals.IsBlocking);
+        Assert.Equal(expected, approvals.Status);
+    }
+
+    /// <summary>
     /// Pages review threads and checks separately. The second request skips the list that is already complete.
     /// </summary>
     [Theory]

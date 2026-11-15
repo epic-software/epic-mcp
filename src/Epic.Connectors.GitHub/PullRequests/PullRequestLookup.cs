@@ -38,7 +38,7 @@ internal sealed class PullRequestLookup
             GitHubRoutes.PullRequest(address, number),
             GitHubRestJsonContext.Default.PullDto,
             cancellationToken).ConfigureAwait(false);
-        var pullRequest = VerifiedPullRequest.From(observed);
+        var pullRequest = VerifiedPullRequest.Verify(observed);
 
         if (ReadIdentity(pullRequest) != identity)
         {
@@ -78,6 +78,6 @@ internal sealed class PullRequestLookup
     }
 
     private static PullRequestLocatorDto ReadIdentity(VerifiedPullRequest pullRequest) => new(
-        PullRequestMapping.Repository(pullRequest.BaseRepository),
+        PullRequestSnapshotMapping.MapRepository(pullRequest.BaseRepository),
         NumberReferencePrefix + pullRequest.Number.ToString(CultureInfo.InvariantCulture));
 }

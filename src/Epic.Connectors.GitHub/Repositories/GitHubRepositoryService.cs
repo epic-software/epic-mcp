@@ -10,23 +10,14 @@ namespace Epic.Connectors.GitHub.Repositories;
 /// <summary>
 /// Preserves authenticated discovery, including private and empty repositories.
 /// </summary>
-internal sealed class RepositoryService : IRepositoryService
+internal sealed class GitHubRepositoryService : IRepositoryService
 {
-    private const string Query = """
-        query Repositories($owner: String!, $cursor: String) {
-          repositoryOwner(login: $owner) { repositories(first: 100, after: $cursor, ownerAffiliations: OWNER) {
-            nodes { fullDatabaseId name defaultBranchRef { name } url }
-            pageInfo { hasNextPage endCursor }
-          } }
-        }
-        """;
-
     private readonly GitHubGraphQlClient _graphQl;
 
     /// <summary>
     /// Shares the GraphQL client of the connector.
     /// </summary>
-    internal RepositoryService(GitHubGraphQlClient graphQl)
+    internal GitHubRepositoryService(GitHubGraphQlClient graphQl)
     {
         ArgumentNullException.ThrowIfNull(graphQl);
 
@@ -37,7 +28,7 @@ internal sealed class RepositoryService : IRepositoryService
     public async Task<IReadOnlyList<RepositoryInfoDto>> ListAsync(string scope, CancellationToken cancellationToken)
     {
         cancellationToken.ThrowIfCancellationRequested();
-        if (!GitHubRepositoryAddress.ValidSegment(scope))
+        if (!GitHubRepositoryAddress.IsValidSegment(scope))
         {
             throw new ArgumentException("Choose a valid GitHub account.", nameof(scope));
         }
@@ -48,10 +39,11 @@ internal sealed class RepositoryService : IRepositoryService
         do
         {
             RepositoryDataDto data = await _graphQl.QueryAsync(
-                Query, new RepositoryVariables(scope, cursor),
+                RepositoryQueries.OwnedRepositories, new RepositoryVariables(scope, cursor),
                 GitHubGraphQlJsonContext.Default.RepositoriesRequest, GitHubGraphQlJsonContext.Default.RepositoriesResponse,
                 cancellationToken).ConfigureAwait(false);
-            PageDto<DiscoveredRepositoryDto> page = data.RepositoryOwner?.Repositories ?? throw new PullRequestAccessException("The GitHub account is not available to this token.");
+            PageDto<DiscoveredRepositoryDto> page = data.RepositoryOwner?.Repositories
+                ?? throw new PullRequestAccessException("The GitHub account is not available to this token.");
             foreach (DiscoveredRepositoryDto repository in page.Nodes)
             {
                 if (repository.FullDatabaseId <= 0 || string.IsNullOrWhiteSpace(repository.Name) || !repository.Url.IsAbsoluteUri ||
@@ -60,10 +52,13 @@ internal sealed class RepositoryService : IRepositoryService
                     throw GitHubFailure.InvalidResponse();
                 }
 
-                result.Add(new(repository.FullDatabaseId.ToString(CultureInfo.InvariantCulture), repository.Name,
-                    repository.DefaultBranchRef?.Name, repository.Url));
+                result.Add(new RepositoryInfoDto(
+                    Id: repository.FullDatabaseId.ToString(CultureInfo.InvariantCulture),
+                    Name: repository.Name,
+                    DefaultBranch: repository.DefaultBranchRef?.Name,
+                    WebUrl: repository.Url));
             }
-            cursor = cursors.Next(page.PageInfo);
+            cursor = cursors.Advance(page.PageInfo);
         } while (cursor is not null);
         return result;
     }

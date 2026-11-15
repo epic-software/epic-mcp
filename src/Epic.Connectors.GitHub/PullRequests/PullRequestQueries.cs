@@ -1,7 +1,7 @@
 namespace Epic.Connectors.GitHub.PullRequests;
 
 /// <summary>
-/// Keeps the fixed provider query beside the operation and response types it supports.
+/// Holds the GraphQL query of review evidence.
 /// </summary>
 internal static class PullRequestQueries
 {

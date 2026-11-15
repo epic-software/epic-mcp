@@ -2,6 +2,8 @@ using Epic.Connectors.GitHub.PullRequests.Dtos;
 using Epic.Connectors.GitHub.Transport;
 using Epic.Connectors.GitHub.Transport.Rest;
 using Epic.Reviews.Contracts.PullRequests;
+using static Epic.Connectors.GitHub.PullRequests.GitHubVocabulary;
+using static Epic.Connectors.GitHub.PullRequests.ReviewsVocabulary;
 
 namespace Epic.Connectors.GitHub.PullRequests;
 
@@ -79,30 +81,37 @@ internal sealed class PullRequestEvidenceReader
 
         ValidateFiles(files, expectedFiles);
 
-        (PullRequestPolicyDto[] policies, int? requiredApprovals) = PullRequestPolicyMapping.Map(observation, rules ?? []);
+        var requirements = BranchRequirements.Combine(observation.Protection, rules ?? []);
+        PullRequestPolicyDto[] policies = PullRequestPolicyMapping.Map(observation, requirements);
         if (rules is null)
         {
-            policies = [.. policies, new("Repository rules", "Unavailable on this GitHub plan", false)];
+            policies = [.. policies, new PullRequestPolicyDto(PolicyName.RepositoryRules, PolicyStatus.UnavailableOnPlan, IsBlocking: false)];
         }
+
+        // A submitted review with a body is a comment that neither the general nor the thread counts include.
         int submittedReviewBodies = reviews.Count(review =>
-            !string.IsNullOrWhiteSpace(review.Body) && review.State != "PENDING");
+            !string.IsNullOrWhiteSpace(review.Body) && review.State != ReviewState.Pending);
 
         return new PullRequestEvidenceDto(
-            source.User.Login,
-            source.Head.Ref,
-            source.Base.Ref,
-            source.Body,
-            PullRequestMapping.MergeStatus(source),
-            commits.Select(commit => new PullRequestCommitDto(
-                commit.Sha, commit.Commit.Author?.Name ?? "Unknown", commit.Commit.Message)).ToArray(),
-            files.Select(PullRequestMapping.File).ToArray(),
-            PullRequestMapping.Reviewers(source, reviews),
-            policies,
-            observation.ActiveThreads,
-            observation.ResolvedThreads,
-            observation.CommentCount + submittedReviewBodies,
-            requiredApprovals);
+            CreatedBy: source.User.Login,
+            SourceBranch: source.Head.Ref,
+            TargetBranch: source.Base.Ref,
+            Description: source.Body,
+            MergeStatus: PullRequestSnapshotMapping.MapMergeStatus(source),
+            Commits: commits.Select(MapCommit).ToArray(),
+            Changes: files.Select(FileChangeMapping.Map).ToArray(),
+            Reviewers: ReviewerVotes.Fold(source, reviews),
+            Policies: policies,
+            ActiveThreads: observation.ActiveThreads,
+            ResolvedThreads: observation.ResolvedThreads,
+            CommentCount: observation.CommentCount + submittedReviewBodies,
+            RequiredApprovals: requirements.RequiredApprovals);
     }
+
+    private static PullRequestCommitDto MapCommit(CommitDto commit) => new(
+        Id: commit.Sha,
+        Author: commit.Commit.Author?.Name ?? UnknownAuthor,
+        Comment: commit.Commit.Message);
 
     private static void ValidateFiles(IReadOnlyList<FileDto> files, int expectedCount)
     {

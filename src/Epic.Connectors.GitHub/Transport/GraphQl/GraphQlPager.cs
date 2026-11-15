@@ -9,7 +9,10 @@ internal sealed class GraphQlPager
 {
     private readonly HashSet<string> _seen = new(StringComparer.Ordinal);
 
-    internal string? Next(PageInfoDto page)
+    /// <summary>
+    /// Returns the cursor of the next page, or nothing after the last page.
+    /// </summary>
+    internal string? Advance(PageInfoDto page)
     {
         if (!page.HasNextPage)
         {

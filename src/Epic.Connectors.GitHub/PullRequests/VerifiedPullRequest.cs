@@ -37,7 +37,7 @@ internal sealed class VerifiedPullRequest
     /// <summary>
     /// Rejects a pull request that later code could not identify, compare or link to.
     /// </summary>
-    internal static VerifiedPullRequest From(PullDto pullRequest)
+    internal static VerifiedPullRequest Verify(PullDto pullRequest)
     {
         if (pullRequest.Number <= 0
             || pullRequest.Base.Repo is not { Id: > 0 } baseRepository

@@ -30,104 +30,30 @@ internal sealed class PullRequestReviewReader
         VerifiedPullRequest expected,
         CancellationToken cancellationToken)
     {
-        var threadPager = new GraphQlPager();
-        var checkPager = new GraphQlPager();
-        string? threadCursor = null;
-        string? checkCursor = null;
-        var readThreads = true;
-        var readChecks = true;
-        var activeThreads = 0;
-        var resolvedThreads = 0;
-        int? commentCount = null;
-        ProtectionDto? protection = null;
-        string? decision = null;
-        var checks = new List<CheckDto>();
+        var evidence = new ReviewEvidenceAccumulator();
 
         do
         {
             var variables = new ReviewVariables(
                 address.Owner, address.Repository, expected.Number,
-                threadCursor, checkCursor, readThreads, readChecks);
+                evidence.ThreadCursor, evidence.CheckCursor, evidence.ReadsThreads, evidence.ReadsChecks);
             ReviewDataDto data = await _graphQl.QueryAsync(
                 PullRequestQueries.ReviewEvidence, variables,
                 GitHubGraphQlJsonContext.Default.ReviewEvidenceRequest, GitHubGraphQlJsonContext.Default.ReviewEvidenceResponse,
                 cancellationToken).ConfigureAwait(false);
-            ReviewPullDto pullRequest = data.Repository?.PullRequest
+            ReviewPullDto page = data.Repository?.PullRequest
                 ?? throw new PullRequestAccessException("The GitHub pull request is no longer available.");
 
-            ValidateRevision(pullRequest, expected);
-
-            if (commentCount is null)
+            // Every page is read at a later moment, so each one must still describe the revision that was asked for.
+            if (page.HeadRefOid != expected.HeadRevision || page.BaseRefOid != expected.BaseRevision)
             {
-                // Every page is a later observation. The review facts all come from the first one.
-                commentCount = pullRequest.Comments.TotalCount;
-                protection = pullRequest.BaseRef?.BranchProtectionRule;
-                decision = pullRequest.ReviewDecision;
+                throw GitHubFailure.StaleRevision();
             }
 
-            if (readThreads)
-            {
-                PageDto<ReviewThreadDto> page = pullRequest.ReviewThreads
-                    ?? throw GitHubFailure.InvalidResponse();
-
-                foreach (ReviewThreadDto thread in page.Nodes)
-                {
-                    if (thread.Comments.TotalCount < 0)
-                    {
-                        throw GitHubFailure.InvalidResponse();
-                    }
-
-                    if (thread.Comments.TotalCount == 0)
-                    {
-                        continue;
-                    }
-
-                    if (thread.IsResolved)
-                    {
-                        resolvedThreads++;
-                    }
-                    else
-                    {
-                        activeThreads++;
-                    }
-
-                    commentCount += thread.Comments.TotalCount;
-                }
-
-                threadCursor = threadPager.Next(page.PageInfo);
-                readThreads = threadCursor is not null;
-            }
-
-            if (readChecks)
-            {
-                CommitNodeDto[] nodes = pullRequest.Commits?.Nodes
-                    ?? throw GitHubFailure.InvalidResponse();
-                RollupDto? rollup = nodes.SingleOrDefault()?.Commit.StatusCheckRollup;
-
-                if (rollup is not null)
-                {
-                    checks.AddRange(rollup.Contexts.Nodes);
-                    checkCursor = checkPager.Next(rollup.Contexts.PageInfo);
-                }
-                else
-                {
-                    checkCursor = null;
-                }
-
-                readChecks = checkCursor is not null;
-            }
+            evidence.Add(page);
         }
-        while (readThreads || readChecks);
+        while (!evidence.IsComplete);
 
-        return new PullRequestReviewObservation(
-            activeThreads, resolvedThreads, commentCount ?? 0, protection, decision, checks);
-    }
-
-    private static void ValidateRevision(ReviewPullDto observed, VerifiedPullRequest expected)
-    {
-        if (observed.HeadRefOid != expected.HeadRevision || observed.BaseRefOid != expected.BaseRevision)
-        {
-            throw GitHubFailure.StaleRevision();
-        }
+        return evidence.ToObservation();
     }
 }

@@ -21,9 +21,9 @@ internal sealed class GitHubApiConnection
     private const int FirstRetryDelayMilliseconds = 250;
     private const string ApiVersion = "2026-03-10";
 
-    private static readonly TimeSpan MaximumRetryAfter = TimeSpan.FromSeconds(5);
-    private static readonly ProductInfoHeaderValue UserAgent = new("Epic.Connectors.GitHub", "1.0");
-    private static readonly MediaTypeWithQualityHeaderValue Accept = new("application/vnd.github+json");
+    private static readonly TimeSpan s_maximumRetryAfter = TimeSpan.FromSeconds(5);
+    private static readonly ProductInfoHeaderValue s_userAgent = new("Epic.Connectors.GitHub", "1.0");
+    private static readonly MediaTypeWithQualityHeaderValue s_accept = new("application/vnd.github+json");
 
     private readonly HttpClient _http;
     private readonly Func<string?> _readToken;
@@ -176,8 +176,8 @@ internal sealed class GitHubApiConnection
     {
         var message = new HttpRequestMessage(request.Method, address);
         message.Headers.Authorization = new AuthenticationHeaderValue("Bearer", token);
-        message.Headers.UserAgent.Add(UserAgent);
-        message.Headers.Accept.Add(Accept);
+        message.Headers.UserAgent.Add(s_userAgent);
+        message.Headers.Accept.Add(s_accept);
         message.Headers.Add("X-GitHub-Api-Version", ApiVersion);
         message.Content = request.CreateContent?.Invoke();
         return message;
@@ -198,7 +198,7 @@ internal sealed class GitHubApiConnection
             return GetBackoff(attempt);
         }
 
-        return requested <= MaximumRetryAfter ? requested : null;
+        return requested <= s_maximumRetryAfter ? requested : null;
     }
 
     private static TimeSpan GetBackoff(int attempt) => TimeSpan.FromMilliseconds(FirstRetryDelayMilliseconds << attempt);

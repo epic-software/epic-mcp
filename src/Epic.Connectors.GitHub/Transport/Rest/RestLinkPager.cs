@@ -136,6 +136,10 @@ internal sealed partial class RestLinkPager
         return next.AbsolutePath == canonical;
     }
 
-    [GeneratedRegex("<([^>]+)>\\s*;\\s*rel=\"([^\"]+)\"", RegexOptions.CultureInvariant)]
+    [GeneratedRegex(
+        """
+        <([^>]+)>\s*;\s*rel="([^"]+)"
+        """,
+        RegexOptions.CultureInvariant)]
     private static partial Regex LinkRegex();
 }
