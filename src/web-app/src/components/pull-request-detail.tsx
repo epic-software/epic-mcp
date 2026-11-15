@@ -134,7 +134,7 @@ function PullRequestDetailContent({ detail, openLink }: {
           </Card>
           {data.policies.length > 0 && <Card className="gap-0 py-0 shadow-none">{data.policies.map((policy, index) =>
             <div key={index} className="flex flex-wrap items-center justify-between gap-3 border-b p-4 last:border-b-0">
-              <span className="text-sm">{policy.name}{!policy.isBlocking && <span className="ml-2 text-xs text-muted-foreground">Optional</span>}</span>
+              <span className="text-sm">{policy.name}{!policy.isBlocking && <span className="ml-2 text-xs text-muted-foreground">Optional</span>}{policy.note && <span className="ml-2 text-xs text-muted-foreground">{policy.note}</span>}</span>
               <Badge variant="outline">{policy.status}</Badge>
             </div>)}</Card>}
         </section>

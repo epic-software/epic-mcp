@@ -110,7 +110,7 @@ internal sealed class GitHubApiConnection
 
                     if (request.IsWrite || attempt >= MaximumReadRetries || GetRetryDelay(response, attempt) is not { } wait)
                     {
-                        throw GitHubFailure.FromResponse(response, kind, _clock.GetUtcNow());
+                        throw GitHubFailure.FromResponse(response, kind, request.IsWrite, _clock.GetUtcNow());
                     }
 
                     delay = wait;
@@ -125,7 +125,9 @@ internal sealed class GitHubApiConnection
         }
         catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested)
         {
-            throw;
+            // The request observed the deadline token, which is linked to the caller's. The caller cancelled,
+            // so the caller gets its own token back.
+            throw new OperationCanceledException(cancellationToken);
         }
         catch (PullRequestAccessException failure)
         {

@@ -117,7 +117,7 @@ public sealed class PullRequestQueryServiceTests
         Assert.Same(provider.Pull, preview.Observation);
         Assert.Equal("Provider description", preview.Description);
         Assert.Equal(preview, await source.GetAsync(origin, provider.Pull.Identity, CancellationToken.None));
-        (PullRequestSnapshotDto Observation, PullRequestEvidenceDto Evidence) detail = await source.GetDetailsAsync(origin, provider.Pull.Identity, CancellationToken.None);
+        PullRequestDetailsDto detail = await source.GetDetailsAsync(origin, provider.Pull.Identity, CancellationToken.None);
         Assert.Same(provider.Pull, detail.Observation);
         Assert.Equal(2, detail.Evidence.CommentCount);
         Assert.Equal("https://code.example.test/diff", Assert.Single(detail.Evidence.Changes).WebUrl);
@@ -206,11 +206,11 @@ public sealed class PullRequestQueryServiceTests
             return Task.FromResult(new PullRequestPreviewDto(Pull, "Provider description"));
         }
 
-        public Task<(PullRequestSnapshotDto Observation, PullRequestEvidenceDto Evidence)> GetDetailsAsync(string origin, PullRequestLocatorDto identity, CancellationToken cancellationToken)
+        public Task<PullRequestDetailsDto> GetDetailsAsync(string origin, PullRequestLocatorDto identity, CancellationToken cancellationToken)
         {
             Reads++;
             Assert.Equal(Pull.Identity, identity);
-            return Task.FromResult((Pull, new PullRequestEvidenceDto("Author", "topic", "main", null, "Succeeded", [],
+            return Task.FromResult(new PullRequestDetailsDto(Pull, new PullRequestEvidenceDto("Author", "topic", "main", null, "Succeeded", [],
                 [new("file.cs", "Edit", 1, 0, 0, "https://code.example.test/diff")], [], [], 0, 0, 2, null)));
         }
 

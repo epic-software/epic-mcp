@@ -2,8 +2,8 @@ using System.Globalization;
 using Epic.Connectors.GitHub.PullRequests.Dtos;
 using Epic.Reviews.Contracts.PullRequests;
 using Epic.Workspace.Contracts;
+using static Epic.Connectors.GitHub.PullRequests.ConnectorLabels;
 using static Epic.Connectors.GitHub.PullRequests.GitHubVocabulary;
-using static Epic.Connectors.GitHub.PullRequests.ReviewsVocabulary;
 
 namespace Epic.Connectors.GitHub.PullRequests;
 
@@ -55,11 +55,11 @@ internal static class PullRequestSnapshotMapping
 
     internal static string MapMergeStatus(PullDto pullRequest) => pullRequest.MergeableState switch
     {
-        MergeableState.Clean or MergeableState.Unstable => MergeStatus.Succeeded,
-        MergeableState.Dirty => MergeStatus.Conflicts,
-        MergeableState.Blocked => MergeStatus.RejectedByPolicy,
-        MergeableState.Behind or MergeableState.HasHooks => MergeStatus.Queued,
-        _ => MergeStatus.NotSet
+        MergeableState.Clean or MergeableState.Unstable => MergeStatuses.Succeeded,
+        MergeableState.Dirty => MergeStatuses.Conflicts,
+        MergeableState.Blocked => MergeStatuses.RejectedByPolicy,
+        MergeableState.Behind or MergeableState.HasHooks => MergeStatuses.Queued,
+        _ => MergeStatuses.NotSet
     };
 
     /// <summary>
@@ -69,9 +69,9 @@ internal static class PullRequestSnapshotMapping
     {
         if (pullRequest.MergedAt is not null)
         {
-            return PullRequestStatus.Completed;
+            return PullRequestStatuses.Completed;
         }
 
-        return pullRequest.State == PullRequestState.Open ? PullRequestStatus.Active : PullRequestStatus.Abandoned;
+        return pullRequest.State == PullRequestState.Open ? PullRequestStatuses.Active : PullRequestStatuses.Abandoned;
     }
 }

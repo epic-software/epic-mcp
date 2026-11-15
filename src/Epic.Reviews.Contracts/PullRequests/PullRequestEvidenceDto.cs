@@ -27,4 +27,8 @@ public sealed record PullRequestReviewerDto(string DisplayName, bool? IsRequired
 /// <summary>
 /// Distinguishes blocking policies from advisory checks.
 /// </summary>
-public sealed record PullRequestPolicyDto(string Name, string Status, bool IsBlocking);
+/// <param name="Name">The name the provider or the connector gives the policy.</param>
+/// <param name="Status">The state of the policy, in the words of <see cref="PolicyStatuses"/> where they fit.</param>
+/// <param name="IsBlocking">Whether the pull request cannot be merged until the policy is satisfied.</param>
+/// <param name="Note">A short reason that goes with the status, or <see langword="null"/>.</param>
+public sealed record PullRequestPolicyDto(string Name, string Status, bool IsBlocking, string? Note = null);

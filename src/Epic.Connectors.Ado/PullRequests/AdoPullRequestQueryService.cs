@@ -78,7 +78,7 @@ public sealed class AdoPullRequestQueryService : IPullRequestQueryService
     }
 
     /// <inheritdoc />
-    public Task<(PullRequestSnapshotDto Observation, PullRequestEvidenceDto Evidence)> GetDetailsAsync(
+    public Task<PullRequestDetailsDto> GetDetailsAsync(
         string origin, PullRequestLocatorDto identity, CancellationToken cancellationToken)
     {
         (PullRequestLocatorDto canonicalIdentity, int pullRequestNumber) =
@@ -91,7 +91,7 @@ public sealed class AdoPullRequestQueryService : IPullRequestQueryService
             PullRequestSnapshotDto observation = AdoPullRequestMapping.CreateSnapshot(address, detail.Summary, DateTimeOffset.UtcNow);
             ValidatePullRequestIdentity(canonicalIdentity, observation);
             Uri webUrl = observation.WebUrl ?? throw AdoPullRequestFailure.InvalidResponse();
-            return (observation, AdoPullRequestMapping.CreateEvidence(detail, webUrl));
+            return new PullRequestDetailsDto(observation, AdoPullRequestMapping.CreateEvidence(detail, webUrl));
         }, isWrite: false, cancellationToken);
     }
 

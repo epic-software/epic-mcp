@@ -5,26 +5,67 @@ namespace Epic.Reviews.Contracts.Comments;
 /// <summary>
 /// Lets Reviews dispatch explicit comment intent without depending on a provider's API.
 /// </summary>
+/// <remarks>
+/// A write is dispatched at most once. When its outcome is unknown, because the answer was lost or the provider
+/// failed while handling it, the failure is <see cref="PullRequestFailureKind.Unavailable"/> or
+/// <see cref="PullRequestFailureKind.InvalidResponse"/> and its message says that the write may have completed.
+/// Input is checked before credentials are read, and a failure never carries the provider's own text in its
+/// message.
+/// </remarks>
 public interface IPullRequestCommentService
 {
     /// <summary>
     /// Keeps general discussion and source annotations behind the same Reviews boundary.
     /// </summary>
+    /// <exception cref="ArgumentException"><paramref name="content"/> is empty or white space.</exception>
+    /// <exception cref="PullRequestAccessException">
+    /// The origin or the identity cannot be used, the provider answers with another pull request or repository
+    /// (<see cref="PullRequestFailureKind.IdentityMismatch"/>), the anchor names a revision that is no longer the
+    /// head (<see cref="PullRequestFailureKind.StaleRevision"/>) or lines the provider cannot anchor
+    /// (<see cref="PullRequestFailureKind.UnsupportedOperation"/>), credentials are missing or refused, or the
+    /// provider refuses or cannot be reached.
+    /// </exception>
+    /// <exception cref="OperationCanceledException">The caller cancelled. The exception carries the caller's token.</exception>
     Task<CommentReferenceDto> PostAsync(string origin, PullRequestLocatorDto identity, string content,
         CommentAnchorDto? anchor, CancellationToken cancellationToken);
 
     /// <summary>
     /// Requires a native thread; an unsupported reply must not create a substitute top-level comment.
     /// </summary>
+    /// <exception cref="ArgumentException">
+    /// <paramref name="content"/> is empty or white space, or <paramref name="target"/> is not a reference the
+    /// provider can read.
+    /// </exception>
+    /// <exception cref="PullRequestAccessException">
+    /// The provider has no native reply for this kind of comment
+    /// (<see cref="PullRequestFailureKind.UnsupportedOperation"/>), the comment belongs to another pull request or
+    /// thread (<see cref="PullRequestFailureKind.IdentityMismatch"/>), or any failure of <see cref="PostAsync"/>.
+    /// </exception>
+    /// <exception cref="OperationCanceledException">The caller cancelled. The exception carries the caller's token.</exception>
     Task<CommentReferenceDto> ReplyAsync(string origin, CommentReferenceDto target, string content, CancellationToken cancellationToken);
 
     /// <summary>
     /// Preserves repository and PR scope when replacing externally owned content.
     /// </summary>
+    /// <exception cref="ArgumentException">
+    /// <paramref name="content"/> is empty or white space, or <paramref name="target"/> is not a reference the
+    /// provider can read.
+    /// </exception>
+    /// <exception cref="PullRequestAccessException">
+    /// The comment belongs to another pull request or thread
+    /// (<see cref="PullRequestFailureKind.IdentityMismatch"/>), or any failure of <see cref="PostAsync"/>.
+    /// </exception>
+    /// <exception cref="OperationCanceledException">The caller cancelled. The exception carries the caller's token.</exception>
     Task EditAsync(string origin, CommentReferenceDto target, string content, CancellationToken cancellationToken);
 
     /// <summary>
     /// Preserves repository and PR scope when removing externally owned content.
     /// </summary>
+    /// <exception cref="ArgumentException"><paramref name="target"/> is not a reference the provider can read.</exception>
+    /// <exception cref="PullRequestAccessException">
+    /// The comment belongs to another pull request or thread
+    /// (<see cref="PullRequestFailureKind.IdentityMismatch"/>), or any failure of <see cref="PostAsync"/>.
+    /// </exception>
+    /// <exception cref="OperationCanceledException">The caller cancelled. The exception carries the caller's token.</exception>
     Task DeleteAsync(string origin, CommentReferenceDto target, CancellationToken cancellationToken);
 }

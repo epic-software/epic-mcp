@@ -1,4 +1,3 @@
-using System.Globalization;
 using Epic.Reviews.Contracts.PullRequests;
 
 namespace Epic.Connectors.Ado.PullRequests;
@@ -110,12 +109,8 @@ internal sealed class AdoPullRequestAccess
         PullRequestLocatorDto identity, CancellationToken cancellationToken)
     {
         cancellationToken.ThrowIfCancellationRequested();
-        const string Prefix = "number:";
         if (identity?.Repository?.Provider != "ado"
-            || identity.Reference is not { } reference
-            || !reference.StartsWith(Prefix, StringComparison.Ordinal)
-            || !int.TryParse(reference.AsSpan(Prefix.Length), NumberStyles.None, CultureInfo.InvariantCulture, out int number)
-            || number <= 0
+            || !identity.TryGetNumber(out int number)
             || !Guid.TryParse(identity.Repository.NativeRepositoryId, out Guid repositoryId)
             || repositoryId == Guid.Empty
             || !Uri.TryCreate(identity.Repository.Organization, UriKind.Absolute, out Uri? organization)
@@ -131,7 +126,7 @@ internal sealed class AdoPullRequestAccess
 
         var canonicalIdentity = new PullRequestLocatorDto(
             new("ado", AdoRepositoryAddress.OrganizationKey(organization), repositoryId.ToString("D")),
-            Prefix + number.ToString(CultureInfo.InvariantCulture));
+            PullRequestLocatorDto.FormatNumber(number));
         return (canonicalIdentity, number);
     }
 

@@ -247,10 +247,10 @@ public sealed class McpWireTests
             Task.FromResult<IReadOnlyList<PullRequestPreviewDto>>([new(Observation, "Description")]);
         public Task<PullRequestPreviewDto> GetAsync(string origin, PullRequestLocatorDto identity, CancellationToken token) =>
             Task.FromResult(new PullRequestPreviewDto(Observation, "Description"));
-        public Task<(PullRequestSnapshotDto Observation, PullRequestEvidenceDto Evidence)> GetDetailsAsync(string origin, PullRequestLocatorDto identity, CancellationToken token)
+        public Task<PullRequestDetailsDto> GetDetailsAsync(string origin, PullRequestLocatorDto identity, CancellationToken token)
         {
             DetailReads++;
-            return Task.FromResult((Observation, new PullRequestEvidenceDto("Author", "topic", "main", "Description", "Succeeded", [], [], [], [], 0, 0, 2, null)));
+            return Task.FromResult(new PullRequestDetailsDto(Observation, new PullRequestEvidenceDto("Author", "topic", "main", "Description", "Succeeded", [], [], [], [], 0, 0, 2, null)));
         }
     }
 

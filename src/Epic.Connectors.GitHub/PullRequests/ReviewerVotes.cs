@@ -1,8 +1,8 @@
 using Epic.Connectors.GitHub.PullRequests.Dtos;
 using Epic.Connectors.GitHub.Transport;
 using Epic.Reviews.Contracts.PullRequests;
+using static Epic.Connectors.GitHub.PullRequests.ConnectorLabels;
 using static Epic.Connectors.GitHub.PullRequests.GitHubVocabulary;
-using static Epic.Connectors.GitHub.PullRequests.ReviewsVocabulary;
 
 namespace Epic.Connectors.GitHub.PullRequests;
 
@@ -38,28 +38,28 @@ internal static class ReviewerVotes
             switch (review.State)
             {
                 case ReviewState.Approved:
-                    votes[user.Login] = Vote.Approved;
+                    votes[user.Login] = ReviewVotes.Approved;
                     break;
                 case ReviewState.ChangesRequested:
-                    votes[user.Login] = Vote.ChangesRequested;
+                    votes[user.Login] = ReviewVotes.WaitingForAuthor;
                     break;
                 case ReviewState.Dismissed:
-                    votes[user.Login] = Vote.None;
+                    votes[user.Login] = ReviewVotes.None;
                     break;
                 case ReviewState.Commented:
-                    votes.TryAdd(user.Login, Vote.None);
+                    votes.TryAdd(user.Login, ReviewVotes.None);
                     break;
             }
         }
 
         foreach (UserDto reviewer in pullRequest.RequestedReviewers ?? [])
         {
-            votes.TryAdd(reviewer.Login, Vote.None);
+            votes.TryAdd(reviewer.Login, ReviewVotes.None);
         }
 
         foreach (TeamDto team in pullRequest.RequestedTeams ?? [])
         {
-            votes.TryAdd(TeamPrefix + team.Slug, Vote.None);
+            votes.TryAdd(TeamPrefix + team.Slug, ReviewVotes.None);
         }
 
         return votes

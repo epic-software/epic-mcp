@@ -74,12 +74,24 @@ internal static class GitHubFailure
     /// <summary>
     /// Describes a refused request in the connector's own words.
     /// </summary>
-    internal static PullRequestAccessException FromResponse(HttpResponseMessage response, PullRequestFailureKind kind, DateTimeOffset now)
+    internal static PullRequestAccessException FromResponse(
+        HttpResponseMessage response,
+        PullRequestFailureKind kind,
+        bool isWrite,
+        DateTimeOffset now)
     {
         if ((int)response.StatusCode is >= 300 and < 400)
         {
             return new PullRequestAccessException(
                 "GitHub redirected this request. The repository may be renamed or transferred. Update the origin remote.",
+                PullRequestFailureKind.Unavailable);
+        }
+
+        // A server or gateway error does not say whether GitHub applied the write before it failed.
+        if (isWrite && (int)response.StatusCode >= 500)
+        {
+            return new PullRequestAccessException(
+                "GitHub answered with a server error. A dispatched write may have completed.",
                 PullRequestFailureKind.Unavailable);
         }
 

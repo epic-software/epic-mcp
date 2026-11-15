@@ -65,7 +65,7 @@ public sealed class GitHubConnectorTests
 
         IReadOnlyList<PullRequestPreviewDto> listed = await connection.PullRequests.ListActiveAsync(Origin, CancellationToken.None);
         PullRequestPreviewDto preview = await connection.PullRequests.GetAsync(Origin, GitHubTestApi.Identity(), CancellationToken.None);
-        (PullRequestSnapshotDto Observation, PullRequestEvidenceDto Evidence) detail =
+        PullRequestDetailsDto detail =
             await connection.PullRequests.GetDetailsAsync(Origin, GitHubTestApi.Identity(), CancellationToken.None);
 
         Assert.Equal(now, Assert.Single(listed).Observation.ObservedAtUtc);

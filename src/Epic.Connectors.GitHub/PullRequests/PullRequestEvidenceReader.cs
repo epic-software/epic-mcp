@@ -2,8 +2,8 @@ using Epic.Connectors.GitHub.PullRequests.Dtos;
 using Epic.Connectors.GitHub.Transport;
 using Epic.Connectors.GitHub.Transport.Rest;
 using Epic.Reviews.Contracts.PullRequests;
+using static Epic.Connectors.GitHub.PullRequests.ConnectorLabels;
 using static Epic.Connectors.GitHub.PullRequests.GitHubVocabulary;
-using static Epic.Connectors.GitHub.PullRequests.ReviewsVocabulary;
 
 namespace Epic.Connectors.GitHub.PullRequests;
 
@@ -85,7 +85,15 @@ internal sealed class PullRequestEvidenceReader
         PullRequestPolicyDto[] policies = PullRequestPolicyMapping.Map(observation, requirements);
         if (rules is null)
         {
-            policies = [.. policies, new PullRequestPolicyDto(PolicyName.RepositoryRules, PolicyStatus.UnavailableOnPlan, IsBlocking: false)];
+            policies =
+            [
+                .. policies,
+                new PullRequestPolicyDto(
+                    PolicyName.RepositoryRules,
+                    PolicyStatuses.NotApplicable,
+                    IsBlocking: false,
+                    Note: PolicyNote.UnavailableOnPlan)
+            ];
         }
 
         // A submitted review with a body is a comment that neither the general nor the thread counts include.

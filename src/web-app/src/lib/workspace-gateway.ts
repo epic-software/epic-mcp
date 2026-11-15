@@ -92,7 +92,7 @@ export interface PullRequestReviewDetails {
   commits: { id: string; author: string; comment: string }[]
   changes: { path: string; changeType: string; addedLines: number | null; modifiedLines: number | null; removedLines: number | null; webUrl?: string | null; originalPath?: string | null }[]
   reviewers: { displayName: string; isRequired: boolean | null; vote: number }[]
-  policies: { name: string; status: string; isBlocking: boolean }[]
+  policies: { name: string; status: string; isBlocking: boolean; note?: string | null }[]
 }
 
 

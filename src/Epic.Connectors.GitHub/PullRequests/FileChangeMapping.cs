@@ -1,8 +1,8 @@
 using Epic.Connectors.GitHub.PullRequests.Dtos;
 using Epic.Connectors.GitHub.Transport;
 using Epic.Reviews.Contracts.PullRequests;
+using static Epic.Connectors.GitHub.PullRequests.ConnectorLabels;
 using static Epic.Connectors.GitHub.PullRequests.GitHubVocabulary;
-using static Epic.Connectors.GitHub.PullRequests.ReviewsVocabulary;
 
 namespace Epic.Connectors.GitHub.PullRequests;
 
@@ -41,11 +41,11 @@ internal static class FileChangeMapping
 
     private static string MapChangeType(string status) => status switch
     {
-        FileStatus.Added => ChangeType.Add,
-        FileStatus.Removed => ChangeType.Delete,
-        FileStatus.Renamed => ChangeType.Rename,
-        FileStatus.Copied => ChangeType.Copy,
-        _ => ChangeType.Edit
+        FileStatus.Added => ChangeTypes.Add,
+        FileStatus.Removed => ChangeTypes.Delete,
+        FileStatus.Renamed => ChangeTypes.Rename,
+        FileStatus.Copied => ChangeTypes.Copy,
+        _ => ChangeTypes.Edit
     };
 
     /// <summary>

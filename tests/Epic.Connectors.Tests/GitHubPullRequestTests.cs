@@ -228,7 +228,7 @@ public sealed class GitHubPullRequestTests
     {
         using var api = new GitHubTestApi { Respond = (path, body) => GitHubTestApi.Detail(path, body, paginate) };
         using GitHubTestConnection connection = api.Connect();
-        (PullRequestSnapshotDto Observation, PullRequestEvidenceDto Evidence) result = await connection.PullRequests.GetDetailsAsync(Origin, GitHubTestApi.Identity(), CancellationToken.None);
+        PullRequestDetailsDto result = await connection.PullRequests.GetDetailsAsync(Origin, GitHubTestApi.Identity(), CancellationToken.None);
         Assert.Equal(GitHubTestApi.Identity(), result.Observation.Identity);
         PullRequestEvidenceDto evidence = result.Evidence;
         Assert.Equal("commit", Assert.Single(evidence.Commits).Id);
@@ -291,7 +291,7 @@ public sealed class GitHubPullRequestTests
         };
         using GitHubTestConnection connection = api.Connect();
 
-        (PullRequestSnapshotDto Observation, PullRequestEvidenceDto Evidence) result = await connection.PullRequests.GetDetailsAsync(Origin, GitHubTestApi.Identity(), CancellationToken.None);
+        PullRequestDetailsDto result = await connection.PullRequests.GetDetailsAsync(Origin, GitHubTestApi.Identity(), CancellationToken.None);
 
         Assert.Equal(new[] { "new.cs", "second.cs" }, result.Evidence.Changes.Select(change => change.Path));
         Assert.Contains(api.Requests, request => request.Path == "/repositories/123/pulls/42/files?per_page=100&page=2");
@@ -403,7 +403,7 @@ public sealed class GitHubPullRequestTests
         };
         using GitHubTestConnection connection = api.Connect();
 
-        (PullRequestSnapshotDto Observation, PullRequestEvidenceDto Evidence) result = await connection.PullRequests.GetDetailsAsync(Origin, GitHubTestApi.Identity(), CancellationToken.None);
+        PullRequestDetailsDto result = await connection.PullRequests.GetDetailsAsync(Origin, GitHubTestApi.Identity(), CancellationToken.None);
 
         Assert.Equal(GitHubTestApi.Identity(), result.Observation.Identity);
         Assert.Single(result.Evidence.Commits);
@@ -411,7 +411,7 @@ public sealed class GitHubPullRequestTests
         Assert.Equal("Provider description", result.Evidence.Description);
         Assert.Equal(1, result.Evidence.RequiredApprovals);
         Assert.Contains(result.Evidence.Policies, policy => policy.Name == "Repository rules"
-            && policy.Status == "Unavailable on this GitHub plan" && !policy.IsBlocking);
+            && policy.Status == "NotApplicable" && policy.Note == "Not available on this GitHub plan" && !policy.IsBlocking);
         Assert.Contains(result.Evidence.Policies, policy => policy.Name == "missing" && policy.IsBlocking && policy.Status == "Pending");
         Assert.Contains(result.Evidence.Policies, policy => policy.Name == "Required approvals" && policy.IsBlocking && policy.Status == "Pending");
     }

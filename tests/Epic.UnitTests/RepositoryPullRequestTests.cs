@@ -199,11 +199,11 @@ public sealed class RepositoryPullRequestTests
 
             return Task.FromResult<IReadOnlyList<PullRequestPreviewDto>>([Preview(Pull(42)), Preview(Pull(7))]);
         }
-        public Task<(PullRequestSnapshotDto Observation, PullRequestEvidenceDto Evidence)> GetDetailsAsync(string origin, PullRequestLocatorDto identity, CancellationToken cancellationToken)
+        public Task<PullRequestDetailsDto> GetDetailsAsync(string origin, PullRequestLocatorDto identity, CancellationToken cancellationToken)
         {
             Assert.Equal(Origin.Url, origin);
             DetailCount++;
-            return Task.FromResult((PullFor(identity), new PullRequestEvidenceDto(
+            return Task.FromResult(new PullRequestDetailsDto(PullFor(identity), new PullRequestEvidenceDto(
                 "Author", "fix", "main", "Detail description", "Succeeded", [], [new("/src/file.cs", "Edit", 1, 2, 3)], [], [], 0, 0, 4, null)));
         }
         private static PullRequestPreviewDto Preview(PullRequestSnapshotDto pull) => new(pull, pull.Number == 42 ? "Provider description" : null);

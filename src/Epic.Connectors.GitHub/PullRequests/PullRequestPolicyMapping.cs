@@ -1,8 +1,8 @@
 using Epic.Connectors.GitHub.PullRequests.Dtos;
 using Epic.Connectors.GitHub.Transport;
 using Epic.Reviews.Contracts.PullRequests;
+using static Epic.Connectors.GitHub.PullRequests.ConnectorLabels;
 using static Epic.Connectors.GitHub.PullRequests.GitHubVocabulary;
-using static Epic.Connectors.GitHub.PullRequests.ReviewsVocabulary;
 
 namespace Epic.Connectors.GitHub.PullRequests;
 
@@ -26,7 +26,7 @@ internal static class PullRequestPolicyMapping
         {
             if (!IsReported(observation.Checks, required))
             {
-                policies.Add(new PullRequestPolicyDto(required.Context, PolicyStatus.Pending, IsBlocking: true));
+                policies.Add(new PullRequestPolicyDto(required.Context, PolicyStatuses.Pending, IsBlocking: true));
             }
         }
 
@@ -37,7 +37,7 @@ internal static class PullRequestPolicyMapping
 
         if (requirements.RequiresConversationResolution)
         {
-            string status = observation.ActiveThreads == 0 ? PolicyStatus.Approved : PolicyStatus.Pending;
+            string status = observation.ActiveThreads == 0 ? PolicyStatuses.Approved : PolicyStatuses.Pending;
             policies.Add(new PullRequestPolicyDto(PolicyName.RequiredConversationResolution, status, IsBlocking: true));
         }
 
@@ -58,17 +58,17 @@ internal static class PullRequestPolicyMapping
 
     private static string MapStatus(CheckDto check) => (check.Conclusion ?? check.State ?? check.Status) switch
     {
-        CheckState.Success or CheckState.Neutral or CheckState.Skipped => PolicyStatus.Approved,
+        CheckState.Success or CheckState.Neutral or CheckState.Skipped => PolicyStatuses.Approved,
         CheckState.Failure or CheckState.Error or CheckState.TimedOut or CheckState.Cancelled
-            or CheckState.ActionRequired or CheckState.Stale or CheckState.StartupFailure => PolicyStatus.Rejected,
-        CheckState.InProgress => PolicyStatus.Running,
-        _ => PolicyStatus.Queued
+            or CheckState.ActionRequired or CheckState.Stale or CheckState.StartupFailure => PolicyStatuses.Rejected,
+        CheckState.InProgress => PolicyStatuses.Running,
+        _ => PolicyStatuses.Queued
     };
 
     private static string MapDecision(string? decision) => decision switch
     {
-        ReviewDecision.Approved => PolicyStatus.Approved,
-        ReviewDecision.ChangesRequested => PolicyStatus.Rejected,
-        _ => PolicyStatus.Pending
+        ReviewDecision.Approved => PolicyStatuses.Approved,
+        ReviewDecision.ChangesRequested => PolicyStatuses.Rejected,
+        _ => PolicyStatuses.Pending
     };
 }

@@ -11,7 +11,6 @@ namespace Epic.Connectors.GitHub.PullRequests;
 /// </summary>
 internal sealed class PullRequestLookup
 {
-    private const string NumberReferencePrefix = "number:";
 
     private readonly GitHubRestClient _rest;
 
@@ -53,15 +52,7 @@ internal sealed class PullRequestLookup
     private static int ReadNumber(GitHubRepositoryAddress address, PullRequestLocatorDto identity)
     {
         if (identity?.Repository?.Provider != GitHubRepositoryAddress.ProviderName
-            || identity.Reference is not { } reference
-            || !reference.StartsWith(NumberReferencePrefix, StringComparison.Ordinal)
-            || !int.TryParse(
-                reference.AsSpan(NumberReferencePrefix.Length),
-                NumberStyles.None,
-                CultureInfo.InvariantCulture,
-                out int number)
-            || number <= 0
-            || identity.Repository.Organization != address.OrganizationUrl
+            || !identity.TryGetNumber(out int number)
             || !long.TryParse(
                 identity.Repository.NativeRepositoryId,
                 NumberStyles.None,
@@ -74,10 +65,18 @@ internal sealed class PullRequestLookup
                 PullRequestFailureKind.Validation);
         }
 
+        // A well-formed identity of another owner is not invalid input: it names a repository this checkout is not.
+        if (identity.Repository.Organization != address.OrganizationUrl)
+        {
+            throw new PullRequestAccessException(
+                "The selected repository belongs to another owner.",
+                PullRequestFailureKind.IdentityMismatch);
+        }
+
         return number;
     }
 
     private static PullRequestLocatorDto ReadIdentity(VerifiedPullRequest pullRequest) => new(
         PullRequestSnapshotMapping.MapRepository(pullRequest.BaseRepository),
-        NumberReferencePrefix + pullRequest.Number.ToString(CultureInfo.InvariantCulture));
+        PullRequestLocatorDto.FormatNumber(pullRequest.Number));
 }

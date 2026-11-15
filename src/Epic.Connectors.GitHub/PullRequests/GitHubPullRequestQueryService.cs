@@ -91,7 +91,7 @@ internal sealed class GitHubPullRequestQueryService : IPullRequestQueryService
     }
 
     /// <inheritdoc />
-    public async Task<(PullRequestSnapshotDto Observation, PullRequestEvidenceDto Evidence)> GetDetailsAsync(
+    public async Task<PullRequestDetailsDto> GetDetailsAsync(
         string origin,
         PullRequestLocatorDto identity,
         CancellationToken cancellationToken)
@@ -106,7 +106,7 @@ internal sealed class GitHubPullRequestQueryService : IPullRequestQueryService
 
         ValidateUnchangedRevision(initial, current);
 
-        return (PullRequestSnapshotMapping.MapSnapshot(current, _clock.GetUtcNow()), evidence);
+        return new PullRequestDetailsDto(PullRequestSnapshotMapping.MapSnapshot(current, _clock.GetUtcNow()), evidence);
     }
 
     private Task<IReadOnlyList<ReviewDto>> ReadReviewsAsync(
