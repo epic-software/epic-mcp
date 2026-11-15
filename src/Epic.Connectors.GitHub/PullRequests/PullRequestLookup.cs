@@ -1,6 +1,7 @@
 using System.Globalization;
 using Epic.Connectors.GitHub.PullRequests.Dtos;
 using Epic.Connectors.GitHub.Transport;
+using Epic.Connectors.GitHub.Transport.Rest;
 using Epic.Reviews.Contracts.PullRequests;
 
 namespace Epic.Connectors.GitHub.PullRequests;
@@ -12,16 +13,16 @@ internal sealed class PullRequestLookup
 {
     private const string NumberReferencePrefix = "number:";
 
-    private readonly GitHubApiConnection _connection;
+    private readonly GitHubRestClient _rest;
 
     /// <summary>
-    /// Shares the authenticated connection of the connector.
+    /// Shares the REST client of the connector.
     /// </summary>
-    internal PullRequestLookup(GitHubApiConnection connection)
+    internal PullRequestLookup(GitHubRestClient rest)
     {
-        ArgumentNullException.ThrowIfNull(connection);
+        ArgumentNullException.ThrowIfNull(rest);
 
-        _connection = connection;
+        _rest = rest;
     }
 
     /// <summary>
@@ -33,8 +34,10 @@ internal sealed class PullRequestLookup
         CancellationToken cancellationToken)
     {
         int number = ReadNumber(address, identity);
-        string path = $"{address.ApiPath}/pulls/{number.ToString(CultureInfo.InvariantCulture)}";
-        PullDto observed = await _connection.GetAsync<PullDto>(path, cancellationToken).ConfigureAwait(false);
+        PullDto observed = await _rest.GetAsync(
+            GitHubRoutes.PullRequest(address, number),
+            GitHubRestJsonContext.Default.PullDto,
+            cancellationToken).ConfigureAwait(false);
         var pullRequest = VerifiedPullRequest.From(observed);
 
         if (ReadIdentity(pullRequest) != identity)

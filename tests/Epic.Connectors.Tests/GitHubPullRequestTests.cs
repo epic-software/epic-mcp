@@ -298,6 +298,64 @@ public sealed class GitHubPullRequestTests
     }
 
     /// <summary>
+    /// Reads more than 250 commits through the comparison of base and head, page by page, and fails when the
+    /// last commit is not the head.
+    /// </summary>
+    [Theory]
+    [InlineData("head", true)]
+    [InlineData("other", false)]
+    public async Task Details_ReadsLargeCommitListsThroughThePinnedComparison(string lastCommit, bool complete)
+    {
+        const string Comparison = "/repos/team/repo/compare/base...ForkOwner%3Ahead";
+        using var api = new GitHubTestApi
+        {
+            Respond = (path, body) =>
+            {
+                if (path == "/repos/team/repo/pulls/42")
+                {
+                    JsonNode pull = JsonSerializer.SerializeToNode(GitHubTestApi.Pull())!;
+                    pull["commits"] = 251;
+                    return pull;
+                }
+
+                if (!path.StartsWith(Comparison, StringComparison.Ordinal))
+                {
+                    return GitHubTestApi.Detail(path, body);
+                }
+
+                return new
+                {
+                    total_commits = 251,
+                    merge_base_commit = Commit("merge-base"),
+                    commits = path.EndsWith("page=1", StringComparison.Ordinal)
+                        ? Enumerable.Range(1, 250).Select(number => Commit("commit-" + number)).ToArray()
+                        : new[] { Commit(lastCommit) }
+                };
+            },
+            NextPage = path => path == Comparison + "?per_page=100&page=1"
+                ? "https://api.github.com" + Comparison + "?per_page=100&page=2" : null
+        };
+        using GitHubTestConnection connection = api.Connect();
+
+        if (!complete)
+        {
+            PullRequestAccessException error = await Assert.ThrowsAsync<PullRequestAccessException>(() =>
+                connection.PullRequests.GetDetailsAsync(Origin, GitHubTestApi.Identity(), CancellationToken.None));
+            Assert.Equal(PullRequestFailureKind.IncompleteDetail, error.Kind);
+            return;
+        }
+
+        PullRequestEvidenceDto evidence = (await connection.PullRequests.GetDetailsAsync(Origin, GitHubTestApi.Identity(), CancellationToken.None)).Evidence;
+
+        Assert.Equal(251, evidence.Commits.Length);
+        Assert.Equal("head", evidence.Commits[^1].Id);
+        Assert.Equal(2, api.Requests.Count(request => request.Path.StartsWith(Comparison, StringComparison.Ordinal)));
+        Assert.DoesNotContain(api.Requests, request => request.Path.Contains("/pulls/42/commits", StringComparison.Ordinal));
+
+        static object Commit(string sha) => new { sha, commit = new { author = new { name = "Author" }, message = "Reason" } };
+    }
+
+    /// <summary>
     /// Refuses a next link to another repository, pull request, resource, host or scheme, or one with user info
     /// or a fragment, and never requests it.
     /// </summary>
@@ -676,6 +734,41 @@ public sealed class GitHubPullRequestTests
         Assert.True(policy.IsBlocking);
         Assert.Equal(resolved ? "Approved" : "Pending", policy.Status);
         Assert.Equal(resolved ? 0 : 1, evidence.ActiveThreads);
+    }
+
+    /// <summary>
+    /// Keeps a required check pending when the passing check of that name was reported by another app.
+    /// </summary>
+    [Theory]
+    [InlineData(99, true)]
+    [InlineData(15, false)]
+    public async Task Details_MatchesARequiredCheckToTheAppThatMustReportIt(long reportingApp, bool satisfied)
+    {
+        using var api = new GitHubTestApi
+        {
+            Respond = (path, body) =>
+            {
+                JsonNode result = JsonSerializer.SerializeToNode(GitHubTestApi.Detail(path, body))!;
+                if (path.Contains("/rules/", StringComparison.Ordinal))
+                {
+                    result[1]!["parameters"]!["required_status_checks"]![0]!["integration_id"] = 99;
+                }
+
+                if (path == "/graphql")
+                {
+                    JsonNode check = result["data"]!["repository"]!["pullRequest"]!["commits"]!["nodes"]![0]!["commit"]!["statusCheckRollup"]!["contexts"]!["nodes"]![0]!;
+                    check["checkSuite"] = new JsonObject { ["app"] = new JsonObject { ["databaseId"] = reportingApp } };
+                }
+
+                return result;
+            }
+        };
+        using GitHubTestConnection connection = api.Connect();
+
+        PullRequestEvidenceDto evidence = (await connection.PullRequests.GetDetailsAsync(Origin, GitHubTestApi.Identity(), CancellationToken.None)).Evidence;
+
+        Assert.Contains(evidence.Policies, policy => policy.Name == "build" && policy.Status == "Approved" && policy.IsBlocking);
+        Assert.Equal(!satisfied, evidence.Policies.Any(policy => policy.Name == "build" && policy.Status == "Pending" && policy.IsBlocking));
     }
 
     /// <summary>

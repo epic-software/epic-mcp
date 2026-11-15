@@ -62,12 +62,7 @@ public sealed class ReviewsModule : IMcpModule, IMcpAppIntegration
             token => OrganizationAsync(provider, token), () => Environment.GetEnvironmentVariable("EPIC_ADO_PAT")));
         services.TryAddSingleton<AdoPullRequestCommentService>(provider => new(
             token => OrganizationAsync(provider, token), () => Environment.GetEnvironmentVariable("EPIC_ADO_PAT")));
-        services.TryAddKeyedSingleton<HttpClient>("github", (_, _) => new(new SocketsHttpHandler
-        {
-            AllowAutoRedirect = false,
-            UseCookies = false,
-            PooledConnectionLifetime = TimeSpan.FromMinutes(2)
-        })
+        services.TryAddKeyedSingleton<HttpClient>("github", (_, _) => new(GitHubConnector.CreateHttpHandler())
         {
             // The GitHub connector applies this to a whole operation, response body included.
             Timeout = TimeSpan.FromSeconds(100)

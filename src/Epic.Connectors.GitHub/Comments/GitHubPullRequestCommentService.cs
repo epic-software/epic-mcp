@@ -4,6 +4,7 @@ using Epic.Connectors.GitHub.Comments.Dtos;
 using Epic.Connectors.GitHub.PullRequests;
 using Epic.Connectors.GitHub.PullRequests.Dtos;
 using Epic.Connectors.GitHub.Transport;
+using Epic.Connectors.GitHub.Transport.Rest;
 using Epic.Reviews.Contracts.Comments;
 using Epic.Reviews.Contracts.PullRequests;
 
@@ -14,18 +15,18 @@ namespace Epic.Connectors.GitHub.Comments;
 /// </summary>
 internal sealed partial class GitHubPullRequestCommentService : IPullRequestCommentService
 {
-    private readonly GitHubApiConnection _connection;
+    private readonly GitHubRestClient _rest;
     private readonly PullRequestLookup _lookup;
 
     /// <summary>
-    /// Shares the transport and the pull request lookup with the connector's other operations.
+    /// Shares the REST client and the pull request lookup with the connector's other operations.
     /// </summary>
-    internal GitHubPullRequestCommentService(GitHubApiConnection connection, PullRequestLookup lookup)
+    internal GitHubPullRequestCommentService(GitHubRestClient rest, PullRequestLookup lookup)
     {
-        ArgumentNullException.ThrowIfNull(connection);
+        ArgumentNullException.ThrowIfNull(rest);
         ArgumentNullException.ThrowIfNull(lookup);
 
-        _connection = connection;
+        _rest = rest;
         _lookup = lookup;
     }
 
@@ -35,12 +36,13 @@ internal sealed partial class GitHubPullRequestCommentService : IPullRequestComm
         ArgumentException.ThrowIfNullOrWhiteSpace(content);
         cancellationToken.ThrowIfCancellationRequested();
         var address = GitHubRepositoryAddress.Require(origin);
-        VerifiedPullRequest pull = await _lookup.ReadAsync(address, identity, cancellationToken);
-        var path = address.ApiPath;
+        VerifiedPullRequest pull = await _lookup.ReadAsync(address, identity, cancellationToken).ConfigureAwait(false);
         CommentDto created;
         if (anchor is null)
         {
-            created = await _connection.WriteAsync<CommentDto, CommentBody>(HttpMethod.Post, path + "/issues/" + pull.Number + "/comments", new(content), cancellationToken);
+            created = await _rest.WriteAsync(
+                HttpMethod.Post, GitHubRoutes.IssueComments(address, pull.Number), new CommentBody(content),
+                GitHubRestJsonContext.Default.CommentBody, GitHubRestJsonContext.Default.CommentDto, cancellationToken).ConfigureAwait(false);
         }
         else
         {
@@ -49,26 +51,30 @@ internal sealed partial class GitHubPullRequestCommentService : IPullRequestComm
                 throw Stale();
             }
 
-            IReadOnlyList<FileDto> files = await _connection.ListAsync<FileDto>(path + "/pulls/" + pull.Number + "/files", cancellationToken, pull.RepositoryId);
+            IReadOnlyList<FileDto> files = await _rest.ListAsync(
+                GitHubRoutes.PullRequestFiles(address, pull.Number), GitHubRestJsonContext.Default.FileDtoArray,
+                pull.RepositoryId, cancellationToken).ConfigureAwait(false);
             FileDto? file = files.SingleOrDefault(file => file.Filename == anchor.Path);
             if (file?.Patch is null || !Commentable(file.Patch, anchor))
             {
                 throw new PullRequestAccessException("GitHub cannot anchor this comment to the selected source lines.", PullRequestFailureKind.UnsupportedOperation);
             }
 
-            VerifiedPullRequest current = await _lookup.ReadAsync(address, identity, cancellationToken);
+            VerifiedPullRequest current = await _lookup.ReadAsync(address, identity, cancellationToken).ConfigureAwait(false);
             if (current.HeadRevision != anchor.SourceRevision)
             {
                 throw Stale();
             }
 
-            created = await _connection.WriteAsync<CommentDto, FileCommentBody>(HttpMethod.Post, path + "/pulls/" + pull.Number + "/comments",
-                new(content, anchor.SourceRevision, anchor.Path, anchor.EndLine, "RIGHT",
-                    anchor.EndLine == anchor.StartLine ? null : anchor.StartLine, anchor.EndLine == anchor.StartLine ? null : "RIGHT"), cancellationToken);
+            created = await _rest.WriteAsync(
+                HttpMethod.Post, GitHubRoutes.ReviewComments(address, pull.Number),
+                new FileCommentBody(content, anchor.SourceRevision, anchor.Path, anchor.EndLine, "RIGHT",
+                    anchor.EndLine == anchor.StartLine ? null : anchor.StartLine, anchor.EndLine == anchor.StartLine ? null : "RIGHT"),
+                GitHubRestJsonContext.Default.FileCommentBody, GitHubRestJsonContext.Default.CommentDto, cancellationToken).ConfigureAwait(false);
         }
         if (created.Id <= 0)
         {
-            throw GitHubApiConnection.InvalidResponse(isWrite: true);
+            throw GitHubFailure.InvalidResponse(isWrite: true);
         }
 
         var id = created.Id.ToString(CultureInfo.InvariantCulture);
@@ -81,17 +87,20 @@ internal sealed partial class GitHubPullRequestCommentService : IPullRequestComm
         cancellationToken.ThrowIfCancellationRequested();
         ArgumentException.ThrowIfNullOrWhiteSpace(content);
         ValidateReference(target);
-        if (target.Kind == CommentKind.General)
+
+        // A valid file reference always names its thread, so a missing thread means a general comment.
+        if (target.Kind == CommentKind.General || target.ThreadId is not { } threadId)
         {
             throw new PullRequestAccessException("GitHub general PR comments do not support native threaded replies.", PullRequestFailureKind.UnsupportedOperation);
         }
 
-        (string path, VerifiedPullRequest pull) = await ValidateAsync(origin, target, cancellationToken);
-        CommentDto created = await _connection.WriteAsync<CommentDto, CommentBody>(HttpMethod.Post,
-            path + "/pulls/" + pull.Number + "/comments/" + target.ThreadId + "/replies", new(content), cancellationToken);
+        (GitHubRepositoryAddress address, VerifiedPullRequest pull) = await ValidateAsync(origin, target, cancellationToken).ConfigureAwait(false);
+        CommentDto created = await _rest.WriteAsync(
+            HttpMethod.Post, GitHubRoutes.ReviewCommentReplies(address, pull.Number, threadId), new CommentBody(content),
+            GitHubRestJsonContext.Default.CommentBody, GitHubRestJsonContext.Default.CommentDto, cancellationToken).ConfigureAwait(false);
         if (created.Id <= 0)
         {
-            throw GitHubApiConnection.InvalidResponse(isWrite: true);
+            throw GitHubFailure.InvalidResponse(isWrite: true);
         }
 
         return target with { CommentId = created.Id.ToString(CultureInfo.InvariantCulture) };
@@ -101,30 +110,34 @@ internal sealed partial class GitHubPullRequestCommentService : IPullRequestComm
     public async Task EditAsync(string origin, CommentReferenceDto target, string content, CancellationToken cancellationToken)
     {
         ArgumentException.ThrowIfNullOrWhiteSpace(content);
-        (string path, _) = await ValidateAsync(origin, target, cancellationToken);
-        await _connection.WriteAsync<CommentDto, CommentBody>(HttpMethod.Patch, CommentPath(path, target), new(content), cancellationToken);
+        (GitHubRepositoryAddress address, _) = await ValidateAsync(origin, target, cancellationToken).ConfigureAwait(false);
+        await _rest.WriteAsync(
+            HttpMethod.Patch, CommentRoute(address, target), new CommentBody(content),
+            GitHubRestJsonContext.Default.CommentBody, GitHubRestJsonContext.Default.CommentDto, cancellationToken).ConfigureAwait(false);
     }
 
     /// <inheritdoc />
     public async Task DeleteAsync(string origin, CommentReferenceDto target, CancellationToken cancellationToken)
     {
-        (string path, _) = await ValidateAsync(origin, target, cancellationToken);
-        await _connection.DeleteAsync(CommentPath(path, target), cancellationToken);
+        (GitHubRepositoryAddress address, _) = await ValidateAsync(origin, target, cancellationToken).ConfigureAwait(false);
+        await _rest.DeleteAsync(CommentRoute(address, target), cancellationToken).ConfigureAwait(false);
     }
 
     /// <summary>
     /// Returns the pull request it verified, so a caller that needs it does not read it a second time.
     /// </summary>
-    private async Task<(string Path, VerifiedPullRequest Pull)> ValidateAsync(string origin, CommentReferenceDto target, CancellationToken token)
+    private async Task<(GitHubRepositoryAddress Address, VerifiedPullRequest Pull)> ValidateAsync(string origin, CommentReferenceDto target, CancellationToken cancellationToken)
     {
-        token.ThrowIfCancellationRequested();
+        cancellationToken.ThrowIfCancellationRequested();
         ValidateReference(target);
         var address = GitHubRepositoryAddress.Require(origin);
-        VerifiedPullRequest pull = await _lookup.ReadAsync(address, target.PullRequest, token);
-        var path = address.ApiPath;
-        CommentDto original = await _connection.GetAsync<CommentDto>(CommentPath(path, target), token);
+        VerifiedPullRequest pull = await _lookup.ReadAsync(address, target.PullRequest, cancellationToken).ConfigureAwait(false);
+        CommentDto original = await _rest.GetAsync(
+            CommentRoute(address, target), GitHubRestJsonContext.Default.CommentDto, cancellationToken).ConfigureAwait(false);
         Uri? url = target.Kind == CommentKind.File ? original.PullRequestUrl : original.IssueUrl;
-        var expected = "https://api.github.com/" + path + (target.Kind == CommentKind.File ? "/pulls/" : "/issues/") + pull.Number;
+        string expected = GitHubRoutes.Absolute(target.Kind == CommentKind.File
+            ? GitHubRoutes.PullRequest(address, pull.Number)
+            : GitHubRoutes.Issue(address, pull.Number));
         if (original.Id.ToString(CultureInfo.InvariantCulture) != target.CommentId ||
             url is not { IsAbsoluteUri: true } ||
             !string.Equals(url.AbsoluteUri, expected, StringComparison.OrdinalIgnoreCase) ||
@@ -133,7 +146,7 @@ internal sealed partial class GitHubPullRequestCommentService : IPullRequestComm
             throw new PullRequestAccessException("The GitHub comment belongs to another pull request or thread.", PullRequestFailureKind.IdentityMismatch);
         }
 
-        return (path, pull);
+        return (address, pull);
     }
 
     private static void ValidateReference(CommentReferenceDto target)
@@ -147,8 +160,10 @@ internal sealed partial class GitHubPullRequestCommentService : IPullRequestComm
         }
     }
 
-    private static string CommentPath(string path, CommentReferenceDto target) =>
-        path + (target.Kind == CommentKind.File ? "/pulls/comments/" : "/issues/comments/") + target.CommentId;
+    private static GitHubRoute CommentRoute(GitHubRepositoryAddress address, CommentReferenceDto target) =>
+        target.Kind == CommentKind.File
+            ? GitHubRoutes.ReviewComment(address, target.CommentId)
+            : GitHubRoutes.IssueComment(address, target.CommentId);
 
     private static PullRequestAccessException Stale() => new("The GitHub source revision changed. Reload before commenting.", PullRequestFailureKind.StaleRevision);
 

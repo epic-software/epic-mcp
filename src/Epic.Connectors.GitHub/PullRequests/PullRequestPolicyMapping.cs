@@ -34,7 +34,7 @@ internal static class PullRequestPolicyMapping
         {
             if (rule.Type == "pull_request")
             {
-                RuleParametersDto parameters = rule.Parameters ?? throw GitHubApiConnection.InvalidResponse();
+                RuleParametersDto parameters = rule.Parameters ?? throw GitHubFailure.InvalidResponse();
 
                 if (parameters.RequiredApprovingReviewCount is int count)
                 {
@@ -46,7 +46,7 @@ internal static class PullRequestPolicyMapping
             else if (rule.Type == "required_status_checks")
             {
                 RequiredCheckDto[] checks = rule.Parameters?.RequiredStatusChecks
-                    ?? throw GitHubApiConnection.InvalidResponse();
+                    ?? throw GitHubFailure.InvalidResponse();
 
                 foreach (RequiredCheckDto check in checks)
                 {
@@ -94,7 +94,7 @@ internal static class PullRequestPolicyMapping
     }
 
     private static string GetName(CheckDto check) =>
-        check.Name ?? check.Context ?? throw GitHubApiConnection.InvalidResponse();
+        check.Name ?? check.Context ?? throw GitHubFailure.InvalidResponse();
 
     private static string GetStatus(CheckDto check) => (check.Conclusion ?? check.State ?? check.Status) switch
     {

@@ -35,7 +35,6 @@ public sealed record GitHubRepositoryAddress
     /// <value>A non-empty name of ASCII letters, digits, hyphens, underscores and dots.</value>
     public string Repository { get; }
 
-    internal string ApiPath => $"repos/{Uri.EscapeDataString(Owner)}/{Uri.EscapeDataString(Repository)}";
 
     internal string OrganizationUrl => GetOrganizationUrl(Owner);
 

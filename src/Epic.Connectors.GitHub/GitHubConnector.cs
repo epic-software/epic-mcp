@@ -1,7 +1,10 @@
+using System.Net;
 using Epic.Connectors.GitHub.Comments;
 using Epic.Connectors.GitHub.PullRequests;
 using Epic.Connectors.GitHub.Repositories;
 using Epic.Connectors.GitHub.Transport;
+using Epic.Connectors.GitHub.Transport.GraphQl;
+using Epic.Connectors.GitHub.Transport.Rest;
 using Epic.Reviews.Contracts.Comments;
 using Epic.Reviews.Contracts.PullRequests;
 using Epic.Reviews.Contracts.Repositories;
@@ -17,6 +20,12 @@ namespace Epic.Connectors.GitHub;
 /// </remarks>
 public sealed class GitHubConnector
 {
+    /// <summary>
+    /// The name of the activity source that reports each GitHub operation: method, route template, status code
+    /// and how it failed. It never reports an address, a body or a credential.
+    /// </summary>
+    public const string ActivitySourceName = GitHubDiagnostics.SourceName;
+
     private const string DefaultMissingTokenMessage = "No GitHub token is configured.";
 
     private GitHubConnector(IPullRequestQueryService pullRequests, IPullRequestCommentService comments, IRepositoryService repositories)
@@ -78,15 +87,38 @@ public sealed class GitHubConnector
 
         TimeProvider time = clock ?? TimeProvider.System;
         var connection = new GitHubApiConnection(httpClient, readToken, missingTokenMessage ?? DefaultMissingTokenMessage, time);
-        var lookup = new PullRequestLookup(connection);
+        var rest = new GitHubRestClient(connection);
+        var graphQl = new GitHubGraphQlClient(connection);
+        var lookup = new PullRequestLookup(rest);
         var evidenceReader = new PullRequestEvidenceReader(
-            connection, new PullRequestCommitReader(connection), new PullRequestReviewReader(connection));
+            rest, new PullRequestCommitReader(rest), new PullRequestReviewReader(graphQl), new BranchRulesReader(rest));
 
         return new GitHubConnector(
-            new GitHubPullRequestQueryService(connection, lookup, evidenceReader, time),
-            new GitHubPullRequestCommentService(connection, lookup),
-            new RepositoryService(connection));
+            new GitHubPullRequestQueryService(rest, lookup, evidenceReader, time),
+            new GitHubPullRequestCommentService(rest, lookup),
+            new RepositoryService(graphQl));
     }
+
+    /// <summary>
+    /// Creates the HTTP handler the connector needs: no redirects, no cookies, compressed responses and
+    /// connections that are renewed.
+    /// </summary>
+    /// <remarks>
+    /// Build one <see cref="HttpClient"/> on this handler and keep it for the lifetime of the host. A long-lived
+    /// client on a handler with a pooled connection lifetime is the documented alternative to
+    /// <c>IHttpClientFactory</c>: connections are replaced, so DNS changes are picked up, and the connector
+    /// needs no hosting package. Redirects stay off because a redirect would carry the request to an address the
+    /// connector did not check.
+    /// </remarks>
+    /// <returns>A new handler that the caller owns and may adjust before the first request.</returns>
+    public static SocketsHttpHandler CreateHttpHandler() => new()
+    {
+        AllowAutoRedirect = false,
+        UseCookies = false,
+        AutomaticDecompression = DecompressionMethods.All,
+        ConnectTimeout = TimeSpan.FromSeconds(15),
+        PooledConnectionLifetime = TimeSpan.FromMinutes(2)
+    };
 
     /// <summary>
     /// Tells whether a Git origin names a repository on github.com, without reading credentials.

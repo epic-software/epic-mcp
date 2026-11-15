@@ -1,6 +1,6 @@
-using System.Globalization;
 using Epic.Connectors.GitHub.PullRequests.Dtos;
 using Epic.Connectors.GitHub.Transport;
+using Epic.Connectors.GitHub.Transport.Rest;
 using Epic.Reviews.Contracts.PullRequests;
 
 namespace Epic.Connectors.GitHub.PullRequests;
@@ -11,26 +11,31 @@ namespace Epic.Connectors.GitHub.PullRequests;
 internal sealed class PullRequestEvidenceReader
 {
     private const int MaximumChangedFiles = 3000;
+    private const string Evidence = "files";
 
-    private readonly GitHubApiConnection _connection;
+    private readonly GitHubRestClient _rest;
     private readonly PullRequestCommitReader _commitReader;
     private readonly PullRequestReviewReader _reviewReader;
+    private readonly BranchRulesReader _rulesReader;
 
     /// <summary>
     /// Receives the readers that share its authenticated connection.
     /// </summary>
     internal PullRequestEvidenceReader(
-        GitHubApiConnection connection,
+        GitHubRestClient rest,
         PullRequestCommitReader commitReader,
-        PullRequestReviewReader reviewReader)
+        PullRequestReviewReader reviewReader,
+        BranchRulesReader rulesReader)
     {
-        ArgumentNullException.ThrowIfNull(connection);
+        ArgumentNullException.ThrowIfNull(rest);
         ArgumentNullException.ThrowIfNull(commitReader);
         ArgumentNullException.ThrowIfNull(reviewReader);
+        ArgumentNullException.ThrowIfNull(rulesReader);
 
-        _connection = connection;
+        _rest = rest;
         _commitReader = commitReader;
         _reviewReader = reviewReader;
+        _rulesReader = rulesReader;
     }
 
     /// <summary>
@@ -46,21 +51,22 @@ internal sealed class PullRequestEvidenceReader
         // The list endpoint leaves these counts out; evidence needs the single pull request that carries them.
         if (source is not { Commits: { } expectedCommits, ChangedFiles: { } expectedFiles })
         {
-            throw GitHubApiConnection.InvalidResponse();
+            throw GitHubFailure.InvalidResponse();
         }
 
         if (expectedFiles > MaximumChangedFiles)
         {
-            throw CreateIncompleteException();
+            throw GitHubFailure.Incomplete(Evidence);
         }
 
-        string path = $"{address.ApiPath}/pulls/{pullRequest.Number.ToString(CultureInfo.InvariantCulture)}";
         Task<IReadOnlyList<CommitDto>> commitsTask = _commitReader.ReadAsync(address, pullRequest, expectedCommits, cancellationToken);
-        Task<IReadOnlyList<FileDto>> filesTask = _connection.ListAsync<FileDto>($"{path}/files", cancellationToken, pullRequest.RepositoryId);
-        Task<IReadOnlyList<ReviewDto>> reviewsTask = _connection.ListAsync<ReviewDto>($"{path}/reviews", cancellationToken, pullRequest.RepositoryId);
-        Task<IReadOnlyList<BranchRuleDto>?> rulesTask = ReadRulesAsync(
-            $"{address.ApiPath}/rules/branches/{Uri.EscapeDataString(pullRequest.BaseBranch)}",
-            pullRequest.RepositoryId, cancellationToken);
+        Task<IReadOnlyList<FileDto>> filesTask = _rest.ListAsync(
+            GitHubRoutes.PullRequestFiles(address, pullRequest.Number),
+            GitHubRestJsonContext.Default.FileDtoArray, pullRequest.RepositoryId, cancellationToken);
+        Task<IReadOnlyList<ReviewDto>> reviewsTask = _rest.ListAsync(
+            GitHubRoutes.PullRequestReviews(address, pullRequest.Number),
+            GitHubRestJsonContext.Default.ReviewDtoArray, pullRequest.RepositoryId, cancellationToken);
+        Task<IReadOnlyList<BranchRuleDto>?> rulesTask = _rulesReader.ReadAsync(address, pullRequest, cancellationToken);
         Task<PullRequestReviewObservation> observationTask = _reviewReader.ReadAsync(address, pullRequest, cancellationToken);
 
         await Task.WhenAll(commitsTask, filesTask, reviewsTask, rulesTask, observationTask).ConfigureAwait(false);
@@ -98,28 +104,12 @@ internal sealed class PullRequestEvidenceReader
             requiredApprovals);
     }
 
-    private async Task<IReadOnlyList<BranchRuleDto>?> ReadRulesAsync(string path, long repositoryId, CancellationToken token)
-    {
-        try
-        {
-            return await _connection.ListAsync<BranchRuleDto>(path, token, repositoryId).ConfigureAwait(false);
-        }
-        catch (GitHubRulesUnavailableException)
-        {
-            return null;
-        }
-    }
-
     private static void ValidateFiles(IReadOnlyList<FileDto> files, int expectedCount)
     {
         if (files.Count != expectedCount
             || files.Select(file => file.Filename).Distinct(StringComparer.Ordinal).Count() != expectedCount)
         {
-            throw CreateIncompleteException();
+            throw GitHubFailure.Incomplete(Evidence);
         }
     }
-
-    private static PullRequestAccessException CreateIncompleteException() => new(
-        "GitHub returned incomplete files. The PR may exceed API limits or have changed.",
-        PullRequestFailureKind.IncompleteDetail);
 }

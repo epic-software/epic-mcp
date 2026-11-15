@@ -1,5 +1,6 @@
 using Epic.Connectors.GitHub.PullRequests.Dtos;
 using Epic.Connectors.GitHub.Transport;
+using Epic.Connectors.GitHub.Transport.GraphQl;
 using Epic.Reviews.Contracts.PullRequests;
 
 namespace Epic.Connectors.GitHub.PullRequests;
@@ -7,8 +8,20 @@ namespace Epic.Connectors.GitHub.PullRequests;
 /// <summary>
 /// Pages native conversations and checks independently without mixing pull request revisions.
 /// </summary>
-internal sealed class PullRequestReviewReader(GitHubApiConnection connection)
+internal sealed class PullRequestReviewReader
 {
+    private readonly GitHubGraphQlClient _graphQl;
+
+    /// <summary>
+    /// Shares the GraphQL client of the connector.
+    /// </summary>
+    internal PullRequestReviewReader(GitHubGraphQlClient graphQl)
+    {
+        ArgumentNullException.ThrowIfNull(graphQl);
+
+        _graphQl = graphQl;
+    }
+
     /// <summary>
     /// Retains native thread resolution and provider review decisions for policy mapping.
     /// </summary>
@@ -35,8 +48,10 @@ internal sealed class PullRequestReviewReader(GitHubApiConnection connection)
             var variables = new ReviewVariables(
                 address.Owner, address.Repository, expected.Number,
                 threadCursor, checkCursor, readThreads, readChecks);
-            ReviewDataDto data = await connection.QueryAsync<ReviewDataDto, ReviewVariables>(
-                PullRequestQueries.ReviewEvidence, variables, cancellationToken).ConfigureAwait(false);
+            ReviewDataDto data = await _graphQl.QueryAsync(
+                PullRequestQueries.ReviewEvidence, variables,
+                GitHubGraphQlJsonContext.Default.ReviewEvidenceRequest, GitHubGraphQlJsonContext.Default.ReviewEvidenceResponse,
+                cancellationToken).ConfigureAwait(false);
             ReviewPullDto pullRequest = data.Repository?.PullRequest
                 ?? throw new PullRequestAccessException("The GitHub pull request is no longer available.");
 
@@ -53,13 +68,13 @@ internal sealed class PullRequestReviewReader(GitHubApiConnection connection)
             if (readThreads)
             {
                 PageDto<ReviewThreadDto> page = pullRequest.ReviewThreads
-                    ?? throw GitHubApiConnection.InvalidResponse();
+                    ?? throw GitHubFailure.InvalidResponse();
 
                 foreach (ReviewThreadDto thread in page.Nodes)
                 {
                     if (thread.Comments.TotalCount < 0)
                     {
-                        throw GitHubApiConnection.InvalidResponse();
+                        throw GitHubFailure.InvalidResponse();
                     }
 
                     if (thread.Comments.TotalCount == 0)
@@ -86,7 +101,7 @@ internal sealed class PullRequestReviewReader(GitHubApiConnection connection)
             if (readChecks)
             {
                 CommitNodeDto[] nodes = pullRequest.Commits?.Nodes
-                    ?? throw GitHubApiConnection.InvalidResponse();
+                    ?? throw GitHubFailure.InvalidResponse();
                 RollupDto? rollup = nodes.SingleOrDefault()?.Commit.StatusCheckRollup;
 
                 if (rollup is not null)
@@ -112,9 +127,7 @@ internal sealed class PullRequestReviewReader(GitHubApiConnection connection)
     {
         if (observed.HeadRefOid != expected.HeadRevision || observed.BaseRefOid != expected.BaseRevision)
         {
-            throw new PullRequestAccessException(
-                "The GitHub pull request changed during retrieval. Reload its evidence.",
-                PullRequestFailureKind.StaleRevision);
+            throw GitHubFailure.StaleRevision();
         }
     }
 }

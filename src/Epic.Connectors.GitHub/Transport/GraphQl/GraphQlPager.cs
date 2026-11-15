@@ -1,7 +1,6 @@
-using Epic.Connectors.GitHub.PullRequests.Dtos;
 using Epic.Reviews.Contracts.PullRequests;
 
-namespace Epic.Connectors.GitHub.Transport;
+namespace Epic.Connectors.GitHub.Transport.GraphQl;
 
 /// <summary>
 /// Detects repeating and missing cursors independently for each connection.
@@ -17,7 +16,7 @@ internal sealed class GraphQlPager
             return null;
         }
 
-        if (string.IsNullOrWhiteSpace(page.EndCursor) || !_seen.Add(page.EndCursor) || _seen.Count > 10000)
+        if (string.IsNullOrWhiteSpace(page.EndCursor) || !_seen.Add(page.EndCursor) || _seen.Count > GitHubPaging.MaximumPages)
         {
             throw new PullRequestAccessException("GitHub returned an incomplete evidence page.", PullRequestFailureKind.IncompleteDetail);
         }

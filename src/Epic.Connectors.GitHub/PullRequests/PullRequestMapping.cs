@@ -53,7 +53,7 @@ internal static class PullRequestMapping
         {
             if (review.SubmittedAt is null)
             {
-                throw GitHubApiConnection.InvalidResponse();
+                throw GitHubFailure.InvalidResponse();
             }
 
             if (review.User is not { } user)
@@ -88,7 +88,7 @@ internal static class PullRequestMapping
         var change = new PullRequestChangeDto(file.Filename, kind, null, null, null, file.BlobUrl, file.PreviousFilename);
         if (file.Additions < 0 || file.Deletions < 0)
         {
-            throw GitHubApiConnection.InvalidResponse();
+            throw GitHubFailure.InvalidResponse();
         }
 
         if (file.Status == "added")

@@ -47,7 +47,7 @@ internal sealed class VerifiedPullRequest
             || pullRequest.HtmlUrl.Scheme != Uri.UriSchemeHttps
             || pullRequest.HtmlUrl.Host != GitHubRepositoryAddress.Host)
         {
-            throw GitHubApiConnection.InvalidResponse();
+            throw GitHubFailure.InvalidResponse();
         }
 
         return new VerifiedPullRequest(pullRequest, baseRepository);

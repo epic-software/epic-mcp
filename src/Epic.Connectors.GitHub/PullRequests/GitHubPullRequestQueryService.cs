@@ -1,6 +1,6 @@
-using System.Globalization;
 using Epic.Connectors.GitHub.PullRequests.Dtos;
 using Epic.Connectors.GitHub.Transport;
+using Epic.Connectors.GitHub.Transport.Rest;
 using Epic.Reviews.Contracts.PullRequests;
 
 namespace Epic.Connectors.GitHub.PullRequests;
@@ -13,26 +13,26 @@ internal sealed class GitHubPullRequestQueryService : IPullRequestQueryService
     // Each open pull request costs one reviews request; a few at a time stays below GitHub's concurrency limits.
     private const int MaximumConcurrentReviewReads = 4;
 
-    private readonly GitHubApiConnection _connection;
+    private readonly GitHubRestClient _rest;
     private readonly PullRequestLookup _lookup;
     private readonly PullRequestEvidenceReader _evidenceReader;
     private readonly TimeProvider _clock;
 
     /// <summary>
-    /// Shares the transport, the pull request lookup and the clock with the connector's other operations.
+    /// Shares the REST client, the pull request lookup and the clock with the connector's other operations.
     /// </summary>
     internal GitHubPullRequestQueryService(
-        GitHubApiConnection connection,
+        GitHubRestClient rest,
         PullRequestLookup lookup,
         PullRequestEvidenceReader evidenceReader,
         TimeProvider clock)
     {
-        ArgumentNullException.ThrowIfNull(connection);
+        ArgumentNullException.ThrowIfNull(rest);
         ArgumentNullException.ThrowIfNull(lookup);
         ArgumentNullException.ThrowIfNull(evidenceReader);
         ArgumentNullException.ThrowIfNull(clock);
 
-        _connection = connection;
+        _rest = rest;
         _lookup = lookup;
         _evidenceReader = evidenceReader;
         _clock = clock;
@@ -46,9 +46,11 @@ internal sealed class GitHubPullRequestQueryService : IPullRequestQueryService
         cancellationToken.ThrowIfCancellationRequested();
 
         var address = GitHubRepositoryAddress.Require(origin);
-        IReadOnlyList<PullDto> listed = await _connection.ListAsync<PullDto>(
-            $"{address.ApiPath}/pulls?state=open&sort=created&direction=desc",
-            cancellationToken, readRepositoryId: pull => pull.Base.Repo?.Id).ConfigureAwait(false);
+        IReadOnlyList<PullDto> listed = await _rest.ListAsync(
+            GitHubRoutes.OpenPullRequests(address),
+            GitHubRestJsonContext.Default.PullDtoArray,
+            pullRequest => pullRequest.Base.Repo?.Id,
+            cancellationToken).ConfigureAwait(false);
         VerifiedPullRequest[] pullRequests = listed
             .OrderByDescending(pullRequest => pullRequest.CreatedAt)
             .ThenByDescending(pullRequest => pullRequest.Number)
@@ -110,11 +112,12 @@ internal sealed class GitHubPullRequestQueryService : IPullRequestQueryService
     private Task<IReadOnlyList<ReviewDto>> ReadReviewsAsync(
         GitHubRepositoryAddress address,
         VerifiedPullRequest pullRequest,
-        CancellationToken cancellationToken)
-    {
-        string path = $"{address.ApiPath}/pulls/{pullRequest.Number.ToString(CultureInfo.InvariantCulture)}/reviews";
-        return _connection.ListAsync<ReviewDto>(path, cancellationToken, pullRequest.RepositoryId);
-    }
+        CancellationToken cancellationToken) =>
+        _rest.ListAsync(
+            GitHubRoutes.PullRequestReviews(address, pullRequest.Number),
+            GitHubRestJsonContext.Default.ReviewDtoArray,
+            pullRequest.RepositoryId,
+            cancellationToken);
 
     private static void ValidateUnchangedRevision(VerifiedPullRequest initial, VerifiedPullRequest current)
     {
@@ -124,9 +127,7 @@ internal sealed class GitHubPullRequestQueryService : IPullRequestQueryService
             || initial.Source.Commits != current.Source.Commits
             || initial.Source.ChangedFiles != current.Source.ChangedFiles)
         {
-            throw new PullRequestAccessException(
-                "The GitHub pull request changed during retrieval. Reload its evidence.",
-                PullRequestFailureKind.StaleRevision);
+            throw GitHubFailure.StaleRevision();
         }
     }
 }
