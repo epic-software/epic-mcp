@@ -8,13 +8,20 @@ namespace Epic.Connectors.GitHub.Transport;
 /// </summary>
 internal sealed class GraphQlPager
 {
-    private readonly HashSet<string> seen = new(StringComparer.Ordinal);
+    private readonly HashSet<string> _seen = new(StringComparer.Ordinal);
 
     internal string? Next(PageInfoDto page)
     {
-        if (!page.HasNextPage) return null;
-        if (string.IsNullOrWhiteSpace(page.EndCursor) || !seen.Add(page.EndCursor) || seen.Count > 10000)
+        if (!page.HasNextPage)
+        {
+            return null;
+        }
+
+        if (string.IsNullOrWhiteSpace(page.EndCursor) || !_seen.Add(page.EndCursor) || _seen.Count > 10000)
+        {
             throw new PullRequestAccessException("GitHub returned an incomplete evidence page.", PullRequestFailureKind.IncompleteDetail);
+        }
+
         return page.EndCursor;
     }
 }

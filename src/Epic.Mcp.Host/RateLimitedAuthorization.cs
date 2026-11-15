@@ -1,6 +1,5 @@
 using System.Threading.RateLimiting;
 using Epic.Mcp;
-using ModelContextProtocol;
 
 namespace Epic.Mcp.Host;
 
@@ -49,15 +48,15 @@ public sealed class RateLimitedAuthorization : ICapabilityAuthorization, IDispos
     /// Denies forbidden actions before requesting exactly one synchronous permit.
     /// </summary>
     /// <param name="action">Ordinal action identifier.</param>
-    /// <exception cref="UnauthorizedAccessException">Permission is denied; the limiter is not called.</exception>
-    /// <exception cref="ModelContextProtocol.McpException">No permit was acquired; callers may retry later.</exception>
+    /// <exception cref="CapabilityDeniedException">Permission is denied; the limiter is not called.</exception>
+    /// <exception cref="OperationBudgetExceededException">No permit was acquired; callers may retry later.</exception>
     public void Demand(string action)
     {
         _permissions.Demand(action);
         using RateLimitLease lease = _limiter.AttemptAcquire();
         if (!lease.IsAcquired)
         {
-            throw new McpException("Request limit exceeded. Retry later.");
+            throw new OperationBudgetExceededException();
         }
     }
     /// <summary>

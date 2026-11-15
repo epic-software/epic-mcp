@@ -1,14 +1,14 @@
-using Epic.Reviews.Contracts.Git;
-using Epic.Reviews.Contracts.PullRequests;
-using Epic.Reviews.Contracts.Comments;
 using Epic.Connectors.Ado.PullRequests;
 using Epic.Connectors.Ado.Settings;
 using Epic.Connectors.GitHub;
 using Epic.Connectors.GitHub.PullRequests;
 using Epic.Infra.Git;
-using Epic.Modules.Reviews;
 using Epic.Mcp;
+using Epic.Modules.Reviews;
 using Epic.Modules.Workspace;
+using Epic.Reviews.Contracts.Comments;
+using Epic.Reviews.Contracts.Git;
+using Epic.Reviews.Contracts.PullRequests;
 using Microsoft.Extensions.DependencyInjection;
 using Xunit;
 
@@ -25,9 +25,9 @@ public sealed class PullRequestQueryServiceTests
         registrations.AddSingleton<IAdoSettingsService>(new ForbiddenAdoSettings());
         registrations.AddSingleton(new GitHubPullRequestQueryService(http, () => null));
         new ReviewsModule().ConfigureServices(registrations);
-        using var services = registrations.BuildServiceProvider();
-        var source = services.GetRequiredService<IPullRequestQueryService>();
-        var error = await Assert.ThrowsAsync<PullRequestAccessException>(() => source.ListActiveAsync("git@github.com:team/repo.git", CancellationToken.None));
+        using ServiceProvider services = registrations.BuildServiceProvider();
+        IPullRequestQueryService source = services.GetRequiredService<IPullRequestQueryService>();
+        PullRequestAccessException error = await Assert.ThrowsAsync<PullRequestAccessException>(() => source.ListActiveAsync("git@github.com:team/repo.git", CancellationToken.None));
         Assert.Equal(PullRequestFailureKind.MissingCredentials, error.Kind);
     }
 
@@ -36,7 +36,7 @@ public sealed class PullRequestQueryServiceTests
     {
         using var directory = new TemporaryDirectory();
         var origins = new GitOriginQueryService();
-        var error = await Assert.ThrowsAsync<PullRequestAccessException>(() => origins.GetOriginAsync(directory.Path, CancellationToken.None));
+        PullRequestAccessException error = await Assert.ThrowsAsync<PullRequestAccessException>(() => origins.GetOriginAsync(directory.Path, CancellationToken.None));
         Assert.Contains("not a Git repository root", error.Message);
         await Assert.ThrowsAnyAsync<OperationCanceledException>(() => origins.GetOriginAsync(directory.Path, new CancellationToken(true)));
     }
@@ -56,7 +56,7 @@ public sealed class PullRequestQueryServiceTests
         using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(15));
         var origin = await new GitOriginQueryService().GetOriginAsync(directory.Path, timeout.Token);
         Assert.Equal("https://github.com/example/repository", origin);
-        var error = await Assert.ThrowsAsync<PullRequestAccessException>(() => source.ListActiveAsync(origin, timeout.Token));
+        PullRequestAccessException error = await Assert.ThrowsAsync<PullRequestAccessException>(() => source.ListActiveAsync(origin, timeout.Token));
         Assert.Contains("Azure DevOps origin remote", error.Message);
     }
 
@@ -66,7 +66,7 @@ public sealed class PullRequestQueryServiceTests
         var source = new AdoPullRequestQueryService(_ => ValueTask.FromResult<Uri?>(new Uri("https://dev.azure.com/configured")), UnexpectedCredentials);
         const string origin = "https://dev.azure.com/other/Project/_git/Repository";
 
-        var error = await Assert.ThrowsAsync<PullRequestAccessException>(() => source.ListActiveAsync(origin, CancellationToken.None));
+        PullRequestAccessException error = await Assert.ThrowsAsync<PullRequestAccessException>(() => source.ListActiveAsync(origin, CancellationToken.None));
 
         Assert.Contains("organization differs from Settings", error.Message);
     }
@@ -93,22 +93,22 @@ public sealed class PullRequestQueryServiceTests
         var provider = new AlternateProvider();
         registrations.AddSingleton(new PullRequestProviderRegistration(origin => origin == AlternateProvider.Origin, provider, provider));
         new ReviewsModule().ConfigureServices(registrations);
-        using var services = registrations.BuildServiceProvider();
-        var source = services.GetRequiredService<IPullRequestQueryService>();
+        using ServiceProvider services = registrations.BuildServiceProvider();
+        IPullRequestQueryService source = services.GetRequiredService<IPullRequestQueryService>();
         var origin = AlternateProvider.Origin;
 
-        var preview = Assert.Single(await source.ListActiveAsync(origin, CancellationToken.None));
+        PullRequestPreviewDto preview = Assert.Single(await source.ListActiveAsync(origin, CancellationToken.None));
         Assert.Same(provider.Pull, preview.Observation);
         Assert.Equal("Provider description", preview.Description);
         Assert.Equal(preview, await source.GetAsync(origin, provider.Pull.Identity, CancellationToken.None));
-        var detail = await source.GetDetailsAsync(origin, provider.Pull.Identity, CancellationToken.None);
+        (PullRequestSnapshotDto Observation, PullRequestEvidenceDto Evidence) detail = await source.GetDetailsAsync(origin, provider.Pull.Identity, CancellationToken.None);
         Assert.Same(provider.Pull, detail.Observation);
         Assert.Equal(2, detail.Evidence.CommentCount);
         Assert.Equal("https://code.example.test/diff", Assert.Single(detail.Evidence.Changes).WebUrl);
 
-        var comments = services.GetRequiredService<IPullRequestCommentService>();
-        var created = await comments.PostAsync(origin, provider.Pull.Identity, "Comment", null, CancellationToken.None);
-        var reply = await comments.ReplyAsync(origin, created, "Reply", CancellationToken.None);
+        IPullRequestCommentService comments = services.GetRequiredService<IPullRequestCommentService>();
+        CommentReferenceDto created = await comments.PostAsync(origin, provider.Pull.Identity, "Comment", null, CancellationToken.None);
+        CommentReferenceDto reply = await comments.ReplyAsync(origin, created, "Reply", CancellationToken.None);
         await comments.EditAsync(origin, reply, "Edit", CancellationToken.None);
         await comments.DeleteAsync(origin, reply, CancellationToken.None);
         Assert.Equal(new[] { "Comment", "Reply", "Edit", "Delete" }, provider.Commands);
@@ -122,15 +122,18 @@ public sealed class PullRequestQueryServiceTests
         var registrations = new ServiceCollection();
         var provider = new AlternateProvider();
         for (var i = 0; i < matches; i++)
+        {
             registrations.AddSingleton(new PullRequestProviderRegistration(origin => origin == AlternateProvider.Origin, provider, provider));
-        new ReviewsModule().ConfigureServices(registrations);
-        using var services = registrations.BuildServiceProvider();
-        var source = services.GetRequiredService<IPullRequestQueryService>();
+        }
 
-        var error = await Assert.ThrowsAsync<PullRequestAccessException>(async () =>
+        new ReviewsModule().ConfigureServices(registrations);
+        using ServiceProvider services = registrations.BuildServiceProvider();
+        IPullRequestQueryService source = services.GetRequiredService<IPullRequestQueryService>();
+
+        PullRequestAccessException error = await Assert.ThrowsAsync<PullRequestAccessException>(async () =>
             await source.ListActiveAsync(AlternateProvider.Origin, CancellationToken.None));
         Assert.Contains(message, error.Message);
-        var comments = services.GetRequiredService<IPullRequestCommentService>();
+        IPullRequestCommentService comments = services.GetRequiredService<IPullRequestCommentService>();
         var reference = new CommentReferenceDto(provider.Pull.Identity, CommentKind.General, "comment", "thread");
         await Assert.ThrowsAsync<PullRequestAccessException>(() => source.GetAsync(AlternateProvider.Origin, provider.Pull.Identity, CancellationToken.None));
         await Assert.ThrowsAsync<PullRequestAccessException>(() => source.GetDetailsAsync(AlternateProvider.Origin, provider.Pull.Identity, CancellationToken.None));
@@ -147,7 +150,7 @@ public sealed class PullRequestQueryServiceTests
     {
         var registrations = new ServiceCollection();
         new WorkspaceModule().ConfigureServices(registrations);
-        using var services = registrations.BuildServiceProvider();
+        using ServiceProvider services = registrations.BuildServiceProvider();
         Assert.Null(services.GetService<IPullRequestQueryService>());
         Assert.Null(services.GetService<IPullRequestCommentService>());
         Assert.Null(services.GetService<IGitOriginQueryService>());

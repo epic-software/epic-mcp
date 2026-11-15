@@ -81,7 +81,9 @@ public sealed class GitBranch
     {
         EnsureActive();
         if (tipSha is null || tipSha.Length != 40 || !tipSha.All(Uri.IsHexDigit))
+        {
             throw new ArgumentException("Use the full 40-character hexadecimal SHA-1.", nameof(tipSha));
+        }
 
         TipSha = tipSha;
         TipDateUtc = tipDate.ToUniversalTime();
@@ -111,7 +113,9 @@ public sealed class GitBranch
     private void EnsureActive()
     {
         if (State != BranchState.Active)
+        {
             throw new InvalidOperationException("Only an active branch can change.");
+        }
     }
 }
 

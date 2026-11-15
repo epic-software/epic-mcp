@@ -11,10 +11,14 @@ public sealed class AdoSettingsService(IConfigurationStorage storage) : IAdoSett
     /// <inheritdoc/>
     public async ValueTask<AdoSettings> GetSettingsAsync(CancellationToken cancellationToken)
     {
-        var values = await storage.GetValuesAsync(OwnerId, cancellationToken);
-        if (values is null) return new();
-        var value = values.Value;
-        var url = value.GetProperty("azureDevOpsOrganizationUrl");
+        JsonElement? values = await storage.GetValuesAsync(OwnerId, cancellationToken);
+        if (values is null)
+        {
+            return new();
+        }
+
+        JsonElement value = values.Value;
+        JsonElement url = value.GetProperty("azureDevOpsOrganizationUrl");
         Uri? stored = url.ValueKind == JsonValueKind.Null ? null : new Uri(url.GetString()!, UriKind.Absolute);
         return new(AdoOrganizationUrl.TryCreate(stored, out _) ? stored : null, value.GetProperty("azureDevOpsCommentWritingStyle").GetString()!);
     }
@@ -22,7 +26,7 @@ public sealed class AdoSettingsService(IConfigurationStorage storage) : IAdoSett
     public async ValueTask<AdoSettings> SaveSettingsAsync(Uri? organizationUrl, string commentWritingStyle, CancellationToken cancellationToken)
     {
         var settings = new AdoSettings(organizationUrl, commentWritingStyle);
-        var values = JsonSerializer.SerializeToElement(new { azureDevOpsOrganizationUrl = settings.AzureDevOpsOrganizationUrl?.AbsoluteUri, azureDevOpsCommentWritingStyle = settings.AzureDevOpsCommentWritingStyle });
+        JsonElement values = JsonSerializer.SerializeToElement(new { azureDevOpsOrganizationUrl = settings.AzureDevOpsOrganizationUrl?.AbsoluteUri, azureDevOpsCommentWritingStyle = settings.AzureDevOpsCommentWritingStyle });
         await storage.SaveValuesAsync(OwnerId, values, cancellationToken);
         return settings;
     }

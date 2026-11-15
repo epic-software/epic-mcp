@@ -25,7 +25,9 @@ public sealed class RevisionTests
     }
 
     [Theory]
-    [InlineData("lone\nline")] [InlineData("lone\rline")] [InlineData("ends\r")]
+    [InlineData("lone\nline")]
+    [InlineData("lone\rline")]
+    [InlineData("ends\r")]
     public void Construction_LoneLineEnding_RejectsWithoutNormalizing(string report)
     {
         Assert.Throws<ArgumentException>(() => Samples.Revision(report: report));
@@ -47,8 +49,8 @@ public sealed class RevisionTests
     [Fact]
     public void HasSameContent_DifferentIdentities_CompareExactScopedEvidence()
     {
-        var first = Samples.Revision("revision-a");
-        var second = Samples.Revision("revision-b");
+        ConcernContentRevision first = Samples.Revision("revision-a");
+        ConcernContentRevision second = Samples.Revision("revision-b");
 
         Assert.NotEqual(first.Reference, second.Reference);
         Assert.Equal(first.Digest, second.Digest);
@@ -65,8 +67,8 @@ public sealed class RevisionTests
     [InlineData("repository-a", "Concern", "Exact report\r\n", null, 2)]
     public void HasSameContent_ChangedEnvelopeOrReport_DoesNotReuseContent(string repository, string title, string report, string? blocks, int schema)
     {
-        var first = Samples.Revision();
-        var other = Samples.Revision("revision-b", repository, Samples.Content(title), report, blocks, schema);
+        ConcernContentRevision first = Samples.Revision();
+        ConcernContentRevision other = Samples.Revision("revision-b", repository, Samples.Content(title), report, blocks, schema);
 
         Assert.False(first.HasSameContent(other));
         Assert.NotEqual(first.Digest, other.Digest);
@@ -75,8 +77,8 @@ public sealed class RevisionTests
     [Fact]
     public void NullAndEmptyEvidenceInventories_RemainDifferentContent()
     {
-        var absent = Samples.Revision(content: Samples.Content());
-        var empty = Samples.Revision(content: Samples.Content(excerpts: new([]), citations: new([])));
+        ConcernContentRevision absent = Samples.Revision(content: Samples.Content());
+        ConcernContentRevision empty = Samples.Revision(content: Samples.Content(excerpts: new([]), citations: new([])));
 
         Assert.Null(absent.Content.CodeExcerpts);
         Assert.Empty(empty.Content.CodeExcerpts!);
@@ -87,7 +89,7 @@ public sealed class RevisionTests
     [Fact]
     public void CanonicalEnvelopeVersionOne_MatchesTheIndependentDigestVector()
     {
-        var revision = Samples.Revision();
+        ConcernContentRevision revision = Samples.Revision();
 
         Assert.Equal("52291863fb79f51949a36daadc8e78e348ecd5fa551f87bc27c664781c1ab4b1", revision.Digest);
     }
@@ -99,8 +101,8 @@ public sealed class RevisionTests
             new Citation("source", captures: new([new DocumentCapture("passage", "capture supplier")]))
         ]), reporter: new("reporter", "R", "external subject"),
             reproduction: new("plan", new([new ExecutionRun(ExecutionOutcome.Blocked, "run supplier", "output")])));
-        var first = Samples.Revision(content: Content());
-        var other = Samples.Revision("other-id", content: Content());
+        ConcernContentRevision first = Samples.Revision(content: Content());
+        ConcernContentRevision other = Samples.Revision("other-id", content: Content());
 
         Assert.Equal(first.Content, other.Content);
         Assert.Equal(first.Digest, other.Digest);

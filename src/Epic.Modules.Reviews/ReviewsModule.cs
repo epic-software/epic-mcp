@@ -49,7 +49,7 @@ public sealed class ReviewsModule : IMcpModule, IMcpAppIntegration
         new("resource", "findings_recent"), ..PullRequestReviewTools.Features, ..(_appResourceUri is null ? [] : ReviewTools.Features)];
     /// <inheritdoc />
     public IReadOnlyCollection<ModuleCapability> Capabilities => [
-        new("reviews.register", "findings_register"), new("reviews.read", "findings_get"), new("reviews.query", "findings_query")];
+        new(ReviewsActions.Register, "findings_register"), new(ReviewsActions.Read, "findings_get"), new(ReviewsActions.Query, "findings_query")];
 
     /// <inheritdoc />
     public void ConfigureServices(IServiceCollection services)

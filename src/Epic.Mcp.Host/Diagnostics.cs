@@ -37,6 +37,8 @@ internal static class Diagnostics
     {
         var path = Environment.GetEnvironmentVariable("MCP_TEST_SHUTDOWN_FILE");
         if (Enabled && path is not null)
+        {
             File.WriteAllText(path, JsonSerializer.Serialize(new { Shutdowns = 1, registry.InitializationCounts }, ModuleContract.Json) + "\r\n");
+        }
     }
 }

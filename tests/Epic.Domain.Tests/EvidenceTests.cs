@@ -13,7 +13,7 @@ public sealed class EvidenceTests
     [Fact]
     public void EvidenceList_CopiesSourceAndUsesSequenceEquality()
     {
-        var original = new[] { new Citation("first"), new Citation("second") };
+        Citation[] original = new[] { new Citation("first"), new Citation("second") };
         var snapshot = new EvidenceList<Citation>(original);
         original[0] = new("changed");
 
@@ -101,7 +101,7 @@ public sealed class EvidenceTests
     [Fact]
     public void VerificationObservation_PreservesSuppliedFactsAndDoesNotInferAuthority()
     {
-        var revision = Samples.Revision();
+        ConcernContentRevision revision = Samples.Revision();
         var pin = new SourcePin(new("examined-repository"), "examined-commit");
         var observation = new VerificationObservation(new("observation-a"), revision.Reference, pin, new("Authored conclusion"),
             Samples.At, Samples.At.AddDays(-1), "verification supplier", "preconditions", "limited scope");

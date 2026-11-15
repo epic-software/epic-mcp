@@ -15,7 +15,7 @@ public sealed class IndexDocuments(IIndexDocumentStore store)
     /// <returns>A durable receipt and whether this call created the document.</returns>
     /// <exception cref="ArgumentException">The destination, identity, filename, content or metadata is invalid.</exception>
     /// <exception cref="FormatException">The content is not valid base64.</exception>
-    /// <exception cref="InvalidOperationException">An operation identity is reused for different input or eight candidate document identities collide.</exception>
+    /// <exception cref="IndexConflictException">An operation identity is reused for different input or eight candidate document identities collide.</exception>
     /// <exception cref="IndexStorageException">Storage cannot commit or validate the retained receipt.</exception>
     /// <exception cref="OperationCanceledException">Cancellation is requested; a lost response can leave the commit outcome uncertain.</exception>
     /// <remarks>Retry uncertain outcomes with the same command. A receipt is an acknowledgement, not current catalog metadata.</remarks>
@@ -23,7 +23,7 @@ public sealed class IndexDocuments(IIndexDocumentStore store)
     {
         ArgumentNullException.ThrowIfNull(command);
         cancellationToken.ThrowIfCancellationRequested();
-        AdmittedUpload upload = AdmittedUpload.Create(command, DocumentId.New());
+        var upload = AdmittedUpload.Create(command, DocumentId.New());
         for (var attempt = 0; attempt < 8; attempt++)
         {
             cancellationToken.ThrowIfCancellationRequested();
@@ -33,7 +33,7 @@ public sealed class IndexDocuments(IIndexDocumentStore store)
             }
             upload = upload.WithDocumentId(DocumentId.New());
         }
-        throw new InvalidOperationException("Epic could not reserve a document ID. Retry the upload.");
+        throw new IndexConflictException("Epic could not reserve a document ID. Retry the upload.");
     }
 
     /// <summary>

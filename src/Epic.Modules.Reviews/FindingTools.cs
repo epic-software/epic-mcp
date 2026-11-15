@@ -1,7 +1,7 @@
 using System.ComponentModel;
 using System.Text.Json;
-using Epic.Reviews;
 using Epic.Mcp;
+using Epic.Reviews;
 using ModelContextProtocol.Server;
 
 namespace Epic.Modules.Reviews;
@@ -20,13 +20,12 @@ public sealed class FindingTools
     /// <param name="authorization">Caller permission and operation-budget policy.</param>
     /// <param name="cancellationToken">Caller cancellation forwarded to awaited application work; it cannot undo a committed write.</param>
     /// <returns>The committed or reconciled Finding.</returns>
-    /// <exception cref="UnauthorizedAccessException">The caller is not permitted to use this capability.</exception>
+    /// <exception cref="ModelContextProtocol.McpException">The caller is not permitted to use this capability, the request is invalid or storage failed.</exception>
     [McpServerTool(Name = "findings_register"), Description("Persist a Finding with a stable operation key. Reuse that key after response loss.")]
     public static ValueTask<Finding> RegisterAsync(RegisterFinding request, FindingService service,
         ICapabilityAuthorization authorization, CancellationToken cancellationToken)
     {
-        authorization.Demand("reviews.register");
-        return FindingProtocol.Execute(() => service.RegisterAsync(request, cancellationToken));
+        return FindingProtocol.Execute(authorization, ReviewsActions.Register, () => service.RegisterAsync(request, cancellationToken));
     }
     /// <summary>
     /// Authorizes retrieval of one durable Finding.
@@ -36,12 +35,11 @@ public sealed class FindingTools
     /// <param name="authorization">Caller permission and operation-budget policy.</param>
     /// <param name="cancellationToken">Caller cancellation forwarded to awaited application work; it cannot undo a committed write.</param>
     /// <returns>The persisted Finding, or null when absent.</returns>
-    /// <exception cref="UnauthorizedAccessException">The caller is not permitted to use this capability.</exception>
+    /// <exception cref="ModelContextProtocol.McpException">The caller is not permitted to use this capability, the request is invalid or storage failed.</exception>
     [McpServerTool(Name = "findings_get"), Description("Read a persisted Finding by retained identity or short display ID.")]
     public static ValueTask<Finding?> GetAsync(string id, FindingService service, ICapabilityAuthorization authorization, CancellationToken cancellationToken)
     {
-        authorization.Demand("reviews.read");
-        return FindingProtocol.Execute(() => service.GetAsync(id, cancellationToken));
+        return FindingProtocol.Execute(authorization, ReviewsActions.Read, () => service.GetAsync(id, cancellationToken));
     }
     /// <summary>
     /// Authorizes the bounded recent Finding query.
@@ -51,13 +49,12 @@ public sealed class FindingTools
     /// <param name="cancellationToken">Caller cancellation forwarded to awaited application work; it cannot undo a committed write.</param>
     /// <param name="text">Optional trimmed search text; null means all recent Findings.</param>
     /// <returns>At most 100 matches ordered by creation time descending, then retained identity.</returns>
-    /// <exception cref="UnauthorizedAccessException">The caller is not permitted to use this capability.</exception>
+    /// <exception cref="ModelContextProtocol.McpException">The caller is not permitted to use this capability, the request is invalid or storage failed.</exception>
     [McpServerTool(Name = "findings_query"), Description("Query at most 100 recent Findings by title or description.")]
     public static ValueTask<IReadOnlyList<Finding>> QueryAsync(FindingService service, ICapabilityAuthorization authorization,
         CancellationToken cancellationToken, string? text = null)
     {
-        authorization.Demand("reviews.query");
-        return FindingProtocol.Execute(() => service.QueryAsync(text, cancellationToken));
+        return FindingProtocol.Execute(authorization, ReviewsActions.Query, () => service.QueryAsync(text, cancellationToken));
     }
     /// <summary>
     /// Authorizes and serializes a recent Finding view.
@@ -66,12 +63,11 @@ public sealed class FindingTools
     /// <param name="authorization">Caller permission and operation-budget policy.</param>
     /// <param name="cancellationToken">Caller cancellation forwarded to awaited application work; it cannot undo a committed write.</param>
     /// <returns>Camel-case JSON for up to 100 recent Findings.</returns>
-    /// <exception cref="UnauthorizedAccessException">The caller is not permitted to use this capability.</exception>
+    /// <exception cref="ModelContextProtocol.McpException">The caller is not permitted to use this capability, the request is invalid or storage failed.</exception>
     [McpServerResource(Name = "findings_recent", UriTemplate = "findings://recent", MimeType = "application/json")]
     public static async ValueTask<string> RecentAsync(FindingService service, ICapabilityAuthorization authorization, CancellationToken cancellationToken)
     {
-        authorization.Demand("reviews.query");
-        return JsonSerializer.Serialize(await FindingProtocol.Execute(() => service.QueryAsync(null, cancellationToken)), ModuleContract.Json);
+        return JsonSerializer.Serialize(await FindingProtocol.Execute(authorization, ReviewsActions.Query, () => service.QueryAsync(null, cancellationToken)), ModuleContract.Json);
     }
 }
 
@@ -90,9 +86,9 @@ internal sealed class FindingActions(FindingService service, ICapabilityAuthoriz
         authorization.Demand(action);
         return await FindingProtocol.Execute<object?>(async () => action switch
         {
-            "reviews.register" => await service.RegisterAsync(input.Deserialize<RegisterFinding>(ModuleContract.Json)!, cancellationToken),
-            "reviews.read" => await service.GetAsync(input.GetProperty("id").GetString()!, cancellationToken),
-            "reviews.query" => await service.QueryAsync(input.TryGetProperty("text", out var text) ? text.GetString() : null, cancellationToken),
+            ReviewsActions.Register => await service.RegisterAsync(input.Deserialize<RegisterFinding>(ModuleContract.Json)!, cancellationToken),
+            ReviewsActions.Read => await service.GetAsync(input.GetProperty("id").GetString()!, cancellationToken),
+            ReviewsActions.Query => await service.QueryAsync(input.TryGetProperty("text", out JsonElement text) ? text.GetString() : null, cancellationToken),
             _ => throw new ArgumentException("Unknown action.")
         });
     }

@@ -1,9 +1,9 @@
-using Epic.Workspace.Contracts;
 using System.Globalization;
 using Epic.Connectors.GitHub.PullRequests.Dtos;
 using Epic.Connectors.GitHub.Transport;
 using Epic.Reviews.Contracts.PullRequests;
 using Epic.Reviews.Contracts.Repositories;
+using Epic.Workspace.Contracts;
 
 namespace Epic.Connectors.GitHub.PullRequests;
 
@@ -13,7 +13,9 @@ internal static class PullRequestMapping
     {
         if (pull.Number <= 0 || pull.Base.Repo is not { Id: > 0 } || string.IsNullOrWhiteSpace(pull.Head.Sha) ||
             string.IsNullOrWhiteSpace(pull.Base.Sha) || pull.HtmlUrl.Scheme != "https" || pull.HtmlUrl.Host != "github.com")
+        {
             throw GitHubApiConnection.InvalidResponse();
+        }
     }
 
     internal static PullRequestPreviewDto Preview(PullDto pull, IReadOnlyList<ReviewDto> reviews, DateTimeOffset observed) =>
@@ -37,10 +39,18 @@ internal static class PullRequestMapping
     internal static PullRequestReviewerDto[] Reviewers(PullDto pull, IReadOnlyList<ReviewDto> reviews)
     {
         var votes = new Dictionary<string, int>(StringComparer.OrdinalIgnoreCase);
-        foreach (var review in reviews.Where(review => review.State != "PENDING").OrderBy(review => review.SubmittedAt).ThenBy(review => review.Id))
+        foreach (ReviewDto? review in reviews.Where(review => review.State != "PENDING").OrderBy(review => review.SubmittedAt).ThenBy(review => review.Id))
         {
-            if (review.SubmittedAt is null) throw GitHubApiConnection.InvalidResponse();
-            if (review.User is not { } user) continue;
+            if (review.SubmittedAt is null)
+            {
+                throw GitHubApiConnection.InvalidResponse();
+            }
+
+            if (review.User is not { } user)
+            {
+                continue;
+            }
+
             switch (review.State)
             {
                 case "APPROVED": votes[user.Login] = 10; break;
@@ -49,8 +59,16 @@ internal static class PullRequestMapping
                 case "COMMENTED": votes.TryAdd(user.Login, 0); break;
             }
         }
-        foreach (var reviewer in pull.RequestedReviewers ?? []) votes.TryAdd(reviewer.Login, 0);
-        foreach (var team in pull.RequestedTeams ?? []) votes.TryAdd("team:" + team.Slug, 0);
+        foreach (UserDto reviewer in pull.RequestedReviewers ?? [])
+        {
+            votes.TryAdd(reviewer.Login, 0);
+        }
+
+        foreach (TeamDto team in pull.RequestedTeams ?? [])
+        {
+            votes.TryAdd("team:" + team.Slug, 0);
+        }
+
         return votes.Select(vote => new PullRequestReviewerDto(vote.Key, null, vote.Value)).ToArray();
     }
 
@@ -58,10 +76,26 @@ internal static class PullRequestMapping
     {
         var kind = file.Status switch { "added" => "Add", "removed" => "Delete", "renamed" => "Rename", "copied" => "Copy", _ => "Edit" };
         var change = new PullRequestChangeDto(file.Filename, kind, null, null, null, file.BlobUrl, file.PreviousFilename);
-        if (file.Additions < 0 || file.Deletions < 0) throw GitHubApiConnection.InvalidResponse();
-        if (file.Status == "added") return change with { AddedLines = file.Additions, ModifiedLines = 0, RemovedLines = 0 };
-        if (file.Status == "removed") return change with { AddedLines = 0, ModifiedLines = 0, RemovedLines = file.Deletions };
-        if (file.Patch is null) return change;
+        if (file.Additions < 0 || file.Deletions < 0)
+        {
+            throw GitHubApiConnection.InvalidResponse();
+        }
+
+        if (file.Status == "added")
+        {
+            return change with { AddedLines = file.Additions, ModifiedLines = 0, RemovedLines = 0 };
+        }
+
+        if (file.Status == "removed")
+        {
+            return change with { AddedLines = 0, ModifiedLines = 0, RemovedLines = file.Deletions };
+        }
+
+        if (file.Patch is null)
+        {
+            return change;
+        }
+
         var inserted = 0;
         var removed = 0;
         var modified = 0;
@@ -72,9 +106,18 @@ internal static class PullRequestMapping
         while (lines.ReadLine() is { } line)
         {
             if (line.StartsWith("@@", StringComparison.Ordinal)) { Flush(); inHunk = true; }
-            else if (inHunk && line.StartsWith('+')) blockInserted++;
-            else if (inHunk && line.StartsWith('-')) blockRemoved++;
-            else if (!line.StartsWith('\\')) Flush();
+            else if (inHunk && line.StartsWith('+'))
+            {
+                blockInserted++;
+            }
+            else if (inHunk && line.StartsWith('-'))
+            {
+                blockRemoved++;
+            }
+            else if (!line.StartsWith('\\'))
+            {
+                Flush();
+            }
         }
         Flush();
         return inserted == file.Additions && removed == file.Deletions

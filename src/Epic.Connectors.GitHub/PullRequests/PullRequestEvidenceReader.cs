@@ -66,7 +66,7 @@ internal sealed class PullRequestEvidenceReader
         (PullRequestPolicyDto[] policies, int? requiredApprovals) = PullRequestPolicyMapping.Map(observation, rules ?? []);
         if (rules is null)
         {
-            policies = [..policies, new("Repository rules", "Unavailable on this GitHub plan", false)];
+            policies = [.. policies, new("Repository rules", "Unavailable on this GitHub plan", false)];
         }
         int submittedReviewBodies = reviews.Count(review =>
             !string.IsNullOrWhiteSpace(review.Body) && review.State != "PENDING");

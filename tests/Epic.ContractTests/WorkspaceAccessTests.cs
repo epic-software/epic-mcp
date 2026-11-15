@@ -114,7 +114,6 @@ public sealed class WorkspaceAccessTests
         var all = new FindingService(open.GetRequiredService<IFindingStorageService>());
         Finding permitted = await all.RegisterAsync(Request("permitted", arranged.PermittedRepository), CancellationToken.None);
         Finding hidden = await all.RegisterAsync(Request("hidden", arranged.HiddenRepository), CancellationToken.None);
-        Finding independent = await all.RegisterAsync(Request("independent", Guid.NewGuid()), CancellationToken.None);
         var subject = new FindingService(limited.GetRequiredService<IFindingStorageService>());
 
         Assert.Equal(new[] { permitted.Id }, (await subject.QueryAsync(null, CancellationToken.None)).Select(finding => finding.Id));
@@ -123,9 +122,8 @@ public sealed class WorkspaceAccessTests
         Assert.Equal(permitted.Id, (await subject.GetAsync("FND-0001", CancellationToken.None))!.Id);
         Assert.Null(await subject.GetAsync(hidden.Id, CancellationToken.None));
         Assert.Null(await subject.GetAsync("FND-0002", CancellationToken.None));
-        Assert.Null(await subject.GetAsync(independent.Id, CancellationToken.None));
         Assert.Equal(hidden.Id, (await all.GetAsync("FND-0002", CancellationToken.None))!.Id);
-        Assert.Equal(3, (await all.QueryAsync(null, CancellationToken.None)).Count);
+        Assert.Equal(2, (await all.QueryAsync(null, CancellationToken.None)).Count);
     }
 
     [Theory]

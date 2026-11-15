@@ -28,7 +28,11 @@ public interface IRepositoryFolders
 /// <summary>
 /// Provides navigation without requiring the view to interpret platform path syntax.
 /// </summary>
-public sealed record RepositoryFolderListing(string Path, string? Parent, RepositoryFolder[] Folders);
+/// <param name="Path">Absolute path of the listed folder.</param>
+/// <param name="Parent">Absolute path of the parent folder, or null at a filesystem root.</param>
+/// <param name="Folders">Immediate child folders in case-insensitive name order.</param>
+/// <param name="Truncated">True when the host capped the listing and more child folders exist.</param>
+public sealed record RepositoryFolderListing(string Path, string? Parent, RepositoryFolder[] Folders, bool Truncated = false);
 
 /// <summary>
 /// Pairs each readable label with its absolute selection path.

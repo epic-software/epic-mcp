@@ -17,24 +17,24 @@ public sealed class RecoveryTests
     public async Task Register_AfterCommittedResponseIsDiscarded_ReconcilesOneIdentityAfterRestart()
     {
         var path = Path.Combine(ServerProcess.Repository, "artifacts", "tests", Guid.NewGuid() + ".db");
-        var input = CompositionCases.ValidArguments("findings_register");
+        Dictionary<string, object?> input = CompositionCases.ValidArguments("findings_register");
         string committedId;
         string committedAt;
-        await using (var first = await ServerProcess.StartAsync("reviews,workspace-catalog", extra: new() { ["EPIC_DATABASE"] = path }))
+        await using (ServerProcess first = await ServerProcess.StartAsync("reviews,workspace-catalog", extra: new() { ["EPIC_DATABASE"] = path }, seedCatalog: true))
         {
-            var discarded = await first.Client.CallToolAsync("findings_register", input);
+            CallToolResult discarded = await first.Client.CallToolAsync("findings_register", input);
             Assert.False(discarded.IsError == true);
-            var rows = await first.ActionJsonAsync("reviews.query", new { text = "Title 31" });
-            var stored = Assert.Single(rows.EnumerateArray());
+            JsonElement rows = await first.ActionJsonAsync("reviews.query", new { text = "Title 31" });
+            JsonElement stored = Assert.Single(rows.EnumerateArray());
             committedId = stored.GetProperty("id").GetString()!;
             committedAt = stored.GetProperty("registeredAt").GetString()!;
         }
-        await using var subject = await ServerProcess.StartAsync("reviews,workspace-catalog", extra: new() { ["EPIC_DATABASE"] = path });
+        await using ServerProcess subject = await ServerProcess.StartAsync("reviews,workspace-catalog", extra: new() { ["EPIC_DATABASE"] = path }, seedCatalog: true);
 
-        var replay = await subject.Client.CallToolAsync("findings_register", input);
+        CallToolResult replay = await subject.Client.CallToolAsync("findings_register", input);
         Assert.False(replay.IsError == true);
         using var resultJson = JsonDocument.Parse(Assert.Single(replay.Content.OfType<TextContentBlock>()).Text);
-        var result = resultJson.RootElement;
+        JsonElement result = resultJson.RootElement;
 
         Assert.Equal(committedId, result.GetProperty("id").GetString());
         Assert.Equal(committedAt, result.GetProperty("registeredAt").GetString());
@@ -48,11 +48,11 @@ public sealed class RecoveryTests
     {
         var path = Path.Combine(ServerProcess.Repository, "artifacts", "tests", Guid.NewGuid() + ".db");
         var environment = new Dictionary<string, string?> { ["EPIC_DATABASE"] = path };
-        await using var first = await ServerProcess.StartAsync("reviews,workspace-catalog", extra: environment);
-        await using var second = await ServerProcess.StartAsync("reviews,workspace-catalog", extra: environment);
+        await using ServerProcess first = await ServerProcess.StartAsync("reviews,workspace-catalog", extra: environment, seedCatalog: true);
+        await using ServerProcess second = await ServerProcess.StartAsync("reviews,workspace-catalog", extra: environment, seedCatalog: true);
         var input = CompositionCases.ValidArguments("findings_register")["request"]!;
 
-        var results = await Task.WhenAll(first.ActionJsonAsync("reviews.register", input), second.ActionJsonAsync("reviews.register", input));
+        JsonElement[] results = await Task.WhenAll(first.ActionJsonAsync("reviews.register", input), second.ActionJsonAsync("reviews.register", input));
 
         Assert.Equal(results[0].GetProperty("id").GetString(), results[1].GetProperty("id").GetString());
         Assert.Equal(results[0].GetProperty("registeredAt").GetString(), results[1].GetProperty("registeredAt").GetString());
@@ -72,8 +72,8 @@ public sealed class RecoveryTests
         };
         for (var attempt = 0; attempt < 2; attempt++)
         {
-            await using var host = await ServerProcess.StartAsync("reviews,workspace-catalog", extra: environment);
-            var rows = await host.ActionJsonAsync("reviews.query", new { });
+            await using ServerProcess host = await ServerProcess.StartAsync("reviews,workspace-catalog", extra: environment, seedCatalog: true);
+            JsonElement rows = await host.ActionJsonAsync("reviews.query", new { });
             Assert.Empty(rows.EnumerateArray());
         }
     }
@@ -96,7 +96,7 @@ public sealed class RecoveryTests
         }.ToString()))
         {
             await connection.OpenAsync();
-            await using var command = connection.CreateCommand();
+            await using SqliteCommand command = connection.CreateCommand();
             command.CommandText = "SELECT count(*) FROM Concepts";
             Assert.Equal(31L, await command.ExecuteScalarAsync());
             command.CommandText = "SELECT count(*) FROM IndexDocuments";
@@ -107,8 +107,8 @@ public sealed class RecoveryTests
             Assert.Equal("wal", await command.ExecuteScalarAsync());
         }
 
-        await using var host = await ServerProcess.StartAsync("reviews,workspace-catalog", extra: new() { ["EPIC_DATABASE"] = path });
-        var rows = await host.ActionJsonAsync("reviews.query", new { });
+        await using ServerProcess host = await ServerProcess.StartAsync("reviews,workspace-catalog", extra: new() { ["EPIC_DATABASE"] = path }, seedCatalog: true);
+        JsonElement rows = await host.ActionJsonAsync("reviews.query", new { });
         Assert.Empty(rows.EnumerateArray());
     }
 
@@ -123,14 +123,16 @@ public sealed class RecoveryTests
         await PrepareWithoutTableAsync(path, table);
 
         var environment = new Dictionary<string, string?> { ["EPIC_DATABASE"] = path };
-        var result = await ServerProcess.FailedStartAsync(affected, ServerProcess.PublishRoot, environment);
+        (int ExitCode, string Error, string Output) result = await ServerProcess.FailedStartAsync(affected, ServerProcess.PublishRoot, environment);
         Assert.Equal(1, result.ExitCode);
         Assert.Contains($"Missing database column {table}.", result.Error, StringComparison.Ordinal);
 
-        await using var server = await ServerProcess.StartAsync(unaffected, extra: environment);
-        var initialized = (await server.ProbeAsync()).GetProperty("initializationCounts");
+        await using ServerProcess server = await ServerProcess.StartAsync(unaffected, extra: environment);
+        JsonElement initialized = (await server.ProbeAsync()).GetProperty("initializationCounts");
         foreach (var module in unaffected.Split(','))
+        {
             Assert.Equal(1, initialized.GetProperty(module).GetInt32());
+        }
     }
 
     [Theory, Trait("Requirement", "selection"), Trait("Requirement", "database-physical-schema")]
@@ -144,7 +146,7 @@ public sealed class RecoveryTests
         var path = Path.Combine(ServerProcess.Repository, "artifacts", "tests", Guid.NewGuid() + ".db");
         await PrepareWithoutTableAsync(path, table);
 
-        var result = await ServerProcess.FailedStartAsync(selection, ServerProcess.PublishRoot,
+        (int ExitCode, string Error, string Output) result = await ServerProcess.FailedStartAsync(selection, ServerProcess.PublishRoot,
             new() { ["EPIC_DATABASE"] = path });
 
         Assert.Equal(1, result.ExitCode);
@@ -159,7 +161,7 @@ public sealed class RecoveryTests
         Directory.CreateDirectory(Path.GetDirectoryName(path)!);
         await File.WriteAllBytesAsync(path, new byte[1024]);
 
-        var result = await ServerProcess.FailedStartAsync("reviews,workspace-catalog", ServerProcess.PublishRoot,
+        (int ExitCode, string Error, string Output) result = await ServerProcess.FailedStartAsync("reviews,workspace-catalog", ServerProcess.PublishRoot,
             new() { ["EPIC_DATABASE"] = path });
 
         Assert.Equal(1, result.ExitCode);
@@ -175,7 +177,7 @@ public sealed class RecoveryTests
             Pooling = false
         }.ToString());
         await connection.OpenAsync();
-        await using var command = connection.CreateCommand();
+        await using SqliteCommand command = connection.CreateCommand();
         command.CommandText = $"DROP TABLE {table}";
         await command.ExecuteNonQueryAsync();
     }

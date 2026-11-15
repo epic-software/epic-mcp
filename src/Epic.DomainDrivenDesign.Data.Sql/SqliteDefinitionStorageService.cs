@@ -1,6 +1,7 @@
 using Epic.DomainDrivenDesign.Domain;
 using Microsoft.Data.Sqlite;
 using Microsoft.EntityFrameworkCore;
+using Microsoft.EntityFrameworkCore.Storage;
 
 namespace Epic.DomainDrivenDesign.Data.Sql;
 
@@ -19,9 +20,9 @@ internal sealed class SqliteDefinitionStorageService(IDbContextFactory<DomainDri
     public DefinitionSnapshot Read(CancellationToken cancellationToken)
     {
         cancellationToken.ThrowIfCancellationRequested();
-        using var db = factory.CreateDbContext();
+        using DomainDrivenDesignDbContext db = factory.CreateDbContext();
         db.Database.OpenConnection();
-        using var transaction = ((SqliteConnection)db.Database.GetDbConnection()).BeginTransaction(deferred: true);
+        using SqliteTransaction transaction = ((SqliteConnection)db.Database.GetDbConnection()).BeginTransaction(deferred: true);
         db.Database.UseTransaction(transaction);
         var snapshot = new DefinitionSnapshot(
             db.Set<ContextDefinition>().AsNoTracking().OrderBy(row => EF.Functions.Collate(row.Name, "NOCASE")).ToArray(),
@@ -38,12 +39,12 @@ internal sealed class SqliteDefinitionStorageService(IDbContextFactory<DomainDri
     /// <inheritdoc/>
     public T Edit<T>(string contextId, Func<BoundedContext, T> edit, CancellationToken cancellationToken) => Write(db =>
     {
-        var context = db.Set<ContextDefinition>().Find(contextId) ?? throw new DefinitionEditException("Bounded context not found.");
-        var concepts = db.Set<ConceptDefinition>().Where(item => item.ContextId == contextId).ToArray();
-        var fields = db.Set<FieldDefinition>().Where(item => item.ContextId == contextId).ToArray();
-        var relationships = db.Set<ConceptRelationship>().Where(item => item.ContextId == contextId).ToArray();
+        ContextDefinition context = db.Set<ContextDefinition>().Find(contextId) ?? throw new DefinitionEditException("Bounded context not found.");
+        ConceptDefinition[] concepts = db.Set<ConceptDefinition>().Where(item => item.ContextId == contextId).ToArray();
+        FieldDefinition[] fields = db.Set<FieldDefinition>().Where(item => item.ContextId == contextId).ToArray();
+        ConceptRelationship[] relationships = db.Set<ConceptRelationship>().Where(item => item.ContextId == contextId).ToArray();
         var aggregate = BoundedContext.Restore(context, concepts, fields, relationships);
-        var result = edit(aggregate);
+        T? result = edit(aggregate);
         db.Entry(context).CurrentValues.SetValues(aggregate.Definition);
         Synchronize(db, concepts, aggregate.Concepts, item => item.Id);
         Synchronize(db, fields, aggregate.Fields, item => item.Id);
@@ -54,11 +55,11 @@ internal sealed class SqliteDefinitionStorageService(IDbContextFactory<DomainDri
     private T Write<T>(Func<DomainDrivenDesignDbContext, T> edit, CancellationToken cancellationToken)
     {
         cancellationToken.ThrowIfCancellationRequested();
-        using var db = factory.CreateDbContext();
-        using var transaction = db.Database.BeginTransaction();
+        using DomainDrivenDesignDbContext db = factory.CreateDbContext();
+        using IDbContextTransaction transaction = db.Database.BeginTransaction();
         try
         {
-            var result = edit(db);
+            T? result = edit(db);
             cancellationToken.ThrowIfCancellationRequested();
             db.SaveChanges();
             transaction.Commit();
@@ -78,10 +79,16 @@ internal sealed class SqliteDefinitionStorageService(IDbContextFactory<DomainDri
         where T : class where TKey : notnull
     {
         var retained = previous.ToDictionary(key);
-        foreach (var row in current)
+        foreach (T row in current)
         {
-            if (retained.Remove(key(row), out var existing)) db.Entry(existing).CurrentValues.SetValues(row);
-            else db.Add(row);
+            if (retained.Remove(key(row), out T? existing))
+            {
+                db.Entry(existing).CurrentValues.SetValues(row);
+            }
+            else
+            {
+                db.Add(row);
+            }
         }
         db.RemoveRange(retained.Values);
     }

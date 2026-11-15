@@ -64,13 +64,19 @@ public sealed record ConcernContent
         var excerptIds = new HashSet<string>(StringComparer.Ordinal);
         if (codeExcerpts is not null)
         {
-            foreach (var excerpt in codeExcerpts)
+            foreach (CodeExcerpt excerpt in codeExcerpts)
+            {
                 if (excerpt.Id is { } id && !excerptIds.Add(id))
+                {
                     throw new ArgumentException("Excerpt IDs must be unique within a revision.", nameof(codeExcerpts));
+                }
+            }
         }
 
         if (chainOfEvents?.Steps.Any(step => step.CodeExcerptId is { } id && !excerptIds.Contains(id)) == true)
+        {
             throw new ArgumentException("Every cited excerpt must exist in the same revision.", nameof(chainOfEvents));
+        }
 
         Title = DomainGuard.Text(title, nameof(title));
         ShortDescription = DomainGuard.Text(shortDescription, nameof(shortDescription));

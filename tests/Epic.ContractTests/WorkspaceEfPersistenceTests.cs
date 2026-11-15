@@ -122,7 +122,7 @@ public sealed class WorkspaceEfPersistenceTests
     }
 
     [Fact]
-    public async Task ReviewRegistration_RetainsEvidenceWithoutCreatingWorkspaceRepositoryRows()
+    public async Task ReviewRegistration_RejectsRepositoriesTheCatalogDoesNotKnow()
     {
         using var directory = new TemporaryDirectory();
         string path = Path.Combine(directory.Path, "epic.db");
@@ -132,16 +132,23 @@ public sealed class WorkspaceEfPersistenceTests
         services.AddReviewsPersistence(path);
         await using ServiceProvider provider = services.BuildServiceProvider();
         var service = new Epic.Reviews.FindingService(provider.GetRequiredService<Epic.Reviews.IFindingStorageService>());
-        Guid repository = Guid.NewGuid();
+        var repository = Guid.NewGuid();
         var request = new Epic.Reviews.RegisterFinding("independent-operation", "Title", "Description", "Owner",
             "repository", "revision", 1, "High", "", repository);
 
+        // Admission goes through the catalog port; the Findings table never gains a foreign key into the Workspace tables.
+        await Assert.ThrowsAsync<ArgumentException>(() => service.RegisterAsync(request, CancellationToken.None).AsTask());
+        Assert.Null(provider.GetRequiredService<IWorkspaceCatalogQueryService>().FindRepository(repository));
+        await using (EpicDbContext rejected = EpicDbContextFactory.Create(path))
+        {
+            Assert.Equal(0, await rejected.Database.SqlQueryRaw<int>("SELECT count(*) AS Value FROM Findings").SingleAsync());
+            rejected.InsertRepository(repository.ToString("D"), WorkspaceCatalogScope.OrganizationId.ToString("D"), "Local");
+        }
+
         Finding finding = await service.RegisterAsync(request, CancellationToken.None);
         Assert.Equal(finding, await service.RegisterAsync(request, CancellationToken.None));
-        Assert.Null(provider.GetRequiredService<IWorkspaceCatalogQueryService>().FindRepository(repository));
         Assert.Empty(provider.GetRequiredService<IWorkspaceCatalogQueryService>().ListWorkspaces());
         await using EpicDbContext db = EpicDbContextFactory.Create(path);
-        Assert.Equal(0, await db.Database.SqlQueryRaw<int>("SELECT count(*) AS Value FROM Repositories").SingleAsync());
         Assert.Equal(1, await db.Database.SqlQueryRaw<int>("SELECT count(*) AS Value FROM Findings").SingleAsync());
     }
 

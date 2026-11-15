@@ -122,11 +122,12 @@ public sealed class ReviewsPersistenceTests
     {
         using var directory = new TemporaryDirectory();
         var service = new FindingService(await OpenAsync(directory));
-        var repositoryId = FixtureIds.Repository.ToString("D");
+        var hostedRepository = Guid.NewGuid();
+        var repositoryId = hostedRepository.ToString("D");
         var organization = Guid.NewGuid();
         var provider = new ProviderConnection(Guid.NewGuid(), organization, RemoteProvider.GitHub, new Uri("https://api.github.com"));
         var target = new PullRequestRepository("github", "acme", "native-billing");
-        var repository = new GitRepository(FixtureIds.Repository, organization);
+        var repository = new GitRepository(hostedRepository, organization);
         RepositoryRemote remote = repository.LinkHostedRemote(new Uri("https://github.com/acme/billing.git"), provider, "acme/billing", new(target.Provider, target.Organization, target.NativeRepositoryId));
         HostedRepositoryTarget hosted = remote.HostedTarget!;
         await using EpicDbContext db = Context(directory);
@@ -150,7 +151,7 @@ public sealed class ReviewsPersistenceTests
         }
 
         Task<Epic.Reviews.Finding> Register(PullRequestRepository identity) =>
-            service.RegisterAsync(Request with { PullRequest = PullRequestPayload.FromDomain(Observe(identity)) }, Token).AsTask();
+            service.RegisterAsync(Request with { RepositoryId = hostedRepository, PullRequest = PullRequestPayload.FromDomain(Observe(identity)) }, Token).AsTask();
 
         PullRequest Observe(PullRequestRepository identity) =>
             new(identity, 42, null, null, null, null, "Change", "open", false, null, null, null, null, Later);
@@ -284,10 +285,12 @@ public sealed class ReviewsPersistenceTests
         SqliteFindingStorageService repository = await OpenAsync(directory);
         var service = new FindingService(repository);
         Reviews.Finding finding = await service.RegisterAsync(Request, Token);
+        var foreignRepository = Guid.NewGuid();
+        await CatalogSeed.EnsureRepositoryAsync(Path.Combine(directory.Path, "reviews.db"), foreignRepository, Token);
         await service.RegisterAsync(Request with
         {
             OperationKey = "foreign-repository-operation",
-            RepositoryId = Guid.NewGuid(),
+            RepositoryId = foreignRepository,
             RevisionId = "foreign-revision"
         }, Token);
         await using EpicDbContext db = Context(directory);
@@ -329,7 +332,6 @@ public sealed class ReviewsPersistenceTests
             .AddNote(new("first"), "Second note body", Later.AddMinutes(3), new(new("repo"), "commit", "src/example.cs"));
 
         await using EpicDbContext db = Context(directory);
-        db.InsertRepository(FixtureIds.Repository.ToString("D"), Guid.Empty.ToString("D"), "Local");
         await StageFlagAsync(db, flag.Accept(new("accepted-finding"), new("accept"), "decider", Later).Flag,
             FixtureIds.Repository.ToString("D"));
         await ReviewTestData.StageFindingAsync(db, finding, Token, FixtureIds.Repository.ToString("D"));
@@ -500,7 +502,6 @@ public sealed class ReviewsPersistenceTests
             .Dismiss(new("dismiss-operation"), "reviewer", Later, "Retained reason");
         await using (EpicDbContext db = Context(directory))
         {
-            db.InsertRepository(FixtureIds.Repository.ToString("D"), Guid.Empty.ToString("D"), "Local");
             await StageFlagAsync(db, dismissed, FixtureIds.Repository.ToString("D"));
             await db.SaveChangesAsync(Token);
         }
@@ -520,11 +521,11 @@ public sealed class ReviewsPersistenceTests
     {
         using var directory = new TemporaryDirectory();
         await OpenAsync(directory);
-        var repositoryId = FixtureIds.Repository.ToString("D");
+        var repositoryId = Guid.NewGuid().ToString("D");
         var workspaceId = Guid.NewGuid();
         var organizationId = Guid.NewGuid().ToString("D");
         ConcernContentRevision original = Request.Validate().Revision;
-        Severity legacySeverity = Severity.FromRetained("major");
+        var legacySeverity = Severity.FromRetained("major");
         var revision = new ConcernContentRevision(original.Reference, original.SchemaVersion,
             new(original.Content.Title, original.Content.ShortDescription, legacySeverity), original.GetReportBytes());
         var flag = Flag.Raise(new("concurrent-flag"), new("owner"), revision, Later.AddHours(-1), "raiser");
@@ -584,6 +585,7 @@ public sealed class ReviewsPersistenceTests
     {
         SqliteFindingStorageService repository = ReviewAdapters.Findings(new ContextFactory(directory));
         await EpicDatabaseMigrator.ApplyAsync(Path.Combine(directory.Path, "reviews.db"), Token);
+        await CatalogSeed.EnsureRepositoryAsync(Path.Combine(directory.Path, "reviews.db"), FixtureIds.Repository, Token);
         return repository;
     }
 

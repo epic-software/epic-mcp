@@ -1,4 +1,3 @@
-using DomainFinding = Epic.Reviews.Domain.Finding;
 using Epic.Reviews.Domain;
 using Epic.Reviews.Domain.Base;
 using Epic.Reviews.Domain.Code;
@@ -6,6 +5,7 @@ using Epic.Reviews.Domain.Flag;
 using Epic.Reviews.Domain.PullRequests;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.EntityFrameworkCore.Metadata.Builders;
+using DomainFinding = Epic.Reviews.Domain.Finding;
 
 namespace Epic.Reviews.Data.Sql;
 

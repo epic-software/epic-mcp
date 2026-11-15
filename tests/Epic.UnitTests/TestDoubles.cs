@@ -1,5 +1,5 @@
-using Epic.Reviews;
 using Epic.Mcp;
+using Epic.Reviews;
 using Microsoft.Extensions.DependencyInjection;
 
 namespace Epic.UnitTests;

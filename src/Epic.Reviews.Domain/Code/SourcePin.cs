@@ -33,6 +33,8 @@ public sealed record SourcePin
         Commit = DomainGuard.Text(commit, nameof(commit));
         CodeReference = codeReference;
         if (codeReference is not null && (codeReference.RepositoryKey != repositoryKey || codeReference.Commit != commit))
+        {
             throw new ArgumentException("Code placement must match the pinned repository and commit.", nameof(codeReference));
+        }
     }
 }

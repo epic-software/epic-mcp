@@ -1,7 +1,7 @@
-using Epic.Workspace;
 using System.ComponentModel;
 using System.Diagnostics;
 using System.Text;
+using Epic.Workspace;
 
 namespace Epic.Infra.Git;
 
@@ -33,39 +33,27 @@ internal static class GitDiffCommand
         cancellationToken.ThrowIfCancellationRequested();
         var marker = Path.Combine(checkout, ".git");
         if (!Directory.Exists(marker) && !File.Exists(marker))
-            throw new RepositoryChangesException("The registered folder is not a Git checkout root.");
-
-        var start = new ProcessStartInfo("git")
         {
-            WorkingDirectory = checkout,
-            RedirectStandardInput = true,
-            RedirectStandardOutput = true,
-            RedirectStandardError = true,
-            UseShellExecute = false,
-            CreateNoWindow = true
-        };
-        foreach (var name in RedirectingVariables) start.Environment.Remove(name);
-        // Prevent discovery of a parent checkout if the registered checkout disappears or its marker is invalid.
-        start.Environment["GIT_CEILING_DIRECTORIES"] = Path.GetDirectoryName(Path.TrimEndingDirectorySeparator(checkout)) ?? "";
-        start.Environment["GIT_OPTIONAL_LOCKS"] = "0";
-        start.Environment["GIT_NO_LAZY_FETCH"] = "1";
-        start.Environment["GIT_TERMINAL_PROMPT"] = "0";
-        start.Environment["LC_ALL"] = "C";
-        foreach (var argument in new[] { "--no-pager", "--literal-pathspecs", "-c", "core.fsmonitor=false" })
-            start.ArgumentList.Add(argument);
-        foreach (var argument in arguments) start.ArgumentList.Add(argument);
+            throw new RepositoryChangesException("The registered folder is not a Git checkout root.");
+        }
+
+        ProcessStartInfo start = Prepare(checkout, arguments);
 
         using var timeout = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken);
         timeout.CancelAfter(TimeSpan.FromSeconds(10));
         try
         {
-            using var process = Process.Start(start)!;
+            using Process process = Process.Start(start)!;
             try
             {
                 process.StandardInput.Close();
-                var error = process.StandardError.BaseStream.CopyToAsync(Stream.Null, timeout.Token);
-                var (output, truncated) = await ReadAsync(process.StandardOutput.BaseStream, limit, timeout.Token);
-                if (truncated) Stop(process);
+                Task error = process.StandardError.BaseStream.CopyToAsync(Stream.Null, timeout.Token);
+                (string? output, bool truncated) = await ReadAsync(process.StandardOutput.BaseStream, limit, timeout.Token);
+                if (truncated)
+                {
+                    Stop(process);
+                }
+
                 await Task.WhenAll(process.WaitForExitAsync(timeout.Token), error);
                 return new(process.ExitCode, output, truncated);
             }
@@ -81,11 +69,60 @@ internal static class GitDiffCommand
         }
     }
 
+    /// <summary>
+    /// Prepares the one hardened Git start that every read on a registered checkout shares.
+    /// </summary>
+    /// <param name="checkout">The checkout root that becomes the working directory.</param>
+    /// <param name="arguments">Already separated Git command arguments; no shell interpolation is performed.</param>
+    /// <returns>Start information with redirected streams, no shell and no window.</returns>
+    /// <remarks>
+    /// Removes environment variables that redirect Git to another repository or inject configuration,
+    /// stops discovery above the checkout, and disables the pager, prompts, optional locks, lazy
+    /// fetches and the file-monitor hook. The caller starts and owns the process.
+    /// </remarks>
+    internal static ProcessStartInfo Prepare(string checkout, IReadOnlyList<string> arguments)
+    {
+        var start = new ProcessStartInfo("git")
+        {
+            WorkingDirectory = checkout,
+            RedirectStandardInput = true,
+            RedirectStandardOutput = true,
+            RedirectStandardError = true,
+            UseShellExecute = false,
+            CreateNoWindow = true
+        };
+        foreach (string name in RedirectingVariables)
+        {
+            start.Environment.Remove(name);
+        }
+
+        // Prevent discovery of a parent checkout if the registered checkout disappears or its marker is invalid.
+        start.Environment["GIT_CEILING_DIRECTORIES"] = Path.GetDirectoryName(Path.TrimEndingDirectorySeparator(checkout)) ?? "";
+        start.Environment["GIT_OPTIONAL_LOCKS"] = "0";
+        start.Environment["GIT_NO_LAZY_FETCH"] = "1";
+        start.Environment["GIT_TERMINAL_PROMPT"] = "0";
+        start.Environment["LC_ALL"] = "C";
+        foreach (string argument in new[] { "--no-pager", "--literal-pathspecs", "-c", "core.fsmonitor=false" })
+        {
+            start.ArgumentList.Add(argument);
+        }
+
+        foreach (string argument in arguments)
+        {
+            start.ArgumentList.Add(argument);
+        }
+
+        return start;
+    }
+
     private static void Stop(Process process)
     {
         try
         {
-            if (!process.HasExited) process.Kill(entireProcessTree: true);
+            if (!process.HasExited)
+            {
+                process.Kill(entireProcessTree: true);
+            }
         }
         catch (InvalidOperationException) { /* The process exited after the check. */ }
     }
@@ -97,8 +134,16 @@ internal static class GitDiffCommand
         while (true)
         {
             var count = await stream.ReadAsync(buffer, cancellationToken);
-            if (count == 0) return (Encoding.UTF8.GetString(output.GetBuffer(), 0, (int)output.Length), false);
-            if (output.Length + count > limit) return ("", true);
+            if (count == 0)
+            {
+                return (Encoding.UTF8.GetString(output.GetBuffer(), 0, (int)output.Length), false);
+            }
+
+            if (output.Length + count > limit)
+            {
+                return ("", true);
+            }
+
             output.Write(buffer, 0, count);
         }
     }

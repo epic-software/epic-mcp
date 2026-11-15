@@ -1,5 +1,7 @@
-using Epic.Testing;
+using System.Data.Common;
+using Epic.Reviews.Contracts;
 using Epic.Reviews.Data.Sql;
+using Epic.Testing;
 using Microsoft.Data.Sqlite;
 using Microsoft.EntityFrameworkCore;
 using Xunit;
@@ -23,7 +25,7 @@ public sealed class CompositionTests
     [EpicRequirement("test-platform-migration")]
     public async Task ContextFactory_ProductionComposition_UsesMigratedSqlitePolicy()
     {
-        await using var scenario = await ReviewsScenario.CreateAsync();
+        await using ReviewsScenario scenario = await ReviewsScenario.CreateAsync();
 
         await using ReviewsDbContext context = await scenario.ExecuteAsync<IDbContextFactory<ReviewsDbContext>, ReviewsDbContext>(
             (factory, token) => factory.CreateDbContextAsync(token));
@@ -35,7 +37,7 @@ public sealed class CompositionTests
         Assert.True(policy.ForeignKeys);
         Assert.Equal(30, policy.DefaultTimeout);
         await context.Database.OpenConnectionAsync(scenario.Token);
-        await using var command = context.Database.GetDbConnection().CreateCommand();
+        await using DbCommand command = context.Database.GetDbConnection().CreateCommand();
         command.CommandText = "PRAGMA journal_mode";
         Assert.Equal("wal", await command.ExecuteScalarAsync(scenario.Token));
         command.CommandText = "PRAGMA foreign_keys";
@@ -55,12 +57,12 @@ public sealed class CompositionTests
     [EpicRequirement("reviews-composition-boundary")]
     public async Task ReadAsync_AnotherScenarioHasCommittedFlag_ReturnsEmptyInventory()
     {
-        await using var first = await ReviewsScenario.CreateAsync();
-        await using var second = await ReviewsScenario.CreateAsync();
+        await using ReviewsScenario first = await ReviewsScenario.CreateAsync();
+        await using ReviewsScenario second = await ReviewsScenario.CreateAsync();
         await first.RaiseAsync("isolated");
         Assert.NotNull(await first.FlagAsync("isolated"));
 
-        var empty = await second.SnapshotAsync();
+        ReviewSnapshot empty = await second.SnapshotAsync();
 
         Assert.NotEqual(first.DatabasePath, second.DatabasePath);
         Assert.Empty(empty.Flags.Items);
@@ -81,7 +83,7 @@ public sealed class CompositionTests
     [EpicRequirement("reviews-composition-boundary")]
     public async Task ContextFactory_SecondOperation_CreatesIndependentConnection()
     {
-        await using var scenario = await ReviewsScenario.CreateAsync();
+        await using ReviewsScenario scenario = await ReviewsScenario.CreateAsync();
         await using ReviewsDbContext first = await scenario.ExecuteAsync<IDbContextFactory<ReviewsDbContext>, ReviewsDbContext>(
             (factory, token) => factory.CreateDbContextAsync(token));
 

@@ -1,4 +1,5 @@
 using Epic.Workspace.Contracts;
+using Epic.Workspace.Domain;
 using Microsoft.Data.Sqlite;
 using Microsoft.EntityFrameworkCore;
 
@@ -25,7 +26,7 @@ public sealed class SqliteWorkspaceCatalogQueryService(string databasePath, Work
     public IReadOnlyList<WorkspaceSummary> ListWorkspaces(Guid? organizationId = null, CancellationToken cancellationToken = default) =>
         Execute(db =>
         {
-            var query = db.Set<WorkspaceRow>().AsNoTracking();
+            IQueryable<WorkspaceRow> query = db.Set<WorkspaceRow>().AsNoTracking();
             if (_visible is { } visible)
             {
                 query = query.Where(row => visible.Contains(row.WorkspaceId));
@@ -61,22 +62,33 @@ public sealed class SqliteWorkspaceCatalogQueryService(string databasePath, Work
             return Array.Empty<RepositoryCheckout>();
         }
         var id = workspaceId.ToString("D");
-        var workspaces = db.Set<WorkspaceRow>().AsNoTracking().Where(row => row.WorkspaceId == id);
+        IQueryable<WorkspaceRow> workspaces = db.Set<WorkspaceRow>().AsNoTracking().Where(row => row.WorkspaceId == id);
         if (organizationId is { } organization)
         {
             var scope = organization.ToString("D");
             workspaces = workspaces.Where(row => row.OrganizationId == scope);
         }
-        var query = from checkout in db.Set<WorkspaceRepositoryRow>().AsNoTracking()
+        IQueryable<RepositoryCheckout> query = from checkout in db.Set<WorkspaceRepositoryRow>().AsNoTracking()
                     join workspace in workspaces
                         on new { checkout.WorkspaceId, checkout.OrganizationId } equals new { workspace.WorkspaceId, workspace.OrganizationId }
                     join repository in db.Set<RepositoryRow>().AsNoTracking()
                         on new { checkout.RepositoryId, checkout.OrganizationId } equals new { repository.RepositoryId, repository.OrganizationId }
                     orderby checkout.CheckoutName, checkout.RepositoryId
                     select new RepositoryCheckout(Guid.Parse(workspace.WorkspaceId), workspace.Name, Guid.Parse(repository.RepositoryId),
-                        checkout.CheckoutName, repository.ShortName, checkout.CheckoutPath);
+                        checkout.CheckoutName, repository.ShortName, LocalPath(checkout.CheckoutPath));
         return Read(query, cancellationToken);
     }, cancellationToken);
+
+    /// <summary>
+    /// Publishes a stored checkout path only when it does not name a remote or device location.
+    /// </summary>
+    /// <param name="path">The path exactly as the database holds it.</param>
+    /// <returns>The path, or null when it is absent or is a UNC, WebDAV or device path.</returns>
+    /// <remarks>
+    /// Consumers run Git in this path. The database file is not trusted to choose a remote location,
+    /// so a stored path is judged again here even though registration admitted it.
+    /// </remarks>
+    private static string? LocalPath(string? path) => CheckoutLocation.IsLocal(path) ? path : null;
 
     /// <inheritdoc/>
     public RepositoryRegistration? FindRepository(Guid repositoryId, CancellationToken cancellationToken = default) => Execute(db =>
@@ -114,11 +126,15 @@ public sealed class SqliteWorkspaceCatalogQueryService(string databasePath, Work
     {
         var rows = new List<T>();
         token.ThrowIfCancellationRequested();
-        using var reader = query.AsEnumerable().GetEnumerator();
+        using IEnumerator<T> reader = query.AsEnumerable().GetEnumerator();
         while (true)
         {
             token.ThrowIfCancellationRequested();
-            if (!reader.MoveNext()) break;
+            if (!reader.MoveNext())
+            {
+                break;
+            }
+
             rows.Add(reader.Current);
         }
         token.ThrowIfCancellationRequested();

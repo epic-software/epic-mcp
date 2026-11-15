@@ -1,5 +1,5 @@
-using DomainFinding = Epic.Reviews.Domain.Finding;
 using Epic.Reviews.Domain;
+using DomainFinding = Epic.Reviews.Domain.Finding;
 
 namespace Epic.Reviews.Data.Sql;
 

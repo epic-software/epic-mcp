@@ -1,7 +1,6 @@
 using System.Buffers.Binary;
 using System.Security.Cryptography;
 using System.Text;
-using System.Text.Json;
 
 namespace Epic.Reviews.Domain.Base;
 
@@ -13,12 +12,16 @@ namespace Epic.Reviews.Domain.Base;
 /// The digest hashes length-prefixed canonical envelope version 1 and exact report bytes. The envelope
 /// includes repository scope, schema version, content and block metadata, but excludes the revision ID.
 /// Identical content can therefore be reused under another revision ID within the same repository.
+/// <see cref="CanonicalEnvelope"/> writes the envelope explicitly, so renaming or reordering domain
+/// properties cannot change a stored digest.
 /// </remarks>
 public sealed class ConcernContentRevision
 {
+#pragma warning disable IDE1006 // EF Core binds this field-only property by its exact name; renaming it needs a model snapshot change.
     private readonly byte[] reportBytes;
-    private readonly byte[] canonicalEnvelope;
-    private static readonly UTF8Encoding StrictUtf8 = new(false, true);
+#pragma warning restore IDE1006
+    private readonly byte[] _canonicalEnvelope;
+    private static readonly UTF8Encoding s_strictUtf8 = new(false, true);
 
     /// <summary>
     /// Qualifies opaque artifact identity by repository.
@@ -44,7 +47,7 @@ public sealed class ConcernContentRevision
     private ConcernContentRevision()
     {
         Reference = null!; Content = null!; Digest = null!;
-        reportBytes = []; canonicalEnvelope = [];
+        reportBytes = []; _canonicalEnvelope = [];
     }
 
     /// <summary>
@@ -63,34 +66,29 @@ public sealed class ConcernContentRevision
         ArgumentNullException.ThrowIfNull(reference);
         ArgumentNullException.ThrowIfNull(content);
         ArgumentNullException.ThrowIfNull(reportBytes);
-        if (schemaVersion <= 0) throw new ArgumentOutOfRangeException(nameof(schemaVersion));
+        ArgumentOutOfRangeException.ThrowIfNegativeOrZero(schemaVersion);
         this.reportBytes = (byte[])reportBytes.Clone();
-        try { _ = StrictUtf8.GetString(this.reportBytes); }
+        try { _ = s_strictUtf8.GetString(this.reportBytes); }
         catch (DecoderFallbackException error) { throw new ArgumentException("Report bytes must be valid UTF-8.", nameof(reportBytes), error); }
         for (var index = 0; index < this.reportBytes.Length; index++)
         {
             var value = this.reportBytes[index];
             if (value == 13 && (index + 1 == this.reportBytes.Length || this.reportBytes[index + 1] != 10) ||
                 value == 10 && (index == 0 || this.reportBytes[index - 1] != 13))
+            {
                 throw new ArgumentException("Report bytes must use CRLF line endings.", nameof(reportBytes));
+            }
         }
         Reference = reference;
         SchemaVersion = schemaVersion;
         Content = content;
         BlockMetadata = blockMetadata;
-        canonicalEnvelope = JsonSerializer.SerializeToUtf8Bytes(new
-        {
-            EnvelopeVersion = 1,
-            SchemaVersion,
-            RepositoryKey = reference.Scope.RepositoryKey.Value,
-            Content,
-            BlockMetadata
-        });
+        _canonicalEnvelope = CanonicalEnvelope.Write(schemaVersion, reference.Scope.RepositoryKey, content, blockMetadata);
         using var hash = IncrementalHash.CreateHash(HashAlgorithmName.SHA256);
         Span<byte> length = stackalloc byte[4];
-        BinaryPrimitives.WriteInt32BigEndian(length, canonicalEnvelope.Length);
+        BinaryPrimitives.WriteInt32BigEndian(length, _canonicalEnvelope.Length);
         hash.AppendData(length);
-        hash.AppendData(canonicalEnvelope);
+        hash.AppendData(_canonicalEnvelope);
         BinaryPrimitives.WriteInt32BigEndian(length, this.reportBytes.Length);
         hash.AppendData(length);
         hash.AppendData(this.reportBytes);
@@ -110,6 +108,6 @@ public sealed class ConcernContentRevision
     /// <returns>True only for equal digest, envelope bytes and report bytes. Revision identities may differ.</returns>
     /// <remarks>Worst-case O(n). This method grants no repository or tenant access.</remarks>
     public bool HasSameContent(ConcernContentRevision? other) => other is not null &&
-        Digest == other.Digest && canonicalEnvelope.AsSpan().SequenceEqual(other.canonicalEnvelope) &&
+        Digest == other.Digest && _canonicalEnvelope.AsSpan().SequenceEqual(other._canonicalEnvelope) &&
         reportBytes.AsSpan().SequenceEqual(other.reportBytes);
 }

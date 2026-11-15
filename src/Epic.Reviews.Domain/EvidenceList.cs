@@ -9,7 +9,7 @@ namespace Epic.Reviews.Domain;
 /// <remarks>Construction and equality take O(n) time. Construction enumerates once and copies values. Concurrent reads are safe when T is immutable.</remarks>
 public sealed class EvidenceList<T> : IReadOnlyList<T>, IEquatable<EvidenceList<T>> where T : notnull
 {
-    private readonly T[] items;
+    private readonly T[] _items;
 
     /// <summary>
     /// Detaches evidence from caller-owned collections without fabricating missing evidence.
@@ -19,25 +19,32 @@ public sealed class EvidenceList<T> : IReadOnlyList<T>, IEquatable<EvidenceList<
     public EvidenceList(IEnumerable<T> items)
     {
         ArgumentNullException.ThrowIfNull(items);
-        this.items = items.ToArray();
-        if (this.items.Any(item => item is null)) throw new ArgumentException("Evidence cannot contain null elements.", nameof(items));
+        _items = items.ToArray();
+        if (_items.Any(item => item is null))
+        {
+            throw new ArgumentException("Evidence cannot contain null elements.", nameof(items));
+        }
     }
     /// <inheritdoc/>
-    public int Count => items.Length;
+    public int Count => _items.Length;
     /// <inheritdoc/>
-    public T this[int index] => items[index];
+    public T this[int index] => _items[index];
     /// <inheritdoc/>
-    public IEnumerator<T> GetEnumerator() => ((IEnumerable<T>)items).GetEnumerator();
+    public IEnumerator<T> GetEnumerator() => ((IEnumerable<T>)_items).GetEnumerator();
     IEnumerator IEnumerable.GetEnumerator() => GetEnumerator();
     /// <inheritdoc/>
-    public bool Equals(EvidenceList<T>? other) => ReferenceEquals(this, other) || other is not null && items.SequenceEqual(other.items);
+    public bool Equals(EvidenceList<T>? other) => ReferenceEquals(this, other) || other is not null && _items.SequenceEqual(other._items);
     /// <inheritdoc/>
     public override bool Equals(object? obj) => obj is EvidenceList<T> other && Equals(other);
     /// <inheritdoc/>
     public override int GetHashCode()
     {
         var hash = new HashCode();
-        foreach (var item in items) hash.Add(item);
+        foreach (T item in _items)
+        {
+            hash.Add(item);
+        }
+
         return hash.ToHashCode();
     }
 }

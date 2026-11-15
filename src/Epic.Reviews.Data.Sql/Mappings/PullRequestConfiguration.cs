@@ -1,5 +1,5 @@
-using Epic.Reviews;
 using System.Text.Json;
+using Epic.Reviews;
 using Epic.Reviews.Domain.PullRequests;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.EntityFrameworkCore.Metadata.Builders;

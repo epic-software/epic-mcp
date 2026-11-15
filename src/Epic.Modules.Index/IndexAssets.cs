@@ -36,8 +36,11 @@ internal static class IndexAssets
         var html = new Lazy<string>(() => ReadAsset("index.html"));
         var resource = McpServerResource.Create(() => html.Value, new()
         {
-            Name = PageName, Title = "Epic Index", UriTemplate = AppUri,
-            Description = "Browse, read, and upload Markdown in an Epic workspace index.", MimeType = McpApps.HtmlMimeType
+            Name = PageName,
+            Title = "Epic Index",
+            UriTemplate = AppUri,
+            Description = "Browse, read, and upload Markdown in an Epic workspace index.",
+            MimeType = McpApps.HtmlMimeType
         });
         McpApps.SetResourceUi(resource, new() { Csp = new() });
         return resource;
@@ -46,13 +49,15 @@ internal static class IndexAssets
     private static McpServerResource CreateDiagramRenderer() =>
         McpServerResource.Create(() => DiagramRenderer.Value, new()
         {
-            Name = DiagramRendererName, UriTemplate = DiagramRendererUri,
-            Description = "Mermaid renderer for Index Markdown.", MimeType = "text/javascript"
+            Name = DiagramRendererName,
+            UriTemplate = DiagramRendererUri,
+            Description = "Mermaid renderer for Index Markdown.",
+            MimeType = "text/javascript"
         });
 
     private static string ReadAsset(string name)
     {
-        using var stream = typeof(IndexAssets).Assembly.GetManifestResourceStream(name)
+        using Stream stream = typeof(IndexAssets).Assembly.GetManifestResourceStream(name)
             ?? throw new InvalidOperationException($"The Index asset '{name}' is missing.");
         using var reader = new StreamReader(stream);
         return reader.ReadToEnd();

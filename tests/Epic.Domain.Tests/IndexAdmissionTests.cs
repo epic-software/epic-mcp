@@ -30,7 +30,7 @@ public sealed class IndexAdmissionTests
     [Fact]
     public void Dossier_RejectsNullSummaryWithThePublicParameterName()
     {
-        Dossier dossier = Dossier.Create(Guid.NewGuid(), "Dossier", "", "Summary");
+        var dossier = Dossier.Create(Guid.NewGuid(), "Dossier", "", "Summary");
         Assert.Equal("executiveSummary", Assert.Throws<ArgumentNullException>(() =>
             dossier.Edit("Dossier", "", null!)).ParamName);
         Assert.Equal("executiveSummary", Assert.Throws<ArgumentNullException>(() =>
@@ -42,7 +42,7 @@ public sealed class IndexAdmissionTests
     [Fact]
     public void CountingRecordings_RejectsNullSequencesAndEntries()
     {
-        Dossier dossier = Dossier.Create(Guid.NewGuid(), "Dossier", "", "Summary");
+        var dossier = Dossier.Create(Guid.NewGuid(), "Dossier", "", "Summary");
         Assert.Equal("recordings", Assert.Throws<ArgumentNullException>(() => dossier.CountRecordings(null!)).ParamName);
         Assert.Equal("recordings", Assert.Throws<ArgumentException>(() => dossier.CountRecordings([null!])).ParamName);
     }
@@ -59,7 +59,7 @@ public sealed class IndexAdmissionTests
     [Fact]
     public void Composition_FreezesEvidenceNavigationAndCanonicalSourceOrder()
     {
-        Dossier dossier = Dossier.Create(Guid.NewGuid(), "Dossier", "", "  Summary  ");
+        var dossier = Dossier.Create(Guid.NewGuid(), "Dossier", "", "  Summary  ");
         DocumentId[] sourceIds = [new("abcdefgj"), new("abcdefgh")];
         var source = new SourceReference("Report", "report.md", "Passage", CapturedAt, documentId: sourceIds[0]);
         StatementRevision[] statements = [new(dossier.Id, Guid.NewGuid(), "Claim", [source], CapturedAt)];
@@ -67,7 +67,7 @@ public sealed class IndexAdmissionTests
         var main = new DossierPage(Guid.NewGuid(), " Main ", "A\r\nB\nC\r", placements);
         var child = new DossierPage(Guid.NewGuid(), " Child ", "");
         DossierPageLink[] links = [new(child, " Read next ", main.Id)];
-        Guid revisionId = Guid.NewGuid();
+        var revisionId = Guid.NewGuid();
         DossierRevision saved = dossier.Compose(revisionId, null, main, links, sourceIds, statements, CapturedAt);
         placements[0] = new(Guid.NewGuid(), 0);
         links[0] = new(new DossierPage(Guid.NewGuid(), "Replacement", ""));
@@ -102,7 +102,7 @@ public sealed class IndexAdmissionTests
     [InlineData("nullSource")]
     public void Composition_RejectsInconsistentMembership(string defect)
     {
-        Dossier dossier = Dossier.Create(Guid.NewGuid(), "Dossier", "", "Summary");
+        var dossier = Dossier.Create(Guid.NewGuid(), "Dossier", "", "Summary");
         var sourceId = new DocumentId("abcdefgh");
         var source = new SourceReference("Report", "report.md", "Passage", CapturedAt, documentId: sourceId);
         var statement = new StatementRevision(defect == "foreignStatement" ? Guid.NewGuid() : dossier.Id,
@@ -139,7 +139,7 @@ public sealed class IndexAdmissionTests
     [InlineData("cycle")]
     public void Composition_RejectsInvalidParentMaps(string defect)
     {
-        Dossier dossier = Dossier.Create(Guid.NewGuid(), "Dossier", "", "Summary");
+        var dossier = Dossier.Create(Guid.NewGuid(), "Dossier", "", "Summary");
         var main = new DossierPage(Guid.NewGuid(), "Main", "");
         var first = new DossierPage(Guid.NewGuid(), "First", "");
         var second = new DossierPage(Guid.NewGuid(), "Second", "");
@@ -163,17 +163,17 @@ public sealed class IndexAdmissionTests
         Folder folder = original.CreateFolder("Reports");
         Dossier dossier = original.CreateDossier("Dossier", "", "Summary");
         MarkdownDocument document = original.RegisterDocument(folder.Id, new("abcdefgh"), "Report.md", 0);
-        KnowledgeIndex restored = KnowledgeIndex.Restore(original.WorkspaceId, original.ShortKey, original.Title,
+        var restored = KnowledgeIndex.Restore(original.WorkspaceId, original.ShortKey, original.Title,
             original.Description, original.Folders, original.DossierIds);
 
         Assert.Equal(folder.Id, Assert.Single(restored.Folders).Id);
         Assert.Equal(document.Id, Assert.Single(Assert.Single(restored.Folders).Documents).Id);
         Assert.Equal(dossier.Id, Assert.Single(restored.DossierIds));
-        Assert.Throws<InvalidOperationException>(() => restored.CreateFolder("REPORTS"));
+        Assert.Throws<IndexConflictException>(() => restored.CreateFolder("REPORTS"));
         Assert.Null(restored.TryRegisterDocument(folder.Id, document.Id, "Other.md", 0));
         Assert.Contains("Choose a folder", Assert.Throws<ArgumentException>(() =>
             restored.RegisterDocument(Guid.NewGuid(), new("abcdefgj"), "Other.md", 0)).Message);
-        Assert.Throws<InvalidOperationException>(() => restored.RegisterDocument(folder.Id, new("abcdefgj"), "REPORT.MD", 0));
+        Assert.Throws<IndexConflictException>(() => restored.RegisterDocument(folder.Id, new("abcdefgj"), "REPORT.MD", 0));
         restored.RegisterDocument(folder.Id, new("abcdefgj"), "Other.md", 0);
         Assert.Single(folder.Documents);
         Assert.Equal(2, Assert.Single(restored.Folders).Documents.Count);
@@ -187,15 +187,15 @@ public sealed class IndexAdmissionTests
     [InlineData("emptyDossierId")]
     public void Restoration_RejectsInconsistentRetainedMembership(string defect)
     {
-        Guid firstId = Guid.NewGuid();
-        MarkdownDocument document = MarkdownDocument.Create(new("abcdefgh"), "Report.md", 0);
+        var firstId = Guid.NewGuid();
+        var document = MarkdownDocument.Create(new("abcdefgh"), "Report.md", 0);
         Folder[] folders =
         [
             Folder.Restore(firstId, "Reports", [document]),
             Folder.Restore(defect == "folderId" ? firstId : Guid.NewGuid(),
                 defect == "folderName" ? "REPORTS" : "Other", defect == "documentId" ? [document] : [])
         ];
-        Guid dossierId = Guid.NewGuid();
+        var dossierId = Guid.NewGuid();
         Guid[] dossierIds = defect == "dossierId" ? [dossierId, dossierId] :
             defect == "emptyDossierId" ? [Guid.Empty] : [];
         Assert.Throws<ArgumentException>(() => KnowledgeIndex.Restore(Guid.NewGuid(), "research", "Research", "",

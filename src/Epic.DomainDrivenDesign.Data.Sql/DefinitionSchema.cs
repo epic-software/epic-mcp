@@ -21,10 +21,10 @@ public static class DefinitionSchema
     {
         const string prefix = "Epic.DomainDrivenDesign.Domain.";
         EntityTypeBuilder Entity(Type? type, string name) => type is null ? model.Entity(prefix + name) : model.Entity(type);
-        var context = Entity(contextType, "ContextDefinition");
-        var concept = Entity(conceptType, "ConceptDefinition");
-        var field = Entity(fieldType, "FieldDefinition");
-        var relationship = Entity(relationshipType, "ConceptRelationship");
+        EntityTypeBuilder context = Entity(contextType, "ContextDefinition");
+        EntityTypeBuilder concept = Entity(conceptType, "ConceptDefinition");
+        EntityTypeBuilder field = Entity(fieldType, "FieldDefinition");
+        EntityTypeBuilder relationship = Entity(relationshipType, "ConceptRelationship");
 
         context.ToTable("BoundedContexts", table =>
         {
@@ -85,7 +85,10 @@ public static class DefinitionSchema
 
     private static void Text(EntityTypeBuilder builder, params string[] names)
     {
-        foreach (var name in names) builder.Property<string>(name).IsRequired();
+        foreach (var name in names)
+        {
+            builder.Property<string>(name).IsRequired();
+        }
     }
 
     private static void Version(EntityTypeBuilder builder) => builder.Property<long>("Version").HasDefaultValue(0L).IsConcurrencyToken();

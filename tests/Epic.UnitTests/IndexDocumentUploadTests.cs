@@ -27,7 +27,7 @@ public sealed class IndexDocumentUploadTests
     {
         var store = new Documents(collisions: 8);
 
-        Assert.Throws<InvalidOperationException>(() => new IndexDocuments(store).Upload(Command(), CancellationToken.None));
+        Assert.Throws<IndexConflictException>(() => new IndexDocuments(store).Upload(Command(), CancellationToken.None));
 
         Assert.Equal(8, store.Attempts.Count);
         Assert.Single(store.Attempts.Select(upload => upload.RequestHash).Distinct());
@@ -48,8 +48,8 @@ public sealed class IndexDocumentUploadTests
     public void Admission_DefaultMetadataAndGeneratedIdentityDoNotChangeRequestEquality()
     {
         UploadCommand command = Command();
-        AdmittedUpload first = AdmittedUpload.Create(command, DocumentId.New());
-        AdmittedUpload second = AdmittedUpload.Create(command with { Title = "Evidence", Description = "" }, DocumentId.New());
+        var first = AdmittedUpload.Create(command, DocumentId.New());
+        var second = AdmittedUpload.Create(command with { Title = "Evidence", Description = "" }, DocumentId.New());
 
         Assert.Equal(first.RequestHash, second.RequestHash);
         Assert.Equal(first.Digest, second.Digest);

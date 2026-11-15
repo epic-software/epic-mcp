@@ -17,33 +17,31 @@ using Xunit;
 namespace Epic.ContractTests;
 
 /// <summary>
-/// Verifies the schema transition with retained data and independent repository references.
+/// Verifies that module data survives repeated preparation and references repositories independently.
 /// </summary>
 [Trait("Requirement", "module-persistence-boundaries")]
 public sealed class ModulePersistenceBoundaryTests
 {
     /// <summary>
-    /// Protects existing module data while removing dependencies on another owner's tables.
+    /// Protects existing module data while keeping it free of dependencies on another owner's tables.
     /// </summary>
     [Fact]
-    public async Task Migration_RetainsReviewsAndIndexesAndRemovesCrossOwnerForeignKeys()
+    public async Task Preparation_RetainsReviewsAndIndexesWithoutCrossOwnerForeignKeys()
     {
         using var directory = new TemporaryDirectory();
         string path = Path.Combine(directory.Path, "epic.db");
         var workspace = Guid.NewGuid();
         var repository = Guid.NewGuid();
-        await using (EpicDbContext previous = EpicDbContextFactory.Create(path))
+        await EpicDatabaseMigrator.ApplyAsync(path);
+        await using (EpicDbContext prepared = EpicDbContextFactory.Create(path))
         {
-            string prior = previous.Database.GetMigrations()
-                .TakeWhile(migration => !migration.EndsWith("_IsolateModulePersistence", StringComparison.Ordinal)).Last();
-            await previous.GetService<IMigrator>().MigrateAsync(prior);
             string organization = WorkspaceCatalogScope.OrganizationId.ToString("D");
-            previous.InsertWorkspace(workspace.ToString("D"), organization, "retained", "Retained workspace");
-            previous.InsertRepository(repository.ToString("D"), organization, "Local");
-            previous.InsertCheckout(repository.ToString("D"), workspace.ToString("D"), organization, "Repository", "REPO", null);
+            prepared.InsertWorkspace(workspace.ToString("D"), organization, "retained", "Retained workspace");
+            prepared.InsertRepository(repository.ToString("D"), organization, "Local");
+            prepared.InsertCheckout(repository.ToString("D"), workspace.ToString("D"), organization, "Repository", "REPO", null);
             var connection = Guid.NewGuid().ToString("D");
-            previous.InsertProvider(connection, organization, "GitHub", "https://github.com");
-            previous.InsertRemote(repository.ToString("D"), 0, organization, "https://github.com/example/repository",
+            prepared.InsertProvider(connection, organization, "GitHub", "https://github.com");
+            prepared.InsertRemote(repository.ToString("D"), 0, organization, "https://github.com/example/repository",
                 connection, "example/repository", JsonSerializer.Serialize(new ProviderRepositoryDto("github", "example", "native-repository")));
         }
 
@@ -82,9 +80,11 @@ public sealed class ModulePersistenceBoundaryTests
             "SELECT \"table\" AS Value FROM pragma_foreign_key_list('Findings')").ToArrayAsync());
 
         var unregistered = Guid.NewGuid();
-        await findingService.RegisterAsync(request with { OperationKey = "independent-operation", RepositoryId = unregistered }, CancellationToken.None);
+        // Findings reference repositories without a foreign key, but admission still requires a catalog registration.
+        await Assert.ThrowsAsync<ArgumentException>(() => findingService.RegisterAsync(request with { OperationKey = "independent-operation", RepositoryId = unregistered }, CancellationToken.None).AsTask());
         Assert.Null(catalog.FindRepository(unregistered));
         Assert.Equal(1, await current.Database.SqlQueryRaw<int>("SELECT count(*) AS Value FROM Repositories").SingleAsync());
+        Assert.Equal(1, await current.Database.SqlQueryRaw<int>("SELECT count(*) AS Value FROM Findings").SingleAsync());
         Assert.Throws<ArgumentException>(() => index.CreateIndex(
             new KnowledgeIndex(Guid.NewGuid(), "invalid", "Invalid", ""), CancellationToken.None));
     }

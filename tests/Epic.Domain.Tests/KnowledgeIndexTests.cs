@@ -11,8 +11,8 @@ public sealed class KnowledgeIndexTests
     {
         var workspaceId = Guid.NewGuid();
         var index = new KnowledgeIndex(workspaceId, "research", "Research", "Reading notes");
-        var folder = index.CreateFolder("Testing reports");
-        var dossier = index.CreateDossier("Test quality", "", "  Check status codes.  ");
+        Folder folder = index.CreateFolder("Testing reports");
+        Dossier dossier = index.CreateDossier("Test quality", "", "  Check status codes.  ");
 
         Assert.Equal(workspaceId, index.WorkspaceId);
         Assert.Equal("research", index.ShortKey);
@@ -24,18 +24,18 @@ public sealed class KnowledgeIndexTests
         Assert.Equal("Check status codes.", dossier.ExecutiveSummary);
         Assert.Throws<ArgumentException>(() => index.CreateDossier("Incomplete", "", " "));
         Assert.Throws<ArgumentException>(() => dossier.Edit("Incomplete", "", " "));
-        Assert.Throws<InvalidOperationException>(() => index.CreateFolder("TESTING REPORTS"));
+        Assert.Throws<IndexConflictException>(() => index.CreateFolder("TESTING REPORTS"));
         Assert.Single(index.Folders);
     }
 
     [Fact]
     public void Document_UsesCanonicalIdentityAndRetainsOriginalMetadata()
     {
-        var index = CreateIndex();
-        var folder = index.CreateFolder("Reports");
+        KnowledgeIndex index = CreateIndex();
+        Folder folder = index.CreateFolder("Reports");
         var id = new DocumentId("7k3m9q2d");
 
-        var document = index.RegisterDocument(folder.Id, id, "A long research report.MD", MarkdownDocument.MaximumSize);
+        MarkdownDocument document = index.RegisterDocument(folder.Id, id, "A long research report.MD", MarkdownDocument.MaximumSize);
 
         Assert.Same(document, Assert.Single(folder.Documents));
         Assert.Equal(id, document.Id);
@@ -50,18 +50,18 @@ public sealed class KnowledgeIndexTests
     [Fact]
     public void Registration_EnforcesFolderMembershipAndBothUniquenessScopes()
     {
-        var index = CreateIndex();
-        var first = index.CreateFolder("One");
-        var second = index.CreateFolder("Two");
-        var foreign = CreateIndex().CreateFolder("Other");
+        KnowledgeIndex index = CreateIndex();
+        Folder first = index.CreateFolder("One");
+        Folder second = index.CreateFolder("Two");
+        Folder foreign = CreateIndex().CreateFolder("Other");
         var id = new DocumentId("7k3m9q2d");
         var otherId = new DocumentId("7k3m9q2e");
 
         index.RegisterDocument(first.Id, id, "Report.md", 0);
         Assert.Throws<ArgumentException>(() => index.RegisterDocument(foreign.Id, otherId, "Report.md", 0));
-        Assert.Throws<InvalidOperationException>(() => index.RegisterDocument(second.Id, id, "Other.md", 0));
-        Assert.Throws<InvalidOperationException>(() => index.RegisterDocument(first.Id, otherId, "REPORT.MD", 0));
-        var document = index.RegisterDocument(second.Id, otherId, "Report.md", 0, "New title", "New description");
+        Assert.Throws<IndexConflictException>(() => index.RegisterDocument(second.Id, id, "Other.md", 0));
+        Assert.Throws<IndexConflictException>(() => index.RegisterDocument(first.Id, otherId, "REPORT.MD", 0));
+        MarkdownDocument document = index.RegisterDocument(second.Id, otherId, "Report.md", 0, "New title", "New description");
 
         Assert.Equal("New title", document.Title);
         Assert.Equal("New description", document.Description);
@@ -99,8 +99,8 @@ public sealed class KnowledgeIndexTests
     [Fact]
     public void Registration_RejectsUnsupportedFileMetadataBeforeChangingTheFolder()
     {
-        var index = CreateIndex();
-        var folder = index.CreateFolder("Reports");
+        KnowledgeIndex index = CreateIndex();
+        Folder folder = index.CreateFolder("Reports");
         var id = new DocumentId("7k3m9q2d");
 
         Assert.Throws<ArgumentException>(() => index.RegisterDocument(folder.Id, id, "Report.txt", 0));

@@ -31,6 +31,9 @@ public sealed record ExecutionRun
         Outcome = outcome;
         SuppliedBy = suppliedBy;
         Output = output;
-        if (!Enum.IsDefined(outcome)) throw new ArgumentOutOfRangeException(nameof(outcome));
+        if (!Enum.IsDefined(outcome))
+        {
+            throw new ArgumentOutOfRangeException(nameof(outcome));
+        }
     }
 }

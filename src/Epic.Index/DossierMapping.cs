@@ -15,7 +15,7 @@ internal static class DossierMapping
         ArgumentNullException.ThrowIfNull(draft);
         ArgumentNullException.ThrowIfNull(draft.SourceIds);
         ArgumentNullException.ThrowIfNull(draft.Subpages);
-        Dossier dossier = Dossier.Create(draft.DossierId, draft.Title?.Trim()!, draft.Description ?? "", draft.ExecutiveSummary);
+        var dossier = Dossier.Create(draft.DossierId, draft.Title?.Trim()!, draft.Description ?? "", draft.ExecutiveSummary);
         IEnumerable<StatementRevision> statements = (draft.Statements ?? []).Select(statement =>
         {
             ArgumentNullException.ThrowIfNull(statement);

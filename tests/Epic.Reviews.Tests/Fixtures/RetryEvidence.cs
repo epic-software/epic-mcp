@@ -87,7 +87,7 @@ internal static class RetryEvidence
     /// <remarks>Projected reporter, chain and reproduction assertions belong to AssertComplete; this helper checks the artifact inventory and reports.</remarks>
     internal static async Task AssertRetainedRevisionsAsync(ReviewsScenario scenario)
     {
-        await using var db = scenario.OpenContext();
+        await using ReviewsDbContext db = scenario.OpenContext();
         ConcernContentRevision[] revisions = await db.Set<ConcernContentRevision>().AsNoTracking()
             .OrderBy(item => EF.Property<string>(item, "RevisionId")).ToArrayAsync(scenario.Token);
         Assert.Equal(new[] { RevisionA, RevisionB }, revisions.Select(item => item.Reference.RevisionId.Value));

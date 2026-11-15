@@ -3,6 +3,7 @@ using Epic.Workspace.Contracts;
 using Epic.Workspace.Domain;
 using Microsoft.Data.Sqlite;
 using Microsoft.EntityFrameworkCore;
+using Microsoft.EntityFrameworkCore.Storage;
 
 namespace Epic.Workspace.Data.Sql;
 
@@ -25,7 +26,7 @@ internal sealed class SqliteWorkspaceContextStorageService(string databasePath, 
         var organization = organizationId.ToString("D");
         var authorities = references.Select(reference => reference.Authority).Distinct(StringComparer.Ordinal).ToArray();
         var ids = references.Select(reference => reference.ExternalId).Distinct(StringComparer.Ordinal).ToArray();
-        var rows = db.Set<WorkspaceContextBindingRow>().AsNoTracking()
+        WorkspaceContextBindingRow[] rows = db.Set<WorkspaceContextBindingRow>().AsNoTracking()
             .Where(row => row.OrganizationId == organization && authorities.Contains(row.Authority) && ids.Contains(row.ExternalId)).ToArray();
         cancellationToken.ThrowIfCancellationRequested();
         return rows.Select(row => new WorkspaceContextBinding(organizationId, Guid.Parse(row.WorkspaceId),
@@ -48,7 +49,7 @@ internal sealed class SqliteWorkspaceContextStorageService(string databasePath, 
             throw new ArgumentException("The workspace is not available to this Epic host.", nameof(binding));
         }
         using var db = WorkspaceDbContext.Create(databasePath);
-        using var transaction = db.Database.BeginTransaction();
+        using IDbContextTransaction transaction = db.Database.BeginTransaction();
         Stage(binding, onlyIfMissing: false);
         if (projectDefault is not null)
         {
@@ -62,8 +63,8 @@ internal sealed class SqliteWorkspaceContextStorageService(string databasePath, 
         void Stage(WorkspaceContextBinding candidate, bool onlyIfMissing)
         {
             var organization = candidate.OrganizationId.ToString("D");
-            var reference = candidate.Reference;
-            var retained = db.Set<WorkspaceContextBindingRow>().SingleOrDefault(row => row.OrganizationId == organization
+            WorkspaceContextReference reference = candidate.Reference;
+            WorkspaceContextBindingRow? retained = db.Set<WorkspaceContextBindingRow>().SingleOrDefault(row => row.OrganizationId == organization
                 && row.Authority == reference.Authority && row.Scope == reference.Scope && row.ExternalId == reference.ExternalId);
             var workspace = candidate.WorkspaceId.ToString("D");
             if (retained is null)
@@ -82,9 +83,9 @@ internal sealed class SqliteWorkspaceContextStorageService(string databasePath, 
     {
         cancellationToken.ThrowIfCancellationRequested();
         using var db = WorkspaceDbContext.Create(databasePath);
-        using var transaction = db.Database.BeginTransaction();
+        using IDbContextTransaction transaction = db.Database.BeginTransaction();
         var organization = organizationId.ToString("D");
-        var row = db.Set<WorkspaceContextBindingRow>().SingleOrDefault(row => row.OrganizationId == organization
+        WorkspaceContextBindingRow? row = db.Set<WorkspaceContextBindingRow>().SingleOrDefault(row => row.OrganizationId == organization
             && row.Authority == reference.Authority && row.Scope == reference.Scope && row.ExternalId == reference.ExternalId);
         if (row is not null)
         {

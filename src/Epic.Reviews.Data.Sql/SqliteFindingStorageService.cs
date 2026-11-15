@@ -189,7 +189,7 @@ public sealed partial class SqliteFindingStorageService(IDbContextFactory<Review
     /// <returns>Catalog repository IDs of the permitted workspaces, or null when the host is not limited.</returns>
     /// <remarks>
     /// Finding reads carry no workspace, so an unlimited host keeps reading every retained Finding,
-    /// including those registered for repositories the catalog does not know.
+    /// including rows registered before admission required a catalog registration.
     /// </remarks>
     private string[]? VisibleRepositories(CancellationToken token) => catalog.Access.Workspaces?
         .SelectMany(workspace => catalog.ListRepositories(workspace, cancellationToken: token))
@@ -201,11 +201,9 @@ public sealed partial class SqliteFindingStorageService(IDbContextFactory<Review
     private string ResolveRepository(Guid repositoryId, PullRequest? observation, CancellationToken token)
     {
         var id = repositoryId.ToString("D");
-        RepositoryRegistration? registration = catalog.FindRepository(repositoryId, token);
-        if (registration is null)
-        {
-            return id;
-        }
+        // Admission needs a catalog registration; the Findings table itself keeps no foreign key into the Workspace tables.
+        RepositoryRegistration? registration = catalog.FindRepository(repositoryId, token)
+            ?? throw new ArgumentException("Choose a repository registered in an Epic workspace.", nameof(repositoryId));
         if (observation is { } pull)
         {
             if (registration.HostedRepositories.Count != 0 && !RepositoryTargetIdentity.Matches(registration, pull))

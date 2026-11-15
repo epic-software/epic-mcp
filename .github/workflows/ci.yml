@@ -25,6 +25,16 @@ jobs:
           cache-dependency-path: |
             src/web-app/package-lock.json
             src/index-app/package-lock.json
+      - name: Check packages for known vulnerabilities
+        shell: pwsh
+        run: |
+          dotnet restore Epic.slnx
+          $report = dotnet list Epic.slnx package --vulnerable --include-transitive
+          $report
+          if ($LASTEXITCODE -ne 0 -or ($report | Select-String -SimpleMatch 'has the following vulnerable packages')) {
+            Write-Error 'Vulnerable packages found. Update the pinned versions in Directory.Packages.props.'
+            exit 1
+          }
       - name: Test .NET solution
         shell: pwsh
         env:

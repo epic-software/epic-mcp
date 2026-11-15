@@ -24,10 +24,17 @@ public sealed class GitRepositoryDiffReader : IRepositoryDiffReader
     public async Task<RepositoryPatch> PatchAsync(string checkout, RepositoryChangeList changes, RepositoryChangedFile file,
         CancellationToken cancellationToken)
     {
-        if (file.Layer == "conflict") return new("conflict");
+        if (file.Layer == "conflict")
+        {
+            return new("conflict");
+        }
 
         var untracked = file.Status == "?";
-        if (untracked && file.Path.EndsWith('/')) return new("directory");
+        if (untracked && file.Path.EndsWith('/'))
+        {
+            return new("directory");
+        }
+
         string[] endpoints = file.Layer switch
         {
             "committed" => [changes.BaseCommit!, changes.HeadCommit!],
@@ -39,15 +46,32 @@ public sealed class GitRepositoryDiffReader : IRepositoryDiffReader
         string[] arguments = untracked
             ? ["diff", "--no-index", "--no-ext-diff", "--no-textconv", "--no-color", "--unified=3", "--", "/dev/null", file.Path]
             : ["diff", .. DiffOptions, "--patch", "--unified=3", .. endpoints, "--", .. paths];
-        var result = await GitDiffCommand.RunAsync(checkout, arguments, PatchLimit, cancellationToken);
-        if (result.Truncated) return new("tooLarge");
+        GitDiffResult result = await GitDiffCommand.RunAsync(checkout, arguments, PatchLimit, cancellationToken);
+        if (result.Truncated)
+        {
+            return new("tooLarge");
+        }
+
         if (result.ExitCode != (untracked ? 1 : 0))
+        {
             throw new RepositoryChangesException("Git could not read this patch. Refresh the file list and try again.");
-        if (result.Output.Length == 0) return new("empty");
+        }
+
+        if (result.Output.Length == 0)
+        {
+            return new("empty");
+        }
         // A small patch can still create thousands of elements in the browser.
-        if (result.Output.Count(character => character == '\n') > PatchLineLimit) return new("tooLarge");
+        if (result.Output.Count(character => character == '\n') > PatchLineLimit)
+        {
+            return new("tooLarge");
+        }
+
         if (result.Output.Split('\n').Any(line => line.StartsWith("Binary files ", StringComparison.Ordinal)))
+        {
             return new("binary");
+        }
+
         return new("text", result.Output);
     }
 
@@ -63,13 +87,21 @@ public sealed class GitRepositoryDiffReader : IRepositoryDiffReader
         {
             var record = records[i];
             if (record.StartsWith("# branch.oid ", StringComparison.Ordinal))
+            {
                 head = record[13..] is "(initial)" ? null : record[13..];
+            }
             else if (record.StartsWith("# branch.head ", StringComparison.Ordinal))
+            {
                 branch = record[14..] is "(detached)" ? null : record[14..];
+            }
             else if (record.StartsWith("? ", StringComparison.Ordinal))
+            {
                 files.Add(new("unstaged", "?", record[2..]));
+            }
             else if (record.StartsWith("u ", StringComparison.Ordinal))
+            {
                 files.Add(new("conflict", "U", record.Split(' ', 11)[10]));
+            }
             else if (record.StartsWith("1 ", StringComparison.Ordinal) || record.StartsWith("2 ", StringComparison.Ordinal))
             {
                 var rename = record[0] == '2';
@@ -84,7 +116,10 @@ public sealed class GitRepositoryDiffReader : IRepositoryDiffReader
 
     private static void AddStatus(List<RepositoryChangedFile> files, string layer, char status, string path, string? oldPath)
     {
-        if (status != '.') files.Add(new(layer, status.ToString(), path, status is 'R' or 'C' ? oldPath : null));
+        if (status != '.')
+        {
+            files.Add(new(layer, status.ToString(), path, status is 'R' or 'C' ? oldPath : null));
+        }
     }
 
     private static async Task<RepositoryChangeList> CommittedAsync(string checkout, string comparison, string? commit, CancellationToken cancellationToken)
@@ -101,12 +136,19 @@ public sealed class GitRepositoryDiffReader : IRepositoryDiffReader
             foreach (var candidate in new[] { "refs/remotes/origin/main", "refs/heads/main", "refs/remotes/origin/master", "refs/heads/master" })
             {
                 main = await CommitAsync(checkout, candidate, cancellationToken);
-                if (main is null) continue;
+                if (main is null)
+                {
+                    continue;
+                }
+
                 baseRef = candidate.Replace("refs/remotes/", "", StringComparison.Ordinal).Replace("refs/heads/", "", StringComparison.Ordinal);
                 break;
             }
             if (main is null)
+            {
                 throw new RepositoryChangesException("No locally known main or master branch is available. Fetch the branch or choose a commit.");
+            }
+
             mergeBase = await ResolveAsync(checkout, ["merge-base", main, head], cancellationToken)
                 ?? throw new RepositoryChangesException($"Git could not find a common ancestor with {baseRef} in this checkout.");
         }
@@ -139,13 +181,19 @@ public sealed class GitRepositoryDiffReader : IRepositoryDiffReader
     {
         const string format = "%H%x00%h%x00%s%x00%an%x00%cI%x00";
         var head = await CommitAsync(checkout, "HEAD", cancellationToken);
-        if (head is null) return [];
+        if (head is null)
+        {
+            return [];
+        }
+
         var commits = new List<RepositoryCommit>();
         if (!string.IsNullOrEmpty(query) && query.Length >= 4 && query.All(Uri.IsHexDigit))
         {
             var exact = await CommitAsync(checkout, query, cancellationToken);
             if (exact is not null)
+            {
                 AddCommits(await ListOutputAsync(checkout, ["show", "--no-patch", "--format=" + format, exact, "--"], cancellationToken), commits);
+            }
         }
         string[] search = string.IsNullOrEmpty(query) ? [] : ["--fixed-strings", "--regexp-ignore-case", "--grep=" + query];
         var output = await ListOutputAsync(checkout, ["log", "--all", "--max-count=40", "--format=" + format, .. search, head, "--"], cancellationToken);
@@ -157,7 +205,9 @@ public sealed class GitRepositoryDiffReader : IRepositoryDiffReader
     {
         var fields = output.Split('\0');
         for (var i = 0; i + 4 < fields.Length; i += 5)
+        {
             commits.Add(new(fields[i].TrimStart('\r', '\n'), fields[i + 1], fields[i + 2], fields[i + 3], fields[i + 4]));
+        }
     }
 
     private static Task<string?> CommitAsync(string checkout, string revision, CancellationToken cancellationToken) =>
@@ -165,18 +215,33 @@ public sealed class GitRepositoryDiffReader : IRepositoryDiffReader
 
     private static async Task<string?> ResolveAsync(string checkout, string[] arguments, CancellationToken cancellationToken)
     {
-        var result = await GitDiffCommand.RunAsync(checkout, arguments, 4096, cancellationToken);
-        if (result.ExitCode == 1 && !result.Truncated) return null;
+        GitDiffResult result = await GitDiffCommand.RunAsync(checkout, arguments, 4096, cancellationToken);
+        if (result.ExitCode == 1 && !result.Truncated)
+        {
+            return null;
+        }
+
         if (result.ExitCode != 0 || result.Truncated)
+        {
             throw new RepositoryChangesException("Git could not read the checkout history. Check that the registered checkout is accessible.");
+        }
+
         return result.Output.TrimEnd('\r', '\n');
     }
 
     private static async Task<string> ListOutputAsync(string checkout, string[] arguments, CancellationToken cancellationToken)
     {
-        var result = await GitDiffCommand.RunAsync(checkout, arguments, FileListLimit, cancellationToken);
-        if (result.Truncated) throw new RepositoryChangesException("This comparison contains too many changes to list.");
-        if (result.ExitCode != 0) throw new RepositoryChangesException("Git could not list changes. Check that the registered checkout is accessible.");
+        GitDiffResult result = await GitDiffCommand.RunAsync(checkout, arguments, FileListLimit, cancellationToken);
+        if (result.Truncated)
+        {
+            throw new RepositoryChangesException("This comparison contains too many changes to list.");
+        }
+
+        if (result.ExitCode != 0)
+        {
+            throw new RepositoryChangesException("Git could not list changes. Check that the registered checkout is accessible.");
+        }
+
         return result.Output;
     }
 }

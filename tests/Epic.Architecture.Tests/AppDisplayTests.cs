@@ -67,7 +67,7 @@ public sealed class AppDisplayTests
 
         CallToolResult index = await server.Client.CallToolAsync("index_open");
         Assert.True(index.StructuredContent!.Value.GetProperty("opened").GetBoolean());
-        Assert.Empty(index.Content);
+        Assert.Equal("{\"opened\":true}", Text(index));
 
         Assert.Equal("Open the Epic view to create your first workspace.", Text(await server.Client.CallToolAsync("workspace_open")));
         Assert.Equal("Name the workspace and choose its repository folders in the Epic view.",

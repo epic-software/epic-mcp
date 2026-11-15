@@ -65,7 +65,8 @@ public sealed class AdoWorkItemTests
         client.Items[1] = Item(1, "User Story", Link(2), Link(6, "System.LinkTypes.Hierarchy-Reverse"),
             Link(7, "System.LinkTypes.Related"), Link(3, "Microsoft.VSTS.Common.TestedBy-Forward"), new WorkItemRelation
             {
-                Rel = "AttachedFile", Url = "https://dev.azure.com/example/_apis/wit/attachments/11111111-1111-1111-1111-111111111111",
+                Rel = "AttachedFile",
+                Url = "https://dev.azure.com/example/_apis/wit/attachments/11111111-1111-1111-1111-111111111111",
                 Attributes = new Dictionary<string, object> { ["name"] = "spec.txt" }
             }, new WorkItemRelation { Rel = "Hyperlink", Url = "https://example.com/context" });
         client.Items[1].Fields["System.AssignedTo"] = new IdentityRef { DisplayName = "Reviewer" };
@@ -79,7 +80,7 @@ public sealed class AdoWorkItemTests
         client.Items[7] = Item(7, "Bug", Link(1, "System.LinkTypes.Related"));
         client.Items[8] = SharedSteps();
 
-        var context = await Retriever(client).RetrieveAsync(1, cancellation.Token);
+        RelatedWorkItems context = await Retriever(client).RetrieveAsync(1, cancellation.Token);
 
         Assert.Equal(new[] { 1, 2, 3, 6, 7 }, Flatten(context.Root).Select(item => item.Id).Order());
         Assert.Equal(new[] { 2 }, context.Root.Children.Select(item => item.Id));
@@ -87,12 +88,12 @@ public sealed class AdoWorkItemTests
         Assert.Equal(new[] { "First comment", "Second comment" }, context.Root.Comments.Select(comment => comment.Text));
         Assert.Equal("Reviewer", context.Root.AssignedTo);
         Assert.Equal("2026-11-05T10:00:00.0000000Z", context.Root.Fields["System.CreatedDate"]);
-        var testCase = Assert.Single(context.TestCases);
+        TestCaseInfo testCase = Assert.Single(context.TestCases);
         Assert.Equal(3, testCase.Id);
         Assert.Equal(new[] { "<p>Open page</p>", "<p>Sign in</p>" }, testCase.Steps.Select(step => step.Action));
         Assert.Equal(8, testCase.Steps[1].SharedStepsId);
         Assert.DoesNotContain("Microsoft.VSTS.TCM.Steps", testCase.Fields.Keys);
-        var requestedIds = client.Requests.SelectMany(request => request.Ids).Order();
+        IOrderedEnumerable<int> requestedIds = client.Requests.SelectMany(request => request.Ids).Order();
         Assert.Equal(new[] { 1, 2, 3, 3, 6, 7, 8 }, requestedIds);
 
         using var report = new ReportDirectory();
@@ -125,7 +126,7 @@ public sealed class AdoWorkItemTests
         using var client = new WorkItemClient();
         client.Items[5] = TestCase(5);
         client.Items[8] = SharedSteps();
-        var context = await Retriever(client).RetrieveAsync(5, CancellationToken.None);
+        RelatedWorkItems context = await Retriever(client).RetrieveAsync(5, CancellationToken.None);
         using var report = new ReportDirectory();
         var path = await new MarkdownWriter().WriteAsync(context, report.Path, CancellationToken.None);
         var markdown = await File.ReadAllTextAsync(path);
@@ -142,7 +143,7 @@ public sealed class AdoWorkItemTests
     {
         using var client = new WorkItemClient();
         client.Items[1] = Item(1);
-        var context = await Retriever(client).RetrieveAsync(1, CancellationToken.None);
+        RelatedWorkItems context = await Retriever(client).RetrieveAsync(1, CancellationToken.None);
         Assert.Empty(context.Root.Children);
         Assert.Empty(context.Root.Related);
         Assert.Empty(context.TestCases);
@@ -158,8 +159,11 @@ public sealed class AdoWorkItemTests
         using var client = new WorkItemClient();
         client.Items[1] = Item(1, "User Story", Enumerable.Range(2, 405).Select(id => Link(id)).ToArray());
         foreach (var id in Enumerable.Range(2, 405))
+        {
             client.Items[id] = Item(id, "Task", Link(1, "System.LinkTypes.Hierarchy-Reverse"));
-        var context = await Retriever(client).RetrieveAsync(1, CancellationToken.None);
+        }
+
+        RelatedWorkItems context = await Retriever(client).RetrieveAsync(1, CancellationToken.None);
         Assert.Equal(405, context.Root.Children.Count);
         Assert.Equal(new[] { 1, 200, 200, 5 }, client.Requests.Select(request => request.Ids.Length));
         Assert.All(client.Requests, request => Assert.Equal(WorkItemExpand.Relations, request.Expand));
@@ -176,8 +180,11 @@ public sealed class AdoWorkItemTests
     {
         using var client = new WorkItemClient();
         for (var id = 1; id <= 6; id++)
+        {
             client.Items[id] = Item(id, "Task", Link(id + 1));
-        var roots = await new WorkItemRetriever(client).RetrieveAsync(new RetrieveWorkItems(["1"], FetchChildren: true, Depth: depth), CancellationToken.None);
+        }
+
+        IReadOnlyList<WorkItemInfo> roots = await new WorkItemRetriever(client).RetrieveAsync(new RetrieveWorkItems(["1"], FetchChildren: true, Depth: depth), CancellationToken.None);
         Assert.Equal(expectedCount, Flatten(Assert.Single(roots)).Count());
         Assert.Empty(client.CommentRequests);
     }
@@ -194,9 +201,9 @@ public sealed class AdoWorkItemTests
         client.Items[3] = Item(3, "Task", Link(4));
         client.Items[4] = Item(4, "Task", Link(5));
         client.Items[5] = Item(5);
-        var roots = await new WorkItemRetriever(client).RetrieveAsync(
+        IReadOnlyList<WorkItemInfo> roots = await new WorkItemRetriever(client).RetrieveAsync(
             new RetrieveWorkItems(["1"], FetchRelated: true, FetchChildren: true, Depth: 2), CancellationToken.None);
-        var root = Assert.Single(roots);
+        WorkItemInfo root = Assert.Single(roots);
         Assert.Equal(Enumerable.Range(1, 5), Flatten(root).Select(item => item.Id).Order());
         Assert.Equal(5, Assert.Single(Assert.Single(root.Related).Children).Id);
     }
@@ -227,8 +234,11 @@ public sealed class AdoWorkItemTests
         using var client = new WorkItemClient();
         client.Items[1] = Item(1, "User Story", Link(2), Link(3, "System.LinkTypes.Hierarchy-Reverse"), Link(4, "System.LinkTypes.Related"));
         foreach (var id in Enumerable.Range(2, 3))
+        {
             client.Items[id] = Item(id);
-        var roots = await new WorkItemRetriever(client).RetrieveAsync(new RetrieveWorkItems(["1"], FetchRelated: related, FetchChildren: children), CancellationToken.None);
+        }
+
+        IReadOnlyList<WorkItemInfo> roots = await new WorkItemRetriever(client).RetrieveAsync(new RetrieveWorkItems(["1"], FetchRelated: related, FetchChildren: children), CancellationToken.None);
         Assert.Equal(count, Flatten(Assert.Single(roots)).Count());
         Assert.Equal(children || related ? WorkItemExpand.Relations : WorkItemExpand.None, client.Requests[0].Expand);
     }
@@ -242,7 +252,7 @@ public sealed class AdoWorkItemTests
         using var client = new WorkItemClient();
         client.Items[1] = Item(1, "Task", Link(2));
         client.Items[2] = Item(2, "Task", Link(1));
-        var roots = await new WorkItemRetriever(client).RetrieveAsync(new RetrieveWorkItems(["1", "2", "1"], FetchChildren: true), CancellationToken.None);
+        IReadOnlyList<WorkItemInfo> roots = await new WorkItemRetriever(client).RetrieveAsync(new RetrieveWorkItems(["1", "2", "1"], FetchChildren: true), CancellationToken.None);
         Assert.Equal(new[] { 1, 2 }, roots.Select(item => item.Id));
         Assert.All(roots, root => Assert.Empty(root.Children));
         Assert.Single(client.Requests);
@@ -299,7 +309,7 @@ public sealed class AdoWorkItemTests
         client.Items[1] = Item(1, "Task", Link(2));
         var failure = new UnauthorizedAccessException("Linked item is inaccessible.");
         client.ReadFailure = id => id == 2 ? failure : null;
-        var error = await Assert.ThrowsAsync<UnauthorizedAccessException>(() => Retriever(client).RetrieveAsync(1, CancellationToken.None));
+        UnauthorizedAccessException error = await Assert.ThrowsAsync<UnauthorizedAccessException>(() => Retriever(client).RetrieveAsync(1, CancellationToken.None));
         Assert.Same(failure, error);
     }
 
@@ -312,7 +322,7 @@ public sealed class AdoWorkItemTests
         using var client = new WorkItemClient();
         client.Items[5] = TestCase(5);
         client.Items[8] = Item(8);
-        var error = await Assert.ThrowsAsync<InvalidOperationException>(() => Retriever(client).RetrieveAsync(5, CancellationToken.None));
+        InvalidOperationException error = await Assert.ThrowsAsync<InvalidOperationException>(() => Retriever(client).RetrieveAsync(5, CancellationToken.None));
         Assert.Contains("not a Shared Steps", error.Message);
     }
 
@@ -336,7 +346,10 @@ public sealed class AdoWorkItemTests
         Assert.Contains("First\r\nSecond", markdown);
         Assert.Contains("A \\| B", markdown);
         if (testCase)
+        {
             Assert.Contains("1. Act\r\n   Again\r\n   Expected: Done", markdown);
+        }
+
         AssertCrLf(markdown);
     }
 
@@ -412,20 +425,23 @@ public sealed class AdoWorkItemTests
         Id = id,
         Fields = new Dictionary<string, object>
         {
-            ["System.TeamProject"] = "Project", ["System.WorkItemType"] = type,
-            ["System.Title"] = "Item " + id, ["System.State"] = "Active"
+            ["System.TeamProject"] = "Project",
+            ["System.WorkItemType"] = type,
+            ["System.Title"] = "Item " + id,
+            ["System.State"] = "Active"
         },
         Relations = relations.ToList()
     };
 
     private static WorkItemRelation Link(int id, string relation = "System.LinkTypes.Hierarchy-Forward") => new()
     {
-        Rel = relation, Url = "https://dev.azure.com/example/_apis/wit/workItems/" + id
+        Rel = relation,
+        Url = "https://dev.azure.com/example/_apis/wit/workItems/" + id
     };
 
     private static WorkItem TestCase(int id, params WorkItemRelation[] relations)
     {
-        var item = Item(id, "Test Case", relations);
+        WorkItem item = Item(id, "Test Case", relations);
         item.Fields["Microsoft.VSTS.TCM.Steps"] = "<steps><step><parameterizedString>&lt;p&gt;Open page&lt;/p&gt;</parameterizedString>" +
             "<parameterizedString>Page loads</parameterizedString></step><compref ref=\"8\" /></steps>";
         return item;
@@ -433,7 +449,7 @@ public sealed class AdoWorkItemTests
 
     private static WorkItem SharedSteps()
     {
-        var item = Item(8, "Shared Steps");
+        WorkItem item = Item(8, "Shared Steps");
         item.Fields["Microsoft.VSTS.TCM.Steps"] = "<steps><step><parameterizedString>&lt;p&gt;Sign in&lt;/p&gt;</parameterizedString>" +
             "<parameterizedString>Signed in</parameterizedString></step></steps>";
         return item;
@@ -442,8 +458,10 @@ public sealed class AdoWorkItemTests
     private static IEnumerable<WorkItemInfo> Flatten(WorkItemInfo root)
     {
         yield return root;
-        foreach (var item in root.Children.Concat(root.Related).SelectMany(Flatten))
+        foreach (WorkItemInfo? item in root.Children.Concat(root.Related).SelectMany(Flatten))
+        {
             yield return item;
+        }
     }
 
     private static void AssertCrLf(string text) => Assert.DoesNotMatch(@"(?<!\r)\n|\r(?!\n)", text);
@@ -455,9 +473,15 @@ public sealed class AdoWorkItemTests
         public void Dispose()
         {
             if (!Directory.Exists(Path))
+            {
                 return;
+            }
+
             foreach (var file in Directory.EnumerateFiles(Path))
+            {
                 File.Delete(file);
+            }
+
             Directory.Delete(Path);
         }
     }
@@ -481,8 +505,13 @@ public sealed class AdoWorkItemTests
             Assert.InRange(batch.Length, 1, 200);
             Requests.Add((batch, expand));
             foreach (var id in batch)
+            {
                 if (ReadFailure?.Invoke(id) is { } failure)
+                {
                     throw failure;
+                }
+            }
+
             var items = batch.Reverse().Select(id => Items[id]).ToList();
             AfterRead?.Invoke();
             return Task.FromResult(items);

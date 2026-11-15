@@ -22,7 +22,7 @@ public sealed class AdoRepositoryTests
         using var git = new DiscoveryGit();
         using var cancellation = new CancellationTokenSource();
         IRepositoryService service = new RepositoryService(git);
-        var repositories = await service.ListAsync("Project", cancellation.Token);
+        IReadOnlyList<RepositoryInfoDto> repositories = await service.ListAsync("Project", cancellation.Token);
         Assert.Equal("Project", git.Project);
         Assert.Equal(cancellation.Token, git.Signal);
         Assert.Equal(git.RepositoryId.ToString("D"), repositories[0].Id);
@@ -38,7 +38,7 @@ public sealed class AdoRepositoryTests
     {
         var service = new RepositoryService(_ => ValueTask.FromResult<Uri?>(new("https://untrusted.example")),
             () => throw new InvalidOperationException("Credentials must remain unread."));
-        var error = await Assert.ThrowsAsync<PullRequestAccessException>(() => service.ListAsync("Project", CancellationToken.None));
+        PullRequestAccessException error = await Assert.ThrowsAsync<PullRequestAccessException>(() => service.ListAsync("Project", CancellationToken.None));
         Assert.Equal(PullRequestFailureKind.Validation, error.Kind);
     }
 
@@ -72,7 +72,11 @@ public sealed class AdoRepositoryTests
         public override Task<List<GitRepository>> GetRepositoriesAsync(string project, bool? includeLinks = null,
             bool? includeAllUrls = null, bool? includeHidden = null, object? userState = null, CancellationToken cancellationToken = default)
         {
-            if (Fail) throw new InvalidOperationException("Programming error.");
+            if (Fail)
+            {
+                throw new InvalidOperationException("Programming error.");
+            }
+
             Project = project;
             Signal = cancellationToken;
             return Task.FromResult(new List<GitRepository>

@@ -141,7 +141,7 @@ public sealed class LayeringTests
     [MemberData(nameof(ProductionAssemblies))]
     public void Assembly_ProductionProject_DeclaresNoFriendAccess(string assemblyName)
     {
-        Assembly assembly = Assembly.Load(assemblyName);
+        var assembly = Assembly.Load(assemblyName);
 
         Assert.Empty(assembly.GetCustomAttributes<InternalsVisibleToAttribute>());
     }

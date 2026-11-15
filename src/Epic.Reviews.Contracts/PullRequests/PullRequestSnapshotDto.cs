@@ -1,6 +1,6 @@
-using Epic.Workspace.Contracts;
-using Epic.Reviews.Contracts.Repositories;
 using System.Globalization;
+using Epic.Reviews.Contracts.Repositories;
+using Epic.Workspace.Contracts;
 
 namespace Epic.Reviews.Contracts.PullRequests;
 

@@ -22,12 +22,19 @@ internal static class FileEvidence
         using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(10));
         await foreach (var _ in changes.Reader.ReadAllAsync(timeout.Token))
         {
-            if (!File.Exists(path)) continue;
+            if (!File.Exists(path))
+            {
+                continue;
+            }
+
             using var stream = new FileStream(path, FileMode.Open, FileAccess.Read, FileShare.ReadWrite);
             using var reader = new StreamReader(stream);
             var text = await reader.ReadToEndAsync(timeout.Token);
             var lines = text.Split("\r\n", StringSplitOptions.RemoveEmptyEntries);
-            if (lines.Length >= count) return lines;
+            if (lines.Length >= count)
+            {
+                return lines;
+            }
         }
         throw new InvalidOperationException("Evidence channel ended.");
     }

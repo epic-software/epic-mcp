@@ -114,35 +114,20 @@ public sealed class RepositoryPullRequestPersistenceTests
     }
 
     [Fact]
-    public async Task Migration_PreservesRetainedIdentityAndRejectsSameNumberAtNewOriginUntilReviewed()
+    public async Task Review_KeepsRetainedIdentityAndRejectsSameNumberAtNewOriginUntilReviewed()
     {
         using var directory = new TemporaryDirectory();
         var database = Path.Combine(directory.Path, "epic.db");
-        await using EpicDbContext db = EpicDbContextFactory.Create(database);
-        await db.GetService<IMigrator>().MigrateAsync("20261107081654_AddWorkspacePullRequestReviews");
-        (Guid workspaceId, string? id) = await RegisterAsync(database, registerHosted: false);
-        PullRequestSnapshotDto original = Source.Pull(42);
-        var originalId = Guid.NewGuid().ToString("D");
-        await db.Database.ExecuteSqlAsync($"""
-            INSERT INTO PullRequests (PullRequestId, RepositoryId, ProviderPrKey, Provider, ProviderOrganization, NativeRepositoryId, Number, ObservedAtUtc)
-            VALUES ({originalId}, {id}, {original.Reference}, {original.TargetRepository.Provider}, {original.TargetRepository.Organization},
-                {original.TargetRepository.NativeRepositoryId}, {original.Number!.Value}, {original.ObservedAtUtc});
-            INSERT INTO WorkspacePullRequestReviews (PullRequestId) VALUES ({originalId});
-            """);
-
-        await Assert.ThrowsAsync<SqliteSchemaException>(async () =>
-            await IndexSqlRegistration.VerifySchemaAsync(database, CancellationToken.None));
-        await Assert.ThrowsAsync<SqliteSchemaException>(async () =>
-            await WorkspacePersistence.VerifySchemaAsync(database, CancellationToken.None));
-        await Assert.ThrowsAsync<SqliteSchemaException>(async () =>
-            await ReviewsPersistence.VerifySchemaAsync(database, CancellationToken.None));
         await EpicDatabaseMigrator.ApplyAsync(database);
-        await IndexSqlRegistration.VerifySchemaAsync(database, CancellationToken.None);
-        RegisterHosted(db, id, WorkspaceCatalogScope.OrganizationId.ToString("D"), "native-repository", 0);
+        await using EpicDbContext db = EpicDbContextFactory.Create(database);
+        (Guid workspaceId, string? id) = await RegisterAsync(database);
+        PullRequestSnapshotDto original = Source.Pull(42);
 
         var origin = new Origin();
         var source = new Source();
         var service = new ReviewSession(database, origin, source);
+        Assert.True((await service.ReviewAsync(workspaceId, id, original.Identity, CancellationToken.None)).IsLocal);
+        var originalId = await db.Database.SqlQueryRaw<string>("SELECT PullRequestId AS Value FROM WorkspacePullRequestReviews").SingleAsync();
         Assert.True((await service.DetailAsync(workspaceId, id, original.Identity, CancellationToken.None)).Details.Summary.IsLocal);
         origin.Repository = "replacement";
         PullRequestSnapshotDto replacement = Source.Pull(42, "replacement");

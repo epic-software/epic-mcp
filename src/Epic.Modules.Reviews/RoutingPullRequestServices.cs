@@ -33,7 +33,7 @@ public sealed class RoutingPullRequestServices(IEnumerable<PullRequestProviderRe
     private PullRequestProviderRegistration Select(string origin, CancellationToken token)
     {
         token.ThrowIfCancellationRequested();
-        var matches = providers.Where(provider => provider.HandlesOrigin(origin)).Take(2).ToArray();
+        PullRequestProviderRegistration[] matches = providers.Where(provider => provider.HandlesOrigin(origin)).Take(2).ToArray();
         return matches.Length switch
         {
             1 => matches[0],

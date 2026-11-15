@@ -33,13 +33,24 @@ public static partial class ModuleSelection
     /// <exception cref="ModuleException">MOD002 for duplicate IDs or MOD003 for invalid tokens; no module code executes.</exception>
     public static IReadOnlyList<string> Parse(string? value)
     {
-        if (string.IsNullOrWhiteSpace(value)) return ["workspace"];
+        if (string.IsNullOrWhiteSpace(value))
+        {
+            return ["workspace"];
+        }
+
         var selected = new HashSet<string>(StringComparer.Ordinal);
         foreach (var token in value.Split(','))
         {
             var id = token.Trim();
-            if (!Identifier().IsMatch(id)) throw new ModuleException("MOD003", "Malformed module selection.");
-            if (!selected.Add(id)) throw new ModuleException("MOD002", $"Duplicate module '{id}'.");
+            if (!Identifier().IsMatch(id))
+            {
+                throw new ModuleException("MOD003", "Malformed module selection.");
+            }
+
+            if (!selected.Add(id))
+            {
+                throw new ModuleException("MOD002", $"Duplicate module '{id}'.");
+            }
         }
         selected.Add("workspace");
         return selected.Order(StringComparer.Ordinal).ToArray();

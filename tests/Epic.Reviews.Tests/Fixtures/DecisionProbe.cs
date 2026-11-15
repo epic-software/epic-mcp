@@ -55,7 +55,11 @@ internal sealed class DecisionProbe
         {
             Interlocked.Increment(ref probe._commitCalls);
             probe.CommitToken = cancellationToken;
-            if (probe.BeforeCommit is { } before) await before(cancellationToken);
+            if (probe.BeforeCommit is { } before)
+            {
+                await before(cancellationToken);
+            }
+
             await inner.CommitAsync(decided, finding, cancellationToken);
             Interlocked.Increment(ref probe._completedCommits);
             probe.AfterCommit?.Invoke();

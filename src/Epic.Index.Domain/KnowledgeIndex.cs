@@ -96,7 +96,7 @@ public sealed class KnowledgeIndex
                 throw new ArgumentException("Folder identities and names must be unique.", nameof(folders));
             }
 
-            Folder owned = Folder.Restore(folder.Id, folder.Name, folder.Documents);
+            var owned = Folder.Restore(folder.Id, folder.Name, folder.Documents);
             foreach (MarkdownDocument document in owned.Documents)
             {
                 if (!index._documentIds.Add(document.Id))
@@ -128,13 +128,13 @@ public sealed class KnowledgeIndex
     /// <returns>The new folder, already added to this index.</returns>
     /// <exception cref="ArgumentNullException"><paramref name="name"/> is null.</exception>
     /// <exception cref="ArgumentException">The name contains invalid characters or uses a reserved device name.</exception>
-    /// <exception cref="InvalidOperationException">The name already exists, compared without case.</exception>
+    /// <exception cref="IndexConflictException">The name already exists, compared without case.</exception>
     public Folder CreateFolder(string name)
     {
         var folder = new Folder(name);
         if (_folders.Values.Any(existing => StringComparer.OrdinalIgnoreCase.Equals(existing.Name, folder.Name)))
         {
-            throw new InvalidOperationException("The folder name is already in use in this index.");
+            throw new IndexConflictException("The folder name is already in use in this index.");
         }
 
         _folders.Add(folder.Id, folder);
@@ -170,11 +170,11 @@ public sealed class KnowledgeIndex
     /// <exception cref="ArgumentNullException">The document identity or filename is null.</exception>
     /// <exception cref="ArgumentException">The folder is unknown, or a supplied name or title is invalid.</exception>
     /// <exception cref="ArgumentOutOfRangeException">The size is outside the allowed byte range.</exception>
-    /// <exception cref="InvalidOperationException">The document identity or folder-local filename is already registered.</exception>
+    /// <exception cref="IndexConflictException">The document identity or folder-local filename is already registered.</exception>
     public MarkdownDocument RegisterDocument(Guid folderId, DocumentId documentId, string originalFileName,
         long size, string? title = null, string? description = null) =>
         TryRegisterDocument(folderId, documentId, originalFileName, size, title, description) ??
-        throw new InvalidOperationException("The document ID is already in use in this index.");
+        throw new IndexConflictException("The document ID is already in use in this index.");
 
     /// <summary>
     /// Leaves membership unchanged on an identity collision so callers can retry a candidate.
@@ -183,7 +183,7 @@ public sealed class KnowledgeIndex
     /// <exception cref="ArgumentNullException">The document identity or filename is null.</exception>
     /// <exception cref="ArgumentException">The folder, filename or supplied title is invalid.</exception>
     /// <exception cref="ArgumentOutOfRangeException">The size is outside the permitted byte range.</exception>
-    /// <exception cref="InvalidOperationException">The folder-local filename already exists.</exception>
+    /// <exception cref="IndexConflictException">The folder-local filename already exists.</exception>
     public MarkdownDocument? TryRegisterDocument(Guid folderId, DocumentId documentId, string originalFileName,
         long size, string? title = null, string? description = null)
     {

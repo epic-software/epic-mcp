@@ -53,8 +53,15 @@ internal sealed class HeldDecision : IAsyncDisposable
         }
         catch
         {
-            if (held is not null) await held.DisposeAsync();
-            else await scenario.DisposeAsync();
+            if (held is not null)
+            {
+                await held.DisposeAsync();
+            }
+            else
+            {
+                await scenario.DisposeAsync();
+            }
+
             throw;
         }
     }

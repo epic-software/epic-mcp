@@ -74,7 +74,7 @@ public sealed record AdmittedUpload
         }
         ArgumentException.ThrowIfNullOrWhiteSpace(command.Destination.ShortKey);
         byte[] bytes = MarkdownContent.DecodeUpload(command.ContentBase64);
-        MarkdownDocument document = MarkdownDocument.Create(candidateId, command.FileName, bytes.Length, command.Title, command.Description);
+        var document = MarkdownDocument.Create(candidateId, command.FileName, bytes.Length, command.Title, command.Description);
         var digest = Convert.ToHexString(SHA256.HashData(bytes));
         // Explicit field order keeps equality independent of JSON object member order.
         string[] identity = ["index-upload-v1", command.Destination.WorkspaceId.ToString("D"), command.Destination.ShortKey,

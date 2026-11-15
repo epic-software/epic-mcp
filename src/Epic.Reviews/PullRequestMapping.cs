@@ -1,7 +1,7 @@
-using Epic.Workspace.Contracts;
 using Epic.Reviews.Contracts.PullRequests;
 using Epic.Reviews.Contracts.Repositories;
 using Epic.Reviews.Domain.PullRequests;
+using Epic.Workspace.Contracts;
 
 namespace Epic.Reviews;
 

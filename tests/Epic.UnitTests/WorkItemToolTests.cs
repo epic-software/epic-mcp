@@ -162,7 +162,7 @@ public sealed class WorkItemToolTests
             Actions.Add(action);
             if (!Allows(action))
             {
-                throw new UnauthorizedAccessException();
+                throw new CapabilityDeniedException(action);
             }
         }
     }

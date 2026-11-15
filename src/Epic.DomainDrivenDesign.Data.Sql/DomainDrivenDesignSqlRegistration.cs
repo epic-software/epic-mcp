@@ -27,6 +27,6 @@ public static class DomainDrivenDesignSqlRegistration
         SqliteSchemaValidationService.ReportFailureAsync(async () =>
         {
             await using var db = DomainDrivenDesignDbContext.Create(databasePath);
-            await SqliteSchemaValidationService.VerifyAsync(db, "EpicBaseline", cancellationToken);
+            await SqliteSchemaValidationService.VerifyAsync(db, "ConsolidatedBaseline", cancellationToken);
         }, logger);
 }

@@ -1,8 +1,7 @@
-using Epic.Workspace;
-using Epic.Reviews.Contracts;
-using Epic.Mcp;
 using System.ComponentModel;
-using System.Text.Json;
+using Epic.Mcp;
+using Epic.Reviews.Contracts;
+using Epic.Workspace;
 using Microsoft.Extensions.DependencyInjection;
 using ModelContextProtocol.Extensions.Apps;
 using ModelContextProtocol.Protocol;
@@ -14,8 +13,9 @@ namespace Epic.Modules.Workspace;
 /// Projects the Workspace application operations onto explicit MCP contracts.
 /// </summary>
 /// <remarks>
-/// Each operation checks its capability before invoking setup.
-/// become tool errors; cancellation propagates. Setup creates a draft first and commits only on launch.
+/// Each operation checks its capability before invoking setup. Setup, argument and JSON faults become tool
+/// errors through <see cref="WorkspaceToolEnvelope"/>; cancellation and programming errors propagate to the
+/// SDK. Setup creates a draft first and commits only on launch.
 /// </remarks>
 [McpServerToolType]
 internal sealed class WorkspaceTools(WorkspaceRegistration registration,
@@ -31,6 +31,8 @@ internal sealed class WorkspaceTools(WorkspaceRegistration registration,
     /// </summary>
     internal static IReadOnlyList<string> Names { get; } = ["workspace_open", "create_workspace", WorkItemTools.ReadName, "workspace_browse_folders", "workspace_launch"];
 
+    private static ToolEnvelope Envelope => WorkspaceToolEnvelope.Instance;
+
     /// <summary>
     /// Opens setup until the catalog has a workspace, then opens Epic workspace.
     /// </summary>
@@ -39,15 +41,18 @@ internal sealed class WorkspaceTools(WorkspaceRegistration registration,
     [McpAppUi(ResourceUri = Uri, Visibility = [McpUiToolVisibility.Model, McpUiToolVisibility.App])]
     [McpMeta("openai/ui", JsonValue = """{"entrypoints":[{"type":"thread"}]}""")]
     public CallToolResult Open(RequestContext<CallToolRequestParams> requestContext, CancellationToken cancellationToken,
-        WorkspaceContextInput? context = null, Guid? workspaceId = null) => Run("workspace.read", () =>
+        WorkspaceContextInput? context = null, Guid? workspaceId = null) => Envelope.Run(authorization, WorkspaceActions.Read, () =>
     {
-        var selection = links.Resolve(WorkspaceRequestContext.Read(requestContext, context), cancellationToken);
-        var entry = registration.Entry();
-        var selectedId = workspaceId ?? selection.WorkspaceId;
+        WorkspaceContextSelection selection = links.Resolve(WorkspaceRequestContext.Read(requestContext, context), cancellationToken);
+        WorkspaceEntry entry = registration.Entry();
+        Guid? selectedId = workspaceId ?? selection.WorkspaceId;
         if (selectedId is not null)
         {
-            entry = entry with { Workspace = entry.Workspaces.SingleOrDefault(workspace => workspace.Id == selectedId)
-                ?? throw new WorkspaceSetupException("The workspace is not registered in this installation.") };
+            entry = entry with
+            {
+                Workspace = entry.Workspaces.SingleOrDefault(workspace => workspace.Id == selectedId)
+                ?? throw new WorkspaceSetupException("The workspace is not registered in this installation.")
+            };
         }
         var source = workspaceId is not null ? "explicit" : selection.Source;
         if (entry.FirstWorkspace)
@@ -69,20 +74,21 @@ internal sealed class WorkspaceTools(WorkspaceRegistration registration,
     [Description("Creates a new Epic workspace setup draft. Use workspace_open to open a linked workspace or project default. Pass stable context identities to link the new workspace when it is launched.")]
     [McpAppUi(ResourceUri = Uri, Visibility = [McpUiToolVisibility.Model, McpUiToolVisibility.App])]
     [McpMeta("openai/ui", JsonValue = """{"entrypoints":[{"type":"thread"}]}""")]
-    public CallToolResult CreateWorkspace(RequestContext<CallToolRequestParams> requestContext, CancellationToken cancellationToken, WorkspaceContextInput? context = null) => Run("workspace.write", () =>
-        EntryResult(registration.Entry(create: true), Summary(requestContext,
-                "Name the workspace and choose its repository folders in the Epic view.",
-                "Workspace setup continues in the Epic workspace view."),
-            links.Resolve(WorkspaceRequestContext.Read(requestContext, context), cancellationToken).Context));
+    public CallToolResult CreateWorkspace(RequestContext<CallToolRequestParams> requestContext, CancellationToken cancellationToken, WorkspaceContextInput? context = null) =>
+        Envelope.Run(authorization, WorkspaceActions.Write, () =>
+            EntryResult(registration.Entry(create: true), Summary(requestContext,
+                    "Name the workspace and choose its repository folders in the Epic view.",
+                    "Workspace setup continues in the Epic workspace view."),
+                links.Resolve(WorkspaceRequestContext.Read(requestContext, context), cancellationToken).Context));
 
     /// <summary>
     /// Provides folder navigation for the user's checkout selection.
     /// </summary>
     [McpServerTool(Name = "workspace_browse_folders", ReadOnly = true, Destructive = false)]
-    [Description("Lists the immediate child folders of an absolute path on the Epic host for the setup folder picker.")]
+    [Description("Lists the immediate child folders of an absolute local path on the Epic host for the setup folder picker.")]
     [McpAppUi(ResourceUri = Uri, Visibility = [McpUiToolVisibility.App])]
-    public CallToolResult BrowseFolders(CancellationToken cancellationToken, string? path = null) => Run("workspace.write", () =>
-        Result(registration.BrowseFolders(path, cancellationToken)));
+    public CallToolResult BrowseFolders(CancellationToken cancellationToken, string? path = null) =>
+        Envelope.Run(authorization, WorkspaceActions.Write, () => ToolResults.Ok(registration.BrowseFolders(path, cancellationToken)));
 
     /// <summary>
     /// Registers the confirmed draft and its checkout folders as one operation.
@@ -90,27 +96,8 @@ internal sealed class WorkspaceTools(WorkspaceRegistration registration,
     [McpServerTool(Name = "workspace_launch", ReadOnly = false, Destructive = false, Idempotent = true)]
     [Description("Registers the workspace and selected repository folders with their names and short keys.")]
     [McpAppUi(ResourceUri = Uri, Visibility = [McpUiToolVisibility.App])]
-    public CallToolResult LaunchWorkspace(Guid draftId, string name, WorkspaceRepositoryInput[] repositories, CancellationToken cancellationToken) => Run("workspace.write", () =>
-        Result(registration.Launch(draftId, name, repositories, cancellationToken)));
-
-    private CallToolResult Run(string action, Func<CallToolResult> operation)
-    {
-        try
-        {
-            authorization.Demand(action);
-            return operation();
-        }
-        catch (Exception error) when (error is WorkspaceSetupException or ArgumentException or JsonException or InvalidOperationException)
-        {
-            return Error(error.Message);
-        }
-        catch (UnauthorizedAccessException)
-        {
-            return Error("Workspace access is not authorized.");
-        }
-    }
-
-    private static CallToolResult Error(string message) => new() { IsError = true, Content = [new TextContentBlock { Text = message }] };
+    public CallToolResult LaunchWorkspace(Guid draftId, string name, WorkspaceRepositoryInput[] repositories, CancellationToken cancellationToken) =>
+        Envelope.Run(authorization, WorkspaceActions.Write, () => ToolResults.Ok(registration.Launch(draftId, name, repositories, cancellationToken)));
 
     // A client that cannot display the view gets the state and where the view is available, never a prompt to look at it.
     private static string Summary(RequestContext<CallToolRequestParams> requestContext, string prompt, string state) =>
@@ -121,12 +108,16 @@ internal sealed class WorkspaceTools(WorkspaceRegistration registration,
     private bool ReviewsAvailable => services.IsService(typeof(IReviewQueryService)) && services.IsService(typeof(IFlagDecisionService));
 
     private CallToolResult EntryResult(WorkspaceEntry entry, string summary, WorkspaceContextInput? context = null, string? selectionSource = null) =>
-        Result(new { entry.Mode, entry.FirstWorkspace, entry.DraftId, entry.Workspace, entry.Workspaces, ReviewsAvailable,
-            DomainDrivenDesignAvailable = availability.Exists("domain-driven-design.read"), Context = context, SelectionSource = selectionSource }, summary);
-
-    private static CallToolResult Result<T>(T value, string? summary = null) => new()
-    {
-        StructuredContent = JsonSerializer.SerializeToElement(value, ModuleContract.Json),
-        Content = summary is null ? [] : [new TextContentBlock { Text = summary }]
-    };
+        ToolResults.Ok(new
+        {
+            entry.Mode,
+            entry.FirstWorkspace,
+            entry.DraftId,
+            entry.Workspace,
+            entry.Workspaces,
+            ReviewsAvailable,
+            DomainDrivenDesignAvailable = availability.Exists("domain-driven-design.read"),
+            Context = context,
+            SelectionSource = selectionSource
+        }, summary);
 }

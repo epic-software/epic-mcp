@@ -1,5 +1,4 @@
 using System.ComponentModel;
-using System.Text.Json;
 using Epic.Mcp;
 using Epic.Workspace;
 using ModelContextProtocol.Extensions.Apps;
@@ -19,6 +18,8 @@ internal sealed class WorkspaceContextTools(WorkspaceContextLinks links, Workspa
     /// </summary>
     internal static IReadOnlyList<string> Names { get; } = ["workspace_context_resolve", "workspace_context_link", "workspace_context_unlink"];
 
+    private static ToolEnvelope Envelope => WorkspaceToolEnvelope.Instance;
+
     /// <summary>
     /// Reads an override or inherited default without pinning the chat.
     /// </summary>
@@ -26,7 +27,8 @@ internal sealed class WorkspaceContextTools(WorkspaceContextLinks links, Workspa
     [Description("Resolves a thread override, then its project default. Pass stable authority, threadId and projectId in context when the host does not supply epic/context metadata. Resolution never creates a thread exception.")]
     [McpAppUi(Visibility = [McpUiToolVisibility.Model, McpUiToolVisibility.App])]
     public ValueTask<CallToolResult> Resolve(RequestContext<CallToolRequestParams> requestContext, CancellationToken cancellationToken, WorkspaceContextInput? context = null) =>
-        Run("workspace.read", () => ValueTask.FromResult(links.Resolve(WorkspaceRequestContext.Read(requestContext, context), cancellationToken)));
+        ValueTask.FromResult(Envelope.Run(authorization, WorkspaceActions.Read, () =>
+            ToolResults.Ok(links.Resolve(WorkspaceRequestContext.Read(requestContext, context), cancellationToken))));
 
     /// <summary>
     /// Makes chat exceptions without replacing an existing project default.
@@ -36,20 +38,20 @@ internal sealed class WorkspaceContextTools(WorkspaceContextLinks links, Workspa
     [McpAppUi(Visibility = [McpUiToolVisibility.Model, McpUiToolVisibility.App])]
     public ValueTask<CallToolResult> Link(Guid workspaceId, RequestContext<CallToolRequestParams> requestContext, CancellationToken cancellationToken,
         string scope = "thread", WorkspaceContextInput? context = null, bool confirmed = false) =>
-        Run("workspace.write", async () =>
+        Envelope.RunAsync(authorization, WorkspaceActions.Write, async () =>
         {
-            var current = Required(requestContext, context);
-            var selection = links.Resolve(current, cancellationToken);
+            WorkspaceContextInput current = Required(requestContext, context);
+            WorkspaceContextSelection selection = links.Resolve(current, cancellationToken);
             if ((scope != "thread" || current.ThreadId is null) && (scope != "project" || current.ProjectId is null))
             {
                 throw new WorkspaceSetupException("The selected scope requires its external identifier.");
             }
             if (!confirmed && await settings.AskBeforeLinkingAsync(cancellationToken))
             {
-                return new WorkspaceContextLinkResult(selection.WorkspaceId, selection.Source, current, true, workspaceId);
+                return ToolResults.Ok(new WorkspaceContextLinkResult(selection.WorkspaceId, selection.Source, current, true, workspaceId));
             }
             selection = links.Link(workspaceId, current, scope, cancellationToken);
-            return new WorkspaceContextLinkResult(selection.WorkspaceId, selection.Source, current);
+            return ToolResults.Ok(new WorkspaceContextLinkResult(selection.WorkspaceId, selection.Source, current));
         });
 
     /// <summary>
@@ -60,29 +62,12 @@ internal sealed class WorkspaceContextTools(WorkspaceContextLinks links, Workspa
     [McpAppUi(Visibility = [McpUiToolVisibility.Model, McpUiToolVisibility.App])]
     public ValueTask<CallToolResult> Unlink(RequestContext<CallToolRequestParams> requestContext, CancellationToken cancellationToken,
         string scope = "thread", WorkspaceContextInput? context = null) =>
-        Run("workspace.write", () => ValueTask.FromResult(links.Unlink(Required(requestContext, context), scope, cancellationToken)));
+        ValueTask.FromResult(Envelope.Run(authorization, WorkspaceActions.Write, () =>
+            ToolResults.Ok(links.Unlink(Required(requestContext, context), scope, cancellationToken))));
 
     private static WorkspaceContextInput Required(RequestContext<CallToolRequestParams> request, WorkspaceContextInput? context) =>
         WorkspaceRequestContext.Read(request, context)
             ?? throw new WorkspaceSetupException("The host did not supply a stable context. Pass authority and threadId or projectId.");
-
-    private async ValueTask<CallToolResult> Run<T>(string action, Func<ValueTask<T>> operation)
-    {
-        try
-        {
-            authorization.Demand(action);
-            return new() { StructuredContent = JsonSerializer.SerializeToElement(await operation(), ModuleContract.Json), Content = [] };
-        }
-        catch (Exception error) when (error is WorkspaceSetupException or ArgumentException or JsonException or InvalidOperationException or UnauthorizedAccessException)
-        {
-            return new()
-            {
-                IsError = true,
-                Content = [new TextContentBlock { Text = error is UnauthorizedAccessException
-                ? "Workspace access is not authorized." : error.Message }]
-            };
-        }
-    }
 
     private sealed record WorkspaceContextLinkResult(Guid? WorkspaceId, string? Source, WorkspaceContextInput Context,
         bool RequiresConfirmation = false, Guid? RequestedWorkspaceId = null);

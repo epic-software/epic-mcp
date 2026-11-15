@@ -34,7 +34,9 @@ Setup and release installation prepare the database. To prepare one explicitly w
 
 Pass the same absolute `EPIC_DATABASE` path to the client. The default is the per-user `Epic/epic.db` path. Stop clients and back up before direct database preparation. `setup` and `update` prepare a copy and retain the previous database during activation.
 
-Index now requires `AddIndexUploadReceipts`. Upload callers must supply `uploadId` and retain it for an identical retry. See [upload replay checks](tests/Epic.ContractTests/IndexUploadTests.cs).
+The migration history starts at one consolidated baseline. Preparation moves a database that holds the complete earlier history onto it. A database that is further behind must first be prepared with the last build before the consolidation. See [superseded history checks](tests/Epic.ContractTests/SupersededHistoryTests.cs).
+
+Upload callers must supply `uploadId` and retain it for an identical retry. See [upload replay checks](tests/Epic.ContractTests/IndexUploadTests.cs).
 
 ## Connect your MCP client
 
@@ -104,7 +106,7 @@ $env:EPIC_ADO_PAT = '<your-pat>'
 
 In Bash or Zsh, use `export EPIC_ADO_PAT='<your-pat>'`.
 
-Set your organization URL, `https://dev.azure.com/<organization>`, under **Settings > Azure DevOps** in Workspace before fetching work items. Each selected owner publishes its configuration specification to the database; saved JSON values remain separate. Apply `PersistConfigurationSpecs` through database setup before starting this version. See [configuration boundary checks](tests/Epic.Architecture.Tests/ConfigurationBoundaryTests.cs).
+Set your organization URL, `https://dev.azure.com/<organization>`, under **Settings > Azure DevOps** in Workspace before fetching work items. Each selected owner publishes its configuration specification to the database; saved JSON values remain separate. See [configuration boundary checks](tests/Epic.Architecture.Tests/ConfigurationBoundaryTests.cs).
 
 ### GitHub connector
 

@@ -17,16 +17,29 @@ public sealed record AdoRepositoryAddress(Uri OrganizationUrl, string Project, s
             remote = "https://dev.azure.com/" + remote["ssh://git@ssh.dev.azure.com/v3/".Length..];
             ssh = true;
         }
-        if (!Uri.TryCreate(remote, UriKind.Absolute, out var uri) || uri.Scheme != Uri.UriSchemeHttps) return null;
+        if (!Uri.TryCreate(remote, UriKind.Absolute, out Uri? uri) || uri.Scheme != Uri.UriSchemeHttps)
+        {
+            return null;
+        }
+
         var parts = uri.AbsolutePath.Split('/', StringSplitOptions.RemoveEmptyEntries).Select(Uri.UnescapeDataString).ToArray();
         if (uri.Host.Equals("dev.azure.com", StringComparison.OrdinalIgnoreCase))
         {
-            if (ssh && parts.Length == 3) return Create("https://dev.azure.com/" + Uri.EscapeDataString(parts[0]), parts[1], parts[2]);
+            if (ssh && parts.Length == 3)
+            {
+                return Create("https://dev.azure.com/" + Uri.EscapeDataString(parts[0]), parts[1], parts[2]);
+            }
+
             if (!ssh && parts.Length == 4 && parts[2] == "_git")
+            {
                 return Create("https://dev.azure.com/" + Uri.EscapeDataString(parts[0]), parts[1], parts[3]);
+            }
         }
         if (uri.Host.EndsWith(".visualstudio.com", StringComparison.OrdinalIgnoreCase) && parts.Length == 3 && parts[1] == "_git")
+        {
             return Create("https://" + uri.Host, parts[0], parts[2]);
+        }
+
         return null;
     }
 

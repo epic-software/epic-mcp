@@ -1,6 +1,6 @@
 using Epic.Reviews;
-using Microsoft.EntityFrameworkCore;
 using Epic.Reviews.Domain;
+using Microsoft.EntityFrameworkCore;
 
 namespace Epic.Reviews.Data.Sql;
 

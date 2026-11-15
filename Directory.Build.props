@@ -9,5 +9,17 @@
     <PublishTrimmed>false</PublishTrimmed>
     <PublishSingleFile>false</PublishSingleFile>
     <PublishAot>false</PublishAot>
+    <!--
+      Build gate. EnforceCodeStyleInBuild makes the .editorconfig rules at warning severity (naming) part of
+      every build, where TreatWarningsAsErrors turns them into errors. The recommended code-quality analyzers run
+      on every build as warnings while the remaining CA findings are worked off; raise
+      CodeAnalysisTreatWarningsAsErrors to true once the build is clean. NuGetAuditMode=all fails restore on a
+      known advisory in any direct or transitive package.
+    -->
+    <AnalysisLevel>latest-recommended</AnalysisLevel>
+    <EnforceCodeStyleInBuild>true</EnforceCodeStyleInBuild>
+    <CodeAnalysisTreatWarningsAsErrors>false</CodeAnalysisTreatWarningsAsErrors>
+    <NuGetAuditMode>all</NuGetAuditMode>
+    <IsPackable>false</IsPackable>
   </PropertyGroup>
 </Project>

@@ -50,8 +50,8 @@ public sealed class IndexAdmissionTests
         documents.Documents.Upload(new(Guid.NewGuid(), new(workspace, "research"), folder.Id, "Report.md", Encode("Passage"), null, null), CancellationToken.None);
         var restarted = new IndexTestApplication(new IndexTestStore(path, new SqliteWorkspaceCatalogQueryService(path)));
 
-        Assert.Throws<InvalidOperationException>(() => restarted.Catalogs.CreateFolder(workspace, "research", "REPORTS"));
-        Assert.Throws<InvalidOperationException>(() => restarted.Documents.Upload(new(Guid.NewGuid(), new(workspace, "research"), folder.Id, "REPORT.MD", Encode("Other"), null, null), CancellationToken.None));
+        Assert.Throws<IndexConflictException>(() => restarted.Catalogs.CreateFolder(workspace, "research", "REPORTS"));
+        Assert.Throws<IndexConflictException>(() => restarted.Documents.Upload(new(Guid.NewGuid(), new(workspace, "research"), folder.Id, "REPORT.MD", Encode("Other"), null, null), CancellationToken.None));
         Assert.Throws<ArgumentException>(() => restarted.Documents.Upload(new(Guid.NewGuid(), new(workspace, "research"), Guid.NewGuid(), "Other.md", Encode("Other"), null, null), CancellationToken.None));
         Assert.Single(restarted.Catalogs.Catalog().Folders);
         Assert.Single(restarted.Catalogs.Catalog().Documents);
@@ -111,7 +111,7 @@ public sealed class IndexAdmissionTests
     {
         string path = System.IO.Path.Combine(directory.Path, "epic.db");
         await EpicDatabaseMigrator.ApplyAsync(path);
-        Guid workspace = Guid.NewGuid();
+        var workspace = Guid.NewGuid();
         await using EpicDbContext db = EpicDbContextFactory.Create(path);
         db.InsertWorkspace(workspace.ToString("D"), WorkspaceCatalogScope.OrganizationId.ToString("D"), "admission", "Admission");
         var documents = new IndexTestApplication(new IndexTestStore(path, new SqliteWorkspaceCatalogQueryService(path)));

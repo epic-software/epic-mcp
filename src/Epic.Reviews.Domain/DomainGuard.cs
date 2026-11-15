@@ -27,7 +27,10 @@ internal static class DomainGuard
     /// <exception cref="ArgumentOutOfRangeException">The transition predates its basis.</exception>
     internal static void Chronology(DateTimeOffset value, DateTimeOffset previous, string parameter)
     {
-        if (value < previous) throw new ArgumentOutOfRangeException(parameter, "A transition cannot precede its previous state.");
+        if (value < previous)
+        {
+            throw new ArgumentOutOfRangeException(parameter, "A transition cannot precede its previous state.");
+        }
     }
 
     /// <summary>
@@ -38,6 +41,9 @@ internal static class DomainGuard
     /// <exception cref="ArgumentException">The scopes differ.</exception>
     internal static void SameRepository(RepositoryAdmissionScope expected, RepositoryAdmissionScope actual)
     {
-        if (expected != actual) throw new ArgumentException("Content revisions must belong to the same repository scope.");
+        if (expected != actual)
+        {
+            throw new ArgumentException("Content revisions must belong to the same repository scope.");
+        }
     }
 }

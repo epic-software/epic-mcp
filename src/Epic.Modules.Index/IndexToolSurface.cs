@@ -48,7 +48,7 @@ internal static class IndexToolSurface
 
     private static ToolMethod Describe(string methodName, string[]? visibility = null)
     {
-        var method = typeof(IndexTools).GetMethod(methodName)
+        MethodInfo method = typeof(IndexTools).GetMethod(methodName)
             ?? throw new InvalidOperationException($"Missing Index tool method '{methodName}'.");
         var name = method.GetCustomAttribute<McpServerToolAttribute>()?.Name
             ?? throw new InvalidOperationException($"Index tool '{methodName}' must declare its wire name.");
@@ -60,11 +60,14 @@ internal static class IndexToolSurface
         var tool = McpServerTool.Create(registration.Method,
             context => ActivatorUtilities.CreateInstance<IndexTools>(context.Services!));
         if (registration.Visibility is { } visibility)
+        {
             McpApps.SetAppUi(tool, new()
             {
                 ResourceUri = registration.Method.Name == nameof(IndexTools.Open) ? IndexAssets.AppUri : null,
                 Visibility = visibility
             });
+        }
+
         return tool;
     }
 

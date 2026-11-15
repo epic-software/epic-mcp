@@ -1,7 +1,7 @@
-using Epic.Index;
 using System.Security.Cryptography;
 using System.Text;
 using System.Text.Json;
+using Epic.Index;
 using Epic.Index.Domain;
 using Microsoft.Data.Sqlite;
 
@@ -14,36 +14,51 @@ internal sealed partial class SqliteIndexStorageService
         Guid? folderId, MarkdownDocument document, byte[] bytes, string? executiveSummary, CancellationToken cancellationToken) => Execute(db =>
     {
         cancellationToken.ThrowIfCancellationRequested();
-        using var transaction = db.BeginTransaction(deferred: false);
+        using SqliteTransaction transaction = db.BeginTransaction(deferred: false);
         var workspace = GetWorkspaceId(workspaceId);
         var digest = Convert.ToHexString(SHA256.HashData(bytes));
         var request = JsonSerializer.SerializeToUtf8Bytes(new { folderId, document.OriginalFileName, document.Title, digest }, JsonSerializerOptions.Web);
         var requestHash = "upload/" + Convert.ToHexString(SHA256.HashData(request));
         if (executiveSummary is not null)
+        {
             requestHash += "/" + Convert.ToHexString(SHA256.HashData(Encoding.UTF8.GetBytes(executiveSummary)));
+        }
+
         var revision = uploadRevisionId.ToString("D");
 
-        var replay = FindDossier(db, transaction, workspace, shortKey, dossierId, uploadRevisionId);
+        SavedDossier? replay = FindDossier(db, transaction, workspace, shortKey, dossierId, uploadRevisionId);
         if (replay is not null)
         {
             if (replay.RequestHash != requestHash)
-                throw new InvalidOperationException("This dossier revision ID was already used for a different request.");
+            {
+                throw new IndexConflictException("This dossier revision ID was already used for a different request.");
+            }
+
             return replay.Entry;
         }
         if (Read(db, "SELECT 1 FROM IndexDossierRevisions WHERE RevisionId = $revision", row => row.GetInt32(0), transaction,
                 ("$revision", revision)).Count != 0)
-            throw new InvalidOperationException("This dossier revision ID was already used for a different request.");
-        var head = FindDossier(db, transaction, workspace, shortKey, dossierId, null)
+        {
+            throw new IndexConflictException("This dossier revision ID was already used for a different request.");
+        }
+
+        SavedDossier head = FindDossier(db, transaction, workspace, shortKey, dossierId, null)
             ?? throw new ArgumentException("This dossier is unavailable in the selected index.");
         var summary = head.ExecutiveSummary;
         if (string.IsNullOrWhiteSpace(summary))
-            summary = executiveSummary ?? throw new InvalidOperationException("Add an executive summary to upload dossier sources.");
+        {
+            summary = executiveSummary ?? throw new IndexConflictException("Add an executive summary to upload dossier sources.");
+        }
         else if (executiveSummary is not null && summary != executiveSummary)
-            throw new InvalidOperationException("The dossier already has a different executive summary. Reopen it before uploading.");
+        {
+            throw new IndexConflictException("The dossier already has a different executive summary. Reopen it before uploading.");
+        }
 
-        var destination = folderId ?? DossierSourceFolder(db, transaction, workspace, shortKey);
+        Guid destination = folderId ?? DossierSourceFolder(db, transaction, workspace, shortKey);
         if (!InsertUpload(db, transaction, workspace, shortKey, destination, document, bytes, digest, cancellationToken))
-            throw new InvalidOperationException("Epic could not reserve a document ID. Retry the upload.");
+        {
+            throw new IndexConflictException("Epic could not reserve a document ID. Retry the upload.");
+        }
 
         var previous = head.Entry.RevisionId.ToString("D");
         Write(db, transaction, """

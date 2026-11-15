@@ -1,6 +1,8 @@
 using Epic.Reviews.Contracts;
 using Epic.Reviews.Data.Sql;
 using Epic.Reviews.Domain;
+using Epic.Reviews.Domain.Base;
+using Epic.Reviews.Domain.Flag;
 using Epic.Testing;
 using Microsoft.EntityFrameworkCore;
 using Xunit;
@@ -24,7 +26,7 @@ public sealed class EvidenceAcceptanceTests
     [EpicRequirement("BR-REVIEW-EVIDENCE")]
     public async Task FindFlagAsync_UnknownInventories_RetainsNulls()
     {
-        await using var scenario = await ReviewsScenario.CreateAsync();
+        await using ReviewsScenario scenario = await ReviewsScenario.CreateAsync();
         await scenario.RaiseAsync("unknown", new(new("Evidence author")));
 
         ReviewEvidence evidence = (await scenario.FlagAsync("unknown"))!.Revision.Evidence;
@@ -49,7 +51,7 @@ public sealed class EvidenceAcceptanceTests
     [EpicRequirement("BR-REVIEW-EVIDENCE")]
     public async Task FindFlagAsync_PlanOnly_DoesNotInventExecutions()
     {
-        await using var scenario = await ReviewsScenario.CreateAsync();
+        await using ReviewsScenario scenario = await ReviewsScenario.CreateAsync();
         await scenario.RaiseAsync("plan", new(ReproductionReport: new("Run the queue.")));
 
         ReviewEvidence evidence = (await scenario.FlagAsync("plan"))!.Revision.Evidence;
@@ -73,7 +75,7 @@ public sealed class EvidenceAcceptanceTests
     [EpicRequirement("BR-REVIEW-EVIDENCE")]
     public async Task FindFlagAsync_EmptyInventories_RetainsEmptyCollections()
     {
-        await using var scenario = await ReviewsScenario.CreateAsync();
+        await using ReviewsScenario scenario = await ReviewsScenario.CreateAsync();
         await scenario.RaiseAsync("empty", new(CodeExcerpts: [], ChainOfEvents: [], Citations: [],
             ReproductionReport: new("Run the queue.", [], [])));
 
@@ -101,7 +103,7 @@ public sealed class EvidenceAcceptanceTests
     [EpicRequirement("BR-REVIEW-EVIDENCE")]
     public async Task FindFlagAsync_RecordedEvidence_RetainsEverySuppliedField()
     {
-        await using var scenario = await ReviewsScenario.CreateAsync();
+        await using ReviewsScenario scenario = await ReviewsScenario.CreateAsync();
         var recordedAt = new DateTimeOffset(2025, 3, 4, 6, 7, 8, TimeSpan.Zero);
         var reproducedAt = new DateTimeOffset(2025, 1, 2, 9, 10, 11, TimeSpan.Zero);
         await scenario.RaiseAsync("recorded", new(new("Evidence author", "EA", "author-subject"),
@@ -149,10 +151,10 @@ public sealed class EvidenceAcceptanceTests
     [EpicRequirement("BR-REVIEW-PROVENANCE")]
     public async Task ReviseAsync_AcceptedFinding_PreservesInitialEvidenceAndDecision()
     {
-        await using var scenario = await ReviewsScenario.CreateAsync();
+        await using ReviewsScenario scenario = await ReviewsScenario.CreateAsync();
         await scenario.RaiseAsync("provenance");
         FlagDecisionReceipt decision = await scenario.DecideAsync("provenance", FlagVerdict.Accepted);
-        var revision = new RegisterFinding("unused", "Updated diagnosis", "Additional evidence", ReviewsScenario.Workspace.ToString("D"),
+        ConcernContentRevision revision = new RegisterFinding("unused", "Updated diagnosis", "Additional evidence", ReviewsScenario.Workspace.ToString("D"),
             "REPO", "revision-next", 1, "High", "", ReviewsScenario.Repository, new(new("Revision author"))).Validate().Revision;
 
         bool changed = await scenario.ExecuteAsync<SqliteFindingStorageService, bool>((storage, token) =>
@@ -187,7 +189,7 @@ public sealed class EvidenceAcceptanceTests
     [EpicRequirement("BR-REVIEW-PROVENANCE")]
     public void EditNote_AcceptedFinding_PreservesEvidenceInstances()
     {
-        var flag = new RegisterFlag("note-flag", ReviewsScenario.Workspace, ReviewsScenario.Repository,
+        Flag flag = new RegisterFlag("note-flag", ReviewsScenario.Workspace, ReviewsScenario.Repository,
             "Concern", "Consequence", "Flag raiser", new()).Raise("REPO", ReviewsScenario.RaisedAt);
         DomainFinding before = flag.Accept(new("note-finding"), new("note-operation"), "Reviewer", ReviewsScenario.DecidedAt).InitialFinding
             .AddNote(new("note-N"), "Original annotation", ReviewsScenario.DecidedAt.AddMinutes(1));
@@ -220,7 +222,7 @@ public sealed class EvidenceAcceptanceTests
     [EpicRequirement("BR-REVIEW-READS")]
     public async Task ReadAsync_CorruptReport_RetainsBoundedSummary()
     {
-        await using var scenario = await ArrangeCorruptReportAsync();
+        await using ReviewsScenario scenario = await ArrangeCorruptReportAsync();
 
         ReviewSnapshot summary = await scenario.SnapshotAsync(size: 1);
 
@@ -244,7 +246,7 @@ public sealed class EvidenceAcceptanceTests
     [EpicRequirement("BR-REVIEW-EVIDENCE")]
     public async Task FindFlagAsync_CorruptReport_ReportsUnavailableEvidence()
     {
-        await using var scenario = await ArrangeCorruptReportAsync();
+        await using ReviewsScenario scenario = await ArrangeCorruptReportAsync();
 
         ReviewStorageException error = await Assert.ThrowsAsync<ReviewStorageException>(() => scenario.FlagAsync("corrupt"));
 
@@ -266,7 +268,7 @@ public sealed class EvidenceAcceptanceTests
     [EpicRequirement("BR-REVIEW-EVIDENCE")]
     public async Task FindFindingAsync_CorruptReport_ReportsUnavailableEvidence()
     {
-        await using var scenario = await ArrangeCorruptReportAsync();
+        await using ReviewsScenario scenario = await ArrangeCorruptReportAsync();
         string id = Assert.Single((await scenario.SnapshotAsync()).Findings.Items).Id;
 
         ReviewStorageException error = await Assert.ThrowsAsync<ReviewStorageException>(() => scenario.FindingAsync(id));
@@ -282,8 +284,11 @@ public sealed class EvidenceAcceptanceTests
         {
             await scenario.RaiseAsync("corrupt");
             await scenario.DecideAsync("corrupt", FlagVerdict.Accepted);
-            await using (var db = scenario.OpenContext())
+            await using (ReviewsDbContext db = scenario.OpenContext())
+            {
                 await db.Database.ExecuteSqlRawAsync("UPDATE ContentRevisions SET ReportBytes = X'FF'", scenario.Token);
+            }
+
             await scenario.RestartAsync();
             return scenario;
         }

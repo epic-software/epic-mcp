@@ -63,7 +63,9 @@ public sealed class Finding
     /// </summary>
     public DateTimeOffset UpdatedAt { get; }
 
+#pragma warning disable IDE1006 // EF Core binds this field-only navigation by its exact name; renaming it needs a model snapshot change.
     private readonly List<Note> notes = [];
+#pragma warning restore IDE1006
 
     /// <summary>
     /// Owns local annotations without exposing mutable membership.
@@ -136,13 +138,22 @@ public sealed class Finding
         DomainGuard.SameRepository(initial.Reference.Scope, current.Reference.Scope);
         DomainGuard.Chronology(updatedAt, createdAt, nameof(updatedAt));
         if (initial.Reference == current.Reference && !initial.HasSameContent(current))
+        {
             throw new ArgumentException("A revision identity cannot refer to different evidence.", nameof(current));
+        }
+
         var retained = new EvidenceList<Note>(notes);
         if (retained.Any(note => note.FindingId != id || note.CreatedAt < createdAt || note.UpdatedAt > updatedAt))
+        {
             throw new ArgumentException("A Note must belong to the Finding and fit its lifetime.", nameof(notes));
+        }
+
         if (retained.Select(note => note.Id).Distinct().Count() != retained.Count)
+        {
             throw new ArgumentException("Note identities must be unique within the Finding.", nameof(notes));
-        var origin = sourceFlagId is null ? FindingOrigin.Direct : FindingOrigin.FromAcceptedFlag(sourceFlagId);
+        }
+
+        FindingOrigin origin = sourceFlagId is null ? FindingOrigin.Direct : FindingOrigin.FromAcceptedFlag(sourceFlagId);
         return new(id, owner, origin, initial, current, createdAt, updatedAt, retained);
     }
 
@@ -170,11 +181,18 @@ public sealed class Finding
         DomainGuard.SameRepository(CurrentContentRevision.Reference.Scope, content.Reference.Scope);
         if (content.Reference == CurrentContentRevision.Reference)
         {
-            if (!content.HasSameContent(CurrentContentRevision)) throw new ArgumentException("A revision identity cannot be rewritten.", nameof(content));
+            if (!content.HasSameContent(CurrentContentRevision))
+            {
+                throw new ArgumentException("A revision identity cannot be rewritten.", nameof(content));
+            }
+
             return this;
         }
         if (content.Reference == InitialContentRevision.Reference)
+        {
             throw new ArgumentException("A later edit requires a new revision identity.", nameof(content));
+        }
+
         return new(Id, Owner, Origin, InitialContentRevision, content, CreatedAt, updatedAt, Notes);
     }
 
@@ -209,7 +227,10 @@ public sealed class Finding
     {
         DomainGuard.Chronology(at, UpdatedAt, nameof(at));
         if (Notes.Any(note => note.Id == id))
+        {
             throw new ArgumentException("A Note already uses this identity.", nameof(id));
+        }
+
         return WithNotes(Notes.Append(new Note(id, Id, body, at, placement)), at);
     }
 
@@ -224,7 +245,7 @@ public sealed class Finding
     /// <exception cref="ArgumentOutOfRangeException">The time precedes the last Finding transition.</exception>
     public Finding EditNote(NoteId id, string body, DateTimeOffset at)
     {
-        var note = GetNote(id);
+        Note note = GetNote(id);
         return EditNote(id, body, at, note.Placement);
     }
 
@@ -241,8 +262,8 @@ public sealed class Finding
     public Finding EditNote(NoteId id, string body, DateTimeOffset at, CodeReference? placement)
     {
         DomainGuard.Chronology(at, UpdatedAt, nameof(at));
-        var note = GetNote(id);
-        var edited = note.Revise(body, at, placement);
+        Note note = GetNote(id);
+        Note edited = note.Revise(body, at, placement);
         return WithNotes(Notes.Select(item => item.Id == id ? edited : item), at);
     }
 

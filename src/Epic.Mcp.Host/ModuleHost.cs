@@ -42,7 +42,8 @@ public static class ModuleHost
             builder.Logging.ClearProviders();
             builder.Logging.AddJsonConsole();
             builder.Services.Configure<ConsoleLoggerOptions>(options => options.LogToStandardErrorThreshold = LogLevel.Trace);
-            using var authorization = new RateLimitedAuthorization(new CapabilityAuthorization(Environment.GetEnvironmentVariable("MCP_ALLOWED_ACTIONS")));
+            var permissions = new CapabilityAuthorization(Environment.GetEnvironmentVariable("MCP_ALLOWED_ACTIONS"));
+            using var authorization = new RateLimitedAuthorization(permissions);
             var registry = new CapabilityRegistry(modules.ToArray());
             builder.Services.AddSingleton<ICapabilityAuthorization>(authorization);
             builder.Services.AddSingleton(registry);
@@ -62,6 +63,7 @@ public static class ModuleHost
 
             using IHost host = builder is WebApplicationBuilder application ? application.Build() : ((HostApplicationBuilder)builder).Build();
             ILogger logger = host.Services.GetRequiredService<ILoggerFactory>().CreateLogger("Epic.Mcp.Startup");
+            logger.LogInformation("Capability policy: {Policy}", permissions.Policy);
             foreach (IMcpModule item in modules)
             {
                 try

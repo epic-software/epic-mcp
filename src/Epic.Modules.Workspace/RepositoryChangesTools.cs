@@ -1,7 +1,6 @@
-using Epic.Workspace;
 using System.ComponentModel;
-using System.Text.Json;
 using Epic.Mcp;
+using Epic.Workspace;
 using ModelContextProtocol.Extensions.Apps;
 using ModelContextProtocol.Protocol;
 using ModelContextProtocol.Server;
@@ -57,17 +56,6 @@ internal sealed class RepositoryChangesTools(RepositoryChanges changes, ICapabil
     public Task<CallToolResult> Commits(Guid workspaceId, Guid repositoryId, CancellationToken cancellationToken, string? query = null) =>
         Read(() => changes.CommitsAsync(workspaceId, repositoryId, query, cancellationToken));
 
-    private async Task<CallToolResult> Read<T>(Func<Task<T>> read)
-    {
-        try
-        {
-            authorization.Demand("workspace.read");
-            return new() { StructuredContent = JsonSerializer.SerializeToElement(await read(), ModuleContract.Json), Content = [] };
-        }
-        catch (RepositoryChangesException error) { return Error(error.Message); }
-        catch (UnauthorizedAccessException) { return Error("Repository read access is not authorized."); }
-    }
-
-    private static CallToolResult Error(string message) =>
-        new() { IsError = true, Content = [new TextContentBlock { Text = message }] };
+    private Task<CallToolResult> Read<T>(Func<Task<T>> read) =>
+        WorkspaceToolEnvelope.Instance.RunAsync(authorization, WorkspaceActions.Read, async () => ToolResults.Ok(await read())).AsTask();
 }

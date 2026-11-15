@@ -44,7 +44,7 @@ public sealed class SettingsPageTests
     }
 
     [Fact]
-    public async Task Permission_UsesTheStoredSpecBeforeAnyOwnerValueAccess()
+    public async Task Permission_UsesTheLiveOwnerSpecAndIgnoresARewrittenStoredRow()
     {
         using var directory = new TemporaryDirectory();
         var path = Path.Combine(directory.Path, "epic.db");
@@ -56,23 +56,25 @@ public sealed class SettingsPageTests
         ConfigurationSpec spec = page.DescribePage() with { Title = "Stored title", ReadAction = "persisted.read", SaveAction = "persisted.write" };
         await storage.SaveSpecificationsAsync([spec], CancellationToken.None);
 
-        var denied = new SettingsTools(catalog, new CapabilityAuthorization("selected.read,selected.write"));
-        Assert.Empty((await denied.List(CancellationToken.None)).StructuredContent!.Value.GetProperty("pages").EnumerateArray());
-        Assert.True((await denied.Get("selected", CancellationToken.None)).IsError);
-        Assert.True((await denied.Save("selected", JsonSerializer.SerializeToElement(new { value = "changed" }), CancellationToken.None)).IsError);
+        // A rewritten storage row must not grant or rename anything: the live owner decides.
+        var impostor = new SettingsTools(catalog, new CapabilityAuthorization("persisted.read,persisted.write"));
+        Assert.Empty((await impostor.List(CancellationToken.None)).StructuredContent!.Value.GetProperty("pages").EnumerateArray());
+        Assert.True((await impostor.Get("selected", CancellationToken.None)).IsError);
+        Assert.True((await impostor.Save("selected", JsonSerializer.SerializeToElement(new { value = "changed" }), CancellationToken.None)).IsError);
         Assert.Equal(0, page.Reads);
         Assert.Equal(0, page.Writes);
 
-        var readOnly = new SettingsTools(catalog, new CapabilityAuthorization("persisted.read"));
+        var readOnly = new SettingsTools(catalog, new CapabilityAuthorization("selected.read"));
         JsonElement discovered = Assert.Single((await readOnly.List(CancellationToken.None)).StructuredContent!.Value.GetProperty("pages").EnumerateArray());
-        Assert.Equal("Stored title", discovered.GetProperty("title").GetString());
+        Assert.Equal("Title", discovered.GetProperty("title").GetString());
+        Assert.Equal("selected.read", (await catalog.GetSpecificationAsync("selected", CancellationToken.None)).ReadAction);
         Assert.False((await readOnly.Get("selected", CancellationToken.None)).IsError == true);
         Assert.True((await readOnly.Save("selected", JsonSerializer.SerializeToElement(new { }), CancellationToken.None)).IsError);
         Assert.Equal(1, page.Reads);
         Assert.Equal(0, page.Writes);
         Assert.True((await readOnly.Get("unselected", CancellationToken.None)).IsError);
 
-        var writer = new SettingsTools(catalog, new CapabilityAuthorization("persisted.write"));
+        var writer = new SettingsTools(catalog, new CapabilityAuthorization("selected.write"));
         Assert.False((await writer.Save("selected", JsonSerializer.SerializeToElement(new { value = "changed" }), CancellationToken.None)).IsError == true);
         Assert.Equal(1, page.Writes);
     }
@@ -110,12 +112,16 @@ public sealed class SettingsPageTests
         using var directory = new TemporaryDirectory();
         var path = Path.Combine(directory.Path, "epic.db");
         await EpicDatabaseMigrator.ApplyAsync(path);
-        var catalog = new ConfigurationCatalog([new Page("cancelled")], new SqliteSettingsStorageService(path));
+        var storage = new SqliteSettingsStorageService(path);
+        var catalog = new ConfigurationCatalog([new Page("cancelled")], storage);
         using var cancelled = new CancellationTokenSource();
         cancelled.Cancel();
         await Assert.ThrowsAnyAsync<OperationCanceledException>(async () => await catalog.InitializeAsync(cancelled.Token));
         await Assert.ThrowsAnyAsync<OperationCanceledException>(async () => await catalog.ListPagesAsync(cancelled.Token));
-        Assert.Empty(await catalog.ListPagesAsync(CancellationToken.None));
+        await Assert.ThrowsAnyAsync<OperationCanceledException>(async () => await catalog.GetSpecificationAsync("cancelled", cancelled.Token));
+        // The cancelled publication wrote nothing, while the live owner still answers.
+        Assert.Empty(await storage.ListSpecificationsAsync(["cancelled"], CancellationToken.None));
+        Assert.Equal("cancelled", Assert.Single(await catalog.ListPagesAsync(CancellationToken.None)).Id);
     }
 
     [Fact]

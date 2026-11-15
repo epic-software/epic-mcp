@@ -171,6 +171,7 @@ public sealed class McpWireTests
             ["request"] = new { operationKey = request.OperationKey, title = request.Title, description = request.ShortDescription }
         });
         Assert.True(legacy.IsError);
+        Assert.Contains("repository ID is required", Assert.Single(legacy.Content.OfType<TextContentBlock>()).Text, StringComparison.Ordinal);
 
         CallToolResult valid = await fixture.Client.CallToolAsync("findings_register", new Dictionary<string, object?> { ["request"] = request });
         Assert.False(valid.IsError == true);
@@ -179,6 +180,8 @@ public sealed class McpWireTests
             ["request"] = request with { OwnerReference = "different-owner" }
         });
         Assert.True(conflict.IsError);
+        // The client must learn why the write was rejected, not only that it failed.
+        Assert.NotEqual("An error occurred invoking 'findings_register'.", Assert.Single(conflict.Content.OfType<TextContentBlock>()).Text);
         CallToolResult query = await fixture.Client.CallToolAsync("findings_query");
         using var rows = JsonDocument.Parse(Assert.Single(query.Content.OfType<TextContentBlock>()).Text);
         Assert.Single(rows.RootElement.EnumerateArray());
@@ -296,6 +299,7 @@ internal sealed class WireFixture : IAsyncDisposable
         {
             var path = Path.Combine(storage.Path, "reviews.db");
             await Epic.Database.Migrations.EpicDatabaseMigrator.ApplyAsync(path);
+            await Epic.Testing.CatalogSeed.EnsureRepositoryAsync(path);
             builder.Services.AddReviewsPersistence(path);
             builder.Services.AddWorkspacePersistence(path);
             builder.Services.AddSingleton<Epic.Reviews.FindingService>();

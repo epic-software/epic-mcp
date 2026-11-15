@@ -28,10 +28,17 @@ internal sealed partial class GitHubApiConnection(HttpClient http, Func<string?>
         while (next is not null)
         {
             if (!visited.Add(next) || visited.Count > 10000)
+            {
                 throw Failure("GitHub returned an incomplete or repeating REST page.", PullRequestFailureKind.IncompleteDetail);
-            using var response = await SendAsync(HttpMethod.Get, next, null, isWrite: false, token);
-            var items = await ReadAsync<T[]>(response, token);
-            if (items.Any(item => item is null)) throw InvalidResponse();
+            }
+
+            using HttpResponseMessage response = await SendAsync(HttpMethod.Get, next, null, isWrite: false, token);
+            T[] items = await ReadAsync<T[]>(response, token);
+            if (items.Any(item => item is null))
+            {
+                throw InvalidResponse();
+            }
+
             if (readRepositoryId is not null)
             {
                 foreach (T item in items)
@@ -55,7 +62,7 @@ internal sealed partial class GitHubApiConnection(HttpClient http, Func<string?>
     /// </summary>
     internal async Task<T> GetAsync<T>(string path, CancellationToken token)
     {
-        using var response = await SendAsync(HttpMethod.Get, path, null, isWrite: false, token);
+        using HttpResponseMessage response = await SendAsync(HttpMethod.Get, path, null, isWrite: false, token);
         return await ReadAsync<T>(response, token);
     }
 
@@ -64,7 +71,7 @@ internal sealed partial class GitHubApiConnection(HttpClient http, Func<string?>
     /// </summary>
     internal async Task<(T Data, string? Next)> GetPageAsync<T>(string path, CancellationToken token, long? repositoryId = null)
     {
-        using var response = await SendAsync(HttpMethod.Get, path, null, isWrite: false, token);
+        using HttpResponseMessage response = await SendAsync(HttpMethod.Get, path, null, isWrite: false, token);
         return (await ReadAsync<T>(response, token), Next(response, new Uri(Endpoint, path), repositoryId));
     }
 
@@ -73,7 +80,7 @@ internal sealed partial class GitHubApiConnection(HttpClient http, Func<string?>
     /// </summary>
     internal async Task<T> WriteAsync<T, TBody>(HttpMethod method, string path, TBody body, CancellationToken token)
     {
-        using var response = await SendAsync(method, path, JsonSerializer.Serialize(body, Info<TBody>()), isWrite: true, token);
+        using HttpResponseMessage response = await SendAsync(method, path, JsonSerializer.Serialize(body, Info<TBody>()), isWrite: true, token);
         return await ReadAsync<T>(response, token);
     }
 
@@ -82,7 +89,7 @@ internal sealed partial class GitHubApiConnection(HttpClient http, Func<string?>
     /// </summary>
     internal async Task DeleteAsync(string path, CancellationToken token)
     {
-        using var response = await SendAsync(HttpMethod.Delete, path, null, isWrite: true, token);
+        using HttpResponseMessage response = await SendAsync(HttpMethod.Delete, path, null, isWrite: true, token);
     }
 
     /// <summary>
@@ -91,21 +98,30 @@ internal sealed partial class GitHubApiConnection(HttpClient http, Func<string?>
     internal async Task<T> QueryAsync<T, TVariables>(string query, TVariables variables, CancellationToken token)
     {
         var body = JsonSerializer.Serialize(new GraphRequest<TVariables>(query, variables), Info<GraphRequest<TVariables>>());
-        using var response = await SendAsync(HttpMethod.Post, "graphql", body, isWrite: false, token);
-        var envelope = await ReadAsync<GraphResponse<T>>(response, token);
+        using HttpResponseMessage response = await SendAsync(HttpMethod.Post, "graphql", body, isWrite: false, token);
+        GraphResponse<T> envelope = await ReadAsync<GraphResponse<T>>(response, token);
         if (envelope.Errors is { Length: > 0 } || envelope.Data is null)
+        {
             throw Failure("GitHub could not read complete evidence. Check repository and pull request read permissions.", PullRequestFailureKind.IncompleteDetail);
+        }
+
         return envelope.Data;
     }
 
     private async Task<HttpResponseMessage> SendAsync(HttpMethod method, string path, string? body, bool isWrite, CancellationToken token)
     {
         token.ThrowIfCancellationRequested();
-        if (!Uri.TryCreate(Endpoint, path, out var uri) || uri.Scheme != Endpoint.Scheme || uri.Authority != Endpoint.Authority || uri.UserInfo.Length != 0)
+        if (!Uri.TryCreate(Endpoint, path, out Uri? uri) || uri.Scheme != Endpoint.Scheme || uri.Authority != Endpoint.Authority || uri.UserInfo.Length != 0)
+        {
             throw Failure("GitHub returned an unsupported API address.", PullRequestFailureKind.InvalidResponse);
+        }
+
         var secret = readToken();
         if (string.IsNullOrWhiteSpace(secret))
+        {
             throw Failure("Set EPIC_GITHUB_TOKEN on the Epic host with repository access.", PullRequestFailureKind.MissingCredentials);
+        }
+
         try
         {
             using var request = new HttpRequestMessage(method, uri);
@@ -113,25 +129,33 @@ internal sealed partial class GitHubApiConnection(HttpClient http, Func<string?>
             request.Headers.UserAgent.ParseAdd("Epic.Connectors.GitHub/1.0");
             request.Headers.Accept.ParseAdd("application/vnd.github+json");
             request.Headers.Add("X-GitHub-Api-Version", "2026-03-10");
-            if (body is not null) request.Content = new StringContent(body, Encoding.UTF8, "application/json");
-            var response = await http.SendAsync(request, HttpCompletionOption.ResponseHeadersRead, token);
+            if (body is not null)
+            {
+                request.Content = new StringContent(body, Encoding.UTF8, "application/json");
+            }
+
+            HttpResponseMessage response = await http.SendAsync(request, HttpCompletionOption.ResponseHeadersRead, token);
             if ((response.RequestMessage ?? request).RequestUri != uri)
             {
                 response.Dispose();
                 throw new InvalidOperationException("The GitHub HTTP client must not follow redirects.");
             }
-            if (response.IsSuccessStatusCode) return response;
+            if (response.IsSuccessStatusCode)
+            {
+                return response;
+            }
+
             if ((int)response.StatusCode is >= 300 and < 400)
             {
                 response.Dispose();
                 throw Failure("GitHub redirected this request. The repository may be renamed or transferred. Update the origin remote.", PullRequestFailureKind.Unavailable);
             }
-            var kind = response.StatusCode switch
+            PullRequestFailureKind kind = response.StatusCode switch
             {
                 HttpStatusCode.Unauthorized => PullRequestFailureKind.Authentication,
                 HttpStatusCode.TooManyRequests => PullRequestFailureKind.RateLimit,
                 HttpStatusCode.Forbidden when response.Headers.RetryAfter is not null ||
-                    response.Headers.TryGetValues("X-RateLimit-Remaining", out var remaining) && remaining.Contains("0") => PullRequestFailureKind.RateLimit,
+                    response.Headers.TryGetValues("X-RateLimit-Remaining", out IEnumerable<string>? remaining) && remaining.Contains("0") => PullRequestFailureKind.RateLimit,
                 HttpStatusCode.Forbidden => PullRequestFailureKind.Permission,
                 HttpStatusCode.UnprocessableEntity or HttpStatusCode.BadRequest => PullRequestFailureKind.Validation,
                 _ => PullRequestFailureKind.Unavailable
@@ -169,7 +193,7 @@ internal sealed partial class GitHubApiConnection(HttpClient http, Func<string?>
         }
         try
         {
-            await using var stream = await content.ReadAsStreamAsync(token);
+            await using Stream stream = await content.ReadAsStreamAsync(token);
             using JsonDocument document = await JsonDocument.ParseAsync(stream, cancellationToken: token);
             return document.RootElement.ValueKind == JsonValueKind.Object
                 && document.RootElement.TryGetProperty("message", out JsonElement message)
@@ -186,7 +210,7 @@ internal sealed partial class GitHubApiConnection(HttpClient http, Func<string?>
     {
         try
         {
-            await using var stream = await response.Content.ReadAsStreamAsync(token);
+            await using Stream stream = await response.Content.ReadAsStreamAsync(token);
             return await JsonSerializer.DeserializeAsync(stream, Info<T>(), token) ?? throw InvalidResponse();
         }
         catch (OperationCanceledException) when (token.IsCancellationRequested) { throw; }
@@ -201,26 +225,47 @@ internal sealed partial class GitHubApiConnection(HttpClient http, Func<string?>
 
     private static string? Next(HttpResponseMessage response, Uri current, long? repositoryId)
     {
-        if (!response.Headers.TryGetValues("Link", out var headers)) return null;
+        if (!response.Headers.TryGetValues("Link", out IEnumerable<string>? headers))
+        {
+            return null;
+        }
+
         string? result = null;
         foreach (var header in headers)
+        {
             foreach (Match match in Links().Matches(header))
             {
-                if (!match.Groups[2].Value.Split(' ').Contains("next", StringComparer.Ordinal)) continue;
-                if (result is not null || !Uri.TryCreate(current, match.Groups[1].Value, out var next) ||
+                if (!match.Groups[2].Value.Split(' ').Contains("next", StringComparer.Ordinal))
+                {
+                    continue;
+                }
+
+                if (result is not null || !Uri.TryCreate(current, match.Groups[1].Value, out Uri? next) ||
                     next.Scheme != Endpoint.Scheme || next.Authority != Endpoint.Authority || next.UserInfo.Length != 0 ||
                     !SameResource(current, next, repositoryId) || next.Fragment.Length != 0)
+                {
                     throw Failure("GitHub returned an invalid continuation address.", PullRequestFailureKind.InvalidResponse);
+                }
+
                 result = next.AbsoluteUri;
             }
+        }
+
         return result;
     }
 
     private static bool SameResource(Uri current, Uri next, long? repositoryId)
     {
-        if (next.AbsolutePath == current.AbsolutePath) return true;
+        if (next.AbsolutePath == current.AbsolutePath)
+        {
+            return true;
+        }
+
         string[] segments = current.AbsolutePath.Split('/', StringSplitOptions.RemoveEmptyEntries);
-        if (repositoryId is not > 0 || segments.Length < 4 || segments[0] != "repos") return false;
+        if (repositoryId is not > 0 || segments.Length < 4 || segments[0] != "repos")
+        {
+            return false;
+        }
 
         // GitHub paginates owner/name routes through the immutable repository ID returned by the provider.
         string canonical = "/repositories/" + repositoryId.Value.ToString(CultureInfo.InvariantCulture)

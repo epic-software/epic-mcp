@@ -1,3 +1,4 @@
+using Epic.Connectors.GitHub.PullRequests.Dtos;
 using Epic.Connectors.GitHub.Repositories.Dtos;
 using Epic.Connectors.GitHub.Transport;
 using Epic.Reviews.Contracts.PullRequests;
@@ -10,7 +11,7 @@ namespace Epic.Connectors.GitHub.Repositories;
 /// </summary>
 public sealed class RepositoryService : IRepositoryService
 {
-    private readonly GitHubApiConnection connection;
+    private readonly GitHubApiConnection _connection;
     private const string Query = """
         query Repositories($owner: String!, $cursor: String) {
           repositoryOwner(login: $owner) { repositories(first: 100, after: $cursor, ownerAffiliations: OWNER) {
@@ -28,25 +29,32 @@ public sealed class RepositoryService : IRepositoryService
     /// <summary>
     /// Lets provider fixtures reuse the concrete transport without adding a public connection abstraction.
     /// </summary>
-    internal RepositoryService(GitHubApiConnection connection) => this.connection = connection;
+    internal RepositoryService(GitHubApiConnection connection) => _connection = connection;
 
     /// <inheritdoc />
     public async Task<IReadOnlyList<RepositoryInfoDto>> ListAsync(string scope, CancellationToken cancellationToken)
     {
         cancellationToken.ThrowIfCancellationRequested();
-        if (!GitHubRepositoryAddress.ValidSegment(scope)) throw new ArgumentException("Choose a valid GitHub account.", nameof(scope));
+        if (!GitHubRepositoryAddress.ValidSegment(scope))
+        {
+            throw new ArgumentException("Choose a valid GitHub account.", nameof(scope));
+        }
+
         var result = new List<RepositoryInfoDto>();
         var cursors = new GraphQlPager();
         string? cursor = null;
         do
         {
-            var data = await connection.QueryAsync<RepositoryDataDto, RepositoryVariables>(Query, new(scope, cursor), cancellationToken);
-            var page = data.RepositoryOwner?.Repositories ?? throw new PullRequestAccessException("The GitHub account is not available to this token.");
-            foreach (var repository in page.Nodes)
+            RepositoryDataDto data = await _connection.QueryAsync<RepositoryDataDto, RepositoryVariables>(Query, new(scope, cursor), cancellationToken);
+            PageDto<DiscoveredRepositoryDto> page = data.RepositoryOwner?.Repositories ?? throw new PullRequestAccessException("The GitHub account is not available to this token.");
+            foreach (DiscoveredRepositoryDto repository in page.Nodes)
             {
                 if (repository.FullDatabaseId <= 0 || string.IsNullOrWhiteSpace(repository.Name) || !repository.Url.IsAbsoluteUri ||
                     repository.Url.Scheme != Uri.UriSchemeHttps || repository.Url.Host != "github.com")
+                {
                     throw GitHubApiConnection.InvalidResponse();
+                }
+
                 result.Add(new(repository.FullDatabaseId.ToString(System.Globalization.CultureInfo.InvariantCulture), repository.Name,
                     repository.DefaultBranchRef?.Name, repository.Url));
             }

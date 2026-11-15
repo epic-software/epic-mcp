@@ -29,7 +29,7 @@ public sealed class DefinitionService(IDefinitionStorageService store)
     public MemberResult CreateMember(string contextId, string sourceId, ConceptInput input, string role, CancellationToken cancellationToken) => Execute(() =>
         store.Edit(contextId, model =>
         {
-            var member = model.CreateMember(sourceId, input.Name, input.Definition, input.Kind, input.Notes, input.ReviewStatus, role);
+            (ConceptDefinition ConceptDefinition, ConceptRelationship[] Relationships) member = model.CreateMember(sourceId, input.Name, input.Definition, input.Kind, input.Notes, input.ReviewStatus, role);
             return new MemberResult(member.ConceptDefinition, member.Relationships);
         }, cancellationToken));
 

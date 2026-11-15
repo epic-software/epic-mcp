@@ -139,7 +139,7 @@ public sealed class CompositionTests
     [Fact, Trait("Requirement", "composition-capabilities")]
     public async Task HttpActions_MixedComposition_AdvertisesOnlyDispatchableActions()
     {
-        await using ServerProcess server = await ServerProcess.StartAsync("index,reviews,workspace,workspace-catalog");
+        await using ServerProcess server = await ServerProcess.StartAsync("index,reviews,workspace,workspace-catalog", seedCatalog: true);
 
         JsonElement result = await server.Http.GetFromJsonAsync<JsonElement>("/api/capabilities");
         var actions = result.GetProperty("actions").EnumerateArray().Select(value => value.GetString()!).ToArray();

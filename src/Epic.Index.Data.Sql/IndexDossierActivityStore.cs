@@ -10,10 +10,14 @@ internal sealed partial class SqliteIndexStorageService
         int? beforeSequence, int limit) => ReadDossierSnapshot<DossierActivitySnapshot[]>(workspaceId, shortKey, dossierId, null, (db, transaction, head) =>
     {
         var last = beforeSequence is { } before ? Math.Min(head.Sequence, before - 1) : head.Sequence;
-        if (last < 1) return [];
+        if (last < 1)
+        {
+            return [];
+        }
+
         var first = Math.Max(1, last - limit + 1);
         (string, object)[] range = [("$dossier", dossierId.ToString("D")), ("$first", first), ("$last", last)];
-        var revisions = Read(db, """
+        List<DossierActivitySnapshot> revisions = Read(db, """
             SELECT v.RevisionId, v.Sequence, v.CreatedAtUtc, v.Title, v.Description, v.ExecutiveSummary,
                    r.RecordingId, r.RecordingRevisionId, r.Title
             FROM IndexDossierRevisions v JOIN IndexRecordingRevisions r
@@ -24,7 +28,7 @@ internal sealed partial class SqliteIndexStorageService
                 row.IsDBNull(2) ? null : row.GetFieldValue<DateTimeOffset>(2), row.GetString(3), row.GetString(4), row.GetString(5),
                 new(row.GetGuid(6), row.GetGuid(7), row.GetString(8)), [], []), transaction, range);
 
-        var pages = Read(db, """
+        ILookup<Guid, DossierLink> pages = Read(db, """
             SELECT r.RecordingId, r.RecordingRevisionId, r.Title, l.WhenToRead, l.ParentPageId, l.RevisionId
             FROM IndexDossierRevisions v JOIN IndexDossierPageLinks l ON l.RevisionId = v.RevisionId
             JOIN IndexRecordingRevisions r ON r.DossierId = l.DossierId AND r.RecordingRevisionId = l.RecordingRevisionId
@@ -33,7 +37,7 @@ internal sealed partial class SqliteIndexStorageService
             """, row => (RevisionId: row.GetGuid(5), Link: ReadLink(row)),
             transaction, range).ToLookup(row => row.RevisionId, row => row.Link);
 
-        var sources = Read(db, """
+        ILookup<Guid, DossierActivitySource> sources = Read(db, """
             SELECT s.RevisionId, d.DocumentId, d.OriginalFileName
             FROM IndexDossierRevisions v JOIN IndexDossierSources s ON s.RevisionId = v.RevisionId
             JOIN IndexDocuments d USING (WorkspaceId, IndexKey, DocumentId)

@@ -52,7 +52,10 @@ public sealed record RegisterFinding(string OperationKey, string Title, string S
     public FindingRegistration Validate()
     {
         if (RepositoryId == Guid.Empty)
+        {
             throw new ArgumentException("A repository ID is required.", nameof(RepositoryId));
+        }
+
         var operationKey = new OperationKey(OperationKey);
         var owner = new OwnerReference(OwnerReference);
         var reference = new RevisionReference(new(new(RepositoryKey)), new(RevisionId));
@@ -67,7 +70,7 @@ public sealed record RegisterFinding(string OperationKey, string Title, string S
             throw new ArgumentException("Report must be valid base64.", nameof(ReportBase64), error);
         }
 
-        var content = (OptionalEvidence ?? new()).ToContent(Title, ShortDescription, Severity);
+        ConcernContent content = (OptionalEvidence ?? new()).ToContent(Title, ShortDescription, Severity);
         return new(operationKey, owner, new(reference, EvidenceSchemaVersion, content, report, BlockMetadata), RepositoryId, PullRequest?.ToDomain());
     }
 }

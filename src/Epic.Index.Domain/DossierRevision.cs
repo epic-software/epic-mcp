@@ -135,7 +135,7 @@ public sealed class DossierRevision
 
     private static void ValidateParents(ImmutableArray<DossierPageLink> links, string parameterName)
     {
-        Dictionary<Guid, Guid?> parents = links.ToDictionary(link => link.Page.Id, link => link.ParentPageId);
+        var parents = links.ToDictionary(link => link.Page.Id, link => link.ParentPageId);
         var checkedPages = new HashSet<Guid>();
         foreach (Guid page in parents.Keys)
         {

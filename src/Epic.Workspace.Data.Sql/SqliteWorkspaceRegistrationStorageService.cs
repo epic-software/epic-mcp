@@ -3,6 +3,7 @@ using Epic.Workspace.Contracts;
 using Epic.Workspace.Domain;
 using Microsoft.Data.Sqlite;
 using Microsoft.EntityFrameworkCore;
+using Microsoft.EntityFrameworkCore.Storage;
 
 namespace Epic.Workspace.Data.Sql;
 
@@ -43,8 +44,15 @@ internal sealed class SqliteWorkspaceRegistrationStorageService(string databaseP
                         on new { checkout.RepositoryId, checkout.OrganizationId } equals new { repository.RepositoryId, repository.OrganizationId } into repositories
                     from repository in repositories.DefaultIfEmpty()
                     orderby workspace.Name, workspace.WorkspaceId, checkout.CheckoutNameKey
-                    select new { workspace.WorkspaceId, workspace.Code, workspace.Name,
-                        RepositoryId = checkout.RepositoryId, checkout.CheckoutName, ShortName = repository.ShortName ?? checkout.CheckoutName };
+                    select new
+                    {
+                        workspace.WorkspaceId,
+                        workspace.Code,
+                        workspace.Name,
+                        RepositoryId = checkout.RepositoryId,
+                        checkout.CheckoutName,
+                        ShortName = repository.ShortName ?? checkout.CheckoutName
+                    };
         return query.ToArray().GroupBy(row => (row.WorkspaceId, row.Code, row.Name)).Select(group =>
             new RegisteredWorkspace(Guid.Parse(group.Key.WorkspaceId), group.Key.Code, group.Key.Name,
                 group.Where(row => row.RepositoryId is not null).Select(row =>
@@ -57,7 +65,11 @@ internal sealed class SqliteWorkspaceRegistrationStorageService(string databaseP
     /// <param name="organizationId">The required installation organization.</param>
     /// <param name="workspaceId">The required workspace membership.</param>
     /// <param name="repositoryId">The registered repository identity.</param>
-    /// <returns>The retained path, or null when membership or a path is absent.</returns>
+    /// <returns>The retained path, or null when membership or a path is absent or the path names a remote or device location.</returns>
+    /// <remarks>
+    /// The caller runs Git in the returned path. A stored path is judged again here, without touching
+    /// the filesystem, so a database file cannot direct Git to a UNC, WebDAV or device location.
+    /// </remarks>
     public string? CheckoutPath(Guid organizationId, Guid workspaceId, Guid repositoryId)
     {
         if (!access.Allows(workspaceId))
@@ -68,11 +80,12 @@ internal sealed class SqliteWorkspaceRegistrationStorageService(string databaseP
         var organization = organizationId.ToString("D");
         var workspaceKey = workspaceId.ToString("D");
         var repositoryKey = repositoryId.ToString("D");
-        return (from checkout in db.Set<WorkspaceRepositoryRow>().AsNoTracking()
-                join workspace in db.Set<WorkspaceRow>().AsNoTracking()
-                    on new { checkout.WorkspaceId, checkout.OrganizationId } equals new { workspace.WorkspaceId, workspace.OrganizationId }
-                where checkout.WorkspaceId == workspaceKey && checkout.OrganizationId == organization && checkout.RepositoryId == repositoryKey
-                select checkout.CheckoutPath).SingleOrDefault();
+        string? path = (from checkout in db.Set<WorkspaceRepositoryRow>().AsNoTracking()
+                        join workspace in db.Set<WorkspaceRow>().AsNoTracking()
+                            on new { checkout.WorkspaceId, checkout.OrganizationId } equals new { workspace.WorkspaceId, workspace.OrganizationId }
+                        where checkout.WorkspaceId == workspaceKey && checkout.OrganizationId == organization && checkout.RepositoryId == repositoryKey
+                        select checkout.CheckoutPath).SingleOrDefault();
+        return CheckoutLocation.IsLocal(path) ? path : null;
     }
 
     /// <summary>
@@ -97,13 +110,17 @@ internal sealed class SqliteWorkspaceRegistrationStorageService(string databaseP
             throw new WorkspaceSetupException("This Epic host is limited to selected workspaces and cannot register another one.");
         }
         using var db = WorkspaceDbContext.Create(databasePath);
-        using var transaction = db.Database.BeginTransaction();
+        using IDbContextTransaction transaction = db.Database.BeginTransaction();
         var workspaceId = workspace.Id.ToString("D");
         var organization = workspace.OrganizationId.ToString("D");
-        var existing = db.Set<WorkspaceRow>().AsNoTracking().SingleOrDefault(row => row.WorkspaceId == workspaceId);
+        WorkspaceRow? existing = db.Set<WorkspaceRow>().AsNoTracking().SingleOrDefault(row => row.WorkspaceId == workspaceId);
         if (existing is not null)
         {
-            if (existing.OrganizationId != organization || existing.Code != workspace.Code || existing.Name != workspace.Name) return false;
+            if (existing.OrganizationId != organization || existing.Code != workspace.Code || existing.Name != workspace.Name)
+            {
+                return false;
+            }
+
             var retained = (from checkout in db.Set<WorkspaceRepositoryRow>().AsNoTracking()
                             join repository in db.Set<RepositoryRow>().AsNoTracking()
                                 on new { checkout.RepositoryId, checkout.OrganizationId } equals new { repository.RepositoryId, repository.OrganizationId }
@@ -116,11 +133,11 @@ internal sealed class SqliteWorkspaceRegistrationStorageService(string databaseP
         }
 
         db.Add(new WorkspaceRow(workspaceId, organization, workspace.Code, workspace.Name));
-        foreach (var checkout in workspace.Repositories)
+        foreach (WorkspaceRepository checkout in workspace.Repositories)
         {
             cancellationToken.ThrowIfCancellationRequested();
             var repositoryId = checkout.RepositoryId.ToString("D");
-            var details = checkouts[checkout.RepositoryId];
+            (string Path, string? ShortName) details = checkouts[checkout.RepositoryId];
             db.Add(new RepositoryRow
             {
                 RepositoryId = repositoryId,

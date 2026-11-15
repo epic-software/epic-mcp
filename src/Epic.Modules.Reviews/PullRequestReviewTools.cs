@@ -1,8 +1,7 @@
+using System.ComponentModel;
+using Epic.Mcp;
 using Epic.Reviews;
 using Epic.Reviews.Contracts.PullRequests;
-using System.ComponentModel;
-using System.Text.Json;
-using Epic.Mcp;
 using Microsoft.Extensions.DependencyInjection;
 using ModelContextProtocol.Extensions.Apps;
 using ModelContextProtocol.Protocol;
@@ -47,7 +46,7 @@ internal sealed class PullRequestReviewTools(PullRequestReviews reviews, Reposit
     [McpServerTool(Name = "reviews_catalog", ReadOnly = true, Destructive = false)]
     [Description("Lists registered workspace repositories and their active provider pull requests without retaining reviews.")]
     public Task<CallToolResult> Catalog(Guid workspaceId, CancellationToken cancellationToken) =>
-        Run("reviews.query", async () => new { repositories = await catalog.ListAsync(workspaceId, cancellationToken) });
+        Run(ReviewsActions.Query, async () => new { repositories = await catalog.ListAsync(workspaceId, cancellationToken) });
 
     /// <summary>
     /// Checks read permission before accessing retained membership.
@@ -55,7 +54,7 @@ internal sealed class PullRequestReviewTools(PullRequestReviews reviews, Reposit
     [McpServerTool(Name = "reviews_list", ReadOnly = true, Destructive = false)]
     [Description("Lists retained pull request review identities in the selected workspace.")]
     public Task<CallToolResult> List(Guid workspaceId, CancellationToken cancellationToken) =>
-        Run("reviews.query", async () => new { reviews = await reviews.ListAsync(workspaceId, cancellationToken) });
+        Run(ReviewsActions.Query, async () => new { reviews = await reviews.ListAsync(workspaceId, cancellationToken) });
 
     /// <summary>
     /// Checks write permission before provider access or storage.
@@ -63,7 +62,7 @@ internal sealed class PullRequestReviewTools(PullRequestReviews reviews, Reposit
     [McpServerTool(Name = "reviews_pull_request_review", ReadOnly = false, Destructive = false, Idempotent = true)]
     [Description("Retains the selected provider pull request for review in Reviews.")]
     public Task<CallToolResult> Review(Guid workspaceId, Guid repositoryId, PullRequestLocatorDto identity, CancellationToken cancellationToken) =>
-        Run("reviews.register", () => reviews.ReviewAsync(workspaceId, repositoryId, identity, cancellationToken));
+        Run(ReviewsActions.Register, () => reviews.ReviewAsync(workspaceId, repositoryId, identity, cancellationToken));
 
     /// <summary>
     /// Checks read permission before retrieving review evidence.
@@ -71,16 +70,8 @@ internal sealed class PullRequestReviewTools(PullRequestReviews reviews, Reposit
     [McpServerTool(Name = "reviews_pull_request_detail", ReadOnly = true, Destructive = false)]
     [Description("Reads provider evidence for a pull request already retained for review.")]
     public Task<CallToolResult> Detail(Guid workspaceId, Guid repositoryId, PullRequestLocatorDto identity, CancellationToken cancellationToken) =>
-        Run("reviews.read", () => reviews.DetailAsync(workspaceId, repositoryId, identity, cancellationToken));
+        Run(ReviewsActions.Read, () => reviews.DetailAsync(workspaceId, repositoryId, identity, cancellationToken));
 
-    private async Task<CallToolResult> Run<T>(string permission, Func<Task<T>> action)
-    {
-        try
-        {
-            authorization.Demand(permission);
-            return new() { StructuredContent = JsonSerializer.SerializeToElement(await action(), ModuleContract.Json), Content = [] };
-        }
-        catch (PullRequestAccessException error) { return new() { IsError = true, Content = [new TextContentBlock { Text = error.Message }] }; }
-        catch (UnauthorizedAccessException) { return new() { IsError = true, Content = [new TextContentBlock { Text = "Reviews access is not authorized." }] }; }
-    }
+    private Task<CallToolResult> Run<T>(string permission, Func<Task<T>> action) =>
+        ReviewsToolEnvelope.Instance.RunAsync(authorization, permission, async () => ToolResults.Ok(await action())).AsTask();
 }

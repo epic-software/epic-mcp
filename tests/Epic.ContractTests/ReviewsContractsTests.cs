@@ -1,8 +1,9 @@
-using Epic.Workspace.Contracts;
+using System.Reflection;
+using Epic.Mcp;
+using Epic.Reviews.Contracts;
 using Epic.Reviews.Contracts.PullRequests;
 using Epic.Reviews.Contracts.Repositories;
-using Epic.Reviews.Contracts;
-using Epic.Mcp;
+using Epic.Workspace.Contracts;
 using Xunit;
 
 namespace Epic.ContractTests;
@@ -13,12 +14,12 @@ public sealed class ReviewsContractsTests
     [Fact]
     public void PublishedReviewApi_HasOneOwnerWithoutAliasesInTransportOrProviderContracts()
     {
-        var assembly = typeof(IReviewQueryService).Assembly;
+        Assembly assembly = typeof(IReviewQueryService).Assembly;
         Assert.Equal("Epic.Reviews.Contracts", assembly.GetName().Name);
         Assert.Same(assembly, typeof(IFlagDecisionService).Assembly);
         Assert.Same(assembly, typeof(PullRequestSummary).Assembly);
         Assert.Same(assembly, typeof(PullRequestReviewReference).Assembly);
-        foreach (var type in assembly.GetExportedTypes())
+        foreach (Type type in assembly.GetExportedTypes())
         {
             Assert.True(type.Namespace == "Epic.Reviews.Contracts" || type.Namespace?.StartsWith("Epic.Reviews.Contracts.", StringComparison.Ordinal) == true);
             Assert.Null(typeof(IMcpModule).Assembly.GetType("Epic.Mcp." + type.Name));
@@ -31,7 +32,7 @@ public sealed class ReviewsContractsTests
     [Fact]
     public void PublishedReviewApi_HasNoDomainPersistenceApplicationOrTransportDependency()
     {
-        var references = typeof(IReviewQueryService).Assembly.GetReferencedAssemblies();
+        AssemblyName[] references = typeof(IReviewQueryService).Assembly.GetReferencedAssemblies();
         Assert.All(references, reference => Assert.True(reference.Name == "Epic.Workspace.Contracts" || reference.Name!.StartsWith("System.", StringComparison.Ordinal)));
     }
 }

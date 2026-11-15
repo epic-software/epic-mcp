@@ -27,7 +27,7 @@ public sealed class FindingCommentToolTests
 
         Assert.Equal(command, probe.Command);
         Assert.Equal(caller.Token, probe.Token);
-        Assert.Equal(new[] { "workspace.write", "reviews.register" }, authorization.Actions);
+        Assert.Equal(new[] { "workspace.write", "reviews.publish" }, authorization.Actions);
         Assert.Equal("Posted", result.StructuredContent!.Value.GetProperty("status").GetString());
         Assert.Equal(command.OperationKey, result.StructuredContent.Value.GetProperty("operationKey").GetGuid());
         Assert.Equal(command.Body, result.StructuredContent.Value.GetProperty("body").GetString());
@@ -39,15 +39,35 @@ public sealed class FindingCommentToolTests
     /// </summary>
     [Theory]
     [InlineData("workspace.write")]
-    [InlineData("reviews.register")]
+    [InlineData("reviews.publish")]
     public async Task PostComment_DeniedPermission_DoesNotPublish(string denied)
     {
         var probe = new Probe();
         var authorization = new Authorization { Denied = denied };
         var command = new PostFindingComment(Guid.NewGuid(), "finding", "revision", Guid.NewGuid(), "Body");
 
-        await Assert.ThrowsAsync<UnauthorizedAccessException>(() => InvokeAsync(command, probe, authorization, TestContext.Current.CancellationToken));
+        CallToolResult result = await InvokeAsync(command, probe, authorization, TestContext.Current.CancellationToken);
 
+        Assert.True(result.IsError);
+        Assert.Equal("Reviews access is not authorized.", Assert.IsType<TextContentBlock>(Assert.Single(result.Content)).Text);
+        Assert.Null(probe.Command);
+    }
+
+    /// <summary>
+    /// Registering local Findings must not grant external publication.
+    /// </summary>
+    [Fact]
+    public async Task PostComment_RegisterOnlyPermission_DoesNotPublish()
+    {
+        var probe = new Probe();
+        var authorization = new Authorization { Denied = "reviews.publish" };
+        var command = new PostFindingComment(Guid.NewGuid(), "finding", "revision", Guid.NewGuid(), "Body");
+
+        CallToolResult result = await InvokeAsync(command, probe, authorization, TestContext.Current.CancellationToken);
+
+        Assert.True(result.IsError);
+        Assert.Contains("reviews.publish", authorization.Actions);
+        Assert.DoesNotContain("reviews.register", authorization.Actions);
         Assert.Null(probe.Command);
     }
 
@@ -74,7 +94,7 @@ public sealed class FindingCommentToolTests
             Actions.Add(action);
             if (!Allows(action))
             {
-                throw new UnauthorizedAccessException();
+                throw new CapabilityDeniedException(action);
             }
         }
     }

@@ -1,8 +1,9 @@
-using DomainFinding = Epic.Reviews.Domain.Finding;
 using Epic.Reviews.Domain;
 using Epic.Reviews.Domain.Base;
 using Epic.Reviews.Domain.Flag;
 using Microsoft.EntityFrameworkCore;
+using Microsoft.EntityFrameworkCore.ChangeTracking;
+using DomainFinding = Epic.Reviews.Domain.Finding;
 
 namespace Epic.Reviews.Data.Sql;
 
@@ -21,7 +22,7 @@ internal static class ReviewsChangeTracking
     /// </remarks>
     public static void PrepareChanges(DbContext context)
     {
-        foreach (var entry in context.ChangeTracker.Entries().Where(x => x.State is EntityState.Added or EntityState.Modified).ToArray())
+        foreach (EntityEntry? entry in context.ChangeTracker.Entries().Where(x => x.State is EntityState.Added or EntityState.Modified).ToArray())
         {
             if (entry.Entity is ConcernContentRevision revision)
             {
@@ -36,9 +37,16 @@ internal static class ReviewsChangeTracking
                 entry.Property("CreatedOffsetMinutes").CurrentValue = (short)finding.CreatedAt.Offset.TotalMinutes;
                 entry.Property("UpdatedOffsetMinutes").CurrentValue = (short)finding.UpdatedAt.Offset.TotalMinutes;
                 var ordinal = 0;
-                foreach (var note in finding.Notes) context.Entry(note).Property("Ordinal").CurrentValue = ordinal++;
+                foreach (Note note in finding.Notes)
+                {
+                    context.Entry(note).Property("Ordinal").CurrentValue = ordinal++;
+                }
             }
-            if (entry.Entity is Flag flag) entry.Property("RaisedOffsetMinutes").CurrentValue = (short)flag.RaisedAt.Offset.TotalMinutes;
+            if (entry.Entity is Flag flag)
+            {
+                entry.Property("RaisedOffsetMinutes").CurrentValue = (short)flag.RaisedAt.Offset.TotalMinutes;
+            }
+
             if (entry.Entity is FlagDecision decision)
             {
                 entry.Property("DecidedOffsetMinutes").CurrentValue = (short)decision.DecidedAt.Offset.TotalMinutes;

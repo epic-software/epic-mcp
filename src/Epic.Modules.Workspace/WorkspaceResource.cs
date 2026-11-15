@@ -20,11 +20,17 @@ internal static class WorkspaceResource
         JsonObject? meta = null;
         var resource = McpServerResource.Create(() => new TextResourceContents
         {
-            Uri = WorkspaceTools.Uri, MimeType = McpApps.HtmlMimeType, Text = Html.Value, Meta = (JsonObject?)meta?.DeepClone()
+            Uri = WorkspaceTools.Uri,
+            MimeType = McpApps.HtmlMimeType,
+            Text = Html.Value,
+            Meta = (JsonObject?)meta?.DeepClone()
         }, new()
         {
-            Name = "workspace_app", Title = "Epic workspace", UriTemplate = WorkspaceTools.Uri,
-            Description = "Interactive Epic domain modeling workspace.", MimeType = McpApps.HtmlMimeType
+            Name = "workspace_app",
+            Title = "Epic workspace",
+            UriTemplate = WorkspaceTools.Uri,
+            Description = "Interactive Epic domain modeling workspace.",
+            MimeType = McpApps.HtmlMimeType
         });
         McpApps.SetResourceUi(resource, new() { Csp = new() });
         meta = (JsonObject?)resource.ProtocolResourceTemplate.Meta?.DeepClone() ?? new();
@@ -42,8 +48,10 @@ internal static class WorkspaceResource
     internal static McpServerResource CreateDiagramRenderer() =>
         McpServerResource.Create(() => Renderer.Value, new()
         {
-            Name = "workspace_diagram_renderer", UriTemplate = "epic://workspace/mermaid.js",
-            Description = "Mermaid renderer for Workspace diagrams.", MimeType = "text/javascript"
+            Name = "workspace_diagram_renderer",
+            UriTemplate = "epic://workspace/mermaid.js",
+            Description = "Mermaid renderer for Workspace diagrams.",
+            MimeType = "text/javascript"
         });
 
     private static readonly Lazy<string> Renderer = new(() => WorkspaceAssets.Read("mermaid.js"));

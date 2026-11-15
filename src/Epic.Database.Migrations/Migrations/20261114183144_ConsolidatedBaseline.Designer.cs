@@ -12,8 +12,8 @@ using Microsoft.EntityFrameworkCore.Storage.ValueConversion;
 namespace Epic.Database.Migrations.Migrations;
 
 [DbContext(typeof(EpicDbContext))]
-[Migration("20261112022509_AddSettingsDocuments")]
-partial class _20261112022509_AddSettingsDocuments
+[Migration("20261114183144_ConsolidatedBaseline")]
+partial class _20261114183144_ConsolidatedBaseline
 {
     /// <inheritdoc />
     protected override void BuildTargetModel(ModelBuilder modelBuilder)
@@ -21,20 +21,186 @@ partial class _20261112022509_AddSettingsDocuments
 #pragma warning disable 612, 618
         modelBuilder.HasAnnotation("ProductVersion", "11.0.0");
 
-        modelBuilder.Entity("Epic.Infra.Sqlite.SettingsDocumentRow", b =>
+        modelBuilder.Entity("Epic.DomainDrivenDesign.Domain.ConceptDefinition", b =>
             {
-                b.Property<string>("OwnerId")
-                    .HasColumnType("TEXT");
+                b.Property<string>("Id")
+                    .HasColumnType("TEXT")
+                    .HasColumnName("ConceptId");
 
-                b.Property<string>("Json")
+                b.Property<string>("ContextId")
                     .IsRequired()
                     .HasColumnType("TEXT");
 
-                b.HasKey("OwnerId");
+                b.Property<string>("Definition")
+                    .IsRequired()
+                    .HasColumnType("TEXT");
 
-                b.ToTable("SettingsDocuments", t =>
+                b.Property<string>("Kind")
+                    .HasColumnType("TEXT");
+
+                b.Property<string>("Name")
+                    .IsRequired()
+                    .HasColumnType("TEXT")
+                    .UseCollation("NOCASE");
+
+                b.Property<string>("Notes")
+                    .IsRequired()
+                    .HasColumnType("TEXT");
+
+                b.Property<string>("ReviewStatus")
+                    .IsRequired()
+                    .HasColumnType("TEXT");
+
+                b.Property<long>("Version")
+                    .IsConcurrencyToken()
+                    .ValueGeneratedOnAdd()
+                    .HasColumnType("INTEGER")
+                    .HasDefaultValue(0L);
+
+                b.HasKey("Id");
+
+                b.HasIndex("ContextId", "Name")
+                    .IsUnique();
+
+                b.ToTable("Concepts", t =>
                     {
-                        t.HasCheckConstraint("CK_SettingsDocuments_Json", "json_valid(Json)");
+                        t.HasCheckConstraint("CK_Concepts_Kind", "Kind IN ('AggregateRoot', 'Entity', 'ValueObject')");
+
+                        t.HasCheckConstraint("CK_Concepts_ReviewStatus", "ReviewStatus IN ('Draft', 'Approved')");
+
+                        t.HasCheckConstraint("CK_Concepts_Text", "length(trim(Name)) > 0 AND length(trim(Definition)) > 0");
+                    });
+            });
+
+        modelBuilder.Entity("Epic.DomainDrivenDesign.Domain.ConceptRelationship", b =>
+            {
+                b.Property<string>("ContextId")
+                    .HasColumnType("TEXT");
+
+                b.Property<string>("SourceId")
+                    .HasColumnType("TEXT");
+
+                b.Property<string>("Role")
+                    .HasColumnType("TEXT");
+
+                b.Property<string>("Kind")
+                    .IsRequired()
+                    .HasColumnType("TEXT");
+
+                b.Property<string>("TargetId")
+                    .IsRequired()
+                    .HasColumnType("TEXT");
+
+                b.HasKey("ContextId", "SourceId", "Role");
+
+                b.HasIndex("ContextId", "TargetId");
+
+                b.ToTable("ConceptRelationships", t =>
+                    {
+                        t.HasCheckConstraint("CK_ConceptRelationships_Containment", "Kind = 'References' OR SourceId <> TargetId");
+
+                        t.HasCheckConstraint("CK_ConceptRelationships_Kind", "Kind IN ('Contains', 'References')");
+
+                        t.HasCheckConstraint("CK_ConceptRelationships_Role", "length(trim(Role)) BETWEEN 1 AND 120");
+                    });
+            });
+
+        modelBuilder.Entity("Epic.DomainDrivenDesign.Domain.ContextDefinition", b =>
+            {
+                b.Property<string>("Id")
+                    .HasColumnType("TEXT")
+                    .HasColumnName("ContextId");
+
+                b.Property<string>("Exclusions")
+                    .IsRequired()
+                    .HasColumnType("TEXT");
+
+                b.Property<string>("Name")
+                    .IsRequired()
+                    .HasColumnType("TEXT");
+
+                b.Property<string>("Notes")
+                    .IsRequired()
+                    .HasColumnType("TEXT");
+
+                b.Property<string>("Purpose")
+                    .IsRequired()
+                    .HasColumnType("TEXT");
+
+                b.Property<string>("ReviewStatus")
+                    .IsRequired()
+                    .HasColumnType("TEXT");
+
+                b.Property<string>("Scope")
+                    .IsRequired()
+                    .HasColumnType("TEXT");
+
+                b.Property<long>("Version")
+                    .IsConcurrencyToken()
+                    .ValueGeneratedOnAdd()
+                    .HasColumnType("INTEGER")
+                    .HasDefaultValue(0L);
+
+                b.HasKey("Id");
+
+                b.ToTable("BoundedContexts", t =>
+                    {
+                        t.HasCheckConstraint("CK_BoundedContexts_Name", "length(trim(Name)) > 0");
+
+                        t.HasCheckConstraint("CK_BoundedContexts_Purpose", "length(trim(Purpose)) > 0");
+
+                        t.HasCheckConstraint("CK_BoundedContexts_ReviewStatus", "ReviewStatus IN ('Draft', 'Approved')");
+                    });
+            });
+
+        modelBuilder.Entity("Epic.DomainDrivenDesign.Domain.FieldDefinition", b =>
+            {
+                b.Property<string>("Id")
+                    .HasColumnType("TEXT")
+                    .HasColumnName("FieldId");
+
+                b.Property<string>("ConceptId")
+                    .IsRequired()
+                    .HasColumnType("TEXT");
+
+                b.Property<string>("ContextId")
+                    .IsRequired()
+                    .HasColumnType("TEXT");
+
+                b.Property<string>("DataType")
+                    .IsRequired()
+                    .HasColumnType("TEXT");
+
+                b.Property<string>("Name")
+                    .IsRequired()
+                    .HasColumnType("TEXT")
+                    .UseCollation("NOCASE");
+
+                b.Property<string>("Notes")
+                    .IsRequired()
+                    .HasColumnType("TEXT");
+
+                b.Property<bool>("Required")
+                    .HasColumnType("INTEGER");
+
+                b.Property<long>("Version")
+                    .IsConcurrencyToken()
+                    .ValueGeneratedOnAdd()
+                    .HasColumnType("INTEGER")
+                    .HasDefaultValue(0L);
+
+                b.HasKey("Id");
+
+                b.HasIndex("ContextId", "ConceptId", "Name")
+                    .IsUnique();
+
+                b.ToTable("ConceptFields", t =>
+                    {
+                        t.HasCheckConstraint("CK_ConceptFields_DataType", "length(trim(DataType)) BETWEEN 1 AND 120");
+
+                        t.HasCheckConstraint("CK_ConceptFields_Name", "length(trim(Name)) BETWEEN 1 AND 200");
+
+                        t.HasCheckConstraint("CK_ConceptFields_Required", "Required IN (0, 1)");
                     });
             });
 
@@ -337,22 +503,6 @@ partial class _20261112022509_AddSettingsDocuments
                 b.ToTable("IndexFolders");
             });
 
-        modelBuilder.Entity("Epic.Index.Data.Sql.IndexProjectWorkspaceRow", b =>
-            {
-                b.Property<string>("ProjectKey")
-                    .HasColumnType("TEXT");
-
-                b.Property<string>("WorkspaceId")
-                    .IsRequired()
-                    .HasColumnType("TEXT");
-
-                b.HasKey("ProjectKey");
-
-                b.HasIndex("WorkspaceId");
-
-                b.ToTable("IndexProjectWorkspaces");
-            });
-
         modelBuilder.Entity("Epic.Index.Data.Sql.IndexRow", b =>
             {
                 b.Property<string>("WorkspaceId")
@@ -403,6 +553,105 @@ partial class _20261112022509_AddSettingsDocuments
                     .IsUnique();
 
                 b.ToTable("IndexSummaryRequests");
+            });
+
+        modelBuilder.Entity("Epic.Index.Data.Sql.IndexUploadReceiptRow", b =>
+            {
+                b.Property<string>("UploadId")
+                    .HasColumnType("TEXT");
+
+                b.Property<string>("DocumentId")
+                    .IsRequired()
+                    .HasColumnType("TEXT");
+
+                b.Property<string>("IndexKey")
+                    .IsRequired()
+                    .HasColumnType("TEXT");
+
+                b.Property<string>("ReceiptJson")
+                    .IsRequired()
+                    .HasColumnType("TEXT");
+
+                b.Property<string>("RequestHash")
+                    .IsRequired()
+                    .HasColumnType("TEXT");
+
+                b.Property<string>("WorkspaceId")
+                    .IsRequired()
+                    .HasColumnType("TEXT");
+
+                b.HasKey("UploadId");
+
+                b.HasIndex("WorkspaceId", "IndexKey", "DocumentId");
+
+                b.ToTable("IndexUploadReceipts");
+            });
+
+        modelBuilder.Entity("Epic.Infra.Sqlite.ConfigurationSpecRow", b =>
+            {
+                b.Property<string>("OwnerId")
+                    .HasColumnType("TEXT");
+
+                b.Property<string>("Json")
+                    .IsRequired()
+                    .HasColumnType("TEXT");
+
+                b.HasKey("OwnerId");
+
+                b.ToTable("ConfigurationSpecs", t =>
+                    {
+                        t.HasCheckConstraint("CK_ConfigurationSpecs_Json", "json_valid(Json) AND json_extract(Json, '$.id') IS OwnerId");
+                    });
+            });
+
+        modelBuilder.Entity("Epic.Infra.Sqlite.SettingsDocumentRow", b =>
+            {
+                b.Property<string>("OwnerId")
+                    .HasColumnType("TEXT");
+
+                b.Property<string>("Json")
+                    .IsRequired()
+                    .HasColumnType("TEXT");
+
+                b.HasKey("OwnerId");
+
+                b.ToTable("SettingsDocuments", t =>
+                    {
+                        t.HasCheckConstraint("CK_SettingsDocuments_Json", "json_valid(Json)");
+                    });
+            });
+
+        modelBuilder.Entity("Epic.Reviews.Data.Sql.FindingCommentPublication", b =>
+            {
+                b.Property<string>("OperationKey")
+                    .HasColumnType("TEXT");
+
+                b.Property<string>("FindingId")
+                    .IsRequired()
+                    .HasColumnType("TEXT");
+
+                b.Property<string>("ReceiptJson")
+                    .IsRequired()
+                    .HasColumnType("TEXT");
+
+                b.Property<byte[]>("RequestFingerprint")
+                    .IsRequired()
+                    .HasColumnType("BLOB");
+
+                b.Property<string>("Status")
+                    .IsRequired()
+                    .HasColumnType("TEXT");
+
+                b.HasKey("OperationKey");
+
+                b.HasIndex("FindingId", "Status");
+
+                b.ToTable("FindingCommentPublications", t =>
+                    {
+                        t.HasCheckConstraint("CK_FindingCommentPublications_Fingerprint", "length(RequestFingerprint) = 32");
+
+                        t.HasCheckConstraint("CK_FindingCommentPublications_Status", "Status IN ('Uncertain', 'Rejected', 'Posted')");
+                    });
             });
 
         modelBuilder.Entity("Epic.Reviews.Data.Sql.FindingDisplayNumber", b =>
@@ -943,6 +1192,38 @@ partial class _20261112022509_AddSettingsDocuments
                     });
             });
 
+        modelBuilder.Entity("Epic.Workspace.Data.Sql.WorkspaceContextBindingRow", b =>
+            {
+                b.Property<string>("OrganizationId")
+                    .HasColumnType("TEXT");
+
+                b.Property<string>("Authority")
+                    .HasColumnType("TEXT");
+
+                b.Property<string>("Scope")
+                    .HasColumnType("TEXT");
+
+                b.Property<string>("ExternalId")
+                    .HasColumnType("TEXT");
+
+                b.Property<string>("WorkspaceId")
+                    .IsRequired()
+                    .HasColumnType("TEXT");
+
+                b.HasKey("OrganizationId", "Authority", "Scope", "ExternalId");
+
+                b.HasIndex("WorkspaceId", "OrganizationId");
+
+                b.ToTable("WorkspaceContextBindings", t =>
+                    {
+                        t.HasCheckConstraint("CK_WorkspaceContextBindings_Authority", "length(Authority) BETWEEN 1 AND 256");
+
+                        t.HasCheckConstraint("CK_WorkspaceContextBindings_ExternalId", "length(ExternalId) BETWEEN 1 AND 512");
+
+                        t.HasCheckConstraint("CK_WorkspaceContextBindings_Scope", "Scope IN ('thread', 'project')");
+                    });
+            });
+
         modelBuilder.Entity("Epic.Workspace.Data.Sql.WorkspaceRepositoryRow", b =>
             {
                 b.Property<string>("RepositoryId")
@@ -1006,185 +1287,38 @@ partial class _20261112022509_AddSettingsDocuments
 
         modelBuilder.Entity("Epic.DomainDrivenDesign.Domain.ConceptDefinition", b =>
             {
-                b.Property<string>("Id")
-                    .HasColumnType("TEXT")
-                    .HasColumnName("ConceptId");
-
-                b.Property<string>("ContextId")
-                    .IsRequired()
-                    .HasColumnType("TEXT");
-
-                b.Property<string>("Definition")
-                    .IsRequired()
-                    .HasColumnType("TEXT");
-
-                b.Property<string>("Kind")
-                    .HasColumnType("TEXT");
-
-                b.Property<string>("Name")
-                    .IsRequired()
-                    .HasColumnType("TEXT")
-                    .UseCollation("NOCASE");
-
-                b.Property<string>("Notes")
-                    .IsRequired()
-                    .HasColumnType("TEXT");
-
-                b.Property<string>("ReviewStatus")
-                    .IsRequired()
-                    .HasColumnType("TEXT");
-
-                b.Property<long>("Version")
-                    .IsConcurrencyToken()
-                    .ValueGeneratedOnAdd()
-                    .HasColumnType("INTEGER")
-                    .HasDefaultValue(0L);
-
-                b.HasKey("Id");
-
-                b.HasIndex("ContextId", "Name")
-                    .IsUnique();
-
-                b.ToTable("Concepts", t =>
-                    {
-                        t.HasCheckConstraint("CK_Concepts_Kind", "Kind IN ('AggregateRoot', 'Entity', 'ValueObject')");
-
-                        t.HasCheckConstraint("CK_Concepts_ReviewStatus", "ReviewStatus IN ('Draft', 'Approved')");
-
-                        t.HasCheckConstraint("CK_Concepts_Text", "length(trim(Name)) > 0 AND length(trim(Definition)) > 0");
-                    });
+                b.HasOne("Epic.DomainDrivenDesign.Domain.ContextDefinition", null)
+                    .WithMany()
+                    .HasForeignKey("ContextId")
+                    .OnDelete(DeleteBehavior.Restrict)
+                    .IsRequired();
             });
 
         modelBuilder.Entity("Epic.DomainDrivenDesign.Domain.ConceptRelationship", b =>
             {
-                b.Property<string>("ContextId")
-                    .HasColumnType("TEXT");
+                b.HasOne("Epic.DomainDrivenDesign.Domain.ConceptDefinition", null)
+                    .WithMany()
+                    .HasForeignKey("ContextId", "SourceId")
+                    .HasPrincipalKey("ContextId", "Id")
+                    .OnDelete(DeleteBehavior.Restrict)
+                    .IsRequired();
 
-                b.Property<string>("SourceId")
-                    .HasColumnType("TEXT");
-
-                b.Property<string>("Role")
-                    .HasColumnType("TEXT");
-
-                b.Property<string>("Kind")
-                    .IsRequired()
-                    .HasColumnType("TEXT");
-
-                b.Property<string>("TargetId")
-                    .IsRequired()
-                    .HasColumnType("TEXT");
-
-                b.HasKey("ContextId", "SourceId", "Role");
-
-                b.HasIndex("ContextId", "TargetId");
-
-                b.ToTable("ConceptRelationships", t =>
-                    {
-                        t.HasCheckConstraint("CK_ConceptRelationships_Containment", "Kind = 'References' OR SourceId <> TargetId");
-
-                        t.HasCheckConstraint("CK_ConceptRelationships_Kind", "Kind IN ('Contains', 'References')");
-
-                        t.HasCheckConstraint("CK_ConceptRelationships_Role", "length(trim(Role)) BETWEEN 1 AND 120");
-                    });
-            });
-
-        modelBuilder.Entity("Epic.DomainDrivenDesign.Domain.ContextDefinition", b =>
-            {
-                b.Property<string>("Id")
-                    .HasColumnType("TEXT")
-                    .HasColumnName("ContextId");
-
-                b.Property<string>("Exclusions")
-                    .IsRequired()
-                    .HasColumnType("TEXT");
-
-                b.Property<string>("Name")
-                    .IsRequired()
-                    .HasColumnType("TEXT");
-
-                b.Property<string>("Notes")
-                    .IsRequired()
-                    .HasColumnType("TEXT");
-
-                b.Property<string>("Purpose")
-                    .IsRequired()
-                    .HasColumnType("TEXT");
-
-                b.Property<string>("ReviewStatus")
-                    .IsRequired()
-                    .HasColumnType("TEXT");
-
-                b.Property<string>("Scope")
-                    .IsRequired()
-                    .HasColumnType("TEXT");
-
-                b.Property<long>("Version")
-                    .IsConcurrencyToken()
-                    .ValueGeneratedOnAdd()
-                    .HasColumnType("INTEGER")
-                    .HasDefaultValue(0L);
-
-                b.HasKey("Id");
-
-                b.ToTable("BoundedContexts", t =>
-                    {
-                        t.HasCheckConstraint("CK_BoundedContexts_Name", "length(trim(Name)) > 0");
-
-                        t.HasCheckConstraint("CK_BoundedContexts_Purpose", "length(trim(Purpose)) > 0");
-
-                        t.HasCheckConstraint("CK_BoundedContexts_ReviewStatus", "ReviewStatus IN ('Draft', 'Approved')");
-                    });
+                b.HasOne("Epic.DomainDrivenDesign.Domain.ConceptDefinition", null)
+                    .WithMany()
+                    .HasForeignKey("ContextId", "TargetId")
+                    .HasPrincipalKey("ContextId", "Id")
+                    .OnDelete(DeleteBehavior.Restrict)
+                    .IsRequired();
             });
 
         modelBuilder.Entity("Epic.DomainDrivenDesign.Domain.FieldDefinition", b =>
             {
-                b.Property<string>("Id")
-                    .HasColumnType("TEXT")
-                    .HasColumnName("FieldId");
-
-                b.Property<string>("ConceptId")
-                    .IsRequired()
-                    .HasColumnType("TEXT");
-
-                b.Property<string>("ContextId")
-                    .IsRequired()
-                    .HasColumnType("TEXT");
-
-                b.Property<string>("DataType")
-                    .IsRequired()
-                    .HasColumnType("TEXT");
-
-                b.Property<string>("Name")
-                    .IsRequired()
-                    .HasColumnType("TEXT")
-                    .UseCollation("NOCASE");
-
-                b.Property<string>("Notes")
-                    .IsRequired()
-                    .HasColumnType("TEXT");
-
-                b.Property<bool>("Required")
-                    .HasColumnType("INTEGER");
-
-                b.Property<long>("Version")
-                    .IsConcurrencyToken()
-                    .ValueGeneratedOnAdd()
-                    .HasColumnType("INTEGER")
-                    .HasDefaultValue(0L);
-
-                b.HasKey("Id");
-
-                b.HasIndex("ContextId", "ConceptId", "Name")
-                    .IsUnique();
-
-                b.ToTable("ConceptFields", t =>
-                    {
-                        t.HasCheckConstraint("CK_ConceptFields_DataType", "length(trim(DataType)) BETWEEN 1 AND 120");
-
-                        t.HasCheckConstraint("CK_ConceptFields_Name", "length(trim(Name)) BETWEEN 1 AND 200");
-
-                        t.HasCheckConstraint("CK_ConceptFields_Required", "Required IN (0, 1)");
-                    });
+                b.HasOne("Epic.DomainDrivenDesign.Domain.ConceptDefinition", null)
+                    .WithMany()
+                    .HasForeignKey("ContextId", "ConceptId")
+                    .HasPrincipalKey("ContextId", "Id")
+                    .OnDelete(DeleteBehavior.Cascade)
+                    .IsRequired();
             });
 
         modelBuilder.Entity("Epic.Index.Data.Sql.DossierPageLinkRow", b =>
@@ -1304,29 +1438,29 @@ partial class _20261112022509_AddSettingsDocuments
                     .IsRequired();
             });
 
-        modelBuilder.Entity("Epic.Index.Data.Sql.IndexProjectWorkspaceRow", b =>
-            {
-                b.HasOne("Epic.Workspace.Data.Sql.WorkspaceRow", null)
-                    .WithMany()
-                    .HasForeignKey("WorkspaceId")
-                    .OnDelete(DeleteBehavior.Cascade)
-                    .IsRequired();
-            });
-
-        modelBuilder.Entity("Epic.Index.Data.Sql.IndexRow", b =>
-            {
-                b.HasOne("Epic.Workspace.Data.Sql.WorkspaceRow", null)
-                    .WithMany()
-                    .HasForeignKey("WorkspaceId")
-                    .OnDelete(DeleteBehavior.Restrict)
-                    .IsRequired();
-            });
-
         modelBuilder.Entity("Epic.Index.Data.Sql.IndexSummaryRequestRow", b =>
             {
                 b.HasOne("Epic.Index.Data.Sql.IndexDocumentRow", null)
                     .WithOne()
                     .HasForeignKey("Epic.Index.Data.Sql.IndexSummaryRequestRow", "WorkspaceId", "IndexKey", "DocumentId")
+                    .OnDelete(DeleteBehavior.Restrict)
+                    .IsRequired();
+            });
+
+        modelBuilder.Entity("Epic.Index.Data.Sql.IndexUploadReceiptRow", b =>
+            {
+                b.HasOne("Epic.Index.Data.Sql.IndexDocumentRow", null)
+                    .WithMany()
+                    .HasForeignKey("WorkspaceId", "IndexKey", "DocumentId")
+                    .OnDelete(DeleteBehavior.Restrict)
+                    .IsRequired();
+            });
+
+        modelBuilder.Entity("Epic.Reviews.Data.Sql.FindingCommentPublication", b =>
+            {
+                b.HasOne("Epic.Reviews.Domain.Finding", null)
+                    .WithMany()
+                    .HasForeignKey("FindingId")
                     .OnDelete(DeleteBehavior.Restrict)
                     .IsRequired();
             });
@@ -1366,15 +1500,6 @@ partial class _20261112022509_AddSettingsDocuments
                     .WithOne()
                     .HasForeignKey("Epic.Reviews.Data.Sql.WorkspacePullRequestReviewRow", "PullRequestId")
                     .OnDelete(DeleteBehavior.Cascade)
-                    .IsRequired();
-            });
-
-        modelBuilder.Entity("Epic.Reviews.Domain.Base.ConcernContentRevision", b =>
-            {
-                b.HasOne("Epic.Workspace.Data.Sql.RepositoryRow", null)
-                    .WithMany()
-                    .HasForeignKey("RepositoryId")
-                    .OnDelete(DeleteBehavior.Restrict)
                     .IsRequired();
             });
 
@@ -1445,15 +1570,6 @@ partial class _20261112022509_AddSettingsDocuments
                     .IsRequired();
             });
 
-        modelBuilder.Entity("Epic.Reviews.Domain.PullRequests.PullRequest", b =>
-            {
-                b.HasOne("Epic.Workspace.Data.Sql.RepositoryRow", null)
-                    .WithMany()
-                    .HasForeignKey("RepositoryId")
-                    .OnDelete(DeleteBehavior.Restrict)
-                    .IsRequired();
-            });
-
         modelBuilder.Entity("Epic.Workspace.Data.Sql.RepositoryRemoteRow", b =>
             {
                 b.HasOne("Epic.Workspace.Data.Sql.ProviderConnectionRow", null)
@@ -1466,6 +1582,16 @@ partial class _20261112022509_AddSettingsDocuments
                     .WithMany()
                     .HasForeignKey("RepositoryId", "OrganizationId")
                     .HasPrincipalKey("RepositoryId", "OrganizationId")
+                    .OnDelete(DeleteBehavior.Restrict)
+                    .IsRequired();
+            });
+
+        modelBuilder.Entity("Epic.Workspace.Data.Sql.WorkspaceContextBindingRow", b =>
+            {
+                b.HasOne("Epic.Workspace.Data.Sql.WorkspaceRow", null)
+                    .WithMany()
+                    .HasForeignKey("WorkspaceId", "OrganizationId")
+                    .HasPrincipalKey("WorkspaceId", "OrganizationId")
                     .OnDelete(DeleteBehavior.Restrict)
                     .IsRequired();
             });
@@ -1484,42 +1610,6 @@ partial class _20261112022509_AddSettingsDocuments
                     .HasForeignKey("WorkspaceId", "OrganizationId")
                     .HasPrincipalKey("WorkspaceId", "OrganizationId")
                     .OnDelete(DeleteBehavior.Restrict)
-                    .IsRequired();
-            });
-
-        modelBuilder.Entity("Epic.DomainDrivenDesign.Domain.ConceptDefinition", b =>
-            {
-                b.HasOne("Epic.DomainDrivenDesign.Domain.ContextDefinition", null)
-                    .WithMany()
-                    .HasForeignKey("ContextId")
-                    .OnDelete(DeleteBehavior.Restrict)
-                    .IsRequired();
-            });
-
-        modelBuilder.Entity("Epic.DomainDrivenDesign.Domain.ConceptRelationship", b =>
-            {
-                b.HasOne("Epic.DomainDrivenDesign.Domain.ConceptDefinition", null)
-                    .WithMany()
-                    .HasForeignKey("ContextId", "SourceId")
-                    .HasPrincipalKey("ContextId", "Id")
-                    .OnDelete(DeleteBehavior.Restrict)
-                    .IsRequired();
-
-                b.HasOne("Epic.DomainDrivenDesign.Domain.ConceptDefinition", null)
-                    .WithMany()
-                    .HasForeignKey("ContextId", "TargetId")
-                    .HasPrincipalKey("ContextId", "Id")
-                    .OnDelete(DeleteBehavior.Restrict)
-                    .IsRequired();
-            });
-
-        modelBuilder.Entity("Epic.DomainDrivenDesign.Domain.FieldDefinition", b =>
-            {
-                b.HasOne("Epic.DomainDrivenDesign.Domain.ConceptDefinition", null)
-                    .WithMany()
-                    .HasForeignKey("ContextId", "ConceptId")
-                    .HasPrincipalKey("ContextId", "Id")
-                    .OnDelete(DeleteBehavior.Cascade)
                     .IsRequired();
             });
 

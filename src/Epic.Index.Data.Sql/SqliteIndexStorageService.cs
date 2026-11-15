@@ -45,7 +45,7 @@ internal sealed partial class SqliteIndexStorageService(string databasePath, IWo
             // These rows are not read through the catalog, so the operator's workspace limit is applied here.
             indexes = indexes.Where(index => access.Allows(index.WorkspaceId)).ToList();
             folders = folders.Where(folder => access.Allows(folder.WorkspaceId)).ToList();
-            HashSet<Guid> visible = folders.Select(folder => folder.Id).ToHashSet();
+            var visible = folders.Select(folder => folder.Id).ToHashSet();
             documents = documents.Where(document => visible.Contains(document.FolderId)).ToList();
         }
 

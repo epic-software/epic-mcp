@@ -16,9 +16,9 @@ public sealed class WorkspaceCatalogModule : IMcpModule
     /// <inheritdoc/>
     public string Id => ModuleId;
     /// <inheritdoc/>
-    public IReadOnlyCollection<McpFeature> Features => [new("tool", "workspace_catalog")];
+    public IReadOnlyCollection<McpFeature> Features => [new("tool", WorkspaceCatalogTools.ToolName)];
     /// <inheritdoc/>
-    public IReadOnlyCollection<ModuleCapability> Capabilities => [new("workspace-catalog.read", "workspace_catalog")];
+    public IReadOnlyCollection<ModuleCapability> Capabilities => [new(WorkspaceCatalogActions.Read, WorkspaceCatalogTools.ToolName)];
     /// <inheritdoc/>
     public void ConfigureServices(IServiceCollection services) { }
     /// <inheritdoc/>

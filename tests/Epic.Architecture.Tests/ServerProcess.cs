@@ -1,4 +1,3 @@
-using Epic.Database.Migrations;
 using System.Collections.Concurrent;
 using System.Diagnostics;
 using System.Net;
@@ -7,6 +6,8 @@ using System.Net.Http.Json;
 using System.Net.Sockets;
 using System.Runtime.InteropServices;
 using System.Text.Json;
+using Epic.Database.Migrations;
+using Epic.Mcp;
 using ModelContextProtocol.Client;
 using ModelContextProtocol.Protocol;
 
@@ -23,9 +24,9 @@ internal sealed class ServerProcess : IAsyncDisposable
     public HttpClient Http { get; }
     public ConcurrentQueue<string> Errors { get; } = new();
     public string ShutdownPath { get; } = Path.Combine(Repository, "artifacts", "tests", Guid.NewGuid() + ".json");
-    private StdioClientTransport? transport;
-    private bool stopped;
-    private readonly TaskCompletionSource ready = new(TaskCreationOptions.RunContinuationsAsynchronously);
+    private StdioClientTransport? _transport;
+    private bool _stopped;
+    private readonly TaskCompletionSource _ready = new(TaskCreationOptions.RunContinuationsAsynchronously);
     public int? ExitCode { get; private set; }
 
     private ServerProcess(int port)
@@ -35,7 +36,7 @@ internal sealed class ServerProcess : IAsyncDisposable
     }
     public const string Token = "epic-test-token-with-at-least-32-characters";
 
-    public static async Task<ServerProcess> StartAsync(string? selection, string? hostDirectory = null, Dictionary<string, string?>? extra = null, ClientCapabilities? capabilities = null)
+    public static async Task<ServerProcess> StartAsync(string? selection, string? hostDirectory = null, Dictionary<string, string?>? extra = null, ClientCapabilities? capabilities = null, bool seedCatalog = false)
     {
         using var listener = new TcpListener(IPAddress.Loopback, 0);
         listener.Start();
@@ -58,10 +59,27 @@ internal sealed class ServerProcess : IAsyncDisposable
             ["EPIC_FIXTURE"] = null,
             ["DOTNET_ROOT"] = Path.GetDirectoryName(Dotnet)
         };
-        if (extra is not null) foreach (var pair in extra) environment[pair.Key] = pair.Value;
-        if (environment["EPIC_DATABASE"] is { } database && !File.Exists(database))
-            await PrepareDatabaseAsync(database);
-        server.transport = new StdioClientTransport(new()
+        if (extra is not null)
+        {
+            foreach (KeyValuePair<string, string?> pair in extra)
+            {
+                environment[pair.Key] = pair.Value;
+            }
+        }
+
+        if (environment["EPIC_DATABASE"] is { } database)
+        {
+            if (!File.Exists(database))
+            {
+                await PrepareDatabaseAsync(database);
+            }
+            // Finding registration admits only catalog repositories; tests that register Findings seed the fixture repository.
+            if (seedCatalog)
+            {
+                await Epic.Testing.CatalogSeed.EnsureRepositoryAsync(database);
+            }
+        }
+        server._transport = new StdioClientTransport(new()
         {
             Command = Dotnet,
             Arguments = [HostAssembly(hostDirectory ?? PublishRoot)],
@@ -74,8 +92,8 @@ internal sealed class ServerProcess : IAsyncDisposable
         {
             using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(20));
             var clientOptions = new McpClientOptions { DiscoverProbeTimeout = Timeout.InfiniteTimeSpan, Capabilities = capabilities };
-            server.Client = await McpClient.CreateAsync(server.transport, clientOptions, cancellationToken: timeout.Token);
-            await server.ready.Task.WaitAsync(timeout.Token);
+            server.Client = await McpClient.CreateAsync(server._transport, clientOptions, cancellationToken: timeout.Token);
+            await server._ready.Task.WaitAsync(timeout.Token);
             return server;
         }
         catch (Exception error)
@@ -92,24 +110,32 @@ internal sealed class ServerProcess : IAsyncDisposable
         await Http.PostAsJsonAsync("/api/actions/" + action, input);
     public async Task<JsonElement> ActionJsonAsync(string action, object input)
     {
-        using var response = await ActionAsync(action, input);
+        using HttpResponseMessage response = await ActionAsync(action, input);
         var body = await response.Content.ReadAsStringAsync();
-        if (!response.IsSuccessStatusCode) throw new InvalidOperationException(response.StatusCode + ": " + body);
+        if (!response.IsSuccessStatusCode)
+        {
+            throw new InvalidOperationException(response.StatusCode + ": " + body);
+        }
+
         return JsonDocument.Parse(body).RootElement.Clone();
     }
 
     public async Task StopAsync()
     {
-        if (stopped) return;
-        stopped = true;
+        if (_stopped)
+        {
+            return;
+        }
+
+        _stopped = true;
         if (Client is not null)
         {
-            using var response = await Http.PostAsync("/_test/stop", null);
+            using HttpResponseMessage response = await Http.PostAsync("/_test/stop", null);
             response.EnsureSuccessStatusCode();
             try
             {
                 // Disposing first can complete the session without stdio process details.
-                var completion = await Client.Completion.WaitAsync(TimeSpan.FromSeconds(10));
+                ClientCompletionDetails completion = await Client.Completion.WaitAsync(TimeSpan.FromSeconds(10));
                 ExitCode = ((StdioClientCompletionDetails)completion).ExitCode;
             }
             finally
@@ -135,10 +161,17 @@ internal sealed class ServerProcess : IAsyncDisposable
             await PrepareDatabaseAsync(database);
             start.Environment["EPIC_DATABASE"] = database;
         }
-        if (extra is not null) foreach (var (key, value) in extra) start.Environment[key] = value;
-        using var process = Process.Start(start)!;
-        var error = process.StandardError.ReadToEndAsync();
-        var output = process.StandardOutput.ReadToEndAsync();
+        if (extra is not null)
+        {
+            foreach ((string? key, string? value) in extra)
+            {
+                start.Environment[key] = value;
+            }
+        }
+
+        using Process process = Process.Start(start)!;
+        Task<string> error = process.StandardError.ReadToEndAsync();
+        Task<string> output = process.StandardOutput.ReadToEndAsync();
         using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(20));
         try { await process.WaitForExitAsync(timeout.Token); }
         catch (OperationCanceledException) { process.Kill(entireProcessTree: true); throw; }
@@ -157,21 +190,23 @@ internal sealed class ServerProcess : IAsyncDisposable
         try
         {
             using var document = JsonDocument.Parse(line);
-            var root = document.RootElement;
-            if (root.TryGetProperty("Category", out var category) && category.GetString() == "Epic.Mcp.Startup" &&
-                root.TryGetProperty("State", out var state) && state.TryGetProperty("ModuleCount", out _))
-                ready.TrySetResult();
+            JsonElement root = document.RootElement;
+            if (root.TryGetProperty("Category", out JsonElement category) && category.GetString() == "Epic.Mcp.Startup" &&
+                root.TryGetProperty("State", out JsonElement state) && state.TryGetProperty("ModuleCount", out _))
+            {
+                _ready.TrySetResult();
+            }
         }
         catch (JsonException) { }
     }
 
     public async Task<DiscoverySnapshot> DiscoverAsync()
     {
-        var tools = await ListOrEmptyAsync(() => Client.ListToolsAsync());
-        var resources = await ListOrEmptyAsync(() => Client.ListResourcesAsync());
-        var prompts = await ListOrEmptyAsync(() => Client.ListPromptsAsync());
-        var probe = await ProbeAsync();
-        var declarations = probe.GetProperty("declaredFeatures").EnumerateObject().SelectMany(module => module.Value.EnumerateArray())
+        IList<McpClientTool> tools = await ListOrEmptyAsync(() => Client.ListToolsAsync());
+        IList<McpClientResource> resources = await ListOrEmptyAsync(() => Client.ListResourcesAsync());
+        IList<McpClientPrompt> prompts = await ListOrEmptyAsync(() => Client.ListPromptsAsync());
+        JsonElement probe = await ProbeAsync();
+        McpFeature[] declarations = probe.GetProperty("declaredFeatures").EnumerateObject().SelectMany(module => module.Value.EnumerateArray())
             .Select(feature => new Epic.Mcp.McpFeature(feature.GetProperty("kind").GetString()!, feature.GetProperty("name").GetString()!)).ToArray();
         return new(tools.Select(tool => tool.Name).Order(StringComparer.Ordinal).ToArray(),
             resources.Select(resource => resource.Name).Order(StringComparer.Ordinal).ToArray(),
@@ -180,7 +215,11 @@ internal sealed class ServerProcess : IAsyncDisposable
     private static string FindRepository()
     {
         var current = new DirectoryInfo(AppContext.BaseDirectory);
-        while (current is not null && !File.Exists(Path.Combine(current.FullName, "Epic.slnx"))) current = current.Parent;
+        while (current is not null && !File.Exists(Path.Combine(current.FullName, "Epic.slnx")))
+        {
+            current = current.Parent;
+        }
+
         return current?.FullName ?? throw new InvalidOperationException("Repository not found.");
     }
 }

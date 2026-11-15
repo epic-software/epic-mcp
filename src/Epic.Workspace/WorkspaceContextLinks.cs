@@ -21,9 +21,9 @@ public sealed class WorkspaceContextLinks(IWorkspaceContextStorageService store,
         {
             return new(null, null, null);
         }
-        var references = References(context);
-        var bindings = store.Read(WorkspaceCatalogScope.OrganizationId, references, cancellationToken);
-        var selected = references.Select(reference => bindings.SingleOrDefault(binding => binding.Reference == reference))
+        WorkspaceContextReference[] references = References(context);
+        WorkspaceContextBinding[] bindings = store.Read(WorkspaceCatalogScope.OrganizationId, references, cancellationToken);
+        WorkspaceContextBinding? selected = references.Select(reference => bindings.SingleOrDefault(binding => binding.Reference == reference))
             .FirstOrDefault(binding => binding is not null);
         return new(selected?.WorkspaceId, selected?.Reference.Scope, context);
     }
@@ -38,8 +38,8 @@ public sealed class WorkspaceContextLinks(IWorkspaceContextStorageService store,
     /// <returns>The current context selection after the link commits.</returns>
     public WorkspaceContextSelection Link(Guid workspaceId, WorkspaceContextInput context, string scope, CancellationToken cancellationToken)
     {
-        var references = References(context);
-        var reference = references.SingleOrDefault(item => item.Scope == scope)
+        WorkspaceContextReference[] references = References(context);
+        WorkspaceContextReference reference = references.SingleOrDefault(item => item.Scope == scope)
             ?? throw new WorkspaceSetupException("The selected scope requires its external identifier.");
         cancellationToken.ThrowIfCancellationRequested();
         if (!catalog.List(WorkspaceCatalogScope.OrganizationId).Any(workspace => workspace.Id == workspaceId))
@@ -47,7 +47,7 @@ public sealed class WorkspaceContextLinks(IWorkspaceContextStorageService store,
             throw new WorkspaceSetupException("The workspace is not registered in this installation.");
         }
         var binding = new WorkspaceContextBinding(WorkspaceCatalogScope.OrganizationId, workspaceId, reference);
-        var project = scope == "thread" ? references.SingleOrDefault(item => item.Scope == "project") : null;
+        WorkspaceContextReference? project = scope == "thread" ? references.SingleOrDefault(item => item.Scope == "project") : null;
         store.Link(binding, project is null ? null : new(binding.OrganizationId, workspaceId, project), cancellationToken);
         return Resolve(context, cancellationToken);
     }
@@ -61,7 +61,7 @@ public sealed class WorkspaceContextLinks(IWorkspaceContextStorageService store,
     /// <returns>The remaining override or inherited default.</returns>
     public WorkspaceContextSelection Unlink(WorkspaceContextInput context, string scope, CancellationToken cancellationToken)
     {
-        var reference = References(context).SingleOrDefault(item => item.Scope == scope)
+        WorkspaceContextReference reference = References(context).SingleOrDefault(item => item.Scope == scope)
             ?? throw new WorkspaceSetupException("The selected scope requires its external identifier.");
         store.Unlink(WorkspaceCatalogScope.OrganizationId, reference, cancellationToken);
         return Resolve(context, cancellationToken);

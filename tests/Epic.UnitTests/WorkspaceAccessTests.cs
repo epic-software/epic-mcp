@@ -19,7 +19,7 @@ public sealed class WorkspaceAccessTests
     [InlineData("10000000000000000000000000000001,", true, true, false)]
     public void Parse_WorkspaceConfiguration_ReturnsExactDecisions(string? configured, bool restricted, bool first, bool second)
     {
-        WorkspaceAccess subject = WorkspaceAccess.Parse(configured);
+        var subject = WorkspaceAccess.Parse(configured);
 
         Assert.Equal(restricted, subject.IsRestricted);
         Assert.Equal(first, subject.Allows(s_first));
@@ -42,7 +42,7 @@ public sealed class WorkspaceAccessTests
     [Fact]
     public void Only_ExplicitWorkspaces_PermitsNothingElse()
     {
-        WorkspaceAccess subject = WorkspaceAccess.Only(s_first);
+        var subject = WorkspaceAccess.Only(s_first);
 
         Assert.True(subject.Allows(s_first));
         Assert.False(subject.Allows(s_second));

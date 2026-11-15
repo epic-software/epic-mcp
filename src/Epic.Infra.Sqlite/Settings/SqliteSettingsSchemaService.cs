@@ -9,6 +9,6 @@ public static class SqliteSettingsSchemaService
     public static ValueTask VerifyReadyAsync(string databasePath, CancellationToken cancellationToken, ILogger? logger = null) => SqliteSchemaValidationService.ReportFailureAsync(async () =>
     {
         await using var db = SettingsDbContext.Create(databasePath);
-        await SqliteSchemaValidationService.VerifyAsync(db, "PersistConfigurationSpecs", cancellationToken);
+        await SqliteSchemaValidationService.VerifyAsync(db, "ConsolidatedBaseline", cancellationToken);
     }, logger);
 }

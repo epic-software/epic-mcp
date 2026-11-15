@@ -1,6 +1,6 @@
-using Epic.Connectors.Ado.Work;
 using System.Globalization;
 using System.Xml.Linq;
+using Epic.Connectors.Ado.Work;
 
 namespace Epic.Connectors.Ado.TestCases;
 
@@ -16,11 +16,11 @@ public sealed class TestCaseRetriever(IWorkItemRetriever workItems) : ITestCaseR
     /// <inheritdoc />
     public async Task<IReadOnlyList<TestCaseInfo>> RetrieveAsync(IReadOnlyCollection<string> testCaseIds, CancellationToken cancellationToken)
     {
-        var testCases = await RetrieveAsync(testCaseIds, TestCaseType, cancellationToken);
+        IReadOnlyList<WorkItemInfo> testCases = await RetrieveAsync(testCaseIds, TestCaseType, cancellationToken);
         var steps = testCases.ToDictionary(item => item.Id, item => ParseSteps(item.Fields));
         var sharedIds = steps.Values.SelectMany(list => list).Select(step => step.SharedStepsId).OfType<int>().Distinct()
             .Select(id => id.ToString(CultureInfo.InvariantCulture)).ToArray();
-        var shared = sharedIds.Length == 0 ? [] : await RetrieveAsync(sharedIds, SharedStepsType, cancellationToken);
+        IReadOnlyList<WorkItemInfo> shared = sharedIds.Length == 0 ? [] : await RetrieveAsync(sharedIds, SharedStepsType, cancellationToken);
         var sharedSteps = shared.ToDictionary(item => item.Id, item => ParseSteps(item.Fields));
         return testCases.Select(item => new TestCaseInfo(item.Id, item.Title, item.State, item.AssignedTo,
             item.Fields.Where(field => field.Key != StepsField).ToDictionary(), Inline(steps[item.Id], sharedSteps))).ToArray();
@@ -28,10 +28,13 @@ public sealed class TestCaseRetriever(IWorkItemRetriever workItems) : ITestCaseR
 
     private async Task<IReadOnlyList<WorkItemInfo>> RetrieveAsync(IReadOnlyCollection<string> ids, string type, CancellationToken cancellationToken)
     {
-        var items = await workItems.RetrieveAsync(new RetrieveWorkItems(ids), cancellationToken);
-        var other = items.FirstOrDefault(item => item.Type != type);
+        IReadOnlyList<WorkItemInfo> items = await workItems.RetrieveAsync(new RetrieveWorkItems(ids), cancellationToken);
+        WorkItemInfo? other = items.FirstOrDefault(item => item.Type != type);
         if (other is not null)
+        {
             throw new InvalidOperationException($"Work item {other.Id} is a {other.Type}, not a {type}.");
+        }
+
         return items;
     }
 
@@ -43,7 +46,10 @@ public sealed class TestCaseRetriever(IWorkItemRetriever workItems) : ITestCaseR
     private static TestStep ToStep(XElement element)
     {
         if (element.Name == "compref")
+        {
             return new(string.Empty, string.Empty, (int)element.Attribute("ref")!);
+        }
+
         var texts = element.Elements("parameterizedString").Select(text => text.Value).ToArray();
         return new(texts.ElementAtOrDefault(0) ?? string.Empty, texts.ElementAtOrDefault(1) ?? string.Empty, null);
     }

@@ -10,7 +10,7 @@ internal static class WorkspaceAssets
     /// </summary>
     internal static string Read(string name)
     {
-        using var stream = typeof(WorkspaceAssets).Assembly.GetManifestResourceStream(name)
+        using Stream stream = typeof(WorkspaceAssets).Assembly.GetManifestResourceStream(name)
             ?? throw new InvalidOperationException($"Missing Workspace asset: {name}.");
         using var reader = new StreamReader(stream);
         return reader.ReadToEnd();

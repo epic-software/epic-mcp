@@ -14,20 +14,25 @@ public sealed class RelatedWorkItemRetriever(IWorkItemRetriever workItems, ITest
         ArgumentOutOfRangeException.ThrowIfLessThan(workItemId, 1);
         cancellationToken.ThrowIfCancellationRequested();
         // Never raise the report depth above 1. Following more links can retrieve the whole backlog.
-        var items = await workItems.RetrieveAsync(new RetrieveWorkItems([workItemId.ToString(CultureInfo.InvariantCulture)],
+        IReadOnlyList<WorkItemInfo> items = await workItems.RetrieveAsync(new RetrieveWorkItems([workItemId.ToString(CultureInfo.InvariantCulture)],
             FetchRelated: true, FetchChildren: true, FetchAttachments: true, FetchComments: true, Depth: 1), cancellationToken);
-        var root = items.Single();
+        WorkItemInfo root = items.Single();
         var pending = new Stack<WorkItemInfo>([root]);
         var testCaseIds = new List<string>();
-        while (pending.TryPop(out var item))
+        while (pending.TryPop(out WorkItemInfo? item))
         {
             cancellationToken.ThrowIfCancellationRequested();
             if (item.Type == "Test Case")
+            {
                 testCaseIds.Add(item.Id.ToString(CultureInfo.InvariantCulture));
-            foreach (var linked in item.Children.Concat(item.Related))
+            }
+
+            foreach (WorkItemInfo? linked in item.Children.Concat(item.Related))
+            {
                 pending.Push(linked);
+            }
         }
-        var expanded = testCaseIds.Count == 0 ? [] : await testCases.RetrieveAsync(testCaseIds, cancellationToken);
+        IReadOnlyList<TestCaseInfo> expanded = testCaseIds.Count == 0 ? [] : await testCases.RetrieveAsync(testCaseIds, cancellationToken);
         return new(root, expanded);
     }
 }

@@ -1,7 +1,7 @@
-using Epic.Reviews.Contracts.Git;
-using Epic.Reviews.Contracts.PullRequests;
 using System.ComponentModel;
 using System.Diagnostics;
+using Epic.Reviews.Contracts.Git;
+using Epic.Reviews.Contracts.PullRequests;
 
 namespace Epic.Infra.Git;
 
@@ -14,25 +14,27 @@ public sealed class GitOriginQueryService : IGitOriginQueryService
     public async Task<string> GetOriginAsync(string? path, CancellationToken cancellationToken)
     {
         cancellationToken.ThrowIfCancellationRequested();
-        if (string.IsNullOrWhiteSpace(path)) throw new PullRequestAccessException("This repository has no registered checkout.");
+        if (string.IsNullOrWhiteSpace(path))
+        {
+            throw new PullRequestAccessException("This repository has no registered checkout.");
+        }
         // Git otherwise searches parent folders and can resolve another repository's origin.
         var marker = Path.Combine(path, ".git");
         if (!Directory.Exists(marker) && !File.Exists(marker))
+        {
             throw new PullRequestAccessException("This folder is not a Git repository root.");
+        }
+
         using var timeout = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken);
         timeout.CancelAfter(TimeSpan.FromSeconds(10));
-        var start = new ProcessStartInfo("git")
-        {
-            WorkingDirectory = path, RedirectStandardInput = true, RedirectStandardOutput = true, RedirectStandardError = true,
-            UseShellExecute = false, CreateNoWindow = true
-        };
-        foreach (var argument in new[] { "remote", "get-url", "origin" }) start.ArgumentList.Add(argument);
+        // The same hardened start as checkout reads, so an inherited GIT_DIR or injected configuration cannot redirect this query.
+        ProcessStartInfo start = GitDiffCommand.Prepare(path, ["remote", "get-url", "origin"]);
         try
         {
-            using var process = Process.Start(start)!;
+            using Process process = Process.Start(start)!;
             process.StandardInput.Close();
-            var output = process.StandardOutput.ReadToEndAsync(timeout.Token);
-            var error = process.StandardError.ReadToEndAsync(timeout.Token);
+            Task<string> output = process.StandardOutput.ReadToEndAsync(timeout.Token);
+            Task<string> error = process.StandardError.ReadToEndAsync(timeout.Token);
             try
             {
                 await process.WaitForExitAsync(timeout.Token);
@@ -40,14 +42,24 @@ public sealed class GitOriginQueryService : IGitOriginQueryService
             }
             catch (OperationCanceledException)
             {
-                if (!process.HasExited) process.Kill(entireProcessTree: true);
+                if (!process.HasExited)
+                {
+                    process.Kill(entireProcessTree: true);
+                }
+
                 if (!cancellationToken.IsCancellationRequested)
+                {
                     throw new PullRequestAccessException("Reading this checkout's Git origin timed out. Try again after checking Git.");
+                }
+
                 throw;
             }
             var remote = (await output).Trim();
             if (process.ExitCode != 0 || remote.Length == 0)
+            {
                 throw new PullRequestAccessException("This checkout needs a Git origin remote to list pull requests.");
+            }
+
             return remote;
         }
         catch (Exception error) when (error is Win32Exception or DirectoryNotFoundException or InvalidOperationException)

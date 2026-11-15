@@ -18,16 +18,23 @@ public sealed class AdoSettingsPageService(IAdoSettingsService settings, Func<st
     public async ValueTask<JsonElement> SaveValuesAsync(JsonElement values, CancellationToken cancellationToken)
     {
         if (values.ValueKind != JsonValueKind.Object
-            || !values.TryGetProperty("azureDevOpsOrganizationUrl", out var url) || url.ValueKind is not (JsonValueKind.String or JsonValueKind.Null)
-            || !values.TryGetProperty("azureDevOpsCommentWritingStyle", out var style) || style.ValueKind != JsonValueKind.String)
+            || !values.TryGetProperty("azureDevOpsOrganizationUrl", out JsonElement url) || url.ValueKind is not (JsonValueKind.String or JsonValueKind.Null)
+            || !values.TryGetProperty("azureDevOpsCommentWritingStyle", out JsonElement style) || style.ValueKind != JsonValueKind.String)
+        {
             throw new ArgumentException("Provide an organization URL and a comment writing style.");
+        }
+
         Uri? organization = null;
         if (url.ValueKind != JsonValueKind.Null && !string.IsNullOrWhiteSpace(url.GetString()) && !Uri.TryCreate(url.GetString()!.Trim(), UriKind.Absolute, out organization))
+        {
             throw new ArgumentException("Use an absolute HTTPS organization URL.");
-        var value = await settings.SaveSettingsAsync(organization, style.GetString()!, cancellationToken);
+        }
+
+        AdoSettings value = await settings.SaveSettingsAsync(organization, style.GetString()!, cancellationToken);
         return Project(value);
     }
-    private JsonElement Project(AdoSettings value) => JsonSerializer.SerializeToElement(new {
+    private JsonElement Project(AdoSettings value) => JsonSerializer.SerializeToElement(new
+    {
         azureDevOpsOrganizationUrl = value.AzureDevOpsOrganizationUrl?.AbsoluteUri,
         azureDevOpsCommentWritingStyle = value.AzureDevOpsCommentWritingStyle,
         azureDevOpsPatConfigured = !string.IsNullOrWhiteSpace(readToken())

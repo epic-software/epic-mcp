@@ -96,22 +96,4 @@ public sealed class SettingsPersistenceTests
         Assert.Equal(existingOwners.Concat(["module.one", "module.two"]).Order(StringComparer.Ordinal),
             (await db.Database.SqlQueryRaw<string>("SELECT OwnerId AS Value FROM SettingsDocuments").ToArrayAsync()).Order(StringComparer.Ordinal));
     }
-
-    [Fact]
-    public async Task Upgrade_PreservesExistingAdoPreferencesInTheOwnerDocument()
-    {
-        using var directory = new TemporaryDirectory();
-        var path = Path.Combine(directory.Path, "epic.db");
-        await using (EpicDbContext previous = EpicDbContextFactory.Create(path))
-        {
-            var oldMigration = previous.Database.GetMigrations().TakeWhile(id => !id.EndsWith("_AddSettingsDocuments", StringComparison.Ordinal)).Last();
-            await previous.GetService<IMigrator>().MigrateAsync(oldMigration);
-            await previous.Database.ExecuteSqlAsync($"UPDATE Settings SET AzureDevOpsOrganizationUrl = {"https://dev.azure.com/retained"}, AzureDevOpsCommentWritingStyle = {"Keep this wording.\r\nAnd this line."} WHERE Id = 1");
-        }
-        await EpicDatabaseMigrator.ApplyAsync(path);
-        await EpicDatabaseMigrator.ApplyAsync(path);
-        AdoSettings settings = await new AdoSettingsService(new SqliteSettingsStorageService(path)).GetSettingsAsync(CancellationToken.None);
-        Assert.Equal(new Uri("https://dev.azure.com/retained"), settings.AzureDevOpsOrganizationUrl);
-        Assert.Equal("Keep this wording.\r\nAnd this line.", settings.AzureDevOpsCommentWritingStyle);
-    }
 }

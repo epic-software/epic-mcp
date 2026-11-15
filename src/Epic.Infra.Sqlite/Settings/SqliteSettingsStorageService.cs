@@ -1,6 +1,7 @@
 using System.Text.Json;
 using Epic.Configuration;
 using Microsoft.EntityFrameworkCore;
+using Microsoft.EntityFrameworkCore.Storage;
 
 namespace Epic.Infra.Sqlite;
 
@@ -11,8 +12,8 @@ public sealed class SqliteSettingsStorageService(string databasePath) : IConfigu
     public async ValueTask SaveSpecificationsAsync(IReadOnlyCollection<ConfigurationSpec> specifications, CancellationToken cancellationToken)
     {
         await using var db = SettingsDbContext.Create(databasePath);
-        await using var transaction = await db.Database.BeginTransactionAsync(cancellationToken);
-        foreach (var specification in specifications)
+        await using IDbContextTransaction transaction = await db.Database.BeginTransactionAsync(cancellationToken);
+        foreach (ConfigurationSpec specification in specifications)
         {
             var json = JsonSerializer.Serialize(specification, JsonSerializerOptions.Web);
             await db.Database.ExecuteSqlAsync($"INSERT INTO ConfigurationSpecs (OwnerId, Json) VALUES ({specification.Id}, {json}) ON CONFLICT (OwnerId) DO UPDATE SET Json = excluded.Json", cancellationToken);

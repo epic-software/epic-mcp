@@ -1,5 +1,5 @@
-using Epic.DomainDrivenDesign.Domain;
 using Epic.DomainDrivenDesign.Data.Sql;
+using Epic.DomainDrivenDesign.Domain;
 using Epic.Infra.Sqlite;
 using Epic.Mcp;
 using Microsoft.Extensions.DependencyInjection;
@@ -12,7 +12,7 @@ namespace Epic.Modules.DomainDrivenDesign;
 /// </summary>
 public sealed class DomainDrivenDesignModule : IMcpModule, IMcpAppIntegration
 {
-    private string? appResourceUri;
+    private string? _appResourceUri;
     /// <summary>
     /// Keeps selection and runtime identity tied to this module.
     /// </summary>
@@ -23,11 +23,11 @@ public sealed class DomainDrivenDesignModule : IMcpModule, IMcpAppIntegration
     /// <inheritdoc/>
     public string AppHostModuleId => "workspace";
     /// <inheritdoc/>
-    public void AttachToApp(string resourceUri) => appResourceUri = resourceUri;
+    public void AttachToApp(string resourceUri) => _appResourceUri = resourceUri;
     /// <inheritdoc/>
     public IReadOnlyCollection<McpFeature> Features => [.. DomainDrivenDesignTools.Names.Select(name => new McpFeature("tool", name))];
     /// <inheritdoc/>
-    public IReadOnlyCollection<ModuleCapability> Capabilities => [new("domain-driven-design.read", "domain_driven_design_model_get"), new("domain-driven-design.write", "domain_driven_design_context_create")];
+    public IReadOnlyCollection<ModuleCapability> Capabilities => [new(DomainDrivenDesignActions.Read, "domain_driven_design_model_get"), new(DomainDrivenDesignActions.Write, "domain_driven_design_context_create")];
     /// <inheritdoc/>
     public void ConfigureServices(IServiceCollection services)
     {
@@ -36,7 +36,7 @@ public sealed class DomainDrivenDesignModule : IMcpModule, IMcpAppIntegration
     }
     /// <inheritdoc/>
     public void ConfigureMcp(IMcpServerBuilder server) => DomainDrivenDesignTools.Register(server,
-        appResourceUri ?? throw new InvalidOperationException("DomainDrivenDesign requires a Workspace app host."));
+        _appResourceUri ?? throw new InvalidOperationException("DomainDrivenDesign requires a Workspace app host."));
     /// <inheritdoc/>
     public ValueTask InitializeAsync(IServiceProvider services, CancellationToken cancellationToken) =>
         DomainDrivenDesignSqlRegistration.VerifySchemaAsync(EpicDatabase.ResolvePath(), cancellationToken, services.GetService<ILogger<DomainDrivenDesignModule>>());

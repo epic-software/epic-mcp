@@ -1,6 +1,7 @@
 using System.Security.Cryptography;
 using System.Text;
 using System.Text.Json;
+using System.Text.Json.Nodes;
 using Epic.Mcp;
 using Epic.Workspace;
 using ModelContextProtocol.Protocol;
@@ -25,7 +26,7 @@ internal static class WorkspaceRequestContext
         {
             return context;
         }
-        var meta = request.Params?.Meta;
+        JsonObject? meta = request.Params?.Meta;
         if (meta?["epic/context"] is { } value)
         {
             return value.Deserialize<WorkspaceContextInput>(ModuleContract.Json)

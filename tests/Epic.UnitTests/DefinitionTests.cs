@@ -9,8 +9,8 @@ public sealed class DefinitionTests
     [Fact]
     public void CreateMember_RejectedContainmentDoesNotLeaveAnOrphanDefinition()
     {
-        var context = Create();
-        var source = Add(context, "Source", "ValueObject");
+        BoundedContext context = Create();
+        ConceptDefinition source = Add(context, "Source", "ValueObject");
 
         Assert.Throws<DefinitionRuleViolation>(() => context.CreateMember(source.Id, "Member", "Definition", "Entity", "", "Draft", "Members"));
 
@@ -21,8 +21,8 @@ public sealed class DefinitionTests
     [Fact]
     public void CreateMember_AnOccupiedRoleDoesNotAddAnotherDefinition()
     {
-        var context = Create();
-        var source = Add(context, "Source", "AggregateRoot");
+        BoundedContext context = Create();
+        ConceptDefinition source = Add(context, "Source", "AggregateRoot");
         context.CreateMember(source.Id, "First", "Definition", "Entity", "", "Draft", "Members");
 
         Assert.Throws<DefinitionRuleViolation>(() => context.CreateMember(source.Id, "Second", "Definition", "Entity", "", "Draft", "Members"));
@@ -34,10 +34,10 @@ public sealed class DefinitionTests
     [Fact]
     public void Containment_RejectsCyclesAndMultipleOwnersWhileAllowingReferences()
     {
-        var context = Create();
-        var first = Add(context, "First", "Entity");
-        var second = Add(context, "Second", "Entity");
-        var third = Add(context, "Third", "Entity");
+        BoundedContext context = Create();
+        ConceptDefinition first = Add(context, "First", "Entity");
+        ConceptDefinition second = Add(context, "Second", "Entity");
+        ConceptDefinition third = Add(context, "Third", "Entity");
         context.SaveRelationship(first.Id, "Children", second.Id, "Contains");
 
         Assert.Throws<DefinitionRuleViolation>(() => context.SaveRelationship(second.Id, "Children", first.Id, "Contains"));
@@ -50,9 +50,9 @@ public sealed class DefinitionTests
     [Fact]
     public void Reclassification_RejectsChangesThatInvalidateExistingOwnership()
     {
-        var context = Create();
-        var source = Add(context, "Source", "AggregateRoot");
-        var member = context.CreateMember(source.Id, "Member", "Definition", "Entity", "", "Draft", "Members").ConceptDefinition;
+        BoundedContext context = Create();
+        ConceptDefinition source = Add(context, "Source", "AggregateRoot");
+        ConceptDefinition member = context.CreateMember(source.Id, "Member", "Definition", "Entity", "", "Draft", "Members").ConceptDefinition;
 
         Assert.Throws<DefinitionRuleViolation>(() => context.SaveConcept(source.Id, source.Name, source.Definition, "Entity", "", "Draft", source.Version));
         Assert.Throws<DefinitionRuleViolation>(() => context.SaveConcept(member.Id, member.Name, member.Definition, "AggregateRoot", "", "Draft", member.Version));
@@ -64,10 +64,10 @@ public sealed class DefinitionTests
     [Fact]
     public void Fields_EnforceOwnershipAndNameUniquenessWithinEachDefinition()
     {
-        var context = Create();
-        var first = Add(context, "First", null);
-        var second = Add(context, "Second", null);
-        var field = context.SaveField(first.Id, null, "RecordedAt", "text", true, "", null);
+        BoundedContext context = Create();
+        ConceptDefinition first = Add(context, "First", null);
+        ConceptDefinition second = Add(context, "Second", null);
+        FieldDefinition field = context.SaveField(first.Id, null, "RecordedAt", "text", true, "", null);
 
         Assert.Throws<DefinitionRuleViolation>(() => context.SaveField(first.Id, null, " recordedat ", "text", false, "", null));
         Assert.Throws<DefinitionRuleViolation>(() => context.RemoveField(second.Id, field.Id));
@@ -79,12 +79,12 @@ public sealed class DefinitionTests
     [Fact]
     public void StaleEdits_DoNotReplaceTheRetainedDefinitionOrField()
     {
-        var context = Create();
-        var concept = Add(context, "First", null);
-        var saved = context.SaveConcept(concept.Id, "Updated", concept.Definition, null, "", "Draft", 0);
+        BoundedContext context = Create();
+        ConceptDefinition concept = Add(context, "First", null);
+        ConceptDefinition saved = context.SaveConcept(concept.Id, "Updated", concept.Definition, null, "", "Draft", 0);
         Assert.Equal(1, saved.Version);
         Assert.Throws<DefinitionRuleViolation>(() => context.SaveConcept(concept.Id, "Stale", concept.Definition, null, "", "Draft", 0));
-        var field = context.SaveField(concept.Id, null, "Field", "text", true, "", null);
+        FieldDefinition field = context.SaveField(concept.Id, null, "Field", "text", true, "", null);
         context.SaveField(concept.Id, field.Id, "Updated field", "text", true, "", 0);
         Assert.Throws<DefinitionRuleViolation>(() => context.SaveField(concept.Id, field.Id, "Stale field", "text", true, "", 0));
 
@@ -95,9 +95,9 @@ public sealed class DefinitionTests
     [Fact]
     public void Restore_RejectsDefinitionsFromAnotherBoundedContext()
     {
-        var first = Create();
-        var second = Create();
-        var foreign = Add(second, "Foreign", null);
+        BoundedContext first = Create();
+        BoundedContext second = Create();
+        ConceptDefinition foreign = Add(second, "Foreign", null);
 
         Assert.Throws<DefinitionRuleViolation>(() => BoundedContext.Restore(first.Definition, [foreign], [], []));
     }

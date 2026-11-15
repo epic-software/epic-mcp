@@ -1,4 +1,5 @@
 using Epic.Workspace.Contracts;
+using Epic.Workspace.Domain;
 using WorkspaceAggregate = Epic.Workspace.Domain.Workspace;
 
 namespace Epic.Workspace;
@@ -20,9 +21,9 @@ public sealed class WorkspaceRegistration(IWorkspaceRegistrationStorageService s
     /// <returns>A setup entry with a new draft ID, or a resume entry without a draft ID. Reuse the returned ID for launch retries.</returns>
     public WorkspaceEntry Entry(bool create = false)
     {
-        var workspaces = Catalog();
+        RegisteredWorkspace[] workspaces = Catalog();
         var firstWorkspace = workspaces.Length == 0;
-        var workspace = workspaces.Length == 1 ? workspaces[0] : null;
+        RegisteredWorkspace? workspace = workspaces.Length == 1 ? workspaces[0] : null;
         return create || firstWorkspace
             ? new("setup", firstWorkspace, Guid.NewGuid(), workspace, workspaces)
             : new("workspace", false, null, workspace, workspaces);
@@ -57,18 +58,26 @@ public sealed class WorkspaceRegistration(IWorkspaceRegistrationStorageService s
         {
             workspace = new(draftId, LocalOrganizationId, draftId.ToString("N")[..20], name);
             var uniqueFolders = new HashSet<string>(folders.PathComparer);
-            foreach (var input in repositories)
+            foreach (WorkspaceRepositoryInput input in repositories)
             {
                 cancellationToken.ThrowIfCancellationRequested();
                 var path = folders.NormalizeExistingFolder(input.Path);
-                if (!uniqueFolders.Add(path)) throw new WorkspaceSetupException("Each repository folder can only be added once.");
+                if (!uniqueFolders.Add(path))
+                {
+                    throw new WorkspaceSetupException("Each repository folder can only be added once.");
+                }
 
                 if (string.IsNullOrWhiteSpace(input.Name))
+                {
                     throw new WorkspaceSetupException("A repository name is required.");
-                if (string.IsNullOrWhiteSpace(input.ShortKey))
-                    throw new WorkspaceSetupException("A repository short key is required.");
+                }
 
-                var repository = workspace.CreateRepository(input.Name.Trim(), shortName: input.ShortKey.Trim());
+                if (string.IsNullOrWhiteSpace(input.ShortKey))
+                {
+                    throw new WorkspaceSetupException("A repository short key is required.");
+                }
+
+                GitRepository repository = workspace.CreateRepository(input.Name.Trim(), shortName: input.ShortKey.Trim());
                 checkouts.Add(repository.Id, (path, repository.ShortName));
             }
         }
@@ -82,7 +91,9 @@ public sealed class WorkspaceRegistration(IWorkspaceRegistrationStorageService s
         }
 
         if (!store.TryRegister(workspace, checkouts, cancellationToken))
+        {
             throw new WorkspaceSetupException("This setup was already used to launch a workspace. Open a new setup to create another one.");
+        }
         // A successful retry may have built new in-memory IDs. Only the catalog owns the persisted IDs.
         return Catalog().Single(item => item.Id == workspace.Id);
     }

@@ -50,6 +50,6 @@ public static class ReviewsPersistence
         SqliteSchemaValidationService.ReportFailureAsync(async () =>
         {
             await using var db = ReviewsDbContext.Create(databasePath);
-            await SqliteSchemaValidationService.VerifyAsync(db, "IsolateModulePersistence", cancellationToken);
+            await SqliteSchemaValidationService.VerifyAsync(db, "ConsolidatedBaseline", cancellationToken);
         }, logger);
 }

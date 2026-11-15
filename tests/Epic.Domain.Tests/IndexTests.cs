@@ -13,7 +13,7 @@ public sealed class IndexTests
     [Fact]
     public void EditingStatement_PreservesWordingAndEvidencePinnedByMultipleRecordings()
     {
-        var dossier = CreateIndex().CreateDossier("Testing", "Research on test quality", "Use response-code checks.");
+        Dossier dossier = CreateIndex().CreateDossier("Testing", "Research on test quality", "Use response-code checks.");
         const string passage = "  The test checks the response code.\r\n";
         var source = new SourceReference("Example report", "report.md", passage, CapturedAt,
             publication: "Research notes", publishedOn: new DateOnly(2026, 11, 2), passageLocation: "Results");
@@ -27,16 +27,16 @@ public sealed class IndexTests
 
         evidence.Clear();
         embeds.Clear();
-        var revised = first.Revise("The test only checks the status.", [], CapturedAt.AddMinutes(1));
+        Statement revised = first.Revise("The test only checks the status.", [], CapturedAt.AddMinutes(1));
 
         Assert.Equal(first.Id, revised.Id);
         Assert.Equal(CapturedAt, revised.CreatedAt);
         Assert.NotEqual(first.CurrentRevision.RevisionId, revised.CurrentRevision.RevisionId);
         Assert.Equal(markdown, recording.CurrentRevision.Content);
         Assert.Equal(new[] { first.Id, second.Id }, recording.CurrentRevision.StatementEmbeds.Select(embed => embed.StatementId));
-        var pinnedId = recording.CurrentRevision.StatementEmbeds[0].RevisionId;
+        Guid pinnedId = recording.CurrentRevision.StatementEmbeds[0].RevisionId;
         Assert.Equal(pinnedId, Assert.Single(other.CurrentRevision.StatementEmbeds).RevisionId);
-        var pinned = Assert.Single(revised.Revisions, revision => revision.RevisionId == pinnedId);
+        StatementRevision pinned = Assert.Single(revised.Revisions, revision => revision.RevisionId == pinnedId);
         Assert.Equal("The test checks the status.", pinned.Content);
         Assert.Equal(passage, Assert.Single(pinned.SourceReferences).ExactPassage);
     }
@@ -44,10 +44,10 @@ public sealed class IndexTests
     [Fact]
     public void CountingRecords_UsesDistinctRecordingIdentitiesWithinDossier()
     {
-        var dossier = CreateIndex().CreateDossier("Testing", "", "Check response codes.");
-        var otherDossier = CreateIndex().CreateDossier("Billing", "", "Review billing evidence.");
+        Dossier dossier = CreateIndex().CreateDossier("Testing", "", "Check response codes.");
+        Dossier otherDossier = CreateIndex().CreateDossier("Billing", "", "Review billing evidence.");
         var recording = Recording.Create(dossier, "Draft", "", CapturedAt);
-        var revised = recording.Revise("Review", "New prose.", CapturedAt.AddMinutes(1), []);
+        Recording revised = recording.Revise("Review", "New prose.", CapturedAt.AddMinutes(1), []);
         var unrelated = Recording.Create(otherDossier, "Draft", "", CapturedAt);
 
         Assert.Equal(recording.Id, revised.Id);
@@ -63,7 +63,7 @@ public sealed class IndexTests
     [InlineData("\uD83D\uDE00", 1)]
     public void Recording_RejectsOffsetsThatDoNotPreserveMarkdown(string markdown, int offset)
     {
-        var dossier = CreateIndex().CreateDossier("Testing", "", "Check response codes.");
+        Dossier dossier = CreateIndex().CreateDossier("Testing", "", "Check response codes.");
         var statement = Statement.Create(dossier, "Claim", [], CapturedAt);
 
         Assert.Throws<ArgumentException>(() =>
@@ -73,7 +73,7 @@ public sealed class IndexTests
     [Fact]
     public void Recording_RejectsCrossDossierAndOutOfOrderEmbeds()
     {
-        var dossier = CreateIndex().CreateDossier("Testing", "", "Check response codes.");
+        Dossier dossier = CreateIndex().CreateDossier("Testing", "", "Check response codes.");
         var local = Statement.Create(dossier, "Claim", [], CapturedAt);
         var foreign = Statement.Create(CreateIndex().CreateDossier("Billing", "", "Review billing evidence."), "Claim", [], CapturedAt);
 

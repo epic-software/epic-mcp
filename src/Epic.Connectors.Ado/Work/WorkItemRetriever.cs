@@ -24,33 +24,43 @@ public sealed class WorkItemRetriever(WorkItemTrackingHttpClient client) : IWork
         var visited = new HashSet<int>();
         var result = new List<WorkItemInfo>();
         var pending = ids.Where(visited.Add).Select(id => (Id: id, Depth: request.Depth, Target: result)).ToList();
-        var expand = request.FetchChildren || request.FetchRelated || request.FetchAttachments ? WorkItemExpand.Relations : WorkItemExpand.None;
+        WorkItemExpand expand = request.FetchChildren || request.FetchRelated || request.FetchAttachments ? WorkItemExpand.Relations : WorkItemExpand.None;
         while (pending.Count > 0)
         {
             cancellationToken.ThrowIfCancellationRequested();
             var next = new List<(int Id, int Depth, List<WorkItemInfo> Target)>();
-            foreach (var batch in pending.Chunk(BatchSize))
+            foreach ((int Id, int Depth, List<WorkItemInfo> Target)[] batch in pending.Chunk(BatchSize))
             {
                 var items = (await client.GetWorkItemsAsync(batch.Select(entry => entry.Id), expand: expand, cancellationToken: cancellationToken))
                     .ToDictionary(item => item.Id!.Value);
-                foreach (var (id, depth, target) in batch)
+                foreach ((int id, int depth, List<WorkItemInfo>? target) in batch)
                 {
-                    var item = items[id];
+                    WorkItem item = items[id];
                     var children = new List<WorkItemInfo>();
                     var related = new List<WorkItemInfo>();
                     target.Add(await ToInfoAsync(item, request, children, related, cancellationToken));
                     if (depth == 0)
+                    {
                         continue;
-                    var relations = item.Relations ?? [];
+                    }
+
+                    IList<WorkItemRelation> relations = item.Relations ?? [];
                     if (request.FetchChildren)
+                    {
                         Follow(LinkedIds(relations, relation => relation.Rel == ChildLink), children);
+                    }
+
                     if (request.FetchRelated)
+                    {
                         Follow(LinkedIds(relations, relation => relation.Rel != ChildLink), related);
+                    }
 
                     void Follow(IEnumerable<int> linkedIds, List<WorkItemInfo> destination)
                     {
                         foreach (var linkedId in linkedIds.Where(visited.Add))
+                        {
                             next.Add((linkedId, depth - 1, destination));
+                        }
                     }
                 }
             }
@@ -64,11 +74,11 @@ public sealed class WorkItemRetriever(WorkItemTrackingHttpClient client) : IWork
     {
         var id = item.Id!.Value;
         var fields = item.Fields.Where(field => field.Value is not null).ToDictionary(field => field.Key, field => Text(field.Value));
-        var relations = item.Relations ?? [];
-        var attachments = request.FetchAttachments
+        IList<WorkItemRelation> relations = item.Relations ?? [];
+        WorkItemAttachment[] attachments = request.FetchAttachments
             ? relations.Where(relation => relation.Rel == AttachmentLink).Select(ToAttachment).ToArray()
             : [];
-        var comments = request.FetchComments
+        IReadOnlyList<WorkItemComment> comments = request.FetchComments
             ? await CommentsAsync(fields["System.TeamProject"], id, cancellationToken)
             : [];
         return new(id, fields["System.WorkItemType"], fields["System.Title"], fields["System.State"], fields.GetValueOrDefault("System.AssignedTo"),
@@ -81,7 +91,7 @@ public sealed class WorkItemRetriever(WorkItemTrackingHttpClient client) : IWork
         string? continuationToken = null;
         do
         {
-            var page = await client.GetCommentsAsync(project, workItemId, continuationToken: continuationToken,
+            CommentList page = await client.GetCommentsAsync(project, workItemId, continuationToken: continuationToken,
                 order: CommentSortOrder.Asc, cancellationToken: cancellationToken);
             result.AddRange((page.Comments ?? []).Select(comment => new WorkItemComment(comment.Id, comment.CreatedBy.DisplayName, comment.CreatedDate, comment.Text)));
             continuationToken = page.ContinuationToken;

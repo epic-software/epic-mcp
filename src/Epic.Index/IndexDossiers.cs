@@ -24,7 +24,7 @@ public sealed partial class IndexDossiers(IDossierStore store)
     /// <param name="cancellationToken">Cancels before admission and during storage operations.</param>
     /// <returns>The saved revision, or its previous result for the same revision ID and normalized request hash.</returns>
     /// <exception cref="ArgumentException">Required metadata, identities, source membership or embed placements are invalid.</exception>
-    /// <exception cref="InvalidOperationException">Storage rejects a stale expected revision or a conflicting retry.</exception>
+    /// <exception cref="IndexConflictException">Storage rejects a stale expected revision or a conflicting retry.</exception>
     /// <exception cref="OperationCanceledException">Cancellation is requested.</exception>
     /// <remarks>
     /// Null statement and embed arrays mean empty. Every supplied statement revision must be embedded;

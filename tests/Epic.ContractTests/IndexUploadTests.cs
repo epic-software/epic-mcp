@@ -57,7 +57,7 @@ public sealed class IndexUploadTests
         var otherWorkspace = Guid.NewGuid();
         await using EpicDbContext db = EpicDbContextFactory.Create(path);
         db.InsertWorkspace(otherWorkspace.ToString("D"), WorkspaceCatalogScope.OrganizationId.ToString("D"), "other", "Other");
-        InvalidOperationException failure = Assert.Throws<InvalidOperationException>(() =>
+        IndexConflictException failure = Assert.Throws<IndexConflictException>(() =>
             documents.Documents.Upload(new(operation, new(field == "workspace" ? otherWorkspace : workspace, field == "index" ? "other" : "research"), field == "folder" ? Guid.NewGuid() : folder, field == "filename" ? "Other.md" : "Evidence.md", Encode(field == "bytes" ? "Changed" : Markdown), field == "title" ? "Other" : null, field == "description" ? "Other" : null), CancellationToken.None));
         Assert.Contains("different request", failure.Message);
         Assert.Equal(saved.DocumentId, Assert.Single(documents.Catalogs.Catalog().Documents).Id);
@@ -97,7 +97,7 @@ public sealed class IndexUploadTests
         var index = new KnowledgeIndex(workspace, "research", "Research", "");
         Folder candidateFolder = index.CreateFolder("Candidates");
         MarkdownDocument candidate = index.RegisterDocument(candidateFolder.Id, new DocumentId(saved.DocumentId), "Other.md", bytes.Length, null, null);
-        AdmittedUpload admitted = AdmittedUpload.Create(new(operation, new(workspace, "research"), folder,
+        var admitted = AdmittedUpload.Create(new(operation, new(workspace, "research"), folder,
             candidate.OriginalFileName, Convert.ToBase64String(bytes), null, null), candidate.Id);
         Assert.IsType<UploadStoreResult.IdentityCollision>(store.Upload(admitted, CancellationToken.None));
         UploadReceipt retried = documents.Documents.Upload(new(operation, new(workspace, "research"), folder, "Other.md", Encode("Other"), null, null), CancellationToken.None).Receipt;
@@ -113,32 +113,6 @@ public sealed class IndexUploadTests
         Assert.Throws<ArgumentException>(() =>
             documents.Documents.Upload(new(Guid.Empty, new(workspace, "research"), folder, "Evidence.md", Encode(Markdown), null, null), CancellationToken.None));
         Assert.Empty(documents.Catalogs.Catalog().Documents);
-    }
-
-    [Fact]
-    public async Task Migration_AddsReceiptsWithoutChangingExistingDocuments()
-    {
-        using var directory = new TemporaryDirectory();
-        var path = Path.Combine(directory.Path, "epic.db");
-        await using EpicDbContext db = EpicDbContextFactory.Create(path);
-        await db.GetService<IMigrator>().MigrateAsync("20261112170526_IsolateModulePersistence");
-        var workspace = Guid.NewGuid().ToString("D");
-        var folder = Guid.NewGuid().ToString("D");
-        var digest = Convert.ToHexString(System.Security.Cryptography.SHA256.HashData(new byte[] { 97 }));
-        db.InsertWorkspace(workspace, WorkspaceCatalogScope.OrganizationId.ToString("D"), "existing", "Existing");
-        await db.Database.ExecuteSqlAsync($"""
-            INSERT INTO Indexes (WorkspaceId, IndexKey, Title, Description) VALUES ({workspace}, 'research', 'Research', '');
-            INSERT INTO IndexFolders (FolderId, WorkspaceId, IndexKey, Name, NameKey) VALUES ({folder}, {workspace}, 'research', 'Sources', 'SOURCES');
-            INSERT INTO IndexDocuments (WorkspaceId, IndexKey, DocumentId, FolderId, OriginalFileName, FileNameKey, Title, Description, Size, Digest)
-            VALUES ({workspace}, 'research', 'abcdefgh', {folder}, 'Evidence.md', 'EVIDENCE.MD', 'Evidence', '', 1, {digest});
-            INSERT INTO IndexDocumentPayloads (WorkspaceId, IndexKey, DocumentId, MarkdownBytes) VALUES ({workspace}, 'research', 'abcdefgh', X'61');
-            """);
-        await EpicDatabaseMigrator.ApplyAsync(path);
-        var migrated = new IndexDocuments(new IndexTestStore(path, new SqliteWorkspaceCatalogQueryService(path)));
-        Assert.Equal("a", migrated.ReadMarkdown(Guid.Parse(workspace), "research", "abcdefgh"));
-        Assert.Equal("Evidence", await db.Database.SqlQueryRaw<string>("SELECT Title AS Value FROM IndexDocuments").SingleAsync());
-        Assert.Equal(new byte[] { 97 }, await db.Database.SqlQueryRaw<byte[]>("SELECT MarkdownBytes AS Value FROM IndexDocumentPayloads").SingleAsync());
-        Assert.Equal(0, await db.Database.SqlQueryRaw<int>("SELECT count(*) AS Value FROM IndexUploadReceipts").SingleAsync());
     }
 
     private static string Encode(string markdown) => Convert.ToBase64String(Encoding.UTF8.GetBytes(markdown));

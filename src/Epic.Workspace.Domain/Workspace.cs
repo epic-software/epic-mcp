@@ -126,7 +126,7 @@ public sealed class Workspace
     {
         ArgumentNullException.ThrowIfNull(repository);
         if (repository.Assignment is not { } assignment
-            || !_repositories.TryGetValue(repository.Id, out var current)
+            || !_repositories.TryGetValue(repository.Id, out WorkspaceRepository? current)
             || !ReferenceEquals(current, assignment))
         {
             return false;

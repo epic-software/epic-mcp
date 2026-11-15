@@ -1,16 +1,16 @@
+using Epic.Configuration;
+using Epic.Connectors.Ado.Settings;
+using Epic.Connectors.Ado.Work;
+using Epic.Infra.Git;
+using Epic.Infra.Sqlite;
+using Epic.Mcp;
+using Epic.Reviews.Contracts.WorkItems;
 using Epic.Workspace;
 using Epic.Workspace.Contracts;
 using Epic.Workspace.Data.Sql;
-using Epic.Connectors.Ado.Settings;
-using Epic.Connectors.Ado.Work;
-using Epic.Infra.Sqlite;
-using Epic.Reviews.Contracts.WorkItems;
-using Epic.Configuration;
+using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.DependencyInjection.Extensions;
 using Microsoft.Extensions.Logging;
-using Epic.Infra.Git;
-using Epic.Mcp;
-using Microsoft.Extensions.DependencyInjection;
 using ModelContextProtocol.Extensions.Apps;
 using ModelContextProtocol.Server;
 
@@ -51,7 +51,7 @@ public sealed class WorkspaceModule : IMcpModule, IMcpAppHost
         new("resource", "workspace_app"), new("resource", "workspace_diagram_renderer")];
     /// <inheritdoc/>
     public IReadOnlyCollection<ModuleCapability> Capabilities => [
-        new("workspace.read", "workspace_open"), new("workspace.write", "workspace_launch")];
+        new(WorkspaceActions.Read, "workspace_open"), new(WorkspaceActions.Write, "workspace_launch")];
 
     /// <inheritdoc/>
     public void ConfigureServices(IServiceCollection services)

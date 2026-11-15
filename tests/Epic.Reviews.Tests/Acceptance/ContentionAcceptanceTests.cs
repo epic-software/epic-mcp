@@ -28,7 +28,7 @@ public sealed class ContentionAcceptanceTests
     [EpicRequirement("BR-REVIEW-RECOVERY")]
     public async Task DecideAsync_SameVerdictAfterRealContention_ReplaysWinner(FlagVerdict verdict, FlagStatus status, int findingCount)
     {
-        await using var held = await HeldDecision.CreateAsync(verdict);
+        await using HeldDecision held = await HeldDecision.CreateAsync(verdict);
         await held.ObserveBusyAsync(verdict);
         FlagDecisionReceipt winner = await held.CompleteAsync();
         await held.Scenario.RestartAsync();
@@ -63,7 +63,7 @@ public sealed class ContentionAcceptanceTests
     [EpicRequirement("BR-REVIEW-RECOVERY")]
     public async Task DecideAsync_OppositeVerdictAfterRealContention_PreservesWinner(FlagVerdict winnerVerdict, FlagVerdict contenderVerdict, FlagStatus status, int findingCount)
     {
-        await using var held = await HeldDecision.CreateAsync(winnerVerdict);
+        await using HeldDecision held = await HeldDecision.CreateAsync(winnerVerdict);
         await held.ObserveBusyAsync(contenderVerdict);
         FlagDecisionReceipt winner = await held.CompleteAsync();
         await held.Scenario.RestartAsync();

@@ -121,7 +121,7 @@ public sealed record ExecutionPayload(string Outcome, string? SuppliedBy = null,
     /// </summary>
     /// <exception cref="ArgumentException">The outcome is numeric, undefined or not spelled exactly as a declared enum name.</exception>
     internal ExecutionOutcome ToOutcome() =>
-        Enum.TryParse<ExecutionOutcome>(Outcome, out var outcome) && outcome.ToString() == Outcome && Enum.IsDefined(outcome)
+        Enum.TryParse<ExecutionOutcome>(Outcome, out ExecutionOutcome outcome) && outcome.ToString() == Outcome && Enum.IsDefined(outcome)
             ? outcome
             : throw new ArgumentException("Invalid execution outcome.", nameof(Outcome));
 }

@@ -40,7 +40,7 @@ internal sealed partial class SqliteIndexStorageService
         {
             if (replay.RequestHash != requestHash)
             {
-                throw new InvalidOperationException("This dossier revision ID was already used for a different draft.");
+                throw new IndexConflictException("This dossier revision ID was already used for a different draft.");
             }
 
             return replay.Entry;
@@ -48,13 +48,13 @@ internal sealed partial class SqliteIndexStorageService
         if (Read(db, "SELECT 1 FROM IndexDossierRevisions WHERE RevisionId = $revision", row => row.GetInt32(0), transaction,
                 ("$revision", revision)).Count != 0)
         {
-            throw new InvalidOperationException("This dossier revision ID was already used for a different draft.");
+            throw new IndexConflictException("This dossier revision ID was already used for a different draft.");
         }
 
         SavedDossier? head = FindDossier(db, transaction, workspace, shortKey, composition.Dossier.Id, null);
         if (head?.Entry.RevisionId != composition.ExpectedRevisionId)
         {
-            throw new InvalidOperationException("The dossier changed. Reload its current revision before saving.");
+            throw new IndexConflictException("The dossier changed. Reload its current revision before saving.");
         }
 
         if (head is null && Write(db, transaction, """
@@ -181,9 +181,9 @@ internal sealed partial class SqliteIndexStorageService
         using var context = IndexDbContext.Borrow(db, transaction);
         var dossier = dossierId.ToString("D");
         IQueryable<DossierRevisionRow> query = from item in context.Set<DossierRow>().AsNoTracking()
-                    join revision in context.Set<DossierRevisionRow>().AsNoTracking() on item.DossierId equals revision.DossierId
-                    where item.WorkspaceId == workspace && item.IndexKey == shortKey && item.DossierId == dossier
-                    select revision;
+                                               join revision in context.Set<DossierRevisionRow>().AsNoTracking() on item.DossierId equals revision.DossierId
+                                               where item.WorkspaceId == workspace && item.IndexKey == shortKey && item.DossierId == dossier
+                                               select revision;
         if (revisionId is { } selected) { var id = selected.ToString("D"); query = query.Where(revision => revision.RevisionId == id); }
         DossierRevisionRow? saved = query.OrderByDescending(revision => revision.Sequence).FirstOrDefault();
         return saved is null ? null : new(new(dossierId, Guid.Parse(saved.RevisionId), saved.Title, saved.Description),
@@ -195,11 +195,11 @@ internal sealed partial class SqliteIndexStorageService
         using var context = IndexDbContext.Borrow(db, transaction);
         var revision = saved.Entry.RevisionId.ToString("D");
         DossierRecordingRevisionRow[] pages = (from link in context.Set<DossierPageLinkRow>().AsNoTracking()
-                     join page in context.Set<DossierRecordingRevisionRow>().AsNoTracking()
-                         on new { link.DossierId, link.RecordingRevisionId } equals new { page.DossierId, page.RecordingRevisionId }
-                     where link.RevisionId == revision
-                     orderby link.Position
-                     select page).ToArray();
+                                               join page in context.Set<DossierRecordingRevisionRow>().AsNoTracking()
+                                                   on new { link.DossierId, link.RecordingRevisionId } equals new { page.DossierId, page.RecordingRevisionId }
+                                               where link.RevisionId == revision
+                                               orderby link.Position
+                                               select page).ToArray();
         return pages.Select(PageSnapshot).ToArray();
     }
 
@@ -298,7 +298,7 @@ internal sealed partial class SqliteIndexStorageService
             ("$revision", revision)).Single();
         if (original != (identity, statement.Content, sources))
         {
-            throw new InvalidOperationException("A pinned statement revision cannot be changed. Supply a new revision ID.");
+            throw new IndexConflictException("A pinned statement revision cannot be changed. Supply a new revision ID.");
         }
     }
 

@@ -26,15 +26,24 @@ public sealed class RepositoryChanges(IWorkspaceRegistrationStorageService regis
         string? headCommit, string? baseCommit, string comparison, string? commit, CancellationToken cancellationToken)
     {
         if (layer is not ("committed" or "staged" or "unstaged" or "conflict"))
+        {
             throw new RepositoryChangesException("Choose a valid change layer.");
+        }
+
         ValidateComparison(comparison, commit);
         if ((layer == "committed") == (comparison == "workingTree"))
+        {
             throw new RepositoryChangesException("The file layer does not belong to this comparison.");
+        }
+
         var checkout = Checkout(workspaceId, repositoryId, cancellationToken);
-        var changes = await reader.ListAsync(checkout, comparison, commit, cancellationToken);
-        var file = changes.Files.FirstOrDefault(file => file.Layer == layer && file.Path == path);
+        RepositoryChangeList changes = await reader.ListAsync(checkout, comparison, commit, cancellationToken);
+        RepositoryChangedFile? file = changes.Files.FirstOrDefault(file => file.Layer == layer && file.Path == path);
         if (file is null || changes.HeadCommit != headCommit || changes.BaseCommit != baseCommit)
+        {
             throw new RepositoryChangesException("This change is no longer in the comparison. Refresh the file list.");
+        }
+
         return await reader.PatchAsync(checkout, changes, file, cancellationToken);
     }
 
@@ -45,16 +54,24 @@ public sealed class RepositoryChanges(IWorkspaceRegistrationStorageService regis
     public Task<RepositoryCommit[]> CommitsAsync(Guid workspaceId, Guid repositoryId, string? query, CancellationToken cancellationToken)
     {
         if (query?.Length > 200 || query?.Any(char.IsControl) == true)
+        {
             throw new RepositoryChangesException("Use a commit SHA or message of at most 200 characters.");
+        }
+
         return reader.CommitsAsync(Checkout(workspaceId, repositoryId, cancellationToken), query?.Trim(), cancellationToken);
     }
 
     private static void ValidateComparison(string comparison, string? commit)
     {
         if (comparison is not ("workingTree" or "againstMain" or "previousCommit" or "againstCommit"))
+        {
             throw new RepositoryChangesException("Choose Working tree, Main or master, Previous commit, or Select commit.");
+        }
+
         if (comparison == "againstCommit" && (string.IsNullOrWhiteSpace(commit) || commit.Length > 256 || commit.Any(char.IsControl)))
+        {
             throw new RepositoryChangesException("Choose a commit or enter its SHA.");
+        }
     }
 
     private string Checkout(Guid workspaceId, Guid repositoryId, CancellationToken cancellationToken)

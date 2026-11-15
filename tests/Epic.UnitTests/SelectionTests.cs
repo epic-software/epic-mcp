@@ -10,10 +10,12 @@ public sealed class SelectionTests
     /// Keeps workspace setup available before any optional feature is selected.
     /// </summary>
     [Theory, Trait("Requirement", "selection")]
-    [InlineData(null)] [InlineData("")] [InlineData(" \t ")]
+    [InlineData(null)]
+    [InlineData("")]
+    [InlineData(" \t ")]
     public void Parse_BlankValue_ReturnsWorkspace(string? value)
     {
-        var result = ModuleSelection.Parse(value);
+        IReadOnlyList<string> result = ModuleSelection.Parse(value);
 
         Assert.Equal(new[] { "workspace" }, result);
     }
@@ -27,7 +29,7 @@ public sealed class SelectionTests
     [InlineData("workspace,reviews", new[] { "reviews", "workspace" })]
     public void Parse_ValidIdentifiers_ReturnsTrimmedOrdinalOrder(string value, string[] expected)
     {
-        var result = ModuleSelection.Parse(value);
+        IReadOnlyList<string> result = ModuleSelection.Parse(value);
 
         Assert.Equal(expected, result);
     }
@@ -41,7 +43,7 @@ public sealed class SelectionTests
     [InlineData("../reviews", "MOD003", "Malformed")]
     public void Parse_InvalidValue_ThrowsClassifiedError(string value, string code, string context)
     {
-        var error = Assert.Throws<ModuleException>(() => ModuleSelection.Parse(value));
+        ModuleException error = Assert.Throws<ModuleException>(() => ModuleSelection.Parse(value));
 
         Assert.Equal(code, error.Code);
         Assert.Contains(context, error.Message, StringComparison.Ordinal);

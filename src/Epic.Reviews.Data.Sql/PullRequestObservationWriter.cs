@@ -1,6 +1,7 @@
 using Epic.Reviews;
 using Epic.Reviews.Domain.PullRequests;
 using Microsoft.EntityFrameworkCore;
+using Microsoft.EntityFrameworkCore.ChangeTracking;
 
 namespace Epic.Reviews.Data.Sql;
 
@@ -15,7 +16,7 @@ internal static class PullRequestObservationWriter
     internal static async Task<PullRequest> StageAsync(DbContext db, string repositoryId,
         PullRequest value, CancellationToken token)
     {
-        var retained = await db.Set<PullRequest>().SingleOrDefaultAsync(row =>
+        PullRequest? retained = await db.Set<PullRequest>().SingleOrDefaultAsync(row =>
             EF.Property<string>(row, PullRequestConfiguration.RepositoryId) == repositoryId &&
             EF.Property<string>(row, PullRequestConfiguration.ProviderPrKey) == value.Reference &&
             row.TargetRepository.Provider == value.TargetRepository.Provider &&
@@ -27,7 +28,7 @@ internal static class PullRequestObservationWriter
             return retained;
         }
 
-        var entry = db.Entry(value);
+        EntityEntry<PullRequest> entry = db.Entry(value);
         entry.Property(PullRequestConfiguration.RepositoryId).CurrentValue = repositoryId;
         entry.Property(PullRequestConfiguration.ProviderPrKey).CurrentValue = value.Reference;
         entry.Property(PullRequestConfiguration.PullRequestId).CurrentValue = Guid.NewGuid().ToString("D");

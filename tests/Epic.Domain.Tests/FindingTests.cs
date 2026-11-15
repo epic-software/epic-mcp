@@ -1,4 +1,5 @@
 using Epic.Reviews.Domain;
+using Epic.Reviews.Domain.Base;
 using Xunit;
 
 namespace Epic.Domain.Tests;
@@ -9,7 +10,7 @@ public sealed class FindingTests
     [Fact]
     public void CreateDirect_PreservesOwnerAndTimeWithoutInventingFlagProvenance()
     {
-        var revision = Samples.Revision();
+        ConcernContentRevision revision = Samples.Revision();
         var finding = Finding.CreateDirect(new("finding-a"), new("owner-a"), revision, Samples.At);
 
         Assert.Equal("finding-a", finding.Id.Value);
@@ -27,7 +28,9 @@ public sealed class FindingTests
     }
 
     [Theory]
-    [InlineData("id")] [InlineData("owner")] [InlineData("content")]
+    [InlineData("id")]
+    [InlineData("owner")]
+    [InlineData("content")]
     public void CreateDirect_RequiredReferenceIsNull_RejectsIncompleteConcern(string parameter)
     {
         Assert.Throws<ArgumentNullException>(() => Finding.CreateDirect(
@@ -39,11 +42,11 @@ public sealed class FindingTests
     [Fact]
     public void Revise_AdvancesCurrentEvidenceAndPreservesTheInitialBasis()
     {
-        var original = Samples.Finding();
-        var next = Samples.Revision("revision-b", content: Samples.Content("Updated"));
-        var at = Samples.At.AddHours(1);
+        Finding original = Samples.Finding();
+        ConcernContentRevision next = Samples.Revision("revision-b", content: Samples.Content("Updated"));
+        DateTimeOffset at = Samples.At.AddHours(1);
 
-        var updated = original.Revise(next, at);
+        Finding updated = original.Revise(next, at);
 
         Assert.Equal(original.Id, updated.Id);
         Assert.Equal(original.Owner, updated.Owner);
@@ -60,7 +63,7 @@ public sealed class FindingTests
     [InlineData("repository-a", "revision-a", "Changed under an old identity")]
     public void Revise_CrossScopeOrRewrittenIdentity_RejectsTheTransition(string repository, string revision, string title)
     {
-        var finding = Samples.Finding();
+        Finding finding = Samples.Finding();
 
         Assert.Throws<ArgumentException>(() => finding.Revise(Samples.Revision(revision, repository, Samples.Content(title)), Samples.At));
         Assert.Equal("revision-a", finding.CurrentContentRevisionId.RevisionId.Value);
@@ -69,7 +72,7 @@ public sealed class FindingTests
     [Fact]
     public void Revise_IdenticalCurrentRevision_IsANoOp()
     {
-        var finding = Samples.Finding();
+        Finding finding = Samples.Finding();
 
         Assert.Same(finding, finding.Revise(Samples.Revision(), Samples.At.AddMinutes(1)));
     }
@@ -77,8 +80,8 @@ public sealed class FindingTests
     [Fact]
     public void Revise_ReturnToInitialIdentity_RequiresANewRevision()
     {
-        var original = Samples.Finding();
-        var updated = original.Revise(Samples.Revision("revision-b"), Samples.At);
+        Finding original = Samples.Finding();
+        Finding updated = original.Revise(Samples.Revision("revision-b"), Samples.At);
 
         Assert.Throws<ArgumentException>(() => updated.Revise(original.InitialContentRevision, Samples.At));
     }
@@ -86,7 +89,7 @@ public sealed class FindingTests
     [Fact]
     public void Revise_TimeBeforeLastChange_RejectsBackdatedTransition()
     {
-        var finding = Samples.Finding().Revise(Samples.Revision("revision-b"), Samples.At.AddHours(1));
+        Finding finding = Samples.Finding().Revise(Samples.Revision("revision-b"), Samples.At.AddHours(1));
 
         Assert.Throws<ArgumentOutOfRangeException>(() => finding.Revise(Samples.Revision("revision-c"), Samples.At));
     }
@@ -95,17 +98,17 @@ public sealed class FindingTests
     [Trait("Requirement", "finding-note-ownership")]
     public void Notes_ChangeThroughFindingWithoutChangingEvidence()
     {
-        var finding = Samples.Finding();
+        Finding finding = Samples.Finding();
         var id = new NoteId("note-a");
         var placement = new Epic.Reviews.Domain.Code.CodeReference(new("repository-a"), "commit", "file.cs");
-        var added = finding.AddNote(id, "Original", Samples.At, placement);
-        var edited = added.EditNote(id, "Edited", Samples.At.AddMinutes(1));
-        var cleared = edited.EditNote(id, "Edited", Samples.At.AddMinutes(2), null);
-        var removed = cleared.RemoveNote(id, Samples.At.AddMinutes(3));
+        Finding added = finding.AddNote(id, "Original", Samples.At, placement);
+        Finding edited = added.EditNote(id, "Edited", Samples.At.AddMinutes(1));
+        Finding cleared = edited.EditNote(id, "Edited", Samples.At.AddMinutes(2), null);
+        Finding removed = cleared.RemoveNote(id, Samples.At.AddMinutes(3));
 
         Assert.Empty(finding.Notes);
         Assert.Equal("Original", Assert.Single(added.Notes).Body);
-        var note = Assert.Single(edited.Notes);
+        Note note = Assert.Single(edited.Notes);
         Assert.Equal(finding.Id, note.FindingId);
         Assert.Equal(id, note.Id);
         Assert.Equal("Edited", note.Body);
@@ -126,10 +129,10 @@ public sealed class FindingTests
     [Trait("Requirement", "finding-note-ownership")]
     public void Rehydrate_RejectsForeignDuplicateOrOutOfLifetimeNotes()
     {
-        var finding = Samples.Finding();
-        var note = Assert.Single(finding.AddNote(new("note-a"), "Body", Samples.At).Notes);
-        var foreign = Finding.RestoreNote(new("other"), note.Id, "Body", Samples.At, Samples.At, null);
-        var late = Finding.RestoreNote(finding.Id, note.Id, "Body", Samples.At, Samples.At.AddMinutes(1), null);
+        Finding finding = Samples.Finding();
+        Note note = Assert.Single(finding.AddNote(new("note-a"), "Body", Samples.At).Notes);
+        Note foreign = Finding.RestoreNote(new("other"), note.Id, "Body", Samples.At, Samples.At, null);
+        Note late = Finding.RestoreNote(finding.Id, note.Id, "Body", Samples.At, Samples.At.AddMinutes(1), null);
 
         Finding Restore(params Note[] notes) => Finding.Rehydrate(finding.Id, finding.Owner, null,
             finding.InitialContentRevision, finding.CurrentContentRevision, finding.CreatedAt, finding.UpdatedAt, notes);

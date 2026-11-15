@@ -67,10 +67,14 @@ public sealed class GitRepository
         Id = WorkspaceGuard.Identity(id, nameof(id));
         OrganizationId = WorkspaceGuard.Identity(organizationId, nameof(organizationId));
         if (!Enum.IsDefined(origin))
+        {
             throw new ArgumentOutOfRangeException(nameof(origin));
+        }
 
         if (shortName is not null)
+        {
             ArgumentException.ThrowIfNullOrWhiteSpace(shortName);
+        }
 
         ShortName = shortName?.Trim();
         Origin = origin;
@@ -100,7 +104,9 @@ public sealed class GitRepository
     {
         var branch = new GitBranch(Id, name, tipSha, tipDate);
         if (!_branches.TryAdd(branch.Name, branch))
+        {
             throw new InvalidOperationException("This branch is already registered.");
+        }
 
         return branch;
     }

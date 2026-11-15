@@ -1,5 +1,6 @@
 using System.Text.Json.Nodes;
 using Epic.Mcp;
+using ModelContextProtocol.Client;
 using ModelContextProtocol.Protocol;
 using Xunit;
 
@@ -13,10 +14,10 @@ public sealed class CancellationTests
     public async Task SendCancellation_ActiveRequest_CancelsWorkAndLeavesHostReady()
     {
         var path = Path.Combine(ServerProcess.Repository, "artifacts", "tests", Guid.NewGuid() + ".txt");
-        await using var server = await ServerProcess.StartAsync("reviews,workspace-catalog", ServerProcess.FixtureRoot,
+        await using ServerProcess server = await ServerProcess.StartAsync("reviews,workspace-catalog", ServerProcess.FixtureRoot,
             new() { ["EPIC_FIXTURE_CANCELLATION_FILE"] = path });
-        var request = WaitingRequest();
-        var pending = server.Client.SendRequestAsync(request);
+        JsonRpcRequest request = WaitingRequest();
+        Task<JsonRpcResponse> pending = server.Client.SendRequestAsync(request);
         Assert.Equal(new[] { "started" }, await FileEvidence.WaitForLinesAsync(path, 1));
 
         await server.Client.SendNotificationAsync(NotificationMethods.CancelledNotification,
@@ -31,14 +32,14 @@ public sealed class CancellationTests
     public async Task StopAsync_ActiveRequest_CancelsWorkBeforeExit()
     {
         var path = Path.Combine(ServerProcess.Repository, "artifacts", "tests", Guid.NewGuid() + ".txt");
-        await using var server = await ServerProcess.StartAsync("reviews,workspace-catalog", ServerProcess.FixtureRoot,
+        await using ServerProcess server = await ServerProcess.StartAsync("reviews,workspace-catalog", ServerProcess.FixtureRoot,
             new() { ["EPIC_FIXTURE_CANCELLATION_FILE"] = path });
-        var pending = server.Client.SendRequestAsync(WaitingRequest());
+        Task<JsonRpcResponse> pending = server.Client.SendRequestAsync(WaitingRequest());
         Assert.Equal(new[] { "started" }, await FileEvidence.WaitForLinesAsync(path, 1));
 
         await server.StopAsync();
 
-        var error = await Record.ExceptionAsync(() => pending.WaitAsync(TimeSpan.FromSeconds(10)));
+        Exception? error = await Record.ExceptionAsync(() => pending.WaitAsync(TimeSpan.FromSeconds(10)));
         Assert.NotNull(error);
         Assert.Equal(new[] { "started", "cancelled" }, await FileEvidence.WaitForLinesAsync(path, 2));
         Assert.Equal(0, server.ExitCode);
@@ -48,7 +49,7 @@ public sealed class CancellationTests
     public async Task StopAsync_SelectedServices_DisposesEachServiceOnce()
     {
         var path = Path.Combine(ServerProcess.Repository, "artifacts", "tests", Guid.NewGuid() + ".txt");
-        await using var server = await ServerProcess.StartAsync("index,reviews,workspace-catalog", ServerProcess.FixtureRoot,
+        await using ServerProcess server = await ServerProcess.StartAsync("index,reviews,workspace-catalog", ServerProcess.FixtureRoot,
             new() { ["EPIC_FIXTURE_DISPOSAL_FILE"] = path });
 
         await server.StopAsync();
@@ -60,11 +61,11 @@ public sealed class CancellationTests
     [Fact, Trait("Requirement", "shutdown")]
     public async Task StopAsync_IdleHost_PreservesProcessCompletionDetails()
     {
-        await using var server = await ServerProcess.StartAsync("");
+        await using ServerProcess server = await ServerProcess.StartAsync("");
 
         await server.StopAsync();
 
-        var completion = Assert.IsType<ModelContextProtocol.Client.StdioClientCompletionDetails>(await server.Client.Completion);
+        StdioClientCompletionDetails completion = Assert.IsType<ModelContextProtocol.Client.StdioClientCompletionDetails>(await server.Client.Completion);
         Assert.Equal(0, completion.ExitCode);
         Assert.Equal(0, server.ExitCode);
     }

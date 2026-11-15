@@ -298,7 +298,7 @@ public sealed class AdoPullRequestTests
     [Fact]
     public async Task Policies_UsesTheStrictestBlockingMinimumAndPreservesOtherPolicyEvidence()
     {
-        Guid minimum = Guid.Parse("fa4e907d-c16b-4a4c-9dfa-4906e5d171dd");
+        var minimum = Guid.Parse("fa4e907d-c16b-4a4c-9dfa-4906e5d171dd");
         PolicyEvaluationRecord Evaluation(Guid type, bool blocking, int count) => new()
         {
             Configuration = new()

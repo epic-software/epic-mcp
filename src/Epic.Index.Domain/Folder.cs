@@ -47,7 +47,7 @@ public sealed class Folder
     /// </summary>
     /// <exception cref="ArgumentNullException">The name, document sequence or a document entry is null.</exception>
     /// <exception cref="ArgumentException">The identity or name is invalid.</exception>
-    /// <exception cref="InvalidOperationException">A filename occurs more than once.</exception>
+    /// <exception cref="IndexConflictException">A filename occurs more than once.</exception>
     public static Folder Restore(Guid id, string name, IEnumerable<MarkdownDocument> documents)
     {
         ArgumentNullException.ThrowIfNull(documents);
@@ -68,7 +68,7 @@ public sealed class Folder
     {
         if (!_documents.TryAdd(document.OriginalFileName, document))
         {
-            throw new InvalidOperationException("A document with that filename already exists in this folder.");
+            throw new IndexConflictException("A document with that filename already exists in this folder.");
         }
     }
 }

@@ -131,11 +131,20 @@ public sealed class PullRequest
         string? createdBy, DateTimeOffset? createdAtUtc, DateTimeOffset? closedAtUtc, Uri? webUrl, DateTimeOffset observedAtUtc)
     {
         if (number is <= 0 || number is null && string.IsNullOrWhiteSpace(externalReference))
+        {
             throw new ArgumentException("A pull request needs a positive number or an external reference.", nameof(number));
+        }
+
         if (webUrl is not null && (!webUrl.IsAbsoluteUri || webUrl.Scheme is not ("http" or "https")))
+        {
             throw new ArgumentException("The pull request URL must use HTTP or HTTPS.", nameof(webUrl));
+        }
+
         if (closedAtUtc < createdAtUtc)
+        {
             throw new ArgumentException("Closure cannot precede creation.", nameof(closedAtUtc));
+        }
+
         Number = number;
         ExternalReference = externalReference is null ? null : DomainGuard.Text(externalReference, nameof(externalReference));
         SourceRepository = sourceRepository;
@@ -166,7 +175,9 @@ public sealed class PullRequest
     {
         ArgumentNullException.ThrowIfNull(observation);
         if (Identity != observation.Identity)
+        {
             throw new ArgumentException("The pull request does not match the retained repository identity.", nameof(observation));
+        }
 
         if (observation.ObservedAtUtc > ObservedAtUtc)
         {

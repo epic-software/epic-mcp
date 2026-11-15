@@ -1,6 +1,6 @@
-using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Data.Sqlite;
 using Microsoft.EntityFrameworkCore;
+using Microsoft.Extensions.DependencyInjection;
 
 namespace Epic.Infra.Sqlite;
 
@@ -16,10 +16,14 @@ public static class EpicDatabase
     {
         configured ??= Environment.GetEnvironmentVariable("EPIC_DATABASE");
         if (string.IsNullOrWhiteSpace(configured))
+        {
             return Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "Epic", "epic.db");
+        }
 
         if (!Path.IsPathFullyQualified(configured))
+        {
             throw new ArgumentException("Use an absolute Epic database path.", nameof(configured));
+        }
 
         return Path.GetFullPath(configured);
     }

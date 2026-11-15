@@ -1,10 +1,8 @@
-using Epic.Workspace.Contracts;
-
-using Epic.Workspace;
 using Epic.Infra.Sqlite;
+using Epic.Workspace;
+using Epic.Workspace.Contracts;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.DependencyInjection;
-
 using Microsoft.Extensions.Logging;
 
 namespace Epic.Workspace.Data.Sql;
@@ -46,7 +44,7 @@ public static class WorkspacePersistence
         SqliteSchemaValidationService.ReportFailureAsync(async () =>
         {
             await using var db = WorkspaceDbContext.Create(databasePath);
-            await SqliteSchemaValidationService.VerifyAsync(db, "AddWorkspaceContextBindings", cancellationToken);
+            await SqliteSchemaValidationService.VerifyAsync(db, "ConsolidatedBaseline", cancellationToken);
             await SqliteWorkspaceCatalogSchemaService.VerifyReadyAsync(databasePath, cancellationToken);
         }, logger);
 }

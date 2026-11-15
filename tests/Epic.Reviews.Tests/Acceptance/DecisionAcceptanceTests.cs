@@ -22,7 +22,7 @@ public sealed class DecisionAcceptanceTests
     [EpicRequirement("BR-REVIEW-PROVENANCE")]
     public async Task DecideAsync_RaisedFlag_CommitsOneFinding()
     {
-        await using var scenario = await ReviewsScenario.CreateAsync();
+        await using ReviewsScenario scenario = await ReviewsScenario.CreateAsync();
         await scenario.RaiseAsync("accepted");
         scenario.Catalog.MembershipReads.Clear();
 
@@ -74,7 +74,7 @@ public sealed class DecisionAcceptanceTests
     [EpicRequirement("BR-REVIEW-REPLAY")]
     public async Task DecideAsync_IdenticalVerdictAfterRestart_ReturnsOriginalReceipt(FlagVerdict verdict, FlagStatus status, int findingCount)
     {
-        await using var scenario = await ReviewsScenario.CreateAsync();
+        await using ReviewsScenario scenario = await ReviewsScenario.CreateAsync();
         await scenario.RaiseAsync("replayed");
         FlagDecisionReceipt original = await scenario.DecideAsync("replayed", verdict);
         scenario.Clock.Now = ReviewsScenario.DecidedAt.AddDays(2);
@@ -106,7 +106,7 @@ public sealed class DecisionAcceptanceTests
     [EpicRequirement("BR-REVIEW-TERMINAL")]
     public async Task DecideAsync_OppositeTerminalVerdict_PreservesCommittedDecision(FlagVerdict original, FlagVerdict opposite, FlagStatus status, int findingCount)
     {
-        await using var scenario = await ReviewsScenario.CreateAsync();
+        await using ReviewsScenario scenario = await ReviewsScenario.CreateAsync();
         await scenario.RaiseAsync("terminal");
         FlagDecisionReceipt retained = await scenario.DecideAsync("terminal", original);
 
@@ -144,7 +144,7 @@ public sealed class DecisionAcceptanceTests
     [EpicRequirement("BR-REVIEW-SCOPE")]
     public async Task DecideAsync_UnavailableFlag_RejectsWithoutWrites(Guid workspace, string id)
     {
-        await using var scenario = await ReviewsScenario.CreateAsync();
+        await using ReviewsScenario scenario = await ReviewsScenario.CreateAsync();
         await scenario.RaiseAsync("scoped");
 
         FlagNotFoundException error = await Assert.ThrowsAsync<FlagNotFoundException>(() =>
@@ -171,7 +171,7 @@ public sealed class DecisionAcceptanceTests
     [EpicRequirement("BR-REVIEW-SCOPE")]
     public async Task FindFlagAsync_UnavailableFlag_ReturnsNull(Guid workspace, string id)
     {
-        await using var scenario = await ReviewsScenario.CreateAsync();
+        await using ReviewsScenario scenario = await ReviewsScenario.CreateAsync();
         await scenario.RaiseAsync("scoped");
 
         FlagDetail? result = await scenario.FlagAsync(id, workspace);
@@ -192,7 +192,7 @@ public sealed class DecisionAcceptanceTests
     [EpicRequirement("BR-REVIEW-SCOPE")]
     public async Task FindFindingAsync_ForeignWorkspace_ReturnsNull()
     {
-        await using var scenario = await ReviewsScenario.CreateAsync();
+        await using ReviewsScenario scenario = await ReviewsScenario.CreateAsync();
         await scenario.RaiseAsync("scoped");
         FlagDecisionReceipt retained = await scenario.DecideAsync("scoped", FlagVerdict.Accepted);
 

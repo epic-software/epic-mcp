@@ -290,7 +290,7 @@ public sealed class WorkItemIndexTests
         {
             if (!Allows(action))
             {
-                throw new UnauthorizedAccessException();
+                throw new CapabilityDeniedException(action);
             }
         }
     }

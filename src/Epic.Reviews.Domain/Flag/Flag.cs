@@ -88,12 +88,20 @@ public sealed class Flag
     /// <exception cref="ArgumentException">Content is null, crosses repository scope, or rewrites a revision identity.</exception>
     public Flag Revise(ConcernContentRevision content)
     {
-        if (State != FlagState.Raised) throw new InvalidOperationException("Terminal Flag content cannot change.");
+        if (State != FlagState.Raised)
+        {
+            throw new InvalidOperationException("Terminal Flag content cannot change.");
+        }
+
         ArgumentNullException.ThrowIfNull(content);
         DomainGuard.SameRepository(DraftContentRevision.Reference.Scope, content.Reference.Scope);
         if (content.Reference == DraftContentRevision.Reference)
         {
-            if (!content.HasSameContent(DraftContentRevision)) throw new ArgumentException("A revision identity cannot be rewritten.", nameof(content));
+            if (!content.HasSameContent(DraftContentRevision))
+            {
+                throw new ArgumentException("A revision identity cannot be rewritten.", nameof(content));
+            }
+
             return this;
         }
         return new(Id, Owner, content, RaisedAt, RaisedBy, State, null);
@@ -119,8 +127,11 @@ public sealed class Flag
         DomainGuard.Chronology(decidedAt, RaisedAt, nameof(decidedAt));
         var decision = new FlagDecision(operationKey, decidedBy, decidedAt, findingId, DraftContentRevisionId, null);
         if (State != FlagState.Raised && (State != FlagState.Accepted || Decision != decision))
+        {
             throw new InvalidOperationException("The Flag already has a different terminal decision.");
-        var accepted = State == FlagState.Accepted ? this : new Flag(Id, Owner, DraftContentRevision, RaisedAt, RaisedBy, FlagState.Accepted, decision);
+        }
+
+        Flag accepted = State == FlagState.Accepted ? this : new Flag(Id, Owner, DraftContentRevision, RaisedAt, RaisedBy, FlagState.Accepted, decision);
         return new(accepted, Finding.FromAcceptedFlag(findingId, Owner, Id, DraftContentRevision, accepted.Decision!.DecidedAt));
     }
 
@@ -143,7 +154,11 @@ public sealed class Flag
         var decision = new FlagDecision(operationKey, decidedBy, decidedAt, null, null, reason);
         if (State != FlagState.Raised)
         {
-            if (State == FlagState.Dismissed && Decision == decision) return this;
+            if (State == FlagState.Dismissed && Decision == decision)
+            {
+                return this;
+            }
+
             throw new InvalidOperationException("The Flag already has a different terminal decision.");
         }
         return new(Id, Owner, DraftContentRevision, RaisedAt, RaisedBy, FlagState.Dismissed, decision);

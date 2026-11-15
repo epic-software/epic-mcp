@@ -84,8 +84,8 @@ public interface ICapabilityAuthorization
     /// Enforces permission and, for a budget decorator, consumes one operation permit.
     /// </summary>
     /// <param name="action">Ordinal, case-sensitive action identifier.</param>
-    /// <exception cref="UnauthorizedAccessException">Caller permission is absent.</exception>
-    /// <exception cref="ModelContextProtocol.McpException">A configured operation budget is exhausted.</exception>
+    /// <exception cref="CapabilityDeniedException">Caller permission is absent.</exception>
+    /// <exception cref="OperationBudgetExceededException">A configured operation budget is exhausted.</exception>
     void Demand(string action);
 }
 
@@ -119,7 +119,8 @@ public interface IModuleActions
     /// <param name="input">Caller-owned JSON object matching the selected action's schema.</param>
     /// <param name="cancellationToken">Request-abort signal; effectful work may commit before cancellation.</param>
     /// <returns>A module-owned response, or null for a missing result.</returns>
-    /// <exception cref="UnauthorizedAccessException">The action is not permitted.</exception>
+    /// <exception cref="CapabilityDeniedException">The action is not permitted.</exception>
+    /// <exception cref="ModuleOperationException">The input is invalid or the operation failed; the failure selects the HTTP status.</exception>
     /// <exception cref="ArgumentException">The action or its input is invalid.</exception>
     ValueTask<object?> InvokeAsync(string action, JsonElement input, CancellationToken cancellationToken);
 }

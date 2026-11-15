@@ -10,21 +10,23 @@ namespace Epic.DomainDrivenDesign.Domain;
 /// </remarks>
 public sealed class BoundedContext
 {
-    private readonly Dictionary<string, ConceptDefinition> concepts;
-    private readonly Dictionary<string, FieldDefinition> fields;
-    private readonly Dictionary<(string Source, string Role), ConceptRelationship> relationships;
+    private readonly Dictionary<string, ConceptDefinition> _concepts;
+    private readonly Dictionary<string, FieldDefinition> _fields;
+    private readonly Dictionary<(string Source, string Role), ConceptRelationship> _relationships;
 
     private BoundedContext(ContextDefinition context, IEnumerable<ConceptDefinition> concepts, IEnumerable<FieldDefinition> fields, IEnumerable<ConceptRelationship> relationships)
     {
         Definition = context;
-        this.concepts = concepts.ToDictionary(item => item.Id, StringComparer.Ordinal);
-        this.fields = fields.ToDictionary(item => item.Id, StringComparer.Ordinal);
-        this.relationships = relationships.ToDictionary(item => (item.SourceId, item.Role));
-        if (this.concepts.Values.Any(item => item.ContextId != context.Id)
-            || this.fields.Values.Any(item => item.ContextId != context.Id || !this.concepts.ContainsKey(item.ConceptId))
-            || this.relationships.Values.Any(item => item.ContextId != context.Id
-                || !this.concepts.ContainsKey(item.SourceId) || !this.concepts.ContainsKey(item.TargetId)))
+        _concepts = concepts.ToDictionary(item => item.Id, StringComparer.Ordinal);
+        _fields = fields.ToDictionary(item => item.Id, StringComparer.Ordinal);
+        _relationships = relationships.ToDictionary(item => (item.SourceId, item.Role));
+        if (_concepts.Values.Any(item => item.ContextId != context.Id)
+            || _fields.Values.Any(item => item.ContextId != context.Id || !_concepts.ContainsKey(item.ConceptId))
+            || _relationships.Values.Any(item => item.ContextId != context.Id
+                || !_concepts.ContainsKey(item.SourceId) || !_concepts.ContainsKey(item.TargetId)))
+        {
             throw new DefinitionRuleViolation("All definitions and relationships must belong to this bounded context.");
+        }
     }
 
     /// <summary>
@@ -35,17 +37,17 @@ public sealed class BoundedContext
     /// <summary>
     /// Prevents callers from changing context membership outside aggregate operations.
     /// </summary>
-    public IReadOnlyCollection<ConceptDefinition> Concepts => concepts.Values;
+    public IReadOnlyCollection<ConceptDefinition> Concepts => _concepts.Values;
 
     /// <summary>
     /// Preserves field ownership across edits.
     /// </summary>
-    public IReadOnlyCollection<FieldDefinition> Fields => fields.Values;
+    public IReadOnlyCollection<FieldDefinition> Fields => _fields.Values;
 
     /// <summary>
     /// Keeps graph changes behind containment validation.
     /// </summary>
-    public IReadOnlyCollection<ConceptRelationship> Relationships => relationships.Values;
+    public IReadOnlyCollection<ConceptRelationship> Relationships => _relationships.Values;
 
     /// <summary>
     /// Admits the boundary before persistence can create it.
@@ -83,18 +85,23 @@ public sealed class BoundedContext
     /// </remarks>
     public ConceptDefinition SaveConcept(string? id, string? name, string? definition, string? kind, string? notes, string? status, long? expectedVersion)
     {
-        var previous = id is null ? null : RequireConcept(id);
-        var row = NewConcept(id, name, definition, kind, notes, status, NextVersion(expectedVersion, previous?.Version));
-        UniqueName(row.Name, concepts.Values.Where(item => item.Id != row.Id).Select(item => item.Name));
+        ConceptDefinition? previous = id is null ? null : RequireConcept(id);
+        ConceptDefinition row = NewConcept(id, name, definition, kind, notes, status, NextVersion(expectedVersion, previous?.Version));
+        UniqueName(row.Name, _concepts.Values.Where(item => item.Id != row.Id).Select(item => item.Name));
         if (previous is not null && previous.Kind != row.Kind)
         {
-            if (previous.Kind == "AggregateRoot" && relationships.Values.Any(edge => edge.SourceId == id && edge.Kind == "Contains"))
+            if (previous.Kind == "AggregateRoot" && _relationships.Values.Any(edge => edge.SourceId == id && edge.Kind == "Contains"))
+            {
                 throw new DefinitionRuleViolation("Reassign owned members before changing an aggregate root classification.");
-            foreach (var edge in relationships.Values.Where(edge => edge.SourceId == id || edge.TargetId == id))
+            }
+
+            foreach (ConceptRelationship? edge in _relationships.Values.Where(edge => edge.SourceId == id || edge.TargetId == id))
+            {
                 DefinitionRules.Validate(edge, edge.SourceId == id ? row : RequireConcept(edge.SourceId),
-                    edge.TargetId == id ? row : RequireConcept(edge.TargetId), relationships.Values.ToArray());
+                    edge.TargetId == id ? row : RequireConcept(edge.TargetId), _relationships.Values.ToArray());
+            }
         }
-        concepts[row.Id] = row;
+        _concepts[row.Id] = row;
         return row;
     }
 
@@ -104,16 +111,19 @@ public sealed class BoundedContext
     public (ConceptDefinition ConceptDefinition, ConceptRelationship[] Relationships) CreateMember(string sourceId, string? name, string? definition,
         string? kind, string? notes, string? status, string? role)
     {
-        var source = RequireConcept(sourceId);
-        var member = NewConcept(null, name, definition, kind, notes, status, 0);
-        UniqueName(member.Name, concepts.Values.Select(item => item.Name));
+        ConceptDefinition source = RequireConcept(sourceId);
+        ConceptDefinition member = NewConcept(null, name, definition, kind, notes, status, 0);
+        UniqueName(member.Name, _concepts.Values.Select(item => item.Name));
         var edge = new ConceptRelationship(Definition.Id, sourceId, DefinitionRules.Text(role, "Role", 120, true), member.Id, "Contains");
-        if (relationships.ContainsKey((sourceId, edge.Role)))
+        if (_relationships.ContainsKey((sourceId, edge.Role)))
+        {
             throw new DefinitionRuleViolation("This role is already linked. Edit the existing relationship instead.");
-        DefinitionRules.Validate(edge, source, member, relationships.Values.ToArray());
-        concepts.Add(member.Id, member);
-        relationships.Add((sourceId, edge.Role), edge);
-        return (member, relationships.Values.Where(item => item.SourceId == sourceId).OrderBy(item => item.Role, StringComparer.Ordinal).ToArray());
+        }
+
+        DefinitionRules.Validate(edge, source, member, _relationships.Values.ToArray());
+        _concepts.Add(member.Id, member);
+        _relationships.Add((sourceId, edge.Role), edge);
+        return (member, _relationships.Values.Where(item => item.SourceId == sourceId).OrderBy(item => item.Role, StringComparer.Ordinal).ToArray());
     }
 
     /// <summary>
@@ -125,11 +135,11 @@ public sealed class BoundedContext
     /// </remarks>
     public ConceptRelationship SaveRelationship(string sourceId, string? role, string? targetId, string? kind)
     {
-        var source = RequireConcept(sourceId);
-        var target = RequireConcept(DefinitionRules.Text(targetId, "Target", required: true));
+        ConceptDefinition source = RequireConcept(sourceId);
+        ConceptDefinition target = RequireConcept(DefinitionRules.Text(targetId, "Target", required: true));
         var edge = new ConceptRelationship(Definition.Id, sourceId, DefinitionRules.Text(role, "Role", 120, true), target.Id, kind ?? "");
-        DefinitionRules.Validate(edge, source, target, relationships.Values.ToArray());
-        relationships[(sourceId, edge.Role)] = edge;
+        DefinitionRules.Validate(edge, source, target, _relationships.Values.ToArray());
+        _relationships[(sourceId, edge.Role)] = edge;
         return edge;
     }
 
@@ -138,7 +148,10 @@ public sealed class BoundedContext
     /// </summary>
     public void RemoveRelationship(string sourceId, string role)
     {
-        if (!relationships.Remove((sourceId, role))) throw new DefinitionRuleViolation("Relationship not found.");
+        if (!_relationships.Remove((sourceId, role)))
+        {
+            throw new DefinitionRuleViolation("Relationship not found.");
+        }
     }
 
     /// <summary>
@@ -151,12 +164,12 @@ public sealed class BoundedContext
     public FieldDefinition SaveField(string conceptId, string? id, string? name, string? dataType, bool? required, string? notes, long? expectedVersion)
     {
         RequireConcept(conceptId);
-        var previous = id is null ? null : RequireField(conceptId, id);
+        FieldDefinition? previous = id is null ? null : RequireField(conceptId, id);
         var row = new FieldDefinition(id ?? $"FIELD-{Guid.NewGuid()}", Definition.Id, conceptId, DefinitionRules.Text(name, "Name", 200, true),
             DefinitionRules.Text(dataType, "Data type", 120, true), required ?? throw new DefinitionRuleViolation("Required must be true or false."),
             DefinitionRules.Text(notes, "Notes"), NextVersion(expectedVersion, previous?.Version));
-        UniqueName(row.Name, fields.Values.Where(item => item.ConceptId == conceptId && item.Id != row.Id).Select(item => item.Name));
-        fields[row.Id] = row;
+        UniqueName(row.Name, _fields.Values.Where(item => item.ConceptId == conceptId && item.Id != row.Id).Select(item => item.Name));
+        _fields[row.Id] = row;
         return row;
     }
 
@@ -166,13 +179,13 @@ public sealed class BoundedContext
     public void RemoveField(string conceptId, string id)
     {
         RequireField(conceptId, id);
-        fields.Remove(id);
+        _fields.Remove(id);
     }
 
-    private ConceptDefinition RequireConcept(string id) => concepts.GetValueOrDefault(id)
+    private ConceptDefinition RequireConcept(string id) => _concepts.GetValueOrDefault(id)
         ?? throw new DefinitionRuleViolation("Concept not found in this bounded context.");
 
-    private FieldDefinition RequireField(string conceptId, string id) => fields.TryGetValue(id, out var field) && field.ConceptId == conceptId
+    private FieldDefinition RequireField(string conceptId, string id) => _fields.TryGetValue(id, out FieldDefinition? field) && field.ConceptId == conceptId
         ? field : throw new DefinitionRuleViolation("Field not found in this definition.");
 
     private static ContextDefinition NewContext(string id, string? name, string? purpose, string? scope, string? exclusions, string? notes, string? status, long version) =>
@@ -185,8 +198,16 @@ public sealed class BoundedContext
 
     private static long NextVersion(long? expected, long? current)
     {
-        if (current is null) return 0;
-        if (expected != current) throw new DefinitionRuleViolation("This item changed. Reload it before editing.");
+        if (current is null)
+        {
+            return 0;
+        }
+
+        if (expected != current)
+        {
+            throw new DefinitionRuleViolation("This item changed. Reload it before editing.");
+        }
+
         return checked(current.Value + 1);
     }
 
@@ -195,6 +216,8 @@ public sealed class BoundedContext
         // Match SQLite NOCASE so the aggregate and storage reject the same names.
         static string Key(string text) => string.Concat(text.Select(character => character is >= 'A' and <= 'Z' ? (char)(character + 32) : character));
         if (names.Any(existing => Key(existing) == Key(name)))
+        {
             throw new DefinitionRuleViolation("This name is already in use in the selected scope.");
+        }
     }
 }

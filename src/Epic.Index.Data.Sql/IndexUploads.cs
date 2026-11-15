@@ -27,7 +27,7 @@ internal sealed partial class SqliteIndexStorageService
         {
             if (retained.Hash != requestHash)
             {
-                throw new InvalidOperationException("This upload ID was already used for a different request.");
+                throw new IndexConflictException("This upload ID was already used for a different request.");
             }
 
             UploadReceipt? replay = JsonSerializer.Deserialize<UploadReceipt>(retained.Json, JsonSerializerOptions.Web);

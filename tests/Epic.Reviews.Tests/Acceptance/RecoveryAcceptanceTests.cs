@@ -1,4 +1,5 @@
 using Epic.Reviews.Contracts;
+using Epic.Reviews.Data.Sql;
 using Epic.Testing;
 using Microsoft.Data.Sqlite;
 using Microsoft.EntityFrameworkCore;
@@ -24,15 +25,15 @@ public sealed class RecoveryAcceptanceTests
     [EpicRequirement("BR-REVIEW-RECOVERY")]
     public async Task DecideAsync_SaveRejected_RollsBackAllDecisionWrites(FlagVerdict verdict)
     {
-        await using var scenario = await ReviewsScenario.CreateAsync();
+        await using ReviewsScenario scenario = await ReviewsScenario.CreateAsync();
         await scenario.RaiseAsync("failure");
         await InstallSaveFailureAsync(scenario);
 
         ReviewStorageException error = await Assert.ThrowsAsync<ReviewStorageException>(() => scenario.DecideAsync("failure", verdict));
 
         Assert.Equal(ReviewStorageFailure.Unavailable, error.Failure);
-        var update = Assert.IsType<DbUpdateException>(error.InnerException);
-        var sqlite = Assert.IsType<SqliteException>(update.InnerException);
+        DbUpdateException update = Assert.IsType<DbUpdateException>(error.InnerException);
+        SqliteException sqlite = Assert.IsType<SqliteException>(update.InnerException);
         Assert.Equal(1811, sqlite.SqliteExtendedErrorCode);
         Assert.Contains("injected save failure", sqlite.Message, StringComparison.Ordinal);
         Assert.Contains("review decision", error.Message, StringComparison.Ordinal);
@@ -56,7 +57,7 @@ public sealed class RecoveryAcceptanceTests
     [EpicRequirement("BR-REVIEW-RECOVERY")]
     public async Task DecideAsync_CommitRejected_ReportsUncertaintyAndRollsBack(FlagVerdict verdict)
     {
-        await using var scenario = await ReviewsScenario.CreateAsync();
+        await using ReviewsScenario scenario = await ReviewsScenario.CreateAsync();
         await scenario.RaiseAsync("failure");
         await InstallCommitFailureAsync(scenario);
 
@@ -87,12 +88,15 @@ public sealed class RecoveryAcceptanceTests
     [EpicRequirement("BR-REVIEW-RECOVERY")]
     public async Task DecideAsync_PreviousSaveRejected_CommitsRetry(FlagVerdict verdict, FlagStatus status, int findingCount)
     {
-        await using var scenario = await ReviewsScenario.CreateAsync();
+        await using ReviewsScenario scenario = await ReviewsScenario.CreateAsync();
         await scenario.RaiseAsync("failure");
         await InstallSaveFailureAsync(scenario);
         await Assert.ThrowsAsync<ReviewStorageException>(() => scenario.DecideAsync("failure", verdict));
-        await using (var db = scenario.OpenContext())
+        await using (ReviewsDbContext db = scenario.OpenContext())
+        {
             await db.Database.ExecuteSqlRawAsync("DROP TRIGGER fail_decision", scenario.Token);
+        }
+
         await scenario.RestartAsync();
 
         FlagDecisionReceipt receipt = await scenario.DecideAsync("failure", verdict);
@@ -124,7 +128,7 @@ public sealed class RecoveryAcceptanceTests
         var entered = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
         var pending = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
         var probe = new DecisionProbe { BeforeCommit = async token => { entered.TrySetResult(); await pending.Task.WaitAsync(token); } };
-        await using var scenario = await ReviewsScenario.CreateAsync(probe.Install);
+        await using ReviewsScenario scenario = await ReviewsScenario.CreateAsync(probe.Install);
         using var caller = CancellationTokenSource.CreateLinkedTokenSource(scenario.Token);
         await scenario.RaiseAsync("cancelled");
         scenario.Catalog.MembershipReads.Clear();
@@ -182,7 +186,7 @@ public sealed class RecoveryAcceptanceTests
     {
         var lost = new IOException("Response channel closed after commit.");
         var probe = new DecisionProbe { AfterCommit = () => throw lost };
-        await using var scenario = await ReviewsScenario.CreateAsync(probe.Install);
+        await using ReviewsScenario scenario = await ReviewsScenario.CreateAsync(probe.Install);
         await scenario.RaiseAsync("lost");
         IOException observed = await Assert.ThrowsAsync<IOException>(() => scenario.DecideAsync("lost", verdict));
         Assert.Same(lost, observed);
@@ -221,7 +225,7 @@ public sealed class RecoveryAcceptanceTests
     {
         using var caller = CancellationTokenSource.CreateLinkedTokenSource(TestContext.Current.CancellationToken);
         var probe = new DecisionProbe { AfterCommit = caller.Cancel };
-        await using var scenario = await ReviewsScenario.CreateAsync(probe.Install);
+        await using ReviewsScenario scenario = await ReviewsScenario.CreateAsync(probe.Install);
         await scenario.RaiseAsync("late");
 
         FlagDecisionReceipt receipt = await scenario.ExecuteAsync<IFlagDecisionService, FlagDecisionReceipt>((service, _) =>
@@ -238,7 +242,7 @@ public sealed class RecoveryAcceptanceTests
 
     internal static async Task InstallSaveFailureAsync(ReviewsScenario scenario)
     {
-        await using var db = scenario.OpenContext();
+        await using ReviewsDbContext db = scenario.OpenContext();
         await db.Database.ExecuteSqlRawAsync("""
             CREATE TRIGGER fail_decision BEFORE INSERT ON FlagDecisions
             BEGIN SELECT RAISE(ABORT, 'injected save failure'); END;
@@ -247,7 +251,7 @@ public sealed class RecoveryAcceptanceTests
 
     internal static async Task InstallCommitFailureAsync(ReviewsScenario scenario)
     {
-        await using var db = scenario.OpenContext();
+        await using ReviewsDbContext db = scenario.OpenContext();
         await db.Database.ExecuteSqlRawAsync("""
             CREATE TABLE decision_commit_probe (finding_id TEXT REFERENCES Findings(FindingId) DEFERRABLE INITIALLY DEFERRED);
             CREATE TRIGGER fail_decision AFTER INSERT ON FlagDecisions

@@ -1,9 +1,9 @@
-using Epic.Connectors.Ado.TestCases;
-using Epic.Connectors.Ado.Work;
 using System.Globalization;
 using System.Net;
 using System.Text;
 using System.Text.RegularExpressions;
+using Epic.Connectors.Ado.TestCases;
+using Epic.Connectors.Ado.Work;
 
 namespace Epic.Connectors.Ado.Reporting;
 
@@ -58,10 +58,13 @@ public sealed partial class MarkdownWriter : IMarkdownWriter
 
     private static void AppendWorkItem(StringBuilder text, WorkItemInfo item, int level, IReadOnlyDictionary<int, TestCaseInfo>? testCases = null)
     {
-        var testCase = testCases?.GetValueOrDefault(item.Id);
+        TestCaseInfo? testCase = testCases?.GetValueOrDefault(item.Id);
         AppendHeader(text, level, item, testCase?.Fields ?? item.Fields);
         if (testCase is not null)
+        {
             AppendSteps(text, level + 1, testCase.Steps);
+        }
+
         AppendAttachments(text, level + 1, item.Attachments);
         AppendComments(text, level + 1, item.Comments);
         AppendLinked(text, level + 1, "Children", item.Children, testCases);
@@ -84,19 +87,27 @@ public sealed partial class MarkdownWriter : IMarkdownWriter
     {
         var rows = new List<(string Label, string Value)> { ("State", state) };
         if (assignedTo is not null)
+        {
             rows.Add(("Assigned to", assignedTo));
+        }
+
         var sections = new List<(string Label, string Value)>();
-        foreach (var field in fields.Where(field => !HeadingFields.Contains(field.Key)).OrderBy(field => field.Key, StringComparer.Ordinal))
+        foreach (KeyValuePair<string, string> field in fields.Where(field => !HeadingFields.Contains(field.Key)).OrderBy(field => field.Key, StringComparer.Ordinal))
         {
             var value = PlainText(field.Value);
             if (value.Length > 0)
+            {
                 (value.Contains('\n') ? sections : rows).Add((Label(field.Key), value));
+            }
         }
         text.AppendLine("| | |").AppendLine("| - | - |");
-        foreach (var (label, value) in rows)
+        foreach ((string? label, string? value) in rows)
+        {
             text.Append("| ").Append(label).Append(" | ").Append(value.Replace("|", "\\|")).AppendLine(" |");
+        }
+
         text.AppendLine();
-        foreach (var (label, value) in sections)
+        foreach ((string? label, string? value) in sections)
         {
             AppendHeading(text, level + 1, label);
             text.AppendLine(value).AppendLine();
@@ -106,19 +117,28 @@ public sealed partial class MarkdownWriter : IMarkdownWriter
     private static void AppendAttachments(StringBuilder text, int level, IReadOnlyList<WorkItemAttachment> attachments)
     {
         if (attachments.Count == 0)
+        {
             return;
+        }
+
         AppendHeading(text, level, "Attachments");
-        foreach (var attachment in attachments)
+        foreach (WorkItemAttachment attachment in attachments)
+        {
             text.Append("- [").Append(attachment.Name).Append("](").Append(attachment.Url.AbsoluteUri).AppendLine(")");
+        }
+
         text.AppendLine();
     }
 
     private static void AppendComments(StringBuilder text, int level, IReadOnlyList<WorkItemComment> comments)
     {
         if (comments.Count == 0)
+        {
             return;
+        }
+
         AppendHeading(text, level, "Comments");
-        foreach (var comment in comments)
+        foreach (WorkItemComment comment in comments)
         {
             text.Append("**").Append(comment.Author).Append("**, ").AppendLine(comment.CreatedAt.ToString("yyyy-MM-dd HH:mm", CultureInfo.InvariantCulture)).AppendLine();
             text.AppendLine(PlainText(comment.Text)).AppendLine();
@@ -129,26 +149,39 @@ public sealed partial class MarkdownWriter : IMarkdownWriter
         IReadOnlyDictionary<int, TestCaseInfo>? testCases)
     {
         if (items.Count == 0)
+        {
             return;
+        }
+
         AppendHeading(text, level, title);
-        foreach (var item in items)
+        foreach (WorkItemInfo item in items)
+        {
             AppendWorkItem(text, item, level + 1, testCases);
+        }
     }
 
     private static void AppendSteps(StringBuilder text, int level, IReadOnlyList<TestStep> steps)
     {
         if (steps.Count == 0)
+        {
             return;
+        }
+
         AppendHeading(text, level, "Steps");
         for (var index = 0; index < steps.Count; index++)
         {
-            var step = steps[index];
+            TestStep step = steps[index];
             text.Append(index + 1).Append(". ").AppendLine(Indent(PlainText(step.Action)));
             var expected = PlainText(step.ExpectedResult);
             if (expected.Length > 0)
+            {
                 text.Append("   Expected: ").AppendLine(Indent(expected));
+            }
+
             if (step.SharedStepsId is { } sharedStepsId)
+            {
                 text.Append("   Shared steps: ").Append(sharedStepsId).AppendLine();
+            }
         }
         text.AppendLine();
     }

@@ -28,7 +28,7 @@ public sealed class IndexModule : IMcpModule
 
     /// <inheritdoc/>
     public IReadOnlyCollection<ModuleCapability> Capabilities =>
-        [new("index.read", IndexTools.CatalogName), new("index.write", IndexTools.UploadName)];
+        [new(IndexActions.Read, IndexTools.CatalogName), new(IndexActions.Write, IndexTools.UploadName)];
 
     /// <inheritdoc/>
     public void ConfigureServices(IServiceCollection services)
