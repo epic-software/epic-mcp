@@ -34,4 +34,9 @@ internal sealed class IndexSummaryRequestRow
     /// Whether the reservation produced a saved summary.
     /// </summary>
     public required bool Completed { get; init; }
+
+    /// <summary>
+    /// The document the summary is reserved for. For queries only: a row that a query returns does not carry it.
+    /// </summary>
+    public IndexDocumentRow Document { get; init; } = null!;
 }

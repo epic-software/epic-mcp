@@ -9,6 +9,7 @@ namespace Epic.Index.Data.Sql;
 /// Runs every Index storage operation with its own context, one transaction rule and one failure policy.
 /// </summary>
 /// <remarks>
+/// An operation gets an <see cref="IndexSession"/>, whose stores share the context. The context itself is not handed out.
 /// Readers use a deferred transaction, so one operation reads one committed state without taking the writer lock.
 /// Writers take the SQLite writer lock before they read, so a membership check and the insert it guards
 /// cannot be separated by another writer. <see cref="IndexStorageFailures"/> decides which failures become
@@ -22,23 +23,26 @@ internal sealed class IndexUnitOfWork(IDbContextFactory<IndexDbContext> factory)
     /// Reads from one committed state.
     /// </summary>
     /// <typeparam name="T">The result of the read.</typeparam>
-    /// <param name="read">The queries of the operation.</param>
+    /// <param name="read">The queries of the operation, through the stores of its session.</param>
     /// <returns>The result of the read.</returns>
     /// <exception cref="IndexStorageException">The database is unavailable or holds invalid data.</exception>
-    internal T Read<T>(Func<IndexDbContext, T> read) => Run(read, deferred: true, CancellationToken.None);
+    internal T Read<T>(Func<IndexSession, T> read) => Run(db => read(new IndexSession(db)), deferred: true, CancellationToken.None);
 
     /// <summary>
     /// Reads and stages rows under the writer lock, then saves and commits when the operation returns.
     /// </summary>
     /// <typeparam name="T">The result of the operation.</typeparam>
-    /// <param name="write">Checks retained state and stages rows. It saves earlier only when a later query must see a staged row.</param>
+    /// <param name="write">
+    /// Checks retained state and stages rows through the stores of its session. A store saves earlier only
+    /// when a later query of the same operation must see a staged row.
+    /// </param>
     /// <param name="cancellationToken">Cancels before the lock is taken and before the save; nothing is committed then.</param>
     /// <returns>The result of the operation, after the commit.</returns>
     /// <exception cref="IndexStorageException">The database is unavailable, or a key or unique index rejected a row.</exception>
     /// <exception cref="OperationCanceledException">Cancellation is requested.</exception>
-    internal T Write<T>(Func<IndexDbContext, T> write, CancellationToken cancellationToken = default) => Run(db =>
+    internal T Write<T>(Func<IndexSession, T> write, CancellationToken cancellationToken = default) => Run(db =>
     {
-        T result = write(db);
+        T result = write(new IndexSession(db));
         cancellationToken.ThrowIfCancellationRequested();
         db.SaveChanges();
         return result;
@@ -47,13 +51,14 @@ internal sealed class IndexUnitOfWork(IDbContextFactory<IndexDbContext> factory)
     /// <summary>
     /// Stages rows under the writer lock, then saves and commits when the operation returns.
     /// </summary>
-    /// <param name="write">Checks retained state and stages rows.</param>
+    /// <param name="write">Checks retained state and stages rows through the stores of its session.</param>
     /// <param name="cancellationToken">Cancels before the lock is taken and before the save; nothing is committed then.</param>
     /// <exception cref="IndexStorageException">The database is unavailable, or a key or unique index rejected a row.</exception>
     /// <exception cref="OperationCanceledException">Cancellation is requested.</exception>
-    internal void Write(Action<IndexDbContext> write, CancellationToken cancellationToken = default) => Write(db =>
+    internal void Write(Action<IndexSession> write, CancellationToken cancellationToken = default) => Write(session =>
     {
-        write(db);
+        write(session);
+        // The operation has no result. C# has no type for that, so the shared path gets a value nobody reads.
         return true;
     }, cancellationToken);
 

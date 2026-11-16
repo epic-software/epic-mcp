@@ -24,4 +24,9 @@ internal sealed class DossierSourceRow
     /// The attached document.
     /// </summary>
     public required string DocumentId { get; init; }
+
+    /// <summary>
+    /// The attached document. For queries only: a row that a query returns does not carry it.
+    /// </summary>
+    public IndexDocumentRow Document { get; init; } = null!;
 }

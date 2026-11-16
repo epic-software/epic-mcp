@@ -24,4 +24,9 @@ internal sealed class IndexDocumentPayloadRow
     /// The original bytes of the upload.
     /// </summary>
     public required byte[] MarkdownBytes { get; init; }
+
+    /// <summary>
+    /// The document the bytes belong to. For queries only: a row that a query returns does not carry it.
+    /// </summary>
+    public IndexDocumentRow Document { get; init; } = null!;
 }

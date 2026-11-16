@@ -15,7 +15,7 @@ internal sealed class IndexSummaryRequestConfiguration : IEntityTypeConfiguratio
         builder.ToTable("IndexSummaryRequests");
         builder.HasKey(row => new { row.WorkspaceId, row.IndexKey, row.DocumentId });
         builder.HasIndex(row => row.RequestId).IsUnique();
-        builder.HasOne<IndexDocumentRow>().WithOne().HasForeignKey<IndexSummaryRequestRow>(
+        builder.HasOne(row => row.Document).WithOne().HasForeignKey<IndexSummaryRequestRow>(
             row => new { row.WorkspaceId, row.IndexKey, row.DocumentId }).OnDelete(DeleteBehavior.Restrict);
         builder.Property(row => row.Completed).HasDefaultValue(false);
     }

@@ -14,7 +14,7 @@ internal sealed class IndexDocumentPayloadConfiguration : IEntityTypeConfigurati
     {
         builder.ToTable("IndexDocumentPayloads");
         builder.HasKey(row => new { row.WorkspaceId, row.IndexKey, row.DocumentId });
-        builder.HasOne<IndexDocumentRow>().WithOne().HasForeignKey<IndexDocumentPayloadRow>(
+        builder.HasOne(row => row.Document).WithOne().HasForeignKey<IndexDocumentPayloadRow>(
             row => new { row.WorkspaceId, row.IndexKey, row.DocumentId });
     }
 }

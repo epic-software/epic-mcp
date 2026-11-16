@@ -34,4 +34,9 @@ internal sealed class DossierPageLinkRow
     /// The page the subpage sits under, or null at the root of the dossier.
     /// </summary>
     public required Guid? ParentPageId { get; init; }
+
+    /// <summary>
+    /// The page revision pinned at this place. For queries only: a row that a query returns does not carry it.
+    /// </summary>
+    public DossierRecordingRevisionRow Page { get; init; } = null!;
 }

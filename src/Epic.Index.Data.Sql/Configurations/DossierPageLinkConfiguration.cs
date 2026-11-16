@@ -17,7 +17,7 @@ internal sealed class DossierPageLinkConfiguration : IEntityTypeConfiguration<Do
         builder.HasIndex(row => new { row.RevisionId, row.RecordingRevisionId }).IsUnique();
         builder.HasOne<DossierRevisionRow>().WithMany().HasForeignKey(row => new { row.DossierId, row.RevisionId })
             .HasPrincipalKey(revision => new { revision.DossierId, revision.RevisionId }).OnDelete(DeleteBehavior.Restrict);
-        builder.HasOne<DossierRecordingRevisionRow>().WithMany()
+        builder.HasOne(row => row.Page).WithMany()
             .HasForeignKey(row => new { row.DossierId, row.RecordingRevisionId }).OnDelete(DeleteBehavior.Restrict);
         builder.HasOne<DossierRecordingRow>().WithMany().HasForeignKey(row => new { row.DossierId, row.ParentPageId })
             .HasPrincipalKey(page => new { page.DossierId, page.RecordingId }).OnDelete(DeleteBehavior.Restrict);

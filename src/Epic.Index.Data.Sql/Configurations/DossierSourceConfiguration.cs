@@ -15,7 +15,7 @@ internal sealed class DossierSourceConfiguration : IEntityTypeConfiguration<Doss
         builder.ToTable("IndexDossierSources");
         builder.HasKey(row => new { row.RevisionId, row.WorkspaceId, row.IndexKey, row.DocumentId });
         builder.HasOne<DossierRevisionRow>().WithMany().HasForeignKey(row => row.RevisionId).OnDelete(DeleteBehavior.Restrict);
-        builder.HasOne<IndexDocumentRow>().WithMany().HasForeignKey(row => new { row.WorkspaceId, row.IndexKey, row.DocumentId })
+        builder.HasOne(row => row.Document).WithMany().HasForeignKey(row => new { row.WorkspaceId, row.IndexKey, row.DocumentId })
             .OnDelete(DeleteBehavior.Restrict);
     }
 }

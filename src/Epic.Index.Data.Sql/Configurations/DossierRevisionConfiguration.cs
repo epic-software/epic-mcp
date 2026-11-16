@@ -16,8 +16,8 @@ internal sealed class DossierRevisionConfiguration : IEntityTypeConfiguration<Do
         builder.HasKey(row => row.RevisionId);
         builder.HasAlternateKey(row => new { row.DossierId, row.RevisionId });
         builder.HasIndex(row => new { row.DossierId, row.Sequence }).IsUnique();
-        builder.HasOne<DossierRow>().WithMany().HasForeignKey(row => row.DossierId).OnDelete(DeleteBehavior.Restrict);
-        builder.HasOne<DossierRecordingRevisionRow>().WithMany()
+        builder.HasOne(row => row.Dossier).WithMany().HasForeignKey(row => row.DossierId).OnDelete(DeleteBehavior.Restrict);
+        builder.HasOne(row => row.MainPage).WithMany()
             .HasForeignKey(row => new { row.DossierId, row.MainRecordingRevisionId }).OnDelete(DeleteBehavior.Restrict);
     }
 }

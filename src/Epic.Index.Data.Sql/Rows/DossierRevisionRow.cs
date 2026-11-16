@@ -49,4 +49,14 @@ internal sealed class DossierRevisionRow
     /// The time of the save, or null on a row that was saved before the time was recorded.
     /// </summary>
     public required DateTimeOffset? CreatedAtUtc { get; init; }
+
+    /// <summary>
+    /// The dossier this is a revision of. For queries only: a row that a query returns does not carry it.
+    /// </summary>
+    public DossierRow Dossier { get; init; } = null!;
+
+    /// <summary>
+    /// The page revision that is the entry page. For queries only: a row that a query returns does not carry it.
+    /// </summary>
+    public DossierRecordingRevisionRow MainPage { get; init; } = null!;
 }
