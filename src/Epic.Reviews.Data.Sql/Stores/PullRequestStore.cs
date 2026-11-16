@@ -13,11 +13,11 @@ namespace Epic.Reviews.Data.Sql.Stores;
 internal sealed class PullRequestStore(ReviewsDbContext db)
 {
     /// <summary>
-    /// Queries the pull requests that were chosen for review in a set of repositories.
+    /// Queries the pull requests that are retained for review in a set of repositories.
     /// </summary>
     /// <param name="repositories">The stored identities of the repositories in scope.</param>
     /// <returns>A composable query over the retained observations.</returns>
-    internal IQueryable<PullRequestRow> Reviewed(string[] repositories) =>
+    internal IQueryable<PullRequestRow> RetainedForReview(string[] repositories) =>
         from review in db.WorkspacePullRequestReviews
         join pullRequest in db.PullRequests on review.PullRequestId equals pullRequest.PullRequestId
         where repositories.Contains(pullRequest.RepositoryId)
@@ -72,18 +72,18 @@ internal sealed class PullRequestStore(ReviewsDbContext db)
     }
 
     /// <summary>
-    /// Stages the choice to review a retained pull request, unless it was already made.
+    /// Stages the choice to retain an observed pull request for review, unless it was already made.
     /// </summary>
     /// <param name="pullRequest">The staged or retained observation.</param>
     /// <param name="cancellationToken">Cancels the lookup.</param>
     /// <returns>Completion after the choice is staged. Nothing is saved.</returns>
     /// <remarks>Call it under the writer lock: the lookup and the staged row are atomic only there.</remarks>
-    internal async Task MarkReviewedAsync(PullRequestRow pullRequest, CancellationToken cancellationToken)
+    internal async Task RetainForReviewAsync(PullRequestRow pullRequest, CancellationToken cancellationToken)
     {
-        bool reviewed = await db.WorkspacePullRequestReviews
+        bool retained = await db.WorkspacePullRequestReviews
             .AnyAsync(review => review.PullRequestId == pullRequest.PullRequestId, cancellationToken)
             .ConfigureAwait(false);
-        if (!reviewed)
+        if (!retained)
         {
             db.WorkspacePullRequestReviews.Add(new WorkspacePullRequestReviewRow { PullRequestId = pullRequest.PullRequestId });
         }

@@ -22,14 +22,11 @@ internal sealed class CommentKindConverter : JsonConverter<CommentKind>
             : throw new JsonException("Stored comment kind is not a number.");
 
     /// <inheritdoc/>
-    public override void Write(Utf8JsonWriter writer, CommentKind value, JsonSerializerOptions options)
-    {
-        ArgumentNullException.ThrowIfNull(writer);
+    public override void Write(Utf8JsonWriter writer, CommentKind value, JsonSerializerOptions options) =>
         writer.WriteNumberValue(value switch
         {
             CommentKind.General => 0,
             CommentKind.File => 1,
             _ => throw new JsonException("The comment kind is not defined.")
         });
-    }
 }

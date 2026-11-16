@@ -32,9 +32,6 @@ internal sealed class FindingCommentStatusConverter : JsonConverter<FindingComme
     }
 
     /// <inheritdoc/>
-    public override void Write(Utf8JsonWriter writer, FindingCommentStatus value, JsonSerializerOptions options)
-    {
-        ArgumentNullException.ThrowIfNull(writer);
+    public override void Write(Utf8JsonWriter writer, FindingCommentStatus value, JsonSerializerOptions options) =>
         writer.WriteStringValue(StoredCommentStatus.Write(value));
-    }
 }

@@ -14,9 +14,6 @@ internal sealed class ChainOfEventsConverter : JsonConverter<ChainOfEvents>
         new(JsonSerializer.Deserialize<ChainOfEventsStep[]>(ref reader, options) ?? throw new JsonException("Chain is missing."));
 
     /// <inheritdoc/>
-    public override void Write(Utf8JsonWriter writer, ChainOfEvents value, JsonSerializerOptions options)
-    {
-        ArgumentNullException.ThrowIfNull(value);
+    public override void Write(Utf8JsonWriter writer, ChainOfEvents value, JsonSerializerOptions options) =>
         JsonSerializer.Serialize(writer, value.Steps.ToArray(), options);
-    }
 }

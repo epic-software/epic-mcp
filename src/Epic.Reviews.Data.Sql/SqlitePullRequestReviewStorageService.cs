@@ -21,7 +21,7 @@ public sealed class SqlitePullRequestReviewStorageService(ReviewsUnitOfWork unit
     public Task<PullRequestReviewReference[]> ListAsync(Guid workspaceId, CancellationToken cancellationToken) => unitOfWork.ReadAsync(
         async session =>
         {
-            var rows = await session.PullRequests.Reviewed(Repositories(workspaceId, cancellationToken))
+            var rows = await session.PullRequests.RetainedForReview(Repositories(workspaceId, cancellationToken))
                 .Select(pullRequest => new
                 {
                     pullRequest.RepositoryId,
@@ -52,7 +52,7 @@ public sealed class SqlitePullRequestReviewStorageService(ReviewsUnitOfWork unit
                 string repository = StoredRepositoryId.Write(repositoryId);
                 ProviderRepositoryDto target = identity.Repository;
                 string reference = identity.Reference;
-                return session.PullRequests.Reviewed(Repositories(workspaceId, cancellationToken)).AnyAsync(
+                return session.PullRequests.RetainedForReview(Repositories(workspaceId, cancellationToken)).AnyAsync(
                     pullRequest => pullRequest.RepositoryId == repository
                         && pullRequest.ProviderPrKey == reference
                         && pullRequest.Provider == target.Provider
@@ -83,7 +83,7 @@ public sealed class SqlitePullRequestReviewStorageService(ReviewsUnitOfWork unit
                 }
 
                 PullRequestRow observed = await session.PullRequests.StageAsync(repository, pullRequest, cancellationToken).ConfigureAwait(false);
-                await session.PullRequests.MarkReviewedAsync(observed, cancellationToken).ConfigureAwait(false);
+                await session.PullRequests.RetainForReviewAsync(observed, cancellationToken).ConfigureAwait(false);
                 return true;
             },
             UncertainRetention,

@@ -28,8 +28,6 @@ internal sealed class SeverityConverter : JsonConverter<Severity>
     /// <inheritdoc/>
     public override void Write(Utf8JsonWriter writer, Severity value, JsonSerializerOptions options)
     {
-        ArgumentNullException.ThrowIfNull(writer);
-        ArgumentNullException.ThrowIfNull(value);
         writer.WriteStartObject();
         writer.WriteString(StoredDocumentContract.ValueName, value.Value);
         writer.WriteEndObject();

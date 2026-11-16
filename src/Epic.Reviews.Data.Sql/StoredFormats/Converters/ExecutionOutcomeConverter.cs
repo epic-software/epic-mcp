@@ -25,9 +25,7 @@ internal sealed class ExecutionOutcomeConverter : JsonConverter<ExecutionOutcome
             : throw new JsonException("Stored execution outcome is not a number.");
 
     /// <inheritdoc/>
-    public override void Write(Utf8JsonWriter writer, ExecutionOutcome value, JsonSerializerOptions options)
-    {
-        ArgumentNullException.ThrowIfNull(writer);
+    public override void Write(Utf8JsonWriter writer, ExecutionOutcome value, JsonSerializerOptions options) =>
         writer.WriteNumberValue(value switch
         {
             ExecutionOutcome.Reproduced => 0,
@@ -37,5 +35,4 @@ internal sealed class ExecutionOutcomeConverter : JsonConverter<ExecutionOutcome
             ExecutionOutcome.NotRun => 4,
             _ => throw new JsonException("The execution outcome is not defined.")
         });
-    }
 }
