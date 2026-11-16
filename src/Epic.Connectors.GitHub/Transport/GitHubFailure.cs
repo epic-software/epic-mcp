@@ -21,7 +21,7 @@ internal static class GitHubFailure
     /// </summary>
     internal static PullRequestAccessException InvalidResponse(bool isWrite = false) => new(
         isWrite
-            ? "GitHub accepted the write, but its answer could not be read. Check the pull request before retrying."
+            ? "GitHub accepted the write, but its answer could not be read. Check GitHub before retrying."
             : "GitHub returned malformed provider data.",
         PullRequestFailureKind.InvalidResponse)
     {

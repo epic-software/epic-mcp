@@ -4,6 +4,7 @@ using System.Text;
 using System.Text.Json;
 using Epic.Connectors.GitHub;
 using Epic.Reviews.Contracts.Comments;
+using Epic.Reviews.Contracts.Issues;
 using Epic.Reviews.Contracts.PullRequests;
 using Epic.Reviews.Contracts.Repositories;
 
@@ -191,6 +192,7 @@ internal sealed class GitHubTestConnection(HttpClient http, GitHubConnector conn
     internal IPullRequestQueryService PullRequests => connector.PullRequests;
     internal IPullRequestCommentService Comments => connector.Comments;
     internal IRepositoryService Repositories => connector.Repositories;
+    internal IRepositoryIssueService Issues => connector.Issues;
 
     public void Dispose() => Http.Dispose();
 }
