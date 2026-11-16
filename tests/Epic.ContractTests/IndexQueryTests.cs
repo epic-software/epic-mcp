@@ -43,7 +43,8 @@ public sealed class IndexQueryTests
         DossierDraft edited = store.EditDossier(workspace, "research", draft.DossierId);
         Assert.Equal(count, edited.Subpages.Length);
         Assert.Equal(statements.Select(statement => statement.RevisionId), edited.Statements!.Select(statement => statement.RevisionId));
-        Assert.Equal(4, commands.Executed.Count);
+        // One round trip each for the workspace, the revision, the main page, the subpages, the sources and the statements.
+        Assert.Equal(6, commands.Executed.Count);
         Assert.Single(commands.Executed, command => command.Sql.Contains("FROM \"Workspaces\"", StringComparison.Ordinal));
         CapturedCommand statementRead = Assert.Single(commands.Executed, command => command.Sql.Contains("FROM \"IndexStatementRevisions\"", StringComparison.Ordinal));
         using var connection = new SqliteConnection(EpicDatabase.ConnectionString(path, SqliteOpenMode.ReadOnly));
@@ -63,6 +64,37 @@ public sealed class IndexQueryTests
         }
 
         Assert.Contains(plan, step => step.Contains("SEARCH", StringComparison.Ordinal) && step.Contains("IndexStatementRevisions", StringComparison.Ordinal));
+    }
+
+    [Fact]
+    public async Task ReadDossier_FlagsSubpagesWithContentAndTreatsWhitespaceAsEmpty()
+    {
+        using var directory = new TemporaryDirectory();
+        var path = Path.Combine(directory.Path, "epic.db");
+        await EpicDatabaseMigrator.ApplyAsync(path);
+        var workspace = Guid.NewGuid();
+        await using (EpicDbContext db = EpicDbContextFactory.Create(path))
+        {
+            db.InsertWorkspace(workspace.ToString("D"), WorkspaceCatalogScope.OrganizationId.ToString("D"), "outline", "Outline");
+        }
+        var store = new IndexTestStore(path, new SqliteWorkspaceCatalogQueryService(path));
+        store.CreateIndex(new KnowledgeIndex(workspace, "research", "Research", ""), CancellationToken.None);
+        var claim = new DossierStatementDraft(Guid.NewGuid(), Guid.NewGuid(), "Claim", []);
+        DossierLinkDraft[] links =
+        [
+            new(new(Guid.NewGuid(), "Written", "Body")),
+            new(new(Guid.NewGuid(), "Empty", "")),
+            new(new(Guid.NewGuid(), "Blank", " \t\r\n")),
+            new(new(Guid.NewGuid(), "Claim only", "", [new(claim.RevisionId, 0)]))
+        ];
+        var draft = new DossierDraft(Guid.NewGuid(), Guid.NewGuid(), null, "Dossier", "Description", "Summary",
+            new(Guid.NewGuid(), "Main", "Main body"), links, [], [claim]);
+        new IndexDossiers(store).SaveDossier(workspace, "research", draft, CancellationToken.None);
+
+        DossierOutline outline = store.ReadDossier(workspace, "research", draft.DossierId, null);
+
+        Assert.Equal(new[] { "Written", "Empty", "Blank", "Claim only" }, outline.Subpages.Select(link => link.Title));
+        Assert.Equal(new[] { true, false, false, true }, outline.Subpages.Select(link => link.HasContent));
     }
 
     [Fact]

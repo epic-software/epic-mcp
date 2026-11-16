@@ -33,8 +33,9 @@ public sealed class IndexModuleTests
         Assembly featureAssembly = typeof(IndexDocuments).Assembly;
         Assert.Empty(featureAssembly.GetCustomAttributes<InternalsVisibleToAttribute>());
         Assert.True(typeof(IIndexDocumentStore).IsPublic);
-        Assert.DoesNotContain(Assembly.Load("Epic.Index.Data.Sql").GetExportedTypes(),
-            type => type.Name is "SqliteIndexStorageService" or "IndexDbContext");
+        // The SQL adapter publishes its data model and its registration only; stores, rows and the context stay internal.
+        Assert.Equal(new[] { "IndexDataModel", "IndexSqlRegistration" },
+            Assembly.Load("Epic.Index.Data.Sql").GetExportedTypes().Select(type => type.Name).Order(StringComparer.Ordinal));
     }
 
     [Fact]
