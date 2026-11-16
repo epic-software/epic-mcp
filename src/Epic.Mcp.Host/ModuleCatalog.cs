@@ -1,5 +1,4 @@
 using Epic.Mcp;
-using Epic.Modules.DomainDrivenDesign;
 using Epic.Modules.Index;
 using Epic.Modules.Reviews;
 using Epic.Modules.Workspace;
@@ -18,7 +17,6 @@ public static class ModuleCatalog
     public static IReadOnlyList<ModuleRegistration> Registrations { get; } = Array.AsReadOnly<ModuleRegistration>(
     [
         new(WorkspaceModule.ModuleId, [], () => new WorkspaceModule()),
-        new(DomainDrivenDesignModule.ModuleId, [WorkspaceModule.ModuleId], () => new DomainDrivenDesignModule()),
         new(IndexModule.ModuleId, [WorkspaceModule.ModuleId], () => new IndexModule()),
         new(WorkspaceCatalogModule.ModuleId, [WorkspaceModule.ModuleId], () => new WorkspaceCatalogModule()),
         new(ReviewsModule.ModuleId, [WorkspaceModule.ModuleId, WorkspaceCatalogModule.ModuleId], () => new ReviewsModule())

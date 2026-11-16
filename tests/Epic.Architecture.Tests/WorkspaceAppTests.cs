@@ -14,7 +14,6 @@ namespace Epic.Architecture.Tests;
 public sealed class WorkspaceAppTests
 {
     private const string Uri = "ui://epic/workspace/v3/app.html";
-    private const string SeedContext = "CTX-PR-REVIEW";
     private static readonly ClientCapabilities s_apps = JsonSerializer.Deserialize<ClientCapabilities>(
         """{"extensions":{"io.modelcontextprotocol/ui":{"mimeTypes":["text/html;profile=mcp-app"]}}}""")!;
 
@@ -173,7 +172,6 @@ public sealed class WorkspaceAppTests
             JsonElement open = await Call(server, "open");
             Assert.Equal("workspace", open.GetProperty("mode").GetString());
             Assert.True(open.GetProperty("reviewsAvailable").GetBoolean());
-            Assert.False(open.GetProperty("domainDrivenDesignAvailable").GetBoolean());
             Assert.False(open.TryGetProperty("conceptCount", out _));
             JsonElement identity = open.GetProperty("workspace");
             Assert.Equal("Epic Development", identity.GetProperty("name").GetString());
@@ -198,87 +196,6 @@ public sealed class WorkspaceAppTests
             Assert.Empty((await Call(server, "reviews_catalog", ("workspaceId", second.GetProperty("id").GetGuid())))
                 .GetProperty("repositories").EnumerateArray());
             Assert.True(!ambiguous.TryGetProperty("workspace", out JsonElement selection) || selection.ValueKind == JsonValueKind.Null);
-        }
-    }
-
-    [Fact]
-    public async Task PublishedModule_PersistsScopedEditsAcrossRestartsAndComposesWithFindings()
-    {
-        var path = Path.Combine(ServerProcess.Repository, "artifacts", "tests", $"workspace-{Guid.NewGuid():N}.db");
-        var environment = new Dictionary<string, string?> { ["EPIC_DATABASE"] = path };
-        string contextId;
-        string rootId;
-        string fieldId;
-        await using (ServerProcess server = await ServerProcess.StartAsync("reviews,workspace,workspace-catalog,domain-driven-design", extra: environment, capabilities: s_apps))
-        {
-            JsonElement model = await Call(server, "model_get");
-            var workspace = Path.Combine(ServerProcess.Repository, "src", "Epic.DomainDrivenDesign.Domain");
-            using var seed = JsonDocument.Parse(await File.ReadAllTextAsync(Path.Combine(workspace, "seed.json")));
-            using var definitions = JsonDocument.Parse(await File.ReadAllTextAsync(Path.Combine(workspace, "finding-model.json")));
-            IEnumerable<JsonElement> concepts = seed.RootElement.GetProperty("concepts").EnumerateArray()
-                .Concat(definitions.RootElement.GetProperty("concepts").EnumerateArray())
-                .GroupBy(item => item.GetProperty("id").GetString()).Select(group => group.Last());
-            AssertSeed("boundedContexts", seed.RootElement.GetProperty("boundedContexts").EnumerateArray());
-            AssertSeed("concepts", concepts);
-            AssertSeed("relationships", definitions.RootElement.GetProperty("relationships").EnumerateArray());
-
-            void AssertSeed(string collection, IEnumerable<JsonElement> expected)
-            {
-                JsonElement[] stored = model.GetProperty(collection).EnumerateArray().ToArray();
-                foreach (JsonElement item in expected)
-                {
-                    Assert.Contains(stored, row => item.EnumerateObject().All(property =>
-                        row.TryGetProperty(property.Name, out JsonElement value) && JsonElement.DeepEquals(property.Value, value)));
-                }
-            }
-            await Error(server, "context_create", "Name is required", ("input", Context(" ")));
-            await Error(server, "context_create", "Purpose is required", ("input", new { name = "Invalid", purpose = " ", reviewStatus = "Draft" }));
-            await Error(server, "context_create", "Review status", ("input", new { name = "Invalid", purpose = "Purpose", reviewStatus = "Published" }));
-            contextId = Id(await Call(server, "context_create", ("input", Context("Payments"))));
-            await Error(server, "concept_create", "200 characters", ("contextId", contextId), ("input", Concept(new string('a', 201), null)));
-            await Error(server, "concept_create", "Definition is required", ("contextId", contextId), ("input", new { name = "Invalid", definition = " ", kind = "Entity", reviewStatus = "Draft" }));
-            await Error(server, "concept_create", "Kind must", ("contextId", contextId), ("input", Concept("Invalid", "Service")));
-            Assert.Equal(contextId, Id(await Call(server, "context_update", ("id", contextId), ("input", Context("Collections")))));
-            await Error(server, "context_update", "changed", ("id", contextId), ("input", Context("Stale draft")));
-            rootId = Id(await Call(server, "concept_create", ("contextId", contextId), ("input", Concept("Payment", "AggregateRoot"))));
-            await Error(server, "concept_create", "name is already", ("contextId", contextId), ("input", Concept(" payment ", "Entity")));
-            await Error(server, "concept_update", "not found", ("contextId", SeedContext), ("id", rootId), ("input", Concept("Other", "Entity")));
-            JsonElement member = await Call(server, "member_create", ("contextId", contextId), ("sourceId", rootId),
-                ("input", Concept("Installment", "Entity")), ("role", "Installments"));
-            var entityId = Id(member.GetProperty("concept"));
-            Assert.Equal(entityId, Assert.Single(member.GetProperty("relationships").EnumerateArray()).GetProperty("targetId").GetString());
-            await Error(server, "concept_update", "Reassign", ("contextId", contextId), ("id", rootId), ("input", Concept("Payment", "Entity")));
-            await Error(server, "concept_update", "Only classified", ("contextId", contextId), ("id", entityId), ("input", Concept("Installment", "AggregateRoot")));
-
-            await Error(server, "field_create", "120 characters", ("contextId", contextId), ("conceptId", rootId), ("input", new { name = "Field", dataType = new string('a', 121), required = true }));
-            await Error(server, "field_create", "Required must", ("contextId", contextId), ("conceptId", rootId), ("input", new { name = "Field", dataType = "text" }));
-            fieldId = Id(await Call(server, "field_create", ("contextId", contextId), ("conceptId", rootId), ("input", Field("RecordedAt", true))));
-            await Error(server, "field_create", "name is already", ("contextId", contextId), ("conceptId", rootId), ("input", Field(" recordedat ", false)));
-            await Error(server, "field_update", "not found", ("contextId", contextId), ("conceptId", entityId), ("id", fieldId), ("input", Field("Wrong", false)));
-            await Error(server, "field_delete", "not found", ("contextId", contextId), ("conceptId", entityId), ("id", fieldId));
-            await Call(server, "field_update", ("contextId", contextId), ("conceptId", rootId), ("id", fieldId), ("input", Field("CapturedAt", false)));
-            await Error(server, "relationship_save", "not found", ("contextId", contextId), ("sourceId", rootId), ("input", Link("Foreign", "CON-FINDING", "References")));
-            await Call(server, "relationship_save", ("contextId", contextId), ("sourceId", rootId), ("input", Link("Installments", entityId, "References")));
-        }
-
-        await using (ServerProcess server = await ServerProcess.StartAsync("workspace,domain-driven-design", extra: environment, capabilities: s_apps))
-        {
-            JsonElement model = await Call(server, "model_get");
-            Assert.Equal("Collections", model.GetProperty("boundedContexts").EnumerateArray().Single(item => Id(item) == contextId).GetProperty("name").GetString());
-            JsonElement field = Assert.Single(model.GetProperty("fields").EnumerateArray(), item => Id(item) == fieldId);
-            Assert.Equal(fieldId, Id(field));
-            Assert.False(field.GetProperty("required").GetBoolean());
-            Assert.Equal("CapturedAt", field.GetProperty("name").GetString());
-            Assert.Equal("References", model.GetProperty("relationships").EnumerateArray().Single(item => item.GetProperty("sourceId").GetString() == rootId).GetProperty("kind").GetString());
-            await Call(server, "field_delete", ("contextId", contextId), ("conceptId", rootId), ("id", fieldId));
-            await Call(server, "relationship_delete", ("contextId", contextId), ("sourceId", rootId), ("role", "Installments"));
-            await Call(server, "concept_update", ("contextId", contextId), ("id", rootId), ("input", Concept("Payment", "Entity")));
-            JsonElement after = await Call(server, "model_get");
-            Assert.DoesNotContain(after.GetProperty("fields").EnumerateArray(), item => Id(item) == fieldId);
-            Assert.Equal(model.GetProperty("relationships").EnumerateArray()
-                    .Where(item => item.GetProperty("sourceId").GetString() != rootId).Select(item => item.GetRawText()),
-                after.GetProperty("relationships").EnumerateArray().Select(item => item.GetRawText()));
-            Assert.Contains(after.GetProperty("concepts").EnumerateArray(), item => item.GetProperty("name").GetString() == "Installment");
         }
     }
 
@@ -492,47 +409,10 @@ public sealed class WorkspaceAppTests
     }
 
     [Fact]
-    public async Task Containment_RejectsSecondOwnersCyclesAndPartialMemberCreation()
-    {
-        await using ServerProcess server = await ServerProcess.StartAsync("workspace,domain-driven-design", capabilities: s_apps);
-        var context = Id(await Call(server, "context_create", ("input", Context("Ownership"))));
-        var root = await Create("Root", "AggregateRoot");
-        var other = await Create("Other", "AggregateRoot");
-        var entity = await Create("Entity", "Entity");
-        var a = await Create("A", "ValueObject");
-        var b = await Create("B", "ValueObject");
-        await SaveLink(root, "Owner", entity, "Contains");
-        await SaveLink(root, "Shared", a, "Contains");
-        await SaveLink(other, "Shared", a, "Contains");
-        await SaveLink(a, "B", b, "Contains");
-        await RejectLink(other, "Second owner", entity, "one containing definition");
-        await RejectLink(b, "Cycle", a, "cycle");
-        await RejectLink(a, "Self", a, "cycle");
-        await RejectLink(a, "Entity", entity, "value object");
-        await RejectLink(root, "Root child", other, "Aggregate roots");
-        await SaveLink(other, "Reference", entity, "References");
-        await SaveLink(b, "Back reference", a, "References");
-
-        JsonElement before = await Call(server, "model_get");
-        await Error(server, "member_create", "Aggregate roots", ("contextId", context), ("sourceId", root), ("role", "Invalid"), ("input", Concept("Invalid", "AggregateRoot")));
-        await Error(server, "member_create", "role is already", ("contextId", context), ("sourceId", root), ("role", " Owner "), ("input", Concept("Duplicate role", "ValueObject")));
-        await Error(server, "member_create", "name is already", ("contextId", context), ("sourceId", root), ("role", "Unused"), ("input", Concept("Entity", "Entity")));
-        Assert.True(JsonElement.DeepEquals(before, await Call(server, "model_get")));
-
-        async Task<string> Create(string name, string kind) =>
-            Id(await Call(server, "concept_create", ("contextId", context), ("input", Concept(name, kind))));
-        Task<JsonElement> SaveLink(string source, string role, string target, string kind) =>
-            Call(server, "relationship_save", ("contextId", context), ("sourceId", source), ("input", Link(role, target, kind)));
-        Task RejectLink(string source, string role, string target, string message) =>
-            Error(server, "relationship_save", message, ("contextId", context), ("sourceId", source), ("input", Link(role, target, "Contains")));
-    }
-
-    [Fact]
     public async Task AppVisibilityDoesNotGrantWritePermission()
     {
-        await using ServerProcess server = await ServerProcess.StartAsync("reviews,workspace,workspace-catalog,domain-driven-design",
-            extra: new() { ["MCP_ALLOWED_ACTIONS"] = "workspace.read,domain-driven-design.read" }, capabilities: s_apps);
-        JsonElement before = await Call(server, "model_get");
+        await using ServerProcess server = await ServerProcess.StartAsync("reviews,workspace,workspace-catalog",
+            extra: new() { ["MCP_ALLOWED_ACTIONS"] = "workspace.read" }, capabilities: s_apps);
         await Error(server, "reviews_catalog", "not authorized", ("workspaceId", Guid.Empty));
         var identity = new { repository = new { provider = "ado", organization = "team", nativeRepositoryId = "repo" }, reference = "number:42" };
         CallToolResult denied = await server.Client.CallToolAsync("reviews_pull_request_review", new Dictionary<string, object?>
@@ -543,10 +423,8 @@ public sealed class WorkspaceAppTests
         });
         Assert.True(denied.IsError);
         Assert.Contains("not authorized", Assert.IsType<TextContentBlock>(Assert.Single(denied.Content)).Text);
-        await Error(server, "context_create", "not authorized", ("input", Context("Denied")));
         await Error(server, "browse_folders", "not authorized");
         await Error(server, "launch", "not authorized", ("draftId", Guid.NewGuid()), ("name", "Denied"), ("repositories", Array.Empty<object>()));
-        Assert.True(JsonElement.DeepEquals(before, await Call(server, "model_get")));
     }
 
     /// <summary>
@@ -586,16 +464,10 @@ public sealed class WorkspaceAppTests
     private static (string Name, object Value)[] SettingsEdit(string url, string style) => [("pageId", "connector.ado"),
         ("values", new { azureDevOpsOrganizationUrl = url, azureDevOpsCommentWritingStyle = style })];
 
-    private static object Context(string name) => new { name, purpose = "Describe the boundary.", reviewStatus = "Draft", expectedVersion = 0 };
-    private static object Concept(string name, string? kind) => new { name, definition = "Describe the definition.", kind, reviewStatus = "Draft", expectedVersion = 0 };
-    private static object Field(string name, bool required) => new { name, dataType = "datetime", required, expectedVersion = 0 };
-    private static object Link(string role, string targetId, string kind) => new { role, targetId, kind };
-    private static string Id(JsonElement value) => value.GetProperty("id").GetString()!;
-
     private static async Task<JsonElement> Call(ServerProcess server, string operation, params (string Name, object Value)[] arguments)
     {
         using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(30));
-        CallToolResult result = await server.Client.CallToolAsync((operation.StartsWith("reviews_", StringComparison.Ordinal) || operation.StartsWith("settings_", StringComparison.Ordinal)) ? operation : (operation.StartsWith("model_", StringComparison.Ordinal) || operation.StartsWith("context_", StringComparison.Ordinal) || operation.StartsWith("concept_", StringComparison.Ordinal) || operation.StartsWith("field_", StringComparison.Ordinal) || operation.StartsWith("member_", StringComparison.Ordinal) || operation.StartsWith("relationship_", StringComparison.Ordinal) ? "domain_driven_design_" : "workspace_") + operation,
+        CallToolResult result = await server.Client.CallToolAsync((operation.StartsWith("reviews_", StringComparison.Ordinal) || operation.StartsWith("settings_", StringComparison.Ordinal)) ? operation : "workspace_" + operation,
             arguments.ToDictionary(pair => pair.Name, pair => (object?)pair.Value), cancellationToken: timeout.Token);
         Assert.False(result.IsError == true, string.Join(" ", result.Content.OfType<TextContentBlock>().Select(item => item.Text)));
         return result.StructuredContent!.Value;
@@ -604,7 +476,7 @@ public sealed class WorkspaceAppTests
     private static async Task Error(ServerProcess server, string operation, string message, params (string Name, object Value)[] arguments)
     {
         using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(30));
-        CallToolResult result = await server.Client.CallToolAsync((operation.StartsWith("reviews_", StringComparison.Ordinal) || operation.StartsWith("settings_", StringComparison.Ordinal)) ? operation : (operation.StartsWith("model_", StringComparison.Ordinal) || operation.StartsWith("context_", StringComparison.Ordinal) || operation.StartsWith("concept_", StringComparison.Ordinal) || operation.StartsWith("field_", StringComparison.Ordinal) || operation.StartsWith("member_", StringComparison.Ordinal) || operation.StartsWith("relationship_", StringComparison.Ordinal) ? "domain_driven_design_" : "workspace_") + operation,
+        CallToolResult result = await server.Client.CallToolAsync((operation.StartsWith("reviews_", StringComparison.Ordinal) || operation.StartsWith("settings_", StringComparison.Ordinal)) ? operation : "workspace_" + operation,
             arguments.ToDictionary(pair => pair.Name, pair => (object?)pair.Value), cancellationToken: timeout.Token);
         Assert.True(result.IsError == true);
         Assert.Contains(message, Assert.IsType<TextContentBlock>(Assert.Single(result.Content)).Text);

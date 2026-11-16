@@ -1,5 +1,4 @@
 import { externalHttpUrl } from "@epic/web-ui/links"
-import { createDomainDrivenDesignGateway } from "../modules/domain-driven-design/gateway.ts"
 import { mergeReviewMembership, type PullRequestReviewReference } from "./review-membership.ts"
 import type { App } from "@modelcontextprotocol/ext-apps"
 import type { SettingsPageDefinition, WorkspaceGateway, WorkspaceIdentity, RepositoryReviewCatalog } from "./workspace-gateway.ts"
@@ -22,7 +21,6 @@ export type WorkspaceEntry = ({ mode: "workspace" } | { mode: "setup"; firstWork
   workspace?: WorkspaceIdentity
   workspaces: WorkspaceIdentity[]
   reviewsAvailable: boolean
-  domainDrivenDesignAvailable: boolean
   context?: WorkspaceContext
   selectionSource?: "thread" | "project" | "explicit" | null
 }
@@ -47,7 +45,7 @@ export interface WorkspaceSetupGateway {
   launchWorkspace: (draftId: string, name: string, repositories: WorkspaceRepositoryDraft[]) => Promise<WorkspaceIdentity>
 }
 
-export function createMcpWorkspaceGateway(app: Pick<App, "callServerTool" | "openLink">, workspaceId?: string, reviewsAvailable = false, domainDrivenDesignAvailable = false): WorkspaceGateway & WorkspaceSetupGateway {
+export function createMcpWorkspaceGateway(app: Pick<App, "callServerTool" | "openLink">, workspaceId?: string, reviewsAvailable = false): WorkspaceGateway & WorkspaceSetupGateway {
   async function call<T>(operation: string, args: Record<string, unknown>, signal?: AbortSignal): Promise<T> {
     const result = await app.callServerTool({ name: operation, arguments: args }, { signal })
     if (result.isError) {
@@ -64,7 +62,6 @@ export function createMcpWorkspaceGateway(app: Pick<App, "callServerTool" | "ope
   }
 
   return {
-    ...createDomainDrivenDesignGateway(call, domainDrivenDesignAvailable),
     async openExternalLink(url) {
       const target = externalHttpUrl(url)
       if (!target) throw new Error("Only HTTP and HTTPS links can be opened.")

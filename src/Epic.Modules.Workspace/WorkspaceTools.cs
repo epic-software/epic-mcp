@@ -19,7 +19,7 @@ namespace Epic.Modules.Workspace;
 /// </remarks>
 [McpServerToolType]
 internal sealed class WorkspaceTools(WorkspaceRegistration registration,
-    ICapabilityAuthorization authorization, IServiceProviderIsService services, ICapabilityAvailability availability, WorkspaceContextLinks links)
+    ICapabilityAuthorization authorization, IServiceProviderIsService services, WorkspaceContextLinks links)
 {
     /// <summary>
     /// Associates tools with the view for the current Workspace contract.
@@ -116,7 +116,6 @@ internal sealed class WorkspaceTools(WorkspaceRegistration registration,
             entry.Workspace,
             entry.Workspaces,
             ReviewsAvailable,
-            DomainDrivenDesignAvailable = availability.Exists("domain-driven-design.read"),
             Context = context,
             SelectionSource = selectionSource
         }, summary);

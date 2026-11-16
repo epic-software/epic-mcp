@@ -81,7 +81,7 @@ else
   for file in Epic.Mcp.Host Epic.Database.Migrations Epic.Workspace.Contracts.dll Epic.Reviews.Contracts.dll libe_sqlite3.so; do
     [ -f "$contents/$file" ] || { echo "Invalid release bundle: missing $file." >&2; exit 1; }
   done
-  for module in Workspace DomainDrivenDesign Index WorkspaceCatalog Reviews; do
+  for module in Workspace Index WorkspaceCatalog Reviews; do
     [ -f "$contents/Epic.Modules.$module.dll" ] || { echo "Invalid release bundle: missing $module module." >&2; exit 1; }
   done
   chmod +x "$contents/Epic.Mcp.Host" "$contents/Epic.Database.Migrations"
@@ -111,5 +111,5 @@ else
   [ "$database_moved" -eq 0 ] || printf 'Previous database: %s\n' "$database_backup"
 fi
 printf 'Database: %s\n' "$database"
-printf 'Register with Codex: codex mcp add epic --env "EPIC_DATABASE=%s" --env MCP_MODULES=reviews,index,workspace-catalog,domain-driven-design -- "%s/Epic.Mcp.Host"\n' "$database" "$current"
+printf 'Register with Codex: codex mcp add epic --env "EPIC_DATABASE=%s" --env MCP_MODULES=reviews,index,workspace-catalog -- "%s/Epic.Mcp.Host"\n' "$database" "$current"
 echo 'Reconnect your MCP client. Run this installer again to update.'

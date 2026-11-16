@@ -5,7 +5,6 @@
   <Import Project="../TestProject.props" />
   <ItemGroup>
     <Compile Include="../Fixtures/RegisteredTools.cs" Link="Fixtures/RegisteredTools.cs" />
-    <ProjectReference Include="../../src/Epic.DomainDrivenDesign.Domain/Epic.DomainDrivenDesign.Domain.csproj" />
     <ProjectReference Include="../../src/Epic.Modules.Workspace/Epic.Modules.Workspace.csproj" />
     <ProjectReference Include="../../src/Epic.Reviews.Contracts/Epic.Reviews.Contracts.csproj" />
     <ProjectReference Include="../../src/Epic.Workspace.Contracts/Epic.Workspace.Contracts.csproj" />

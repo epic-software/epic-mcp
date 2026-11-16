@@ -60,7 +60,7 @@ export async function verifyMcp({ command, args, cwd, env }) {
     const index = "ui://epic/index/app.html"
     const { tools } = await request("tools/list")
     for (const name of ["findings_register", "flags_register", "index_catalog", "workspace_open", "workspace_catalog",
-      "domain_driven_design_model_get", "workspace_findings_list", "settings_pages_list", "settings_page_get", "settings_page_save"]) {
+      "workspace_findings_list", "settings_pages_list", "settings_page_get", "settings_page_save"]) {
       assert(tools.some(tool => tool.name === name), "Missing packaged tool " + name)
     }
     const open = tools.find(tool => tool.name === "workspace_open")
@@ -95,11 +95,6 @@ export async function verifyMcp({ command, args, cwd, env }) {
       const { contents } = await request("resources/read", { uri })
       assert(contents.some(content => content.uri === uri && content.mimeType === "text/html;profile=mcp-app" && content.text),
         "Missing app HTML for " + uri)
-      if (uri === workspace) {
-        const html = contents.find(content => content.uri === uri).text
-        assert.doesNotMatch(html, /\bworkspace_(?:model_get|context_(?:create|update)|concept_(?:create|update)|field_(?:create|update|delete)|member_create|relationship_(?:save|delete))\b/,
-          "Workspace HTML must not call retired definition tools.")
-      }
       if (uri === workspace && env.EPIC_WORKSPACE_UI) {
         assert.equal(contents.find(content => content.uri === uri).text,
           readFileSync(env.EPIC_WORKSPACE_UI, "utf8"), "Workspace must serve the configured UI build.")
@@ -107,10 +102,6 @@ export async function verifyMcp({ command, args, cwd, env }) {
     }
     const entry = await call("workspace_open")
     assert(["workspace", "setup"].includes(entry?.mode), "Workspace could not open.")
-    const domainAvailable = tools.some(tool => tool.name === "domain_driven_design_model_get")
-    assert.equal(entry.domainDrivenDesignAvailable, domainAvailable,
-      "Workspace must advertise the selected definition tools.")
-    if (domainAvailable) await call("domain_driven_design_model_get")
     const { workspaces } = await call("workspace_catalog")
     assert(Array.isArray(workspaces), "Workspace could not read its catalog.")
     const workspaceId = workspaces[0]?.id ?? "00000000-0000-0000-0000-000000000000"

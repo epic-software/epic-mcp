@@ -5,9 +5,7 @@
   <Import Project="../TestProject.props" />
   <ItemGroup>
     <Compile Include="../Fixtures/CatalogSeed.cs" Link="Fixtures/CatalogSeed.cs" />
-    <ProjectReference Include="../../src/Epic.Modules.DomainDrivenDesign/Epic.Modules.DomainDrivenDesign.csproj" />
     <ProjectReference Include="../../src/Epic.Modules.WorkspaceCatalog/Epic.Modules.WorkspaceCatalog.csproj" />
-    <ProjectReference Include="../../src/Epic.DomainDrivenDesign.Domain/Epic.DomainDrivenDesign.Domain.csproj" />
     <ProjectReference Include="../../src/Epic.Modules.Workspace/Epic.Modules.Workspace.csproj" />
     <ProjectReference Include="../../src/Epic.Modules.Index/Epic.Modules.Index.csproj" />
     <ProjectReference Include="../../src/Epic.Reviews.Contracts/Epic.Reviews.Contracts.csproj" />

@@ -9,7 +9,6 @@ internal static class CompositionCases
     {
         ["workspace"] = ["settings_pages_list", "settings_page_get", "settings_page_save", "workspace_open", "create_workspace", "workspace_context_resolve", "workspace_context_link", "workspace_context_unlink", "open_work_item", "workspace_browse_folders", "workspace_launch", "repository_changes_list", "repository_changes_patch", "repository_commits_list"],
         ["workspace-catalog"] = ["workspace_catalog"],
-        ["domain-driven-design"] = ["domain_driven_design_model_get", "domain_driven_design_context_create", "domain_driven_design_context_update", "domain_driven_design_concept_create", "domain_driven_design_concept_update", "domain_driven_design_field_create", "domain_driven_design_field_update", "domain_driven_design_field_delete", "domain_driven_design_member_create", "domain_driven_design_relationship_save", "domain_driven_design_relationship_delete"],
         ["reviews"] = ["reviews_catalog", "findings_register", "findings_get", "findings_query", "flags_register", "reviews_list", "reviews_pull_request_review", "reviews_pull_request_detail",
             "workspace_findings_list", "workspace_flag_decide", "reviews_finding_detail", "reviews_flag_detail", "reviews_finding_comment_post"],
         ["index"] = ["index_open", "index_catalog", "index_document_read", "index_create", "index_folder_create", "index_upload",
@@ -21,7 +20,6 @@ internal static class CompositionCases
     {
         ["workspace"] = [],
         ["workspace-catalog"] = [],
-        ["domain-driven-design"] = [],
         ["reviews"] = ["reviews.register", "reviews.read", "reviews.query"],
         ["index"] = []
     };
@@ -29,7 +27,6 @@ internal static class CompositionCases
     {
         ["workspace"] = "Epic.Modules.Workspace",
         ["workspace-catalog"] = "Epic.Modules.WorkspaceCatalog",
-        ["domain-driven-design"] = "Epic.Modules.DomainDrivenDesign",
         ["reviews"] = "Epic.Reviews",
         ["index"] = "Epic.Modules.Index"
     };
@@ -37,7 +34,6 @@ internal static class CompositionCases
     {
         ["workspace"] = ["workspace_app", "workspace_diagram_renderer"],
         ["workspace-catalog"] = [],
-        ["domain-driven-design"] = [],
         ["reviews"] = ["findings_recent"],
         ["index"] = ["index_app", "index_diagram_renderer"]
     };

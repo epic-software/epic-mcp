@@ -14,7 +14,7 @@ $build = (Resolve-Path -LiteralPath $PackageRoot).Path
 $profile = @{ enabled = $true; transport = @{
   type = 'stdio'; command = (Get-Command node -CommandType Application | Select-Object -First 1).Source
   args = @((Join-Path $repository 'scripts/dev/Trace-WorkspaceMcp.mjs'), (Get-Command dotnet -CommandType Application | Select-Object -First 1).Source, "--current=$name")
-  env = @{ EPIC_DATABASE = $database; MCP_MODULES = 'reviews,index,workspace-catalog,domain-driven-design' }
+  env = @{ EPIC_DATABASE = $database; MCP_MODULES = 'reviews,index,workspace-catalog' }
 } }
 function codex {
   if ($args[0] -ne 'mcp' -or $args[1] -ne 'get' -or $args[2] -ne $name) { throw 'Unexpected registration mutation in a development test.' }
@@ -44,7 +44,7 @@ try {
   $profile.transport.env.MCP_MODULES = ''
   Assert-Failure 'stdio verification failed' { & $entry update -Name $name -Build $build }
   if ((Get-FileHash -LiteralPath $database -Algorithm SHA256).Hash -ne $before -or (Get-Content -LiteralPath $pointer -Raw) -ne $selection) { throw 'Failed verification changed the selected build or database.' }
-  $profile.transport.env.MCP_MODULES = 'reviews,index,workspace-catalog,domain-driven-design'
+  $profile.transport.env.MCP_MODULES = 'reviews,index,workspace-catalog'
   if ($IsWindows) {
     $held = [IO.File]::Open($pointer, 'Open', 'Read', 'Read')
     try { Assert-Failure 'used by another process|access|permission' { & $entry update -Name $name -Build $build } }

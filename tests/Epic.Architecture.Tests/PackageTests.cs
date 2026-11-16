@@ -13,7 +13,7 @@ public sealed class PackageTests
     public void PublishedHost_ContainsAllModulesAndSqliteInOneDirectory()
     {
         string root = ServerProcess.PublishRoot;
-        foreach (string name in new[] { "Workspace", "DomainDrivenDesign", "Index", "WorkspaceCatalog", "Reviews" })
+        foreach (string name in new[] { "Workspace", "Index", "WorkspaceCatalog", "Reviews" })
         {
             Assert.True(File.Exists(Path.Combine(root, $"Epic.Modules.{name}.dll")));
         }

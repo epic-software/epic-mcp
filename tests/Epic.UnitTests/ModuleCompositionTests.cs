@@ -95,9 +95,9 @@ public sealed class ModuleCompositionTests
     /// Keeps the supported release inventory independent of its configuration parser.
     /// </summary>
     [Fact]
-    public void BuiltInCatalog_ContainsTheFiveSupportedFeatureIds()
+    public void BuiltInCatalog_ContainsTheFourSupportedFeatureIds()
     {
-        Assert.Equal(new[] { "workspace", "domain-driven-design", "index", "workspace-catalog", "reviews" },
+        Assert.Equal(new[] { "workspace", "index", "workspace-catalog", "reviews" },
             ModuleCatalog.Registrations.Select(registration => registration.Id));
     }
 

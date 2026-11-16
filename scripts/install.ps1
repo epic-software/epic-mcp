@@ -69,7 +69,7 @@ try {
     $contents = Join-Path $stage 'contents'
     Expand-Archive -LiteralPath $archive -DestinationPath $contents
     $required = @('Epic.Mcp.Host.exe', 'Epic.Database.Migrations.exe', 'Epic.Workspace.Contracts.dll', 'Epic.Reviews.Contracts.dll', 'e_sqlite3.dll')
-    $required += @('Workspace', 'DomainDrivenDesign', 'Index', 'WorkspaceCatalog', 'Reviews') | ForEach-Object { "Epic.Modules.$_.dll" }
+    $required += @('Workspace', 'Index', 'WorkspaceCatalog', 'Reviews') | ForEach-Object { "Epic.Modules.$_.dll" }
     foreach ($file in $required) {
       if (-not (Test-Path -LiteralPath (Join-Path $contents $file) -PathType Leaf)) { throw "Invalid release bundle: missing $file." }
     }
@@ -109,7 +109,7 @@ try {
     if ($databaseMoved) { Write-Host "Previous database: $databaseBackup" }
   }
   Write-Host "Database: $Database"
-  Write-Host "Register with Codex: codex mcp add epic --env `"EPIC_DATABASE=$Database`" --env MCP_MODULES=reviews,index,workspace-catalog,domain-driven-design -- `"$current\Epic.Mcp.Host.exe`""
+  Write-Host "Register with Codex: codex mcp add epic --env `"EPIC_DATABASE=$Database`" --env MCP_MODULES=reviews,index,workspace-catalog -- `"$current\Epic.Mcp.Host.exe`""
   Write-Host 'Reconnect your MCP client. Run this installer again to update.'
 }
 finally {

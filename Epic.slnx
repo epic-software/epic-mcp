@@ -9,11 +9,6 @@
     <Project Path="src/Epic.Infra.Sqlite/Epic.Infra.Sqlite.csproj" />
     <Project Path="src/Epic.Database.Migrations/Epic.Database.Migrations.csproj" />
   </Folder>
-  <Folder Name="/src/modules/ddd/">
-    <Project Path="src/Epic.DomainDrivenDesign.Domain/Epic.DomainDrivenDesign.Domain.csproj" />
-    <Project Path="src/Epic.DomainDrivenDesign.Data.Sql/Epic.DomainDrivenDesign.Data.Sql.csproj" />
-    <Project Path="src/Epic.Modules.DomainDrivenDesign/Epic.Modules.DomainDrivenDesign.csproj" />
-  </Folder>
   <Folder Name="/src/modules/workspace-catalog/">
     <Project Path="src/Epic.Workspace.Contracts/Epic.Workspace.Contracts.csproj" />
     <Project Path="src/Epic.Modules.WorkspaceCatalog/Epic.Modules.WorkspaceCatalog.csproj" />

@@ -1,3 +1,0 @@
-<Project Sdk="Microsoft.NET.Sdk">
-  <PropertyGroup><Description>Bounded context definitions, graph rules and transaction ports without storage or protocol dependencies.</Description></PropertyGroup>
-</Project>

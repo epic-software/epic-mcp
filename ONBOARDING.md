@@ -44,7 +44,7 @@ Upload callers must supply `uploadId` and retain it for an identical retry. See 
 
 ```powershell
 $env:EPIC_DATABASE = Join-Path $PWD 'artifacts/epic.db'
-codex mcp add epic --env "EPIC_DATABASE=$env:EPIC_DATABASE" --env MCP_MODULES=reviews,index,workspace-catalog,domain-driven-design -- dotnet "$PWD/artifacts/epic/Epic.Mcp.Host.dll"
+codex mcp add epic --env "EPIC_DATABASE=$env:EPIC_DATABASE" --env MCP_MODULES=reviews,index,workspace-catalog -- dotnet "$PWD/artifacts/epic/Epic.Mcp.Host.dll"
 codex mcp list
 ```
 
@@ -86,9 +86,8 @@ Set `MCP_MODULES` to a comma-separated list. The registration above enables all 
 | `reviews` | Pull request reviews, Findings and Flags. Requires `workspace-catalog`. |
 | `index` | Knowledge indexes, documents and dossiers. |
 | `workspace-catalog` | Published workspace and repository discovery through `workspace_catalog`. |
-| `domain-driven-design` | The DOMAIN navigation, bounded contexts, definitions, fields and relationships in the Workspace app. |
 
-An unset or empty `MCP_MODULES` loads Workspace only. Add `domain-driven-design` to enable DOMAIN. Add `workspace-catalog` when selecting Reviews; dependencies must be selected explicitly. See [DomainDrivenDesign boundary checks](tests/Epic.Architecture.Tests/DomainDrivenDesignTests.cs) for ownership and permission changes.
+An unset or empty `MCP_MODULES` loads Workspace only. Add `workspace-catalog` when selecting Reviews; dependencies must be selected explicitly. See [module boundary checks](tests/Epic.Architecture.Tests/WorkspaceCatalogModuleTests.cs) for catalog ownership and permission changes.
 
 All modules ship in one flat release. Configuration selects active features; modules are not installed independently. `MCP_MODULE_ROOT` is unsupported. Apply database migrations before starting an updated release. See [module composition checks](tests/Epic.Architecture.Tests/CompositionTests.cs) and [dependency rules](tests/Epic.Architecture.Tests/LayeringTests.cs).
 
@@ -142,7 +141,7 @@ To use Workspace or Index in a browser, publish the host and prepare the databas
 ./epic.ps1 index
 ```
 
-Open the local URL printed by the launcher, including its `key`. The key changes on every launch and the host page refuses requests without it, so another local process or user cannot fetch the page and use your session. The Workspace launcher enables Reviews and WorkspaceCatalog by default; `MCP_MODULES` can also select DomainDrivenDesign. The Index launcher enables Index.
+Open the local URL printed by the launcher, including its `key`. The key changes on every launch and the host page refuses requests without it, so another local process or user cannot fetch the page and use your session. The Workspace launcher enables Reviews and WorkspaceCatalog by default. The Index launcher enables Index.
 
 The launcher serves its host page on one loopback port and the app view on a second one, so the app runs on its own origin and cannot reach the host page. Browsers that refuse frames without an origin, such as the browser pane of the Claude desktop app, can therefore show it. Set `EPIC_BROWSER_PORT` to pin the host page's port; the view port stays dynamic.
 

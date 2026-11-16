@@ -14,7 +14,7 @@ try {
   execFileSync(join(root, "Epic.Database.Migrations" + extension), ["prepare", database], {
     stdio: "inherit", timeout: 120_000, windowsHide: true,
   })
-  const env = { ...process.env, MCP_MODULES: "reviews,index,workspace-catalog,domain-driven-design", EPIC_DATABASE: database }
+  const env = { ...process.env, MCP_MODULES: "reviews,index,workspace-catalog", EPIC_DATABASE: database }
   delete env.MCP_UI_URL
   delete env.MCP_MODULE_ROOT
   delete env.EPIC_WORKSPACE_UI

@@ -489,7 +489,7 @@ public sealed class ReviewsPersistenceTests
         Assert.Contains("Unsupported Epic database schema", error.Message);
         Assert.Equal("original", await db.Database.SqlQueryRaw<string>("SELECT operation_key AS Value FROM findings").SingleAsync(Token));
         Assert.Empty(await db.Database.SqlQueryRaw<string>(
-            "SELECT name AS Value FROM sqlite_schema WHERE name IN ('__EFMigrationsLock', 'BoundedContexts', 'Indexes')").ToListAsync(Token));
+            "SELECT name AS Value FROM sqlite_schema WHERE name IN ('__EFMigrationsLock', 'Workspaces', 'Indexes')").ToListAsync(Token));
     }
 
     [Fact, Trait("Requirement", "flag-decision-provenance")]

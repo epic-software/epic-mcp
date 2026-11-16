@@ -12,27 +12,6 @@ public partial class _20261114183144_ConsolidatedBaseline : Migration
     protected override void Up(MigrationBuilder migrationBuilder)
     {
         migrationBuilder.CreateTable(
-            name: "BoundedContexts",
-            columns: table => new
-            {
-                ContextId = table.Column<string>(type: "TEXT", nullable: false),
-                Name = table.Column<string>(type: "TEXT", nullable: false),
-                Purpose = table.Column<string>(type: "TEXT", nullable: false),
-                Scope = table.Column<string>(type: "TEXT", nullable: false),
-                Exclusions = table.Column<string>(type: "TEXT", nullable: false),
-                Notes = table.Column<string>(type: "TEXT", nullable: false),
-                ReviewStatus = table.Column<string>(type: "TEXT", nullable: false),
-                Version = table.Column<long>(type: "INTEGER", nullable: false, defaultValue: 0L)
-            },
-            constraints: table =>
-            {
-                table.PrimaryKey("PK_BoundedContexts", x => x.ContextId);
-                table.CheckConstraint("CK_BoundedContexts_Name", "length(trim(Name)) > 0");
-                table.CheckConstraint("CK_BoundedContexts_Purpose", "length(trim(Purpose)) > 0");
-                table.CheckConstraint("CK_BoundedContexts_ReviewStatus", "ReviewStatus IN ('Draft', 'Approved')");
-            });
-
-        migrationBuilder.CreateTable(
             name: "ConfigurationSpecs",
             columns: table => new
             {
@@ -172,34 +151,6 @@ public partial class _20261114183144_ConsolidatedBaseline : Migration
             {
                 table.PrimaryKey("PK_Workspaces", x => x.WorkspaceId);
                 table.UniqueConstraint("AK_Workspaces_WorkspaceId_OrganizationId", x => new { x.WorkspaceId, x.OrganizationId });
-            });
-
-        migrationBuilder.CreateTable(
-            name: "Concepts",
-            columns: table => new
-            {
-                ConceptId = table.Column<string>(type: "TEXT", nullable: false),
-                ContextId = table.Column<string>(type: "TEXT", nullable: false),
-                Name = table.Column<string>(type: "TEXT", nullable: false, collation: "NOCASE"),
-                Definition = table.Column<string>(type: "TEXT", nullable: false),
-                Kind = table.Column<string>(type: "TEXT", nullable: true),
-                Notes = table.Column<string>(type: "TEXT", nullable: false),
-                ReviewStatus = table.Column<string>(type: "TEXT", nullable: false),
-                Version = table.Column<long>(type: "INTEGER", nullable: false, defaultValue: 0L)
-            },
-            constraints: table =>
-            {
-                table.PrimaryKey("PK_Concepts", x => x.ConceptId);
-                table.UniqueConstraint("AK_Concepts_ContextId_ConceptId", x => new { x.ContextId, x.ConceptId });
-                table.CheckConstraint("CK_Concepts_Kind", "Kind IN ('AggregateRoot', 'Entity', 'ValueObject')");
-                table.CheckConstraint("CK_Concepts_ReviewStatus", "ReviewStatus IN ('Draft', 'Approved')");
-                table.CheckConstraint("CK_Concepts_Text", "length(trim(Name)) > 0 AND length(trim(Definition)) > 0");
-                table.ForeignKey(
-                    name: "FK_Concepts_BoundedContexts_ContextId",
-                    column: x => x.ContextId,
-                    principalTable: "BoundedContexts",
-                    principalColumn: "ContextId",
-                    onDelete: ReferentialAction.Restrict);
             });
 
         migrationBuilder.CreateTable(
@@ -417,63 +368,6 @@ public partial class _20261114183144_ConsolidatedBaseline : Migration
                     columns: x => new { x.WorkspaceId, x.OrganizationId },
                     principalTable: "Workspaces",
                     principalColumns: new[] { "WorkspaceId", "OrganizationId" },
-                    onDelete: ReferentialAction.Restrict);
-            });
-
-        migrationBuilder.CreateTable(
-            name: "ConceptFields",
-            columns: table => new
-            {
-                FieldId = table.Column<string>(type: "TEXT", nullable: false),
-                ContextId = table.Column<string>(type: "TEXT", nullable: false),
-                ConceptId = table.Column<string>(type: "TEXT", nullable: false),
-                Name = table.Column<string>(type: "TEXT", nullable: false, collation: "NOCASE"),
-                DataType = table.Column<string>(type: "TEXT", nullable: false),
-                Required = table.Column<bool>(type: "INTEGER", nullable: false),
-                Notes = table.Column<string>(type: "TEXT", nullable: false),
-                Version = table.Column<long>(type: "INTEGER", nullable: false, defaultValue: 0L)
-            },
-            constraints: table =>
-            {
-                table.PrimaryKey("PK_ConceptFields", x => x.FieldId);
-                table.CheckConstraint("CK_ConceptFields_DataType", "length(trim(DataType)) BETWEEN 1 AND 120");
-                table.CheckConstraint("CK_ConceptFields_Name", "length(trim(Name)) BETWEEN 1 AND 200");
-                table.CheckConstraint("CK_ConceptFields_Required", "Required IN (0, 1)");
-                table.ForeignKey(
-                    name: "FK_ConceptFields_Concepts_ContextId_ConceptId",
-                    columns: x => new { x.ContextId, x.ConceptId },
-                    principalTable: "Concepts",
-                    principalColumns: new[] { "ContextId", "ConceptId" },
-                    onDelete: ReferentialAction.Cascade);
-            });
-
-        migrationBuilder.CreateTable(
-            name: "ConceptRelationships",
-            columns: table => new
-            {
-                ContextId = table.Column<string>(type: "TEXT", nullable: false),
-                SourceId = table.Column<string>(type: "TEXT", nullable: false),
-                Role = table.Column<string>(type: "TEXT", nullable: false),
-                TargetId = table.Column<string>(type: "TEXT", nullable: false),
-                Kind = table.Column<string>(type: "TEXT", nullable: false)
-            },
-            constraints: table =>
-            {
-                table.PrimaryKey("PK_ConceptRelationships", x => new { x.ContextId, x.SourceId, x.Role });
-                table.CheckConstraint("CK_ConceptRelationships_Containment", "Kind = 'References' OR SourceId <> TargetId");
-                table.CheckConstraint("CK_ConceptRelationships_Kind", "Kind IN ('Contains', 'References')");
-                table.CheckConstraint("CK_ConceptRelationships_Role", "length(trim(Role)) BETWEEN 1 AND 120");
-                table.ForeignKey(
-                    name: "FK_ConceptRelationships_Concepts_ContextId_SourceId",
-                    columns: x => new { x.ContextId, x.SourceId },
-                    principalTable: "Concepts",
-                    principalColumns: new[] { "ContextId", "ConceptId" },
-                    onDelete: ReferentialAction.Restrict);
-                table.ForeignKey(
-                    name: "FK_ConceptRelationships_Concepts_ContextId_TargetId",
-                    columns: x => new { x.ContextId, x.TargetId },
-                    principalTable: "Concepts",
-                    principalColumns: new[] { "ContextId", "ConceptId" },
                     onDelete: ReferentialAction.Restrict);
             });
 
@@ -869,23 +763,6 @@ public partial class _20261114183144_ConsolidatedBaseline : Migration
             });
 
         migrationBuilder.CreateIndex(
-            name: "IX_ConceptFields_ContextId_ConceptId_Name",
-            table: "ConceptFields",
-            columns: new[] { "ContextId", "ConceptId", "Name" },
-            unique: true);
-
-        migrationBuilder.CreateIndex(
-            name: "IX_ConceptRelationships_ContextId_TargetId",
-            table: "ConceptRelationships",
-            columns: new[] { "ContextId", "TargetId" });
-
-        migrationBuilder.CreateIndex(
-            name: "IX_Concepts_ContextId_Name",
-            table: "Concepts",
-            columns: new[] { "ContextId", "Name" },
-            unique: true);
-
-        migrationBuilder.CreateIndex(
             name: "IX_FindingCommentPublications_FindingId_Status",
             table: "FindingCommentPublications",
             columns: new[] { "FindingId", "Status" });
@@ -1097,24 +974,11 @@ public partial class _20261114183144_ConsolidatedBaseline : Migration
             table: "Workspaces",
             columns: new[] { "OrganizationId", "Code" },
             unique: true);
-
-        // Hand-written: scaffolding does not produce the seed, so carry it over when this baseline is regenerated.
-        using Stream seed = typeof(EpicDbContext).Assembly.GetManifestResourceStream(
-            "Epic.Database.Migrations.Migrations.WorkspaceSeed.sql")
-            ?? throw new InvalidOperationException("Workspace seed is missing.");
-        using var reader = new StreamReader(seed);
-        migrationBuilder.Sql(reader.ReadToEnd());
     }
 
     /// <inheritdoc />
     protected override void Down(MigrationBuilder migrationBuilder)
     {
-        migrationBuilder.DropTable(
-            name: "ConceptFields");
-
-        migrationBuilder.DropTable(
-            name: "ConceptRelationships");
-
         migrationBuilder.DropTable(
             name: "ConfigurationSpecs");
 
@@ -1170,9 +1034,6 @@ public partial class _20261114183144_ConsolidatedBaseline : Migration
             name: "WorkspaceRepositories");
 
         migrationBuilder.DropTable(
-            name: "Concepts");
-
-        migrationBuilder.DropTable(
             name: "Findings");
 
         migrationBuilder.DropTable(
@@ -1192,9 +1053,6 @@ public partial class _20261114183144_ConsolidatedBaseline : Migration
 
         migrationBuilder.DropTable(
             name: "Workspaces");
-
-        migrationBuilder.DropTable(
-            name: "BoundedContexts");
 
         migrationBuilder.DropTable(
             name: "ContentRevisions");

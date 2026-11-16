@@ -1,5 +1,4 @@
 import type { ReviewGateway } from "./review-gateway.ts"
-import type { DomainDrivenDesignGateway } from "../modules/domain-driven-design/gateway.ts"
 
 export interface WorkspaceIdentity {
   id: string
@@ -110,7 +109,7 @@ export interface SettingsPageDefinition {
   fields: SettingsFieldDefinition[]
 }
 
-export interface WorkspaceGateway extends DomainDrivenDesignGateway, ReviewGateway {
+export interface WorkspaceGateway extends ReviewGateway {
   openExternalLink(url: string): Promise<void>
   listSettingsPages(signal?: AbortSignal): Promise<SettingsPageDefinition[]>
   getSettingsPage(pageId: string, signal?: AbortSignal): Promise<SettingsValues>

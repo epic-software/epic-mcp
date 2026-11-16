@@ -1,4 +1,3 @@
-using Epic.DomainDrivenDesign.Data.Sql;
 using Epic.Index.Data.Sql;
 using Epic.Infra.Sqlite;
 using Epic.Reviews.Data.Sql;
@@ -37,7 +36,6 @@ public sealed class EpicDbContext(DbContextOptions<EpicDbContext> options) : DbC
     protected override void OnModelCreating(ModelBuilder model)
     {
         WorkspaceDataModel.Configure(model);
-        DomainDrivenDesignDataModel.Configure(model);
         ReviewsDataModel.Configure(model);
         IndexDataModel.Configure(model);
         SettingsDataModel.Configure(model);

@@ -97,8 +97,8 @@ public sealed class RecoveryTests
         {
             await connection.OpenAsync();
             await using SqliteCommand command = connection.CreateCommand();
-            command.CommandText = "SELECT count(*) FROM Concepts";
-            Assert.Equal(31L, await command.ExecuteScalarAsync());
+            command.CommandText = "SELECT count(*) FROM Workspaces";
+            Assert.Equal(0L, await command.ExecuteScalarAsync());
             command.CommandText = "SELECT count(*) FROM IndexDocuments";
             Assert.Equal(0L, await command.ExecuteScalarAsync());
             command.CommandText = "SELECT count(*) FROM WorkspacePullRequestReviews";

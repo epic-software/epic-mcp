@@ -16,10 +16,9 @@ public sealed class CompositionTests
     {
         { "", ["workspace"] },
         { "workspace-catalog", ["workspace", "workspace-catalog"] },
-        { "domain-driven-design", ["workspace", "domain-driven-design"] },
         { "reviews,workspace-catalog", ["workspace", "workspace-catalog", "reviews"] },
         { "index", ["workspace", "index"] },
-        { "index,reviews,workspace-catalog,domain-driven-design", ["workspace", "domain-driven-design", "index", "workspace-catalog", "reviews"] }
+        { "index,reviews,workspace-catalog", ["workspace", "index", "workspace-catalog", "reviews"] }
     };
 
     /// <summary>
@@ -167,7 +166,6 @@ public sealed class CompositionTests
         }
 
         IList<McpClientTool> tools = await server.Client.ListToolsAsync();
-        Assert.DoesNotContain(tools, tool => tool.Name == "domain_driven_design_model_get");
         Assert.Contains(tools, tool => tool.Name == "index_catalog");
     }
 

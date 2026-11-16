@@ -2,43 +2,12 @@ import assert from "node:assert/strict"
 import { test } from "node:test"
 
 import { createMcpWorkspaceGateway } from "../src/lib/mcp-workspace-gateway.ts"
-import { modelFixture } from "./model-fixture.ts"
-
-function gatewayWithDomainDrivenDesign(...args: Parameters<typeof createMcpWorkspaceGateway>) {
-  return createMcpWorkspaceGateway(args[0], args[1], args[2], true)
-}
-
-test("the gateway uses structured results and passes the model read cancellation signal to the bridge", async () => {
-  const model = modelFixture()
-  const controller = new AbortController()
-  const gateway = gatewayWithDomainDrivenDesign({
-    async openLink() { throw new Error("Unexpected external link.") },
-    async callServerTool(request, options) {
-      assert.deepEqual(request, { name: "domain_driven_design_model_get", arguments: {} })
-      assert.equal(options?.signal, controller.signal)
-      return { content: [], structuredContent: { ...model } }
-    },
-  })
-  assert.deepEqual(await gateway.readModel(controller.signal), model)
-})
-
-test("the gateway surfaces application errors from mutations", async () => {
-  const gateway = gatewayWithDomainDrivenDesign({
-    async openLink() { throw new Error("Unexpected external link.") },
-    async callServerTool(request) {
-      assert.deepEqual(request, { name: "domain_driven_design_field_delete", arguments: { contextId: "context", conceptId: "concept", id: "field" } })
-      return { isError: true, content: [{ type: "text", text: "Field not found in this definition." }] }
-    },
-  })
-  await assert.rejects(gateway.removeField("context", "concept", "field"), /Field not found/)
-})
-
 test("workspace setup sends the selected folders with editable repository names and short keys", async () => {
   const root = "C:\\Repositories"
   const listing = { path: root, parent: "C:\\", folders: ["api", "web"].map((name) => ({ name, path: `${root}\\${name}` })) }
   const controller = new AbortController()
   const requests: unknown[] = []
-  const gateway = gatewayWithDomainDrivenDesign({
+  const gateway = createMcpWorkspaceGateway({
     async openLink() { throw new Error("Unexpected external link.") },
     async callServerTool(request, options) {
       requests.push(request)
@@ -67,7 +36,7 @@ test("settings discovery and edits use owner-scoped tools and preserve cancellat
   const controller = new AbortController()
   const page = { id: "connector.ado", title: "Azure DevOps", fields: [] }
   const settings = { azureDevOpsOrganizationUrl: "https://dev.azure.com/contoso", azureDevOpsCommentWritingStyle: "Use short sentences.", azureDevOpsPatConfigured: true }
-  const gateway = gatewayWithDomainDrivenDesign({
+  const gateway = createMcpWorkspaceGateway({
     async openLink() { throw new Error("Unexpected external link.") },
     async callServerTool(request, options) {
       requests.push(request)
@@ -92,7 +61,7 @@ test("repository browsing stays read-only and review and detail calls preserve t
   const identity = { repository: { provider: "example", organization: "team", nativeRepositoryId: "repo" }, reference: "external:review/42" }
   const summary = { identity, number: null, createdBy: "Alex Morgan", description: "Provider description", isLocal: true }
   const repositories = [{ repositoryId: "repo", pullRequests: [{ ...summary, isLocal: false }] }]
-  const gateway = gatewayWithDomainDrivenDesign({
+  const gateway = createMcpWorkspaceGateway({
     async openLink() { throw new Error("Unexpected external link.") },
     async callServerTool(request, options) {
       requests.push(request)
@@ -129,7 +98,7 @@ test("repository browsing stays read-only and review and detail calls preserve t
 test("Azure DevOps links open through the MCP host and surface blocked navigation", async () => {
   const url = "https://dev.azure.com/contoso/project/_git/repo/pullrequest/42"
   const calls: unknown[] = []
-  const gateway = gatewayWithDomainDrivenDesign({
+  const gateway = createMcpWorkspaceGateway({
     async callServerTool() { throw new Error("Unexpected server tool.") },
     async openLink(request) {
       calls.push(request)
@@ -143,7 +112,7 @@ test("Azure DevOps links open through the MCP host and surface blocked navigatio
 
 test("only HTTP and HTTPS destinations are passed to the MCP host", async () => {
   const calls: unknown[] = []
-  const gateway = gatewayWithDomainDrivenDesign({
+  const gateway = createMcpWorkspaceGateway({
     async callServerTool() { throw new Error("Unexpected server tool.") },
     async openLink(request) {
       calls.push(request)
@@ -161,7 +130,7 @@ test("repository changes use repository tools and pass the list endpoints to the
   const file = { path: "both.txt", layer: "staged", status: "M" } as const
   const list = { branch: "feature", headCommit: "head", baseRef: null, baseCommit: null, comparison: "workingTree" as const, commit: null, files: [file] }
   const patch = { state: "text", text: "+staged\n" }
-  const gateway = gatewayWithDomainDrivenDesign({
+  const gateway = createMcpWorkspaceGateway({
     async callServerTool(request, options) {
       calls.push([request, options?.signal])
       return { content: [], structuredContent: request.name.endsWith("_list") ? list : patch }
@@ -180,7 +149,7 @@ test("repository changes use repository tools and pass the list endpoints to the
 
 test("Workspace alone does not call Reviews catalog or membership tools", async () => {
   const requests: string[] = []
-  const gateway = gatewayWithDomainDrivenDesign({
+  const gateway = createMcpWorkspaceGateway({
     async openLink() { return {} },
     async callServerTool(request) {
       requests.push(request.name)
@@ -195,7 +164,7 @@ test("an unavailable Reviews membership read preserves provider browsing and exp
   const repositories = [{ repositoryId: "repo", pullRequests: [{
     identity: { repository: { provider: "ado", organization: "team", nativeRepositoryId: "native" }, reference: "number:42" }, isLocal: false,
   }] }]
-  const gateway = gatewayWithDomainDrivenDesign({
+  const gateway = createMcpWorkspaceGateway({
     async openLink() { return {} },
     async callServerTool(request) {
       if (request.name === "reviews_catalog")
@@ -213,7 +182,7 @@ test("an unavailable Reviews membership read preserves provider browsing and exp
 
 test("cancelling an optional membership read still cancels the catalog operation", async () => {
   const controller = new AbortController()
-  const gateway = gatewayWithDomainDrivenDesign({
+  const gateway = createMcpWorkspaceGateway({
     async openLink() { return {} },
     async callServerTool(request) {
       if (request.name === "reviews_catalog")
@@ -231,7 +200,7 @@ test("selected commit comparisons and suggestions preserve repository scope and 
   const file = { path: "src/file.ts", layer: "committed", status: "M" } as const
   const changes = { branch: "feature", headCommit: "head", baseRef: "base", baseCommit: "base", comparison: "againstCommit" as const, commit: "base", files: [file] }
   const commits = [{ sha: "base", shortSha: "base", subject: "Change", author: "Author", committedAt: "2026-01-01T00:00:00Z" }]
-  const gateway = gatewayWithDomainDrivenDesign({
+  const gateway = createMcpWorkspaceGateway({
     async openLink() { return {} },
     async callServerTool(request, options) {
       calls.push([request, options?.signal])
@@ -254,7 +223,7 @@ test("review overview continuations detail reads and explicit verdicts preserve 
   const requests: unknown[] = []
   const receipt = { flagId: "flag", verdict: "Accepted", findingId: "finding", decidedBy: "Reviewer", decidedAt: "2026-11-12T10:00:00Z" }
   const snapshot = { findings: { items: [], nextCursor: null }, flags: { items: [], nextCursor: 42 } }
-  const gateway = gatewayWithDomainDrivenDesign({
+  const gateway = createMcpWorkspaceGateway({
     async openLink() { throw new Error("Unexpected link") },
     async callServerTool(request, options) {
       requests.push(request)
@@ -306,7 +275,7 @@ test("Finding comment publication forwards exact text placement operation key wo
   const command = { findingId: "finding", revisionId: "revision", operationKey: "stable-operation", body: "Exact **text**\r\n\r\nEvidence.",
     placement: { path: "src/file.cs", startLine: 3, endLine: 5, sourceRevision: "head" } }
   const receipt = { ...command, status: "Posted", comment: null, message: null, postedAt: "2026-11-14T10:00:00Z" }
-  const gateway = gatewayWithDomainDrivenDesign({
+  const gateway = createMcpWorkspaceGateway({
     async openLink() { throw new Error("Unexpected link") },
     async callServerTool(request, options) { requests.push(request); assert.equal(options?.signal, signal); return { content: [], structuredContent: receipt } },
   }, "workspace", true)

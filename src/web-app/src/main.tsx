@@ -23,7 +23,7 @@ initializeTheme()
 
 function ConnectedWorkspace({ app, entry, onOpenWorkspace }: { app: McpApp; entry: WorkspaceEntry | null; onOpenWorkspace: (workspace?: WorkspaceIdentity, selection?: WorkspaceContextSelection) => void }) {
   const workspaceId = entry?.workspace?.id
-  const gateway = useMemo(() => createMcpWorkspaceGateway(app, workspaceId, entry?.reviewsAvailable, entry?.domainDrivenDesignAvailable), [app, workspaceId, entry?.reviewsAvailable, entry?.domainDrivenDesignAvailable])
+  const gateway = useMemo(() => createMcpWorkspaceGateway(app, workspaceId, entry?.reviewsAvailable), [app, workspaceId, entry?.reviewsAvailable])
   const loadDiagramRenderer = useMemo(() => createDiagramRendererLoader(app), [app])
   const [host, setHost] = useState(() => app.getHostContext())
   const [displayError, setDisplayError] = useState("")
@@ -124,7 +124,7 @@ function ConnectedWorkspace({ app, entry, onOpenWorkspace }: { app: McpApp; entr
       : entry.mode === "setup" ? <WorkspaceSetup key={entry.draftId} entry={entry} gateway={gateway} displayControl={control} onOpenWorkspace={openWorkspace} />
       : <WorkspaceDiagramRenderer.Provider value={loadDiagramRenderer}>
         <App key={workspaceId} gateway={gateway} workspace={entry.workspace} workspaces={entry.workspaces}
-          onSelectWorkspace={openWorkspace} reviewsAvailable={entry.reviewsAvailable} domainDrivenDesignAvailable={entry.domainDrivenDesignAvailable} displayControl={control} />
+          onSelectWorkspace={openWorkspace} reviewsAvailable={entry.reviewsAvailable} displayControl={control} />
       </WorkspaceDiagramRenderer.Provider>}
     <Dialog open={!!pendingLink} onOpenChange={open => { if (!open && !linking) { setPendingLink(undefined); setLinkMessage("") } }}>
       <DialogContent showCloseButton={!linking} onEscapeKeyDown={event => { if (linking) event.preventDefault() }} onInteractOutside={event => { if (linking) event.preventDefault() }}>
@@ -192,13 +192,12 @@ function WorkspaceView() {
         const initial = workspaceIdentity(data?.workspace)
         const workspace = workspaces.find(item => item.id === initial?.id)
         const reviewsAvailable = data?.reviewsAvailable === true
-        const domainDrivenDesignAvailable = data?.domainDrivenDesignAvailable === true
         const context = workspaceContext(data?.context)
         const selectionSource = data?.selectionSource === "thread" || data?.selectionSource === "project" || data?.selectionSource === "explicit" ? data.selectionSource : null
         if (data?.mode === "setup" && typeof data.firstWorkspace === "boolean" && typeof data.draftId === "string") {
-          setEntry({ mode: "setup", firstWorkspace: data.firstWorkspace, draftId: data.draftId, workspace, workspaces, reviewsAvailable, domainDrivenDesignAvailable, context, selectionSource })
+          setEntry({ mode: "setup", firstWorkspace: data.firstWorkspace, draftId: data.draftId, workspace, workspaces, reviewsAvailable, context, selectionSource })
         } else if (data?.mode === "workspace") {
-          setEntry({ mode: "workspace", workspace, workspaces, reviewsAvailable, domainDrivenDesignAvailable, context, selectionSource })
+          setEntry({ mode: "workspace", workspace, workspaces, reviewsAvailable, context, selectionSource })
         } else {
           setLaunchError("Epic did not return a workspace entry.")
           return
@@ -219,7 +218,6 @@ function WorkspaceView() {
       context: selection?.context ?? current.context,
       selectionSource: selection ? selection.source : "explicit",
       reviewsAvailable: current.reviewsAvailable,
-      domainDrivenDesignAvailable: current.domainDrivenDesignAvailable,
     })} />
 }
 

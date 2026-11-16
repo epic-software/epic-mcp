@@ -21,7 +21,7 @@ The scripts can be inspected at [install.sh](scripts/install.sh) and [install.ps
 The installer verifies the archive, prepares the database using the bundled migration tool and installs into `~/.local/share/epic-mcp/current` (or `$XDG_DATA_HOME/epic-mcp/current`) on Linux and `%LOCALAPPDATA%\EpicMcp\current` on Windows. No source checkout or SDK is needed. It prints the Codex registration command with the database path. For example, with the default Linux paths:
 
 ```sh
-codex mcp add epic --env "EPIC_DATABASE=$HOME/.local/share/Epic/epic.db" --env MCP_MODULES=reviews,index,workspace-catalog,domain-driven-design -- "$HOME/.local/share/epic-mcp/current/Epic.Mcp.Host"
+codex mcp add epic --env "EPIC_DATABASE=$HOME/.local/share/Epic/epic.db" --env MCP_MODULES=reviews,index,workspace-catalog -- "$HOME/.local/share/epic-mcp/current/Epic.Mcp.Host"
 codex mcp list
 ```
 

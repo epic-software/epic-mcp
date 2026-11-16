@@ -18,7 +18,7 @@ if ($Setup) {
   if (-not $Database) { $Database = Join-Path ([Environment]::GetFolderPath('LocalApplicationData')) 'Epic/epic.db' }
   $profile = [pscustomobject]@{ enabled = $true; transport = [pscustomobject]@{
     type = 'stdio'; command = $node; args = @($launcher, $dotnet, "--current=$Name")
-    env = @{ EPIC_DATABASE = $Database; MCP_MODULES = 'reviews,index,workspace-catalog,domain-driven-design' }
+    env = @{ EPIC_DATABASE = $Database; MCP_MODULES = 'reviews,index,workspace-catalog' }
   } }
 }
 else {
@@ -98,11 +98,11 @@ try {
   Write-Host "Active build $relative"
   if ($Setup) {
     if ($Register) {
-      & $codex mcp add $Name --env "EPIC_DATABASE=$Database" --env MCP_MODULES=reviews,index,workspace-catalog,domain-driven-design -- $node $launcher $dotnet "--current=$Name"
+      & $codex mcp add $Name --env "EPIC_DATABASE=$Database" --env MCP_MODULES=reviews,index,workspace-catalog -- $node $launcher $dotnet "--current=$Name"
       if ($LASTEXITCODE) { throw 'Build is ready, but Codex registration failed. Retry setup with -Build and -Register.' }
     }
     else {
-      Write-Host "Register with Codex: codex mcp add $Name --env `"EPIC_DATABASE=$Database`" --env MCP_MODULES=reviews,index,workspace-catalog,domain-driven-design -- `"$node`" `"$launcher`" `"$dotnet`" --current=$Name"
+      Write-Host "Register with Codex: codex mcp add $Name --env `"EPIC_DATABASE=$Database`" --env MCP_MODULES=reviews,index,workspace-catalog -- `"$node`" `"$launcher`" `"$dotnet`" --current=$Name"
     }
   }
   Write-Host "Reconnect $Name in your MCP client to load this build."
