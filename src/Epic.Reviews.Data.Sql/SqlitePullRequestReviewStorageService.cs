@@ -1,5 +1,7 @@
 using Epic.Reviews.Contracts;
 using Epic.Reviews.Contracts.PullRequests;
+using Epic.Reviews.Data.Sql.Rows;
+using Epic.Reviews.Data.Sql.StoredFormats;
 using Epic.Reviews.Domain.PullRequests;
 using Epic.Workspace.Contracts;
 using Microsoft.EntityFrameworkCore;

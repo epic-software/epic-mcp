@@ -2,7 +2,7 @@ using System.Text.Json;
 using System.Text.Json.Serialization;
 using Epic.Reviews.Contracts;
 
-namespace Epic.Reviews.Data.Sql;
+namespace Epic.Reviews.Data.Sql.StoredFormats.Converters;
 
 /// <summary>
 /// Stores the status inside a publication receipt under the same frozen names as the status column.

@@ -1,4 +1,4 @@
-namespace Epic.Reviews.Data.Sql;
+namespace Epic.Reviews.Data.Sql.Rows;
 
 /// <summary>
 /// Stores one immutable evidence revision with the summary columns that list queries read.

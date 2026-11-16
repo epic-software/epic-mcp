@@ -1,4 +1,8 @@
-namespace Epic.Reviews.Data.Sql;
+using Epic.Reviews.Data.Sql.Projections;
+using Epic.Reviews.Data.Sql.Rows;
+using Epic.Reviews.Data.Sql.StoredFormats;
+
+namespace Epic.Reviews.Data.Sql.Stores;
 
 /// <summary>
 /// Defines the inventory queries: one row per Finding or Flag with everything a summary shows.

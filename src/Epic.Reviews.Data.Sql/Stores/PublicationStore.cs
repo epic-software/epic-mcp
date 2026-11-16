@@ -1,7 +1,9 @@
 using Epic.Reviews.Contracts;
+using Epic.Reviews.Data.Sql.RowMappers;
+using Epic.Reviews.Data.Sql.Rows;
 using Microsoft.EntityFrameworkCore;
 
-namespace Epic.Reviews.Data.Sql;
+namespace Epic.Reviews.Data.Sql.Stores;
 
 /// <summary>
 /// Loads and stages the publication attempts of Finding comments.

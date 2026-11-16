@@ -1,4 +1,4 @@
-namespace Epic.Reviews.Data.Sql;
+namespace Epic.Reviews.Data.Sql.Projections;
 
 /// <summary>
 /// Holds the part of an evidence revision that a summary shows, with the reporter taken from its stored document.

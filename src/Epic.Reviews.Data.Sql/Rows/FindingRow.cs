@@ -1,4 +1,4 @@
-namespace Epic.Reviews.Data.Sql;
+namespace Epic.Reviews.Data.Sql.Rows;
 
 /// <summary>
 /// Stores one Finding: its identity, its two revision pointers and its transition times.

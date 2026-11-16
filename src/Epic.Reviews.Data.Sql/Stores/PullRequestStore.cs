@@ -1,7 +1,9 @@
+using Epic.Reviews.Data.Sql.RowMappers;
+using Epic.Reviews.Data.Sql.Rows;
 using Epic.Reviews.Domain.PullRequests;
 using Microsoft.EntityFrameworkCore;
 
-namespace Epic.Reviews.Data.Sql;
+namespace Epic.Reviews.Data.Sql.Stores;
 
 /// <summary>
 /// Retains the latest observation of a pull request under one local identity per catalog repository.

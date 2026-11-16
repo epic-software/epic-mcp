@@ -1,4 +1,4 @@
-namespace Epic.Reviews.Data.Sql;
+namespace Epic.Reviews.Data.Sql.Projections;
 
 /// <summary>
 /// Holds the columns that the Finding summary and the Flag summary share: scope, current revision and pull request.

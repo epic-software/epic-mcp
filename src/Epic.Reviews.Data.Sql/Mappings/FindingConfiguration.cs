@@ -1,7 +1,8 @@
+using Epic.Reviews.Data.Sql.Rows;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.EntityFrameworkCore.Metadata.Builders;
 
-namespace Epic.Reviews.Data.Sql;
+namespace Epic.Reviews.Data.Sql.Mappings;
 
 /// <summary>
 /// Maps Findings with their revision pointers, their pull request link and their concurrency version.

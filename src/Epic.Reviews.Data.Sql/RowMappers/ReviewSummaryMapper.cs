@@ -1,7 +1,9 @@
 using Epic.Reviews.Contracts;
+using Epic.Reviews.Data.Sql.Projections;
+using Epic.Reviews.Data.Sql.StoredFormats;
 using Epic.Reviews.Domain.Flag;
 
-namespace Epic.Reviews.Data.Sql;
+namespace Epic.Reviews.Data.Sql.RowMappers;
 
 /// <summary>
 /// Maps the rows of an inventory page to the published summaries.

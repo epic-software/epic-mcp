@@ -1,4 +1,4 @@
-namespace Epic.Reviews.Data.Sql;
+namespace Epic.Reviews.Data.Sql.Rows;
 
 /// <summary>
 /// Stores the explicit choice to review a retained pull request.

@@ -1,4 +1,5 @@
 using Epic.Infra.Sqlite;
+using Epic.Reviews.Data.Sql.Rows;
 using Microsoft.Data.Sqlite;
 using Microsoft.EntityFrameworkCore;
 

@@ -1,6 +1,6 @@
 using Epic.Reviews.Contracts;
 
-namespace Epic.Reviews.Data.Sql;
+namespace Epic.Reviews.Data.Sql.Rows;
 
 /// <summary>
 /// Stores one attempt to publish a Finding comment and its latest outcome.

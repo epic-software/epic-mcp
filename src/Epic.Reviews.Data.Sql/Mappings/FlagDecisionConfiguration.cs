@@ -1,7 +1,8 @@
+using Epic.Reviews.Data.Sql.Rows;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.EntityFrameworkCore.Metadata.Builders;
 
-namespace Epic.Reviews.Data.Sql;
+namespace Epic.Reviews.Data.Sql.Mappings;
 
 /// <summary>
 /// Maps Flag verdicts and ties an acceptance to the reviewed revision and to the Finding it established.

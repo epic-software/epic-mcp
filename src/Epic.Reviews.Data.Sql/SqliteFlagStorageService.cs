@@ -1,6 +1,8 @@
 using Epic.Reviews.Contracts;
+using Epic.Reviews.Data.Sql.RowMappers;
+using Epic.Reviews.Data.Sql.Rows;
+using Epic.Reviews.Data.Sql.StoredFormats;
 using Epic.Reviews.Domain.Flag;
-using Microsoft.EntityFrameworkCore;
 
 namespace Epic.Reviews.Data.Sql;
 
@@ -15,46 +17,51 @@ public sealed class SqliteFlagStorageService(ReviewsUnitOfWork unitOfWork) : IFl
     private const string UncertainRevision = "Flag revision outcome is uncertain. Retry the same Flag and revision identity.";
 
     /// <inheritdoc/>
-    public Task<IFlagWriteTransaction> BeginAsync(FlagId flagId, CancellationToken cancellationToken)
+    public async Task<IFlagWriteTransaction> BeginAsync(FlagId flagId, CancellationToken cancellationToken)
     {
         ArgumentNullException.ThrowIfNull(flagId);
-        return unitOfWork.BeginWriteAsync<(FlagRow Row, RetainedFlag Flag)?, IFlagWriteTransaction>(
-            async session =>
-            {
-                string id = flagId.Value;
-                FlagRow? row = await session.Flags.WithDecision()
-                    .SingleOrDefaultAsync(flag => flag.FlagId == id, cancellationToken)
-                    .ConfigureAwait(false);
-                if (row is null)
+        ReviewsWriteTransaction transaction = await unitOfWork.BeginWriteAsync(cancellationToken).ConfigureAwait(false);
+        try
+        {
+            LoadedFlag? loaded = await transaction
+                .ReadAsync(async session =>
                 {
-                    return null;
-                }
+                    FlagRow? row = await session.Flags.FindAsync(flagId.Value, repositories: null, cancellationToken).ConfigureAwait(false);
+                    if (row is null)
+                    {
+                        return null;
+                    }
 
-                long displayNumber = await session.Flags.DisplayNumberAsync(id, cancellationToken).ConfigureAwait(false);
-                return (row, new RetainedFlag(FlagRowMapper.ToFlag(row), StoredRepositoryId.Read(row.RepositoryId), displayNumber));
-            },
-            (transaction, retained) => new WriteTransaction(transaction, retained?.Row, retained?.Flag),
-            cancellationToken);
+                    long displayNumber = await session.Flags.FindDisplayNumberAsync(row.FlagId, cancellationToken).ConfigureAwait(false);
+                    var retained = new RetainedFlag(FlagRowMapper.ToFlag(row), StoredRepositoryId.Read(row.RepositoryId), displayNumber);
+                    return new LoadedFlag(row, retained);
+                })
+                .ConfigureAwait(false);
+            return new WriteTransaction(transaction, loaded);
+        }
+        catch
+        {
+            await transaction.DisposeAsync().ConfigureAwait(false);
+            throw;
+        }
     }
 
-    private sealed class WriteTransaction(ReviewsTransaction transaction, FlagRow? retainedRow, RetainedFlag? retained) : IFlagWriteTransaction
+    // The row of a retained Flag together with the aggregate that was rebuilt from it.
+    private sealed record LoadedFlag(FlagRow Row, RetainedFlag Retained);
+
+    private sealed class WriteTransaction(ReviewsWriteTransaction transaction, LoadedFlag? loaded) : IFlagWriteTransaction
     {
-        public RetainedFlag? Retained => retained;
+        public RetainedFlag? Retained => loaded?.Retained;
 
         public async Task<long> AddAsync(Guid repositoryId, Flag flag, CancellationToken cancellationToken)
         {
             ArgumentNullException.ThrowIfNull(flag);
-            var display = new FlagDisplayNumberRow { FlagId = flag.Id.Value };
-            await transaction.CompleteAsync(
-                async session =>
-                {
-                    string repository = StoredRepositoryId.Write(repositoryId);
-                    await session.Revisions.AdmitAsync(repository, flag.DraftContentRevision, cancellationToken).ConfigureAwait(false);
-                    session.Db.Flags.Add(FlagRowMapper.ToRow(flag, repository));
-                    session.Db.FlagDisplayNumbers.Add(display);
-                },
-                UncertainRegistration,
-                cancellationToken).ConfigureAwait(false);
+            FlagDisplayNumberRow display = await transaction
+                .CompleteAsync(
+                    session => session.Flags.AddAsync(flag, StoredRepositoryId.Write(repositoryId), cancellationToken),
+                    UncertainRegistration,
+                    cancellationToken)
+                .ConfigureAwait(false);
             // The database assigned the number when the row was saved.
             return display.Number;
         }
@@ -62,17 +69,9 @@ public sealed class SqliteFlagStorageService(ReviewsUnitOfWork unitOfWork) : IFl
         public Task ReplaceRevisionAsync(Flag revised, CancellationToken cancellationToken)
         {
             ArgumentNullException.ThrowIfNull(revised);
-            FlagRow row = retainedRow ?? throw new InvalidOperationException("Only a retained Flag can be revised.");
+            FlagRow row = loaded?.Row ?? throw new InvalidOperationException("Only a retained Flag can be revised.");
             return transaction.CompleteAsync(
-                async session =>
-                {
-                    await session.Revisions.AdmitAsync(row.RepositoryId, revised.DraftContentRevision, cancellationToken).ConfigureAwait(false);
-                    // The new revision row must exist before the pointer can reference it.
-                    await session.Db.SaveChangesAsync(cancellationToken).ConfigureAwait(false);
-                    await session.Flags
-                        .MoveRevisionAsync(row, revised.DraftContentRevisionId.RevisionId.Value, cancellationToken)
-                        .ConfigureAwait(false);
-                },
+                session => session.Flags.ReplaceRevisionAsync(row, revised, cancellationToken),
                 UncertainRevision,
                 cancellationToken);
         }

@@ -1,4 +1,8 @@
 using Epic.Reviews.Contracts;
+using Epic.Reviews.Data.Sql.Projections;
+using Epic.Reviews.Data.Sql.RowMappers;
+using Epic.Reviews.Data.Sql.Rows;
+using Epic.Reviews.Data.Sql.StoredFormats;
 using Epic.Reviews.Domain.Base;
 using Epic.Workspace.Contracts;
 using Microsoft.EntityFrameworkCore;
@@ -74,7 +78,8 @@ public sealed class SqliteReviewQueryService(ReviewsUnitOfWork unitOfWork, IWork
             workspaceId,
             async (session, labels) =>
             {
-                FindingSummaryRow? summary = await session.Summaries.Findings([.. labels.Keys])
+                string[] repositories = [.. labels.Keys];
+                FindingSummaryRow? summary = await session.Summaries.Findings(repositories)
                     .SingleOrDefaultAsync(row => row.Id == findingId, cancellationToken)
                     .ConfigureAwait(false);
                 if (summary is null)
@@ -82,9 +87,9 @@ public sealed class SqliteReviewQueryService(ReviewsUnitOfWork unitOfWork, IWork
                     return null;
                 }
 
-                FindingRow finding = await session.Findings.WithRevisions()
-                    .SingleAsync(row => row.FindingId == findingId, cancellationToken)
-                    .ConfigureAwait(false);
+                // The summary and the row come from one committed state, so a summary without its row is a bug here, not damaged data.
+                FindingRow finding = await session.Findings.FindWithRevisionsAsync(findingId, repositories, cancellationToken).ConfigureAwait(false)
+                    ?? throw new InvalidOperationException("The Finding of a summary was not found in the same read.");
                 (ConcernContentRevision initialRevision, ConcernContentRevision currentRevision) = FindingRowMapper.ToRevisions(finding);
                 EvidenceRevision initial = EvidenceRevisionMapper.Map(initialRevision);
                 EvidenceRevision current = ReferenceEquals(initialRevision, currentRevision) ? initial : EvidenceRevisionMapper.Map(currentRevision);
@@ -106,7 +111,8 @@ public sealed class SqliteReviewQueryService(ReviewsUnitOfWork unitOfWork, IWork
             workspaceId,
             async (session, labels) =>
             {
-                FlagSummaryRow? summary = await session.Summaries.Flags([.. labels.Keys])
+                string[] repositories = [.. labels.Keys];
+                FlagSummaryRow? summary = await session.Summaries.Flags(repositories)
                     .SingleOrDefaultAsync(row => row.Id == flagId, cancellationToken)
                     .ConfigureAwait(false);
                 if (summary is null)
@@ -114,9 +120,9 @@ public sealed class SqliteReviewQueryService(ReviewsUnitOfWork unitOfWork, IWork
                     return null;
                 }
 
-                FlagRow flag = await session.Flags.WithRevision()
-                    .SingleAsync(row => row.FlagId == flagId, cancellationToken)
-                    .ConfigureAwait(false);
+                // The summary and the row come from one committed state, so a summary without its row is a bug here, not damaged data.
+                FlagRow flag = await session.Flags.FindAsync(flagId, repositories, cancellationToken).ConfigureAwait(false)
+                    ?? throw new InvalidOperationException("The Flag of a summary was not found in the same read.");
                 ConcernContentRevision revision = RevisionRowMapper.ToRevision(LoadedNavigation.Require(flag.Revision, nameof(FlagRow.Revision)));
                 return new FlagDetail(ReviewSummaryMapper.ToFlagSummary(summary, labels), EvidenceRevisionMapper.Map(revision));
             },

@@ -1,4 +1,4 @@
-namespace Epic.Reviews.Data.Sql;
+namespace Epic.Reviews.Data.Sql.StoredFormats;
 
 /// <summary>
 /// Converts between the timestamp columns and the instant with offset they store.

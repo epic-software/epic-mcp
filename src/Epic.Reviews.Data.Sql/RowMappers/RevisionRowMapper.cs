@@ -1,7 +1,9 @@
+using Epic.Reviews.Data.Sql.Rows;
+using Epic.Reviews.Data.Sql.StoredFormats;
 using Epic.Reviews.Domain;
 using Epic.Reviews.Domain.Base;
 
-namespace Epic.Reviews.Data.Sql;
+namespace Epic.Reviews.Data.Sql.RowMappers;
 
 /// <summary>
 /// Maps evidence revisions to rows and rows back to verified evidence.

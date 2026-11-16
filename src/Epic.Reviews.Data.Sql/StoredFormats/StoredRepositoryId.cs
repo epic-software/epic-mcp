@@ -1,4 +1,4 @@
-namespace Epic.Reviews.Data.Sql;
+namespace Epic.Reviews.Data.Sql.StoredFormats;
 
 /// <summary>
 /// Converts between a catalog repository identity and the text that review rows store for it.

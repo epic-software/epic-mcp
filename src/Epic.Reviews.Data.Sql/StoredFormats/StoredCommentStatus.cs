@@ -1,6 +1,6 @@
 using Epic.Reviews.Contracts;
 
-namespace Epic.Reviews.Data.Sql;
+namespace Epic.Reviews.Data.Sql.StoredFormats;
 
 /// <summary>
 /// Converts between the status of a comment publication and the text its row and its receipt store.

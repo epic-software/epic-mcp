@@ -1,7 +1,8 @@
 using Epic.Reviews.Contracts;
+using Epic.Reviews.Data.Sql.RowMappers;
+using Epic.Reviews.Data.Sql.Rows;
 using Epic.Reviews.Domain.Flag;
 using Epic.Workspace.Contracts;
-using Microsoft.EntityFrameworkCore;
 using DomainFinding = Epic.Reviews.Domain.Finding;
 
 namespace Epic.Reviews.Data.Sql;
@@ -16,26 +17,35 @@ public sealed class SqliteFlagDecisionStorageService(ReviewsUnitOfWork unitOfWor
     private const string UncertainDecision = "The decision outcome is uncertain. Retry the same verdict to reconcile it.";
 
     /// <inheritdoc/>
-    public Task<IFlagDecisionTransaction> BeginAsync(Guid workspaceId, FlagId flagId, CancellationToken cancellationToken)
+    public async Task<IFlagDecisionTransaction> BeginAsync(Guid workspaceId, FlagId flagId, CancellationToken cancellationToken)
     {
         ArgumentNullException.ThrowIfNull(flagId);
-        return unitOfWork.BeginWriteAsync<(FlagRow Row, Flag Flag), IFlagDecisionTransaction>(
-            async session =>
-            {
-                // The catalog is read under the same failure policy as the Flag itself.
-                string[] repositories = catalog.StoredRepositoryIds(workspaceId, cancellationToken);
-                string id = flagId.Value;
-                FlagRow row = await session.Flags.WithDecision()
-                    .SingleOrDefaultAsync(flag => flag.FlagId == id && repositories.Contains(flag.RepositoryId), cancellationToken)
-                    .ConfigureAwait(false)
-                    ?? throw new FlagNotFoundException(id);
-                return (row, FlagRowMapper.ToFlag(row));
-            },
-            (transaction, retained) => new DecisionTransaction(transaction, retained.Row, retained.Flag),
-            cancellationToken);
+        ReviewsWriteTransaction transaction = await unitOfWork.BeginWriteAsync(cancellationToken).ConfigureAwait(false);
+        try
+        {
+            LoadedFlag loaded = await transaction
+                .ReadAsync(async session =>
+                {
+                    // The catalog is read under the same failure policy as the Flag itself.
+                    string[] repositories = catalog.StoredRepositoryIds(workspaceId, cancellationToken);
+                    FlagRow row = await session.Flags.FindAsync(flagId.Value, repositories, cancellationToken).ConfigureAwait(false)
+                        ?? throw new FlagNotFoundException(flagId.Value);
+                    return new LoadedFlag(row, FlagRowMapper.ToFlag(row));
+                })
+                .ConfigureAwait(false);
+            return new DecisionTransaction(transaction, loaded.Row, loaded.Flag);
+        }
+        catch
+        {
+            await transaction.DisposeAsync().ConfigureAwait(false);
+            throw;
+        }
     }
 
-    private sealed class DecisionTransaction(ReviewsTransaction transaction, FlagRow row, Flag flag) : IFlagDecisionTransaction
+    // The row of the Flag together with the aggregate that was rebuilt from it.
+    private sealed record LoadedFlag(FlagRow Row, Flag Flag);
+
+    private sealed class DecisionTransaction(ReviewsWriteTransaction transaction, FlagRow row, Flag flag) : IFlagDecisionTransaction
     {
         public Flag Flag => flag;
 
@@ -51,8 +61,7 @@ public sealed class SqliteFlagDecisionStorageService(ReviewsUnitOfWork unitOfWor
                         await session.Findings.AddAsync(finding, row.RepositoryId, row.PullRequestId, cancellationToken).ConfigureAwait(false);
                     }
 
-                    row.State = StoredFlagState.Write(decided.State);
-                    session.Db.FlagDecisions.Add(FlagRowMapper.ToDecisionRow(decision, row));
+                    session.Flags.AddDecision(row, decided.State, decision);
                 },
                 UncertainDecision,
                 cancellationToken);

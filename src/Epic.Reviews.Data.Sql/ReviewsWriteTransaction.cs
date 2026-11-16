@@ -1,37 +1,31 @@
 using Epic.Reviews.Contracts;
 using Microsoft.Data.Sqlite;
-using Microsoft.EntityFrameworkCore.Storage;
 
 namespace Epic.Reviews.Data.Sql;
 
 /// <summary>
-/// Holds the context and the SQLite transaction of one operation until its outcome is committed or abandoned.
+/// Holds the writer lock of one operation until its outcome is committed or abandoned.
 /// </summary>
 /// <remarks>
 /// Disposing without completing rolls back. Instances belong to one operation and are not safe for concurrent use.
 /// </remarks>
-internal sealed class ReviewsTransaction : IAsyncDisposable
+internal sealed class ReviewsWriteTransaction : IAsyncDisposable
 {
+    private readonly ReviewsDbContext _db;
     private readonly SqliteTransaction _transaction;
-    private readonly IDbContextTransaction? _enlistment;
+    private readonly ReviewsSession _session;
 
     /// <summary>
     /// Takes ownership of the context and its open transaction.
     /// </summary>
-    /// <param name="db">The operation-owned context.</param>
-    /// <param name="transaction">The open transaction on the connection of the context.</param>
-    /// <param name="enlistment">The context's handle on that transaction, or null.</param>
-    internal ReviewsTransaction(ReviewsDbContext db, SqliteTransaction transaction, IDbContextTransaction? enlistment)
+    /// <param name="db">The operation-owned context, already enlisted in the transaction.</param>
+    /// <param name="transaction">The open immediate transaction on the connection of the context.</param>
+    internal ReviewsWriteTransaction(ReviewsDbContext db, SqliteTransaction transaction)
     {
-        Session = new ReviewsSession(db);
+        _db = db;
         _transaction = transaction;
-        _enlistment = enlistment;
+        _session = new ReviewsSession(db);
     }
-
-    /// <summary>
-    /// The context and stores of this operation.
-    /// </summary>
-    internal ReviewsSession Session { get; }
 
     /// <summary>
     /// Reads inside the open transaction.
@@ -44,7 +38,7 @@ internal sealed class ReviewsTransaction : IAsyncDisposable
     {
         try
         {
-            return await read(Session).ConfigureAwait(false);
+            return await read(_session).ConfigureAwait(false);
         }
         catch (Exception error) when (ReviewStorageFailures.Translate(error) is { } translated)
         {
@@ -56,7 +50,7 @@ internal sealed class ReviewsTransaction : IAsyncDisposable
     /// Stages the outcome, saves it and commits.
     /// </summary>
     /// <typeparam name="T">The result of the operation.</typeparam>
-    /// <param name="stage">Stages rows in the session and returns the result of the operation.</param>
+    /// <param name="stage">Stages rows through the stores and returns the result of the operation.</param>
     /// <param name="uncertainMessage">The caller-readable message for a commit whose outcome is unknown.</param>
     /// <param name="cancellationToken">Cancels before commit; an acknowledged commit stays durable.</param>
     /// <returns>The result of the operation, after the commit.</returns>
@@ -68,8 +62,8 @@ internal sealed class ReviewsTransaction : IAsyncDisposable
         T result;
         try
         {
-            result = await stage(Session).ConfigureAwait(false);
-            await Session.Db.SaveChangesAsync(cancellationToken).ConfigureAwait(false);
+            result = await stage(_session).ConfigureAwait(false);
+            await _db.SaveChangesAsync(cancellationToken).ConfigureAwait(false);
         }
         catch (Exception error) when (ReviewStorageFailures.Translate(error) is { } translated)
         {
@@ -93,7 +87,7 @@ internal sealed class ReviewsTransaction : IAsyncDisposable
     /// <summary>
     /// Stages the outcome, saves it and commits.
     /// </summary>
-    /// <param name="stage">Stages rows in the session.</param>
+    /// <param name="stage">Stages rows through the stores.</param>
     /// <param name="uncertainMessage">The caller-readable message for a commit whose outcome is unknown.</param>
     /// <param name="cancellationToken">Cancels before commit; an acknowledged commit stays durable.</param>
     /// <returns>Completion after the commit.</returns>
@@ -113,12 +107,13 @@ internal sealed class ReviewsTransaction : IAsyncDisposable
     /// <inheritdoc />
     public async ValueTask DisposeAsync()
     {
-        if (_enlistment is not null)
+        try
         {
-            await _enlistment.DisposeAsync().ConfigureAwait(false);
+            await _transaction.DisposeAsync().ConfigureAwait(false);
         }
-
-        await _transaction.DisposeAsync().ConfigureAwait(false);
-        await Session.Db.DisposeAsync().ConfigureAwait(false);
+        finally
+        {
+            await _db.DisposeAsync().ConfigureAwait(false);
+        }
     }
 }

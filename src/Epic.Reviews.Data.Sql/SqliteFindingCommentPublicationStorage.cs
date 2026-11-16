@@ -1,4 +1,7 @@
 using Epic.Reviews.Contracts;
+using Epic.Reviews.Data.Sql.RowMappers;
+using Epic.Reviews.Data.Sql.Rows;
+using Epic.Reviews.Data.Sql.StoredFormats;
 using Epic.Reviews.Domain;
 using Epic.Reviews.Domain.Base;
 using Epic.Workspace.Contracts;
@@ -31,9 +34,8 @@ public sealed class SqliteFindingCommentPublicationStorage(ReviewsUnitOfWork uni
             async session =>
             {
                 string[] repositories = catalog.StoredRepositoryIds(workspaceId, cancellationToken);
-                string id = findingId.Value;
-                FindingRow? row = await session.Findings.WithRevisions()
-                    .SingleOrDefaultAsync(finding => finding.FindingId == id && repositories.Contains(finding.RepositoryId), cancellationToken)
+                FindingRow? row = await session.Findings
+                    .FindWithRevisionsAsync(findingId.Value, repositories, cancellationToken)
                     .ConfigureAwait(false);
                 if (row is null)
                 {

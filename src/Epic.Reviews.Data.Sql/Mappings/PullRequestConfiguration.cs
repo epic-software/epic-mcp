@@ -1,7 +1,8 @@
+using Epic.Reviews.Data.Sql.Rows;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.EntityFrameworkCore.Metadata.Builders;
 
-namespace Epic.Reviews.Data.Sql;
+namespace Epic.Reviews.Data.Sql.Mappings;
 
 /// <summary>
 /// Maps retained pull request observations and enforces their canonical provider key.

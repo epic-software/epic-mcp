@@ -1,7 +1,9 @@
 using Epic.Reviews.Contracts;
+using Epic.Reviews.Data.Sql.RowMappers;
+using Epic.Reviews.Data.Sql.Rows;
 using Epic.Reviews.Domain.Base;
 
-namespace Epic.Reviews.Data.Sql;
+namespace Epic.Reviews.Data.Sql.Stores;
 
 /// <summary>
 /// Admits immutable evidence revisions into one catalog repository.

@@ -43,9 +43,9 @@ public sealed class ReviewsPersistenceTests
         Assert.False(db.Database.HasPendingModelChanges());
         // The model maps persistence rows. The immutable aggregates are rebuilt from them and are never tracked.
         string[] mapped = db.Model.GetEntityTypes().Select(entity => entity.ClrType.FullName!).ToArray();
-        Assert.Contains("Epic.Reviews.Data.Sql.FindingRow", mapped);
-        Assert.Contains("Epic.Reviews.Data.Sql.FlagRow", mapped);
-        Assert.Contains("Epic.Reviews.Data.Sql.FlagDecisionRow", mapped);
+        Assert.Contains("Epic.Reviews.Data.Sql.Rows.FindingRow", mapped);
+        Assert.Contains("Epic.Reviews.Data.Sql.Rows.FlagRow", mapped);
+        Assert.Contains("Epic.Reviews.Data.Sql.Rows.FlagDecisionRow", mapped);
         Assert.DoesNotContain(mapped, name => name.StartsWith("Epic.Reviews.Domain.", StringComparison.Ordinal));
 
         await EpicDatabaseMigrator.ApplyAsync(db.Database.GetDbConnection().DataSource, Token);
@@ -282,6 +282,29 @@ public sealed class ReviewsPersistenceTests
             stale.ReviseAsync(new(finding.Id), losing, Later.AddMinutes(1), Token));
 
         Assert.IsType<DbUpdateConcurrencyException>(error.InnerException);
+        Reviews.Contracts.Findings.FindingResponse retained = (await service.GetAsync(finding.Id, Token))!;
+        Assert.Equal("r2", retained.Detail!.CurrentRevision.RevisionId);
+        Assert.True(Later.EqualsExact(retained.Detail.UpdatedAt));
+        await using EpicDbContext db = Context(directory);
+        Assert.Equal(1L, await db.Database.SqlQuery<long>($"SELECT Version AS Value FROM Findings WHERE FindingId = {finding.Id}").SingleAsync(Token));
+    }
+
+    [Fact, Trait("Requirement", "finding-revision-transition")]
+    public async Task ReviseAsync_SecondWriterAddsTheSameRevision_IsRejectedAsConflict()
+    {
+        using var directory = new TemporaryDirectory();
+        SqliteFindingStorageService repository = await OpenAsync(directory);
+        var service = new FindingService(repository, ReviewAdapters.Catalog(new ContextFactory(directory)), TimeProvider.System);
+        Reviews.Contracts.Findings.FindingResponse finding = await service.RegisterAsync(Request, Token);
+        ConcernContentRevision next = FindingRequestMapper.Admit(Request with { RevisionId = "r2", Title = "Next" }).Revision;
+        // Both writers look the new revision up before either saves, so both try to insert it.
+        var race = new AfterRevisionLookup(token => repository.ReviseAsync(new(finding.Id), next, Later, token));
+        SqliteFindingStorageService stale = ReviewAdapters.Findings(new ContextFactory(directory, race));
+
+        ReviewConflictException error = await Assert.ThrowsAsync<ReviewConflictException>(() =>
+            stale.ReviseAsync(new(finding.Id), next, Later.AddMinutes(1), Token));
+
+        Assert.IsType<DbUpdateException>(error.InnerException);
         Reviews.Contracts.Findings.FindingResponse retained = (await service.GetAsync(finding.Id, Token))!;
         Assert.Equal("r2", retained.Detail!.CurrentRevision.RevisionId);
         Assert.True(Later.EqualsExact(retained.Detail.UpdatedAt));
@@ -659,6 +682,24 @@ public sealed class ReviewsPersistenceTests
             }
 
             _read |= command.CommandText.Contains("FROM \"Findings\"", StringComparison.Ordinal);
+            return result;
+        }
+    }
+
+    private sealed class AfterRevisionLookup(Func<CancellationToken, Task> compete) : DbCommandInterceptor
+    {
+        private bool _competed;
+
+        public override async ValueTask<InterceptionResult> DataReaderClosingAsync(DbCommand command, DataReaderClosingEventData eventData,
+            InterceptionResult result)
+        {
+            // This writer has looked the new revision up and did not find it; the competing writer commits before this writer saves.
+            if (!_competed && command.CommandText.Contains("FROM \"ContentRevisions\"", StringComparison.Ordinal))
+            {
+                _competed = true;
+                await compete(CancellationToken.None);
+            }
+
             return result;
         }
     }

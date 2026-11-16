@@ -1,10 +1,12 @@
+using Epic.Reviews.Data.Sql.Rows;
+using Epic.Reviews.Data.Sql.StoredFormats;
 using Epic.Reviews.Domain;
 using Epic.Reviews.Domain.Base;
 using Epic.Reviews.Domain.Code;
 using Epic.Reviews.Domain.Flag;
 using DomainFinding = Epic.Reviews.Domain.Finding;
 
-namespace Epic.Reviews.Data.Sql;
+namespace Epic.Reviews.Data.Sql.RowMappers;
 
 /// <summary>
 /// Maps Findings to rows and rows back to validated Findings.

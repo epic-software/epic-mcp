@@ -2,7 +2,7 @@ using System.Text.Json;
 using System.Text.Json.Serialization;
 using Epic.Reviews.Domain;
 
-namespace Epic.Reviews.Data.Sql;
+namespace Epic.Reviews.Data.Sql.StoredFormats.Converters;
 
 /// <summary>
 /// Stores a severity with its original label, including labels the current scale no longer knows.

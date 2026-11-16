@@ -1,6 +1,6 @@
 using Epic.Reviews.Domain.Flag;
 
-namespace Epic.Reviews.Data.Sql;
+namespace Epic.Reviews.Data.Sql.StoredFormats;
 
 /// <summary>
 /// Converts between the state of a Flag and the text its row stores.

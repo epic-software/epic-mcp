@@ -3,7 +3,7 @@ using System.Text.Json;
 using System.Text.Json.Serialization;
 using Epic.Reviews.Domain;
 
-namespace Epic.Reviews.Data.Sql;
+namespace Epic.Reviews.Data.Sql.StoredFormats.Converters;
 
 /// <summary>
 /// Stores every evidence list as a plain JSON array, whatever its element type.

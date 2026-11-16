@@ -1,7 +1,8 @@
 using System.Text.Json;
 using System.Text.Json.Serialization.Metadata;
+using Epic.Reviews.Data.Sql.StoredFormats.Converters;
 
-namespace Epic.Reviews.Data.Sql;
+namespace Epic.Reviews.Data.Sql.StoredFormats;
 
 /// <summary>
 /// Reads and writes the JSON documents that review rows store.

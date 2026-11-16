@@ -1,6 +1,8 @@
 using Epic.Reviews.Contracts;
+using Epic.Reviews.Data.Sql.Rows;
+using Epic.Reviews.Data.Sql.StoredFormats;
 
-namespace Epic.Reviews.Data.Sql;
+namespace Epic.Reviews.Data.Sql.RowMappers;
 
 /// <summary>
 /// Maps comment publication receipts to rows and rows back to receipts.

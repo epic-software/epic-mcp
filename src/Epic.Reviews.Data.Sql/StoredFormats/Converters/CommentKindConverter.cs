@@ -2,7 +2,7 @@ using System.Text.Json;
 using System.Text.Json.Serialization;
 using Epic.Reviews.Contracts.Comments;
 
-namespace Epic.Reviews.Data.Sql;
+namespace Epic.Reviews.Data.Sql.StoredFormats.Converters;
 
 /// <summary>
 /// Stores the kind of a provider comment as a fixed number.

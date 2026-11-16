@@ -1,4 +1,4 @@
-namespace Epic.Reviews.Data.Sql;
+namespace Epic.Reviews.Data.Sql.Projections;
 
 /// <summary>
 /// Holds one Finding of an inventory page, with the raising provenance of the Flag it came from when it came from one.

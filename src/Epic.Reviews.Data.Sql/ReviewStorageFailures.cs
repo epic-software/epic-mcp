@@ -20,6 +20,10 @@ internal static class ReviewStorageFailures
     private const string UnavailableMessage = "The review store is unavailable or contains invalid data.";
     private const string ConflictMessage = "The review was changed by another writer. Reload it and try again.";
 
+    // SQLite extended result codes for a row whose primary key or unique key already exists.
+    private const int SqliteConstraintPrimaryKey = 1555;
+    private const int SqliteConstraintUnique = 2067;
+
     /// <summary>
     /// Translates a failure of a storage operation that did not reach its commit.
     /// </summary>
@@ -32,6 +36,21 @@ internal static class ReviewStorageFailures
             new ReviewStorageException(ReviewStorageFailure.Unavailable, UnavailableMessage, error),
         _ => null
     };
+
+    /// <summary>
+    /// Translates a failure of a save that ran without the writer lock.
+    /// </summary>
+    /// <param name="error">The failure.</param>
+    /// <returns>The exception to throw instead, or null when the failure is not a storage failure.</returns>
+    /// <remarks>
+    /// Without the lock, a row that another writer inserted between the read and the save shows up as a key
+    /// collision. That is the same lost race as a stale row version, so it is reported as a conflict. Under the
+    /// writer lock a key collision cannot be a race and stays a storage failure.
+    /// </remarks>
+    internal static Exception? TranslateOptimistic(Exception error) =>
+        error is DbUpdateException { InnerException: SqliteException { SqliteExtendedErrorCode: SqliteConstraintPrimaryKey or SqliteConstraintUnique } }
+            ? new ReviewConflictException(ConflictMessage, error)
+            : Translate(error);
 
     /// <summary>
     /// Translates a failure of the commit itself, after everything was written.

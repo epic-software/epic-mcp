@@ -9,7 +9,7 @@ using Epic.Reviews.Domain.PullRequests;
 using Epic.Reviews.Domain.Verification;
 using Epic.Workspace.Contracts;
 
-namespace Epic.Reviews.Data.Sql;
+namespace Epic.Reviews.Data.Sql.StoredFormats;
 
 /// <summary>
 /// Lists the frozen name and position of every member that a stored review document holds.

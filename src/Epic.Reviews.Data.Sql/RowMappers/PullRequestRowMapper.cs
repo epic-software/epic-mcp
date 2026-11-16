@@ -1,6 +1,8 @@
+using Epic.Reviews.Data.Sql.Rows;
+using Epic.Reviews.Data.Sql.StoredFormats;
 using Epic.Reviews.Domain.PullRequests;
 
-namespace Epic.Reviews.Data.Sql;
+namespace Epic.Reviews.Data.Sql.RowMappers;
 
 /// <summary>
 /// Maps pull request observations to rows and rows back to validated observations.

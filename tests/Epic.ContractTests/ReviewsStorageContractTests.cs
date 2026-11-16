@@ -400,6 +400,21 @@ public sealed class ReviewsStorageContractTests
         Assert.IsType<SqliteException>(error.InnerException);
     }
 
+    [Fact, Trait("Requirement", "review-storage-failures")]
+    public async Task BeginRegistrationAsync_RepositoryOutsideTheHostLimit_IsRefusedWithoutTheWriterLock()
+    {
+        using var directory = new TemporaryDirectory();
+        Store store = await Store.CreateAsync(directory);
+        var storage = new SqliteFindingStorageService(store.UnitOfWork, new LimitedEmptyCatalog());
+        // Another writer holds the lock for the whole call. A refusal that asked for the lock would wait for it and fail.
+        await using ReviewsDbContext holder = store.CreateContext();
+        await holder.Database.OpenConnectionAsync(Token);
+        await using SqliteTransaction held = ((SqliteConnection)holder.Database.GetDbConnection()).BeginTransaction(deferred: false);
+
+        await Assert.ThrowsAsync<ReviewValidationException>(() =>
+            storage.BeginRegistrationAsync(new OperationKey("operation"), CatalogSeed.Repository, Token));
+    }
+
     [Fact, Trait("Requirement", "module-composition")]
     public void AddReviewsPersistence_ReturnsTheCollectionAndRejectsABlankPath()
     {
@@ -531,6 +546,22 @@ public sealed class ReviewsStorageContractTests
         public RepositoryRegistration? FindRepository(Guid repositoryId, CancellationToken cancellationToken = default) => throw Locked();
 
         private static SqliteException Locked() => new("database is locked", 5);
+    }
+
+    /// <summary>
+    /// Stands for the catalog of a host that is limited to one workspace without repositories, so every repository is outside its limit.
+    /// </summary>
+    private sealed class LimitedEmptyCatalog : IWorkspaceCatalogQueryService
+    {
+        public WorkspaceAccess Access { get; } = WorkspaceAccess.Only(CatalogSeed.Workspace);
+
+        public IReadOnlyList<WorkspaceSummary> ListWorkspaces(Guid? organizationId = null, CancellationToken cancellationToken = default) => [];
+
+        public WorkspaceSummary? FindWorkspace(Guid workspaceId, CancellationToken cancellationToken = default) => null;
+
+        public IReadOnlyList<RepositoryCheckout> ListRepositories(Guid workspaceId, Guid? organizationId = null, CancellationToken cancellationToken = default) => [];
+
+        public RepositoryRegistration? FindRepository(Guid repositoryId, CancellationToken cancellationToken = default) => null;
     }
 
     private sealed class Clock(DateTimeOffset now) : TimeProvider
