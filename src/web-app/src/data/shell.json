@@ -1,0 +1,20 @@
+{
+  "brand": {
+    "name": "Workspace",
+    "description": "Build your app",
+    "home": "changes"
+  },
+  "primaryNavigation": [
+    { "id": "repositories", "title": "REPOSITORIES" },
+    { "id": "changes", "title": "CHANGES" },
+    { "id": "review", "title": "REVIEW" }
+  ],
+  "groups": [],
+  "footer": {
+    "title": "Support",
+    "items": [
+      { "id": "help", "title": "Help Center", "icon": "help" },
+      { "id": "settings", "title": "Settings", "icon": "settings" }
+    ]
+  }
+}

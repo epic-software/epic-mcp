@@ -1,0 +1,14 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <PropertyGroup>
+    <OutputType>Exe</OutputType>
+    <!-- MCPEXP003: the MCP Apps extension API is experimental in ModelContextProtocol 2.3.0; this project uses it on purpose. -->
+    <NoWarn>$(NoWarn);MCPEXP003</NoWarn>
+  </PropertyGroup>
+  <ItemGroup>
+    <ProjectReference Include="../Epic.Infra.Sqlite/Epic.Infra.Sqlite.csproj" />
+    <ProjectReference Include="../Epic.Workspace.Data.Sql/Epic.Workspace.Data.Sql.csproj" />
+    <ProjectReference Include="../Epic.Reviews.Data.Sql/Epic.Reviews.Data.Sql.csproj" />
+    <ProjectReference Include="../Epic.Index.Data.Sql/Epic.Index.Data.Sql.csproj" />
+    <PackageReference Include="Microsoft.EntityFrameworkCore.Design" PrivateAssets="all" />
+  </ItemGroup>
+</Project>

@@ -10,10 +10,14 @@ namespace Epic.UnitTests;
 public sealed class PolicyTests
 {
     [Theory, Trait("Requirement", "authorization")]
-    [InlineData(null, "analysis.analyze", true)]
-    [InlineData("", "analysis.analyze", false)]
-    [InlineData(" analysis.analyze , findings.read ", "findings.read", true)]
-    [InlineData("analysis.analyze", "Analysis.Analyze", false)]
+    [InlineData(null, "index.read", true)]
+    [InlineData("", "index.read", false)]
+    [InlineData(" index.read , reviews.read ", "reviews.read", true)]
+    [InlineData("index.read", "Index.Read", false)]
+    [InlineData("*", "index.read", true)]
+    [InlineData(" * ", "reviews.register", true)]
+    [InlineData("none", "index.read", false)]
+    [InlineData(" none ", "reviews.register", false)]
     public void Allows_PermissionConfiguration_ReturnsExactDecision(string? configured, string action, bool expected)
     {
         var subject = new CapabilityAuthorization(configured);
@@ -23,39 +27,55 @@ public sealed class PolicyTests
         Assert.Equal(expected, result);
     }
 
+    [Theory, Trait("Requirement", "authorization")]
+    [InlineData(null, "every selected action is permitted")]
+    [InlineData("*", "every selected action is permitted")]
+    [InlineData("", "no action is permitted")]
+    [InlineData("none", "no action is permitted")]
+    [InlineData("reviews.read, index.read", "permitted actions: index.read, reviews.read")]
+    public void Policy_PermissionConfiguration_DescribesTheEffectivePolicy(string? configured, string expected)
+    {
+        Assert.Equal(expected, new CapabilityAuthorization(configured).Policy);
+    }
+
     [Fact, Trait("Requirement", "authorization")]
     public void Demand_PermissionDenied_DoesNotAcquireBudget()
     {
         var limiter = new LimiterDouble(true);
         using var subject = new RateLimitedAuthorization(new CapabilityAuthorization(""), limiter);
 
-        Assert.Throws<UnauthorizedAccessException>(() => subject.Demand("analysis.analyze"));
+        CapabilityDeniedException denied = Assert.Throws<CapabilityDeniedException>(() => subject.Demand("index.read"));
+        Assert.Equal("index.read", denied.Action);
 
         Assert.Empty(limiter.Requests);
     }
 
     [Theory, Trait("Requirement", "rate-budget")]
-    [InlineData(true)] [InlineData(false)]
+    [InlineData(true)]
+    [InlineData(false)]
     public void Demand_BudgetDecision_AcquiresOnePermitAndDisposesLease(bool granted)
     {
         var limiter = new LimiterDouble(granted);
-        using var subject = new RateLimitedAuthorization(new CapabilityAuthorization("analysis.analyze"), limiter);
+        using var subject = new RateLimitedAuthorization(new CapabilityAuthorization("index.read"), limiter);
 
-        var error = Record.Exception(() => subject.Demand("analysis.analyze"));
+        Exception? error = Record.Exception(() => subject.Demand("index.read"));
 
         Assert.Equal(new[] { 1 }, limiter.Requests);
         Assert.Equal(1, limiter.Lease.Disposals);
-        Assert.Equal(granted ? null : typeof(McpException), error?.GetType());
-        Assert.Equal(granted ? null : "Request limit exceeded. Retry later.", error?.Message);
+        Assert.Equal(granted ? null : typeof(OperationBudgetExceededException), error?.GetType());
+        Assert.Equal(granted ? null : OperationBudgetExceededException.Text, error?.Message);
+        Assert.True(granted || error is McpException);
     }
 
     [Theory, Trait("Requirement", "feature-validation")]
-    [InlineData("tool")] [InlineData("resource")] [InlineData("prompt")]
+    [InlineData("tool")]
+    [InlineData("resource")]
+    [InlineData("prompt")]
     public void ValidateFeatures_DuplicatePrimitive_RejectsBeforeLifecycle(string kind)
     {
         IMcpModule[] modules = [new ModuleDouble("alpha", [new(kind, "same")]), new ModuleDouble("beta", [new(kind, "same")])];
 
-        var error = Assert.Throws<ModuleException>(() => ModuleComposition.ValidateFeatures(modules));
+        ModuleException error = Assert.Throws<ModuleException>(() => ModuleComposition.ValidateFeatures(modules));
 
         Assert.Equal("MOD021", error.Code);
     }
@@ -65,18 +85,19 @@ public sealed class PolicyTests
     {
         IMcpModule[] modules = [new ModuleDouble("alpha", [new("tool", "same")]), new ModuleDouble("beta", [new("resource", "same")])];
 
-        var error = Record.Exception(() => ModuleComposition.ValidateFeatures(modules));
+        Exception? error = Record.Exception(() => ModuleComposition.ValidateFeatures(modules));
 
         Assert.Null(error);
     }
 
     [Theory, Trait("Requirement", "feature-validation")]
-    [InlineData("unknown", "valid")] [InlineData("tool", " ")]
+    [InlineData("unknown", "valid")]
+    [InlineData("tool", " ")]
     public void ValidateFeatures_InvalidDescriptor_RejectsComposition(string kind, string name)
     {
         var module = new ModuleDouble("alpha", [new(kind, name)]);
 
-        var error = Assert.Throws<ModuleException>(() => ModuleComposition.ValidateFeatures([module]));
+        ModuleException error = Assert.Throws<ModuleException>(() => ModuleComposition.ValidateFeatures([module]));
 
         Assert.Equal("MOD021", error.Code);
     }
@@ -86,7 +107,7 @@ public sealed class PolicyTests
     {
         var module = new ModuleDouble("alpha", [], [new("alpha.read", "missing")]);
 
-        var error = Assert.Throws<ModuleException>(() => ModuleComposition.ValidateFeatures([module]));
+        ModuleException error = Assert.Throws<ModuleException>(() => ModuleComposition.ValidateFeatures([module]));
 
         Assert.Equal("MOD021", error.Code);
     }
@@ -108,6 +129,12 @@ public sealed class PolicyTests
         public override bool IsAcquired => granted;
         public override IEnumerable<string> MetadataNames => [];
         public override bool TryGetMetadata(string metadataName, out object? metadata) { metadata = null; return false; }
-        protected override void Dispose(bool disposing) { if (disposing) Disposals++; }
+        protected override void Dispose(bool disposing)
+        {
+            if (disposing)
+            {
+                Disposals++;
+            }
+        }
     }
 }

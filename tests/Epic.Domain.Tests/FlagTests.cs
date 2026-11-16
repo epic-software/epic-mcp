@@ -1,5 +1,6 @@
-using Epic.Domain.Reviews;
-using Epic.Domain.Reviews.Flag;
+using Epic.Reviews.Domain;
+using Epic.Reviews.Domain.Base;
+using Epic.Reviews.Domain.Flag;
 using Xunit;
 
 namespace Epic.Domain.Tests;
@@ -11,7 +12,7 @@ public sealed class FlagTests
     public void Raise_KeepsRaisingAttributionSeparateFromReporter()
     {
         var reporter = new Reporter("Concern author", "CA", "supplied-subject");
-        var revision = Samples.Revision(content: Samples.Content(reporter: reporter));
+        ConcernContentRevision revision = Samples.Revision(content: Samples.Content(reporter: reporter));
 
         var flag = Flag.Raise(new("flag-a"), new("owner-a"), revision, Samples.At, "Different raiser");
 
@@ -26,13 +27,14 @@ public sealed class FlagTests
     [Fact]
     public void Revise_RaisedContent_ReplacesEvidenceWithoutChangingIdentityOrProvenance()
     {
-        var flag = Samples.Flag();
-        var next = Samples.Revision("revision-b");
+        Flag flag = Samples.Flag();
+        ConcernContentRevision next = Samples.Revision("revision-b");
 
-        var updated = flag.Revise(next);
+        Flag updated = flag.Revise(next);
 
         Assert.Equal(flag.Id, updated.Id);
         Assert.Equal(flag.Owner, updated.Owner);
+        Assert.Equal(flag.DraftContentRevisionId.Scope.RepositoryKey, updated.Repository);
         Assert.Equal(flag.RaisedAt, updated.RaisedAt);
         Assert.Equal(flag.RaisedBy, updated.RaisedBy);
         Assert.Same(next, updated.DraftContentRevision);
@@ -45,10 +47,10 @@ public sealed class FlagTests
     [Fact]
     public void Accept_ProducesBothLocalStatesAndPinsTheExactReviewedRevision()
     {
-        var raised = Samples.Flag();
-        var at = Samples.At.AddMinutes(1);
+        Flag raised = Samples.Flag();
+        DateTimeOffset at = Samples.At.AddMinutes(1);
 
-        var result = raised.Accept(new("finding-b"), new("operation-a"), "Decision authority", at);
+        FlagAcceptance result = raised.Accept(new("finding-b"), new("operation-a"), "Decision authority", at);
 
         Assert.Equal(FlagState.Raised, raised.State);
         Assert.Equal(FlagState.Accepted, result.Flag.State);
@@ -66,10 +68,10 @@ public sealed class FlagTests
     [Fact]
     public void Accept_IdenticalReplay_PreservesIdentityAndOriginalTimestampOffset()
     {
-        var result = Samples.Flag().Accept(new("finding-a"), new("operation-a"), "authority", Samples.At);
-        var replayTime = Samples.At.ToOffset(TimeSpan.FromHours(-4));
+        FlagAcceptance result = Samples.Flag().Accept(new("finding-a"), new("operation-a"), "authority", Samples.At);
+        DateTimeOffset replayTime = Samples.At.ToOffset(TimeSpan.FromHours(-4));
 
-        var replay = result.Flag.Accept(new("finding-a"), new("operation-a"), "authority", replayTime);
+        FlagAcceptance replay = result.Flag.Accept(new("finding-a"), new("operation-a"), "authority", replayTime);
 
         Assert.Same(result.Flag, replay.Flag);
         Assert.Equal(result.InitialFinding.Id, replay.InitialFinding.Id);
@@ -84,7 +86,7 @@ public sealed class FlagTests
     [InlineData("finding-a", "operation-a", "authority", 1)]
     public void Accept_ChangedTerminalReplay_RejectsConflictingDecision(string finding, string operation, string authority, int minutes)
     {
-        var accepted = Samples.Flag().Accept(new("finding-a"), new("operation-a"), "authority", Samples.At).Flag;
+        Flag accepted = Samples.Flag().Accept(new("finding-a"), new("operation-a"), "authority", Samples.At).Flag;
 
         Assert.Throws<InvalidOperationException>(() => accepted.Accept(new(finding), new(operation), authority, Samples.At.AddMinutes(minutes)));
     }
@@ -92,9 +94,9 @@ public sealed class FlagTests
     [Fact]
     public void Accept_FindingAdvances_LeavesAcceptedEvidenceUnchanged()
     {
-        var result = Samples.Flag().Accept(new("finding-a"), new("operation-a"), "authority", Samples.At);
+        FlagAcceptance result = Samples.Flag().Accept(new("finding-a"), new("operation-a"), "authority", Samples.At);
 
-        var updated = result.InitialFinding.Revise(Samples.Revision("revision-b"), Samples.At.AddMinutes(1));
+        Finding updated = result.InitialFinding.Revise(Samples.Revision("revision-b"), Samples.At.AddMinutes(1));
 
         Assert.Equal("revision-a", result.Flag.Decision!.AcceptedContentRevisionId!.RevisionId.Value);
         Assert.Equal("revision-a", updated.InitialContentRevisionId.RevisionId.Value);
@@ -104,8 +106,8 @@ public sealed class FlagTests
     [Fact]
     public void Dismiss_IsTerminalRetainsEvidenceAndReplaysOnlyTheSameDecision()
     {
-        var raised = Samples.Flag();
-        var dismissed = raised.Dismiss(new("dismiss-a"), "authority", Samples.At, "Exact reason");
+        Flag raised = Samples.Flag();
+        Flag dismissed = raised.Dismiss(new("dismiss-a"), "authority", Samples.At, "Exact reason");
 
         Assert.Equal(FlagState.Dismissed, dismissed.State);
         Assert.Same(raised.DraftContentRevision, dismissed.DraftContentRevision);
@@ -121,7 +123,7 @@ public sealed class FlagTests
     [Fact]
     public void AcceptedFlag_RejectsDismissalAndContentEdits()
     {
-        var accepted = Samples.Flag().Accept(new("finding-a"), new("operation-a"), "authority", Samples.At).Flag;
+        Flag accepted = Samples.Flag().Accept(new("finding-a"), new("operation-a"), "authority", Samples.At).Flag;
 
         Assert.Throws<InvalidOperationException>(() => accepted.Dismiss(new("dismiss-a"), "authority", Samples.At));
         Assert.Throws<InvalidOperationException>(() => accepted.Revise(Samples.Revision("revision-b")));
@@ -130,7 +132,7 @@ public sealed class FlagTests
     [Fact]
     public void Dismiss_WithoutAReason_DoesNotInventAMandatoryReasonPolicy()
     {
-        var dismissed = Samples.Flag().Dismiss(new("dismiss-a"), "authority", Samples.At);
+        Flag dismissed = Samples.Flag().Dismiss(new("dismiss-a"), "authority", Samples.At);
 
         Assert.Null(dismissed.Decision!.Reason);
     }
@@ -138,7 +140,7 @@ public sealed class FlagTests
     [Fact]
     public void Decisions_InvalidInputsOrTime_LeaveRaisedStateUnchanged()
     {
-        var flag = Samples.Flag();
+        Flag flag = Samples.Flag();
 
         Assert.Throws<ArgumentNullException>(() => flag.Accept(null!, new("operation-a"), "authority", Samples.At));
         Assert.Throws<ArgumentNullException>(() => flag.Accept(new("finding-a"), null!, "authority", Samples.At));

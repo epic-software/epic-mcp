@@ -3,65 +3,105 @@ using Epic.Mcp;
 namespace Epic.Mcp.Host;
 
 /// <summary>
-/// Keeps the selected instance and its non-collectible context alive for the host lifetime.
-/// </summary>
-/// <param name="Plan">Validated package plan.</param>
-/// <param name="Module">Entry instance whose identifier matches the plan.</param>
-/// <param name="Context">Private module context; it is never unloaded.</param>
-public sealed record LoadedModule(ModulePlan Plan, IMcpModule Module, ModuleLoadContext Context);
-
-/// <summary>
-/// Validates collisions before every service and MCP registration.
+/// Rejects incomplete selections and descriptor collisions before service registration.
 /// </summary>
 public static class ModuleComposition
 {
     /// <summary>
-    /// Instantiates validated entries and checks all descriptors before service registration.
+    /// Constructs selected modules in the release's declared dependency order.
     /// </summary>
-    /// <param name="plans">Validated plans in dependency order; entry constructors and metadata getters must have no side effects.</param>
-    /// <returns>Loaded modules and contexts in plan order.</returns>
-    /// <exception cref="ModuleException">MOD014 for runtime identity mismatch, MOD020 for loading/type failures or MOD021 for descriptor conflicts. Loading failures retain their original inner exception.</exception>
-    public static IReadOnlyList<LoadedModule> Load(IReadOnlyList<ModulePlan> plans)
+    /// <param name="selection">Validated selection syntax, including mandatory Workspace.</param>
+    /// <param name="registrations">Built-in registrations or test-owned factories.</param>
+    /// <returns>Only selected module instances, ready for registration.</returns>
+    public static IReadOnlyList<IMcpModule> Create(IReadOnlyList<string> selection, IReadOnlyList<ModuleRegistration> registrations)
     {
-        var loaded = new List<LoadedModule>();
-        foreach (var plan in plans)
+        var known = new HashSet<string>(StringComparer.Ordinal);
+        foreach (ModuleRegistration registration in registrations)
+        {
+            if (registration.Requires.Any(dependency => !known.Contains(dependency)) || !known.Add(registration.Id))
+            {
+                throw new ModuleException("MOD013", "Built-in modules must have unique IDs and dependencies must precede consumers.");
+            }
+        }
+
+        var selected = selection.ToHashSet(StringComparer.Ordinal);
+        foreach (string id in selected)
+        {
+            if (!known.Contains(id))
+            {
+                throw new ModuleException("MOD001", $"Unknown module '{id}'.");
+            }
+        }
+        foreach (ModuleRegistration registration in registrations.Where(item => selected.Contains(item.Id)))
+        {
+            foreach (string dependency in registration.Requires)
+            {
+                if (!selected.Contains(dependency))
+                {
+                    throw new ModuleException("MOD012", $"'{registration.Id}' requires explicit selection of '{dependency}'.");
+                }
+            }
+        }
+
+        var modules = new List<IMcpModule>();
+        foreach (ModuleRegistration registration in registrations.Where(item => selected.Contains(item.Id)))
         {
             try
             {
-                var context = new ModuleLoadContext(plan.Manifest.Id, plan.EntryAssemblyPath);
-                var assembly = context.LoadFromAssemblyPath(plan.EntryAssemblyPath);
-                var type = assembly.GetType(plan.Manifest.EntryType, throwOnError: true)!;
-                if (Activator.CreateInstance(type) is not IMcpModule module)
-                    throw new ModuleException("MOD020", $"Invalid entry type for '{plan.Manifest.Id}'.");
-                if (!StringComparer.Ordinal.Equals(module.Id, plan.Manifest.Id))
-                    throw new ModuleException("MOD014", $"Runtime ID mismatch for '{plan.Manifest.Id}'.");
-                loaded.Add(new(plan, module, context));
+                IMcpModule module = registration.Create();
+                if (module.Id != registration.Id)
+                {
+                    throw new ModuleException("MOD014", $"Runtime ID mismatch for '{registration.Id}'.");
+                }
+                modules.Add(module);
             }
-            catch (ModuleException) { throw; }
-            catch (Exception error) { throw new ModuleException("MOD020", $"Cannot load '{plan.Manifest.Id}'.", error); }
+            catch (ModuleException)
+            {
+                throw;
+            }
+            catch (Exception error) when (error is not OperationCanceledException)
+            {
+                throw new ModuleException("MOD020", $"Cannot construct '{registration.Id}'.", error);
+            }
         }
-        ValidateFeatures(loaded.Select(item => item.Module));
-        return loaded;
+        foreach (IMcpModule module in modules)
+        {
+            if (module is IMcpAppIntegration integration
+                && modules.SingleOrDefault(candidate => candidate.Id == integration.AppHostModuleId) is IMcpAppHost host)
+            {
+                integration.AttachToApp(host.AppResourceUri);
+            }
+        }
+        ValidateFeatures(modules);
+        return modules;
     }
 
     /// <summary>
-    /// Rejects invalid primitives and capability collisions before lifecycle execution.
+    /// Protects SDK registration and action routing from ambiguous descriptors.
     /// </summary>
     /// <param name="modules">Selected metadata providers; no lifecycle method is called.</param>
-    /// <exception cref="ModuleException">MOD021 for an unknown kind, blank primitive name, duplicate kind/name, duplicate action or missing feature association.</exception>
     public static void ValidateFeatures(IEnumerable<IMcpModule> modules)
     {
         var features = new HashSet<(string, string)>();
         var actions = new HashSet<string>(StringComparer.Ordinal);
-        foreach (var module in modules)
+        foreach (IMcpModule module in modules)
         {
-            foreach (var feature in module.Features)
-                if (feature.Kind is not ("tool" or "resource" or "prompt") || string.IsNullOrWhiteSpace(feature.Name) ||
-                    !features.Add((feature.Kind, feature.Name)))
+            foreach (McpFeature feature in module.Features)
+            {
+                if (feature.Kind is not ("tool" or "resource" or "prompt") || string.IsNullOrWhiteSpace(feature.Name)
+                    || !features.Add((feature.Kind, feature.Name)))
+                {
                     throw new ModuleException("MOD021", "Invalid or duplicate MCP primitive.");
-            foreach (var capability in module.Capabilities)
-                if (!actions.Add(capability.Action) || !module.Features.Any(feature => feature.Name == capability.FeatureName))
+                }
+            }
+            foreach (ModuleCapability capability in module.Capabilities)
+            {
+                if (string.IsNullOrWhiteSpace(capability.Action) || !actions.Add(capability.Action)
+                    || !module.Features.Any(feature => feature.Name == capability.FeatureName))
+                {
                     throw new ModuleException("MOD021", "Invalid or duplicate UI capability.");
+                }
+            }
         }
     }
 }

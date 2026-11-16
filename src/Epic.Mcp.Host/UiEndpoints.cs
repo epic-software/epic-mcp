@@ -21,9 +21,11 @@ internal static class UiEndpoints
     /// <exception cref="ModuleException">MOD003 identifies invalid UI configuration.</exception>
     public static void ValidateConfiguration(string url, string? token)
     {
-        if (!Uri.TryCreate(url, UriKind.Absolute, out var uri) || uri.Scheme != "http" ||
-            !IPAddress.TryParse(uri.Host, out var address) || !IPAddress.IsLoopback(address) || token is null || token.Length < 32)
+        if (!Uri.TryCreate(url, UriKind.Absolute, out Uri? uri) || uri.Scheme != "http" ||
+            !IPAddress.TryParse(uri.Host, out IPAddress? address) || !IPAddress.IsLoopback(address) || token is null || token.Length < 32)
+        {
             throw new ModuleException("MOD003", "UI requires an explicit loopback HTTP URL and MCP_UI_TOKEN of at least 32 characters.");
+        }
     }
 
     /// <summary>
@@ -36,14 +38,68 @@ internal static class UiEndpoints
     /// <param name="modules">Successfully initialized modules.</param>
     /// <param name="registry">Ready capability registry.</param>
     /// <param name="token">Validated bearer secret; only a fixed-time SHA256 comparison is retained.</param>
-    public static void Map(WebApplication app, IReadOnlyList<LoadedModule> modules, CapabilityRegistry registry, string token)
+    public static void Map(WebApplication app, IReadOnlyList<IMcpModule> modules, CapabilityRegistry registry, string token)
     {
+        var handlers = app.Services.GetServices<IModuleActions>().ToDictionary(handler => handler.ModuleId, StringComparer.Ordinal);
+        var httpActions = new Dictionary<string, IModuleActions>(StringComparer.Ordinal);
+        foreach (IMcpModule item in modules)
+        {
+            if (!handlers.TryGetValue(item.Id, out IModuleActions? handler))
+            {
+                continue;
+            }
+
+            foreach (ModuleCapability capability in item.Capabilities)
+            {
+                httpActions.Add(capability.Action, handler);
+            }
+        }
+
         var tokenHash = SHA256.HashData(Encoding.UTF8.GetBytes(token));
+        var limiter = new FixedWindowRateLimiter(new FixedWindowRateLimiterOptions
+        {
+            PermitLimit = 500,
+            Window = TimeSpan.FromSeconds(1),
+            QueueLimit = 0,
+            AutoReplenishment = true
+        });
+        app.Lifetime.ApplicationStopped.Register(limiter.Dispose);
+        // The budget runs before authentication so token guessing is throttled like every other request.
         app.Use(async (context, next) =>
         {
             context.Response.Headers.CacheControl = "no-store";
             context.Response.Headers.XContentTypeOptions = "nosniff";
             context.Response.Headers.ContentSecurityPolicy = "default-src 'self'; script-src 'self' blob:; frame-ancestors 'none'; base-uri 'none'";
+            using RateLimitLease lease = limiter.AttemptAcquire();
+            if (!lease.IsAcquired) { context.Response.StatusCode = 429; return; }
+            try { await next(context); }
+            catch (CapabilityDeniedException) { context.Response.StatusCode = 403; }
+            catch (OperationBudgetExceededException error)
+            {
+                context.Response.StatusCode = 429;
+                await context.Response.WriteAsJsonAsync(new { Error = error.Message });
+            }
+            catch (ModuleOperationException error)
+            {
+                context.Response.StatusCode = error.Failure switch
+                {
+                    ModuleFailure.Validation => 400,
+                    ModuleFailure.NotFound => 404,
+                    ModuleFailure.Conflict => 409,
+                    _ => 503
+                };
+                await context.Response.WriteAsJsonAsync(new { Error = error.Message });
+            }
+            catch (Exception error) when (error is ArgumentException or JsonException or KeyNotFoundException or InvalidOperationException)
+            { context.Response.StatusCode = 400; await context.Response.WriteAsJsonAsync(new { Error = "Invalid action input." }); }
+            catch (McpException)
+            {
+                context.Response.StatusCode = 503;
+                await context.Response.WriteAsJsonAsync(new { Error = ModuleErrorCodes.Unavailable + ": Module operation unavailable. Reconcile writes using the same operation key." });
+            }
+        });
+        app.Use(async (context, next) =>
+        {
             if (context.Request.Path == "/" || context.Request.Path == "/shell.js") { await next(context); return; }
             var supplied = context.Request.Headers.Authorization.ToString();
             if (!supplied.StartsWith("Bearer ", StringComparison.Ordinal) ||
@@ -54,56 +110,40 @@ internal static class UiEndpoints
             }
             await next(context);
         });
-        var limiter = new FixedWindowRateLimiter(new FixedWindowRateLimiterOptions
-        {
-            PermitLimit = 500, Window = TimeSpan.FromSeconds(1), QueueLimit = 0, AutoReplenishment = true
-        });
-        app.Lifetime.ApplicationStopped.Register(limiter.Dispose);
-        app.Use(async (context, next) =>
-        {
-            using var lease = limiter.AttemptAcquire();
-            if (!lease.IsAcquired) { context.Response.StatusCode = 429; return; }
-            try { await next(context); }
-            catch (UnauthorizedAccessException) { context.Response.StatusCode = 403; }
-            catch (Exception error) when (error is ArgumentException or JsonException or KeyNotFoundException or InvalidOperationException)
-            { context.Response.StatusCode = 400; await context.Response.WriteAsJsonAsync(new { Error = "Invalid action input." }); }
-            catch (McpException error)
-            {
-                var limited = error.Message == "Request limit exceeded. Retry later.";
-                context.Response.StatusCode = limited ? 429 : 503;
-                var message = limited ? "Request limit exceeded. Retry later." :
-                    error.Message.StartsWith("MOD102:", StringComparison.Ordinal)
-                    ? "MOD102: Registration outcome is uncertain. Reconcile using the same operation key."
-                    : "MOD101: Module operation unavailable. Reconcile writes using the same operation key.";
-                await context.Response.WriteAsJsonAsync(new { Error = message });
-            }
-        });
         app.MapGet("/", () => Results.Content(Shell, "text/html"));
         app.MapGet("/shell.js", () => Results.Content(ShellScript, "text/javascript"));
         app.MapGet("/health/ready", () => registry.Ready ? Results.Ok() : Results.StatusCode(503));
-        app.MapGet("/api/capabilities", () => registry.Document());
+        object DescribeHttpCapabilities(ICapabilityAuthorization authorization) => new
+        {
+            registry.Ready,
+            Modules = registry.Ready ? modules.Select(item => item.Id).ToArray() : [],
+            Actions = registry.Ready ? httpActions.Keys.Where(authorization.Allows).Order(StringComparer.Ordinal).ToArray() : []
+        };
+        app.MapGet("/api/capabilities", DescribeHttpCapabilities);
         app.MapPost("/api/actions/{action}", async (string action, JsonElement input, HttpContext context,
-            ICapabilityAuthorization authorization, IEnumerable<IModuleActions> handlers) =>
+            ICapabilityAuthorization authorization) =>
         {
-            if (!registry.Exists(action)) return Results.NotFound();
-            if (!authorization.Allows(action)) return Results.StatusCode(403);
-            if (input.ValueKind != JsonValueKind.Object) return Results.BadRequest();
-            var owner = modules.Single(item => item.Module.Capabilities.Any(capability => capability.Action == action));
-            var handler = handlers.Single(handler => handler.ModuleId == owner.Module.Id);
+            if (!registry.Ready || !httpActions.TryGetValue(action, out IModuleActions? handler))
+            {
+                return Results.NotFound();
+            }
+
+            if (!authorization.Allows(action))
+            {
+                return Results.StatusCode(403);
+            }
+
+            if (input.ValueKind != JsonValueKind.Object)
+            {
+                return Results.BadRequest();
+            }
+
             return Results.Json(await handler.InvokeAsync(action, input, context.RequestAborted), ModuleContract.Json);
-        });
-        app.MapPost("/api/submissions/evaluate", async (PromptEvaluationRequest request, PromptSubmissionPipeline pipeline, HttpContext context) =>
-            Results.Json(new { Evaluation = await pipeline.EvaluateAsync(request.Prompt, context.RequestAborted) }, ModuleContract.Json));
-        app.MapGet("/ui/prompt/efficiency.js", (ICapabilityAuthorization authorization) =>
-        {
-            if (!registry.Exists("prompt.metrics.read")) return Results.NotFound();
-            authorization.Demand("prompt.metrics.read");
-            var module = modules.Single(item => item.Module.Id == "prompt-assistance");
-            return Results.File(Path.Combine(module.Plan.Directory, "ui", "efficiency.js"), "text/javascript");
         });
         if (Diagnostics.Enabled)
         {
-            app.MapGet("/_test/probe", () => Diagnostics.Snapshot(registry));
+            app.MapGet("/_test/probe", (ICapabilityAuthorization authorization) =>
+                Diagnostics.Snapshot(registry, DescribeHttpCapabilities(authorization)));
             app.MapPost("/_test/stop", (IHostApplicationLifetime lifetime) => { lifetime.StopApplication(); return Results.Ok(); });
         }
     }
@@ -134,20 +174,10 @@ internal static class UiEndpoints
             const section = document.createElement('section');
             const title = document.createElement('h2'); title.textContent = name; section.append(title);
             for (const action of capabilities.actions.filter(action =>
-              name === 'prompt-assistance' ? action.startsWith('prompt.') :
               action.startsWith(name + '.'))) {
               const label = document.createElement('p'); label.textContent = action; section.append(label);
             }
             main.append(section);
-          }
-          if (capabilities.actions.includes('prompt.metrics.read')) {
-            const panel = document.createElement('section'); main.append(panel);
-            const asset = await fetch('/ui/prompt/efficiency.js', { headers });
-            if (asset.ok) {
-              // Authenticated module code runs only after capability discovery.
-              const source = URL.createObjectURL(new Blob([await asset.text()], { type: 'text/javascript' }));
-              try { (await import(source)).render(panel, headers); } finally { URL.revokeObjectURL(source); }
-            }
           }
         });
         """;

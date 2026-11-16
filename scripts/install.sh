@@ -1,48 +1,115 @@
 #!/bin/sh
 set -eu
 
-repo=https://github.com/epic-software/epic-mcp
-api=https://api.github.com/repos/epic-software/epic-mcp/releases
+version=
+database=${EPIC_DATABASE:-${XDG_DATA_HOME:-$HOME/.local/share}/Epic/epic.db}
+while [ "$#" -gt 0 ]; do
+  case "$1" in
+    --version) [ "$#" -ge 2 ] || { echo '--version needs a tag.' >&2; exit 2; }; version=$2; shift 2 ;;
+    --database) [ "$#" -ge 2 ] || { echo '--database needs an absolute path.' >&2; exit 2; }; database=$2; shift 2 ;;
+    *) echo 'Usage: install.sh [--version main-N-N] [--database /absolute/epic.db]' >&2; exit 2 ;;
+  esac
+done
+case "$database" in /*) ;; *) echo 'EPIC_DATABASE must be an absolute path.' >&2; exit 1 ;; esac
 case "$(uname -s)-$(uname -m)" in
   Linux-x86_64) rid=linux-x64 ;;
-  Darwin-arm64) rid=osx-arm64 ;;
-  *) echo 'Unsupported operating system or architecture.' >&2; exit 1 ;;
+  *) echo 'Supported release platform: Linux x64. Windows uses install.ps1.' >&2; exit 1 ;;
 esac
-command -v python3 >/dev/null || { echo 'Python 3 is required to select a release.' >&2; exit 1; }
-tmp=$(mktemp -d)
-trap 'rm -rf "$tmp"' EXIT HUP INT TERM
-# Search all pages: publication order can differ from main build order.
-page=1
-: > "$tmp/tags"
-while :; do
-  curl -fsSL "$api?per_page=100&page=$page" -o "$tmp/releases.json"
-  count=$(python3 -c 'import json,sys; data=json.load(open(sys.argv[1])); print(len(data)); [print(x["tag_name"], file=open(sys.argv[2], "a")) for x in data if not x["draft"] and x["prerelease"] and __import__("re").fullmatch(r"main-[0-9]+-[0-9]+", x["tag_name"])]' "$tmp/releases.json" "$tmp/tags")
-  [ "$count" -eq 100 ] || break
-  page=$((page + 1))
+for tool in curl tar python3; do
+  command -v "$tool" >/dev/null || { echo "$tool is required." >&2; exit 1; }
 done
-tag=$(sort -t- -k2,2nr -k3,3nr "$tmp/tags" | head -n 1)
-[ -n "$tag" ] || { echo 'No successful main release found.' >&2; exit 1; }
-asset="epic-$rid.tar.gz"
-curl -fsSL "$repo/releases/download/$tag/$asset" -o "$tmp/$asset"
-curl -fsSL "$repo/releases/download/$tag/$asset.sha256" -o "$tmp/checksum"
-expected=$(awk '{print $1}' "$tmp/checksum")
-actual=$(python3 -c 'import hashlib,sys; print(hashlib.sha256(open(sys.argv[1], "rb").read()).hexdigest())' "$tmp/$asset")
-[ "$actual" = "$expected" ] || { echo 'Checksum verification failed.' >&2; exit 1; }
-base="${XDG_DATA_HOME:-$HOME/.local/share}/epic-mcp"
-mkdir -p "$base"
-stage=$(mktemp -d "$base/.install.XXXXXXXX")
-trap 'rm -rf "$tmp" "$stage"' EXIT HUP INT TERM
-tar -xzf "$tmp/$asset" -C "$stage"
-[ -f "$stage/Epic.Mcp.Host" ] && [ -d "$stage/modules" ] || { echo 'Invalid release bundle.' >&2; exit 1; }
-chmod +x "$stage/Epic.Mcp.Host"
-printf '%s\n' "$tag" > "$stage/VERSION"
-current="$base/current"
-backup="$base/.previous-$$"
-if [ -e "$current" ]; then mv "$current" "$backup"; fi
-if ! mv "$stage" "$current"; then
-  [ ! -e "$backup" ] || mv "$backup" "$current"
-  echo 'Installation failed; previous version restored.' >&2; exit 1
+if [ -n "$version" ]; then
+  python3 -c 'import re,sys; sys.exit(0 if re.fullmatch(r"main-[0-9]+-[0-9]+", sys.argv[1]) else 1)' "$version" || { echo 'Version must be a main release tag.' >&2; exit 1; }
 fi
-rm -rf "$backup"
-printf 'Installed %s at %s\n' "$tag" "$current"
-printf 'Register with Codex: codex mcp add epic --env MCP_MODULES=prompt-assistance -- "%s/Epic.Mcp.Host"\n' "$current"
+repo=https://github.com/epic-software/epic-mcp
+api=https://api.github.com/repos/epic-software/epic-mcp/releases
+base=${XDG_DATA_HOME:-$HOME/.local/share}/epic-mcp
+case "$database" in "$base"|"$base"/*) echo 'Keep EPIC_DATABASE outside the epic-mcp installation directory so updates can replace binaries safely.' >&2; exit 1 ;; esac
+current=$base/current
+lock=$base/.install-lock
+mkdir -p "$base"
+mkdir "$lock" 2>/dev/null || { echo "Another installation is active. If interrupted, stop Epic and remove $lock before retrying." >&2; exit 1; }
+stage=
+database_stage=
+backup=
+database_backup=
+old_moved=0
+database_moved=0
+new_database_moved=0
+activated=0
+cleanup() {
+  result=$?
+  trap - EXIT
+  if [ "$activated" -eq 0 ]; then
+    if [ "$new_database_moved" -eq 1 ]; then rm -f "$database" || result=1; fi
+    if [ "$database_moved" -eq 1 ]; then mv "$database_backup" "$database" || { echo "Restore database from $database_backup" >&2; result=1; }; fi
+    if [ "$old_moved" -eq 1 ]; then mv "$backup" "$current" || { echo "Restore binaries from $backup" >&2; result=1; }; fi
+  fi
+  [ -z "$stage" ] || rm -rf "$stage"
+  [ -z "$database_stage" ] || rm -rf "$database_stage"
+  rmdir "$lock"
+  exit "$result"
+}
+trap cleanup EXIT
+trap 'exit 1' HUP INT TERM
+stage=$(mktemp -d "$base/.install.XXXXXXXX")
+if [ -z "$version" ]; then
+  echo '[1/4] Finding the latest successful main release...'
+  page=1
+  : > "$stage/tags"
+  while :; do
+    curl -fsSL "$api?per_page=100&page=$page" -o "$stage/releases.json"
+    count=$(python3 -c 'import json,re,sys; data=json.load(open(sys.argv[1])); print(len(data)); f=open(sys.argv[2], "a"); [print(x["tag_name"], file=f) for x in data if not x["draft"] and x["prerelease"] and re.fullmatch(r"main-[0-9]+-[0-9]+", x["tag_name"])]' "$stage/releases.json" "$stage/tags")
+    [ "$count" -eq 100 ] || break
+    page=$((page + 1))
+  done
+  version=$(sort -t- -k2,2nr -k3,3nr "$stage/tags" | head -n 1)
+  [ -n "$version" ] || { echo 'No successful main release found.' >&2; exit 1; }
+fi
+if [ -f "$current/VERSION" ] && [ "$(tr -d '\r\n' < "$current/VERSION")" = "$version" ] &&
+   [ -f "$current/DATABASE" ] && [ "$(tr -d '\r\n' < "$current/DATABASE")" = "$database" ] && [ -f "$database" ]; then
+  printf 'Already installed: %s\n' "$version"
+else
+  printf '[2/4] Downloading and verifying %s...\n' "$version"
+  asset=epic-$rid.tar.gz
+  curl -fsSL "$repo/releases/download/$version/$asset" -o "$stage/$asset"
+  curl -fsSL "$repo/releases/download/$version/$asset.sha256" -o "$stage/checksum"
+  python3 -c 'import hashlib,re,sys; expected=open(sys.argv[2]).read().strip().split()[0]; h=hashlib.sha256(); f=open(sys.argv[1], "rb"); [h.update(chunk) for chunk in iter(lambda: f.read(1048576), b"")]; actual=h.hexdigest(); sys.exit(0 if re.fullmatch(r"[a-fA-F0-9]{64}", expected) and actual == expected.lower() else "Checksum verification failed.")' "$stage/$asset" "$stage/checksum"
+  contents=$stage/contents
+  mkdir "$contents"
+  tar -xzf "$stage/$asset" -C "$contents"
+  for file in Epic.Mcp.Host Epic.Database.Migrations Epic.Workspace.Contracts.dll Epic.Reviews.Contracts.dll libe_sqlite3.so; do
+    [ -f "$contents/$file" ] || { echo "Invalid release bundle: missing $file." >&2; exit 1; }
+  done
+  for module in Workspace Index WorkspaceCatalog Reviews; do
+    [ -f "$contents/Epic.Modules.$module.dll" ] || { echo "Invalid release bundle: missing $module module." >&2; exit 1; }
+  done
+  chmod +x "$contents/Epic.Mcp.Host" "$contents/Epic.Database.Migrations"
+  printf '%s\r\n' "$version" > "$contents/VERSION"
+  printf '%s\r\n' "$database" > "$contents/DATABASE"
+  echo '[3/4] Preparing a database copy. Stop all clients using Epic before updating.'
+  mkdir -p "$(dirname "$database")"
+  database_stage=$(mktemp -d "$(dirname "$database")/.epic-install.XXXXXXXX")
+  candidate=$database_stage/epic.db
+  maintenance=$contents/Epic.Database.Migrations
+  if [ -f "$database" ]; then "$maintenance" copy "$database" "$candidate"; fi
+  "$maintenance" prepare "$candidate"
+  if [ -e "$database-wal" ] || [ -e "$database-shm" ]; then
+    echo 'Stop all Epic clients before updating. The active database still has SQLite sidecar files.' >&2; exit 1
+  fi
+  echo '[4/4] Activating the verified release...'
+  backup=$base/.previous-$(basename "$stage")
+  database_backup=$database.previous-$(basename "$stage")
+  if [ -e "$current" ]; then mv "$current" "$backup"; old_moved=1; fi
+  if [ -e "$database" ]; then mv "$database" "$database_backup"; database_moved=1; fi
+  mv "$candidate" "$database"
+  new_database_moved=1
+  mv "$contents" "$current"
+  activated=1
+  rm -rf "$backup" || echo "Installed successfully. Previous binaries remain at $backup" >&2
+  printf 'Installed %s at %s\n' "$version" "$current"
+  [ "$database_moved" -eq 0 ] || printf 'Previous database: %s\n' "$database_backup"
+fi
+printf 'Database: %s\n' "$database"
+printf 'Register with Codex: codex mcp add epic --env "EPIC_DATABASE=%s" --env MCP_MODULES=reviews,index,workspace-catalog -- "%s/Epic.Mcp.Host"\n' "$database" "$current"
+echo 'Reconnect your MCP client. Run this installer again to update.'

@@ -1,0 +1,145 @@
+@import "tailwindcss";
+@import "tw-animate-css";
+
+@import "@epic/web-ui/theme.css";
+@source "../node_modules/@epic/web-ui/components";
+
+.workspace-setup {
+    background-color: var(--background);
+    background-image:
+        var(--canvas-vignette),
+        var(--page-tint),
+        linear-gradient(var(--grid-major) 1px, transparent 1px),
+        linear-gradient(90deg, var(--grid-major) 1px, transparent 1px),
+        linear-gradient(var(--grid-minor) 1px, transparent 1px),
+        linear-gradient(90deg, var(--grid-minor) 1px, transparent 1px);
+    background-size: 100% 100%, 100% 100%, 100px 100px, 100px 100px, 20px 20px, 20px 20px;
+}
+
+.empty-epicness-glow {
+    opacity: 0.5;
+    animation: empty-epicness-glow 8s ease-in-out infinite;
+}
+
+@keyframes empty-epicness-glow {
+    0%, 100% {
+        opacity: 0.5;
+        text-shadow: 0 0 10px rgba(252, 211, 77, 0), 0 0 24px rgba(252, 211, 77, 0);
+    }
+    50% {
+        opacity: 0.65;
+        text-shadow: 0 0 10px rgba(252, 211, 77, 0.35), 0 0 24px rgba(252, 211, 77, 0.16);
+    }
+}
+
+@media (prefers-reduced-motion: reduce) {
+    *, *::before, *::after {
+        animation-duration: 0.01ms !important;
+        transition-duration: 0.01ms !important;
+    }
+
+    .empty-epicness-glow {
+        animation: none !important;
+    }
+}
+
+.model-workspace {
+    container-type: inline-size;
+}
+
+@container (min-width: 780px) {
+    .model-workspace-inspecting {
+        grid-template-columns: minmax(0, 1fr) 21rem;
+    }
+}
+
+.model-diagram svg {
+    max-width: none;
+}
+
+.model-diagram .node {
+    cursor: pointer;
+    outline: none;
+}
+
+.model-diagram .node rect {
+    fill: var(--card) !important;
+    stroke: var(--border) !important;
+    stroke-width: 1.5px;
+    rx: 3px;
+    ry: 3px;
+}
+
+.model-diagram .node .outer-path > path:first-child {
+    fill: var(--card) !important;
+}
+
+.model-diagram .node .outer-path > path:not(:first-child) {
+    fill: none !important;
+    stroke: var(--border) !important;
+}
+
+.model-diagram .node[data-kind="AggregateRoot"] .outer-path > path:not(:first-child) {
+    stroke: var(--primary) !important;
+    stroke-width: 2px;
+}
+
+.model-diagram .node[data-selected="true"] .outer-path > path:first-child,
+.model-diagram .node:hover .outer-path > path:first-child,
+.model-diagram .node:focus-visible .outer-path > path:first-child {
+    fill: var(--accent) !important;
+}
+
+.model-diagram .node[data-selected="true"] .outer-path > path:not(:first-child),
+.model-diagram .node:hover .outer-path > path:not(:first-child),
+.model-diagram .node:focus-visible .outer-path > path:not(:first-child) {
+    stroke: var(--ring) !important;
+    stroke-width: 2px;
+}
+
+.model-diagram .node[data-kind="AggregateRoot"] rect {
+    stroke: var(--primary) !important;
+    stroke-width: 2px;
+}
+
+.model-diagram .node[data-kind="ValueObject"] rect {
+    stroke-dasharray: 4 3;
+}
+
+.model-diagram .node[data-selected="true"] rect,
+.model-diagram .node:hover rect,
+.model-diagram .node:focus-visible rect {
+    fill: var(--accent) !important;
+    stroke: var(--ring) !important;
+    stroke-width: 3px;
+}
+
+.model-diagram text {
+    fill: var(--foreground) !important;
+    font-family: var(--font-sans) !important;
+    font-size: 13px !important;
+}
+
+.model-diagram .nodeLabel {
+    color: var(--foreground) !important;
+}
+
+.model-diagram .relation,
+.model-diagram .flowchart-link,
+.model-diagram .node line,
+.model-diagram .divider {
+    stroke: var(--muted-foreground) !important;
+}
+
+.model-diagram .divider path {
+    stroke: var(--border) !important;
+}
+
+.model-diagram .edge-pattern-dotted {
+    stroke-dasharray: 3 3;
+}
+
+.model-diagram marker path {
+    fill: var(--muted-foreground) !important;
+    stroke: var(--muted-foreground) !important;
+}

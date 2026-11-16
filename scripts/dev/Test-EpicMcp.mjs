@@ -1,0 +1,146 @@
+import assert from "node:assert/strict"
+import { spawn } from "node:child_process"
+import { readFileSync } from "node:fs"
+import { createInterface } from "node:readline"
+import { pathToFileURL } from "node:url"
+
+export async function verifyMcp({ command, args, cwd, env }) {
+  const child = spawn(command, args, {
+    cwd,
+    env,
+    stdio: ["pipe", "pipe", "pipe"],
+    windowsHide: true
+  })
+  const closed = new Promise(resolve => child.once("close", resolve))
+  let diagnostics = ""
+  child.stderr.on("data", chunk => { diagnostics = (diagnostics + chunk.toString()).slice(-16_384) })
+  let failure
+  child.on("error", error => { failure = error.message })
+  child.stdin.on("error", error => { failure ??= error.message })
+  const deadline = setTimeout(() => {
+    failure = "Epic did not respond within 30 seconds."
+    child.kill()
+  }, 30_000)
+  const lines = createInterface({ input: child.stdout, crlfDelay: Infinity })
+  const responses = lines[Symbol.asyncIterator]()
+  let nextId = 0
+
+  function send(message) {
+    child.stdin.write(JSON.stringify({ jsonrpc: "2.0", ...message }) + "\n")
+  }
+
+  async function request(method, params) {
+    const id = ++nextId
+    send({ id, method, params })
+    while (true) {
+      const { value, done } = await responses.next()
+      if (done) throw new Error(failure ?? "Epic closed stdio before replying to " + method)
+      const message = JSON.parse(value)
+      if (message.id !== id) continue
+      if (message.error) throw new Error(method + " failed. " + message.error.message)
+      return message.result
+    }
+  }
+
+  async function call(name) {
+    const result = await request("tools/call", { name, arguments: {} })
+    assert(!result.isError, name + " returned a tool error.")
+    return result.structuredContent
+  }
+
+  try {
+    const init = await request("initialize", {
+      protocolVersion: "2025-11-25",
+      capabilities: { extensions: { "io.modelcontextprotocol/ui": { mimeTypes: ["text/html;profile=mcp-app"] } } },
+      clientInfo: { name: "epic-publish-check", version: "1.0.0" }
+    })
+    assert(init.capabilities?.tools && init.capabilities?.resources, "Epic must expose tools and app resources.")
+    send({ method: "notifications/initialized" })
+    const workspace = "ui://epic/workspace/v3/app.html"
+    const index = "ui://epic/index/app.html"
+    const { tools } = await request("tools/list")
+    for (const name of ["findings_register", "flags_register", "index_catalog", "workspace_open", "workspace_catalog",
+      "workspace_findings_list", "settings_pages_list", "settings_page_get", "settings_page_save"]) {
+      assert(tools.some(tool => tool.name === name), "Missing packaged tool " + name)
+    }
+    const open = tools.find(tool => tool.name === "workspace_open")
+    assert.equal(open?._meta?.ui?.resourceUri, workspace)
+    const create = tools.find(tool => tool.name === "create_workspace")
+    assert.equal(create?._meta?.ui?.resourceUri, workspace)
+    assert(create?._meta?.ui?.visibility?.includes("model"), "Workspace setup must be available to the agent.")
+    assert(create?._meta?.["openai/ui"]?.entrypoints?.some(entry => entry.type === "thread"),
+      "Workspace must expose a native thread entrypoint.")
+    assert(tools.some(tool => tool.name === "open_work_item"), "Epic must expose open_work_item.")
+    assert(init.instructions?.includes("create_workspace") && init.instructions?.includes("open_work_item"),
+      "Epic must advertise its agent tool selection instructions.")
+    for (const name of ["reviews_catalog", "reviews_pull_request_review", "reviews_pull_request_detail"]) {
+      const ui = tools.find(tool => tool.name === name)?._meta?.ui
+      assert.equal(ui?.resourceUri, workspace, name + " must belong to the Workspace view.")
+      assert.deepEqual(ui.visibility, ["model", "app"], name + " visibility must match its module ownership.")
+    }
+    const indexOpen = tools.find(tool => tool.name === "index_open")
+    assert.equal(indexOpen?._meta?.ui?.resourceUri, index)
+    assert(indexOpen?._meta?.["openai/ui"]?.entrypoints?.some(entry => entry.type === "thread"),
+      "Index must expose its own native thread entrypoint.")
+    for (const tool of tools.filter(tool => tool.name.startsWith("index_") && tool.name !== "index_open")) {
+      assert.equal(tool._meta?.ui?.resourceUri, undefined, tool.name + " must return data without opening Index.")
+      assert.equal(tool._meta?.["openai/outputTemplate"], undefined, tool.name + " must not attach a UI template.")
+      assert.equal(tool._meta?.["openai/ui"], undefined, tool.name + " must not be a native entrypoint.")
+    }
+    for (const name of ["index_create", "index_folder_create", "index_upload", "index_dossier_edit", "index_dossier_upload"]) {
+      assert.deepEqual(tools.find(tool => tool.name === name)?._meta?.ui?.visibility, ["model", "app"],
+        name + " must be available directly to the agent and the open app.")
+    }
+    for (const uri of [workspace, index]) {
+      const { contents } = await request("resources/read", { uri })
+      assert(contents.some(content => content.uri === uri && content.mimeType === "text/html;profile=mcp-app" && content.text),
+        "Missing app HTML for " + uri)
+      if (uri === workspace && env.EPIC_WORKSPACE_UI) {
+        assert.equal(contents.find(content => content.uri === uri).text,
+          readFileSync(env.EPIC_WORKSPACE_UI, "utf8"), "Workspace must serve the configured UI build.")
+      }
+    }
+    const entry = await call("workspace_open")
+    assert(["workspace", "setup"].includes(entry?.mode), "Workspace could not open.")
+    const { workspaces } = await call("workspace_catalog")
+    assert(Array.isArray(workspaces), "Workspace could not read its catalog.")
+    const workspaceId = workspaces[0]?.id ?? "00000000-0000-0000-0000-000000000000"
+    assert(tools.some(tool => tool.name === "flags_register"), "Epic must expose Flag registration.")
+    assert.equal((await call("index_open"))?.opened, true)
+    assert(Array.isArray((await call("index_catalog"))?.workspaces), "Index could not read its catalog.")
+    const identity = { repository: { provider: "test", organization: "team", nativeRepositoryId: "repo" }, reference: "external:review/42" }
+    for (const name of ["reviews_pull_request_review", "reviews_pull_request_detail"]) {
+      assert(tools.find(tool => tool.name === name)?.inputSchema?.required?.includes("identity"),
+        name + " must require the complete provider identity.")
+      const result = await request("tools/call", {
+        name, arguments: { workspaceId, repositoryId: "00000000-0000-0000-0000-000000000001", identity }
+      })
+      assert(result.isError && result.content?.some(block =>
+        block.type === "text" && block.text === "The repository is not registered in this workspace."),
+      name + " must bind an opaque identity and reject an unknown checkout before accessing the provider.")
+    }
+    console.log("Verified stdio, Workspace, pull request review and Index.")
+  } catch (error) {
+    throw new Error(error.message + (diagnostics ? "\n" + diagnostics : ""), { cause: error })
+  } finally {
+    clearTimeout(deadline)
+    lines.close()
+    child.stdin.end()
+    const shutdown = setTimeout(() => child.kill(), 2_000)
+    await closed
+    clearTimeout(shutdown)
+  }
+}
+
+if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) {
+  const { transport } = JSON.parse(readFileSync(0, "utf8").trim())
+  const [host] = process.argv.slice(2)
+  const env = { ...process.env, ...transport.env }
+  if (transport.args[2].startsWith("--current=")) delete env.EPIC_WORKSPACE_UI
+  try {
+    await verifyMcp({ command: transport.command, args: [...transport.args.slice(0, 2), host], cwd: transport.cwd, env })
+  } catch (error) {
+    console.error("Epic verification failed. " + error.message)
+    process.exitCode = 1
+  }
+}

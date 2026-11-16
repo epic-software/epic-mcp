@@ -1,7 +1,8 @@
-using Epic.Domain.Reviews;
-using Epic.Domain.Reviews.Code;
-using Epic.Domain.Reviews.Flag;
-using Epic.Domain.Reviews.Verification;
+using Epic.Reviews.Domain;
+using Epic.Reviews.Domain.Base;
+using Epic.Reviews.Domain.Code;
+using Epic.Reviews.Domain.Flag;
+using Epic.Reviews.Domain.Verification;
 using Xunit;
 
 namespace Epic.Domain.Tests;
@@ -12,7 +13,7 @@ public sealed class EvidenceTests
     [Fact]
     public void EvidenceList_CopiesSourceAndUsesSequenceEquality()
     {
-        var original = new[] { new Citation("first"), new Citation("second") };
+        Citation[] original = new[] { new Citation("first"), new Citation("second") };
         var snapshot = new EvidenceList<Citation>(original);
         original[0] = new("changed");
 
@@ -29,7 +30,6 @@ public sealed class EvidenceTests
     [Fact]
     public void OpaqueValues_PreserveExactTextWithoutInventingFormatsOrVocabulary()
     {
-        Assert.Equal(" custom severity ", new Severity(" custom severity ").Value);
         Assert.Equal("author-defined range", new LineRange("author-defined range").Value);
         Assert.Equal("needs another observation", new VerificationOutcome("needs another observation").Value);
         Assert.Equal("same", new FindingId("same").Value);
@@ -40,6 +40,20 @@ public sealed class EvidenceTests
         Assert.Throws<ArgumentNullException>(() => new RepositoryKey(null!));
         Assert.Throws<ArgumentException>(() => new Severity(""));
     }
+
+    [Theory]
+    [InlineData("Critical", "Critical")]
+    [InlineData("high", "High")]
+    [InlineData("Medium", "Medium")]
+    [InlineData("Low", "Low")]
+    public void Severity_UsesTheCanonicalReviewScale(string input, string expected) =>
+        Assert.Equal(expected, new Severity(input).Value);
+
+    [Theory]
+    [InlineData("major")]
+    [InlineData("1")]
+    public void Severity_RejectsUnknownLabels(string input) =>
+        Assert.Throws<ArgumentException>(() => new Severity(input));
 
     [Theory]
     [InlineData(ExecutionOutcome.Reproduced)]
@@ -87,7 +101,7 @@ public sealed class EvidenceTests
     [Fact]
     public void VerificationObservation_PreservesSuppliedFactsAndDoesNotInferAuthority()
     {
-        var revision = Samples.Revision();
+        ConcernContentRevision revision = Samples.Revision();
         var pin = new SourcePin(new("examined-repository"), "examined-commit");
         var observation = new VerificationObservation(new("observation-a"), revision.Reference, pin, new("Authored conclusion"),
             Samples.At, Samples.At.AddDays(-1), "verification supplier", "preconditions", "limited scope");
@@ -125,7 +139,12 @@ public sealed class EvidenceTests
     {
         Assert.Throws<ArgumentException>(() => new Reporter(" "));
         Assert.Throws<ArgumentException>(() => new ClaimAssessment(""));
-        Assert.Throws<ArgumentException>(() => new ChainOfEvents(" "));
+        Assert.Throws<ArgumentException>(() => new ChainOfEventsStep(" "));
+        Assert.Throws<ArgumentException>(() => new ConcernContent("title", "description", new("custom"),
+            chainOfEvents: new([new("explains the concern", "unknown-excerpt")])));
+        var excerpt = new CodeExcerpt(new(new("repo"), "commit", "file"), "source", "excerpt");
+        Assert.Throws<ArgumentException>(() => new ConcernContent("title", "description", new("custom"),
+            codeExcerpts: new([excerpt, excerpt])));
         Assert.Throws<ArgumentException>(() => new DocumentCapture(""));
         Assert.Throws<ArgumentException>(() => new Citation(""));
         Assert.Throws<ArgumentException>(() => new ReproductionReport(""));

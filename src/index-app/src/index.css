@@ -1,0 +1,13 @@
+@import "tailwindcss";
+@import "tw-animate-css";
+@import "@epic/web-ui/theme.css";
+@source "../node_modules/@epic/web-ui/components";
+
+.index-mermaid { @apply space-y-2; }
+.index-mermaid summary { @apply cursor-pointer text-sm text-muted-foreground; }
+.index-mermaid-message { @apply text-sm text-muted-foreground; }
+
+/* Keep dialogs stable and scrollable within the MCP host panel. */
+[data-slot="dialog-content"] {
+  @apply max-h-[calc(100dvh-2rem)] overflow-y-auto animate-none;
+}

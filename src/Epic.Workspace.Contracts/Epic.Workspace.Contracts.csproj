@@ -1,0 +1,5 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <PropertyGroup>
+    <Description>Published workspace catalog and work-item reporting contracts without domain, persistence or transport dependencies.</Description>
+  </PropertyGroup>
+</Project>

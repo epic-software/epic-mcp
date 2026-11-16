@@ -1,9 +1,15 @@
 <Project Sdk="Microsoft.NET.Sdk">
   <PropertyGroup><IsTestProject>true</IsTestProject><IsPackable>false</IsPackable></PropertyGroup>
+  <Import Project="../TestProject.props" />
   <ItemGroup>
+    <Compile Include="../Fixtures/RepositoryPaths.cs" Link="Fixtures/RepositoryPaths.cs" />
+    <ProjectReference Include="../../src/Epic.Modules.WorkspaceCatalog/Epic.Modules.WorkspaceCatalog.csproj" />
+    <ProjectReference Include="../../src/Epic.Modules.Workspace/Epic.Modules.Workspace.csproj" />
+    <ProjectReference Include="../../src/Epic.Modules.Index/Epic.Modules.Index.csproj" />
+    <ProjectReference Include="../../src/Epic.Reviews.Contracts/Epic.Reviews.Contracts.csproj" />
+    <ProjectReference Include="../../src/Epic.Database.Migrations/Epic.Database.Migrations.csproj" />
     <ProjectReference Include="../../src/Epic.Mcp.Host/Epic.Mcp.Host.csproj" />
-    <PackageReference Include="Microsoft.NET.Test.Sdk" Version="18.10.1" />
-    <PackageReference Include="xunit" Version="2.9.3" />
-    <PackageReference Include="xunit.runner.visualstudio" Version="3.1.5"><PrivateAssets>all</PrivateAssets></PackageReference>
+    <PackageReference Include="Microsoft.EntityFrameworkCore.Sqlite" />
+    <PackageReference Include="SQLitePCLRaw.bundle_e_sqlite3" />
   </ItemGroup>
 </Project>

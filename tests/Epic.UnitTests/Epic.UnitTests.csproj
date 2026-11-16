@@ -1,12 +1,17 @@
 <Project Sdk="Microsoft.NET.Sdk">
   <PropertyGroup><IsTestProject>true</IsTestProject><IsPackable>false</IsPackable></PropertyGroup>
+  <!-- Existing cancellation cases retain their explicit timing during the runner cutover. -->
+  <PropertyGroup><NoWarn>$(NoWarn);xUnit1051</NoWarn></PropertyGroup>
+  <Import Project="../TestProject.props" />
   <ItemGroup>
+    <Compile Include="../Fixtures/RegisteredTools.cs" Link="Fixtures/RegisteredTools.cs" />
+    <ProjectReference Include="../../src/Epic.Modules.Workspace/Epic.Modules.Workspace.csproj" />
+    <ProjectReference Include="../../src/Epic.Reviews.Contracts/Epic.Reviews.Contracts.csproj" />
+    <ProjectReference Include="../../src/Epic.Workspace.Contracts/Epic.Workspace.Contracts.csproj" />
+    <ProjectReference Include="../../src/Epic.Workspace.Domain/Epic.Workspace.Domain.csproj" />
     <ProjectReference Include="../../src/Epic.Mcp.Host/Epic.Mcp.Host.csproj" />
-    <ProjectReference Include="../../src/Epic.Analysis/Epic.Analysis.csproj" />
-    <ProjectReference Include="../../src/Epic.Labs.Findings/Epic.Labs.Findings.csproj" />
-    <ProjectReference Include="../../src/Epic.PromptAssistance/Epic.PromptAssistance.csproj" />
-    <PackageReference Include="Microsoft.NET.Test.Sdk" Version="18.10.1" />
-    <PackageReference Include="xunit" Version="2.9.3" />
-    <PackageReference Include="xunit.runner.visualstudio" Version="3.1.5"><PrivateAssets>all</PrivateAssets></PackageReference>
+    <ProjectReference Include="../../src/Epic.Connectors.Ado/Epic.Connectors.Ado.csproj" />
+    <ProjectReference Include="../../src/Epic.Reviews/Epic.Reviews.csproj" />
+    <ProjectReference Include="../../src/Epic.Workspace/Epic.Workspace.csproj" />
   </ItemGroup>
 </Project>

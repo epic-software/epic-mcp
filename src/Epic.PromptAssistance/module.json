@@ -1,8 +1,0 @@
-{
-  "id": "prompt-assistance",
-  "contractApi": 1,
-  "entryAssembly": "Epic.PromptAssistance.dll",
-  "entryType": "Epic.PromptAssistance.PromptAssistanceModule",
-  "requires": [],
-  "optionalIntegrations": []
-}

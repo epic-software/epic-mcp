@@ -1,38 +1,40 @@
-using System.Text.Json;
-using Epic.Domain.Reviews;
+using System.Reflection;
+using Epic.Index.Domain;
+using Epic.Reviews.Domain;
+using Epic.Workspace.Contracts;
+using Epic.Workspace.Domain;
 using Xunit;
+using WorkspaceAggregate = Epic.Workspace.Domain.Workspace;
 
 namespace Epic.Domain.Tests;
 
 [Trait("Requirement", "domain-dependencies")]
 public sealed class BoundaryTests
 {
-    [Fact]
-    public void DomainAssembly_HasOnlyFrameworkDependencies()
+    [Theory]
+    [InlineData(typeof(WorkspaceAggregate))]
+    [InlineData(typeof(Finding))]
+    [InlineData(typeof(KnowledgeIndex))]
+    public void ModelAssembly_HasOnlyFrameworkDependencies(Type model)
     {
-        var dependencies = typeof(Finding).Assembly.GetReferencedAssemblies();
+        AssemblyName[] dependencies = model.Assembly.GetReferencedAssemblies();
 
         Assert.All(dependencies, dependency => Assert.StartsWith("System.", dependency.Name!, StringComparison.Ordinal));
     }
 
     [Fact]
-    public void RetainedClassifiedConcepts_HaveAnImplementationWithoutPromotingUnclassifiedVocabulary()
+    public void ModelOwnership_SeparatesWorkspaceReviewsIndexAndCatalogScope()
     {
-        using var snapshot = JsonDocument.Parse(File.ReadAllText(Path.Combine(AppContext.BaseDirectory, "finding-model.json")));
-        var concepts = snapshot.RootElement.GetProperty("concepts").EnumerateArray().ToArray();
-        var reviewTypes = typeof(Finding).Assembly.GetExportedTypes()
-            .Where(type => type.Namespace == "Epic.Domain.Reviews" ||
-                type.Namespace?.StartsWith("Epic.Domain.Reviews.", StringComparison.Ordinal) == true)
-            .ToLookup(type => type.Name, StringComparer.Ordinal);
-
-        Assert.Equal(20, concepts.Length);
-        foreach (var concept in concepts)
-        {
-            var name = concept.GetProperty("name").GetString();
-            Assert.Single(reviewTypes[name!]);
-        }
-        Assert.Empty(reviewTypes["Repository"]);
-        Assert.Empty(reviewTypes["Scan"]);
-        Assert.Empty(reviewTypes["FindingResolutionDecision"]);
+        Assert.Same(typeof(Finding).Assembly, typeof(Epic.Reviews.Domain.PullRequests.PullRequest).Assembly);
+        Assembly indexDomain = typeof(KnowledgeIndex).Assembly;
+        Assert.Equal("Epic.Index.Domain", indexDomain.GetName().Name);
+        Assembly workspaceDomain = typeof(WorkspaceAggregate).Assembly;
+        Assert.Equal("Epic.Workspace.Domain", workspaceDomain.GetName().Name);
+        Assert.Equal("Epic.Workspace.Contracts", typeof(WorkspaceCatalogScope).Assembly.GetName().Name);
+        Assert.NotSame(workspaceDomain, typeof(WorkspaceCatalogScope).Assembly);
+        Assert.Same(workspaceDomain, typeof(RepositoryIdentity).Assembly);
+        Assert.DoesNotContain(workspaceDomain.GetExportedTypes(), type => type.Name is "PullRequest" or "PullRequestIdentity" or "Settings" or "AdoSettings");
+        Assert.Same(typeof(IWorkspaceCatalogQueryService).Assembly, typeof(WorkspaceCatalogScope).Assembly);
     }
+
 }

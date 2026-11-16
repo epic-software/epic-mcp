@@ -1,0 +1,122 @@
+using System.ComponentModel;
+using Epic.Mcp;
+using Epic.Reviews.Contracts;
+using Epic.Workspace;
+using Microsoft.Extensions.DependencyInjection;
+using ModelContextProtocol.Extensions.Apps;
+using ModelContextProtocol.Protocol;
+using ModelContextProtocol.Server;
+
+namespace Epic.Modules.Workspace;
+
+/// <summary>
+/// Projects the Workspace application operations onto explicit MCP contracts.
+/// </summary>
+/// <remarks>
+/// Each operation checks its capability before invoking setup. Setup, argument and JSON faults become tool
+/// errors through <see cref="WorkspaceToolEnvelope"/>; cancellation and programming errors propagate to the
+/// SDK. Setup creates a draft first and commits only on launch.
+/// </remarks>
+[McpServerToolType]
+internal sealed class WorkspaceTools(WorkspaceRegistration registration,
+    ICapabilityAuthorization authorization, IServiceProviderIsService services, WorkspaceContextLinks links)
+{
+    /// <summary>
+    /// Associates tools with the view for the current Workspace contract.
+    /// </summary>
+    internal const string Uri = WorkspaceModule.AppUri;
+
+    /// <summary>
+    /// Gives composition the exact registered tool inventory.
+    /// </summary>
+    internal static IReadOnlyList<string> Names { get; } = ["workspace_open", "create_workspace", WorkItemTools.ReadName, "workspace_browse_folders", "workspace_launch"];
+
+    private static ToolEnvelope Envelope => WorkspaceToolEnvelope.Instance;
+
+    /// <summary>
+    /// Opens setup until the catalog has a workspace, then opens Epic workspace.
+    /// </summary>
+    [McpServerTool(Name = "workspace_open", ReadOnly = true, Destructive = false, Title = "Open Epic workspace")]
+    [Description("Opens Epic in the thread override or project default. Pass stable context identities when the host does not supply epic/context metadata. An explicit workspaceId selects only this opening and does not change links. Shows setup when no workspace exists.")]
+    [McpAppUi(ResourceUri = Uri, Visibility = [McpUiToolVisibility.Model, McpUiToolVisibility.App])]
+    [McpMeta("openai/ui", JsonValue = """{"entrypoints":[{"type":"thread"}]}""")]
+    public CallToolResult Open(RequestContext<CallToolRequestParams> requestContext, CancellationToken cancellationToken,
+        WorkspaceContextInput? context = null, Guid? workspaceId = null) => Envelope.Run(authorization, WorkspaceActions.Read, () =>
+    {
+        WorkspaceContextSelection selection = links.Resolve(WorkspaceRequestContext.Read(requestContext, context), cancellationToken);
+        WorkspaceEntry entry = registration.Entry();
+        Guid? selectedId = workspaceId ?? selection.WorkspaceId;
+        if (selectedId is not null)
+        {
+            entry = entry with
+            {
+                Workspace = entry.Workspaces.SingleOrDefault(workspace => workspace.Id == selectedId)
+                ?? throw new WorkspaceSetupException("The workspace is not registered in this installation.")
+            };
+        }
+        var source = workspaceId is not null ? "explicit" : selection.Source;
+        if (entry.FirstWorkspace)
+        {
+            return EntryResult(entry, Summary(requestContext, "Open the Epic view to create your first workspace.",
+                "No workspace is registered yet."), selection.Context, source);
+        }
+
+        cancellationToken.ThrowIfCancellationRequested();
+        return EntryResult(entry, Summary(requestContext, "Epic workspace: " + entry.Workspace?.Name,
+            entry.Workspace is { } selected ? $"Selected workspace: {selected.Name}." : "No workspace is selected."),
+            selection.Context, source);
+    });
+
+    /// <summary>
+    /// Opens setup for requests to open, initialize or create an Epic workspace.
+    /// </summary>
+    [McpServerTool(Name = "create_workspace", ReadOnly = true, Destructive = false, Title = "Create Epic workspace")]
+    [Description("Creates a new Epic workspace setup draft. Use workspace_open to open a linked workspace or project default. Pass stable context identities to link the new workspace when it is launched.")]
+    [McpAppUi(ResourceUri = Uri, Visibility = [McpUiToolVisibility.Model, McpUiToolVisibility.App])]
+    [McpMeta("openai/ui", JsonValue = """{"entrypoints":[{"type":"thread"}]}""")]
+    public CallToolResult CreateWorkspace(RequestContext<CallToolRequestParams> requestContext, CancellationToken cancellationToken, WorkspaceContextInput? context = null) =>
+        Envelope.Run(authorization, WorkspaceActions.Write, () =>
+            EntryResult(registration.Entry(create: true), Summary(requestContext,
+                    "Name the workspace and choose its repository folders in the Epic view.",
+                    "Workspace setup continues in the Epic workspace view."),
+                links.Resolve(WorkspaceRequestContext.Read(requestContext, context), cancellationToken).Context));
+
+    /// <summary>
+    /// Provides folder navigation for the user's checkout selection.
+    /// </summary>
+    [McpServerTool(Name = "workspace_browse_folders", ReadOnly = true, Destructive = false)]
+    [Description("Lists the immediate child folders of an absolute local path on the Epic host for the setup folder picker.")]
+    [McpAppUi(ResourceUri = Uri, Visibility = [McpUiToolVisibility.App])]
+    public CallToolResult BrowseFolders(CancellationToken cancellationToken, string? path = null) =>
+        Envelope.Run(authorization, WorkspaceActions.Write, () => ToolResults.Ok(registration.BrowseFolders(path, cancellationToken)));
+
+    /// <summary>
+    /// Registers the confirmed draft and its checkout folders as one operation.
+    /// </summary>
+    [McpServerTool(Name = "workspace_launch", ReadOnly = false, Destructive = false, Idempotent = true)]
+    [Description("Registers the workspace and selected repository folders with their names and short keys.")]
+    [McpAppUi(ResourceUri = Uri, Visibility = [McpUiToolVisibility.App])]
+    public CallToolResult LaunchWorkspace(Guid draftId, string name, WorkspaceRepositoryInput[] repositories, CancellationToken cancellationToken) =>
+        Envelope.Run(authorization, WorkspaceActions.Write, () => ToolResults.Ok(registration.Launch(draftId, name, repositories, cancellationToken)));
+
+    // A client that cannot display the view gets the state and where the view is available, never a prompt to look at it.
+    private static string Summary(RequestContext<CallToolRequestParams> requestContext, string prompt, string state) =>
+        McpAppDisplay.IsAvailable(requestContext.Server.ClientCapabilities)
+            ? prompt
+            : state + " " + McpAppDisplay.Unavailable("Epic workspace view", "./epic.ps1 workspace");
+
+    private bool ReviewsAvailable => services.IsService(typeof(IReviewQueryService)) && services.IsService(typeof(IFlagDecisionService));
+
+    private CallToolResult EntryResult(WorkspaceEntry entry, string summary, WorkspaceContextInput? context = null, string? selectionSource = null) =>
+        ToolResults.Ok(new
+        {
+            entry.Mode,
+            entry.FirstWorkspace,
+            entry.DraftId,
+            entry.Workspace,
+            entry.Workspaces,
+            ReviewsAvailable,
+            Context = context,
+            SelectionSource = selectionSource
+        }, summary);
+}

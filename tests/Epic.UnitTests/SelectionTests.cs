@@ -7,36 +7,43 @@ namespace Epic.UnitTests;
 public sealed class SelectionTests
 {
     /// <summary>
-    /// Pins core-only selection without touching a filesystem or transport.
+    /// Keeps workspace setup available before any optional feature is selected.
     /// </summary>
     [Theory, Trait("Requirement", "selection")]
-    [InlineData(null)] [InlineData("")] [InlineData(" \t ")]
-    public void Parse_BlankValue_ReturnsNoModules(string? value)
+    [InlineData(null)]
+    [InlineData("")]
+    [InlineData(" \t ")]
+    public void Parse_BlankValue_ReturnsWorkspace(string? value)
     {
-        var result = ModuleSelection.Parse(value);
+        IReadOnlyList<string> result = ModuleSelection.Parse(value);
 
-        Assert.Empty(result);
+        Assert.Equal(new[] { "workspace" }, result);
     }
 
     [Theory, Trait("Requirement", "selection")]
-    [InlineData("findings, analysis", new[] { "analysis", "findings" })]
-    [InlineData(" prompt-assistance ", new[] { "prompt-assistance" })]
+    [InlineData("index, reviews", new[] { "index", "reviews", "workspace" })]
+    [InlineData(" index ", new[] { "index", "workspace" })]
+    [InlineData("reviews", new[] { "reviews", "workspace" })]
+    [InlineData("index", new[] { "index", "workspace" })]
+    [InlineData("workspace", new[] { "workspace" })]
+    [InlineData("workspace,reviews", new[] { "reviews", "workspace" })]
     public void Parse_ValidIdentifiers_ReturnsTrimmedOrdinalOrder(string value, string[] expected)
     {
-        var result = ModuleSelection.Parse(value);
+        IReadOnlyList<string> result = ModuleSelection.Parse(value);
 
         Assert.Equal(expected, result);
     }
 
     [Theory, Trait("Requirement", "selection")]
-    [InlineData("analysis,analysis", "MOD002", "analysis")]
-    [InlineData("analysis,,findings", "MOD003", "Malformed")]
-    [InlineData("analysis,", "MOD003", "Malformed")]
-    [InlineData("Analysis", "MOD003", "Malformed")]
-    [InlineData("../analysis", "MOD003", "Malformed")]
+    [InlineData("reviews,reviews", "MOD002", "reviews")]
+    [InlineData("workspace,workspace", "MOD002", "workspace")]
+    [InlineData("reviews,,index", "MOD003", "Malformed")]
+    [InlineData("reviews,", "MOD003", "Malformed")]
+    [InlineData("Reviews", "MOD003", "Malformed")]
+    [InlineData("../reviews", "MOD003", "Malformed")]
     public void Parse_InvalidValue_ThrowsClassifiedError(string value, string code, string context)
     {
-        var error = Assert.Throws<ModuleException>(() => ModuleSelection.Parse(value));
+        ModuleException error = Assert.Throws<ModuleException>(() => ModuleSelection.Parse(value));
 
         Assert.Equal(code, error.Code);
         Assert.Contains(context, error.Message, StringComparison.Ordinal);

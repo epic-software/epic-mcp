@@ -1,230 +1,161 @@
 # Epic MCP onboarding
 
-## Quick start
+Connect Epic to your MCP client, then create a workspace for your local repositories.
 
-Choose the path that matches what you want to do:
-
-- **Use Epic MCP:** install a self-contained release bundle. You do not need the .NET SDK. The install commands below become usable after the repository is public and a successful `main` build has published a release.
-- **Build or change Epic MCP:** use the source-build steps below. This requires the exact .NET SDK pinned in `global.json`.
-
-### Install a release bundle
-
-Supported bundles are Windows x64, Linux x64, and macOS ARM64 (Apple silicon). The bundles include the .NET runtime.
-
-On Windows, open PowerShell:
-
-```powershell
-irm https://raw.githubusercontent.com/epic-software/epic-mcp/main/scripts/install.ps1 | iex
-```
-
-On Linux or macOS:
-
-```sh
-curl -fsSL https://raw.githubusercontent.com/epic-software/epic-mcp/main/scripts/install.sh | sh
-```
-
-Review [install.ps1](https://github.com/epic-software/epic-mcp/blob/codex/issue-12-installer/scripts/install.ps1) or [install.sh](https://github.com/epic-software/epic-mcp/blob/codex/issue-12-installer/scripts/install.sh) before running them. The installers download the newest successful `main` prerelease, verify its SHA-256 checksum, and install it at a stable path. They print the exact command for registering the server with Codex. Copy and run that command, then check that Codex has the registration:
-
-```sh
-codex mcp list
-```
-
-For building from source, continue with [Build from source](#build-from-source).
-
-## Install and run
-
-### Requirements and supported platforms
-
-| Platform | Bundle | Installer requirements |
-| --- | --- | --- |
-| Windows x64 | `win-x64` | PowerShell and an x64 processor |
-| Linux x64 | `linux-x64` | `curl`, `tar`, and Python 3 |
-| macOS ARM64 (Apple silicon) | `osx-arm64` | `curl`, `tar`, and Python 3 |
-
-There is no bundle for Windows ARM64, Linux ARM64, or Intel macOS. macOS security settings may require you to allow an unsigned executable. No .NET SDK, GitHub CLI, or GitHub account is required to run a published bundle.
-
-Until the repository is public, the public raw-script and release-download URLs above will not work for general users. A release also needs to have been published by a successful push to `main`.
-
-### Azure DevOps personal access token
-
-For Azure DevOps access, set an environment variable named `EPIC_ADO_PAT` to your Azure DevOps personal access token (PAT). Make it available to the process that launches Epic MCP, including your MCP client.
-
-#### Create a PAT
-
-1. Sign in to your organization at `https://dev.azure.com/<your-organization>`.
-2. Open **User settings** (top right), select **Personal access tokens**, then **+ New Token**.
-3. Enter a descriptive name (for example, `Epic MCP`), select the organization containing your repositories, and choose an expiration date.
-4. Under **Scopes**, select **Custom defined** and grant only the permissions needed for your Azure DevOps tasks. For reading repositories and pull requests, use **Code (Read)**; posting pull request comments requires **Code (Read & write)**. The token cannot grant access beyond your own account permissions.
-5. Select **Create**, then copy the token immediately into a password manager. Azure DevOps shows its value only once. If you lose it, create a replacement or regenerate the token.
-
-See Microsoft's [PAT documentation](https://learn.microsoft.com/en-us/azure/devops/organizations/accounts/use-personal-access-tokens-to-authenticate?view=azure-devops) for details. If token creation or a required scope is unavailable, contact your Azure DevOps organization administrator.
-
-#### Set `EPIC_ADO_PAT`
-
-In PowerShell, set it for the current session:
-
-```powershell
-$env:EPIC_ADO_PAT = "<your-azure-devops-pat>"
-```
-
-To persist it for your Windows user:
-
-```powershell
-[Environment]::SetEnvironmentVariable("EPIC_ADO_PAT", "<your-azure-devops-pat>", "User")
-```
-
-In Bash or Zsh, set it for the current session:
-
-```sh
-export EPIC_ADO_PAT="<your-azure-devops-pat>"
-```
-
-Replace the placeholder locally with your token. Start your MCP client from that session so the server inherits the variable. After changing a persistent Windows user variable, open a new terminal and restart your MCP client; sign out and back in if it still has the old environment. For a client with an explicit server environment configuration, supply `EPIC_ADO_PAT` through that client's supported secret configuration.
-
-Treat the PAT as a password: do not commit it, include it in shared MCP configuration, or print it in logs. Literal token values entered in shell commands may be saved in shell history. Replace `EPIC_ADO_PAT` when the token expires or is regenerated, and revoke a token if it is exposed.
-
-This documents the Azure DevOps credential setup requirement. The current host and modules do not yet consume `EPIC_ADO_PAT`; it is not needed for the local build and test commands.
-
-### Register with Codex
-
-The installer prints a command using the actual installation path. Use that command, since it accounts for your platform and any custom `XDG_DATA_HOME` path. For a default Linux or macOS install, the command has this shape:
-
-```sh
-codex mcp add epic --env MCP_MODULES=prompt-assistance -- "$HOME/.local/share/epic-mcp/current/Epic.Mcp.Host"
-codex mcp list
-```
-
-For Windows, the server executable is `%LOCALAPPDATA%\EpicMcp\current\Epic.Mcp.Host.exe`; copy the PowerShell command printed by the installer. Restart or reload Codex if the new server does not appear in the current session. `codex mcp list` confirms the saved registration; it does not by itself prove that the server started or that tool calls work.
-
-The example selects the `prompt-assistance` module. See [Module selection](#module-selection) to choose other modules.
-
-### Use another MCP client
-
-Epic MCP uses a local stdio transport. In a client that supports local stdio servers, set its command to the installed executable path, leave its arguments empty, and set `MCP_MODULES` in the server process environment. On Windows, use `Epic.Mcp.Host.exe`; on Linux and macOS, use `Epic.Mcp.Host`.
-
-The configuration file format and reload behavior depend on the client. Use that client's instructions to register a local stdio server. The Codex CLI example above should not be copied into a different client's configuration without adapting its format.
-
-### Update or remove
-
-To update, run the same installer again. The `current` installation path stays the same, so client registrations continue to point to the updated files. Stop clients using the server before updating, especially on Windows where running files may be locked. If a download or checksum verification fails, the installer keeps the previous installation in place.
-
-To remove Epic MCP:
-
-1. Remove the `epic` server registration from every client. For Codex, run `codex mcp remove epic`.
-2. Delete the installation directory printed by the installer. The defaults are `$HOME/.local/share/epic-mcp` (or `$XDG_DATA_HOME/epic-mcp`) on Linux/macOS and `%LOCALAPPDATA%\EpicMcp` on Windows.
-
-This removes the server files, not module data. See [Findings data](src/Epic.Labs.Findings/README.md) for its persistence and configuration.
-
-### Release selection
-
-Successful pushes to `main` publish prereleases tagged `main-<run>-<attempt>`. The installer selects the highest run and attempt numbers, not simply the most recently published release. These builds are prereleases and do not replace stable GitHub releases. The installed `VERSION` file contains the selected tag. See the [release page](https://github.com/epic-software/epic-mcp/releases) for published assets.
+Release installation includes database preparation. Contributors use one command surface for source setup and updates.
 
 ## Build from source
 
-Use this section if you want to change the code, run the repository verification commands, or use a source-built host. Normal installation does not require these tools.
+You need:
 
-### Prerequisites
+- Git.
+- The exact .NET SDK pinned in [global.json](global.json).
+- PowerShell 7 or later, available as `pwsh`.
+- Node.js 24 or later.
 
-- Git, to clone the repository.
-- The exact .NET SDK pinned in `global.json`: `11.0.100-rc.3.26522.148`. The repository disables SDK roll-forward.
-- PowerShell 7 or later, for the repository scripts.
-- Node.js 24 or later, for the separate TypeScript workspace and its verification.
-
-Check the installed versions from the repository root:
+Run these commands in PowerShell:
 
 ```powershell
-dotnet --version
-pwsh --version
-node --version
-npm --version
-```
-
-`dotnet --version` should print `11.0.100-rc.3.26522.148`.
-
-### Clone and verify
-
-Clone the public repository, or your fork if you are contributing:
-
-```sh
 git clone https://github.com/epic-software/epic-mcp.git
 cd epic-mcp
+./epic.ps1 doctor
+./epic.ps1 setup -Register
 ```
 
-From the repository root, run the .NET and TypeScript verification steps:
+Setup publishes a fresh build, prepares a database copy, verifies Workspace, Reviews and Index over stdio, then selects it and registers `epic` with Codex. Omit `-Register` to print the registration command for inspection. Use `-Database <absolute-path>` to choose a database. Stop clients before repeating setup or updating. See [the command guide](scripts/README.md).
+
+## Database setup
+
+Setup and release installation prepare the database. To prepare one explicitly with an existing source publish:
 
 ```powershell
-./scripts/Test-Epic.ps1
-npm ci
-npm test
-npm run build
+./epic.ps1 database -Build artifacts/epic -Database "$PWD/artifacts/epic.db"
 ```
 
-`Test-Epic.ps1` publishes the production host and modules plus test fixtures, then runs the solution tests. Results are written under `artifacts/verification`. The npm commands verify the separate TypeScript workspace.
+Pass the same absolute `EPIC_DATABASE` path to the client. The default is the per-user `Epic/epic.db` path. Stop clients and back up before direct database preparation. `setup` and `update` prepare a copy and retain the previous database during activation.
 
-### Publish a source-built host
+The migration history starts at one consolidated baseline. Preparation moves a database that holds the complete earlier history onto it. A database that is further behind must first be prepared with the last build before the consolidation. See [superseded history checks](tests/Epic.ContractTests/SupersededHistoryTests.cs).
 
-To publish the host and its modules for a local MCP client:
+Upload callers must supply `uploadId` and retain it for an identical retry. See [upload replay checks](tests/Epic.ContractTests/IndexUploadTests.cs).
+
+## Connect your MCP client
+
+`setup -Register` configures Codex. For manual registration of a publish at `artifacts/epic`, run this after database setup:
 
 ```powershell
-./scripts/Publish-Epic.ps1
-```
-
-The script writes to `artifacts/epic`. Its destination must be empty so that old module files cannot remain beside the new publish. It uses the SDK from `global.json`.
-
-### Register a source-built host with Codex
-
-The source-built host is a framework-dependent .NET application. Register it by launching `dotnet` with the absolute path to the published DLL:
-
-```sh
-codex mcp add epic-source --env MCP_MODULES=prompt-assistance -- dotnet /absolute/path/to/epic-mcp/artifacts/epic/Epic.Mcp.Host.dll
+$env:EPIC_DATABASE = Join-Path $PWD 'artifacts/epic.db'
+codex mcp add epic --env "EPIC_DATABASE=$env:EPIC_DATABASE" --env MCP_MODULES=reviews,index,workspace-catalog -- dotnet "$PWD/artifacts/epic/Epic.Mcp.Host.dll"
 codex mcp list
 ```
 
-Replace the example path with the absolute path on your machine. Restart or reload Codex if needed. To remove this registration, run `codex mcp remove epic-source`.
+For another local stdio client, use:
 
-### Register with another MCP client
+| Setting | Value |
+| --- | --- |
+| Command | `dotnet` |
+| Arguments | Absolute path to `artifacts/epic/Epic.Mcp.Host.dll` |
+| Environment | `EPIC_DATABASE` as above; `MCP_MODULES` from the table below |
 
-For clients that accept a command, arguments, and environment variables, the source-build configuration has this shape:
+Set `EPIC_DATABASE` to the prepared path before using that manual command. Restart your client. Source clients registered by setup use a stable named launcher. Run `./epic.ps1 update -Name epic` after stopping clients to publish, verify and select another source build.
 
-```json
-{
-  "command": "dotnet",
-  "args": ["/absolute/path/to/epic-mcp/artifacts/epic/Epic.Mcp.Host.dll"],
-  "env": {
-    "MCP_MODULES": "prompt-assistance"
-  }
-}
+Workspace and Index views need a client that advertises the MCP Apps extension at initialize. For any other client, `workspace_open`, `create_workspace` and `index_open` say that the view cannot be displayed and where it is available; the data tools keep working. See [app display checks](tests/Epic.Process.Tests/AppDisplayTests.cs).
+
+## Workspace links
+
+- [Workspace context link checks](tests/Epic.ContractTests/WorkspaceContextTests.cs) cover project defaults and thread overrides.
+- Open or resume uses `workspace_open`. Creating a new workspace uses `create_workspace`.
+- Choosing a workspace links the current chat and establishes its project's default when none exists. Turn on **Settings > Workspace linking > Ask before linking a workspace to a chat or project** to review each link first. The saved setting applies to this Epic installation.
+- Host adapters pass stable `context` identities or the `epic/context` request metadata envelope. Project IDs are required for project inheritance; Epic does not infer them from display names.
+- For a browser integration, set `EPIC_WORKSPACE_CONTEXT` to a JSON object with `authority`, `threadId` and `projectId` before starting the Workspace launcher.
+
+## Create your first workspace
+
+1. Ask your client: **Create an Epic workspace**. The client needs MCP Apps support to display the setup form.
+2. Name the workspace, select your local repository folders and choose **Launch workspace**.
+3. Open **Changes** to inspect local edits, **Repositories** to select a pull request for review, or ask to **open Epic Index** to store documents.
+
+Local changes need Git on the host. Hosted pull requests need the provider credentials below. If your client cannot display MCP Apps, use the [browser launchers](#typescript-apps).
+
+## Module selection
+
+Set `MCP_MODULES` to a comma-separated list. The registration above enables all optional modules.
+
+| Module | Purpose |
+| --- | --- |
+| `workspace` | Workspace setup, repository registration, local changes and Azure DevOps work item reports. Always loaded. |
+| `reviews` | Pull request reviews, Findings and Flags. Requires `workspace-catalog`. |
+| `index` | Knowledge indexes, documents and dossiers. |
+| `workspace-catalog` | Published workspace and repository discovery through `workspace_catalog`. |
+
+An unset or empty `MCP_MODULES` loads Workspace only. Add `workspace-catalog` when selecting Reviews; dependencies must be selected explicitly. See [module boundary checks](tests/Epic.Process.Tests/WorkspaceCatalogModuleTests.cs) for catalog ownership and permission changes.
+
+All modules ship in one flat release. Configuration selects active features; modules are not installed independently. `MCP_MODULE_ROOT` is unsupported. Apply database migrations before starting an updated release. See [module composition checks](tests/Epic.Process.Tests/CompositionTests.cs) and [dependency rules](tests/Epic.Architecture.Tests/LayeringTests.cs).
+
+## Provider credentials
+
+Configure only the provider you use. Make its token available to the Epic server process through your client's environment settings, or start the client from the terminal where you set it. Restart the client after changes. Keep tokens out of repository files.
+
+### Azure DevOps personal access token
+
+Create an organization-scoped PAT under **User settings > Personal access tokens > New Token**. Grant **Work Items (Read)** for work item reports and **Code (Read)** for pull requests. Comment writes need **Code (Read & write)**. See [Microsoft's PAT setup](https://learn.microsoft.com/en-us/azure/devops/organizations/accounts/use-personal-access-tokens-to-authenticate?view=azure-devops).
+
+```powershell
+$env:EPIC_ADO_PAT = '<your-pat>'
 ```
 
-This is a generic stdio configuration shape. MCP clients use different configuration formats, and this example has not been tested end to end with a named client. Configure the equivalent command, DLL argument, and environment variable using your client's documentation.
+In Bash or Zsh, use `export EPIC_ADO_PAT='<your-pat>'`.
 
-After registering a server, use the client to inspect its discovered tools and, for example, invoke `prompt_select_instruction` with a non-empty `prompt` such as `Explain this code`. The host source defines that tool and input. Client interoperability still needs a real client test.
+Set your organization URL, `https://dev.azure.com/<organization>`, under **Settings > Azure DevOps** in Workspace before fetching work items. Each selected owner publishes its configuration specification to the database; saved JSON values remain separate. See [configuration boundary checks](tests/Epic.Architecture.Tests/ConfigurationBoundaryTests.cs).
 
-### Module selection
+### GitHub connector
 
-Set `MCP_MODULES` to a comma-separated list of module IDs:
+Create a [GitHub token](https://docs.github.com/en/authentication/keeping-your-account-and-data-secure/managing-your-personal-access-tokens) with access to the repositories you want to review. It needs read access to pull requests, contents, commit statuses and checks. Comment writes need pull request write access.
 
-- `analysis`
-- `findings`
-- `prompt-assistance`
-
-For example: `MCP_MODULES=analysis,prompt-assistance`. If the variable is unset or empty, the host loads the core host only. Unknown or malformed IDs cause startup to fail rather than silently selecting a different set of modules.
-
-Findings uses local database storage. See [Findings configuration and persistence](src/Epic.Labs.Findings/README.md). The host also supports `MCP_ALLOWED_ACTIONS` to restrict available actions; when unset, actions from selected modules are allowed.
-
-### What has and has not been verified
-
-The repository source defines the installer targets, release asset names, installation paths, checksum checks, and stdio host configuration. PR checks for the release-bundle change run the packaged host's MCP initialization and tool-discovery smoke test on Windows x64, Linux x64, and macOS ARM64.
-
-Those checks do not exercise public release publication, public downloads, installation on a user's machine, Codex registration, or another MCP client's configuration and tool call. The source-build client examples above also have not been tested end to end. Do not treat `codex mcp list` alone as proof that the server started successfully.
-
-## TypeScript model workspace
-
-The TypeScript model workspace is separate from the MCP stdio host. From the repository root, run `npm ci`, then:
-
-```sh
-npm run build
-npm start
+```powershell
+$env:EPIC_GITHUB_TOKEN = '<your-token>'
 ```
 
-Open http://127.0.0.1:3000. The default SQLite file is `data/model.sqlite`; `DDD_DATABASE` overrides its path.
+In Bash or Zsh, use `export EPIC_GITHUB_TOKEN='<your-token>'`.
+
+MCP client `env` entries apply to the server process, but their values remain plain text in the client configuration. An external Windows launcher can load a token encrypted for the current user and pass it only to Epic. Source updates accept a wrapper whose last three arguments are the current trace launcher, .NET executable and named build selection. Candidate checks unwrap it without reading the credential.
+
+Reviews selects the provider from each repository's Git origin. GitHub support covers `github.com`; GitHub Enterprise is unsupported.
+
+## Release bundles
+
+When public releases are available, use the [install commands in the README](README.md#install). CI builds Windows x64 and Linux x64 bundles with the .NET runtime included.
+
+The installer prepares the database with the migration executable from that release. Register the installed executable using its printed command, which includes `EPIC_DATABASE` and all optional modules. No checkout, SDK or EF tooling is required.
+
+Run the installer again to update. Stop clients using Epic first. Database and activation failures preserve the prior installation; successful updates retain a database backup. See [recovery limits](scripts/README.md#update-guarantees-and-recovery). To remove it, unregister the server and delete its installation directory. The database is stored separately.
+
+## TypeScript apps
+
+To use Workspace or Index in a browser, publish the host and prepare the database first. From that same PowerShell session, run one launcher:
+
+```powershell
+./epic.ps1 workspace
+```
+
+```powershell
+./epic.ps1 index
+```
+
+Open the local URL printed by the launcher, including its `key`. The key changes on every launch and the host page refuses requests without it, so another local process or user cannot fetch the page and use your session. The Workspace launcher enables Reviews and WorkspaceCatalog by default. The Index launcher enables Index.
+
+The launcher serves its host page on one loopback port and the app view on a second one, so the app runs on its own origin and cannot reach the host page. Browsers that refuse frames without an origin, such as the browser pane of the Claude desktop app, can therefore show it. Set `EPIC_BROWSER_PORT` to pin the host page's port; the view port stays dynamic.
+
+The browser launchers currently forward `EPIC_ADO_PAT` but omit `EPIC_GITHUB_TOKEN`. Use an MCP client configured with the GitHub token for GitHub reviews.
+
+## Test execution contract
+
+Contributor checks live in [Build and test](README.md#build-and-test). `dotnet test` and `./epic.ps1 test` run the default .NET suite. Use `./epic.ps1 test -Suite integration` to prepare packages and exercise published hosts, or `-Suite all` for every repository check. The [test execution contract](tests/README.md) owns suite boundaries, prepared-package requirements, IDE execution and artifact paths.
+
+## Sources
+
+- [Command guide](scripts/README.md)
+- [Publisher](scripts/build/Publish-Epic.ps1)
+- [Database path configuration](src/Epic.Infra.Sqlite/EpicDatabase.cs)
+- [Module selection](src/Epic.Mcp.Host/ModuleSelection.cs)
+- [Browser launcher](scripts/browser/start-mcp-app.mjs)
+- [Owner persistence checks](tests/Epic.ContractTests/ModulePersistenceBoundaryTests.cs)

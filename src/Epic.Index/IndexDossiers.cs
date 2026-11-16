@@ -1,0 +1,115 @@
+using System.Security.Cryptography;
+using System.Text;
+using System.Text.Json;
+using Epic.Index.Domain;
+
+namespace Epic.Index;
+
+/// <summary>
+/// Admits and projects complete dossier compositions independently of catalog and summary operations.
+/// </summary>
+public sealed partial class IndexDossiers(IDossierStore store)
+{
+    /// <summary>
+    /// Lists current dossier metadata without loading authored page bodies.
+    /// </summary>
+    public IReadOnlyList<DossierEntry> ListDossiers(Guid workspaceId, string shortKey) => store.ListDossiers(workspaceId, shortKey);
+
+    /// <summary>
+    /// Validates a complete composition and commits it against its expected current revision.
+    /// </summary>
+    /// <param name="workspaceId">The registered workspace that owns the index.</param>
+    /// <param name="shortKey">The workspace-relative index key.</param>
+    /// <param name="draft">A complete composition with distinct page identities and an acyclic parent map.</param>
+    /// <param name="cancellationToken">Cancels before admission and during storage operations.</param>
+    /// <returns>The saved revision, or its previous result for the same revision ID and normalized request hash.</returns>
+    /// <exception cref="ArgumentException">Required metadata, identities, source membership or embed placements are invalid.</exception>
+    /// <exception cref="IndexConflictException">Storage rejects a stale expected revision or a conflicting retry.</exception>
+    /// <exception cref="OperationCanceledException">Cancellation is requested.</exception>
+    /// <remarks>
+    /// Null statement and embed arrays mean empty. Every supplied statement revision must be embedded;
+    /// every cited upload must be attached. Titles, summary and reading guidance are trimmed.
+    /// Source order is canonicalized before hashing. A changed draft requires a new revision ID.
+    /// </remarks>
+    public DossierEntry SaveDossier(Guid workspaceId, string shortKey, DossierDraft draft, CancellationToken cancellationToken)
+    {
+        cancellationToken.ThrowIfCancellationRequested();
+        DossierRevision revision = DossierMapping.ToDomain(draft, DateTimeOffset.UtcNow);
+        var hash = Convert.ToHexString(SHA256.HashData(JsonSerializer.SerializeToUtf8Bytes(
+            DossierMapping.ToDraft(revision), JsonSerializerOptions.Web)));
+        return store.SaveDossier(workspaceId, shortKey, revision, hash, cancellationToken);
+    }
+
+    /// <summary>
+    /// Admits original Markdown and attaches it without changing the authored pages.
+    /// </summary>
+    /// <remarks>
+    /// The storage transaction writes both payload and dossier revision. A null folder selects the default
+    /// source folder. Reuse the upload revision ID only for the same request. A missing dossier summary
+    /// must be supplied with the first attachment. Cancellation does not establish whether a commit occurred;
+    /// use the same revision ID when retrying an uncertain result.
+    /// </remarks>
+    public DossierEntry UploadDossierSource(Guid workspaceId, string shortKey, Guid dossierId, Guid uploadRevisionId,
+        Guid? folderId, string fileName, string contentBase64, string? title, string? executiveSummary, CancellationToken cancellationToken)
+    {
+        cancellationToken.ThrowIfCancellationRequested();
+        if (dossierId == Guid.Empty || uploadRevisionId == Guid.Empty)
+        {
+            throw new ArgumentException("Supply valid dossier and upload revision identities.");
+        }
+
+        var bytes = MarkdownContent.DecodeUpload(contentBase64);
+        var document = MarkdownDocument.Create(DocumentId.New(), fileName, bytes.Length, title, null);
+        var summary = string.IsNullOrWhiteSpace(executiveSummary) ? null : executiveSummary.Trim();
+        return store.UploadDossierSource(workspaceId, shortKey, dossierId, uploadRevisionId, folderId, document, bytes, summary, cancellationToken);
+    }
+
+    /// <summary>
+    /// Reads the selected saved composition and expands the main page's pinned statement Markdown.
+    /// </summary>
+    /// <param name="workspaceId">The owning workspace.</param>
+    /// <param name="shortKey">The workspace-relative index key.</param>
+    /// <param name="dossierId">The dossier to read.</param>
+    /// <param name="revisionId">The saved revision, or null for the current revision.</param>
+    /// <returns>The main page and navigation metadata pinned to the returned dossier revision.</returns>
+    public DossierRead ReadDossier(Guid workspaceId, string shortKey, Guid dossierId, Guid? revisionId)
+    {
+        DossierOutline outline = store.ReadDossier(workspaceId, shortKey, dossierId, revisionId);
+        return new(outline.Dossier, outline.ExecutiveSummary, RenderPage(outline.MainPage, outline.Statements), outline.Subpages, outline.Sources);
+    }
+
+    /// <summary>
+    /// Reads one page from a saved composition and expands its pinned statement Markdown.
+    /// </summary>
+    public DossierPageRead ReadDossierPage(Guid workspaceId, string shortKey, Guid dossierId, Guid revisionId, Guid pageId)
+    {
+        (DossierPageSnapshot? page, DossierStatementDraft[]? statements) = store.ReadDossierPage(workspaceId, shortKey, dossierId, revisionId, pageId);
+        return RenderPage(page, statements);
+    }
+
+    /// <summary>
+    /// Decodes a verified upload only when it belongs to the selected saved composition.
+    /// </summary>
+    public string ReadDossierSource(Guid workspaceId, string shortKey, Guid dossierId, Guid revisionId, string documentId) =>
+        MarkdownContent.Decode(store.ReadDossierSource(workspaceId, shortKey, dossierId, revisionId, new DocumentId(documentId)));
+
+    /// <summary>
+    /// Loads original Markdown and embed offsets for editing without duplicating expanded claims.
+    /// </summary>
+    public DossierDraft EditDossier(Guid workspaceId, string shortKey, Guid dossierId) =>
+        store.EditDossier(workspaceId, shortKey, dossierId);
+
+    private static DossierPageRead RenderPage(DossierPageSnapshot page, DossierStatementDraft[] statements)
+    {
+        Dictionary<Guid, DossierStatementDraft> claims = statements.ToDictionary(statement => statement.RevisionId);
+        var markdown = new StringBuilder();
+        var cursor = 0;
+        foreach (DossierEmbedDraft embed in page.Embeds)
+        {
+            markdown.Append(page.Markdown, cursor, embed.Offset - cursor).Append(claims[embed.StatementRevisionId].Markdown);
+            cursor = embed.Offset;
+        }
+        markdown.Append(page.Markdown, cursor, page.Markdown.Length - cursor);
+        return new(page.Id, page.RevisionId, page.Title, markdown.ToString(), statements);
+    }
+}

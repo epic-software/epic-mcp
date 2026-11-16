@@ -1,8 +1,0 @@
-{
-  "id": "findings",
-  "contractApi": 1,
-  "entryAssembly": "Epic.Labs.Findings.dll",
-  "entryType": "Epic.Labs.Findings.FindingsModule",
-  "requires": [],
-  "optionalIntegrations": []
-}

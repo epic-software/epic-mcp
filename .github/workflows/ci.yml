@@ -19,17 +19,46 @@ jobs:
       - uses: actions/setup-dotnet@v4
         with:
           global-json-file: global.json
-      - name: Publish host and test fixtures
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+          cache: npm
+          cache-dependency-path: |
+            src/web-app/package-lock.json
+            src/index-app/package-lock.json
+      - name: Check packages for known vulnerabilities
         shell: pwsh
         run: |
-          ./scripts/Publish-Epic.ps1 -Output artifacts/epic
-          ./scripts/Publish-Epic.ps1 -Output artifacts/epic-fixtures -FixtureModules
+          dotnet restore Epic.slnx
+          $report = dotnet list Epic.slnx package --vulnerable --include-transitive
+          $report
+          if ($LASTEXITCODE -ne 0 -or ($report | Select-String -SimpleMatch 'has the following vulnerable packages')) {
+            Write-Error 'Vulnerable packages found. Update the pinned versions in Directory.Packages.props.'
+            exit 1
+          }
+      - name: Verify formatting and code style
+        shell: pwsh
+        run: |
+          dotnet format whitespace Epic.slnx --verify-no-changes --no-restore
+          if ($LASTEXITCODE -ne 0) { exit 1 }
+          dotnet format style Epic.slnx --verify-no-changes --no-restore
+          if ($LASTEXITCODE -ne 0) { exit 1 }
       - name: Test .NET solution
         shell: pwsh
         env:
-          EPIC_TEST_DOTNET: ${{ env.DOTNET_ROOT }}/${{ runner.os == 'Windows' && 'dotnet.exe' || 'dotnet' }}
-        run: dotnet test Epic.slnx
-  node:
+          EPIC_TEST_EVIDENCE_ROOT: ${{ github.workspace }}/artifacts/requirements
+        run: ./epic.ps1 test -Suite dotnet
+      - name: Retain .NET test evidence
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: dotnet-test-evidence-${{ matrix.os }}
+          path: |
+            artifacts/test-results/
+            artifacts/requirements/
+  integration:
+    needs: dotnet
+    timeout-minutes: 25
     strategy:
       fail-fast: false
       matrix:
@@ -37,10 +66,84 @@ jobs:
     runs-on: ${{ matrix.os }}
     steps:
       - uses: actions/checkout@v4
+      - uses: actions/setup-dotnet@v4
+        with:
+          global-json-file: global.json
       - uses: actions/setup-node@v4
         with:
           node-version: 24
           cache: npm
+          cache-dependency-path: |
+            src/web-app/package-lock.json
+            src/index-app/package-lock.json
+      - name: Check process and fixture packages for known vulnerabilities
+        shell: pwsh
+        run: |
+          foreach ($project in 'tests/Epic.Process.Tests/Epic.Process.Tests.csproj', 'tests/Fixtures/Epic.CompositionHost/Epic.CompositionHost.csproj') {
+            dotnet restore $project
+            if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+            $report = dotnet list $project package --vulnerable --include-transitive
+            $report
+            if ($LASTEXITCODE -ne 0 -or ($report | Select-String -SimpleMatch 'has the following vulnerable packages')) {
+              Write-Error 'Vulnerable process-stage packages found. Update the pinned versions in Directory.Packages.props.'
+              exit 1
+            }
+          }
+      - name: Verify process and fixture formatting and code style
+        shell: pwsh
+        run: |
+          foreach ($project in 'tests/Epic.Process.Tests/Epic.Process.Tests.csproj', 'tests/Fixtures/Epic.CompositionHost/Epic.CompositionHost.csproj') {
+            dotnet format whitespace $project --verify-no-changes --no-restore
+            if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+            dotnet format style $project --verify-no-changes --no-restore
+            if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          }
+      - name: Prepare packages and test published hosts
+        shell: pwsh
+        run: ./epic.ps1 test -Suite integration
+      - name: Retain integration results and preparation timings
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: integration-evidence-${{ matrix.os }}
+          if-no-files-found: ignore
+          path: |
+            artifacts/integration/*/timings.json
+            artifacts/integration/*/logs/
+            artifacts/integration/*/results/
+      - name: Retain failed integration workspaces
+        if: failure()
+        uses: actions/upload-artifact@v4
+        with:
+          name: integration-failed-workspaces-${{ matrix.os }}
+          if-no-files-found: ignore
+          path: artifacts/integration/*/work/
+  node:
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [windows-latest, ubuntu-latest]
+        app: [web-app, index-app]
+    runs-on: ${{ matrix.os }}
+    defaults:
+      run:
+        working-directory: src/${{ matrix.app }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+          cache: npm
+          cache-dependency-path: src/${{ matrix.app }}/package-lock.json
       - run: npm ci
+      - name: Install Index browser fixture dependencies
+        if: matrix.app == 'web-app'
+        run: npm ci --prefix ../index-app
       - run: npm test
       - run: npm run build
+      - name: Install Chromium
+        if: matrix.app == 'web-app'
+        run: npx playwright install --with-deps chromium
+      - name: Test browser workflows
+        if: matrix.app == 'web-app'
+        run: npm run test:browser

@@ -4,14 +4,10 @@ using Microsoft.Extensions.DependencyInjection;
 namespace Epic.Mcp;
 
 /// <summary>
-/// Defines the exact lifecycle version and immutable JSON settings shared across load contexts.
+/// Keeps the current MCP JSON boundary consistent across feature adapters.
 /// </summary>
 public static class ModuleContract
 {
-    /// <summary>
-    /// Requires host and module manifests to declare version 1 without version-range compatibility.
-    /// </summary>
-    public const int ApiVersion = 1;
     /// <summary>
     /// Provides immutable camel-case web JSON settings for concurrent boundary serialization.
     /// </summary>
@@ -42,7 +38,7 @@ public sealed record ModuleCapability(string Action, string FeatureName);
 public interface IMcpModule
 {
     /// <summary>
-    /// Supplies the stable lowercase identifier that must match the package manifest.
+    /// Supplies the module-owned selection identifier.
     /// </summary>
     string Id { get; }
     /// <summary>
@@ -74,35 +70,6 @@ public interface IMcpModule
 }
 
 /// <summary>
-/// Lets host submissions evaluate prompts without referencing an optional module implementation.
-/// </summary>
-public interface IPromptEvaluator
-{
-    /// <summary>
-    /// Evaluates one prompt and completes after any associated measurement update.
-    /// </summary>
-    /// <param name="request">Caller-owned, non-null prompt request; the implementation defines its validation policy.</param>
-    /// <param name="cancellationToken">Caller cancellation, forwarded unchanged to dependent work.</param>
-    /// <returns>A score and ordered diagnostics; the baseline score is between 0 and 1.</returns>
-    /// <exception cref="ArgumentException">The prompt violates the implementation's input contract.</exception>
-    /// <exception cref="OperationCanceledException">Evaluation observes cancellation.</exception>
-    ValueTask<PromptEvaluationResult> EvaluateAsync(PromptEvaluationRequest request, CancellationToken cancellationToken);
-}
-
-/// <summary>
-/// Carries prompt text across the optional evaluation boundary without performing validation.
-/// </summary>
-/// <param name="Prompt">Non-null text; the baseline rejects blank input and more than 100,000 UTF-16 units.</param>
-public sealed record PromptEvaluationRequest(string Prompt);
-
-/// <summary>
-/// Carries evaluation evidence without claiming model-based or business approval.
-/// </summary>
-/// <param name="Score">Baseline rule score in the inclusive range 0 to 1, rounded to three decimals.</param>
-/// <param name="Diagnostics">Ordered caller-readable diagnostics; empty when all baseline checks pass.</param>
-public sealed record PromptEvaluationResult(double Score, IReadOnlyList<string> Diagnostics);
-
-/// <summary>
 /// Separates selected capability existence from caller permission and operation-budget enforcement.
 /// </summary>
 public interface ICapabilityAuthorization
@@ -117,14 +84,28 @@ public interface ICapabilityAuthorization
     /// Enforces permission and, for a budget decorator, consumes one operation permit.
     /// </summary>
     /// <param name="action">Ordinal, case-sensitive action identifier.</param>
-    /// <exception cref="UnauthorizedAccessException">Caller permission is absent.</exception>
-    /// <exception cref="ModelContextProtocol.McpException">A configured operation budget is exhausted.</exception>
+    /// <exception cref="CapabilityDeniedException">Caller permission is absent.</exception>
+    /// <exception cref="OperationBudgetExceededException">A configured operation budget is exhausted.</exception>
     void Demand(string action);
 }
 
 /// <summary>
-/// Routes selected UI requests without moving module-owned DTOs into the host contract assembly.
+/// Lets optional workflows check the capabilities of initialized modules.
 /// </summary>
+public interface ICapabilityAvailability
+{
+    /// <summary>
+    /// Reports whether a selected module is ready to serve the action.
+    /// </summary>
+    bool Exists(string action);
+}
+
+/// <summary>
+/// Routes selected HTTP actions without moving module-owned DTOs into the host contract assembly.
+/// </summary>
+/// <remarks>
+/// Register one handler per module to expose all of that module's declared capabilities over HTTP.
+/// </remarks>
 public interface IModuleActions
 {
     /// <summary>
@@ -138,7 +119,8 @@ public interface IModuleActions
     /// <param name="input">Caller-owned JSON object matching the selected action's schema.</param>
     /// <param name="cancellationToken">Request-abort signal; effectful work may commit before cancellation.</param>
     /// <returns>A module-owned response, or null for a missing result.</returns>
-    /// <exception cref="UnauthorizedAccessException">The action is not permitted.</exception>
+    /// <exception cref="CapabilityDeniedException">The action is not permitted.</exception>
+    /// <exception cref="ModuleOperationException">The input is invalid or the operation failed; the failure selects the HTTP status.</exception>
     /// <exception cref="ArgumentException">The action or its input is invalid.</exception>
     ValueTask<object?> InvokeAsync(string action, JsonElement input, CancellationToken cancellationToken);
 }

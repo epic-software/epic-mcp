@@ -1,7 +1,8 @@
 using System.Text;
-using Epic.Domain.Reviews;
-using Epic.Domain.Reviews.Code;
-using Epic.Domain.Reviews.Flag;
+using Epic.Reviews.Domain;
+using Epic.Reviews.Domain.Base;
+using Epic.Reviews.Domain.Code;
+using Epic.Reviews.Domain.Flag;
 
 namespace Epic.Domain.Tests;
 
@@ -11,11 +12,11 @@ internal static class Samples
     internal static RepositoryAdmissionScope Scope(string key = "repository-a") => new(new(key));
     internal static ConcernContent Content(string title = "Concern", EvidenceList<CodeExcerpt>? excerpts = null,
         EvidenceList<Citation>? citations = null, Reporter? reporter = null, ReproductionReport? reproduction = null) =>
-        new(title, "Evidence description", new("Authored severity"), reporter, excerpts,
-            new("Claim"), new("Cause then effect"), reproduction, citations);
+        new(title, "Evidence description", new("Medium"), reporter, excerpts,
+            new("Claim"), new([new("Cause then effect")]), reproduction, citations);
     internal static ConcernContentRevision Revision(string id = "revision-a", string repository = "repository-a",
         ConcernContent? content = null, string report = "Exact report\r\n", string? blocks = null, int schema = 1) =>
         new(new(Scope(repository), new(id)), schema, content ?? Content(), Encoding.UTF8.GetBytes(report), blocks);
-    internal static Flag Flag() => Epic.Domain.Reviews.Flag.Flag.Raise(new("flag-a"), new("owner-a"), Revision(), At, "raising supplier");
-    internal static Finding Finding() => Epic.Domain.Reviews.Finding.CreateDirect(new("finding-a"), new("owner-a"), Revision(), At);
+    internal static Flag Flag() => Epic.Reviews.Domain.Flag.Flag.Raise(new("flag-a"), new("owner-a"), Revision(), At, "raising supplier");
+    internal static Finding Finding() => Epic.Reviews.Domain.Finding.CreateDirect(new("finding-a"), new("owner-a"), Revision(), At);
 }

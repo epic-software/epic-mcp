@@ -1,0 +1,86 @@
+using Epic.Index;
+using Epic.Index.Domain;
+using Epic.Workspace.Contracts;
+using Microsoft.EntityFrameworkCore;
+
+namespace Epic.Index.Data.Sql;
+
+/// <summary>
+/// Persists summary reservations and applies a completed summary to its document.
+/// </summary>
+/// <param name="database">Runs each operation in its own transaction.</param>
+/// <param name="catalog">Resolves workspaces and publishes the operator's workspace limit.</param>
+internal sealed class SqliteIndexSummaryStore(IndexUnitOfWork database, IWorkspaceCatalogQueryService catalog) : IIndexSummaryStore
+{
+    /// <inheritdoc/>
+    public byte[] ReadSummarySource(Guid requestId) => database.Read(db =>
+    {
+        SummaryRequest request = Find(db, requestId);
+        return StoredMarkdown.Read(db, request.WorkspaceId, request.IndexKey, request.DocumentId);
+    });
+
+    /// <inheritdoc/>
+    public void ReserveSummary(Guid workspaceId, string shortKey, DocumentId id, IndexSummaryReservation reservation) => database.Write(db =>
+    {
+        var workspace = catalog.RequireWorkspace(workspaceId);
+        var documentId = id.Value;
+        var requestId = reservation.RequestId.ToString("D");
+        // A document has one reservation row. The writer lock keeps the update and the insert that follows it together.
+        var superseded = db.Set<IndexSummaryRequestRow>()
+            .Where(row => row.WorkspaceId == workspace && row.IndexKey == shortKey && row.DocumentId == documentId)
+            .ExecuteUpdate(set => set.SetProperty(row => row.RequestId, requestId)
+                .SetProperty(row => row.SuggestTitle, reservation.SuggestTitle)
+                .SetProperty(row => row.Completed, false));
+        if (superseded == 0)
+        {
+            db.Add(new IndexSummaryRequestRow(workspace, shortKey, documentId, requestId, reservation.SuggestTitle, false));
+        }
+    });
+
+    /// <inheritdoc/>
+    public IndexSummaryStatus SummaryStatus(Guid requestId) => database.Read(db =>
+    {
+        SummaryRequest request = Find(db, requestId);
+        return new IndexSummaryStatus(request.Completed, request.Title, request.Description);
+    });
+
+    /// <inheritdoc/>
+    public IndexDocumentSummary CompleteSummary(Guid requestId, IndexSummaryUpdate update) => database.Write(db =>
+    {
+        SummaryRequest request = Find(db, requestId);
+        if (request.Completed)
+        {
+            return new IndexDocumentSummary(request.Title, request.Description);
+        }
+
+        var title = update.TitleFor(request.SuggestTitle, request.Title);
+        db.Set<IndexDocumentRow>()
+            .Where(row => row.WorkspaceId == request.WorkspaceId && row.IndexKey == request.IndexKey && row.DocumentId == request.DocumentId)
+            .ExecuteUpdate(set => set.SetProperty(row => row.Description, update.Description).SetProperty(row => row.Title, title));
+        var id = requestId.ToString("D");
+        db.Set<IndexSummaryRequestRow>().Where(row => row.RequestId == id)
+            .ExecuteUpdate(set => set.SetProperty(row => row.Completed, true));
+        return new IndexDocumentSummary(title, update.Description);
+    });
+
+    private SummaryRequest Find(IndexDbContext db, Guid requestId)
+    {
+        var id = requestId.ToString("D");
+        IQueryable<SummaryRequest> requests =
+            from reservation in db.Set<IndexSummaryRequestRow>()
+            join document in db.Set<IndexDocumentRow>()
+                on new { reservation.WorkspaceId, reservation.IndexKey, reservation.DocumentId }
+                equals new { document.WorkspaceId, document.IndexKey, document.DocumentId }
+            where reservation.RequestId == id
+            select new SummaryRequest(reservation.WorkspaceId, reservation.IndexKey, reservation.DocumentId,
+                reservation.SuggestTitle, reservation.Completed, document.Title, document.Description);
+        SummaryRequest? request = requests.SingleOrDefault();
+        // A request ID names no workspace, so it must not reach a document outside the operator's limit.
+        return request is not null && catalog.Access.Allows(Guid.Parse(request.WorkspaceId))
+            ? request
+            : throw new ArgumentException("The Index summary request is unavailable or superseded.");
+    }
+
+    private sealed record SummaryRequest(string WorkspaceId, string IndexKey, string DocumentId,
+        bool SuggestTitle, bool Completed, string Title, string Description);
+}

@@ -1,0 +1,22 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <PropertyGroup>
+    <!-- This project has no analyzer findings left, so a new one fails its build instead of becoming a warning. -->
+    <CodeAnalysisTreatWarningsAsErrors>true</CodeAnalysisTreatWarningsAsErrors>
+  </PropertyGroup>
+  <ItemGroup>
+    <ProjectReference Include="../Epic.Configuration/Epic.Configuration.csproj" />
+    <ProjectReference Include="../Epic.Workspace.Contracts/Epic.Workspace.Contracts.csproj" />
+    <ProjectReference Include="../Epic.Reviews.Contracts/Epic.Reviews.Contracts.csproj" />
+    <PackageReference Include="Microsoft.TeamFoundationServer.Client" />
+    <!--
+      The next two packages are not used by the code of this project. They lift dependencies of the Azure DevOps SDK:
+      - System.Configuration.ConfigurationManager: the SDK asks for 6.0.1 while one of its own dependencies asks
+        for 8.0.0, which fails the restore as a package downgrade (NU1605).
+      - System.Security.Cryptography.Xml: the SDK brings in 5.0.0, which has a known vulnerability (NU1902), and
+        NuGetAuditMode=all fails the restore on it.
+      Remove a line only when a restore without it succeeds.
+    -->
+    <PackageReference Include="System.Configuration.ConfigurationManager" />
+    <PackageReference Include="System.Security.Cryptography.Xml" />
+  </ItemGroup>
+</Project>

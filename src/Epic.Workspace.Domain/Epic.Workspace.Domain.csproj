@@ -1,0 +1,5 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <PropertyGroup>
+    <Description>Workspace and repository registration aggregates without storage or transport dependencies.</Description>
+  </PropertyGroup>
+</Project>

@@ -1,0 +1,161 @@
+using System.Reflection;
+using System.Runtime.CompilerServices;
+using System.Xml.Linq;
+using Epic.Testing;
+using Xunit;
+
+namespace Epic.Architecture.Tests;
+
+/// <summary>
+/// Protects dependency direction without freezing file names or implementation text.
+/// </summary>
+[Trait("Requirement", "project-boundaries")]
+public sealed class LayeringTests
+{
+    /// <summary>
+    /// Keeps aggregate rules independent of application, adapter and transport code.
+    /// </summary>
+    [Fact]
+    public void DomainProjects_DoNotDependOnOtherProjectsOrPackages()
+    {
+        string[] projects = SourceProjects()
+            .Where(project => project.EndsWith(".Domain", StringComparison.Ordinal))
+            .ToArray();
+
+        Assert.NotEmpty(projects);
+        foreach (string project in projects)
+        {
+            Assert.Empty(ProjectDependencies(project));
+            Assert.Empty(Dependencies(project, "PackageReference"));
+        }
+    }
+
+    /// <summary>
+    /// Keeps feature workflows behind their own domain and published boundaries.
+    /// </summary>
+    [Theory]
+    [InlineData("Epic.Workspace")]
+    [InlineData("Epic.Reviews")]
+    [InlineData("Epic.Index")]
+    public void FeatureProjects_DoNotDependOnAdaptersOrOtherFeatureImplementations(string project)
+    {
+        Assert.All(ProjectDependencies(project), dependency =>
+            Assert.True(dependency.EndsWith(".Contracts", StringComparison.Ordinal)
+                || dependency == project + ".Domain",
+                $"{project} depends on implementation {dependency} instead of its domain or a published boundary."));
+    }
+
+    /// <summary>
+    /// Prevents catalog consumers from loading Workspace's private aggregate or storage model.
+    /// </summary>
+    [Theory]
+    [InlineData("Epic.Reviews")]
+    [InlineData("Epic.Index")]
+    [InlineData("Epic.Reviews.Data.Sql")]
+    [InlineData("Epic.Index.Data.Sql")]
+    public void CatalogConsumers_DoNotReferenceWorkspaceImplementationProjects(string project)
+    {
+        Assert.DoesNotContain(ProjectDependencies(project), dependency =>
+            dependency.StartsWith("Epic.Workspace", StringComparison.Ordinal)
+            && dependency != "Epic.Workspace.Contracts");
+    }
+
+    /// <summary>
+    /// Lets consumers share contracts without inheriting implementation dependencies.
+    /// </summary>
+    [Fact]
+    public void SharedContracts_DoNotPullInDomainModelsAdaptersOrProtocols()
+    {
+        string[] projects = SourceProjects()
+            .Where(project => project.EndsWith(".Contracts", StringComparison.Ordinal))
+            .ToArray();
+
+        Assert.NotEmpty(projects);
+        foreach (string project in projects)
+        {
+            Assert.All(ProjectDependencies(project), dependency =>
+                Assert.EndsWith(".Contracts", dependency, StringComparison.Ordinal));
+            Assert.Empty(Dependencies(project, "PackageReference"));
+        }
+    }
+
+    /// <summary>
+    /// Keeps concrete selection in the outer composition root.
+    /// </summary>
+    [Fact]
+    public void Host_ReferencesModuleEntryPointsRatherThanTheirAdapters()
+    {
+        Assert.All(ProjectDependencies("Epic.Mcp.Host"), dependency =>
+            Assert.True(dependency.StartsWith("Epic.Modules.", StringComparison.Ordinal)
+                || dependency.EndsWith(".Contracts", StringComparison.Ordinal)
+                || dependency is "Epic.Mcp" or "Epic.Configuration",
+                $"The host references adapter {dependency} instead of composing its module."));
+    }
+
+    /// <summary>
+    /// Keeps infrastructure reusable without bringing in the executable or deployment model.
+    /// </summary>
+    [Fact]
+    public void Adapters_DoNotDependOnTheHostModuleEntrypointsOrDeployment()
+    {
+        string[] projects = SourceProjects()
+            .Where(project => project.Contains(".Data.", StringComparison.Ordinal)
+                || project.StartsWith("Epic.Infra.", StringComparison.Ordinal)
+                || project.StartsWith("Epic.Connectors.", StringComparison.Ordinal))
+            .ToArray();
+
+        Assert.NotEmpty(projects);
+        foreach (string project in projects)
+        {
+            Assert.DoesNotContain(ProjectDependencies(project), dependency =>
+                dependency.StartsWith("Epic.Modules.", StringComparison.Ordinal)
+                || dependency is "Epic.Mcp.Host" or "Epic.Database.Migrations");
+        }
+    }
+
+    /// <summary>
+    /// Stops SQL adapters from constructing another module's persistence implementation.
+    /// </summary>
+    [Theory]
+    [InlineData("Epic.Index.Data.Sql")]
+    [InlineData("Epic.Reviews.Data.Sql")]
+    [InlineData("Epic.Workspace.Data.Sql")]
+    public void SqlAdapters_DoNotReferenceAnotherOwnersSqlProject(string project)
+    {
+        Assert.DoesNotContain(ProjectDependencies(project), dependency =>
+            dependency.Contains(".Data.Sql", StringComparison.Ordinal) && dependency != project);
+    }
+
+    /// <summary>
+    /// Includes every production project so new assemblies cannot silently opt out of encapsulation checks.
+    /// </summary>
+    public static IEnumerable<object[]> ProductionAssemblies =>
+        SourceProjects().Order(StringComparer.Ordinal).Select(name => new object[] { name });
+
+    /// <summary>
+    /// Enforces the repository rule that assembly collaboration uses explicit public contracts.
+    /// </summary>
+    /// <param name="assemblyName">A production assembly built from the current source project inventory.</param>
+    /// <remarks>Reads compiled metadata, including attributes generated by project configuration. It does not depend on AssemblyInfo file names.</remarks>
+    [Theory]
+    [Trait("Requirement", "assembly-boundaries")]
+    [MemberData(nameof(ProductionAssemblies))]
+    public void Assembly_ProductionProject_DeclaresNoFriendAccess(string assemblyName)
+    {
+        var assembly = Assembly.Load(assemblyName);
+
+        Assert.Empty(assembly.GetCustomAttributes<InternalsVisibleToAttribute>());
+    }
+
+    private static IEnumerable<string> SourceProjects() =>
+        Directory.EnumerateFiles(Path.Combine(RepositoryPaths.Root, "src"), "*.csproj", SearchOption.AllDirectories)
+            .Select(path => Path.GetFileNameWithoutExtension(path));
+
+    private static IEnumerable<string> ProjectDependencies(string project) =>
+        Dependencies(project, "ProjectReference").Select(path => Path.GetFileNameWithoutExtension(path.Replace('\\', '/')));
+
+    private static IEnumerable<string> Dependencies(string project, string referenceKind) =>
+        XDocument.Load(Path.Combine(RepositoryPaths.Root, "src", project, project + ".csproj"))
+            .Descendants(referenceKind)
+            .Select(reference => (string)reference.Attribute("Include")!);
+}

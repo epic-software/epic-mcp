@@ -1,6 +1,5 @@
 using System.Threading.RateLimiting;
 using Epic.Mcp;
-using ModelContextProtocol;
 
 namespace Epic.Mcp.Host;
 
@@ -12,8 +11,8 @@ namespace Epic.Mcp.Host;
 /// </remarks>
 public sealed class RateLimitedAuthorization : ICapabilityAuthorization, IDisposable
 {
-    private readonly ICapabilityAuthorization permissions;
-    private readonly RateLimiter limiter;
+    private readonly ICapabilityAuthorization _permissions;
+    private readonly RateLimiter _limiter;
 
     /// <summary>
     /// Creates a permission decorator and takes ownership of its limiter.
@@ -21,40 +20,47 @@ public sealed class RateLimitedAuthorization : ICapabilityAuthorization, IDispos
     /// <param name="permissions">Immutable caller permission policy.</param>
     public RateLimitedAuthorization(ICapabilityAuthorization permissions)
         : this(permissions, new FixedWindowRateLimiter(new FixedWindowRateLimiterOptions
-    {
-        PermitLimit = 500, Window = TimeSpan.FromSeconds(1), QueueLimit = 0, AutoReplenishment = true
-    })) { }
+        {
+            PermitLimit = 500,
+            Window = TimeSpan.FromSeconds(1),
+            QueueLimit = 0,
+            AutoReplenishment = true
+        }))
+    { }
 
     /// <summary>
     /// Creates a permission decorator and takes ownership of its limiter.
     /// </summary>
     /// <param name="permissions">Immutable caller permission policy.</param>
-    /// <param name="limiter">Owned limiter; the internal constructor lets tests control the SDK invocation core without a clock race.</param>
-    internal RateLimitedAuthorization(ICapabilityAuthorization permissions, RateLimiter limiter)
+    /// <param name="limiter">Owned limiter selected by the caller. Stop active calls before disposing this decorator.</param>
+    public RateLimitedAuthorization(ICapabilityAuthorization permissions, RateLimiter limiter)
     {
-        this.permissions = permissions;
-        this.limiter = limiter;
+        _permissions = permissions;
+        _limiter = limiter;
     }
     /// <summary>
     /// Checks underlying permission without acquiring or queuing a permit.
     /// </summary>
     /// <param name="action">Ordinal action identifier.</param>
     /// <returns>The underlying permission decision.</returns>
-    public bool Allows(string action) => permissions.Allows(action);
+    public bool Allows(string action) => _permissions.Allows(action);
     /// <summary>
     /// Denies forbidden actions before requesting exactly one synchronous permit.
     /// </summary>
     /// <param name="action">Ordinal action identifier.</param>
-    /// <exception cref="UnauthorizedAccessException">Permission is denied; the limiter is not called.</exception>
-    /// <exception cref="ModelContextProtocol.McpException">No permit was acquired; callers may retry later.</exception>
+    /// <exception cref="CapabilityDeniedException">Permission is denied; the limiter is not called.</exception>
+    /// <exception cref="OperationBudgetExceededException">No permit was acquired; callers may retry later.</exception>
     public void Demand(string action)
     {
-        permissions.Demand(action);
-        using var lease = limiter.AttemptAcquire();
-        if (!lease.IsAcquired) throw new McpException("Request limit exceeded. Retry later.");
+        _permissions.Demand(action);
+        using RateLimitLease lease = _limiter.AttemptAcquire();
+        if (!lease.IsAcquired)
+        {
+            throw new OperationBudgetExceededException();
+        }
     }
     /// <summary>
     /// Disposes the owned limiter after callers have stopped using this decorator.
     /// </summary>
-    public void Dispose() => limiter.Dispose();
+    public void Dispose() => _limiter.Dispose();
 }

@@ -1,0 +1,144 @@
+using System.Data.Common;
+using Microsoft.Data.Sqlite;
+using Microsoft.EntityFrameworkCore;
+using Microsoft.EntityFrameworkCore.Metadata;
+using Microsoft.Extensions.Logging;
+
+namespace Epic.Infra.Sqlite;
+
+/// <summary>Checks storage structure without loading any module model or migration assembly.</summary>
+public static class SqliteSchemaValidationService
+{
+    /// <summary>
+    /// Keeps schema recovery diagnostics visible without exposing provider failures or database paths.
+    /// </summary>
+    public static async ValueTask ReportFailureAsync(Func<ValueTask> verify, ILogger? logger)
+    {
+        try { await verify(); }
+        catch (SqliteSchemaException error)
+        {
+            logger?.LogError("{Recovery}", error.Message);
+            throw;
+        }
+    }
+    /// <summary>Checks a module-owned model against a prepared file before it serves requests.</summary>
+    public static async ValueTask VerifyAsync(DbContext db, string requiredMigration, CancellationToken cancellationToken)
+    {
+        var connection = (SqliteConnection)db.Database.GetDbConnection();
+        if (!File.Exists(connection.DataSource))
+        {
+            throw new SqliteSchemaException();
+        }
+
+        await db.Database.OpenConnectionAsync(cancellationToken);
+        var applied = await ReadHistoryAsync(connection, cancellationToken);
+        if (!applied.Any(id => id.EndsWith("_" + requiredMigration, StringComparison.Ordinal)))
+        {
+            throw new SqliteSchemaException();
+        }
+
+        await VerifyColumnsAsync(db, null, cancellationToken);
+    }
+
+    /// <summary>Lets a catalog adapter validate its scalar projection without another module model.</summary>
+    public static async ValueTask VerifyProjectionAsync(SqliteConnection connection, (string Table, string[] Columns)[] requirements, CancellationToken cancellationToken)
+    {
+        await using SqliteCommand command = connection.CreateCommand();
+        command.CommandText = "SELECT s.name, c.name FROM sqlite_schema s, pragma_table_xinfo(s.name) c WHERE s.type = 'table'";
+        var columns = new HashSet<(string Table, string Column)>();
+        await using (SqliteDataReader reader = await command.ExecuteReaderAsync(cancellationToken))
+        {
+            while (await reader.ReadAsync(cancellationToken))
+            {
+                columns.Add((reader.GetString(0), reader.GetString(1)));
+            }
+        }
+
+        foreach ((string? table, string[]? required) in requirements)
+        {
+            foreach (var column in required)
+            {
+                if (!columns.Contains((table, column)))
+                {
+                    throw new SqliteSchemaException($"Missing database column {table}.{column}.");
+                }
+            }
+        }
+    }
+
+    /// <summary>Verifies mapped columns without reading stored business rows.</summary>
+    public static async ValueTask VerifyColumnsAsync(DbContext db, string[]? tables, CancellationToken cancellationToken)
+    {
+        await using DbCommand command = db.Database.GetDbConnection().CreateCommand();
+        command.CommandText = """
+            SELECT s.name, c.name FROM sqlite_schema s, pragma_table_xinfo(s.name) c WHERE s.type = 'table'
+            """;
+        var columns = new HashSet<(string Table, string Column)>();
+        await using (DbDataReader reader = await command.ExecuteReaderAsync(cancellationToken))
+        {
+            while (await reader.ReadAsync(cancellationToken))
+            {
+                columns.Add((reader.GetString(0), reader.GetString(1)));
+            }
+        }
+
+        IRelationalModel model = db.Model.GetRelationalModel();
+        foreach (var table in tables ?? model.Tables.Select(table => table.Name))
+        {
+            ITable required = model.FindTable(table, null)
+                ?? throw new InvalidOperationException($"Readiness scope refers to an unknown table {table}.");
+            foreach (IColumn column in required.Columns)
+            {
+                if (!columns.Contains((table, column.Name)))
+                {
+                    throw new SqliteSchemaException($"Missing database column {table}.{column.Name}.");
+                }
+            }
+        }
+    }
+
+
+    /// <summary>Reads migration identities in one snapshot during concurrent provisioning.</summary>
+    public static async Task<string[]> ReadHistoryAsync(SqliteConnection connection, CancellationToken cancellationToken)
+    {
+        // A single read snapshot keeps another process's first migration from looking like an unversioned schema.
+        using SqliteTransaction transaction = connection.BeginTransaction(deferred: true);
+        await using SqliteCommand command = connection.CreateCommand();
+        command.Transaction = transaction;
+        command.CommandText = """
+            SELECT EXISTS (SELECT 1 FROM sqlite_schema WHERE type = 'table' AND name = '__EFMigrationsHistory'),
+                   EXISTS (SELECT 1 FROM sqlite_schema
+                           WHERE name NOT GLOB 'sqlite_*'
+                             AND name NOT IN ('__EFMigrationsHistory', '__EFMigrationsLock'));
+            """;
+        bool hasHistory;
+        bool hasSchema;
+        await using (SqliteDataReader reader = await command.ExecuteReaderAsync(cancellationToken))
+        {
+            await reader.ReadAsync(cancellationToken);
+            hasHistory = reader.GetBoolean(0);
+            hasSchema = reader.GetBoolean(1);
+        }
+
+        var ids = new List<string>();
+        if (hasHistory)
+        {
+            command.CommandText = """
+                SELECT "MigrationId" FROM "__EFMigrationsHistory" ORDER BY "MigrationId" COLLATE BINARY;
+                """;
+            await using SqliteDataReader reader = await command.ExecuteReaderAsync(cancellationToken);
+            while (await reader.ReadAsync(cancellationToken))
+            {
+                ids.Add(reader.GetString(0));
+            }
+        }
+
+        if (hasSchema && ids.Count == 0)
+        {
+            throw new SqliteSchemaException();
+        }
+
+        transaction.Commit();
+        return [.. ids];
+    }
+}

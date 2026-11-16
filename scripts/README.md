@@ -1,0 +1,85 @@
+# Epic commands
+
+- Start with `pwsh ./epic.ps1`. Help never changes an installation.
+- Use the release installer for a downloaded release. Use `epic.ps1` for a source checkout.
+- Stop Epic clients before setup, updates or database preparation. Database copies can include committed WAL pages; activation still needs exclusive ownership of the files.
+
+## Source workflows
+
+| Task | Command | Reason |
+| --- | --- | --- |
+| Check prerequisites | `./epic.ps1 doctor` | Catch missing tools before publishing |
+| First setup | `./epic.ps1 setup` | Publish, prepare a database copy, verify stdio and print registration together |
+| Setup and register | `./epic.ps1 setup -Register -Name epic` | Make client configuration an explicit choice |
+| Select a database | `./epic.ps1 setup -Database /absolute/path/epic.db` | Keep each client on the same file |
+| Update from this checkout | `./epic.ps1 update -Name epic` | Read the registered database and verify a candidate before selection |
+| Select a previous build | `./epic.ps1 update -Name epic -Build artifacts/dev-tools/<directory>` | Reuse the same verification and schema checks |
+| Publish for another caller | `./epic.ps1 publish -Output artifacts/new-package` | Avoid stale binaries by requiring an empty directory |
+| Publish a release bundle | `./epic.ps1 publish -Runtime win-x64 -SelfContained -Output artifacts/new-release` | Include the runtime and database tool |
+| Check everything | `./epic.ps1 test -Suite all` | Run .NET, integration, frontend tests/builds, browser tests and installer/source-update checks |
+| Check default .NET behavior | `./epic.ps1 test` | Avoid package preparation during the normal development loop |
+| Check published hosts | `./epic.ps1 test -Suite integration` | Build once and verify the prepared executables |
+| Check one boundary | `./epic.ps1 test -Suite scripts` | Exercise installation and update failures with real packaged database tooling |
+| Prepare a database explicitly | `./epic.ps1 database -Build artifacts/new-package -Database /absolute/epic.db` | Use the selected binary's migration policy |
+| Back up a database online | `./epic.ps1 backup -Database /absolute/epic.db -Output artifacts/backup.db` | Preserve committed WAL pages and refuse an existing destination |
+| Open a browser view | `./epic.ps1 workspace` or `./epic.ps1 index` | Resolve the selected build instead of remembering a host DLL path |
+
+- The [test execution contract](../tests/README.md) owns suite boundaries, package preparation, configuration and evidence. `test` now defaults to the .NET suite; use `-Suite all` for full verification.
+- Source workflows need PowerShell 7, the SDK pinned in `global.json` and Node 24 or later. Browser checks install Chromium. `doctor` also checks npm and Git.
+- Every named development registration has its own pointer at `artifacts/dev-tools/<name>/current.txt`. Use the same `-Name` for setup, update and browser/database commands.
+- `-Build` selects a prepared publish directory. Source setup and updates restrict candidates to this checkout's `artifacts` directory.
+- Setup and updates use the packaged database tool, not `dotnet ef`. EF tooling remains for authoring migrations.
+- Provider credentials stay in the launching environment or client configuration. The removed Windows menu's encrypted HTTP UI token helper has no replacement in this command surface.
+
+## Release installation
+
+- Public bootstrap URLs remain `scripts/install.ps1` and `scripts/install.sh`. Both are standalone files because a first install has no checkout.
+- Windows needs x64 PowerShell. Linux x64 needs `curl`, `tar` and Python 3. Both release bundles include .NET and the database tool. macOS release assets are unavailable.
+- Run the same installer again to update. An unchanged version and the same recorded database skip the download.
+- PowerShell accepts `-Version main-N-N` and `-Database <absolute-path>`. POSIX accepts `--version main-N-N` and `--database /absolute/path` when downloaded and invoked locally.
+- The default database is the host's existing per-user `Epic/epic.db`. `EPIC_DATABASE` overrides it. The printed registration command includes its absolute path.
+- Keep the database outside the binary installation directory so replacing binaries cannot move or delete module data.
+- Linux commands remove carriage returns before invoking `sh` because repository text uses CRLF:
+
+```sh
+curl -fsSL https://raw.githubusercontent.com/epic-software/epic-mcp/main/scripts/install.sh | tr -d '\r' | sh
+```
+
+## Update guarantees and recovery
+
+- Download, checksum and bundle validation finish before activation.
+- Database preparation runs against a SQLite backup in a temporary directory beside the database. A migration failure leaves the active database unchanged.
+- Source updates also initialize MCP and check Workspace, Reviews and Index against that candidate database.
+- Activation replaces the database and then the binary directory or development pointer. A caught activation failure restores the previous files.
+- A successful update retains the old database as `<database>.previous-<unique-id>` and prints its path. Source updates also print the old build selection. Keep these together if recovery is needed.
+- Older binaries cannot automatically downgrade a newer schema. Selecting a previous build can fail its schema check. Restore a matching database backup only after stopping clients and deciding how to retain any newer data.
+- Windows file locks fail with a stop-clients message. Both installers reject a live database with remaining SQLite WAL or SHM files. This check is a guard, not coordination with arbitrary external writers.
+- Concurrent release installs are rejected with an installation lock. After a crashed installer, stop Epic and remove the printed lock directory before retrying. Local updates use an OS file lock released when the process exits.
+- Activation spans two paths. It is not a power-loss-safe transaction. If the process or machine stops during activation, recover from the `.previous-*` binary directory and printed database backup, then retry.
+- GitHub release access and Windows signing still depend on repository visibility and the production signing environment. No live release is published by local verification.
+
+## Ownership
+
+| Path | Owner | Why it exists |
+| --- | --- | --- |
+| `epic.ps1` | Contributor commands | One discoverable interface and one check dispatcher |
+| `scripts/install.*` | Public installation | Bootstrap without a source checkout or SDK |
+| `scripts/build/` | Package production | One publisher used by development, process tests and releases |
+| `scripts/dev/` | Local client lifecycle | Candidate verification, named selection and stdio tracing |
+| `scripts/browser/` | Browser bridge | Shared Workspace and Index transport |
+| `scripts/release/` | Release verification | Package smoke test and signing inventory |
+| `scripts/tests/` | Test orchestration and tooling acceptance | Prepare process packages explicitly and exercise installation failures |
+| `src/Epic.Database.Migrations/` | Schema policy and backup | One implementation shared by installation, source setup and tests |
+
+- The PowerShell and POSIX bootstraps repeat their small platform-specific activation sequence. A shared downloaded script framework would add another bootstrap dependency. Database semantics stay in C#.
+- The database executable is an outer maintenance adapter. Application and domain projects gain no dependency on it. The MCP host still validates readiness without migrating on startup.
+- The numbered `epic-dev-tools.ps1` menu, `scripts/Test-Epic.ps1` and former flat helper paths are removed. These are breaking command and launcher-path changes. Re-register source clients using `setup` output. Existing encrypted launcher wrappers need the new trace path and `--current=<name>` argument.
+- Older release bundles without the database executable fail bundle validation. The new installers require a release produced by the updated publisher.
+
+## Sources
+
+- [Command entry point](../epic.ps1)
+- [Installer checks](tests/Test-Installer.ps1)
+- [Development workflow checks](tests/Test-Development.ps1)
+- [Release workflow](../.github/workflows/release.yml)
+- [Database tool](../src/Epic.Database.Migrations/Program.cs)
