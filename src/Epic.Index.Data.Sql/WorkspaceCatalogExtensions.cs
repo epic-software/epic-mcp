@@ -8,13 +8,13 @@ namespace Epic.Index.Data.Sql;
 internal static class WorkspaceCatalogExtensions
 {
     /// <summary>
-    /// Returns the stored key of a workspace this host may serve.
+    /// Returns the identity of a workspace this host may serve.
     /// </summary>
     /// <param name="catalog">The workspace catalog of this host.</param>
     /// <param name="workspaceId">The workspace named by the caller.</param>
-    /// <returns>The workspace identity in the form the Index tables store.</returns>
+    /// <returns>The identity of the registered workspace.</returns>
     /// <exception cref="ArgumentException">The workspace is unknown or outside the operator's limit.</exception>
-    internal static string RequireWorkspace(this IWorkspaceCatalogQueryService catalog, Guid workspaceId) =>
-        catalog.FindWorkspace(workspaceId)?.Id.ToString("D")
+    internal static Guid RequireWorkspace(this IWorkspaceCatalogQueryService catalog, Guid workspaceId) =>
+        catalog.FindWorkspace(workspaceId)?.Id
         ?? throw new ArgumentException("Choose a registered Epic workspace.");
 }

@@ -1,6 +1,7 @@
 using System.Security.Cryptography;
 using Epic.Index;
 using Epic.Index.Data.Sql.Rows;
+using Epic.Index.Data.Sql.StoredFormats;
 using Epic.Index.Domain;
 
 namespace Epic.Index.Data.Sql;
@@ -14,7 +15,7 @@ internal static class StoredMarkdown
     /// Admits an upload against retained membership and stages its metadata and bytes.
     /// </summary>
     /// <param name="db">The context of a write operation, which holds the writer lock.</param>
-    /// <param name="workspace">The stored workspace key.</param>
+    /// <param name="workspace">The workspace that owns the index.</param>
     /// <param name="shortKey">The workspace-relative index key.</param>
     /// <param name="folderId">The destination folder.</param>
     /// <param name="document">The validated metadata with its candidate identity.</param>
@@ -27,18 +28,17 @@ internal static class StoredMarkdown
     /// Each rule is one indexed lookup, so the cost does not grow with the inventory of the index.
     /// The document key and the folder filename index remain the final guards.
     /// </remarks>
-    internal static bool TryAdd(IndexDbContext db, string workspace, string shortKey, Guid folderId,
+    internal static bool TryAdd(IndexDbContext db, Guid workspace, string shortKey, Guid folderId,
         MarkdownDocument document, byte[] bytes, string digest)
     {
-        var folder = folderId.ToString("D");
         var documentId = document.Id.Value;
-        var fileNameKey = document.OriginalFileName.ToUpperInvariant();
+        var fileNameKey = StoredNameKey.Write(document.OriginalFileName);
         if (!db.Indexes.Any(row => row.WorkspaceId == workspace && row.IndexKey == shortKey))
         {
             throw new ArgumentException("Choose an index in this workspace.");
         }
 
-        if (!db.IndexFolders.Any(row => row.WorkspaceId == workspace && row.IndexKey == shortKey && row.FolderId == folder))
+        if (!db.IndexFolders.Any(row => row.WorkspaceId == workspace && row.IndexKey == shortKey && row.FolderId == folderId))
         {
             throw new ArgumentException("Choose a folder in this index.", nameof(folderId));
         }
@@ -48,14 +48,31 @@ internal static class StoredMarkdown
             return false;
         }
 
-        if (db.IndexDocuments.Any(row => row.FolderId == folder && row.FileNameKey == fileNameKey))
+        if (db.IndexDocuments.Any(row => row.FolderId == folderId && row.FileNameKey == fileNameKey))
         {
             throw new IndexConflictException("A document with that filename already exists in this folder.");
         }
 
-        db.Add(new IndexDocumentRow(workspace, shortKey, documentId, folder, document.OriginalFileName, fileNameKey,
-            document.Title, document.Description, document.Size, digest));
-        db.Add(new IndexDocumentPayloadRow(workspace, shortKey, documentId, bytes));
+        db.Add(new IndexDocumentRow
+        {
+            WorkspaceId = workspace,
+            IndexKey = shortKey,
+            DocumentId = documentId,
+            FolderId = folderId,
+            OriginalFileName = document.OriginalFileName,
+            FileNameKey = fileNameKey,
+            Title = document.Title,
+            Description = document.Description,
+            Size = document.Size,
+            Digest = digest
+        });
+        db.Add(new IndexDocumentPayloadRow
+        {
+            WorkspaceId = workspace,
+            IndexKey = shortKey,
+            DocumentId = documentId,
+            MarkdownBytes = bytes
+        });
         return true;
     }
 
@@ -63,13 +80,13 @@ internal static class StoredMarkdown
     /// Reads the original bytes of a document and verifies them against the retained size and digest.
     /// </summary>
     /// <param name="db">The context of the operation.</param>
-    /// <param name="workspace">The stored workspace key.</param>
+    /// <param name="workspace">The workspace that owns the index.</param>
     /// <param name="shortKey">The workspace-relative index key.</param>
     /// <param name="documentId">The document identity within the index.</param>
     /// <returns>The verified bytes.</returns>
     /// <exception cref="ArgumentException">The index holds no such document.</exception>
     /// <exception cref="IndexStorageException">The stored bytes no longer match the upload.</exception>
-    internal static byte[] Read(IndexDbContext db, string workspace, string shortKey, string documentId)
+    internal static byte[] Read(IndexDbContext db, Guid workspace, string shortKey, string documentId)
     {
         var stored = (
             from document in db.IndexDocuments

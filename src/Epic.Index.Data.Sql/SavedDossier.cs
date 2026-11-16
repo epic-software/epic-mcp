@@ -15,13 +15,13 @@ namespace Epic.Index.Data.Sql;
 internal sealed class SavedDossier
 {
     private readonly IndexDbContext _db;
-    private readonly string _workspace;
+    private readonly Guid _workspace;
     private readonly string _shortKey;
-    private readonly string _dossier;
-    private readonly string _revision;
-    private readonly string _mainPage;
+    private readonly Guid _dossier;
+    private readonly Guid _revision;
+    private readonly Guid _mainPage;
 
-    private SavedDossier(IndexDbContext db, string workspace, string shortKey, DossierRevisionRow revision)
+    private SavedDossier(IndexDbContext db, Guid workspace, string shortKey, DossierRevisionRow revision)
     {
         _db = db;
         _workspace = workspace;
@@ -30,6 +30,7 @@ internal sealed class SavedDossier
         _revision = revision.RevisionId;
         _mainPage = revision.MainRecordingRevisionId;
         Revision = revision;
+        Entry = new(revision.DossierId, revision.RevisionId, revision.Title, revision.Description);
     }
 
     /// <summary>
@@ -40,29 +41,27 @@ internal sealed class SavedDossier
     /// <summary>
     /// The identity and metadata of this revision as callers see it.
     /// </summary>
-    internal DossierEntry Entry => new(StoredId.Read(_dossier), StoredId.Read(_revision), Revision.Title, Revision.Description);
+    internal DossierEntry Entry { get; }
 
     /// <summary>
     /// Finds a revision of a dossier in the selected index.
     /// </summary>
     /// <param name="db">The context of the operation.</param>
-    /// <param name="workspace">The stored workspace key.</param>
+    /// <param name="workspace">The workspace that owns the index.</param>
     /// <param name="shortKey">The workspace-relative index key.</param>
     /// <param name="dossierId">The dossier identity.</param>
     /// <param name="revisionId">The saved revision, or null for the current one.</param>
     /// <returns>The revision, or null when the index holds no such dossier revision.</returns>
-    internal static SavedDossier? Find(IndexDbContext db, string workspace, string shortKey, Guid dossierId, Guid? revisionId)
+    internal static SavedDossier? Find(IndexDbContext db, Guid workspace, string shortKey, Guid dossierId, Guid? revisionId)
     {
-        var dossier = dossierId.ToString("D");
         IQueryable<DossierRevisionRow> revisions =
             from owner in db.Dossiers
             join revision in db.DossierRevisions on owner.DossierId equals revision.DossierId
-            where owner.WorkspaceId == workspace && owner.IndexKey == shortKey && owner.DossierId == dossier
+            where owner.WorkspaceId == workspace && owner.IndexKey == shortKey && owner.DossierId == dossierId
             select revision;
         if (revisionId is { } selected)
         {
-            var id = selected.ToString("D");
-            revisions = revisions.Where(revision => revision.RevisionId == id);
+            revisions = revisions.Where(revision => revision.RevisionId == selected);
         }
 
         DossierRevisionRow? saved = revisions.OrderByDescending(revision => revision.Sequence).FirstOrDefault();
@@ -82,13 +81,10 @@ internal sealed class SavedDossier
     /// <param name="pageId">The page identity, independent of its revisions.</param>
     /// <returns>The page with its unexpanded Markdown and statement placements.</returns>
     /// <exception cref="ArgumentException">This revision does not pin the page.</exception>
-    internal DossierPageSnapshot Page(Guid pageId)
-    {
-        var id = pageId.ToString("D");
-        return Snapshot(Pages().SingleOrDefault(page => page.RecordingId == id
+    internal DossierPageSnapshot Page(Guid pageId) =>
+        Snapshot(Pages().SingleOrDefault(page => page.RecordingId == pageId
             && (page.RecordingRevisionId == _mainPage || _db.DossierPageLinks.Any(link =>
                 link.RevisionId == _revision && link.RecordingRevisionId == page.RecordingRevisionId))));
-    }
 
     /// <summary>
     /// Lists the navigation map in saved order without loading page bodies.
@@ -111,8 +107,8 @@ internal sealed class SavedDossier
             HasContent = page.Markdown.Trim('\t', '\n', '\r', ' ') != "" || page.Embeds != StoredDocuments.EmptyList
         })
         .AsEnumerable()
-        .Select(row => new DossierLink(StoredId.Read(row.RecordingId), StoredId.Read(row.RecordingRevisionId), row.Title,
-            row.WhenToRead, StoredId.ReadOptional(row.ParentPageId), row.HasContent))
+        .Select(row => new DossierLink(row.RecordingId, row.RecordingRevisionId, row.Title, row.WhenToRead, row.ParentPageId,
+            row.HasContent))
         .ToArray();
 
     /// <summary>
@@ -126,7 +122,7 @@ internal sealed class SavedDossier
         orderby link.Position
         select new { Page = page, link.WhenToRead, link.ParentPageId })
         .AsEnumerable()
-        .Select(row => (Snapshot(row.Page), row.WhenToRead, StoredId.ReadOptional(row.ParentPageId)))
+        .Select(row => (Snapshot(row.Page), row.WhenToRead, row.ParentPageId))
         .ToArray();
 
     /// <summary>
@@ -164,8 +160,7 @@ internal sealed class SavedDossier
     /// <exception cref="IndexStorageException">A page embeds a statement revision the dossier does not retain.</exception>
     internal DossierStatementDraft[] Statements(IEnumerable<DossierPageSnapshot> pages)
     {
-        string[] revisionIds = pages.SelectMany(page => page.Embeds)
-            .Select(embed => embed.StatementRevisionId.ToString("D")).Distinct(StringComparer.Ordinal).ToArray();
+        Guid[] revisionIds = pages.SelectMany(page => page.Embeds).Select(embed => embed.StatementRevisionId).Distinct().ToArray();
         if (revisionIds.Length == 0)
         {
             return [];
@@ -173,9 +168,9 @@ internal sealed class SavedDossier
 
         var statements = _db.DossierStatementRevisions
             .Where(statement => statement.DossierId == _dossier && revisionIds.Contains(statement.StatementRevisionId))
-            .ToDictionary(statement => statement.StatementRevisionId, StringComparer.Ordinal);
+            .ToDictionary(statement => statement.StatementRevisionId);
         return revisionIds.Select(id => statements.TryGetValue(id, out DossierStatementRevisionRow? statement)
-            ? new DossierStatementDraft(StoredId.Read(statement.StatementId), StoredId.Read(statement.StatementRevisionId), statement.Markdown,
+            ? new DossierStatementDraft(statement.StatementId, statement.StatementRevisionId, statement.Markdown,
                 StoredDocuments.ReadList<SourceReferenceDraft>(statement.Sources))
             : throw new IndexStorageException("The saved dossier refers to a missing statement revision.")).ToArray();
     }
@@ -196,6 +191,6 @@ internal sealed class SavedDossier
 
     private static DossierPageSnapshot Snapshot(DossierRecordingRevisionRow? page) => page is null
         ? throw new ArgumentException("This page is unavailable in the saved dossier revision.")
-        : new(StoredId.Read(page.RecordingId), StoredId.Read(page.RecordingRevisionId), page.Title, page.Markdown,
+        : new(page.RecordingId, page.RecordingRevisionId, page.Title, page.Markdown,
             StoredDocuments.ReadList<DossierEmbedDraft>(page.Embeds));
 }

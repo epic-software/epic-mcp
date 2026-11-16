@@ -14,9 +14,9 @@ namespace Epic.Index.Data.Sql;
 /// with the same content.
 /// </remarks>
 /// <param name="db">The context of the write operation.</param>
-/// <param name="dossier">The stored key of the dossier that owns every pin.</param>
+/// <param name="dossier">The dossier that owns every pin.</param>
 /// <param name="createdAt">The save time recorded on each new revision.</param>
-internal sealed class DossierPins(IndexDbContext db, string dossier, DateTimeOffset createdAt)
+internal sealed class DossierPins(IndexDbContext db, Guid dossier, DateTimeOffset createdAt)
 {
     /// <summary>
     /// Stages the statement revisions the dossier does not retain yet and verifies the ones it does.
@@ -34,20 +34,26 @@ internal sealed class DossierPins(IndexDbContext db, string dossier, DateTimeOff
             return;
         }
 
-        string[] revisionIds = statements.Select(statement => statement.RevisionId.ToString("D")).ToArray();
+        Guid[] revisionIds = statements.Select(statement => statement.RevisionId).ToArray();
         var retained = db.DossierStatementRevisions
             .Where(row => row.DossierId == dossier && revisionIds.Contains(row.StatementRevisionId))
-            .ToDictionary(row => row.StatementRevisionId, StringComparer.Ordinal);
+            .ToDictionary(row => row.StatementRevisionId);
         foreach (StatementRevision statement in statements)
         {
             SourceReferenceDraft[] sources = statement.SourceReferences.Select(SourceReferenceDraft.FromDomain).ToArray();
-            var row = new DossierStatementRevisionRow(dossier, statement.RevisionId.ToString("D"), statement.StatementId.ToString("D"),
-                statement.Content, StoredDocuments.Write(sources), createdAt);
-            if (!retained.TryGetValue(row.StatementRevisionId, out DossierStatementRevisionRow? original))
+            if (!retained.TryGetValue(statement.RevisionId, out DossierStatementRevisionRow? original))
             {
-                db.Add(row);
+                db.Add(new DossierStatementRevisionRow
+                {
+                    DossierId = dossier,
+                    StatementRevisionId = statement.RevisionId,
+                    StatementId = statement.StatementId,
+                    Markdown = statement.Content,
+                    Sources = StoredDocuments.Write(sources),
+                    CreatedAtUtc = createdAt
+                });
             }
-            else if ((original.StatementId, original.Markdown) != (row.StatementId, row.Markdown)
+            else if (original.StatementId != statement.StatementId || original.Markdown != statement.Content
                 || !StoredDocuments.ReadList<SourceReferenceDraft>(original.Sources).SequenceEqual(sources))
             {
                 throw new IndexConflictException("A pinned statement revision cannot be changed. Supply a new revision ID.");
@@ -62,15 +68,15 @@ internal sealed class DossierPins(IndexDbContext db, string dossier, DateTimeOff
     /// <returns>The identity of the retained or newly staged page revision.</returns>
     /// <exception cref="ArgumentException">The page identity belongs to another dossier.</exception>
     /// <remarks>Unchanged content keeps its revision, so the activity view reports real edits only.</remarks>
-    internal string Pin(DossierPage page)
+    internal Guid Pin(DossierPage page)
     {
-        var pageId = page.Id.ToString("D");
+        Guid pageId = page.Id;
         DossierEmbedDraft[] embeds = page.StatementEmbeds
             .Select(embed => new DossierEmbedDraft(embed.RevisionId, embed.MarkdownOffset)).ToArray();
-        var owner = db.DossierRecordings.Where(row => row.RecordingId == pageId).Select(row => row.DossierId).SingleOrDefault();
+        Guid? owner = db.DossierRecordings.Where(row => row.RecordingId == pageId).Select(row => (Guid?)row.DossierId).SingleOrDefault();
         if (owner is null)
         {
-            db.Add(new DossierRecordingRow(pageId, dossier));
+            db.Add(new DossierRecordingRow { RecordingId = pageId, DossierId = dossier });
         }
         else if (owner != dossier)
         {
@@ -81,13 +87,21 @@ internal sealed class DossierPins(IndexDbContext db, string dossier, DateTimeOff
             return unchanged;
         }
 
-        var revisionId = Guid.NewGuid().ToString("D");
-        db.Add(new DossierRecordingRevisionRow(dossier, revisionId, pageId, page.Title, page.Content,
-            StoredDocuments.Write(embeds), createdAt));
+        var revisionId = Guid.NewGuid();
+        db.Add(new DossierRecordingRevisionRow
+        {
+            DossierId = dossier,
+            RecordingRevisionId = revisionId,
+            RecordingId = pageId,
+            Title = page.Title,
+            Markdown = page.Content,
+            Embeds = StoredDocuments.Write(embeds),
+            CreatedAtUtc = createdAt
+        });
         return revisionId;
     }
 
-    private string? UnchangedRevision(string pageId, string title, string markdown, DossierEmbedDraft[] embeds) =>
+    private Guid? UnchangedRevision(Guid pageId, string title, string markdown, DossierEmbedDraft[] embeds) =>
         db.DossierRecordingRevisions
             .Where(row => row.DossierId == dossier && row.RecordingId == pageId && row.Title == title && row.Markdown == markdown)
             .Select(row => new { row.RecordingRevisionId, row.CreatedAtUtc, row.Embeds })
@@ -96,6 +110,6 @@ internal sealed class DossierPins(IndexDbContext db, string dossier, DateTimeOff
             .Where(row => StoredDocuments.ReadList<DossierEmbedDraft>(row.Embeds).SequenceEqual(embeds))
             // Ordered here by instant. Stored times do not all share one text form, so the database cannot order them,
             // and a page seldom has more than one revision with the same content.
-            .OrderByDescending(row => row.CreatedAtUtc).ThenBy(row => row.RecordingRevisionId, StringComparer.Ordinal)
+            .OrderByDescending(row => row.CreatedAtUtc).ThenBy(row => row.RecordingRevisionId)
             .FirstOrDefault()?.RecordingRevisionId;
 }

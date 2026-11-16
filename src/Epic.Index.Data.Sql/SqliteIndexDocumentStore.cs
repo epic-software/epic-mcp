@@ -17,9 +17,9 @@ internal sealed class SqliteIndexDocumentStore(IndexUnitOfWork database, IWorksp
     /// <remarks>Callers must not mutate the request buffer during the operation.</remarks>
     public UploadStoreResult Upload(AdmittedUpload upload, CancellationToken cancellationToken) => database.Write<UploadStoreResult>(db =>
     {
-        var workspace = catalog.RequireWorkspace(upload.Destination.WorkspaceId);
+        Guid workspace = catalog.RequireWorkspace(upload.Destination.WorkspaceId);
         var shortKey = upload.Destination.ShortKey;
-        var uploadId = upload.UploadId.ToString("D");
+        Guid uploadId = upload.UploadId;
         MarkdownDocument document = upload.Document;
         IndexUploadReceiptRow? retained = db.IndexUploadReceipts.SingleOrDefault(row => row.UploadId == uploadId);
         if (retained is not null)
@@ -34,8 +34,15 @@ internal sealed class SqliteIndexDocumentStore(IndexUnitOfWork database, IWorksp
 
         var receipt = new UploadReceipt(upload.UploadId, upload.Destination, document.Id.Value, upload.FolderId,
             document.OriginalFileName, document.Size);
-        db.Add(new IndexUploadReceiptRow(uploadId, workspace, shortKey, document.Id.Value, upload.RequestHash,
-            StoredDocuments.Write(receipt)));
+        db.Add(new IndexUploadReceiptRow
+        {
+            UploadId = uploadId,
+            WorkspaceId = workspace,
+            IndexKey = shortKey,
+            DocumentId = document.Id.Value,
+            RequestHash = upload.RequestHash,
+            ReceiptJson = StoredDocuments.Write(receipt)
+        });
         return new UploadStoreResult.Committed(receipt, true);
     }, cancellationToken);
 
