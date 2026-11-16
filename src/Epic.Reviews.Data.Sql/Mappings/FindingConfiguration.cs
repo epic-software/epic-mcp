@@ -30,7 +30,7 @@ internal sealed class FindingConfiguration : IEntityTypeConfiguration<FindingRow
             .OnDelete(DeleteBehavior.Restrict);
         builder.HasMany(row => row.Notes).WithOne()
             .HasForeignKey(note => note.FindingId);
-        builder.HasOne<PullRequestRow>().WithMany()
+        builder.HasOne(row => row.PullRequest).WithMany()
             .HasForeignKey(row => new { row.RepositoryId, row.PullRequestId })
             .HasPrincipalKey(pullRequest => new { pullRequest.RepositoryId, pullRequest.PullRequestId })
             .OnDelete(DeleteBehavior.Restrict);

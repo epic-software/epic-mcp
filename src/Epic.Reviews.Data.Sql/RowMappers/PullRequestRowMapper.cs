@@ -9,8 +9,8 @@ namespace Epic.Reviews.Data.Sql.RowMappers;
 /// </summary>
 /// <remarks>
 /// Reading goes through the validating constructor of the observation, so a row that breaks a rule is reported
-/// as <see cref="InvalidDataException"/> and never becomes domain state. The functions are pure and safe from
-/// any thread.
+/// as <see cref="InvalidDataException"/> and never becomes domain state. The functions hold no state and are
+/// safe from any thread. <see cref="Apply"/> changes the row it is given.
 /// </remarks>
 internal static class PullRequestRowMapper
 {

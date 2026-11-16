@@ -5,7 +5,6 @@ using Epic.Reviews.Data.Sql.Rows;
 using Epic.Reviews.Data.Sql.StoredFormats;
 using Epic.Reviews.Domain.Base;
 using Epic.Workspace.Contracts;
-using Microsoft.EntityFrameworkCore;
 
 namespace Epic.Reviews.Data.Sql;
 
@@ -46,17 +45,11 @@ public sealed class SqliteReviewQueryService(ReviewsUnitOfWork unitOfWork, IWork
                 string[] repositories = [.. labels.Keys];
                 // One row more than the page tells whether another page follows.
                 int take = query.PageSize + 1;
-                List<FindingSummaryRow> findings = await session.Summaries.Findings(repositories)
-                    .Where(row => query.FindingCursor == null || row.Number < query.FindingCursor)
-                    .OrderByDescending(row => row.Number)
-                    .Take(take)
-                    .ToListAsync(cancellationToken)
+                List<FindingSummaryRow> findings = await session.Summaries
+                    .FindingsPageAsync(repositories, query.FindingCursor, take, cancellationToken)
                     .ConfigureAwait(false);
-                List<FlagSummaryRow> flags = await session.Summaries.Flags(repositories)
-                    .Where(row => query.FlagCursor == null || row.Number < query.FlagCursor)
-                    .OrderByDescending(row => row.Number)
-                    .Take(take)
-                    .ToListAsync(cancellationToken)
+                List<FlagSummaryRow> flags = await session.Summaries
+                    .FlagsPageAsync(repositories, query.FlagCursor, take, cancellationToken)
                     .ConfigureAwait(false);
                 string[] findingIds = findings.Select(row => row.Id).ToArray();
                 List<string> posted = await session.Publications.PostedAmongAsync(findingIds, cancellationToken).ConfigureAwait(false);
@@ -79,8 +72,8 @@ public sealed class SqliteReviewQueryService(ReviewsUnitOfWork unitOfWork, IWork
             async (session, labels) =>
             {
                 string[] repositories = [.. labels.Keys];
-                FindingSummaryRow? summary = await session.Summaries.Findings(repositories)
-                    .SingleOrDefaultAsync(row => row.Id == findingId, cancellationToken)
+                FindingSummaryRow? summary = await session.Summaries
+                    .FindFindingAsync(findingId, repositories, cancellationToken)
                     .ConfigureAwait(false);
                 if (summary is null)
                 {
@@ -112,8 +105,8 @@ public sealed class SqliteReviewQueryService(ReviewsUnitOfWork unitOfWork, IWork
             async (session, labels) =>
             {
                 string[] repositories = [.. labels.Keys];
-                FlagSummaryRow? summary = await session.Summaries.Flags(repositories)
-                    .SingleOrDefaultAsync(row => row.Id == flagId, cancellationToken)
+                FlagSummaryRow? summary = await session.Summaries
+                    .FindFlagAsync(flagId, repositories, cancellationToken)
                     .ConfigureAwait(false);
                 if (summary is null)
                 {

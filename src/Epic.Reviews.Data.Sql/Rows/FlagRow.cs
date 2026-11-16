@@ -29,4 +29,11 @@ internal sealed class FlagRow
     public ContentRevisionRow? Revision { get; init; }
 
     public FlagDecisionRow? Decision { get; init; }
+
+    public PullRequestRow? PullRequest { get; init; }
+
+    /// <summary>
+    /// The number the database assigned for the display identity. Null until the number row is saved or loaded.
+    /// </summary>
+    public FlagDisplayNumberRow? DisplayNumber { get; init; }
 }

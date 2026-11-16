@@ -57,7 +57,8 @@ internal sealed class PullRequestStore(ReviewsDbContext db)
             .ConfigureAwait(false);
         if (retained is null)
         {
-            // The local identity is a storage key that nothing outside this table depends on.
+            // The local identity is a storage key. Other Reviews rows reference it, and its value never
+            // leaves this adapter.
             PullRequestRow added = PullRequestRowMapper.ToRow(observation, repositoryId, Guid.NewGuid().ToString("D"));
             db.PullRequests.Add(added);
             return added;

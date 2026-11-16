@@ -4,7 +4,8 @@ namespace Epic.Reviews.Data.Sql.StoredFormats;
 /// Converts between the timestamp columns and the instant with offset they store.
 /// </summary>
 /// <remarks>
-/// SQLite cannot order or compare a <see cref="DateTimeOffset"/> column, so an instant that queries sort on is
+/// SQLite has no native type for a <see cref="DateTimeOffset"/>, and the EF Core provider does not
+/// translate ordering or comparison of such a column to SQL. So an instant that queries sort on is
 /// stored as UTC ticks plus the original offset in minutes.
 /// </remarks>
 internal static class StoredInstant

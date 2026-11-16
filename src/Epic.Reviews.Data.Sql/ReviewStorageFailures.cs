@@ -11,9 +11,11 @@ namespace Epic.Reviews.Data.Sql;
 /// <remarks>
 /// A provider fault, a damaged row and a failed integrity check become <see cref="ReviewStorageException"/> with
 /// <see cref="ReviewStorageFailure.Unavailable"/>. A lost optimistic update becomes
-/// <see cref="ReviewConflictException"/>. Everything else is not a storage failure and is left alone: business
-/// exceptions, cancellation and programming errors pass through unchanged. The functions are pure and safe from
-/// any thread.
+/// <see cref="ReviewConflictException"/>. The policy decides by exception type alone. So an
+/// <see cref="InvalidDataException"/>, <see cref="IOException"/> or <see cref="JsonException"/> that a
+/// programming error throws inside an operation is reported as a storage failure as well. Every other
+/// type is left alone: business exceptions, cancellation and argument or state errors pass through
+/// unchanged. The functions are pure and safe from any thread.
 /// </remarks>
 internal static class ReviewStorageFailures
 {

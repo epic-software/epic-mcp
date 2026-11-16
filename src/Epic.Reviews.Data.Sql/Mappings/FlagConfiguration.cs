@@ -18,7 +18,7 @@ internal sealed class FlagConfiguration : IEntityTypeConfiguration<FlagRow>
         builder.HasOne(row => row.Revision).WithMany()
             .HasForeignKey(row => new { row.RepositoryId, row.RevisionId })
             .OnDelete(DeleteBehavior.Restrict);
-        builder.HasOne<PullRequestRow>().WithMany()
+        builder.HasOne(row => row.PullRequest).WithMany()
             .HasForeignKey(row => new { row.RepositoryId, row.PullRequestId })
             .HasPrincipalKey(pullRequest => new { pullRequest.RepositoryId, pullRequest.PullRequestId })
             .OnDelete(DeleteBehavior.Restrict);

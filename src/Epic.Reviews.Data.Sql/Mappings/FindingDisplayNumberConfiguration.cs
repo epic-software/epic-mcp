@@ -14,7 +14,7 @@ internal sealed class FindingDisplayNumberConfiguration : IEntityTypeConfigurati
     {
         builder.ToTable("FindingDisplayNumbers");
         builder.HasKey(row => row.Number);
-        builder.HasOne<FindingRow>().WithOne()
+        builder.HasOne<FindingRow>().WithOne(finding => finding.DisplayNumber)
             .HasForeignKey<FindingDisplayNumberRow>(row => row.FindingId);
     }
 }

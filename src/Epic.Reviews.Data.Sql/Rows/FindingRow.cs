@@ -46,5 +46,12 @@ internal sealed class FindingRow
 
     public ContentRevisionRow? CurrentRevision { get; set; }
 
+    public PullRequestRow? PullRequest { get; set; }
+
+    /// <summary>
+    /// The number the database assigned for the display identity. Null until the number row is saved or loaded.
+    /// </summary>
+    public FindingDisplayNumberRow? DisplayNumber { get; set; }
+
     public List<FindingNoteRow> Notes { get; init; } = [];
 }

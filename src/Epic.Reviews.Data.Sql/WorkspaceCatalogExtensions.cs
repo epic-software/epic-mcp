@@ -7,8 +7,9 @@ namespace Epic.Reviews.Data.Sql;
 /// Asks the Workspace catalog for repository scopes in the form review rows store.
 /// </summary>
 /// <remarks>
-/// Every Reviews table names its repository as stored text, so every scope filter starts with one of these
-/// calls. The catalog is owned by another module; these extensions only shape what it returns.
+/// The Reviews tables that carry a repository name it as stored text, so every scope filter starts
+/// with one of these calls. The catalog is owned by another module; these extensions only shape what
+/// it returns.
 /// </remarks>
 internal static class WorkspaceCatalogExtensions
 {

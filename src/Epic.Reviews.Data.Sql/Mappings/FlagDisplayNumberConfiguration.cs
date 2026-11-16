@@ -14,7 +14,7 @@ internal sealed class FlagDisplayNumberConfiguration : IEntityTypeConfiguration<
     {
         builder.ToTable("FlagDisplayNumbers");
         builder.HasKey(row => row.Number);
-        builder.HasOne<FlagRow>().WithOne()
+        builder.HasOne<FlagRow>().WithOne(flag => flag.DisplayNumber)
             .HasForeignKey<FlagDisplayNumberRow>(row => row.FlagId);
     }
 }

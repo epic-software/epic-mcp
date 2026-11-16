@@ -7,7 +7,10 @@ namespace Epic.Reviews.Data.Sql.RowMappers;
 /// <summary>
 /// Maps comment publication receipts to rows and rows back to receipts.
 /// </summary>
-/// <remarks>The functions are pure and safe from any thread.</remarks>
+/// <remarks>
+/// The functions hold no state and are safe from any thread. <see cref="Apply"/> changes the row it
+/// is given.
+/// </remarks>
 internal static class PublicationRowMapper
 {
     /// <summary>

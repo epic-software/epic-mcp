@@ -211,6 +211,36 @@ public sealed class ReviewWorkflowTests
         Assert.IsType<InvalidDataException>(corrupt.InnerException);
     }
 
+    [Fact]
+    public async Task Overview_ReadsOnlyTheStoredDocumentsOfTheRequestedPage()
+    {
+        using var directory = new TemporaryDirectory();
+        Fixture fixture = await Fixture.CreateAsync(directory);
+        for (var i = 0; i < 5; i++)
+        {
+            await fixture.RaiseAsync("page-" + i);
+        }
+
+        // Three Findings, so the oldest one stays outside a page of one plus its look-ahead row.
+        await fixture.DecideAsync("page-0", FlagVerdict.Accepted);
+        await fixture.DecideAsync("page-3", FlagVerdict.Accepted);
+        await fixture.DecideAsync("page-4", FlagVerdict.Accepted);
+        await using (EpicDbContext db = EpicDbContextFactory.Create(fixture.Path))
+        {
+            // The oldest Flag and the oldest Finding share this evidence revision.
+            const string Damaged = "{";
+            await db.Database.ExecuteSqlAsync($"UPDATE ContentRevisions SET ContentJson = {Damaged} WHERE RevisionId = 'flag-page-0'");
+        }
+
+        ReviewSnapshot newest = await fixture.Query.ReadAsync(new(fixture.Workspace, 1), CancellationToken.None);
+        Assert.Equal(new[] { "page-4" }, newest.Flags.Items.Select(flag => flag.Id));
+        Assert.Equal("page-4", Assert.Single(newest.Findings.Items).SourceFlagId);
+        Assert.NotNull(newest.Flags.NextCursor);
+        Assert.NotNull(newest.Findings.NextCursor);
+        ReviewStorageException damaged = await Assert.ThrowsAsync<ReviewStorageException>(() => fixture.Query.ReadAsync(new(fixture.Workspace, 5), CancellationToken.None));
+        Assert.Equal(ReviewStorageFailure.Unavailable, damaged.Failure);
+    }
+
     [Theory]
     [InlineData(false, "Title")]
     [InlineData(false, "ShortDescription")]
