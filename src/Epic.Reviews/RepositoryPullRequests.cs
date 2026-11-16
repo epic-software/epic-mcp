@@ -6,16 +6,33 @@ using Epic.Workspace.Contracts;
 namespace Epic.Reviews;
 
 /// <summary>
-/// Browses provider facts without retaining pull requests as local reviews.
+/// Lists the active pull requests of the repositories registered in a workspace.
 /// </summary>
-public sealed class RepositoryPullRequests(IWorkspaceCatalogQueryService catalog, IGitOriginQueryService origins, IPullRequestQueryService pullRequests)
+public interface IRepositoryPullRequestService
 {
     /// <summary>
-    /// Keeps provider failures local to one repository while allowing cancellation to propagate.
+    /// Reads the active pull requests of every registered checkout from its provider, without retaining anything.
     /// </summary>
     /// <param name="workspaceId">The selected workspace in the published catalog organization scope.</param>
     /// <param name="cancellationToken">Forwarded to catalog, origin and provider reads.</param>
-    /// <returns>One entry per registered checkout, including its provider failure when access is unavailable.</returns>
+    /// <returns>
+    /// One entry per registered checkout. A provider failure is reported in the entry of that repository and does
+    /// not stop the others.
+    /// </returns>
+    /// <exception cref="OperationCanceledException">The caller cancelled.</exception>
+    Task<RepositoryPullRequestCatalog[]> ListAsync(Guid workspaceId, CancellationToken cancellationToken);
+}
+
+/// <summary>
+/// Browses provider facts without retaining pull requests as local reviews.
+/// </summary>
+/// <param name="catalog">Resolves the repositories of a workspace.</param>
+/// <param name="origins">Reads the Git origin of a checkout.</param>
+/// <param name="pullRequests">Reads pull requests from the provider of that origin.</param>
+public sealed class RepositoryPullRequests(IWorkspaceCatalogQueryService catalog, IGitOriginQueryService origins, IPullRequestQueryService pullRequests)
+    : IRepositoryPullRequestService
+{
+    /// <inheritdoc />
     public async Task<RepositoryPullRequestCatalog[]> ListAsync(Guid workspaceId, CancellationToken cancellationToken)
     {
         var result = new List<RepositoryPullRequestCatalog>();
@@ -23,23 +40,28 @@ public sealed class RepositoryPullRequests(IWorkspaceCatalogQueryService catalog
         {
             try
             {
-                var origin = await origins.GetOriginAsync(checkout.CheckoutPath, cancellationToken);
-                IReadOnlyList<PullRequestPreviewDto> pulls = await pullRequests.ListActiveAsync(origin, cancellationToken);
-                result.Add(new(checkout.WorkspaceName, checkout.RepositoryName, checkout.ShortName,
-                    checkout.CheckoutPath, checkout.RepositoryId, pulls.Select(preview =>
-                    {
-                        PullRequestSnapshotDto pull = preview.Observation;
-                        return new PullRequestSummary(pull.Identity, pull.Number, pull.ExternalReference, pull.Title,
-                            pull.CreatedBy, preview.Description, pull.Status, pull.IsDraft,
-                            pull.WebUrl?.AbsoluteUri, pull.ObservedAtUtc, false);
-                    }).ToArray(), null));
+                string origin = await origins.GetOriginAsync(checkout.CheckoutPath, cancellationToken);
+                IReadOnlyList<PullRequestPreviewDto> previews = await pullRequests.ListActiveAsync(origin, cancellationToken);
+                PullRequestSummary[] summaries = previews
+                    .Select(preview => PullRequestMapping.ToSummary(preview.Observation, preview.Description, isLocal: false))
+                    .ToArray();
+                result.Add(Entry(checkout, summaries, loadError: null));
             }
             catch (PullRequestAccessException error)
             {
-                result.Add(new(checkout.WorkspaceName, checkout.RepositoryName, checkout.ShortName,
-                    checkout.CheckoutPath, checkout.RepositoryId, [], error.Message));
+                result.Add(Entry(checkout, [], error.Message));
             }
         }
+
         return result.ToArray();
     }
+
+    private static RepositoryPullRequestCatalog Entry(RepositoryCheckout checkout, PullRequestSummary[] summaries, string? loadError) => new(
+        WorkspaceName: checkout.WorkspaceName,
+        RepositoryName: checkout.RepositoryName,
+        ShortName: checkout.ShortName,
+        CheckoutPath: checkout.CheckoutPath,
+        RepositoryId: checkout.RepositoryId,
+        PullRequests: summaries,
+        LoadError: loadError);
 }

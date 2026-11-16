@@ -50,15 +50,77 @@ public sealed class Flag
     /// </summary>
     public FlagDecision? Decision { get; }
 
-    private Flag()
-    {
-        Id = null!; Owner = null!; DraftContentRevision = null!; RaisedBy = null!;
-    }
-
     private Flag(FlagId id, OwnerReference owner, ConcernContentRevision content, DateTimeOffset raisedAt,
         string raisedBy, FlagState state, FlagDecision? decision)
     {
-        Id = id; Owner = owner; DraftContentRevision = content; RaisedAt = raisedAt; RaisedBy = raisedBy; State = state; Decision = decision;
+        Id = id;
+        Owner = owner;
+        DraftContentRevision = content;
+        RaisedAt = raisedAt;
+        RaisedBy = raisedBy;
+        State = state;
+        Decision = decision;
+    }
+
+    /// <summary>
+    /// Validates retained state without replaying the raising and decision transitions.
+    /// </summary>
+    /// <param name="id">The retained Flag identity.</param>
+    /// <param name="owner">The retained owner.</param>
+    /// <param name="content">The retained evidence revision, already verified by the caller.</param>
+    /// <param name="raisedAt">The original raising time and offset.</param>
+    /// <param name="raisedBy">Nonblank original raising attribution.</param>
+    /// <param name="state">The retained state.</param>
+    /// <param name="operationKey">The original decision operation key, or null while the Flag is Raised.</param>
+    /// <param name="decidedBy">Nonblank original decision attribution, or null while the Flag is Raised.</param>
+    /// <param name="decidedAt">The original decision time and offset, or null while the Flag is Raised.</param>
+    /// <param name="findingId">The Finding that acceptance established, or null for Raised and Dismissed.</param>
+    /// <param name="reason">The retained dismissal reason, or null.</param>
+    /// <returns>Validated state with the supplied provenance unchanged.</returns>
+    /// <exception cref="ArgumentNullException">A required reference is null.</exception>
+    /// <exception cref="ArgumentException">
+    /// The state is undefined, a Raised Flag carries decision data, a terminal Flag lacks it, an Accepted Flag has
+    /// no Finding, or a Dismissed Flag has one.
+    /// </exception>
+    /// <exception cref="ArgumentOutOfRangeException">The decision precedes raising.</exception>
+    public static Flag Rehydrate(FlagId id, OwnerReference owner, ConcernContentRevision content, DateTimeOffset raisedAt,
+        string raisedBy, FlagState state, OperationKey? operationKey, string? decidedBy, DateTimeOffset? decidedAt,
+        FindingId? findingId, string? reason)
+    {
+        ArgumentNullException.ThrowIfNull(id);
+        ArgumentNullException.ThrowIfNull(owner);
+        ArgumentNullException.ThrowIfNull(content);
+        DomainGuard.Text(raisedBy, nameof(raisedBy));
+        if (state == FlagState.Raised)
+        {
+            if (operationKey is not null || decidedBy is not null || decidedAt is not null || findingId is not null || reason is not null)
+            {
+                throw new ArgumentException("A Raised Flag cannot carry a decision.", nameof(state));
+            }
+
+            return new(id, owner, content, raisedAt, raisedBy, state, null);
+        }
+
+        if (state is not (FlagState.Accepted or FlagState.Dismissed))
+        {
+            throw new ArgumentException("The Flag state is not defined.", nameof(state));
+        }
+
+        if (operationKey is null || decidedAt is not { } decided)
+        {
+            throw new ArgumentException("A terminal Flag requires its decision.", nameof(state));
+        }
+
+        DomainGuard.Text(decidedBy!, nameof(decidedBy));
+        DomainGuard.Chronology(decided, raisedAt, nameof(decidedAt));
+        if ((state == FlagState.Accepted) != (findingId is not null))
+        {
+            throw new ArgumentException("Only an Accepted Flag references a Finding.", nameof(findingId));
+        }
+
+        var decision = new FlagDecision(operationKey, decidedBy!, decided, findingId,
+            findingId is null ? null : content.Reference, reason);
+        return new(id, owner, content, raisedAt, raisedBy, state, decision);
     }
 
     /// <summary>

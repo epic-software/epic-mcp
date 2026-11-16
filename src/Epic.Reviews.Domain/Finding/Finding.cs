@@ -63,27 +63,23 @@ public sealed class Finding
     /// </summary>
     public DateTimeOffset UpdatedAt { get; }
 
-#pragma warning disable IDE1006 // EF Core binds this field-only navigation by its exact name; renaming it needs a model snapshot change.
-    private readonly List<Note> notes = [];
-#pragma warning restore IDE1006
-
     /// <summary>
     /// Owns local annotations without exposing mutable membership.
     /// </summary>
-    /// <remarks>Each access copies all notes into a new list. Enumeration does not expose mutable aggregate membership.</remarks>
-    public EvidenceList<Note> Notes => new(notes);
-
-    private Finding()
-    {
-        Id = null!; Owner = null!; Origin = null!;
-        InitialContentRevision = null!; CurrentContentRevision = null!;
-    }
+    /// <remarks>The inventory is an immutable snapshot taken when this state was created.</remarks>
+    public EvidenceList<Note> Notes { get; }
 
     private Finding(FindingId id, OwnerReference owner, FindingOrigin origin, ConcernContentRevision initial,
         ConcernContentRevision current, DateTimeOffset createdAt, DateTimeOffset updatedAt, EvidenceList<Note> notes)
     {
-        Id = id; Owner = owner; Origin = origin; InitialContentRevision = initial; CurrentContentRevision = current;
-        CreatedAt = createdAt; UpdatedAt = updatedAt; this.notes.AddRange(notes);
+        Id = id;
+        Owner = owner;
+        Origin = origin;
+        InitialContentRevision = initial;
+        CurrentContentRevision = current;
+        CreatedAt = createdAt;
+        UpdatedAt = updatedAt;
+        Notes = notes;
     }
 
     /// <summary>

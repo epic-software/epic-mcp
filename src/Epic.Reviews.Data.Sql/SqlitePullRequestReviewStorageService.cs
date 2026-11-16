@@ -1,65 +1,94 @@
-using Epic.Reviews;
 using Epic.Reviews.Contracts;
 using Epic.Reviews.Contracts.PullRequests;
 using Epic.Reviews.Domain.PullRequests;
 using Epic.Workspace.Contracts;
-using Microsoft.Data.Sqlite;
 using Microsoft.EntityFrameworkCore;
-using Microsoft.EntityFrameworkCore.Storage;
 
 namespace Epic.Reviews.Data.Sql;
 
 /// <summary>
-/// Rechecks catalog membership in the transaction that admits a review.
+/// Retains pull requests for review in SQLite and checks catalog membership again in the transaction that admits one.
 /// </summary>
-public sealed class SqlitePullRequestReviewStorageService(string databasePath, IWorkspaceCatalogQueryService catalog) : IPullRequestReviewStorageService
+/// <param name="unitOfWork">Runs each operation with its own context and the shared failure policy.</param>
+/// <param name="catalog">Resolves the repositories of a workspace and their hosted registrations.</param>
+public sealed class SqlitePullRequestReviewStorageService(ReviewsUnitOfWork unitOfWork, IWorkspaceCatalogQueryService catalog) : IPullRequestReviewStorageService
 {
+    private const string UncertainRetention = "The review outcome is uncertain. Choose Review again to reconcile it.";
+
     /// <inheritdoc/>
-    public async Task<PullRequestReviewReference[]> ListAsync(Guid workspaceId, CancellationToken token)
+    public Task<PullRequestReviewReference[]> ListAsync(Guid workspaceId, CancellationToken cancellationToken) => unitOfWork.ReadAsync(async session =>
     {
-        await using ReviewsDbContext db = ReviewsDbContextFactory.Create(databasePath);
-        await db.Database.OpenConnectionAsync(token);
-        using SqliteTransaction transaction = ((Microsoft.Data.Sqlite.SqliteConnection)db.Database.GetDbConnection()).BeginTransaction(deferred: true);
-        using IDbContextTransaction? enlistment = db.Database.UseTransaction(transaction);
-        var ids = catalog.ListRepositories(workspaceId, WorkspaceCatalogScope.OrganizationId, token).Select(row => row.RepositoryId.ToString("D")).ToArray();
-        var rows = await (from review in db.Set<WorkspacePullRequestReviewRow>()
-                          join pull in db.Set<PullRequest>() on review.PullRequestId equals EF.Property<string>(pull, PullRequestConfiguration.PullRequestId)
-                          let repositoryId = EF.Property<string>(pull, PullRequestConfiguration.RepositoryId)
-                          where ids.Contains(repositoryId)
-                          select new { RepositoryId = repositoryId, pull.TargetRepository, Reference = EF.Property<string>(pull, PullRequestConfiguration.ProviderPrKey) })
-            .ToListAsync(token);
-        await transaction.CommitAsync(token);
+        string[] repositories = Repositories(workspaceId, cancellationToken);
+        var rows = await Retained(session, repositories)
+            .Select(pullRequest => new
+            {
+                pullRequest.RepositoryId,
+                pullRequest.Provider,
+                pullRequest.ProviderOrganization,
+                pullRequest.NativeRepositoryId,
+                pullRequest.ProviderPrKey
+            })
+            .ToListAsync(cancellationToken);
         return rows.Select(row => new PullRequestReviewReference(Guid.Parse(row.RepositoryId),
-            new(new(row.TargetRepository.Provider, row.TargetRepository.Organization, row.TargetRepository.NativeRepositoryId), row.Reference))).ToArray();
+            new PullRequestLocatorDto(new ProviderRepositoryDto(row.Provider, row.ProviderOrganization, row.NativeRepositoryId), row.ProviderPrKey))).ToArray();
+    }, cancellationToken);
+
+    /// <inheritdoc/>
+    public Task<bool> IsRetainedAsync(Guid workspaceId, Guid repositoryId, PullRequestLocatorDto identity, CancellationToken cancellationToken)
+    {
+        ArgumentNullException.ThrowIfNull(identity);
+        return unitOfWork.ReadAsync(session =>
+        {
+            string repository = repositoryId.ToString("D");
+            string[] repositories = Repositories(workspaceId, cancellationToken);
+            ProviderRepositoryDto target = identity.Repository;
+            string reference = identity.Reference;
+            return Retained(session, repositories).AnyAsync(pullRequest =>
+                pullRequest.RepositoryId == repository
+                && pullRequest.ProviderPrKey == reference
+                && pullRequest.Provider == target.Provider
+                && pullRequest.ProviderOrganization == target.Organization
+                && pullRequest.NativeRepositoryId == target.NativeRepositoryId, cancellationToken);
+        }, cancellationToken);
     }
 
     /// <inheritdoc/>
-    public async Task RetainAsync(Guid workspaceId, Guid repositoryId, PullRequest pull, CancellationToken token)
+    public Task RetainAsync(Guid workspaceId, Guid repositoryId, PullRequest pullRequest, CancellationToken cancellationToken)
     {
-        await using ReviewsDbContext db = ReviewsDbContextFactory.Create(databasePath);
-        await db.Database.OpenConnectionAsync(token);
-        using SqliteTransaction transaction = ((Microsoft.Data.Sqlite.SqliteConnection)db.Database.GetDbConnection()).BeginTransaction(deferred: false);
-        using IDbContextTransaction? enlistment = db.Database.UseTransaction(transaction);
-        if (!catalog.ListRepositories(workspaceId, WorkspaceCatalogScope.OrganizationId, token).Any(row => row.RepositoryId == repositoryId))
+        ArgumentNullException.ThrowIfNull(pullRequest);
+        return unitOfWork.WriteAsync(async session =>
         {
-            throw new PullRequestAccessException("The repository is no longer registered in this workspace.");
-        }
+            string repository = repositoryId.ToString("D");
+            if (!Repositories(workspaceId, cancellationToken).Contains(repository))
+            {
+                throw new PullRequestAccessException("The repository is no longer registered in this workspace.");
+            }
 
-        RepositoryRegistration? registration = catalog.FindRepository(repositoryId, token);
-        // Local setup retains no hosted inventory; the application verifies the checkout origin with its provider.
-        if (registration is null || registration.HostedRepositories.Count != 0 && !RepositoryTargetIdentity.Matches(registration, pull))
-        {
-            throw new PullRequestAccessException("The pull request target does not match this repository.");
-        }
+            RepositoryRegistration? registration = catalog.FindRepository(repositoryId, cancellationToken);
+            if (registration is null || !RepositoryAdmission.Admits(registration, pullRequest))
+            {
+                throw new PullRequestAccessException("The pull request target does not match this repository.");
+            }
 
-        PullRequest observation = await PullRequestObservationWriter.StageAsync(db, repositoryId.ToString("D"), pull, token);
-        var pullRequestId = db.Entry(observation).Property<string>(PullRequestConfiguration.PullRequestId).CurrentValue!;
-        if (!await db.Set<WorkspacePullRequestReviewRow>().AnyAsync(review => review.PullRequestId == pullRequestId, token))
-        {
-            db.Add(new WorkspacePullRequestReviewRow(pullRequestId));
-        }
+            PullRequestRow observed = await session.PullRequests.StageAsync(repository, pullRequest, cancellationToken);
+            bool reviewed = await session.Db.Set<WorkspacePullRequestReviewRow>()
+                .AnyAsync(review => review.PullRequestId == observed.PullRequestId, cancellationToken);
+            if (!reviewed)
+            {
+                session.Db.Add(new WorkspacePullRequestReviewRow { PullRequestId = observed.PullRequestId });
+            }
 
-        await db.SaveChangesAsync(token);
-        await transaction.CommitAsync(token);
+            return true;
+        }, UncertainRetention, cancellationToken);
     }
+
+    private string[] Repositories(Guid workspaceId, CancellationToken cancellationToken) =>
+        catalog.ListRepositories(workspaceId, WorkspaceCatalogScope.OrganizationId, cancellationToken)
+            .Select(checkout => checkout.RepositoryId.ToString("D")).ToArray();
+
+    private static IQueryable<PullRequestRow> Retained(ReviewsSession session, string[] repositories) =>
+        from review in session.Db.Set<WorkspacePullRequestReviewRow>()
+        join pullRequest in session.Db.Set<PullRequestRow>() on review.PullRequestId equals pullRequest.PullRequestId
+        where repositories.Contains(pullRequest.RepositoryId)
+        select pullRequest;
 }

@@ -1,8 +1,12 @@
 using System.Reflection;
 using System.Xml.Linq;
+using Epic.Reviews.Contracts.Evidence;
+using Epic.Reviews.Contracts.Findings;
 using Epic.Reviews.Contracts.Git;
+using Epic.Reviews.Contracts.PullRequests;
 using Epic.Reviews.Contracts.Repositories;
 using Epic.Reviews.Contracts.WorkItems;
+using Epic.Reviews.Findings;
 using Epic.Testing;
 using Epic.Workspace.Contracts;
 using Xunit;
@@ -19,7 +23,7 @@ public sealed class ReviewsModuleStructureTests
     [EpicRequirement("reviews-composition-boundary")]
     public void Solution_GroupsAllReviewsProjectsUnderModulesReviews()
     {
-        var solution = XDocument.Load(Path.Combine(ServerProcess.Repository, "Epic.slnx"));
+        var solution = XDocument.Load(Path.Combine(RepositoryPaths.Root, "Epic.slnx"));
         XElement group = Assert.Single(solution.Descendants("Folder"), folder => (string?)folder.Attribute("Name") == "/src/modules/reviews/");
         var expected = new[] { "Epic.Reviews", "Epic.Reviews.Contracts", "Epic.Reviews.Domain", "Epic.Reviews.Data.Sql", "Epic.Reviews.Composition", "Epic.Modules.Reviews" };
         Assert.Equal(expected.Order(StringComparer.Ordinal), group.Elements("Project")
@@ -28,12 +32,20 @@ public sealed class ReviewsModuleStructureTests
     }
 
     [Fact]
-    public void DiscoveryOriginAndWorkItemContracts_AreOwnedByReviews()
+    public void DiscoveryFindingAndWorkItemContracts_AreOwnedByReviews()
     {
         Assembly assembly = typeof(IRepositoryService).Assembly;
         Assert.Equal("Epic.Reviews.Contracts", assembly.GetName().Name);
         Assert.Same(assembly, typeof(IGitOriginQueryService).Assembly);
         Assert.Same(assembly, typeof(IWorkItemReportService).Assembly);
+        Assert.Same(assembly, typeof(IFindingService).Assembly);
+        Assert.Same(assembly, typeof(RegisterFindingRequest).Assembly);
+        Assert.Same(assembly, typeof(FindingResponse).Assembly);
+        Assert.Same(assembly, typeof(FindingDetailResponse).Assembly);
+        Assert.Same(assembly, typeof(FindingNoteResponse).Assembly);
+        Assert.Same(assembly, typeof(FindingRevisionResponse).Assembly);
+        Assert.Same(assembly, typeof(EvidencePayload).Assembly);
+        Assert.Same(assembly, typeof(PullRequestPayload).Assembly);
         Assert.Equal("Epic.Workspace.Contracts", typeof(ProviderRepositoryDto).Assembly.GetName().Name);
         Assert.All(assembly.GetReferencedAssemblies(), dependency => Assert.True(dependency.Name == "Epic.Workspace.Contracts" || dependency.Name!.StartsWith("System.", StringComparison.Ordinal)));
     }
@@ -43,7 +55,7 @@ public sealed class ReviewsModuleStructureTests
     [Fact]
     public void ReviewsApplication_DoesNotReferenceMcpAndModuleOwnsToolHandlers()
     {
-        Assembly application = typeof(Epic.Reviews.FindingService).Assembly;
+        Assembly application = typeof(Epic.Reviews.Findings.FindingService).Assembly;
         Assert.DoesNotContain(application.GetReferencedAssemblies(), dependency =>
             dependency.Name == "Epic.Mcp" || dependency.Name!.StartsWith("ModelContextProtocol", StringComparison.Ordinal));
         Assert.Same(typeof(Epic.Modules.Reviews.ReviewsModule).Assembly, typeof(Epic.Modules.Reviews.FindingTools).Assembly);
@@ -56,7 +68,7 @@ public sealed class ReviewsModuleStructureTests
     [EpicRequirement("reviews-composition-boundary")]
     public void SharedReviewsComposition_IsTheOnlyNewOuterBoundary()
     {
-        string root = ServerProcess.Repository;
+        string root = RepositoryPaths.Root;
         var core = XDocument.Load(Path.Combine(root, "src", "Epic.Reviews.Composition", "Epic.Reviews.Composition.csproj"));
         Assert.Equal(new[] { "Epic.Reviews", "Epic.Reviews.Data.Sql" }, core.Descendants("ProjectReference")
             .Select(reference => Path.GetFileNameWithoutExtension((string)reference.Attribute("Include")!)).Order(StringComparer.Ordinal));

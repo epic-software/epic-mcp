@@ -4,8 +4,11 @@ using Epic.Index;
 using Epic.Index.Data.Sql;
 using Epic.Index.Domain;
 using Epic.Reviews;
+using Epic.Reviews.Contracts;
+using Epic.Reviews.Contracts.Findings;
 using Epic.Reviews.Data.Sql;
 using Epic.Reviews.Domain.PullRequests;
+using Epic.Reviews.Findings;
 using Epic.Workspace.Contracts;
 using Epic.Workspace.Data.Sql;
 using Microsoft.EntityFrameworkCore;
@@ -50,12 +53,12 @@ public sealed class ModulePersistenceBoundaryTests
         services.AddReviewsPersistence(path);
         services.AddIndexDataSql(path);
         await using ServiceProvider provider = services.BuildServiceProvider();
-        var findingService = new FindingService(provider.GetRequiredService<IFindingStorageService>());
-        var request = new RegisterFinding("retained-operation", "Retained finding", "Description", "Owner", "repo",
+        var findingService = new FindingService(provider.GetRequiredService<IFindingStorageService>(), provider.GetRequiredService<IWorkspaceCatalogQueryService>(), TimeProvider.System);
+        var request = new RegisterFindingRequest("retained-operation", "Retained finding", "Description", "Owner", "repo",
             "revision", 1, "High", "", repository);
-        Finding finding = await findingService.RegisterAsync(request, CancellationToken.None);
+        FindingResponse finding = await findingService.RegisterAsync(request, CancellationToken.None);
         IWorkspaceCatalogQueryService catalog = provider.GetRequiredService<IWorkspaceCatalogQueryService>();
-        var reviews = new SqlitePullRequestReviewStorageService(path, catalog);
+        var reviews = new SqlitePullRequestReviewStorageService(ReviewAdapters.UnitOfWork(path), catalog);
         var pull = new PullRequest(new("github", "example", "native-repository"), 42, null, null, "feature", "main",
             "Retained pull request", "open", false, "Author", null, null, null, DateTimeOffset.UtcNow);
         await reviews.RetainAsync(workspace, repository, pull, CancellationToken.None);
@@ -81,7 +84,7 @@ public sealed class ModulePersistenceBoundaryTests
 
         var unregistered = Guid.NewGuid();
         // Findings reference repositories without a foreign key, but admission still requires a catalog registration.
-        await Assert.ThrowsAsync<ArgumentException>(() => findingService.RegisterAsync(request with { OperationKey = "independent-operation", RepositoryId = unregistered }, CancellationToken.None).AsTask());
+        await Assert.ThrowsAsync<ReviewValidationException>(() => findingService.RegisterAsync(request with { OperationKey = "independent-operation", RepositoryId = unregistered }, CancellationToken.None).AsTask());
         Assert.Null(catalog.FindRepository(unregistered));
         Assert.Equal(1, await current.Database.SqlQueryRaw<int>("SELECT count(*) AS Value FROM Repositories").SingleAsync());
         Assert.Equal(1, await current.Database.SqlQueryRaw<int>("SELECT count(*) AS Value FROM Findings").SingleAsync());

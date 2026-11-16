@@ -1,112 +1,145 @@
-using System.Security.Cryptography;
-using System.Text.Json;
 using Epic.Reviews.Contracts;
-using Epic.Reviews.Contracts.PullRequests;
 using Epic.Reviews.Domain;
-using Microsoft.Data.Sqlite;
+using Epic.Reviews.Domain.Base;
+using Epic.Reviews.Domain.PullRequests;
+using Epic.Workspace.Contracts;
 using Microsoft.EntityFrameworkCore;
-using Microsoft.EntityFrameworkCore.Metadata.Builders;
-using Microsoft.EntityFrameworkCore.Storage;
 
 namespace Epic.Reviews.Data.Sql;
 
 /// <summary>
-/// Commits dispatch ownership before network access so a restart cannot replay an unacknowledged provider write.
+/// Retains comment publication attempts in SQLite.
 /// </summary>
-public sealed class SqliteFindingCommentPublicationStorage(IDbContextFactory<ReviewsDbContext> factory) : IFindingCommentPublicationStorage
+/// <remarks>
+/// Dispatch ownership is committed before any network access, so a restart cannot replay a provider write
+/// that was never acknowledged.
+/// </remarks>
+/// <param name="unitOfWork">Runs each operation with its own context and the shared failure policy.</param>
+/// <param name="catalog">Resolves the repositories of the workspace the caller selected.</param>
+public sealed class SqliteFindingCommentPublicationStorage(ReviewsUnitOfWork unitOfWork, IWorkspaceCatalogQueryService catalog)
+    : IFindingCommentPublicationStorage
 {
-    private static readonly JsonSerializerOptions s_json = new(JsonSerializerDefaults.Web);
+    private const string ClaimedMessage = "Posting may still be in progress or may have completed. Check the pull request before posting another comment.";
+    private const string UncertainClaim = "The comment claim outcome is uncertain. Check the pull request before posting again with the same operation key.";
 
     /// <inheritdoc />
-    public async Task<FindingCommentClaim> ClaimAsync(PostFindingComment command, PullRequestLocatorDto identity, CancellationToken cancellationToken)
+    public Task<FindingPublicationTarget?> FindTargetAsync(Guid workspaceId, FindingId findingId, CancellationToken cancellationToken)
     {
-        await using ReviewsDbContext db = await factory.CreateDbContextAsync(cancellationToken);
-        await db.Database.OpenConnectionAsync(cancellationToken);
-        using SqliteTransaction transaction = ((SqliteConnection)db.Database.GetDbConnection()).BeginTransaction(deferred: false);
-        using IDbContextTransaction? enlistment = db.Database.UseTransaction(transaction);
-        string key = command.OperationKey.ToString("D");
-        byte[] fingerprint = SHA256.HashData(JsonSerializer.SerializeToUtf8Bytes(new { Command = command, Target = identity }, s_json));
-        FindingCommentPublication? row = await db.Set<FindingCommentPublication>().SingleOrDefaultAsync(item => item.OperationKey == key, cancellationToken);
-        if (row is not null)
+        ArgumentNullException.ThrowIfNull(findingId);
+        return unitOfWork.ReadAsync(async session =>
         {
-            if (!row.RequestFingerprint.AsSpan().SequenceEqual(fingerprint))
+            string[] repositories = catalog.ListRepositories(workspaceId, cancellationToken: cancellationToken)
+                .Select(checkout => checkout.RepositoryId.ToString("D")).ToArray();
+            string id = findingId.Value;
+            FindingRow? row = await session.Db.Set<FindingRow>()
+                .Include(finding => finding.InitialRevision)
+                .Include(finding => finding.CurrentRevision)
+                .SingleOrDefaultAsync(finding => finding.FindingId == id && repositories.Contains(finding.RepositoryId), cancellationToken);
+            if (row is null)
             {
-                throw new ArgumentException("The comment operation key already belongs to different content or placement.", nameof(command));
+                return null;
             }
-            FindingCommentReceipt retained = Read(row);
-            if (retained.Status != FindingCommentStatus.Rejected)
-            {
-                return new(false, retained);
-            }
-        }
-        var receipt = new FindingCommentReceipt(command.OperationKey, command.FindingId, command.RevisionId,
-            command.Body, command.Placement, FindingCommentStatus.Uncertain, null,
-            "Posting may still be in progress or may have completed. Check the pull request before posting another comment.", null);
-        if (row is null)
-        {
-            row = new() { OperationKey = key, FindingId = new(command.FindingId), RequestFingerprint = fingerprint };
-            db.Add(row);
-        }
-        Write(row, receipt);
-        await db.SaveChangesAsync(cancellationToken);
-        transaction.Commit();
-        return new(true, receipt);
+
+            PullRequestRow? observed = row.PullRequestId is null
+                ? null
+                : await session.Db.Set<PullRequestRow>().SingleAsync(pullRequest => pullRequest.PullRequestId == row.PullRequestId, cancellationToken);
+            return Target(row, observed);
+        }, cancellationToken);
     }
 
     /// <inheritdoc />
-    public async Task<FindingCommentReceipt> CompleteAsync(FindingCommentReceipt receipt, CancellationToken cancellationToken)
+    public Task<FindingCommentClaim> ClaimAsync(PostFindingComment command, ReadOnlyMemory<byte> fingerprint, CancellationToken cancellationToken)
     {
-        await using ReviewsDbContext db = await factory.CreateDbContextAsync(cancellationToken);
-        string key = receipt.OperationKey.ToString("D");
-        FindingCommentPublication row = await db.Set<FindingCommentPublication>().SingleAsync(item => item.OperationKey == key, cancellationToken);
-        if (row.Status == FindingCommentStatus.Posted)
+        ArgumentNullException.ThrowIfNull(command);
+        return unitOfWork.WriteAsync(async session =>
         {
-            return Read(row);
-        }
-        Write(row, receipt);
-        await db.SaveChangesAsync(cancellationToken);
-        return receipt;
+            string key = OperationKey(command.OperationKey);
+            FindingCommentPublicationRow? row = await session.Db.Set<FindingCommentPublicationRow>()
+                .SingleOrDefaultAsync(publication => publication.OperationKey == key, cancellationToken);
+            if (row is not null)
+            {
+                if (!row.RequestFingerprint.AsSpan().SequenceEqual(fingerprint.Span))
+                {
+                    throw new ReviewConflictException("The comment operation key already belongs to different content or placement.");
+                }
+
+                FindingCommentReceipt retained = StoredDocuments.Read<FindingCommentReceipt>(row.ReceiptJson);
+                if (retained.Status != FindingCommentStatus.Rejected)
+                {
+                    return new FindingCommentClaim(false, retained);
+                }
+            }
+
+            var receipt = new FindingCommentReceipt(command.OperationKey, command.FindingId, command.RevisionId, command.Body,
+                command.Placement, FindingCommentStatus.Uncertain, Comment: null, ClaimedMessage, PostedAt: null);
+            if (row is null)
+            {
+                session.Db.Add(new FindingCommentPublicationRow
+                {
+                    OperationKey = key,
+                    FindingId = command.FindingId,
+                    RequestFingerprint = fingerprint.ToArray(),
+                    Status = receipt.Status,
+                    ReceiptJson = StoredDocuments.Write(receipt)
+                });
+            }
+            else
+            {
+                Write(row, receipt);
+            }
+
+            return new FindingCommentClaim(true, receipt);
+        }, UncertainClaim, cancellationToken);
     }
 
-    internal static FindingCommentReceipt Read(FindingCommentPublication row) =>
-        JsonSerializer.Deserialize<FindingCommentReceipt>(row.ReceiptJson, s_json) ?? throw new InvalidDataException("The comment publication receipt is invalid.");
+    /// <inheritdoc />
+    public Task<FindingCommentReceipt> CompleteAsync(FindingCommentReceipt receipt, CancellationToken cancellationToken)
+    {
+        ArgumentNullException.ThrowIfNull(receipt);
+        return unitOfWork.SaveAsync(async session =>
+        {
+            string key = OperationKey(receipt.OperationKey);
+            FindingCommentPublicationRow row = await session.Db.Set<FindingCommentPublicationRow>()
+                .SingleOrDefaultAsync(publication => publication.OperationKey == key, cancellationToken)
+                ?? throw new InvalidDataException("The comment publication claim is missing.");
+            if (row.Status == FindingCommentStatus.Posted)
+            {
+                return StoredDocuments.Read<FindingCommentReceipt>(row.ReceiptJson);
+            }
 
-    private static void Write(FindingCommentPublication row, FindingCommentReceipt receipt)
+            Write(row, receipt);
+            return receipt;
+        }, cancellationToken);
+    }
+
+    /// <summary>
+    /// Reads a retained publication receipt.
+    /// </summary>
+    /// <param name="row">The stored publication.</param>
+    /// <returns>The receipt as it was last written.</returns>
+    /// <exception cref="InvalidDataException">The stored receipt breaks a rule of its type.</exception>
+    internal static FindingCommentReceipt Receipt(FindingCommentPublicationRow row) => StoredDocuments.Read<FindingCommentReceipt>(row.ReceiptJson);
+
+    private static string OperationKey(Guid operationKey) => operationKey.ToString("D");
+
+    private static void Write(FindingCommentPublicationRow row, FindingCommentReceipt receipt)
     {
         row.Status = receipt.Status;
-        row.ReceiptJson = JsonSerializer.Serialize(receipt, s_json);
+        row.ReceiptJson = StoredDocuments.Write(receipt);
     }
-}
 
-/// <summary>
-/// Retains operational publication state without turning provider threads into Finding-owned notes.
-/// </summary>
-internal sealed class FindingCommentPublication
-{
-    public string OperationKey { get; set; } = null!;
-    public FindingId FindingId { get; set; } = null!;
-    public byte[] RequestFingerprint { get; set; } = null!;
-    public FindingCommentStatus Status { get; set; }
-    public string ReceiptJson { get; set; } = null!;
-}
-
-/// <summary>
-/// Keeps publication retry identity unique and prevents orphaned Finding receipts.
-/// </summary>
-internal sealed class FindingCommentPublicationConfiguration : IEntityTypeConfiguration<FindingCommentPublication>
-{
-    /// <inheritdoc />
-    public void Configure(EntityTypeBuilder<FindingCommentPublication> builder)
+    private static FindingPublicationTarget Target(FindingRow row, PullRequestRow? observed)
     {
-        builder.ToTable("FindingCommentPublications", table =>
+        if (!Guid.TryParseExact(row.RepositoryId, "D", out Guid repositoryId))
         {
-            table.HasCheckConstraint("CK_FindingCommentPublications_Fingerprint", "length(RequestFingerprint) = 32");
-            table.HasCheckConstraint("CK_FindingCommentPublications_Status", "Status IN ('Uncertain', 'Rejected', 'Posted')");
-        });
-        builder.HasKey(item => item.OperationKey);
-        builder.Property(item => item.FindingId).HasConversion(value => value.Value, value => new FindingId(value));
-        builder.Property(item => item.Status).HasConversion<string>();
-        builder.HasOne<Domain.Finding>().WithMany().HasForeignKey(item => item.FindingId).OnDelete(DeleteBehavior.Restrict);
-        builder.HasIndex(item => new { item.FindingId, item.Status });
+            throw new InvalidDataException("Stored Finding names an invalid repository.");
+        }
+
+        ContentRevisionRow initialRow = row.InitialRevision ?? throw new InvalidDataException("Stored Finding has no initial revision.");
+        ContentRevisionRow currentRow = row.CurrentRevision ?? throw new InvalidDataException("Stored Finding has no current revision.");
+        ConcernContentRevision initial = ReviewRowMapper.ToRevision(initialRow);
+        ConcernContentRevision current = row.CurrentRevisionId == row.InitialRevisionId ? initial : ReviewRowMapper.ToRevision(currentRow);
+        PullRequestIdentity? pullRequest = observed is null ? null : ReviewRowMapper.ToPullRequest(observed).Identity;
+        return new FindingPublicationTarget(repositoryId, initial, current, pullRequest);
     }
 }

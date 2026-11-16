@@ -16,12 +16,15 @@
 | Select a previous build | `./epic.ps1 update -Name epic -Build artifacts/dev-tools/<directory>` | Reuse the same verification and schema checks |
 | Publish for another caller | `./epic.ps1 publish -Output artifacts/new-package` | Avoid stale binaries by requiring an empty directory |
 | Publish a release bundle | `./epic.ps1 publish -Runtime win-x64 -SelfContained -Output artifacts/new-release` | Include the runtime and database tool |
-| Check everything | `./epic.ps1 test` | Run .NET, frontend tests/builds, browser tests and installer/source-update checks |
+| Check everything | `./epic.ps1 test -Suite all` | Run .NET, integration, frontend tests/builds, browser tests and installer/source-update checks |
+| Check default .NET behavior | `./epic.ps1 test` | Avoid package preparation during the normal development loop |
+| Check published hosts | `./epic.ps1 test -Suite integration` | Build once and verify the prepared executables |
 | Check one boundary | `./epic.ps1 test -Suite scripts` | Exercise installation and update failures with real packaged database tooling |
 | Prepare a database explicitly | `./epic.ps1 database -Build artifacts/new-package -Database /absolute/epic.db` | Use the selected binary's migration policy |
 | Back up a database online | `./epic.ps1 backup -Database /absolute/epic.db -Output artifacts/backup.db` | Preserve committed WAL pages and refuse an existing destination |
 | Open a browser view | `./epic.ps1 workspace` or `./epic.ps1 index` | Resolve the selected build instead of remembering a host DLL path |
 
+- The [test execution contract](../tests/README.md) owns suite boundaries, package preparation, configuration and evidence. `test` now defaults to the .NET suite; use `-Suite all` for full verification.
 - Source workflows need PowerShell 7, the SDK pinned in `global.json` and Node 24 or later. Browser checks install Chromium. `doctor` also checks npm and Git.
 - Every named development registration has its own pointer at `artifacts/dev-tools/<name>/current.txt`. Use the same `-Name` for setup, update and browser/database commands.
 - `-Build` selects a prepared publish directory. Source setup and updates restrict candidates to this checkout's `artifacts` directory.
@@ -65,7 +68,7 @@ curl -fsSL https://raw.githubusercontent.com/epic-software/epic-mcp/main/scripts
 | `scripts/dev/` | Local client lifecycle | Candidate verification, named selection and stdio tracing |
 | `scripts/browser/` | Browser bridge | Shared Workspace and Index transport |
 | `scripts/release/` | Release verification | Package smoke test and signing inventory |
-| `scripts/tests/` | Tooling acceptance | Download fixtures and failure injection |
+| `scripts/tests/` | Test orchestration and tooling acceptance | Prepare process packages explicitly and exercise installation failures |
 | `src/Epic.Database.Migrations/` | Schema policy and backup | One implementation shared by installation, source setup and tests |
 
 - The PowerShell and POSIX bootstraps repeat their small platform-specific activation sequence. A shared downloaded script framework would add another bootstrap dependency. Database semantics stay in C#.

@@ -1,8 +1,3 @@
-using Epic.Mcp;
-using Epic.Reviews;
-using Epic.Reviews.Contracts;
-using Epic.Reviews.Contracts.PullRequests;
-
 namespace Epic.Modules.Reviews;
 
 /// <summary>
@@ -41,17 +36,4 @@ internal static class ReviewsActions
     /// Workspace capability the app-hosted review tools also require; declared by the Workspace module.
     /// </summary>
     internal const string WorkspaceWrite = "workspace.write";
-}
-
-/// <summary>
-/// Applies the Reviews module's one failure policy to every tool that returns a tool result.
-/// </summary>
-internal static class ReviewsToolEnvelope
-{
-    /// <summary>
-    /// Shared envelope: provider, storage, lookup, conflict and argument faults reach the caller; everything else propagates.
-    /// </summary>
-    internal static ToolEnvelope Instance { get; } = new("Reviews access is not authorized.", error =>
-        error is PullRequestAccessException or ReviewStorageException or FindingStorageException
-            or FlagNotFoundException or FlagDecisionConflictException or ArgumentException);
 }

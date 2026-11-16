@@ -5,10 +5,12 @@ using Epic.Infra.Git;
 using Epic.Infra.Sqlite;
 using Epic.Reviews;
 using Epic.Reviews.Contracts;
+using Epic.Reviews.Contracts.Findings;
 using Epic.Reviews.Contracts.Git;
 using Epic.Reviews.Contracts.PullRequests;
 using Epic.Reviews.Data.Sql;
 using Epic.Reviews.Domain.PullRequests;
+using Epic.Reviews.Findings;
 using Epic.Workspace;
 using Epic.Workspace.Contracts;
 using Epic.Workspace.Data.Sql;
@@ -30,7 +32,7 @@ public sealed class RepositoryPullRequestPersistenceTests
         var database = Path.Combine(directory.Path, "epic.db");
         await EpicDatabaseMigrator.ApplyAsync(database);
         (Guid workspaceId, string? id) = await RegisterAsync(database);
-        var store = new SqlitePullRequestReviewStorageService(database, new SqliteWorkspaceCatalogQueryService(database));
+        var store = new SqlitePullRequestReviewStorageService(ReviewAdapters.UnitOfWork(database), new SqliteWorkspaceCatalogQueryService(database));
         var source = new Source();
         var service = new ReviewSession(database, new Origin(), source);
         (Guid otherWorkspaceId, string? otherRepositoryId) = await RegisterAsync(database);
@@ -43,7 +45,7 @@ public sealed class RepositoryPullRequestPersistenceTests
         Assert.All(catalog.PullRequests, pull => Assert.False(pull.IsLocal));
         await using (EpicDbContext db = EpicDbContextFactory.Create(database))
         {
-            Assert.Empty(await db.Set<PullRequest>().ToListAsync());
+            Assert.Equal(0, await RetainedPullRequestsAsync(db));
         }
 
         PullRequestSummary local = await service.ReviewAsync(workspaceId, id, Source.Pull(42).Identity, CancellationToken.None);
@@ -51,10 +53,8 @@ public sealed class RepositoryPullRequestPersistenceTests
         await service.ReviewAsync(workspaceId, id, Source.Pull(42).Identity, CancellationToken.None);
         await using (EpicDbContext db = EpicDbContextFactory.Create(database))
         {
-            PullRequest retained = Assert.Single(await db.Set<PullRequest>().ToListAsync());
-            Assert.Equal(42, retained.Number);
-            Assert.Equal("native-repository", retained.TargetRepository.NativeRepositoryId);
-            Assert.Equal("refs/heads/fix", retained.SourceRefName);
+            Assert.Equal("42|native-repository|refs/heads/fix", await db.Database.SqlQueryRaw<string>(
+                "SELECT Number || '|' || NativeRepositoryId || '|' || SourceRefName AS Value FROM PullRequests").SingleAsync());
         }
 
         var restarted = new ReviewSession(database, new Origin(), source);
@@ -70,7 +70,7 @@ public sealed class RepositoryPullRequestPersistenceTests
         Assert.Empty(failed.PullRequests);
         await Assert.ThrowsAsync<PullRequestAccessException>(() => restarted.ReviewAsync(workspaceId, id, Source.Pull(7).Identity, CancellationToken.None));
         await using EpicDbContext final = EpicDbContextFactory.Create(database);
-        Assert.Equal(1, await final.Set<PullRequest>().CountAsync());
+        Assert.Equal(1, await RetainedPullRequestsAsync(final));
     }
 
     [Fact]
@@ -85,9 +85,9 @@ public sealed class RepositoryPullRequestPersistenceTests
         registrations.AddReviewsPersistence(database);
         registrations.AddWorkspacePersistence(database);
         using ServiceProvider services = registrations.BuildServiceProvider();
-        var findings = new FindingService(services.GetRequiredService<IFindingStorageService>());
-        Finding finding = await findings.RegisterAsync(new("operation", "Title", "Description", "owner", "repo", "revision", 1,
-            "High", "", Guid.Parse(id), PullRequest: PullRequestPayload.FromDomain(DomainPull(Source.Pull(42)))), CancellationToken.None);
+        var findings = new FindingService(services.GetRequiredService<IFindingStorageService>(), services.GetRequiredService<IWorkspaceCatalogQueryService>(), TimeProvider.System);
+        FindingResponse finding = await findings.RegisterAsync(new("operation", "Title", "Description", "owner", "repo", "revision", 1,
+            "High", "", Guid.Parse(id), PullRequest: PullRequestPayloadMapper.FromDomain(DomainPull(Source.Pull(42)))), CancellationToken.None);
 
         var source = new Source();
         var workspace = new ReviewSession(database, new Origin(), source);
@@ -110,7 +110,7 @@ public sealed class RepositoryPullRequestPersistenceTests
         Assert.Equal(0, json.GetProperty("details").GetProperty("commentCount").GetInt32());
         Assert.Equal(42, (await findings.GetAsync(finding.Id, CancellationToken.None))!.Detail!.PullRequest!.Number);
         await using EpicDbContext db = EpicDbContextFactory.Create(database);
-        Assert.Single(await db.Set<PullRequest>().ToListAsync());
+        Assert.Equal(1, await RetainedPullRequestsAsync(db));
     }
 
     [Fact]
@@ -144,7 +144,7 @@ public sealed class RepositoryPullRequestPersistenceTests
         var restarted = new ReviewSession(database, origin, source);
         Assert.Equal(replacement.Identity, (await restarted.DetailAsync(workspaceId, id, replacement.Identity, CancellationToken.None)).Details.Summary.Identity);
         Assert.Equal(opaque.Identity, (await restarted.DetailAsync(workspaceId, id, opaque.Identity, CancellationToken.None)).Details.Summary.Identity);
-        Assert.Equal(3, await db.Set<PullRequest>().CountAsync());
+        Assert.Equal(3, await RetainedPullRequestsAsync(db));
         Assert.Equal(3, await db.Database.SqlQueryRaw<int>("SELECT count(*) AS Value FROM WorkspacePullRequestReviews").SingleAsync());
         Assert.Equal(1, await db.Database.SqlQuery<int>($"SELECT count(*) AS Value FROM WorkspacePullRequestReviews WHERE PullRequestId = {originalId}").SingleAsync());
     }
@@ -156,11 +156,11 @@ public sealed class RepositoryPullRequestPersistenceTests
         var database = Path.Combine(directory.Path, "epic.db");
         await EpicDatabaseMigrator.ApplyAsync(database);
         (Guid workspaceId, string? id) = await RegisterAsync(database, Guid.NewGuid());
-        var store = new SqlitePullRequestReviewStorageService(database, new SqliteWorkspaceCatalogQueryService(database));
+        var store = new SqlitePullRequestReviewStorageService(ReviewAdapters.UnitOfWork(database), new SqliteWorkspaceCatalogQueryService(database));
         Assert.Empty(await store.ListAsync(workspaceId, CancellationToken.None));
         await Assert.ThrowsAsync<PullRequestAccessException>(() => store.RetainAsync(workspaceId, Guid.Parse(id), DomainPull(Source.Pull(42)), CancellationToken.None));
         await using EpicDbContext db = EpicDbContextFactory.Create(database);
-        Assert.Empty(await db.Set<PullRequest>().ToListAsync());
+        Assert.Equal(0, await RetainedPullRequestsAsync(db));
     }
 
     [Fact, Trait("Requirement", "workspace-catalog-contracts")]
@@ -175,11 +175,11 @@ public sealed class RepositoryPullRequestPersistenceTests
         {
             await db.Database.ExecuteSqlAsync($"DELETE FROM WorkspaceRepositories WHERE RepositoryId = {repositoryId}");
         }
-        PullRequestAccessException error = await Assert.ThrowsAsync<PullRequestAccessException>(() => new SqlitePullRequestReviewStorageService(database, new SqliteWorkspaceCatalogQueryService(database))
+        PullRequestAccessException error = await Assert.ThrowsAsync<PullRequestAccessException>(() => new SqlitePullRequestReviewStorageService(ReviewAdapters.UnitOfWork(database), new SqliteWorkspaceCatalogQueryService(database))
             .RetainAsync(workspaceId, Guid.Parse(repositoryId), DomainPull(Source.Pull(42)), CancellationToken.None));
         Assert.Equal("The repository is no longer registered in this workspace.", error.Message);
         await using EpicDbContext reopened = EpicDbContextFactory.Create(database);
-        Assert.Empty(await reopened.Set<PullRequest>().ToArrayAsync());
+        Assert.Equal(0, await RetainedPullRequestsAsync(reopened));
     }
 
     [Theory]
@@ -205,7 +205,7 @@ public sealed class RepositoryPullRequestPersistenceTests
         Assert.Equal(selected.Identity, detail.Details.Summary.Identity);
         Assert.True(detail.Details.Summary.IsLocal);
         await using EpicDbContext db = EpicDbContextFactory.Create(database);
-        Assert.Single(await db.Set<PullRequest>().ToArrayAsync());
+        Assert.Equal(1, await RetainedPullRequestsAsync(db));
         Assert.Equal(1, await db.Database.SqlQueryRaw<int>("SELECT count(*) AS Value FROM WorkspacePullRequestReviews").SingleAsync());
         Assert.Empty(await db.Database.SqlQuery<int>($"SELECT Ordinal AS Value FROM RepositoryRemotes WHERE RepositoryId = {repository}").ToArrayAsync());
         Assert.Empty(await db.Database.SqlQuery<string>($"SELECT ConnectionId AS Value FROM ProviderConnections").ToArrayAsync());
@@ -235,10 +235,10 @@ public sealed class RepositoryPullRequestPersistenceTests
             await db.Database.ExecuteSqlAsync($"UPDATE RepositoryRemotes SET ProviderIdentity = NULL WHERE RepositoryId = {repository}");
         }
 
-        var store = new SqlitePullRequestReviewStorageService(database, new SqliteWorkspaceCatalogQueryService(database));
+        var store = new SqlitePullRequestReviewStorageService(ReviewAdapters.UnitOfWork(database), new SqliteWorkspaceCatalogQueryService(database));
         await Assert.ThrowsAsync<PullRequestAccessException>(() =>
             store.RetainAsync(workspace, Guid.Parse(repository), DomainPull(pull), CancellationToken.None));
-        Assert.Empty(await db.Set<PullRequest>().ToArrayAsync());
+        Assert.Equal(0, await RetainedPullRequestsAsync(db));
         Assert.Equal(0, await db.Database.SqlQueryRaw<int>("SELECT count(*) AS Value FROM WorkspacePullRequestReviews").SingleAsync());
     }
 
@@ -248,6 +248,9 @@ public sealed class RepositoryPullRequestPersistenceTests
         value.SourceRepository is { } source ? new(source.Provider, source.Organization, source.NativeRepositoryId) : null,
         value.SourceRefName, value.TargetRefName, value.Title, value.Status, value.IsDraft,
         value.CreatedBy, value.CreatedAtUtc, value.ClosedAtUtc, value.WebUrl, value.ObservedAtUtc);
+
+    private static Task<int> RetainedPullRequestsAsync(EpicDbContext db) =>
+        db.Database.SqlQueryRaw<int>("SELECT count(*) AS Value FROM PullRequests").SingleAsync();
 
     private static void RegisterHosted(EpicDbContext db, string repository, string organization, string nativeId, int ordinal)
     {
@@ -283,7 +286,7 @@ public sealed class RepositoryPullRequestPersistenceTests
     private sealed class ReviewSession(string database, IGitOriginQueryService origin, IPullRequestQueryService source)
     {
         private readonly RepositoryPullRequests _browsing = new(new SqliteWorkspaceCatalogQueryService(database), origin, source);
-        private readonly SqlitePullRequestReviewStorageService _store = new(database, new SqliteWorkspaceCatalogQueryService(database));
+        private readonly SqlitePullRequestReviewStorageService _store = new(ReviewAdapters.UnitOfWork(database), new SqliteWorkspaceCatalogQueryService(database));
         public Task<RepositoryPullRequestCatalog[]> ListAsync(Guid workspaceId, CancellationToken token) => _browsing.ListAsync(workspaceId, token);
         public Task<PullRequestReviewReference[]> ReviewsAsync(Guid workspaceId) => _store.ListAsync(workspaceId, CancellationToken.None);
         public Task<PullRequestSummary> ReviewAsync(Guid workspaceId, string repositoryId, PullRequestLocatorDto identity, CancellationToken token) =>

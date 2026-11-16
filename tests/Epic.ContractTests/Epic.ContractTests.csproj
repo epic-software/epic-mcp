@@ -13,7 +13,7 @@
     <ProjectReference Include="../../src/Epic.Workspace.Domain/Epic.Workspace.Domain.csproj" />
     <ProjectReference Include="../../src/Epic.Configuration/Epic.Configuration.csproj" />
     <ProjectReference Include="../../src/Epic.Modules.Reviews/Epic.Modules.Reviews.csproj" />
-    <Compile Include="../Epic.Architecture.Tests/CompositionCases.cs" Link="WireFixtures.cs" />
+    <Compile Include="../Fixtures/CompositionCases.cs" Link="WireFixtures.cs" />
     <ProjectReference Include="../../src/Epic.Mcp.Host/Epic.Mcp.Host.csproj" />
     <ProjectReference Include="../../src/Epic.Connectors.Ado/Epic.Connectors.Ado.csproj" />
     <ProjectReference Include="../../src/Epic.Modules.Workspace/Epic.Modules.Workspace.csproj" />

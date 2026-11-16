@@ -1,26 +1,35 @@
 using Epic.Reviews.Contracts;
+using Epic.Reviews.Contracts.Findings;
 using Epic.Reviews.Data.Sql;
+using Epic.Reviews.Findings;
 using Microsoft.Extensions.DependencyInjection;
 
 namespace Epic.Reviews.Composition;
 
 /// <summary>
-/// Shares application and persistence selection without importing transport or app assets.
+/// Composes the Reviews use cases with their SQLite storage, without transport or app assets.
 /// </summary>
 public static class ReviewsComposition
 {
     /// <summary>
-    /// Leaves provider and catalog policy with the caller while selecting real Reviews services.
+    /// Registers every Reviews use case behind its interface, together with the SQLite adapters.
     /// </summary>
     /// <param name="services">The runtime or scenario service collection.</param>
     /// <param name="databasePath">The absolute prepared SQLite file path.</param>
+    /// <exception cref="ArgumentNullException">The service collection is null.</exception>
+    /// <remarks>
+    /// The caller supplies the workspace catalog, the Git origin reader and the pull request provider ports,
+    /// and may supply a TimeProvider.
+    /// </remarks>
     public static void AddReviewsCore(this IServiceCollection services, string databasePath)
     {
+        ArgumentNullException.ThrowIfNull(services);
         services.AddReviewsPersistence(databasePath);
-        services.AddSingleton<FindingService>();
-        services.AddSingleton<IFindingCommentService, FindingCommentService>();
+        services.AddSingleton<IFindingService, FindingService>();
+        services.AddSingleton<IFlagRegistrationService, FlagRegistrationService>();
         services.AddSingleton<IFlagDecisionService, FlagDecisionService>();
-        services.AddSingleton<RepositoryPullRequests>();
-        services.AddSingleton<PullRequestReviews>();
+        services.AddSingleton<IFindingCommentService, FindingCommentService>();
+        services.AddSingleton<IRepositoryPullRequestService, RepositoryPullRequests>();
+        services.AddSingleton<IPullRequestReviewService, PullRequestReviews>();
     }
 }

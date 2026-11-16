@@ -3,6 +3,7 @@ using System.Xml.Linq;
 using Epic.Configuration;
 using Epic.Connectors.Ado.Settings;
 using Epic.Modules.Workspace;
+using Epic.Testing;
 using Xunit;
 
 namespace Epic.Architecture.Tests;
@@ -26,7 +27,7 @@ public sealed class ConfigurationBoundaryTests
     [Fact]
     public void ProductionProjects_UseOneConfigurationBoundary()
     {
-        var source = Path.Combine(ServerProcess.Repository, "src");
+        var source = Path.Combine(RepositoryPaths.Root, "src");
         foreach (var project in Directory.EnumerateFiles(source, "*.csproj", SearchOption.AllDirectories))
         {
             Assert.DoesNotContain(XDocument.Load(project).Descendants("ProjectReference"),

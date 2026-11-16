@@ -4,6 +4,7 @@ using System.Xml.Linq;
 using Epic.Index;
 using Epic.Mcp;
 using Epic.Modules.Index;
+using Epic.Testing;
 using ModelContextProtocol.Server;
 using Xunit;
 
@@ -63,7 +64,7 @@ public sealed class IndexModuleTests
     [Fact]
     public void FeatureProject_DoesNotBuildTheFrontendOrReferenceTheMcpSdk()
     {
-        var project = XDocument.Load(Path.Combine(ServerProcess.Repository, "src", "Epic.Index", "Epic.Index.csproj"));
+        var project = XDocument.Load(Path.Combine(RepositoryPaths.Root, "src", "Epic.Index", "Epic.Index.csproj"));
         Assert.Empty(project.Descendants("EmbeddedResource"));
         Assert.DoesNotContain(project.Descendants("Exec"),
             command => ((string?)command.Attribute("Command"))?.Contains("npm", StringComparison.OrdinalIgnoreCase) == true);

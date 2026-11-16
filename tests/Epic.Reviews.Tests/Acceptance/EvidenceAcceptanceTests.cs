@@ -1,8 +1,10 @@
 using Epic.Reviews.Contracts;
+using Epic.Reviews.Contracts.Findings;
 using Epic.Reviews.Data.Sql;
 using Epic.Reviews.Domain;
 using Epic.Reviews.Domain.Base;
 using Epic.Reviews.Domain.Flag;
+using Epic.Reviews.Findings;
 using Epic.Testing;
 using Microsoft.EntityFrameworkCore;
 using Xunit;
@@ -154,11 +156,11 @@ public sealed class EvidenceAcceptanceTests
         await using ReviewsScenario scenario = await ReviewsScenario.CreateAsync();
         await scenario.RaiseAsync("provenance");
         FlagDecisionReceipt decision = await scenario.DecideAsync("provenance", FlagVerdict.Accepted);
-        ConcernContentRevision revision = new RegisterFinding("unused", "Updated diagnosis", "Additional evidence", ReviewsScenario.Workspace.ToString("D"),
-            "REPO", "revision-next", 1, "High", "", ReviewsScenario.Repository, new(new("Revision author"))).Validate().Revision;
+        ConcernContentRevision revision = FindingRequestMapper.Admit(new RegisterFindingRequest("unused", "Updated diagnosis", "Additional evidence", ReviewsScenario.Workspace.ToString("D"),
+            "REPO", "revision-next", 1, "High", "", ReviewsScenario.Repository, new(new("Revision author")))).Revision;
 
-        bool changed = await scenario.ExecuteAsync<SqliteFindingStorageService, bool>((storage, token) =>
-            storage.ReviseAsync(decision.FindingId!, revision, ReviewsScenario.DecidedAt.AddMinutes(7), token).AsTask());
+        bool changed = await scenario.ExecuteAsync<IFindingStorageService, bool>((storage, token) =>
+            storage.ReviseAsync(new(decision.FindingId!), revision, ReviewsScenario.DecidedAt.AddMinutes(7), token));
 
         Assert.True(changed);
         await scenario.RestartAsync();

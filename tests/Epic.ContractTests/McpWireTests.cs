@@ -6,9 +6,11 @@ using System.Threading.Channels;
 using Epic.Database.Migrations;
 using Epic.Mcp;
 using Epic.Reviews;
+using Epic.Reviews.Contracts.Findings;
 using Epic.Reviews.Contracts.Git;
 using Epic.Reviews.Contracts.PullRequests;
 using Epic.Reviews.Data.Sql;
+using Epic.Reviews.Findings;
 using Epic.Workspace.Contracts;
 using Epic.Workspace.Data.Sql;
 using Microsoft.EntityFrameworkCore;
@@ -28,7 +30,7 @@ public sealed class McpWireTests
     public async Task CallToolAsync_ProductionRegistration_ConstructsRequestAndProjectsResult()
     {
         await using WireFixture fixture = await WireFixture.StartAsync(new Epic.Modules.Reviews.ReviewsModule());
-        Dictionary<string, object?> arguments = Epic.Architecture.Tests.CompositionCases.ValidArguments("findings_register");
+        Dictionary<string, object?> arguments = Epic.Testing.CompositionCases.ValidArguments("findings_register");
         CallToolResult result = await fixture.Client.CallToolAsync("findings_register", arguments);
 
         Assert.False(result.IsError == true);
@@ -70,7 +72,7 @@ public sealed class McpWireTests
         {
             case "findings_get":
             case "findings_query":
-                Finding finding = await fixture.Services.GetRequiredService<Epic.Reviews.FindingService>()
+                FindingResponse finding = await fixture.Services.GetRequiredService<Epic.Reviews.Findings.FindingService>()
                     .RegisterAsync(new("operation-29", "Title 31", "Description 43", "owner-17", "repo-19", "revision-23", 1, "High", "", FixtureIds.Repository), CancellationToken.None);
                 arguments[tool == "findings_get" ? "id" : "text"] = tool == "findings_get" ? finding.Id : "Title 31";
                 expected = JsonSerializer.Serialize(new { id = finding.Id, operationKey = "operation-29", title = "Title 31", description = "Description 43", registeredAt = finding.RegisteredAt }, ModuleContract.Json);
@@ -81,7 +83,7 @@ public sealed class McpWireTests
                 else
                 {
                     JsonObject projection = System.Text.Json.Nodes.JsonNode.Parse(expected)!.AsObject();
-                    Finding? detail = await fixture.Services.GetRequiredService<Epic.Reviews.FindingService>()
+                    FindingResponse? detail = await fixture.Services.GetRequiredService<Epic.Reviews.Findings.FindingService>()
                         .GetAsync(finding.Id, CancellationToken.None);
                     var options = new JsonSerializerOptions(ModuleContract.Json)
                     {
@@ -145,7 +147,7 @@ public sealed class McpWireTests
               "reference": "ignored input"
             }
             """)!.AsObject();
-        JsonObject request = JsonSerializer.SerializeToNode(Epic.Architecture.Tests.CompositionCases.ValidArguments("findings_register")["request"],
+        JsonObject request = JsonSerializer.SerializeToNode(Epic.Testing.CompositionCases.ValidArguments("findings_register")["request"],
             ModuleContract.Json)!.AsObject();
         request["pullRequest"] = pull.DeepClone();
 
@@ -164,7 +166,7 @@ public sealed class McpWireTests
     public async Task CallToolAsync_RegistrationRejectsLegacyAndConflictingRequests()
     {
         await using WireFixture fixture = await WireFixture.StartAsync(new Epic.Modules.Reviews.ReviewsModule());
-        var request = new Epic.Reviews.RegisterFinding("operation-29", "Title 31", "Description 43",
+        var request = new Epic.Reviews.Contracts.Findings.RegisterFindingRequest("operation-29", "Title 31", "Description 43",
             "owner-17", "repo-19", "revision-23", 1, "High", "", FixtureIds.Repository);
         CallToolResult legacy = await fixture.Client.CallToolAsync("findings_register", new Dictionary<string, object?>
         {
@@ -207,7 +209,7 @@ public sealed class McpWireTests
                 connection, "repository", JsonSerializer.Serialize(provider.Observation.TargetRepository));
         }
         CallToolResult catalog = await fixture.Client.CallToolAsync("reviews_catalog", new Dictionary<string, object?> { ["workspaceId"] = workspace });
-        Assert.False(catalog.IsError == true);
+        Assert.False(catalog.IsError == true, string.Concat(catalog.Content.OfType<TextContentBlock>().Select(block => block.Text)));
         JsonElement providerRepository = Assert.Single(catalog.StructuredContent!.Value.GetProperty("repositories").EnumerateArray());
         Assert.Equal(repository, providerRepository.GetProperty("repositoryId").GetString());
         Assert.False(Assert.Single(providerRepository.GetProperty("pullRequests").EnumerateArray()).GetProperty("isLocal").GetBoolean());
@@ -233,7 +235,7 @@ public sealed class McpWireTests
         Assert.False(detail.IsError == true);
         Assert.Equal(2, detail.StructuredContent!.Value.GetProperty("details").GetProperty("commentCount").GetInt32());
         await using ReviewsDbContext retained = await fixture.Services.GetRequiredService<IDbContextFactory<ReviewsDbContext>>().CreateDbContextAsync();
-        Assert.Single(await retained.Set<Epic.Reviews.Domain.PullRequests.PullRequest>().ToListAsync());
+        Assert.Equal(1, await retained.Database.SqlQueryRaw<int>("SELECT count(*) AS Value FROM PullRequests").SingleAsync());
         Assert.Equal(1, await retained.Database.SqlQueryRaw<int>("SELECT count(*) AS Value FROM WorkspacePullRequestReviews").SingleAsync());
     }
 
@@ -258,7 +260,7 @@ public sealed class McpWireTests
     public async Task CallToolAsync_DeliberatelyInvalidFinding_ReturnsToolFailure()
     {
         await using WireFixture fixture = await WireFixture.StartAsync(new Epic.Modules.Reviews.ReviewsModule());
-        Dictionary<string, object?> arguments = Epic.Architecture.Tests.CompositionCases.ValidArguments("findings_register");
+        Dictionary<string, object?> arguments = Epic.Testing.CompositionCases.ValidArguments("findings_register");
         JsonObject request = JsonSerializer.SerializeToNode(arguments["request"], ModuleContract.Json)!.AsObject();
         request["title"] = "";
         arguments["request"] = request;
@@ -302,9 +304,11 @@ internal sealed class WireFixture : IAsyncDisposable
             await Epic.Testing.CatalogSeed.EnsureRepositoryAsync(path);
             builder.Services.AddReviewsPersistence(path);
             builder.Services.AddWorkspacePersistence(path);
-            builder.Services.AddSingleton<Epic.Reviews.FindingService>();
-            builder.Services.AddSingleton<Epic.Reviews.RepositoryPullRequests>();
-            builder.Services.AddSingleton<Epic.Reviews.PullRequestReviews>();
+            builder.Services.AddSingleton<Epic.Reviews.Findings.FindingService>();
+            builder.Services.AddSingleton<IFindingService>(provider => provider.GetRequiredService<FindingService>());
+            builder.Services.AddSingleton<IFlagRegistrationService, FlagRegistrationService>();
+            builder.Services.AddSingleton<Epic.Reviews.IRepositoryPullRequestService, Epic.Reviews.RepositoryPullRequests>();
+            builder.Services.AddSingleton<Epic.Reviews.IPullRequestReviewService, Epic.Reviews.PullRequestReviews>();
             builder.Services.AddSingleton<IGitOriginQueryService>(origins ?? new Epic.Infra.Git.GitOriginQueryService());
             builder.Services.AddSingleton<IPullRequestQueryService>(source ?? new Epic.Modules.Reviews.RoutingPullRequestServices([]));
         }

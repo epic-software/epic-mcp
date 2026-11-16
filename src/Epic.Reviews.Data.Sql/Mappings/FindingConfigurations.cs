@@ -1,50 +1,32 @@
-using Epic.Reviews.Domain;
-using Epic.Reviews.Domain.Base;
-using Epic.Reviews.Domain.Code;
-using Epic.Reviews.Domain.Flag;
-using Epic.Reviews.Domain.PullRequests;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.EntityFrameworkCore.Metadata.Builders;
-using DomainFinding = Epic.Reviews.Domain.Finding;
 
 namespace Epic.Reviews.Data.Sql;
 
 /// <summary>
-/// Preserves immutable evidence identity while EF tracks the domain revision itself.
+/// Maps immutable evidence revisions, keyed by repository and revision identity.
 /// </summary>
-internal sealed class RevisionConfiguration : IEntityTypeConfiguration<ConcernContentRevision>
+internal sealed class ContentRevisionConfiguration : IEntityTypeConfiguration<ContentRevisionRow>
 {
     /// <inheritdoc/>
-    public void Configure(EntityTypeBuilder<ConcernContentRevision> builder)
+    public void Configure(EntityTypeBuilder<ContentRevisionRow> builder)
     {
         builder.ToTable("ContentRevisions", table =>
         {
             table.HasCheckConstraint("CK_ContentRevisions_Schema", "EvidenceSchemaVersion > 0");
             table.HasCheckConstraint("CK_ContentRevisions_Digest", "length(DigestSha256) = 64 AND DigestSha256 NOT GLOB '*[^0-9a-f]*'");
         });
-        builder.Property<string>("RepositoryId");
-        builder.Property<string>("RevisionId");
-        builder.Property<string>("RepositoryKey").IsRequired();
-        builder.HasKey("RepositoryId", "RevisionId");
-        builder.Property(x => x.Reference).HasConversion(value => ReviewJson.Write(value), value => ReviewJson.Read<RevisionReference>(value)).HasColumnName("ReferenceJson");
-        builder.Property(x => x.SchemaVersion).HasColumnName("EvidenceSchemaVersion");
-        builder.Property(x => x.Content).HasConversion(value => ReviewJson.Write(value), value => ReviewJson.Read<ConcernContent>(value)).HasColumnName("ContentJson");
-        builder.Property(x => x.BlockMetadata);
-        builder.Property(x => x.Digest).HasColumnName("DigestSha256");
-        builder.Property<byte[]>("reportBytes").HasColumnName("ReportBytes").IsRequired();
-        builder.Property<string>("Title").IsRequired();
-        builder.Property<string>("ShortDescription").IsRequired();
-        builder.Property<string>("Severity").IsRequired();
+        builder.HasKey(row => new { row.RepositoryId, row.RevisionId });
     }
 }
 
 /// <summary>
-/// Maps Finding identity, evidence and optimistic concurrency without a second aggregate model.
+/// Maps Findings with their revision pointers, their pull request link and their concurrency version.
 /// </summary>
-internal sealed class FindingConfiguration : IEntityTypeConfiguration<DomainFinding>
+internal sealed class FindingConfiguration : IEntityTypeConfiguration<FindingRow>
 {
     /// <inheritdoc/>
-    public void Configure(EntityTypeBuilder<DomainFinding> builder)
+    public void Configure(EntityTypeBuilder<FindingRow> builder)
     {
         builder.ToTable("Findings", table =>
         {
@@ -52,74 +34,68 @@ internal sealed class FindingConfiguration : IEntityTypeConfiguration<DomainFind
             table.HasCheckConstraint("CK_Findings_Chronology", "UpdatedUtcTicks >= CreatedUtcTicks");
             table.HasCheckConstraint("CK_Findings_Offsets", "CreatedOffsetMinutes BETWEEN -840 AND 840 AND UpdatedOffsetMinutes BETWEEN -840 AND 840");
         });
-        builder.Property(x => x.Id).HasConversion(value => value.Value, value => new FindingId(value)).HasColumnName("FindingId");
-        builder.HasKey(x => x.Id);
-        builder.Property(x => x.Owner).HasConversion(value => value.Value, value => new OwnerReference(value)).HasColumnName("OwnerReference");
-        builder.Property(x => x.Origin).HasConversion(value => value.FlagId == null ? "" : value.FlagId.Value,
-            value => value == "" ? FindingOrigin.Direct : FindingOrigin.FromAcceptedFlag(new FlagId(value))).HasColumnName("SourceFlagId");
-        builder.Ignore(x => x.Repository); builder.Ignore(x => x.InitialContentRevisionId); builder.Ignore(x => x.CurrentContentRevisionId); builder.Ignore(x => x.Notes);
-        builder.Property<string>("RepositoryId"); builder.Property<string>("InitialRevisionId"); builder.Property<string>("CurrentRevisionId").IsRequired();
-        builder.Property<long>("Version").IsConcurrencyToken();
-        builder.HasAlternateKey("RepositoryId", nameof(DomainFinding.Id), "InitialRevisionId");
-        builder.Property(x => x.CreatedAt).HasConversion(value => value.UtcTicks, value => new DateTimeOffset(value, TimeSpan.Zero)).HasColumnName("CreatedUtcTicks");
-        builder.Property(x => x.UpdatedAt).HasConversion(value => value.UtcTicks, value => new DateTimeOffset(value, TimeSpan.Zero)).HasColumnName("UpdatedUtcTicks");
-        builder.Property<short>("CreatedOffsetMinutes"); builder.Property<short>("UpdatedOffsetMinutes");
-        builder.HasOne(x => x.InitialContentRevision).WithMany().HasForeignKey("RepositoryId", "InitialRevisionId").OnDelete(DeleteBehavior.Restrict);
-        builder.HasOne(x => x.CurrentContentRevision).WithMany().HasForeignKey("RepositoryId", "CurrentRevisionId").OnDelete(DeleteBehavior.Restrict);
-        builder.HasMany<Note>("notes").WithOne().HasForeignKey(x => x.FindingId);
-        builder.Navigation("notes").UsePropertyAccessMode(PropertyAccessMode.Field).AutoInclude();
-        builder.HasOne<PullRequest>().WithMany().HasForeignKey("RepositoryId", "PullRequestId")
-            .HasPrincipalKey(PullRequestConfiguration.RepositoryId, PullRequestConfiguration.PullRequestId).OnDelete(DeleteBehavior.Restrict);
-        builder.HasIndex(nameof(DomainFinding.CreatedAt), nameof(DomainFinding.Id)).IsDescending(true, false);
-        builder.HasIndex(nameof(DomainFinding.UpdatedAt), nameof(DomainFinding.Id));
+        builder.HasKey(row => row.FindingId);
+        builder.Property(row => row.Version).IsConcurrencyToken();
+        builder.HasAlternateKey(row => new { row.RepositoryId, row.FindingId, row.InitialRevisionId });
+        builder.HasOne(row => row.InitialRevision).WithMany()
+            .HasForeignKey(row => new { row.RepositoryId, row.InitialRevisionId })
+            .OnDelete(DeleteBehavior.Restrict);
+        builder.HasOne(row => row.CurrentRevision).WithMany()
+            .HasForeignKey(row => new { row.RepositoryId, row.CurrentRevisionId })
+            .OnDelete(DeleteBehavior.Restrict);
+        builder.HasMany(row => row.Notes).WithOne()
+            .HasForeignKey(note => note.FindingId);
+        builder.HasOne<PullRequestRow>().WithMany()
+            .HasForeignKey(row => new { row.RepositoryId, row.PullRequestId })
+            .HasPrincipalKey(pullRequest => new { pullRequest.RepositoryId, pullRequest.PullRequestId })
+            .OnDelete(DeleteBehavior.Restrict);
+        builder.HasIndex(row => new { row.CreatedUtcTicks, row.FindingId }).IsDescending(true, false);
+        builder.HasIndex(row => new { row.UpdatedUtcTicks, row.FindingId });
     }
 }
 
 /// <summary>
-/// Maps the annotation owned by the domain Finding and retains its authored order.
+/// Maps the notes of a Finding and keeps their authored order.
 /// </summary>
-internal sealed class NoteConfiguration : IEntityTypeConfiguration<Note>
+internal sealed class FindingNoteConfiguration : IEntityTypeConfiguration<FindingNoteRow>
 {
     /// <inheritdoc/>
-    public void Configure(EntityTypeBuilder<Note> builder)
+    public void Configure(EntityTypeBuilder<FindingNoteRow> builder)
     {
         builder.ToTable("FindingNotes", table => table.HasCheckConstraint("CK_FindingNotes_Ordinal", "Ordinal >= 0"));
-        builder.Property(x => x.Id).HasConversion(value => value.Value, value => new NoteId(value)).HasColumnName("NoteId");
-        builder.Property(x => x.FindingId).HasConversion(value => value.Value, value => new FindingId(value));
-        builder.Property<int>("Ordinal");
-        builder.HasKey(x => new { x.FindingId, x.Id });
-        builder.HasIndex("FindingId", "Ordinal").IsUnique();
-        builder.Property(x => x.Body);
-        builder.Property(x => x.CreatedAt); builder.Property(x => x.UpdatedAt);
-        builder.Property(x => x.Placement).HasConversion(value => ReviewJson.Write(value), value => ReviewJson.Read<CodeReference>(value)).HasColumnName("PlacementJson");
+        builder.HasKey(row => new { row.FindingId, row.NoteId });
+        builder.HasIndex(row => new { row.FindingId, row.Ordinal }).IsUnique();
     }
 }
 
 /// <summary>
-/// Binds an operation receipt to the actual Finding entity.
+/// Maps registration receipts, one per operation key and one per Finding.
 /// </summary>
-internal sealed class RegistrationReceiptConfiguration : IEntityTypeConfiguration<RegistrationReceiptRow>
+internal sealed class FindingRegistrationReceiptConfiguration : IEntityTypeConfiguration<FindingRegistrationReceiptRow>
 {
     /// <inheritdoc/>
-    public void Configure(EntityTypeBuilder<RegistrationReceiptRow> builder)
+    public void Configure(EntityTypeBuilder<FindingRegistrationReceiptRow> builder)
     {
-        builder.ToTable("FindingRegistrationReceipts", table => table.HasCheckConstraint("CK_FindingRegistrationReceipts_Fingerprint", "length(RequestFingerprint) = 32"));
-        builder.HasKey(x => x.OperationKey);
-        builder.Property(x => x.FindingId).HasConversion(value => value.Value, value => new FindingId(value));
-        builder.HasOne(x => x.Finding).WithOne().HasForeignKey<RegistrationReceiptRow>(x => x.FindingId).OnDelete(DeleteBehavior.Restrict);
+        builder.ToTable("FindingRegistrationReceipts", table =>
+            table.HasCheckConstraint("CK_FindingRegistrationReceipts_Fingerprint", "length(RequestFingerprint) = 32"));
+        builder.HasKey(row => row.OperationKey);
+        builder.HasOne<FindingRow>().WithOne()
+            .HasForeignKey<FindingRegistrationReceiptRow>(row => row.FindingId)
+            .OnDelete(DeleteBehavior.Restrict);
     }
 }
 
 /// <summary>
-/// Allocates user-facing numbers independently of aggregate identity.
+/// Maps the database-assigned display numbers of Findings.
 /// </summary>
-internal sealed class FindingDisplayNumberConfiguration : IEntityTypeConfiguration<FindingDisplayNumber>
+internal sealed class FindingDisplayNumberConfiguration : IEntityTypeConfiguration<FindingDisplayNumberRow>
 {
     /// <inheritdoc/>
-    public void Configure(EntityTypeBuilder<FindingDisplayNumber> builder)
+    public void Configure(EntityTypeBuilder<FindingDisplayNumberRow> builder)
     {
-        builder.ToTable("FindingDisplayNumbers"); builder.HasKey(x => x.Number);
-        builder.Property(x => x.FindingId).HasConversion(value => value.Value, value => new FindingId(value));
-        builder.HasOne<DomainFinding>().WithOne().HasForeignKey<FindingDisplayNumber>(x => x.FindingId);
+        builder.ToTable("FindingDisplayNumbers");
+        builder.HasKey(row => row.Number);
+        builder.HasOne<FindingRow>().WithOne()
+            .HasForeignKey<FindingDisplayNumberRow>(row => row.FindingId);
     }
 }

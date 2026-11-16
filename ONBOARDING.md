@@ -58,7 +58,7 @@ For another local stdio client, use:
 
 Set `EPIC_DATABASE` to the prepared path before using that manual command. Restart your client. Source clients registered by setup use a stable named launcher. Run `./epic.ps1 update -Name epic` after stopping clients to publish, verify and select another source build.
 
-Workspace and Index views need a client that advertises the MCP Apps extension at initialize. For any other client, `workspace_open`, `create_workspace` and `index_open` say that the view cannot be displayed and where it is available; the data tools keep working. See [app display checks](tests/Epic.Architecture.Tests/AppDisplayTests.cs).
+Workspace and Index views need a client that advertises the MCP Apps extension at initialize. For any other client, `workspace_open`, `create_workspace` and `index_open` say that the view cannot be displayed and where it is available; the data tools keep working. See [app display checks](tests/Epic.Process.Tests/AppDisplayTests.cs).
 
 ## Workspace links
 
@@ -87,9 +87,9 @@ Set `MCP_MODULES` to a comma-separated list. The registration above enables all 
 | `index` | Knowledge indexes, documents and dossiers. |
 | `workspace-catalog` | Published workspace and repository discovery through `workspace_catalog`. |
 
-An unset or empty `MCP_MODULES` loads Workspace only. Add `workspace-catalog` when selecting Reviews; dependencies must be selected explicitly. See [module boundary checks](tests/Epic.Architecture.Tests/WorkspaceCatalogModuleTests.cs) for catalog ownership and permission changes.
+An unset or empty `MCP_MODULES` loads Workspace only. Add `workspace-catalog` when selecting Reviews; dependencies must be selected explicitly. See [module boundary checks](tests/Epic.Process.Tests/WorkspaceCatalogModuleTests.cs) for catalog ownership and permission changes.
 
-All modules ship in one flat release. Configuration selects active features; modules are not installed independently. `MCP_MODULE_ROOT` is unsupported. Apply database migrations before starting an updated release. See [module composition checks](tests/Epic.Architecture.Tests/CompositionTests.cs) and [dependency rules](tests/Epic.Architecture.Tests/LayeringTests.cs).
+All modules ship in one flat release. Configuration selects active features; modules are not installed independently. `MCP_MODULE_ROOT` is unsupported. Apply database migrations before starting an updated release. See [module composition checks](tests/Epic.Process.Tests/CompositionTests.cs) and [dependency rules](tests/Epic.Architecture.Tests/LayeringTests.cs).
 
 ## Provider credentials
 
@@ -149,7 +149,7 @@ The browser launchers currently forward `EPIC_ADO_PAT` but omit `EPIC_GITHUB_TOK
 
 ## Test execution contract
 
-Contributor checks live in [Build and test](README.md#build-and-test). Published-host tests prepare their own packages and databases, including individual IDE runs; no manual publish is needed. Contract fixtures configure their own storage paths and verify adapter readiness; published-host tests exercise module composition and lifecycle. Each package variant uses its own build directory so publishing cannot replace or invalidate the test runner's build outputs. Keep `pwsh` on `PATH`. `./epic.ps1 test -Suite dotnet` uses Microsoft.Testing.Platform and writes per-module TRX reports under `artifacts/test-results`.
+Contributor checks live in [Build and test](README.md#build-and-test). `dotnet test` and `./epic.ps1 test` run the default .NET suite. Use `./epic.ps1 test -Suite integration` to prepare packages and exercise published hosts, or `-Suite all` for every repository check. The [test execution contract](tests/README.md) owns suite boundaries, prepared-package requirements, IDE execution and artifact paths.
 
 ## Sources
 

@@ -2,6 +2,7 @@ using System.Reflection;
 using System.Text.RegularExpressions;
 using Epic.Mcp;
 using Epic.Mcp.Host;
+using Epic.Testing;
 using Xunit;
 
 namespace Epic.Architecture.Tests;
@@ -23,7 +24,7 @@ public sealed partial class CapabilityActionTests
     [Fact, Trait("Requirement", "authorization")]
     public void ModuleSources_DemandCapabilities_ThroughConstantsOnly()
     {
-        var root = Path.Combine(ServerProcess.Repository, "src");
+        var root = Path.Combine(RepositoryPaths.Root, "src");
 
         var offenders = Directory.EnumerateDirectories(root, "Epic.Modules.*")
             .SelectMany(directory => Directory.EnumerateFiles(directory, "*.cs", SearchOption.AllDirectories))

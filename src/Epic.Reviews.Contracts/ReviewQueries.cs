@@ -35,8 +35,10 @@ public interface IReviewQueryService
     /// <param name="query">Workspace scope, per-collection page size and independent exclusive cursors.</param>
     /// <param name="cancellationToken">Cancels the query and snapshot completion.</param>
     /// <returns>Two bounded pages from one committed state. Each page has its own continuation cursor.</returns>
-    /// <exception cref="ArgumentException">The query or workspace scope is invalid.</exception>
-    /// <exception cref="ArgumentOutOfRangeException">The page size or a cursor is outside its supported range.</exception>
+    /// <exception cref="ArgumentNullException">The query is null.</exception>
+    /// <exception cref="ReviewValidationException">
+    /// The workspace scope is absent, or the page size or a cursor is outside its supported range.
+    /// </exception>
     /// <exception cref="OperationCanceledException">Cancellation is requested.</exception>
     /// <exception cref="ReviewStorageException">The retained store is unavailable or fails an integrity check.</exception>
     Task<ReviewSnapshot> ReadAsync(ReviewQuery query, CancellationToken cancellationToken);
@@ -47,6 +49,7 @@ public interface IReviewQueryService
     /// <param name="findingId">The retained Finding identity, not its display number.</param>
     /// <param name="cancellationToken">Cancels the detail read.</param>
     /// <returns>The retained detail, or null when absent or outside workspace scope.</returns>
+    /// <exception cref="ReviewValidationException">The workspace or the Finding identity is absent.</exception>
     /// <exception cref="ReviewStorageException">The retained store is unavailable or the pinned evidence fails validation.</exception>
     Task<FindingDetail?> FindFindingAsync(Guid workspaceId, string findingId, CancellationToken cancellationToken);
     /// <summary>
@@ -56,6 +59,7 @@ public interface IReviewQueryService
     /// <param name="flagId">The retained Flag identity, not its display number.</param>
     /// <param name="cancellationToken">Cancels the detail read.</param>
     /// <returns>The retained detail, or null when absent or outside workspace scope.</returns>
+    /// <exception cref="ReviewValidationException">The workspace or the Flag identity is absent.</exception>
     /// <exception cref="ReviewStorageException">The retained store is unavailable or the pinned evidence fails validation.</exception>
     Task<FlagDetail?> FindFlagAsync(Guid workspaceId, string flagId, CancellationToken cancellationToken);
 }

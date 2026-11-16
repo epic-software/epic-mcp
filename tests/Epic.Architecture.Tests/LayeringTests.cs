@@ -1,6 +1,7 @@
 using System.Reflection;
 using System.Runtime.CompilerServices;
 using System.Xml.Linq;
+using Epic.Testing;
 using Xunit;
 
 namespace Epic.Architecture.Tests;
@@ -147,14 +148,14 @@ public sealed class LayeringTests
     }
 
     private static IEnumerable<string> SourceProjects() =>
-        Directory.EnumerateFiles(Path.Combine(ServerProcess.Repository, "src"), "*.csproj", SearchOption.AllDirectories)
+        Directory.EnumerateFiles(Path.Combine(RepositoryPaths.Root, "src"), "*.csproj", SearchOption.AllDirectories)
             .Select(path => Path.GetFileNameWithoutExtension(path));
 
     private static IEnumerable<string> ProjectDependencies(string project) =>
         Dependencies(project, "ProjectReference").Select(path => Path.GetFileNameWithoutExtension(path.Replace('\\', '/')));
 
     private static IEnumerable<string> Dependencies(string project, string referenceKind) =>
-        XDocument.Load(Path.Combine(ServerProcess.Repository, "src", project, project + ".csproj"))
+        XDocument.Load(Path.Combine(RepositoryPaths.Root, "src", project, project + ".csproj"))
             .Descendants(referenceKind)
             .Select(reference => (string)reference.Attribute("Include")!);
 }

@@ -2,6 +2,7 @@ using Epic.Database.Migrations;
 using Epic.Reviews.Composition;
 using Epic.Reviews.Contracts;
 using Epic.Reviews.Contracts.Comments;
+using Epic.Reviews.Contracts.Evidence;
 using Epic.Reviews.Contracts.Git;
 using Epic.Reviews.Contracts.PullRequests;
 using Epic.Reviews.Data.Sql;
@@ -114,9 +115,9 @@ internal sealed class ReviewsScenario : IAsyncDisposable
         Clock.Now = RaisedAt;
         try
         {
-            return await ExecuteAsync<IFlagRegistrationStorageService, RegisteredFlag>((storage, token) =>
+            return await ExecuteAsync<IFlagRegistrationService, RegisteredFlag>((storage, token) =>
                 storage.RegisterAsync(new(id, Workspace, Repository, "Queue drops a request", "The accepted request is lost.",
-                    "Flag raiser", evidence ?? new(new("Evidence author", "EA", "author-subject"))), token).AsTask());
+                    "Flag raiser", evidence ?? new(new("Evidence author", "EA", "author-subject"))), token));
         }
         finally { Clock.Now = DecidedAt; }
     }

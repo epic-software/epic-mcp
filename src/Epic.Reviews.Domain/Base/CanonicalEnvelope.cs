@@ -12,6 +12,8 @@ namespace Epic.Reviews.Domain.Base;
 /// The byte layout is frozen: property names, property order, null handling, enum encoding and the default JSON text
 /// encoder reproduce the envelope that earlier builds produced through System.Text.Json reflection, so digests stored
 /// before this writer existed stay valid. Renaming or reordering a domain property no longer changes any digest.
+/// That covers the digest only. The stored evidence documents have their own frozen names, which the SQL
+/// adapter owns; a domain rename must be reflected there, where it is a compile error until it is.
 /// Changing anything in this file changes every stored digest; do that only together with a new envelope version,
 /// a migration of retained revisions and an update of the full-graph vector in the domain tests.
 /// </remarks>

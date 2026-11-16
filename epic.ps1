@@ -13,7 +13,8 @@ param(
   [string]$Runtime,
   [switch]$SelfContained,
   [switch]$Register,
-  [ValidateSet('all', 'scripts', 'dotnet', 'web', 'browser')][string]$Suite = 'all'
+  [ValidateSet('all', 'scripts', 'dotnet', 'integration', 'web', 'browser')][string]$Suite = 'dotnet',
+  [ValidateSet('Debug', 'Release')][string]$Configuration = 'Debug'
 )
 $ErrorActionPreference = 'Stop'
 $repository = $PSScriptRoot
@@ -49,7 +50,8 @@ Epic commands, run with pwsh /path/to/epic.ps1 <command> from any working direct
   update      Verify and activate a source build for the Codex registration -Name epic.
               Stop Epic clients first. Use -Build <previous-directory> to select a build.
   publish     Publish to an empty -Output directory. Add -Runtime <RID> -SelfContained.
-  test        Run all checks. Select -Suite scripts|dotnet|web|browser for a narrower run.
+  test        Run the default .NET suite. Use -Suite integration for published-host checks.
+              Select -Suite all|scripts|dotnet|integration|web|browser; tests accept -Configuration.
   database    Prepare -Database using the selected build. Stop clients and back up first.
   backup      Make an online SQLite backup of -Database. Use -Output <new-file>.
   workspace   Open Workspace in a browser using the selected build and -Database.
@@ -73,6 +75,7 @@ See scripts/README.md for workflow guarantees, prerequisites and recovery.
     'publish' {
       $options = @{ Output = $Output; SelfContained = $SelfContained }
       if ($Runtime) { $options.Runtime = $Runtime }
+      if ($PSBoundParameters.ContainsKey('Configuration')) { $options.Configuration = $Configuration }
       & (Join-Path $repository 'scripts/build/Publish-Epic.ps1') @options
     }
     { $_ -in 'setup', 'update' } {
@@ -102,7 +105,10 @@ See scripts/README.md for workflow guarantees, prerequisites and recovery.
     }
     'test' {
       if ($Suite -in 'all', 'dotnet') {
-        Invoke-Checked dotnet @('test', '--solution', 'Epic.slnx', '--report-trx', '--results-directory', 'artifacts/test-results', '--results-directory-layout', 'per-module')
+        Invoke-Checked dotnet @('test', '--solution', 'Epic.slnx', '-c', $Configuration, '--report-trx', '--results-directory', 'artifacts/test-results', '--results-directory-layout', 'per-module')
+      }
+      if ($Suite -in 'all', 'integration') {
+        & (Join-Path $repository 'scripts/tests/Test-Integration.ps1') -Configuration $Configuration
       }
       if ($Suite -in 'all', 'web', 'browser') {
         foreach ($app in 'web-app', 'index-app') {

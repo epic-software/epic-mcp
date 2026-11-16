@@ -119,8 +119,9 @@ public sealed class RepositoryPullRequestTests
         Assert.Equal(4, detail.Details.CommentCount);
         Assert.Equal(1, source.DetailCount);
         Assert.Empty(store.Retained);
+        Assert.Equal(2, store.MembershipChecks);
+        Assert.Equal(0, store.Listings);
     }
-
 
     [Fact]
     public async Task Review_ValidatesProviderFactsBeforePersistingAndHonorsCancellationBeforeReading()
@@ -129,8 +130,10 @@ public sealed class RepositoryPullRequestTests
         PullRequestSnapshotDto observation = Pull(42) with { TargetRepository = new(" ", "team", "repo") };
         var source = new Source { ObservationOverride = observation };
         var service = new PullRequestReviews(store, store, new Origin(), source);
-        await Assert.ThrowsAsync<ArgumentException>(() =>
+        PullRequestAccessException invalid = await Assert.ThrowsAsync<PullRequestAccessException>(() =>
             service.ReviewAsync(s_workspaceId, s_repositoryId, observation.Identity, CancellationToken.None));
+        Assert.Equal(PullRequestFailureKind.InvalidResponse, invalid.Kind);
+        Assert.IsAssignableFrom<ArgumentException>(invalid.InnerException);
         Assert.Empty(store.Retained);
         using var cancellation = new CancellationTokenSource();
         cancellation.Cancel();
@@ -149,6 +152,8 @@ public sealed class RepositoryPullRequestTests
     private sealed class Store : IPullRequestReviewStorageService, IWorkspaceCatalogQueryService
     {
         internal List<PullRequest> Retained { get; } = [];
+        internal int MembershipChecks { get; private set; }
+        internal int Listings { get; private set; }
         public IReadOnlyList<RepositoryCheckout> ListRepositories(Guid workspaceId, Guid? organizationId = null, CancellationToken cancellationToken = default)
         {
             cancellationToken.ThrowIfCancellationRequested();
@@ -159,8 +164,18 @@ public sealed class RepositoryPullRequestTests
         public IReadOnlyList<WorkspaceSummary> ListWorkspaces(Guid? organizationId = null, CancellationToken cancellationToken = default) => throw new NotSupportedException();
         public WorkspaceSummary? FindWorkspace(Guid workspaceId, CancellationToken cancellationToken = default) => throw new NotSupportedException();
         public RepositoryRegistration? FindRepository(Guid repositoryId, CancellationToken cancellationToken = default) => throw new NotSupportedException();
-        Task<PullRequestReviewReference[]> IPullRequestReviewStorageService.ListAsync(Guid workspaceId, CancellationToken cancellationToken) =>
-            Task.FromResult<PullRequestReviewReference[]>([new(s_repositoryId, Pull(7).Identity)]);
+        Task<PullRequestReviewReference[]> IPullRequestReviewStorageService.ListAsync(Guid workspaceId, CancellationToken cancellationToken)
+        {
+            Listings++;
+            return Task.FromResult<PullRequestReviewReference[]>([new(s_repositoryId, Pull(7).Identity)]);
+        }
+
+        public Task<bool> IsRetainedAsync(Guid workspaceId, Guid repositoryId, PullRequestLocatorDto identity, CancellationToken cancellationToken)
+        {
+            MembershipChecks++;
+            return Task.FromResult(repositoryId == s_repositoryId && identity == Pull(7).Identity);
+        }
+
         public Task RetainAsync(Guid workspaceId, Guid repositoryId, PullRequest pull, CancellationToken cancellationToken)
         {
             Assert.Equal(s_repositoryId, repositoryId);

@@ -80,8 +80,14 @@ public sealed class FindingCommentToolTests
             services.AddSingleton<IFindingCommentService>(probe);
             services.AddSingleton<IReviewQueryService>(probe);
             services.AddSingleton<IFlagDecisionService>(probe);
+            services.AddSingleton<IDecisionActor>(new Actor());
             services.AddSingleton<ICapabilityAuthorization>(authorization);
         }, "reviews_finding_comment_post", new { command.WorkspaceId, command.FindingId, command.RevisionId, command.OperationKey, command.Body, command.Placement }, token);
+    }
+
+    private sealed class Actor : IDecisionActor
+    {
+        public string Name => "Test reviewer";
     }
 
     private sealed class Authorization : ICapabilityAuthorization

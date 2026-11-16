@@ -1,7 +1,9 @@
 using Epic.Reviews.Contracts;
 using Epic.Reviews.Contracts.Comments;
+using Epic.Reviews.Contracts.Findings;
 using Epic.Reviews.Contracts.Git;
 using Epic.Reviews.Contracts.PullRequests;
+using Epic.Reviews.Findings;
 using Epic.Testing;
 using Microsoft.Extensions.DependencyInjection;
 using Xunit;
@@ -46,7 +48,7 @@ public sealed class CommentPublicationAcceptanceTests
         Contracts.FindingDetail detail = (await scenario.FindingAsync(id))!;
         Assert.Equal(posted, Assert.Single(detail.Comments));
         Assert.True(Assert.Single((await scenario.SnapshotAsync()).Findings.Items).HasPostedComment);
-        Epic.Reviews.Finding original = (await scenario.ExecuteAsync<IFindingStorageService, Epic.Reviews.Finding?>((store, token) => store.GetAsync(id, token).AsTask()))!;
+        Epic.Reviews.Contracts.Findings.FindingResponse original = (await scenario.ExecuteAsync<IFindingService, Epic.Reviews.Contracts.Findings.FindingResponse?>((store, token) => store.GetAsync(id, token).AsTask()))!;
         Assert.Empty(original.Detail!.Notes);
         Assert.Equal("comment-revision", detail.CurrentRevision.Id);
     }
@@ -64,7 +66,7 @@ public sealed class CommentPublicationAcceptanceTests
         var command = new PostFindingComment(ReviewsScenario.Workspace, id, "comment-revision", Guid.NewGuid(), "Original comment");
         await PostAsync(scenario, command);
 
-        await Assert.ThrowsAsync<ArgumentException>(() => PostAsync(scenario, command with { Body = "Other comment" }));
+        await Assert.ThrowsAsync<ReviewConflictException>(() => PostAsync(scenario, command with { Body = "Other comment" }));
 
         Assert.Single(probe.Posts);
     }
@@ -89,8 +91,17 @@ public sealed class CommentPublicationAcceptanceTests
             id, invalid == "revision" ? "other-revision" : "comment-revision", Guid.NewGuid(), "Body",
             new(invalid == "path" ? "other.cs" : "src/file.cs", 3, invalid == "range" ? 99 : 4, invalid == "commit" ? "other-head" : "head"));
 
-        await Assert.ThrowsAsync<ArgumentException>(() => PostAsync(scenario, command));
+        // A Finding outside the workspace does not exist for the caller, a superseded revision conflicts with
+        // what is retained, and a placement the evidence does not cover is invalid input.
+        Type expected = invalid switch
+        {
+            "workspace" => typeof(ReviewNotFoundException),
+            "revision" => typeof(ReviewConflictException),
+            _ => typeof(ReviewValidationException)
+        };
+        Exception error = await Assert.ThrowsAnyAsync<Exception>(() => PostAsync(scenario, command));
 
+        Assert.IsType(expected, error);
         Assert.Empty(probe.Posts);
         Assert.Empty((await scenario.FindingAsync(id))!.Comments);
     }
@@ -249,10 +260,10 @@ public sealed class CommentPublicationAcceptanceTests
     {
         PullRequestPayload? pull = withPull ? new(new(provider, "organization", "repository"), 42, null, null,
             "topic", "main", "Change", "active", false, "Author", null, null, null, scenario.Clock.Now) : null;
-        var request = new RegisterFinding("comment-finding", "Concern", "Consequence", "owner", "REPO", "comment-revision", 1,
+        var request = new RegisterFindingRequest("comment-finding", "Concern", "Consequence", "owner", "REPO", "comment-revision", 1,
             "High", "", ReviewsScenario.Repository, new(CodeExcerpts: [new(new("REPO", "head", "src/file.cs", "2-5"),
                 "two\r\nthree\r\nfour\r\nfive", "primary")]), PullRequest: pull);
-        Epic.Reviews.Finding finding = await scenario.ExecuteAsync<FindingService, Epic.Reviews.Finding>((service, token) => service.RegisterAsync(request, token).AsTask());
+        Epic.Reviews.Contracts.Findings.FindingResponse finding = await scenario.ExecuteAsync<IFindingService, Epic.Reviews.Contracts.Findings.FindingResponse>((service, token) => service.RegisterAsync(request, token).AsTask());
         return finding.Id;
     }
 

@@ -1,9 +1,10 @@
 using System.ComponentModel;
 using System.Text;
+using Epic.Reviews.Contracts;
+using Epic.Reviews.Contracts.Evidence;
 using Epic.Reviews.Domain;
 using Epic.Reviews.Domain.Base;
 using Epic.Reviews.Domain.Flag;
-
 
 namespace Epic.Reviews;
 
@@ -21,21 +22,24 @@ public sealed record RegisterFlag(
     [property: Description("Choose Critical, High, Medium or Low. Use Medium when impact is uncertain.")] SeverityLevel Severity = SeverityLevel.Medium,
     [property: Description("Include the full review report if available.")] string? ReportMarkdown = null)
 {
+    private const string InitialRevisionPrefix = "flag-";
+
     /// <summary>
     /// Constructs the aggregate before its evidence can be persisted.
     /// </summary>
     /// <param name="repositoryKey">Registered repository scope for the initial immutable revision.</param>
     /// <param name="now">Raising instant supplied by the operation clock, including its UTC offset.</param>
-    /// <returns>A Raised aggregate. Storage still owns membership checks and atomic persistence.</returns>
-    public Flag Raise(string repositoryKey, DateTimeOffset now)
+    /// <returns>A Raised aggregate. The registration use case still owns membership checks and persistence.</returns>
+    /// <exception cref="ReviewValidationException">An identity, required text or evidence relationship is invalid.</exception>
+    public Flag Raise(string repositoryKey, DateTimeOffset now) => ReviewAdmission.Admit(() =>
     {
         ArgumentNullException.ThrowIfNull(Evidence);
         var id = new FlagId(FlagId);
-        var reference = new RevisionReference(new(new(repositoryKey)), new("flag-" + id.Value));
-        ConcernContent content = Evidence.ToContent(Title, ShortDescription, Severity.ToString());
-        var report = Encoding.UTF8.GetBytes((ReportMarkdown ?? "").ReplaceLineEndings("\r\n"));
-        return Flag.Raise(id, new OwnerReference(WorkspaceId.ToString("D")), new(reference, 1, content, report), now, RaisedBy);
-    }
+        RevisionReference reference = RevisionReferences.For(repositoryKey, InitialRevisionPrefix + id.Value);
+        ConcernContent content = EvidencePayloadMapper.ToContent(Evidence, Title, ShortDescription, Severity.ToString());
+        var revision = new ConcernContentRevision(reference, FlagReport.SchemaVersion, content, FlagReport.ToBytes(ReportMarkdown));
+        return Flag.Raise(id, new OwnerReference(WorkspaceId.ToString("D")), revision, now, RaisedBy);
+    });
 }
 
 /// <summary>
@@ -44,31 +48,19 @@ public sealed record RegisterFlag(
 public sealed record RegisteredFlag(string Id, string DisplayId, string Status, string Title, string Severity, string RevisionId);
 
 /// <summary>
-/// Commits the Flag, its evidence and its display identity together.
+/// Turns the report text of a Flag command into the exact bytes a revision retains.
 /// </summary>
-public interface IFlagRegistrationStorageService
+internal static class FlagReport
 {
     /// <summary>
-    /// Persists an observation under its registered workspace and repository.
+    /// The evidence schema version of every revision a Flag command creates.
     /// </summary>
-    /// <param name="request">Caller-owned identity, attribution and complete initial evidence package.</param>
-    /// <param name="cancellationToken">Cancels admission and writes before commit.</param>
-    /// <returns>The committed Flag and display identity. An uncertain result requires reconciliation.</returns>
-    ValueTask<RegisteredFlag> RegisterAsync(RegisterFlag request, CancellationToken cancellationToken);
+    internal const int SchemaVersion = 1;
 
     /// <summary>
-    /// Commits coherent replacement evidence only while the scoped Flag remains Raised.
+    /// Encodes the report as UTF-8 with CRLF line endings.
     /// </summary>
-    /// <param name="request">The retained Flag, selected workspace and complete replacement revision.</param>
-    /// <param name="cancellationToken">Cancels before commit; cancellation cannot undo an acknowledged commit.</param>
-    /// <returns>The retained Flag and its committed revision identity.</returns>
-    /// <remarks>
-    /// Each call owns its context and transaction. Concurrent writers serialize before reading.
-    /// Keep supplied evidence arrays unchanged until completion. Reconcile an uncertain commit with the identical revision payload.
-    /// </remarks>
-    /// <exception cref="InvalidOperationException">The Flag already has a terminal verdict.</exception>
-    /// <exception cref="ArgumentException">The evidence is incoherent or rewrites a revision identity.</exception>
-    /// <exception cref="Epic.Reviews.Contracts.FlagNotFoundException">The Flag is absent from the selected workspace.</exception>
-    /// <exception cref="FindingStorageException">Storage fails; an uncertain commit requires an identical retry.</exception>
-    ValueTask<RegisteredFlag> ReviseAsync(ReviseFlag request, CancellationToken cancellationToken);
+    /// <param name="markdown">The report text with any line endings, or null for an empty report.</param>
+    /// <returns>The bytes a revision accepts.</returns>
+    internal static byte[] ToBytes(string? markdown) => Encoding.UTF8.GetBytes((markdown ?? "").ReplaceLineEndings("\r\n"));
 }

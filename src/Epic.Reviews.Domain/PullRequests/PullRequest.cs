@@ -32,7 +32,7 @@ public sealed class PullRequest
     /// <summary>
     /// Provider identity of the repository receiving the change.
     /// </summary>
-    public PullRequestRepository TargetRepository { get; private set; } = null!;
+    public PullRequestRepository TargetRepository { get; }
     /// <summary>
     /// Provider number when one exists.
     /// </summary>
@@ -119,17 +119,8 @@ public sealed class PullRequest
         PullRequestRepository? sourceRepository, string? sourceRefName, string? targetRefName,
         string? title, string? status, bool? isDraft, string? createdBy, DateTimeOffset? createdAtUtc,
         DateTimeOffset? closedAtUtc, Uri? webUrl, DateTimeOffset observedAtUtc)
-        : this(number, externalReference, sourceRepository, sourceRefName, targetRefName, title, status, isDraft,
-            createdBy, createdAtUtc, closedAtUtc, webUrl, observedAtUtc)
     {
         TargetRepository = targetRepository ?? throw new ArgumentNullException(nameof(targetRepository));
-    }
-
-    // The repository identity is restored separately from these observed facts.
-    private PullRequest(long? number, string? externalReference, PullRequestRepository? sourceRepository,
-        string? sourceRefName, string? targetRefName, string? title, string? status, bool? isDraft,
-        string? createdBy, DateTimeOffset? createdAtUtc, DateTimeOffset? closedAtUtc, Uri? webUrl, DateTimeOffset observedAtUtc)
-    {
         if (number is <= 0 || number is null && string.IsNullOrWhiteSpace(externalReference))
         {
             throw new ArgumentException("A pull request needs a positive number or an external reference.", nameof(number));

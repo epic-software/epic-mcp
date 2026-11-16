@@ -1,7 +1,10 @@
 using Epic.Database.Migrations;
 using Epic.Infra.Sqlite;
 using Epic.Reviews;
+using Epic.Reviews.Contracts;
+using Epic.Reviews.Contracts.Findings;
 using Epic.Reviews.Data.Sql;
+using Epic.Reviews.Findings;
 using Epic.Workspace;
 using Epic.Workspace.Contracts;
 using Epic.Workspace.Data.Sql;
@@ -131,13 +134,13 @@ public sealed class WorkspaceEfPersistenceTests
         services.AddWorkspacePersistence(path);
         services.AddReviewsPersistence(path);
         await using ServiceProvider provider = services.BuildServiceProvider();
-        var service = new Epic.Reviews.FindingService(provider.GetRequiredService<Epic.Reviews.IFindingStorageService>());
+        var service = new FindingService(provider.GetRequiredService<IFindingStorageService>(), provider.GetRequiredService<IWorkspaceCatalogQueryService>(), TimeProvider.System);
         var repository = Guid.NewGuid();
-        var request = new Epic.Reviews.RegisterFinding("independent-operation", "Title", "Description", "Owner",
+        var request = new Epic.Reviews.Contracts.Findings.RegisterFindingRequest("independent-operation", "Title", "Description", "Owner",
             "repository", "revision", 1, "High", "", repository);
 
         // Admission goes through the catalog port; the Findings table never gains a foreign key into the Workspace tables.
-        await Assert.ThrowsAsync<ArgumentException>(() => service.RegisterAsync(request, CancellationToken.None).AsTask());
+        await Assert.ThrowsAsync<ReviewValidationException>(() => service.RegisterAsync(request, CancellationToken.None).AsTask());
         Assert.Null(provider.GetRequiredService<IWorkspaceCatalogQueryService>().FindRepository(repository));
         await using (EpicDbContext rejected = EpicDbContextFactory.Create(path))
         {
@@ -145,7 +148,7 @@ public sealed class WorkspaceEfPersistenceTests
             rejected.InsertRepository(repository.ToString("D"), WorkspaceCatalogScope.OrganizationId.ToString("D"), "Local");
         }
 
-        Finding finding = await service.RegisterAsync(request, CancellationToken.None);
+        FindingResponse finding = await service.RegisterAsync(request, CancellationToken.None);
         Assert.Equal(finding, await service.RegisterAsync(request, CancellationToken.None));
         Assert.Empty(provider.GetRequiredService<IWorkspaceCatalogQueryService>().ListWorkspaces());
         await using EpicDbContext db = EpicDbContextFactory.Create(path);

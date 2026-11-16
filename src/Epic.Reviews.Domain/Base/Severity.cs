@@ -44,6 +44,13 @@ public sealed record Severity
     public string DisplayValue => LevelName(Value) ?? nameof(SeverityLevel.Medium);
 
     /// <summary>
+    /// Places the retained label on the current scale.
+    /// </summary>
+    /// <value>The level the label names, compared without case, or Medium for a historical label outside the scale.</value>
+    [JsonIgnore]
+    public SeverityLevel Level => Enum.TryParse(LevelName(Value), out SeverityLevel level) ? level : SeverityLevel.Medium;
+
+    /// <summary>
     /// Validates and canonicalizes a newly authored severity.
     /// </summary>
     /// <param name="value">Critical, High, Medium or Low, compared without case and without trimming.</param>

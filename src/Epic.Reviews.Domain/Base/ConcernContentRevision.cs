@@ -17,9 +17,7 @@ namespace Epic.Reviews.Domain.Base;
 /// </remarks>
 public sealed class ConcernContentRevision
 {
-#pragma warning disable IDE1006 // EF Core binds this field-only property by its exact name; renaming it needs a model snapshot change.
-    private readonly byte[] reportBytes;
-#pragma warning restore IDE1006
+    private readonly byte[] _reportBytes;
     private readonly byte[] _canonicalEnvelope;
     private static readonly UTF8Encoding s_strictUtf8 = new(false, true);
 
@@ -44,12 +42,6 @@ public sealed class ConcernContentRevision
     /// </summary>
     public string Digest { get; }
 
-    private ConcernContentRevision()
-    {
-        Reference = null!; Content = null!; Digest = null!;
-        reportBytes = []; _canonicalEnvelope = [];
-    }
-
     /// <summary>
     /// Snapshots evidence without silently normalizing report bytes.
     /// </summary>
@@ -67,18 +59,27 @@ public sealed class ConcernContentRevision
         ArgumentNullException.ThrowIfNull(content);
         ArgumentNullException.ThrowIfNull(reportBytes);
         ArgumentOutOfRangeException.ThrowIfNegativeOrZero(schemaVersion);
-        this.reportBytes = (byte[])reportBytes.Clone();
-        try { _ = s_strictUtf8.GetString(this.reportBytes); }
-        catch (DecoderFallbackException error) { throw new ArgumentException("Report bytes must be valid UTF-8.", nameof(reportBytes), error); }
-        for (var index = 0; index < this.reportBytes.Length; index++)
+        _reportBytes = (byte[])reportBytes.Clone();
+        try
         {
-            var value = this.reportBytes[index];
-            if (value == 13 && (index + 1 == this.reportBytes.Length || this.reportBytes[index + 1] != 10) ||
-                value == 10 && (index == 0 || this.reportBytes[index - 1] != 13))
+            _ = s_strictUtf8.GetString(_reportBytes);
+        }
+        catch (DecoderFallbackException error)
+        {
+            throw new ArgumentException("Report bytes must be valid UTF-8.", nameof(reportBytes), error);
+        }
+
+        for (var index = 0; index < _reportBytes.Length; index++)
+        {
+            var value = _reportBytes[index];
+            if (value == 13 && (index + 1 == _reportBytes.Length || _reportBytes[index + 1] != 10) ||
+                value == 10 && (index == 0 || _reportBytes[index - 1] != 13))
             {
                 throw new ArgumentException("Report bytes must use CRLF line endings.", nameof(reportBytes));
             }
         }
+
+
         Reference = reference;
         SchemaVersion = schemaVersion;
         Content = content;
@@ -89,9 +90,9 @@ public sealed class ConcernContentRevision
         BinaryPrimitives.WriteInt32BigEndian(length, _canonicalEnvelope.Length);
         hash.AppendData(length);
         hash.AppendData(_canonicalEnvelope);
-        BinaryPrimitives.WriteInt32BigEndian(length, this.reportBytes.Length);
+        BinaryPrimitives.WriteInt32BigEndian(length, _reportBytes.Length);
         hash.AppendData(length);
-        hash.AppendData(this.reportBytes);
+        hash.AppendData(_reportBytes);
         Digest = Convert.ToHexStringLower(hash.GetHashAndReset());
     }
 
@@ -99,7 +100,7 @@ public sealed class ConcernContentRevision
     /// Returns a defensive copy so callers cannot rewrite retained evidence.
     /// </summary>
     /// <returns>A new array of the exact supplied bytes; O(n) time and allocation.</returns>
-    public byte[] GetReportBytes() => (byte[])reportBytes.Clone();
+    public byte[] GetReportBytes() => (byte[])_reportBytes.Clone();
 
     /// <summary>
     /// Compares scoped authored content for possible reuse without trusting a digest alone.
@@ -109,5 +110,5 @@ public sealed class ConcernContentRevision
     /// <remarks>Worst-case O(n). This method grants no repository or tenant access.</remarks>
     public bool HasSameContent(ConcernContentRevision? other) => other is not null &&
         Digest == other.Digest && _canonicalEnvelope.AsSpan().SequenceEqual(other._canonicalEnvelope) &&
-        reportBytes.AsSpan().SequenceEqual(other.reportBytes);
+        _reportBytes.AsSpan().SequenceEqual(other._reportBytes);
 }

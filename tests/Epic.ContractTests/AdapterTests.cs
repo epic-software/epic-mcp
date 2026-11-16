@@ -1,6 +1,9 @@
 using Epic.Database.Migrations;
 using Epic.Reviews;
+using Epic.Reviews.Contracts;
+using Epic.Reviews.Contracts.Findings;
 using Epic.Reviews.Data.Sql;
+using Epic.Reviews.Findings;
 using Epic.Testing;
 using Microsoft.EntityFrameworkCore;
 using ModelContextProtocol;
@@ -16,16 +19,16 @@ public sealed class AdapterTests
     {
         using var directory = new TemporaryDirectory();
         var path = Path.Combine(directory.Path, "reviews.db");
-        var request = new RegisterFinding("operation-29", "Title 31", "Description 43", "owner-17", "repo-19", "revision-23", 1, "High", "YQ0K", FixtureIds.Repository);
-        Finding committed;
-        SqliteFindingStorageService initial = ReviewAdapters.Findings(new TestContextFactory(path));
+        var request = new RegisterFindingRequest("operation-29", "Title 31", "Description 43", "owner-17", "repo-19", "revision-23", 1, "High", "YQ0K", FixtureIds.Repository);
+        FindingResponse committed;
+        FindingService initial = ReviewAdapters.FindingService(new TestContextFactory(path));
         await EpicDatabaseMigrator.ApplyAsync(path);
 
         await CatalogSeed.EnsureRepositoryAsync(path, FixtureIds.Repository);
-        committed = await new FindingService(initial).RegisterAsync(request, CancellationToken.None);
-        SqliteFindingStorageService subject = ReviewAdapters.Findings(new TestContextFactory(path));
+        committed = await initial.RegisterAsync(request, CancellationToken.None);
+        FindingService subject = ReviewAdapters.FindingService(new TestContextFactory(path));
 
-        Finding result = await new FindingService(subject).RegisterAsync(request, CancellationToken.None);
+        FindingResponse result = await subject.RegisterAsync(request, CancellationToken.None);
 
         Assert.Equal(committed, result);
         Assert.Equal("operation-29", result.OperationKey);
@@ -37,14 +40,14 @@ public sealed class AdapterTests
     public async Task RegisterAsync_ReusedKeyWithDifferentPayload_RejectsConflict()
     {
         using var directory = new TemporaryDirectory();
-        SqliteFindingStorageService subject = ReviewAdapters.Findings(new TestContextFactory(Path.Combine(directory.Path, "reviews.db")));
+        FindingService subject = ReviewAdapters.FindingService(new TestContextFactory(Path.Combine(directory.Path, "reviews.db")));
         await EpicDatabaseMigrator.ApplyAsync(Path.Combine(directory.Path, "reviews.db"));
 
         await CatalogSeed.EnsureRepositoryAsync(Path.Combine(directory.Path, "reviews.db"), FixtureIds.Repository);
-        await new FindingService(subject).RegisterAsync(new("operation-29", "Title 31", "Description 43", "owner-17", "repo-19", "revision-23", 1, "High", "YQ0K", FixtureIds.Repository), CancellationToken.None);
+        await subject.RegisterAsync(new("operation-29", "Title 31", "Description 43", "owner-17", "repo-19", "revision-23", 1, "High", "YQ0K", FixtureIds.Repository), CancellationToken.None);
 
-        ArgumentException error = await Assert.ThrowsAsync<ArgumentException>(() =>
-            new FindingService(subject).RegisterAsync(new("operation-29", "Different title 47", "Different description 53", "owner-17", "repo-19", "revision-23", 1, "High", "", FixtureIds.Repository), CancellationToken.None).AsTask());
+        ReviewConflictException error = await Assert.ThrowsAsync<ReviewConflictException>(() =>
+            subject.RegisterAsync(new("operation-29", "Different title 47", "Different description 53", "owner-17", "repo-19", "revision-23", 1, "High", "", FixtureIds.Repository), CancellationToken.None).AsTask());
 
         Assert.Contains("Operation key", error.Message, StringComparison.Ordinal);
     }
@@ -53,13 +56,13 @@ public sealed class AdapterTests
     public async Task GetAsync_StoredFinding_MapsAllFieldsWithoutSwapping()
     {
         using var directory = new TemporaryDirectory();
-        SqliteFindingStorageService subject = ReviewAdapters.Findings(new TestContextFactory(Path.Combine(directory.Path, "reviews.db")));
+        FindingService subject = ReviewAdapters.FindingService(new TestContextFactory(Path.Combine(directory.Path, "reviews.db")));
         await EpicDatabaseMigrator.ApplyAsync(Path.Combine(directory.Path, "reviews.db"));
 
         await CatalogSeed.EnsureRepositoryAsync(Path.Combine(directory.Path, "reviews.db"), FixtureIds.Repository);
-        Finding expected = await new FindingService(subject).RegisterAsync(new("operation-29", "Title 31", "Description 43", "owner-17", "repo-19", "revision-23", 1, "High", "YQ0K", FixtureIds.Repository), CancellationToken.None);
+        FindingResponse expected = await subject.RegisterAsync(new("operation-29", "Title 31", "Description 43", "owner-17", "repo-19", "revision-23", 1, "High", "YQ0K", FixtureIds.Repository), CancellationToken.None);
 
-        Finding? result = await subject.GetAsync(expected.Id, CancellationToken.None);
+        FindingResponse? result = await subject.GetAsync(expected.Id, CancellationToken.None);
 
         Assert.NotNull(result?.Detail);
         Assert.Equal(expected, result with { Detail = null });
@@ -76,14 +79,14 @@ public sealed class AdapterTests
     public async Task QueryAsync_MatchingDescription_ReturnsOnlyMatchingFinding()
     {
         using var directory = new TemporaryDirectory();
-        SqliteFindingStorageService subject = ReviewAdapters.Findings(new TestContextFactory(Path.Combine(directory.Path, "reviews.db")));
+        FindingService subject = ReviewAdapters.FindingService(new TestContextFactory(Path.Combine(directory.Path, "reviews.db")));
         await EpicDatabaseMigrator.ApplyAsync(Path.Combine(directory.Path, "reviews.db"));
 
         await CatalogSeed.EnsureRepositoryAsync(Path.Combine(directory.Path, "reviews.db"), FixtureIds.Repository);
-        Finding expected = await new FindingService(subject).RegisterAsync(new("key-17", "Title 29", "Needle 31", "owner-17", "repo-19", "revision-23", 1, "High", "", FixtureIds.Repository), CancellationToken.None);
-        await new FindingService(subject).RegisterAsync(new("key-43", "Different 47", "Excluded 53", "owner-17", "repo-19", "revision-24", 1, "High", "", FixtureIds.Repository), CancellationToken.None);
+        FindingResponse expected = await subject.RegisterAsync(new("key-17", "Title 29", "Needle 31", "owner-17", "repo-19", "revision-23", 1, "High", "", FixtureIds.Repository), CancellationToken.None);
+        await subject.RegisterAsync(new("key-43", "Different 47", "Excluded 53", "owner-17", "repo-19", "revision-24", 1, "High", "", FixtureIds.Repository), CancellationToken.None);
 
-        IReadOnlyList<Finding> result = await subject.QueryAsync(" needle ", CancellationToken.None);
+        IReadOnlyList<FindingResponse> result = await subject.QueryAsync(" needle ", CancellationToken.None);
 
         Assert.Equal(expected, Assert.Single(result));
     }
@@ -92,13 +95,13 @@ public sealed class AdapterTests
     public async Task RegisterAsync_ConcurrentSameOperation_CommitsOneIdentity()
     {
         using var directory = new TemporaryDirectory();
-        SqliteFindingStorageService subject = ReviewAdapters.Findings(new TestContextFactory(Path.Combine(directory.Path, "reviews.db")));
+        FindingService subject = ReviewAdapters.FindingService(new TestContextFactory(Path.Combine(directory.Path, "reviews.db")));
         await EpicDatabaseMigrator.ApplyAsync(Path.Combine(directory.Path, "reviews.db"));
 
         await CatalogSeed.EnsureRepositoryAsync(Path.Combine(directory.Path, "reviews.db"), FixtureIds.Repository);
-        var request = new RegisterFinding("operation-29", "Title 31", "Description 43", "owner-17", "repo-19", "revision-23", 1, "High", "YQ0K", FixtureIds.Repository);
+        var request = new RegisterFindingRequest("operation-29", "Title 31", "Description 43", "owner-17", "repo-19", "revision-23", 1, "High", "YQ0K", FixtureIds.Repository);
 
-        Finding[] results = await Task.WhenAll(Enumerable.Range(0, 100).Select(_ => new FindingService(subject).RegisterAsync(request, CancellationToken.None).AsTask()));
+        FindingResponse[] results = await Task.WhenAll(Enumerable.Range(0, 100).Select(_ => subject.RegisterAsync(request, CancellationToken.None).AsTask()));
 
         Assert.Equal(100, results.Length);
         Assert.Single(results.Select(result => result.Id).Distinct(StringComparer.Ordinal));
@@ -115,14 +118,14 @@ public sealed class AdapterTests
     {
         using var directory = new TemporaryDirectory();
         var path = Path.Combine(directory.Path, "reviews.db");
-        SqliteFindingStorageService subject = ReviewAdapters.Findings(new TestContextFactory(path));
+        FindingService subject = ReviewAdapters.FindingService(new TestContextFactory(path));
         // A directory cannot be opened as a SQLite database on Windows or Linux.
         Directory.CreateDirectory(path);
 
-        FindingStorageException error = await Assert.ThrowsAsync<FindingStorageException>(() => subject.QueryAsync(null, CancellationToken.None).AsTask());
+        ReviewStorageException error = await Assert.ThrowsAsync<ReviewStorageException>(() => subject.QueryAsync(null, CancellationToken.None).AsTask());
 
         Assert.IsType<Microsoft.Data.Sqlite.SqliteException>(error.InnerException);
-        Assert.Equal(FindingStorageFailure.Unavailable, error.Failure);
+        Assert.Equal(ReviewStorageFailure.Unavailable, error.Failure);
         Assert.DoesNotContain(path, error.Message, StringComparison.Ordinal);
     }
 }

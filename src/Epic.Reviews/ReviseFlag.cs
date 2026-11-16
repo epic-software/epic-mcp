@@ -1,4 +1,5 @@
-using System.Text;
+using Epic.Reviews.Contracts;
+using Epic.Reviews.Contracts.Evidence;
 using Epic.Reviews.Domain;
 using Epic.Reviews.Domain.Base;
 
@@ -23,12 +24,12 @@ public sealed record ReviseFlag(string FlagId, Guid WorkspaceId, string Revision
     /// </summary>
     /// <param name="repositoryKey">The repository key retained by the Flag.</param>
     /// <returns>Immutable evidence with caller-assigned revision identity.</returns>
-    /// <exception cref="ArgumentException">Evidence is incoherent or required text is blank.</exception>
-    public ConcernContentRevision ToRevision(string repositoryKey)
+    /// <exception cref="ReviewValidationException">Evidence is incoherent or required text is blank.</exception>
+    public ConcernContentRevision ToRevision(string repositoryKey) => ReviewAdmission.Admit(() =>
     {
         ArgumentNullException.ThrowIfNull(Evidence);
-        var reference = new RevisionReference(new(new(repositoryKey)), new(RevisionId));
-        byte[] report = Encoding.UTF8.GetBytes((ReportMarkdown ?? "").ReplaceLineEndings("\r\n"));
-        return new(reference, 1, Evidence.ToContent(Title, ShortDescription, Severity.ToString()), report);
-    }
+        RevisionReference reference = RevisionReferences.For(repositoryKey, RevisionId);
+        ConcernContent content = EvidencePayloadMapper.ToContent(Evidence, Title, ShortDescription, Severity.ToString());
+        return new ConcernContentRevision(reference, FlagReport.SchemaVersion, content, FlagReport.ToBytes(ReportMarkdown));
+    });
 }

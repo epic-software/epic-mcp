@@ -3,8 +3,11 @@ using Epic.Database.Migrations;
 using Epic.Infra.Sqlite;
 using Epic.Reviews;
 using Epic.Reviews.Contracts;
+using Epic.Reviews.Contracts.Evidence;
+using Epic.Reviews.Contracts.Findings;
 using Epic.Reviews.Data.Sql;
 using Epic.Reviews.Domain.Base;
+using Epic.Reviews.Findings;
 using Microsoft.Data.Sqlite;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.EntityFrameworkCore.Diagnostics;
@@ -262,10 +265,10 @@ public sealed class ReviewWorkflowTests
         await fixture.RaiseAsync("json");
         FlagDecisionReceipt receipt = await fixture.DecideAsync("json", FlagVerdict.Accepted);
         SqliteFindingStorageService findings = ReviewAdapters.Findings(new Factory(fixture.Path));
-        Finding original = (await findings.GetAsync(receipt.FindingId!, CancellationToken.None))!;
-        ConcernContentRevision next = new RegisterFinding("next", "Current", "Consequence", "owner",
-            original.Detail!.InitialRevision.RepositoryKey, "current", 1, "High", "", fixture.Repository).Validate().Revision;
-        await findings.ReviseAsync(receipt.FindingId!, next, fixture.Now.AddMinutes(1), CancellationToken.None);
+        FindingResponse original = (await ReviewAdapters.FindingService(new Factory(fixture.Path)).GetAsync(receipt.FindingId!, CancellationToken.None))!;
+        ConcernContentRevision next = FindingRequestMapper.Admit(new RegisterFindingRequest("next", "Current", "Consequence", "owner",
+            original.Detail!.InitialRevision.RepositoryKey, "current", 1, "High", "", fixture.Repository)).Revision;
+        await findings.ReviseAsync(new(receipt.FindingId!), next, fixture.Now.AddMinutes(1), CancellationToken.None);
         await using (EpicDbContext db = EpicDbContextFactory.Create(fixture.Path))
         {
             var revision = target == "current" ? "current" : "flag-json";
@@ -301,7 +304,7 @@ public sealed class ReviewWorkflowTests
     {
         using var directory = new TemporaryDirectory();
         Fixture fixture = await Fixture.CreateAsync(directory);
-        await Assert.ThrowsAsync<ArgumentOutOfRangeException>(() => fixture.Query.ReadAsync(new(fixture.Workspace, size), CancellationToken.None));
+        await Assert.ThrowsAsync<ReviewValidationException>(() => fixture.Query.ReadAsync(new(fixture.Workspace, size), CancellationToken.None));
     }
 
     [Fact]
@@ -314,7 +317,7 @@ public sealed class ReviewWorkflowTests
                 {"startLine":-1,"endLine":2},{"startLine":45,"endLine":42},{"startLine":42,"endLine":43}]}}}
             """;
         var evidence = new EvidencePayload(CodeExcerpts: [new(new("source-repository", "commit", "File.cs", "42-43"), "first\r\nsecond", "excerpt")]);
-        Finding retained = await new FindingService(ReviewAdapters.Findings(new Factory(fixture.Path))).RegisterAsync(
+        FindingResponse retained = await ReviewAdapters.FindingService(new Factory(fixture.Path)).RegisterAsync(
             new("imported", "Concern", "Consequence", "owner", "authored-key", "imported", 1, "High", "", fixture.Repository,
                 OptionalEvidence: evidence, BlockMetadata: metadata), CancellationToken.None);
         Reviews.Contracts.FindingDetail? detail = await fixture.Query.FindFindingAsync(fixture.Workspace, retained.Id, CancellationToken.None);
@@ -336,7 +339,7 @@ public sealed class ReviewWorkflowTests
         internal IReviewQueryService Query => ReviewAdapters.Query(new Factory(path, interceptor));
         internal IFlagDecisionService Decisions => new FlagDecisionService(ReviewAdapters.Decisions(new Factory(path)), new Clock(Now));
         internal Task<FlagDecisionReceipt> DecideAsync(string id, FlagVerdict verdict) => Decisions.DecideAsync(new(workspace, id, verdict, "Decision reviewer"), CancellationToken.None);
-        internal async Task RaiseAsync(string id, EvidencePayload? evidence = null) => await ReviewAdapters.Findings(new Factory(path)).RegisterAsync(
+        internal async Task RaiseAsync(string id, EvidencePayload? evidence = null) => await ReviewAdapters.Flags(new Factory(path), new Clock(Now)).RegisterAsync(
             new RegisterFlag(id, workspace, repository, "Concern " + id, "Consequence", "Flag raiser", evidence ?? new(new("Evidence author"))), CancellationToken.None);
 
         internal static async Task<Fixture> CreateAsync(TemporaryDirectory directory, DbCommandInterceptor? interceptor = null)

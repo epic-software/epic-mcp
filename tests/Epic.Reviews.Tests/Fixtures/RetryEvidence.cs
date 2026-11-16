@@ -1,7 +1,9 @@
 using System.Text;
 using Epic.Reviews.Contracts;
+using Epic.Reviews.Contracts.Evidence;
 using Epic.Reviews.Data.Sql;
 using Epic.Reviews.Domain.Base;
+using Epic.Testing;
 using Microsoft.EntityFrameworkCore;
 using Xunit;
 
@@ -46,10 +48,10 @@ internal static class RetryEvidence
         scenario.Clock.Now = ReviewsScenario.RaisedAt;
         try
         {
-            return await scenario.ExecuteAsync<IFlagRegistrationStorageService, RegisteredFlag>((storage, token) =>
+            return await scenario.ExecuteAsync<IFlagRegistrationService, RegisteredFlag>((storage, token) =>
                 storage.RegisterAsync(new(FlagId, ReviewsScenario.Workspace, ReviewsScenario.Repository,
                     "Retry drops its payload", "A retried job loses invoice-42.", "Flag raiser",
-                    evidence ?? new(new("Original author", "OA", "original-subject")), ReportMarkdown: ReportA), token).AsTask());
+                    evidence ?? new(new("Original author", "OA", "original-subject")), ReportMarkdown: ReportA), token));
         }
         finally { scenario.Clock.Now = ReviewsScenario.DecidedAt; }
     }
@@ -64,8 +66,8 @@ internal static class RetryEvidence
             "The replacement job omits invoice-42.", evidence ?? Complete, Domain.SeverityLevel.High, ReportB);
 
     internal static Task<RegisteredFlag> ReviseAsync(ReviewsScenario scenario, ReviseFlag? request = null) =>
-        scenario.ExecuteAsync<IFlagRegistrationStorageService, RegisteredFlag>((storage, token) =>
-            storage.ReviseAsync(request ?? Revision(), token).AsTask());
+        scenario.ExecuteAsync<IFlagRegistrationService, RegisteredFlag>((storage, token) =>
+            storage.ReviseAsync(request ?? Revision(), token));
 
     /// <summary>
     /// Requires Raised B to survive provider recreation before acceptance cases begin their decision act.
@@ -88,13 +90,12 @@ internal static class RetryEvidence
     internal static async Task AssertRetainedRevisionsAsync(ReviewsScenario scenario)
     {
         await using ReviewsDbContext db = scenario.OpenContext();
-        ConcernContentRevision[] revisions = await db.Set<ConcernContentRevision>().AsNoTracking()
-            .OrderBy(item => EF.Property<string>(item, "RevisionId")).ToArrayAsync(scenario.Token);
-        Assert.Equal(new[] { RevisionA, RevisionB }, revisions.Select(item => item.Reference.RevisionId.Value));
-        Assert.Equal("Retry drops its payload", revisions[0].Content.Title);
-        Assert.Equal(ReportA, Encoding.UTF8.GetString(revisions[0].GetReportBytes()));
-        Assert.Equal("Retry drops its payload after requeue", revisions[1].Content.Title);
-        Assert.Equal(ReportB, Encoding.UTF8.GetString(revisions[1].GetReportBytes()));
+        ReviewTestData.StoredRevision[] revisions = await ReviewTestData.ReadRevisionsAsync(db, scenario.Token);
+        Assert.Equal(new[] { RevisionA, RevisionB }, revisions.Select(item => item.RevisionId));
+        Assert.Equal("Retry drops its payload", revisions[0].Title);
+        Assert.Equal(ReportA, Encoding.UTF8.GetString(revisions[0].ReportBytes));
+        Assert.Equal("Retry drops its payload after requeue", revisions[1].Title);
+        Assert.Equal(ReportB, Encoding.UTF8.GetString(revisions[1].ReportBytes));
     }
 
     /// <summary>

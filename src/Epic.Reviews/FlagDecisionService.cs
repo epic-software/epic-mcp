@@ -10,22 +10,28 @@ namespace Epic.Reviews;
 /// </summary>
 public sealed class FlagDecisionService(IFlagDecisionStorageService storage, TimeProvider clock) : IFlagDecisionService
 {
+    private const string DecisionOperationPrefix = "flag-decision:";
+
     /// <inheritdoc/>
     public async Task<FlagDecisionReceipt> DecideAsync(DecideFlag command, CancellationToken cancellationToken)
     {
         ArgumentNullException.ThrowIfNull(command);
         if (command.WorkspaceId == Guid.Empty)
         {
-            throw new ArgumentException("A workspace ID is required.", nameof(command));
+            throw new ReviewValidationException("A workspace ID is required.");
         }
 
         if (!Enum.IsDefined(command.Verdict))
         {
-            throw new ArgumentOutOfRangeException(nameof(command));
+            throw new ReviewValidationException("Choose Accepted or Dismissed.");
         }
 
-        ArgumentException.ThrowIfNullOrWhiteSpace(command.DecidedBy);
-        var identity = new FlagId(command.FlagId);
+        if (string.IsNullOrWhiteSpace(command.DecidedBy))
+        {
+            throw new ReviewValidationException("Decision attribution is required.");
+        }
+
+        FlagId identity = ReviewAdmission.Admit(() => new FlagId(command.FlagId));
         await using IFlagDecisionTransaction transaction = await storage.BeginAsync(command.WorkspaceId, identity, cancellationToken);
         Flag flag = transaction.Flag;
         if (flag.Decision is { } previous)
@@ -39,23 +45,26 @@ public sealed class FlagDecisionService(IFlagDecisionStorageService storage, Tim
             return receipt;
         }
 
-        var operation = new OperationKey("flag-decision:" + flag.Id.Value);
+        var operation = new OperationKey(DecisionOperationPrefix + flag.Id.Value);
         DateTimeOffset now = clock.GetUtcNow();
-        Flag decided;
-        DomainFinding? finding = null;
-        if (command.Verdict == FlagVerdict.Accepted)
+        (Flag decided, DomainFinding? finding) = ReviewAdmission.Admit(() => Decide(flag, command, operation, now));
+        await transaction.CommitAsync(decided, finding, cancellationToken);
+        FlagDecision decision = decided.Decision
+            ?? throw new InvalidOperationException("A decided Flag carries its decision.");
+        return ReviewMapping.Receipt(decided.Id.Value, decision);
+    }
+
+    // A decision time before the raising time is the one rule the aggregate can still refuse here.
+    private static (Flag Decided, DomainFinding? Finding) Decide(Flag flag, DecideFlag command, OperationKey operation, DateTimeOffset now)
+    {
+        if (command.Verdict != FlagVerdict.Accepted)
         {
-            FlagAcceptance acceptance = flag.Accept(new(Guid.NewGuid().ToString("N")), operation, command.DecidedBy, now);
-            decided = acceptance.Flag;
-            finding = acceptance.InitialFinding;
-        }
-        else
-        {
-            decided = flag.Dismiss(operation, command.DecidedBy, now);
+            return (flag.Dismiss(operation, command.DecidedBy, now), null);
         }
 
-        await transaction.CommitAsync(decided, finding, cancellationToken);
-        return ReviewMapping.Receipt(decided.Id.Value, decided.Decision!);
+        var findingId = new FindingId(Guid.NewGuid().ToString("N"));
+        FlagAcceptance acceptance = flag.Accept(findingId, operation, command.DecidedBy, now);
+        return (acceptance.Flag, acceptance.InitialFinding);
     }
 }
 

@@ -39,8 +39,10 @@ public interface IFlagDecisionService
     /// <param name="command">The workspace, retained Flag identity, explicit verdict and nonblank decision attribution.</param>
     /// <param name="cancellationToken">Cancels admission and storage before commit.</param>
     /// <returns>The committed receipt. A replay preserves the original decision actor, time and Finding identity.</returns>
-    /// <exception cref="ArgumentException">The command, workspace, Flag identity or attribution is invalid.</exception>
-    /// <exception cref="ArgumentOutOfRangeException">The verdict is undefined or the decision clock precedes the Flag's raise time.</exception>
+    /// <exception cref="ArgumentNullException">The command is null.</exception>
+    /// <exception cref="ReviewValidationException">
+    /// The workspace, Flag identity, verdict or attribution is invalid, or the decision clock precedes the Flag's raise time.
+    /// </exception>
     /// <exception cref="OperationCanceledException">Cancellation is requested.</exception>
     /// <exception cref="FlagNotFoundException">The Flag is absent from the selected workspace.</exception>
     /// <exception cref="FlagDecisionConflictException">The Flag already has the opposite verdict.</exception>
@@ -51,9 +53,25 @@ public interface IFlagDecisionService
 /// <summary>
 /// Keeps missing and foreign Flags indistinguishable at the access boundary.
 /// </summary>
-public sealed class FlagNotFoundException(string flagId) : Exception($"Flag '{flagId}' does not exist in the selected workspace.");
+/// <param name="flagId">The Flag identity the caller selected.</param>
+public sealed class FlagNotFoundException(string flagId)
+    : ReviewNotFoundException($"Flag '{flagId}' does not exist in the selected workspace.")
+{
+    /// <summary>
+    /// Names the Flag the caller selected.
+    /// </summary>
+    public string FlagId { get; } = flagId;
+}
 
 /// <summary>
 /// Distinguishes a terminal verdict conflict from a storage failure.
 /// </summary>
-public sealed class FlagDecisionConflictException(string flagId) : Exception($"Flag '{flagId}' already has a different decision.");
+/// <param name="flagId">The Flag identity the caller selected.</param>
+public sealed class FlagDecisionConflictException(string flagId)
+    : ReviewConflictException($"Flag '{flagId}' already has a different decision.")
+{
+    /// <summary>
+    /// Names the Flag whose retained verdict differs.
+    /// </summary>
+    public string FlagId { get; } = flagId;
+}

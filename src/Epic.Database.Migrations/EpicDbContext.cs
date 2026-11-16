@@ -1,9 +1,6 @@
 using Epic.Index.Data.Sql;
 using Epic.Infra.Sqlite;
 using Epic.Reviews.Data.Sql;
-using Epic.Reviews.Domain;
-using Epic.Reviews.Domain.Base;
-using Epic.Reviews.Domain.Flag;
 using Epic.Workspace.Data.Sql;
 using Microsoft.EntityFrameworkCore;
 
@@ -17,20 +14,6 @@ public sealed class EpicDbContext(DbContextOptions<EpicDbContext> options) : DbC
 {
     /// <inheritdoc/>
     protected override void OnConfiguring(DbContextOptionsBuilder options) => ReviewsDataModel.ConfigureRuntime(options);
-
-    /// <inheritdoc/>
-    public override int SaveChanges(bool acceptAllChangesOnSuccess)
-    {
-        ReviewsDataModel.PrepareChanges(this);
-        return base.SaveChanges(acceptAllChangesOnSuccess);
-    }
-
-    /// <inheritdoc/>
-    public override Task<int> SaveChangesAsync(bool acceptAllChangesOnSuccess, CancellationToken cancellationToken = default)
-    {
-        ReviewsDataModel.PrepareChanges(this);
-        return base.SaveChangesAsync(acceptAllChangesOnSuccess, cancellationToken);
-    }
 
     /// <inheritdoc/>
     protected override void OnModelCreating(ModelBuilder model)

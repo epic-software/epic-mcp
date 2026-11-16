@@ -1,56 +1,63 @@
-using System.Text.Json;
-using Epic.Reviews;
-using Epic.Reviews.Domain.PullRequests;
+using Epic.Reviews.Contracts;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.EntityFrameworkCore.Metadata.Builders;
 
 namespace Epic.Reviews.Data.Sql;
 
 /// <summary>
-/// Gives the retained observation a stable local identity and enforces its canonical provider key.
+/// Maps retained pull request observations and enforces their canonical provider key.
 /// </summary>
-internal sealed class PullRequestConfiguration : IEntityTypeConfiguration<PullRequest>
+internal sealed class PullRequestConfiguration : IEntityTypeConfiguration<PullRequestRow>
 {
-    /// <summary>
-    /// Names the catalog repository shadow key used to scope retained observations.
-    /// </summary>
-    internal const string RepositoryId = "RepositoryId";
-    /// <summary>
-    /// Names the canonical number or external-reference shadow key within provider repository scope.
-    /// </summary>
-    internal const string ProviderPrKey = "ProviderPrKey";
-    /// <summary>
-    /// Names the local retained observation key used by Finding and review membership relationships.
-    /// </summary>
-    internal const string PullRequestId = "PullRequestId";
-
     /// <inheritdoc/>
-    public void Configure(EntityTypeBuilder<PullRequest> builder)
+    public void Configure(EntityTypeBuilder<PullRequestRow> builder)
     {
         builder.ToTable("PullRequests", table => table.HasCheckConstraint("CK_PullRequests_Identity", """
             (Number IS NOT NULL AND Number > 0 AND ProviderPrKey = 'number:' || CAST(Number AS TEXT))
             OR (Number IS NULL AND ExternalReference IS NOT NULL AND length(trim(ExternalReference)) > 0
                 AND ProviderPrKey = 'external:' || ExternalReference)
             """));
-        builder.Ignore(x => x.Reference);
-        builder.Ignore(x => x.Identity);
-        builder.Property<string>(RepositoryId);
-        builder.Property<string>(ProviderPrKey).IsRequired();
-        builder.Property<string>(PullRequestId).ValueGeneratedNever();
-        builder.HasKey(PullRequestId);
-        builder.HasAlternateKey(RepositoryId, PullRequestId);
-        builder.ComplexProperty(x => x.TargetRepository, repository =>
+        builder.HasKey(row => row.PullRequestId);
+        builder.Property(row => row.PullRequestId).ValueGeneratedNever();
+        builder.HasAlternateKey(row => new { row.RepositoryId, row.PullRequestId });
+        builder.HasIndex(row => new { row.RepositoryId, row.ProviderPrKey, row.Provider, row.ProviderOrganization, row.NativeRepositoryId }).IsUnique();
+    }
+}
+
+/// <summary>
+/// Maps the explicit review choice, one per retained pull request.
+/// </summary>
+internal sealed class WorkspacePullRequestReviewConfiguration : IEntityTypeConfiguration<WorkspacePullRequestReviewRow>
+{
+    /// <inheritdoc/>
+    public void Configure(EntityTypeBuilder<WorkspacePullRequestReviewRow> builder)
+    {
+        builder.ToTable("WorkspacePullRequestReviews");
+        builder.HasKey(row => row.PullRequestId);
+        builder.HasOne<PullRequestRow>().WithOne()
+            .HasForeignKey<WorkspacePullRequestReviewRow>(row => row.PullRequestId);
+    }
+}
+
+/// <summary>
+/// Maps comment publication attempts, one per operation key.
+/// </summary>
+internal sealed class FindingCommentPublicationConfiguration : IEntityTypeConfiguration<FindingCommentPublicationRow>
+{
+    /// <inheritdoc/>
+    public void Configure(EntityTypeBuilder<FindingCommentPublicationRow> builder)
+    {
+        builder.ToTable("FindingCommentPublications", table =>
         {
-            repository.IsRequired();
-            repository.Property(x => x.Provider).HasColumnName("Provider");
-            repository.Property(x => x.Organization).HasColumnName("ProviderOrganization");
-            repository.Property(x => x.NativeRepositoryId).HasColumnName("NativeRepositoryId");
+            table.HasCheckConstraint("CK_FindingCommentPublications_Fingerprint", "length(RequestFingerprint) = 32");
+            table.HasCheckConstraint("CK_FindingCommentPublications_Status",
+                $"Status IN ('{nameof(FindingCommentStatus.Uncertain)}', '{nameof(FindingCommentStatus.Rejected)}', '{nameof(FindingCommentStatus.Posted)}')");
         });
-        builder.HasIndex(RepositoryId, ProviderPrKey, "TargetRepository.Provider", "TargetRepository.Organization", "TargetRepository.NativeRepositoryId").IsUnique();
-        builder.Property(x => x.Number);
-        builder.Property(x => x.SourceRepository).HasConversion(
-            value => JsonSerializer.Serialize(value, (JsonSerializerOptions?)null),
-            value => JsonSerializer.Deserialize<PullRequestRepository>(value, (JsonSerializerOptions?)null));
-        builder.Property(x => x.WebUrl).HasConversion(value => value!.AbsoluteUri, value => new Uri(value));
+        builder.HasKey(row => row.OperationKey);
+        builder.Property(row => row.Status).HasConversion<string>();
+        builder.HasOne<FindingRow>().WithMany()
+            .HasForeignKey(row => row.FindingId)
+            .OnDelete(DeleteBehavior.Restrict);
+        builder.HasIndex(row => new { row.FindingId, row.Status });
     }
 }

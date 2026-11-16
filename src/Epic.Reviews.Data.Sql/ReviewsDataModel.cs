@@ -1,41 +1,41 @@
-using Epic.Reviews;
 using Microsoft.EntityFrameworkCore;
 
 namespace Epic.Reviews.Data.Sql;
 
 /// <summary>
-/// Publishes this owner mapping to deployment tooling without loading another module model.
+/// Publishes the Reviews tables to the Reviews context and to deployment tooling, without loading another module's model.
 /// </summary>
 public static class ReviewsDataModel
 {
-    private static readonly ReviewMaterialization s_materialization = new();
+    private static readonly ReviewFunctionsInterceptor s_functions = new();
 
     /// <summary>
-    /// Shares evidence validation with the deployment model without exposing materialization helpers.
+    /// Adds what a context needs at run time to use the Reviews mappings.
     /// </summary>
-    /// <param name="options">Options for an owner or deployment context containing Reviews mappings.</param>
-    /// <remarks>Reuses one stateless interceptor so operation contexts share EF service-provider caching. Does not open a database.</remarks>
-    public static void ConfigureRuntime(DbContextOptionsBuilder options) => options.AddInterceptors(s_materialization);
+    /// <param name="options">Options of the Reviews context or of a deployment context that contains its tables.</param>
+    /// <exception cref="ArgumentNullException">The options are null.</exception>
+    /// <remarks>Reuses one stateless interceptor, so operation contexts share EF's service provider cache. Does not open a database.</remarks>
+    public static void ConfigureRuntime(DbContextOptionsBuilder options)
+    {
+        ArgumentNullException.ThrowIfNull(options);
+        options.AddInterceptors(s_functions);
+    }
 
     /// <summary>
-    /// Preserves review offsets and immutable evidence columns before a deployment context saves.
+    /// Maps the Reviews tables, keys, relationships and constraints.
     /// </summary>
-    /// <param name="context">The caller-owned context. Access must be serialized until saving completes.</param>
-    public static void PrepareChanges(DbContext context) => ReviewsChangeTracking.PrepareChanges(context);
-
-    /// <summary>
-    /// Applies only this owner tables and relationships.
-    /// </summary>
-    /// <param name="model">The model builder used by the Reviews context or deployment migration model.</param>
+    /// <param name="model">The model builder of the Reviews context or of the deployment migration model.</param>
+    /// <exception cref="ArgumentNullException">The model builder is null.</exception>
     /// <remarks>Configures mappings only. Does not open a database or apply migrations.</remarks>
     public static void Configure(ModelBuilder model)
     {
+        ArgumentNullException.ThrowIfNull(model);
         model.ApplyConfiguration(new PullRequestConfiguration());
         model.ApplyConfiguration(new WorkspacePullRequestReviewConfiguration());
-        model.ApplyConfiguration(new RevisionConfiguration());
+        model.ApplyConfiguration(new ContentRevisionConfiguration());
         model.ApplyConfiguration(new FindingConfiguration());
-        model.ApplyConfiguration(new NoteConfiguration());
-        model.ApplyConfiguration(new RegistrationReceiptConfiguration());
+        model.ApplyConfiguration(new FindingNoteConfiguration());
+        model.ApplyConfiguration(new FindingRegistrationReceiptConfiguration());
         model.ApplyConfiguration(new FlagConfiguration());
         model.ApplyConfiguration(new FlagDecisionConfiguration());
         model.ApplyConfiguration(new FindingDisplayNumberConfiguration());

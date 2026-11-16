@@ -66,8 +66,8 @@ From the repository root:
 ./epic.ps1 test
 ```
 
-- The .NET tests prepare their own packages, including when selected in the IDE. See the [test execution contract](ONBOARDING.md#test-execution-contract) for prerequisites, suite coverage, and reports.
-- Use `./epic.ps1 test -Suite dotnet`, `web`, `browser` or `scripts` for a narrower check. The default runs every check and stops on the first failure.
+- The default .NET suite runs without publishing packages or launching Epic host processes. See the [test execution contract](tests/README.md) for suite boundaries and evidence.
+- Use `./epic.ps1 test -Suite integration` for published-host verification and `./epic.ps1 test -Suite all` for every repository check.
 - Start with `./epic.ps1` for help. [The command guide](scripts/README.md) owns setup, updates, backup and browser commands.
 
 See [dependency boundaries](tests/Epic.Architecture.Tests/LayeringTests.cs) and [module persistence checks](tests/Epic.ContractTests/ModulePersistenceBoundaryTests.cs) for the implemented adapter and storage boundaries.

@@ -3,7 +3,10 @@ using Epic.Database.Migrations;
 using Epic.Index;
 using Epic.Index.Data.Sql;
 using Epic.Reviews;
+using Epic.Reviews.Contracts;
+using Epic.Reviews.Contracts.Findings;
 using Epic.Reviews.Data.Sql;
+using Epic.Reviews.Findings;
 using Epic.Workspace;
 using Epic.Workspace.Contracts;
 using Epic.Workspace.Data.Sql;
@@ -111,10 +114,10 @@ public sealed class WorkspaceAccessTests
         Arrangement arranged = await ArrangeAsync(directory);
         await using ServiceProvider open = Compose(arranged.Path, WorkspaceAccess.Unrestricted);
         await using ServiceProvider limited = Compose(arranged.Path, WorkspaceAccess.Only(arranged.Permitted));
-        var all = new FindingService(open.GetRequiredService<IFindingStorageService>());
-        Finding permitted = await all.RegisterAsync(Request("permitted", arranged.PermittedRepository), CancellationToken.None);
-        Finding hidden = await all.RegisterAsync(Request("hidden", arranged.HiddenRepository), CancellationToken.None);
-        var subject = new FindingService(limited.GetRequiredService<IFindingStorageService>());
+        var all = new FindingService(open.GetRequiredService<IFindingStorageService>(), open.GetRequiredService<IWorkspaceCatalogQueryService>(), TimeProvider.System);
+        FindingResponse permitted = await all.RegisterAsync(Request("permitted", arranged.PermittedRepository), CancellationToken.None);
+        FindingResponse hidden = await all.RegisterAsync(Request("hidden", arranged.HiddenRepository), CancellationToken.None);
+        var subject = new FindingService(limited.GetRequiredService<IFindingStorageService>(), limited.GetRequiredService<IWorkspaceCatalogQueryService>(), TimeProvider.System);
 
         Assert.Equal(new[] { permitted.Id }, (await subject.QueryAsync(null, CancellationToken.None)).Select(finding => finding.Id));
         Assert.Empty(await subject.QueryAsync("hidden", CancellationToken.None));
@@ -136,18 +139,18 @@ public sealed class WorkspaceAccessTests
         Arrangement arranged = await ArrangeAsync(directory);
         await using ServiceProvider open = Compose(arranged.Path, WorkspaceAccess.Unrestricted);
         await using ServiceProvider limited = Compose(arranged.Path, WorkspaceAccess.Only(arranged.Permitted));
-        var all = new FindingService(open.GetRequiredService<IFindingStorageService>());
-        RegisterFinding retained = Request("retained", arranged.HiddenRepository);
+        var all = new FindingService(open.GetRequiredService<IFindingStorageService>(), open.GetRequiredService<IWorkspaceCatalogQueryService>(), TimeProvider.System);
+        RegisterFindingRequest retained = Request("retained", arranged.HiddenRepository);
         await all.RegisterAsync(retained, CancellationToken.None);
-        RegisterFinding request = target switch
+        RegisterFindingRequest request = target switch
         {
             "hidden" => Request("new", arranged.HiddenRepository),
             "replay" => retained,
             _ => Request("new", Guid.NewGuid())
         };
-        var subject = new FindingService(limited.GetRequiredService<IFindingStorageService>());
+        var subject = new FindingService(limited.GetRequiredService<IFindingStorageService>(), limited.GetRequiredService<IWorkspaceCatalogQueryService>(), TimeProvider.System);
 
-        await Assert.ThrowsAsync<ArgumentException>(() => subject.RegisterAsync(request, CancellationToken.None).AsTask());
+        await Assert.ThrowsAsync<ReviewValidationException>(() => subject.RegisterAsync(request, CancellationToken.None).AsTask());
 
         Assert.Single(await all.QueryAsync(null, CancellationToken.None));
         Assert.Equal("permitted", (await subject.RegisterAsync(Request("permitted", arranged.PermittedRepository), CancellationToken.None)).OperationKey);
@@ -194,8 +197,8 @@ public sealed class WorkspaceAccessTests
         Assert.Equal("# Hidden.md\n", open.Summaries.ReadSummary(hidden));
     }
 
-    private static RegisterFinding Request(string name, Guid repository) =>
-        new(name, "Finding " + name, "Description " + name, "owner", "repo", "revision-" + name, 1, "High", "", repository);
+    private static RegisterFindingRequest Request(string name, Guid repository) =>
+        new(name, "FindingResponse " + name, "Description " + name, "owner", "repo", "revision-" + name, 1, "High", "", repository);
 
     private static IndexTestApplication OpenIndex(string path, WorkspaceAccess access) =>
         new(new IndexTestStore(path, new SqliteWorkspaceCatalogQueryService(path, access)));

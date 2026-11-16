@@ -1,43 +1,69 @@
+using Epic.Reviews;
 using Epic.Reviews.Domain;
-using Epic.Reviews.Domain.Base;
+using Epic.Reviews.Domain.Flag;
 using Microsoft.EntityFrameworkCore;
-using Microsoft.EntityFrameworkCore.ChangeTracking;
 using DomainFinding = Epic.Reviews.Domain.Finding;
 
 namespace Epic.Testing;
 
 /// <summary>
-/// Seeds caller-owned domain identities through the published EF model for persistence boundary cases.
+/// Retains caller-built aggregates through the real storage ports, for states no use case can arrange.
 /// </summary>
-/// <remarks>No receipts or display numbers are synthesized. Use application registration when those outcomes matter.</remarks>
+/// <remarks>
+/// Examples are a Finding with notes, a Finding with a chosen identity and creation time, and a Flag whose
+/// evidence carries a historical severity label. The rows are written by the production adapters, so a case
+/// never depends on table or column names for its arrangement.
+/// </remarks>
 internal static class ReviewTestData
 {
-    internal static async Task<ConcernContentRevision> StageRevisionAsync(DbContext db, string repositoryId,
-        ConcernContentRevision revision, CancellationToken token)
+    /// <summary>
+    /// Retains a Finding exactly as built, with a replay receipt under the given operation key.
+    /// </summary>
+    internal static async Task RetainFindingAsync(IFindingStorageService storage, DomainFinding finding, Guid repositoryId,
+        string operationKey, CancellationToken cancellationToken)
     {
-        ConcernContentRevision? retained = await db.Set<ConcernContentRevision>().FindAsync([repositoryId, revision.Reference.RevisionId.Value], token);
-        if (retained is not null)
-        {
-            return retained;
-        }
-
-        db.Entry(revision).Property("RepositoryId").CurrentValue = repositoryId;
-        db.Entry(revision).Property("RevisionId").CurrentValue = revision.Reference.RevisionId.Value;
-        db.Add(revision);
-        return revision;
+        await using IFindingRegistrationTransaction transaction =
+            await storage.BeginRegistrationAsync(new OperationKey(operationKey), repositoryId, cancellationToken);
+        await transaction.CommitAsync(finding, new byte[32], null, cancellationToken);
     }
 
-    internal static async Task StageFindingAsync(DbContext db, DomainFinding finding, CancellationToken token, string repositoryId)
+    /// <summary>
+    /// Retains a Raised Flag exactly as built and returns the display number storage assigned.
+    /// </summary>
+    internal static async Task<long> RetainFlagAsync(IFlagRegistrationStorageService storage, Flag raised, Guid repositoryId, CancellationToken cancellationToken)
     {
-        ConcernContentRevision initial = await StageRevisionAsync(db, repositoryId, finding.InitialContentRevision, token);
-        ConcernContentRevision current = finding.CurrentContentRevisionId == initial.Reference ? initial
-            : await StageRevisionAsync(db, repositoryId, finding.CurrentContentRevision, token);
-        EntityEntry<DomainFinding> entry = db.Entry(finding);
-        entry.Property("RepositoryId").CurrentValue = repositoryId;
-        entry.Property("InitialRevisionId").CurrentValue = initial.Reference.RevisionId.Value;
-        entry.Property("CurrentRevisionId").CurrentValue = current.Reference.RevisionId.Value;
-        entry.Reference(item => item.InitialContentRevision).CurrentValue = initial;
-        entry.Reference(item => item.CurrentContentRevision).CurrentValue = current;
-        db.Add(finding);
+        await using IFlagWriteTransaction transaction = await storage.BeginAsync(raised.Id, cancellationToken);
+        return await transaction.AddAsync(repositoryId, raised, cancellationToken);
     }
+
+    /// <summary>
+    /// Commits a verdict exactly as built, with the Finding an acceptance established.
+    /// </summary>
+    internal static async Task RetainDecisionAsync(IFlagDecisionStorageService storage, Guid workspaceId, Flag decided,
+        DomainFinding? finding, CancellationToken cancellationToken)
+    {
+        await using IFlagDecisionTransaction transaction = await storage.BeginAsync(workspaceId, decided.Id, cancellationToken);
+        await transaction.CommitAsync(decided, finding, cancellationToken);
+    }
+
+    /// <summary>
+    /// Reads the aggregate the decision port loads for a retained Flag, without deciding anything.
+    /// </summary>
+    internal static async Task<Flag> LoadFlagAsync(IFlagDecisionStorageService storage, Guid workspaceId, FlagId flagId, CancellationToken cancellationToken)
+    {
+        await using IFlagDecisionTransaction transaction = await storage.BeginAsync(workspaceId, flagId, cancellationToken);
+        return transaction.Flag;
+    }
+    /// <summary>
+    /// Checks historical artifact inventory without relying on the current pointer or EF domain mappings.
+    /// </summary>
+    internal static Task<StoredRevision[]> ReadRevisionsAsync(DbContext db, CancellationToken cancellationToken) =>
+        db.Database.SqlQueryRaw<StoredRevision>("SELECT RevisionId, Title, ReportBytes FROM ContentRevisions ORDER BY RevisionId")
+            .ToArrayAsync(cancellationToken);
+
+    /// <summary>
+    /// Exposes only the stored artifact facts needed by inventory assertions.
+    /// </summary>
+    internal sealed record StoredRevision(string RevisionId, string Title, byte[] ReportBytes);
+
 }

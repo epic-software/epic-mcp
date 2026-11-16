@@ -1,6 +1,7 @@
 using System.Reflection;
 using System.Reflection.Metadata;
 using System.Reflection.PortableExecutable;
+using Epic.Testing;
 using Xunit;
 
 namespace Epic.Architecture.Tests;
@@ -17,7 +18,7 @@ public sealed class WorkspaceSqlPolicyTests
     [Fact]
     public void WorkspaceAssemblies_DoNotReferenceDirectSqlExecutionApis()
     {
-        string[] projects = Directory.EnumerateDirectories(Path.Combine(ServerProcess.Repository, "src"), "Epic.Workspace*")
+        string[] projects = Directory.EnumerateDirectories(Path.Combine(RepositoryPaths.Root, "src"), "Epic.Workspace*")
             .Where(directory => File.Exists(Path.Combine(directory, Path.GetFileName(directory) + ".csproj")))
             .Select(directory => Path.GetFileName(directory))
             .ToArray();

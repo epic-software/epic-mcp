@@ -36,7 +36,7 @@ public sealed class RecoveryAcceptanceTests
         SqliteException sqlite = Assert.IsType<SqliteException>(update.InnerException);
         Assert.Equal(1811, sqlite.SqliteExtendedErrorCode);
         Assert.Contains("injected save failure", sqlite.Message, StringComparison.Ordinal);
-        Assert.Contains("review decision", error.Message, StringComparison.Ordinal);
+        Assert.Equal("The review store is unavailable or contains invalid data.", error.Message);
         await scenario.RestartAsync();
         await DecisionAssertions.RaisedAsync(scenario, "failure", "flag-failure");
     }

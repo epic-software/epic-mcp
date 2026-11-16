@@ -44,7 +44,7 @@ public sealed class WorkspaceCatalogTests
         Assert.Equal(new ProviderRepositoryDto(identity.Provider, identity.Organization, identity.NativeRepositoryId), hosted.Identity);
         await using EpicDbContext reopened = EpicDbContextFactory.Create(path);
         Assert.Equal(3, await reopened.Database.SqlQueryRaw<int>("SELECT count(*) AS Value FROM RepositoryRemotes").SingleAsync());
-        Assert.Empty(await reopened.Set<Epic.Reviews.Domain.PullRequests.PullRequest>().ToArrayAsync());
+        Assert.Equal(0, await reopened.Database.SqlQueryRaw<int>("SELECT count(*) AS Value FROM PullRequests").SingleAsync());
     }
 
     [Fact]

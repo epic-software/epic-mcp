@@ -1,6 +1,8 @@
 using Epic.Reviews.Contracts;
+using Epic.Reviews.Contracts.Findings;
 using Epic.Reviews.Data.Sql;
 using Epic.Reviews.Domain.Base;
+using Epic.Reviews.Findings;
 using Epic.Testing;
 using Microsoft.EntityFrameworkCore;
 using Xunit;
@@ -42,14 +44,14 @@ public sealed class QueryAcceptanceTests
     public async Task QueryAsync_LiteralSearch_ReturnsExactMatchingRegistrations(string term, string[] operations)
     {
         await using ReviewsScenario scenario = await ReviewsScenario.CreateAsync();
-        await scenario.ExecuteAsync<FindingService, Reviews.Finding>((service, token) =>
+        await scenario.ExecuteAsync<IFindingService, Reviews.Contracts.Findings.FindingResponse>((service, token) =>
             service.RegisterAsync(new("accent", "ÉCHEC 100% queue", "Literal_name", "owner", "REPO", "r-accent", 1, "High", "",
                 ReviewsScenario.Repository), token).AsTask());
-        await scenario.ExecuteAsync<FindingService, Reviews.Finding>((service, token) =>
+        await scenario.ExecuteAsync<IFindingService, Reviews.Contracts.Findings.FindingResponse>((service, token) =>
             service.RegisterAsync(new("plain", "Echec 1000 queue", "Different description", "owner", "REPO", "r-plain", 1, "Low", "",
                 ReviewsScenario.Repository), token).AsTask());
 
-        IReadOnlyList<Reviews.Finding> results = await scenario.ExecuteAsync<FindingService, IReadOnlyList<Reviews.Finding>>(
+        IReadOnlyList<Reviews.Contracts.Findings.FindingResponse> results = await scenario.ExecuteAsync<IFindingService, IReadOnlyList<Reviews.Contracts.Findings.FindingResponse>>(
             (service, token) => service.QueryAsync(term, token).AsTask());
 
         Assert.Equal(operations, results.Select(item => item.OperationKey));
@@ -69,20 +71,19 @@ public sealed class QueryAcceptanceTests
     public async Task QueryAsync_EqualCreationTimes_ReturnsFirst100Identities()
     {
         await using ReviewsScenario scenario = await ReviewsScenario.CreateAsync();
-        ConcernContentRevision revision = new RegisterFinding("seed", "Bounded queue", "Description", "owner", "REPO", "bounded", 1, "Low", "",
-            ReviewsScenario.Repository).Validate().Revision;
-        await using (ReviewsDbContext db = scenario.OpenContext())
+        ConcernContentRevision revision = FindingRequestMapper.Admit(new RegisterFindingRequest("seed", "Bounded queue", "Description", "owner", "REPO", "bounded", 1, "Low", "",
+            ReviewsScenario.Repository)).Revision;
+        await scenario.ExecuteAsync<IFindingStorageService, bool>(async (storage, token) =>
         {
             foreach (int index in Enumerable.Range(0, 102).Reverse())
             {
-                await ReviewTestData.StageFindingAsync(db, DomainFinding.CreateDirect(new($"ordered-{index:D3}"), new("owner"),
-                    revision, ReviewsScenario.DecidedAt), scenario.Token, ReviewsScenario.Repository.ToString("D"));
+                await ReviewTestData.RetainFindingAsync(storage, DomainFinding.CreateDirect(new($"ordered-{index:D3}"), new("owner"),
+                    revision, ReviewsScenario.DecidedAt), ReviewsScenario.Repository, $"ordered-{index:D3}", token);
             }
+            return true;
+        });
 
-            await db.SaveChangesAsync(scenario.Token);
-        }
-
-        IReadOnlyList<Reviews.Finding> results = await scenario.ExecuteAsync<FindingService, IReadOnlyList<Reviews.Finding>>(
+        IReadOnlyList<Reviews.Contracts.Findings.FindingResponse> results = await scenario.ExecuteAsync<IFindingService, IReadOnlyList<Reviews.Contracts.Findings.FindingResponse>>(
             (service, token) => service.QueryAsync("", token).AsTask());
 
         Assert.Equal(100, results.Count);
@@ -178,10 +179,10 @@ public sealed class QueryAcceptanceTests
     {
         await using ReviewsScenario scenario = await ReviewsScenario.CreateAsync();
 
-        ArgumentOutOfRangeException error = await Assert.ThrowsAsync<ArgumentOutOfRangeException>(() =>
+        ReviewValidationException error = await Assert.ThrowsAsync<ReviewValidationException>(() =>
             scenario.SnapshotAsync(size: size, findingCursor: findingCursor, flagCursor: flagCursor));
 
-        Assert.Equal("query", error.ParamName);
+        Assert.Contains(size is < 1 or > 100 ? "Page size" : "Continuation", error.Message, StringComparison.Ordinal);
     }
 
     private static async Task<ReviewsScenario> ArrangePagesAsync()
