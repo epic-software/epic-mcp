@@ -40,14 +40,6 @@ public sealed class IndexAdmissionTests
     }
 
     [Fact]
-    public void CountingRecordings_RejectsNullSequencesAndEntries()
-    {
-        var dossier = Dossier.Create(Guid.NewGuid(), "Dossier", "", "Summary");
-        Assert.Equal("recordings", Assert.Throws<ArgumentNullException>(() => dossier.CountRecordings(null!)).ParamName);
-        Assert.Equal("recordings", Assert.Throws<ArgumentException>(() => dossier.CountRecordings([null!])).ParamName);
-    }
-
-    [Fact]
     public void SourceReference_RetainsTheValidatedIdentityAndExactPassage()
     {
         var identity = new DocumentId("abcdefgh");
@@ -152,7 +144,7 @@ public sealed class IndexAdmissionTests
     [InlineData("abc", 4)]
     [InlineData("a\r\nb", 2)]
     [InlineData("\uD83D\uDE00", 1)]
-    public void PageAdmission_UsesTheRecordingMarkdownBoundaryRules(string content, int offset) =>
+    public void PageAdmission_RejectsOffsetsThatSplitOrExceedMarkdown(string content, int offset) =>
         Assert.Throws<ArgumentException>(() => new DossierPage(Guid.NewGuid(), "Page", content,
             [new StatementPlacement(Guid.NewGuid(), offset)]));
 

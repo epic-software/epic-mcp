@@ -5,13 +5,12 @@ namespace Epic.Workspace.Domain;
 /// Preserves a repository's identity across workspace and remote changes.
 /// </summary>
 /// <remarks>
-/// Mutations require external synchronization. Remote and branch collections are live views.
+/// Mutations require external synchronization. The remote collection is a live view.
 /// Registration changes metadata only; this aggregate does not clone, fetch or contact a provider.
 /// </remarks>
 public sealed class GitRepository
 {
     private readonly List<RepositoryRemote> _remotes = [];
-    private readonly Dictionary<string, GitBranch> _branches = new(StringComparer.Ordinal);
 
     /// <summary>
     /// Keeps assignments and reviews tied to the same repository.
@@ -42,11 +41,6 @@ public sealed class GitRepository
     /// Exposes configured clone sources and hosted targets.
     /// </summary>
     public IReadOnlyList<RepositoryRemote> Remotes { get; }
-
-    /// <summary>
-    /// Exposes active and historical branches without permitting membership changes.
-    /// </summary>
-    public IReadOnlyCollection<GitBranch> Branches => _branches.Values;
 
     /// <summary>
     /// Selects the first configured source for cloning.
@@ -90,26 +84,6 @@ public sealed class GitRepository
     /// <exception cref="ArgumentException">The URL does not meet the clone-only address policy.</exception>
     /// <exception cref="InvalidOperationException">An identical clone-only URL is already linked, compared ordinally.</exception>
     public RepositoryRemote LinkRemote(Uri cloneUrl) => AddRemote(new(Guid.NewGuid(), cloneUrl, null));
-
-    /// <summary>
-    /// Registers a branch under its exact name within this repository.
-    /// </summary>
-    /// <param name="name">A nonblank exact branch name. Names are compared ordinally.</param>
-    /// <param name="tipSha">A full 40-character hexadecimal SHA-1.</param>
-    /// <param name="tipDate">The commit instant, normalized to UTC.</param>
-    /// <returns>The new active branch, already registered in this repository.</returns>
-    /// <exception cref="ArgumentException">The name or tip hash is invalid.</exception>
-    /// <exception cref="InvalidOperationException">The exact branch name is already registered.</exception>
-    public GitBranch AddBranch(string name, string tipSha, DateTimeOffset tipDate)
-    {
-        var branch = new GitBranch(Id, name, tipSha, tipDate);
-        if (!_branches.TryAdd(branch.Name, branch))
-        {
-            throw new InvalidOperationException("This branch is already registered.");
-        }
-
-        return branch;
-    }
 
     /// <summary>
     /// Links a clone source to the repository identity resolved by its provider.

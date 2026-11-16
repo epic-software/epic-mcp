@@ -1,4 +1,5 @@
 using System.Text.Json;
+using Epic.Configuration;
 using Epic.Connectors.Ado.Settings;
 using Epic.Database.Migrations;
 using Epic.Infra.Sqlite;
@@ -95,5 +96,28 @@ public sealed class SettingsPersistenceTests
         Assert.Null(await storage.GetValuesAsync("module.unknown", CancellationToken.None));
         Assert.Equal(existingOwners.Concat(["module.one", "module.two"]).Order(StringComparer.Ordinal),
             (await db.Database.SqlQueryRaw<string>("SELECT OwnerId AS Value FROM SettingsDocuments").ToArrayAsync()).Order(StringComparer.Ordinal));
+    }
+
+    [Fact]
+    public async Task Settings_ConcurrentFirstSavesForOneOwner_AllSucceedAndRetainOneDocument()
+    {
+        using var directory = new TemporaryDirectory();
+        var path = Path.Combine(directory.Path, "epic.db");
+        await EpicDatabaseMigrator.ApplyAsync(path);
+        var specification = new ConfigurationSpec("module.raced", "Raced", "module.read", "module.write", []);
+
+        await Task.WhenAll(Enumerable.Range(0, 8).Select(number => Task.Run(async () =>
+        {
+            var storage = new SqliteSettingsStorageService(path);
+            await storage.SaveSpecificationsAsync([specification], CancellationToken.None);
+            await storage.SaveValuesAsync("module.raced", JsonSerializer.SerializeToElement(new { value = number }), CancellationToken.None);
+        })));
+
+        var retained = new SqliteSettingsStorageService(path);
+        Assert.InRange((await retained.GetValuesAsync("module.raced", CancellationToken.None))!.Value.GetProperty("value").GetInt32(), 0, 7);
+        Assert.Equal(specification.Id, Assert.Single(await retained.ListSpecificationsAsync(["module.raced"], CancellationToken.None)).Id);
+        await using EpicDbContext db = EpicDbContextFactory.Create(path);
+        Assert.Equal(1, await db.Database.SqlQueryRaw<int>("SELECT count(*) AS Value FROM SettingsDocuments WHERE OwnerId = 'module.raced'").SingleAsync());
+        Assert.Equal(1, await db.Database.SqlQueryRaw<int>("SELECT count(*) AS Value FROM ConfigurationSpecs WHERE OwnerId = 'module.raced'").SingleAsync());
     }
 }

@@ -12,6 +12,7 @@ artifacts/
 **/bin/
 **/obj/
 TestResults/
+/tests/Requirements/
 data/*.db*
 
 # Local IDE state

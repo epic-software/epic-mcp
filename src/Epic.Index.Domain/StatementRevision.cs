@@ -3,7 +3,7 @@ using System.Collections.Immutable;
 namespace Epic.Index.Domain;
 
 /// <summary>
-/// Freezes the wording and evidence that a recording can cite together.
+/// Freezes the wording and evidence that dossier pages cite together.
 /// </summary>
 /// <remarks>
 /// Source order and passage whitespace are preserved. An empty source list is allowed and does not
@@ -22,7 +22,7 @@ public sealed class StatementRevision
     public Guid StatementId { get; }
 
     /// <summary>
-    /// Carries the scope needed to check recording embeds.
+    /// Carries the scope needed to check dossier page placements.
     /// </summary>
     public Guid DossierId { get; }
 

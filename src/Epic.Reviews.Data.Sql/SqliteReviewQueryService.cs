@@ -22,40 +22,6 @@ public sealed class SqliteReviewQueryService(ReviewsUnitOfWork unitOfWork, IWork
 {
     private const int MaximumPageSize = 100;
 
-    private const string RevisionColumns = $"""
-        c.RepositoryKey, c.Title, c.ShortDescription AS Description, c.Severity,
-            json_extract(c.ContentJson, '{StoredDocuments.ReporterDisplayNamePath}') AS ReporterName,
-            json_extract(c.ContentJson, '{StoredDocuments.ReporterInitialsPath}') AS ReporterInitials,
-            json_extract(c.ContentJson, '{StoredDocuments.ReporterSubjectPath}') AS ReporterSubject,
-            p.Number AS PullNumber, p.WebUrl AS PullUrl, p.SourceRefName AS Branch
-        """;
-
-    private const string FindingSql = $"""
-        SELECT f.FindingId AS Id, n.Number, f.RepositoryId, f.PullRequestId,
-            nullif(f.SourceFlagId, '') AS SourceFlagId, f.InitialRevisionId, f.CurrentRevisionId AS RevisionId,
-            f.CreatedUtcTicks AS CreatedTicks, f.CreatedOffsetMinutes AS CreatedOffset,
-            f.UpdatedUtcTicks AS UpdatedTicks, f.UpdatedOffsetMinutes AS UpdatedOffset,
-            {RevisionColumns},
-            o.RaisedBy AS RaiserName, o.RaisedUtcTicks AS RaisedTicks, o.RaisedOffsetMinutes AS RaisedOffset,
-            fn.Number AS FlagNumber
-        FROM Findings f JOIN FindingDisplayNumbers n ON n.FindingId = f.FindingId
-        JOIN ContentRevisions c ON c.RepositoryId = f.RepositoryId AND c.RevisionId = f.CurrentRevisionId
-        LEFT JOIN PullRequests p ON p.RepositoryId = f.RepositoryId AND p.PullRequestId = f.PullRequestId
-        LEFT JOIN Flags o ON o.FlagId = f.SourceFlagId AND o.RepositoryId = f.RepositoryId
-        LEFT JOIN FlagDisplayNumbers fn ON fn.FlagId = o.FlagId
-        """;
-
-    private const string FlagSql = $"""
-        SELECT f.FlagId AS Id, n.Number, f.RepositoryId, f.PullRequestId, f.RevisionId,
-            {RevisionColumns},
-            f.RaisedBy AS RaiserName, f.RaisedUtcTicks AS RaisedTicks, f.RaisedOffsetMinutes AS RaisedOffset,
-            f.State, d.FindingId, d.DecidedBy, d.DecidedUtcTicks AS DecidedTicks, d.DecidedOffsetMinutes AS DecidedOffset
-        FROM Flags f JOIN FlagDisplayNumbers n ON n.FlagId = f.FlagId
-        JOIN ContentRevisions c ON c.RepositoryId = f.RepositoryId AND c.RevisionId = f.RevisionId
-        LEFT JOIN PullRequests p ON p.RepositoryId = f.RepositoryId AND p.PullRequestId = f.PullRequestId
-        LEFT JOIN FlagDecisions d ON d.FlagId = f.FlagId
-        """;
-
     /// <inheritdoc/>
     public Task<ReviewSnapshot> ReadAsync(ReviewQuery query, CancellationToken cancellationToken)
     {
@@ -160,11 +126,103 @@ public sealed class SqliteReviewQueryService(ReviewsUnitOfWork unitOfWork, IWork
         }
     }
 
-    private static IQueryable<FindingSummaryRow> Findings(ReviewsSession session, string[] repositories) =>
-        session.Db.Database.SqlQueryRaw<FindingSummaryRow>(FindingSql).Where(row => repositories.Contains(row.RepositoryId));
+    // A Finding with its display number, current revision, pull request and, when it came from a Flag, who raised that Flag.
+    private static IQueryable<FindingSummaryRow> Findings(ReviewsSession session, string[] repositories)
+    {
+        ReviewsDbContext db = session.Db;
+        return
+            from finding in db.Set<FindingRow>()
+            join number in db.Set<FindingDisplayNumberRow>() on finding.FindingId equals number.FindingId
+            join revision in Revisions(db)
+                on new { finding.RepositoryId, RevisionId = finding.CurrentRevisionId }
+                equals new { revision.RepositoryId, revision.RevisionId }
+            join pullRequest in db.Set<PullRequestRow>()
+                on new { finding.RepositoryId, finding.PullRequestId }
+                equals new { pullRequest.RepositoryId, PullRequestId = (string?)pullRequest.PullRequestId } into pullRequests
+            from pullRequest in pullRequests.DefaultIfEmpty()
+            join source in db.Set<FlagRow>()
+                on new { finding.RepositoryId, FlagId = finding.SourceFlagId }
+                equals new { source.RepositoryId, source.FlagId } into sources
+            from source in sources.DefaultIfEmpty()
+            join sourceNumber in db.Set<FlagDisplayNumberRow>() on source!.FlagId equals sourceNumber.FlagId into sourceNumbers
+            from sourceNumber in sourceNumbers.DefaultIfEmpty()
+            where repositories.Contains(finding.RepositoryId)
+            select new FindingSummaryRow
+            {
+                Id = finding.FindingId,
+                Number = number.Number,
+                RepositoryId = finding.RepositoryId,
+                PullRequestId = finding.PullRequestId,
+                Revision = revision,
+                PullNumber = pullRequest!.Number,
+                PullUrl = pullRequest!.WebUrl,
+                Branch = pullRequest!.SourceRefName,
+                SourceFlagId = finding.SourceFlagId == FindingRow.NoSourceFlag ? null : finding.SourceFlagId,
+                InitialRevisionId = finding.InitialRevisionId,
+                CreatedTicks = finding.CreatedUtcTicks,
+                CreatedOffset = finding.CreatedOffsetMinutes,
+                UpdatedTicks = finding.UpdatedUtcTicks,
+                UpdatedOffset = finding.UpdatedOffsetMinutes,
+                RaiserName = source!.RaisedBy,
+                RaisedTicks = (long?)source!.RaisedUtcTicks,
+                RaisedOffset = (short?)source!.RaisedOffsetMinutes,
+                FlagNumber = (long?)sourceNumber!.Number
+            };
+    }
 
-    private static IQueryable<FlagSummaryRow> Flags(ReviewsSession session, string[] repositories) =>
-        session.Db.Database.SqlQueryRaw<FlagSummaryRow>(FlagSql).Where(row => repositories.Contains(row.RepositoryId));
+    // A Flag with its display number, evidence revision, pull request and, when it has one, its verdict.
+    private static IQueryable<FlagSummaryRow> Flags(ReviewsSession session, string[] repositories)
+    {
+        ReviewsDbContext db = session.Db;
+        return
+            from flag in db.Set<FlagRow>()
+            join number in db.Set<FlagDisplayNumberRow>() on flag.FlagId equals number.FlagId
+            join revision in Revisions(db)
+                on new { flag.RepositoryId, flag.RevisionId }
+                equals new { revision.RepositoryId, revision.RevisionId }
+            join pullRequest in db.Set<PullRequestRow>()
+                on new { flag.RepositoryId, flag.PullRequestId }
+                equals new { pullRequest.RepositoryId, PullRequestId = (string?)pullRequest.PullRequestId } into pullRequests
+            from pullRequest in pullRequests.DefaultIfEmpty()
+            join decision in db.Set<FlagDecisionRow>() on flag.FlagId equals decision.FlagId into decisions
+            from decision in decisions.DefaultIfEmpty()
+            where repositories.Contains(flag.RepositoryId)
+            select new FlagSummaryRow
+            {
+                Id = flag.FlagId,
+                Number = number.Number,
+                RepositoryId = flag.RepositoryId,
+                PullRequestId = flag.PullRequestId,
+                Revision = revision,
+                PullNumber = pullRequest!.Number,
+                PullUrl = pullRequest!.WebUrl,
+                Branch = pullRequest!.SourceRefName,
+                RaiserName = flag.RaisedBy,
+                RaisedTicks = flag.RaisedUtcTicks,
+                RaisedOffset = flag.RaisedOffsetMinutes,
+                State = flag.State,
+                FindingId = decision!.FindingId,
+                DecidedBy = decision!.DecidedBy,
+                DecidedTicks = (long?)decision!.DecidedUtcTicks,
+                DecidedOffset = (short?)decision!.DecidedOffsetMinutes
+            };
+    }
+
+    // The summary columns of every evidence revision. The reporter is read inside the stored document,
+    // so a summary never loads the document or the report bytes.
+    private static IQueryable<RevisionColumns> Revisions(ReviewsDbContext db) =>
+        db.Set<ContentRevisionRow>().Select(revision => new RevisionColumns
+        {
+            RepositoryId = revision.RepositoryId,
+            RevisionId = revision.RevisionId,
+            RepositoryKey = revision.RepositoryKey,
+            Title = revision.Title,
+            Description = revision.ShortDescription,
+            Severity = revision.Severity,
+            ReporterName = StoredJson.Text(revision.ContentJson, StoredDocuments.ReporterDisplayNamePath),
+            ReporterInitials = StoredJson.Text(revision.ContentJson, StoredDocuments.ReporterInitialsPath),
+            ReporterSubject = StoredJson.Text(revision.ContentJson, StoredDocuments.ReporterSubjectPath)
+        });
 
     private static EvidenceRevision Evidence(ContentRevisionRow? revision) =>
         EvidenceRevisionMapper.Map(ReviewRowMapper.ToRevision(revision ?? throw new InvalidDataException("A stored revision is missing.")));
@@ -218,14 +276,16 @@ public sealed class SqliteReviewQueryService(ReviewsUnitOfWork unitOfWork, IWork
         row.PullRequestId is null ? null : new PullRequestScope(row.PullNumber, row.PullUrl, row.Branch));
 
     private static RevisionSummary Revision(SummaryRow row) => new(
-        row.RevisionId,
-        row.RepositoryKey,
-        row.Title,
-        row.Description,
-        EvidenceRevisionMapper.Severity(row.Severity),
-        row.ReporterName is null ? null : new Reporter(row.ReporterName, row.ReporterInitials, row.ReporterSubject));
+        row.Revision.RevisionId,
+        row.Revision.RepositoryKey,
+        row.Revision.Title,
+        row.Revision.Description,
+        EvidenceRevisionMapper.Severity(row.Revision.Severity),
+        row.Revision.ReporterName is null
+            ? null
+            : new Reporter(row.Revision.ReporterName, row.Revision.ReporterInitials, row.Revision.ReporterSubject));
 
-    // The columns both summary queries share: scope, current revision, reporter and pull request.
+    // The columns both summary queries share: scope, current revision and pull request.
     private abstract class SummaryRow
     {
         public required string Id { get; init; }
@@ -235,6 +295,20 @@ public sealed class SqliteReviewQueryService(ReviewsUnitOfWork unitOfWork, IWork
         public required string RepositoryId { get; init; }
 
         public string? PullRequestId { get; init; }
+
+        public required RevisionColumns Revision { get; init; }
+
+        public long? PullNumber { get; init; }
+
+        public string? PullUrl { get; init; }
+
+        public string? Branch { get; init; }
+    }
+
+    // The part of an evidence revision that a summary shows, with the reporter taken from its stored document.
+    private sealed class RevisionColumns
+    {
+        public required string RepositoryId { get; init; }
 
         public required string RevisionId { get; init; }
 
@@ -251,12 +325,6 @@ public sealed class SqliteReviewQueryService(ReviewsUnitOfWork unitOfWork, IWork
         public string? ReporterInitials { get; init; }
 
         public string? ReporterSubject { get; init; }
-
-        public long? PullNumber { get; init; }
-
-        public string? PullUrl { get; init; }
-
-        public string? Branch { get; init; }
     }
 
     // A Finding with the raising provenance of the Flag it came from, when it came from one.

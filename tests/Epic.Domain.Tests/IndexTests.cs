@@ -11,75 +11,48 @@ public sealed class IndexTests
     private static KnowledgeIndex CreateIndex() => new(Guid.NewGuid(), "research", "Research", "");
 
     [Fact]
-    public void EditingStatement_PreservesWordingAndEvidencePinnedByMultipleRecordings()
+    public void Composition_PreservesWordingAndEvidencePinnedByMultiplePagesAcrossRevisions()
     {
         Dossier dossier = CreateIndex().CreateDossier("Testing", "Research on test quality", "Use response-code checks.");
         const string passage = "  The test checks the response code.\r\n";
         var source = new SourceReference("Example report", "report.md", passage, CapturedAt,
             publication: "Research notes", publishedOn: new DateOnly(2026, 11, 2), passageLocation: "Results");
         var evidence = new List<SourceReference> { source };
-        var first = Statement.Create(dossier, "The test checks the status.", evidence, CapturedAt);
-        var second = Statement.Create(dossier, "The balance is unchecked.", [], CapturedAt);
+        var first = new StatementRevision(dossier.Id, Guid.NewGuid(), "The test checks the status.", evidence, CapturedAt);
+        var second = new StatementRevision(dossier.Id, Guid.NewGuid(), "The balance is unchecked.", [], CapturedAt);
         const string markdown = "Context.\r\n\r\nConclusion.";
-        var embeds = new List<StatementEmbed> { new(first.CurrentRevision, 10), new(second.CurrentRevision, 10) };
-        var recording = Recording.Create(dossier, "Review", markdown, CapturedAt, embeds);
-        var other = Recording.Create(dossier, "Summary", "", CapturedAt, [new(first.CurrentRevision, 0)]);
+        var embeds = new List<StatementPlacement> { new(first.RevisionId, 10), new(second.RevisionId, 10) };
+        var main = new DossierPage(Guid.NewGuid(), "Review", markdown, embeds);
+        var other = new DossierPage(Guid.NewGuid(), "Summary", "", [new(first.RevisionId, 0)]);
+        DossierRevision saved = dossier.Compose(Guid.NewGuid(), null, main, [new(other)], [], [first, second], CapturedAt);
 
         evidence.Clear();
         embeds.Clear();
-        Statement revised = first.Revise("The test only checks the status.", [], CapturedAt.AddMinutes(1));
+        var updated = new StatementRevision(dossier.Id, first.StatementId, "The test only checks the status.", [], CapturedAt.AddMinutes(1));
+        var revisedMain = new DossierPage(main.Id, main.Title, markdown, [new(updated.RevisionId, 10), new(second.RevisionId, 10)]);
+        var revisedOther = new DossierPage(other.Id, other.Title, "", [new(updated.RevisionId, 0)]);
+        DossierRevision revised = dossier.Compose(Guid.NewGuid(), saved.RevisionId, revisedMain, [new(revisedOther)], [],
+            [updated, second], CapturedAt.AddMinutes(1));
 
-        Assert.Equal(first.Id, revised.Id);
-        Assert.Equal(CapturedAt, revised.CreatedAt);
-        Assert.NotEqual(first.CurrentRevision.RevisionId, revised.CurrentRevision.RevisionId);
-        Assert.Equal(markdown, recording.CurrentRevision.Content);
-        Assert.Equal(new[] { first.Id, second.Id }, recording.CurrentRevision.StatementEmbeds.Select(embed => embed.StatementId));
-        Guid pinnedId = recording.CurrentRevision.StatementEmbeds[0].RevisionId;
-        Assert.Equal(pinnedId, Assert.Single(other.CurrentRevision.StatementEmbeds).RevisionId);
-        StatementRevision pinned = Assert.Single(revised.Revisions, revision => revision.RevisionId == pinnedId);
+        Assert.Equal(first.StatementId, updated.StatementId);
+        Assert.NotEqual(first.RevisionId, updated.RevisionId);
+        Assert.Equal(saved.RevisionId, revised.ExpectedRevisionId);
+        Assert.Equal(markdown, saved.MainPage.Content);
+        Assert.Equal(new[] { first.RevisionId, second.RevisionId }, saved.MainPage.StatementEmbeds.Select(embed => embed.RevisionId));
+        Guid pinnedId = saved.MainPage.StatementEmbeds[0].RevisionId;
+        Assert.Equal(pinnedId, Assert.Single(Assert.Single(saved.Subpages).Page.StatementEmbeds).RevisionId);
+        StatementRevision pinned = Assert.Single(saved.Statements, revision => revision.RevisionId == pinnedId);
+        Assert.Equal(CapturedAt, pinned.CreatedAt);
         Assert.Equal("The test checks the status.", pinned.Content);
+        Assert.Equal(source, Assert.Single(pinned.SourceReferences));
         Assert.Equal(passage, Assert.Single(pinned.SourceReferences).ExactPassage);
+        Assert.Equal(updated.RevisionId, revised.MainPage.StatementEmbeds[0].RevisionId);
+        Assert.Equal(updated.RevisionId, Assert.Single(Assert.Single(revised.Subpages).Page.StatementEmbeds).RevisionId);
+        Assert.Equal("The test only checks the status.", Assert.Single(revised.Statements, revision => revision.StatementId == first.StatementId).Content);
     }
 
     [Fact]
-    public void CountingRecords_UsesDistinctRecordingIdentitiesWithinDossier()
-    {
-        Dossier dossier = CreateIndex().CreateDossier("Testing", "", "Check response codes.");
-        Dossier otherDossier = CreateIndex().CreateDossier("Billing", "", "Review billing evidence.");
-        var recording = Recording.Create(dossier, "Draft", "", CapturedAt);
-        Recording revised = recording.Revise("Review", "New prose.", CapturedAt.AddMinutes(1), []);
-        var unrelated = Recording.Create(otherDossier, "Draft", "", CapturedAt);
-
-        Assert.Equal(recording.Id, revised.Id);
-        Assert.Equal(recording.CreatedAt, revised.CreatedAt);
-        Assert.Equal(2, revised.Revisions.Count);
-        Assert.NotEqual(recording.CurrentRevision.RevisionId, revised.CurrentRevision.RevisionId);
-        Assert.Equal(1, dossier.Edit("Test quality", "", "Review revised guidance.").CountRecordings([recording, revised, unrelated]));
-    }
-
-    [Theory]
-    [InlineData("abc", 4)]
-    [InlineData("a\r\nb", 2)]
-    [InlineData("\uD83D\uDE00", 1)]
-    public void Recording_RejectsOffsetsThatDoNotPreserveMarkdown(string markdown, int offset)
-    {
-        Dossier dossier = CreateIndex().CreateDossier("Testing", "", "Check response codes.");
-        var statement = Statement.Create(dossier, "Claim", [], CapturedAt);
-
+    public void PageAdmission_RejectsOutOfOrderPlacements() =>
         Assert.Throws<ArgumentException>(() =>
-            Recording.Create(dossier, "Draft", markdown, CapturedAt, [new(statement.CurrentRevision, offset)]));
-    }
-
-    [Fact]
-    public void Recording_RejectsCrossDossierAndOutOfOrderEmbeds()
-    {
-        Dossier dossier = CreateIndex().CreateDossier("Testing", "", "Check response codes.");
-        var local = Statement.Create(dossier, "Claim", [], CapturedAt);
-        var foreign = Statement.Create(CreateIndex().CreateDossier("Billing", "", "Review billing evidence."), "Claim", [], CapturedAt);
-
-        Assert.Throws<ArgumentException>(() =>
-            Recording.Create(dossier, "Draft", "abc", CapturedAt, [new(foreign.CurrentRevision, 0)]));
-        Assert.Throws<ArgumentException>(() =>
-            Recording.Create(dossier, "Draft", "abc", CapturedAt, [new(local.CurrentRevision, 2), new(local.CurrentRevision, 1)]));
-    }
+            new DossierPage(Guid.NewGuid(), "Draft", "abc", [new(Guid.NewGuid(), 2), new(Guid.NewGuid(), 1)]));
 }

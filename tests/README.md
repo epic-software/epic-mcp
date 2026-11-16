@@ -75,8 +75,9 @@
 - CI retains timings, logs and TRX results for every integration run, plus workspaces on failure. Local run directories remain available for diagnosis and IDE execution.
 - Reviews business requirements remain in their existing canonical catalog. Method-level requirement metadata follows each case to its owning suite.
 - The 102-Finding ordering arrangement has a two-minute scenario deadline because each seed commits through the real storage port. Its acceptance rule covers ordering and the 100-item cap, not disk throughput.
-- [Workspace isolation requirements](Requirements/workspace-isolation.md) cover launcher policy propagation and protection of existing context bindings.
-- [Module ownership requirements](Requirements/module-ownership.md) cover unique settings contributions, module selections and Workspace reporting contracts across all affected suites.
+- [Workspace access checks](Epic.Process.Tests/WorkspaceAccessTests.cs) cover launcher policy propagation and protection of existing context bindings.
+- [Module ownership checks](Epic.Architecture.Tests/WorkspaceModuleTests.cs) cover settings contributions and Workspace reporting contracts. [Settings contracts](Epic.ContractTests/SettingsPageTests.cs) verify owner uniqueness across module selections.
+- [Domain admission tests](Epic.Domain.Tests/IndexAdmissionTests.cs) and [evidence pinning tests](Epic.Domain.Tests/IndexTests.cs) cover retained dossier rules. [Published Changes tests](Epic.Process.Tests/RepositoryChangesTests.cs) verify the Git workflow after removal of unused domain APIs.
 
 ## Sources
 

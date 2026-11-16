@@ -1,7 +1,7 @@
 namespace Epic.Index.Domain;
 
 /// <summary>
-/// Keeps placement rules identical for authored pages and recording revisions.
+/// Keeps pinned claim placements from splitting or reordering authored text.
 /// </summary>
 internal static class MarkdownOffsets
 {

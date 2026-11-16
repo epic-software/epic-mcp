@@ -41,7 +41,7 @@ For GitHub pull requests, set `EPIC_GITHUB_TOKEN` on the Epic host. Reviews sele
 
 See the [published Reviews contracts](src/Epic.Reviews.Contracts) for pull request services and the [Workspace reporting contracts](src/Epic.Workspace.Contracts/WorkItems) for work-item reports. The reporting types moved from `Epic.Reviews.Contracts.WorkItems` to `Epic.Workspace.Contracts.WorkItems`; C# consumers must update their references and namespaces. This is a breaking API change.
 
-Workspace registers the ADO settings page once for every supported module selection. Duplicate page IDs now fail configuration catalog construction, even when their definitions match. See the [module ownership requirements](tests/Requirements/module-ownership.md) for the enforced boundary.
+Workspace registers the ADO settings page once for every supported module selection. Duplicate page IDs now fail configuration catalog construction, even when their definitions match. See the [settings ownership checks](tests/Epic.ContractTests/SettingsPageTests.cs) for the enforced boundary.
 
 Flag decision commands require `expectedRevisionId` from the loaded evidence so concurrent edits cannot substitute unreviewed content. Older callers must send this required field and reload evidence when it changes. An uncertain browser decision retains its verdict for reconciliation. A PR comment with an uncertain backend outcome requires verification on the pull request and is never sent again automatically.
 
@@ -75,6 +75,8 @@ From the repository root:
 - Start with `./epic.ps1` for help. [The command guide](scripts/README.md) owns setup, updates, backup and browser commands.
 
 See [dependency boundaries](tests/Epic.Architecture.Tests/LayeringTests.cs) and [module persistence checks](tests/Epic.ContractTests/ModulePersistenceBoundaryTests.cs) for the implemented adapter and storage boundaries.
+
+The unused `Recording`, `RecordingRevision`, `Statement`, `StatementEmbed`, `GitBranch`, `BranchKind` and `BranchState` types, `Dossier.CountRecordings` and the `GitRepository.AddBranch` and `Branches` members were removed to keep the domain limited to implemented workflows. This is a breaking C# API change. [Dossier composition](src/Epic.Index.Domain/DossierRevision.cs) owns pages and pinned evidence.
 
 To publish one release containing the host and every built-in module:
 

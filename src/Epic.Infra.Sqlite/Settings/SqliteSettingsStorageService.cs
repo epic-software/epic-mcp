@@ -12,12 +12,25 @@ public sealed class SqliteSettingsStorageService(string databasePath) : IConfigu
     public async ValueTask SaveSpecificationsAsync(IReadOnlyCollection<ConfigurationSpec> specifications, CancellationToken cancellationToken)
     {
         await using var db = SettingsDbContext.Create(databasePath);
+        // The transaction takes the SQLite writer lock before the read, so no other writer can add or change these rows before the save.
         await using IDbContextTransaction transaction = await db.Database.BeginTransactionAsync(cancellationToken);
+        string[] ownerIds = specifications.Select(specification => specification.Id).ToArray();
+        Dictionary<string, ConfigurationSpecRow> retained = await db.Set<ConfigurationSpecRow>()
+            .Where(row => ownerIds.Contains(row.OwnerId)).ToDictionaryAsync(row => row.OwnerId, StringComparer.Ordinal, cancellationToken);
         foreach (ConfigurationSpec specification in specifications)
         {
             var json = JsonSerializer.Serialize(specification, JsonSerializerOptions.Web);
-            await db.Database.ExecuteSqlAsync($"INSERT INTO ConfigurationSpecs (OwnerId, Json) VALUES ({specification.Id}, {json}) ON CONFLICT (OwnerId) DO UPDATE SET Json = excluded.Json", cancellationToken);
+            if (retained.TryGetValue(specification.Id, out ConfigurationSpecRow? row))
+            {
+                row.Json = json;
+            }
+            else
+            {
+                retained.Add(specification.Id, db.Add(new ConfigurationSpecRow { OwnerId = specification.Id, Json = json }).Entity);
+            }
         }
+
+        await db.SaveChangesAsync(cancellationToken);
         await transaction.CommitAsync(cancellationToken);
     }
 
@@ -45,6 +58,19 @@ public sealed class SqliteSettingsStorageService(string databasePath) : IConfigu
         ArgumentException.ThrowIfNullOrWhiteSpace(ownerId);
         var json = values.GetRawText();
         await using var db = SettingsDbContext.Create(databasePath);
-        await db.Database.ExecuteSqlAsync($"INSERT INTO SettingsDocuments (OwnerId, Json) VALUES ({ownerId}, {json}) ON CONFLICT (OwnerId) DO UPDATE SET Json = excluded.Json", cancellationToken);
+        // The transaction takes the SQLite writer lock before the read, so two first saves for one owner cannot both insert.
+        await using IDbContextTransaction transaction = await db.Database.BeginTransactionAsync(cancellationToken);
+        SettingsDocumentRow? document = await db.Set<SettingsDocumentRow>().SingleOrDefaultAsync(row => row.OwnerId == ownerId, cancellationToken);
+        if (document is null)
+        {
+            db.Add(new SettingsDocumentRow { OwnerId = ownerId, Json = json });
+        }
+        else
+        {
+            document.Json = json;
+        }
+
+        await db.SaveChangesAsync(cancellationToken);
+        await transaction.CommitAsync(cancellationToken);
     }
 }

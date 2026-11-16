@@ -20,6 +20,8 @@ public sealed class ReviewsDbContext(DbContextOptions<ReviewsDbContext> options)
         ReviewsDataModel.Configure(modelBuilder);
         // The search function exists for queries of this context only; the deployment model has no use for it.
         modelBuilder.HasDbFunction(() => ReviewTextSearch.Contains(default!, default!)).HasName(ReviewTextSearch.FunctionName);
+        // The document reader is a function SQLite already has, so it needs a mapping only and no registration.
+        modelBuilder.HasDbFunction(() => StoredJson.Text(default!, default!)).HasName(StoredJson.FunctionName).IsBuiltIn();
     }
 
     /// <summary>

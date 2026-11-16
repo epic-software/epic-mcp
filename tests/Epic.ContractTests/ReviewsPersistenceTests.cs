@@ -672,7 +672,7 @@ public sealed class ReviewsPersistenceTests
             CommandEventData eventData, InterceptionResult<DbDataReader> result, CancellationToken cancellationToken = default)
         {
             // A concurrent acceptance between the two pages must not split their committed state.
-            if (command.CommandText.Contains("FROM Flags f JOIN FlagDisplayNumbers", StringComparison.Ordinal) && ++_flagQueries == 1)
+            if (command.CommandText.Contains("FROM \"Flags\" AS", StringComparison.Ordinal) && ++_flagQueries == 1)
             {
                 FindingId = await accept(cancellationToken);
             }

@@ -1,7 +1,7 @@
 namespace Epic.Index.Domain;
 
 /// <summary>
-/// Sets the scope in which recordings can reuse statements.
+/// Keeps pages and pinned evidence in the same dossier scope.
 /// </summary>
 public sealed class Dossier
 {
@@ -83,21 +83,4 @@ public sealed class Dossier
     /// <exception cref="ArgumentNullException">The title, description or executive summary is null.</exception>
     /// <exception cref="ArgumentException">The title or executive summary is blank.</exception>
     public Dossier Edit(string title, string description, string executiveSummary) => new(Id, title, description, executiveSummary);
-
-    /// <summary>
-    /// Derives the record count from a complete set of visible recordings.
-    /// </summary>
-    /// <param name="recordings">The recordings to enumerate once; entries must be non-null.</param>
-    /// <returns>The number of distinct recording identities belonging to this dossier in the supplied set.</returns>
-    /// <exception cref="ArgumentNullException"><paramref name="recordings"/> is null.</exception>
-    /// <exception cref="ArgumentException">A recording entry is null.</exception>
-    public int CountRecordings(IEnumerable<Recording> recordings)
-    {
-        ArgumentNullException.ThrowIfNull(recordings);
-        return recordings.Select(recording => recording ??
-                throw new ArgumentException("Recordings cannot contain null entries.", nameof(recordings)))
-            .Where(recording => recording.DossierId == Id)
-            .DistinctBy(recording => recording.Id)
-            .Count();
-    }
 }
