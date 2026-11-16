@@ -1,5 +1,6 @@
-using System.Text.Json;
 using Epic.Index;
+using Epic.Index.Data.Sql.Rows;
+using Epic.Index.Data.Sql.StoredFormats;
 using Epic.Index.Domain;
 using Epic.Workspace.Contracts;
 
@@ -20,7 +21,7 @@ internal sealed class SqliteIndexDocumentStore(IndexUnitOfWork database, IWorksp
         var shortKey = upload.Destination.ShortKey;
         var uploadId = upload.UploadId.ToString("D");
         MarkdownDocument document = upload.Document;
-        IndexUploadReceiptRow? retained = db.Set<IndexUploadReceiptRow>().SingleOrDefault(row => row.UploadId == uploadId);
+        IndexUploadReceiptRow? retained = db.IndexUploadReceipts.SingleOrDefault(row => row.UploadId == uploadId);
         if (retained is not null)
         {
             return new UploadStoreResult.Committed(Replay(upload, retained), false);
@@ -34,7 +35,7 @@ internal sealed class SqliteIndexDocumentStore(IndexUnitOfWork database, IWorksp
         var receipt = new UploadReceipt(upload.UploadId, upload.Destination, document.Id.Value, upload.FolderId,
             document.OriginalFileName, document.Size);
         db.Add(new IndexUploadReceiptRow(uploadId, workspace, shortKey, document.Id.Value, upload.RequestHash,
-            JsonSerializer.Serialize(receipt, JsonSerializerOptions.Web)));
+            StoredDocuments.Write(receipt)));
         return new UploadStoreResult.Committed(receipt, true);
     }, cancellationToken);
 
@@ -49,8 +50,8 @@ internal sealed class SqliteIndexDocumentStore(IndexUnitOfWork database, IWorksp
             throw new IndexConflictException("This upload ID was already used for a different request.");
         }
 
-        UploadReceipt? receipt = JsonSerializer.Deserialize<UploadReceipt>(retained.ReceiptJson, JsonSerializerOptions.Web);
-        return receipt is not null && receipt.UploadId == upload.UploadId && receipt.DocumentId == retained.DocumentId
+        UploadReceipt receipt = StoredDocuments.Read<UploadReceipt>(retained.ReceiptJson);
+        return receipt.UploadId == upload.UploadId && receipt.DocumentId == retained.DocumentId
             && receipt.Destination == upload.Destination && receipt.FolderId == upload.FolderId
             && receipt.OriginalFileName == upload.Document.OriginalFileName && receipt.Size == upload.Bytes.Length
             ? receipt

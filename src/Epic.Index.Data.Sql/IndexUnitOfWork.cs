@@ -1,4 +1,3 @@
-using System.Text.Json;
 using Epic.Index;
 using Microsoft.Data.Sqlite;
 using Microsoft.EntityFrameworkCore;
@@ -12,16 +11,13 @@ namespace Epic.Index.Data.Sql;
 /// <remarks>
 /// Readers use a deferred transaction, so one operation reads one committed state without taking the writer lock.
 /// Writers take the SQLite writer lock before they read, so a membership check and the insert it guards
-/// cannot be separated by another writer. Provider, I/O and stored JSON failures become
-/// <see cref="IndexStorageException"/>; exceptions thrown by the operation itself pass through unchanged.
+/// cannot be separated by another writer. <see cref="IndexStorageFailures"/> decides which failures become
+/// <see cref="IndexStorageException"/>; business exceptions thrown by the operation itself pass through unchanged.
 /// There is no retry for a busy database. Instances are safe for concurrent calls.
 /// </remarks>
 /// <param name="factory">Creates one context per operation.</param>
 internal sealed class IndexUnitOfWork(IDbContextFactory<IndexDbContext> factory)
 {
-    private const int PrimaryKeyConstraint = 1555;
-    private const int UniqueConstraint = 2067;
-
     /// <summary>
     /// Reads from one committed state.
     /// </summary>
@@ -75,22 +71,9 @@ internal sealed class IndexUnitOfWork(IDbContextFactory<IndexDbContext> factory)
             transaction.Commit();
             return result;
         }
-        catch (Exception error) when (Translate(error) is { } translated)
+        catch (Exception error) when (IndexStorageFailures.Translate(error) is { } translated)
         {
             throw translated;
         }
-    }
-
-    private static IndexStorageException? Translate(Exception error)
-    {
-        SqliteException? provider = error as SqliteException ?? (error as DbUpdateException)?.InnerException as SqliteException;
-        if (provider?.SqliteExtendedErrorCode is PrimaryKeyConstraint or UniqueConstraint)
-        {
-            return new("That index, folder, or filename already exists.", error);
-        }
-
-        return provider is not null || error is IOException or JsonException
-            ? new("Epic could not access or update the Index database.", error)
-            : null;
     }
 }

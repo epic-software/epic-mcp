@@ -2,6 +2,8 @@ using System.Security.Cryptography;
 using System.Text;
 using System.Text.Json;
 using Epic.Index;
+using Epic.Index.Data.Sql.Rows;
+using Epic.Index.Data.Sql.StoredFormats;
 using Epic.Index.Domain;
 using Epic.Workspace.Contracts;
 
@@ -20,16 +22,16 @@ internal sealed class SqliteDossierStore(IndexUnitOfWork database, IWorkspaceCat
     public IReadOnlyList<DossierEntry> ListDossiers(Guid workspaceId, string shortKey) => database.Read(db =>
     {
         var workspace = catalog.RequireWorkspace(workspaceId);
-        IQueryable<DossierRevisionRow> revisions = db.Set<DossierRevisionRow>();
+        IQueryable<DossierRevisionRow> revisions = db.DossierRevisions;
         return (
-            from dossier in db.Set<DossierRow>()
+            from dossier in db.Dossiers
             join head in revisions on dossier.DossierId equals head.DossierId
             where dossier.WorkspaceId == workspace && dossier.IndexKey == shortKey
                 && head.Sequence == revisions.Where(revision => revision.DossierId == dossier.DossierId).Max(revision => revision.Sequence)
             orderby head.Title, dossier.DossierId
             select new { head.DossierId, head.RevisionId, head.Title, head.Description })
             .AsEnumerable()
-            .Select(row => new DossierEntry(Guid.Parse(row.DossierId), Guid.Parse(row.RevisionId), row.Title, row.Description))
+            .Select(row => new DossierEntry(StoredId.Read(row.DossierId), StoredId.Read(row.RevisionId), row.Title, row.Description))
             .ToArray();
     });
 
@@ -60,8 +62,8 @@ internal sealed class SqliteDossierStore(IndexUnitOfWork database, IWorkspaceCat
         var revisionId = revision.RevisionId.ToString("D");
         if (head is null)
         {
-            if (!db.Set<IndexRow>().Any(row => row.WorkspaceId == workspace && row.IndexKey == shortKey)
-                || db.Set<DossierRow>().Any(row => row.DossierId == dossier))
+            if (!db.Indexes.Any(row => row.WorkspaceId == workspace && row.IndexKey == shortKey)
+                || db.Dossiers.Any(row => row.DossierId == dossier))
             {
                 throw new ArgumentException("Choose an index and an unused dossier identity.");
             }
@@ -84,7 +86,7 @@ internal sealed class SqliteDossierStore(IndexUnitOfWork database, IWorkspaceCat
         }
 
         string[] sourceIds = revision.SourceIds.Select(id => id.Value).ToArray();
-        if (sourceIds.Length != 0 && db.Set<IndexDocumentRow>().Count(row => row.WorkspaceId == workspace
+        if (sourceIds.Length != 0 && db.IndexDocuments.Count(row => row.WorkspaceId == workspace
                 && row.IndexKey == shortKey && sourceIds.Contains(row.DocumentId)) != sourceIds.Length)
         {
             throw new ArgumentException("Choose source documents from this index.");
@@ -164,9 +166,9 @@ internal sealed class SqliteDossierStore(IndexUnitOfWork database, IWorkspaceCat
             RequestHash = requestHash,
             CreatedAtUtc = DateTimeOffset.UtcNow
         });
-        db.AddRange(db.Set<DossierPageLinkRow>().Where(link => link.RevisionId == previous.RevisionId).AsEnumerable()
+        db.AddRange(db.DossierPageLinks.Where(link => link.RevisionId == previous.RevisionId).AsEnumerable()
             .Select(link => link with { RevisionId = revisionId }));
-        db.AddRange(db.Set<DossierSourceRow>().Where(source => source.RevisionId == previous.RevisionId).AsEnumerable()
+        db.AddRange(db.DossierSources.Where(source => source.RevisionId == previous.RevisionId).AsEnumerable()
             .Select(source => source with { RevisionId = revisionId })
             .Append(new DossierSourceRow(revisionId, workspace, shortKey, document.Id.Value)));
         return head.Entry with { RevisionId = uploadRevisionId };
@@ -197,7 +199,7 @@ internal sealed class SqliteDossierStore(IndexUnitOfWork database, IWorkspaceCat
         var replay = SavedDossier.Find(db, workspace, shortKey, dossierId, revisionId);
         var id = revisionId.ToString("D");
         var reused = replay is null
-            ? db.Set<DossierRevisionRow>().Any(row => row.RevisionId == id)
+            ? db.DossierRevisions.Any(row => row.RevisionId == id)
             : replay.Revision.RequestHash != requestHash;
         return reused ? throw new IndexConflictException(conflict) : replay?.Entry;
     }
@@ -221,12 +223,12 @@ internal sealed class SqliteDossierStore(IndexUnitOfWork database, IWorkspaceCat
     private static Guid SourceFolder(IndexDbContext db, string workspace, string shortKey)
     {
         var nameKey = DefaultSourceFolder.ToUpperInvariant();
-        var retained = db.Set<IndexFolderRow>()
+        var retained = db.IndexFolders
             .Where(row => row.WorkspaceId == workspace && row.IndexKey == shortKey && row.NameKey == nameKey)
             .Select(row => row.FolderId).SingleOrDefault();
         if (retained is not null)
         {
-            return Guid.Parse(retained);
+            return StoredId.Read(retained);
         }
 
         var folder = Guid.NewGuid();

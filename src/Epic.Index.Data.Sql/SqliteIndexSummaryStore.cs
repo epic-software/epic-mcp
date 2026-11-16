@@ -1,4 +1,6 @@
 using Epic.Index;
+using Epic.Index.Data.Sql.Rows;
+using Epic.Index.Data.Sql.StoredFormats;
 using Epic.Index.Domain;
 using Epic.Workspace.Contracts;
 using Microsoft.EntityFrameworkCore;
@@ -26,7 +28,7 @@ internal sealed class SqliteIndexSummaryStore(IndexUnitOfWork database, IWorkspa
         var documentId = id.Value;
         var requestId = reservation.RequestId.ToString("D");
         // A document has one reservation row. The writer lock keeps the update and the insert that follows it together.
-        var superseded = db.Set<IndexSummaryRequestRow>()
+        var superseded = db.IndexSummaryRequests
             .Where(row => row.WorkspaceId == workspace && row.IndexKey == shortKey && row.DocumentId == documentId)
             .ExecuteUpdate(set => set.SetProperty(row => row.RequestId, requestId)
                 .SetProperty(row => row.SuggestTitle, reservation.SuggestTitle)
@@ -54,11 +56,11 @@ internal sealed class SqliteIndexSummaryStore(IndexUnitOfWork database, IWorkspa
         }
 
         var title = update.TitleFor(request.SuggestTitle, request.Title);
-        db.Set<IndexDocumentRow>()
+        db.IndexDocuments
             .Where(row => row.WorkspaceId == request.WorkspaceId && row.IndexKey == request.IndexKey && row.DocumentId == request.DocumentId)
             .ExecuteUpdate(set => set.SetProperty(row => row.Description, update.Description).SetProperty(row => row.Title, title));
         var id = requestId.ToString("D");
-        db.Set<IndexSummaryRequestRow>().Where(row => row.RequestId == id)
+        db.IndexSummaryRequests.Where(row => row.RequestId == id)
             .ExecuteUpdate(set => set.SetProperty(row => row.Completed, true));
         return new IndexDocumentSummary(title, update.Description);
     });
@@ -67,8 +69,8 @@ internal sealed class SqliteIndexSummaryStore(IndexUnitOfWork database, IWorkspa
     {
         var id = requestId.ToString("D");
         IQueryable<SummaryRequest> requests =
-            from reservation in db.Set<IndexSummaryRequestRow>()
-            join document in db.Set<IndexDocumentRow>()
+            from reservation in db.IndexSummaryRequests
+            join document in db.IndexDocuments
                 on new { reservation.WorkspaceId, reservation.IndexKey, reservation.DocumentId }
                 equals new { document.WorkspaceId, document.IndexKey, document.DocumentId }
             where reservation.RequestId == id
@@ -76,7 +78,7 @@ internal sealed class SqliteIndexSummaryStore(IndexUnitOfWork database, IWorkspa
                 reservation.SuggestTitle, reservation.Completed, document.Title, document.Description);
         SummaryRequest? request = requests.SingleOrDefault();
         // A request ID names no workspace, so it must not reach a document outside the operator's limit.
-        return request is not null && catalog.Access.Allows(Guid.Parse(request.WorkspaceId))
+        return request is not null && catalog.Access.Allows(StoredId.Read(request.WorkspaceId))
             ? request
             : throw new ArgumentException("The Index summary request is unavailable or superseded.");
     }

@@ -1,5 +1,6 @@
 using System.Security.Cryptography;
 using Epic.Index;
+using Epic.Index.Data.Sql.Rows;
 using Epic.Index.Domain;
 
 namespace Epic.Index.Data.Sql;
@@ -32,22 +33,22 @@ internal static class StoredMarkdown
         var folder = folderId.ToString("D");
         var documentId = document.Id.Value;
         var fileNameKey = document.OriginalFileName.ToUpperInvariant();
-        if (!db.Set<IndexRow>().Any(row => row.WorkspaceId == workspace && row.IndexKey == shortKey))
+        if (!db.Indexes.Any(row => row.WorkspaceId == workspace && row.IndexKey == shortKey))
         {
             throw new ArgumentException("Choose an index in this workspace.");
         }
 
-        if (!db.Set<IndexFolderRow>().Any(row => row.WorkspaceId == workspace && row.IndexKey == shortKey && row.FolderId == folder))
+        if (!db.IndexFolders.Any(row => row.WorkspaceId == workspace && row.IndexKey == shortKey && row.FolderId == folder))
         {
             throw new ArgumentException("Choose a folder in this index.", nameof(folderId));
         }
 
-        if (db.Set<IndexDocumentRow>().Any(row => row.WorkspaceId == workspace && row.IndexKey == shortKey && row.DocumentId == documentId))
+        if (db.IndexDocuments.Any(row => row.WorkspaceId == workspace && row.IndexKey == shortKey && row.DocumentId == documentId))
         {
             return false;
         }
 
-        if (db.Set<IndexDocumentRow>().Any(row => row.FolderId == folder && row.FileNameKey == fileNameKey))
+        if (db.IndexDocuments.Any(row => row.FolderId == folder && row.FileNameKey == fileNameKey))
         {
             throw new IndexConflictException("A document with that filename already exists in this folder.");
         }
@@ -71,8 +72,8 @@ internal static class StoredMarkdown
     internal static byte[] Read(IndexDbContext db, string workspace, string shortKey, string documentId)
     {
         var stored = (
-            from document in db.Set<IndexDocumentRow>()
-            join payload in db.Set<IndexDocumentPayloadRow>()
+            from document in db.IndexDocuments
+            join payload in db.IndexDocumentPayloads
                 on new { document.WorkspaceId, document.IndexKey, document.DocumentId }
                 equals new { payload.WorkspaceId, payload.IndexKey, payload.DocumentId }
             where document.WorkspaceId == workspace && document.IndexKey == shortKey && document.DocumentId == documentId

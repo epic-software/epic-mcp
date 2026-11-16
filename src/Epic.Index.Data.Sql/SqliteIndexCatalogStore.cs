@@ -1,4 +1,6 @@
 using Epic.Index;
+using Epic.Index.Data.Sql.Rows;
+using Epic.Index.Data.Sql.StoredFormats;
 using Epic.Index.Domain;
 using Epic.Workspace.Contracts;
 
@@ -14,9 +16,9 @@ internal sealed class SqliteIndexCatalogStore(IndexUnitOfWork database, IWorkspa
     /// <inheritdoc/>
     public IndexCatalog Catalog() => database.Read(db =>
     {
-        IQueryable<IndexRow> indexes = db.Set<IndexRow>();
-        IQueryable<IndexFolderRow> folders = db.Set<IndexFolderRow>();
-        IQueryable<IndexDocumentRow> documents = db.Set<IndexDocumentRow>();
+        IQueryable<IndexRow> indexes = db.Indexes;
+        IQueryable<IndexFolderRow> folders = db.IndexFolders;
+        IQueryable<IndexDocumentRow> documents = db.IndexDocuments;
         if (catalog.Access.Workspaces is { } permitted)
         {
             // These rows are not read through the catalog, so the operator's workspace limit is applied here.
@@ -29,18 +31,26 @@ internal sealed class SqliteIndexCatalogStore(IndexUnitOfWork database, IWorkspa
         return new IndexCatalog(
             catalog.ListWorkspaces().Select(row => new IndexWorkspace(row.Id, row.Code, row.Name)).ToArray(),
             indexes.OrderBy(row => row.Title).ThenBy(row => row.IndexKey).AsEnumerable()
-                .Select(row => new IndexEntry(Guid.Parse(row.WorkspaceId), row.IndexKey, row.Title, row.Description)).ToArray(),
+                .Select(row => new IndexEntry(StoredId.Read(row.WorkspaceId), row.IndexKey, row.Title, row.Description)).ToArray(),
             folders.OrderBy(row => row.Name).ThenBy(row => row.FolderId).AsEnumerable()
-                .Select(row => new IndexFolder(Guid.Parse(row.FolderId), Guid.Parse(row.WorkspaceId), row.IndexKey, row.Name)).ToArray(),
+                .Select(row => new IndexFolder(StoredId.Read(row.FolderId), StoredId.Read(row.WorkspaceId), row.IndexKey, row.Name)).ToArray(),
             documents.OrderBy(row => row.Title).ThenBy(row => row.DocumentId).AsEnumerable()
-                .Select(row => new IndexDocument(row.DocumentId, Guid.Parse(row.FolderId), row.Title, row.Description,
+                .Select(row => new IndexDocument(row.DocumentId, StoredId.Read(row.FolderId), row.Title, row.Description,
                     row.Size, row.OriginalFileName)).ToArray());
     });
 
     /// <inheritdoc/>
+    /// <remarks>The key is looked up under the writer lock, so two writers cannot both find it unused.</remarks>
     public void CreateIndex(KnowledgeIndex index, CancellationToken cancellationToken) => database.Write(db =>
     {
-        db.Add(new IndexRow(catalog.RequireWorkspace(index.WorkspaceId), index.ShortKey, index.Title, index.Description));
+        var workspace = catalog.RequireWorkspace(index.WorkspaceId);
+        var shortKey = index.ShortKey;
+        if (db.Indexes.Any(row => row.WorkspaceId == workspace && row.IndexKey == shortKey))
+        {
+            throw new IndexConflictException("An index with that key already exists in this workspace.");
+        }
+
+        db.Add(new IndexRow(workspace, shortKey, index.Title, index.Description));
     }, cancellationToken);
 
     /// <inheritdoc/>
@@ -51,13 +61,13 @@ internal sealed class SqliteIndexCatalogStore(IndexUnitOfWork database, IWorkspa
     public Folder CreateFolder(Guid workspaceId, string shortKey, string name) => database.Write(db =>
     {
         var workspace = catalog.RequireWorkspace(workspaceId);
-        IndexRow index = db.Set<IndexRow>().SingleOrDefault(row => row.WorkspaceId == workspace && row.IndexKey == shortKey)
+        IndexRow index = db.Indexes.SingleOrDefault(row => row.WorkspaceId == workspace && row.IndexKey == shortKey)
             ?? throw new ArgumentException("Choose an index in this workspace.");
         // The index admits the name and assigns the identity. Its retained folders stay in the database,
         // which answers the uniqueness question with the lookup below.
         Folder folder = new KnowledgeIndex(workspaceId, shortKey, index.Title, index.Description).CreateFolder(name);
         var nameKey = folder.Name.ToUpperInvariant();
-        if (db.Set<IndexFolderRow>().Any(row => row.WorkspaceId == workspace && row.IndexKey == shortKey && row.NameKey == nameKey))
+        if (db.IndexFolders.Any(row => row.WorkspaceId == workspace && row.IndexKey == shortKey && row.NameKey == nameKey))
         {
             throw new IndexConflictException("The folder name is already in use in this index.");
         }

@@ -15,6 +15,7 @@ public interface IIndexCatalogStore
     /// <summary>
     /// Persists an admitted index under a registered workspace.
     /// </summary>
+    /// <exception cref="IndexConflictException">The workspace already has an index with that key.</exception>
     void CreateIndex(KnowledgeIndex index, CancellationToken cancellationToken);
 
     /// <summary>
