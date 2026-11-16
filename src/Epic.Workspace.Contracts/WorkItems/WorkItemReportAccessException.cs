@@ -1,4 +1,4 @@
-namespace Epic.Reviews.Contracts.WorkItems;
+namespace Epic.Workspace.Contracts.WorkItems;
 
 /// <summary>
 /// Reports an unavailable work item report without exposing provider credentials.

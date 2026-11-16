@@ -4,9 +4,9 @@ using Epic.Connectors.Ado.Settings;
 using Epic.Infra.Git;
 using Epic.Infra.Sqlite;
 using Epic.Mcp;
-using Epic.Reviews.Contracts.WorkItems;
 using Epic.Workspace;
 using Epic.Workspace.Contracts;
+using Epic.Workspace.Contracts.WorkItems;
 using Epic.Workspace.Data.Sql;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.DependencyInjection.Extensions;
@@ -70,6 +70,7 @@ public sealed class WorkspaceModule : IMcpModule, IMcpAppHost
         services.AddSingleton<RepositoryChanges>();
         services.TryAddSingleton<IConfigurationStorage>(new SqliteSettingsStorageService(EpicDatabase.ResolvePath()));
         services.TryAddSingleton<IAdoSettingsService, AdoSettingsService>();
+        // Workspace is mandatory and owns discovery, so optional modules never contribute a second ADO page.
         services.AddSingleton<IConfigurationOwner>(provider => new AdoSettingsPageService(provider.GetRequiredService<IAdoSettingsService>(), ReadAdoToken));
         services.TryAddSingleton(provider => AdoConnector.Create(
             async cancellationToken => (await provider.GetRequiredService<IAdoSettingsService>().GetSettingsAsync(cancellationToken)).OrganizationUrl,

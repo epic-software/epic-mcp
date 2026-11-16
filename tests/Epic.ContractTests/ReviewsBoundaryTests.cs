@@ -3,7 +3,6 @@ using Epic.Reviews.Contracts.Comments;
 using Epic.Reviews.Contracts.Git;
 using Epic.Reviews.Contracts.PullRequests;
 using Epic.Reviews.Contracts.Repositories;
-using Epic.Reviews.Contracts.WorkItems;
 using Epic.Workspace.Contracts;
 using Xunit;
 
@@ -19,8 +18,8 @@ public sealed class ReviewsBoundaryTests
         Assert.Equal("Epic.Reviews.Contracts", assembly.GetName().Name);
         foreach (Type? type in new[]
         {
-            typeof(IWorkItemReportService), typeof(IPullRequestCommentService), typeof(IRepositoryService), typeof(IGitOriginQueryService),
-            typeof(WorkItemReportDto), typeof(PullRequestLocatorDto),
+            typeof(IPullRequestCommentService), typeof(IRepositoryService), typeof(IGitOriginQueryService),
+            typeof(PullRequestLocatorDto),
             typeof(PullRequestSnapshotDto), typeof(PullRequestPreviewDto), typeof(PullRequestEvidenceDto),
             typeof(PullRequestCommitDto), typeof(PullRequestChangeDto), typeof(PullRequestReviewerDto), typeof(PullRequestPolicyDto)
         })

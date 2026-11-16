@@ -5,7 +5,6 @@ using Epic.Reviews.Contracts.Findings;
 using Epic.Reviews.Contracts.Git;
 using Epic.Reviews.Contracts.PullRequests;
 using Epic.Reviews.Contracts.Repositories;
-using Epic.Reviews.Contracts.WorkItems;
 using Epic.Reviews.Findings;
 using Epic.Testing;
 using Epic.Workspace.Contracts;
@@ -32,12 +31,11 @@ public sealed class ReviewsModuleStructureTests
     }
 
     [Fact]
-    public void DiscoveryFindingAndWorkItemContracts_AreOwnedByReviews()
+    public void DiscoveryAndFindingContracts_AreOwnedByReviews()
     {
         Assembly assembly = typeof(IRepositoryService).Assembly;
         Assert.Equal("Epic.Reviews.Contracts", assembly.GetName().Name);
         Assert.Same(assembly, typeof(IGitOriginQueryService).Assembly);
-        Assert.Same(assembly, typeof(IWorkItemReportService).Assembly);
         Assert.Same(assembly, typeof(IFindingService).Assembly);
         Assert.Same(assembly, typeof(RegisterFindingRequest).Assembly);
         Assert.Same(assembly, typeof(FindingResponse).Assembly);

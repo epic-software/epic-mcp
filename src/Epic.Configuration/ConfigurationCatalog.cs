@@ -1,5 +1,3 @@
-using System.Text.Json;
-
 namespace Epic.Configuration;
 
 /// <summary>
@@ -19,9 +17,9 @@ public sealed class ConfigurationCatalog
     /// <summary>
     /// Admits every contributed page or rejects the composition before any storage access.
     /// </summary>
-    /// <param name="contributions">Selected settings owners; duplicates with an identical page are tolerated once.</param>
+    /// <param name="contributions">Selected settings owners; every page identity must have exactly one contribution.</param>
     /// <param name="storage">Persistence for the published specification copy and owner values.</param>
-    /// <exception cref="InvalidOperationException">A page definition is invalid or two owners describe the same page differently.</exception>
+    /// <exception cref="InvalidOperationException">A page definition is invalid or a page identity is contributed more than once.</exception>
     public ConfigurationCatalog(IEnumerable<IConfigurationOwner> contributions, IConfigurationStorage storage)
     {
         ArgumentNullException.ThrowIfNull(contributions);
@@ -39,16 +37,9 @@ public sealed class ConfigurationCatalog
                 throw new InvalidOperationException("Invalid settings page definition.");
             }
 
-            if (_pages.TryGetValue(definition.Id, out IConfigurationOwner? previous))
+            if (!_pages.TryAdd(definition.Id, service))
             {
-                if (JsonSerializer.Serialize(previous.DescribePage(), JsonSerializerOptions.Web) != JsonSerializer.Serialize(definition, JsonSerializerOptions.Web))
-                {
-                    throw new InvalidOperationException("Conflicting settings page: " + definition.Id);
-                }
-            }
-            else
-            {
-                _pages.Add(definition.Id, service);
+                throw new InvalidOperationException("Duplicate settings page: " + definition.Id);
             }
         }
     }

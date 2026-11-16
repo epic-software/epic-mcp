@@ -2,7 +2,7 @@ using System.Globalization;
 using Epic.Connectors.Ado.Reporting;
 using Epic.Connectors.Ado.Transport;
 using Epic.Reviews.Contracts.PullRequests;
-using Epic.Reviews.Contracts.WorkItems;
+using Epic.Workspace.Contracts.WorkItems;
 using Microsoft.TeamFoundation.WorkItemTracking.WebApi;
 
 namespace Epic.Connectors.Ado.Work;

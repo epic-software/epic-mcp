@@ -6,7 +6,7 @@ using Epic.Connectors.Ado.Work;
 using Epic.Reviews.Contracts.Comments;
 using Epic.Reviews.Contracts.PullRequests;
 using Epic.Reviews.Contracts.Repositories;
-using Epic.Reviews.Contracts.WorkItems;
+using Epic.Workspace.Contracts.WorkItems;
 
 namespace Epic.Connectors.Ado;
 

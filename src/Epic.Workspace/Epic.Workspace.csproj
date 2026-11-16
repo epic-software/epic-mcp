@@ -3,7 +3,6 @@
     <Description>Workspace registration, model editing and repository operations without MCP transport dependencies.</Description>
   </PropertyGroup>
   <ItemGroup>
-    <ProjectReference Include="../Epic.Reviews.Contracts/Epic.Reviews.Contracts.csproj" />
     <ProjectReference Include="../Epic.Workspace.Contracts/Epic.Workspace.Contracts.csproj" />
     <ProjectReference Include="../Epic.Workspace.Domain/Epic.Workspace.Domain.csproj" />
   </ItemGroup>

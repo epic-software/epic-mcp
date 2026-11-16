@@ -76,6 +76,7 @@
 - Reviews business requirements remain in their existing canonical catalog. Method-level requirement metadata follows each case to its owning suite.
 - The 102-Finding ordering arrangement has a two-minute scenario deadline because each seed commits through the real storage port. Its acceptance rule covers ordering and the 100-item cap, not disk throughput.
 - [Workspace isolation requirements](Requirements/workspace-isolation.md) cover launcher policy propagation and protection of existing context bindings.
+- [Module ownership requirements](Requirements/module-ownership.md) cover unique settings contributions, module selections and Workspace reporting contracts across all affected suites.
 
 ## Sources
 

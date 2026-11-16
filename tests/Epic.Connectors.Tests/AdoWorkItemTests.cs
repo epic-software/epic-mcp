@@ -1,7 +1,7 @@
 using System.Net;
 using System.Text.RegularExpressions;
 using Epic.Connectors.Ado;
-using Epic.Reviews.Contracts.WorkItems;
+using Epic.Workspace.Contracts.WorkItems;
 using Microsoft.TeamFoundation.WorkItemTracking.WebApi;
 using Microsoft.TeamFoundation.WorkItemTracking.WebApi.Models;
 using Microsoft.VisualStudio.Services.Common;

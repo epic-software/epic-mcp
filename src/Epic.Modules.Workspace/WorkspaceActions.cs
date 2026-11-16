@@ -1,7 +1,7 @@
 using System.Text.Json;
 using Epic.Mcp;
-using Epic.Reviews.Contracts.WorkItems;
 using Epic.Workspace;
+using Epic.Workspace.Contracts.WorkItems;
 
 namespace Epic.Modules.Workspace;
 

@@ -27,7 +27,7 @@ internal static class PullRequestProviders
     private static readonly TimeSpan s_gitHubOperationTimeout = TimeSpan.FromSeconds(100);
 
     /// <summary>
-    /// Registers the Azure DevOps connector, its settings page and its provider registration.
+    /// Registers the Azure DevOps connector and its provider registration; Workspace owns settings discovery.
     /// </summary>
     /// <param name="services">The module service collection.</param>
     /// <param name="databasePath">The database file that holds the Azure DevOps settings.</param>
@@ -35,8 +35,6 @@ internal static class PullRequestProviders
     {
         services.TryAddSingleton<IConfigurationStorage>(_ => new SqliteSettingsStorageService(databasePath));
         services.TryAddSingleton<IAdoSettingsService, AdoSettingsService>();
-        services.AddSingleton<IConfigurationOwner>(provider =>
-            new AdoSettingsPageService(provider.GetRequiredService<IAdoSettingsService>(), ReadAdoToken));
         services.TryAddSingleton(provider => AdoConnector.Create(
             async cancellationToken => (await provider.GetRequiredService<IAdoSettingsService>().GetSettingsAsync(cancellationToken)).OrganizationUrl,
             ReadAdoToken,

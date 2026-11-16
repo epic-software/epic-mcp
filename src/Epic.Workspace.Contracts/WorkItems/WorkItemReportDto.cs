@@ -1,4 +1,4 @@
-namespace Epic.Reviews.Contracts.WorkItems;
+namespace Epic.Workspace.Contracts.WorkItems;
 
 /// <summary>
 /// Carries source evidence and its authoring format independently of any storage destination.

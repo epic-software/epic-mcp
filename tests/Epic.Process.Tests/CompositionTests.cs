@@ -83,10 +83,18 @@ public sealed class CompositionTests
         }
     }
 
-    [Fact, Trait("Requirement", "owner-settings-storage")]
-    public async Task Settings_DiscoverySharesOneConnectorPageAcrossSelectedModuleContexts()
+    /// <summary>
+    /// Strict owner admission must preserve settings discovery in every supported module selection.
+    /// </summary>
+    /// <param name="selection">The optional modules selected beside mandatory Workspace.</param>
+    /// <param name="modules">The expected dependency-ordered modules for this selection.</param>
+    [Theory, MemberData(nameof(Compositions)), Trait("Requirement", "owner-settings-storage")]
+    public async Task Settings_DiscoveryPublishesOneConnectorPageAcrossSelectedModules(string selection, string[] modules)
     {
-        await using ServerProcess server = await ServerProcess.StartAsync("reviews,index,workspace-catalog");
+        await using ServerProcess server = await ServerProcess.StartAsync(selection);
+        JsonElement probe = await server.ProbeAsync();
+        Assert.Equal(modules.Order(StringComparer.Ordinal),
+            probe.GetProperty("initializationCounts").EnumerateObject().Select(module => module.Name).Order(StringComparer.Ordinal));
         CallToolResult result = await server.Client.CallToolAsync("settings_pages_list");
         Assert.False(result.IsError == true);
         JsonElement[] pages = result.StructuredContent!.Value.GetProperty("pages").EnumerateArray().ToArray();

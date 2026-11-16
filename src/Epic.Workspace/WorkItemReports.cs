@@ -1,4 +1,4 @@
-using Epic.Reviews.Contracts.WorkItems;
+using Epic.Workspace.Contracts.WorkItems;
 
 namespace Epic.Workspace;
 

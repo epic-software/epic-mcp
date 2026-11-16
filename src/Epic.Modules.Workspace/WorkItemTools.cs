@@ -1,7 +1,7 @@
 using System.ComponentModel;
 using Epic.Mcp;
-using Epic.Reviews.Contracts.WorkItems;
 using Epic.Workspace;
+using Epic.Workspace.Contracts.WorkItems;
 using ModelContextProtocol.Protocol;
 using ModelContextProtocol.Server;
 

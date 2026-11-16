@@ -4,6 +4,8 @@ using System.Text.Json;
 using Epic.Mcp;
 using Epic.Modules.Workspace;
 using Epic.Workspace;
+using Epic.Workspace.Contracts;
+using Epic.Workspace.Contracts.WorkItems;
 using ModelContextProtocol.Server;
 using Xunit;
 
@@ -12,6 +14,24 @@ namespace Epic.Architecture.Tests;
 [Trait("Requirement", "workspace-module")]
 public sealed class WorkspaceModuleTests
 {
+    /// <summary>
+    /// Keeps the reporting workflow usable without the optional Reviews boundary.
+    /// </summary>
+    [Fact]
+    [Trait("Requirement", "workspace-reporting-contracts")]
+    public void ReportingContracts_BelongToWorkspaceWithoutReviewsDependencies()
+    {
+        Assembly contracts = typeof(WorkspaceCatalogScope).Assembly;
+        Assert.Equal("Epic.Workspace.Contracts", contracts.GetName().Name);
+        Assert.Same(contracts, typeof(IWorkItemReportService).Assembly);
+        Assert.Same(contracts, typeof(WorkItemReportDto).Assembly);
+        Assert.Same(contracts, typeof(WorkItemReportAccessException).Assembly);
+        Assert.All(contracts.GetReferencedAssemblies(), reference =>
+            Assert.StartsWith("System.", reference.Name!, StringComparison.Ordinal));
+        Assert.DoesNotContain(typeof(WorkItemReports).Assembly.GetReferencedAssemblies(), reference =>
+            reference.Name!.StartsWith("Epic.Reviews", StringComparison.Ordinal));
+    }
+
     [Fact]
     public void DomainAssembly_KeepsAggregateMutationInsideItsBoundary()
     {

@@ -1,4 +1,4 @@
-namespace Epic.Reviews.Contracts.WorkItems;
+namespace Epic.Workspace.Contracts.WorkItems;
 
 /// <summary>
 /// Gives the caller complete evidence and source-owned authoring guidance.

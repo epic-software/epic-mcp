@@ -39,7 +39,9 @@ Workspace uses the token to fetch Azure DevOps work items. Reviews uses it to br
 
 For GitHub pull requests, set `EPIC_GITHUB_TOKEN` on the Epic host. Reviews selects the connector from each checkout's origin. See [GitHub connector setup and behavior](ONBOARDING.md#github-connector) for permissions, supported features and provider differences.
 
-See the [published Reviews contracts](src/Epic.Reviews.Contracts) and [module ownership checks](tests/Epic.Architecture.Tests/ReviewsModuleStructureTests.cs) for the implemented connector boundary.
+See the [published Reviews contracts](src/Epic.Reviews.Contracts) for pull request services and the [Workspace reporting contracts](src/Epic.Workspace.Contracts/WorkItems) for work-item reports. The reporting types moved from `Epic.Reviews.Contracts.WorkItems` to `Epic.Workspace.Contracts.WorkItems`; C# consumers must update their references and namespaces. This is a breaking API change.
+
+Workspace registers the ADO settings page once for every supported module selection. Duplicate page IDs now fail configuration catalog construction, even when their definitions match. See the [module ownership requirements](tests/Requirements/module-ownership.md) for the enforced boundary.
 
 Flag decision commands require `expectedRevisionId` from the loaded evidence so concurrent edits cannot substitute unreviewed content. Older callers must send this required field and reload evidence when it changes. An uncertain browser decision retains its verdict for reconciliation. A PR comment with an uncertain backend outcome requires verification on the pull request and is never sent again automatically.
 

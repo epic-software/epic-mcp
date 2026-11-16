@@ -1,9 +1,9 @@
 using Epic.Connectors.Ado;
 using Epic.Mcp;
 using Epic.Modules.Workspace;
-using Epic.Reviews.Contracts.WorkItems;
 using Epic.Testing;
 using Epic.Workspace;
+using Epic.Workspace.Contracts.WorkItems;
 using Microsoft.Extensions.DependencyInjection;
 using ModelContextProtocol.Protocol;
 using Xunit;
