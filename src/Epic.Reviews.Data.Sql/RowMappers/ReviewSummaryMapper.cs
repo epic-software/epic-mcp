@@ -58,7 +58,8 @@ internal static class ReviewSummaryMapper
             FlagState.Raised => FlagStatus.Raised,
             FlagState.Accepted => FlagStatus.Accepted,
             FlagState.Dismissed => FlagStatus.Dismissed,
-            _ => throw new InvalidDataException("Stored Flag state is invalid.")
+            // Reading the stored text already rejected an invalid state, so this arm means a state without a status.
+            _ => throw new InvalidOperationException("The Flag state has no review status.")
         };
         FlagDecisionReceipt? decision = row is { DecidedBy: { } decidedBy, DecidedTicks: { } decidedTicks, DecidedOffset: { } decidedOffset }
             ? new FlagDecisionReceipt(

@@ -307,6 +307,24 @@ public sealed class ReviewsStorageContractTests
         Assert.IsType<InvalidDataException>(error.InnerException);
     }
 
+    [Fact, Trait("Requirement", "review-storage-failures")]
+    public async Task FindFindingAsync_StoredCommentStatusOutsideTheFrozenNames_IsAStorageFailure()
+    {
+        using var directory = new TemporaryDirectory();
+        Store store = await Store.CreateAsync(directory);
+        FindingResponse registered = await store.Findings.RegisterAsync(Golden(), Token);
+        var locator = new PullRequestLocatorDto(new ProviderRepositoryDto("github", "acme", "native-1"), "number:42");
+        var command = new PostFindingComment(CatalogSeed.Workspace, registered.Id, "golden-r1", Guid.NewGuid(), "Body");
+        await store.Publications.ClaimAsync(command, RegistrationFingerprint.ForComment(command, locator), Token);
+        // The check constraint is off for this connection only, the way a damaged file gets past it.
+        await store.ExecuteAsync($"PRAGMA ignore_check_constraints = ON; UPDATE FindingCommentPublications SET Status = 'uncertain'");
+
+        ReviewStorageException error = await Assert.ThrowsAsync<ReviewStorageException>(() => store.Query.FindFindingAsync(CatalogSeed.Workspace, registered.Id, Token));
+
+        Assert.Equal(ReviewStorageFailure.Unavailable, error.Failure);
+        Assert.IsType<InvalidDataException>(error.InnerException);
+    }
+
     [Fact, Trait("Requirement", "review-stored-formats")]
     public async Task Publication_StoresItsStatusUnderTheFrozenNamesInTheColumnAndInTheReceipt()
     {
@@ -358,6 +376,55 @@ public sealed class ReviewsStorageContractTests
 
         Assert.Equal(posted, retained);
         Assert.Equal("Posted", await store.ScalarAsync<string>("SELECT Status AS Value FROM FindingCommentPublications"));
+    }
+
+    [Fact, Trait("Requirement", "finding-comment-publication")]
+    public async Task ClaimAsync_CommitThatFails_ReportsTheOutcomeAsUnknownAndStoresNoClaim()
+    {
+        using var directory = new TemporaryDirectory();
+        Store store = await Store.CreateAsync(directory);
+        FindingResponse registered = await store.Findings.RegisterAsync(Golden(), Token);
+        var locator = new PullRequestLocatorDto(new ProviderRepositoryDto("github", "acme", "native-1"), "number:42");
+        var command = new PostFindingComment(CatalogSeed.Workspace, registered.Id, "golden-r1", Guid.NewGuid(), "Body");
+        // A deferred foreign key that a trigger violates makes the commit itself fail, after every statement succeeded.
+        await store.ExecuteAsync($"""
+            CREATE TABLE commit_probe (finding_id TEXT REFERENCES Findings(FindingId) DEFERRABLE INITIALLY DEFERRED);
+            CREATE TRIGGER fail_commit AFTER INSERT ON FindingCommentPublications
+            BEGIN
+                INSERT INTO commit_probe VALUES ('absent');
+            END;
+            """);
+
+        ReviewStorageException error = await Assert.ThrowsAsync<ReviewStorageException>(() =>
+            store.Publications.ClaimAsync(command, RegistrationFingerprint.ForComment(command, locator), Token));
+
+        Assert.Equal(ReviewStorageFailure.OutcomeUnknown, error.Failure);
+        Assert.Equal(0, await store.ScalarAsync<int>("SELECT count(*) AS Value FROM FindingCommentPublications"));
+    }
+
+    [Fact, Trait("Requirement", "finding-comment-publication")]
+    public async Task CompleteAsync_CommitThatFails_ReportsTheOutcomeAsUnknownAndKeepsTheClaim()
+    {
+        using var directory = new TemporaryDirectory();
+        Store store = await Store.CreateAsync(directory);
+        FindingResponse registered = await store.Findings.RegisterAsync(Golden(), Token);
+        var locator = new PullRequestLocatorDto(new ProviderRepositoryDto("github", "acme", "native-1"), "number:42");
+        var command = new PostFindingComment(CatalogSeed.Workspace, registered.Id, "golden-r1", Guid.NewGuid(), "Body");
+        FindingCommentClaim claim = await store.Publications.ClaimAsync(command, RegistrationFingerprint.ForComment(command, locator), Token);
+        // A deferred foreign key that a trigger violates makes the commit itself fail, after every statement succeeded.
+        await store.ExecuteAsync($"""
+            CREATE TABLE commit_probe (finding_id TEXT REFERENCES Findings(FindingId) DEFERRABLE INITIALLY DEFERRED);
+            CREATE TRIGGER fail_commit AFTER UPDATE ON FindingCommentPublications
+            BEGIN
+                INSERT INTO commit_probe VALUES ('absent');
+            END;
+            """);
+
+        ReviewStorageException error = await Assert.ThrowsAsync<ReviewStorageException>(() =>
+            store.Publications.CompleteAsync(claim.Receipt with { Status = FindingCommentStatus.Rejected, Message = "Refused." }, Token));
+
+        Assert.Equal(ReviewStorageFailure.OutcomeUnknown, error.Failure);
+        Assert.Equal("Uncertain", await store.ScalarAsync<string>("SELECT Status AS Value FROM FindingCommentPublications"));
     }
 
     [Fact, Trait("Requirement", "review-read-side")]

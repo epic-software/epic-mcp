@@ -21,6 +21,10 @@ internal sealed class RevisionStore(ReviewsDbContext db)
     /// <returns>The stored or newly staged row. Nothing is saved.</returns>
     /// <exception cref="ReviewConflictException">The revision identity already belongs to different evidence.</exception>
     /// <exception cref="InvalidDataException">The stored row under that identity is damaged.</exception>
+    /// <remarks>
+    /// The lookup and the staged row are atomic only under the writer lock. An optimistic save calls
+    /// this without the lock, and reports a lost race as a conflict when it saves.
+    /// </remarks>
     internal async Task<ContentRevisionRow> AdmitAsync(string repositoryId, ConcernContentRevision revision, CancellationToken cancellationToken)
     {
         string revisionId = revision.Reference.RevisionId.Value;

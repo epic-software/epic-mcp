@@ -42,6 +42,7 @@ internal sealed class PullRequestStore(ReviewsDbContext db)
     /// <param name="cancellationToken">Cancels the lookup.</param>
     /// <returns>The staged or updated row. Nothing is saved.</returns>
     /// <exception cref="InvalidDataException">The retained row is damaged.</exception>
+    /// <remarks>Call it under the writer lock: the lookup and the staged row are atomic only there.</remarks>
     internal async Task<PullRequestRow> StageAsync(string repositoryId, PullRequest observation, CancellationToken cancellationToken)
     {
         PullRequestRepository target = observation.TargetRepository;
@@ -76,6 +77,7 @@ internal sealed class PullRequestStore(ReviewsDbContext db)
     /// <param name="pullRequest">The staged or retained observation.</param>
     /// <param name="cancellationToken">Cancels the lookup.</param>
     /// <returns>Completion after the choice is staged. Nothing is saved.</returns>
+    /// <remarks>Call it under the writer lock: the lookup and the staged row are atomic only there.</remarks>
     internal async Task MarkReviewedAsync(PullRequestRow pullRequest, CancellationToken cancellationToken)
     {
         bool reviewed = await db.WorkspacePullRequestReviews

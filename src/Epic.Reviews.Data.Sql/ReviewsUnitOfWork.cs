@@ -120,8 +120,8 @@ public sealed class ReviewsUnitOfWork(IDbContextFactory<ReviewsDbContext> factor
         try
         {
             await db.Database.OpenConnectionAsync(cancellationToken).ConfigureAwait(false);
-            // Immediate: this call waits for the SQLite writer lock. The provider has no asynchronous form of it,
-            // and EF Core's own BeginTransaction takes an isolation level, not a lock mode.
+            // Immediate: this call waits for the SQLite writer lock. The provider has no asynchronous form of it.
+            // EF Core's BeginTransactionAsync begins the same transaction and cannot cancel the wait either.
             SqliteTransaction transaction = ((SqliteConnection)db.Database.GetDbConnection()).BeginTransaction(deferred: false);
             await db.Database.UseTransactionAsync(transaction, cancellationToken).ConfigureAwait(false);
             return new ReviewsWriteTransaction(db, transaction);
