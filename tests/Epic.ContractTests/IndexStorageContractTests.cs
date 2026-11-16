@@ -5,6 +5,7 @@ using Epic.Index.Domain;
 using Epic.Workspace.Contracts;
 using Epic.Workspace.Data.Sql;
 using Microsoft.EntityFrameworkCore;
+using Microsoft.EntityFrameworkCore.Metadata;
 using Xunit;
 
 namespace Epic.ContractTests;
@@ -64,6 +65,35 @@ public sealed class IndexStorageContractTests
 
         Assert.Equal(GoldenReceipt.Replace("FOLDER", folder.ToString("D"), StringComparison.Ordinal),
             await StoredAsync(path, "SELECT ReceiptJson AS Value FROM IndexUploadReceipts"));
+    }
+
+    [Fact]
+    public async Task CreateFolder_StoresTheFolderIdentityInItsFrozenForm()
+    {
+        using var directory = new TemporaryDirectory();
+        (string path, IndexTestStore store) = await PrepareAsync(directory);
+
+        Folder folder = store.CreateFolder(s_workspace, Index, "Sources");
+
+        // Lowercase and hyphenated. Retained rows hold this form, and queries compare it as text.
+        Assert.Equal(folder.Id.ToString("D"), await StoredAsync(path, "SELECT FolderId AS Value FROM IndexFolders"));
+    }
+
+    [Fact]
+    public async Task DeploymentModel_IdentityOfAnIndexRow_IsNeverGeneratedByTheStore()
+    {
+        using var directory = new TemporaryDirectory();
+        (string path, IndexTestStore _) = await PrepareAsync(directory);
+        await using EpicDbContext db = EpicDbContextFactory.Create(path);
+
+        IProperty[] identities = db.Model.GetEntityTypes()
+            .Where(entity => entity.ClrType.Assembly.GetName().Name == "Epic.Index.Data.Sql")
+            .SelectMany(entity => entity.GetProperties())
+            .Where(property => property.ClrType == typeof(Guid) || property.ClrType == typeof(Guid?))
+            .ToArray();
+
+        Assert.NotEmpty(identities);
+        Assert.All(identities, identity => Assert.Equal(ValueGenerated.Never, identity.ValueGenerated));
     }
 
     [Fact]

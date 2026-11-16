@@ -23,17 +23,17 @@ internal static class DossierRowMapper
     /// <returns>A new row with the next sequence number.</returns>
     internal static DossierRevisionRow ToSuccessor(DossierRevisionRow previous, Guid revisionId, string executiveSummary,
         string requestHash, DateTimeOffset createdAt) => new()
-    {
-        RevisionId = revisionId,
-        DossierId = previous.DossierId,
-        MainRecordingRevisionId = previous.MainRecordingRevisionId,
-        Sequence = previous.Sequence + 1,
-        Title = previous.Title,
-        Description = previous.Description,
-        ExecutiveSummary = executiveSummary,
-        RequestHash = requestHash,
-        CreatedAtUtc = createdAt
-    };
+        {
+            RevisionId = revisionId,
+            DossierId = previous.DossierId,
+            MainRecordingRevisionId = previous.MainRecordingRevisionId,
+            Sequence = previous.Sequence + 1,
+            Title = previous.Title,
+            Description = previous.Description,
+            ExecutiveSummary = executiveSummary,
+            RequestHash = requestHash,
+            CreatedAtUtc = createdAt
+        };
 
     /// <summary>
     /// Repeats the pin of a subpage for another revision of the same dossier.
