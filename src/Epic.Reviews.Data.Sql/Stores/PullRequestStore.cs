@@ -1,6 +1,9 @@
+using Epic.Reviews.Contracts.PullRequests;
+using Epic.Reviews.Data.Sql.Projections;
 using Epic.Reviews.Data.Sql.RowMappers;
 using Epic.Reviews.Data.Sql.Rows;
 using Epic.Reviews.Domain.PullRequests;
+using Epic.Workspace.Contracts;
 using Microsoft.EntityFrameworkCore;
 
 namespace Epic.Reviews.Data.Sql.Stores;
@@ -13,15 +16,47 @@ namespace Epic.Reviews.Data.Sql.Stores;
 internal sealed class PullRequestStore(ReviewsDbContext db)
 {
     /// <summary>
-    /// Queries the pull requests that are retained for review in a set of repositories.
+    /// Lists the pull requests that are retained for review in a set of repositories.
     /// </summary>
     /// <param name="repositories">The stored identities of the repositories in scope.</param>
-    /// <returns>A composable query over the retained observations.</returns>
-    internal IQueryable<PullRequestRow> RetainedForReview(string[] repositories) =>
-        from review in db.WorkspacePullRequestReviews
-        join pullRequest in db.PullRequests on review.PullRequestId equals pullRequest.PullRequestId
-        where repositories.Contains(pullRequest.RepositoryId)
-        select pullRequest;
+    /// <param name="cancellationToken">Cancels the query.</param>
+    /// <returns>The identity of each retained pull request. Only the identity columns are read.</returns>
+    internal Task<List<RetainedPullRequestRow>> ListRetainedForReviewAsync(string[] repositories, CancellationToken cancellationToken) =>
+        RetainedForReview(repositories)
+            .Select(pullRequest => new RetainedPullRequestRow
+            {
+                RepositoryId = pullRequest.RepositoryId,
+                Provider = pullRequest.Provider,
+                ProviderOrganization = pullRequest.ProviderOrganization,
+                NativeRepositoryId = pullRequest.NativeRepositoryId,
+                ProviderPrKey = pullRequest.ProviderPrKey
+            })
+            .ToListAsync(cancellationToken);
+
+    /// <summary>
+    /// Tells whether one pull request is retained for review in a set of repositories.
+    /// </summary>
+    /// <param name="repositories">The stored identities of the repositories in scope.</param>
+    /// <param name="repositoryId">The stored identity of the catalog repository the pull request is retained for.</param>
+    /// <param name="identity">The provider identity of the pull request.</param>
+    /// <param name="cancellationToken">Cancels the query.</param>
+    /// <returns>True when that repository is in scope and the pull request is retained for review in it.</returns>
+    internal Task<bool> IsRetainedForReviewAsync(
+        string[] repositories,
+        string repositoryId,
+        PullRequestLocatorDto identity,
+        CancellationToken cancellationToken)
+    {
+        ProviderRepositoryDto target = identity.Repository;
+        string reference = identity.Reference;
+        return RetainedForReview(repositories).AnyAsync(
+            pullRequest => pullRequest.RepositoryId == repositoryId
+                && pullRequest.ProviderPrKey == reference
+                && pullRequest.Provider == target.Provider
+                && pullRequest.ProviderOrganization == target.Organization
+                && pullRequest.NativeRepositoryId == target.NativeRepositoryId,
+            cancellationToken);
+    }
 
     /// <summary>
     /// Reads the pull request a Finding or Flag is linked to.
@@ -88,4 +123,11 @@ internal sealed class PullRequestStore(ReviewsDbContext db)
             db.WorkspacePullRequestReviews.Add(new WorkspacePullRequestReviewRow { PullRequestId = pullRequest.PullRequestId });
         }
     }
+
+    // The review memberships joined to their observations, inside the repositories in scope.
+    private IQueryable<PullRequestRow> RetainedForReview(string[] repositories) =>
+        from review in db.WorkspacePullRequestReviews
+        join pullRequest in db.PullRequests on review.PullRequestId equals pullRequest.PullRequestId
+        where repositories.Contains(pullRequest.RepositoryId)
+        select pullRequest;
 }

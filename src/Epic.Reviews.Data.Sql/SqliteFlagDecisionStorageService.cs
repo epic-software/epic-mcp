@@ -27,7 +27,7 @@ public sealed class SqliteFlagDecisionStorageService(ReviewsUnitOfWork unitOfWor
                 .ReadAsync(async session =>
                 {
                     // The catalog is read under the same failure policy as the Flag itself.
-                    string[] repositories = catalog.StoredRepositoryIds(workspaceId, cancellationToken);
+                    string[] repositories = catalog.ListStoredRepositoryIds(workspaceId, cancellationToken);
                     FlagRow row = await session.Flags.FindAsync(flagId.Value, repositories, cancellationToken).ConfigureAwait(false)
                         ?? throw new FlagNotFoundException(flagId.Value);
                     return new LoadedFlag(row, FlagRowMapper.ToFlag(row));
@@ -47,8 +47,10 @@ public sealed class SqliteFlagDecisionStorageService(ReviewsUnitOfWork unitOfWor
 
     private sealed class DecisionTransaction(ReviewsWriteTransaction transaction, FlagRow row, Flag flag) : IFlagDecisionTransaction
     {
+        /// <inheritdoc/>
         public Flag Flag => flag;
 
+        /// <inheritdoc/>
         public Task CommitAsync(Flag decided, DomainFinding? finding, CancellationToken cancellationToken)
         {
             ArgumentNullException.ThrowIfNull(decided);
@@ -67,6 +69,7 @@ public sealed class SqliteFlagDecisionStorageService(ReviewsUnitOfWork unitOfWor
                 cancellationToken);
         }
 
+        /// <inheritdoc/>
         public ValueTask DisposeAsync() => transaction.DisposeAsync();
     }
 }

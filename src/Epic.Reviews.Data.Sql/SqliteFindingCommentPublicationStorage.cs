@@ -33,7 +33,7 @@ public sealed class SqliteFindingCommentPublicationStorage(ReviewsUnitOfWork uni
         return unitOfWork.ReadAsync(
             async session =>
             {
-                string[] repositories = catalog.StoredRepositoryIds(workspaceId, cancellationToken);
+                string[] repositories = catalog.ListStoredRepositoryIds(workspaceId, cancellationToken);
                 FindingRow? row = await session.Findings
                     .FindWithRevisionsAsync(findingId.Value, repositories, cancellationToken)
                     .ConfigureAwait(false);

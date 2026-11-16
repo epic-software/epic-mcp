@@ -25,9 +25,11 @@ internal sealed class EvidenceListConverterFactory : JsonConverterFactory
     private sealed class EvidenceListConverter<T> : JsonConverter<EvidenceList<T>>
         where T : notnull
     {
+        /// <inheritdoc/>
         public override EvidenceList<T> Read(ref Utf8JsonReader reader, Type typeToConvert, JsonSerializerOptions options) =>
             new(JsonSerializer.Deserialize<T[]>(ref reader, options) ?? throw new JsonException("Evidence is missing."));
 
+        /// <inheritdoc/>
         public override void Write(Utf8JsonWriter writer, EvidenceList<T> value, JsonSerializerOptions options) =>
             JsonSerializer.Serialize(writer, value.ToArray(), options);
     }

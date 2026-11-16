@@ -2,7 +2,7 @@ using Epic.Reviews.Data.Sql.Rows;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.EntityFrameworkCore.Metadata.Builders;
 
-namespace Epic.Reviews.Data.Sql.Mappings;
+namespace Epic.Reviews.Data.Sql.Configurations;
 
 /// <summary>
 /// Maps the database-assigned display numbers of Flags.

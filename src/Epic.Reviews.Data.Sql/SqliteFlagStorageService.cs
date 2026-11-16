@@ -51,8 +51,10 @@ public sealed class SqliteFlagStorageService(ReviewsUnitOfWork unitOfWork) : IFl
 
     private sealed class WriteTransaction(ReviewsWriteTransaction transaction, LoadedFlag? loaded) : IFlagWriteTransaction
     {
+        /// <inheritdoc/>
         public RetainedFlag? Retained => loaded?.Retained;
 
+        /// <inheritdoc/>
         public async Task<long> AddAsync(Guid repositoryId, Flag flag, CancellationToken cancellationToken)
         {
             ArgumentNullException.ThrowIfNull(flag);
@@ -66,6 +68,7 @@ public sealed class SqliteFlagStorageService(ReviewsUnitOfWork unitOfWork) : IFl
             return display.Number;
         }
 
+        /// <inheritdoc/>
         public Task ReplaceRevisionAsync(Flag revised, CancellationToken cancellationToken)
         {
             ArgumentNullException.ThrowIfNull(revised);
@@ -76,6 +79,7 @@ public sealed class SqliteFlagStorageService(ReviewsUnitOfWork unitOfWork) : IFl
                 cancellationToken);
         }
 
+        /// <inheritdoc/>
         public ValueTask DisposeAsync() => transaction.DisposeAsync();
     }
 }

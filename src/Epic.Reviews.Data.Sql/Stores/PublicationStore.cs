@@ -30,7 +30,7 @@ internal sealed class PublicationStore(ReviewsDbContext db)
     /// <param name="findingId">The retained Finding identity.</param>
     /// <param name="cancellationToken">Cancels the read.</param>
     /// <returns>The attempts in no particular order. Empty when there are none.</returns>
-    internal Task<List<FindingCommentPublicationRow>> OfFindingAsync(string findingId, CancellationToken cancellationToken) =>
+    internal Task<List<FindingCommentPublicationRow>> ListForFindingAsync(string findingId, CancellationToken cancellationToken) =>
         db.FindingCommentPublications.Where(publication => publication.FindingId == findingId).ToListAsync(cancellationToken);
 
     /// <summary>
@@ -39,7 +39,7 @@ internal sealed class PublicationStore(ReviewsDbContext db)
     /// <param name="findingIds">The Finding identities of one inventory page.</param>
     /// <param name="cancellationToken">Cancels the read.</param>
     /// <returns>The identities with at least one posted comment.</returns>
-    internal Task<List<string>> PostedAmongAsync(string[] findingIds, CancellationToken cancellationToken) => db.FindingCommentPublications
+    internal Task<List<string>> ListPostedFindingIdsAsync(string[] findingIds, CancellationToken cancellationToken) => db.FindingCommentPublications
         .Where(publication => publication.Status == FindingCommentStatus.Posted && findingIds.Contains(publication.FindingId))
         .Select(publication => publication.FindingId)
         .Distinct()

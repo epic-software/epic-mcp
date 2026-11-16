@@ -52,7 +52,7 @@ public sealed class SqliteReviewQueryService(ReviewsUnitOfWork unitOfWork, IWork
                     .FlagsPageAsync(repositories, query.FlagCursor, take, cancellationToken)
                     .ConfigureAwait(false);
                 string[] findingIds = findings.Select(row => row.Id).ToArray();
-                List<string> posted = await session.Publications.PostedAmongAsync(findingIds, cancellationToken).ConfigureAwait(false);
+                List<string> posted = await session.Publications.ListPostedFindingIdsAsync(findingIds, cancellationToken).ConfigureAwait(false);
                 return new ReviewSnapshot(
                     Page(
                         findings,
@@ -86,7 +86,9 @@ public sealed class SqliteReviewQueryService(ReviewsUnitOfWork unitOfWork, IWork
                 (ConcernContentRevision initialRevision, ConcernContentRevision currentRevision) = FindingRowMapper.ToRevisions(finding);
                 EvidenceRevision initial = EvidenceRevisionMapper.Map(initialRevision);
                 EvidenceRevision current = ReferenceEquals(initialRevision, currentRevision) ? initial : EvidenceRevisionMapper.Map(currentRevision);
-                List<FindingCommentPublicationRow> publications = await session.Publications.OfFindingAsync(findingId, cancellationToken).ConfigureAwait(false);
+                List<FindingCommentPublicationRow> publications = await session.Publications
+                    .ListForFindingAsync(findingId, cancellationToken)
+                    .ConfigureAwait(false);
                 bool hasPostedComment = publications.Any(publication => publication.Status == FindingCommentStatus.Posted);
                 return new FindingDetail(ReviewSummaryMapper.ToFindingSummary(summary, labels) with { HasPostedComment = hasPostedComment }, initial, current)
                 {

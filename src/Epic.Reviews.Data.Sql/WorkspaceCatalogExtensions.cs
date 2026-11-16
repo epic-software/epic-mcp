@@ -20,8 +20,8 @@ internal static class WorkspaceCatalogExtensions
     /// <param name="workspaceId">The workspace the caller selected.</param>
     /// <param name="cancellationToken">Cancels the catalog query.</param>
     /// <returns>The stored identities of the repositories assigned to the workspace. Empty for an unknown workspace.</returns>
-    internal static string[] StoredRepositoryIds(this IWorkspaceCatalogQueryService catalog, Guid workspaceId, CancellationToken cancellationToken) =>
-        catalog.StoredRepositoryIds(workspaceId, organizationId: null, cancellationToken);
+    internal static string[] ListStoredRepositoryIds(this IWorkspaceCatalogQueryService catalog, Guid workspaceId, CancellationToken cancellationToken) =>
+        catalog.ListStoredRepositoryIds(workspaceId, organizationId: null, cancellationToken);
 
     /// <summary>
     /// Lists the repositories of one workspace that belong to one organization.
@@ -31,7 +31,7 @@ internal static class WorkspaceCatalogExtensions
     /// <param name="organizationId">The organization filter, or null for every organization.</param>
     /// <param name="cancellationToken">Cancels the catalog query.</param>
     /// <returns>The stored identities of the matching repositories. Empty for an unknown workspace.</returns>
-    internal static string[] StoredRepositoryIds(
+    internal static string[] ListStoredRepositoryIds(
         this IWorkspaceCatalogQueryService catalog,
         Guid workspaceId,
         Guid? organizationId,
@@ -50,7 +50,7 @@ internal static class WorkspaceCatalogExtensions
     /// Reads that carry no workspace use this as their scope. An unlimited host keeps reading every retained
     /// row, including rows registered before admission required a catalog registration.
     /// </remarks>
-    internal static string[]? HostRepositoryIds(this IWorkspaceCatalogQueryService catalog, CancellationToken cancellationToken) =>
+    internal static string[]? ListHostRepositoryIds(this IWorkspaceCatalogQueryService catalog, CancellationToken cancellationToken) =>
         catalog.Access.Workspaces?
             .SelectMany(workspace => catalog.ListRepositories(workspace, cancellationToken: cancellationToken))
             .Select(repository => StoredRepositoryId.Write(repository.RepositoryId))

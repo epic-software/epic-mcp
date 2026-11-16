@@ -3,7 +3,7 @@ using Epic.Reviews.Data.Sql.StoredFormats;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.EntityFrameworkCore.Metadata.Builders;
 
-namespace Epic.Reviews.Data.Sql.Mappings;
+namespace Epic.Reviews.Data.Sql.Configurations;
 
 /// <summary>
 /// Maps comment publication attempts, one per operation key.
