@@ -9,7 +9,10 @@
 - Pin provider source links to the captured commit when supplied. Fall back to the owner's commit or branch. Use the host link operation and retain a copyable URL when blocked.
 - Keep Post to PR green with a paper-plane icon. Allow editing the main comment and publish the exact preview, including selected evidence, to the retained Azure DevOps or GitHub PR. Disable missing PRs, invalid text or placement and pending requests. Show provider rejections and success separately.
 - Use a stable operation key for each submitted draft. Lock changes while publication is unconfirmed. A lost browser response may check the saved receipt using the exact same operation. A retained backend `Uncertain` receipt cannot be resolved automatically: disable redispatch, explain that limitation and offer the retained PR through the host with a copyable fallback. Retain posted status across refreshes, late reads and app restarts. The [publication requirement](../../../../tests/Epic.Reviews.Tests/Requirements/reviews-business-acceptance.json) owns provider dispatch, durability and scope rules.
-- Flag decisions send the identity of the loaded evidence revision. A stale revision must reload evidence before another decision is offered.
+- Flag decisions send the identity of the loaded evidence revision. A refreshed or appended Flag summary invalidates cached evidence when its revision differs, unless a newer revision was observed after that overview request began. A response containing the same revision does not establish a new content revision.
+- Retain unchanged evidence and revision knowledge across overview pages. A Flag absent from an incoming page can still complete its pending detail read because absence does not establish a revision change.
+- Show the current Flag summary immediately. An open quickview loads missing evidence when its required revision changes. A successful detail that advances beyond the overview remains usable without a redundant read. Reopening fetches current detail once. Disable Accept and Dismiss until current evidence loads. A failed reload keeps the summary and its error visible without restoring old evidence.
+- A delayed Flag detail cannot restore a revision superseded while its request was pending, even after that Flag leaves the current page. Admit a reply matching the current revision, preserve unrelated reads and allow a fresh detail to advance beyond the overview.
 - An uncertain Flag write retains its exact verdict and reviewed revision through refresh, feed restart and quickview navigation. Disable both new verdicts and offer Check decision status, which replays only that intent. Clear it on a committed receipt, a durable terminal read or an explicit `writeOutcome: Rejected` server response. Unclassified SDK and transport failures retain the intent.
 - Fit the controls and Include menu within desktop and mobile sheets in both themes. Keep Open finding and Close visible while scrolling. Preserve Flag decision controls, evidence loading and read errors.
 
@@ -17,7 +20,8 @@
 | --- | --- |
 | [Comment unit tests](../finding-comment.test.ts) | Selected evidence, fallback text, line defaults, continuous placement and provider coordinates |
 | [Gateway tests](../mcp-workspace-gateway.test.ts) | Exact comment command, workspace scope and cancellation |
-| [Feed tests](../review-feed.test.ts) | Pending intent sharing, immutable receipts and status after stale reads |
+| [Feed tests](../review-feed.test.ts) | Pending intent sharing, immutable receipts, paged Flag revision invalidation, response ordering, pending reads across page changes, projected evidence eligibility, matching replies, newer detail reads and preservation of unrelated reads and uncertain intent |
+| [Flag refresh browser tests](../browser/flag-refresh.spec.ts) | Open quickview reload, late replies, failure and reopening, delayed older overviews, one read for advancing detail, pending detail across a 50-item page change and current decision revision |
 | [Finding tests](../findings.test.ts) | Publication filtering independently of draft remarks |
 | [Quickview browser tests](../browser/finding-quickview.spec.ts) | Both provider selections, edited text, general and inline posting, failure and retry, real controls, versions, missing evidence, navigation, icon, source fallback, loading, errors, Flags and responsive layout |
 
@@ -26,3 +30,6 @@
 - [Review gateway](../../src/lib/review-gateway.ts)
 - [Review projection](../../src/lib/review-projection.ts)
 - [Quickview comment](../../src/components/finding-quickview-comment.tsx)
+- [Review state](../../src/lib/review-state.ts)
+- [Review queries](../../src/lib/review-queries.ts)
+- [Quickview detail lifecycle](../../src/hooks/use-quickview-detail.ts)
