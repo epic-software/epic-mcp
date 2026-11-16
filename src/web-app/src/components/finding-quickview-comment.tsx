@@ -48,6 +48,7 @@ function FindingCommentVersion({ row, content, openLink, onPostComment, versionL
   const postingId = useId()
   const [advanced, setAdvanced] = useState(false)
   const [blockedLink, setBlockedLink] = useState(false)
+  const [blockedPullRequest, setBlockedPullRequest] = useState(false)
   const [editing, setEditing] = useState(false)
   const [posting, setPosting] = useState(false)
   const postingRef = useRef(false)
@@ -63,7 +64,9 @@ function FindingCommentVersion({ row, content, openLink, onPostComment, versionL
   const body = findingCommentBody(content, commentText, include)
   const localUncertain = attempt && (!attempt.receipt || attempt.receipt.status === "Uncertain") ? attempt.command : null
   const retainedUncertain = row.commentPublications?.find(comment => comment.revisionId === content.id && comment.status === "Uncertain")
-  const uncertain = localUncertain ?? retainedUncertain
+  const backendUncertain = attempt?.receipt?.status === "Uncertain" ? attempt.receipt : retainedUncertain
+  const uncertain = backendUncertain ?? localUncertain
+  const pullRequestUrl = row.owner.pullRequestUrl
   const locked = posting || Boolean(uncertain)
   const matching = row.commentPublications?.find(comment => comment.revisionId === content.id && comment.body === body
     && JSON.stringify(comment.placement) === JSON.stringify(placement))
@@ -72,7 +75,7 @@ function FindingCommentVersion({ row, content, openLink, onPostComment, versionL
   const hasPullRequest = row.owner.pullRequestNumber !== null
 
   async function postComment() {
-    if (postingRef.current || posted || !hasPullRequest || (!uncertain && (lineError || !commentText.trim() || body.length > 65000))) return
+    if (backendUncertain || postingRef.current || posted || !hasPullRequest || (!uncertain && (lineError || !commentText.trim() || body.length > 65000))) return
     const command: PostFindingComment = uncertain ? {
       findingId: uncertain.findingId, revisionId: uncertain.revisionId, operationKey: uncertain.operationKey,
       body: uncertain.body, placement: uncertain.placement,
@@ -160,20 +163,28 @@ function FindingCommentVersion({ row, content, openLink, onPostComment, versionL
             </DropdownMenuCheckboxItem>)}
           </DropdownMenuContent>
         </DropdownMenu>
-        <Button type="button" disabled={posting || posted || !hasPullRequest || (!uncertain && (Boolean(lineError) || !commentText.trim() || body.length > 65000))}
+        <Button type="button" disabled={Boolean(backendUncertain) || posting || posted || !hasPullRequest || (!uncertain && (Boolean(lineError) || !commentText.trim() || body.length > 65000))}
           onClick={() => void postComment()} aria-describedby={postingId}
           className="h-10 border border-emerald-600 bg-emerald-700 px-4 font-semibold text-white hover:bg-emerald-800 disabled:opacity-60">
           <Send aria-hidden="true" className="size-4" />
-          {posting ? "Posting..." : uncertain ? "Check posting status" : posted ? "Posted to PR" : "Post to PR"}
+          {posting ? "Posting..." : backendUncertain ? "Posting unconfirmed" : uncertain ? "Check posting status" : posted ? "Posted to PR" : "Post to PR"}
         </Button>
       </div>
     </div>
     {lineError && <p id={`${linesId}-error`} role="alert" className="text-xs text-destructive">{lineError}</p>}
     <p id={postingId} role={posted ? "status" : undefined} className="text-xs text-muted-foreground">
-      {posted ? "Comment posted to PR." : !hasPullRequest ? "This Finding has no pull request." : uncertain
-        ? "Publication is unconfirmed. Checking status reuses the same operation and cannot send a duplicate."
+      {posted ? "Comment posted to PR." : !hasPullRequest ? "This Finding has no pull request." : backendUncertain
+        ? "Posting may have completed. Check the pull request for this exact comment. Epic cannot confirm this attempt automatically and will not send it again."
+        : uncertain ? "Publication is unconfirmed. Check the saved receipt using the same operation."
         : "Leave Lines blank to post a general PR comment."}
     </p>
+    {backendUncertain && pullRequestUrl && <div className="space-y-2">
+      <Button type="button" variant="outline" onClick={async () => {
+        setBlockedPullRequest(false)
+        try { await openLink(pullRequestUrl) } catch { setBlockedPullRequest(true) }
+      }}><ExternalLink aria-hidden="true" />Open pull request</Button>
+      {blockedPullRequest && <ExternalLinkFallback url={pullRequestUrl} />}
+    </div>}
     {(postingError || outcome?.status === "Rejected" || outcome?.status === "Uncertain") && <p role="alert" className="text-xs text-destructive">{postingError || outcome?.message}</p>}
     {body.length > 65000 && <p role="alert" className="text-xs text-destructive">A PR comment must contain at most 65000 characters.</p>}
     {excerpt && <div className="min-w-0 space-y-2">

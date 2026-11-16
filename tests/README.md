@@ -36,7 +36,7 @@
 - The process project stays outside `Epic.slnx`. CI restores, audits and formats it and the fixture-host project explicitly.
 - `CompositionCases` lives in `tests/Fixtures` because both in-process wire tests and process tests use its independent expected values.
 - `RepositoryPaths` provides source discovery without bringing the process harness into structural tests.
-- The split retains the 102 process cases and their assertions. A structural regression check requires the process project to remain outside the default solution.
+- The split preserves process assertions; new browser policy cases verify the launched child rather than a simulated environment. A structural regression check requires the process project to remain outside the default solution.
 
 ## Integration lifecycle
 
@@ -74,6 +74,8 @@
 - Integration participates in the existing reusable verification workflow. Release packaging waits for that workflow to succeed.
 - CI retains timings, logs and TRX results for every integration run, plus workspaces on failure. Local run directories remain available for diagnosis and IDE execution.
 - Reviews business requirements remain in their existing canonical catalog. Method-level requirement metadata follows each case to its owning suite.
+- The 102-Finding ordering arrangement has a two-minute scenario deadline because each seed commits through the real storage port. Its acceptance rule covers ordering and the 100-item cap, not disk throughput.
+- [Workspace isolation requirements](Requirements/workspace-isolation.md) cover launcher policy propagation and protection of existing context bindings.
 
 ## Sources
 

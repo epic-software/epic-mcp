@@ -92,7 +92,7 @@ public sealed class ReviewsStorageContractTests
         await store.Flags.RegisterAsync(new RegisterFlag("golden-flag", CatalogSeed.Workspace, CatalogSeed.Repository, "Flag title", "Flag description",
             "Raiser", new EvidencePayload(new("Flag reporter")), SeverityLevel.Low, "Flag report\nsecond line"), Token);
 
-        FlagDecisionReceipt receipt = await store.Decisions.DecideAsync(new DecideFlag(CatalogSeed.Workspace, "golden-flag", FlagVerdict.Accepted, "Decider"), Token);
+        FlagDecisionReceipt receipt = await store.Decisions.DecideAsync(new DecideFlag(CatalogSeed.Workspace, "golden-flag", "flag-golden-flag", FlagVerdict.Accepted, "Decider"), Token);
 
         Assert.Equal("""{"Scope":{"RepositoryKey":{"Value":"fixture-0001"}},"RevisionId":{"Value":"flag-golden-flag"}}""",
             await store.ScalarAsync<string>("SELECT AcceptedRevisionJson AS Value FROM FlagDecisions"));

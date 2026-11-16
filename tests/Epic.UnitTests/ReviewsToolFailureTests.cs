@@ -65,7 +65,8 @@ public sealed class ReviewsToolFailureTests
 
         Assert.True(result.IsError);
         Assert.Equal(message, Assert.IsType<TextContentBlock>(Assert.Single(result.Content)).Text);
-        Assert.True(Enum.IsDefined(expected));
+        Assert.Equal(expected == ModuleFailure.OutcomeUnknown ? "Unknown" : "Rejected",
+            result.StructuredContent!.Value.GetProperty("writeOutcome").GetString());
     }
 
     [Fact]
@@ -105,6 +106,7 @@ public sealed class ReviewsToolFailureTests
         Assert.Equal("Reviews access is not authorized.", typed.Message);
         Assert.True(result.IsError);
         Assert.Equal(typed.Message, Assert.IsType<TextContentBlock>(Assert.Single(result.Content)).Text);
+        Assert.Equal("Rejected", result.StructuredContent!.Value.GetProperty("writeOutcome").GetString());
     }
 
     [Fact]
@@ -118,6 +120,7 @@ public sealed class ReviewsToolFailureTests
         Assert.Equal("Test reviewer", decisions.Command!.DecidedBy);
         Assert.Equal(Workspace, decisions.Command.WorkspaceId);
         Assert.Equal(FlagVerdict.Dismissed, decisions.Command.Verdict);
+        Assert.Equal("reviewed-revision", decisions.Command.ExpectedRevisionId);
     }
 
     [Theory]
@@ -194,7 +197,7 @@ public sealed class ReviewsToolFailureTests
             services.AddSingleton<IFindingCommentService>(new Unused());
             services.AddSingleton<IDecisionActor>(new Actor());
             services.AddSingleton<ICapabilityAuthorization>(authorization);
-        }, "workspace_flag_decide", new { workspaceId = Workspace, flagId = "flag-1", verdict = "Dismissed" }, TestContext.Current.CancellationToken);
+        }, "workspace_flag_decide", new { workspaceId = Workspace, flagId = "flag-1", expectedRevisionId = "reviewed-revision", verdict = "Dismissed" }, TestContext.Current.CancellationToken);
     }
 
     private sealed class Flags(Exception failure) : IFlagRegistrationService

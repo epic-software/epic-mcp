@@ -26,6 +26,11 @@ public sealed class FlagDecisionService(IFlagDecisionStorageService storage, Tim
             throw new ReviewValidationException("Choose Accepted or Dismissed.");
         }
 
+        if (string.IsNullOrWhiteSpace(command.ExpectedRevisionId))
+        {
+            throw new ReviewValidationException("The reviewed evidence revision is required.");
+        }
+
         if (string.IsNullOrWhiteSpace(command.DecidedBy))
         {
             throw new ReviewValidationException("Decision attribution is required.");
@@ -34,6 +39,11 @@ public sealed class FlagDecisionService(IFlagDecisionStorageService storage, Tim
         FlagId identity = ReviewAdmission.Admit(() => new FlagId(command.FlagId));
         await using IFlagDecisionTransaction transaction = await storage.BeginAsync(command.WorkspaceId, identity, cancellationToken);
         Flag flag = transaction.Flag;
+        if (!string.Equals(flag.DraftContentRevisionId.RevisionId.Value, command.ExpectedRevisionId, StringComparison.Ordinal))
+        {
+            throw new ReviewConflictException("The Flag evidence changed. Reload and review its current revision before deciding.");
+        }
+
         if (flag.Decision is { } previous)
         {
             FlagDecisionReceipt receipt = ReviewMapping.Receipt(flag.Id.Value, previous);

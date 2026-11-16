@@ -79,6 +79,39 @@ public sealed class WorkspaceAccessTests
         Assert.Contains("MOD020", error);
     }
 
+    /// <summary>
+    /// Browser startup preserves the effective child policy, including an empty allowlist.
+    /// </summary>
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task BrowserLauncher_WorkspacePolicy_RestrictsTheChildCatalog(bool denyAll)
+    {
+        var database = Path.Combine(PreparedPackages.WorkRoot, $"browser-policy-{Guid.NewGuid():N}.db");
+        await ServerProcess.PrepareDatabaseAsync(database);
+        var permitted = Guid.NewGuid();
+        await ArrangeAsync(database,
+        [
+            (permitted, Guid.NewGuid(), "permitted"),
+            (Guid.NewGuid(), Guid.NewGuid(), "hidden")
+        ]);
+        string allowlist = denyAll ? "" : permitted.ToString("D");
+        await using BrowserAppProcess browser = await BrowserAppProcess.StartAsync(database, allowlist, TestContext.Current.CancellationToken);
+
+        JsonElement result = await browser.CallToolAsync("workspace_open", new { }, TestContext.Current.CancellationToken);
+
+        Assert.False(result.TryGetProperty("isError", out JsonElement error) && error.GetBoolean());
+        JsonElement workspaces = result.GetProperty("structuredContent").GetProperty("workspaces");
+        if (denyAll)
+        {
+            Assert.Empty(workspaces.EnumerateArray());
+        }
+        else
+        {
+            Assert.Equal(permitted, Assert.Single(workspaces.EnumerateArray()).GetProperty("id").GetGuid());
+        }
+    }
+
     private static object Finding(string name, Guid repository) => new
     {
         operationKey = "operation-" + name,

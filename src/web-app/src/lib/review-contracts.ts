@@ -1,5 +1,7 @@
 export type FlagVerdict = "Accepted" | "Dismissed"
 export type FlagStatus = "Raised" | FlagVerdict
+export interface FlagDecisionAttempt { verdict: FlagVerdict; expectedRevisionId: string }
+export type FlagDecisionAttempts = Readonly<Record<string, Readonly<FlagDecisionAttempt>>>
 export type ReviewSeverity = "Critical" | "High" | "Medium" | "Low"
 export type ExecutionStatus = "Reproduced" | "NotReproduced" | "Inconclusive" | "Blocked" | "NotRun"
 

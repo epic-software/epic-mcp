@@ -6,8 +6,10 @@ export interface ReviewReader {
   readFlagDetail(flagId: string, signal?: AbortSignal): Promise<FlagDetail>
 }
 
+export class ReviewDecisionRejected extends Error {}
+
 export interface FlagDecisionWriter {
-  decideFlag(flagId: string, verdict: FlagVerdict, signal?: AbortSignal): Promise<FlagDecisionReceipt>
+  decideFlag(flagId: string, verdict: FlagVerdict, expectedRevisionId: string, signal?: AbortSignal): Promise<FlagDecisionReceipt>
 }
 
 export interface FindingCommentWriter {

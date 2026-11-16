@@ -73,6 +73,7 @@ internal sealed class SqliteWorkspaceContextStorageService(string databasePath, 
             }
             else if (!onlyIfMissing)
             {
+                RequireAccess(retained);
                 db.Entry(retained).Property(row => row.WorkspaceId).CurrentValue = workspace;
             }
         }
@@ -89,10 +90,19 @@ internal sealed class SqliteWorkspaceContextStorageService(string databasePath, 
             && row.Authority == reference.Authority && row.Scope == reference.Scope && row.ExternalId == reference.ExternalId);
         if (row is not null)
         {
+            RequireAccess(row);
             db.Remove(row);
             db.SaveChanges();
         }
         cancellationToken.ThrowIfCancellationRequested();
         transaction.Commit();
+    }
+
+    private void RequireAccess(WorkspaceContextBindingRow binding)
+    {
+        if (!access.Allows(Guid.Parse(binding.WorkspaceId)))
+        {
+            throw new ArgumentException("The existing workspace binding is not available to this Epic host.", nameof(binding));
+        }
     }
 }

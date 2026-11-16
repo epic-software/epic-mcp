@@ -109,6 +109,71 @@ public sealed class WorkspaceContextTests
         AssertSelection(fixture.Links.Resolve(Context("existing-exception"), default), fixture.Second, "thread");
     }
 
+    /// <summary>
+    /// A host cannot replace or delete a hidden destination by naming the same external context.
+    /// </summary>
+    [Theory]
+    [InlineData("thread", false)]
+    [InlineData("thread", true)]
+    [InlineData("project", false)]
+    [InlineData("project", true)]
+    public async Task RestrictedHost_ExistingHiddenBinding_RemainsUnchanged(string scope, bool unlink)
+    {
+        await using Fixture fixture = await Fixture.Create();
+        WorkspaceContextInput context = Context("hidden");
+        fixture.Links.Link(fixture.Second, context, scope, default);
+        await using ServiceProvider restricted = Fixture.Services(fixture.Database, WorkspaceAccess.Only(fixture.First));
+        WorkspaceContextLinks links = restricted.GetRequiredService<WorkspaceContextLinks>();
+
+        Assert.Throws<ArgumentException>(() =>
+        {
+            if (unlink)
+            {
+                links.Unlink(context, scope, default);
+            }
+            else
+            {
+                links.Link(fixture.First, context, scope, default);
+            }
+        });
+
+        AssertSelection(fixture.Links.Resolve(context, default), fixture.Second, scope);
+    }
+
+    /// <summary>
+    /// A visible chat exception can be created without replacing its hidden inherited project default.
+    /// </summary>
+    [Fact]
+    public async Task RestrictedHost_NewChatException_PreservesHiddenProjectDefault()
+    {
+        await using Fixture fixture = await Fixture.Create();
+        fixture.Links.Link(fixture.Second, Context("anchor"), "project", default);
+        await using ServiceProvider restricted = Fixture.Services(fixture.Database, WorkspaceAccess.Only(fixture.First));
+        WorkspaceContextLinks links = restricted.GetRequiredService<WorkspaceContextLinks>();
+
+        AssertSelection(links.Link(fixture.First, Context("exception"), "thread", default), fixture.First, "thread");
+
+        AssertSelection(fixture.Links.Resolve(Context("ordinary"), default), fixture.Second, "project");
+        AssertSelection(fixture.Links.Resolve(Context("exception"), default), fixture.First, "thread");
+    }
+
+    /// <summary>
+    /// Workspace restrictions still allow replacement and removal of bindings the host owns.
+    /// </summary>
+    [Fact]
+    public async Task RestrictedHost_VisibleBinding_CanBeReplacedAndRemoved()
+    {
+        await using Fixture fixture = await Fixture.Create();
+        fixture.Links.Link(fixture.First, new("host/account", "visible"), "thread", default);
+        await using ServiceProvider restricted = Fixture.Services(fixture.Database, WorkspaceAccess.Only(fixture.First, fixture.Second));
+        WorkspaceContextLinks links = restricted.GetRequiredService<WorkspaceContextLinks>();
+        var context = new WorkspaceContextInput("host/account", "visible");
+
+        AssertSelection(links.Link(fixture.Second, context, "thread", default), fixture.Second, "thread");
+        Assert.Null(links.Unlink(context, "thread", default).WorkspaceId);
+        Assert.Null(fixture.Links.Resolve(context, default).WorkspaceId);
+    }
+
     private static WorkspaceContextInput Context(string thread) => new("host/account", thread, "project");
     private static void AssertSelection(WorkspaceContextSelection selection, Guid workspace, string scope)
     {
@@ -123,10 +188,10 @@ public sealed class WorkspaceContextTests
         public Guid Second => second;
         public WorkspaceContextLinks Links => provider.GetRequiredService<WorkspaceContextLinks>();
         public IWorkspaceContextStorageService Store => provider.GetRequiredService<IWorkspaceContextStorageService>();
-        public static ServiceProvider Services(string database)
+        public static ServiceProvider Services(string database, WorkspaceAccess? access = null)
         {
             var services = new ServiceCollection();
-            services.AddWorkspacePersistence(database);
+            services.AddWorkspacePersistence(database, access);
             services.AddSingleton<WorkspaceContextLinks>();
             return services.BuildServiceProvider();
         }

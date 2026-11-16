@@ -133,7 +133,7 @@ public sealed class RecoveryAcceptanceTests
         await scenario.RaiseAsync("cancelled");
         scenario.Catalog.MembershipReads.Clear();
         Task<FlagDecisionReceipt> operation = scenario.ExecuteAsync<IFlagDecisionService, FlagDecisionReceipt>((service, _) =>
-            service.DecideAsync(new(ReviewsScenario.Workspace, "cancelled", verdict, "First reviewer"), caller.Token));
+            service.DecideAsync(new(ReviewsScenario.Workspace, "cancelled", "flag-cancelled", verdict, "First reviewer"), caller.Token));
         try
         {
             await entered.Task.WaitAsync(TimeSpan.FromSeconds(10), scenario.Token);
@@ -229,7 +229,7 @@ public sealed class RecoveryAcceptanceTests
         await scenario.RaiseAsync("late");
 
         FlagDecisionReceipt receipt = await scenario.ExecuteAsync<IFlagDecisionService, FlagDecisionReceipt>((service, _) =>
-            service.DecideAsync(new(ReviewsScenario.Workspace, "late", verdict, "Late reviewer"), caller.Token));
+            service.DecideAsync(new(ReviewsScenario.Workspace, "late", "flag-late", verdict, "Late reviewer"), caller.Token));
 
         Assert.True(caller.IsCancellationRequested);
         Assert.Equal(caller.Token, probe.CommitToken);

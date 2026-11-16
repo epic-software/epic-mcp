@@ -19,15 +19,16 @@
   },
   "requirements": {
     "BR-REVIEW-ACCEPT": {
-      "statement": "Acceptance atomically commits one terminal decision and one linked Finding from the latest reviewed revision. After an edit from A to B, the decision and both initial/current Finding pointers identify B while A remains unchanged. A pending commit cannot acknowledge success; rollback leaves Raised B without a decision or Finding.",
+      "statement": "Acceptance atomically commits one terminal decision and one linked Finding from the explicitly reviewed revision. The decision command requires that revision identity, which is compared with the retained Flag under its write transaction for both acceptance and dismissal. A stale revision conflicts without writing, including a matching terminal-verdict replay. After reviewing an edit from A to B, the decision and both initial/current Finding pointers identify B while A remains unchanged. A pending commit cannot acknowledge success; rollback leaves Raised B without a decision or Finding.",
       "sources": [
         "src/Epic.Reviews.Contracts/FlagDecisions.cs",
+        "src/Epic.Reviews/FlagDecisionService.cs",
         "src/Epic.Reviews.Domain/Flag/Flag.cs",
         "src/Epic.Reviews.Data.Sql/SqliteFlagDecisionStorageService.cs"
       ]
     },
     "BR-REVIEW-REPLAY": {
-      "statement": "An identical terminal verdict returns the original complete receipt, actor, decision time and Finding identity after provider recreation or response loss. An identical Flag revision retry returns the retained receipt without another artifact.",
+      "statement": "An identical terminal verdict and reviewed revision return the original complete receipt, actor, decision time and Finding identity after provider recreation or response loss. Another reviewed revision conflicts even when its verdict matches. An identical Flag revision retry returns the retained receipt without another artifact.",
       "sources": [
         "src/Epic.Reviews.Contracts/FlagDecisions.cs",
         "src/Epic.Reviews/FlagDecisionService.cs",
@@ -73,11 +74,12 @@
       ]
     },
     "BR-REVIEW-RECOVERY": {
-      "statement": "Precommit cancellation and known failed writes leave no partial decision, Finding or evidence revision. Revision insertion and pointer changes commit together. Unknown decision outcomes and response loss require durable-state verification and replay of the same Flag identity and verdict; revision retries reuse the identical revision payload. Cancellation after a successful commit cannot undo that commit.",
+      "statement": "Precommit cancellation and known failed writes leave no partial decision, Finding or evidence revision. Revision insertion and pointer changes commit together. Unknown decision outcomes and response loss require durable-state verification and replay of the same Flag identity and verdict; revision retries reuse the identical revision payload. Cancellation after a successful commit cannot undo that commit. The browser retains uncertain decision intent, including its reviewed revision, across refresh and feed restart. It blocks another verdict until the exact intent reconciles, a durable terminal read resolves it, or the server definitively rejects the write. Known Reviews tool failures expose writeOutcome as Rejected or Unknown. Generic SDK errors and lost transport responses do not establish rejection.",
       "sources": [
         "src/Epic.Reviews.Contracts/ReviewStorageException.cs",
         "src/Epic.Reviews.Data.Sql/SqliteFlagDecisionStorageService.cs",
-        "src/Epic.Reviews.Data.Sql/SqliteFlagStorageService.cs"
+        "src/Epic.Reviews.Data.Sql/SqliteFlagStorageService.cs",
+        "src/Epic.Modules.Reviews/ReviewsToolPolicy.cs"
       ]
     },
     "BR-REVIEW-CONTENTION": {
@@ -100,7 +102,7 @@
       ]
     },
     "BR-REVIEW-COMMENTS": {
-      "statement": "An explicit workspace-scoped Finding comment posts exact preview text to its retained Azure DevOps or GitHub PR. General comments have no source anchor; inline comments use one continuous range from the selected pinned revision and its captured commit. Provider adapters reject stale or unrepresentable placement without substituting a general comment. Publication is separate from Finding evidence and local Notes. A durable operation key admits one dispatch, replays acknowledged receipts after host restart, rejects changed payloads, allows an explicit retry after a known provider rejection and never redispatches an uncertain write. Foreign scope, unavailable revisions, missing PRs and uncaptured locations cannot publish. Inventory and detail reads retain acknowledged publication status and native references.",
+      "statement": "An explicit workspace-scoped Finding comment posts exact preview text to its retained Azure DevOps or GitHub PR. General comments have no source anchor; inline comments use one continuous range from the selected pinned revision and its captured commit. Provider adapters reject stale or unrepresentable placement without substituting a general comment. Publication is separate from Finding evidence and local Notes. A durable operation key admits one dispatch, replays acknowledged receipts after host restart, rejects changed payloads, allows an explicit retry after a known provider rejection and never redispatches an uncertain write. Foreign scope, unavailable revisions, missing PRs and uncaptured locations cannot publish. Inventory and detail reads retain acknowledged publication status and native references. A lost browser acknowledgement may retrieve the retained receipt. Backend uncertainty remains explicit and directs the user to verify the exact comment on the retained pull request, with a copyable destination if host navigation fails; it cannot promise automatic provider reconciliation.",
       "sources": [
         "src/Epic.Reviews.Contracts/FindingComments.cs",
         "src/Epic.Reviews/FindingCommentService.cs",

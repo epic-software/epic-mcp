@@ -1,7 +1,8 @@
 import { ReviewDecisionConflict } from "@/lib/review-feed"
+import { ReviewDecisionRejected } from "@/lib/review-gateway"
 import { FindingQuickviewComment } from "@/components/finding-quickview-comment"
 import { ChainDetails, CitationDetails, ReproductionDetails } from "@/components/review-evidence"
-import type { FindingCommentReceipt, PostFindingComment, FlagVerdict, FlagDecisionReceipt } from "@/lib/review-contracts"
+import type { FindingCommentReceipt, PostFindingComment, FlagVerdict, FlagDecisionReceipt, FlagDecisionAttempts } from "@/lib/review-contracts"
 import { useEffect, useRef, useState, type Dispatch, type SetStateAction } from "react"
 import {
   ChevronDown,
@@ -143,15 +144,17 @@ export function FindingsPage({
   onReadDetail,
   openLink,
   onPostComment,
+  decisionAttempts = {},
 }: {
   model: ReviewWorkspaceViewModel
   collection: ReviewCollection
   filters: ReviewFilters
   setFilters: Dispatch<SetStateAction<ReviewFilters>>
-  onDecideFlag: (id: string, verdict: FlagVerdict) => Promise<FlagDecisionReceipt>
+  onDecideFlag: (id: string, verdict: FlagVerdict, expectedRevisionId: string) => Promise<FlagDecisionReceipt>
   onReadDetail: (kind: "Finding" | "Flag", id: string, signal?: AbortSignal) => Promise<void>
   openLink: (url: string) => Promise<void>
   onPostComment: (command: PostFindingComment) => Promise<FindingCommentReceipt>
+  decisionAttempts?: FlagDecisionAttempts
 }) {
   const [grouping, setGrouping] = useState<ReviewGrouping>("severity")
   const [columns, setColumns] = useState({
@@ -225,15 +228,21 @@ export function FindingsPage({
     setQuickview({ id: row.id, kind: row.kind, mode: "summary" })
   }
   async function decideFlag(verdict: FlagVerdict) {
-    if (!selectedRow || !canDecideFlag(selectedRow, savingDecision, detailError)) return
+    if (!selectedRow || savingDecision) return
+    const attempt = decisionAttempts[selectedRow.id]
+    if (attempt ? attempt.verdict !== verdict : !canDecideFlag(selectedRow, false, detailError)) return
     setSavingDecision(true)
     setDecisionError("")
     try {
-      await onDecideFlag(selectedRow.id, verdict)
+      await onDecideFlag(selectedRow.id, verdict, attempt?.expectedRevisionId ?? selectedRow.content.id)
       setQuickview(null)
     } catch (error) {
       setDecisionError(error instanceof ReviewDecisionConflict ? "This Flag already has a saved or pending decision. Refresh reviews."
         : error instanceof Error ? error.message : "Could not save the Flag decision.")
+      if (error instanceof ReviewDecisionRejected) {
+        try { await onReadDetail("Flag", selectedRow.id) }
+        catch { setDetailError("Could not reload Flag evidence. Reopen the Flag before deciding.") }
+      }
     } finally {
       setSavingDecision(false)
     }
@@ -765,9 +774,15 @@ export function FindingsPage({
                   {selectedRow.kind === "Flag" && selectedRow.originLabel === "Raised" && (
                     <div className="space-y-2">
                       {decisionError && <p role="alert" className="text-sm text-destructive">{decisionError}</p>}
+                      {decisionAttempts[selectedRow.id] && <div className="space-y-2">
+                        <p role="status" className="text-sm">Decision unconfirmed. Check its status before choosing another verdict.</p>
+                        <Button disabled={savingDecision} onClick={() => void decideFlag(decisionAttempts[selectedRow.id].verdict)}>
+                          {savingDecision ? "Checking..." : "Check decision status"}
+                        </Button>
+                      </div>}
                       <div className="flex flex-wrap justify-end gap-2">
-                        <Button variant="outline" disabled={!canDecideFlag(selectedRow, savingDecision, detailError)} onClick={() => void decideFlag("Dismissed")}>Dismiss</Button>
-                        <Button disabled={!canDecideFlag(selectedRow, savingDecision, detailError)} onClick={() => void decideFlag("Accepted")}>Accept</Button>
+                        <Button variant="outline" disabled={Boolean(decisionAttempts[selectedRow.id]) || !canDecideFlag(selectedRow, savingDecision, detailError)} onClick={() => void decideFlag("Dismissed")}>Dismiss</Button>
+                        <Button disabled={Boolean(decisionAttempts[selectedRow.id]) || !canDecideFlag(selectedRow, savingDecision, detailError)} onClick={() => void decideFlag("Accepted")}>Accept</Button>
                       </div>
                     </div>
                   )}

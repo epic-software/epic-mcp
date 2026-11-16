@@ -97,14 +97,15 @@ internal sealed class ReviewTools(IReviewQueryService catalog, IFlagDecisionServ
     /// </remarks>
     /// <param name="workspaceId">The workspace whose registered repositories define review scope.</param>
     /// <param name="flagId">Retained Flag identity.</param>
+    /// <param name="expectedRevisionId">The evidence revision the reviewer loaded.</param>
     /// <param name="verdict">Accept or dismiss.</param>
     /// <param name="cancellationToken">Cancels before the decision commits.</param>
     /// <returns>The decision receipt, or an error result.</returns>
     [McpServerTool(Name = DecideName, ReadOnly = false, Destructive = false)]
     [Description("Accepts or dismisses one raised Flag in the local review.")]
-    public Task<CallToolResult> DecideFlagAsync(Guid workspaceId, string flagId, FlagVerdict verdict, CancellationToken cancellationToken) =>
+    public Task<CallToolResult> DecideFlagAsync(Guid workspaceId, string flagId, string expectedRevisionId, FlagVerdict verdict, CancellationToken cancellationToken) =>
         ReviewsToolPolicy.RunAsync(authorization, [ReviewsActions.WorkspaceWrite, ReviewsActions.Register], () =>
-            decisions.DecideAsync(new DecideFlag(workspaceId, flagId, verdict, actor.Name), cancellationToken));
+            decisions.DecideAsync(new DecideFlag(workspaceId, flagId, expectedRevisionId, verdict, actor.Name), cancellationToken));
 
     /// <summary>
     /// Reads both pinned evidence revisions of one Finding.

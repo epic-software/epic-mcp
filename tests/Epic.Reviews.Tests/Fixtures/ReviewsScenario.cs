@@ -26,9 +26,9 @@ internal sealed class ReviewsScenario : IAsyncDisposable
     private ServiceProvider _provider = null!;
     private readonly CancellationTokenSource _budget = CancellationTokenSource.CreateLinkedTokenSource(TestContext.Current.CancellationToken);
 
-    private ReviewsScenario(string directory, Action<IServiceCollection, string>? customize)
+    private ReviewsScenario(string directory, Action<IServiceCollection, string>? customize, TimeSpan timeout)
     {
-        _budget.CancelAfter(TimeSpan.FromSeconds(30));
+        _budget.CancelAfter(timeout);
         _directory = directory;
         _customize = customize;
         DatabasePath = Path.Combine(directory, "reviews.db");
@@ -46,13 +46,14 @@ internal sealed class ReviewsScenario : IAsyncDisposable
     /// Creates a separately migrated file and production Reviews core so a case owns all database and service lifetime.
     /// </summary>
     /// <param name="customize">Optional registration override, applied after the shared core; receives the prepared absolute file path.</param>
+    /// <param name="timeout">Optional deadline for the complete scenario, including migration and arrangement.</param>
     /// <returns>A scenario the caller must asynchronously dispose after its operations finish.</returns>
     /// <remarks>Persistence setup uses the scenario cancellation budget. Catalog facts, clock and forbidden outbound ports stay local to this instance; no host or provider client is started.</remarks>
-    internal static async Task<ReviewsScenario> CreateAsync(Action<IServiceCollection, string>? customize = null)
+    internal static async Task<ReviewsScenario> CreateAsync(Action<IServiceCollection, string>? customize = null, TimeSpan? timeout = null)
     {
         var directory = Path.Combine(Path.GetTempPath(), "Epic.Reviews.Tests", Guid.NewGuid().ToString("N"));
         Directory.CreateDirectory(directory);
-        var scenario = new ReviewsScenario(directory, customize);
+        var scenario = new ReviewsScenario(directory, customize, timeout ?? TimeSpan.FromSeconds(30));
         try
         {
             await EpicDatabaseMigrator.ApplyAsync(scenario.DatabasePath, scenario.Token);
@@ -122,9 +123,10 @@ internal sealed class ReviewsScenario : IAsyncDisposable
         finally { Clock.Now = DecidedAt; }
     }
 
-    internal Task<FlagDecisionReceipt> DecideAsync(string id, FlagVerdict verdict, string actor = "Decision reviewer", Guid? workspace = null) =>
+    internal Task<FlagDecisionReceipt> DecideAsync(string id, FlagVerdict verdict, string actor = "Decision reviewer", Guid? workspace = null,
+        string? expectedRevisionId = null) =>
         ExecuteAsync<IFlagDecisionService, FlagDecisionReceipt>((service, token) =>
-            service.DecideAsync(new(workspace ?? Workspace, id, verdict, actor), token));
+            service.DecideAsync(new(workspace ?? Workspace, id, expectedRevisionId ?? "flag-" + id, verdict, actor), token));
 
     internal Task<ReviewSnapshot> SnapshotAsync(Guid? workspace = null, int size = 50, long? findingCursor = null, long? flagCursor = null) =>
         ExecuteAsync<IReviewQueryService, ReviewSnapshot>((query, token) =>

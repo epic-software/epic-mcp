@@ -33,7 +33,7 @@ public sealed class ReviewWorkflowTests
         Assert.Equal("Decision reviewer", receipt.DecidedBy);
         Assert.Equal(fixture.Now, receipt.DecidedAt);
         Assert.NotNull(receipt.FindingId);
-        FlagDecisionReceipt replay = await fixture.Decisions.DecideAsync(new(fixture.Workspace, "one", FlagVerdict.Accepted, "Retrying reviewer"), CancellationToken.None);
+        FlagDecisionReceipt replay = await fixture.Decisions.DecideAsync(new(fixture.Workspace, "one", "flag-one", FlagVerdict.Accepted, "Retrying reviewer"), CancellationToken.None);
         Assert.Equal(receipt, replay);
         await Assert.ThrowsAsync<FlagDecisionConflictException>(() => fixture.DecideAsync("one", FlagVerdict.Dismissed));
         FlagDetail? flag = await fixture.Query.FindFlagAsync(fixture.Workspace, "one", CancellationToken.None);
@@ -69,7 +69,7 @@ public sealed class ReviewWorkflowTests
         Fixture fixture = await Fixture.CreateAsync(directory);
         await fixture.RaiseAsync("failure");
         await Assert.ThrowsAnyAsync<OperationCanceledException>(() => fixture.Decisions.DecideAsync(
-            new(fixture.Workspace, "failure", verdict, "reviewer"), new CancellationToken(true)));
+            new(fixture.Workspace, "failure", "flag-failure", verdict, "reviewer"), new CancellationToken(true)));
         await using (EpicDbContext db = EpicDbContextFactory.Create(fixture.Path))
         {
             await db.Database.ExecuteSqlRawAsync("""
@@ -102,7 +102,7 @@ public sealed class ReviewWorkflowTests
         Fixture fixture = await Fixture.CreateAsync(directory);
         await fixture.RaiseAsync("scoped");
         var foreign = Guid.NewGuid();
-        await Assert.ThrowsAsync<FlagNotFoundException>(() => fixture.Decisions.DecideAsync(new(foreign, "scoped", FlagVerdict.Accepted, "reviewer"), CancellationToken.None));
+        await Assert.ThrowsAsync<FlagNotFoundException>(() => fixture.Decisions.DecideAsync(new(foreign, "scoped", "flag-scoped", FlagVerdict.Accepted, "reviewer"), CancellationToken.None));
         await Assert.ThrowsAsync<FlagNotFoundException>(() => fixture.DecideAsync("absent", FlagVerdict.Accepted));
         Assert.Null(await fixture.Query.FindFlagAsync(foreign, "scoped", CancellationToken.None));
         FlagDecisionReceipt receipt = await fixture.DecideAsync("scoped", FlagVerdict.Accepted);
@@ -338,7 +338,7 @@ public sealed class ReviewWorkflowTests
         internal DateTimeOffset Now { get; } = DateTimeOffset.UtcNow.AddMinutes(5);
         internal IReviewQueryService Query => ReviewAdapters.Query(new Factory(path, interceptor));
         internal IFlagDecisionService Decisions => new FlagDecisionService(ReviewAdapters.Decisions(new Factory(path)), new Clock(Now));
-        internal Task<FlagDecisionReceipt> DecideAsync(string id, FlagVerdict verdict) => Decisions.DecideAsync(new(workspace, id, verdict, "Decision reviewer"), CancellationToken.None);
+        internal Task<FlagDecisionReceipt> DecideAsync(string id, FlagVerdict verdict) => Decisions.DecideAsync(new(workspace, id, "flag-" + id, verdict, "Decision reviewer"), CancellationToken.None);
         internal async Task RaiseAsync(string id, EvidencePayload? evidence = null) => await ReviewAdapters.Flags(new Factory(path), new Clock(Now)).RegisterAsync(
             new RegisterFlag(id, workspace, repository, "Concern " + id, "Consequence", "Flag raiser", evidence ?? new(new("Evidence author"))), CancellationToken.None);
 

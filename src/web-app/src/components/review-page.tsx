@@ -1,4 +1,4 @@
-import type { FindingCommentReceipt, PostFindingComment, FlagVerdict, FlagDecisionReceipt } from "@/lib/review-contracts"
+import type { FindingCommentReceipt, PostFindingComment, FlagVerdict, FlagDecisionReceipt, FlagDecisionAttempts } from "@/lib/review-contracts"
 import type { Dispatch, SetStateAction } from "react"
 import { ChevronLeft, ChevronRight } from "lucide-react"
 
@@ -50,6 +50,7 @@ export function ReviewPage({
   onLoadMore,
   openLink,
   onPostComment,
+  decisionAttempts,
 }: {
   route: ReturnType<typeof parseReviewRoute>
   detail: FindingDetailViewModel | null
@@ -61,12 +62,13 @@ export function ReviewPage({
   onRefresh: () => Promise<unknown>
   filters: ReviewFilters
   setFilters: Dispatch<SetStateAction<ReviewFilters>>
-  onDecideFlag: (id: string, verdict: FlagVerdict) => Promise<FlagDecisionReceipt>
+  onDecideFlag: (id: string, verdict: FlagVerdict, expectedRevisionId: string) => Promise<FlagDecisionReceipt>
   onReadDetail: (kind: "Finding" | "Flag", id: string, signal?: AbortSignal) => Promise<void>
   hasMore: boolean
   onLoadMore: () => Promise<unknown>
   openLink: (url: string) => Promise<void>
   onPostComment: (command: PostFindingComment) => Promise<FindingCommentReceipt>
+  decisionAttempts: FlagDecisionAttempts
 }) {
   return (
     <>
@@ -83,6 +85,7 @@ export function ReviewPage({
           filters={filters}
           setFilters={setFilters}
           onDecideFlag={onDecideFlag}
+          decisionAttempts={decisionAttempts}
           onReadDetail={onReadDetail}
           openLink={openLink}
           onPostComment={onPostComment}

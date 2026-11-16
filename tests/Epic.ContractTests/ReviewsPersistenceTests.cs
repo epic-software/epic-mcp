@@ -549,7 +549,7 @@ public sealed class ReviewsPersistenceTests
         await ReviewTestData.RetainFlagAsync(ReviewAdapters.FlagStorage(new ContextFactory(directory)), flag, Guid.Parse(repositoryId), Token);
 
         var review = new FlagDecisionService(ReviewAdapters.Decisions(new ContextFactory(directory)), new FixedClock(Later));
-        var accept = new AcceptBeforeFlagsQuery(async token => (await review.DecideAsync(new(workspaceId, flag.Id.Value, FlagVerdict.Accepted, "decider"), token)).FindingId);
+        var accept = new AcceptBeforeFlagsQuery(async token => (await review.DecideAsync(new(workspaceId, flag.Id.Value, flag.DraftContentRevisionId.RevisionId.Value, FlagVerdict.Accepted, "decider"), token)).FindingId);
         SqliteReviewQueryService catalog = ReviewAdapters.Query(new ContextFactory(directory, accept));
 
         ReviewSnapshot before = await catalog.ReadAsync(new(workspaceId), Token);

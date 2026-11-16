@@ -19,6 +19,84 @@ namespace Epic.Reviews.Tests.Acceptance;
 public sealed class FlagRevisionAcceptanceTests
 {
     /// <summary>
+    /// A decision cannot silently apply to evidence changed after the reviewer opened the Flag.
+    /// </summary>
+    [Theory]
+    [InlineData(FlagVerdict.Accepted)]
+    [InlineData(FlagVerdict.Dismissed)]
+    [EpicRequirement("BR-REVIEW-ACCEPT")]
+    [EpicRequirement("BR-REVIEW-RECOVERY")]
+    public async Task DecideAsync_EvidenceChangesAfterReview_RejectsStaleRevisionWithoutWrites(FlagVerdict verdict)
+    {
+        await using ReviewsScenario scenario = await ReviewsScenario.CreateAsync();
+        await RetryEvidence.RaiseAsync(scenario);
+        FlagDetail reviewed = Assert.IsType<FlagDetail>(await scenario.FlagAsync(RetryEvidence.FlagId));
+        await RetryEvidence.ReviseAsync(scenario);
+
+        ReviewConflictException error = await Assert.ThrowsAsync<ReviewConflictException>(() =>
+            scenario.DecideAsync(RetryEvidence.FlagId, verdict, expectedRevisionId: reviewed.Revision.Id));
+
+        Assert.Contains("evidence changed", error.Message, StringComparison.Ordinal);
+        await scenario.RestartAsync();
+        await DecisionAssertions.RaisedAsync(scenario, RetryEvidence.FlagId, RetryEvidence.RevisionB);
+        Assert.Empty((await scenario.SnapshotAsync()).Findings.Items);
+        await using (ReviewsDbContext db = scenario.OpenContext())
+        {
+            Assert.Equal(0, await db.Database.SqlQueryRaw<int>("SELECT count(*) AS Value FROM FlagDecisions").SingleAsync(scenario.Token));
+        }
+
+        FlagDetail refreshed = Assert.IsType<FlagDetail>(await scenario.FlagAsync(RetryEvidence.FlagId));
+        FlagDecisionReceipt receipt = await scenario.DecideAsync(RetryEvidence.FlagId, verdict,
+            expectedRevisionId: refreshed.Revision.Id);
+        Assert.Equal(verdict, receipt.Verdict);
+        await RetryEvidence.AssertRetainedRevisionsAsync(scenario);
+    }
+
+    /// <summary>
+    /// Matching a terminal verdict cannot turn an unreviewed revision into a successful replay.
+    /// </summary>
+    [Theory]
+    [InlineData(FlagVerdict.Accepted)]
+    [InlineData(FlagVerdict.Dismissed)]
+    [EpicRequirement("BR-REVIEW-REPLAY")]
+    public async Task DecideAsync_TerminalVerdictWithAnotherReviewedRevision_RejectsReplay(FlagVerdict verdict)
+    {
+        await using ReviewsScenario scenario = await ReviewsScenario.CreateAsync();
+        await RetryEvidence.ArrangeRevisedAsync(scenario);
+        FlagDecisionReceipt retained = await scenario.DecideAsync(RetryEvidence.FlagId, verdict,
+            expectedRevisionId: RetryEvidence.RevisionB);
+
+        await Assert.ThrowsAsync<ReviewConflictException>(() => scenario.DecideAsync(RetryEvidence.FlagId, verdict,
+            expectedRevisionId: RetryEvidence.RevisionA));
+
+        FlagDecisionReceipt replay = await scenario.DecideAsync(RetryEvidence.FlagId, verdict,
+            expectedRevisionId: RetryEvidence.RevisionB);
+        Assert.Equal(retained, replay);
+        await RetryEvidence.AssertRetainedRevisionsAsync(scenario);
+    }
+
+    /// <summary>
+    /// A caller must identify reviewed evidence before storage can admit a decision.
+    /// </summary>
+    [Theory]
+    [InlineData(null)]
+    [InlineData("")]
+    [InlineData(" ")]
+    [EpicRequirement("BR-REVIEW-ACCEPT")]
+    public async Task DecideAsync_MissingReviewedRevision_RejectsCommand(string? expectedRevisionId)
+    {
+        await using ReviewsScenario scenario = await ReviewsScenario.CreateAsync();
+        await RetryEvidence.RaiseAsync(scenario);
+
+        await Assert.ThrowsAsync<ReviewValidationException>(() =>
+            scenario.ExecuteAsync<IFlagDecisionService, FlagDecisionReceipt>((service, token) =>
+                service.DecideAsync(new(ReviewsScenario.Workspace, RetryEvidence.FlagId, expectedRevisionId!,
+                    FlagVerdict.Accepted, "Reviewer"), token)));
+
+        await DecisionAssertions.RaisedAsync(scenario, RetryEvidence.FlagId, RetryEvidence.RevisionA);
+    }
+
+    /// <summary>
     /// Accepting an edited Flag must pin revision B in the decision and both Finding pointers while retaining A unchanged.
     /// </summary>
     /// <remarks>
@@ -37,7 +115,7 @@ public sealed class FlagRevisionAcceptanceTests
         await using ReviewsScenario scenario = await ReviewsScenario.CreateAsync();
         await RetryEvidence.ArrangeRevisedAsync(scenario);
 
-        FlagDecisionReceipt receipt = await scenario.DecideAsync(RetryEvidence.FlagId, FlagVerdict.Accepted, "Reviewer U");
+        FlagDecisionReceipt receipt = await scenario.DecideAsync(RetryEvidence.FlagId, FlagVerdict.Accepted, "Reviewer U", expectedRevisionId: RetryEvidence.RevisionB);
 
         Assert.Equal(RetryEvidence.FlagId, receipt.FlagId);
         Assert.Equal(FlagVerdict.Accepted, receipt.Verdict);
@@ -91,7 +169,7 @@ public sealed class FlagRevisionAcceptanceTests
         await using ReviewsScenario scenario = await ReviewsScenario.CreateAsync(probe.Install);
         await RetryEvidence.ArrangeRevisedAsync(scenario);
 
-        Task<FlagDecisionReceipt> operation = scenario.DecideAsync(RetryEvidence.FlagId, FlagVerdict.Accepted, "Reviewer U");
+        Task<FlagDecisionReceipt> operation = scenario.DecideAsync(RetryEvidence.FlagId, FlagVerdict.Accepted, "Reviewer U", expectedRevisionId: RetryEvidence.RevisionB);
 
         try
         {
@@ -134,7 +212,7 @@ public sealed class FlagRevisionAcceptanceTests
         await RecoveryAcceptanceTests.InstallCommitFailureAsync(scenario);
 
         ReviewStorageException error = await Assert.ThrowsAsync<ReviewStorageException>(() =>
-            scenario.DecideAsync(RetryEvidence.FlagId, FlagVerdict.Accepted, "Reviewer U"));
+            scenario.DecideAsync(RetryEvidence.FlagId, FlagVerdict.Accepted, "Reviewer U", expectedRevisionId: RetryEvidence.RevisionB));
 
         Assert.Equal(ReviewStorageFailure.OutcomeUnknown, error.Failure);
         Assert.Equal(787, Assert.IsType<SqliteException>(error.InnerException).SqliteExtendedErrorCode);

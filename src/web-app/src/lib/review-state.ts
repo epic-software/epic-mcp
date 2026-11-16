@@ -1,4 +1,4 @@
-import type { FindingCommentReceipt, FindingDetail, FlagDecisionReceipt, FlagDetail, ReviewSnapshot } from "./review-contracts.ts"
+import type { FindingCommentReceipt, FindingDetail, FlagDecisionAttempt, FlagDecisionReceipt, FlagDetail, ReviewSnapshot } from "./review-contracts.ts"
 
 export type ReadStatus = "idle" | "loading" | "ready" | "failed"
 export type OverviewFailure = "initial" | "refresh" | "after-decision" | null
@@ -10,6 +10,7 @@ interface ReviewState {
   findingDetails: Record<string, FindingDetail>
   flagDetails: Record<string, FlagDetail>
   decisions: Record<string, FlagDecisionReceipt>
+  decisionAttempts: Record<string, FlagDecisionAttempt>
   comments: Record<string, FindingCommentReceipt>
   overview: { status: ReadStatus; failure: OverviewFailure }
   selectedFinding: { id: string | null; status: ReadStatus }
@@ -25,7 +26,7 @@ function freeze<T>(value: T): T {
 
 const initial = (): ReviewState => ({
   snapshot: { findings: { items: [], nextCursor: null }, flags: { items: [], nextCursor: null } },
-  findingDetails: {}, flagDetails: {}, decisions: {}, comments: {},
+  findingDetails: {}, flagDetails: {}, decisions: {}, decisionAttempts: {}, comments: {},
   overview: { status: "idle", failure: null }, selectedFinding: { id: null, status: "idle" },
 })
 
@@ -42,13 +43,22 @@ export function createReviewState() {
   }
   const findingSummary = (finding: FindingDetail["summary"]) => Object.values(state.comments).some(comment => comment.findingId === finding.id && comment.status === "Posted")
     ? { ...finding, hasPostedComment: true } : finding
+  const settled = (flags: FlagDetail["summary"][]) => {
+    const decisions = { ...state.decisions }
+    const decisionAttempts = { ...state.decisionAttempts }
+    for (const flag of flags) if (flag.decision) {
+      decisions[flag.id] ??= flag.decision
+      delete decisionAttempts[flag.id]
+    }
+    return { decisions, decisionAttempts }
+  }
   const page = (snapshot: ReviewSnapshot): ReviewSnapshot => ({ ...snapshot,
     findings: { ...snapshot.findings, items: snapshot.findings.items.map(findingSummary) },
     flags: { ...snapshot.flags, items: snapshot.flags.items.map(flagSummary) } })
   return {
     getSnapshot: () => state as Immutable<ReviewState>,
     subscribe: (listener: () => void) => { listeners.add(listener); return () => { listeners.delete(listener) } },
-    reset: () => update(initial()),
+    reset: () => update({ ...initial(), decisionAttempts: state.decisionAttempts }),
     overview: (status: ReadStatus, failure: OverviewFailure = null) => update({ overview: { status, failure } }),
     select: (id: string | null, status: ReadStatus) => update({ selectedFinding: { id, status } }),
     replace(snapshot: ReviewSnapshot) {
@@ -57,13 +67,13 @@ export function createReviewState() {
         const summary = owned.findings.items.find(item => item.id === id)
         return !summary || summary.revision.id === detail.currentRevision.id
       }))
-      update({ snapshot: page(owned), findingDetails })
+      update({ ...settled(owned.flags.items), snapshot: page(owned), findingDetails })
     },
     append(snapshot: ReviewSnapshot) {
       const incoming = page(structuredClone(snapshot))
       const append = <T extends { id: string }>(current: T[], next: T[]) =>
         [...new Map([...current, ...next].map(item => [item.id, item])).values()]
-      update({ snapshot: {
+      update({ ...settled(incoming.flags.items), snapshot: {
         findings: { items: append(state.snapshot.findings.items, incoming.findings.items), nextCursor: incoming.findings.nextCursor },
         flags: { items: append(state.snapshot.flags.items, incoming.flags.items), nextCursor: incoming.flags.nextCursor },
       } })
@@ -87,15 +97,25 @@ export function createReviewState() {
     },
     flag(detail: FlagDetail) {
       const owned = structuredClone(detail)
-      update({ flagDetails: { ...state.flagDetails, [owned.summary.id]: { ...owned, summary: flagSummary(owned.summary) } } })
+      update({ ...settled([owned.summary]), flagDetails: { ...state.flagDetails, [owned.summary.id]: { ...owned, summary: flagSummary(owned.summary) } } })
+    },
+    attempting(id: string, attempt: FlagDecisionAttempt) {
+      update({ decisionAttempts: { ...state.decisionAttempts, [id]: structuredClone(attempt) } })
+    },
+    rejected(id: string) {
+      const decisionAttempts = { ...state.decisionAttempts }
+      delete decisionAttempts[id]
+      update({ decisionAttempts })
     },
     decided(receipt: FlagDecisionReceipt) {
       const owned = structuredClone(receipt)
       const decisions = { ...state.decisions, [owned.flagId]: owned }
+      const decisionAttempts = { ...state.decisionAttempts }
+      delete decisionAttempts[owned.flagId]
       const apply = (flag: FlagDetail["summary"]) => flag.id === owned.flagId
         ? { ...flag, status: owned.verdict, decision: owned } : flag
       update({
-        decisions,
+        decisions, decisionAttempts,
         snapshot: { ...state.snapshot, flags: { ...state.snapshot.flags, items: state.snapshot.flags.items.map(apply) } },
         flagDetails: Object.fromEntries(Object.entries(state.flagDetails).map(([id, detail]) => [id,
           { ...detail, summary: apply(detail.summary) }])),

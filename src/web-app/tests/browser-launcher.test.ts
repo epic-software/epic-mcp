@@ -77,3 +77,36 @@ test("the browser launcher gives its bridge token only to the keyed link it prin
     await launch.stop()
   }
 })
+
+for (const restriction of [undefined, "", "11111111-1111-1111-1111-111111111111",
+  "11111111-1111-1111-1111-111111111111,22222222-2222-2222-2222-222222222222"]) {
+  test("the browser launcher preserves provider credentials and workspace policy " + JSON.stringify(restriction), async () => {
+    const values: Record<string, string | undefined> = {
+      EPIC_DATABASE: "/test/epic.db", MCP_ALLOWED_ACTIONS: "workspace.read", MCP_ALLOWED_WORKSPACES: restriction,
+      EPIC_ADO_PAT: "synthetic-ado-token", EPIC_GITHUB_TOKEN: "synthetic-github-token",
+    }
+    const previous = Object.fromEntries(Object.keys(values).map(key => [key, process.env[key]]))
+    let environment: Record<string, string> = {}
+    class CapturedTransport extends FakeTransport {
+      constructor(options: { env: Record<string, string> }) { super(); environment = { ...options.env } }
+    }
+    for (const [key, value] of Object.entries(values)) {
+      if (value === undefined) delete process.env[key]
+      else process.env[key] = value
+    }
+    try {
+      const launch = await startMcpApp({ publishedHost: "Epic.Mcp.Host.dll", title: "Environment test", modules: "workspace",
+        launchTool: "app_open", Client: FakeClient, StdioClientTransport: CapturedTransport,
+        rolldown: fakeRolldown, bridgeEntry: import.meta.url })
+      try {
+        assert.deepEqual(environment, Object.fromEntries(Object.entries({ MCP_MODULES: "workspace", ...values })
+          .filter(([, value]) => value !== undefined)))
+      } finally { await launch.stop() }
+    } finally {
+      for (const [key, value] of Object.entries(previous)) {
+        if (value === undefined) delete process.env[key]
+        else process.env[key] = value
+      }
+    }
+  })
+}

@@ -1,6 +1,7 @@
 import assert from "node:assert/strict"
 import { test } from "node:test"
 import { createReviewFeed, ReviewDecisionConflict } from "../src/lib/review-feed.ts"
+import { ReviewDecisionRejected } from "../src/lib/review-gateway.ts"
 import type { FindingCommentReceipt, PostFindingComment, EvidenceRevision, FindingSummary, FlagDecisionReceipt, FlagSummary, ReviewSnapshot } from "../src/lib/review-contracts.ts"
 
 function deferred<T>() {
@@ -73,7 +74,7 @@ for (const paginationFirst of [true, false]) test("decision refresh invalidates 
   })
   await feed.start()
   const loading = feed.loadMore()
-  const decision = feed.decideFlag(flag.id, "Accepted")
+  const decision = feed.decideFlag(flag.id, "Accepted", revision.id)
   await Promise.resolve()
   assert.equal(signals[1].aborted, true)
   const obsolete = snapshot([{ ...flag, id: "obsolete" }], 1)
@@ -99,13 +100,13 @@ for (const verdict of ["Accepted", "Dismissed"] as const) test("a committed " + 
   })
   await feed.start()
   await feed.readDetail("Flag", flag.id)
-  await feed.decideFlag(flag.id, verdict)
+  await feed.decideFlag(flag.id, verdict, revision.id)
   assert.deepEqual(feed.getSnapshot().snapshot.flags.items[0].decision, saved)
   assert.equal(feed.getSnapshot().snapshot.flags.items[0].status, verdict)
   assert.deepEqual(feed.getSnapshot().flagDetails[flag.id].summary.decision, saved)
   await overviewSettled(feed)
   assert.equal(feed.getSnapshot().overview.failure, "after-decision")
-  await assert.rejects(feed.decideFlag(flag.id, verdict === "Accepted" ? "Dismissed" : "Accepted"), ReviewDecisionConflict)
+  await assert.rejects(feed.decideFlag(flag.id, verdict === "Accepted" ? "Dismissed" : "Accepted", revision.id), ReviewDecisionConflict)
   assert.equal(writes, 1)
   await feed.refresh()
   assert.equal(reads, 3)
@@ -116,7 +117,7 @@ test("a failed decision keeps the Flag raised and propagates the write failure",
   const feed = createReviewFeed({ postFindingComment: unused, readReviewOverview: async () => snapshot(), decideFlag: async () => { throw new Error("Write rejected") },
     readFindingDetail: unused, readFlagDetail: unused })
   await feed.start()
-  await assert.rejects(feed.decideFlag(flag.id, "Accepted"), /Write rejected/)
+  await assert.rejects(feed.decideFlag(flag.id, "Accepted", revision.id), /Write rejected/)
   assert.equal(feed.getSnapshot().snapshot.flags.items[0].status, "Raised")
   assert.equal(feed.getSnapshot().overview.failure, null)
   feed.dispose()
@@ -165,7 +166,7 @@ test("a navigation detail started during a pending decision survives its automat
     readFindingDetail: async () => detail.promise, readFlagDetail: unused,
   })
   await feed.start()
-  const decision = feed.decideFlag(flag.id, "Accepted")
+  const decision = feed.decideFlag(flag.id, "Accepted", revision.id)
   const navigation = feed.selectFinding(outside.id)
   write.resolve(receipt)
   assert.deepEqual(await decision, receipt)
@@ -185,7 +186,7 @@ test("a write receipt is returned without waiting for a slow overview refresh", 
     decideFlag: async () => receipt, readFindingDetail: unused, readFlagDetail: unused,
   })
   await feed.start()
-  assert.deepEqual(await feed.decideFlag(flag.id, "Accepted"), receipt)
+  assert.deepEqual(await feed.decideFlag(flag.id, "Accepted", revision.id), receipt)
   assert.equal(feed.getSnapshot().overview.status, "loading")
   assert.equal(feed.getSnapshot().snapshot.flags.items[0].status, "Accepted")
   overview.resolve(snapshot())
@@ -201,7 +202,7 @@ test("inactive write and detail operations reject with cancellation without call
     readFindingDetail: fail, readFlagDetail: fail })
   for (const started of [false, true]) {
     if (started) { await feed.start(); feed.dispose() }
-    await assert.rejects(feed.decideFlag(flag.id, "Accepted"), { name: "AbortError" })
+    await assert.rejects(feed.decideFlag(flag.id, "Accepted", revision.id), { name: "AbortError" })
     await assert.rejects(feed.readDetail("Flag", flag.id), { name: "AbortError" })
   }
   assert.equal(calls, 0)
@@ -229,9 +230,9 @@ test("concurrent identical decisions share one write and an opposite pending ver
   const feed = createReviewFeed({ postFindingComment: unused, readReviewOverview: async () => snapshot(),
     decideFlag: async () => { writes++; return write.promise }, readFindingDetail: unused, readFlagDetail: unused })
   await feed.start()
-  const first = feed.decideFlag(flag.id, "Accepted")
-  const replay = feed.decideFlag(flag.id, "Accepted")
-  await assert.rejects(feed.decideFlag(flag.id, "Dismissed"), ReviewDecisionConflict)
+  const first = feed.decideFlag(flag.id, "Accepted", revision.id)
+  const replay = feed.decideFlag(flag.id, "Accepted", revision.id)
+  await assert.rejects(feed.decideFlag(flag.id, "Dismissed", revision.id), ReviewDecisionConflict)
   write.resolve(receipt)
   assert.deepEqual(await first, receipt)
   assert.deepEqual(await replay, receipt)
@@ -245,10 +246,84 @@ test("a late Flag detail cannot replace an acknowledged terminal verdict", async
     readFindingDetail: unused, readFlagDetail: async () => detail.promise })
   await feed.start()
   const reading = feed.readDetail("Flag", flag.id)
-  await feed.decideFlag(flag.id, "Accepted")
+  await feed.decideFlag(flag.id, "Accepted", revision.id)
   detail.resolve({ summary: flag, revision: evidence })
   await reading
   assert.equal(feed.getSnapshot().flagDetails[flag.id].summary.status, "Accepted")
   assert.deepEqual(feed.getSnapshot().flagDetails[flag.id].summary.decision, receipt)
+  feed.dispose()
+})
+
+for (const verdict of ["Accepted", "Dismissed"] as const) test("an uncertain " + verdict + " intent survives refresh and restart until its exact command reconciles", async () => {
+  const saved = { ...receipt, verdict, findingId: verdict === "Accepted" ? "finding" : null }
+  const commands: { id: string; verdict: string; expectedRevisionId: string }[] = []
+  const feed = createReviewFeed({ postFindingComment: unused, readReviewOverview: async () => snapshot(),
+    decideFlag: async (id, chosen, expectedRevisionId) => {
+      commands.push({ id, verdict: chosen, expectedRevisionId })
+      if (commands.length === 1) throw new Error("Response lost")
+      return saved
+    }, readFindingDetail: unused, readFlagDetail: unused })
+  await feed.start()
+  await assert.rejects(feed.decideFlag(flag.id, verdict, revision.id), /Response lost/)
+  assert.deepEqual(feed.getSnapshot().decisionAttempts[flag.id], { verdict, expectedRevisionId: revision.id })
+  await feed.refresh()
+  await feed.start()
+  await assert.rejects(feed.decideFlag(flag.id, verdict === "Accepted" ? "Dismissed" : "Accepted", revision.id), ReviewDecisionConflict)
+  await assert.rejects(feed.decideFlag(flag.id, verdict, "another-revision"), ReviewDecisionConflict)
+  assert.equal(commands.length, 1)
+  assert.deepEqual(await feed.decideFlag(flag.id, verdict, revision.id), saved)
+  assert.deepEqual(commands[0], commands[1])
+  assert.equal(feed.getSnapshot().decisionAttempts[flag.id], undefined)
+  feed.dispose()
+})
+
+test("a definite server rejection releases intent while an unknown commit retains it", async () => {
+  let fail: Error = new ReviewDecisionRejected("The Flag evidence changed")
+  const feed = createReviewFeed({ postFindingComment: unused, readReviewOverview: async () => snapshot(),
+    decideFlag: async () => { throw fail }, readFindingDetail: unused, readFlagDetail: unused })
+  await feed.start()
+  await assert.rejects(feed.decideFlag(flag.id, "Accepted", revision.id), ReviewDecisionRejected)
+  assert.equal(feed.getSnapshot().decisionAttempts[flag.id], undefined)
+  fail = new Error("MOD102: The outcome is uncertain")
+  await assert.rejects(feed.decideFlag(flag.id, "Dismissed", revision.id), /MOD102/)
+  assert.equal(feed.getSnapshot().decisionAttempts[flag.id].verdict, "Dismissed")
+  await assert.rejects(feed.decideFlag(flag.id, "Accepted", revision.id), ReviewDecisionConflict)
+  feed.dispose()
+})
+
+test("a durable terminal read resolves an uncertain attempt without another decision write", async () => {
+  let terminal = false
+  let writes = 0
+  const feed = createReviewFeed({ postFindingComment: unused,
+    readReviewOverview: async () => snapshot(terminal ? [{ ...flag, status: "Accepted", decision: receipt }] : [flag]),
+    decideFlag: async () => { writes++; throw new Error("Response lost") }, readFindingDetail: unused, readFlagDetail: unused })
+  await feed.start()
+  await assert.rejects(feed.decideFlag(flag.id, "Accepted", revision.id))
+  terminal = true
+  await feed.refresh()
+  assert.equal(feed.getSnapshot().decisionAttempts[flag.id], undefined)
+  assert.deepEqual(await feed.decideFlag(flag.id, "Accepted", revision.id), receipt)
+  await assert.rejects(feed.decideFlag(flag.id, "Dismissed", revision.id), ReviewDecisionConflict)
+  assert.equal(writes, 1)
+  feed.dispose()
+})
+
+test("a terminal detail resolves uncertainty and survives a later stale overview", async () => {
+  let writes = 0
+  let reads = 0
+  const feed = createReviewFeed({ postFindingComment: unused, readReviewOverview: async () => snapshot(),
+    decideFlag: async () => { writes++; throw new Error("Response lost") }, readFindingDetail: unused,
+    readFlagDetail: async () => ({ summary: ++reads === 1 ? { ...flag, status: "Accepted", decision: receipt } : flag, revision: evidence }) })
+  await feed.start()
+  await assert.rejects(feed.decideFlag(flag.id, "Accepted", revision.id))
+  await feed.readDetail("Flag", flag.id)
+  await feed.refresh()
+  await feed.readDetail("Flag", flag.id)
+  assert.equal(feed.getSnapshot().decisionAttempts[flag.id], undefined)
+  assert.equal(feed.getSnapshot().flagDetails[flag.id].summary.status, "Accepted")
+  assert.deepEqual(await feed.decideFlag(flag.id, "Accepted", revision.id), receipt)
+  await assert.rejects(feed.decideFlag(flag.id, "Dismissed", revision.id), ReviewDecisionConflict)
+  await assert.rejects(feed.decideFlag(flag.id, "Accepted", "unreviewed-revision"), ReviewDecisionConflict)
+  assert.equal(writes, 1)
   feed.dispose()
 })

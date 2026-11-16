@@ -2,6 +2,7 @@ import assert from "node:assert/strict"
 import { test } from "node:test"
 
 import { createMcpWorkspaceGateway } from "../src/lib/mcp-workspace-gateway.ts"
+import { ReviewDecisionRejected } from "../src/lib/review-gateway.ts"
 test("workspace setup sends the selected folders with editable repository names and short keys", async () => {
   const root = "C:\\Repositories"
   const listing = { path: root, parent: "C:\\", folders: ["api", "web"].map((name) => ({ name, path: `${root}\\${name}` })) }
@@ -234,12 +235,12 @@ test("review overview continuations detail reads and explicit verdicts preserve 
   assert.deepEqual(await gateway.readReviewOverview({ pageSize: 2, findingCursor: 0, flagCursor: 50 }, controller.signal), snapshot)
   await gateway.readFindingDetail("finding", controller.signal)
   await gateway.readFlagDetail("flag", controller.signal)
-  assert.deepEqual(await gateway.decideFlag("flag", "Accepted"), receipt)
+  assert.deepEqual(await gateway.decideFlag("flag", "Accepted", "reviewed-revision"), receipt)
   assert.deepEqual(requests, [
     { name: "workspace_findings_list", arguments: { workspaceId: "workspace", pageSize: 2, findingCursor: 0, flagCursor: 50 } },
     { name: "reviews_finding_detail", arguments: { workspaceId: "workspace", findingId: "finding" } },
     { name: "reviews_flag_detail", arguments: { workspaceId: "workspace", flagId: "flag" } },
-    { name: "workspace_flag_decide", arguments: { workspaceId: "workspace", flagId: "flag", verdict: "Accepted" } },
+    { name: "workspace_flag_decide", arguments: { workspaceId: "workspace", flagId: "flag", verdict: "Accepted", expectedRevisionId: "reviewed-revision" } },
   ])
 })
 
@@ -281,4 +282,36 @@ test("Finding comment publication forwards exact text placement operation key wo
   }, "workspace", true)
   assert.deepEqual(await gateway.postFindingComment(command, signal), receipt)
   assert.deepEqual(requests, [{ name: "reviews_finding_comment_post", arguments: { workspaceId: "workspace", ...command } }])
+})
+
+for (const [message, writeOutcome, definite] of [
+  ["The Flag evidence changed.", "Rejected", true],
+  ["MOD102: The decision outcome is uncertain.", "Unknown", false],
+  ["An error occurred invoking the tool.", undefined, false],
+] as const) {
+  test("decision failures preserve whether the server acknowledged rejection: " + message, async () => {
+    const gateway = createMcpWorkspaceGateway({
+      async openLink() { throw new Error("Unexpected link") },
+      async callServerTool() { return { isError: true, content: [{ type: "text", text: message }],
+        ...(writeOutcome ? { structuredContent: { writeOutcome } } : {}) } },
+    }, "workspace")
+    await assert.rejects(gateway.decideFlag("flag", "Accepted", "reviewed-revision"), error => {
+      assert.equal(error instanceof ReviewDecisionRejected, definite)
+      assert.equal((error as Error).message, message)
+      return true
+    })
+  })
+}
+
+test("a lost decision transport response remains uncertain", async () => {
+  const failure = new Error("Connection lost")
+  const gateway = createMcpWorkspaceGateway({
+    async openLink() { throw new Error("Unexpected link") },
+    async callServerTool() { throw failure },
+  }, "workspace")
+  await assert.rejects(gateway.decideFlag("flag", "Accepted", "reviewed-revision"), error => {
+    assert.equal(error, failure)
+    assert.equal(error instanceof ReviewDecisionRejected, false)
+    return true
+  })
 })

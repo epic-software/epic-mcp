@@ -70,7 +70,8 @@ public sealed class QueryAcceptanceTests
     [EpicRequirement("BR-REVIEW-READS")]
     public async Task QueryAsync_EqualCreationTimes_ReturnsFirst100Identities()
     {
-        await using ReviewsScenario scenario = await ReviewsScenario.CreateAsync();
+        // Each arranged Finding commits separately; this case measures ordering rather than disk throughput.
+        await using ReviewsScenario scenario = await ReviewsScenario.CreateAsync(timeout: TimeSpan.FromMinutes(2));
         ConcernContentRevision revision = FindingRequestMapper.Admit(new RegisterFindingRequest("seed", "Bounded queue", "Description", "owner", "REPO", "bounded", 1, "Low", "",
             ReviewsScenario.Repository)).Revision;
         await scenario.ExecuteAsync<IFindingStorageService, bool>(async (storage, token) =>

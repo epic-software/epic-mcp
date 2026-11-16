@@ -41,6 +41,8 @@ For GitHub pull requests, set `EPIC_GITHUB_TOKEN` on the Epic host. Reviews sele
 
 See the [published Reviews contracts](src/Epic.Reviews.Contracts) and [module ownership checks](tests/Epic.Architecture.Tests/ReviewsModuleStructureTests.cs) for the implemented connector boundary.
 
+Flag decision commands require `expectedRevisionId` from the loaded evidence so concurrent edits cannot substitute unreviewed content. Older callers must send this required field and reload evidence when it changes. An uncertain browser decision retains its verdict for reconciliation. A PR comment with an uncertain backend outcome requires verification on the pull request and is never sent again automatically.
+
 ## Windows release signing setup
 
 Before enabling releases, configure Microsoft Artifact Signing and the GitHub `production` environment. A missing or unsuccessful signing setup fails the release; it does not publish an unsigned Windows bundle. Pull request builds and manual workflow runs verify and package without accessing signing credentials. Only pushes to `main` invoke signing in `production` and publish a release.

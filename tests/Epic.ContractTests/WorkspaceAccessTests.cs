@@ -91,7 +91,7 @@ public sealed class WorkspaceAccessTests
     }
 
     [Fact]
-    public async Task ContextLinks_LimitedHost_DoesNotResolveOrCreateLinksToHiddenWorkspaces()
+    public async Task ContextLinks_LimitedHost_ProtectsHiddenBindingsAndAllowsVisibleLinks()
     {
         using var directory = new TemporaryDirectory();
         Arrangement arranged = await ArrangeAsync(directory);
@@ -104,7 +104,10 @@ public sealed class WorkspaceAccessTests
         Assert.Null(subject.Resolve(context, default).WorkspaceId);
         Assert.Throws<WorkspaceSetupException>(() => subject.Link(arranged.Hidden, new("host/account", "other-thread"), "thread", default));
         Assert.Equal(arranged.Hidden, open.GetRequiredService<WorkspaceContextLinks>().Resolve(context, default).WorkspaceId);
-        Assert.Equal(arranged.Permitted, subject.Link(arranged.Permitted, context, "thread", default).WorkspaceId);
+        Assert.Throws<ArgumentException>(() => subject.Link(arranged.Permitted, context, "thread", default));
+        Assert.Throws<ArgumentException>(() => subject.Unlink(context, "thread", default));
+        Assert.Equal(arranged.Hidden, open.GetRequiredService<WorkspaceContextLinks>().Resolve(context, default).WorkspaceId);
+        Assert.Equal(arranged.Permitted, subject.Link(arranged.Permitted, new("host/account", "visible-thread"), "thread", default).WorkspaceId);
     }
 
     [Fact]

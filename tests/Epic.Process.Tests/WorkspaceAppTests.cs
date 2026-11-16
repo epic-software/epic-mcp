@@ -218,7 +218,7 @@ public sealed class WorkspaceAppTests
                 ? properties.EnumerateObject().Select(property => property.Name).Order(StringComparer.Ordinal).ToArray() : [];
             Assert.Equal(reviewTool switch
             {
-                "workspace_flag_decide" => ["flagId", "verdict", "workspaceId"],
+                "workspace_flag_decide" => ["expectedRevisionId", "flagId", "verdict", "workspaceId"],
                 "reviews_finding_detail" => ["findingId", "workspaceId"],
                 "reviews_flag_detail" => ["flagId", "workspaceId"],
                 "reviews_finding_comment_post" => ["body", "findingId", "operationKey", "placement", "revisionId", "workspaceId"],
@@ -281,9 +281,12 @@ public sealed class WorkspaceAppTests
             """;
         await command.ExecuteNonQueryAsync();
 
+        JsonElement reviewed = await Call(first, "reviews_flag_detail", ("workspaceId", workspaceId), ("flagId", "reviewed-flag"));
+        string expectedRevisionId = reviewed.GetProperty("revision").GetProperty("id").GetString()!;
+        Assert.Equal("source-revision", expectedRevisionId);
         JsonElement[] results = await Task.WhenAll(
-            Call(first, "flag_decide", ("workspaceId", workspaceId), ("flagId", "reviewed-flag"), ("verdict", "Accepted")),
-            Call(second, "flag_decide", ("workspaceId", workspaceId), ("flagId", "reviewed-flag"), ("verdict", "Accepted"))).WaitAsync(TimeSpan.FromSeconds(30));
+            Call(first, "flag_decide", ("workspaceId", workspaceId), ("flagId", "reviewed-flag"), ("expectedRevisionId", expectedRevisionId), ("verdict", "Accepted")),
+            Call(second, "flag_decide", ("workspaceId", workspaceId), ("flagId", "reviewed-flag"), ("expectedRevisionId", expectedRevisionId), ("verdict", "Accepted"))).WaitAsync(TimeSpan.FromSeconds(30));
         var findingId = results[0].GetProperty("findingId").GetString();
         Assert.False(string.IsNullOrWhiteSpace(findingId));
         Assert.Equal(findingId, results[1].GetProperty("findingId").GetString());
@@ -390,7 +393,7 @@ public sealed class WorkspaceAppTests
         Assert.Empty(secondReview.GetProperty("flags").GetProperty("items").EnumerateArray());
         Assert.Single(secondReview.GetProperty("findings").GetProperty("items").EnumerateArray());
         CallToolResult crossScope = await server.Client.CallToolAsync("workspace_flag_decide",
-            new Dictionary<string, object?> { ["workspaceId"] = second.Workspace, ["flagId"] = "first-flag", ["verdict"] = "Accepted" });
+            new Dictionary<string, object?> { ["workspaceId"] = second.Workspace, ["flagId"] = "first-flag", ["expectedRevisionId"] = "flag-first-flag", ["verdict"] = "Accepted" });
         Assert.True(crossScope.IsError);
 
         async Task<(Guid Workspace, Guid Repository)> CreateWorkspace(string name)

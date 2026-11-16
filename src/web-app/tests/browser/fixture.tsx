@@ -89,7 +89,7 @@ const evidence = { ...revision,
 function Reviews() {
   const [selected, select] = useState<string | null>(null)
   const feed = useReviewFindings(reviews, true, selected)
-  return <><button onClick={() => void feed.decideFlag("flag", "Dismissed")}>Decide Flag</button>
+  return <><button onClick={() => void feed.decideFlag("flag", "Dismissed", "revision")}>Decide Flag</button>
     <button onClick={() => select("finding")}>Open Finding</button>
     <button onClick={() => decision.resolve(receipt)}>Commit decision</button>
     <button onClick={() => detail.resolve({ summary: finding, initialRevision: evidence, currentRevision: evidence })}>Deliver Finding</button>

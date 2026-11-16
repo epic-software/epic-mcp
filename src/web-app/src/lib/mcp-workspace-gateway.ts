@@ -1,4 +1,5 @@
 import { externalHttpUrl } from "@epic/web-ui/links"
+import { ReviewDecisionRejected } from "./review-gateway.ts"
 import { mergeReviewMembership, type PullRequestReviewReference } from "./review-membership.ts"
 import type { App } from "@modelcontextprotocol/ext-apps"
 import type { SettingsPageDefinition, WorkspaceGateway, WorkspaceIdentity, RepositoryReviewCatalog } from "./workspace-gateway.ts"
@@ -46,19 +47,20 @@ export interface WorkspaceSetupGateway {
 }
 
 export function createMcpWorkspaceGateway(app: Pick<App, "callServerTool" | "openLink">, workspaceId?: string, reviewsAvailable = false): WorkspaceGateway & WorkspaceSetupGateway {
-  async function call<T>(operation: string, args: Record<string, unknown>, signal?: AbortSignal): Promise<T> {
+  async function call<T>(operation: string, args: Record<string, unknown>, signal?: AbortSignal,
+    failure: (message: string, details?: unknown) => Error = message => new Error(message)): Promise<T> {
     const result = await app.callServerTool({ name: operation, arguments: args }, { signal })
     if (result.isError) {
       const message = result.content.find((block) => block.type === "text")
-      throw new Error(message?.text || "Unable to complete the Workspace operation.")
+      throw failure(message?.text || "Unable to complete the Workspace operation.", result.structuredContent)
     }
     if (!result.structuredContent) throw new Error("The Epic server returned no Workspace data.")
     return result.structuredContent as T
   }
 
-  function scoped<T>(operation: string, args: Record<string, unknown>, signal?: AbortSignal) {
+  function scoped<T>(operation: string, args: Record<string, unknown>, signal?: AbortSignal, failure?: (message: string, details?: unknown) => Error) {
     if (!workspaceId) return Promise.reject(new Error("Select a workspace first."))
-    return call<T>(operation, { workspaceId, ...args }, signal)
+    return call<T>(operation, { workspaceId, ...args }, signal, failure)
   }
 
   return {
@@ -73,7 +75,9 @@ export function createMcpWorkspaceGateway(app: Pick<App, "callServerTool" | "ope
     resolveWorkspaceContext: (context, signal) => call("workspace_context_resolve", { context }, signal),
     browseFolders: (path, signal) => call("workspace_browse_folders", path === undefined ? {} : { path }, signal),
     launchWorkspace: (draftId, name, repositories) => call("workspace_launch", { draftId, name, repositories }),
-    decideFlag: (flagId, verdict, signal) => scoped("workspace_flag_decide", { flagId, verdict }, signal),
+    decideFlag: (flagId, verdict, expectedRevisionId, signal) => scoped("workspace_flag_decide", { flagId, verdict, expectedRevisionId }, signal,
+      (message, details) => details && typeof details === "object" && "writeOutcome" in details && details.writeOutcome === "Rejected"
+        ? new ReviewDecisionRejected(message) : new Error(message)),
     postFindingComment: (command, signal) => scoped("reviews_finding_comment_post", { ...command }, signal),
     readReviewOverview: (continuation = {}, signal) => scoped("workspace_findings_list", { ...continuation }, signal),
     readFindingDetail: (findingId, signal) => scoped("reviews_finding_detail", { findingId }, signal),

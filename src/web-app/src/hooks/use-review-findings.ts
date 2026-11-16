@@ -23,6 +23,7 @@ export function useReviewFindings(gateway: ReviewGateway, enabled: boolean, find
     loading: state.overview.status === "loading" || state.selectedFinding.status === "loading",
     loadError: state.overview.status === "failed" || state.selectedFinding.status === "failed",
     refreshFailedAfterDecision: state.overview.failure === "after-decision",
+    decisionAttempts: state.decisionAttempts,
     refresh: feed.refresh, decideFlag: feed.decideFlag, readDetail: feed.readDetail, postComment: feed.postFindingComment,
     hasMore: state.snapshot.findings.nextCursor !== null || state.snapshot.flags.nextCursor !== null,
     loadMore: feed.loadMore,
