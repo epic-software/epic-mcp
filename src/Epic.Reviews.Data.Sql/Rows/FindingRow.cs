@@ -16,6 +16,11 @@ internal sealed class FindingRow
 
     public required string SourceFlagId { get; init; }
 
+    /// <summary>
+    /// Tells whether this Finding was established by accepting a Flag. Not a column.
+    /// </summary>
+    internal bool HasSourceFlag => SourceFlagId.Length != 0;
+
     public required string RepositoryId { get; init; }
 
     public required string InitialRevisionId { get; init; }

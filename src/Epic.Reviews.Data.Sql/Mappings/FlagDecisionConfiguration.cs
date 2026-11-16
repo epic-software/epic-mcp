@@ -4,28 +4,6 @@ using Microsoft.EntityFrameworkCore.Metadata.Builders;
 namespace Epic.Reviews.Data.Sql;
 
 /// <summary>
-/// Maps Flags with the pointer to their evidence revision.
-/// </summary>
-internal sealed class FlagConfiguration : IEntityTypeConfiguration<FlagRow>
-{
-    /// <inheritdoc/>
-    public void Configure(EntityTypeBuilder<FlagRow> builder)
-    {
-        builder.ToTable("Flags", table => table.HasCheckConstraint("CK_Flags_RaisedOffset", "RaisedOffsetMinutes BETWEEN -840 AND 840"));
-        builder.HasKey(row => row.FlagId);
-        builder.HasAlternateKey(row => new { row.RepositoryId, row.FlagId, row.RevisionId });
-        builder.HasOne(row => row.Revision).WithMany()
-            .HasForeignKey(row => new { row.RepositoryId, row.RevisionId })
-            .OnDelete(DeleteBehavior.Restrict);
-        builder.HasOne<PullRequestRow>().WithMany()
-            .HasForeignKey(row => new { row.RepositoryId, row.PullRequestId })
-            .HasPrincipalKey(pullRequest => new { pullRequest.RepositoryId, pullRequest.PullRequestId })
-            .OnDelete(DeleteBehavior.Restrict);
-        builder.HasIndex(row => new { row.RaisedUtcTicks, row.FlagId }).IsDescending(true, false);
-    }
-}
-
-/// <summary>
 /// Maps Flag verdicts and ties an acceptance to the reviewed revision and to the Finding it established.
 /// </summary>
 internal sealed class FlagDecisionConfiguration : IEntityTypeConfiguration<FlagDecisionRow>
@@ -49,20 +27,5 @@ internal sealed class FlagDecisionConfiguration : IEntityTypeConfiguration<FlagD
             .HasForeignKey<FlagDecisionRow>(row => new { row.RepositoryId, row.FindingId, row.FindingInitialRevisionId })
             .HasPrincipalKey<FindingRow>(finding => new { finding.RepositoryId, finding.FindingId, finding.InitialRevisionId })
             .OnDelete(DeleteBehavior.Restrict);
-    }
-}
-
-/// <summary>
-/// Maps the database-assigned display numbers of Flags.
-/// </summary>
-internal sealed class FlagDisplayNumberConfiguration : IEntityTypeConfiguration<FlagDisplayNumberRow>
-{
-    /// <inheritdoc/>
-    public void Configure(EntityTypeBuilder<FlagDisplayNumberRow> builder)
-    {
-        builder.ToTable("FlagDisplayNumbers");
-        builder.HasKey(row => row.Number);
-        builder.HasOne<FlagRow>().WithOne()
-            .HasForeignKey<FlagDisplayNumberRow>(row => row.FlagId);
     }
 }

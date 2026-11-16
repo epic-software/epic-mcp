@@ -1,0 +1,19 @@
+using Microsoft.EntityFrameworkCore;
+using Microsoft.EntityFrameworkCore.Metadata.Builders;
+
+namespace Epic.Reviews.Data.Sql;
+
+/// <summary>
+/// Maps the database-assigned display numbers of Flags.
+/// </summary>
+internal sealed class FlagDisplayNumberConfiguration : IEntityTypeConfiguration<FlagDisplayNumberRow>
+{
+    /// <inheritdoc/>
+    public void Configure(EntityTypeBuilder<FlagDisplayNumberRow> builder)
+    {
+        builder.ToTable("FlagDisplayNumbers");
+        builder.HasKey(row => row.Number);
+        builder.HasOne<FlagRow>().WithOne()
+            .HasForeignKey<FlagDisplayNumberRow>(row => row.FlagId);
+    }
+}

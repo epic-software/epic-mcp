@@ -1,0 +1,86 @@
+using Epic.Reviews.Domain.PullRequests;
+using Microsoft.EntityFrameworkCore;
+
+namespace Epic.Reviews.Data.Sql;
+
+/// <summary>
+/// Retains the latest observation of a pull request under one local identity per catalog repository.
+/// </summary>
+/// <remarks>Bound to the context of one operation. Not safe for concurrent use.</remarks>
+/// <param name="db">The operation-owned context.</param>
+internal sealed class PullRequestStore(ReviewsDbContext db)
+{
+    /// <summary>
+    /// Queries the pull requests that were chosen for review in a set of repositories.
+    /// </summary>
+    /// <param name="repositories">The stored identities of the repositories in scope.</param>
+    /// <returns>A composable query over the retained observations.</returns>
+    internal IQueryable<PullRequestRow> Reviewed(string[] repositories) =>
+        from review in db.WorkspacePullRequestReviews
+        join pullRequest in db.PullRequests on review.PullRequestId equals pullRequest.PullRequestId
+        where repositories.Contains(pullRequest.RepositoryId)
+        select pullRequest;
+
+    /// <summary>
+    /// Reads the pull request a Finding or Flag is linked to.
+    /// </summary>
+    /// <param name="pullRequestId">The local identity of the linked row, or null when there is no link.</param>
+    /// <param name="cancellationToken">Cancels the read.</param>
+    /// <returns>The retained observation, or null when there is no link.</returns>
+    internal async Task<PullRequestRow?> FindLinkedAsync(string? pullRequestId, CancellationToken cancellationToken) =>
+        pullRequestId is null
+            ? null
+            : await db.PullRequests.SingleAsync(pullRequest => pullRequest.PullRequestId == pullRequestId, cancellationToken).ConfigureAwait(false);
+
+    /// <summary>
+    /// Stages an observation: a new row for an unknown pull request, or the retained row advanced by the observation.
+    /// </summary>
+    /// <param name="repositoryId">The stored identity of the catalog repository the observation is retained for.</param>
+    /// <param name="observation">The validated provider observation.</param>
+    /// <param name="cancellationToken">Cancels the lookup.</param>
+    /// <returns>The staged or updated row. Nothing is saved.</returns>
+    /// <exception cref="InvalidDataException">The retained row is damaged.</exception>
+    internal async Task<PullRequestRow> StageAsync(string repositoryId, PullRequest observation, CancellationToken cancellationToken)
+    {
+        PullRequestRepository target = observation.TargetRepository;
+        string reference = observation.Reference;
+        PullRequestRow? retained = await db.PullRequests
+            .SingleOrDefaultAsync(
+                row => row.RepositoryId == repositoryId
+                    && row.ProviderPrKey == reference
+                    && row.Provider == target.Provider
+                    && row.ProviderOrganization == target.Organization
+                    && row.NativeRepositoryId == target.NativeRepositoryId,
+                cancellationToken)
+            .ConfigureAwait(false);
+        if (retained is null)
+        {
+            // The local identity is a storage key that nothing outside this table depends on.
+            PullRequestRow added = PullRequestRowMapper.ToRow(observation, repositoryId, Guid.NewGuid().ToString("D"));
+            db.PullRequests.Add(added);
+            return added;
+        }
+
+        var pullRequest = PullRequestRowMapper.ToPullRequest(retained);
+        pullRequest.ApplyObservation(observation);
+        PullRequestRowMapper.Apply(pullRequest, retained);
+        return retained;
+    }
+
+    /// <summary>
+    /// Stages the choice to review a retained pull request, unless it was already made.
+    /// </summary>
+    /// <param name="pullRequest">The staged or retained observation.</param>
+    /// <param name="cancellationToken">Cancels the lookup.</param>
+    /// <returns>Completion after the choice is staged. Nothing is saved.</returns>
+    internal async Task MarkReviewedAsync(PullRequestRow pullRequest, CancellationToken cancellationToken)
+    {
+        bool reviewed = await db.WorkspacePullRequestReviews
+            .AnyAsync(review => review.PullRequestId == pullRequest.PullRequestId, cancellationToken)
+            .ConfigureAwait(false);
+        if (!reviewed)
+        {
+            db.WorkspacePullRequestReviews.Add(new WorkspacePullRequestReviewRow { PullRequestId = pullRequest.PullRequestId });
+        }
+    }
+}

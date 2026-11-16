@@ -11,6 +11,27 @@ namespace Epic.Reviews.Data.Sql;
 /// <param name="options">The provider and connection settings of this context.</param>
 public sealed class ReviewsDbContext(DbContextOptions<ReviewsDbContext> options) : DbContext(options)
 {
+    // The rows are internal, so the typed query roots are too. Every table is named by its configuration.
+    internal DbSet<ContentRevisionRow> ContentRevisions => Set<ContentRevisionRow>();
+
+    internal DbSet<FindingRow> Findings => Set<FindingRow>();
+
+    internal DbSet<FindingDisplayNumberRow> FindingDisplayNumbers => Set<FindingDisplayNumberRow>();
+
+    internal DbSet<FindingRegistrationReceiptRow> FindingRegistrationReceipts => Set<FindingRegistrationReceiptRow>();
+
+    internal DbSet<FindingCommentPublicationRow> FindingCommentPublications => Set<FindingCommentPublicationRow>();
+
+    internal DbSet<FlagRow> Flags => Set<FlagRow>();
+
+    internal DbSet<FlagDisplayNumberRow> FlagDisplayNumbers => Set<FlagDisplayNumberRow>();
+
+    internal DbSet<FlagDecisionRow> FlagDecisions => Set<FlagDecisionRow>();
+
+    internal DbSet<PullRequestRow> PullRequests => Set<PullRequestRow>();
+
+    internal DbSet<WorkspacePullRequestReviewRow> WorkspacePullRequestReviews => Set<WorkspacePullRequestReviewRow>();
+
     /// <inheritdoc/>
     protected override void OnConfiguring(DbContextOptionsBuilder optionsBuilder) => ReviewsDataModel.ConfigureRuntime(optionsBuilder);
 

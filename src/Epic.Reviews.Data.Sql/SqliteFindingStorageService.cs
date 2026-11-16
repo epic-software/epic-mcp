@@ -23,88 +23,106 @@ public sealed class SqliteFindingStorageService(ReviewsUnitOfWork unitOfWork, IW
     private const string UncertainRegistration = "Registration outcome is uncertain. Reconcile using the same operation key.";
 
     /// <inheritdoc/>
-    public async Task<IFindingRegistrationTransaction> BeginRegistrationAsync(OperationKey operationKey, Guid repositoryId, CancellationToken cancellationToken)
+    public Task<IFindingRegistrationTransaction> BeginRegistrationAsync(OperationKey operationKey, Guid repositoryId, CancellationToken cancellationToken)
     {
         ArgumentNullException.ThrowIfNull(operationKey);
-        cancellationToken.ThrowIfCancellationRequested();
-        string repository = repositoryId.ToString("D");
-        // A limited host must not admit, or replay a receipt for, a repository outside its workspaces.
-        if (VisibleRepositories(cancellationToken) is { } visible && !visible.Contains(repository))
-        {
-            throw new ReviewValidationException("Choose a repository registered in a workspace this Epic host may use.");
-        }
+        string repository = StoredRepositoryId.Write(repositoryId);
+        return unitOfWork.BeginWriteAsync<RetainedRegistration?, IFindingRegistrationTransaction>(
+            async session =>
+            {
+                // A limited host must not admit, or replay a receipt for, a repository outside its workspaces.
+                // The catalog is read here so that it falls under the same failure policy as the store itself.
+                if (catalog.HostRepositoryIds(cancellationToken) is { } visible && !visible.Contains(repository))
+                {
+                    throw new ReviewValidationException("Choose a repository registered in a workspace this Epic host may use.");
+                }
 
-        ReviewsWriteTransaction transaction = await unitOfWork.BeginWriteAsync(cancellationToken);
-        try
-        {
-            RetainedRegistration? retained = await transaction.ReadAsync(session => FindRegistrationAsync(session, operationKey.Value, cancellationToken));
-            return new RegistrationTransaction(transaction, operationKey.Value, repository, retained);
-        }
-        catch
-        {
-            await transaction.DisposeAsync();
-            throw;
-        }
+                (FindingRegistrationReceiptRow Receipt, FindingRow Finding)? retained = await session.Findings
+                    .FindRegistrationAsync(operationKey.Value, cancellationToken)
+                    .ConfigureAwait(false);
+                return retained is { } registration
+                    ? new RetainedRegistration(registration.Receipt.RequestFingerprint, FindingRowMapper.ToFinding(registration.Finding))
+                    : null;
+            },
+            (transaction, retained) => new RegistrationTransaction(transaction, operationKey.Value, repository, retained),
+            cancellationToken);
     }
 
     /// <inheritdoc/>
-    public Task<RetainedFinding?> FindAsync(string id, CancellationToken cancellationToken) => unitOfWork.ReadAsync(async session =>
-    {
-        IQueryable<FindingRow> visible = Visible(session.Findings.WithEvidence(), VisibleRepositories(cancellationToken));
-        FindingRow? row = await visible.SingleOrDefaultAsync(candidate => candidate.FindingId == id, cancellationToken);
-        if (row is null && ReviewDisplayIds.TryParseFinding(id, out long number))
+    public Task<RetainedFinding?> FindAsync(string id, CancellationToken cancellationToken) => unitOfWork.ReadAsync(
+        async session =>
         {
-            string? findingId = await session.Db.Set<FindingDisplayNumberRow>()
-                .Where(display => display.Number == number)
-                .Select(display => display.FindingId)
-                .SingleOrDefaultAsync(cancellationToken);
-            row = findingId is null ? null : await visible.SingleOrDefaultAsync(candidate => candidate.FindingId == findingId, cancellationToken);
-        }
+            IQueryable<FindingRow> visible = Visible(session.Findings.WithEvidence(), catalog.HostRepositoryIds(cancellationToken));
+            FindingRow? row = await visible
+                .SingleOrDefaultAsync(candidate => candidate.FindingId == id, cancellationToken)
+                .ConfigureAwait(false);
+            if (row is null && ReviewDisplayIds.TryParseFinding(id, out long number))
+            {
+                string? findingId = await session.Db.FindingDisplayNumbers
+                    .Where(display => display.Number == number)
+                    .Select(display => display.FindingId)
+                    .SingleOrDefaultAsync(cancellationToken)
+                    .ConfigureAwait(false);
+                row = findingId is null
+                    ? null
+                    : await visible.SingleOrDefaultAsync(candidate => candidate.FindingId == findingId, cancellationToken).ConfigureAwait(false);
+            }
 
-        if (row is null)
-        {
-            return null;
-        }
+            if (row is null)
+            {
+                return null;
+            }
 
-        var finding = ReviewRowMapper.ToFinding(row);
-        string? operationKey = await session.Db.Set<FindingRegistrationReceiptRow>()
-            .Where(receipt => receipt.FindingId == row.FindingId)
-            .Select(receipt => receipt.OperationKey)
-            .SingleOrDefaultAsync(cancellationToken);
-        PullRequestRow? observed = row.PullRequestId is null
-            ? null
-            : await session.Db.Set<PullRequestRow>().SingleAsync(pullRequest => pullRequest.PullRequestId == row.PullRequestId, cancellationToken);
-        return new RetainedFinding(finding, operationKey, observed is null ? null : ReviewRowMapper.ToPullRequest(observed));
-    }, cancellationToken);
+            var finding = FindingRowMapper.ToFinding(row);
+            string? operationKey = await session.Db.FindingRegistrationReceipts
+                .Where(receipt => receipt.FindingId == row.FindingId)
+                .Select(receipt => receipt.OperationKey)
+                .SingleOrDefaultAsync(cancellationToken)
+                .ConfigureAwait(false);
+            PullRequestRow? observed = await session.PullRequests.FindLinkedAsync(row.PullRequestId, cancellationToken).ConfigureAwait(false);
+            return new RetainedFinding(finding, operationKey, observed is null ? null : PullRequestRowMapper.ToPullRequest(observed));
+        },
+        cancellationToken);
 
     /// <inheritdoc/>
-    public Task<IReadOnlyList<FindingListing>> QueryAsync(string? text, CancellationToken cancellationToken) => unitOfWork.ReadAsync<IReadOnlyList<FindingListing>>(async session =>
-    {
-        string term = text?.Trim() ?? "";
-        IQueryable<FindingRow> findings = Visible(session.Db.Set<FindingRow>().AsNoTracking(), VisibleRepositories(cancellationToken));
-        if (term.Length != 0)
+    public Task<IReadOnlyList<FindingListing>> QueryAsync(string? text, CancellationToken cancellationToken) => unitOfWork.ReadAsync<IReadOnlyList<FindingListing>>(
+        async session =>
         {
-            findings = findings.Where(finding => ReviewTextSearch.Contains(finding.CurrentRevision!.Title, term)
-                || ReviewTextSearch.Contains(finding.CurrentRevision!.ShortDescription, term));
-        }
+            string term = text?.Trim() ?? "";
+            IQueryable<FindingRow> findings = Visible(session.Db.Findings, catalog.HostRepositoryIds(cancellationToken));
+            if (term.Length != 0)
+            {
+                findings = findings.Where(finding => ReviewTextSearch.Contains(finding.CurrentRevision!.Title, term)
+                    || ReviewTextSearch.Contains(finding.CurrentRevision!.ShortDescription, term));
+            }
 
-        var rows = await (from finding in findings
-                          join receipt in session.Db.Set<FindingRegistrationReceiptRow>() on finding.FindingId equals receipt.FindingId into receipts
-                          from receipt in receipts.DefaultIfEmpty()
-                          orderby finding.CreatedUtcTicks descending, finding.FindingId
-                          select new
-                          {
-                              finding.FindingId,
-                              finding.CurrentRevision!.Title,
-                              finding.CurrentRevision!.ShortDescription,
-                              finding.CreatedUtcTicks,
-                              finding.CreatedOffsetMinutes,
-                              OperationKey = receipt == null ? null : receipt.OperationKey
-                          })
-            .Take(MaximumListings).ToListAsync(cancellationToken);
-        return rows.Select(row => new FindingListing(new FindingId(row.FindingId), row.OperationKey, row.Title, row.ShortDescription,
-            StoredInstant.Read(row.CreatedUtcTicks, row.CreatedOffsetMinutes))).ToArray();
-    }, cancellationToken);
+            var rows = await (
+                    from finding in findings
+                    join receipt in session.Db.FindingRegistrationReceipts on finding.FindingId equals receipt.FindingId into receipts
+                    from receipt in receipts.DefaultIfEmpty()
+                    orderby finding.CreatedUtcTicks descending, finding.FindingId
+                    select new
+                    {
+                        finding.FindingId,
+                        finding.CurrentRevision!.Title,
+                        finding.CurrentRevision!.ShortDescription,
+                        finding.CreatedUtcTicks,
+                        finding.CreatedOffsetMinutes,
+                        OperationKey = receipt == null ? null : receipt.OperationKey
+                    })
+                .Take(MaximumListings)
+                .ToListAsync(cancellationToken)
+                .ConfigureAwait(false);
+            return rows
+                .Select(row => new FindingListing(
+                    new FindingId(row.FindingId),
+                    row.OperationKey,
+                    row.Title,
+                    row.ShortDescription,
+                    StoredInstant.Read(row.CreatedUtcTicks, row.CreatedOffsetMinutes)))
+                .ToArray();
+        },
+        cancellationToken);
 
     /// <inheritdoc/>
     /// <remarks>
@@ -115,60 +133,33 @@ public sealed class SqliteFindingStorageService(ReviewsUnitOfWork unitOfWork, IW
     {
         ArgumentNullException.ThrowIfNull(id);
         ArgumentNullException.ThrowIfNull(revision);
-        return unitOfWork.SaveAsync(async session =>
-        {
-            string findingId = id.Value;
-            FindingRow row = await Visible(session.Findings.WithEvidence(), VisibleRepositories(cancellationToken))
-                .SingleOrDefaultAsync(candidate => candidate.FindingId == findingId, cancellationToken)
-                ?? throw new ReviewNotFoundException($"Finding '{findingId}' does not exist.");
-            var retained = ReviewRowMapper.ToFinding(row);
-            DomainFinding revised = retained.Revise(revision, updatedAt);
-            if (ReferenceEquals(retained, revised))
+        return unitOfWork.SaveAsync(
+            async session =>
             {
-                return false;
-            }
+                string findingId = id.Value;
+                FindingRow row = await Visible(session.Findings.WithEvidence(), catalog.HostRepositoryIds(cancellationToken))
+                    .SingleOrDefaultAsync(candidate => candidate.FindingId == findingId, cancellationToken)
+                    .ConfigureAwait(false)
+                    ?? throw new ReviewNotFoundException($"Finding '{findingId}' does not exist.");
+                var retained = FindingRowMapper.ToFinding(row);
+                DomainFinding revised = retained.Revise(revision, updatedAt);
+                if (ReferenceEquals(retained, revised))
+                {
+                    return false;
+                }
 
-            ContentRevisionRow current = await session.Revisions.AdmitAsync(row.RepositoryId, revised.CurrentContentRevision, cancellationToken);
-            row.CurrentRevision = current;
-            row.CurrentRevisionId = current.RevisionId;
-            row.UpdatedUtcTicks = StoredInstant.Ticks(revised.UpdatedAt);
-            row.UpdatedOffsetMinutes = StoredInstant.OffsetMinutes(revised.UpdatedAt);
-            row.Version = checked(row.Version + 1);
-            return true;
-        }, cancellationToken);
+                await session.Findings
+                    .ReviseAsync(row, revised.CurrentContentRevision, revised.UpdatedAt, cancellationToken)
+                    .ConfigureAwait(false);
+                return true;
+            },
+            cancellationToken);
     }
-
-    /// <summary>
-    /// Resolves the repositories a limited host may read Findings for.
-    /// </summary>
-    /// <returns>Catalog repository IDs of the permitted workspaces, or null when the host is not limited.</returns>
-    /// <remarks>
-    /// Finding reads carry no workspace, so an unlimited host keeps reading every retained Finding,
-    /// including rows registered before admission required a catalog registration.
-    /// </remarks>
-    private string[]? VisibleRepositories(CancellationToken cancellationToken) => catalog.Access.Workspaces?
-        .SelectMany(workspace => catalog.ListRepositories(workspace, cancellationToken: cancellationToken))
-        .Select(repository => repository.RepositoryId.ToString("D"))
-        .Distinct(StringComparer.Ordinal)
-        .ToArray();
 
     private static IQueryable<FindingRow> Visible(IQueryable<FindingRow> findings, string[]? repositories) =>
         repositories is null ? findings : findings.Where(finding => repositories.Contains(finding.RepositoryId));
 
-    private static async Task<RetainedRegistration?> FindRegistrationAsync(ReviewsSession session, string operationKey, CancellationToken cancellationToken)
-    {
-        FindingRegistrationReceiptRow? receipt = await session.Db.Set<FindingRegistrationReceiptRow>()
-            .SingleOrDefaultAsync(row => row.OperationKey == operationKey, cancellationToken);
-        if (receipt is null)
-        {
-            return null;
-        }
-
-        FindingRow finding = await session.Findings.WithEvidence().SingleAsync(row => row.FindingId == receipt.FindingId, cancellationToken);
-        return new RetainedRegistration(receipt.RequestFingerprint, ReviewRowMapper.ToFinding(finding));
-    }
-
-    private sealed class RegistrationTransaction(ReviewsWriteTransaction transaction, string operationKey, string repositoryId, RetainedRegistration? retained)
+    private sealed class RegistrationTransaction(ReviewsTransaction transaction, string operationKey, string repositoryId, RetainedRegistration? retained)
         : IFindingRegistrationTransaction
     {
         public RetainedRegistration? Retained => retained;
@@ -176,19 +167,17 @@ public sealed class SqliteFindingStorageService(ReviewsUnitOfWork unitOfWork, IW
         public Task CommitAsync(DomainFinding finding, ReadOnlyMemory<byte> fingerprint, PullRequest? pullRequest, CancellationToken cancellationToken)
         {
             ArgumentNullException.ThrowIfNull(finding);
-            return transaction.CompleteAsync(async session =>
-            {
-                PullRequestRow? observed = pullRequest is null ? null : await session.PullRequests.StageAsync(repositoryId, pullRequest, cancellationToken);
-                await session.Findings.AddAsync(finding, repositoryId, observed?.PullRequestId, cancellationToken);
-                session.Db.Add(new FindingRegistrationReceiptRow
+            return transaction.CompleteAsync(
+                async session =>
                 {
-                    OperationKey = operationKey,
-                    RequestFingerprint = fingerprint.ToArray(),
-                    FindingId = finding.Id.Value,
-                    CommittedUtcTicks = StoredInstant.Ticks(finding.CreatedAt),
-                    CommittedOffsetMinutes = StoredInstant.OffsetMinutes(finding.CreatedAt)
-                });
-            }, UncertainRegistration, cancellationToken);
+                    PullRequestRow? observed = pullRequest is null
+                        ? null
+                        : await session.PullRequests.StageAsync(repositoryId, pullRequest, cancellationToken).ConfigureAwait(false);
+                    await session.Findings.AddAsync(finding, repositoryId, observed?.PullRequestId, cancellationToken).ConfigureAwait(false);
+                    session.Findings.AddReceipt(operationKey, fingerprint, finding);
+                },
+                UncertainRegistration,
+                cancellationToken);
         }
 
         public ValueTask DisposeAsync() => transaction.DisposeAsync();
