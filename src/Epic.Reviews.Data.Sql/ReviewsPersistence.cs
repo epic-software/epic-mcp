@@ -19,16 +19,19 @@ public static class ReviewsPersistence
     /// </summary>
     /// <param name="services">The composition service collection.</param>
     /// <param name="databasePath">The shared SQLite database file path.</param>
+    /// <returns>The same service collection, so registrations can be chained.</returns>
     /// <exception cref="ArgumentNullException">The service collection is null.</exception>
+    /// <exception cref="ArgumentException">The database path is null or blank.</exception>
     /// <remarks>
     /// Every adapter gets its contexts from one registered factory, through one unit of work. Decision and
     /// registration policy belong to the application layer. Registration does not apply migrations; readiness
     /// checks require deployment to provision the schema. Timestamps use the caller-selected TimeProvider, or
     /// TimeProvider.System when none was registered.
     /// </remarks>
-    public static void AddReviewsPersistence(this IServiceCollection services, string databasePath)
+    public static IServiceCollection AddReviewsPersistence(this IServiceCollection services, string databasePath)
     {
         ArgumentNullException.ThrowIfNull(services);
+        ArgumentException.ThrowIfNullOrWhiteSpace(databasePath);
         services.TryAddSingleton(TimeProvider.System);
         services.AddDbContextFactory<ReviewsDbContext>(options => EpicDatabase.Configure(options, databasePath));
         services.AddSingleton<ReviewsUnitOfWork>();
@@ -38,6 +41,7 @@ public static class ReviewsPersistence
         services.AddSingleton<IReviewQueryService, SqliteReviewQueryService>();
         services.AddSingleton<IFindingCommentPublicationStorage, SqliteFindingCommentPublicationStorage>();
         services.AddSingleton<IFlagDecisionStorageService, SqliteFlagDecisionStorageService>();
+        return services;
     }
 
     /// <summary>
@@ -49,9 +53,14 @@ public static class ReviewsPersistence
     /// <returns>Completion when this adapter can serve requests.</returns>
     /// <remarks>Deployment owns migrations; startup only verifies the schema.</remarks>
     public static ValueTask VerifySchemaAsync(string databasePath, CancellationToken cancellationToken, ILogger? logger = null) =>
-        SqliteSchemaValidationService.ReportFailureAsync(async () =>
-        {
-            await using var db = ReviewsDbContext.Create(databasePath);
-            await SqliteSchemaValidationService.VerifyAsync(db, RequiredMigration, cancellationToken);
-        }, logger);
+        SqliteSchemaValidationService.ReportFailureAsync(
+            async () =>
+            {
+                var db = ReviewsDbContext.Create(databasePath);
+                await using (db.ConfigureAwait(false))
+                {
+                    await SqliteSchemaValidationService.VerifyAsync(db, RequiredMigration, cancellationToken).ConfigureAwait(false);
+                }
+            },
+            logger);
 }

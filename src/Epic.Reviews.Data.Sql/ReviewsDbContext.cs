@@ -1,4 +1,5 @@
 using Epic.Infra.Sqlite;
+using Epic.Reviews.Data.Sql.Rows;
 using Microsoft.Data.Sqlite;
 using Microsoft.EntityFrameworkCore;
 
@@ -11,6 +12,58 @@ namespace Epic.Reviews.Data.Sql;
 /// <param name="options">The provider and connection settings of this context.</param>
 public sealed class ReviewsDbContext(DbContextOptions<ReviewsDbContext> options) : DbContext(options)
 {
+    // The rows are internal, so the typed query roots are too. Every table is named by its configuration.
+
+    /// <summary>
+    /// The evidence revisions.
+    /// </summary>
+    internal DbSet<ContentRevisionRow> ContentRevisions => Set<ContentRevisionRow>();
+
+    /// <summary>
+    /// The Findings.
+    /// </summary>
+    internal DbSet<FindingRow> Findings => Set<FindingRow>();
+
+    /// <summary>
+    /// The display numbers of the Findings.
+    /// </summary>
+    internal DbSet<FindingDisplayNumberRow> FindingDisplayNumbers => Set<FindingDisplayNumberRow>();
+
+    /// <summary>
+    /// The replay receipts of the Finding registrations.
+    /// </summary>
+    internal DbSet<FindingRegistrationReceiptRow> FindingRegistrationReceipts => Set<FindingRegistrationReceiptRow>();
+
+    /// <summary>
+    /// The attempts to publish Finding comments.
+    /// </summary>
+    internal DbSet<FindingCommentPublicationRow> FindingCommentPublications => Set<FindingCommentPublicationRow>();
+
+    /// <summary>
+    /// The Flags.
+    /// </summary>
+    internal DbSet<FlagRow> Flags => Set<FlagRow>();
+
+    /// <summary>
+    /// The display numbers of the Flags.
+    /// </summary>
+    internal DbSet<FlagDisplayNumberRow> FlagDisplayNumbers => Set<FlagDisplayNumberRow>();
+
+    /// <summary>
+    /// The verdicts of the Flags.
+    /// </summary>
+    internal DbSet<FlagDecisionRow> FlagDecisions => Set<FlagDecisionRow>();
+
+    /// <summary>
+    /// The retained observations of pull requests.
+    /// </summary>
+    internal DbSet<PullRequestRow> PullRequests => Set<PullRequestRow>();
+
+    /// <summary>
+    /// The choices to retain a pull request for review.
+    /// </summary>
+    internal DbSet<WorkspacePullRequestReviewRow> WorkspacePullRequestReviews => Set<WorkspacePullRequestReviewRow>();
+
     /// <inheritdoc/>
     protected override void OnConfiguring(DbContextOptionsBuilder optionsBuilder) => ReviewsDataModel.ConfigureRuntime(optionsBuilder);
 

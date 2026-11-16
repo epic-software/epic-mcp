@@ -88,7 +88,10 @@ public interface IFlagDecisionStorageService
     /// </summary>
     /// <param name="workspaceId">The workspace whose registered repository scope admits the Flag.</param>
     /// <param name="flagId">The caller-selected Flag identity.</param>
-    /// <param name="cancellationToken">Cancels admission and writer acquisition.</param>
+    /// <param name="cancellationToken">
+    /// Cancels before writer acquisition starts, and cancels admission. An adapter may be unable to cancel
+    /// the wait for the writer itself.
+    /// </param>
     /// <returns>A transaction the caller must dispose, including on an identical decision replay.</returns>
     /// <exception cref="FlagNotFoundException">No matching Flag belongs to the selected workspace.</exception>
     Task<IFlagDecisionTransaction> BeginAsync(Guid workspaceId, FlagId flagId, CancellationToken cancellationToken);

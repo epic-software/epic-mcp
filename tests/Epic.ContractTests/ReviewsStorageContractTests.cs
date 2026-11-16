@@ -17,6 +17,7 @@ using Epic.Workspace.Contracts;
 using Epic.Workspace.Data.Sql;
 using Microsoft.Data.Sqlite;
 using Microsoft.EntityFrameworkCore;
+using Microsoft.Extensions.DependencyInjection;
 using Xunit;
 using DomainFinding = Epic.Reviews.Domain.Finding;
 
@@ -275,6 +276,224 @@ public sealed class ReviewsStorageContractTests
         Assert.Equal(new PullRequestReviewReference(CatalogSeed.Repository, locator), Assert.Single(await store.Reviews.ListAsync(CatalogSeed.Workspace, Token)));
     }
 
+    [Fact, Trait("Requirement", "review-stored-formats")]
+    public async Task FlagStates_AreStoredUnderTheirFrozenNames()
+    {
+        using var directory = new TemporaryDirectory();
+        Store store = await Store.CreateAsync(directory);
+        await store.Flags.RegisterAsync(Flag("raised-flag"), Token);
+        await store.Flags.RegisterAsync(Flag("dismissed-flag"), Token);
+
+        await store.Decisions.DecideAsync(new DecideFlag(CatalogSeed.Workspace, "dismissed-flag", "flag-dismissed-flag", FlagVerdict.Dismissed, "Decider"), Token);
+
+        Assert.Equal("Raised", await store.ScalarAsync<string>("SELECT State AS Value FROM Flags WHERE FlagId = 'raised-flag'"));
+        Assert.Equal("Dismissed", await store.ScalarAsync<string>("SELECT State AS Value FROM Flags WHERE FlagId = 'dismissed-flag'"));
+        Assert.Equal("Dismissed", await store.ScalarAsync<string>("SELECT Outcome AS Value FROM FlagDecisions WHERE FlagId = 'dismissed-flag'"));
+        ReviewSnapshot snapshot = await store.Query.ReadAsync(new ReviewQuery(CatalogSeed.Workspace), Token);
+        Assert.Equal([FlagStatus.Dismissed, FlagStatus.Raised], snapshot.Flags.Items.Select(flag => flag.Status));
+    }
+
+    [Fact, Trait("Requirement", "review-storage-failures")]
+    public async Task FindFlagAsync_StoredStateOutsideTheFrozenNames_IsAStorageFailure()
+    {
+        using var directory = new TemporaryDirectory();
+        Store store = await Store.CreateAsync(directory);
+        await store.Flags.RegisterAsync(Flag("cased-flag"), Token);
+        await store.ExecuteAsync($"UPDATE Flags SET State = 'raised'");
+
+        ReviewStorageException error = await Assert.ThrowsAsync<ReviewStorageException>(() => store.Query.FindFlagAsync(CatalogSeed.Workspace, "cased-flag", Token));
+
+        Assert.Equal(ReviewStorageFailure.Unavailable, error.Failure);
+        Assert.IsType<InvalidDataException>(error.InnerException);
+    }
+
+    [Fact, Trait("Requirement", "review-storage-failures")]
+    public async Task FindFindingAsync_StoredCommentStatusOutsideTheFrozenNames_IsAStorageFailure()
+    {
+        using var directory = new TemporaryDirectory();
+        Store store = await Store.CreateAsync(directory);
+        FindingResponse registered = await store.Findings.RegisterAsync(Golden(), Token);
+        var locator = new PullRequestLocatorDto(new ProviderRepositoryDto("github", "acme", "native-1"), "number:42");
+        var command = new PostFindingComment(CatalogSeed.Workspace, registered.Id, "golden-r1", Guid.NewGuid(), "Body");
+        await store.Publications.ClaimAsync(command, RegistrationFingerprint.ForComment(command, locator), Token);
+        // The check constraint is off for this connection only, the way a damaged file gets past it.
+        await store.ExecuteAsync($"PRAGMA ignore_check_constraints = ON; UPDATE FindingCommentPublications SET Status = 'uncertain'");
+
+        ReviewStorageException error = await Assert.ThrowsAsync<ReviewStorageException>(() => store.Query.FindFindingAsync(CatalogSeed.Workspace, registered.Id, Token));
+
+        Assert.Equal(ReviewStorageFailure.Unavailable, error.Failure);
+        Assert.IsType<InvalidDataException>(error.InnerException);
+    }
+
+    [Fact, Trait("Requirement", "review-stored-formats")]
+    public async Task Publication_StoresItsStatusUnderTheFrozenNamesInTheColumnAndInTheReceipt()
+    {
+        const string StoredStatus = "SELECT Status || '|' || json_extract(ReceiptJson, '$.status') AS Value FROM FindingCommentPublications";
+        using var directory = new TemporaryDirectory();
+        Store store = await Store.CreateAsync(directory);
+        FindingResponse registered = await store.Findings.RegisterAsync(Golden(), Token);
+        var locator = new PullRequestLocatorDto(new ProviderRepositoryDto("github", "acme", "native-1"), "number:42");
+        var command = new PostFindingComment(CatalogSeed.Workspace, registered.Id, "golden-r1", Guid.NewGuid(), "Body");
+        byte[] fingerprint = RegistrationFingerprint.ForComment(command, locator);
+
+        FindingCommentClaim claim = await store.Publications.ClaimAsync(command, fingerprint, Token);
+        Assert.Equal("Uncertain|Uncertain", await store.ScalarAsync<string>(StoredStatus));
+
+        await store.Publications.CompleteAsync(claim.Receipt with { Status = FindingCommentStatus.Rejected, Message = "Refused." }, Token);
+        Assert.Equal("Rejected|Rejected", await store.ScalarAsync<string>(StoredStatus));
+
+        FindingCommentClaim retry = await store.Publications.ClaimAsync(command, fingerprint, Token);
+        await store.Publications.CompleteAsync(retry.Receipt with
+        {
+            Status = FindingCommentStatus.Posted,
+            Comment = new CommentReferenceDto(locator, CommentKind.General, "c-1", "t-1"),
+            Message = null,
+            PostedAt = Now
+        }, Token);
+        Assert.Equal("Posted|Posted", await store.ScalarAsync<string>(StoredStatus));
+    }
+
+    [Fact, Trait("Requirement", "finding-comment-publication")]
+    public async Task CompleteAsync_ReceiptThatIsAlreadyPosted_IsNotReplacedByALaterCompletion()
+    {
+        using var directory = new TemporaryDirectory();
+        Store store = await Store.CreateAsync(directory);
+        FindingResponse registered = await store.Findings.RegisterAsync(Golden(), Token);
+        var locator = new PullRequestLocatorDto(new ProviderRepositoryDto("github", "acme", "native-1"), "number:42");
+        var command = new PostFindingComment(CatalogSeed.Workspace, registered.Id, "golden-r1", Guid.NewGuid(), "Body");
+        FindingCommentClaim claim = await store.Publications.ClaimAsync(command, RegistrationFingerprint.ForComment(command, locator), Token);
+        FindingCommentReceipt posted = claim.Receipt with
+        {
+            Status = FindingCommentStatus.Posted,
+            Comment = new CommentReferenceDto(locator, CommentKind.General, "c-1", "t-1"),
+            Message = null,
+            PostedAt = Now
+        };
+        await store.Publications.CompleteAsync(posted, Token);
+
+        FindingCommentReceipt retained = await store.Publications.CompleteAsync(
+            claim.Receipt with { Status = FindingCommentStatus.Rejected, Message = "Late refusal." }, Token);
+
+        Assert.Equal(posted, retained);
+        Assert.Equal("Posted", await store.ScalarAsync<string>("SELECT Status AS Value FROM FindingCommentPublications"));
+    }
+
+    [Fact, Trait("Requirement", "finding-comment-publication")]
+    public async Task ClaimAsync_CommitThatFails_ReportsTheOutcomeAsUnknownAndStoresNoClaim()
+    {
+        using var directory = new TemporaryDirectory();
+        Store store = await Store.CreateAsync(directory);
+        FindingResponse registered = await store.Findings.RegisterAsync(Golden(), Token);
+        var locator = new PullRequestLocatorDto(new ProviderRepositoryDto("github", "acme", "native-1"), "number:42");
+        var command = new PostFindingComment(CatalogSeed.Workspace, registered.Id, "golden-r1", Guid.NewGuid(), "Body");
+        // A deferred foreign key that a trigger violates makes the commit itself fail, after every statement succeeded.
+        await store.ExecuteAsync($"""
+            CREATE TABLE commit_probe (finding_id TEXT REFERENCES Findings(FindingId) DEFERRABLE INITIALLY DEFERRED);
+            CREATE TRIGGER fail_commit AFTER INSERT ON FindingCommentPublications
+            BEGIN
+                INSERT INTO commit_probe VALUES ('absent');
+            END;
+            """);
+
+        ReviewStorageException error = await Assert.ThrowsAsync<ReviewStorageException>(() =>
+            store.Publications.ClaimAsync(command, RegistrationFingerprint.ForComment(command, locator), Token));
+
+        Assert.Equal(ReviewStorageFailure.OutcomeUnknown, error.Failure);
+        Assert.Equal(0, await store.ScalarAsync<int>("SELECT count(*) AS Value FROM FindingCommentPublications"));
+    }
+
+    [Fact, Trait("Requirement", "finding-comment-publication")]
+    public async Task CompleteAsync_CommitThatFails_ReportsTheOutcomeAsUnknownAndKeepsTheClaim()
+    {
+        using var directory = new TemporaryDirectory();
+        Store store = await Store.CreateAsync(directory);
+        FindingResponse registered = await store.Findings.RegisterAsync(Golden(), Token);
+        var locator = new PullRequestLocatorDto(new ProviderRepositoryDto("github", "acme", "native-1"), "number:42");
+        var command = new PostFindingComment(CatalogSeed.Workspace, registered.Id, "golden-r1", Guid.NewGuid(), "Body");
+        FindingCommentClaim claim = await store.Publications.ClaimAsync(command, RegistrationFingerprint.ForComment(command, locator), Token);
+        // A deferred foreign key that a trigger violates makes the commit itself fail, after every statement succeeded.
+        await store.ExecuteAsync($"""
+            CREATE TABLE commit_probe (finding_id TEXT REFERENCES Findings(FindingId) DEFERRABLE INITIALLY DEFERRED);
+            CREATE TRIGGER fail_commit AFTER UPDATE ON FindingCommentPublications
+            BEGIN
+                INSERT INTO commit_probe VALUES ('absent');
+            END;
+            """);
+
+        ReviewStorageException error = await Assert.ThrowsAsync<ReviewStorageException>(() =>
+            store.Publications.CompleteAsync(claim.Receipt with { Status = FindingCommentStatus.Rejected, Message = "Refused." }, Token));
+
+        Assert.Equal(ReviewStorageFailure.OutcomeUnknown, error.Failure);
+        Assert.Equal("Uncertain", await store.ScalarAsync<string>("SELECT Status AS Value FROM FindingCommentPublications"));
+    }
+
+    [Fact, Trait("Requirement", "review-read-side")]
+    public async Task Reads_LoadRowsWithoutTrackingThem()
+    {
+        using var directory = new TemporaryDirectory();
+        Store store = await Store.CreateAsync(directory);
+        FindingResponse registered = await store.Findings.RegisterAsync(Golden(), Token);
+        await store.Flags.RegisterAsync(Flag("read-flag"), Token);
+        int trackedByWrites = store.TrackedEntities;
+
+        await store.Query.ReadAsync(new ReviewQuery(CatalogSeed.Workspace), Token);
+        FindingDetail? finding = await store.Query.FindFindingAsync(CatalogSeed.Workspace, registered.Id, Token);
+        FlagDetail? flag = await store.Query.FindFlagAsync(CatalogSeed.Workspace, "read-flag", Token);
+        RetainedFinding? retained = await store.FindingStorage.FindAsync(registered.Id, Token);
+        await store.FindingStorage.QueryAsync(null, Token);
+        FindingPublicationTarget? target = await store.Publications.FindTargetAsync(CatalogSeed.Workspace, new FindingId(registered.Id), Token);
+        await store.Reviews.ListAsync(CatalogSeed.Workspace, Token);
+
+        // The writes above did track rows, so the probe sees tracking when it happens.
+        Assert.True(trackedByWrites > 0);
+        Assert.Equal(trackedByWrites, store.TrackedEntities);
+        Assert.NotNull(finding);
+        Assert.NotNull(flag);
+        Assert.NotNull(retained);
+        Assert.NotNull(target);
+    }
+
+    [Fact, Trait("Requirement", "review-storage-failures")]
+    public async Task BeginRegistrationAsync_LimitedHostWhoseCatalogCannotBeRead_ReportsTheStoreAsUnavailable()
+    {
+        using var directory = new TemporaryDirectory();
+        Store store = await Store.CreateAsync(directory);
+        var storage = new SqliteFindingStorageService(store.UnitOfWork, new UnreadableCatalog());
+
+        ReviewStorageException error = await Assert.ThrowsAsync<ReviewStorageException>(() =>
+            storage.BeginRegistrationAsync(new OperationKey("operation"), CatalogSeed.Repository, Token));
+
+        Assert.Equal(ReviewStorageFailure.Unavailable, error.Failure);
+        Assert.IsType<SqliteException>(error.InnerException);
+    }
+
+    [Fact, Trait("Requirement", "review-storage-failures")]
+    public async Task BeginRegistrationAsync_RepositoryOutsideTheHostLimit_IsRefusedWithoutTheWriterLock()
+    {
+        using var directory = new TemporaryDirectory();
+        Store store = await Store.CreateAsync(directory);
+        var storage = new SqliteFindingStorageService(store.UnitOfWork, new LimitedEmptyCatalog());
+        // Another writer holds the lock for the whole call. A refusal that asked for the lock would wait for it and fail.
+        await using ReviewsDbContext holder = store.CreateContext();
+        await holder.Database.OpenConnectionAsync(Token);
+        await using SqliteTransaction held = ((SqliteConnection)holder.Database.GetDbConnection()).BeginTransaction(deferred: false);
+
+        await Assert.ThrowsAsync<ReviewValidationException>(() =>
+            storage.BeginRegistrationAsync(new OperationKey("operation"), CatalogSeed.Repository, Token));
+    }
+
+    [Fact, Trait("Requirement", "module-composition")]
+    public void AddReviewsPersistence_ReturnsTheCollectionAndRejectsABlankPath()
+    {
+        var services = new ServiceCollection();
+
+        Assert.Same(services, services.AddReviewsPersistence(Path.Combine(Path.GetTempPath(), "unused.db")));
+        Assert.Throws<ArgumentException>(() => services.AddReviewsPersistence(" "));
+    }
+
+    private static RegisterFlag Flag(string id) => new(id, CatalogSeed.Workspace, CatalogSeed.Repository, "Flag title", "Flag description",
+        "Raiser", new EvidencePayload(new("Flag reporter")), SeverityLevel.Low, "Flag report\nsecond line");
+
     private static RegisterFindingRequest Golden() => new("golden-operation", "Golden title", "Golden description", "golden-owner",
         "golden-repo", "golden-r1", 1, "High", Convert.ToBase64String(Encoding.UTF8.GetBytes("# Report\r\nLine\r\n")), GoldenRepository,
         new EvidencePayload(
@@ -297,25 +516,28 @@ public sealed class ReviewsStorageContractTests
     private sealed class Store
     {
         private readonly string _path;
+        private readonly Factory _factory;
 
         private Store(string path)
         {
             _path = path;
-            var factory = new Factory(path);
-            var unitOfWork = new ReviewsUnitOfWork(factory);
+            _factory = new Factory(path);
+            UnitOfWork = new ReviewsUnitOfWork(_factory);
             var catalog = new SqliteWorkspaceCatalogQueryService(path);
             var clock = new Clock(Now);
-            FindingStorage = new SqliteFindingStorageService(unitOfWork, catalog);
-            FlagStorage = new SqliteFlagStorageService(unitOfWork);
-            DecisionStorage = new SqliteFlagDecisionStorageService(unitOfWork, catalog);
-            Reviews = new SqlitePullRequestReviewStorageService(unitOfWork, catalog);
-            Publications = new SqliteFindingCommentPublicationStorage(unitOfWork, catalog);
-            Query = new SqliteReviewQueryService(unitOfWork, catalog);
+            FindingStorage = new SqliteFindingStorageService(UnitOfWork, catalog);
+            FlagStorage = new SqliteFlagStorageService(UnitOfWork);
+            DecisionStorage = new SqliteFlagDecisionStorageService(UnitOfWork, catalog);
+            Reviews = new SqlitePullRequestReviewStorageService(UnitOfWork, catalog);
+            Publications = new SqliteFindingCommentPublicationStorage(UnitOfWork, catalog);
+            Query = new SqliteReviewQueryService(UnitOfWork, catalog);
             Findings = new FindingService(FindingStorage, catalog, clock);
             Flags = new FlagRegistrationService(FlagStorage, catalog, clock);
             Decisions = new FlagDecisionService(DecisionStorage, clock);
         }
 
+        internal ReviewsUnitOfWork UnitOfWork { get; }
+        internal int TrackedEntities => _factory.Tracked;
         internal SqliteFindingStorageService FindingStorage { get; }
         internal SqliteFlagStorageService FlagStorage { get; }
         internal SqliteFlagDecisionStorageService DecisionStorage { get; }
@@ -362,7 +584,51 @@ public sealed class ReviewsStorageContractTests
 
     private sealed class Factory(string path) : IDbContextFactory<ReviewsDbContext>
     {
-        public ReviewsDbContext CreateDbContext() => ReviewsDbContext.Create(path);
+        private int _tracked;
+
+        // Counts every row that a context of the adapters starts tracking.
+        internal int Tracked => Volatile.Read(ref _tracked);
+
+        public ReviewsDbContext CreateDbContext()
+        {
+            var context = ReviewsDbContext.Create(path);
+            context.ChangeTracker.Tracked += (_, _) => Interlocked.Increment(ref _tracked);
+            return context;
+        }
+    }
+
+    /// <summary>
+    /// Stands for the catalog of a host that is limited to one workspace and whose catalog tables cannot be read.
+    /// </summary>
+    private sealed class UnreadableCatalog : IWorkspaceCatalogQueryService
+    {
+        public WorkspaceAccess Access { get; } = WorkspaceAccess.Only(CatalogSeed.Workspace);
+
+        public IReadOnlyList<WorkspaceSummary> ListWorkspaces(Guid? organizationId = null, CancellationToken cancellationToken = default) => throw Locked();
+
+        public WorkspaceSummary? FindWorkspace(Guid workspaceId, CancellationToken cancellationToken = default) => throw Locked();
+
+        public IReadOnlyList<RepositoryCheckout> ListRepositories(Guid workspaceId, Guid? organizationId = null, CancellationToken cancellationToken = default) => throw Locked();
+
+        public RepositoryRegistration? FindRepository(Guid repositoryId, CancellationToken cancellationToken = default) => throw Locked();
+
+        private static SqliteException Locked() => new("database is locked", 5);
+    }
+
+    /// <summary>
+    /// Stands for the catalog of a host that is limited to one workspace without repositories, so every repository is outside its limit.
+    /// </summary>
+    private sealed class LimitedEmptyCatalog : IWorkspaceCatalogQueryService
+    {
+        public WorkspaceAccess Access { get; } = WorkspaceAccess.Only(CatalogSeed.Workspace);
+
+        public IReadOnlyList<WorkspaceSummary> ListWorkspaces(Guid? organizationId = null, CancellationToken cancellationToken = default) => [];
+
+        public WorkspaceSummary? FindWorkspace(Guid workspaceId, CancellationToken cancellationToken = default) => null;
+
+        public IReadOnlyList<RepositoryCheckout> ListRepositories(Guid workspaceId, Guid? organizationId = null, CancellationToken cancellationToken = default) => [];
+
+        public RepositoryRegistration? FindRepository(Guid repositoryId, CancellationToken cancellationToken = default) => null;
     }
 
     private sealed class Clock(DateTimeOffset now) : TimeProvider

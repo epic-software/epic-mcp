@@ -1,7 +1,8 @@
 using Epic.Reviews.Contracts;
+using Epic.Reviews.Data.Sql.RowMappers;
+using Epic.Reviews.Data.Sql.Rows;
 using Epic.Reviews.Domain.Flag;
 using Epic.Workspace.Contracts;
-using Microsoft.EntityFrameworkCore;
 using DomainFinding = Epic.Reviews.Domain.Finding;
 
 namespace Epic.Reviews.Data.Sql;
@@ -19,50 +20,56 @@ public sealed class SqliteFlagDecisionStorageService(ReviewsUnitOfWork unitOfWor
     public async Task<IFlagDecisionTransaction> BeginAsync(Guid workspaceId, FlagId flagId, CancellationToken cancellationToken)
     {
         ArgumentNullException.ThrowIfNull(flagId);
-        ReviewsWriteTransaction transaction = await unitOfWork.BeginWriteAsync(cancellationToken);
+        ReviewsWriteTransaction transaction = await unitOfWork.BeginWriteAsync(cancellationToken).ConfigureAwait(false);
         try
         {
-            string id = flagId.Value;
-            FlagRow row = await transaction.ReadAsync(session =>
-            {
-                // The catalog is read under the same failure policy as the Flag itself.
-                string[] repositories = catalog.ListRepositories(workspaceId, cancellationToken: cancellationToken)
-                    .Select(checkout => checkout.RepositoryId.ToString("D")).ToArray();
-                return session.Db.Set<FlagRow>()
-                    .Include(flag => flag.Revision)
-                    .Include(flag => flag.Decision)
-                    .SingleOrDefaultAsync(flag => flag.FlagId == id && repositories.Contains(flag.RepositoryId), cancellationToken);
-            }) ?? throw new FlagNotFoundException(id);
-            Flag retained = await transaction.ReadAsync(_ => Task.FromResult(ReviewRowMapper.ToFlag(row)));
-            return new DecisionTransaction(transaction, row, retained);
+            LoadedFlag loaded = await transaction
+                .ReadAsync(async session =>
+                {
+                    // The catalog is read under the same failure policy as the Flag itself.
+                    string[] repositories = catalog.ListStoredRepositoryIds(workspaceId, cancellationToken);
+                    FlagRow row = await session.Flags.FindAsync(flagId.Value, repositories, cancellationToken).ConfigureAwait(false)
+                        ?? throw new FlagNotFoundException(flagId.Value);
+                    return new LoadedFlag(row, FlagRowMapper.ToFlag(row));
+                })
+                .ConfigureAwait(false);
+            return new DecisionTransaction(transaction, loaded.Row, loaded.Flag);
         }
         catch
         {
-            await transaction.DisposeAsync();
+            await transaction.DisposeAsync().ConfigureAwait(false);
             throw;
         }
     }
 
+    // The row of the Flag together with the aggregate that was rebuilt from it.
+    private sealed record LoadedFlag(FlagRow Row, Flag Flag);
+
     private sealed class DecisionTransaction(ReviewsWriteTransaction transaction, FlagRow row, Flag flag) : IFlagDecisionTransaction
     {
+        /// <inheritdoc/>
         public Flag Flag => flag;
 
+        /// <inheritdoc/>
         public Task CommitAsync(Flag decided, DomainFinding? finding, CancellationToken cancellationToken)
         {
             ArgumentNullException.ThrowIfNull(decided);
             FlagDecision decision = decided.Decision ?? throw new ArgumentException("A decided Flag carries its decision.", nameof(decided));
-            return transaction.CompleteAsync(async session =>
-            {
-                if (finding is not null)
+            return transaction.CompleteAsync(
+                async session =>
                 {
-                    await session.Findings.AddAsync(finding, row.RepositoryId, row.PullRequestId, cancellationToken);
-                }
+                    if (finding is not null)
+                    {
+                        await session.Findings.AddAsync(finding, row.RepositoryId, row.PullRequestId, cancellationToken).ConfigureAwait(false);
+                    }
 
-                row.State = decided.State.ToString();
-                session.Db.Add(ReviewRowMapper.ToRow(decision, row));
-            }, UncertainDecision, cancellationToken);
+                    session.Flags.AddDecision(row, decided.State, decision);
+                },
+                UncertainDecision,
+                cancellationToken);
         }
 
+        /// <inheritdoc/>
         public ValueTask DisposeAsync() => transaction.DisposeAsync();
     }
 }
