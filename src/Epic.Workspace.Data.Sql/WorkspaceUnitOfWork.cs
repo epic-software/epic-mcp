@@ -89,8 +89,7 @@ internal sealed class WorkspaceUnitOfWork(IDbContextFactory<WorkspaceDbContext> 
         using WorkspaceDbContext db = factory.CreateDbContext();
         if (deferred)
         {
-            // A read-only connection cannot change the file. It is also faster than a read-write one for the
-            // same read while no other connection is open, which is the normal case for a single host.
+            // A read-only connection cannot change the file.
             db.Database.SetConnectionString(_readOnlyConnectionString ??= ReadOnly(db.Database.GetConnectionString()));
         }
 

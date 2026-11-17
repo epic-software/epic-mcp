@@ -16,7 +16,7 @@ public sealed class CompositionTests
     /// <remarks>
     /// <para>Given the real Reviews core registered against a migrated scenario file, resolve its registered
     /// context factory and create an operation context.</para>
-    /// <para>The selected connection must target that file in ReadWrite mode with pooling disabled, foreign keys
+    /// <para>The selected connection must target that file in ReadWrite mode with pooling enabled, foreign keys
     /// enabled and default timeout 30 seconds. Live PRAGMA reads must confirm WAL and foreign-key enforcement. This
     /// checks production registration, not a separately hand-configured context.</para>
     /// </remarks>
@@ -33,7 +33,7 @@ public sealed class CompositionTests
         var policy = new SqliteConnectionStringBuilder(context.Database.GetConnectionString());
         Assert.Equal(scenario.DatabasePath, policy.DataSource);
         Assert.Equal(SqliteOpenMode.ReadWrite, policy.Mode);
-        Assert.False(policy.Pooling);
+        Assert.True(policy.Pooling);
         Assert.True(policy.ForeignKeys);
         Assert.Equal(30, policy.DefaultTimeout);
         await context.Database.OpenConnectionAsync(scenario.Token);

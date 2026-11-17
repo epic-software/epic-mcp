@@ -22,12 +22,14 @@ try
         }
 
         Directory.CreateDirectory(Path.GetDirectoryName(destinationPath)!);
-        // A writable last connection lets SQLite checkpoint and remove its own WAL sidecars.
-        using var reader = new SqliteConnection(EpicDatabase.ConnectionString(sourcePath, SqliteOpenMode.ReadWrite));
-        using var writer = new SqliteConnection(EpicDatabase.ConnectionString(destinationPath));
-        reader.Open();
-        writer.Open();
-        reader.BackupDatabase(writer);
+        using (var reader = new SqliteConnection(EpicDatabase.ConnectionString(sourcePath, SqliteOpenMode.ReadWrite)))
+        using (var writer = new SqliteConnection(EpicDatabase.ConnectionString(destinationPath)))
+        {
+            reader.Open();
+            writer.Open();
+            reader.BackupDatabase(writer);
+        }
+
         Console.WriteLine($"Copied database to {destinationPath}");
         return 0;
     }
@@ -44,4 +46,11 @@ catch (Exception error)
 {
     Console.Error.WriteLine(error.Message);
     return 1;
+}
+finally
+{
+    // The connections are pooled. The installers move the database files right after a command returns, so
+    // the files are released here and not left to process exit. A writable last connection lets SQLite
+    // checkpoint and remove its own WAL sidecars.
+    EpicDatabase.ReleasePooledConnections();
 }
