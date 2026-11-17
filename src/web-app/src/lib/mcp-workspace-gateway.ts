@@ -79,6 +79,8 @@ export function createMcpWorkspaceGateway(app: Pick<App, "callServerTool" | "ope
       (message, details) => details && typeof details === "object" && "writeOutcome" in details && details.writeOutcome === "Rejected"
         ? new ReviewDecisionRejected(message) : new Error(message)),
     postFindingComment: (command, signal) => scoped("reviews_finding_comment_post", { ...command }, signal),
+    readFindingIssueTarget: (findingId, signal) => scoped("reviews_finding_issue_target", { findingId }, signal),
+    openFindingIssue: (command, signal) => scoped("reviews_finding_issue_open", { ...command }, signal),
     readReviewOverview: (continuation = {}, signal) => scoped("workspace_findings_list", { ...continuation }, signal),
     readFindingDetail: (findingId, signal) => scoped("reviews_finding_detail", { findingId }, signal),
     readFlagDetail: (flagId, signal) => scoped("reviews_flag_detail", { flagId }, signal),

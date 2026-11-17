@@ -1,8 +1,9 @@
 import { ReviewDecisionConflict } from "@/lib/review-feed"
 import { ReviewDecisionRejected } from "@/lib/review-gateway"
 import { FindingQuickviewComment } from "@/components/finding-quickview-comment"
+import { FindingQuickviewIssueSection } from "@/components/finding-quickview-issue-section"
 import { ChainDetails, CitationDetails, ReproductionDetails } from "@/components/review-evidence"
-import type { FindingCommentReceipt, PostFindingComment, FlagVerdict, FlagDecisionReceipt, FlagDecisionAttempts } from "@/lib/review-contracts"
+import type { FindingCommentReceipt, FindingIssueReceipt, FindingIssueTarget, OpenFindingIssue, PostFindingComment, FlagVerdict, FlagDecisionReceipt, FlagDecisionAttempts } from "@/lib/review-contracts"
 import { useEffect, useRef, useState, type Dispatch, type SetStateAction } from "react"
 import {
   ChevronDown,
@@ -144,6 +145,8 @@ export function FindingsPage({
   onReadDetail,
   openLink,
   onPostComment,
+  onReadIssueTarget,
+  onOpenIssue,
   decisionAttempts = {},
 }: {
   model: ReviewWorkspaceViewModel
@@ -154,6 +157,8 @@ export function FindingsPage({
   onReadDetail: (kind: "Finding" | "Flag", id: string, signal?: AbortSignal) => Promise<void>
   openLink: (url: string) => Promise<void>
   onPostComment: (command: PostFindingComment) => Promise<FindingCommentReceipt>
+  onReadIssueTarget: (findingId: string) => Promise<FindingIssueTarget>
+  onOpenIssue: (command: OpenFindingIssue) => Promise<FindingIssueReceipt>
   decisionAttempts?: FlagDecisionAttempts
 }) {
   const [grouping, setGrouping] = useState<ReviewGrouping>("severity")
@@ -757,6 +762,9 @@ export function FindingsPage({
                   {selectedRow.content.evidenceLoaded !== false && <FindingQuickviewComment
                     key={`${selectedRow.id}:${selectedRow.content.id}`}
                     row={selectedRow} initialContent={selectedDetail?.initialContent} openLink={openLink} onPostComment={onPostComment} />}
+                  {selectedRow.content.evidenceLoaded !== false && <FindingQuickviewIssueSection
+                    key={`issue:${selectedRow.id}:${selectedRow.content.id}`}
+                    row={selectedRow} openLink={openLink} onReadIssueTarget={onReadIssueTarget} onOpenIssue={onOpenIssue} />}
                 </>
               ) : quickview?.mode === "comment" ? (
                 <ReviewComment

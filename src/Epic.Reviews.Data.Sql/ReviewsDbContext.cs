@@ -40,6 +40,11 @@ public sealed class ReviewsDbContext(DbContextOptions<ReviewsDbContext> options)
     internal DbSet<FindingCommentPublicationRow> FindingCommentPublications => Set<FindingCommentPublicationRow>();
 
     /// <summary>
+    /// The attempts to open an issue for a Finding.
+    /// </summary>
+    internal DbSet<FindingIssuePublicationRow> FindingIssuePublications => Set<FindingIssuePublicationRow>();
+
+    /// <summary>
     /// The Flags.
     /// </summary>
     internal DbSet<FlagRow> Flags => Set<FlagRow>();

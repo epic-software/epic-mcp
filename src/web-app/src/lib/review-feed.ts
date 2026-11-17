@@ -1,5 +1,5 @@
 import { ReviewDecisionRejected, type ReviewGateway } from "./review-gateway.ts"
-import type { FindingCommentReceipt, PostFindingComment, FlagDecisionReceipt, FlagVerdict } from "./review-contracts.ts"
+import type { FindingCommentReceipt, FindingIssueReceipt, FindingIssueTarget, OpenFindingIssue, PostFindingComment, FlagDecisionReceipt, FlagVerdict } from "./review-contracts.ts"
 import { createReviewQueries } from "./review-queries.ts"
 import { createReviewState } from "./review-state.ts"
 
@@ -26,6 +26,25 @@ export function createReviewFeed(gateway: ReviewGateway) {
       return receipt
     }).finally(() => { if (pendingComments.get(command.operationKey)?.promise === promise) pendingComments.delete(command.operationKey) })
     pendingComments.set(command.operationKey, { command: fingerprint, promise })
+    return promise
+  }
+  const pendingIssues = new Map<string, { command: string; promise: Promise<FindingIssueReceipt> }>()
+  async function readFindingIssueTarget(findingId: string): Promise<FindingIssueTarget> {
+    return gateway.readFindingIssueTarget(findingId, queries.requireSession())
+  }
+  async function openFindingIssue(command: OpenFindingIssue): Promise<FindingIssueReceipt> {
+    const signal = queries.requireSession()
+    const fingerprint = JSON.stringify(command)
+    const existing = pendingIssues.get(command.operationKey)
+    if (existing) {
+      if (existing.command !== fingerprint) throw new Error("The issue operation key belongs to a different issue.")
+      return existing.promise
+    }
+    const promise = gateway.openFindingIssue(structuredClone(command), signal).then(receipt => {
+      if (queries.isCurrent(signal)) state.issueOpened(receipt)
+      return receipt
+    }).finally(() => { if (pendingIssues.get(command.operationKey)?.promise === promise) pendingIssues.delete(command.operationKey) })
+    pendingIssues.set(command.operationKey, { command: fingerprint, promise })
     return promise
   }
   async function decideFlag(id: string, verdict: FlagVerdict, expectedRevisionId: string): Promise<FlagDecisionReceipt> {
@@ -61,7 +80,7 @@ export function createReviewFeed(gateway: ReviewGateway) {
     return promise
   }
   return {
-    start: () => { pending.clear(); pendingComments.clear(); return queries.start() },
+    start: () => { pending.clear(); pendingComments.clear(); pendingIssues.clear(); return queries.start() },
     dispose: queries.dispose,
     refresh: () => queries.refresh("user"),
     loadMore: queries.loadMore,
@@ -69,6 +88,8 @@ export function createReviewFeed(gateway: ReviewGateway) {
     selectFinding: queries.selectFinding,
     decideFlag,
     postFindingComment,
+    readFindingIssueTarget,
+    openFindingIssue,
     getSnapshot: state.getSnapshot,
     subscribe: state.subscribe,
   }

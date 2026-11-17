@@ -94,6 +94,11 @@ public sealed record FindingSummary(string Id, string DisplayId, ReviewScope Sco
     /// Lets inventory filtering retain publication state without loading comment bodies.
     /// </summary>
     public bool HasPostedComment { get; init; }
+
+    /// <summary>
+    /// Lets the inventory show that an issue exists without loading its receipt.
+    /// </summary>
+    public bool HasOpenedIssue { get; init; }
 }
 
 /// <summary>
@@ -111,6 +116,11 @@ public sealed record FindingDetail(FindingSummary Summary, EvidenceRevision Init
     /// Reconciles publication after closing the app or losing a write response.
     /// </summary>
     public ImmutableArray<FindingCommentReceipt> Comments { get; init; } = [];
+
+    /// <summary>
+    /// Shows every attempt to open an issue, so an uncertain one is still visible after the app was closed.
+    /// </summary>
+    public ImmutableArray<FindingIssueReceipt> Issues { get; init; } = [];
 }
 
 /// <summary>

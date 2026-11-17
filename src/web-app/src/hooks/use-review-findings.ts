@@ -25,6 +25,7 @@ export function useReviewFindings(gateway: ReviewGateway, enabled: boolean, find
     refreshFailedAfterDecision: state.overview.failure === "after-decision",
     decisionAttempts: state.decisionAttempts,
     refresh: feed.refresh, decideFlag: feed.decideFlag, readDetail: feed.readDetail, postComment: feed.postFindingComment,
+    readIssueTarget: feed.readFindingIssueTarget, openIssue: feed.openFindingIssue,
     hasMore: state.snapshot.findings.nextCursor !== null || state.snapshot.flags.nextCursor !== null,
     loadMore: feed.loadMore,
   }

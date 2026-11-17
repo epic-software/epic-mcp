@@ -3,6 +3,8 @@ using Epic.Infra.Sqlite;
 using Microsoft.Data.Sqlite;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.EntityFrameworkCore.Infrastructure;
+using Microsoft.EntityFrameworkCore.Metadata;
+using Microsoft.EntityFrameworkCore.Migrations;
 
 namespace Epic.Database.Migrations;
 
@@ -100,7 +102,9 @@ public static class EpicDatabaseMigrator
     private static async ValueTask<string[]> AdoptBaselineAsync(EpicDbContext db, SqliteConnection connection, string baseline, CancellationToken cancellationToken)
     {
         // Only the recorded history changes, so a file that does not hold the expected schema is left untouched.
-        await SqliteSchemaValidationService.VerifyColumnsAsync(db, null, cancellationToken);
+        // The expected schema is the one the baseline recorded, not the current model: migrations after the
+        // baseline add tables and columns that a database from the superseded history cannot have yet.
+        await SqliteSchemaValidationService.VerifyProjectionAsync(connection, ReadSchemaAfter(db, baseline), cancellationToken);
 
         await using (SqliteTransaction transaction = connection.BeginTransaction())
         await using (SqliteCommand command = connection.CreateCommand())
@@ -119,6 +123,23 @@ public static class EpicDatabaseMigrator
         }
 
         return await SqliteSchemaValidationService.ReadHistoryAsync(connection, cancellationToken);
+    }
+
+    /// <summary>
+    /// Lists the tables and columns a migration leaves behind, read from the model the migration itself recorded.
+    /// </summary>
+    private static (string Table, string[] Columns)[] ReadSchemaAfter(EpicDbContext db, string migrationId)
+    {
+        IMigrationsAssembly assembly = db.GetService<IMigrationsAssembly>();
+        Migration migration = assembly.CreateMigration(assembly.Migrations[migrationId], db.Database.ProviderName!);
+        IModel recorded = migration.TargetModel;
+        if (recorded is IMutableModel mutable)
+        {
+            recorded = mutable.FinalizeModel();
+        }
+
+        IModel model = db.GetService<IModelRuntimeInitializer>().Initialize(recorded);
+        return [.. model.GetRelationalModel().Tables.Select(table => (table.Name, table.Columns.Select(column => column.Name).ToArray()))];
     }
 
     private static async ValueTask VerifyCurrentAsync(EpicDbContext db, CancellationToken cancellationToken)

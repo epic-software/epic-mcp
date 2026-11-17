@@ -1,0 +1,350 @@
+using Epic.Reviews.Contracts;
+using Epic.Reviews.Contracts.Findings;
+using Epic.Reviews.Contracts.Git;
+using Epic.Reviews.Contracts.Issues;
+using Epic.Reviews.Contracts.PullRequests;
+using Epic.Testing;
+using Epic.Workspace.Contracts;
+using Microsoft.Extensions.DependencyInjection;
+using Xunit;
+
+namespace Epic.Reviews.Tests.Acceptance;
+
+public sealed class IssuePublicationAcceptanceTests
+{
+    private static readonly ProviderRepositoryDto s_identity = new("github", "https://github.com/organization", "1442702952");
+
+    /// <summary>
+    /// The author sees the repository and its readers first. The provider then receives the catalog identity, the
+    /// confirmed visibility and the exact title and text, once, and the receipt survives a restart.
+    /// </summary>
+    [Fact]
+    [EpicRequirement("BR-REVIEW-ISSUES")]
+    public async Task OpenAsync_AdmittedFinding_OpensOnceAndRetainsReceipt()
+    {
+        var probe = new IssueProviderProbe();
+        await using ReviewsScenario scenario = await CreateAsync(probe);
+        string id = await RegisterAsync(scenario);
+
+        FindingIssueTarget target = await scenario.ExecuteAsync<IFindingIssueService, FindingIssueTarget>((service, token) =>
+            service.GetTargetAsync(ReviewsScenario.Workspace, id, token));
+        var command = new OpenFindingIssue(ReviewsScenario.Workspace, id, "issue-revision", Guid.NewGuid(),
+            "Queue drops a request", "Exact **text**\r\n\r\nSelected evidence.", target.Visibility);
+        FindingIssueReceipt opened = await OpenAsync(scenario, command);
+
+        Assert.Equal(new FindingIssueTarget("Repository", new Uri("https://github.com/organization/repository"), RepositoryVisibility.Internal, true), target);
+        Assert.Equal(FindingIssueStatus.Opened, opened.Status);
+        Assert.Equal(command.Title, opened.Title);
+        Assert.Equal(command.Body, opened.Body);
+        Assert.Equal(scenario.Clock.Now, opened.OpenedAt);
+        Assert.Equal(new IssueReferenceDto(s_identity, 55, "6430608264", new Uri("https://github.com/organization/repository/issues/55")), opened.Issue);
+        (string Origin, ProviderRepositoryDto Repository, RepositoryVisibility Confirmed, IssueDraftDto Draft) sent = Assert.Single(probe.Created);
+        Assert.Equal("origin:github", sent.Origin);
+        Assert.Equal(s_identity, sent.Repository);
+        Assert.Equal(RepositoryVisibility.Internal, sent.Confirmed);
+        Assert.Equal(new IssueDraftDto(command.Title, command.Body), sent.Draft);
+        await scenario.RestartAsync();
+        Assert.Equal(opened, await OpenAsync(scenario, command));
+        Assert.Single(probe.Created);
+        Contracts.FindingDetail detail = (await scenario.FindingAsync(id))!;
+        Assert.Equal(opened, Assert.Single(detail.Issues));
+        Assert.True(detail.Summary.HasOpenedIssue);
+        Assert.True(Assert.Single((await scenario.SnapshotAsync()).Findings.Items).HasOpenedIssue);
+        FindingResponse original = (await scenario.ExecuteAsync<IFindingService, FindingResponse?>((store, token) => store.GetAsync(id, token).AsTask()))!;
+        Assert.Empty(original.Detail!.Notes);
+    }
+
+    /// <summary>
+    /// Changed content cannot reuse an operation key or obtain another provider write.
+    /// </summary>
+    [Fact]
+    [EpicRequirement("BR-REVIEW-ISSUES")]
+    public async Task OpenAsync_ReusedKeyWithChangedContent_RejectsBeforeSecondDispatch()
+    {
+        var probe = new IssueProviderProbe();
+        await using ReviewsScenario scenario = await CreateAsync(probe);
+        string id = await RegisterAsync(scenario);
+        OpenFindingIssue command = Command(id);
+        await OpenAsync(scenario, command);
+
+        await Assert.ThrowsAsync<ReviewConflictException>(() => OpenAsync(scenario, command with { Title = "Another title" }));
+        await Assert.ThrowsAsync<ReviewConflictException>(() => OpenAsync(scenario, command with { ConfirmedVisibility = RepositoryVisibility.Public }));
+
+        Assert.Single(probe.Created);
+    }
+
+    /// <summary>
+    /// A Finding keeps one opened issue: another operation key is refused before it reaches the provider.
+    /// </summary>
+    [Fact]
+    [EpicRequirement("BR-REVIEW-ISSUES")]
+    public async Task OpenAsync_FindingWithAnOpenedIssue_RejectsAnotherKeyWithoutDispatch()
+    {
+        var probe = new IssueProviderProbe();
+        await using ReviewsScenario scenario = await CreateAsync(probe);
+        string id = await RegisterAsync(scenario);
+        await OpenAsync(scenario, Command(id));
+
+        ReviewConflictException error = await Assert.ThrowsAsync<ReviewConflictException>(() => OpenAsync(scenario, Command(id)));
+
+        Assert.Contains("already has an issue", error.Message, StringComparison.Ordinal);
+        Assert.Single(probe.Created);
+        Assert.Single((await scenario.FindingAsync(id))!.Issues);
+    }
+
+    /// <summary>
+    /// Foreign scope, a superseded revision, an unusable draft and a repository without one resolved provider
+    /// identity never reach a provider.
+    /// </summary>
+    [Theory]
+    [InlineData("workspace")]
+    [InlineData("revision")]
+    [InlineData("blank-title")]
+    [InlineData("title-lines")]
+    [InlineData("title-length")]
+    [InlineData("body-length")]
+    [InlineData("no-identity")]
+    [InlineData("two-identities")]
+    [EpicRequirement("BR-REVIEW-ISSUES")]
+    public async Task OpenAsync_InvalidScopeDraftOrRepository_RejectsWithoutDispatch(string invalid)
+    {
+        var probe = new IssueProviderProbe();
+        await using ReviewsScenario scenario = await CreateAsync(probe);
+        string id = await RegisterAsync(scenario);
+        scenario.Catalog.HostedRepositories = invalid switch
+        {
+            "no-identity" => [new HostedRepository(Guid.NewGuid(), "organization/repository", null)],
+            "two-identities" => [.. scenario.Catalog.HostedRepositories, new HostedRepository(Guid.NewGuid(), "other/repository", s_identity with { NativeRepositoryId = "2" })],
+            _ => scenario.Catalog.HostedRepositories
+        };
+        OpenFindingIssue command = Command(id) with
+        {
+            WorkspaceId = invalid == "workspace" ? ReviewsScenario.ForeignWorkspace : ReviewsScenario.Workspace,
+            RevisionId = invalid == "revision" ? "other-revision" : "issue-revision",
+            Title = invalid switch
+            {
+                "blank-title" => " ",
+                "title-lines" => "Two\nlines",
+                "title-length" => new string('t', 257),
+                _ => "Queue drops a request"
+            },
+            Body = invalid == "body-length" ? new string('b', 65537) : "Text"
+        };
+
+        // A Finding outside the workspace does not exist for the caller, a superseded revision conflicts with
+        // what is retained, and everything else is invalid input.
+        Type expected = invalid switch
+        {
+            "workspace" => typeof(ReviewNotFoundException),
+            "revision" => typeof(ReviewConflictException),
+            _ => typeof(ReviewValidationException)
+        };
+        Exception error = await Assert.ThrowsAnyAsync<Exception>(() => OpenAsync(scenario, command));
+
+        Assert.IsType(expected, error);
+        Assert.Empty(probe.Created);
+        Assert.Equal(0, probe.TargetReads);
+        Assert.Empty((await scenario.FindingAsync(id))!.Issues);
+    }
+
+    /// <summary>
+    /// Losing a provider response retains uncertainty and blocks redispatch of the same key, also after a restart.
+    /// </summary>
+    [Fact]
+    [EpicRequirement("BR-REVIEW-ISSUES")]
+    public async Task OpenAsync_ProviderResponseLost_BlocksDuplicateAcrossRestart()
+    {
+        var probe = new IssueProviderProbe
+        {
+            Failure = new PullRequestAccessException("Response lost.", PullRequestFailureKind.Unavailable) { WriteMayHaveCompleted = true }
+        };
+        await using ReviewsScenario scenario = await CreateAsync(probe);
+        string id = await RegisterAsync(scenario);
+        OpenFindingIssue command = Command(id);
+
+        FindingIssueReceipt uncertain = await OpenAsync(scenario, command);
+
+        Assert.Equal(FindingIssueStatus.Uncertain, uncertain.Status);
+        Assert.Null(uncertain.Issue);
+        Assert.DoesNotContain("Response lost", uncertain.Message, StringComparison.Ordinal);
+        Assert.False(Assert.Single((await scenario.SnapshotAsync()).Findings.Items).HasOpenedIssue);
+        await scenario.RestartAsync();
+        probe.Failure = null;
+        Assert.Equal(uncertain, await OpenAsync(scenario, command));
+        Assert.Single(probe.Created);
+        Assert.Equal(uncertain, Assert.Single((await scenario.FindingAsync(id))!.Issues));
+    }
+
+    /// <summary>
+    /// A refusal the provider reports before writing is retained with its message, and the same operation may
+    /// be sent again once the cause is gone.
+    /// </summary>
+    [Theory]
+    [InlineData(PullRequestFailureKind.Permission)]
+    [InlineData(PullRequestFailureKind.StaleRevision)]
+    [InlineData(PullRequestFailureKind.UnsupportedOperation)]
+    [EpicRequirement("BR-REVIEW-ISSUES")]
+    public async Task OpenAsync_ProviderRefusal_IsRetainedAndAllowsAnExplicitRetry(PullRequestFailureKind kind)
+    {
+        var probe = new IssueProviderProbe { Failure = new PullRequestAccessException("The provider refused.", kind) };
+        await using ReviewsScenario scenario = await CreateAsync(probe);
+        string id = await RegisterAsync(scenario);
+        OpenFindingIssue command = Command(id);
+
+        FindingIssueReceipt rejected = await OpenAsync(scenario, command);
+        probe.Failure = null;
+        FindingIssueReceipt opened = await OpenAsync(scenario, command);
+
+        Assert.Equal(FindingIssueStatus.Rejected, rejected.Status);
+        Assert.Equal("The provider refused.", rejected.Message);
+        Assert.Equal(FindingIssueStatus.Opened, opened.Status);
+        Assert.Equal(2, probe.Created.Count);
+        Assert.Equal(opened, Assert.Single((await scenario.FindingAsync(id))!.Issues));
+    }
+
+    /// <summary>
+    /// An uncertain attempt is the author's to check at the provider. It does not lock the Finding: another
+    /// operation key may open the issue.
+    /// </summary>
+    [Fact]
+    [EpicRequirement("BR-REVIEW-ISSUES")]
+    public async Task OpenAsync_UncertainAttempt_DoesNotBlockANewKey()
+    {
+        var probe = new IssueProviderProbe
+        {
+            Failure = new PullRequestAccessException("Response lost.", PullRequestFailureKind.Unavailable) { WriteMayHaveCompleted = true }
+        };
+        await using ReviewsScenario scenario = await CreateAsync(probe);
+        string id = await RegisterAsync(scenario);
+        FindingIssueReceipt uncertain = await OpenAsync(scenario, Command(id));
+        probe.Failure = null;
+
+        FindingIssueReceipt opened = await OpenAsync(scenario, Command(id));
+
+        Assert.Equal(FindingIssueStatus.Uncertain, uncertain.Status);
+        Assert.Equal(FindingIssueStatus.Opened, opened.Status);
+        Assert.Equal(2, (await scenario.FindingAsync(id))!.Issues.Length);
+    }
+
+    /// <summary>
+    /// A receipt that names another repository means an issue exists somewhere unexpected: the attempt is
+    /// uncertain, never opened.
+    /// </summary>
+    [Fact]
+    [EpicRequirement("BR-REVIEW-ISSUES")]
+    public async Task OpenAsync_ReceiptForAnotherRepository_IsRetainedAsUncertain()
+    {
+        var probe = new IssueProviderProbe
+        {
+            Answer = repository => new IssueReferenceDto(repository with { NativeRepositoryId = "999" }, 55, "1", new Uri("https://github.com/other/repository/issues/55"))
+        };
+        await using ReviewsScenario scenario = await CreateAsync(probe);
+        string id = await RegisterAsync(scenario);
+
+        FindingIssueReceipt receipt = await OpenAsync(scenario, Command(id));
+
+        Assert.Equal(FindingIssueStatus.Uncertain, receipt.Status);
+        Assert.Null(receipt.Issue);
+        Assert.False((await scenario.FindingAsync(id))!.Summary.HasOpenedIssue);
+    }
+
+    /// <summary>
+    /// An issue the provider acknowledged is retained although the caller cancelled right after the dispatch.
+    /// </summary>
+    [Fact]
+    [EpicRequirement("BR-REVIEW-ISSUES")]
+    public async Task OpenAsync_CallerCancelsAfterDispatch_StillRetainsTheOpenedIssue()
+    {
+        var probe = new IssueProviderProbe();
+        await using ReviewsScenario scenario = await CreateAsync(probe);
+        string id = await RegisterAsync(scenario);
+        using var caller = CancellationTokenSource.CreateLinkedTokenSource(scenario.Token);
+        probe.AfterDispatch = caller.Cancel;
+        OpenFindingIssue command = Command(id);
+
+        FindingIssueReceipt opened = await scenario.ExecuteAsync<IFindingIssueService, FindingIssueReceipt>((service, _) => service.OpenAsync(command, caller.Token));
+
+        Assert.True(caller.IsCancellationRequested);
+        Assert.Equal(FindingIssueStatus.Opened, opened.Status);
+        Assert.Equal(opened, Assert.Single((await scenario.FindingAsync(id))!.Issues));
+        Assert.Single(probe.Created);
+    }
+
+    /// <summary>
+    /// The target read answers only inside the workspace and only for a repository with one resolved identity.
+    /// </summary>
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    [EpicRequirement("BR-REVIEW-ISSUES")]
+    public async Task GetTargetAsync_ForeignWorkspaceOrUnresolvedRepository_ReadsNothingFromTheProvider(bool foreignWorkspace)
+    {
+        var probe = new IssueProviderProbe();
+        await using ReviewsScenario scenario = await CreateAsync(probe);
+        string id = await RegisterAsync(scenario);
+        if (!foreignWorkspace)
+        {
+            scenario.Catalog.HostedRepositories = [];
+        }
+
+        Exception error = await Assert.ThrowsAnyAsync<Exception>(() => scenario.ExecuteAsync<IFindingIssueService, FindingIssueTarget>((service, token) =>
+            service.GetTargetAsync(foreignWorkspace ? ReviewsScenario.ForeignWorkspace : ReviewsScenario.Workspace, id, token)));
+
+        Assert.IsType(foreignWorkspace ? typeof(ReviewNotFoundException) : typeof(ReviewValidationException), error);
+        Assert.Equal(0, probe.TargetReads);
+    }
+
+    private static OpenFindingIssue Command(string findingId) =>
+        new(ReviewsScenario.Workspace, findingId, "issue-revision", Guid.NewGuid(), "Queue drops a request", "Text", RepositoryVisibility.Internal);
+
+    private static Task<FindingIssueReceipt> OpenAsync(ReviewsScenario scenario, OpenFindingIssue command) =>
+        scenario.ExecuteAsync<IFindingIssueService, FindingIssueReceipt>((service, token) => service.OpenAsync(command, token));
+
+    private static async Task<ReviewsScenario> CreateAsync(IssueProviderProbe probe)
+    {
+        ReviewsScenario scenario = await ReviewsScenario.CreateAsync((services, _) =>
+        {
+            services.AddSingleton<IRepositoryIssueService>(probe);
+            services.AddSingleton<IGitOriginQueryService>(probe);
+        });
+        scenario.Catalog.HostedRepositories = [new HostedRepository(Guid.NewGuid(), "organization/repository", s_identity)];
+        return scenario;
+    }
+
+    private static async Task<string> RegisterAsync(ReviewsScenario scenario)
+    {
+        var request = new RegisterFindingRequest("issue-finding", "Concern", "Consequence", "owner", "REPO", "issue-revision", 1,
+            "High", "", ReviewsScenario.Repository, new(CodeExcerpts: [new(new("REPO", "head", "src/file.cs", "2-5"),
+                "two\r\nthree\r\nfour\r\nfive", "primary")]), PullRequest: null);
+        FindingResponse finding = await scenario.ExecuteAsync<IFindingService, FindingResponse>((service, token) => service.RegisterAsync(request, token).AsTask());
+        return finding.Id;
+    }
+
+    private sealed class IssueProviderProbe : IRepositoryIssueService, IGitOriginQueryService
+    {
+        internal List<(string Origin, ProviderRepositoryDto Repository, RepositoryVisibility Confirmed, IssueDraftDto Draft)> Created { get; } = [];
+        internal int TargetReads { get; private set; }
+        internal Exception? Failure { get; set; }
+        internal Func<ProviderRepositoryDto, IssueReferenceDto>? Answer { get; set; }
+        internal Action? AfterDispatch { get; set; }
+
+        public Task<string> GetOriginAsync(string? checkoutPath, CancellationToken cancellationToken) => Task.FromResult("origin:github");
+
+        public Task<IssueTargetDto> GetTargetAsync(string origin, ProviderRepositoryDto repository, CancellationToken cancellationToken)
+        {
+            TargetReads++;
+            return Task.FromResult(new IssueTargetDto(repository, RepositoryVisibility.Internal, true, new Uri("https://github.com/organization/repository")));
+        }
+
+        public Task<IssueReferenceDto> CreateAsync(string origin, ProviderRepositoryDto repository, RepositoryVisibility confirmedVisibility,
+            IssueDraftDto draft, CancellationToken cancellationToken)
+        {
+            Created.Add((origin, repository, confirmedVisibility, draft));
+            AfterDispatch?.Invoke();
+            return Failure is { } failure
+                ? Task.FromException<IssueReferenceDto>(failure)
+                : Task.FromResult(Answer?.Invoke(repository)
+                    ?? new IssueReferenceDto(repository, 55, "6430608264", new Uri("https://github.com/organization/repository/issues/55")));
+        }
+    }
+}

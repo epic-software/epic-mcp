@@ -16,13 +16,15 @@ namespace Epic.Reviews;
 /// Publication is kept apart from Finding evidence. The dispatch claim is committed before the provider is
 /// called, so a restart cannot send the same comment twice. Native placement is left to the selected provider.
 /// </remarks>
-/// <param name="publications">Reads the publication target and retains the dispatch claim and its outcome.</param>
+/// <param name="targets">Reads what may be published for a Finding.</param>
+/// <param name="publications">Retains the dispatch claim and its outcome.</param>
 /// <param name="catalog">Resolves the checkout of the repository the Finding belongs to.</param>
 /// <param name="origins">Reads the Git origin of that checkout.</param>
 /// <param name="comments">Sends the comment to the provider.</param>
 /// <param name="clock">Supplies the time an acknowledged comment was posted.</param>
-public sealed class FindingCommentService(IFindingCommentPublicationStorage publications, IWorkspaceCatalogQueryService catalog,
-    IGitOriginQueryService origins, IPullRequestCommentService comments, TimeProvider clock) : IFindingCommentService
+public sealed class FindingCommentService(IFindingPublicationTargetReader targets, IFindingCommentPublicationStorage publications,
+    IWorkspaceCatalogQueryService catalog, IGitOriginQueryService origins, IPullRequestCommentService comments, TimeProvider clock)
+    : IFindingCommentService
 {
     private const int MaximumBodyLength = 65000;
     private const string UncertainMessage = "Posting may have completed. Check the pull request before posting another comment. This operation will not send a duplicate.";
@@ -34,9 +36,9 @@ public sealed class FindingCommentService(IFindingCommentPublicationStorage publ
         ArgumentNullException.ThrowIfNull(command);
         cancellationToken.ThrowIfCancellationRequested();
         FindingId findingId = Validate(command);
-        FindingPublicationTarget target = await publications.FindTargetAsync(command.WorkspaceId, findingId, cancellationToken)
+        FindingPublicationTarget target = await targets.FindTargetAsync(command.WorkspaceId, findingId, cancellationToken)
             ?? throw new ReviewNotFoundException("The Finding is unavailable in this workspace.");
-        ConcernContentRevision revision = SelectRevision(target, command.RevisionId);
+        ConcernContentRevision revision = target.SelectRevision(command.RevisionId);
         RequirePlacementInsideCapturedCode(command.Placement, revision);
         RepositoryCheckout checkout = catalog.ListRepositories(command.WorkspaceId, cancellationToken: cancellationToken)
             .SingleOrDefault(row => row.RepositoryId == target.RepositoryId)
@@ -123,18 +125,6 @@ public sealed class FindingCommentService(IFindingCommentPublicationStorage publ
         }
 
         return new FindingId(command.FindingId);
-    }
-
-    private static ConcernContentRevision SelectRevision(FindingPublicationTarget target, string revisionId)
-    {
-        if (revisionId == target.CurrentRevision.Reference.RevisionId.Value)
-        {
-            return target.CurrentRevision;
-        }
-
-        return revisionId == target.InitialRevision.Reference.RevisionId.Value
-            ? target.InitialRevision
-            : throw new ReviewConflictException("The selected Finding revision is no longer available. Refresh the Finding.");
     }
 
     private static void RequirePlacementInsideCapturedCode(CommentAnchorDto? placement, ConcernContentRevision revision)

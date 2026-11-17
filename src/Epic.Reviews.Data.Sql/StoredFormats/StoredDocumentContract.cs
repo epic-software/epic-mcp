@@ -1,6 +1,7 @@
 using System.Reflection;
 using System.Text.Json.Serialization.Metadata;
 using Epic.Reviews.Contracts.Comments;
+using Epic.Reviews.Contracts.Issues;
 using Epic.Reviews.Contracts.PullRequests;
 using Epic.Reviews.Domain;
 using Epic.Reviews.Domain.Base;
@@ -136,6 +137,26 @@ internal static class StoredDocumentContract
             new("comment", nameof(Contracts.FindingCommentReceipt.Comment)),
             new("message", nameof(Contracts.FindingCommentReceipt.Message)),
             new("postedAt", nameof(Contracts.FindingCommentReceipt.PostedAt))
+        ],
+        [typeof(Contracts.FindingIssueReceipt)] =
+        [
+            new("operationKey", nameof(Contracts.FindingIssueReceipt.OperationKey)),
+            new("findingId", nameof(Contracts.FindingIssueReceipt.FindingId)),
+            new("revisionId", nameof(Contracts.FindingIssueReceipt.RevisionId)),
+            new("title", nameof(Contracts.FindingIssueReceipt.Title)),
+            new("body", nameof(Contracts.FindingIssueReceipt.Body)),
+            new("confirmedVisibility", nameof(Contracts.FindingIssueReceipt.ConfirmedVisibility)),
+            new("status", nameof(Contracts.FindingIssueReceipt.Status)),
+            new("issue", nameof(Contracts.FindingIssueReceipt.Issue)),
+            new("message", nameof(Contracts.FindingIssueReceipt.Message)),
+            new("openedAt", nameof(Contracts.FindingIssueReceipt.OpenedAt))
+        ],
+        [typeof(IssueReferenceDto)] =
+        [
+            new("repository", nameof(IssueReferenceDto.Repository)),
+            new("number", nameof(IssueReferenceDto.Number)),
+            new("issueId", nameof(IssueReferenceDto.IssueId)),
+            new("webUrl", nameof(IssueReferenceDto.WebUrl))
         ],
         [typeof(CommentAnchorDto)] =
         [

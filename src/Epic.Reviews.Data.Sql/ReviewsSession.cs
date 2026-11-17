@@ -23,6 +23,7 @@ internal sealed class ReviewsSession
         Flags = new FlagStore(db, revisions);
         PullRequests = new PullRequestStore(db);
         Publications = new PublicationStore(db);
+        IssuePublications = new IssuePublicationStore(db);
         Summaries = new ReviewSummaryStore(db);
     }
 
@@ -45,6 +46,11 @@ internal sealed class ReviewsSession
     /// Loads and stages the publication attempts of Finding comments.
     /// </summary>
     internal PublicationStore Publications { get; }
+
+    /// <summary>
+    /// Loads and stages the attempts to open an issue for a Finding.
+    /// </summary>
+    internal IssuePublicationStore IssuePublications { get; }
 
     /// <summary>
     /// Defines the inventory queries.

@@ -53,11 +53,16 @@ public sealed class SqliteReviewQueryService(ReviewsUnitOfWork unitOfWork, IWork
                     .ConfigureAwait(false);
                 string[] findingIds = findings.Select(row => row.Id).ToArray();
                 List<string> posted = await session.Publications.ListPostedFindingIdsAsync(findingIds, cancellationToken).ConfigureAwait(false);
+                List<string> opened = await session.IssuePublications.ListOpenedFindingIdsAsync(findingIds, cancellationToken).ConfigureAwait(false);
                 return new ReviewSnapshot(
                     Page(
                         findings,
                         query.PageSize,
-                        row => ReviewSummaryMapper.ToFindingSummary(row, labels) with { HasPostedComment = posted.Contains(row.Id) }),
+                        row => ReviewSummaryMapper.ToFindingSummary(row, labels) with
+                        {
+                            HasPostedComment = posted.Contains(row.Id),
+                            HasOpenedIssue = opened.Contains(row.Id)
+                        }),
                     Page(flags, query.PageSize, row => ReviewSummaryMapper.ToFlagSummary(row, labels)));
             },
             cancellationToken);
@@ -90,9 +95,19 @@ public sealed class SqliteReviewQueryService(ReviewsUnitOfWork unitOfWork, IWork
                     .ListForFindingAsync(findingId, cancellationToken)
                     .ConfigureAwait(false);
                 bool hasPostedComment = publications.Any(publication => publication.Status == FindingCommentStatus.Posted);
-                return new FindingDetail(ReviewSummaryMapper.ToFindingSummary(summary, labels) with { HasPostedComment = hasPostedComment }, initial, current)
+                List<FindingIssuePublicationRow> issues = await session.IssuePublications
+                    .ListForFindingAsync(findingId, cancellationToken)
+                    .ConfigureAwait(false);
+                bool hasOpenedIssue = issues.Any(publication => publication.Status == FindingIssueStatus.Opened);
+                FindingSummary detailSummary = ReviewSummaryMapper.ToFindingSummary(summary, labels) with
                 {
-                    Comments = [.. publications.Select(PublicationRowMapper.ToReceipt)]
+                    HasPostedComment = hasPostedComment,
+                    HasOpenedIssue = hasOpenedIssue
+                };
+                return new FindingDetail(detailSummary, initial, current)
+                {
+                    Comments = [.. publications.Select(PublicationRowMapper.ToReceipt)],
+                    Issues = [.. issues.Select(IssuePublicationRowMapper.ToReceipt)]
                 };
             },
             cancellationToken);

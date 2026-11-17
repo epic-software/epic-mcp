@@ -10,6 +10,7 @@
 | `Epic.Reviews.Contracts.Findings` | `IFindingService`, `RegisterFindingRequest` and the `FindingResponse` family | Consumers need the use-case boundary without application implementation types. |
 | `Epic.Reviews.Contracts.Evidence` | Authored evidence payloads shared by Finding and Flag inputs | Both inputs must preserve the same source pins, inventory states and provenance. |
 | `Epic.Reviews.Contracts.PullRequests` | Provider observations and pull request payloads | Provider identity crosses the boundary without exposing the aggregate that validates it. |
+| `Epic.Reviews.Contracts.Issues` | `IRepositoryIssueService` and its target, draft and reference records | A provider opens an issue behind one port; the caller names the repository and the visibility it confirmed. |
 
 - `FindingRegistration` stays in the application project because its admitted facts contain domain value objects and a validated revision.
 - `FindingRequestMapper`, `EvidencePayloadMapper` and `PullRequestPayloadMapper` perform domain conversion. `FindingResponseMapper` projects retained Finding state.

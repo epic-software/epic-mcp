@@ -12,7 +12,7 @@ namespace Epic.Reviews.Data.Sql;
 /// </summary>
 public static class ReviewsPersistence
 {
-    private const string RequiredMigration = "ConsolidatedBaseline";
+    private const string RequiredMigration = "AddFindingIssuePublications";
 
     /// <summary>
     /// Registers the storage and query adapters against one database file.
@@ -39,7 +39,9 @@ public static class ReviewsPersistence
         services.AddSingleton<IFindingStorageService, SqliteFindingStorageService>();
         services.AddSingleton<IFlagRegistrationStorageService, SqliteFlagStorageService>();
         services.AddSingleton<IReviewQueryService, SqliteReviewQueryService>();
+        services.AddSingleton<IFindingPublicationTargetReader, SqliteFindingPublicationTargetReader>();
         services.AddSingleton<IFindingCommentPublicationStorage, SqliteFindingCommentPublicationStorage>();
+        services.AddSingleton<IFindingIssuePublicationStorage, SqliteFindingIssuePublicationStorage>();
         services.AddSingleton<IFlagDecisionStorageService, SqliteFlagDecisionStorageService>();
         return services;
     }

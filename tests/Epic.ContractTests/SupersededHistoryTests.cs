@@ -3,6 +3,8 @@ using Epic.Infra.Sqlite;
 using Epic.Workspace.Contracts;
 using Epic.Workspace.Data.Sql;
 using Microsoft.EntityFrameworkCore;
+using Microsoft.EntityFrameworkCore.Infrastructure;
+using Microsoft.EntityFrameworkCore.Migrations;
 using Xunit;
 
 namespace Epic.ContractTests;
@@ -44,8 +46,8 @@ public sealed class SupersededHistoryTests
     {
         using var directory = new TemporaryDirectory();
         string path = Path.Combine(directory.Path, "epic.db");
-        await EpicDatabaseMigrator.ApplyAsync(path);
         await using EpicDbContext db = EpicDbContextFactory.Create(path);
+        await MigrateToBaselineAsync(db);
         string workspace = Guid.NewGuid().ToString("D");
         db.InsertWorkspace(workspace, WorkspaceCatalogScope.OrganizationId.ToString("D"), "retained", "Retained workspace");
         await RecordAsync(db, s_superseded);
@@ -69,8 +71,8 @@ public sealed class SupersededHistoryTests
     {
         using var directory = new TemporaryDirectory();
         string path = Path.Combine(directory.Path, "epic.db");
-        await EpicDatabaseMigrator.ApplyAsync(path);
         await using EpicDbContext db = EpicDbContextFactory.Create(path);
+        await MigrateToBaselineAsync(db);
         await RecordAsync(db, s_superseded[..^1]);
 
         SqliteSchemaException error = await Assert.ThrowsAsync<SqliteSchemaException>(() =>
@@ -97,6 +99,12 @@ public sealed class SupersededHistoryTests
 
         Assert.Equal(s_superseded, await db.Database.GetAppliedMigrationsAsync());
     }
+
+    /// <summary>
+    /// Gives the file the schema the superseded history ended at: the baseline, without any later migration.
+    /// </summary>
+    private static Task MigrateToBaselineAsync(EpicDbContext db) =>
+        db.GetService<IMigrator>().MigrateAsync(db.Database.GetMigrations().First());
 
     private static async Task RecordAsync(EpicDbContext db, string[] history)
     {

@@ -6,6 +6,7 @@ using Epic.Reviews.Contracts;
 using Epic.Reviews.Contracts.Comments;
 using Epic.Reviews.Contracts.Evidence;
 using Epic.Reviews.Contracts.Findings;
+using Epic.Reviews.Contracts.Issues;
 using Epic.Reviews.Contracts.PullRequests;
 using Epic.Reviews.Data.Sql;
 using Epic.Reviews.Domain;
@@ -35,6 +36,9 @@ public sealed class ReviewsStorageContractTests
     private const string GoldenSourceRepository = """{"Provider":"github","Organization":"fork-owner","NativeRepositoryId":"native-2"}""";
     private const string GoldenReceipt = """{"operationKey":"20000000-0000-0000-0000-0000000000cc","findingId":"FINDING","revisionId":"golden-r1","body":"Body","placement":{"path":"src/File.cs","startLine":10,"endLine":11,"sourceRevision":"commit-1"},"status":"Posted","comment":{"pullRequest":{"repository":{"provider":"github","organization":"acme","nativeRepositoryId":"native-1"},"reference":"number:42"},"kind":1,"commentId":"c-1","threadId":"t-1"},"message":null,"postedAt":"2026-01-03T04:05:06+00:00"}""";
 
+    private const string GoldenIssueReceipt = """{"operationKey":"30000000-0000-0000-0000-0000000000dd","findingId":"FINDING","revisionId":"golden-r1","title":"Title","body":"Body","confirmedVisibility":"Internal","status":"Opened","issue":{"repository":{"provider":"github","organization":"acme","nativeRepositoryId":"native-1"},"number":55,"issueId":"6430608264","webUrl":"https://github.com/acme/repo/issues/55"},"message":null,"openedAt":"2026-01-03T04:05:06+00:00"}""";
+
+    private static readonly ProviderRepositoryDto IssueRepository = new("github", "acme", "native-1");
     private static readonly CancellationToken Token = CancellationToken.None;
     private static readonly DateTimeOffset Now = new(2026, 1, 3, 4, 5, 6, TimeSpan.FromHours(2));
     // The repository the frozen fingerprint vector was computed for; the fingerprint covers the repository identity.
@@ -152,6 +156,101 @@ public sealed class ReviewsStorageContractTests
         Assert.Contains("different content or placement", error.Message, StringComparison.Ordinal);
     }
 
+    [Fact, Trait("Requirement", "review-stored-formats")]
+    public async Task CompleteAsync_OpenedIssue_StoresTheFrozenReceiptAndReadsItBack()
+    {
+        using var directory = new TemporaryDirectory();
+        Store store = await Store.CreateAsync(directory);
+        FindingResponse registered = await store.Findings.RegisterAsync(Golden(), Token);
+        var command = new OpenFindingIssue(CatalogSeed.Workspace, registered.Id, "golden-r1", new Guid("30000000-0000-0000-0000-0000000000dd"),
+            "Title", "Body", RepositoryVisibility.Internal);
+        byte[] fingerprint = RegistrationFingerprint.ForIssue(command, IssueRepository);
+        FindingIssueClaim claim = await store.Issues.ClaimAsync(command, fingerprint, Token);
+        FindingIssueReceipt opened = claim.Receipt with
+        {
+            Status = FindingIssueStatus.Opened,
+            Issue = new IssueReferenceDto(IssueRepository, 55, "6430608264", new Uri("https://github.com/acme/repo/issues/55")),
+            Message = null,
+            OpenedAt = new DateTimeOffset(2026, 1, 3, 4, 5, 6, TimeSpan.Zero)
+        };
+
+        await store.Issues.CompleteAsync(opened, Token);
+
+        Assert.True(claim.Dispatch);
+        Assert.Equal(FindingIssueStatus.Uncertain, claim.Receipt.Status);
+        Assert.Equal(GoldenIssueReceipt.Replace("FINDING", registered.Id, StringComparison.Ordinal),
+            await store.ScalarAsync<string>("SELECT ReceiptJson AS Value FROM FindingIssuePublications"));
+        Assert.Equal("Opened", await store.ScalarAsync<string>("SELECT Status AS Value FROM FindingIssuePublications"));
+        FindingIssueClaim replay = await store.Issues.ClaimAsync(command, fingerprint, Token);
+        Assert.False(replay.Dispatch);
+        Assert.Equal(opened, replay.Receipt);
+        FindingDetail detail = (await store.Query.FindFindingAsync(CatalogSeed.Workspace, registered.Id, Token))!;
+        Assert.Equal(opened, Assert.Single(detail.Issues));
+        Assert.True(detail.Summary.HasOpenedIssue);
+        ReviewSnapshot inventory = await store.Query.ReadAsync(new ReviewQuery(CatalogSeed.Workspace), Token);
+        Assert.True(Assert.Single(inventory.Findings.Items).HasOpenedIssue);
+    }
+
+    [Fact, Trait("Requirement", "review-storage-failures")]
+    public async Task ClaimAsync_IssueKeyWithOtherContent_ReportsConflict()
+    {
+        using var directory = new TemporaryDirectory();
+        Store store = await Store.CreateAsync(directory);
+        FindingResponse registered = await store.Findings.RegisterAsync(Golden(), Token);
+        var command = new OpenFindingIssue(CatalogSeed.Workspace, registered.Id, "golden-r1", Guid.NewGuid(), "Title", "Body", RepositoryVisibility.Private);
+        await store.Issues.ClaimAsync(command, RegistrationFingerprint.ForIssue(command, IssueRepository), Token);
+        OpenFindingIssue other = command with { ConfirmedVisibility = RepositoryVisibility.Public };
+
+        ReviewConflictException error = await Assert.ThrowsAsync<ReviewConflictException>(() =>
+            store.Issues.ClaimAsync(other, RegistrationFingerprint.ForIssue(other, IssueRepository), Token));
+
+        Assert.Contains("different issue", error.Message, StringComparison.Ordinal);
+    }
+
+    [Fact, Trait("Requirement", "finding-issue-publication")]
+    public async Task ClaimAsync_RejectedIssue_MayBeClaimedAgainAndAnUncertainOneMayNot()
+    {
+        using var directory = new TemporaryDirectory();
+        Store store = await Store.CreateAsync(directory);
+        FindingResponse registered = await store.Findings.RegisterAsync(Golden(), Token);
+        var command = new OpenFindingIssue(CatalogSeed.Workspace, registered.Id, "golden-r1", Guid.NewGuid(), "Title", "Body", RepositoryVisibility.Private);
+        byte[] fingerprint = RegistrationFingerprint.ForIssue(command, IssueRepository);
+        FindingIssueClaim first = await store.Issues.ClaimAsync(command, fingerprint, Token);
+
+        FindingIssueClaim whileUncertain = await store.Issues.ClaimAsync(command, fingerprint, Token);
+        await store.Issues.CompleteAsync(first.Receipt with { Status = FindingIssueStatus.Rejected, Message = "Refused." }, Token);
+        FindingIssueClaim afterRejection = await store.Issues.ClaimAsync(command, fingerprint, Token);
+
+        Assert.False(whileUncertain.Dispatch);
+        Assert.Equal(FindingIssueStatus.Uncertain, whileUncertain.Receipt.Status);
+        Assert.True(afterRejection.Dispatch);
+    }
+
+    [Fact, Trait("Requirement", "finding-issue-publication")]
+    public async Task ClaimAsync_FindingWithAnOpenedIssue_AdmitsNoOtherKeyAndTheStoreKeepsOneOpenedIssue()
+    {
+        using var directory = new TemporaryDirectory();
+        Store store = await Store.CreateAsync(directory);
+        FindingResponse registered = await store.Findings.RegisterAsync(Golden(), Token);
+        var first = new OpenFindingIssue(CatalogSeed.Workspace, registered.Id, "golden-r1", Guid.NewGuid(), "Title", "Body", RepositoryVisibility.Private);
+        OpenFindingIssue second = first with { OperationKey = Guid.NewGuid() };
+        var reference = new IssueReferenceDto(IssueRepository, 55, "6430608264", new Uri("https://github.com/acme/repo/issues/55"));
+        FindingIssueClaim firstClaim = await store.Issues.ClaimAsync(first, RegistrationFingerprint.ForIssue(first, IssueRepository), Token);
+        // Both attempts are in flight before either one has an outcome.
+        FindingIssueClaim secondClaim = await store.Issues.ClaimAsync(second, RegistrationFingerprint.ForIssue(second, IssueRepository), Token);
+        await store.Issues.CompleteAsync(firstClaim.Receipt with { Status = FindingIssueStatus.Opened, Issue = reference, Message = null, OpenedAt = Now }, Token);
+
+        ReviewStorageException raced = await Assert.ThrowsAsync<ReviewStorageException>(() => store.Issues.CompleteAsync(
+            secondClaim.Receipt with { Status = FindingIssueStatus.Opened, Issue = reference with { Number = 56 }, Message = null, OpenedAt = Now }, Token));
+        OpenFindingIssue third = first with { OperationKey = Guid.NewGuid() };
+        ReviewConflictException refused = await Assert.ThrowsAsync<ReviewConflictException>(() =>
+            store.Issues.ClaimAsync(third, RegistrationFingerprint.ForIssue(third, IssueRepository), Token));
+
+        Assert.NotNull(raced);
+        Assert.Contains("already has an issue", refused.Message, StringComparison.Ordinal);
+        Assert.Equal(1L, await store.ScalarAsync<long>("SELECT COUNT(*) AS Value FROM FindingIssuePublications WHERE Status = 'Opened'"));
+    }
+
     [Fact, Trait("Requirement", "finding-comment-publication")]
     public async Task FindTargetAsync_ReadsRevisionsAndPullRequestOnlyWithinTheWorkspace()
     {
@@ -160,15 +259,15 @@ public sealed class ReviewsStorageContractTests
         FindingResponse registered = await store.Findings.RegisterAsync(Golden(), Token);
         FindingResponse withoutPullRequest = await store.Findings.RegisterAsync(Golden() with { OperationKey = "other", RevisionId = "golden-r2", PullRequest = null }, Token);
 
-        FindingPublicationTarget target = (await store.Publications.FindTargetAsync(CatalogSeed.Workspace, new FindingId(registered.Id), Token))!;
+        FindingPublicationTarget target = (await store.Targets.FindTargetAsync(CatalogSeed.Workspace, new FindingId(registered.Id), Token))!;
 
         Assert.Equal(GoldenRepository, target.RepositoryId);
         Assert.Equal(GoldenDigest, target.CurrentRevision.Digest);
         Assert.Same(target.InitialRevision, target.CurrentRevision);
         Assert.Equal(new PullRequestIdentity(new PullRequestRepository("github", "acme", "native-1"), "number:42"), target.PullRequest);
-        Assert.Null((await store.Publications.FindTargetAsync(CatalogSeed.Workspace, new FindingId(withoutPullRequest.Id), Token))!.PullRequest);
-        Assert.Null(await store.Publications.FindTargetAsync(Guid.NewGuid(), new FindingId(registered.Id), Token));
-        Assert.Null(await store.Publications.FindTargetAsync(CatalogSeed.Workspace, new FindingId("absent"), Token));
+        Assert.Null((await store.Targets.FindTargetAsync(CatalogSeed.Workspace, new FindingId(withoutPullRequest.Id), Token))!.PullRequest);
+        Assert.Null(await store.Targets.FindTargetAsync(Guid.NewGuid(), new FindingId(registered.Id), Token));
+        Assert.Null(await store.Targets.FindTargetAsync(CatalogSeed.Workspace, new FindingId("absent"), Token));
     }
 
     [Fact, Trait("Requirement", "review-storage-failures")]
@@ -197,11 +296,16 @@ public sealed class ReviewsStorageContractTests
         var locator = new PullRequestLocatorDto(new ProviderRepositoryDto("github", "acme", "native-1"), "number:42");
         var command = new PostFindingComment(CatalogSeed.Workspace, "finding", "revision", Guid.NewGuid(), "Body");
         var receipt = new FindingCommentReceipt(command.OperationKey, "finding", "revision", "Body", null, FindingCommentStatus.Rejected, null, "Refused.", null);
+        var issue = new OpenFindingIssue(CatalogSeed.Workspace, "finding", "revision", Guid.NewGuid(), "Title", "Body", RepositoryVisibility.Private);
+        var issueReceipt = new FindingIssueReceipt(issue.OperationKey, "finding", "revision", "Title", "Body", RepositoryVisibility.Private,
+            FindingIssueStatus.Rejected, null, "Refused.", null);
         var operations = new Dictionary<string, Func<Task>>
         {
+            ["issue claim"] = () => store.Issues.ClaimAsync(issue, RegistrationFingerprint.ForIssue(issue, IssueRepository), Token),
+            ["issue completion"] = () => store.Issues.CompleteAsync(issueReceipt, Token),
             ["review list"] = () => store.Reviews.ListAsync(CatalogSeed.Workspace, Token),
             ["review membership"] = () => store.Reviews.IsRetainedAsync(CatalogSeed.Workspace, CatalogSeed.Repository, locator, Token),
-            ["comment target"] = () => store.Publications.FindTargetAsync(CatalogSeed.Workspace, new FindingId("finding"), Token),
+            ["comment target"] = () => store.Targets.FindTargetAsync(CatalogSeed.Workspace, new FindingId("finding"), Token),
             ["comment claim"] = () => store.Publications.ClaimAsync(command, RegistrationFingerprint.ForComment(command, locator), Token),
             ["comment completion"] = () => store.Publications.CompleteAsync(receipt, Token),
             ["finding read"] = () => store.FindingStorage.FindAsync("finding", Token),
@@ -441,7 +545,7 @@ public sealed class ReviewsStorageContractTests
         FlagDetail? flag = await store.Query.FindFlagAsync(CatalogSeed.Workspace, "read-flag", Token);
         RetainedFinding? retained = await store.FindingStorage.FindAsync(registered.Id, Token);
         await store.FindingStorage.QueryAsync(null, Token);
-        FindingPublicationTarget? target = await store.Publications.FindTargetAsync(CatalogSeed.Workspace, new FindingId(registered.Id), Token);
+        FindingPublicationTarget? target = await store.Targets.FindTargetAsync(CatalogSeed.Workspace, new FindingId(registered.Id), Token);
         await store.Reviews.ListAsync(CatalogSeed.Workspace, Token);
 
         // The writes above did track rows, so the probe sees tracking when it happens.
@@ -529,7 +633,9 @@ public sealed class ReviewsStorageContractTests
             FlagStorage = new SqliteFlagStorageService(UnitOfWork);
             DecisionStorage = new SqliteFlagDecisionStorageService(UnitOfWork, catalog);
             Reviews = new SqlitePullRequestReviewStorageService(UnitOfWork, catalog);
-            Publications = new SqliteFindingCommentPublicationStorage(UnitOfWork, catalog);
+            Targets = new SqliteFindingPublicationTargetReader(UnitOfWork, catalog);
+            Publications = new SqliteFindingCommentPublicationStorage(UnitOfWork);
+            Issues = new SqliteFindingIssuePublicationStorage(UnitOfWork);
             Query = new SqliteReviewQueryService(UnitOfWork, catalog);
             Findings = new FindingService(FindingStorage, catalog, clock);
             Flags = new FlagRegistrationService(FlagStorage, catalog, clock);
@@ -542,7 +648,9 @@ public sealed class ReviewsStorageContractTests
         internal SqliteFlagStorageService FlagStorage { get; }
         internal SqliteFlagDecisionStorageService DecisionStorage { get; }
         internal SqlitePullRequestReviewStorageService Reviews { get; }
+        internal SqliteFindingPublicationTargetReader Targets { get; }
         internal SqliteFindingCommentPublicationStorage Publications { get; }
+        internal SqliteFindingIssuePublicationStorage Issues { get; }
         internal SqliteReviewQueryService Query { get; }
         internal FindingService Findings { get; }
         internal FlagRegistrationService Flags { get; }

@@ -4,6 +4,7 @@ using Epic.Reviews.Contracts;
 using Epic.Reviews.Contracts.Comments;
 using Epic.Reviews.Contracts.Evidence;
 using Epic.Reviews.Contracts.Git;
+using Epic.Reviews.Contracts.Issues;
 using Epic.Reviews.Contracts.PullRequests;
 using Epic.Reviews.Data.Sql;
 using Epic.Workspace.Contracts;
@@ -74,6 +75,7 @@ internal sealed class ReviewsScenario : IAsyncDisposable
         services.AddSingleton<IGitOriginQueryService>(Outbound);
         services.AddSingleton<IPullRequestQueryService>(Outbound);
         services.AddSingleton<IPullRequestCommentService>(Outbound);
+        services.AddSingleton<IRepositoryIssueService>(Outbound);
         services.AddSingleton<TimeProvider>(Clock);
         services.AddReviewsCore(DatabasePath);
         _customize?.Invoke(services, DatabasePath);
