@@ -310,7 +310,7 @@ export function FindingDetailPage({ detail, row, openLink, onPostComment, onRead
       </Tabs>
       {quickview && <FindingQuickview key={row.id + ":" + row.content.id} row={row} initialContent={detail.initialContent}
         tab={quickview} onTabChange={setQuickview} onClose={() => setQuickview(null)} showFindingLink={false}
-        summary={<ConcernSummary content={content} compact />} openLink={openLink} onPostComment={onPostComment}
+        openLink={openLink} onPostComment={onPostComment}
         onReadIssueTarget={onReadIssueTarget} onOpenIssue={onOpenIssue} />}
     </article>
   )

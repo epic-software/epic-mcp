@@ -14,13 +14,19 @@ const requests = async (page: Page) => JSON.parse(await page.getByLabel("Issue r
 const submitButton = (section: Locator) => section.getByRole("button", { name: "Open issue", exact: true })
 const confirmation = (section: Locator) => section.getByRole("checkbox", { name: /This issue will be public/ })
 
-test("Finding detail opens the shared sidebar directly on an editable issue draft", async ({ page }) => {
+test("Finding detail opens only the publication tabs and retains its issue draft between them", async ({ page }) => {
   const section = await openSection(page, "", true)
   await expect(page).toHaveURL(/#review\/findings\/FND-001$/)
   await expect(page.getByRole("tab", { name: "Issue", exact: true })).toHaveAttribute("aria-selected", "true")
   await expect(section.getByRole("textbox", { name: "Issue title", exact: true })).toBeFocused()
-  await expect(page.getByRole("tab", { name: "Overview", exact: true })).toBeVisible()
-  await expect(page.getByRole("tab", { name: "PR comment", exact: true })).toBeVisible()
+  const sheet = page.getByRole("dialog")
+  await expect(sheet.getByRole("tab", { name: "Overview", exact: true })).toHaveCount(0)
+  await expect(sheet.getByRole("tab")).toHaveCount(2)
+  await section.getByRole("textbox", { name: "Issue title", exact: true }).fill("Keep the detail draft")
+  await sheet.getByRole("tab", { name: "PR comment", exact: true }).click()
+  await expect(sheet.getByRole("button", { name: "Post to PR", exact: true })).toBeVisible()
+  await sheet.getByRole("tab", { name: "Issue", exact: true }).click()
+  await expect(section.getByRole("textbox", { name: "Issue title", exact: true })).toHaveValue("Keep the detail draft")
   await expect(page.getByLabel("Issue target reads", { exact: true })).toHaveText("1")
   await expect(page.getByRole("dialog").getByRole("link", { name: "Open finding", exact: true })).toHaveCount(0)
 })

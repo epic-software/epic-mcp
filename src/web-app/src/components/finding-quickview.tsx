@@ -32,7 +32,7 @@ export function FindingQuickview({ row, initialContent, tab, onTabChange, onClos
   tab: FindingQuickviewTab
   onTabChange: (tab: FindingQuickviewTab) => void
   onClose: () => void
-  summary: ReactNode
+  summary?: ReactNode
   navigation?: (locked: boolean) => ReactNode
   detailError?: string
   showFindingLink?: boolean
@@ -43,6 +43,7 @@ export function FindingQuickview({ row, initialContent, tab, onTabChange, onClos
   const publishing = draft.phase === "opening"
   const evidenceReady = row.content.evidenceLoaded !== false && !detailError
   const excerpt = primaryCodeExcerpt(row.content)
+  const hasOverview = summary != null
 
   useEffect(() => {
     if (tab !== "issue" || visitedIssue.current || !evidenceReady) return
@@ -92,19 +93,19 @@ export function FindingQuickview({ row, initialContent, tab, onTabChange, onClos
             ["overview", "Overview", AlignLeft],
             ["comment", "PR comment", MessageSquare],
             ["issue", "Issue", CircleDot],
-          ] as const).map(([value, label, Icon]) => <TabsTrigger key={value} value={value} disabled={publishing}
+          ] as const).filter(([value]) => value !== "overview" || hasOverview).map(([value, label, Icon]) => <TabsTrigger key={value} value={value} disabled={publishing}
             className="relative rounded-none px-0 pt-2 pb-3 text-xs after:absolute after:inset-x-0 after:bottom-0 after:h-0.5 data-[state=active]:bg-transparent data-[state=active]:text-primary data-[state=active]:shadow-none data-[state=active]:after:bg-primary">
             <Icon aria-hidden="true" />{label}
           </TabsTrigger>)}
         </TabsList>
         {detailError && <p role="alert" className="px-4 pt-5 text-sm text-destructive sm:px-6">{detailError}</p>}
         {!evidenceReady && !detailError && <p role="status" className="px-4 pt-5 text-sm text-muted-foreground sm:px-6">Loading evidence...</p>}
-        <TabsContent value="overview" forceMount hidden={tab !== "overview"}
+        {hasOverview && <TabsContent value="overview" forceMount hidden={tab !== "overview"}
           className={cn("min-h-0 flex-1 space-y-6 overflow-y-auto p-4 sm:p-6", tab !== "overview" && "hidden")}>
           {summary}
           {evidenceReady && excerpt && <CodeExcerpt excerpt={excerpt} />}
           {evidenceReady && <Button type="button" variant="outline" onClick={() => onTabChange("issue")}><CircleDot aria-hidden="true" />{draft.issue ? `View issue #${draft.issue.number}` : "Open issue"}</Button>}
-        </TabsContent>
+        </TabsContent>}
         <TabsContent value="comment" forceMount hidden={tab !== "comment"}
           className={cn("min-h-0 flex-1 overflow-y-auto p-4 sm:p-6", tab !== "comment" && "hidden")}>
           {evidenceReady && <FindingQuickviewComment row={row} initialContent={initialContent} openLink={openLink} onPostComment={onPostComment} />}

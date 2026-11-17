@@ -1,6 +1,6 @@
 # Finding quickview
 
-- Use one Finding sidebar from the list and Finding detail, with Overview, PR comment and Issue tabs. Quickview starts on Overview; the list Comment action starts on PR comment. Keep the comment composer, versions, Advanced details, source links and publication controls in PR comment.
+- Use one Finding sidebar from the list and Finding detail. The list quickview has Overview, PR comment and Issue tabs and starts on Overview; its Comment action starts on PR comment. Finding detail shows only PR comment and Issue because the page already supplies the overview. Keep the comment composer, versions, Advanced details, source links and publication controls in PR comment.
 - Keep the comment controls beside the captured code so reviewers can assess placement and text together. Pin the comment action row while scrolling so expanding evidence cannot move its open Include menu outside the sidebar.
 - Offer Open finding, supplied initial and current versions, Advanced details, Lines, Include and Post to PR. Omit Side and Reviewed revision.
 - Name versions Initial version and Current version because the read contract supplies two snapshots without a complete revision sequence. Disable unavailable version directions.
@@ -38,7 +38,7 @@
 | [Issue draft tests](../finding-issue-draft.test.ts) | Every phase of the draft: target read, confirmation, sending, refusal and retry, changed visibility, uncertainty and an existing issue |
 | [Gateway tests](../mcp-workspace-gateway.test.ts) | Target read and exact issue command, workspace scope and cancellation |
 | [Feed tests](../review-feed.test.ts) | Pending intent sharing, immutable receipts and the opened state after stale reads |
-| [Issue browser tests](../browser/finding-quickview-issue.spec.ts) | All eleven phases and result dismissal, detail entry, exact edited Markdown, private and internal audiences, public confirmation, cancelled reads, failed and unsupported targets, locked publication, refusal replay, stale visibility, uncertainty, retained warnings, existing and newly shared receipts, unavailable issues, host and Markdown link fallbacks, evidence reset, validation and limits, tab retention, Finding reset, keyboard focus and responsive themes |
+| [Issue browser tests](../browser/finding-quickview-issue.spec.ts) | All eleven phases and result dismissal, detail entry with only publication tabs and retained draft, exact edited Markdown, private and internal audiences, public confirmation, cancelled reads, failed and unsupported targets, locked publication, refusal replay, stale visibility, uncertainty, retained warnings, existing and newly shared receipts, unavailable issues, host and Markdown link fallbacks, evidence reset, validation and limits, tab retention, Finding reset, keyboard focus and responsive themes |
 
 ## Comment verification
 
@@ -48,7 +48,7 @@
 | [Gateway tests](../mcp-workspace-gateway.test.ts) | Exact comment command, workspace scope and cancellation |
 | [Feed tests](../review-feed.test.ts) | Pending intent sharing, immutable receipts and status after stale reads |
 | [Finding tests](../findings.test.ts) | Publication filtering independently of draft remarks |
-| [Quickview browser tests](../browser/finding-quickview.spec.ts) | PR comment tab entry from Quickview, both provider selections, edited text, general and inline posting, failure and retry, real controls, versions, missing evidence, navigation, icon, source and citation fallbacks, loading, errors, Flags and responsive layout |
+| [Quickview browser tests](../browser/finding-quickview.spec.ts) | Overview retained in list quickview with its issue entry point, PR comment tab entry from Quickview, both provider selections, edited text, general and inline posting, failure and retry, real controls, versions, missing evidence, navigation, icon, source and citation fallbacks, loading, errors, Flags and responsive layout |
 
 ## Sources
 

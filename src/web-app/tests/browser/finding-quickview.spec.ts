@@ -1,5 +1,17 @@
 import { expect, test } from "@playwright/test"
 
+test("list quickview retains Overview and opens the issue composer from its summary", async ({ page }) => {
+  await page.goto("/finding-quickview.html")
+  await page.getByRole("button", { name: "Quickview FND-001", exact: true }).click()
+  const sheet = page.getByRole("dialog")
+  await expect(sheet.getByRole("tab", { name: "Overview", exact: true })).toHaveAttribute("aria-selected", "true")
+  await expect(sheet.getByRole("tab")).toHaveCount(3)
+  await expect(sheet.getByRole("tabpanel", { name: "Overview", exact: true })).toContainText("The payment operation runs before the order state is saved.")
+  await sheet.getByRole("button", { name: "Open issue", exact: true }).click()
+  await expect(sheet.getByRole("tab", { name: "Issue", exact: true })).toHaveAttribute("aria-selected", "true")
+  await expect(sheet.getByRole("textbox", { name: "Issue title", exact: true })).toBeFocused()
+})
+
 for (const provider of ["ado", "github"]) for (const general of [false, true]) test(`${provider} posts exact edited comment with ${general ? "general" : "source line"} placement and retains success`, async ({ page }) => {
   await page.goto(`/finding-quickview.html?provider=${provider}`)
   await page.getByRole("button", { name: "Comment FND-001", exact: true }).click()
