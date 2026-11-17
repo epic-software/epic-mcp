@@ -1,6 +1,7 @@
 import { ChainDetails, CitationDetails, ReproductionDetails } from "@/components/review-evidence"
 import { useId, useState } from "react"
 import {
+  CircleDot,
   FileCode2,
   GitBranch,
   GitPullRequest,
@@ -8,6 +9,7 @@ import {
   Zap,
 } from "lucide-react"
 
+import { FindingQuickview, type FindingQuickviewActions, type FindingQuickviewTab } from "@/components/finding-quickview"
 import { ProviderLink } from "@/components/provider-link"
 import { Button } from "@/components/ui/button"
 import { Card } from "@/components/ui/card"
@@ -24,6 +26,7 @@ import type {
   ConcernContentRevisionViewModel,
   FindingDetailViewModel,
   ReviewRemarkViewModel,
+  ReviewRowViewModel,
 } from "@/viewmodels/findings"
 
 function FindingSectionTitle({ number, children }: { number: string; children: string }) {
@@ -166,8 +169,10 @@ export function ConcernSummary({
   )
 }
 
-export function FindingDetailPage({ detail, openLink }: { detail: FindingDetailViewModel; openLink: (url: string) => Promise<void> }) {
+export function FindingDetailPage({ detail, row, openLink, onPostComment, onReadIssueTarget, onOpenIssue }: FindingQuickviewActions & { detail: FindingDetailViewModel; row: ReviewRowViewModel }) {
   const [tab, setTab] = useState("overview")
+  const [quickview, setQuickview] = useState<FindingQuickviewTab | null>(null)
+  const openedIssue = row.issuePublications?.find(issue => issue.status === "Opened")?.issue
   const { finding, content, remark } = detail
   const primaryCode = primaryCodeExcerpt(content)
   return (
@@ -180,6 +185,7 @@ export function FindingDetailPage({ detail, openLink }: { detail: FindingDetailV
             <span className="min-w-0 wrap-anywhere font-mono text-foreground">{finding.displayId ?? finding.id}</span>
           </p>
           <div className="ml-auto flex max-w-full shrink-0 flex-wrap justify-end gap-2">
+            <Button size="sm" onClick={() => setQuickview("issue")}><CircleDot aria-hidden="true" />{openedIssue ? "View issue #" + openedIssue.number : row.hasOpenedIssue ? "View issue" : "Open issue"}</Button>
             <Button size="sm" variant="outline" onClick={() => setTab("code")}>
               <FileCode2 />
               Open reviewed code
@@ -302,6 +308,10 @@ export function FindingDetailPage({ detail, openLink }: { detail: FindingDetailV
           <FindingRecord detail={detail} />
         </div>
       </Tabs>
+      {quickview && <FindingQuickview key={row.id + ":" + row.content.id} row={row} initialContent={detail.initialContent}
+        tab={quickview} onTabChange={setQuickview} onClose={() => setQuickview(null)} showFindingLink={false}
+        summary={<ConcernSummary content={content} compact />} openLink={openLink} onPostComment={onPostComment}
+        onReadIssueTarget={onReadIssueTarget} onOpenIssue={onOpenIssue} />}
     </article>
   )
 }

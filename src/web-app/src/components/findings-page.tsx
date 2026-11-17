@@ -1,7 +1,6 @@
 import { ReviewDecisionConflict } from "@/lib/review-feed"
 import { ReviewDecisionRejected } from "@/lib/review-gateway"
-import { FindingQuickviewComment } from "@/components/finding-quickview-comment"
-import { FindingQuickviewIssueSection } from "@/components/finding-quickview-issue-section"
+import { FindingQuickview } from "@/components/finding-quickview"
 import { ChainDetails, CitationDetails, ReproductionDetails } from "@/components/review-evidence"
 import type { FindingCommentReceipt, FindingIssueReceipt, FindingIssueTarget, OpenFindingIssue, PostFindingComment, FlagVerdict, FlagDecisionReceipt, FlagDecisionAttempts } from "@/lib/review-contracts"
 import { useEffect, useRef, useState, type Dispatch, type SetStateAction } from "react"
@@ -11,6 +10,7 @@ import {
   ChevronRight,
   ChevronsDownUp,
   ChevronsUpDown,
+  CircleDot,
   Eye,
   Filter,
   GitPullRequest,
@@ -171,7 +171,7 @@ export function FindingsPage({
   const [quickview, setQuickview] = useState<{
     id: string
     kind: ReviewRowViewModel["kind"]
-    mode: "summary" | "comment"
+    mode: "summary" | "comment" | "issue"
   } | null>(null)
   const [detailError, setDetailError] = useState("")
   useEffect(() => {
@@ -579,6 +579,7 @@ export function FindingsPage({
                                 status={reviewPublicationStatus(row)}
                               />
                             )}
+                            {(row.hasOpenedIssue || row.issuePublications?.some(issue => issue.status === "Opened")) && <Badge variant="outline" className="gap-1 rounded-sm text-[10px] font-normal" aria-label="GitHub issue opened"><CircleDot aria-hidden="true" className="size-3" />Issue opened</Badge>}
                             <p className="text-[10px] text-muted-foreground">
                               {formatReviewDate(row.date)}
                             </p>
@@ -700,8 +701,23 @@ export function FindingsPage({
           </p>
         </TabsContent>
       </Tabs>
+      {selectedRow?.kind === "Finding" && <FindingQuickview
+        key={selectedRow.id + ":" + selectedRow.content.id}
+        row={selectedRow} initialContent={selectedDetail?.initialContent}
+        tab={quickview?.mode === "summary" ? "overview" : quickview?.mode ?? "overview"}
+        onTabChange={tab => setQuickview({ id: selectedRow.id, kind: selectedRow.kind, mode: tab === "overview" ? "summary" : tab })}
+        onClose={() => setQuickview(null)} detailError={detailError}
+        summary={<ConcernSummary content={selectedRow.content} compact />}
+        openLink={openLink} onPostComment={onPostComment} onReadIssueTarget={onReadIssueTarget} onOpenIssue={onOpenIssue}
+        navigation={locked => <nav aria-label="Finding navigation" className="flex flex-wrap items-center justify-between gap-2 border-b pb-3">
+          <Button size="sm" variant="outline" disabled={!previousRow || locked}
+            onClick={() => previousRow && setQuickview({ id: previousRow.id, kind: previousRow.kind, mode: quickview?.mode ?? "summary" })}><ChevronLeft />Previous finding</Button>
+          <span role="status" className="text-xs tabular-nums text-muted-foreground">{selectedPosition + 1} of {navigationRows.length} findings</span>
+          <Button size="sm" variant="outline" disabled={!nextRow || locked}
+            onClick={() => nextRow && setQuickview({ id: nextRow.id, kind: nextRow.kind, mode: quickview?.mode ?? "summary" })}>Next finding<ChevronRight /></Button>
+        </nav>} />}
       <Sheet
-        open={Boolean(selectedRow)}
+        open={Boolean(selectedRow && selectedRow.kind !== "Finding")}
         onOpenChange={(open) => {
           if (!open) setQuickview(null)
         }}
@@ -709,9 +725,6 @@ export function FindingsPage({
         <SheetContent showCloseButton={false} className="w-full gap-0 overflow-y-auto sm:w-[min(64rem,calc(100vw-2rem))] sm:max-w-none">
           <div className="sticky top-0 z-10 flex shrink-0 items-center gap-3 border-b bg-background px-6 py-4">
             <span className="text-sm text-muted-foreground">Quickview</span>
-            {selectedRow?.kind === "Finding" && <Button asChild variant="outline" size="sm" onClick={() => setQuickview(null)}>
-              <a href={findingHref(selectedRow.id)}>Open finding</a>
-            </Button>}
             <SheetClose asChild>
               <Button type="button" variant="outline" size="icon" aria-label="Close quickview" className="ml-auto">
                 <X aria-hidden="true" />
@@ -756,17 +769,7 @@ export function FindingsPage({
             <div className="space-y-6 p-6">
               {detailError && <p role="alert">{detailError}</p>}
               {selectedRow.content.evidenceLoaded === false && !detailError && <p role="status">Loading evidence...</p>}
-              {selectedRow.kind === "Finding" ? (
-                <>
-                  {quickview?.mode !== "comment" && <ConcernSummary content={selectedRow.content} compact />}
-                  {selectedRow.content.evidenceLoaded !== false && <FindingQuickviewComment
-                    key={`${selectedRow.id}:${selectedRow.content.id}`}
-                    row={selectedRow} initialContent={selectedDetail?.initialContent} openLink={openLink} onPostComment={onPostComment} />}
-                  {selectedRow.content.evidenceLoaded !== false && <FindingQuickviewIssueSection
-                    key={`issue:${selectedRow.id}:${selectedRow.content.id}`}
-                    row={selectedRow} openLink={openLink} onReadIssueTarget={onReadIssueTarget} onOpenIssue={onOpenIssue} />}
-                </>
-              ) : quickview?.mode === "comment" ? (
+              {quickview?.mode === "comment" ? (
                 <ReviewComment
                   key={selectedRow.id}
                   remark={selectedRow.remark}

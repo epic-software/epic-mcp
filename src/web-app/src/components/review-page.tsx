@@ -5,7 +5,7 @@ import { ChevronLeft, ChevronRight } from "lucide-react"
 import { FindingDetailPage } from "@/components/finding-detail-page"
 import { FindingsPage } from "@/components/findings-page"
 import { Button } from "@/components/ui/button"
-import { findingHref, type parseReviewRoute } from "@/lib/finding-navigation"
+import { findingHref, reviewRows, type parseReviewRoute } from "@/lib/finding-navigation"
 import type {
   FindingDetailViewModel,
   ReviewCollection,
@@ -74,6 +74,7 @@ export function ReviewPage({
   onOpenIssue: (command: OpenFindingIssue) => Promise<FindingIssueReceipt>
   decisionAttempts: FlagDecisionAttempts
 }) {
+  const detailRow = detail ? reviewRows(model, model.archivedFindingIds.includes(detail.finding.id) ? "archive" : "findings").find(row => row.kind === "Finding" && row.id === detail.finding.id) : undefined
   return (
     <>
       {(loadError || refreshFailedAfterDecision) && <div className="space-y-2 px-6 pt-4">
@@ -98,8 +99,9 @@ export function ReviewPage({
         />
         {hasMore && <div className="px-6 pb-6"><p className="mb-2 text-xs text-muted-foreground">Filters apply to loaded reviews.</p><Button disabled={loading} onClick={() => void onLoadMore()}>Load more reviews</Button></div>}
       </div>
-      {detail ? (
-        <FindingDetailPage key={detail.finding.id} detail={detail} openLink={openLink} />
+      {detail && detailRow ? (
+        <FindingDetailPage key={detail.finding.id} detail={detail} row={detailRow} openLink={openLink}
+          onPostComment={onPostComment} onReadIssueTarget={onReadIssueTarget} onOpenIssue={onOpenIssue} />
       ) : (
         route?.findingId && loading ? <p role="status" className="p-6">Loading Findings...</p> : (!route || route.findingId) && (
           <div className="space-y-4 p-6">

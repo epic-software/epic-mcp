@@ -1,8 +1,8 @@
-import { useRef, useState } from "react"
+import { useRef, useState, useSyncExternalStore } from "react"
 import { createRoot } from "react-dom/client"
 import { ThemeProvider } from "@epic/web-ui/components/theme-provider"
-import { FindingsPage } from "@/components/findings-page"
-import { emptyReviewFilters } from "@/lib/finding-navigation"
+import { ReviewPage } from "@/components/review-page"
+import { emptyReviewFilters, findingDetail, parseReviewRoute } from "@/lib/finding-navigation"
 import type { FindingCommentReceipt, FindingIssueReceipt, FindingIssueTarget, OpenFindingIssue, PostFindingComment, FlagDecisionAttempt, FlagDecisionReceipt, FlagVerdict, RepositoryVisibility } from "@/lib/review-contracts"
 import type { ReviewWorkspaceViewModel } from "@/viewmodels/findings"
 import { reviewFindings } from "../review-fixtures"
@@ -35,7 +35,13 @@ const seededIssues: FindingIssueReceipt[] = [
     message: "The issue may have been opened. Check the repository before opening another issue.", openedAt: null }] : []),
 ]
 async function readDetail() { if (params.has("error")) throw new Error("Evidence unavailable") }
+function subscribeToRoute(onChange: () => void) {
+  window.addEventListener("hashchange", onChange)
+  return () => window.removeEventListener("hashchange", onChange)
+}
 function Quickview() {
+  const pageId = useSyncExternalStore(subscribeToRoute, () => location.hash.slice(1) || (params.has("flags") ? "review/flags" : "review/findings"))
+  const route = parseReviewRoute(pageId)
   const [filters, setFilters] = useState(emptyReviewFilters)
   const [url, setUrl] = useState("")
   const [publications, setPublications] = useState<FindingCommentReceipt[]>([])
@@ -95,8 +101,11 @@ function Quickview() {
     setIssues(current => [...current.filter(item => item.operationKey !== command.operationKey), receipt])
     return receipt
   }
+  const liveModel = { ...model, commentPublications: publications, issuePublications: issues }
   return <>
-    <FindingsPage model={{ ...model, commentPublications: publications, issuePublications: issues }} collection={params.has("flags") ? "flags" : "findings"} filters={filters} setFilters={setFilters}
+    <ReviewPage model={liveModel} route={route} detail={route?.findingId ? findingDetail(liveModel, route.findingId) : null}
+      collection={params.has("flags") ? "flags" : "findings"} filters={filters} setFilters={setFilters}
+      loading={false} loadError={false} refreshFailedAfterDecision={false} onRefresh={async () => {}} hasMore={false} onLoadMore={async () => {}}
       onDecideFlag={decideFlag} decisionAttempts={decisionAttempts} onReadDetail={readDetail}
       onPostComment={postComment} onReadIssueTarget={readIssueTarget} onOpenIssue={openIssue}
       openLink={async url => { if (params.has("blockedLink")) throw new Error("Blocked"); setUrl(url) }} />
