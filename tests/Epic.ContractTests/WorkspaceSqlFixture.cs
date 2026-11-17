@@ -27,6 +27,12 @@ internal static class WorkspaceSqlFixture
         db.Database.ExecuteSql($"INSERT INTO WorkspaceRepositories (RepositoryId, WorkspaceId, OrganizationId, CheckoutName, CheckoutNameKey, CheckoutPath) VALUES ({repository}, {workspace}, {organization}, {name}, {nameKey}, {path})");
 
     /// <summary>
+    /// Arranges a context binding the adapter itself would not write.
+    /// </summary>
+    internal static void InsertContextBinding(this DbContext db, string organization, string authority, string scope, string externalId, string workspace) =>
+        db.Database.ExecuteSql($"INSERT INTO WorkspaceContextBindings (OrganizationId, Authority, Scope, ExternalId, WorkspaceId) VALUES ({organization}, {authority}, {scope}, {externalId}, {workspace})");
+
+    /// <summary>
     /// Establishes the endpoint scope required by hosted remote fixtures.
     /// </summary>
     internal static void InsertProvider(this DbContext db, string id, string organization, string provider, string url) =>

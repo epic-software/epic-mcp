@@ -161,12 +161,13 @@ public sealed class WorkspaceEfPersistenceTests
     [InlineData("Repositories", "ShortName")]
     [InlineData("RepositoryRemotes", "Ordinal")]
     [InlineData("ProviderConnections", "ServiceUrl")]
-    public async Task CatalogReadiness_RejectsMissingProjectionColumns(string table, string column)
+    [InlineData("WorkspaceContextBindings", "WorkspaceId")]
+    public async Task SchemaVerification_RejectsAMissingColumnInEveryWorkspaceTable(string table, string column)
     {
         using var directory = new TemporaryDirectory();
         var path = Path.Combine(directory.Path, "epic.db");
         await EpicDatabaseMigrator.ApplyAsync(path);
-        await SqliteWorkspaceCatalogSchemaService.VerifyReadyAsync(path, CancellationToken.None);
+        await WorkspacePersistence.VerifySchemaAsync(path, CancellationToken.None);
         await using (EpicDbContext db = EpicDbContextFactory.Create(path))
         {
             await db.Database.ExecuteSqlRawAsync((table, column) switch
@@ -176,12 +177,14 @@ public sealed class WorkspaceEfPersistenceTests
                 ("Repositories", "ShortName") => "ALTER TABLE Repositories RENAME COLUMN ShortName TO MissingColumn",
                 ("RepositoryRemotes", "Ordinal") => "ALTER TABLE RepositoryRemotes RENAME COLUMN Ordinal TO MissingColumn",
                 ("ProviderConnections", "ServiceUrl") => "ALTER TABLE ProviderConnections RENAME COLUMN ServiceUrl TO MissingColumn",
+                ("WorkspaceContextBindings", "WorkspaceId") => "ALTER TABLE WorkspaceContextBindings RENAME COLUMN WorkspaceId TO MissingColumn",
                 _ => throw new ArgumentOutOfRangeException(nameof(table))
             });
         }
 
-        await Assert.ThrowsAsync<SqliteSchemaException>(() =>
-            SqliteWorkspaceCatalogSchemaService.VerifyReadyAsync(path, CancellationToken.None).AsTask());
+        SqliteSchemaException error = await Assert.ThrowsAsync<SqliteSchemaException>(() =>
+            WorkspacePersistence.VerifySchemaAsync(path, CancellationToken.None).AsTask());
+        Assert.StartsWith($"Missing database column {table}.{column}.", error.Message, StringComparison.Ordinal);
     }
 
     private static ServiceProvider Services(string path)

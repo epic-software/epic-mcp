@@ -1,18 +1,21 @@
-using Epic.Workspace;
 using Epic.Workspace.Contracts;
+using Epic.Workspace.Data.Sql.RowMappers;
+using Epic.Workspace.Data.Sql.Rows;
 using Epic.Workspace.Domain;
-using Microsoft.Data.Sqlite;
-using Microsoft.EntityFrameworkCore;
-using Microsoft.EntityFrameworkCore.Storage;
 
 namespace Epic.Workspace.Data.Sql;
 
 /// <summary>
-/// Serializes explicit links with first-project-default admission in one owner transaction.
+/// Retains the bindings of external chats and projects to workspaces in SQLite.
 /// </summary>
-/// <param name="databasePath">The deployed SQLite database path.</param>
-/// <param name="access">The operator's workspace limit. Bindings to other workspaces are not returned or created.</param>
-internal sealed class SqliteWorkspaceContextStorageService(string databasePath, WorkspaceAccess access) : IWorkspaceContextStorageService
+/// <remarks>
+/// An explicit link and the first project default it may initialize are committed together, under the
+/// writer lock. Bindings to workspaces outside the operator's limit are not returned, replaced or removed.
+/// Instances hold no mutable state and are safe for concurrent calls.
+/// </remarks>
+/// <param name="unitOfWork">Runs each operation with its own context.</param>
+/// <param name="access">The operator's workspace limit.</param>
+internal sealed class SqliteWorkspaceContextStorageService(WorkspaceUnitOfWork unitOfWork, WorkspaceAccess access) : IWorkspaceContextStorageService
 {
     /// <inheritdoc />
     public WorkspaceContextBinding[] Read(Guid organizationId, WorkspaceContextReference[] references, CancellationToken cancellationToken)
@@ -22,19 +25,20 @@ internal sealed class SqliteWorkspaceContextStorageService(string databasePath, 
         {
             return [];
         }
-        using var db = WorkspaceDbContext.Create(databasePath, SqliteOpenMode.ReadOnly);
-        var organization = organizationId.ToString("D");
-        var authorities = references.Select(reference => reference.Authority).Distinct(StringComparer.Ordinal).ToArray();
-        var ids = references.Select(reference => reference.ExternalId).Distinct(StringComparer.Ordinal).ToArray();
-        WorkspaceContextBindingRow[] rows = db.Set<WorkspaceContextBindingRow>().AsNoTracking()
-            .Where(row => row.OrganizationId == organization && authorities.Contains(row.Authority) && ids.Contains(row.ExternalId)).ToArray();
-        cancellationToken.ThrowIfCancellationRequested();
-        return rows.Select(row => new WorkspaceContextBinding(organizationId, Guid.Parse(row.WorkspaceId),
-                new(row.Authority, row.Scope, row.ExternalId)))
-            .Where(binding => references.Contains(binding.Reference) && access.Allows(binding.WorkspaceId)).ToArray();
+
+        return unitOfWork.Read(
+            session => session.ContextBindings.List(organizationId, references)
+                .Where(row => access.Allows(row.WorkspaceId))
+                .Select(ContextBindingRowMapper.ToBinding)
+                .ToArray(),
+            cancellationToken);
     }
 
     /// <inheritdoc />
+    /// <exception cref="ArgumentException">
+    /// The project default does not belong to the link, the workspace is outside the operator's limit, or
+    /// the context is already bound to a workspace outside that limit.
+    /// </exception>
     public void Link(WorkspaceContextBinding binding, WorkspaceContextBinding? projectDefault, CancellationToken cancellationToken)
     {
         cancellationToken.ThrowIfCancellationRequested();
@@ -44,65 +48,63 @@ internal sealed class SqliteWorkspaceContextStorageService(string databasePath, 
         {
             throw new ArgumentException("A chat link can initialize only its own project default.", nameof(projectDefault));
         }
+
         if (!access.Allows(binding.WorkspaceId))
         {
             throw new ArgumentException("The workspace is not available to this Epic host.", nameof(binding));
         }
-        using var db = WorkspaceDbContext.Create(databasePath);
-        using IDbContextTransaction transaction = db.Database.BeginTransaction();
-        Stage(binding, onlyIfMissing: false);
-        if (projectDefault is not null)
-        {
-            Stage(projectDefault, onlyIfMissing: true);
-        }
-        cancellationToken.ThrowIfCancellationRequested();
-        db.SaveChanges();
-        cancellationToken.ThrowIfCancellationRequested();
-        transaction.Commit();
 
-        void Stage(WorkspaceContextBinding candidate, bool onlyIfMissing)
-        {
-            var organization = candidate.OrganizationId.ToString("D");
-            WorkspaceContextReference reference = candidate.Reference;
-            WorkspaceContextBindingRow? retained = db.Set<WorkspaceContextBindingRow>().SingleOrDefault(row => row.OrganizationId == organization
-                && row.Authority == reference.Authority && row.Scope == reference.Scope && row.ExternalId == reference.ExternalId);
-            var workspace = candidate.WorkspaceId.ToString("D");
-            if (retained is null)
+        unitOfWork.Write(
+            session =>
             {
-                db.Add(new WorkspaceContextBindingRow(organization, reference.Authority, reference.Scope, reference.ExternalId, workspace));
-            }
-            else if (!onlyIfMissing)
-            {
-                RequireAccess(retained);
-                db.Entry(retained).Property(row => row.WorkspaceId).CurrentValue = workspace;
-            }
-        }
+                Stage(session, binding, replace: true);
+                if (projectDefault is not null)
+                {
+                    Stage(session, projectDefault, replace: false);
+                }
+            },
+            cancellationToken);
     }
 
     /// <inheritdoc />
+    /// <exception cref="ArgumentException">The context is bound to a workspace outside the operator's limit.</exception>
     public void Unlink(Guid organizationId, WorkspaceContextReference reference, CancellationToken cancellationToken)
     {
         cancellationToken.ThrowIfCancellationRequested();
-        using var db = WorkspaceDbContext.Create(databasePath);
-        using IDbContextTransaction transaction = db.Database.BeginTransaction();
-        var organization = organizationId.ToString("D");
-        WorkspaceContextBindingRow? row = db.Set<WorkspaceContextBindingRow>().SingleOrDefault(row => row.OrganizationId == organization
-            && row.Authority == reference.Authority && row.Scope == reference.Scope && row.ExternalId == reference.ExternalId);
-        if (row is not null)
-        {
-            RequireAccess(row);
-            db.Remove(row);
-            db.SaveChanges();
-        }
-        cancellationToken.ThrowIfCancellationRequested();
-        transaction.Commit();
+        unitOfWork.Write(
+            session =>
+            {
+                WorkspaceContextBindingRow? retained = session.ContextBindings.Find(organizationId, reference);
+                if (retained is not null)
+                {
+                    RequireAccess(retained);
+                    session.ContextBindings.Remove(retained);
+                }
+            },
+            cancellationToken);
     }
 
-    private void RequireAccess(WorkspaceContextBindingRow binding)
+    // Adds the binding of a context that has none. A retained binding is replaced only when the caller asked for this context itself.
+    private void Stage(WorkspaceSession session, WorkspaceContextBinding candidate, bool replace)
     {
-        if (!access.Allows(Guid.Parse(binding.WorkspaceId)))
+        WorkspaceContextBindingRow? retained = session.ContextBindings.Find(candidate.OrganizationId, candidate.Reference);
+        if (retained is null)
         {
-            throw new ArgumentException("The existing workspace binding is not available to this Epic host.", nameof(binding));
+            session.ContextBindings.Add(candidate);
+        }
+        else if (replace)
+        {
+            RequireAccess(retained);
+            retained.WorkspaceId = candidate.WorkspaceId;
+        }
+    }
+
+    private void RequireAccess(WorkspaceContextBindingRow retained)
+    {
+        if (!access.Allows(retained.WorkspaceId))
+        {
+            // The retained row is not an argument of the caller, so the exception names no parameter.
+            throw new ArgumentException("The existing workspace binding is not available to this Epic host.");
         }
     }
 }

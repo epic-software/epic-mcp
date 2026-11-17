@@ -1,0 +1,240 @@
+using Epic.Database.Migrations;
+using Epic.Workspace;
+using Epic.Workspace.Contracts;
+using Epic.Workspace.Data.Sql;
+using Epic.Workspace.Domain;
+using Microsoft.EntityFrameworkCore;
+using Microsoft.Extensions.DependencyInjection;
+using Xunit;
+using WorkspaceAggregate = Epic.Workspace.Domain.Workspace;
+
+namespace Epic.ContractTests;
+
+/// <summary>
+/// Verifies what the Workspace SQL adapter stores and how it reports rows it cannot read.
+/// </summary>
+/// <remarks>
+/// Damaged rows are written with SQL, the way a database from another source would arrive, and read
+/// through the production registrations.
+/// </remarks>
+[Trait("Requirement", "workspace-storage-contract")]
+public sealed class WorkspaceStorageContractTests
+{
+    private static readonly string s_organization = WorkspaceCatalogScope.OrganizationId.ToString("D");
+
+    /// <summary>
+    /// Other modules compare these identities as text, so the stored form must not follow the provider default.
+    /// </summary>
+    [Fact]
+    public async Task Registration_StoresIdentitiesInLowercaseHyphenatedFormAndTheOriginUnderItsFrozenName()
+    {
+        using var directory = new TemporaryDirectory();
+        string path = await PrepareAsync(directory);
+        await using ServiceProvider provider = Compose(path);
+        var workspace = new WorkspaceAggregate(Guid.NewGuid(), Guid.NewGuid(), "stored", "Stored");
+        GitRepository repository = workspace.CreateRepository("Repository", shortName: "REPO");
+
+        Assert.True(provider.GetRequiredService<IWorkspaceRegistrationStorageService>().TryRegister(workspace,
+            new Dictionary<Guid, (string, string?)> { [repository.Id] = ("C:/repo", "REPO") }, CancellationToken.None));
+
+        await using EpicDbContext db = EpicDbContextFactory.Create(path);
+        Assert.Equal(workspace.Id.ToString("D"), await TextAsync(db, "SELECT WorkspaceId AS Value FROM Workspaces"));
+        Assert.Equal(workspace.OrganizationId.ToString("D"), await TextAsync(db, "SELECT OrganizationId AS Value FROM Workspaces"));
+        Assert.Equal(repository.Id.ToString("D"), await TextAsync(db, "SELECT RepositoryId AS Value FROM Repositories"));
+        Assert.Equal(repository.Id.ToString("D"), await TextAsync(db, "SELECT RepositoryId AS Value FROM WorkspaceRepositories"));
+        Assert.Equal(workspace.Id.ToString("D"), await TextAsync(db, "SELECT WorkspaceId AS Value FROM WorkspaceRepositories"));
+        Assert.Equal("Local", await TextAsync(db, "SELECT Origin AS Value FROM Repositories"));
+    }
+
+    [Fact]
+    public async Task ContextLink_StoresTheWorkspaceIdentityInLowercaseHyphenatedForm()
+    {
+        using var directory = new TemporaryDirectory();
+        string path = await PrepareAsync(directory);
+        var workspace = Guid.NewGuid();
+        await using (EpicDbContext seed = EpicDbContextFactory.Create(path))
+        {
+            seed.InsertWorkspace(workspace.ToString("D"), s_organization, "linked", "Linked");
+        }
+
+        await using ServiceProvider provider = Compose(path);
+        provider.GetRequiredService<IWorkspaceContextStorageService>().Link(
+            new(WorkspaceCatalogScope.OrganizationId, workspace, new("host/account", "thread", "stored")), null, CancellationToken.None);
+
+        await using EpicDbContext db = EpicDbContextFactory.Create(path);
+        Assert.Equal(workspace.ToString("D"), await TextAsync(db, "SELECT WorkspaceId AS Value FROM WorkspaceContextBindings"));
+        Assert.Equal(s_organization, await TextAsync(db, "SELECT OrganizationId AS Value FROM WorkspaceContextBindings"));
+    }
+
+    /// <summary>
+    /// A stored identity that is no identity is a storage failure, not a malformed argument of the caller.
+    /// </summary>
+    [Fact]
+    public async Task StoredIdentityThatIsNotAnIdentity_IsReportedAsDamagedData()
+    {
+        using var directory = new TemporaryDirectory();
+        string path = await PrepareAsync(directory);
+        await using (EpicDbContext seed = EpicDbContextFactory.Create(path))
+        {
+            seed.InsertWorkspace("not-an-identity", s_organization, "damaged", "Damaged");
+        }
+
+        await using ServiceProvider provider = Compose(path);
+
+        Assert.Throws<InvalidDataException>(() => provider.GetRequiredService<IWorkspaceCatalogQueryService>().ListWorkspaces());
+        Assert.Throws<InvalidDataException>(() => provider.GetRequiredService<IWorkspaceRegistrationStorageService>()
+            .List(WorkspaceCatalogScope.OrganizationId));
+    }
+
+    [Fact]
+    public async Task StoredProviderIdentity_IsReadByItsFrozenMemberNames()
+    {
+        using var directory = new TemporaryDirectory();
+        string path = await PrepareAsync(directory);
+        var resolved = Guid.NewGuid();
+        var unresolved = Guid.NewGuid();
+        var connection = Guid.NewGuid();
+        await using (EpicDbContext seed = EpicDbContextFactory.Create(path))
+        {
+            seed.InsertProvider(connection.ToString("D"), s_organization, "GitHub", "https://github.com");
+            seed.InsertRepository(resolved.ToString("D"), s_organization, "Local");
+            seed.InsertRemote(resolved.ToString("D"), 0, s_organization, "https://example.test/resolved", connection.ToString("D"), "owner/name",
+                """{"Provider":"github","Organization":"owner","NativeRepositoryId":"42","Unknown":true}""");
+            seed.InsertRepository(unresolved.ToString("D"), s_organization, "Local");
+            seed.InsertRemote(unresolved.ToString("D"), 0, s_organization, "https://example.test/unresolved", connection.ToString("D"), "owner/other", "null");
+        }
+
+        IWorkspaceCatalogQueryService catalog = new SqliteWorkspaceCatalogQueryService(path);
+
+        HostedRepository hosted = Assert.Single(catalog.FindRepository(resolved)!.HostedRepositories);
+        Assert.Equal(connection, hosted.ConnectionId);
+        Assert.Equal("owner/name", hosted.RepositoryLocator);
+        Assert.Equal(new ProviderRepositoryDto("github", "owner", "42"), hosted.Identity);
+        Assert.Null(Assert.Single(catalog.FindRepository(unresolved)!.HostedRepositories).Identity);
+    }
+
+    /// <summary>
+    /// A provider identity document the adapter cannot read is a storage failure, whatever is wrong with it.
+    /// </summary>
+    [Theory]
+    [InlineData("""{"Provider":"","Organization":"owner","NativeRepositoryId":"42"}""")]
+    [InlineData("""{"provider":"github","organization":"owner","nativeRepositoryId":"42"}""")]
+    [InlineData("""{"Provider":"github","Organization":"owner"}""")]
+    [InlineData("""{"Provider":"github","Organization":"owner","NativeRepositoryId":42}""")]
+    [InlineData("[]")]
+    [InlineData("not json")]
+    public async Task StoredProviderIdentityThatCannotBeRead_IsReportedAsDamagedData(string stored)
+    {
+        using var directory = new TemporaryDirectory();
+        string path = await PrepareAsync(directory);
+        var repository = Guid.NewGuid();
+        var connection = Guid.NewGuid();
+        await using (EpicDbContext seed = EpicDbContextFactory.Create(path))
+        {
+            seed.InsertProvider(connection.ToString("D"), s_organization, "GitHub", "https://github.com");
+            seed.InsertRepository(repository.ToString("D"), s_organization, "Local");
+            seed.InsertRemote(repository.ToString("D"), 0, s_organization, "https://example.test/damaged", connection.ToString("D"), "owner/name", stored);
+        }
+
+        IWorkspaceCatalogQueryService catalog = new SqliteWorkspaceCatalogQueryService(path);
+
+        Assert.Throws<InvalidDataException>(() => catalog.FindRepository(repository));
+    }
+
+    /// <summary>
+    /// The domain rejects an empty workspace identity with an argument error. From a stored row that is damaged data.
+    /// </summary>
+    [Fact]
+    public async Task StoredContextBindingTheDomainRejects_IsReportedAsDamagedData()
+    {
+        using var directory = new TemporaryDirectory();
+        string path = await PrepareAsync(directory);
+        string empty = Guid.Empty.ToString("D");
+        await using (EpicDbContext seed = EpicDbContextFactory.Create(path))
+        {
+            seed.InsertWorkspace(empty, s_organization, "empty", "Empty");
+            seed.InsertContextBinding(s_organization, "host/account", "thread", "damaged", empty);
+        }
+
+        await using ServiceProvider provider = Compose(path);
+        IWorkspaceContextStorageService store = provider.GetRequiredService<IWorkspaceContextStorageService>();
+
+        Assert.Throws<InvalidDataException>(() =>
+            store.Read(WorkspaceCatalogScope.OrganizationId, [new("host/account", "thread", "damaged")], CancellationToken.None));
+    }
+
+    [Fact]
+    public async Task ContextRead_ReturnsEachBoundContextOnceInTheRequestedOrder()
+    {
+        using var directory = new TemporaryDirectory();
+        string path = await PrepareAsync(directory);
+        var workspace = Guid.NewGuid();
+        await using (EpicDbContext seed = EpicDbContextFactory.Create(path))
+        {
+            seed.InsertWorkspace(workspace.ToString("D"), s_organization, "bound", "Bound");
+            seed.InsertContextBinding(s_organization, "host/account", "project", "shared", workspace.ToString("D"));
+            seed.InsertContextBinding(s_organization, "host/account", "thread", "shared", workspace.ToString("D"));
+            // Same authority and external identity as the request below, but neither requested scope nor requested pair.
+            seed.InsertContextBinding(s_organization, "other/account", "thread", "shared", workspace.ToString("D"));
+        }
+
+        await using ServiceProvider provider = Compose(path);
+        var thread = new WorkspaceContextReference("host/account", "thread", "shared");
+        var project = new WorkspaceContextReference("host/account", "project", "shared");
+        var unbound = new WorkspaceContextReference("host/account", "thread", "unbound");
+
+        WorkspaceContextBinding[] bindings = provider.GetRequiredService<IWorkspaceContextStorageService>()
+            .Read(WorkspaceCatalogScope.OrganizationId, [thread, unbound, project, thread], CancellationToken.None);
+
+        Assert.Equal(new[] { thread, project }, bindings.Select(binding => binding.Reference));
+        Assert.All(bindings, binding => Assert.Equal(workspace, binding.WorkspaceId));
+    }
+
+    [Fact]
+    public void AddWorkspacePersistence_ReturnsTheCollectionAndRejectsABlankPath()
+    {
+        var services = new ServiceCollection();
+
+        Assert.Same(services, services.AddWorkspacePersistence("C:/epic/epic.db", WorkspaceAccess.Unrestricted));
+        Assert.Throws<ArgumentException>(() => new ServiceCollection().AddWorkspacePersistence(" ", WorkspaceAccess.Unrestricted));
+        Assert.Throws<ArgumentNullException>(() => WorkspacePersistence.AddWorkspacePersistence(null!, "C:/epic/epic.db", WorkspaceAccess.Unrestricted));
+    }
+
+    /// <summary>
+    /// The composed adapters share one unit of work, so a registration is visible to the catalog at once.
+    /// </summary>
+    [Fact]
+    public async Task Composition_CatalogSeesWhatRegistrationCommitted()
+    {
+        using var directory = new TemporaryDirectory();
+        string path = await PrepareAsync(directory);
+        await using ServiceProvider provider = Compose(path);
+        var workspace = new WorkspaceAggregate(Guid.NewGuid(), WorkspaceCatalogScope.OrganizationId, "composed", "Composed");
+        GitRepository repository = workspace.CreateRepository("Repository", shortName: "REPO");
+
+        Assert.True(provider.GetRequiredService<IWorkspaceRegistrationStorageService>().TryRegister(workspace,
+            new Dictionary<Guid, (string, string?)> { [repository.Id] = ("C:/repo", "REPO") }, CancellationToken.None));
+
+        IWorkspaceCatalogQueryService catalog = provider.GetRequiredService<IWorkspaceCatalogQueryService>();
+        Assert.Equal(new WorkspaceSummary(workspace.Id, workspace.OrganizationId, "composed", "Composed"), catalog.FindWorkspace(workspace.Id));
+        RepositoryCheckout checkout = Assert.Single(catalog.ListRepositories(workspace.Id));
+        Assert.Equal(new RepositoryCheckout(workspace.Id, "Composed", repository.Id, "Repository", "REPO", "C:/repo"), checkout);
+        Assert.Empty(catalog.FindRepository(repository.Id)!.HostedRepositories);
+    }
+
+    private static async Task<string> PrepareAsync(TemporaryDirectory directory)
+    {
+        string path = Path.Combine(directory.Path, "epic.db");
+        await EpicDatabaseMigrator.ApplyAsync(path);
+        return path;
+    }
+
+    private static ServiceProvider Compose(string path)
+    {
+        var services = new ServiceCollection();
+        services.AddWorkspacePersistence(path, WorkspaceAccess.Unrestricted);
+        return services.BuildServiceProvider();
+    }
+
+    private static Task<string> TextAsync(EpicDbContext db, string sql) => db.Database.SqlQueryRaw<string>(sql).SingleAsync();
+}
