@@ -181,9 +181,7 @@ internal sealed class DossierRevisionStore(IndexDbContext db, DocumentStore docu
                 MainPage = new { revision.MainPage.RecordingId, revision.MainPage.RecordingRevisionId, revision.MainPage.Title }
             }).ToArray();
 
-        // The next two joins stay. They pair the revisions of the window with their links and their sources on
-        // the revision identity and reuse the window as it is. Through a navigation, each query would repeat
-        // the bounds of the window.
+        // Reuse the window to read its page links without repeating its sequence bounds.
         ILookup<Guid, DossierLink> subpages = (
             from revision in window
             join link in db.DossierPageLinks on revision.RevisionId equals link.RevisionId
@@ -201,12 +199,13 @@ internal sealed class DossierRevisionStore(IndexDbContext db, DocumentStore docu
             .ToLookup(row => row.RevisionId, row => new DossierLink(row.RecordingId, row.RecordingRevisionId, row.Title,
                 row.WhenToRead, row.ParentPageId));
 
-        ILookup<Guid, DossierActivitySource> sources = (
-            from revision in window
-            join source in db.DossierSources on revision.RevisionId equals source.RevisionId
-            where source.WorkspaceId == workspace && source.IndexKey == shortKey
-            orderby source.Document.OriginalFileName, source.DocumentId
-            select new { source.RevisionId, source.DocumentId, source.Document.OriginalFileName })
+        // Bound the source lookup by the revisions already read. Joining the window lets SQLite enter through
+        // the workspace/index index instead and examine attachments outside the requested window.
+        Guid[] revisionIds = revisions.Select(revision => revision.RevisionId).ToArray();
+        ILookup<Guid, DossierActivitySource> sources = db.DossierSources
+            .Where(source => revisionIds.Contains(source.RevisionId) && source.WorkspaceId == workspace && source.IndexKey == shortKey)
+            .OrderBy(source => source.Document.OriginalFileName).ThenBy(source => source.DocumentId)
+            .Select(source => new { source.RevisionId, source.DocumentId, source.Document.OriginalFileName })
             .AsEnumerable()
             .ToLookup(row => row.RevisionId, row => new DossierActivitySource(row.DocumentId, row.OriginalFileName));
 

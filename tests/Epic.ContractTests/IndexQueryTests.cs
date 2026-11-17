@@ -52,8 +52,13 @@ public sealed class IndexQueryTests
         Assert.Contains(plan, step => step.Contains("SEARCH", StringComparison.Ordinal) && step.Contains("IndexStatementRevisions", StringComparison.Ordinal));
     }
 
-    [Fact]
-    public async Task ReadDossierActivity_ListsTheSourcesOfEachRevisionAndSearchesThemByRevision()
+    [Theory]
+    [InlineData(null, 26, new[] { 3, 2, 1 })]
+    [InlineData(null, 1, new[] { 3 })]
+    [InlineData(3, 1, new[] { 2 })]
+    [InlineData(2, 26, new[] { 1 })]
+    [InlineData(1, 26, new int[0])]
+    public async Task ReadDossierActivity_ListsTheSourcesOfEachRevisionAndSearchesThemByRevision(int? beforeSequence, int limit, int[] expectedSequences)
     {
         using var directory = new TemporaryDirectory();
         var path = Path.Combine(directory.Path, "epic.db");
@@ -76,12 +81,16 @@ public sealed class IndexQueryTests
         Attach(store, workspace, other.DossierId, "defghjkm", "Other.md");
 
         using var commands = new Commands(path);
-        DossierActivitySnapshot[] activity = store.ReadDossierActivity(workspace, "research", subject.DossierId, null, 26);
+        DossierActivitySnapshot[] activity = store.ReadDossierActivity(workspace, "research", subject.DossierId, beforeSequence, limit);
 
-        Assert.Equal(new[] { 3, 2, 1 }, activity.Select(revision => revision.Sequence));
-        Assert.Equal(new[] { "First.md", "Second.md" }, activity[0].Sources.Select(source => source.FileName));
-        Assert.Equal(new[] { "Second.md" }, activity[1].Sources.Select(source => source.FileName));
-        Assert.Empty(activity[2].Sources);
+        Assert.Equal(expectedSequences, activity.Select(revision => revision.Sequence));
+        string[][] expectedSources = [[], ["Second.md"], ["First.md", "Second.md"]];
+        Assert.All(activity, revision => Assert.Equal(expectedSources[revision.Sequence - 1], revision.Sources.Select(source => source.FileName)));
+        if (expectedSequences.Length == 0)
+        {
+            Assert.Equal(2, commands.Executed.Count);
+            return;
+        }
         // One round trip each for the workspace, the newest revision, the window, the page links and the sources.
         Assert.Equal(5, commands.Executed.Count);
         CapturedCommand sourceRead = Assert.Single(commands.Executed, command => command.Sql.Contains("\"IndexDossierSources\"", StringComparison.Ordinal));
