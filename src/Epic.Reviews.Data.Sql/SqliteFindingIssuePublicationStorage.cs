@@ -9,10 +9,7 @@ namespace Epic.Reviews.Data.Sql;
 /// </summary>
 /// <remarks>
 /// Dispatch ownership is committed before any network access, so a restart cannot replay a provider write
-/// that was never acknowledged. Both writes hold the SQLite writer lock from their first read. A Finding with
-/// an opened issue admits no claim under another key. Two attempts under different keys that are in flight at
-/// the same moment can both reach the provider; the unique index then keeps the store at one opened issue and
-/// the second outcome is reported as a storage failure.
+/// that was never acknowledged. Both writes hold the SQLite writer lock from their first read. An uncertain claim reserves the Finding until its outcome is known. A definitive refusal releases it.
 /// </remarks>
 /// <param name="unitOfWork">Runs each operation with its own context and the shared failure policy.</param>
 public sealed class SqliteFindingIssuePublicationStorage(ReviewsUnitOfWork unitOfWork) : IFindingIssuePublicationStorage
@@ -43,9 +40,9 @@ public sealed class SqliteFindingIssuePublicationStorage(ReviewsUnitOfWork unitO
                     }
                 }
 
-                if (await session.IssuePublications.HasOpenedAsync(command.FindingId, cancellationToken).ConfigureAwait(false))
+                if (await session.IssuePublications.HasActiveClaimAsync(command.FindingId, cancellationToken).ConfigureAwait(false))
                 {
-                    throw new ReviewConflictException("This Finding already has an issue. Refresh the Finding.");
+                    throw new ReviewConflictException("This Finding already has an issue or an unresolved publication attempt. Check the Finding and repository.");
                 }
 
                 var receipt = new FindingIssueReceipt(

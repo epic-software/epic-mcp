@@ -137,7 +137,7 @@ function FindingCommentVersion({ row, content, openLink, onPostComment, versionL
           : <Markdown markdown={uncertain?.body ?? body} emptyMessage="No suggested comment supplied." openLink={openLink} />}
       </div>
     </Collapsible>
-    <div className="sticky bottom-0 z-10 flex flex-wrap items-center justify-between gap-3 border-t bg-background py-3">
+    <div className="flex flex-wrap items-center justify-between gap-3">
       <div className="flex items-center gap-2">
         <Label htmlFor={linesId} className="text-xs font-semibold">Lines:</Label>
         <Input id={linesId} value={uncertain ? uncertain.placement ? `${uncertain.placement.startLine}-${uncertain.placement.endLine}` : "" : lines}

@@ -79,7 +79,6 @@ test("opening an issue shares pending intent, reads the target in the session an
   assert.deepEqual(await first, opened)
   assert.deepEqual(await second, opened)
   await feed.refresh()
-  assert.equal(feed.getSnapshot().snapshot.findings.items[0].hasOpenedIssue, true)
   assert.equal(feed.getSnapshot().snapshot.findings.items[0].hasPostedComment, undefined)
   assert.deepEqual(feed.getSnapshot().findingDetails[finding.id].issues, [opened])
   assert.throws(() => { (feed.getSnapshot().issues[command.operationKey] as FindingIssueReceipt).title = "External mutation" }, TypeError)

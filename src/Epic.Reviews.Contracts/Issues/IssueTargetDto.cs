@@ -14,7 +14,7 @@ public enum RepositoryVisibility
     /// </summary>
     Private,
     /// <summary>
-    /// Admits every member of the organization or enterprise that owns the repository.
+    /// Admits members of the enterprise that owns the repository.
     /// </summary>
     Internal,
     /// <summary>

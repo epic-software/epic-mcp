@@ -32,7 +32,7 @@ public sealed class IssuePublicationAcceptanceTests
             "Queue drops a request", "Exact **text**\r\n\r\nSelected evidence.", target.Visibility);
         FindingIssueReceipt opened = await OpenAsync(scenario, command);
 
-        Assert.Equal(new FindingIssueTarget("Repository", new Uri("https://github.com/organization/repository"), RepositoryVisibility.Internal, true), target);
+        Assert.Equal(new FindingIssueTarget("organization/repository", new Uri("https://github.com/organization/repository"), RepositoryVisibility.Internal, true), target);
         Assert.Equal(FindingIssueStatus.Opened, opened.Status);
         Assert.Equal(command.Title, opened.Title);
         Assert.Equal(command.Body, opened.Body);
@@ -48,8 +48,6 @@ public sealed class IssuePublicationAcceptanceTests
         Assert.Single(probe.Created);
         Contracts.FindingDetail detail = (await scenario.FindingAsync(id))!;
         Assert.Equal(opened, Assert.Single(detail.Issues));
-        Assert.True(detail.Summary.HasOpenedIssue);
-        Assert.True(Assert.Single((await scenario.SnapshotAsync()).Findings.Items).HasOpenedIssue);
         FindingResponse original = (await scenario.ExecuteAsync<IFindingService, FindingResponse?>((store, token) => store.GetAsync(id, token).AsTask()))!;
         Assert.Empty(original.Detail!.Notes);
     }
@@ -167,7 +165,6 @@ public sealed class IssuePublicationAcceptanceTests
         Assert.Equal(FindingIssueStatus.Uncertain, uncertain.Status);
         Assert.Null(uncertain.Issue);
         Assert.DoesNotContain("Response lost", uncertain.Message, StringComparison.Ordinal);
-        Assert.False(Assert.Single((await scenario.SnapshotAsync()).Findings.Items).HasOpenedIssue);
         await scenario.RestartAsync();
         probe.Failure = null;
         Assert.Equal(uncertain, await OpenAsync(scenario, command));
@@ -203,12 +200,11 @@ public sealed class IssuePublicationAcceptanceTests
     }
 
     /// <summary>
-    /// An uncertain attempt is the author's to check at the provider. It does not lock the Finding: another
-    /// operation key may open the issue.
+    /// An uncertain provider write reserves the Finding across operation keys.
     /// </summary>
     [Fact]
     [EpicRequirement("BR-REVIEW-ISSUES")]
-    public async Task OpenAsync_UncertainAttempt_DoesNotBlockANewKey()
+    public async Task OpenAsync_UncertainAttempt_BlocksANewKey()
     {
         var probe = new IssueProviderProbe
         {
@@ -219,11 +215,11 @@ public sealed class IssuePublicationAcceptanceTests
         FindingIssueReceipt uncertain = await OpenAsync(scenario, Command(id));
         probe.Failure = null;
 
-        FindingIssueReceipt opened = await OpenAsync(scenario, Command(id));
+        await Assert.ThrowsAsync<ReviewConflictException>(() => OpenAsync(scenario, Command(id)));
 
         Assert.Equal(FindingIssueStatus.Uncertain, uncertain.Status);
-        Assert.Equal(FindingIssueStatus.Opened, opened.Status);
-        Assert.Equal(2, (await scenario.FindingAsync(id))!.Issues.Length);
+        Assert.Single(probe.Created);
+        Assert.Single((await scenario.FindingAsync(id))!.Issues);
     }
 
     /// <summary>
@@ -245,7 +241,6 @@ public sealed class IssuePublicationAcceptanceTests
 
         Assert.Equal(FindingIssueStatus.Uncertain, receipt.Status);
         Assert.Null(receipt.Issue);
-        Assert.False((await scenario.FindingAsync(id))!.Summary.HasOpenedIssue);
     }
 
     /// <summary>
@@ -294,6 +289,34 @@ public sealed class IssuePublicationAcceptanceTests
         Assert.Equal(0, probe.TargetReads);
     }
 
+    /// <summary>
+    /// A second key must be refused while the first provider call is still in flight.
+    /// </summary>
+    [Fact]
+    [EpicRequirement("BR-REVIEW-ISSUES")]
+    public async Task OpenAsync_OverlappingKeys_DispatchOnlyOnce()
+    {
+        var reached = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        var release = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        var probe = new IssueProviderProbe { AfterDispatch = () => reached.TrySetResult(), WaitForResponse = release.Task };
+        await using ReviewsScenario scenario = await CreateAsync(probe);
+        string id = await RegisterAsync(scenario);
+        Task<FindingIssueReceipt> first = OpenAsync(scenario, Command(id));
+        try
+        {
+            await reached.Task.WaitAsync(TimeSpan.FromSeconds(10), scenario.Token);
+            await Assert.ThrowsAsync<ReviewConflictException>(() => OpenAsync(scenario, Command(id)));
+            Assert.Single(probe.Created);
+        }
+        finally
+        {
+            release.TrySetResult();
+            await first;
+        }
+
+        Assert.Equal(FindingIssueStatus.Opened, (await first).Status);
+    }
+
     private static OpenFindingIssue Command(string findingId) =>
         new(ReviewsScenario.Workspace, findingId, "issue-revision", Guid.NewGuid(), "Queue drops a request", "Text", RepositoryVisibility.Internal);
 
@@ -326,6 +349,7 @@ public sealed class IssuePublicationAcceptanceTests
         internal int TargetReads { get; private set; }
         internal Exception? Failure { get; set; }
         internal Func<ProviderRepositoryDto, IssueReferenceDto>? Answer { get; set; }
+        internal Task WaitForResponse { get; init; } = Task.CompletedTask;
         internal Action? AfterDispatch { get; set; }
 
         public Task<string> GetOriginAsync(string? checkoutPath, CancellationToken cancellationToken) => Task.FromResult("origin:github");
@@ -336,15 +360,18 @@ public sealed class IssuePublicationAcceptanceTests
             return Task.FromResult(new IssueTargetDto(repository, RepositoryVisibility.Internal, true, new Uri("https://github.com/organization/repository")));
         }
 
-        public Task<IssueReferenceDto> CreateAsync(string origin, ProviderRepositoryDto repository, RepositoryVisibility confirmedVisibility,
+        public async Task<IssueReferenceDto> CreateAsync(string origin, ProviderRepositoryDto repository, RepositoryVisibility confirmedVisibility,
             IssueDraftDto draft, CancellationToken cancellationToken)
         {
             Created.Add((origin, repository, confirmedVisibility, draft));
             AfterDispatch?.Invoke();
-            return Failure is { } failure
-                ? Task.FromException<IssueReferenceDto>(failure)
-                : Task.FromResult(Answer?.Invoke(repository)
-                    ?? new IssueReferenceDto(repository, 55, "6430608264", new Uri("https://github.com/organization/repository/issues/55")));
+            await WaitForResponse.WaitAsync(cancellationToken);
+            if (Failure is { } failure)
+            {
+                throw failure;
+            }
+            return Answer?.Invoke(repository)
+                ?? new IssueReferenceDto(repository, 55, "6430608264", new Uri("https://github.com/organization/repository/issues/55"));
         }
     }
 }

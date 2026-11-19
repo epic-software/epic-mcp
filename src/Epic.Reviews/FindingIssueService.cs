@@ -44,7 +44,7 @@ public sealed class FindingIssueService(IFindingPublicationTargetReader targets,
         IssueDestination destination = ResolveDestination(workspaceId, target, cancellationToken);
         string origin = await origins.GetOriginAsync(destination.Checkout.CheckoutPath, cancellationToken);
         IssueTargetDto observed = await issues.GetTargetAsync(origin, destination.Repository, cancellationToken);
-        return new FindingIssueTarget(destination.Checkout.RepositoryName, observed.WebUrl, observed.Visibility, observed.AcceptsIssues);
+        return new FindingIssueTarget(observed.WebUrl.AbsolutePath.Trim('/'), observed.WebUrl, observed.Visibility, observed.AcceptsIssues);
     }
 
     /// <inheritdoc />

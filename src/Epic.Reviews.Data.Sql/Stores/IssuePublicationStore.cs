@@ -34,24 +34,13 @@ internal sealed class IssuePublicationStore(ReviewsDbContext db)
         db.FindingIssuePublications.Where(publication => publication.FindingId == findingId).ToListAsync(cancellationToken);
 
     /// <summary>
-    /// Tells whether a Finding has an issue that the provider acknowledged.
+    /// Checks for an acknowledged issue or a claim whose outcome is still unknown.
     /// </summary>
     /// <param name="findingId">The retained Finding identity.</param>
     /// <param name="cancellationToken">Cancels the read.</param>
-    /// <returns>True when an opened issue is retained for the Finding.</returns>
-    internal Task<bool> HasOpenedAsync(string findingId, CancellationToken cancellationToken) => db.FindingIssuePublications
-        .AnyAsync(publication => publication.FindingId == findingId && publication.Status == FindingIssueStatus.Opened, cancellationToken);
-
-    /// <summary>
-    /// Tells which of a set of Findings have an issue that the provider acknowledged.
-    /// </summary>
-    /// <param name="findingIds">The Finding identities of one inventory page.</param>
-    /// <param name="cancellationToken">Cancels the read.</param>
-    /// <returns>The identities with an opened issue.</returns>
-    internal Task<List<string>> ListOpenedFindingIdsAsync(string[] findingIds, CancellationToken cancellationToken) => db.FindingIssuePublications
-        .Where(publication => publication.Status == FindingIssueStatus.Opened && findingIds.Contains(publication.FindingId))
-        .Select(publication => publication.FindingId)
-        .ToListAsync(cancellationToken);
+    /// <returns>True when another dispatch could duplicate an issue.</returns>
+    internal Task<bool> HasActiveClaimAsync(string findingId, CancellationToken cancellationToken) => db.FindingIssuePublications
+        .AnyAsync(publication => publication.FindingId == findingId && publication.Status != FindingIssueStatus.Rejected, cancellationToken);
 
     /// <summary>
     /// Stages the first receipt of a claimed issue.

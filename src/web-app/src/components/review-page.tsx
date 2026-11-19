@@ -52,6 +52,7 @@ export function ReviewPage({
   onPostComment,
   onReadIssueTarget,
   onOpenIssue,
+  onReadIssueAttempts,
   decisionAttempts,
 }: {
   route: ReturnType<typeof parseReviewRoute>
@@ -72,6 +73,7 @@ export function ReviewPage({
   onPostComment: (command: PostFindingComment) => Promise<FindingCommentReceipt>
   onReadIssueTarget: (findingId: string) => Promise<FindingIssueTarget>
   onOpenIssue: (command: OpenFindingIssue) => Promise<FindingIssueReceipt>
+  onReadIssueAttempts: (id: string) => Promise<readonly FindingIssueReceipt[]>
   decisionAttempts: FlagDecisionAttempts
 }) {
   const detailRow = detail ? reviewRows(model, model.archivedFindingIds.includes(detail.finding.id) ? "archive" : "findings").find(row => row.kind === "Finding" && row.id === detail.finding.id) : undefined
@@ -94,14 +96,12 @@ export function ReviewPage({
           onReadDetail={onReadDetail}
           openLink={openLink}
           onPostComment={onPostComment}
-          onReadIssueTarget={onReadIssueTarget}
-          onOpenIssue={onOpenIssue}
         />
         {hasMore && <div className="px-6 pb-6"><p className="mb-2 text-xs text-muted-foreground">Filters apply to loaded reviews.</p><Button disabled={loading} onClick={() => void onLoadMore()}>Load more reviews</Button></div>}
       </div>
       {detail && detailRow ? (
-        <FindingDetailPage key={detail.finding.id} detail={detail} row={detailRow} openLink={openLink}
-          onPostComment={onPostComment} onReadIssueTarget={onReadIssueTarget} onOpenIssue={onOpenIssue} />
+        <FindingDetailPage key={detail.finding.id} detail={detail} openLink={openLink}
+          receipts={detailRow.issuePublications ?? []} onReadIssueTarget={onReadIssueTarget} onOpenIssue={onOpenIssue} onReadIssueAttempts={onReadIssueAttempts} />
       ) : (
         route?.findingId && loading ? <p role="status" className="p-6">Loading Findings...</p> : (!route || route.findingId) && (
           <div className="space-y-4 p-6">

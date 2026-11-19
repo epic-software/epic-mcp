@@ -1,17 +1,5 @@
 import { expect, test } from "@playwright/test"
 
-test("list quickview retains Overview and opens the issue composer from its summary", async ({ page }) => {
-  await page.goto("/finding-quickview.html")
-  await page.getByRole("button", { name: "Quickview FND-001", exact: true }).click()
-  const sheet = page.getByRole("dialog")
-  await expect(sheet.getByRole("tab", { name: "Overview", exact: true })).toHaveAttribute("aria-selected", "true")
-  await expect(sheet.getByRole("tab")).toHaveCount(3)
-  await expect(sheet.getByRole("tabpanel", { name: "Overview", exact: true })).toContainText("The payment operation runs before the order state is saved.")
-  await sheet.getByRole("button", { name: "Open issue", exact: true }).click()
-  await expect(sheet.getByRole("tab", { name: "Issue", exact: true })).toHaveAttribute("aria-selected", "true")
-  await expect(sheet.getByRole("textbox", { name: "Issue title", exact: true })).toBeFocused()
-})
-
 for (const provider of ["ado", "github"]) for (const general of [false, true]) test(`${provider} posts exact edited comment with ${general ? "general" : "source line"} placement and retains success`, async ({ page }) => {
   await page.goto(`/finding-quickview.html?provider=${provider}`)
   await page.getByRole("button", { name: "Comment FND-001", exact: true }).click()
@@ -90,7 +78,6 @@ test("missing PRs and unsupported line ranges cannot dispatch a comment", async 
 test("quickview controls compose evidence, navigate supplied versions and reset drafts between findings", async ({ page }) => {
   await page.goto("/finding-quickview.html")
   await page.getByRole("button", { name: "Quickview FND-001", exact: true }).click()
-  await page.getByRole("tab", { name: "PR comment", exact: true }).click()
   const sheet = page.getByRole("dialog")
   const preview = sheet.getByLabel("Suggested comment preview")
   await expect(sheet.getByRole("link", { name: "Open finding", exact: true })).toHaveAttribute("href", "#review/findings/FND-001")
@@ -176,7 +163,6 @@ test("links in the comment preview open through the host and never navigate the 
 test("citation links open through the host and unsupported citation schemes are not links", async ({ page }) => {
   await page.goto("/finding-quickview.html?citationUrl=" + encodeURIComponent("https://example.com/reference"))
   await page.getByRole("button", { name: "Quickview FND-001", exact: true }).click()
-  await page.getByRole("tab", { name: "PR comment", exact: true }).click()
   const sheet = page.getByRole("dialog")
   await sheet.getByRole("button", { name: "Advanced details" }).click()
   await sheet.getByRole("button", { name: "Review snapshot", exact: true }).click()
@@ -184,7 +170,6 @@ test("citation links open through the host and unsupported citation schemes are 
 
   await page.goto("/finding-quickview.html?citationUrl=" + encodeURIComponent("file:///C:/notes.txt"))
   await page.getByRole("button", { name: "Quickview FND-001", exact: true }).click()
-  await page.getByRole("tab", { name: "PR comment", exact: true }).click()
   await sheet.getByRole("button", { name: "Advanced details" }).click()
   await expect(sheet.getByRole("heading", { name: "Review snapshot", exact: true })).toBeVisible()
   await expect(sheet.getByRole("button", { name: "Review snapshot", exact: true })).toHaveCount(0)
@@ -222,7 +207,6 @@ for (const theme of ["dark", "light"] as const) for (const width of [1440, 390])
   await page.emulateMedia({ colorScheme: theme, reducedMotion: "reduce" })
   await page.goto("/finding-quickview.html")
   await page.getByRole("button", { name: "Quickview FND-001", exact: true }).click()
-  await page.getByRole("tab", { name: "PR comment", exact: true }).click()
   const sheet = page.getByRole("dialog")
   const post = sheet.getByRole("button", { name: "Post to PR", exact: true })
   await post.scrollIntoViewIfNeeded()

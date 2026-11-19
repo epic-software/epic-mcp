@@ -66,7 +66,6 @@ export interface FlagAttribution {
 
 export interface FindingViewModel {
   hasPostedComment?: boolean
-  hasOpenedIssue?: boolean
   id: string
   displayId?: string
   owner: ReviewOwnerViewModel
@@ -120,7 +119,6 @@ export interface FindingDetailViewModel {
 export interface ReviewRowViewModel {
   hasPostedComment?: boolean
   commentPublications?: readonly Immutable<FindingCommentReceipt>[]
-  hasOpenedIssue?: boolean
   issuePublications?: readonly Immutable<FindingIssueReceipt>[]
   flagState?: "Raised" | "Accepted" | "Dismissed"
   decision?: FlagDecisionReceipt | null

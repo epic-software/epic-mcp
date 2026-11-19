@@ -186,9 +186,6 @@ public sealed class ReviewsStorageContractTests
         Assert.Equal(opened, replay.Receipt);
         FindingDetail detail = (await store.Query.FindFindingAsync(CatalogSeed.Workspace, registered.Id, Token))!;
         Assert.Equal(opened, Assert.Single(detail.Issues));
-        Assert.True(detail.Summary.HasOpenedIssue);
-        ReviewSnapshot inventory = await store.Query.ReadAsync(new ReviewQuery(CatalogSeed.Workspace), Token);
-        Assert.True(Assert.Single(inventory.Findings.Items).HasOpenedIssue);
     }
 
     [Fact, Trait("Requirement", "review-storage-failures")]

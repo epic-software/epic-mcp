@@ -24,6 +24,9 @@ internal static class IssueTargetMapping
         if (repository.Id <= 0
             || !GitHubRepositoryAddress.IsValidSegment(repository.Owner.Login)
             || !IsGitHubPage(repository.HtmlUrl)
+            || repository.HtmlUrl.AbsolutePath.Trim('/').Split('/') is not [var owner, var name]
+            || !string.Equals(owner, repository.Owner.Login, StringComparison.OrdinalIgnoreCase)
+            || !GitHubRepositoryAddress.IsValidSegment(name)
             || ReadVisibility(repository) is not { } visibility)
         {
             throw GitHubFailure.InvalidResponse();

@@ -61,7 +61,6 @@ export function projectReviews(findings: Immutable<readonly FindingSummary[]>, f
   return {
     findings: [...findingMap.values()].map(finding => ({
       hasPostedComment: finding.hasPostedComment,
-      ...(finding.hasOpenedIssue ? { hasOpenedIssue: true } : {}),
       id: finding.id, displayId: finding.displayId, owner: owner(finding.scope),
       raisedBy: finding.raisedBy,
       origin: finding.sourceFlagId ? { kind: "AcceptedFlag", flagId: finding.sourceFlagId } : { kind: "Direct" },

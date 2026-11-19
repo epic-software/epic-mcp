@@ -44,9 +44,7 @@ export function createReviewState() {
   }
   const findingSummary = (finding: FindingDetail["summary"]) => {
     const posted = Object.values(state.comments).some(comment => comment.findingId === finding.id && comment.status === "Posted")
-    const opened = Object.values(state.issues).some(issue => issue.findingId === finding.id && issue.status === "Opened")
-    return posted || opened
-      ? { ...finding, ...(posted ? { hasPostedComment: true } : {}), ...(opened ? { hasOpenedIssue: true } : {}) } : finding
+    return posted ? { ...finding, hasPostedComment: true } : finding
   }
   const settled = (flags: FlagDetail["summary"][]) => {
     const decisions = { ...state.decisions }
@@ -88,7 +86,7 @@ export function createReviewState() {
       const known = Object.values(state.comments).filter(comment => comment.findingId === owned.summary.id)
       const comments = [...new Map([...(owned.comments ?? []), ...known].map(comment => [comment.operationKey, comment])).values()]
       const knownIssues = Object.values(state.issues).filter(issue => issue.findingId === owned.summary.id)
-      const issues = [...new Map([...(owned.issues ?? []), ...knownIssues].map(issue => [issue.operationKey, issue])).values()]
+      const issues = [...new Map([...knownIssues, ...(owned.issues ?? []), ...knownIssues.filter(issue => issue.status === "Opened")].map(issue => [issue.operationKey, issue])).values()]
       update({ findingDetails: { ...state.findingDetails, [owned.summary.id]: { ...owned, summary: findingSummary(owned.summary),
         ...(comments.length ? { comments } : {}), ...(issues.length ? { issues } : {}) } } })
     },
@@ -96,10 +94,8 @@ export function createReviewState() {
       const owned = structuredClone(receipt)
       const issues = { ...state.issues, [owned.operationKey]: owned }
       const detail = state.findingDetails[owned.findingId]
-      const summary = (finding: FindingDetail["summary"]) => finding.id === owned.findingId && owned.status === "Opened" ? { ...finding, hasOpenedIssue: true } : finding
       update({ issues,
-        snapshot: { ...state.snapshot, findings: { ...state.snapshot.findings, items: state.snapshot.findings.items.map(summary) } },
-        findingDetails: detail ? { ...state.findingDetails, [owned.findingId]: { ...detail, summary: summary(detail.summary),
+        findingDetails: detail ? { ...state.findingDetails, [owned.findingId]: { ...detail,
           issues: [...(detail.issues ?? []).filter(issue => issue.operationKey !== owned.operationKey), owned] } } : state.findingDetails,
       })
     },

@@ -87,7 +87,7 @@ function Quickview() {
     if (params.has("issueTargetFails")) throw new Error("The GitHub token lacks permission for this operation.")
     if (params.has("issueUnsupported")) throw new Error("Opening issues is not available for the provider of this checkout.")
     const visibility = params.has("issueStale") && issueTargetReads.current > 1 ? "Public" : (params.get("issueVisibility") ?? "Private") as RepositoryVisibility
-    return { repositoryName: "commerce-api", webUrl: "https://github.com/example/commerce-api", visibility, acceptsIssues: !params.has("issueDisabled") }
+    return { repositoryName: "example/commerce-api", webUrl: "https://github.com/example/commerce-api", visibility, acceptsIssues: !params.has("issueDisabled") }
   }
   async function openIssue(command: OpenFindingIssue): Promise<FindingIssueReceipt> {
     const first = issueWrites.current++ === 0
@@ -99,6 +99,7 @@ function Quickview() {
       ? { ...command, status: "Uncertain", issue: null, message: "The issue may have been opened. Check the repository before opening another issue. This operation will not send a duplicate.", openedAt: null }
       : { ...command, status: "Opened", issue: issueReference, message: null, openedAt: new Date().toISOString() }
     setIssues(current => [...current.filter(item => item.operationKey !== command.operationKey), receipt])
+    if (params.has("issueResponseLost")) throw new Error("Response lost after dispatch")
     return receipt
   }
   const liveModel = { ...model, commentPublications: publications, issuePublications: issues }
@@ -107,7 +108,7 @@ function Quickview() {
       collection={params.has("flags") ? "flags" : "findings"} filters={filters} setFilters={setFilters}
       loading={false} loadError={false} refreshFailedAfterDecision={false} onRefresh={async () => {}} hasMore={false} onLoadMore={async () => {}}
       onDecideFlag={decideFlag} decisionAttempts={decisionAttempts} onReadDetail={readDetail}
-      onPostComment={postComment} onReadIssueTarget={readIssueTarget} onOpenIssue={openIssue}
+      onPostComment={postComment} onReadIssueTarget={readIssueTarget} onOpenIssue={openIssue} onReadIssueAttempts={async () => issues}
       openLink={async url => { if (params.has("blockedLink")) throw new Error("Blocked"); setUrl(url) }} />
     <output aria-label="Issue requests">{JSON.stringify(issueRequests)}</output>
     <output aria-label="Issue target reads">{issueTargetReadCount}</output>

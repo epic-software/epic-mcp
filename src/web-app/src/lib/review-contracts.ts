@@ -29,7 +29,6 @@ export interface RevisionSummary {
 export interface FlagAttribution { name: string; raisedAt: string; flagDisplayId: string }
 export interface FindingSummary {
   hasPostedComment?: boolean
-  hasOpenedIssue?: boolean
   id: string
   displayId: string
   scope: ReviewScope

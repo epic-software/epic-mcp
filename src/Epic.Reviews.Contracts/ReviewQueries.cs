@@ -95,10 +95,6 @@ public sealed record FindingSummary(string Id, string DisplayId, ReviewScope Sco
     /// </summary>
     public bool HasPostedComment { get; init; }
 
-    /// <summary>
-    /// Lets the inventory show that an issue exists without loading its receipt.
-    /// </summary>
-    public bool HasOpenedIssue { get; init; }
 }
 
 /// <summary>
