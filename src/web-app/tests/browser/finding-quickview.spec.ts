@@ -10,7 +10,7 @@ for (const provider of ["ado", "github"]) for (const general of [false, true]) t
   if (general) await sheet.getByLabel("Lines:", { exact: true }).fill("")
   await sheet.getByRole("button", { name: "Post to PR", exact: true }).click()
   await expect(sheet.getByRole("button", { name: "Posted to PR", exact: true })).toBeDisabled()
-  await expect(sheet.getByText("Comment posted to PR.", { exact: true })).toBeVisible()
+  await expect(sheet.getByText("Comment posted to PR. This receipt records publication. Open the pull request for current thread status.", { exact: true })).toBeVisible()
   const requests = JSON.parse(await page.getByLabel("Comment requests", { exact: true }).innerText())
   expect(requests).toHaveLength(1)
   expect(requests[0].findingId).toBe("FND-001")
