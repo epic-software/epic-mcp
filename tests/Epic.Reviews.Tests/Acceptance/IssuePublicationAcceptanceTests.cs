@@ -5,6 +5,7 @@ using Epic.Reviews.Contracts.Issues;
 using Epic.Reviews.Contracts.PullRequests;
 using Epic.Testing;
 using Epic.Workspace.Contracts;
+using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.DependencyInjection;
 using Xunit;
 
@@ -315,6 +316,32 @@ public sealed class IssuePublicationAcceptanceTests
         }
 
         Assert.Equal(FindingIssueStatus.Opened, (await first).Status);
+    }
+
+    /// <summary>
+    /// A failed local receipt update after dispatch leaves the original claim available for reconciliation.
+    /// </summary>
+    [Fact]
+    [EpicRequirement("BR-REVIEW-ISSUES")]
+    public async Task OpenAsync_ReceiptSaveFailsAfterDispatch_PreservesUncertainty()
+    {
+        var probe = new IssueProviderProbe();
+        await using ReviewsScenario scenario = await CreateAsync(probe);
+        string id = await RegisterAsync(scenario);
+        OpenFindingIssue command = Command(id);
+        await using (Epic.Reviews.Data.Sql.ReviewsDbContext db = scenario.OpenContext())
+        {
+            await db.Database.ExecuteSqlRawAsync("""
+                CREATE TRIGGER fail_issue_receipt BEFORE UPDATE ON FindingIssuePublications
+                BEGIN SELECT RAISE(ABORT, 'receipt write refused'); END;
+                """, scenario.Token);
+        }
+
+        ReviewStorageException error = await Assert.ThrowsAsync<ReviewStorageException>(() => OpenAsync(scenario, command));
+        Assert.Equal(ReviewStorageFailure.OutcomeUnknown, error.Failure);
+        Assert.Equal(FindingIssueStatus.Uncertain, (await OpenAsync(scenario, command)).Status);
+        await Assert.ThrowsAsync<ReviewConflictException>(() => OpenAsync(scenario, Command(id)));
+        Assert.Single(probe.Created);
     }
 
     private static OpenFindingIssue Command(string findingId) =>

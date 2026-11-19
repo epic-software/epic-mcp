@@ -67,7 +67,15 @@ public sealed class FindingIssueService(IFindingPublicationTargetReader targets,
         FindingIssueReceipt outcome = await DispatchAsync(command, claim.Receipt, destination, cancellationToken);
         // An acknowledged write must survive caller cancellation, including a closed dialog.
         using var completion = new CancellationTokenSource(s_completionBudget);
-        return await publications.CompleteAsync(outcome, completion.Token);
+        try
+        {
+            return await publications.CompleteAsync(outcome, completion.Token);
+        }
+        catch (ReviewStorageException error) when (error.Failure == ReviewStorageFailure.Unavailable)
+        {
+            // Failure to record the result cannot undo a write already sent to GitHub.
+            throw new ReviewStorageException(ReviewStorageFailure.OutcomeUnknown, UncertainMessage, error);
+        }
     }
 
     private async Task<FindingIssueReceipt> DispatchAsync(OpenFindingIssue command, FindingIssueReceipt claimed,
