@@ -1,4 +1,5 @@
 using Epic.Reviews.Data.Sql.Rows;
+using Epic.Reviews.Data.Sql.StoredFormats;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.EntityFrameworkCore.Metadata.Builders;
 
@@ -15,10 +16,11 @@ internal sealed class FindingConfiguration : IEntityTypeConfiguration<FindingRow
         builder.ToTable("Findings", table =>
         {
             table.HasCheckConstraint("CK_Findings_Version", "Version >= 0");
-            table.HasCheckConstraint("CK_Findings_Chronology", "UpdatedUtcTicks >= CreatedUtcTicks");
-            table.HasCheckConstraint("CK_Findings_Offsets", "CreatedOffsetMinutes BETWEEN -840 AND 840 AND UpdatedOffsetMinutes BETWEEN -840 AND 840");
+            table.HasCheckConstraint("CK_Findings_Chronology", "UpdatedUtc >= CreatedUtc");
         });
         builder.HasKey(row => row.FindingId);
+        builder.Property(row => row.CreatedUtc).HasConversion<UtcTimestamp>();
+        builder.Property(row => row.UpdatedUtc).HasConversion<UtcTimestamp>();
         // SQLite has no row version type, so the writer increments this counter and the update states the value it read.
         builder.Property(row => row.Version).IsConcurrencyToken();
         builder.HasAlternateKey(row => new { row.RepositoryId, row.FindingId, row.InitialRevisionId });
@@ -34,7 +36,7 @@ internal sealed class FindingConfiguration : IEntityTypeConfiguration<FindingRow
             .HasForeignKey(row => new { row.RepositoryId, row.PullRequestId })
             .HasPrincipalKey(pullRequest => new { pullRequest.RepositoryId, pullRequest.PullRequestId })
             .OnDelete(DeleteBehavior.Restrict);
-        builder.HasIndex(row => new { row.CreatedUtcTicks, row.FindingId }).IsDescending(true, false);
-        builder.HasIndex(row => new { row.UpdatedUtcTicks, row.FindingId });
+        builder.HasIndex(row => new { row.CreatedUtc, row.FindingId }).IsDescending(true, false);
+        builder.HasIndex(row => new { row.UpdatedUtc, row.FindingId });
     }
 }

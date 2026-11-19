@@ -1,6 +1,7 @@
-using Epic.Reviews.Data.Sql.Projections;
+using Epic.Reviews.Contracts;
 using Epic.Reviews.Data.Sql.Rows;
 using Epic.Reviews.Data.Sql.StoredFormats;
+using Epic.Reviews.Domain.Flag;
 using Microsoft.EntityFrameworkCore;
 
 namespace Epic.Reviews.Data.Sql.Stores;
@@ -21,56 +22,68 @@ internal sealed class ReviewSummaryStore(ReviewsDbContext db)
     /// <summary>
     /// Reads one page of Findings, newest display number first.
     /// </summary>
-    /// <param name="repositories">The stored identities of the repositories in scope.</param>
+    /// <param name="labels">Repository names keyed by their stored identity.</param>
     /// <param name="before">An exclusive upper bound on the display number, or null to start at the newest.</param>
-    /// <param name="take">The largest number of rows to read; at least one.</param>
+    /// <param name="size">The largest number of rows to read; at least one.</param>
     /// <param name="cancellationToken">Cancels the read.</param>
-    /// <returns>At most <paramref name="take"/> rows, newest first. Empty when nothing in scope is left.</returns>
-    internal Task<List<FindingSummaryRow>> FindingsPageAsync(string[] repositories, long? before, int take, CancellationToken cancellationToken) =>
-        Summaries(NumberedFindings(repositories)
+    /// <returns>At most <paramref name="size"/> rows, newest first. Empty when nothing in scope is left.</returns>
+    internal async Task<ReviewPage<FindingSummary>> FindingsPageAsync(IReadOnlyDictionary<string, string> labels, long? before, int size, CancellationToken cancellationToken)
+    {
+        List<FindingSummaryResult> rows = await Summaries(NumberedFindings([.. labels.Keys])
                 .Where(finding => before == null || finding.DisplayNumber!.Number < before)
                 .OrderByDescending(finding => finding.DisplayNumber!.Number)
-                .Take(take))
+                .Take(size + 1))
             .OrderByDescending(row => row.Number)
-            .ToListAsync(cancellationToken);
+            .ToListAsync(cancellationToken).ConfigureAwait(false);
+        return new ReviewPage<FindingSummary>([.. rows.Take(size).Select(row => ToFindingSummary(row, labels))], rows.Count > size ? rows[size - 1].Number : null);
+    }
 
     /// <summary>
     /// Finds the summary of one Finding.
     /// </summary>
     /// <param name="findingId">The Finding identity.</param>
-    /// <param name="repositories">The stored identities of the repositories in scope.</param>
+    /// <param name="labels">Repository names keyed by their stored identity.</param>
     /// <param name="cancellationToken">Cancels the read.</param>
     /// <returns>The summary row, or null when no numbered Finding in scope has this identity.</returns>
-    internal Task<FindingSummaryRow?> FindFindingAsync(string findingId, string[] repositories, CancellationToken cancellationToken) =>
-        Summaries(NumberedFindings(repositories).Where(finding => finding.FindingId == findingId))
-            .SingleOrDefaultAsync(cancellationToken);
+    internal async Task<FindingSummary?> FindFindingAsync(string findingId, IReadOnlyDictionary<string, string> labels, CancellationToken cancellationToken)
+    {
+        FindingSummaryResult? result = await Summaries(NumberedFindings([.. labels.Keys]).Where(finding => finding.FindingId == findingId))
+            .SingleOrDefaultAsync(cancellationToken).ConfigureAwait(false);
+        return result is null ? null : ToFindingSummary(result, labels);
+    }
 
     /// <summary>
     /// Reads one page of Flags, newest display number first.
     /// </summary>
-    /// <param name="repositories">The stored identities of the repositories in scope.</param>
+    /// <param name="labels">Repository names keyed by their stored identity.</param>
     /// <param name="before">An exclusive upper bound on the display number, or null to start at the newest.</param>
-    /// <param name="take">The largest number of rows to read; at least one.</param>
+    /// <param name="size">The largest number of rows to read; at least one.</param>
     /// <param name="cancellationToken">Cancels the read.</param>
-    /// <returns>At most <paramref name="take"/> rows, newest first. Empty when nothing in scope is left.</returns>
-    internal Task<List<FlagSummaryRow>> FlagsPageAsync(string[] repositories, long? before, int take, CancellationToken cancellationToken) =>
-        Summaries(NumberedFlags(repositories)
+    /// <returns>At most <paramref name="size"/> rows, newest first. Empty when nothing in scope is left.</returns>
+    internal async Task<ReviewPage<FlagSummary>> FlagsPageAsync(IReadOnlyDictionary<string, string> labels, long? before, int size, CancellationToken cancellationToken)
+    {
+        List<FlagSummaryResult> rows = await Summaries(NumberedFlags([.. labels.Keys])
                 .Where(flag => before == null || flag.DisplayNumber!.Number < before)
                 .OrderByDescending(flag => flag.DisplayNumber!.Number)
-                .Take(take))
+                .Take(size + 1))
             .OrderByDescending(row => row.Number)
-            .ToListAsync(cancellationToken);
+            .ToListAsync(cancellationToken).ConfigureAwait(false);
+        return new ReviewPage<FlagSummary>([.. rows.Take(size).Select(row => ToFlagSummary(row, labels))], rows.Count > size ? rows[size - 1].Number : null);
+    }
 
     /// <summary>
     /// Finds the summary of one Flag.
     /// </summary>
     /// <param name="flagId">The Flag identity.</param>
-    /// <param name="repositories">The stored identities of the repositories in scope.</param>
+    /// <param name="labels">Repository names keyed by their stored identity.</param>
     /// <param name="cancellationToken">Cancels the read.</param>
     /// <returns>The summary row, or null when no numbered Flag in scope has this identity.</returns>
-    internal Task<FlagSummaryRow?> FindFlagAsync(string flagId, string[] repositories, CancellationToken cancellationToken) =>
-        Summaries(NumberedFlags(repositories).Where(flag => flag.FlagId == flagId))
-            .SingleOrDefaultAsync(cancellationToken);
+    internal async Task<FlagSummary?> FindFlagAsync(string flagId, IReadOnlyDictionary<string, string> labels, CancellationToken cancellationToken)
+    {
+        FlagSummaryResult? result = await Summaries(NumberedFlags([.. labels.Keys]).Where(flag => flag.FlagId == flagId))
+            .SingleOrDefaultAsync(cancellationToken).ConfigureAwait(false);
+        return result is null ? null : ToFlagSummary(result, labels);
+    }
 
     // The display number names and orders a summary, so a row without one is not part of the inventory.
     private IQueryable<FindingRow> NumberedFindings(string[] repositories) =>
@@ -82,13 +95,13 @@ internal sealed class ReviewSummaryStore(ReviewsDbContext db)
     // Everything here is joined to the rows it is given, so the caller decides how many rows that is. The source
     // Flag is the one relationship the model does not have: an empty text stands for "none", so no foreign key
     // can back a navigation, and the join is written out.
-    private IQueryable<FindingSummaryRow> Summaries(IQueryable<FindingRow> findings) =>
+    private IQueryable<FindingSummaryResult> Summaries(IQueryable<FindingRow> findings) =>
         from finding in findings
         join source in db.Flags
             on new { finding.RepositoryId, FlagId = finding.SourceFlagId }
             equals new { source.RepositoryId, source.FlagId } into sources
         from source in sources.DefaultIfEmpty()
-        select new FindingSummaryRow
+        select new FindingSummaryResult
         {
             Id = finding.FindingId,
             Number = finding.DisplayNumber!.Number,
@@ -96,7 +109,6 @@ internal sealed class ReviewSummaryStore(ReviewsDbContext db)
             PullRequestId = finding.PullRequestId,
             Revision = new RevisionColumns
             {
-                RepositoryId = finding.CurrentRevision!.RepositoryId,
                 RevisionId = finding.CurrentRevision!.RevisionId,
                 RepositoryKey = finding.CurrentRevision!.RepositoryKey,
                 Title = finding.CurrentRevision!.Title,
@@ -109,19 +121,17 @@ internal sealed class ReviewSummaryStore(ReviewsDbContext db)
             PullNumber = finding.PullRequest!.Number,
             PullUrl = finding.PullRequest!.WebUrl,
             Branch = finding.PullRequest!.SourceRefName,
+            ObservedAtUtc = (DateTime?)finding.PullRequest!.ObservedAtUtc,
             SourceFlagId = finding.SourceFlagId == FindingRow.NoSourceFlag ? null : finding.SourceFlagId,
             InitialRevisionId = finding.InitialRevisionId,
-            CreatedTicks = finding.CreatedUtcTicks,
-            CreatedOffset = finding.CreatedOffsetMinutes,
-            UpdatedTicks = finding.UpdatedUtcTicks,
-            UpdatedOffset = finding.UpdatedOffsetMinutes,
+            CreatedUtc = finding.CreatedUtc,
+            UpdatedUtc = finding.UpdatedUtc,
             RaiserName = source!.RaisedBy,
-            RaisedTicks = (long?)source!.RaisedUtcTicks,
-            RaisedOffset = (short?)source!.RaisedOffsetMinutes,
+            RaisedUtc = (DateTime?)source!.RaisedUtc,
             FlagNumber = (long?)source!.DisplayNumber!.Number
         };
 
-    private static IQueryable<FlagSummaryRow> Summaries(IQueryable<FlagRow> flags) => flags.Select(flag => new FlagSummaryRow
+    private static IQueryable<FlagSummaryResult> Summaries(IQueryable<FlagRow> flags) => flags.Select(flag => new FlagSummaryResult
     {
         Id = flag.FlagId,
         Number = flag.DisplayNumber!.Number,
@@ -129,7 +139,6 @@ internal sealed class ReviewSummaryStore(ReviewsDbContext db)
         PullRequestId = flag.PullRequestId,
         Revision = new RevisionColumns
         {
-            RepositoryId = flag.Revision!.RepositoryId,
             RevisionId = flag.Revision!.RevisionId,
             RepositoryKey = flag.Revision!.RepositoryKey,
             Title = flag.Revision!.Title,
@@ -142,13 +151,140 @@ internal sealed class ReviewSummaryStore(ReviewsDbContext db)
         PullNumber = flag.PullRequest!.Number,
         PullUrl = flag.PullRequest!.WebUrl,
         Branch = flag.PullRequest!.SourceRefName,
+        ObservedAtUtc = (DateTime?)flag.PullRequest!.ObservedAtUtc,
         RaiserName = flag.RaisedBy,
-        RaisedTicks = flag.RaisedUtcTicks,
-        RaisedOffset = flag.RaisedOffsetMinutes,
+        RaisedUtc = flag.RaisedUtc,
         State = flag.State,
         FindingId = flag.Decision!.FindingId,
         DecidedBy = flag.Decision!.DecidedBy,
-        DecidedTicks = (long?)flag.Decision!.DecidedUtcTicks,
-        DecidedOffset = (short?)flag.Decision!.DecidedOffsetMinutes
+        DecidedUtc = (DateTime?)flag.Decision!.DecidedUtc,
+
     });
+
+    /// <summary>
+    /// Maps one Finding of an inventory page.
+    /// </summary>
+    /// <param name="row">The queried row.</param>
+    /// <param name="labels">The display label of each repository of the workspace, by stored repository identity.</param>
+    /// <returns>The published summary. Whether a comment was posted is filled in by the caller.</returns>
+    /// <exception cref="InvalidDataException">The row names an invalid repository.</exception>
+    private static FindingSummary ToFindingSummary(FindingSummaryResult row, IReadOnlyDictionary<string, string> labels)
+    {
+        FlagAttribution? raisedBy = row is
+        {
+            RaiserName: { } raiser,
+            RaisedUtc: { } raisedUtc,
+
+            FlagNumber: { } flagNumber
+        }
+            ? new FlagAttribution(raiser, raisedUtc, ReviewDisplayIds.Flag(flagNumber))
+            : null;
+        return new FindingSummary(
+            Id: row.Id,
+            DisplayId: ReviewDisplayIds.Finding(row.Number),
+            Scope: Scope(row, labels),
+            Revision: Revision(row),
+            InitialRevisionId: row.InitialRevisionId,
+            SourceFlagId: row.SourceFlagId,
+            RaisedBy: raisedBy,
+            CreatedAt: row.CreatedUtc,
+            UpdatedAt: row.UpdatedUtc);
+    }
+
+    /// <summary>
+    /// Maps one Flag of an inventory page.
+    /// </summary>
+    /// <param name="row">The queried row.</param>
+    /// <param name="labels">The display label of each repository of the workspace, by stored repository identity.</param>
+    /// <returns>The published summary with the verdict, when the Flag has one.</returns>
+    /// <exception cref="InvalidDataException">The row names an invalid repository or holds an invalid state.</exception>
+    private static FlagSummary ToFlagSummary(FlagSummaryResult row, IReadOnlyDictionary<string, string> labels)
+    {
+        FlagStatus status = StoredFlagState.Read(row.State) switch
+        {
+            FlagState.Raised => FlagStatus.Raised,
+            FlagState.Accepted => FlagStatus.Accepted,
+            FlagState.Dismissed => FlagStatus.Dismissed,
+            // Reading the stored text already rejected an invalid state, so this arm means a state without a status.
+            _ => throw new InvalidOperationException("The Flag state has no review status.")
+        };
+        FlagDecisionReceipt? decision = row is { DecidedBy: { } decidedBy, DecidedUtc: { } decidedUtc }
+            ? new FlagDecisionReceipt(
+                row.Id,
+                row.FindingId is null ? FlagVerdict.Dismissed : FlagVerdict.Accepted,
+                row.FindingId,
+                decidedBy,
+                decidedUtc)
+            : null;
+        string displayId = ReviewDisplayIds.Flag(row.Number);
+        return new FlagSummary(
+            Id: row.Id,
+            DisplayId: displayId,
+            Scope: Scope(row, labels),
+            Revision: Revision(row),
+            Status: status,
+            RaisedBy: new FlagAttribution(row.RaiserName, row.RaisedUtc, displayId),
+            Decision: decision);
+    }
+
+    private static ReviewScope Scope(SummaryResult row, IReadOnlyDictionary<string, string> labels) => new(
+        StoredRepositoryId.Read(row.RepositoryId),
+        labels.GetValueOrDefault(row.RepositoryId),
+        row.PullRequestId is null ? null : new PullRequestScope(row.PullNumber, row.PullUrl, row.Branch) { ObservedAtUtc = row.ObservedAtUtc });
+
+    private static RevisionSummary Revision(SummaryResult row) => new(
+        row.Revision.RevisionId,
+        row.Revision.RepositoryKey,
+        row.Revision.Title,
+        row.Revision.Description,
+        EvidenceRevisionMapper.Severity(row.Revision.Severity),
+        row.Revision.ReporterName is null
+            ? null
+            : new Reporter(row.Revision.ReporterName, row.Revision.ReporterInitials, row.Revision.ReporterSubject));
+
+    private abstract class SummaryResult
+    {
+        public required string Id { get; init; }
+        public required long Number { get; init; }
+        public required string RepositoryId { get; init; }
+        public string? PullRequestId { get; init; }
+        public required RevisionColumns Revision { get; init; }
+        public long? PullNumber { get; init; }
+        public string? PullUrl { get; init; }
+        public DateTime? ObservedAtUtc { get; init; }
+        public string? Branch { get; init; }
+    }
+
+    private sealed class FindingSummaryResult : SummaryResult
+    {
+        public string? SourceFlagId { get; init; }
+        public required string InitialRevisionId { get; init; }
+        public required DateTime CreatedUtc { get; init; }
+        public required DateTime UpdatedUtc { get; init; }
+        public string? RaiserName { get; init; }
+        public DateTime? RaisedUtc { get; init; }
+        public long? FlagNumber { get; init; }
+    }
+
+    private sealed class FlagSummaryResult : SummaryResult
+    {
+        public required string RaiserName { get; init; }
+        public required DateTime RaisedUtc { get; init; }
+        public required string State { get; init; }
+        public string? FindingId { get; init; }
+        public string? DecidedBy { get; init; }
+        public DateTime? DecidedUtc { get; init; }
+    }
+
+    private sealed class RevisionColumns
+    {
+        public required string RevisionId { get; init; }
+        public required string RepositoryKey { get; init; }
+        public required string Title { get; init; }
+        public required string Description { get; init; }
+        public required string Severity { get; init; }
+        public string? ReporterName { get; init; }
+        public string? ReporterInitials { get; init; }
+        public string? ReporterSubject { get; init; }
+    }
 }

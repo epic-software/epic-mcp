@@ -34,7 +34,8 @@ public sealed class DecisionAcceptanceTests
         Assert.Equal(ReviewsScenario.DecidedAt, receipt.DecidedAt);
         Assert.NotNull(receipt.FindingId);
         Assert.NotEqual("accepted", receipt.FindingId);
-        Assert.Collection(scenario.Catalog.MembershipReads, read =>
+        Assert.Equal(2, scenario.Catalog.MembershipReads.Count);
+        Assert.All(scenario.Catalog.MembershipReads, read =>
         {
             Assert.Equal(ReviewsScenario.Workspace, read.WorkspaceId);
             Assert.Null(read.OrganizationId);

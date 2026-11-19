@@ -6,7 +6,7 @@ using DomainFinding = Epic.Reviews.Domain.Finding;
 namespace Epic.Reviews;
 
 /// <summary>
-/// Owns terminal decision and replay policy while storage keeps the transaction open.
+/// Decides against the evidence the reviewer saw and reconciles concurrent verdicts.
 /// </summary>
 public sealed class FlagDecisionService(IFlagDecisionStorageService storage, TimeProvider clock) : IFlagDecisionService
 {
@@ -37,8 +37,25 @@ public sealed class FlagDecisionService(IFlagDecisionStorageService storage, Tim
         }
 
         FlagId identity = ReviewAdmission.Admit(() => new FlagId(command.FlagId));
-        await using IFlagDecisionTransaction transaction = await storage.BeginAsync(command.WorkspaceId, identity, cancellationToken);
-        Flag flag = transaction.Flag;
+        Flag flag = await storage.LoadAsync(command.WorkspaceId, identity, cancellationToken);
+        if (ReviewedReceipt(flag, command) is { } replay)
+        {
+            return replay;
+        }
+
+        var operation = new OperationKey(DecisionOperationPrefix + flag.Id.Value);
+        (Flag decided, DomainFinding? finding) = ReviewAdmission.Admit(() => Decide(flag, command, operation, clock.GetUtcNow()));
+        if (await storage.TryCommitAsync(command.WorkspaceId, decided, finding, cancellationToken))
+        {
+            return ReviewMapping.Receipt(flag.Id.Value, decided.Decision!);
+        }
+
+        Flag winner = await storage.LoadAsync(command.WorkspaceId, identity, cancellationToken);
+        return ReviewedReceipt(winner, command) ?? throw new ReviewConflictException("The Flag changed. Reload its evidence before deciding.");
+    }
+
+    private static FlagDecisionReceipt? ReviewedReceipt(Flag flag, DecideFlag command)
+    {
         if (!string.Equals(flag.DraftContentRevisionId.RevisionId.Value, command.ExpectedRevisionId, StringComparison.Ordinal))
         {
             throw new ReviewConflictException("The Flag evidence changed. Reload and review its current revision before deciding.");
@@ -55,13 +72,7 @@ public sealed class FlagDecisionService(IFlagDecisionStorageService storage, Tim
             return receipt;
         }
 
-        var operation = new OperationKey(DecisionOperationPrefix + flag.Id.Value);
-        DateTimeOffset now = clock.GetUtcNow();
-        (Flag decided, DomainFinding? finding) = ReviewAdmission.Admit(() => Decide(flag, command, operation, now));
-        await transaction.CommitAsync(decided, finding, cancellationToken);
-        FlagDecision decision = decided.Decision
-            ?? throw new InvalidOperationException("A decided Flag carries its decision.");
-        return ReviewMapping.Receipt(decided.Id.Value, decision);
+        return null;
     }
 
     // A decision time before the raising time is the one rule the aggregate can still refuse here.
@@ -79,44 +90,18 @@ public sealed class FlagDecisionService(IFlagDecisionStorageService storage, Tim
 }
 
 /// <summary>
-/// Keeps membership and concurrent decisions inside the same storage transaction.
+/// Admits decisions within a workspace and atomically claims the reviewed revision.
 /// </summary>
 public interface IFlagDecisionStorageService
 {
     /// <summary>
-    /// Serializes competing writers before admitting a workspace-scoped Flag.
+    /// Reads the current evidence and any retained verdict in the selected workspace.
     /// </summary>
-    /// <param name="workspaceId">The workspace whose registered repository scope admits the Flag.</param>
-    /// <param name="flagId">The caller-selected Flag identity.</param>
-    /// <param name="cancellationToken">
-    /// Cancels before writer acquisition starts, and cancels admission. An adapter may be unable to cancel
-    /// the wait for the writer itself.
-    /// </param>
-    /// <returns>A transaction the caller must dispose, including on an identical decision replay.</returns>
-    /// <exception cref="FlagNotFoundException">No matching Flag belongs to the selected workspace.</exception>
-    Task<IFlagDecisionTransaction> BeginAsync(Guid workspaceId, FlagId flagId, CancellationToken cancellationToken);
-}
+    Task<Flag> LoadAsync(Guid workspaceId, FlagId flagId, CancellationToken cancellationToken);
 
-/// <summary>
-/// Persists domain outputs atomically and rolls back when disposed before commit.
-/// </summary>
-public interface IFlagDecisionTransaction : IAsyncDisposable
-{
     /// <summary>
-    /// Exposes validated evidence loaded under the transaction's membership check.
+    /// Saves the verdict and optional Finding together if the selected revision is still raised.
+    /// A lost race returns false so the application can reconcile the winning decision.
     /// </summary>
-    Flag Flag { get; }
-    /// <summary>
-    /// Commits the terminal Flag and its optional newly established Finding together.
-    /// </summary>
-    /// <param name="decided">The terminal Flag produced from this transaction's loaded aggregate.</param>
-    /// <param name="finding">The newly accepted Finding, or null for dismissal.</param>
-    /// <param name="cancellationToken">Cancels writes before commit; an acknowledged commit remains durable.</param>
-    /// <returns>Completion after both outputs commit.</returns>
-    /// <remarks>
-    /// Supply outputs from one domain decision. A null Finding is valid for dismissal. After response
-    /// loss or an uncertain commit, reconcile by repeating the same verdict through the decision service.
-    /// Transaction instances are operation-scoped and must not be shared across concurrent calls.
-    /// </remarks>
-    Task CommitAsync(Flag decided, DomainFinding? finding, CancellationToken cancellationToken);
+    Task<bool> TryCommitAsync(Guid workspaceId, Flag decided, DomainFinding? finding, CancellationToken cancellationToken);
 }

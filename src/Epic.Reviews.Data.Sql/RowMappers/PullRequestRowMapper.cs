@@ -32,7 +32,7 @@ internal static class PullRequestRowMapper
             ProviderOrganization = pullRequest.TargetRepository.Organization,
             NativeRepositoryId = pullRequest.TargetRepository.NativeRepositoryId,
             Number = pullRequest.Number,
-            ObservedAtUtc = pullRequest.ObservedAtUtc
+            ObservedAtUtc = pullRequest.ObservedAtUtc.UtcDateTime
         };
         Apply(pullRequest, row);
         return row;
@@ -53,10 +53,10 @@ internal static class PullRequestRowMapper
         row.Status = pullRequest.Status;
         row.IsDraft = pullRequest.IsDraft;
         row.CreatedBy = pullRequest.CreatedBy;
-        row.CreatedAtUtc = pullRequest.CreatedAtUtc;
-        row.ClosedAtUtc = pullRequest.ClosedAtUtc;
+        row.CreatedAtUtc = pullRequest.CreatedAtUtc?.UtcDateTime;
+        row.ClosedAtUtc = pullRequest.ClosedAtUtc?.UtcDateTime;
         row.WebUrl = pullRequest.WebUrl?.AbsoluteUri;
-        row.ObservedAtUtc = pullRequest.ObservedAtUtc;
+        row.ObservedAtUtc = pullRequest.ObservedAtUtc.UtcDateTime;
     }
 
     /// <summary>

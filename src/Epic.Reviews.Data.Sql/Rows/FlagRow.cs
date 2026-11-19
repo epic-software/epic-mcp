@@ -26,14 +26,9 @@ internal sealed class FlagRow
     public required string RaisedBy { get; init; }
 
     /// <summary>
-    /// The raising time in UTC ticks.
+    /// The raising time in UTC.
     /// </summary>
-    public required long RaisedUtcTicks { get; init; }
-
-    /// <summary>
-    /// The offset of the raising time from UTC, in minutes.
-    /// </summary>
-    public required short RaisedOffsetMinutes { get; init; }
+    public required DateTime RaisedUtc { get; init; }
 
     /// <summary>
     /// The stored identity of the catalog repository the Flag belongs to.

@@ -15,7 +15,7 @@ export interface FlagDecisionReceipt {
 export interface ReviewScope {
   repositoryId: string
   repositoryName: string | null
-  pullRequest: { number: number | null; url: string | null; branch: string | null } | null
+  pullRequest: { number: number | null; url: string | null; branch: string | null; observedAtUtc?: string | null } | null
 }
 export interface Reporter { displayName: string; initials: string | null; externalSubject: string | null }
 export interface RevisionSummary {

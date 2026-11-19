@@ -38,25 +38,22 @@ public sealed class SqliteFindingStorageService(ReviewsUnitOfWork unitOfWork, IW
             throw new ReviewValidationException("Choose a repository registered in a workspace this Epic host may use.");
         }
 
-        ReviewsWriteTransaction transaction = await unitOfWork.BeginWriteAsync(cancellationToken).ConfigureAwait(false);
+        ReviewsDbContext db = await unitOfWork.BeginWriteAsync(cancellationToken).ConfigureAwait(false);
         try
         {
-            RetainedRegistration? retained = await transaction
-                .ReadAsync(async session =>
-                {
-                    (FindingRegistrationReceiptRow Receipt, FindingRow Finding)? rows = await session.Findings
-                        .FindRegistrationAsync(operationKey.Value, cancellationToken)
-                        .ConfigureAwait(false);
-                    return rows is { } found
-                        ? new RetainedRegistration(found.Receipt.RequestFingerprint, FindingRowMapper.ToFinding(found.Finding))
-                        : null;
-                })
-                .ConfigureAwait(false);
-            return new RegistrationTransaction(transaction, operationKey.Value, repository, retained);
+            (FindingRegistrationReceiptRow Receipt, FindingRow Finding)? rows = await db.FindingStore.FindRegistrationAsync(operationKey.Value, cancellationToken).ConfigureAwait(false);
+            RetainedRegistration? retained = rows is { } found
+                ? new RetainedRegistration(found.Receipt.RequestFingerprint, FindingRowMapper.ToFinding(found.Finding))
+                : null;
+            return new RegistrationTransaction(db, operationKey.Value, repository, retained);
         }
-        catch
+        catch (Exception error)
         {
-            await transaction.DisposeAsync().ConfigureAwait(false);
+            await db.DisposeAsync().ConfigureAwait(false);
+            if (ReviewStorageFailures.Translate(error) is { } translated)
+            {
+                throw translated;
+            }
             throw;
         }
     }
@@ -65,16 +62,16 @@ public sealed class SqliteFindingStorageService(ReviewsUnitOfWork unitOfWork, IW
     public Task<RetainedFinding?> FindAsync(string id, CancellationToken cancellationToken)
     {
         return unitOfWork.ReadAsync(
-            async session =>
+            async db =>
             {
                 string[]? repositories = catalog.ListHostRepositoryIds(cancellationToken);
-                FindingRow? row = await session.Findings.FindAsync(id, repositories, cancellationToken).ConfigureAwait(false);
+                FindingRow? row = await db.FindingStore.FindAsync(id, repositories, cancellationToken).ConfigureAwait(false);
                 if (row is null && ReviewDisplayIds.TryParseFinding(id, out long number))
                 {
-                    string? findingId = await session.Findings.FindIdByDisplayNumberAsync(number, cancellationToken).ConfigureAwait(false);
+                    string? findingId = await db.FindingStore.FindIdByDisplayNumberAsync(number, cancellationToken).ConfigureAwait(false);
                     row = findingId is null
                         ? null
-                        : await session.Findings.FindAsync(findingId, repositories, cancellationToken).ConfigureAwait(false);
+                        : await db.FindingStore.FindAsync(findingId, repositories, cancellationToken).ConfigureAwait(false);
                 }
 
                 if (row is null)
@@ -83,8 +80,8 @@ public sealed class SqliteFindingStorageService(ReviewsUnitOfWork unitOfWork, IW
                 }
 
                 var finding = FindingRowMapper.ToFinding(row);
-                string? operationKey = await session.Findings.FindOperationKeyAsync(row.FindingId, cancellationToken).ConfigureAwait(false);
-                PullRequestRow? observed = await session.PullRequests.FindLinkedAsync(row.PullRequestId, cancellationToken).ConfigureAwait(false);
+                string? operationKey = await db.FindingStore.FindOperationKeyAsync(row.FindingId, cancellationToken).ConfigureAwait(false);
+                PullRequestRow? observed = await db.PullRequestStore.FindLinkedAsync(row.PullRequestId, cancellationToken).ConfigureAwait(false);
                 return new RetainedFinding(finding, operationKey, observed is null ? null : PullRequestRowMapper.ToPullRequest(observed));
             },
             cancellationToken);
@@ -94,9 +91,9 @@ public sealed class SqliteFindingStorageService(ReviewsUnitOfWork unitOfWork, IW
     public Task<IReadOnlyList<FindingListing>> QueryAsync(string? text, CancellationToken cancellationToken)
     {
         return unitOfWork.ReadAsync<IReadOnlyList<FindingListing>>(
-            async session =>
+            async db =>
             {
-                List<FindingListingRow> rows = await session.Findings
+                List<FindingListingRow> rows = await db.FindingStore
                     .ListAsync(text?.Trim() ?? "", catalog.ListHostRepositoryIds(cancellationToken), MaximumListings, cancellationToken)
                     .ConfigureAwait(false);
                 return rows
@@ -105,7 +102,7 @@ public sealed class SqliteFindingStorageService(ReviewsUnitOfWork unitOfWork, IW
                         row.OperationKey,
                         row.Title,
                         row.ShortDescription,
-                        StoredInstant.Read(row.CreatedUtcTicks, row.CreatedOffsetMinutes)))
+                        row.CreatedUtc))
                     .ToArray();
             },
             cancellationToken);
@@ -121,10 +118,10 @@ public sealed class SqliteFindingStorageService(ReviewsUnitOfWork unitOfWork, IW
         ArgumentNullException.ThrowIfNull(id);
         ArgumentNullException.ThrowIfNull(revision);
         return unitOfWork.SaveAsync(
-            async session =>
+            async db =>
             {
                 string findingId = id.Value;
-                FindingRow row = await session.Findings
+                FindingRow row = await db.FindingStore
                     .FindAsync(findingId, catalog.ListHostRepositoryIds(cancellationToken), cancellationToken)
                     .ConfigureAwait(false)
                     ?? throw new ReviewNotFoundException($"Finding '{findingId}' does not exist.");
@@ -135,7 +132,7 @@ public sealed class SqliteFindingStorageService(ReviewsUnitOfWork unitOfWork, IW
                     return false;
                 }
 
-                await session.Findings
+                await db.FindingStore
                     .ReviseAsync(row, revised.CurrentContentRevision, revised.UpdatedAt, cancellationToken)
                     .ConfigureAwait(false);
                 return true;
@@ -157,30 +154,32 @@ public sealed class SqliteFindingStorageService(ReviewsUnitOfWork unitOfWork, IW
         }
     }
 
-    private sealed class RegistrationTransaction(ReviewsWriteTransaction transaction, string operationKey, string repositoryId, RetainedRegistration? retained)
+    private sealed class RegistrationTransaction(ReviewsDbContext db, string operationKey, string repositoryId, RetainedRegistration? retained)
         : IFindingRegistrationTransaction
     {
         /// <inheritdoc/>
         public RetainedRegistration? Retained => retained;
 
         /// <inheritdoc/>
-        public Task CommitAsync(DomainFinding finding, ReadOnlyMemory<byte> fingerprint, PullRequest? pullRequest, CancellationToken cancellationToken)
+        public async Task CommitAsync(DomainFinding finding, ReadOnlyMemory<byte> fingerprint, PullRequest? pullRequest, CancellationToken cancellationToken)
         {
             ArgumentNullException.ThrowIfNull(finding);
-            return transaction.CompleteAsync(
-                async session =>
-                {
-                    PullRequestRow? observed = pullRequest is null
-                        ? null
-                        : await session.PullRequests.StageAsync(repositoryId, pullRequest, cancellationToken).ConfigureAwait(false);
-                    await session.Findings.AddAsync(finding, repositoryId, observed?.PullRequestId, cancellationToken).ConfigureAwait(false);
-                    session.Findings.AddReceipt(operationKey, fingerprint, finding);
-                },
-                UncertainRegistration,
-                cancellationToken);
+            try
+            {
+                PullRequestRow? observed = pullRequest is null
+                    ? null
+                    : await db.PullRequestStore.StageAsync(repositoryId, pullRequest, cancellationToken).ConfigureAwait(false);
+                await db.FindingStore.AddAsync(finding, repositoryId, observed?.PullRequestId, cancellationToken).ConfigureAwait(false);
+                db.FindingStore.AddReceipt(operationKey, fingerprint, finding);
+                await ReviewsUnitOfWork.SaveAndCommitAsync(db, UncertainRegistration, cancellationToken).ConfigureAwait(false);
+            }
+            catch (Exception error) when (ReviewStorageFailures.Translate(error) is { } translated)
+            {
+                throw translated;
+            }
         }
 
         /// <inheritdoc/>
-        public ValueTask DisposeAsync() => transaction.DisposeAsync();
+        public ValueTask DisposeAsync() => db.DisposeAsync();
     }
 }

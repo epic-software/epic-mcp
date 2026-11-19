@@ -48,24 +48,14 @@ internal sealed class FindingRow
     public required string CurrentRevisionId { get; set; }
 
     /// <summary>
-    /// The creation time in UTC ticks.
+    /// The creation time in UTC.
     /// </summary>
-    public required long CreatedUtcTicks { get; init; }
+    public required DateTime CreatedUtc { get; init; }
 
     /// <summary>
-    /// The offset of the creation time from UTC, in minutes.
+    /// The time of the last transition in UTC.
     /// </summary>
-    public required short CreatedOffsetMinutes { get; init; }
-
-    /// <summary>
-    /// The time of the last transition in UTC ticks.
-    /// </summary>
-    public required long UpdatedUtcTicks { get; set; }
-
-    /// <summary>
-    /// The offset of the last transition from UTC, in minutes.
-    /// </summary>
-    public required short UpdatedOffsetMinutes { get; set; }
+    public required DateTime UpdatedUtc { get; set; }
 
     /// <summary>
     /// The local identity of the retained pull request the Finding belongs to, or null.
