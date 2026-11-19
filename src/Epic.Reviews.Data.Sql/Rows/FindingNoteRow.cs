@@ -28,12 +28,12 @@ internal sealed class FindingNoteRow
     /// <summary>
     /// The time the note was created.
     /// </summary>
-    public required DateTimeOffset CreatedAt { get; init; }
+    public required DateTime CreatedAt { get; init; }
 
     /// <summary>
     /// The time the note was last changed.
     /// </summary>
-    public required DateTimeOffset UpdatedAt { get; init; }
+    public required DateTime UpdatedAt { get; init; }
 
     /// <summary>
     /// The stored document of the code reference the note is placed at,

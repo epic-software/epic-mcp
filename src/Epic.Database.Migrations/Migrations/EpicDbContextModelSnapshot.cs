@@ -15,7 +15,7 @@ partial class EpicDbContextModelSnapshot : ModelSnapshot
     // If you encounter a merge conflict in the line below, it means you need to
     // discard one of the migration branches and recreate its migrations on top of
     // the other branch. See https://aka.ms/efcore-docs-migrations-conflicts for more info.
-    public override string LastMigrationId => "20261116212904_AddFindingIssuePublications";
+    public override string LastMigrationId => "20261119120319_StoreReviewTimesInUtc";
 
     protected override void BuildModel(ModelBuilder modelBuilder)
     {
@@ -596,8 +596,8 @@ partial class EpicDbContextModelSnapshot : ModelSnapshot
                     .IsRequired()
                     .HasColumnType("TEXT");
 
-                b.Property<DateTimeOffset>("CreatedAt")
-                    .HasColumnType("TEXT");
+                b.Property<long>("CreatedAt")
+                    .HasColumnType("INTEGER");
 
                 b.Property<int>("Ordinal")
                     .HasColumnType("INTEGER");
@@ -605,8 +605,8 @@ partial class EpicDbContextModelSnapshot : ModelSnapshot
                 b.Property<string>("PlacementJson")
                     .HasColumnType("TEXT");
 
-                b.Property<DateTimeOffset>("UpdatedAt")
-                    .HasColumnType("TEXT");
+                b.Property<long>("UpdatedAt")
+                    .HasColumnType("INTEGER");
 
                 b.HasKey("FindingId", "NoteId");
 
@@ -624,10 +624,7 @@ partial class EpicDbContextModelSnapshot : ModelSnapshot
                 b.Property<string>("OperationKey")
                     .HasColumnType("TEXT");
 
-                b.Property<short>("CommittedOffsetMinutes")
-                    .HasColumnType("INTEGER");
-
-                b.Property<long>("CommittedUtcTicks")
+                b.Property<long>("CommittedUtc")
                     .HasColumnType("INTEGER");
 
                 b.Property<string>("FindingId")
@@ -654,10 +651,7 @@ partial class EpicDbContextModelSnapshot : ModelSnapshot
                 b.Property<string>("FindingId")
                     .HasColumnType("TEXT");
 
-                b.Property<short>("CreatedOffsetMinutes")
-                    .HasColumnType("INTEGER");
-
-                b.Property<long>("CreatedUtcTicks")
+                b.Property<long>("CreatedUtc")
                     .HasColumnType("INTEGER");
 
                 b.Property<string>("CurrentRevisionId")
@@ -683,10 +677,7 @@ partial class EpicDbContextModelSnapshot : ModelSnapshot
                     .IsRequired()
                     .HasColumnType("TEXT");
 
-                b.Property<short>("UpdatedOffsetMinutes")
-                    .HasColumnType("INTEGER");
-
-                b.Property<long>("UpdatedUtcTicks")
+                b.Property<long>("UpdatedUtc")
                     .HasColumnType("INTEGER");
 
                 b.Property<long>("Version")
@@ -695,7 +686,7 @@ partial class EpicDbContextModelSnapshot : ModelSnapshot
 
                 b.HasKey("FindingId");
 
-                b.HasIndex("CreatedUtcTicks", "FindingId")
+                b.HasIndex("CreatedUtc", "FindingId")
                     .IsDescending(true, false);
 
                 b.HasIndex("RepositoryId", "CurrentRevisionId");
@@ -704,13 +695,11 @@ partial class EpicDbContextModelSnapshot : ModelSnapshot
 
                 b.HasIndex("RepositoryId", "PullRequestId");
 
-                b.HasIndex("UpdatedUtcTicks", "FindingId");
+                b.HasIndex("UpdatedUtc", "FindingId");
 
                 b.ToTable("Findings", t =>
                     {
-                        t.HasCheckConstraint("CK_Findings_Chronology", "UpdatedUtcTicks >= CreatedUtcTicks");
-
-                        t.HasCheckConstraint("CK_Findings_Offsets", "CreatedOffsetMinutes BETWEEN -840 AND 840 AND UpdatedOffsetMinutes BETWEEN -840 AND 840");
+                        t.HasCheckConstraint("CK_Findings_Chronology", "UpdatedUtc >= CreatedUtc");
 
                         t.HasCheckConstraint("CK_Findings_Version", "Version >= 0");
                     });
@@ -728,10 +717,7 @@ partial class EpicDbContextModelSnapshot : ModelSnapshot
                     .IsRequired()
                     .HasColumnType("TEXT");
 
-                b.Property<short>("DecidedOffsetMinutes")
-                    .HasColumnType("INTEGER");
-
-                b.Property<long>("DecidedUtcTicks")
+                b.Property<long>("DecidedUtc")
                     .HasColumnType("INTEGER");
 
                 b.Property<string>("FindingId")
@@ -774,8 +760,6 @@ partial class EpicDbContextModelSnapshot : ModelSnapshot
                     {
                         t.HasCheckConstraint("CK_FlagDecisions_Actor", "length(trim(DecidedBy)) > 0");
 
-                        t.HasCheckConstraint("CK_FlagDecisions_Offset", "DecidedOffsetMinutes BETWEEN -840 AND 840");
-
                         t.HasCheckConstraint("CK_FlagDecisions_Outcome", "(Outcome = 'Accepted' AND FindingId IS NOT NULL AND FindingInitialRevisionId IS NOT NULL) OR (Outcome = 'Dismissed' AND FindingId IS NULL AND FindingInitialRevisionId IS NULL)");
                     });
             });
@@ -814,10 +798,7 @@ partial class EpicDbContextModelSnapshot : ModelSnapshot
                     .IsRequired()
                     .HasColumnType("TEXT");
 
-                b.Property<short>("RaisedOffsetMinutes")
-                    .HasColumnType("INTEGER");
-
-                b.Property<long>("RaisedUtcTicks")
+                b.Property<long>("RaisedUtc")
                     .HasColumnType("INTEGER");
 
                 b.Property<string>("RepositoryId")
@@ -834,17 +815,14 @@ partial class EpicDbContextModelSnapshot : ModelSnapshot
 
                 b.HasKey("FlagId");
 
-                b.HasIndex("RaisedUtcTicks", "FlagId")
+                b.HasIndex("RaisedUtc", "FlagId")
                     .IsDescending(true, false);
 
                 b.HasIndex("RepositoryId", "PullRequestId");
 
                 b.HasIndex("RepositoryId", "RevisionId");
 
-                b.ToTable("Flags", t =>
-                    {
-                        t.HasCheckConstraint("CK_Flags_RaisedOffset", "RaisedOffsetMinutes BETWEEN -840 AND 840");
-                    });
+                b.ToTable("Flags");
             });
 
         modelBuilder.Entity("Epic.Reviews.Data.Sql.Rows.PullRequestRow", b =>
@@ -852,11 +830,11 @@ partial class EpicDbContextModelSnapshot : ModelSnapshot
                 b.Property<string>("PullRequestId")
                     .HasColumnType("TEXT");
 
-                b.Property<DateTimeOffset?>("ClosedAtUtc")
-                    .HasColumnType("TEXT");
+                b.Property<long?>("ClosedAtUtc")
+                    .HasColumnType("INTEGER");
 
-                b.Property<DateTimeOffset?>("CreatedAtUtc")
-                    .HasColumnType("TEXT");
+                b.Property<long?>("CreatedAtUtc")
+                    .HasColumnType("INTEGER");
 
                 b.Property<string>("CreatedBy")
                     .HasColumnType("TEXT");
@@ -874,8 +852,8 @@ partial class EpicDbContextModelSnapshot : ModelSnapshot
                 b.Property<long?>("Number")
                     .HasColumnType("INTEGER");
 
-                b.Property<DateTimeOffset>("ObservedAtUtc")
-                    .HasColumnType("TEXT");
+                b.Property<long>("ObservedAtUtc")
+                    .HasColumnType("INTEGER");
 
                 b.Property<string>("Provider")
                     .IsRequired()

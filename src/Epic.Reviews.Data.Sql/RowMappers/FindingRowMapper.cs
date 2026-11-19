@@ -35,10 +35,8 @@ internal static class FindingRowMapper
             RepositoryId = repositoryId,
             InitialRevisionId = finding.InitialContentRevisionId.RevisionId.Value,
             CurrentRevisionId = finding.CurrentContentRevisionId.RevisionId.Value,
-            CreatedUtcTicks = StoredInstant.Ticks(finding.CreatedAt),
-            CreatedOffsetMinutes = StoredInstant.OffsetMinutes(finding.CreatedAt),
-            UpdatedUtcTicks = StoredInstant.Ticks(finding.UpdatedAt),
-            UpdatedOffsetMinutes = StoredInstant.OffsetMinutes(finding.UpdatedAt),
+            CreatedUtc = finding.CreatedAt.UtcDateTime,
+            UpdatedUtc = finding.UpdatedAt.UtcDateTime,
             PullRequestId = pullRequestId
         };
         int ordinal = 0;
@@ -50,8 +48,8 @@ internal static class FindingRowMapper
                 NoteId = note.Id.Value,
                 Ordinal = ordinal++,
                 Body = note.Body,
-                CreatedAt = note.CreatedAt,
-                UpdatedAt = note.UpdatedAt,
+                CreatedAt = note.CreatedAt.UtcDateTime,
+                UpdatedAt = note.UpdatedAt.UtcDateTime,
                 PlacementJson = note.Placement is { } placement ? StoredDocuments.Write(placement) : null
             });
         }
@@ -105,8 +103,8 @@ internal static class FindingRowMapper
                 row.HasSourceFlag ? new FlagId(row.SourceFlagId) : null,
                 initial,
                 current,
-                StoredInstant.Read(row.CreatedUtcTicks, row.CreatedOffsetMinutes),
-                StoredInstant.Read(row.UpdatedUtcTicks, row.UpdatedOffsetMinutes),
+                row.CreatedUtc,
+                row.UpdatedUtc,
                 notes);
         }
         catch (ArgumentException error)

@@ -24,9 +24,9 @@ public sealed class SqliteFindingCommentPublicationStorage(ReviewsUnitOfWork uni
     {
         ArgumentNullException.ThrowIfNull(command);
         return unitOfWork.WriteAsync(
-            async session =>
+            async db =>
             {
-                FindingCommentPublicationRow? row = await session.Publications.FindAsync(command.OperationKey, cancellationToken).ConfigureAwait(false);
+                FindingCommentPublicationRow? row = await db.PublicationStore.FindAsync(command.OperationKey, cancellationToken).ConfigureAwait(false);
                 if (row is not null)
                 {
                     if (!row.RequestFingerprint.AsSpan().SequenceEqual(fingerprint.Span))
@@ -53,7 +53,7 @@ public sealed class SqliteFindingCommentPublicationStorage(ReviewsUnitOfWork uni
                     PostedAt: null);
                 if (row is null)
                 {
-                    session.Publications.Add(receipt, fingerprint);
+                    db.PublicationStore.Add(receipt, fingerprint);
                 }
                 else
                 {
@@ -71,9 +71,9 @@ public sealed class SqliteFindingCommentPublicationStorage(ReviewsUnitOfWork uni
     {
         ArgumentNullException.ThrowIfNull(receipt);
         return unitOfWork.WriteAsync(
-            async session =>
+            async db =>
             {
-                FindingCommentPublicationRow row = await session.Publications.FindAsync(receipt.OperationKey, cancellationToken).ConfigureAwait(false)
+                FindingCommentPublicationRow row = await db.PublicationStore.FindAsync(receipt.OperationKey, cancellationToken).ConfigureAwait(false)
                     ?? throw new InvalidDataException("The comment publication claim is missing.");
                 if (row.Status == FindingCommentStatus.Posted)
                 {

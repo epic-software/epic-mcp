@@ -36,6 +36,8 @@
 | [Browser](../browser/finding-quickview-issue.spec.ts) | Detail entry, keyboard, focus, result and lost response |
 | [Gateway](../mcp-workspace-gateway.test.ts) and [feed](../review-feed.test.ts) | Scoped reads, exact command and shared in-flight writes |
 
+- A posted comment is a publication receipt. The provider owns current thread status. The inventory labels the last observed PR metadata with the observation time.
+
 ## Sources
 
 - [Review gateway](../../src/lib/review-gateway.ts)

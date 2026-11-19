@@ -28,8 +28,7 @@ internal static class FlagRowMapper
         OwnerReference = flag.Owner.Value,
         State = StoredFlagState.Write(flag.State),
         RaisedBy = flag.RaisedBy,
-        RaisedUtcTicks = StoredInstant.Ticks(flag.RaisedAt),
-        RaisedOffsetMinutes = StoredInstant.OffsetMinutes(flag.RaisedAt),
+        RaisedUtc = flag.RaisedAt.UtcDateTime,
         RepositoryId = repositoryId,
         RevisionId = flag.DraftContentRevisionId.RevisionId.Value
     };
@@ -49,8 +48,7 @@ internal static class FlagRowMapper
         Outcome = decision.FindingId is null ? FlagDecisionRow.Dismissed : FlagDecisionRow.Accepted,
         OperationKey = decision.OperationKey.Value,
         DecidedBy = decision.DecidedBy,
-        DecidedUtcTicks = StoredInstant.Ticks(decision.DecidedAt),
-        DecidedOffsetMinutes = StoredInstant.OffsetMinutes(decision.DecidedAt),
+        DecidedUtc = decision.DecidedAt.UtcDateTime,
         FindingId = decision.FindingId?.Value,
         AcceptedRevisionJson = decision.AcceptedContentRevisionId is { } accepted ? StoredDocuments.Write(accepted) : null,
         Reason = decision.Reason
@@ -79,12 +77,12 @@ internal static class FlagRowMapper
                 new FlagId(row.FlagId),
                 new OwnerReference(row.OwnerReference),
                 revision,
-                StoredInstant.Read(row.RaisedUtcTicks, row.RaisedOffsetMinutes),
+                row.RaisedUtc,
                 row.RaisedBy,
                 state,
                 decision is null ? null : new OperationKey(decision.OperationKey),
                 decision?.DecidedBy,
-                decision is null ? null : StoredInstant.Read(decision.DecidedUtcTicks, decision.DecidedOffsetMinutes),
+                decision is null ? null : decision.DecidedUtc,
                 decision?.FindingId is { } findingId ? new FindingId(findingId) : null,
                 decision?.Reason);
         }

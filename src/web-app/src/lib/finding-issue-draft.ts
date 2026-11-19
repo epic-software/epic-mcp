@@ -1,3 +1,4 @@
+import { ReviewWriteRejected } from "./review-gateway.ts"
 import type { ConcernContentRevisionViewModel } from "../viewmodels/findings.ts"
 import { findingIssueTitle, findingIssueBody, findingIssueTitleError, findingIssueBodyError } from "./finding-issue.ts"
 import type { FindingIssueTarget, FindingIssueReceipt, OpenFindingIssue } from "./review-contracts.ts"
@@ -74,6 +75,13 @@ export function createFindingIssueDraft(source: IssueDraftSource) {
     if (!attempt) return loadTarget()
     set({ phase: "uncertain", title: attempt.title, body: attempt.body, message: unknown })
     await check()
+    if (state.phase === "uncertain" && !state.target) {
+      const current = generation
+      try {
+        const target = await source.readTarget(source.findingId)
+        if (current === generation && state.phase === "uncertain") set({ target })
+      } catch { /* The receipt can still be checked while the provider is unavailable. */ }
+    }
   }
   async function check() {
     if (!attempt || state.phase !== "uncertain") return
@@ -97,14 +105,20 @@ export function createFindingIssueDraft(source: IssueDraftSource) {
     if (!canSubmit() || !state.target) return
     const { title, body } = state
     const confirmedVisibility = state.target.visibility
-    const operationKey = rejected && rejected.title === title && rejected.body === body && rejected.confirmedVisibility === confirmedVisibility
+    const operationKey = rejected && rejected.revisionId === source.content.id && rejected.title === title && rejected.body === body && rejected.confirmedVisibility === confirmedVisibility
       ? rejected.operationKey : crypto.randomUUID()
     const command = { findingId: source.findingId, revisionId: source.content.id, title, body, confirmedVisibility, operationKey }
     remember(command)
     set({ phase: "sending", message: "" })
     try {
       await apply(await source.publish(command))
-    } catch {
+    } catch (error) {
+      if (error instanceof ReviewWriteRejected) {
+        rejected = command
+        remember(null)
+        await loadTarget(error.message)
+        return
+      }
       set({ phase: "uncertain", message: unknown })
     }
   }

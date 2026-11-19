@@ -63,7 +63,10 @@ public static class EpicDatabaseMigrator
             applied = await AdoptBaselineAsync(db, connection, migrations[0], cancellationToken);
         }
 
-        if (applied.Length > migrations.Length || !applied.SequenceEqual(migrations.Take(applied.Length)))
+        // The UTC migration also shipped on the SQL base without the independent issue table.
+        // EF can apply the missing table migration once the rest of that exact history is recognized.
+        bool sqlBase = applied is ["20261114183144_ConsolidatedBaseline", "20261119120319_StoreReviewTimesInUtc"];
+        if (!sqlBase && (applied.Length > migrations.Length || !applied.SequenceEqual(migrations.Take(applied.Length))))
         {
             throw new SqliteSchemaException();
         }

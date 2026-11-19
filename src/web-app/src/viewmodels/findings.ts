@@ -10,6 +10,7 @@ export interface ReviewOwnerViewModel {
   repositoryName: string
   branch: string | null
   commit: string | null
+  pullRequestObservedAt?: string | null
   pullRequestNumber: number | null
   pullRequestUrl: string | null
 }

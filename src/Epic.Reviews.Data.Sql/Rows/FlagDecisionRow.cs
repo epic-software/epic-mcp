@@ -52,14 +52,9 @@ internal sealed class FlagDecisionRow
     public required string DecidedBy { get; init; }
 
     /// <summary>
-    /// The decision time in UTC ticks.
+    /// The decision time in UTC.
     /// </summary>
-    public required long DecidedUtcTicks { get; init; }
-
-    /// <summary>
-    /// The offset of the decision time from UTC, in minutes.
-    /// </summary>
-    public required short DecidedOffsetMinutes { get; init; }
+    public required DateTime DecidedUtc { get; init; }
 
     /// <summary>
     /// The identity of the Finding an acceptance established, or null for a dismissal.

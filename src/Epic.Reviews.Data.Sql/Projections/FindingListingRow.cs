@@ -22,14 +22,9 @@ internal sealed class FindingListingRow
     public required string ShortDescription { get; init; }
 
     /// <summary>
-    /// The creation time in UTC ticks.
+    /// The creation time in UTC.
     /// </summary>
-    public required long CreatedUtcTicks { get; init; }
-
-    /// <summary>
-    /// The offset of the creation time from UTC, in minutes.
-    /// </summary>
-    public required short CreatedOffsetMinutes { get; init; }
+    public required DateTime CreatedUtc { get; init; }
 
     /// <summary>
     /// The key of the registration that created the Finding, or null when it came from an accepted Flag.

@@ -106,6 +106,50 @@ public sealed class SupersededHistoryTests
     private static Task MigrateToBaselineAsync(EpicDbContext db) =>
         db.GetService<IMigrator>().MigrateAsync(db.Database.GetMigrations().First());
 
+    [Fact, Trait("Requirement", "review-stored-formats")]
+    public async Task ApplyAsync_LegacyTimestamps_KeepTheInstantAndSevenFractionalDigits()
+    {
+        using var directory = new TemporaryDirectory();
+        string path = Path.Combine(directory.Path, "utc.db");
+        await using EpicDbContext db = EpicDbContextFactory.Create(path);
+        await MigrateToBaselineAsync(db);
+        await db.Database.ExecuteSqlRawAsync("""
+            INSERT INTO PullRequests (PullRequestId, Number, ProviderPrKey, RepositoryId, NativeRepositoryId, ProviderOrganization,
+                Provider, ObservedAtUtc, CreatedAtUtc) VALUES ('pr',1,'number:1','repo','native','org','github',
+                '2026-11-01 01:00:00.1234567-04:00','1965-01-01 00:00:00+02:00');
+            INSERT INTO ContentRevisions (RepositoryId,RevisionId,ReferenceJson,EvidenceSchemaVersion,ContentJson,DigestSha256,
+                RepositoryKey,Severity,ShortDescription,Title,ReportBytes)
+                VALUES ('repo','r','null',1,'null',lower(hex(zeroblob(32))),'repo','High','text','title',X'');
+            INSERT INTO Findings (FindingId,OwnerReference,SourceFlagId,InitialRevisionId,RepositoryId,CurrentRevisionId,
+                CreatedUtcTicks,UpdatedUtcTicks,CreatedOffsetMinutes,UpdatedOffsetMinutes,Version)
+                VALUES ('finding','owner','','r','repo','r',638000000000000001,638000000000000009,120,-240,0);
+            """);
+        await EpicDatabaseMigrator.ApplyAsync(path);
+        Assert.Equal(638000000000000001L, await db.Database.SqlQueryRaw<long>("SELECT CreatedUtc AS Value FROM Findings").SingleAsync());
+        Assert.Equal(638000000000000009L, await db.Database.SqlQueryRaw<long>("SELECT UpdatedUtc AS Value FROM Findings").SingleAsync());
+        Assert.Equal(new DateTime(2026, 11, 1, 5, 0, 0, DateTimeKind.Utc).AddTicks(1234567).Ticks,
+            await db.Database.SqlQueryRaw<long>("SELECT ObservedAtUtc AS Value FROM PullRequests").SingleAsync());
+        Assert.Equal(new DateTime(1964, 12, 31, 22, 0, 0, DateTimeKind.Utc).Ticks,
+            await db.Database.SqlQueryRaw<long>("SELECT CreatedAtUtc AS Value FROM PullRequests").SingleAsync());
+    }
+
+    [Fact, Trait("Requirement", "review-stored-formats")]
+    public async Task ApplyAsync_DatabaseFromTheUtcSqlBase_AdmitsTheIssueTable()
+    {
+        using var directory = new TemporaryDirectory();
+        string path = Path.Combine(directory.Path, "sql-base.db");
+        await EpicDatabaseMigrator.ApplyAsync(path);
+        await using EpicDbContext db = EpicDbContextFactory.Create(path);
+        await db.Database.ExecuteSqlRawAsync("DROP TABLE FindingIssuePublications");
+        await db.Database.ExecuteSqlRawAsync("DELETE FROM __EFMigrationsHistory WHERE MigrationId = '20261116212904_AddFindingIssuePublications'");
+
+        await EpicDatabaseMigrator.ApplyAsync(path);
+        await EpicDatabaseMigrator.ApplyAsync(path);
+
+        Assert.Equal(db.Database.GetMigrations(), await db.Database.GetAppliedMigrationsAsync());
+        Assert.Equal(0, await db.Database.SqlQueryRaw<int>("SELECT COUNT(*) AS Value FROM FindingIssuePublications").SingleAsync());
+    }
+
     private static async Task RecordAsync(EpicDbContext db, string[] history)
     {
         await db.Database.ExecuteSqlRawAsync("DELETE FROM __EFMigrationsHistory;");

@@ -18,7 +18,7 @@ public interface IFindingIssuePublicationStorage
     /// <param name="fingerprint">The 32-byte fingerprint of the intent and its target repository.</param>
     /// <param name="cancellationToken">Cancels before the claim commits.</param>
     /// <returns>
-    /// A claim that permits dispatch for a new key and for a key whose last attempt was rejected. A claim that
+    /// A claim that permits dispatch when no uncertain or opened attempt reserves this Finding. A claim that
     /// forbids dispatch, with the retained receipt, for an opened or uncertain attempt.
     /// </returns>
     /// <exception cref="ReviewConflictException">

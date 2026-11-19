@@ -21,13 +21,9 @@ internal sealed class FindingRegistrationReceiptRow
     public required string FindingId { get; init; }
 
     /// <summary>
-    /// The time recorded for the registration in UTC ticks.
+    /// The time recorded for the registration in UTC.
     /// The adapter writes the creation time of the Finding.
     /// </summary>
-    public required long CommittedUtcTicks { get; init; }
+    public required DateTime CommittedUtc { get; init; }
 
-    /// <summary>
-    /// The offset of the recorded time from UTC, in minutes.
-    /// </summary>
-    public required short CommittedOffsetMinutes { get; init; }
 }

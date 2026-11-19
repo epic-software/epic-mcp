@@ -10,7 +10,7 @@ namespace Epic.Reviews.Data.Sql;
 /// <remarks>
 /// There are three ways to run an operation. A read uses a deferred transaction, so it reads one committed
 /// state, and it does not track what it loads. A write takes the SQLite writer lock before it reads, so
-/// competing writers wait instead of deciding on stale state. An optimistic save takes no lock and is rejected
+/// competing registrations can reconcile their receipts. Flag decisions acquire this lock only to apply their guarded write. An optimistic save takes no lock and is rejected
 /// when another writer got there first. <see cref="ReviewStorageFailures"/> decides how a failure is reported.
 /// Business exceptions thrown by the operation itself pass through unchanged. Instances hold no state besides
 /// the factory and are safe for concurrent calls.
@@ -26,7 +26,7 @@ public sealed class ReviewsUnitOfWork(IDbContextFactory<ReviewsDbContext> factor
     /// <param name="cancellationToken">Cancels the read.</param>
     /// <returns>The result of the read.</returns>
     /// <exception cref="ReviewStorageException">The store is unavailable or holds invalid data.</exception>
-    internal async Task<T> ReadAsync<T>(Func<ReviewsSession, Task<T>> read, CancellationToken cancellationToken)
+    internal async Task<T> ReadAsync<T>(Func<ReviewsDbContext, Task<T>> read, CancellationToken cancellationToken)
     {
         cancellationToken.ThrowIfCancellationRequested();
         try
@@ -42,7 +42,7 @@ public sealed class ReviewsUnitOfWork(IDbContextFactory<ReviewsDbContext> factor
                 await using (transaction.ConfigureAwait(false))
                 {
                     await db.Database.UseTransactionAsync(transaction, cancellationToken).ConfigureAwait(false);
-                    T result = await read(new ReviewsSession(db)).ConfigureAwait(false);
+                    T result = await read(db).ConfigureAwait(false);
                     await transaction.CommitAsync(cancellationToken).ConfigureAwait(false);
                     return result;
                 }
@@ -70,7 +70,7 @@ public sealed class ReviewsUnitOfWork(IDbContextFactory<ReviewsDbContext> factor
     /// itself is atomic. It is rejected when a row with a concurrency token changed in between, and when a row
     /// it inserts already exists by then.
     /// </remarks>
-    internal async Task<T> SaveAsync<T>(Func<ReviewsSession, Task<T>> change, CancellationToken cancellationToken)
+    internal async Task<T> SaveAsync<T>(Func<ReviewsDbContext, Task<T>> change, CancellationToken cancellationToken)
     {
         cancellationToken.ThrowIfCancellationRequested();
         try
@@ -78,7 +78,7 @@ public sealed class ReviewsUnitOfWork(IDbContextFactory<ReviewsDbContext> factor
             ReviewsDbContext db = await factory.CreateDbContextAsync(cancellationToken).ConfigureAwait(false);
             await using (db.ConfigureAwait(false))
             {
-                T result = await change(new ReviewsSession(db)).ConfigureAwait(false);
+                T result = await change(db).ConfigureAwait(false);
                 await db.SaveChangesAsync(cancellationToken).ConfigureAwait(false);
                 return result;
             }
@@ -98,44 +98,57 @@ public sealed class ReviewsUnitOfWork(IDbContextFactory<ReviewsDbContext> factor
     /// <param name="cancellationToken">Cancels before commit.</param>
     /// <returns>The result of the operation, after the commit.</returns>
     /// <exception cref="ReviewStorageException">The store is unavailable, or the commit outcome is unknown.</exception>
-    internal async Task<T> WriteAsync<T>(Func<ReviewsSession, Task<T>> write, string uncertainMessage, CancellationToken cancellationToken)
+    internal async Task<T> WriteAsync<T>(Func<ReviewsDbContext, Task<T>> write, string uncertainMessage, CancellationToken cancellationToken)
     {
-        ReviewsWriteTransaction transaction = await BeginWriteAsync(cancellationToken).ConfigureAwait(false);
-        await using (transaction.ConfigureAwait(false))
+        await using ReviewsDbContext db = await BeginWriteAsync(cancellationToken).ConfigureAwait(false);
+        try
         {
-            return await transaction.CompleteAsync(write, uncertainMessage, cancellationToken).ConfigureAwait(false);
+            T result = await write(db).ConfigureAwait(false);
+            await SaveAndCommitAsync(db, uncertainMessage, cancellationToken).ConfigureAwait(false);
+            return result;
+        }
+        catch (Exception error) when (ReviewStorageFailures.Translate(error) is { } translated)
+        {
+            throw translated;
         }
     }
 
     /// <summary>
-    /// Takes the writer lock and hands the open transaction to a caller that decides in several steps.
+    /// Opens a write transaction owned by the returned context. Disposal rolls back uncommitted work.
     /// </summary>
-    /// <param name="cancellationToken">Cancels before the lock is requested. The wait for the lock itself cannot be cancelled.</param>
-    /// <returns>A transaction the caller must dispose. Disposing without completing rolls back.</returns>
-    /// <exception cref="ReviewStorageException">The store is unavailable, for example because another writer holds the lock.</exception>
-    internal async Task<ReviewsWriteTransaction> BeginWriteAsync(CancellationToken cancellationToken)
+    internal async Task<ReviewsDbContext> BeginWriteAsync(CancellationToken cancellationToken)
     {
-        cancellationToken.ThrowIfCancellationRequested();
         ReviewsDbContext db = await factory.CreateDbContextAsync(cancellationToken).ConfigureAwait(false);
         try
         {
-            await db.Database.OpenConnectionAsync(cancellationToken).ConfigureAwait(false);
-            // Immediate: this call waits for the SQLite writer lock. The provider has no asynchronous form of it.
-            // EF Core's BeginTransactionAsync begins the same transaction and cannot cancel the wait either.
-            SqliteTransaction transaction = ((SqliteConnection)db.Database.GetDbConnection()).BeginTransaction(deferred: false);
-            await db.Database.UseTransactionAsync(transaction, cancellationToken).ConfigureAwait(false);
-            return new ReviewsWriteTransaction(db, transaction);
+            await db.Database.BeginTransactionAsync(cancellationToken).ConfigureAwait(false);
+            return db;
         }
         catch (Exception error)
         {
-            // Disposing the context closes its connection, which rolls back a transaction that was begun.
             await db.DisposeAsync().ConfigureAwait(false);
             if (ReviewStorageFailures.Translate(error) is { } translated)
             {
                 throw translated;
             }
-
             throw;
+        }
+    }
+
+    /// <summary>
+    /// Distinguishes a rejected save from a commit whose acknowledgement was lost.
+    /// </summary>
+    internal static async Task SaveAndCommitAsync(ReviewsDbContext db, string uncertainMessage, CancellationToken cancellationToken)
+    {
+        await db.SaveChangesAsync(cancellationToken).ConfigureAwait(false);
+        cancellationToken.ThrowIfCancellationRequested();
+        try
+        {
+            await db.Database.CommitTransactionAsync(CancellationToken.None).ConfigureAwait(false);
+        }
+        catch (Exception error) when (ReviewStorageFailures.TranslateCommit(error, uncertainMessage) is { } translated)
+        {
+            throw translated;
         }
     }
 }

@@ -63,8 +63,8 @@ public sealed class ReviewsStorageContractTests
             "SELECT ProviderPrKey || '|' || Provider || '|' || ProviderOrganization || '|' || NativeRepositoryId || '|' || Number || '|' || WebUrl AS Value FROM PullRequests"));
         Assert.Equal("FC7903AF79B0B34BD610A36CD53BE7AA4CBF20D974E419F4FEE235859F2B31C0", await store.ScalarAsync<string>(
             "SELECT hex(RequestFingerprint) AS Value FROM FindingRegistrationReceipts WHERE OperationKey = 'golden-operation'"));
-        Assert.Equal("golden-owner||golden-r1|golden-r1|0|639030027060000000|120|639030027060000000|120", await store.ScalarAsync<string>(
-            "SELECT OwnerReference || '|' || SourceFlagId || '|' || InitialRevisionId || '|' || CurrentRevisionId || '|' || Version || '|' || CreatedUtcTicks || '|' || CreatedOffsetMinutes || '|' || UpdatedUtcTicks || '|' || UpdatedOffsetMinutes AS Value FROM Findings"));
+        Assert.Equal("golden-owner||golden-r1|golden-r1|0|639030027060000000|639030027060000000", await store.ScalarAsync<string>(
+            "SELECT OwnerReference || '|' || SourceFlagId || '|' || InitialRevisionId || '|' || CurrentRevisionId || '|' || Version || '|' || CreatedUtc || '|' || UpdatedUtc AS Value FROM Findings"));
         Assert.True(Now.EqualsExact(registered.RegisteredAt));
     }
 
@@ -86,6 +86,7 @@ public sealed class ReviewsStorageContractTests
         Assert.Equal(new[] { "Reproduced", "NotRun" }, detail.CurrentRevision.OptionalEvidence.ReproductionReport!.ExecutionRuns!.Select(run => run.Outcome));
         Assert.Equal(new PullRequestRepositoryPayload("github", "fork-owner", "native-2"), detail.PullRequest!.SourceRepository);
         ReviewSnapshot snapshot = await store.Query.ReadAsync(new ReviewQuery(CatalogSeed.Workspace), Token);
+        Assert.Equal(Golden().PullRequest!.ObservedAtUtc, Assert.Single(snapshot.Findings.Items).Scope.PullRequest!.ObservedAtUtc);
         Assert.Equal(new Epic.Reviews.Contracts.Reporter("Reporter name", "RN", "subject-1"), Assert.Single(snapshot.Findings.Items).Revision.Reporter);
     }
 
@@ -101,10 +102,10 @@ public sealed class ReviewsStorageContractTests
 
         Assert.Equal("""{"Scope":{"RepositoryKey":{"Value":"fixture-0001"}},"RevisionId":{"Value":"flag-golden-flag"}}""",
             await store.ScalarAsync<string>("SELECT AcceptedRevisionJson AS Value FROM FlagDecisions"));
-        Assert.Equal("Accepted|flag-decision:golden-flag|Decider|flag-golden-flag|flag-golden-flag|639030027060000000|120", await store.ScalarAsync<string>(
-            "SELECT Outcome || '|' || OperationKey || '|' || DecidedBy || '|' || ReviewedRevisionId || '|' || FindingInitialRevisionId || '|' || DecidedUtcTicks || '|' || DecidedOffsetMinutes AS Value FROM FlagDecisions"));
-        Assert.Equal("Accepted|Raiser|639030027060000000|120|flag-golden-flag|" + CatalogSeed.Workspace.ToString("D"), await store.ScalarAsync<string>(
-            "SELECT State || '|' || RaisedBy || '|' || RaisedUtcTicks || '|' || RaisedOffsetMinutes || '|' || RevisionId || '|' || OwnerReference AS Value FROM Flags"));
+        Assert.Equal("Accepted|flag-decision:golden-flag|Decider|flag-golden-flag|flag-golden-flag|639030027060000000", await store.ScalarAsync<string>(
+            "SELECT Outcome || '|' || OperationKey || '|' || DecidedBy || '|' || ReviewedRevisionId || '|' || FindingInitialRevisionId || '|' || DecidedUtc AS Value FROM FlagDecisions"));
+        Assert.Equal("Accepted|Raiser|639030027060000000|flag-golden-flag|" + CatalogSeed.Workspace.ToString("D"), await store.ScalarAsync<string>(
+            "SELECT State || '|' || RaisedBy || '|' || RaisedUtc || '|' || RevisionId || '|' || OwnerReference AS Value FROM Flags"));
         Assert.Equal("466C6167207265706F72740D0A7365636F6E64206C696E65", await store.ScalarAsync<string>("SELECT hex(ReportBytes) AS Value FROM ContentRevisions WHERE RevisionId = 'flag-golden-flag'"));
         Assert.Equal(receipt.FindingId, await store.ScalarAsync<string>("SELECT FindingId AS Value FROM Findings WHERE SourceFlagId = 'golden-flag'"));
     }
@@ -233,17 +234,14 @@ public sealed class ReviewsStorageContractTests
         OpenFindingIssue second = first with { OperationKey = Guid.NewGuid() };
         var reference = new IssueReferenceDto(IssueRepository, 55, "6430608264", new Uri("https://github.com/acme/repo/issues/55"));
         FindingIssueClaim firstClaim = await store.Issues.ClaimAsync(first, RegistrationFingerprint.ForIssue(first, IssueRepository), Token);
-        // Both attempts are in flight before either one has an outcome.
-        FindingIssueClaim secondClaim = await store.Issues.ClaimAsync(second, RegistrationFingerprint.ForIssue(second, IssueRepository), Token);
+        await Assert.ThrowsAsync<ReviewConflictException>(() =>
+            store.Issues.ClaimAsync(second, RegistrationFingerprint.ForIssue(second, IssueRepository), Token));
         await store.Issues.CompleteAsync(firstClaim.Receipt with { Status = FindingIssueStatus.Opened, Issue = reference, Message = null, OpenedAt = Now }, Token);
 
-        ReviewStorageException raced = await Assert.ThrowsAsync<ReviewStorageException>(() => store.Issues.CompleteAsync(
-            secondClaim.Receipt with { Status = FindingIssueStatus.Opened, Issue = reference with { Number = 56 }, Message = null, OpenedAt = Now }, Token));
         OpenFindingIssue third = first with { OperationKey = Guid.NewGuid() };
         ReviewConflictException refused = await Assert.ThrowsAsync<ReviewConflictException>(() =>
             store.Issues.ClaimAsync(third, RegistrationFingerprint.ForIssue(third, IssueRepository), Token));
 
-        Assert.NotNull(raced);
         Assert.Contains("already has an issue", refused.Message, StringComparison.Ordinal);
         Assert.Equal(1L, await store.ScalarAsync<long>("SELECT COUNT(*) AS Value FROM FindingIssuePublications WHERE Status = 'Opened'"));
     }
@@ -309,7 +307,7 @@ public sealed class ReviewsStorageContractTests
             ["finding query"] = () => store.FindingStorage.QueryAsync(null, Token),
             ["finding registration"] = () => store.FindingStorage.BeginRegistrationAsync(new OperationKey("operation"), CatalogSeed.Repository, Token),
             ["flag write"] = () => store.FlagStorage.BeginAsync(new FlagId("flag"), Token),
-            ["flag decision"] = () => store.DecisionStorage.BeginAsync(CatalogSeed.Workspace, new FlagId("flag"), Token),
+            ["flag decision"] = () => store.DecisionStorage.LoadAsync(CatalogSeed.Workspace, new FlagId("flag"), Token),
             ["inventory"] = () => store.Query.ReadAsync(new ReviewQuery(CatalogSeed.Workspace), Token),
             ["finding detail"] = () => store.Query.FindFindingAsync(CatalogSeed.Workspace, "finding", Token),
             ["flag detail"] = () => store.Query.FindFlagAsync(CatalogSeed.Workspace, "flag", Token)
@@ -368,7 +366,7 @@ public sealed class ReviewsStorageContractTests
         var locator = new PullRequestLocatorDto(new ProviderRepositoryDto("github", "acme", "native-1"), "number:42");
         Assert.False(await store.Reviews.IsRetainedAsync(CatalogSeed.Workspace, CatalogSeed.Repository, locator, Token));
 
-        await store.Reviews.RetainAsync(CatalogSeed.Workspace, CatalogSeed.Repository, pullRequest, Token);
+        await store.Reviews.SelectForReviewAsync(CatalogSeed.Workspace, CatalogSeed.Repository, pullRequest, Token);
 
         Assert.True(await store.Reviews.IsRetainedAsync(CatalogSeed.Workspace, CatalogSeed.Repository, locator, Token));
         Assert.False(await store.Reviews.IsRetainedAsync(CatalogSeed.Workspace, CatalogSeed.Repository, locator with { Reference = "number:43" }, Token));

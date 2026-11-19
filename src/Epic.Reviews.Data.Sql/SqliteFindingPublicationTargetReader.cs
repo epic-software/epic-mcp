@@ -20,10 +20,10 @@ public sealed class SqliteFindingPublicationTargetReader(ReviewsUnitOfWork unitO
     {
         ArgumentNullException.ThrowIfNull(findingId);
         return unitOfWork.ReadAsync(
-            async session =>
+            async db =>
             {
                 string[] repositories = catalog.ListStoredRepositoryIds(workspaceId, cancellationToken);
-                FindingRow? row = await session.Findings
+                FindingRow? row = await db.FindingStore
                     .FindWithRevisionsAsync(findingId.Value, repositories, cancellationToken)
                     .ConfigureAwait(false);
                 if (row is null)
@@ -31,7 +31,7 @@ public sealed class SqliteFindingPublicationTargetReader(ReviewsUnitOfWork unitO
                     return null;
                 }
 
-                PullRequestRow? observed = await session.PullRequests.FindLinkedAsync(row.PullRequestId, cancellationToken).ConfigureAwait(false);
+                PullRequestRow? observed = await db.PullRequestStore.FindLinkedAsync(row.PullRequestId, cancellationToken).ConfigureAwait(false);
                 (ConcernContentRevision initial, ConcernContentRevision current) = FindingRowMapper.ToRevisions(row);
                 return new FindingPublicationTarget(
                     StoredRepositoryId.Read(row.RepositoryId),

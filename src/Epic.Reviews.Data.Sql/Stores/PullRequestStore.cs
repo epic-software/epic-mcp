@@ -107,13 +107,13 @@ internal sealed class PullRequestStore(ReviewsDbContext db)
     }
 
     /// <summary>
-    /// Stages the choice to retain an observed pull request for review, unless it was already made.
+    /// Selects the observed pull request for review across workspaces that include its repository.
     /// </summary>
     /// <param name="pullRequest">The staged or retained observation.</param>
     /// <param name="cancellationToken">Cancels the lookup.</param>
     /// <returns>Completion after the choice is staged. Nothing is saved.</returns>
     /// <remarks>Call it under the writer lock: the lookup and the staged row are atomic only there.</remarks>
-    internal async Task RetainForReviewAsync(PullRequestRow pullRequest, CancellationToken cancellationToken)
+    internal async Task SelectForReviewAsync(PullRequestRow pullRequest, CancellationToken cancellationToken)
     {
         bool retained = await db.WorkspacePullRequestReviews
             .AnyAsync(review => review.PullRequestId == pullRequest.PullRequestId, cancellationToken)

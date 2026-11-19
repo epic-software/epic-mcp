@@ -1,5 +1,5 @@
 import { externalHttpUrl } from "@epic/web-ui/links"
-import { ReviewDecisionRejected } from "./review-gateway.ts"
+import { ReviewDecisionRejected, ReviewWriteRejected } from "./review-gateway.ts"
 import { mergeReviewMembership, type PullRequestReviewReference } from "./review-membership.ts"
 import type { App } from "@modelcontextprotocol/ext-apps"
 import type { SettingsPageDefinition, WorkspaceGateway, WorkspaceIdentity, RepositoryReviewCatalog } from "./workspace-gateway.ts"
@@ -80,7 +80,9 @@ export function createMcpWorkspaceGateway(app: Pick<App, "callServerTool" | "ope
         ? new ReviewDecisionRejected(message) : new Error(message)),
     postFindingComment: (command, signal) => scoped("reviews_finding_comment_post", { ...command }, signal),
     readFindingIssueTarget: (findingId, signal) => scoped("reviews_finding_issue_target", { findingId }, signal),
-    openFindingIssue: (command, signal) => scoped("reviews_finding_issue_open", { ...command }, signal),
+    openFindingIssue: (command, signal) => scoped("reviews_finding_issue_open", { ...command }, signal,
+      (message, details) => details && typeof details === "object" && "writeOutcome" in details && details.writeOutcome === "Rejected"
+        ? new ReviewWriteRejected(message) : new Error(message)),
     readReviewOverview: (continuation = {}, signal) => scoped("workspace_findings_list", { ...continuation }, signal),
     readFindingDetail: (findingId, signal) => scoped("reviews_finding_detail", { findingId }, signal),
     readFlagDetail: (flagId, signal) => scoped("reviews_flag_detail", { flagId }, signal),

@@ -19,9 +19,9 @@ public sealed class SqlitePullRequestReviewStorageService(ReviewsUnitOfWork unit
 
     /// <inheritdoc/>
     public Task<PullRequestReviewReference[]> ListAsync(Guid workspaceId, CancellationToken cancellationToken) => unitOfWork.ReadAsync(
-        async session =>
+        async db =>
         {
-            List<RetainedPullRequestRow> rows = await session.PullRequests
+            List<RetainedPullRequestRow> rows = await db.PullRequestStore
                 .ListRetainedForReviewAsync(Repositories(workspaceId, cancellationToken), cancellationToken)
                 .ConfigureAwait(false);
             return rows
@@ -39,7 +39,7 @@ public sealed class SqlitePullRequestReviewStorageService(ReviewsUnitOfWork unit
     {
         ArgumentNullException.ThrowIfNull(identity);
         return unitOfWork.ReadAsync(
-            session => session.PullRequests.IsRetainedForReviewAsync(
+            db => db.PullRequestStore.IsRetainedForReviewAsync(
                 Repositories(workspaceId, cancellationToken),
                 StoredRepositoryId.Write(repositoryId),
                 identity,
@@ -48,11 +48,11 @@ public sealed class SqlitePullRequestReviewStorageService(ReviewsUnitOfWork unit
     }
 
     /// <inheritdoc/>
-    public Task RetainAsync(Guid workspaceId, Guid repositoryId, PullRequest pullRequest, CancellationToken cancellationToken)
+    public Task SelectForReviewAsync(Guid workspaceId, Guid repositoryId, PullRequest pullRequest, CancellationToken cancellationToken)
     {
         ArgumentNullException.ThrowIfNull(pullRequest);
         return unitOfWork.WriteAsync(
-            async session =>
+            async db =>
             {
                 string repository = StoredRepositoryId.Write(repositoryId);
                 if (!Repositories(workspaceId, cancellationToken).Contains(repository))
@@ -66,8 +66,8 @@ public sealed class SqlitePullRequestReviewStorageService(ReviewsUnitOfWork unit
                     throw new PullRequestAccessException("The pull request target does not match this repository.");
                 }
 
-                PullRequestRow observed = await session.PullRequests.StageAsync(repository, pullRequest, cancellationToken).ConfigureAwait(false);
-                await session.PullRequests.RetainForReviewAsync(observed, cancellationToken).ConfigureAwait(false);
+                PullRequestRow observed = await db.PullRequestStore.StageAsync(repository, pullRequest, cancellationToken).ConfigureAwait(false);
+                await db.PullRequestStore.SelectForReviewAsync(observed, cancellationToken).ConfigureAwait(false);
                 return true;
             },
             UncertainRetention,

@@ -23,9 +23,9 @@ public sealed class SqliteFindingIssuePublicationStorage(ReviewsUnitOfWork unitO
     {
         ArgumentNullException.ThrowIfNull(command);
         return unitOfWork.WriteAsync(
-            async session =>
+            async db =>
             {
-                FindingIssuePublicationRow? row = await session.IssuePublications.FindAsync(command.OperationKey, cancellationToken).ConfigureAwait(false);
+                FindingIssuePublicationRow? row = await db.IssuePublicationStore.FindAsync(command.OperationKey, cancellationToken).ConfigureAwait(false);
                 if (row is not null)
                 {
                     if (!row.RequestFingerprint.AsSpan().SequenceEqual(fingerprint.Span))
@@ -40,7 +40,7 @@ public sealed class SqliteFindingIssuePublicationStorage(ReviewsUnitOfWork unitO
                     }
                 }
 
-                if (await session.IssuePublications.HasActiveClaimAsync(command.FindingId, cancellationToken).ConfigureAwait(false))
+                if (await db.IssuePublicationStore.HasActiveClaimAsync(command.FindingId, cancellationToken).ConfigureAwait(false))
                 {
                     throw new ReviewConflictException("This Finding already has an issue or an unresolved publication attempt. Check the Finding and repository.");
                 }
@@ -58,7 +58,7 @@ public sealed class SqliteFindingIssuePublicationStorage(ReviewsUnitOfWork unitO
                     OpenedAt: null);
                 if (row is null)
                 {
-                    session.IssuePublications.Add(receipt, fingerprint);
+                    db.IssuePublicationStore.Add(receipt, fingerprint);
                 }
                 else
                 {
@@ -76,9 +76,9 @@ public sealed class SqliteFindingIssuePublicationStorage(ReviewsUnitOfWork unitO
     {
         ArgumentNullException.ThrowIfNull(receipt);
         return unitOfWork.WriteAsync(
-            async session =>
+            async db =>
             {
-                FindingIssuePublicationRow row = await session.IssuePublications.FindAsync(receipt.OperationKey, cancellationToken).ConfigureAwait(false)
+                FindingIssuePublicationRow row = await db.IssuePublicationStore.FindAsync(receipt.OperationKey, cancellationToken).ConfigureAwait(false)
                     ?? throw new InvalidDataException("The issue publication claim is missing.");
                 if (row.Status == FindingIssueStatus.Opened)
                 {

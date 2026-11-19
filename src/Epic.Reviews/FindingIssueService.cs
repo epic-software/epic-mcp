@@ -8,7 +8,7 @@ using Epic.Workspace.Contracts;
 namespace Epic.Reviews;
 
 /// <summary>
-/// Opens an issue for a Finding in the repository it belongs to, at most once per operation key.
+/// Opens an issue for a Finding in the repository it belongs to, with one outstanding or acknowledged issue per Finding.
 /// </summary>
 /// <remarks>
 /// The issue is kept apart from Finding evidence. The dispatch claim is committed before the provider is
@@ -65,7 +65,7 @@ public sealed class FindingIssueService(IFindingPublicationTargetReader targets,
         }
 
         FindingIssueReceipt outcome = await DispatchAsync(command, claim.Receipt, destination, cancellationToken);
-        // An acknowledged write must survive caller cancellation, including a closed quickview.
+        // An acknowledged write must survive caller cancellation, including a closed dialog.
         using var completion = new CancellationTokenSource(s_completionBudget);
         return await publications.CompleteAsync(outcome, completion.Token);
     }

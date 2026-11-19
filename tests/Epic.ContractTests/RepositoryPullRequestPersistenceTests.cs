@@ -158,7 +158,7 @@ public sealed class RepositoryPullRequestPersistenceTests
         (Guid workspaceId, string? id) = await RegisterAsync(database, Guid.NewGuid());
         var store = new SqlitePullRequestReviewStorageService(ReviewAdapters.UnitOfWork(database), new SqliteWorkspaceCatalogQueryService(database));
         Assert.Empty(await store.ListAsync(workspaceId, CancellationToken.None));
-        await Assert.ThrowsAsync<PullRequestAccessException>(() => store.RetainAsync(workspaceId, Guid.Parse(id), DomainPull(Source.Pull(42)), CancellationToken.None));
+        await Assert.ThrowsAsync<PullRequestAccessException>(() => store.SelectForReviewAsync(workspaceId, Guid.Parse(id), DomainPull(Source.Pull(42)), CancellationToken.None));
         await using EpicDbContext db = EpicDbContextFactory.Create(database);
         Assert.Equal(0, await RetainedPullRequestsAsync(db));
     }
@@ -176,7 +176,7 @@ public sealed class RepositoryPullRequestPersistenceTests
             await db.Database.ExecuteSqlAsync($"DELETE FROM WorkspaceRepositories WHERE RepositoryId = {repositoryId}");
         }
         PullRequestAccessException error = await Assert.ThrowsAsync<PullRequestAccessException>(() => new SqlitePullRequestReviewStorageService(ReviewAdapters.UnitOfWork(database), new SqliteWorkspaceCatalogQueryService(database))
-            .RetainAsync(workspaceId, Guid.Parse(repositoryId), DomainPull(Source.Pull(42)), CancellationToken.None));
+            .SelectForReviewAsync(workspaceId, Guid.Parse(repositoryId), DomainPull(Source.Pull(42)), CancellationToken.None));
         Assert.Equal("The repository is no longer registered in this workspace.", error.Message);
         await using EpicDbContext reopened = EpicDbContextFactory.Create(database);
         Assert.Equal(0, await RetainedPullRequestsAsync(reopened));
@@ -237,7 +237,7 @@ public sealed class RepositoryPullRequestPersistenceTests
 
         var store = new SqlitePullRequestReviewStorageService(ReviewAdapters.UnitOfWork(database), new SqliteWorkspaceCatalogQueryService(database));
         await Assert.ThrowsAsync<PullRequestAccessException>(() =>
-            store.RetainAsync(workspace, Guid.Parse(repository), DomainPull(pull), CancellationToken.None));
+            store.SelectForReviewAsync(workspace, Guid.Parse(repository), DomainPull(pull), CancellationToken.None));
         Assert.Equal(0, await RetainedPullRequestsAsync(db));
         Assert.Equal(0, await db.Database.SqlQueryRaw<int>("SELECT count(*) AS Value FROM WorkspacePullRequestReviews").SingleAsync());
     }

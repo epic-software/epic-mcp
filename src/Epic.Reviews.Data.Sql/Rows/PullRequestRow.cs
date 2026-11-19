@@ -84,12 +84,12 @@ internal sealed class PullRequestRow
     /// <summary>
     /// The creation time at the provider, or null when unavailable.
     /// </summary>
-    public DateTimeOffset? CreatedAtUtc { get; set; }
+    public DateTime? CreatedAtUtc { get; set; }
 
     /// <summary>
     /// The closure time at the provider, or null when unavailable.
     /// </summary>
-    public DateTimeOffset? ClosedAtUtc { get; set; }
+    public DateTime? ClosedAtUtc { get; set; }
 
     /// <summary>
     /// The absolute URL of the pull request at the provider, or null when unavailable.
@@ -99,5 +99,5 @@ internal sealed class PullRequestRow
     /// <summary>
     /// The time of the latest observation.
     /// </summary>
-    public required DateTimeOffset ObservedAtUtc { get; set; }
+    public required DateTime ObservedAtUtc { get; set; }
 }

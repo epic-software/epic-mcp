@@ -1,3 +1,4 @@
+using Epic.Reviews.Data.Sql.Stores;
 using Epic.Infra.Sqlite;
 using Epic.Reviews.Data.Sql.Rows;
 using Microsoft.Data.Sqlite;
@@ -12,6 +13,36 @@ namespace Epic.Reviews.Data.Sql;
 /// <param name="options">The provider and connection settings of this context.</param>
 public sealed class ReviewsDbContext(DbContextOptions<ReviewsDbContext> options) : DbContext(options)
 {
+    /// <summary>
+    /// Binds Finding operations to this context and its evidence store.
+    /// </summary>
+    internal FindingStore FindingStore => new(this, new RevisionStore(this));
+
+    /// <summary>
+    /// Binds Flag operations to the same revision and transaction scope.
+    /// </summary>
+    internal FlagStore FlagStore => new(this, new RevisionStore(this));
+
+    /// <summary>
+    /// Queries PR observations from this operation.
+    /// </summary>
+    internal PullRequestStore PullRequestStore => new(this);
+
+    /// <summary>
+    /// Reads publication receipts in this operation.
+    /// </summary>
+    internal PublicationStore PublicationStore => new(this);
+
+    /// <summary>
+    /// Reserves and reconciles provider issue writes for this operation.
+    /// </summary>
+    internal IssuePublicationStore IssuePublicationStore => new(this);
+
+    /// <summary>
+    /// Projects only the inventory columns requested by the caller.
+    /// </summary>
+    internal ReviewSummaryStore SummaryStore => new(this);
+
     // The rows are internal, so the typed query roots are too. Every table is named by its configuration.
 
     /// <summary>

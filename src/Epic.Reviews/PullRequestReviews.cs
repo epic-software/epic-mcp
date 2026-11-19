@@ -72,7 +72,7 @@ public sealed class PullRequestReviews(IWorkspaceCatalogQueryService catalog, IP
         string origin = await origins.GetOriginAsync(checkout.CheckoutPath, cancellationToken);
         PullRequestPreviewDto preview = await pullRequests.GetAsync(origin, identity, cancellationToken);
         PullRequest pullRequest = Admit(identity, preview.Observation);
-        await store.RetainAsync(workspaceId, repositoryId, pullRequest, cancellationToken);
+        await store.SelectForReviewAsync(workspaceId, repositoryId, pullRequest, cancellationToken);
         return PullRequestMapping.ToSummary(preview.Observation, preview.Description, isLocal: true);
     }
 
@@ -168,5 +168,5 @@ public interface IPullRequestReviewStorageService
     /// The repository is no longer registered in the workspace, or the pull request does not target it.
     /// </exception>
     /// <exception cref="ReviewStorageException">The store is unavailable, or the commit outcome is unknown.</exception>
-    Task RetainAsync(Guid workspaceId, Guid repositoryId, PullRequest pullRequest, CancellationToken cancellationToken);
+    Task SelectForReviewAsync(Guid workspaceId, Guid repositoryId, PullRequest pullRequest, CancellationToken cancellationToken);
 }

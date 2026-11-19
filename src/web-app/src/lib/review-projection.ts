@@ -55,6 +55,7 @@ export function projectReviews(findings: Immutable<readonly FindingSummary[]>, f
     return {
       repositoryId: scope.repositoryId, repositoryName: scope.repositoryName ?? scope.repositoryId,
       branch: scope.pullRequest?.branch ?? null, commit: null,
+      pullRequestObservedAt: scope.pullRequest?.observedAtUtc ?? null,
       pullRequestNumber: scope.pullRequest?.number ?? null, pullRequestUrl: scope.pullRequest?.url ?? null,
     }
   }

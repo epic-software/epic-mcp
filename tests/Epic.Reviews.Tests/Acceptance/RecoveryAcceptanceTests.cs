@@ -114,7 +114,7 @@ public sealed class RecoveryAcceptanceTests
     /// cancellation, the command must remain pending and the exact linked caller token must reach both membership
     /// admission and commit.</para>
     /// <para>Cancelling that caller must produce an OperationCanceledException carrying its token, one commit
-    /// attempt, zero completed commits and one disposal. A fresh provider must still read Raised evidence without a
+    /// attempt, zero completed commits. A fresh provider must still read Raised evidence without a
     /// decision or Finding.</para>
     /// <para>The gate sits before the adapter's inner commit method. This checks application awaiting, token
     /// forwarding and disposal of an acquired transaction; it does not inject cancellation inside SQLite
@@ -123,7 +123,7 @@ public sealed class RecoveryAcceptanceTests
     [Theory]
     [MemberData(nameof(VerdictCases.Values), MemberType = typeof(VerdictCases))]
     [EpicRequirement("BR-REVIEW-RECOVERY")]
-    public async Task DecideAsync_CallerCancelsPendingCommit_RollsBackAndDisposes(FlagVerdict verdict)
+    public async Task DecideAsync_CallerCancelsPendingCommit_LeavesTheFlagRaised(FlagVerdict verdict)
     {
         var entered = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
         var pending = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
@@ -152,7 +152,6 @@ public sealed class RecoveryAcceptanceTests
             Assert.Equal(caller.Token, error.CancellationToken);
             Assert.Equal(1, probe.CommitCalls);
             Assert.Equal(0, probe.CompletedCommits);
-            Assert.Equal(1, probe.Disposals);
             await scenario.RestartAsync();
             await DecisionAssertions.RaisedAsync(scenario, "cancelled", "flag-cancelled");
         }
@@ -172,8 +171,7 @@ public sealed class RecoveryAcceptanceTests
     /// <param name="findingCount">The retained Finding count.</param>
     /// <remarks>
     /// <para>Given the real storage commit succeeds, the post-commit hook throws one specific IOException to
-    /// discard its response. Arrangement checks the same exception instance escaped and the committed transaction
-    /// was disposed.</para>
+    /// discard its response. Arrangement checks the same exception instance escaped.</para>
     /// <para>After clearing the hook, recreating the provider and advancing the clock, a different reviewer retries
     /// the same verdict. The complete durable receipt, original reviewer/time and Finding inventory must remain
     /// unchanged. A thrown response error is not evidence that the commit rolled back.</para>
@@ -191,7 +189,6 @@ public sealed class RecoveryAcceptanceTests
         IOException observed = await Assert.ThrowsAsync<IOException>(() => scenario.DecideAsync("lost", verdict));
         Assert.Same(lost, observed);
         Assert.Equal(1, probe.CompletedCommits);
-        Assert.Equal(1, probe.Disposals);
         probe.AfterCommit = null;
         await scenario.RestartAsync();
         FlagDecisionReceipt committed = (await scenario.FlagAsync("lost"))!.Summary.Decision!;

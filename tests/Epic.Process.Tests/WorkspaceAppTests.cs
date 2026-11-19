@@ -277,9 +277,8 @@ public sealed class WorkspaceAppTests
         await db.OpenAsync();
         await using SqliteCommand command = db.CreateCommand();
         command.CommandText = """
-            INSERT INTO Flags (FlagId, RepositoryId, OwnerReference, RevisionId, RaisedBy, RaisedUtcTicks,
-                RaisedOffsetMinutes, State, PullRequestId)
-            SELECT 'reviewed-flag', RepositoryId, OwnerReference, InitialRevisionId, 'raiser', CreatedUtcTicks - 10000000, 0, 'Raised', PullRequestId
+            INSERT INTO Flags (FlagId, RepositoryId, OwnerReference, RevisionId, RaisedBy, RaisedUtc, State, PullRequestId)
+            SELECT 'reviewed-flag', RepositoryId, OwnerReference, InitialRevisionId, 'raiser', CreatedUtc - 10000000, 'Raised', PullRequestId
             FROM Findings;
             INSERT INTO FlagDisplayNumbers (FlagId) VALUES ('reviewed-flag');
             """;

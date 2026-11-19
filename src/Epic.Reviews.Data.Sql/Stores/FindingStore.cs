@@ -85,14 +85,13 @@ internal sealed class FindingStore(ReviewsDbContext db, RevisionStore revisions)
             from finding in findings
             join receipt in db.FindingRegistrationReceipts on finding.FindingId equals receipt.FindingId into receipts
             from receipt in receipts.DefaultIfEmpty()
-            orderby finding.CreatedUtcTicks descending, finding.FindingId
+            orderby finding.CreatedUtc descending, finding.FindingId
             select new FindingListingRow
             {
                 FindingId = finding.FindingId,
                 Title = finding.CurrentRevision!.Title,
                 ShortDescription = finding.CurrentRevision!.ShortDescription,
-                CreatedUtcTicks = finding.CreatedUtcTicks,
-                CreatedOffsetMinutes = finding.CreatedOffsetMinutes,
+                CreatedUtc = finding.CreatedUtc,
                 OperationKey = receipt == null ? null : receipt.OperationKey
             };
         return listings.Take(limit).ToListAsync(cancellationToken);
@@ -159,8 +158,8 @@ internal sealed class FindingStore(ReviewsDbContext db, RevisionStore revisions)
             OperationKey = operationKey,
             RequestFingerprint = fingerprint.ToArray(),
             FindingId = finding.Id.Value,
-            CommittedUtcTicks = StoredInstant.Ticks(finding.CreatedAt),
-            CommittedOffsetMinutes = StoredInstant.OffsetMinutes(finding.CreatedAt)
+            CommittedUtc = finding.CreatedAt.UtcDateTime,
+
         });
 
     /// <summary>
@@ -177,8 +176,8 @@ internal sealed class FindingStore(ReviewsDbContext db, RevisionStore revisions)
         ContentRevisionRow current = await revisions.AdmitAsync(row.RepositoryId, revision, cancellationToken).ConfigureAwait(false);
         row.CurrentRevision = current;
         row.CurrentRevisionId = current.RevisionId;
-        row.UpdatedUtcTicks = StoredInstant.Ticks(updatedAt);
-        row.UpdatedOffsetMinutes = StoredInstant.OffsetMinutes(updatedAt);
+        row.UpdatedUtc = updatedAt.UtcDateTime;
+
         // The version is the concurrency token: the update only matches the version this operation read.
         row.Version = checked(row.Version + 1);
     }
