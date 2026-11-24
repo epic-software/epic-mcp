@@ -1,10 +1,12 @@
 using System.Text.Json;
+using Epic.Database.Migrations.Migrations;
 using Epic.Infra.Sqlite;
 using Microsoft.Data.Sqlite;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.EntityFrameworkCore.Infrastructure;
 using Microsoft.EntityFrameworkCore.Metadata;
 using Microsoft.EntityFrameworkCore.Migrations;
+using Microsoft.EntityFrameworkCore.Storage;
 
 namespace Epic.Database.Migrations;
 
@@ -72,6 +74,19 @@ public static class EpicDatabaseMigrator
         deadline.CancelAfter(TimeSpan.FromSeconds(45));
         try
         {
+            int utcUpgradeIndex = Array.IndexOf(migrations, _20261119120319_StoreReviewTimesInUtc.Id);
+            if (utcUpgradeIndex >= applied.Length)
+            {
+                if (applied.Length < utcUpgradeIndex)
+                {
+                    // Bring a fresh database to the recognized predecessor; only the UTC rebuild needs the special transaction.
+                    await db.GetService<IMigrator>().MigrateAsync(migrations[utcUpgradeIndex - 1], deadline.Token);
+                }
+
+                await ApplyReviewsUtcUpgradeAsync(db, migrations, utcUpgradeIndex, deadline.Token);
+                applied = await SqliteSchemaValidationService.ReadHistoryAsync(connection, deadline.Token);
+            }
+
             if (applied.Length < migrations.Length)
             {
                 await db.Database.MigrateAsync(deadline.Token);
@@ -93,6 +108,72 @@ public static class EpicDatabaseMigrator
         catch (OperationCanceledException) when (!cancellationToken.IsCancellationRequested)
         {
             throw new TimeoutException("Epic database preparation timed out. Check for active writers or an abandoned EF migration lock.");
+        }
+    }
+
+    private static async Task ApplyReviewsUtcUpgradeAsync(EpicDbContext db, string[] migrations, int upgradeIndex, CancellationToken cancellationToken)
+    {
+        string id = migrations[upgradeIndex];
+        string provider = db.Database.ProviderName!;
+        IMigrationsAssembly assembly = db.GetService<IMigrationsAssembly>();
+        Migration migration = assembly.CreateMigration(assembly.Migrations[id], provider);
+        var builder = new MigrationBuilder(provider);
+        _20261119120319_StoreReviewTimesInUtc.BuildAtomicUpgrade(builder);
+        IReadOnlyList<MigrationCommand> commands = db.GetService<IMigrationsSqlGenerator>().Generate(builder.Operations, ReadMigrationModel(db, migration));
+        // The SQLite provider emits these around DROP/RENAME. Any other suppression requires a fresh safety review.
+        if (!commands.Where(command => command.TransactionSuppressed).Select(command => command.CommandText.Trim())
+            .SequenceEqual(["PRAGMA foreign_keys = 0;", "PRAGMA foreign_keys = 1;"]))
+        {
+            throw new InvalidOperationException("The SQLite provider generated unexpected transaction boundaries for the Reviews UTC migration.");
+        }
+
+        // PRAGMA foreign_keys cannot be changed inside a transaction. This connection belongs to schema preparation.
+        await using SqliteCommand foreignKeys = ((SqliteConnection)db.Database.GetDbConnection()).CreateCommand();
+        foreignKeys.CommandText = "PRAGMA foreign_keys;";
+        if (!Equals(await foreignKeys.ExecuteScalarAsync(cancellationToken), 1L))
+        {
+            throw new InvalidOperationException("The schema preparation connection must start with foreign keys enabled.");
+        }
+
+        try
+        {
+            await db.Database.ExecuteSqlRawAsync("PRAGMA foreign_keys = 0;", cancellationToken);
+            if (!Equals(await foreignKeys.ExecuteScalarAsync(cancellationToken), 0L))
+            {
+                throw new InvalidOperationException("Could not suspend foreign keys on the schema preparation connection.");
+            }
+
+            await using IDbContextTransaction transaction = await db.Database.BeginTransactionAsync(cancellationToken);
+            string[] applied = [.. await db.Database.GetAppliedMigrationsAsync(cancellationToken)];
+            if (applied.Length < upgradeIndex || !applied.SequenceEqual(migrations.Take(applied.Length)))
+            {
+                throw new SqliteSchemaException();
+            }
+
+            if (applied.Length > upgradeIndex)
+            {
+                return; // Another preparer completed this upgrade while we waited for the writer.
+            }
+
+            foreach (MigrationCommand command in commands.Where(command => !command.TransactionSuppressed))
+            {
+                await db.Database.ExecuteSqlRawAsync(command.CommandText, cancellationToken);
+            }
+
+            // Verify the rebuilt graph before announcing this migration in history, not after committing it.
+            if (await db.Database.SqlQueryRaw<int>("SELECT 1 AS Value FROM pragma_foreign_key_check").AnyAsync(cancellationToken))
+            {
+                throw new SqliteSchemaException("The Reviews UTC migration would leave invalid foreign keys.");
+            }
+
+            string insertHistory = db.GetService<IHistoryRepository>().GetInsertScript(new HistoryRow(id, ProductInfo.GetVersion()));
+            await db.Database.ExecuteSqlRawAsync(insertHistory, cancellationToken);
+            await transaction.CommitAsync(cancellationToken);
+        }
+        finally
+        {
+            // Disposal in the try rolls back on failure before restoring this connection's policy.
+            await db.Database.ExecuteSqlRawAsync("PRAGMA foreign_keys = 1;", CancellationToken.None);
         }
     }
 
@@ -132,14 +213,18 @@ public static class EpicDatabaseMigrator
     {
         IMigrationsAssembly assembly = db.GetService<IMigrationsAssembly>();
         Migration migration = assembly.CreateMigration(assembly.Migrations[migrationId], db.Database.ProviderName!);
+        return [.. ReadMigrationModel(db, migration).GetRelationalModel().Tables.Select(table => (table.Name, table.Columns.Select(column => column.Name).ToArray()))];
+    }
+
+    private static IModel ReadMigrationModel(EpicDbContext db, Migration migration)
+    {
         IModel recorded = migration.TargetModel;
         if (recorded is IMutableModel mutable)
         {
             recorded = mutable.FinalizeModel();
         }
 
-        IModel model = db.GetService<IModelRuntimeInitializer>().Initialize(recorded);
-        return [.. model.GetRelationalModel().Tables.Select(table => (table.Name, table.Columns.Select(column => column.Name).ToArray()))];
+        return db.GetService<IModelRuntimeInitializer>().Initialize(recorded);
     }
 
     private static async ValueTask VerifyCurrentAsync(EpicDbContext db, CancellationToken cancellationToken)

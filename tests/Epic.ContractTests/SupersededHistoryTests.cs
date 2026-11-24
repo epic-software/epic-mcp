@@ -1,8 +1,10 @@
+using System.Data.Common;
 using Epic.Database.Migrations;
 using Epic.Infra.Sqlite;
 using Epic.Workspace.Contracts;
 using Epic.Workspace.Data.Sql;
 using Microsoft.EntityFrameworkCore;
+using Microsoft.EntityFrameworkCore.Diagnostics;
 using Microsoft.EntityFrameworkCore.Infrastructure;
 using Microsoft.EntityFrameworkCore.Migrations;
 using Xunit;
@@ -111,6 +113,102 @@ public sealed class SupersededHistoryTests
     {
         using var directory = new TemporaryDirectory();
         string path = Path.Combine(directory.Path, "utc.db");
+        await CreateLegacyReviewsAsync(path);
+
+        await EpicDatabaseMigrator.ApplyAsync(path);
+
+        await using EpicDbContext db = EpicDbContextFactory.Create(path);
+        await AssertCurrentReviewsAsync(db);
+    }
+
+    [Theory, Trait("Requirement", "review-stored-formats")]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task ApplyAsync_InterruptedAtFirstUtcCommit_ReopensAndConverges(bool afterCommit)
+    {
+        using var directory = new TemporaryDirectory();
+        string path = Path.Combine(directory.Path, "interrupted.db");
+        await CreateLegacyReviewsAsync(path);
+        var interruption = new InterruptFirstUtcCommit(afterCommit);
+        DbContextOptions<EpicDbContext> options = new DbContextOptionsBuilder<EpicDbContext>(EpicDbContextFactory.Options(path))
+            .AddInterceptors(interruption, new ArmUtcInterruption(interruption)).Options;
+        await using (var interrupted = new EpicDbContext(options))
+        {
+            await Assert.ThrowsAsync<InterruptedUpgradeException>(() => EpicDatabaseMigrator.ApplyAsync(interrupted, CancellationToken.None).AsTask());
+            Assert.Equal(1, await interrupted.Database.SqlQueryRaw<int>("SELECT [foreign_keys] AS Value FROM pragma_foreign_keys").SingleAsync());
+        }
+
+        await using (EpicDbContext reopened = EpicDbContextFactory.Create(path))
+        {
+            if (afterCommit)
+            {
+                await AssertCurrentReviewsAsync(reopened);
+            }
+            else
+            {
+                Assert.Equal(reopened.Database.GetMigrations().First(), Assert.Single(await reopened.Database.GetAppliedMigrationsAsync()));
+                Assert.Equal("2026-11-01 01:00:00.1234567-04:00", await reopened.Database.SqlQueryRaw<string>("SELECT ObservedAtUtc AS Value FROM PullRequests").SingleAsync());
+                Assert.Equal(638000000000000001L, await reopened.Database.SqlQueryRaw<long>("SELECT CreatedUtcTicks AS Value FROM Findings").SingleAsync());
+                await AssertNoTemporaryTablesOrBrokenReferencesAsync(reopened);
+            }
+        }
+
+        await EpicDatabaseMigrator.ApplyAsync(path);
+        await using EpicDbContext current = EpicDbContextFactory.Create(path);
+        await AssertCurrentReviewsAsync(current);
+
+        NotSupportedException downgradeError = await Assert.ThrowsAsync<NotSupportedException>(() => MigrateToBaselineAsync(current));
+        Assert.Contains("cannot be downgraded", downgradeError.Message, StringComparison.Ordinal);
+        await AssertCurrentReviewsAsync(current);
+    }
+
+    [Fact, Trait("Requirement", "review-stored-formats")]
+    public async Task DirectEfMigration_StopsBeforeChangingLegacyData()
+    {
+        using var directory = new TemporaryDirectory();
+        string path = Path.Combine(directory.Path, "direct.db");
+        await CreateLegacyReviewsAsync(path);
+        await using EpicDbContext db = EpicDbContextFactory.Create(path);
+        IMigrator migrator = db.GetService<IMigrator>();
+
+        NotSupportedException generatorError = Assert.Throws<NotSupportedException>(() =>
+            migrator.GenerateScript(db.Database.GetMigrations().First(), db.Database.GetMigrations().Last()));
+        Assert.Contains("epic database prepare", generatorError.Message, StringComparison.Ordinal);
+
+        NotSupportedException error = await Assert.ThrowsAsync<NotSupportedException>(() => migrator.MigrateAsync());
+        Assert.Contains("epic database prepare", error.Message, StringComparison.Ordinal);
+        Assert.Equal(db.Database.GetMigrations().First(), Assert.Single(await db.Database.GetAppliedMigrationsAsync()));
+        Assert.Equal("2026-11-01 01:00:00.1234567-04:00", await db.Database.SqlQueryRaw<string>("SELECT ObservedAtUtc AS Value FROM PullRequests").SingleAsync());
+        await AssertNoTemporaryTablesOrBrokenReferencesAsync(db);
+    }
+
+    [Fact, Trait("Requirement", "review-stored-formats")]
+    public async Task ApplyAsync_BrokenLegacyForeignKey_RejectsAndRollsBackTheUpgrade()
+    {
+        using var directory = new TemporaryDirectory();
+        string path = Path.Combine(directory.Path, "orphan.db");
+        await CreateLegacyReviewsAsync(path);
+        await using (EpicDbContext broken = EpicDbContextFactory.Create(path))
+        {
+            await broken.Database.OpenConnectionAsync();
+            await broken.Database.ExecuteSqlRawAsync("""
+                PRAGMA foreign_keys = 0;
+                UPDATE FindingNotes SET FindingId = 'missing';
+                """);
+        }
+
+        SqliteSchemaException error = await Assert.ThrowsAsync<SqliteSchemaException>(() => EpicDatabaseMigrator.ApplyAsync(path).AsTask());
+        Assert.Contains("invalid foreign keys", error.Message, StringComparison.Ordinal);
+
+        await using EpicDbContext reopened = EpicDbContextFactory.Create(path);
+        Assert.Equal(reopened.Database.GetMigrations().First(), Assert.Single(await reopened.Database.GetAppliedMigrationsAsync()));
+        Assert.Equal("2026-11-01 01:00:00.1234567-04:00", await reopened.Database.SqlQueryRaw<string>("SELECT ObservedAtUtc AS Value FROM PullRequests").SingleAsync());
+        Assert.Equal("missing", await reopened.Database.SqlQueryRaw<string>("SELECT FindingId AS Value FROM FindingNotes").SingleAsync());
+        Assert.Empty(await reopened.Database.SqlQueryRaw<string>("SELECT name AS Value FROM sqlite_schema WHERE name GLOB 'ef_temp_*'").ToListAsync());
+    }
+
+    private static async Task CreateLegacyReviewsAsync(string path)
+    {
         await using EpicDbContext db = EpicDbContextFactory.Create(path);
         await MigrateToBaselineAsync(db);
         await db.Database.ExecuteSqlRawAsync("""
@@ -120,17 +218,84 @@ public sealed class SupersededHistoryTests
             INSERT INTO ContentRevisions (RepositoryId,RevisionId,ReferenceJson,EvidenceSchemaVersion,ContentJson,DigestSha256,
                 RepositoryKey,Severity,ShortDescription,Title,ReportBytes)
                 VALUES ('repo','r','null',1,'null',lower(hex(zeroblob(32))),'repo','High','text','title',X'');
-            INSERT INTO Findings (FindingId,OwnerReference,SourceFlagId,InitialRevisionId,RepositoryId,CurrentRevisionId,
+            INSERT INTO Findings (FindingId,OwnerReference,SourceFlagId,InitialRevisionId,RepositoryId,CurrentRevisionId,PullRequestId,
                 CreatedUtcTicks,UpdatedUtcTicks,CreatedOffsetMinutes,UpdatedOffsetMinutes,Version)
-                VALUES ('finding','owner','','r','repo','r',638000000000000001,638000000000000009,120,-240,0);
+                VALUES ('finding','owner','','r','repo','r','pr',638000000000000001,638000000000000009,120,-240,0);
+            INSERT INTO FindingNotes (FindingId, NoteId, Ordinal, Body, CreatedAt, UpdatedAt, PlacementJson)
+                VALUES ('finding','note',0,'Retained note','2026-11-01 01:00:00.1234567-04:00','2026-11-01 05:00:00.9876543+00:00','null');
             """);
-        await EpicDatabaseMigrator.ApplyAsync(path);
+    }
+
+    private static async Task AssertCurrentReviewsAsync(EpicDbContext db)
+    {
+        Assert.Equal(db.Database.GetMigrations(), await db.Database.GetAppliedMigrationsAsync());
         Assert.Equal(638000000000000001L, await db.Database.SqlQueryRaw<long>("SELECT CreatedUtc AS Value FROM Findings").SingleAsync());
         Assert.Equal(638000000000000009L, await db.Database.SqlQueryRaw<long>("SELECT UpdatedUtc AS Value FROM Findings").SingleAsync());
         Assert.Equal(new DateTime(2026, 11, 1, 5, 0, 0, DateTimeKind.Utc).AddTicks(1234567).Ticks,
             await db.Database.SqlQueryRaw<long>("SELECT ObservedAtUtc AS Value FROM PullRequests").SingleAsync());
         Assert.Equal(new DateTime(1964, 12, 31, 22, 0, 0, DateTimeKind.Utc).Ticks,
             await db.Database.SqlQueryRaw<long>("SELECT CreatedAtUtc AS Value FROM PullRequests").SingleAsync());
+        Assert.Equal("pr", await db.Database.SqlQueryRaw<string>("SELECT PullRequestId AS Value FROM Findings").SingleAsync());
+        Assert.Equal("Retained note", await db.Database.SqlQueryRaw<string>("SELECT Body AS Value FROM FindingNotes").SingleAsync());
+        Assert.Equal(new DateTime(2026, 11, 1, 5, 0, 0, DateTimeKind.Utc).AddTicks(9876543).Ticks,
+            await db.Database.SqlQueryRaw<long>("SELECT UpdatedAt AS Value FROM FindingNotes").SingleAsync());
+        Assert.Equal(3, await db.Database.SqlQueryRaw<int>("""
+            SELECT count(*) AS Value FROM sqlite_schema WHERE type = 'index' AND name IN
+                ('IX_Flags_RaisedUtc_FlagId', 'IX_Findings_CreatedUtc_FindingId', 'IX_Findings_UpdatedUtc_FindingId')
+            """).SingleAsync());
+        await AssertNoTemporaryTablesOrBrokenReferencesAsync(db);
+    }
+
+    private static async Task AssertNoTemporaryTablesOrBrokenReferencesAsync(EpicDbContext db)
+    {
+        Assert.Empty(await db.Database.SqlQueryRaw<string>("SELECT name AS Value FROM sqlite_schema WHERE name GLOB 'ef_temp_*'").ToListAsync());
+        Assert.Empty(await db.Database.SqlQueryRaw<int>("SELECT 1 AS Value FROM pragma_foreign_key_check").ToListAsync());
+    }
+
+    private sealed class InterruptedUpgradeException : Exception;
+
+    private sealed class InterruptFirstUtcCommit(bool afterCommit) : DbTransactionInterceptor
+    {
+        private bool _armed;
+
+        internal void Arm() => _armed = true;
+
+        private void Interrupt(bool committed)
+        {
+            if (_armed && committed == afterCommit)
+            {
+                _armed = false;
+                throw new InterruptedUpgradeException();
+            }
+        }
+
+        public override ValueTask<InterceptionResult> TransactionCommittingAsync(
+            DbTransaction transaction, TransactionEventData eventData, InterceptionResult result, CancellationToken cancellationToken = default)
+        {
+            Interrupt(committed: false);
+            return ValueTask.FromResult(result);
+        }
+
+        public override Task TransactionCommittedAsync(
+            DbTransaction transaction, TransactionEndEventData eventData, CancellationToken cancellationToken = default)
+        {
+            Interrupt(committed: true);
+            return Task.CompletedTask;
+        }
+    }
+
+    private sealed class ArmUtcInterruption(InterruptFirstUtcCommit interruption) : DbCommandInterceptor
+    {
+        public override ValueTask<InterceptionResult<int>> NonQueryExecutingAsync(
+            DbCommand command, CommandEventData eventData, InterceptionResult<int> result, CancellationToken cancellationToken = default)
+        {
+            if (command.CommandText.StartsWith("UPDATE \"PullRequests\" SET \"ObservedAtUtc\"", StringComparison.Ordinal))
+            {
+                interruption.Arm();
+            }
+
+            return ValueTask.FromResult(result);
+        }
     }
 
     private static async Task RecordAsync(EpicDbContext db, string[] history)
