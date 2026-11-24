@@ -29,13 +29,18 @@ internal sealed class ReviewSummaryStore(ReviewsDbContext db)
     /// <returns>At most <paramref name="size"/> rows, newest first. Empty when nothing in scope is left.</returns>
     internal async Task<ReviewPage<FindingSummary>> FindingsPageAsync(IReadOnlyDictionary<string, string> labels, long? before, int size, CancellationToken cancellationToken)
     {
-        List<FindingSummaryResult> rows = await Summaries(NumberedFindings([.. labels.Keys])
-                .Where(finding => before == null || finding.DisplayNumber!.Number < before)
-                .OrderByDescending(finding => finding.DisplayNumber!.Number)
-                .Take(size + 1))
+        IOrderedQueryable<FindingRow> numbered = NumberedFindings([.. labels.Keys])
+            .Where(finding => before == null || finding.DisplayNumber!.Number < before)
+            .OrderByDescending(finding => finding.DisplayNumber!.Number);
+        List<FindingSummaryResult> rows = await Summaries(numbered.Take(size))
             .OrderByDescending(row => row.Number)
             .ToListAsync(cancellationToken).ConfigureAwait(false);
-        return new ReviewPage<FindingSummary>([.. rows.Take(size).Select(row => ToFindingSummary(row, labels))], rows.Count > size ? rows[size - 1].Number : null);
+        long? lookAheadNumber = rows.Count == size
+            ? await numbered.Skip(size)
+                .Select(finding => (long?)finding.DisplayNumber!.Number)
+                .FirstOrDefaultAsync(cancellationToken).ConfigureAwait(false)
+            : null;
+        return new ReviewPage<FindingSummary>([.. rows.Select(row => ToFindingSummary(row, labels))], lookAheadNumber.HasValue ? rows[^1].Number : null);
     }
 
     /// <summary>
@@ -62,13 +67,18 @@ internal sealed class ReviewSummaryStore(ReviewsDbContext db)
     /// <returns>At most <paramref name="size"/> rows, newest first. Empty when nothing in scope is left.</returns>
     internal async Task<ReviewPage<FlagSummary>> FlagsPageAsync(IReadOnlyDictionary<string, string> labels, long? before, int size, CancellationToken cancellationToken)
     {
-        List<FlagSummaryResult> rows = await Summaries(NumberedFlags([.. labels.Keys])
-                .Where(flag => before == null || flag.DisplayNumber!.Number < before)
-                .OrderByDescending(flag => flag.DisplayNumber!.Number)
-                .Take(size + 1))
+        IOrderedQueryable<FlagRow> numbered = NumberedFlags([.. labels.Keys])
+            .Where(flag => before == null || flag.DisplayNumber!.Number < before)
+            .OrderByDescending(flag => flag.DisplayNumber!.Number);
+        List<FlagSummaryResult> rows = await Summaries(numbered.Take(size))
             .OrderByDescending(row => row.Number)
             .ToListAsync(cancellationToken).ConfigureAwait(false);
-        return new ReviewPage<FlagSummary>([.. rows.Take(size).Select(row => ToFlagSummary(row, labels))], rows.Count > size ? rows[size - 1].Number : null);
+        long? lookAheadNumber = rows.Count == size
+            ? await numbered.Skip(size)
+                .Select(flag => (long?)flag.DisplayNumber!.Number)
+                .FirstOrDefaultAsync(cancellationToken).ConfigureAwait(false)
+            : null;
+        return new ReviewPage<FlagSummary>([.. rows.Select(row => ToFlagSummary(row, labels))], lookAheadNumber.HasValue ? rows[^1].Number : null);
     }
 
     /// <summary>
