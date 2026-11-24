@@ -11,8 +11,8 @@ using Microsoft.EntityFrameworkCore.Storage.ValueConversion;
 namespace Epic.Database.Migrations.Migrations;
 
 [DbContext(typeof(EpicDbContext))]
-[Migration("20261116212904_AddFindingIssuePublications")]
-partial class _20261116212904_AddFindingIssuePublications
+[Migration("20261119120320_AddFindingIssuePublications")]
+partial class _20261119120320_AddFindingIssuePublications
 {
     /// <inheritdoc />
     protected override void BuildTargetModel(ModelBuilder modelBuilder)
@@ -594,8 +594,8 @@ partial class _20261116212904_AddFindingIssuePublications
                     .IsRequired()
                     .HasColumnType("TEXT");
 
-                b.Property<DateTimeOffset>("CreatedAt")
-                    .HasColumnType("TEXT");
+                b.Property<long>("CreatedAt")
+                    .HasColumnType("INTEGER");
 
                 b.Property<int>("Ordinal")
                     .HasColumnType("INTEGER");
@@ -603,8 +603,8 @@ partial class _20261116212904_AddFindingIssuePublications
                 b.Property<string>("PlacementJson")
                     .HasColumnType("TEXT");
 
-                b.Property<DateTimeOffset>("UpdatedAt")
-                    .HasColumnType("TEXT");
+                b.Property<long>("UpdatedAt")
+                    .HasColumnType("INTEGER");
 
                 b.HasKey("FindingId", "NoteId");
 
@@ -622,10 +622,7 @@ partial class _20261116212904_AddFindingIssuePublications
                 b.Property<string>("OperationKey")
                     .HasColumnType("TEXT");
 
-                b.Property<short>("CommittedOffsetMinutes")
-                    .HasColumnType("INTEGER");
-
-                b.Property<long>("CommittedUtcTicks")
+                b.Property<long>("CommittedUtc")
                     .HasColumnType("INTEGER");
 
                 b.Property<string>("FindingId")
@@ -652,10 +649,7 @@ partial class _20261116212904_AddFindingIssuePublications
                 b.Property<string>("FindingId")
                     .HasColumnType("TEXT");
 
-                b.Property<short>("CreatedOffsetMinutes")
-                    .HasColumnType("INTEGER");
-
-                b.Property<long>("CreatedUtcTicks")
+                b.Property<long>("CreatedUtc")
                     .HasColumnType("INTEGER");
 
                 b.Property<string>("CurrentRevisionId")
@@ -681,10 +675,7 @@ partial class _20261116212904_AddFindingIssuePublications
                     .IsRequired()
                     .HasColumnType("TEXT");
 
-                b.Property<short>("UpdatedOffsetMinutes")
-                    .HasColumnType("INTEGER");
-
-                b.Property<long>("UpdatedUtcTicks")
+                b.Property<long>("UpdatedUtc")
                     .HasColumnType("INTEGER");
 
                 b.Property<long>("Version")
@@ -693,7 +684,7 @@ partial class _20261116212904_AddFindingIssuePublications
 
                 b.HasKey("FindingId");
 
-                b.HasIndex("CreatedUtcTicks", "FindingId")
+                b.HasIndex("CreatedUtc", "FindingId")
                     .IsDescending(true, false);
 
                 b.HasIndex("RepositoryId", "CurrentRevisionId");
@@ -702,13 +693,11 @@ partial class _20261116212904_AddFindingIssuePublications
 
                 b.HasIndex("RepositoryId", "PullRequestId");
 
-                b.HasIndex("UpdatedUtcTicks", "FindingId");
+                b.HasIndex("UpdatedUtc", "FindingId");
 
                 b.ToTable("Findings", t =>
                     {
-                        t.HasCheckConstraint("CK_Findings_Chronology", "UpdatedUtcTicks >= CreatedUtcTicks");
-
-                        t.HasCheckConstraint("CK_Findings_Offsets", "CreatedOffsetMinutes BETWEEN -840 AND 840 AND UpdatedOffsetMinutes BETWEEN -840 AND 840");
+                        t.HasCheckConstraint("CK_Findings_Chronology", "UpdatedUtc >= CreatedUtc");
 
                         t.HasCheckConstraint("CK_Findings_Version", "Version >= 0");
                     });
@@ -726,10 +715,7 @@ partial class _20261116212904_AddFindingIssuePublications
                     .IsRequired()
                     .HasColumnType("TEXT");
 
-                b.Property<short>("DecidedOffsetMinutes")
-                    .HasColumnType("INTEGER");
-
-                b.Property<long>("DecidedUtcTicks")
+                b.Property<long>("DecidedUtc")
                     .HasColumnType("INTEGER");
 
                 b.Property<string>("FindingId")
@@ -772,8 +758,6 @@ partial class _20261116212904_AddFindingIssuePublications
                     {
                         t.HasCheckConstraint("CK_FlagDecisions_Actor", "length(trim(DecidedBy)) > 0");
 
-                        t.HasCheckConstraint("CK_FlagDecisions_Offset", "DecidedOffsetMinutes BETWEEN -840 AND 840");
-
                         t.HasCheckConstraint("CK_FlagDecisions_Outcome", "(Outcome = 'Accepted' AND FindingId IS NOT NULL AND FindingInitialRevisionId IS NOT NULL) OR (Outcome = 'Dismissed' AND FindingId IS NULL AND FindingInitialRevisionId IS NULL)");
                     });
             });
@@ -812,10 +796,7 @@ partial class _20261116212904_AddFindingIssuePublications
                     .IsRequired()
                     .HasColumnType("TEXT");
 
-                b.Property<short>("RaisedOffsetMinutes")
-                    .HasColumnType("INTEGER");
-
-                b.Property<long>("RaisedUtcTicks")
+                b.Property<long>("RaisedUtc")
                     .HasColumnType("INTEGER");
 
                 b.Property<string>("RepositoryId")
@@ -832,17 +813,14 @@ partial class _20261116212904_AddFindingIssuePublications
 
                 b.HasKey("FlagId");
 
-                b.HasIndex("RaisedUtcTicks", "FlagId")
+                b.HasIndex("RaisedUtc", "FlagId")
                     .IsDescending(true, false);
 
                 b.HasIndex("RepositoryId", "PullRequestId");
 
                 b.HasIndex("RepositoryId", "RevisionId");
 
-                b.ToTable("Flags", t =>
-                    {
-                        t.HasCheckConstraint("CK_Flags_RaisedOffset", "RaisedOffsetMinutes BETWEEN -840 AND 840");
-                    });
+                b.ToTable("Flags");
             });
 
         modelBuilder.Entity("Epic.Reviews.Data.Sql.Rows.PullRequestRow", b =>
@@ -850,11 +828,11 @@ partial class _20261116212904_AddFindingIssuePublications
                 b.Property<string>("PullRequestId")
                     .HasColumnType("TEXT");
 
-                b.Property<DateTimeOffset?>("ClosedAtUtc")
-                    .HasColumnType("TEXT");
+                b.Property<long?>("ClosedAtUtc")
+                    .HasColumnType("INTEGER");
 
-                b.Property<DateTimeOffset?>("CreatedAtUtc")
-                    .HasColumnType("TEXT");
+                b.Property<long?>("CreatedAtUtc")
+                    .HasColumnType("INTEGER");
 
                 b.Property<string>("CreatedBy")
                     .HasColumnType("TEXT");
@@ -872,8 +850,8 @@ partial class _20261116212904_AddFindingIssuePublications
                 b.Property<long?>("Number")
                     .HasColumnType("INTEGER");
 
-                b.Property<DateTimeOffset>("ObservedAtUtc")
-                    .HasColumnType("TEXT");
+                b.Property<long>("ObservedAtUtc")
+                    .HasColumnType("INTEGER");
 
                 b.Property<string>("Provider")
                     .IsRequired()

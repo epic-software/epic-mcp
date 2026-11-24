@@ -30,12 +30,13 @@ public sealed class SqliteFlagDecisionStorageService(ReviewsUnitOfWork unitOfWor
     }
 
     /// <inheritdoc/>
-    public Task<bool> TryCommitAsync(Guid workspaceId, Flag decided, DomainFinding? finding, CancellationToken cancellationToken)
+    public async Task<bool> TryCommitAsync(Guid workspaceId, Flag decided, DomainFinding? finding, CancellationToken cancellationToken)
     {
         ArgumentNullException.ThrowIfNull(decided);
         FlagDecision decision = decided.Decision ?? throw new ArgumentException("A decided Flag carries its decision.", nameof(decided));
         // The application has already chosen the verdict. Only validation and persistence hold the writer lock.
-        return unitOfWork.WriteAsync(async db =>
+        await using ReviewsDbContext db = await unitOfWork.BeginWriteAsync(cancellationToken).ConfigureAwait(false);
+        try
         {
             string[] repositories = catalog.ListStoredRepositoryIds(workspaceId, cancellationToken);
             FlagRow row = await db.FlagStore.FindAsync(decided.Id.Value, repositories, cancellationToken).ConfigureAwait(false)
@@ -51,7 +52,12 @@ public sealed class SqliteFlagDecisionStorageService(ReviewsUnitOfWork unitOfWor
             }
 
             db.FlagStore.AddDecision(row, decided.State, decision);
+            await ReviewsUnitOfWork.SaveAndCommitAsync(db, UncertainDecision, cancellationToken).ConfigureAwait(false);
             return true;
-        }, UncertainDecision, cancellationToken);
+        }
+        catch (Exception error) when (ReviewStorageFailures.Translate(error) is { } translated)
+        {
+            throw translated;
+        }
     }
 }

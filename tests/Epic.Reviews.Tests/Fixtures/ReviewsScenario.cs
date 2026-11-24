@@ -48,15 +48,21 @@ internal sealed class ReviewsScenario : IAsyncDisposable
     /// </summary>
     /// <param name="customize">Optional registration override, applied after the shared core; receives the prepared absolute file path.</param>
     /// <param name="timeout">Optional deadline for the complete scenario, including migration and arrangement.</param>
+    /// <param name="arrangeDatabase">Optionally supplies a historical database in the owned fixture directory before preparation.</param>
     /// <returns>A scenario the caller must asynchronously dispose after its operations finish.</returns>
     /// <remarks>Persistence setup uses the scenario cancellation budget. Catalog facts, clock and forbidden outbound ports stay local to this instance; no host or provider client is started.</remarks>
-    internal static async Task<ReviewsScenario> CreateAsync(Action<IServiceCollection, string>? customize = null, TimeSpan? timeout = null)
+    internal static async Task<ReviewsScenario> CreateAsync(Action<IServiceCollection, string>? customize = null, TimeSpan? timeout = null, Func<string, CancellationToken, Task>? arrangeDatabase = null)
     {
         var directory = Path.Combine(Path.GetTempPath(), "Epic.Reviews.Tests", Guid.NewGuid().ToString("N"));
         Directory.CreateDirectory(directory);
         var scenario = new ReviewsScenario(directory, customize, timeout ?? TimeSpan.FromSeconds(30));
         try
         {
+            if (arrangeDatabase is not null)
+            {
+                await arrangeDatabase(scenario.DatabasePath, scenario.Token);
+            }
+
             await EpicDatabaseMigrator.ApplyAsync(scenario.DatabasePath, scenario.Token);
             scenario._provider = scenario.Compose();
             return scenario;

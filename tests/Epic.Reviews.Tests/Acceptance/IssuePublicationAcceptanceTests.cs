@@ -1,3 +1,5 @@
+using Epic.Database.Migrations;
+using Epic.Database.Migrations.Migrations;
 using Epic.Reviews.Contracts;
 using Epic.Reviews.Contracts.Findings;
 using Epic.Reviews.Contracts.Git;
@@ -6,6 +8,8 @@ using Epic.Reviews.Contracts.PullRequests;
 using Epic.Testing;
 using Epic.Workspace.Contracts;
 using Microsoft.EntityFrameworkCore;
+using Microsoft.EntityFrameworkCore.Infrastructure;
+using Microsoft.EntityFrameworkCore.Migrations;
 using Microsoft.Extensions.DependencyInjection;
 using Xunit;
 
@@ -76,6 +80,89 @@ public sealed class IssuePublicationAcceptanceTests
         await Assert.ThrowsAsync<ReviewConflictException>(() => OpenAsync(scenario, command with { Body = "Changed text" }));
         await Assert.ThrowsAsync<ReviewConflictException>(() => OpenAsync(scenario, command with { OperationKey = Guid.NewGuid() }));
         Assert.Single(probe.Created);
+    }
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    [EpicRequirement("BR-REVIEW-ISSUES")]
+    public async Task OpenAsync_IssuePreviewDatabase_RetainsOriginalReceiptAndDoesNotPublishAgain(bool alreadyUtc)
+    {
+        var oldProvider = new IssueProviderProbe();
+        await using ReviewsScenario source = await CreateAsync(oldProvider);
+        string id = await RegisterAsync(source);
+        OpenFindingIssue command = Command(id);
+        FindingIssueReceipt opened = await OpenAsync(source, command);
+        Assert.Single(oldProvider.Created);
+        await using EpicDbContext sourceDb = EpicDbContextFactory.Create(source.DatabasePath);
+        string fingerprint = await ReadFingerprintAsync(sourceDb, source.Token);
+
+        var provider = new IssueProviderProbe();
+        await using ReviewsScenario updated = await CreateAsync(provider,
+            (path, token) => ArrangePreviewAsync(path, source.DatabasePath, alreadyUtc, token));
+        await EpicDatabaseMigrator.ApplyAsync(updated.DatabasePath, updated.Token);
+
+        Assert.Equal(opened, await OpenAsync(updated, command));
+        Assert.Empty(provider.Created);
+        await using EpicDbContext updatedDb = EpicDbContextFactory.Create(updated.DatabasePath);
+        Assert.Equal(updatedDb.Database.GetMigrations(), await updatedDb.Database.GetAppliedMigrationsAsync(updated.Token));
+        Assert.Equal(fingerprint, await ReadFingerprintAsync(updatedDb, updated.Token));
+        Assert.Empty(await updatedDb.Database.SqlQueryRaw<int>("SELECT 1 AS Value FROM pragma_foreign_key_check").ToListAsync(updated.Token));
+    }
+
+    private static Task<string> ReadFingerprintAsync(EpicDbContext db, CancellationToken cancellationToken) =>
+        db.Database.SqlQueryRaw<string>("SELECT hex(RequestFingerprint) AS Value FROM FindingIssuePublications").SingleAsync(cancellationToken);
+
+    private static async Task ArrangePreviewAsync(string path, string source, bool alreadyUtc, CancellationToken cancellationToken)
+    {
+        // 87c88c1 prepared Baseline + Issue; 9eda3d1 applied the same Issue Up, then the original UTC SQL.
+        const string baseline = "20261114183144_ConsolidatedBaseline";
+        const string preview = "20261116212904_AddFindingIssuePublications";
+        const string utc = _20261119120319_StoreReviewTimesInUtc.Id;
+        await using EpicDbContext db = EpicDbContextFactory.Create(path);
+        await db.Database.OpenConnectionAsync(cancellationToken);
+        await db.GetService<IMigrator>().MigrateAsync(baseline, cancellationToken);
+        string provider = db.Database.ProviderName!;
+        IMigrationsSqlGenerator generator = db.GetService<IMigrationsSqlGenerator>();
+        var issueBuilder = new MigrationBuilder(provider);
+        _20261119120320_AddFindingIssuePublications.BuildIssueTable(issueBuilder);
+        foreach (MigrationCommand command in generator.Generate(issueBuilder.Operations))
+        {
+            await db.Database.ExecuteSqlRawAsync(command.CommandText, cancellationToken);
+        }
+        await db.Database.ExecuteSqlAsync(
+            $"INSERT INTO __EFMigrationsHistory (MigrationId, ProductVersion) VALUES ({preview}, {"11.0.0"})", cancellationToken);
+
+        // Use a production-written, synthetic receipt and populate the old schema, not a relabeled new database.
+        await db.Database.ExecuteSqlAsync($"ATTACH DATABASE {source} AS source", cancellationToken);
+        await db.Database.ExecuteSqlRawAsync("""
+            INSERT INTO ContentRevisions SELECT * FROM source.ContentRevisions;
+            INSERT INTO Findings (FindingId,OwnerReference,SourceFlagId,InitialRevisionId,RepositoryId,CurrentRevisionId,
+                CreatedUtcTicks,UpdatedUtcTicks,CreatedOffsetMinutes,UpdatedOffsetMinutes,Version,PullRequestId)
+                SELECT FindingId,OwnerReference,SourceFlagId,InitialRevisionId,RepositoryId,CurrentRevisionId,
+                    CreatedUtc,UpdatedUtc,0,0,Version,PullRequestId FROM source.Findings;
+            INSERT INTO FindingDisplayNumbers SELECT * FROM source.FindingDisplayNumbers;
+            INSERT INTO FindingIssuePublications SELECT * FROM source.FindingIssuePublications;
+            DETACH DATABASE source;
+            """, cancellationToken);
+
+        if (alreadyUtc)
+        {
+            IMigrationsAssembly assembly = db.GetService<IMigrationsAssembly>();
+            Migration historical = assembly.CreateMigration(assembly.Migrations[utc], provider);
+            var oldUtc = new MigrationBuilder(provider);
+            _20261119120319_StoreReviewTimesInUtc.BuildAtomicUpgrade(oldUtc);
+            foreach (MigrationCommand command in generator.Generate(oldUtc.Operations, EpicDatabaseMigrator.ReadMigrationModel(db, historical)))
+            {
+                // Include the old SQLite provider's transaction-suppressed foreign key commands to build the historical shape.
+                await db.Database.ExecuteSqlRawAsync(command.CommandText, cancellationToken);
+            }
+            await db.Database.ExecuteSqlAsync(
+                $"INSERT INTO __EFMigrationsHistory (MigrationId, ProductVersion) VALUES ({utc}, {"11.0.0"})", cancellationToken);
+        }
+
+        Assert.Equal(alreadyUtc ? new[] { baseline, preview, utc } : new[] { baseline, preview },
+            await db.Database.GetAppliedMigrationsAsync(cancellationToken));
     }
 
     /// <summary>
@@ -398,13 +485,13 @@ public sealed class IssuePublicationAcceptanceTests
     private static Task<FindingIssueReceipt> OpenAsync(ReviewsScenario scenario, OpenFindingIssue command) =>
         scenario.ExecuteAsync<IFindingIssueService, FindingIssueReceipt>((service, token) => service.OpenAsync(command, token));
 
-    private static async Task<ReviewsScenario> CreateAsync(IssueProviderProbe probe)
+    private static async Task<ReviewsScenario> CreateAsync(IssueProviderProbe probe, Func<string, CancellationToken, Task>? arrangeDatabase = null)
     {
         ReviewsScenario scenario = await ReviewsScenario.CreateAsync((services, _) =>
         {
             services.AddSingleton<IRepositoryIssueService>(probe);
             services.AddSingleton<IGitOriginQueryService>(probe);
-        });
+        }, arrangeDatabase: arrangeDatabase);
         scenario.Catalog.HostedRepositories = [new HostedRepository(Guid.NewGuid(), "organization/repository", s_identity)];
         return scenario;
     }

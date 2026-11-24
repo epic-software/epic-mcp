@@ -33,6 +33,8 @@ const initial = (): ReviewState => ({
 
 export function createReviewState() {
   let state = freeze(initial())
+  let flagObservationVersion = 0
+  const flagObservations = new Map<string, { summary: FlagDetail["summary"]; version: number }>()
   const listeners = new Set<() => void>()
   const update = (next: Partial<ReviewState>) => {
     state = freeze({ ...state, ...next })
@@ -55,28 +57,59 @@ export function createReviewState() {
     }
     return { decisions, decisionAttempts }
   }
+  const newerFlagSummary = (summary: FlagDetail["summary"], readVersion: number) => {
+    const observed = flagObservations.get(summary.id)
+    // Revision IDs have no ordering; an older request cannot replace a later observed revision.
+    return observed && observed.version > readVersion && observed.summary.revision.id !== summary.revision.id
+      ? observed.summary : undefined
+  }
+  const observeFlag = (summary: FlagDetail["summary"]) => {
+    const observed = flagObservations.get(summary.id)
+    const version = observed?.summary.revision.id === summary.revision.id ? observed.version : ++flagObservationVersion
+    flagObservations.set(summary.id, { summary, version })
+  }
+  const reconcileFlagSummaries = (flags: FlagDetail["summary"][], readVersion: number) => flags.map(summary => {
+    const newer = newerFlagSummary(summary, readVersion)
+    if (newer) return newer
+    observeFlag(summary)
+    return summary
+  })
+  const retainedFlagDetails = (flags: FlagDetail["summary"][]) => {
+    const revisions = new Map(flags.map(flag => [flag.id, flag.revision.id]))
+    // An overview is paged, so absence cannot invalidate retained evidence.
+    return Object.fromEntries(Object.entries(state.flagDetails).filter(([id, detail]) =>
+      !revisions.has(id) || revisions.get(id) === detail.revision.id))
+  }
   const page = (snapshot: ReviewSnapshot): ReviewSnapshot => ({ ...snapshot,
     findings: { ...snapshot.findings, items: snapshot.findings.items.map(findingSummary) },
     flags: { ...snapshot.flags, items: snapshot.flags.items.map(flagSummary) } })
   return {
+    captureFlagRead: () => flagObservationVersion,
     getSnapshot: () => state as Immutable<ReviewState>,
     subscribe: (listener: () => void) => { listeners.add(listener); return () => { listeners.delete(listener) } },
-    reset: () => update({ ...initial(), decisionAttempts: state.decisionAttempts }),
+    reset() {
+      flagObservations.clear()
+      flagObservationVersion = 0
+      update({ ...initial(), decisionAttempts: state.decisionAttempts })
+    },
     overview: (status: ReadStatus, failure: OverviewFailure = null) => update({ overview: { status, failure } }),
     select: (id: string | null, status: ReadStatus) => update({ selectedFinding: { id, status } }),
-    replace(snapshot: ReviewSnapshot) {
+    replace(snapshot: ReviewSnapshot, readVersion: number) {
       const owned = structuredClone(snapshot)
+      owned.flags.items = reconcileFlagSummaries(owned.flags.items, readVersion)
       const findingDetails = Object.fromEntries(Object.entries(state.findingDetails).filter(([id, detail]) => {
         const summary = owned.findings.items.find(item => item.id === id)
         return !summary || summary.revision.id === detail.currentRevision.id
       }))
-      update({ ...settled(owned.flags.items), snapshot: page(owned), findingDetails })
+      update({ ...settled(owned.flags.items), snapshot: page(owned), findingDetails, flagDetails: retainedFlagDetails(owned.flags.items) })
     },
-    append(snapshot: ReviewSnapshot) {
-      const incoming = page(structuredClone(snapshot))
+    append(snapshot: ReviewSnapshot, readVersion: number) {
+      const owned = structuredClone(snapshot)
+      owned.flags.items = reconcileFlagSummaries(owned.flags.items, readVersion)
+      const incoming = page(owned)
       const append = <T extends { id: string }>(current: T[], next: T[]) =>
         [...new Map([...current, ...next].map(item => [item.id, item])).values()]
-      update({ ...settled(incoming.flags.items), snapshot: {
+      update({ ...settled(incoming.flags.items), flagDetails: retainedFlagDetails(incoming.flags.items), snapshot: {
         findings: { items: append(state.snapshot.findings.items, incoming.findings.items), nextCursor: incoming.findings.nextCursor },
         flags: { items: append(state.snapshot.flags.items, incoming.flags.items), nextCursor: incoming.flags.nextCursor },
       } })
@@ -110,9 +143,12 @@ export function createReviewState() {
           comments: [...(detail.comments ?? []).filter(comment => comment.operationKey !== owned.operationKey), owned] } } : state.findingDetails,
       })
     },
-    flag(detail: FlagDetail) {
+    flag(detail: FlagDetail, readVersion: number): boolean {
       const owned = structuredClone(detail)
+      if (newerFlagSummary(owned.summary, readVersion)) return false
+      observeFlag(owned.summary)
       update({ ...settled([owned.summary]), flagDetails: { ...state.flagDetails, [owned.summary.id]: { ...owned, summary: flagSummary(owned.summary) } } })
+      return true
     },
     attempting(id: string, attempt: FlagDecisionAttempt) {
       update({ decisionAttempts: { ...state.decisionAttempts, [id]: structuredClone(attempt) } })

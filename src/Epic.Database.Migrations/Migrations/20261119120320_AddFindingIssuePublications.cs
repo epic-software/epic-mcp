@@ -5,10 +5,12 @@ using Microsoft.EntityFrameworkCore.Migrations;
 namespace Epic.Database.Migrations.Migrations;
 
 /// <inheritdoc />
-public partial class _20261116212904_AddFindingIssuePublications : Migration
+public partial class _20261119120320_AddFindingIssuePublications : Migration
 {
     /// <inheritdoc />
-    protected override void Up(MigrationBuilder migrationBuilder)
+    protected override void Up(MigrationBuilder migrationBuilder) => BuildIssueTable(migrationBuilder);
+
+    internal static void BuildIssueTable(MigrationBuilder migrationBuilder)
     {
         migrationBuilder.CreateTable(
             name: "FindingIssuePublications",
@@ -47,9 +49,6 @@ public partial class _20261116212904_AddFindingIssuePublications : Migration
     }
 
     /// <inheritdoc />
-    protected override void Down(MigrationBuilder migrationBuilder)
-    {
-        migrationBuilder.DropTable(
-            name: "FindingIssuePublications");
-    }
+    protected override void Down(MigrationBuilder migrationBuilder) =>
+        throw new NotSupportedException("The Finding Issue migration cannot be downgraded. Restore a matching database backup.");
 }
