@@ -92,7 +92,7 @@ export function createFindingIssueDraft(source: IssueDraftSource) {
       if (current !== generation) return
       const receipt = receipts.find(item => item.status === "Opened" || item.operationKey === attempt?.operationKey)
       if (receipt) return apply(receipt)
-      set({ phase: "uncertain", message: "No receipt is available yet. Check again before taking further action." })
+      set({ phase: "uncertain", message: "No receipt is available yet. You can retry this exact attempt without opening a duplicate." })
     } catch {
       if (current === generation) set({ phase: "uncertain", message: unknown })
     }
@@ -109,6 +109,12 @@ export function createFindingIssueDraft(source: IssueDraftSource) {
       ? rejected.operationKey : crypto.randomUUID()
     const command = { findingId: source.findingId, revisionId: source.content.id, title, body, confirmedVisibility, operationKey }
     remember(command)
+    await publish(command)
+  }
+  async function retry() {
+    if (state.phase === "uncertain" && attempt) await publish(attempt)
+  }
+  async function publish(command: OpenFindingIssue) {
     set({ phase: "sending", message: "" })
     try {
       await apply(await source.publish(command))
@@ -123,7 +129,7 @@ export function createFindingIssueDraft(source: IssueDraftSource) {
     }
   }
   return { subscribe(listener: () => void) { listeners.add(listener); return () => { listeners.delete(listener) } },
-    snapshot: () => state, canSubmit, start, check, submit,
+    snapshot: () => state, canSubmit, start, check, retry, submit,
     edit(next: Partial<Pick<State, "title" | "body" | "confirmed">>) { if (state.phase === "draft") set(next) },
     close() { if (state.phase !== "sending") { generation++; set({ phase: "closed" }) } },
   }

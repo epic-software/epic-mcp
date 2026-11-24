@@ -58,6 +58,27 @@ test("a lost acknowledgement retains the exact command until a read resolves it"
   assert.equal(saved(), null)
 })
 
+test("a request lost before dispatch can be retried with the same command after reopening", async () => {
+  let lost = true
+  const { draft, commands, saved } = scenario(command => {
+    if (lost) throw new Error("request did not reach MCP")
+    return opened(command)
+  }, "Public")
+  await draft.start([])
+  draft.edit({ title: "Edited", body: "Exact text", confirmed: true })
+  await draft.submit()
+  const original = saved()
+  draft.close()
+  await draft.start([])
+  assert.equal(draft.snapshot().phase, "uncertain")
+  assert.deepEqual(commands, [original])
+  lost = false
+  await Promise.all([draft.retry(), draft.retry()])
+  assert.deepEqual(commands, [original, original])
+  assert.equal(draft.snapshot().phase, "opened")
+  assert.equal(saved(), null)
+})
+
 test("a definitive refusal refreshes the destination, preserves edits and allows retry", async () => {
   let refused = true
   const { draft, commands } = scenario(command => refused ? { ...command, status: "Rejected", issue: null, message: "Refused", openedAt: null } : opened(command))

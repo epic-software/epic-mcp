@@ -71,6 +71,7 @@ export function FindingIssueDialog(props: FindingIssueActions & { detail: Findin
         <Button disabled={!draft.canSubmit()} onClick={() => void draft.submit()}>{sending ? "Publishing..." : "Publish issue"}</Button>
       </>}
       {state.phase === "uncertain" && <><Button onClick={() => void draft.check()}>Check attempt</Button>
+        <Button variant="outline" onClick={() => void draft.retry()}>Retry same attempt</Button>
         {state.target && <Button variant="outline" onClick={() => void openLink(state.target!.webUrl)}>Open repository</Button>}</>}
       {state.phase === "opened" && state.issue && <><p tabIndex={-1} ref={result} role="status">Issue #{state.issue.number} opened.</p>
         <Button onClick={() => void openLink(state.issue!.webUrl)}>View issue #{state.issue.number}</Button></>}
