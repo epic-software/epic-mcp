@@ -61,19 +61,18 @@ public static class EpicDatabaseMigrator
         cancellationToken.ThrowIfCancellationRequested();
         var connection = (SqliteConnection)db.Database.GetDbConnection();
         Directory.CreateDirectory(Path.GetDirectoryName(connection.DataSource)!);
-        await db.Database.OpenConnectionAsync(cancellationToken);
-
-        var migrations = db.Database.GetMigrations().ToArray();
-        var applied = await SqliteSchemaValidationService.ReadHistoryAsync(connection, cancellationToken);
-        if (applied.SequenceEqual(s_supersededHistory))
-        {
-            applied = await AdoptBaselineAsync(db, connection, migrations[0], cancellationToken);
-        }
-
         using var deadline = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken);
         deadline.CancelAfter(TimeSpan.FromSeconds(45));
         try
         {
+            await db.Database.OpenConnectionAsync(deadline.Token);
+            var migrations = db.Database.GetMigrations().ToArray();
+            var applied = await SqliteSchemaValidationService.ReadHistoryAsync(connection, deadline.Token);
+            if (applied.Length == 0 || applied.SequenceEqual(s_supersededHistory))
+            {
+                applied = await EnsureBaselineAsync(db, migrations[0], deadline.Token);
+            }
+
             bool legacyBeforeUtc = applied is [Baseline, LegacyIssue];
             if (applied is [Baseline, LegacyIssue, Utc])
             {
@@ -89,12 +88,6 @@ public static class EpicDatabaseMigrator
             int utcUpgradeIndex = Array.IndexOf(migrations, Utc);
             if (legacyBeforeUtc || utcUpgradeIndex >= applied.Length)
             {
-                if (!legacyBeforeUtc && applied.Length < utcUpgradeIndex)
-                {
-                    // Bring a fresh database to the recognized predecessor; only the UTC rebuild needs the special transaction.
-                    await db.GetService<IMigrator>().MigrateAsync(migrations[utcUpgradeIndex - 1], deadline.Token);
-                }
-
                 await ApplyReviewsUtcUpgradeAsync(db, migrations, utcUpgradeIndex, deadline.Token);
                 applied = await SqliteSchemaValidationService.ReadHistoryAsync(connection, deadline.Token);
             }
@@ -258,33 +251,48 @@ public static class EpicDatabaseMigrator
         }
     }
 
-    /// <summary>
-    /// Records the baseline for a database that already holds the schema the superseded migrations ended at.
-    /// </summary>
-    private static async ValueTask<string[]> AdoptBaselineAsync(EpicDbContext db, SqliteConnection connection, string baseline, CancellationToken cancellationToken)
+    private static async Task<string[]> EnsureBaselineAsync(EpicDbContext db, string baseline, CancellationToken cancellationToken)
     {
-        // Only the recorded history changes, so a file that does not hold the expected schema is left untouched.
-        // The expected schema is the one the baseline recorded, not the current model: migrations after the
-        // baseline add tables and columns that a database from the superseded history cannot have yet.
-        await SqliteSchemaValidationService.VerifyProjectionAsync(connection, ReadSchemaAfter(db, baseline), cancellationToken);
+        // Check and advance history under the same SQLite writer lock. A concurrent preparer may already
+        // have upgraded past the baseline; targeting an old migration through EF would then try to downgrade.
+        await using IDbContextTransaction transaction = await db.Database.BeginTransactionAsync(cancellationToken);
+        var writer = (SqliteTransaction)transaction.GetDbTransaction();
+        string[] applied = await SqliteSchemaValidationService.ReadHistoryAsync(writer, cancellationToken);
+        IHistoryRepository history = db.GetService<IHistoryRepository>();
 
-        await using (SqliteTransaction transaction = connection.BeginTransaction())
-        await using (SqliteCommand command = connection.CreateCommand())
+        if (applied.SequenceEqual(s_supersededHistory))
         {
-            // Removing only the superseded rows keeps this safe to repeat when another process adopts the baseline first.
-            command.Transaction = transaction;
-            command.CommandText = """
-                DELETE FROM "__EFMigrationsHistory" WHERE "MigrationId" IN (SELECT value FROM json_each($superseded));
-                INSERT OR IGNORE INTO "__EFMigrationsHistory" ("MigrationId", "ProductVersion") VALUES ($baseline, $version);
-                """;
-            command.Parameters.AddWithValue("$superseded", JsonSerializer.Serialize(s_supersededHistory));
-            command.Parameters.AddWithValue("$baseline", baseline);
-            command.Parameters.AddWithValue("$version", ProductInfo.GetVersion());
-            await command.ExecuteNonQueryAsync(cancellationToken);
-            await transaction.CommitAsync(cancellationToken);
+            // Adopt only a database that physically has the schema recorded by the consolidated baseline.
+            await SqliteSchemaValidationService.VerifyProjectionAsync(writer.Connection!, ReadSchemaAfter(db, baseline), cancellationToken, writer);
+            await db.Database.ExecuteSqlAsync(
+                $"""DELETE FROM "__EFMigrationsHistory" WHERE "MigrationId" IN (SELECT value FROM json_each({JsonSerializer.Serialize(s_supersededHistory)}));""",
+                cancellationToken);
+        }
+        else if (applied.Length == 0)
+        {
+            IMigrationsAssembly assembly = db.GetService<IMigrationsAssembly>();
+            Migration migration = assembly.CreateMigration(assembly.Migrations[baseline], db.Database.ProviderName!);
+            IReadOnlyList<MigrationCommand> commands = db.GetService<IMigrationsSqlGenerator>().Generate(migration.UpOperations, ReadMigrationModel(db, migration));
+            if (commands.Any(command => command.TransactionSuppressed))
+            {
+                throw new InvalidOperationException("The SQLite provider generated unexpected transaction boundaries for the Epic baseline.");
+            }
+
+            await db.Database.ExecuteSqlRawAsync(history.GetCreateIfNotExistsScript(), cancellationToken);
+            foreach (MigrationCommand command in commands)
+            {
+                await db.Database.ExecuteSqlRawAsync(command.CommandText, cancellationToken);
+            }
+        }
+        else
+        {
+            return applied;
         }
 
-        return await SqliteSchemaValidationService.ReadHistoryAsync(connection, cancellationToken);
+        string insertHistory = history.GetInsertScript(new HistoryRow(baseline, ProductInfo.GetVersion()));
+        await db.Database.ExecuteSqlRawAsync(insertHistory, cancellationToken);
+        await transaction.CommitAsync(cancellationToken);
+        return [baseline];
     }
 
     /// <summary>
