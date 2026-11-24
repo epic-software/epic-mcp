@@ -1,0 +1,100 @@
+import { useMemo, useState } from "react"
+import { createRoot } from "react-dom/client"
+import { ThemeProvider } from "@epic/web-ui/components/theme-provider"
+import { FindingsPage } from "@/components/findings-page"
+import { useReviewFindings } from "@/hooks/use-review-findings"
+import { emptyReviewFilters } from "@/lib/finding-navigation"
+import type { EvidenceRevision, FlagDetail, FlagSummary, FlagVerdict, ReviewSnapshot } from "@/lib/review-contracts"
+import type { ReviewGateway } from "@/lib/review-gateway"
+import "./finding-quickview.css"
+
+type Decision = { id: string; verdict: FlagVerdict; expectedRevisionId: string }
+const unused = async (): Promise<never> => { throw new Error("Unexpected operation") }
+
+function createFixture(onRead: (revision: string) => void, onDecision: (command: Decision) => void) {
+  const params = new URLSearchParams(location.search)
+  const scenario = params.get("case")
+  let current: FlagSummary = { id: "flag", displayId: "FLG-1", status: "Raised", decision: null,
+    scope: { repositoryId: "repository", repositoryName: "Repository", pullRequest: null },
+    raisedBy: { name: "Raiser", raisedAt: "2026-11-16T12:00:00Z", flagDisplayId: "FLG-1" },
+    revision: { id: "first", repositoryKey: "REPO", title: "Original concern", description: "Consequence", severity: "High", reporter: null } }
+  const laterFlags: FlagSummary[] = Array.from({ length: 50 }, (_, index) => ({ ...current,
+    id: "other-" + (index + 2), displayId: "FLG-" + (index + 2),
+    revision: { ...current.revision, id: "other-revision-" + (index + 2), title: "Other concern " + (index + 2) },
+    raisedBy: { ...current.raisedBy, flagDisplayId: "FLG-" + (index + 2) } }))
+  let paused = params.has("late") || scenario === "omitted"
+  let omitted = false
+  let reads = 0
+  let rejectReads = false
+  let holdOverview = false
+  let overview: { snapshot: ReviewSnapshot; resolve: (snapshot: ReviewSnapshot) => void } | undefined
+  const pending: { detail: FlagDetail; resolve: (detail: FlagDetail) => void; reject: (error: Error) => void }[] = []
+  function revise(pause = true) {
+    current = { ...current, revision: { ...current.revision, id: "second", title: "Revised concern" } }
+    paused = pause
+  }
+  const gateway: ReviewGateway = {
+    async readReviewOverview() {
+      const items = scenario === "omitted" ? omitted ? [...laterFlags].reverse() : [...laterFlags.slice(0, 49).reverse(), current] : [current]
+      const snapshot = structuredClone({ findings: { items: [], nextCursor: null }, flags: { items, nextCursor: omitted ? 2 : null } })
+      if (holdOverview) { holdOverview = false; return new Promise<ReviewSnapshot>(resolve => { overview = { snapshot, resolve } }) }
+      return snapshot
+    },
+    readFindingDetail: unused, postFindingComment: unused,
+    async readFlagDetail() {
+      if (scenario === "detail-advance" && reads === 0) revise(false)
+      onRead(current.revision.id)
+      reads++
+      if (rejectReads || scenario === "detail-advance" && reads > 1) throw new Error("Unexpected extra evidence read")
+      const revision: EvidenceRevision = { ...current.revision,
+        evidence: { reporter: null, claimAssessment: "Evidence for " + current.revision.id, codeExcerpts: null,
+          chainOfEvents: null, reproduction: null, citations: null },
+        presentation: { primaryCodeExcerptId: null, claimRationale: null, likelihood: null } }
+      const detail = structuredClone({ summary: current, revision })
+      // Keep delayed replies alive to exercise invalidation after a refresh.
+      return paused ? new Promise<FlagDetail>((resolve, reject) => pending.push({ detail, resolve, reject })) : detail
+    },
+    async decideFlag(id, verdict, expectedRevisionId) {
+      if (expectedRevisionId !== current.revision.id) throw new Error("Stale evidence revision")
+      onDecision({ id, verdict, expectedRevisionId })
+      const receipt = { flagId: id, verdict, findingId: verdict === "Accepted" ? "finding" : null,
+        decidedBy: "Reviewer", decidedAt: "2026-11-16T13:00:00Z" }
+      current = { ...current, status: verdict, decision: receipt }
+      return receipt
+    },
+  }
+  return {
+    gateway, revise,
+    captureOverview() { holdOverview = true },
+    releaseOverview() { if (!overview) throw new Error("No pending overview"); rejectReads = true; overview.resolve(overview.snapshot) },
+    omit() { omitted = true },
+    deliver() { const next = pending.shift(); if (!next) throw new Error("No pending evidence"); paused = false; next.resolve(next.detail) },
+    fail() { const next = pending.shift(); if (!next) throw new Error("No pending evidence"); paused = false; next.reject(new Error("Evidence unavailable")) },
+  }
+}
+
+function FlagRefresh() {
+  const [filters, setFilters] = useState(emptyReviewFilters)
+  const [reads, setReads] = useState<string[]>([])
+  const [decisions, setDecisions] = useState<Decision[]>([])
+  const fixture = useMemo(() => createFixture(id => setReads(current => [...current, id]),
+    command => setDecisions(current => [...current, command])), [])
+  const feed = useReviewFindings(fixture.gateway, true)
+  return <>
+    <button onClick={() => { fixture.revise(); void feed.refresh() }}>Refresh changed Flag</button>
+    <button onClick={() => { fixture.captureOverview(); void feed.refresh() }}>Capture overview</button>
+    <button onClick={() => fixture.revise(false)}>Revise Flag</button>
+    <button onClick={fixture.releaseOverview}>Deliver overview</button>
+    <button onClick={() => { fixture.omit(); void feed.refresh() }}>Refresh later page</button>
+    <button onClick={fixture.deliver}>Deliver evidence</button>
+    <button onClick={fixture.fail}>Fail evidence</button>
+    <FindingsPage model={feed.model} collection="flags" filters={filters} setFilters={setFilters}
+      onReadDetail={feed.readDetail} onDecideFlag={feed.decideFlag} decisionAttempts={feed.decisionAttempts}
+      onPostComment={feed.postComment} openLink={async () => {}} />
+    <output aria-label="Evidence reads">{JSON.stringify(reads)}</output>
+    <output aria-label="Overview loading">{String(feed.loading)}</output>
+    <output aria-label="Decision requests">{JSON.stringify(decisions)}</output>
+  </>
+}
+
+createRoot(document.getElementById("root")!).render(<ThemeProvider><FlagRefresh /></ThemeProvider>)
