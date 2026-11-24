@@ -27,9 +27,9 @@ internal static class WorkspaceResource
         }, new()
         {
             Name = "workspace_app",
-            Title = "Epic workspace",
+            Title = "Epic",
             UriTemplate = WorkspaceTools.Uri,
-            Description = "Interactive Epic domain modeling workspace.",
+            Description = "Open the enabled Epic app modules.",
             MimeType = McpApps.HtmlMimeType
         });
         McpApps.SetResourceUi(resource, new() { Csp = new() });

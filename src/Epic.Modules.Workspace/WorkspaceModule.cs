@@ -21,8 +21,25 @@ namespace Epic.Modules.Workspace;
 /// </summary>
 public sealed class WorkspaceModule : IMcpModule, IMcpAppHost
 {
+    private readonly EpicAppModules _appModules;
+
+    /// <summary>
+    /// Creates the Workspace module with its default standalone app configuration.
+    /// </summary>
+    public WorkspaceModule() : this([ModuleId], null)
+    {
+    }
+
+    /// <summary>
+    /// Creates the Workspace module with the host's visible app modules.
+    /// </summary>
+    public WorkspaceModule(string[] enabledAppModules, string? defaultAppModule)
+    {
+        _appModules = new(enabledAppModules, defaultAppModule);
+    }
+
     private const string ToolSelectionInstructions =
-        "For requests to open, start or resume an Epic workspace, call workspace_open. For an explicitly new workspace, call create_workspace. " +
+        "For requests to open Epic, call epic_open. For an explicitly requested view, set module to workspace or index. For an explicitly new workspace, call create_workspace. " +
         "For requests to open, read, show or inspect a work item or workitem, call " + WorkItemTools.ReadName + ". " +
         "Pass known stable thread and project identities through context or epic/context metadata so Epic can resolve project defaults and thread exceptions. Never invent host IDs. " +
         "When choosing an unlinked workspace, link the thread and initialize its project default through workspace_context_link. If it returns requiresConfirmation, ask before retrying with confirmed=true. Never pin an inherited project selection merely by opening it. " +
@@ -38,7 +55,7 @@ public sealed class WorkspaceModule : IMcpModule, IMcpAppHost
     /// <summary>
     /// Prevents hosts from reusing a cached view from the retired Workspace tool contract.
     /// </summary>
-    public const string AppUri = "ui://epic/workspace/v3/app.html";
+    public const string AppUri = "ui://epic/workspace/v4/app.html";
 
     /// <inheritdoc/>
     public string AppResourceUri => AppUri;
@@ -56,6 +73,7 @@ public sealed class WorkspaceModule : IMcpModule, IMcpAppHost
     /// <inheritdoc/>
     public void ConfigureServices(IServiceCollection services)
     {
+        services.AddSingleton(_appModules);
         services.AddWorkspacePersistence(EpicDatabase.ResolvePath(), WorkspaceAccess.FromEnvironment());
         services.Configure<McpServerOptions>(options => options.ServerInstructions = string.Join("\r\n",
             new[] { options.ServerInstructions, ToolSelectionInstructions }.Where(instruction => !string.IsNullOrWhiteSpace(instruction))));

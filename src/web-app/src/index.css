@@ -2,7 +2,9 @@
 @import "tw-animate-css";
 
 @import "@epic/web-ui/theme.css";
+@import "@epic/index-ui/index-styles.css";
 @source "../node_modules/@epic/web-ui/components";
+@source "../node_modules/@epic/index-ui";
 
 .workspace-setup {
     background-color: var(--background);

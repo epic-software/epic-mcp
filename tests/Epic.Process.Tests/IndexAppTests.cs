@@ -453,7 +453,7 @@ public sealed class IndexAppTests
         }
         JsonObject open = Assert.Single(tools, tool => tool.Name == "index_open").ProtocolTool.Meta!;
         Assert.Equal(Uri, open["ui"]!["resourceUri"]!.GetValue<string>());
-        Assert.Contains(open["openai/ui"]!["entrypoints"]!.AsArray(), item => item?["type"]?.GetValue<string>() == "thread");
+        Assert.Null(open["openai/ui"]);
         Assert.All(tools.Where(tool => tool.Name.StartsWith("index_", StringComparison.Ordinal) && tool.Name != "index_open"), tool =>
         {
             Assert.Null(tool.ProtocolTool.Meta?["ui"]?["resourceUri"]);

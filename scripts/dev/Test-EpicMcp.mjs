@@ -42,8 +42,8 @@ export async function verifyMcp({ command, args, cwd, env }) {
     }
   }
 
-  async function call(name) {
-    const result = await request("tools/call", { name, arguments: {} })
+  async function call(name, args = {}) {
+    const result = await request("tools/call", { name, arguments: args })
     assert(!result.isError, name + " returned a tool error.")
     return result.structuredContent
   }
@@ -56,20 +56,21 @@ export async function verifyMcp({ command, args, cwd, env }) {
     })
     assert(init.capabilities?.tools && init.capabilities?.resources, "Epic must expose tools and app resources.")
     send({ method: "notifications/initialized" })
-    const workspace = "ui://epic/workspace/v3/app.html"
+    const workspace = "ui://epic/workspace/v4/app.html"
     const index = "ui://epic/index/app.html"
     const { tools } = await request("tools/list")
-    for (const name of ["findings_register", "flags_register", "index_catalog", "workspace_open", "workspace_catalog",
+    for (const name of ["findings_register", "flags_register", "index_catalog", "epic_open", "workspace_open", "workspace_catalog",
       "workspace_findings_list", "settings_pages_list", "settings_page_get", "settings_page_save"]) {
       assert(tools.some(tool => tool.name === name), "Missing packaged tool " + name)
     }
-    const open = tools.find(tool => tool.name === "workspace_open")
+    const open = tools.find(tool => tool.name === "epic_open")
+    assert.equal(open?.title, "Open Epic")
     assert.equal(open?._meta?.ui?.resourceUri, workspace)
+    assert.deepEqual(tools.filter(tool => tool._meta?.["openai/ui"]?.entrypoints?.some(entry => entry.type === "thread"))
+      .map(tool => tool.name), ["epic_open"])
     const create = tools.find(tool => tool.name === "create_workspace")
     assert.equal(create?._meta?.ui?.resourceUri, workspace)
     assert(create?._meta?.ui?.visibility?.includes("model"), "Workspace setup must be available to the agent.")
-    assert(create?._meta?.["openai/ui"]?.entrypoints?.some(entry => entry.type === "thread"),
-      "Workspace must expose a native thread entrypoint.")
     assert(tools.some(tool => tool.name === "open_work_item"), "Epic must expose open_work_item.")
     assert(init.instructions?.includes("create_workspace") && init.instructions?.includes("open_work_item"),
       "Epic must advertise its agent tool selection instructions.")
@@ -80,8 +81,7 @@ export async function verifyMcp({ command, args, cwd, env }) {
     }
     const indexOpen = tools.find(tool => tool.name === "index_open")
     assert.equal(indexOpen?._meta?.ui?.resourceUri, index)
-    assert(indexOpen?._meta?.["openai/ui"]?.entrypoints?.some(entry => entry.type === "thread"),
-      "Index must expose its own native thread entrypoint.")
+    assert.equal(indexOpen?._meta?.["openai/ui"], undefined, "Legacy Index clients can still call index_open.")
     for (const tool of tools.filter(tool => tool.name.startsWith("index_") && tool.name !== "index_open")) {
       assert.equal(tool._meta?.ui?.resourceUri, undefined, tool.name + " must return data without opening Index.")
       assert.equal(tool._meta?.["openai/outputTemplate"], undefined, tool.name + " must not attach a UI template.")
@@ -100,8 +100,11 @@ export async function verifyMcp({ command, args, cwd, env }) {
           readFileSync(env.EPIC_WORKSPACE_UI, "utf8"), "Workspace must serve the configured UI build.")
       }
     }
-    const entry = await call("workspace_open")
-    assert(["workspace", "setup"].includes(entry?.mode), "Workspace could not open.")
+    const entry = await call("epic_open", { module: "workspace" })
+    assert.deepEqual([...entry.enabledModules].sort(), ["index", "workspace"], "The installer profile must offer both views.")
+    assert.equal(entry.module, "workspace")
+    assert(["workspace", "setup"].includes(entry.workspaceEntry?.mode), "Workspace could not open.")
+    assert.equal((await call("epic_open", { module: "index" })).module, "index")
     const { workspaces } = await call("workspace_catalog")
     assert(Array.isArray(workspaces), "Workspace could not read its catalog.")
     const workspaceId = workspaces[0]?.id ?? "00000000-0000-0000-0000-000000000000"

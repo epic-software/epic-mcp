@@ -14,9 +14,11 @@ public static class ModuleCatalog
     /// <summary>
     /// Orders dependencies before consumers without runtime discovery or a graph resolver.
     /// </summary>
-    public static IReadOnlyList<ModuleRegistration> Registrations { get; } = Array.AsReadOnly<ModuleRegistration>(
+    public static IReadOnlyList<ModuleRegistration> Registrations { get; } = ForApp(["workspace"], null);
+
+    internal static IReadOnlyList<ModuleRegistration> ForApp(string[] enabled, string? defaultModule) => Array.AsReadOnly<ModuleRegistration>(
     [
-        new(WorkspaceModule.ModuleId, [], () => new WorkspaceModule()),
+        new(WorkspaceModule.ModuleId, [], () => new WorkspaceModule(enabled, defaultModule)),
         new(IndexModule.ModuleId, [WorkspaceModule.ModuleId], () => new IndexModule()),
         new(WorkspaceCatalogModule.ModuleId, [WorkspaceModule.ModuleId], () => new WorkspaceCatalogModule()),
         new(ReviewsModule.ModuleId, [WorkspaceModule.ModuleId, WorkspaceCatalogModule.ModuleId], () => new ReviewsModule())

@@ -47,6 +47,7 @@ internal sealed class ServerProcess : IAsyncDisposable
         var environment = new Dictionary<string, string?>
         {
             ["MCP_MODULES"] = selection,
+            ["MCP_DEFAULT_MODULE"] = null,
             ["MCP_MODULE_ROOT"] = null,
             ["MCP_UI_URL"] = server.Http.BaseAddress!.ToString(),
             ["MCP_UI_TOKEN"] = Token,

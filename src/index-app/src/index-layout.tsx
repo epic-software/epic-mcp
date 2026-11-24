@@ -1,4 +1,4 @@
-import type { ReactNode } from "react"
+import { createContext, useContext, type ReactNode } from "react"
 import { PanelsTopLeft } from "lucide-react"
 import { EpicWordmark } from "@epic/web-ui/components/epic-wordmark"
 import { AppBreadcrumbs, type AppBreadcrumb } from "@epic/web-ui/components/app-breadcrumbs"
@@ -11,6 +11,8 @@ export type WorkspaceNavigation = {
   disabled?: boolean
 }
 
+export const IndexLayoutControls = createContext<ReactNode>(null)
+
 export function IndexLayout({ sidebar, onHome, workspaceNavigation, crumbs, actions, children }: {
   sidebar?: ReactNode
   onHome?: () => void
@@ -19,8 +21,9 @@ export function IndexLayout({ sidebar, onHome, workspaceNavigation, crumbs, acti
   actions?: ReactNode
   children: ReactNode
 }) {
+  const moduleControl = useContext(IndexLayoutControls)
   const brand = "rounded-sm outline-none focus-visible:ring-2 focus-visible:ring-current focus-visible:ring-offset-4 focus-visible:ring-offset-sidebar"
-  return <div className={sidebar
+  return <div data-epic-module="index" className={sidebar
     ? "grid min-h-dvh grid-cols-[auto_minmax(0,1fr)] grid-rows-[3.5rem_auto_1fr] bg-background text-foreground sm:grid-cols-[13rem_minmax(0,1fr)] sm:grid-rows-[3.5rem_1fr] lg:grid-cols-[18rem_minmax(0,1fr)]"
     : "grid min-h-dvh grid-cols-[auto_minmax(0,1fr)] grid-rows-[3.5rem_1fr] bg-background text-foreground"}>
     <header className="flex items-center border-e border-b bg-sidebar px-4 text-sidebar-foreground sm:px-6">
@@ -31,6 +34,7 @@ export function IndexLayout({ sidebar, onHome, workspaceNavigation, crumbs, acti
       <PanelsTopLeft className="size-4 shrink-0" aria-hidden />
       <span className="h-4 w-px shrink-0 bg-border" aria-hidden />
       <AppBreadcrumbs workspaceNavigation={workspaceNavigation} crumbs={crumbs} />
+      {moduleControl}
       {actions && <div className="flex min-w-0 shrink-0 items-center gap-2">{actions}</div>}
     </header>
     {sidebar && <div className="col-span-2 min-w-0 border-b bg-sidebar text-sidebar-foreground sm:col-span-1 sm:border-e sm:border-b-0">
