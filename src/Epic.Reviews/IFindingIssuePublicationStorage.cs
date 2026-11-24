@@ -12,6 +12,16 @@ namespace Epic.Reviews;
 public interface IFindingIssuePublicationStorage
 {
     /// <summary>
+    /// Returns a matching opened or uncertain receipt before the caller validates a new dispatch.
+    /// </summary>
+    /// <param name="operationKey">The caller's replay identity.</param>
+    /// <param name="fingerprint">The 32-byte fingerprint of the intent and its target repository.</param>
+    /// <param name="cancellationToken">Cancels the read.</param>
+    /// <returns>The retained receipt or null when the operation is new or was definitively refused.</returns>
+    /// <exception cref="ReviewConflictException">The key belongs to a different intent.</exception>
+    Task<FindingIssueReceipt?> FindReplayAsync(Guid operationKey, ReadOnlyMemory<byte> fingerprint, CancellationToken cancellationToken);
+
+    /// <summary>
     /// Claims the right to dispatch one issue, or answers with what was retained for its operation key.
     /// </summary>
     /// <param name="command">The intent to open the issue.</param>

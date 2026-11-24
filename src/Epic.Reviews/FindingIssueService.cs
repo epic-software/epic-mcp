@@ -55,9 +55,15 @@ public sealed class FindingIssueService(IFindingPublicationTargetReader targets,
         FindingId findingId = Validate(command);
         FindingPublicationTarget target = await targets.FindTargetAsync(command.WorkspaceId, findingId, cancellationToken)
             ?? throw new ReviewNotFoundException("The Finding is unavailable in this workspace.");
-        _ = target.SelectRevision(command.RevisionId);
         IssueDestination destination = ResolveDestination(command.WorkspaceId, target, cancellationToken);
         byte[] fingerprint = RegistrationFingerprint.ForIssue(command, destination.Repository);
+        FindingIssueReceipt? retained = await publications.FindReplayAsync(command.OperationKey, fingerprint, cancellationToken);
+        if (retained is not null)
+        {
+            return retained;
+        }
+
+        _ = target.SelectRevision(command.RevisionId);
         FindingIssueClaim claim = await publications.ClaimAsync(command, fingerprint, cancellationToken);
         if (!claim.Dispatch)
         {

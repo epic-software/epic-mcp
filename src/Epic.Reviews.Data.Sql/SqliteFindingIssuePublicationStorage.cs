@@ -19,6 +19,16 @@ public sealed class SqliteFindingIssuePublicationStorage(ReviewsUnitOfWork unitO
     private const string UncertainCompletion = "The issue outcome may not have been recorded. Check the repository before trying again with the same operation key.";
 
     /// <inheritdoc />
+    public Task<FindingIssueReceipt?> FindReplayAsync(Guid operationKey, ReadOnlyMemory<byte> fingerprint, CancellationToken cancellationToken) =>
+        unitOfWork.ReadAsync(
+            async db =>
+            {
+                FindingIssuePublicationRow? row = await db.IssuePublicationStore.FindAsync(operationKey, cancellationToken).ConfigureAwait(false);
+                return FindReplay(row, fingerprint);
+            },
+            cancellationToken);
+
+    /// <inheritdoc />
     public Task<FindingIssueClaim> ClaimAsync(OpenFindingIssue command, ReadOnlyMemory<byte> fingerprint, CancellationToken cancellationToken)
     {
         ArgumentNullException.ThrowIfNull(command);
@@ -26,18 +36,9 @@ public sealed class SqliteFindingIssuePublicationStorage(ReviewsUnitOfWork unitO
             async db =>
             {
                 FindingIssuePublicationRow? row = await db.IssuePublicationStore.FindAsync(command.OperationKey, cancellationToken).ConfigureAwait(false);
-                if (row is not null)
+                if (FindReplay(row, fingerprint) is { } retained)
                 {
-                    if (!row.RequestFingerprint.AsSpan().SequenceEqual(fingerprint.Span))
-                    {
-                        throw new ReviewConflictException("The issue operation key already belongs to a different issue.");
-                    }
-
-                    FindingIssueReceipt retained = IssuePublicationRowMapper.ToReceipt(row);
-                    if (retained.Status != FindingIssueStatus.Rejected)
-                    {
-                        return new FindingIssueClaim(false, retained);
-                    }
+                    return new FindingIssueClaim(false, retained);
                 }
 
                 if (await db.IssuePublicationStore.HasActiveClaimAsync(command.FindingId, cancellationToken).ConfigureAwait(false))
@@ -91,5 +92,21 @@ public sealed class SqliteFindingIssuePublicationStorage(ReviewsUnitOfWork unitO
             },
             UncertainCompletion,
             cancellationToken);
+    }
+
+    private static FindingIssueReceipt? FindReplay(FindingIssuePublicationRow? row, ReadOnlyMemory<byte> fingerprint)
+    {
+        if (row is null)
+        {
+            return null;
+        }
+
+        if (!row.RequestFingerprint.AsSpan().SequenceEqual(fingerprint.Span))
+        {
+            throw new ReviewConflictException("The issue operation key already belongs to a different issue.");
+        }
+
+        FindingIssueReceipt retained = IssuePublicationRowMapper.ToReceipt(row);
+        return retained.Status == FindingIssueStatus.Rejected ? null : retained;
     }
 }

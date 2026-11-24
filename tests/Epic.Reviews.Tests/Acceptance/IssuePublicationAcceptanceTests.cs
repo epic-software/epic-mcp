@@ -53,6 +53,31 @@ public sealed class IssuePublicationAcceptanceTests
         Assert.Empty(original.Detail!.Notes);
     }
 
+    [Fact]
+    [EpicRequirement("BR-REVIEW-ISSUES")]
+    public async Task OpenAsync_AcknowledgedReceiptForSupersededRevision_ReplaysWithoutDispatch()
+    {
+        var probe = new IssueProviderProbe();
+        await using ReviewsScenario scenario = await CreateAsync(probe);
+        string id = await RegisterAsync(scenario);
+        await RegisterAsync(scenario, "second-revision");
+        await RegisterAsync(scenario, "third-revision");
+        await SetCurrentRevisionAsync(scenario, id, "second-revision");
+        OpenFindingIssue command = Command(id) with { RevisionId = "second-revision" };
+        FindingIssueReceipt opened = await OpenAsync(scenario, command);
+
+        await SetCurrentRevisionAsync(scenario, id, "third-revision");
+        await scenario.RestartAsync();
+
+        Assert.Equal(FindingIssueStatus.Opened, opened.Status);
+        Assert.Equal(opened, await OpenAsync(scenario, command));
+        await Assert.ThrowsAsync<ReviewNotFoundException>(() =>
+            OpenAsync(scenario, command with { WorkspaceId = ReviewsScenario.ForeignWorkspace }));
+        await Assert.ThrowsAsync<ReviewConflictException>(() => OpenAsync(scenario, command with { Body = "Changed text" }));
+        await Assert.ThrowsAsync<ReviewConflictException>(() => OpenAsync(scenario, command with { OperationKey = Guid.NewGuid() }));
+        Assert.Single(probe.Created);
+    }
+
     /// <summary>
     /// Changed content cannot reuse an operation key or obtain another provider write.
     /// </summary>
@@ -384,9 +409,16 @@ public sealed class IssuePublicationAcceptanceTests
         return scenario;
     }
 
-    private static async Task<string> RegisterAsync(ReviewsScenario scenario)
+    private static async Task SetCurrentRevisionAsync(ReviewsScenario scenario, string findingId, string revisionId)
     {
-        var request = new RegisterFindingRequest("issue-finding", "Concern", "Consequence", "owner", "REPO", "issue-revision", 1,
+        await using Epic.Reviews.Data.Sql.ReviewsDbContext db = scenario.OpenContext();
+        Assert.Equal(1, await db.Database.ExecuteSqlAsync(
+            $"UPDATE Findings SET CurrentRevisionId = {revisionId}, Version = Version + 1 WHERE FindingId = {findingId}", scenario.Token));
+    }
+
+    private static async Task<string> RegisterAsync(ReviewsScenario scenario, string revisionId = "issue-revision")
+    {
+        var request = new RegisterFindingRequest("issue-finding-" + revisionId, "Concern", "Consequence", "owner", "REPO", revisionId, 1,
             "High", "", ReviewsScenario.Repository, new(CodeExcerpts: [new(new("REPO", "head", "src/file.cs", "2-5"),
                 "two\r\nthree\r\nfour\r\nfive", "primary")]), PullRequest: null);
         FindingResponse finding = await scenario.ExecuteAsync<IFindingService, FindingResponse>((service, token) => service.RegisterAsync(request, token).AsTask());
