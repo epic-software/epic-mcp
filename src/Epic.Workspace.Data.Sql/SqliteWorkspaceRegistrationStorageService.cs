@@ -1,6 +1,7 @@
 using Epic.Workspace.Contracts;
 using Epic.Workspace.Data.Sql.RowMappers;
 using Epic.Workspace.Data.Sql.Rows;
+using Epic.Workspace.Data.Sql.Stores;
 using WorkspaceAggregate = Epic.Workspace.Domain.Workspace;
 
 namespace Epic.Workspace.Data.Sql;
@@ -26,7 +27,7 @@ internal sealed class SqliteWorkspaceRegistrationStorageService(WorkspaceUnitOfW
     /// <param name="organizationId">The organization whose registered workspaces are requested.</param>
     /// <returns>Workspaces ordered by name and identity, with repositories ordered by their normalized checkout name.</returns>
     public RegisteredWorkspace[] List(Guid organizationId) => unitOfWork.Read(
-        session => session.Workspaces.ListWithCheckouts(organizationId, _permitted).Select(RegistrationRowMapper.ToRegistered).ToArray(),
+        db => new WorkspaceStore(db).ListWithCheckouts(organizationId, _permitted).Select(RegistrationRowMapper.ToRegistered).ToArray(),
         CancellationToken.None);
 
     /// <summary>
@@ -48,7 +49,7 @@ internal sealed class SqliteWorkspaceRegistrationStorageService(WorkspaceUnitOfW
         }
 
         string? stored = unitOfWork.Read(
-            session => session.Repositories.FindCheckoutPath(organizationId, workspaceId, repositoryId),
+            db => new RepositoryStore(db).FindCheckoutPath(organizationId, workspaceId, repositoryId),
             CancellationToken.None);
         return PublishedCheckoutPath.From(stored);
     }
@@ -75,19 +76,19 @@ internal sealed class SqliteWorkspaceRegistrationStorageService(WorkspaceUnitOfW
             throw new WorkspaceSetupException("This Epic host is limited to selected workspaces and cannot register another one.");
         }
 
-        return unitOfWork.Write(
-            session =>
-            {
-                WorkspaceRow? retained = session.Workspaces.FindWithCheckouts(workspace.Id);
-                if (retained is not null)
-                {
-                    return IsReplay(retained, workspace, checkouts);
-                }
+        using WorkspaceDbContext db = unitOfWork.BeginWrite(cancellationToken);
+        var workspaces = new WorkspaceStore(db);
+        WorkspaceRow? retained = workspaces.FindWithCheckouts(workspace.Id);
+        if (retained is not null)
+        {
+            bool replay = IsReplay(retained, workspace, checkouts);
+            cancellationToken.ThrowIfCancellationRequested();
+            return replay;
+        }
 
-                session.Workspaces.Add(RegistrationRowMapper.ToRow(workspace, checkouts));
-                return true;
-            },
-            cancellationToken);
+        workspaces.Add(RegistrationRowMapper.ToRow(workspace, checkouts));
+        WorkspaceUnitOfWork.SaveAndCommit(db, cancellationToken);
+        return true;
     }
 
     // The retained registration answers a retry only when it holds exactly what the retry asks for.

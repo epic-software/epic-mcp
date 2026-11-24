@@ -1,6 +1,7 @@
 using Epic.Workspace.Contracts;
 using Epic.Workspace.Data.Sql.RowMappers;
 using Epic.Workspace.Data.Sql.Rows;
+using Epic.Workspace.Data.Sql.Stores;
 using Microsoft.EntityFrameworkCore;
 
 namespace Epic.Workspace.Data.Sql;
@@ -51,7 +52,7 @@ public sealed class SqliteWorkspaceCatalogQueryService : IWorkspaceCatalogQueryS
     /// <inheritdoc/>
     public IReadOnlyList<WorkspaceSummary> ListWorkspaces(Guid? organizationId = null, CancellationToken cancellationToken = default) =>
         _unitOfWork.Read(
-            session => session.Workspaces.List(organizationId, _permitted).Select(CatalogRowMapper.ToSummary).ToArray(),
+            db => new WorkspaceStore(db).List(organizationId, _permitted).Select(CatalogRowMapper.ToSummary).ToArray(),
             cancellationToken);
 
     /// <inheritdoc/>
@@ -64,7 +65,7 @@ public sealed class SqliteWorkspaceCatalogQueryService : IWorkspaceCatalogQueryS
         }
 
         return _unitOfWork.Read(
-            session => session.Workspaces.Find(workspaceId) is { } row ? CatalogRowMapper.ToSummary(row) : null,
+            db => new WorkspaceStore(db).Find(workspaceId) is { } row ? CatalogRowMapper.ToSummary(row) : null,
             cancellationToken);
     }
 
@@ -79,22 +80,23 @@ public sealed class SqliteWorkspaceCatalogQueryService : IWorkspaceCatalogQueryS
         }
 
         return _unitOfWork.Read(
-            session => session.Repositories.ListCheckouts(workspaceId, organizationId).Select(CatalogRowMapper.ToCheckout).ToArray(),
+            db => new RepositoryStore(db).ListCheckouts(workspaceId, organizationId).Select(CatalogRowMapper.ToCheckout).ToArray(),
             cancellationToken);
     }
 
     /// <inheritdoc/>
     public RepositoryRegistration? FindRepository(Guid repositoryId, CancellationToken cancellationToken = default) =>
         _unitOfWork.Read(
-            session =>
+            db =>
             {
+                var repositories = new RepositoryStore(db);
                 // A limited host knows a repository only through a checkout in one of its workspaces.
-                if (_permitted is { } permitted && !session.Repositories.IsCheckedOutIn(repositoryId, permitted))
+                if (_permitted is { } permitted && !repositories.IsCheckedOutIn(repositoryId, permitted))
                 {
                     return null;
                 }
 
-                RepositoryRow? repository = session.Repositories.FindWithHostedRemotes(repositoryId);
+                RepositoryRow? repository = repositories.FindWithHostedRemotes(repositoryId);
                 return repository is null ? null : CatalogRowMapper.ToRegistration(repository);
             },
             cancellationToken);
