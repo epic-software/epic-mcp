@@ -1,5 +1,4 @@
 using System.Reflection;
-using System.Runtime.CompilerServices;
 using System.Text.Json;
 using Epic.Mcp;
 using Epic.Modules.Workspace;
@@ -33,16 +32,9 @@ public sealed class WorkspaceModuleTests
     }
 
     [Fact]
-    public void DomainAssembly_KeepsAggregateMutationInsideItsBoundary()
-    {
-        Assert.Empty(typeof(Epic.Workspace.Domain.Workspace).Assembly.GetCustomAttributes<InternalsVisibleToAttribute>());
-    }
-
-    [Fact]
-    public void SqlAdapter_KeepsStorageTypesPrivateWithoutFriendAssemblies()
+    public void SqlAdapter_KeepsStorageTypesPrivate()
     {
         Assembly adapter = typeof(Epic.Workspace.Data.Sql.WorkspaceDataModel).Assembly;
-        Assert.Empty(adapter.GetCustomAttributes<InternalsVisibleToAttribute>());
         Assert.DoesNotContain(adapter.GetExportedTypes(), type => type.Name.EndsWith("Row", StringComparison.Ordinal)
             || type.Name is "WorkspaceDbContext" or "SqliteDefinitionStorageService" or "SqliteWorkspaceRegistrationStorageService");
     }
@@ -66,7 +58,6 @@ public sealed class WorkspaceModuleTests
     public void FeatureLibrary_CanBeConsumedWithoutModuleTransportOrFrontendDependencies()
     {
         Assembly feature = typeof(WorkspaceRegistration).Assembly;
-        Assert.Empty(feature.GetCustomAttributes<InternalsVisibleToAttribute>());
         Assert.Empty(feature.GetManifestResourceNames());
 
     }

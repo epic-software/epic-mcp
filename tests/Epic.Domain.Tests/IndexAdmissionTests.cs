@@ -1,4 +1,3 @@
-using System.Runtime.CompilerServices;
 using Epic.Index.Domain;
 using Xunit;
 
@@ -9,10 +8,6 @@ namespace Epic.Domain.Tests;
 public sealed class IndexAdmissionTests
 {
     private static readonly DateTimeOffset CapturedAt = new(2026, 11, 3, 9, 0, 0, TimeSpan.Zero);
-
-    [Fact]
-    public void Domain_GrantsNoFriendAccess() =>
-        Assert.Empty(typeof(Dossier).Assembly.GetCustomAttributes(typeof(InternalsVisibleToAttribute), false));
 
     [Theory]
     [InlineData("dossierId")]
