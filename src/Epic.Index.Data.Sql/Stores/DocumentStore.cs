@@ -13,9 +13,7 @@ namespace Epic.Index.Data.Sql.Stores;
 /// </summary>
 /// <remarks>Bound to the context of one operation. Not safe for concurrent use.</remarks>
 /// <param name="db">The operation-owned context.</param>
-/// <param name="indexes">Tells whether the destination index is retained.</param>
-/// <param name="folders">Tells whether the destination folder is in that index.</param>
-internal sealed class DocumentStore(IndexDbContext db, IndexStore indexes, FolderStore folders)
+internal sealed class DocumentStore(IndexDbContext db)
 {
     /// <summary>
     /// Admits an upload against retained membership and stages its metadata and bytes.
@@ -37,12 +35,12 @@ internal sealed class DocumentStore(IndexDbContext db, IndexStore indexes, Folde
     {
         var documentId = document.Id.Value;
         var fileNameKey = StoredNameKey.Write(document.OriginalFileName);
-        if (!indexes.Exists(workspace, shortKey))
+        if (!new IndexStore(db).Exists(workspace, shortKey))
         {
             throw new ArgumentException("Choose an index in this workspace.");
         }
 
-        if (!folders.Exists(workspace, shortKey, folderId))
+        if (!new FolderStore(db).Exists(workspace, shortKey, folderId))
         {
             throw new ArgumentException("Choose a folder in this index.", nameof(folderId));
         }

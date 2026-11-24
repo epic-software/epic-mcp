@@ -80,6 +80,16 @@ internal sealed class IndexDbContext(DbContextOptions<IndexDbContext> options) :
     /// </summary>
     internal DbSet<DossierSourceRow> DossierSources => Set<DossierSourceRow>();
 
+    /// <summary>
+    /// Opens a SQLite read snapshot without taking the writer lock. The caller owns the transaction
+    /// and enlists this context in it.
+    /// </summary>
+    internal SqliteTransaction BeginDeferredTransaction()
+    {
+        Database.OpenConnection();
+        return ((SqliteConnection)Database.GetDbConnection()).BeginTransaction(deferred: true);
+    }
+
     /// <inheritdoc/>
     /// <remarks>Rows are immutable records that operations add or update in the database, so no query tracks what it reads.</remarks>
     protected override void OnConfiguring(DbContextOptionsBuilder optionsBuilder) =>

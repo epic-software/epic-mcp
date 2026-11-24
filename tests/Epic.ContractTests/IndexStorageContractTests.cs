@@ -150,6 +150,73 @@ public sealed class IndexStorageContractTests
     }
 
     [Fact]
+    public async Task SaveDossier_CompetingRevisionsWithTheSameExpectedHead_CommitOnlyOne()
+    {
+        using var directory = new TemporaryDirectory();
+        (string path, IndexTestStore store) = await PrepareAsync(directory);
+        var dossiers = new IndexDossiers(store);
+        DossierEntry initial = dossiers.SaveDossier(s_workspace, Index, UncitedDraft(), CancellationToken.None);
+        DossierDraft retained = dossiers.EditDossier(s_workspace, Index, initial.Id);
+        DossierDraft[] drafts =
+        [
+            retained with { RevisionId = Guid.NewGuid(), Title = "First edit" },
+            retained with { RevisionId = Guid.NewGuid(), Title = "Second edit" }
+        ];
+        var start = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        Task<Exception?>[] writes = drafts.Select(async draft =>
+        {
+            await start.Task;
+            return Record.Exception(() => dossiers.SaveDossier(s_workspace, Index, draft, CancellationToken.None));
+        }).ToArray();
+
+        start.SetResult();
+        Exception?[] outcomes = await Task.WhenAll(writes);
+
+        Assert.Single(outcomes, outcome => outcome is null);
+        Assert.IsType<IndexConflictException>(Assert.Single(outcomes.OfType<Exception>()));
+        DossierDraft winner = drafts[Array.IndexOf(outcomes, null)];
+        Assert.Equal(winner.RevisionId, Assert.Single(dossiers.ListDossiers(s_workspace, Index)).RevisionId);
+        Assert.Equal("2", await StoredAsync(path, "SELECT CAST(count(*) AS TEXT) AS Value FROM IndexDossierRevisions"));
+        Assert.Equal(winner.RevisionId, dossiers.SaveDossier(s_workspace, Index, winner, CancellationToken.None).RevisionId);
+    }
+
+    [Fact]
+    public async Task UploadDossierSource_AttachmentFailureRollsBackTheDefaultFolderAndAllowsRetry()
+    {
+        using var directory = new TemporaryDirectory();
+        (string path, IndexTestStore store) = await PrepareAsync(directory);
+        var dossiers = new IndexDossiers(store);
+        DossierEntry initial = dossiers.SaveDossier(s_workspace, Index, UncitedDraft(), CancellationToken.None);
+        var uploadRevisionId = Guid.NewGuid();
+        var content = Convert.ToBase64String(Encoding.UTF8.GetBytes(Evidence));
+        DossierEntry Upload() => dossiers.UploadDossierSource(s_workspace, Index, initial.Id, uploadRevisionId,
+            null, "Evidence.md", content, null, null, CancellationToken.None);
+        await using EpicDbContext db = EpicDbContextFactory.Create(path);
+        await db.Database.ExecuteSqlRawAsync("""
+            CREATE TRIGGER fail_attachment BEFORE INSERT ON IndexDossierSources
+            WHEN EXISTS (SELECT 1 FROM IndexFolders WHERE Name = 'Dossier sources')
+            BEGIN SELECT RAISE(ABORT, 'attachment unavailable'); END;
+            """);
+
+        Assert.Throws<IndexStorageException>(() => Upload());
+
+        IndexCatalog catalog = store.Catalog();
+        Assert.Empty(catalog.Folders);
+        Assert.Empty(catalog.Documents);
+        DossierRead retained = dossiers.ReadDossier(s_workspace, Index, initial.Id, null);
+        Assert.Equal(initial, retained.Dossier);
+        Assert.Empty(retained.Sources);
+        await db.Database.ExecuteSqlRawAsync("DROP TRIGGER fail_attachment");
+
+        DossierEntry committed = Upload();
+        Assert.Equal(uploadRevisionId, committed.RevisionId);
+        Assert.Equal(committed, Upload());
+        Assert.Equal("Dossier sources", Assert.Single(store.Catalog().Folders).Name);
+        DossierSource source = Assert.Single(dossiers.ReadDossier(s_workspace, Index, initial.Id, null).Sources);
+        Assert.Equal(Evidence, dossiers.ReadDossierSource(s_workspace, Index, initial.Id, uploadRevisionId, source.Id));
+    }
+
+    [Fact]
     public async Task SaveDossier_RetainedEmbedsInOtherText_KeepsThePageRevision()
     {
         using var directory = new TemporaryDirectory();

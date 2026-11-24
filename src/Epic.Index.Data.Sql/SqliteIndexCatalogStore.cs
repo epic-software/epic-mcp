@@ -1,61 +1,101 @@
 using Epic.Index;
 using Epic.Index.Data.Sql.Rows;
+using Epic.Index.Data.Sql.Stores;
 using Epic.Index.Domain;
 using Epic.Workspace.Contracts;
+using Microsoft.Data.Sqlite;
+using Microsoft.EntityFrameworkCore;
+using Microsoft.EntityFrameworkCore.Storage;
 
 namespace Epic.Index.Data.Sql;
 
 /// <summary>
 /// Persists index destinations and their folders, and lists them for the workspaces this host may serve.
 /// </summary>
-/// <param name="database">Runs each operation in its own transaction.</param>
+/// <param name="factory">Creates a context for each operation.</param>
 /// <param name="catalog">Resolves workspaces and publishes the operator's workspace limit.</param>
-internal sealed class SqliteIndexCatalogStore(IndexUnitOfWork database, IWorkspaceCatalogQueryService catalog) : IIndexCatalogStore
+internal sealed class SqliteIndexCatalogStore(IDbContextFactory<IndexDbContext> factory, IWorkspaceCatalogQueryService catalog) : IIndexCatalogStore
 {
     /// <inheritdoc/>
-    public IndexCatalog Catalog() => database.Read(session =>
+    public IndexCatalog Catalog()
     {
-        // These rows are not read through the catalog, so the operator's workspace limit is applied here.
-        IReadOnlyCollection<Guid>? permitted = catalog.Access.Workspaces;
-        return new IndexCatalog(
-            catalog.ListWorkspaces().Select(row => new IndexWorkspace(row.Id, row.Code, row.Name)).ToArray(),
-            session.Indexes.List(permitted),
-            session.Folders.List(permitted),
-            session.Documents.List(permitted));
-    });
+        try
+        {
+            using IndexDbContext db = factory.CreateDbContext();
+            using SqliteTransaction transaction = db.BeginDeferredTransaction();
+            using IDbContextTransaction? enlistment = db.Database.UseTransaction(transaction);
+            // These rows are not read through the catalog, so the operator's workspace limit is applied here.
+            IReadOnlyCollection<Guid>? permitted = catalog.Access.Workspaces;
+            var result = new IndexCatalog(
+                catalog.ListWorkspaces().Select(row => new IndexWorkspace(row.Id, row.Code, row.Name)).ToArray(),
+                new IndexStore(db).List(permitted),
+                new FolderStore(db).List(permitted),
+                new DocumentStore(db).List(permitted));
+            transaction.Commit();
+            return result;
+        }
+        catch (Exception error) when (IndexStorageFailures.Translate(error) is { } translated)
+        {
+            throw translated;
+        }
+    }
 
     /// <inheritdoc/>
     /// <remarks>The key is looked up under the writer lock, so two writers cannot both find it unused.</remarks>
-    public void CreateIndex(KnowledgeIndex index, CancellationToken cancellationToken) => database.Write(session =>
+    public void CreateIndex(KnowledgeIndex index, CancellationToken cancellationToken)
     {
-        Guid workspace = catalog.RequireWorkspace(index.WorkspaceId);
-        if (session.Indexes.Exists(workspace, index.ShortKey))
+        cancellationToken.ThrowIfCancellationRequested();
+        try
         {
-            throw new IndexConflictException("An index with that key already exists in this workspace.");
-        }
+            using IndexDbContext db = factory.CreateDbContext();
+            using IDbContextTransaction transaction = db.Database.BeginTransaction();
+            Guid workspace = catalog.RequireWorkspace(index.WorkspaceId);
+            var indexes = new IndexStore(db);
+            if (indexes.Exists(workspace, index.ShortKey))
+            {
+                throw new IndexConflictException("An index with that key already exists in this workspace.");
+            }
 
-        session.Indexes.Add(index, workspace);
-    }, cancellationToken);
+            indexes.Add(index, workspace);
+            cancellationToken.ThrowIfCancellationRequested();
+            db.SaveChanges();
+            transaction.Commit();
+        }
+        catch (Exception error) when (IndexStorageFailures.Translate(error) is { } translated)
+        {
+            throw translated;
+        }
+    }
 
     /// <inheritdoc/>
     /// <remarks>
     /// Reads the index row and makes one name lookup, so the writer lock is held for two indexed seeks
     /// however large the index grows. The unique folder name index remains the final guard.
     /// </remarks>
-    public Folder CreateFolder(Guid workspaceId, string shortKey, string name) => database.Write(session =>
+    public Folder CreateFolder(Guid workspaceId, string shortKey, string name)
     {
-        Guid workspace = catalog.RequireWorkspace(workspaceId);
-        IndexRow index = session.Indexes.Find(workspace, shortKey)
-            ?? throw new ArgumentException("Choose an index in this workspace.");
-        // The index admits the name and assigns the identity. Its retained folders stay in the database,
-        // which answers the uniqueness question with the lookup below.
-        Folder folder = new KnowledgeIndex(workspaceId, shortKey, index.Title, index.Description).CreateFolder(name);
-        if (session.Folders.IsNameUsed(workspace, shortKey, folder.Name))
+        try
         {
-            throw new IndexConflictException("The folder name is already in use in this index.");
-        }
+            using IndexDbContext db = factory.CreateDbContext();
+            using IDbContextTransaction transaction = db.Database.BeginTransaction();
+            Guid workspace = catalog.RequireWorkspace(workspaceId);
+            IndexRow index = new IndexStore(db).Find(workspace, shortKey)
+                ?? throw new ArgumentException("Choose an index in this workspace.");
+            Folder folder = new KnowledgeIndex(workspaceId, shortKey, index.Title, index.Description).CreateFolder(name);
+            var folders = new FolderStore(db);
+            if (folders.IsNameUsed(workspace, shortKey, folder.Name))
+            {
+                throw new IndexConflictException("The folder name is already in use in this index.");
+            }
 
-        session.Folders.Add(folder, workspace, shortKey);
-        return folder;
-    });
+            folders.Add(folder, workspace, shortKey);
+            db.SaveChanges();
+            transaction.Commit();
+            return folder;
+        }
+        catch (Exception error) when (IndexStorageFailures.Translate(error) is { } translated)
+        {
+            throw translated;
+        }
+    }
 }

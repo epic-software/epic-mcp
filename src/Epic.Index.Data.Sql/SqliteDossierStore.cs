@@ -6,22 +6,35 @@ using Epic.Index.Data.Sql.Rows;
 using Epic.Index.Data.Sql.Stores;
 using Epic.Index.Domain;
 using Epic.Workspace.Contracts;
+using Microsoft.Data.Sqlite;
+using Microsoft.EntityFrameworkCore;
+using Microsoft.EntityFrameworkCore.Storage;
 
 namespace Epic.Index.Data.Sql;
 
 /// <summary>
 /// Persists complete dossier compositions as immutable revisions and reads them back through their pins.
 /// </summary>
-/// <param name="database">Runs each operation in its own transaction.</param>
+/// <param name="factory">Creates a context for each operation.</param>
 /// <param name="catalog">Resolves the workspaces this host may serve.</param>
-internal sealed class SqliteDossierStore(IndexUnitOfWork database, IWorkspaceCatalogQueryService catalog) : IDossierStore
+internal sealed class SqliteDossierStore(IDbContextFactory<IndexDbContext> factory, IWorkspaceCatalogQueryService catalog) : IDossierStore
 {
     private const string DefaultSourceFolder = "Dossier sources";
     private const string UnavailableRevision = "This dossier revision is unavailable in the selected index.";
 
     /// <inheritdoc/>
-    public IReadOnlyList<DossierEntry> ListDossiers(Guid workspaceId, string shortKey) =>
-        database.Read(session => session.DossierRevisions.ListHeads(catalog.RequireWorkspace(workspaceId), shortKey));
+    public IReadOnlyList<DossierEntry> ListDossiers(Guid workspaceId, string shortKey)
+    {
+        try
+        {
+            using IndexDbContext db = factory.CreateDbContext();
+            return new DossierRevisionStore(db, new DocumentStore(db)).ListHeads(catalog.RequireWorkspace(workspaceId), shortKey);
+        }
+        catch (Exception error) when (IndexStorageFailures.Translate(error) is { } translated)
+        {
+            throw translated;
+        }
+    }
 
     /// <inheritdoc/>
     /// <remarks>
@@ -32,17 +45,24 @@ internal sealed class SqliteDossierStore(IndexUnitOfWork database, IWorkspaceCat
     public DossierEntry SaveDossier(Guid workspaceId, string shortKey, DossierRevision revision, string requestHash,
         CancellationToken cancellationToken)
     {
-        return database.Write(session =>
+        cancellationToken.ThrowIfCancellationRequested();
+        try
         {
+            using IndexDbContext db = factory.CreateDbContext();
+            using IDbContextTransaction transaction = db.Database.BeginTransaction();
             Guid workspace = catalog.RequireWorkspace(workspaceId);
             Dossier subject = revision.Dossier;
-            if (session.DossierRevisions.FindReplay(workspace, shortKey, subject.Id, revision.RevisionId, requestHash,
+            var documents = new DocumentStore(db);
+            var revisions = new DossierRevisionStore(db, documents);
+            if (revisions.FindReplay(workspace, shortKey, subject.Id, revision.RevisionId, requestHash,
                     "This dossier revision ID was already used for a different draft.") is { } replay)
             {
+                cancellationToken.ThrowIfCancellationRequested();
+                transaction.Commit();
                 return replay;
             }
 
-            SavedDossier? head = session.DossierRevisions.Find(workspace, shortKey, subject.Id, null);
+            SavedDossier? head = revisions.Find(workspace, shortKey, subject.Id, null);
             if (head?.Entry.RevisionId != revision.ExpectedRevisionId)
             {
                 throw new IndexConflictException("The dossier changed. Reload its current revision before saving.");
@@ -50,44 +70,52 @@ internal sealed class SqliteDossierStore(IndexUnitOfWork database, IWorkspaceCat
 
             if (head is null)
             {
-                if (!session.Indexes.Exists(workspace, shortKey) || session.DossierRevisions.IsDossierUsed(subject.Id))
+                if (!new IndexStore(db).Exists(workspace, shortKey) || revisions.IsDossierUsed(subject.Id))
                 {
                     throw new ArgumentException("Choose an index and an unused dossier identity.");
                 }
 
-                session.DossierRevisions.AddDossier(subject.Id, workspace, shortKey);
+                revisions.AddDossier(subject.Id, workspace, shortKey);
             }
 
             foreach (IGrouping<DocumentId, SourceReference> cited in CitationsByDocument(revision.Statements))
             {
                 cancellationToken.ThrowIfCancellationRequested();
-                var markdown = Encoding.UTF8.GetString(session.Documents.Read(workspace, shortKey, cited.Key.Value));
+                var markdown = Encoding.UTF8.GetString(documents.Read(workspace, shortKey, cited.Key.Value));
                 if (cited.Any(citation => !markdown.Contains(citation.ExactPassage, StringComparison.Ordinal)))
                 {
                     throw new ArgumentException("A cited passage does not match its uploaded source.");
                 }
             }
 
-            session.Pins.Retain(subject.Id, revision.Statements, revision.CreatedAt);
-            Guid mainPage = session.Pins.Pin(subject.Id, revision.MainPage, revision.CreatedAt);
-            session.DossierRevisions.AddRevision(revision, mainPage, (head?.Revision.Sequence ?? 0) + 1, requestHash);
+            var pins = new PinStore(db);
+            pins.Retain(subject.Id, revision.Statements, revision.CreatedAt);
+            Guid mainPage = pins.Pin(subject.Id, revision.MainPage, revision.CreatedAt);
+            revisions.AddRevision(revision, mainPage, (head?.Revision.Sequence ?? 0) + 1, requestHash);
             for (var position = 0; position < revision.Subpages.Length; position++)
             {
                 cancellationToken.ThrowIfCancellationRequested();
                 DossierPageLink link = revision.Subpages[position];
-                Guid page = session.Pins.Pin(subject.Id, link.Page, revision.CreatedAt);
-                session.DossierRevisions.AddLink(link, revision.RevisionId, subject.Id, position, page);
+                Guid page = pins.Pin(subject.Id, link.Page, revision.CreatedAt);
+                revisions.AddLink(link, revision.RevisionId, subject.Id, position, page);
             }
 
             string[] sourceIds = revision.SourceIds.Select(id => id.Value).ToArray();
-            if (!session.Documents.ContainsAll(workspace, shortKey, sourceIds))
+            if (!documents.ContainsAll(workspace, shortKey, sourceIds))
             {
                 throw new ArgumentException("Choose source documents from this index.");
             }
 
-            session.DossierRevisions.AddSources(revision.RevisionId, workspace, shortKey, sourceIds);
+            revisions.AddSources(revision.RevisionId, workspace, shortKey, sourceIds);
+            cancellationToken.ThrowIfCancellationRequested();
+            db.SaveChanges();
+            transaction.Commit();
             return new DossierEntry(subject.Id, revision.RevisionId, subject.Title, subject.Description);
-        }, cancellationToken);
+        }
+        catch (Exception error) when (IndexStorageFailures.Translate(error) is { } translated)
+        {
+            throw translated;
+        }
     }
 
     /// <inheritdoc/>
@@ -101,13 +129,26 @@ internal sealed class SqliteDossierStore(IndexUnitOfWork database, IWorkspaceCat
 
     /// <inheritdoc/>
     public DossierActivitySnapshot[] ReadDossierActivity(Guid workspaceId, string shortKey, Guid dossierId,
-        int? beforeSequence, int limit) => database.Read(session =>
+        int? beforeSequence, int limit)
+    {
+        try
         {
+            using IndexDbContext db = factory.CreateDbContext();
+            using SqliteTransaction transaction = db.BeginDeferredTransaction();
+            using IDbContextTransaction? enlistment = db.Database.UseTransaction(transaction);
             Guid workspace = catalog.RequireWorkspace(workspaceId);
-            SavedDossier head = session.DossierRevisions.Find(workspace, shortKey, dossierId, null)
+            var revisions = new DossierRevisionStore(db, new DocumentStore(db));
+            SavedDossier head = revisions.Find(workspace, shortKey, dossierId, null)
                 ?? throw new ArgumentException(UnavailableRevision);
-            return session.DossierRevisions.History(workspace, shortKey, head.Revision, beforeSequence, limit);
-        });
+            DossierActivitySnapshot[] activity = revisions.History(workspace, shortKey, head.Revision, beforeSequence, limit);
+            transaction.Commit();
+            return activity;
+        }
+        catch (Exception error) when (IndexStorageFailures.Translate(error) is { } translated)
+        {
+            throw translated;
+        }
+    }
 
     /// <inheritdoc/>
     public (DossierPageSnapshot Page, DossierStatementDraft[] Statements) ReadDossierPage(Guid workspaceId, string shortKey,
@@ -127,18 +168,25 @@ internal sealed class SqliteDossierStore(IndexUnitOfWork database, IWorkspaceCat
         Guid? folderId, MarkdownDocument document, byte[] bytes, string? executiveSummary,
         CancellationToken cancellationToken)
     {
-        return database.Write(session =>
+        cancellationToken.ThrowIfCancellationRequested();
+        try
         {
+            using IndexDbContext db = factory.CreateDbContext();
+            using IDbContextTransaction transaction = db.Database.BeginTransaction();
             Guid workspace = catalog.RequireWorkspace(workspaceId);
             var digest = Convert.ToHexString(SHA256.HashData(bytes));
             var requestHash = UploadRequestHash(folderId, document, digest, executiveSummary);
-            if (session.DossierRevisions.FindReplay(workspace, shortKey, dossierId, uploadRevisionId, requestHash,
+            var documents = new DocumentStore(db);
+            var revisions = new DossierRevisionStore(db, documents);
+            if (revisions.FindReplay(workspace, shortKey, dossierId, uploadRevisionId, requestHash,
                     "This dossier revision ID was already used for a different request.") is { } replay)
             {
+                cancellationToken.ThrowIfCancellationRequested();
+                transaction.Commit();
                 return replay;
             }
 
-            SavedDossier head = session.DossierRevisions.Find(workspace, shortKey, dossierId, null)
+            SavedDossier head = revisions.Find(workspace, shortKey, dossierId, null)
                 ?? throw new ArgumentException("This dossier is unavailable in the selected index.");
             DossierRevisionRow previous = head.Revision;
             var summary = previous.ExecutiveSummary;
@@ -151,17 +199,24 @@ internal sealed class SqliteDossierStore(IndexUnitOfWork database, IWorkspaceCat
                 throw new IndexConflictException("The dossier already has a different executive summary. Reopen it before uploading.");
             }
 
-            Guid destination = folderId ?? session.Folders.FindOrAdd(workspace, shortKey, DefaultSourceFolder);
-            if (!session.Documents.TryAdd(workspace, shortKey, destination, document, bytes, digest))
+            Guid destination = folderId ?? new FolderStore(db).FindOrAdd(workspace, shortKey, DefaultSourceFolder);
+            if (!documents.TryAdd(workspace, shortKey, destination, document, bytes, digest))
             {
                 throw new IndexConflictException("Epic could not reserve a document ID. Retry the upload.");
             }
 
             // The new revision repeats every pin of its predecessor and attaches the upload.
-            session.DossierRevisions.AddSuccessor(previous, uploadRevisionId, summary, requestHash, DateTimeOffset.UtcNow);
-            session.DossierRevisions.AddSources(uploadRevisionId, workspace, shortKey, [document.Id.Value]);
+            revisions.AddSuccessor(previous, uploadRevisionId, summary, requestHash, DateTimeOffset.UtcNow);
+            revisions.AddSources(uploadRevisionId, workspace, shortKey, [document.Id.Value]);
+            cancellationToken.ThrowIfCancellationRequested();
+            db.SaveChanges();
+            transaction.Commit();
             return head.Entry with { RevisionId = uploadRevisionId };
-        }, cancellationToken);
+        }
+        catch (Exception error) when (IndexStorageFailures.Translate(error) is { } translated)
+        {
+            throw translated;
+        }
     }
 
     /// <inheritdoc/>
@@ -178,9 +233,25 @@ internal sealed class SqliteDossierStore(IndexUnitOfWork database, IWorkspaceCat
                 saved.Statements([main, .. subpages.Select(subpage => subpage.Page)]));
         });
 
-    private T ReadSaved<T>(Guid workspaceId, string shortKey, Guid dossierId, Guid? revisionId, Func<SavedDossier, T> read) =>
-        database.Read(session => read(session.DossierRevisions.Find(catalog.RequireWorkspace(workspaceId), shortKey, dossierId, revisionId)
-            ?? throw new ArgumentException(UnavailableRevision)));
+    private T ReadSaved<T>(Guid workspaceId, string shortKey, Guid dossierId, Guid? revisionId, Func<SavedDossier, T> read)
+    {
+        try
+        {
+            using IndexDbContext db = factory.CreateDbContext();
+            using SqliteTransaction transaction = db.BeginDeferredTransaction();
+            using IDbContextTransaction? enlistment = db.Database.UseTransaction(transaction);
+            var revisions = new DossierRevisionStore(db, new DocumentStore(db));
+            SavedDossier saved = revisions.Find(catalog.RequireWorkspace(workspaceId), shortKey, dossierId, revisionId)
+                ?? throw new ArgumentException(UnavailableRevision);
+            T result = read(saved);
+            transaction.Commit();
+            return result;
+        }
+        catch (Exception error) when (IndexStorageFailures.Translate(error) is { } translated)
+        {
+            throw translated;
+        }
+    }
 
     // The citations of uploaded documents, one group per cited document.
     private static IEnumerable<IGrouping<DocumentId, SourceReference>> CitationsByDocument(IEnumerable<StatementRevision> statements) =>

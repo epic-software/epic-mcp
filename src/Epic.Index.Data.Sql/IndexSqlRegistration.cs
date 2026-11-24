@@ -17,15 +17,14 @@ public static class IndexSqlRegistration
     /// <param name="services">The composition service collection.</param>
     /// <param name="databasePath">The shared SQLite database file path.</param>
     /// <remarks>
-    /// Registers one singleton adapter per port. Every adapter runs its operations through one unit of work,
-    /// which opens a context and a connection per operation. The composition must also register
-    /// <see cref="IWorkspaceCatalogQueryService"/>. Registration does not create or migrate the database.
+    /// Registers one singleton adapter per port. Each operation owns its context and any transaction it needs.
+    /// The composition must also register <see cref="IWorkspaceCatalogQueryService"/>.
+    /// Registration does not create or migrate the database.
     /// Deployment must provision the schema before module initialization.
     /// </remarks>
     public static void AddIndexDataSql(this IServiceCollection services, string databasePath)
     {
         services.AddDbContextFactory<IndexDbContext>(options => EpicDatabase.Configure(options, databasePath));
-        services.AddSingleton<IndexUnitOfWork>();
         services.AddSingleton<IIndexCatalogStore, SqliteIndexCatalogStore>();
         services.AddSingleton<IIndexDocumentStore, SqliteIndexDocumentStore>();
         services.AddSingleton<IIndexSummaryStore, SqliteIndexSummaryStore>();
