@@ -41,9 +41,10 @@ public static class SqliteSchemaValidationService
     }
 
     /// <summary>Lets a catalog adapter validate its scalar projection without another module model.</summary>
-    public static async ValueTask VerifyProjectionAsync(SqliteConnection connection, (string Table, string[] Columns)[] requirements, CancellationToken cancellationToken)
+    public static async ValueTask VerifyProjectionAsync(SqliteConnection connection, (string Table, string[] Columns)[] requirements, CancellationToken cancellationToken, SqliteTransaction? transaction = null)
     {
         await using SqliteCommand command = connection.CreateCommand();
+        command.Transaction = transaction;
         command.CommandText = "SELECT s.name, c.name FROM sqlite_schema s, pragma_table_xinfo(s.name) c WHERE s.type = 'table'";
         var columns = new HashSet<(string Table, string Column)>();
         await using (SqliteDataReader reader = await command.ExecuteReaderAsync(cancellationToken))
@@ -103,6 +104,15 @@ public static class SqliteSchemaValidationService
     {
         // A single read snapshot keeps another process's first migration from looking like an unversioned schema.
         using SqliteTransaction transaction = connection.BeginTransaction(deferred: true);
+        string[] ids = await ReadHistoryAsync(transaction, cancellationToken);
+        transaction.Commit();
+        return ids;
+    }
+
+    /// <summary>Reads and validates history within a transaction owned by the schema preparer.</summary>
+    public static async Task<string[]> ReadHistoryAsync(SqliteTransaction transaction, CancellationToken cancellationToken)
+    {
+        SqliteConnection connection = transaction.Connection ?? throw new InvalidOperationException("The schema transaction is no longer active.");
         await using SqliteCommand command = connection.CreateCommand();
         command.Transaction = transaction;
         command.CommandText = """
@@ -138,7 +148,6 @@ public static class SqliteSchemaValidationService
             throw new SqliteSchemaException();
         }
 
-        transaction.Commit();
         return [.. ids];
     }
 }

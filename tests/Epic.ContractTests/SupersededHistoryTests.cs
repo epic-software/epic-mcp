@@ -102,6 +102,34 @@ public sealed class SupersededHistoryTests
         Assert.Equal(s_superseded, await db.Database.GetAppliedMigrationsAsync());
     }
 
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task Prepare_AnotherPreparerWinsAfterHistoryRead_OnlyMovesForward(bool superseded)
+    {
+        using var directory = new TemporaryDirectory();
+        string path = Path.Combine(directory.Path, "concurrent.db");
+        if (superseded)
+        {
+            await using EpicDbContext legacy = EpicDbContextFactory.Create(path);
+            await MigrateToBaselineAsync(legacy);
+            await RecordAsync(legacy, s_superseded);
+        }
+
+        var competing = new PrepareBeforeFirstWrite(path);
+        DbContextOptions<EpicDbContext> options = new DbContextOptionsBuilder<EpicDbContext>(EpicDbContextFactory.Options(path))
+            .AddInterceptors(competing).Options;
+        await using (var stale = new EpicDbContext(options))
+        {
+            await EpicDatabaseMigrator.ApplyAsync(stale, CancellationToken.None);
+        }
+
+        Assert.True(competing.Completed);
+        await using EpicDbContext reopened = EpicDbContextFactory.Create(path);
+        Assert.Equal(reopened.Database.GetMigrations(), await reopened.Database.GetAppliedMigrationsAsync());
+        await AssertNoTemporaryTablesOrBrokenReferencesAsync(reopened);
+    }
+
     /// <summary>
     /// Gives the file the schema the superseded history ended at: the baseline, without any later migration.
     /// </summary>
@@ -250,6 +278,25 @@ public sealed class SupersededHistoryTests
     {
         Assert.Empty(await db.Database.SqlQueryRaw<string>("SELECT name AS Value FROM sqlite_schema WHERE name GLOB 'ef_temp_*'").ToListAsync());
         Assert.Empty(await db.Database.SqlQueryRaw<int>("SELECT 1 AS Value FROM pragma_foreign_key_check").ToListAsync());
+    }
+
+    private sealed class PrepareBeforeFirstWrite(string path) : DbTransactionInterceptor
+    {
+        public bool Completed { get; private set; }
+
+        public override async ValueTask<InterceptionResult<DbTransaction>> TransactionStartingAsync(
+            DbConnection connection, TransactionStartingEventData eventData, InterceptionResult<DbTransaction> result,
+            CancellationToken cancellationToken = default)
+        {
+            if (!Completed)
+            {
+                // The first preparer read its original history, but has not yet taken the writer lock.
+                await EpicDatabaseMigrator.ApplyAsync(path, cancellationToken);
+                Completed = true;
+            }
+
+            return result;
+        }
     }
 
     private sealed class InterruptedUpgradeException : Exception;
