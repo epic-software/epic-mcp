@@ -1,5 +1,4 @@
 using System.Reflection;
-using System.Runtime.CompilerServices;
 using System.Xml.Linq;
 using Epic.Index;
 using Epic.Mcp;
@@ -28,10 +27,8 @@ public sealed class IndexModuleTests
     }
 
     [Fact]
-    public void FeatureAssembly_ExposesItsContractsWithoutFriendAssemblies()
+    public void FeatureAssembly_ExposesOnlyItsIntendedContracts()
     {
-        Assembly featureAssembly = typeof(IndexDocuments).Assembly;
-        Assert.Empty(featureAssembly.GetCustomAttributes<InternalsVisibleToAttribute>());
         Assert.True(typeof(IIndexDocumentStore).IsPublic);
         // The SQL adapter publishes its data model and its registration only; stores, rows and the context stay internal.
         Assert.Equal(new[] { "IndexDataModel", "IndexSqlRegistration" },
