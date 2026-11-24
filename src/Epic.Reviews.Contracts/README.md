@@ -16,6 +16,12 @@
 - `FindingRequestMapper`, `EvidencePayloadMapper` and `PullRequestPayloadMapper` perform domain conversion. `FindingResponseMapper` projects retained Finding state.
 - The previous application `Finding`, `FindingDetail`, `NoteDetail`, `RevisionDetail` and `RegisterFinding` contracts are replaced by explicit response and request names. No aliases retain the previous C# API.
 
+## Finding issue recovery
+
+- If the response is lost, use **Check attempt** or **Retry same attempt** in the Finding issue dialog. The retry sends the saved repository visibility, title, text, revision and operation key without asking you to author the issue again.
+- A request that never reached the server can be sent with that same key. If the provider might already have created the issue, Epic keeps the attempt reserved and will not send a second request to create it. Check the recorded attempt or the repository rather than opening a new attempt.
+- Once Epic records an opened issue, the same command can return its saved receipt even after the Finding advances to newer evidence. A different command cannot reuse that operation key.
+
 ## Sources
 
 - [Finding service contract](Findings/IFindingService.cs)
