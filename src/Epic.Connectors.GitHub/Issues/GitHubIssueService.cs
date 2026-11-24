@@ -83,7 +83,8 @@ internal sealed class GitHubIssueService : IRepositoryIssueService
             new IssueBody(draft.Title, draft.Body),
             GitHubRestJsonContext.Default.IssueBody,
             GitHubRestJsonContext.Default.IssueDto,
-            cancellationToken).ConfigureAwait(false);
+            cancellationToken,
+            trackWriteOutcome: true).ConfigureAwait(false);
 
         return ReadCreated(created, address, repository);
     }

@@ -81,13 +81,11 @@ public sealed class FindingIssueService(IFindingPublicationTargetReader targets,
     private async Task<FindingIssueReceipt> DispatchAsync(OpenFindingIssue command, FindingIssueReceipt claimed,
         IssueDestination destination, CancellationToken cancellationToken)
     {
-        bool dispatched = false;
         try
         {
             string origin = await origins.GetOriginAsync(destination.Checkout.CheckoutPath, cancellationToken);
             cancellationToken.ThrowIfCancellationRequested();
             var draft = new IssueDraftDto(command.Title, command.Body);
-            dispatched = true;
             IssueReferenceDto opened = await issues.CreateAsync(origin, destination.Repository, command.ConfirmedVisibility, draft, cancellationToken);
             if (opened.Repository != destination.Repository || opened.Number <= 0 || string.IsNullOrWhiteSpace(opened.IssueId)
                 || opened.WebUrl is not { IsAbsoluteUri: true })
@@ -104,7 +102,7 @@ public sealed class FindingIssueService(IFindingPublicationTargetReader targets,
         catch (PullRequestAccessException error)
         {
             // The failure says itself whether the provider may have applied the write. Its kind cannot.
-            bool uncertain = dispatched && error.WriteMayHaveCompleted;
+            bool uncertain = error.WriteMayHaveCompleted;
             return claimed with
             {
                 Status = uncertain ? FindingIssueStatus.Uncertain : FindingIssueStatus.Rejected,
@@ -115,8 +113,8 @@ public sealed class FindingIssueService(IFindingPublicationTargetReader targets,
         {
             return claimed with
             {
-                Status = dispatched ? FindingIssueStatus.Uncertain : FindingIssueStatus.Rejected,
-                Message = dispatched ? UncertainMessage : "Could not reach the repository. The issue was not sent."
+                Status = FindingIssueStatus.Rejected,
+                Message = "Could not reach the repository. The issue was not sent."
             };
         }
     }

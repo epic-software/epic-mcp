@@ -244,6 +244,29 @@ public sealed class IssuePublicationAcceptanceTests
         Assert.Null(receipt.Issue);
     }
 
+    [Fact]
+    [EpicRequirement("BR-REVIEW-ISSUES")]
+    public async Task OpenAsync_CallerCancelsBeforeDispatch_ReleasesClaimForRetry()
+    {
+        var probe = new IssueProviderProbe();
+        await using ReviewsScenario scenario = await CreateAsync(probe);
+        string id = await RegisterAsync(scenario);
+        using var caller = CancellationTokenSource.CreateLinkedTokenSource(scenario.Token);
+        probe.BeforeDispatch = caller.Cancel;
+        OpenFindingIssue command = Command(id);
+
+        FindingIssueReceipt rejected = await scenario.ExecuteAsync<IFindingIssueService, FindingIssueReceipt>((service, _) =>
+            service.OpenAsync(command, caller.Token));
+
+        Assert.Equal(FindingIssueStatus.Rejected, rejected.Status);
+        Assert.Empty(probe.Created);
+        Assert.Equal(rejected, Assert.Single((await scenario.FindingAsync(id))!.Issues));
+        probe.BeforeDispatch = null;
+        FindingIssueReceipt opened = await OpenAsync(scenario, command);
+        Assert.Equal(FindingIssueStatus.Opened, opened.Status);
+        Assert.Single(probe.Created);
+    }
+
     /// <summary>
     /// An issue the provider acknowledged is retained although the caller cancelled right after the dispatch.
     /// </summary>
@@ -377,6 +400,7 @@ public sealed class IssuePublicationAcceptanceTests
         internal Exception? Failure { get; set; }
         internal Func<ProviderRepositoryDto, IssueReferenceDto>? Answer { get; set; }
         internal Task WaitForResponse { get; init; } = Task.CompletedTask;
+        internal Action? BeforeDispatch { get; set; }
         internal Action? AfterDispatch { get; set; }
 
         public Task<string> GetOriginAsync(string? checkoutPath, CancellationToken cancellationToken) => Task.FromResult("origin:github");
@@ -390,6 +414,8 @@ public sealed class IssuePublicationAcceptanceTests
         public async Task<IssueReferenceDto> CreateAsync(string origin, ProviderRepositoryDto repository, RepositoryVisibility confirmedVisibility,
             IssueDraftDto draft, CancellationToken cancellationToken)
         {
+            BeforeDispatch?.Invoke();
+            cancellationToken.ThrowIfCancellationRequested();
             Created.Add((origin, repository, confirmedVisibility, draft));
             AfterDispatch?.Invoke();
             await WaitForResponse.WaitAsync(cancellationToken);

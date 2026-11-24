@@ -59,7 +59,10 @@ public interface IRepositoryIssueService
     /// repository that takes no issues (<see cref="PullRequestFailureKind.UnsupportedOperation"/>). Nothing was
     /// written in these cases.
     /// </exception>
-    /// <exception cref="OperationCanceledException">The caller cancelled. The exception carries the caller's token.</exception>
+    /// <exception cref="OperationCanceledException">
+    /// The caller cancelled before dispatch. The exception carries the caller's token. Cancellation after dispatch
+    /// reports a <see cref="PullRequestAccessException"/> whose <see cref="PullRequestAccessException.WriteMayHaveCompleted"/> is set.
+    /// </exception>
     Task<IssueReferenceDto> CreateAsync(string origin, ProviderRepositoryDto repository, RepositoryVisibility confirmedVisibility,
         IssueDraftDto draft, CancellationToken cancellationToken);
 }

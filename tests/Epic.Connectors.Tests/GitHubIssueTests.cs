@@ -261,6 +261,48 @@ public sealed class GitHubIssueTests
         Assert.Single(api.Requests, request => request.Method == HttpMethod.Post);
     }
 
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task Issues_CancellationReportsWhetherThePostWasDispatched(bool duringPost)
+    {
+        using var caller = new CancellationTokenSource();
+        using var api = new GitHubTestApi
+        {
+            Respond = Respond(),
+            Hold = (path, token) =>
+            {
+                if (path == (duringPost ? IssuesPath : RepositoryPath))
+                {
+                    caller.Cancel();
+                    token.ThrowIfCancellationRequested();
+                }
+
+                return Task.CompletedTask;
+            }
+        };
+        using GitHubTestConnection connection = api.Connect();
+
+        Task<IssueReferenceDto> interrupted = connection.Issues.CreateAsync(
+            Origin, s_repository, RepositoryVisibility.Private, s_draft, caller.Token);
+
+        if (duringPost)
+        {
+            PullRequestAccessException failure = await Assert.ThrowsAsync<PullRequestAccessException>(() => interrupted);
+            Assert.True(failure.WriteMayHaveCompleted);
+            Assert.Single(api.Requests, request => request.Method == HttpMethod.Post);
+        }
+        else
+        {
+            OperationCanceledException cancellation = await Assert.ThrowsAnyAsync<OperationCanceledException>(() => interrupted);
+            Assert.Equal(caller.Token, cancellation.CancellationToken);
+            Assert.DoesNotContain(api.Requests, request => request.Method == HttpMethod.Post);
+            api.Hold = null;
+            await connection.Issues.CreateAsync(Origin, s_repository, RepositoryVisibility.Private, s_draft, CancellationToken.None);
+            Assert.Single(api.Requests, request => request.Method == HttpMethod.Post);
+        }
+    }
+
     /// <summary>
     /// Sends an issue exactly once when GitHub answers it with a gateway fault, and says that it may exist.
     /// </summary>
