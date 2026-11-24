@@ -48,30 +48,32 @@ public sealed class SqlitePullRequestReviewStorageService(ReviewsUnitOfWork unit
     }
 
     /// <inheritdoc/>
-    public Task SelectForReviewAsync(Guid workspaceId, Guid repositoryId, PullRequest pullRequest, CancellationToken cancellationToken)
+    public async Task SelectForReviewAsync(Guid workspaceId, Guid repositoryId, PullRequest pullRequest, CancellationToken cancellationToken)
     {
         ArgumentNullException.ThrowIfNull(pullRequest);
-        return unitOfWork.WriteAsync(
-            async db =>
+        await using ReviewsDbContext db = await unitOfWork.BeginWriteAsync(cancellationToken).ConfigureAwait(false);
+        try
+        {
+            string repository = StoredRepositoryId.Write(repositoryId);
+            if (!Repositories(workspaceId, cancellationToken).Contains(repository))
             {
-                string repository = StoredRepositoryId.Write(repositoryId);
-                if (!Repositories(workspaceId, cancellationToken).Contains(repository))
-                {
-                    throw new PullRequestAccessException("The repository is no longer registered in this workspace.");
-                }
+                throw new PullRequestAccessException("The repository is no longer registered in this workspace.");
+            }
 
-                RepositoryRegistration? registration = catalog.FindRepository(repositoryId, cancellationToken);
-                if (registration is null || !RepositoryAdmission.Admits(registration, pullRequest))
-                {
-                    throw new PullRequestAccessException("The pull request target does not match this repository.");
-                }
+            RepositoryRegistration? registration = catalog.FindRepository(repositoryId, cancellationToken);
+            if (registration is null || !RepositoryAdmission.Admits(registration, pullRequest))
+            {
+                throw new PullRequestAccessException("The pull request target does not match this repository.");
+            }
 
-                PullRequestRow observed = await db.PullRequestStore.StageAsync(repository, pullRequest, cancellationToken).ConfigureAwait(false);
-                await db.PullRequestStore.SelectForReviewAsync(observed, cancellationToken).ConfigureAwait(false);
-                return true;
-            },
-            UncertainRetention,
-            cancellationToken);
+            PullRequestRow observed = await db.PullRequestStore.StageAsync(repository, pullRequest, cancellationToken).ConfigureAwait(false);
+            await db.PullRequestStore.SelectForReviewAsync(observed, cancellationToken).ConfigureAwait(false);
+            await ReviewsUnitOfWork.SaveAndCommitAsync(db, UncertainRetention, cancellationToken).ConfigureAwait(false);
+        }
+        catch (Exception error) when (ReviewStorageFailures.Translate(error) is { } translated)
+        {
+            throw translated;
+        }
     }
 
     private string[] Repositories(Guid workspaceId, CancellationToken cancellationToken) =>

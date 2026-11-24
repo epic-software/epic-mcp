@@ -10,8 +10,9 @@ namespace Epic.Reviews.Data.Sql;
 /// <remarks>
 /// There are three ways to run an operation. A read uses a deferred transaction, so it reads one committed
 /// state, and it does not track what it loads. A write takes the SQLite writer lock before it reads, so
-/// competing registrations can reconcile their receipts. Flag decisions acquire this lock only to apply their guarded write. An optimistic save takes no lock and is rejected
-/// when another writer got there first. <see cref="ReviewStorageFailures"/> decides how a failure is reported.
+/// competing registrations can reconcile their receipts. Flag decisions acquire this lock only to apply their guarded
+/// write. Callers own that context and choose when to save and commit. An optimistic save takes no lock and is
+/// rejected when another writer got there first. <see cref="ReviewStorageFailures"/> decides how a failure is reported.
 /// Business exceptions thrown by the operation itself pass through unchanged. Instances hold no state besides
 /// the factory and are safe for concurrent calls.
 /// </remarks>
@@ -84,30 +85,6 @@ public sealed class ReviewsUnitOfWork(IDbContextFactory<ReviewsDbContext> factor
             }
         }
         catch (Exception error) when (ReviewStorageFailures.TranslateOptimistic(error) is { } translated)
-        {
-            throw translated;
-        }
-    }
-
-    /// <summary>
-    /// Reads and writes under the writer lock and commits when the operation returns.
-    /// </summary>
-    /// <typeparam name="T">The result of the operation.</typeparam>
-    /// <param name="write">Loads and stages rows.</param>
-    /// <param name="uncertainMessage">The caller-readable message for a commit whose outcome is unknown.</param>
-    /// <param name="cancellationToken">Cancels before commit.</param>
-    /// <returns>The result of the operation, after the commit.</returns>
-    /// <exception cref="ReviewStorageException">The store is unavailable, or the commit outcome is unknown.</exception>
-    internal async Task<T> WriteAsync<T>(Func<ReviewsDbContext, Task<T>> write, string uncertainMessage, CancellationToken cancellationToken)
-    {
-        await using ReviewsDbContext db = await BeginWriteAsync(cancellationToken).ConfigureAwait(false);
-        try
-        {
-            T result = await write(db).ConfigureAwait(false);
-            await SaveAndCommitAsync(db, uncertainMessage, cancellationToken).ConfigureAwait(false);
-            return result;
-        }
-        catch (Exception error) when (ReviewStorageFailures.Translate(error) is { } translated)
         {
             throw translated;
         }
