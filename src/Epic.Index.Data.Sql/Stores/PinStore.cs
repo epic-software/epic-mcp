@@ -1,3 +1,4 @@
+using System.Text.Json;
 using Epic.Index;
 using Epic.Index.Data.Sql.RowMappers;
 using Epic.Index.Data.Sql.Rows;
@@ -113,10 +114,23 @@ internal sealed class PinStore(IndexDbContext db, DossierRevisionRow? head)
             .Select(row => new { row.RecordingRevisionId, row.CreatedAtUtc, row.Embeds })
             .AsEnumerable()
             // Placements are compared by value, so the text a retained row was stored as does not matter.
-            .Where(row => StoredDocuments.ReadList<DossierEmbedDraft>(row.Embeds).SequenceEqual(embeds))
+            .Where(row => MatchesHistoricalEmbeds(row.Embeds, embeds))
             // Ordered here by instant. Stored times do not all share one text form, so the database cannot order them,
             // and a page seldom has more than one revision with the same content.
             .OrderByDescending(row => row.CreatedAtUtc).ThenBy(row => row.RecordingRevisionId)
             .FirstOrDefault()?.RecordingRevisionId;
+    }
+
+    private static bool MatchesHistoricalEmbeds(string storedEmbeds, DossierEmbedDraft[] embeds)
+    {
+        try
+        {
+            return StoredDocuments.ReadList<DossierEmbedDraft>(storedEmbeds).SequenceEqual(embeds);
+        }
+        catch (Exception error) when (error is JsonException or InvalidDataException)
+        {
+            // An unreadable historical revision cannot be reused.
+            return false;
+        }
     }
 }

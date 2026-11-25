@@ -296,6 +296,47 @@ public sealed class IndexStorageContractTests
         }
     }
 
+    [Theory]
+    [InlineData("broken JSON")]
+    [InlineData("[null]")]
+    public async Task SaveDossier_OffsetChangeWithUnreadableHistoricalEmbeds_PersistsTheNewOffset(string damagedEmbeds)
+    {
+        // Arrange
+        using var directory = new TemporaryDirectory();
+        (string path, IndexTestStore store) = await PrepareAsync(directory);
+        var dossiers = new IndexDossiers(store);
+        DossierDraft draft = UncitedDraft();
+        DossierEmbedDraft placement = Assert.Single(draft.MainPage.Embeds!);
+        draft = draft with { MainPage = draft.MainPage with { Embeds = [placement with { Offset = 1 }] } };
+        dossiers.SaveDossier(s_workspace, Index, draft, CancellationToken.None);
+        Guid historical = store.ReadDossier(s_workspace, Index, draft.DossierId, null).MainPage.RevisionId;
+
+        DossierDraft current = store.EditDossier(s_workspace, Index, draft.DossierId);
+        dossiers.SaveDossier(s_workspace, Index, current with
+        {
+            RevisionId = Guid.NewGuid(),
+            MainPage = current.MainPage with { Embeds = [placement with { Offset = 0 }] }
+        }, CancellationToken.None);
+        await ExecuteAsync(path, $"""
+            UPDATE IndexRecordingRevisions SET Embeds = {damagedEmbeds}
+            WHERE RecordingRevisionId = {historical.ToString("D")}
+            """);
+
+        DossierDraft edit = store.EditDossier(s_workspace, Index, draft.DossierId);
+        edit = edit with
+        {
+            RevisionId = Guid.NewGuid(),
+            MainPage = edit.MainPage with { Embeds = [Assert.Single(edit.MainPage.Embeds!) with { Offset = 1 }] }
+        };
+
+        // Act
+        dossiers.SaveDossier(s_workspace, Index, edit, CancellationToken.None);
+
+        // Assert
+        DossierDraft saved = store.EditDossier(s_workspace, Index, draft.DossierId);
+        Assert.Equal(1, Assert.Single(saved.MainPage.Embeds!).Offset);
+    }
+
     [Fact]
     public async Task SaveDossier_AResavedEmptySubpageWithSpacedJsonRemainsAFolder()
     {
