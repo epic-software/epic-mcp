@@ -15,7 +15,7 @@ partial class EpicDbContextModelSnapshot : ModelSnapshot
     // If you encounter a merge conflict in the line below, it means you need to
     // discard one of the migration branches and recreate its migrations on top of
     // the other branch. See https://aka.ms/efcore-docs-migrations-conflicts for more info.
-    public override string LastMigrationId => "20261119120319_StoreReviewTimesInUtc";
+    public override string LastMigrationId => "20261119120320_AddFindingIssuePublications";
 
     protected override void BuildModel(ModelBuilder modelBuilder)
     {
@@ -544,6 +544,44 @@ partial class EpicDbContextModelSnapshot : ModelSnapshot
                     .IsUnique();
 
                 b.ToTable("FindingDisplayNumbers");
+            });
+
+        modelBuilder.Entity("Epic.Reviews.Data.Sql.Rows.FindingIssuePublicationRow", b =>
+            {
+                b.Property<string>("OperationKey")
+                    .HasColumnType("TEXT");
+
+                b.Property<string>("FindingId")
+                    .IsRequired()
+                    .HasColumnType("TEXT");
+
+                b.Property<string>("ReceiptJson")
+                    .IsRequired()
+                    .HasColumnType("TEXT");
+
+                b.Property<byte[]>("RequestFingerprint")
+                    .IsRequired()
+                    .HasColumnType("BLOB");
+
+                b.Property<string>("Status")
+                    .IsRequired()
+                    .HasColumnType("TEXT");
+
+                b.HasKey("OperationKey");
+
+                b.HasIndex("FindingId")
+                    .IsUnique()
+                    .HasDatabaseName("IX_FindingIssuePublications_OpenedFinding")
+                    .HasFilter("Status = 'Opened'");
+
+                b.HasIndex("FindingId", "Status");
+
+                b.ToTable("FindingIssuePublications", t =>
+                    {
+                        t.HasCheckConstraint("CK_FindingIssuePublications_Fingerprint", "length(RequestFingerprint) = 32");
+
+                        t.HasCheckConstraint("CK_FindingIssuePublications_Status", "Status IN ('Uncertain', 'Rejected', 'Opened')");
+                    });
             });
 
         modelBuilder.Entity("Epic.Reviews.Data.Sql.Rows.FindingNoteRow", b =>
@@ -1206,6 +1244,15 @@ partial class EpicDbContextModelSnapshot : ModelSnapshot
                     .WithOne("DisplayNumber")
                     .HasForeignKey("Epic.Reviews.Data.Sql.Rows.FindingDisplayNumberRow", "FindingId")
                     .OnDelete(DeleteBehavior.Cascade)
+                    .IsRequired();
+            });
+
+        modelBuilder.Entity("Epic.Reviews.Data.Sql.Rows.FindingIssuePublicationRow", b =>
+            {
+                b.HasOne("Epic.Reviews.Data.Sql.Rows.FindingRow", null)
+                    .WithMany()
+                    .HasForeignKey("FindingId")
+                    .OnDelete(DeleteBehavior.Restrict)
                     .IsRequired();
             });
 

@@ -252,7 +252,7 @@ public sealed class SupersededHistoryTests
         {
             if (afterCommit)
             {
-                await AssertCurrentReviewsAsync(reopened);
+                await AssertCurrentReviewsAsync(reopened, issueApplied: false);
             }
             else
             {
@@ -336,9 +336,12 @@ public sealed class SupersededHistoryTests
             """);
     }
 
-    private static async Task AssertCurrentReviewsAsync(EpicDbContext db)
+    private static async Task AssertCurrentReviewsAsync(EpicDbContext db, bool issueApplied = true)
     {
-        Assert.Equal(db.Database.GetMigrations(), await db.Database.GetAppliedMigrationsAsync());
+        Assert.Equal(issueApplied ? db.Database.GetMigrations() : db.Database.GetMigrations().Take(2), await db.Database.GetAppliedMigrationsAsync());
+        Assert.Equal(issueApplied ? 1 : 0, await db.Database.SqlQueryRaw<int>("""
+            SELECT COUNT(*) AS Value FROM sqlite_schema WHERE name = 'FindingIssuePublications'
+            """).SingleAsync());
         Assert.Equal(638000000000000001L, await db.Database.SqlQueryRaw<long>("SELECT CreatedUtc AS Value FROM Findings").SingleAsync());
         Assert.Equal(638000000000000009L, await db.Database.SqlQueryRaw<long>("SELECT UpdatedUtc AS Value FROM Findings").SingleAsync());
         Assert.Equal(new DateTime(2026, 11, 1, 5, 0, 0, DateTimeKind.Utc).AddTicks(1234567).Ticks,
@@ -425,6 +428,28 @@ public sealed class SupersededHistoryTests
 
             return ValueTask.FromResult(result);
         }
+    }
+
+    [Fact, Trait("Requirement", "review-stored-formats")]
+    public async Task ApplyAsync_DatabaseFromTheUtcSqlBase_AdmitsTheIssueTable()
+    {
+        using var directory = new TemporaryDirectory();
+        string path = Path.Combine(directory.Path, "sql-base.db");
+        await using EpicDbContext db = EpicDbContextFactory.Create(path);
+        string[] migrations = [.. db.Database.GetMigrations()];
+        await MigrateToBaselineAsync(db);
+        await db.Database.OpenConnectionAsync();
+        await EpicDatabaseMigrator.ApplyReviewsUtcUpgradeAsync(db, migrations, 1, CancellationToken.None);
+        Assert.Equal(migrations[..2], await db.Database.GetAppliedMigrationsAsync());
+        Assert.Equal(0, await db.Database.SqlQueryRaw<int>("""
+            SELECT COUNT(*) AS Value FROM sqlite_schema WHERE name = 'FindingIssuePublications'
+            """).SingleAsync());
+
+        await EpicDatabaseMigrator.ApplyAsync(path);
+        await EpicDatabaseMigrator.ApplyAsync(path);
+
+        Assert.Equal(db.Database.GetMigrations(), await db.Database.GetAppliedMigrationsAsync());
+        Assert.Equal(0, await db.Database.SqlQueryRaw<int>("SELECT COUNT(*) AS Value FROM FindingIssuePublications").SingleAsync());
     }
 
     private static async Task RecordAsync(EpicDbContext db, string[] history)

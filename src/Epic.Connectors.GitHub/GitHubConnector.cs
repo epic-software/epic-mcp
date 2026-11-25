@@ -1,18 +1,20 @@
 using System.Net;
 using Epic.Connectors.GitHub.Comments;
+using Epic.Connectors.GitHub.Issues;
 using Epic.Connectors.GitHub.PullRequests;
 using Epic.Connectors.GitHub.Repositories;
 using Epic.Connectors.GitHub.Transport;
 using Epic.Connectors.GitHub.Transport.GraphQl;
 using Epic.Connectors.GitHub.Transport.Rest;
 using Epic.Reviews.Contracts.Comments;
+using Epic.Reviews.Contracts.Issues;
 using Epic.Reviews.Contracts.PullRequests;
 using Epic.Reviews.Contracts.Repositories;
 
 namespace Epic.Connectors.GitHub;
 
 /// <summary>
-/// Gives Reviews its pull request, comment and repository services for github.com.
+/// Gives Reviews its pull request, comment, repository and issue services for github.com.
 /// </summary>
 /// <remarks>
 /// This is the only place where the connector is put together: one transport, shared by every service. A
@@ -28,11 +30,16 @@ public sealed class GitHubConnector
 
     private const string DefaultMissingTokenMessage = "No GitHub token is configured.";
 
-    private GitHubConnector(IPullRequestQueryService pullRequests, IPullRequestCommentService comments, IRepositoryService repositories)
+    private GitHubConnector(
+        IPullRequestQueryService pullRequests,
+        IPullRequestCommentService comments,
+        IRepositoryService repositories,
+        IRepositoryIssueService issues)
     {
         PullRequests = pullRequests;
         Comments = comments;
         Repositories = repositories;
+        Issues = issues;
     }
 
     /// <summary>
@@ -52,6 +59,12 @@ public sealed class GitHubConnector
     /// </summary>
     /// <value>Never <see langword="null"/>.</value>
     public IRepositoryService Repositories { get; }
+
+    /// <summary>
+    /// Gets the service that opens an issue in a repository after checking its identity and its visibility.
+    /// </summary>
+    /// <value>Never <see langword="null"/>.</value>
+    public IRepositoryIssueService Issues { get; }
 
     /// <summary>
     /// Builds a connector on an HTTP client that the caller owns.
@@ -96,7 +109,8 @@ public sealed class GitHubConnector
         return new GitHubConnector(
             new GitHubPullRequestQueryService(rest, lookup, evidenceReader, time),
             new GitHubPullRequestCommentService(rest, lookup),
-            new GitHubRepositoryService(graphQl));
+            new GitHubRepositoryService(graphQl),
+            new GitHubIssueService(rest));
     }
 
     /// <summary>

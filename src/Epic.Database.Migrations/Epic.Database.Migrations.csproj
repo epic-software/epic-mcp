@@ -6,6 +6,7 @@
   </PropertyGroup>
   <ItemGroup>
     <InternalsVisibleTo Include="Epic.ContractTests" />
+    <InternalsVisibleTo Include="Epic.Reviews.Tests" />
     <ProjectReference Include="../Epic.Infra.Sqlite/Epic.Infra.Sqlite.csproj" />
     <ProjectReference Include="../Epic.Workspace.Data.Sql/Epic.Workspace.Data.Sql.csproj" />
     <ProjectReference Include="../Epic.Reviews.Data.Sql/Epic.Reviews.Data.Sql.csproj" />

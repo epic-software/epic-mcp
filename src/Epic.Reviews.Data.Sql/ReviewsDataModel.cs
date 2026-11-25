@@ -41,6 +41,7 @@ public static class ReviewsDataModel
         model.ApplyConfiguration(new FlagDecisionConfiguration());
         model.ApplyConfiguration(new FindingDisplayNumberConfiguration());
         model.ApplyConfiguration(new FindingCommentPublicationConfiguration());
+        model.ApplyConfiguration(new FindingIssuePublicationConfiguration());
         model.ApplyConfiguration(new FlagDisplayNumberConfiguration());
     }
 }

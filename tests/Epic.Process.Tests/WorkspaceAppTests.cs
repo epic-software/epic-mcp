@@ -38,7 +38,8 @@ public sealed class WorkspaceAppTests
         Assert.Contains("create_workspace", server.Client.ServerInstructions!);
         Assert.Contains("open_work_item", server.Client.ServerInstructions!);
         Assert.DoesNotContain(tools, tool => tool.Name == "workspace_work_item_read");
-        foreach (var reviewTool in new[] { "workspace_findings_list", "workspace_flag_decide", "reviews_finding_detail", "reviews_flag_detail", "reviews_finding_comment_post" })
+        foreach (var reviewTool in new[] { "workspace_findings_list", "workspace_flag_decide", "reviews_finding_detail", "reviews_flag_detail", "reviews_finding_comment_post",
+            "reviews_finding_issue_target", "reviews_finding_issue_open" })
         {
             Assert.DoesNotContain(tools, tool => tool.Name == reviewTool);
             McpProtocolException error = await Assert.ThrowsAsync<McpProtocolException>(() => server.Client.CallToolAsync(reviewTool).AsTask());
@@ -208,7 +209,8 @@ public sealed class WorkspaceAppTests
         await using ServerProcess first = await ServerProcess.StartAsync("reviews,workspace,workspace-catalog", extra: environment, capabilities: s_apps);
         await using ServerProcess second = await ServerProcess.StartAsync("reviews,workspace,workspace-catalog", extra: environment, capabilities: s_apps);
         IList<McpClientTool> tools = await first.Client.ListToolsAsync();
-        foreach (var reviewTool in new[] { "workspace_findings_list", "workspace_flag_decide", "reviews_finding_detail", "reviews_flag_detail", "reviews_finding_comment_post" })
+        foreach (var reviewTool in new[] { "workspace_findings_list", "workspace_flag_decide", "reviews_finding_detail", "reviews_flag_detail", "reviews_finding_comment_post",
+            "reviews_finding_issue_target", "reviews_finding_issue_open" })
         {
             McpClientTool tool = Assert.Single(tools, tool => tool.Name == reviewTool);
             JsonNode ui = tool.ProtocolTool.Meta!["ui"]!;
@@ -222,6 +224,8 @@ public sealed class WorkspaceAppTests
                 "reviews_finding_detail" => ["findingId", "workspaceId"],
                 "reviews_flag_detail" => ["flagId", "workspaceId"],
                 "reviews_finding_comment_post" => ["body", "findingId", "operationKey", "placement", "revisionId", "workspaceId"],
+                "reviews_finding_issue_target" => ["findingId", "workspaceId"],
+                "reviews_finding_issue_open" => ["body", "confirmedVisibility", "findingId", "operationKey", "revisionId", "title", "workspaceId"],
                 _ => new[] { "findingCursor", "flagCursor", "pageSize", "workspaceId" }
             }, arguments);
         }

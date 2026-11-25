@@ -137,6 +137,7 @@ export function reviewRows(
     .map((finding) => ({
       hasPostedComment: finding.hasPostedComment,
       commentPublications: model.commentPublications?.filter(comment => comment.findingId === finding.id),
+      ...(model.issuePublications ? { issuePublications: model.issuePublications.filter(issue => issue.findingId === finding.id) } : {}),
       id: finding.id,
       displayId: finding.displayId,
       raisedBy: finding.raisedBy,

@@ -16,6 +16,11 @@ namespace Epic.Database.Migrations;
 /// </summary>
 public static class EpicDatabaseMigrator
 {
+    private const string Baseline = "20261114183144_ConsolidatedBaseline";
+    private const string LegacyIssue = "20261116212904_AddFindingIssuePublications";
+    private const string Issue = "20261119120320_AddFindingIssuePublications";
+    private const string Utc = _20261119120319_StoreReviewTimesInUtc.Id;
+
     // EF rebuilds these tables from the recorded target model, which omits any unrecognized columns.
     private static readonly HashSet<string> s_reviewsUtcRebuiltTables = new(StringComparer.Ordinal)
     {
@@ -75,13 +80,20 @@ public static class EpicDatabaseMigrator
                 applied = await EnsureBaselineAsync(db, migrations[0], deadline.Token);
             }
 
-            if (applied.Length > migrations.Length || !applied.SequenceEqual(migrations.Take(applied.Length)))
+            bool legacyBeforeUtc = applied is [Baseline, LegacyIssue];
+            if (applied is [Baseline, LegacyIssue, Utc])
+            {
+                await AdoptCompletedIssuePreviewAsync(db, migrations, deadline.Token);
+                applied = await SqliteSchemaValidationService.ReadHistoryAsync(connection, deadline.Token);
+            }
+
+            if (!legacyBeforeUtc && !IsPrefix(applied, migrations))
             {
                 throw new SqliteSchemaException();
             }
 
-            int utcUpgradeIndex = Array.IndexOf(migrations, _20261119120319_StoreReviewTimesInUtc.Id);
-            if (utcUpgradeIndex >= applied.Length)
+            int utcUpgradeIndex = Array.IndexOf(migrations, Utc);
+            if (legacyBeforeUtc || utcUpgradeIndex >= applied.Length)
             {
                 await ApplyReviewsUtcUpgradeAsync(db, migrations, utcUpgradeIndex, deadline.Token);
                 applied = await SqliteSchemaValidationService.ReadHistoryAsync(connection, deadline.Token);
@@ -111,7 +123,7 @@ public static class EpicDatabaseMigrator
         }
     }
 
-    private static async Task ApplyReviewsUtcUpgradeAsync(EpicDbContext db, string[] migrations, int upgradeIndex, CancellationToken cancellationToken)
+    internal static async Task ApplyReviewsUtcUpgradeAsync(EpicDbContext db, string[] migrations, int upgradeIndex, CancellationToken cancellationToken)
     {
         string id = migrations[upgradeIndex];
         string provider = db.Database.ProviderName!;
@@ -147,12 +159,17 @@ public static class EpicDatabaseMigrator
 
             await using IDbContextTransaction transaction = await db.Database.BeginTransactionAsync(cancellationToken);
             string[] applied = [.. await db.Database.GetAppliedMigrationsAsync(cancellationToken)];
-            if (applied.Length < upgradeIndex || !applied.SequenceEqual(migrations.Take(applied.Length)))
+            bool legacyBeforeUtc = applied is [Baseline, LegacyIssue];
+            if (legacyBeforeUtc)
+            {
+                await VerifyIssuePreviewAsync(db, Baseline, cancellationToken);
+            }
+            else if (applied.Length < upgradeIndex || !IsPrefix(applied, migrations))
             {
                 throw new SqliteSchemaException();
             }
 
-            if (applied.Length > upgradeIndex)
+            if (!legacyBeforeUtc && applied.Length > upgradeIndex)
             {
                 return; // Another preparer completed this upgrade while we waited for the writer.
             }
@@ -190,12 +207,76 @@ public static class EpicDatabaseMigrator
 
             string insertHistory = db.GetService<IHistoryRepository>().GetInsertScript(new HistoryRow(id, ProductInfo.GetVersion()));
             await db.Database.ExecuteSqlRawAsync(insertHistory, cancellationToken);
+            if (legacyBeforeUtc)
+            {
+                await RelabelIssuePreviewAsync(db, cancellationToken);
+            }
             await transaction.CommitAsync(cancellationToken);
         }
         finally
         {
             // Disposal in the try rolls back on failure before restoring this connection's policy.
             await db.Database.ExecuteSqlRawAsync("PRAGMA foreign_keys = 1;", CancellationToken.None);
+        }
+    }
+
+    private static bool IsPrefix(string[] applied, string[] migrations) =>
+        applied.Length <= migrations.Length && applied.SequenceEqual(migrations.Take(applied.Length));
+
+    private static async Task AdoptCompletedIssuePreviewAsync(EpicDbContext db, string[] migrations, CancellationToken cancellationToken)
+    {
+        await using IDbContextTransaction transaction = await db.Database.BeginTransactionAsync(cancellationToken);
+        string[] applied = [.. await db.Database.GetAppliedMigrationsAsync(cancellationToken)];
+        if (IsPrefix(applied, migrations))
+        {
+            return; // Another preparer already adopted this preview.
+        }
+
+        if (applied is not [Baseline, LegacyIssue, Utc])
+        {
+            throw new SqliteSchemaException();
+        }
+
+        await VerifyIssuePreviewAsync(db, Utc, cancellationToken);
+        await RelabelIssuePreviewAsync(db, cancellationToken);
+        await transaction.CommitAsync(cancellationToken);
+    }
+
+    private static async Task VerifyIssuePreviewAsync(EpicDbContext db, string expectedBase, CancellationToken cancellationToken)
+    {
+        // Only adopt the exact preview table and its two indexes; a receipt-free or lookalike table is not inferred.
+        var builder = new MigrationBuilder(db.Database.ProviderName!);
+        _20261119120320_AddFindingIssuePublications.BuildIssueTable(builder);
+        string[] expected = [.. db.GetService<IMigrationsSqlGenerator>().Generate(builder.Operations)
+            .Select(command => NormalizeDefinition(command.CommandText)).Order(StringComparer.Ordinal)];
+        string[] actual = [.. (await db.Database.SqlQueryRaw<string>("""
+            SELECT sql AS Value FROM sqlite_schema WHERE tbl_name = 'FindingIssuePublications' AND sql IS NOT NULL
+            """).ToListAsync(cancellationToken)).Select(NormalizeDefinition).Order(StringComparer.Ordinal)];
+        if (!expected.SequenceEqual(actual))
+        {
+            throw new SqliteSchemaException("The old issue migration history does not match its stored table.");
+        }
+
+        var present = (await db.Database.SqlQueryRaw<string>("""
+            SELECT s.name || ':' || c.name AS Value FROM sqlite_schema s, pragma_table_xinfo(s.name) c WHERE s.type = 'table'
+            """).ToListAsync(cancellationToken)).ToHashSet(StringComparer.Ordinal);
+        if (ReadSchemaAfter(db, expectedBase).Any(table => table.Columns.Any(column => !present.Contains(table.Table + ":" + column)))
+            || await db.Database.SqlQueryRaw<int>("SELECT 1 AS Value FROM pragma_foreign_key_check").AnyAsync(cancellationToken))
+        {
+            throw new SqliteSchemaException("The old issue migration history does not match its base schema and foreign keys.");
+        }
+    }
+
+    private static string NormalizeDefinition(string sql) =>
+        sql.Replace("\r\n", "\n", StringComparison.Ordinal).Trim().TrimEnd(';');
+
+    private static async Task RelabelIssuePreviewAsync(EpicDbContext db, CancellationToken cancellationToken)
+    {
+        int updated = await db.Database.ExecuteSqlAsync(
+            $"UPDATE __EFMigrationsHistory SET MigrationId = {Issue} WHERE MigrationId = {LegacyIssue}", cancellationToken);
+        if (updated != 1)
+        {
+            throw new SqliteSchemaException();
         }
     }
 
@@ -254,7 +335,7 @@ public static class EpicDatabaseMigrator
         return [.. ReadMigrationModel(db, migration).GetRelationalModel().Tables.Select(table => (table.Name, table.Columns.Select(column => column.Name).ToArray()))];
     }
 
-    private static IModel ReadMigrationModel(EpicDbContext db, Migration migration)
+    internal static IModel ReadMigrationModel(EpicDbContext db, Migration migration)
     {
         IModel recorded = migration.TargetModel;
         if (recorded is IMutableModel mutable)

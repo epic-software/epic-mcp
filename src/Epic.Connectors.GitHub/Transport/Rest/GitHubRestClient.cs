@@ -145,9 +145,13 @@ internal sealed class GitHubRestClient
         TBody body,
         JsonTypeInfo<TBody> bodyInfo,
         JsonTypeInfo<T> answerInfo,
-        CancellationToken cancellationToken) =>
+        CancellationToken cancellationToken,
+        bool trackWriteOutcome = false) =>
         _connection.SendAsync(
-            new GitHubRequest(method, route, IsWrite: true, () => GitHubJson.Write(body, bodyInfo)),
+            new GitHubRequest(method, route, IsWrite: true, () => GitHubJson.Write(body, bodyInfo))
+            {
+                TrackWriteOutcome = trackWriteOutcome
+            },
             (response, deadline) => GitHubJson.ReadAsync(response, answerInfo, isWrite: true, deadline),
             expectedFailure: null,
             cancellationToken);

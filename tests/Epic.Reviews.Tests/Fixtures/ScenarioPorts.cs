@@ -1,6 +1,7 @@
 using System.Collections.Concurrent;
 using Epic.Reviews.Contracts.Comments;
 using Epic.Reviews.Contracts.Git;
+using Epic.Reviews.Contracts.Issues;
 using Epic.Reviews.Contracts.PullRequests;
 using Epic.Workspace.Contracts;
 
@@ -38,17 +39,22 @@ internal sealed class ScenarioCatalog : IWorkspaceCatalogQueryService
             ? [new(workspaceId, "Reviews", ReviewsScenario.Repository, "Repository", "REPO", null)] : [];
     }
 
+    /// <summary>
+    /// The hosted repositories of the scenario repository. Empty unless a case needs a provider identity.
+    /// </summary>
+    internal IReadOnlyList<HostedRepository> HostedRepositories { get; set; } = [];
+
     public RepositoryRegistration? FindRepository(Guid repositoryId, CancellationToken cancellationToken = default)
     {
         cancellationToken.ThrowIfCancellationRequested();
-        return repositoryId == ReviewsScenario.Repository ? new(repositoryId, []) : null;
+        return repositoryId == ReviewsScenario.Repository ? new(repositoryId, HostedRepositories) : null;
     }
 }
 
 /// <summary>
 /// Makes accidental provider traffic fail at the published boundary.
 /// </summary>
-internal sealed class ForbiddenReviewProviders : IGitOriginQueryService, IPullRequestQueryService, IPullRequestCommentService
+internal sealed class ForbiddenReviewProviders : IGitOriginQueryService, IPullRequestQueryService, IPullRequestCommentService, IRepositoryIssueService
 {
     private int _calls;
     internal int Calls => Volatile.Read(ref _calls);
@@ -77,4 +83,11 @@ internal sealed class ForbiddenReviewProviders : IGitOriginQueryService, IPullRe
         throw Unexpected("comment edit");
     public Task DeleteAsync(string origin, CommentReferenceDto target, CancellationToken cancellationToken) =>
         throw Unexpected("comment deletion");
+
+    public Task<IssueTargetDto> GetTargetAsync(string origin, ProviderRepositoryDto repository, CancellationToken cancellationToken) =>
+        throw Unexpected("issue target");
+
+    public Task<IssueReferenceDto> CreateAsync(string origin, ProviderRepositoryDto repository, RepositoryVisibility confirmedVisibility,
+        IssueDraftDto draft, CancellationToken cancellationToken) =>
+        throw Unexpected("issue creation");
 }

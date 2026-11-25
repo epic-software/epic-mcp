@@ -77,9 +77,11 @@ public sealed class SqliteReviewQueryService(ReviewsUnitOfWork unitOfWork, IWork
                     .ListForFindingAsync(findingId, cancellationToken)
                     .ConfigureAwait(false);
                 bool hasPostedComment = publications.Any(publication => publication.Status == FindingCommentStatus.Posted);
+                List<FindingIssuePublicationRow> issues = await db.IssuePublicationStore.ListForFindingAsync(findingId, cancellationToken).ConfigureAwait(false);
                 return new FindingDetail(summary with { HasPostedComment = hasPostedComment }, initial, current)
                 {
-                    Comments = [.. publications.Select(PublicationRowMapper.ToReceipt)]
+                    Comments = [.. publications.Select(PublicationRowMapper.ToReceipt)],
+                    Issues = [.. issues.Select(IssuePublicationRowMapper.ToReceipt)]
                 };
             },
             cancellationToken);

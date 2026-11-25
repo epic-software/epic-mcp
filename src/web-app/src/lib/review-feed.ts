@@ -1,5 +1,5 @@
 import { ReviewDecisionRejected, type ReviewGateway } from "./review-gateway.ts"
-import type { FindingCommentReceipt, PostFindingComment, FlagDecisionReceipt, FlagVerdict } from "./review-contracts.ts"
+import type { FindingCommentReceipt, FindingIssueReceipt, FindingIssueTarget, OpenFindingIssue, PostFindingComment, FlagDecisionReceipt, FlagVerdict } from "./review-contracts.ts"
 import { createReviewQueries } from "./review-queries.ts"
 import { createReviewState } from "./review-state.ts"
 
@@ -12,21 +12,41 @@ export function createReviewFeed(gateway: ReviewGateway) {
   const state = createReviewState()
   const queries = createReviewQueries(gateway, state)
   const pending = new Map<string, { verdict: FlagVerdict; expectedRevisionId: string; promise: Promise<FlagDecisionReceipt> }>()
-  const pendingComments = new Map<string, { command: string; promise: Promise<FindingCommentReceipt> }>()
-  async function postFindingComment(command: PostFindingComment): Promise<FindingCommentReceipt> {
-    const signal = queries.requireSession()
-    const fingerprint = JSON.stringify(command)
-    const existing = pendingComments.get(command.operationKey)
-    if (existing) {
-      if (existing.command !== fingerprint) throw new Error("The comment operation key belongs to different text or placement.")
-      return existing.promise
+  function publication<C extends { operationKey: string }, R>(send: (command: C, signal: AbortSignal) => Promise<R>,
+    record: (receipt: R) => void, conflict: string) {
+    const pending = new Map<string, { fingerprint: string; promise: Promise<R> }>()
+    async function publish(command: C) {
+      const signal = queries.requireSession()
+      const fingerprint = JSON.stringify(command)
+      const existing = pending.get(command.operationKey)
+      if (existing) {
+        if (existing.fingerprint !== fingerprint) throw new Error(conflict)
+        return existing.promise
+      }
+      const promise = send(structuredClone(command), signal).then(receipt => {
+        if (queries.isCurrent(signal)) record(receipt)
+        return receipt
+      }).finally(() => {
+        if (pending.get(command.operationKey)?.promise === promise) pending.delete(command.operationKey)
+      })
+      pending.set(command.operationKey, { fingerprint, promise })
+      return promise
     }
-    const promise = gateway.postFindingComment(structuredClone(command), signal).then(receipt => {
-      if (queries.isCurrent(signal)) state.commented(receipt)
-      return receipt
-    }).finally(() => { if (pendingComments.get(command.operationKey)?.promise === promise) pendingComments.delete(command.operationKey) })
-    pendingComments.set(command.operationKey, { command: fingerprint, promise })
-    return promise
+    return { publish, clear: () => pending.clear() }
+  }
+  const comments = publication<PostFindingComment, FindingCommentReceipt>((command, signal) => gateway.postFindingComment(command, signal),
+    state.commented, "The comment operation key belongs to different text or placement.")
+  const issues = publication<OpenFindingIssue, FindingIssueReceipt>((command, signal) => gateway.openFindingIssue(command, signal),
+    state.issueOpened, "The issue operation key belongs to a different issue.")
+  async function readFindingIssueTarget(findingId: string): Promise<FindingIssueTarget> {
+    return gateway.readFindingIssueTarget(findingId, queries.requireSession())
+  }
+  async function readIssueAttempts(findingId: string) {
+    const signal = queries.requireSession()
+    const detail = await gateway.readFindingDetail(findingId, signal)
+    signal.throwIfAborted()
+    if (queries.isCurrent(signal)) state.finding(detail)
+    return detail.issues ?? []
   }
   async function decideFlag(id: string, verdict: FlagVerdict, expectedRevisionId: string): Promise<FlagDecisionReceipt> {
     const signal = queries.requireSession()
@@ -61,14 +81,17 @@ export function createReviewFeed(gateway: ReviewGateway) {
     return promise
   }
   return {
-    start: () => { pending.clear(); pendingComments.clear(); return queries.start() },
+    start: () => { pending.clear(); comments.clear(); issues.clear(); return queries.start() },
     dispose: queries.dispose,
     refresh: () => queries.refresh("user"),
     loadMore: queries.loadMore,
     readDetail: queries.readDetail,
     selectFinding: queries.selectFinding,
     decideFlag,
-    postFindingComment,
+    postFindingComment: comments.publish,
+    readFindingIssueTarget,
+    openFindingIssue: issues.publish,
+    readIssueAttempts,
     getSnapshot: state.getSnapshot,
     subscribe: state.subscribe,
   }

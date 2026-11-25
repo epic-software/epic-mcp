@@ -284,6 +284,30 @@ test("Finding comment publication forwards exact text placement operation key wo
   assert.deepEqual(requests, [{ name: "reviews_finding_comment_post", arguments: { workspaceId: "workspace", ...command } }])
 })
 
+test("opening an issue reads its target and forwards exact title text key confirmed visibility workspace scope and cancellation", async () => {
+  const signal = new AbortController().signal
+  const requests: unknown[] = []
+  const command = { findingId: "finding", revisionId: "revision", operationKey: "stable-operation", title: "Exact title",
+    body: "Exact **text**\r\n\r\nEvidence.", confirmedVisibility: "Internal" as const }
+  const target = { repositoryName: "repo", webUrl: "https://github.com/acme/repo", visibility: "Internal", acceptsIssues: true }
+  const receipt = { ...command, status: "Opened", issue: { repository: { provider: "github", organization: "https://github.com/acme", nativeRepositoryId: "42" },
+    number: 55, issueId: "6430608264", webUrl: "https://github.com/acme/repo/issues/55" }, message: null, openedAt: "2026-11-16T12:00:00Z" }
+  const gateway = createMcpWorkspaceGateway({
+    async openLink() { throw new Error("Unexpected link") },
+    async callServerTool(request, options) {
+      requests.push(request)
+      assert.equal(options?.signal, signal)
+      return { content: [], structuredContent: request.name === "reviews_finding_issue_target" ? target : receipt }
+    },
+  }, "workspace", true)
+  assert.deepEqual(await gateway.readFindingIssueTarget("finding", signal), target)
+  assert.deepEqual(await gateway.openFindingIssue(command, signal), receipt)
+  assert.deepEqual(requests, [
+    { name: "reviews_finding_issue_target", arguments: { workspaceId: "workspace", findingId: "finding" } },
+    { name: "reviews_finding_issue_open", arguments: { workspaceId: "workspace", ...command } },
+  ])
+})
+
 for (const [message, writeOutcome, definite] of [
   ["The Flag evidence changed.", "Rejected", true],
   ["MOD102: The decision outcome is uncertain.", "Unknown", false],

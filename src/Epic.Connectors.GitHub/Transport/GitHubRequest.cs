@@ -7,6 +7,9 @@ namespace Epic.Connectors.GitHub.Transport;
 /// </summary>
 internal sealed record GitHubRequest(HttpMethod Method, GitHubRoute Route, bool IsWrite, Func<HttpContent>? CreateContent = null)
 {
+    // Some callers must persist whether a cancellation happened before or after a write was sent.
+    internal bool TrackWriteOutcome { get; init; }
+
     internal static GitHubRequest Read(GitHubRoute route) => new(HttpMethod.Get, route, IsWrite: false);
 }
 

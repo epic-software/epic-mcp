@@ -71,6 +71,8 @@ internal static class StoredDocuments
         options.Converters.Add(new ExecutionOutcomeConverter());
         options.Converters.Add(new CommentKindConverter());
         options.Converters.Add(new FindingCommentStatusConverter());
+        options.Converters.Add(new FindingIssueStatusConverter());
+        options.Converters.Add(new RepositoryVisibilityConverter());
         return options;
     }
 }

@@ -34,6 +34,11 @@ public sealed class ReviewsDbContext(DbContextOptions<ReviewsDbContext> options)
     internal PublicationStore PublicationStore => new(this);
 
     /// <summary>
+    /// Reserves and reconciles provider issue writes for this operation.
+    /// </summary>
+    internal IssuePublicationStore IssuePublicationStore => new(this);
+
+    /// <summary>
     /// Projects only the inventory columns requested by the caller.
     /// </summary>
     internal ReviewSummaryStore SummaryStore => new(this);
@@ -64,6 +69,11 @@ public sealed class ReviewsDbContext(DbContextOptions<ReviewsDbContext> options)
     /// The attempts to publish Finding comments.
     /// </summary>
     internal DbSet<FindingCommentPublicationRow> FindingCommentPublications => Set<FindingCommentPublicationRow>();
+
+    /// <summary>
+    /// The attempts to open an issue for a Finding.
+    /// </summary>
+    internal DbSet<FindingIssuePublicationRow> FindingIssuePublications => Set<FindingIssuePublicationRow>();
 
     /// <summary>
     /// The Flags.

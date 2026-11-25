@@ -91,7 +91,7 @@ export interface ReviewEvidence {
 }
 export interface ReviewPresentation { primaryCodeExcerptId: string | null; claimRationale: string | null; likelihood: string | null }
 export interface EvidenceRevision extends Omit<RevisionSummary, "reporter"> { evidence: ReviewEvidence; presentation: ReviewPresentation }
-export interface FindingDetail { summary: FindingSummary; initialRevision: EvidenceRevision; currentRevision: EvidenceRevision; comments?: FindingCommentReceipt[] }
+export interface FindingDetail { summary: FindingSummary; initialRevision: EvidenceRevision; currentRevision: EvidenceRevision; comments?: FindingCommentReceipt[]; issues?: FindingIssueReceipt[] }
 export interface FlagDetail { summary: FlagSummary; revision: EvidenceRevision }
 
 export interface CommentPlacement { path: string; startLine: number; endLine: number; sourceRevision: string }
@@ -107,4 +107,33 @@ export interface FindingCommentReceipt extends PostFindingComment {
   comment: { pullRequest: { repository: { provider: string; organization: string; nativeRepositoryId: string }; reference: string }; kind: number; commentId: string; threadId: string | null } | null
   message: string | null
   postedAt: string | null
+}
+
+export type RepositoryVisibility = "Private" | "Internal" | "Public"
+export interface OpenFindingIssue {
+  findingId: string
+  revisionId: string
+  operationKey: string
+  title: string
+  body: string
+  confirmedVisibility: RepositoryVisibility
+}
+export interface FindingIssueReference {
+  repository: { provider: string; organization: string; nativeRepositoryId: string }
+  number: number
+  issueId: string
+  webUrl: string
+}
+export interface FindingIssueReceipt extends OpenFindingIssue {
+  status: "Uncertain" | "Rejected" | "Opened"
+  issue: FindingIssueReference | null
+  message: string | null
+  openedAt: string | null
+  repositoryUrl?: string | null
+}
+export interface FindingIssueTarget {
+  repositoryName: string
+  webUrl: string
+  visibility: RepositoryVisibility
+  acceptsIssues: boolean
 }
