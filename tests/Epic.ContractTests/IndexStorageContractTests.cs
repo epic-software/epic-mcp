@@ -108,8 +108,11 @@ public sealed class IndexStorageContractTests
         Assert.Contains("already exists", conflict.Message, StringComparison.Ordinal);
     }
 
-    [Fact]
-    public async Task SaveDossier_RetainedSourcesWithoutAnOptionalMember_AcceptsTheSameStatementAgain()
+    [Theory]
+    [InlineData("2026-01-04T00:00:00+00:00")]
+    [InlineData("2026-01-04T00:00:00Z")]
+    [InlineData("2026-01-03T19:00:00-05:00")]
+    public async Task SaveDossier_LegacySourceTimestampPreservesTheSameStatement(string timestamp)
     {
         using var directory = new TemporaryDirectory();
         (string path, IndexTestStore store) = await PrepareAsync(directory);
@@ -118,7 +121,9 @@ public sealed class IndexStorageContractTests
         dossiers.SaveDossier(s_workspace, Index, draft, CancellationToken.None);
         // The stored form a row has when it was written before the optional member existed.
         string retained = await StoredAsync(path, "SELECT Sources AS Value FROM IndexStatementRevisions");
-        string earlier = retained.Replace("\"documentId\":null,", "", StringComparison.Ordinal);
+        string earlier = retained.Replace("\"documentId\":null,", "", StringComparison.Ordinal)
+            .Replace("2026-01-04T00:00:00+00:00", timestamp, StringComparison.Ordinal);
+        Assert.Contains(timestamp, earlier, StringComparison.Ordinal);
         Assert.NotEqual(retained, earlier);
         await ExecuteAsync(path, $"UPDATE IndexStatementRevisions SET Sources = {earlier}");
         var next = Guid.NewGuid();
@@ -127,6 +132,7 @@ public sealed class IndexStorageContractTests
         DossierEntry saved = dossiers.SaveDossier(s_workspace, Index, unchanged, CancellationToken.None);
 
         Assert.Equal(next, saved.RevisionId);
+        Assert.Equal(earlier, await StoredAsync(path, "SELECT Sources AS Value FROM IndexStatementRevisions"));
     }
 
     [Fact]
