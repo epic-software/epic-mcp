@@ -3,6 +3,7 @@ using Epic.Database.Migrations;
 using Epic.Infra.Sqlite;
 using Epic.Workspace.Contracts;
 using Epic.Workspace.Data.Sql;
+using Microsoft.Data.Sqlite;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.EntityFrameworkCore.Diagnostics;
 using Microsoft.EntityFrameworkCore.Infrastructure;
@@ -147,6 +148,59 @@ public sealed class SupersededHistoryTests
 
         await using EpicDbContext db = EpicDbContextFactory.Create(path);
         await AssertCurrentReviewsAsync(db);
+    }
+
+    [Theory, Trait("Requirement", "review-stored-formats")]
+    [InlineData("2026-11-01T05:00:00.1234567Z", 1234567)]
+    [InlineData("2026-11-01T05:00:00Z", 0)]
+    public async Task ApplyAsync_LegacyZuluCreationTime_IsNotErased(string timestamp, int fractionalTicks)
+    {
+        using var directory = new TemporaryDirectory();
+        string path = Path.Combine(directory.Path, "zulu.db");
+        await CreateLegacyReviewsAsync(path);
+        await using EpicDbContext db = EpicDbContextFactory.Create(path);
+        await db.Database.ExecuteSqlAsync($"UPDATE PullRequests SET CreatedAtUtc = {timestamp};");
+        long expected = new DateTime(2026, 11, 1, 5, 0, 0, DateTimeKind.Utc).AddTicks(fractionalTicks).Ticks;
+
+        await EpicDatabaseMigrator.ApplyAsync(path);
+
+        Assert.Equal(expected, await db.Database.SqlQueryRaw<long?>("SELECT CreatedAtUtc AS Value FROM PullRequests").SingleAsync());
+        Assert.Null(await db.Database.SqlQueryRaw<long?>("SELECT ClosedAtUtc AS Value FROM PullRequests").SingleAsync());
+    }
+
+    [Fact, Trait("Requirement", "review-stored-formats")]
+    public async Task ApplyAsync_UnreadableOptionalTimestamp_RejectsInsteadOfClearingIt()
+    {
+        using var directory = new TemporaryDirectory();
+        string path = Path.Combine(directory.Path, "bad-timestamp.db");
+        await CreateLegacyReviewsAsync(path);
+        await using EpicDbContext db = EpicDbContextFactory.Create(path);
+        await db.Database.ExecuteSqlRawAsync("UPDATE PullRequests SET ClosedAtUtc = 'not-a-timestamp';");
+
+        SqliteException error = await Assert.ThrowsAsync<SqliteException>(() => EpicDatabaseMigrator.ApplyAsync(path).AsTask());
+        Assert.Contains("A legacy Reviews timestamp could not be read.", error.Message, StringComparison.Ordinal);
+
+        Assert.Equal(db.Database.GetMigrations().First(), Assert.Single(await db.Database.GetAppliedMigrationsAsync()));
+        Assert.Equal("not-a-timestamp", await db.Database.SqlQueryRaw<string>("SELECT ClosedAtUtc AS Value FROM PullRequests").SingleAsync());
+        Assert.Equal("1965-01-01 00:00:00+02:00", await db.Database.SqlQueryRaw<string>("SELECT CreatedAtUtc AS Value FROM PullRequests").SingleAsync());
+        await AssertNoTemporaryTablesOrBrokenReferencesAsync(db);
+    }
+
+    [Fact, Trait("Requirement", "review-stored-formats")]
+    public async Task ApplyAsync_UnrelatedSchemaDrift_LeavesTimestampsAndHistoryUnchanged()
+    {
+        using var directory = new TemporaryDirectory();
+        string path = Path.Combine(directory.Path, "schema-drift.db");
+        await CreateLegacyReviewsAsync(path);
+        await using EpicDbContext db = EpicDbContextFactory.Create(path);
+        await db.Database.ExecuteSqlRawAsync("ALTER TABLE SettingsDocuments RENAME TO UnexpectedSettingsDocuments;");
+
+        await Assert.ThrowsAsync<SqliteSchemaException>(() => EpicDatabaseMigrator.ApplyAsync(path).AsTask());
+
+        Assert.Equal(db.Database.GetMigrations().First(), Assert.Single(await db.Database.GetAppliedMigrationsAsync()));
+        Assert.Equal("1965-01-01 00:00:00+02:00", await db.Database.SqlQueryRaw<string>("SELECT CreatedAtUtc AS Value FROM PullRequests").SingleAsync());
+        Assert.Equal(638000000000000001L, await db.Database.SqlQueryRaw<long>("SELECT CreatedUtcTicks AS Value FROM Findings").SingleAsync());
+        await AssertNoTemporaryTablesOrBrokenReferencesAsync(db);
     }
 
     [Theory, Trait("Requirement", "review-stored-formats")]

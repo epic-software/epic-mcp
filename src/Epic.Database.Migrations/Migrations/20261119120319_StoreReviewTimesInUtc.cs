@@ -13,22 +13,22 @@ public partial class _20261119120319_StoreReviewTimesInUtc : Migration
         throw new NotSupportedException("Prepare this Reviews database upgrade using epic database prepare.");
 
     internal const string Id = "20261119120319_StoreReviewTimesInUtc";
+    internal const string LegacyUtcTicksFunction = "epic_migration_review_utc_ticks";
 
-    internal static void BuildAtomicUpgrade(MigrationBuilder migrationBuilder)
+    internal static void ConvertLegacyTimestamps(MigrationBuilder migrationBuilder)
     {
         // SQLite's column rebuild copies values verbatim. Convert the legacy offset text before that copy.
         foreach ((string table, string column) in TextTimestamps())
         {
             migrationBuilder.Sql($"""
-                UPDATE "{table}" SET "{column}" =
-                    (unixepoch(substr("{column}", 1, 19) || substr("{column}", -6)) + 62135596800) * 10000000
-                    + CASE WHEN substr("{column}", 20, 1) = '.'
-                        THEN CAST(substr(substr("{column}", 21, length("{column}") - 26) || '0000000', 1, 7) AS INTEGER)
-                        ELSE 0 END
+                UPDATE "{table}" SET "{column}" = {LegacyUtcTicksFunction}("{column}")
                 WHERE "{column}" IS NOT NULL;
                 """);
         }
+    }
 
+    internal static void BuildAtomicUpgrade(MigrationBuilder migrationBuilder)
+    {
         migrationBuilder.DropCheckConstraint(
             name: "CK_Flags_RaisedOffset",
             table: "Flags");
