@@ -43,9 +43,9 @@ public sealed class ReviewsPersistenceTests
         Assert.False(db.Database.HasPendingModelChanges());
         // The model maps persistence rows. The immutable aggregates are rebuilt from them and are never tracked.
         string[] mapped = db.Model.GetEntityTypes().Select(entity => entity.ClrType.FullName!).ToArray();
-        Assert.Contains("Epic.Reviews.Data.Sql.FindingRow", mapped);
-        Assert.Contains("Epic.Reviews.Data.Sql.FlagRow", mapped);
-        Assert.Contains("Epic.Reviews.Data.Sql.FlagDecisionRow", mapped);
+        Assert.Contains("Epic.Reviews.Data.Sql.Rows.FindingRow", mapped);
+        Assert.Contains("Epic.Reviews.Data.Sql.Rows.FlagRow", mapped);
+        Assert.Contains("Epic.Reviews.Data.Sql.Rows.FlagDecisionRow", mapped);
         Assert.DoesNotContain(mapped, name => name.StartsWith("Epic.Reviews.Domain.", StringComparison.Ordinal));
 
         await EpicDatabaseMigrator.ApplyAsync(db.Database.GetDbConnection().DataSource, Token);
@@ -260,7 +260,7 @@ public sealed class ReviewsPersistenceTests
         Assert.Equal("r1", result.Detail!.InitialRevision.RevisionId);
         Assert.Equal(new byte[] { 97, 13, 10 }, result.Detail.InitialRevision.ReportBytes);
         Assert.Equal("r2", result.Detail.CurrentRevision.RevisionId);
-        Assert.True(Later.EqualsExact(result.Detail.UpdatedAt));
+        Assert.True(Later.ToUniversalTime().EqualsExact(result.Detail.UpdatedAt));
         Assert.Empty(await service.QueryAsync("First", Token));
         Assert.Equal(registered.Id, Assert.Single(await service.QueryAsync("next", Token)).Id);
         Assert.Equal(registered, await service.RegisterAsync(Request, Token));
@@ -284,7 +284,30 @@ public sealed class ReviewsPersistenceTests
         Assert.IsType<DbUpdateConcurrencyException>(error.InnerException);
         Reviews.Contracts.Findings.FindingResponse retained = (await service.GetAsync(finding.Id, Token))!;
         Assert.Equal("r2", retained.Detail!.CurrentRevision.RevisionId);
-        Assert.True(Later.EqualsExact(retained.Detail.UpdatedAt));
+        Assert.True(Later.ToUniversalTime().EqualsExact(retained.Detail.UpdatedAt));
+        await using EpicDbContext db = Context(directory);
+        Assert.Equal(1L, await db.Database.SqlQuery<long>($"SELECT Version AS Value FROM Findings WHERE FindingId = {finding.Id}").SingleAsync(Token));
+    }
+
+    [Fact, Trait("Requirement", "finding-revision-transition")]
+    public async Task ReviseAsync_SecondWriterAddsTheSameRevision_IsRejectedAsConflict()
+    {
+        using var directory = new TemporaryDirectory();
+        SqliteFindingStorageService repository = await OpenAsync(directory);
+        var service = new FindingService(repository, ReviewAdapters.Catalog(new ContextFactory(directory)), TimeProvider.System);
+        Reviews.Contracts.Findings.FindingResponse finding = await service.RegisterAsync(Request, Token);
+        ConcernContentRevision next = FindingRequestMapper.Admit(Request with { RevisionId = "r2", Title = "Next" }).Revision;
+        // Both writers look the new revision up before either saves, so both try to insert it.
+        var race = new AfterRevisionLookup(token => repository.ReviseAsync(new(finding.Id), next, Later, token));
+        SqliteFindingStorageService stale = ReviewAdapters.Findings(new ContextFactory(directory, race));
+
+        ReviewConflictException error = await Assert.ThrowsAsync<ReviewConflictException>(() =>
+            stale.ReviseAsync(new(finding.Id), next, Later.AddMinutes(1), Token));
+
+        Assert.IsType<DbUpdateException>(error.InnerException);
+        Reviews.Contracts.Findings.FindingResponse retained = (await service.GetAsync(finding.Id, Token))!;
+        Assert.Equal("r2", retained.Detail!.CurrentRevision.RevisionId);
+        Assert.True(Later.ToUniversalTime().EqualsExact(retained.Detail.UpdatedAt));
         await using EpicDbContext db = Context(directory);
         Assert.Equal(1L, await db.Database.SqlQuery<long>($"SELECT Version AS Value FROM Findings WHERE FindingId = {finding.Id}").SingleAsync(Token));
     }
@@ -353,14 +376,14 @@ public sealed class ReviewsPersistenceTests
         Assert.Equal(finding.Owner.Value, detail.OwnerReference);
         Assert.Equal("accepted_flag", detail.Origin);
         Assert.Equal(flag.Id.Value, detail.SourceFlagId);
-        Assert.True(finding.CreatedAt.EqualsExact(loaded.RegisteredAt));
-        Assert.True(finding.UpdatedAt.EqualsExact(detail.UpdatedAt));
+        Assert.True(finding.CreatedAt.ToUniversalTime().EqualsExact(loaded.RegisteredAt));
+        Assert.True(finding.UpdatedAt.ToUniversalTime().EqualsExact(detail.UpdatedAt));
         Assert.Equal(new[] { "second", "first" }, detail.Notes.Select(note => note.Id));
         Assert.Equal("First note body", detail.Notes[0].Body);
         Assert.Null(detail.Notes[0].Placement);
         Assert.Equal("src/example.cs", detail.Notes[1].Placement!.Path);
-        Assert.True(Later.AddMinutes(3).EqualsExact(detail.Notes[1].CreatedAt));
-        Assert.True(Later.AddMinutes(3).EqualsExact(detail.Notes[1].UpdatedAt));
+        Assert.True(Later.AddMinutes(3).ToUniversalTime().EqualsExact(detail.Notes[1].CreatedAt));
+        Assert.True(Later.AddMinutes(3).ToUniversalTime().EqualsExact(detail.Notes[1].UpdatedAt));
         Assert.Equal(initial.Reference.RevisionId.Value, detail.InitialRevision.RevisionId);
         Assert.Equal(initial.Digest, detail.InitialRevision.Digest);
         Assert.Equal(current.Reference.RevisionId.Value, detail.CurrentRevision.RevisionId);
@@ -470,7 +493,7 @@ public sealed class ReviewsPersistenceTests
         IReadOnlyList<Reviews.Contracts.Findings.FindingResponse> matches = await ReviewAdapters.FindingService(new ContextFactory(directory)).QueryAsync(" first ", Token);
         Assert.Equal(100, matches.Count);
         Assert.Equal(Enumerable.Range(0, 100).Select(i => $"test-{i:D3}"), matches.Select(x => x.Id));
-        Assert.All(matches, match => Assert.True(Later.EqualsExact(match.RegisteredAt)));
+        Assert.All(matches, match => Assert.True(Later.ToUniversalTime().EqualsExact(match.RegisteredAt)));
         Assert.DoesNotContain(matches, match => match.Id == finding.Id);
     }
 
@@ -516,11 +539,11 @@ public sealed class ReviewsPersistenceTests
 
         Flag retained = await ReviewTestData.LoadFlagAsync(ReviewAdapters.Decisions(factory), CatalogSeed.Workspace, dismissed.Id, Token);
         Assert.Equal(FlagState.Dismissed, retained.State);
-        Assert.True(raisedAt.EqualsExact(retained.RaisedAt));
+        Assert.True(raisedAt.ToUniversalTime().EqualsExact(retained.RaisedAt));
         Assert.Equal(dismissed.Decision, retained.Decision);
         Assert.Equal("dismiss-operation", retained.Decision!.OperationKey.Value);
         Assert.Equal("Retained reason", retained.Decision.Reason);
-        Assert.True(Later.EqualsExact(retained.Decision.DecidedAt));
+        Assert.True(Later.ToUniversalTime().EqualsExact(retained.Decision.DecidedAt));
         Assert.True(dismissed.DraftContentRevision.HasSameContent(retained.DraftContentRevision));
     }
 
@@ -659,6 +682,24 @@ public sealed class ReviewsPersistenceTests
             }
 
             _read |= command.CommandText.Contains("FROM \"Findings\"", StringComparison.Ordinal);
+            return result;
+        }
+    }
+
+    private sealed class AfterRevisionLookup(Func<CancellationToken, Task> compete) : DbCommandInterceptor
+    {
+        private bool _competed;
+
+        public override async ValueTask<InterceptionResult> DataReaderClosingAsync(DbCommand command, DataReaderClosingEventData eventData,
+            InterceptionResult result)
+        {
+            // This writer has looked the new revision up and did not find it; the competing writer commits before this writer saves.
+            if (!_competed && command.CommandText.Contains("FROM \"ContentRevisions\"", StringComparison.Ordinal))
+            {
+                _competed = true;
+                await compete(CancellationToken.None);
+            }
+
             return result;
         }
     }

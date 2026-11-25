@@ -25,6 +25,8 @@
 | [Finding tests](../findings.test.ts) | Publication filtering independently of draft remarks |
 | [Quickview browser tests](../browser/finding-quickview.spec.ts) | Both provider selections, edited text, general and inline posting, failure and retry, real controls, versions, missing evidence, navigation, icon, source fallback, loading, errors, Flags and responsive layout |
 
+- A posted comment is a publication receipt. The provider owns current thread status. The inventory labels the last observed PR metadata with the observation time.
+
 ## Sources
 
 - [Review gateway](../../src/lib/review-gateway.ts)

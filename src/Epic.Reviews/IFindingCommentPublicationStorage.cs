@@ -44,7 +44,9 @@ public interface IFindingCommentPublicationStorage
     /// <param name="receipt">The outcome for a previously claimed operation key.</param>
     /// <param name="cancellationToken">Cancels the write.</param>
     /// <returns>The retained receipt. A receipt that is already posted is returned unchanged.</returns>
-    /// <exception cref="ReviewStorageException">The store is unavailable or the claim is missing.</exception>
+    /// <exception cref="ReviewStorageException">
+    /// The store is unavailable, the claim is missing, or the commit outcome of the recording is unknown.
+    /// </exception>
     Task<FindingCommentReceipt> CompleteAsync(FindingCommentReceipt receipt, CancellationToken cancellationToken);
 }
 

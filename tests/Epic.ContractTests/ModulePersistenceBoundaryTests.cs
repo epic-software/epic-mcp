@@ -61,7 +61,7 @@ public sealed class ModulePersistenceBoundaryTests
         var reviews = new SqlitePullRequestReviewStorageService(ReviewAdapters.UnitOfWork(path), catalog);
         var pull = new PullRequest(new("github", "example", "native-repository"), 42, null, null, "feature", "main",
             "Retained pull request", "open", false, "Author", null, null, null, DateTimeOffset.UtcNow);
-        await reviews.RetainAsync(workspace, repository, pull, CancellationToken.None);
+        await reviews.SelectForReviewAsync(workspace, repository, pull, CancellationToken.None);
         IIndexCatalogStore index = provider.GetRequiredService<IIndexCatalogStore>();
         index.CreateIndex(new KnowledgeIndex(workspace, "retained", "Retained index", ""), CancellationToken.None);
 

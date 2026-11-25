@@ -176,7 +176,7 @@ public sealed class RepositoryPullRequestTests
             return Task.FromResult(repositoryId == s_repositoryId && identity == Pull(7).Identity);
         }
 
-        public Task RetainAsync(Guid workspaceId, Guid repositoryId, PullRequest pull, CancellationToken cancellationToken)
+        public Task SelectForReviewAsync(Guid workspaceId, Guid repositoryId, PullRequest pull, CancellationToken cancellationToken)
         {
             Assert.Equal(s_repositoryId, repositoryId);
             Retained.Add(pull);

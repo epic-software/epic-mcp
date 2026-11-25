@@ -612,6 +612,7 @@ export function FindingsPage({
                                 : `PR #${row.owner.pullRequestNumber}`}
                               <span aria-hidden="true">/</span>
                               {row.owner.branch ?? row.owner.repositoryName}
+                              {row.owner.pullRequestObservedAt && <span>Last observed <time dateTime={row.owner.pullRequestObservedAt}>{new Date(row.owner.pullRequestObservedAt).toLocaleString()}</time></span>}
                             </p>
                           </TableCell>
                           {columns.location && (

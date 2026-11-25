@@ -1,3 +1,4 @@
+using Epic.Reviews.Data.Sql.Configurations;
 using Microsoft.EntityFrameworkCore;
 
 namespace Epic.Reviews.Data.Sql;

@@ -42,18 +42,17 @@ internal static class ReviewTestData
     internal static async Task RetainDecisionAsync(IFlagDecisionStorageService storage, Guid workspaceId, Flag decided,
         DomainFinding? finding, CancellationToken cancellationToken)
     {
-        await using IFlagDecisionTransaction transaction = await storage.BeginAsync(workspaceId, decided.Id, cancellationToken);
-        await transaction.CommitAsync(decided, finding, cancellationToken);
+        if (!await storage.TryCommitAsync(workspaceId, decided, finding, cancellationToken))
+        {
+            throw new InvalidOperationException("The fixture Flag changed before its verdict.");
+        }
     }
 
     /// <summary>
     /// Reads the aggregate the decision port loads for a retained Flag, without deciding anything.
     /// </summary>
-    internal static async Task<Flag> LoadFlagAsync(IFlagDecisionStorageService storage, Guid workspaceId, FlagId flagId, CancellationToken cancellationToken)
-    {
-        await using IFlagDecisionTransaction transaction = await storage.BeginAsync(workspaceId, flagId, cancellationToken);
-        return transaction.Flag;
-    }
+    internal static Task<Flag> LoadFlagAsync(IFlagDecisionStorageService storage, Guid workspaceId, FlagId flagId, CancellationToken cancellationToken) =>
+        storage.LoadAsync(workspaceId, flagId, cancellationToken);
     /// <summary>
     /// Checks historical artifact inventory without relying on the current pointer or EF domain mappings.
     /// </summary>

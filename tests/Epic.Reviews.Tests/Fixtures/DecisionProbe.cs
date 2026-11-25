@@ -13,7 +13,6 @@ internal sealed class DecisionProbe
 {
     private int _commitCalls;
     private int _completedCommits;
-    private int _disposals;
     /// <summary>
     /// Optionally holds or faults the transaction contract after acquisition and before the real adapter commit method starts.
     /// </summary>
@@ -27,7 +26,6 @@ internal sealed class DecisionProbe
     internal CancellationToken CommitToken { get; private set; }
     internal int CommitCalls => Volatile.Read(ref _commitCalls);
     internal int CompletedCommits => Volatile.Read(ref _completedCommits);
-    internal int Disposals => Volatile.Read(ref _disposals);
 
     /// <summary>
     /// Decorates the real decision store while preserving its database transaction and failure policy.
@@ -44,14 +42,10 @@ internal sealed class DecisionProbe
 
     private sealed class ProbedStorage(IFlagDecisionStorageService inner, DecisionProbe probe) : IFlagDecisionStorageService
     {
-        public async Task<IFlagDecisionTransaction> BeginAsync(Guid workspaceId, FlagId flagId, CancellationToken cancellationToken) =>
-            new ProbedTransaction(await inner.BeginAsync(workspaceId, flagId, cancellationToken), probe);
-    }
+        public Task<Flag> LoadAsync(Guid workspaceId, FlagId flagId, CancellationToken cancellationToken) =>
+            inner.LoadAsync(workspaceId, flagId, cancellationToken);
 
-    private sealed class ProbedTransaction(IFlagDecisionTransaction inner, DecisionProbe probe) : IFlagDecisionTransaction
-    {
-        public Flag Flag => inner.Flag;
-        public async Task CommitAsync(Flag decided, DomainFinding? finding, CancellationToken cancellationToken)
+        public async Task<bool> TryCommitAsync(Guid workspaceId, Flag decided, DomainFinding? finding, CancellationToken cancellationToken)
         {
             Interlocked.Increment(ref probe._commitCalls);
             probe.CommitToken = cancellationToken;
@@ -60,15 +54,14 @@ internal sealed class DecisionProbe
                 await before(cancellationToken);
             }
 
-            await inner.CommitAsync(decided, finding, cancellationToken);
+            bool won = await inner.TryCommitAsync(workspaceId, decided, finding, cancellationToken);
+            if (!won)
+            {
+                return false;
+            }
             Interlocked.Increment(ref probe._completedCommits);
             probe.AfterCommit?.Invoke();
-        }
-
-        public async ValueTask DisposeAsync()
-        {
-            try { await inner.DisposeAsync(); }
-            finally { Interlocked.Increment(ref probe._disposals); }
+            return true;
         }
     }
 }
