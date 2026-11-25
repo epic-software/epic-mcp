@@ -27,6 +27,7 @@ const unknown = "GitHub may have opened this issue. Check the recorded attempt o
 
 export function createFindingIssueDraft(source: IssueDraftSource) {
   let attempt = source.previous
+  let followedOperationKey: string | null = null
   let rejected: OpenFindingIssue | null = null
   let generation = 0
   const listeners = new Set<() => void>()
@@ -41,6 +42,7 @@ export function createFindingIssueDraft(source: IssueDraftSource) {
     source.remember(command)
   }
   function opened(receipt: FindingIssueReceipt) {
+    followedOperationKey = null
     remember(null)
     set({ phase: "opened", issue: receipt.issue, message: "" })
   }
@@ -59,9 +61,14 @@ export function createFindingIssueDraft(source: IssueDraftSource) {
   async function apply(receipt: FindingIssueReceipt) {
     if (receipt.status === "Opened") return opened(receipt)
     if (receipt.status === "Rejected") {
-      rejected = attempt
+      rejected = attempt?.operationKey === receipt.operationKey ? attempt : null
+      followedOperationKey = null
       remember(null)
       return loadTarget(receipt.message ?? "GitHub refused the issue. Review the destination and try again.")
+    }
+    if (receipt.operationKey !== attempt?.operationKey) {
+      followedOperationKey = receipt.operationKey
+      if (attempt) remember(null)
     }
     set({ phase: "uncertain", repositoryUrl: receipt.repositoryUrl ?? state.target?.webUrl ?? state.repositoryUrl,
       message: receipt.message ?? unknown })
@@ -70,13 +77,10 @@ export function createFindingIssueDraft(source: IssueDraftSource) {
     const success = receipts.find(receipt => receipt.status === "Opened")
     if (success) return opened(success)
     const pending = receipts.find(receipt => receipt.status === "Uncertain")
-    if (pending) {
-      const { findingId, revisionId, operationKey, title, body, confirmedVisibility } = pending
-      remember({ findingId, revisionId, operationKey, title, body, confirmedVisibility })
-      set({ repositoryUrl: pending.repositoryUrl ?? state.repositoryUrl })
-    }
-    if (!attempt) return loadTarget()
-    set({ phase: "uncertain", title: attempt.title, body: attempt.body, message: unknown })
+    if (pending) await apply(pending)
+    if (!attempt && !followedOperationKey) return loadTarget()
+    if (attempt) set({ phase: "uncertain", title: attempt.title, body: attempt.body, message: unknown })
+    else if (!pending) set({ phase: "uncertain", message: unknown })
     await check()
     if (state.phase === "uncertain" && !state.target && !state.repositoryUrl) {
       const current = generation
@@ -87,15 +91,19 @@ export function createFindingIssueDraft(source: IssueDraftSource) {
     }
   }
   async function check() {
-    if (!attempt || state.phase !== "uncertain") return
+    const operationKey = followedOperationKey ?? attempt?.operationKey
+    if (!operationKey || state.phase !== "uncertain") return
     const current = ++generation
     set({ phase: "loading", message: "Checking the recorded attempt..." })
     try {
       const receipts = await source.readAttempts(source.findingId)
       if (current !== generation) return
-      const receipt = receipts.find(item => item.status === "Opened" || item.operationKey === attempt?.operationKey)
+      const receipt = receipts.find(item => item.status === "Opened") ?? receipts.find(item => item.operationKey === operationKey)
       if (receipt) return apply(receipt)
-      set({ phase: "uncertain", message: "No receipt is available yet. You can retry this exact attempt without opening a duplicate." })
+      const message = attempt
+        ? "No receipt is available yet. You can retry this exact attempt without opening a duplicate."
+        : "No receipt is available yet."
+      set({ phase: "uncertain", message })
     } catch {
       if (current === generation) set({ phase: "uncertain", message: unknown })
     }
@@ -111,6 +119,7 @@ export function createFindingIssueDraft(source: IssueDraftSource) {
     const operationKey = rejected && rejected.revisionId === source.content.id && rejected.title === title && rejected.body === body && rejected.confirmedVisibility === confirmedVisibility
       ? rejected.operationKey : crypto.randomUUID()
     const command = { findingId: source.findingId, revisionId: source.content.id, title, body, confirmedVisibility, operationKey }
+    followedOperationKey = null
     remember(command)
     await publish(command)
   }
@@ -139,7 +148,7 @@ export function createFindingIssueDraft(source: IssueDraftSource) {
     }
   }
   return { subscribe(listener: () => void) { listeners.add(listener); return () => { listeners.delete(listener) } },
-    snapshot: () => state, canSubmit, start, check, retry, submit,
+    snapshot: () => state, canSubmit, canRetry: () => state.phase === "uncertain" && attempt !== null, start, check, retry, submit,
     edit(next: Partial<Pick<State, "title" | "body" | "confirmed">>) { if (state.phase === "draft") set(next) },
     close() { if (state.phase !== "sending") { generation++; set({ phase: "closed" }) } },
   }

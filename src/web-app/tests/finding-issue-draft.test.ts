@@ -122,3 +122,35 @@ test("an uncertain attempt keeps its verified repository link when GitHub is una
   assert.equal(draft.snapshot().repositoryUrl, "https://github.com/acme/repo")
   assert.equal(networkReads, 0)
 })
+
+for (const publishReturnsReceipt of [true, false]) {
+  test(`a competing publication tracks the other attempt through rejection (${publishReturnsReceipt ? "receipt" : "write conflict"})`, async () => {
+    const pending: FindingIssueReceipt = {
+      findingId: "finding", revisionId: content.id, operationKey: "other-key",
+      title: "Other reviewer’s title", body: "Other reviewer’s text", confirmedVisibility: "Private",
+      status: "Uncertain", issue: null, message: null, openedAt: null,
+    }
+    const { draft, commands, saved, setReceipts } = scenario(() => {
+      if (publishReturnsReceipt) return pending
+      throw new ReviewWriteRejected("Publication already in progress")
+    })
+    await draft.start([])
+    draft.edit({ title: "My title", body: "My text" })
+    setReceipts([pending])
+    await draft.submit()
+    assert.equal(draft.snapshot().phase, "uncertain")
+    assert.notEqual(commands[0].operationKey, pending.operationKey)
+    assert.equal(draft.canRetry(), false)
+    await draft.retry()
+
+    setReceipts([{ ...pending, status: "Rejected", message: "GitHub refused the other attempt." }])
+    await draft.check()
+
+    assert.equal(draft.snapshot().phase, "draft")
+    assert.equal(draft.snapshot().message, "GitHub refused the other attempt.")
+    assert.equal(draft.snapshot().title, "My title")
+    assert.equal(draft.snapshot().body, "My text")
+    assert.equal(saved(), null)
+    assert.equal(commands.length, 1)
+  })
+}

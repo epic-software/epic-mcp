@@ -6,16 +6,16 @@ using Epic.Reviews.Contracts.Git;
 using Epic.Reviews.Contracts.Issues;
 using Epic.Reviews.Contracts.PullRequests;
 using Epic.Testing;
-using Epic.Workspace.Contracts;
 using Epic.Workspace;
+using Epic.Workspace.Contracts;
 using Epic.Workspace.Data.Sql;
 using Epic.Workspace.Domain;
-using WorkspaceAggregate = Epic.Workspace.Domain.Workspace;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.EntityFrameworkCore.Infrastructure;
 using Microsoft.EntityFrameworkCore.Migrations;
 using Microsoft.Extensions.DependencyInjection;
 using Xunit;
+using WorkspaceAggregate = Epic.Workspace.Domain.Workspace;
 
 namespace Epic.Reviews.Tests.Acceptance;
 
