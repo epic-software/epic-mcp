@@ -8,6 +8,7 @@ import {
   Zap,
 } from "lucide-react"
 
+import { FindingIssueDialog, type FindingIssueActions } from "@/components/finding-issue-dialog"
 import { ProviderLink } from "@/components/provider-link"
 import { Button } from "@/components/ui/button"
 import { Card } from "@/components/ui/card"
@@ -166,7 +167,7 @@ export function ConcernSummary({
   )
 }
 
-export function FindingDetailPage({ detail, openLink }: { detail: FindingDetailViewModel; openLink: (url: string) => Promise<void> }) {
+export function FindingDetailPage({ detail, openLink, ...actions }: FindingIssueActions & { detail: FindingDetailViewModel; openLink: (url: string) => Promise<void> }) {
   const [tab, setTab] = useState("overview")
   const { finding, content, remark } = detail
   const primaryCode = primaryCodeExcerpt(content)
@@ -180,6 +181,7 @@ export function FindingDetailPage({ detail, openLink }: { detail: FindingDetailV
             <span className="min-w-0 wrap-anywhere font-mono text-foreground">{finding.displayId ?? finding.id}</span>
           </p>
           <div className="ml-auto flex max-w-full shrink-0 flex-wrap justify-end gap-2">
+            <FindingIssueDialog key={detail.finding.id + ":" + content.id} detail={detail} openLink={openLink} {...actions} />
             <Button size="sm" variant="outline" onClick={() => setTab("code")}>
               <FileCode2 />
               Open reviewed code

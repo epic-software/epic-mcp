@@ -12,7 +12,7 @@ Do not include credentials, private data, or sensitive reports in issues, pull r
 ## C# conventions
 
 - Follow [Microsoft's C# conventions](https://learn.microsoft.com/en-us/dotnet/csharp/fundamentals/coding-style/coding-conventions), with repository `.editorconfig` settings as the local policy. Apply formatting to changed files so unrelated code stays reviewable.
-- Production assemblies must not grant friend access. Use documented public contracts for cross-assembly collaboration. Test public behavior through owned ports, registered composition, controlled transports and SQL contracts. Keep implementation helpers and storage rows private. [The compiled assembly check](tests/Epic.Architecture.Tests/LayeringTests.cs) enforces this for every production project.
+- Production assemblies may grant friend access only to repository test projects under `tests/` that declare `<IsTestProject>true</IsTestProject>`. Use documented public contracts for collaboration between production assemblies. Test public behavior through owned ports, registered composition, controlled transports and SQL contracts. Keep implementation helpers and storage rows private. [The compiled assembly check](tests/Epic.Architecture.Tests/LayeringTests.cs) enforces this for every production project.
 - Keep dependency direction and test requirements aligned with [module dependency checks](tests/Epic.Architecture.Tests/LayeringTests.cs). Use behavioral tests for workflows and dependency checks for architecture.
 - New fields follow [Microsoft's naming conventions](https://learn.microsoft.com/en-us/dotnet/csharp/fundamentals/coding-style/identifier-names): `_camelCase` for private instance fields and `s_camelCase` for static fields. Keep the existing behavior-oriented test method names.
 

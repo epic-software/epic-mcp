@@ -21,6 +21,18 @@ internal static class GitHubRoutes
 
     internal static GitHubRoute GraphQl { get; } = new("graphql", "graphql");
 
+    /// <summary>
+    /// Addresses the repository itself: its identity, its visibility and whether it takes issues.
+    /// </summary>
+    internal static GitHubRoute RepositoryRoot(GitHubRepositoryAddress address) => new(RepositoryPath(address), Repository);
+
+    /// <summary>
+    /// Addresses the issues of a repository, where a new issue is opened.
+    /// </summary>
+    internal static GitHubRoute Issues(GitHubRepositoryAddress address) => new(
+        $"{RepositoryPath(address)}/issues",
+        Repository + "/issues");
+
     internal static GitHubRoute OpenPullRequests(GitHubRepositoryAddress address) => new(
         $"{RepositoryPath(address)}/pulls?state=open&sort=created&direction=desc",
         Repository + "/pulls");

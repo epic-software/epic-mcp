@@ -109,7 +109,7 @@ Set your organization URL, `https://dev.azure.com/<organization>`, under **Setti
 
 ### GitHub connector
 
-Create a [GitHub token](https://docs.github.com/en/authentication/keeping-your-account-and-data-secure/managing-your-personal-access-tokens) with access to the repositories you want to review. It needs read access to pull requests, contents, commit statuses and checks. Comment writes need pull request write access.
+Create a [GitHub token](https://docs.github.com/en/authentication/keeping-your-account-and-data-secure/managing-your-personal-access-tokens) with access to the repositories you want to review. It needs read access to pull requests, contents, commit statuses and checks. Comment writes need pull request write access. Opening an issue from a Finding needs issue write access.
 
 ```powershell
 $env:EPIC_GITHUB_TOKEN = '<your-token>'

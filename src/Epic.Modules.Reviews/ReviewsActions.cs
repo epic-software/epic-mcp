@@ -21,9 +21,9 @@ internal static class ReviewsActions
     internal const string Query = "reviews.query";
 
     /// <summary>
-    /// Publishes a Finding comment to the external provider; separate from <see cref="Register"/> so a caller
-    /// allowed to register local Findings cannot write to Azure DevOps or GitHub. Tool-only: the HTTP shell
-    /// dispatches no publish action.
+    /// Publishes a Finding comment or opens an issue at the external provider; separate from
+    /// <see cref="Register"/> so a caller allowed to register local Findings cannot write to Azure DevOps or
+    /// GitHub. Tool-only: the HTTP shell dispatches no publish action.
     /// </summary>
     internal const string Publish = "reviews.publish";
 

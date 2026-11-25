@@ -1,13 +1,10 @@
-using System.Diagnostics.CodeAnalysis;
 
 namespace Epic.Workspace.Data.Sql.Rows;
 
 /// <summary>
 /// Stores one remote of a repository, with the provider endpoint it is hosted on when that is known.
 /// </summary>
-/// <remarks>This adapter reads remotes and never writes them. Registration records local checkouts only.</remarks>
-[SuppressMessage("Performance", "CA1812:Avoid uninstantiated internal classes",
-    Justification = "EF Core creates the row when it reads the table. Nothing in this adapter writes it.")]
+/// <remarks>Workspace registration records local checkouts only. Verified hosted identities are pinned separately.</remarks>
 internal sealed class RepositoryRemoteRow
 {
     /// <summary>

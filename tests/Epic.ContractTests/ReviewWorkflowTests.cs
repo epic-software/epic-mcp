@@ -212,6 +212,51 @@ public sealed class ReviewWorkflowTests
     }
 
     [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task Overview_ReadsOnlyTheStoredDocumentsOfTheRequestedPage(bool findingPage)
+    {
+        using var directory = new TemporaryDirectory();
+        Fixture fixture = await Fixture.CreateAsync(directory);
+        for (var i = 0; i < 5; i++)
+        {
+            await fixture.RaiseAsync("page-" + i);
+        }
+
+        await fixture.DecideAsync("page-0", FlagVerdict.Accepted);
+        await fixture.DecideAsync("page-3", FlagVerdict.Accepted);
+        await fixture.DecideAsync("page-4", FlagVerdict.Accepted);
+        await using (EpicDbContext db = EpicDbContextFactory.Create(fixture.Path))
+        {
+            // The second-newest Flag and Finding share the look-ahead revision for a one-item page.
+            const string Damaged = "{";
+            await db.Database.ExecuteSqlAsync($"UPDATE ContentRevisions SET ContentJson = {Damaged} WHERE RevisionId = 'flag-page-3'");
+        }
+
+        // Keep the other collection out of scope so each case exercises its paging path independently.
+        ReviewSnapshot newest = await fixture.Query.ReadAsync(
+            new(fixture.Workspace, 1, FindingCursor: findingPage ? null : 0L, FlagCursor: findingPage ? 0L : null),
+            CancellationToken.None);
+        long? nextCursor;
+        if (findingPage)
+        {
+            Assert.Equal("page-4", Assert.Single(newest.Findings.Items).SourceFlagId);
+            nextCursor = newest.Findings.NextCursor;
+        }
+        else
+        {
+            Assert.Equal("page-4", Assert.Single(newest.Flags.Items).Id);
+            nextCursor = newest.Flags.NextCursor;
+        }
+
+        Assert.NotNull(nextCursor);
+        ReviewStorageException damaged = await Assert.ThrowsAsync<ReviewStorageException>(() => fixture.Query.ReadAsync(
+            new(fixture.Workspace, 1, FindingCursor: findingPage ? nextCursor : 0L, FlagCursor: findingPage ? 0L : nextCursor),
+            CancellationToken.None));
+        Assert.Equal(ReviewStorageFailure.Unavailable, damaged.Failure);
+    }
+
+    [Theory]
     [InlineData(false, "Title")]
     [InlineData(false, "ShortDescription")]
     [InlineData(false, "Severity")]

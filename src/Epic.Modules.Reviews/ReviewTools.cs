@@ -2,6 +2,7 @@ using System.ComponentModel;
 using Epic.Mcp;
 using Epic.Reviews.Contracts;
 using Epic.Reviews.Contracts.Comments;
+using Epic.Reviews.Contracts.Issues;
 using Microsoft.Extensions.DependencyInjection;
 using ModelContextProtocol.Extensions.Apps;
 using ModelContextProtocol.Protocol;
@@ -20,22 +21,28 @@ namespace Epic.Modules.Reviews;
 /// <param name="catalog">The review inventory and detail reads.</param>
 /// <param name="decisions">The Flag decision use case.</param>
 /// <param name="comments">The Finding comment publication use case.</param>
+/// <param name="issues">The use case that opens an issue for a Finding.</param>
 /// <param name="actor">Names who decides a Flag.</param>
 /// <param name="authorization">Caller permission and operation-budget policy.</param>
 internal sealed class ReviewTools(IReviewQueryService catalog, IFlagDecisionService decisions, IFindingCommentService comments,
-    IDecisionActor actor, ICapabilityAuthorization authorization)
+    IFindingIssueService issues, IDecisionActor actor, ICapabilityAuthorization authorization)
 {
     private const string ListName = "workspace_findings_list";
     private const string DecideName = "workspace_flag_decide";
     private const string FindingDetailName = "reviews_finding_detail";
     private const string FlagDetailName = "reviews_flag_detail";
     private const string PostCommentName = "reviews_finding_comment_post";
+    private const string IssueTargetName = "reviews_finding_issue_target";
+    private const string OpenIssueName = "reviews_finding_issue_open";
 
     /// <summary>
     /// Declares the tools this class registers when Reviews can attach to Workspace.
     /// </summary>
     internal static IReadOnlyList<McpFeature> Features { get; } =
-        [new("tool", ListName), new("tool", DecideName), new("tool", FindingDetailName), new("tool", FlagDetailName), new("tool", PostCommentName)];
+    [
+        new("tool", ListName), new("tool", DecideName), new("tool", FindingDetailName), new("tool", FlagDetailName),
+        new("tool", PostCommentName), new("tool", IssueTargetName), new("tool", OpenIssueName)
+    ];
 
     /// <summary>
     /// Binds the tools to the app resource that Workspace contributes.
@@ -44,7 +51,11 @@ internal sealed class ReviewTools(IReviewQueryService catalog, IFlagDecisionServ
     /// <param name="resourceUri">App resource the tools attach to.</param>
     internal static void Register(IMcpServerBuilder server, string resourceUri)
     {
-        string[] methods = [nameof(ListFindingsAsync), nameof(DecideFlagAsync), nameof(FindFindingAsync), nameof(FindFlagAsync), nameof(PostCommentAsync)];
+        string[] methods =
+        [
+            nameof(ListFindingsAsync), nameof(DecideFlagAsync), nameof(FindFindingAsync), nameof(FindFlagAsync),
+            nameof(PostCommentAsync), nameof(ReadIssueTargetAsync), nameof(OpenIssueAsync)
+        ];
         server.WithTools(methods.Select(method =>
         {
             var tool = McpServerTool.Create(typeof(ReviewTools).GetMethod(method)!,
@@ -71,6 +82,38 @@ internal sealed class ReviewTools(IReviewQueryService catalog, IFlagDecisionServ
         string body, CommentAnchorDto? placement = null, CancellationToken cancellationToken = default) =>
         ReviewsToolPolicy.RunAsync(authorization, [ReviewsActions.WorkspaceWrite, ReviewsActions.Publish], () =>
             comments.PostAsync(new PostFindingComment(workspaceId, findingId, revisionId, operationKey, body, placement), cancellationToken));
+
+    /// <summary>
+    /// Reads from the provider where the issue of a Finding would be opened and who could read it there.
+    /// </summary>
+    /// <param name="workspaceId">The workspace whose registered repositories define review scope.</param>
+    /// <param name="findingId">Retained Finding identity.</param>
+    /// <param name="cancellationToken">Cancels admission and the provider read.</param>
+    /// <returns>The repository, its visibility and whether it takes issues, or an error result.</returns>
+    [McpServerTool(Name = IssueTargetName, ReadOnly = false, Destructive = false, Idempotent = true)]
+    [Description("Verifies the repository and audience for a Finding's issue and retains a verified repository identity locally. Does not open an issue.")]
+    public Task<CallToolResult> ReadIssueTargetAsync(Guid workspaceId, string findingId, CancellationToken cancellationToken) =>
+        ReviewsToolPolicy.RunAsync(authorization, [ReviewsActions.WorkspaceWrite, ReviewsActions.Publish], () =>
+            issues.GetTargetAsync(workspaceId, findingId, cancellationToken));
+
+    /// <summary>
+    /// Opens one issue with the exact title and text in the repository the Finding belongs to.
+    /// </summary>
+    /// <param name="workspaceId">The workspace whose registered repositories define review scope.</param>
+    /// <param name="findingId">Retained Finding identity.</param>
+    /// <param name="revisionId">Revision whose evidence the issue describes.</param>
+    /// <param name="operationKey">Caller-owned replay identity of the issue.</param>
+    /// <param name="title">Exact issue title: one line.</param>
+    /// <param name="body">Exact issue text.</param>
+    /// <param name="confirmedVisibility">The visibility the target read reported and the author accepted.</param>
+    /// <param name="cancellationToken">Cancels before dispatch; a dispatched issue is never recalled.</param>
+    /// <returns>The issue receipt, or an error result.</returns>
+    [McpServerTool(Name = OpenIssueName, ReadOnly = false, Destructive = false, Idempotent = true)]
+    [Description("Opens one GitHub issue with the exact title and text for a Finding, in the repository the Finding belongs to. Pass the visibility that the issue target reported. Reuse the operation key and payload after response loss.")]
+    public Task<CallToolResult> OpenIssueAsync(Guid workspaceId, string findingId, string revisionId, Guid operationKey,
+        string title, string body, RepositoryVisibility confirmedVisibility, CancellationToken cancellationToken = default) =>
+        ReviewsToolPolicy.RunAsync(authorization, [ReviewsActions.WorkspaceWrite, ReviewsActions.Publish], () =>
+            issues.OpenAsync(new OpenFindingIssue(workspaceId, findingId, revisionId, operationKey, title, body, confirmedVisibility), cancellationToken));
 
     /// <summary>
     /// Reads one page of Findings and one page of Flags from the same committed state.

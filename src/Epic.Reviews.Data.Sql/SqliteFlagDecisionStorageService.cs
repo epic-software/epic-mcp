@@ -1,7 +1,8 @@
 using Epic.Reviews.Contracts;
+using Epic.Reviews.Data.Sql.RowMappers;
+using Epic.Reviews.Data.Sql.Rows;
 using Epic.Reviews.Domain.Flag;
 using Epic.Workspace.Contracts;
-using Microsoft.EntityFrameworkCore;
 using DomainFinding = Epic.Reviews.Domain.Finding;
 
 namespace Epic.Reviews.Data.Sql;
@@ -16,53 +17,47 @@ public sealed class SqliteFlagDecisionStorageService(ReviewsUnitOfWork unitOfWor
     private const string UncertainDecision = "The decision outcome is uncertain. Retry the same verdict to reconcile it.";
 
     /// <inheritdoc/>
-    public async Task<IFlagDecisionTransaction> BeginAsync(Guid workspaceId, FlagId flagId, CancellationToken cancellationToken)
+    public Task<Flag> LoadAsync(Guid workspaceId, FlagId flagId, CancellationToken cancellationToken)
     {
         ArgumentNullException.ThrowIfNull(flagId);
-        ReviewsWriteTransaction transaction = await unitOfWork.BeginWriteAsync(cancellationToken);
-        try
+        return unitOfWork.ReadAsync(async db =>
         {
-            string id = flagId.Value;
-            FlagRow row = await transaction.ReadAsync(session =>
-            {
-                // The catalog is read under the same failure policy as the Flag itself.
-                string[] repositories = catalog.ListRepositories(workspaceId, cancellationToken: cancellationToken)
-                    .Select(checkout => checkout.RepositoryId.ToString("D")).ToArray();
-                return session.Db.Set<FlagRow>()
-                    .Include(flag => flag.Revision)
-                    .Include(flag => flag.Decision)
-                    .SingleOrDefaultAsync(flag => flag.FlagId == id && repositories.Contains(flag.RepositoryId), cancellationToken);
-            }) ?? throw new FlagNotFoundException(id);
-            Flag retained = await transaction.ReadAsync(_ => Task.FromResult(ReviewRowMapper.ToFlag(row)));
-            return new DecisionTransaction(transaction, row, retained);
-        }
-        catch
-        {
-            await transaction.DisposeAsync();
-            throw;
-        }
+            string[] repositories = catalog.ListStoredRepositoryIds(workspaceId, cancellationToken);
+            FlagRow row = await db.FlagStore.FindAsync(flagId.Value, repositories, cancellationToken).ConfigureAwait(false)
+                ?? throw new FlagNotFoundException(flagId.Value);
+            return FlagRowMapper.ToFlag(row);
+        }, cancellationToken);
     }
 
-    private sealed class DecisionTransaction(ReviewsWriteTransaction transaction, FlagRow row, Flag flag) : IFlagDecisionTransaction
+    /// <inheritdoc/>
+    public async Task<bool> TryCommitAsync(Guid workspaceId, Flag decided, DomainFinding? finding, CancellationToken cancellationToken)
     {
-        public Flag Flag => flag;
-
-        public Task CommitAsync(Flag decided, DomainFinding? finding, CancellationToken cancellationToken)
+        ArgumentNullException.ThrowIfNull(decided);
+        FlagDecision decision = decided.Decision ?? throw new ArgumentException("A decided Flag carries its decision.", nameof(decided));
+        // The application has already chosen the verdict. Only validation and persistence hold the writer lock.
+        await using ReviewsDbContext db = await unitOfWork.BeginWriteAsync(cancellationToken).ConfigureAwait(false);
+        try
         {
-            ArgumentNullException.ThrowIfNull(decided);
-            FlagDecision decision = decided.Decision ?? throw new ArgumentException("A decided Flag carries its decision.", nameof(decided));
-            return transaction.CompleteAsync(async session =>
+            string[] repositories = catalog.ListStoredRepositoryIds(workspaceId, cancellationToken);
+            FlagRow row = await db.FlagStore.FindAsync(decided.Id.Value, repositories, cancellationToken).ConfigureAwait(false)
+                ?? throw new FlagNotFoundException(decided.Id.Value);
+            if (row.Decision is not null || row.RevisionId != decided.DraftContentRevisionId.RevisionId.Value)
             {
-                if (finding is not null)
-                {
-                    await session.Findings.AddAsync(finding, row.RepositoryId, row.PullRequestId, cancellationToken);
-                }
+                return false;
+            }
 
-                row.State = decided.State.ToString();
-                session.Db.Add(ReviewRowMapper.ToRow(decision, row));
-            }, UncertainDecision, cancellationToken);
+            if (finding is not null)
+            {
+                await db.FindingStore.AddAsync(finding, row.RepositoryId, row.PullRequestId, cancellationToken).ConfigureAwait(false);
+            }
+
+            db.FlagStore.AddDecision(row, decided.State, decision);
+            await ReviewsUnitOfWork.SaveAndCommitAsync(db, UncertainDecision, cancellationToken).ConfigureAwait(false);
+            return true;
         }
-
-        public ValueTask DisposeAsync() => transaction.DisposeAsync();
+        catch (Exception error) when (ReviewStorageFailures.Translate(error) is { } translated)
+        {
+            throw translated;
+        }
     }
 }

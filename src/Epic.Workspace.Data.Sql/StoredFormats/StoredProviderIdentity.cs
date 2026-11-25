@@ -4,12 +4,11 @@ using Epic.Workspace.Contracts;
 namespace Epic.Workspace.Data.Sql.StoredFormats;
 
 /// <summary>
-/// Reads the stored document that holds a provider's own identity of a repository.
+/// Formats the stored document that holds a provider's own identity of a repository.
 /// </summary>
 /// <remarks>
 /// The document is a JSON object with three text members whose names are frozen here. They do not follow
-/// the names of a C# type, so a rename cannot change how retained rows are read. Nothing in this adapter
-/// writes the document, so there is no writer. The function is pure and safe from any thread.
+/// the names of a C# type, so a rename cannot change how retained rows are read or written.
 /// </remarks>
 internal static class StoredProviderIdentity
 {
@@ -46,6 +45,14 @@ internal static class StoredProviderIdentity
             throw new InvalidDataException(Invalid, error);
         }
     }
+
+    /// <summary>Writes the verified identity using the frozen member names.</summary>
+    internal static string Write(ProviderRepositoryDto identity) => JsonSerializer.Serialize(new Dictionary<string, string>
+    {
+        [Provider] = identity.Provider,
+        [Organization] = identity.Organization,
+        [NativeRepositoryId] = identity.NativeRepositoryId
+    });
 
     private static string Text(JsonElement document, string name) =>
         document.ValueKind == JsonValueKind.Object

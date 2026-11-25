@@ -2,7 +2,9 @@ import assert from "node:assert/strict"
 import { test } from "node:test"
 import { createReviewFeed, ReviewDecisionConflict } from "../src/lib/review-feed.ts"
 import { ReviewDecisionRejected } from "../src/lib/review-gateway.ts"
-import type { FindingCommentReceipt, PostFindingComment, EvidenceRevision, FindingSummary, FlagDecisionReceipt, FlagSummary, ReviewSnapshot } from "../src/lib/review-contracts.ts"
+import { projectReviews } from "../src/lib/review-projection.ts"
+import { canDecideFlag, reviewRows } from "../src/lib/finding-navigation.ts"
+import type { FindingCommentReceipt, FindingIssueReceipt, OpenFindingIssue, PostFindingComment, EvidenceRevision, FindingSummary, FlagDecisionReceipt, FlagSummary, ReviewSnapshot } from "../src/lib/review-contracts.ts"
 
 function deferred<T>() {
   let resolve!: (value: T) => void
@@ -31,7 +33,8 @@ test("comment publication shares pending intent and preserves acknowledged statu
   const feed = createReviewFeed({
     readReviewOverview: async () => ({ findings: { items: [finding], nextCursor: null }, flags: { items: [], nextCursor: null } }),
     readFindingDetail: async () => ({ summary: finding, initialRevision: evidence, currentRevision: evidence, comments: [] }), readFlagDetail: unused,
-    decideFlag: unused, postFindingComment: async actual => { writes++; assert.deepEqual(actual, command); return delivery.promise },
+    decideFlag: unused, readFindingIssueTarget: unused, openFindingIssue: unused,
+    postFindingComment: async actual => { writes++; assert.deepEqual(actual, command); return delivery.promise },
   })
   await feed.start()
   await feed.readDetail("Finding", finding.id)
@@ -50,6 +53,42 @@ test("comment publication shares pending intent and preserves acknowledged statu
   await assert.rejects(feed.postFindingComment(command), error => (error as Error).name === "AbortError")
 })
 
+test("opening an issue shares pending intent, reads the target in the session and keeps the opened state through stale reads", async () => {
+  const delivery = deferred<FindingIssueReceipt>()
+  const command: OpenFindingIssue = { findingId: finding.id, revisionId: revision.id, operationKey: "issue-operation", title: "Exact title", body: "Exact text", confirmedVisibility: "Private" }
+  const opened: FindingIssueReceipt = { ...command, status: "Opened", message: null, openedAt: "2026-11-16T12:00:00Z",
+    issue: { repository: { provider: "github", organization: "https://github.com/acme", nativeRepositoryId: "42" }, number: 55, issueId: "6430608264", webUrl: "https://github.com/acme/repo/issues/55" } }
+  let writes = 0
+  const feed = createReviewFeed({
+    readReviewOverview: async () => ({ findings: { items: [finding], nextCursor: null }, flags: { items: [], nextCursor: null } }),
+    readFindingDetail: async () => ({ summary: finding, initialRevision: evidence, currentRevision: evidence, comments: [] }), readFlagDetail: unused,
+    decideFlag: unused, postFindingComment: unused,
+    readFindingIssueTarget: async (findingId, signal) => {
+      assert.equal(findingId, finding.id)
+      assert.ok(signal)
+      return { repositoryName: "Repository", webUrl: "https://github.com/acme/repo", visibility: "Private", acceptsIssues: true }
+    },
+    openFindingIssue: async actual => { writes++; assert.deepEqual(actual, command); return delivery.promise },
+  })
+  await feed.start()
+  await feed.readDetail("Finding", finding.id)
+  assert.equal((await feed.readFindingIssueTarget(finding.id)).visibility, "Private")
+  const first = feed.openFindingIssue(command)
+  const second = feed.openFindingIssue(command)
+  await assert.rejects(feed.openFindingIssue({ ...command, title: "Different title" }), /different issue/)
+  assert.equal(writes, 1)
+  delivery.resolve(opened)
+  assert.deepEqual(await first, opened)
+  assert.deepEqual(await second, opened)
+  await feed.refresh()
+  assert.equal(feed.getSnapshot().snapshot.findings.items[0].hasPostedComment, undefined)
+  assert.deepEqual(feed.getSnapshot().findingDetails[finding.id].issues, [opened])
+  assert.throws(() => { (feed.getSnapshot().issues[command.operationKey] as FindingIssueReceipt).title = "External mutation" }, TypeError)
+  feed.dispose()
+  await assert.rejects(feed.openFindingIssue(command), error => (error as Error).name === "AbortError")
+  await assert.rejects(feed.readFindingIssueTarget(finding.id), error => (error as Error).name === "AbortError")
+})
+
 async function overviewSettled(feed: ReturnType<typeof createReviewFeed>) {
   if (feed.getSnapshot().overview.status !== "loading") return
   await new Promise<void>(resolve => {
@@ -65,7 +104,7 @@ for (const paginationFirst of [true, false]) test("decision refresh invalidates 
   const refresh = deferred<ReviewSnapshot>()
   const signals: AbortSignal[] = []
   let reads = 0
-  const feed = createReviewFeed({ postFindingComment: unused,
+  const feed = createReviewFeed({ postFindingComment: unused, readFindingIssueTarget: unused, openFindingIssue: unused,
     readReviewOverview: async (_query, signal) => {
       signals.push(signal!)
       return ++reads === 1 ? snapshot() : reads === 2 ? oldPage.promise : refresh.promise
@@ -93,7 +132,7 @@ for (const verdict of ["Accepted", "Dismissed"] as const) test("a committed " + 
   const saved = { ...receipt, verdict, findingId: verdict === "Accepted" ? "finding" : null }
   let reads = 0
   let writes = 0
-  const feed = createReviewFeed({ postFindingComment: unused,
+  const feed = createReviewFeed({ postFindingComment: unused, readFindingIssueTarget: unused, openFindingIssue: unused,
     readReviewOverview: async () => { if (++reads === 2) throw new Error("Read unavailable"); return snapshot() },
     decideFlag: async () => { writes++; return saved }, readFindingDetail: unused,
     readFlagDetail: async () => ({ summary: flag, revision: evidence }),
@@ -114,7 +153,7 @@ for (const verdict of ["Accepted", "Dismissed"] as const) test("a committed " + 
 })
 
 test("a failed decision keeps the Flag raised and propagates the write failure", async () => {
-  const feed = createReviewFeed({ postFindingComment: unused, readReviewOverview: async () => snapshot(), decideFlag: async () => { throw new Error("Write rejected") },
+  const feed = createReviewFeed({ postFindingComment: unused, readFindingIssueTarget: unused, openFindingIssue: unused, readReviewOverview: async () => snapshot(), decideFlag: async () => { throw new Error("Write rejected") },
     readFindingDetail: unused, readFlagDetail: unused })
   await feed.start()
   await assert.rejects(feed.decideFlag(flag.id, "Accepted", revision.id), /Write rejected/)
@@ -127,7 +166,7 @@ test("restarting the feed ignores late pages and late details from the old sessi
   const old = deferred<ReviewSnapshot>()
   const detail = deferred<{ summary: FlagSummary; revision: EvidenceRevision }>()
   let reads = 0
-  const feed = createReviewFeed({ postFindingComment: unused,
+  const feed = createReviewFeed({ postFindingComment: unused, readFindingIssueTarget: unused, openFindingIssue: unused,
     readReviewOverview: async () => ++reads === 2 ? old.promise : snapshot([], null),
     decideFlag: async () => receipt, readFindingDetail: unused, readFlagDetail: async () => detail.promise,
   })
@@ -146,7 +185,7 @@ test("restarting the feed ignores late pages and late details from the old sessi
 
 test("a detail opened during initial overview loading survives that overview response", async () => {
   const overview = deferred<ReviewSnapshot>()
-  const feed = createReviewFeed({ postFindingComment: unused, readReviewOverview: async () => overview.promise,
+  const feed = createReviewFeed({ postFindingComment: unused, readFindingIssueTarget: unused, openFindingIssue: unused, readReviewOverview: async () => overview.promise,
     decideFlag: async () => receipt, readFindingDetail: unused,
     readFlagDetail: async () => ({ summary: flag, revision: evidence }) })
   const loading = feed.start()
@@ -161,7 +200,7 @@ test("a navigation detail started during a pending decision survives its automat
   const write = deferred<FlagDecisionReceipt>()
   const detail = deferred<{ summary: FindingSummary; initialRevision: EvidenceRevision; currentRevision: EvidenceRevision }>()
   const outside = { ...finding, id: "outside-page" }
-  const feed = createReviewFeed({ postFindingComment: unused,
+  const feed = createReviewFeed({ postFindingComment: unused, readFindingIssueTarget: unused, openFindingIssue: unused,
     readReviewOverview: async () => snapshot(), decideFlag: async () => write.promise,
     readFindingDetail: async () => detail.promise, readFlagDetail: unused,
   })
@@ -181,7 +220,7 @@ test("a navigation detail started during a pending decision survives its automat
 test("a write receipt is returned without waiting for a slow overview refresh", async () => {
   const overview = deferred<ReviewSnapshot>()
   let reads = 0
-  const feed = createReviewFeed({ postFindingComment: unused,
+  const feed = createReviewFeed({ postFindingComment: unused, readFindingIssueTarget: unused, openFindingIssue: unused,
     readReviewOverview: async () => ++reads === 1 ? snapshot() : overview.promise,
     decideFlag: async () => receipt, readFindingDetail: unused, readFlagDetail: unused,
   })
@@ -198,7 +237,7 @@ test("a write receipt is returned without waiting for a slow overview refresh", 
 test("inactive write and detail operations reject with cancellation without calling the gateway", async () => {
   let calls = 0
   const fail = async (): Promise<never> => { calls++; throw new Error("Unexpected request") }
-  const feed = createReviewFeed({ postFindingComment: unused, readReviewOverview: async () => snapshot(), decideFlag: fail,
+  const feed = createReviewFeed({ postFindingComment: unused, readFindingIssueTarget: unused, openFindingIssue: unused, readReviewOverview: async () => snapshot(), decideFlag: fail,
     readFindingDetail: fail, readFlagDetail: fail })
   for (const started of [false, true]) {
     if (started) { await feed.start(); feed.dispose() }
@@ -210,7 +249,7 @@ test("inactive write and detail operations reject with cancellation without call
 
 test("read state owns its payloads and external mutation cannot bypass subscriptions", async () => {
   const source = structuredClone(snapshot())
-  const feed = createReviewFeed({ postFindingComment: unused, readReviewOverview: async () => source, decideFlag: async () => receipt,
+  const feed = createReviewFeed({ postFindingComment: unused, readFindingIssueTarget: unused, openFindingIssue: unused, readReviewOverview: async () => source, decideFlag: async () => receipt,
     readFindingDetail: unused, readFlagDetail: unused })
   await feed.start()
   let notifications = 0
@@ -227,7 +266,7 @@ test("read state owns its payloads and external mutation cannot bypass subscript
 test("concurrent identical decisions share one write and an opposite pending verdict is rejected", async () => {
   const write = deferred<FlagDecisionReceipt>()
   let writes = 0
-  const feed = createReviewFeed({ postFindingComment: unused, readReviewOverview: async () => snapshot(),
+  const feed = createReviewFeed({ postFindingComment: unused, readFindingIssueTarget: unused, openFindingIssue: unused, readReviewOverview: async () => snapshot(),
     decideFlag: async () => { writes++; return write.promise }, readFindingDetail: unused, readFlagDetail: unused })
   await feed.start()
   const first = feed.decideFlag(flag.id, "Accepted", revision.id)
@@ -242,7 +281,7 @@ test("concurrent identical decisions share one write and an opposite pending ver
 
 test("a late Flag detail cannot replace an acknowledged terminal verdict", async () => {
   const detail = deferred<{ summary: FlagSummary; revision: EvidenceRevision }>()
-  const feed = createReviewFeed({ postFindingComment: unused, readReviewOverview: async () => snapshot(), decideFlag: async () => receipt,
+  const feed = createReviewFeed({ postFindingComment: unused, readFindingIssueTarget: unused, openFindingIssue: unused, readReviewOverview: async () => snapshot(), decideFlag: async () => receipt,
     readFindingDetail: unused, readFlagDetail: async () => detail.promise })
   await feed.start()
   const reading = feed.readDetail("Flag", flag.id)
@@ -257,7 +296,7 @@ test("a late Flag detail cannot replace an acknowledged terminal verdict", async
 for (const verdict of ["Accepted", "Dismissed"] as const) test("an uncertain " + verdict + " intent survives refresh and restart until its exact command reconciles", async () => {
   const saved = { ...receipt, verdict, findingId: verdict === "Accepted" ? "finding" : null }
   const commands: { id: string; verdict: string; expectedRevisionId: string }[] = []
-  const feed = createReviewFeed({ postFindingComment: unused, readReviewOverview: async () => snapshot(),
+  const feed = createReviewFeed({ postFindingComment: unused, readFindingIssueTarget: unused, openFindingIssue: unused, readReviewOverview: async () => snapshot(),
     decideFlag: async (id, chosen, expectedRevisionId) => {
       commands.push({ id, verdict: chosen, expectedRevisionId })
       if (commands.length === 1) throw new Error("Response lost")
@@ -279,7 +318,7 @@ for (const verdict of ["Accepted", "Dismissed"] as const) test("an uncertain " +
 
 test("a definite server rejection releases intent while an unknown commit retains it", async () => {
   let fail: Error = new ReviewDecisionRejected("The Flag evidence changed")
-  const feed = createReviewFeed({ postFindingComment: unused, readReviewOverview: async () => snapshot(),
+  const feed = createReviewFeed({ postFindingComment: unused, readFindingIssueTarget: unused, openFindingIssue: unused, readReviewOverview: async () => snapshot(),
     decideFlag: async () => { throw fail }, readFindingDetail: unused, readFlagDetail: unused })
   await feed.start()
   await assert.rejects(feed.decideFlag(flag.id, "Accepted", revision.id), ReviewDecisionRejected)
@@ -294,7 +333,7 @@ test("a definite server rejection releases intent while an unknown commit retain
 test("a durable terminal read resolves an uncertain attempt without another decision write", async () => {
   let terminal = false
   let writes = 0
-  const feed = createReviewFeed({ postFindingComment: unused,
+  const feed = createReviewFeed({ postFindingComment: unused, readFindingIssueTarget: unused, openFindingIssue: unused,
     readReviewOverview: async () => snapshot(terminal ? [{ ...flag, status: "Accepted", decision: receipt }] : [flag]),
     decideFlag: async () => { writes++; throw new Error("Response lost") }, readFindingDetail: unused, readFlagDetail: unused })
   await feed.start()
@@ -311,7 +350,7 @@ test("a durable terminal read resolves an uncertain attempt without another deci
 test("a terminal detail resolves uncertainty and survives a later stale overview", async () => {
   let writes = 0
   let reads = 0
-  const feed = createReviewFeed({ postFindingComment: unused, readReviewOverview: async () => snapshot(),
+  const feed = createReviewFeed({ postFindingComment: unused, readFindingIssueTarget: unused, openFindingIssue: unused, readReviewOverview: async () => snapshot(),
     decideFlag: async () => { writes++; throw new Error("Response lost") }, readFindingDetail: unused,
     readFlagDetail: async () => ({ summary: ++reads === 1 ? { ...flag, status: "Accepted", decision: receipt } : flag, revision: evidence }) })
   await feed.start()
@@ -326,4 +365,225 @@ test("a terminal detail resolves uncertainty and survives a later stale overview
   await assert.rejects(feed.decideFlag(flag.id, "Accepted", "unreviewed-revision"), ReviewDecisionConflict)
   assert.equal(writes, 1)
   feed.dispose()
+})
+function projectedFlags(feed: ReturnType<typeof createReviewFeed>) {
+  const state = feed.getSnapshot()
+  return reviewRows(projectReviews(state.snapshot.findings.items, state.snapshot.flags.items,
+    Object.values(state.findingDetails), Object.values(state.flagDetails)), "flags")
+}
+
+for (const operation of ["refresh", "loadMore"] as const) test(operation + " invalidates obsolete Flag evidence and reopening loads the current revision", async () => {
+  let current = flag
+  const feed = createReviewFeed({ postFindingComment: unused, decideFlag: unused, readFindingDetail: unused, readFindingIssueTarget: unused, openFindingIssue: unused,
+    readReviewOverview: async () => snapshot([current]),
+    readFlagDetail: async () => ({ summary: current, revision: { ...evidence, ...current.revision } }) })
+  await feed.start()
+  await feed.readDetail("Flag", flag.id)
+  assert.equal(canDecideFlag(projectedFlags(feed)[0], false, ""), true)
+  current = { ...flag, revision: { ...revision, id: "next", title: "Updated concern" } }
+  await feed[operation]()
+  assert.equal(feed.getSnapshot().flagDetails[flag.id], undefined)
+  const refreshed = projectedFlags(feed)[0]
+  assert.equal(refreshed.content.id, "next")
+  assert.equal(refreshed.content.title, "Updated concern")
+  assert.equal(refreshed.content.evidenceLoaded, false)
+  assert.equal(canDecideFlag(refreshed, false, ""), false)
+  await feed.readDetail("Flag", flag.id)
+  assert.equal(projectedFlags(feed)[0].content.id, "next")
+  assert.equal(canDecideFlag(projectedFlags(feed)[0], false, ""), true)
+  feed.dispose()
+})
+
+for (const operation of ["refresh", "loadMore"] as const) for (const present of [false, true])
+  test(operation + " retains cached Flag evidence when its summary is " + (present ? "unchanged" : "outside the page"), async () => {
+    let items = [flag]
+    const feed = createReviewFeed({ postFindingComment: unused, decideFlag: unused, readFindingDetail: unused, readFindingIssueTarget: unused, openFindingIssue: unused,
+      readReviewOverview: async () => snapshot(items), readFlagDetail: async () => ({ summary: flag, revision: evidence }) })
+    await feed.start()
+    await feed.readDetail("Flag", flag.id)
+    const cached = feed.getSnapshot().flagDetails[flag.id]
+    items = present ? [flag] : []
+    await feed[operation]()
+    assert.equal(feed.getSnapshot().flagDetails[flag.id], cached)
+    assert.equal(canDecideFlag(projectedFlags(feed)[0], false, ""), true)
+    feed.dispose()
+  })
+
+for (const operation of ["refresh", "loadMore"] as const) test(operation + " prevents a late Flag detail from restoring an invalidated revision", async () => {
+  let current = flag
+  const detail = deferred<{ summary: FlagSummary; revision: EvidenceRevision }>()
+  const feed = createReviewFeed({ postFindingComment: unused, decideFlag: unused, readFindingDetail: unused, readFindingIssueTarget: unused, openFindingIssue: unused,
+    readReviewOverview: async () => snapshot([current]), readFlagDetail: () => detail.promise })
+  await feed.start()
+  const reading = feed.readDetail("Flag", flag.id)
+  current = { ...flag, revision: { ...revision, id: "next" } }
+  await feed[operation]()
+  detail.resolve({ summary: flag, revision: evidence })
+  await assert.rejects(reading, { name: "AbortError" })
+  assert.equal(feed.getSnapshot().flagDetails[flag.id], undefined)
+  assert.equal(projectedFlags(feed)[0].content.id, "next")
+  assert.equal(projectedFlags(feed)[0].content.evidenceLoaded, false)
+  feed.dispose()
+})
+
+test("the initial overview also prevents an older pending Flag detail from becoming current", async () => {
+  const overview = deferred<ReviewSnapshot>()
+  const detail = deferred<{ summary: FlagSummary; revision: EvidenceRevision }>()
+  const feed = createReviewFeed({ postFindingComment: unused, decideFlag: unused, readFindingDetail: unused, readFindingIssueTarget: unused, openFindingIssue: unused,
+    readReviewOverview: () => overview.promise, readFlagDetail: () => detail.promise })
+  const starting = feed.start()
+  const reading = feed.readDetail("Flag", flag.id)
+  overview.resolve(snapshot([{ ...flag, revision: { ...revision, id: "next" } }]))
+  await starting
+  detail.resolve({ summary: flag, revision: evidence })
+  await assert.rejects(reading, { name: "AbortError" })
+  assert.equal(projectedFlags(feed)[0].content.id, "next")
+  assert.equal(projectedFlags(feed)[0].content.evidenceLoaded, false)
+  feed.dispose()
+})
+
+test("a Flag revision change leaves another Flag's pending detail usable", async () => {
+  let current = flag
+  const other = { ...flag, id: "other" }
+  const detail = deferred<{ summary: FlagSummary; revision: EvidenceRevision }>()
+  const feed = createReviewFeed({ postFindingComment: unused, decideFlag: unused, readFindingDetail: unused, readFindingIssueTarget: unused, openFindingIssue: unused,
+    readReviewOverview: async () => snapshot([current, other]), readFlagDetail: () => detail.promise })
+  await feed.start()
+  const reading = feed.readDetail("Flag", other.id)
+  current = { ...flag, revision: { ...revision, id: "next" } }
+  await feed.refresh()
+  detail.resolve({ summary: other, revision: evidence })
+  await reading
+  assert.equal(feed.getSnapshot().flagDetails[other.id].revision.id, revision.id)
+  assert.equal(projectedFlags(feed).find(row => row.id === other.id)!.content.evidenceLoaded, true)
+  feed.dispose()
+})
+
+test("a detail read can advance beyond the overview and older overlapping reads cannot undo it", async () => {
+  const old = deferred<{ summary: FlagSummary; revision: EvidenceRevision }>()
+  const next = { ...flag, revision: { ...revision, id: "next" } }
+  let reads = 0
+  const feed = createReviewFeed({ postFindingComment: unused, decideFlag: unused, readFindingDetail: unused, readFindingIssueTarget: unused, openFindingIssue: unused,
+    readReviewOverview: async () => snapshot(),
+    readFlagDetail: async () => ++reads === 1 ? old.promise : { summary: next, revision: { ...evidence, id: "next" } } })
+  await feed.start()
+  const reading = feed.readDetail("Flag", flag.id)
+  await feed.readDetail("Flag", flag.id)
+  assert.equal(projectedFlags(feed)[0].content.id, "next")
+  old.resolve({ summary: flag, revision: evidence })
+  await assert.rejects(reading, { name: "AbortError" })
+  assert.equal(projectedFlags(feed)[0].content.id, "next")
+  feed.dispose()
+})
+
+test("a pending Flag detail that matches the refreshed revision is still admitted", async () => {
+  let current = flag
+  const detail = deferred<{ summary: FlagSummary; revision: EvidenceRevision }>()
+  const feed = createReviewFeed({ postFindingComment: unused, decideFlag: unused, readFindingDetail: unused, readFindingIssueTarget: unused, openFindingIssue: unused,
+    readReviewOverview: async () => snapshot([current]), readFlagDetail: () => detail.promise })
+  await feed.start()
+  const reading = feed.readDetail("Flag", flag.id)
+  current = { ...flag, revision: { ...revision, id: "next" } }
+  await feed.refresh()
+  detail.resolve({ summary: current, revision: { ...evidence, id: "next" } })
+  await reading
+  assert.equal(projectedFlags(feed)[0].content.id, "next")
+  assert.equal(projectedFlags(feed)[0].content.evidenceLoaded, true)
+  feed.dispose()
+})
+
+test("invalidating Flag evidence retains the exact uncertain decision intent", async () => {
+  let current = flag
+  const feed = createReviewFeed({ postFindingComment: unused, readFindingDetail: unused, readFindingIssueTarget: unused, openFindingIssue: unused,
+    readReviewOverview: async () => snapshot([current]), readFlagDetail: async () => ({ summary: flag, revision: evidence }),
+    decideFlag: async () => { throw new Error("Response lost") } })
+  await feed.start()
+  await feed.readDetail("Flag", flag.id)
+  await assert.rejects(feed.decideFlag(flag.id, "Accepted", revision.id), /Response lost/)
+  current = { ...flag, revision: { ...revision, id: "next" } }
+  await feed.refresh()
+  assert.equal(feed.getSnapshot().flagDetails[flag.id], undefined)
+  assert.deepEqual(feed.getSnapshot().decisionAttempts[flag.id], { verdict: "Accepted", expectedRevisionId: revision.id })
+  await assert.rejects(feed.decideFlag(flag.id, "Accepted", "next"), ReviewDecisionConflict)
+  feed.dispose()
+})
+
+for (const operation of ["refresh", "loadMore"] as const) test(operation + " cannot replace newer loaded Flag evidence with an older in-flight overview", async () => {
+  const overview = deferred<ReviewSnapshot>()
+  let reads = 0
+  const next = { ...flag, revision: { ...revision, id: "next", title: "Updated concern" } }
+  const feed = createReviewFeed({ postFindingComment: unused, decideFlag: unused, readFindingDetail: unused, readFindingIssueTarget: unused, openFindingIssue: unused,
+    readReviewOverview: async () => ++reads === 1 ? snapshot() : overview.promise,
+    readFlagDetail: async () => ({ summary: next, revision: { ...evidence, ...next.revision } }) })
+  try {
+    await feed.start()
+    const refreshing = feed[operation]()
+    await feed.readDetail("Flag", flag.id)
+    assert.equal(projectedFlags(feed)[0].content.id, "next")
+    overview.resolve(snapshot())
+    await refreshing
+    const current = projectedFlags(feed)[0]
+    assert.equal(current.content.id, "next")
+    assert.equal(current.content.evidenceLoaded, true)
+    assert.equal(canDecideFlag(current, false, ""), true)
+  } finally { feed.dispose() }
+})
+
+test("page omission does not reject a pending Flag detail whose revision is unchanged", async () => {
+  const detail = deferred<{ summary: FlagSummary; revision: EvidenceRevision }>()
+  const controller = new AbortController()
+  let items = [flag]
+  const other = { ...flag, id: "other", revision: { ...revision, id: "other-revision" } }
+  const feed = createReviewFeed({ postFindingComment: unused, decideFlag: unused, readFindingDetail: unused, readFindingIssueTarget: unused, openFindingIssue: unused,
+    readReviewOverview: async () => snapshot(items), readFlagDetail: () => detail.promise })
+  try {
+    await feed.start()
+    const reading = feed.readDetail("Flag", flag.id, controller.signal)
+    items = [other]
+    await feed.refresh()
+    detail.resolve({ summary: flag, revision: evidence })
+    await reading
+    assert.equal(controller.signal.aborted, false)
+    const current = projectedFlags(feed).find(row => row.id === flag.id)!
+    assert.equal(current.content.id, revision.id)
+    assert.equal(current.content.evidenceLoaded, true)
+  } finally { feed.dispose() }
+})
+
+test("leaving the overview page does not forget that a pending Flag revision was superseded", async () => {
+  const detail = deferred<{ summary: FlagSummary; revision: EvidenceRevision }>()
+  let items = [flag]
+  const feed = createReviewFeed({ postFindingComment: unused, decideFlag: unused, readFindingDetail: unused, readFindingIssueTarget: unused, openFindingIssue: unused,
+    readReviewOverview: async () => snapshot(items), readFlagDetail: () => detail.promise })
+  try {
+    await feed.start()
+    const reading = feed.readDetail("Flag", flag.id)
+    items = [{ ...flag, revision: { ...revision, id: "next" } }]
+    await feed.refresh()
+    items = []
+    await feed.refresh()
+    detail.resolve({ summary: flag, revision: evidence })
+    await assert.rejects(reading, { name: "AbortError" })
+    assert.equal(feed.getSnapshot().flagDetails[flag.id], undefined)
+  } finally { feed.dispose() }
+})
+
+test("a matching detail response does not hide a changed revision in the pending overview", async () => {
+  const overview = deferred<ReviewSnapshot>()
+  const detail = deferred<{ summary: FlagSummary; revision: EvidenceRevision }>()
+  let reads = 0
+  const feed = createReviewFeed({ postFindingComment: unused, decideFlag: unused, readFindingDetail: unused, readFindingIssueTarget: unused, openFindingIssue: unused,
+    readReviewOverview: async () => ++reads === 1 ? snapshot() : overview.promise, readFlagDetail: () => detail.promise })
+  try {
+    await feed.start()
+    const reading = feed.readDetail("Flag", flag.id)
+    const refreshing = feed.refresh()
+    detail.resolve({ summary: flag, revision: evidence })
+    await reading
+    overview.resolve(snapshot([{ ...flag, revision: { ...revision, id: "next" } }]))
+    await refreshing
+    const current = projectedFlags(feed)[0]
+    assert.equal(current.content.id, "next")
+    assert.equal(current.content.evidenceLoaded, false)
+  } finally { feed.dispose() }
 })

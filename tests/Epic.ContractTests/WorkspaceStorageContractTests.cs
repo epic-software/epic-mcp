@@ -222,6 +222,31 @@ public sealed class WorkspaceStorageContractTests
         Assert.Empty(catalog.FindRepository(repository.Id)!.HostedRepositories);
     }
 
+    [Fact]
+    public async Task IdentityPin_ReplaysOnlyTheVerifiedIdentityForAnAdmittedCheckout()
+    {
+        using var directory = new TemporaryDirectory();
+        string path = await PrepareAsync(directory);
+        await using ServiceProvider provider = Compose(path);
+        var workspace = new WorkspaceAggregate(Guid.NewGuid(), WorkspaceCatalogScope.OrganizationId, "pinned", "Pinned");
+        GitRepository repository = workspace.CreateRepository("Repository", shortName: "REPO");
+        Assert.True(provider.GetRequiredService<IWorkspaceRegistrationStorageService>().TryRegister(workspace,
+            new Dictionary<Guid, (string, string?)> { [repository.Id] = ("C:/repo", "REPO") }, CancellationToken.None));
+
+        var verified = new ProviderRepositoryDto("github", "https://github.com/owner", "42");
+        var repositoryUrl = new Uri("https://github.com/owner/repo");
+        IWorkspaceRepositoryIdentityStore pin = provider.GetRequiredService<IWorkspaceRepositoryIdentityStore>();
+        Assert.False(pin.TryPin(Guid.NewGuid(), repository.Id, verified, repositoryUrl, CancellationToken.None));
+        Assert.True(pin.TryPin(workspace.Id, repository.Id, verified, repositoryUrl, CancellationToken.None));
+        Assert.True(pin.TryPin(workspace.Id, repository.Id, verified, repositoryUrl, CancellationToken.None));
+        Assert.False(pin.TryPin(workspace.Id, repository.Id, verified with { NativeRepositoryId = "43" }, repositoryUrl, CancellationToken.None));
+
+        IWorkspaceCatalogQueryService catalog = provider.GetRequiredService<IWorkspaceCatalogQueryService>();
+        HostedRepository hosted = Assert.Single(catalog.FindRepository(repository.Id)!.HostedRepositories);
+        Assert.Equal(verified, hosted.Identity);
+        Assert.Equal("owner/repo", hosted.RepositoryLocator);
+    }
+
     private static async Task<string> PrepareAsync(TemporaryDirectory directory)
     {
         string path = Path.Combine(directory.Path, "epic.db");

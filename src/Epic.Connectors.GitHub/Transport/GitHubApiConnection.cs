@@ -68,6 +68,7 @@ internal sealed class GitHubApiConnection
             deadline.CancelAfter(_http.Timeout);
         }
 
+        bool dispatched = false;
         try
         {
             Uri address = Resolve(request.Route);
@@ -80,6 +81,12 @@ internal sealed class GitHubApiConnection
                 try
                 {
                     using HttpRequestMessage message = CreateMessage(request, address, token);
+                    if (request.TrackWriteOutcome)
+                    {
+                        deadline.Token.ThrowIfCancellationRequested();
+                        dispatched = true;
+                    }
+
                     using HttpResponseMessage response = await _http.SendAsync(
                         message, HttpCompletionOption.ResponseHeadersRead, deadline.Token).ConfigureAwait(false);
 
@@ -123,7 +130,7 @@ internal sealed class GitHubApiConnection
                 await Task.Delay(delay, _clock, deadline.Token).ConfigureAwait(false);
             }
         }
-        catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested)
+        catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested && !dispatched)
         {
             // The request observed the deadline token, which is linked to the caller's. The caller cancelled,
             // so the caller gets its own token back.
@@ -134,9 +141,10 @@ internal sealed class GitHubApiConnection
             GitHubDiagnostics.RecordFailure(activity, failure.Kind);
             throw;
         }
-        catch (Exception error) when (error is HttpRequestException or OperationCanceledException)
+        catch (Exception error) when (error is HttpRequestException or OperationCanceledException
+            || (request.TrackWriteOutcome && error is IOException))
         {
-            PullRequestAccessException failure = GitHubFailure.Unreachable(request.IsWrite);
+            PullRequestAccessException failure = GitHubFailure.Unreachable(request.TrackWriteOutcome ? dispatched : request.IsWrite);
             GitHubDiagnostics.RecordFailure(activity, failure.Kind, error);
             throw failure;
         }

@@ -3,7 +3,8 @@ import { ReviewDecisionRejected } from "@/lib/review-gateway"
 import { FindingQuickviewComment } from "@/components/finding-quickview-comment"
 import { ChainDetails, CitationDetails, ReproductionDetails } from "@/components/review-evidence"
 import type { FindingCommentReceipt, PostFindingComment, FlagVerdict, FlagDecisionReceipt, FlagDecisionAttempts } from "@/lib/review-contracts"
-import { useEffect, useRef, useState, type Dispatch, type SetStateAction } from "react"
+import { useRef, useState, type Dispatch, type SetStateAction } from "react"
+import { useQuickviewDetail } from "@/hooks/use-quickview-detail"
 import {
   ChevronDown,
   ChevronLeft,
@@ -168,16 +169,6 @@ export function FindingsPage({
     kind: ReviewRowViewModel["kind"]
     mode: "summary" | "comment"
   } | null>(null)
-  const [detailError, setDetailError] = useState("")
-  useEffect(() => {
-    if (!quickview) return
-    const controller = new AbortController()
-    setDetailError("")
-    void onReadDetail(quickview.kind, quickview.id, controller.signal).catch(error => {
-      if (!controller.signal.aborted) setDetailError(error instanceof Error ? error.message : "Could not load evidence.")
-    })
-    return () => controller.abort()
-  }, [quickview?.kind, quickview?.id, onReadDetail])
   const [savingDecision, setSavingDecision] = useState(false)
   const [decisionError, setDecisionError] = useState("")
   const searchRef = useRef<HTMLInputElement>(null)
@@ -188,6 +179,7 @@ export function FindingsPage({
     groups.length > 0 && groups.every((group) => collapsed.has(group.key))
   const orderedRows = groups.flatMap((group) => group.rows)
   const selectedRow = orderedRows.find((row) => row.id === quickview?.id && row.kind === quickview.kind)
+  const { error: detailError, setError: setDetailError } = useQuickviewDetail(quickview, selectedRow, onReadDetail)
   const selectedDetail = selectedRow?.kind === "Finding" ? findingDetail(model, selectedRow.id) : null
   const navigationRows = orderedRows.filter(row => row.kind === selectedRow?.kind)
   const recordLabel = selectedRow?.kind === "Flag" ? "flag" : "finding"
@@ -620,6 +612,7 @@ export function FindingsPage({
                                 : `PR #${row.owner.pullRequestNumber}`}
                               <span aria-hidden="true">/</span>
                               {row.owner.branch ?? row.owner.repositoryName}
+                              {row.owner.pullRequestObservedAt && <span>Last observed <time dateTime={row.owner.pullRequestObservedAt}>{new Date(row.owner.pullRequestObservedAt).toLocaleString()}</time></span>}
                             </p>
                           </TableCell>
                           {columns.location && (

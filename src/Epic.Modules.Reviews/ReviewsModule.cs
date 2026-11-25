@@ -4,6 +4,7 @@ using Epic.Mcp;
 using Epic.Reviews.Composition;
 using Epic.Reviews.Contracts.Comments;
 using Epic.Reviews.Contracts.Git;
+using Epic.Reviews.Contracts.Issues;
 using Epic.Reviews.Contracts.PullRequests;
 using Epic.Reviews.Data.Sql;
 using Microsoft.Extensions.DependencyInjection;
@@ -71,6 +72,7 @@ public sealed class ReviewsModule : IMcpModule, IMcpAppIntegration
         services.TryAddSingleton<RoutingPullRequestServices>();
         services.TryAddSingleton<IPullRequestQueryService>(provider => provider.GetRequiredService<RoutingPullRequestServices>());
         services.TryAddSingleton<IPullRequestCommentService>(provider => provider.GetRequiredService<RoutingPullRequestServices>());
+        services.TryAddSingleton<IRepositoryIssueService, RoutingRepositoryIssueService>();
     }
 
     /// <inheritdoc />
