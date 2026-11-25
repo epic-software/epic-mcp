@@ -337,6 +337,62 @@ public sealed class IndexStorageContractTests
         Assert.Equal(1, Assert.Single(saved.MainPage.Embeds!).Offset);
     }
 
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task SaveDossier_OffsetChangeIgnoresUnreadableTimeOnNonmatchingHistoricalPage(bool hasEquivalentHistory)
+    {
+        // Arrange
+        using var directory = new TemporaryDirectory();
+        (string path, IndexTestStore store) = await PrepareAsync(directory);
+        var dossiers = new IndexDossiers(store);
+        DossierDraft draft = UncitedDraft();
+        dossiers.SaveDossier(s_workspace, Index, draft, CancellationToken.None);
+        Guid historical = store.ReadDossier(s_workspace, Index, draft.DossierId, null).MainPage.RevisionId;
+
+        Guid? equivalent = null;
+        if (hasEquivalentHistory)
+        {
+            dossiers.SaveDossier(s_workspace, Index, WithOffset(1), CancellationToken.None);
+            equivalent = store.ReadDossier(s_workspace, Index, draft.DossierId, null).MainPage.RevisionId;
+        }
+
+        dossiers.SaveDossier(s_workspace, Index, WithOffset(0), CancellationToken.None);
+        await ExecuteAsync(path, $"""
+            UPDATE IndexRecordingRevisions SET CreatedAtUtc = {"not a timestamp"}
+            WHERE RecordingRevisionId = {historical.ToString("D")}
+            """);
+        DossierDraft edit = WithOffset(1);
+
+        // Act
+        dossiers.SaveDossier(s_workspace, Index, edit, CancellationToken.None);
+
+        // Assert
+        var reopened = new IndexTestStore(path, new SqliteWorkspaceCatalogQueryService(path));
+        DossierDraft saved = reopened.EditDossier(s_workspace, Index, draft.DossierId);
+        Assert.Equal(1, Assert.Single(saved.MainPage.Embeds!).Offset);
+        Guid pinned = reopened.ReadDossier(s_workspace, Index, draft.DossierId, null).MainPage.RevisionId;
+        if (equivalent is { } retained)
+        {
+            Assert.Equal(retained, pinned);
+        }
+        else
+        {
+            Assert.NotEqual(historical, pinned);
+        }
+
+        DossierDraft WithOffset(int offset)
+        {
+            DossierDraft current = store.EditDossier(s_workspace, Index, draft.DossierId);
+            DossierEmbedDraft placement = Assert.Single(current.MainPage.Embeds!);
+            return current with
+            {
+                RevisionId = Guid.NewGuid(),
+                MainPage = current.MainPage with { Embeds = [placement with { Offset = offset }] }
+            };
+        }
+    }
+
     [Fact]
     public async Task SaveDossier_AResavedEmptySubpageWithSpacedJsonRemainsAFolder()
     {

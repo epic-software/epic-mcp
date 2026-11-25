@@ -113,13 +113,23 @@ internal sealed class PinStore(IndexDbContext db, DossierRevisionRow? head)
             }
         }
 
-        return matchingText
-            .Select(row => new { row.RecordingRevisionId, row.CreatedAtUtc, row.Embeds })
+        // Compare placements by value before materializing timestamps. Unrelated history may contain unreadable times.
+        Guid[] equivalentIds = matchingText
+            .Select(row => new { row.RecordingRevisionId, row.Embeds })
             .AsEnumerable()
-            // Placements are compared by value, so the text a retained row was stored as does not matter.
             .Where(row => MatchesHistoricalEmbeds(row.Embeds, embeds))
-            // Ordered here by instant. Stored times do not all share one text form, so the database cannot order them,
-            // and a page seldom has more than one revision with the same content.
+            .Select(row => row.RecordingRevisionId)
+            .ToArray();
+        if (equivalentIds.Length == 0)
+        {
+            return null;
+        }
+
+        return matchingText
+            .Where(row => equivalentIds.Contains(row.RecordingRevisionId))
+            .Select(row => new { row.RecordingRevisionId, row.CreatedAtUtc })
+            .AsEnumerable()
+            // Stored times do not share one text form. Order equivalent revisions by instant, not by stored text.
             .OrderByDescending(row => row.CreatedAtUtc).ThenBy(row => row.RecordingRevisionId)
             .FirstOrDefault()?.RecordingRevisionId;
     }
