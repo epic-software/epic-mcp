@@ -20,7 +20,10 @@ public interface IFindingStorageService
     /// </summary>
     /// <param name="operationKey">The caller's replay identity.</param>
     /// <param name="repositoryId">The catalog repository the registration targets.</param>
-    /// <param name="cancellationToken">Cancels writer acquisition and the read.</param>
+    /// <param name="cancellationToken">
+    /// Cancels before writer acquisition starts, and cancels the read. An adapter may be unable to cancel
+    /// the wait for the writer itself.
+    /// </param>
     /// <returns>A transaction the caller must dispose, also when it only reads the retained registration.</returns>
     /// <exception cref="ReviewValidationException">The repository lies outside the workspaces this host may use.</exception>
     /// <exception cref="ReviewStorageException">The store is unavailable or holds invalid data.</exception>

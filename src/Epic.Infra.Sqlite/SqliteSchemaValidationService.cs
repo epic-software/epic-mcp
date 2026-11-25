@@ -40,10 +40,13 @@ public static class SqliteSchemaValidationService
         await VerifyColumnsAsync(db, null, cancellationToken);
     }
 
-    /// <summary>Lets a catalog adapter validate its scalar projection without another module model.</summary>
-    public static async ValueTask VerifyProjectionAsync(SqliteConnection connection, (string Table, string[] Columns)[] requirements, CancellationToken cancellationToken)
+    /// <summary>Checks required columns and rejects extra columns on tables that a migration will rebuild.</summary>
+    public static async ValueTask VerifyProjectionAsync(
+        SqliteConnection connection, (string Table, string[] Columns)[] requirements, CancellationToken cancellationToken,
+        SqliteTransaction? transaction = null, IReadOnlySet<string>? rebuiltTables = null)
     {
         await using SqliteCommand command = connection.CreateCommand();
+        command.Transaction = transaction;
         command.CommandText = "SELECT s.name, c.name FROM sqlite_schema s, pragma_table_xinfo(s.name) c WHERE s.type = 'table'";
         var columns = new HashSet<(string Table, string Column)>();
         await using (SqliteDataReader reader = await command.ExecuteReaderAsync(cancellationToken))
@@ -61,6 +64,17 @@ public static class SqliteSchemaValidationService
                 if (!columns.Contains((table, column)))
                 {
                     throw new SqliteSchemaException($"Missing database column {table}.{column}.");
+                }
+            }
+
+            if (rebuiltTables?.Contains(table) == true)
+            {
+                foreach ((string actualTable, string actualColumn) in columns)
+                {
+                    if (actualTable == table && !required.Contains(actualColumn, StringComparer.Ordinal))
+                    {
+                        throw new SqliteSchemaException($"Unexpected database column {table}.{actualColumn}.");
+                    }
                 }
             }
         }
@@ -103,6 +117,15 @@ public static class SqliteSchemaValidationService
     {
         // A single read snapshot keeps another process's first migration from looking like an unversioned schema.
         using SqliteTransaction transaction = connection.BeginTransaction(deferred: true);
+        string[] ids = await ReadHistoryAsync(transaction, cancellationToken);
+        transaction.Commit();
+        return ids;
+    }
+
+    /// <summary>Reads and validates history within a transaction owned by the schema preparer.</summary>
+    public static async Task<string[]> ReadHistoryAsync(SqliteTransaction transaction, CancellationToken cancellationToken)
+    {
+        SqliteConnection connection = transaction.Connection ?? throw new InvalidOperationException("The schema transaction is no longer active.");
         await using SqliteCommand command = connection.CreateCommand();
         command.Transaction = transaction;
         command.CommandText = """
@@ -138,7 +161,6 @@ public static class SqliteSchemaValidationService
             throw new SqliteSchemaException();
         }
 
-        transaction.Commit();
         return [.. ids];
     }
 }

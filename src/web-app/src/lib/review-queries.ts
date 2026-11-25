@@ -37,10 +37,12 @@ export function createReviewQueries(gateway: ReviewReader, state: ReviewStateSto
       if (!isCurrent(active)) throw cancelled()
       state.finding(detail)
     } else {
+      const readVersion = state.captureFlagRead()
       const detail = await gateway.readFlagDetail(id, combined)
       combined.throwIfAborted()
       if (!isCurrent(active)) throw cancelled()
-      state.flag(detail)
+      if (!state.flag(detail, readVersion))
+        throw new DOMException("The Flag evidence changed. Reload its current revision.", "AbortError")
     }
   }
   async function selectFinding(id: string | null, force = false): Promise<void> {
@@ -73,9 +75,10 @@ export function createReviewQueries(gateway: ReviewReader, state: ReviewStateSto
     const signal = AbortSignal.any([active, controller.signal])
     state.overview("loading")
     try {
+      const readVersion = state.captureFlagRead()
       const snapshot = await gateway.readReviewOverview({}, signal)
       if (signal.aborted || version !== generation || !isCurrent(active)) return "cancelled"
-      state.replace(snapshot)
+      state.replace(snapshot, readVersion)
       state.overview("ready")
       const selectedId = state.getSnapshot().selectedFinding.id
       if (selectedId && (reason === "user" || !state.getSnapshot().findingDetails[selectedId]) && !selected)
@@ -103,11 +106,12 @@ export function createReviewQueries(gateway: ReviewReader, state: ReviewStateSto
     const signal = AbortSignal.any([active, controller.signal])
     state.overview("loading")
     try {
+      const readVersion = state.captureFlagRead()
       const snapshot = await gateway.readReviewOverview({
         findingCursor: current.snapshot.findings.nextCursor ?? 0, flagCursor: current.snapshot.flags.nextCursor ?? 0,
       }, signal)
       if (signal.aborted || version !== generation || !isCurrent(active)) return "cancelled"
-      state.append(snapshot)
+      state.append(snapshot, readVersion)
       state.overview("ready")
       return "loaded"
     } catch {

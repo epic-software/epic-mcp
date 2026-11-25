@@ -173,7 +173,7 @@ function FindingCommentVersion({ row, content, openLink, onPostComment, versionL
     </div>
     {lineError && <p id={`${linesId}-error`} role="alert" className="text-xs text-destructive">{lineError}</p>}
     <p id={postingId} role={posted ? "status" : undefined} className="text-xs text-muted-foreground">
-      {posted ? "Comment posted to PR." : !hasPullRequest ? "This Finding has no pull request." : backendUncertain
+      {posted ? "Comment posted to PR. This receipt records publication. Open the pull request for current thread status." : !hasPullRequest ? "This Finding has no pull request." : backendUncertain
         ? "Posting may have completed. Check the pull request for this exact comment. Epic cannot confirm this attempt automatically and will not send it again."
         : uncertain ? "Publication is unconfirmed. Check the saved receipt using the same operation."
         : "Leave Lines blank to post a general PR comment."}

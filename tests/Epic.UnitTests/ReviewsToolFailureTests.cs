@@ -195,6 +195,7 @@ public sealed class ReviewsToolFailureTests
             services.AddSingleton<IFlagDecisionService>(decisions);
             services.AddSingleton<IReviewQueryService>(new Unused());
             services.AddSingleton<IFindingCommentService>(new Unused());
+            services.AddSingleton<IFindingIssueService>(new Unused());
             services.AddSingleton<IDecisionActor>(new Actor());
             services.AddSingleton<ICapabilityAuthorization>(authorization);
         }, "workspace_flag_decide", new { workspaceId = Workspace, flagId = "flag-1", expectedRevisionId = "reviewed-revision", verdict = "Dismissed" }, TestContext.Current.CancellationToken);
@@ -242,8 +243,10 @@ public sealed class ReviewsToolFailureTests
         }
     }
 
-    private sealed class Unused : IReviewQueryService, IFindingCommentService
+    private sealed class Unused : IReviewQueryService, IFindingCommentService, IFindingIssueService
     {
+        public Task<FindingIssueTarget> GetTargetAsync(Guid workspaceId, string findingId, CancellationToken cancellationToken) => throw new NotSupportedException();
+        public Task<FindingIssueReceipt> OpenAsync(OpenFindingIssue command, CancellationToken cancellationToken) => throw new NotSupportedException();
         public Task<ReviewSnapshot> ReadAsync(ReviewQuery query, CancellationToken cancellationToken) => throw new NotSupportedException();
         public Task<FindingDetail?> FindFindingAsync(Guid workspaceId, string findingId, CancellationToken cancellationToken) => throw new NotSupportedException();
         public Task<FlagDetail?> FindFlagAsync(Guid workspaceId, string flagId, CancellationToken cancellationToken) => throw new NotSupportedException();

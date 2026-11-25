@@ -78,6 +78,7 @@ public sealed class FindingCommentToolTests
         return RegisteredTools.InvokeAsync(module, services =>
         {
             services.AddSingleton<IFindingCommentService>(probe);
+            services.AddSingleton<IFindingIssueService>(probe);
             services.AddSingleton<IReviewQueryService>(probe);
             services.AddSingleton<IFlagDecisionService>(probe);
             services.AddSingleton<IDecisionActor>(new Actor());
@@ -105,8 +106,10 @@ public sealed class FindingCommentToolTests
         }
     }
 
-    private sealed class Probe : IFindingCommentService, IReviewQueryService, IFlagDecisionService
+    private sealed class Probe : IFindingCommentService, IFindingIssueService, IReviewQueryService, IFlagDecisionService
     {
+        public Task<FindingIssueTarget> GetTargetAsync(Guid workspaceId, string findingId, CancellationToken cancellationToken) => throw new NotSupportedException();
+        public Task<FindingIssueReceipt> OpenAsync(OpenFindingIssue command, CancellationToken cancellationToken) => throw new NotSupportedException();
         internal PostFindingComment? Command { get; private set; }
         internal CancellationToken Token { get; private set; }
         public Task<FindingCommentReceipt> PostAsync(PostFindingComment command, CancellationToken cancellationToken)
