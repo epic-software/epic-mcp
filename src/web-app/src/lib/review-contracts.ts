@@ -129,6 +129,7 @@ export interface FindingIssueReceipt extends OpenFindingIssue {
   issue: FindingIssueReference | null
   message: string | null
   openedAt: string | null
+  repositoryUrl?: string | null
 }
 export interface FindingIssueTarget {
   repositoryName: string

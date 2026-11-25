@@ -45,17 +45,18 @@ internal static class IssueTargetMapping
     internal static bool IsGitHubPage(Uri address) =>
         address.IsAbsoluteUri
         && address.Scheme == Uri.UriSchemeHttps
-        && address.Host == GitHubRepositoryAddress.Host;
+        && address.Host == GitHubRepositoryAddress.Host
+        && address.IsDefaultPort && address.UserInfo.Length == 0 && address.Query.Length == 0 && address.Fragment.Length == 0;
 
     /// <summary>
     /// Reads the visibility from both fields GitHub reports it in. An unknown word, or two fields that
-    /// contradict each other, give no visibility: guessing could present a public repository as a private one.
+    /// contradict each other, give no visibility. In particular, private=true does not rule out Internal.
     /// </summary>
     private static RepositoryVisibility? ReadVisibility(IssueRepositoryDto repository) =>
         (repository.Visibility, repository.Private) switch
         {
-            (null, true) or (PrivateVisibility, true) => RepositoryVisibility.Private,
-            (null, false) or (PublicVisibility, false) => RepositoryVisibility.Public,
+            (PrivateVisibility, true) => RepositoryVisibility.Private,
+            (PublicVisibility, false) => RepositoryVisibility.Public,
             (InternalVisibility, true) => RepositoryVisibility.Internal,
             _ => null
         };

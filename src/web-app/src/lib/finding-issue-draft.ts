@@ -16,6 +16,7 @@ export interface IssueDraftSource {
 interface State {
   phase: Phase
   target: FindingIssueTarget | null
+  repositoryUrl: string | null
   title: string
   body: string
   confirmed: boolean
@@ -29,7 +30,7 @@ export function createFindingIssueDraft(source: IssueDraftSource) {
   let rejected: OpenFindingIssue | null = null
   let generation = 0
   const listeners = new Set<() => void>()
-  let state: State = { phase: "closed", target: null, title: findingIssueTitle(source.content),
+  let state: State = { phase: "closed", target: null, repositoryUrl: null, title: findingIssueTitle(source.content),
     body: findingIssueBody(source.content), confirmed: false, message: "", issue: null }
   function set(next: Partial<State>) {
     state = { ...state, ...next }
@@ -62,7 +63,8 @@ export function createFindingIssueDraft(source: IssueDraftSource) {
       remember(null)
       return loadTarget(receipt.message ?? "GitHub refused the issue. Review the destination and try again.")
     }
-    set({ phase: "uncertain", message: receipt.message ?? unknown })
+    set({ phase: "uncertain", repositoryUrl: receipt.repositoryUrl ?? state.target?.webUrl ?? state.repositoryUrl,
+      message: receipt.message ?? unknown })
   }
   async function start(receipts: readonly FindingIssueReceipt[]) {
     const success = receipts.find(receipt => receipt.status === "Opened")
@@ -71,11 +73,12 @@ export function createFindingIssueDraft(source: IssueDraftSource) {
     if (pending) {
       const { findingId, revisionId, operationKey, title, body, confirmedVisibility } = pending
       remember({ findingId, revisionId, operationKey, title, body, confirmedVisibility })
+      set({ repositoryUrl: pending.repositoryUrl ?? state.repositoryUrl })
     }
     if (!attempt) return loadTarget()
     set({ phase: "uncertain", title: attempt.title, body: attempt.body, message: unknown })
     await check()
-    if (state.phase === "uncertain" && !state.target) {
+    if (state.phase === "uncertain" && !state.target && !state.repositoryUrl) {
       const current = generation
       try {
         const target = await source.readTarget(source.findingId)
@@ -120,6 +123,13 @@ export function createFindingIssueDraft(source: IssueDraftSource) {
       await apply(await source.publish(command))
     } catch (error) {
       if (error instanceof ReviewWriteRejected) {
+        try {
+          const receipts = await source.readAttempts(source.findingId)
+          const existing = receipts.find(receipt => receipt.status === "Opened")
+          if (existing) return opened(existing)
+          const pending = receipts.find(receipt => receipt.status === "Uncertain")
+          if (pending) return apply(pending)
+        } catch { /* The rejection itself still means this request did not dispatch. */ }
         rejected = command
         remember(null)
         await loadTarget(error.message)

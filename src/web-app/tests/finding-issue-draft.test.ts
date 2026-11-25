@@ -1,6 +1,7 @@
 import assert from "node:assert/strict"
 import { test } from "node:test"
 import { createFindingIssueDraft } from "../src/lib/finding-issue-draft.ts"
+import { ReviewWriteRejected } from "../src/lib/review-gateway.ts"
 import type { FindingIssueReceipt, FindingIssueTarget, OpenFindingIssue, RepositoryVisibility } from "../src/lib/review-contracts.ts"
 import type { ConcernContentRevisionViewModel } from "../src/viewmodels/findings.ts"
 
@@ -90,4 +91,34 @@ test("a definitive refusal refreshes the destination, preserves edits and allows
   refused = false
   await draft.submit()
   assert.deepEqual(commands[0], commands[1])
+})
+
+test("a competing issue publication shows the existing issue rather than reopening the form", async () => {
+  const { draft, commands, setReceipts } = scenario(() => { throw new ReviewWriteRejected("Already opened") })
+  await draft.start([])
+  setReceipts([opened({ findingId: "finding", revisionId: content.id, operationKey: "other-key", title: "Other issue",
+    body: "Already published", confirmedVisibility: "Private" })])
+  await draft.submit()
+
+  assert.equal(commands.length, 1)
+  assert.equal(draft.snapshot().phase, "opened")
+  assert.equal(draft.snapshot().issue?.webUrl, reference.webUrl)
+  assert.equal(draft.canSubmit(), false)
+})
+
+test("an uncertain attempt keeps its verified repository link when GitHub is unavailable", async () => {
+  let networkReads = 0
+  const receipt: FindingIssueReceipt = { findingId: "finding", revisionId: content.id, operationKey: "previous-key", title: "Issue",
+    body: "Evidence", confirmedVisibility: "Private", status: "Uncertain", issue: null, message: null, openedAt: null,
+    repositoryUrl: "https://github.com/acme/repo" }
+  const draft = createFindingIssueDraft({ findingId: "finding", content, previous: null,
+    readTarget: async () => { networkReads++; throw new Error("GitHub unavailable") },
+    readAttempts: async () => [receipt], publish: async () => { throw new Error("Must not publish") },
+    remember() {},
+  })
+  await draft.start([receipt])
+
+  assert.equal(draft.snapshot().phase, "uncertain")
+  assert.equal(draft.snapshot().repositoryUrl, "https://github.com/acme/repo")
+  assert.equal(networkReads, 0)
 })

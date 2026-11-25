@@ -34,6 +34,13 @@ internal sealed class GitHubIssueService : IRepositoryIssueService
     }
 
     /// <inheritdoc />
+    public Task<IssueTargetDto> ResolveTargetAsync(string origin, CancellationToken cancellationToken)
+    {
+        cancellationToken.ThrowIfCancellationRequested();
+        return ReadTargetAsync(GitHubRepositoryAddress.Require(origin), null, cancellationToken);
+    }
+
+    /// <inheritdoc />
     public async Task<IssueTargetDto> GetTargetAsync(string origin, ProviderRepositoryDto repository, CancellationToken cancellationToken)
     {
         ArgumentNullException.ThrowIfNull(repository);
@@ -95,7 +102,7 @@ internal sealed class GitHubIssueService : IRepositoryIssueService
     /// </summary>
     private async Task<IssueTargetDto> ReadTargetAsync(
         GitHubRepositoryAddress address,
-        ProviderRepositoryDto repository,
+        ProviderRepositoryDto? repository,
         CancellationToken cancellationToken)
     {
         IssueRepositoryDto observed = await _rest.GetAsync(
@@ -104,7 +111,9 @@ internal sealed class GitHubIssueService : IRepositoryIssueService
             cancellationToken).ConfigureAwait(false);
         IssueTargetDto target = IssueTargetMapping.Map(observed);
 
-        if (target.Repository != repository)
+        if (!string.Equals(target.WebUrl.AbsolutePath.Trim('/'), address.Owner + "/" + address.Repository, StringComparison.OrdinalIgnoreCase)
+            || target.Repository.Organization != address.OrganizationUrl
+            || (repository is not null && target.Repository != repository))
         {
             throw new PullRequestAccessException(
                 "GitHub returned a different repository.",

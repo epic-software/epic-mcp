@@ -19,6 +19,11 @@ namespace Epic.Reviews.Contracts.Issues;
 /// </remarks>
 public interface IRepositoryIssueService
 {
+    /// <summary>Verifies a new checkout's repository and audience without publishing anything.</summary>
+    Task<IssueTargetDto> ResolveTargetAsync(string origin, CancellationToken cancellationToken) =>
+        throw new PullRequestAccessException("Opening issues is not available for the provider of this checkout.",
+            PullRequestFailureKind.UnsupportedOperation);
+
     /// <summary>
     /// Reads where an issue would be opened and who could read it there. Nothing is written.
     /// </summary>

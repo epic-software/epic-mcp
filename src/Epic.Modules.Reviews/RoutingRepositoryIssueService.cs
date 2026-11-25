@@ -15,6 +15,10 @@ namespace Epic.Modules.Reviews;
 public sealed class RoutingRepositoryIssueService(IEnumerable<IssueProviderRegistration> providers) : IRepositoryIssueService
 {
     /// <inheritdoc />
+    public Task<IssueTargetDto> ResolveTargetAsync(string origin, CancellationToken cancellationToken) =>
+        Select(origin, cancellationToken).ResolveTargetAsync(origin, cancellationToken);
+
+    /// <inheritdoc />
     public Task<IssueTargetDto> GetTargetAsync(string origin, ProviderRepositoryDto repository, CancellationToken cancellationToken) =>
         Select(origin, cancellationToken).GetTargetAsync(origin, repository, cancellationToken);
 

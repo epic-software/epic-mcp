@@ -149,7 +149,8 @@ internal static class StoredDocumentContract
             new("status", nameof(Contracts.FindingIssueReceipt.Status)),
             new("issue", nameof(Contracts.FindingIssueReceipt.Issue)),
             new("message", nameof(Contracts.FindingIssueReceipt.Message)),
-            new("openedAt", nameof(Contracts.FindingIssueReceipt.OpenedAt))
+            new("openedAt", nameof(Contracts.FindingIssueReceipt.OpenedAt)),
+            new("repositoryUrl", nameof(Contracts.FindingIssueReceipt.RepositoryUrl), OmitWhenNull: true)
         ],
         [typeof(IssueReferenceDto)] =
         [

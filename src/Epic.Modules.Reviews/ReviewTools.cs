@@ -90,10 +90,10 @@ internal sealed class ReviewTools(IReviewQueryService catalog, IFlagDecisionServ
     /// <param name="findingId">Retained Finding identity.</param>
     /// <param name="cancellationToken">Cancels admission and the provider read.</param>
     /// <returns>The repository, its visibility and whether it takes issues, or an error result.</returns>
-    [McpServerTool(Name = IssueTargetName, ReadOnly = true, Destructive = false)]
-    [Description("Reads where the issue of a Finding would be opened: the repository, who can read it and whether it takes issues. Nothing is written.")]
+    [McpServerTool(Name = IssueTargetName, ReadOnly = false, Destructive = false, Idempotent = true)]
+    [Description("Verifies the repository and audience for a Finding's issue and retains a verified repository identity locally. Does not open an issue.")]
     public Task<CallToolResult> ReadIssueTargetAsync(Guid workspaceId, string findingId, CancellationToken cancellationToken) =>
-        ReviewsToolPolicy.RunAsync(authorization, [ReviewsActions.WorkspaceRead, ReviewsActions.Read], () =>
+        ReviewsToolPolicy.RunAsync(authorization, [ReviewsActions.WorkspaceWrite, ReviewsActions.Publish], () =>
             issues.GetTargetAsync(workspaceId, findingId, cancellationToken));
 
     /// <summary>

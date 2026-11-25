@@ -65,7 +65,7 @@ public sealed class FindingIssueToolTests
     /// Reading where the issue goes needs read capabilities only and answers with the repository and its readers.
     /// </summary>
     [Fact]
-    public async Task IssueTarget_RegisteredTool_ReadsWithReadPermissionsAndReportsTheAudience()
+    public async Task IssueTarget_RegisteredTool_RequiresPublishPermissionsAndReportsTheAudience()
     {
         var probe = new Probe();
         var authorization = new Authorization();
@@ -75,7 +75,7 @@ public sealed class FindingIssueToolTests
             probe, authorization, TestContext.Current.CancellationToken);
 
         Assert.Equal((workspace, "finding"), probe.TargetRead);
-        Assert.Equal(new[] { "workspace.read", "reviews.read" }, authorization.Actions);
+        Assert.Equal(new[] { "workspace.write", "reviews.publish" }, authorization.Actions);
         Assert.Equal("Repository", result.StructuredContent!.Value.GetProperty("repositoryName").GetString());
         Assert.Equal("Public", result.StructuredContent.Value.GetProperty("visibility").GetString());
         Assert.True(result.StructuredContent.Value.GetProperty("acceptsIssues").GetBoolean());

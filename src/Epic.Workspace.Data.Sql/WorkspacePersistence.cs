@@ -27,6 +27,7 @@ public static class WorkspacePersistence
     {
         access ??= WorkspaceAccess.FromEnvironment();
         services.AddSingleton<IWorkspaceCatalogQueryService>(new SqliteWorkspaceCatalogQueryService(path, access));
+        services.AddSingleton<IWorkspaceRepositoryIdentityStore>(new SqliteWorkspaceRepositoryIdentityStore(path, access));
         services.AddDbContextFactory<WorkspaceDbContext>(options => EpicDatabase.Configure(options, path));
         services.AddSingleton<IWorkspaceRegistrationStorageService>(new SqliteWorkspaceRegistrationStorageService(path, access));
         services.AddSingleton<IWorkspaceContextStorageService>(new SqliteWorkspaceContextStorageService(path, access));

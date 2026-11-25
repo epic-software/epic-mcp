@@ -27,6 +27,7 @@ public interface IFindingIssuePublicationStorage
     /// <param name="command">The intent to open the issue.</param>
     /// <param name="fingerprint">The 32-byte fingerprint of the intent and its target repository.</param>
     /// <param name="cancellationToken">Cancels before the claim commits.</param>
+    /// <param name="repositoryUrl">The repository page verified by the provider.</param>
     /// <returns>
     /// A claim that permits dispatch when no uncertain or opened attempt reserves this Finding. A claim that
     /// forbids dispatch, with the retained receipt, for an opened or uncertain attempt.
@@ -36,7 +37,7 @@ public interface IFindingIssuePublicationStorage
     /// under another key.
     /// </exception>
     /// <exception cref="ReviewStorageException">The store is unavailable, or the claim's commit outcome is unknown.</exception>
-    Task<FindingIssueClaim> ClaimAsync(OpenFindingIssue command, ReadOnlyMemory<byte> fingerprint, CancellationToken cancellationToken);
+    Task<FindingIssueClaim> ClaimAsync(OpenFindingIssue command, ReadOnlyMemory<byte> fingerprint, CancellationToken cancellationToken, Uri? repositoryUrl = null);
 
     /// <summary>
     /// Records the outcome of a dispatched issue.

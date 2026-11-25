@@ -7,6 +7,10 @@ using Epic.Reviews.Contracts.Issues;
 using Epic.Reviews.Contracts.PullRequests;
 using Epic.Testing;
 using Epic.Workspace.Contracts;
+using Epic.Workspace;
+using Epic.Workspace.Data.Sql;
+using Epic.Workspace.Domain;
+using WorkspaceAggregate = Epic.Workspace.Domain.Workspace;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.EntityFrameworkCore.Infrastructure;
 using Microsoft.EntityFrameworkCore.Migrations;
@@ -55,6 +59,42 @@ public sealed class IssuePublicationAcceptanceTests
         Assert.Equal(opened, Assert.Single(detail.Issues));
         FindingResponse original = (await scenario.ExecuteAsync<IFindingService, FindingResponse?>((store, token) => store.GetAsync(id, token).AsTask()))!;
         Assert.Empty(original.Detail!.Notes);
+    }
+
+    [Fact]
+    [EpicRequirement("BR-REVIEW-ISSUES")]
+    public async Task OpenAsync_FreshWorkspace_PinsVerifiedRepositoryBeforeOpeningAnIssue()
+    {
+        var probe = new IssueProviderProbe();
+        await using ReviewsScenario scenario = await ReviewsScenario.CreateAsync((services, database) =>
+        {
+            services.AddWorkspacePersistence(database, WorkspaceAccess.Unrestricted);
+            services.AddSingleton<IRepositoryIssueService>(probe);
+            services.AddSingleton<IGitOriginQueryService>(probe);
+        });
+        var workspace = new WorkspaceAggregate(ReviewsScenario.Workspace, WorkspaceCatalogScope.OrganizationId, "fresh", "Fresh workspace");
+        var repository = new GitRepository(ReviewsScenario.Repository, workspace.OrganizationId, RepositoryOrigin.Local, "REPO");
+        workspace.AssignRepository(repository, "repo");
+        Assert.True(await scenario.ExecuteAsync<IWorkspaceRegistrationStorageService, bool>((storage, token) =>
+            Task.FromResult(storage.TryRegister(workspace,
+                new Dictionary<Guid, (string, string?)> { [repository.Id] = (Path.GetTempPath(), "REPO") }, token))));
+        string id = await RegisterAsync(scenario);
+        Assert.Empty((await scenario.ExecuteAsync<IWorkspaceCatalogQueryService, RepositoryRegistration?>((catalog, token) =>
+            Task.FromResult(catalog.FindRepository(repository.Id, token))))!.HostedRepositories);
+
+        await Assert.ThrowsAsync<ReviewValidationException>(() => OpenAsync(scenario, Command(id)));
+        FindingIssueTarget target = await scenario.ExecuteAsync<IFindingIssueService, FindingIssueTarget>((service, token) =>
+            service.GetTargetAsync(workspace.Id, id, token));
+        Assert.Equal(RepositoryVisibility.Internal, target.Visibility);
+        Assert.Empty(probe.Created);
+        await scenario.RestartAsync();
+        RepositoryRegistration retained = (await scenario.ExecuteAsync<IWorkspaceCatalogQueryService, RepositoryRegistration?>((catalog, token) =>
+            Task.FromResult(catalog.FindRepository(repository.Id, token))))!;
+        Assert.Equal(s_identity, Assert.Single(retained.HostedRepositories).Identity);
+        FindingIssueReceipt opened = await OpenAsync(scenario, Command(id));
+
+        Assert.Equal(FindingIssueStatus.Opened, opened.Status);
+        Assert.Equal(s_identity, Assert.Single(probe.Created).Repository);
     }
 
     [Fact]
@@ -474,7 +514,9 @@ public sealed class IssuePublicationAcceptanceTests
 
         ReviewStorageException error = await Assert.ThrowsAsync<ReviewStorageException>(() => OpenAsync(scenario, command));
         Assert.Equal(ReviewStorageFailure.OutcomeUnknown, error.Failure);
-        Assert.Equal(FindingIssueStatus.Uncertain, (await OpenAsync(scenario, command)).Status);
+        FindingIssueReceipt retainedReceipt = await OpenAsync(scenario, command);
+        Assert.Equal(FindingIssueStatus.Uncertain, retainedReceipt.Status);
+        Assert.Equal(new Uri("https://github.com/organization/repository"), retainedReceipt.RepositoryUrl);
         await Assert.ThrowsAsync<ReviewConflictException>(() => OpenAsync(scenario, Command(id)));
         Assert.Single(probe.Created);
     }
@@ -523,6 +565,9 @@ public sealed class IssuePublicationAcceptanceTests
         internal Action? AfterDispatch { get; set; }
 
         public Task<string> GetOriginAsync(string? checkoutPath, CancellationToken cancellationToken) => Task.FromResult("origin:github");
+
+        public Task<IssueTargetDto> ResolveTargetAsync(string origin, CancellationToken cancellationToken) =>
+            GetTargetAsync(origin, s_identity, cancellationToken);
 
         public Task<IssueTargetDto> GetTargetAsync(string origin, ProviderRepositoryDto repository, CancellationToken cancellationToken)
         {

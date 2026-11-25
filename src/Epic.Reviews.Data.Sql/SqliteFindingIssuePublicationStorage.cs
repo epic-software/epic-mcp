@@ -29,7 +29,7 @@ public sealed class SqliteFindingIssuePublicationStorage(ReviewsUnitOfWork unitO
             cancellationToken);
 
     /// <inheritdoc />
-    public async Task<FindingIssueClaim> ClaimAsync(OpenFindingIssue command, ReadOnlyMemory<byte> fingerprint, CancellationToken cancellationToken)
+    public async Task<FindingIssueClaim> ClaimAsync(OpenFindingIssue command, ReadOnlyMemory<byte> fingerprint, CancellationToken cancellationToken, Uri? repositoryUrl = null)
     {
         ArgumentNullException.ThrowIfNull(command);
         await using ReviewsDbContext db = await unitOfWork.BeginWriteAsync(cancellationToken).ConfigureAwait(false);
@@ -56,7 +56,8 @@ public sealed class SqliteFindingIssuePublicationStorage(ReviewsUnitOfWork unitO
                 FindingIssueStatus.Uncertain,
                 Issue: null,
                 ClaimedMessage,
-                OpenedAt: null);
+                OpenedAt: null,
+                RepositoryUrl: repositoryUrl);
             if (row is null)
             {
                 db.IssuePublicationStore.Add(receipt, fingerprint);

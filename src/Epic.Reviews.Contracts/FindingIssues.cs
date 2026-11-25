@@ -49,8 +49,10 @@ public enum FindingIssueStatus
 /// <param name="Issue">The created issue; <see langword="null"/> unless the status is <see cref="FindingIssueStatus.Opened"/>.</param>
 /// <param name="Message">What the author should know about a rejected or uncertain attempt; otherwise <see langword="null"/>.</param>
 /// <param name="OpenedAt">When the provider acknowledged the issue; otherwise <see langword="null"/>.</param>
+/// <param name="RepositoryUrl">The provider-verified repository link retained before dispatch, or null on older attempts.</param>
 public sealed record FindingIssueReceipt(Guid OperationKey, string FindingId, string RevisionId, string Title, string Body,
-    RepositoryVisibility ConfirmedVisibility, FindingIssueStatus Status, IssueReferenceDto? Issue, string? Message, DateTimeOffset? OpenedAt);
+    RepositoryVisibility ConfirmedVisibility, FindingIssueStatus Status, IssueReferenceDto? Issue, string? Message, DateTimeOffset? OpenedAt,
+    Uri? RepositoryUrl = null);
 
 /// <summary>
 /// Tells the author where the issue of a Finding would be opened and who could read it there.

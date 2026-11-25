@@ -46,15 +46,12 @@ public sealed class GitHubIssueTests
     }
 
     /// <summary>
-    /// Describes the repository from one read: its identity, who can read it and its page. A repository
-    /// that reports no visibility word is read from its private flag.
+    /// Describes the repository from one read: its identity, who can read it and its page.
     /// </summary>
     [Theory]
     [InlineData("public", false, RepositoryVisibility.Public)]
     [InlineData("private", true, RepositoryVisibility.Private)]
     [InlineData("internal", true, RepositoryVisibility.Internal)]
-    [InlineData(null, true, RepositoryVisibility.Private)]
-    [InlineData(null, false, RepositoryVisibility.Public)]
     public async Task Issues_DescribeTheRepositoryAndItsReadersWithoutWriting(string? visibility, bool isPrivate, RepositoryVisibility expected)
     {
         using var api = new GitHubTestApi { Respond = Respond(Repository(visibility: visibility, isPrivate: isPrivate)) };
@@ -72,11 +69,13 @@ public sealed class GitHubIssueTests
     /// and for the write. Guessing could present a public repository as a private one.
     /// </summary>
     [Theory]
+    [InlineData(null, true)]
+    [InlineData(null, false)]
     [InlineData("secret", true)]
     [InlineData("public", true)]
     [InlineData("private", false)]
     [InlineData("internal", false)]
-    public async Task Issues_RejectAnAnswerThatLeavesTheReadersUnclear(string visibility, bool isPrivate)
+    public async Task Issues_RejectAnAnswerThatLeavesTheReadersUnclear(string? visibility, bool isPrivate)
     {
         using var api = new GitHubTestApi { Respond = Respond(Repository(visibility: visibility, isPrivate: isPrivate)) };
         using GitHubTestConnection connection = api.Connect();

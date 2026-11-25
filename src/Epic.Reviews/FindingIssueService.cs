@@ -21,8 +21,10 @@ namespace Epic.Reviews;
 /// <param name="origins">Reads the Git origin of that checkout.</param>
 /// <param name="issues">Reads the repository at the provider and sends the issue to it.</param>
 /// <param name="clock">Supplies the time an acknowledged issue was opened.</param>
+/// <param name="identityStore">Pins the verified identity of a previously local-only checkout.</param>
 public sealed class FindingIssueService(IFindingPublicationTargetReader targets, IFindingIssuePublicationStorage publications,
-    IWorkspaceCatalogQueryService catalog, IGitOriginQueryService origins, IRepositoryIssueService issues, TimeProvider clock)
+    IWorkspaceCatalogQueryService catalog, IGitOriginQueryService origins, IRepositoryIssueService issues, TimeProvider clock,
+    IWorkspaceRepositoryIdentityStore? identityStore = null)
     : IFindingIssueService
 {
     private const int MaximumTitleLength = 256;
@@ -41,9 +43,23 @@ public sealed class FindingIssueService(IFindingPublicationTargetReader targets,
 
         FindingPublicationTarget target = await targets.FindTargetAsync(workspaceId, new FindingId(findingId), cancellationToken)
             ?? throw new ReviewNotFoundException("The Finding is unavailable in this workspace.");
-        IssueDestination destination = ResolveDestination(workspaceId, target, cancellationToken);
-        string origin = await origins.GetOriginAsync(destination.Checkout.CheckoutPath, cancellationToken);
-        IssueTargetDto observed = await issues.GetTargetAsync(origin, destination.Repository, cancellationToken);
+        RepositoryCheckout checkout = FindCheckout(workspaceId, target, cancellationToken);
+        RepositoryRegistration registration = FindRegistration(target, cancellationToken);
+        string origin = await origins.GetOriginAsync(checkout.CheckoutPath, cancellationToken);
+        IssueTargetDto observed;
+        if (registration.HostedRepositories.Count == 0 && identityStore is not null)
+        {
+            observed = await issues.ResolveTargetAsync(origin, cancellationToken);
+            if (!identityStore.TryPin(workspaceId, checkout.RepositoryId, observed.Repository, observed.WebUrl, cancellationToken))
+            {
+                throw new ReviewValidationException("The workspace repository changed. Reload before opening an issue.");
+            }
+        }
+        else
+        {
+            observed = await issues.GetTargetAsync(origin, RequirePinnedIdentity(registration), cancellationToken);
+        }
+
         return new FindingIssueTarget(observed.WebUrl.AbsolutePath.Trim('/'), observed.WebUrl, observed.Visibility, observed.AcceptsIssues);
     }
 
@@ -55,7 +71,8 @@ public sealed class FindingIssueService(IFindingPublicationTargetReader targets,
         FindingId findingId = Validate(command);
         FindingPublicationTarget target = await targets.FindTargetAsync(command.WorkspaceId, findingId, cancellationToken)
             ?? throw new ReviewNotFoundException("The Finding is unavailable in this workspace.");
-        IssueDestination destination = ResolveDestination(command.WorkspaceId, target, cancellationToken);
+        var destination = new IssueDestination(FindCheckout(command.WorkspaceId, target, cancellationToken),
+            RequirePinnedIdentity(FindRegistration(target, cancellationToken)));
         byte[] fingerprint = RegistrationFingerprint.ForIssue(command, destination.Repository);
         FindingIssueReceipt? retained = await publications.FindReplayAsync(command.OperationKey, fingerprint, cancellationToken);
         if (retained is not null)
@@ -64,13 +81,15 @@ public sealed class FindingIssueService(IFindingPublicationTargetReader targets,
         }
 
         _ = target.SelectRevision(command.RevisionId);
-        FindingIssueClaim claim = await publications.ClaimAsync(command, fingerprint, cancellationToken);
+        string origin = await origins.GetOriginAsync(destination.Checkout.CheckoutPath, cancellationToken);
+        IssueTargetDto verified = await issues.GetTargetAsync(origin, destination.Repository, cancellationToken);
+        FindingIssueClaim claim = await publications.ClaimAsync(command, fingerprint, cancellationToken, verified.WebUrl);
         if (!claim.Dispatch)
         {
             return claim.Receipt;
         }
 
-        FindingIssueReceipt outcome = await DispatchAsync(command, claim.Receipt, destination, cancellationToken);
+        FindingIssueReceipt outcome = await DispatchAsync(command, claim.Receipt, destination, origin, cancellationToken);
         // An acknowledged write must survive caller cancellation, including a closed dialog.
         using var completion = new CancellationTokenSource(s_completionBudget);
         try
@@ -85,11 +104,10 @@ public sealed class FindingIssueService(IFindingPublicationTargetReader targets,
     }
 
     private async Task<FindingIssueReceipt> DispatchAsync(OpenFindingIssue command, FindingIssueReceipt claimed,
-        IssueDestination destination, CancellationToken cancellationToken)
+        IssueDestination destination, string origin, CancellationToken cancellationToken)
     {
         try
         {
-            string origin = await origins.GetOriginAsync(destination.Checkout.CheckoutPath, cancellationToken);
             cancellationToken.ThrowIfCancellationRequested();
             var draft = new IssueDraftDto(command.Title, command.Body);
             IssueReferenceDto opened = await issues.CreateAsync(origin, destination.Repository, command.ConfirmedVisibility, draft, cancellationToken);
@@ -129,19 +147,25 @@ public sealed class FindingIssueService(IFindingPublicationTargetReader targets,
     /// Finds where the issue goes: the checkout that leads to the provider, and the provider identity that
     /// the provider must confirm. Unlike a comment, an issue has no retained pull request to take it from.
     /// </summary>
-    private IssueDestination ResolveDestination(Guid workspaceId, FindingPublicationTarget target, CancellationToken cancellationToken)
-    {
-        RepositoryCheckout checkout = catalog.ListRepositories(workspaceId, cancellationToken: cancellationToken)
+    private RepositoryCheckout FindCheckout(Guid workspaceId, FindingPublicationTarget target, CancellationToken cancellationToken) =>
+        catalog.ListRepositories(workspaceId, cancellationToken: cancellationToken)
             .SingleOrDefault(row => row.RepositoryId == target.RepositoryId)
             ?? throw new ReviewValidationException("The repository is not registered in this workspace.");
-        ProviderRepositoryDto[] identities = catalog.FindRepository(target.RepositoryId, cancellationToken)?.HostedRepositories
+
+    private RepositoryRegistration FindRegistration(FindingPublicationTarget target, CancellationToken cancellationToken) =>
+        catalog.FindRepository(target.RepositoryId, cancellationToken)
+            ?? throw new ReviewValidationException("The repository is not registered in this workspace.");
+
+    private static ProviderRepositoryDto RequirePinnedIdentity(RepositoryRegistration registration)
+    {
+        ProviderRepositoryDto[] identities = registration.HostedRepositories
             .Select(hosted => hosted.Identity)
             .OfType<ProviderRepositoryDto>()
             .Distinct()
             .Take(2)
-            .ToArray() ?? [];
+            .ToArray();
         return identities.Length == 1
-            ? new IssueDestination(checkout, identities[0])
+            ? identities[0]
             : throw new ReviewValidationException(
                 "This repository has no single resolved provider identity. Resolve its hosted repository before opening an issue.");
     }

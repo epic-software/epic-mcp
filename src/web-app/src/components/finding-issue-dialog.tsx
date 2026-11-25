@@ -42,6 +42,7 @@ export function FindingIssueDialog(props: FindingIssueActions & { detail: Findin
   }, [detail.finding.id, detail.content.id])
   const state = useSyncExternalStore(draft.subscribe, draft.snapshot)
   const sending = state.phase === "sending"
+  const repositoryUrl = state.repositoryUrl ?? state.target?.webUrl
   const form = state.phase === "draft" || sending
   const existing = receipts.find(item => item.status === "Opened")?.issue ?? state.issue
   useEffect(() => {
@@ -72,7 +73,7 @@ export function FindingIssueDialog(props: FindingIssueActions & { detail: Findin
       </>}
       {state.phase === "uncertain" && <><Button onClick={() => void draft.check()}>Check attempt</Button>
         <Button variant="outline" onClick={() => void draft.retry()}>Retry same attempt</Button>
-        {state.target && <Button variant="outline" onClick={() => void openLink(state.target!.webUrl)}>Open repository</Button>}</>}
+        {repositoryUrl && <Button variant="outline" onClick={() => void openLink(repositoryUrl)}>Open repository</Button>}</>}
       {state.phase === "opened" && state.issue && <><p tabIndex={-1} ref={result} role="status">Issue #{state.issue.number} opened.</p>
         <Button onClick={() => void openLink(state.issue!.webUrl)}>View issue #{state.issue.number}</Button></>}
       {blockedLink && <ExternalLinkFallback url={blockedLink} />}
