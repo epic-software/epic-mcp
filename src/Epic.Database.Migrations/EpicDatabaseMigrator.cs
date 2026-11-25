@@ -1,3 +1,4 @@
+using System.Globalization;
 using System.Text.Json;
 using Epic.Database.Migrations.Migrations;
 using Epic.Infra.Sqlite;
@@ -123,6 +124,7 @@ public static class EpicDatabaseMigrator
         IMigrationsAssembly assembly = db.GetService<IMigrationsAssembly>();
         Migration migration = assembly.CreateMigration(assembly.Migrations[id], provider);
         var builder = new MigrationBuilder(provider);
+        _20261119120319_StoreReviewTimesInUtc.ConvertLegacyTimestamps(builder);
         _20261119120319_StoreReviewTimesInUtc.BuildAtomicUpgrade(builder);
         IReadOnlyList<MigrationCommand> commands = db.GetService<IMigrationsSqlGenerator>().Generate(builder.Operations, ReadMigrationModel(db, migration));
         // The SQLite provider emits these around DROP/RENAME. Any other suppression requires a fresh safety review.
@@ -133,7 +135,8 @@ public static class EpicDatabaseMigrator
         }
 
         // PRAGMA foreign_keys cannot be changed inside a transaction. This connection belongs to schema preparation.
-        await using SqliteCommand foreignKeys = ((SqliteConnection)db.Database.GetDbConnection()).CreateCommand();
+        var connection = (SqliteConnection)db.Database.GetDbConnection();
+        await using SqliteCommand foreignKeys = connection.CreateCommand();
         foreignKeys.CommandText = "PRAGMA foreign_keys;";
         if (!Equals(await foreignKeys.ExecuteScalarAsync(cancellationToken), 1L))
         {
@@ -165,10 +168,29 @@ public static class EpicDatabaseMigrator
                 return; // Another preparer completed this upgrade while we waited for the writer.
             }
 
-            foreach (MigrationCommand command in commands.Where(command => !command.TransactionSuppressed))
+            var writer = (SqliteTransaction)transaction.GetDbTransaction();
+            await SqliteSchemaValidationService.VerifyProjectionAsync(connection, ReadSchemaAfter(db, migrations[upgradeIndex - 1]), cancellationToken, writer);
+
+            // Read legacy text like the SQLite DateTimeOffset reader, including Z and numeric offsets.
+            const string convertTimestamp = _20261119120319_StoreReviewTimesInUtc.LegacyUtcTicksFunction;
+            connection.CreateFunction<string, long>(convertTimestamp, static value =>
+                DateTimeOffset.TryParse(value, CultureInfo.InvariantCulture, DateTimeStyles.AssumeUniversal, out DateTimeOffset timestamp)
+                    ? timestamp.UtcTicks
+                    : throw new FormatException("A legacy Reviews timestamp could not be read."));
+            try
             {
-                await db.Database.ExecuteSqlRawAsync(command.CommandText, cancellationToken);
+                foreach (MigrationCommand command in commands.Where(command => !command.TransactionSuppressed))
+                {
+                    await db.Database.ExecuteSqlRawAsync(command.CommandText, cancellationToken);
+                }
             }
+            finally
+            {
+                connection.CreateFunction<string, long>(convertTimestamp, null);
+            }
+
+            // Verify the target of this migration, not the latest model on branches with later migrations.
+            await SqliteSchemaValidationService.VerifyProjectionAsync(connection, ReadSchemaAfter(db, id), cancellationToken, writer);
 
             // Verify the rebuilt graph before announcing this migration in history, not after committing it.
             if (await db.Database.SqlQueryRaw<int>("SELECT 1 AS Value FROM pragma_foreign_key_check").AnyAsync(cancellationToken))

@@ -115,7 +115,7 @@ public sealed class IssuePublicationAcceptanceTests
 
     private static async Task ArrangePreviewAsync(string path, string source, bool alreadyUtc, CancellationToken cancellationToken)
     {
-        // 87c88c1 prepared Baseline + Issue; 9eda3d1 applied the same Issue Up, then the original UTC SQL.
+        // 87c88c1 prepared Baseline + Issue; 9eda3d1 then applied the UTC upgrade. This fixture seeds no legacy text timestamps.
         const string baseline = "20261114183144_ConsolidatedBaseline";
         const string preview = "20261116212904_AddFindingIssuePublications";
         const string utc = _20261119120319_StoreReviewTimesInUtc.Id;
