@@ -206,6 +206,34 @@ public sealed class SupersededHistoryTests
     [Theory, Trait("Requirement", "review-stored-formats")]
     [InlineData(false)]
     [InlineData(true)]
+    public async Task ApplyAsync_ExtraColumnOnRebuiltTable_PreservesColumnValueAndHistory(bool superseded)
+    {
+        using var directory = new TemporaryDirectory();
+        string path = Path.Combine(directory.Path, "extra-column.db");
+        await CreateLegacyReviewsAsync(path);
+        await using EpicDbContext db = EpicDbContextFactory.Create(path);
+        if (superseded)
+        {
+            await RecordAsync(db, s_superseded);
+        }
+
+        string[] history = (await db.Database.GetAppliedMigrationsAsync()).ToArray();
+        await db.Database.ExecuteSqlRawAsync("""
+            ALTER TABLE PullRequests ADD COLUMN ExtraValue TEXT;
+            UPDATE PullRequests SET ExtraValue = 'keep me';
+            """);
+
+        SqliteSchemaException error = await Assert.ThrowsAsync<SqliteSchemaException>(() =>
+            EpicDatabaseMigrator.ApplyAsync(path).AsTask());
+
+        Assert.Contains("Unexpected database column PullRequests.ExtraValue.", error.Message, StringComparison.Ordinal);
+        Assert.Equal(history, await db.Database.GetAppliedMigrationsAsync());
+        Assert.Equal("keep me", await db.Database.SqlQueryRaw<string>("SELECT ExtraValue AS Value FROM PullRequests").SingleAsync());
+    }
+
+    [Theory, Trait("Requirement", "review-stored-formats")]
+    [InlineData(false)]
+    [InlineData(true)]
     public async Task ApplyAsync_InterruptedAtFirstUtcCommit_ReopensAndConverges(bool afterCommit)
     {
         using var directory = new TemporaryDirectory();
