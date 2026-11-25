@@ -40,8 +40,10 @@ public static class SqliteSchemaValidationService
         await VerifyColumnsAsync(db, null, cancellationToken);
     }
 
-    /// <summary>Lets a catalog adapter validate its scalar projection without another module model.</summary>
-    public static async ValueTask VerifyProjectionAsync(SqliteConnection connection, (string Table, string[] Columns)[] requirements, CancellationToken cancellationToken, SqliteTransaction? transaction = null)
+    /// <summary>Checks required columns and rejects extra columns on tables that a migration will rebuild.</summary>
+    public static async ValueTask VerifyProjectionAsync(
+        SqliteConnection connection, (string Table, string[] Columns)[] requirements, CancellationToken cancellationToken,
+        SqliteTransaction? transaction = null, IReadOnlySet<string>? rebuiltTables = null)
     {
         await using SqliteCommand command = connection.CreateCommand();
         command.Transaction = transaction;
@@ -62,6 +64,17 @@ public static class SqliteSchemaValidationService
                 if (!columns.Contains((table, column)))
                 {
                     throw new SqliteSchemaException($"Missing database column {table}.{column}.");
+                }
+            }
+
+            if (rebuiltTables?.Contains(table) == true)
+            {
+                foreach ((string actualTable, string actualColumn) in columns)
+                {
+                    if (actualTable == table && !required.Contains(actualColumn, StringComparer.Ordinal))
+                    {
+                        throw new SqliteSchemaException($"Unexpected database column {table}.{actualColumn}.");
+                    }
                 }
             }
         }

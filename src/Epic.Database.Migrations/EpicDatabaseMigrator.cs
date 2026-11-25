@@ -16,6 +16,12 @@ namespace Epic.Database.Migrations;
 /// </summary>
 public static class EpicDatabaseMigrator
 {
+    // EF rebuilds these tables from the recorded target model, which omits any unrecognized columns.
+    private static readonly HashSet<string> s_reviewsUtcRebuiltTables = new(StringComparer.Ordinal)
+    {
+        "FlagDecisions", "Flags", "FindingNotes", "FindingRegistrationReceipts", "Findings", "PullRequests",
+    };
+
     // The complete history of the last build before the migrations were consolidated into one baseline.
     // A database behind this point must first be prepared by that build.
     private static readonly string[] s_supersededHistory =
@@ -152,7 +158,8 @@ public static class EpicDatabaseMigrator
             }
 
             var writer = (SqliteTransaction)transaction.GetDbTransaction();
-            await SqliteSchemaValidationService.VerifyProjectionAsync(connection, ReadSchemaAfter(db, migrations[upgradeIndex - 1]), cancellationToken, writer);
+            await SqliteSchemaValidationService.VerifyProjectionAsync(
+                connection, ReadSchemaAfter(db, migrations[upgradeIndex - 1]), cancellationToken, writer, s_reviewsUtcRebuiltTables);
 
             // Read legacy text like the SQLite DateTimeOffset reader, including Z and numeric offsets.
             const string convertTimestamp = _20261119120319_StoreReviewTimesInUtc.LegacyUtcTicksFunction;
@@ -204,7 +211,8 @@ public static class EpicDatabaseMigrator
         if (applied.SequenceEqual(s_supersededHistory))
         {
             // Adopt only a database that physically has the schema recorded by the consolidated baseline.
-            await SqliteSchemaValidationService.VerifyProjectionAsync(writer.Connection!, ReadSchemaAfter(db, baseline), cancellationToken, writer);
+            await SqliteSchemaValidationService.VerifyProjectionAsync(
+                writer.Connection!, ReadSchemaAfter(db, baseline), cancellationToken, writer, s_reviewsUtcRebuiltTables);
             await db.Database.ExecuteSqlAsync(
                 $"""DELETE FROM "__EFMigrationsHistory" WHERE "MigrationId" IN (SELECT value FROM json_each({JsonSerializer.Serialize(s_supersededHistory)}));""",
                 cancellationToken);
