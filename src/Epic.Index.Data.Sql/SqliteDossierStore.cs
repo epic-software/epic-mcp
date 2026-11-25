@@ -88,7 +88,7 @@ internal sealed class SqliteDossierStore(IDbContextFactory<IndexDbContext> facto
                 }
             }
 
-            var pins = new PinStore(db);
+            var pins = new PinStore(db, head?.Revision);
             pins.Retain(subject.Id, revision.Statements, revision.CreatedAt);
             Guid mainPage = pins.Pin(subject.Id, revision.MainPage, revision.CreatedAt);
             revisions.AddRevision(revision, mainPage, (head?.Revision.Sequence ?? 0) + 1, requestHash);

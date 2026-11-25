@@ -16,7 +16,7 @@ namespace Epic.Index.Data.Sql.StoredFormats;
 internal static class StoredDocuments
 {
     /// <summary>
-    /// The stored document of a list without entries, for queries that test for it in place.
+    /// The canonical stored form of a list without entries.
     /// </summary>
     internal const string EmptyList = "[]";
 

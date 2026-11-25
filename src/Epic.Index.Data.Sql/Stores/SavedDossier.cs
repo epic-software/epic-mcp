@@ -77,7 +77,7 @@ internal sealed class SavedDossier
     /// Lists the navigation map in saved order without loading page bodies.
     /// </summary>
     /// <returns>One link per subpage. A page of only whitespace and no statement placements has no content.</returns>
-    /// <remarks>The database decides whether a page has content, so a long page costs one flag instead of its Markdown.</remarks>
+    /// <remarks>The database reduces Markdown to a flag. For a page without Markdown, read its stored placements.</remarks>
     internal DossierLink[] Links() => _db.DossierPageLinks
         .Where(link => link.RevisionId == _revision)
         .OrderBy(link => link.Position)
@@ -88,11 +88,12 @@ internal sealed class SavedDossier
             link.Page.Title,
             link.WhenToRead,
             link.ParentPageId,
-            HasContent = link.Page.Markdown.Trim('\t', '\n', '\r', ' ') != "" || link.Page.Embeds != StoredDocuments.EmptyList
+            HasMarkdown = link.Page.Markdown.Trim('\t', '\n', '\r', ' ') != "",
+            link.Page.Embeds
         })
         .AsEnumerable()
         .Select(row => new DossierLink(row.RecordingId, row.RecordingRevisionId, row.Title, row.WhenToRead, row.ParentPageId,
-            row.HasContent))
+            row.HasMarkdown || HasEmbeds(row.Embeds)))
         .ToArray();
 
     /// <summary>
@@ -153,6 +154,9 @@ internal sealed class SavedDossier
             ? StatementRowMapper.ToDraft(statement)
             : throw new IndexStorageException("The saved dossier refers to a missing statement revision.")).ToArray();
     }
+
+    private static bool HasEmbeds(string json) =>
+        json != StoredDocuments.EmptyList && StoredDocuments.ReadList<DossierEmbedDraft>(json).Length != 0;
 
     private IQueryable<DossierRecordingRevisionRow> Pages() =>
         _db.DossierRecordingRevisions.Where(page => page.DossierId == _dossier);

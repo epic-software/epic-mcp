@@ -243,6 +243,99 @@ public sealed class IndexStorageContractTests
         Assert.Equal(pinned, store.ReadDossier(s_workspace, Index, draft.DossierId, null).MainPage.RevisionId);
     }
 
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task SaveDossier_DescriptionChangeIgnoresCorruptNoncurrentEmbedsAndKeepsThePinnedPage(bool subpage)
+    {
+        using var directory = new TemporaryDirectory();
+        (string path, IndexTestStore store) = await PrepareAsync(directory);
+        var dossiers = new IndexDossiers(store);
+        DossierDraft draft = UncitedDraft();
+        if (subpage)
+        {
+            draft = draft with
+            {
+                MainPage = new DossierPageDraft(Guid.NewGuid(), "Main", "Main body"),
+                Subpages = [new(draft.MainPage)]
+            };
+        }
+
+        dossiers.SaveDossier(s_workspace, Index, draft, CancellationToken.None);
+        Guid historical = PinnedPage();
+        DossierDraft current = store.EditDossier(s_workspace, Index, draft.DossierId);
+        DossierPageDraft page = subpage ? Assert.Single(current.Subpages).Page : current.MainPage;
+        DossierPageDraft withoutEmbeds = page with { Embeds = [] };
+        current = subpage
+            ? current with { Subpages = [new(withoutEmbeds)] }
+            : current with { MainPage = withoutEmbeds };
+        dossiers.SaveDossier(s_workspace, Index, current with { RevisionId = Guid.NewGuid(), Statements = [] },
+            CancellationToken.None);
+        Guid expected = PinnedPage();
+        Assert.NotEqual(historical, expected);
+        await ExecuteAsync(path, $"""
+            UPDATE IndexRecordingRevisions SET Embeds = {"broken JSON"}
+            WHERE RecordingRevisionId = {historical.ToString("D")}
+            """);
+        Assert.Equal(expected, PinnedPage());
+        DossierDraft edit = store.EditDossier(s_workspace, Index, draft.DossierId) with
+        {
+            RevisionId = Guid.NewGuid(),
+            Description = "Description only"
+        };
+
+        DossierEntry saved = dossiers.SaveDossier(s_workspace, Index, edit, CancellationToken.None);
+
+        Assert.Equal("Description only", saved.Description);
+        Assert.Equal(expected, PinnedPage());
+
+        Guid PinnedPage()
+        {
+            DossierOutline outline = store.ReadDossier(s_workspace, Index, draft.DossierId, null);
+            return subpage ? Assert.Single(outline.Subpages).RevisionId : outline.MainPage.RevisionId;
+        }
+    }
+
+    [Fact]
+    public async Task SaveDossier_AResavedEmptySubpageWithSpacedJsonRemainsAFolder()
+    {
+        using var directory = new TemporaryDirectory();
+        (string path, IndexTestStore store) = await PrepareAsync(directory);
+        var dossiers = new IndexDossiers(store);
+        var folder = new DossierPageDraft(Guid.NewGuid(), "Folder", "");
+        DossierDraft draft = UncitedDraft() with { Subpages = [new(folder)] };
+        dossiers.SaveDossier(s_workspace, Index, draft, CancellationToken.None);
+        Guid pinned = Assert.Single(store.ReadDossier(s_workspace, Index, draft.DossierId, null).Subpages).RevisionId;
+        await ExecuteAsync(path, $"""
+            UPDATE IndexRecordingRevisions SET Embeds = {"[ ]"}
+            WHERE RecordingRevisionId = {pinned.ToString("D")}
+            """);
+        DossierDraft edit = store.EditDossier(s_workspace, Index, draft.DossierId) with { RevisionId = Guid.NewGuid() };
+
+        DossierEntry saved = dossiers.SaveDossier(s_workspace, Index, edit, CancellationToken.None);
+
+        DossierLink folderLink = Assert.Single(store.ReadDossier(s_workspace, Index, saved.Id, saved.RevisionId).Subpages);
+        Assert.Equal(pinned, folderLink.RevisionId);
+        Assert.False(folderLink.HasContent);
+    }
+
+    [Fact]
+    public async Task ReadDossier_CorruptEmbedsInAPinnedSubpage_IsAStorageFailure()
+    {
+        using var directory = new TemporaryDirectory();
+        (string path, IndexTestStore store) = await PrepareAsync(directory);
+        var subpage = new DossierPageDraft(Guid.NewGuid(), "Related", "");
+        DossierDraft draft = UncitedDraft() with { Subpages = [new(subpage)] };
+        new IndexDossiers(store).SaveDossier(s_workspace, Index, draft, CancellationToken.None);
+        Guid pinned = Assert.Single(store.ReadDossier(s_workspace, Index, draft.DossierId, null).Subpages).RevisionId;
+        await ExecuteAsync(path, $"""
+            UPDATE IndexRecordingRevisions SET Embeds = {"[null]"}
+            WHERE RecordingRevisionId = {pinned.ToString("D")}
+            """);
+
+        Assert.Throws<IndexStorageException>(() => store.ReadDossier(s_workspace, Index, draft.DossierId, null));
+    }
+
     [Fact]
     public async Task Catalog_StoredFolderIdentityIsNotAGuid_IsAStorageFailure()
     {

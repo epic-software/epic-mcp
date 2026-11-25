@@ -15,7 +15,8 @@ namespace Epic.Index.Data.Sql.Stores;
 /// of one operation. Not safe for concurrent use.
 /// </remarks>
 /// <param name="db">The operation-owned context.</param>
-internal sealed class PinStore(IndexDbContext db)
+/// <param name="head">The dossier revision whose unchanged page pins take precedence.</param>
+internal sealed class PinStore(IndexDbContext db, DossierRevisionRow? head)
 {
     /// <summary>
     /// Stages the statement revisions the dossier does not retain yet and verifies the ones it does.
@@ -63,10 +64,8 @@ internal sealed class PinStore(IndexDbContext db)
     /// <returns>The identity of the retained or newly staged page revision.</returns>
     /// <exception cref="ArgumentException">The page identity belongs to another dossier.</exception>
     /// <remarks>
-    /// Unchanged content keeps its revision, so the activity view reports real edits only. A page costs two
-    /// indexed lookups: its owner and, for a retained page, the search for unchanged content. That search
-    /// stays per page, because the database compares the Markdown and no retained body is loaded. One owner
-    /// query for all pages of a save removes statements but no measurable time, so that lookup is per page too.
+    /// An unchanged page keeps the revision pinned by the current dossier before any history is searched.
+    /// The database compares Markdown, so neither lookup loads retained page bodies.
     /// </remarks>
     internal Guid Pin(Guid dossier, DossierPage page, DateTimeOffset createdAt)
     {
@@ -91,9 +90,26 @@ internal sealed class PinStore(IndexDbContext db)
         return revisionId;
     }
 
-    private Guid? UnchangedRevision(Guid dossier, Guid pageId, string title, string markdown, DossierEmbedDraft[] embeds) =>
-        db.DossierRecordingRevisions
-            .Where(row => row.DossierId == dossier && row.RecordingId == pageId && row.Title == title && row.Markdown == markdown)
+    private Guid? UnchangedRevision(Guid dossier, Guid pageId, string title, string markdown, DossierEmbedDraft[] embeds)
+    {
+        IQueryable<DossierRecordingRevisionRow> matchingText = db.DossierRecordingRevisions
+            .Where(row => row.DossierId == dossier && row.RecordingId == pageId && row.Title == title && row.Markdown == markdown);
+        if (head is not null)
+        {
+            var current = matchingText
+                .Where(row => row.RecordingRevisionId == head.MainRecordingRevisionId
+                    || db.DossierPageLinks.Any(link => link.RevisionId == head.RevisionId
+                        && link.RecordingRevisionId == row.RecordingRevisionId))
+                .Select(row => new { row.RecordingRevisionId, row.Embeds })
+                .SingleOrDefault();
+
+            if (current is not null && StoredDocuments.ReadList<DossierEmbedDraft>(current.Embeds).SequenceEqual(embeds))
+            {
+                return current.RecordingRevisionId;
+            }
+        }
+
+        return matchingText
             .Select(row => new { row.RecordingRevisionId, row.CreatedAtUtc, row.Embeds })
             .AsEnumerable()
             // Placements are compared by value, so the text a retained row was stored as does not matter.
@@ -102,4 +118,5 @@ internal sealed class PinStore(IndexDbContext db)
             // and a page seldom has more than one revision with the same content.
             .OrderByDescending(row => row.CreatedAtUtc).ThenBy(row => row.RecordingRevisionId)
             .FirstOrDefault()?.RecordingRevisionId;
+    }
 }
