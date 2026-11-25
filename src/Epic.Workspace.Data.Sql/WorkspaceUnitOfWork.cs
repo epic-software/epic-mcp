@@ -64,5 +64,6 @@ internal sealed class WorkspaceUnitOfWork(IDbContextFactory<WorkspaceDbContext> 
     }
 
     private static string ReadOnly(string? connectionString) =>
-        new SqliteConnectionStringBuilder(connectionString) { Mode = SqliteOpenMode.ReadOnly }.ToString();
+        // A pooled read-only handle can close last and leave WAL sidecars after a file handoff.
+        new SqliteConnectionStringBuilder(connectionString) { Mode = SqliteOpenMode.ReadOnly, Pooling = false }.ToString();
 }

@@ -9,6 +9,7 @@ using Epic.Workspace.Contracts;
 using Epic.Workspace.Data.Sql;
 using Epic.Workspace.Domain;
 using Microsoft.Data.Sqlite;
+using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.DependencyInjection;
 using Xunit;
 using WorkspaceAggregate = Epic.Workspace.Domain.Workspace;
@@ -38,6 +39,7 @@ public sealed class DatabaseConnectionPolicyTests
         Assert.True(policy.ForeignKeys);
         Assert.Equal(SqliteOpenMode.ReadWrite, policy.Mode);
         Assert.Equal(30, policy.DefaultTimeout);
+        Assert.False(new SqliteConnectionStringBuilder(EpicDatabase.ConnectionString(path, SqliteOpenMode.ReadOnly)).Pooling);
     }
 
     /// <summary>
@@ -49,11 +51,18 @@ public sealed class DatabaseConnectionPolicyTests
         using var directory = new TemporaryDirectory();
         string path = Path.Combine(directory.Path, "epic.db");
         await EpicDatabaseMigrator.ApplyAsync(path);
+        var workspace = new WorkspaceAggregate(Guid.NewGuid(), WorkspaceCatalogScope.OrganizationId, "pooled", "Pooled");
         await using (ServiceProvider provider = Compose(path))
         {
             Assert.True(provider.GetRequiredService<IWorkspaceRegistrationStorageService>().TryRegister(
-                new WorkspaceAggregate(Guid.NewGuid(), WorkspaceCatalogScope.OrganizationId, "pooled", "Pooled"),
-                new Dictionary<Guid, (string, string?)>(), CancellationToken.None));
+                workspace, new Dictionary<Guid, (string, string?)>(), CancellationToken.None));
+            Assert.Equal(workspace.Id, provider.GetRequiredService<IWorkspaceCatalogQueryService>().FindWorkspace(workspace.Id)!.Id);
+        }
+
+        string[] history;
+        await using (EpicDbContext db = EpicDbContextFactory.Create(path))
+        {
+            history = (await db.Database.GetAppliedMigrationsAsync()).ToArray();
         }
 
         EpicDatabase.ReleasePooledConnections();
@@ -62,7 +71,12 @@ public sealed class DatabaseConnectionPolicyTests
         Assert.False(File.Exists(path + "-shm"));
         string moved = Path.Combine(directory.Path, "moved.db");
         File.Move(path, moved);
-        Assert.True(File.Exists(moved));
+
+        await EpicDatabaseMigrator.ApplyAsync(moved);
+        await using EpicDbContext reopened = EpicDbContextFactory.Create(moved);
+        Assert.Equal(history, await reopened.Database.GetAppliedMigrationsAsync());
+        await using ServiceProvider movedProvider = Compose(moved);
+        Assert.Equal(workspace.Id, movedProvider.GetRequiredService<IWorkspaceCatalogQueryService>().FindWorkspace(workspace.Id)!.Id);
     }
 
     [Fact]

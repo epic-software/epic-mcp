@@ -29,14 +29,14 @@ public static class EpicDatabase
     }
 
     /// <summary>
-    /// Enforces referential integrity for every connection to the shared file and lets operations reuse open connections.
+    /// Enforces referential integrity and pools writable connections to the shared file.
     /// </summary>
     /// <param name="path">The database file path, absolute or resolved by <see cref="ResolvePath"/>.</param>
     /// <param name="mode">The open mode. The default creates a missing file.</param>
     /// <returns>The connection string of the shared database policy.</returns>
     /// <exception cref="ArgumentException">The path is null, blank or not absolute.</exception>
     /// <remarks>
-    /// Connections are pooled. An operation still opens and closes its own connection, but the provider keeps
+    /// Writable connections are pooled. An operation still opens and closes its own connection, but the provider keeps
     /// the file open in between, so the next operation does not open the file and read the schema again. A
     /// process therefore holds the file, and its SQLite sidecar files, until it exits or calls
     /// <see cref="ReleasePooledConnections"/>.
@@ -48,7 +48,7 @@ public static class EpicDatabase
         {
             DataSource = ResolvePath(path),
             Mode = mode,
-            Pooling = true,
+            Pooling = mode != SqliteOpenMode.ReadOnly,
             ForeignKeys = true,
             DefaultTimeout = 30
         }.ToString();
