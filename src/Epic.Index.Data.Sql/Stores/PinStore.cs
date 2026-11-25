@@ -91,6 +91,9 @@ internal sealed class PinStore(IndexDbContext db, DossierRevisionRow? head)
         return revisionId;
     }
 
+    /// <summary>
+    /// Prefers the current pin, then looks for the newest historical revision with equivalent content.
+    /// </summary>
     private Guid? UnchangedRevision(Guid dossier, Guid pageId, string title, string markdown, DossierEmbedDraft[] embeds)
     {
         IQueryable<DossierRecordingRevisionRow> matchingText = db.DossierRecordingRevisions
@@ -121,6 +124,9 @@ internal sealed class PinStore(IndexDbContext db, DossierRevisionRow? head)
             .FirstOrDefault()?.RecordingRevisionId;
     }
 
+    /// <summary>
+    /// Compares historical placements by value, treating unreadable stored placements as a non-match.
+    /// </summary>
     private static bool MatchesHistoricalEmbeds(string storedEmbeds, DossierEmbedDraft[] embeds)
     {
         try
