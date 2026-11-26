@@ -13,7 +13,7 @@ namespace Epic.Process.Tests;
 [Collection(PreparedPackagesCollection.Name)]
 public sealed class WorkspaceAppTests
 {
-    private const string Uri = "ui://epic/workspace/v3/app.html";
+    private const string Uri = "ui://epic/workspace/v4/app.html";
     private static readonly ClientCapabilities s_apps = JsonSerializer.Deserialize<ClientCapabilities>(
         """{"extensions":{"io.modelcontextprotocol/ui":{"mimeTypes":["text/html;profile=mcp-app"]}}}""")!;
 
@@ -22,15 +22,15 @@ public sealed class WorkspaceAppTests
     {
         await using ServerProcess server = await ServerProcess.StartAsync("workspace");
         IList<McpClientTool> tools = await server.Client.ListToolsAsync();
-        McpClientTool open = Assert.Single(tools, tool => tool.Name == "workspace_open");
-        Assert.Equal("Open Epic workspace", open.ProtocolTool.Title);
+        McpClientTool open = Assert.Single(tools, tool => tool.Name == "epic_open");
+        Assert.Equal("Open Epic", open.ProtocolTool.Title);
         JsonNode ui = open.ProtocolTool.Meta!["ui"]!;
         Assert.Equal(Uri, ui["resourceUri"]!.GetValue<string>());
         Assert.Equal(new[] { "model", "app" }, ui["visibility"]!.AsArray().Select(value => value!.GetValue<string>()));
-        Assert.NotNull(open.ProtocolTool.Meta?["openai/ui"]);
-        McpClientTool create = Assert.Single(tools, tool => tool.Name == "create_workspace");
-        JsonNode? entrypoint = Assert.Single(create.ProtocolTool.Meta!["openai/ui"]!["entrypoints"]!.AsArray());
+        JsonNode? entrypoint = Assert.Single(open.ProtocolTool.Meta!["openai/ui"]!["entrypoints"]!.AsArray());
         Assert.Equal("thread", entrypoint!["type"]!.GetValue<string>());
+        McpClientTool create = Assert.Single(tools, tool => tool.Name == "create_workspace");
+        Assert.Null(create.ProtocolTool.Meta?["openai/ui"]);
         JsonNode createUi = create.ProtocolTool.Meta!["ui"]!;
         Assert.Equal(Uri, createUi["resourceUri"]!.GetValue<string>());
         Assert.Contains("model", createUi["visibility"]!.AsArray().Select(value => value!.GetValue<string>()));
@@ -48,7 +48,7 @@ public sealed class WorkspaceAppTests
         }
         McpClientTool workItem = Assert.Single(tools, tool => tool.Name == "open_work_item");
         Assert.Null(workItem.ProtocolTool.Meta?["ui"]);
-        foreach (McpClientTool? tool in tools.Where(tool => tool.Name is not ("workspace_open" or "create_workspace" or "open_work_item" or "workspace_catalog" or "workspace_context_resolve" or "workspace_context_link" or "workspace_context_unlink")))
+        foreach (McpClientTool? tool in tools.Where(tool => tool.Name is not ("epic_open" or "workspace_open" or "create_workspace" or "open_work_item" or "workspace_catalog" or "workspace_context_resolve" or "workspace_context_link" or "workspace_context_unlink")))
         {
             Assert.Equal("app", Assert.Single(tool.ProtocolTool.Meta!["ui"]!["visibility"]!.AsArray())!.GetValue<string>());
         }
@@ -64,7 +64,7 @@ public sealed class WorkspaceAppTests
 
         McpClientResource resource = Assert.Single(await server.Client.ListResourcesAsync(), item => item.Uri == Uri);
         Assert.Equal(Uri, resource.Uri);
-        Assert.Equal("Epic workspace", resource.Title);
+        Assert.Equal("Epic", resource.Title);
         TextResourceContents contents = Assert.IsType<TextResourceContents>(Assert.Single((await server.Client.ReadResourceAsync(Uri)).Contents));
         Assert.Equal(Uri, contents.Uri);
         Assert.Equal("text/html;profile=mcp-app", contents.MimeType);

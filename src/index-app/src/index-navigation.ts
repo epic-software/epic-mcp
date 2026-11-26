@@ -10,7 +10,7 @@ export type IndexCatalog = {
 }
 
 export type IndexLocation =
-  | { view: "home" }
+  | { view: "home"; preferredWorkspaceId?: string }
   | { view: "workspace"; workspaceId: string }
   | { view: "index"; key: string }
   | { view: "sources"; key: string; documentId?: string }
@@ -31,9 +31,10 @@ export function indexDocuments(catalog: IndexCatalog, index: KnowledgeIndex) {
 export function indexView(catalog: IndexCatalog | undefined, location: IndexLocation) {
   const index = location.view === "sources" || location.view === "index"
     ? catalog?.indexes.find((item) => indexKey(item) === location.key) : undefined
-  const workspaceId = location.view === "workspace" ? location.workspaceId : index?.workspaceId
-  const workspace = workspaceId ? catalog?.workspaces.find((item) => item.id === workspaceId)
-    : catalog?.workspaces[0]
+  const workspaceId = location.view === "home" ? location.preferredWorkspaceId
+    : location.view === "workspace" ? location.workspaceId : index?.workspaceId
+  const requestedWorkspace = workspaceId ? catalog?.workspaces.find((item) => item.id === workspaceId) : undefined
+  const workspace = requestedWorkspace ?? (location.view === "home" || !workspaceId ? catalog?.workspaces[0] : undefined)
   const indexes = catalog?.indexes.filter((item) => item.workspaceId === workspace?.id) ?? []
   const dossierIndexes = location.view === "index" && index ? [index] : indexes
   const { folders, documents } = catalog && index ? indexDocuments(catalog, index) : { folders: [], documents: [] }

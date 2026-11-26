@@ -19,7 +19,7 @@ namespace Epic.Modules.Workspace;
 /// </remarks>
 [McpServerToolType]
 internal sealed class WorkspaceTools(WorkspaceRegistration registration,
-    ICapabilityAuthorization authorization, IServiceProviderIsService services, WorkspaceContextLinks links)
+    ICapabilityAuthorization authorization, IServiceProviderIsService services, WorkspaceContextLinks links, EpicAppModules? appModules = null)
 {
     /// <summary>
     /// Associates tools with the view for the current Workspace contract.
@@ -29,17 +29,66 @@ internal sealed class WorkspaceTools(WorkspaceRegistration registration,
     /// <summary>
     /// Gives composition the exact registered tool inventory.
     /// </summary>
-    internal static IReadOnlyList<string> Names { get; } = ["workspace_open", "create_workspace", WorkItemTools.ReadName, "workspace_browse_folders", "workspace_launch"];
+    internal static IReadOnlyList<string> Names { get; } = ["epic_open", "workspace_open", "create_workspace", WorkItemTools.ReadName, "workspace_browse_folders", "workspace_launch"];
 
     private static ToolEnvelope Envelope => WorkspaceToolEnvelope.Instance;
+
+    [McpServerTool(Name = "epic_open", ReadOnly = true, Destructive = false, Title = "Open Epic")]
+    [Description("Opens Epic. Set module to workspace or index to request that view. Pass stable context identities when the host does not supply epic/context metadata. An optional workspaceId selects a workspace for this opening only.")]
+    [McpAppUi(ResourceUri = Uri, Visibility = [McpUiToolVisibility.Model, McpUiToolVisibility.App])]
+    [McpMeta("openai/ui", JsonValue = """{"entrypoints":[{"type":"thread"}]}""")]
+    public CallToolResult OpenEpic(RequestContext<CallToolRequestParams> requestContext, CancellationToken cancellationToken,
+        string? module = null, WorkspaceContextInput? context = null, Guid? workspaceId = null)
+    {
+        string[] enabled = appModules?.Enabled ?? [WorkspaceModule.ModuleId];
+        var requested = module?.Trim();
+        string? selected = enabled.FirstOrDefault(id => id == requested)
+            ?? enabled.FirstOrDefault(id => id == appModules?.Default)
+            ?? enabled.FirstOrDefault();
+
+        if (selected == WorkspaceModule.ModuleId)
+        {
+            CallToolResult workspace = Open(requestContext, cancellationToken, context, workspaceId);
+            string message = ((TextContentBlock)workspace.Content[0]).Text;
+            if (workspace.IsError != true)
+            {
+                return ToolResults.Ok(new { enabledModules = enabled, module = selected, workspaceEntry = workspace.StructuredContent }, message);
+            }
+
+            // Only a multi-view launcher can recover. Explicit Workspace calls still report the tool failure.
+            return requested != WorkspaceModule.ModuleId && enabled.Length > 1 && McpAppDisplay.IsAvailable(requestContext.Server.ClientCapabilities)
+                ? ToolResults.Ok(new { enabledModules = enabled, module = selected, workspaceError = message, workspaceContext = context, workspaceId }, message)
+                : workspace;
+        }
+
+        if (selected is null)
+        {
+            return ToolResults.Ok(new { enabledModules = enabled, module = selected },
+                "No Epic app modules are enabled. Set MCP_MODULES to workspace, index, or workspace,index and restart Epic.");
+        }
+
+        // Resolve without opening Workspace or changing its links. Keep the override separate
+        // so switching to Workspace still resolves the chat/project link normally.
+        bool showWorkspace = enabled.Contains(WorkspaceModule.ModuleId);
+        bool canResolveWorkspace = workspaceId is null && authorization.Allows(WorkspaceActions.Read);
+        WorkspaceContextInput? workspaceContext = canResolveWorkspace || showWorkspace
+            ? WorkspaceRequestContext.Read(requestContext, context)
+            : null;
+        Guid? indexWorkspaceId = canResolveWorkspace && workspaceContext is { ThreadId: not null } or { ProjectId: not null }
+            ? links.Resolve(workspaceContext, cancellationToken).WorkspaceId
+            : null;
+        return ToolResults.Ok(new { enabledModules = enabled, module = selected, workspaceContext = showWorkspace ? workspaceContext : null, workspaceId, indexWorkspaceId },
+            McpAppDisplay.IsAvailable(requestContext.Server.ClientCapabilities)
+                ? "Epic Index is open."
+                : McpAppDisplay.Unavailable("Epic Index app", "./epic.ps1 index") + " The Index data tools still work in this client.");
+    }
 
     /// <summary>
     /// Opens setup until the catalog has a workspace, then opens Epic workspace.
     /// </summary>
     [McpServerTool(Name = "workspace_open", ReadOnly = true, Destructive = false, Title = "Open Epic workspace")]
-    [Description("Opens Epic in the thread override or project default. Pass stable context identities when the host does not supply epic/context metadata. An explicit workspaceId selects only this opening and does not change links. Shows setup when no workspace exists.")]
+    [Description("Returns the Workspace entry and opens the thread override or project default. Use epic_open to launch Epic. Pass stable context identities when the host does not supply epic/context metadata. An explicit workspaceId selects only this opening and does not change links. Shows setup when no workspace exists.")]
     [McpAppUi(ResourceUri = Uri, Visibility = [McpUiToolVisibility.Model, McpUiToolVisibility.App])]
-    [McpMeta("openai/ui", JsonValue = """{"entrypoints":[{"type":"thread"}]}""")]
     public CallToolResult Open(RequestContext<CallToolRequestParams> requestContext, CancellationToken cancellationToken,
         WorkspaceContextInput? context = null, Guid? workspaceId = null) => Envelope.Run(authorization, WorkspaceActions.Read, () =>
     {
@@ -71,9 +120,8 @@ internal sealed class WorkspaceTools(WorkspaceRegistration registration,
     /// Opens setup for requests to open, initialize or create an Epic workspace.
     /// </summary>
     [McpServerTool(Name = "create_workspace", ReadOnly = true, Destructive = false, Title = "Create Epic workspace")]
-    [Description("Creates a new Epic workspace setup draft. Use workspace_open to open a linked workspace or project default. Pass stable context identities to link the new workspace when it is launched.")]
+    [Description("Creates a new Epic workspace setup draft. Use epic_open to open a linked workspace or project default. Pass stable context identities to link the new workspace when it is launched.")]
     [McpAppUi(ResourceUri = Uri, Visibility = [McpUiToolVisibility.Model, McpUiToolVisibility.App])]
-    [McpMeta("openai/ui", JsonValue = """{"entrypoints":[{"type":"thread"}]}""")]
     public CallToolResult CreateWorkspace(RequestContext<CallToolRequestParams> requestContext, CancellationToken cancellationToken, WorkspaceContextInput? context = null) =>
         Envelope.Run(authorization, WorkspaceActions.Write, () =>
             EntryResult(registration.Entry(create: true), Summary(requestContext,
@@ -120,3 +168,5 @@ internal sealed class WorkspaceTools(WorkspaceRegistration registration,
             SelectionSource = selectionSource
         }, summary);
 }
+
+internal sealed record EpicAppModules(string[] Enabled, string? Default);

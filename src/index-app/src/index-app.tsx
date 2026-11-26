@@ -53,13 +53,23 @@ function DocumentReader({ index, document, gateway }: { index: KnowledgeIndex; d
   </article>
 }
 
-export function IndexApp({ gateway }: { gateway: IndexGateway }) {
+export function IndexApp({ gateway, workspaceScope }: { gateway: IndexGateway; workspaceScope?: { id: string } }) {
   const { call: callIndex } = gateway
   const [catalog, setCatalog] = useState<IndexCatalog>()
-  const [{ location, visit }, setNavigation] = useState<{ location: IndexLocation; visit: number }>({
-    location: { view: "home" }, visit: 0,
+  const scopeLocation: IndexLocation = workspaceScope ? { view: "workspace", workspaceId: workspaceScope.id } : { view: "home" }
+  const [{ location, visit, scope, ownerId }, setNavigation] = useState<{
+    location: IndexLocation; visit: number; scope?: { id: string }; ownerId?: string
+  }>({
+    location: scopeLocation, visit: 0, scope: workspaceScope, ownerId: workspaceScope?.id,
   })
   const [action, setAction] = useState<Action>()
+  const [editingDossier, setEditingDossier] = useState(false)
+  // Carry the new scope on return, without abandoning a draft already open in Index.
+  if (scope !== workspaceScope && !editingDossier && !action) {
+    const staysInWorkspace = indexView(catalog, location).workspace?.id === workspaceScope?.id
+    setNavigation(staysInWorkspace ? { location, visit, scope: workspaceScope, ownerId: workspaceScope?.id }
+      : { location: scopeLocation, visit: visit + 1, scope: workspaceScope, ownerId: workspaceScope?.id })
+  }
   const [workspaceId, setWorkspaceId] = useState("")
   const [uploadFolder, setUploadFolder] = useState("")
   const [droppedFile, setDroppedFile] = useState<File>()
@@ -87,7 +97,9 @@ export function IndexApp({ gateway }: { gateway: IndexGateway }) {
     setUploadNotice("")
     setActionError("")
     setDroppedFile(file)
-    setWorkspaceId(workspace?.id ?? catalog?.workspaces[0]?.id ?? "")
+    // A workspace displayed for browsing is not a choice of owner.
+    const defaultOwner = ownerId ?? (catalog?.workspaces.length === 1 ? catalog.workspaces[0]?.id : undefined)
+    setWorkspaceId(catalog?.workspaces.find(item => item.id === defaultOwner)?.id ?? "")
     setUploadFolder(activeDocument?.folderId ?? folders[0]?.id ?? "")
     setAction(next)
   }
@@ -141,16 +153,19 @@ export function IndexApp({ gateway }: { gateway: IndexGateway }) {
     }
   }
 
-  function navigate(next: IndexLocation) {
+  function navigate(next: IndexLocation, chosenOwnerId?: string) {
+    setEditingDossier(false)
     setUploadNotice("")
-    setNavigation((current) => ({ location: next, visit: current.visit + 1 }))
+    setNavigation((current) => ({
+      ...current, location: next, visit: current.visit + 1, ownerId: chosenOwnerId ?? current.ownerId,
+    }))
   }
 
   const toolbarBusy = busy || summarizing || Boolean(action)
 
   async function submit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault()
-    if (busy || !action) return
+    if (busy || !action || (action === "index" && !workspaceId)) return
     const fields = new FormData(event.currentTarget)
     const field = (name: string) => String(fields.get(name) ?? "").trim()
     setBusy(true)
@@ -161,7 +176,7 @@ export function IndexApp({ gateway }: { gateway: IndexGateway }) {
           workspaceId, shortKey: field("shortKey"), title: field("title"), description: field("description"),
         })
         setCatalog((current) => current && { ...current, indexes: [...current.indexes, saved] })
-        navigate({ view: "workspace", workspaceId: saved.workspaceId })
+        navigate({ view: "workspace", workspaceId: saved.workspaceId }, saved.workspaceId)
       } else if (index && action === "folder") {
         const saved = await callIndex<IndexFolder>("createFolder", {
           workspaceId: index.workspaceId, shortKey: index.shortKey, name: field("name"),
@@ -196,9 +211,9 @@ export function IndexApp({ gateway }: { gateway: IndexGateway }) {
   const actionTitle = action === "index" ? "Create index" : action === "folder" ? "Create folder" : "Upload Markdown"
   const workspaceNavigation: WorkspaceNavigation | undefined = catalog && workspace ? {
     current: workspace, workspaces: catalog.workspaces, disabled: toolbarBusy,
-    onSelect: (workspaceId) => navigate({ view: "workspace", workspaceId }),
+    onSelect: (workspaceId) => navigate({ view: "workspace", workspaceId }, workspaceId),
   } : undefined
-  const openDashboard = () => navigate(workspace ? { view: "workspace", workspaceId: workspace.id } : { view: "home" })
+  const openDashboard = () => navigate({ view: "home", preferredWorkspaceId: ownerId })
 
   const indexRail = <aside aria-label="Epic Indexes" className="min-w-0">
       <div className="space-y-4 p-3">
@@ -229,7 +244,7 @@ export function IndexApp({ gateway }: { gateway: IndexGateway }) {
   return <>
     {catalog && workspace && workspaceNavigation && location.view !== "sources" ? <DossierPanel key={visit}
       sidebar={indexRail} workspace={workspace} workspaceNavigation={workspaceNavigation}
-      activeIndex={index} indexes={dossierIndexes} catalog={catalog} gateway={gateway}
+      activeIndex={index} indexes={dossierIndexes} catalog={catalog} gateway={gateway} onEditingChange={setEditingDossier}
       onHome={openDashboard} onIndex={(item) => navigate({ view: "index", key: indexKey(item) })}
       refreshCatalog={async () => setCatalog(await callIndex<IndexCatalog>("catalog"))}
       onSources={(item) => navigate({ view: "sources", key: indexKey(item) })} />
@@ -305,7 +320,7 @@ export function IndexApp({ gateway }: { gateway: IndexGateway }) {
             <div className="space-y-2">
               <Label htmlFor="workspace-select">Workspace</Label>
               <Select value={workspaceId} onValueChange={setWorkspaceId} disabled={busy}>
-                <SelectTrigger id="workspace-select" className="w-full"><SelectValue /></SelectTrigger>
+                <SelectTrigger id="workspace-select" className="w-full"><SelectValue placeholder="Choose a workspace" /></SelectTrigger>
                 <SelectContent>{catalog?.workspaces.map((item) => <SelectItem key={item.id} value={item.id}>{item.name} ({item.code})</SelectItem>)}</SelectContent>
               </Select>
             </div>
@@ -335,7 +350,7 @@ export function IndexApp({ gateway }: { gateway: IndexGateway }) {
           {actionError && <Alert variant="destructive" role="alert"><AlertDescription>{actionError}</AlertDescription></Alert>}
           <DialogFooter>
             <Button type="button" variant="outline" disabled={busy} onClick={() => setAction(undefined)}>Cancel</Button>
-            <Button type="submit" disabled={busy}>{busy ? "Saving…" : actionTitle}</Button>
+            <Button type="submit" disabled={busy || (action === "index" && !workspaceId)}>{busy ? "Saving…" : actionTitle}</Button>
           </DialogFooter>
         </form>
       </DialogContent>

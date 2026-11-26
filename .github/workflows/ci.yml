@@ -123,27 +123,27 @@ jobs:
       fail-fast: false
       matrix:
         os: [windows-latest, ubuntu-latest]
-        app: [web-app, index-app]
     runs-on: ${{ matrix.os }}
     defaults:
       run:
-        working-directory: src/${{ matrix.app }}
+        working-directory: src/web-app
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-node@v4
         with:
           node-version: 24
           cache: npm
-          cache-dependency-path: src/${{ matrix.app }}/package-lock.json
+          cache-dependency-path: |
+            src/web-app/package-lock.json
+            src/index-app/package-lock.json
       - run: npm ci
-      - name: Install Index browser fixture dependencies
-        if: matrix.app == 'web-app'
+      - name: Install Index test dependencies
         run: npm ci --prefix ../index-app
       - run: npm test
+      - name: Test Index components
+        run: npm test --prefix ../index-app
       - run: npm run build
       - name: Install Chromium
-        if: matrix.app == 'web-app'
         run: npx playwright install --with-deps chromium
       - name: Test browser workflows
-        if: matrix.app == 'web-app'
         run: npm run test:browser

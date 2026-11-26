@@ -14,6 +14,7 @@
     "node": ">=24.0.0"
   },
   "dependencies": {
+    "@epic/index-ui": "file:../index-app/src",
     "@epic/web-ui": "file:../web-ui",
     "@headless-tree/core": "1.8.0",
     "@headless-tree/react": "1.8.0",
@@ -24,6 +25,7 @@
     "highlight.js": "11.11.2",
     "lowlight": "3.3.0",
     "lucide-react": "^1.66.0",
+    "marked": "16.4.2",
     "mermaid": "12.3.0",
     "radix-ui": "^1.8.1",
     "react": "^19.3.1",

@@ -6,5 +6,15 @@ return await ModuleHost.RunAsync(args, () =>
     {
         throw new ModuleException("MOD003", "MCP_MODULE_ROOT is no longer supported. Install the complete release and select features with MCP_MODULES.");
     }
-    return ModuleComposition.Create(ModuleSelection.Parse(Environment.GetEnvironmentVariable("MCP_MODULES")), ModuleCatalog.Registrations);
+    var configuration = Environment.GetEnvironmentVariable("MCP_MODULES");
+    IReadOnlyList<string> backend = ModuleSelection.Parse(configuration, out IReadOnlyList<string> requested);
+
+    // Reviews is part of the Workspace UI, including in the existing installer profile.
+    string[] enabled = configuration is null ? ["workspace"] : requested
+        .Select(id => id == "reviews" ? "workspace" : id)
+        .Where(id => id is "workspace" or "index")
+        .Distinct(StringComparer.Ordinal)
+        .ToArray();
+    var defaultModule = Environment.GetEnvironmentVariable("MCP_DEFAULT_MODULE")?.Trim();
+    return ModuleComposition.Create(backend, ModuleCatalog.ForApp(enabled, defaultModule));
 });

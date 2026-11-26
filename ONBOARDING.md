@@ -58,12 +58,12 @@ For another local stdio client, use:
 
 Set `EPIC_DATABASE` to the prepared path before using that manual command. Restart your client. Source clients registered by setup use a stable named launcher. Run `./epic.ps1 update -Name epic` after stopping clients to publish, verify and select another source build.
 
-Workspace and Index views need a client that advertises the MCP Apps extension at initialize. For any other client, `workspace_open`, `create_workspace` and `index_open` say that the view cannot be displayed and where it is available; the data tools keep working. See [app display checks](tests/Epic.Process.Tests/AppDisplayTests.cs).
+Choose **Open Epic** or call `epic_open` to open the app. You can request a view with `module: "workspace"` or `module: "index"`. An MCP Apps client is required to display the view. Other clients receive a text result and can still use the data tools. Existing `index_open` calls still open the legacy Index view. See [app display checks](tests/Epic.Process.Tests/AppDisplayTests.cs).
 
 ## Workspace links
 
 - [Workspace context link checks](tests/Epic.ContractTests/WorkspaceContextTests.cs) cover project defaults and thread overrides.
-- Open or resume uses `workspace_open`. Creating a new workspace uses `create_workspace`.
+- Open or resume uses `epic_open` with the Workspace module. Creating a new workspace uses `create_workspace`.
 - Choosing a workspace links the current chat and establishes its project's default when none exists. Turn on **Settings > Workspace linking > Ask before linking a workspace to a chat or project** to review each link first. The saved setting applies to this Epic installation.
 - Host adapters pass stable `context` identities or the `epic/context` request metadata envelope. Project IDs are required for project inheritance; Epic does not infer them from display names.
 - For a browser integration, set `EPIC_WORKSPACE_CONTEXT` to a JSON object with `authority`, `threadId` and `projectId` before starting the Workspace launcher.
@@ -87,7 +87,9 @@ Set `MCP_MODULES` to a comma-separated list. The registration above enables all 
 | `index` | Knowledge indexes, documents and dossiers. |
 | `workspace-catalog` | Published workspace and repository discovery through `workspace_catalog`. |
 
-An unset or empty `MCP_MODULES` loads Workspace only. Add `workspace-catalog` when selecting Reviews; dependencies must be selected explicitly. See [module boundary checks](tests/Epic.Process.Tests/WorkspaceCatalogModuleTests.cs) for catalog ownership and permission changes.
+An unset `MCP_MODULES` opens Workspace. Set it to `index` to open Index directly. Workspace still loads as a backend dependency. The installer profile `reviews,index,workspace-catalog` offers Workspace and Index because Reviews uses the Workspace view. Add `workspace-catalog` when selecting Reviews.
+
+With multiple views, Open Epic shows a switcher. It opens the requested view if enabled, then tries `MCP_DEFAULT_MODULE`, and otherwise opens the first view in the configured order. An empty selection or a catalog-only selection shows instructions to enable a view. See [module boundary checks](tests/Epic.Process.Tests/WorkspaceCatalogModuleTests.cs) for catalog ownership and permission changes.
 
 All modules ship in one flat release. Configuration selects active features; modules are not installed independently. `MCP_MODULE_ROOT` is unsupported. Apply database migrations before starting an updated release. See [module composition checks](tests/Epic.Process.Tests/CompositionTests.cs) and [dependency rules](tests/Epic.Architecture.Tests/LayeringTests.cs).
 

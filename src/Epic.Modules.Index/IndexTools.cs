@@ -27,8 +27,7 @@ internal sealed partial class IndexTools(IndexCatalogs catalogs, IndexDocuments 
     /// <param name="requestContext">Supplies the capabilities the calling client sent at initialize.</param>
     /// <returns>Whether the app was handed to a client that can display it.</returns>
     [McpServerTool(Name = "index_open", ReadOnly = true, Destructive = false, Title = "Open Epic Index")]
-    [McpMeta("openai/ui", JsonValue = """{"entrypoints":[{"type":"thread"}]}""")]
-    [Description("Opens the native Epic Index app. Call only when the user explicitly asks to open the app or browse its interface. Use the data tools directly for reads, uploads, index creation and dossier changes.")]
+    [Description("Legacy launcher for Epic Index. Use epic_open with module=index to open Index in Epic. Use the data tools directly for reads, uploads, index creation and dossier changes.")]
     public CallToolResult Open(RequestContext<CallToolRequestParams> requestContext) =>
         McpAppDisplay.IsAvailable(requestContext.Server.ClientCapabilities)
             ? Run(IndexActions.Read, () => new { opened = true })

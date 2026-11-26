@@ -187,6 +187,51 @@ public sealed class WorkspaceContextTests
         Assert.True((await readOnly.Client.CallToolAsync("settings_page_save", Edit(new { askBeforeLinking = true }))).IsError);
     }
 
+    [Theory]
+    [InlineData("workspace,index")]
+    [InlineData("index")]
+    public async Task OpenEpic_IndexUsesLinkedWorkspaceWhenCreatingAnIndex(string modules)
+    {
+        var database = Path.Combine(PreparedPackages.WorkRoot, $"index-launch-context-{Guid.NewGuid():N}.db");
+        var environment = new Dictionary<string, string?> { ["EPIC_DATABASE"] = database };
+        Guid alpha;
+        Guid zulu;
+        await using (ServerProcess setup = await ServerProcess.StartAsync("workspace,index", extra: environment))
+        {
+            alpha = await Create(setup, "Alpha");
+            zulu = await Create(setup, "Zulu");
+            await Link(setup, alpha, "default", "project");
+            await Link(setup, zulu, "current-chat", "thread");
+        }
+
+        await using ServerProcess server = await ServerProcess.StartAsync(modules, extra: environment);
+
+        JsonElement opened = await Call(server, "epic_open", new()
+        {
+            ["module"] = "index",
+            ["context"] = Context("current-chat")
+        });
+        JsonElement explicitOpen = await Call(server, "epic_open", new()
+        {
+            ["module"] = "index",
+            ["context"] = Context("current-chat"),
+            ["workspaceId"] = alpha
+        });
+        await Call(server, "index_create", new()
+        {
+            ["workspaceId"] = opened.GetProperty("indexWorkspaceId").GetGuid(),
+            ["shortKey"] = "chat-index",
+            ["title"] = "Chat index",
+            ["description"] = ""
+        });
+
+        Assert.Equal("index", opened.GetProperty("module").GetString());
+        Assert.Equal(alpha, explicitOpen.GetProperty("workspaceId").GetGuid());
+        JsonElement catalog = await Call(server, "index_catalog", new());
+        JsonElement saved = Assert.Single(catalog.GetProperty("indexes").EnumerateArray());
+        Assert.Equal(zulu, saved.GetProperty("workspaceId").GetGuid());
+    }
+
     private static object Context(string thread) => new { authority = "test/account", threadId = thread, projectId = "project" };
     private static Task<JsonElement> Open(ServerProcess server, string thread) =>
         Call(server, "workspace_open", new() { ["context"] = Context(thread) });
