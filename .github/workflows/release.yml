@@ -25,6 +25,9 @@ jobs:
       - uses: actions/setup-node@v4
         with:
           node-version: 24
+      # The Workspace typecheck includes browser fixtures that import Index source.
+      - name: Install Index browser fixture dependencies
+        run: npm ci --prefix src/index-app --no-audit --no-fund
       - name: Publish and smoke test
         shell: pwsh
         run: |
