@@ -30,8 +30,15 @@ if (params.has("view")) {
     mode: "setup", firstWorkspace: true, draftId: "fixture-draft", workspaces: [], reviewsAvailable: false,
   }
   const workspaceContext = { authority: "test", threadId: "thread-1" }
+  const catalogRelease = params.has("holdCatalog") ? new Promise<void>((resolve) => {
+    window.addEventListener("release-index-catalog", () => resolve(), { once: true })
+  }) : undefined
   bridge.oncalltool = async ({ name, arguments: args }) => {
     if (name === "index_catalog") {
+      if (catalogRelease) {
+        document.documentElement.dataset.catalogRequested = "true"
+        await catalogRelease
+      }
       return { content: [], structuredContent: {
         workspaces,
         indexes, folders: [], documents: [],

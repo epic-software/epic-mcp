@@ -213,10 +213,7 @@ export function IndexApp({ gateway, workspaceScope }: { gateway: IndexGateway; w
     current: workspace, workspaces: catalog.workspaces, disabled: toolbarBusy,
     onSelect: (workspaceId) => navigate({ view: "workspace", workspaceId }, workspaceId),
   } : undefined
-  const openDashboard = () => {
-    const owner = catalog?.workspaces.find((item) => item.id === ownerId)
-    navigate(owner ? { view: "workspace", workspaceId: owner.id } : { view: "home" })
-  }
+  const openDashboard = () => navigate({ view: "home", preferredWorkspaceId: ownerId })
 
   const indexRail = <aside aria-label="Epic Indexes" className="min-w-0">
       <div className="space-y-4 p-3">

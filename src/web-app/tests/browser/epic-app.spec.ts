@@ -1,4 +1,12 @@
-import { expect, test } from "@playwright/test"
+import { expect, test, type Page } from "@playwright/test"
+
+async function openEpicHomeWhileCatalogLoads(page: Page) {
+  const app = page.frameLocator("iframe")
+  await expect(page.locator("html")).toHaveAttribute("data-catalog-requested", "true")
+  await expect(app.getByRole("status")).toHaveText("Loading Index…")
+  await app.getByRole("button", { name: "Epic home" }).click()
+  await page.evaluate(() => window.dispatchEvent(new Event("release-index-catalog")))
+}
 
 test("Index-only opens Index with its own controls and no module switcher", async ({ page }) => {
   await page.goto("/epic-app.html")
@@ -40,6 +48,29 @@ test("Sources keeps the workspace switcher clickable at 375 pixels", async ({ pa
   await app.getByRole("combobox", { name: "Switch workspace" }).click()
   await app.getByRole("option", { name: "Operations" }).click()
   await expect(app.getByRole("combobox", { name: "Switch workspace" })).toHaveText("Operations")
+})
+
+test("Epic home clicked while the catalog loads keeps the overview and Create index in Zulu", async ({ page }) => {
+  await page.goto("/epic-app.html?profile=scoped-index&holdCatalog")
+  const app = page.frameLocator("iframe")
+  await openEpicHomeWhileCatalogLoads(page)
+  await expect(app.getByRole("combobox", { name: "Switch workspace" })).toHaveText("Zulu")
+  await app.getByRole("button", { name: "Create index" }).click()
+  const dialog = app.getByRole("dialog", { name: "Create index" })
+  await expect(dialog.getByRole("combobox", { name: "Workspace" })).toHaveText("Zulu (ZUL)")
+})
+
+test("Epic home clicked while the catalog loads recovers when the workspace is absent", async ({ page }) => {
+  await page.goto("/epic-app.html?profile=stale-readonly&holdCatalog")
+  const app = page.frameLocator("iframe")
+  await openEpicHomeWhileCatalogLoads(page)
+  await app.getByRole("navigation", { name: "Indexes", exact: true }).getByRole("button", { name: "Guide", exact: true }).click()
+  await app.getByRole("button", { name: "Sources" }).click()
+  await expect(app.getByRole("heading", { name: "Sources" })).toBeVisible()
+  await app.getByRole("button", { name: "Create index" }).click()
+  const dialog = app.getByRole("dialog", { name: "Create index" })
+  await expect(dialog.getByRole("combobox", { name: "Workspace" })).toHaveText("Choose a workspace")
+  await expect(dialog.getByRole("button", { name: "Create index" })).toBeDisabled()
 })
 
 test("Epic home recovers read-only access to Guide from a stale workspace", async ({ page }) => {
