@@ -95,7 +95,7 @@ export function IndexApp({ gateway, workspaceScope }: { gateway: IndexGateway; w
     setUploadNotice("")
     setActionError("")
     setDroppedFile(file)
-    setWorkspaceId(workspace?.id ?? "")
+    setWorkspaceId(location.view === "home" && (catalog?.workspaces.length ?? 0) > 1 ? "" : workspace?.id ?? "")
     setUploadFolder(activeDocument?.folderId ?? folders[0]?.id ?? "")
     setAction(next)
   }

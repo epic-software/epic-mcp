@@ -186,6 +186,7 @@ interface EpicEntry {
   workspaceError?: string
   workspaceContext?: WorkspaceContext
   workspaceId?: string
+  indexWorkspaceId?: string
 }
 
 function asRecord(value: unknown): Record<string, unknown> | undefined {
@@ -230,6 +231,7 @@ function readEpicEntry(value: unknown): EpicEntry | undefined {
     workspaceError: typeof data.workspaceError === "string" ? data.workspaceError : undefined,
     workspaceContext: workspaceContext(data.workspaceContext),
     workspaceId: typeof data.workspaceId === "string" ? data.workspaceId : undefined,
+    indexWorkspaceId: typeof data.indexWorkspaceId === "string" ? data.indexWorkspaceId : undefined,
   }
 }
 
@@ -243,7 +245,10 @@ function ConnectedEpic({ app, launch }: { app: McpApp; launch: EpicEntry }) {
   const [module, setModule] = useState(launch.module)
   const [entry, setEntry] = useState(launch.workspaceEntry)
   const [indexOpened, setIndexOpened] = useState(launch.module === "index")
-  const [indexScope, setIndexScope] = useState(() => launch.workspaceId ? { id: launch.workspaceId } : undefined)
+  const [indexScope, setIndexScope] = useState(() => {
+    const id = launch.workspaceId ?? launch.indexWorkspaceId
+    return id ? { id } : undefined
+  })
   const [error, setError] = useState(launch.workspaceError ?? "")
 
   useEffect(() => {

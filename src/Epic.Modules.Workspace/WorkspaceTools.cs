@@ -67,11 +67,17 @@ internal sealed class WorkspaceTools(WorkspaceRegistration registration,
                 "No Epic app modules are enabled. Set MCP_MODULES to workspace, index, or workspace,index and restart Epic.");
         }
 
-        // Keep host context for a later switch to Workspace without opening it or creating a draft.
-        WorkspaceContextInput? workspaceContext = enabled.Contains(WorkspaceModule.ModuleId)
+        // Resolve without opening Workspace or changing its links. Keep the override separate
+        // so switching to Workspace still resolves the chat/project link normally.
+        bool showWorkspace = enabled.Contains(WorkspaceModule.ModuleId);
+        bool canResolveWorkspace = workspaceId is null && authorization.Allows(WorkspaceActions.Read);
+        WorkspaceContextInput? workspaceContext = canResolveWorkspace || showWorkspace
             ? WorkspaceRequestContext.Read(requestContext, context)
             : null;
-        return ToolResults.Ok(new { enabledModules = enabled, module = selected, workspaceContext, workspaceId },
+        Guid? indexWorkspaceId = canResolveWorkspace && workspaceContext is { ThreadId: not null } or { ProjectId: not null }
+            ? links.Resolve(workspaceContext, cancellationToken).WorkspaceId
+            : null;
+        return ToolResults.Ok(new { enabledModules = enabled, module = selected, workspaceContext = showWorkspace ? workspaceContext : null, workspaceId, indexWorkspaceId },
             McpAppDisplay.IsAvailable(requestContext.Server.ClientCapabilities)
                 ? "Epic Index is open."
                 : McpAppDisplay.Unavailable("Epic Index app", "./epic.ps1 index") + " The Index data tools still work in this client.");

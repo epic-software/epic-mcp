@@ -14,7 +14,7 @@ if (params.has("view")) {
   const profile = params.get("profile")
   const alpha = { id: "workspace-1", name: "Alpha", code: "ALP", repositories: [] }
   const zulu = { id: "workspace-2", name: "Zulu", code: "ZUL", repositories: [] }
-  const scoped = profile === "scoped-index" || profile === "scoped-workspace" || profile === "draft-scope"
+  const scoped = profile === "linked-index" || profile === "scoped-index" || profile === "scoped-workspace" || profile === "draft-scope"
   const workspaces = scoped ? [alpha, zulu] : [
     { ...alpha, name: "Research", code: "RSH" },
     ...(profile === "narrow" ? [{ ...zulu, name: "Operations", code: "OPS" }] : []),
@@ -57,6 +57,7 @@ if (params.has("view")) {
       : {
         enabledModules: scoped || profile === "multiple" || profile === "drafts" || profile === "narrow" ? ["workspace", "index"] : ["index"],
         module: "index", workspaceContext, ...(profile === "scoped-index" && { workspaceId: zulu.id }),
+        ...(profile === "linked-index" && { indexWorkspaceId: zulu.id }),
       }
     await bridge.sendToolInput({ arguments: {} })
     await bridge.sendToolResult({ content: [], structuredContent })

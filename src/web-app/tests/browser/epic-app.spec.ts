@@ -49,7 +49,7 @@ test("no modules show setup guidance and no module switcher", async ({ page }) =
   await expect(app.getByRole("combobox", { name: "Epic module" })).toHaveCount(0)
 })
 
-for (const profile of ["scoped-index", "scoped-workspace"]) {
+for (const profile of ["scoped-index", "scoped-workspace", "linked-index"]) {
   test(`creating an index from ${profile} saves it to the active workspace`, async ({ page }) => {
     await page.goto(`/epic-app.html?profile=${profile}`)
     const app = page.frameLocator("iframe")
@@ -66,6 +66,21 @@ for (const profile of ["scoped-index", "scoped-workspace"]) {
     await expect(page.locator("html")).toHaveAttribute("data-saved-workspace", "workspace-2")
   })
 }
+
+test("Index opened without a workspace asks for an owner when there are multiple choices", async ({ page }) => {
+  await page.goto("/epic-app.html?profile=narrow")
+  const app = page.frameLocator("iframe")
+  await app.getByRole("button", { name: "Create index" }).click()
+  const dialog = app.getByRole("dialog", { name: "Create index" })
+  await expect(dialog.getByRole("combobox", { name: "Workspace" })).toHaveText("Choose a workspace")
+  await expect(dialog.getByRole("button", { name: "Create index" })).toBeDisabled()
+  await dialog.getByRole("combobox", { name: "Workspace" }).click()
+  await app.getByRole("option", { name: "Operations" }).click()
+  await dialog.getByLabel("Short key").fill("my-index")
+  await dialog.getByLabel("Title").fill("Operations index")
+  await dialog.getByRole("button", { name: "Create index" }).click()
+  await expect(page.locator("html")).toHaveAttribute("data-saved-workspace", "workspace-2")
+})
 
 test("switching both ways preserves workspace and dossier drafts", async ({ page }) => {
   await page.goto("/epic-app.html?profile=drafts")
