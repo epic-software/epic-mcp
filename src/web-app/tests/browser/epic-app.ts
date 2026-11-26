@@ -1,6 +1,7 @@
 import { AppBridge, PostMessageTransport } from "@modelcontextprotocol/ext-apps/app-bridge"
 
 const params = new URLSearchParams(location.search)
+const profile = params.get("profile")
 if (params.has("view")) {
   await import("../../src/main")
 } else {
@@ -15,9 +16,14 @@ if (params.has("view")) {
   const alpha = { id: "workspace-1", name: "Alpha", code: "ALP", repositories: [] }
   const zulu = { id: "workspace-2", name: "Zulu", code: "ZUL", repositories: [] }
   const scoped = profile === "scoped-index" || profile === "scoped-workspace"
-  const workspaces = scoped ? [alpha, zulu] : [{ ...alpha, name: "Research", code: "RSH" }]
+  const workspaces = scoped ? [alpha, zulu] : [
+    { ...alpha, name: "Research", code: "RSH" },
+    ...(profile === "narrow" ? [{ ...zulu, name: "Operations", code: "OPS" }] : []),
+  ]
   const indexes: { workspaceId: string; shortKey: string; title: string; description: string }[] =
-    profile === "drafts" ? [{ workspaceId: alpha.id, shortKey: "research", title: "Research index", description: "" }] : []
+    profile === "drafts" ? [{ workspaceId: alpha.id, shortKey: "research", title: "Research index", description: "" }]
+      : profile === "narrow" ? [{ workspaceId: alpha.id, shortKey: "GUIDE", title: "Guide", description: "" }]
+      : []
   const openZulu = { mode: "workspace", workspace: zulu, workspaces, reviewsAvailable: false }
   const workspaceEntry = {
     mode: "setup", firstWorkspace: true, draftId: "fixture-draft", workspaces: [], reviewsAvailable: false,
@@ -37,6 +43,9 @@ if (params.has("view")) {
       return { content: [], structuredContent: saved }
     }
     if (name === "index_dossier_list") return { content: [], structuredContent: { dossiers: [] } }
+    if (name === "workspace_open" && profile === "recovery") {
+      return { isError: true, content: [{ type: "text", text: "Unexpected second attempt to open Workspace." }] }
+    }
     if (name === "workspace_open" && (args?.context as typeof workspaceContext)?.threadId === workspaceContext.threadId) {
       return { content: [], structuredContent: workspaceEntry }
     }
@@ -44,9 +53,10 @@ if (params.has("view")) {
   }
   bridge.oninitialized = async () => {
     const structuredContent = profile === "none" ? { enabledModules: [], module: null }
+      : profile === "recovery" ? { enabledModules: ["workspace", "index"], module: "workspace", workspaceError: "Workspace capability denied." }
       : profile === "scoped-workspace" ? { enabledModules: ["workspace", "index"], module: "workspace", workspaceEntry: openZulu }
       : {
-        enabledModules: scoped || profile === "multiple" || profile === "drafts" ? ["workspace", "index"] : ["index"],
+        enabledModules: scoped || profile === "multiple" || profile === "drafts" || profile === "narrow" ? ["workspace", "index"] : ["index"],
         module: "index", workspaceContext, ...(profile === "scoped-index" && { workspaceId: zulu.id }),
       }
     await bridge.sendToolInput({ arguments: {} })

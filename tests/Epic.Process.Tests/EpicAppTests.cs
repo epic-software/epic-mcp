@@ -59,4 +59,23 @@ public sealed class EpicAppTests
             Assert.Equal(1, initialized.GetProperty("index").GetInt32());
         }
     }
+
+    [Fact]
+    public async Task OpenEpic_WhenDefaultWorkspaceIsDenied_ReturnsSwitcherAndIndexRemainsUsable()
+    {
+        await using ServerProcess server = await ServerProcess.StartAsync("workspace,index", capabilities: s_apps,
+            extra: new() { ["MCP_ALLOWED_ACTIONS"] = "index.read" });
+
+        CallToolResult result = await server.Client.CallToolAsync("epic_open");
+
+        Assert.False(result.IsError == true);
+        JsonElement entry = result.StructuredContent!.Value;
+        Assert.Equal(new[] { "workspace", "index" }, entry.GetProperty("enabledModules").EnumerateArray().Select(id => id.GetString()));
+        Assert.Equal("workspace", entry.GetProperty("module").GetString());
+        Assert.Equal("Workspace access is not authorized.", entry.GetProperty("workspaceError").GetString());
+        Assert.False(entry.TryGetProperty("workspaceEntry", out _));
+        Assert.False((await server.Client.CallToolAsync("index_catalog")).IsError == true);
+        Assert.True((await server.Client.CallToolAsync("workspace_open")).IsError == true);
+        Assert.True((await server.Client.CallToolAsync("epic_open", new Dictionary<string, object?> { ["module"] = "workspace" })).IsError == true);
+    }
 }

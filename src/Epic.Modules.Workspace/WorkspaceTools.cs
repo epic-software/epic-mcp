@@ -49,9 +49,16 @@ internal sealed class WorkspaceTools(WorkspaceRegistration registration,
         if (selected == WorkspaceModule.ModuleId)
         {
             CallToolResult workspace = Open(requestContext, cancellationToken, context, workspaceId);
-            return workspace.IsError == true ? workspace : ToolResults.Ok(
-                new { enabledModules = enabled, module = selected, workspaceEntry = workspace.StructuredContent },
-                ((TextContentBlock)workspace.Content[0]).Text);
+            string message = ((TextContentBlock)workspace.Content[0]).Text;
+            if (workspace.IsError != true)
+            {
+                return ToolResults.Ok(new { enabledModules = enabled, module = selected, workspaceEntry = workspace.StructuredContent }, message);
+            }
+
+            // Only a multi-view launcher can recover. Explicit Workspace calls still report the tool failure.
+            return requested != WorkspaceModule.ModuleId && enabled.Length > 1 && McpAppDisplay.IsAvailable(requestContext.Server.ClientCapabilities)
+                ? ToolResults.Ok(new { enabledModules = enabled, module = selected, workspaceError = message, workspaceContext = context, workspaceId }, message)
+                : workspace;
         }
 
         if (selected is null)

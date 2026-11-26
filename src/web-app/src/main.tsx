@@ -183,6 +183,7 @@ interface EpicEntry {
   enabledModules: EpicModule[]
   module: EpicModule | null
   workspaceEntry?: WorkspaceEntry
+  workspaceError?: string
   workspaceContext?: WorkspaceContext
   workspaceId?: string
 }
@@ -226,6 +227,7 @@ function readEpicEntry(value: unknown): EpicEntry | undefined {
   return {
     enabledModules, module: data.module,
     workspaceEntry: readWorkspaceEntry(data.workspaceEntry),
+    workspaceError: typeof data.workspaceError === "string" ? data.workspaceError : undefined,
     workspaceContext: workspaceContext(data.workspaceContext),
     workspaceId: typeof data.workspaceId === "string" ? data.workspaceId : undefined,
   }
@@ -242,10 +244,10 @@ function ConnectedEpic({ app, launch }: { app: McpApp; launch: EpicEntry }) {
   const [entry, setEntry] = useState(launch.workspaceEntry)
   const [indexOpened, setIndexOpened] = useState(launch.module === "index")
   const [indexWorkspaceId, setIndexWorkspaceId] = useState(launch.workspaceId)
-  const [error, setError] = useState("")
+  const [error, setError] = useState(launch.workspaceError ?? "")
 
   useEffect(() => {
-    if (module !== "workspace" || entry) return
+    if (module !== "workspace" || entry || error) return
     const abort = new AbortController()
     const args = {
       ...(launch.workspaceContext && { context: launch.workspaceContext }),
@@ -261,7 +263,7 @@ function ConnectedEpic({ app, launch }: { app: McpApp; launch: EpicEntry }) {
       if (!abort.signal.aborted) setError(failure instanceof Error ? failure.message : "Epic could not open Workspace.")
     })
     return () => abort.abort()
-  }, [app, entry, launch, module])
+  }, [app, entry, error, launch, module])
 
   if (!module) return <p className="p-6" role="status">
     No Epic app modules are enabled. Set <code>MCP_MODULES</code> to <code>workspace</code>, <code>index</code>, or <code>workspace,index</code> and restart Epic.

@@ -22,6 +22,26 @@ test("multiple modules show the requested Index and can switch to Workspace and 
   await expect(app.getByRole("button", { name: "Create index" })).toBeEnabled()
 })
 
+test("a failed default Workspace launch still lets the caller open Index", async ({ page }) => {
+  await page.goto("/epic-app.html?profile=recovery")
+  const app = page.frameLocator("iframe")
+  await expect(app.getByRole("alert")).toHaveText("Workspace capability denied.")
+  await app.getByRole("combobox", { name: "Epic module" }).selectOption("index")
+  await expect(app.getByRole("button", { name: "Create index" })).toBeEnabled()
+})
+
+test("Sources keeps the workspace switcher clickable at 375 pixels", async ({ page }) => {
+  await page.setViewportSize({ width: 375, height: 812 })
+  await page.goto("/epic-app.html?profile=narrow")
+  const app = page.frameLocator("iframe")
+  await app.getByRole("button", { name: "Sources" }).click()
+  await expect(app.getByRole("heading", { name: "Sources" })).toBeVisible()
+  await expect(app.getByRole("combobox", { name: "Epic module" })).toBeVisible()
+  await app.getByRole("combobox", { name: "Switch workspace" }).click()
+  await app.getByRole("option", { name: "Operations" }).click()
+  await expect(app.getByRole("combobox", { name: "Switch workspace" })).toHaveText("Operations")
+})
+
 test("no modules show setup guidance and no module switcher", async ({ page }) => {
   await page.goto("/epic-app.html?profile=none")
   const app = page.frameLocator("iframe")
