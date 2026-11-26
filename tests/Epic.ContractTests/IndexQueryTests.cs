@@ -43,8 +43,8 @@ public sealed class IndexQueryTests
         // One round trip each for the workspace, the revision, the main page, the subpages, the sources and the statements.
         Assert.Equal(6, commands.Executed.Count);
         Assert.Single(commands.Executed, command => command.Sql.Contains("FROM \"Workspaces\"", StringComparison.Ordinal));
-        CapturedCommand statementRead = Assert.Single(commands.Executed, command => command.Sql.Contains("FROM \"IndexStatementRevisions\"", StringComparison.Ordinal));
-        List<string> plan = Plan(path, statementRead);
+        SqliteQueryPlan.CapturedCommand statementRead = Assert.Single(commands.Executed, command => command.Sql.Contains("FROM \"IndexStatementRevisions\"", StringComparison.Ordinal));
+        List<string> plan = SqliteQueryPlan.Plan(path, statementRead);
         Assert.Contains(plan, step => step.Contains("SEARCH", StringComparison.Ordinal) && step.Contains("IndexStatementRevisions", StringComparison.Ordinal));
     }
 
