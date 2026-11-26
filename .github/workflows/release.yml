@@ -3,6 +3,9 @@ on:
   push:
     branches: [main]
   workflow_dispatch:
+  pull_request:
+    branches: [main]
+    paths: ['.github/workflows/release.yml']
 permissions:
   contents: read
 jobs:
@@ -25,6 +28,9 @@ jobs:
       - uses: actions/setup-node@v4
         with:
           node-version: 24
+      # The Workspace typecheck includes browser fixtures that import Index source.
+      - name: Install Index browser fixture dependencies
+        run: npm ci --prefix src/index-app --no-audit --no-fund
       - name: Publish and smoke test
         shell: pwsh
         run: |
