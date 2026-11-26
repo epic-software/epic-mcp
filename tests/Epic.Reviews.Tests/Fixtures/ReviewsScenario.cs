@@ -1,4 +1,5 @@
 using Epic.Database.Migrations;
+using Epic.Infra.Sqlite;
 using Epic.Reviews.Composition;
 using Epic.Reviews.Contracts;
 using Epic.Reviews.Contracts.Comments;
@@ -176,6 +177,9 @@ internal sealed class ReviewsScenario : IAsyncDisposable
 
             if (Directory.Exists(target))
             {
+                // Connections are pooled, so the provider still holds the database file. A connection that was
+                // never returned stays open and makes the delete fail, which is the leak this cleanup exposes.
+                EpicDatabase.ReleasePooledConnections();
                 Directory.Delete(target, recursive: true);
             }
         }

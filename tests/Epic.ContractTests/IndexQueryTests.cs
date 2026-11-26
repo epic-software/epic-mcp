@@ -1,6 +1,4 @@
-using System.Collections.Concurrent;
 using System.Data;
-using System.Diagnostics;
 using System.Text;
 using Epic.Database.Migrations;
 using Epic.Index;
@@ -10,8 +8,6 @@ using Epic.Infra.Sqlite;
 using Epic.Workspace.Contracts;
 using Epic.Workspace.Data.Sql;
 using Microsoft.Data.Sqlite;
-using Microsoft.EntityFrameworkCore;
-using Microsoft.EntityFrameworkCore.Diagnostics;
 using Xunit;
 
 namespace Epic.ContractTests;
@@ -40,15 +36,15 @@ public sealed class IndexQueryTests
             new(Guid.NewGuid(), "Main", "Main body"), links, [], statements);
         new IndexDossiers(store).SaveDossier(workspace, "research", draft, CancellationToken.None);
 
-        using var commands = new Commands(path);
+        using var commands = new SqliteQueryPlan.Commands(path);
         DossierDraft edited = store.EditDossier(workspace, "research", draft.DossierId);
         Assert.Equal(count, edited.Subpages.Length);
         Assert.Equal(statements.Select(statement => statement.RevisionId), edited.Statements!.Select(statement => statement.RevisionId));
         // One round trip each for the workspace, the revision, the main page, the subpages, the sources and the statements.
         Assert.Equal(6, commands.Executed.Count);
         Assert.Single(commands.Executed, command => command.Sql.Contains("FROM \"Workspaces\"", StringComparison.Ordinal));
-        CapturedCommand statementRead = Assert.Single(commands.Executed, command => command.Sql.Contains("FROM \"IndexStatementRevisions\"", StringComparison.Ordinal));
-        List<string> plan = Plan(path, statementRead);
+        SqliteQueryPlan.CapturedCommand statementRead = Assert.Single(commands.Executed, command => command.Sql.Contains("FROM \"IndexStatementRevisions\"", StringComparison.Ordinal));
+        List<string> plan = SqliteQueryPlan.Plan(path, statementRead);
         Assert.Contains(plan, step => step.Contains("SEARCH", StringComparison.Ordinal) && step.Contains("IndexStatementRevisions", StringComparison.Ordinal));
     }
 
@@ -80,7 +76,7 @@ public sealed class IndexQueryTests
         Attach(store, workspace, subject.DossierId, "cdefghjk", "First.md");
         Attach(store, workspace, other.DossierId, "defghjkm", "Other.md");
 
-        using var commands = new Commands(path);
+        using var commands = new SqliteQueryPlan.Commands(path);
         DossierActivitySnapshot[] activity = store.ReadDossierActivity(workspace, "research", subject.DossierId, beforeSequence, limit);
 
         Assert.Equal(expectedSequences, activity.Select(revision => revision.Sequence));
@@ -93,9 +89,9 @@ public sealed class IndexQueryTests
         }
         // One round trip each for the workspace, the newest revision, the window, the page links and the sources.
         Assert.Equal(5, commands.Executed.Count);
-        CapturedCommand sourceRead = Assert.Single(commands.Executed, command => command.Sql.Contains("\"IndexDossierSources\"", StringComparison.Ordinal));
+        SqliteQueryPlan.CapturedCommand sourceRead = Assert.Single(commands.Executed, command => command.Sql.Contains("\"IndexDossierSources\"", StringComparison.Ordinal));
         // Entering through the revision keeps the cost with the revisions shown, not with every source of the index.
-        Assert.Contains(Plan(path, sourceRead), step => step.Contains("IndexDossierSources", StringComparison.Ordinal) && step.Contains("RevisionId=?", StringComparison.Ordinal));
+        Assert.Contains(SqliteQueryPlan.Plan(path, sourceRead), step => step.Contains("IndexDossierSources", StringComparison.Ordinal) && step.Contains("RevisionId=?", StringComparison.Ordinal));
     }
 
     [Fact]
@@ -157,66 +153,5 @@ public sealed class IndexQueryTests
         byte[] bytes = Encoding.UTF8.GetBytes(fileName);
         var document = MarkdownDocument.Create(new DocumentId(documentId), fileName, bytes.Length, null, null);
         store.UploadDossierSource(workspace, "research", dossierId, Guid.NewGuid(), null, document, bytes, null, CancellationToken.None);
-    }
-
-    private static List<string> Plan(string path, CapturedCommand command)
-    {
-        using var connection = new SqliteConnection(EpicDatabase.ConnectionString(path, SqliteOpenMode.ReadOnly));
-        connection.Open();
-        using SqliteCommand explain = connection.CreateCommand();
-        explain.CommandText = "EXPLAIN QUERY PLAN " + command.Sql;
-        foreach ((string? name, object? value) in command.Parameters)
-        {
-            explain.Parameters.AddWithValue(name, value);
-        }
-
-        using SqliteDataReader reader = explain.ExecuteReader();
-        var plan = new List<string>();
-        while (reader.Read())
-        {
-            plan.Add(reader.GetString(3));
-        }
-
-        return plan;
-    }
-
-    private sealed record CapturedCommand(string Sql, (string Name, object Value)[] Parameters);
-
-    private sealed class Commands : IObserver<DiagnosticListener>, IObserver<KeyValuePair<string, object?>>, IDisposable
-    {
-        private readonly string _path;
-        private readonly IDisposable _subscription;
-        private readonly List<IDisposable> _listeners = [];
-        internal ConcurrentQueue<CapturedCommand> Executed { get; } = new();
-        internal Commands(string path)
-        {
-            this._path = path;
-            _subscription = DiagnosticListener.AllListeners.Subscribe(this);
-        }
-        public void OnNext(DiagnosticListener value)
-        {
-            if (value.Name == DbLoggerCategory.Name)
-            {
-                _listeners.Add(value.Subscribe(this));
-            }
-        }
-        public void OnNext(KeyValuePair<string, object?> value)
-        {
-            if (value.Key == RelationalEventId.CommandExecuted.Name && value.Value is CommandExecutedEventData data
-                && data.Command.Connection?.DataSource == _path)
-            {
-                Executed.Enqueue(new(data.Command.CommandText, data.Command.Parameters.Cast<SqliteParameter>().Select(parameter => (parameter.ParameterName, parameter.Value!)).ToArray()));
-            }
-        }
-        public void OnCompleted() { }
-        public void OnError(Exception error) { }
-        public void Dispose()
-        {
-            _subscription.Dispose();
-            foreach (IDisposable listener in _listeners)
-            {
-                listener.Dispose();
-            }
-        }
     }
 }

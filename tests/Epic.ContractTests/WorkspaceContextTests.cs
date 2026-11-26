@@ -125,7 +125,7 @@ public sealed class WorkspaceContextTests
         await using ServiceProvider restricted = Fixture.Services(fixture.Database, WorkspaceAccess.Only(fixture.First));
         WorkspaceContextLinks links = restricted.GetRequiredService<WorkspaceContextLinks>();
 
-        Assert.Throws<ArgumentException>(() =>
+        ArgumentException error = Assert.Throws<ArgumentException>(() =>
         {
             if (unlink)
             {
@@ -137,6 +137,9 @@ public sealed class WorkspaceContextTests
             }
         });
 
+        // The module shows this message to the caller. The retained row is no argument, so no parameter is named.
+        Assert.Equal("The existing workspace binding is not available to this Epic host.", error.Message);
+        Assert.Null(error.ParamName);
         AssertSelection(fixture.Links.Resolve(context, default), fixture.Second, scope);
     }
 

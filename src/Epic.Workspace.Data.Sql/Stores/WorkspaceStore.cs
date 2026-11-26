@@ -1,0 +1,93 @@
+using Epic.Workspace.Data.Sql.Rows;
+using Microsoft.EntityFrameworkCore;
+
+namespace Epic.Workspace.Data.Sql.Stores;
+
+/// <summary>
+/// Looks up, lists and stages workspaces, with their checkouts where an operation needs them.
+/// </summary>
+/// <remarks>Bound to the context of one operation. Not safe for concurrent use.</remarks>
+/// <param name="db">The operation-owned context.</param>
+internal sealed class WorkspaceStore(WorkspaceDbContext db)
+{
+    /// <summary>
+    /// Finds one workspace.
+    /// </summary>
+    /// <param name="workspaceId">The workspace identity.</param>
+    /// <returns>The row, or null when no workspace has this identity.</returns>
+    internal WorkspaceRow? Find(Guid workspaceId) => db.Workspaces.SingleOrDefault(row => row.WorkspaceId == workspaceId);
+
+    /// <summary>
+    /// Reads the retained checkout fields used to recognize a registration retry.
+    /// </summary>
+    internal HashSet<(string? Path, string Name, string? ShortName)> RegistrationCheckouts(
+        Guid workspaceId, CancellationToken cancellationToken)
+    {
+        var query = db.WorkspaceRepositories.Where(row => row.WorkspaceId == workspaceId)
+            .Select(row => new { row.CheckoutPath, row.CheckoutName, row.Repository!.ShortName });
+        return CancellableRows.Read(query, cancellationToken)
+            .Select(row => (row.CheckoutPath, row.CheckoutName, row.ShortName))
+            .ToHashSet();
+    }
+
+    /// <summary>
+    /// Lists workspaces by name, then identity, including workspaces without checkouts.
+    /// </summary>
+    internal IEnumerable<WorkspaceRow> List(Guid? organizationId, Guid[]? permitted, CancellationToken cancellationToken) =>
+        CancellableRows.Read(InNameOrder(Visible(organizationId, permitted)), cancellationToken);
+
+    /// <summary>
+    /// Lists workspaces by name, each with its checkouts and their repositories.
+    /// </summary>
+    /// <param name="organizationId">The organization to list for.</param>
+    /// <param name="permitted">The only workspaces the host may see, or null when it may see all.</param>
+    /// <returns>
+    /// The workspaces in name order, then identity order. The checkouts of each are in the order of their
+    /// uppercase name. A workspace without checkouts is included.
+    /// </returns>
+    internal RegisteredWorkspace[] ListRegistered(Guid organizationId, Guid[]? permitted) =>
+        InNameOrder(Visible(organizationId, permitted))
+            // Avoid materializing all checkouts before applying the workspace filter.
+            .AsSplitQuery()
+            .Select(row => new RegisteredWorkspace(
+                row.WorkspaceId,
+                row.Code,
+                row.Name,
+                row.Checkouts.OrderBy(checkout => checkout.CheckoutNameKey)
+                    .Select(checkout => new RegisteredRepository(
+                        checkout.RepositoryId,
+                        checkout.CheckoutName,
+                        checkout.Repository!.ShortName ?? checkout.CheckoutName))
+                    .ToArray()))
+            .ToArray();
+
+    /// <summary>
+    /// Stages a new workspace after the writer has confirmed that its identity is free.
+    /// </summary>
+    internal void Add(WorkspaceRow workspace) => db.Workspaces.Add(workspace);
+
+    /// <summary>
+    /// Stages one checkout and its repository in the current write.
+    /// </summary>
+    internal void AddCheckout(WorkspaceRepositoryRow checkout) => db.WorkspaceRepositories.Add(checkout);
+
+    // The one place that applies the organization filter and the operator's workspace limit to a list.
+    private IQueryable<WorkspaceRow> Visible(Guid? organizationId, Guid[]? permitted)
+    {
+        IQueryable<WorkspaceRow> workspaces = db.Workspaces;
+        if (permitted is not null)
+        {
+            workspaces = workspaces.Where(row => permitted.Contains(row.WorkspaceId));
+        }
+
+        if (organizationId is { } organization)
+        {
+            workspaces = workspaces.Where(row => row.OrganizationId == organization);
+        }
+
+        return workspaces;
+    }
+
+    private static IOrderedQueryable<WorkspaceRow> InNameOrder(IQueryable<WorkspaceRow> workspaces) =>
+        workspaces.OrderBy(row => row.Name).ThenBy(row => row.WorkspaceId);
+}

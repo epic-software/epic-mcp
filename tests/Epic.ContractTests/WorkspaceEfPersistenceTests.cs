@@ -61,6 +61,90 @@ public sealed class WorkspaceEfPersistenceTests
     }
 
     [Fact]
+    public async Task RegistrationList_PreservesOrderingVisibilityAndEmptyWorkspaces()
+    {
+        using var directory = new TemporaryDirectory();
+        string path = Path.Combine(directory.Path, "epic.db");
+        await EpicDatabaseMigrator.ApplyAsync(path);
+        var organization = Guid.NewGuid();
+        var firstId = Guid.Parse("10000000-0000-0000-0000-000000000001");
+        var secondId = Guid.Parse("10000000-0000-0000-0000-000000000002");
+        var emptyId = Guid.NewGuid();
+        var hiddenId = Guid.NewGuid();
+        var otherOrganizationId = Guid.NewGuid();
+        var alphaRepo = Guid.NewGuid();
+        var zebraRepo = Guid.NewGuid();
+        string scope = organization.ToString("D");
+        await using (EpicDbContext db = EpicDbContextFactory.Create(path))
+        {
+            db.InsertWorkspace(secondId.ToString("D"), scope, "second", "Alpha");
+            db.InsertWorkspace(firstId.ToString("D"), scope, "first", "Alpha");
+            db.InsertWorkspace(emptyId.ToString("D"), scope, "empty", "Zulu");
+            db.InsertWorkspace(hiddenId.ToString("D"), scope, "hidden", "Hidden");
+            db.InsertWorkspace(otherOrganizationId.ToString("D"), Guid.NewGuid().ToString("D"), "foreign", "Foreign");
+            db.InsertRepository(zebraRepo.ToString("D"), scope, "Local", "ZK");
+            db.InsertCheckout(zebraRepo.ToString("D"), firstId.ToString("D"), scope, "Zebra", "ZEBRA", "C:/zebra");
+            db.InsertRepository(alphaRepo.ToString("D"), scope, "Local");
+            db.InsertCheckout(alphaRepo.ToString("D"), firstId.ToString("D"), scope, "alpha", "ALPHA", "C:/alpha");
+        }
+
+        var services = new ServiceCollection();
+        services.AddWorkspacePersistence(path, WorkspaceAccess.Only(emptyId, otherOrganizationId, secondId, firstId));
+        await using ServiceProvider provider = services.BuildServiceProvider();
+        IWorkspaceRegistrationStorageService store = provider.GetRequiredService<IWorkspaceRegistrationStorageService>();
+
+        RegisteredWorkspace[] workspaces = store.List(organization);
+
+        Assert.Equal(new[] { firstId, secondId, emptyId }, workspaces.Select(workspace => workspace.Id));
+        Assert.Equal(new[] { "first", "second", "empty" }, workspaces.Select(workspace => workspace.Code));
+        Assert.Equal(new[] { "Alpha", "Alpha", "Zulu" }, workspaces.Select(workspace => workspace.Name));
+        Assert.Equal(
+            new[] { new RegisteredRepository(alphaRepo, "alpha", "alpha"), new RegisteredRepository(zebraRepo, "Zebra", "ZK") },
+            workspaces[0].Repositories);
+        Assert.Empty(workspaces[1].Repositories);
+        Assert.Empty(workspaces[2].Repositories);
+    }
+
+    [Fact]
+    public async Task RegistrationList_SeeksCheckoutsByAllowedWorkspace()
+    {
+        using var directory = new TemporaryDirectory();
+        string path = Path.Combine(directory.Path, "epic.db");
+        await EpicDatabaseMigrator.ApplyAsync(path);
+        var organization = Guid.NewGuid();
+        var allowed = Guid.NewGuid();
+        var hidden = Guid.NewGuid();
+        var allowedRepo = Guid.NewGuid();
+        var hiddenRepo = Guid.NewGuid();
+        string scope = organization.ToString("D");
+        await using (EpicDbContext db = EpicDbContextFactory.Create(path))
+        {
+            db.InsertWorkspace(allowed.ToString("D"), scope, "allowed", "Allowed");
+            db.InsertWorkspace(hidden.ToString("D"), scope, "hidden", "Hidden");
+            db.InsertRepository(allowedRepo.ToString("D"), scope, "Local");
+            db.InsertRepository(hiddenRepo.ToString("D"), scope, "Local");
+            db.InsertCheckout(allowedRepo.ToString("D"), allowed.ToString("D"), scope, "Allowed", "ALLOWED", "C:/allowed");
+            db.InsertCheckout(hiddenRepo.ToString("D"), hidden.ToString("D"), scope, "Hidden", "HIDDEN", "C:/hidden");
+        }
+
+        var services = new ServiceCollection();
+        services.AddWorkspacePersistence(path, WorkspaceAccess.Only(allowed));
+        await using ServiceProvider provider = services.BuildServiceProvider();
+        IWorkspaceRegistrationStorageService store = provider.GetRequiredService<IWorkspaceRegistrationStorageService>();
+        using var commands = new SqliteQueryPlan.Commands(path);
+
+        RegisteredWorkspace workspace = Assert.Single(store.List(organization));
+
+        Assert.Equal(allowedRepo, Assert.Single(workspace.Repositories).Id);
+        SqliteQueryPlan.CapturedCommand checkoutRead = Assert.Single(commands.Executed,
+            command => command.Sql.Contains("\"WorkspaceRepositories\"", StringComparison.Ordinal));
+        Assert.Contains(SqliteQueryPlan.Plan(path, checkoutRead), step =>
+            step.Contains("SEARCH ", StringComparison.Ordinal) &&
+            step.Contains("IX_WorkspaceRepositories_WorkspaceId_", StringComparison.Ordinal) &&
+            step.Contains("WorkspaceId=?", StringComparison.Ordinal));
+    }
+
+    [Fact]
     public async Task Registration_ConcurrentRetriesRetainOneWorkspaceAndRepository()
     {
         using var directory = new TemporaryDirectory();
@@ -161,12 +245,13 @@ public sealed class WorkspaceEfPersistenceTests
     [InlineData("Repositories", "ShortName")]
     [InlineData("RepositoryRemotes", "Ordinal")]
     [InlineData("ProviderConnections", "ServiceUrl")]
-    public async Task CatalogReadiness_RejectsMissingProjectionColumns(string table, string column)
+    [InlineData("WorkspaceContextBindings", "WorkspaceId")]
+    public async Task SchemaVerification_RejectsAMissingColumnInEveryWorkspaceTable(string table, string column)
     {
         using var directory = new TemporaryDirectory();
         var path = Path.Combine(directory.Path, "epic.db");
         await EpicDatabaseMigrator.ApplyAsync(path);
-        await SqliteWorkspaceCatalogSchemaService.VerifyReadyAsync(path, CancellationToken.None);
+        await WorkspacePersistence.VerifySchemaAsync(path, CancellationToken.None);
         await using (EpicDbContext db = EpicDbContextFactory.Create(path))
         {
             await db.Database.ExecuteSqlRawAsync((table, column) switch
@@ -176,12 +261,14 @@ public sealed class WorkspaceEfPersistenceTests
                 ("Repositories", "ShortName") => "ALTER TABLE Repositories RENAME COLUMN ShortName TO MissingColumn",
                 ("RepositoryRemotes", "Ordinal") => "ALTER TABLE RepositoryRemotes RENAME COLUMN Ordinal TO MissingColumn",
                 ("ProviderConnections", "ServiceUrl") => "ALTER TABLE ProviderConnections RENAME COLUMN ServiceUrl TO MissingColumn",
+                ("WorkspaceContextBindings", "WorkspaceId") => "ALTER TABLE WorkspaceContextBindings RENAME COLUMN WorkspaceId TO MissingColumn",
                 _ => throw new ArgumentOutOfRangeException(nameof(table))
             });
         }
 
-        await Assert.ThrowsAsync<SqliteSchemaException>(() =>
-            SqliteWorkspaceCatalogSchemaService.VerifyReadyAsync(path, CancellationToken.None).AsTask());
+        SqliteSchemaException error = await Assert.ThrowsAsync<SqliteSchemaException>(() =>
+            WorkspacePersistence.VerifySchemaAsync(path, CancellationToken.None).AsTask());
+        Assert.StartsWith($"Missing database column {table}.{column}.", error.Message, StringComparison.Ordinal);
     }
 
     private static ServiceProvider Services(string path)
