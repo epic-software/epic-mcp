@@ -1,0 +1,21 @@
+using Epic.Index.Data.Sql.Rows;
+using Microsoft.EntityFrameworkCore;
+using Microsoft.EntityFrameworkCore.Metadata.Builders;
+
+namespace Epic.Index.Data.Sql.Configurations;
+
+/// <summary>
+/// Attaches documents of an index to a saved composition, each one once.
+/// </summary>
+internal sealed class DossierSourceConfiguration : IEntityTypeConfiguration<DossierSourceRow>
+{
+    /// <inheritdoc/>
+    public void Configure(EntityTypeBuilder<DossierSourceRow> builder)
+    {
+        builder.ToTable("IndexDossierSources");
+        builder.HasKey(row => new { row.RevisionId, row.WorkspaceId, row.IndexKey, row.DocumentId });
+        builder.HasOne<DossierRevisionRow>().WithMany().HasForeignKey(row => row.RevisionId).OnDelete(DeleteBehavior.Restrict);
+        builder.HasOne(row => row.Document).WithMany().HasForeignKey(row => new { row.WorkspaceId, row.IndexKey, row.DocumentId })
+            .OnDelete(DeleteBehavior.Restrict);
+    }
+}

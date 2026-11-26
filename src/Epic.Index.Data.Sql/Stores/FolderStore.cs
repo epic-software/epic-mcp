@@ -1,0 +1,94 @@
+using Epic.Index;
+using Epic.Index.Data.Sql.RowMappers;
+using Epic.Index.Data.Sql.Rows;
+using Epic.Index.Data.Sql.StoredFormats;
+using Epic.Index.Domain;
+
+namespace Epic.Index.Data.Sql.Stores;
+
+/// <summary>
+/// Looks up, lists and stages the folders of an index.
+/// </summary>
+/// <remarks>Bound to the context of one operation. Not safe for concurrent use.</remarks>
+/// <param name="db">The operation-owned context.</param>
+internal sealed class FolderStore(IndexDbContext db)
+{
+    /// <summary>
+    /// Tells whether an index holds a folder.
+    /// </summary>
+    /// <param name="workspace">The workspace that owns the index.</param>
+    /// <param name="shortKey">The workspace-relative index key.</param>
+    /// <param name="folderId">The identity of the folder.</param>
+    /// <returns>True when the folder is retained in that index.</returns>
+    internal bool Exists(Guid workspace, string shortKey, Guid folderId) =>
+        db.IndexFolders.Any(row => row.WorkspaceId == workspace && row.IndexKey == shortKey && row.FolderId == folderId);
+
+    /// <summary>
+    /// Tells whether an index already has a folder with a name, compared without regard to case.
+    /// </summary>
+    /// <param name="workspace">The workspace that owns the index.</param>
+    /// <param name="shortKey">The workspace-relative index key.</param>
+    /// <param name="name">The admitted folder name.</param>
+    /// <returns>True when the name is in use.</returns>
+    internal bool IsNameUsed(Guid workspace, string shortKey, string name)
+    {
+        var nameKey = StoredNameKey.Write(name);
+        return db.IndexFolders.Any(row => row.WorkspaceId == workspace && row.IndexKey == shortKey && row.NameKey == nameKey);
+    }
+
+    /// <summary>
+    /// Lists folders by name.
+    /// </summary>
+    /// <param name="workspaces">The workspaces to list for, or null for every workspace.</param>
+    /// <returns>The folders in name order, then identity order.</returns>
+    internal IndexFolder[] List(IReadOnlyCollection<Guid>? workspaces)
+    {
+        IQueryable<IndexFolderRow> folders = db.IndexFolders;
+        if (workspaces is not null)
+        {
+            Guid[] allowed = workspaces.ToArray();
+            folders = folders.Where(row => allowed.Contains(row.WorkspaceId));
+        }
+
+        return folders.OrderBy(row => row.Name).ThenBy(row => row.FolderId)
+            .Select(row => new IndexFolder(row.FolderId, row.WorkspaceId, row.IndexKey, row.Name)).ToArray();
+    }
+
+    /// <summary>
+    /// Stages a new folder.
+    /// </summary>
+    /// <param name="folder">The admitted folder with its identity.</param>
+    /// <param name="workspace">The workspace that owns the index.</param>
+    /// <param name="shortKey">The workspace-relative index key.</param>
+    /// <remarks>Call it under the writer lock, after <see cref="IsNameUsed"/> said the name is free.</remarks>
+    internal void Add(Folder folder, Guid workspace, string shortKey) =>
+        db.IndexFolders.Add(CatalogRowMapper.ToRow(folder.Id, folder.Name, workspace, shortKey));
+
+    /// <summary>
+    /// Returns the folder of an index with a name, adding the folder when the index has none.
+    /// </summary>
+    /// <param name="workspace">The workspace that owns the index.</param>
+    /// <param name="shortKey">The workspace-relative index key.</param>
+    /// <param name="name">The folder name.</param>
+    /// <returns>The identity of the retained or the new folder.</returns>
+    /// <remarks>
+    /// Call it under the writer lock. A new folder is saved at once, inside the open transaction, so
+    /// the lookups that follow in the same operation find it.
+    /// </remarks>
+    internal Guid FindOrAdd(Guid workspace, string shortKey, string name)
+    {
+        var nameKey = StoredNameKey.Write(name);
+        Guid? retained = db.IndexFolders
+            .Where(row => row.WorkspaceId == workspace && row.IndexKey == shortKey && row.NameKey == nameKey)
+            .Select(row => (Guid?)row.FolderId).SingleOrDefault();
+        if (retained is { } existing)
+        {
+            return existing;
+        }
+
+        var folder = Guid.NewGuid();
+        db.IndexFolders.Add(CatalogRowMapper.ToRow(folder, name, workspace, shortKey));
+        db.SaveChanges();
+        return folder;
+    }
+}
