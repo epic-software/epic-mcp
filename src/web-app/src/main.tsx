@@ -243,7 +243,7 @@ function ConnectedEpic({ app, launch }: { app: McpApp; launch: EpicEntry }) {
   const [module, setModule] = useState(launch.module)
   const [entry, setEntry] = useState(launch.workspaceEntry)
   const [indexOpened, setIndexOpened] = useState(launch.module === "index")
-  const [indexWorkspaceId, setIndexWorkspaceId] = useState(launch.workspaceId)
+  const [indexScope, setIndexScope] = useState(() => launch.workspaceId ? { id: launch.workspaceId } : undefined)
   const [error, setError] = useState(launch.workspaceError ?? "")
 
   useEffect(() => {
@@ -276,7 +276,7 @@ function ConnectedEpic({ app, launch }: { app: McpApp; launch: EpicEntry }) {
       if (!isEpicModule(event.target.value)) return
       if (event.target.value === "index") {
         setIndexOpened(true)
-        if (entry?.workspace) setIndexWorkspaceId(entry.workspace.id)
+        if (entry?.workspace) setIndexScope({ id: entry.workspace.id })
       }
       setError("")
       setModule(event.target.value)
@@ -287,7 +287,7 @@ function ConnectedEpic({ app, launch }: { app: McpApp; launch: EpicEntry }) {
   return <>
     {/* Suspend the inactive module without losing its in-progress forms. */}
     {indexOpened && <Activity mode={module === "index" ? "visible" : "hidden"}>
-      <ConnectedIndex app={app} workspaceScope={indexWorkspaceId} moduleControl={control || undefined} />
+      <ConnectedIndex app={app} workspaceScope={indexScope} moduleControl={control || undefined} />
     </Activity>}
     {entry ? <Activity mode={module === "workspace" ? "visible" : "hidden"}>
       <ConnectedWorkspace app={app} entry={entry} moduleControl={control} onOpenWorkspace={(workspace, selection) => setEntry(current =>

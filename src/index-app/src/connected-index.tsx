@@ -7,7 +7,7 @@ import { createIndexDiagramRenderer, IndexDiagramRenderer, IndexLinkOpener } fro
 import { IndexApp } from "./index-app"
 import { IndexLayoutControls } from "./index-layout"
 
-export function ConnectedIndex({ app, moduleControl, workspaceScope }: { app: App; moduleControl?: ReactNode; workspaceScope?: string }) {
+export function ConnectedIndex({ app, moduleControl, workspaceScope }: { app: App; moduleControl?: ReactNode; workspaceScope?: { id: string } }) {
   const [hostTheme, setHostTheme] = useState<Theme>()
   const gateway = useMemo(() => createIndexGateway(app), [app])
   const renderDiagram = useMemo(() => createIndexDiagramRenderer(app), [app])

@@ -53,15 +53,21 @@ function DocumentReader({ index, document, gateway }: { index: KnowledgeIndex; d
   </article>
 }
 
-export function IndexApp({ gateway, workspaceScope }: { gateway: IndexGateway; workspaceScope?: string }) {
+export function IndexApp({ gateway, workspaceScope }: { gateway: IndexGateway; workspaceScope?: { id: string } }) {
   const { call: callIndex } = gateway
   const [catalog, setCatalog] = useState<IndexCatalog>()
-  const scopeLocation: IndexLocation = workspaceScope ? { view: "workspace", workspaceId: workspaceScope } : { view: "home" }
-  const [{ location, visit, scope }, setNavigation] = useState<{ location: IndexLocation; visit: number; scope?: string }>({
+  const scopeLocation: IndexLocation = workspaceScope ? { view: "workspace", workspaceId: workspaceScope.id } : { view: "home" }
+  const [{ location, visit, scope }, setNavigation] = useState<{ location: IndexLocation; visit: number; scope?: { id: string } }>({
     location: scopeLocation, visit: 0, scope: workspaceScope,
   })
-  if (scope !== workspaceScope) setNavigation({ location: scopeLocation, visit: visit + 1, scope: workspaceScope })
   const [action, setAction] = useState<Action>()
+  const [editingDossier, setEditingDossier] = useState(false)
+  // Carry the new scope on return, without abandoning a draft already open in Index.
+  if (scope !== workspaceScope && !editingDossier && !action) {
+    const staysInWorkspace = indexView(catalog, location).workspace?.id === workspaceScope?.id
+    setNavigation(staysInWorkspace ? { location, visit, scope: workspaceScope }
+      : { location: scopeLocation, visit: visit + 1, scope: workspaceScope })
+  }
   const [workspaceId, setWorkspaceId] = useState("")
   const [uploadFolder, setUploadFolder] = useState("")
   const [droppedFile, setDroppedFile] = useState<File>()
@@ -144,6 +150,7 @@ export function IndexApp({ gateway, workspaceScope }: { gateway: IndexGateway; w
   }
 
   function navigate(next: IndexLocation) {
+    setEditingDossier(false)
     setUploadNotice("")
     setNavigation((current) => ({ ...current, location: next, visit: current.visit + 1 }))
   }
@@ -231,7 +238,7 @@ export function IndexApp({ gateway, workspaceScope }: { gateway: IndexGateway; w
   return <>
     {catalog && workspace && workspaceNavigation && location.view !== "sources" ? <DossierPanel key={visit}
       sidebar={indexRail} workspace={workspace} workspaceNavigation={workspaceNavigation}
-      activeIndex={index} indexes={dossierIndexes} catalog={catalog} gateway={gateway}
+      activeIndex={index} indexes={dossierIndexes} catalog={catalog} gateway={gateway} onEditingChange={setEditingDossier}
       onHome={openDashboard} onIndex={(item) => navigate({ view: "index", key: indexKey(item) })}
       refreshCatalog={async () => setCatalog(await callIndex<IndexCatalog>("catalog"))}
       onSources={(item) => navigate({ view: "sources", key: indexKey(item) })} />

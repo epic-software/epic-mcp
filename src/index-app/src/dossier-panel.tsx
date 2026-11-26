@@ -22,7 +22,7 @@ function scope(index: KnowledgeIndex, dossierId: string): DossierScope {
 
 type IndexDossiers = { index: KnowledgeIndex } & ({ dossiers: DossierEntry[] } | { error: string })
 
-export function DossierPanel({ sidebar, workspace, workspaceNavigation, activeIndex, indexes, catalog, gateway, onHome, onIndex, onSources, refreshCatalog }: {
+export function DossierPanel({ sidebar, workspace, workspaceNavigation, activeIndex, indexes, catalog, gateway, onHome, onIndex, onSources, refreshCatalog, onEditingChange }: {
   sidebar: ReactNode
   workspace: Workspace
   workspaceNavigation: WorkspaceNavigation
@@ -34,6 +34,7 @@ export function DossierPanel({ sidebar, workspace, workspaceNavigation, activeIn
   onIndex: (index: KnowledgeIndex) => void
   onSources: (index: KnowledgeIndex) => void
   refreshCatalog: () => Promise<void>
+  onEditingChange?: (editing: boolean) => void
 }) {
   const { call } = gateway
   const [groups, setGroups] = useState<IndexDossiers[]>()
@@ -44,6 +45,9 @@ export function DossierPanel({ sidebar, workspace, workspaceNavigation, activeIn
   const [error, setError] = useState("")
   const [attempt, setAttempt] = useState(0)
   const workspaceCrumb = { ...workspaceNavigation, disabled: busy || workspaceNavigation.disabled }
+
+  const editing = Boolean(draft)
+  useEffect(() => onEditingChange?.(editing), [editing, onEditingChange])
 
   useEffect(() => {
     const abort = new AbortController()

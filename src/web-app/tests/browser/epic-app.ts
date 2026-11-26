@@ -1,7 +1,6 @@
 import { AppBridge, PostMessageTransport } from "@modelcontextprotocol/ext-apps/app-bridge"
 
 const params = new URLSearchParams(location.search)
-const profile = params.get("profile")
 if (params.has("view")) {
   await import("../../src/main")
 } else {
@@ -15,13 +14,13 @@ if (params.has("view")) {
   const profile = params.get("profile")
   const alpha = { id: "workspace-1", name: "Alpha", code: "ALP", repositories: [] }
   const zulu = { id: "workspace-2", name: "Zulu", code: "ZUL", repositories: [] }
-  const scoped = profile === "scoped-index" || profile === "scoped-workspace"
+  const scoped = profile === "scoped-index" || profile === "scoped-workspace" || profile === "draft-scope"
   const workspaces = scoped ? [alpha, zulu] : [
     { ...alpha, name: "Research", code: "RSH" },
     ...(profile === "narrow" ? [{ ...zulu, name: "Operations", code: "OPS" }] : []),
   ]
   const indexes: { workspaceId: string; shortKey: string; title: string; description: string }[] =
-    profile === "drafts" ? [{ workspaceId: alpha.id, shortKey: "research", title: "Research index", description: "" }]
+    profile === "drafts" || profile === "draft-scope" ? [{ workspaceId: alpha.id, shortKey: "research", title: "Research index", description: "" }]
       : profile === "narrow" ? [{ workspaceId: alpha.id, shortKey: "GUIDE", title: "Guide", description: "" }]
       : []
   const openZulu = { mode: "workspace", workspace: zulu, workspaces, reviewsAvailable: false }
@@ -47,7 +46,7 @@ if (params.has("view")) {
       return { isError: true, content: [{ type: "text", text: "Unexpected second attempt to open Workspace." }] }
     }
     if (name === "workspace_open" && (args?.context as typeof workspaceContext)?.threadId === workspaceContext.threadId) {
-      return { content: [], structuredContent: workspaceEntry }
+      return { content: [], structuredContent: profile === "draft-scope" ? openZulu : workspaceEntry }
     }
     throw new Error("Unexpected tool or arguments: " + name)
   }
