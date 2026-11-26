@@ -4,8 +4,10 @@ using Epic.Index;
 using Epic.Index.Data.Sql;
 using Epic.Reviews;
 using Epic.Reviews.Contracts;
+using Epic.Reviews.Contracts.Evidence;
 using Epic.Reviews.Contracts.Findings;
 using Epic.Reviews.Data.Sql;
+using Epic.Reviews.Domain;
 using Epic.Reviews.Findings;
 using Epic.Workspace;
 using Epic.Workspace.Contracts;
@@ -159,6 +161,90 @@ public sealed class WorkspaceAccessTests
         Assert.Equal("permitted", (await subject.RegisterAsync(Request("permitted", arranged.PermittedRepository), CancellationToken.None)).OperationKey);
     }
 
+    // SECURITY.md names this exception: operation keys are unique across the database, so the caller learns that one is in use.
+    [Fact]
+    public async Task Findings_LimitedHost_OperationKeyRetainedInAHiddenWorkspace_IsRefusedAsConflict()
+    {
+        using var directory = new TemporaryDirectory();
+        Arrangement arranged = await ArrangeAsync(directory);
+        await using ServiceProvider open = Compose(arranged.Path, WorkspaceAccess.Unrestricted);
+        await using ServiceProvider limited = Compose(arranged.Path, WorkspaceAccess.Only(arranged.Permitted));
+        var all = new FindingService(open.GetRequiredService<IFindingStorageService>(), open.GetRequiredService<IWorkspaceCatalogQueryService>(), TimeProvider.System);
+        FindingResponse hidden = await all.RegisterAsync(Request("taken", arranged.HiddenRepository), CancellationToken.None);
+        var subject = new FindingService(limited.GetRequiredService<IFindingStorageService>(), limited.GetRequiredService<IWorkspaceCatalogQueryService>(), TimeProvider.System);
+
+        await Assert.ThrowsAsync<ReviewConflictException>(() => subject.RegisterAsync(Request("taken", arranged.PermittedRepository), CancellationToken.None).AsTask());
+
+        Assert.Empty(await subject.QueryAsync(null, CancellationToken.None));
+        Assert.Equal(hidden.Id, Assert.Single(await all.QueryAsync(null, CancellationToken.None)).Id);
+        Assert.Equal("free", (await subject.RegisterAsync(Request("free", arranged.PermittedRepository), CancellationToken.None)).OperationKey);
+    }
+
+    [Fact]
+    public async Task Flags_LimitedHost_ReadsOnlyInPermittedWorkspaces()
+    {
+        using var directory = new TemporaryDirectory();
+        Arrangement arranged = await ArrangeAsync(directory);
+        await using ServiceProvider open = Compose(arranged.Path, WorkspaceAccess.Unrestricted);
+        await using ServiceProvider limited = Compose(arranged.Path, WorkspaceAccess.Only(arranged.Permitted));
+        await Flags(open).RegisterAsync(FlagRequest("permitted", arranged.Permitted, arranged.PermittedRepository), CancellationToken.None);
+        await Flags(open).RegisterAsync(FlagRequest("hidden", arranged.Hidden, arranged.HiddenRepository), CancellationToken.None);
+        IReviewQueryService subject = limited.GetRequiredService<IReviewQueryService>();
+
+        Assert.Equal("permitted", Assert.Single((await subject.ReadAsync(new ReviewQuery(arranged.Permitted), CancellationToken.None)).Flags.Items).Id);
+        Assert.Empty((await subject.ReadAsync(new ReviewQuery(arranged.Hidden), CancellationToken.None)).Flags.Items);
+        Assert.NotNull(await subject.FindFlagAsync(arranged.Permitted, "permitted", CancellationToken.None));
+        Assert.Null(await subject.FindFlagAsync(arranged.Permitted, "hidden", CancellationToken.None));
+        Assert.Null(await subject.FindFlagAsync(arranged.Hidden, "hidden", CancellationToken.None));
+        Assert.NotNull(await open.GetRequiredService<IReviewQueryService>().FindFlagAsync(arranged.Hidden, "hidden", CancellationToken.None));
+    }
+
+    [Fact]
+    public async Task Flags_LimitedHost_RegistersRevisesAndDecidesOnlyInPermittedWorkspaces()
+    {
+        using var directory = new TemporaryDirectory();
+        Arrangement arranged = await ArrangeAsync(directory);
+        await using ServiceProvider open = Compose(arranged.Path, WorkspaceAccess.Unrestricted);
+        await using ServiceProvider limited = Compose(arranged.Path, WorkspaceAccess.Only(arranged.Permitted));
+        RegisterFlag retained = FlagRequest("retained", arranged.Hidden, arranged.HiddenRepository);
+        RegisteredFlag hidden = await Flags(open).RegisterAsync(retained, CancellationToken.None);
+        FlagRegistrationService subject = Flags(limited);
+        var decisions = new FlagDecisionService(limited.GetRequiredService<IFlagDecisionStorageService>(), TimeProvider.System);
+
+        await Assert.ThrowsAsync<ReviewValidationException>(() => subject.RegisterAsync(FlagRequest("new", arranged.Hidden, arranged.HiddenRepository), CancellationToken.None));
+        // A hidden Flag gets the answer of a Flag that does not exist, whichever workspace the caller names.
+        await Assert.ThrowsAsync<FlagNotFoundException>(() => subject.ReviseAsync(FlagRevision("retained", arranged.Permitted), CancellationToken.None));
+        await Assert.ThrowsAsync<FlagNotFoundException>(() => subject.ReviseAsync(FlagRevision("retained", arranged.Hidden), CancellationToken.None));
+        await Assert.ThrowsAsync<FlagNotFoundException>(() => subject.ReviseAsync(FlagRevision("absent", arranged.Permitted), CancellationToken.None));
+        await Assert.ThrowsAsync<FlagNotFoundException>(() => decisions.DecideAsync(Dismissal("retained", arranged.Permitted, hidden.RevisionId), CancellationToken.None));
+        await Assert.ThrowsAsync<FlagNotFoundException>(() => decisions.DecideAsync(Dismissal("retained", arranged.Hidden, hidden.RevisionId), CancellationToken.None));
+        await Assert.ThrowsAsync<FlagNotFoundException>(() => decisions.DecideAsync(Dismissal("absent", arranged.Permitted, hidden.RevisionId), CancellationToken.None));
+
+        Assert.Equal(hidden, await Flags(open).RegisterAsync(retained, CancellationToken.None));
+        RegisteredFlag own = await subject.RegisterAsync(FlagRequest("own", arranged.Permitted, arranged.PermittedRepository), CancellationToken.None);
+        RegisteredFlag revised = await subject.ReviseAsync(FlagRevision("own", arranged.Permitted), CancellationToken.None);
+        Assert.NotEqual(own.RevisionId, revised.RevisionId);
+        Assert.Equal(FlagVerdict.Dismissed, (await decisions.DecideAsync(Dismissal("own", arranged.Permitted, revised.RevisionId), CancellationToken.None)).Verdict);
+    }
+
+    // SECURITY.md names this exception: Flag IDs are unique across the database, so the caller learns that one is in use.
+    [Fact]
+    public async Task Flags_LimitedHost_IdentityRetainedInAHiddenWorkspace_IsRefusedAsConflict()
+    {
+        using var directory = new TemporaryDirectory();
+        Arrangement arranged = await ArrangeAsync(directory);
+        await using ServiceProvider open = Compose(arranged.Path, WorkspaceAccess.Unrestricted);
+        await using ServiceProvider limited = Compose(arranged.Path, WorkspaceAccess.Only(arranged.Permitted));
+        RegisterFlag retained = FlagRequest("taken", arranged.Hidden, arranged.HiddenRepository);
+        RegisteredFlag hidden = await Flags(open).RegisterAsync(retained, CancellationToken.None);
+        FlagRegistrationService subject = Flags(limited);
+
+        await Assert.ThrowsAsync<ReviewConflictException>(() => subject.RegisterAsync(FlagRequest("taken", arranged.Permitted, arranged.PermittedRepository), CancellationToken.None));
+
+        Assert.Equal(hidden, await Flags(open).RegisterAsync(retained, CancellationToken.None));
+        Assert.Equal("free", (await subject.RegisterAsync(FlagRequest("free", arranged.Permitted, arranged.PermittedRepository), CancellationToken.None)).Id);
+    }
+
     [Fact]
     public async Task Index_LimitedHost_ListsAndReadsOnlyPermittedWorkspaces()
     {
@@ -202,6 +288,17 @@ public sealed class WorkspaceAccessTests
 
     private static RegisterFindingRequest Request(string name, Guid repository) =>
         new(name, "FindingResponse " + name, "Description " + name, "owner", "repo", "revision-" + name, 1, "High", "", repository);
+
+    private static FlagRegistrationService Flags(ServiceProvider host) => new(host.GetRequiredService<IFlagRegistrationStorageService>(),
+        host.GetRequiredService<IWorkspaceCatalogQueryService>(), TimeProvider.System);
+
+    private static RegisterFlag FlagRequest(string id, Guid workspace, Guid repository) => new(id, workspace, repository, "Flag title", "Flag description",
+        "Raiser", new EvidencePayload(new("Flag reporter")), SeverityLevel.Low, "Flag report");
+
+    private static ReviseFlag FlagRevision(string id, Guid workspace) => new(id, workspace, "revision-two", "Revised title", "Revised description",
+        new EvidencePayload(new("Flag reporter")), SeverityLevel.Low, "Revised report");
+
+    private static DecideFlag Dismissal(string id, Guid workspace, string revision) => new(workspace, id, revision, FlagVerdict.Dismissed, "Decider");
 
     private static IndexTestApplication OpenIndex(string path, WorkspaceAccess access) =>
         new(new IndexTestStore(path, new SqliteWorkspaceCatalogQueryService(path, access)));

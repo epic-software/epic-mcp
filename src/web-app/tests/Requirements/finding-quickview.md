@@ -25,6 +25,23 @@
 | [Finding tests](../findings.test.ts) | Publication filtering independently of draft remarks |
 | [Quickview browser tests](../browser/finding-quickview.spec.ts) | Both provider selections, edited text, general and inline posting, failure and retry, real controls, versions, missing evidence, navigation, icon, source fallback, loading, errors, Flags and responsive layout |
 
+## Finding detail issue publication
+
+- Open the issue form from full Finding detail after the selected revision loads.
+- Show the provider-confirmed owner, repository, visibility and audience. Internal repositories are visible to enterprise members.
+- Suggest the Finding title, description and rationale. The author may edit the exact title and body. Require explicit public audience confirmation.
+- Lock the command during dispatch. A lost response retains its key, revision, title, body and audience. Check the recorded attempt with a read.
+- A definitive rejection reopens editing after refreshing the target. A successful issue links to GitHub. An uncertain claim blocks another write.
+- Return focus to the opener after closing. Focus the title when editing starts and the result after publication.
+
+| Verification | Coverage |
+| --- | --- |
+| [Draft](../finding-issue-draft.test.ts) and [text](../finding-issue.test.ts) | Confirmation, exact payload, ambiguity, refusal and suggested text |
+| [Browser](../browser/finding-quickview-issue.spec.ts) | Detail entry, keyboard, focus, result and lost response |
+| [Gateway](../mcp-workspace-gateway.test.ts) and [feed](../review-feed.test.ts) | Scoped reads, exact command and shared in-flight writes |
+
+- A posted comment is a publication receipt. The provider owns current thread status. The inventory labels the last observed PR metadata with the observation time.
+
 ## Sources
 
 - [Review gateway](../../src/lib/review-gateway.ts)

@@ -1,5 +1,6 @@
 using System.Text.Json.Serialization;
 using Epic.Connectors.GitHub.Comments.Dtos;
+using Epic.Connectors.GitHub.Issues.Dtos;
 using Epic.Connectors.GitHub.PullRequests.Dtos;
 
 namespace Epic.Connectors.GitHub;
@@ -23,4 +24,7 @@ namespace Epic.Connectors.GitHub;
 [JsonSerializable(typeof(CommentDto))]
 [JsonSerializable(typeof(CommentBody))]
 [JsonSerializable(typeof(FileCommentBody))]
+[JsonSerializable(typeof(IssueRepositoryDto))]
+[JsonSerializable(typeof(IssueDto))]
+[JsonSerializable(typeof(IssueBody))]
 internal sealed partial class GitHubRestJsonContext : JsonSerializerContext;

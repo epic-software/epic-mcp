@@ -40,7 +40,7 @@ function createFixture(onRead: (revision: string) => void, onDecision: (command:
       if (holdOverview) { holdOverview = false; return new Promise<ReviewSnapshot>(resolve => { overview = { snapshot, resolve } }) }
       return snapshot
     },
-    readFindingDetail: unused, postFindingComment: unused,
+    readFindingDetail: unused, postFindingComment: unused, readFindingIssueTarget: unused, openFindingIssue: unused,
     async readFlagDetail() {
       if (scenario === "detail-advance" && reads === 0) revise(false)
       onRead(current.revision.id)

@@ -1,63 +1,35 @@
-using Epic.Workspace;
 using Epic.Workspace.Contracts;
+using Epic.Workspace.Data.Sql.RowMappers;
+using Epic.Workspace.Data.Sql.Rows;
+using Epic.Workspace.Data.Sql.Stores;
 using Epic.Workspace.Domain;
-using Microsoft.Data.Sqlite;
-using Microsoft.EntityFrameworkCore;
-using Microsoft.EntityFrameworkCore.Storage;
+using WorkspaceAggregate = Epic.Workspace.Domain.Workspace;
 
 namespace Epic.Workspace.Data.Sql;
 
 /// <summary>
-/// Persists local registrations in the checkout catalog used by Workspace Review.
+/// Retains workspace registrations and their checkouts in SQLite.
 /// </summary>
-/// <param name="databasePath">The shared SQLite database file path.</param>
-/// <param name="access">The operator's workspace limit applied to every read and registration.</param>
 /// <remarks>
-/// Opens an EF context per operation. Registration retains Local provenance and excludes remote and
-/// branch inventories. The caller admits existing checkout paths; this adapter does not validate
-/// filesystem contents, clone repositories or apply migrations. Workspaces outside
-/// <paramref name="access"/> are not listed, resolve no checkout path and cannot be registered.
+/// Registration retains Local provenance and excludes remote and branch inventories. The caller admits
+/// existing checkout paths; this adapter does not validate filesystem contents, clone repositories or
+/// apply migrations. Workspaces outside the operator's limit are not listed, resolve no checkout path and
+/// cannot be registered. Instances hold no mutable state and are safe for concurrent calls.
 /// </remarks>
-internal sealed class SqliteWorkspaceRegistrationStorageService(string databasePath, WorkspaceAccess access) : IWorkspaceRegistrationStorageService
+/// <param name="unitOfWork">Runs each operation with its own context.</param>
+/// <param name="access">The operator's workspace limit applied to every read and registration.</param>
+internal sealed class SqliteWorkspaceRegistrationStorageService(WorkspaceUnitOfWork unitOfWork, WorkspaceAccess access) : IWorkspaceRegistrationStorageService
 {
-    private readonly string[]? _visible = access.Workspaces?.Select(id => id.ToString("D")).ToArray();
+    private readonly Guid[]? _permitted = access.Workspaces?.ToArray();
 
     /// <summary>
     /// Includes empty workspaces and the repository identities needed to register evidence.
     /// </summary>
     /// <param name="organizationId">The organization whose registered workspaces are requested.</param>
     /// <returns>Workspaces ordered by name and identity, with repositories ordered by their normalized checkout name.</returns>
-    public RegisteredWorkspace[] List(Guid organizationId)
-    {
-        using var db = WorkspaceDbContext.Create(databasePath, SqliteOpenMode.ReadOnly);
-        var organization = organizationId.ToString("D");
-        IQueryable<WorkspaceRow> workspaces = db.Set<WorkspaceRow>().AsNoTracking().Where(row => row.OrganizationId == organization);
-        if (_visible is { } visible)
-        {
-            workspaces = workspaces.Where(row => visible.Contains(row.WorkspaceId));
-        }
-        var query = from workspace in workspaces
-                    join checkout in db.Set<WorkspaceRepositoryRow>().AsNoTracking()
-                        on new { workspace.WorkspaceId, workspace.OrganizationId } equals new { checkout.WorkspaceId, checkout.OrganizationId } into checkouts
-                    from checkout in checkouts.DefaultIfEmpty()
-                    join repository in db.Set<RepositoryRow>().AsNoTracking()
-                        on new { checkout.RepositoryId, checkout.OrganizationId } equals new { repository.RepositoryId, repository.OrganizationId } into repositories
-                    from repository in repositories.DefaultIfEmpty()
-                    orderby workspace.Name, workspace.WorkspaceId, checkout.CheckoutNameKey
-                    select new
-                    {
-                        workspace.WorkspaceId,
-                        workspace.Code,
-                        workspace.Name,
-                        RepositoryId = checkout.RepositoryId,
-                        checkout.CheckoutName,
-                        ShortName = repository.ShortName ?? checkout.CheckoutName
-                    };
-        return query.ToArray().GroupBy(row => (row.WorkspaceId, row.Code, row.Name)).Select(group =>
-            new RegisteredWorkspace(Guid.Parse(group.Key.WorkspaceId), group.Key.Code, group.Key.Name,
-                group.Where(row => row.RepositoryId is not null).Select(row =>
-                    new RegisteredRepository(Guid.Parse(row.RepositoryId), row.CheckoutName, row.ShortName)).ToArray())).ToArray();
-    }
+    public RegisteredWorkspace[] List(Guid organizationId) => unitOfWork.Read(
+        db => new WorkspaceStore(db).ListRegistered(organizationId, _permitted),
+        CancellationToken.None);
 
     /// <summary>
     /// Resolves one registered checkout without exposing paths outside the installation and workspace.
@@ -76,16 +48,11 @@ internal sealed class SqliteWorkspaceRegistrationStorageService(string databaseP
         {
             return null;
         }
-        using var db = WorkspaceDbContext.Create(databasePath, SqliteOpenMode.ReadOnly);
-        var organization = organizationId.ToString("D");
-        var workspaceKey = workspaceId.ToString("D");
-        var repositoryKey = repositoryId.ToString("D");
-        string? path = (from checkout in db.Set<WorkspaceRepositoryRow>().AsNoTracking()
-                        join workspace in db.Set<WorkspaceRow>().AsNoTracking()
-                            on new { checkout.WorkspaceId, checkout.OrganizationId } equals new { workspace.WorkspaceId, workspace.OrganizationId }
-                        where checkout.WorkspaceId == workspaceKey && checkout.OrganizationId == organization && checkout.RepositoryId == repositoryKey
-                        select checkout.CheckoutPath).SingleOrDefault();
-        return CheckoutLocation.IsLocal(path) ? path : null;
+
+        string? stored = unitOfWork.Read(
+            db => new RepositoryStore(db).FindCheckoutPath(organizationId, workspaceId, repositoryId),
+            CancellationToken.None);
+        return PublishedCheckoutPath.From(stored);
     }
 
     /// <summary>
@@ -93,66 +60,60 @@ internal sealed class SqliteWorkspaceRegistrationStorageService(string databaseP
     /// </summary>
     /// <param name="workspace">The admitted workspace with its repository assignments.</param>
     /// <param name="checkouts">Paths and optional labels keyed by every assigned repository identity.</param>
-    /// <param name="cancellationToken">Cancels before admission, between repository staging and before commit.</param>
+    /// <param name="cancellationToken">Cancels admission, checkout processing, save or commit.</param>
     /// <returns>True for a commit or matching replay; false when the workspace identity has different retained registration data.</returns>
     /// <exception cref="WorkspaceSetupException">The host is limited to workspaces that do not include this one.</exception>
     /// <remarks>
     /// Replay compares organization, code, name and the set of path, checkout-name and short-name
     /// triples. String equality is ordinal. Candidate repository GUIDs do not participate in replay
-    /// matching. An immediate writer transaction serializes replay checks with tracked inserts.
+    /// matching. The writer lock serializes the replay check with the inserts.
     /// Retrieve the retained catalog after success to obtain authoritative identities.
     /// </remarks>
-    public bool TryRegister(Epic.Workspace.Domain.Workspace workspace, IReadOnlyDictionary<Guid, (string Path, string? ShortName)> checkouts, CancellationToken cancellationToken)
+    public bool TryRegister(WorkspaceAggregate workspace, IReadOnlyDictionary<Guid, (string Path, string? ShortName)> checkouts, CancellationToken cancellationToken)
     {
         cancellationToken.ThrowIfCancellationRequested();
         if (!access.Allows(workspace.Id))
         {
             throw new WorkspaceSetupException("This Epic host is limited to selected workspaces and cannot register another one.");
         }
-        using var db = WorkspaceDbContext.Create(databasePath);
-        using IDbContextTransaction transaction = db.Database.BeginTransaction();
-        var workspaceId = workspace.Id.ToString("D");
-        var organization = workspace.OrganizationId.ToString("D");
-        WorkspaceRow? existing = db.Set<WorkspaceRow>().AsNoTracking().SingleOrDefault(row => row.WorkspaceId == workspaceId);
-        if (existing is not null)
-        {
-            if (existing.OrganizationId != organization || existing.Code != workspace.Code || existing.Name != workspace.Name)
-            {
-                return false;
-            }
 
-            var retained = (from checkout in db.Set<WorkspaceRepositoryRow>().AsNoTracking()
-                            join repository in db.Set<RepositoryRow>().AsNoTracking()
-                                on new { checkout.RepositoryId, checkout.OrganizationId } equals new { repository.RepositoryId, repository.OrganizationId }
-                            where checkout.WorkspaceId == workspaceId && checkout.OrganizationId == organization
-                            select new { checkout.CheckoutPath, checkout.CheckoutName, repository.ShortName }).ToArray()
-                .Select(row => (Path: (string?)row.CheckoutPath, Name: (string?)row.CheckoutName, ShortName: (string?)row.ShortName)).ToHashSet();
-            cancellationToken.ThrowIfCancellationRequested();
-            return retained.SetEquals(workspace.Repositories.Select(checkout =>
-                ((string?)checkouts[checkout.RepositoryId].Path, (string?)checkout.CheckoutName, checkouts[checkout.RepositoryId].ShortName)));
+        using WorkspaceDbContext db = unitOfWork.BeginWrite(cancellationToken);
+        var workspaces = new WorkspaceStore(db);
+        WorkspaceRow? retained = workspaces.Find(workspace.Id);
+        if (retained is not null)
+        {
+            return IsReplay(workspaces, retained, workspace, checkouts, cancellationToken);
         }
 
-        db.Add(new WorkspaceRow(workspaceId, organization, workspace.Code, workspace.Name));
-        foreach (WorkspaceRepository checkout in workspace.Repositories)
+        workspaces.Add(RegistrationRowMapper.ToRow(workspace));
+        foreach (WorkspaceRepository checkout in CancellableRows.Read(workspace.Repositories, cancellationToken))
         {
+            WorkspaceRepositoryRow row = RegistrationRowMapper.ToCheckoutRow(workspace, checkout, checkouts[checkout.RepositoryId]);
             cancellationToken.ThrowIfCancellationRequested();
-            var repositoryId = checkout.RepositoryId.ToString("D");
-            (string Path, string? ShortName) details = checkouts[checkout.RepositoryId];
-            db.Add(new RepositoryRow
-            {
-                RepositoryId = repositoryId,
-                OrganizationId = organization,
-                Origin = RepositoryOrigin.Local.ToString(),
-                ShortName = details.ShortName
-            });
-            db.Add(new WorkspaceRepositoryRow(repositoryId, workspaceId, organization,
-                checkout.CheckoutName, checkout.CheckoutNameKey, details.Path));
+            workspaces.AddCheckout(row);
         }
 
-        cancellationToken.ThrowIfCancellationRequested();
-        db.SaveChanges();
-        cancellationToken.ThrowIfCancellationRequested();
-        transaction.Commit();
+        WorkspaceUnitOfWork.SaveAndCommit(db, cancellationToken);
         return true;
+    }
+
+    // The retained registration answers a retry only when it holds exactly what the retry asks for.
+    private static bool IsReplay(WorkspaceStore workspaces, WorkspaceRow retained, WorkspaceAggregate workspace,
+        IReadOnlyDictionary<Guid, (string Path, string? ShortName)> checkouts, CancellationToken cancellationToken)
+    {
+        cancellationToken.ThrowIfCancellationRequested();
+        if (retained.OrganizationId != workspace.OrganizationId || retained.Code != workspace.Code || retained.Name != workspace.Name)
+        {
+            return false;
+        }
+
+        HashSet<(string? Path, string Name, string? ShortName)> stored = workspaces.RegistrationCheckouts(workspace.Id, cancellationToken);
+        bool replay = stored.SetEquals(CancellableRows.Read(workspace.Repositories, cancellationToken).Select(checkout =>
+        {
+            (string path, string? shortName) = checkouts[checkout.RepositoryId];
+            return ((string?)path, checkout.CheckoutName, shortName);
+        }));
+        cancellationToken.ThrowIfCancellationRequested();
+        return replay;
     }
 }

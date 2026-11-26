@@ -49,7 +49,7 @@ internal static class PullRequestProviders
     }
 
     /// <summary>
-    /// Registers the GitHub connector, its HTTP client and its provider registration.
+    /// Registers the GitHub connector, its HTTP client, and its pull request and issue provider registrations.
     /// </summary>
     /// <param name="services">The module service collection.</param>
     internal static void AddGitHubProvider(this IServiceCollection services)
@@ -61,13 +61,15 @@ internal static class PullRequestProviders
         services.TryAddSingleton(provider => GitHubConnector.Create(
             provider.GetRequiredKeyedService<HttpClient>(GitHubKey),
             ReadGitHubToken,
-            $"Set {GitHubTokenVariable} on the Epic host with repository access.",
+            $"Set {GitHubTokenVariable} on the Epic host with repository access. Opening issues needs issue write access.",
             provider.GetService<TimeProvider>()));
         services.AddSingleton(provider =>
         {
             GitHubConnector connector = provider.GetRequiredService<GitHubConnector>();
             return new PullRequestProviderRegistration(GitHubConnector.Supports, connector.PullRequests, connector.Comments);
         });
+        services.AddSingleton(provider =>
+            new IssueProviderRegistration(GitHubConnector.Supports, provider.GetRequiredService<GitHubConnector>().Issues));
         services.TryAddKeyedSingleton<IRepositoryService>(GitHubKey, (provider, _) => provider.GetRequiredService<GitHubConnector>().Repositories);
     }
 

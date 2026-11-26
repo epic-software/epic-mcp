@@ -72,7 +72,13 @@ public sealed record ReviewScope(Guid RepositoryId, string? RepositoryName, Pull
 /// <summary>
 /// Keeps an observed pull request together when provider fields are unavailable.
 /// </summary>
-public sealed record PullRequestScope(long? Number, string? Url, string? Branch);
+public sealed record PullRequestScope(long? Number, string? Url, string? Branch)
+{
+    /// <summary>
+    /// Records when the provider supplied these values so a saved branch can be distinguished from live state.
+    /// </summary>
+    public DateTimeOffset? ObservedAtUtc { get; init; }
+}
 
 /// <summary>
 /// Provides list content without materializing a full evidence artifact.
@@ -91,9 +97,10 @@ public sealed record FindingSummary(string Id, string DisplayId, ReviewScope Sco
     string InitialRevisionId, string? SourceFlagId, FlagAttribution? RaisedBy, DateTimeOffset CreatedAt, DateTimeOffset UpdatedAt)
 {
     /// <summary>
-    /// Lets inventory filtering retain publication state without loading comment bodies.
+    /// Records that the provider acknowledged a post. Subsequent provider edits, deletion or resolution do not change the Finding.
     /// </summary>
     public bool HasPostedComment { get; init; }
+
 }
 
 /// <summary>
@@ -111,6 +118,11 @@ public sealed record FindingDetail(FindingSummary Summary, EvidenceRevision Init
     /// Reconciles publication after closing the app or losing a write response.
     /// </summary>
     public ImmutableArray<FindingCommentReceipt> Comments { get; init; } = [];
+
+    /// <summary>
+    /// Shows every attempt to open an issue, so an uncertain one is still visible after the app was closed.
+    /// </summary>
+    public ImmutableArray<FindingIssueReceipt> Issues { get; init; } = [];
 }
 
 /// <summary>

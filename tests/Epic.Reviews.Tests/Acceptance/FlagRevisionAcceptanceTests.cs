@@ -28,10 +28,15 @@ public sealed class FlagRevisionAcceptanceTests
     [EpicRequirement("BR-REVIEW-RECOVERY")]
     public async Task DecideAsync_EvidenceChangesAfterReview_RejectsStaleRevisionWithoutWrites(FlagVerdict verdict)
     {
-        await using ReviewsScenario scenario = await ReviewsScenario.CreateAsync();
+        var probe = new DecisionProbe();
+        await using ReviewsScenario scenario = await ReviewsScenario.CreateAsync(probe.Install);
         await RetryEvidence.RaiseAsync(scenario);
         FlagDetail reviewed = Assert.IsType<FlagDetail>(await scenario.FlagAsync(RetryEvidence.FlagId));
-        await RetryEvidence.ReviseAsync(scenario);
+        probe.BeforeCommit = async _ =>
+        {
+            probe.BeforeCommit = null;
+            await RetryEvidence.ReviseAsync(scenario);
+        };
 
         ReviewConflictException error = await Assert.ThrowsAsync<ReviewConflictException>(() =>
             scenario.DecideAsync(RetryEvidence.FlagId, verdict, expectedRevisionId: reviewed.Revision.Id));
@@ -152,10 +157,10 @@ public sealed class FlagRevisionAcceptanceTests
     /// Acceptance must await the transaction contract; a held commit cannot produce an early acknowledgement.
     /// </summary>
     /// <remarks>
-    /// <para>Given Raised B, <see cref="DecisionProbe.BeforeCommit"/> holds the real transaction contract after
+    /// <para>Given Raised B, <see cref="DecisionProbe.BeforeCommit"/> holds the save operation after
     /// acquisition and before its inner commit method starts. The acceptance task must remain pending,
     /// completed-commit count must remain zero, and another read must still observe Raised B.</para>
-    /// <para>Releasing the gate must allow one commit and one disposal before the returned receipt matches the
+    /// <para>Releasing the gate must allow one committed decision before the returned receipt matches the
     /// terminal snapshot. This covers application awaiting and acknowledgement ordering; it does not pause SQLite
     /// inside its native COMMIT instruction.</para>
     /// </remarks>
@@ -180,7 +185,6 @@ public sealed class FlagRevisionAcceptanceTests
             release.TrySetResult();
             FlagDecisionReceipt receipt = await operation.WaitAsync(TimeSpan.FromSeconds(10), scenario.Token);
             Assert.Equal(1, probe.CompletedCommits);
-            Assert.Equal(1, probe.Disposals);
             Assert.Equal("Reviewer U", receipt.DecidedBy);
             await DecisionAssertions.TerminalAsync(scenario, receipt, FlagStatus.Accepted, 1);
         }
