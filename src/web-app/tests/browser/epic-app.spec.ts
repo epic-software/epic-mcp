@@ -67,20 +67,24 @@ for (const profile of ["scoped-index", "scoped-workspace", "linked-index"]) {
   })
 }
 
-test("Index opened without a workspace asks for an owner when there are multiple choices", async ({ page }) => {
-  await page.goto("/epic-app.html?profile=narrow")
-  const app = page.frameLocator("iframe")
-  await app.getByRole("button", { name: "Create index" }).click()
-  const dialog = app.getByRole("dialog", { name: "Create index" })
-  await expect(dialog.getByRole("combobox", { name: "Workspace" })).toHaveText("Choose a workspace")
-  await expect(dialog.getByRole("button", { name: "Create index" })).toBeDisabled()
-  await dialog.getByRole("combobox", { name: "Workspace" }).click()
-  await app.getByRole("option", { name: "Operations" }).click()
-  await dialog.getByLabel("Short key").fill("my-index")
-  await dialog.getByLabel("Title").fill("Operations index")
-  await dialog.getByRole("button", { name: "Create index" }).click()
-  await expect(page.locator("html")).toHaveAttribute("data-saved-workspace", "workspace-2")
-})
+for (const home of ["Dashboard", "Epic home"]) {
+  test(`unlinked Index still asks for an owner after navigating to ${home}`, async ({ page }) => {
+    await page.goto("/epic-app.html?profile=narrow")
+    const app = page.frameLocator("iframe")
+    await expect(app.getByRole("combobox", { name: "Switch workspace" })).toBeVisible()
+    await app.getByRole("button", { name: home, exact: true }).click()
+    await app.getByRole("button", { name: "Create index" }).click()
+    const dialog = app.getByRole("dialog", { name: "Create index" })
+    await expect(dialog.getByRole("combobox", { name: "Workspace" })).toHaveText("Choose a workspace")
+    await expect(dialog.getByRole("button", { name: "Create index" })).toBeDisabled()
+    await dialog.getByRole("combobox", { name: "Workspace" }).click()
+    await app.getByRole("option", { name: "Operations" }).click()
+    await dialog.getByLabel("Short key").fill("my-index")
+    await dialog.getByLabel("Title").fill("Operations index")
+    await dialog.getByRole("button", { name: "Create index" }).click()
+    await expect(page.locator("html")).toHaveAttribute("data-saved-workspace", "workspace-2")
+  })
+}
 
 test("switching both ways preserves workspace and dossier drafts", async ({ page }) => {
   await page.goto("/epic-app.html?profile=drafts")

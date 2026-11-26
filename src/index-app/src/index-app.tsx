@@ -57,16 +57,18 @@ export function IndexApp({ gateway, workspaceScope }: { gateway: IndexGateway; w
   const { call: callIndex } = gateway
   const [catalog, setCatalog] = useState<IndexCatalog>()
   const scopeLocation: IndexLocation = workspaceScope ? { view: "workspace", workspaceId: workspaceScope.id } : { view: "home" }
-  const [{ location, visit, scope }, setNavigation] = useState<{ location: IndexLocation; visit: number; scope?: { id: string } }>({
-    location: scopeLocation, visit: 0, scope: workspaceScope,
+  const [{ location, visit, scope, ownerId }, setNavigation] = useState<{
+    location: IndexLocation; visit: number; scope?: { id: string }; ownerId?: string
+  }>({
+    location: scopeLocation, visit: 0, scope: workspaceScope, ownerId: workspaceScope?.id,
   })
   const [action, setAction] = useState<Action>()
   const [editingDossier, setEditingDossier] = useState(false)
   // Carry the new scope on return, without abandoning a draft already open in Index.
   if (scope !== workspaceScope && !editingDossier && !action) {
     const staysInWorkspace = indexView(catalog, location).workspace?.id === workspaceScope?.id
-    setNavigation(staysInWorkspace ? { location, visit, scope: workspaceScope }
-      : { location: scopeLocation, visit: visit + 1, scope: workspaceScope })
+    setNavigation(staysInWorkspace ? { location, visit, scope: workspaceScope, ownerId: workspaceScope?.id }
+      : { location: scopeLocation, visit: visit + 1, scope: workspaceScope, ownerId: workspaceScope?.id })
   }
   const [workspaceId, setWorkspaceId] = useState("")
   const [uploadFolder, setUploadFolder] = useState("")
@@ -95,7 +97,9 @@ export function IndexApp({ gateway, workspaceScope }: { gateway: IndexGateway; w
     setUploadNotice("")
     setActionError("")
     setDroppedFile(file)
-    setWorkspaceId(location.view === "home" && (catalog?.workspaces.length ?? 0) > 1 ? "" : workspace?.id ?? "")
+    // A workspace displayed for browsing is not a choice of owner.
+    const defaultOwner = ownerId ?? (catalog?.workspaces.length === 1 ? catalog.workspaces[0]?.id : undefined)
+    setWorkspaceId(catalog?.workspaces.find(item => item.id === defaultOwner)?.id ?? "")
     setUploadFolder(activeDocument?.folderId ?? folders[0]?.id ?? "")
     setAction(next)
   }
@@ -149,10 +153,12 @@ export function IndexApp({ gateway, workspaceScope }: { gateway: IndexGateway; w
     }
   }
 
-  function navigate(next: IndexLocation) {
+  function navigate(next: IndexLocation, chosenOwnerId?: string) {
     setEditingDossier(false)
     setUploadNotice("")
-    setNavigation((current) => ({ ...current, location: next, visit: current.visit + 1 }))
+    setNavigation((current) => ({
+      ...current, location: next, visit: current.visit + 1, ownerId: chosenOwnerId ?? current.ownerId,
+    }))
   }
 
   const toolbarBusy = busy || summarizing || Boolean(action)
@@ -170,7 +176,7 @@ export function IndexApp({ gateway, workspaceScope }: { gateway: IndexGateway; w
           workspaceId, shortKey: field("shortKey"), title: field("title"), description: field("description"),
         })
         setCatalog((current) => current && { ...current, indexes: [...current.indexes, saved] })
-        navigate({ view: "workspace", workspaceId: saved.workspaceId })
+        navigate({ view: "workspace", workspaceId: saved.workspaceId }, saved.workspaceId)
       } else if (index && action === "folder") {
         const saved = await callIndex<IndexFolder>("createFolder", {
           workspaceId: index.workspaceId, shortKey: index.shortKey, name: field("name"),
@@ -205,9 +211,9 @@ export function IndexApp({ gateway, workspaceScope }: { gateway: IndexGateway; w
   const actionTitle = action === "index" ? "Create index" : action === "folder" ? "Create folder" : "Upload Markdown"
   const workspaceNavigation: WorkspaceNavigation | undefined = catalog && workspace ? {
     current: workspace, workspaces: catalog.workspaces, disabled: toolbarBusy,
-    onSelect: (workspaceId) => navigate({ view: "workspace", workspaceId }),
+    onSelect: (workspaceId) => navigate({ view: "workspace", workspaceId }, workspaceId),
   } : undefined
-  const openDashboard = () => navigate(workspace ? { view: "workspace", workspaceId: workspace.id } : { view: "home" })
+  const openDashboard = () => navigate(ownerId ? { view: "workspace", workspaceId: ownerId } : { view: "home" })
 
   const indexRail = <aside aria-label="Epic Indexes" className="min-w-0">
       <div className="space-y-4 p-3">
