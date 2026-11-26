@@ -4,8 +4,8 @@ import { createServer } from "node:http"
 import { isAbsolute, resolve } from "node:path"
 import { fileURLToPath } from "node:url"
 
-export async function startMcpApp({ publishedHost, title, modules, launchTool, resourceUris = [], uiPath,
-  Client, StdioClientTransport, rolldown, bridgeEntry, launchArguments = {} }) {
+export async function startMcpApp({ publishedHost, title, modules, launchers, resourceUris = [], uiPath,
+  Client, StdioClientTransport, rolldown, bridgeEntry }) {
   if (!publishedHost) throw new Error("Pass the path to the published Epic.Mcp.Host.dll.")
   if (uiPath && !isAbsolute(uiPath)) throw new Error("The UI override must be an absolute HTML path.")
   const hostPort = resolvePort(process.env.EPIC_BROWSER_PORT)
@@ -84,7 +84,8 @@ export async function startMcpApp({ publishedHost, title, modules, launchTool, r
   try {
     await client.connect(transport)
     const { tools } = await client.listTools()
-    const open = tools.find(tool => tool.name === launchTool)
+    const launch = launchers.find(candidate => tools.some(tool => tool.name === candidate.name))
+    const open = tools.find(tool => tool.name === launch?.name)
     const uri = open?._meta?.ui?.resourceUri
     if (typeof uri !== "string" || !uri.startsWith("ui://")) {
       throw new Error("The published server did not advertise " + title + ".")
@@ -141,7 +142,7 @@ export async function startMcpApp({ publishedHost, title, modules, launchTool, r
 
         const params = await readJson(request)
         let result
-        if (request.url === "/launch") result = await client.callTool({ name: launchTool, arguments: launchArguments })
+        if (request.url === "/launch") result = await client.callTool({ name: launch.name, arguments: launch.arguments ?? {} })
         else if (request.url === "/tool" && allowedTools.has(params?.name)) {
           result = await client.callTool({ name: params.name, arguments: params.arguments ?? {} })
         } else if (request.url === "/resource" && resourceUris.includes(params?.uri)) {

@@ -8,8 +8,7 @@ export function startMcpApp(options: {
   publishedHost: string | undefined
   title: string
   modules: string
-  launchTool: string
-  launchArguments?: Record<string, unknown>
+  launchers: ReadonlyArray<{ name: string; arguments?: Record<string, unknown> }>
   resourceUris?: string[]
   uiPath?: string
   Client: unknown
