@@ -12,20 +12,16 @@ namespace Epic.Workspace.Data.Sql.RowMappers;
 internal static class RegistrationRowMapper
 {
     /// <summary>
-    /// Builds the rows of a new registration: the workspace, and a repository and a checkout per assignment.
+    /// Builds the workspace row of a new registration.
     /// </summary>
     /// <param name="workspace">The admitted workspace with its repository assignments.</param>
-    /// <param name="checkouts">The path and the optional short label of every assigned repository, by its identity.</param>
-    /// <returns>The workspace row. Its checkouts carry their repository rows, so adding it stages all of them.</returns>
-    /// <exception cref="KeyNotFoundException">An assigned repository has no entry in <paramref name="checkouts"/>.</exception>
-    /// <remarks>A registered repository gets the Local origin: registration records folders, not remotes.</remarks>
-    internal static WorkspaceRow ToRow(WorkspaceAggregate workspace, IReadOnlyDictionary<Guid, (string Path, string? ShortName)> checkouts) => new()
+    /// <returns>The workspace row before its checkouts are staged.</returns>
+    internal static WorkspaceRow ToRow(WorkspaceAggregate workspace) => new()
     {
         WorkspaceId = workspace.Id,
         OrganizationId = workspace.OrganizationId,
         Code = workspace.Code,
-        Name = workspace.Name,
-        Checkouts = workspace.Repositories.Select(checkout => ToCheckoutRow(workspace, checkout, checkouts[checkout.RepositoryId])).ToList()
+        Name = workspace.Name
     };
 
     /// <summary>
@@ -41,7 +37,8 @@ internal static class RegistrationRowMapper
         new(checkout.RepositoryId, checkout.CheckoutName,
             LoadedNavigation.Require(checkout.Repository, nameof(checkout.Repository)).ShortName ?? checkout.CheckoutName);
 
-    private static WorkspaceRepositoryRow ToCheckoutRow(WorkspaceAggregate workspace, WorkspaceRepository checkout, (string Path, string? ShortName) details) => new()
+    /// <summary>Builds one local checkout and its repository without recording remotes.</summary>
+    internal static WorkspaceRepositoryRow ToCheckoutRow(WorkspaceAggregate workspace, WorkspaceRepository checkout, (string Path, string? ShortName) details) => new()
     {
         RepositoryId = checkout.RepositoryId,
         WorkspaceId = workspace.Id,

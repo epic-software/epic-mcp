@@ -17,9 +17,8 @@ public static class WorkspacePersistence
     /// Registers the storage adapters and the catalog against one database file.
     /// </summary>
     /// <param name="services">The composition service collection.</param>
-    /// <param name="databasePath">The shared SQLite database file path.</param>
+    /// <param name="path">The shared SQLite database file path.</param>
     /// <param name="access">The operator's workspace limit. Null reads <see cref="WorkspaceAccess.EnvironmentVariable"/>.</param>
-    /// <returns>The same service collection, so registrations can be chained.</returns>
     /// <exception cref="ArgumentNullException">The service collection is null.</exception>
     /// <exception cref="ArgumentException">
     /// The database path is null or blank, or the environment setting contains an entry that is not a workspace ID.
@@ -30,12 +29,12 @@ public static class WorkspacePersistence
     /// read once, at registration. Registration does not apply migrations; readiness checks require
     /// deployment to provision the schema.
     /// </remarks>
-    public static IServiceCollection AddWorkspacePersistence(this IServiceCollection services, string databasePath, WorkspaceAccess? access = null)
+    public static void AddWorkspacePersistence(this IServiceCollection services, string path, WorkspaceAccess? access = null)
     {
         ArgumentNullException.ThrowIfNull(services);
-        ArgumentException.ThrowIfNullOrWhiteSpace(databasePath);
+        ArgumentException.ThrowIfNullOrWhiteSpace(path);
         WorkspaceAccess limit = access ?? WorkspaceAccess.FromEnvironment();
-        services.AddDbContextFactory<WorkspaceDbContext>(options => EpicDatabase.Configure(options, databasePath));
+        services.AddDbContextFactory<WorkspaceDbContext>(options => EpicDatabase.Configure(options, path));
         services.AddSingleton<WorkspaceUnitOfWork>();
         services.AddSingleton<IWorkspaceRepositoryIdentityStore>(provider =>
             new SqliteWorkspaceRepositoryIdentityStore(provider.GetRequiredService<WorkspaceUnitOfWork>(), limit));
@@ -45,7 +44,6 @@ public static class WorkspacePersistence
             new SqliteWorkspaceRegistrationStorageService(provider.GetRequiredService<WorkspaceUnitOfWork>(), limit));
         services.AddSingleton<IWorkspaceContextStorageService>(provider =>
             new SqliteWorkspaceContextStorageService(provider.GetRequiredService<WorkspaceUnitOfWork>(), limit));
-        return services;
     }
 
     /// <summary>

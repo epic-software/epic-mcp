@@ -18,36 +18,23 @@ internal sealed class WorkspaceStore(WorkspaceDbContext db)
     internal WorkspaceRow? Find(Guid workspaceId) => db.Workspaces.SingleOrDefault(row => row.WorkspaceId == workspaceId);
 
     /// <summary>
-    /// Finds one workspace with its checkouts and their repositories.
+    /// Reads the retained checkout fields used to recognize a registration retry.
     /// </summary>
-    /// <param name="workspaceId">The workspace identity.</param>
-    /// <returns>The row with its checkouts, or null when no workspace has this identity.</returns>
-    internal WorkspaceRow? FindWithCheckouts(Guid workspaceId) => db.Workspaces
-        .Include(row => row.Checkouts)
-        .ThenInclude(checkout => checkout.Repository)
-        .SingleOrDefault(row => row.WorkspaceId == workspaceId);
+    internal HashSet<(string? Path, string Name, string? ShortName)> RegistrationCheckouts(
+        Guid workspaceId, CancellationToken cancellationToken)
+    {
+        var query = db.WorkspaceRepositories.Where(row => row.WorkspaceId == workspaceId)
+            .Select(row => new { row.CheckoutPath, row.CheckoutName, row.Repository!.ShortName });
+        return CancellableRows.Read(query, cancellationToken)
+            .Select(row => (row.CheckoutPath, row.CheckoutName, row.ShortName))
+            .ToHashSet();
+    }
 
     /// <summary>
-    /// Lists workspaces by name.
+    /// Lists workspaces by name, then identity, including workspaces without checkouts.
     /// </summary>
-    /// <param name="organizationId">The organization to list for, or null for every organization.</param>
-    /// <param name="permitted">The only workspaces the host may see, or null when it may see all.</param>
-    /// <param name="cancellationToken">Cancels enumeration between rows.</param>
-    /// <returns>The workspaces in name order, then identity order. A workspace without checkouts is included.</returns>
-    internal IEnumerable<WorkspaceRow> List(Guid? organizationId, Guid[]? permitted, CancellationToken cancellationToken)
-    {
-        using IEnumerator<WorkspaceRow> reader = InNameOrder(Visible(organizationId, permitted)).GetEnumerator();
-        while (true)
-        {
-            cancellationToken.ThrowIfCancellationRequested();
-            if (!reader.MoveNext())
-            {
-                yield break;
-            }
-
-            yield return reader.Current;
-        }
-    }
+    internal IEnumerable<WorkspaceRow> List(Guid? organizationId, Guid[]? permitted, CancellationToken cancellationToken) =>
+        CancellableRows.Read(InNameOrder(Visible(organizationId, permitted)), cancellationToken);
 
     /// <summary>
     /// Lists workspaces by name, each with its checkouts and their repositories.
@@ -65,11 +52,14 @@ internal sealed class WorkspaceStore(WorkspaceDbContext db)
             .ToArray();
 
     /// <summary>
-    /// Stages a new workspace together with the checkouts and repositories its row carries.
+    /// Stages a new workspace after the writer has confirmed that its identity is free.
     /// </summary>
-    /// <param name="workspace">The workspace row with its checkouts.</param>
-    /// <remarks>Call it under the writer lock, after <see cref="FindWithCheckouts"/> said the identity is free.</remarks>
     internal void Add(WorkspaceRow workspace) => db.Workspaces.Add(workspace);
+
+    /// <summary>
+    /// Stages one checkout and its repository in the current write.
+    /// </summary>
+    internal void AddCheckout(WorkspaceRepositoryRow checkout) => db.WorkspaceRepositories.Add(checkout);
 
     // The one place that applies the organization filter and the operator's workspace limit to a list.
     private IQueryable<WorkspaceRow> Visible(Guid? organizationId, Guid[]? permitted)

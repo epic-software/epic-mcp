@@ -1,3 +1,5 @@
+using Epic.Workspace.Contracts;
+using Epic.Workspace.Data.Sql.RowMappers;
 using Epic.Workspace.Data.Sql.Rows;
 using Microsoft.EntityFrameworkCore;
 
@@ -11,16 +13,26 @@ namespace Epic.Workspace.Data.Sql.Stores;
 internal sealed class RepositoryStore(WorkspaceDbContext db)
 {
     /// <summary>
-    /// Finds one repository with its hosted remotes.
+    /// Reads just the published fields of the hosted remotes in ordinal order.
     /// </summary>
-    /// <param name="repositoryId">The repository identity.</param>
-    /// <returns>
-    /// The row with the remotes that name a provider endpoint, in ordinal order, or null when no repository
-    /// has this identity. A repository without hosted remotes is found with an empty list.
-    /// </returns>
-    internal RepositoryRow? FindWithHostedRemotes(Guid repositoryId) => db.Repositories
-        .Include(row => row.Remotes.Where(remote => remote.ConnectionId != null).OrderBy(remote => remote.Ordinal))
-        .SingleOrDefault(row => row.RepositoryId == repositoryId);
+    internal RepositoryRegistration? FindWithHostedRemotes(Guid repositoryId, CancellationToken cancellationToken)
+    {
+        var query = db.Repositories.Where(row => row.RepositoryId == repositoryId)
+            .SelectMany(row => row.Remotes)
+            .Where(remote => remote.ConnectionId != null)
+            .OrderBy(remote => remote.Ordinal)
+            .Select(remote => new { remote.ConnectionId, remote.RepositoryLocator, remote.ProviderIdentity });
+        HostedRepository[] remotes = CancellableRows.Read(query, cancellationToken)
+            .Select(remote => CatalogRowMapper.ToHosted(remote.ConnectionId, remote.RepositoryLocator, remote.ProviderIdentity))
+            .ToArray();
+
+        if (remotes.Length == 0 && !db.Repositories.Any(row => row.RepositoryId == repositoryId))
+        {
+            return null;
+        }
+
+        return new RepositoryRegistration(repositoryId, remotes);
+    }
 
     /// <summary>
     /// Tells whether a repository is checked out in one of the given workspaces.
@@ -32,23 +44,23 @@ internal sealed class RepositoryStore(WorkspaceDbContext db)
         db.WorkspaceRepositories.Any(row => row.RepositoryId == repositoryId && workspaces.Contains(row.WorkspaceId));
 
     /// <summary>
-    /// Lists the checkouts of one workspace by name, each with its workspace and its repository.
+    /// Reads catalog checkout fields in name and repository identity order.
     /// </summary>
-    /// <param name="workspaceId">The workspace whose checkouts are listed.</param>
-    /// <param name="organizationId">The organization the workspace must belong to, or null for any organization.</param>
-    /// <returns>The checkouts in name order, then repository identity order. Empty for an unknown workspace.</returns>
-    internal WorkspaceRepositoryRow[] ListCheckouts(Guid workspaceId, Guid? organizationId)
+    internal RepositoryCheckout[] ListCheckouts(Guid workspaceId, Guid? organizationId, CancellationToken cancellationToken)
     {
-        IQueryable<WorkspaceRepositoryRow> checkouts = db.WorkspaceRepositories
-            .Include(row => row.Workspace)
-            .Include(row => row.Repository)
-            .Where(row => row.WorkspaceId == workspaceId);
+        IQueryable<WorkspaceRepositoryRow> checkouts = db.WorkspaceRepositories.Where(row => row.WorkspaceId == workspaceId);
         if (organizationId is { } organization)
         {
             checkouts = checkouts.Where(row => row.OrganizationId == organization);
         }
 
-        return checkouts.OrderBy(row => row.CheckoutName).ThenBy(row => row.RepositoryId).ToArray();
+        var query = checkouts.OrderBy(row => row.CheckoutName).ThenBy(row => row.RepositoryId)
+            .Select(row => new { row.WorkspaceId, WorkspaceName = row.Workspace!.Name, row.RepositoryId,
+                row.CheckoutName, row.Repository!.ShortName, row.CheckoutPath });
+        return CancellableRows.Read(query, cancellationToken)
+            .Select(row => new RepositoryCheckout(row.WorkspaceId, row.WorkspaceName, row.RepositoryId, row.CheckoutName,
+                row.ShortName, PublishedCheckoutPath.From(row.CheckoutPath)))
+            .ToArray();
     }
 
     /// <summary>

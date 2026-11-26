@@ -193,12 +193,13 @@ public sealed class WorkspaceStorageContractTests
     }
 
     [Fact]
-    public void AddWorkspacePersistence_ReturnsTheCollectionAndRejectsABlankPath()
+    public void AddWorkspacePersistence_KeepsTheOriginalSignatureAndRejectsABlankPath()
     {
         var services = new ServiceCollection();
 
-        Assert.Same(services, services.AddWorkspacePersistence("C:/epic/epic.db", WorkspaceAccess.Unrestricted));
-        Assert.Throws<ArgumentException>(() => new ServiceCollection().AddWorkspacePersistence(" ", WorkspaceAccess.Unrestricted));
+        Action<IServiceCollection, string, WorkspaceAccess?> register = WorkspacePersistence.AddWorkspacePersistence;
+        services.AddWorkspacePersistence(path: "C:/epic/epic.db", access: WorkspaceAccess.Unrestricted);
+        Assert.Throws<ArgumentException>(() => register(new ServiceCollection(), " ", WorkspaceAccess.Unrestricted));
         Assert.Throws<ArgumentNullException>(() => WorkspacePersistence.AddWorkspacePersistence(null!, "C:/epic/epic.db", WorkspaceAccess.Unrestricted));
     }
 
@@ -295,7 +296,7 @@ public sealed class WorkspaceStorageContractTests
         await using ServiceProvider provider = Compose(path);
         IWorkspaceCatalogQueryService catalog = provider.GetRequiredService<IWorkspaceCatalogQueryService>();
         using var cancellation = new CancellationTokenSource();
-        using var observer = new CancelWhenWorkspaceReaderOpens(path, cancellation);
+        using var observer = new CancelWhenReaderOpens(path, "Workspaces", cancellation);
         using IDisposable subscription = DiagnosticListener.AllListeners.Subscribe(observer);
 
         // Act and assert
@@ -306,7 +307,107 @@ public sealed class WorkspaceStorageContractTests
         Assert.Equal(cancellation.Token, error.CancellationToken);
     }
 
-    private sealed class CancelWhenWorkspaceReaderOpens(string path, CancellationTokenSource cancellation)
+        [Fact]
+    public async Task ListRepositories_CancelledWhenReaderOpens_DoesNotReadTheRemainingCheckouts()
+    {
+        using var directory = new TemporaryDirectory();
+        string path = await PrepareAsync(directory);
+        var workspace = Guid.NewGuid();
+        await using (EpicDbContext seed = EpicDbContextFactory.Create(path))
+        {
+            string id = workspace.ToString("D");
+            seed.InsertWorkspace(id, s_organization, "checkouts", "Checkouts");
+            string first = Guid.NewGuid().ToString("D");
+            seed.InsertRepository(first, s_organization, "Local");
+            seed.InsertCheckout(first, id, s_organization, "A First", "A FIRST", "C:/first");
+            seed.InsertRepository("not-an-identity", s_organization, "Local");
+            seed.InsertCheckout("not-an-identity", id, s_organization, "Z Last", "Z LAST", "C:/last");
+        }
+
+        var catalog = new SqliteWorkspaceCatalogQueryService(path);
+        using var cancellation = new CancellationTokenSource();
+        using var observer = new CancelWhenReaderOpens(path, "WorkspaceRepositories", cancellation);
+        using IDisposable subscription = DiagnosticListener.AllListeners.Subscribe(observer);
+
+        OperationCanceledException error = Assert.Throws<OperationCanceledException>(
+            () => catalog.ListRepositories(workspace, cancellationToken: cancellation.Token));
+        Assert.Equal(cancellation.Token, error.CancellationToken);
+    }
+
+    [Fact]
+    public async Task FindRepository_CancelledWhenReaderOpens_DoesNotReadTheRemainingRemotes()
+    {
+        using var directory = new TemporaryDirectory();
+        string path = await PrepareAsync(directory);
+        var repository = Guid.NewGuid();
+        await using (EpicDbContext seed = EpicDbContextFactory.Create(path))
+        {
+            string id = repository.ToString("D");
+            string endpoint = Guid.NewGuid().ToString("D");
+            seed.InsertRepository(id, s_organization, "Local");
+            seed.InsertProvider(endpoint, s_organization, "GitHub", "https://github.com");
+            seed.InsertProvider("not-an-identity", s_organization, "GitHub", "https://example.test");
+            seed.InsertRemote(id, 0, s_organization, "https://github.com/owner/repo", endpoint, "owner/repo", null);
+            seed.InsertRemote(id, 1, s_organization, "https://example.test/owner/repo", "not-an-identity", "owner/repo", null);
+        }
+
+        var catalog = new SqliteWorkspaceCatalogQueryService(path);
+        using var cancellation = new CancellationTokenSource();
+        using var observer = new CancelWhenReaderOpens(path, "RepositoryRemotes", cancellation);
+        using IDisposable subscription = DiagnosticListener.AllListeners.Subscribe(observer);
+
+        OperationCanceledException error = Assert.Throws<OperationCanceledException>(
+            () => catalog.FindRepository(repository, cancellation.Token));
+        Assert.Equal(cancellation.Token, error.CancellationToken);
+    }
+
+    [Fact]
+    public async Task Registration_CancelledWhileBuildingCheckouts_StopsAndAllowsRetry()
+    {
+        using var directory = new TemporaryDirectory();
+        string path = await PrepareAsync(directory);
+        await using ServiceProvider provider = Compose(path);
+        var workspace = new WorkspaceAggregate(Guid.NewGuid(), WorkspaceCatalogScope.OrganizationId, "cancel", "Cancel");
+        GitRepository first = workspace.CreateRepository("First");
+        GitRepository second = workspace.CreateRepository("Second");
+        using var cancellation = new CancellationTokenSource();
+        var checkouts = new CancelOnFirstCheckout(cancellation)
+        {
+            [first.Id] = ("C:/first", null),
+            [second.Id] = ("C:/second", null)
+        };
+        var storage = provider.GetRequiredService<IWorkspaceRegistrationStorageService>();
+        var catalog = provider.GetRequiredService<IWorkspaceCatalogQueryService>();
+
+        OperationCanceledException error = Assert.Throws<OperationCanceledException>(
+            () => storage.TryRegister(workspace, checkouts, cancellation.Token));
+        Assert.Equal(cancellation.Token, error.CancellationToken);
+        Assert.Equal(1, checkouts.ReadCount);
+        Assert.Null(catalog.FindWorkspace(workspace.Id));
+        Assert.True(storage.TryRegister(workspace, new Dictionary<Guid, (string, string?)>(checkouts), CancellationToken.None));
+        Assert.Equal(2, catalog.ListRepositories(workspace.Id).Count);
+    }
+
+    private sealed class CancelOnFirstCheckout(CancellationTokenSource cancellation)
+        : Dictionary<Guid, (string Path, string? ShortName)>, IReadOnlyDictionary<Guid, (string Path, string? ShortName)>
+    {
+        public int ReadCount { get; private set; }
+
+        (string Path, string? ShortName) IReadOnlyDictionary<Guid, (string Path, string? ShortName)>.this[Guid key]
+        {
+            get
+            {
+                if (++ReadCount == 1)
+                {
+                    cancellation.Cancel();
+                }
+
+                return this[key];
+            }
+        }
+    }
+
+    private sealed class CancelWhenReaderOpens(string path, string table, CancellationTokenSource cancellation)
         : IObserver<DiagnosticListener>, IObserver<KeyValuePair<string, object?>>, IDisposable
     {
         private readonly List<IDisposable> _subscriptions = [];
@@ -323,7 +424,7 @@ public sealed class WorkspaceStorageContractTests
         {
             if (notification.Value is CommandExecutedEventData { ExecuteMethod: DbCommandMethod.ExecuteReader } data
                 && data.Command.Connection?.DataSource == path
-                && data.Command.CommandText.Contains("FROM \"Workspaces\"", StringComparison.Ordinal))
+                && data.Command.CommandText.Contains($"\"{table}\"", StringComparison.Ordinal))
             {
                 cancellation.Cancel();
             }

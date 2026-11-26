@@ -2,6 +2,7 @@ using Epic.Workspace.Contracts;
 using Epic.Workspace.Data.Sql.RowMappers;
 using Epic.Workspace.Data.Sql.Rows;
 using Epic.Workspace.Data.Sql.Stores;
+using Epic.Workspace.Domain;
 using WorkspaceAggregate = Epic.Workspace.Domain.Workspace;
 
 namespace Epic.Workspace.Data.Sql;
@@ -59,7 +60,7 @@ internal sealed class SqliteWorkspaceRegistrationStorageService(WorkspaceUnitOfW
     /// </summary>
     /// <param name="workspace">The admitted workspace with its repository assignments.</param>
     /// <param name="checkouts">Paths and optional labels keyed by every assigned repository identity.</param>
-    /// <param name="cancellationToken">Cancels before admission, before the save and before the commit.</param>
+    /// <param name="cancellationToken">Cancels admission, checkout processing, save or commit.</param>
     /// <returns>True for a commit or matching replay; false when the workspace identity has different retained registration data.</returns>
     /// <exception cref="WorkspaceSetupException">The host is limited to workspaces that do not include this one.</exception>
     /// <remarks>
@@ -78,32 +79,41 @@ internal sealed class SqliteWorkspaceRegistrationStorageService(WorkspaceUnitOfW
 
         using WorkspaceDbContext db = unitOfWork.BeginWrite(cancellationToken);
         var workspaces = new WorkspaceStore(db);
-        WorkspaceRow? retained = workspaces.FindWithCheckouts(workspace.Id);
+        WorkspaceRow? retained = workspaces.Find(workspace.Id);
         if (retained is not null)
         {
-            bool replay = IsReplay(retained, workspace, checkouts);
-            cancellationToken.ThrowIfCancellationRequested();
-            return replay;
+            return IsReplay(workspaces, retained, workspace, checkouts, cancellationToken);
         }
 
-        workspaces.Add(RegistrationRowMapper.ToRow(workspace, checkouts));
+        workspaces.Add(RegistrationRowMapper.ToRow(workspace));
+        foreach (WorkspaceRepository checkout in CancellableRows.Read(workspace.Repositories, cancellationToken))
+        {
+            WorkspaceRepositoryRow row = RegistrationRowMapper.ToCheckoutRow(workspace, checkout, checkouts[checkout.RepositoryId]);
+            cancellationToken.ThrowIfCancellationRequested();
+            workspaces.AddCheckout(row);
+        }
+
         WorkspaceUnitOfWork.SaveAndCommit(db, cancellationToken);
         return true;
     }
 
     // The retained registration answers a retry only when it holds exactly what the retry asks for.
-    private static bool IsReplay(WorkspaceRow retained, WorkspaceAggregate workspace, IReadOnlyDictionary<Guid, (string Path, string? ShortName)> checkouts)
+    private static bool IsReplay(WorkspaceStore workspaces, WorkspaceRow retained, WorkspaceAggregate workspace,
+        IReadOnlyDictionary<Guid, (string Path, string? ShortName)> checkouts, CancellationToken cancellationToken)
     {
+        cancellationToken.ThrowIfCancellationRequested();
         if (retained.OrganizationId != workspace.OrganizationId || retained.Code != workspace.Code || retained.Name != workspace.Name)
         {
             return false;
         }
 
-        HashSet<(string? Path, string Name, string? ShortName)> stored = retained.Checkouts
-            .Select(checkout => (checkout.CheckoutPath, checkout.CheckoutName,
-                LoadedNavigation.Require(checkout.Repository, nameof(checkout.Repository)).ShortName))
-            .ToHashSet();
-        return stored.SetEquals(workspace.Repositories.Select(checkout =>
-            ((string?)checkouts[checkout.RepositoryId].Path, checkout.CheckoutName, checkouts[checkout.RepositoryId].ShortName)));
+        HashSet<(string? Path, string Name, string? ShortName)> stored = workspaces.RegistrationCheckouts(workspace.Id, cancellationToken);
+        bool replay = stored.SetEquals(CancellableRows.Read(workspace.Repositories, cancellationToken).Select(checkout =>
+        {
+            (string path, string? shortName) = checkouts[checkout.RepositoryId];
+            return ((string?)path, checkout.CheckoutName, shortName);
+        }));
+        cancellationToken.ThrowIfCancellationRequested();
+        return replay;
     }
 }

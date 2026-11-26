@@ -1,6 +1,5 @@
 using Epic.Workspace.Contracts;
 using Epic.Workspace.Data.Sql.RowMappers;
-using Epic.Workspace.Data.Sql.Rows;
 using Epic.Workspace.Data.Sql.Stores;
 using Microsoft.EntityFrameworkCore;
 
@@ -80,7 +79,7 @@ public sealed class SqliteWorkspaceCatalogQueryService : IWorkspaceCatalogQueryS
         }
 
         return _unitOfWork.Read(
-            db => new RepositoryStore(db).ListCheckouts(workspaceId, organizationId).Select(CatalogRowMapper.ToCheckout).ToArray(),
+            db => new RepositoryStore(db).ListCheckouts(workspaceId, organizationId, cancellationToken),
             cancellationToken);
     }
 
@@ -96,8 +95,7 @@ public sealed class SqliteWorkspaceCatalogQueryService : IWorkspaceCatalogQueryS
                     return null;
                 }
 
-                RepositoryRow? repository = repositories.FindWithHostedRemotes(repositoryId);
-                return repository is null ? null : CatalogRowMapper.ToRegistration(repository);
+                return repositories.FindWithHostedRemotes(repositoryId, cancellationToken);
             },
             cancellationToken);
 
