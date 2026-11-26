@@ -307,7 +307,7 @@ public sealed class WorkspaceStorageContractTests
         Assert.Equal(cancellation.Token, error.CancellationToken);
     }
 
-        [Fact]
+    [Fact]
     public async Task ListRepositories_CancelledWhenReaderOpens_DoesNotReadTheRemainingCheckouts()
     {
         using var directory = new TemporaryDirectory();

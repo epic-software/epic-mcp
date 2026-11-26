@@ -55,8 +55,15 @@ internal sealed class RepositoryStore(WorkspaceDbContext db)
         }
 
         var query = checkouts.OrderBy(row => row.CheckoutName).ThenBy(row => row.RepositoryId)
-            .Select(row => new { row.WorkspaceId, WorkspaceName = row.Workspace!.Name, row.RepositoryId,
-                row.CheckoutName, row.Repository!.ShortName, row.CheckoutPath });
+            .Select(row => new
+            {
+                row.WorkspaceId,
+                WorkspaceName = row.Workspace!.Name,
+                row.RepositoryId,
+                row.CheckoutName,
+                row.Repository!.ShortName,
+                row.CheckoutPath
+            });
         return CancellableRows.Read(query, cancellationToken)
             .Select(row => new RepositoryCheckout(row.WorkspaceId, row.WorkspaceName, row.RepositoryId, row.CheckoutName,
                 row.ShortName, PublishedCheckoutPath.From(row.CheckoutPath)))
