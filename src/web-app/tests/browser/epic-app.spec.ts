@@ -42,6 +42,19 @@ test("Sources keeps the workspace switcher clickable at 375 pixels", async ({ pa
   await expect(app.getByRole("combobox", { name: "Switch workspace" })).toHaveText("Operations")
 })
 
+test("Epic home recovers read-only access to Guide from a stale workspace", async ({ page }) => {
+  await page.goto("/epic-app.html?profile=stale-readonly")
+  const app = page.frameLocator("iframe")
+  const guide = app.getByRole("navigation", { name: "Indexes", exact: true }).getByRole("button", { name: "Guide", exact: true })
+  await expect(app.getByRole("button", { name: "Create index" })).toBeEnabled()
+  await expect(guide).toHaveCount(0)
+  await app.getByRole("button", { name: "Epic home" }).click()
+  await expect(guide).toBeVisible()
+  await guide.click()
+  await app.getByRole("button", { name: "Sources" }).click()
+  await expect(app.getByRole("heading", { name: "Sources" })).toBeVisible()
+})
+
 test("no modules show setup guidance and no module switcher", async ({ page }) => {
   await page.goto("/epic-app.html?profile=none")
   const app = page.frameLocator("iframe")
