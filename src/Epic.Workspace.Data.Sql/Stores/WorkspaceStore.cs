@@ -1,5 +1,4 @@
 using Epic.Workspace.Data.Sql.Rows;
-using Microsoft.EntityFrameworkCore;
 
 namespace Epic.Workspace.Data.Sql.Stores;
 
@@ -45,10 +44,18 @@ internal sealed class WorkspaceStore(WorkspaceDbContext db)
     /// The workspaces in name order, then identity order. The checkouts of each are in the order of their
     /// uppercase name. A workspace without checkouts is included.
     /// </returns>
-    internal WorkspaceRow[] ListWithCheckouts(Guid organizationId, Guid[]? permitted) =>
-        InNameOrder(Visible(organizationId, permitted)
-            .Include(row => row.Checkouts.OrderBy(checkout => checkout.CheckoutNameKey))
-            .ThenInclude(checkout => checkout.Repository))
+    internal RegisteredWorkspace[] ListRegistered(Guid organizationId, Guid[]? permitted) =>
+        InNameOrder(Visible(organizationId, permitted))
+            .Select(row => new RegisteredWorkspace(
+                row.WorkspaceId,
+                row.Code,
+                row.Name,
+                row.Checkouts.OrderBy(checkout => checkout.CheckoutNameKey)
+                    .Select(checkout => new RegisteredRepository(
+                        checkout.RepositoryId,
+                        checkout.CheckoutName,
+                        checkout.Repository!.ShortName ?? checkout.CheckoutName))
+                    .ToArray()))
             .ToArray();
 
     /// <summary>

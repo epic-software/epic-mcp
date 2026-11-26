@@ -28,7 +28,7 @@ internal sealed class SqliteWorkspaceRegistrationStorageService(WorkspaceUnitOfW
     /// <param name="organizationId">The organization whose registered workspaces are requested.</param>
     /// <returns>Workspaces ordered by name and identity, with repositories ordered by their normalized checkout name.</returns>
     public RegisteredWorkspace[] List(Guid organizationId) => unitOfWork.Read(
-        db => new WorkspaceStore(db).ListWithCheckouts(organizationId, _permitted).Select(RegistrationRowMapper.ToRegistered).ToArray(),
+        db => new WorkspaceStore(db).ListRegistered(organizationId, _permitted),
         CancellationToken.None);
 
     /// <summary>

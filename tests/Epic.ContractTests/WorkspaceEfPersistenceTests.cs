@@ -61,6 +61,51 @@ public sealed class WorkspaceEfPersistenceTests
     }
 
     [Fact]
+    public async Task RegistrationList_PreservesOrderingVisibilityAndEmptyWorkspaces()
+    {
+        using var directory = new TemporaryDirectory();
+        string path = Path.Combine(directory.Path, "epic.db");
+        await EpicDatabaseMigrator.ApplyAsync(path);
+        var organization = Guid.NewGuid();
+        var firstId = Guid.Parse("10000000-0000-0000-0000-000000000001");
+        var secondId = Guid.Parse("10000000-0000-0000-0000-000000000002");
+        var emptyId = Guid.NewGuid();
+        var hiddenId = Guid.NewGuid();
+        var otherOrganizationId = Guid.NewGuid();
+        var alphaRepo = Guid.NewGuid();
+        var zebraRepo = Guid.NewGuid();
+        string scope = organization.ToString("D");
+        await using (EpicDbContext db = EpicDbContextFactory.Create(path))
+        {
+            db.InsertWorkspace(secondId.ToString("D"), scope, "second", "Alpha");
+            db.InsertWorkspace(firstId.ToString("D"), scope, "first", "Alpha");
+            db.InsertWorkspace(emptyId.ToString("D"), scope, "empty", "Zulu");
+            db.InsertWorkspace(hiddenId.ToString("D"), scope, "hidden", "Hidden");
+            db.InsertWorkspace(otherOrganizationId.ToString("D"), Guid.NewGuid().ToString("D"), "foreign", "Foreign");
+            db.InsertRepository(zebraRepo.ToString("D"), scope, "Local", "ZK");
+            db.InsertCheckout(zebraRepo.ToString("D"), firstId.ToString("D"), scope, "Zebra", "ZEBRA", "C:/zebra");
+            db.InsertRepository(alphaRepo.ToString("D"), scope, "Local");
+            db.InsertCheckout(alphaRepo.ToString("D"), firstId.ToString("D"), scope, "alpha", "ALPHA", "C:/alpha");
+        }
+
+        var services = new ServiceCollection();
+        services.AddWorkspacePersistence(path, WorkspaceAccess.Only(emptyId, otherOrganizationId, secondId, firstId));
+        await using ServiceProvider provider = services.BuildServiceProvider();
+        IWorkspaceRegistrationStorageService store = provider.GetRequiredService<IWorkspaceRegistrationStorageService>();
+
+        RegisteredWorkspace[] workspaces = store.List(organization);
+
+        Assert.Equal(new[] { firstId, secondId, emptyId }, workspaces.Select(workspace => workspace.Id));
+        Assert.Equal(new[] { "first", "second", "empty" }, workspaces.Select(workspace => workspace.Code));
+        Assert.Equal(new[] { "Alpha", "Alpha", "Zulu" }, workspaces.Select(workspace => workspace.Name));
+        Assert.Equal(
+            new[] { new RegisteredRepository(alphaRepo, "alpha", "alpha"), new RegisteredRepository(zebraRepo, "Zebra", "ZK") },
+            workspaces[0].Repositories);
+        Assert.Empty(workspaces[1].Repositories);
+        Assert.Empty(workspaces[2].Repositories);
+    }
+
+    [Fact]
     public async Task Registration_ConcurrentRetriesRetainOneWorkspaceAndRepository()
     {
         using var directory = new TemporaryDirectory();
