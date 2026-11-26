@@ -376,8 +376,8 @@ public sealed class WorkspaceStorageContractTests
             [first.Id] = ("C:/first", null),
             [second.Id] = ("C:/second", null)
         };
-        var storage = provider.GetRequiredService<IWorkspaceRegistrationStorageService>();
-        var catalog = provider.GetRequiredService<IWorkspaceCatalogQueryService>();
+        IWorkspaceRegistrationStorageService storage = provider.GetRequiredService<IWorkspaceRegistrationStorageService>();
+        IWorkspaceCatalogQueryService catalog = provider.GetRequiredService<IWorkspaceCatalogQueryService>();
 
         OperationCanceledException error = Assert.Throws<OperationCanceledException>(
             () => storage.TryRegister(workspace, checkouts, cancellation.Token));
