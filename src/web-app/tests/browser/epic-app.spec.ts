@@ -28,3 +28,37 @@ test("no modules show setup guidance and no module switcher", async ({ page }) =
   await expect(app.getByRole("status")).toContainText("No Epic app modules are enabled")
   await expect(app.getByRole("combobox", { name: "Epic module" })).toHaveCount(0)
 })
+
+for (const profile of ["scoped-index", "scoped-workspace"]) {
+  test(`creating an index from ${profile} saves it to the active workspace`, async ({ page }) => {
+    await page.goto(`/epic-app.html?profile=${profile}`)
+    const app = page.frameLocator("iframe")
+    if (profile === "scoped-workspace") {
+      await app.getByRole("combobox", { name: "Epic module" }).selectOption("index")
+    }
+    await app.getByRole("button", { name: "Create index" }).click()
+    const dialog = app.getByRole("dialog", { name: "Create index" })
+    await expect(dialog.getByRole("combobox", { name: "Workspace" })).toContainText("Zulu")
+    await dialog.getByLabel("Short key").fill("my-index")
+    await dialog.getByLabel("Title").fill("Zulu index")
+    await dialog.getByRole("button", { name: "Create index" }).click()
+    await expect(dialog).not.toBeVisible()
+    await expect(page.locator("html")).toHaveAttribute("data-saved-workspace", "workspace-2")
+  })
+}
+
+test("switching both ways preserves workspace and dossier drafts", async ({ page }) => {
+  await page.goto("/epic-app.html?profile=drafts")
+  const app = page.frameLocator("iframe")
+  const modules = app.getByRole("combobox", { name: "Epic module" })
+  await app.getByRole("button", { name: "Create dossier" }).click()
+  await app.getByLabel("Dossier title").fill("An unfinished dossier")
+  await app.getByLabel("Executive summary").fill("Summary in progress")
+  await modules.selectOption("workspace")
+  await app.getByRole("textbox", { name: "Workspace name" }).fill("An unfinished workspace")
+  await modules.selectOption("index")
+  await expect(app.getByLabel("Dossier title")).toHaveValue("An unfinished dossier")
+  await expect(app.getByLabel("Executive summary")).toHaveValue("Summary in progress")
+  await modules.selectOption("workspace")
+  await expect(app.getByRole("textbox", { name: "Workspace name" })).toHaveValue("An unfinished workspace")
+})

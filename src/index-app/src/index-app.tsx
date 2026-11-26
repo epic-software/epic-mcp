@@ -53,12 +53,14 @@ function DocumentReader({ index, document, gateway }: { index: KnowledgeIndex; d
   </article>
 }
 
-export function IndexApp({ gateway }: { gateway: IndexGateway }) {
+export function IndexApp({ gateway, workspaceScope }: { gateway: IndexGateway; workspaceScope?: string }) {
   const { call: callIndex } = gateway
   const [catalog, setCatalog] = useState<IndexCatalog>()
-  const [{ location, visit }, setNavigation] = useState<{ location: IndexLocation; visit: number }>({
-    location: { view: "home" }, visit: 0,
+  const scopeLocation: IndexLocation = workspaceScope ? { view: "workspace", workspaceId: workspaceScope } : { view: "home" }
+  const [{ location, visit, scope }, setNavigation] = useState<{ location: IndexLocation; visit: number; scope?: string }>({
+    location: scopeLocation, visit: 0, scope: workspaceScope,
   })
+  if (scope !== workspaceScope) setNavigation({ location: scopeLocation, visit: visit + 1, scope: workspaceScope })
   const [action, setAction] = useState<Action>()
   const [workspaceId, setWorkspaceId] = useState("")
   const [uploadFolder, setUploadFolder] = useState("")
@@ -87,7 +89,7 @@ export function IndexApp({ gateway }: { gateway: IndexGateway }) {
     setUploadNotice("")
     setActionError("")
     setDroppedFile(file)
-    setWorkspaceId(workspace?.id ?? catalog?.workspaces[0]?.id ?? "")
+    setWorkspaceId(workspace?.id ?? "")
     setUploadFolder(activeDocument?.folderId ?? folders[0]?.id ?? "")
     setAction(next)
   }
@@ -143,14 +145,14 @@ export function IndexApp({ gateway }: { gateway: IndexGateway }) {
 
   function navigate(next: IndexLocation) {
     setUploadNotice("")
-    setNavigation((current) => ({ location: next, visit: current.visit + 1 }))
+    setNavigation((current) => ({ ...current, location: next, visit: current.visit + 1 }))
   }
 
   const toolbarBusy = busy || summarizing || Boolean(action)
 
   async function submit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault()
-    if (busy || !action) return
+    if (busy || !action || (action === "index" && !workspaceId)) return
     const fields = new FormData(event.currentTarget)
     const field = (name: string) => String(fields.get(name) ?? "").trim()
     setBusy(true)
@@ -305,7 +307,7 @@ export function IndexApp({ gateway }: { gateway: IndexGateway }) {
             <div className="space-y-2">
               <Label htmlFor="workspace-select">Workspace</Label>
               <Select value={workspaceId} onValueChange={setWorkspaceId} disabled={busy}>
-                <SelectTrigger id="workspace-select" className="w-full"><SelectValue /></SelectTrigger>
+                <SelectTrigger id="workspace-select" className="w-full"><SelectValue placeholder="Choose a workspace" /></SelectTrigger>
                 <SelectContent>{catalog?.workspaces.map((item) => <SelectItem key={item.id} value={item.id}>{item.name} ({item.code})</SelectItem>)}</SelectContent>
               </Select>
             </div>
@@ -335,7 +337,7 @@ export function IndexApp({ gateway }: { gateway: IndexGateway }) {
           {actionError && <Alert variant="destructive" role="alert"><AlertDescription>{actionError}</AlertDescription></Alert>}
           <DialogFooter>
             <Button type="button" variant="outline" disabled={busy} onClick={() => setAction(undefined)}>Cancel</Button>
-            <Button type="submit" disabled={busy}>{busy ? "Saving…" : actionTitle}</Button>
+            <Button type="submit" disabled={busy || (action === "index" && !workspaceId)}>{busy ? "Saving…" : actionTitle}</Button>
           </DialogFooter>
         </form>
       </DialogContent>

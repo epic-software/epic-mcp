@@ -1,4 +1,4 @@
-import { StrictMode, useEffect, useMemo, useRef, useState, type ReactNode } from "react"
+import { Activity, StrictMode, useEffect, useMemo, useRef, useState, type ReactNode } from "react"
 import { createRoot } from "react-dom/client"
 import { useApp } from "@modelcontextprotocol/ext-apps/react"
 import { applyHostStyleVariables } from "@modelcontextprotocol/ext-apps"
@@ -240,6 +240,8 @@ function toolError(result: LaunchResult) {
 function ConnectedEpic({ app, launch }: { app: McpApp; launch: EpicEntry }) {
   const [module, setModule] = useState(launch.module)
   const [entry, setEntry] = useState(launch.workspaceEntry)
+  const [indexOpened, setIndexOpened] = useState(launch.module === "index")
+  const [indexWorkspaceId, setIndexWorkspaceId] = useState(launch.workspaceId)
   const [error, setError] = useState("")
 
   useEffect(() => {
@@ -270,26 +272,36 @@ function ConnectedEpic({ app, launch }: { app: McpApp; launch: EpicEntry }) {
     value={module}
     onChange={event => {
       if (!isEpicModule(event.target.value)) return
+      if (event.target.value === "index") {
+        setIndexOpened(true)
+        if (entry?.workspace) setIndexWorkspaceId(entry.workspace.id)
+      }
       setError("")
       setModule(event.target.value)
     }}>
     {launch.enabledModules.map(id => <option key={id} value={id}>{id === "workspace" ? "Workspace" : "Index"}</option>)}
   </select>
 
-  if (module === "index") return <ConnectedIndex app={app} moduleControl={control || undefined} />
-  if (!entry) return <div className="flex items-center gap-4 p-6">
-    {control}
-    {error ? <p role="alert">{error}</p> : <p role="status">Opening Epic workspace...</p>}
-  </div>
-  return <ConnectedWorkspace app={app} entry={entry} moduleControl={control} onOpenWorkspace={(workspace, selection) => setEntry(current =>
-    current && {
-      mode: "workspace",
-      workspace,
-      workspaces: workspace && !current.workspaces.some(item => item.id === workspace.id) ? [...current.workspaces, workspace] : current.workspaces,
-      context: selection?.context ?? current.context,
-      selectionSource: selection ? selection.source : "explicit",
-      reviewsAvailable: current.reviewsAvailable,
-    })} />
+  return <>
+    {/* Suspend the inactive module without losing its in-progress forms. */}
+    {indexOpened && <Activity mode={module === "index" ? "visible" : "hidden"}>
+      <ConnectedIndex app={app} workspaceScope={indexWorkspaceId} moduleControl={control || undefined} />
+    </Activity>}
+    {entry ? <Activity mode={module === "workspace" ? "visible" : "hidden"}>
+      <ConnectedWorkspace app={app} entry={entry} moduleControl={control} onOpenWorkspace={(workspace, selection) => setEntry(current =>
+        current && {
+          mode: "workspace",
+          workspace,
+          workspaces: workspace && !current.workspaces.some(item => item.id === workspace.id) ? [...current.workspaces, workspace] : current.workspaces,
+          context: selection?.context ?? current.context,
+          selectionSource: selection ? selection.source : "explicit",
+          reviewsAvailable: current.reviewsAvailable,
+        })} />
+    </Activity> : module === "workspace" && <div className="flex items-center gap-4 p-6">
+      {control}
+      {error ? <p role="alert">{error}</p> : <p role="status">Opening Epic workspace...</p>}
+    </div>}
+  </>
 }
 
 function EpicView() {
