@@ -106,6 +106,45 @@ public sealed class WorkspaceEfPersistenceTests
     }
 
     [Fact]
+    public async Task RegistrationList_SeeksCheckoutsByAllowedWorkspace()
+    {
+        using var directory = new TemporaryDirectory();
+        string path = Path.Combine(directory.Path, "epic.db");
+        await EpicDatabaseMigrator.ApplyAsync(path);
+        var organization = Guid.NewGuid();
+        var allowed = Guid.NewGuid();
+        var hidden = Guid.NewGuid();
+        var allowedRepo = Guid.NewGuid();
+        var hiddenRepo = Guid.NewGuid();
+        string scope = organization.ToString("D");
+        await using (EpicDbContext db = EpicDbContextFactory.Create(path))
+        {
+            db.InsertWorkspace(allowed.ToString("D"), scope, "allowed", "Allowed");
+            db.InsertWorkspace(hidden.ToString("D"), scope, "hidden", "Hidden");
+            db.InsertRepository(allowedRepo.ToString("D"), scope, "Local");
+            db.InsertRepository(hiddenRepo.ToString("D"), scope, "Local");
+            db.InsertCheckout(allowedRepo.ToString("D"), allowed.ToString("D"), scope, "Allowed", "ALLOWED", "C:/allowed");
+            db.InsertCheckout(hiddenRepo.ToString("D"), hidden.ToString("D"), scope, "Hidden", "HIDDEN", "C:/hidden");
+        }
+
+        var services = new ServiceCollection();
+        services.AddWorkspacePersistence(path, WorkspaceAccess.Only(allowed));
+        await using ServiceProvider provider = services.BuildServiceProvider();
+        IWorkspaceRegistrationStorageService store = provider.GetRequiredService<IWorkspaceRegistrationStorageService>();
+        using var commands = new SqliteQueryPlan.Commands(path);
+
+        RegisteredWorkspace workspace = Assert.Single(store.List(organization));
+
+        Assert.Equal(allowedRepo, Assert.Single(workspace.Repositories).Id);
+        SqliteQueryPlan.CapturedCommand checkoutRead = Assert.Single(commands.Executed,
+            command => command.Sql.Contains("\"WorkspaceRepositories\"", StringComparison.Ordinal));
+        Assert.Contains(SqliteQueryPlan.Plan(path, checkoutRead), step =>
+            step.Contains("SEARCH ", StringComparison.Ordinal) &&
+            step.Contains("IX_WorkspaceRepositories_WorkspaceId_", StringComparison.Ordinal) &&
+            step.Contains("WorkspaceId=?", StringComparison.Ordinal));
+    }
+
+    [Fact]
     public async Task Registration_ConcurrentRetriesRetainOneWorkspaceAndRepository()
     {
         using var directory = new TemporaryDirectory();

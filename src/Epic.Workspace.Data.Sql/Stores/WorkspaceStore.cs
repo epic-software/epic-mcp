@@ -1,4 +1,5 @@
 using Epic.Workspace.Data.Sql.Rows;
+using Microsoft.EntityFrameworkCore;
 
 namespace Epic.Workspace.Data.Sql.Stores;
 
@@ -46,6 +47,8 @@ internal sealed class WorkspaceStore(WorkspaceDbContext db)
     /// </returns>
     internal RegisteredWorkspace[] ListRegistered(Guid organizationId, Guid[]? permitted) =>
         InNameOrder(Visible(organizationId, permitted))
+            // Avoid materializing all checkouts before applying the workspace filter.
+            .AsSplitQuery()
             .Select(row => new RegisteredWorkspace(
                 row.WorkspaceId,
                 row.Code,
