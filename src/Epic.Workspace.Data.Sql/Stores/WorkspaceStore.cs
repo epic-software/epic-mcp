@@ -32,9 +32,22 @@ internal sealed class WorkspaceStore(WorkspaceDbContext db)
     /// </summary>
     /// <param name="organizationId">The organization to list for, or null for every organization.</param>
     /// <param name="permitted">The only workspaces the host may see, or null when it may see all.</param>
+    /// <param name="cancellationToken">Cancels enumeration between rows.</param>
     /// <returns>The workspaces in name order, then identity order. A workspace without checkouts is included.</returns>
-    internal WorkspaceRow[] List(Guid? organizationId, Guid[]? permitted) =>
-        InNameOrder(Visible(organizationId, permitted)).ToArray();
+    internal IEnumerable<WorkspaceRow> List(Guid? organizationId, Guid[]? permitted, CancellationToken cancellationToken)
+    {
+        using IEnumerator<WorkspaceRow> reader = InNameOrder(Visible(organizationId, permitted)).GetEnumerator();
+        while (true)
+        {
+            cancellationToken.ThrowIfCancellationRequested();
+            if (!reader.MoveNext())
+            {
+                yield break;
+            }
+
+            yield return reader.Current;
+        }
+    }
 
     /// <summary>
     /// Lists workspaces by name, each with its checkouts and their repositories.

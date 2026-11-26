@@ -1,9 +1,11 @@
+using System.Diagnostics;
 using Epic.Database.Migrations;
 using Epic.Workspace;
 using Epic.Workspace.Contracts;
 using Epic.Workspace.Data.Sql;
 using Epic.Workspace.Domain;
 using Microsoft.EntityFrameworkCore;
+using Microsoft.EntityFrameworkCore.Diagnostics;
 using Microsoft.Extensions.DependencyInjection;
 using Xunit;
 using WorkspaceAggregate = Epic.Workspace.Domain.Workspace;
@@ -245,6 +247,99 @@ public sealed class WorkspaceStorageContractTests
         HostedRepository hosted = Assert.Single(catalog.FindRepository(repository.Id)!.HostedRepositories);
         Assert.Equal(verified, hosted.Identity);
         Assert.Equal("owner/repo", hosted.RepositoryLocator);
+    }
+
+    [Theory]
+    [InlineData("owner", "", nameof(ProviderRepositoryDto.NativeRepositoryId))]
+    [InlineData("   ", "42", nameof(ProviderRepositoryDto.Organization))]
+    public async Task IdentityPin_InvalidIdentity_LeavesCheckoutAvailableForAValidRetry(
+        string organization, string nativeRepositoryId, string invalidParameter)
+    {
+        // Arrange
+        using var directory = new TemporaryDirectory();
+        string path = await PrepareAsync(directory);
+        await using ServiceProvider provider = Compose(path);
+        var workspace = new WorkspaceAggregate(Guid.NewGuid(), WorkspaceCatalogScope.OrganizationId, "retry", "Retry");
+        GitRepository repository = workspace.CreateRepository("Repository", shortName: "REPO");
+        Assert.True(provider.GetRequiredService<IWorkspaceRegistrationStorageService>().TryRegister(workspace,
+            new Dictionary<Guid, (string, string?)> { [repository.Id] = ("C:/repo", "REPO") }, CancellationToken.None));
+        IWorkspaceRepositoryIdentityStore pin = provider.GetRequiredService<IWorkspaceRepositoryIdentityStore>();
+        IWorkspaceCatalogQueryService catalog = provider.GetRequiredService<IWorkspaceCatalogQueryService>();
+        var invalid = new ProviderRepositoryDto("github", organization, nativeRepositoryId);
+        var valid = new ProviderRepositoryDto("github", "https://github.com/owner", "42");
+        var repositoryUrl = new Uri("https://github.com/owner/repo");
+
+        // Act and assert
+        Assert.Throws<ArgumentException>(invalidParameter, () =>
+        {
+            pin.TryPin(workspace.Id, repository.Id, invalid, repositoryUrl, CancellationToken.None);
+        });
+        Assert.Empty(catalog.FindRepository(repository.Id)!.HostedRepositories);
+        Assert.True(pin.TryPin(workspace.Id, repository.Id, valid, repositoryUrl, CancellationToken.None));
+        Assert.Equal(valid, Assert.Single(catalog.FindRepository(repository.Id)!.HostedRepositories).Identity);
+    }
+
+    [Fact]
+    public async Task ListWorkspaces_CancelledWhenReaderOpens_DoesNotReadTheRestOfTheCatalog()
+    {
+        // Arrange
+        using var directory = new TemporaryDirectory();
+        string path = await PrepareAsync(directory);
+        await using (EpicDbContext seed = EpicDbContextFactory.Create(path))
+        {
+            seed.InsertWorkspace(Guid.NewGuid().ToString("D"), s_organization, "first", "A First");
+            // Materializing this row throws if the query keeps going past the first row.
+            seed.InsertWorkspace("not-an-identity", s_organization, "last", "Z Last");
+        }
+
+        await using ServiceProvider provider = Compose(path);
+        IWorkspaceCatalogQueryService catalog = provider.GetRequiredService<IWorkspaceCatalogQueryService>();
+        using var cancellation = new CancellationTokenSource();
+        using var observer = new CancelWhenWorkspaceReaderOpens(path, cancellation);
+        using IDisposable subscription = DiagnosticListener.AllListeners.Subscribe(observer);
+
+        // Act and assert
+        OperationCanceledException error = Assert.Throws<OperationCanceledException>(() =>
+        {
+            catalog.ListWorkspaces(cancellationToken: cancellation.Token);
+        });
+        Assert.Equal(cancellation.Token, error.CancellationToken);
+    }
+
+    private sealed class CancelWhenWorkspaceReaderOpens(string path, CancellationTokenSource cancellation)
+        : IObserver<DiagnosticListener>, IObserver<KeyValuePair<string, object?>>, IDisposable
+    {
+        private readonly List<IDisposable> _subscriptions = [];
+
+        public void OnNext(DiagnosticListener listener)
+        {
+            if (listener.Name == "Microsoft.EntityFrameworkCore")
+            {
+                _subscriptions.Add(listener.Subscribe(this, name => name == RelationalEventId.CommandExecuted.Name));
+            }
+        }
+
+        public void OnNext(KeyValuePair<string, object?> notification)
+        {
+            if (notification.Value is CommandExecutedEventData { ExecuteMethod: DbCommandMethod.ExecuteReader } data
+                && data.Command.Connection?.DataSource == path
+                && data.Command.CommandText.Contains("FROM \"Workspaces\"", StringComparison.Ordinal))
+            {
+                cancellation.Cancel();
+            }
+        }
+
+        public void OnCompleted() { }
+
+        public void OnError(Exception error) { }
+
+        public void Dispose()
+        {
+            foreach (IDisposable subscription in _subscriptions)
+            {
+                subscription.Dispose();
+            }
+        }
     }
 
     private static async Task<string> PrepareAsync(TemporaryDirectory directory)

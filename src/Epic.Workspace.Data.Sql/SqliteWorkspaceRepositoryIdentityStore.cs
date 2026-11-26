@@ -24,6 +24,9 @@ internal sealed class SqliteWorkspaceRepositoryIdentityStore(WorkspaceUnitOfWork
             return false;
         }
 
+        ArgumentException.ThrowIfNullOrWhiteSpace(identity.Organization, nameof(identity.Organization));
+        ArgumentException.ThrowIfNullOrWhiteSpace(identity.NativeRepositoryId, nameof(identity.NativeRepositoryId));
+
         RepositoryRemoteRow[] remotes = db.RepositoryRemotes.Where(row => row.RepositoryId == repositoryId).ToArray();
         RepositoryRemoteRow[] hosted = remotes.Where(row => row.ConnectionId is not null).ToArray();
         if (hosted.Length != 0)
