@@ -107,7 +107,7 @@ public sealed record FindingSummary(string Id, string DisplayId, ReviewScope Sco
 /// Keeps observation, authorship and decision roles distinct in list responses.
 /// </summary>
 public sealed record FlagSummary(string Id, string DisplayId, ReviewScope Scope, RevisionSummary Revision,
-    FlagStatus Status, FlagAttribution RaisedBy, FlagDecisionReceipt? Decision);
+    FlagStatus Status, FlagAttribution RaisedBy, FlagDecisionReceipt? Decision, string? Branch, string? Commit);
 
 /// <summary>
 /// Returns the exact evidence needed by the Finding detail view.

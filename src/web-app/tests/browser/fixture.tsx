@@ -1,4 +1,4 @@
-import { useState } from "react"
+import { useRef, useState } from "react"
 import { createRoot } from "react-dom/client"
 import { ThemeProvider } from "@epic/web-ui/components/theme-provider"
 import { IndexApp } from "@epic/index-ui/index-app.tsx"
@@ -7,9 +7,11 @@ import { DossierPanel } from "@epic/index-ui/dossier-panel.tsx"
 import { DossierEditor } from "@epic/index-ui/dossier-editor.tsx"
 import { newDossier, type DossierDraft, type DossierRead } from "@epic/index-ui/dossier-model.ts"
 import type { IndexGateway } from "@epic/index-ui/gateway.ts"
+import { App } from "../../src/App"
+import type { WorkspaceGateway } from "../../src/lib/workspace-gateway"
 import { useReviewFindings } from "../../src/hooks/use-review-findings"
 import type { ReviewGateway } from "../../src/lib/review-gateway"
-import type { FindingDetail, FlagDecisionReceipt, ReviewSnapshot } from "../../src/lib/review-contracts"
+import type { FindingDetail, FlagDecisionReceipt, FlagSummary, FlagVerdict, ReviewSnapshot } from "../../src/lib/review-contracts"
 
 function Markdown() {
   const [value, setValue] = useState("A\r\n\nB")
@@ -69,7 +71,7 @@ function deferred<T>() {
   return { promise, resolve }
 }
 const revision = { id: "revision", repositoryKey: "REPO", title: "Concern", description: "Consequence", severity: "High" as const, reporter: null }
-const flag = { id: "flag", displayId: "FLG-1", scope: { repositoryId: "repository", repositoryName: "Repository", pullRequest: null },
+const flag: FlagSummary = { id: "flag", displayId: "FLG-1", branch: "feature/retry", commit: "4f8a2c17cfc14e1dad44cf103ebc2edc19c74207", scope: { repositoryId: "repository", repositoryName: "Repository", pullRequest: null },
   revision, status: "Raised" as const, raisedBy: { name: "Raiser", raisedAt: "2026-11-12T10:00:00Z", flagDisplayId: "FLG-1" }, decision: null }
 const finding = { id: "finding", displayId: "FND-1", scope: flag.scope, revision, initialRevisionId: revision.id,
   sourceFlagId: null, raisedBy: null, createdAt: "2026-11-12T11:00:00Z", updatedAt: "2026-11-12T11:00:00Z" }
@@ -90,7 +92,7 @@ const evidence = { ...revision,
   presentation: { primaryCodeExcerptId: null, claimRationale: null, likelihood: null } }
 function Reviews() {
   const [selected, select] = useState<string | null>(null)
-  const feed = useReviewFindings(reviews, true, selected)
+  const feed = useReviewFindings(reviews, true, selected ? { kind: "Finding", id: selected } : null)
   return <><button onClick={() => void feed.decideFlag("flag", "Dismissed", "revision")}>Decide Flag</button>
     <button onClick={() => select("finding")}>Open Finding</button>
     <button onClick={() => decision.resolve(receipt)}>Commit decision</button>
@@ -99,6 +101,63 @@ function Reviews() {
     <output aria-label="Review error">{String(feed.loadError)}</output>
     <output aria-label="Finding title">{feed.model.contentRevisions.find(row => row.id === "revision")?.title ?? ""}</output></>
 }
+const flagRevision = { ...revision, id: "flag-revision", title: "Retry drops the payload" }
+const reviewFlag: FlagSummary = { ...flag, id: "flag/retry", revision: flagRevision }
+const olderFlag: FlagSummary = { ...flag, id: "legacy", displayId: "FLG-2", branch: null, commit: null,
+  revision: { ...flagRevision, id: "legacy-revision", title: "Legacy Flag" } }
+const details = {
+  ...evidence.evidence,
+  claimAssessment: "The replacement omits the original payload.",
+  chainOfEvents: [{ description: "Retry constructs an empty replacement.", codeExcerptId: null }],
+  reproduction: { plan: "Retry a job with stored input.", runs: null, verification: null },
+  citations: [{ reference: "Queue documentation", description: null, captures: null }],
+}
+
+function FlagDetails() {
+  const reads = useRef(0)
+  const commands = useRef<{ id: string; verdict: FlagVerdict; expectedRevisionId: string }[]>([])
+  const retained = useRef<FlagSummary>(reviewFlag)
+  const [requests, setRequests] = useState<typeof commands.current>([])
+  const [gateway] = useState<WorkspaceGateway>(() => {
+    const unused = async () => { throw new Error("Unexpected workspace operation") }
+    return {
+      listSettingsPages: unused,
+      getSettingsPage: unused,
+      saveSettingsPage: unused,
+      listRepositoryChanges: unused,
+      listRepositoryCommits: unused,
+      readRepositoryPatch: unused,
+      readReviewCatalog: unused,
+      readPullRequestDetail: unused,
+      reviewPullRequest: unused,
+      postFindingComment: unused,
+      readFindingIssueTarget: unused,
+      openFindingIssue: unused,
+      readReviewOverview: async () => ({ findings: { items: [], nextCursor: null }, flags: { items: [retained.current, olderFlag], nextCursor: null } }),
+      readFlagDetail: async (id: string) => {
+        if (++reads.current === 1 && new URLSearchParams(location.search).has("readError")) throw new Error("Read unavailable")
+        if (id !== reviewFlag.id && id !== olderFlag.id) throw new Error("Unknown Flag")
+        const summary = id === reviewFlag.id ? retained.current : olderFlag
+        return { summary, revision: { ...evidence, ...summary.revision, evidence: details } }
+      },
+      readFindingDetail: async () => ({ summary: finding, initialRevision: evidence, currentRevision: evidence }),
+      decideFlag: async (id: string, verdict: FlagVerdict, expectedRevisionId: string) => {
+        commands.current = [...commands.current, { id, verdict, expectedRevisionId }]
+        setRequests(commands.current)
+        if (commands.current.length === 1 && new URLSearchParams(location.search).has("decisionLost")) throw new Error("Decision response lost")
+        const decision = { ...receipt, flagId: id, verdict, findingId: verdict === "Accepted" ? finding.id : null }
+        retained.current = { ...retained.current, status: verdict, decision }
+        return decision
+      },
+      openExternalLink: async () => {},
+    }
+  })
+  return <>
+    <App gateway={gateway} workspace={workspace} workspaces={[workspace]} onSelectWorkspace={() => {}} reviewsAvailable />
+    <output aria-label="Decision requests" hidden>{JSON.stringify(requests)}</output>
+  </>
+}
+
 const primaryFolder = { id: "primary", workspaceId: workspace.id, indexKey: index.shortKey, name: "Sources" }
 const otherIndex = { ...index, shortKey: "OTHER", title: "Other index" }
 const otherFolder = { id: "foreign", workspaceId: workspace.id, indexKey: otherIndex.shortKey, name: "Foreign sources" }
@@ -135,4 +194,5 @@ function Upload() {
     <output aria-label="Upload operations" /></>
 }
 const mode = new URLSearchParams(location.search).get("mode")
-createRoot(document.getElementById("root")!).render(<ThemeProvider>{mode === "dossier" ? <Dossier /> : mode === "callback" ? <CallbackFailure /> : mode === "reviews" ? <Reviews /> : mode === "upload" ? <Upload /> : <Markdown />}</ThemeProvider>)
+if (mode === "flag-detail") await import("./finding-quickview.css")
+createRoot(document.getElementById("root")!).render(<ThemeProvider>{mode === "dossier" ? <Dossier /> : mode === "callback" ? <CallbackFailure /> : mode === "flag-detail" ? <FlagDetails /> : mode === "reviews" ? <Reviews /> : mode === "upload" ? <Upload /> : <Markdown />}</ThemeProvider>)

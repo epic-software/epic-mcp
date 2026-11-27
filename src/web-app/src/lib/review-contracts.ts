@@ -1,3 +1,4 @@
+export type ReviewRecord = { kind: "Finding" | "Flag"; id: string }
 export type FlagVerdict = "Accepted" | "Dismissed"
 export type FlagStatus = "Raised" | FlagVerdict
 export interface FlagDecisionAttempt { verdict: FlagVerdict; expectedRevisionId: string }
@@ -46,6 +47,8 @@ export interface FlagSummary {
   revision: RevisionSummary
   status: FlagStatus
   raisedBy: FlagAttribution
+  branch: string | null
+  commit: string | null
   decision: FlagDecisionReceipt | null
 }
 export interface ReviewPage<T> { items: T[]; nextCursor: number | null }

@@ -86,7 +86,7 @@ export function createReviewFeed(gateway: ReviewGateway) {
     refresh: () => queries.refresh("user"),
     loadMore: queries.loadMore,
     readDetail: queries.readDetail,
-    selectFinding: queries.selectFinding,
+    selectDetail: queries.selectDetail,
     decideFlag,
     postFindingComment: comments.publish,
     readFindingIssueTarget,

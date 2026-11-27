@@ -1,9 +1,9 @@
-import { useMemo, useState } from "react"
+import { useMemo, useState, useSyncExternalStore } from "react"
 import { createRoot } from "react-dom/client"
 import { ThemeProvider } from "@epic/web-ui/components/theme-provider"
-import { FindingsPage } from "@/components/findings-page"
+import { ReviewPage } from "@/components/review-page"
 import { useReviewFindings } from "@/hooks/use-review-findings"
-import { emptyReviewFilters } from "@/lib/finding-navigation"
+import { emptyReviewFilters, flagDetail, parseReviewRoute } from "@/lib/finding-navigation"
 import type { EvidenceRevision, FlagDetail, FlagSummary, FlagVerdict, ReviewSnapshot } from "@/lib/review-contracts"
 import type { ReviewGateway } from "@/lib/review-gateway"
 import "./finding-quickview.css"
@@ -15,6 +15,7 @@ function createFixture(onRead: (revision: string) => void, onDecision: (command:
   const params = new URLSearchParams(location.search)
   const scenario = params.get("case")
   let current: FlagSummary = { id: "flag", displayId: "FLG-1", status: "Raised", decision: null,
+    branch: "feature/retry", commit: "4f8a2c17cfc14e1dad44cf103ebc2edc19c74207",
     scope: { repositoryId: "repository", repositoryName: "Repository", pullRequest: null },
     raisedBy: { name: "Raiser", raisedAt: "2026-11-16T12:00:00Z", flagDisplayId: "FLG-1" },
     revision: { id: "first", repositoryKey: "REPO", title: "Original concern", description: "Consequence", severity: "High", reporter: null } }
@@ -73,13 +74,21 @@ function createFixture(onRead: (revision: string) => void, onDecision: (command:
   }
 }
 
+function subscribeToRoute(onChange: () => void) {
+  window.addEventListener("hashchange", onChange)
+  return () => window.removeEventListener("hashchange", onChange)
+}
+
 function FlagRefresh() {
   const [filters, setFilters] = useState(emptyReviewFilters)
   const [reads, setReads] = useState<string[]>([])
   const [decisions, setDecisions] = useState<Decision[]>([])
   const fixture = useMemo(() => createFixture(id => setReads(current => [...current, id]),
     command => setDecisions(current => [...current, command])), [])
-  const feed = useReviewFindings(fixture.gateway, true)
+  const hash = useSyncExternalStore(subscribeToRoute, () => window.location.hash)
+  const route = parseReviewRoute(hash.slice(1) || "review/flags")
+  const feed = useReviewFindings(fixture.gateway, true, route?.record)
+  const flag = route?.record ? flagDetail(feed.model, route.record.id) : null
   return <>
     <button onClick={() => { fixture.revise(); void feed.refresh() }}>Refresh changed Flag</button>
     <button onClick={() => { fixture.captureOverview(); void feed.refresh() }}>Capture overview</button>
@@ -88,9 +97,14 @@ function FlagRefresh() {
     <button onClick={() => { fixture.omit(); void feed.refresh() }}>Refresh later page</button>
     <button onClick={fixture.deliver}>Deliver evidence</button>
     <button onClick={fixture.fail}>Fail evidence</button>
-    <FindingsPage model={feed.model} collection="flags" filters={filters} setFilters={setFilters}
+    <ReviewPage route={route} model={feed.model} collection="flags" filters={filters} setFilters={setFilters}
+      detail={null} flag={flag} detailStatus={feed.detailStatus} onRetryDetail={feed.retryDetail}
+      loading={feed.loading} loadError={feed.loadError} refreshFailedAfterDecision={feed.refreshFailedAfterDecision}
+      onRefresh={feed.refresh} hasMore={feed.hasMore} onLoadMore={feed.loadMore}
       onReadDetail={feed.readDetail} onDecideFlag={feed.decideFlag} decisionAttempts={feed.decisionAttempts}
-      onPostComment={feed.postComment} openLink={async () => {}} />
+      onPostComment={feed.postComment} onReadIssueTarget={feed.readIssueTarget} onOpenIssue={feed.openIssue}
+      onReadIssueAttempts={feed.readIssueAttempts} openLink={async () => {}} />
+    <output aria-label="Flag FLG-51 listed">{String(feed.model.flags.some(item => item.displayId === "FLG-51"))}</output>
     <output aria-label="Evidence reads">{JSON.stringify(reads)}</output>
     <output aria-label="Overview loading">{String(feed.loading)}</output>
     <output aria-label="Decision requests">{JSON.stringify(decisions)}</output>

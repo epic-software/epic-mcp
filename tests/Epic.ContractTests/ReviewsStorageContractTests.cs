@@ -95,8 +95,7 @@ public sealed class ReviewsStorageContractTests
     {
         using var directory = new TemporaryDirectory();
         Store store = await Store.CreateAsync(directory);
-        await store.Flags.RegisterAsync(new RegisterFlag("golden-flag", CatalogSeed.Workspace, CatalogSeed.Repository, "Flag title", "Flag description",
-            "Raiser", new EvidencePayload(new("Flag reporter")), SeverityLevel.Low, "Flag report\nsecond line"), Token);
+        await store.Flags.RegisterAsync(Flag("golden-flag"), Token);
 
         FlagDecisionReceipt receipt = await store.Decisions.DecideAsync(new DecideFlag(CatalogSeed.Workspace, "golden-flag", "flag-golden-flag", FlagVerdict.Accepted, "Decider"), Token);
 
@@ -591,7 +590,7 @@ public sealed class ReviewsStorageContractTests
     }
 
     private static RegisterFlag Flag(string id) => new(id, CatalogSeed.Workspace, CatalogSeed.Repository, "Flag title", "Flag description",
-        "Raiser", new EvidencePayload(new("Flag reporter")), SeverityLevel.Low, "Flag report\nsecond line");
+        "Raiser", ReviewTestData.Source.Branch, ReviewTestData.Source.Commit, new EvidencePayload(new("Flag reporter")), SeverityLevel.Low, "Flag report\nsecond line");
 
     private static RegisterFindingRequest Golden() => new("golden-operation", "Golden title", "Golden description", "golden-owner",
         "golden-repo", "golden-r1", 1, "High", Convert.ToBase64String(Encoding.UTF8.GetBytes("# Report\r\nLine\r\n")), GoldenRepository,

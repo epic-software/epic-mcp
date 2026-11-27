@@ -290,6 +290,8 @@ public sealed class FlagRevisionAcceptanceTests
         await DecisionAssertions.RaisedAsync(scenario, RetryEvidence.FlagId, RetryEvidence.RevisionB);
         FlagDetail retained = Assert.IsType<FlagDetail>(await scenario.FlagAsync(RetryEvidence.FlagId));
         Assert.Equal("Flag raiser", retained.Summary.RaisedBy.Name);
+        Assert.Equal(ReviewTestData.Source.Branch, retained.Summary.Branch);
+        Assert.Equal(ReviewTestData.Source.Commit, retained.Summary.Commit);
         Assert.Equal(ReviewsScenario.RaisedAt, retained.Summary.RaisedBy.RaisedAt);
         Assert.Equal(ReviewsScenario.Repository, retained.Summary.Scope.RepositoryId);
         RetryEvidence.AssertComplete(retained.Revision.Evidence);

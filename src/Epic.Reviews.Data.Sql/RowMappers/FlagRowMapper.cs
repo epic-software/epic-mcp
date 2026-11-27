@@ -28,6 +28,8 @@ internal static class FlagRowMapper
         OwnerReference = flag.Owner.Value,
         State = StoredFlagState.Write(flag.State),
         RaisedBy = flag.RaisedBy,
+        SourceBranch = flag.Source?.Branch,
+        SourceCommit = flag.Source?.Commit,
         RaisedUtc = flag.RaisedAt.UtcDateTime,
         RepositoryId = repositoryId,
         RevisionId = flag.DraftContentRevisionId.RevisionId.Value
@@ -79,6 +81,7 @@ internal static class FlagRowMapper
                 revision,
                 row.RaisedUtc,
                 row.RaisedBy,
+                row is { SourceBranch: null, SourceCommit: null } ? null : new FlagSource(row.SourceBranch!, row.SourceCommit!),
                 state,
                 decision is null ? null : new OperationKey(decision.OperationKey),
                 decision?.DecidedBy,

@@ -18,6 +18,8 @@ public sealed record RegisterFlag(
     string Title,
     [property: Description("State the concern and its concrete consequence.")] string ShortDescription,
     [property: Description("Identify who raised the Flag.")] string RaisedBy,
+    [property: Description("Git branch where the concern was found.")] string Branch,
+    [property: Description("Full Git commit SHA where the concern was found.")] string Commit,
     [property: Description("Supply all available fields. Include the chain of events and reproduction plan whenever the evidence supports them.")] EvidencePayload Evidence,
     [property: Description("Choose Critical, High, Medium or Low. Use Medium when impact is uncertain.")] SeverityLevel Severity = SeverityLevel.Medium,
     [property: Description("Include the full review report if available.")] string? ReportMarkdown = null)
@@ -38,7 +40,7 @@ public sealed record RegisterFlag(
         RevisionReference reference = RevisionReferences.For(repositoryKey, InitialRevisionPrefix + id.Value);
         ConcernContent content = EvidencePayloadMapper.ToContent(Evidence, Title, ShortDescription, Severity.ToString());
         var revision = new ConcernContentRevision(reference, FlagReport.SchemaVersion, content, FlagReport.ToBytes(ReportMarkdown));
-        return Flag.Raise(id, new OwnerReference(WorkspaceId.ToString("D")), revision, now, RaisedBy);
+        return Flag.Raise(id, new OwnerReference(WorkspaceId.ToString("D")), revision, now, RaisedBy, new FlagSource(Branch, Commit));
     });
 }
 

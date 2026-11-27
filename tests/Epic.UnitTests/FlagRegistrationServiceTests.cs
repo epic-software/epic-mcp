@@ -16,7 +16,7 @@ public sealed class FlagRegistrationServiceTests
     private static readonly Guid Repository = new("10000000-0000-0000-0000-0000000000aa");
     private static readonly DateTimeOffset RaisedAt = new(2026, 5, 6, 7, 8, 9, TimeSpan.FromHours(2));
     private static readonly RegisterFlag Request = new("flag-1", Workspace, Repository, "Queue drops a request", "The accepted request is lost.",
-        "Flag raiser", new EvidencePayload(new("Evidence author")), SeverityLevel.High, "Report\nsecond line");
+        "Flag raiser", "feature/retry", "4f8a2c17cfc14e1dad44cf103ebc2edc19c74207", new EvidencePayload(new("Evidence author")), SeverityLevel.High, "Report\nsecond line");
 
     [Fact]
     public async Task RegisterAsync_NewFlag_AddsOneRaisedFlagInTheRepositoryScopeAtClockTime()
@@ -33,6 +33,7 @@ public sealed class FlagRegistrationServiceTests
         Assert.Equal("REPO", flag.Repository.Value);
         Assert.Equal(Workspace.ToString("D"), flag.Owner.Value);
         Assert.True(RaisedAt.EqualsExact(flag.RaisedAt));
+        Assert.Equal(new FlagSource(Request.Branch, Request.Commit), flag.Source);
         Assert.Equal("Report\r\nsecond line", System.Text.Encoding.UTF8.GetString(flag.DraftContentRevision.GetReportBytes()));
         Assert.Equal(new RegisteredFlag("flag-1", "FLG-0007", "Raised", Request.Title, "High", "flag-flag-1"), result);
         Assert.Equal(new FlagId("flag-1"), storage.Begun);
@@ -82,6 +83,8 @@ public sealed class FlagRegistrationServiceTests
     [InlineData("repository")]
     [InlineData("raiser")]
     [InlineData("content")]
+    [InlineData("branch")]
+    [InlineData("commit")]
     public async Task RegisterAsync_SameIdentityWithAnotherRegistration_ReportsConflictWithoutWriting(string difference)
     {
         Flag original = Request.Raise("REPO", RaisedAt);
@@ -90,6 +93,8 @@ public sealed class FlagRegistrationServiceTests
         {
             "raiser" => Request with { RaisedBy = "Somebody else" },
             "content" => Request with { ShortDescription = "Another consequence." },
+            "branch" => Request with { Branch = "release" },
+            "commit" => Request with { Commit = new string('a', 40) },
             _ => Request
         };
 
@@ -111,6 +116,7 @@ public sealed class FlagRegistrationServiceTests
         Assert.Equal("revision-B", revised.DraftContentRevisionId.RevisionId.Value);
         Assert.Equal("REPO", revised.Repository.Value);
         Assert.Equal(original.RaisedBy, revised.RaisedBy);
+        Assert.Equal(original.Source, revised.Source);
         Assert.True(original.RaisedAt.EqualsExact(revised.RaisedAt));
         Assert.Equal(new RegisteredFlag("flag-1", "FLG-0003", "Raised", "Edited title", "Low", "revision-B"), result);
     }

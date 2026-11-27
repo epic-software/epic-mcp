@@ -15,28 +15,30 @@ public sealed class FlagRehydrationTests
     [Fact, Trait("Requirement", "flag-rehydration")]
     public void Rehydrate_RaisedState_EqualsTheFlagThatWasRaised()
     {
-        var raised = Flag.Raise(new("flag-1"), new("owner"), Revision(), RaisedAt, "raiser");
+        var raised = Flag.Raise(new("flag-1"), new("owner"), Revision(), RaisedAt, "raiser", Samples.FlagSource);
 
-        var restored = Flag.Rehydrate(raised.Id, raised.Owner, raised.DraftContentRevision, raised.RaisedAt, raised.RaisedBy,
+        var restored = Flag.Rehydrate(raised.Id, raised.Owner, raised.DraftContentRevision, raised.RaisedAt, raised.RaisedBy, raised.Source,
             FlagState.Raised, null, null, null, null, null);
 
         Assert.Equal(FlagState.Raised, restored.State);
         Assert.Null(restored.Decision);
         Assert.True(RaisedAt.EqualsExact(restored.RaisedAt));
         Assert.Equal("raiser", restored.RaisedBy);
+        Assert.Equal(raised.Source, restored.Source);
         Assert.Same(raised.DraftContentRevision, restored.DraftContentRevision);
     }
 
     [Fact, Trait("Requirement", "flag-rehydration")]
     public void Rehydrate_AcceptedState_RestoresTheDecisionWithoutReplayingAcceptance()
     {
-        Flag accepted = Flag.Raise(new("flag-1"), new("owner"), Revision(), RaisedAt, "raiser")
+        Flag accepted = Flag.Raise(new("flag-1"), new("owner"), Revision(), RaisedAt, "raiser", Samples.FlagSource)
             .Accept(new("finding-1"), new("accept-operation"), "decider", DecidedAt).Flag;
 
-        var restored = Flag.Rehydrate(accepted.Id, accepted.Owner, accepted.DraftContentRevision, RaisedAt, "raiser",
+        var restored = Flag.Rehydrate(accepted.Id, accepted.Owner, accepted.DraftContentRevision, RaisedAt, "raiser", Samples.FlagSource,
             FlagState.Accepted, new("accept-operation"), "decider", DecidedAt, new("finding-1"), null);
 
         Assert.Equal(accepted.Decision, restored.Decision);
+        Assert.Equal(accepted.Source, restored.Source);
         Assert.Equal(accepted.DraftContentRevisionId, restored.Decision!.AcceptedContentRevisionId);
         Assert.True(DecidedAt.EqualsExact(restored.Decision.DecidedAt));
     }
@@ -44,13 +46,14 @@ public sealed class FlagRehydrationTests
     [Fact, Trait("Requirement", "flag-rehydration")]
     public void Rehydrate_DismissedState_RestoresTheReasonAndNoFinding()
     {
-        Flag dismissed = Flag.Raise(new("flag-1"), new("owner"), Revision(), RaisedAt, "raiser")
+        Flag dismissed = Flag.Raise(new("flag-1"), new("owner"), Revision(), RaisedAt, "raiser", Samples.FlagSource)
             .Dismiss(new("dismiss-operation"), "decider", DecidedAt, "Not reproducible.");
 
-        var restored = Flag.Rehydrate(dismissed.Id, dismissed.Owner, dismissed.DraftContentRevision, RaisedAt, "raiser",
+        var restored = Flag.Rehydrate(dismissed.Id, dismissed.Owner, dismissed.DraftContentRevision, RaisedAt, "raiser", Samples.FlagSource,
             FlagState.Dismissed, new("dismiss-operation"), "decider", DecidedAt, null, "Not reproducible.");
 
         Assert.Equal(dismissed.Decision, restored.Decision);
+        Assert.Equal(dismissed.Source, restored.Source);
         Assert.Null(restored.Decision!.FindingId);
         Assert.Null(restored.Decision.AcceptedContentRevisionId);
         Assert.Equal("Not reproducible.", restored.Decision.Reason);
@@ -59,11 +62,12 @@ public sealed class FlagRehydrationTests
     [Fact, Trait("Requirement", "flag-rehydration")]
     public void Rehydrate_RestoredRaisedFlag_StillAcceptsTransitions()
     {
-        var restored = Flag.Rehydrate(new("flag-1"), new("owner"), Revision(), RaisedAt, "raiser", FlagState.Raised, null, null, null, null, null);
+        var restored = Flag.Rehydrate(new("flag-1"), new("owner"), Revision(), RaisedAt, "raiser", null, FlagState.Raised, null, null, null, null, null);
 
         FlagAcceptance acceptance = restored.Accept(new("finding-1"), new("accept-operation"), "decider", DecidedAt);
 
         Assert.Equal(FlagState.Accepted, acceptance.Flag.State);
+        Assert.Null(acceptance.Flag.Source);
         Assert.Equal(new FlagId("flag-1"), acceptance.InitialFinding.Origin.FlagId);
     }
 
@@ -77,7 +81,7 @@ public sealed class FlagRehydrationTests
     [InlineData((FlagState)99, true, true, null, null)]
     public void Rehydrate_StateAndDecisionDisagree_IsRejected(FlagState state, bool withOperation, bool withTime, string? findingId, string? reason)
     {
-        Assert.ThrowsAny<ArgumentException>(() => Flag.Rehydrate(new("flag-1"), new("owner"), Revision(), RaisedAt, "raiser", state,
+        Assert.ThrowsAny<ArgumentException>(() => Flag.Rehydrate(new("flag-1"), new("owner"), Revision(), RaisedAt, "raiser", null, state,
             withOperation ? new OperationKey("operation") : null,
             withOperation || withTime ? "decider" : null,
             withTime ? DecidedAt : null,
@@ -88,7 +92,7 @@ public sealed class FlagRehydrationTests
     [Fact, Trait("Requirement", "flag-rehydration")]
     public void Rehydrate_DecisionBeforeRaising_IsRejected()
     {
-        Assert.Throws<ArgumentOutOfRangeException>(() => Flag.Rehydrate(new("flag-1"), new("owner"), Revision(), RaisedAt, "raiser",
+        Assert.Throws<ArgumentOutOfRangeException>(() => Flag.Rehydrate(new("flag-1"), new("owner"), Revision(), RaisedAt, "raiser", null,
             FlagState.Dismissed, new("operation"), "decider", RaisedAt.AddSeconds(-1), null, null));
     }
 
@@ -97,7 +101,7 @@ public sealed class FlagRehydrationTests
     [InlineData(" ")]
     public void Rehydrate_TerminalStateWithoutActor_IsRejected(string? decidedBy)
     {
-        Assert.ThrowsAny<ArgumentException>(() => Flag.Rehydrate(new("flag-1"), new("owner"), Revision(), RaisedAt, "raiser",
+        Assert.ThrowsAny<ArgumentException>(() => Flag.Rehydrate(new("flag-1"), new("owner"), Revision(), RaisedAt, "raiser", null,
             FlagState.Dismissed, new("operation"), decidedBy, DecidedAt, null, null));
     }
 

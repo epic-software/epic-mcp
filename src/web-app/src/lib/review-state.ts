@@ -1,4 +1,4 @@
-import type { FindingCommentReceipt, FindingDetail, FindingIssueReceipt, FlagDecisionAttempt, FlagDecisionReceipt, FlagDetail, ReviewSnapshot } from "./review-contracts.ts"
+import type { FindingCommentReceipt, FindingDetail, FindingIssueReceipt, FlagDecisionAttempt, FlagDecisionReceipt, FlagDetail, ReviewRecord, ReviewSnapshot } from "./review-contracts.ts"
 
 export type ReadStatus = "idle" | "loading" | "ready" | "failed"
 export type OverviewFailure = "initial" | "refresh" | "after-decision" | null
@@ -14,7 +14,7 @@ interface ReviewState {
   comments: Record<string, FindingCommentReceipt>
   issues: Record<string, FindingIssueReceipt>
   overview: { status: ReadStatus; failure: OverviewFailure }
-  selectedFinding: { id: string | null; status: ReadStatus }
+  selectedDetail: { record: ReviewRecord | null; status: ReadStatus }
 }
 
 function freeze<T>(value: T): T {
@@ -28,7 +28,7 @@ function freeze<T>(value: T): T {
 const initial = (): ReviewState => ({
   snapshot: { findings: { items: [], nextCursor: null }, flags: { items: [], nextCursor: null } },
   findingDetails: {}, flagDetails: {}, decisions: {}, decisionAttempts: {}, comments: {}, issues: {},
-  overview: { status: "idle", failure: null }, selectedFinding: { id: null, status: "idle" },
+  overview: { status: "idle", failure: null }, selectedDetail: { record: null, status: "idle" },
 })
 
 export function createReviewState() {
@@ -75,10 +75,12 @@ export function createReviewState() {
     return summary
   })
   const retainedFlagDetails = (flags: FlagDetail["summary"][]) => {
-    const revisions = new Map(flags.map(flag => [flag.id, flag.revision.id]))
+    const summaries = new Map(flags.map(flag => [flag.id, flagSummary(flag)]))
     // An overview is paged, so absence cannot invalidate retained evidence.
-    return Object.fromEntries(Object.entries(state.flagDetails).filter(([id, detail]) =>
-      !revisions.has(id) || revisions.get(id) === detail.revision.id))
+    return Object.fromEntries(Object.entries(state.flagDetails).filter(([id, detail]) => {
+      const summary = summaries.get(id)
+      return !summary || summary.revision.id === detail.revision.id && summary.status === detail.summary.status
+    }))
   }
   const page = (snapshot: ReviewSnapshot): ReviewSnapshot => ({ ...snapshot,
     findings: { ...snapshot.findings, items: snapshot.findings.items.map(findingSummary) },
@@ -93,7 +95,7 @@ export function createReviewState() {
       update({ ...initial(), decisionAttempts: state.decisionAttempts })
     },
     overview: (status: ReadStatus, failure: OverviewFailure = null) => update({ overview: { status, failure } }),
-    select: (id: string | null, status: ReadStatus) => update({ selectedFinding: { id, status } }),
+    select: (record: ReviewRecord | null, status: ReadStatus) => update({ selectedDetail: { record, status } }),
     replace(snapshot: ReviewSnapshot, readVersion: number) {
       const owned = structuredClone(snapshot)
       owned.flags.items = reconcileFlagSummaries(owned.flags.items, readVersion)

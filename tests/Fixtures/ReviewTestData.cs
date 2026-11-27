@@ -17,6 +17,11 @@ namespace Epic.Testing;
 internal static class ReviewTestData
 {
     /// <summary>
+    /// Supplies stable reviewed source independently of any evidence excerpt.
+    /// </summary>
+    internal static readonly FlagSource Source = new("feature/retry", "4f8a2c17cfc14e1dad44cf103ebc2edc19c74207");
+
+    /// <summary>
     /// Retains a Finding exactly as built, with a replay receipt under the given operation key.
     /// </summary>
     internal static async Task RetainFindingAsync(IFindingStorageService storage, DomainFinding finding, Guid repositoryId,

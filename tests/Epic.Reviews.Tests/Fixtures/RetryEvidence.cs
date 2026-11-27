@@ -50,7 +50,7 @@ internal static class RetryEvidence
         {
             return await scenario.ExecuteAsync<IFlagRegistrationService, RegisteredFlag>((storage, token) =>
                 storage.RegisterAsync(new(FlagId, ReviewsScenario.Workspace, ReviewsScenario.Repository,
-                    "Retry drops its payload", "A retried job loses invoice-42.", "Flag raiser",
+                    "Retry drops its payload", "A retried job loses invoice-42.", "Flag raiser", ReviewTestData.Source.Branch, ReviewTestData.Source.Commit,
                     evidence ?? new(new("Original author", "OA", "original-subject")), ReportMarkdown: ReportA), token));
         }
         finally { scenario.Clock.Now = ReviewsScenario.DecidedAt; }

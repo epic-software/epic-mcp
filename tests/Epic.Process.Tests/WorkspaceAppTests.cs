@@ -341,13 +341,17 @@ public sealed class WorkspaceAppTests
         IList<McpClientTool> tools = await server.Client.ListToolsAsync();
         Tool tool = Assert.Single(tools, item => item.Name == "flags_register").ProtocolTool;
         var schema = tool.InputSchema.GetRawText();
-        foreach (var field in new[] { "chainOfEvents", "reproductionReport", "Critical", "High", "Medium", "Low" })
+        foreach (var field in new[] { "branch", "commit", "chainOfEvents", "reproductionReport", "Critical", "High", "Medium", "Low" })
         {
             Assert.Contains($"\"{field}\"", schema);
         }
 
+        const string branch = "feature/retry";
+        const string commit = "4f8a2c17cfc14e1dad44cf103ebc2edc19c74207";
         var request = new Dictionary<string, object?>
         {
+            ["branch"] = branch,
+            ["commit"] = commit,
             ["workspaceId"] = first.Workspace,
             ["repositoryId"] = first.Repository,
             ["flagId"] = "first-flag",
@@ -361,12 +365,20 @@ public sealed class WorkspaceAppTests
                 reproductionReport = new { plan = "Retry a job with input. Expect the same input.", executionRuns = new[] { new { outcome = "Reproduced", output = "Input was empty." } } }
             }
         };
+        DateTimeOffset registrationStarted = DateTimeOffset.UtcNow;
         CallToolResult saved = await Register(request);
         Assert.False(saved.IsError == true, string.Join(" ", saved.Content.OfType<TextContentBlock>().Select(block => block.Text)));
         Assert.Equal("Medium", saved.StructuredContent!.Value.GetProperty("severity").GetString());
         Assert.True(JsonElement.DeepEquals(saved.StructuredContent.Value, (await Register(request)).StructuredContent!.Value));
         Assert.True((await Register(new(request) { ["workspaceId"] = second.Workspace })).IsError);
         Assert.True((await Register(new(request) { ["flagId"] = "invalid-severity", ["severity"] = "major" })).IsError);
+        var noBranch = new Dictionary<string, object?>(request) { ["flagId"] = "missing-branch" };
+        noBranch.Remove("branch");
+        Assert.True((await Register(noBranch)).IsError);
+        var noCommit = new Dictionary<string, object?>(request) { ["flagId"] = "missing-commit" };
+        noCommit.Remove("commit");
+        Assert.True((await Register(noCommit)).IsError);
+        Assert.True((await Register(new(request) { ["flagId"] = "unpinned", ["commit"] = "HEAD" })).IsError);
 
         var finding = new
         {
@@ -385,9 +397,14 @@ public sealed class WorkspaceAppTests
         JsonElement firstReview = await Call(server, "findings_list", ("workspaceId", first.Workspace));
         JsonElement flag = Assert.Single(firstReview.GetProperty("flags").GetProperty("items").EnumerateArray());
         Assert.False(flag.GetProperty("revision").TryGetProperty("evidence", out _));
+        Assert.Equal(branch, flag.GetProperty("branch").GetString());
+        Assert.Equal(commit, flag.GetProperty("commit").GetString());
+        Assert.InRange(flag.GetProperty("raisedBy").GetProperty("raisedAt").GetDateTimeOffset(), registrationStarted, DateTimeOffset.UtcNow);
         CallToolResult detailResult = await server.Client.CallToolAsync("reviews_flag_detail", new Dictionary<string, object?> { ["workspaceId"] = first.Workspace, ["flagId"] = "first-flag" });
         Assert.False(detailResult.IsError == true);
-        JsonElement evidence = detailResult.StructuredContent!.Value.GetProperty("revision").GetProperty("evidence");
+        JsonElement detail = detailResult.StructuredContent!.Value;
+        Assert.True(JsonElement.DeepEquals(flag, detail.GetProperty("summary")));
+        JsonElement evidence = detail.GetProperty("revision").GetProperty("evidence");
         Assert.Equal("retry", evidence.GetProperty("chainOfEvents")[0].GetProperty("codeExcerptId").GetString());
         Assert.Equal("Retry a job with input. Expect the same input.", evidence.GetProperty("reproduction").GetProperty("plan").GetString());
         Assert.Equal("Input was empty.", evidence.GetProperty("reproduction").GetProperty("runs")[0].GetProperty("output").GetString());

@@ -45,19 +45,25 @@ public sealed class Flag
     /// Preserves raising attribution without inferring Reporter.
     /// </summary>
     public string RaisedBy { get; }
+
+    /// <summary>
+    /// Retains the reviewed source. Older Flags may predate source recording.
+    /// </summary>
+    public FlagSource? Source { get; }
     /// <summary>
     /// Retains decision provenance only after a terminal verdict.
     /// </summary>
     public FlagDecision? Decision { get; }
 
     private Flag(FlagId id, OwnerReference owner, ConcernContentRevision content, DateTimeOffset raisedAt,
-        string raisedBy, FlagState state, FlagDecision? decision)
+        string raisedBy, FlagSource? source, FlagState state, FlagDecision? decision)
     {
         Id = id;
         Owner = owner;
         DraftContentRevision = content;
         RaisedAt = raisedAt;
         RaisedBy = raisedBy;
+        Source = source;
         State = state;
         Decision = decision;
     }
@@ -70,6 +76,7 @@ public sealed class Flag
     /// <param name="content">The retained evidence revision, already verified by the caller.</param>
     /// <param name="raisedAt">The original raising time and offset.</param>
     /// <param name="raisedBy">Nonblank original raising attribution.</param>
+    /// <param name="source">Original source, or null for a Flag that predates source recording.</param>
     /// <param name="state">The retained state.</param>
     /// <param name="operationKey">The original decision operation key, or null while the Flag is Raised.</param>
     /// <param name="decidedBy">Nonblank original decision attribution, or null while the Flag is Raised.</param>
@@ -84,7 +91,7 @@ public sealed class Flag
     /// </exception>
     /// <exception cref="ArgumentOutOfRangeException">The decision precedes raising.</exception>
     public static Flag Rehydrate(FlagId id, OwnerReference owner, ConcernContentRevision content, DateTimeOffset raisedAt,
-        string raisedBy, FlagState state, OperationKey? operationKey, string? decidedBy, DateTimeOffset? decidedAt,
+        string raisedBy, FlagSource? source, FlagState state, OperationKey? operationKey, string? decidedBy, DateTimeOffset? decidedAt,
         FindingId? findingId, string? reason)
     {
         ArgumentNullException.ThrowIfNull(id);
@@ -98,7 +105,7 @@ public sealed class Flag
                 throw new ArgumentException("A Raised Flag cannot carry a decision.", nameof(state));
             }
 
-            return new(id, owner, content, raisedAt, raisedBy, state, null);
+            return new(id, owner, content, raisedAt, raisedBy, source, state, null);
         }
 
         if (state is not (FlagState.Accepted or FlagState.Dismissed))
@@ -120,7 +127,7 @@ public sealed class Flag
 
         var decision = new FlagDecision(operationKey, decidedBy!, decided, findingId,
             findingId is null ? null : content.Reference, reason);
-        return new(id, owner, content, raisedAt, raisedBy, state, decision);
+        return new(id, owner, content, raisedAt, raisedBy, source, state, decision);
     }
 
     /// <summary>
@@ -131,14 +138,16 @@ public sealed class Flag
     /// <param name="content">Already admitted immutable evidence.</param>
     /// <param name="raisedAt">Original raising time and offset.</param>
     /// <param name="raisedBy">Nonblank explicit raising attribution; not authenticated by this library.</param>
+    /// <param name="source">Branch and commit under review.</param>
     /// <returns>A Raised observation without a decision.</returns>
     /// <exception cref="ArgumentException">Required identity, ownership, content or attribution is absent.</exception>
-    public static Flag Raise(FlagId id, OwnerReference owner, ConcernContentRevision content, DateTimeOffset raisedAt, string raisedBy)
+    public static Flag Raise(FlagId id, OwnerReference owner, ConcernContentRevision content, DateTimeOffset raisedAt, string raisedBy, FlagSource source)
     {
         ArgumentNullException.ThrowIfNull(id);
         ArgumentNullException.ThrowIfNull(owner);
         ArgumentNullException.ThrowIfNull(content);
-        return new(id, owner, content, raisedAt, DomainGuard.Text(raisedBy, nameof(raisedBy)), FlagState.Raised, null);
+        ArgumentNullException.ThrowIfNull(source);
+        return new(id, owner, content, raisedAt, DomainGuard.Text(raisedBy, nameof(raisedBy)), source, FlagState.Raised, null);
     }
 
     /// <summary>
@@ -166,7 +175,7 @@ public sealed class Flag
 
             return this;
         }
-        return new(Id, Owner, content, RaisedAt, RaisedBy, State, null);
+        return new(Id, Owner, content, RaisedAt, RaisedBy, Source, State, null);
     }
 
     /// <summary>
@@ -193,7 +202,7 @@ public sealed class Flag
             throw new InvalidOperationException("The Flag already has a different terminal decision.");
         }
 
-        Flag accepted = State == FlagState.Accepted ? this : new Flag(Id, Owner, DraftContentRevision, RaisedAt, RaisedBy, FlagState.Accepted, decision);
+        Flag accepted = State == FlagState.Accepted ? this : new Flag(Id, Owner, DraftContentRevision, RaisedAt, RaisedBy, Source, FlagState.Accepted, decision);
         return new(accepted, Finding.FromAcceptedFlag(findingId, Owner, Id, DraftContentRevision, accepted.Decision!.DecidedAt));
     }
 
@@ -223,6 +232,6 @@ public sealed class Flag
 
             throw new InvalidOperationException("The Flag already has a different terminal decision.");
         }
-        return new(Id, Owner, DraftContentRevision, RaisedAt, RaisedBy, FlagState.Dismissed, decision);
+        return new(Id, Owner, DraftContentRevision, RaisedAt, RaisedBy, Source, FlagState.Dismissed, decision);
     }
 }

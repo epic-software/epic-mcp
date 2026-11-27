@@ -163,6 +163,8 @@ internal sealed class ReviewSummaryStore(ReviewsDbContext db)
         Branch = flag.PullRequest!.SourceRefName,
         ObservedAtUtc = (DateTime?)flag.PullRequest!.ObservedAtUtc,
         RaiserName = flag.RaisedBy,
+        SourceBranch = flag.SourceBranch,
+        SourceCommit = flag.SourceCommit,
         RaisedUtc = flag.RaisedUtc,
         State = flag.State,
         FindingId = flag.Decision!.FindingId,
@@ -234,7 +236,9 @@ internal sealed class ReviewSummaryStore(ReviewsDbContext db)
             Revision: Revision(row),
             Status: status,
             RaisedBy: new FlagAttribution(row.RaiserName, row.RaisedUtc, displayId),
-            Decision: decision);
+            Decision: decision,
+            Branch: row.SourceBranch,
+            Commit: row.SourceCommit);
     }
 
     private static ReviewScope Scope(SummaryResult row, IReadOnlyDictionary<string, string> labels) => new(
@@ -278,6 +282,8 @@ internal sealed class ReviewSummaryStore(ReviewsDbContext db)
 
     private sealed class FlagSummaryResult : SummaryResult
     {
+        public string? SourceBranch { get; init; }
+        public string? SourceCommit { get; init; }
         public required string RaiserName { get; init; }
         public required DateTime RaisedUtc { get; init; }
         public required string State { get; init; }

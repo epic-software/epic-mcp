@@ -30,6 +30,7 @@ public sealed class FlagRegistrationService(IFlagRegistrationStorageService stor
             bool same = retained.RepositoryId == request.RepositoryId
                 && retained.Flag.Owner == flag.Owner
                 && retained.Flag.RaisedBy == flag.RaisedBy
+                && retained.Flag.Source == flag.Source
                 && retained.Flag.DraftContentRevision.HasSameContent(flag.DraftContentRevision);
             return same
                 ? Receipt(retained.Flag, retained.DisplayNumber)

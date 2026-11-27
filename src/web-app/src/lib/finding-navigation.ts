@@ -8,6 +8,8 @@ import type {
   ReviewWorkspaceViewModel,
 } from "../viewmodels/findings.ts"
 
+import type { ReviewRecord } from "./review-contracts.ts"
+
 export const emptyReviewFilters: ReviewFilters = {
   query: "",
   pullRequestNumber: "",
@@ -48,20 +50,23 @@ export function chainEvidence(content: ConcernContentRevisionViewModel) {
 
 export const findingHref = (id: string) =>
   `#review/findings/${encodeURIComponent(id)}`
+export const flagHref = (id: string) =>
+  `#review/flags/${encodeURIComponent(id)}`
 export const collectionHref = (collection: ReviewCollection) =>
   collection === "findings" ? "#review" : `#review/${collection}`
 
 export function parseReviewRoute(
   id: string,
-): { collection: ReviewCollection; findingId: string | null } | null {
+): { collection: ReviewCollection; record: ReviewRecord | null } | null {
   if (id === "review" || id === "review/findings")
-    return { collection: "findings", findingId: null }
+    return { collection: "findings", record: null }
   if (id === "review/flags" || id === "review/archive")
-    return { collection: id.slice(7) as ReviewCollection, findingId: null }
-  const match = /^review\/findings\/([^/]+)$/.exec(id)
+    return { collection: id.slice(7) as ReviewCollection, record: null }
+  const match = /^review\/(findings|flags)\/([^/]+)$/.exec(id)
   if (!match) return null
   try {
-    return { collection: "findings", findingId: decodeURIComponent(match[1]) }
+    const collection = match[1] === "flags" ? "flags" : "findings"
+    return { collection, record: { kind: collection === "flags" ? "Flag" : "Finding", id: decodeURIComponent(match[2]) } }
   } catch {
     return null
   }
@@ -104,29 +109,34 @@ export function findingDetail(
   }
 }
 
+function flagRow(model: ReviewWorkspaceViewModel, flag: ReviewWorkspaceViewModel["flags"][number]): ReviewRowViewModel {
+  return {
+    id: flag.id,
+    displayId: flag.displayId,
+    kind: "Flag",
+    owner: flag.owner,
+    content: revision(model, flag.contentRevisionId, flag.owner.repositoryId),
+    date: flag.raisedAt,
+    raisedBy: flag.raisedBy,
+    decision: flag.decision,
+    flagState: flag.state,
+    originLabel: flag.state,
+    remark: null,
+  }
+}
+
+export function flagDetail(model: ReviewWorkspaceViewModel, id: string): ReviewRowViewModel | null {
+  const flag = model.flags.find(item => item.id === id)
+  return flag ? flagRow(model, flag) : null
+}
+
 export function reviewRows(
   model: ReviewWorkspaceViewModel,
   collection: ReviewCollection,
 ): ReviewRowViewModel[] {
   const flags: ReviewRowViewModel[] = collection === "findings" ? [] : model.flags
       .filter(flag => (flag.state === "Raised") === (collection === "flags"))
-      .map((flag) => ({
-        id: flag.id,
-        displayId: flag.displayId,
-        kind: "Flag",
-        owner: flag.owner,
-        content: revision(
-          model,
-          flag.contentRevisionId,
-          flag.owner.repositoryId,
-        ),
-        date: flag.raisedAt,
-        raisedBy: flag.raisedBy,
-        decision: flag.decision,
-        flagState: flag.state,
-        originLabel: flag.state,
-        remark: null,
-      }))
+      .map(flag => flagRow(model, flag))
   if (collection === "flags") return flags
   const findings: ReviewRowViewModel[] = model.findings
     .filter(
@@ -268,8 +278,6 @@ export function formatReviewDate(value: string): string {
       }).format(date)
 }
 
-
-export function canDecideFlag(row: ReviewRowViewModel | undefined, saving: boolean, detailError: string): boolean {
-  return Boolean(row?.kind === "Flag" && row.flagState === "Raised"
-    && row.content.evidenceLoaded === true && !saving && !detailError)
+export function canDecideFlag(row: ReviewRowViewModel | undefined, detailReady: boolean): boolean {
+  return Boolean(row?.kind === "Flag" && row.flagState === "Raised" && row.content.evidenceLoaded === true && detailReady)
 }

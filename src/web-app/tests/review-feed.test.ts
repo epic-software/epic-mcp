@@ -13,7 +13,7 @@ function deferred<T>() {
   return { promise, resolve, reject }
 }
 const revision = { id: "revision", repositoryKey: "REPO", title: "Concern", description: "Consequence", severity: "High" as const, reporter: null }
-const flag: FlagSummary = { id: "flag", displayId: "FLG-1",
+const flag: FlagSummary = { id: "flag", displayId: "FLG-1", branch: "feature/retry", commit: "4f8a2c17cfc14e1dad44cf103ebc2edc19c74207",
   scope: { repositoryId: "repository", repositoryName: "Repository", pullRequest: null },
   revision, status: "Raised", raisedBy: { name: "Raiser", raisedAt: "2026-11-12T10:00:00Z", flagDisplayId: "FLG-1" }, decision: null }
 const receipt: FlagDecisionReceipt = { flagId: "flag", verdict: "Accepted", findingId: "finding", decidedBy: "Reviewer", decidedAt: "2026-11-12T11:00:00Z" }
@@ -206,14 +206,14 @@ test("a navigation detail started during a pending decision survives its automat
   })
   await feed.start()
   const decision = feed.decideFlag(flag.id, "Accepted", revision.id)
-  const navigation = feed.selectFinding(outside.id)
+  const navigation = feed.selectDetail({ id: outside.id, kind: "Finding" })
   write.resolve(receipt)
   assert.deepEqual(await decision, receipt)
   await overviewSettled(feed)
   detail.resolve({ summary: outside, initialRevision: evidence, currentRevision: evidence })
   await navigation
   assert.equal(feed.getSnapshot().findingDetails[outside.id].summary.id, outside.id)
-  assert.deepEqual(feed.getSnapshot().selectedFinding, { id: outside.id, status: "ready" })
+  assert.deepEqual(feed.getSnapshot().selectedDetail, { record: { id: outside.id, kind: "Finding" }, status: "ready" })
   feed.dispose()
 })
 
@@ -379,7 +379,7 @@ for (const operation of ["refresh", "loadMore"] as const) test(operation + " inv
     readFlagDetail: async () => ({ summary: current, revision: { ...evidence, ...current.revision } }) })
   await feed.start()
   await feed.readDetail("Flag", flag.id)
-  assert.equal(canDecideFlag(projectedFlags(feed)[0], false, ""), true)
+  assert.equal(canDecideFlag(projectedFlags(feed)[0], true), true)
   current = { ...flag, revision: { ...revision, id: "next", title: "Updated concern" } }
   await feed[operation]()
   assert.equal(feed.getSnapshot().flagDetails[flag.id], undefined)
@@ -387,10 +387,10 @@ for (const operation of ["refresh", "loadMore"] as const) test(operation + " inv
   assert.equal(refreshed.content.id, "next")
   assert.equal(refreshed.content.title, "Updated concern")
   assert.equal(refreshed.content.evidenceLoaded, false)
-  assert.equal(canDecideFlag(refreshed, false, ""), false)
+  assert.equal(canDecideFlag(refreshed, true), false)
   await feed.readDetail("Flag", flag.id)
   assert.equal(projectedFlags(feed)[0].content.id, "next")
-  assert.equal(canDecideFlag(projectedFlags(feed)[0], false, ""), true)
+  assert.equal(canDecideFlag(projectedFlags(feed)[0], true), true)
   feed.dispose()
 })
 
@@ -405,7 +405,7 @@ for (const operation of ["refresh", "loadMore"] as const) for (const present of 
     items = present ? [flag] : []
     await feed[operation]()
     assert.equal(feed.getSnapshot().flagDetails[flag.id], cached)
-    assert.equal(canDecideFlag(projectedFlags(feed)[0], false, ""), true)
+    assert.equal(canDecideFlag(projectedFlags(feed)[0], true), true)
     feed.dispose()
   })
 
@@ -525,7 +525,7 @@ for (const operation of ["refresh", "loadMore"] as const) test(operation + " can
     const current = projectedFlags(feed)[0]
     assert.equal(current.content.id, "next")
     assert.equal(current.content.evidenceLoaded, true)
-    assert.equal(canDecideFlag(current, false, ""), true)
+    assert.equal(canDecideFlag(current, true), true)
   } finally { feed.dispose() }
 })
 

@@ -8,10 +8,10 @@ import { parsePullRequestRoute, pullRequestHref, pullRequestKey } from "@/viewmo
 import type { PullRequestSelection } from "@/lib/pull-request-loading"
 import { AppShell } from "@/components/app-shell"
 import { SettingsPage } from "@/components/settings-page"
-import { FindingNavigation, ReviewPage } from "@/components/review-page"
+import { ReviewDetailNavigation, ReviewPage } from "@/components/review-page"
 import shell from "@/data/shell.json"
 import { useReviewFindings } from "@/hooks/use-review-findings"
-import { collectionHref, emptyReviewFilters, findingDetail, parseReviewRoute, reviewRepositoryName, reviewRows } from "@/lib/finding-navigation"
+import { collectionHref, emptyReviewFilters, findingDetail, flagDetail, parseReviewRoute, reviewRepositoryName, reviewRows } from "@/lib/finding-navigation"
 import type {
   NavigationItem,
   PageViewModel,
@@ -75,18 +75,21 @@ export function App({ gateway, workspace, workspaces, onSelectWorkspace, reviews
   const pageId = requestedPageId === "home" ? navigation.brand.home : requestedPageId
   const isReviewPage = pageId === "review" || pageId.startsWith("review/")
   const reviewRoute = parseReviewRoute(pageId)
-  const review = useReviewFindings(gateway, isReviewPage && reviewsAvailable && Boolean(workspace), reviewRoute?.findingId)
+  const review = useReviewFindings(gateway, isReviewPage && reviewsAvailable && Boolean(workspace), reviewRoute?.record)
   const [reviewFilters, setReviewFilters] = useState(emptyReviewFilters)
   const lastReviewCollection = useRef<ReviewCollection>("findings")
   if (!isReviewPage) lastReviewCollection.current = "findings"
-  if (reviewRoute && !reviewRoute.findingId) lastReviewCollection.current = reviewRoute.collection
-  const findingId = reviewRoute?.findingId
-  const reviewCollection = findingId
-    ? review.model.archivedFindingIds.includes(findingId) ? "archive" : lastReviewCollection.current
-    : reviewRoute?.collection ?? "findings"
+  const record = reviewRoute?.record
+  if (reviewRoute && !record) lastReviewCollection.current = reviewRoute.collection
+  const findingId = record?.kind === "Finding" ? record.id : null
   const detail = findingId ? findingDetail(review.model, findingId) : null
-  const findingIds = detail ? reviewRows(review.model, reviewCollection === "archive" ? "archive" : "findings")
-    .filter(row => row.kind === "Finding").map(row => row.id) : []
+  const flag = record?.kind === "Flag" ? flagDetail(review.model, record.id) : null
+  let reviewCollection = reviewRoute?.collection ?? "findings"
+  if (findingId) reviewCollection = review.model.archivedFindingIds.includes(findingId) ? "archive" : lastReviewCollection.current
+  if (flag?.decision) reviewCollection = "archive"
+  const detailCollection = findingId && reviewCollection !== "archive" ? "findings" : reviewCollection
+  const recordIds = record && (detail || flag) ? reviewRows(review.model, detailCollection)
+    .filter(row => row.kind === record.kind).map(row => row.id) : []
   const pullRequestRoute = useMemo(() => parsePullRequestRoute(pageId), [pageId])
   const [pullRequestSelection, setPullRequestSelection] = useState<PullRequestSelection>()
   const selectedPullRequest = pullRequestRoute && pullRequestSelection?.repositoryId === pullRequestRoute.repositoryId
@@ -101,13 +104,14 @@ export function App({ gateway, workspace, workspaces, onSelectWorkspace, reviews
   if (pageId === "changes") page = changesPage(workspace?.repositories?.some(repository => repository.id === changesNavigation?.repositoryId) ? changesNavigation : undefined)
   if (isReviewPage && reviewsAvailable) {
     const collectionTitle = reviewCollection === "flags" ? "Flags" : reviewCollection === "archive" ? "Archive" : "Findings"
-    const repositoryName = detail?.finding.owner.repositoryName
+    const repositoryName = detail?.finding.owner.repositoryName ?? flag?.owner.repositoryName
       ?? reviewRepositoryName(reviewRows(review.model, reviewCollection), reviewFilters)
-    const findingLabel = detail ? detail.finding.displayId ?? detail.finding.id : findingId
-    const currentCrumb = findingLabel ?? (reviewRoute ? null : "Review page not found")
+    const recordLabel = detail?.finding.displayId ?? flag?.displayId ?? record?.id
+    const content = detail?.content ?? flag?.content
+    const currentCrumb = recordLabel ?? (reviewRoute ? null : "Review page not found")
     page = {
       id: "review",
-      title: detail ? `${findingLabel}: ${detail.content.title}` : findingId ? "Finding not found" : currentCrumb ?? collectionTitle,
+      title: content ? `${recordLabel}: ${content.title}` : currentCrumb ?? collectionTitle,
       breadcrumbs: [
         { title: repositoryName, href: "#review" },
         { title: collectionTitle, href: currentCrumb ? collectionHref(reviewCollection) : undefined },
@@ -127,14 +131,14 @@ export function App({ gateway, workspace, workspaces, onSelectWorkspace, reviews
     const selected = workspaces.find(item => item.id === id)
     if (!selected || selected.id === workspace?.id) return
     if (pullRequestRoute) window.location.hash = "#repositories"
-    if (findingId) window.location.hash = collectionHref(reviewCollection)
+    if (record) window.location.hash = collectionHref(reviewCollection)
     onSelectWorkspace(selected)
   }
 
   return (
     <AppShell viewModel={navigation} page={page} workspaceNavigation={{ current: workspace, workspaces, onSelect: selectWorkspace }} displayControl={<>
       {displayControl}
-      {detail && <FindingNavigation id={detail.finding.id} findingIds={findingIds} />}
+      {record && recordIds.length > 0 && <ReviewDetailNavigation {...record} ids={recordIds} />}
     </>}>
       {pageId === "settings" ? <SettingsPage gateway={gateway} />
         : !workspace && (pageId === "repositories" || pullRequestRoute || isReviewPage)
@@ -150,7 +154,7 @@ export function App({ gateway, workspace, workspaces, onSelectWorkspace, reviews
         : pullRequestRoute && !reviewsAvailable ? <p role="status" className="p-6">Enable the Reviews module to open a pull request review.</p>
         : pullRequestRoute ? <PullRequestDetailPage key={pageId} gateway={gateway} repositoryId={pullRequestRoute.repositoryId} identity={pullRequestRoute.identity} selection={selectedPullRequest} />
         : isReviewPage && !reviewsAvailable ? <p role="status" className="p-6">Enable the Reviews module to view Findings and review Flags.</p>
-        : isReviewPage ? <ReviewPage route={reviewRoute} detail={detail} collection={reviewCollection} model={review.model} loading={review.loading} loadError={review.loadError} refreshFailedAfterDecision={review.refreshFailedAfterDecision} onRefresh={review.refresh} filters={reviewFilters} setFilters={setReviewFilters} decisionAttempts={review.decisionAttempts} onDecideFlag={review.decideFlag} onReadDetail={review.readDetail} onPostComment={review.postComment} onReadIssueTarget={review.readIssueTarget} onOpenIssue={review.openIssue} onReadIssueAttempts={review.readIssueAttempts} hasMore={review.hasMore} onLoadMore={review.loadMore} openLink={gateway.openExternalLink} />
+        : isReviewPage ? <ReviewPage route={reviewRoute} detail={detail} flag={flag} detailStatus={review.detailStatus} onRetryDetail={review.retryDetail} collection={reviewCollection} model={review.model} loading={review.loading} loadError={review.loadError} refreshFailedAfterDecision={review.refreshFailedAfterDecision} onRefresh={review.refresh} filters={reviewFilters} setFilters={setReviewFilters} decisionAttempts={review.decisionAttempts} onDecideFlag={review.decideFlag} onReadDetail={review.readDetail} onPostComment={review.postComment} onReadIssueTarget={review.readIssueTarget} onOpenIssue={review.openIssue} onReadIssueAttempts={review.readIssueAttempts} hasMore={review.hasMore} onLoadMore={review.loadMore} openLink={gateway.openExternalLink} />
         : viewModel.primaryNavigation.some((item) => item.id === pageId) ? <div className="mx-auto flex w-full max-w-[1600px] flex-1 flex-col gap-6 px-4 py-8 sm:px-8"><h1 className="text-2xl font-semibold tracking-tight">{page.title}</h1><div className="flex min-h-56 flex-col items-center justify-center gap-2 rounded-xl border border-dashed bg-card px-6 text-center"><h2 className="text-sm font-medium">No {page.title.toLowerCase()} content yet</h2><p className="text-sm text-muted-foreground">This page is ready for content.</p></div></div>
         : null}
     </AppShell>

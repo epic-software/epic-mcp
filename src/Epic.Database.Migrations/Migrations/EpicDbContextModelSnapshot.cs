@@ -15,7 +15,7 @@ partial class EpicDbContextModelSnapshot : ModelSnapshot
     // If you encounter a merge conflict in the line below, it means you need to
     // discard one of the migration branches and recreate its migrations on top of
     // the other branch. See https://aka.ms/efcore-docs-migrations-conflicts for more info.
-    public override string LastMigrationId => "20261119120320_AddFindingIssuePublications";
+    public override string LastMigrationId => "20261127231329_AddFlagSource";
 
     protected override void BuildModel(ModelBuilder modelBuilder)
     {
@@ -807,6 +807,12 @@ partial class EpicDbContextModelSnapshot : ModelSnapshot
 
                 b.Property<string>("RevisionId")
                     .IsRequired()
+                    .HasColumnType("TEXT");
+
+                b.Property<string>("SourceBranch")
+                    .HasColumnType("TEXT");
+
+                b.Property<string>("SourceCommit")
                     .HasColumnType("TEXT");
 
                 b.Property<string>("State")
