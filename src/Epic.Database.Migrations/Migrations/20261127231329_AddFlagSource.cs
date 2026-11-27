@@ -24,14 +24,6 @@ public partial class _20261127231329_AddFlagSource : Migration
     }
 
     /// <inheritdoc />
-    protected override void Down(MigrationBuilder migrationBuilder)
-    {
-        migrationBuilder.DropColumn(
-            name: "SourceBranch",
-            table: "Flags");
-
-        migrationBuilder.DropColumn(
-            name: "SourceCommit",
-            table: "Flags");
-    }
+    protected override void Down(MigrationBuilder migrationBuilder) =>
+        throw new NotSupportedException("The Flag source migration cannot be downgraded. Restore a matching database backup.");
 }

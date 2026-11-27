@@ -44,12 +44,13 @@
       ]
     },
     "BR-REVIEW-PROVENANCE": {
-      "statement": "Advancing current Finding content or changing a Note preserves accepted initial evidence. Evidence authorship, Flag raising and decision attribution remain separate facts. A new Flag requires the reviewed branch and full Git commit SHA. It retains both and the server-recorded raising time through replays, evidence edits and terminal decisions. List and detail reads expose the original source. Existing records without branch and commit retain their raising time and report the source as unrecorded. Notes retain their owning Finding and original creation provenance.",
+      "statement": "Advancing current Finding content or changing a Note preserves accepted initial evidence. Evidence authorship, Flag raising and decision attribution remain separate facts. A new Flag requires the reviewed branch and full Git commit SHA. It retains both and the server-recorded raising time through replays, evidence edits and terminal decisions. List and detail reads expose the original source. Existing records without branch and commit retain their raising time and report the source as unrecorded. A refused database downgrade preserves the Flag source columns and migration history. Notes retain their owning Finding and original creation provenance.",
       "sources": [
         "src/Epic.Reviews.Domain/Finding/Finding.cs",
         "src/Epic.Reviews.Domain/Note.cs",
         "src/Epic.Reviews.Domain/Flag/FlagSource.cs",
         "src/Epic.Reviews/FlagRegistrationService.cs",
+        "src/Epic.Database.Migrations/Migrations/20261127231329_AddFlagSource.cs",
         "src/Epic.Reviews.Contracts/ReviewQueries.cs"
       ]
     },

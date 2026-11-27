@@ -34,7 +34,7 @@ public sealed class RecoveryTests
 
         CallToolResult replay = await subject.Client.CallToolAsync("findings_register", input);
         Assert.False(replay.IsError == true);
-        using var resultJson = JsonDocument.Parse(Assert.Single(replay.Content.OfType<TextContentBlock>()).Text);
+        using JsonDocument resultJson = JsonDocument.Parse(Assert.Single(replay.Content.OfType<TextContentBlock>()).Text);
         JsonElement result = resultJson.RootElement;
 
         Assert.Equal(committedId, result.GetProperty("id").GetString());

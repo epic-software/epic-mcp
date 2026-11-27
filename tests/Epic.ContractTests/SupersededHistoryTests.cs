@@ -342,6 +342,9 @@ public sealed class SupersededHistoryTests
         Assert.Equal(issueApplied ? 1 : 0, await db.Database.SqlQueryRaw<int>("""
             SELECT COUNT(*) AS Value FROM sqlite_schema WHERE name = 'FindingIssuePublications'
             """).SingleAsync());
+        Assert.Equal(issueApplied ? 2 : 0, await db.Database.SqlQueryRaw<int>("""
+            SELECT COUNT(*) AS Value FROM pragma_table_info('Flags') WHERE name IN ('SourceBranch', 'SourceCommit')
+            """).SingleAsync());
         Assert.Equal(638000000000000001L, await db.Database.SqlQueryRaw<long>("SELECT CreatedUtc AS Value FROM Findings").SingleAsync());
         Assert.Equal(638000000000000009L, await db.Database.SqlQueryRaw<long>("SELECT UpdatedUtc AS Value FROM Findings").SingleAsync());
         Assert.Equal(new DateTime(2026, 11, 1, 5, 0, 0, DateTimeKind.Utc).AddTicks(1234567).Ticks,
