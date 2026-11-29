@@ -58,7 +58,7 @@ For another local stdio client, use:
 
 Set `EPIC_DATABASE` to the prepared path before using that manual command. Restart your client. Source clients registered by setup use a stable named launcher. Run `./epic.ps1 update -Name epic` after stopping clients to publish, verify and select another source build.
 
-Choose **Open Epic** or call `epic_open` to open the app. You can request a view with `module: "workspace"` or `module: "index"`. An MCP Apps client is required to display the view. Other clients receive a text result and can still use the data tools. Existing `index_open` calls still open the legacy Index view. See [app display checks](tests/Epic.Process.Tests/AppDisplayTests.cs).
+Choose **Open Epic** or call `epic_open` to open the app. You can request a view with `module: "workspace"`, `module: "index"` or `module: "designer"`. An MCP Apps client is required to display the view. Other clients receive a text result and can still use the data tools. Existing `index_open` calls still open the legacy Index view. See [app display checks](tests/Epic.Process.Tests/AppDisplayTests.cs).
 
 ## Workspace links
 
@@ -78,7 +78,7 @@ Local changes need Git on the host. Hosted pull requests need the provider crede
 
 ## Module selection
 
-Set `MCP_MODULES` to a comma-separated list. The registration above enables all optional modules.
+Set `MCP_MODULES` to a comma-separated list. The registration above enables every optional module except `designer`. Add it to the list to use Designer.
 
 | Module | Purpose |
 | --- | --- |
@@ -86,8 +86,9 @@ Set `MCP_MODULES` to a comma-separated list. The registration above enables all 
 | `reviews` | Pull request reviews, Findings and Flags. Requires `workspace-catalog`. |
 | `index` | Knowledge indexes, documents and dossiers. |
 | `workspace-catalog` | Published workspace and repository discovery through `workspace_catalog`. |
+| `designer` | Context definitions, scenarios and process flows, step requirements, implementation evidence from hosted Git and work item links. |
 
-An unset `MCP_MODULES` opens Workspace. Set it to `index` to open Index directly. Workspace still loads as a backend dependency. The installer profile `reviews,index,workspace-catalog` offers Workspace and Index because Reviews uses the Workspace view. Add `workspace-catalog` when selecting Reviews.
+An unset `MCP_MODULES` opens Workspace. Set it to `index` or `designer` to open that view directly. Workspace still loads as a backend dependency. The installer profile `reviews,index,workspace-catalog` offers Workspace and Index because Reviews uses the Workspace view. Add `workspace-catalog` when selecting Reviews.
 
 With multiple views, Open Epic shows a switcher. It opens the requested view if enabled, then tries `MCP_DEFAULT_MODULE`, and otherwise opens the first view in the configured order. An empty selection or a catalog-only selection shows instructions to enable a view. See [module boundary checks](tests/Epic.Process.Tests/WorkspaceCatalogModuleTests.cs) for catalog ownership and permission changes.
 
@@ -123,6 +124,18 @@ MCP client `env` entries apply to the server process, but their values remain pl
 
 Reviews selects the provider from each repository's Git origin. GitHub support covers `github.com`; GitHub Enterprise is unsupported.
 
+### Provider credential scopes
+
+Workspace owns the provider connections and reads hosted repositories and Azure Boards work items through them, by a locator the caller supplies and not by a local checkout. Designer is the module that uses those reads today. A token is therefore sent only to a provider endpoint you approve for a workspace. Set `EPIC_PROVIDER_CREDENTIAL_SCOPES` to a comma-separated list of `workspace-id=endpoint` entries:
+
+```powershell
+$env:EPIC_PROVIDER_CREDENTIAL_SCOPES = '<workspace-id>=https://github.com,<workspace-id>=https://dev.azure.com/<organization>'
+```
+
+The endpoint is `https://github.com` or an Azure DevOps Services organization. The workspace ID is the one `designer_workspace_list` returns. An approved GitHub endpoint gets `EPIC_GITHUB_TOKEN` and an approved Azure DevOps endpoint gets `EPIC_ADO_PAT`, so an approval covers every repository that token can read. The host does not start with an entry in another form, whichever modules are selected. The host log then names the variable and the position of the entry, never its value.
+
+Without an approval the reads are anonymous, so Designer sees public repositories only. A private repository then looks the same as one that does not exist. A provider that refuses an approved token, with 401 or 403, is reported as unavailable evidence. Every failed provider read is written to the host log with the provider host, the route and the status. See [credential scope checks](tests/Epic.ContractTests/DesignerProviderTests.cs).
+
 ## Release bundles
 
 When public releases are available, use the [install commands in the README](README.md#install). CI builds Windows x64 and Linux x64 bundles with the .NET runtime included.
@@ -133,7 +146,7 @@ Run the installer again to update. Stop clients using Epic first. Database and a
 
 ## TypeScript apps
 
-To use Workspace or Index in a browser, publish the host and prepare the database first. From that same PowerShell session, run one launcher:
+To use Workspace, Index or Designer in a browser, publish the host and prepare the database first. From that same PowerShell session, run one launcher:
 
 ```powershell
 ./epic.ps1 workspace
@@ -141,6 +154,10 @@ To use Workspace or Index in a browser, publish the host and prepare the databas
 
 ```powershell
 ./epic.ps1 index
+```
+
+```powershell
+./epic.ps1 designer
 ```
 
 Open the local URL printed by the launcher, including its `key`. The key changes on every launch and the host page refuses requests without it, so another local process or user cannot fetch the page and use your session. The Workspace launcher enables Reviews and WorkspaceCatalog by default. The Index launcher enables Index.

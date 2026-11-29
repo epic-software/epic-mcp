@@ -25,7 +25,7 @@ internal sealed class RepositoryRemoteRow
     /// <summary>
     /// The clone address of the remote.
     /// </summary>
-    public required string CloneUrl { get; init; }
+    public required string CloneUrl { get; set; }
 
     /// <summary>
     /// The provider endpoint that hosts the remote, or null for a remote that is not hosted.
@@ -35,10 +35,10 @@ internal sealed class RepositoryRemoteRow
     /// <summary>
     /// The address of the repository at its provider. Null exactly when the remote is not hosted.
     /// </summary>
-    public string? RepositoryLocator { get; init; }
+    public string? RepositoryLocator { get; set; }
 
     /// <summary>
     /// The stored document with the provider's own identity of the repository, or null while it is unresolved.
     /// </summary>
-    public string? ProviderIdentity { get; init; }
+    public string? ProviderIdentity { get; set; }
 }

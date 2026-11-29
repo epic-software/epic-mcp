@@ -1,3 +1,4 @@
+using Epic.Designer.Data.Sql;
 using Epic.Index.Data.Sql;
 using Epic.Infra.Sqlite;
 using Epic.Reviews.Data.Sql;
@@ -22,5 +23,7 @@ public sealed class EpicDbContext(DbContextOptions<EpicDbContext> options) : DbC
         ReviewsDataModel.Configure(model);
         IndexDataModel.Configure(model);
         SettingsDataModel.Configure(model);
+        DesignerDataModel.Configure(model);
+        DesignerDataModel.ConfigureOwnership(model, WorkspaceDataModel.WorkspaceKey, WorkspaceDataModel.ProviderConnectionKey);
     }
 }

@@ -7,6 +7,7 @@ using Epic.Mcp;
 using Epic.Workspace;
 using Epic.Workspace.Contracts;
 using Epic.Workspace.Contracts.WorkItems;
+using Epic.Workspace.Data.Providers;
 using Epic.Workspace.Data.Sql;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.DependencyInjection.Extensions;
@@ -39,7 +40,7 @@ public sealed class WorkspaceModule : IMcpModule, IMcpAppHost
     }
 
     private const string ToolSelectionInstructions =
-        "For requests to open Epic, call epic_open. For an explicitly requested view, set module to workspace or index. For an explicitly new workspace, call create_workspace. " +
+        "For requests to open Epic, call epic_open. For an explicitly requested view, set module to workspace, index, or designer. For an explicitly new workspace, call create_workspace. " +
         "For requests to open, read, show or inspect a work item or workitem, call " + WorkItemTools.ReadName + ". " +
         "Pass known stable thread and project identities through context or epic/context metadata so Epic can resolve project defaults and thread exceptions. Never invent host IDs. " +
         "When choosing an unlinked workspace, link the thread and initialize its project default through workspace_context_link. If it returns requiresConfirmation, ask before retrying with confirmed=true. Never pin an inherited project selection merely by opening it. " +
@@ -53,9 +54,9 @@ public sealed class WorkspaceModule : IMcpModule, IMcpAppHost
     /// <inheritdoc/>
     public string Id => ModuleId;
     /// <summary>
-    /// Prevents hosts from reusing a cached view from the retired Workspace tool contract.
+    /// Prevents hosts from reusing a cached view that lacks Designer's process diagram.
     /// </summary>
-    public const string AppUri = "ui://epic/workspace/v4/app.html";
+    public const string AppUri = "ui://epic/workspace/v11/app.html";
 
     /// <inheritdoc/>
     public string AppResourceUri => AppUri;
@@ -86,6 +87,10 @@ public sealed class WorkspaceModule : IMcpModule, IMcpAppHost
         services.AddSingleton<IRepositoryFolders, RepositoryFolderBrowser>();
         services.AddSingleton<IRepositoryDiffReader, GitRepositoryDiffReader>();
         services.AddSingleton<RepositoryChanges>();
+        // Workspace owns the checkout binding and the provider adapters that verify an origin for it.
+        services.TryAddSingleton<IWorkspaceCheckoutOriginReader, GitOriginQueryService>();
+        services.TryAddSingleton<IWorkspaceHostedCheckoutBinding, WorkspaceHostedCheckoutBinding>();
+        services.AddWorkspaceProviders();
         services.TryAddSingleton<IConfigurationStorage>(new SqliteSettingsStorageService(EpicDatabase.ResolvePath()));
         services.TryAddSingleton<IAdoSettingsService, AdoSettingsService>();
         // Workspace is mandatory and owns discovery, so optional modules never contribute a second ADO page.
@@ -107,6 +112,7 @@ public sealed class WorkspaceModule : IMcpModule, IMcpAppHost
     /// <inheritdoc/>
     public async ValueTask InitializeAsync(IServiceProvider services, CancellationToken cancellationToken)
     {
+        WorkspaceProviders.VerifyCredentialScopes(services, services.GetService<ILogger<WorkspaceModule>>());
         await SqliteSettingsSchemaService.VerifyReadyAsync(EpicDatabase.ResolvePath(), cancellationToken, services.GetService<ILogger<WorkspaceModule>>());
         await services.GetRequiredService<ConfigurationCatalog>().InitializeAsync(cancellationToken);
         await WorkspacePersistence.VerifySchemaAsync(EpicDatabase.ResolvePath(), cancellationToken, services.GetService<ILogger<WorkspaceModule>>());

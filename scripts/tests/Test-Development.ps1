@@ -44,7 +44,7 @@ try {
   $profile.transport.env.MCP_MODULES = ''
   Assert-Failure 'stdio verification failed' { & $entry update -Name $name -Build $build }
   if ((Get-FileHash -LiteralPath $database -Algorithm SHA256).Hash -ne $before -or (Get-Content -LiteralPath $pointer -Raw) -ne $selection) { throw 'Failed verification changed the selected build or database.' }
-  $profile.transport.env.MCP_MODULES = 'reviews,index,workspace-catalog'
+  $profile.transport.env.MCP_MODULES = 'reviews,index,workspace-catalog,designer'
   if ($IsWindows) {
     $held = [IO.File]::Open($pointer, 'Open', 'Read', 'Read')
     try { Assert-Failure 'used by another process|access|permission' { & $entry update -Name $name -Build $build } }

@@ -8,7 +8,7 @@
     "test": "node --test tests/*.test.ts",
     "build": "tsc --noEmit && vite build",
     "typecheck": "tsc --noEmit",
-    "test:browser": "playwright test"
+    "test:browser": "playwright test --list --reporter=./tests/browser/requirement-reporter.ts && playwright test"
   },
   "engines": {
     "node": ">=24.0.0"

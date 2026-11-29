@@ -19,7 +19,8 @@ export async function startMcpApp({ publishedHost, title, modules, launchers, re
     capabilities: { extensions: { "io.modelcontextprotocol/ui": { mimeTypes: [mimeType] } } },
   })
   const env = { MCP_MODULES: modules }
-  for (const key of ["EPIC_DATABASE", "MCP_DEFAULT_MODULE", "MCP_ALLOWED_ACTIONS", "MCP_ALLOWED_WORKSPACES", "EPIC_ADO_PAT", "EPIC_GITHUB_TOKEN"]) {
+  for (const key of ["EPIC_DATABASE", "MCP_DEFAULT_MODULE", "MCP_ALLOWED_ACTIONS", "MCP_ALLOWED_WORKSPACES", "EPIC_ADO_PAT", "EPIC_GITHUB_TOKEN",
+    "EPIC_PROVIDER_CREDENTIAL_SCOPES"]) {
     if (process.env[key] !== undefined) env[key] = process.env[key]
   }
   const transport = new StdioClientTransport({

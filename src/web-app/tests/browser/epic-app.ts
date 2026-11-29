@@ -1,4 +1,5 @@
 import { AppBridge, PostMessageTransport } from "@modelcontextprotocol/ext-apps/app-bridge"
+import type { Scenario, ScenarioNarrative } from "../../src/designer/scenario-model"
 
 const params = new URLSearchParams(location.search)
 if (params.has("view")) {
@@ -10,13 +11,19 @@ if (params.has("view")) {
   document.body.append(frame)
 
   const bridge = new AppBridge(null, { name: "Epic test host", version: "1.0.0" },
-    { serverTools: {} }, { hostContext: { theme: "light" } })
+    { serverTools: {}, serverResources: {} }, { hostContext: { theme: "light" } })
   const profile = params.get("profile")
   const staleReadonly = profile === "stale-readonly"
   const guideCatalog = profile === "narrow" || staleReadonly
   const alpha = { id: "workspace-1", name: "Alpha", code: "ALP", repositories: [] }
   const zulu = { id: "workspace-2", name: "Zulu", code: "ZUL", repositories: [] }
-  const scoped = profile === "linked-index" || profile === "scoped-index" || profile === "scoped-workspace" || profile === "draft-scope"
+  const workItemView = profile === "designer-work-items"
+  const reorderView = profile === "designer-reorder"
+  let rejectReorder = params.has("rejectFirstOrder")
+  const refreshView = profile === "designer-refresh"
+  const designScenarios = profile === "designer-scenarios" || workItemView || reorderView || refreshView
+  const designer = profile === "designer" || designScenarios
+  const scoped = profile === "linked-index" || profile === "scoped-index" || profile === "scoped-workspace" || profile === "draft-scope" || designer
   const workspaces = scoped ? [alpha, zulu] : [
     { ...alpha, name: "Research", code: "RSH" },
     ...(guideCatalog ? [{ ...zulu, name: "Operations", code: "OPS" }] : []),
@@ -33,7 +40,232 @@ if (params.has("view")) {
   const catalogRelease = params.has("holdCatalog") ? new Promise<void>((resolve) => {
     window.addEventListener("release-index-catalog", () => resolve(), { once: true })
   }) : undefined
+  type TestStep = { id: string; label: string; description: string; position: number }
+  const scenarioFixture: Scenario[] = [
+    { title: "CRM", section: "Opportunity creation", group: "Intake", sectionOrder: 0 },
+    { title: "MEZ", section: "Opportunity creation", group: "Intake", sectionOrder: 0 },
+    { title: "Recontracting", section: "Opportunity creation", group: "Intake", sectionOrder: 0 },
+    { title: "External order", section: "Opportunity creation", group: "Intake", sectionOrder: 0,
+      diagram: `flowchart TD
+    accTitle: External order
+    accDescr: Valid delivery points continue to validation. A failed check stops processing and creates a CRM task.
+    START(["Order ready to process"]) --> S5["5. Add delivery points"]
+    S5 --> D{"Connection and volumes valid?"}
+    D -->|Yes| S6["6. Wait for validation"]
+    D -->|No| F["Stop and create a CRM task (FunctionalError)"]
+    S6 --> S7["7. Validate product bundle"]
+    S7 --> S8["8. Generate quotes"]
+    S8 --> S13["13. Activate quote and create order"]
+    S13 --> COMPLETE(["Order completed"])` },
+    ...(reorderView ? [
+      { title: "Select and send quotes to MEZ", section: "Customer decision & signing", sectionOrder: 1 },
+      { title: "Publish quote to MEZ", section: "Customer decision & signing", group: "Quote normalization", sectionOrder: 1, isGroupOverview: true },
+      { title: "Prepare the winning quote", section: "Customer decision & signing", group: "Quote normalization", sectionOrder: 1 },
+      { title: "Normalize prices", section: "Customer decision & signing", group: "Quote normalization", sectionOrder: 1 },
+    ] : []),
+    { title: "Show quotes in MEZ", section: "Customer decision & signing", sectionOrder: 1 },
+    { title: "Decline quote / ask for later offer", section: "Customer decision & signing", sectionOrder: 1 },
+    { title: "Signing process", section: "Customer decision & signing", sectionOrder: 1 },
+    { title: "Validate a foreign IBAN", section: "Customer decision & signing", sectionOrder: 1 },
+  ].map(({ title, section, group, sectionOrder, diagram, isGroupOverview }, position) => ({
+    id: title, title, processFlowId: title, version: 0,
+    narrative: {
+      businessPurpose: "Follow the documented process.",
+      startingFacts: { preconditions: diagram ? ["Order data is available."] : [], assumptions: [] },
+      interaction: { participant: "Sales", trigger: "A request arrives", informationUsed: [], actions: [] },
+      successfulOutcome: diagram ? ["The order is recorded."] : [],
+      alternativeOutcomes: diagram ? [{ title: "Invalid connection", outcome: "Create a CRM task." }] : [],
+      openQuestions: diagram ? [{ question: "When is the order ready?", blocks: "The handoff." }] : [],
+      sourceSections: "Opportunity & Quote process",
+      placement: { section, group, sectionOrder, position, isGroupOverview }, processDiagram: diagram,
+    },
+  }))
+  const catalogKey = "epic-designer-reorder-fixture"
+  const storedScenarios = reorderView ? sessionStorage.getItem(catalogKey) : null
+  const scenarios: Scenario[] = storedScenarios ? JSON.parse(storedScenarios) : scenarioFixture
+  const flows = new Map(scenarios.map(scenario => [scenario.id, {
+    flow: { id: scenario.id, name: scenario.title, structureVersion: 0 },
+    steps: [{ id: scenario.id, label: "Verify current state", description: "Read the saved record.", position: 0 }] as TestStep[],
+    directChildPositions: [] as number[],
+  }]))
+  const externalOrder = flows.get("External order")!
+  externalOrder.steps.push({ id: "validate-connection", label: "Validate the connection", description: "Check the connection data.", position: 1 })
+  if (params.has("childOnly")) {
+    externalOrder.steps = []
+    externalOrder.directChildPositions.push(0)
+    externalOrder.flow.structureVersion++
+  }
+  if (params.has("multilineNarrative")) {
+    const scenario = scenarios.find(item => item.id === "External order")!
+    scenario.narrative.startingFacts.preconditions = ["Keep the header\r\n\r\nand footer together.", "Order data is available."]
+  }
+  if (refreshView) {
+    window.addEventListener("change-designer-fixture", () => {
+      const scenario = scenarios.find(item => item.id === "External order")!
+      scenario.title = "External order refreshed"
+      scenario.version++
+      delete scenario.narrative.processDiagram
+      externalOrder.flow.structureVersion++
+      externalOrder.steps[0].label = "Verify refreshed order"
+    }, { once: true })
+  }
+  const requirement = { id: "ORDER-01", description: "Keep the delivery point on the order when validation succeeds." }
+  const unlinkedRequirement = { id: "ORDER-02", description: "Keep the original order reference." }
+  const workItemConnection = { id: "boards-provider", provider: "AzureDevOps", serviceUrl: "https://dev.azure.com/example" }
+  const boardItem = (id: string, title: string) => ({
+    referenceId: `ref-${id}`, item: { displayKey: id, title, url: `${workItemConnection.serviceUrl}/Orders/_workitems/edit/${id}` },
+  })
+  const directWorkItems = [boardItem("42", "Accept validated orders")]
+  const requirementWorkItems = [boardItem("44", "Keep the delivery point"), boardItem("45", "Track incoming orders")]
+  const implementation = {
+    id: "order-evidence", source: { repositoryName: "Order service" },
+    baseline: { refName: "refs/heads/main", scannedHeadCommit: "2f7dc399" + "1".repeat(32), scannedAtUtc: "2026-11-28T11:00:00Z" },
+    assessment: "Partial", summary: "The handler preserves the delivery point.",
+    gaps: "Runtime verification is pending.", earlierRequirementWording: true, earlierStepWording: false,
+  }
+  const excerpt = [
+    'var preservedDeliveryPoint = sourceOrder.DeliveryPoint.WithValidatedConnection(connectionDetails, "contract");',
+    "",
+    "return preservedDeliveryPoint;",
+  ].join("\r\n")
+
+  bridge.onopenlink = async ({ url }) => {
+    document.body.dataset.openedLink = url
+    return {}
+  }
+  bridge.onreadresource = async ({ uri }) => {
+    if (uri !== "epic://workspace/mermaid.js") throw new Error("Unexpected resource: " + uri)
+    document.body.dataset.diagramRendererReads = String(Number(document.body.dataset.diagramRendererReads ?? 0) + 1)
+    const renderer = await import("../../node_modules/mermaid/dist/mermaid.min.js?raw")
+    return { contents: [{ uri, mimeType: "text/javascript", text: renderer.default }] }
+  }
   bridge.oncalltool = async ({ name, arguments: args }) => {
+    if (name === "designer_scenario_list") {
+      return { content: [], structuredContent: { scenarios: designScenarios && args?.domainId === "pricing" ? scenarios : [] } }
+    }
+    if (reorderView && name === "designer_scenario_reorder") {
+      if (rejectReorder) {
+        rejectReorder = false
+        return { isError: true, content: [{ type: "text", text: "The section's scenarios changed." }] }
+      }
+      const request = args?.request as { workspaceId: string; domainId: string; section: string; order: { id: string; expectedVersion: number }[] }
+      if (request.workspaceId !== zulu.id || request.domainId !== "pricing") throw new Error("Incorrect reorder scope.")
+      const existing = scenarios.filter(scenario => scenario.narrative.placement?.section === request.section)
+      if (existing.length !== request.order.length || new Set(request.order.map(item => item.id)).size !== existing.length) {
+        throw new Error("Incomplete order.")
+      }
+      const ordered = request.order.map(({ id, expectedVersion }, position) => {
+        const current = existing.find(scenario => scenario.id === id)
+        if (!current?.narrative.placement || current.version !== expectedVersion) throw new Error("Incorrect scenario version.")
+        return current.narrative.placement.position === position ? current : {
+          ...current,
+          version: current.version + 1,
+          narrative: { ...current.narrative, placement: { ...current.narrative.placement, position } },
+        }
+      })
+      for (const scenario of ordered) scenarios[scenarios.findIndex(current => current.id === scenario.id)] = scenario
+      sessionStorage.setItem(catalogKey, JSON.stringify(scenarios))
+      return { content: [], structuredContent: { scenarios: ordered } }
+    }
+    if (designScenarios && name === "designer_scenario_save") {
+      const request = args?.request as {
+        workspaceId: string; domainId: string; id: string; title: string; narrative: ScenarioNarrative;
+        expectedVersion?: number; newProcessFlowId?: string;
+      }
+      if (request.workspaceId !== zulu.id || request.domainId !== "pricing") throw new Error("Incorrect scenario scope.")
+      const previous = scenarios.find(item => item.id === request.id)
+      if (request.expectedVersion !== previous?.version) throw new Error("Incorrect scenario version.")
+      const saved = { id: request.id, title: request.title, narrative: request.narrative,
+        processFlowId: previous?.processFlowId ?? request.newProcessFlowId, version: (previous?.version ?? -1) + 1 }
+      if (saved.processFlowId && !previous) {
+        flows.set(saved.processFlowId, { flow: { id: saved.processFlowId, name: saved.title, structureVersion: 0 }, steps: [], directChildPositions: [] })
+      }
+      if (previous) scenarios[scenarios.indexOf(previous)] = saved
+      else scenarios.push(saved)
+      if (params.has("multilineNarrative")) document.documentElement.dataset.savedNarrative = JSON.stringify(saved.narrative)
+      return { content: [], structuredContent: saved }
+    }
+    if (designScenarios && name === "designer_flow_read" && typeof args?.flowId === "string") {
+      return { content: [], structuredContent: flows.get(args.flowId)! }
+    }
+    if (workItemView && name === "designer_work_item_provider_list") {
+      if (args?.workspaceId !== zulu.id) throw new Error("Incorrect provider scope.")
+      return { content: [], structuredContent: { connections: [workItemConnection] } }
+    }
+    if (workItemView && name.startsWith("designer_scenario_work_item_")) {
+      if (args?.workspaceId !== zulu.id || args.domainId !== "pricing" || args.scenarioId !== "External order") {
+        throw new Error("Incorrect work-item scope.")
+      }
+      if (name === "designer_scenario_work_item_list") {
+        return { content: [], structuredContent: { references: directWorkItems } }
+      }
+      if (name === "designer_scenario_work_item_link" && args.providerConnectionId === workItemConnection.id && args.locator === "43") {
+        const reference = boardItem("43", "Record the order source")
+        directWorkItems.push(reference)
+        return { content: [], structuredContent: reference }
+      }
+      if (name === "designer_scenario_work_item_unlink") {
+        const index = directWorkItems.findIndex(item => item.referenceId === args.referenceId)
+        if (index !== -1) directWorkItems.splice(index, 1)
+        return { content: [], structuredContent: { removed: true } }
+      }
+    }
+    if (designScenarios && name === "designer_scenario_trace" && typeof args?.scenarioId === "string") {
+      if (args.workspaceId !== zulu.id || args.domainId !== "pricing") throw new Error("Incorrect trace scope.")
+      const scenario = scenarios.find(item => item.id === args.scenarioId)
+      if (!scenario) throw new Error("Scenario missing from trace.")
+      const isExternalOrder = scenario.id === "External order"
+      const flow = flows.get(scenario.processFlowId ?? "")
+      return { content: [], structuredContent: {
+        flows: flow ? [flow.flow] : [],
+        steps: flow?.steps.map(step => ({ ...step, processFlowId: flow.flow.id })) ?? [],
+        requirements: isExternalOrder ? [
+          { stepId: "validate-connection", requirement, latestUpdates: [
+            { ...implementation, id: "verified-connection", source: { repositoryName: "Connection service" },
+              assessment: "Implemented", summary: "The service validates the connection.", gaps: null, earlierRequirementWording: false },
+            { ...implementation, id: "unimplemented-connection", source: { repositoryName: "Legacy service" },
+              assessment: "NoImplementationFound", summary: "The legacy service has no connection check.", gaps: null, earlierRequirementWording: false },
+          ] },
+          { stepId: "External order", requirement, latestUpdates: [implementation] },
+          ...(workItemView ? [{ stepId: "External order", requirement: unlinkedRequirement, latestUpdates: [] }] : []),
+        ] : [],
+        evidenceUnavailable: isExternalOrder,
+        requirementWorkItems: workItemView && isExternalOrder ? { [requirement.id]: requirementWorkItems } : {},
+      } }
+    }
+    if (designScenarios && name === "designer_implementation_update_read") {
+      if (args?.workspaceId !== zulu.id || args.updateId !== implementation.id) throw new Error("Incorrect implementation update scope.")
+      return { content: [], structuredContent: { locations: [{
+        relativePath: "src/Orders/ExternalOrderHandler.cs", startLine: 24, endLine: 26,
+        lastChangedCommit: "1ea92a64" + "2".repeat(32), explanation: "The handler copies the validated delivery point.", excerpt,
+      }, ...(workItemView ? [{
+        relativePath: "canvas/SignQuote.msapp", archiveEntryPath: "Src/SignQuote.pa.yaml", startLine: 42, endLine: 42,
+        lastChangedCommit: "3ea92a64" + "2".repeat(32), explanation: "Validates the field.",
+        excerpt: "ValidationState: =IsMatch(IBAN)",
+      }] : [])] } }
+    }
+    if (designScenarios && name === "designer_flow_save") {
+      const request = args?.request as { id: string; expectedVersion: number; steps: TestStep[] }
+      const result = flows.get(request.id)!
+      if (request.expectedVersion !== result.flow.structureVersion) throw new Error("Incorrect flow version.")
+      const positions = [...result.directChildPositions, ...request.steps.map(step => step.position)]
+      if (new Set(positions).size !== positions.length) throw new Error("Steps and child flows share one position order.")
+      result.steps = request.steps
+      result.flow.structureVersion++
+      return { content: [], structuredContent: result }
+    }
+    if (name === "designer_workspace_list") {
+      return { content: [], structuredContent: { workspaces: profile === "designer-only" ? [] : workspaces } }
+    }
+    if (name === "designer_domain_list") {
+      const domains = !designer ? []
+        : args?.workspaceId === zulu.id ? [{ id: "pricing", name: "GES Pricing", purpose: "Model pricing." }]
+        : [
+            { id: "metering", name: "Metering", purpose: "Model metering." },
+            { id: "settlement", name: "Settlement", purpose: "Model settlement." },
+          ]
+      return { content: [], structuredContent: { domains } }
+    }
     if (name === "index_catalog") {
       if (catalogRelease) {
         document.documentElement.dataset.catalogRequested = "true"
@@ -55,7 +287,7 @@ if (params.has("view")) {
       return { isError: true, content: [{ type: "text", text: "Unexpected second attempt to open Workspace." }] }
     }
     if (name === "workspace_open" && (args?.context as typeof workspaceContext)?.threadId === workspaceContext.threadId) {
-      return { content: [], structuredContent: profile === "draft-scope" ? openZulu : workspaceEntry }
+      return { content: [], structuredContent: profile === "draft-scope" || profile === "designer" ? openZulu : workspaceEntry }
     }
     throw new Error("Unexpected tool or arguments: " + name)
   }
@@ -63,8 +295,13 @@ if (params.has("view")) {
     const structuredContent = profile === "none" ? { enabledModules: [], module: null }
       : profile === "recovery" ? { enabledModules: ["workspace", "index"], module: "workspace", workspaceError: "Workspace capability denied." }
       : profile === "scoped-workspace" ? { enabledModules: ["workspace", "index"], module: "workspace", workspaceEntry: openZulu }
+      : designer ? {
+        enabledModules: ["workspace", "index", "designer"], module: "designer", workspaceContext, linkedWorkspaceId: zulu.id,
+      }
+      : profile === "designer-only" ? { enabledModules: ["designer"], module: "designer" }
       : {
-        enabledModules: scoped || profile === "multiple" || profile === "drafts" || guideCatalog ? ["workspace", "index"] : ["index"],
+        enabledModules: profile === "drafts" ? ["workspace", "index", "designer"]
+          : scoped || profile === "multiple" || guideCatalog ? ["workspace", "index"] : ["index"],
         module: "index", workspaceContext, ...(profile === "scoped-index" && { workspaceId: zulu.id }),
         ...(staleReadonly && { workspaceId: "missing-workspace" }),
         ...(profile === "linked-index" && { indexWorkspaceId: zulu.id }),

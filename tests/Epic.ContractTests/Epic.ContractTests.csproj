@@ -4,6 +4,7 @@
   <PropertyGroup><NoWarn>$(NoWarn);xUnit1051</NoWarn></PropertyGroup>
   <Import Project="../TestProject.props" />
   <ItemGroup>
+    <Compile Include="../Fixtures/DesignerRequirementCoverage.cs" Link="Fixtures/DesignerRequirementCoverage.cs" />
     <Compile Include="../Fixtures/ReviewTestData.cs" Link="Fixtures/ReviewTestData.cs" />
     <Compile Include="../Fixtures/RegisteredTools.cs" Link="Fixtures/RegisteredTools.cs" />
     <Compile Include="../Fixtures/CatalogSeed.cs" Link="Fixtures/CatalogSeed.cs" />

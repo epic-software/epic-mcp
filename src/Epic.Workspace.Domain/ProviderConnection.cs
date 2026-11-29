@@ -71,4 +71,20 @@ public sealed class ProviderConnection
         Provider = provider;
         ServiceUrl = serviceUrl;
     }
+
+    /// <summary>
+    /// Tells whether this connection reaches the provider that issued a repository identity.
+    /// </summary>
+    /// <param name="identity">A provider-resolved repository identity.</param>
+    /// <returns>True when the provider key of the identity belongs to the provider of this connection.</returns>
+    /// <remarks>
+    /// A repository identity names its provider by the key the connectors use, <c>github</c> or <c>ado</c>.
+    /// This is the one place that relates that key to <see cref="RemoteProvider"/>.
+    /// </remarks>
+    /// <exception cref="ArgumentNullException">The identity is null.</exception>
+    public bool Serves(RepositoryIdentity identity)
+    {
+        ArgumentNullException.ThrowIfNull(identity);
+        return (Provider, identity.Provider) is (RemoteProvider.GitHub, "github") or (RemoteProvider.AzureDevOps, "ado");
+    }
 }

@@ -1,7 +1,11 @@
 using System.Text;
 using Epic.Database.Migrations;
+using Epic.Designer;
+using Epic.Designer.Contracts;
+using Epic.Designer.Data.Sql;
 using Epic.Index;
 using Epic.Index.Data.Sql;
+using Epic.Infra.Git;
 using Epic.Reviews;
 using Epic.Reviews.Contracts;
 using Epic.Reviews.Contracts.Evidence;
@@ -286,6 +290,107 @@ public sealed class WorkspaceAccessTests
         Assert.Equal("# Hidden.md\n", open.Summaries.ReadSummary(hidden));
     }
 
+    [Fact]
+    public async Task ProviderConnections_LimitedHost_ListsFindsAndRegistersOnlyForPermittedWorkspaces()
+    {
+        using var directory = new TemporaryDirectory();
+        Arrangement arranged = await ArrangeAsync(directory);
+        await using ServiceProvider open = Compose(arranged.Path, WorkspaceAccess.Unrestricted);
+        await using ServiceProvider limited = Compose(arranged.Path, WorkspaceAccess.Only(arranged.Permitted));
+        IWorkspaceProviderConnections all = open.GetRequiredService<IWorkspaceProviderConnections>();
+        WorkspaceProviderConnection retained = all.Register(arranged.Hidden, "GitHub", new Uri("https://github.com"), default)!;
+        IWorkspaceProviderConnections subject = limited.GetRequiredService<IWorkspaceProviderConnections>();
+
+        Assert.Empty(subject.List(arranged.Hidden, default));
+        Assert.Null(subject.Find(arranged.Hidden, retained.Id, default));
+        Assert.Null(subject.Register(arranged.Hidden, "AzureDevOps", new Uri("https://dev.azure.com/acme"), default));
+        Assert.Equal(retained.Id, Assert.Single(all.List(arranged.Hidden, default)).Id);
+
+        // A connection belongs to the organization, so a permitted workspace of that organization sees it under its own ID.
+        Assert.Equal(retained with { WorkspaceId = arranged.Permitted }, Assert.Single(subject.List(arranged.Permitted, default)));
+        Assert.Equal(arranged.Permitted, subject.Find(arranged.Permitted, retained.Id, default)!.WorkspaceId);
+        Assert.Equal(retained.Id, subject.Register(arranged.Permitted, "GitHub", new Uri("https://github.com"), default)!.Id);
+    }
+
+    [Fact]
+    public async Task HostedCheckouts_LimitedHost_ReadsAndBindsOnlyInPermittedWorkspaces()
+    {
+        using var directory = new TemporaryDirectory();
+        Arrangement arranged = await ArrangeAsync(directory);
+        await using ServiceProvider open = Compose(arranged.Path, WorkspaceAccess.Unrestricted);
+        await using ServiceProvider limited = Compose(arranged.Path, WorkspaceAccess.Only(arranged.Permitted));
+        Guid connection = open.GetRequiredService<IWorkspaceProviderConnections>()
+            .Register(arranged.Hidden, "GitHub", new Uri("https://github.com"), default)!.Id;
+        var observed = new HostedRemoteIdentity(new("github", "https://github.com/acme", "42"), "acme/billing", new Uri("https://github.com/acme/billing.git"));
+        IWorkspaceHostedRemoteStore subject = limited.GetRequiredService<IWorkspaceHostedRemoteStore>();
+
+        Assert.Null(subject.CheckoutPath(arranged.Hidden, arranged.HiddenRepository, default));
+        Assert.False(subject.TryBind(arranged.Hidden, arranged.HiddenRepository, "C:/checkouts/hidden", connection, observed, default));
+        IWorkspaceCatalogQueryService catalog = open.GetRequiredService<IWorkspaceCatalogQueryService>();
+        Assert.Empty(catalog.FindRepository(arranged.HiddenRepository)!.HostedRepositories);
+        Assert.Equal("C:/checkouts/hidden", open.GetRequiredService<IWorkspaceHostedRemoteStore>()
+            .CheckoutPath(arranged.Hidden, arranged.HiddenRepository, default));
+
+        Assert.Equal("C:/checkouts/permitted", subject.CheckoutPath(arranged.Permitted, arranged.PermittedRepository, default));
+        Assert.False(subject.TryBind(arranged.Permitted, arranged.HiddenRepository, "C:/checkouts/hidden", connection, observed, default));
+        Assert.True(subject.TryBind(arranged.Permitted, arranged.PermittedRepository, "C:/checkouts/permitted", connection, observed, default));
+        Assert.Equal("42", Assert.Single(catalog.FindRepository(arranged.PermittedRepository)!.HostedRepositories).Identity!.NativeRepositoryId);
+        Assert.Empty(catalog.FindRepository(arranged.HiddenRepository)!.HostedRepositories);
+    }
+
+    [Fact]
+    public async Task Designer_LimitedHost_ReadsAndWritesOnlyInPermittedWorkspacesWithoutContactingAProvider()
+    {
+        using var directory = new TemporaryDirectory();
+        Arrangement arranged = await ArrangeAsync(directory);
+        await using ServiceProvider open = ComposeDesigner(arranged.Path, WorkspaceAccess.Unrestricted);
+        await using ServiceProvider limited = ComposeDesigner(arranged.Path, WorkspaceAccess.Only(arranged.Permitted));
+        var input = new DomainInput("Pricing", "Prices energy contracts.", null, null, null, "Draft");
+        var narrative = new ScenarioNarrative("Sell energy", new([], []), new("Sales", "A request arrives", [], []), [], [], [], "");
+        string hidden = open.GetRequiredService<IDesignerDefinitions>().SaveDomain(arranged.Hidden, null, input, default).Id;
+        open.GetRequiredService<IDesignerProcesses>().SaveScenario(new(arranged.Hidden, hidden, "sell", "Sell", narrative), default);
+        Guid connection = open.GetRequiredService<IDesignerSources>()
+            .RegisterProvider(new(arranged.Hidden, "github", new Uri("https://github.com")), default).Id;
+        IDesignerDefinitions definitions = limited.GetRequiredService<IDesignerDefinitions>();
+        IDesignerProcesses processes = limited.GetRequiredService<IDesignerProcesses>();
+        IDesignerSources sources = limited.GetRequiredService<IDesignerSources>();
+        IDesignerEvidence evidence = limited.GetRequiredService<IDesignerEvidence>();
+        IDesignerTraces traces = limited.GetRequiredService<IDesignerTraces>();
+        IDesignerWorkItems workItems = limited.GetRequiredService<IDesignerWorkItems>();
+
+        // Every answer for a hidden workspace is the answer for a workspace that does not exist.
+        Assert.Throws<DesignerNotFoundException>(() => definitions.ListDomains(arranged.Hidden, default));
+        Assert.Throws<DesignerNotFoundException>(() => definitions.ReadDomain(arranged.Hidden, hidden, default));
+        Assert.Throws<DesignerNotFoundException>(() => definitions.SaveDomain(arranged.Hidden, null, input, default));
+        Assert.Throws<DesignerNotFoundException>(() => definitions.SaveDomain(arranged.Hidden, hidden, input with { ExpectedVersion = 0 }, default));
+        Assert.Throws<DesignerNotFoundException>(() => processes.ListScenarios(arranged.Hidden, hidden, default));
+        Assert.Throws<DesignerNotFoundException>(() => processes.SaveScenario(new(arranged.Hidden, hidden, "sell", "Changed", narrative, 0), default));
+        Assert.Throws<DesignerNotFoundException>(() => processes.ListFlows(arranged.Hidden, hidden, default));
+        Assert.Throws<DesignerNotFoundException>(() => limited.GetRequiredService<IDesignerRequirements>().ListRequirements(arranged.Hidden, default));
+        Assert.Throws<DesignerNotFoundException>(() => sources.ListProviders(arranged.Hidden, default));
+        Assert.Throws<DesignerNotFoundException>(() => sources.RegisterProvider(new(arranged.Hidden, "github", new Uri("https://github.com")), default));
+        await Assert.ThrowsAsync<DesignerNotFoundException>(() => sources.RegisterSourceAsync(new(arranged.Hidden, connection, "acme/billing"), default));
+        await Assert.ThrowsAsync<DesignerNotFoundException>(() => sources.ListSourcesAsync(arranged.Hidden, default));
+        await Assert.ThrowsAsync<DesignerNotFoundException>(() =>
+            sources.BindCheckoutAsync(arranged.Hidden, arranged.HiddenRepository, Guid.NewGuid(), default));
+        await Assert.ThrowsAsync<DesignerNotFoundException>(() => evidence.ReadUpdateAsync(arranged.Hidden, Guid.NewGuid(), default));
+        await Assert.ThrowsAsync<DesignerNotFoundException>(() => traces.ReadScenarioTraceAsync(arranged.Hidden, hidden, "sell", default));
+        await Assert.ThrowsAsync<DesignerNotFoundException>(() => traces.ReadRequirementAsync(arranged.Hidden, "REQ-01", default));
+        await Assert.ThrowsAsync<DesignerNotFoundException>(() => workItems.ReadScenarioAsync(arranged.Hidden, hidden, "sell", default));
+        await Assert.ThrowsAsync<DesignerNotFoundException>(() => workItems.LinkScenarioAsync(arranged.Hidden, hidden, "sell", connection, "42", default));
+
+        // A hidden domain is not reachable through a permitted workspace either.
+        Assert.Throws<DesignerNotFoundException>(() => definitions.ReadDomain(arranged.Permitted, hidden, default));
+        Assert.Throws<DesignerNotFoundException>(() => processes.ListScenarios(arranged.Permitted, hidden, default));
+        Assert.Throws<DesignerNotFoundException>(() => processes.SaveScenario(new(arranged.Permitted, hidden, "new", "New", narrative), default));
+
+        Assert.Equal("Sell", Assert.Single(open.GetRequiredService<IDesignerProcesses>().ListScenarios(arranged.Hidden, hidden, default)).Title);
+        Assert.Equal(0, open.GetRequiredService<IDesignerDefinitions>().ReadDomain(arranged.Hidden, hidden, default).Domain.Version);
+        string permitted = definitions.SaveDomain(arranged.Permitted, null, input, default).Id;
+        Assert.Equal(permitted, Assert.Single(definitions.ListDomains(arranged.Permitted, default)).Id);
+        Assert.Empty(processes.ListScenarios(arranged.Permitted, permitted, default));
+    }
+
     private static RegisterFindingRequest Request(string name, Guid repository) =>
         new(name, "FindingResponse " + name, "Description " + name, "owner", "repo", "revision-" + name, 1, "High", "", repository);
 
@@ -320,6 +425,49 @@ public sealed class WorkspaceAccessTests
         services.AddIndexDataSql(path);
         services.AddSingleton<WorkspaceContextLinks>();
         return services.BuildServiceProvider();
+    }
+
+    // The Designer application over the production storage registrations, with a hosted reader that fails
+    // the test when a workflow reaches a provider.
+    private static ServiceProvider ComposeDesigner(string path, WorkspaceAccess access)
+    {
+        var services = new ServiceCollection();
+        services.AddWorkspacePersistence(path, access);
+        services.AddDesignerPersistence(path);
+        services.AddSingleton(TimeProvider.System);
+        services.AddSingleton<InspectionPreviews>();
+        services.AddSingleton<HostedSourceAccess>();
+        services.AddSingleton<WorkItemMetadata>();
+        services.AddSingleton<IHostedGitSourceReader, UnreachableGitReader>();
+        services.AddSingleton<IWorkspaceCheckoutOriginReader, GitOriginQueryService>();
+        services.AddSingleton<IWorkspaceHostedCheckoutBinding, WorkspaceHostedCheckoutBinding>();
+        services.AddSingleton<IDesignerDefinitions, DesignerDefinitions>();
+        services.AddSingleton<IDesignerProcesses, DesignerProcesses>();
+        services.AddSingleton<IDesignerRequirements, DesignerRequirements>();
+        services.AddSingleton<IDesignerSources, DesignerSources>();
+        services.AddSingleton<IDesignerEvidence, DesignerEvidence>();
+        services.AddSingleton<IDesignerTraces, DesignerTraces>();
+        services.AddSingleton<IDesignerWorkItems, DesignerWorkItems>();
+        return services.BuildServiceProvider();
+    }
+
+    private sealed class UnreachableGitReader : IHostedGitSourceReader
+    {
+        public Uri NormalizeServiceUrl(string provider, Uri serviceUrl) => serviceUrl;
+
+        public Task<ResolvedHostedRepository> ResolveAsync(WorkspaceProviderConnection connection, string locator, CancellationToken cancellationToken) =>
+            throw Contacted();
+
+        public Task<ResolvedHostedRepository> ResolveAsync(WorkspaceProviderConnection connection, Epic.Designer.Domain.GitRepositorySource source,
+            CancellationToken cancellationToken) => throw Contacted();
+
+        public Task<string> ReadHeadAsync(WorkspaceProviderConnection connection, ResolvedHostedRepository repository, string refName,
+            CancellationToken cancellationToken) => throw Contacted();
+
+        public Task<Epic.Designer.Domain.CodeLocation[]> ReadLocationsAsync(WorkspaceProviderConnection connection, ResolvedHostedRepository repository,
+            Epic.Designer.Domain.GitSourceBaseline baseline, CodeLocationInput[] locations, CancellationToken cancellationToken) => throw Contacted();
+
+        private static InvalidOperationException Contacted() => new("A limited host must not contact a provider for a hidden workspace.");
     }
 
     private static async Task<Arrangement> ArrangeAsync(TemporaryDirectory directory)
