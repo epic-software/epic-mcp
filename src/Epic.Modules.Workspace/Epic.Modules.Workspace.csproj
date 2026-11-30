@@ -7,6 +7,7 @@
   </PropertyGroup>
   <ItemGroup>
     <ProjectReference Include="../Epic.Infra.Git/Epic.Infra.Git.csproj" />
+    <ProjectReference Include="../Epic.Workspace.Data.Providers/Epic.Workspace.Data.Providers.csproj" />
     <ProjectReference Include="../Epic.Workspace.Data.Sql/Epic.Workspace.Data.Sql.csproj" />
     <ProjectReference Include="../Epic.Configuration/Epic.Configuration.csproj" />
     <ProjectReference Include="../Epic.Connectors.Ado/Epic.Connectors.Ado.csproj" />

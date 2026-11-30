@@ -7,6 +7,7 @@ using Epic.Mcp;
 using Epic.Workspace;
 using Epic.Workspace.Contracts;
 using Epic.Workspace.Contracts.WorkItems;
+using Epic.Workspace.Data.Providers;
 using Epic.Workspace.Data.Sql;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.DependencyInjection.Extensions;
@@ -89,6 +90,7 @@ public sealed class WorkspaceModule : IMcpModule, IMcpAppHost
         // Workspace owns the checkout binding and the provider adapters that verify an origin for it.
         services.TryAddSingleton<IWorkspaceCheckoutOriginReader, GitOriginQueryService>();
         services.TryAddSingleton<IWorkspaceHostedCheckoutBinding, WorkspaceHostedCheckoutBinding>();
+        services.AddWorkspaceProviders();
         services.TryAddSingleton<IConfigurationStorage>(new SqliteSettingsStorageService(EpicDatabase.ResolvePath()));
         services.TryAddSingleton<IAdoSettingsService, AdoSettingsService>();
         // Workspace is mandatory and owns discovery, so optional modules never contribute a second ADO page.
@@ -110,6 +112,7 @@ public sealed class WorkspaceModule : IMcpModule, IMcpAppHost
     /// <inheritdoc/>
     public async ValueTask InitializeAsync(IServiceProvider services, CancellationToken cancellationToken)
     {
+        WorkspaceProviders.VerifyCredentialScopes(services, services.GetService<ILogger<WorkspaceModule>>());
         await SqliteSettingsSchemaService.VerifyReadyAsync(EpicDatabase.ResolvePath(), cancellationToken, services.GetService<ILogger<WorkspaceModule>>());
         await services.GetRequiredService<ConfigurationCatalog>().InitializeAsync(cancellationToken);
         await WorkspacePersistence.VerifySchemaAsync(EpicDatabase.ResolvePath(), cancellationToken, services.GetService<ILogger<WorkspaceModule>>());

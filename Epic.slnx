@@ -30,6 +30,7 @@
   <Folder Name="/src/modules/workspace/">
     <Project Path="src/Epic.Workspace/Epic.Workspace.csproj" />
     <Project Path="src/Epic.Workspace.Domain/Epic.Workspace.Domain.csproj" />
+    <Project Path="src/Epic.Workspace.Data.Providers/Epic.Workspace.Data.Providers.csproj" />
     <Project Path="src/Epic.Workspace.Data.Sql/Epic.Workspace.Data.Sql.csproj" />
     <Project Path="src/Epic.Modules.Workspace/Epic.Modules.Workspace.csproj" />
   </Folder>

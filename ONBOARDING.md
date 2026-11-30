@@ -123,6 +123,18 @@ MCP client `env` entries apply to the server process, but their values remain pl
 
 Reviews selects the provider from each repository's Git origin. GitHub support covers `github.com`; GitHub Enterprise is unsupported.
 
+### Provider credential scopes
+
+Workspace owns the provider connections and reads hosted repositories and Azure Boards work items through them, by a locator the caller supplies and not by a local checkout. A token is therefore sent only to a provider endpoint you approve for a workspace. Set `EPIC_PROVIDER_CREDENTIAL_SCOPES` to a comma-separated list of `workspace-id=endpoint` entries:
+
+```powershell
+$env:EPIC_PROVIDER_CREDENTIAL_SCOPES = '<workspace-id>=https://github.com,<workspace-id>=https://dev.azure.com/<organization>'
+```
+
+The endpoint is `https://github.com` or an Azure DevOps Services organization. Use a workspace ID from the Workspace catalog. An approved GitHub endpoint gets `EPIC_GITHUB_TOKEN` and an approved Azure DevOps endpoint gets `EPIC_ADO_PAT`, so an approval covers every repository that token can read. The host does not start with an entry in another form, whichever modules are selected. The host log then names the variable and the position of the entry, never its value.
+
+Without an approval the reads are anonymous, so the hosted reader sees public repositories only. A private repository then looks the same as one that does not exist. A provider that refuses an approved token, with 401 or 403, is reported as unavailable evidence. Every failed provider read is written to the host log with the provider host, the route and the status. See [credential scope checks](tests/Epic.ContractTests/DesignerProviderTests.cs).
+
 ## Release bundles
 
 When public releases are available, use the [install commands in the README](README.md#install). CI builds Windows x64 and Linux x64 bundles with the .NET runtime included.

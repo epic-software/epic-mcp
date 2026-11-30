@@ -128,6 +128,20 @@ public sealed class LayeringTests
             dependency.Contains(".Data.Sql", StringComparison.Ordinal) && dependency != project);
     }
 
+
+    /// <summary>
+    /// Keeps the Workspace provider adapters behind the published Workspace boundary, wired by the Workspace module.
+    /// </summary>
+    [Fact]
+    public void WorkspaceProviderAdapters_DependOnContractsAndConnectorsOnly()
+    {
+        Assert.All(ProjectDependencies("Epic.Workspace.Data.Providers"), dependency =>
+            Assert.True(dependency == "Epic.Workspace.Contracts" || dependency.StartsWith("Epic.Connectors.", StringComparison.Ordinal),
+                $"Epic.Workspace.Data.Providers depends on {dependency}."));
+        Assert.Empty(Dependencies("Epic.Workspace.Data.Providers", "PackageReference"));
+        Assert.Contains("Epic.Workspace.Data.Providers", ProjectDependencies("Epic.Modules.Workspace"));
+    }
+
     /// <summary>
     /// Includes every production project so new assemblies cannot silently opt out of encapsulation checks.
     /// </summary>
