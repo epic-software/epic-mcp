@@ -55,6 +55,7 @@ public sealed class LayeringTests
     [InlineData("Epic.Index")]
     [InlineData("Epic.Reviews.Data.Sql")]
     [InlineData("Epic.Index.Data.Sql")]
+    [InlineData("Epic.Designer.Data.Sql")]
     public void CatalogConsumers_DoNotReferenceWorkspaceImplementationProjects(string project)
     {
         Assert.DoesNotContain(ProjectDependencies(project), dependency =>
@@ -122,6 +123,7 @@ public sealed class LayeringTests
     [InlineData("Epic.Index.Data.Sql")]
     [InlineData("Epic.Reviews.Data.Sql")]
     [InlineData("Epic.Workspace.Data.Sql")]
+    [InlineData("Epic.Designer.Data.Sql")]
     public void SqlAdapters_DoNotReferenceAnotherOwnersSqlProject(string project)
     {
         Assert.DoesNotContain(ProjectDependencies(project), dependency =>

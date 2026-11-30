@@ -12,6 +12,10 @@
       "suite": "contract",
       "description": "A host credential reaches a provider connection only when its normalized endpoint and workspace are both explicitly approved by the operator. A provider without a credential of its own gets public access only. A provider that refuses the approved credential, with 401 or 403, is reported as an unavailable source, not as hidden content. Only GitHub and an Azure DevOps Services organization are admitted as endpoints, and the admitted address never keeps the host the caller wrote. An approval list that cannot be read is reported by the name of its variable and the position of the entry, without repeating the value."
     },
+    "designer-typed-deployment": {
+      "suite": "contract",
+      "description": "Deployment composes Workspace and Designer foreign keys by typed model ownership so a table rename does not break the relationship."
+    },
     "designer-scoped-work-item-provider": {
       "suite": "contract",
       "description": "Azure Boards accepts a positive work-item number or a URL for the approved organization and resolves both to a canonical identity, current title and current project URL. It rejects foreign URLs before accessing the provider."
