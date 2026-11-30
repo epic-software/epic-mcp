@@ -61,12 +61,7 @@ public sealed class PullRequestQueryServiceTests
     public async Task Origin_ReadsOnlyTheRegisteredGitRootWithoutConsumingHostInput()
     {
         using var directory = new TemporaryDirectory();
-        var git = Path.Combine(directory.Path, ".git");
-        Directory.CreateDirectory(Path.Combine(git, "objects"));
-        Directory.CreateDirectory(Path.Combine(git, "refs"));
-        await File.WriteAllTextAsync(Path.Combine(git, "HEAD"), "ref: refs/heads/main\r\n");
-        await File.WriteAllTextAsync(Path.Combine(git, "config"),
-            "[core]\r\nrepositoryformatversion = 0\r\nbare = false\r\n[remote \"origin\"]\r\nurl = https://github.com/example/repository\r\n");
+        await GitOriginFixture.WriteAsync(directory.Path, "https://github.com/example/repository", TestContext.Current.CancellationToken);
         IPullRequestQueryService source = AdoConnector.Create(_ => throw new InvalidOperationException("Unsupported origins must not read Settings."),
             UnexpectedCredentials).PullRequests;
         using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(15));

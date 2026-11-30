@@ -86,6 +86,9 @@ public sealed class WorkspaceModule : IMcpModule, IMcpAppHost
         services.AddSingleton<IRepositoryFolders, RepositoryFolderBrowser>();
         services.AddSingleton<IRepositoryDiffReader, GitRepositoryDiffReader>();
         services.AddSingleton<RepositoryChanges>();
+        // Workspace owns the checkout binding and the provider adapters that verify an origin for it.
+        services.TryAddSingleton<IWorkspaceCheckoutOriginReader, GitOriginQueryService>();
+        services.TryAddSingleton<IWorkspaceHostedCheckoutBinding, WorkspaceHostedCheckoutBinding>();
         services.TryAddSingleton<IConfigurationStorage>(new SqliteSettingsStorageService(EpicDatabase.ResolvePath()));
         services.TryAddSingleton<IAdoSettingsService, AdoSettingsService>();
         // Workspace is mandatory and owns discovery, so optional modules never contribute a second ADO page.

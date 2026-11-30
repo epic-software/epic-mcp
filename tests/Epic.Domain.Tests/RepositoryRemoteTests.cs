@@ -33,6 +33,57 @@ public sealed class RepositoryRemoteTests
     }
 
     [Fact]
+    public void Pin_IsSetOnceAndThenOnlyRefreshedForTheSameConnectionAndNativeRepository()
+    {
+        var repository = new GitRepository(Guid.NewGuid(), Guid.NewGuid(), RepositoryOrigin.Local);
+        var github = new ProviderConnection(Guid.NewGuid(), repository.OrganizationId, RemoteProvider.GitHub, new Uri("https://github.com"));
+        var other = new ProviderConnection(Guid.NewGuid(), repository.OrganizationId, RemoteProvider.GitHub, new Uri("https://github.example.com"));
+        var azure = new ProviderConnection(Guid.NewGuid(), repository.OrganizationId, RemoteProvider.AzureDevOps, new Uri("https://dev.azure.com/acme"));
+        RepositoryRemote local = repository.RestoreRemote(new Uri("file:///repos/billing.git"));
+
+        Assert.True(github.Serves(s_gitHubRepository));
+        Assert.False(azure.Serves(s_gitHubRepository));
+        Assert.False(repository.TryPinHostedRemote(new Uri("https://github.com/acme/billing.git"), azure, "acme/billing", s_gitHubRepository));
+        Assert.Equal(new[] { local }, repository.Remotes);
+
+        Assert.True(repository.TryPinHostedRemote(new Uri("https://github.com/acme/billing.git"), github, "acme/billing", s_gitHubRepository));
+        RepositoryRemote pinned = repository.Remotes[1];
+        Assert.Equal(s_gitHubRepository, pinned.HostedTarget!.Identity);
+
+        Assert.False(repository.TryPinHostedRemote(pinned.CloneUrl, other, "acme/billing", s_gitHubRepository));
+        Assert.False(repository.TryPinHostedRemote(pinned.CloneUrl, github, "acme/billing", new("github", "acme", "another-id")));
+        Assert.Same(pinned, repository.Remotes[1]);
+
+        var transferred = new RepositoryIdentity("github", "new-owner", "billing-id");
+        Assert.True(repository.TryPinHostedRemote(new Uri("https://github.com/new-owner/invoicing.git"), github, "new-owner/invoicing", transferred));
+        RepositoryRemote refreshed = repository.Remotes[1];
+        Assert.Equal(new[] { local, refreshed }, repository.Remotes);
+        Assert.Equal(pinned.Id, refreshed.Id);
+        Assert.Equal("https://github.com/new-owner/invoicing.git", refreshed.CloneUrl.AbsoluteUri);
+        Assert.Equal(("new-owner/invoicing", transferred), (refreshed.HostedTarget!.RepositoryLocator, refreshed.HostedTarget.Identity));
+
+        var foreign = new ProviderConnection(Guid.NewGuid(), Guid.NewGuid(), RemoteProvider.GitHub, new Uri("https://github.com"));
+        Assert.Throws<InvalidOperationException>(() => repository.TryPinHostedRemote(pinned.CloneUrl, foreign, "acme/billing", s_gitHubRepository));
+    }
+
+    [Fact]
+    public void RestoreRemote_KeepsRetainedRemotesInOrderWithoutJudgingThemAgain()
+    {
+        var repository = new GitRepository(Guid.NewGuid(), Guid.NewGuid(), RepositoryOrigin.Local);
+        var connection = Guid.NewGuid();
+        var address = new Uri("https://github.com/acme/billing.git");
+
+        RepositoryRemote first = repository.RestoreRemote(address, connection, "acme/billing", s_gitHubRepository);
+        RepositoryRemote second = repository.RestoreRemote(address, connection, "acme/billing", s_gitHubRepository);
+
+        Assert.Equal(new[] { first, second }, repository.Remotes);
+        Assert.Equal(connection, second.HostedTarget!.ConnectionId);
+        Assert.Throws<ArgumentException>(() => repository.RestoreRemote(address, connection));
+        Assert.Throws<ArgumentException>(() => repository.RestoreRemote(address, connection, "acme/billing"));
+        Assert.Throws<ArgumentException>(() => repository.RestoreRemote(address, null, null, s_gitHubRepository));
+    }
+
+    [Fact]
     public void HostedTarget_RejectsForeignConnectionsAndFileUrls()
     {
         var repository = new GitRepository(Guid.NewGuid(), Guid.NewGuid(), RepositoryOrigin.Local);

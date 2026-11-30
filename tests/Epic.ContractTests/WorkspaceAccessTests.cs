@@ -286,6 +286,54 @@ public sealed class WorkspaceAccessTests
         Assert.Equal("# Hidden.md\n", open.Summaries.ReadSummary(hidden));
     }
 
+    [Fact]
+    public async Task ProviderConnections_LimitedHost_ListsFindsAndRegistersOnlyForPermittedWorkspaces()
+    {
+        using var directory = new TemporaryDirectory();
+        Arrangement arranged = await ArrangeAsync(directory);
+        await using ServiceProvider open = Compose(arranged.Path, WorkspaceAccess.Unrestricted);
+        await using ServiceProvider limited = Compose(arranged.Path, WorkspaceAccess.Only(arranged.Permitted));
+        IWorkspaceProviderConnections all = open.GetRequiredService<IWorkspaceProviderConnections>();
+        WorkspaceProviderConnection retained = all.Register(arranged.Hidden, "GitHub", new Uri("https://github.com"), default)!;
+        IWorkspaceProviderConnections subject = limited.GetRequiredService<IWorkspaceProviderConnections>();
+
+        Assert.Empty(subject.List(arranged.Hidden, default));
+        Assert.Null(subject.Find(arranged.Hidden, retained.Id, default));
+        Assert.Null(subject.Register(arranged.Hidden, "AzureDevOps", new Uri("https://dev.azure.com/acme"), default));
+        Assert.Equal(retained.Id, Assert.Single(all.List(arranged.Hidden, default)).Id);
+
+        // A connection belongs to the organization, so a permitted workspace of that organization sees it under its own ID.
+        Assert.Equal(retained with { WorkspaceId = arranged.Permitted }, Assert.Single(subject.List(arranged.Permitted, default)));
+        Assert.Equal(arranged.Permitted, subject.Find(arranged.Permitted, retained.Id, default)!.WorkspaceId);
+        Assert.Equal(retained.Id, subject.Register(arranged.Permitted, "GitHub", new Uri("https://github.com"), default)!.Id);
+    }
+
+    [Fact]
+    public async Task HostedCheckouts_LimitedHost_ReadsAndBindsOnlyInPermittedWorkspaces()
+    {
+        using var directory = new TemporaryDirectory();
+        Arrangement arranged = await ArrangeAsync(directory);
+        await using ServiceProvider open = Compose(arranged.Path, WorkspaceAccess.Unrestricted);
+        await using ServiceProvider limited = Compose(arranged.Path, WorkspaceAccess.Only(arranged.Permitted));
+        Guid connection = open.GetRequiredService<IWorkspaceProviderConnections>()
+            .Register(arranged.Hidden, "GitHub", new Uri("https://github.com"), default)!.Id;
+        var observed = new HostedRemoteIdentity(new("github", "https://github.com/acme", "42"), "acme/billing", new Uri("https://github.com/acme/billing.git"));
+        IWorkspaceHostedRemoteStore subject = limited.GetRequiredService<IWorkspaceHostedRemoteStore>();
+
+        Assert.Null(subject.CheckoutPath(arranged.Hidden, arranged.HiddenRepository, default));
+        Assert.False(subject.TryBind(arranged.Hidden, arranged.HiddenRepository, "C:/checkouts/hidden", connection, observed, default));
+        IWorkspaceCatalogQueryService catalog = open.GetRequiredService<IWorkspaceCatalogQueryService>();
+        Assert.Empty(catalog.FindRepository(arranged.HiddenRepository)!.HostedRepositories);
+        Assert.Equal("C:/checkouts/hidden", open.GetRequiredService<IWorkspaceHostedRemoteStore>()
+            .CheckoutPath(arranged.Hidden, arranged.HiddenRepository, default));
+
+        Assert.Equal("C:/checkouts/permitted", subject.CheckoutPath(arranged.Permitted, arranged.PermittedRepository, default));
+        Assert.False(subject.TryBind(arranged.Permitted, arranged.HiddenRepository, "C:/checkouts/hidden", connection, observed, default));
+        Assert.True(subject.TryBind(arranged.Permitted, arranged.PermittedRepository, "C:/checkouts/permitted", connection, observed, default));
+        Assert.Equal("42", Assert.Single(catalog.FindRepository(arranged.PermittedRepository)!.HostedRepositories).Identity!.NativeRepositoryId);
+        Assert.Empty(catalog.FindRepository(arranged.HiddenRepository)!.HostedRepositories);
+    }
+
     private static RegisterFindingRequest Request(string name, Guid repository) =>
         new(name, "FindingResponse " + name, "Description " + name, "owner", "repo", "revision-" + name, 1, "High", "", repository);
 
