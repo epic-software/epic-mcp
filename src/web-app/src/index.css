@@ -5,6 +5,8 @@
 @import "@epic/index-ui/index-styles.css";
 @source "../node_modules/@epic/web-ui/components";
 @source "../node_modules/@epic/index-ui";
+@source "./components/ui/tabs.tsx";
+@source "./designer";
 
 .workspace-setup {
     background-color: var(--background);

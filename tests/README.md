@@ -81,6 +81,7 @@
 - Integration participates in the existing reusable verification workflow. Release packaging waits for that workflow to succeed.
 - CI retains timings, logs and TRX results for every integration run, plus workspaces on failure. Local run directories remain available for diagnosis and IDE execution.
 - Reviews business requirements remain in their existing canonical catalog. Method-level requirement metadata follows each case to its owning suite.
+- The [Designer catalog](Epic.ContractTests/Requirements/designer-business-acceptance.json) also assigns browser rules to Playwright cases. Browser runs check unfiltered discovery first so missing and unknown requirement tags fail even when the requested run filters cases. Designer browser case titles identify which tests require a tag.
 - The 102-Finding ordering arrangement has a two-minute scenario deadline because each seed commits through the real storage port. Its acceptance rule covers ordering and the 100-item cap, not disk throughput.
 - [Workspace access checks](Epic.Process.Tests/WorkspaceAccessTests.cs) cover launcher policy propagation and protection of existing context bindings.
 - [Module ownership checks](Epic.Architecture.Tests/WorkspaceModuleTests.cs) cover settings contributions and Workspace reporting contracts. [Settings contracts](Epic.ContractTests/SettingsPageTests.cs) verify owner uniqueness across module selections.

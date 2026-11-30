@@ -22,7 +22,7 @@
 | Check one boundary | `./epic.ps1 test -Suite scripts` | Exercise installation and update failures with real packaged database tooling |
 | Prepare a database explicitly | `./epic.ps1 database -Build artifacts/new-package -Database /absolute/epic.db` | Use the selected binary's migration policy |
 | Back up a database online | `./epic.ps1 backup -Database /absolute/epic.db -Output artifacts/backup.db` | Preserve committed WAL pages and refuse an existing destination |
-| Open a browser view | `./epic.ps1 workspace` or `./epic.ps1 index` | Resolve the selected build instead of remembering a host DLL path |
+| Open a browser view | `./epic.ps1 workspace`, `./epic.ps1 index` or `./epic.ps1 designer` | Resolve the selected build instead of remembering a host DLL path |
 
 - The [test execution contract](../tests/README.md) owns suite boundaries, package preparation, configuration and evidence. `test` now defaults to the .NET suite; use `-Suite all` for full verification.
 - Source workflows need PowerShell 7, the SDK pinned in `global.json` and Node 24 or later. Browser checks install Chromium. `doctor` also checks npm and Git.

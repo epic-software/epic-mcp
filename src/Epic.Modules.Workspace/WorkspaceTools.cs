@@ -34,7 +34,7 @@ internal sealed class WorkspaceTools(WorkspaceRegistration registration,
     private static ToolEnvelope Envelope => WorkspaceToolEnvelope.Instance;
 
     [McpServerTool(Name = "epic_open", ReadOnly = true, Destructive = false, Title = "Open Epic")]
-    [Description("Opens Epic. Set module to workspace or index to request that view. Pass stable context identities when the host does not supply epic/context metadata. An optional workspaceId selects a workspace for this opening only.")]
+    [Description("Opens Epic. Set module to workspace, index, or designer to request that view. Pass stable context identities when the host does not supply epic/context metadata. An optional workspaceId selects a workspace for this opening only.")]
     [McpAppUi(ResourceUri = Uri, Visibility = [McpUiToolVisibility.Model, McpUiToolVisibility.App])]
     [McpMeta("openai/ui", JsonValue = """{"entrypoints":[{"type":"thread"}]}""")]
     public CallToolResult OpenEpic(RequestContext<CallToolRequestParams> requestContext, CancellationToken cancellationToken,
@@ -64,7 +64,7 @@ internal sealed class WorkspaceTools(WorkspaceRegistration registration,
         if (selected is null)
         {
             return ToolResults.Ok(new { enabledModules = enabled, module = selected },
-                "No Epic app modules are enabled. Set MCP_MODULES to workspace, index, or workspace,index and restart Epic.");
+                "No Epic app modules are enabled. Set MCP_MODULES to enable workspace, index, designer, or a comma-separated combination, then restart Epic.");
         }
 
         // Resolve without opening Workspace or changing its links. Keep the override separate
@@ -74,13 +74,23 @@ internal sealed class WorkspaceTools(WorkspaceRegistration registration,
         WorkspaceContextInput? workspaceContext = canResolveWorkspace || showWorkspace
             ? WorkspaceRequestContext.Read(requestContext, context)
             : null;
-        Guid? indexWorkspaceId = canResolveWorkspace && workspaceContext is { ThreadId: not null } or { ProjectId: not null }
+        Guid? linkedWorkspaceId = canResolveWorkspace && workspaceContext is { ThreadId: not null } or { ProjectId: not null }
             ? links.Resolve(workspaceContext, cancellationToken).WorkspaceId
             : null;
-        return ToolResults.Ok(new { enabledModules = enabled, module = selected, workspaceContext = showWorkspace ? workspaceContext : null, workspaceId, indexWorkspaceId },
-            McpAppDisplay.IsAvailable(requestContext.Server.ClientCapabilities)
-                ? "Epic Index is open."
-                : McpAppDisplay.Unavailable("Epic Index app", "./epic.ps1 index") + " The Index data tools still work in this client.");
+        bool designer = selected == "designer";
+        string view = designer ? "Designer" : "Index";
+        string launcher = designer ? "./epic.ps1 designer" : "./epic.ps1 index";
+        return ToolResults.Ok(new
+        {
+            enabledModules = enabled,
+            module = selected,
+            workspaceContext = showWorkspace ? workspaceContext : null,
+            workspaceId,
+            indexWorkspaceId = designer ? null : linkedWorkspaceId,
+            linkedWorkspaceId = designer ? linkedWorkspaceId : null
+        }, McpAppDisplay.IsAvailable(requestContext.Server.ClientCapabilities)
+            ? $"Epic {view} is open."
+            : McpAppDisplay.Unavailable($"Epic {view} app", launcher) + $" The {view} data tools still work in this client.");
     }
 
     /// <summary>

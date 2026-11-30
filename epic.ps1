@@ -5,7 +5,7 @@ Provides one command surface for source builds, setup, updates and checks.
 #>
 [CmdletBinding()]
 param(
-  [Parameter(Position = 0)][ValidateSet('help', 'doctor', 'setup', 'update', 'publish', 'test', 'database', 'backup', 'workspace', 'index')][string]$Command = 'help',
+  [Parameter(Position = 0)][ValidateSet('help', 'doctor', 'setup', 'update', 'publish', 'test', 'database', 'backup', 'workspace', 'index', 'designer')][string]$Command = 'help',
   [string]$Database = $env:EPIC_DATABASE,
   [ValidatePattern('^[a-zA-Z0-9][a-zA-Z0-9_-]*$')][string]$Name = 'epic',
   [string]$Build,
@@ -56,9 +56,10 @@ Epic commands, run with pwsh /path/to/epic.ps1 <command> from any working direct
   backup      Make an online SQLite backup of -Database. Use -Output <new-file>.
   workspace   Open Workspace in a browser using the selected build and -Database.
   index       Open Index in a browser using the selected build and -Database.
+  designer    Open Designer in a browser using the selected build and -Database.
   doctor      Check source prerequisites against global.json and Node 24.
 
-setup, database, backup, workspace and index accept -Build <publish-directory>.
+setup, database, backup, workspace, index and designer accept -Build <publish-directory>.
 Release users run scripts/install.ps1 or scripts/install.sh again to update.
 See scripts/README.md for workflow guarantees, prerequisites and recovery.
 '@
@@ -91,15 +92,17 @@ See scripts/README.md for workflow guarantees, prerequisites and recovery.
         Invoke-Checked dotnet @($maintenance, 'copy', $path, [IO.Path]::GetFullPath($Output, $repository))
       }
     }
-    { $_ -in 'workspace', 'index' } {
+    { $_ -in 'workspace', 'index', 'designer' } {
       $hostDll = Resolve-Host
       $oldDatabase = $env:EPIC_DATABASE
       try {
         $env:EPIC_DATABASE = Resolve-Database
-        $app = if ($Command -eq 'workspace') { 'web-app/start-workspace.mjs' } else { 'index-app/start-index.mjs' }
+        $app = if ($Command -eq 'index') { 'index-app/start-index.mjs' } else { 'web-app/start-workspace.mjs' }
         $folder = Split-Path $app -Parent
         Invoke-Checked npm @('--prefix', "src/$folder", 'ci')
-        Invoke-Checked node @("src/$app", $hostDll)
+        $launch = @("src/$app", $hostDll)
+        if ($Command -eq 'designer') { $launch += 'designer' }
+        Invoke-Checked node $launch
       }
       finally { $env:EPIC_DATABASE = $oldDatabase }
     }

@@ -57,12 +57,21 @@ export async function verifyMcp({ command, args, cwd, env }) {
     assert(init.capabilities?.tools && init.capabilities?.resources, "Epic must expose tools and app resources.")
     send({ method: "notifications/initialized" })
     const index = "ui://epic/index/app.html"
+    const designerEnabled = env.MCP_MODULES?.split(",").some(module => module.trim() === "designer") ?? false
     const { tools } = await request("tools/list")
     for (const name of ["findings_register", "flags_register", "index_catalog", "workspace_open", "workspace_catalog",
       "workspace_findings_list", "settings_pages_list", "settings_page_get", "settings_page_save"]) {
       assert(tools.some(tool => tool.name === name), "Missing packaged tool " + name)
     }
     const epicOpen = tools.find(tool => tool.name === "epic_open")
+    if (designerEnabled) {
+      assert(epicOpen, "Designer must use the shared Epic launcher.")
+      for (const name of ["designer_workspace_list", "designer_domain_list", "designer_scenario_list", "designer_scenario_save",
+        "designer_flow_read", "designer_flow_save", "designer_scenario_trace", "designer_implementation_update_read"]) {
+        const tool = tools.find(candidate => candidate.name === name)
+        assert(tool?._meta?.ui?.visibility?.includes("app"), name + " must be available to the open Designer app.")
+      }
+    }
     const workspaceOpen = tools.find(tool => tool.name === "workspace_open")
     const workspace = (epicOpen ?? workspaceOpen)?._meta?.ui?.resourceUri
     assert(typeof workspace === "string" && workspace.startsWith("ui://"), "Missing packaged Workspace app.")
@@ -112,13 +121,31 @@ export async function verifyMcp({ command, args, cwd, env }) {
     }
     const entry = epicOpen ? await call("epic_open", { module: "workspace" }) : await call("workspace_open")
     if (epicOpen) {
-      assert.deepEqual([...entry.enabledModules].sort(), ["index", "workspace"], "The installer profile must offer both views.")
+      const expectedViews = designerEnabled ? ["designer", "index", "workspace"] : ["index", "workspace"]
+      assert.deepEqual([...entry.enabledModules].sort(), expectedViews, "Epic must offer all configured app views.")
       assert.equal(entry.module, "workspace")
       assert.equal((await call("epic_open", { module: "index" })).module, "index")
+      if (designerEnabled) {
+        assert.equal((await call("epic_open", { module: "designer" })).module, "designer")
+      }
     }
     assert(["workspace", "setup"].includes((epicOpen ? entry.workspaceEntry : entry)?.mode), "Workspace could not open.")
     const { workspaces } = await call("workspace_catalog")
     assert(Array.isArray(workspaces), "Workspace could not read its catalog.")
+    if (designerEnabled) {
+      const designer = await call("designer_workspace_list")
+      assert(Array.isArray(designer.workspaces), "Designer could not read its workspaces.")
+      if (designer.workspaces[0]) {
+        const owner = designer.workspaces[0].id
+        const { domains } = await call("designer_domain_list", { workspaceId: owner })
+        assert(Array.isArray(domains) && domains.every(domain => domain.workspaceId === owner),
+          "Designer must list definitions only for their owning workspace.")
+        if (domains[0]) {
+          const { scenarios } = await call("designer_scenario_list", { workspaceId: owner, domainId: domains[0].id })
+          assert(Array.isArray(scenarios), "Designer could not read the scenarios for its context.")
+        }
+      }
+    }
     const workspaceId = workspaces[0]?.id ?? "00000000-0000-0000-0000-000000000000"
     assert(tools.some(tool => tool.name === "flags_register"), "Epic must expose Flag registration.")
     assert.equal((await call("index_open"))?.opened, true)
@@ -134,7 +161,9 @@ export async function verifyMcp({ command, args, cwd, env }) {
         block.type === "text" && block.text === "The repository is not registered in this workspace."),
       name + " must bind an opaque identity and reject an unknown checkout before accessing the provider.")
     }
-    console.log("Verified stdio, Workspace, pull request review and Index.")
+    console.log(designerEnabled
+      ? "Verified stdio, Workspace, pull request review, Index and Designer."
+      : "Verified stdio, Workspace, pull request review and Index.")
   } catch (error) {
     throw new Error(error.message + (diagnostics ? "\n" + diagnostics : ""), { cause: error })
   } finally {

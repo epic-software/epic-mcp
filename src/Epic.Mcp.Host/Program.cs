@@ -12,7 +12,7 @@ return await ModuleHost.RunAsync(args, () =>
     // Reviews is part of the Workspace UI, including in the existing installer profile.
     string[] enabled = configuration is null ? ["workspace"] : requested
         .Select(id => id == "reviews" ? "workspace" : id)
-        .Where(id => id is "workspace" or "index")
+        .Where(id => id is "workspace" or "index" or "designer")
         .Distinct(StringComparer.Ordinal)
         .ToArray();
     var defaultModule = Environment.GetEnvironmentVariable("MCP_DEFAULT_MODULE")?.Trim();

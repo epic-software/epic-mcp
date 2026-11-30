@@ -1,4 +1,5 @@
 using Epic.Mcp;
+using Epic.Modules.Designer;
 using Epic.Modules.Index;
 using Epic.Modules.Reviews;
 using Epic.Modules.Workspace;
@@ -21,7 +22,8 @@ public static class ModuleCatalog
         new(WorkspaceModule.ModuleId, [], () => new WorkspaceModule(enabled, defaultModule)),
         new(IndexModule.ModuleId, [WorkspaceModule.ModuleId], () => new IndexModule()),
         new(WorkspaceCatalogModule.ModuleId, [WorkspaceModule.ModuleId], () => new WorkspaceCatalogModule()),
-        new(ReviewsModule.ModuleId, [WorkspaceModule.ModuleId, WorkspaceCatalogModule.ModuleId], () => new ReviewsModule())
+        new(ReviewsModule.ModuleId, [WorkspaceModule.ModuleId, WorkspaceCatalogModule.ModuleId], () => new ReviewsModule()),
+        new(DesignerModule.ModuleId, [WorkspaceModule.ModuleId], () => new DesignerModule())
     ]);
 }
 

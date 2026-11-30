@@ -6,6 +6,7 @@ import type { App as McpApp, McpUiHostContext } from "@modelcontextprotocol/ext-
 
 import { ConnectedIndex } from "@epic/index-ui/connected-index"
 import { App } from "@/App"
+import { DesignerView } from "@/designer/designer-view"
 import { ThemeProvider } from "@epic/web-ui/components/theme-provider"
 import { initializeTheme } from "@epic/web-ui/theme"
 import { Button } from "@/components/ui/button"
@@ -177,7 +178,9 @@ function workspaceContext(value: unknown): WorkspaceContext | undefined {
   return { authority, threadId, projectId }
 }
 
-type EpicModule = "workspace" | "index"
+const moduleLabels = { workspace: "Workspace", index: "Index", designer: "Designer" } as const
+
+type EpicModule = keyof typeof moduleLabels
 
 interface EpicEntry {
   enabledModules: EpicModule[]
@@ -186,7 +189,7 @@ interface EpicEntry {
   workspaceError?: string
   workspaceContext?: WorkspaceContext
   workspaceId?: string
-  indexWorkspaceId?: string
+  linkedWorkspaceId?: string
 }
 
 function asRecord(value: unknown): Record<string, unknown> | undefined {
@@ -211,7 +214,7 @@ function readWorkspaceEntry(value: unknown): WorkspaceEntry | undefined {
 }
 
 function isEpicModule(value: unknown): value is EpicModule {
-  return value === "workspace" || value === "index"
+  return typeof value === "string" && Object.hasOwn(moduleLabels, value)
 }
 
 function readEpicEntry(value: unknown): EpicEntry | undefined {
@@ -231,7 +234,8 @@ function readEpicEntry(value: unknown): EpicEntry | undefined {
     workspaceError: typeof data.workspaceError === "string" ? data.workspaceError : undefined,
     workspaceContext: workspaceContext(data.workspaceContext),
     workspaceId: typeof data.workspaceId === "string" ? data.workspaceId : undefined,
-    indexWorkspaceId: typeof data.indexWorkspaceId === "string" ? data.indexWorkspaceId : undefined,
+    linkedWorkspaceId: typeof data.linkedWorkspaceId === "string" ? data.linkedWorkspaceId
+      : typeof data.indexWorkspaceId === "string" ? data.indexWorkspaceId : undefined,
   }
 }
 
@@ -244,11 +248,10 @@ function toolError(result: LaunchResult) {
 function ConnectedEpic({ app, launch }: { app: McpApp; launch: EpicEntry }) {
   const [module, setModule] = useState(launch.module)
   const [entry, setEntry] = useState(launch.workspaceEntry)
-  const [indexOpened, setIndexOpened] = useState(launch.module === "index")
-  const [indexScope, setIndexScope] = useState(() => {
-    const id = launch.workspaceId ?? launch.indexWorkspaceId
-    return id ? { id } : undefined
-  })
+  const [opened, setOpened] = useState<EpicModule[]>(launch.module ? [launch.module] : [])
+  const launchWorkspaceId = launch.workspaceId ?? launch.linkedWorkspaceId
+  const [indexScope, setIndexScope] = useState(() => launchWorkspaceId ? { id: launchWorkspaceId } : undefined)
+  const designerWorkspaceId = entry ? entry.workspace?.id : launchWorkspaceId
   const [error, setError] = useState(launch.workspaceError ?? "")
 
   useEffect(() => {
@@ -271,28 +274,30 @@ function ConnectedEpic({ app, launch }: { app: McpApp; launch: EpicEntry }) {
   }, [app, entry, error, launch, module])
 
   if (!module) return <p className="p-6" role="status">
-    No Epic app modules are enabled. Set <code>MCP_MODULES</code> to <code>workspace</code>, <code>index</code>, or <code>workspace,index</code> and restart Epic.
+    No Epic app modules are enabled. Set <code>MCP_MODULES</code> to enable <code>workspace</code>, <code>index</code>, <code>designer</code>, or a comma-separated combination, then restart Epic.
   </p>
   const control = launch.enabledModules.length > 1 && <select
     aria-label="Epic module"
     className="h-8 shrink-0 rounded-md border bg-background px-2 text-sm text-foreground"
     value={module}
     onChange={event => {
-      if (!isEpicModule(event.target.value)) return
-      if (event.target.value === "index") {
-        setIndexOpened(true)
-        if (entry?.workspace) setIndexScope({ id: entry.workspace.id })
-      }
+      const next = event.target.value
+      if (!isEpicModule(next)) return
+      setOpened(current => current.includes(next) ? current : [...current, next])
+      if (next === "index" && entry?.workspace) setIndexScope({ id: entry.workspace.id })
       setError("")
-      setModule(event.target.value)
+      setModule(next)
     }}>
-    {launch.enabledModules.map(id => <option key={id} value={id}>{id === "workspace" ? "Workspace" : "Index"}</option>)}
+    {launch.enabledModules.map(id => <option key={id} value={id}>{moduleLabels[id]}</option>)}
   </select>
 
   return <>
     {/* Suspend the inactive module without losing its in-progress forms. */}
-    {indexOpened && <Activity mode={module === "index" ? "visible" : "hidden"}>
+    {opened.includes("index") && <Activity mode={module === "index" ? "visible" : "hidden"}>
       <ConnectedIndex app={app} workspaceScope={indexScope} moduleControl={control || undefined} />
+    </Activity>}
+    {opened.includes("designer") && <Activity mode={module === "designer" ? "visible" : "hidden"}>
+      <DesignerView key={designerWorkspaceId} app={app} workspaceId={designerWorkspaceId} moduleControl={control || undefined} />
     </Activity>}
     {entry ? <Activity mode={module === "workspace" ? "visible" : "hidden"}>
       <ConnectedWorkspace app={app} entry={entry} moduleControl={control} onOpenWorkspace={(workspace, selection) => setEntry(current =>
