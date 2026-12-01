@@ -7,9 +7,85 @@ namespace Epic.Designer;
 /// <summary>
 /// Validates, records, and reads pinned implementation evidence.
 /// </summary>
-public sealed class DesignerEvidence(IDesignerStore<IDesignerSourceReader, IDesignerSourceWriter> store,
+public sealed class DesignerEvidence(IDesignerStore<IDesignerEvidenceReader, IDesignerEvidenceWriter> store,
     IWorkspaceCatalogQueryService catalog, HostedSourceAccess sources, IHostedGitSourceReader git, TimeProvider clock, InspectionPreviews previews) : IDesignerEvidence
 {
+    private const int HistoryPageSize = 25;
+
+    /// <inheritdoc />
+    public async Task<ImplementationUpdateDetail> RecordUpdateAsync(RecordImplementationUpdate request, string actor,
+        CancellationToken cancellationToken)
+    {
+        DesignerRules.RequireWorkspace(catalog, request.WorkspaceId, cancellationToken);
+        Assessment assessment = request.Assessment switch
+        {
+            ImplementationAssessment.Implemented => Assessment.Implemented,
+            ImplementationAssessment.Partial => Assessment.Partial,
+            ImplementationAssessment.NoImplementationFound => Assessment.NoImplementationFound,
+            _ => throw new DesignerValidationException("Choose a valid assessment.")
+        };
+        request = Admit(request, assessment);
+        actor = DesignerRules.Text(actor, "Review author");
+        string fingerprint = ImplementationUpdateFingerprint.Of(request, actor);
+        UpdateAdmission admitted = store.Read(reader => AdmitUpdate(reader, request), cancellationToken);
+        (WorkspaceProviderConnection connection, ResolvedHostedRepository repository) =
+            await sources.ResolveAsync(admitted.Source, cancellationToken).ConfigureAwait(false);
+        if (admitted.Replay is { } replay)
+        {
+            return ReplayReceipt(replay, admitted, fingerprint);
+        }
+
+        GitSourceBaseline baseline;
+        CodeLocation[] locations;
+        try
+        {
+            (baseline, locations) = request.PreviewId is { } id
+                ? previews.Read(id, request)
+                : await CaptureGitAsync(admitted.Source, connection, repository, request.RefName, request.ScannedHeadCommit,
+                    request.Locations, cancellationToken).ConfigureAwait(false);
+        }
+        catch (DesignerConflictException)
+        {
+            // An overlapping request can commit between admission and the failed capture.
+            ImplementationUpdate? retained = store.Read(reader => reader.Update(request.WorkspaceId, request.UpdateId), cancellationToken);
+            if (retained is null || retained.Record.Fingerprint != fingerprint)
+            {
+                throw;
+            }
+
+            return Receipt(retained, admitted.Source, admitted.Requirement, admitted.Step);
+        }
+
+        (UpdateAdmission saved, ImplementationUpdate outcome) = DesignerRules.Validate(() => store.Write(writer =>
+        {
+            UpdateAdmission current = AdmitUpdate(writer, request);
+            if (current.Replay is { } retained)
+            {
+                return (current, retained);
+            }
+
+            var record = new AssessmentRecord(request.UpdateId, request.WorkspaceId, request.StepId, request.RequirementId,
+                baseline, new(repository.Identity.Organization, repository.Locator, repository.Name), current.Requirement.Description, current.Step.Description, assessment, request.Summary,
+                request.Gaps, clock.GetUtcNow(), actor, current.Sequence, fingerprint);
+            var update = new ImplementationUpdate(record, [.. locations]);
+            update.Validate();
+            writer.Append(update);
+            return (current, update);
+        }, cancellationToken));
+
+        if (saved.Replay is not null)
+        {
+            if (saved.Source.Id != admitted.Source.Id)
+            {
+                await sources.ResolveAsync(saved.Source, cancellationToken).ConfigureAwait(false);
+            }
+
+            return ReplayReceipt(outcome, saved, fingerprint);
+        }
+
+        return Receipt(outcome, saved.Source, saved.Requirement, saved.Step);
+    }
+
     /// <inheritdoc />
     public async Task<GitInspectionEvidence> InspectCodeAsync(InspectGitCode request, CancellationToken cancellationToken)
     {
@@ -58,6 +134,114 @@ public sealed class DesignerEvidence(IDesignerStore<IDesignerSourceReader, IDesi
         return (baseline, locations);
     }
 
+    /// <inheritdoc />
+    public async Task<ImplementationUpdateDetail> ReadUpdateAsync(Guid workspaceId, Guid updateId, CancellationToken cancellationToken)
+    {
+        DesignerRules.RequireWorkspace(catalog, workspaceId, cancellationToken);
+        try
+        {
+            UpdateAdmission retained = store.Read(reader =>
+                ReadRetained(reader, workspaceId, reader.Update(workspaceId, updateId) ?? throw UpdateUnavailable()), cancellationToken);
+            ResolvedHostedRepository resolved = (await sources.ResolveAsync(retained.Source, cancellationToken).ConfigureAwait(false)).Repository;
+            return MapDetail(retained.Replay!, HostedSourceAccess.Current(retained.Source, resolved), retained.Requirement, retained.Step);
+        }
+        catch (DesignerNotFoundException)
+        {
+            throw UpdateUnavailable();
+        }
+    }
+
+    /// <inheritdoc />
+    public async Task<ImplementationHistory> ReadHistoryAsync(Guid workspaceId, Guid stepId, string requirementId, Guid sourceId,
+        string refName, int? beforeSequence, CancellationToken cancellationToken)
+    {
+        DesignerRules.RequireWorkspace(catalog, workspaceId, cancellationToken);
+        string id = DesignerRules.Validate(() => Requirement.NormalizeId(requirementId));
+        refName = GitSourceInput.Ref(refName);
+        if (beforeSequence is < 1)
+        {
+            throw new DesignerValidationException("A history cursor must be a positive sequence.");
+        }
+
+        (GitRepositorySource source, ProcessStep step, Requirement requirement, AssessmentRecord[] updates) = store.Read(reader =>
+        {
+            if (reader.Link(workspaceId, stepId, id) is null)
+            {
+                throw new DesignerNotFoundException("The step requirement is unavailable.");
+            }
+
+            return (DesignerRules.GetSource(reader, workspaceId, sourceId), DesignerRules.GetStep(reader, workspaceId, stepId),
+                DesignerRules.GetRequirement(reader, workspaceId, id), reader.History(workspaceId, stepId, id, sourceId, refName,
+                    beforeSequence, HistoryPageSize + 1));
+        }, cancellationToken);
+        ResolvedHostedRepository resolved = (await sources.ResolveAsync(source, cancellationToken).ConfigureAwait(false)).Repository;
+        ImplementationUpdateSummary[] page = updates.Take(HistoryPageSize)
+            .Select(update => DesignerViews.Summarize(update, HostedSourceAccess.Current(source, resolved), requirement, step)).ToArray();
+        return new(page, updates.Length > HistoryPageSize ? page[^1].Sequence : null);
+    }
+
+    private static DesignerNotFoundException UpdateUnavailable() => new("The implementation update is unavailable.");
+
+    private static UpdateAdmission ReadRetained(IDesignerEvidenceReader reader, Guid workspaceId, ImplementationUpdate existing) =>
+        new(DesignerRules.GetSource(reader, workspaceId, existing.Record.Baseline.GitRepositorySourceId),
+            DesignerRules.GetStep(reader, workspaceId, existing.Record.StepId),
+            DesignerRules.GetRequirement(reader, workspaceId, existing.Record.RequirementId), existing.Record.Sequence, existing);
+
+    private static UpdateAdmission AdmitUpdate(IDesignerEvidenceReader reader, RecordImplementationUpdate request)
+    {
+        if (reader.Update(request.WorkspaceId, request.UpdateId) is { } existing)
+        {
+            return ReadRetained(reader, request.WorkspaceId, existing);
+        }
+
+        if (reader.HasUpdate(request.UpdateId))
+        {
+            throw new DesignerConflictException("The implementation update ID is already in use.");
+        }
+
+        GitRepositorySource source = DesignerRules.GetSource(reader, request.WorkspaceId, request.GitRepositorySourceId);
+        ProcessStep step = DesignerRules.GetStep(reader, request.WorkspaceId, request.StepId);
+        Requirement requirement = DesignerRules.GetRequirement(reader, request.WorkspaceId, request.RequirementId);
+        DesignerRules.RequireActive(step);
+        if (reader.Link(request.WorkspaceId, request.StepId, request.RequirementId) is not { UnlinkedAtUtc: null })
+        {
+            throw new DesignerConflictException("An implementation update needs an active step requirement.");
+        }
+
+        DesignerRules.RequireWording(request.ExpectedRequirementVersion, requirement.Description);
+        DesignerRules.RequireWording(request.ExpectedStepVersion, step.Description);
+        AssessmentRecord? latest = reader.History(request.WorkspaceId, request.StepId, request.RequirementId,
+            source.Id, request.RefName, null, 1).FirstOrDefault();
+        if (latest?.Id != request.ExpectedLatestUpdateId)
+        {
+            throw new DesignerConflictException("The latest implementation update changed. Reload it before continuing.");
+        }
+
+        return new(source, step, requirement, checked((latest?.Sequence ?? 0) + 1), null);
+    }
+
+    private static RecordImplementationUpdate Admit(RecordImplementationUpdate request, Assessment assessment)
+    {
+        DesignerRules.RequireId(request.UpdateId, "Update ID");
+        CodeLocationInput[] locations = AdmitLocations(request.Locations);
+        if (!ImplementationUpdate.MatchesEvidence(assessment, locations.Length != 0, request.Gaps))
+        {
+            throw new DesignerValidationException("Choose an assessment with matching evidence, distinct code ranges and any applicable gaps.");
+        }
+
+        return request with
+        {
+            RequirementId = DesignerRules.Validate(() => Requirement.NormalizeId(request.RequirementId)),
+            RefName = GitSourceInput.Ref(request.RefName),
+            ScannedHeadCommit = GitSourceInput.Commit(request.ScannedHeadCommit),
+            ExpectedRequirementVersion = DesignerRules.Text(request.ExpectedRequirementVersion, "Requirement wording version").ToLowerInvariant(),
+            ExpectedStepVersion = DesignerRules.Text(request.ExpectedStepVersion, "Step wording version").ToLowerInvariant(),
+            Summary = DesignerRules.Text(request.Summary, "Implementation summary"),
+            Gaps = string.IsNullOrWhiteSpace(request.Gaps) ? null : request.Gaps.Trim(),
+            Locations = locations
+        };
+    }
+
     private static CodeLocationInput[] AdmitLocations(CodeLocationInput[]? values, bool requireExplanation = true)
     {
         if (values is { Length: > 50 })
@@ -70,6 +254,31 @@ public sealed class DesignerEvidence(IDesignerStore<IDesignerSourceReader, IDesi
             ? locations : throw new DesignerValidationException("Select distinct file ranges.");
     }
 
+    private static ImplementationUpdateDetail MapDetail(ImplementationUpdate value, GitRepositorySource source, Requirement requirement,
+        ProcessStep step) => new(DesignerViews.Summarize(value.Record, source, requirement, step), value.Record.ReviewedRequirementDescription,
+        value.Record.ReviewedStepDescription, value.Locations.Select(MapLocation).ToArray());
+
+    private static ImplementationUpdateDetail ReplayReceipt(ImplementationUpdate replay, UpdateAdmission admitted, string fingerprint) =>
+        replay.Record.Fingerprint == fingerprint
+            ? Receipt(replay, admitted.Source, admitted.Requirement, admitted.Step)
+            : throw new DesignerConflictException("The implementation update ID already has a different request.");
+
+    private static ImplementationUpdateDetail Receipt(ImplementationUpdate value, GitRepositorySource source, Requirement requirement,
+        ProcessStep step)
+    {
+        GitSourceLabels labels = value.Record.SourceLabels;
+        ImplementationUpdateDetail detail = MapDetail(value, source with
+        {
+            ProviderOrganization = labels.Organization,
+            RepositoryLocator = labels.Locator,
+            RepositoryName = labels.RepositoryName
+        }, requirement, step);
+        return detail with { Update = detail.Update with { EarlierRequirementWording = false, EarlierStepWording = false } };
+    }
+
     private static CodeLocationDetail MapLocation(CodeLocation value) => new(value.GitRepositorySourceId, value.RelativePath,
         value.StartLine, value.EndLine, value.Excerpt, value.LastChangedCommit, value.Explanation, value.ArchiveEntryPath);
+
+    private sealed record UpdateAdmission(GitRepositorySource Source, ProcessStep Step, Requirement Requirement, int Sequence,
+        ImplementationUpdate? Replay);
 }
