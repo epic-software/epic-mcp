@@ -36,17 +36,48 @@ internal sealed class AdoHostedGitProvider(HostedProviderHttp http) : IHostedGit
     public async Task<string> ReadHeadAsync(WorkspaceProviderConnection connection, ResolvedHostedRepository repository, string reference,
         CancellationToken cancellationToken)
     {
-        string query = $"filter={Uri.EscapeDataString(reference["refs/".Length..])}&$top=1000";
-        JsonElement result = await http.JsonAsync(connection, RepositoryRoute(connection, repository.Identity.NativeRepositoryId, "/refs", query),
-            cancellationToken).ConfigureAwait(false);
-        JsonElement match = HostedGitJson.Array(result, "value").FirstOrDefault(refItem =>
-            HostedGitJson.Text(refItem, "name") == reference);
-        if (match.ValueKind == JsonValueKind.Undefined)
+        string filter = $"filter={Uri.EscapeDataString(reference["refs/".Length..])}&$top=1000";
+        string id = repository.Identity.NativeRepositoryId;
+        var seen = new HashSet<string>(StringComparer.Ordinal);
+        string query = filter;
+        while (true)
         {
-            throw WorkspaceProviderException.NotFound("Azure DevOps did not return the selected branch.");
-        }
+            cancellationToken.ThrowIfCancellationRequested();
+            (JsonElement result, string[] continuations) = await ReadRefPageAsync(connection, id, query,
+                seen.Count > 0, cancellationToken).ConfigureAwait(false);
+            JsonElement match = HostedGitJson.Array(result, "value").FirstOrDefault(refItem =>
+                HostedGitJson.Text(refItem, "name") == reference);
+            if (match.ValueKind != JsonValueKind.Undefined)
+            {
+                return HostedGitJson.ObjectId(match, "objectId");
+            }
 
-        return HostedGitJson.ObjectId(match, "objectId");
+            if (continuations is [] or [""])
+            {
+                throw WorkspaceProviderException.NotFound("Azure DevOps did not return the selected branch.");
+            }
+
+            if (continuations is not [string token] || string.IsNullOrWhiteSpace(token) || !seen.Add(token))
+            {
+                throw WorkspaceProviderException.Unavailable("Azure DevOps did not complete the search for the selected branch.");
+            }
+
+            query = filter + $"&continuationToken={Uri.EscapeDataString(token)}";
+        }
+    }
+
+    private async Task<(JsonElement Value, string[] Continuations)> ReadRefPageAsync(WorkspaceProviderConnection connection,
+        string id, string query, bool isContinuation, CancellationToken cancellationToken)
+    {
+        try
+        {
+            return await http.JsonPageAsync(connection, RepositoryRoute(connection, id, "/refs", query), cancellationToken)
+                .ConfigureAwait(false);
+        }
+        catch (WorkspaceProviderException error) when (isContinuation && error.Failure == WorkspaceProviderFailure.NotFound)
+        {
+            throw WorkspaceProviderException.Unavailable("Azure DevOps did not complete the search for the selected branch.");
+        }
     }
 
     /// <inheritdoc />

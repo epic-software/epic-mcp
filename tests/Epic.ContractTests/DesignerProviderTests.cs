@@ -17,6 +17,157 @@ public sealed class DesignerProviderTests
     private static CancellationToken Cancellation => TestContext.Current.CancellationToken;
 
     /// <summary>
+    /// Accepts an empty blob only when the provider confirms a full response.
+    /// </summary>
+    [Theory]
+    [InlineData(HttpStatusCode.OK)]
+    [InlineData(HttpStatusCode.NoContent)]
+    [InlineData(HttpStatusCode.PartialContent)]
+    [EpicRequirement("designer-complete-hosted-reads")]
+    public async Task BlobRead_RequiresCompleteResponse(HttpStatusCode status)
+    {
+        var connection = new WorkspaceProviderConnection(Guid.NewGuid(), Guid.NewGuid(), "GitHub", new("https://github.com"));
+        var route = new Uri("https://api.github.com/repositories/42/git/blobs/example");
+        using var http = new HostedProviderHttp(new HttpClient(new CallbackHandler(_ => new HttpResponseMessage(status)
+        {
+            Content = new ByteArrayContent(status == HttpStatusCode.PartialContent ? [(byte)65] : [])
+        })), new ProviderCredentialScopes(null, _ => null));
+
+        if (status == HttpStatusCode.OK)
+        {
+            Assert.Empty(await http.BlobAsync(connection, route, "application/vnd.github.raw+json", 32, Cancellation));
+        }
+        else
+        {
+            WorkspaceProviderException failure = await Assert.ThrowsAsync<WorkspaceProviderException>(() =>
+                http.BlobAsync(connection, route, "application/vnd.github.raw+json", 32, Cancellation));
+            Assert.Equal(WorkspaceProviderFailure.Unavailable, failure.Failure);
+        }
+    }
+
+    /// <summary>
+    /// Distinguishes a secondary throttle from an anonymous refusal even without retry headers.
+    /// </summary>
+    [Theory]
+    [InlineData("""{"message":"You have exceeded a secondary rate limit."}""", false, WorkspaceProviderFailure.Unavailable)]
+    [InlineData("""{"message":"Resource not accessible."}""", false, WorkspaceProviderFailure.NotFound)]
+    [InlineData("{", false, WorkspaceProviderFailure.NotFound)]
+    [InlineData("""{"message":"You have exceeded a secondary rate limit."}""", true, WorkspaceProviderFailure.NotFound)]
+    [EpicRequirement("designer-github-secondary-throttling")]
+    public async Task AnonymousGitHubForbidden_RecognizesOnlyABoundedThrottleMessage(string body, bool oversized,
+        WorkspaceProviderFailure expected)
+    {
+        var connection = new WorkspaceProviderConnection(Guid.NewGuid(), Guid.NewGuid(), "GitHub", new("https://github.com"));
+        using var reader = new HostedRepositoryReader(new HttpClient(new CallbackHandler(request =>
+        {
+            Assert.Null(request.Headers.Authorization);
+            var response = new HttpResponseMessage(HttpStatusCode.Forbidden)
+            {
+                Content = new StringContent(oversized ? body.PadRight(32 * 1024) : body, Encoding.UTF8, "application/json")
+            };
+            response.Headers.Add("X-RateLimit-Remaining", "11");
+            return response;
+        })), new ProviderCredentialScopes(null, _ => null));
+
+        WorkspaceProviderException failure = await Assert.ThrowsAsync<WorkspaceProviderException>(() =>
+            reader.ResolveAsync(connection, "owner/repository", Cancellation));
+        Assert.Equal(expected, failure.Failure);
+    }
+
+    /// <summary>
+    /// Requires an exact Azure Repos match or a complete search before deciding whether a ref exists.
+    /// </summary>
+    [Theory]
+    [InlineData(HttpStatusCode.OK, true, null, null)]
+    [InlineData(HttpStatusCode.OK, false, null, WorkspaceProviderFailure.NotFound)]
+    [InlineData(HttpStatusCode.NotFound, false, null, WorkspaceProviderFailure.Unavailable)]
+    [InlineData(HttpStatusCode.PartialContent, true, null, WorkspaceProviderFailure.Unavailable)]
+    [InlineData(HttpStatusCode.OK, false, "next+page&check", WorkspaceProviderFailure.Unavailable)]
+    [EpicRequirement("designer-complete-hosted-reads")]
+    public async Task AzureReposHead_FollowsContinuationUntilExactMatchOrExhaustion(HttpStatusCode finalStatus, bool exact,
+        string? finalToken, WorkspaceProviderFailure? expectedFailure)
+    {
+        const string continuation = "next+page&check";
+        (WorkspaceProviderConnection connection, ResolvedHostedRepository repository) = AzureRepo();
+        var queries = new List<string>();
+        using var reader = new HostedRepositoryReader(new HttpClient(new CallbackHandler(request =>
+        {
+            queries.Add(request.RequestUri!.Query);
+            return queries.Count == 1
+                ? RefPage(HttpStatusCode.OK, false, continuation)
+                : RefPage(finalStatus, exact, finalToken);
+        })), new ProviderCredentialScopes(null, _ => null));
+
+        if (expectedFailure is { } expected)
+        {
+            WorkspaceProviderException failure = await Assert.ThrowsAsync<WorkspaceProviderException>(() =>
+                reader.ReadHeadAsync(connection, repository, "refs/heads/main", Cancellation));
+            Assert.Equal(expected, failure.Failure);
+        }
+        else
+        {
+            Assert.Equal("0123456789abcdef0123456789abcdef01234567",
+                await reader.ReadHeadAsync(connection, repository, "refs/heads/main", Cancellation));
+        }
+
+        Assert.Equal(2, queries.Count);
+        Assert.All(queries, query => Assert.Contains("filter=heads%2Fmain", query, StringComparison.Ordinal));
+        Assert.DoesNotContain("continuationToken=", queries[0], StringComparison.Ordinal);
+        Assert.Contains("continuationToken=next%2Bpage%26check", queries[1], StringComparison.Ordinal);
+    }
+
+    /// <summary>
+    /// Preserves the caller's cancellation during a continuation request.
+    /// </summary>
+    [Fact]
+    [EpicRequirement("designer-complete-hosted-reads")]
+    public async Task AzureReposHead_CancellationDuringContinuationPropagates()
+    {
+        (WorkspaceProviderConnection connection, ResolvedHostedRepository repository) = AzureRepo();
+        using var stop = CancellationTokenSource.CreateLinkedTokenSource(Cancellation);
+        int requests = 0;
+        using var reader = new HostedRepositoryReader(new HttpClient(new CallbackHandler(_ =>
+        {
+            if (++requests == 2)
+            {
+                stop.Cancel();
+                stop.Token.ThrowIfCancellationRequested();
+            }
+
+            return RefPage(HttpStatusCode.OK, false, "next");
+        })), new ProviderCredentialScopes(null, _ => null));
+
+        await Assert.ThrowsAnyAsync<OperationCanceledException>(() =>
+            reader.ReadHeadAsync(connection, repository, "refs/heads/main", stop.Token));
+        Assert.Equal(2, requests);
+    }
+
+    private static (WorkspaceProviderConnection Connection, ResolvedHostedRepository Repository) AzureRepo()
+    {
+        const string endpoint = "https://dev.azure.com/approved";
+        const string repositoryId = "10000000-0000-0000-0000-000000000001";
+        return (new(Guid.NewGuid(), Guid.NewGuid(), "AzureDevOps", new(endpoint)),
+            new(new("ado", endpoint, repositoryId), "Project/Repo", "Repo", new(endpoint + "/Project/_git/Repo")));
+    }
+
+    private static HttpResponseMessage RefPage(HttpStatusCode status, bool exact, string? continuation)
+    {
+        string body = exact
+            ? """{"value":[{"name":"refs/heads/main","objectId":"0123456789abcdef0123456789abcdef01234567"}]}"""
+            : """{"value":[{"name":"refs/heads/main-old"}]}""";
+        var response = new HttpResponseMessage(status)
+        {
+            Content = new StringContent(body, Encoding.UTF8, "application/json")
+        };
+        if (continuation is not null)
+        {
+            response.Headers.Add("x-ms-continuationtoken", continuation);
+        }
+
+        return response;
+    }
+
+    /// <summary>
     /// Attaches the operator credential only when both the workspace and endpoint are approved.
     /// </summary>
     [Fact]
