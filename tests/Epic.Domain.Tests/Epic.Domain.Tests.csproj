@@ -8,5 +8,6 @@
     <ProjectReference Include="../../src/Epic.Workspace.Domain/Epic.Workspace.Domain.csproj" />
     <ProjectReference Include="../../src/Epic.Workspace.Contracts/Epic.Workspace.Contracts.csproj" />
     <ProjectReference Include="../../src/Epic.Index.Domain/Epic.Index.Domain.csproj" />
+    <ProjectReference Include="../../src/Epic.Designer.Domain/Epic.Designer.Domain.csproj" />
   </ItemGroup>
 </Project>

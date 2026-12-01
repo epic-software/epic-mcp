@@ -1,0 +1,16 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <PropertyGroup>
+    <NoWarn>$(NoWarn);MCPEXP003</NoWarn>
+  </PropertyGroup>
+  <ItemGroup>
+    <InternalsVisibleTo Include="Epic.ContractTests" />
+    <ProjectReference Include="../Epic.Designer/Epic.Designer.csproj" />
+    <ProjectReference Include="../Epic.Designer.Contracts/Epic.Designer.Contracts.csproj" />
+    <ProjectReference Include="../Epic.Designer.Data.Sql/Epic.Designer.Data.Sql.csproj" />
+    <ProjectReference Include="../Epic.Mcp/Epic.Mcp.csproj" />
+    <ProjectReference Include="../Epic.Infra.Sqlite/Epic.Infra.Sqlite.csproj" />
+    <ProjectReference Include="../Epic.Workspace.Contracts/Epic.Workspace.Contracts.csproj" />
+    <PackageReference Include="ModelContextProtocol" />
+    <PackageReference Include="ModelContextProtocol.Extensions.Apps" />
+  </ItemGroup>
+</Project>

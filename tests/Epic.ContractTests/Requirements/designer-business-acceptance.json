@@ -1,5 +1,17 @@
 {
   "requirements": {
+    "designer-domain-definitions": {
+      "suite": "contract",
+      "description": "Every context definition belongs to one Epic workspace. Its concepts, fields and relationships remain inside its aggregate. Definition reads and writes and scenario and flow references must use the owning workspace. Concept and field names reject embedded null characters so aggregate and SQLite uniqueness agree. A field is removed, and a relationship is replaced or removed, only at the version the caller read. Relationship edits use the same role after trimming surrounding whitespace. Recreating a removed role requires omitting the version and cannot reuse a removed version. Removing a relationship advances the domain version. Field writes require an explicit true or false. Reclassification preserves containment rules and leaves References links intact. A missing required concept ID yields a validation error, including when an MCP caller supplies null."
+    },
+    "designer-tool-annotations": {
+      "suite": "contract",
+      "description": "Designer publishes a destructive hint on saves that can overwrite retained definitions or relationships and on tools that can remove them so MCP clients can ask for confirmation."
+    },
+    "designer-workspace-discovery": {
+      "suite": "contract",
+      "description": "Designer workspace and domain discovery report unavailable Workspace storage as MOD101 with a Rejected outcome."
+    },
     "designer-complete-hosted-reads": {
       "suite": "contract",
       "description": "A full Git blob read accepts only HTTP 200, including when a blob is empty. Incomplete blob responses are unavailable. Azure Repos head lookup follows continuation tokens until it finds the exact ref or exhausts the results, up to eight pages. A search that still has more results at that limit is unavailable, and caller cancellation propagates."

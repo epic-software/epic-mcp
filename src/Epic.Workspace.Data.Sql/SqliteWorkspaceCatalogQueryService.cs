@@ -50,7 +50,7 @@ public sealed class SqliteWorkspaceCatalogQueryService : IWorkspaceCatalogQueryS
 
     /// <inheritdoc/>
     public IReadOnlyList<WorkspaceSummary> ListWorkspaces(Guid? organizationId = null, CancellationToken cancellationToken = default) =>
-        _unitOfWork.Read(
+        _unitOfWork.ReadWithStorageOutcome(
             db => new WorkspaceStore(db).List(organizationId, _permitted, cancellationToken).Select(CatalogRowMapper.ToSummary).ToArray(),
             cancellationToken);
 
