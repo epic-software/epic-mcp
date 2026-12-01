@@ -45,7 +45,7 @@ public sealed class SqliteFindingStorageService(ReviewsUnitOfWork unitOfWork, IW
             RetainedRegistration? retained = rows is { } found
                 ? new RetainedRegistration(found.Receipt.RequestFingerprint, FindingRowMapper.ToFinding(found.Finding))
                 : null;
-            return new RegistrationTransaction(db, operationKey.Value, repository, retained);
+            return new RegistrationTransaction(db, operationKey.Value, repository, retained, catalog);
         }
         catch (Exception error)
         {
@@ -154,7 +154,7 @@ public sealed class SqliteFindingStorageService(ReviewsUnitOfWork unitOfWork, IW
         }
     }
 
-    private sealed class RegistrationTransaction(ReviewsDbContext db, string operationKey, string repositoryId, RetainedRegistration? retained)
+    private sealed class RegistrationTransaction(ReviewsDbContext db, string operationKey, string repositoryId, RetainedRegistration? retained, IWorkspaceCatalogQueryService catalog)
         : IFindingRegistrationTransaction
     {
         /// <inheritdoc/>
@@ -168,7 +168,8 @@ public sealed class SqliteFindingStorageService(ReviewsUnitOfWork unitOfWork, IW
             {
                 PullRequestRow? observed = pullRequest is null
                     ? null
-                    : await db.PullRequestStore.StageAsync(repositoryId, pullRequest, cancellationToken).ConfigureAwait(false);
+                    : await db.PullRequestStore.StageAsync(repositoryId, pullRequest, cancellationToken,
+                        RepositoryAdmission.IsGitHubPin(catalog.FindRepository(StoredRepositoryId.Read(repositoryId), cancellationToken), pullRequest.TargetRepository)).ConfigureAwait(false);
                 await db.FindingStore.AddAsync(finding, repositoryId, observed?.PullRequestId, cancellationToken).ConfigureAwait(false);
                 db.FindingStore.AddReceipt(operationKey, fingerprint, finding);
                 await ReviewsUnitOfWork.SaveAndCommitAsync(db, UncertainRegistration, cancellationToken).ConfigureAwait(false);

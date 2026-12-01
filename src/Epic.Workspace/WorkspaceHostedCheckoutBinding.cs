@@ -19,30 +19,49 @@ public sealed class WorkspaceHostedCheckoutBinding(IWorkspaceCheckoutOriginReade
     public async Task<bool> TryBindAsync(Guid workspaceId, Guid repositoryId, WorkspaceProviderConnection connection,
         ProviderRepositoryDto expected, CancellationToken cancellationToken)
     {
-        if (connection.WorkspaceId != workspaceId || remotes.CheckoutPath(workspaceId, repositoryId, cancellationToken)
-            is not { } path)
+        if (connection.WorkspaceId != workspaceId)
         {
             return false;
         }
 
-        string? origin = await origins.ReadAsync(path, cancellationToken).ConfigureAwait(false);
-        if (origin is null)
+        // If another observation changes the pin, resolve the checkout again before trying to write.
+        for (int attempt = 0; attempt < 2; attempt++)
         {
-            return false;
-        }
-
-        HostedRemoteIdentity? observed = null;
-        foreach (IWorkspaceHostedRepositoryResolver resolver in resolvers)
-        {
-            observed = await resolver.ResolveOriginAsync(connection, origin, cancellationToken).ConfigureAwait(false);
-            if (observed is not null)
+            HostedCheckoutSnapshot? checkout = remotes.ReadCheckout(workspaceId, repositoryId, cancellationToken);
+            if (checkout is null)
             {
-                break;
+                return false;
+            }
+
+            string? origin = await origins.ReadAsync(checkout.Path, cancellationToken).ConfigureAwait(false);
+            if (origin is null)
+            {
+                return false;
+            }
+
+            HostedRemoteIdentity? observed = null;
+            foreach (IWorkspaceHostedRepositoryResolver resolver in resolvers)
+            {
+                observed = await resolver.ResolveOriginAsync(connection, origin, cancellationToken).ConfigureAwait(false);
+                if (observed is not null)
+                {
+                    break;
+                }
+            }
+
+            if (observed is null || observed.Identity != expected)
+            {
+                return false;
+            }
+
+            HostedBindOutcome outcome = remotes.TryBind(workspaceId, repositoryId, checkout, connection.Id, observed, cancellationToken);
+            if (outcome != HostedBindOutcome.Changed)
+            {
+                return outcome == HostedBindOutcome.Bound;
             }
         }
 
-        return observed?.Identity == expected
-            && remotes.TryBind(workspaceId, repositoryId, path, connection.Id, observed, cancellationToken);
+        return false;
     }
 }
 
@@ -63,13 +82,39 @@ public interface IWorkspaceCheckoutOriginReader
 public interface IWorkspaceHostedRemoteStore
 {
     /// <summary>
-    /// Resolves the local checkout before its configured origin is read.
+    /// Captures the checkout path and retained remote state before contacting the provider.
     /// </summary>
-    string? CheckoutPath(Guid workspaceId, Guid repositoryId, CancellationToken cancellationToken);
+    HostedCheckoutSnapshot? ReadCheckout(Guid workspaceId, Guid repositoryId, CancellationToken cancellationToken);
 
     /// <summary>
     /// Retains a verified origin or refreshes metadata for the same provider repository.
     /// </summary>
-    bool TryBind(Guid workspaceId, Guid repositoryId, string checkoutPath, Guid connectionId, HostedRemoteIdentity observed,
+    HostedBindOutcome TryBind(Guid workspaceId, Guid repositoryId, HostedCheckoutSnapshot checkout, Guid connectionId, HostedRemoteIdentity observed,
         CancellationToken cancellationToken);
+}
+
+/// <summary>
+/// Qualifies a provider read with the checkout path and the storage adapter's remote state token.
+/// </summary>
+public sealed record HostedCheckoutSnapshot(string Path, string RemoteState);
+
+/// <summary>
+/// Distinguishes a stale checkout observation from a rejected binding.
+/// </summary>
+public enum HostedBindOutcome
+{
+    /// <summary>
+    /// The verified observation was retained.
+    /// </summary>
+    Bound,
+
+    /// <summary>
+    /// The observation could not be admitted.
+    /// </summary>
+    Rejected,
+
+    /// <summary>
+    /// The path or remote state changed while the provider was being read.
+    /// </summary>
+    Changed
 }

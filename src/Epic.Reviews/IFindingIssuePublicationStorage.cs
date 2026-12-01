@@ -1,4 +1,5 @@
 using Epic.Reviews.Contracts;
+using Epic.Workspace.Contracts;
 
 namespace Epic.Reviews;
 
@@ -14,18 +15,18 @@ public interface IFindingIssuePublicationStorage
     /// <summary>
     /// Returns a matching opened or uncertain receipt before the caller validates a new dispatch.
     /// </summary>
-    /// <param name="operationKey">The caller's replay identity.</param>
-    /// <param name="fingerprint">The 32-byte fingerprint of the intent and its target repository.</param>
+    /// <param name="command">The original issue intent to check against the retained destination.</param>
+    /// <param name="repository">The current verified repository identity.</param>
     /// <param name="cancellationToken">Cancels the read.</param>
     /// <returns>The retained receipt or null when the operation is new or was definitively refused.</returns>
     /// <exception cref="ReviewConflictException">The key belongs to a different intent.</exception>
-    Task<FindingIssueReceipt?> FindReplayAsync(Guid operationKey, ReadOnlyMemory<byte> fingerprint, CancellationToken cancellationToken);
+    Task<FindingIssueReceipt?> FindReplayAsync(OpenFindingIssue command, ProviderRepositoryDto repository, CancellationToken cancellationToken);
 
     /// <summary>
     /// Claims the right to dispatch one issue, or answers with what was retained for its operation key.
     /// </summary>
     /// <param name="command">The intent to open the issue.</param>
-    /// <param name="fingerprint">The 32-byte fingerprint of the intent and its target repository.</param>
+    /// <param name="repository">The current verified repository identity for a new dispatch.</param>
     /// <param name="cancellationToken">Cancels before the claim commits.</param>
     /// <param name="repositoryUrl">The repository page verified by the provider.</param>
     /// <returns>
@@ -37,7 +38,7 @@ public interface IFindingIssuePublicationStorage
     /// under another key.
     /// </exception>
     /// <exception cref="ReviewStorageException">The store is unavailable, or the claim's commit outcome is unknown.</exception>
-    Task<FindingIssueClaim> ClaimAsync(OpenFindingIssue command, ReadOnlyMemory<byte> fingerprint, CancellationToken cancellationToken, Uri? repositoryUrl = null);
+    Task<FindingIssueClaim> ClaimAsync(OpenFindingIssue command, ProviderRepositoryDto repository, CancellationToken cancellationToken, Uri? repositoryUrl = null);
 
     /// <summary>
     /// Records the outcome of a dispatched issue.

@@ -34,4 +34,16 @@ public static class RepositoryAdmission
                 && identity.Organization == target.Organization
                 && identity.NativeRepositoryId == target.NativeRepositoryId);
     }
+
+    /// <summary>
+    /// Returns the single verified GitHub route eligible to reconcile an owner transfer.
+    /// </summary>
+    public static ProviderRepositoryDto? GitHubPin(RepositoryRegistration? registration) =>
+        registration?.HostedRepositories is [{ Identity: { Provider: "github" } identity }] ? identity : null;
+
+    /// <summary>
+    /// Keeps transfer matching confined to the current verified route of the catalog repository.
+    /// </summary>
+    public static bool IsGitHubPin(RepositoryRegistration? registration, PullRequestRepository target) =>
+        GitHubPin(registration) == new ProviderRepositoryDto(target.Provider, target.Organization, target.NativeRepositoryId);
 }

@@ -320,17 +320,31 @@ public sealed class WorkspaceAccessTests
         var observed = new HostedRemoteIdentity(new("github", "https://github.com/acme", "42"), "acme/billing", new Uri("https://github.com/acme/billing.git"));
         IWorkspaceHostedRemoteStore subject = limited.GetRequiredService<IWorkspaceHostedRemoteStore>();
 
-        Assert.Null(subject.CheckoutPath(arranged.Hidden, arranged.HiddenRepository, default));
-        Assert.False(subject.TryBind(arranged.Hidden, arranged.HiddenRepository, "C:/checkouts/hidden", connection, observed, default));
+        Assert.Null(subject.ReadCheckout(arranged.Hidden, arranged.HiddenRepository, default));
+        IWorkspaceHostedRemoteStore unrestricted = open.GetRequiredService<IWorkspaceHostedRemoteStore>();
+        HostedCheckoutSnapshot hidden = Assert.IsType<HostedCheckoutSnapshot>(
+            unrestricted.ReadCheckout(arranged.Hidden, arranged.HiddenRepository, default));
+        Assert.Equal("C:/checkouts/hidden", hidden.Path);
+        Assert.Equal(HostedBindOutcome.Rejected, subject.TryBind(arranged.Hidden, arranged.HiddenRepository, hidden, connection, observed, default));
         IWorkspaceCatalogQueryService catalog = open.GetRequiredService<IWorkspaceCatalogQueryService>();
         Assert.Empty(catalog.FindRepository(arranged.HiddenRepository)!.HostedRepositories);
-        Assert.Equal("C:/checkouts/hidden", open.GetRequiredService<IWorkspaceHostedRemoteStore>()
-            .CheckoutPath(arranged.Hidden, arranged.HiddenRepository, default));
 
-        Assert.Equal("C:/checkouts/permitted", subject.CheckoutPath(arranged.Permitted, arranged.PermittedRepository, default));
-        Assert.False(subject.TryBind(arranged.Permitted, arranged.HiddenRepository, "C:/checkouts/hidden", connection, observed, default));
-        Assert.True(subject.TryBind(arranged.Permitted, arranged.PermittedRepository, "C:/checkouts/permitted", connection, observed, default));
-        Assert.Equal("42", Assert.Single(catalog.FindRepository(arranged.PermittedRepository)!.HostedRepositories).Identity!.NativeRepositoryId);
+        HostedCheckoutSnapshot permitted = Assert.IsType<HostedCheckoutSnapshot>(
+            subject.ReadCheckout(arranged.Permitted, arranged.PermittedRepository, default));
+        Assert.Equal("C:/checkouts/permitted", permitted.Path);
+        Assert.Equal(HostedBindOutcome.Changed, subject.TryBind(arranged.Permitted, arranged.HiddenRepository, hidden, connection, observed, default));
+        Assert.Equal(HostedBindOutcome.Bound, subject.TryBind(arranged.Permitted, arranged.PermittedRepository, permitted, connection, observed, default));
+        HostedCheckoutSnapshot pinned = Assert.IsType<HostedCheckoutSnapshot>(
+            subject.ReadCheckout(arranged.Permitted, arranged.PermittedRepository, default));
+        HostedRemoteIdentity transferred = observed with
+        {
+            Identity = observed.Identity with { Organization = "https://github.com/new-owner" },
+            Locator = "new-owner/billing",
+            CloneUrl = new Uri("https://github.com/new-owner/billing.git")
+        };
+        Assert.Equal(HostedBindOutcome.Bound, subject.TryBind(arranged.Permitted, arranged.PermittedRepository, pinned, connection, transferred, default));
+        Assert.Equal(HostedBindOutcome.Changed, subject.TryBind(arranged.Permitted, arranged.PermittedRepository, pinned, connection, observed, default));
+        Assert.Equal(transferred.Identity, Assert.Single(catalog.FindRepository(arranged.PermittedRepository)!.HostedRepositories).Identity);
         Assert.Empty(catalog.FindRepository(arranged.HiddenRepository)!.HostedRepositories);
     }
 

@@ -165,8 +165,7 @@ public sealed class ReviewsStorageContractTests
         FindingResponse registered = await store.Findings.RegisterAsync(Golden(), Token);
         var command = new OpenFindingIssue(CatalogSeed.Workspace, registered.Id, "golden-r1", new Guid("30000000-0000-0000-0000-0000000000dd"),
             "Title", "Body", RepositoryVisibility.Internal);
-        byte[] fingerprint = RegistrationFingerprint.ForIssue(command, IssueRepository);
-        FindingIssueClaim claim = await store.Issues.ClaimAsync(command, fingerprint, Token);
+        FindingIssueClaim claim = await store.Issues.ClaimAsync(command, IssueRepository, Token);
         FindingIssueReceipt opened = claim.Receipt with
         {
             Status = FindingIssueStatus.Opened,
@@ -182,7 +181,7 @@ public sealed class ReviewsStorageContractTests
         Assert.Equal(GoldenIssueReceipt.Replace("FINDING", registered.Id, StringComparison.Ordinal),
             await store.ScalarAsync<string>("SELECT ReceiptJson AS Value FROM FindingIssuePublications"));
         Assert.Equal("Opened", await store.ScalarAsync<string>("SELECT Status AS Value FROM FindingIssuePublications"));
-        FindingIssueClaim replay = await store.Issues.ClaimAsync(command, fingerprint, Token);
+        FindingIssueClaim replay = await store.Issues.ClaimAsync(command, IssueRepository, Token);
         Assert.False(replay.Dispatch);
         Assert.Equal(opened, replay.Receipt);
         FindingDetail detail = (await store.Query.FindFindingAsync(CatalogSeed.Workspace, registered.Id, Token))!;
@@ -196,11 +195,11 @@ public sealed class ReviewsStorageContractTests
         Store store = await Store.CreateAsync(directory);
         FindingResponse registered = await store.Findings.RegisterAsync(Golden(), Token);
         var command = new OpenFindingIssue(CatalogSeed.Workspace, registered.Id, "golden-r1", Guid.NewGuid(), "Title", "Body", RepositoryVisibility.Private);
-        await store.Issues.ClaimAsync(command, RegistrationFingerprint.ForIssue(command, IssueRepository), Token);
+        await store.Issues.ClaimAsync(command, IssueRepository, Token);
         OpenFindingIssue other = command with { ConfirmedVisibility = RepositoryVisibility.Public };
 
         ReviewConflictException error = await Assert.ThrowsAsync<ReviewConflictException>(() =>
-            store.Issues.ClaimAsync(other, RegistrationFingerprint.ForIssue(other, IssueRepository), Token));
+            store.Issues.ClaimAsync(other, IssueRepository, Token));
 
         Assert.Contains("different issue", error.Message, StringComparison.Ordinal);
     }
@@ -212,12 +211,11 @@ public sealed class ReviewsStorageContractTests
         Store store = await Store.CreateAsync(directory);
         FindingResponse registered = await store.Findings.RegisterAsync(Golden(), Token);
         var command = new OpenFindingIssue(CatalogSeed.Workspace, registered.Id, "golden-r1", Guid.NewGuid(), "Title", "Body", RepositoryVisibility.Private);
-        byte[] fingerprint = RegistrationFingerprint.ForIssue(command, IssueRepository);
-        FindingIssueClaim first = await store.Issues.ClaimAsync(command, fingerprint, Token);
+        FindingIssueClaim first = await store.Issues.ClaimAsync(command, IssueRepository, Token);
 
-        FindingIssueClaim whileUncertain = await store.Issues.ClaimAsync(command, fingerprint, Token);
+        FindingIssueClaim whileUncertain = await store.Issues.ClaimAsync(command, IssueRepository, Token);
         await store.Issues.CompleteAsync(first.Receipt with { Status = FindingIssueStatus.Rejected, Message = "Refused." }, Token);
-        FindingIssueClaim afterRejection = await store.Issues.ClaimAsync(command, fingerprint, Token);
+        FindingIssueClaim afterRejection = await store.Issues.ClaimAsync(command, IssueRepository, Token);
 
         Assert.False(whileUncertain.Dispatch);
         Assert.Equal(FindingIssueStatus.Uncertain, whileUncertain.Receipt.Status);
@@ -233,14 +231,14 @@ public sealed class ReviewsStorageContractTests
         var first = new OpenFindingIssue(CatalogSeed.Workspace, registered.Id, "golden-r1", Guid.NewGuid(), "Title", "Body", RepositoryVisibility.Private);
         OpenFindingIssue second = first with { OperationKey = Guid.NewGuid() };
         var reference = new IssueReferenceDto(IssueRepository, 55, "6430608264", new Uri("https://github.com/acme/repo/issues/55"));
-        FindingIssueClaim firstClaim = await store.Issues.ClaimAsync(first, RegistrationFingerprint.ForIssue(first, IssueRepository), Token);
+        FindingIssueClaim firstClaim = await store.Issues.ClaimAsync(first, IssueRepository, Token);
         await Assert.ThrowsAsync<ReviewConflictException>(() =>
-            store.Issues.ClaimAsync(second, RegistrationFingerprint.ForIssue(second, IssueRepository), Token));
+            store.Issues.ClaimAsync(second, IssueRepository, Token));
         await store.Issues.CompleteAsync(firstClaim.Receipt with { Status = FindingIssueStatus.Opened, Issue = reference, Message = null, OpenedAt = Now }, Token);
 
         OpenFindingIssue third = first with { OperationKey = Guid.NewGuid() };
         ReviewConflictException refused = await Assert.ThrowsAsync<ReviewConflictException>(() =>
-            store.Issues.ClaimAsync(third, RegistrationFingerprint.ForIssue(third, IssueRepository), Token));
+            store.Issues.ClaimAsync(third, IssueRepository, Token));
 
         Assert.Contains("already has an issue", refused.Message, StringComparison.Ordinal);
         Assert.Equal(1L, await store.ScalarAsync<long>("SELECT COUNT(*) AS Value FROM FindingIssuePublications WHERE Status = 'Opened'"));
@@ -296,7 +294,7 @@ public sealed class ReviewsStorageContractTests
             FindingIssueStatus.Rejected, null, "Refused.", null);
         var operations = new Dictionary<string, Func<Task>>
         {
-            ["issue claim"] = () => store.Issues.ClaimAsync(issue, RegistrationFingerprint.ForIssue(issue, IssueRepository), Token),
+            ["issue claim"] = () => store.Issues.ClaimAsync(issue, IssueRepository, Token),
             ["issue completion"] = () => store.Issues.CompleteAsync(issueReceipt, Token),
             ["review list"] = () => store.Reviews.ListAsync(CatalogSeed.Workspace, Token),
             ["review membership"] = () => store.Reviews.IsRetainedAsync(CatalogSeed.Workspace, CatalogSeed.Repository, locator, Token),
