@@ -15,7 +15,7 @@ export function createReviewQueries(gateway: ReviewReader, state: ReviewStateSto
   let page: AbortController | undefined
   let startupOverview: Promise<ReadOutcome> | undefined
   let generation = 0
-  let selected: { record: ReviewRecord; revisionId?: string; controller: AbortController; promise: Promise<void> } | undefined
+  let selected: { record: ReviewRecord; observation: { started: boolean; revisionId?: string }; controller: AbortController; promise: Promise<void> } | undefined
   const flagRevision = (id: string) => state.getSnapshot().snapshot.flags.items.find(flag => flag.id === id)?.revision.id
   function requireSession() {
     if (!session || session.signal.aborted) throw cancelled()
@@ -65,7 +65,12 @@ export function createReviewQueries(gateway: ReviewReader, state: ReviewStateSto
     selected?.controller.abort()
     const controller = new AbortController()
     state.select(record, "loading")
-    const read = () => readDetail(record.kind, record.id, controller.signal)
+    const observation: { started: boolean; revisionId?: string } = { started: false }
+    const read = () => {
+      observation.started = true
+      observation.revisionId = record.kind === "Flag" ? flagRevision(record.id) : undefined
+      return readDetail(record.kind, record.id, controller.signal)
+    }
     // A bookmarked Flag must read after the overview captures its snapshot.
     const overview = record.kind === "Flag" ? startupOverview : undefined
     const request = (overview ? overview.then(read) : read()).catch(error => {
@@ -78,7 +83,7 @@ export function createReviewQueries(gateway: ReviewReader, state: ReviewStateSto
         state.select(record, "failed")
       }
     }).finally(() => { if (selected?.controller === controller) selected = undefined })
-    selected = { record, revisionId: record.kind === "Flag" ? flagRevision(record.id) : undefined, controller, promise: request }
+    selected = { record, observation, controller, promise: request }
     return request
   }
   function reloadSelectedFlag(id: string) {
@@ -95,7 +100,7 @@ export function createReviewQueries(gateway: ReviewReader, state: ReviewStateSto
       if (reason === "user" && !revisionId) return selectDetail(record, true)
       if (current.flagDetails[record.id]) return
       if (selected) {
-        if (!revisionId || !selected.revisionId || revisionId === selected.revisionId) return
+        if (!selected.observation.started || !revisionId || revisionId === selected.observation.revisionId) return
         return selectDetail(record, true)
       }
     } else if (selected || reason === "pagination" || reason !== "user" && current.findingDetails[record.id]) {

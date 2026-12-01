@@ -26,7 +26,7 @@ export function useReviewFindings(gateway: ReviewGateway, enabled: boolean, reco
   return {
     model,
     detailStatus,
-    loading: state.overview.status === "loading" || detailStatus === "loading",
+    overviewLoading: state.overview.status === "loading",
     loadError: state.overview.status === "failed",
     refreshFailedAfterDecision: state.overview.failure === "after-decision",
     decisionAttempts: state.decisionAttempts,

@@ -643,6 +643,38 @@ for (const overviewSucceeds of [true, false]) test(
   },
 )
 
+test("refresh supersedes the revision first read after a bookmarked Flag starts", async () => {
+  const overview = deferred<ReviewSnapshot>()
+  const started = deferred<void>()
+  const oldDetail = deferred<{ summary: FlagSummary; revision: EvidenceRevision }>()
+  const newest = { ...flag, revision: { ...revision, id: "newest" } }
+  let overviewReads = 0
+  let oldSignal: AbortSignal | undefined
+  const feed = createReviewFeed({ postFindingComment: unused, decideFlag: unused, readFindingDetail: unused, readFindingIssueTarget: unused, openFindingIssue: unused,
+    readReviewOverview: async () => overviewReads++ === 0 ? overview.promise : snapshot([newest]),
+    readFlagDetail: async (_id, signal) => {
+      if (!oldSignal) {
+        oldSignal = signal
+        started.resolve()
+        return oldDetail.promise
+      }
+      return { summary: newest, revision: { ...evidence, ...newest.revision } }
+    } })
+  try {
+    const startup = feed.start()
+    const reading = feed.selectDetail({ kind: "Flag", id: flag.id })
+    overview.resolve(snapshot([flag]))
+    await started.promise
+    const refresh = feed.refresh()
+    await refresh
+    assert.ok(oldSignal?.aborted)
+    oldDetail.reject(new Error("Earlier evidence unavailable"))
+    await Promise.all([startup, reading])
+    assert.equal(feed.getSnapshot().selectedDetail.status, "ready")
+    assert.equal(feed.getSnapshot().flagDetails[flag.id].revision.id, "newest")
+  } finally { feed.dispose() }
+})
+
 test("leaving a direct Flag link during startup skips its evidence read", async () => {
   const overview = deferred<ReviewSnapshot>()
   let reads = 0

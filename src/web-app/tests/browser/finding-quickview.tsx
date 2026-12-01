@@ -97,7 +97,7 @@ function Quickview() {
     <ReviewPage model={liveModel} route={route} finding={finding}
       flag={null} detailStatus="ready" onRetryDetail={async () => {}}
       collection="findings" filters={filters} setFilters={setFilters} grouping={grouping} setGrouping={setGrouping}
-      loading={false} loadError={false} refreshFailedAfterDecision={false} onRefresh={async () => {}} hasMore={false} onLoadMore={async () => {}}
+      overviewLoading={false} loadError={false} refreshFailedAfterDecision={false} onRefresh={async () => {}} hasMore={false} onLoadMore={async () => {}}
       onDecideFlag={async () => { throw new Error("Unexpected decision") }} decisionAttempts={{}} onReadDetail={readDetail}
       onPostComment={postComment}
       openLink={async url => { if (params.has("blockedLink")) throw new Error("Blocked"); setUrl(url) }} />

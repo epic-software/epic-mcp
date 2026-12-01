@@ -97,7 +97,7 @@ function Reviews() {
     <button onClick={() => select("finding")}>Open Finding</button>
     <button onClick={() => decision.resolve(receipt)}>Commit decision</button>
     <button onClick={() => detail.resolve({ summary: finding, initialRevision: evidence, currentRevision: evidence })}>Deliver Finding</button>
-    <output aria-label="Review loading">{String(feed.loading)}</output>
+    <output aria-label="Review loading">{String(feed.overviewLoading || feed.detailStatus === "loading")}</output>
     <output aria-label="Review error">{String(feed.loadError)}</output>
     <output aria-label="Finding title">{feed.model.contentRevisions.find(row => row.id === "revision")?.title ?? ""}</output></>
 }

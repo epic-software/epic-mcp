@@ -95,18 +95,18 @@ function FlagRefresh() {
     <button onClick={() => { fixture.captureOverview(); void feed.refresh() }}>Capture overview</button>
     <button onClick={() => fixture.revise(false)}>Revise Flag</button>
     <button onClick={fixture.releaseOverview}>Deliver overview</button>
-    <button onClick={() => { fixture.omit(); void feed.refresh() }}>Refresh later page</button>
+    <button onClick={fixture.omit}>Move Flag to a later page</button>
     <button onClick={fixture.deliver}>Deliver evidence</button>
     <button onClick={fixture.fail}>Fail evidence</button>
     <ReviewPage route={route} model={feed.model} collection="flags" filters={filters} setFilters={setFilters} grouping={grouping} setGrouping={setGrouping}
       flag={flag} detailStatus={feed.detailStatus} onRetryDetail={feed.retryDetail}
-      loading={feed.loading} loadError={feed.loadError} refreshFailedAfterDecision={feed.refreshFailedAfterDecision}
+      overviewLoading={feed.overviewLoading} loadError={feed.loadError} refreshFailedAfterDecision={feed.refreshFailedAfterDecision}
       onRefresh={feed.refresh} hasMore={feed.hasMore} onLoadMore={feed.loadMore}
       onReadDetail={feed.readDetail} onDecideFlag={feed.decideFlag} decisionAttempts={feed.decisionAttempts}
       onPostComment={feed.postComment} openLink={async () => {}} />
     <output aria-label="Flag FLG-51 listed">{String(feed.model.flags.some(item => item.displayId === "FLG-51"))}</output>
     <output aria-label="Evidence reads">{JSON.stringify(reads)}</output>
-    <output aria-label="Overview loading">{String(feed.loading)}</output>
+    <output aria-label="Overview loading">{String(feed.overviewLoading)}</output>
     <output aria-label="Decision requests">{JSON.stringify(decisions)}</output>
   </>
 }

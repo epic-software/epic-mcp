@@ -49,7 +49,7 @@ export function ReviewPage({
   onRetryDetail,
   collection,
   model,
-  loading,
+  overviewLoading,
   loadError,
   refreshFailedAfterDecision,
   onRefresh,
@@ -72,7 +72,7 @@ export function ReviewPage({
   onRetryDetail: () => Promise<void>
   collection: ReviewCollection
   model: ReviewWorkspaceViewModel
-  loading: boolean
+  overviewLoading: boolean
   loadError: boolean
   refreshFailedAfterDecision: boolean
   onRefresh: () => Promise<unknown>
@@ -93,11 +93,11 @@ export function ReviewPage({
   const record = route?.record
   return (
     <>
-      {(loadError || refreshFailedAfterDecision) && <div className="space-y-2 px-6 pt-4">
-        <p role="alert">{refreshFailedAfterDecision
+      {(record?.kind === "Flag" || loadError || refreshFailedAfterDecision) && <div className="space-y-2 px-6 pt-4">
+        {(loadError || refreshFailedAfterDecision) && <p role="alert">{refreshFailedAfterDecision
           ? "The Flag decision was saved. Could not refresh reviews. Refresh the list to load the latest Findings."
-          : "Could not load the review list."}</p>
-        <Button variant="outline" disabled={loading} onClick={() => void onRefresh()}>Refresh reviews</Button>
+          : "Could not load the review list."}</p>}
+        <Button variant="outline" disabled={overviewLoading} onClick={() => void onRefresh()}>Refresh reviews</Button>
       </div>}
       <div hidden={!route || Boolean(record)} className="min-w-0">
         <FindingsPage
@@ -111,7 +111,7 @@ export function ReviewPage({
           openLink={openLink}
           onPostComment={onPostComment}
         />
-        {hasMore && <div className="px-6 pb-6"><p className="mb-2 text-xs text-muted-foreground">Filters apply to loaded reviews.</p><Button disabled={loading} onClick={() => void onLoadMore()}>Load more reviews</Button></div>}
+        {hasMore && <div className="px-6 pb-6"><p className="mb-2 text-xs text-muted-foreground">Filters apply to loaded reviews.</p><Button disabled={overviewLoading} onClick={() => void onLoadMore()}>Load more reviews</Button></div>}
       </div>
       {record && detailStatus === "failed" && <div className="space-y-2 px-6 pt-4">
         <p role="alert">Could not load this {record.kind}.</p>

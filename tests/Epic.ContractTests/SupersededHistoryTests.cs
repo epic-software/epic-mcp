@@ -26,6 +26,7 @@ namespace Epic.ContractTests;
 public sealed class SupersededHistoryTests
 {
     private const string FlagSourcePredecessor = "20261119120320_AddFindingIssuePublications";
+    private const string FlagSourceMigration = "20261127231329_AddFlagSource";
 
     // The history recorded by the last build before the consolidation, stated here independently of the migrator.
     private static readonly string[] s_superseded =
@@ -275,11 +276,6 @@ public sealed class SupersededHistoryTests
         await EpicDatabaseMigrator.ApplyAsync(path);
         await using EpicDbContext current = EpicDbContextFactory.Create(path);
         await AssertCurrentReviewsAsync(current);
-
-        NotSupportedException downgradeError = await Assert.ThrowsAsync<NotSupportedException>(() =>
-            current.GetService<IMigrator>().MigrateAsync(FlagSourcePredecessor));
-        Assert.Contains("The Flag source migration cannot be downgraded.", downgradeError.Message, StringComparison.Ordinal);
-        await AssertCurrentReviewsAsync(current);
     }
 
     [Fact, Trait("Requirement", "review-stored-formats"), Trait("Requirement", "flag-decision-provenance")]
@@ -348,6 +344,26 @@ public sealed class SupersededHistoryTests
         FlagSummary dismissed = Assert.Single((await query.ReadAsync(new(CatalogSeed.Workspace), token)).Flags.Items);
         Assert.Null(dismissed.Source);
         Assert.Equal(raisedAt, dismissed.RaisedBy.RaisedAt);
+    }
+
+    [Fact, Trait("Requirement", "review-stored-formats")]
+    public async Task FlagSourceMigration_RefusesDowngradeToItsImmediatePredecessor()
+    {
+        using var directory = new TemporaryDirectory();
+        string path = Path.Combine(directory.Path, "flag-migration.db");
+        CancellationToken token = TestContext.Current.CancellationToken;
+        await using EpicDbContext db = EpicDbContextFactory.Create(path);
+        string[] migrations = [.. db.Database.GetMigrations()];
+        await MigrateToBaselineAsync(db);
+        await db.Database.OpenConnectionAsync(token);
+        await EpicDatabaseMigrator.ApplyReviewsUtcUpgradeAsync(db, migrations, 1, token);
+
+        IMigrator migrator = db.GetService<IMigrator>();
+        await migrator.MigrateAsync(FlagSourceMigration, token);
+        NotSupportedException downgradeError = await Assert.ThrowsAsync<NotSupportedException>(() =>
+            migrator.MigrateAsync(FlagSourcePredecessor, token));
+        Assert.Contains("The Flag source migration cannot be downgraded.", downgradeError.Message, StringComparison.Ordinal);
+        Assert.Equal(FlagSourceMigration, (await db.Database.GetAppliedMigrationsAsync(token)).Last());
     }
 
     [Fact, Trait("Requirement", "review-stored-formats")]
