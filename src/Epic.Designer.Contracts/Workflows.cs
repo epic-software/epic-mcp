@@ -94,3 +94,9 @@ public sealed record ProcessStepDetail(Guid Id, Guid ProcessFlowId, string Label
 /// Returns the directly owned steps and the sibling positions reserved by child flows.
 /// </summary>
 public sealed record ProcessFlowResult(ProcessFlowDetail Flow, ProcessStepDetail[] Steps, int[] DirectChildPositions);
+
+/// <summary>
+/// Supports navigation through flat parent and flow IDs so depth does not affect the wire format.
+/// </summary>
+public sealed record ScenarioTrace(ScenarioDetail Scenario, ProcessFlowDetail[] Flows, ProcessStepDetail[] Steps,
+    StepRequirementDetail[] Requirements, bool EvidenceUnavailable, IReadOnlyDictionary<string, WorkItemLinkDetail[]> RequirementWorkItems);

@@ -19,3 +19,20 @@ public sealed record RequirementDetail(string Id, string Description, string Des
 /// Confirms the effective association and current requirement wording after linking a step.
 /// </summary>
 public sealed record StepRequirementLinkReceipt(Guid StepId, RequirementDetail Requirement);
+
+/// <summary>
+/// Exposes a retained association and the latest authorized assessment for each Git source and ref.
+/// </summary>
+public sealed record StepRequirementDetail(Guid StepId, RequirementDetail Requirement, DateTimeOffset? UnlinkedAtUtc,
+    ImplementationUpdateSummary[] LatestUpdates);
+
+/// <summary>
+/// Identifies one active place where the workspace requirement applies.
+/// </summary>
+public sealed record RequirementApplicability(string DomainId, ProcessStepDetail Step, ImplementationUpdateSummary[] LatestUpdates);
+
+/// <summary>
+/// Keeps the shared wording and the steps that currently adopt it together.
+/// </summary>
+public sealed record RequirementTrace(RequirementDetail Requirement, RequirementApplicability[] Steps, bool EvidenceUnavailable,
+    WorkItemLinkDetail[] WorkItems);

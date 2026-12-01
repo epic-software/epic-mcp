@@ -24,6 +24,9 @@ public static class DesignerPersistence
         Register<IDesignerRequirementReader, IDesignerRequirementWriter>(services, db => new DesignerRequirementsSession(db));
         Register<IDesignerSourceReader, IDesignerSourceWriter>(services, db => new DesignerSourcesSession(db));
         Register<IDesignerEvidenceReader, IDesignerEvidenceWriter>(services, db => new DesignerEvidenceSession(db));
+        Register<IDesignerWorkItemReader, IDesignerWorkItemWriter>(services, db => new DesignerWorkItemSession(db));
+        services.AddSingleton<IDesignerReadStore<IDesignerTraceReader>>(provider =>
+            new SqliteDesignerReadStore<IDesignerTraceReader>(provider.GetRequiredService<DesignerUnitOfWork>(), db => new DesignerTraceSession(db)));
     }
 
     /// <summary>

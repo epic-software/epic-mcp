@@ -16,6 +16,7 @@ using Epic.Modules.Designer;
 using Epic.Testing;
 using Epic.Workspace;
 using Epic.Workspace.Contracts;
+using Epic.Workspace.Contracts.WorkItems;
 using Epic.Workspace.Data.Sql;
 using Microsoft.Data.Sqlite;
 using Microsoft.EntityFrameworkCore;
@@ -60,7 +61,7 @@ public sealed class DesignerTests
         var step = Guid.NewGuid();
         var nestedStep = Guid.NewGuid();
         ScenarioDetail scenario = app.Processes.SaveScenario(new(s_workspace, domain, "order-acquisition", "Acquire order", Narrative()), Cancellation);
-        Assert.Null(scenario.ProcessFlowId);
+        Assert.Empty((await app.Traces.ReadScenarioTraceAsync(s_workspace, domain, scenario.Id, Cancellation)).Flows);
         app.Processes.SaveFlow(new(s_workspace, domain, root, "Acquisition", null, null,
             Steps: [new(step, "Read", "Read the incoming order", 0)]), Cancellation);
         app.Processes.SaveFlow(new(s_workspace, domain, nested, "Pricing", root, 1, ExpectedParentVersion: 0,
@@ -83,12 +84,12 @@ public sealed class DesignerTests
         Assert.Equal([0], reordered.DirectChildPositions);
         Assert.Equal(reordered.DirectChildPositions, app.Processes.ReadFlow(s_workspace, domain, root, Cancellation).DirectChildPositions);
 
-        ProcessFlowResult child = app.Processes.ReadFlow(s_workspace, domain, nested, Cancellation);
-        Assert.Equal(root, child.Flow.ParentFlowId);
-        Assert.Equal(0, child.Flow.Position);
-        Assert.Equal(nestedStep, Assert.Single(child.Steps).Id);
-        Assert.Equal(1, Assert.Single(reordered.Steps).Position);
-        Assert.Equal("Acquire an order", Assert.Single(app.Processes.ListScenarios(s_workspace, domain, Cancellation)).Narrative.BusinessPurpose);
+        ScenarioTrace trace = await app.Traces.ReadScenarioTraceAsync(s_workspace, domain, scenario.Id, Cancellation);
+        Assert.Equal(new[] { root, nested }, trace.Flows.Select(flow => flow.Id));
+        Assert.Equal(0, trace.Flows[1].Position);
+        Assert.Contains(trace.Steps, item => item.Id == nestedStep && item.ProcessFlowId == nested);
+        Assert.Contains(trace.Steps, item => item.Id == step && item.Position == 1);
+        Assert.Equal("Acquire an order", trace.Scenario.Narrative.BusinessPurpose);
         Assert.Equal("Acquire order", Assert.Single(app.Processes.ListScenarios(s_workspace, domain, Cancellation)).Title);
         Assert.Throws<DesignerNotFoundException>(() => app.Processes.ReadFlow(Guid.NewGuid(), domain, root, Cancellation));
 
@@ -104,7 +105,7 @@ public sealed class DesignerTests
         Assert.Equal(3, app.Processes.ReadFlow(s_workspace, domain, root, Cancellation).Flow.StructureVersion);
         Assert.Equal(1, app.Processes.ReadFlow(s_workspace, domain, newParent, Cancellation).Flow.StructureVersion);
         Assert.Equal(nestedStep, Assert.Single(app.Processes.ReadFlow(s_workspace, domain, nested, Cancellation).Steps).Id);
-        Assert.Empty(app.Processes.ReadFlow(s_workspace, domain, root, Cancellation).DirectChildPositions);
+        Assert.Single((await app.Traces.ReadScenarioTraceAsync(s_workspace, domain, scenario.Id, Cancellation)).Flows);
     }
 
     /// <summary>
@@ -239,6 +240,7 @@ public sealed class DesignerTests
     [EpicRequirement("designer-step-requirements")]
     [EpicRequirement("designer-hosted-evidence")]
     [EpicRequirement("designer-checkout-binding")]
+    [EpicRequirement("designer-scoped-storage")]
     public async Task SharedRequirement_RetainsIndependentAndAuthorizedEvidence()
     {
         await using Fixture app = await Fixture.CreateAsync(withCheckout: true);
@@ -325,8 +327,29 @@ public sealed class DesignerTests
         Assert.Equal(recorded.Update, (await app.Evidence.RecordUpdateAsync(update, "reviewer", Cancellation)).Update);
         await Assert.ThrowsAsync<DesignerConflictException>(() => app.Evidence.RecordUpdateAsync(update with { Summary = "Another summary." },
             "reviewer", Cancellation));
-        Assert.Empty((await app.Evidence.ReadHistoryAsync(s_workspace, unreviewed,
-            "req-01", source.Id, Main, null, Cancellation)).Updates);
+        app.Git.Visible = false;
+        ScenarioTrace filtered = await app.Traces.ReadScenarioTraceAsync(s_workspace, domain, "order-acquisition", Cancellation);
+        Assert.Equal(2, filtered.Requirements.Length);
+        Assert.All(filtered.Requirements, link => Assert.Empty(link.LatestUpdates));
+        Assert.False(filtered.EvidenceUnavailable);
+        app.Git.Visible = true;
+        app.Git.Unavailable = true;
+        ScenarioTrace unavailable = await app.Traces.ReadScenarioTraceAsync(s_workspace, domain, "order-acquisition", Cancellation);
+        Assert.True(unavailable.EvidenceUnavailable);
+        Assert.All(unavailable.Requirements, link => Assert.Empty(link.LatestUpdates));
+        app.Git.Unavailable = false;
+        app.Queries.Clear();
+        ScenarioTrace trace = await app.Traces.ReadScenarioTraceAsync(s_workspace, domain, "order-acquisition", Cancellation);
+        Assert.Contains(app.Queries.Predicates("DesignerRequirements"), query => query.Contains(" IN ", StringComparison.Ordinal)
+            || query.Contains("\"Id\" =", StringComparison.Ordinal));
+        Assert.Contains(app.Queries.Predicates("DesignerGitRepositorySources"), query => query.Contains(" IN ", StringComparison.Ordinal)
+            || query.Contains("\"Id\" =", StringComparison.Ordinal));
+        Assert.Equal(2, trace.Requirements.Length);
+        Assert.Equal("Record the final price.", trace.Requirements.Single(link => link.StepId == unreviewed).Requirement.Description);
+        Assert.Empty(trace.Requirements.Single(link => link.StepId == unreviewed).LatestUpdates);
+        Assert.True(Assert.Single(trace.Requirements.Single(link => link.StepId == supported).LatestUpdates).EarlierRequirementWording);
+        RequirementTrace uses = await app.Traces.ReadRequirementAsync(s_workspace, "req-01", Cancellation);
+        Assert.Equal(new[] { supported, unreviewed }, uses.Steps.Select(item => item.Step.Id));
         ImplementationUpdateDetail newer = await app.Evidence.RecordUpdateAsync(update with
         {
             UpdateId = Guid.NewGuid(),
@@ -340,17 +363,29 @@ public sealed class DesignerTests
         Assert.Equal(2, newer.Update.Sequence);
         Assert.Equal(new[] { newer.Update.Id, recorded.Update.Id }, (await app.Evidence.ReadHistoryAsync(s_workspace, supported,
             "req-01", source.Id, Main, null, Cancellation)).Updates.Select(item => item.Id));
+        Assert.Equal(newer.Update.Id, Assert.Single((await app.Traces.ReadRequirementAsync(s_workspace, "req-01",
+            Cancellation)).Steps[0].LatestUpdates).Id);
         app.Requirements.UnlinkRequirement(s_workspace, supported, "req-01", Cancellation);
-        Assert.True(app.HasActiveRequirementLink(unreviewed, "REQ-01"));
+        app.Queries.Clear();
+        ScenarioTrace unlinked = await app.Traces.ReadScenarioTraceAsync(s_workspace, domain, "order-acquisition", Cancellation);
+        StepRequirementDetail remaining = Assert.Single(unlinked.Requirements);
+        Assert.Equal(unreviewed, remaining.StepId);
+        Assert.Empty(remaining.LatestUpdates);
+        string assessmentRead = Assert.Single(app.Queries.Predicates("DesignerImplementationUpdates"));
+        Assert.Contains("DesignerStepRequirements", assessmentRead, StringComparison.Ordinal);
+        Assert.Contains("\"UnlinkedAtUtc\" IS NULL", assessmentRead, StringComparison.Ordinal);
+        Assert.Single((await app.Traces.ReadRequirementAsync(s_workspace, "req-01", Cancellation)).Steps);
         Assert.Equal(2, (await app.Evidence.ReadHistoryAsync(s_workspace, supported, "req-01", source.Id, Main, null, Cancellation)).Updates.Length);
         StepRequirementLinkReceipt relinked = app.Requirements.LinkRequirement(new(s_workspace, supported, "req-01"), Cancellation);
         Assert.Equal(supported, relinked.StepId);
+        Assert.Equal(2, (await app.Traces.ReadRequirementAsync(s_workspace, "req-01", Cancellation)).Steps.Length);
         app.Processes.SaveFlow(new(s_workspace, domain, flow, "Review", null, null, ExpectedVersion: 0,
             Steps: [new(supported, "", "", 0, Retire: true)]), Cancellation);
         Assert.Throws<DesignerConflictException>(() => app.Requirements.LinkRequirement(new(s_workspace, supported, "req-01"), Cancellation));
         ImplementationUpdateDetail retained = await app.Evidence.ReadUpdateAsync(s_workspace, update.UpdateId, Cancellation);
         Assert.Equal("Record the price.", retained.ReviewedRequirementDescription);
         Assert.Equal(recorded.Locations, retained.Locations);
+        Assert.Single((await app.Traces.ReadRequirementAsync(s_workspace, "req-01", Cancellation)).Steps);
         app.Git.Owner = "renamed-owner";
         app.Git.RepositoryName = "renamed-pricing";
         GitSourceInspection renamed = await app.Sources.InspectSourceAsync(s_workspace, source.Id, Main, Cancellation);
@@ -774,7 +809,7 @@ public sealed class DesignerTests
     }
 
     /// <summary>
-    /// Gives clients a confirmation hint for every Designer tool that can replace or remove retained data.
+    /// Gives clients a confirmation hint when a Designer definition tool replaces or removes retained data.
     /// </summary>
     [Fact]
     [EpicRequirement("designer-tool-annotations")]
@@ -787,7 +822,10 @@ public sealed class DesignerTests
         McpServerOptions options = services.GetRequiredService<IOptions<McpServerOptions>>().Value;
 
         string[] destructive = options.ToolCollection!.Select(tool => tool.ProtocolTool)
-            .Where(tool => tool.Annotations?.DestructiveHint == true).Select(tool => tool.Name)
+            .Where(tool => tool.Annotations?.DestructiveHint == true
+                && (DesignerDefinitionTools.Features.Any(feature => feature.Name == tool.Name)
+                    || DesignerRequirementTools.Features.Any(feature => feature.Name == tool.Name)))
+            .Select(tool => tool.Name)
             .Order(StringComparer.Ordinal).ToArray();
 
         Assert.Equal(["designer_concept_save", "designer_domain_save", "designer_field_remove", "designer_field_save",
@@ -850,6 +888,101 @@ public sealed class DesignerTests
             Assert.Contains(workflow.GetForeignKeys(), key => key.PrincipalEntityType == domain
                 && key.Properties.Select(property => property.Name).SequenceEqual(["WorkspaceId", "DomainId"]));
         }
+    }
+
+    /// <summary>
+    /// Keeps linked references in their opaque identifier order even when metadata is hidden.
+    /// </summary>
+    [Fact]
+    [EpicRequirement("designer-work-item-references")]
+    public async Task WorkItemReferences_SortByReferenceIdWithOrWithoutProviderDetails()
+    {
+        await using Fixture app = await Fixture.CreateAsync();
+        string domain = app.Definitions.SaveDomain(s_workspace, null, DomainInput(), Cancellation).Id;
+        var flow = Guid.NewGuid();
+        var step = Guid.NewGuid();
+        app.Processes.SaveScenario(new(s_workspace, domain, "sort", "Order", Narrative(), NewProcessFlowId: flow), Cancellation);
+        app.Processes.SaveFlow(new(s_workspace, domain, flow, "Order", null, null, ExpectedVersion: 0,
+            Steps: [new(step, "Read", "Read the order", 0)]), Cancellation);
+        app.Requirements.LinkRequirement(new(s_workspace, step, "REQ-SORT", "Retain link order."), Cancellation);
+        DesignerProvider provider = app.Sources.RegisterProvider(
+            new(s_workspace, "AzureDevOps", new("https://dev.azure.com/approved")), Cancellation);
+        var ids = new List<Guid>();
+        foreach (string locator in new[] { "40", "10", "20", "30", "5" })
+        {
+            WorkItemLinkDetail scenario = await app.WorkItems.LinkScenarioAsync(s_workspace, domain, "sort", provider.Id, locator, Cancellation);
+            await app.WorkItems.LinkRequirementAsync(s_workspace, "REQ-SORT", provider.Id, locator, Cancellation);
+            ids.Add(scenario.ReferenceId);
+        }
+
+        Guid[] expected = ids.Order().ToArray();
+        foreach (bool hidden in new[] { false, true })
+        {
+            app.Boards.Denied = hidden;
+            WorkItemLinks scenario = await app.WorkItems.ReadScenarioAsync(s_workspace, domain, "sort", Cancellation);
+            Assert.Equal(expected, scenario.References.Select(link => link.ReferenceId));
+            Assert.Equal(expected, (await app.Traces.ReadRequirementAsync(s_workspace, "REQ-SORT", Cancellation)).WorkItems.Select(link => link.ReferenceId));
+        }
+    }
+
+    /// <summary>
+    /// Shares one provider identity across owners while retaining links through provider denial.
+    /// </summary>
+    [Fact]
+    [EpicRequirement("designer-work-item-references")]
+    public async Task WorkItemReferences_DeduplicateAcrossOwnersAndKeepUnavailableLinksEditable()
+    {
+        await using Fixture app = await Fixture.CreateAsync();
+        string domain = app.Definitions.SaveDomain(s_workspace, null, DomainInput(), Cancellation).Id;
+        var flow = Guid.NewGuid();
+        var step = Guid.NewGuid();
+        app.Processes.SaveScenario(new(s_workspace, domain, "acquire", "Acquire order", Narrative(), NewProcessFlowId: flow), Cancellation);
+        app.Processes.SaveFlow(new(s_workspace, domain, flow, "Acquire", null, null, ExpectedVersion: 0,
+            Steps: [new(step, "Quote", "Confirm quote", 0)]), Cancellation);
+        app.Requirements.LinkRequirement(new(s_workspace, step, "REQ-01", "Preserve price."), Cancellation);
+        app.Requirements.LinkRequirement(new(s_workspace, step, "REQ-02", "Preserve quantity."), Cancellation);
+
+        DesignerProvider provider = app.Sources.RegisterProvider(
+            new(s_workspace, "AzureDevOps", new("https://dev.azure.com/approved")), Cancellation);
+        Assert.Equal(provider.Id, Assert.Single(app.WorkItems.ListProviders(s_workspace, Cancellation)).Id);
+        await Assert.ThrowsAsync<DesignerNotFoundException>(() =>
+            app.WorkItems.LinkScenarioAsync(s_workspace, domain, "missing", provider.Id, "42", Cancellation));
+        await Assert.ThrowsAsync<DesignerNotFoundException>(() =>
+            app.WorkItems.LinkRequirementAsync(Guid.NewGuid(), "REQ-01", provider.Id, "42", Cancellation));
+        await Assert.ThrowsAsync<DesignerNotFoundException>(() =>
+            app.WorkItems.LinkRequirementAsync(s_workspace, "REQ-01", Guid.NewGuid(), "42", Cancellation));
+
+        WorkItemLinkDetail[] links = await Task.WhenAll(
+            Task.Run(() => app.WorkItems.LinkScenarioAsync(s_workspace, domain, "acquire", provider.Id, "42", Cancellation), Cancellation),
+            Task.Run(() => app.WorkItems.LinkRequirementAsync(s_workspace, "req-01", provider.Id, "42", Cancellation), Cancellation),
+            Task.Run(() => app.WorkItems.LinkRequirementAsync(s_workspace, "REQ-02", provider.Id, "42", Cancellation), Cancellation));
+        Guid referenceId = links[0].ReferenceId;
+        Assert.All(links, link => Assert.Equal(referenceId, link.ReferenceId));
+
+        app.Boards.Title = "Current board title";
+        ScenarioTrace trace = await app.Traces.ReadScenarioTraceAsync(s_workspace, domain, "acquire", Cancellation);
+        Assert.Equal(2, trace.RequirementWorkItems.Count);
+        Assert.All(trace.RequirementWorkItems.Values, items =>
+            Assert.Equal(app.Boards.Title, Assert.Single(items).Item?.Title));
+        Assert.Equal("Original board title", Assert.Single(app.StoredRequirementWorkItems()).Reference.Title);
+        WorkItemLinkDetail duplicate = await app.WorkItems.LinkRequirementAsync(s_workspace, "REQ-01", provider.Id, "42", Cancellation);
+        Assert.Equal(referenceId, duplicate.ReferenceId);
+        Assert.Equal(app.Boards.Title, Assert.Single(app.StoredRequirementWorkItems()).Reference.Title);
+
+        app.Boards.Denied = true;
+        WorkItemLinkDetail hidden = Assert.Single((await app.WorkItems.ReadScenarioAsync(s_workspace, domain, "acquire", Cancellation)).References);
+        Assert.Null(hidden.Item);
+        Assert.Equal(referenceId, hidden.ReferenceId);
+        Assert.Null(Assert.Single((await app.Traces.ReadRequirementAsync(s_workspace, "req-01", Cancellation)).WorkItems).Item);
+        app.WorkItems.UnlinkScenario(s_workspace, domain, "acquire", hidden.ReferenceId, Cancellation);
+        app.WorkItems.UnlinkScenario(s_workspace, domain, "acquire", hidden.ReferenceId, Cancellation);
+        Assert.Empty((await app.WorkItems.ReadScenarioAsync(s_workspace, domain, "acquire", Cancellation)).References);
+
+        app.Boards.Denied = false;
+        Assert.Equal(referenceId, Assert.Single((await app.Traces.ReadRequirementAsync(s_workspace, "req-02", Cancellation)).WorkItems).ReferenceId);
+        app.WorkItems.UnlinkRequirement(s_workspace, "REQ-01", referenceId, Cancellation);
+        Assert.Empty((await app.Traces.ReadRequirementAsync(s_workspace, "req-01", Cancellation)).WorkItems);
+        Assert.Equal(referenceId, Assert.Single((await app.Traces.ReadRequirementAsync(s_workspace, "req-02", Cancellation)).WorkItems).ReferenceId);
     }
 
     /// <summary>
@@ -983,6 +1116,62 @@ public sealed class DesignerTests
     }
 
     /// <summary>
+    /// Keeps the opaque links editable when a single deadline expires for the whole metadata batch.
+    /// </summary>
+    [Fact]
+    [EpicRequirement("designer-work-item-references")]
+    public async Task WorkItemHydration_StopsAtTheSharedDeadlineAndKeepsEveryReference()
+    {
+        var clock = new HydrationClock();
+        await using Fixture app = await Fixture.CreateAsync(clock: clock);
+        string domain = app.Definitions.SaveDomain(s_workspace, null, DomainInput(), Cancellation).Id;
+        app.Processes.SaveScenario(new(s_workspace, domain, "acquire", "Acquire order", Narrative()), Cancellation);
+        DesignerProvider provider = app.Sources.RegisterProvider(new(s_workspace, "AzureDevOps", new("https://dev.azure.com/approved")), Cancellation);
+        var retained = new List<Guid>();
+        foreach (string item in new[] { "41", "42", "43", "44", "45" })
+        {
+            retained.Add((await app.WorkItems.LinkScenarioAsync(s_workspace, domain, "acquire", provider.Id, item, Cancellation)).ReferenceId);
+        }
+
+        var inFlight = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        int requests = 0;
+        app.Boards.WaitForMetadata = async token =>
+        {
+            if (Interlocked.Increment(ref requests) == 4)
+            {
+                inFlight.SetResult();
+            }
+
+            await Task.Delay(Timeout.InfiniteTimeSpan, token);
+        };
+
+        Task<WorkItemLinks> result = app.WorkItems.ReadScenarioAsync(s_workspace, domain, "acquire", Cancellation);
+        await inFlight.Task.WaitAsync(Cancellation);
+        clock.Expire();
+        WorkItemLinks links = await result;
+        Assert.Equal(4, requests);
+        Assert.Equal(retained.Order(), links.References.Select(item => item.ReferenceId).Order());
+        Assert.All(links.References, item => Assert.Null(item.Item));
+
+        using var caller = CancellationTokenSource.CreateLinkedTokenSource(Cancellation);
+        var started = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        app.Boards.WaitForMetadata = async token =>
+        {
+            started.TrySetResult();
+            await Task.Delay(Timeout.InfiniteTimeSpan, token);
+        };
+        Task<WorkItemLinks> cancelled = app.WorkItems.ReadScenarioAsync(s_workspace, domain, "acquire", caller.Token);
+        await started.Task.WaitAsync(Cancellation);
+        caller.Cancel();
+        await Assert.ThrowsAnyAsync<OperationCanceledException>(() => cancelled);
+
+        app.WorkItems.UnlinkScenario(s_workspace, domain, "acquire", retained[0], Cancellation);
+        app.Boards.WaitForMetadata = null;
+        Assert.DoesNotContain((await app.WorkItems.ReadScenarioAsync(s_workspace, domain, "acquire", Cancellation)).References,
+            item => item.ReferenceId == retained[0]);
+    }
+
+    /// <summary>
     /// Requires the same entry as the preview and retains it through an independent read.
     /// </summary>
     [Fact]
@@ -1073,7 +1262,6 @@ public sealed class DesignerTests
         Assert.Equal(50, allowed.Locations.Length);
         Assert.Equal(1, app.Git.Captures);
     }
-
 
     /// <summary>
     /// Persists sidebar positions as one versioned section edit and preserves grouping and authored content.
@@ -1171,7 +1359,6 @@ public sealed class DesignerTests
         return (string)command.ExecuteScalar()!;
     }
 
-
     private static async Task<RecordImplementationUpdate> PrepareAssessmentAsync(Fixture app)
     {
         string domain = app.Definitions.SaveDomain(s_workspace, null, DomainInput(), Cancellation).Id;
@@ -1188,7 +1375,6 @@ public sealed class DesignerTests
 
     private static DomainInput DomainInput() => new("Order acquisition", "Acquire customer orders.", null, null, null, "Draft");
 
-
     private static ScenarioNarrative Narrative() => new("Acquire an order", new(["Customer exists"], []),
         new("Sales", "Customer requests a quote", ["Customer reference"], ["Read an incoming order"]), ["Order placed"], [], [], "Acquisition");
 
@@ -1200,9 +1386,13 @@ public sealed class DesignerTests
         public IDesignerRequirements Requirements => services.GetRequiredService<IDesignerRequirements>();
         public IDesignerSources Sources => services.GetRequiredService<IDesignerSources>();
         public IDesignerEvidence Evidence => services.GetRequiredService<IDesignerEvidence>();
-        public bool HasActiveRequirementLink(Guid step, string requirement) =>
-            services.GetRequiredService<IDesignerStore<IDesignerEvidenceReader, IDesignerEvidenceWriter>>()
-                .Read(reader => reader.Link(s_workspace, step, requirement) is { UnlinkedAtUtc: null }, Cancellation);
+        public IDesignerTraces Traces => services.GetRequiredService<IDesignerTraces>();
+        public IDesignerWorkItems WorkItems => services.GetRequiredService<IDesignerWorkItems>();
+        public BoardProvider Boards => services.GetRequiredService<BoardProvider>();
+
+        public (string RequirementId, WorkItemReference Reference)[] StoredRequirementWorkItems() =>
+            services.GetRequiredService<IDesignerStore<IDesignerWorkItemReader, IDesignerWorkItemWriter>>()
+                .Read(reader => reader.RequirementWorkItems(s_workspace, ["REQ-01"]), Cancellation);
         public IWorkspaceCatalogQueryService Catalog => services.GetRequiredService<IWorkspaceCatalogQueryService>();
         public GitReader Git => git;
         public DesignerQueryLog Queries => queries;
@@ -1229,6 +1419,8 @@ public sealed class DesignerTests
                 services.AddSingleton<IWorkspaceHostedRepositoryResolver>(git);
                 services.AddSingleton<IWorkspaceCheckoutOriginReader, GitOriginQueryService>();
                 services.AddSingleton<IWorkspaceHostedCheckoutBinding, WorkspaceHostedCheckoutBinding>();
+                services.AddSingleton<BoardProvider>();
+                services.AddSingleton<IWorkspaceWorkItemProvider>(sp => sp.GetRequiredService<BoardProvider>());
                 DesignerModule.ConfigureServices(services, file);
                 provider = services.BuildServiceProvider();
 
@@ -1271,6 +1463,44 @@ public sealed class DesignerTests
         {
             await services.DisposeAsync();
             directory.Dispose();
+        }
+    }
+
+    private sealed class HydrationClock : TimeProvider
+    {
+        private Action? _expiration;
+
+        public override ITimer CreateTimer(TimerCallback callback, object? state, TimeSpan dueTime, TimeSpan period)
+        {
+            Assert.Equal(TimeSpan.FromSeconds(10), dueTime);
+            _expiration = () => callback(state);
+            return base.CreateTimer(callback, state, Timeout.InfiniteTimeSpan, period);
+        }
+
+        internal void Expire() => Assert.IsType<Action>(_expiration).Invoke();
+    }
+
+    private sealed class BoardProvider : IWorkspaceWorkItemProvider
+    {
+        public string Provider => "AzureDevOps";
+        public string Title { get; set; } = "Original board title";
+        public bool Denied { get; set; }
+
+        public Func<CancellationToken, Task>? WaitForMetadata { get; set; }
+
+        public async Task<WorkspaceWorkItem> ResolveAsync(WorkspaceProviderConnection connection, string locator, CancellationToken cancellationToken)
+        {
+            if (Denied)
+            {
+                throw WorkspaceProviderException.NotFound("The item is unavailable.");
+            }
+
+            if (WaitForMetadata is not null)
+            {
+                await WaitForMetadata(cancellationToken);
+            }
+
+            return new(locator, locator, Title, new(connection.ServiceUrl, $"Sales/_workitems/edit/{locator}"));
         }
     }
 

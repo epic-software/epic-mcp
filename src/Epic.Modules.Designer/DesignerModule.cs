@@ -30,11 +30,13 @@ public sealed class DesignerModule : IMcpModule
         .. DesignerRequirementTools.Features,
         .. DesignerSourceTools.Features,
         .. DesignerEvidenceTools.Features,
+        .. DesignerTraceTools.Features,
+        .. DesignerWorkItemTools.Features
     ];
 
     /// <inheritdoc />
     public IReadOnlyCollection<ModuleCapability> Capabilities =>
-        [new(DesignerActions.Read, "designer_domain_read"), new(DesignerActions.Write, DesignerProcessTools.FlowSaveName)];
+        [new(DesignerActions.Read, DesignerTraceTools.ScenarioTraceName), new(DesignerActions.Write, DesignerProcessTools.FlowSaveName)];
 
     /// <inheritdoc />
     public void ConfigureServices(IServiceCollection services) => ConfigureServices(services, EpicDatabase.ResolvePath());
@@ -52,11 +54,14 @@ public sealed class DesignerModule : IMcpModule
         // Workspace owns the provider connections and their adapters. Designer adds the evidence capture on top.
         services.TryAddSingleton<IHostedGitSourceReader, HostedGitSource>();
         services.AddSingleton<HostedSourceAccess>();
+        services.AddSingleton<WorkItemMetadata>();
         services.AddSingleton<IDesignerDefinitions, DesignerDefinitions>();
         services.AddSingleton<IDesignerProcesses, DesignerProcesses>();
         services.AddSingleton<IDesignerRequirements, DesignerRequirements>();
         services.AddSingleton<IDesignerSources, DesignerSources>();
         services.AddSingleton<IDesignerEvidence, DesignerEvidence>();
+        services.AddSingleton<IDesignerWorkItems, DesignerWorkItems>();
+        services.AddSingleton<IDesignerTraces, DesignerTraces>();
     }
 
     /// <inheritdoc />
@@ -66,7 +71,9 @@ public sealed class DesignerModule : IMcpModule
             .WithTools<DesignerProcessTools>()
             .WithTools<DesignerRequirementTools>()
             .WithTools<DesignerSourceTools>()
-            .WithTools<DesignerEvidenceTools>();
+            .WithTools<DesignerEvidenceTools>()
+            .WithTools<DesignerTraceTools>()
+            .WithTools<DesignerWorkItemTools>();
 
     /// <inheritdoc />
     public ValueTask InitializeAsync(IServiceProvider services, CancellationToken cancellationToken) =>
