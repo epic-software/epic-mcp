@@ -794,7 +794,6 @@ public sealed class DesignerTests
     {
         public IDesignerDefinitions Definitions => services.GetRequiredService<IDesignerDefinitions>();
         public IDesignerProcesses Processes => services.GetRequiredService<IDesignerProcesses>();
-        public IWorkspaceCatalogQueryService Catalog => services.GetRequiredService<IWorkspaceCatalogQueryService>();
         public IDesignerRequirements Requirements => services.GetRequiredService<IDesignerRequirements>();
         public StepRequirement StoredLink(Guid step) => services.GetRequiredService<IDesignerStore<IDesignerRequirementReader, IDesignerRequirementWriter>>()
             .Read(reader => reader.Link(s_workspace, step, "REQ-01")!, Cancellation);
