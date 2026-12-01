@@ -409,6 +409,30 @@ for (const operation of ["refresh", "loadMore"] as const) for (const present of 
     feed.dispose()
   })
 
+for (const operation of ["refresh", "loadMore"] as const) test(operation + " keeps loaded Flag evidence when another session decides its revision", async () => {
+  let current = flag
+  let detailReads = 0
+  const feed = createReviewFeed({ postFindingComment: unused, decideFlag: unused, readFindingDetail: unused, readFindingIssueTarget: unused, openFindingIssue: unused,
+    readReviewOverview: async () => snapshot([current]),
+    readFlagDetail: async () => {
+      if (++detailReads > 1) throw new Error("Flag detail unavailable")
+      return { summary: flag, revision: evidence }
+    } })
+  try {
+    await feed.start()
+    await feed.selectDetail({ kind: "Flag", id: flag.id })
+    const cachedEvidence = feed.getSnapshot().flagDetails[flag.id].revision
+    current = { ...flag, status: "Accepted", decision: receipt }
+    await feed[operation]()
+    const detail = feed.getSnapshot().flagDetails[flag.id]
+    assert.equal(detailReads, 1)
+    assert.equal(feed.getSnapshot().selectedDetail.status, "ready")
+    assert.equal(detail.revision, cachedEvidence)
+    assert.equal(detail.summary.status, "Accepted")
+    assert.deepEqual(detail.summary.decision, receipt)
+  } finally { feed.dispose() }
+})
+
 for (const operation of ["refresh", "loadMore"] as const) test(operation + " prevents a late Flag detail from restoring an invalidated revision", async () => {
   let current = flag
   const detail = deferred<{ summary: FlagSummary; revision: EvidenceRevision }>()

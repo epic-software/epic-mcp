@@ -27,10 +27,11 @@ public sealed class FlagRegistrationService(IFlagRegistrationStorageService stor
         await using IFlagWriteTransaction transaction = await storage.BeginAsync(flag.Id, cancellationToken);
         if (transaction.Retained is { } retained)
         {
+            // A retry cannot establish source provenance that the original registration never recorded.
             bool same = retained.RepositoryId == request.RepositoryId
                 && retained.Flag.Owner == flag.Owner
                 && retained.Flag.RaisedBy == flag.RaisedBy
-                && retained.Flag.Source == flag.Source
+                && (retained.Flag.Source is null || retained.Flag.Source == flag.Source)
                 && retained.Flag.DraftContentRevision.HasSameContent(flag.DraftContentRevision);
             return same
                 ? Receipt(retained.Flag, retained.DisplayNumber)

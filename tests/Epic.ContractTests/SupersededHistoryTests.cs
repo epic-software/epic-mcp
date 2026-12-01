@@ -283,7 +283,7 @@ public sealed class SupersededHistoryTests
     }
 
     [Fact, Trait("Requirement", "review-stored-formats"), Trait("Requirement", "flag-decision-provenance")]
-    public async Task ApplyAsync_FlagAtSourceMigrationPredecessor_KeepsItsTimeAndAllowsADecision()
+    public async Task ApplyAsync_FlagAtSourceMigrationPredecessor_KeepsItsTimeAndAllowsReplayAndDecision()
     {
         using var directory = new TemporaryDirectory();
         string path = Path.Combine(directory.Path, "legacy-flag.db");
@@ -300,8 +300,9 @@ public sealed class SupersededHistoryTests
         DateTimeOffset raisedAt = new DateTimeOffset(2026, 11, 12, 10, 0, 0, TimeSpan.Zero).AddTicks(1234567);
         var request = new RegisterFlag("legacy-flag", CatalogSeed.Workspace, CatalogSeed.Repository, "Concern",
             "A retained consequence.", "Raiser", ReviewTestData.Source.Commit, new EvidencePayload(), Branch: "topic");
-        Flag flag = request.Raise("fixture", raisedAt);
         var catalog = new SqliteWorkspaceCatalogQueryService(path);
+        RepositoryCheckout checkout = Assert.Single(catalog.ListRepositories(CatalogSeed.Workspace, cancellationToken: token));
+        Flag flag = request.Raise(checkout.ShortName ?? checkout.RepositoryName, raisedAt);
         ReviewsUnitOfWork reviews = ReviewAdapters.UnitOfWork(path);
         string revisionId = flag.DraftContentRevisionId.RevisionId.Value;
         string repository = CatalogSeed.Repository.ToString("D");
@@ -332,6 +333,13 @@ public sealed class SupersededHistoryTests
             $"UPDATE Flags SET SourceCommit = {ReviewTestData.Source.Commit} WHERE FlagId = {request.FlagId}", token));
         Assert.Equal(275, branchOnly.SqliteExtendedErrorCode);
         Assert.Equal(275, commitOnly.SqliteExtendedErrorCode);
+
+        var registration = new FlagRegistrationService(new SqliteFlagStorageService(reviews), catalog, TimeProvider.System);
+        RegisterFlag retry = request with { Branch = null, Commit = new string('a', 40) };
+        RegisteredFlag replay = await registration.RegisterAsync(retry, token);
+        Assert.Equal(new RegisteredFlag(summary.Id, summary.DisplayId, "Raised", request.Title, "Medium", revisionId), replay);
+        await Assert.ThrowsAsync<ReviewConflictException>(() =>
+            registration.RegisterAsync(retry with { ShortDescription = "A different consequence." }, token));
 
         var decisions = new FlagDecisionService(new SqliteFlagDecisionStorageService(reviews, catalog), TimeProvider.System);
         FlagDecisionReceipt receipt = await decisions.DecideAsync(

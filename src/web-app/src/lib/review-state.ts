@@ -76,10 +76,13 @@ export function createReviewState() {
   })
   const retainedFlagDetails = (flags: FlagDetail["summary"][]) => {
     const summaries = new Map(flags.map(flag => [flag.id, flagSummary(flag)]))
-    // An overview is paged, so absence cannot invalidate retained evidence.
-    return Object.fromEntries(Object.entries(state.flagDetails).filter(([id, detail]) => {
+    return Object.fromEntries(Object.entries(state.flagDetails).flatMap(([id, detail]) => {
       const summary = summaries.get(id)
-      return !summary || summary.revision.id === detail.revision.id && summary.status === detail.summary.status
+      // An overview is paged, and a verdict on the same revision leaves its evidence usable.
+      if (summary && summary.revision.id !== detail.revision.id) return []
+      const current = summary && (summary.status !== detail.summary.status || summary.decision !== detail.summary.decision)
+        ? { ...detail, summary } : detail
+      return [[id, current] as const]
     }))
   }
   const page = (snapshot: ReviewSnapshot): ReviewSnapshot => ({ ...snapshot,
