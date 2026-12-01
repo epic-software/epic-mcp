@@ -13,5 +13,5 @@ public sealed class DesignerRequirementCoverageTests
     /// </summary>
     [Fact]
     public Task DesignerContractTests_CoverTheAssignedRequirements() =>
-        DesignerRequirementCoverage.VerifyAsync("contract", TestContext.Current.CancellationToken, typeof(DesignerProviderTests));
+        DesignerRequirementCoverage.VerifyAsync("contract", TestContext.Current.CancellationToken, typeof(DesignerTests), typeof(DesignerProviderTests));
 }

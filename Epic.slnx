@@ -19,6 +19,9 @@
     <Project Path="src/Epic.Index.Data.Sql/Epic.Index.Data.Sql.csproj" />
     <Project Path="src/Epic.Modules.Index/Epic.Modules.Index.csproj" />
   </Folder>
+  <Folder Name="/src/modules/designer/">
+    <Project Path="src/Epic.Designer.Data.Sql/Epic.Designer.Data.Sql.csproj" />
+  </Folder>
   <Folder Name="/src/modules/reviews/">
     <Project Path="src/Epic.Reviews/Epic.Reviews.csproj" />
     <Project Path="src/Epic.Reviews.Contracts/Epic.Reviews.Contracts.csproj" />
