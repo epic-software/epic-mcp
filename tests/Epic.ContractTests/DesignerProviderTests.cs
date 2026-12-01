@@ -118,6 +118,41 @@ public sealed class DesignerProviderTests
     }
 
     /// <summary>
+    /// Distinguishes a truncated search from a complete result on the last allowed page.
+    /// </summary>
+    [Theory]
+    [InlineData(true, null)]
+    [InlineData(false, WorkspaceProviderFailure.NotFound)]
+    [InlineData(false, WorkspaceProviderFailure.Unavailable)]
+    [EpicRequirement("designer-complete-hosted-reads")]
+    public async Task AzureReposHead_BoundsDistinctContinuationTokens(bool exact, WorkspaceProviderFailure? failure)
+    {
+        (WorkspaceProviderConnection connection, ResolvedHostedRepository repository) = AzureRepo();
+        int reads = 0;
+        using var reader = new HostedRepositoryReader(new HttpClient(new CallbackHandler(_ =>
+        {
+            int page = ++reads;
+            Assert.InRange(page, 1, 8);
+            return RefPage(HttpStatusCode.OK, page == 8 && exact,
+                page < 8 || failure == WorkspaceProviderFailure.Unavailable ? $"page-{page}" : null);
+        })), new ProviderCredentialScopes(null, _ => null));
+
+        if (failure is { } expected)
+        {
+            WorkspaceProviderException error = await Assert.ThrowsAsync<WorkspaceProviderException>(() =>
+                reader.ReadHeadAsync(connection, repository, "refs/heads/main", Cancellation));
+            Assert.Equal(expected, error.Failure);
+        }
+        else
+        {
+            Assert.Equal("0123456789abcdef0123456789abcdef01234567",
+                await reader.ReadHeadAsync(connection, repository, "refs/heads/main", Cancellation));
+        }
+
+        Assert.Equal(8, reads);
+    }
+
+    /// <summary>
     /// Preserves the caller's cancellation during a continuation request.
     /// </summary>
     [Fact]

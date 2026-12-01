@@ -2,7 +2,7 @@
   "requirements": {
     "designer-complete-hosted-reads": {
       "suite": "contract",
-      "description": "A full Git blob read accepts only HTTP 200, including when a blob is empty. Incomplete blob responses are unavailable. Azure Repos head lookup follows continuation tokens until it finds the exact ref or exhausts the results. An incomplete search is unavailable and caller cancellation propagates."
+      "description": "A full Git blob read accepts only HTTP 200, including when a blob is empty. Incomplete blob responses are unavailable. Azure Repos head lookup follows continuation tokens until it finds the exact ref or exhausts the results, up to eight pages. A search that still has more results at that limit is unavailable, and caller cancellation propagates."
     },
     "designer-github-secondary-throttling": {
       "suite": "contract",

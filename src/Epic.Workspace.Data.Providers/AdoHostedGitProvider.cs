@@ -8,6 +8,8 @@ namespace Epic.Workspace.Data.Providers;
 /// </summary>
 internal sealed class AdoHostedGitProvider(HostedProviderHttp http) : IHostedGitProvider
 {
+    private const int MaximumRefPages = 8;
+
     /// <inheritdoc />
     public Task<ResolvedHostedRepository> FindAsync(WorkspaceProviderConnection connection, string locator, CancellationToken cancellationToken)
     {
@@ -45,6 +47,7 @@ internal sealed class AdoHostedGitProvider(HostedProviderHttp http) : IHostedGit
             cancellationToken.ThrowIfCancellationRequested();
             (JsonElement result, string[] continuations) = await ReadRefPageAsync(connection, id, query,
                 seen.Count > 0, cancellationToken).ConfigureAwait(false);
+            cancellationToken.ThrowIfCancellationRequested();
             JsonElement match = HostedGitJson.Array(result, "value").FirstOrDefault(refItem =>
                 HostedGitJson.Text(refItem, "name") == reference);
             if (match.ValueKind != JsonValueKind.Undefined)
@@ -57,7 +60,7 @@ internal sealed class AdoHostedGitProvider(HostedProviderHttp http) : IHostedGit
                 throw WorkspaceProviderException.NotFound("Azure DevOps did not return the selected branch.");
             }
 
-            if (continuations is not [string token] || string.IsNullOrWhiteSpace(token) || !seen.Add(token))
+            if (seen.Count == MaximumRefPages - 1 || continuations is not [string token] || string.IsNullOrWhiteSpace(token) || !seen.Add(token))
             {
                 throw WorkspaceProviderException.Unavailable("Azure DevOps did not complete the search for the selected branch.");
             }
