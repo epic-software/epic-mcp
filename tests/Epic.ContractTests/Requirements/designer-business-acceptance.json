@@ -20,9 +20,25 @@
       "suite": "contract",
       "description": "A GitHub 403 that identifies secondary throttling in its bounded error message is unavailable even without a retry header or depleted primary quota. An anonymous GitHub 403 with no throttling signal remains hidden."
     },
+    "designer-scenario-flows": {
+      "suite": "contract",
+      "description": "Each scenario retains its authored ID and narrative and may select a root flow in the same workspace and Domain. Root assignment and child position requests must supply the version and the value, including an explicit null root to clear it and a zero position. Null entries in step edits or child positions are validation errors. Nested flows and directly owned steps share a position order. A parent edit checks every submitted child version and advances only children whose positions change. Edits preserve step identity and check both parent versions on a move. A flow read returns direct child positions alongside the same structure version and steps."
+    },
+    "designer-scenario-order": {
+      "suite": "contract",
+      "description": "A section's order is saved atomically against the complete scoped list and its explicitly supplied current scenario versions, including zero. Group members stay together and retain their section, authored content and flow. A reorder normalizes inconsistent section ranks to the lowest retained rank and advances versions for rank-only changes. Named sections, even at the largest rank, precede the unnamed section and unfiled scenarios. Unfiled scenarios can be ordered and remain editable. A named group can designate one scenario as its overview, and the designation survives reordering. Reject missing, stale, duplicated and out-of-section scenarios without applying a partial reorder. A scenario that is saved into a section takes the order of that section and a free position and does not split a group, so a save never changes the order of the other scenarios."
+    },
+    "designer-stored-scenario-format": {
+      "suite": "contract",
+      "description": "A scenario narrative is stored under frozen member names in a fixed order, so renaming a member of the model cannot orphan a retained row. A retained narrative that lacks a list or an optional member still reads, with the list empty. Reordering, assigning a root and clearing a root preserve the exact stored document, including unknown members. The placement of a scenario is stored in columns of its row. A placement that an earlier build kept inside the narrative is moved to those columns by the migration, as specified by the placement upgrade contract."
+    },
     "designer-scoped-credentials": {
       "suite": "contract",
       "description": "A host credential reaches a provider connection only when its normalized endpoint and workspace are both explicitly approved by the operator. A provider without a credential of its own gets public access only. A provider that refuses the approved credential, with 401 or 403, is reported as an unavailable source, not as hidden content. Only GitHub and an Azure DevOps Services organization are admitted as endpoints, and the admitted address never keeps the host the caller wrote. An approval list that cannot be read is reported by the name of its variable and the position of the entry, without repeating the value."
+    },
+    "designer-scoped-storage": {
+      "suite": "contract",
+      "description": "Workflow writes load only the edited flows and their neighbors."
     },
     "designer-placement-upgrade": {
       "suite": "contract",

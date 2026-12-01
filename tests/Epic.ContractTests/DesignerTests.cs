@@ -1,6 +1,7 @@
 using System.Security.Cryptography;
 using System.Text;
 using System.Text.Json;
+using System.Text.Json.Nodes;
 using Epic.Database.Migrations;
 using Epic.Database.Migrations.Migrations;
 using Epic.Designer;
@@ -26,6 +27,8 @@ using Microsoft.Extensions.Options;
 using ModelContextProtocol.Protocol;
 using ModelContextProtocol.Server;
 using Xunit;
+using ScenarioNarrative = Epic.Designer.Contracts.ScenarioNarrative;
+using ScenarioPlacement = Epic.Designer.Contracts.ScenarioPlacement;
 using WorkspaceModel = Epic.Workspace.Domain.Workspace;
 
 namespace Epic.ContractTests;
@@ -37,6 +40,68 @@ public sealed class DesignerTests
 {
     private static readonly Guid s_workspace = new("10000000-0000-0000-0000-000000000010");
     private static CancellationToken Cancellation => TestContext.Current.CancellationToken;
+
+    /// <summary>
+    /// Preserves authored scenarios, stable step IDs and shared step and child ordering.
+    /// </summary>
+    [Fact]
+    [EpicRequirement("designer-scenario-flows")]
+    [EpicRequirement("designer-scoped-storage")]
+    public async Task NestedScenario_SavesMixedOrderAndRejectsInvalidMoves()
+    {
+        await using Fixture app = await Fixture.CreateAsync();
+        string domain = app.Definitions.SaveDomain(s_workspace, null, DomainInput(), Cancellation).Id;
+        var root = Guid.NewGuid();
+        var nested = Guid.NewGuid();
+        var step = Guid.NewGuid();
+        var nestedStep = Guid.NewGuid();
+        ScenarioDetail scenario = app.Processes.SaveScenario(new(s_workspace, domain, "order-acquisition", "Acquire order", Narrative()), Cancellation);
+        Assert.Null(scenario.ProcessFlowId);
+        app.Processes.SaveFlow(new(s_workspace, domain, root, "Acquisition", null, null,
+            Steps: [new(step, "Read", "Read the incoming order", 0)]), Cancellation);
+        app.Processes.SaveFlow(new(s_workspace, domain, nested, "Pricing", root, 1, ExpectedParentVersion: 0,
+            Steps: [new(nestedStep, "Price", "Compute the price", 0)]), Cancellation);
+
+        Assert.Throws<DesignerValidationException>(() => app.Processes.SetScenarioFlow(new(s_workspace, domain, scenario.Id, nested, 0), Cancellation));
+        Assert.Throws<DesignerValidationException>(() => app.Processes.SaveFlow(new(s_workspace, domain, root, "Acquisition", nested, 1,
+            ExpectedVersion: 1, ExpectedParentVersion: 0), Cancellation));
+        app.Processes.SetScenarioFlow(new(s_workspace, domain, scenario.Id, root, 0), Cancellation);
+        Assert.Throws<DesignerConflictException>(() => app.Processes.SaveFlow(new(s_workspace, domain, root, "Acquisition", null, null,
+            ExpectedVersion: 0), Cancellation));
+        Assert.Throws<DesignerValidationException>(() => app.Processes.SaveFlow(new(s_workspace, domain, root, "Acquisition", null, null,
+            ExpectedVersion: 1, Steps: [new(step, "Read", "Read the incoming order", 1)]), Cancellation));
+        app.Queries.Clear();
+        ProcessFlowResult reordered = app.Processes.SaveFlow(new(s_workspace, domain, root, "Acquisition", null, null,
+            ExpectedVersion: 1, Steps: [new(step, "Read", "Read the incoming order", 1)], ChildPositions: [new(nested, 0, 0)]), Cancellation);
+        app.Queries.AssertReadsAreScopedTo("DesignerProcessSteps", "ProcessFlowId");
+        Assert.Equal(2, reordered.Flow.StructureVersion);
+        Assert.Equal(step, Assert.Single(reordered.Steps).Id);
+        Assert.Equal([0], reordered.DirectChildPositions);
+        Assert.Equal(reordered.DirectChildPositions, app.Processes.ReadFlow(s_workspace, domain, root, Cancellation).DirectChildPositions);
+
+        ProcessFlowResult child = app.Processes.ReadFlow(s_workspace, domain, nested, Cancellation);
+        Assert.Equal(root, child.Flow.ParentFlowId);
+        Assert.Equal(0, child.Flow.Position);
+        Assert.Equal(nestedStep, Assert.Single(child.Steps).Id);
+        Assert.Equal(1, Assert.Single(reordered.Steps).Position);
+        Assert.Equal("Acquire an order", Assert.Single(app.Processes.ListScenarios(s_workspace, domain, Cancellation)).Narrative.BusinessPurpose);
+        Assert.Equal("Acquire order", Assert.Single(app.Processes.ListScenarios(s_workspace, domain, Cancellation)).Title);
+        Assert.Throws<DesignerNotFoundException>(() => app.Processes.ReadFlow(Guid.NewGuid(), domain, root, Cancellation));
+
+        string other = app.Definitions.SaveDomain(s_workspace, null, DomainInput() with { Name = "Fulfillment" }, Cancellation).Id;
+        Assert.Throws<DesignerValidationException>(() => app.Processes.SaveFlow(new(s_workspace, other, Guid.NewGuid(), "Foreign child",
+            root, 2), Cancellation));
+        var newParent = Guid.NewGuid();
+        app.Processes.SaveFlow(new(s_workspace, domain, newParent, "Quote", null, null), Cancellation);
+        Assert.Throws<DesignerConflictException>(() => app.Processes.SaveFlow(new(s_workspace, domain, nested, "Pricing", newParent, 0,
+            ExpectedVersion: 1, ExpectedParentVersion: 0, ExpectedPreviousParentVersion: 1), Cancellation));
+        app.Processes.SaveFlow(new(s_workspace, domain, nested, "Pricing", newParent, 0,
+            ExpectedVersion: 1, ExpectedParentVersion: 0, ExpectedPreviousParentVersion: 2), Cancellation);
+        Assert.Equal(3, app.Processes.ReadFlow(s_workspace, domain, root, Cancellation).Flow.StructureVersion);
+        Assert.Equal(1, app.Processes.ReadFlow(s_workspace, domain, newParent, Cancellation).Flow.StructureVersion);
+        Assert.Equal(nestedStep, Assert.Single(app.Processes.ReadFlow(s_workspace, domain, nested, Cancellation).Steps).Id);
+        Assert.Empty(app.Processes.ReadFlow(s_workspace, domain, root, Cancellation).DirectChildPositions);
+    }
 
     /// <summary>
     /// Preserves the previous module's domain and concept ownership rules through the new application boundary.
@@ -63,6 +128,10 @@ public sealed class DesignerTests
         Assert.Throws<DesignerNotFoundException>(() => app.Definitions.SaveDomain(Guid.Empty, null, DomainInput(), Cancellation));
         Assert.Throws<DesignerNotFoundException>(() => app.Definitions.ReadDomain(otherWorkspace, domain, Cancellation));
         Assert.Throws<DesignerNotFoundException>(() => app.Definitions.SaveDomain(otherWorkspace, domain, DomainInput(), Cancellation));
+        Assert.Throws<DesignerNotFoundException>(() => app.Processes.SaveFlow(new(otherWorkspace, domain, Guid.NewGuid(),
+            "Foreign context", null, null), Cancellation));
+        Assert.Throws<DesignerNotFoundException>(() => app.Processes.SaveScenario(new(otherWorkspace, domain, "foreign", "Foreign context",
+            Narrative()), Cancellation));
         Assert.Equal(root.Id, Assert.Single(model.Relationships).SourceId);
         Assert.Equal(member.Id, model.Relationships[0].TargetId);
         Assert.Equal(field, Assert.Single(model.Fields));
@@ -96,6 +165,87 @@ public sealed class DesignerTests
         Assert.Throws<DesignerConflictException>(() => app.Definitions.SaveRelationship(s_workspace, domain, root.Id, "quote",
             member.Id, "References", replaced.Version, Cancellation));
         Assert.Equal(recreated, Assert.Single(app.Definitions.ReadDomain(s_workspace, domain, Cancellation).Relationships));
+    }
+
+    /// <summary>
+    /// Protects version-zero records when a workflow request omits its version.
+    /// </summary>
+    [Fact]
+    [EpicRequirement("designer-scenario-flows")]
+    [EpicRequirement("designer-scenario-order")]
+    public void WorkflowEdits_RequireAnExplicitVersionAndAcceptZero()
+    {
+        var flow = Guid.NewGuid();
+        VerifyVersion(new ReorderScenarios(s_workspace, "orders", "Quotes", [new("sell", 0)]),
+            request => request["order"]![0]!.AsObject(), request => Assert.Equal(0L, Assert.Single(request.Order).ExpectedVersion));
+        VerifyVersion(new SetScenarioFlow(s_workspace, "orders", "sell", null, 0),
+            request => request, request =>
+            {
+                Assert.Equal(0L, request.ExpectedVersion);
+                Assert.Null(request.ProcessFlowId);
+            }, "processFlowId");
+        VerifyVersion(new SaveProcessFlow(s_workspace, "orders", flow, "Quote", null, null,
+            ChildPositions: [new(Guid.NewGuid(), 0, 0)]), request => request["childPositions"]![0]!.AsObject(),
+            request =>
+            {
+                Assert.Equal(0L, Assert.Single(request.ChildPositions!).ExpectedVersion);
+                Assert.Equal(0, Assert.Single(request.ChildPositions!).Position);
+            }, "position");
+
+        static void VerifyVersion<T>(T request, Func<JsonObject, JsonObject> versionedPart, Action<T> verify, params string[] otherRequired)
+            where T : class
+        {
+            JsonObject json = JsonSerializer.SerializeToNode(request, ModuleContract.Json)!.AsObject();
+            verify(json.Deserialize<T>(ModuleContract.Json)!);
+
+            foreach (string field in otherRequired.Prepend("expectedVersion"))
+            {
+                JsonObject incomplete = json.DeepClone().AsObject();
+                Assert.True(versionedPart(incomplete).Remove(field));
+                JsonException error = Assert.Throws<JsonException>(() => incomplete.Deserialize<T>(ModuleContract.Json));
+                Assert.Contains(field, error.Message, StringComparison.Ordinal);
+            }
+        }
+    }
+
+    /// <summary>
+    /// Keeps child editors current when an unchanged position is part of a parent edit.
+    /// </summary>
+    [Fact]
+    [EpicRequirement("designer-scenario-flows")]
+    public async Task ChildPositions_CheckAllVersionsAndAdvanceOnlyMovedChildren()
+    {
+        await using Fixture app = await Fixture.CreateAsync();
+        string domain = app.Definitions.SaveDomain(s_workspace, null, DomainInput(), Cancellation).Id;
+        var root = Guid.NewGuid();
+        var moved = Guid.NewGuid();
+        var retained = Guid.NewGuid();
+        app.Processes.SaveFlow(new(s_workspace, domain, root, "Root", null, null), Cancellation);
+        app.Processes.SaveFlow(new(s_workspace, domain, moved, "Moved", root, 0, ExpectedParentVersion: 0), Cancellation);
+        app.Processes.SaveFlow(new(s_workspace, domain, retained, "Retained", root, 1, ExpectedParentVersion: 1), Cancellation);
+        var edit = new SaveProcessFlow(s_workspace, domain, root, "Root", null, null, ExpectedVersion: 2,
+            ChildPositions: [new(moved, 2, 0), new(retained, 1, 1)]);
+
+        Assert.Throws<DesignerValidationException>(() => app.Processes.SaveFlow(edit with { Steps = [null!] }, Cancellation));
+        Assert.Throws<DesignerValidationException>(() => app.Processes.SaveFlow(edit with { ChildPositions = [null!] }, Cancellation));
+        Assert.Throws<DesignerConflictException>(() => app.Processes.SaveFlow(edit, Cancellation));
+        Assert.Equal(2L, Read(root).StructureVersion);
+        ProcessFlowDetail before = Read(moved);
+        Assert.Equal(0, before.Position);
+        Assert.Equal(0L, before.StructureVersion);
+
+        ProcessFlowResult result = app.Processes.SaveFlow(edit with
+        {
+            ChildPositions = [new(moved, 2, 0), new(retained, 1, 0)]
+        }, Cancellation);
+        Assert.Equal(3L, result.Flow.StructureVersion);
+        Assert.Equal([1, 2], result.DirectChildPositions);
+        ProcessFlowDetail after = Read(moved);
+        Assert.Equal(2, after.Position);
+        Assert.Equal(1L, after.StructureVersion);
+        Assert.Equal(0L, Read(retained).StructureVersion);
+
+        ProcessFlowDetail Read(Guid id) => app.Processes.ReadFlow(s_workspace, domain, id, Cancellation).Flow;
     }
 
     /// <summary>
@@ -135,6 +285,135 @@ public sealed class DesignerTests
         app.Definitions.RemoveField(s_workspace, domain.Id, order.Id, note.Id, note.Version, Cancellation);
         DomainModel model = app.Definitions.ReadDomain(s_workspace, domain.Id, Cancellation);
         Assert.Equal("money", Assert.Single(model.Fields).DataType);
+    }
+
+    /// <summary>
+    /// Pins the stored scenario narrative so a renamed member cannot orphan retained rows.
+    /// </summary>
+    [Fact]
+    [EpicRequirement("designer-stored-scenario-format")]
+    public async Task ScenarioNarrative_IsStoredUnderFrozenNamesAndReadsRetainedRows()
+    {
+        await using Fixture app = await Fixture.CreateAsync();
+        string domain = app.Definitions.SaveDomain(s_workspace, null, DomainInput(), Cancellation).Id;
+        var narrative = new ScenarioNarrative("Sell energy", new(["Has a client"], ["Prices are known"]),
+            new("Sales", "A request arrives", ["Usage"], ["Offer a price"]), ["The client signs"],
+            [new("Invalid connection", "The offer stops", "Who repairs it")], [new("Which tariff applies", "The offer")],
+            "Chapter 2", new("Orders", "Intake", 1, 0, true), "graph TD");
+        app.Processes.SaveScenario(new(s_workspace, domain, "sell", "Sell", narrative), Cancellation);
+
+        const string Stored = """{"BusinessPurpose":"Sell energy","Preconditions":["Has a client"],"Assumptions":["Prices are known"],"Participant":"Sales","Trigger":"A request arrives","InformationUsed":["Usage"],"Actions":["Offer a price"],"SuccessfulOutcome":["The client signs"],"AlternativeOutcomes":[{"Title":"Invalid connection","Outcome":"The offer stops","Unresolved":"Who repairs it"}],"OpenQuestions":[{"Question":"Which tariff applies","Blocks":"The offer"}],"SourceSections":"Chapter 2","ProcessDiagram":"graph TD"}""";
+        Assert.Equal(Stored, StoredNarrative(app, "sell"));
+
+        const string Retained = """{ "BusinessPurpose": "Sell energy", "Participant": "Sales", "Trigger": "A request arrives", "Placement": { "Section": "Elsewhere", "Position": 9 }, "Later": true }""";
+        StoredNarrative(app, "sell", Retained);
+        ScenarioDetail retained = Assert.Single(app.Processes.ListScenarios(s_workspace, domain, Cancellation));
+        Assert.Equal("Sales", retained.Narrative.Interaction.Participant);
+        Assert.Empty(retained.Narrative.StartingFacts.Preconditions);
+        Assert.Empty(retained.Narrative.SuccessfulOutcome);
+        Assert.Empty(retained.Narrative.AlternativeOutcomes);
+        Assert.Equal("", retained.Narrative.SourceSections);
+        Assert.Equal(narrative.Placement, retained.Narrative.Placement);
+        Assert.Null(retained.Narrative.ProcessDiagram);
+
+        var root = Guid.NewGuid();
+        app.Processes.SaveFlow(new(s_workspace, domain, root, "Root", null, null), Cancellation);
+        ScenarioDetail assigned = app.Processes.SetScenarioFlow(new(s_workspace, domain, retained.Id, root, retained.Version), Cancellation);
+        Assert.Equal(root, assigned.ProcessFlowId);
+        Assert.Equal(retained.Version + 1, assigned.Version);
+        Assert.Equal(root, Assert.Single(app.Processes.ListScenarios(s_workspace, domain, Cancellation)).ProcessFlowId);
+        Assert.Equal(Retained, StoredNarrative(app, retained.Id));
+
+        ScenarioDetail cleared = app.Processes.SetScenarioFlow(new(s_workspace, domain, assigned.Id, null, assigned.Version), Cancellation);
+        Assert.Equal(assigned.Version + 1, cleared.Version);
+        Assert.Null(Assert.Single(app.Processes.ListScenarios(s_workspace, domain, Cancellation)).ProcessFlowId);
+        Assert.Equal(Retained, StoredNarrative(app, retained.Id));
+    }
+
+    /// <summary>
+    /// Moves the placement that earlier builds kept in the narrative document to the placement columns.
+    /// </summary>
+    [Fact]
+    [EpicRequirement("designer-stored-scenario-format")]
+    public async Task RetainedPlacement_MovesFromTheNarrativeDocumentToItsColumns()
+    {
+        await using Fixture app = await Fixture.CreateAsync();
+        string domain = app.Definitions.SaveDomain(s_workspace, null, DomainInput(), Cancellation).Id;
+        var placement = new ScenarioPlacement("Orders", "Intake", 1, 0, true);
+        foreach (string id in new[] { "sell", "copy", "loose", "plain" })
+        {
+            app.Processes.SaveScenario(new(s_workspace, domain, id, id, Narrative()), Cancellation);
+        }
+
+        // The rows as an earlier build left them: no placement columns, the placement inside the document.
+        const string start = """{"BusinessPurpose":"Sell","Participant":"Sales","Trigger":"A request","Placement":""";
+        StoredNarrative(app, "sell", start + """{"Section":"Orders","Group":"Intake","SectionOrder":1,"Position":0,"IsGroupOverview":true},"ProcessDiagram":"graph TD"}""");
+        StoredNarrative(app, "copy", start + """{"Section":"Orders","Group":"Intake","SectionOrder":1,"Position":1,"IsGroupOverview":true}}""");
+        StoredNarrative(app, "loose", start + """{"Group":"","Position":-4,"IsGroupOverview":true}}""");
+        StoredNarrative(app, "plain", """{"BusinessPurpose":"Sell","Participant":"Sales","Trigger":"A request","Placement":null}""");
+
+        using (var connection = new SqliteConnection(EpicDatabase.ConnectionString(app.DatabasePath)))
+        {
+            connection.Open();
+            foreach (string statement in new[]
+            {
+                _20261129154506_AddScenarioPlacementAndRelationshipVersion.MovePlacementToColumns,
+                _20261129154506_AddScenarioPlacementAndRelationshipVersion.RemovePlacementFromNarrative
+            })
+            {
+                using SqliteCommand command = connection.CreateCommand();
+                command.CommandText = statement;
+                command.ExecuteNonQuery();
+            }
+        }
+
+        Assert.Equal("""{"BusinessPurpose":"Sell","Participant":"Sales","Trigger":"A request","ProcessDiagram":"graph TD"}""", StoredNarrative(app, "sell"));
+        ScenarioDetail[] moved = app.Processes.ListScenarios(s_workspace, domain, Cancellation);
+        Assert.Equal(["sell", "copy", "loose", "plain"], moved.Select(item => item.Id));
+        Assert.Equal(placement with { IsGroupOverview = false }, moved[0].Narrative.Placement);
+        Assert.Equal(placement with { Position = 1 }, moved[1].Narrative.Placement);
+        Assert.Equal(new ScenarioPlacement("", null, int.MaxValue, 0), moved[2].Narrative.Placement);
+        Assert.Null(moved[3].Narrative.Placement);
+        Assert.All(moved, item => Assert.DoesNotContain("Placement", StoredNarrative(app, item.Id), StringComparison.Ordinal));
+    }
+
+    /// <summary>
+    /// Keeps the order of a section intact when a scenario is saved into it.
+    /// </summary>
+    [Fact]
+    [EpicRequirement("designer-scenario-order")]
+    public async Task SavedScenario_JoinsItsSectionWithoutChangingTheOrderOfTheOthers()
+    {
+        await using Fixture app = await Fixture.CreateAsync();
+        string domain = app.Definitions.SaveDomain(s_workspace, null, DomainInput(), Cancellation).Id;
+        ScenarioDetail first = Add("first", 0);
+        Add("second", 1, "Intake");
+        Add("third", 2, "Intake");
+        Add("fourth", 3);
+
+        Assert.Throws<DesignerValidationException>(() => Add("reordering", 4, sectionOrder: 0));
+        Assert.Throws<DesignerValidationException>(() => Add("taken", 1));
+        Assert.Throws<DesignerValidationException>(() => Add("splitting", 4, "Intake"));
+        Assert.Throws<DesignerValidationException>(() => app.Processes.SaveScenario(new(s_workspace, domain, first.Id, first.Title,
+            first.Narrative with { Placement = first.Narrative.Placement! with { Position = 2 } }, first.Version), Cancellation));
+        Assert.Equal(["first", "second", "third", "fourth"], Listed().Select(item => item.Id));
+        Assert.All(Listed(), item => Assert.Equal(0L, item.Version));
+
+        ScenarioDetail renamed = app.Processes.SaveScenario(new(s_workspace, domain, first.Id, "Renamed", first.Narrative, first.Version), Cancellation);
+        Assert.Equal(first.Narrative.Placement, renamed.Narrative.Placement);
+        Add("fifth", 4);
+        ScenarioDetail moved = app.Processes.SaveScenario(new(s_workspace, domain, first.Id, "Renamed",
+            first.Narrative with { Placement = first.Narrative.Placement! with { Position = 5 } }, renamed.Version), Cancellation);
+        Assert.Equal(5, moved.Narrative.Placement!.Position);
+        Assert.Equal(["second", "third", "fourth", "fifth", "first"], Listed().Select(item => item.Id));
+        Add("elsewhere", 0, section: "Returns", sectionOrder: 1);
+        Assert.Equal("elsewhere", Listed()[0].Id);
+
+        ScenarioDetail Add(string id, int position, string? group = null, string section = "Quotes", int sectionOrder = 3) =>
+            app.Processes.SaveScenario(new(s_workspace, domain, id, id,
+                Narrative() with { Placement = new(section, group, sectionOrder, position) }), Cancellation);
+
+        ScenarioDetail[] Listed() => app.Processes.ListScenarios(s_workspace, domain, Cancellation);
     }
 
     /// <summary>
@@ -332,12 +611,114 @@ public sealed class DesignerTests
         Assert.Contains("UNIQUE constraint failed", duplicateError.Message, StringComparison.Ordinal);
     }
 
+    /// <summary>
+    /// Persists sidebar positions as one versioned section edit and preserves grouping and authored content.
+    /// </summary>
+    [Fact]
+    [EpicRequirement("designer-scenario-order")]
+    [EpicRequirement("designer-stored-scenario-format")]
+    public async Task ReorderScenarios_RejectsStaleAndSplitOrdersAndPreservesUnfiledScenarios()
+    {
+        await using Fixture app = await Fixture.CreateAsync();
+        string domain = app.Definitions.SaveDomain(s_workspace, null, DomainInput(), Cancellation).Id;
+        var flow = Guid.NewGuid();
+        ScenarioDetail first = Add("select", 0, root: flow);
+        ScenarioDetail groupFirst = Add("prepare", 1, "Normalization", isGroupOverview: true);
+        ScenarioDetail groupLast = Add("normalize", 2, "Normalization");
+        ScenarioDetail last = Add("show", 3);
+        ScenarioDetail outside = Add("other", 0, section: "Another section");
+        ScenarioOrderItem[] original = MakeOrder(first, groupFirst, groupLast, last);
+        Assert.Throws<DesignerConflictException>(() => Add("duplicate-overview", 4, "Normalization", isGroupOverview: true));
+        Assert.Throws<DesignerValidationException>(() => Add("ungrouped-overview", 4, isGroupOverview: true));
+
+        Assert.Throws<DesignerValidationException>(() => Reorder("Quotes", MakeOrder(last, groupFirst, first, groupLast)));
+        Assert.Throws<DesignerConflictException>(() => Reorder("Quotes", MakeOrder(first, groupFirst, groupLast, outside)));
+        Assert.Throws<DesignerConflictException>(() => Reorder("Quotes", original[..^1]));
+        Assert.Throws<DesignerConflictException>(() => Reorder("Quotes", MakeOrder(last, groupFirst, first, first)));
+
+        const string Retained = """{ "BusinessPurpose": "Acquire an order", "ProcessDiagram": "flowchart TD\nA --> B", "Later": { "kept": true } }""";
+        StoredNarrative(app, first.Id, Retained);
+        using (var connection = new SqliteConnection(EpicDatabase.ConnectionString(app.DatabasePath)))
+        {
+            connection.Open();
+            using SqliteCommand command = connection.CreateCommand();
+            command.CommandText = "UPDATE DesignerScenarios SET SectionOrder = CASE Id WHEN 'other' THEN 2147483647 ELSE 5 END WHERE Id IN ('other', 'select');";
+            Assert.Equal(2, command.ExecuteNonQuery());
+        }
+
+        ScenarioDetail rankRepair = Reorder("Quotes", original)[0];
+        Assert.Equal(0, rankRepair.Narrative.Placement!.Position);
+        Assert.Equal(0, rankRepair.Narrative.Placement.SectionOrder);
+        Assert.Equal(1L, rankRepair.Version);
+        Assert.Equal(rankRepair, app.Processes.ListScenarios(s_workspace, domain, Cancellation).Single(item => item.Id == first.Id));
+        first = rankRepair;
+        ScenarioDetail[] reordered = Reorder("Quotes", MakeOrder(last, groupLast, groupFirst, first));
+        Assert.Equal(new[] { last.Id, groupLast.Id, groupFirst.Id, first.Id }, reordered.Select(item => item.Id));
+        Assert.Equal(new[] { 0, 1, 2, 3 }, reordered.Select(item => item.Narrative.Placement!.Position));
+        Assert.Equal(new long[] { 1, 1, 1, 2 }, reordered.Select(item => item.Version));
+        Assert.Equal("Normalization", reordered[1].Narrative.Placement!.Group);
+        Assert.True(reordered[2].Narrative.Placement!.IsGroupOverview);
+        Assert.Equal(flow, reordered[^1].ProcessFlowId);
+        Assert.Equal(first.Narrative.BusinessPurpose, reordered[^1].Narrative.BusinessPurpose);
+        Assert.Equal(first.Narrative.ProcessDiagram, reordered[^1].Narrative.ProcessDiagram);
+        Assert.Equal(Retained, StoredNarrative(app, first.Id));
+        Assert.Throws<DesignerConflictException>(() => Reorder("Quotes", original));
+        Assert.Equal(reordered.Select(item => item.Version), Reorder("Quotes", MakeOrder(reordered)).Select(item => item.Version));
+        ScenarioDetail[] after = app.Processes.ListScenarios(s_workspace, domain, Cancellation);
+        Assert.Equal(outside.Version, Assert.Single(after, item => item.Id == outside.Id).Version);
+        Assert.Equal(reordered.Select(item => item.Id), after.Where(item => item.Narrative.Placement?.Section == "Quotes").Select(item => item.Id));
+
+        ScenarioDetail unfiled = app.Processes.SaveScenario(new(s_workspace, domain, "unfiled", "Unfiled", Narrative()), Cancellation);
+        ScenarioDetail legacy = app.Processes.SaveScenario(new(s_workspace, domain, "legacy", "Legacy", Narrative()), Cancellation);
+        ScenarioDetail[] unfiledOrder = Reorder("", MakeOrder(unfiled, legacy));
+        Assert.All(unfiledOrder, item => Assert.Equal("", item.Narrative.Placement!.Section));
+        Assert.Equal(reordered.Select(item => item.Id).Append(outside.Id).Concat(unfiledOrder.Select(item => item.Id)),
+            app.Processes.ListScenarios(s_workspace, domain, Cancellation).Select(item => item.Id));
+        ScenarioDetail edited = app.Processes.SaveScenario(new(s_workspace, domain, unfiled.Id, "Renamed",
+            unfiledOrder[0].Narrative, unfiledOrder[0].Version), Cancellation);
+        Assert.Equal(0, edited.Narrative.Placement!.Position);
+
+        ScenarioDetail Add(string id, int position, string? group = null, Guid? root = null, string section = "Quotes",
+            bool isGroupOverview = false) => app.Processes.SaveScenario(new(s_workspace, domain, id, id,
+                Narrative() with { Placement = new(section, group, 0, position, isGroupOverview), ProcessDiagram = "flowchart TD\nA --> B" },
+                NewProcessFlowId: root), Cancellation);
+
+        ScenarioDetail[] Reorder(string section, ScenarioOrderItem[] order) =>
+            app.Processes.ReorderScenarios(new(s_workspace, domain, section, order), Cancellation);
+
+        static ScenarioOrderItem[] MakeOrder(params ScenarioDetail[] scenarios) =>
+            scenarios.Select(item => new ScenarioOrderItem(item.Id, item.Version)).ToArray();
+    }
+
+    private static string StoredNarrative(Fixture app, string scenarioId, string? replacement = null)
+    {
+        using var connection = new SqliteConnection(EpicDatabase.ConnectionString(app.DatabasePath));
+        connection.Open();
+        using SqliteCommand command = connection.CreateCommand();
+        command.CommandText = replacement is null
+            ? "SELECT Narrative FROM DesignerScenarios WHERE Id = $id;"
+            : "UPDATE DesignerScenarios SET Narrative = $narrative WHERE Id = $id RETURNING Narrative;";
+        command.Parameters.AddWithValue("$id", scenarioId);
+        if (replacement is not null)
+        {
+            command.Parameters.AddWithValue("$narrative", replacement);
+        }
+
+        return (string)command.ExecuteScalar()!;
+    }
+
+
     private static DomainInput DomainInput() => new("Order acquisition", "Acquire customer orders.", null, null, null, "Draft");
+
+
+    private static ScenarioNarrative Narrative() => new("Acquire an order", new(["Customer exists"], []),
+        new("Sales", "Customer requests a quote", ["Customer reference"], ["Read an incoming order"]), ["Order placed"], [], [], "Acquisition");
 
     private sealed class Fixture(TemporaryDirectory directory, ServiceProvider services, DesignerQueryLog queries)
         : IAsyncDisposable
     {
         public IDesignerDefinitions Definitions => services.GetRequiredService<IDesignerDefinitions>();
+        public IDesignerProcesses Processes => services.GetRequiredService<IDesignerProcesses>();
         public IWorkspaceCatalogQueryService Catalog => services.GetRequiredService<IWorkspaceCatalogQueryService>();
         public DesignerQueryLog Queries => queries;
         public string DatabasePath => Path.Combine(directory.Path, "designer.db");
