@@ -1,4 +1,5 @@
 using Epic.Reviews.Contracts;
+using Epic.Reviews.Contracts.PullRequests;
 using Epic.Reviews.Data.Sql.RowMappers;
 using Epic.Reviews.Data.Sql.Rows;
 
@@ -20,21 +21,24 @@ public sealed class SqliteFindingCommentPublicationStorage(ReviewsUnitOfWork uni
     private const string UncertainCompletion = "The comment outcome may not have been recorded. Check the pull request before posting again with the same operation key.";
 
     /// <inheritdoc />
-    public async Task<FindingCommentClaim> ClaimAsync(PostFindingComment command, ReadOnlyMemory<byte> fingerprint, CancellationToken cancellationToken)
+    public async Task<FindingCommentClaim> ClaimAsync(PostFindingComment command, PullRequestLocatorDto target, CancellationToken cancellationToken,
+        PullRequestLocatorDto? observedTarget = null)
     {
         ArgumentNullException.ThrowIfNull(command);
+        byte[] fingerprint = RegistrationFingerprint.ForComment(command, target);
         await using ReviewsDbContext db = await unitOfWork.BeginWriteAsync(cancellationToken).ConfigureAwait(false);
         try
         {
             FindingCommentPublicationRow? row = await db.PublicationStore.FindAsync(command.OperationKey, cancellationToken).ConfigureAwait(false);
             if (row is not null)
             {
-                if (!row.RequestFingerprint.AsSpan().SequenceEqual(fingerprint.Span))
+                FindingCommentReceipt retained = PublicationRowMapper.ToReceipt(row);
+                if (!row.RequestFingerprint.AsSpan().SequenceEqual(fingerprint)
+                    && !MatchesClaim(row, command, target, retained, observedTarget))
                 {
                     throw new ReviewConflictException("The comment operation key already belongs to different content or placement.");
                 }
 
-                FindingCommentReceipt retained = PublicationRowMapper.ToReceipt(row);
                 if (retained.Status != FindingCommentStatus.Rejected)
                 {
                     await ReviewsUnitOfWork.SaveAndCommitAsync(db, UncertainClaim, cancellationToken).ConfigureAwait(false);
@@ -54,11 +58,12 @@ public sealed class SqliteFindingCommentPublicationStorage(ReviewsUnitOfWork uni
                 PostedAt: null);
             if (row is null)
             {
-                db.PublicationStore.Add(receipt, fingerprint);
+                db.PublicationStore.Add(receipt, fingerprint, target);
             }
             else
             {
-                PublicationRowMapper.Apply(receipt, row);
+                row.RequestFingerprint = fingerprint;
+                PublicationRowMapper.Apply(receipt, row, target);
             }
 
             await ReviewsUnitOfWork.SaveAndCommitAsync(db, UncertainClaim, cancellationToken).ConfigureAwait(false);
@@ -68,6 +73,15 @@ public sealed class SqliteFindingCommentPublicationStorage(ReviewsUnitOfWork uni
         {
             throw translated;
         }
+    }
+
+    private static bool MatchesClaim(FindingCommentPublicationRow row, PostFindingComment command, PullRequestLocatorDto target,
+        FindingCommentReceipt retained, PullRequestLocatorDto? observedTarget)
+    {
+        PullRequestLocatorDto? original = retained.Comment?.PullRequest ?? PublicationRowMapper.ClaimTarget(row) ?? observedTarget;
+        return target.Repository.Provider == "github" && original is not null && original.Repository.Provider == target.Repository.Provider
+            && original.Repository.NativeRepositoryId == target.Repository.NativeRepositoryId && original.Reference == target.Reference
+            && row.RequestFingerprint.AsSpan().SequenceEqual(RegistrationFingerprint.ForComment(command, original));
     }
 
     /// <inheritdoc />
@@ -87,7 +101,8 @@ public sealed class SqliteFindingCommentPublicationStorage(ReviewsUnitOfWork uni
                 return retained;
             }
 
-            PublicationRowMapper.Apply(receipt, row);
+            PullRequestLocatorDto? target = receipt.Comment is null ? PublicationRowMapper.ClaimTarget(row) : null;
+            PublicationRowMapper.Apply(receipt, row, target);
             await ReviewsUnitOfWork.SaveAndCommitAsync(db, UncertainCompletion, cancellationToken).ConfigureAwait(false);
             return receipt;
         }

@@ -111,6 +111,13 @@ internal sealed class PullRequestStore(ReviewsDbContext db)
             return added;
         }
 
+        if (verifiedTransfer && retained.ProviderOrganization != target.Organization)
+        {
+            var original = new PullRequestLocatorDto(
+                new ProviderRepositoryDto(retained.Provider, retained.ProviderOrganization, retained.NativeRepositoryId), retained.ProviderPrKey);
+            await db.PublicationStore.PreserveClaimTargetsAsync(retained.PullRequestId, original, cancellationToken).ConfigureAwait(false);
+        }
+
         var pullRequest = PullRequestRowMapper.ToPullRequest(retained, verifiedTransfer ? target : null);
         pullRequest.ApplyObservation(observation);
         PullRequestRowMapper.Apply(pullRequest, retained);
