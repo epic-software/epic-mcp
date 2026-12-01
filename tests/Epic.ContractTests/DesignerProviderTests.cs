@@ -93,6 +93,7 @@ public sealed class DesignerProviderTests
         using var reader = new HostedRepositoryReader(new HttpClient(new CallbackHandler(request =>
         {
             queries.Add(request.RequestUri!.Query);
+            Assert.InRange(queries.Count, 1, 2);
             return queries.Count == 1
                 ? RefPage(HttpStatusCode.OK, false, continuation)
                 : RefPage(finalStatus, exact, finalToken);

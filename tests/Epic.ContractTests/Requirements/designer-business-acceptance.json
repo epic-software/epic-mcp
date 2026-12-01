@@ -6,7 +6,7 @@
     },
     "designer-github-secondary-throttling": {
       "suite": "contract",
-      "description": "A GitHub 403 that identifies secondary throttling in its bounded error message is unavailable even without a retry header or depleted primary quota. Other anonymous 403 responses remain hidden."
+      "description": "A GitHub 403 that identifies secondary throttling in its bounded error message is unavailable even without a retry header or depleted primary quota. An anonymous GitHub 403 with no throttling signal remains hidden."
     },
     "designer-scoped-credentials": {
       "suite": "contract",
