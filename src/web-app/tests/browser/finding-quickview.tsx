@@ -43,6 +43,7 @@ function Quickview() {
   const pageId = useSyncExternalStore(subscribeToRoute, () => location.hash.slice(1) || (params.has("flags") ? "review/flags" : "review/findings"))
   const route = parseReviewRoute(pageId)
   const [filters, setFilters] = useState(emptyReviewFilters)
+  const [grouping, setGrouping] = useState<import("@/viewmodels/findings").ReviewGrouping>("severity")
   const [url, setUrl] = useState("")
   const [publications, setPublications] = useState<FindingCommentReceipt[]>([])
   const [requests, setRequests] = useState<PostFindingComment[]>([])
@@ -93,7 +94,7 @@ function Quickview() {
   return <>
     <ReviewPage model={liveModel} route={route} detail={route?.record?.kind === "Finding" ? findingDetail(liveModel, route.record.id) : null}
       flag={null} detailStatus="ready" onRetryDetail={async () => {}}
-      collection="findings" filters={filters} setFilters={setFilters}
+      collection="findings" filters={filters} setFilters={setFilters} grouping={grouping} setGrouping={setGrouping}
       loading={false} loadError={false} refreshFailedAfterDecision={false} onRefresh={async () => {}} hasMore={false} onLoadMore={async () => {}}
       onDecideFlag={async () => { throw new Error("Unexpected decision") }} decisionAttempts={{}} onReadDetail={readDetail}
       onPostComment={postComment} onReadIssueTarget={readIssueTarget} onOpenIssue={openIssue} onReadIssueAttempts={async () => issues}

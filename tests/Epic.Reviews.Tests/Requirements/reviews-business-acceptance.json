@@ -44,14 +44,16 @@
       ]
     },
     "BR-REVIEW-PROVENANCE": {
-      "statement": "Advancing current Finding content or changing a Note preserves accepted initial evidence. Evidence authorship, Flag raising and decision attribution remain separate facts. A new Flag requires the reviewed branch and full Git commit SHA. It retains both and the server-recorded raising time through replays, evidence edits and terminal decisions. List and detail reads expose the original source. Existing records without branch and commit retain their raising time and report the source as unrecorded. A refused database downgrade preserves the Flag source columns and migration history. Notes retain their owning Finding and original creation provenance.",
+      "statement": "Advancing current Finding content or changing a Note preserves accepted initial evidence. Evidence authorship, Flag raising and decision attribution remain separate facts. A new Flag requires a full Git commit SHA and accepts a branch when known. A detached checkout with no known branch omits the branch or supplies null. Blank branches and literal HEAD are invalid. Store the SHA in lowercase so a case-only SHA change can replay the same receipt. Branch names remain case-sensitive. Retain the source and server-recorded raising time through replays, edits and decisions. List and detail reads return one optional source independently of pull request scope. SQLite keeps both source columns or neither and represents an unknown branch only alongside a known commit. Upgrading a Flag from the preceding schema preserves its raising time, leaves its source absent and allows a decision. A downgrade to the preceding schema is refused without changing the source columns or migration history. Notes retain their owning Finding and original creation provenance.",
       "sources": [
         "src/Epic.Reviews.Domain/Finding/Finding.cs",
         "src/Epic.Reviews.Domain/Note.cs",
         "src/Epic.Reviews.Domain/Flag/FlagSource.cs",
         "src/Epic.Reviews/FlagRegistrationService.cs",
         "src/Epic.Database.Migrations/Migrations/20261127231329_AddFlagSource.cs",
-        "src/Epic.Reviews.Contracts/ReviewQueries.cs"
+        "src/Epic.Reviews.Contracts/ReviewQueries.cs",
+        "src/Epic.Reviews.Data.Sql/Configurations/FlagConfiguration.cs",
+        "tests/Epic.ContractTests/SupersededHistoryTests.cs"
       ]
     },
     "BR-REVIEW-EVIDENCE": {

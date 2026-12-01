@@ -6,6 +6,10 @@ export type ReadOutcome = "loaded" | "failed" | "cancelled"
 type RefreshReason = "startup" | "user" | "decision"
 const cancelled = () => new DOMException("Review session ended.", "AbortError")
 
+class SupersededFlagRead extends DOMException {
+  constructor() { super("The Flag evidence changed. Reload its current revision.", "AbortError") }
+}
+
 export function createReviewQueries(gateway: ReviewReader, state: ReviewStateStore) {
   let session: AbortController | undefined
   let page: AbortController | undefined
@@ -44,10 +48,10 @@ export function createReviewQueries(gateway: ReviewReader, state: ReviewStateSto
       combined.throwIfAborted()
       if (!isCurrent(active)) throw cancelled()
       if (!state.flag(detail, readVersion))
-        throw new DOMException("The Flag evidence changed. Reload its current revision.", "AbortError")
+        throw new SupersededFlagRead()
     }
   }
-  async function selectDetail(record: ReviewRecord | null): Promise<void> {
+  async function selectDetail(record: ReviewRecord | null, restart = false): Promise<void> {
     if (!record) {
       selected?.controller.abort()
       selected = undefined
@@ -55,11 +59,15 @@ export function createReviewQueries(gateway: ReviewReader, state: ReviewStateSto
       return
     }
     const active = requireSession()
-    if (selected?.record.id === record.id && selected.record.kind === record.kind) return selected.promise
+    if (!restart && selected?.record.id === record.id && selected.record.kind === record.kind) return selected.promise
     selected?.controller.abort()
     const controller = new AbortController()
     state.select(record, "loading")
-    const request = readDetail(record.kind, record.id, controller.signal).then(() => {
+    const read = () => readDetail(record.kind, record.id, controller.signal)
+    const request = read().catch(error => {
+      if (error instanceof SupersededFlagRead) return read()
+      throw error
+    }).then(() => {
       if (isCurrent(active) && !controller.signal.aborted) state.select(record, "ready")
     }, () => {
       if (isCurrent(active) && !controller.signal.aborted) {
@@ -69,17 +77,21 @@ export function createReviewQueries(gateway: ReviewReader, state: ReviewStateSto
     selected = { record, revisionId: record.kind === "Flag" ? flagRevision(record.id) : undefined, controller, promise: request }
     return request
   }
+  function reloadSelectedFlag(id: string) {
+    const record = state.getSnapshot().selectedDetail.record
+    if (record?.kind === "Flag" && record.id === id) return selectDetail(record, true)
+  }
   function refreshSelectedDetail(reason: RefreshReason | "pagination") {
     const current = state.getSnapshot()
     const record = current.selectedDetail.record
     if (!record) return
     if (record.kind === "Flag") {
+      const revisionId = flagRevision(record.id)
+      if (reason === "user" && !revisionId) return selectDetail(record, true)
       if (current.flagDetails[record.id]) return
       if (selected) {
-        const revisionId = flagRevision(record.id)
         if (!revisionId || !selected.revisionId || revisionId === selected.revisionId) return
-        selected.controller.abort()
-        selected = undefined
+        return selectDetail(record, true)
       }
     } else if (selected || reason === "pagination" || reason !== "user" && current.findingDetails[record.id]) {
       return
@@ -138,5 +150,5 @@ export function createReviewQueries(gateway: ReviewReader, state: ReviewStateSto
       return "failed"
     }
   }
-  return { start, dispose, refresh, loadMore, readDetail, selectDetail, requireSession, isCurrent, invalidatePage }
+  return { start, dispose, refresh, loadMore, readDetail, selectDetail, reloadSelectedFlag, requireSession, isCurrent, invalidatePage }
 }

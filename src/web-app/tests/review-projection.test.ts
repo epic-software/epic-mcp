@@ -1,7 +1,7 @@
 import assert from "node:assert/strict"
 import { test } from "node:test"
 import { projectRevision, projectReviews } from "../src/lib/review-projection.ts"
-import { flagDetail, findingDetail, reviewRows } from "../src/lib/finding-navigation.ts"
+import { emptyReviewFilters, filterReviewRows, flagDetail, findingDetail, reviewRows } from "../src/lib/finding-navigation.ts"
 import type { EvidenceRevision, FindingDetail, FindingSummary, FlagDetail, FlagSummary } from "../src/lib/review-contracts.ts"
 
 const revision: EvidenceRevision = {
@@ -25,7 +25,7 @@ const scope = { repositoryId: "catalog-id", repositoryName: "Repository", pullRe
 const raisedBy = { name: "Flag raiser", raisedAt: "2026-11-12T10:00:00Z", flagDisplayId: "FLG-1" }
 const finding: FindingSummary = { id: "finding", displayId: "FND-1", scope, revision: summaryRevision, initialRevisionId: revision.id,
   sourceFlagId: "flag", raisedBy, createdAt: raisedBy.raisedAt, updatedAt: raisedBy.raisedAt }
-const flag: FlagSummary = { id: "flag", displayId: "FLG-1", scope, revision: summaryRevision, status: "Accepted", raisedBy, branch: "feature/retry", commit: "4f8a2c17cfc14e1dad44cf103ebc2edc19c74207",
+const flag: FlagSummary = { id: "flag", displayId: "FLG-1", scope, revision: summaryRevision, status: "Accepted", raisedBy, source: { branch: "feature/retry", commit: "4f8a2c17cfc14e1dad44cf103ebc2edc19c74207" },
   decision: { flagId: "flag", verdict: "Accepted", findingId: "finding", decidedBy: "Decision reviewer", decidedAt: "2026-11-12T11:00:00Z" } }
 
 test("canonical assessment survives without imported rationale and all retained evidence reaches the view", () => {
@@ -74,8 +74,7 @@ test("catalog identity scopes revisions and reporter raiser and decider remain s
   assert.equal(model.findings[0].owner.repositoryId, "catalog-id")
   assert.equal(model.flags[0].raisedBy!.name, "Flag raiser")
   assert.equal(model.flags[0].decision!.decidedBy, "Decision reviewer")
-  assert.equal(model.flags[0].owner.branch, flag.branch)
-  assert.equal(model.flags[0].owner.commit, flag.commit)
+  assert.deepEqual(model.flags[0].source, flag.source)
   const row = reviewRows(model, "archive")[0]
   assert.equal(row.raisedBy!.name, "Flag raiser")
   assert.equal(row.decision!.decidedBy, "Decision reviewer")
@@ -103,16 +102,17 @@ test("a moved Finding cannot overwrite another Finding's genuine shared initial 
 test("Flag detail distinguishes summary from loaded evidence and preserves source outside the current page", () => {
   const summary = flagDetail(projectReviews([], [flag]), flag.id)!
   assert.equal(summary.content.evidenceLoaded, false)
-  assert.equal(summary.owner.commit, flag.commit)
+  assert.deepEqual(summary.source, flag.source)
   const row = flagDetail(projectReviews([], [], [], [{ summary: flag, revision }]), flag.id)!
   assert.equal(row.content.evidenceLoaded, true)
-  assert.equal(row.owner.branch, flag.branch)
-  assert.equal(row.owner.commit, flag.commit)
+  assert.deepEqual(row.source, flag.source)
   assert.equal(row.date, raisedBy.raisedAt)
   assert.equal(row.flagState, "Accepted")
-  const legacy = { ...flag, branch: null, commit: null }
-  const oldRow = flagDetail(projectReviews([], [], [], [{ summary: legacy, revision }]), legacy.id)!
-  assert.equal(oldRow.owner.branch, null)
-  assert.equal(oldRow.owner.commit, null)
+  const pullRequest = { branch: "pull-request/topic", number: 42, url: null }
+  const legacy = { ...flag, source: null, scope: { ...scope, pullRequest } }
+  const archive = reviewRows(projectReviews([], [], [], [{ summary: legacy, revision }]), "archive")
+  const [oldRow] = filterReviewRows(archive, { ...emptyReviewFilters, query: pullRequest.branch })
+  assert.equal(oldRow.owner.branch, pullRequest.branch)
+  assert.equal(oldRow.source, null)
   assert.equal(oldRow.date, raisedBy.raisedAt)
 })

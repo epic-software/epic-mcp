@@ -15,7 +15,7 @@ function createFixture(onRead: (revision: string) => void, onDecision: (command:
   const params = new URLSearchParams(location.search)
   const scenario = params.get("case")
   let current: FlagSummary = { id: "flag", displayId: "FLG-1", status: "Raised", decision: null,
-    branch: "feature/retry", commit: "4f8a2c17cfc14e1dad44cf103ebc2edc19c74207",
+    source: { branch: "feature/retry", commit: "4f8a2c17cfc14e1dad44cf103ebc2edc19c74207" },
     scope: { repositoryId: "repository", repositoryName: "Repository", pullRequest: null },
     raisedBy: { name: "Raiser", raisedAt: "2026-11-16T12:00:00Z", flagDisplayId: "FLG-1" },
     revision: { id: "first", repositoryKey: "REPO", title: "Original concern", description: "Consequence", severity: "High", reporter: null } }
@@ -68,7 +68,7 @@ function createFixture(onRead: (revision: string) => void, onDecision: (command:
     gateway, revise,
     captureOverview() { holdOverview = true },
     releaseOverview() { if (!overview) throw new Error("No pending overview"); rejectReads = true; overview.resolve(overview.snapshot) },
-    omit() { omitted = true },
+    omit() { omitted = true; revise() },
     deliver() { const next = pending.shift(); if (!next) throw new Error("No pending evidence"); paused = false; next.resolve(next.detail) },
     fail() { const next = pending.shift(); if (!next) throw new Error("No pending evidence"); paused = false; next.reject(new Error("Evidence unavailable")) },
   }
@@ -81,6 +81,7 @@ function subscribeToRoute(onChange: () => void) {
 
 function FlagRefresh() {
   const [filters, setFilters] = useState(emptyReviewFilters)
+  const [grouping, setGrouping] = useState<import("@/viewmodels/findings").ReviewGrouping>("severity")
   const [reads, setReads] = useState<string[]>([])
   const [decisions, setDecisions] = useState<Decision[]>([])
   const fixture = useMemo(() => createFixture(id => setReads(current => [...current, id]),
@@ -97,7 +98,7 @@ function FlagRefresh() {
     <button onClick={() => { fixture.omit(); void feed.refresh() }}>Refresh later page</button>
     <button onClick={fixture.deliver}>Deliver evidence</button>
     <button onClick={fixture.fail}>Fail evidence</button>
-    <ReviewPage route={route} model={feed.model} collection="flags" filters={filters} setFilters={setFilters}
+    <ReviewPage route={route} model={feed.model} collection="flags" filters={filters} setFilters={setFilters} grouping={grouping} setGrouping={setGrouping}
       detail={null} flag={flag} detailStatus={feed.detailStatus} onRetryDetail={feed.retryDetail}
       loading={feed.loading} loadError={feed.loadError} refreshFailedAfterDecision={feed.refreshFailedAfterDecision}
       onRefresh={feed.refresh} hasMore={feed.hasMore} onLoadMore={feed.loadMore}

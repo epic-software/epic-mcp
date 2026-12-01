@@ -1,6 +1,12 @@
 using System.Data.Common;
 using Epic.Database.Migrations;
 using Epic.Infra.Sqlite;
+using Epic.Reviews;
+using Epic.Reviews.Contracts;
+using Epic.Reviews.Contracts.Evidence;
+using Epic.Reviews.Data.Sql;
+using Epic.Reviews.Domain.Flag;
+using Epic.Testing;
 using Epic.Workspace.Contracts;
 using Epic.Workspace.Data.Sql;
 using Microsoft.Data.Sqlite;
@@ -9,6 +15,7 @@ using Microsoft.EntityFrameworkCore.Diagnostics;
 using Microsoft.EntityFrameworkCore.Infrastructure;
 using Microsoft.EntityFrameworkCore.Migrations;
 using Xunit;
+using DomainFinding = Epic.Reviews.Domain.Finding;
 
 namespace Epic.ContractTests;
 
@@ -18,6 +25,8 @@ namespace Epic.ContractTests;
 [Trait("Requirement", "database-schema-lineage")]
 public sealed class SupersededHistoryTests
 {
+    private const string FlagSourcePredecessor = "20261119120320_AddFindingIssuePublications";
+
     // The history recorded by the last build before the consolidation, stated here independently of the migrator.
     private static readonly string[] s_superseded =
     [
@@ -267,9 +276,70 @@ public sealed class SupersededHistoryTests
         await using EpicDbContext current = EpicDbContextFactory.Create(path);
         await AssertCurrentReviewsAsync(current);
 
-        NotSupportedException downgradeError = await Assert.ThrowsAsync<NotSupportedException>(() => MigrateToBaselineAsync(current));
-        Assert.Contains("cannot be downgraded", downgradeError.Message, StringComparison.Ordinal);
+        NotSupportedException downgradeError = await Assert.ThrowsAsync<NotSupportedException>(() =>
+            current.GetService<IMigrator>().MigrateAsync(FlagSourcePredecessor));
+        Assert.Contains("The Flag source migration cannot be downgraded.", downgradeError.Message, StringComparison.Ordinal);
         await AssertCurrentReviewsAsync(current);
+    }
+
+    [Fact, Trait("Requirement", "review-stored-formats"), Trait("Requirement", "flag-decision-provenance")]
+    public async Task ApplyAsync_FlagAtSourceMigrationPredecessor_KeepsItsTimeAndAllowsADecision()
+    {
+        using var directory = new TemporaryDirectory();
+        string path = Path.Combine(directory.Path, "legacy-flag.db");
+        CancellationToken token = TestContext.Current.CancellationToken;
+        await using EpicDbContext db = EpicDbContextFactory.Create(path);
+        string[] migrations = [.. db.Database.GetMigrations()];
+        await MigrateToBaselineAsync(db);
+        await db.Database.OpenConnectionAsync(token);
+        await EpicDatabaseMigrator.ApplyReviewsUtcUpgradeAsync(db, migrations, 1, token);
+        await db.GetService<IMigrator>().MigrateAsync(FlagSourcePredecessor, token);
+        Assert.Equal(FlagSourcePredecessor, (await db.Database.GetAppliedMigrationsAsync(token)).Last());
+        await CatalogSeed.EnsureRepositoryAsync(path, cancellationToken: token);
+
+        DateTimeOffset raisedAt = new DateTimeOffset(2026, 11, 12, 10, 0, 0, TimeSpan.Zero).AddTicks(1234567);
+        var request = new RegisterFlag("legacy-flag", CatalogSeed.Workspace, CatalogSeed.Repository, "Concern",
+            "A retained consequence.", "Raiser", "topic", ReviewTestData.Source.Commit, new EvidencePayload());
+        Flag flag = request.Raise("fixture", raisedAt);
+        var catalog = new SqliteWorkspaceCatalogQueryService(path);
+        ReviewsUnitOfWork reviews = ReviewAdapters.UnitOfWork(path);
+        string revisionId = flag.DraftContentRevisionId.RevisionId.Value;
+        string repository = CatalogSeed.Repository.ToString("D");
+
+        // Stage a valid artifact through a writer whose schema is unchanged, then seed the Flag in its previous shape.
+        await ReviewTestData.RetainFindingAsync(new SqliteFindingStorageService(reviews, catalog),
+            DomainFinding.CreateDirect(new("seed"), flag.Owner, flag.DraftContentRevision, raisedAt),
+            CatalogSeed.Repository, "legacy-evidence", token);
+        await db.Database.ExecuteSqlAsync($"""
+            INSERT INTO Flags (FlagId, OwnerReference, State, RaisedBy, RaisedUtc, RepositoryId, RevisionId)
+                VALUES ({request.FlagId}, {flag.Owner.Value}, 'Raised', {flag.RaisedBy}, {raisedAt.UtcTicks}, {repository}, {revisionId});
+            INSERT INTO FlagDisplayNumbers (FlagId) VALUES ({request.FlagId});
+            """, token);
+
+        await EpicDatabaseMigrator.ApplyAsync(path, token);
+
+        var query = new SqliteReviewQueryService(reviews, catalog);
+        FlagSummary summary = Assert.Single((await query.ReadAsync(new(CatalogSeed.Workspace), token)).Flags.Items);
+        Assert.Null(summary.Source);
+        Assert.Equal(raisedAt, summary.RaisedBy.RaisedAt);
+        FlagDetail detail = Assert.IsType<FlagDetail>(await query.FindFlagAsync(CatalogSeed.Workspace, request.FlagId, token));
+        Assert.Equal(summary, detail.Summary);
+        Assert.Equal(revisionId, detail.Revision.Id);
+
+        SqliteException branchOnly = await Assert.ThrowsAsync<SqliteException>(() => db.Database.ExecuteSqlAsync(
+            $"UPDATE Flags SET SourceBranch = 'topic' WHERE FlagId = {request.FlagId}", token));
+        SqliteException commitOnly = await Assert.ThrowsAsync<SqliteException>(() => db.Database.ExecuteSqlAsync(
+            $"UPDATE Flags SET SourceCommit = {ReviewTestData.Source.Commit} WHERE FlagId = {request.FlagId}", token));
+        Assert.Equal(275, branchOnly.SqliteExtendedErrorCode);
+        Assert.Equal(275, commitOnly.SqliteExtendedErrorCode);
+
+        var decisions = new FlagDecisionService(new SqliteFlagDecisionStorageService(reviews, catalog), TimeProvider.System);
+        FlagDecisionReceipt receipt = await decisions.DecideAsync(
+            new(CatalogSeed.Workspace, request.FlagId, revisionId, FlagVerdict.Dismissed, "Reviewer"), token);
+        Assert.Equal(FlagVerdict.Dismissed, receipt.Verdict);
+        FlagSummary dismissed = Assert.Single((await query.ReadAsync(new(CatalogSeed.Workspace), token)).Flags.Items);
+        Assert.Null(dismissed.Source);
+        Assert.Equal(raisedAt, dismissed.RaisedBy.RaisedAt);
     }
 
     [Fact, Trait("Requirement", "review-stored-formats")]

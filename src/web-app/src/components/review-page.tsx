@@ -12,6 +12,7 @@ import type {
   FindingDetailViewModel,
   ReviewCollection,
   ReviewFilters,
+  ReviewGrouping,
   ReviewRowViewModel,
   ReviewWorkspaceViewModel,
 } from "@/viewmodels/findings"
@@ -53,6 +54,8 @@ export function ReviewPage({
   onRefresh,
   filters,
   setFilters,
+  grouping,
+  setGrouping,
   onDecideFlag,
   onReadDetail,
   hasMore,
@@ -77,6 +80,8 @@ export function ReviewPage({
   onRefresh: () => Promise<unknown>
   filters: ReviewFilters
   setFilters: Dispatch<SetStateAction<ReviewFilters>>
+  grouping: ReviewGrouping
+  setGrouping: (grouping: ReviewGrouping) => void
   onDecideFlag: (id: string, verdict: FlagVerdict, expectedRevisionId: string) => Promise<FlagDecisionReceipt>
   onReadDetail: (kind: "Finding" | "Flag", id: string, signal?: AbortSignal) => Promise<void>
   hasMore: boolean
@@ -104,6 +109,8 @@ export function ReviewPage({
           collection={collection}
           filters={filters}
           setFilters={setFilters}
+          grouping={grouping}
+          setGrouping={setGrouping}
           onReadDetail={onReadDetail}
           openLink={openLink}
           onPostComment={onPostComment}
@@ -117,7 +124,7 @@ export function ReviewPage({
       {detail && detailRow && <FindingDetailPage key={detail.finding.id} detail={detail} openLink={openLink}
         receipts={detailRow.issuePublications ?? []} onReadIssueTarget={onReadIssueTarget} onOpenIssue={onOpenIssue} onReadIssueAttempts={onReadIssueAttempts} />}
       {flag && <FlagDetailPage key={flag.id} flag={flag} detailStatus={detailStatus}
-        attempt={decisionAttempts[flag.id]} onDecide={onDecideFlag} onReload={onRetryDetail} openLink={openLink} />}
+        attempt={decisionAttempts[flag.id]} onDecide={onDecideFlag} openLink={openLink} />}
       {record && !detail && !flag && detailStatus === "loading" && <p role="status" className="p-6">Loading {record.kind}...</p>}
       {!route && <div className="p-6"><h1 className="text-xl font-semibold">Review page not found</h1></div>}
     </>

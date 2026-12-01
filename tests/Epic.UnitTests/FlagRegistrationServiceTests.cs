@@ -66,13 +66,16 @@ public sealed class FlagRegistrationServiceTests
         Assert.Null(storage.Begun);
     }
 
-    [Fact]
-    public async Task RegisterAsync_IdenticalRepeat_ReturnsTheRetainedRegistrationWithoutWriting()
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task RegisterAsync_RepeatWithDifferentCommitCasing_ReturnsTheRetainedRegistrationWithoutWriting(bool uppercase)
     {
         Flag original = Request.Raise("REPO", RaisedAt.AddDays(-1));
         var storage = new FlagStorageDouble { Retained = new(original, Repository, 3) };
 
-        RegisteredFlag result = await Subject(storage).RegisterAsync(Request, CancellationToken.None);
+        string commit = uppercase ? Request.Commit.ToUpperInvariant() : Request.Commit;
+        RegisteredFlag result = await Subject(storage).RegisterAsync(Request with { Commit = commit }, CancellationToken.None);
 
         Assert.Equal("FLG-0003", result.DisplayId);
         Assert.Empty(storage.Added);
@@ -84,6 +87,7 @@ public sealed class FlagRegistrationServiceTests
     [InlineData("raiser")]
     [InlineData("content")]
     [InlineData("branch")]
+    [InlineData("branch-case")]
     [InlineData("commit")]
     public async Task RegisterAsync_SameIdentityWithAnotherRegistration_ReportsConflictWithoutWriting(string difference)
     {
@@ -94,6 +98,7 @@ public sealed class FlagRegistrationServiceTests
             "raiser" => Request with { RaisedBy = "Somebody else" },
             "content" => Request with { ShortDescription = "Another consequence." },
             "branch" => Request with { Branch = "release" },
+            "branch-case" => Request with { Branch = Request.Branch!.ToUpperInvariant() },
             "commit" => Request with { Commit = new string('a', 40) },
             _ => Request
         };

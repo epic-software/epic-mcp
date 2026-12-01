@@ -115,6 +115,7 @@ function flagRow(model: ReviewWorkspaceViewModel, flag: ReviewWorkspaceViewModel
     displayId: flag.displayId,
     kind: "Flag",
     owner: flag.owner,
+    source: flag.source,
     content: revision(model, flag.contentRevisionId, flag.owner.repositoryId),
     date: flag.raisedAt,
     raisedBy: flag.raisedBy,
@@ -195,6 +196,7 @@ export function filterReviewRows(
       row.content.shortDescription,
       row.owner.repositoryName,
       row.owner.branch,
+      row.source?.branch,
       row.owner.pullRequestNumber === null
         ? "Repository review"
         : `PR #${row.owner.pullRequestNumber}`,

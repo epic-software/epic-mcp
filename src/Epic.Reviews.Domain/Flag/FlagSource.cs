@@ -1,14 +1,14 @@
 namespace Epic.Reviews.Domain.Flag;
 
 /// <summary>
-/// Pins a Flag to the branch and commit under review independently of later evidence edits.
+/// Pins a Flag to the commit under review independently of later evidence edits.
 /// </summary>
 public sealed record FlagSource
 {
     /// <summary>
-    /// Preserves the branch used during the review.
+    /// Preserves the branch used during the review when known.
     /// </summary>
-    public string Branch { get; }
+    public string? Branch { get; }
 
     /// <summary>
     /// Identifies the exact commit under review.
@@ -18,13 +18,13 @@ public sealed record FlagSource
     /// <summary>
     /// Requires source context before a new Flag can be raised.
     /// </summary>
-    /// <param name="branch">The branch where the concern was found.</param>
+    /// <param name="branch">The branch where the concern was found, or null when unknown.</param>
     /// <param name="commit">The commit identifier captured during review.</param>
-    public FlagSource(string branch, string commit)
+    public FlagSource(string? branch, string commit)
     {
-        if (string.IsNullOrWhiteSpace(branch))
+        if (branch is not null && (string.IsNullOrWhiteSpace(branch) || branch == "HEAD"))
         {
-            throw new ArgumentException("Supply the Git branch under review.", nameof(branch));
+            throw new ArgumentException("Supply the Git branch under review or omit it when unknown.", nameof(branch));
         }
 
         if (commit is not { Length: 40 or 64 } || !commit.All(Uri.IsHexDigit))
@@ -33,6 +33,6 @@ public sealed record FlagSource
         }
 
         Branch = branch;
-        Commit = commit;
+        Commit = commit.ToLowerInvariant();
     }
 }

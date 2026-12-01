@@ -826,7 +826,10 @@ partial class _20261127231329_AddFlagSource
 
                 b.HasIndex("RepositoryId", "RevisionId");
 
-                b.ToTable("Flags");
+                b.ToTable("Flags", t =>
+                    {
+                        t.HasCheckConstraint("CK_Flags_SourcePair", "(SourceBranch IS NULL) = (SourceCommit IS NULL)");
+                    });
             });
 
         modelBuilder.Entity("Epic.Reviews.Data.Sql.Rows.PullRequestRow", b =>

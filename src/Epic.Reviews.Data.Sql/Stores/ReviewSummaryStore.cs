@@ -1,4 +1,5 @@
 using Epic.Reviews.Contracts;
+using Epic.Reviews.Data.Sql.RowMappers;
 using Epic.Reviews.Data.Sql.Rows;
 using Epic.Reviews.Data.Sql.StoredFormats;
 using Epic.Reviews.Domain.Flag;
@@ -229,6 +230,7 @@ internal sealed class ReviewSummaryStore(ReviewsDbContext db)
                 decidedUtc)
             : null;
         string displayId = ReviewDisplayIds.Flag(row.Number);
+        FlagSource? source = FlagRowMapper.ReadSource(row.SourceBranch, row.SourceCommit);
         return new FlagSummary(
             Id: row.Id,
             DisplayId: displayId,
@@ -237,8 +239,7 @@ internal sealed class ReviewSummaryStore(ReviewsDbContext db)
             Status: status,
             RaisedBy: new FlagAttribution(row.RaiserName, row.RaisedUtc, displayId),
             Decision: decision,
-            Branch: row.SourceBranch,
-            Commit: row.SourceCommit);
+            Source: source is null ? null : new FlagReviewSource(source.Branch, source.Commit));
     }
 
     private static ReviewScope Scope(SummaryResult row, IReadOnlyDictionary<string, string> labels) => new(

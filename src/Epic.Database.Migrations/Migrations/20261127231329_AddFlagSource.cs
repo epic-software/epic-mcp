@@ -16,11 +16,11 @@ public partial class _20261127231329_AddFlagSource : Migration
             type: "TEXT",
             nullable: true);
 
-        migrationBuilder.AddColumn<string>(
-            name: "SourceCommit",
-            table: "Flags",
-            type: "TEXT",
-            nullable: true);
+        // Add the check in place so the migration keeps the Flag table and its dependent rows.
+        migrationBuilder.Sql("""
+            ALTER TABLE Flags ADD COLUMN SourceCommit TEXT
+                CONSTRAINT CK_Flags_SourcePair CHECK ((SourceBranch IS NULL) = (SourceCommit IS NULL));
+            """);
     }
 
     /// <inheritdoc />

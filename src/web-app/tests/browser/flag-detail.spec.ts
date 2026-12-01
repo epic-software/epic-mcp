@@ -43,6 +43,7 @@ for (const [theme, width] of [["dark", 390], ["light", 1440]] as const) {
 test("a failed direct Flag read can be retried before a decision", async ({ page }) => {
   await page.goto("/?mode=flag-detail&readError" + flagRoute)
   await expect(page.getByRole("alert")).toHaveText("Could not load this Flag.")
+  await expect(page.getByRole("article").getByText("Consequence", { exact: true })).toBeVisible()
   await expect(page.getByRole("button", { name: "Accept", exact: true })).toBeDisabled()
   await page.getByRole("button", { name: "Retry loading Flag", exact: true }).click()
   await expect(page.getByRole("button", { name: "Accept", exact: true })).toBeEnabled()
@@ -72,4 +73,36 @@ test("an uncertain Flag decision blocks new verdicts and reconciles the exact re
   await expect(open).toBeVisible()
   await open.click()
   await expect(page.getByText(/Accepted by Reviewer/)).toBeVisible()
+})
+
+
+test("Flag navigation stays in the filtered list", async ({ page }) => {
+  await page.goto("/?mode=flag-detail#review/flags")
+  await page.getByPlaceholder("Search findings...").fill("FLG-1")
+  await page.getByRole("link", { name: "Details FLG-1", exact: true }).click()
+  await expect(page.getByRole("button", { name: "Next flag", exact: true })).toBeDisabled()
+  await expect(page.getByRole("navigation", { name: "Flag navigation" })).toHaveText("1 of 1")
+})
+
+
+test("Flag navigation follows the list's grouping order", async ({ page }) => {
+  await page.goto("/?mode=flag-detail&groupOrder#review/flags")
+  const first = page.getByRole("link", { name: "Details FLG-1", exact: true })
+  await first.click()
+  await page.getByRole("button", { name: "Next flag", exact: true }).click()
+  await expect(page.getByRole("heading", { name: "Legacy Flag" })).toBeVisible()
+  await page.getByRole("link", { name: "Flags", exact: true }).click()
+  await page.getByRole("button", { name: "View", exact: true }).click()
+  await page.getByRole("menuitemradio", { name: "None", exact: true }).click()
+  await first.click()
+  await page.getByRole("button", { name: "Previous flag", exact: true }).click()
+  await expect(page.getByRole("heading", { name: "Legacy Flag" })).toBeVisible()
+})
+
+test("Archive finds legacy Flags by their retained PR branch", async ({ page }) => {
+  await page.goto("/?mode=flag-detail&legacyArchive#review/archive")
+  await page.getByPlaceholder("Search findings...").fill("pull-request/topic")
+  await expect(page.getByRole("row").filter({ hasText: "Legacy Flag" })).toContainText("pull-request/topic")
+  await page.getByRole("link", { name: "Details FLG-2", exact: true }).click()
+  await expect(page.getByRole("article").getByText("Unrecorded", { exact: true })).toHaveCount(2)
 })

@@ -236,6 +236,7 @@ export const reviewFindings: ReviewWorkspaceViewModel = {
       updatedAt: createdAt,
     })),
   flags: ["006", "007"].map((id) => ({
+    source: null,
     id: `FLG-${id}`,
     owner,
     state: "Raised",

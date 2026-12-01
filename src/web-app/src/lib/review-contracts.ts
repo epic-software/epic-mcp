@@ -47,8 +47,7 @@ export interface FlagSummary {
   revision: RevisionSummary
   status: FlagStatus
   raisedBy: FlagAttribution
-  branch: string | null
-  commit: string | null
+  source: { branch: string | null; commit: string } | null
   decision: FlagDecisionReceipt | null
 }
 export interface ReviewPage<T> { items: T[]; nextCursor: number | null }

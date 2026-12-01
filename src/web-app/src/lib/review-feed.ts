@@ -74,7 +74,10 @@ export function createReviewFeed(gateway: ReviewGateway) {
       }
       return receipt
     }).catch(error => {
-      if (queries.isCurrent(signal) && error instanceof ReviewDecisionRejected) state.rejected(id)
+      if (queries.isCurrent(signal) && error instanceof ReviewDecisionRejected) {
+        void queries.reloadSelectedFlag(id)
+        state.rejected(id)
+      }
       throw error
     }).finally(() => { if (pending.get(id)?.promise === promise) pending.delete(id) })
     pending.set(id, { verdict, expectedRevisionId, promise })

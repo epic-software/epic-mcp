@@ -134,6 +134,8 @@ export function FindingsPage({
   collection,
   filters,
   setFilters,
+  grouping,
+  setGrouping,
   onReadDetail,
   openLink,
   onPostComment,
@@ -142,11 +144,12 @@ export function FindingsPage({
   collection: ReviewCollection
   filters: ReviewFilters
   setFilters: Dispatch<SetStateAction<ReviewFilters>>
+  grouping: ReviewGrouping
+  setGrouping: (grouping: ReviewGrouping) => void
   onReadDetail: (kind: "Finding", id: string, signal?: AbortSignal) => Promise<void>
   openLink: (url: string) => Promise<void>
   onPostComment: (command: PostFindingComment) => Promise<FindingCommentReceipt>
 }) {
-  const [grouping, setGrouping] = useState<ReviewGrouping>("severity")
   const [columns, setColumns] = useState({
     location: true,
     category: true,
@@ -551,7 +554,7 @@ export function FindingsPage({
                                 ? "Repository review"
                                 : `PR #${row.owner.pullRequestNumber}`}
                               <span aria-hidden="true">/</span>
-                              {row.owner.branch ?? row.owner.repositoryName}
+                              {row.owner.branch ?? row.source?.branch ?? row.owner.repositoryName}
                               {row.owner.pullRequestObservedAt && <span>Last observed <time dateTime={row.owner.pullRequestObservedAt}>{new Date(row.owner.pullRequestObservedAt).toLocaleString()}</time></span>}
                             </p>
                           </TableCell>

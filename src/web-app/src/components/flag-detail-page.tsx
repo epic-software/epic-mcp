@@ -11,7 +11,6 @@ import { Separator } from "@/components/ui/separator"
 import { canDecideFlag, findingHref, formatReviewTimestamp } from "@/lib/finding-navigation"
 import type { FlagDecisionAttempt, FlagDecisionReceipt, FlagVerdict } from "@/lib/review-contracts"
 import { ReviewDecisionConflict } from "@/lib/review-feed"
-import { ReviewDecisionRejected } from "@/lib/review-gateway"
 import type { ReadStatus } from "@/lib/review-state"
 import type { ReviewRowViewModel } from "@/viewmodels/findings"
 
@@ -24,17 +23,16 @@ function DetailField({ label, children }: { label: ReactNode; children: ReactNod
   )
 }
 
-export function FlagDetailPage({ flag, detailStatus, attempt, onDecide, onReload, openLink }: {
+export function FlagDetailPage({ flag, detailStatus, attempt, onDecide, openLink }: {
   flag: ReviewRowViewModel
   detailStatus: ReadStatus
   attempt?: Readonly<FlagDecisionAttempt>
   onDecide: (id: string, verdict: FlagVerdict, expectedRevisionId: string) => Promise<FlagDecisionReceipt>
-  onReload: () => Promise<unknown>
   openLink: (url: string) => Promise<void>
 }) {
   const [saving, setSaving] = useState(false)
   const [decisionError, setDecisionError] = useState("")
-  const { content, owner, decision } = flag
+  const { content, owner, source, decision } = flag
   const canDecide = canDecideFlag(flag, detailStatus === "ready")
   const date = formatReviewTimestamp(flag.date)
 
@@ -45,7 +43,6 @@ export function FlagDetailPage({ flag, detailStatus, attempt, onDecide, onReload
     try {
       await onDecide(flag.id, verdict, attempt?.expectedRevisionId ?? content.id)
     } catch (error) {
-      if (error instanceof ReviewDecisionRejected) await onReload()
       setDecisionError(error instanceof ReviewDecisionConflict ? "This Flag already has a saved or pending decision. Refresh reviews."
         : error instanceof Error ? error.message : "Could not save the Flag decision.")
     } finally {
@@ -69,10 +66,10 @@ export function FlagDetailPage({ flag, detailStatus, attempt, onDecide, onReload
         <CardContent className="space-y-5">
           <dl className="grid gap-x-6 gap-y-5 sm:grid-cols-[minmax(0,1fr)_minmax(0,1.5fr)_minmax(0,1fr)]">
             <DetailField label={<><GitBranch className="size-4" aria-hidden="true" />Branch</>}>
-              <span className="font-mono">{owner.branch ?? "Unrecorded"}</span>
+              <span className="font-mono">{source ? source.branch ?? "Unknown" : "Unrecorded"}</span>
             </DetailField>
             <DetailField label={<><GitCommitHorizontal className="size-4" aria-hidden="true" />Commit</>}>
-              <span className="font-mono">{owner.commit ?? "Unrecorded"}</span>
+              <span className="font-mono">{source?.commit ?? "Unrecorded"}</span>
             </DetailField>
             <DetailField label={<><CalendarDays className="size-4" aria-hidden="true" />Raised at</>}>
               {date ? <time dateTime={flag.date}>{date}</time> : "Unrecorded"}
@@ -93,13 +90,13 @@ export function FlagDetailPage({ flag, detailStatus, attempt, onDecide, onReload
         </CardContent>
       </Card>
 
-      {detailStatus === "loading" && content.evidenceLoaded !== true && <p role="status">Loading evidence...</p>}
+      <section aria-labelledby="flag-assessment" className="space-y-4">
+        <h2 id="flag-assessment" className="text-lg font-semibold">Assessment</h2>
+        <ConcernSummary content={content} compact />
+        {content.claimRationale && <p className="wrap-anywhere whitespace-pre-line text-sm leading-7">{content.claimRationale}</p>}
+      </section>
+      {detailStatus === "loading" && <p role="status">Loading evidence...</p>}
       {content.evidenceLoaded === true && <>
-        <section aria-labelledby="flag-assessment" className="space-y-4">
-          <h2 id="flag-assessment" className="text-lg font-semibold">Assessment</h2>
-          <ConcernSummary content={content} compact />
-          {content.claimRationale && <p className="wrap-anywhere whitespace-pre-line text-sm leading-7">{content.claimRationale}</p>}
-        </section>
         <section aria-labelledby="flag-chain" className="space-y-4 border-t pt-6">
           <h2 id="flag-chain" className="text-lg font-semibold">Chain of events and source evidence</h2>
           <ChainDetails content={content} />

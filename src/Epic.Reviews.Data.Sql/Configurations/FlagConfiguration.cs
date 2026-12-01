@@ -13,7 +13,7 @@ internal sealed class FlagConfiguration : IEntityTypeConfiguration<FlagRow>
     /// <inheritdoc/>
     public void Configure(EntityTypeBuilder<FlagRow> builder)
     {
-        builder.ToTable("Flags");
+        builder.ToTable("Flags", table => table.HasCheckConstraint("CK_Flags_SourcePair", "(SourceBranch IS NULL) = (SourceCommit IS NULL)"));
         builder.HasKey(row => row.FlagId);
         builder.Property(row => row.RaisedUtc).HasConversion<UtcTimestamp>();
         builder.HasAlternateKey(row => new { row.RepositoryId, row.FlagId, row.RevisionId });

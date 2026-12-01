@@ -104,10 +104,15 @@ public sealed record FindingSummary(string Id, string DisplayId, ReviewScope Sco
 }
 
 /// <summary>
+/// Pins the reviewed commit and any known branch independently of pull request scope.
+/// </summary>
+public sealed record FlagReviewSource(string? Branch, string Commit);
+
+/// <summary>
 /// Keeps observation, authorship and decision roles distinct in list responses.
 /// </summary>
 public sealed record FlagSummary(string Id, string DisplayId, ReviewScope Scope, RevisionSummary Revision,
-    FlagStatus Status, FlagAttribution RaisedBy, FlagDecisionReceipt? Decision, string? Branch, string? Commit);
+    FlagStatus Status, FlagAttribution RaisedBy, FlagDecisionReceipt? Decision, FlagReviewSource? Source);
 
 /// <summary>
 /// Returns the exact evidence needed by the Finding detail view.

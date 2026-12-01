@@ -71,7 +71,7 @@ function deferred<T>() {
   return { promise, resolve }
 }
 const revision = { id: "revision", repositoryKey: "REPO", title: "Concern", description: "Consequence", severity: "High" as const, reporter: null }
-const flag: FlagSummary = { id: "flag", displayId: "FLG-1", branch: "feature/retry", commit: "4f8a2c17cfc14e1dad44cf103ebc2edc19c74207", scope: { repositoryId: "repository", repositoryName: "Repository", pullRequest: null },
+const flag: FlagSummary = { id: "flag", displayId: "FLG-1", source: { branch: "feature/retry", commit: "4f8a2c17cfc14e1dad44cf103ebc2edc19c74207" }, scope: { repositoryId: "repository", repositoryName: "Repository", pullRequest: null },
   revision, status: "Raised" as const, raisedBy: { name: "Raiser", raisedAt: "2026-11-12T10:00:00Z", flagDisplayId: "FLG-1" }, decision: null }
 const finding = { id: "finding", displayId: "FND-1", scope: flag.scope, revision, initialRevisionId: revision.id,
   sourceFlagId: null, raisedBy: null, createdAt: "2026-11-12T11:00:00Z", updatedAt: "2026-11-12T11:00:00Z" }
@@ -103,8 +103,8 @@ function Reviews() {
 }
 const flagRevision = { ...revision, id: "flag-revision", title: "Retry drops the payload" }
 const reviewFlag: FlagSummary = { ...flag, id: "flag/retry", revision: flagRevision }
-const olderFlag: FlagSummary = { ...flag, id: "legacy", displayId: "FLG-2", branch: null, commit: null,
-  revision: { ...flagRevision, id: "legacy-revision", title: "Legacy Flag" } }
+const olderFlag: FlagSummary = { ...flag, id: "legacy", displayId: "FLG-2", source: null,
+  revision: { ...flagRevision, id: "legacy-revision", title: "Legacy Flag", severity: "Low" } }
 const details = {
   ...evidence.evidence,
   claimAssessment: "The replacement omits the original payload.",
@@ -117,6 +117,13 @@ function FlagDetails() {
   const reads = useRef(0)
   const commands = useRef<{ id: string; verdict: FlagVerdict; expectedRevisionId: string }[]>([])
   const retained = useRef<FlagSummary>(reviewFlag)
+  const params = new URLSearchParams(location.search)
+  const legacy: FlagSummary = params.has("legacyArchive") ? {
+    ...olderFlag,
+    scope: { ...olderFlag.scope, pullRequest: { branch: "pull-request/topic", number: 42, url: null } },
+    status: "Dismissed",
+    decision: { ...receipt, flagId: olderFlag.id, verdict: "Dismissed", findingId: null },
+  } : olderFlag
   const [requests, setRequests] = useState<typeof commands.current>([])
   const [gateway] = useState<WorkspaceGateway>(() => {
     const unused = async () => { throw new Error("Unexpected workspace operation") }
@@ -133,11 +140,14 @@ function FlagDetails() {
       postFindingComment: unused,
       readFindingIssueTarget: unused,
       openFindingIssue: unused,
-      readReviewOverview: async () => ({ findings: { items: [], nextCursor: null }, flags: { items: [retained.current, olderFlag], nextCursor: null } }),
+      readReviewOverview: async () => ({
+        findings: { items: [], nextCursor: null },
+        flags: { items: params.has("groupOrder") ? [legacy, retained.current] : [retained.current, legacy], nextCursor: null },
+      }),
       readFlagDetail: async (id: string) => {
         if (++reads.current === 1 && new URLSearchParams(location.search).has("readError")) throw new Error("Read unavailable")
         if (id !== reviewFlag.id && id !== olderFlag.id) throw new Error("Unknown Flag")
-        const summary = id === reviewFlag.id ? retained.current : olderFlag
+        const summary = id === reviewFlag.id ? retained.current : legacy
         return { summary, revision: { ...evidence, ...summary.revision, evidence: details } }
       },
       readFindingDetail: async () => ({ summary: finding, initialRevision: evidence, currentRevision: evidence }),
