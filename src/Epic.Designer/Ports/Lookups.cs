@@ -14,6 +14,28 @@ public interface IDesignerStepLookup
 }
 
 /// <summary>
+/// Resolves a requirement's shared wording.
+/// </summary>
+public interface IDesignerRequirementLookup
+{
+    /// <summary>
+    /// Reads the shared wording of one requirement.
+    /// </summary>
+    Requirement? Requirement(Guid workspaceId, string id);
+}
+
+/// <summary>
+/// Resolves the wording and applicability needed to edit or assess a requirement.
+/// </summary>
+public interface IDesignerRequirementLinkLookup : IDesignerRequirementLookup
+{
+    /// <summary>
+    /// Reads a retained step and requirement pair.
+    /// </summary>
+    StepRequirement? Link(Guid workspaceId, Guid stepId, string requirementId);
+}
+
+/// <summary>
 /// Traverses the selected scenario hierarchy.
 /// </summary>
 public interface IDesignerHierarchyReader

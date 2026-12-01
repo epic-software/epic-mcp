@@ -4,7 +4,9 @@ using System.Text.Json;
 using System.Text.Json.Nodes;
 using System.Threading.Channels;
 using Epic.Database.Migrations;
+using Epic.Designer.Data.Sql;
 using Epic.Mcp;
+using Epic.Modules.Designer;
 using Epic.Reviews;
 using Epic.Reviews.Contracts.Findings;
 using Epic.Reviews.Contracts.Git;
@@ -278,14 +280,15 @@ internal sealed class WireFixture : IAsyncDisposable
     internal McpClient Client { get; private set; } = null!;
     internal RecordingStream ClientWrites { get; }
     internal IServiceProvider Services => _host.Services;
-    private WireFixture(IHost host, RecordingStream writes, TemporaryDirectory storage)
+    private WireFixture(IHost host, RecordingStream writes, TemporaryDirectory storage, string databasePath)
     {
         this._host = host;
         this._storage = storage;
         ClientWrites = writes;
+        DatabasePath = databasePath;
     }
 
-    internal string DatabasePath => Path.Combine(_storage.Path, "reviews.db");
+    internal string DatabasePath { get; }
 
     internal static async Task<WireFixture> StartAsync(IMcpModule module, IPullRequestQueryService? source = null, IGitOriginQueryService? origins = null)
     {
@@ -297,9 +300,9 @@ internal sealed class WireFixture : IAsyncDisposable
         builder.Services.AddSingleton<ICapabilityAuthorization>(new Epic.Mcp.Host.CapabilityAuthorization(null));
         IMcpServerBuilder mcp = builder.Services.AddMcpServer().WithStreamServerTransport(input.Reader.AsStream(), output.Writer.AsStream());
         var storage = new TemporaryDirectory();
+        string path = Path.Combine(storage.Path, module.Id + ".db");
         if (module is Epic.Modules.Reviews.ReviewsModule)
         {
-            var path = Path.Combine(storage.Path, "reviews.db");
             await Epic.Database.Migrations.EpicDatabaseMigrator.ApplyAsync(path);
             await Epic.Testing.CatalogSeed.EnsureRepositoryAsync(path);
             builder.Services.AddReviewsPersistence(path);
@@ -312,6 +315,12 @@ internal sealed class WireFixture : IAsyncDisposable
             builder.Services.AddSingleton<IGitOriginQueryService>(origins ?? new Epic.Infra.Git.GitOriginQueryService());
             builder.Services.AddSingleton<IPullRequestQueryService>(source ?? new Epic.Modules.Reviews.RoutingPullRequestServices([]));
         }
+        else if (module is DesignerModule)
+        {
+            await EpicDatabaseMigrator.ApplyAsync(path);
+            builder.Services.AddWorkspacePersistence(path, WorkspaceAccess.Unrestricted);
+            DesignerModule.ConfigureServices(builder.Services, path);
+        }
         else
         {
             module.ConfigureServices(builder.Services);
@@ -319,10 +328,14 @@ internal sealed class WireFixture : IAsyncDisposable
 
         module.ConfigureMcp(mcp);
         IHost host = builder.Build();
-        var fixture = new WireFixture(host, writes, storage);
+        var fixture = new WireFixture(host, writes, storage, path);
         if (module is Epic.Modules.Reviews.ReviewsModule)
         {
             await ReviewsPersistence.VerifySchemaAsync(fixture.DatabasePath, CancellationToken.None);
+        }
+        else if (module is DesignerModule)
+        {
+            await DesignerPersistence.VerifySchemaAsync(path, null, CancellationToken.None);
         }
         else
         {
