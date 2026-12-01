@@ -127,4 +127,9 @@ internal static class DesignerRules
         }
     }
 
+    /// <summary>
+    /// Returns the Git source, or throws DesignerNotFoundException when the workspace lacks it.
+    /// </summary>
+    internal static GitRepositorySource GetSource(IDesignerSourceLookup reader, Guid workspaceId, Guid id) => reader.Source(workspaceId, id)
+        ?? throw new DesignerNotFoundException("The Git repository source is unavailable.");
 }

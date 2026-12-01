@@ -8,6 +8,7 @@ using Epic.Designer;
 using Epic.Designer.Contracts;
 using Epic.Designer.Data.Sql;
 using Epic.Designer.Domain;
+using Epic.Infra.Git;
 using Epic.Infra.Sqlite;
 using Epic.Mcp;
 using Epic.Mcp.Host;
@@ -39,6 +40,9 @@ namespace Epic.ContractTests;
 public sealed class DesignerTests
 {
     private static readonly Guid s_workspace = new("10000000-0000-0000-0000-000000000010");
+    private const string Main = "refs/heads/main";
+    private const string Head = "2222222222222222222222222222222222222222";
+    private const string LastChange = "1111111111111111111111111111111111111111";
     private static CancellationToken Cancellation => TestContext.Current.CancellationToken;
 
     /// <summary>
@@ -176,6 +180,67 @@ public sealed class DesignerTests
             Assert.True(JsonElement.DeepEquals(structured, document.RootElement));
             return structured.GetProperty("requirements");
         }
+    }
+
+    /// <summary>
+    /// Checks the hosted checkout identity and captures exact selected lines at a pinned head.
+    /// </summary>
+    [Fact]
+    [EpicRequirement("designer-hosted-evidence")]
+    [EpicRequirement("designer-checkout-binding")]
+    public async Task HostedSource_PinsVerifiedCheckoutAndPreviewsExactCode()
+    {
+        await using Fixture app = await Fixture.CreateAsync(withCheckout: true);
+        var registration = new RegisterDesignerProvider(s_workspace, "github", new("https://github.com"));
+        DesignerProvider provider = app.Sources.RegisterProvider(registration, Cancellation);
+        Assert.Equal(provider.Id, app.Sources.RegisterProvider(registration, Cancellation).Id);
+        GitSourceDetail source = await app.Sources.RegisterSourceAsync(new(s_workspace, provider.Id, "energy/pricing"), Cancellation);
+        Assert.Equal(source.Id, (await app.Sources.RegisterSourceAsync(new(s_workspace, provider.Id, "energy/pricing"), Cancellation)).Id);
+        GitSourceInspection branch = await app.Sources.InspectSourceAsync(s_workspace, source.Id, Main, Cancellation);
+        Assert.Null(branch.LatestRecordedScan);
+        var location = new CodeLocationInput("src/Pricing.cs", 1, 2, "Writes the resulting quote.");
+        await Assert.ThrowsAsync<DesignerValidationException>(() =>
+            app.Evidence.InspectCodeAsync(new(s_workspace, source.Id, Main, Head, [null!]), Cancellation));
+        GitInspectionEvidence preview = await app.Evidence.InspectCodeAsync(new(s_workspace, source.Id, Main, Head,
+            [new(location.RelativePath, location.StartLine, location.EndLine)]), Cancellation);
+        Assert.Equal("  quote = Build();\r\n  Store(quote);\r\n", Assert.Single(preview.Locations).Excerpt);
+        await Assert.ThrowsAsync<DesignerConflictException>(() =>
+            app.Sources.BindCheckoutAsync(s_workspace, app.RepositoryId, source.Id, Cancellation));
+        Assert.Empty(app.Catalog.FindRepository(app.RepositoryId, Cancellation)!.HostedRepositories);
+        await app.SetOriginAsync("https://github.com/energy/pricing.git");
+        app.Git.CheckoutFailure = WorkspaceProviderException.Unavailable("The checkout provider could not answer.");
+        DesignerSourceException checkoutFailure = await Assert.ThrowsAsync<DesignerSourceException>(() =>
+            app.Sources.BindCheckoutAsync(s_workspace, app.RepositoryId, source.Id, Cancellation));
+        Assert.Same(app.Git.CheckoutFailure, checkoutFailure.InnerException);
+        Assert.Empty(app.Catalog.FindRepository(app.RepositoryId, Cancellation)!.HostedRepositories);
+        app.Git.CheckoutFailure = null;
+        await app.Sources.BindCheckoutAsync(s_workspace, app.RepositoryId, source.Id, Cancellation);
+        await app.Sources.BindCheckoutAsync(s_workspace, app.RepositoryId, source.Id, Cancellation);
+        RepositoryRegistration checkout = app.Catalog.FindRepository(app.RepositoryId, Cancellation)!;
+        Assert.Single(checkout.HostedRepositories);
+        Assert.Contains(checkout.HostedRepositories, remote => remote.ConnectionId == provider.Id && remote.Identity is { } hosted &&
+            hosted.NativeRepositoryId == source.NativeRepositoryId);
+        app.Git.Owner = "renamed-owner";
+        app.Git.RepositoryName = "renamed-pricing";
+        GitSourceInspection renamed = await app.Sources.InspectSourceAsync(s_workspace, source.Id, Main, Cancellation);
+        Assert.Equal("renamed-pricing", renamed.Source.RepositoryName);
+        GitSourceDetail refreshed = await app.Sources.RegisterSourceAsync(new(s_workspace, provider.Id, renamed.Source.RepositoryLocator), Cancellation);
+        Assert.Equal(source.Id, refreshed.Id);
+        Assert.Equal("https://github.com/renamed-owner", refreshed.ProviderOrganization);
+        await app.SetOriginAsync("https://github.com/renamed-owner/renamed-pricing.git");
+        await app.Sources.BindCheckoutAsync(s_workspace, app.RepositoryId, source.Id, Cancellation);
+        await app.Sources.BindCheckoutAsync(s_workspace, app.RepositoryId, source.Id, Cancellation);
+        HostedRepository transferred = Assert.Single(app.Catalog.FindRepository(app.RepositoryId, Cancellation)!.HostedRepositories);
+        Assert.Equal("https://github.com/renamed-owner", transferred.Identity!.Organization);
+        Assert.Equal("renamed-owner/renamed-pricing", transferred.RepositoryLocator);
+        Assert.Equal(source.NativeRepositoryId, transferred.Identity.NativeRepositoryId);
+
+        app.Git.RepositoryId = "99";
+        GitSourceDetail different = await app.Sources.RegisterSourceAsync(new(s_workspace, provider.Id, refreshed.RepositoryLocator), Cancellation);
+        await Assert.ThrowsAsync<DesignerConflictException>(() => app.Sources.BindCheckoutAsync(s_workspace, app.RepositoryId, different.Id, Cancellation));
+        Assert.Equal(transferred, Assert.Single(app.Catalog.FindRepository(app.RepositoryId, Cancellation)!.HostedRepositories));
+        app.Git.Visible = false;
+        Assert.Empty((await app.Sources.ListSourcesAsync(s_workspace, Cancellation)).Sources);
     }
 
     /// <summary>
@@ -687,6 +752,95 @@ public sealed class DesignerTests
     }
 
     /// <summary>
+    /// Lets the client tell a rejected write from a write whose commit needs verification.
+    /// </summary>
+    [Theory]
+    [InlineData("read", "MOD101", "Rejected")]
+    [InlineData("save", "MOD101", "Rejected")]
+    [InlineData("commit", "MOD102", "Unknown")]
+    [EpicRequirement("designer-hosted-write-outcomes")]
+    public async Task HostedProviderWrite_ReportsTheStorageFailurePhase(string phase, string code, string outcome)
+    {
+        await using Fixture app = await Fixture.CreateAsync();
+        using (var connection = new SqliteConnection(EpicDatabase.ConnectionString(app.DatabasePath)))
+        {
+            connection.Open();
+            using SqliteCommand fault = connection.CreateCommand();
+            fault.CommandText = phase switch
+            {
+                "read" => "ALTER TABLE Workspaces RENAME TO UnavailableWorkspaces;",
+                "save" => """
+                          CREATE TRIGGER InjectHostedFailure BEFORE INSERT ON ProviderConnections
+                          BEGIN SELECT RAISE(ABORT, 'Injected test failure'); END;
+                          """,
+                _ => """
+                     CREATE TABLE CommitProbe(WorkspaceId TEXT REFERENCES Workspaces(WorkspaceId) DEFERRABLE INITIALLY DEFERRED);
+                     CREATE TRIGGER InjectHostedFailure AFTER INSERT ON ProviderConnections
+                     BEGIN INSERT INTO CommitProbe VALUES ('00000000-0000-0000-0000-000000000000'); END;
+                     """
+            };
+            fault.ExecuteNonQuery();
+        }
+
+        CallToolResult result = await DesignerToolPolicy.Run(new Epic.Mcp.Host.CapabilityAuthorization(null), [],
+            () => app.Sources.RegisterProvider(new(s_workspace, "github", new("https://github.com")), Cancellation));
+
+        Assert.True(result.IsError);
+        Assert.StartsWith(code, Assert.IsType<TextContentBlock>(Assert.Single(result.Content)).Text, StringComparison.Ordinal);
+        Assert.Equal(outcome, result.StructuredContent!.Value.GetProperty("writeOutcome").GetString());
+        using var readback = new SqliteConnection(EpicDatabase.ConnectionString(app.DatabasePath));
+        readback.Open();
+        using SqliteCommand count = readback.CreateCommand();
+        count.CommandText = "SELECT count(*) FROM ProviderConnections;";
+        Assert.Equal(0L, count.ExecuteScalar());
+    }
+
+    /// <summary>
+    /// Stops a cancelled inspection even when the reader completes its capture.
+    /// </summary>
+    [Fact]
+    [EpicRequirement("designer-bounded-provider-reads")]
+    public async Task Inspection_DoesNotReturnAPreviewAfterCancellation()
+    {
+        await using Fixture app = await Fixture.CreateAsync();
+        DesignerProvider provider = app.Sources.RegisterProvider(new(s_workspace, "github", new("https://github.com")), Cancellation);
+        GitSourceDetail source = await app.Sources.RegisterSourceAsync(new(s_workspace, provider.Id, "energy/pricing"), Cancellation);
+        using var caller = CancellationTokenSource.CreateLinkedTokenSource(Cancellation);
+        app.Git.BeforeReturningLocations = caller.Cancel;
+
+        await Assert.ThrowsAnyAsync<OperationCanceledException>(() =>
+            app.Evidence.InspectCodeAsync(new(s_workspace, source.Id, Main, Head, [new("src/Pricing.cs", 1, 2)]), caller.Token));
+        Assert.Equal(1, app.Git.Captures);
+    }
+
+    /// <summary>
+    /// Refuses an inspection that selects more ranges or longer ranges than one read may capture.
+    /// </summary>
+    [Fact]
+    [EpicRequirement("designer-bounded-provider-reads")]
+    public async Task Inspection_RejectsTooManyOrTooLongRangesBeforeReadingTheProvider()
+    {
+        await using Fixture app = await Fixture.CreateAsync();
+        DesignerProvider provider = app.Sources.RegisterProvider(new(s_workspace, "github", new("https://github.com")), Cancellation);
+        GitSourceDetail source = await app.Sources.RegisterSourceAsync(new(s_workspace, provider.Id, "energy/pricing"), Cancellation);
+        CodeRange[] ranges = Enumerable.Range(1, 51).Select(line => new CodeRange("src/Pricing.cs", line, line)).ToArray();
+
+        await Assert.ThrowsAsync<DesignerValidationException>(() =>
+            app.Evidence.InspectCodeAsync(new(s_workspace, source.Id, Main, Head, ranges), Cancellation));
+        await Assert.ThrowsAsync<DesignerValidationException>(() =>
+            app.Evidence.InspectCodeAsync(new(s_workspace, source.Id, Main, Head, [new("src/Pricing.cs", 1, 1001)]), Cancellation));
+        await Assert.ThrowsAsync<DesignerValidationException>(() =>
+            app.Evidence.InspectCodeAsync(new(s_workspace, source.Id, Main, Head, []), Cancellation));
+        Assert.Equal(0, app.Git.Captures);
+
+        GitInspectionEvidence allowed = await app.Evidence.InspectCodeAsync(new(s_workspace, source.Id, Main, Head,
+            [.. ranges[..49], new("src/Pricing.cs", 100, 1099)]), Cancellation);
+        Assert.Equal(50, allowed.Locations.Length);
+        Assert.Equal(1, app.Git.Captures);
+    }
+
+
+    /// <summary>
     /// Persists sidebar positions as one versioned section edit and preserves grouping and authored content.
     /// </summary>
     [Fact]
@@ -789,40 +943,58 @@ public sealed class DesignerTests
     private static ScenarioNarrative Narrative() => new("Acquire an order", new(["Customer exists"], []),
         new("Sales", "Customer requests a quote", ["Customer reference"], ["Read an incoming order"]), ["Order placed"], [], [], "Acquisition");
 
-    private sealed class Fixture(TemporaryDirectory directory, ServiceProvider services, DesignerQueryLog queries)
+    private sealed class Fixture(TemporaryDirectory directory, ServiceProvider services, GitReader git, DesignerQueryLog queries, Guid repositoryId, string checkout)
         : IAsyncDisposable
     {
         public IDesignerDefinitions Definitions => services.GetRequiredService<IDesignerDefinitions>();
         public IDesignerProcesses Processes => services.GetRequiredService<IDesignerProcesses>();
-        public IWorkspaceCatalogQueryService Catalog => services.GetRequiredService<IWorkspaceCatalogQueryService>();
         public IDesignerRequirements Requirements => services.GetRequiredService<IDesignerRequirements>();
+        public IDesignerSources Sources => services.GetRequiredService<IDesignerSources>();
+        public IDesignerEvidence Evidence => services.GetRequiredService<IDesignerEvidence>();
+        public IWorkspaceCatalogQueryService Catalog => services.GetRequiredService<IWorkspaceCatalogQueryService>();
+        public GitReader Git => git;
         public StepRequirement StoredLink(Guid step) => services.GetRequiredService<IDesignerStore<IDesignerRequirementReader, IDesignerRequirementWriter>>()
             .Read(reader => reader.Link(s_workspace, step, "REQ-01")!, Cancellation);
 
         public DesignerQueryLog Queries => queries;
+        public Guid RepositoryId => repositoryId;
         public string DatabasePath => Path.Combine(directory.Path, "designer.db");
 
-        public static async Task<Fixture> CreateAsync(bool restrictWorkspace = true, TimeProvider? clock = null)
+        public static async Task<Fixture> CreateAsync(bool restrictWorkspace = true, TimeProvider? clock = null, bool withCheckout = false)
         {
             var directory = new TemporaryDirectory();
             string file = Path.Combine(directory.Path, "designer.db");
+            string checkout = Path.Combine(directory.Path, "checkout");
             ServiceProvider? provider = null;
             try
             {
                 await EpicDatabaseMigrator.ApplyAsync(file, Cancellation);
                 await DesignerPersistence.VerifySchemaAsync(file, null, Cancellation);
+                var git = new GitReader();
                 var services = new ServiceCollection();
                 var queries = new DesignerQueryLog();
                 services.AddLogging(builder => builder.AddProvider(queries).AddFilter("Microsoft.EntityFrameworkCore.Database.Command", LogLevel.Information));
                 services.AddWorkspacePersistence(file, restrictWorkspace ? WorkspaceAccess.Only(s_workspace) : WorkspaceAccess.Unrestricted);
                 services.AddSingleton(clock ?? TimeProvider.System);
+                services.AddSingleton<IHostedGitSourceReader>(git);
+                services.AddSingleton<IWorkspaceHostedRepositoryResolver>(git);
+                services.AddSingleton<IWorkspaceCheckoutOriginReader, GitOriginQueryService>();
+                services.AddSingleton<IWorkspaceHostedCheckoutBinding, WorkspaceHostedCheckoutBinding>();
                 DesignerModule.ConfigureServices(services, file);
                 provider = services.BuildServiceProvider();
 
                 var workspace = new WorkspaceModel(s_workspace, WorkspaceCatalogScope.OrganizationId, "designer-fixture", "Designer fixture");
                 var paths = new Dictionary<Guid, (string Path, string? ShortName)>();
+                Guid repository = Guid.Empty;
+                if (withCheckout)
+                {
+                    await GitOriginFixture.WriteAsync(checkout, "https://github.com/energy/unrelated.git", Cancellation);
+                    repository = workspace.CreateRepository("checkout").Id;
+                    paths.Add(repository, (checkout, null));
+                }
+
                 Assert.True(provider.GetRequiredService<IWorkspaceRegistrationStorageService>().TryRegister(workspace, paths, Cancellation));
-                return new(directory, provider, queries);
+                return new(directory, provider, git, queries, repository, checkout);
             }
             catch
             {
@@ -844,10 +1016,75 @@ public sealed class DesignerTests
             return workspace.Id;
         }
 
+        public Task SetOriginAsync(string origin) => GitOriginFixture.WriteAsync(checkout, origin, Cancellation);
+
         public async ValueTask DisposeAsync()
         {
             await services.DisposeAsync();
             directory.Dispose();
+        }
+    }
+
+    private sealed class GitReader : IHostedGitSourceReader, IWorkspaceHostedRepositoryResolver
+    {
+        public bool Visible { get; set; } = true;
+        public bool Unavailable { get; set; }
+        public WorkspaceProviderException? CheckoutFailure { get; set; }
+        public string Owner { get; set; } = "energy";
+        public string RepositoryName { get; set; } = "pricing";
+        public string RepositoryId { get; set; } = "42";
+        public string AdvertisedHead { get; set; } = Head;
+        public int Captures { get; private set; }
+        public Action? BeforeReturningLocations { get; set; }
+
+        public Uri NormalizeServiceUrl(string provider, Uri serviceUrl) => serviceUrl;
+
+        public Task<ResolvedHostedRepository> ResolveAsync(WorkspaceProviderConnection connection, string locator, CancellationToken cancellationToken) =>
+            Task.FromResult(Repository());
+
+        public Task<ResolvedHostedRepository> ResolveAsync(WorkspaceProviderConnection connection, GitRepositorySource source, CancellationToken cancellationToken) =>
+            Task.FromResult(Repository());
+
+        public Task<HostedRemoteIdentity?> ResolveOriginAsync(WorkspaceProviderConnection connection, string origin, CancellationToken cancellationToken)
+        {
+            if (CheckoutFailure is { } failure)
+            {
+                throw failure;
+            }
+
+            ResolvedHostedRepository repository = Repository();
+            return Task.FromResult<HostedRemoteIdentity?>(repository.CloneUrl.AbsoluteUri == origin
+                ? new(repository.Identity, repository.Locator, repository.CloneUrl)
+                : null);
+        }
+
+        public Task<string> ReadHeadAsync(WorkspaceProviderConnection connection, ResolvedHostedRepository repository, string refName,
+            CancellationToken cancellationToken) => Task.FromResult(AdvertisedHead);
+
+        public Task<CodeLocation[]> ReadLocationsAsync(WorkspaceProviderConnection connection, ResolvedHostedRepository repository,
+            GitSourceBaseline baseline, CodeLocationInput[] locations, CancellationToken cancellationToken)
+        {
+            Captures++;
+            BeforeReturningLocations?.Invoke();
+            return Task.FromResult(locations.Select(location => new CodeLocation(baseline.GitRepositorySourceId, location.RelativePath,
+                location.StartLine, location.EndLine, "  quote = Build();\r\n  Store(quote);\r\n", LastChange, location.Explanation, location.ArchiveEntryPath)).ToArray());
+        }
+
+        private ResolvedHostedRepository Repository()
+        {
+            if (Unavailable)
+            {
+                throw new DesignerSourceException("The provider failed.");
+            }
+
+            if (!Visible)
+            {
+                throw new DesignerNotFoundException("The source is unavailable.");
+            }
+
+            string locator = $"{Owner}/{RepositoryName}";
+            return new(new("github", $"https://github.com/{Owner}", RepositoryId), locator, RepositoryName,
+                new Uri($"https://github.com/{locator}.git"));
         }
     }
 }

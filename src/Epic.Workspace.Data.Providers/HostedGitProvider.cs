@@ -87,7 +87,7 @@ internal static class HostedGitJson
             return text;
         }
 
-        throw WorkspaceProviderException.Unavailable("The provider returned incomplete repository metadata.");
+        throw WorkspaceProviderException.InvalidMetadata("The provider returned incomplete repository metadata.");
     }
 
     /// <summary>
@@ -97,7 +97,7 @@ internal static class HostedGitJson
     {
         string id = Text(value, name);
         return id.Length is 40 or 64 && id.All(Uri.IsHexDigit) ? id.ToLowerInvariant()
-            : throw WorkspaceProviderException.Unavailable("The provider returned an invalid Git object identity.");
+            : throw WorkspaceProviderException.InvalidMetadata("The provider returned an invalid Git object identity.");
     }
 
     /// <summary>
@@ -110,7 +110,7 @@ internal static class HostedGitJson
             return property;
         }
 
-        throw WorkspaceProviderException.Unavailable("The provider returned incomplete repository metadata.");
+        throw WorkspaceProviderException.InvalidMetadata("The provider returned incomplete repository metadata.");
     }
 
     /// <summary>
@@ -123,7 +123,7 @@ internal static class HostedGitJson
     /// </summary>
     internal static JsonElement.ArrayEnumerator Array(JsonElement value) =>
         value.ValueKind == JsonValueKind.Array ? value.EnumerateArray()
-            : throw WorkspaceProviderException.Unavailable("The provider returned an invalid metadata collection.");
+            : throw WorkspaceProviderException.InvalidMetadata("The provider returned an invalid metadata collection.");
 
     /// <summary>
     /// Reads a provider flag when present, without interpreting an invalid flag as false.
@@ -132,14 +132,14 @@ internal static class HostedGitJson
     {
         if (value.ValueKind != JsonValueKind.Object)
         {
-            throw WorkspaceProviderException.Unavailable("The provider returned invalid repository metadata.");
+            throw WorkspaceProviderException.InvalidMetadata("The provider returned invalid repository metadata.");
         }
 
         return value.TryGetProperty(name, out JsonElement flag) ? flag.ValueKind switch
         {
             JsonValueKind.True => true,
             JsonValueKind.False => false,
-            _ => throw WorkspaceProviderException.Unavailable("The provider returned an invalid metadata flag.")
+            _ => throw WorkspaceProviderException.InvalidMetadata("The provider returned an invalid metadata flag.")
         } : false;
     }
 

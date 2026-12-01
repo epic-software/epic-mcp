@@ -36,6 +36,17 @@ public interface IDesignerRequirementLinkLookup : IDesignerRequirementLookup
 }
 
 /// <summary>
+/// Resolves a source within its workspace.
+/// </summary>
+public interface IDesignerSourceLookup
+{
+    /// <summary>
+    /// Resolves one source within the workspace.
+    /// </summary>
+    GitRepositorySource? Source(Guid workspaceId, Guid id);
+}
+
+/// <summary>
 /// Traverses the selected scenario hierarchy.
 /// </summary>
 public interface IDesignerHierarchyReader

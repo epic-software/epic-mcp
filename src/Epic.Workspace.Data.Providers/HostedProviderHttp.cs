@@ -63,7 +63,7 @@ internal sealed class HostedProviderHttp(HttpClient client, ProviderCredentialSc
         }
         catch (JsonException error)
         {
-            throw WorkspaceProviderException.Unavailable("The provider returned invalid metadata.", error);
+            throw WorkspaceProviderException.InvalidMetadata("The provider returned invalid metadata.", error);
         }
     }
 
