@@ -108,40 +108,6 @@ public sealed class DesignerTests
     }
 
     /// <summary>
-    /// Retains one definition and independent applicability for each adopting step.
-    /// </summary>
-    [Fact]
-    [EpicRequirement("designer-step-requirements")]
-    public async Task SharedRequirement_PersistsIndependentStepLinks()
-    {
-        await using Fixture app = await Fixture.CreateAsync();
-        string domain = app.Definitions.SaveDomain(s_workspace, null, DomainInput(), Cancellation).Id;
-        var flow = Guid.NewGuid();
-        var supported = Guid.NewGuid();
-        var unreviewed = Guid.NewGuid();
-        app.Processes.SaveFlow(new(s_workspace, domain, flow, "Review", null, null,
-            Steps: [new(supported, "Build", "Build quote", 0), new(unreviewed, "Buy", "Buy energy", 1)]), Cancellation);
-        StepRequirementLinkReceipt first = app.Requirements.LinkRequirement(new(s_workspace, supported, " Req-01 ", "Record the price."), Cancellation);
-        StepRequirementLinkReceipt second = app.Requirements.LinkRequirement(new(s_workspace, unreviewed, "req-01"), Cancellation);
-        Assert.Equal(first.Requirement, second.Requirement);
-        Assert.Equal("REQ-01", second.Requirement.Id);
-        Assert.Throws<DesignerConflictException>(() => app.Requirements.LinkRequirement(new(s_workspace, unreviewed, "Req-01", "Different text."), Cancellation));
-        Assert.Single(app.Requirements.ListRequirements(s_workspace, Cancellation));
-        Assert.Null(app.StoredLink(supported).UnlinkedAtUtc);
-        Assert.Null(app.StoredLink(unreviewed).UnlinkedAtUtc);
-        app.Requirements.UnlinkRequirement(s_workspace, supported, "req-01", Cancellation);
-        Assert.NotNull(app.StoredLink(supported).UnlinkedAtUtc);
-        Assert.Null(app.StoredLink(unreviewed).UnlinkedAtUtc);
-        app.Requirements.LinkRequirement(new(s_workspace, supported, "req-01"), Cancellation);
-        Assert.Null(app.StoredLink(supported).UnlinkedAtUtc);
-        RequirementDetail edited = app.Requirements.EditRequirement(new(s_workspace, "req-01", "Updated wording.",
-            first.Requirement.DescriptionVersion), Cancellation);
-        Assert.Throws<DesignerConflictException>(() => app.Requirements.EditRequirement(new(s_workspace, "req-01", "Stale wording.",
-            first.Requirement.DescriptionVersion), Cancellation));
-        Assert.Equal("Updated wording.", edited.Description);
-    }
-
-    /// <summary>
     /// Keeps the requirement list readable as a structured MCP object even when the workspace has no requirements.
     /// </summary>
     [Fact]
@@ -183,14 +149,115 @@ public sealed class DesignerTests
     }
 
     /// <summary>
-    /// Checks the hosted checkout identity and captures exact selected lines at a pinned head.
+    /// Keeps the inspected baseline when the conclusion contains no code locations.
     /// </summary>
     [Fact]
     [EpicRequirement("designer-hosted-evidence")]
+    public async Task NegativeAssessment_ReusesAnInspectedBaselineWithoutLocations()
+    {
+        await using Fixture app = await Fixture.CreateAsync();
+        RecordImplementationUpdate request = await PrepareAssessmentAsync(app);
+        GitInspectionEvidence preview = await app.Evidence.InspectCodeAsync(new(s_workspace, request.GitRepositorySourceId, Main, Head,
+            [new("src/Pricing.cs", 1, 2)]), Cancellation);
+        app.Git.AdvertisedHead = LastChange;
+        RecordImplementationUpdate negative = request with
+        {
+            Assessment = ImplementationAssessment.NoImplementationFound,
+            Summary = "No pricing record was found.",
+            Locations = []
+        };
+
+        await Assert.ThrowsAsync<DesignerConflictException>(() => app.Evidence.RecordUpdateAsync(negative, "reviewer", Cancellation));
+        await Assert.ThrowsAsync<DesignerConflictException>(() => app.Evidence.RecordUpdateAsync(negative with
+        { PreviewId = preview.PreviewId, ScannedHeadCommit = LastChange }, "reviewer", Cancellation));
+        ImplementationUpdateDetail saved = await app.Evidence.RecordUpdateAsync(negative with { PreviewId = preview.PreviewId }, "reviewer", Cancellation);
+
+        Assert.Equal(preview.Baseline, saved.Update.Baseline);
+        Assert.Empty(saved.Locations);
+        Assert.Empty((await app.Evidence.ReadUpdateAsync(s_workspace, saved.Update.Id, Cancellation)).Locations);
+        Assert.Equal(1, app.Git.Captures);
+    }
+
+    /// <summary>
+    /// Recovers a matching receipt when a concurrent assessment wins before the branch moves.
+    /// </summary>
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    [EpicRequirement("designer-update-replay")]
+    public async Task CaptureConflict_ReplaysOnlyAnIdenticalRetainedRequest(bool identical)
+    {
+        await using Fixture app = await Fixture.CreateAsync();
+        RecordImplementationUpdate request = await PrepareAssessmentAsync(app);
+        var entered = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        var continueCapture = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        int reads = 0;
+        app.Git.HeadOverride = async cancellationToken =>
+        {
+            if (Interlocked.Increment(ref reads) != 1)
+            {
+                return Head;
+            }
+
+            entered.SetResult();
+            await continueCapture.Task.WaitAsync(cancellationToken);
+            return LastChange;
+        };
+        Task<ImplementationUpdateDetail> delayed = app.Evidence.RecordUpdateAsync(
+            identical ? request : request with { Summary = "Different assessment." }, "reviewer", Cancellation);
+        await entered.Task.WaitAsync(Cancellation);
+
+        ImplementationUpdateDetail recorded;
+        try
+        {
+            recorded = await app.Evidence.RecordUpdateAsync(request, "reviewer", Cancellation);
+        }
+        finally
+        {
+            continueCapture.SetResult();
+        }
+
+        if (identical)
+        {
+            ImplementationUpdateDetail replay = await delayed;
+            Assert.Equal(recorded.Update, replay.Update);
+            Assert.Equal(recorded.Locations, replay.Locations);
+        }
+        else
+        {
+            DesignerConflictException error = await Assert.ThrowsAsync<DesignerConflictException>(() => delayed);
+            Assert.Contains("The hosted ref moved.", error.Message, StringComparison.Ordinal);
+        }
+        Assert.Equal(recorded.Update.Id, Assert.Single((await app.Evidence.ReadHistoryAsync(s_workspace, request.StepId, request.RequirementId,
+            request.GitRepositorySourceId, Main, null, Cancellation)).Updates).Id);
+    }
+
+    /// <summary>
+    /// Retains exact excerpts, per-step history and prior wording while enforcing source access.
+    /// </summary>
+    [Fact]
+    [EpicRequirement("designer-step-requirements")]
+    [EpicRequirement("designer-hosted-evidence")]
     [EpicRequirement("designer-checkout-binding")]
-    public async Task HostedSource_PinsVerifiedCheckoutAndPreviewsExactCode()
+    public async Task SharedRequirement_RetainsIndependentAndAuthorizedEvidence()
     {
         await using Fixture app = await Fixture.CreateAsync(withCheckout: true);
+        string domain = app.Definitions.SaveDomain(s_workspace, null, DomainInput(), Cancellation).Id;
+        var flow = Guid.NewGuid();
+        var supported = Guid.NewGuid();
+        var unreviewed = Guid.NewGuid();
+        ProcessFlowResult saved = app.Processes.SaveFlow(new(s_workspace, domain, flow, "Review", null, null,
+            Steps: [new(supported, "Build", "Build quote", 0), new(unreviewed, "Buy", "Buy energy", 1)]), Cancellation);
+        app.Processes.SaveScenario(new(s_workspace, domain, "order-acquisition", "Acquire order", Narrative()), Cancellation);
+        app.Processes.SetScenarioFlow(new(s_workspace, domain, "order-acquisition", flow, 0), Cancellation);
+
+        StepRequirementLinkReceipt first = app.Requirements.LinkRequirement(new(s_workspace, supported, " Req-01 ", "Record the price."), Cancellation);
+        StepRequirementLinkReceipt second = app.Requirements.LinkRequirement(new(s_workspace, unreviewed, "req-01"), Cancellation);
+        Assert.Equal(first.Requirement, second.Requirement);
+        Assert.Equal("REQ-01", second.Requirement.Id);
+        Assert.Throws<DesignerConflictException>(() => app.Requirements.LinkRequirement(new(s_workspace, unreviewed, "Req-01", "Different text."), Cancellation));
+        Assert.Single(app.Requirements.ListRequirements(s_workspace, Cancellation));
+
         var registration = new RegisterDesignerProvider(s_workspace, "github", new("https://github.com"));
         DesignerProvider provider = app.Sources.RegisterProvider(registration, Cancellation);
         Assert.Equal(provider.Id, app.Sources.RegisterProvider(registration, Cancellation).Id);
@@ -204,6 +271,36 @@ public sealed class DesignerTests
         GitInspectionEvidence preview = await app.Evidence.InspectCodeAsync(new(s_workspace, source.Id, Main, Head,
             [new(location.RelativePath, location.StartLine, location.EndLine)]), Cancellation);
         Assert.Equal("  quote = Build();\r\n  Store(quote);\r\n", Assert.Single(preview.Locations).Excerpt);
+        var update = new RecordImplementationUpdate(s_workspace, supported, "req-01", source.Id, Main, Head,
+            first.Requirement.DescriptionVersion, saved.Steps[0].DescriptionVersion, null, Guid.NewGuid(),
+            ImplementationAssessment.Implemented, "Stores the quote.", null, [location], preview.PreviewId);
+
+        await Assert.ThrowsAsync<DesignerValidationException>(() => app.Evidence.RecordUpdateAsync(update with
+        { Locations = [location with { RelativePath = "../pricing.cs" }] }, "reviewer", Cancellation));
+        await Assert.ThrowsAsync<DesignerConflictException>(() => app.Evidence.RecordUpdateAsync(update with { ScannedHeadCommit = LastChange },
+            "reviewer", Cancellation));
+        Assert.Empty((await app.Evidence.ReadHistoryAsync(s_workspace, supported, "req-01", source.Id, Main, null, Cancellation)).Updates);
+        app.Git.AdvertisedHead = LastChange;
+        ImplementationUpdateDetail recorded = await app.Evidence.RecordUpdateAsync(update, "reviewer", Cancellation);
+        Assert.Equal(preview.Baseline, recorded.Update.Baseline);
+        Assert.Equal(1, app.Git.Captures);
+        app.Git.AdvertisedHead = Head;
+        Assert.Equal(Head, recorded.Update.Baseline.ScannedHeadCommit);
+        Assert.Equal(LastChange, Assert.Single(recorded.Locations).LastChangedCommit);
+        Assert.Equal(preview.Locations[0] with { Explanation = location.Explanation }, recorded.Locations[0]);
+        Assert.Equal(source.Id, recorded.Locations[0].GitRepositorySourceId);
+        Assert.Equal(recorded.Update, (await app.Evidence.RecordUpdateAsync(update, "reviewer", Cancellation)).Update);
+        await Assert.ThrowsAsync<DesignerConflictException>(() => app.Evidence.RecordUpdateAsync(update with { Summary = "Altered review." },
+            "reviewer", Cancellation));
+        DesignerConflictException replayConflict = await Assert.ThrowsAsync<DesignerConflictException>(() =>
+            app.Evidence.RecordUpdateAsync(update with { GitRepositorySourceId = Guid.NewGuid(), StepId = Guid.NewGuid(), RequirementId = "REQ-MISSING" },
+                "reviewer", Cancellation));
+        Assert.Equal("The implementation update ID already has a different request.", replayConflict.Message);
+        await Assert.ThrowsAsync<DesignerValidationException>(() =>
+            app.Evidence.RecordUpdateAsync(update with { Assessment = (ImplementationAssessment)99 }, "reviewer", Cancellation));
+        await Assert.ThrowsAsync<DesignerConflictException>(() => app.Evidence.RecordUpdateAsync(update with { UpdateId = Guid.NewGuid() },
+            "reviewer", Cancellation));
+
         await Assert.ThrowsAsync<DesignerConflictException>(() =>
             app.Sources.BindCheckoutAsync(s_workspace, app.RepositoryId, source.Id, Cancellation));
         Assert.Empty(app.Catalog.FindRepository(app.RepositoryId, Cancellation)!.HostedRepositories);
@@ -220,6 +317,40 @@ public sealed class DesignerTests
         Assert.Single(checkout.HostedRepositories);
         Assert.Contains(checkout.HostedRepositories, remote => remote.ConnectionId == provider.Id && remote.Identity is { } hosted &&
             hosted.NativeRepositoryId == source.NativeRepositoryId);
+        Assert.Equal(Head, (await app.Sources.InspectSourceAsync(s_workspace, source.Id, Main, Cancellation))
+            .LatestRecordedScan!.ScannedHeadCommit);
+
+        RequirementDetail latestWording = app.Requirements.EditRequirement(new(s_workspace, "REQ-01", "Record the final price.",
+            first.Requirement.DescriptionVersion), Cancellation);
+        Assert.Equal(recorded.Update, (await app.Evidence.RecordUpdateAsync(update, "reviewer", Cancellation)).Update);
+        await Assert.ThrowsAsync<DesignerConflictException>(() => app.Evidence.RecordUpdateAsync(update with { Summary = "Another summary." },
+            "reviewer", Cancellation));
+        Assert.Empty((await app.Evidence.ReadHistoryAsync(s_workspace, unreviewed,
+            "req-01", source.Id, Main, null, Cancellation)).Updates);
+        ImplementationUpdateDetail newer = await app.Evidence.RecordUpdateAsync(update with
+        {
+            UpdateId = Guid.NewGuid(),
+            ExpectedLatestUpdateId = recorded.Update.Id,
+            ExpectedRequirementVersion = latestWording.DescriptionVersion,
+            Assessment = ImplementationAssessment.NoImplementationFound,
+            PreviewId = null,
+            Locations = [],
+            Summary = "No behavior matched the revised wording."
+        }, "reviewer", Cancellation);
+        Assert.Equal(2, newer.Update.Sequence);
+        Assert.Equal(new[] { newer.Update.Id, recorded.Update.Id }, (await app.Evidence.ReadHistoryAsync(s_workspace, supported,
+            "req-01", source.Id, Main, null, Cancellation)).Updates.Select(item => item.Id));
+        app.Requirements.UnlinkRequirement(s_workspace, supported, "req-01", Cancellation);
+        Assert.True(app.HasActiveRequirementLink(unreviewed, "REQ-01"));
+        Assert.Equal(2, (await app.Evidence.ReadHistoryAsync(s_workspace, supported, "req-01", source.Id, Main, null, Cancellation)).Updates.Length);
+        StepRequirementLinkReceipt relinked = app.Requirements.LinkRequirement(new(s_workspace, supported, "req-01"), Cancellation);
+        Assert.Equal(supported, relinked.StepId);
+        app.Processes.SaveFlow(new(s_workspace, domain, flow, "Review", null, null, ExpectedVersion: 0,
+            Steps: [new(supported, "", "", 0, Retire: true)]), Cancellation);
+        Assert.Throws<DesignerConflictException>(() => app.Requirements.LinkRequirement(new(s_workspace, supported, "req-01"), Cancellation));
+        ImplementationUpdateDetail retained = await app.Evidence.ReadUpdateAsync(s_workspace, update.UpdateId, Cancellation);
+        Assert.Equal("Record the price.", retained.ReviewedRequirementDescription);
+        Assert.Equal(recorded.Locations, retained.Locations);
         app.Git.Owner = "renamed-owner";
         app.Git.RepositoryName = "renamed-pricing";
         GitSourceInspection renamed = await app.Sources.InspectSourceAsync(s_workspace, source.Id, Main, Cancellation);
@@ -239,7 +370,21 @@ public sealed class DesignerTests
         GitSourceDetail different = await app.Sources.RegisterSourceAsync(new(s_workspace, provider.Id, refreshed.RepositoryLocator), Cancellation);
         await Assert.ThrowsAsync<DesignerConflictException>(() => app.Sources.BindCheckoutAsync(s_workspace, app.RepositoryId, different.Id, Cancellation));
         Assert.Equal(transferred, Assert.Single(app.Catalog.FindRepository(app.RepositoryId, Cancellation)!.HostedRepositories));
+        app.Git.RepositoryId = source.NativeRepositoryId;
+        Assert.Equal(recorded.Update, (await app.Evidence.RecordUpdateAsync(update, "reviewer", Cancellation)).Update);
+        Assert.Equal("renamed-pricing", (await app.Evidence.ReadUpdateAsync(s_workspace, update.UpdateId, Cancellation)).Update.Source.RepositoryName);
         app.Git.Visible = false;
+        DesignerNotFoundException hidden = await Assert.ThrowsAsync<DesignerNotFoundException>(() =>
+            app.Evidence.ReadUpdateAsync(s_workspace, update.UpdateId, Cancellation));
+        DesignerNotFoundException missing = await Assert.ThrowsAsync<DesignerNotFoundException>(() =>
+            app.Evidence.ReadUpdateAsync(s_workspace, Guid.NewGuid(), Cancellation));
+        Assert.Equal("The implementation update is unavailable.", hidden.Message);
+        Assert.Equal(missing.Message, hidden.Message);
+        await Assert.ThrowsAsync<DesignerNotFoundException>(() => app.Evidence.RecordUpdateAsync(update, "reviewer", Cancellation));
+        app.Git.Unavailable = true;
+        await Assert.ThrowsAsync<DesignerSourceException>(() => app.Evidence.ReadUpdateAsync(s_workspace, update.UpdateId, Cancellation));
+        app.Git.Unavailable = false;
+        Assert.Equal("Record the final price.", Assert.Single(app.Requirements.ListRequirements(s_workspace, Cancellation)).Description);
         Assert.Empty((await app.Sources.ListSourcesAsync(s_workspace, Cancellation)).Sources);
     }
 
@@ -557,6 +702,48 @@ public sealed class DesignerTests
     }
 
     /// <summary>
+    /// Pins the fingerprint layout that decides whether a repeated update ID is the same request.
+    /// </summary>
+    [Fact]
+    [EpicRequirement("designer-update-replay")]
+    public void UpdateFingerprint_KeepsItsFrozenLayoutAndLeavesOutThePreview()
+    {
+        var request = new RecordImplementationUpdate(new("10000000-0000-0000-0000-000000000010"), new("20000000-0000-0000-0000-000000000020"),
+            "REQ-01", new("30000000-0000-0000-0000-000000000030"), Main, Head, "requirement-version", "step-version", null,
+            new("40000000-0000-0000-0000-000000000040"), ImplementationAssessment.Partial, "Stores the quote.", "No audit trail.",
+            [new("src/Pricing.cs", 1, 2, "Writes the quote."), new("app.zip", 3, 4, "Reads it.", "src/App.yaml")], Guid.NewGuid());
+
+        const string Layout = """{"Version":1,"WorkspaceId":"10000000-0000-0000-0000-000000000010","StepId":"20000000-0000-0000-0000-000000000020","RequirementId":"REQ-01","GitRepositorySourceId":"30000000-0000-0000-0000-000000000030","RefName":"refs/heads/main","ScannedHeadCommit":"2222222222222222222222222222222222222222","ExpectedRequirementVersion":"requirement-version","ExpectedStepVersion":"step-version","ExpectedLatestUpdateId":null,"UpdateId":"40000000-0000-0000-0000-000000000040","Assessment":"Partial","Summary":"Stores the quote.","Gaps":"No audit trail.","Locations":[{"RelativePath":"src/Pricing.cs","ArchiveEntryPath":null,"StartLine":1,"EndLine":2,"Explanation":"Writes the quote."},{"RelativePath":"app.zip","ArchiveEntryPath":"src/App.yaml","StartLine":3,"EndLine":4,"Explanation":"Reads it."}],"Actor":"reviewer"}""";
+        string fingerprint = ImplementationUpdateFingerprint.Of(request, "reviewer");
+
+        Assert.Equal(Convert.ToHexStringLower(SHA256.HashData(Encoding.UTF8.GetBytes(Layout))), fingerprint);
+        Assert.Equal(fingerprint, ImplementationUpdateFingerprint.Of(request with { PreviewId = null }, "reviewer"));
+        Assert.NotEqual(fingerprint, ImplementationUpdateFingerprint.Of(request with { Summary = "Another summary." }, "reviewer"));
+        Assert.NotEqual(fingerprint, ImplementationUpdateFingerprint.Of(request, "another reviewer"));
+    }
+
+    /// <summary>
+    /// Requires an explicit assessment name on the wire, including for the default enum value.
+    /// </summary>
+    [Fact]
+    [EpicRequirement("designer-update-replay")]
+    public void Assessment_TravelsAsItsName()
+    {
+        Assert.Equal("""{"assessment":"NoImplementationFound"}""",
+            JsonSerializer.Serialize(new { assessment = ImplementationAssessment.NoImplementationFound }, Epic.Mcp.ModuleContract.Json));
+        Assert.Equal(ImplementationAssessment.Partial,
+            JsonSerializer.Deserialize<ImplementationAssessment>("\"Partial\"", Epic.Mcp.ModuleContract.Json));
+
+        var request = new RecordImplementationUpdate(s_workspace, Guid.NewGuid(), "REQ-01", Guid.NewGuid(), Main, Head, "requirement", "step",
+            null, Guid.NewGuid(), ImplementationAssessment.Implemented, "Stores a quote.", null, [new("src/Pricing.cs", 1, 2, "Saves it.")]);
+        JsonObject json = JsonSerializer.SerializeToNode(request, Epic.Mcp.ModuleContract.Json)!.AsObject();
+        Assert.Equal(ImplementationAssessment.Implemented,
+            json.Deserialize<RecordImplementationUpdate>(Epic.Mcp.ModuleContract.Json)!.Assessment);
+        Assert.True(json.Remove("assessment"));
+        Assert.Throws<JsonException>(() => json.Deserialize<RecordImplementationUpdate>(Epic.Mcp.ModuleContract.Json));
+    }
+
+    /// <summary>
     /// Identifies a missing concept when the MCP caller supplies an explicit null source.
     /// </summary>
     [Fact]
@@ -796,6 +983,54 @@ public sealed class DesignerTests
     }
 
     /// <summary>
+    /// Requires the same entry as the preview and retains it through an independent read.
+    /// </summary>
+    [Fact]
+    [EpicRequirement("designer-archive-evidence")]
+    public async Task ArchiveEvidence_RejectsChangedEntriesAndRetainsTheVerifiedEntry()
+    {
+        await using Fixture app = await Fixture.CreateAsync();
+        string domain = app.Definitions.SaveDomain(s_workspace, null, DomainInput(), Cancellation).Id;
+        var flow = Guid.NewGuid();
+        var step = Guid.NewGuid();
+        ProcessFlowResult process = app.Processes.SaveFlow(new(s_workspace, domain, flow, "Acquire", null, null,
+            Steps: [new(step, "Quote", "Confirm quote", 0)]), Cancellation);
+        StepRequirementLinkReceipt link = app.Requirements.LinkRequirement(new(s_workspace, step, "REQ-01", "Preserve price."), Cancellation);
+        DesignerProvider provider = app.Sources.RegisterProvider(new(s_workspace, "github", new("https://github.com")), Cancellation);
+        GitSourceDetail source = await app.Sources.RegisterSourceAsync(new(s_workspace, provider.Id, "energy/pricing"), Cancellation);
+        var location = new CodeLocationInput("canvas/Page.msapp", 1, 2, "Validates the field.", "Src/Page.pa.yaml");
+        GitInspectionEvidence preview = await app.Evidence.InspectCodeAsync(new(s_workspace, source.Id, Main, Head,
+            [new(location.RelativePath, location.StartLine, location.EndLine, location.ArchiveEntryPath)]), Cancellation);
+        var request = new RecordImplementationUpdate(s_workspace, step, "REQ-01", source.Id, Main, Head,
+            link.Requirement.DescriptionVersion, process.Steps[0].DescriptionVersion, null, Guid.NewGuid(),
+            ImplementationAssessment.Implemented, "Validates the field.", null, [location], preview.PreviewId);
+
+        await Assert.ThrowsAsync<DesignerConflictException>(() => app.Evidence.RecordUpdateAsync(request with
+        { Locations = [location with { ArchiveEntryPath = "Src/Other.pa.yaml" }] }, "reviewer", Cancellation));
+        await Assert.ThrowsAsync<DesignerValidationException>(() => app.Evidence.RecordUpdateAsync(request with
+        { Locations = [location with { ArchiveEntryPath = "../Page.pa.yaml" }] }, "reviewer", Cancellation));
+
+        CodeLocationInput second = location with { ArchiveEntryPath = "Src/Other.pa.yaml" };
+        CodeLocationInput plain = location with { RelativePath = "src/Quote.cs", ArchiveEntryPath = null };
+        await Assert.ThrowsAsync<DesignerValidationException>(() => app.Evidence.RecordUpdateAsync(request with
+        { Locations = [location, location] }, "reviewer", Cancellation));
+        await Assert.ThrowsAsync<DesignerValidationException>(() => app.Evidence.RecordUpdateAsync(request with
+        { Locations = [plain, plain] }, "reviewer", Cancellation));
+
+        GitInspectionEvidence combined = await app.Evidence.InspectCodeAsync(new(s_workspace, source.Id, Main, Head, [
+            new(location.RelativePath, 1, 2, location.ArchiveEntryPath), new(second.RelativePath, 1, 2, second.ArchiveEntryPath),
+            new(plain.RelativePath, 1, 2)]), Cancellation);
+        await app.Evidence.RecordUpdateAsync(request with { Locations = [location, second, plain], PreviewId = combined.PreviewId },
+            "reviewer", Cancellation);
+        CodeLocationDetail[] locations = (await app.Evidence.ReadUpdateAsync(s_workspace, request.UpdateId, Cancellation)).Locations;
+        Assert.Equal([location.ArchiveEntryPath, second.ArchiveEntryPath, null], locations.Select(item => item.ArchiveEntryPath));
+        CodeLocationDetail stored = locations[0];
+        Assert.Equal(location.ArchiveEntryPath, stored.ArchiveEntryPath);
+        Assert.Equal(location.RelativePath, stored.RelativePath);
+        Assert.Equal(LastChange, stored.LastChangedCommit);
+    }
+
+    /// <summary>
     /// Stops a cancelled inspection even when the reader completes its capture.
     /// </summary>
     [Fact]
@@ -937,6 +1172,20 @@ public sealed class DesignerTests
     }
 
 
+    private static async Task<RecordImplementationUpdate> PrepareAssessmentAsync(Fixture app)
+    {
+        string domain = app.Definitions.SaveDomain(s_workspace, null, DomainInput(), Cancellation).Id;
+        var step = Guid.NewGuid();
+        ProcessFlowResult flow = app.Processes.SaveFlow(new(s_workspace, domain, Guid.NewGuid(), "Review", null, null,
+            Steps: [new(step, "Quote", "Build quote", 0)]), Cancellation);
+        StepRequirementLinkReceipt linked = app.Requirements.LinkRequirement(new(s_workspace, step, "req-01", "Record the price."), Cancellation);
+        DesignerProvider provider = app.Sources.RegisterProvider(new(s_workspace, "github", new("https://github.com")), Cancellation);
+        GitSourceDetail source = await app.Sources.RegisterSourceAsync(new(s_workspace, provider.Id, "energy/pricing"), Cancellation);
+        return new(s_workspace, step, linked.Requirement.Id, source.Id, Main, Head, linked.Requirement.DescriptionVersion,
+            Assert.Single(flow.Steps).DescriptionVersion, null, Guid.NewGuid(), ImplementationAssessment.Implemented, "Stores a quote.", null,
+            [new("src/Pricing.cs", 1, 2, "Saves it.")]);
+    }
+
     private static DomainInput DomainInput() => new("Order acquisition", "Acquire customer orders.", null, null, null, "Draft");
 
 
@@ -951,11 +1200,11 @@ public sealed class DesignerTests
         public IDesignerRequirements Requirements => services.GetRequiredService<IDesignerRequirements>();
         public IDesignerSources Sources => services.GetRequiredService<IDesignerSources>();
         public IDesignerEvidence Evidence => services.GetRequiredService<IDesignerEvidence>();
+        public bool HasActiveRequirementLink(Guid step, string requirement) =>
+            services.GetRequiredService<IDesignerStore<IDesignerEvidenceReader, IDesignerEvidenceWriter>>()
+                .Read(reader => reader.Link(s_workspace, step, requirement) is { UnlinkedAtUtc: null }, Cancellation);
         public IWorkspaceCatalogQueryService Catalog => services.GetRequiredService<IWorkspaceCatalogQueryService>();
         public GitReader Git => git;
-        public StepRequirement StoredLink(Guid step) => services.GetRequiredService<IDesignerStore<IDesignerRequirementReader, IDesignerRequirementWriter>>()
-            .Read(reader => reader.Link(s_workspace, step, "REQ-01")!, Cancellation);
-
         public DesignerQueryLog Queries => queries;
         public Guid RepositoryId => repositoryId;
         public string DatabasePath => Path.Combine(directory.Path, "designer.db");
@@ -1034,6 +1283,7 @@ public sealed class DesignerTests
         public string RepositoryName { get; set; } = "pricing";
         public string RepositoryId { get; set; } = "42";
         public string AdvertisedHead { get; set; } = Head;
+        public Func<CancellationToken, Task<string>>? HeadOverride { get; set; }
         public int Captures { get; private set; }
         public Action? BeforeReturningLocations { get; set; }
 
@@ -1059,7 +1309,7 @@ public sealed class DesignerTests
         }
 
         public Task<string> ReadHeadAsync(WorkspaceProviderConnection connection, ResolvedHostedRepository repository, string refName,
-            CancellationToken cancellationToken) => Task.FromResult(AdvertisedHead);
+            CancellationToken cancellationToken) => HeadOverride?.Invoke(cancellationToken) ?? Task.FromResult(AdvertisedHead);
 
         public Task<CodeLocation[]> ReadLocationsAsync(WorkspaceProviderConnection connection, ResolvedHostedRepository repository,
             GitSourceBaseline baseline, CodeLocationInput[] locations, CancellationToken cancellationToken)

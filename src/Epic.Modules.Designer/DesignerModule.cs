@@ -47,6 +47,7 @@ public sealed class DesignerModule : IMcpModule
         services.AddDesignerPersistence(databasePath);
         services.TryAddSingleton(TimeProvider.System);
         services.TryAddSingleton<InspectionPreviews>();
+        services.TryAddSingleton<IAssessmentActor, HostAccountAssessmentActor>();
         services.TryAddSingleton<IDesignerDiagnostics, LoggedDesignerDiagnostics>();
         // Workspace owns the provider connections and their adapters. Designer adds the evidence capture on top.
         services.TryAddSingleton<IHostedGitSourceReader, HostedGitSource>();

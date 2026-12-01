@@ -56,4 +56,19 @@ internal static class DesignerViews
     /// </summary>
     internal static GitBaselineDetail Map(GitSourceBaseline value) => new(value.RefName, value.ScannedHeadCommit, value.ScannedAtUtc);
 
+    /// <summary>
+    /// Summarizes an implementation update with its source and baseline, flagging requirement
+    /// or step wording that differs from the wording the update reviewed.
+    /// </summary>
+    internal static ImplementationUpdateSummary Summarize(AssessmentRecord value, GitRepositorySource source,
+        Requirement requirement, ProcessStep step) =>
+        new(value.Id, value.StepId, value.RequirementId, Map(source), Map(value.Baseline), value.Assessment switch
+        {
+            Assessment.Implemented => ImplementationAssessment.Implemented,
+            Assessment.Partial => ImplementationAssessment.Partial,
+            Assessment.NoImplementationFound => ImplementationAssessment.NoImplementationFound,
+            _ => throw new InvalidOperationException("The stored assessment is unrecognized.")
+        },
+            value.Summary, value.Gaps, value.RecordedAtUtc, value.RecordedBy, value.Sequence,
+            value.ReviewedRequirementDescription != requirement.Description, value.ReviewedStepDescription != step.Description);
 }

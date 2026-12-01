@@ -30,11 +30,11 @@
     },
     "designer-step-requirements": {
       "suite": "contract",
-      "description": "One workspace requirement ID and description can apply to several steps. Linking returns the association and current wording. Unlinking one step preserves the other step's link. The MCP list returns a structured object with a requirements array containing each ID, description and wording version. The array is empty when there are no requirements. MCP clients receive destructive hints when editing shared wording or unlinking a requirement."
+      "description": "One workspace requirement ID and description can apply to several steps. Linking returns the association and current wording. Unlinking one step preserves the other step's link. The MCP list returns a structured object with a requirements array containing each ID, description and wording version. The array is empty when there are no requirements. Each step has its own implementation history. Unlinking, relinking and retirement preserve history. MCP clients receive destructive hints when editing shared wording or unlinking a requirement."
     },
     "designer-hosted-evidence": {
       "suite": "contract",
-      "description": "Inspection captures exact excerpts and file change commits at the pinned head. Hidden sources stay out of the source list. Invalid provider metadata is treated as an unavailable source and logs the retained source ID and a sanitized validation reason."
+      "description": "An assessment retains the exact reviewed commit, excerpts, file change commits, and wording. A matching preview is reusable if the branch advances. A NoImplementationFound assessment can reuse that baseline without recording any code locations. Source labels are current on reads and fixed in the original receipt. Inaccessible assessments are hidden on direct reads. Hidden sources stay out of the source list. Invalid provider metadata is treated as an unavailable source and logs the retained source ID and a sanitized validation reason."
     },
     "designer-checkout-binding": {
       "suite": "contract",
@@ -43,6 +43,10 @@
     "designer-stored-scenario-format": {
       "suite": "contract",
       "description": "A scenario narrative is stored under frozen member names in a fixed order, so renaming a member of the model cannot orphan a retained row. A retained narrative that lacks a list or an optional member still reads, with the list empty. Reordering, assigning a root and clearing a root preserve the exact stored document, including unknown members. The placement of a scenario is stored in columns of its row. A placement that an earlier build kept inside the narrative is moved to those columns by the migration, as specified by the placement upgrade contract."
+    },
+    "designer-update-replay": {
+      "suite": "contract",
+      "description": "A repeated accessible update ID with the same request returns the retained receipt. A different request for that ID conflicts before the replacement scope is looked up. Replay still requires access to the retained source. Direct reads give the same response for missing updates and updates with an inaccessible source while preserving source outages. The request fingerprint is a frozen layout that leaves out the preview ID. The caller must supply an assessment. Admission and responses map assessment names independently of their enum ordinals. If an overlapping call reaches a capture conflict after the same update has committed, it returns the matching receipt. Without a matching receipt it reports the capture conflict."
     },
     "designer-scoped-credentials": {
       "suite": "contract",
@@ -66,7 +70,7 @@
     },
     "designer-archive-evidence": {
       "suite": "contract",
-      "description": "A reviewer may select an exact relative UTF-8 entry in a bounded Git-tracked ZIP package using a forward-slash path. ZIP entries exported with Windows separators resolve to the same path, and ambiguous normalized entries, directories and explicitly identified non-regular files are rejected. An inspection opens each selected ZIP once and reuses its normalized entry lookup for every selected member. Inspection retains the entry path and range, the package path and last change, and the exact excerpt from the inspected branch head."
+      "description": "A reviewer may select an exact relative UTF-8 entry in a bounded Git-tracked ZIP package using a forward-slash path. ZIP entries exported with Windows separators resolve to the same path, and ambiguous normalized entries, directories and explicitly identified non-regular files are rejected. An inspection opens each selected ZIP once and reuses its normalized entry lookup for every selected member. Inspection retains the entry path and range, the package path and last change, and the exact excerpt from the inspected branch head. Recording requires the same entry and range as the preview. Distinct archive entries can cite the same range within one update. A repeated citation to the same entry or direct file and range is rejected."
     },
     "designer-scoped-work-item-provider": {
       "suite": "contract",
