@@ -32,7 +32,7 @@ function DesignerCatalog({ app, moduleControl, workspaceId, onRefresh }: Designe
   const [hostTheme, setHostTheme] = useState(() => app.getHostContext()?.theme)
   const [selectedWorkspaceId, setSelectedWorkspaceId] = useState(workspaceId)
   const [sidebarExpanded, setSidebarExpanded] = useState(true)
-  const [catalog] = useDesignerData<{ workspaces: Workspace[] }>(app, "designer_workspace_list", {}, { retainOnUnavailable: true })
+  const [catalog, , refreshError] = useDesignerData<{ workspaces: Workspace[] }>(app, "designer_workspace_list", {}, { retainOnUnavailable: true })
   const workspaces = catalog?.data?.workspaces ?? []
   const workspace = selectedWorkspaceId === undefined ? workspaces[0] : workspaces.find(item => item.id === selectedWorkspaceId)
   const workspaceUnavailable = Boolean(catalog?.data && selectedWorkspaceId !== undefined && !workspace)
@@ -61,7 +61,7 @@ function DesignerCatalog({ app, moduleControl, workspaceId, onRefresh }: Designe
         </>,
       }}
       workspace={workspace} workspaces={workspaces} onSelectWorkspace={setSelectedWorkspaceId}
-      workspaceUnavailable={workspaceUnavailable} catalogLoading={!catalog} catalogError={catalog?.error} />
+      workspaceUnavailable={workspaceUnavailable} catalogLoading={!catalog} catalogError={refreshError ?? catalog?.error} />
   </ThemeProvider>
 }
 

@@ -11,7 +11,7 @@ export async function callDesigner<T>(app: App, name: string, args: Record<strin
 
 class DesignerToolError extends Error {}
 
-type Load<T> = { data: T; error?: string } | { data?: never; error: string }
+type Load<T> = { data: T; error?: never } | { data?: never; error: string }
 
 export const DesignerRefreshContext = createContext(0)
 
@@ -19,7 +19,7 @@ export function useDesignerData<T>(app: App, name: string, args: Record<string, 
   { enabled = true, retainOnUnavailable = false } = {}) {
   const request = JSON.stringify(args)
   const scope = useMemo(() => ({ app, name, request }), [app, name, request])
-  const [snapshot, setSnapshot] = useState<{ scope: typeof scope; result?: Load<T> }>()
+  const [snapshot, setSnapshot] = useState<{ scope: typeof scope; result?: Load<T>; refreshError?: string }>()
   const refresh = useContext(DesignerRefreshContext)
   const currentRead = useRef<{ scope: typeof scope; controller: AbortController }>(null)
 
@@ -36,10 +36,10 @@ export function useDesignerData<T>(app: App, name: string, args: Record<string, 
       const unavailable = !(failure instanceof DesignerToolError) || error.startsWith("MOD101:")
       setSnapshot(current => {
         const previous = current?.scope === scope ? current.result : undefined
-        const result = retainOnUnavailable && unavailable && previous?.data !== undefined
-          ? { data: previous.data, error }
-          : { error }
-        return { scope, result }
+        if (retainOnUnavailable && unavailable && previous?.data !== undefined) {
+          return { scope, result: previous, refreshError: error }
+        }
+        return { scope, result: { error } }
       })
     })
     return () => {
@@ -55,5 +55,6 @@ export function useDesignerData<T>(app: App, name: string, args: Record<string, 
     setSnapshot(current => ({ scope, result: typeof value === "function" ? value(current?.scope === scope ? current.result : undefined) : value }))
   }, [scope])
 
-  return [enabled && snapshot?.scope === scope ? snapshot.result : undefined, updateResult] as const
+  const visible = enabled && snapshot?.scope === scope ? snapshot : undefined
+  return [visible?.result, updateResult, visible?.refreshError] as const
 }
