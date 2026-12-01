@@ -1,42 +1,59 @@
-import { createContext, useCallback, useContext, useEffect, useRef, useState, type SetStateAction } from "react"
+import { createContext, useCallback, useContext, useEffect, useMemo, useRef, useState, type SetStateAction } from "react"
 import type { App } from "@modelcontextprotocol/ext-apps"
 
 export async function callDesigner<T>(app: App, name: string, args: Record<string, unknown>, signal?: AbortSignal): Promise<T> {
   const response = await app.callServerTool({ name, arguments: args }, { signal })
   if (response.isError || !response.structuredContent) {
-    throw new Error(response.content.find(block => block.type === "text")?.text ?? "Designer could not complete the request.")
+    throw new DesignerToolError(response.content.find(block => block.type === "text")?.text ?? "Designer could not complete the request.")
   }
   return response.structuredContent as T
 }
 
-type Load<T> = { data: T; error?: never } | { data?: never; error: string }
+class DesignerToolError extends Error {}
+
+type Load<T> = { data: T; error?: string } | { data?: never; error: string }
 
 export const DesignerRefreshContext = createContext(0)
 
-export function useDesignerData<T>(app: App, name: string, args: Record<string, unknown> = {}, enabled = true) {
-  const [result, setResult] = useState<Load<T>>()
-  const refresh = useContext(DesignerRefreshContext)
-  const currentRead = useRef<AbortController>(null)
+export function useDesignerData<T>(app: App, name: string, args: Record<string, unknown> = {},
+  { enabled = true, retainOnUnavailable = false } = {}) {
   const request = JSON.stringify(args)
+  const scope = useMemo(() => ({ app, name, request }), [app, name, request])
+  const [snapshot, setSnapshot] = useState<{ scope: typeof scope; result?: Load<T> }>()
+  const refresh = useContext(DesignerRefreshContext)
+  const currentRead = useRef<{ scope: typeof scope; controller: AbortController }>(null)
 
   useEffect(() => {
     if (!enabled) return
-    const abort = new AbortController()
-    currentRead.current = abort
-    void callDesigner<T>(app, name, JSON.parse(request), abort.signal).then(data => {
-      if (!abort.signal.aborted) setResult({ data })
-    }).catch((error: unknown) => {
-      if (!abort.signal.aborted) {
-        setResult({ error: error instanceof Error ? error.message : "Designer could not load data." })
-      }
+    const controller = new AbortController()
+    currentRead.current = { scope, controller }
+    void callDesigner<T>(scope.app, scope.name, JSON.parse(scope.request), controller.signal).then(data => {
+      if (!controller.signal.aborted) setSnapshot({ scope, result: { data } })
+    }).catch((failure: unknown) => {
+      if (controller.signal.aborted) return
+      const error = failure instanceof Error ? failure.message : "Designer could not load data."
+      // A transport or storage outage can leave the scope intact. A tool rejection can revoke it.
+      const unavailable = !(failure instanceof DesignerToolError) || error.startsWith("MOD101:")
+      setSnapshot(current => {
+        const previous = current?.scope === scope ? current.result : undefined
+        const result = retainOnUnavailable && unavailable && previous?.data !== undefined
+          ? { data: previous.data, error }
+          : { error }
+        return { scope, result }
+      })
     })
-    return () => abort.abort()
-  }, [app, enabled, name, request, refresh])
+    return () => {
+      controller.abort()
+      if (currentRead.current?.controller === controller) currentRead.current = null
+    }
+  }, [scope, enabled, retainOnUnavailable, refresh])
 
   const updateResult = useCallback((value: SetStateAction<Load<T> | undefined>) => {
-    currentRead.current?.abort()
-    setResult(value)
-  }, [])
+    const read = currentRead.current
+    if (read?.scope !== scope) return
+    read.controller.abort()
+    setSnapshot(current => ({ scope, result: typeof value === "function" ? value(current?.scope === scope ? current.result : undefined) : value }))
+  }, [scope])
 
-  return [result, updateResult] as const
+  return [enabled && snapshot?.scope === scope ? snapshot.result : undefined, updateResult] as const
 }

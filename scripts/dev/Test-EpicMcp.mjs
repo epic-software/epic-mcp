@@ -56,82 +56,108 @@ export async function verifyMcp({ command, args, cwd, env }) {
     })
     assert(init.capabilities?.tools && init.capabilities?.resources, "Epic must expose tools and app resources.")
     send({ method: "notifications/initialized" })
+    const selected = new Set((env.MCP_MODULES ?? "workspace").split(",").map(module => module.trim()))
+    const reviewsEnabled = selected.has("reviews")
+    const indexEnabled = selected.has("index")
+    const catalogEnabled = selected.has("workspace-catalog")
+    const designerEnabled = selected.has("designer")
+    const workspaceEnabled = selected.has("workspace") || reviewsEnabled
+    const expectedViews = [
+      ...(designerEnabled ? ["designer"] : []),
+      ...(indexEnabled ? ["index"] : []),
+      ...(workspaceEnabled ? ["workspace"] : []),
+    ]
+    assert(expectedViews.length, "The registration must select an Epic app view.")
+
     const index = "ui://epic/index/app.html"
-    const designerEnabled = env.MCP_MODULES?.split(",").some(module => module.trim() === "designer") ?? false
     const { tools } = await request("tools/list")
-    for (const name of ["findings_register", "flags_register", "index_catalog", "workspace_open", "workspace_catalog",
-      "workspace_findings_list", "settings_pages_list", "settings_page_get", "settings_page_save"]) {
-      assert(tools.some(tool => tool.name === name), "Missing packaged tool " + name)
+    const byName = new Map(tools.map(tool => [tool.name, tool]))
+    for (const name of ["workspace_open", "create_workspace", "open_work_item", "settings_pages_list", "settings_page_get",
+      "settings_page_save", ...(reviewsEnabled ? ["findings_register", "flags_register", "workspace_findings_list"] : []),
+      ...(catalogEnabled ? ["workspace_catalog"] : []), ...(indexEnabled ? ["index_open", "index_catalog"] : [])]) {
+      assert(byName.has(name), "Missing packaged tool " + name)
     }
-    const epicOpen = tools.find(tool => tool.name === "epic_open")
-    if (designerEnabled) {
-      assert(epicOpen, "Designer must use the shared Epic launcher.")
-      for (const name of ["designer_workspace_list", "designer_domain_list", "designer_scenario_list", "designer_scenario_save",
-        "designer_flow_read", "designer_flow_save", "designer_scenario_trace", "designer_implementation_update_read"]) {
-        const tool = tools.find(candidate => candidate.name === name)
-        assert(tool?._meta?.ui?.visibility?.includes("app"), name + " must be available to the open Designer app.")
-      }
-    }
-    const workspaceOpen = tools.find(tool => tool.name === "workspace_open")
+    const epicOpen = byName.get("epic_open")
+    const workspaceOpen = byName.get("workspace_open")
     const workspace = (epicOpen ?? workspaceOpen)?._meta?.ui?.resourceUri
-    assert(typeof workspace === "string" && workspace.startsWith("ui://"), "Missing packaged Workspace app.")
+    assert(typeof workspace === "string" && workspace.startsWith("ui://"), "Missing packaged Epic app.")
     const isThreadEntrypoint = tool => tool?._meta?.["openai/ui"]?.entrypoints?.some(entry => entry.type === "thread")
     if (epicOpen) {
       assert.equal(epicOpen.title, "Open Epic")
       assert.deepEqual(tools.filter(isThreadEntrypoint).map(tool => tool.name), ["epic_open"])
-    } else {
+    } else if (workspaceEnabled) {
       assert(isThreadEntrypoint(workspaceOpen), "Workspace must expose its legacy thread entrypoint.")
     }
-    const create = tools.find(tool => tool.name === "create_workspace")
+
+    const create = byName.get("create_workspace")
     assert.equal(create?._meta?.ui?.resourceUri, workspace)
     assert(create?._meta?.ui?.visibility?.includes("model"), "Workspace setup must be available to the agent.")
-    if (!epicOpen) assert(isThreadEntrypoint(create), "Workspace setup must expose its legacy thread entrypoint.")
-    assert(tools.some(tool => tool.name === "open_work_item"), "Epic must expose open_work_item.")
+    if (!epicOpen && workspaceEnabled) assert(isThreadEntrypoint(create), "Workspace setup must expose its legacy thread entrypoint.")
     assert(init.instructions?.includes("create_workspace") && init.instructions?.includes("open_work_item"),
       "Epic must advertise its agent tool selection instructions.")
-    for (const name of ["reviews_catalog", "reviews_pull_request_review", "reviews_pull_request_detail"]) {
-      const ui = tools.find(tool => tool.name === name)?._meta?.ui
-      assert.equal(ui?.resourceUri, workspace, name + " must belong to the Workspace view.")
-      assert.deepEqual(ui.visibility, ["model", "app"], name + " visibility must match its module ownership.")
+
+    if (designerEnabled) {
+      assert(epicOpen, "Designer must use the shared Epic launcher.")
+      for (const name of ["designer_workspace_list", "designer_domain_list", "designer_scenario_list", "designer_scenario_save",
+        "designer_flow_read", "designer_flow_save", "designer_scenario_trace", "designer_implementation_update_read"]) {
+        assert(byName.get(name)?._meta?.ui?.visibility?.includes("app"), name + " must be available to the open Designer app.")
+      }
     }
-    const indexOpen = tools.find(tool => tool.name === "index_open")
-    assert.equal(indexOpen?._meta?.ui?.resourceUri, index)
-    if (epicOpen) {
-      assert.equal(indexOpen?._meta?.["openai/ui"], undefined, "Legacy Index clients can still call index_open.")
-    } else {
-      assert(isThreadEntrypoint(indexOpen), "Index must expose its legacy thread entrypoint.")
+
+    if (reviewsEnabled) {
+      for (const name of ["reviews_catalog", "reviews_pull_request_review", "reviews_pull_request_detail"]) {
+        const ui = byName.get(name)?._meta?.ui
+        assert.equal(ui?.resourceUri, workspace, name + " must belong to the Workspace view.")
+        assert.deepEqual(ui.visibility, ["model", "app"], name + " visibility must match its module ownership.")
+      }
     }
-    for (const tool of tools.filter(tool => tool.name.startsWith("index_") && tool.name !== "index_open")) {
-      assert.equal(tool._meta?.ui?.resourceUri, undefined, tool.name + " must return data without opening Index.")
-      assert.equal(tool._meta?.["openai/outputTemplate"], undefined, tool.name + " must not attach a UI template.")
-      assert.equal(tool._meta?.["openai/ui"], undefined, tool.name + " must not be a native entrypoint.")
+
+    if (indexEnabled) {
+      const indexOpen = byName.get("index_open")
+      assert.equal(indexOpen?._meta?.ui?.resourceUri, index)
+      if (epicOpen) {
+        assert.equal(indexOpen?._meta?.["openai/ui"], undefined, "Legacy Index clients can still call index_open.")
+      } else {
+        assert(isThreadEntrypoint(indexOpen), "Index must expose its legacy thread entrypoint.")
+      }
+      for (const tool of tools.filter(tool => tool.name.startsWith("index_") && tool.name !== "index_open")) {
+        assert.equal(tool._meta?.ui?.resourceUri, undefined, tool.name + " must return data without opening Index.")
+        assert.equal(tool._meta?.["openai/outputTemplate"], undefined, tool.name + " must not attach a UI template.")
+        assert.equal(tool._meta?.["openai/ui"], undefined, tool.name + " must not be a native entrypoint.")
+      }
+      for (const name of ["index_create", "index_folder_create", "index_upload", "index_dossier_edit", "index_dossier_upload"]) {
+        assert.deepEqual(byName.get(name)?._meta?.ui?.visibility, ["model", "app"],
+          name + " must be available directly to the agent and the open app.")
+      }
     }
-    for (const name of ["index_create", "index_folder_create", "index_upload", "index_dossier_edit", "index_dossier_upload"]) {
-      assert.deepEqual(tools.find(tool => tool.name === name)?._meta?.ui?.visibility, ["model", "app"],
-        name + " must be available directly to the agent and the open app.")
-    }
-    for (const uri of [workspace, index]) {
+
+    for (const uri of [workspace, ...(indexEnabled ? [index] : [])]) {
       const { contents } = await request("resources/read", { uri })
       assert(contents.some(content => content.uri === uri && content.mimeType === "text/html;profile=mcp-app" && content.text),
         "Missing app HTML for " + uri)
       if (uri === workspace && env.EPIC_WORKSPACE_UI) {
         assert.equal(contents.find(content => content.uri === uri).text,
-          readFileSync(env.EPIC_WORKSPACE_UI, "utf8"), "Workspace must serve the configured UI build.")
+          readFileSync(env.EPIC_WORKSPACE_UI, "utf8"), "Epic must serve the configured UI build.")
       }
     }
-    const entry = epicOpen ? await call("epic_open", { module: "workspace" }) : await call("workspace_open")
-    if (epicOpen) {
-      const expectedViews = designerEnabled ? ["designer", "index", "workspace"] : ["index", "workspace"]
-      assert.deepEqual([...entry.enabledModules].sort(), expectedViews, "Epic must offer all configured app views.")
-      assert.equal(entry.module, "workspace")
-      assert.equal((await call("epic_open", { module: "index" })).module, "index")
-      if (designerEnabled) {
-        assert.equal((await call("epic_open", { module: "designer" })).module, "designer")
+    for (const module of expectedViews) {
+      if (!epicOpen) continue
+      const entry = await call("epic_open", { module })
+      assert.deepEqual([...entry.enabledModules].sort(), expectedViews, "Epic must offer the registered app views.")
+      assert.equal(entry.module, module)
+      if (module === "workspace") {
+        assert(["workspace", "setup"].includes(entry.workspaceEntry?.mode), "Workspace could not open.")
       }
     }
-    assert(["workspace", "setup"].includes((epicOpen ? entry.workspaceEntry : entry)?.mode), "Workspace could not open.")
-    const { workspaces } = await call("workspace_catalog")
-    assert(Array.isArray(workspaces), "Workspace could not read its catalog.")
+    if (!epicOpen && workspaceEnabled) {
+      assert(["workspace", "setup"].includes((await call("workspace_open"))?.mode), "Workspace could not open.")
+    }
+
+    let workspaces = []
+    if (catalogEnabled) {
+      ({ workspaces } = await call("workspace_catalog"))
+      assert(Array.isArray(workspaces), "Workspace could not read its catalog.")
+    }
     if (designerEnabled) {
       const designer = await call("designer_workspace_list")
       assert(Array.isArray(designer.workspaces), "Designer could not read its workspaces.")
@@ -146,24 +172,25 @@ export async function verifyMcp({ command, args, cwd, env }) {
         }
       }
     }
-    const workspaceId = workspaces[0]?.id ?? "00000000-0000-0000-0000-000000000000"
-    assert(tools.some(tool => tool.name === "flags_register"), "Epic must expose Flag registration.")
-    assert.equal((await call("index_open"))?.opened, true)
-    assert(Array.isArray((await call("index_catalog"))?.workspaces), "Index could not read its catalog.")
-    const identity = { repository: { provider: "test", organization: "team", nativeRepositoryId: "repo" }, reference: "external:review/42" }
-    for (const name of ["reviews_pull_request_review", "reviews_pull_request_detail"]) {
-      assert(tools.find(tool => tool.name === name)?.inputSchema?.required?.includes("identity"),
-        name + " must require the complete provider identity.")
-      const result = await request("tools/call", {
-        name, arguments: { workspaceId, repositoryId: "00000000-0000-0000-0000-000000000001", identity }
-      })
-      assert(result.isError && result.content?.some(block =>
-        block.type === "text" && block.text === "The repository is not registered in this workspace."),
-      name + " must bind an opaque identity and reject an unknown checkout before accessing the provider.")
+    if (indexEnabled) {
+      assert.equal((await call("index_open"))?.opened, true)
+      assert(Array.isArray((await call("index_catalog"))?.workspaces), "Index could not read its catalog.")
     }
-    console.log(designerEnabled
-      ? "Verified stdio, Workspace, pull request review, Index and Designer."
-      : "Verified stdio, Workspace, pull request review and Index.")
+    if (reviewsEnabled) {
+      const workspaceId = workspaces[0]?.id ?? "00000000-0000-0000-0000-000000000000"
+      const identity = { repository: { provider: "test", organization: "team", nativeRepositoryId: "repo" }, reference: "external:review/42" }
+      for (const name of ["reviews_pull_request_review", "reviews_pull_request_detail"]) {
+        assert(byName.get(name)?.inputSchema?.required?.includes("identity"),
+          name + " must require the complete provider identity.")
+        const result = await request("tools/call", {
+          name, arguments: { workspaceId, repositoryId: "00000000-0000-0000-0000-000000000001", identity }
+        })
+        assert(result.isError && result.content?.some(block =>
+          block.type === "text" && block.text === "The repository is not registered in this workspace."),
+        name + " must bind an opaque identity and reject an unknown checkout before accessing the provider.")
+      }
+    }
+    console.log("Verified stdio and registered views: " + expectedViews.join(", ") + ".")
   } catch (error) {
     throw new Error(error.message + (diagnostics ? "\n" + diagnostics : ""), { cause: error })
   } finally {

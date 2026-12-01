@@ -1,5 +1,8 @@
 import { expect, test, type Page } from "@playwright/test"
 
+// Chromium quantizes the intersection of fractional CSS pixels.
+const fullViewportRatio = 0.99999
+
 async function openEpicHomeWhileCatalogLoads(page: Page) {
   const app = page.frameLocator("iframe")
   await expect(page.locator("html")).toHaveAttribute("data-catalog-requested", "true")
@@ -79,6 +82,24 @@ test("Designer-only launch without workspaces prompts within the shared layout",
   await expect(app.getByRole("combobox", { name: "Epic module" })).toHaveCount(0)
 })
 
+test("Designer asks for an explicit workspace choice when the requested workspace is unavailable", { tag: "@requirement:designer-browser-module-navigation" }, async ({ page }) => {
+  await page.goto("/epic-app.html?profile=designer-scenarios&missingDesignerWorkspace=1")
+  const app = page.frameLocator("iframe")
+  const selector = app.getByRole("combobox", { name: "Switch workspace" })
+  const designer = app.locator('[data-epic-module="designer"]')
+
+  await expect(app.getByRole("alert")).toHaveText("The requested workspace is unavailable.")
+  await expect(selector).toHaveText("Select workspace")
+  await expect(designer).not.toHaveAttribute("data-workspace-id", /.+/)
+  await expect(app.getByRole("combobox", { name: "Context definition" })).toBeDisabled()
+  await expect(app.getByRole("button", { name: "Edit scenario" })).toHaveCount(0)
+
+  await selector.click()
+  await app.getByRole("option", { name: "Zulu" }).click()
+  await expect(designer).toHaveAttribute("data-workspace-id", "workspace-2")
+  await expect(app.getByRole("button", { name: "Edit scenario" })).toBeEnabled()
+})
+
 test("Designer refreshes scenario data and toggles the sidebar without losing the current view", { tag: "@requirement:designer-browser-refresh-layout" }, async ({ page }) => {
   await page.setViewportSize({ width: 1120, height: 820 })
   await page.goto("/epic-app.html?profile=designer-refresh")
@@ -104,8 +125,17 @@ test("Designer refreshes scenario data and toggles the sidebar without losing th
   await expect(navigation).toBeHidden()
   await expect.poll(async () => (await main.boundingBox())!.width).toBeGreaterThan(expandedWidth)
 
+  await page.evaluate(() => window.dispatchEvent(new Event("fail-designer-refresh")))
+  await refresh.click()
+  const refreshError = main.getByRole("alert")
+  await expect(refreshError).toHaveText("MOD101: Workspace catalog is unavailable.")
+  await expect(main.getByRole("heading", { name: "External order", exact: true })).toBeVisible()
+  await expect(process).toHaveAttribute("aria-selected", "true")
+  await expect(steps).toHaveAttribute("aria-selected", "true")
+
   await page.evaluate(() => window.dispatchEvent(new Event("change-designer-fixture")))
   await refresh.click()
+  await expect(refreshError).toHaveCount(0)
   await expect(main.getByRole("heading", { name: "External order refreshed" })).toBeVisible()
   await expect(process).toHaveAttribute("aria-selected", "true")
   await expect(steps).toHaveAttribute("aria-selected", "true")
@@ -341,7 +371,7 @@ test("Designer opens Process on Visualization and shows the External order decis
   })
   expect(bounds).toEqual({ fitsWidth: true, fitsHeight: true, horizontalOverflow: 0, verticalOverflow: 0 })
   await failedOutcome.scrollIntoViewIfNeeded()
-  await expect(failedOutcome).toBeInViewport({ ratio: 1 })
+  await expect(failedOutcome).toBeInViewport({ ratio: fullViewportRatio })
 
   await visualizationTab.press("ArrowRight")
   await expect(processTab).toHaveAttribute("aria-selected", "true")
@@ -425,7 +455,7 @@ test("Designer aligns the visualization and edit button with the scenario header
     expect(bounds.topInset).toBeLessThan(18)
   }
   await completion.scrollIntoViewIfNeeded()
-  await expect(completion).toBeInViewport({ ratio: 1 })
+  await expect(completion).toBeInViewport({ ratio: fullViewportRatio })
 })
 
 test("a failed default Workspace launch still lets the caller open Index", async ({ page }) => {

@@ -32,9 +32,10 @@ function DesignerCatalog({ app, moduleControl, workspaceId, onRefresh }: Designe
   const [hostTheme, setHostTheme] = useState(() => app.getHostContext()?.theme)
   const [selectedWorkspaceId, setSelectedWorkspaceId] = useState(workspaceId)
   const [sidebarExpanded, setSidebarExpanded] = useState(true)
-  const [catalog] = useDesignerData<{ workspaces: Workspace[] }>(app, "designer_workspace_list")
+  const [catalog] = useDesignerData<{ workspaces: Workspace[] }>(app, "designer_workspace_list", {}, { retainOnUnavailable: true })
   const workspaces = catalog?.data?.workspaces ?? []
-  const workspace = workspaces.find(item => item.id === selectedWorkspaceId) ?? workspaces[0]
+  const workspace = selectedWorkspaceId === undefined ? workspaces[0] : workspaces.find(item => item.id === selectedWorkspaceId)
+  const workspaceUnavailable = Boolean(catalog?.data && selectedWorkspaceId !== undefined && !workspace)
 
   useEffect(() => {
     function applyContext(context?: McpUiHostContext) {
@@ -60,20 +61,21 @@ function DesignerCatalog({ app, moduleControl, workspaceId, onRefresh }: Designe
         </>,
       }}
       workspace={workspace} workspaces={workspaces} onSelectWorkspace={setSelectedWorkspaceId}
-      catalogLoading={!catalog} catalogError={catalog?.error} />
+      workspaceUnavailable={workspaceUnavailable} catalogLoading={!catalog} catalogError={catalog?.error} />
   </ThemeProvider>
 }
 
-function DesignerWorkspace({ app, controls, workspace, workspaces, onSelectWorkspace, catalogLoading, catalogError }: {
+function DesignerWorkspace({ app, controls, workspace, workspaces, onSelectWorkspace, workspaceUnavailable, catalogLoading, catalogError }: {
   app: App
   controls: DesignerControls
   workspace?: Workspace
   workspaces: Workspace[]
   onSelectWorkspace: (workspaceId: string) => void
+  workspaceUnavailable: boolean
   catalogLoading: boolean
   catalogError?: string
 }) {
-  const [result] = useDesignerData<{ domains: ContextDefinition[] }>(app, "designer_domain_list", { workspaceId: workspace?.id }, Boolean(workspace))
+  const [result] = useDesignerData<{ domains: ContextDefinition[] }>(app, "designer_domain_list", { workspaceId: workspace?.id }, { enabled: Boolean(workspace) })
   const contexts = result?.data?.domains ?? []
   const [selectedId, setSelectedId] = useState("")
   const active = contexts.find(context => context.id === selectedId) ?? (contexts.length === 1 ? contexts[0] : undefined)
@@ -93,12 +95,12 @@ function DesignerWorkspace({ app, controls, workspace, workspaces, onSelectWorks
   const layout = {
     module: "designer",
     ...controls,
-    workspaceNavigation: workspace ? { current: workspace, workspaces, onSelect: onSelectWorkspace } : undefined,
+    workspaceNavigation: workspaces.length ? { current: workspace, workspaces, onSelect: onSelectWorkspace } : undefined,
   }
 
   if (workspace && active) {
     return <DesignerContext key={active.id} app={app} context={active}
-      scope={{ workspaceId: workspace.id, domainId: active.id }} selector={selector} layout={layout} />
+      scope={{ workspaceId: workspace.id, domainId: active.id }} selector={selector} layout={layout} refreshError={catalogError} />
   }
 
   return <AppLayout {...layout} sidebar={selector} crumbs={[{ title: "Designer" }]}>
@@ -106,6 +108,7 @@ function DesignerWorkspace({ app, controls, workspace, workspaces, onSelectWorks
       <h1 id="designer-heading" className="text-2xl font-semibold tracking-tight">Designer</h1>
       {error ? <p role="alert" className="mt-3 text-sm text-destructive">{error}</p>
         : loading ? <p role="status" className="mt-3 text-sm text-muted-foreground">Loading Designer…</p>
+        : workspaceUnavailable ? <p role="alert" className="mt-3 text-sm text-destructive">The requested workspace is unavailable.</p>
         : !workspace ? <p className="mt-3 text-sm text-muted-foreground">No Epic workspaces are available.</p>
         : contexts.length === 0 ? <p className="mt-3 text-sm text-muted-foreground">No context definitions in this workspace.</p>
         : null}
@@ -113,12 +116,13 @@ function DesignerWorkspace({ app, controls, workspace, workspaces, onSelectWorks
   </AppLayout>
 }
 
-function DesignerContext({ app, context, scope, selector, layout }: {
+function DesignerContext({ app, context, scope, selector, layout, refreshError }: {
   app: App
   context: ContextDefinition
   scope: ScenarioScope
   selector: ReactNode
   layout: DesignerControls & Pick<ComponentProps<typeof AppLayout>, "module" | "workspaceNavigation">
+  refreshError?: string
 }) {
   const [result, setResult] = useDesignerData<{ scenarios: Scenario[] }>(app, "designer_scenario_list", scope)
   const scenarios = result?.data?.scenarios ?? []
@@ -189,6 +193,7 @@ function DesignerContext({ app, context, scope, selector, layout }: {
         editing={Boolean(editor)} savingOrder={orderStatus?.kind === "saving"} savedOrder={orderStatus?.kind === "saved"}
         orderError={orderStatus?.kind === "error" ? orderStatus.message : undefined} />}
     </>} crumbs={[{ title: context.name }, ...(scenario ? [{ title: scenario.title }] : [])]}>
+    {refreshError && <p role="alert" className="px-5 pt-4 text-sm text-destructive">{refreshError}</p>}
     {scenario ? <ScenarioDetail key={scenario.id} app={app} scope={scope} scenario={scenario} onSaved={updateScenario}
       onEdit={() => setEditor({ id: scenario.id, scenario })} />
       : <section className="p-5 sm:p-6">

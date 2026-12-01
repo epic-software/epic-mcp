@@ -106,11 +106,11 @@
     },
     "designer-browser-module-navigation": {
       "suite": "browser",
-      "description": "Designer shares the Epic module selector and the Index breadcrumb layout. Its selector lists the active workspace's context definitions and selects the sole definition automatically. Designer can prompt for setup when no workspace is available."
+      "description": "Designer shares the Epic module selector and the Index breadcrumb layout. Its selector lists the active workspace's context definitions and selects the sole definition automatically. Designer can prompt for setup when no workspace is available. If a launch requests an unavailable workspace, Designer requires an explicit workspace selection before showing editable content."
     },
     "designer-browser-refresh-layout": {
       "suite": "browser",
-      "description": "Refresh sits beside the theme control. It reloads Designer data and retains the current workspace, context, scenario and tab when available. The sidebar button collapses the full Designer sidebar and restores it on desktop and mobile. The main view uses the space freed by the collapsed sidebar. Refresh keeps the selected Process subtab."
+      "description": "Refresh sits beside the theme control. It reloads Designer data and retains the current workspace, context, scenario and tab when available. The sidebar button collapses the full Designer sidebar and restores it on desktop and mobile. The main view uses the space freed by the collapsed sidebar. A temporary catalog outage reports the error and keeps the selected Process subtab and its workspace, context and scenario. A successful retry removes the error."
     },
     "designer-browser-edit-workflows": {
       "suite": "browser",

@@ -20,6 +20,7 @@ if (params.has("view")) {
   const reorderView = profile === "designer-reorder"
   let rejectReorder = params.has("rejectFirstOrder")
   const refreshView = profile === "designer-refresh"
+  let rejectCatalogRefresh = false
   const designScenarios = profile === "designer-scenarios" || reorderView || refreshView
   const designer = profile === "designer" || designScenarios
   const scoped = profile === "linked-index" || profile === "scoped-index" || profile === "scoped-workspace" || profile === "draft-scope" || designer
@@ -99,6 +100,7 @@ if (params.has("view")) {
     scenario.narrative.startingFacts.preconditions = ["Keep the header\r\n\r\nand footer together.", "Order data is available."]
   }
   if (refreshView) {
+    window.addEventListener("fail-designer-refresh", () => { rejectCatalogRefresh = true }, { once: true })
     window.addEventListener("change-designer-fixture", () => {
       const scenario = scenarios.find(item => item.id === "External order")!
       scenario.title = "External order refreshed"
@@ -174,6 +176,10 @@ if (params.has("view")) {
       return { content: [], structuredContent: result }
     }
     if (name === "designer_workspace_list") {
+      if (rejectCatalogRefresh) {
+        rejectCatalogRefresh = false
+        return { isError: true, content: [{ type: "text", text: "MOD101: Workspace catalog is unavailable." }] }
+      }
       return { content: [], structuredContent: { workspaces: profile === "designer-only" ? [] : workspaces } }
     }
     if (name === "designer_domain_list") {
@@ -215,7 +221,8 @@ if (params.has("view")) {
       : profile === "recovery" ? { enabledModules: ["workspace", "index"], module: "workspace", workspaceError: "Workspace capability denied." }
       : profile === "scoped-workspace" ? { enabledModules: ["workspace", "index"], module: "workspace", workspaceEntry: openZulu }
       : designer ? {
-        enabledModules: ["workspace", "index", "designer"], module: "designer", workspaceContext, linkedWorkspaceId: zulu.id,
+        enabledModules: ["workspace", "index", "designer"], module: "designer", workspaceContext,
+        ...(params.has("missingDesignerWorkspace") ? { workspaceId: "missing-workspace" } : { linkedWorkspaceId: zulu.id }),
       }
       : profile === "designer-only" ? { enabledModules: ["designer"], module: "designer" }
       : {

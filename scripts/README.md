@@ -77,6 +77,8 @@ curl -fsSL https://raw.githubusercontent.com/epic-software/epic-mcp/main/scripts
 - The numbered `epic-dev-tools.ps1` menu, `scripts/Test-Epic.ps1` and former flat helper paths are removed. These are breaking command and launcher-path changes. Re-register source clients using `setup` output. Existing encrypted launcher wrappers need the new trace path and `--current=<name>` argument.
 - Older release bundles without the database executable fail bundle validation. The new installers require a release produced by the updated publisher.
 
+- A named source update verifies the app views and tools selected by the registration. A Designer-only registration can update with its existing module selection.
+
 ## Sources
 
 - [Command entry point](../epic.ps1)

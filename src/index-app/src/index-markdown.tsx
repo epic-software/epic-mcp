@@ -1,7 +1,7 @@
 import { createContext, useContext, useEffect, useRef } from "react"
 import { Markdown } from "@epic/web-ui/components/markdown"
 import { useTheme } from "@epic/web-ui/components/theme-provider"
-import { createMermaidRenderer, fitMermaidSvg, parseMermaidSvg } from "@epic/web-ui/diagram-renderer"
+import { createMermaidRenderer, parseMermaidSvg, sizeMermaidSvg } from "@epic/web-ui/diagram-renderer"
 import type { Theme } from "@epic/web-ui/theme"
 import type { App } from "@modelcontextprotocol/ext-apps"
 
@@ -37,11 +37,8 @@ async function showDiagram(code: HTMLElement, render: RenderDiagram, theme: Them
     figure.append(preview, details)
     source.replaceWith(figure)
     details.append(source)
-    const stopFitting = fitMermaidSvg(root)
-    signal.addEventListener("abort", () => {
-      stopFitting?.()
-      figure.replaceWith(source)
-    }, { once: true })
+    sizeMermaidSvg(root)
+    signal.addEventListener("abort", () => figure.replaceWith(source), { once: true })
   } catch {
     if (signal.aborted) return
     const message = document.createElement("p")

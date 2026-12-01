@@ -54,6 +54,8 @@ try {
   & $entry update -Name $name -Build $build
   $backups = @(Get-ChildItem -LiteralPath $root -Filter 'epic.db.previous-*')
   if ($backups.Count -ne 1 -or (Get-FileHash -LiteralPath $backups[0].FullName -Algorithm SHA256).Hash -ne $before) { throw 'Source update did not keep the previous database.' }
+  $profile.transport.env.MCP_MODULES = 'designer'
+  & $entry update -Name $name -Build $build
   & $entry backup -Build $build -Database $database -Output (Join-Path $root 'online-backup.db')
   if (-not (Test-Path -LiteralPath (Join-Path $root 'online-backup.db'))) { throw 'Backup command did not write its output.' }
   Write-Host 'Passed source setup, named selection, failed stdio preservation, activation recovery, update and online backup.'

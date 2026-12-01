@@ -88,18 +88,24 @@ export function parseMermaidSvg(svg: string, label: string): SVGSVGElement {
   return root
 }
 
-export function fitMermaidSvg(root: SVGSVGElement): (() => void) | undefined {
+function setSize(root: SVGSVGElement, width: number, height: number) {
+  root.style.width = `${width}px`
+  root.setAttribute("width", String(width))
+  root.setAttribute("height", String(height))
+  root.style.aspectRatio = `${width} / ${height}`
+}
+
+export function sizeMermaidSvg(root: SVGSVGElement) {
   root.style.display = "block"
   root.style.maxWidth = "100%"
   root.style.height = "auto"
   root.style.setProperty("background", "transparent", "important")
+  const { width, height } = root.viewBox.baseVal
+  if (width > 0 && height > 0) setSize(root, width, height)
+}
 
-  function setSize(width: number, height: number) {
-    root.style.width = `${width}px`
-    root.setAttribute("width", String(width))
-    root.setAttribute("height", String(height))
-    root.style.aspectRatio = `${width} / ${height}`
-  }
+export function fitMermaidSvg(root: SVGSVGElement): (() => void) | undefined {
+  sizeMermaidSvg(root)
 
   function fitDrawing() {
     const screenToSvg = root.getScreenCTM()?.inverse()
@@ -127,12 +133,10 @@ export function fitMermaidSvg(root: SVGSVGElement): (() => void) | undefined {
     const width = right - left + 2 * inset
     const height = bottom - top + 2 * inset
     root.setAttribute("viewBox", `${left - inset} ${top - inset} ${width} ${height}`)
-    setSize(width, height)
+    setSize(root, width, height)
     return true
   }
 
-  const { width, height } = root.viewBox.baseVal
-  if (width > 0 && height > 0) setSize(width, height)
   if (fitDrawing()) return
 
   // A force-mounted tab can still be hidden when its diagram is loaded.
