@@ -25,8 +25,8 @@ namespace Epic.ContractTests;
 [Trait("Requirement", "database-schema-lineage")]
 public sealed class SupersededHistoryTests
 {
-    private const string FlagSourcePredecessor = "20261119120320_AddFindingIssuePublications";
-    private const string FlagSourceMigration = "20261127231329_AddFlagSource";
+    private const string FlagSourcePredecessor = "20261129154506_AddScenarioPlacementAndRelationshipVersion";
+    private const string FlagSourceMigration = "20261201192801_AddFlagSource";
 
     // The history recorded by the last build before the consolidation, stated here independently of the migrator.
     private static readonly string[] s_superseded =

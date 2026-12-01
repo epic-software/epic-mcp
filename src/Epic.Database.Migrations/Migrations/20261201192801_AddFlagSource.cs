@@ -5,7 +5,7 @@ using Microsoft.EntityFrameworkCore.Migrations;
 namespace Epic.Database.Migrations.Migrations;
 
 /// <inheritdoc />
-public partial class _20261127231329_AddFlagSource : Migration
+public partial class _20261201192801_AddFlagSource : Migration
 {
     /// <inheritdoc />
     protected override void Up(MigrationBuilder migrationBuilder)

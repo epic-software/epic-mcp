@@ -1,0 +1,47 @@
+using Epic.Infra.Sqlite;
+using Microsoft.Extensions.DependencyInjection;
+using Microsoft.Extensions.Logging;
+
+namespace Epic.Designer.Data.Sql;
+
+/// <summary>
+/// Registers Designer's SQL adapter and checks deployment readiness without migrating in the host.
+/// </summary>
+public static class DesignerPersistence
+{
+    // The newest migration that changes a Designer table. Raise it with every such migration.
+    private const string RequiredMigration = "AddScenarioPlacementAndRelationshipVersion";
+
+    /// <summary>
+    /// Binds the Designer store to its operation context factory.
+    /// </summary>
+    public static void AddDesignerPersistence(this IServiceCollection services, string path)
+    {
+        services.AddDbContextFactory<DesignerDbContext>(options => EpicDatabase.Configure(options, path));
+        services.AddSingleton<DesignerUnitOfWork>();
+        Register<IDesignerDefinitionReader, IDesignerDefinitionWriter>(services, db => new DesignerDefinitionsSession(db));
+        Register<IDesignerProcessReader, IDesignerProcessWriter>(services, db => new DesignerProcessesSession(db));
+        Register<IDesignerRequirementReader, IDesignerRequirementWriter>(services, db => new DesignerRequirementsSession(db));
+        Register<IDesignerSourceReader, IDesignerSourceWriter>(services, db => new DesignerSourcesSession(db));
+        Register<IDesignerEvidenceReader, IDesignerEvidenceWriter>(services, db => new DesignerEvidenceSession(db));
+        Register<IDesignerWorkItemReader, IDesignerWorkItemWriter>(services, db => new DesignerWorkItemSession(db));
+        services.AddSingleton<IDesignerReadStore<IDesignerTraceReader>>(provider =>
+            new SqliteDesignerReadStore<IDesignerTraceReader>(provider.GetRequiredService<DesignerUnitOfWork>(), db => new DesignerTraceSession(db)));
+    }
+
+    /// <summary>
+    /// Requires the migration and mapped columns before accepting Designer operations.
+    /// </summary>
+    public static ValueTask VerifySchemaAsync(string path, ILogger? logger, CancellationToken cancellationToken) =>
+        SqliteSchemaValidationService.ReportFailureAsync(async () =>
+        {
+            var options = new Microsoft.EntityFrameworkCore.DbContextOptionsBuilder<DesignerDbContext>();
+            EpicDatabase.Configure(options, path);
+            await using var context = new DesignerDbContext(options.Options);
+            await SqliteSchemaValidationService.VerifyAsync(context, RequiredMigration, cancellationToken).ConfigureAwait(false);
+        }, logger);
+
+    private static void Register<TReader, TWriter>(IServiceCollection services, Func<DesignerDbContext, TWriter> create) where TWriter : TReader =>
+        services.AddSingleton<IDesignerStore<TReader, TWriter>>(provider =>
+            new SqliteDesignerStore<TReader, TWriter>(provider.GetRequiredService<DesignerUnitOfWork>(), create));
+}

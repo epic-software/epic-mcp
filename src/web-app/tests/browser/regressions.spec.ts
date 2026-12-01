@@ -28,6 +28,13 @@ test("native range replacement and multiline insertion preserve untouched bytes"
   await expect(page.getByLabel("Raw Markdown")).toHaveText('"X\\r\\nY\\r\\n\\nB"')
 })
 
+test("Index preserves the Mermaid viewBox around a thick node outline", async ({ page }) => {
+  await page.goto("/?mode=index-diagram")
+  const diagram = page.getByLabel("Mermaid diagram")
+  await expect(diagram).toHaveAttribute("viewBox", "-20 -20 140 140")
+  await expect(diagram.locator("rect")).toHaveAttribute("stroke-width", "15")
+})
+
 test("saved dossier survives a failed read and the next edit uses its new baseline", async ({ page }) => {
   await page.goto("/?mode=dossier")
   await page.getByRole("button", { name: "Design", exact: true }).click()

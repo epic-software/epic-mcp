@@ -45,6 +45,7 @@ internal static class PullRequestRowMapper
     /// <param name="row">The row to update.</param>
     internal static void Apply(PullRequest pullRequest, PullRequestRow row)
     {
+        row.ProviderOrganization = pullRequest.TargetRepository.Organization;
         row.ExternalReference = pullRequest.ExternalReference;
         row.SourceRepository = pullRequest.SourceRepository is { } source ? StoredDocuments.Write(source) : null;
         row.SourceRefName = pullRequest.SourceRefName;
@@ -63,14 +64,15 @@ internal static class PullRequestRowMapper
     /// Rebuilds a retained pull request observation.
     /// </summary>
     /// <param name="row">The stored row.</param>
+    /// <param name="verifiedTarget">The current target when Workspace has verified a GitHub owner transfer.</param>
     /// <returns>The validated observation.</returns>
     /// <exception cref="InvalidDataException">The row breaks a rule of the observation.</exception>
-    internal static PullRequest ToPullRequest(PullRequestRow row)
+    internal static PullRequest ToPullRequest(PullRequestRow row, PullRequestRepository? verifiedTarget = null)
     {
         try
         {
             return new PullRequest(
-                targetRepository: new PullRequestRepository(row.Provider, row.ProviderOrganization, row.NativeRepositoryId),
+                targetRepository: verifiedTarget ?? new PullRequestRepository(row.Provider, row.ProviderOrganization, row.NativeRepositoryId),
                 number: row.Number,
                 externalReference: row.ExternalReference,
                 sourceRepository: row.SourceRepository is null ? null : StoredDocuments.Read<PullRequestRepository>(row.SourceRepository),

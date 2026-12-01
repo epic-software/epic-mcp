@@ -36,6 +36,10 @@ public static class WorkspacePersistence
         WorkspaceAccess limit = access ?? WorkspaceAccess.FromEnvironment();
         services.AddDbContextFactory<WorkspaceDbContext>(options => EpicDatabase.Configure(options, path));
         services.AddSingleton<WorkspaceUnitOfWork>();
+        services.AddSingleton<IWorkspaceHostedRemoteStore>(provider =>
+            new SqliteWorkspaceHostedRemoteStore(provider.GetRequiredService<WorkspaceUnitOfWork>(), limit));
+        services.AddSingleton<IWorkspaceProviderConnections>(provider =>
+            new SqliteWorkspaceProviderConnections(provider.GetRequiredService<WorkspaceUnitOfWork>(), limit));
         services.AddSingleton<IWorkspaceRepositoryIdentityStore>(provider =>
             new SqliteWorkspaceRepositoryIdentityStore(provider.GetRequiredService<WorkspaceUnitOfWork>(), limit));
         services.AddSingleton<IWorkspaceCatalogQueryService>(provider =>

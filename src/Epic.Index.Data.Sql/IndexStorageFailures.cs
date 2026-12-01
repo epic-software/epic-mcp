@@ -1,5 +1,6 @@
 using System.Text.Json;
 using Epic.Index;
+using Epic.Workspace.Contracts;
 using Microsoft.Data.Sqlite;
 using Microsoft.EntityFrameworkCore;
 
@@ -9,7 +10,7 @@ namespace Epic.Index.Data.Sql;
 /// Holds the one failure policy of the Index store.
 /// </summary>
 /// <remarks>
-/// A provider fault, a rejected save, an I/O fault and a damaged row become <see cref="IndexStorageException"/>.
+/// A provider fault, an unavailable Workspace lookup, a rejected save, an I/O fault and a damaged row become <see cref="IndexStorageException"/>.
 /// The policy decides by exception type alone. So an <see cref="InvalidDataException"/>,
 /// <see cref="IOException"/> or <see cref="JsonException"/> that a programming error throws inside an
 /// operation is reported as a storage failure as well. Every other type is left alone: business
@@ -28,6 +29,7 @@ internal static class IndexStorageFailures
     /// <returns>The exception to throw instead, or null when the failure is not a storage failure.</returns>
     internal static IndexStorageException? Translate(Exception error) =>
         error is SqliteException or DbUpdateException or IOException or InvalidDataException or JsonException
+            or WorkspaceStorageException { OutcomeUnknown: false }
             ? new IndexStorageException(UnavailableMessage, error)
             : null;
 }

@@ -1,3 +1,4 @@
+using Epic.Reviews.Contracts;
 using Epic.Reviews.Contracts.PullRequests;
 using Epic.Reviews.Data.Sql.Projections;
 using Epic.Reviews.Data.Sql.RowMappers;
@@ -39,12 +40,14 @@ internal sealed class PullRequestStore(ReviewsDbContext db)
     /// <param name="repositories">The stored identities of the repositories in scope.</param>
     /// <param name="repositoryId">The stored identity of the catalog repository the pull request is retained for.</param>
     /// <param name="identity">The provider identity of the pull request.</param>
+    /// <param name="verifiedTransfer">Whether the locator is the current verified GitHub pin.</param>
     /// <param name="cancellationToken">Cancels the query.</param>
     /// <returns>True when that repository is in scope and the pull request is retained for review in it.</returns>
     internal Task<bool> IsRetainedForReviewAsync(
         string[] repositories,
         string repositoryId,
         PullRequestLocatorDto identity,
+        bool verifiedTransfer,
         CancellationToken cancellationToken)
     {
         ProviderRepositoryDto target = identity.Repository;
@@ -53,7 +56,7 @@ internal sealed class PullRequestStore(ReviewsDbContext db)
             pullRequest => pullRequest.RepositoryId == repositoryId
                 && pullRequest.ProviderPrKey == reference
                 && pullRequest.Provider == target.Provider
-                && pullRequest.ProviderOrganization == target.Organization
+                && (verifiedTransfer || pullRequest.ProviderOrganization == target.Organization)
                 && pullRequest.NativeRepositoryId == target.NativeRepositoryId,
             cancellationToken);
     }
@@ -74,23 +77,31 @@ internal sealed class PullRequestStore(ReviewsDbContext db)
     /// </summary>
     /// <param name="repositoryId">The stored identity of the catalog repository the observation is retained for.</param>
     /// <param name="observation">The validated provider observation.</param>
+    /// <param name="verifiedTransfer">Whether the target is the current verified GitHub pin.</param>
     /// <param name="cancellationToken">Cancels the lookup.</param>
     /// <returns>The staged or updated row. Nothing is saved.</returns>
     /// <exception cref="InvalidDataException">The retained row is damaged.</exception>
     /// <remarks>Call it under the writer lock: the lookup and the staged row are atomic only there.</remarks>
-    internal async Task<PullRequestRow> StageAsync(string repositoryId, PullRequest observation, CancellationToken cancellationToken)
+    internal async Task<PullRequestRow> StageAsync(string repositoryId, PullRequest observation, CancellationToken cancellationToken, bool verifiedTransfer = false)
     {
         PullRequestRepository target = observation.TargetRepository;
         string reference = observation.Reference;
-        PullRequestRow? retained = await db.PullRequests
-            .SingleOrDefaultAsync(
-                row => row.RepositoryId == repositoryId
-                    && row.ProviderPrKey == reference
-                    && row.Provider == target.Provider
-                    && row.ProviderOrganization == target.Organization
-                    && row.NativeRepositoryId == target.NativeRepositoryId,
-                cancellationToken)
-            .ConfigureAwait(false);
+        IQueryable<PullRequestRow> candidates = db.PullRequests.Where(row => row.RepositoryId == repositoryId
+            && row.ProviderPrKey == reference && row.Provider == target.Provider
+            && row.NativeRepositoryId == target.NativeRepositoryId);
+        PullRequestRow? retained = await candidates.SingleOrDefaultAsync(row => row.ProviderOrganization == target.Organization,
+            cancellationToken).ConfigureAwait(false);
+        if (retained is null && verifiedTransfer)
+        {
+            PullRequestRow[] previous = await candidates.Take(2).ToArrayAsync(cancellationToken).ConfigureAwait(false);
+            if (previous.Length > 1)
+            {
+                throw new ReviewConflictException("More than one retained review matches the transferred pull request.");
+            }
+
+            retained = previous.SingleOrDefault();
+        }
+
         if (retained is null)
         {
             // The local identity is a storage key. Other Reviews rows reference it, and its value never
@@ -100,7 +111,14 @@ internal sealed class PullRequestStore(ReviewsDbContext db)
             return added;
         }
 
-        var pullRequest = PullRequestRowMapper.ToPullRequest(retained);
+        if (verifiedTransfer && retained.ProviderOrganization != target.Organization)
+        {
+            var original = new PullRequestLocatorDto(
+                new ProviderRepositoryDto(retained.Provider, retained.ProviderOrganization, retained.NativeRepositoryId), retained.ProviderPrKey);
+            await db.PublicationStore.PreserveClaimTargetsAsync(retained.PullRequestId, original, cancellationToken).ConfigureAwait(false);
+        }
+
+        var pullRequest = PullRequestRowMapper.ToPullRequest(retained, verifiedTransfer ? target : null);
         pullRequest.ApplyObservation(observation);
         PullRequestRowMapper.Apply(pullRequest, retained);
         return retained;

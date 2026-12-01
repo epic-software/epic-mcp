@@ -26,6 +26,7 @@ public interface IWorkspaceCatalogQueryService
     /// <param name="organizationId">An organization filter, or null for every organization.</param>
     /// <param name="cancellationToken">Cancels the query before or during enumeration.</param>
     /// <returns>The matching workspaces, including those without repository assignments.</returns>
+    /// <exception cref="WorkspaceStorageException">The workspace list could not be read.</exception>
     IReadOnlyList<WorkspaceSummary> ListWorkspaces(Guid? organizationId = null, CancellationToken cancellationToken = default);
 
     /// <summary>

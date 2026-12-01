@@ -28,7 +28,7 @@ internal sealed class PullRequestRow
     /// <summary>
     /// The organization of the target repository at the provider.
     /// </summary>
-    public required string ProviderOrganization { get; init; }
+    public required string ProviderOrganization { get; set; }
 
     /// <summary>
     /// The identity the provider gives the target repository.

@@ -52,6 +52,11 @@ public sealed record AdoRepositoryAddress
     internal AdoOrganizationUrl Organization { get; }
 
     /// <summary>
+    /// Resolves an approved organization endpoint to the canonical base URI for hosted API calls.
+    /// </summary>
+    public static Uri? NormalizeOrganizationEndpoint(Uri? address) => AdoOrganizationUrl.NormalizeHostedEndpoint(address);
+
+    /// <summary>
     /// Reads an Azure DevOps HTTPS or SSH clone URL without accepting lookalike hosts.
     /// </summary>
     /// <param name="origin">The Git origin of a checkout. May be <see langword="null"/> or empty.</param>

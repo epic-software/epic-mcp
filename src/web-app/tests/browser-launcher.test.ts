@@ -123,6 +123,7 @@ for (const restriction of [undefined, "", "11111111-1111-1111-1111-111111111111"
     const values: Record<string, string | undefined> = {
       EPIC_DATABASE: "/test/epic.db", MCP_ALLOWED_ACTIONS: "workspace.read", MCP_ALLOWED_WORKSPACES: restriction,
       EPIC_ADO_PAT: "synthetic-ado-token", EPIC_GITHUB_TOKEN: "synthetic-github-token",
+      EPIC_PROVIDER_CREDENTIAL_SCOPES: "11111111-1111-1111-1111-111111111111=https://github.com",
     }
     const previous = Object.fromEntries(Object.keys(values).map(key => [key, process.env[key]]))
     let environment: Record<string, string> = {}

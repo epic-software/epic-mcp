@@ -19,6 +19,13 @@
     <Project Path="src/Epic.Index.Data.Sql/Epic.Index.Data.Sql.csproj" />
     <Project Path="src/Epic.Modules.Index/Epic.Modules.Index.csproj" />
   </Folder>
+  <Folder Name="/src/modules/designer/">
+    <Project Path="src/Epic.Designer/Epic.Designer.csproj" />
+    <Project Path="src/Epic.Designer.Domain/Epic.Designer.Domain.csproj" />
+    <Project Path="src/Epic.Designer.Contracts/Epic.Designer.Contracts.csproj" />
+    <Project Path="src/Epic.Designer.Data.Sql/Epic.Designer.Data.Sql.csproj" />
+    <Project Path="src/Epic.Modules.Designer/Epic.Modules.Designer.csproj" />
+  </Folder>
   <Folder Name="/src/modules/reviews/">
     <Project Path="src/Epic.Reviews/Epic.Reviews.csproj" />
     <Project Path="src/Epic.Reviews.Contracts/Epic.Reviews.Contracts.csproj" />
@@ -30,6 +37,7 @@
   <Folder Name="/src/modules/workspace/">
     <Project Path="src/Epic.Workspace/Epic.Workspace.csproj" />
     <Project Path="src/Epic.Workspace.Domain/Epic.Workspace.Domain.csproj" />
+    <Project Path="src/Epic.Workspace.Data.Providers/Epic.Workspace.Data.Providers.csproj" />
     <Project Path="src/Epic.Workspace.Data.Sql/Epic.Workspace.Data.Sql.csproj" />
     <Project Path="src/Epic.Modules.Workspace/Epic.Modules.Workspace.csproj" />
   </Folder>

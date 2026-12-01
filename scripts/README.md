@@ -22,7 +22,7 @@
 | Check one boundary | `./epic.ps1 test -Suite scripts` | Exercise installation and update failures with real packaged database tooling |
 | Prepare a database explicitly | `./epic.ps1 database -Build artifacts/new-package -Database /absolute/epic.db` | Use the selected binary's migration policy |
 | Back up a database online | `./epic.ps1 backup -Database /absolute/epic.db -Output artifacts/backup.db` | Preserve committed WAL pages and refuse an existing destination |
-| Open a browser view | `./epic.ps1 workspace` or `./epic.ps1 index` | Resolve the selected build instead of remembering a host DLL path |
+| Open a browser view | `./epic.ps1 workspace`, `./epic.ps1 index` or `./epic.ps1 designer` | Resolve the selected build instead of remembering a host DLL path |
 
 - The [test execution contract](../tests/README.md) owns suite boundaries, package preparation, configuration and evidence. `test` now defaults to the .NET suite; use `-Suite all` for full verification.
 - Source workflows need PowerShell 7, the SDK pinned in `global.json` and Node 24 or later. Browser checks install Chromium. `doctor` also checks npm and Git.
@@ -76,6 +76,8 @@ curl -fsSL https://raw.githubusercontent.com/epic-software/epic-mcp/main/scripts
 - The database executable is an outer maintenance adapter. Application and domain projects gain no dependency on it. The MCP host still validates readiness without migrating on startup.
 - The numbered `epic-dev-tools.ps1` menu, `scripts/Test-Epic.ps1` and former flat helper paths are removed. These are breaking command and launcher-path changes. Re-register source clients using `setup` output. Existing encrypted launcher wrappers need the new trace path and `--current=<name>` argument.
 - Older release bundles without the database executable fail bundle validation. The new installers require a release produced by the updated publisher.
+
+- A named source update verifies the app views and tools selected by the registration. A Designer-only registration can update with its existing module selection.
 
 ## Sources
 

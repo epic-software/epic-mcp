@@ -86,14 +86,15 @@ export function PublicationBadge({ status }: { status: PublicationStatus }) {
   )
 }
 
-export function CopyButton({ text, label }: { text: string; label: string }) {
+export function CopyButton({ text, label, onUnavailable }: { text: string; label: string; onUnavailable?: () => void }) {
   const [feedback, setFeedback] = useState("")
   async function copy() {
     try {
       await navigator.clipboard.writeText(text)
       setFeedback("Copied")
     } catch {
-      setFeedback("Copy unavailable")
+      setFeedback(onUnavailable ? "" : "Copy unavailable")
+      onUnavailable?.()
     }
   }
   return (

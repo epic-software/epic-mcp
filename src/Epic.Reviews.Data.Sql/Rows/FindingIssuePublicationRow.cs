@@ -22,7 +22,7 @@ internal sealed class FindingIssuePublicationRow
     /// The fingerprint of the title, the text, the confirmed visibility and the target repository, 32 bytes.
     /// A replay must present the same one.
     /// </summary>
-    public required byte[] RequestFingerprint { get; init; }
+    public required byte[] RequestFingerprint { get; set; }
 
     /// <summary>
     /// The latest outcome of the attempt. Stored under frozen names.
