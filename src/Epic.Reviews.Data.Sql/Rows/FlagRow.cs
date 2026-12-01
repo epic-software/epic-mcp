@@ -26,6 +26,16 @@ internal sealed class FlagRow
     public required string RaisedBy { get; init; }
 
     /// <summary>
+    /// Preserves the original branch. Empty text represents an unknown branch for a recorded commit.
+    /// </summary>
+    public string? SourceBranch { get; init; }
+
+    /// <summary>
+    /// Preserves the original commit when it was recorded at registration.
+    /// </summary>
+    public string? SourceCommit { get; init; }
+
+    /// <summary>
     /// The raising time in UTC.
     /// </summary>
     public required DateTime RaisedUtc { get; init; }

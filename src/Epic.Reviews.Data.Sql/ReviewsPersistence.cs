@@ -12,7 +12,7 @@ namespace Epic.Reviews.Data.Sql;
 /// </summary>
 public static class ReviewsPersistence
 {
-    private const string RequiredMigration = "AddFindingIssuePublications";
+    private const string RequiredMigration = "AddFlagSource";
 
     /// <summary>
     /// Registers the storage and query adapters against one database file.

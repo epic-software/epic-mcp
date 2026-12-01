@@ -8,6 +8,7 @@ import {
   filterReviewRows,
   findingDetail,
   findingHref,
+  flagHref,
   groupReviewRows,
   parseReviewRoute,
   primaryCodeExcerpt,
@@ -27,25 +28,26 @@ const filters: ReviewFilters = {
   publication: "",
 }
 
-test("review routes preserve collection and encoded Finding identity and reject malformed destinations", () => {
+test("review routes preserve collection and encoded record identity and reject malformed destinations", () => {
   assert.deepEqual(parseReviewRoute("review"), {
     collection: "findings",
-    findingId: null,
+    record: null,
   })
   assert.deepEqual(parseReviewRoute("review/findings"), {
     collection: "findings",
-    findingId: null,
+    record: null,
   })
   assert.deepEqual(parseReviewRoute("review/flags"), {
     collection: "flags",
-    findingId: null,
+    record: null,
   })
   assert.deepEqual(parseReviewRoute("review/archive"), {
     collection: "archive",
-    findingId: null,
+    record: null,
   })
   const id = "Finding / A#1"
-  assert.equal(parseReviewRoute(findingHref(id).slice(1))?.findingId, id)
+  assert.deepEqual(parseReviewRoute(findingHref(id).slice(1)), { collection: "findings", record: { kind: "Finding", id } })
+  assert.deepEqual(parseReviewRoute(flagHref(id).slice(1)), { collection: "flags", record: { kind: "Flag", id } })
   assert.equal(collectionHref("findings"), "#review")
   assert.equal(collectionHref("archive"), "#review/archive")
   for (const route of [
@@ -53,6 +55,9 @@ test("review routes preserve collection and encoded Finding identity and reject 
     "review/findings/",
     "review/findings/%ZZ",
     "review/findings/a/b",
+    "review/flags/",
+    "review/flags/%ZZ",
+    "review/flags/a/b",
   ])
     assert.equal(parseReviewRoute(route), null)
 })

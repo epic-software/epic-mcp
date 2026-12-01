@@ -358,7 +358,7 @@ public sealed class ReviewsPersistenceTests
                     [new("observation", "repo", "r1", "source", "commit", "observed",
                         Location: new("source", "commit", "file.cs"), RecordedAt: Later, SuppliedAuthority: "reviewer")]))
         })).Revision;
-        var flag = Flag.Raise(new("flag"), new("accepted-owner"), initial, Later.AddHours(-1), "raiser");
+        var flag = Flag.Raise(new("flag"), new("accepted-owner"), initial, Later.AddHours(-1), "raiser", ReviewTestData.Source);
         DomainFinding finding = flag.Accept(new("accepted-finding"), new("accept"), "decider", Later).InitialFinding
             .Revise(current, Later.AddMinutes(1));
         finding = finding
@@ -531,7 +531,7 @@ public sealed class ReviewsPersistenceTests
         using var directory = new TemporaryDirectory();
         await OpenAsync(directory);
         DateTimeOffset raisedAt = Later.AddHours(-1);
-        var raised = Flag.Raise(new("dismissed"), new("owner"), FindingRequestMapper.Admit(Request).Revision, raisedAt, "raiser");
+        var raised = Flag.Raise(new("dismissed"), new("owner"), FindingRequestMapper.Admit(Request).Revision, raisedAt, "raiser", ReviewTestData.Source);
         Flag dismissed = raised.Dismiss(new("dismiss-operation"), "reviewer", Later, "Retained reason");
         var factory = new ContextFactory(directory);
         await ReviewTestData.RetainFlagAsync(ReviewAdapters.FlagStorage(factory), raised, FixtureIds.Repository, Token);
@@ -540,6 +540,7 @@ public sealed class ReviewsPersistenceTests
         Flag retained = await ReviewTestData.LoadFlagAsync(ReviewAdapters.Decisions(factory), CatalogSeed.Workspace, dismissed.Id, Token);
         Assert.Equal(FlagState.Dismissed, retained.State);
         Assert.True(raisedAt.ToUniversalTime().EqualsExact(retained.RaisedAt));
+        Assert.Equal(raised.Source, retained.Source);
         Assert.Equal(dismissed.Decision, retained.Decision);
         Assert.Equal("dismiss-operation", retained.Decision!.OperationKey.Value);
         Assert.Equal("Retained reason", retained.Decision.Reason);
@@ -559,7 +560,7 @@ public sealed class ReviewsPersistenceTests
         var legacySeverity = Severity.FromRetained("major");
         var revision = new ConcernContentRevision(original.Reference, original.SchemaVersion,
             new(original.Content.Title, original.Content.ShortDescription, legacySeverity), original.GetReportBytes());
-        var flag = Flag.Raise(new("concurrent-flag"), new("owner"), revision, Later.AddHours(-1), "raiser");
+        var flag = Flag.Raise(new("concurrent-flag"), new("owner"), revision, Later.AddHours(-1), "raiser", ReviewTestData.Source);
         await using (EpicDbContext db = Context(directory))
         {
             await db.Database.ExecuteSqlRawAsync("PRAGMA journal_mode = WAL", Token);
@@ -597,7 +598,7 @@ public sealed class ReviewsPersistenceTests
     private static async Task StageFlagAsync(EpicDbContext db, Flag flag, string repositoryId, DomainFinding? finding = null)
     {
         string databasePath = db.Database.GetDbConnection().DataSource;
-        var raised = Flag.Raise(flag.Id, flag.Owner, flag.DraftContentRevision, flag.RaisedAt, flag.RaisedBy);
+        var raised = Flag.Raise(flag.Id, flag.Owner, flag.DraftContentRevision, flag.RaisedAt, flag.RaisedBy, flag.Source!);
         await ReviewTestData.RetainFlagAsync(new SqliteFlagStorageService(ReviewAdapters.UnitOfWork(databasePath)), raised, Guid.Parse(repositoryId), Token);
         if (flag.Decision is not null)
         {

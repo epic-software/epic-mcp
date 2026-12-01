@@ -28,6 +28,8 @@ internal static class FlagRowMapper
         OwnerReference = flag.Owner.Value,
         State = StoredFlagState.Write(flag.State),
         RaisedBy = flag.RaisedBy,
+        SourceBranch = flag.Source is { } source ? source.Branch ?? "" : null,
+        SourceCommit = flag.Source?.Commit,
         RaisedUtc = flag.RaisedAt.UtcDateTime,
         RepositoryId = repositoryId,
         RevisionId = flag.DraftContentRevisionId.RevisionId.Value
@@ -79,6 +81,7 @@ internal static class FlagRowMapper
                 revision,
                 row.RaisedUtc,
                 row.RaisedBy,
+                ReadSource(row.SourceBranch, row.SourceCommit),
                 state,
                 decision is null ? null : new OperationKey(decision.OperationKey),
                 decision?.DecidedBy,
@@ -89,6 +92,35 @@ internal static class FlagRowMapper
         catch (ArgumentException error)
         {
             throw new InvalidDataException("Stored Flag breaks the rules of its aggregate.", error);
+        }
+    }
+
+    /// <summary>
+    /// Decodes the retained source for both aggregate and summary reads.
+    /// </summary>
+    /// <param name="branch">The stored branch, empty when unknown, or null for a legacy Flag.</param>
+    /// <param name="commit">The stored commit or null for a legacy Flag.</param>
+    /// <returns>The recorded source, or null when the Flag predates source capture.</returns>
+    /// <exception cref="InvalidDataException">Only one source column is populated or the recorded source is invalid.</exception>
+    internal static FlagSource? ReadSource(string? branch, string? commit)
+    {
+        if (branch is null && commit is null)
+        {
+            return null;
+        }
+
+        if (branch is null || commit is null)
+        {
+            throw new InvalidDataException("Stored Flag has incomplete source provenance.");
+        }
+
+        try
+        {
+            return new FlagSource(branch.Length == 0 ? null : branch, commit);
+        }
+        catch (ArgumentException error)
+        {
+            throw new InvalidDataException("Stored Flag has invalid source provenance.", error);
         }
     }
 }

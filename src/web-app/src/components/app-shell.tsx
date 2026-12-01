@@ -32,7 +32,7 @@ export function AppShell({ viewModel, page, children, displayControl, workspaceN
           <AppBreadcrumbs workspaceNavigation={workspaceNavigation} crumbs={page.breadcrumbs} />
           {displayControl && <div className="flex max-w-1/2 min-w-0 shrink-0 items-center gap-2 overflow-x-auto whitespace-nowrap lg:max-w-none">{displayControl}</div>}
         </header>
-        <div id="page-content" tabIndex={-1} className="flex flex-1 flex-col outline-none">
+        <div id="page-content" tabIndex={-1} className="flex flex-1 flex-col outline-none dark:bg-[#050505]">
           {children}
         </div>
       </SidebarInset>

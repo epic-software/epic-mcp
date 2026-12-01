@@ -1,9 +1,9 @@
-import { useMemo, useState } from "react"
+import { useMemo, useState, useSyncExternalStore } from "react"
 import { createRoot } from "react-dom/client"
 import { ThemeProvider } from "@epic/web-ui/components/theme-provider"
-import { FindingsPage } from "@/components/findings-page"
+import { ReviewPage } from "@/components/review-page"
 import { useReviewFindings } from "@/hooks/use-review-findings"
-import { emptyReviewFilters } from "@/lib/finding-navigation"
+import { emptyReviewFilters, flagDetail, parseReviewRoute } from "@/lib/finding-navigation"
 import type { EvidenceRevision, FlagDetail, FlagSummary, FlagVerdict, ReviewSnapshot } from "@/lib/review-contracts"
 import type { ReviewGateway } from "@/lib/review-gateway"
 import "./finding-quickview.css"
@@ -15,6 +15,7 @@ function createFixture(onRead: (revision: string) => void, onDecision: (command:
   const params = new URLSearchParams(location.search)
   const scenario = params.get("case")
   let current: FlagSummary = { id: "flag", displayId: "FLG-1", status: "Raised", decision: null,
+    source: { branch: "feature/retry", commit: "4f8a2c17cfc14e1dad44cf103ebc2edc19c74207" },
     scope: { repositoryId: "repository", repositoryName: "Repository", pullRequest: null },
     raisedBy: { name: "Raiser", raisedAt: "2026-11-16T12:00:00Z", flagDisplayId: "FLG-1" },
     revision: { id: "first", repositoryKey: "REPO", title: "Original concern", description: "Consequence", severity: "High", reporter: null } }
@@ -49,7 +50,7 @@ function createFixture(onRead: (revision: string) => void, onDecision: (command:
       const revision: EvidenceRevision = { ...current.revision,
         evidence: { reporter: null, claimAssessment: "Evidence for " + current.revision.id, codeExcerpts: null,
           chainOfEvents: null, reproduction: null, citations: null },
-        presentation: { primaryCodeExcerptId: null, claimRationale: null, likelihood: null } }
+        presentation: { primaryCodeExcerptId: null, claimRationale: null, likelihood: "Likelihood for " + current.revision.id } }
       const detail = structuredClone({ summary: current, revision })
       // Keep delayed replies alive to exercise invalidation after a refresh.
       return paused ? new Promise<FlagDetail>((resolve, reject) => pending.push({ detail, resolve, reject })) : detail
@@ -67,32 +68,45 @@ function createFixture(onRead: (revision: string) => void, onDecision: (command:
     gateway, revise,
     captureOverview() { holdOverview = true },
     releaseOverview() { if (!overview) throw new Error("No pending overview"); rejectReads = true; overview.resolve(overview.snapshot) },
-    omit() { omitted = true },
+    omit() { omitted = true; revise() },
     deliver() { const next = pending.shift(); if (!next) throw new Error("No pending evidence"); paused = false; next.resolve(next.detail) },
     fail() { const next = pending.shift(); if (!next) throw new Error("No pending evidence"); paused = false; next.reject(new Error("Evidence unavailable")) },
   }
 }
 
+function subscribeToRoute(onChange: () => void) {
+  window.addEventListener("hashchange", onChange)
+  return () => window.removeEventListener("hashchange", onChange)
+}
+
 function FlagRefresh() {
   const [filters, setFilters] = useState(emptyReviewFilters)
+  const [grouping, setGrouping] = useState<import("@/viewmodels/findings").ReviewGrouping>("severity")
   const [reads, setReads] = useState<string[]>([])
   const [decisions, setDecisions] = useState<Decision[]>([])
   const fixture = useMemo(() => createFixture(id => setReads(current => [...current, id]),
     command => setDecisions(current => [...current, command])), [])
-  const feed = useReviewFindings(fixture.gateway, true)
+  const hash = useSyncExternalStore(subscribeToRoute, () => window.location.hash)
+  const route = parseReviewRoute(hash.slice(1) || "review/flags")
+  const feed = useReviewFindings(fixture.gateway, true, route?.record)
+  const flag = route?.record ? flagDetail(feed.model, route.record.id) : null
   return <>
     <button onClick={() => { fixture.revise(); void feed.refresh() }}>Refresh changed Flag</button>
     <button onClick={() => { fixture.captureOverview(); void feed.refresh() }}>Capture overview</button>
     <button onClick={() => fixture.revise(false)}>Revise Flag</button>
     <button onClick={fixture.releaseOverview}>Deliver overview</button>
-    <button onClick={() => { fixture.omit(); void feed.refresh() }}>Refresh later page</button>
+    <button onClick={fixture.omit}>Move Flag to a later page</button>
     <button onClick={fixture.deliver}>Deliver evidence</button>
     <button onClick={fixture.fail}>Fail evidence</button>
-    <FindingsPage model={feed.model} collection="flags" filters={filters} setFilters={setFilters}
+    <ReviewPage route={route} model={feed.model} collection="flags" filters={filters} setFilters={setFilters} grouping={grouping} setGrouping={setGrouping}
+      flag={flag} detailStatus={feed.detailStatus} onRetryDetail={feed.retryDetail}
+      overviewLoading={feed.overviewLoading} loadError={feed.loadError} refreshFailedAfterDecision={feed.refreshFailedAfterDecision}
+      onRefresh={feed.refresh} hasMore={feed.hasMore} onLoadMore={feed.loadMore}
       onReadDetail={feed.readDetail} onDecideFlag={feed.decideFlag} decisionAttempts={feed.decisionAttempts}
       onPostComment={feed.postComment} openLink={async () => {}} />
+    <output aria-label="Flag FLG-51 listed">{String(feed.model.flags.some(item => item.displayId === "FLG-51"))}</output>
     <output aria-label="Evidence reads">{JSON.stringify(reads)}</output>
-    <output aria-label="Overview loading">{String(feed.loading)}</output>
+    <output aria-label="Overview loading">{String(feed.overviewLoading)}</output>
     <output aria-label="Decision requests">{JSON.stringify(decisions)}</output>
   </>
 }

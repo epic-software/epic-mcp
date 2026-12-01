@@ -17,6 +17,7 @@ internal static class Samples
     internal static ConcernContentRevision Revision(string id = "revision-a", string repository = "repository-a",
         ConcernContent? content = null, string report = "Exact report\r\n", string? blocks = null, int schema = 1) =>
         new(new(Scope(repository), new(id)), schema, content ?? Content(), Encoding.UTF8.GetBytes(report), blocks);
-    internal static Flag Flag() => Epic.Reviews.Domain.Flag.Flag.Raise(new("flag-a"), new("owner-a"), Revision(), At, "raising supplier");
+    internal static readonly FlagSource FlagSource = new("feature/retry", "4f8a2c17cfc14e1dad44cf103ebc2edc19c74207");
+    internal static Flag Flag() => Epic.Reviews.Domain.Flag.Flag.Raise(new("flag-a"), new("owner-a"), Revision(), At, "raising supplier", FlagSource);
     internal static Finding Finding() => Epic.Reviews.Domain.Finding.CreateDirect(new("finding-a"), new("owner-a"), Revision(), At);
 }

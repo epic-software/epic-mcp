@@ -14,11 +14,12 @@ public sealed class FlagTests
         var reporter = new Reporter("Concern author", "CA", "supplied-subject");
         ConcernContentRevision revision = Samples.Revision(content: Samples.Content(reporter: reporter));
 
-        var flag = Flag.Raise(new("flag-a"), new("owner-a"), revision, Samples.At, "Different raiser");
+        var flag = Flag.Raise(new("flag-a"), new("owner-a"), revision, Samples.At, "Different raiser", Samples.FlagSource);
 
         Assert.Equal(FlagState.Raised, flag.State);
         Assert.Null(flag.Decision);
         Assert.Equal("Different raiser", flag.RaisedBy);
+        Assert.Equal(Samples.FlagSource, flag.Source);
         Assert.Same(reporter, flag.DraftContentRevision.Content.Reporter);
         Assert.Equal(Samples.At.Offset, flag.RaisedAt.Offset);
         Assert.Null(Samples.Flag().DraftContentRevision.Content.Reporter);
@@ -37,6 +38,7 @@ public sealed class FlagTests
         Assert.Equal(flag.DraftContentRevisionId.Scope.RepositoryKey, updated.Repository);
         Assert.Equal(flag.RaisedAt, updated.RaisedAt);
         Assert.Equal(flag.RaisedBy, updated.RaisedBy);
+        Assert.Equal(flag.Source, updated.Source);
         Assert.Same(next, updated.DraftContentRevision);
         Assert.Equal("revision-a", flag.DraftContentRevisionId.RevisionId.Value);
         Assert.Same(flag, flag.Revise(Samples.Revision()));
@@ -156,9 +158,9 @@ public sealed class FlagTests
     [Fact]
     public void Raise_MissingIdentityOwnerContentOrAttribution_IsRejected()
     {
-        Assert.Throws<ArgumentNullException>(() => Flag.Raise(null!, new("owner-a"), Samples.Revision(), Samples.At, "raiser"));
-        Assert.Throws<ArgumentNullException>(() => Flag.Raise(new("flag-a"), null!, Samples.Revision(), Samples.At, "raiser"));
-        Assert.Throws<ArgumentNullException>(() => Flag.Raise(new("flag-a"), new("owner-a"), null!, Samples.At, "raiser"));
-        Assert.Throws<ArgumentException>(() => Flag.Raise(new("flag-a"), new("owner-a"), Samples.Revision(), Samples.At, " "));
+        Assert.Throws<ArgumentNullException>(() => Flag.Raise(null!, new("owner-a"), Samples.Revision(), Samples.At, "raiser", Samples.FlagSource));
+        Assert.Throws<ArgumentNullException>(() => Flag.Raise(new("flag-a"), null!, Samples.Revision(), Samples.At, "raiser", Samples.FlagSource));
+        Assert.Throws<ArgumentNullException>(() => Flag.Raise(new("flag-a"), new("owner-a"), null!, Samples.At, "raiser", Samples.FlagSource));
+        Assert.Throws<ArgumentException>(() => Flag.Raise(new("flag-a"), new("owner-a"), Samples.Revision(), Samples.At, " ", Samples.FlagSource));
     }
 }

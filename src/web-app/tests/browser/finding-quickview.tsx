@@ -3,7 +3,7 @@ import { createRoot } from "react-dom/client"
 import { ThemeProvider } from "@epic/web-ui/components/theme-provider"
 import { ReviewPage } from "@/components/review-page"
 import { emptyReviewFilters, findingDetail, parseReviewRoute } from "@/lib/finding-navigation"
-import type { FindingCommentReceipt, FindingIssueReceipt, FindingIssueTarget, OpenFindingIssue, PostFindingComment, FlagDecisionAttempt, FlagDecisionReceipt, FlagVerdict, RepositoryVisibility } from "@/lib/review-contracts"
+import type { FindingCommentReceipt, FindingIssueReceipt, FindingIssueTarget, OpenFindingIssue, PostFindingComment, RepositoryVisibility } from "@/lib/review-contracts"
 import type { ReviewWorkspaceViewModel } from "@/viewmodels/findings"
 import { reviewFindings } from "../review-fixtures"
 import "./finding-quickview.css"
@@ -43,6 +43,7 @@ function Quickview() {
   const pageId = useSyncExternalStore(subscribeToRoute, () => location.hash.slice(1) || (params.has("flags") ? "review/flags" : "review/findings"))
   const route = parseReviewRoute(pageId)
   const [filters, setFilters] = useState(emptyReviewFilters)
+  const [grouping, setGrouping] = useState<import("@/viewmodels/findings").ReviewGrouping>("severity")
   const [url, setUrl] = useState("")
   const [publications, setPublications] = useState<FindingCommentReceipt[]>([])
   const [requests, setRequests] = useState<PostFindingComment[]>([])
@@ -52,19 +53,6 @@ function Quickview() {
   const [issueTargetReadCount, setIssueTargetReadCount] = useState(0)
   const issueTargetReads = useRef(0)
   const issueWrites = useRef(0)
-  const [decisionAttempts, setDecisionAttempts] = useState<Record<string, FlagDecisionAttempt>>({})
-  const [decisionRequests, setDecisionRequests] = useState<{ id: string; verdict: FlagVerdict; expectedRevisionId: string }[]>([])
-  async function decideFlag(id: string, verdict: FlagVerdict, expectedRevisionId: string): Promise<FlagDecisionReceipt> {
-    if (!params.has("decisionLost")) throw new Error("Unexpected decision")
-    setDecisionRequests(current => [...current, { id, verdict, expectedRevisionId }])
-    if (!decisionRequests.length) {
-      setDecisionAttempts(current => ({ ...current, [id]: { verdict, expectedRevisionId } }))
-      throw new Error("Decision response lost")
-    }
-    setDecisionAttempts(current => { const next = { ...current }; delete next[id]; return next })
-    return { flagId: id, verdict, findingId: verdict === "Accepted" ? "accepted-finding" : null,
-      decidedBy: "Reviewer", decidedAt: "2026-11-16T12:00:00Z" }
-  }
   async function postComment(command: PostFindingComment): Promise<FindingCommentReceipt> {
     setRequests(current => [...current, structuredClone(command)])
     if (params.has("delayed")) await new Promise(resolve => setTimeout(resolve, 1000))
@@ -103,17 +91,19 @@ function Quickview() {
     return receipt
   }
   const liveModel = { ...model, commentPublications: publications, issuePublications: issues }
+  const detail = route?.record?.kind === "Finding" ? findingDetail(liveModel, route.record.id) : null
+  const finding = detail ? { detail, issueActions: { onReadIssueTarget: readIssueTarget, onOpenIssue: openIssue, onReadIssueAttempts: async () => issues } } : undefined
   return <>
-    <ReviewPage model={liveModel} route={route} detail={route?.findingId ? findingDetail(liveModel, route.findingId) : null}
-      collection={params.has("flags") ? "flags" : "findings"} filters={filters} setFilters={setFilters}
-      loading={false} loadError={false} refreshFailedAfterDecision={false} onRefresh={async () => {}} hasMore={false} onLoadMore={async () => {}}
-      onDecideFlag={decideFlag} decisionAttempts={decisionAttempts} onReadDetail={readDetail}
-      onPostComment={postComment} onReadIssueTarget={readIssueTarget} onOpenIssue={openIssue} onReadIssueAttempts={async () => issues}
+    <ReviewPage model={liveModel} route={route} finding={finding}
+      flag={null} detailStatus="ready" onRetryDetail={async () => {}}
+      collection="findings" filters={filters} setFilters={setFilters} grouping={grouping} setGrouping={setGrouping}
+      overviewLoading={false} loadError={false} refreshFailedAfterDecision={false} onRefresh={async () => {}} hasMore={false} onLoadMore={async () => {}}
+      onDecideFlag={async () => { throw new Error("Unexpected decision") }} decisionAttempts={{}} onReadDetail={readDetail}
+      onPostComment={postComment}
       openLink={async url => { if (params.has("blockedLink")) throw new Error("Blocked"); setUrl(url) }} />
     <output aria-label="Issue requests">{JSON.stringify(issueRequests)}</output>
     <output aria-label="Issue target reads">{issueTargetReadCount}</output>
     <output aria-label="Opened source URL">{url}</output>
-    <output aria-label="Decision requests">{JSON.stringify(decisionRequests)}</output>
     <output aria-label="Comment requests">{JSON.stringify(requests)}</output>
     <output aria-label="External comment writes">{posted.size}</output>
   </>

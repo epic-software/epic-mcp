@@ -194,14 +194,6 @@ for (const state of ["loading", "error"]) test(`quickview ${state} does not expo
   await expect(page.getByRole("button", { name: "Post to PR", exact: true })).toHaveCount(0)
 })
 
-test("Flag quickview retains its decision controls and excludes Finding publication controls", async ({ page }) => {
-  await page.goto("/finding-quickview.html?flags")
-  await page.getByRole("button", { name: "Quickview FLG-006", exact: true }).click()
-  await expect(page.getByRole("button", { name: "Accept", exact: true })).toBeEnabled()
-  await expect(page.getByRole("button", { name: "Dismiss", exact: true })).toBeEnabled()
-  await expect(page.getByRole("button", { name: "Post to PR", exact: true })).toHaveCount(0)
-})
-
 for (const theme of ["dark", "light"] as const) for (const width of [1440, 390]) test(`${theme} quickview at ${width}px keeps the action row and menu within the sheet`, async ({ page }, testInfo) => {
   await page.setViewportSize({ width, height: 1100 })
   await page.emulateMedia({ colorScheme: theme, reducedMotion: "reduce" })
@@ -253,22 +245,4 @@ test("blocked PR verification retains a copyable destination for an uncertain pu
   await page.getByRole("button", { name: "Open pull request", exact: true }).click()
   await expect(page.getByRole("textbox", { name: "Provider URL", exact: true })).toHaveValue("https://github.com/example/commerce-api/pull/248")
   expect(JSON.parse(await page.getByLabel("Comment requests").innerText())).toHaveLength(1)
-})
-
-test("an uncertain Flag decision blocks a new verdict and reconciles the originally reviewed revision", async ({ page }) => {
-  await page.goto("/finding-quickview.html?flags&decisionLost")
-  await page.getByRole("button", { name: "Quickview FLG-006", exact: true }).click()
-  await page.getByRole("button", { name: "Accept", exact: true }).click()
-  await expect(page.getByRole("button", { name: "Accept", exact: true })).toBeDisabled()
-  await expect(page.getByRole("button", { name: "Dismiss", exact: true })).toBeDisabled()
-  await expect(page.getByRole("button", { name: "Check decision status", exact: true })).toBeEnabled()
-  await page.getByRole("button", { name: "Close quickview", exact: true }).click()
-  await page.getByRole("button", { name: "Quickview FLG-006", exact: true }).click()
-  await expect(page.getByRole("button", { name: "Dismiss", exact: true })).toBeDisabled()
-  await page.getByRole("button", { name: "Check decision status", exact: true }).click()
-  await expect(page.getByRole("dialog")).toHaveCount(0)
-  const commands = JSON.parse(await page.getByLabel("Decision requests").innerText())
-  expect(commands).toHaveLength(2)
-  expect(commands[0]).toEqual(commands[1])
-  expect(commands[0].expectedRevisionId).toBeTruthy()
 })

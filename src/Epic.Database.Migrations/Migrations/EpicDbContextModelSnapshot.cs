@@ -15,7 +15,7 @@ partial class EpicDbContextModelSnapshot : ModelSnapshot
     // If you encounter a merge conflict in the line below, it means you need to
     // discard one of the migration branches and recreate its migrations on top of
     // the other branch. See https://aka.ms/efcore-docs-migrations-conflicts for more info.
-    public override string LastMigrationId => "20261129154506_AddScenarioPlacementAndRelationshipVersion";
+    public override string LastMigrationId => "20261201192801_AddFlagSource";
 
     protected override void BuildModel(ModelBuilder modelBuilder)
     {
@@ -1412,6 +1412,12 @@ partial class EpicDbContextModelSnapshot : ModelSnapshot
                     .IsRequired()
                     .HasColumnType("TEXT");
 
+                b.Property<string>("SourceBranch")
+                    .HasColumnType("TEXT");
+
+                b.Property<string>("SourceCommit")
+                    .HasColumnType("TEXT");
+
                 b.Property<string>("State")
                     .IsRequired()
                     .HasColumnType("TEXT");
@@ -1425,7 +1431,10 @@ partial class EpicDbContextModelSnapshot : ModelSnapshot
 
                 b.HasIndex("RepositoryId", "RevisionId");
 
-                b.ToTable("Flags");
+                b.ToTable("Flags", t =>
+                    {
+                        t.HasCheckConstraint("CK_Flags_SourcePair", "(SourceBranch IS NULL) = (SourceCommit IS NULL)");
+                    });
             });
 
         modelBuilder.Entity("Epic.Reviews.Data.Sql.Rows.PullRequestRow", b =>

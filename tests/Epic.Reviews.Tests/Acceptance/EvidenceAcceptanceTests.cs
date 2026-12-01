@@ -192,7 +192,7 @@ public sealed class EvidenceAcceptanceTests
     public void EditNote_AcceptedFinding_PreservesEvidenceInstances()
     {
         Flag flag = new RegisterFlag("note-flag", ReviewsScenario.Workspace, ReviewsScenario.Repository,
-            "Concern", "Consequence", "Flag raiser", new()).Raise("REPO", ReviewsScenario.RaisedAt);
+            "Concern", "Consequence", "Flag raiser", ReviewTestData.Source.Commit, new(), Branch: ReviewTestData.Source.Branch).Raise("REPO", ReviewsScenario.RaisedAt);
         DomainFinding before = flag.Accept(new("note-finding"), new("note-operation"), "Reviewer", ReviewsScenario.DecidedAt).InitialFinding
             .AddNote(new("note-N"), "Original annotation", ReviewsScenario.DecidedAt.AddMinutes(1));
 

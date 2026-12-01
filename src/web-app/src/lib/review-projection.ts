@@ -69,7 +69,7 @@ export function projectReviews(findings: Immutable<readonly FindingSummary[]>, f
       createdAt: finding.createdAt, updatedAt: finding.updatedAt,
     })),
     flags: [...flagMap.values()].map(flag => ({
-      id: flag.id, displayId: flag.displayId, owner: owner(flag.scope), state: flag.status,
+      id: flag.id, displayId: flag.displayId, owner: owner(flag.scope), source: flag.source, state: flag.status,
       raisedBy: flag.raisedBy, raisedAt: flag.raisedBy.raisedAt, decision: flag.decision,
       contentRevisionId: flag.revision.id, findingId: flag.decision?.findingId ?? null,
     })),

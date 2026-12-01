@@ -1,8 +1,5 @@
-import { ReviewDecisionConflict } from "@/lib/review-feed"
-import { ReviewDecisionRejected } from "@/lib/review-gateway"
 import { FindingQuickviewComment } from "@/components/finding-quickview-comment"
-import { ChainDetails, CitationDetails, ReproductionDetails } from "@/components/review-evidence"
-import type { FindingCommentReceipt, PostFindingComment, FlagVerdict, FlagDecisionReceipt, FlagDecisionAttempts } from "@/lib/review-contracts"
+import type { FindingCommentReceipt, PostFindingComment } from "@/lib/review-contracts"
 import { useRef, useState, type Dispatch, type SetStateAction } from "react"
 import { useQuickviewDetail } from "@/hooks/use-quickview-detail"
 import {
@@ -63,10 +60,7 @@ import {
   TableRow,
 } from "@/components/ui/table"
 import { Tabs, TabsContent, TabsList, TabsTrigger, reviewTabClass, reviewTabCountClass, reviewTabListClass } from "@/components/ui/tabs"
-import {
-  ConcernSummary,
-  ReviewComment,
-} from "@/components/finding-detail-page"
+import { ConcernSummary } from "@/components/finding-detail-page"
 import {
   PublicationBadge,
   SeverityBadge,
@@ -74,11 +68,11 @@ import {
   severityClasses,
 } from "@/components/review-primitives"
 import {
-  canDecideFlag,
   collectionHref,
   emptyReviewFilters,
   filterReviewRows,
   findingHref,
+  flagHref,
   formatReviewDate,
   formatReviewTimestamp,
   groupReviewRows,
@@ -92,7 +86,6 @@ import type {
   ReviewCollection,
   ReviewFilters,
   ReviewGrouping,
-  ReviewRowViewModel,
   ReviewWorkspaceViewModel,
 } from "@/viewmodels/findings"
 
@@ -141,23 +134,22 @@ export function FindingsPage({
   collection,
   filters,
   setFilters,
-  onDecideFlag,
+  grouping,
+  setGrouping,
   onReadDetail,
   openLink,
   onPostComment,
-  decisionAttempts = {},
 }: {
   model: ReviewWorkspaceViewModel
   collection: ReviewCollection
   filters: ReviewFilters
   setFilters: Dispatch<SetStateAction<ReviewFilters>>
-  onDecideFlag: (id: string, verdict: FlagVerdict, expectedRevisionId: string) => Promise<FlagDecisionReceipt>
-  onReadDetail: (kind: "Finding" | "Flag", id: string, signal?: AbortSignal) => Promise<void>
+  grouping: ReviewGrouping
+  setGrouping: (grouping: ReviewGrouping) => void
+  onReadDetail: (kind: "Finding", id: string, signal?: AbortSignal) => Promise<void>
   openLink: (url: string) => Promise<void>
   onPostComment: (command: PostFindingComment) => Promise<FindingCommentReceipt>
-  decisionAttempts?: FlagDecisionAttempts
 }) {
-  const [grouping, setGrouping] = useState<ReviewGrouping>("severity")
   const [columns, setColumns] = useState({
     location: true,
     category: true,
@@ -166,23 +158,18 @@ export function FindingsPage({
   const [collapsed, setCollapsed] = useState<Set<string>>(new Set())
   const [quickview, setQuickview] = useState<{
     id: string
-    kind: ReviewRowViewModel["kind"]
     mode: "summary" | "comment"
   } | null>(null)
-  const [savingDecision, setSavingDecision] = useState(false)
-  const [decisionError, setDecisionError] = useState("")
   const searchRef = useRef<HTMLInputElement>(null)
   const rows = reviewRows(model, collection)
   const filtered = filterReviewRows(rows, filters)
   const groups = groupReviewRows(filtered, grouping)
   const allCollapsed =
     groups.length > 0 && groups.every((group) => collapsed.has(group.key))
-  const orderedRows = groups.flatMap((group) => group.rows)
-  const selectedRow = orderedRows.find((row) => row.id === quickview?.id && row.kind === quickview.kind)
-  const { error: detailError, setError: setDetailError } = useQuickviewDetail(quickview, selectedRow, onReadDetail)
-  const selectedDetail = selectedRow?.kind === "Finding" ? findingDetail(model, selectedRow.id) : null
-  const navigationRows = orderedRows.filter(row => row.kind === selectedRow?.kind)
-  const recordLabel = selectedRow?.kind === "Flag" ? "flag" : "finding"
+  const navigationRows = groups.flatMap(group => group.rows).filter(row => row.kind === "Finding")
+  const selectedRow = navigationRows.find(row => row.id === quickview?.id)
+  const selectedDetail = selectedRow ? findingDetail(model, selectedRow.id) : null
+  const detailError = useQuickviewDetail(quickview?.id, onReadDetail)
   const selectedPosition = navigationRows.findIndex(row => row === selectedRow)
   const previousRow = navigationRows[selectedPosition - 1]
   const nextRow = selectedPosition >= 0 ? navigationRows[selectedPosition + 1] : undefined
@@ -215,31 +202,6 @@ export function FindingsPage({
       return next
     })
   }
-  function openRow(row: ReviewRowViewModel) {
-    setDecisionError("")
-    setQuickview({ id: row.id, kind: row.kind, mode: "summary" })
-  }
-  async function decideFlag(verdict: FlagVerdict) {
-    if (!selectedRow || savingDecision) return
-    const attempt = decisionAttempts[selectedRow.id]
-    if (attempt ? attempt.verdict !== verdict : !canDecideFlag(selectedRow, false, detailError)) return
-    setSavingDecision(true)
-    setDecisionError("")
-    try {
-      await onDecideFlag(selectedRow.id, verdict, attempt?.expectedRevisionId ?? selectedRow.content.id)
-      setQuickview(null)
-    } catch (error) {
-      setDecisionError(error instanceof ReviewDecisionConflict ? "This Flag already has a saved or pending decision. Refresh reviews."
-        : error instanceof Error ? error.message : "Could not save the Flag decision.")
-      if (error instanceof ReviewDecisionRejected) {
-        try { await onReadDetail("Flag", selectedRow.id) }
-        catch { setDetailError("Could not reload Flag evidence. Reopen the Flag before deciding.") }
-      }
-    } finally {
-      setSavingDecision(false)
-    }
-  }
-
   const collectionLabel = collections.find(
     (item) => item.value === collection,
   )!.label
@@ -535,6 +497,7 @@ export function FindingsPage({
                     </TableRow>
                     {!collapsed.has(group.key) &&
                       group.rows.map((row) => {
+                        const href = row.kind === "Flag" ? flagHref(row.id) : findingHref(row.id)
                         const excerpt = primaryCodeExcerpt(row.content)
                         const lines = excerpt?.highlightedLineLabel || excerpt?.sourceLines || row.remark?.lineLabel
                         return <TableRow
@@ -543,23 +506,13 @@ export function FindingsPage({
                         >
                           <TableCell className="space-y-2 px-4 py-5 align-top whitespace-normal">
                             <div>
-                              {row.kind === "Finding" ? (
-                                <Button
-                                  asChild
-                                  variant="link"
-                                  className="h-auto max-w-full justify-start p-0 text-left font-mono text-xs font-semibold whitespace-normal wrap-anywhere text-foreground"
-                                >
-                                  <a href={findingHref(row.id)}>{row.displayId ?? row.id}</a>
-                                </Button>
-                              ) : (
-                                <Button
-                                  variant="link"
-                                  className="h-auto max-w-full justify-start p-0 text-left font-mono text-xs font-semibold whitespace-normal wrap-anywhere text-foreground"
-                                  onClick={() => openRow(row)}
-                                >
-                                  {row.displayId ?? row.id}
-                                </Button>
-                              )}
+                              <Button
+                                asChild
+                                variant="link"
+                                className="h-auto max-w-full justify-start p-0 text-left font-mono text-xs font-semibold whitespace-normal wrap-anywhere text-foreground"
+                              >
+                                <a href={href}>{row.displayId ?? row.id}</a>
+                              </Button>
                             </div>
                             {reviewPublicationStatus(row) !== "Not posted" && (
                               <PublicationBadge
@@ -578,25 +531,15 @@ export function FindingsPage({
                           </TableCell>
                           <TableCell className="space-y-2 py-5 align-top whitespace-normal">
                             <div className="flex flex-wrap items-center gap-2">
-                              {row.kind === "Finding" ? (
-                                <Button
-                                  asChild
-                                  variant="link"
-                                  className="h-auto min-w-0 max-w-full justify-start p-0 text-left text-xs leading-6 font-semibold whitespace-normal wrap-anywhere text-foreground"
-                                >
-                                  <a href={findingHref(row.id)}>
-                                    {row.content.title}
-                                  </a>
-                                </Button>
-                              ) : (
-                                <Button
-                                  variant="link"
-                                  className="h-auto min-w-0 max-w-full justify-start p-0 text-left text-xs leading-6 font-semibold whitespace-normal wrap-anywhere text-foreground"
-                                  onClick={() => openRow(row)}
-                                >
+                              <Button
+                                asChild
+                                variant="link"
+                                className="h-auto min-w-0 max-w-full justify-start p-0 text-left text-xs leading-6 font-semibold whitespace-normal wrap-anywhere text-foreground"
+                              >
+                                <a href={href}>
                                   {row.content.title}
-                                </Button>
-                              )}
+                                </a>
+                              </Button>
                               <SeverityBadge severity={row.content.severity} />
                             </div>
                             <p className="text-xs leading-6 text-muted-foreground">
@@ -611,7 +554,7 @@ export function FindingsPage({
                                 ? "Repository review"
                                 : `PR #${row.owner.pullRequestNumber}`}
                               <span aria-hidden="true">/</span>
-                              {row.owner.branch ?? row.owner.repositoryName}
+                              {row.owner.branch ?? row.source?.branch ?? row.owner.repositoryName}
                               {row.owner.pullRequestObservedAt && <span>Last observed <time dateTime={row.owner.pullRequestObservedAt}>{new Date(row.owner.pullRequestObservedAt).toLocaleString()}</time></span>}
                             </p>
                           </TableCell>
@@ -643,37 +586,31 @@ export function FindingsPage({
                           )}
                           <TableCell className="pr-4">
                             <div className="flex justify-end gap-1">
-                              <Button
-                                size="icon-sm"
-                                variant="ghost"
-                                aria-label={`Quickview ${row.displayId ?? row.id}`}
-                                onClick={() => openRow(row)}
-                              >
-                                <Eye />
-                              </Button>
-                              <Button
-                                size="icon-sm"
-                                variant="ghost"
-                                aria-label={`Comment ${row.displayId ?? row.id}`}
-                                disabled={row.kind === "Flag"}
-                                onClick={() =>
-                                  setQuickview({ id: row.id, kind: row.kind, mode: "comment" })
-                                }
-                              >
-                                <MessageSquare />
-                              </Button>
-                              {row.kind === "Finding" && (
+                              {row.kind === "Finding" && <>
                                 <Button
-                                  asChild
                                   size="icon-sm"
-                                  variant="outline"
-                                  aria-label={`Details ${row.displayId ?? row.id}`}
+                                  variant="ghost"
+                                  aria-label={`Quickview ${row.displayId ?? row.id}`}
+                                  onClick={() => setQuickview({ id: row.id, mode: "summary" })}
                                 >
-                                  <a href={findingHref(row.id)}>
-                                    <Search />
-                                  </a>
+                                  <Eye />
                                 </Button>
-                              )}
+                                <Button
+                                  size="icon-sm"
+                                  variant="ghost"
+                                  aria-label={`Comment ${row.displayId ?? row.id}`}
+                                  onClick={() =>
+                                    setQuickview({ id: row.id, mode: "comment" })
+                                  }
+                                >
+                                  <MessageSquare />
+                                </Button>
+                              </>}
+                              <Button asChild size="icon-sm" variant="outline">
+                                <a href={href} aria-label={`Details ${row.displayId ?? row.id}`}>
+                                  <Search />
+                                </a>
+                              </Button>
                             </div>
                           </TableCell>
                         </TableRow>
@@ -697,7 +634,7 @@ export function FindingsPage({
         <SheetContent showCloseButton={false} className="w-full gap-0 overflow-y-auto sm:w-[min(64rem,calc(100vw-2rem))] sm:max-w-none">
           <div className="sticky top-0 z-10 flex shrink-0 items-center gap-3 border-b bg-background px-6 py-4">
             <span className="text-sm text-muted-foreground">Quickview</span>
-            {selectedRow?.kind === "Finding" && <Button asChild variant="outline" size="sm" onClick={() => setQuickview(null)}>
+            {selectedRow && <Button asChild variant="outline" size="sm" onClick={() => setQuickview(null)}>
               <a href={findingHref(selectedRow.id)}>Open finding</a>
             </Button>}
             <SheetClose asChild>
@@ -708,18 +645,18 @@ export function FindingsPage({
           </div>
           <SheetHeader className="gap-4 border-b p-6 pr-12">
             {selectedRow && (
-              <nav aria-label={selectedRow.kind === "Flag" ? "Flag navigation" : "Finding navigation"} className="flex flex-wrap items-center justify-between gap-2 border-b pb-4">
-                <Button size="sm" variant="outline" disabled={!previousRow || savingDecision}
-                  onClick={() => previousRow && setQuickview({ id: previousRow.id, kind: previousRow.kind, mode: quickview?.mode ?? "summary" })}>
+              <nav aria-label="Finding navigation" className="flex flex-wrap items-center justify-between gap-2 border-b pb-4">
+                <Button size="sm" variant="outline" disabled={!previousRow}
+                  onClick={() => previousRow && setQuickview({ id: previousRow.id, mode: quickview?.mode ?? "summary" })}>
                   <ChevronLeft />
-                  Previous {recordLabel}
+                  Previous finding
                 </Button>
                 <span role="status" className="text-xs tabular-nums text-muted-foreground">
-                  {selectedPosition + 1} of {navigationRows.length} {recordLabel}s
+                  {selectedPosition + 1} of {navigationRows.length} findings
                 </span>
-                <Button size="sm" variant="outline" disabled={!nextRow || savingDecision}
-                  onClick={() => nextRow && setQuickview({ id: nextRow.id, kind: nextRow.kind, mode: quickview?.mode ?? "summary" })}>
-                  Next {recordLabel}
+                <Button size="sm" variant="outline" disabled={!nextRow}
+                  onClick={() => nextRow && setQuickview({ id: nextRow.id, mode: quickview?.mode ?? "summary" })}>
+                  Next finding
                   <ChevronRight />
                 </Button>
               </nav>
@@ -735,8 +672,6 @@ export function FindingsPage({
               {selectedRow && <>
                 Reporter: {selectedRow.content.reporter?.name ?? "Not supplied"}.
                 {selectedRow.raisedBy && <> Flag raised by {selectedRow.raisedBy.name} at {formatReviewTimestamp(selectedRow.raisedBy.raisedAt) ?? "Time not supplied"}.</>}
-                {selectedRow.decision && <> {selectedRow.decision.verdict} by {selectedRow.decision.decidedBy} at {formatReviewTimestamp(selectedRow.decision.decidedAt) ?? "Time not supplied"}.</>}
-
               </>}
             </SheetDescription>
           </SheetHeader>
@@ -744,44 +679,10 @@ export function FindingsPage({
             <div className="space-y-6 p-6">
               {detailError && <p role="alert">{detailError}</p>}
               {selectedRow.content.evidenceLoaded === false && !detailError && <p role="status">Loading evidence...</p>}
-              {selectedRow.kind === "Finding" ? (
-                <>
-                  {quickview?.mode !== "comment" && <ConcernSummary content={selectedRow.content} compact />}
-                  {selectedRow.content.evidenceLoaded !== false && <FindingQuickviewComment
-                    key={`${selectedRow.id}:${selectedRow.content.id}`}
-                    row={selectedRow} initialContent={selectedDetail?.initialContent} openLink={openLink} onPostComment={onPostComment} />}
-                </>
-              ) : quickview?.mode === "comment" ? (
-                <ReviewComment
-                  key={selectedRow.id}
-                  remark={selectedRow.remark}
-                />
-              ) : (
-                <>
-                  <ConcernSummary content={selectedRow.content} compact={selectedRow.kind !== "Flag"} />
-                  {selectedRow.kind === "Flag" && selectedRow.content.evidenceLoaded !== false && <>
-                    <section className="space-y-3 border-t pt-5"><h3 className="font-semibold">Chain of events and source evidence</h3><ChainDetails content={selectedRow.content} /></section>
-                    <section className="space-y-3 border-t pt-5"><h3 className="font-semibold">Reproduction and verification</h3><ReproductionDetails content={selectedRow.content} /></section>
-                    <section className="space-y-3 border-t pt-5"><h3 className="font-semibold">Sources</h3><CitationDetails content={selectedRow.content} openLink={openLink} /></section>
-                  </>}
-                  {selectedRow.kind === "Flag" && selectedRow.originLabel === "Raised" && (
-                    <div className="space-y-2">
-                      {decisionError && <p role="alert" className="text-sm text-destructive">{decisionError}</p>}
-                      {decisionAttempts[selectedRow.id] && <div className="space-y-2">
-                        <p role="status" className="text-sm">Decision unconfirmed. Check its status before choosing another verdict.</p>
-                        <Button disabled={savingDecision} onClick={() => void decideFlag(decisionAttempts[selectedRow.id].verdict)}>
-                          {savingDecision ? "Checking..." : "Check decision status"}
-                        </Button>
-                      </div>}
-                      <div className="flex flex-wrap justify-end gap-2">
-                        <Button variant="outline" disabled={Boolean(decisionAttempts[selectedRow.id]) || !canDecideFlag(selectedRow, savingDecision, detailError)} onClick={() => void decideFlag("Dismissed")}>Dismiss</Button>
-                        <Button disabled={Boolean(decisionAttempts[selectedRow.id]) || !canDecideFlag(selectedRow, savingDecision, detailError)} onClick={() => void decideFlag("Accepted")}>Accept</Button>
-                      </div>
-                    </div>
-                  )}
-                </>
-              )}
-              {selectedRow.kind === "Flag" && selectedRow.decision?.findingId && <Button asChild variant="outline"><a href={findingHref(selectedRow.decision.findingId)}>Open accepted Finding</a></Button>}
+              {quickview?.mode !== "comment" && <ConcernSummary content={selectedRow.content} compact />}
+              {selectedRow.content.evidenceLoaded !== false && <FindingQuickviewComment
+                key={`${selectedRow.id}:${selectedRow.content.id}`}
+                row={selectedRow} initialContent={selectedDetail?.initialContent} openLink={openLink} onPostComment={onPostComment} />}
             </div>
           )}
         </SheetContent>

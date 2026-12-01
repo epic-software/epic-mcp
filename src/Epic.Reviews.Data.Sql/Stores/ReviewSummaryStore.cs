@@ -1,4 +1,5 @@
 using Epic.Reviews.Contracts;
+using Epic.Reviews.Data.Sql.RowMappers;
 using Epic.Reviews.Data.Sql.Rows;
 using Epic.Reviews.Data.Sql.StoredFormats;
 using Epic.Reviews.Domain.Flag;
@@ -163,6 +164,8 @@ internal sealed class ReviewSummaryStore(ReviewsDbContext db)
         Branch = flag.PullRequest!.SourceRefName,
         ObservedAtUtc = (DateTime?)flag.PullRequest!.ObservedAtUtc,
         RaiserName = flag.RaisedBy,
+        SourceBranch = flag.SourceBranch,
+        SourceCommit = flag.SourceCommit,
         RaisedUtc = flag.RaisedUtc,
         State = flag.State,
         FindingId = flag.Decision!.FindingId,
@@ -227,6 +230,7 @@ internal sealed class ReviewSummaryStore(ReviewsDbContext db)
                 decidedUtc)
             : null;
         string displayId = ReviewDisplayIds.Flag(row.Number);
+        FlagSource? source = FlagRowMapper.ReadSource(row.SourceBranch, row.SourceCommit);
         return new FlagSummary(
             Id: row.Id,
             DisplayId: displayId,
@@ -234,7 +238,8 @@ internal sealed class ReviewSummaryStore(ReviewsDbContext db)
             Revision: Revision(row),
             Status: status,
             RaisedBy: new FlagAttribution(row.RaiserName, row.RaisedUtc, displayId),
-            Decision: decision);
+            Decision: decision,
+            Source: source is null ? null : new FlagReviewSource(source.Branch, source.Commit));
     }
 
     private static ReviewScope Scope(SummaryResult row, IReadOnlyDictionary<string, string> labels) => new(
@@ -278,6 +283,8 @@ internal sealed class ReviewSummaryStore(ReviewsDbContext db)
 
     private sealed class FlagSummaryResult : SummaryResult
     {
+        public string? SourceBranch { get; init; }
+        public string? SourceCommit { get; init; }
         public required string RaiserName { get; init; }
         public required DateTime RaisedUtc { get; init; }
         public required string State { get; init; }
