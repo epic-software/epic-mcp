@@ -143,6 +143,12 @@ jobs:
       - name: Test Index components
         run: npm test --prefix ../index-app
       - run: npm run build
+      - name: Retry Ubuntu package downloads
+        if: runner.os == 'Linux'
+        run: |
+          # Chromium's font packages can time out on the hosted runner's mirrors.
+          printf '%s\n' 'Acquire::Retries "3";' 'Acquire::http::Timeout "25";' 'Acquire::https::Timeout "25";' |
+            sudo tee /etc/apt/apt.conf.d/90-epic-ci >/dev/null
       - name: Install Chromium
         run: npx playwright install --with-deps chromium
       - name: Test browser workflows
