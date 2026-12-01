@@ -142,19 +142,21 @@ export function FindingRecord({ detail }: { detail: FindingDetailViewModel }) {
 export function ConcernSummary({
   content,
   compact = false,
+  showEvidence = true,
 }: {
   content: ConcernContentRevisionViewModel
   compact?: boolean
+  showEvidence?: boolean
 }) {
   const likelihoodHeading = useId()
   return (
     <section className="space-y-5">
       {!compact && <FindingSectionTitle number="01">Executive summary</FindingSectionTitle>}
       <p className="text-sm leading-7">{content.shortDescription}</p>
-      {!compact && content.claimRationale && (
+      {showEvidence && !compact && content.claimRationale && (
         <p className="whitespace-pre-line text-sm leading-7">{content.claimRationale}</p>
       )}
-      {content.likelihood?.trim() && (
+      {showEvidence && content.likelihood?.trim() && (
         <aside aria-labelledby={likelihoodHeading} className="mt-6 rounded-lg border bg-muted/40 p-4 sm:p-5">
           <h3 id={likelihoodHeading} className="flex items-center gap-2 text-xs font-semibold">
             <Zap aria-hidden="true" className="size-4 text-muted-foreground" />

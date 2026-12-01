@@ -1,9 +1,10 @@
-import type { FindingCommentReceipt, FindingIssueReceipt, FindingIssueTarget, OpenFindingIssue, PostFindingComment, FlagVerdict, FlagDecisionReceipt, FlagDecisionAttempts } from "@/lib/review-contracts"
+import type { FindingCommentReceipt, PostFindingComment, FlagVerdict, FlagDecisionReceipt, FlagDecisionAttempts } from "@/lib/review-contracts"
 import type { Dispatch, SetStateAction } from "react"
 import { ChevronLeft, ChevronRight } from "lucide-react"
 
 import { FlagDetailPage } from "@/components/flag-detail-page"
 import { FindingDetailPage } from "@/components/finding-detail-page"
+import type { FindingIssueActions } from "@/components/finding-issue-dialog"
 import { FindingsPage } from "@/components/findings-page"
 import { Button } from "@/components/ui/button"
 import type { ReadStatus } from "@/lib/review-state"
@@ -42,7 +43,7 @@ export function ReviewDetailNavigation({ kind, id, ids }: { kind: "Finding" | "F
 
 export function ReviewPage({
   route,
-  detail,
+  finding,
   flag,
   detailStatus,
   onRetryDetail,
@@ -62,13 +63,10 @@ export function ReviewPage({
   onLoadMore,
   openLink,
   onPostComment,
-  onReadIssueTarget,
-  onOpenIssue,
-  onReadIssueAttempts,
   decisionAttempts,
 }: {
   route: ReturnType<typeof parseReviewRoute>
-  detail: FindingDetailViewModel | null
+  finding?: { detail: FindingDetailViewModel; issueActions: Omit<FindingIssueActions, "receipts"> }
   flag: ReviewRowViewModel | null
   detailStatus: ReadStatus
   onRetryDetail: () => Promise<void>
@@ -83,16 +81,14 @@ export function ReviewPage({
   grouping: ReviewGrouping
   setGrouping: (grouping: ReviewGrouping) => void
   onDecideFlag: (id: string, verdict: FlagVerdict, expectedRevisionId: string) => Promise<FlagDecisionReceipt>
-  onReadDetail: (kind: "Finding" | "Flag", id: string, signal?: AbortSignal) => Promise<void>
+  onReadDetail: (kind: "Finding", id: string, signal?: AbortSignal) => Promise<void>
   hasMore: boolean
   onLoadMore: () => Promise<unknown>
   openLink: (url: string) => Promise<void>
   onPostComment: (command: PostFindingComment) => Promise<FindingCommentReceipt>
-  onReadIssueTarget: (findingId: string) => Promise<FindingIssueTarget>
-  onOpenIssue: (command: OpenFindingIssue) => Promise<FindingIssueReceipt>
-  onReadIssueAttempts: (id: string) => Promise<readonly FindingIssueReceipt[]>
   decisionAttempts: FlagDecisionAttempts
 }) {
+  const detail = finding?.detail
   const detailRow = detail ? reviewRows(model, model.archivedFindingIds.includes(detail.finding.id) ? "archive" : "findings").find(row => row.kind === "Finding" && row.id === detail.finding.id) : undefined
   const record = route?.record
   return (
@@ -121,8 +117,8 @@ export function ReviewPage({
         <p role="alert">Could not load this {record.kind}.</p>
         <Button variant="outline" onClick={() => void onRetryDetail()}>Retry loading {record.kind}</Button>
       </div>}
-      {detail && detailRow && <FindingDetailPage key={detail.finding.id} detail={detail} openLink={openLink}
-        receipts={detailRow.issuePublications ?? []} onReadIssueTarget={onReadIssueTarget} onOpenIssue={onOpenIssue} onReadIssueAttempts={onReadIssueAttempts} />}
+      {finding && detailRow && <FindingDetailPage key={finding.detail.finding.id} detail={finding.detail} openLink={openLink}
+        receipts={detailRow.issuePublications ?? []} {...finding.issueActions} />}
       {flag && <FlagDetailPage key={flag.id} flag={flag} detailStatus={detailStatus}
         attempt={decisionAttempts[flag.id]} onDecide={onDecideFlag} openLink={openLink} />}
       {record && !detail && !flag && detailStatus === "loading" && <p role="status" className="p-6">Loading {record.kind}...</p>}

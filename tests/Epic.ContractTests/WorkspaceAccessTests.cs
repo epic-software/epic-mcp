@@ -294,7 +294,7 @@ public sealed class WorkspaceAccessTests
         host.GetRequiredService<IWorkspaceCatalogQueryService>(), TimeProvider.System);
 
     private static RegisterFlag FlagRequest(string id, Guid workspace, Guid repository) => new(id, workspace, repository, "Flag title", "Flag description",
-        "Raiser", ReviewTestData.Source.Branch, ReviewTestData.Source.Commit, new EvidencePayload(new("Flag reporter")), SeverityLevel.Low, "Flag report");
+        "Raiser", ReviewTestData.Source.Commit, new EvidencePayload(new("Flag reporter")), SeverityLevel.Low, "Flag report", Branch: ReviewTestData.Source.Branch);
 
     private static ReviseFlag FlagRevision(string id, Guid workspace) => new(id, workspace, "revision-two", "Revised title", "Revised description",
         new EvidencePayload(new("Flag reporter")), SeverityLevel.Low, "Revised report");

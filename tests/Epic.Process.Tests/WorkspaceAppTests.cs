@@ -340,6 +340,10 @@ public sealed class WorkspaceAppTests
         (Guid Workspace, Guid Repository) second = await CreateWorkspace("Second");
         IList<McpClientTool> tools = await server.Client.ListToolsAsync();
         Tool tool = Assert.Single(tools, item => item.Name == "flags_register").ProtocolTool;
+        JsonElement requestSchema = tool.InputSchema.GetProperty("properties").GetProperty("request");
+        string?[] required = [.. requestSchema.GetProperty("required").EnumerateArray().Select(property => property.GetString())];
+        Assert.Contains("commit", required);
+        Assert.DoesNotContain("branch", required);
         var schema = tool.InputSchema.GetRawText();
         foreach (var field in new[] { "branch", "commit", "chainOfEvents", "reproductionReport", "Critical", "High", "Medium", "Low" })
         {

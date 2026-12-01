@@ -91,13 +91,15 @@ function Quickview() {
     return receipt
   }
   const liveModel = { ...model, commentPublications: publications, issuePublications: issues }
+  const detail = route?.record?.kind === "Finding" ? findingDetail(liveModel, route.record.id) : null
+  const finding = detail ? { detail, issueActions: { onReadIssueTarget: readIssueTarget, onOpenIssue: openIssue, onReadIssueAttempts: async () => issues } } : undefined
   return <>
-    <ReviewPage model={liveModel} route={route} detail={route?.record?.kind === "Finding" ? findingDetail(liveModel, route.record.id) : null}
+    <ReviewPage model={liveModel} route={route} finding={finding}
       flag={null} detailStatus="ready" onRetryDetail={async () => {}}
       collection="findings" filters={filters} setFilters={setFilters} grouping={grouping} setGrouping={setGrouping}
       loading={false} loadError={false} refreshFailedAfterDecision={false} onRefresh={async () => {}} hasMore={false} onLoadMore={async () => {}}
       onDecideFlag={async () => { throw new Error("Unexpected decision") }} decisionAttempts={{}} onReadDetail={readDetail}
-      onPostComment={postComment} onReadIssueTarget={readIssueTarget} onOpenIssue={openIssue} onReadIssueAttempts={async () => issues}
+      onPostComment={postComment}
       openLink={async url => { if (params.has("blockedLink")) throw new Error("Blocked"); setUrl(url) }} />
     <output aria-label="Issue requests">{JSON.stringify(issueRequests)}</output>
     <output aria-label="Issue target reads">{issueTargetReadCount}</output>

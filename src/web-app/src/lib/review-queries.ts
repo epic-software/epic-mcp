@@ -13,6 +13,7 @@ class SupersededFlagRead extends DOMException {
 export function createReviewQueries(gateway: ReviewReader, state: ReviewStateStore) {
   let session: AbortController | undefined
   let page: AbortController | undefined
+  let startupOverview: Promise<ReadOutcome> | undefined
   let generation = 0
   let selected: { record: ReviewRecord; revisionId?: string; controller: AbortController; promise: Promise<void> } | undefined
   const flagRevision = (id: string) => state.getSnapshot().snapshot.flags.items.find(flag => flag.id === id)?.revision.id
@@ -29,6 +30,7 @@ export function createReviewQueries(gateway: ReviewReader, state: ReviewStateSto
   function dispose() {
     session?.abort()
     session = undefined
+    startupOverview = undefined
     selected?.controller.abort()
     selected = undefined
     invalidatePage()
@@ -64,7 +66,9 @@ export function createReviewQueries(gateway: ReviewReader, state: ReviewStateSto
     const controller = new AbortController()
     state.select(record, "loading")
     const read = () => readDetail(record.kind, record.id, controller.signal)
-    const request = read().catch(error => {
+    // A bookmarked Flag must read after the overview captures its snapshot.
+    const overview = record.kind === "Flag" ? startupOverview : undefined
+    const request = (overview ? overview.then(read) : read()).catch(error => {
       if (error instanceof SupersededFlagRead) return read()
       throw error
     }).then(() => {
@@ -86,6 +90,7 @@ export function createReviewQueries(gateway: ReviewReader, state: ReviewStateSto
     const record = current.selectedDetail.record
     if (!record) return
     if (record.kind === "Flag") {
+      if (reason === "startup") return
       const revisionId = flagRevision(record.id)
       if (reason === "user" && !revisionId) return selectDetail(record, true)
       if (current.flagDetails[record.id]) return
@@ -123,7 +128,11 @@ export function createReviewQueries(gateway: ReviewReader, state: ReviewStateSto
     dispose()
     session = new AbortController()
     state.reset()
-    return refresh("startup")
+    const overview = refresh("startup").finally(() => {
+      if (startupOverview === overview) startupOverview = undefined
+    })
+    startupOverview = overview
+    return overview
   }
   async function loadMore(): Promise<ReadOutcome> {
     const active = requireSession()

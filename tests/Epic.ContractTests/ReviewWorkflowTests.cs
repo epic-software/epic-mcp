@@ -386,7 +386,7 @@ public sealed class ReviewWorkflowTests
         internal IFlagDecisionService Decisions => new FlagDecisionService(ReviewAdapters.Decisions(new Factory(path)), new Clock(Now));
         internal Task<FlagDecisionReceipt> DecideAsync(string id, FlagVerdict verdict) => Decisions.DecideAsync(new(workspace, id, "flag-" + id, verdict, "Decision reviewer"), CancellationToken.None);
         internal async Task RaiseAsync(string id, EvidencePayload? evidence = null) => await ReviewAdapters.Flags(new Factory(path), new Clock(Now)).RegisterAsync(
-            new RegisterFlag(id, workspace, repository, "Concern " + id, "Consequence", "Flag raiser", ReviewTestData.Source.Branch, ReviewTestData.Source.Commit, evidence ?? new(new("Evidence author"))), CancellationToken.None);
+            new RegisterFlag(id, workspace, repository, "Concern " + id, "Consequence", "Flag raiser", ReviewTestData.Source.Commit, evidence ?? new(new("Evidence author")), Branch: ReviewTestData.Source.Branch), CancellationToken.None);
 
         internal static async Task<Fixture> CreateAsync(TemporaryDirectory directory, DbCommandInterceptor? interceptor = null)
         {

@@ -299,7 +299,7 @@ public sealed class SupersededHistoryTests
 
         DateTimeOffset raisedAt = new DateTimeOffset(2026, 11, 12, 10, 0, 0, TimeSpan.Zero).AddTicks(1234567);
         var request = new RegisterFlag("legacy-flag", CatalogSeed.Workspace, CatalogSeed.Repository, "Concern",
-            "A retained consequence.", "Raiser", "topic", ReviewTestData.Source.Commit, new EvidencePayload());
+            "A retained consequence.", "Raiser", ReviewTestData.Source.Commit, new EvidencePayload(), Branch: "topic");
         Flag flag = request.Raise("fixture", raisedAt);
         var catalog = new SqliteWorkspaceCatalogQueryService(path);
         ReviewsUnitOfWork reviews = ReviewAdapters.UnitOfWork(path);

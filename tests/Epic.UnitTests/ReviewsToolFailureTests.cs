@@ -175,7 +175,7 @@ public sealed class ReviewsToolFailureTests
 
     private static Task<CallToolResult> RegisterFlagAsync(Exception failure, Authorization? authorization = null)
     {
-        var request = new RegisterFlag("flag-1", Workspace, Guid.NewGuid(), "Title", "Description", "Raiser", "main", "4f8a2c17cfc14e1dad44cf103ebc2edc19c74207", new EvidencePayload(new("Author")));
+        var request = new RegisterFlag("flag-1", Workspace, Guid.NewGuid(), "Title", "Description", "Raiser", "4f8a2c17cfc14e1dad44cf103ebc2edc19c74207", new EvidencePayload(new("Author")), Branch: "main");
         return RegisteredTools.InvokeAsync(new ReviewsModule(), services =>
         {
             services.AddSingleton<IFlagRegistrationService>(new Flags(failure));

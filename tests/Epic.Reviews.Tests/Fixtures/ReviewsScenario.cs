@@ -128,7 +128,7 @@ internal sealed class ReviewsScenario : IAsyncDisposable
         {
             return await ExecuteAsync<IFlagRegistrationService, RegisteredFlag>((storage, token) =>
                 storage.RegisterAsync(new(id, Workspace, Repository, "Queue drops a request", "The accepted request is lost.",
-                    "Flag raiser", ReviewTestData.Source.Branch, ReviewTestData.Source.Commit, evidence ?? new(new("Evidence author", "EA", "author-subject"))), token));
+                    "Flag raiser", ReviewTestData.Source.Commit, evidence ?? new(new("Evidence author", "EA", "author-subject")), Branch: ReviewTestData.Source.Branch), token));
         }
         finally { Clock.Now = DecidedAt; }
     }

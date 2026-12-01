@@ -33,7 +33,8 @@ export function FlagDetailPage({ flag, detailStatus, attempt, onDecide, openLink
   const [saving, setSaving] = useState(false)
   const [decisionError, setDecisionError] = useState("")
   const { content, owner, source, decision } = flag
-  const canDecide = canDecideFlag(flag, detailStatus === "ready")
+  const evidenceReady = detailStatus === "ready" && content.evidenceLoaded === true
+  const canDecide = canDecideFlag(flag, evidenceReady)
   const date = formatReviewTimestamp(flag.date)
 
   async function decide(verdict: FlagVerdict) {
@@ -92,11 +93,11 @@ export function FlagDetailPage({ flag, detailStatus, attempt, onDecide, openLink
 
       <section aria-labelledby="flag-assessment" className="space-y-4">
         <h2 id="flag-assessment" className="text-lg font-semibold">Assessment</h2>
-        <ConcernSummary content={content} compact />
-        {content.claimRationale && <p className="wrap-anywhere whitespace-pre-line text-sm leading-7">{content.claimRationale}</p>}
+        <ConcernSummary content={content} compact showEvidence={evidenceReady} />
+        {evidenceReady && content.claimRationale && <p className="wrap-anywhere whitespace-pre-line text-sm leading-7">{content.claimRationale}</p>}
       </section>
       {detailStatus === "loading" && <p role="status">Loading evidence...</p>}
-      {content.evidenceLoaded === true && <>
+      {evidenceReady && <>
         <section aria-labelledby="flag-chain" className="space-y-4 border-t pt-6">
           <h2 id="flag-chain" className="text-lg font-semibold">Chain of events and source evidence</h2>
           <ChainDetails content={content} />

@@ -50,7 +50,7 @@ function createFixture(onRead: (revision: string) => void, onDecision: (command:
       const revision: EvidenceRevision = { ...current.revision,
         evidence: { reporter: null, claimAssessment: "Evidence for " + current.revision.id, codeExcerpts: null,
           chainOfEvents: null, reproduction: null, citations: null },
-        presentation: { primaryCodeExcerptId: null, claimRationale: null, likelihood: null } }
+        presentation: { primaryCodeExcerptId: null, claimRationale: null, likelihood: "Likelihood for " + current.revision.id } }
       const detail = structuredClone({ summary: current, revision })
       // Keep delayed replies alive to exercise invalidation after a refresh.
       return paused ? new Promise<FlagDetail>((resolve, reject) => pending.push({ detail, resolve, reject })) : detail
@@ -99,12 +99,11 @@ function FlagRefresh() {
     <button onClick={fixture.deliver}>Deliver evidence</button>
     <button onClick={fixture.fail}>Fail evidence</button>
     <ReviewPage route={route} model={feed.model} collection="flags" filters={filters} setFilters={setFilters} grouping={grouping} setGrouping={setGrouping}
-      detail={null} flag={flag} detailStatus={feed.detailStatus} onRetryDetail={feed.retryDetail}
+      flag={flag} detailStatus={feed.detailStatus} onRetryDetail={feed.retryDetail}
       loading={feed.loading} loadError={feed.loadError} refreshFailedAfterDecision={feed.refreshFailedAfterDecision}
       onRefresh={feed.refresh} hasMore={feed.hasMore} onLoadMore={feed.loadMore}
       onReadDetail={feed.readDetail} onDecideFlag={feed.decideFlag} decisionAttempts={feed.decisionAttempts}
-      onPostComment={feed.postComment} onReadIssueTarget={feed.readIssueTarget} onOpenIssue={feed.openIssue}
-      onReadIssueAttempts={feed.readIssueAttempts} openLink={async () => {}} />
+      onPostComment={feed.postComment} openLink={async () => {}} />
     <output aria-label="Flag FLG-51 listed">{String(feed.model.flags.some(item => item.displayId === "FLG-51"))}</output>
     <output aria-label="Evidence reads">{JSON.stringify(reads)}</output>
     <output aria-label="Overview loading">{String(feed.loading)}</output>

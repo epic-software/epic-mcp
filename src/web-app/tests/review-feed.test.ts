@@ -589,24 +589,53 @@ test("a matching detail response does not hide a changed revision in the pending
 })
 
 
-test("a direct Flag link retries when the first detail is superseded by startup", async () => {
+for (const overviewSucceeds of [true, false]) test(
+  "a direct Flag link reads evidence after the startup overview " + (overviewSucceeds ? "loads" : "fails"), async () => {
+    const overview = deferred<ReviewSnapshot>()
+    const next = { ...flag, revision: { ...revision, id: "next" } }
+    let current = flag
+    const reads: string[] = []
+    const feed = createReviewFeed({ postFindingComment: unused, decideFlag: unused, readFindingDetail: unused, readFindingIssueTarget: unused, openFindingIssue: unused,
+      readReviewOverview: () => overview.promise,
+      readFlagDetail: async () => {
+        reads.push(current.revision.id)
+        return { summary: current, revision: { ...evidence, ...current.revision } }
+      } })
+    try {
+      const startup = feed.start()
+      const reading = feed.selectDetail({ kind: "Flag", id: flag.id })
+      await Promise.resolve()
+      assert.deepEqual(reads, [])
+      assert.equal(feed.getSnapshot().selectedDetail.status, "loading")
+      current = next
+      if (overviewSucceeds) overview.resolve(snapshot([next]))
+      else overview.reject(new Error("Overview unavailable"))
+      assert.equal(await startup, overviewSucceeds ? "loaded" : "failed")
+      await reading
+      assert.deepEqual(reads, ["next"])
+      assert.equal(feed.getSnapshot().selectedDetail.status, "ready")
+      assert.equal(feed.getSnapshot().flagDetails[flag.id].revision.id, "next")
+    } finally { feed.dispose() }
+  },
+)
+
+test("leaving a direct Flag link during startup skips its evidence read", async () => {
   const overview = deferred<ReviewSnapshot>()
-  const old = deferred<{ summary: FlagSummary; revision: EvidenceRevision }>()
-  const next = { ...flag, revision: { ...revision, id: "next" } }
   let reads = 0
   const feed = createReviewFeed({ postFindingComment: unused, decideFlag: unused, readFindingDetail: unused, readFindingIssueTarget: unused, openFindingIssue: unused,
     readReviewOverview: () => overview.promise,
-    readFlagDetail: async () => ++reads === 1 ? old.promise : { summary: next, revision: { ...evidence, ...next.revision } } })
+    readFlagDetail: async () => {
+      reads++
+      return { summary: flag, revision: evidence }
+    } })
   try {
     const startup = feed.start()
     const reading = feed.selectDetail({ kind: "Flag", id: flag.id })
-    overview.resolve(snapshot([next]))
-    await overviewSettled(feed)
-    old.resolve({ summary: flag, revision: evidence })
+    await feed.selectDetail(null)
+    overview.resolve(snapshot())
     await Promise.all([startup, reading])
-    assert.equal(reads, 2)
-    assert.equal(feed.getSnapshot().selectedDetail.status, "ready")
-    assert.equal(feed.getSnapshot().flagDetails[flag.id].revision.id, "next")
+    assert.equal(reads, 0)
+    assert.deepEqual(feed.getSnapshot().selectedDetail, { record: null, status: "idle" })
   } finally { feed.dispose() }
 })
 

@@ -79,21 +79,31 @@ export function App({ gateway, workspace, workspaces, onSelectWorkspace, reviews
   const [reviewFilters, setReviewFilters] = useState(emptyReviewFilters)
   const [reviewGrouping, setReviewGrouping] = useState<ReviewGrouping>("severity")
   const lastReviewCollection = useRef<ReviewCollection>("findings")
+  const flagVisit = useRef<{ collection: "flags" | "archive"; ids: string[] }>(null)
   if (!isReviewPage) lastReviewCollection.current = "findings"
   const record = reviewRoute?.record
+  if (record?.kind !== "Flag") flagVisit.current = null
   if (reviewRoute && !record) lastReviewCollection.current = reviewRoute.collection
   const findingId = record?.kind === "Finding" ? record.id : null
   const detail = findingId ? findingDetail(review.model, findingId) : null
   const flag = record?.kind === "Flag" ? flagDetail(review.model, record.id) : null
   let reviewCollection = reviewRoute?.collection ?? "findings"
   if (findingId) reviewCollection = review.model.archivedFindingIds.includes(findingId) ? "archive" : lastReviewCollection.current
-  if (flag?.decision) reviewCollection = "archive"
-  const detailCollection = findingId && reviewCollection !== "archive" ? "findings" : reviewCollection
-  const detailRows = detail || flag ? reviewRows(review.model, detailCollection) : []
-  const navigationRows = record?.kind === "Flag"
-    ? groupReviewRows(filterReviewRows(detailRows, reviewFilters), reviewGrouping).flatMap(group => group.rows)
-    : detailRows
-  const recordIds = navigationRows.filter(row => row.kind === record?.kind).map(row => row.id)
+  if (flag && !flagVisit.current) {
+    // A verdict moves the Flag to Archive while the reviewer is still using the opening list.
+    const collection = flag.decision ? "archive" : "flags"
+    const rows = filterReviewRows(reviewRows(review.model, collection), reviewFilters)
+    const ids = groupReviewRows(rows, reviewGrouping).flatMap(group => group.rows)
+      .filter(row => row.kind === "Flag").map(row => row.id)
+    flagVisit.current = { collection, ids }
+  }
+  if (flagVisit.current) reviewCollection = flagVisit.current.collection
+  const recordIds = flagVisit.current?.ids ?? (detail
+    ? reviewRows(review.model, reviewCollection === "archive" ? "archive" : "findings").filter(row => row.kind === "Finding").map(row => row.id)
+    : [])
+  const finding = detail ? { detail, issueActions: {
+    onReadIssueTarget: review.readIssueTarget, onOpenIssue: review.openIssue, onReadIssueAttempts: review.readIssueAttempts,
+  } } : undefined
   const pullRequestRoute = useMemo(() => parsePullRequestRoute(pageId), [pageId])
   const [pullRequestSelection, setPullRequestSelection] = useState<PullRequestSelection>()
   const selectedPullRequest = pullRequestRoute && pullRequestSelection?.repositoryId === pullRequestRoute.repositoryId
@@ -158,7 +168,7 @@ export function App({ gateway, workspace, workspaces, onSelectWorkspace, reviews
         : pullRequestRoute && !reviewsAvailable ? <p role="status" className="p-6">Enable the Reviews module to open a pull request review.</p>
         : pullRequestRoute ? <PullRequestDetailPage key={pageId} gateway={gateway} repositoryId={pullRequestRoute.repositoryId} identity={pullRequestRoute.identity} selection={selectedPullRequest} />
         : isReviewPage && !reviewsAvailable ? <p role="status" className="p-6">Enable the Reviews module to view Findings and review Flags.</p>
-        : isReviewPage ? <ReviewPage route={reviewRoute} detail={detail} flag={flag} detailStatus={review.detailStatus} onRetryDetail={review.retryDetail} collection={reviewCollection} model={review.model} loading={review.loading} loadError={review.loadError} refreshFailedAfterDecision={review.refreshFailedAfterDecision} onRefresh={review.refresh} filters={reviewFilters} setFilters={setReviewFilters} grouping={reviewGrouping} setGrouping={setReviewGrouping} decisionAttempts={review.decisionAttempts} onDecideFlag={review.decideFlag} onReadDetail={review.readDetail} onPostComment={review.postComment} onReadIssueTarget={review.readIssueTarget} onOpenIssue={review.openIssue} onReadIssueAttempts={review.readIssueAttempts} hasMore={review.hasMore} onLoadMore={review.loadMore} openLink={gateway.openExternalLink} />
+        : isReviewPage ? <ReviewPage route={reviewRoute} finding={finding} flag={flag} detailStatus={review.detailStatus} onRetryDetail={review.retryDetail} collection={reviewCollection} model={review.model} loading={review.loading} loadError={review.loadError} refreshFailedAfterDecision={review.refreshFailedAfterDecision} onRefresh={review.refresh} filters={reviewFilters} setFilters={setReviewFilters} grouping={reviewGrouping} setGrouping={setReviewGrouping} decisionAttempts={review.decisionAttempts} onDecideFlag={review.decideFlag} onReadDetail={review.readDetail} onPostComment={review.postComment} hasMore={review.hasMore} onLoadMore={review.loadMore} openLink={gateway.openExternalLink} />
         : viewModel.primaryNavigation.some((item) => item.id === pageId) ? <div className="mx-auto flex w-full max-w-[1600px] flex-1 flex-col gap-6 px-4 py-8 sm:px-8"><h1 className="text-2xl font-semibold tracking-tight">{page.title}</h1><div className="flex min-h-56 flex-col items-center justify-center gap-2 rounded-xl border border-dashed bg-card px-6 text-center"><h2 className="text-sm font-medium">No {page.title.toLowerCase()} content yet</h2><p className="text-sm text-muted-foreground">This page is ready for content.</p></div></div>
         : null}
     </AppShell>

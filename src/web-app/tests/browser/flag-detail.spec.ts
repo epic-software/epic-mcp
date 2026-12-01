@@ -69,7 +69,8 @@ test("an uncertain Flag decision blocks new verdicts and reconciles the exact re
     { id: "flag/retry", verdict: "Accepted", expectedRevisionId: "flag-revision" },
     { id: "flag/retry", verdict: "Accepted", expectedRevisionId: "flag-revision" },
   ])
-  await page.getByRole("link", { name: "Archive", exact: true }).click()
+  await page.getByRole("link", { name: "Flags", exact: true }).click()
+  await page.getByRole("tab", { name: /^Archive / }).click()
   await expect(open).toBeVisible()
   await open.click()
   await expect(page.getByText(/Accepted by Reviewer/)).toBeVisible()
@@ -105,4 +106,22 @@ test("Archive finds legacy Flags by their retained PR branch", async ({ page }) 
   await expect(page.getByRole("row").filter({ hasText: "Legacy Flag" })).toContainText("pull-request/topic")
   await page.getByRole("link", { name: "Details FLG-2", exact: true }).click()
   await expect(page.getByRole("article").getByText("Unrecorded", { exact: true })).toHaveCount(2)
+})
+
+
+test("a verdict keeps the reviewed Flag in its originating navigation order", async ({ page }) => {
+  await page.goto("/?mode=flag-detail#review/flags")
+  await page.getByRole("link", { name: "Details FLG-1", exact: true }).click()
+  await page.getByRole("button", { name: "Accept", exact: true }).click()
+  await expect(page.getByText(/Accepted by Reviewer/)).toBeVisible()
+  const navigation = page.getByRole("navigation", { name: "Flag navigation" })
+  await expect(navigation).toHaveText("1 of 2")
+  await navigation.getByRole("button", { name: "Next flag", exact: true }).click()
+  await expect(page.getByRole("heading", { name: "Legacy Flag", exact: true })).toBeVisible()
+  await expect(navigation).toHaveText("2 of 2")
+  await navigation.getByRole("button", { name: "Previous flag", exact: true }).click()
+  await expect(page.getByText(/Accepted by Reviewer/)).toBeVisible()
+  await page.getByRole("link", { name: "Flags", exact: true }).click()
+  await expect(page.getByRole("link", { name: "Details FLG-1", exact: true })).toHaveCount(0)
+  await expect(page.getByRole("link", { name: "Details FLG-2", exact: true })).toBeVisible()
 })

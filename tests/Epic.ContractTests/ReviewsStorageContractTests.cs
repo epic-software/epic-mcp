@@ -590,7 +590,7 @@ public sealed class ReviewsStorageContractTests
     }
 
     private static RegisterFlag Flag(string id) => new(id, CatalogSeed.Workspace, CatalogSeed.Repository, "Flag title", "Flag description",
-        "Raiser", ReviewTestData.Source.Branch, ReviewTestData.Source.Commit, new EvidencePayload(new("Flag reporter")), SeverityLevel.Low, "Flag report\nsecond line");
+        "Raiser", ReviewTestData.Source.Commit, new EvidencePayload(new("Flag reporter")), SeverityLevel.Low, "Flag report\nsecond line", Branch: ReviewTestData.Source.Branch);
 
     private static RegisterFindingRequest Golden() => new("golden-operation", "Golden title", "Golden description", "golden-owner",
         "golden-repo", "golden-r1", 1, "High", Convert.ToBase64String(Encoding.UTF8.GetBytes("# Report\r\nLine\r\n")), GoldenRepository,
