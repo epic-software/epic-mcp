@@ -53,6 +53,12 @@ internal static class DesignerRows
     internal static Requirement ToRequirement(RequirementRow row) => new(row.Id, row.Description);
 
     /// <summary>
+    /// Maps a Git source row to a Git repository source with its provider and repository identity.
+    /// </summary>
+    internal static GitRepositorySource ToSource(GitSourceRow row) => new(row.Id, row.WorkspaceId, row.ProviderConnectionId,
+        row.Provider, row.ProviderOrganization, row.NativeRepositoryId, row.RepositoryLocator, row.RepositoryName);
+
+    /// <summary>
     /// Updates one tracked row or adds it when the key is new.
     /// </summary>
     internal static void Put<T>(DesignerDbContext db, T row, params object[] key) where T : class

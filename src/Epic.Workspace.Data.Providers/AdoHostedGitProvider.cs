@@ -115,7 +115,7 @@ internal sealed class AdoHostedGitProvider(HostedProviderHttp http) : IHostedGit
         string name = HostedGitJson.Text(payload, "name");
         if (!Guid.TryParse(HostedGitJson.Text(payload, "id"), out Guid id) || id == Guid.Empty || !ValidSegment(project) || !ValidSegment(name))
         {
-            throw WorkspaceProviderException.Unavailable("Azure DevOps returned an invalid repository identity.");
+            throw WorkspaceProviderException.InvalidMetadata("Azure DevOps returned an invalid repository identity.");
         }
 
         return new(new("ado", connection.ServiceUrl.AbsoluteUri.TrimEnd('/'), id.ToString("D")), $"{project}/{name}", name,

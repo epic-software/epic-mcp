@@ -41,7 +41,7 @@ internal sealed class HostedRepositoryReader(HttpClient client, ProviderCredenti
         ResolvedHostedRepository repository = await provider.FindByIdAsync(connection, nativeRepositoryId, cancellationToken).ConfigureAwait(false);
         if (repository.Identity.NativeRepositoryId != nativeRepositoryId)
         {
-            throw WorkspaceProviderException.Unavailable("The provider returned a different repository.");
+            throw WorkspaceProviderException.InvalidMetadata("The provider returned a different repository.");
         }
 
         await provider.VerifyReadAsync(connection, repository, cancellationToken).ConfigureAwait(false);

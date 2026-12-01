@@ -28,6 +28,8 @@ public sealed class DesignerModule : IMcpModule
         .. DesignerDefinitionTools.Features,
         .. DesignerProcessTools.Features,
         .. DesignerRequirementTools.Features,
+        .. DesignerSourceTools.Features,
+        .. DesignerEvidenceTools.Features,
     ];
 
     /// <inheritdoc />
@@ -44,9 +46,16 @@ public sealed class DesignerModule : IMcpModule
     {
         services.AddDesignerPersistence(databasePath);
         services.TryAddSingleton(TimeProvider.System);
+        services.TryAddSingleton<InspectionPreviews>();
+        services.TryAddSingleton<IDesignerDiagnostics, LoggedDesignerDiagnostics>();
+        // Workspace owns the provider connections and their adapters. Designer adds the evidence capture on top.
+        services.TryAddSingleton<IHostedGitSourceReader, HostedGitSource>();
+        services.AddSingleton<HostedSourceAccess>();
         services.AddSingleton<IDesignerDefinitions, DesignerDefinitions>();
         services.AddSingleton<IDesignerProcesses, DesignerProcesses>();
         services.AddSingleton<IDesignerRequirements, DesignerRequirements>();
+        services.AddSingleton<IDesignerSources, DesignerSources>();
+        services.AddSingleton<IDesignerEvidence, DesignerEvidence>();
     }
 
     /// <inheritdoc />
@@ -54,7 +63,9 @@ public sealed class DesignerModule : IMcpModule
         server
             .WithTools<DesignerDefinitionTools>()
             .WithTools<DesignerProcessTools>()
-            .WithTools<DesignerRequirementTools>();
+            .WithTools<DesignerRequirementTools>()
+            .WithTools<DesignerSourceTools>()
+            .WithTools<DesignerEvidenceTools>();
 
     /// <inheritdoc />
     public ValueTask InitializeAsync(IServiceProvider services, CancellationToken cancellationToken) =>

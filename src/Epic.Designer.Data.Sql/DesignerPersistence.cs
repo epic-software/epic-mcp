@@ -22,6 +22,7 @@ public static class DesignerPersistence
         Register<IDesignerDefinitionReader, IDesignerDefinitionWriter>(services, db => new DesignerDefinitionsSession(db));
         Register<IDesignerProcessReader, IDesignerProcessWriter>(services, db => new DesignerProcessesSession(db));
         Register<IDesignerRequirementReader, IDesignerRequirementWriter>(services, db => new DesignerRequirementsSession(db));
+        Register<IDesignerSourceReader, IDesignerSourceWriter>(services, db => new DesignerSourcesSession(db));
     }
 
     /// <summary>

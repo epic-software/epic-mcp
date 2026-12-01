@@ -19,7 +19,12 @@ public enum WorkspaceProviderFailure
     /// <summary>
     /// The provider could not answer or refused the approved credential. The content may exist.
     /// </summary>
-    Unavailable
+    Unavailable,
+
+    /// <summary>
+    /// A successful response did not contain usable provider metadata.
+    /// </summary>
+    InvalidMetadata
 }
 
 /// <summary>
@@ -54,4 +59,10 @@ public sealed class WorkspaceProviderException : Exception
     /// <param name="innerException">The transport or format failure behind the report, when there is one.</param>
     public static WorkspaceProviderException Unavailable(string message, Exception? innerException = null) =>
         new(WorkspaceProviderFailure.Unavailable, message, innerException);
+
+    /// <summary>
+    /// Reports an invalid provider response with a reason safe to show to the caller.
+    /// </summary>
+    public static WorkspaceProviderException InvalidMetadata(string message, Exception? innerException = null) =>
+        new(WorkspaceProviderFailure.InvalidMetadata, message, innerException);
 }

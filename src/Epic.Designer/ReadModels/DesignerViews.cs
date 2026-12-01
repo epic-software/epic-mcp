@@ -45,4 +45,15 @@ internal static class DesignerViews
     internal static RequirementDetail Map(Requirement value) =>
         new(value.Id, value.Description, Requirement.VersionOf(value.Description));
 
+    /// <summary>
+    /// Maps a Git repository source to its detail contract with provider and repository identity.
+    /// </summary>
+    internal static GitSourceDetail Map(GitRepositorySource value) => new(value.Id, value.WorkspaceId, value.ProviderConnectionId, value.Provider,
+        value.ProviderOrganization, value.NativeRepositoryId, value.RepositoryLocator, value.RepositoryName);
+
+    /// <summary>
+    /// Maps an inspection baseline to its ref, scanned head commit and scan time.
+    /// </summary>
+    internal static GitBaselineDetail Map(GitSourceBaseline value) => new(value.RefName, value.ScannedHeadCommit, value.ScannedAtUtc);
+
 }

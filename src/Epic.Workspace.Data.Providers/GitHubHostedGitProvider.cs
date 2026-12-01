@@ -103,7 +103,7 @@ internal sealed class GitHubHostedGitProvider(HostedProviderHttp http) : IHosted
         if (!GitHubRepositoryAddress.TryParse($"https://github.com/{Uri.EscapeDataString(owner)}/{Uri.EscapeDataString(name)}", out _) ||
             nativeId.ValueKind != JsonValueKind.Number || !nativeId.TryGetInt64(out long id) || id <= 0)
         {
-            throw WorkspaceProviderException.Unavailable("GitHub returned an invalid repository identity.");
+            throw WorkspaceProviderException.InvalidMetadata("GitHub returned an invalid repository identity.");
         }
 
         string locator = $"{owner}/{name}";
