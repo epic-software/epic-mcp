@@ -24,13 +24,27 @@ public sealed class SqlitePullRequestReviewStorageService(ReviewsUnitOfWork unit
             List<RetainedPullRequestRow> rows = await db.PullRequestStore
                 .ListRetainedForReviewAsync(Repositories(workspaceId, cancellationToken), cancellationToken)
                 .ConfigureAwait(false);
-            return rows
-                .Select(row => new PullRequestReviewReference(
-                    StoredRepositoryId.Read(row.RepositoryId),
-                    new PullRequestLocatorDto(
-                        new ProviderRepositoryDto(row.Provider, row.ProviderOrganization, row.NativeRepositoryId),
-                        row.ProviderPrKey)))
-                .ToArray();
+            var pins = new Dictionary<Guid, ProviderRepositoryDto?>();
+            return rows.Select(row =>
+            {
+                Guid repositoryId = StoredRepositoryId.Read(row.RepositoryId);
+                var identity = new ProviderRepositoryDto(row.Provider, row.ProviderOrganization, row.NativeRepositoryId);
+                if (row.Provider == "github")
+                {
+                    if (!pins.TryGetValue(repositoryId, out ProviderRepositoryDto? pin))
+                    {
+                        pin = RepositoryAdmission.GitHubPin(catalog.FindRepository(repositoryId, cancellationToken));
+                        pins.Add(repositoryId, pin);
+                    }
+
+                    if (pin?.NativeRepositoryId == row.NativeRepositoryId)
+                    {
+                        identity = pin;
+                    }
+                }
+
+                return new PullRequestReviewReference(repositoryId, new PullRequestLocatorDto(identity, row.ProviderPrKey));
+            }).Distinct().ToArray();
         },
         cancellationToken);
 
@@ -43,6 +57,8 @@ public sealed class SqlitePullRequestReviewStorageService(ReviewsUnitOfWork unit
                 Repositories(workspaceId, cancellationToken),
                 StoredRepositoryId.Write(repositoryId),
                 identity,
+                identity.Repository.Provider == "github"
+                    && RepositoryAdmission.GitHubPin(catalog.FindRepository(repositoryId, cancellationToken)) == identity.Repository,
                 cancellationToken),
             cancellationToken);
     }
@@ -66,7 +82,8 @@ public sealed class SqlitePullRequestReviewStorageService(ReviewsUnitOfWork unit
                 throw new PullRequestAccessException("The pull request target does not match this repository.");
             }
 
-            PullRequestRow observed = await db.PullRequestStore.StageAsync(repository, pullRequest, cancellationToken).ConfigureAwait(false);
+            PullRequestRow observed = await db.PullRequestStore.StageAsync(repository, pullRequest, cancellationToken,
+                RepositoryAdmission.IsGitHubPin(registration, pullRequest.TargetRepository)).ConfigureAwait(false);
             await db.PullRequestStore.SelectForReviewAsync(observed, cancellationToken).ConfigureAwait(false);
             await ReviewsUnitOfWork.SaveAndCommitAsync(db, UncertainRetention, cancellationToken).ConfigureAwait(false);
         }

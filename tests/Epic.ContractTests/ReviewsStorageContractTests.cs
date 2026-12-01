@@ -119,7 +119,7 @@ public sealed class ReviewsStorageContractTests
         var locator = new PullRequestLocatorDto(new ProviderRepositoryDto("github", "acme", "native-1"), "number:42");
         var command = new PostFindingComment(CatalogSeed.Workspace, registered.Id, "golden-r1", new Guid("20000000-0000-0000-0000-0000000000cc"),
             "Body", new CommentAnchorDto("src/File.cs", 10, 11, "commit-1"));
-        FindingCommentClaim claim = await store.Publications.ClaimAsync(command, RegistrationFingerprint.ForComment(command, locator), Token);
+        FindingCommentClaim claim = await store.Publications.ClaimAsync(command, locator, Token);
         FindingCommentReceipt posted = claim.Receipt with
         {
             Status = FindingCommentStatus.Posted,
@@ -132,7 +132,7 @@ public sealed class ReviewsStorageContractTests
 
         Assert.True(claim.Dispatch);
         Assert.Equal(GoldenReceipt.Replace("FINDING", registered.Id, StringComparison.Ordinal), await store.ScalarAsync<string>("SELECT ReceiptJson AS Value FROM FindingCommentPublications"));
-        FindingCommentClaim replay = await store.Publications.ClaimAsync(command, RegistrationFingerprint.ForComment(command, locator), Token);
+        FindingCommentClaim replay = await store.Publications.ClaimAsync(command, locator, Token);
         Assert.False(replay.Dispatch);
         Assert.Equal(posted, replay.Receipt);
         FindingDetail detail = (await store.Query.FindFindingAsync(CatalogSeed.Workspace, registered.Id, Token))!;
@@ -148,11 +148,11 @@ public sealed class ReviewsStorageContractTests
         FindingResponse registered = await store.Findings.RegisterAsync(Golden(), Token);
         var locator = new PullRequestLocatorDto(new ProviderRepositoryDto("github", "acme", "native-1"), "number:42");
         var command = new PostFindingComment(CatalogSeed.Workspace, registered.Id, "golden-r1", Guid.NewGuid(), "Body");
-        await store.Publications.ClaimAsync(command, RegistrationFingerprint.ForComment(command, locator), Token);
+        await store.Publications.ClaimAsync(command, locator, Token);
         PostFindingComment other = command with { Body = "Other body" };
 
         ReviewConflictException error = await Assert.ThrowsAsync<ReviewConflictException>(() =>
-            store.Publications.ClaimAsync(other, RegistrationFingerprint.ForComment(other, locator), Token));
+            store.Publications.ClaimAsync(other, locator, Token));
 
         Assert.Contains("different content or placement", error.Message, StringComparison.Ordinal);
     }
@@ -165,8 +165,7 @@ public sealed class ReviewsStorageContractTests
         FindingResponse registered = await store.Findings.RegisterAsync(Golden(), Token);
         var command = new OpenFindingIssue(CatalogSeed.Workspace, registered.Id, "golden-r1", new Guid("30000000-0000-0000-0000-0000000000dd"),
             "Title", "Body", RepositoryVisibility.Internal);
-        byte[] fingerprint = RegistrationFingerprint.ForIssue(command, IssueRepository);
-        FindingIssueClaim claim = await store.Issues.ClaimAsync(command, fingerprint, Token);
+        FindingIssueClaim claim = await store.Issues.ClaimAsync(command, IssueRepository, Token);
         FindingIssueReceipt opened = claim.Receipt with
         {
             Status = FindingIssueStatus.Opened,
@@ -182,7 +181,7 @@ public sealed class ReviewsStorageContractTests
         Assert.Equal(GoldenIssueReceipt.Replace("FINDING", registered.Id, StringComparison.Ordinal),
             await store.ScalarAsync<string>("SELECT ReceiptJson AS Value FROM FindingIssuePublications"));
         Assert.Equal("Opened", await store.ScalarAsync<string>("SELECT Status AS Value FROM FindingIssuePublications"));
-        FindingIssueClaim replay = await store.Issues.ClaimAsync(command, fingerprint, Token);
+        FindingIssueClaim replay = await store.Issues.ClaimAsync(command, IssueRepository, Token);
         Assert.False(replay.Dispatch);
         Assert.Equal(opened, replay.Receipt);
         FindingDetail detail = (await store.Query.FindFindingAsync(CatalogSeed.Workspace, registered.Id, Token))!;
@@ -196,11 +195,11 @@ public sealed class ReviewsStorageContractTests
         Store store = await Store.CreateAsync(directory);
         FindingResponse registered = await store.Findings.RegisterAsync(Golden(), Token);
         var command = new OpenFindingIssue(CatalogSeed.Workspace, registered.Id, "golden-r1", Guid.NewGuid(), "Title", "Body", RepositoryVisibility.Private);
-        await store.Issues.ClaimAsync(command, RegistrationFingerprint.ForIssue(command, IssueRepository), Token);
+        await store.Issues.ClaimAsync(command, IssueRepository, Token);
         OpenFindingIssue other = command with { ConfirmedVisibility = RepositoryVisibility.Public };
 
         ReviewConflictException error = await Assert.ThrowsAsync<ReviewConflictException>(() =>
-            store.Issues.ClaimAsync(other, RegistrationFingerprint.ForIssue(other, IssueRepository), Token));
+            store.Issues.ClaimAsync(other, IssueRepository, Token));
 
         Assert.Contains("different issue", error.Message, StringComparison.Ordinal);
     }
@@ -212,12 +211,11 @@ public sealed class ReviewsStorageContractTests
         Store store = await Store.CreateAsync(directory);
         FindingResponse registered = await store.Findings.RegisterAsync(Golden(), Token);
         var command = new OpenFindingIssue(CatalogSeed.Workspace, registered.Id, "golden-r1", Guid.NewGuid(), "Title", "Body", RepositoryVisibility.Private);
-        byte[] fingerprint = RegistrationFingerprint.ForIssue(command, IssueRepository);
-        FindingIssueClaim first = await store.Issues.ClaimAsync(command, fingerprint, Token);
+        FindingIssueClaim first = await store.Issues.ClaimAsync(command, IssueRepository, Token);
 
-        FindingIssueClaim whileUncertain = await store.Issues.ClaimAsync(command, fingerprint, Token);
+        FindingIssueClaim whileUncertain = await store.Issues.ClaimAsync(command, IssueRepository, Token);
         await store.Issues.CompleteAsync(first.Receipt with { Status = FindingIssueStatus.Rejected, Message = "Refused." }, Token);
-        FindingIssueClaim afterRejection = await store.Issues.ClaimAsync(command, fingerprint, Token);
+        FindingIssueClaim afterRejection = await store.Issues.ClaimAsync(command, IssueRepository, Token);
 
         Assert.False(whileUncertain.Dispatch);
         Assert.Equal(FindingIssueStatus.Uncertain, whileUncertain.Receipt.Status);
@@ -233,14 +231,14 @@ public sealed class ReviewsStorageContractTests
         var first = new OpenFindingIssue(CatalogSeed.Workspace, registered.Id, "golden-r1", Guid.NewGuid(), "Title", "Body", RepositoryVisibility.Private);
         OpenFindingIssue second = first with { OperationKey = Guid.NewGuid() };
         var reference = new IssueReferenceDto(IssueRepository, 55, "6430608264", new Uri("https://github.com/acme/repo/issues/55"));
-        FindingIssueClaim firstClaim = await store.Issues.ClaimAsync(first, RegistrationFingerprint.ForIssue(first, IssueRepository), Token);
+        FindingIssueClaim firstClaim = await store.Issues.ClaimAsync(first, IssueRepository, Token);
         await Assert.ThrowsAsync<ReviewConflictException>(() =>
-            store.Issues.ClaimAsync(second, RegistrationFingerprint.ForIssue(second, IssueRepository), Token));
+            store.Issues.ClaimAsync(second, IssueRepository, Token));
         await store.Issues.CompleteAsync(firstClaim.Receipt with { Status = FindingIssueStatus.Opened, Issue = reference, Message = null, OpenedAt = Now }, Token);
 
         OpenFindingIssue third = first with { OperationKey = Guid.NewGuid() };
         ReviewConflictException refused = await Assert.ThrowsAsync<ReviewConflictException>(() =>
-            store.Issues.ClaimAsync(third, RegistrationFingerprint.ForIssue(third, IssueRepository), Token));
+            store.Issues.ClaimAsync(third, IssueRepository, Token));
 
         Assert.Contains("already has an issue", refused.Message, StringComparison.Ordinal);
         Assert.Equal(1L, await store.ScalarAsync<long>("SELECT COUNT(*) AS Value FROM FindingIssuePublications WHERE Status = 'Opened'"));
@@ -296,12 +294,12 @@ public sealed class ReviewsStorageContractTests
             FindingIssueStatus.Rejected, null, "Refused.", null);
         var operations = new Dictionary<string, Func<Task>>
         {
-            ["issue claim"] = () => store.Issues.ClaimAsync(issue, RegistrationFingerprint.ForIssue(issue, IssueRepository), Token),
+            ["issue claim"] = () => store.Issues.ClaimAsync(issue, IssueRepository, Token),
             ["issue completion"] = () => store.Issues.CompleteAsync(issueReceipt, Token),
             ["review list"] = () => store.Reviews.ListAsync(CatalogSeed.Workspace, Token),
             ["review membership"] = () => store.Reviews.IsRetainedAsync(CatalogSeed.Workspace, CatalogSeed.Repository, locator, Token),
             ["comment target"] = () => store.Targets.FindTargetAsync(CatalogSeed.Workspace, new FindingId("finding"), Token),
-            ["comment claim"] = () => store.Publications.ClaimAsync(command, RegistrationFingerprint.ForComment(command, locator), Token),
+            ["comment claim"] = () => store.Publications.ClaimAsync(command, locator, Token),
             ["comment completion"] = () => store.Publications.CompleteAsync(receipt, Token),
             ["finding read"] = () => store.FindingStorage.FindAsync("finding", Token),
             ["finding query"] = () => store.FindingStorage.QueryAsync(null, Token),
@@ -414,7 +412,7 @@ public sealed class ReviewsStorageContractTests
         FindingResponse registered = await store.Findings.RegisterAsync(Golden(), Token);
         var locator = new PullRequestLocatorDto(new ProviderRepositoryDto("github", "acme", "native-1"), "number:42");
         var command = new PostFindingComment(CatalogSeed.Workspace, registered.Id, "golden-r1", Guid.NewGuid(), "Body");
-        await store.Publications.ClaimAsync(command, RegistrationFingerprint.ForComment(command, locator), Token);
+        await store.Publications.ClaimAsync(command, locator, Token);
         // The check constraint is off for this connection only, the way a damaged file gets past it.
         await store.ExecuteAsync($"PRAGMA ignore_check_constraints = ON; UPDATE FindingCommentPublications SET Status = 'uncertain'");
 
@@ -433,15 +431,14 @@ public sealed class ReviewsStorageContractTests
         FindingResponse registered = await store.Findings.RegisterAsync(Golden(), Token);
         var locator = new PullRequestLocatorDto(new ProviderRepositoryDto("github", "acme", "native-1"), "number:42");
         var command = new PostFindingComment(CatalogSeed.Workspace, registered.Id, "golden-r1", Guid.NewGuid(), "Body");
-        byte[] fingerprint = RegistrationFingerprint.ForComment(command, locator);
 
-        FindingCommentClaim claim = await store.Publications.ClaimAsync(command, fingerprint, Token);
+        FindingCommentClaim claim = await store.Publications.ClaimAsync(command, locator, Token);
         Assert.Equal("Uncertain|Uncertain", await store.ScalarAsync<string>(StoredStatus));
 
         await store.Publications.CompleteAsync(claim.Receipt with { Status = FindingCommentStatus.Rejected, Message = "Refused." }, Token);
         Assert.Equal("Rejected|Rejected", await store.ScalarAsync<string>(StoredStatus));
 
-        FindingCommentClaim retry = await store.Publications.ClaimAsync(command, fingerprint, Token);
+        FindingCommentClaim retry = await store.Publications.ClaimAsync(command, locator, Token);
         await store.Publications.CompleteAsync(retry.Receipt with
         {
             Status = FindingCommentStatus.Posted,
@@ -460,7 +457,7 @@ public sealed class ReviewsStorageContractTests
         FindingResponse registered = await store.Findings.RegisterAsync(Golden(), Token);
         var locator = new PullRequestLocatorDto(new ProviderRepositoryDto("github", "acme", "native-1"), "number:42");
         var command = new PostFindingComment(CatalogSeed.Workspace, registered.Id, "golden-r1", Guid.NewGuid(), "Body");
-        FindingCommentClaim claim = await store.Publications.ClaimAsync(command, RegistrationFingerprint.ForComment(command, locator), Token);
+        FindingCommentClaim claim = await store.Publications.ClaimAsync(command, locator, Token);
         FindingCommentReceipt posted = claim.Receipt with
         {
             Status = FindingCommentStatus.Posted,
@@ -495,7 +492,7 @@ public sealed class ReviewsStorageContractTests
             """);
 
         ReviewStorageException error = await Assert.ThrowsAsync<ReviewStorageException>(() =>
-            store.Publications.ClaimAsync(command, RegistrationFingerprint.ForComment(command, locator), Token));
+            store.Publications.ClaimAsync(command, locator, Token));
 
         Assert.Equal(ReviewStorageFailure.OutcomeUnknown, error.Failure);
         Assert.Equal(0, await store.ScalarAsync<int>("SELECT count(*) AS Value FROM FindingCommentPublications"));
@@ -509,7 +506,7 @@ public sealed class ReviewsStorageContractTests
         FindingResponse registered = await store.Findings.RegisterAsync(Golden(), Token);
         var locator = new PullRequestLocatorDto(new ProviderRepositoryDto("github", "acme", "native-1"), "number:42");
         var command = new PostFindingComment(CatalogSeed.Workspace, registered.Id, "golden-r1", Guid.NewGuid(), "Body");
-        FindingCommentClaim claim = await store.Publications.ClaimAsync(command, RegistrationFingerprint.ForComment(command, locator), Token);
+        FindingCommentClaim claim = await store.Publications.ClaimAsync(command, locator, Token);
         // A deferred foreign key that a trigger violates makes the commit itself fail, after every statement succeeded.
         await store.ExecuteAsync($"""
             CREATE TABLE commit_probe (finding_id TEXT REFERENCES Findings(FindingId) DEFERRABLE INITIALLY DEFERRED);

@@ -5,6 +5,7 @@ using Epic.Infra.Git;
 using Epic.Infra.Sqlite;
 using Epic.Reviews;
 using Epic.Reviews.Contracts;
+using Epic.Reviews.Contracts.Comments;
 using Epic.Reviews.Contracts.Findings;
 using Epic.Reviews.Contracts.Git;
 using Epic.Reviews.Contracts.PullRequests;
@@ -147,6 +148,81 @@ public sealed class RepositoryPullRequestPersistenceTests
         Assert.Equal(3, await RetainedPullRequestsAsync(db));
         Assert.Equal(3, await db.Database.SqlQueryRaw<int>("SELECT count(*) AS Value FROM WorkspacePullRequestReviews").SingleAsync());
         Assert.Equal(1, await db.Database.SqlQuery<int>($"SELECT count(*) AS Value FROM WorkspacePullRequestReviews WHERE PullRequestId = {originalId}").SingleAsync());
+    }
+
+    [Fact]
+    public async Task VerifiedGitHubTransfer_KeepsTheSelectedReviewAndItsFindingLink()
+    {
+        using var directory = new TemporaryDirectory();
+        string database = Path.Combine(directory.Path, "epic.db");
+        await EpicDatabaseMigrator.ApplyAsync(database);
+        (Guid workspace, string repository) = await RegisterAsync(database, registerHosted: false);
+        var repositoryId = Guid.Parse(repository);
+        var services = new ServiceCollection();
+        services.AddReviewsPersistence(database);
+        services.AddWorkspacePersistence(database);
+        await using ServiceProvider host = services.BuildServiceProvider();
+        CancellationToken token = TestContext.Current.CancellationToken;
+        Guid connection = host.GetRequiredService<IWorkspaceProviderConnections>()
+            .Register(workspace, "GitHub", new Uri("https://github.com"), token)!.Id;
+        IWorkspaceHostedRemoteStore pins = host.GetRequiredService<IWorkspaceHostedRemoteStore>();
+        var original = new ProviderRepositoryDto("github", "https://github.com/acme", "42");
+        ProviderRepositoryDto moved = original with { Organization = "https://github.com/new-owner" };
+        Pin(original, "acme");
+        var before = new ReviewSession(database, new Origin(), new Source { TargetOverride = original });
+        var locator = new PullRequestLocatorDto(original, "number:42");
+        await before.ReviewAsync(workspace, repository, locator, token);
+        var findings = new FindingService(host.GetRequiredService<IFindingStorageService>(),
+            host.GetRequiredService<IWorkspaceCatalogQueryService>(), TimeProvider.System);
+        FindingResponse finding = await findings.RegisterAsync(new("transfer", "Title", "Description", "owner", "repo", "transfer-revision",
+            1, "High", "", repositoryId, PullRequest: PullRequestPayloadMapper.FromDomain(DomainPull(Source.Pull(42) with { TargetRepository = original }))), token);
+        await using EpicDbContext db = EpicDbContextFactory.Create(database);
+        string retainedId = await db.Database.SqlQueryRaw<string>("SELECT PullRequestId AS Value FROM WorkspacePullRequestReviews").SingleAsync(token);
+        var probe = new CommentProbe();
+        var publisher = new FindingCommentService(host.GetRequiredService<IFindingPublicationTargetReader>(),
+            host.GetRequiredService<IFindingCommentPublicationStorage>(), host.GetRequiredService<IWorkspaceCatalogQueryService>(),
+            new Origin(), probe, TimeProvider.System);
+        var command = new PostFindingComment(workspace, finding.Id, "transfer-revision", Guid.NewGuid(), "Original comment");
+        FindingCommentReceipt posted = await publisher.PostAsync(command, token);
+        Assert.Equal(locator, posted.Comment!.PullRequest);
+        PostFindingComment uncertainCommand = command with { OperationKey = Guid.NewGuid(), Body = "Lost acknowledgement" };
+        probe.LoseResponse = true;
+        FindingCommentReceipt uncertain = await publisher.PostAsync(uncertainCommand, token);
+        Assert.Equal(FindingCommentStatus.Uncertain, uncertain.Status);
+        probe.LoseResponse = false;
+
+        // A pre-upgrade uncertain claim did not store its destination in the receipt.
+        string key = uncertainCommand.OperationKey.ToString("D");
+        Assert.Equal(1, await db.Database.ExecuteSqlAsync(
+            $"UPDATE FindingCommentPublications SET ReceiptJson = json_remove(ReceiptJson, '$.ClaimTarget') WHERE OperationKey = {key}", token));
+
+        Pin(moved, "new-owner");
+        Assert.Equal(1, await db.Database.ExecuteSqlAsync($"""
+            INSERT INTO RepositoryRemotes (RepositoryId, Ordinal, OrganizationId, CloneUrl, ConnectionId, RepositoryLocator, ProviderIdentity)
+            SELECT RepositoryId, Ordinal + 1, OrganizationId, CloneUrl, ConnectionId, {"alias/repo"}, ProviderIdentity
+            FROM RepositoryRemotes WHERE lower(RepositoryId) = lower({repository})
+            """, token));
+        FindingCommentReceipt fresh = await publisher.PostAsync(command with { OperationKey = Guid.NewGuid(), Body = "New owner" }, token);
+        Assert.Equal(moved, fresh.Comment!.PullRequest.Repository);
+        var after = new ReviewSession(database, new Origin(), new Source { TargetOverride = moved });
+        PullRequestLocatorDto transferred = locator with { Repository = moved };
+        Assert.Equal(transferred, Assert.Single(await after.ReviewsAsync(workspace)).Identity);
+        Assert.True((await after.DetailAsync(workspace, repository, transferred, token)).Details.Summary.IsLocal);
+        Assert.True((await after.ReviewAsync(workspace, repository, transferred, token)).IsLocal);
+        Assert.Equal(retainedId, await db.Database.SqlQueryRaw<string>("SELECT PullRequestId AS Value FROM WorkspacePullRequestReviews").SingleAsync(token));
+        Assert.Equal(retainedId, await db.Database.SqlQuery<string>($"SELECT PullRequestId AS Value FROM Findings WHERE FindingId = {finding.Id}").SingleAsync(token));
+        Assert.Equal(moved.Organization, await db.Database.SqlQueryRaw<string>("SELECT ProviderOrganization AS Value FROM PullRequests").SingleAsync(token));
+        Assert.Equal(posted, await publisher.PostAsync(command, token));
+        Assert.Equal(uncertain, await publisher.PostAsync(uncertainCommand, token));
+        await Assert.ThrowsAsync<ReviewConflictException>(() => publisher.PostAsync(command with { Body = "Different comment" }, token));
+        Assert.Equal([original, original, moved], probe.Destinations.Select(destination => destination.Repository));
+
+        void Pin(ProviderRepositoryDto repo, string owner)
+        {
+            HostedCheckoutSnapshot checkout = Assert.IsType<HostedCheckoutSnapshot>(pins.ReadCheckout(workspace, repositoryId, token));
+            var observation = new HostedRemoteIdentity(repo, owner + "/repo", new Uri(repo.Organization + "/repo.git"));
+            Assert.Equal(HostedBindOutcome.Bound, pins.TryBind(workspace, repositoryId, checkout, connection, observation, token));
+        }
     }
 
     [Fact]
@@ -300,6 +376,30 @@ public sealed class RepositoryPullRequestPersistenceTests
         internal string Repository { get; set; } = "native-repository";
 
         public Task<string> GetOriginAsync(string? checkoutPath, CancellationToken cancellationToken) => Task.FromResult(Repository);
+    }
+
+    private sealed class CommentProbe : IPullRequestCommentService
+    {
+        internal List<PullRequestLocatorDto> Destinations { get; } = [];
+        internal bool LoseResponse { get; set; }
+
+        public Task<CommentReferenceDto> PostAsync(string origin, PullRequestLocatorDto identity, string content, CommentAnchorDto? anchor,
+            CancellationToken cancellationToken)
+        {
+            Destinations.Add(identity);
+            return LoseResponse ? Task.FromException<CommentReferenceDto>(
+                new PullRequestAccessException("Response lost.", PullRequestFailureKind.Unavailable) { WriteMayHaveCompleted = true })
+                : Task.FromResult(new CommentReferenceDto(identity, CommentKind.General, "comment-42", "thread-42"));
+        }
+
+        public Task<CommentReferenceDto> ReplyAsync(string origin, CommentReferenceDto target, string content, CancellationToken cancellationToken) =>
+            throw new NotSupportedException();
+
+        public Task EditAsync(string origin, CommentReferenceDto target, string content, CancellationToken cancellationToken) =>
+            throw new NotSupportedException();
+
+        public Task DeleteAsync(string origin, CommentReferenceDto target, CancellationToken cancellationToken) =>
+            throw new NotSupportedException();
     }
 
     private sealed class Source : IPullRequestQueryService

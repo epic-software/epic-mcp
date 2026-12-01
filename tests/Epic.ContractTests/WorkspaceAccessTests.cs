@@ -286,6 +286,68 @@ public sealed class WorkspaceAccessTests
         Assert.Equal("# Hidden.md\n", open.Summaries.ReadSummary(hidden));
     }
 
+    [Fact]
+    public async Task ProviderConnections_LimitedHost_ListsFindsAndRegistersOnlyForPermittedWorkspaces()
+    {
+        using var directory = new TemporaryDirectory();
+        Arrangement arranged = await ArrangeAsync(directory);
+        await using ServiceProvider open = Compose(arranged.Path, WorkspaceAccess.Unrestricted);
+        await using ServiceProvider limited = Compose(arranged.Path, WorkspaceAccess.Only(arranged.Permitted));
+        IWorkspaceProviderConnections all = open.GetRequiredService<IWorkspaceProviderConnections>();
+        WorkspaceProviderConnection retained = all.Register(arranged.Hidden, "GitHub", new Uri("https://github.com"), default)!;
+        IWorkspaceProviderConnections subject = limited.GetRequiredService<IWorkspaceProviderConnections>();
+
+        Assert.Empty(subject.List(arranged.Hidden, default));
+        Assert.Null(subject.Find(arranged.Hidden, retained.Id, default));
+        Assert.Null(subject.Register(arranged.Hidden, "AzureDevOps", new Uri("https://dev.azure.com/acme"), default));
+        Assert.Equal(retained.Id, Assert.Single(all.List(arranged.Hidden, default)).Id);
+
+        // A connection belongs to the organization, so a permitted workspace of that organization sees it under its own ID.
+        Assert.Equal(retained with { WorkspaceId = arranged.Permitted }, Assert.Single(subject.List(arranged.Permitted, default)));
+        Assert.Equal(arranged.Permitted, subject.Find(arranged.Permitted, retained.Id, default)!.WorkspaceId);
+        Assert.Equal(retained.Id, subject.Register(arranged.Permitted, "GitHub", new Uri("https://github.com"), default)!.Id);
+    }
+
+    [Fact]
+    public async Task HostedCheckouts_LimitedHost_ReadsAndBindsOnlyInPermittedWorkspaces()
+    {
+        using var directory = new TemporaryDirectory();
+        Arrangement arranged = await ArrangeAsync(directory);
+        await using ServiceProvider open = Compose(arranged.Path, WorkspaceAccess.Unrestricted);
+        await using ServiceProvider limited = Compose(arranged.Path, WorkspaceAccess.Only(arranged.Permitted));
+        Guid connection = open.GetRequiredService<IWorkspaceProviderConnections>()
+            .Register(arranged.Hidden, "GitHub", new Uri("https://github.com"), default)!.Id;
+        var observed = new HostedRemoteIdentity(new("github", "https://github.com/acme", "42"), "acme/billing", new Uri("https://github.com/acme/billing.git"));
+        IWorkspaceHostedRemoteStore subject = limited.GetRequiredService<IWorkspaceHostedRemoteStore>();
+
+        Assert.Null(subject.ReadCheckout(arranged.Hidden, arranged.HiddenRepository, default));
+        IWorkspaceHostedRemoteStore unrestricted = open.GetRequiredService<IWorkspaceHostedRemoteStore>();
+        HostedCheckoutSnapshot hidden = Assert.IsType<HostedCheckoutSnapshot>(
+            unrestricted.ReadCheckout(arranged.Hidden, arranged.HiddenRepository, default));
+        Assert.Equal("C:/checkouts/hidden", hidden.Path);
+        Assert.Equal(HostedBindOutcome.Rejected, subject.TryBind(arranged.Hidden, arranged.HiddenRepository, hidden, connection, observed, default));
+        IWorkspaceCatalogQueryService catalog = open.GetRequiredService<IWorkspaceCatalogQueryService>();
+        Assert.Empty(catalog.FindRepository(arranged.HiddenRepository)!.HostedRepositories);
+
+        HostedCheckoutSnapshot permitted = Assert.IsType<HostedCheckoutSnapshot>(
+            subject.ReadCheckout(arranged.Permitted, arranged.PermittedRepository, default));
+        Assert.Equal("C:/checkouts/permitted", permitted.Path);
+        Assert.Equal(HostedBindOutcome.Changed, subject.TryBind(arranged.Permitted, arranged.HiddenRepository, hidden, connection, observed, default));
+        Assert.Equal(HostedBindOutcome.Bound, subject.TryBind(arranged.Permitted, arranged.PermittedRepository, permitted, connection, observed, default));
+        HostedCheckoutSnapshot pinned = Assert.IsType<HostedCheckoutSnapshot>(
+            subject.ReadCheckout(arranged.Permitted, arranged.PermittedRepository, default));
+        HostedRemoteIdentity transferred = observed with
+        {
+            Identity = observed.Identity with { Organization = "https://github.com/new-owner" },
+            Locator = "new-owner/billing",
+            CloneUrl = new Uri("https://github.com/new-owner/billing.git")
+        };
+        Assert.Equal(HostedBindOutcome.Bound, subject.TryBind(arranged.Permitted, arranged.PermittedRepository, pinned, connection, transferred, default));
+        Assert.Equal(HostedBindOutcome.Changed, subject.TryBind(arranged.Permitted, arranged.PermittedRepository, pinned, connection, observed, default));
+        Assert.Equal(transferred.Identity, Assert.Single(catalog.FindRepository(arranged.PermittedRepository)!.HostedRepositories).Identity);
+        Assert.Empty(catalog.FindRepository(arranged.HiddenRepository)!.HostedRepositories);
+    }
+
     private static RegisterFindingRequest Request(string name, Guid repository) =>
         new(name, "FindingResponse " + name, "Description " + name, "owner", "repo", "revision-" + name, 1, "High", "", repository);
 

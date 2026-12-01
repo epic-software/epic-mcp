@@ -110,6 +110,95 @@ public sealed class GitRepository
     }
 
     /// <summary>
+    /// Restores a retained remote in its retained position, after the remotes restored before it.
+    /// </summary>
+    /// <param name="cloneUrl">The retained clone address.</param>
+    /// <param name="connectionId">The provider connection of a hosted remote, or null for a clone-only remote.</param>
+    /// <param name="repositoryLocator">The retained locator of a hosted remote, or null for a clone-only remote.</param>
+    /// <param name="identity">The retained provider identity of a hosted remote, or null for a clone-only remote.</param>
+    /// <returns>The restored remote.</returns>
+    /// <remarks>
+    /// A retained remote was judged when it was linked and is not judged against the others again. Use this
+    /// only to rebuild the repository from storage before an edit.
+    /// </remarks>
+    /// <exception cref="ArgumentException">
+    /// The clone address is invalid, or the connection, the locator and the identity are not given together.
+    /// </exception>
+    public RepositoryRemote RestoreRemote(Uri cloneUrl, Guid? connectionId = null, string? repositoryLocator = null,
+        RepositoryIdentity? identity = null)
+    {
+        if (connectionId is null != repositoryLocator is null || connectionId is null != identity is null)
+        {
+            throw new ArgumentException("A hosted remote needs its connection, its locator and its identity together.", nameof(connectionId));
+        }
+
+        var remote = new RepositoryRemote(Guid.NewGuid(), cloneUrl,
+            connectionId is { } connection ? new(connection, repositoryLocator!, identity!) : null);
+        _remotes.Add(remote);
+        return remote;
+    }
+
+    /// <summary>
+    /// Pins the hosted repository that a provider verified as the origin of this repository's checkout, or
+    /// refreshes the pin it already has.
+    /// </summary>
+    /// <param name="cloneUrl">The verified clone address.</param>
+    /// <param name="connection">The provider connection the origin was verified through.</param>
+    /// <param name="repositoryLocator">The provider's current locator of the repository.</param>
+    /// <param name="identity">The provider's identity of the repository.</param>
+    /// <returns>
+    /// True when the repository now carries the pin. False when the connection does not serve the provider
+    /// of the identity, or when the repository is already pinned through another connection or to another
+    /// native repository. Nothing changes on false.
+    /// </returns>
+    /// <remarks>
+    /// A repository without a hosted remote gets one after its other remotes. A repository whose hosted
+    /// remotes all carry this connection, this provider and this native repository ID keeps their positions
+    /// and takes the new address, locator and organization, which is how a rename or a transfer is followed.
+    /// A pin is deliberately stricter than <see cref="LinkHostedRemote"/>, which also admits a mirror on
+    /// another connection: a checkout has one origin.
+    /// </remarks>
+    /// <exception cref="ArgumentException">A required value or the clone address is invalid.</exception>
+    /// <exception cref="InvalidOperationException">The connection belongs to another organization.</exception>
+    public bool TryPinHostedRemote(Uri cloneUrl, ProviderConnection connection, string repositoryLocator, RepositoryIdentity identity)
+    {
+        ArgumentNullException.ThrowIfNull(connection);
+        ArgumentException.ThrowIfNullOrWhiteSpace(repositoryLocator);
+        ArgumentNullException.ThrowIfNull(identity);
+        if (connection.OrganizationId != OrganizationId)
+        {
+            throw new InvalidOperationException("The provider connection belongs to a different organization.");
+        }
+
+        if (!connection.Serves(identity))
+        {
+            return false;
+        }
+
+        if (!_remotes.Exists(remote => remote.HostedTarget is not null))
+        {
+            LinkHostedRemote(cloneUrl, connection, repositoryLocator, identity);
+            return true;
+        }
+
+        if (_remotes.Exists(remote => remote.HostedTarget is { } pinned && (pinned.ConnectionId != connection.Id
+            || pinned.Identity.Provider != identity.Provider || pinned.Identity.NativeRepositoryId != identity.NativeRepositoryId)))
+        {
+            return false;
+        }
+
+        for (int index = 0; index < _remotes.Count; index++)
+        {
+            if (_remotes[index].HostedTarget is not null)
+            {
+                _remotes[index] = new RepositoryRemote(_remotes[index].Id, cloneUrl, new(connection.Id, repositoryLocator, identity));
+            }
+        }
+
+        return true;
+    }
+
+    /// <summary>
     /// Keeps both sides of the in-memory reservation tied to the same assignment.
     /// </summary>
     internal void SetAssignment(WorkspaceRepository? assignment) => Assignment = assignment;

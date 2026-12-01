@@ -1,6 +1,7 @@
 using Epic.Workspace.Contracts;
 using Epic.Workspace.Data.Sql.Rows;
 using Epic.Workspace.Data.Sql.StoredFormats;
+using Epic.Workspace.Data.Sql.Stores;
 
 namespace Epic.Workspace.Data.Sql;
 
@@ -34,20 +35,7 @@ internal sealed class SqliteWorkspaceRepositoryIdentityStore(WorkspaceUnitOfWork
             return hosted.All(row => StoredProviderIdentity.Read(row.ProviderIdentity) == identity);
         }
 
-        const string serviceUrl = "https://github.com";
-        ProviderConnectionRow? connection = db.ProviderConnections.SingleOrDefault(row =>
-            row.OrganizationId == organization && row.Provider == "GitHub" && row.ServiceUrl == serviceUrl);
-        if (connection is null)
-        {
-            connection = new ProviderConnectionRow
-            {
-                ConnectionId = Guid.NewGuid(),
-                OrganizationId = organization,
-                Provider = "GitHub",
-                ServiceUrl = serviceUrl
-            };
-            db.ProviderConnections.Add(connection);
-        }
+        ProviderConnectionRow connection = ProviderConnectionStore.FindOrAdd(db, organization, "GitHub", "https://github.com");
 
         db.RepositoryRemotes.Add(new RepositoryRemoteRow
         {

@@ -1,3 +1,4 @@
+using Epic.Workspace.Contracts;
 using Microsoft.Data.Sqlite;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.EntityFrameworkCore.Storage;
@@ -57,10 +58,55 @@ internal sealed class WorkspaceUnitOfWork(IDbContextFactory<WorkspaceDbContext> 
     /// </summary>
     internal static void SaveAndCommit(WorkspaceDbContext db, CancellationToken cancellationToken)
     {
+        SaveBeforeCommit(db, cancellationToken);
+        db.Database.CommitTransaction();
+    }
+
+    /// <summary>
+    /// Reports a rejected outcome when a lookup fails before a write can begin.
+    /// </summary>
+    internal T ReadWithStorageOutcome<T>(Func<WorkspaceDbContext, T> read, CancellationToken cancellationToken)
+    {
+        try
+        {
+            return Read(read, cancellationToken);
+        }
+        catch (SqliteException error)
+        {
+            throw new WorkspaceStorageException(false, error);
+        }
+    }
+
+    /// <summary>
+    /// Distinguishes failures that reject a write from failures that leave its commit unconfirmed.
+    /// </summary>
+    internal T WriteWithStorageOutcome<T>(Func<WorkspaceDbContext, T> write, CancellationToken cancellationToken)
+    {
+        bool committing = false;
+        try
+        {
+            using WorkspaceDbContext db = BeginWrite(cancellationToken);
+            T result = write(db);
+            if (db.ChangeTracker.HasChanges())
+            {
+                SaveBeforeCommit(db, cancellationToken);
+                committing = true;
+                db.Database.CommitTransaction();
+            }
+
+            return result;
+        }
+        catch (Exception error) when (error is SqliteException or DbUpdateException { InnerException: SqliteException })
+        {
+            throw new WorkspaceStorageException(committing, error);
+        }
+    }
+
+    private static void SaveBeforeCommit(WorkspaceDbContext db, CancellationToken cancellationToken)
+    {
         cancellationToken.ThrowIfCancellationRequested();
         db.SaveChanges();
         cancellationToken.ThrowIfCancellationRequested();
-        db.Database.CommitTransaction();
     }
 
     private static string ReadOnly(string? connectionString) =>

@@ -1,4 +1,5 @@
 using Epic.Reviews.Contracts;
+using Epic.Reviews.Contracts.PullRequests;
 using Epic.Reviews.Data.Sql.RowMappers;
 using Epic.Reviews.Data.Sql.Rows;
 using Microsoft.EntityFrameworkCore;
@@ -46,10 +47,26 @@ internal sealed class PublicationStore(ReviewsDbContext db)
         .ToListAsync(cancellationToken);
 
     /// <summary>
+    /// Retains the old destination for pending or rejected claims before a verified owner transfer.
+    /// </summary>
+    internal async Task PreserveClaimTargetsAsync(string pullRequestId, PullRequestLocatorDto target, CancellationToken cancellationToken)
+    {
+        List<FindingCommentPublicationRow> publications = await db.FindingCommentPublications
+            .Where(publication => publication.Status != FindingCommentStatus.Posted
+                && db.Findings.Any(finding => finding.FindingId == publication.FindingId && finding.PullRequestId == pullRequestId))
+            .ToListAsync(cancellationToken).ConfigureAwait(false);
+        foreach (FindingCommentPublicationRow row in publications)
+        {
+            PublicationRowMapper.PreserveClaimTarget(row, target);
+        }
+    }
+
+    /// <summary>
     /// Stages the first receipt of a claimed publication.
     /// </summary>
     /// <param name="receipt">The receipt of the claim.</param>
     /// <param name="fingerprint">The 32-byte fingerprint of the publication intent.</param>
-    internal void Add(FindingCommentReceipt receipt, ReadOnlyMemory<byte> fingerprint) =>
-        db.FindingCommentPublications.Add(PublicationRowMapper.ToRow(receipt, fingerprint));
+    /// <param name="target">The claimed destination.</param>
+    internal void Add(FindingCommentReceipt receipt, ReadOnlyMemory<byte> fingerprint, PullRequestLocatorDto target) =>
+        db.FindingCommentPublications.Add(PublicationRowMapper.ToRow(receipt, fingerprint, target));
 }

@@ -1,4 +1,5 @@
 using Epic.Reviews.Contracts;
+using Epic.Reviews.Contracts.PullRequests;
 
 namespace Epic.Reviews;
 
@@ -15,15 +16,17 @@ public interface IFindingCommentPublicationStorage
     /// Claims the right to dispatch one publication, or answers with what was retained for its operation key.
     /// </summary>
     /// <param name="command">The publication intent.</param>
-    /// <param name="fingerprint">The 32-byte fingerprint of the intent and its target.</param>
+    /// <param name="target">The verified destination for a new dispatch.</param>
     /// <param name="cancellationToken">Cancels before the claim commits.</param>
+    /// <param name="observedTarget">A prior observation for claims recorded before their destination was stored.</param>
     /// <returns>
     /// A claim that permits dispatch for a new key and for a key whose last attempt was rejected. A claim that
     /// forbids dispatch, with the retained receipt, for a posted or uncertain attempt.
     /// </returns>
     /// <exception cref="ReviewConflictException">The operation key already belongs to different content or placement.</exception>
     /// <exception cref="ReviewStorageException">The store is unavailable, or the claim's commit outcome is unknown.</exception>
-    Task<FindingCommentClaim> ClaimAsync(PostFindingComment command, ReadOnlyMemory<byte> fingerprint, CancellationToken cancellationToken);
+    Task<FindingCommentClaim> ClaimAsync(PostFindingComment command, PullRequestLocatorDto target, CancellationToken cancellationToken,
+        PullRequestLocatorDto? observedTarget = null);
 
     /// <summary>
     /// Records the outcome of a dispatched publication.

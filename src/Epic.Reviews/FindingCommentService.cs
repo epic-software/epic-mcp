@@ -45,9 +45,15 @@ public sealed class FindingCommentService(IFindingPublicationTargetReader target
             ?? throw new ReviewValidationException("The repository is not registered in this workspace.");
         PullRequestIdentity pullRequest = target.PullRequest
             ?? throw new ReviewValidationException("This Finding has no retained pull request. Register its pull request before commenting.");
-        PullRequestLocatorDto identity = PullRequestMapping.ToLocator(pullRequest);
-        byte[] fingerprint = RegistrationFingerprint.ForComment(command, identity);
-        FindingCommentClaim claim = await publications.ClaimAsync(command, fingerprint, cancellationToken);
+        PullRequestLocatorDto observed = PullRequestMapping.ToLocator(pullRequest);
+        PullRequestLocatorDto identity = observed;
+        if (observed.Repository.Provider == "github" && RepositoryAdmission.GitHubPin(catalog.FindRepository(checkout.RepositoryId, cancellationToken)) is { } pin
+            && pin.NativeRepositoryId == observed.Repository.NativeRepositoryId)
+        {
+            identity = observed with { Repository = pin };
+        }
+
+        FindingCommentClaim claim = await publications.ClaimAsync(command, identity, cancellationToken, observed);
         if (!claim.Dispatch)
         {
             return claim.Receipt;

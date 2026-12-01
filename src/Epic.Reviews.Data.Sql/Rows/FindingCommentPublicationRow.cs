@@ -22,7 +22,7 @@ internal sealed class FindingCommentPublicationRow
     /// The fingerprint of the comment content and placement, 32 bytes.
     /// A replay must present the same one.
     /// </summary>
-    public required byte[] RequestFingerprint { get; init; }
+    public required byte[] RequestFingerprint { get; set; }
 
     /// <summary>
     /// The latest outcome of the attempt. Stored under frozen names.

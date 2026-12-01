@@ -434,6 +434,19 @@ public sealed class IndexStorageContractTests
     }
 
     [Fact]
+    public async Task CreateIndex_WhenWorkspaceLookupFails_ReportsUnavailableStorage()
+    {
+        using var directory = new TemporaryDirectory();
+        (string path, IndexTestStore store) = await PrepareAsync(directory);
+        await ExecuteAsync(path, $"ALTER TABLE Workspaces RENAME TO UnavailableWorkspaces");
+
+        IndexStorageException failure = Assert.Throws<IndexStorageException>(() =>
+            store.CreateIndex(new KnowledgeIndex(s_workspace, "new-index", "New index", ""), CancellationToken.None));
+
+        Assert.IsType<WorkspaceStorageException>(failure.InnerException);
+    }
+
+    [Fact]
     public async Task Catalog_StoredFolderIdentityIsNotAGuid_IsAStorageFailure()
     {
         using var directory = new TemporaryDirectory();

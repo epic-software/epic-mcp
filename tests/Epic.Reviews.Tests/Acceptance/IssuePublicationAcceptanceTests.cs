@@ -63,6 +63,30 @@ public sealed class IssuePublicationAcceptanceTests
 
     [Fact]
     [EpicRequirement("BR-REVIEW-ISSUES")]
+    public async Task OpenAsync_OwnerTransfer_ReplaysTheOriginalReceiptAndDispatchesNewIssuesToTheCurrentOwner()
+    {
+        var probe = new IssueProviderProbe();
+        await using ReviewsScenario scenario = await CreateAsync(probe);
+        string original = await RegisterAsync(scenario);
+        OpenFindingIssue command = Command(original);
+        FindingIssueReceipt retained = await OpenAsync(scenario, command);
+        HostedRepository pin = Assert.Single(scenario.Catalog.HostedRepositories);
+        ProviderRepositoryDto moved = s_identity with { Organization = "https://github.com/new-owner" };
+        scenario.Catalog.HostedRepositories = [pin with { RepositoryLocator = "new-owner/repository", Identity = moved }];
+        await scenario.RestartAsync();
+
+        Assert.Equal(retained, await OpenAsync(scenario, command));
+        await Assert.ThrowsAsync<ReviewConflictException>(() => OpenAsync(scenario, command with { Title = "Different title" }));
+        Assert.Single(probe.Created);
+
+        string second = await RegisterAsync(scenario, "transferred-revision");
+        FindingIssueReceipt opened = await OpenAsync(scenario, Command(second) with { RevisionId = "transferred-revision" });
+        Assert.Equal(FindingIssueStatus.Opened, opened.Status);
+        Assert.Equal(moved, probe.Created[1].Repository);
+    }
+
+    [Fact]
+    [EpicRequirement("BR-REVIEW-ISSUES")]
     public async Task OpenAsync_FreshWorkspace_PinsVerifiedRepositoryBeforeOpeningAnIssue()
     {
         var probe = new IssueProviderProbe();
