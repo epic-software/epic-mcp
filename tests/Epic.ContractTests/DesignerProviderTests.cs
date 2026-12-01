@@ -750,6 +750,7 @@ public sealed class DesignerProviderTests
         WorkspaceWorkItem byUrl = await provider.ResolveAsync(connection, "https://approved.visualstudio.com/Sales/_workitems/edit/0042", Cancellation);
         Assert.Equal(byNumber, byUrl);
         Assert.Equal("42", byUrl.ExternalId);
+        Assert.Equal("approved", byUrl.Organization);
         Assert.Equal("Confirm quote", byUrl.Title);
         Assert.Equal("https://dev.azure.com/approved/Sales%20Team/_workitems/edit/42", byUrl.Url.AbsoluteUri);
         Assert.Equal(2, requests);

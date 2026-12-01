@@ -45,7 +45,7 @@ public sealed class WorkItemMetadata(IWorkspaceProviderConnections connections, 
         try
         {
             WorkspaceWorkItem item = await provider.ResolveAsync(connection, locator, cancellationToken).ConfigureAwait(false);
-            return new(item.ExternalId, item.DisplayKey, item.Title, item.Url);
+            return new(item.ExternalId, item.DisplayKey, item.Title, item.Url, item.Organization);
         }
         catch (WorkspaceProviderException error)
         {

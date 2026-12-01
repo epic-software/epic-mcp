@@ -4,6 +4,13 @@ import { mergeReviewMembership, type PullRequestReviewReference } from "./review
 import type { App } from "@modelcontextprotocol/ext-apps"
 import type { SettingsPageDefinition, WorkspaceGateway, WorkspaceIdentity, RepositoryReviewCatalog } from "./workspace-gateway.ts"
 
+export async function openProviderLink(app: Pick<App, "openLink">, url: string) {
+  const target = externalHttpUrl(url)
+  if (!target) throw new Error("Only HTTP and HTTPS links can be opened.")
+  const result = await app.openLink({ url: target })
+  if (result.isError) throw new Error("The host could not open this link.")
+}
+
 export interface WorkspaceContext {
   authority: string
   threadId?: string | null
@@ -64,12 +71,7 @@ export function createMcpWorkspaceGateway(app: Pick<App, "callServerTool" | "ope
   }
 
   return {
-    async openExternalLink(url) {
-      const target = externalHttpUrl(url)
-      if (!target) throw new Error("Only HTTP and HTTPS links can be opened.")
-      const result = await app.openLink({ url: target })
-      if (result.isError) throw new Error("The host could not open this link.")
-    },
+    openExternalLink: url => openProviderLink(app, url),
     linkWorkspaceContext: (workspaceId, context, scope, signal, confirmed) => call("workspace_context_link", { workspaceId, context, scope, ...(confirmed ? { confirmed: true } : {}) }, signal),
     unlinkWorkspaceContext: (context, scope, signal) => call("workspace_context_unlink", { context, scope }, signal),
     resolveWorkspaceContext: (context, signal) => call("workspace_context_resolve", { context }, signal),

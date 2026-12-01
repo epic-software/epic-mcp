@@ -54,7 +54,7 @@ function forward(source, destination, inspect, transform) {
 
 function replaceWorkspaceUi(message) {
   for (const content of message.result?.contents ?? []) {
-    if (content.uri === "ui://epic/workspace/v10/app.html" && content.mimeType === "text/html;profile=mcp-app") {
+    if (content.uri === "ui://epic/workspace/v11/app.html" && content.mimeType === "text/html;profile=mcp-app") {
       content.text = readFileSync(workspaceUiPath, "utf8")
     }
   }

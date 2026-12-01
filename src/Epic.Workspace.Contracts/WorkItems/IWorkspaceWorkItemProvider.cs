@@ -30,4 +30,5 @@ public interface IWorkspaceWorkItemProvider
 /// <param name="DisplayKey">The key a person recognizes the item by.</param>
 /// <param name="Title">The current title.</param>
 /// <param name="Url">The address of the item at the provider.</param>
-public sealed record WorkspaceWorkItem(string ExternalId, string DisplayKey, string Title, Uri Url);
+/// <param name="Organization">The provider organization that owns the item.</param>
+public sealed record WorkspaceWorkItem(string ExternalId, string DisplayKey, string Title, Uri Url, string Organization);
