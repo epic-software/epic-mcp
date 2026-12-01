@@ -46,28 +46,41 @@ internal sealed record AdoOrganizationUrl
     /// </returns>
     internal static bool TryCreate(Uri? candidate, [NotNullWhen(true)] out AdoOrganizationUrl? organization)
     {
-        organization = null;
+        string? name = ReadOrganization(candidate, hostedEndpoint: false);
+        organization = name is null ? null : new AdoOrganizationUrl(candidate!, name);
+        return organization is not null;
+    }
+
+    /// <summary>
+    /// Requires a literal organization name and returns a base URI for hosted API routes.
+    /// </summary>
+    internal static Uri? NormalizeHostedEndpoint(Uri? address) =>
+        ReadOrganization(address, hostedEndpoint: true) is { } name
+        && name.All(character => char.IsAsciiLetterOrDigit(character) || character == '-')
+            ? new Uri(CreateKey(name) + "/") : null;
+
+    private static string? ReadOrganization(Uri? candidate, bool hostedEndpoint)
+    {
         if (candidate is null || !candidate.IsAbsoluteUri || candidate.Scheme != Uri.UriSchemeHttps
             || !candidate.IsDefaultPort || candidate.UserInfo.Length != 0
             || candidate.Query.Length != 0 || candidate.Fragment.Length != 0)
         {
-            return false;
+            return null;
         }
 
-        string[] segments = candidate.AbsolutePath.Split('/', StringSplitOptions.RemoveEmptyEntries);
+        string path = candidate.AbsolutePath.Trim('/');
         if (candidate.Host.Equals(CloudHost, StringComparison.OrdinalIgnoreCase))
         {
-            if (segments.Length == 1)
+            if (path.Length == 0 || path.Contains('/', StringComparison.Ordinal))
             {
-                organization = new AdoOrganizationUrl(candidate, Uri.UnescapeDataString(segments[0]));
+                return null;
             }
-        }
-        else if (IsLegacyHost(candidate.Host) && segments.Length == 0)
-        {
-            organization = new AdoOrganizationUrl(candidate, candidate.Host[..^LegacyHostSuffix.Length]);
+
+            return hostedEndpoint ? path : Uri.UnescapeDataString(path);
         }
 
-        return organization is not null;
+        bool legacyRoot = hostedEndpoint ? candidate.AbsolutePath == "/" : path.Length == 0;
+        return legacyRoot && IsLegacyHost(candidate.Host) ? candidate.Host[..^LegacyHostSuffix.Length] : null;
     }
 
     /// <summary>

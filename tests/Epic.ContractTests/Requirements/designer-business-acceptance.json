@@ -1,0 +1,20 @@
+{
+  "requirements": {
+    "designer-complete-hosted-reads": {
+      "suite": "contract",
+      "description": "A full Git blob read accepts only HTTP 200, including when a blob is empty. Incomplete blob responses are unavailable. Azure Repos head lookup follows continuation tokens until it finds the exact ref or exhausts the results, up to eight pages. A search that still has more results at that limit is unavailable, and caller cancellation propagates."
+    },
+    "designer-github-secondary-throttling": {
+      "suite": "contract",
+      "description": "A GitHub 403 that identifies secondary throttling in its bounded error message is unavailable even without a retry header or depleted primary quota. An anonymous GitHub 403 with no throttling signal remains hidden."
+    },
+    "designer-scoped-credentials": {
+      "suite": "contract",
+      "description": "A host credential reaches a provider connection only when its normalized endpoint and workspace are both explicitly approved by the operator. A provider without a credential of its own gets public access only. A provider that refuses the approved credential, with 401 or 403, is reported as an unavailable source, not as hidden content. Only GitHub and an Azure DevOps Services organization are admitted as endpoints, and the admitted address never keeps the host the caller wrote. An approval list that cannot be read is reported by the name of its variable and the position of the entry, without repeating the value."
+    },
+    "designer-scoped-work-item-provider": {
+      "suite": "contract",
+      "description": "Azure Boards accepts a positive work-item number or a URL for the approved organization and resolves both to a canonical identity, current title and current project URL. It rejects foreign URLs before accessing the provider."
+    }
+  }
+}

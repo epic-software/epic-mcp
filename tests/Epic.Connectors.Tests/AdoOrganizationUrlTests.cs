@@ -15,6 +15,9 @@ public sealed class AdoOrganizationUrlTests
     [InlineData("https://dev.azure.com/contoso")]
     [InlineData("https://DEV.AZURE.COM/contoso/")]
     [InlineData("https://contoso.visualstudio.com")]
+    [InlineData("https://dev.azure.com/contoso_team")]
+    [InlineData("https://dev.azure.com/contoso%20team")]
+    [InlineData("https://contoso.visualstudio.com//")]
     public void Constructor_AzureDevOpsServicesUrl_RetainsConfiguredUrl(string url)
     {
         var candidate = new Uri(url);
