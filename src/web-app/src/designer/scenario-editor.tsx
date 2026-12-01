@@ -7,10 +7,22 @@ import { Textarea } from "@epic/web-ui/components/textarea"
 import { callDesigner } from "./designer-gateway"
 import type { Scenario, ScenarioPlacement, ScenarioScope } from "./scenario-model"
 
+function normalizeLineEndings(text: string) {
+  return text.replace(/\r\n?/g, "\n")
+}
+
+function singleLine(text: string) {
+  return text.replace(/[\r\n]/g, "")
+}
+
+function narrativeText(value: FormDataEntryValue | null, original: string | null | undefined, display = normalizeLineEndings) {
+  const text = String(value ?? "")
+  return typeof original === "string" && display(text) === display(original) ? original : text
+}
+
 function narrativeEntries(value: FormDataEntryValue | null, original: string[] = []) {
-  const normalize = (text: string) => text.replace(/\r\n?/g, "\n")
-  const text = normalize(String(value ?? ""))
-  if (text === normalize(original.join("\n"))) return original
+  const text = normalizeLineEndings(String(value ?? ""))
+  if (text === normalizeLineEndings(original.join("\n"))) return original
   return text.split("\n").map(line => line.trim()).filter(Boolean)
 }
 
@@ -36,13 +48,14 @@ export function ScenarioEditor({ app, scope, draft, onClose, onSaved }: {
       const scenario = await callDesigner<Scenario>(app, "designer_scenario_save", { request: {
         ...scope, id: draft.id, title: String(fields.get("title")), newProcessFlowId, expectedVersion: draft.scenario?.version,
         narrative: {
-          businessPurpose: String(fields.get("purpose")),
+          businessPurpose: narrativeText(fields.get("purpose"), original?.businessPurpose),
           startingFacts: {
             preconditions: narrativeEntries(fields.get("preconditions"), original?.startingFacts.preconditions),
             assumptions: narrativeEntries(fields.get("assumptions"), original?.startingFacts.assumptions),
           },
           interaction: {
-            participant: String(fields.get("participant")), trigger: String(fields.get("trigger")),
+            participant: narrativeText(fields.get("participant"), original?.interaction.participant, singleLine),
+            trigger: narrativeText(fields.get("trigger"), original?.interaction.trigger, singleLine),
             informationUsed: narrativeEntries(fields.get("information"), original?.interaction.informationUsed), actions: original?.interaction.actions ?? [],
           },
           successfulOutcome: narrativeEntries(fields.get("outcome"), original?.successfulOutcome),
@@ -50,7 +63,7 @@ export function ScenarioEditor({ app, scope, draft, onClose, onSaved }: {
           openQuestions: original?.openQuestions ?? [],
           sourceSections: original?.sourceSections ?? "",
           placement: original?.placement ?? draft.placement,
-          processDiagram: String(fields.get("processDiagram") ?? ""),
+          processDiagram: narrativeText(fields.get("processDiagram"), original?.processDiagram),
         },
       } })
       onSaved(scenario)

@@ -106,7 +106,7 @@
     },
     "designer-browser-module-navigation": {
       "suite": "browser",
-      "description": "Designer shares the Epic module selector and the Index breadcrumb layout. Its selector lists the active workspace's context definitions and selects the sole definition automatically. Designer can prompt for setup when no workspace is available. If a launch requests an unavailable workspace, Designer requires an explicit workspace selection before showing editable content."
+      "description": "Designer shares the Epic module selector and the Index breadcrumb layout. Its selector lists the active workspace's context definitions and selects the sole definition automatically. When no workspace is available, Designer explains how to create one in Workspace using the same database. When no context is available, Designer identifies the context creation tool and the refresh action. If a launch requests an unavailable workspace, Designer requires an explicit workspace selection before showing editable content."
     },
     "designer-browser-refresh-layout": {
       "suite": "browser",
@@ -122,7 +122,7 @@
     },
     "designer-browser-preserve-narrative-entries": {
       "suite": "browser",
-      "description": "An unrelated scenario save preserves the exact authored narrative entries, including their line endings."
+      "description": "An unrelated scenario save preserves the exact authored narrative scalars and list entries, including their line endings."
     },
     "designer-browser-scenario-order": {
       "suite": "browser",

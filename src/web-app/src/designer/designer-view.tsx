@@ -109,8 +109,14 @@ function DesignerWorkspace({ app, controls, workspace, workspaces, onSelectWorks
       {error ? <p role="alert" className="mt-3 text-sm text-destructive">{error}</p>
         : loading ? <p role="status" className="mt-3 text-sm text-muted-foreground">Loading Designer…</p>
         : workspaceUnavailable ? <p role="alert" className="mt-3 text-sm text-destructive">The requested workspace is unavailable.</p>
-        : !workspace ? <p className="mt-3 text-sm text-muted-foreground">No Epic workspaces are available.</p>
-        : contexts.length === 0 ? <p className="mt-3 text-sm text-muted-foreground">No context definitions in this workspace.</p>
+        : !workspace ? <p className="mt-3 text-sm text-muted-foreground">
+          No Epic workspaces are available. Create one in Workspace using the same database, then refresh Designer.
+          For a Designer-only launch, open Workspace with <code>./epic.ps1 workspace -Database &lt;absolute-path&gt;</code>.
+        </p>
+        : contexts.length === 0 ? <p className="mt-3 text-sm text-muted-foreground">
+          No context definitions in this workspace. Run <code>designer_domain_save</code> for this workspace in your MCP client,
+          then refresh Designer to create a process.
+        </p>
         : null}
     </section>
   </AppLayout>

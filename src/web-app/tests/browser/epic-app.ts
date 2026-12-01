@@ -97,6 +97,9 @@ if (params.has("view")) {
   }
   if (params.has("multilineNarrative")) {
     const scenario = scenarios.find(item => item.id === "External order")!
+    scenario.narrative.businessPurpose = "Acquire an order.\r\nKeep the original.\rCheck the terms."
+    scenario.narrative.interaction.participant = "External\r\ncustomer"
+    scenario.narrative.interaction.trigger = "Order\rreceived"
     scenario.narrative.startingFacts.preconditions = ["Keep the header\r\n\r\nand footer together.", "Order data is available."]
   }
   if (refreshView) {
@@ -183,7 +186,7 @@ if (params.has("view")) {
       return { content: [], structuredContent: { workspaces: profile === "designer-only" ? [] : workspaces } }
     }
     if (name === "designer_domain_list") {
-      const domains = !designer ? []
+      const domains = !designer || params.has("noDesignerContexts") ? []
         : args?.workspaceId === zulu.id ? [{ id: "pricing", name: "GES Pricing", purpose: "Model pricing." }]
         : [
             { id: "metering", name: "Metering", purpose: "Model metering." },

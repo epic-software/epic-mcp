@@ -77,9 +77,17 @@ test("Designer uses the shared module selector and follows the active workspace"
 test("Designer-only launch without workspaces prompts within the shared layout", { tag: "@requirement:designer-browser-module-navigation" }, async ({ page }) => {
   await page.goto("/epic-app.html?profile=designer-only")
   const app = page.frameLocator("iframe")
-  await expect(app.getByText("No Epic workspaces are available.")).toBeVisible()
+  await expect(app.getByText("Create one in Workspace using the same database", { exact: false })).toBeVisible()
+  await expect(app.getByText("./epic.ps1 workspace -Database <absolute-path>", { exact: true })).toBeVisible()
   await expect(app.getByRole("combobox", { name: "Context definition" })).toBeDisabled()
   await expect(app.getByRole("combobox", { name: "Epic module" })).toHaveCount(0)
+})
+
+test("Designer explains how to add the first context", { tag: "@requirement:designer-browser-module-navigation" }, async ({ page }) => {
+  await page.goto("/epic-app.html?profile=designer-scenarios&noDesignerContexts=1")
+  const app = page.frameLocator("iframe")
+  await expect(app.getByText("designer_domain_save", { exact: true })).toBeVisible()
+  await expect(app.getByText("then refresh Designer to create a process.", { exact: false })).toBeVisible()
 })
 
 test("Designer asks for an explicit workspace choice when the requested workspace is unavailable", { tag: "@requirement:designer-browser-module-navigation" }, async ({ page }) => {
@@ -253,7 +261,11 @@ test("Designer preserves multiline narrative entries when editing other fields",
   await editor.getByLabel("Title", { exact: true }).fill("Revised external order")
   await editor.getByRole("button", { name: "Save scenario" }).click()
   await expect(app.getByRole("heading", { name: "Revised external order", exact: true })).toBeVisible()
-  expect((await savedNarrative()).startingFacts.preconditions).toEqual(original)
+  const unchanged = await savedNarrative()
+  expect(unchanged.startingFacts.preconditions).toEqual(original)
+  expect(unchanged.businessPurpose).toBe("Acquire an order.\r\nKeep the original.\rCheck the terms.")
+  expect(unchanged.interaction.participant).toBe("External\r\ncustomer")
+  expect(unchanged.interaction.trigger).toBe("Order\rreceived")
 
   await app.getByRole("button", { name: "Edit scenario" }).click()
   await editor.getByLabel("Successful outcome").fill("Order verified.\nReceipt sent.")
