@@ -1,4 +1,5 @@
 using System.Text.Json;
+using Epic.Testing;
 using ModelContextProtocol.Client;
 using ModelContextProtocol.Protocol;
 using Xunit;
@@ -19,9 +20,14 @@ public sealed class EpicAppTests
     [InlineData("workspace,index", "reviews", "index", "index", "workspace,index")]
     [InlineData("index,workspace", "reviews", "reviews", "index", "index,workspace")]
     [InlineData("reviews,index,workspace-catalog", null, null, "workspace", "workspace,index")]
+    [InlineData("workspace,index,designer", "designer", "index", "designer", "workspace,index,designer")]
+    [InlineData("workspace,index,designer", null, "designer", "designer", "workspace,index,designer")]
+    [InlineData("designer", null, null, "designer", "designer")]
+    [InlineData("workspace,index", "designer", "index", "index", "workspace,index")]
     [InlineData("workspace-catalog", "index", "index", null, "")]
     [InlineData("", null, null, null, "")]
     [InlineData(null, null, null, "workspace", "workspace")]
+    [EpicRequirement("designer-module-selection")]
     public async Task OpenEpic_UsesVisibleModulesAndAdvertisesOneThreadLauncher(
         string? selection, string? requested, string? defaultModule, string? expectedModule, string enabled)
     {
@@ -48,6 +54,10 @@ public sealed class EpicAppTests
         {
             Assert.False(entry.TryGetProperty("workspaceEntry", out _));
         }
+        if (expectedModule == "designer")
+        {
+            Assert.Equal("Epic Designer is open.", Assert.IsType<TextContentBlock>(Assert.Single(result.Content)).Text);
+        }
         if (expectedModule is null)
         {
             Assert.Contains("Set MCP_MODULES", Assert.IsType<TextContentBlock>(Assert.Single(result.Content)).Text, StringComparison.Ordinal);
@@ -58,6 +68,19 @@ public sealed class EpicAppTests
             Assert.Equal(1, initialized.GetProperty("workspace").GetInt32());
             Assert.Equal(1, initialized.GetProperty("index").GetInt32());
         }
+    }
+
+    [Fact]
+    [EpicRequirement("designer-tool-only-launcher")]
+    public async Task OpenEpic_ToolOnlyDesignerAdvertisesItsBrowserLauncher()
+    {
+        await using ServerProcess server = await ServerProcess.StartAsync("designer", capabilities: new ClientCapabilities());
+
+        CallToolResult result = await server.Client.CallToolAsync("epic_open",
+            new Dictionary<string, object?> { ["module"] = "designer" });
+
+        Assert.False(result.IsError == true);
+        Assert.Contains("./epic.ps1 designer", Assert.IsType<TextContentBlock>(Assert.Single(result.Content)).Text, StringComparison.Ordinal);
     }
 
     [Fact]

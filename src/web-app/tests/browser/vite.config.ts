@@ -12,6 +12,7 @@ export default defineConfig({
       "@epic/web-ui": fileURLToPath(new URL("../../node_modules/@epic/web-ui", import.meta.url)) },
     dedupe: ["react", "react-dom", "highlight.js", "lowlight"],
   },
-  optimizeDeps: { include: ["highlight.js/lib/core"] },
+  // Read the local renderer module directly so its exports follow the checkout.
+  optimizeDeps: { include: ["highlight.js/lib/core"], exclude: ["@epic/web-ui/diagram-renderer"] },
   server: { fs: { allow: [fileURLToPath(new URL("../../../..", import.meta.url))] } },
 })

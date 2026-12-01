@@ -1,0 +1,40 @@
+import { readFileSync } from "node:fs"
+import type { FullConfig, Reporter, Suite } from "@playwright/test/reporter"
+
+const prefix = "@requirement:"
+const catalog = new URL("../../../../tests/Epic.ContractTests/Requirements/designer-business-acceptance.json", import.meta.url)
+
+export default class DesignerRequirementReporter implements Reporter {
+  private errors: string[] = []
+
+  onBegin(_config: FullConfig, suite: Suite) {
+    const { requirements } = JSON.parse(readFileSync(catalog, "utf8")) as {
+      requirements: Record<string, { suite: string }>
+    }
+    const expected = new Set(Object.keys(requirements).filter(id => requirements[id].suite === "browser"))
+    const covered = new Set<string>()
+    if (!expected.size) this.errors.push("The Designer catalog has no browser requirements.")
+
+    for (const test of suite.allTests()) {
+      const tags = test.tags.filter(tag => tag.startsWith(prefix))
+      if (/\bDesigner\b/.test(test.title) && tags.length === 0) {
+        this.errors.push("Missing browser requirement for " + test.title)
+      }
+      for (const tag of tags) {
+        const id = tag.slice(prefix.length)
+        if (!expected.has(id)) this.errors.push("Unknown browser requirement " + id + " on " + test.title)
+        covered.add(id)
+      }
+    }
+    for (const id of expected) {
+      if (!covered.has(id)) this.errors.push("No Playwright test covers " + id)
+    }
+  }
+
+  async onEnd() {
+    if (this.errors.length) {
+      for (const error of this.errors) console.error(error)
+      return { status: "failed" as const }
+    }
+  }
+}

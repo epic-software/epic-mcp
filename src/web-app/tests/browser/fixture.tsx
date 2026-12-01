@@ -2,6 +2,7 @@ import { useState } from "react"
 import { createRoot } from "react-dom/client"
 import { ThemeProvider } from "@epic/web-ui/components/theme-provider"
 import { IndexApp } from "@epic/index-ui/index-app.tsx"
+import { IndexDiagramRenderer, IndexMarkdown } from "@epic/index-ui/index-markdown.tsx"
 import { MarkdownTextarea } from "@epic/index-ui/markdown-textarea.tsx"
 import { DossierPanel } from "@epic/index-ui/dossier-panel.tsx"
 import { DossierEditor } from "@epic/index-ui/dossier-editor.tsx"
@@ -134,5 +135,15 @@ function Upload() {
     document.querySelector("output")!.textContent = JSON.stringify({ writes: uploadWrites, summaries: summaryRequests, uploadId: lastUploadId })}>Inspect uploads</button>
     <output aria-label="Upload operations" /></>
 }
+// The renderer has accounted for a thick stroke outside the drawing's unstroked bounds.
+const thickOutline = '<svg xmlns="http://www.w3.org/2000/svg" viewBox="-20 -20 140 140"><g><rect width="100" height="100" fill="none" stroke="black" stroke-width="15"/></g></svg>'
+const renderThickOutline = async () => thickOutline
+function IndexDiagram() {
+  const markdown = ["```mermaid", "flowchart TD; A[Outline]", "```"].join("\n")
+  return <IndexDiagramRenderer.Provider value={renderThickOutline}>
+    <IndexMarkdown markdown={markdown} emptyMessage="" />
+  </IndexDiagramRenderer.Provider>
+}
+
 const mode = new URLSearchParams(location.search).get("mode")
-createRoot(document.getElementById("root")!).render(<ThemeProvider>{mode === "dossier" ? <Dossier /> : mode === "callback" ? <CallbackFailure /> : mode === "reviews" ? <Reviews /> : mode === "upload" ? <Upload /> : <Markdown />}</ThemeProvider>)
+createRoot(document.getElementById("root")!).render(<ThemeProvider>{mode === "dossier" ? <Dossier /> : mode === "callback" ? <CallbackFailure /> : mode === "reviews" ? <Reviews /> : mode === "upload" ? <Upload /> : mode === "index-diagram" ? <IndexDiagram /> : <Markdown />}</ThemeProvider>)

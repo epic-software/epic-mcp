@@ -1,4 +1,5 @@
 using System.Text.Json;
+using Epic.Testing;
 using ModelContextProtocol.Client;
 using ModelContextProtocol.Protocol;
 using Xunit;
@@ -230,6 +231,25 @@ public sealed class WorkspaceContextTests
         JsonElement catalog = await Call(server, "index_catalog", new());
         JsonElement saved = Assert.Single(catalog.GetProperty("indexes").EnumerateArray());
         Assert.Equal(zulu, saved.GetProperty("workspaceId").GetGuid());
+    }
+
+    [Fact]
+    [EpicRequirement("designer-linked-workspace")]
+    public async Task OpenEpic_DesignerReceivesTheLinkedWorkspace()
+    {
+        await using ServerProcess server = await ServerProcess.StartAsync("designer");
+        Guid workspace = await Create(server, "Design");
+        await Link(server, workspace, "design-chat", "thread");
+
+        JsonElement opened = await Call(server, "epic_open", new()
+        {
+            ["module"] = "designer",
+            ["context"] = Context("design-chat")
+        });
+
+        Assert.Equal("designer", opened.GetProperty("module").GetString());
+        Assert.Equal(workspace, opened.GetProperty("linkedWorkspaceId").GetGuid());
+        Assert.False(opened.TryGetProperty("workspaceEntry", out _));
     }
 
     private static object Context(string thread) => new { authority = "test/account", threadId = thread, projectId = "project" };
