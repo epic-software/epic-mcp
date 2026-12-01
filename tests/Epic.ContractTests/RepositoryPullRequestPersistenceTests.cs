@@ -197,6 +197,11 @@ public sealed class RepositoryPullRequestPersistenceTests
             $"UPDATE FindingCommentPublications SET ReceiptJson = json_remove(ReceiptJson, '$.ClaimTarget') WHERE OperationKey = {key}", token));
 
         Pin(moved, "new-owner");
+        Assert.Equal(1, await db.Database.ExecuteSqlAsync($"""
+            INSERT INTO RepositoryRemotes (RepositoryId, Ordinal, OrganizationId, CloneUrl, ConnectionId, RepositoryLocator, ProviderIdentity)
+            SELECT RepositoryId, Ordinal + 1, OrganizationId, CloneUrl, ConnectionId, {"alias/repo"}, ProviderIdentity
+            FROM RepositoryRemotes WHERE lower(RepositoryId) = lower({repository})
+            """, token));
         FindingCommentReceipt fresh = await publisher.PostAsync(command with { OperationKey = Guid.NewGuid(), Body = "New owner" }, token);
         Assert.Equal(moved, fresh.Comment!.PullRequest.Repository);
         var after = new ReviewSession(database, new Origin(), new Source { TargetOverride = moved });

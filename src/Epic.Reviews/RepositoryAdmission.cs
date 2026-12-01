@@ -36,10 +36,19 @@ public static class RepositoryAdmission
     }
 
     /// <summary>
-    /// Returns the single verified GitHub route eligible to reconcile an owner transfer.
+    /// Returns the single verified GitHub route eligible to reconcile an owner transfer, even when
+    /// the catalog retains multiple locators for that connection and identity.
     /// </summary>
-    public static ProviderRepositoryDto? GitHubPin(RepositoryRegistration? registration) =>
-        registration?.HostedRepositories is [{ Identity: { Provider: "github" } identity }] ? identity : null;
+    public static ProviderRepositoryDto? GitHubPin(RepositoryRegistration? registration)
+    {
+        if (registration is null)
+        {
+            return null;
+        }
+
+        return registration.HostedRepositories.Select(remote => (remote.ConnectionId, remote.Identity))
+            .Distinct().Take(2).ToArray() is [{ Identity: { Provider: "github" } identity }] ? identity : null;
+    }
 
     /// <summary>
     /// Keeps transfer matching confined to the current verified route of the catalog repository.
