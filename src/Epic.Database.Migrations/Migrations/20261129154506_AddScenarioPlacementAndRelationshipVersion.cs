@@ -11,35 +11,40 @@ namespace Epic.Database.Migrations.Migrations;
 /// </summary>
 public partial class _20261129154506_AddScenarioPlacementAndRelationshipVersion : Migration
 {
+    // Matches the Unicode whitespace trimmed by scenario authoring.
+    private const string BlankCharacters = "char(9,10,11,12,13,32,133,160,5760,8192,8193,8194,8195,8196,8197,8198,8199,8200,8201,8202,8232,8233,8239,8287,12288)";
+
     /// <summary>
     /// Copies the placement that earlier builds kept inside the narrative document to the placement columns.
     /// </summary>
     /// <remarks>
-    /// Unnamed sections sort after named sections. Named sections and positions retain their prior defaults. Of
-    /// several overviews in one group only the first by scenario ID stays an overview, because the
-    /// application has always refused a second one and the unique index now does. A narrative that is not
+    /// Unnamed sections sort after named sections. Named sections and positions retain their prior defaults.
+    /// A valid overview names its section and group. Of several in the same group, only the first by ID stays an overview. A narrative that is not
     /// JSON is left alone: it keeps no placement and fails on read, as it did before.
     /// </remarks>
-    internal const string MovePlacementToColumns = """
-        UPDATE "DesignerScenarios" SET
-            "Section" = COALESCE(json_extract("Narrative", '$.Placement.Section'), ''),
-            "SectionGroup" = NULLIF(json_extract("Narrative", '$.Placement.Group'), ''),
-            "SectionOrder" = CASE
-                WHEN COALESCE(json_extract("Narrative", '$.Placement.Section'), '') = '' THEN 2147483647
-                ELSE MAX(COALESCE(json_extract("Narrative", '$.Placement.SectionOrder'), 0), 0)
-            END,
-            "Position" = MAX(COALESCE(json_extract("Narrative", '$.Placement.Position'), 0), 0),
-            "IsGroupOverview" = COALESCE(json_extract("Narrative", '$.Placement.IsGroupOverview'), 0) <> 0
-                AND NULLIF(json_extract("Narrative", '$.Placement.Group'), '') IS NOT NULL
+    internal const string MovePlacementToColumns = $$"""
+        WITH placement AS (
+            SELECT "WorkspaceId", "DomainId", "Id",
+                   trim(COALESCE(json_extract("Narrative", '$.Placement.Section'), ''), {{BlankCharacters}}) AS Section,
+                   NULLIF(trim(json_extract("Narrative", '$.Placement.Group'), {{BlankCharacters}}), '') AS SectionGroup,
+                   MAX(COALESCE(json_extract("Narrative", '$.Placement.SectionOrder'), 0), 0) AS SectionOrder,
+                   MAX(COALESCE(json_extract("Narrative", '$.Placement.Position'), 0), 0) AS Position,
+                   COALESCE(json_extract("Narrative", '$.Placement.IsGroupOverview'), 0) = 1 AS WantsOverview
+            FROM "DesignerScenarios"
+            WHERE CASE WHEN json_valid("Narrative") THEN json_type("Narrative", '$.Placement') = 'object' ELSE 0 END
+        )
+        UPDATE "DesignerScenarios" AS scenario SET
+            "Section" = own.Section,
+            "SectionGroup" = CASE WHEN own.Section <> '' THEN own.SectionGroup END,
+            "SectionOrder" = CASE WHEN own.Section = '' THEN 2147483647 ELSE own.SectionOrder END,
+            "Position" = own.Position,
+            "IsGroupOverview" = own.WantsOverview AND own.Section <> '' AND own.SectionGroup IS NOT NULL
                 AND NOT EXISTS (
-                    SELECT 1 FROM "DesignerScenarios" AS "kept"
-                    WHERE "kept"."WorkspaceId" = "DesignerScenarios"."WorkspaceId" AND "kept"."DomainId" = "DesignerScenarios"."DomainId"
-                        AND "kept"."Id" < "DesignerScenarios"."Id" AND json_valid("kept"."Narrative")
-                        AND COALESCE(json_extract("kept"."Narrative", '$.Placement.IsGroupOverview'), 0) <> 0
-                        AND COALESCE(json_extract("kept"."Narrative", '$.Placement.Section'), '')
-                            = COALESCE(json_extract("DesignerScenarios"."Narrative", '$.Placement.Section'), '')
-                        AND json_extract("kept"."Narrative", '$.Placement.Group') = json_extract("DesignerScenarios"."Narrative", '$.Placement.Group'))
-        WHERE json_valid("Narrative") AND json_type("Narrative", '$.Placement') = 'object';
+                    SELECT 1 FROM placement AS kept
+                    WHERE kept.WorkspaceId = own.WorkspaceId AND kept.DomainId = own.DomainId AND kept.Id < own.Id
+                        AND kept.WantsOverview AND kept.Section = own.Section AND kept.SectionGroup = own.SectionGroup)
+        FROM placement AS own
+        WHERE scenario.WorkspaceId = own.WorkspaceId AND scenario.DomainId = own.DomainId AND scenario.Id = own.Id;
         """;
 
     /// <summary>
@@ -79,11 +84,15 @@ public partial class _20261129154506_AddScenarioPlacementAndRelationshipVersion 
             nullable: true);
 
         // Adding the check with the last placement column preserves the existing table and its data.
-        migrationBuilder.Sql("""
+        migrationBuilder.Sql($$"""
             ALTER TABLE "DesignerScenarios" ADD COLUMN "SectionOrder" INTEGER
                 CONSTRAINT "CK_DesignerScenarios_Placement" CHECK (
-                    (Section IS NULL AND SectionGroup IS NULL AND SectionOrder IS NULL AND Position IS NULL AND IsGroupOverview = 0)
-                    OR (Section IS NOT NULL AND SectionOrder IS NOT NULL AND SectionOrder >= 0 AND Position IS NOT NULL AND Position >= 0));
+                    ((Section IS NULL AND SectionGroup IS NULL AND SectionOrder IS NULL AND Position IS NULL AND IsGroupOverview = 0)
+                    OR (Section IS NOT NULL AND SectionOrder IS NOT NULL AND SectionOrder >= 0 AND Position IS NOT NULL AND Position >= 0))
+                    AND IsGroupOverview IN (0, 1)
+                    AND (IsGroupOverview = 0 OR (
+                        Section IS NOT NULL AND trim(Section, {{BlankCharacters}}) <> ''
+                        AND SectionGroup IS NOT NULL AND trim(SectionGroup, {{BlankCharacters}}) <> '')));
             """);
 
         migrationBuilder.AddColumn<long>(

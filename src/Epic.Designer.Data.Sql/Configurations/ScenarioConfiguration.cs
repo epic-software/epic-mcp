@@ -14,8 +14,11 @@ internal sealed class ScenarioConfiguration : IEntityTypeConfiguration<ScenarioR
     public void Configure(EntityTypeBuilder<ScenarioRow> builder)
     {
         builder.ToTable("DesignerScenarios", table => table.HasCheckConstraint("CK_DesignerScenarios_Placement",
-            "(Section IS NULL AND SectionGroup IS NULL AND SectionOrder IS NULL AND Position IS NULL AND IsGroupOverview = 0) " +
-            "OR (Section IS NOT NULL AND SectionOrder IS NOT NULL AND SectionOrder >= 0 AND Position IS NOT NULL AND Position >= 0)"));
+            "((Section IS NULL AND SectionGroup IS NULL AND SectionOrder IS NULL AND Position IS NULL AND IsGroupOverview = 0) " +
+            "OR (Section IS NOT NULL AND SectionOrder IS NOT NULL AND SectionOrder >= 0 AND Position IS NOT NULL AND Position >= 0)) " +
+            "AND IsGroupOverview IN (0, 1) AND (IsGroupOverview = 0 OR (" +
+            "Section IS NOT NULL AND trim(Section, char(9,10,11,12,13,32,133,160,5760,8192,8193,8194,8195,8196,8197,8198,8199,8200,8201,8202,8232,8233,8239,8287,12288)) <> '' " +
+            "AND SectionGroup IS NOT NULL AND trim(SectionGroup, char(9,10,11,12,13,32,133,160,5760,8192,8193,8194,8195,8196,8197,8198,8199,8200,8201,8202,8232,8233,8239,8287,12288)) <> ''))"));
         builder.HasKey(row => new { row.WorkspaceId, row.DomainId, row.Id });
         // Serves the catalogue order and the read of one section.
         builder.HasIndex(row => new { row.WorkspaceId, row.DomainId, row.Section, row.Position });

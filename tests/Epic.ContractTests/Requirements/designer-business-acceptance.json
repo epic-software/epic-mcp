@@ -14,7 +14,7 @@
     },
     "designer-placement-upgrade": {
       "suite": "contract",
-      "description": "Preparing a prior Designer database preserves extra scenario columns and their values. The upgrade moves retained placement to the catalogue columns, keeps positions, places unnamed sections after named sections, leaves scenarios without placement unfiled, and rejects incomplete placements."
+      "description": "Preparing a prior Designer database preserves extra scenario columns and their values. The upgrade moves retained placement to the catalogue columns, keeps positions, places unnamed sections after named sections, leaves scenarios without placement unfiled, and rejects incomplete placements. The overview flag is boolean. An overview requires a named section and a nonblank group. The upgrade clears invalid and duplicate overviews while retaining the first valid overview in each group."
     },
     "designer-typed-deployment": {
       "suite": "contract",
