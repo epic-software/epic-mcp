@@ -51,8 +51,11 @@ internal sealed class DesignerEvidenceSession(DesignerDbContext db) : IDesignerE
     public AssessmentRecord[] LatestUpdates(Guid workspaceId, Guid[] steps, string? requirementId = null)
     {
         DbSet<UpdateRow> updates = db.Set<UpdateRow>();
+        DbSet<StepRequirementRow> links = db.Set<StepRequirementRow>();
         IQueryable<UpdateRow> latest = updates.Where(row => row.WorkspaceId == workspaceId && steps.Contains(row.StepId)
-            && (requirementId == null || row.RequirementId == requirementId) &&
+            && (requirementId == null || row.RequirementId == requirementId)
+            && links.Any(link => link.WorkspaceId == row.WorkspaceId && link.StepId == row.StepId
+                && link.RequirementId == row.RequirementId && link.UnlinkedAtUtc == null) &&
             !updates.Any(next => next.WorkspaceId == row.WorkspaceId && next.StepId == row.StepId &&
                 next.RequirementId == row.RequirementId && next.GitRepositorySourceId == row.GitRepositorySourceId &&
                 next.RefName == row.RefName && next.Sequence > row.Sequence));

@@ -30,11 +30,11 @@
     },
     "designer-step-requirements": {
       "suite": "contract",
-      "description": "One workspace requirement ID and description can apply to several steps. Linking returns the association and current wording. Unlinking one step preserves the other step's link. The MCP list returns a structured object with a requirements array containing each ID, description and wording version. The array is empty when there are no requirements. Each step has its own implementation history. Unlinking, relinking and retirement preserve history. MCP clients receive destructive hints when editing shared wording or unlinking a requirement."
+      "description": "One workspace requirement ID and description can apply to several steps. Each step has its own implementation history. Unlinking, relinking and retirement preserve history while active views reflect applicability. Linking returns the association and current wording. Authorized assessments are read through traces. Scenario trace queries only load assessments for active step requirement links. The MCP list returns a structured object with a requirements array containing each ID, description and wording version. The array is empty when there are no requirements. MCP clients receive destructive hints when editing shared wording or unlinking a requirement."
     },
     "designer-hosted-evidence": {
       "suite": "contract",
-      "description": "An assessment retains the exact reviewed commit, excerpts, file change commits, and wording. A matching preview is reusable if the branch advances. A NoImplementationFound assessment can reuse that baseline without recording any code locations. Source labels are current on reads and fixed in the original receipt. Inaccessible assessments are hidden on direct reads. Hidden sources stay out of the source list. Invalid provider metadata is treated as an unavailable source and logs the retained source ID and a sanitized validation reason."
+      "description": "An assessment retains the exact reviewed commit, excerpts, file change commits, and wording. A matching preview is reusable if the branch advances. A NoImplementationFound assessment can reuse that baseline without recording any code locations. Source labels are current on reads and fixed in the original receipt. Outages suppress inaccessible evidence and report that availability is incomplete. Hidden sources stay out of the source list. Invalid provider metadata is treated as an unavailable source without hiding authorized evidence from other sources, and logs the retained source ID and a sanitized validation reason."
     },
     "designer-checkout-binding": {
       "suite": "contract",
@@ -58,7 +58,7 @@
     },
     "designer-scoped-storage": {
       "suite": "contract",
-      "description": "Workflow writes load only the edited flows and their neighbors."
+      "description": "Workflow writes load only the edited flows and their neighbors. Traces fetch only the requirements and sources reached by the selected scenario."
     },
     "designer-placement-upgrade": {
       "suite": "contract",
@@ -71,6 +71,10 @@
     "designer-archive-evidence": {
       "suite": "contract",
       "description": "A reviewer may select an exact relative UTF-8 entry in a bounded Git-tracked ZIP package using a forward-slash path. ZIP entries exported with Windows separators resolve to the same path, and ambiguous normalized entries, directories and explicitly identified non-regular files are rejected. An inspection opens each selected ZIP once and reuses its normalized entry lookup for every selected member. Inspection retains the entry path and range, the package path and last change, and the exact excerpt from the inspected branch head. Recording requires the same entry and range as the preview. Distinct archive entries can cite the same range within one update. A repeated citation to the same entry or direct file and range is rejected."
+    },
+    "designer-work-item-references": {
+      "suite": "contract",
+      "description": "Scenario and requirement associations share one work-item identity per workspace, selected provider connection and canonical provider ID. Linking stores the verified title and repeated or concurrent links converge. Reads show the current provider metadata only when accessible. Unlinking remains possible during provider denial and removes only the selected association. A shared metadata deadline leaves unresolved references available for unlink and preserves caller cancellation. Lists use opaque reference ID order whether or not provider metadata is visible."
     },
     "designer-scoped-work-item-provider": {
       "suite": "contract",
