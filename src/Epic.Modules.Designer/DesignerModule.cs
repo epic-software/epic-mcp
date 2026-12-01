@@ -26,11 +26,12 @@ public sealed class DesignerModule : IMcpModule
     public IReadOnlyCollection<McpFeature> Features =>
     [
         .. DesignerDefinitionTools.Features,
+        .. DesignerProcessTools.Features,
     ];
 
     /// <inheritdoc />
     public IReadOnlyCollection<ModuleCapability> Capabilities =>
-        [new(DesignerActions.Read, "designer_domain_read"), new(DesignerActions.Write, "designer_domain_save")];
+        [new(DesignerActions.Read, "designer_domain_read"), new(DesignerActions.Write, DesignerProcessTools.FlowSaveName)];
 
     /// <inheritdoc />
     public void ConfigureServices(IServiceCollection services) => ConfigureServices(services, EpicDatabase.ResolvePath());
@@ -43,12 +44,14 @@ public sealed class DesignerModule : IMcpModule
         services.AddDesignerPersistence(databasePath);
         services.TryAddSingleton(TimeProvider.System);
         services.AddSingleton<IDesignerDefinitions, DesignerDefinitions>();
+        services.AddSingleton<IDesignerProcesses, DesignerProcesses>();
     }
 
     /// <inheritdoc />
     public void ConfigureMcp(IMcpServerBuilder server) =>
         server
-            .WithTools<DesignerDefinitionTools>();
+            .WithTools<DesignerDefinitionTools>()
+            .WithTools<DesignerProcessTools>();
 
     /// <inheritdoc />
     public ValueTask InitializeAsync(IServiceProvider services, CancellationToken cancellationToken) =>

@@ -20,6 +20,7 @@ public static class DesignerPersistence
         services.AddDbContextFactory<DesignerDbContext>(options => EpicDatabase.Configure(options, path));
         services.AddSingleton<DesignerUnitOfWork>();
         Register<IDesignerDefinitionReader, IDesignerDefinitionWriter>(services, db => new DesignerDefinitionsSession(db));
+        Register<IDesignerProcessReader, IDesignerProcessWriter>(services, db => new DesignerProcessesSession(db));
     }
 
     /// <summary>

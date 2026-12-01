@@ -1,0 +1,42 @@
+using Epic.Designer.Contracts;
+using Epic.Designer.Domain;
+using Authoring = Epic.Designer.Contracts.ScenarioNarrative;
+using Narrative = Epic.Designer.Domain.ScenarioNarrative;
+
+namespace Epic.Designer;
+
+/// <summary>
+/// Keeps Designer projections consistent across workflow boundaries.
+/// </summary>
+internal static class DesignerViews
+{
+    /// <summary>
+    /// Maps a scenario and its full narrative to the scenario detail contract.
+    /// </summary>
+    internal static ScenarioDetail Map(Scenario value)
+    {
+        Narrative narrative = value.Narrative;
+        var response = new Authoring(narrative.BusinessPurpose, new(narrative.Preconditions.ToArray(), narrative.Assumptions.ToArray()),
+            new(narrative.Participant, narrative.Trigger, narrative.InformationUsed.ToArray(), narrative.Actions.ToArray()),
+            narrative.SuccessfulOutcome.ToArray(),
+            narrative.AlternativeOutcomes.Select(outcome => new ScenarioOutcome(outcome.Title, outcome.Outcome, outcome.Unresolved)).ToArray(),
+            narrative.OpenQuestions.Select(question => new ScenarioQuestion(question.Question, question.Blocks)).ToArray(),
+            narrative.SourceSections, value.Placement is { } placement
+                ? new(placement.Section, placement.Group, placement.SectionOrder, placement.Position, placement.IsGroupOverview) : null, narrative.ProcessDiagram);
+        return new(value.WorkspaceId, value.DomainId, value.Id, value.Title, response, value.ProcessFlowId, value.Version);
+    }
+
+    /// <summary>
+    /// Maps a process flow to its detail contract with parent, position and structure version.
+    /// </summary>
+    internal static ProcessFlowDetail Map(ProcessFlow value) =>
+        new(value.Id, value.Name, value.ParentFlowId, value.Position, value.StructureVersion);
+
+    /// <summary>
+    /// Maps a process step to its detail contract, adding the wording version of its description.
+    /// </summary>
+    internal static ProcessStepDetail Map(ProcessStep value) =>
+        new(value.Id, value.ProcessFlowId, value.Label, value.Description, value.Position, value.RetiredAtUtc,
+            Requirement.VersionOf(value.Description));
+
+}

@@ -34,7 +34,40 @@ internal static class DesignerRules
     }
 
     /// <summary>
-    /// Runs a domain action, translating DefinitionConflictException to
+    /// Throws DesignerValidationException naming the label when the ID is empty.
+    /// </summary>
+    internal static void RequireId(Guid id, string label)
+    {
+        if (id == Guid.Empty)
+        {
+            throw new DesignerValidationException(label + " is required.");
+        }
+    }
+
+    /// <summary>
+    /// Throws DesignerNotFoundException when the workspace has no domain with the ID.
+    /// </summary>
+    internal static void RequireDomain(IDesignerProcessReader reader, Guid workspaceId, string domainId)
+    {
+        if (!reader.DomainExists(workspaceId, domainId))
+        {
+            throw new DesignerNotFoundException("The domain is unavailable.");
+        }
+    }
+
+    /// <summary>
+    /// Throws DesignerConflictException when the expected version differs from the current one.
+    /// </summary>
+    internal static void RequireVersion(long? expected, long? actual)
+    {
+        if (expected != actual)
+        {
+            throw new DesignerConflictException("The model changed. Reload it before editing.");
+        }
+    }
+
+    /// <summary>
+    /// Runs a domain action, translating FlowConflictException and DefinitionConflictException to
     /// DesignerConflictException and DefinitionRuleException to DesignerValidationException.
     /// </summary>
     internal static T Validate<T>(Func<T> action)
@@ -43,7 +76,7 @@ internal static class DesignerRules
         {
             return action();
         }
-        catch (Exception error) when (error is DefinitionConflictException)
+        catch (Exception error) when (error is FlowConflictException or DefinitionConflictException)
         {
             throw new DesignerConflictException(error.Message);
         }
@@ -52,5 +85,17 @@ internal static class DesignerRules
             throw new DesignerValidationException(error.Message);
         }
     }
+
+    /// <summary>
+    /// Returns the scenario, or throws DesignerNotFoundException when the domain lacks it.
+    /// </summary>
+    internal static Scenario GetScenario(IDesignerHierarchyReader reader, Guid workspaceId, string domainId, string scenarioId) =>
+        reader.Scenario(workspaceId, domainId, scenarioId) ?? throw new DesignerNotFoundException("The scenario is unavailable.");
+
+    /// <summary>
+    /// Returns the process step, or throws DesignerNotFoundException when the workspace lacks it.
+    /// </summary>
+    internal static ProcessStep GetStep(IDesignerStepLookup reader, Guid workspaceId, Guid stepId) =>
+        reader.FindStep(workspaceId, stepId) ?? throw new DesignerNotFoundException("The process step is unavailable.");
 
 }
