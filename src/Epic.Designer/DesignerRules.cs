@@ -93,9 +93,38 @@ internal static class DesignerRules
         reader.Scenario(workspaceId, domainId, scenarioId) ?? throw new DesignerNotFoundException("The scenario is unavailable.");
 
     /// <summary>
+    /// Throws DesignerConflictException when the caller's expected SHA-256 wording version
+    /// differs from the version of the current wording.
+    /// </summary>
+    internal static void RequireWording(string expected, string wording)
+    {
+        if (!string.Equals(expected, Requirement.VersionOf(wording), StringComparison.OrdinalIgnoreCase))
+        {
+            throw new DesignerConflictException("The reviewed wording changed. Reload it before continuing.");
+        }
+    }
+
+    /// <summary>
     /// Returns the process step, or throws DesignerNotFoundException when the workspace lacks it.
     /// </summary>
     internal static ProcessStep GetStep(IDesignerStepLookup reader, Guid workspaceId, Guid stepId) =>
         reader.FindStep(workspaceId, stepId) ?? throw new DesignerNotFoundException("The process step is unavailable.");
+
+    /// <summary>
+    /// Returns the requirement, or throws DesignerNotFoundException when the workspace lacks it.
+    /// </summary>
+    internal static Requirement GetRequirement(IDesignerRequirementLookup reader, Guid workspaceId, string requirementId) =>
+        reader.Requirement(workspaceId, requirementId) ?? throw new DesignerNotFoundException("The requirement is unavailable.");
+
+    /// <summary>
+    /// Throws DesignerConflictException when the process step is retired.
+    /// </summary>
+    internal static void RequireActive(ProcessStep step)
+    {
+        if (step.RetiredAtUtc is not null)
+        {
+            throw new DesignerConflictException("The process step is retired.");
+        }
+    }
 
 }

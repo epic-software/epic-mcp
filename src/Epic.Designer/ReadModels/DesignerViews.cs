@@ -39,4 +39,10 @@ internal static class DesignerViews
         new(value.Id, value.ProcessFlowId, value.Label, value.Description, value.Position, value.RetiredAtUtc,
             Requirement.VersionOf(value.Description));
 
+    /// <summary>
+    /// Maps a requirement to its detail contract, adding the wording version of its description.
+    /// </summary>
+    internal static RequirementDetail Map(Requirement value) =>
+        new(value.Id, value.Description, Requirement.VersionOf(value.Description));
+
 }

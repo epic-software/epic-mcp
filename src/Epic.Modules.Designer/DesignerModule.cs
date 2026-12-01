@@ -27,6 +27,7 @@ public sealed class DesignerModule : IMcpModule
     [
         .. DesignerDefinitionTools.Features,
         .. DesignerProcessTools.Features,
+        .. DesignerRequirementTools.Features,
     ];
 
     /// <inheritdoc />
@@ -45,13 +46,15 @@ public sealed class DesignerModule : IMcpModule
         services.TryAddSingleton(TimeProvider.System);
         services.AddSingleton<IDesignerDefinitions, DesignerDefinitions>();
         services.AddSingleton<IDesignerProcesses, DesignerProcesses>();
+        services.AddSingleton<IDesignerRequirements, DesignerRequirements>();
     }
 
     /// <inheritdoc />
     public void ConfigureMcp(IMcpServerBuilder server) =>
         server
             .WithTools<DesignerDefinitionTools>()
-            .WithTools<DesignerProcessTools>();
+            .WithTools<DesignerProcessTools>()
+            .WithTools<DesignerRequirementTools>();
 
     /// <inheritdoc />
     public ValueTask InitializeAsync(IServiceProvider services, CancellationToken cancellationToken) =>

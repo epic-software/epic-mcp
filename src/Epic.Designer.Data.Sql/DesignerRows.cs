@@ -43,6 +43,16 @@ internal static class DesignerRows
         new(row.WorkspaceId, row.DomainId, row.Id, row.ProcessFlowId, row.Label, row.Description, row.Position, row.RetiredAtUtc);
 
     /// <summary>
+    /// Maps a step requirement row to a step requirement link, including when it was unlinked.
+    /// </summary>
+    internal static StepRequirement ToLink(StepRequirementRow row) => new(row.WorkspaceId, row.StepId, row.RequirementId, row.UnlinkedAtUtc);
+
+    /// <summary>
+    /// Maps a requirement row to a requirement with its ID and description.
+    /// </summary>
+    internal static Requirement ToRequirement(RequirementRow row) => new(row.Id, row.Description);
+
+    /// <summary>
     /// Updates one tracked row or adds it when the key is new.
     /// </summary>
     internal static void Put<T>(DesignerDbContext db, T row, params object[] key) where T : class

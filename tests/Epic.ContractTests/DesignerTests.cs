@@ -104,6 +104,81 @@ public sealed class DesignerTests
     }
 
     /// <summary>
+    /// Retains one definition and independent applicability for each adopting step.
+    /// </summary>
+    [Fact]
+    [EpicRequirement("designer-step-requirements")]
+    public async Task SharedRequirement_PersistsIndependentStepLinks()
+    {
+        await using Fixture app = await Fixture.CreateAsync();
+        string domain = app.Definitions.SaveDomain(s_workspace, null, DomainInput(), Cancellation).Id;
+        var flow = Guid.NewGuid();
+        var supported = Guid.NewGuid();
+        var unreviewed = Guid.NewGuid();
+        app.Processes.SaveFlow(new(s_workspace, domain, flow, "Review", null, null,
+            Steps: [new(supported, "Build", "Build quote", 0), new(unreviewed, "Buy", "Buy energy", 1)]), Cancellation);
+        StepRequirementLinkReceipt first = app.Requirements.LinkRequirement(new(s_workspace, supported, " Req-01 ", "Record the price."), Cancellation);
+        StepRequirementLinkReceipt second = app.Requirements.LinkRequirement(new(s_workspace, unreviewed, "req-01"), Cancellation);
+        Assert.Equal(first.Requirement, second.Requirement);
+        Assert.Equal("REQ-01", second.Requirement.Id);
+        Assert.Throws<DesignerConflictException>(() => app.Requirements.LinkRequirement(new(s_workspace, unreviewed, "Req-01", "Different text."), Cancellation));
+        Assert.Single(app.Requirements.ListRequirements(s_workspace, Cancellation));
+        Assert.Null(app.StoredLink(supported).UnlinkedAtUtc);
+        Assert.Null(app.StoredLink(unreviewed).UnlinkedAtUtc);
+        app.Requirements.UnlinkRequirement(s_workspace, supported, "req-01", Cancellation);
+        Assert.NotNull(app.StoredLink(supported).UnlinkedAtUtc);
+        Assert.Null(app.StoredLink(unreviewed).UnlinkedAtUtc);
+        app.Requirements.LinkRequirement(new(s_workspace, supported, "req-01"), Cancellation);
+        Assert.Null(app.StoredLink(supported).UnlinkedAtUtc);
+        RequirementDetail edited = app.Requirements.EditRequirement(new(s_workspace, "req-01", "Updated wording.",
+            first.Requirement.DescriptionVersion), Cancellation);
+        Assert.Throws<DesignerConflictException>(() => app.Requirements.EditRequirement(new(s_workspace, "req-01", "Stale wording.",
+            first.Requirement.DescriptionVersion), Cancellation));
+        Assert.Equal("Updated wording.", edited.Description);
+    }
+
+    /// <summary>
+    /// Keeps the requirement list readable as a structured MCP object even when the workspace has no requirements.
+    /// </summary>
+    [Fact]
+    [EpicRequirement("designer-step-requirements")]
+    public async Task RequirementList_McpReturnsAnObjectWithRequirementRows()
+    {
+        await using WireFixture fixture = await WireFixture.StartAsync(new DesignerModule());
+        var workspace = new WorkspaceModel(s_workspace, WorkspaceCatalogScope.OrganizationId, "designer-wire", "Designer wire fixture");
+        var paths = new Dictionary<Guid, (string Path, string? ShortName)>();
+        Assert.True(fixture.Services.GetRequiredService<IWorkspaceRegistrationStorageService>().TryRegister(workspace, paths, Cancellation));
+
+        Assert.Empty((await ListRequirements()).EnumerateArray());
+
+        string domain = fixture.Services.GetRequiredService<IDesignerDefinitions>().SaveDomain(s_workspace, null, DomainInput(), Cancellation).Id;
+        var step = Guid.NewGuid();
+        fixture.Services.GetRequiredService<IDesignerProcesses>().SaveFlow(new(s_workspace, domain, Guid.NewGuid(), "Review", null, null,
+            Steps: [new(step, "Build", "Build quote", 0)]), Cancellation);
+        StepRequirementLinkReceipt linked = fixture.Services.GetRequiredService<IDesignerRequirements>()
+            .LinkRequirement(new(s_workspace, step, "req-01", "Record the price."), Cancellation);
+
+        JsonElement row = Assert.Single((await ListRequirements()).EnumerateArray());
+        Assert.Equal("REQ-01", row.GetProperty("id").GetString());
+        Assert.Equal("Record the price.", row.GetProperty("description").GetString());
+        Assert.Equal(linked.Requirement.DescriptionVersion, row.GetProperty("descriptionVersion").GetString());
+
+        async Task<JsonElement> ListRequirements()
+        {
+            CallToolResult result = await fixture.Client.CallToolAsync("designer_requirement_list",
+                new Dictionary<string, object?> { ["workspaceId"] = s_workspace }, cancellationToken: Cancellation);
+            string text = Assert.IsType<TextContentBlock>(Assert.Single(result.Content)).Text;
+            Assert.False(result.IsError == true, text);
+            Assert.NotNull(result.StructuredContent);
+            JsonElement structured = result.StructuredContent!.Value;
+            Assert.Equal(JsonValueKind.Object, structured.ValueKind);
+            using var document = JsonDocument.Parse(text);
+            Assert.True(JsonElement.DeepEquals(structured, document.RootElement));
+            return structured.GetProperty("requirements");
+        }
+    }
+
+    /// <summary>
     /// Preserves the previous module's domain and concept ownership rules through the new application boundary.
     /// </summary>
     [Fact]
@@ -464,7 +539,7 @@ public sealed class DesignerTests
             .Order(StringComparer.Ordinal).ToArray();
 
         Assert.Equal(["designer_concept_save", "designer_domain_save", "designer_field_remove", "designer_field_save",
-            "designer_relationship_remove", "designer_relationship_save"], destructive);
+            "designer_relationship_remove", "designer_relationship_save", "designer_requirement_edit", "designer_requirement_unlink"], destructive);
     }
 
     /// <summary>
@@ -720,6 +795,10 @@ public sealed class DesignerTests
         public IDesignerDefinitions Definitions => services.GetRequiredService<IDesignerDefinitions>();
         public IDesignerProcesses Processes => services.GetRequiredService<IDesignerProcesses>();
         public IWorkspaceCatalogQueryService Catalog => services.GetRequiredService<IWorkspaceCatalogQueryService>();
+        public IDesignerRequirements Requirements => services.GetRequiredService<IDesignerRequirements>();
+        public StepRequirement StoredLink(Guid step) => services.GetRequiredService<IDesignerStore<IDesignerRequirementReader, IDesignerRequirementWriter>>()
+            .Read(reader => reader.Link(s_workspace, step, "REQ-01")!, Cancellation);
+
         public DesignerQueryLog Queries => queries;
         public string DatabasePath => Path.Combine(directory.Path, "designer.db");
 
