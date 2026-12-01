@@ -1,0 +1,62 @@
+using System.Collections.Concurrent;
+using Microsoft.Extensions.Logging;
+using Xunit;
+
+namespace Epic.ContractTests;
+
+/// <summary>
+/// Verifies the predicates actually sent by EF without issuing custom SQL.
+/// </summary>
+internal sealed class DesignerQueryLog : ILoggerProvider, ILogger
+{
+    private readonly ConcurrentQueue<string> _commands = new();
+
+    /// <inheritdoc />
+    public ILogger CreateLogger(string categoryName) => this;
+
+    /// <inheritdoc />
+    public void Dispose()
+    {
+    }
+
+    /// <inheritdoc />
+    public IDisposable? BeginScope<TState>(TState state) where TState : notnull => null;
+
+    /// <inheritdoc />
+    public bool IsEnabled(LogLevel logLevel) => logLevel >= LogLevel.Information;
+
+    /// <inheritdoc />
+    public void Log<TState>(LogLevel logLevel, EventId eventId, TState state, Exception? exception, Func<TState, Exception?, string> formatter)
+    {
+        if (eventId.Id == 20101)
+        {
+            _commands.Enqueue(formatter(state, exception));
+        }
+    }
+
+    /// <summary>
+    /// Starts a new operation's command capture.
+    /// </summary>
+    internal void Clear() => _commands.Clear();
+
+    /// <summary>
+    /// Reads the generated WHERE clauses for a selected table.
+    /// </summary>
+    internal string[] Predicates(string table) => _commands.Where(command => command.Contains($"FROM \"{table}\"", StringComparison.Ordinal))
+        .Select(command =>
+        {
+            int start = command.IndexOf("WHERE ", StringComparison.Ordinal);
+            return start >= 0 ? command[start..] : "";
+        })
+        .ToArray();
+
+    /// <summary>
+    /// Requires every read of the selected table to include the expected scope.
+    /// </summary>
+    internal void AssertReadsAreScopedTo(string table, string column)
+    {
+        string[] predicates = Predicates(table);
+        Assert.NotEmpty(predicates);
+        Assert.All(predicates, predicate => Assert.Contains($"\"{column}\"", predicate, StringComparison.Ordinal));
+    }
+}

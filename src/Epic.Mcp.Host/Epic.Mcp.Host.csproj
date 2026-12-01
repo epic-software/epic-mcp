@@ -8,6 +8,7 @@
     <ProjectReference Include="../Epic.Modules.Workspace/Epic.Modules.Workspace.csproj" />
     <ProjectReference Include="../Epic.Modules.Index/Epic.Modules.Index.csproj" />
     <ProjectReference Include="../Epic.Modules.WorkspaceCatalog/Epic.Modules.WorkspaceCatalog.csproj" />
+    <ProjectReference Include="../Epic.Modules.Designer/Epic.Modules.Designer.csproj" />
     <ProjectReference Include="../Epic.Modules.Reviews/Epic.Modules.Reviews.csproj" />
 
     <ProjectReference Include="../Epic.Configuration/Epic.Configuration.csproj" />

@@ -39,6 +39,7 @@ public sealed class LayeringTests
     [InlineData("Epic.Workspace")]
     [InlineData("Epic.Reviews")]
     [InlineData("Epic.Index")]
+    [InlineData("Epic.Designer")]
     public void FeatureProjects_DoNotDependOnAdaptersOrOtherFeatureImplementations(string project)
     {
         Assert.All(ProjectDependencies(project), dependency =>
@@ -55,7 +56,9 @@ public sealed class LayeringTests
     [InlineData("Epic.Index")]
     [InlineData("Epic.Reviews.Data.Sql")]
     [InlineData("Epic.Index.Data.Sql")]
+    [InlineData("Epic.Designer")]
     [InlineData("Epic.Designer.Data.Sql")]
+    [InlineData("Epic.Modules.Designer")]
     public void CatalogConsumers_DoNotReferenceWorkspaceImplementationProjects(string project)
     {
         Assert.DoesNotContain(ProjectDependencies(project), dependency =>
@@ -130,6 +133,19 @@ public sealed class LayeringTests
             dependency.Contains(".Data.Sql", StringComparison.Ordinal) && dependency != project);
     }
 
+    /// <summary>
+    /// Keeps provider access with Workspace, which owns the provider connections. Designer reads hosted
+    /// repositories and work items through Workspace contracts only.
+    /// </summary>
+    [Theory]
+    [InlineData("Epic.Designer")]
+    [InlineData("Epic.Designer.Data.Sql")]
+    [InlineData("Epic.Modules.Designer")]
+    public void Designer_LeavesProviderAccessToWorkspace(string project)
+    {
+        Assert.DoesNotContain(ProjectDependencies(project), dependency =>
+            dependency.StartsWith("Epic.Connectors.", StringComparison.Ordinal) || dependency.EndsWith(".Data.Providers", StringComparison.Ordinal));
+    }
 
     /// <summary>
     /// Keeps the Workspace provider adapters behind the published Workspace boundary, wired by the Workspace module.
