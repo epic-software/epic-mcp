@@ -56,7 +56,7 @@ public sealed class WorkspaceModule : IMcpModule, IMcpAppHost
     /// <summary>
     /// Prevents hosts from reusing a cached view that lacks Designer's process diagram.
     /// </summary>
-    public const string AppUri = "ui://epic/workspace/v10/app.html";
+    public const string AppUri = "ui://epic/workspace/v11/app.html";
 
     /// <inheritdoc/>
     public string AppResourceUri => AppUri;

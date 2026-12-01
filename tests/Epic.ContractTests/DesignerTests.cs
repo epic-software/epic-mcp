@@ -957,7 +957,20 @@ public sealed class DesignerTests
             Task.Run(() => app.WorkItems.LinkRequirementAsync(s_workspace, "req-01", provider.Id, "42", Cancellation), Cancellation),
             Task.Run(() => app.WorkItems.LinkRequirementAsync(s_workspace, "REQ-02", provider.Id, "42", Cancellation), Cancellation));
         Guid referenceId = links[0].ReferenceId;
-        Assert.All(links, link => Assert.Equal(referenceId, link.ReferenceId));
+        Assert.All(links, link =>
+        {
+            Assert.Equal(referenceId, link.ReferenceId);
+            Assert.Equal("approved", link.Item?.Organization);
+        });
+
+        DesignerProvider other = app.Sources.RegisterProvider(
+            new(s_workspace, "AzureDevOps", new("https://dev.azure.com/another")), Cancellation);
+        WorkItemLinkDetail sameNumber = await app.WorkItems.LinkScenarioAsync(s_workspace, domain, "acquire", other.Id, "42", Cancellation);
+        Assert.NotEqual(referenceId, sameNumber.ReferenceId);
+        WorkItemLinks scoped = await app.WorkItems.ReadScenarioAsync(s_workspace, domain, "acquire", Cancellation);
+        Assert.Equal(["another", "approved"], scoped.References.Select(link => link.Item?.Organization).Order(StringComparer.Ordinal));
+        app.WorkItems.UnlinkScenario(s_workspace, domain, "acquire", sameNumber.ReferenceId, Cancellation);
+        Assert.Equal(referenceId, Assert.Single((await app.WorkItems.ReadScenarioAsync(s_workspace, domain, "acquire", Cancellation)).References).ReferenceId);
 
         app.Boards.Title = "Current board title";
         ScenarioTrace trace = await app.Traces.ReadScenarioTraceAsync(s_workspace, domain, "acquire", Cancellation);
@@ -1500,7 +1513,7 @@ public sealed class DesignerTests
                 await WaitForMetadata(cancellationToken);
             }
 
-            return new(locator, locator, Title, new(connection.ServiceUrl, $"Sales/_workitems/edit/{locator}"));
+            return new(locator, locator, Title, new(connection.ServiceUrl, $"Sales/_workitems/edit/{locator}"), connection.ServiceUrl.AbsolutePath.Trim('/'));
         }
     }
 

@@ -17,11 +17,12 @@ if (params.has("view")) {
   const guideCatalog = profile === "narrow" || staleReadonly
   const alpha = { id: "workspace-1", name: "Alpha", code: "ALP", repositories: [] }
   const zulu = { id: "workspace-2", name: "Zulu", code: "ZUL", repositories: [] }
+  const workItemView = profile === "designer-work-items"
   const reorderView = profile === "designer-reorder"
   let rejectReorder = params.has("rejectFirstOrder")
   const refreshView = profile === "designer-refresh"
   let rejectCatalogRefresh = false
-  const designScenarios = profile === "designer-scenarios" || reorderView || refreshView
+  const designScenarios = profile === "designer-scenarios" || workItemView || reorderView || refreshView
   const designer = profile === "designer" || designScenarios
   const scoped = profile === "linked-index" || profile === "scoped-index" || profile === "scoped-workspace" || profile === "draft-scope" || designer
   const workspaces = scoped ? [alpha, zulu] : [
@@ -113,6 +114,47 @@ if (params.has("view")) {
       externalOrder.steps[0].label = "Verify refreshed order"
     }, { once: true })
   }
+  const requirement = { id: "ORDER-01", description: "Keep the delivery point on the order when validation succeeds." }
+  const unlinkedRequirement = { id: "ORDER-02", description: "Keep the original order reference." }
+  const workItemConnection = { id: "boards-provider", provider: "AzureDevOps", serviceUrl: "https://dev.azure.com/example" }
+  const otherConnection = { id: "other-boards-provider", provider: "AzureDevOps", serviceUrl: "https://dev.azure.com/other" }
+  const referenceIds: Record<string, string> = { "42": "ref-a", "17": "ref-b", "99": "ref-c", "43": "ref-d" }
+  const boardItem = (id: string, title: string, organization = "example") => ({
+    referenceId: organization === "example" ? referenceIds[id] ?? "ref-" + id : "other-ref-" + id,
+    item: { displayKey: id, title, organization, url: "https://dev.azure.com/" + organization + "/Orders/_workitems/edit/" + id },
+  })
+  const directWorkItems = params.has("noWorkItemProviders") ? [] : [
+    boardItem("42", "Accept validated orders"),
+    ...(params.has("orderedWorkItems") ? [boardItem("99", "Confirm the order source")] : []),
+    ...(params.has("multipleWorkItemOrganizations") ? [boardItem("42", "Accept validated orders", "other")] : []),
+  ]
+  const workItemLinkRelease = params.has("holdWorkItemLink") ? new Promise<void>(resolve => {
+    window.addEventListener("release-work-item-link", () => resolve(), { once: true })
+  }) : undefined
+  const requirementWorkItems = [boardItem("44", "Keep the delivery point"), boardItem("45", "Track incoming orders")]
+  const implementation = {
+    id: "order-evidence", source: { repositoryName: "Order service" },
+    baseline: { refName: "refs/heads/main", scannedHeadCommit: "2f7dc399" + "1".repeat(32), scannedAtUtc: "2026-11-28T11:00:00Z" },
+    assessment: "Partial", summary: "The handler preserves the delivery point.",
+    gaps: "Runtime verification is pending.", earlierRequirementWording: true, earlierStepWording: false,
+  }
+  const excerpt = params.has("largeExcerpt")
+    ? "var first = true;\r\n" + "var record = \"example\";\n".repeat(500) + "return last;\r"
+    : [
+    'var preservedDeliveryPoint = sourceOrder.DeliveryPoint.WithValidatedConnection(connectionDetails, "contract");',
+    "",
+    "return preservedDeliveryPoint;",
+    ].join("\r\n")
+
+  const implementationReads: string[] = []
+  document.body.dataset.implementationReads = JSON.stringify(implementationReads)
+  let workItemListReads = 0
+
+  bridge.onopenlink = async ({ url }) => {
+    if (params.has("blockWorkItemOpen")) throw new Error("Link blocked by host.")
+    document.body.dataset.openedLink = url
+    return {}
+  }
   bridge.onreadresource = async ({ uri }) => {
     if (uri !== "epic://workspace/mermaid.js") throw new Error("Unexpected resource: " + uri)
     document.body.dataset.diagramRendererReads = String(Number(document.body.dataset.diagramRendererReads ?? 0) + 1)
@@ -167,6 +209,88 @@ if (params.has("view")) {
     }
     if (designScenarios && name === "designer_flow_read" && typeof args?.flowId === "string") {
       return { content: [], structuredContent: flows.get(args.flowId)! }
+    }
+    if (workItemView && name === "designer_work_item_provider_list") {
+      if (args?.workspaceId !== zulu.id) throw new Error("Incorrect provider scope.")
+      return { content: [], structuredContent: { connections: params.has("noWorkItemProviders") ? []
+        : [workItemConnection, ...(params.has("multipleWorkItemOrganizations") ? [otherConnection] : [])] } }
+    }
+    if (workItemView && name.startsWith("designer_scenario_work_item_")) {
+      if (args?.workspaceId !== zulu.id || args.domainId !== "pricing" || args.scenarioId !== "External order") {
+        throw new Error("Incorrect work-item scope.")
+      }
+      if (name === "designer_scenario_work_item_list") {
+        document.body.dataset.workItemListReads = String(++workItemListReads)
+        return { content: [], structuredContent: { references: [...directWorkItems].sort((a, b) => a.referenceId.localeCompare(b.referenceId)) } }
+      }
+      if (name === "designer_scenario_work_item_link" && args.providerConnectionId === workItemConnection.id) {
+        const titles = { "17": "Link an earlier work item", "42": "Accept updated orders", "43": "Record the order source" }
+        const id = args.locator as keyof typeof titles
+        if (!Object.hasOwn(titles, id)) throw new Error("Unexpected work-item locator.")
+        if (workItemLinkRelease) {
+          document.body.dataset.pendingWorkItemLink = id
+          await workItemLinkRelease
+          if (params.has("rejectWorkItemLink")) {
+            return { isError: true, content: [{ type: "text", text: "The work item could not be linked." }] }
+          }
+        }
+        const reference = boardItem(id, titles[id])
+        const retained = directWorkItems.findIndex(item => item.referenceId === reference.referenceId)
+        if (retained === -1) directWorkItems.push(reference)
+        else directWorkItems[retained] = reference
+        return { content: [], structuredContent: reference }
+      }
+      if (name === "designer_scenario_work_item_unlink") {
+        const index = directWorkItems.findIndex(item => item.referenceId === args.referenceId)
+        if (index === -1) throw new Error("Unexpected work-item reference to unlink.")
+        document.body.dataset.removedWorkItemReference = directWorkItems[index].referenceId
+        directWorkItems.splice(index, 1)
+        return { content: [], structuredContent: { removed: true } }
+      }
+    }
+    if (designScenarios && name === "designer_scenario_trace" && typeof args?.scenarioId === "string") {
+      if (args.workspaceId !== zulu.id || args.domainId !== "pricing") throw new Error("Incorrect trace scope.")
+      const scenario = scenarios.find(item => item.id === args.scenarioId)
+      if (!scenario) throw new Error("Scenario missing from trace.")
+      const isExternalOrder = scenario.id === "External order"
+      const showAssessments = !params.has("noVisibleAssessments")
+      const flow = flows.get(scenario.processFlowId ?? "")
+      return { content: [], structuredContent: {
+        flows: flow ? [flow.flow, ...(isExternalOrder && params.has("nestedTrace")
+          ? [{ id: "nested-flow", name: "Nested validation", parentFlowId: flow.flow.id, position: 1 }] : [])] : [],
+        steps: flow ? [
+          ...flow.steps.map(step => ({ ...step, processFlowId: flow.flow.id,
+            position: isExternalOrder && params.has("nestedTrace") && step.position === 1 ? 2 : step.position })),
+          ...(isExternalOrder && params.has("nestedTrace")
+            ? [{ id: "verify-nested", processFlowId: "nested-flow", label: "Verify nested account", position: 0 }] : []),
+        ] : [],
+        requirements: isExternalOrder ? [
+          { stepId: "validate-connection", requirement, latestUpdates: showAssessments ? [
+            { ...implementation, id: "verified-connection", source: { repositoryName: "Connection service" },
+              assessment: "Implemented", summary: "The service validates the connection.", gaps: null, earlierRequirementWording: false },
+            { ...implementation, id: "unimplemented-connection", source: { repositoryName: "Legacy service" },
+              assessment: "NoImplementationFound", summary: "The legacy service has no connection check.", gaps: null, earlierRequirementWording: false },
+          ] : [] },
+          { stepId: "External order", requirement, latestUpdates: showAssessments ? [implementation] : [] },
+          ...(params.has("nestedTrace") ? [{ stepId: "verify-nested", requirement, latestUpdates: [] }] : []),
+          ...(workItemView ? [{ stepId: "External order", requirement: unlinkedRequirement, latestUpdates: [] }] : []),
+        ] : [],
+        evidenceUnavailable: isExternalOrder && showAssessments,
+        requirementWorkItems: workItemView && isExternalOrder ? { [requirement.id]: requirementWorkItems } : {},
+      } }
+    }
+    if (designScenarios && name === "designer_implementation_update_read") {
+      implementationReads.push(String(args?.updateId))
+      document.body.dataset.implementationReads = JSON.stringify(implementationReads)
+      if (args?.workspaceId !== zulu.id || args.updateId !== implementation.id) throw new Error("Incorrect implementation update scope.")
+      return { content: [], structuredContent: { locations: [{
+        relativePath: "src/Orders/ExternalOrderHandler.cs", startLine: 24, endLine: 26,
+        lastChangedCommit: "1ea92a64" + "2".repeat(32), explanation: "The handler copies the validated delivery point.", excerpt,
+      }, ...(workItemView ? [{
+        relativePath: "canvas/SignQuote.msapp", archiveEntryPath: "Src/SignQuote.pa.yaml", startLine: 42, endLine: 42,
+        lastChangedCommit: "3ea92a64" + "2".repeat(32), explanation: "Validates the field.",
+        excerpt: "ValidationState: =IsMatch(IBAN)",
+      }] : [])] } }
     }
     if (designScenarios && name === "designer_flow_save") {
       const request = args?.request as { id: string; expectedVersion: number; steps: TestStep[] }

@@ -13,7 +13,7 @@ namespace Epic.Process.Tests;
 [Collection(PreparedPackagesCollection.Name)]
 public sealed class WorkspaceAppTests
 {
-    private const string Uri = "ui://epic/workspace/v10/app.html";
+    private const string Uri = "ui://epic/workspace/v11/app.html";
     private static readonly ClientCapabilities s_apps = JsonSerializer.Deserialize<ClientCapabilities>(
         """{"extensions":{"io.modelcontextprotocol/ui":{"mimeTypes":["text/html;profile=mcp-app"]}}}""")!;
 

@@ -1,4 +1,7 @@
+import { readFile } from "node:fs/promises"
 import { expect, test, type Page } from "@playwright/test"
+import { rolldown } from "rolldown"
+import { startMcpApp } from "../../../../scripts/browser/start-mcp-app.mjs"
 
 // Chromium quantizes the intersection of fractional CSS pixels.
 const fullViewportRatio = 0.99999
@@ -339,7 +342,7 @@ test("Designer opens Process on Visualization and shows the External order decis
   const tabs = app.getByRole("tablist", { name: "Scenario views" })
   const overviewTab = tabs.getByRole("tab", { name: "Overview" })
   const processTab = tabs.getByRole("tab", { name: "Process", exact: true })
-  await expect(tabs.getByRole("tab")).toHaveText(["Overview", "Process"])
+  await expect(tabs.getByRole("tab")).toHaveText(["Overview", "Process", "Requirements", "Work items"])
   await expect(overviewTab).toHaveAttribute("aria-selected", "true")
   await expect(overviewTab).toHaveCSS("background-color", "rgba(0, 0, 0, 0)")
   const overview = app.getByRole("tabpanel", { name: "Overview" })
@@ -409,6 +412,329 @@ test("Designer opens Process on Visualization and shows the External order decis
   await expect(process.getByText("invalid diagram")).toBeVisible()
   await stepsTab.click()
   await expect(process.getByRole("heading", { name: "Verify current state" })).toBeVisible()
+})
+
+test("Designer opens direct work items and shows requirement links only where present", { tag: "@requirement:designer-browser-work-items" }, async ({ page }) => {
+  await page.setViewportSize({ width: 390, height: 600 })
+  await page.goto("/epic-app.html?profile=designer-work-items")
+  const app = page.frameLocator("iframe")
+  await app.getByRole("navigation", { name: "Scenarios" }).getByRole("button", { name: "External order", exact: true }).click()
+  await app.getByRole("tab", { name: "Work items" }).click()
+  const workItems = app.getByRole("tabpanel", { name: "Work items" })
+  await expect(workItems.getByText("Accept validated orders")).toBeVisible()
+  await workItems.getByRole("button", { name: "42", exact: true }).press("Enter")
+  await expect(page.locator("body")).toHaveAttribute("data-opened-link", "https://dev.azure.com/example/Orders/_workitems/edit/42")
+  const locator = workItems.getByLabel("Work-item ID or URL")
+  await locator.fill("43")
+  await locator.press("Enter")
+  await expect(workItems.getByText("Record the order source")).toBeVisible()
+  await expect(locator).toBeFocused()
+  await workItems.getByRole("button", { name: "Unlink 43 from example" }).click()
+  await expect(workItems.getByText("Record the order source")).toHaveCount(0)
+  const host = page.locator("body")
+  await expect(host).toHaveAttribute("data-removed-work-item-reference", "ref-d")
+  const readsBeforeRefresh = Number(await host.getAttribute("data-work-item-list-reads"))
+  await app.getByRole("button", { name: "Refresh Designer" }).click()
+  await expect.poll(async () => Number(await host.getAttribute("data-work-item-list-reads"))).toBeGreaterThan(readsBeforeRefresh)
+  await expect(workItems.getByText("Accept validated orders")).toBeVisible()
+  await expect(workItems.getByText("Record the order source")).toHaveCount(0)
+
+  await app.getByRole("tab", { name: "Requirements" }).click()
+  const panel = app.getByRole("tabpanel", { name: "Requirements" })
+  const matchingAssessment = app.locator('[data-slot="collapsible"]').filter({ hasText: "Runtime verification is pending." })
+  const assessment = panel.locator('[data-slot="collapsible"]').filter({ hasText: "Runtime verification is pending." })
+  const requirement = panel.getByRole("listitem").filter({ has: matchingAssessment })
+  const links = requirement.getByText("Referenced work-items: 44, 45", { exact: true })
+  await expect(links).toBeVisible()
+  await expect(assessment.getByText("Referenced work-items:", { exact: false })).toHaveCount(0)
+  await expect(links.getByRole("button", { name: "44", exact: true })).toHaveAttribute("title", "Keep the delivery point")
+  await expect(panel.getByText("Referenced work-items:", { exact: false })).toHaveCount(2)
+  const unlinked = panel.getByRole("listitem").filter({ hasText: "Keep the original order reference." })
+  await expect(unlinked).toBeVisible()
+  await expect(unlinked.getByText("Referenced work-items:", { exact: false })).toHaveCount(0)
+
+  await assessment.getByRole("button", { name: "Show Git evidence" }).click()
+  await expect(assessment.getByText("Src/SignQuote.pa.yaml", { exact: true })).toBeVisible()
+  await expect(assessment.getByText("canvas/SignQuote.msapp", { exact: true })).toBeVisible()
+  await expect(assessment.getByText("Package last changed in")).toBeVisible()
+  const yaml = assessment.getByLabel("Code excerpt from Src/SignQuote.pa.yaml")
+  await expect(yaml).toContainText("ValidationState: =IsMatch(IBAN)")
+  await expect(yaml.locator(".hljs-attr")).toHaveText("ValidationState:")
+})
+
+test("Designer shows links without assessments and offers the URL when the host blocks it", { tag: "@requirement:designer-browser-work-items" }, async ({ page }) => {
+  await page.goto("/epic-app.html?profile=designer-work-items&noVisibleAssessments=1&blockWorkItemOpen=1")
+  const app = page.frameLocator("iframe")
+  await app.getByRole("navigation", { name: "Scenarios" }).getByRole("button", { name: "External order", exact: true }).click()
+  await app.getByRole("tab", { name: "Requirements" }).click()
+  const panel = app.getByRole("tabpanel", { name: "Requirements" })
+  await expect(panel.getByText("No implementation updates are available for this scenario.")).toBeVisible()
+  await expect(panel.getByText("Referenced work-items:", { exact: false })).toHaveCount(2)
+  await expect(panel.getByRole("button", { name: "Show Git evidence" })).toHaveCount(0)
+  await panel.getByRole("button", { name: "44", exact: true }).first().press("Space")
+  await expect(panel.getByLabel("Provider URL")).toHaveValue("https://dev.azure.com/example/Orders/_workitems/edit/44")
+})
+
+for (const rejected of [false, true]) {
+  const outcome = rejected ? "failed" : "successful"
+  test("Designer keeps a " + outcome + " work-item write across tab switches", { tag: "@requirement:designer-browser-work-items" }, async ({ page }) => {
+    await page.goto("/epic-app.html?profile=designer-work-items&holdWorkItemLink=1" + (rejected ? "&rejectWorkItemLink=1" : ""))
+    const app = page.frameLocator("iframe")
+    await app.getByRole("navigation", { name: "Scenarios" }).getByRole("button", { name: "External order", exact: true }).click()
+    const workItemsTab = app.getByRole("tab", { name: "Work items" })
+    const panel = app.getByRole("tabpanel", { name: "Work items" })
+    const locator = panel.getByLabel("Work-item ID or URL")
+    await workItemsTab.click()
+    await locator.fill("43")
+    await locator.press("Enter")
+    await expect(page.locator("body")).toHaveAttribute("data-pending-work-item-link", "43")
+    await expect(locator).toBeFocused()
+    await expect(locator).toHaveAttribute("readonly", "")
+    await app.getByRole("tab", { name: "Overview" }).click()
+    await workItemsTab.click()
+    await expect(locator).toHaveValue("43")
+    await expect(locator).toHaveAttribute("readonly", "")
+    await page.evaluate(() => window.dispatchEvent(new Event("release-work-item-link")))
+    if (rejected) {
+      await expect(panel.getByRole("alert")).toHaveText("The work item could not be linked.")
+      await expect(locator).toHaveValue("43")
+      await expect(panel.getByText("Record the order source")).toHaveCount(0)
+    } else {
+      await expect(panel.getByText("Record the order source")).toBeVisible()
+      await expect(locator).toHaveValue("")
+    }
+  })
+}
+
+test("Designer preserves row order for relinks and reads the service order for new work items", { tag: "@requirement:designer-browser-work-items" }, async ({ page }) => {
+  await page.goto("/epic-app.html?profile=designer-work-items&orderedWorkItems=1")
+  const app = page.frameLocator("iframe")
+  await app.getByRole("navigation", { name: "Scenarios" }).getByRole("button", { name: "External order", exact: true }).click()
+  await app.getByRole("tab", { name: "Work items" }).click()
+  const panel = app.getByRole("tabpanel", { name: "Work items" })
+  const input = panel.getByLabel("Work-item ID or URL")
+  await expect(panel.getByRole("button", { name: /^(42|99)$/ })).toHaveText(["42", "99"])
+  await input.fill("42")
+  await input.press("Enter")
+  await expect(panel.getByText("Accept updated orders")).toBeVisible()
+  await expect(panel.getByRole("button", { name: /^(42|99)$/ })).toHaveText(["42", "99"])
+  await input.fill("17")
+  await input.press("Enter")
+  await expect(panel.getByRole("button", { name: /^(17|42|99)$/ })).toHaveText(["42", "17", "99"])
+})
+
+test("Designer identifies the organization when two work items have the same ID and title", { tag: "@requirement:designer-browser-work-items" }, async ({ page }) => {
+  await page.goto("/epic-app.html?profile=designer-work-items&multipleWorkItemOrganizations=1")
+  const app = page.frameLocator("iframe")
+  await app.getByRole("navigation", { name: "Scenarios" }).getByRole("button", { name: "External order", exact: true }).click()
+  await app.getByRole("tab", { name: "Work items" }).click()
+  const panel = app.getByRole("tabpanel", { name: "Work items" })
+  await expect(panel.getByText("Accept validated orders", { exact: true })).toHaveCount(2)
+  await expect(panel.getByText("example", { exact: true })).toBeVisible()
+  await expect(panel.getByText("other", { exact: true })).toBeVisible()
+  await panel.getByRole("button", { name: "Unlink 42 from other", exact: true }).click()
+  await expect(panel.getByRole("button", { name: "Unlink 42 from other", exact: true })).toHaveCount(0)
+  await expect(panel.getByRole("button", { name: "Unlink 42 from example", exact: true })).toBeVisible()
+})
+
+test("Designer explains that work-item linking needs an Azure DevOps connection", { tag: "@requirement:designer-browser-work-items" }, async ({ page }) => {
+  await page.goto("/epic-app.html?profile=designer-work-items&noWorkItemProviders=1")
+  const app = page.frameLocator("iframe")
+  await app.getByRole("navigation", { name: "Scenarios" }).getByRole("button", { name: "External order", exact: true }).click()
+  await app.getByRole("tab", { name: "Work items" }).click()
+  const panel = app.getByRole("tabpanel", { name: "Work items" })
+  await expect(panel.getByText("Connect an Azure DevOps organization to this workspace to link work items.")).toBeVisible()
+  await expect(panel.getByRole("button", { name: "Link work item" })).toHaveCount(0)
+})
+
+test("Designer interleaves requirements for nested flows and direct steps", { tag: "@requirement:designer-browser-evidence" }, async ({ page }) => {
+  await page.goto("/epic-app.html?profile=designer-scenarios&nestedTrace=1")
+  const app = page.frameLocator("iframe")
+  await app.getByRole("navigation", { name: "Scenarios" }).getByRole("button", { name: "External order", exact: true }).click()
+  await app.getByRole("tab", { name: "Requirements" }).click()
+  const panel = app.getByRole("tabpanel", { name: "Requirements" })
+  await expect(panel.getByRole("heading")).toHaveText(["Verify current state", "Verify nested account", "Validate the connection"])
+})
+
+test("Designer highlights a page at a time and copies the full original excerpt", { tag: "@requirement:designer-browser-evidence" }, async ({ page }) => {
+  await page.addInitScript(() => {
+    Object.defineProperty(navigator, "clipboard", { configurable: true, value: {
+      writeText: async (text: string) => { document.body.dataset.copiedExcerpt = text },
+    } })
+  })
+  await page.goto("/epic-app.html?profile=designer-scenarios&largeExcerpt=1")
+  const app = page.frameLocator("iframe")
+  await app.getByRole("navigation", { name: "Scenarios" }).getByRole("button", { name: "External order", exact: true }).click()
+  await app.getByRole("tab", { name: "Requirements" }).click()
+  const assessment = app.locator('[data-slot="collapsible"]').filter({ hasText: "The handler preserves the delivery point." })
+  await assessment.getByRole("button", { name: "Show Git evidence" }).click()
+  const excerpt = assessment.locator("pre")
+  await expect(assessment.getByText("Page 1 of 2")).toBeVisible()
+  await expect(excerpt).toContainText("var first")
+  await expect(excerpt).not.toContainText("return last;")
+  expect((await excerpt.textContent())!.length).toBeLessThanOrEqual(8192)
+  const next = assessment.getByRole("button", { name: "Next excerpt page" })
+  const previous = assessment.getByRole("button", { name: "Previous excerpt page" })
+  await next.focus()
+  await next.press("Enter")
+  await expect(assessment.getByText("Page 2 of 2")).toBeVisible()
+  await expect(next).toBeFocused()
+  await expect(next).toHaveAttribute("aria-disabled", "true")
+  await next.press("Enter")
+  await expect(assessment.getByText("Page 2 of 2")).toBeVisible()
+  await expect(excerpt).toContainText("return last;")
+  await expect(excerpt).not.toContainText("var first")
+  await next.press("Shift+Tab")
+  await expect(previous).toBeFocused()
+  await previous.press("Space")
+  await expect(assessment.getByText("Page 1 of 2")).toBeVisible()
+  await expect(previous).toBeFocused()
+  await expect(previous).toHaveAttribute("aria-disabled", "true")
+  await previous.press("Space")
+  await expect(assessment.getByText("Page 1 of 2")).toBeVisible()
+  await assessment.getByRole("button", { name: "Copy full excerpt from src/Orders/ExternalOrderHandler.cs" }).click()
+  const expected = "var first = true;\r\n" + "var record = \"example\";\n".repeat(500) + "return last;\r"
+  expect(await app.locator("body").getAttribute("data-copied-excerpt")).toBe(expected)
+})
+
+test("Designer lets users select the full excerpt when the embedded launcher blocks copying", { tag: "@requirement:designer-browser-evidence" }, async ({ page }) => {
+  const viewUri = "ui://epic/designer"
+  const path = "src/Orders.cs"
+  const excerpt = "var first = true;\r\n" + "var record = \"example\";\n".repeat(500) + "return last;\r"
+  const view = await readFile(new URL("../../dist-mcp/workspace.html", import.meta.url), "utf8")
+  const data = {
+    epic_open: { enabledModules: ["designer"], module: "designer" },
+    designer_workspace_list: { workspaces: [{ id: "workspace", name: "Orders" }] },
+    designer_domain_list: { domains: [{ id: "domain", name: "Order context", purpose: "Model orders." }] },
+    designer_scenario_list: { scenarios: [{ id: "order", title: "Handle order", version: 0, processFlowId: "flow",
+      narrative: { businessPurpose: "Handle an order.", startingFacts: { preconditions: [], assumptions: [] },
+        interaction: { participant: "Sales", trigger: "Receive order", informationUsed: [], actions: [] },
+        successfulOutcome: [], alternativeOutcomes: [], openQuestions: [], sourceSections: "" } }] },
+    designer_scenario_trace: {
+      flows: [{ id: "flow", name: "Order" }],
+      steps: [{ id: "step", processFlowId: "flow", label: "Read order", position: 0 }],
+      requirements: [{ stepId: "step", requirement: { id: "ORDER-01", description: "Handle the order." }, latestUpdates: [{
+        id: "update", source: { repositoryName: "Orders" }, assessment: "Implemented", summary: "Reads the order.",
+        baseline: { refName: "refs/heads/main", scannedHeadCommit: "1".repeat(40), scannedAtUtc: "2026-11-28T11:00:00Z" },
+      }] }],
+      evidenceUnavailable: false,
+      requirementWorkItems: {},
+    },
+    designer_implementation_update_read: { locations: [{ relativePath: path, startLine: 1, endLine: 502,
+      lastChangedCommit: "2".repeat(40), explanation: "The complete handler.", excerpt }] },
+  }
+
+  class DesignerClient {
+    async connect() {}
+    async close() {}
+    async listTools() {
+      return { tools: Object.keys(data).map(name => ({ name,
+        _meta: { ui: name === "epic_open" ? { resourceUri: viewUri } : { visibility: ["app"] } } })) }
+    }
+    async readResource() { return { contents: [{ uri: viewUri, mimeType: "text/html;profile=mcp-app", text: view }] } }
+    async callTool({ name }: { name: keyof typeof data }) {
+      if (!(name in data)) throw new Error("Unexpected Designer tool " + name)
+      return { content: [], structuredContent: data[name] }
+    }
+  }
+
+  class FixtureTransport { stderr = { pipe() {} } }
+
+  const launch = await startMcpApp({ publishedHost: "Epic.Mcp.Host.dll", title: "Designer clipboard test", modules: "designer",
+    launchers: [{ name: "epic_open" }], Client: DesignerClient, StdioClientTransport: FixtureTransport, rolldown,
+    bridgeEntry: import.meta.resolve("@modelcontextprotocol/ext-apps/app-bridge") })
+  try {
+    await page.goto(launch.url)
+    const app = page.frameLocator("iframe")
+    await app.getByRole("tab", { name: "Requirements" }).click()
+    await app.getByRole("button", { name: "Show Git evidence" }).click()
+    await expect(app.getByText("Page 1 of 2")).toBeVisible()
+    const frame = page.frames().find(item => item !== page.mainFrame())!
+    expect(new URL(frame.url()).origin).not.toBe(new URL(page.url()).origin)
+    await app.getByRole("button", { name: "Copy full excerpt from " + path }).click()
+    const manualCopy = app.getByRole("textbox", { name: "Full excerpt from " + path })
+    await expect(manualCopy).toBeFocused()
+    const visibleText = excerpt.replace(/\r\n?/g, "\n")
+    await expect(manualCopy).toHaveValue(visibleText)
+    expect(await manualCopy.evaluate((field: HTMLTextAreaElement) => field.value.slice(field.selectionStart, field.selectionEnd))).toBe(visibleText)
+  } finally {
+    await launch.stop()
+  }
+})
+
+test("Designer traces shared requirements by step and opens Git evidence without widening the panel", { tag: "@requirement:designer-browser-evidence" }, async ({ page }) => {
+  await page.setViewportSize({ width: 390, height: 600 })
+  await page.goto("/epic-app.html?profile=designer-scenarios")
+  const app = page.frameLocator("iframe")
+  const navigation = app.getByRole("navigation", { name: "Scenarios" })
+  await navigation.getByRole("button", { name: "External order", exact: true }).click()
+  const requirements = app.getByRole("tab", { name: "Requirements" })
+  await requirements.click()
+  const panel = app.getByRole("tabpanel", { name: "Requirements" })
+  const count = panel.getByText("1 requirement linked to 2 process steps")
+  await expect(count).toBeVisible()
+  await expect(count.locator("strong")).toHaveText(["1", "2"])
+  await expect(count.locator("strong").first()).toHaveCSS("font-weight", "700")
+  await expect(panel.getByRole("heading")).toHaveText(["Verify current state", "Validate the connection"])
+  await expect(panel.getByText("ORDER-01", { exact: true })).toHaveCount(2)
+  await expect(panel.getByText("Keep the delivery point on the order when validation succeeds.")).toHaveCount(2)
+  await expect(panel.getByText("Some implementation evidence could not be loaded.")).toBeVisible()
+  for (const [label, tone] of [["Implemented", "emerald"], ["Partially implemented", "orange"], ["Not implemented", "red"]]) {
+    const status = panel.getByText(label, { exact: true })
+    await expect(status).toBeVisible()
+    await expect(status).toHaveClass(new RegExp(`bg-${tone}-50\\b`))
+    expect(await status.evaluate(element => {
+      const header = element.parentElement!
+      const padding = parseFloat(getComputedStyle(header).paddingRight)
+      return Math.abs(header.getBoundingClientRect().right - padding - element.getBoundingClientRect().right)
+    })).toBeLessThan(1)
+  }
+  await expect(panel.getByText("Runtime verification is pending.", { exact: false })).toBeVisible()
+  await expect(panel.getByText("Reviewed against earlier wording.")).toBeVisible()
+
+  const assessment = panel.locator('[data-slot="collapsible"]').filter({ hasText: "The handler preserves the delivery point." })
+  const evidence = assessment.getByRole("button", { name: "Show Git evidence" })
+  await expect(evidence).toHaveCSS("background-color", "rgb(224, 242, 254)")
+  await expect(evidence).toHaveAttribute("aria-expanded", "false")
+  await expect(page.locator("body")).toHaveAttribute("data-implementation-reads", "[]")
+  await evidence.press("Enter")
+  await expect.poll(() => page.evaluate(() => {
+    const reads: string[] = JSON.parse(document.body.dataset.implementationReads ?? "[]")
+    return [...new Set(reads)]
+  })).toEqual(["order-evidence"])
+  await expect(panel.getByText("2f7dc399", { exact: true })).toHaveAttribute("title", "2f7dc399" + "1".repeat(32))
+  await expect(panel.getByText("1ea92a64", { exact: true })).toHaveAttribute("title", "1ea92a64" + "2".repeat(32))
+  await expect(panel.getByText("src/Orders/ExternalOrderHandler.cs", { exact: true })).toBeVisible()
+  await expect(panel.getByText("Lines 24 to 26", { exact: true })).toBeVisible()
+  const excerpt = panel.locator("pre")
+  await expect(excerpt).toContainText("var preservedDeliveryPoint")
+  const keyword = excerpt.locator(".hljs-keyword").filter({ hasText: "return" })
+  const string = excerpt.locator(".hljs-string").filter({ hasText: '"contract"' })
+  await expect(keyword).toBeVisible()
+  await expect(string).toBeVisible()
+  const lightKeyword = await keyword.evaluate(element => getComputedStyle(element).color)
+  expect(lightKeyword).not.toBe(
+    await string.evaluate(element => getComputedStyle(element).color),
+  )
+  expect(await excerpt.locator("code").textContent()).toContain("\n\nreturn preservedDeliveryPoint;")
+  expect(await excerpt.evaluate(element => element.scrollWidth > element.clientWidth)).toBe(true)
+  expect(await panel.evaluate(element => element.scrollWidth - element.clientWidth)).toBe(0)
+  await app.getByRole("button", { name: "Switch to dark theme" }).click()
+  const hideEvidence = panel.getByRole("button", { name: "Hide Git evidence" })
+  await expect(hideEvidence).toHaveCSS("background-color", "rgb(32, 56, 71)")
+  await expect(keyword).not.toHaveCSS("color", lightKeyword)
+  await hideEvidence.click()
+  await expect(excerpt).toBeHidden()
+
+  await navigation.getByRole("button", { name: "Signing process", exact: true }).click()
+  await expect(app.getByRole("tab", { name: "Overview" })).toHaveAttribute("aria-selected", "true")
+  await app.getByRole("tab", { name: "Process", exact: true }).click()
+  const process = app.getByRole("tabpanel", { name: "Process", exact: true })
+  await expect(process.getByRole("tab", { name: "Visualization" })).toHaveAttribute("aria-selected", "true")
+  await expect(process.getByText("No visualization has been added.")).toBeVisible()
+  await expect(process.getByRole("tab", { name: "Steps" })).toBeEnabled()
+  await requirements.click()
+  await expect(panel.getByText("No requirements linked to this scenario.")).toBeVisible()
 })
 
 test("Designer aligns the visualization and edit button with the scenario header and fits offset drawings", { tag: "@requirement:designer-browser-diagram-layout" }, async ({ page }) => {

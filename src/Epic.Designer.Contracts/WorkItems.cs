@@ -3,7 +3,7 @@ namespace Epic.Designer.Contracts;
 /// <summary>
 /// Presents provider metadata only when the work item can be read.
 /// </summary>
-public sealed record WorkItemSummary(string ExternalId, string DisplayKey, string Title, Uri Url);
+public sealed record WorkItemSummary(string ExternalId, string DisplayKey, string Title, Uri Url, string Organization);
 
 /// <summary>
 /// Keeps a local unlink target even when provider metadata is unavailable.

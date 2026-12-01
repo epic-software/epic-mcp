@@ -38,7 +38,7 @@ internal sealed class AdoWorkItemProvider(HostedProviderHttp http) : IWorkspaceW
         }
 
         var url = new Uri(endpoint, $"{Uri.EscapeDataString(project)}/_workitems/edit/{id}");
-        return new(id, id, title, url);
+        return new(id, id, title, url, endpoint.AbsolutePath.Trim('/'));
     }
 
     private static int ParseId(Uri endpoint, string locator)

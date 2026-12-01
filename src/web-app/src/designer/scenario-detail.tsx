@@ -6,6 +6,8 @@ import { Tabs, TabsContent, TabsList, TabsTrigger, reviewTabClass, reviewTabList
 import { callDesigner } from "./designer-gateway"
 import { ScenarioSteps } from "./scenario-steps"
 import { ScenarioDiagram } from "./scenario-diagram"
+import { ScenarioRequirements } from "./scenario-requirements"
+import { ScenarioWorkItems, useScenarioWorkItems } from "./scenario-work-items"
 import type { Scenario, ScenarioNarrative, ScenarioScope } from "./scenario-model"
 
 function FactList({ title, values }: { title: string; values: string[] }) {
@@ -28,6 +30,8 @@ export function ScenarioDetail({ app, scope, scenario, onSaved, onEdit }: {
   const { narrative } = scenario
   const [flowError, setFlowError] = useState("")
   const [creating, setCreating] = useState(false)
+  const [openedWorkItems, setOpenedWorkItems] = useState(false)
+  const workItems = useScenarioWorkItems(app, scope, scenario.id, openedWorkItems)
 
   async function createFlow() {
     if (creating) return
@@ -54,10 +58,12 @@ export function ScenarioDetail({ app, scope, scenario, onSaved, onEdit }: {
       <p className="col-span-2 max-w-3xl text-sm leading-6 wrap-anywhere whitespace-pre-wrap text-muted-foreground">{narrative.businessPurpose}</p>
     </header>
 
-    <Tabs defaultValue="overview">
+    <Tabs defaultValue="overview" onValueChange={tab => { if (tab === "work-items") setOpenedWorkItems(true) }}>
       <TabsList aria-label="Scenario views" className={reviewTabListClass}>
         <TabsTrigger value="overview" className={reviewTabClass}>Overview</TabsTrigger>
         <TabsTrigger value="process" className={reviewTabClass}>Process</TabsTrigger>
+        <TabsTrigger value="requirements" className={reviewTabClass}>Requirements</TabsTrigger>
+        <TabsTrigger value="work-items" className={reviewTabClass}>Work items</TabsTrigger>
       </TabsList>
       <TabsContent value="overview">
         <ScenarioOverview narrative={narrative} />
@@ -88,6 +94,12 @@ export function ScenarioDetail({ app, scope, scenario, onSaved, onEdit }: {
               </div>}
           </TabsContent>
         </Tabs>
+      </TabsContent>
+      <TabsContent value="requirements">
+        <ScenarioRequirements app={app} scope={scope} scenarioId={scenario.id} />
+      </TabsContent>
+      <TabsContent value="work-items">
+        <ScenarioWorkItems app={app} workItems={workItems} />
       </TabsContent>
     </Tabs>
   </article>
