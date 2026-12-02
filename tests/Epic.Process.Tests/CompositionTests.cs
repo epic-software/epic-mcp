@@ -23,12 +23,23 @@ public sealed class CompositionTests
     };
 
     /// <summary>
-    /// The fresh-process snapshot checks one composition outcome across its advertised surfaces.
+    /// Checks the read-only surfaces of one freshly started module composition.
     /// </summary>
-    [Theory, MemberData(nameof(Compositions)), Trait("Requirement", "composition-discovery")]
-    public async Task Discover_SelectedComposition_AdvertisesExactPrimitiveInventory(string selection, string[] modules)
+    [Theory, MemberData(nameof(Compositions))]
+    [Trait("Requirement", "composition-discovery")]
+    [Trait("Requirement", "owner-settings-storage")]
+    [Trait("Requirement", "composition-isolation")]
+    [Trait("Requirement", "composition-capabilities")]
+    public async Task Start_SelectedComposition_ExposesMatchingDiscoveryAndCapabilities(string selection, string[] modules)
     {
         await using ServerProcess server = await ServerProcess.StartAsync(selection);
+
+        JsonElement probe = await server.ProbeAsync();
+
+        Assert.Equal(modules.Select(module => new KeyValuePair<string, int>(module, 1)).OrderBy(item => item.Key, StringComparer.Ordinal),
+            probe.GetProperty("initializationCounts").EnumerateObject().OrderBy(item => item.Name, StringComparer.Ordinal).Select(item => new KeyValuePair<string, int>(item.Name, item.Value.GetInt32())));
+        Assert.Equal(modules.Order(StringComparer.Ordinal), probe.GetProperty("serviceRegistrationCounts").EnumerateObject().Select(item => item.Name).Order(StringComparer.Ordinal));
+        Assert.Equal("workspace", probe.GetProperty("initializationCounts").EnumerateObject().First().Name);
 
         DiscoverySnapshot snapshot = await server.DiscoverAsync();
 
@@ -38,6 +49,22 @@ public sealed class CompositionTests
         Assert.Equal(snapshot.Tools, snapshot.Declarations.Where(feature => feature.Kind == "tool").Select(feature => feature.Name).Order(StringComparer.Ordinal));
         Assert.Equal(snapshot.Resources, snapshot.Declarations.Where(feature => feature.Kind == "resource").Select(feature => feature.Name).Order(StringComparer.Ordinal));
         Assert.Equal(snapshot.Prompts, snapshot.Declarations.Where(feature => feature.Kind == "prompt").Select(feature => feature.Name).Order(StringComparer.Ordinal));
+
+        CallToolResult settings = await server.Client.CallToolAsync("settings_pages_list");
+        Assert.False(settings.IsError == true);
+        JsonElement[] pages = settings.StructuredContent!.Value.GetProperty("pages").EnumerateArray().ToArray();
+        Assert.Equal(new[] { "connector.ado", "workspace.context" }, pages.Select(page => page.GetProperty("id").GetString()));
+        JsonElement page = Assert.Single(pages, page => page.GetProperty("id").GetString() == "connector.ado");
+        Assert.Equal("connector.ado.settings.read", page.GetProperty("readAction").GetString());
+        Assert.Equal("connector.ado.settings.write", page.GetProperty("saveAction").GetString());
+        Assert.Equal(3, page.GetProperty("fields").GetArrayLength());
+
+        JsonElement capabilities = await server.Http.GetFromJsonAsync<JsonElement>("/api/capabilities");
+
+        Assert.True(capabilities.GetProperty("ready").GetBoolean());
+        Assert.Equal(modules, capabilities.GetProperty("modules").EnumerateArray().Select(value => value.GetString()));
+        Assert.Equal(modules.SelectMany(module => CompositionCases.Actions[module]).Order(StringComparer.Ordinal),
+            capabilities.GetProperty("actions").EnumerateArray().Select(value => value.GetString()));
     }
 
     [Theory, Trait("Requirement", "pull-request-review-boundaries")]
@@ -83,28 +110,6 @@ public sealed class CompositionTests
         }
     }
 
-    /// <summary>
-    /// Strict owner admission must preserve settings discovery in every supported module selection.
-    /// </summary>
-    /// <param name="selection">The optional modules selected beside mandatory Workspace.</param>
-    /// <param name="modules">The expected dependency-ordered modules for this selection.</param>
-    [Theory, MemberData(nameof(Compositions)), Trait("Requirement", "owner-settings-storage")]
-    public async Task Settings_DiscoveryPublishesOneConnectorPageAcrossSelectedModules(string selection, string[] modules)
-    {
-        await using ServerProcess server = await ServerProcess.StartAsync(selection);
-        JsonElement probe = await server.ProbeAsync();
-        Assert.Equal(modules.Order(StringComparer.Ordinal),
-            probe.GetProperty("initializationCounts").EnumerateObject().Select(module => module.Name).Order(StringComparer.Ordinal));
-        CallToolResult result = await server.Client.CallToolAsync("settings_pages_list");
-        Assert.False(result.IsError == true);
-        JsonElement[] pages = result.StructuredContent!.Value.GetProperty("pages").EnumerateArray().ToArray();
-        Assert.Equal(new[] { "connector.ado", "workspace.context" }, pages.Select(page => page.GetProperty("id").GetString()));
-        JsonElement page = Assert.Single(pages, page => page.GetProperty("id").GetString() == "connector.ado");
-        Assert.Equal("connector.ado.settings.read", page.GetProperty("readAction").GetString());
-        Assert.Equal("connector.ado.settings.write", page.GetProperty("saveAction").GetString());
-        Assert.Equal(3, page.GetProperty("fields").GetArrayLength());
-    }
-
     [Fact, Trait("Requirement", "workspace-catalog-contracts")]
     public async Task CatalogPort_IsAvailableToIndexWithoutExposingTheCatalogTool()
     {
@@ -115,33 +120,6 @@ public sealed class CompositionTests
         CallToolResult result = await server.Client.CallToolAsync("index_catalog");
         Assert.False(result.IsError == true);
         Assert.Empty(result.StructuredContent!.Value.GetProperty("workspaces").EnumerateArray());
-    }
-
-    [Theory, MemberData(nameof(Compositions)), Trait("Requirement", "composition-isolation")]
-    public async Task Probe_SelectedComposition_RegistersAndInitializesSelectedFeaturesOnce(string selection, string[] modules)
-    {
-        await using ServerProcess server = await ServerProcess.StartAsync(selection);
-
-        JsonElement probe = await server.ProbeAsync();
-
-        Assert.Equal(modules.Select(module => new KeyValuePair<string, int>(module, 1)).OrderBy(item => item.Key, StringComparer.Ordinal),
-            probe.GetProperty("initializationCounts").EnumerateObject().OrderBy(item => item.Name, StringComparer.Ordinal).Select(item => new KeyValuePair<string, int>(item.Name, item.Value.GetInt32())));
-        Assert.Equal(modules.Order(StringComparer.Ordinal), probe.GetProperty("serviceRegistrationCounts").EnumerateObject().Select(item => item.Name).Order(StringComparer.Ordinal));
-        Assert.Equal("workspace", probe.GetProperty("initializationCounts").EnumerateObject().First().Name);
-
-    }
-
-    [Theory, MemberData(nameof(Compositions)), Trait("Requirement", "composition-capabilities")]
-    public async Task GetCapabilities_SelectedComposition_ReturnsExactAuthorizedActions(string selection, string[] modules)
-    {
-        await using ServerProcess server = await ServerProcess.StartAsync(selection);
-
-        JsonElement result = await server.Http.GetFromJsonAsync<JsonElement>("/api/capabilities");
-
-        Assert.True(result.GetProperty("ready").GetBoolean());
-        Assert.Equal(modules, result.GetProperty("modules").EnumerateArray().Select(value => value.GetString()));
-        Assert.Equal(modules.SelectMany(module => CompositionCases.Actions[module]).Order(StringComparer.Ordinal),
-            result.GetProperty("actions").EnumerateArray().Select(value => value.GetString()));
     }
 
     [Fact, Trait("Requirement", "composition-capabilities")]
