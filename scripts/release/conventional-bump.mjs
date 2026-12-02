@@ -4,6 +4,10 @@ import { pathToFileURL } from 'node:url';
 const header = /^[a-z][a-z0-9-]*(?:\([^)]+\))?(!)?: +\S/;
 const breakingFooter = /\n[ \t]*\r?\nBREAKING(?: |-)CHANGE:[ \t]+\S/;
 
+export function isConventionalHeader(subject) {
+  return header.test(subject);
+}
+
 export function nextVersion(stable, log) {
   const parts = stable.split('.').map(Number);
   let impact = 0;
@@ -24,5 +28,13 @@ export function nextVersion(stable, log) {
 }
 
 if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) {
-  console.log(nextVersion(process.argv[2], readFileSync(0, 'utf8')));
+  if (process.argv[2] === '--check-pr-title') {
+    const { pull_request: pr } = JSON.parse(readFileSync(process.env.GITHUB_EVENT_PATH, 'utf8'));
+    if (!isConventionalHeader(pr.title)) {
+      console.error('Use a Conventional Commit PR title, e.g. feat(scope): description or fix: description.');
+      process.exitCode = 1;
+    }
+  } else {
+    console.log(nextVersion(process.argv[2], readFileSync(0, 'utf8')));
+  }
 }
