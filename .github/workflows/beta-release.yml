@@ -124,8 +124,9 @@ jobs:
       group: epic-release-publish
       queue: max
     runs-on: ubuntu-latest
+    environment: production
     permissions:
-      contents: write
+      contents: read
     steps:
       - uses: actions/checkout@v4
         with:
@@ -143,9 +144,19 @@ jobs:
         with:
           name: signed-win-x64
           path: release/signed
+      - name: Mint repository-scoped release token
+        id: release-token
+        uses: actions/create-github-app-token@f418cff399f7aef4c2f0ad47e25ca7a6abbdd6fc # v3.4.0
+        with:
+          app-id: ${{ vars.RELEASE_APP_ID }}
+          private-key: ${{ secrets.RELEASE_APP_PRIVATE_KEY }}
+          owner: ${{ github.repository_owner }}
+          repositories: ${{ github.event.repository.name }}
+          permission-contents: write
+          permission-workflows: write
       - name: Publish commit-associated prerelease
         env:
-          GH_TOKEN: ${{ github.token }}
+          GH_TOKEN: ${{ steps.release-token.outputs.token }}
           GH_REPO: ${{ github.repository }}
           SHA: ${{ github.sha }}
           BETA_BASE: ${{ vars.EPIC_BETA_BASE }}
