@@ -33,3 +33,9 @@ test('PR titles use the same conventional header format as release versioning', 
 test('a nonconventional title or prose mention does not raise the bump', () => {
   assert.equal(nextVersion('1.0.4', log(['Add feature'], ['fix: edit docs', 'Mention BREAKING CHANGE: in prose.'])), '1.0.5');
 });
+
+test('breaking footers can continue across paragraphs', () => {
+  assert.equal(nextVersion('1.3.4', log(['fix: remove the old flag', 'Migration notes.\n\nBREAKING CHANGE: the old flag was removed.\n\nUse the new option instead.'])), '2.0.0');
+  assert.equal(nextVersion('1.3.4', log(['fix: remove the old flag', 'Migration notes.\r\n\r\nRefs #26\r\nBREAKING-CHANGE: the old flag was removed.\r\n\r\nUse the new option instead.\r\n\r\nRefs #45'])), '2.0.0');
+  assert.equal(nextVersion('1.3.4', log(['fix: clarify docs', 'A prose paragraph.\nBREAKING CHANGE: quoted in an example.\n\nRefs #26'])), '1.3.5');
+});

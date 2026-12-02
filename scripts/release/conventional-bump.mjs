@@ -6,8 +6,9 @@ const footer = /^(?:BREAKING CHANGE|[a-z0-9-]+)(?::[ \t]+| #)\S/i;
 const breakingFooter = /^BREAKING(?: |-)CHANGE:[ \t]+\S/m;
 
 function hasBreakingFooter(body) {
-  const block = body.trimEnd().split(/\r?\n[ \t]*\r?\n/).at(-1);
-  return footer.test(block) && breakingFooter.test(block);
+  // A footer value can continue after a blank line.
+  return body.trimEnd().split(/\r?\n[ \t]*\r?\n/)
+    .some(block => footer.test(block) && breakingFooter.test(block));
 }
 
 export function isConventionalHeader(subject) {
