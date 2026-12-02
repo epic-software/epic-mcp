@@ -1,4 +1,4 @@
-name: Build and release MCP
+name: Build and release Epic beta
 on:
   push:
     branches: [main]
@@ -120,10 +120,21 @@ jobs:
   release:
     if: github.event_name == 'push' && github.ref == 'refs/heads/main'
     needs: [package, sign-windows]
+    concurrency:
+      group: epic-release-publish
+      queue: max
     runs-on: ubuntu-latest
+    environment: production
     permissions:
-      contents: write
+      contents: read
     steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
       - uses: actions/download-artifact@v4
         with:
           path: release/unsigned
@@ -133,12 +144,20 @@ jobs:
         with:
           name: signed-win-x64
           path: release/signed
+      - name: Mint repository-scoped release token
+        id: release-token
+        uses: actions/create-github-app-token@f418cff399f7aef4c2f0ad47e25ca7a6abbdd6fc # v3.4.0
+        with:
+          app-id: ${{ vars.RELEASE_APP_ID }}
+          private-key: ${{ secrets.RELEASE_APP_PRIVATE_KEY }}
+          owner: ${{ github.repository_owner }}
+          repositories: ${{ github.event.repository.name }}
+          permission-contents: write
+          permission-workflows: write
       - name: Publish commit-associated prerelease
         env:
-          GH_TOKEN: ${{ github.token }}
+          GH_TOKEN: ${{ steps.release-token.outputs.token }}
           GH_REPO: ${{ github.repository }}
           SHA: ${{ github.sha }}
-          TAG: main-${{ github.run_number }}-${{ github.run_attempt }}
-        run: |
-          cp release/signed/* release/unsigned/
-          gh release create "$TAG" release/unsigned/* --target "$SHA" --title "Main build $TAG" --notes "Automated main build for commit $SHA." --prerelease --latest=false
+          BETA_BASE: ${{ vars.EPIC_BETA_BASE }}
+        run: bash scripts/release/publish-beta.sh

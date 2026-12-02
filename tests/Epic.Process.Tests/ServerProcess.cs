@@ -89,18 +89,34 @@ internal sealed class ServerProcess : IAsyncDisposable
             StandardErrorLines = server.ObserveLog,
             ShutdownTimeout = TimeSpan.FromSeconds(10)
         });
+        using var timeout = new CancellationTokenSource(TimeSpan.FromMinutes(1));
+        string phase = "connecting the MCP client";
         try
         {
-            using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(20));
             var clientOptions = new McpClientOptions { DiscoverProbeTimeout = Timeout.InfiniteTimeSpan, Capabilities = capabilities };
             server.Client = await McpClient.CreateAsync(server._transport, clientOptions, cancellationToken: timeout.Token);
+            phase = "waiting for the host startup log";
             await server._ready.Task.WaitAsync(timeout.Token);
             return server;
         }
         catch (Exception error)
         {
-            await server.DisposeAsync();
-            throw new InvalidOperationException(string.Join(Environment.NewLine, server.Errors), error);
+            try
+            {
+                if (server.Client is not null)
+                {
+                    await server.Client.DisposeAsync();
+                }
+            }
+            finally { server.Http.Dispose(); }
+
+            string logs = string.Join(Environment.NewLine, server.Errors);
+            if (error is OperationCanceledException && timeout.IsCancellationRequested)
+            {
+                throw new TimeoutException($"Published host startup timed out after one minute while {phase}.{Environment.NewLine}{logs}", error);
+            }
+
+            throw new InvalidOperationException(logs, error);
         }
     }
 

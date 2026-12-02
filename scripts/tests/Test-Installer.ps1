@@ -25,7 +25,7 @@ try {
   Compress-Archive -Path (Join-Path $PackageRoot '*') -DestinationPath $bundle
   $fixtureState = @{ Bundle = $bundle; Hash = ''; Version = ''; Downloads = 0; FailActivation = $false }
   $fixtureState.Hash = (Get-FileHash -LiteralPath $bundle -Algorithm SHA256).Hash
-  $fixtureState.Version = 'main-101-2'
+  $fixtureState.Version = 'v0.0.1'
   $fixtureState.Downloads = 0
   $fixtureState.FailActivation = $false
   $env:LOCALAPPDATA = Join-Path $root 'local data'
@@ -34,14 +34,15 @@ try {
   $installer = Join-Path $repository 'scripts/install.ps1'
   function Invoke-RestMethod {
     param($Uri)
+    if ($Uri.EndsWith('/latest')) { return [pscustomobject]@{ draft = $false; prerelease = $false; tag_name = $fixtureState.Version } }
     if ($Uri.EndsWith('page=1')) {
-      return @(1..100 | ForEach-Object { [pscustomobject]@{ draft = $false; prerelease = $true; tag_name = "main-$_-1" } })
+      return ,@(1..100 | ForEach-Object { [pscustomobject]@{ draft = $false; prerelease = $true; tag_name = "v0.0.3-beta.$_" } })
     }
-    @(
-      [pscustomobject]@{ draft = $false; prerelease = $true; tag_name = $fixtureState.Version },
+    return ,@(
+      [pscustomobject]@{ draft = $false; prerelease = $true; tag_name = 'v0.0.3-beta.101' },
       [pscustomobject]@{ draft = $false; prerelease = $true; tag_name = 'main-101-1' },
-      [pscustomobject]@{ draft = $true; prerelease = $true; tag_name = 'main-999-1' },
-      [pscustomobject]@{ draft = $false; prerelease = $false; tag_name = 'main-998-1' }
+      [pscustomobject]@{ draft = $true; prerelease = $true; tag_name = 'v0.0.9-beta.100' },
+      [pscustomobject]@{ draft = $false; prerelease = $false; tag_name = 'v0.0.8-beta.100' }
     )
   }
   function Invoke-WebRequest {
@@ -81,7 +82,7 @@ try {
   Assert-Failure 'Database copy failed' { & $installer -Database $alternate }
   Set-Content -LiteralPath (Join-Path $installed 'marker') -Value 'previous'
   $databaseHash = (Get-FileHash -LiteralPath $env:EPIC_DATABASE -Algorithm SHA256).Hash
-  $fixtureState.Version = 'main-102-1'
+  $fixtureState.Version = 'v0.0.2'
   $validHash = $fixtureState.Hash
   $fixtureState.Hash = 'incorrect'
   Assert-Failure 'Checksum verification failed' { & $installer }
@@ -124,9 +125,14 @@ try {
   if ((Get-FileHash -LiteralPath $future -Algorithm SHA256).Hash -ne $futureHash) { throw 'Failed migration changed the original database.' }
   Assert-Preserved $databaseHash
   & $installer
-  if ((Get-Content -LiteralPath (Join-Path $installed 'VERSION') -Raw).Trim() -ne 'main-102-1') { throw 'Update did not activate.' }
+  if ((Get-Content -LiteralPath (Join-Path $installed 'VERSION') -Raw).Trim() -ne 'v0.0.2') { throw 'Update did not activate.' }
   $backups = @(Get-ChildItem -LiteralPath (Split-Path $env:EPIC_DATABASE -Parent) -Filter 'epic.db.previous-*')
   if ($backups.Count -ne 1 -or (Get-FileHash -LiteralPath $backups[0].FullName -Algorithm SHA256).Hash -ne $databaseHash) { throw 'Update did not retain the previous database.' }
+  Assert-Failure 'mutually exclusive' { & $installer -Beta -Version 'v0.0.1' }
+  & $installer -Beta
+  if ((Get-Content -LiteralPath (Join-Path $installed 'VERSION') -Raw).Trim() -ne 'v0.0.3-beta.101') { throw 'Beta did not select the highest published beta across pages.' }
+  & $installer -Version 'main-45-1'
+  if ((Get-Content -LiteralPath (Join-Path $installed 'VERSION') -Raw).Trim() -ne 'main-45-1') { throw 'An exact legacy tag could not be installed.' }
   & (Join-Path $PSScriptRoot 'Test-Development.ps1') -PackageRoot $PackageRoot
   Write-Host 'Passed: pagination, fresh setup, no-op, checksum, incomplete package, activation rollback, locked binaries, install lock, corrupt database, update and retained backup.'
 }

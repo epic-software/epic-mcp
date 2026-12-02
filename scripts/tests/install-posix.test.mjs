@@ -13,11 +13,17 @@ if (process.argv[2] === "--curl") {
   const args = process.argv.slice(3)
   const output = args[args.indexOf("-o") + 1]
   const url = args.find(arg => arg.startsWith("https:"))
-  if (url.includes("api.github.com")) {
+  if (url.endsWith("/releases/latest")) {
+    if (state.stableTransportError) process.exit(7)
+    const status = state.stableStatus ?? 200
+    if (args.includes("-w")) process.stdout.write(String(status))
+    if (status !== 200) process.exit(args.some(arg => arg.startsWith("-") && arg.includes("f")) ? 22 : 0)
+    writeText(output, JSON.stringify({ draft: false, prerelease: false, tag_name: state.version }))
+  } else if (url.includes("api.github.com")) {
     const releases = url.endsWith("page=1")
-      ? Array.from({ length: 100 }, (_, i) => ({ draft: false, prerelease: true, tag_name: `main-${i + 1}-1` }))
-      : [{ draft: false, prerelease: true, tag_name: state.version }, { draft: false, prerelease: true, tag_name: "main-101-1" },
-        { draft: true, prerelease: true, tag_name: "main-999-1" }, { draft: false, prerelease: false, tag_name: "main-998-1" }]
+      ? Array.from({ length: 100 }, (_, i) => ({ draft: false, prerelease: true, tag_name: `v0.0.3-beta.${i + 1}` }))
+      : [{ draft: false, prerelease: true, tag_name: "v0.0.3-beta.101" }, { draft: false, prerelease: true, tag_name: "v0.0.3-beta.99" },
+        { draft: true, prerelease: true, tag_name: "v0.0.9-beta.100" }, { draft: false, prerelease: false, tag_name: "v0.0.8-beta.100" }]
     writeText(output, JSON.stringify(releases))
   } else if (url.endsWith(".sha256")) writeText(output, state.hash)
   else cpSync(state.bundle, output)
@@ -35,11 +41,11 @@ const database = join(root, "data with spaces", "epic.db")
 const base = join(root, "local data", "epic-mcp")
 const current = join(base, "current")
 const bundle = join(root, "bundle.tar.gz")
-const state = { version: "main-101-2", bundle, hash: "" }
+const state = { version: "v0.0.1", bundle, hash: "" }
 const env = { ...process.env, EPIC_FIXTURE_ROOT: root, XDG_DATA_HOME: posix(join(root, "local data")), EPIC_DATABASE: posix(database) }
 const installer = readFileSync(join(repository, "scripts/install.sh"), "utf8").replaceAll("\r", "")
 
-function run(extra = {}, expected) {
+function run(extra = {}, expected, args = []) {
   writeText(join(root, "state.json"), JSON.stringify(state))
   const command = `
     ${process.env.EPIC_TEST_PYTHON ? `python3() { ${quote(posix(process.env.EPIC_TEST_PYTHON))} "$@"; }` : ""}
@@ -48,7 +54,7 @@ function run(extra = {}, expected) {
     mv() { if [ "\${FAIL_ACTIVATION:-0}" = 1 ] && [ "\${1##*/}" = contents ]; then echo 'Injected activation failure' >&2; return 1; fi; command mv "$@"; }
     ${installer}
   `
-  const result = spawnSync(shell, ["-c", command], { env: { ...env, ...extra }, encoding: "utf8", timeout: 120_000, windowsHide: true })
+  const result = spawnSync(shell, ["-c", command, "install.sh", ...args], { env: { ...env, ...extra }, encoding: "utf8", timeout: 120_000, windowsHide: true })
   const output = result.stdout + result.stderr
   if (expected) {
     assert.notEqual(result.status, 0, output)
@@ -85,7 +91,7 @@ try {
   run({ EPIC_DATABASE: posix(alternate) }, /not a database/)
   writeText(join(current, "marker"), "previous\n")
   const previousHash = hash(database)
-  state.version = "main-102-1"
+  state.version = "v0.0.2"
   const validHash = state.hash
   state.hash = "incorrect"
   run({}, /Checksum verification failed/)
@@ -121,7 +127,19 @@ try {
   const backups = readdirSync(dirname(database)).filter(file => file.startsWith("epic.db.previous-"))
   assert.equal(backups.length, 1)
   assert.equal(hash(join(dirname(database), backups[0])), previousHash)
-  console.log("Passed POSIX installer: pagination, setup, no-op, checksum, incomplete package, activation rollback, install lock, corrupt database, update and retained backup.")
+  run({}, undefined, ["--beta"])
+  assert.equal(readFileSync(join(current, "VERSION"), "utf8").trim(), "v0.0.3-beta.101")
+  run({}, undefined, ["--version", "main-45-1"])
+  assert.equal(readFileSync(join(current, "VERSION"), "utf8").trim(), "main-45-1")
+  run({}, /mutually exclusive/, ["--beta", "--version", "v0.0.1"])
+  state.stableStatus = 404
+  run({}, /No stable release is available/)
+  state.stableStatus = 503
+  assert.doesNotMatch(run({}, /GitHub HTTP 503/), /opt in/)
+  state.stableTransportError = true
+  assert.doesNotMatch(run({}, /Could not reach GitHub/), /opt in/)
+  assert.equal(readFileSync(join(current, "VERSION"), "utf8").trim(), "main-45-1")
+  console.log("Passed POSIX installer: stable by default, beta opt-in without implicit fallback, exact legacy pin, pagination, setup, no-op, checksum, incomplete package, activation rollback, install lock, corrupt database, update and retained backup.")
 } finally {
   assert.equal(dirname(root), resolve(tmpdir()))
   assert.match(root.split(/[\\/]/).at(-1), /^epic-installer-/)

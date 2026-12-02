@@ -14,6 +14,10 @@ dotnet build Epic.slnx
 
 Use `./epic.ps1 test -Suite integration` for published-host changes and `-Suite all` for all suites. See the [testing guide](tests/README.md) for narrower commands and evidence.
 
+## Commit messages
+
+Use a Conventional Commit header for the PR title, such as `fix: preserve release metadata` or `feat(cli): add a beta option`. Epic uses the title by default when squash-merging; individual commits on the branch do not need this format. For a breaking change, use `!` before the title's colon, for example `feat(api)!: remove legacy endpoint`.
+
 ## Open a pull request
 
 1. Branch from `main` and keep the change focused.
