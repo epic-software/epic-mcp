@@ -137,6 +137,12 @@ jobs:
           cache-dependency-path: |
             src/web-app/package-lock.json
             src/index-app/package-lock.json
+      - name: Test release version and publication policy
+        if: runner.os == 'Linux'
+        working-directory: .
+        run: |
+          node --test scripts/release/conventional-bump.test.mjs
+          bash scripts/release/test-release-policy.sh
       - run: npm ci
       - name: Install Index test dependencies
         run: npm ci --prefix ../index-app

@@ -73,3 +73,6 @@ dotnet_diagnostic.CA2007.severity = warning
 csharp_style_var_for_built_in_types = false:warning
 dotnet_naming_rule.static_fields_camel.severity = warning
 dotnet_diagnostic.CA2007.severity = warning
+
+[*.sh]
+end_of_line = lf
