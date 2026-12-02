@@ -4,7 +4,7 @@ Epic MCP is a modular .NET server for workspaces, reviews and knowledge indexes.
 
 ## Install
 
-Once this repository is public, install the latest successful main build with:
+Once this repository is public, install the latest stable release with:
 
 ```sh
 curl -fsSL https://raw.githubusercontent.com/epic-software/epic-mcp/main/scripts/install.sh | tr -d '\r' | sh
@@ -29,7 +29,7 @@ Use the command printed by the installer if `XDG_DATA_HOME` or `EPIC_DATABASE` i
 
 Run the install command again to update the same registered path. Stop clients using Epic first. Updates migrate a database copy before activation and retain the previous database. An unchanged installed version skips the download. See [update guarantees and recovery](scripts/README.md#update-guarantees-and-recovery). To uninstall, remove the `epic` registration from each client and delete the installation directory. The database is stored separately.
 
-The release workflow runs .NET and frontend checks on Windows and Linux before packaging, then tests each platform's installer and smoke-tests the package. Each successful push to `main` publishes a prerelease tagged with the workflow run and attempt number. The installer chooses the highest numbered main build across all release pages. The installed `VERSION` file identifies the build. See [the command guide](scripts/README.md) for version selection, failure handling and recovery limits.
+The release workflow runs .NET and frontend checks on Windows and Linux before packaging, then tests each platform's installer and smoke-tests the package. Green `main` builds produce a versioned beta after Windows signing approval. The manual **Promote Epic beta to stable** workflow publishes the exact signed beta files as a stable release after production approval. The installer defaults to stable; see the command guide to opt in to beta or pin a tag. The installed `VERSION` file identifies the build. See [the command guide](scripts/README.md) for version selection, failure handling and recovery limits.
 
 ## Azure DevOps authentication
 

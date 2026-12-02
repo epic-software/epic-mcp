@@ -36,7 +36,9 @@
 - Public bootstrap URLs remain `scripts/install.ps1` and `scripts/install.sh`. Both are standalone files because a first install has no checkout.
 - Windows needs x64 PowerShell. Linux x64 needs `curl`, `tar` and Python 3. Both release bundles include .NET and the database tool. macOS release assets are unavailable.
 - Run the same installer again to update. An unchanged version and the same recorded database skip the download.
-- PowerShell accepts `-Version main-N-N` and `-Database <absolute-path>`. POSIX accepts `--version main-N-N` and `--database /absolute/path` when downloaded and invoked locally.
+- Beta numbering starts at `v0.0.1-beta.N` and moves to the next patch series after a stable release. The suffix is the GitHub workflow run number.
+- The default is the latest stable release. For beta, run the downloaded script with `-Beta` (Windows) or `--beta` (Linux). To pin a release, use `-Version v0.0.1-beta.1` or `--version v0.0.1-beta.1` instead. Explicit historical `main-N-N` tags still work. You can set the database path with `-Database` or `--database`.
+- Keep the beta opt-in when updating a beta installation. Moving to a version that predates your database may require restoring the matching database backup.
 - The default database is the host's existing per-user `Epic/epic.db`. `EPIC_DATABASE` overrides it. The printed registration command includes its absolute path.
 - Keep the database outside the binary installation directory so replacing binaries cannot move or delete module data.
 - Linux commands remove carriage returns before invoking `sh` because repository text uses CRLF:
