@@ -406,7 +406,8 @@ public sealed class ReviewsPersistenceTests
     public async Task RegisterAsync_CancelledOrBusyWriterLeavesNoPartialRows()
     {
         using var directory = new TemporaryDirectory();
-        SqliteFindingStorageService repository = await OpenAsync(directory);
+        // Keep the real writer lock without waiting out the production timeout.
+        SqliteFindingStorageService repository = await OpenAsync(directory, reviewsTimeout: 1);
         var service = new FindingService(repository, ReviewAdapters.Catalog(new ContextFactory(directory)), TimeProvider.System);
         await Assert.ThrowsAnyAsync<OperationCanceledException>(() =>
             service.RegisterAsync(Request, new CancellationToken(true)).AsTask());
@@ -610,9 +611,9 @@ public sealed class ReviewsPersistenceTests
         }
     }
 
-    private static async Task<SqliteFindingStorageService> OpenAsync(TemporaryDirectory directory)
+    private static async Task<SqliteFindingStorageService> OpenAsync(TemporaryDirectory directory, int? reviewsTimeout = null)
     {
-        SqliteFindingStorageService repository = ReviewAdapters.Findings(new ContextFactory(directory));
+        SqliteFindingStorageService repository = ReviewAdapters.Findings(new ContextFactory(directory, reviewsTimeout: reviewsTimeout));
         await EpicDatabaseMigrator.ApplyAsync(Path.Combine(directory.Path, "reviews.db"), Token);
         await CatalogSeed.EnsureRepositoryAsync(Path.Combine(directory.Path, "reviews.db"), FixtureIds.Repository, Token);
         return repository;
@@ -634,11 +635,17 @@ public sealed class ReviewsPersistenceTests
 
     private static EpicDbContext Context(TemporaryDirectory directory) => new ContextFactory(directory).CreateDbContext();
 
-    private sealed class ContextFactory(TemporaryDirectory directory, DbCommandInterceptor? interceptor = null) : IDbContextFactory<EpicDbContext>, IDbContextFactory<ReviewsDbContext>
+    private sealed class ContextFactory(TemporaryDirectory directory, DbCommandInterceptor? interceptor = null, int? reviewsTimeout = null) : IDbContextFactory<EpicDbContext>, IDbContextFactory<ReviewsDbContext>
     {
         ReviewsDbContext IDbContextFactory<ReviewsDbContext>.CreateDbContext()
         {
-            DbContextOptionsBuilder<ReviewsDbContext> options = new DbContextOptionsBuilder<ReviewsDbContext>().UseSqlite(EpicDatabase.ConnectionString(Path.Combine(directory.Path, "reviews.db")));
+            string connection = EpicDatabase.ConnectionString(Path.Combine(directory.Path, "reviews.db"));
+            if (reviewsTimeout is int timeout)
+            {
+                connection = new SqliteConnectionStringBuilder(connection) { DefaultTimeout = timeout }.ToString();
+            }
+
+            DbContextOptionsBuilder<ReviewsDbContext> options = new DbContextOptionsBuilder<ReviewsDbContext>().UseSqlite(connection);
             if (interceptor is not null)
             {
                 options.AddInterceptors(interceptor);
