@@ -58,7 +58,12 @@ trap 'exit 1' HUP INT TERM
 stage=$(mktemp -d "$base/.install.XXXXXXXX")
 if [ -z "$version" ] && [ "$beta" -eq 0 ]; then
   echo '[1/4] Finding the latest stable release...'
-  curl -fsSL "$api/latest" -o "$stage/releases.json" || { echo 'No stable release is available. Use --beta to opt in to prereleases.' >&2; exit 1; }
+  status=$(curl -sSL -w '%{http_code}' "$api/latest" -o "$stage/releases.json") || { echo 'Could not reach GitHub to check the latest stable release.' >&2; exit 1; }
+  case "$status" in
+    200) ;;
+    404) echo 'No stable release is available. Use --beta to opt in to prereleases.' >&2; exit 1 ;;
+    *) printf 'Could not check the latest stable release (GitHub HTTP %s).\n' "$status" >&2; exit 1 ;;
+  esac
   version=$(python3 -c 'import json,re,sys; r=json.load(open(sys.argv[1])); t=r["tag_name"]; sys.exit("Latest release is not a stable Epic tag.") if r["draft"] or r["prerelease"] or not re.fullmatch(r"v(?:0|[1-9][0-9]*)(?:\.(?:0|[1-9][0-9]*)){2}", t) else print(t)' "$stage/releases.json")
 elif [ -z "$version" ]; then
   echo '[1/4] Finding the latest beta release...'

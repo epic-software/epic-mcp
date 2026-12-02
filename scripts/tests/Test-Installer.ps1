@@ -36,9 +36,9 @@ try {
     param($Uri)
     if ($Uri.EndsWith('/latest')) { return [pscustomobject]@{ draft = $false; prerelease = $false; tag_name = $fixtureState.Version } }
     if ($Uri.EndsWith('page=1')) {
-      return @(1..100 | ForEach-Object { [pscustomobject]@{ draft = $false; prerelease = $true; tag_name = "v0.0.3-beta.$_" } })
+      return ,@(1..100 | ForEach-Object { [pscustomobject]@{ draft = $false; prerelease = $true; tag_name = "v0.0.3-beta.$_" } })
     }
-    @(
+    return ,@(
       [pscustomobject]@{ draft = $false; prerelease = $true; tag_name = 'v0.0.3-beta.101' },
       [pscustomobject]@{ draft = $false; prerelease = $true; tag_name = 'main-101-1' },
       [pscustomobject]@{ draft = $true; prerelease = $true; tag_name = 'v0.0.9-beta.100' },

@@ -56,7 +56,7 @@ try {
     Write-Host '[1/4] Finding the latest beta release...'
     $tags = @()
     for ($page = 1; ; $page++) {
-      $releases = @(Invoke-RestMethod "$api`?per_page=100&page=$page")
+      $releases = Invoke-RestMethod "$api`?per_page=100&page=$page"
       $tags += $releases | Where-Object { -not $_.draft -and $_.prerelease -and $_.tag_name -cmatch "^$stableTag-beta\.[1-9][0-9]*$" } | Select-Object -ExpandProperty tag_name
       if ($releases.Count -lt 100) { break }
     }

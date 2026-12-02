@@ -14,7 +14,10 @@ if (process.argv[2] === "--curl") {
   const output = args[args.indexOf("-o") + 1]
   const url = args.find(arg => arg.startsWith("https:"))
   if (url.endsWith("/releases/latest")) {
-    if (state.noStable) process.exit(22)
+    if (state.stableTransportError) process.exit(7)
+    const status = state.stableStatus ?? 200
+    if (args.includes("-w")) process.stdout.write(String(status))
+    if (status !== 200) process.exit(args.some(arg => arg.startsWith("-") && arg.includes("f")) ? 22 : 0)
     writeText(output, JSON.stringify({ draft: false, prerelease: false, tag_name: state.version }))
   } else if (url.includes("api.github.com")) {
     const releases = url.endsWith("page=1")
@@ -129,8 +132,12 @@ try {
   run({}, undefined, ["--version", "main-45-1"])
   assert.equal(readFileSync(join(current, "VERSION"), "utf8").trim(), "main-45-1")
   run({}, /mutually exclusive/, ["--beta", "--version", "v0.0.1"])
-  state.noStable = true
+  state.stableStatus = 404
   run({}, /No stable release is available/)
+  state.stableStatus = 503
+  assert.doesNotMatch(run({}, /GitHub HTTP 503/), /opt in/)
+  state.stableTransportError = true
+  assert.doesNotMatch(run({}, /Could not reach GitHub/), /opt in/)
   assert.equal(readFileSync(join(current, "VERSION"), "utf8").trim(), "main-45-1")
   console.log("Passed POSIX installer: stable by default, beta opt-in without implicit fallback, exact legacy pin, pagination, setup, no-op, checksum, incomplete package, activation rollback, install lock, corrupt database, update and retained backup.")
 } finally {

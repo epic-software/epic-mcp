@@ -86,5 +86,6 @@ curl -fsSL https://raw.githubusercontent.com/epic-software/epic-mcp/main/scripts
 - [Command entry point](../epic.ps1)
 - [Installer checks](tests/Test-Installer.ps1)
 - [Development workflow checks](tests/Test-Development.ps1)
-- [Release workflow](../.github/workflows/release.yml)
+- [Beta release workflow](../.github/workflows/beta-release.yml)
+- [Stable promotion workflow](../.github/workflows/production-release.yml)
 - [Database tool](../src/Epic.Database.Migrations/Program.cs)

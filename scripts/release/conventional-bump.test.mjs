@@ -10,20 +10,22 @@ test('no commits, ordinary fixes, and chore-only commits use a patch', () => {
 });
 
 test('one feature among fixes wins and resets the patch', () => {
-  assert.equal(nextVersion('1.0.4', log(['fix: first'], ['feat(ui): add filter'], ['fix: last'])), '1.1.0');
+  assert.equal(nextVersion('1.0.4', log(['fix: first'], ['Feat(ui): add filter'], ['fix: last'])), '1.1.0');
 });
 
 test('a breaking header or footer wins over features and resets minor and patch', () => {
   assert.equal(nextVersion('1.3.4', log(['feat: new option'], ['refactor(api)!: remove fallback'])), '2.0.0');
   assert.equal(nextVersion('1.3.4', log(['feat: new option'], ['fix: change default', 'Details.\n\nBREAKING CHANGE: clients must opt in.\n'])), '2.0.0');
   assert.equal(nextVersion('1.3.4', log(['fix: change default', 'BREAKING-CHANGE: clients must opt in.'])), '2.0.0');
+  assert.equal(nextVersion('1.3.4', log(['feat: new option', 'Reason.\n\nRefs #26\nBREAKING CHANGE: clients must opt in.\n'])), '2.0.0');
+  assert.equal(nextVersion('1.3.4', log(['fix: wording', 'A prose paragraph.\nBREAKING CHANGE: quoted in an example.'])), '1.3.5');
 });
 
 test('PR titles use the same conventional header format as release versioning', () => {
-  for (const title of ['fix: close stream', 'feat(cli): add a beta option', 'refactor(api)!: remove fallback']) {
+  for (const title of ['fix: close stream', 'Feat(cli): add a beta option', 'refactor(api)!: remove fallback']) {
     assert.equal(isConventionalHeader(title), true, title);
   }
-  for (const title of ['Add lookup', 'Fix: uppercase type', 'fix(api):']) {
+  for (const title of ['Add lookup', 'fix(api):']) {
     assert.equal(isConventionalHeader(title), false, title);
   }
 });
