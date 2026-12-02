@@ -12,7 +12,9 @@ On Windows, compare the hash from `Get-FileHash -Algorithm SHA256 <archive>` wit
 
 ## Use the public installer
 
-Use these commands **only when the installer and release are publicly downloadable**. The installer prepares a local database and prints a registration command.
+Use these commands **only after a stable release and the installer are publicly downloadable**. The installer prepares a local database and prints a registration command.
+
+If only a public beta is available, download the exact announced beta tag from [Releases](https://github.com/epic-software/epic-mcp/releases). Verify its archive using the checksum from the same tag, then follow [manual Windows or Linux setup](docs/client-setup.md#prepare-a-fresh-database). Do not use the unversioned installer commands below for a beta-only release.
 
 **Windows PowerShell**
 
