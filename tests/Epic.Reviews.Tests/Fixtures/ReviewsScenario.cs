@@ -29,9 +29,8 @@ internal sealed class ReviewsScenario : IAsyncDisposable
     private ServiceProvider _provider = null!;
     private readonly CancellationTokenSource _budget = CancellationTokenSource.CreateLinkedTokenSource(TestContext.Current.CancellationToken);
 
-    private ReviewsScenario(string directory, Action<IServiceCollection, string>? customize, TimeSpan timeout)
+    private ReviewsScenario(string directory, Action<IServiceCollection, string>? customize)
     {
-        _budget.CancelAfter(timeout);
         _directory = directory;
         _customize = customize;
         DatabasePath = Path.Combine(directory, "reviews.db");
@@ -49,29 +48,42 @@ internal sealed class ReviewsScenario : IAsyncDisposable
     /// Creates a separately migrated file and production Reviews core so a case owns all database and service lifetime.
     /// </summary>
     /// <param name="customize">Optional registration override, applied after the shared core; receives the prepared absolute file path.</param>
-    /// <param name="timeout">Optional deadline for the complete scenario, including migration and arrangement.</param>
+    /// <param name="timeout">Optional deadline for scenario operations after database and service setup.</param>
     /// <param name="arrangeDatabase">Optionally supplies a historical database in the owned fixture directory before preparation.</param>
     /// <returns>A scenario the caller must asynchronously dispose after its operations finish.</returns>
-    /// <remarks>Persistence setup uses the scenario cancellation budget. Catalog facts, clock and forbidden outbound ports stay local to this instance; no host or provider client is started.</remarks>
+    /// <remarks>Persistence setup has its own two-minute cancellation budget. Catalog facts, clock and forbidden outbound ports stay local to this instance; no host or provider client is started.</remarks>
     internal static async Task<ReviewsScenario> CreateAsync(Action<IServiceCollection, string>? customize = null, TimeSpan? timeout = null, Func<string, CancellationToken, Task>? arrangeDatabase = null)
     {
         var directory = Path.Combine(Path.GetTempPath(), "Epic.Reviews.Tests", Guid.NewGuid().ToString("N"));
         Directory.CreateDirectory(directory);
-        var scenario = new ReviewsScenario(directory, customize, timeout ?? TimeSpan.FromSeconds(30));
+        CancellationToken testToken = TestContext.Current.CancellationToken;
+        using var setup = CancellationTokenSource.CreateLinkedTokenSource(testToken);
+        setup.CancelAfter(TimeSpan.FromMinutes(2));
+        var scenario = new ReviewsScenario(directory, customize);
+        string phase = "arranging the Reviews database";
         try
         {
             if (arrangeDatabase is not null)
             {
-                await arrangeDatabase(scenario.DatabasePath, scenario.Token);
+                await arrangeDatabase(scenario.DatabasePath, setup.Token);
             }
 
-            await EpicDatabaseMigrator.ApplyAsync(scenario.DatabasePath, scenario.Token);
+            phase = "migrating the Reviews database";
+            await EpicDatabaseMigrator.ApplyAsync(scenario.DatabasePath, setup.Token);
+            phase = "composing Reviews services";
             scenario._provider = scenario.Compose();
+            setup.Token.ThrowIfCancellationRequested();
+            scenario._budget.CancelAfter(timeout ?? TimeSpan.FromSeconds(30));
             return scenario;
         }
-        catch
+        catch (Exception error)
         {
             await scenario.DisposeAsync();
+            if (error is OperationCanceledException && setup.IsCancellationRequested && !testToken.IsCancellationRequested)
+            {
+                throw new TimeoutException($"Reviews fixture timed out after two minutes while {phase}.", error);
+            }
+
             throw;
         }
     }
