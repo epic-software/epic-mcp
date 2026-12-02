@@ -33,4 +33,4 @@ tag="v$base-beta.$(( ${last:-0} + 1 ))"
 ensure_tag "$tag" "$SHA"
 cp release/signed/* release/unsigned/
 gh release create "$tag" release/unsigned/* --verify-tag --title "Epic MCP $tag" \
-  --notes "Automated beta build for commit $SHA." --prerelease --latest=false
+  --notes "Automated main build for commit $SHA." --prerelease --latest=false

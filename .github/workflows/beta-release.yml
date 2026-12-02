@@ -1,8 +1,7 @@
 name: Build and release Epic beta
 on:
   push:
-    branches: [luigi/epic-semver-installer]
-    paths: [.github/workflows/beta-release.yml]
+    branches: [main]
   workflow_dispatch:
 permissions:
   contents: read
@@ -55,7 +54,7 @@ jobs:
           path: artifacts/release/*
           if-no-files-found: error
   sign-windows:
-    if: github.event_name == 'push' && github.ref == 'refs/heads/luigi/epic-semver-installer'
+    if: github.event_name == 'push' && github.ref == 'refs/heads/main'
     needs: package
     runs-on: windows-latest
     environment: production
@@ -119,15 +118,14 @@ jobs:
           path: artifacts/signed/*
           if-no-files-found: error
   release:
-    if: github.event_name == 'push' && github.ref == 'refs/heads/luigi/epic-semver-installer'
+    if: github.event_name == 'push' && github.ref == 'refs/heads/main'
     needs: [package, sign-windows]
     concurrency:
       group: epic-release-publish
       queue: max
     runs-on: ubuntu-latest
-    environment: production
     permissions:
-      contents: read
+      contents: write
     steps:
       - uses: actions/checkout@v4
         with:
@@ -145,19 +143,9 @@ jobs:
         with:
           name: signed-win-x64
           path: release/signed
-      - name: Mint repository-scoped release token
-        id: release-token
-        uses: actions/create-github-app-token@f418cff399f7aef4c2f0ad47e25ca7a6abbdd6fc # v3.4.0
-        with:
-          app-id: ${{ vars.RELEASE_APP_ID }}
-          private-key: ${{ secrets.RELEASE_APP_PRIVATE_KEY }}
-          owner: ${{ github.repository_owner }}
-          repositories: ${{ github.event.repository.name }}
-          permission-contents: write
-          permission-workflows: write
       - name: Publish commit-associated prerelease
         env:
-          GH_TOKEN: ${{ steps.release-token.outputs.token }}
+          GH_TOKEN: ${{ github.token }}
           GH_REPO: ${{ github.repository }}
           SHA: ${{ github.sha }}
           BETA_BASE: ${{ vars.EPIC_BETA_BASE }}
