@@ -1,0 +1,71 @@
+name: Apple Silicon package check
+
+on:
+  pull_request:
+    branches: [main]
+    paths:
+      - '.github/workflows/macos-package.yml'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: macos-package-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  package:
+    if: github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository
+    runs-on: macos-15
+    timeout-minutes: 25
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ github.event.pull_request.head.sha || github.sha }}
+          persist-credentials: false
+      - name: Confirm Apple Silicon runner
+        run: |
+          sw_vers
+          uname -m
+          test "$(uname -m)" = arm64
+      - uses: actions/setup-dotnet@v4
+        with:
+          global-json-file: global.json
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+      # The Workspace typecheck includes browser fixtures that import Index source.
+      - run: npm ci --prefix src/index-app --no-audit --no-fund
+      - name: Publish Apple Silicon package
+        shell: pwsh
+        run: ./epic.ps1 publish -Runtime osx-arm64 -SelfContained -Output artifacts/package
+      - name: Archive, verify and extract
+        shell: bash
+        run: |
+          mkdir -p artifacts/macos-package artifacts/extracted
+          archive=epic-osx-arm64.tar.gz
+          COPYFILE_DISABLE=1 tar -czf "artifacts/macos-package/$archive" -C artifacts/package .
+          (
+            cd artifacts/macos-package
+            shasum -a 256 "$archive" > "$archive.sha256"
+            shasum -a 256 -c "$archive.sha256"
+          )
+          tar -xzf "artifacts/macos-package/$archive" -C artifacts/extracted
+          cd artifacts/extracted
+          for executable in Epic.Mcp.Host Epic.Database.Migrations; do
+            test -x "$executable"
+            file -b "$executable" | grep -E '^Mach-O 64-bit (executable arm64|arm64 executable)([,[:space:]]|$)'
+          done
+          file -b libcoreclr.dylib | grep -E '^Mach-O 64-bit (dynamically linked shared library arm64|arm64 dynamically linked shared library)([,[:space:]]|$)'
+      - name: Smoke-test the extracted MCP package
+        run: node scripts/release/smoke-package.mjs artifacts/extracted
+      - uses: actions/upload-artifact@v4
+        with:
+          name: epic-osx-arm64-${{ github.event.pull_request.head.sha || github.sha }}-${{ github.run_attempt }}
+          path: |
+            artifacts/macos-package/epic-osx-arm64.tar.gz
+            artifacts/macos-package/epic-osx-arm64.tar.gz.sha256
+          if-no-files-found: error
+          retention-days: 14
+          compression-level: 0

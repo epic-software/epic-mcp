@@ -16,7 +16,9 @@ On Windows PowerShell:
 irm https://raw.githubusercontent.com/epic-software/epic-mcp/main/scripts/install.ps1 | iex
 ```
 
-The scripts can be inspected at [install.sh](scripts/install.sh) and [install.ps1](scripts/install.ps1), or downloaded and inspected before execution. Linux requires `curl`, `tar`, and Python 3. Windows requires PowerShell and an x64 processor. Automated releases provide Windows x64 and Linux x64 bundles. macOS bundles are not currently built by CI. Release assets include the .NET runtime; no SDK, GitHub CLI, or GitHub account is required once the repository is public. Until then, public download commands cannot access this internal repository.
+The scripts can be inspected at [install.sh](scripts/install.sh) and [install.ps1](scripts/install.ps1), or downloaded and inspected before execution. Linux requires `curl`, `tar`, and Python 3. Windows requires PowerShell and an x64 processor. Automated releases provide Windows x64 and Linux x64 bundles. Release assets include the .NET runtime; no SDK, GitHub CLI, or GitHub account is required once the repository is public. Until then, public download commands cannot access this internal repository.
+
+To test a specific Apple Silicon build, use its GitHub Actions test artifact. Follow the [macOS package guide](docs/macos-package.md).
 
 The installer verifies the archive, prepares the database using the bundled migration tool and installs into `~/.local/share/epic-mcp/current` (or `$XDG_DATA_HOME/epic-mcp/current`) on Linux and `%LOCALAPPDATA%\EpicMcp\current` on Windows. No source checkout or SDK is needed. It prints the Codex registration command with the database path. For example, with the default Linux paths:
 
