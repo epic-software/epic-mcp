@@ -1,0 +1,24 @@
+import assert from 'node:assert/strict';
+import test from 'node:test';
+import { nextVersion } from './conventional-bump.mjs';
+
+const log = (...commits) => commits.map(([subject, body = '']) => subject + '\0' + body + '\0').join('');
+
+test('no commits, ordinary fixes, and chore-only commits use a patch', () => {
+  assert.equal(nextVersion('1.0.4', ''), '1.0.5');
+  assert.equal(nextVersion('1.0.4', log(['fix(ui): fix a typo'], ['chore: clean imports'])), '1.0.5');
+});
+
+test('one feature among fixes wins and resets the patch', () => {
+  assert.equal(nextVersion('1.0.4', log(['fix: first'], ['feat(ui): add filter'], ['fix: last'])), '1.1.0');
+});
+
+test('a breaking header or footer wins over features and resets minor and patch', () => {
+  assert.equal(nextVersion('1.3.4', log(['feat: new option'], ['refactor(api)!: remove fallback'])), '2.0.0');
+  assert.equal(nextVersion('1.3.4', log(['feat: new option'], ['fix: change default', 'Details.\n\nBREAKING CHANGE: clients must opt in.\n'])), '2.0.0');
+  assert.equal(nextVersion('1.3.4', log(['fix: change default', 'BREAKING-CHANGE: clients must opt in.'])), '2.0.0');
+});
+
+test('a nonconventional title or prose mention does not raise the bump', () => {
+  assert.equal(nextVersion('1.0.4', log(['Add feature'], ['fix: edit docs', 'Mention BREAKING CHANGE: in prose.'])), '1.0.5');
+});
