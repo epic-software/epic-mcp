@@ -57,7 +57,7 @@ jobs:
             artifacts/test-results/
             artifacts/requirements/
   integration:
-    needs: dotnet
+    # Integration prepares its own packages; release packaging still waits for all CI jobs.
     timeout-minutes: 25
     strategy:
       fail-fast: false
