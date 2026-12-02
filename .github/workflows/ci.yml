@@ -138,7 +138,7 @@ jobs:
             src/web-app/package-lock.json
             src/index-app/package-lock.json
       - name: Test release version and publication policy
-        if: runner.os == 'Linux'
+        if: runner.os == 'Linux' && github.event_name == 'pull_request'
         working-directory: .
         run: |
           node --test scripts/release/conventional-bump.test.mjs
