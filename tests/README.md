@@ -77,7 +77,7 @@
 | `artifacts/integration/<run-id>/packages/` | The prepared production and fixture packages, plus preparation metadata. |
 | `artifacts/integration/<run-id>/build/` | Build output shared within the explicit run. |
 
-- CI runs integration on Windows and Ubuntu after the default .NET jobs succeed. Frontend and browser jobs remain separate.
+- CI runs integration on Windows and Ubuntu in parallel with the default .NET jobs. Frontend and browser jobs remain separate.
 - Integration participates in the existing reusable verification workflow. Release packaging waits for that workflow to succeed.
 - CI retains timings, logs and TRX results for every integration run, plus workspaces on failure. Local run directories remain available for diagnosis and IDE execution.
 - Reviews business requirements remain in their existing canonical catalog. Method-level requirement metadata follows each case to its owning suite.
