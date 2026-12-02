@@ -1,6 +1,7 @@
 [CmdletBinding()]
 param(
   [string]$Version,
+  [switch]$Beta,
   [string]$Database = $env:EPIC_DATABASE
 )
 $ErrorActionPreference = 'Stop'
@@ -38,17 +39,29 @@ $oldMoved = $false
 $databaseMoved = $false
 $newDatabaseMoved = $false
 try {
-  if ($Version -and $Version -notmatch '^main-\d+-\d+$') { throw 'Version must be a main release tag, for example main-10-1.' }
-  if (-not $Version) {
-    Write-Host '[1/4] Finding the latest successful main release...'
+  $stableTag = 'v(?:0|[1-9][0-9]*)(?:\.(?:0|[1-9][0-9]*)){2}'
+  if ($Version -and $Beta) { throw '-Beta and -Version are mutually exclusive.' }
+  if ($Version -and $Version -cnotmatch "^(?:main-[0-9]+-[0-9]+|$stableTag(?:-beta\.[1-9][0-9]*)?)$") { throw 'Version must be a stable, beta, or legacy main release tag.' }
+  if (-not $Version -and -not $Beta) {
+    Write-Host '[1/4] Finding the latest stable release...'
+    try { $release = Invoke-RestMethod "$api/latest" }
+    catch {
+      if ($_.Exception.Response -and [int]$_.Exception.Response.StatusCode -eq 404) { throw 'No stable release is available. Use -Beta to opt in to prereleases.' }
+      throw
+    }
+    if ($release.draft -or $release.prerelease -or $release.tag_name -cnotmatch "^$stableTag$") { throw 'Latest release is not a stable Epic tag.' }
+    $Version = $release.tag_name
+  }
+  elseif (-not $Version) {
+    Write-Host '[1/4] Finding the latest beta release...'
     $tags = @()
     for ($page = 1; ; $page++) {
-      $releases = @(Invoke-RestMethod "$api`?per_page=100&page=$page")
-      $tags += $releases | Where-Object { -not $_.draft -and $_.prerelease -and $_.tag_name -match '^main-\d+-\d+$' } | Select-Object -ExpandProperty tag_name
+      $releases = Invoke-RestMethod "$api`?per_page=100&page=$page"
+      $tags += $releases | Where-Object { -not $_.draft -and $_.prerelease -and $_.tag_name -cmatch "^$stableTag-beta\.[1-9][0-9]*$" } | Select-Object -ExpandProperty tag_name
       if ($releases.Count -lt 100) { break }
     }
-    $Version = $tags | Sort-Object @{ Expression = { [long]($_ -split '-')[1] }; Descending = $true }, @{ Expression = { [long]($_ -split '-')[2] }; Descending = $true } | Select-Object -First 1
-    if (-not $Version) { throw 'No successful main release found.' }
+    $Version = $tags | Sort-Object @{ Expression = { [version](($_ -split '-')[0].Substring(1)) }; Descending = $true }, @{ Expression = { [long](($_ -split '\.')[-1]) }; Descending = $true } | Select-Object -First 1
+    if (-not $Version) { throw 'No beta release is available.' }
   }
   $versionFile = Join-Path $current 'VERSION'
   $databaseFile = Join-Path $current 'DATABASE'

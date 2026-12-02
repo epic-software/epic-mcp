@@ -2,12 +2,14 @@
 set -eu
 
 version=
+beta=0
 database=${EPIC_DATABASE:-${XDG_DATA_HOME:-$HOME/.local/share}/Epic/epic.db}
 while [ "$#" -gt 0 ]; do
   case "$1" in
     --version) [ "$#" -ge 2 ] || { echo '--version needs a tag.' >&2; exit 2; }; version=$2; shift 2 ;;
+    --beta) beta=1; shift ;;
     --database) [ "$#" -ge 2 ] || { echo '--database needs an absolute path.' >&2; exit 2; }; database=$2; shift 2 ;;
-    *) echo 'Usage: install.sh [--version main-N-N] [--database /absolute/epic.db]' >&2; exit 2 ;;
+    *) echo 'Usage: install.sh [--beta | --version TAG] [--database /absolute/epic.db]' >&2; exit 2 ;;
   esac
 done
 case "$database" in /*) ;; *) echo 'EPIC_DATABASE must be an absolute path.' >&2; exit 1 ;; esac
@@ -19,7 +21,8 @@ for tool in curl tar python3; do
   command -v "$tool" >/dev/null || { echo "$tool is required." >&2; exit 1; }
 done
 if [ -n "$version" ]; then
-  python3 -c 'import re,sys; sys.exit(0 if re.fullmatch(r"main-[0-9]+-[0-9]+", sys.argv[1]) else 1)' "$version" || { echo 'Version must be a main release tag.' >&2; exit 1; }
+  [ "$beta" -eq 0 ] || { echo '--beta and --version are mutually exclusive.' >&2; exit 2; }
+  python3 -c 'import re,sys; sys.exit(0 if re.fullmatch(r"(?:main-[0-9]+-[0-9]+|v(?:0|[1-9][0-9]*)(?:\.(?:0|[1-9][0-9]*)){2}(?:-beta\.[1-9][0-9]*)?)", sys.argv[1]) else 1)' "$version" || { echo 'Version must be a stable, beta, or legacy main release tag.' >&2; exit 1; }
 fi
 repo=https://github.com/epic-software/epic-mcp
 api=https://api.github.com/repos/epic-software/epic-mcp/releases
@@ -53,18 +56,27 @@ cleanup() {
 trap cleanup EXIT
 trap 'exit 1' HUP INT TERM
 stage=$(mktemp -d "$base/.install.XXXXXXXX")
-if [ -z "$version" ]; then
-  echo '[1/4] Finding the latest successful main release...'
+if [ -z "$version" ] && [ "$beta" -eq 0 ]; then
+  echo '[1/4] Finding the latest stable release...'
+  status=$(curl -sSL -w '%{http_code}' "$api/latest" -o "$stage/releases.json") || { echo 'Could not reach GitHub to check the latest stable release.' >&2; exit 1; }
+  case "$status" in
+    200) ;;
+    404) echo 'No stable release is available. Use --beta to opt in to prereleases.' >&2; exit 1 ;;
+    *) printf 'Could not check the latest stable release (GitHub HTTP %s).\n' "$status" >&2; exit 1 ;;
+  esac
+  version=$(python3 -c 'import json,re,sys; r=json.load(open(sys.argv[1])); t=r["tag_name"]; sys.exit("Latest release is not a stable Epic tag.") if r["draft"] or r["prerelease"] or not re.fullmatch(r"v(?:0|[1-9][0-9]*)(?:\.(?:0|[1-9][0-9]*)){2}", t) else print(t)' "$stage/releases.json")
+elif [ -z "$version" ]; then
+  echo '[1/4] Finding the latest beta release...'
   page=1
   : > "$stage/tags"
   while :; do
     curl -fsSL "$api?per_page=100&page=$page" -o "$stage/releases.json"
-    count=$(python3 -c 'import json,re,sys; data=json.load(open(sys.argv[1])); print(len(data)); f=open(sys.argv[2], "a"); [print(x["tag_name"], file=f) for x in data if not x["draft"] and x["prerelease"] and re.fullmatch(r"main-[0-9]+-[0-9]+", x["tag_name"])]' "$stage/releases.json" "$stage/tags")
+    count=$(python3 -c 'import json,re,sys; data=json.load(open(sys.argv[1])); print(len(data)); f=open(sys.argv[2], "a"); [print(x["tag_name"], file=f) for x in data if not x["draft"] and x["prerelease"] and re.fullmatch(r"v(?:0|[1-9][0-9]*)(?:\.(?:0|[1-9][0-9]*)){2}-beta\.[1-9][0-9]*", x["tag_name"])]' "$stage/releases.json" "$stage/tags")
     [ "$count" -eq 100 ] || break
     page=$((page + 1))
   done
-  version=$(sort -t- -k2,2nr -k3,3nr "$stage/tags" | head -n 1)
-  [ -n "$version" ] || { echo 'No successful main release found.' >&2; exit 1; }
+  version=$(python3 -c 'import re,sys; tags=open(sys.argv[1]).read().splitlines(); print(max(tags,key=lambda t: tuple(map(int,re.findall(r"\d+",t))),default=""))' "$stage/tags")
+  [ -n "$version" ] || { echo 'No beta release is available.' >&2; exit 1; }
 fi
 if [ -f "$current/VERSION" ] && [ "$(tr -d '\r\n' < "$current/VERSION")" = "$version" ] &&
    [ -f "$current/DATABASE" ] && [ "$(tr -d '\r\n' < "$current/DATABASE")" = "$database" ] && [ -f "$database" ]; then

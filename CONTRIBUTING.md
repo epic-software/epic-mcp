@@ -9,6 +9,10 @@ For a bug, please open an issue with steps to reproduce, expected and actual beh
 
 Do not include credentials, private data, or sensitive reports in issues, pull requests, logs, or test fixtures.
 
+## Commit messages
+
+Use a Conventional Commit header for the PR title, such as `fix: preserve release metadata` or `feat(cli): add a beta option`. Epic uses the title by default when squash-merging; individual commits on the branch do not need this format. For a breaking change, use `!` before the title's colon, for example `feat(api)!: remove legacy endpoint`.
+
 ## C# conventions
 
 - Follow [Microsoft's C# conventions](https://learn.microsoft.com/en-us/dotnet/csharp/fundamentals/coding-style/coding-conventions), with repository `.editorconfig` settings as the local policy. Apply formatting to changed files so unrelated code stays reviewable.
