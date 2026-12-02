@@ -1,0 +1,162 @@
+name: CI
+
+on:
+  pull_request:
+  workflow_call:
+
+permissions:
+  contents: read
+
+jobs:
+  dotnet:
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [windows-latest, ubuntu-latest]
+    runs-on: ${{ matrix.os }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-dotnet@v4
+        with:
+          global-json-file: global.json
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+          cache: npm
+          cache-dependency-path: |
+            src/web-app/package-lock.json
+            src/index-app/package-lock.json
+      - name: Check packages for known vulnerabilities
+        shell: pwsh
+        run: |
+          dotnet restore Epic.slnx
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          $report = dotnet list Epic.slnx package --vulnerable --include-transitive --no-restore
+          $report
+          if ($LASTEXITCODE -ne 0 -or ($report | Select-String -SimpleMatch 'has the following vulnerable packages')) {
+            Write-Error 'Vulnerable packages found. Update the pinned versions in Directory.Packages.props.'
+            exit 1
+          }
+      - name: Verify formatting and code style
+        shell: pwsh
+        run: |
+          dotnet format whitespace Epic.slnx --verify-no-changes --no-restore
+          if ($LASTEXITCODE -ne 0) { exit 1 }
+          dotnet format style Epic.slnx --verify-no-changes --no-restore
+          if ($LASTEXITCODE -ne 0) { exit 1 }
+      - name: Test .NET solution
+        shell: pwsh
+        env:
+          EPIC_TEST_EVIDENCE_ROOT: ${{ github.workspace }}/artifacts/requirements
+        run: ./epic.ps1 test -Suite dotnet
+      - name: Retain .NET test evidence
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: dotnet-test-evidence-${{ matrix.os }}
+          path: |
+            artifacts/test-results/
+            artifacts/requirements/
+  integration:
+    # Integration prepares its own packages; release packaging still waits for all CI jobs.
+    timeout-minutes: 25
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [windows-latest, ubuntu-latest]
+    runs-on: ${{ matrix.os }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-dotnet@v4
+        with:
+          global-json-file: global.json
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+          cache: npm
+          cache-dependency-path: |
+            src/web-app/package-lock.json
+            src/index-app/package-lock.json
+      - name: Check process and fixture packages for known vulnerabilities
+        shell: pwsh
+        run: |
+          foreach ($project in 'tests/Epic.Process.Tests/Epic.Process.Tests.csproj', 'tests/Fixtures/Epic.CompositionHost/Epic.CompositionHost.csproj') {
+            dotnet restore $project
+            if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+            $report = dotnet list $project package --vulnerable --include-transitive --no-restore
+            $report
+            if ($LASTEXITCODE -ne 0 -or ($report | Select-String -SimpleMatch 'has the following vulnerable packages')) {
+              Write-Error 'Vulnerable process-stage packages found. Update the pinned versions in Directory.Packages.props.'
+              exit 1
+            }
+          }
+      - name: Verify process and fixture formatting and code style
+        shell: pwsh
+        run: |
+          foreach ($project in 'tests/Epic.Process.Tests/Epic.Process.Tests.csproj', 'tests/Fixtures/Epic.CompositionHost/Epic.CompositionHost.csproj') {
+            dotnet format whitespace $project --verify-no-changes --no-restore
+            if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+            dotnet format style $project --verify-no-changes --no-restore
+            if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          }
+      - name: Prepare packages and test published hosts
+        shell: pwsh
+        run: ./epic.ps1 test -Suite integration
+      - name: Retain integration results and preparation timings
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: integration-evidence-${{ matrix.os }}
+          if-no-files-found: ignore
+          path: |
+            artifacts/integration/*/timings.json
+            artifacts/integration/*/logs/
+            artifacts/integration/*/results/
+      - name: Retain failed integration workspaces
+        if: failure()
+        uses: actions/upload-artifact@v4
+        with:
+          name: integration-failed-workspaces-${{ matrix.os }}
+          if-no-files-found: ignore
+          path: artifacts/integration/*/work/
+  node:
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [windows-latest, ubuntu-latest]
+    runs-on: ${{ matrix.os }}
+    defaults:
+      run:
+        working-directory: src/web-app
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+          cache: npm
+          cache-dependency-path: |
+            src/web-app/package-lock.json
+            src/index-app/package-lock.json
+      - name: Test release version and publication policy
+        if: runner.os == 'Linux' && github.event_name == 'pull_request'
+        working-directory: .
+        run: |
+          node --test scripts/release/conventional-bump.test.mjs
+          bash scripts/release/test-release-policy.sh
+      - run: npm ci
+      - name: Install Index test dependencies
+        run: npm ci --prefix ../index-app
+      - run: npm test
+      - name: Test Index components
+        run: npm test --prefix ../index-app
+      - run: npm run build
+      - name: Retry Ubuntu package downloads
+        if: runner.os == 'Linux'
+        run: |
+          # Chromium's font packages can time out on the hosted runner's mirrors.
+          printf '%s\n' 'Acquire::Retries "3";' 'Acquire::http::Timeout "25";' 'Acquire::https::Timeout "25";' |
+            sudo tee /etc/apt/apt.conf.d/90-epic-ci >/dev/null
+      - name: Install Chromium
+        run: npx playwright install --with-deps chromium
+      - name: Test browser workflows
+        run: npm run test:browser

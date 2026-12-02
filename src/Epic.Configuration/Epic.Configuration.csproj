@@ -1,0 +1,5 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <PropertyGroup>
+    <Description>Owner-defined configuration specifications, JSON storage contracts and selected-owner discovery.</Description>
+  </PropertyGroup>
+</Project>

@@ -1,0 +1,45 @@
+#!/usr/bin/env bash
+set -euo pipefail
+source "$(dirname "$0")/github-release-policy.sh"
+
+if [[ ! "$BETA_TAG" =~ ^v(0|[1-9][0-9]*)(\.(0|[1-9][0-9]*)){2}-beta\.[1-9][0-9]*$ ]]; then
+  echo 'Expected a tag such as v0.0.1-beta.1.' >&2; exit 1
+fi
+stable_tag=${BETA_TAG%-beta.*}
+gh api "repos/$GH_REPO/releases/tags/$BETA_TAG" | jq -e '(.draft | not) and .prerelease and .immutable' >/dev/null
+sha=$(tag_commit "$BETA_TAG")
+case "$(compare_status "$sha" main)" in
+  ahead|identical) ;;
+  *) echo "Beta $BETA_TAG is not reachable from main." >&2; exit 1 ;;
+esac
+released=$(release_index)
+latest=$(latest_stable_tag <<<"$released")
+published=$(awk -v tag="$stable_tag" '$1 == "false" && $2 == tag { print $2 }' <<<"$released")
+if [[ -z "$published" && -n "$latest" && "$(printf '%s\n' "$latest" "$stable_tag" | sort -V | tail -n 1)" != "$stable_tag" ]]; then
+  echo "Cannot make $stable_tag the latest stable release after $latest." >&2; exit 1
+fi
+
+assets=(epic-win-x64.zip epic-linux-x64.tar.gz)
+for asset in "${assets[@]}"; do
+  gh release download "$BETA_TAG" --pattern "$asset" --pattern "$asset.sha256"
+  expected=$(cat "$asset.sha256")
+  [[ "$expected" =~ ^[0-9a-f]{64}$ ]]
+  printf '%s  %s\n' "$expected" "$asset" | sha256sum --check
+done
+if [[ -n "$published" ]]; then
+  [[ "$(tag_commit "$stable_tag")" == "$sha" ]] || { echo 'Existing stable release points to another commit.' >&2; exit 1; }
+  gh api "repos/$GH_REPO/releases/tags/$stable_tag" | jq -e '(.draft or .prerelease | not) and .immutable' >/dev/null
+  mkdir existing-stable
+  for asset in "${assets[@]}"; do
+    gh release download "$stable_tag" --dir existing-stable --pattern "$asset" --pattern "$asset.sha256"
+    cmp -s "$asset" "existing-stable/$asset" &&
+      cmp -s "$asset.sha256" "existing-stable/$asset.sha256" ||
+      { echo "Existing stable release differs: $asset." >&2; exit 1; }
+  done
+  echo "Stable release $stable_tag already matches $BETA_TAG."
+  exit 0
+fi
+
+ensure_tag "$stable_tag" "$sha"
+gh release create "$stable_tag" epic-win-x64.zip epic-win-x64.zip.sha256 epic-linux-x64.tar.gz epic-linux-x64.tar.gz.sha256 \
+  --verify-tag --title "Epic MCP $stable_tag" --notes "Promoted from $BETA_TAG (commit $sha)." --latest

@@ -1,0 +1,137 @@
+namespace Epic.Index;
+
+/// <summary>
+/// Captures the saved metadata and pins needed to compare revisions without loading page bodies.
+/// </summary>
+public sealed record DossierActivitySnapshot(Guid RevisionId, int Sequence, DateTimeOffset? CreatedAtUtc, string Title,
+    string Description, string ExecutiveSummary, DossierActivityPage MainPage, DossierLink[] Subpages, DossierActivitySource[] Sources);
+
+/// <summary>
+/// Pins the main page identity, revision and label without reading its body.
+/// </summary>
+public sealed record DossierActivityPage(Guid PageId, Guid RevisionId, string Title);
+
+/// <summary>
+/// Retains source identity and filename for attachment comparisons.
+/// </summary>
+public sealed record DossierActivitySource(string Id, string FileName);
+
+/// <summary>
+/// Names a derived change and, when relevant, its page title or filename.
+/// </summary>
+public sealed record DossierActivityChange(string Kind, string? Subject = null);
+
+/// <summary>
+/// Reports changes against the preceding saved revision; a null time preserves missing historical provenance.
+/// </summary>
+public sealed record DossierActivityEntry(Guid RevisionId, int Sequence, DateTimeOffset? CreatedAtUtc, DossierActivityChange[] Changes);
+
+/// <summary>
+/// Returns recent revisions and an exclusive sequence cursor, or null when no older batch remains.
+/// </summary>
+public sealed record DossierActivityResult(DossierActivityEntry[] Revisions, int? NextBeforeSequence);
+
+public sealed partial class IndexDossiers
+{
+    private const int ActivityPageSize = 25;
+
+    /// <summary>
+    /// Compares each revision with its predecessor, including the predecessor beyond the visible batch.
+    /// </summary>
+    /// <param name="workspaceId">The owning workspace.</param>
+    /// <param name="shortKey">The workspace-relative index key.</param>
+    /// <param name="dossierId">The dossier whose saved history is requested.</param>
+    /// <param name="beforeSequence">A positive exclusive upper bound, or null for the newest revisions.</param>
+    /// <returns>At most 25 revisions in descending sequence order and an optional continuation cursor.</returns>
+    /// <exception cref="ArgumentOutOfRangeException">The cursor is zero or negative.</exception>
+    public DossierActivityResult ReadDossierActivity(Guid workspaceId, string shortKey, Guid dossierId, int? beforeSequence)
+    {
+        if (beforeSequence is <= 0)
+        {
+            throw new ArgumentOutOfRangeException(nameof(beforeSequence), "Choose a positive revision number.");
+        }
+
+        DossierActivitySnapshot[] snapshots = store.ReadDossierActivity(workspaceId, shortKey, dossierId, beforeSequence, ActivityPageSize + 1);
+        DossierActivityEntry[] revisions = snapshots.Take(ActivityPageSize).Select((current, index) => new DossierActivityEntry(
+            current.RevisionId, current.Sequence, current.CreatedAtUtc, Changes(current, snapshots.ElementAtOrDefault(index + 1)))).ToArray();
+        return new(revisions, snapshots.Length > ActivityPageSize ? revisions[^1].Sequence : null);
+    }
+
+    private static DossierActivityChange[] Changes(DossierActivitySnapshot current, DossierActivitySnapshot? previous)
+    {
+        if (previous is null)
+        {
+            return [new("dossierCreated")];
+        }
+
+        var changes = new List<DossierActivityChange>();
+        if (current.Title != previous.Title)
+        {
+            changes.Add(new("titleUpdated", current.Title));
+        }
+
+        if (current.Description != previous.Description)
+        {
+            changes.Add(new("descriptionUpdated"));
+        }
+
+        if (current.ExecutiveSummary != previous.ExecutiveSummary)
+        {
+            changes.Add(new("summaryUpdated"));
+        }
+
+        if (current.MainPage.PageId != previous.MainPage.PageId)
+        {
+            changes.Add(new("mainPageSelected", current.MainPage.Title));
+        }
+        else if (current.MainPage.RevisionId != previous.MainPage.RevisionId)
+        {
+            changes.Add(new("mainPageUpdated", current.MainPage.Title));
+        }
+
+        Dictionary<Guid, DossierLink> previousPages = previous.Subpages.ToDictionary(page => page.PageId);
+        Dictionary<Guid, DossierLink> currentPages = current.Subpages.ToDictionary(page => page.PageId);
+        foreach (DossierLink page in current.Subpages)
+        {
+            if (!previousPages.TryGetValue(page.PageId, out DossierLink? older))
+            {
+                changes.Add(new("pageAdded", page.Title));
+            }
+            else
+            {
+                if (page.RevisionId != older.RevisionId)
+                {
+                    changes.Add(new("pageUpdated", page.Title));
+                }
+
+                if (page.WhenToRead != older.WhenToRead)
+                {
+                    changes.Add(new("guidanceUpdated", page.Title));
+                }
+
+                if (page.ParentPageId != older.ParentPageId)
+                {
+                    changes.Add(new("pageMoved", page.Title));
+                }
+            }
+        }
+        changes.AddRange(previous.Subpages.Where(page => !currentPages.ContainsKey(page.PageId))
+            .Select(page => new DossierActivityChange("pageRemoved", page.Title)));
+        ILookup<Guid?, Guid> previousOrder = SiblingOrder(previous.Subpages, currentPages);
+        ILookup<Guid?, Guid> currentOrder = SiblingOrder(current.Subpages, previousPages);
+        if (previousOrder.Any(siblings => !siblings.SequenceEqual(currentOrder[siblings.Key])))
+        {
+            changes.Add(new("pagesReordered"));
+        }
+
+        changes.AddRange(current.Sources.ExceptBy(previous.Sources.Select(source => source.Id), source => source.Id)
+            .Select(source => new DossierActivityChange("sourceAdded", source.FileName)));
+        changes.AddRange(previous.Sources.ExceptBy(current.Sources.Select(source => source.Id), source => source.Id)
+            .Select(source => new DossierActivityChange("sourceRemoved", source.FileName)));
+        return changes.Count == 0 ? [new("revisionSaved")] : changes.ToArray();
+    }
+
+    private static ILookup<Guid?, Guid> SiblingOrder(DossierLink[] pages, Dictionary<Guid, DossierLink> otherRevision) =>
+        pages.Where(page => otherRevision.TryGetValue(page.PageId, out DossierLink? other) && page.ParentPageId == other.ParentPageId)
+            .ToLookup(page => page.ParentPageId, page => page.PageId);
+}

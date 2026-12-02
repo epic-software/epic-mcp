@@ -1,0 +1,68 @@
+using System.Diagnostics;
+using System.Net;
+using Epic.Reviews.Contracts.PullRequests;
+
+namespace Epic.Connectors.Ado.Transport;
+
+/// <summary>
+/// Reports each operation to listeners of one activity source: its name, whether it writes and how it failed.
+/// It never reports an address, a body or a credential.
+/// </summary>
+/// <remarks>
+/// A failure leaves the connector without its cause, so that no provider text can reach a log or an error
+/// report. This is where the cause stays visible: the failure kind, the status code and the type of the
+/// exception, never its message.
+/// </remarks>
+internal static class AdoDiagnostics
+{
+    internal const string SourceName = "Epic.Connectors.Ado";
+
+    private static readonly ActivitySource s_source = new(SourceName);
+
+    /// <summary>
+    /// Starts the activity of one operation.
+    /// </summary>
+    /// <returns>
+    /// The activity, or <see langword="null"/> when no listener asked for this source, which makes every later
+    /// call free.
+    /// </returns>
+    internal static Activity? Start(AdoOperation operation)
+    {
+        Activity? activity = s_source.StartActivity(operation.Name, ActivityKind.Client);
+        activity?.SetTag("epic.operation", operation.Name);
+        activity?.SetTag("epic.write", operation.IsWrite);
+        return activity;
+    }
+
+    /// <summary>
+    /// Marks the activity as failed with what may be known about the failure.
+    /// </summary>
+    /// <param name="activity">The activity of the operation, or <see langword="null"/> when nobody listens.</param>
+    /// <param name="kind">The recovery kind of the failure.</param>
+    /// <param name="cause">The provider exception, of which only the type is reported.</param>
+    /// <param name="status">The status code the provider answered with, when it answered.</param>
+    internal static void RecordFailure(
+        Activity? activity,
+        PullRequestFailureKind kind,
+        Exception? cause = null,
+        HttpStatusCode? status = null)
+    {
+        if (activity is null)
+        {
+            return;
+        }
+
+        activity.SetStatus(ActivityStatusCode.Error);
+        activity.SetTag("epic.failure.kind", kind.ToString());
+
+        if (cause is not null)
+        {
+            activity.SetTag("error.type", cause.GetType().FullName);
+        }
+
+        if (status is { } code)
+        {
+            activity.SetTag("http.response.status_code", (int)code);
+        }
+    }
+}

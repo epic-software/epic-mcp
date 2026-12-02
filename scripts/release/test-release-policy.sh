@@ -1,0 +1,91 @@
+#!/usr/bin/env bash
+set -euo pipefail
+
+scripts=$(cd "$(dirname "$0")" && pwd)
+scratch=$(mktemp -d)
+trap 'rm -rf -- "$scratch"' EXIT
+export GH_REPO=epic-software/epic-mcp
+export SHA=aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa
+export BETA_TAG=v1.0.0-beta.1 BETA_BASE=2.0.0
+export other=bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb
+export annotation=cccccccccccccccccccccccccccccccccccccccc
+
+# Keep these checks local: every GitHub and Git call goes through one of these fixtures.
+gh() {
+  case "$1/$2" in
+    api/--paginate)
+      case "$scenario" in
+        newer-beta) printf 'true\tv2.0.0-beta.1\n' ;;
+        override-ancestry|older-stable) printf 'false\tv1.1.0\n' ;;
+        repeat-stable|different-assets) printf 'false\tv1.0.0\n' ;;
+      esac ;;
+    api/--method)
+      [[ "$scenario" == tag-mismatch ]] && return 1
+      return 0 ;;
+    "api/repos/$GH_REPO/git/ref/tags/v2.0.0-beta.1")
+      case "$scenario" in
+        newer-beta|tag-mismatch) printf 'commit\t%s\n' "$other" ;;
+        *) printf 'commit\t%s\n' "$SHA" ;;
+      esac ;;
+    "api/repos/$GH_REPO/git/ref/tags/v1.0.0-beta.1")
+      printf 'tag\t%s\n' "$annotation" ;;
+    "api/repos/$GH_REPO/git/tags/$annotation"|"api/repos/$GH_REPO/git/ref/tags/v1.0.0")
+      printf 'commit\t%s\n' "$SHA" ;;
+    "api/repos/$GH_REPO/compare/$SHA...$other") echo ahead ;;
+    "api/repos/$GH_REPO/compare/$SHA...main")
+      if [[ "$scenario" == off-main ]]; then echo diverged; else echo ahead; fi ;;
+    "api/repos/$GH_REPO/releases/tags/v1.0.0-beta.1")
+      echo '{"draft":false,"prerelease":true,"immutable":true}' ;;
+    "api/repos/$GH_REPO/releases/tags/v1.0.0")
+      echo '{"draft":false,"prerelease":false,"immutable":true}' ;;
+    release/download)
+      local tag=$3 directory=. asset
+      shift 3
+      if [[ "$1" == --dir ]]; then directory=$2; shift 2; fi
+      asset=$2
+      printf '%s\n' "$asset" > "$directory/$asset"
+      sha256sum "$directory/$asset" | cut -d' ' -f1 > "$directory/$asset.sha256"
+      if [[ "$tag" == v1.0.0 && "$scenario" == different-assets ]]; then
+        echo different > "$directory/$asset"
+      fi ;;
+    release/create)
+      shift 2
+      printf '%s\n' "$@" > publish-call ;;
+    *) echo "Unexpected gh fixture call: $*" >&2; return 90 ;;
+  esac
+}
+git() {
+  [[ "$scenario" != override-ancestry ]] || return 1
+  echo "Unexpected git fixture call: $*" >&2
+  return 90
+}
+export -f gh git
+
+run_case() (
+  export scenario=$1
+  mkdir "$scratch/$scenario"
+  cd "$scratch/$scenario"
+  mkdir -p release/unsigned release/signed
+  touch release/signed/epic-win-x64.zip
+  local outcome=passed
+  bash "$scripts/$2" > output 2>&1 || outcome=failed
+  if [[ "$outcome" != "$3" ]] || { [[ -n "$4" ]] && ! grep -Fq -- "$4" output; }; then
+    cat output >&2
+    echo "$scenario: unexpected result: $outcome" >&2
+    exit 1
+  fi
+  case "$scenario" in
+    fresh-beta) grep -Fxq -- '--verify-tag' publish-call ;;
+    *) test ! -f publish-call ;;
+  esac
+)
+
+run_case fresh-beta publish-beta.sh passed ''
+run_case tag-mismatch publish-beta.sh failed 'points to a different commit'
+run_case newer-beta publish-beta.sh passed 'Skipping candidate'
+run_case override-ancestry publish-beta.sh failed 'not an ancestor'
+run_case off-main promote-stable.sh failed 'not reachable from main'
+run_case older-stable promote-stable.sh failed 'Cannot make'
+run_case repeat-stable promote-stable.sh passed 'already matches'
+run_case different-assets promote-stable.sh failed 'Existing stable release differs'
+echo 'Release policy checks passed.'

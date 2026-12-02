@@ -1,0 +1,11 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <PropertyGroup>
+    <Description>Workspace's adapters for hosted repositories and work items on GitHub and Azure DevOps, read through a workspace's provider connections.</Description>
+  </PropertyGroup>
+  <ItemGroup>
+    <InternalsVisibleTo Include="Epic.ContractTests" />
+    <ProjectReference Include="../Epic.Workspace.Contracts/Epic.Workspace.Contracts.csproj" />
+    <ProjectReference Include="../Epic.Connectors.Ado/Epic.Connectors.Ado.csproj" />
+    <ProjectReference Include="../Epic.Connectors.GitHub/Epic.Connectors.GitHub.csproj" />
+  </ItemGroup>
+</Project>

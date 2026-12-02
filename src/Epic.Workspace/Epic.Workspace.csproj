@@ -1,0 +1,9 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <PropertyGroup>
+    <Description>Workspace registration, model editing and repository operations without MCP transport dependencies.</Description>
+  </PropertyGroup>
+  <ItemGroup>
+    <ProjectReference Include="../Epic.Workspace.Contracts/Epic.Workspace.Contracts.csproj" />
+    <ProjectReference Include="../Epic.Workspace.Domain/Epic.Workspace.Domain.csproj" />
+  </ItemGroup>
+</Project>

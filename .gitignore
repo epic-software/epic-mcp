@@ -1,0 +1,23 @@
+node_modules/
+dist/
+.vite/
+*.local
+*.log
+src/web-app/dist-mcp/
+src/web-app/data/*.sqlite*
+
+# Local .NET tooling and folder deployments
+.tools/
+artifacts/
+**/bin/
+**/obj/
+TestResults/
+/tests/Requirements/
+data/*.db*
+
+# Local IDE state
+.vs/
+
+# Local tooling state
+.lsmcp/
+CLAUDE.md

@@ -1,0 +1,31 @@
+{
+  "name": "@epic/web-ui",
+  "private": true,
+  "version": "0.1.0",
+  "type": "module",
+  "exports": {
+    "./components/*": "./components/*.tsx",
+    "./utils": "./utils.ts",
+    "./theme": "./theme.ts",
+    "./brand-font": "./brand-font.ts",
+    "./diagram-renderer": "./diagram-renderer.ts",
+    "./code-highlighting": "./code-highlighting.mjs",
+    "./links": "./links.mjs",
+    "./theme.css": "./theme.css"
+  },
+  "dependencies": {
+    "dompurify": "3.4.17",
+    "marked": "16.4.2"
+  },
+  "peerDependencies": {
+    "class-variance-authority": "^0.7.1",
+    "clsx": "^2.1.1",
+    "highlight.js": "11.11.2",
+    "lowlight": "3.3.0",
+    "lucide-react": "^1.66.0",
+    "radix-ui": "^1.8.1",
+    "react": "^19.3.1",
+    "react-dom": "^19.3.1",
+    "tailwind-merge": "^3.7.0"
+  }
+}

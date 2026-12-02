@@ -1,0 +1,360 @@
+import { useEffect, useMemo, useRef, useState, type FormEvent } from "react"
+import { BookOpen, ChevronRight, FileText, Folder, FolderPlus, LayoutDashboard, ListChecks, Plus, Upload } from "lucide-react"
+
+import { Alert, AlertDescription } from "@epic/web-ui/components/alert"
+import { Button } from "@epic/web-ui/components/button"
+import { Collapsible, CollapsibleContent, CollapsibleTrigger } from "@epic/web-ui/components/collapsible"
+import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from "@epic/web-ui/components/dialog"
+import { Input } from "@epic/web-ui/components/input"
+import { Label } from "@epic/web-ui/components/label"
+import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@epic/web-ui/components/select"
+import { Textarea } from "@epic/web-ui/components/textarea"
+
+import { indexDestination, indexKey, indexView, type IndexCatalog, type IndexDocument, type IndexFolder, type IndexLocation, type KnowledgeIndex } from "./index-navigation"
+
+import { type IndexGateway } from "./gateway"
+import { IndexLayout, type WorkspaceNavigation } from "./index-layout"
+import { IndexMarkdown as Markdown } from "./index-markdown"
+import { cleanMarkdown, documentTitle, MarkdownDropzone, prepareMarkdownUpload } from "./markdown-upload"
+import { createUploadRequest } from "./upload-attempt"
+import { DossierPanel } from "./dossier-panel"
+
+import type { UploadResult } from "./upload-attempt"
+type Action = "index" | "folder" | "upload"
+
+function errorMessage(error: unknown) {
+  return error instanceof Error ? error.message : "Epic could not complete the Index operation."
+}
+
+function DocumentReader({ index, document, gateway }: { index: KnowledgeIndex; document: IndexDocument; gateway: IndexGateway }) {
+  const [markdown, setMarkdown] = useState<string>()
+  const [error, setError] = useState("")
+
+  useEffect(() => {
+    const abort = new AbortController()
+    void gateway.call<{ markdown: string }>("read", {
+      workspaceId: index.workspaceId, shortKey: index.shortKey, documentId: document.id,
+    }, abort.signal).then((result) => {
+      if (!abort.signal.aborted) setMarkdown(result.markdown)
+    }).catch((failure: unknown) => {
+      if (!abort.signal.aborted) setError(errorMessage(failure))
+    })
+    return () => abort.abort()
+  }, [gateway, index.workspaceId, index.shortKey, document.id])
+
+  return <article aria-label={document.title}>
+    <header className="mb-7 border-b pb-4">
+      <h1 className="text-2xl font-semibold tracking-tight">{document.title}</h1>
+      <p className="mt-1 flex items-center gap-2 text-xs text-muted-foreground"><FileText className="size-4" aria-hidden />{document.originalFileName}</p>
+    </header>
+    {error ? <Alert variant="destructive"><AlertDescription>{error}</AlertDescription></Alert>
+      : markdown === undefined ? <p role="status" className="text-sm text-muted-foreground">Loading Markdown…</p>
+      : <Markdown markdown={cleanMarkdown(markdown)} emptyMessage="This document is empty." />}
+  </article>
+}
+
+export function IndexApp({ gateway, workspaceScope }: { gateway: IndexGateway; workspaceScope?: { id: string } }) {
+  const { call: callIndex } = gateway
+  const [catalog, setCatalog] = useState<IndexCatalog>()
+  const scopeLocation: IndexLocation = workspaceScope ? { view: "workspace", workspaceId: workspaceScope.id } : { view: "home" }
+  const [{ location, visit, scope, ownerId }, setNavigation] = useState<{
+    location: IndexLocation; visit: number; scope?: { id: string }; ownerId?: string
+  }>({
+    location: scopeLocation, visit: 0, scope: workspaceScope, ownerId: workspaceScope?.id,
+  })
+  const [action, setAction] = useState<Action>()
+  const [editingDossier, setEditingDossier] = useState(false)
+  // Carry the new scope on return, without abandoning a draft already open in Index.
+  if (scope !== workspaceScope && !editingDossier && !action) {
+    const staysInWorkspace = indexView(catalog, location).workspace?.id === workspaceScope?.id
+    setNavigation(staysInWorkspace ? { location, visit, scope: workspaceScope, ownerId: workspaceScope?.id }
+      : { location: scopeLocation, visit: visit + 1, scope: workspaceScope, ownerId: workspaceScope?.id })
+  }
+  const [workspaceId, setWorkspaceId] = useState("")
+  const [uploadFolder, setUploadFolder] = useState("")
+  const [droppedFile, setDroppedFile] = useState<File>()
+  const [busy, setBusy] = useState(false)
+  const [summarizing, setSummarizing] = useState(false)
+  const [actionError, setActionError] = useState("")
+  const [uploadNotice, setUploadNotice] = useState("")
+  const summarizedUploads = useRef(new Set<string>())
+  const [unreadUpload, setUnreadUpload] = useState<{ index: KnowledgeIndex; result: UploadResult; suggestTitle: boolean }>()
+  const [loadError, setLoadError] = useState("")
+
+  useEffect(() => {
+    const abort = new AbortController()
+    void callIndex<IndexCatalog>("catalog", {}, abort.signal).then((result) => {
+      if (!abort.signal.aborted) setCatalog(result)
+    }).catch((error: unknown) => {
+      if (!abort.signal.aborted) setLoadError(errorMessage(error))
+    })
+    return () => abort.abort()
+  }, [callIndex])
+
+  const { indexes, dossierIndexes, index, workspace, folders, documents, activeDocument, trail } = useMemo(() => indexView(catalog, location), [catalog, location])
+
+  function openAction(next: Action, file?: File) {
+    setUploadNotice("")
+    setActionError("")
+    setDroppedFile(file)
+    // A workspace displayed for browsing is not a choice of owner.
+    const defaultOwner = ownerId ?? (catalog?.workspaces.length === 1 ? catalog.workspaces[0]?.id : undefined)
+    setWorkspaceId(catalog?.workspaces.find(item => item.id === defaultOwner)?.id ?? "")
+    setUploadFolder(activeDocument?.folderId ?? folders[0]?.id ?? "")
+    setAction(next)
+  }
+
+  async function summarizeDocument(targetIndex: KnowledgeIndex, document: IndexDocument, suggestTitle?: boolean) {
+    setUploadNotice("")
+    setSummarizing(true)
+    try {
+      const target = { workspaceId: targetIndex.workspaceId, shortKey: targetIndex.shortKey, documentId: document.id }
+      if (suggestTitle === undefined && document.title === document.originalFileName.slice(0, -3)) {
+        const { markdown } = await callIndex<{ markdown: string }>("read", target)
+        suggestTitle = documentTitle(cleanMarkdown(markdown)) !== document.title
+      }
+      const { requestId, delivery } = await gateway.requestSummary({ ...target, suggestTitle: suggestTitle ?? false })
+      if (delivery === "rejected") throw new Error("The host declined the summary request.")
+      setUploadNotice(delivery === "accepted" ? "Summary requested in the conversation." : "Summary delivery is uncertain. Check the conversation before retrying.")
+      for (let attempt = 0; attempt < 40; attempt++) {
+        const status = await callIndex<{ completed: boolean; description: string; title: string }>("summaryStatus", { requestId })
+        if (status.completed) {
+          setCatalog((current) => current && {
+            ...current,
+            documents: current.documents.map((item) => item.id === document.id && item.folderId === document.folderId
+              ? { ...item, description: status.description, title: status.title } : item),
+          })
+          setUploadNotice("Summary saved.")
+          return
+        }
+        await new Promise((resolve) => setTimeout(resolve, 2_000))
+      }
+      setUploadNotice("Summary is still pending. Check the conversation and reopen Index after it finishes.")
+    } catch (error) {
+      setUploadNotice(errorMessage(error))
+    } finally {
+      setSummarizing(false)
+    }
+  }
+
+  async function refreshUpload(pending: { index: KnowledgeIndex; result: UploadResult; suggestTitle: boolean }) {
+    try {
+      const refreshed = await callIndex<IndexCatalog>("catalog")
+      setCatalog(refreshed)
+      setUnreadUpload(undefined)
+      const { receipt, created } = pending.result
+      const saved = refreshed.documents.find(document => document.id === receipt.documentId && document.folderId === receipt.folderId)
+      if (created && gateway.canMessage && saved && !summarizedUploads.current.has(receipt.uploadId)) {
+        summarizedUploads.current.add(receipt.uploadId)
+        void summarizeDocument(pending.index, saved, pending.suggestTitle)
+      }
+    } catch (error) {
+      setUploadNotice("Markdown uploaded. " + errorMessage(error))
+    }
+  }
+
+  function navigate(next: IndexLocation, chosenOwnerId?: string) {
+    setEditingDossier(false)
+    setUploadNotice("")
+    setNavigation((current) => ({
+      ...current, location: next, visit: current.visit + 1, ownerId: chosenOwnerId ?? current.ownerId,
+    }))
+  }
+
+  const toolbarBusy = busy || summarizing || Boolean(action)
+
+  async function submit(event: FormEvent<HTMLFormElement>) {
+    event.preventDefault()
+    if (busy || !action || (action === "index" && !workspaceId)) return
+    const fields = new FormData(event.currentTarget)
+    const field = (name: string) => String(fields.get(name) ?? "").trim()
+    setBusy(true)
+    setActionError("")
+    try {
+      if (action === "index") {
+        const saved = await callIndex<KnowledgeIndex>("create", {
+          workspaceId, shortKey: field("shortKey"), title: field("title"), description: field("description"),
+        })
+        setCatalog((current) => current && { ...current, indexes: [...current.indexes, saved] })
+        navigate({ view: "workspace", workspaceId: saved.workspaceId }, saved.workspaceId)
+      } else if (index && action === "folder") {
+        const saved = await callIndex<IndexFolder>("createFolder", {
+          workspaceId: index.workspaceId, shortKey: index.shortKey, name: field("name"),
+        })
+        setCatalog((current) => current && { ...current, folders: [...current.folders, saved] })
+      } else if (index) {
+        const picked = fields.get("file")
+        const file = picked instanceof File && picked.name ? picked : droppedFile
+        if (!file) throw new Error("Choose a Markdown file.")
+        const upload = await prepareMarkdownUpload(file)
+        const request = await createUploadRequest({
+          workspaceId: index.workspaceId, shortKey: index.shortKey, folderId: uploadFolder,
+          ...upload, description: "",
+        })
+        const result = await callIndex<UploadResult>("upload", request)
+        setAction(undefined)
+        navigate({ view: "sources", key: indexKey(index), documentId: result.receipt.documentId })
+        setUploadNotice("Markdown uploaded.")
+        const pending = { index, result, suggestTitle: !upload.title }
+        setUnreadUpload(pending)
+        void refreshUpload(pending)
+        return
+      }
+      setAction(undefined)
+    } catch (error) {
+      setActionError(errorMessage(error))
+    } finally {
+      setBusy(false)
+    }
+  }
+
+  const actionTitle = action === "index" ? "Create index" : action === "folder" ? "Create folder" : "Upload Markdown"
+  const workspaceNavigation: WorkspaceNavigation | undefined = catalog && workspace ? {
+    current: workspace, workspaces: catalog.workspaces, disabled: toolbarBusy,
+    onSelect: (workspaceId) => navigate({ view: "workspace", workspaceId }, workspaceId),
+  } : undefined
+  const openDashboard = () => navigate({ view: "home", preferredWorkspaceId: ownerId })
+
+  const indexRail = <aside aria-label="Epic Indexes" className="min-w-0">
+      <div className="space-y-4 p-3">
+        <Button type="button" className="w-full justify-start" disabled={toolbarBusy || !catalog?.workspaces.length}
+          onClick={() => openAction("index")}><Plus aria-hidden /> Create index</Button>
+        <nav aria-label="Indexes" className="space-y-2">
+          <h2 className="px-2 text-xs font-medium uppercase tracking-wide text-muted-foreground">Indexes</h2>
+          <ul className="space-y-1">
+            <li><Button type="button" variant={!index ? "secondary" : "ghost"}
+              className="w-full justify-start gap-2 px-2" aria-current={!index ? "page" : undefined}
+              disabled={toolbarBusy || !workspace} onClick={openDashboard}>
+              <LayoutDashboard className="text-muted-foreground" aria-hidden /> Dashboard
+            </Button></li>
+            {indexes.map((item) => <li key={indexKey(item)}>
+              <Button type="button" variant={index && indexKey(item) === indexKey(index) ? "secondary" : "ghost"}
+                className="w-full justify-start gap-2 px-2" title={item.title}
+                aria-current={index && indexKey(item) === indexKey(index) ? "page" : undefined} disabled={toolbarBusy}
+                onClick={() => navigate({ view: "index", key: indexKey(item) })}>
+                <BookOpen className="text-muted-foreground" aria-hidden />
+                <span className="min-w-0 flex-1 truncate text-start">{item.title}</span>
+              </Button>
+            </li>)}
+          </ul>
+        </nav>
+      </div>
+    </aside>
+
+  return <>
+    {catalog && workspace && workspaceNavigation && location.view !== "sources" ? <DossierPanel key={visit}
+      sidebar={indexRail} workspace={workspace} workspaceNavigation={workspaceNavigation}
+      activeIndex={index} indexes={dossierIndexes} catalog={catalog} gateway={gateway} onEditingChange={setEditingDossier}
+      onHome={openDashboard} onIndex={(item) => navigate({ view: "index", key: indexKey(item) })}
+      refreshCatalog={async () => setCatalog(await callIndex<IndexCatalog>("catalog"))}
+      onSources={(item) => navigate({ view: "sources", key: indexKey(item) })} />
+    : <IndexLayout sidebar={indexRail} onHome={openDashboard} workspaceNavigation={workspaceNavigation}
+      crumbs={index ? trail.map(({ title, destination }) => ({
+        title, onSelect: destination ? () => navigate(indexDestination(destination, index)) : undefined, disabled: toolbarBusy,
+      })) : [{ title: "Epic Indexes" }]}
+      actions={index && <>
+        <Button variant="outline" size="sm" disabled={toolbarBusy} onClick={() => openAction("folder")}>
+          <FolderPlus aria-hidden /><span className="sr-only sm:not-sr-only">New folder</span>
+        </Button>
+        <Button size="sm" disabled={toolbarBusy || !folders.length} onClick={() => openAction("upload")}>
+          <Upload aria-hidden /><span className="sr-only sm:not-sr-only">Upload</span>
+        </Button>
+        {activeDocument && gateway.canMessage && <Button variant="outline" size="sm" disabled={toolbarBusy}
+          onClick={() => void summarizeDocument(index, activeDocument)}>
+          <ListChecks aria-hidden /><span className="sr-only sm:not-sr-only">{summarizing ? "Summarizing…" : "Summarize"}</span>
+        </Button>}
+      </>}>
+      {loadError ? <div className="p-5"><Alert variant="destructive" role="alert"><AlertDescription>{loadError}</AlertDescription></Alert></div>
+        : !catalog ? <p role="status" className="p-5 text-sm text-muted-foreground">Loading Index…</p>
+        : index ? <>
+          <div className="grid lg:grid-cols-[minmax(10rem,15rem)_minmax(0,1fr)]">
+            <nav aria-label="Source folders and documents" className="min-w-0 space-y-1 border-b bg-muted/20 p-3 lg:border-e lg:border-b-0">
+              <h2 className="px-2 text-xs font-semibold text-muted-foreground">Folders</h2>
+              {folders.map((folder) => <Collapsible key={folder.id} defaultOpen>
+                <CollapsibleTrigger asChild>
+                  <Button variant="ghost" size="sm" className="group w-full justify-start px-2 font-medium">
+                    <ChevronRight className="transition-transform group-data-[state=open]:rotate-90" aria-hidden />
+                    <Folder aria-hidden /><span className="truncate">{folder.name}</span>
+                  </Button>
+                </CollapsibleTrigger>
+                <CollapsibleContent className="ml-4 border-l pl-2">
+                  {documents.filter((item) => item.folderId === folder.id).map((item) =>
+                    <Button key={item.id} variant={item.id === activeDocument?.id ? "secondary" : "ghost"} size="sm"
+                      className="w-full justify-start px-2" title={item.originalFileName}
+                      aria-current={item.id === activeDocument?.id ? "true" : undefined}
+                      disabled={toolbarBusy} onClick={() => navigate({ view: "sources", key: indexKey(index), documentId: item.id })}>
+                      <FileText aria-hidden /><span className="truncate">{item.originalFileName}</span>
+                    </Button>)}
+                  {!documents.some((item) => item.folderId === folder.id) &&
+                    <p className="px-2 py-1 text-xs text-muted-foreground">No Markdown files</p>}
+                </CollapsibleContent>
+              </Collapsible>)}
+            </nav>
+            <div className="min-w-0 px-5 py-6">
+              {uploadNotice && <p role="status" className="mb-4 text-sm text-muted-foreground">{uploadNotice}</p>}
+              {unreadUpload && <Button type="button" variant="outline" onClick={() => void refreshUpload(unreadUpload)}>Refresh uploaded document</Button>}
+              {activeDocument ? <DocumentReader key={indexKey(index) + "/" + activeDocument.id} index={index} document={activeDocument} gateway={gateway} />
+                : <section>
+                  <h1 className="text-lg font-semibold">Sources</h1>
+                  {index.description && <p className="mt-1 text-sm text-muted-foreground">{index.description}</p>}
+                  {folders.length > 0 ? <div className="mt-5">
+                    <MarkdownDropzone disabled={toolbarBusy} onChoose={([file]) => openAction("upload", file)} />
+                  </div> : <p className="mt-2 text-sm text-muted-foreground">Create a folder to start uploading Markdown.</p>}
+                </section>}
+            </div>
+          </div>
+        </> : <div className="p-5">
+          <h1 className="text-lg font-semibold">Workspaces</h1>
+          <p className="mt-1 text-sm text-muted-foreground">Register an Epic workspace before creating an index.</p>
+        </div>}
+    </IndexLayout>}
+    <Dialog open={Boolean(action)} onOpenChange={(open) => { if (!open && !busy) setAction(undefined) }}>
+      <DialogContent showCloseButton={!busy}>
+        <DialogHeader>
+          <DialogTitle>{actionTitle}</DialogTitle>
+          <DialogDescription>{action === "index" ? "Choose the workspace that will own this index."
+            : action === "folder" ? "Add a folder to the current index." : "Choose a folder and a UTF-8 Markdown file up to 10 MiB."}</DialogDescription>
+        </DialogHeader>
+        <form onSubmit={submit} className="space-y-4">
+          {action === "index" && <>
+            <div className="space-y-2">
+              <Label htmlFor="workspace-select">Workspace</Label>
+              <Select value={workspaceId} onValueChange={setWorkspaceId} disabled={busy}>
+                <SelectTrigger id="workspace-select" className="w-full"><SelectValue placeholder="Choose a workspace" /></SelectTrigger>
+                <SelectContent>{catalog?.workspaces.map((item) => <SelectItem key={item.id} value={item.id}>{item.name} ({item.code})</SelectItem>)}</SelectContent>
+              </Select>
+            </div>
+            <div className="space-y-2"><Label htmlFor="index-key">Short key</Label><Input id="index-key" name="shortKey" maxLength={20} required disabled={busy} /></div>
+          </>}
+          {action === "folder" && <div className="space-y-2"><Label htmlFor="folder-name">Folder name</Label><Input id="folder-name" name="name" required disabled={busy} /></div>}
+          {action === "upload" && <>
+            <div className="space-y-2">
+              <Label htmlFor="upload-folder">Folder</Label>
+              <Select value={uploadFolder} onValueChange={setUploadFolder} disabled={busy}>
+                <SelectTrigger id="upload-folder" className="w-full"><SelectValue /></SelectTrigger>
+                <SelectContent>{folders.map((item) => <SelectItem key={item.id} value={item.id}>{item.name}</SelectItem>)}</SelectContent>
+              </Select>
+            </div>
+            <div className="space-y-2">
+              <Label htmlFor="markdown-file">{droppedFile ? "Replace dropped file (optional)" : "Markdown file"}</Label>
+              {droppedFile && <p className="break-all text-sm text-muted-foreground">{droppedFile.name}</p>}
+              <Input id="markdown-file" type="file" name="file" accept=".md" required={!droppedFile} disabled={busy} />
+            </div>
+          </>}
+          {action === "index" && <>
+            <div className="space-y-2"><Label htmlFor="document-title">Title</Label>
+              <Input id="document-title" name="title" required disabled={busy} /></div>
+            <div className="space-y-2"><Label htmlFor="document-description">Description (optional)</Label>
+              <Textarea id="document-description" name="description" disabled={busy} /></div>
+          </>}
+          {actionError && <Alert variant="destructive" role="alert"><AlertDescription>{actionError}</AlertDescription></Alert>}
+          <DialogFooter>
+            <Button type="button" variant="outline" disabled={busy} onClick={() => setAction(undefined)}>Cancel</Button>
+            <Button type="submit" disabled={busy || (action === "index" && !workspaceId)}>{busy ? "Saving…" : actionTitle}</Button>
+          </DialogFooter>
+        </form>
+      </DialogContent>
+    </Dialog>
+  </>
+}
+

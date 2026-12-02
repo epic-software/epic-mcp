@@ -1,0 +1,49 @@
+<Solution>
+  <Folder Name="/src/connectors/">
+    <Project Path="src/Epic.Connectors.Ado/Epic.Connectors.Ado.csproj" />
+    <Project Path="src/Epic.Connectors.GitHub/Epic.Connectors.GitHub.csproj" />
+  </Folder>
+  <Folder Name="/src/infra/">
+    <Project Path="src/Epic.Configuration/Epic.Configuration.csproj" />
+    <Project Path="src/Epic.Infra.Git/Epic.Infra.Git.csproj" />
+    <Project Path="src/Epic.Infra.Sqlite/Epic.Infra.Sqlite.csproj" />
+    <Project Path="src/Epic.Database.Migrations/Epic.Database.Migrations.csproj" />
+  </Folder>
+  <Folder Name="/src/modules/workspace-catalog/">
+    <Project Path="src/Epic.Workspace.Contracts/Epic.Workspace.Contracts.csproj" />
+    <Project Path="src/Epic.Modules.WorkspaceCatalog/Epic.Modules.WorkspaceCatalog.csproj" />
+  </Folder>
+  <Folder Name="/src/modules/index/">
+    <Project Path="src/Epic.Index/Epic.Index.csproj" />
+    <Project Path="src/Epic.Index.Domain/Epic.Index.Domain.csproj" />
+    <Project Path="src/Epic.Index.Data.Sql/Epic.Index.Data.Sql.csproj" />
+    <Project Path="src/Epic.Modules.Index/Epic.Modules.Index.csproj" />
+  </Folder>
+  <Folder Name="/src/modules/designer/">
+    <Project Path="src/Epic.Designer/Epic.Designer.csproj" />
+    <Project Path="src/Epic.Designer.Domain/Epic.Designer.Domain.csproj" />
+    <Project Path="src/Epic.Designer.Contracts/Epic.Designer.Contracts.csproj" />
+    <Project Path="src/Epic.Designer.Data.Sql/Epic.Designer.Data.Sql.csproj" />
+    <Project Path="src/Epic.Modules.Designer/Epic.Modules.Designer.csproj" />
+  </Folder>
+  <Folder Name="/src/modules/reviews/">
+    <Project Path="src/Epic.Reviews/Epic.Reviews.csproj" />
+    <Project Path="src/Epic.Reviews.Contracts/Epic.Reviews.Contracts.csproj" />
+    <Project Path="src/Epic.Reviews.Domain/Epic.Reviews.Domain.csproj" />
+    <Project Path="src/Epic.Reviews.Data.Sql/Epic.Reviews.Data.Sql.csproj" />
+    <Project Path="src/Epic.Reviews.Composition/Epic.Reviews.Composition.csproj" />
+    <Project Path="src/Epic.Modules.Reviews/Epic.Modules.Reviews.csproj" />
+  </Folder>
+  <Folder Name="/src/modules/workspace/">
+    <Project Path="src/Epic.Workspace/Epic.Workspace.csproj" />
+    <Project Path="src/Epic.Workspace.Domain/Epic.Workspace.Domain.csproj" />
+    <Project Path="src/Epic.Workspace.Data.Providers/Epic.Workspace.Data.Providers.csproj" />
+    <Project Path="src/Epic.Workspace.Data.Sql/Epic.Workspace.Data.Sql.csproj" />
+    <Project Path="src/Epic.Modules.Workspace/Epic.Modules.Workspace.csproj" />
+  </Folder>
+  <Folder Name="/src/mcp/">
+    <Project Path="src/Epic.Mcp/Epic.Mcp.csproj" />
+    <Project Path="src/Epic.Mcp.Host/Epic.Mcp.Host.csproj" />
+  </Folder>
+  <Folder Name="/tests/"><Project Path="tests/Epic.Reviews.Tests/Epic.Reviews.Tests.csproj" /><Project Path="tests/Epic.Domain.Tests/Epic.Domain.Tests.csproj" /><Project Path="tests/Epic.ContractTests/Epic.ContractTests.csproj" /><Project Path="tests/Epic.UnitTests/Epic.UnitTests.csproj" /><Project Path="tests/Epic.Connectors.Tests/Epic.Connectors.Tests.csproj" /><Project Path="tests/Epic.Architecture.Tests/Epic.Architecture.Tests.csproj" /></Folder>
+</Solution>

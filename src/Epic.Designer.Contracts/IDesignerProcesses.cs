@@ -1,0 +1,42 @@
+namespace Epic.Designer.Contracts;
+
+/// <summary>
+/// Defines the Designer operations for processes.
+/// </summary>
+public interface IDesignerProcesses
+{
+    /// <summary>
+    /// Lists scenarios for a workspace and domain.
+    /// </summary>
+    ScenarioDetail[] ListScenarios(Guid workspaceId, string domainId, CancellationToken cancellationToken);
+
+    /// <summary>
+    /// Saves authored scenario content at the supplied version.
+    /// </summary>
+    ScenarioDetail SaveScenario(SaveScenario request, CancellationToken cancellationToken);
+
+    /// <summary>
+    /// Saves one section's order as a single edit without changing scenario ownership.
+    /// </summary>
+    ScenarioDetail[] ReorderScenarios(ReorderScenarios request, CancellationToken cancellationToken);
+
+    /// <summary>
+    /// Changes the scenario's root reference atomically.
+    /// </summary>
+    ScenarioDetail SetScenarioFlow(SetScenarioFlow request, CancellationToken cancellationToken);
+
+    /// <summary>
+    /// Lists flows so callers can select an existing root or parent by ID.
+    /// </summary>
+    ProcessFlowDetail[] ListFlows(Guid workspaceId, string domainId, CancellationToken cancellationToken);
+
+    /// <summary>
+    /// Reads the current flow and its directly owned steps for editing.
+    /// </summary>
+    ProcessFlowResult ReadFlow(Guid workspaceId, string domainId, Guid flowId, CancellationToken cancellationToken);
+
+    /// <summary>
+    /// Saves a flow, its position and the supplied step edits.
+    /// </summary>
+    ProcessFlowResult SaveFlow(SaveProcessFlow request, CancellationToken cancellationToken);
+}

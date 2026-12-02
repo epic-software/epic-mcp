@@ -1,0 +1,120 @@
+using Epic.Workspace.Contracts;
+using Epic.Workspace.Domain;
+using WorkspaceAggregate = Epic.Workspace.Domain.Workspace;
+
+namespace Epic.Workspace;
+
+/// <summary>
+/// Turns a setup draft and existing checkout folders into a local workspace.
+/// </summary>
+public sealed class WorkspaceRegistration(IWorkspaceRegistrationStorageService store, IRepositoryFolders folders)
+{
+    /// <summary>
+    /// Scopes setup and repository reviews to the same installation catalog.
+    /// </summary>
+    internal static readonly Guid LocalOrganizationId = WorkspaceCatalogScope.OrganizationId;
+
+    /// <summary>
+    /// Gives each setup view a stable identity for launch retries.
+    /// </summary>
+    /// <param name="create">True to issue a fresh setup draft even when workspaces already exist.</param>
+    /// <returns>A setup entry with a new draft ID, or a resume entry without a draft ID. Reuse the returned ID for launch retries.</returns>
+    public WorkspaceEntry Entry(bool create = false)
+    {
+        RegisteredWorkspace[] workspaces = Catalog();
+        var firstWorkspace = workspaces.Length == 0;
+        RegisteredWorkspace? workspace = workspaces.Length == 1 ? workspaces[0] : null;
+        return create || firstWorkspace
+            ? new("setup", firstWorkspace, Guid.NewGuid(), workspace, workspaces)
+            : new("workspace", false, null, workspace, workspaces);
+    }
+
+    /// <summary>
+    /// Lists registered workspace identities and their review destinations.
+    /// </summary>
+    public RegisteredWorkspace[] Catalog() => store.List(LocalOrganizationId);
+
+    /// <summary>
+    /// Delegates platform folder navigation through the filesystem port.
+    /// </summary>
+    public RepositoryFolderListing BrowseFolders(string? path, CancellationToken cancellationToken) => folders.Read(path, cancellationToken);
+
+    /// <summary>
+    /// Validates all folders before the catalog commits any registration.
+    /// </summary>
+    /// <param name="draftId">The nonempty setup identity returned by <see cref="Entry"/>. Keep it unchanged for identical retries.</param>
+    /// <param name="name">The workspace display name, validated and trimmed by the domain.</param>
+    /// <param name="repositories">A non-null array without null entries; empty creates a workspace without repositories.</param>
+    /// <param name="cancellationToken">Cancels folder admission and storage before commit.</param>
+    /// <returns>The authoritative catalog result, including persisted repository IDs on a replay.</returns>
+    /// <exception cref="WorkspaceSetupException">Metadata or folders are invalid, or the draft identity was already used for a different registration.</exception>
+    /// <exception cref="OperationCanceledException">Cancellation is requested.</exception>
+    /// <remarks>Folder admission requires existing directories. It does not verify Git metadata or clone repositories.</remarks>
+    public RegisteredWorkspace Launch(Guid draftId, string name, WorkspaceRepositoryInput[] repositories, CancellationToken cancellationToken)
+    {
+        WorkspaceAggregate workspace;
+        var checkouts = new Dictionary<Guid, (string Path, string? ShortName)>();
+        try
+        {
+            workspace = new(draftId, LocalOrganizationId, draftId.ToString("N")[..20], name);
+            var uniqueFolders = new HashSet<string>(folders.PathComparer);
+            foreach (WorkspaceRepositoryInput input in repositories)
+            {
+                cancellationToken.ThrowIfCancellationRequested();
+                var path = folders.NormalizeExistingFolder(input.Path);
+                if (!uniqueFolders.Add(path))
+                {
+                    throw new WorkspaceSetupException("Each repository folder can only be added once.");
+                }
+
+                if (string.IsNullOrWhiteSpace(input.Name))
+                {
+                    throw new WorkspaceSetupException("A repository name is required.");
+                }
+
+                if (string.IsNullOrWhiteSpace(input.ShortKey))
+                {
+                    throw new WorkspaceSetupException("A repository short key is required.");
+                }
+
+                GitRepository repository = workspace.CreateRepository(input.Name.Trim(), shortName: input.ShortKey.Trim());
+                checkouts.Add(repository.Id, (path, repository.ShortName));
+            }
+        }
+        catch (ArgumentException error)
+        {
+            throw new WorkspaceSetupException(error.Message);
+        }
+        catch (InvalidOperationException error)
+        {
+            throw new WorkspaceSetupException(error.Message);
+        }
+
+        if (!store.TryRegister(workspace, checkouts, cancellationToken))
+        {
+            throw new WorkspaceSetupException("This setup was already used to launch a workspace. Open a new setup to create another one.");
+        }
+        // A successful retry may have built new in-memory IDs. Only the catalog owns the persisted IDs.
+        return Catalog().Single(item => item.Id == workspace.Id);
+    }
+}
+
+/// <summary>
+/// Tells the view whether to show setup or open the existing workspace.
+/// </summary>
+public sealed record WorkspaceEntry(string Mode, bool FirstWorkspace, Guid? DraftId, RegisteredWorkspace? Workspace, RegisteredWorkspace[] Workspaces);
+
+/// <summary>
+/// Keeps user-chosen repository labels independent of the selected folder path.
+/// </summary>
+public sealed record WorkspaceRepositoryInput(string Path, string Name, string ShortKey);
+
+/// <summary>
+/// Keeps the navigation and review destinations tied to their registered workspace.
+/// </summary>
+public sealed record RegisteredWorkspace(Guid Id, string Code, string Name, RegisteredRepository[] Repositories);
+
+/// <summary>
+/// Identifies a registered checkout without contacting its provider.
+/// </summary>
+public sealed record RegisteredRepository(Guid Id, string Name, string ShortKey);

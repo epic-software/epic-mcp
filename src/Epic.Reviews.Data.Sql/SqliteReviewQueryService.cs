@@ -1,0 +1,143 @@
+using Epic.Reviews.Contracts;
+using Epic.Reviews.Data.Sql.RowMappers;
+using Epic.Reviews.Data.Sql.Rows;
+using Epic.Reviews.Data.Sql.StoredFormats;
+using Epic.Reviews.Domain.Base;
+using Epic.Workspace.Contracts;
+
+namespace Epic.Reviews.Data.Sql;
+
+/// <summary>
+/// Answers the review inventory and detail reads of a workspace from SQLite.
+/// </summary>
+/// <remarks>
+/// This is the read side: it projects rows straight onto the published read models. Each request reads one
+/// committed state. Summary pages read metadata and authorship without loading report bytes. Detail reads
+/// rebuild the pinned revisions and verify their digests. Continuation cursors are exclusive display numbers;
+/// they do not keep a snapshot open between requests. A database failure is reported, never shown as an empty
+/// inventory.
+/// </remarks>
+/// <param name="unitOfWork">Runs each read with its own context and the shared failure policy.</param>
+/// <param name="catalog">Resolves the repositories of the workspace the caller selected.</param>
+public sealed class SqliteReviewQueryService(ReviewsUnitOfWork unitOfWork, IWorkspaceCatalogQueryService catalog) : IReviewQueryService
+{
+    private const int MaximumPageSize = 100;
+
+    /// <inheritdoc/>
+    public Task<ReviewSnapshot> ReadAsync(ReviewQuery query, CancellationToken cancellationToken)
+    {
+        ArgumentNullException.ThrowIfNull(query);
+        if (query.PageSize is < 1 or > MaximumPageSize)
+        {
+            throw new ReviewValidationException($"Page size must be between 1 and {MaximumPageSize}.");
+        }
+
+        if (query.FindingCursor is < 0 || query.FlagCursor is < 0)
+        {
+            throw new ReviewValidationException("Continuation numbers cannot be negative.");
+        }
+
+        return InSnapshotAsync(
+            query.WorkspaceId,
+            async (db, labels) =>
+            {
+                ReviewPage<FindingSummary> findings = await db.SummaryStore.FindingsPageAsync(labels, query.FindingCursor, query.PageSize, cancellationToken).ConfigureAwait(false);
+                ReviewPage<FlagSummary> flags = await db.SummaryStore.FlagsPageAsync(labels, query.FlagCursor, query.PageSize, cancellationToken).ConfigureAwait(false);
+                string[] ids = findings.Items.Select(finding => finding.Id).ToArray();
+                List<string> posted = await db.PublicationStore.ListPostedFindingIdsAsync(ids, cancellationToken).ConfigureAwait(false);
+                return new ReviewSnapshot(findings with { Items = [.. findings.Items.Select(finding => finding with { HasPostedComment = posted.Contains(finding.Id) })] }, flags);
+            },
+            cancellationToken);
+    }
+
+    /// <inheritdoc/>
+    public Task<FindingDetail?> FindFindingAsync(Guid workspaceId, string findingId, CancellationToken cancellationToken)
+    {
+        RequireIdentity(findingId, "A Finding identity is required.");
+        return InSnapshotAsync<FindingDetail?>(
+            workspaceId,
+            async (db, labels) =>
+            {
+                string[] repositories = [.. labels.Keys];
+                FindingSummary? summary = await db.SummaryStore
+                    .FindFindingAsync(findingId, labels, cancellationToken)
+                    .ConfigureAwait(false);
+                if (summary is null)
+                {
+                    return null;
+                }
+
+                // The summary and the row come from one committed state, so a summary without its row is a bug here, not damaged data.
+                FindingRow finding = await db.FindingStore.FindWithRevisionsAsync(findingId, repositories, cancellationToken).ConfigureAwait(false)
+                    ?? throw new InvalidOperationException("The Finding of a summary was not found in the same read.");
+                (ConcernContentRevision initialRevision, ConcernContentRevision currentRevision) = FindingRowMapper.ToRevisions(finding);
+                EvidenceRevision initial = EvidenceRevisionMapper.Map(initialRevision);
+                EvidenceRevision current = ReferenceEquals(initialRevision, currentRevision) ? initial : EvidenceRevisionMapper.Map(currentRevision);
+                List<FindingCommentPublicationRow> publications = await db.PublicationStore
+                    .ListForFindingAsync(findingId, cancellationToken)
+                    .ConfigureAwait(false);
+                bool hasPostedComment = publications.Any(publication => publication.Status == FindingCommentStatus.Posted);
+                List<FindingIssuePublicationRow> issues = await db.IssuePublicationStore.ListForFindingAsync(findingId, cancellationToken).ConfigureAwait(false);
+                return new FindingDetail(summary with { HasPostedComment = hasPostedComment }, initial, current)
+                {
+                    Comments = [.. publications.Select(PublicationRowMapper.ToReceipt)],
+                    Issues = [.. issues.Select(IssuePublicationRowMapper.ToReceipt)]
+                };
+            },
+            cancellationToken);
+    }
+
+    /// <inheritdoc/>
+    public Task<FlagDetail?> FindFlagAsync(Guid workspaceId, string flagId, CancellationToken cancellationToken)
+    {
+        RequireIdentity(flagId, "A Flag identity is required.");
+        return InSnapshotAsync<FlagDetail?>(
+            workspaceId,
+            async (db, labels) =>
+            {
+                string[] repositories = [.. labels.Keys];
+                FlagSummary? summary = await db.SummaryStore
+                    .FindFlagAsync(flagId, labels, cancellationToken)
+                    .ConfigureAwait(false);
+                if (summary is null)
+                {
+                    return null;
+                }
+
+                // The summary and the row come from one committed state, so a summary without its row is a bug here, not damaged data.
+                FlagRow flag = await db.FlagStore.FindAsync(flagId, repositories, cancellationToken).ConfigureAwait(false)
+                    ?? throw new InvalidOperationException("The Flag of a summary was not found in the same read.");
+                ConcernContentRevision revision = RevisionRowMapper.ToRevision(LoadedNavigation.Require(flag.Revision, nameof(FlagRow.Revision)));
+                return new FlagDetail(summary, EvidenceRevisionMapper.Map(revision));
+            },
+            cancellationToken);
+    }
+
+    private Task<T> InSnapshotAsync<T>(Guid workspaceId, Func<ReviewsDbContext, Dictionary<string, string>, Task<T>> read, CancellationToken cancellationToken)
+    {
+        if (workspaceId == Guid.Empty)
+        {
+            throw new ReviewValidationException("A workspace ID is required.");
+        }
+
+        return unitOfWork.ReadAsync(
+            db =>
+            {
+                // The catalog is read inside the operation, so a catalog failure is reported like a store failure.
+                var labels = catalog.ListRepositories(workspaceId, cancellationToken: cancellationToken).ToDictionary(
+                    checkout => StoredRepositoryId.Write(checkout.RepositoryId),
+                    checkout => checkout.ShortName ?? checkout.RepositoryName);
+                return read(db, labels);
+            },
+            cancellationToken);
+    }
+
+    private static void RequireIdentity(string identity, string message)
+    {
+        if (string.IsNullOrWhiteSpace(identity))
+        {
+            throw new ReviewValidationException(message);
+        }
+    }
+
+}

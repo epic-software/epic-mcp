@@ -1,0 +1,137 @@
+#Requires -Version 7.0
+<#
+.SYNOPSIS
+Provides one command surface for source builds, setup, updates and checks.
+#>
+[CmdletBinding()]
+param(
+  [Parameter(Position = 0)][ValidateSet('help', 'doctor', 'setup', 'update', 'publish', 'test', 'database', 'backup', 'workspace', 'index', 'designer')][string]$Command = 'help',
+  [string]$Database = $env:EPIC_DATABASE,
+  [ValidatePattern('^[a-zA-Z0-9][a-zA-Z0-9_-]*$')][string]$Name = 'epic',
+  [string]$Build,
+  [string]$Output = 'artifacts/epic',
+  [string]$Runtime,
+  [switch]$SelfContained,
+  [switch]$Register,
+  [ValidateSet('all', 'scripts', 'dotnet', 'integration', 'web', 'browser')][string]$Suite = 'dotnet',
+  [ValidateSet('Debug', 'Release')][string]$Configuration = 'Debug'
+)
+$ErrorActionPreference = 'Stop'
+$repository = $PSScriptRoot
+function Invoke-Checked([string]$File, [string[]]$Arguments) {
+  & $File @Arguments
+  if ($LASTEXITCODE) { throw "$File failed with exit code $LASTEXITCODE." }
+}
+function Resolve-Database {
+  if (-not $Database) { $Database = Join-Path ([Environment]::GetFolderPath('LocalApplicationData')) 'Epic/epic.db' }
+  if (-not [IO.Path]::IsPathFullyQualified($Database)) { throw 'Database must be an absolute path.' }
+  [IO.Path]::GetFullPath($Database)
+}
+function Resolve-Host {
+  if ($Build) { $directory = [IO.Path]::GetFullPath($Build, $repository) }
+  else {
+    $pointer = Join-Path $repository "artifacts/dev-tools/$Name/current.txt"
+    if (-not (Test-Path -LiteralPath $pointer)) { throw 'Run ./epic.ps1 setup first, or pass -Build <publish-directory>.' }
+    $directory = [IO.Path]::GetFullPath((Get-Content -LiteralPath $pointer -Raw).Trim(), $repository)
+  }
+  $hostDll = Join-Path $directory 'Epic.Mcp.Host.dll'
+  if (-not (Test-Path -LiteralPath $hostDll -PathType Leaf)) { throw "Published host missing: $hostDll" }
+  $hostDll
+}
+Push-Location $repository
+try {
+  switch ($Command) {
+    'help' {
+      Write-Host @'
+Epic commands, run with pwsh /path/to/epic.ps1 <command> from any working directory:
+
+  setup       Publish, prepare a database copy and verify stdio. Print client registration.
+              Add -Register to register with Codex. Use -Database <absolute-path>.
+  update      Verify and activate a source build for the Codex registration -Name epic.
+              Stop Epic clients first. Use -Build <previous-directory> to select a build.
+  publish     Publish to an empty -Output directory. Add -Runtime <RID> -SelfContained.
+  test        Run the default .NET suite. Use -Suite integration for published-host checks.
+              Select -Suite all|scripts|dotnet|integration|web|browser; tests accept -Configuration.
+  database    Prepare -Database using the selected build. Stop clients and back up first.
+  backup      Make an online SQLite backup of -Database. Use -Output <new-file>.
+  workspace   Open Workspace in a browser using the selected build and -Database.
+  index       Open Index in a browser using the selected build and -Database.
+  designer    Open Designer in a browser using the selected build and -Database.
+  doctor      Check source prerequisites against global.json and Node 24.
+
+setup, database, backup, workspace, index and designer accept -Build <publish-directory>.
+Release users run scripts/install.ps1 or scripts/install.sh again to update.
+See scripts/README.md for workflow guarantees, prerequisites and recovery.
+'@
+    }
+    'doctor' {
+      $required = (Get-Content (Join-Path $repository 'global.json') -Raw | ConvertFrom-Json).sdk.version
+      $installed = & dotnet --version
+      if ($LASTEXITCODE -or $installed -ne $required) { throw "Install .NET SDK $required. Found: $installed" }
+      $nodeVersion = & node --version
+      if ($LASTEXITCODE -or [int]($nodeVersion.TrimStart('v').Split('.')[0]) -lt 24) { throw 'Install Node.js 24 or later.' }
+      foreach ($tool in 'npm', 'git') { Get-Command $tool -ErrorAction Stop | Out-Null }
+      Write-Host "Ready: .NET $installed, Node $nodeVersion, PowerShell $($PSVersionTable.PSVersion)."
+    }
+    'publish' {
+      $options = @{ Output = $Output; SelfContained = $SelfContained }
+      if ($Runtime) { $options.Runtime = $Runtime }
+      if ($PSBoundParameters.ContainsKey('Configuration')) { $options.Configuration = $Configuration }
+      & (Join-Path $repository 'scripts/build/Publish-Epic.ps1') @options
+    }
+    { $_ -in 'setup', 'update' } {
+      if ($Register -and $Command -ne 'setup') { throw '-Register applies to setup.' }
+      & (Join-Path $repository 'scripts/dev/Update-EpicMcp.ps1') -Setup:($Command -eq 'setup') -Register:$Register -Name $Name -Database $Database -Build $Build
+    }
+    { $_ -in 'database', 'backup' } {
+      $maintenance = Join-Path (Split-Path (Resolve-Host) -Parent) 'Epic.Database.Migrations.dll'
+      $path = Resolve-Database
+      if ($Command -eq 'database') { Invoke-Checked dotnet @($maintenance, 'prepare', $path) }
+      else {
+        if (-not $PSBoundParameters.ContainsKey('Output')) { throw 'Pass -Output <new-backup-file>.' }
+        Invoke-Checked dotnet @($maintenance, 'copy', $path, [IO.Path]::GetFullPath($Output, $repository))
+      }
+    }
+    { $_ -in 'workspace', 'index', 'designer' } {
+      $hostDll = Resolve-Host
+      $oldDatabase = $env:EPIC_DATABASE
+      try {
+        $env:EPIC_DATABASE = Resolve-Database
+        $app = if ($Command -eq 'index') { 'index-app/start-index.mjs' } else { 'web-app/start-workspace.mjs' }
+        $folder = Split-Path $app -Parent
+        Invoke-Checked npm @('--prefix', "src/$folder", 'ci')
+        $launch = @("src/$app", $hostDll)
+        if ($Command -eq 'designer') { $launch += 'designer' }
+        Invoke-Checked node $launch
+      }
+      finally { $env:EPIC_DATABASE = $oldDatabase }
+    }
+    'test' {
+      if ($Suite -in 'all', 'dotnet') {
+        Invoke-Checked dotnet @('test', '--solution', 'Epic.slnx', '-c', $Configuration, '--report-trx', '--results-directory', 'artifacts/test-results', '--results-directory-layout', 'per-module')
+      }
+      if ($Suite -in 'all', 'integration') {
+        & (Join-Path $repository 'scripts/tests/Test-Integration.ps1') -Configuration $Configuration
+      }
+      if ($Suite -in 'all', 'web', 'browser') {
+        foreach ($app in 'web-app', 'index-app') {
+          Invoke-Checked npm @('--prefix', "src/$app", 'ci')
+          if ($Suite -ne 'browser') {
+            Invoke-Checked npm @('--prefix', "src/$app", 'test')
+            Invoke-Checked npm @('--prefix', "src/$app", 'run', 'build')
+          }
+        }
+      }
+      if ($Suite -in 'all', 'browser') {
+        Push-Location (Join-Path $repository 'src/web-app')
+        try {
+          Invoke-Checked npx @('playwright', 'install', 'chromium')
+          Invoke-Checked npm @('run', 'test:browser')
+        }
+        finally { Pop-Location }
+      }
+      if ($Suite -in 'all', 'scripts') { & (Join-Path $repository 'scripts/tests/Test-Installer.ps1') }
+    }
+  }
+}
+finally { Pop-Location }

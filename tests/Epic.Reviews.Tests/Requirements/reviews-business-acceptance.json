@@ -1,0 +1,133 @@
+{
+  "indexedScenarios": {
+    "workspaceId": "4e366287-ee48-4e5f-9790-0dc4dd8444f1",
+    "indexKey": "test-scenarios",
+    "dossierId": "07984338-469c-42ca-bc27-57135c86557d",
+    "revisionId": "aa295053-1e55-47b0-beca-32922839879e",
+    "pages": [
+      {
+        "title": "Accept a Flag after revising its evidence",
+        "id": "bb9f0a79-241f-4075-8c83-50b9c21c70aa",
+        "revisionId": "0ec35d50-c7e8-45cd-b779-9ace4741251d"
+      },
+      {
+        "title": "Raise a Flag and add call-chain and reproduction evidence",
+        "id": "42dc26e5-7b03-45ff-ad90-a7fcc1166b29",
+        "revisionId": "b5fae1ad-3731-4be5-9c3d-8a79f618de78"
+      }
+    ]
+  },
+  "requirements": {
+    "BR-REVIEW-ACCEPT": {
+      "statement": "Acceptance atomically commits one terminal decision and one linked Finding from the explicitly reviewed revision. The decision command requires that revision identity, which is compared with the retained Flag under its write transaction for both acceptance and dismissal. A stale revision conflicts without writing, including a matching terminal-verdict replay. After reviewing an edit from A to B, the decision and both initial/current Finding pointers identify B while A remains unchanged. A pending commit cannot acknowledge success; rollback leaves Raised B without a decision or Finding.",
+      "sources": [
+        "src/Epic.Reviews.Contracts/FlagDecisions.cs",
+        "src/Epic.Reviews/FlagDecisionService.cs",
+        "src/Epic.Reviews.Domain/Flag/Flag.cs",
+        "src/Epic.Reviews.Data.Sql/SqliteFlagDecisionStorageService.cs"
+      ]
+    },
+    "BR-REVIEW-REPLAY": {
+      "statement": "An identical terminal verdict and reviewed revision return the original complete receipt, actor, decision time and Finding identity after provider recreation or response loss. Another reviewed revision conflicts even when its verdict matches. An identical Flag revision retry returns the retained receipt without another artifact.",
+      "sources": [
+        "src/Epic.Reviews.Contracts/FlagDecisions.cs",
+        "src/Epic.Reviews/FlagDecisionService.cs",
+        "src/Epic.Reviews.Data.Sql/SqliteFlagStorageService.cs"
+      ]
+    },
+    "BR-REVIEW-TERMINAL": {
+      "statement": "Accepted and Dismissed are terminal. The Flag pins the evidence of the verdict. Earlier artifacts remain stored without a per-Flag revision timeline. Corrections require a separately raised Flag or a revision of the linked Finding. An opposing verdict conflicts without changing the retained decision. Dismissal retains the Flag and its evidence without establishing a Finding. Editing terminal Flag evidence fails without changing its pinned artifact.",
+      "sources": [
+        "src/Epic.Reviews.Domain/Flag/Flag.cs",
+        "src/Epic.Reviews/FlagDecisionService.cs",
+        "src/Epic.Reviews.Data.Sql/SqliteFlagStorageService.cs"
+      ]
+    },
+    "BR-REVIEW-PROVENANCE": {
+      "statement": "Advancing current Finding content or changing a Note preserves accepted initial evidence. Evidence authorship, Flag raising and decision attribution remain separate facts. A new Flag requires a full Git commit SHA and accepts a branch when known. The published MCP schema requires the commit and permits an omitted or null branch for a detached checkout. Blank branches and literal HEAD are invalid. Store the SHA in lowercase so a case-only SHA change can replay the same receipt. Branch names remain case-sensitive. Retain the source and server-recorded raising time through replays, edits and decisions. A registration retry must match any recorded source. A Flag with no recorded source returns its retained receipt when the other registration fields match and keeps its source absent. List and detail reads return one optional source independently of pull request scope. SQLite keeps both source columns or neither and represents an unknown branch only alongside a known commit. Upgrading a database on the Designer schema preserves existing Flags, their raising times and their ability to accept a decision. A Flag without recorded source still reads with its source absent. A downgrade to the preceding schema is refused without changing the source columns or migration history. Notes retain their owning Finding and original creation provenance.",
+      "sources": [
+        "src/Epic.Reviews.Domain/Finding/Finding.cs",
+        "src/Epic.Reviews.Domain/Note.cs",
+        "src/Epic.Reviews.Domain/Flag/FlagSource.cs",
+        "src/Epic.Reviews/FlagRegistrationService.cs",
+        "src/Epic.Database.Migrations/Migrations/20261201192801_AddFlagSource.cs",
+        "src/Epic.Reviews.Contracts/ReviewQueries.cs",
+        "src/Epic.Reviews.Data.Sql/Configurations/FlagConfiguration.cs",
+        "tests/Epic.ContractTests/SupersededHistoryTests.cs",
+        "tests/Epic.Process.Tests/WorkspaceAppTests.cs"
+      ]
+    },
+    "BR-REVIEW-EVIDENCE": {
+      "statement": "Review lifecycle times, Notes and PR observations persist as single UTC instants at tick precision. Evidence documents preserve supplied actor offsets. Persisted evidence preserves absent versus explicitly empty inventories and supplied actors, source pins, ordered causal steps, excerpt links, plans and recorded execution evidence. A plan alone creates no execution or verification result. Missing excerpt links, duplicate excerpt identities, blank plans and rewritten revision identities reject the complete edit. Creation and enrichment retain identity, ownership, repository scope and original raising attribution.",
+      "sources": [
+        "src/Epic.Reviews.Contracts/Evidence/EvidencePayload.cs",
+        "src/Epic.Reviews.Domain/Base/ConcernContent.cs",
+        "src/Epic.Reviews.Domain/Base/ReproductionReport.cs",
+        "src/Epic.Reviews/RegisterFlag.cs",
+        "src/Epic.Reviews.Data.Sql/SqliteFlagStorageService.cs",
+        "src/Epic.Reviews/EvidencePayloadMapper.cs",
+        "src/Epic.Reviews.Contracts/Findings/RegisterFindingRequest.cs",
+        "src/Epic.Reviews/Findings/FindingRequestMapper.cs"
+      ]
+    },
+    "BR-REVIEW-SCOPE": {
+      "statement": "Missing Flags and Flags outside the selected workspace cannot be read, revised or decided through that scope. Rejected commands change no retained rows. Accepted Findings remain invisible through foreign workspace scope.",
+      "sources": [
+        "src/Epic.Reviews.Contracts/ReviewQueries.cs",
+        "src/Epic.Reviews.Data.Sql/SqliteFlagDecisionStorageService.cs",
+        "src/Epic.Reviews.Data.Sql/SqliteFlagStorageService.cs",
+        "src/Epic.Reviews.Data.Sql/SqliteReviewQueryService.cs"
+      ]
+    },
+    "BR-REVIEW-RECOVERY": {
+      "statement": "Precommit cancellation and known failed writes leave no partial decision, Finding or evidence revision. Revision insertion and pointer changes commit together. Unknown decision outcomes and response loss require durable-state verification and replay of the same Flag identity and verdict; revision retries reuse the identical revision payload. Cancellation after a successful commit cannot undo that commit. The browser retains uncertain decision intent, including its reviewed revision, across refresh and feed restart. It blocks another verdict until the exact intent reconciles, a durable terminal read resolves it, or the server definitively rejects the write. Known Reviews tool failures expose writeOutcome as Rejected or Unknown. Generic SDK errors and lost transport responses do not establish rejection.",
+      "sources": [
+        "src/Epic.Reviews.Contracts/ReviewStorageException.cs",
+        "src/Epic.Reviews.Data.Sql/SqliteFlagDecisionStorageService.cs",
+        "src/Epic.Reviews.Data.Sql/SqliteFlagStorageService.cs",
+        "src/Epic.Modules.Reviews/ReviewsToolPolicy.cs"
+      ]
+    },
+    "BR-REVIEW-CONTENTION": {
+      "statement": "Competing writers establish one terminal decision and a Finding only when acceptance wins. Reading a Flag and choosing its verdict hold no writer lock. A competing reviewer can commit first. On a lost race the application reloads the winner, returns the original receipt for a matching verdict and conflicts on a different verdict or revision.",
+      "sources": [
+        "src/Epic.Reviews.Data.Sql/SqliteFlagDecisionStorageService.cs",
+        "src/Epic.Reviews/FlagDecisionService.cs"
+      ]
+    },
+    "BR-REVIEW-READS": {
+      "statement": "Overview pages retain independent exclusive display-number cursors, descending display order and per-collection sizes from 1 through 100. Finding search uses literal OrdinalIgnoreCase matching, a 100-result cap and creation-time/identity ordering. Corrupt detail is unavailable rather than fabricated as valid evidence; bounded overview reads remain independent of report-body materialization.",
+      "sources": [
+        "src/Epic.Reviews.Contracts/ReviewQueries.cs",
+        "src/Epic.Reviews.Data.Sql/SqliteReviewQueryService.cs",
+        "src/Epic.Reviews.Data.Sql/SqliteFindingStorageService.cs",
+        "src/Epic.Reviews.Data.Sql/ReviewTextSearch.cs",
+        "src/Epic.Reviews.Contracts/Findings/IFindingService.cs",
+        "src/Epic.Reviews/Findings/FindingService.cs",
+        "src/Epic.Reviews/Findings/FindingResponseMapper.cs"
+      ]
+    },
+    "BR-REVIEW-COMMENTS": {
+      "statement": "An explicit workspace-scoped Finding comment posts exact preview text to its retained Azure DevOps or GitHub PR. General comments have no source anchor; inline comments use one continuous range from the selected pinned revision and its captured commit. Provider adapters reject stale or unrepresentable placement without substituting a general comment. Publication is separate from Finding evidence and local Notes. A durable operation key admits one dispatch, replays acknowledged receipts after host restart, rejects changed payloads, allows an explicit retry after a known provider rejection and never redispatches an uncertain write. Foreign scope, unavailable revisions, missing PRs and uncaptured locations cannot publish. PR number, URL and branch are the last stored observation, with its UTC observation time. Review selection follows repository membership across workspaces. A verified GitHub owner transfer on the same connection preserves the local review and its Finding links, including when multiple retained locators identify that same verified route. Comment receipts record historical publication. A verified GitHub owner transfer preserves matching posted and uncertain receipts, including legacy claims. A fresh dispatch uses the current verified destination. Provider edits, deletion and thread resolution do not change Finding state. Inventory and detail reads retain acknowledged publication status and native references. A lost browser acknowledgement may retrieve the retained receipt. Backend uncertainty remains explicit and directs the user to verify the exact comment on the retained pull request, with a copyable destination if host navigation fails; it cannot promise automatic provider reconciliation.",
+      "sources": [
+        "src/Epic.Reviews.Contracts/FindingComments.cs",
+        "src/Epic.Reviews/FindingCommentService.cs",
+        "src/Epic.Reviews.Data.Sql/SqliteFindingCommentPublicationStorage.cs",
+        "src/Epic.Modules.Reviews/ReviewTools.cs",
+        "src/Epic.Connectors.Ado/Comments/AdoPullRequestCommentService.cs",
+        "src/Epic.Connectors.GitHub/Comments/GitHubPullRequestCommentService.cs"
+      ]
+    },
+    "BR-REVIEW-ISSUES": {
+      "statement": "An uncertain claim reserves the Finding before dispatch and blocks every competing key until definitive refusal. Recovery checks the original attempt against its original destination after a verified GitHub owner transfer. New dispatches use the current destination. A failed receipt save after dispatch reports an unknown outcome and retains the claim. The destination shown is the provider-confirmed owner and repository. An explicit workspace-scoped command opens one issue with the exact title and text for a Finding, in the repository the Finding belongs to. The repository is named by the single resolved provider identity of the workspace catalog, never by the caller. The author first reads where the issue goes and who can read it; the command carries that visibility and the provider refuses the issue when the repository no longer has it. The issue is separate from Finding evidence and local Notes. A durable operation key admits one dispatch, replays acknowledged receipts after host restart, rejects changed content, allows an explicit retry after a known provider rejection and never redispatches an uncertain write. A Finding keeps at most one opened issue; only a definitive rejection releases the Finding for a new key. Foreign scope, unavailable revisions, titles of more than one line, oversized text and repositories without a single resolved provider identity cannot open an issue. Both the consolidated baseline and the UTC-only Reviews SQL schema can advance to issue publication storage. The Finding detail retains publication attempts and their native references.",
+      "sources": [
+        "src/Epic.Reviews.Contracts/FindingIssues.cs",
+        "src/Epic.Reviews.Contracts/Issues/IRepositoryIssueService.cs",
+        "src/Epic.Reviews/FindingIssueService.cs",
+        "src/Epic.Reviews.Data.Sql/SqliteFindingIssuePublicationStorage.cs",
+        "src/Epic.Modules.Reviews/ReviewTools.cs",
+        "src/Epic.Connectors.GitHub/Issues/GitHubIssueService.cs"
+      ]
+    }
+  }
+}

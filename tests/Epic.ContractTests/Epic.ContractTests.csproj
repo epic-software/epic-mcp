@@ -1,0 +1,26 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <PropertyGroup><IsTestProject>true</IsTestProject><IsPackable>false</IsPackable></PropertyGroup>
+  <!-- Existing cancellation cases retain their explicit timing during the runner cutover. -->
+  <PropertyGroup><NoWarn>$(NoWarn);xUnit1051</NoWarn></PropertyGroup>
+  <Import Project="../TestProject.props" />
+  <ItemGroup>
+    <Compile Include="../Fixtures/DesignerRequirementCoverage.cs" Link="Fixtures/DesignerRequirementCoverage.cs" />
+    <Compile Include="../Fixtures/ReviewTestData.cs" Link="Fixtures/ReviewTestData.cs" />
+    <Compile Include="../Fixtures/RegisteredTools.cs" Link="Fixtures/RegisteredTools.cs" />
+    <Compile Include="../Fixtures/CatalogSeed.cs" Link="Fixtures/CatalogSeed.cs" />
+    <ProjectReference Include="../../src/Epic.Modules.Index/Epic.Modules.Index.csproj" />
+    <ProjectReference Include="../../src/Epic.Reviews.Contracts/Epic.Reviews.Contracts.csproj" />
+    <ProjectReference Include="../../src/Epic.Workspace.Contracts/Epic.Workspace.Contracts.csproj" />
+    <ProjectReference Include="../../src/Epic.Workspace.Domain/Epic.Workspace.Domain.csproj" />
+    <ProjectReference Include="../../src/Epic.Configuration/Epic.Configuration.csproj" />
+    <ProjectReference Include="../../src/Epic.Modules.Reviews/Epic.Modules.Reviews.csproj" />
+    <Compile Include="../Fixtures/CompositionCases.cs" Link="WireFixtures.cs" />
+    <ProjectReference Include="../../src/Epic.Mcp.Host/Epic.Mcp.Host.csproj" />
+    <ProjectReference Include="../../src/Epic.Connectors.Ado/Epic.Connectors.Ado.csproj" />
+    <ProjectReference Include="../../src/Epic.Modules.Workspace/Epic.Modules.Workspace.csproj" />
+    <ProjectReference Include="../../src/Epic.Database.Migrations/Epic.Database.Migrations.csproj" />
+    <ProjectReference Include="../../src/Epic.Reviews/Epic.Reviews.csproj" />
+    <ProjectReference Include="../../src/Epic.Workspace/Epic.Workspace.csproj" />
+    <ProjectReference Include="../../src/Epic.Index/Epic.Index.csproj" />
+  </ItemGroup>
+</Project>

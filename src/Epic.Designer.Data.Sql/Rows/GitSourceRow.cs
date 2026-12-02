@@ -1,0 +1,48 @@
+namespace Epic.Designer.Data.Sql.Rows;
+
+/// <summary>
+/// Keeps the provider-owned repository identity separate from Workspace checkouts.
+/// </summary>
+internal sealed class GitSourceRow
+{
+    /// <summary>
+    /// The identity of the source. The key.
+    /// </summary>
+    public required Guid Id { get; init; }
+
+    /// <summary>
+    /// The workspace that owns the source.
+    /// </summary>
+    public required Guid WorkspaceId { get; init; }
+
+    /// <summary>
+    /// The provider endpoint that hosts the repository.
+    /// </summary>
+    public required Guid ProviderConnectionId { get; init; }
+
+    /// <summary>
+    /// The name of the provider that hosts the repository.
+    /// </summary>
+    public required string Provider { get; init; }
+
+    /// <summary>
+    /// The organization of the repository at its provider.
+    /// </summary>
+    public required string ProviderOrganization { get; init; }
+
+    /// <summary>
+    /// The provider's own stable identity of the repository. Unique per workspace, endpoint and
+    /// provider.
+    /// </summary>
+    public required string NativeRepositoryId { get; init; }
+
+    /// <summary>
+    /// The locator that routes requests to the repository at its provider.
+    /// </summary>
+    public required string RepositoryLocator { get; init; }
+
+    /// <summary>
+    /// The name of the repository at its provider.
+    /// </summary>
+    public required string RepositoryName { get; init; }
+}

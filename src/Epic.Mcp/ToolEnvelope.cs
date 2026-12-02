@@ -1,0 +1,111 @@
+using System.Text.Json;
+using ModelContextProtocol.Protocol;
+
+namespace Epic.Mcp;
+
+/// <summary>
+/// Builds the one tool result shape every module returns.
+/// </summary>
+public static class ToolResults
+{
+    /// <summary>
+    /// Returns structured JSON together with the text block that content-only clients read.
+    /// </summary>
+    /// <typeparam name="T">Serializable result type.</typeparam>
+    /// <param name="value">Result serialized with <see cref="ModuleContract.Json"/>.</param>
+    /// <param name="summary">Optional text for clients that render only content; the raw JSON is used when null.</param>
+    /// <returns>A successful result whose structured content and text block carry the same data.</returns>
+    public static CallToolResult Ok<T>(T value, string? summary = null)
+    {
+        JsonElement content = JsonSerializer.SerializeToElement(value, ModuleContract.Json);
+        return new() { StructuredContent = content, Content = [new TextContentBlock { Text = summary ?? content.GetRawText() }] };
+    }
+
+    /// <summary>
+    /// Returns a caller-visible failure without exposing server internals.
+    /// </summary>
+    /// <param name="message">Caller-readable message.</param>
+    /// <returns>An error result with one text block.</returns>
+    public static CallToolResult Error(string message) => new() { IsError = true, Content = [new TextContentBlock { Text = message }] };
+}
+
+/// <summary>
+/// Applies one authorization and failure policy to every tool of a module.
+/// </summary>
+/// <remarks>
+/// Permission is demanded before the operation runs. A denied capability and the module's own client faults
+/// become error results. Everything else, including cancellation, <see cref="ModelContextProtocol.McpException"/>
+/// and programming errors such as <see cref="InvalidOperationException"/>, propagates to the SDK, which logs it
+/// and returns a generic error, so internal messages never reach a client by accident.
+/// </remarks>
+/// <param name="deniedMessage">Text returned when the caller lacks the demanded capability.</param>
+/// <param name="isClientFault">Selects the exception types whose message the caller may see.</param>
+public sealed class ToolEnvelope(string deniedMessage, Func<Exception, bool> isClientFault)
+{
+    /// <summary>
+    /// Demands one capability, then runs a synchronous operation.
+    /// </summary>
+    /// <param name="authorization">Caller permission and operation-budget policy.</param>
+    /// <param name="action">Ordinal capability action to demand.</param>
+    /// <param name="operation">Operation that builds the successful result.</param>
+    /// <returns>The operation result, or an error result for a denied capability or client fault.</returns>
+    public CallToolResult Run(ICapabilityAuthorization authorization, string action, Func<CallToolResult> operation)
+    {
+        ArgumentNullException.ThrowIfNull(authorization);
+        ArgumentNullException.ThrowIfNull(operation);
+        try
+        {
+            authorization.Demand(action);
+            return operation();
+        }
+        catch (CapabilityDeniedException)
+        {
+            return ToolResults.Error(deniedMessage);
+        }
+        catch (Exception error) when (error is not OperationCanceledException && isClientFault(error))
+        {
+            return ToolResults.Error(error.Message);
+        }
+    }
+
+    /// <summary>
+    /// Demands one capability, then awaits an operation.
+    /// </summary>
+    /// <param name="authorization">Caller permission and operation-budget policy.</param>
+    /// <param name="action">Ordinal capability action to demand.</param>
+    /// <param name="operation">Operation that builds the successful result.</param>
+    /// <returns>The operation result, or an error result for a denied capability or client fault.</returns>
+    public ValueTask<CallToolResult> RunAsync(ICapabilityAuthorization authorization, string action, Func<ValueTask<CallToolResult>> operation) =>
+        RunAsync(authorization, [action], operation);
+
+    /// <summary>
+    /// Demands every listed capability in order, then awaits an operation.
+    /// </summary>
+    /// <param name="authorization">Caller permission and operation-budget policy.</param>
+    /// <param name="actions">Ordinal capability actions; all must be permitted.</param>
+    /// <param name="operation">Operation that builds the successful result.</param>
+    /// <returns>The operation result, or an error result for a denied capability or client fault.</returns>
+    public async ValueTask<CallToolResult> RunAsync(ICapabilityAuthorization authorization, IReadOnlyList<string> actions, Func<ValueTask<CallToolResult>> operation)
+    {
+        ArgumentNullException.ThrowIfNull(authorization);
+        ArgumentNullException.ThrowIfNull(actions);
+        ArgumentNullException.ThrowIfNull(operation);
+        try
+        {
+            foreach (var action in actions)
+            {
+                authorization.Demand(action);
+            }
+
+            return await operation();
+        }
+        catch (CapabilityDeniedException)
+        {
+            return ToolResults.Error(deniedMessage);
+        }
+        catch (Exception error) when (error is not OperationCanceledException && isClientFault(error))
+        {
+            return ToolResults.Error(error.Message);
+        }
+    }
+}

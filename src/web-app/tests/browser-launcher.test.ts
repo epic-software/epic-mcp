@@ -1,0 +1,152 @@
+import assert from "node:assert/strict"
+import { request, type IncomingHttpHeaders } from "node:http"
+import { test } from "node:test"
+
+import { startMcpApp } from "../../../scripts/browser/start-mcp-app.mjs"
+
+const viewUri = "ui://epic/app"
+
+class FakeClient {
+  async connect() {}
+  async close() {}
+  async listTools() {
+    return { tools: [
+      { name: "app_open", _meta: { ui: { resourceUri: viewUri } } },
+      { name: "app_tool", _meta: { ui: { visibility: ["app"] } } },
+    ] }
+  }
+  async readResource() {
+    return { contents: [{ uri: viewUri, mimeType: "text/html;profile=mcp-app", text: "<p>view</p>" }] }
+  }
+  async callTool({ name, arguments: args = {} }: { name: string; arguments?: Record<string, unknown> }) {
+    return { structuredContent: { name, arguments: args } }
+  }
+}
+
+class FakeTransport {
+  stderr = { pipe() {} }
+}
+
+async function fakeRolldown() {
+  return { async generate() { return { output: [{ type: "chunk", code: "" }] } }, async close() {} }
+}
+
+function send(url: string, options: { method?: string; headers?: Record<string, string>; body?: string } = {}) {
+  return new Promise<{ status: number; headers: IncomingHttpHeaders; body: string }>((resolve, reject) => {
+    const outgoing = request(url, { method: options.method ?? "GET", headers: options.headers, agent: false }, response => {
+      let body = ""
+      response.setEncoding("utf8")
+      response.on("data", chunk => { body += chunk })
+      response.on("end", () => resolve({ status: response.statusCode ?? 0, headers: response.headers, body }))
+    })
+    outgoing.on("error", reject)
+    outgoing.end(options.body)
+  })
+}
+
+test("the browser launcher gives its bridge token only to the keyed link it printed", async () => {
+  delete process.env.EPIC_BROWSER_PORT
+  const launch = await startMcpApp({ publishedHost: "Epic.Mcp.Host.dll", title: "Epic test", modules: "workspace", launchers: [{ name: "app_open" }],
+    Client: FakeClient, StdioClientTransport: FakeTransport, rolldown: fakeRolldown, bridgeEntry: import.meta.url })
+  try {
+    const origin = new URL(launch.url).origin
+    const key = new URL(launch.url).searchParams.get("key")
+    assert.ok(key)
+
+    for (const address of [origin + "/", origin + "/?key=", origin + "/?key=" + "A".repeat(key.length), origin + "/?other=" + key]) {
+      const refused = await send(address)
+      assert.equal(refused.status, 403, address)
+      assert.doesNotMatch(refused.body, /bridge-token/)
+    }
+
+    const page = await send(launch.url)
+    assert.equal(page.status, 200)
+    assert.equal(page.headers["referrer-policy"], "no-referrer")
+    const token = /data-bridge-token="([^"]+)"/.exec(page.body)?.[1]
+    assert.ok(token)
+    assert.ok(!launch.url.includes(token))
+
+    const call = { method: "POST", body: JSON.stringify({ name: "app_tool", arguments: {} }) }
+    const headers = { Origin: origin, "Content-Type": "application/json" }
+    assert.equal((await send(origin + "/tool", { ...call, headers })).status, 403)
+    assert.equal((await send(origin + "/tool", { ...call, headers: { ...headers, "X-Epic-Bridge": key } })).status, 403)
+    const accepted = await send(origin + "/tool", { ...call, headers: { ...headers, "X-Epic-Bridge": token } })
+    assert.equal(accepted.status, 200)
+    assert.deepEqual(JSON.parse(accepted.body), { structuredContent: { name: "app_tool", arguments: {} } })
+  } finally {
+    await launch.stop()
+  }
+})
+
+for (const module of ["workspace", "index"]) {
+  for (const unified of [false, true]) {
+    test("the browser launcher opens " + module + " with the " + (unified ? "unified" : "legacy") + " tool", async () => {
+      const legacyName = module + "_open"
+      const legacyArguments = module === "workspace" ? { context: { projectKey: "test-project" } } : {}
+      const selectedUri = unified ? "ui://epic/unified" : "ui://epic/legacy"
+      class PackagedClient extends FakeClient {
+        async listTools() {
+          return { tools: [
+            { name: legacyName, _meta: { ui: { resourceUri: "ui://epic/legacy" } } },
+            ...(unified ? [{ name: "epic_open", _meta: { ui: { resourceUri: "ui://epic/unified" } } }] : []),
+          ] }
+        }
+        async readResource({ uri }: { uri: string } = { uri: viewUri }) {
+          assert.equal(uri, selectedUri)
+          return { contents: [{ uri, mimeType: "text/html;profile=mcp-app", text: "<p>view</p>" }] }
+        }
+      }
+      const launch = await startMcpApp({ publishedHost: "Epic.Mcp.Host.dll", title: "Epic test", modules: module,
+        launchers: [{ name: "epic_open", arguments: { module, ...legacyArguments } }, { name: legacyName, arguments: legacyArguments }],
+        Client: PackagedClient, StdioClientTransport: FakeTransport, rolldown: fakeRolldown, bridgeEntry: import.meta.url })
+      try {
+        const origin = new URL(launch.url).origin
+        const page = await send(launch.url)
+        const token = /data-bridge-token="([^"]+)"/.exec(page.body)?.[1]
+        assert.ok(token)
+        const result = await send(origin + "/launch", { method: "POST", body: "{}", headers: {
+          Origin: origin, "Content-Type": "application/json", "X-Epic-Bridge": token,
+        } })
+        assert.equal(result.status, 200)
+        assert.deepEqual(JSON.parse(result.body), { structuredContent: {
+          name: unified ? "epic_open" : legacyName, arguments: unified ? { module, ...legacyArguments } : legacyArguments,
+        } })
+      } finally { await launch.stop() }
+    })
+  }
+}
+
+
+for (const restriction of [undefined, "", "11111111-1111-1111-1111-111111111111",
+  "11111111-1111-1111-1111-111111111111,22222222-2222-2222-2222-222222222222"]) {
+  test("the browser launcher preserves provider credentials and workspace policy " + JSON.stringify(restriction), async () => {
+    const values: Record<string, string | undefined> = {
+      EPIC_DATABASE: "/test/epic.db", MCP_ALLOWED_ACTIONS: "workspace.read", MCP_ALLOWED_WORKSPACES: restriction,
+      EPIC_ADO_PAT: "synthetic-ado-token", EPIC_GITHUB_TOKEN: "synthetic-github-token",
+      EPIC_PROVIDER_CREDENTIAL_SCOPES: "11111111-1111-1111-1111-111111111111=https://github.com",
+    }
+    const previous = Object.fromEntries(Object.keys(values).map(key => [key, process.env[key]]))
+    let environment: Record<string, string> = {}
+    class CapturedTransport extends FakeTransport {
+      constructor(options: { env: Record<string, string> }) { super(); environment = { ...options.env } }
+    }
+    for (const [key, value] of Object.entries(values)) {
+      if (value === undefined) delete process.env[key]
+      else process.env[key] = value
+    }
+    try {
+      const launch = await startMcpApp({ publishedHost: "Epic.Mcp.Host.dll", title: "Environment test", modules: "workspace",
+        launchers: [{ name: "app_open" }], Client: FakeClient, StdioClientTransport: CapturedTransport,
+        rolldown: fakeRolldown, bridgeEntry: import.meta.url })
+      try {
+        assert.deepEqual(environment, Object.fromEntries(Object.entries({ MCP_MODULES: "workspace", ...values })
+          .filter(([, value]) => value !== undefined)))
+      } finally { await launch.stop() }
+    } finally {
+      for (const [key, value] of Object.entries(previous)) {
+        if (value === undefined) delete process.env[key]
+        else process.env[key] = value
+      }
+    }
+  })
+}
