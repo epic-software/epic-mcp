@@ -144,36 +144,6 @@ The installer prepares the database with the migration executable from that rele
 
 Run the installer again to update. Stop clients using Epic first. Database and activation failures preserve the prior installation; successful updates retain a database backup. See [recovery limits](scripts/README.md#update-guarantees-and-recovery). To remove it, unregister the server and delete its installation directory. The database is stored separately.
 
-### Internal macOS check for Stan
-
-For [issue #23](https://github.com/epic-software/epic-mcp/issues/23), download the `stan-macos-arm64-<commit>-<attempt>` artifact from a successful **Stan macOS arm64 install check** run and unpack the outer ZIP. Use the run for the agreed commit. The inner archive contains its own .NET runtime and targets Apple Silicon. The artifact requires repository access and expires after 14 days.
-
-On the Mac, open a terminal in the directory containing the inner archive and checksum.
-
-```sh
-(
-  set -e
-  sw_vers
-  uname -m
-  test "$(uname -m)" = arm64
-  shasum -a 256 -c epic-osx-arm64.tar.gz.sha256
-  mkdir -p "$HOME/.local/share/epic-mcp"
-  install_dir=$(mktemp -d "$HOME/.local/share/epic-mcp/stan.XXXXXX")
-  tar -xzf epic-osx-arm64.tar.gz -C "$install_dir"
-  test -x "$install_dir/Epic.Mcp.Host"
-  test -x "$install_dir/Epic.Database.Migrations"
-  "$install_dir/Epic.Database.Migrations" prepare "$install_dir/stan.db"
-  codex mcp add epic-stan --env "EPIC_DATABASE=$install_dir/stan.db" \
-    --env MCP_MODULES=reviews,index,workspace-catalog -- "$install_dir/Epic.Mcp.Host"
-)
-```
-
-In a new Codex session, ask Epic to call `workspace_catalog` and report the result. Record the commit, macOS version, architecture, install steps and any error text in #23. Include the original failed installation method and error if available.
-
-This internal package has no Apple Developer ID signature or notarization. The checksum verifies the archive bytes. If macOS blocks the downloaded executable, record the exact Gatekeeper message.
-
-The workflow checks the extracted package on GitHub's Apple Silicon runner. The job has a 25-minute execution limit once assigned, and runner availability governs queue time. If the runner is unavailable, check out the agreed commit on an Apple Silicon Mac, install the [source prerequisites](#build-from-source), run `npm ci --prefix src/index-app` and then run `pwsh -File ./epic.ps1 publish -Runtime osx-arm64 -SelfContained -Output artifacts/stan-local`. Run `node scripts/release/smoke-package.mjs artifacts/stan-local` for a native smoke result. Use the absolute path of `artifacts/stan-local` as `install_dir` in the database preparation and client registration commands above. Record that the source-build route was used.
-
 ## TypeScript apps
 
 To use Workspace, Index or Designer in a browser, publish the host and prepare the database first. From that same PowerShell session, run one launcher:
