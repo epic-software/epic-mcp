@@ -6,33 +6,9 @@ Give your coding agent local project context. Epic can review changes with you, 
 
 ## Quick start
 
-### Install
-
-Use a Windows x64 or Linux x64 package. The installer includes the .NET runtime, prepares a local database, and prints a registration command. On Linux, have `curl`, `tar`, and Python 3 available.
-
-**Windows PowerShell**
-
-```powershell
-Invoke-WebRequest https://raw.githubusercontent.com/epic-software/epic-mcp/main/scripts/install.ps1 -OutFile install.ps1
-.\install.ps1
-```
-
-**Linux**
-
-```sh
-curl -fsSLo install.sh https://raw.githubusercontent.com/epic-software/epic-mcp/main/scripts/install.sh
-tr -d '\r' < install.sh | sh
-```
-
-If packages aren’t public or the installer doesn’t support your platform, see [setup options](ONBOARDING.md).
-
-### Connect
-
-Run the Codex registration command printed by the installer, then restart your client. For another MCP client, [use the same host and environment settings](docs/client-setup.md#connect-a-client).
-
-### Try a local review
-
-Ask your client to **Open Epic**, create a workspace, and select a local Git checkout. Open **Changes** to inspect local edits. No provider token is needed for local changes. [Provider setup](docs/provider-access.md) is only needed for hosted work.
+1. **Install.** For the internal Alpha, sign in to GitHub and [download the exact test build](ONBOARDING.md#get-an-approved-package). Then follow the [manual Windows or Linux setup](docs/client-setup.md#prepare-a-fresh-database). Windows can use this route without running a PowerShell script or changing execution policy. If the package is publicly downloadable, the [public installer](ONBOARDING.md#use-the-public-installer) can prepare it for you.
+2. **Connect.** Use the Codex registration command from your setup instructions or printed by the installer, then restart your client. Other clients use the same [host and environment settings](docs/client-setup.md#connect-a-client).
+3. **Try a local review.** With an MCP Apps client and Git on Epic’s host `PATH`, ask the client to **Open Epic**, create a workspace for a local Git checkout, then inspect **Changes**. In a text-only client, ask it to call `workspace_catalog` first to verify the connection. No provider token is needed for either path.
 
 ## Explore
 
