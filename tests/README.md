@@ -18,7 +18,6 @@
 | `./epic.ps1 test -Suite scripts` | Installer and source-update acceptance | Exercise activation, rollback and backup behavior. |
 
 - `test` accepts `-Configuration Debug` or `-Configuration Release`. Debug is the default. Package preparation and process execution use the same configuration.
-- This changes the default behavior of `./epic.ps1 test`: callers that need every repository check must select `-Suite all`.
 - Module project references still build embedded frontend assets when their inputs change. A clean checkout needs the SDK pinned in `global.json`, Node 24 or later and PowerShell 7.
 
 ## Suite ownership
@@ -81,12 +80,11 @@
 - Integration participates in the existing reusable verification workflow. Release packaging waits for that workflow to succeed.
 - CI retains timings, logs and TRX results for every integration run, plus workspaces on failure. Local run directories remain available for diagnosis and IDE execution.
 - Reviews business requirements remain in their existing canonical catalog. Method-level requirement metadata follows each case to its owning suite.
-- The Index Mermaid preview preserves the original SVG viewBox so a thick node outline remains visible.
 - The [Designer catalog](Epic.ContractTests/Requirements/designer-business-acceptance.json) also assigns browser rules to Playwright cases. Browser runs check unfiltered discovery first so missing and unknown requirement tags fail even when the requested run filters cases. Designer browser case titles identify which tests require a tag.
 - The 102-Finding ordering arrangement has a two-minute scenario deadline because each seed commits through the real storage port. Its acceptance rule covers ordering and the 100-item cap, not disk throughput.
 - [Workspace access checks](Epic.Process.Tests/WorkspaceAccessTests.cs) cover launcher policy propagation and protection of existing context bindings.
 - [Module ownership checks](Epic.Architecture.Tests/WorkspaceModuleTests.cs) cover settings contributions and Workspace reporting contracts. [Settings contracts](Epic.ContractTests/SettingsPageTests.cs) verify owner uniqueness across module selections.
-- [Domain admission tests](Epic.Domain.Tests/IndexAdmissionTests.cs) and [evidence pinning tests](Epic.Domain.Tests/IndexTests.cs) cover retained dossier rules. [Published Changes tests](Epic.Process.Tests/RepositoryChangesTests.cs) verify the Git workflow after removal of unused domain APIs.
+- [Domain admission tests](Epic.Domain.Tests/IndexAdmissionTests.cs) and [evidence pinning tests](Epic.Domain.Tests/IndexTests.cs) cover retained dossier rules. [Published Changes tests](Epic.Process.Tests/RepositoryChangesTests.cs) verify the Git workflow.
 
 ## Sources
 
