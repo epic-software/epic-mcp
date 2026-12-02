@@ -30,7 +30,8 @@ jobs:
         shell: pwsh
         run: |
           dotnet restore Epic.slnx
-          $report = dotnet list Epic.slnx package --vulnerable --include-transitive
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          $report = dotnet list Epic.slnx package --vulnerable --include-transitive --no-restore
           $report
           if ($LASTEXITCODE -ne 0 -or ($report | Select-String -SimpleMatch 'has the following vulnerable packages')) {
             Write-Error 'Vulnerable packages found. Update the pinned versions in Directory.Packages.props.'
@@ -82,7 +83,7 @@ jobs:
           foreach ($project in 'tests/Epic.Process.Tests/Epic.Process.Tests.csproj', 'tests/Fixtures/Epic.CompositionHost/Epic.CompositionHost.csproj') {
             dotnet restore $project
             if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
-            $report = dotnet list $project package --vulnerable --include-transitive
+            $report = dotnet list $project package --vulnerable --include-transitive --no-restore
             $report
             if ($LASTEXITCODE -ne 0 -or ($report | Select-String -SimpleMatch 'has the following vulnerable packages')) {
               Write-Error 'Vulnerable process-stage packages found. Update the pinned versions in Directory.Packages.props.'
