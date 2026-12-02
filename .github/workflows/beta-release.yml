@@ -1,7 +1,7 @@
 name: Build and release Epic beta
 on:
   push:
-    branches: [main]
+    branches: [main, luigi/epic-semver-installer]
   workflow_dispatch:
 permissions:
   contents: read
@@ -54,7 +54,7 @@ jobs:
           path: artifacts/release/*
           if-no-files-found: error
   sign-windows:
-    if: github.event_name == 'push' && github.ref == 'refs/heads/main'
+    if: github.event_name == 'push' && (github.ref == 'refs/heads/main' || github.ref == 'refs/heads/luigi/epic-semver-installer')
     needs: package
     runs-on: windows-latest
     environment: production
@@ -118,7 +118,7 @@ jobs:
           path: artifacts/signed/*
           if-no-files-found: error
   release:
-    if: github.event_name == 'push' && github.ref == 'refs/heads/main'
+    if: github.event_name == 'push' && (github.ref == 'refs/heads/main' || github.ref == 'refs/heads/luigi/epic-semver-installer')
     needs: [package, sign-windows]
     concurrency:
       group: epic-release-publish
