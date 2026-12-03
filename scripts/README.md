@@ -40,7 +40,7 @@
 - The default is the latest stable release. For beta, run the downloaded script with `-Beta` (Windows) or `--beta` (Linux). To pin a release, use `-Version v0.0.1-beta.1` or `--version v0.0.1-beta.1` instead. Explicit historical `main-N-N` tags still work. You can set the database path with `-Database` or `--database`.
 - Keep the beta opt-in when updating a beta installation. Moving to a version that predates your database may require restoring the matching database backup.
 - The default database is the host's existing per-user `Epic/epic.db`. `EPIC_DATABASE` overrides it. The printed registration command includes its absolute path.
-- Use `-Client` (Windows) or `--client` (Linux) to select `codex`, `claude`, or `junie`. The default prints the existing Codex command. `claude` prints a user-scoped Claude Code command, and `junie` prints JetBrains Junie JSON. Apply the output using the [client setup guide](../docs/client-setup.md).
+- Run the downloaded script in a terminal to choose a client and set it up. `-Client` (Windows) or `--client` (Linux) with `codex`, `claude`, or `junie` prints manual setup, and `skip` installs only Epic. CI and redirected input/output default to printing the Codex command. See the [client setup guide](../docs/client-setup.md).
 - Keep the database outside the binary installation directory so replacing binaries cannot move or delete module data.
 - Linux commands remove carriage returns before invoking `sh` because repository text uses CRLF:
 

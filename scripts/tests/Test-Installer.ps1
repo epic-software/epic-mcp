@@ -94,11 +94,15 @@ try {
     $hostPath = Join-Path $installed 'Epic.Mcp.Host.exe'
     $modules = 'reviews,index,workspace-catalog'
     $codex = (& $installer 6>&1 | ForEach-Object ToString) -join "`n"
-    $expected = "Register with Codex: codex mcp add epic --env `"EPIC_DATABASE=$env:EPIC_DATABASE`" --env MCP_MODULES=$modules -- `"$hostPath`""
+    $databaseArgument = $env:EPIC_DATABASE.Replace("'", "''")
+    $hostArgument = $hostPath.Replace("'", "''")
+    $expected = "codex mcp add epic --env 'EPIC_DATABASE=$databaseArgument' --env 'MCP_MODULES=$modules' -- '$hostArgument'"
     if (-not $codex.Contains($expected)) { throw 'The default Codex command changed.' }
     $explicitCodex = (& $installer -Client codex 6>&1 | ForEach-Object ToString) -join "`n"
     if ($codex -cne $explicitCodex) { throw 'Explicit Codex selection differed from the default.' }
     Assert-Failure 'ValidateSet|does not belong' { & $installer -Client unknown }
+    $skipped = (& $installer -Client skip 6>&1 | ForEach-Object ToString) -join "`n"
+    if ($skipped -notmatch 'Client setup skipped' -or $skipped -match 'mcp add') { throw 'Skip printed client registration.' }
 
     $claude = (& $installer -Client claude 6>&1 | ForEach-Object ToString) -join "`n"
     $repeatedClaude = (& $installer -Client claude 6>&1 | ForEach-Object ToString) -join "`n"

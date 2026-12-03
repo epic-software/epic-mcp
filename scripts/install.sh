@@ -3,18 +3,21 @@ set -eu
 
 version=
 beta=0
-client=codex
+client=
 database=${EPIC_DATABASE:-${XDG_DATA_HOME:-$HOME/.local/share}/Epic/epic.db}
 while [ "$#" -gt 0 ]; do
   case "$1" in
     --version) [ "$#" -ge 2 ] || { echo '--version needs a tag.' >&2; exit 2; }; version=$2; shift 2 ;;
     --beta) beta=1; shift ;;
     --database) [ "$#" -ge 2 ] || { echo '--database needs an absolute path.' >&2; exit 2; }; database=$2; shift 2 ;;
-    --client) [ "$#" -ge 2 ] || { echo '--client needs codex, claude, or junie.' >&2; exit 2; }; client=$2; shift 2 ;;
-    *) echo 'Usage: install.sh [--beta | --version TAG] [--database /absolute/epic.db] [--client codex|claude|junie]' >&2; exit 2 ;;
+    --client)
+      case "${2:-}" in
+        codex|claude|junie|skip) client=$2; shift 2 ;;
+        *) echo '--client needs codex, claude, junie, or skip.' >&2; exit 2 ;;
+      esac ;;
+    *) echo 'Usage: install.sh [--beta | --version TAG] [--database /absolute/epic.db] [--client codex|claude|junie|skip]' >&2; exit 2 ;;
   esac
 done
-case "$client" in codex|claude|junie) ;; *) echo '--client needs codex, claude, or junie.' >&2; exit 2 ;; esac
 case "$database" in /*) ;; *) echo 'EPIC_DATABASE must be an absolute path.' >&2; exit 1 ;; esac
 case "$(uname -s)-$(uname -m)" in
   Linux-x86_64) rid=linux-x64 ;;
@@ -128,34 +131,148 @@ fi
 printf 'Database: %s\n' "$database"
 modules=reviews,index,workspace-catalog
 host=$current/Epic.Mcp.Host
+if [ -z "$client" ]; then
+  client=codex
+  if [ -z "${CI:-}" ] && [ -t 0 ] && [ -t 1 ]; then
+    codex_cli=$(command -v codex || :)
+    claude_cli=$(command -v claude || :)
+    junie_cli=$(command -v junie || :)
+    codex_status='CLI unavailable, show command'
+    claude_status='CLI unavailable, show command'
+    junie_status='CLI unavailable, show IDE setup'
+    [ -z "$codex_cli" ] || codex_status='CLI detected, register Epic'
+    [ -z "$claude_cli" ] || claude_status='CLI detected, register Epic'
+    [ -z "$junie_cli" ] || junie_status='CLI detected, set up user config and show IDE setup'
+
+    printf '\nChoose an Epic MCP client\n'
+    printf '  1) Codex (%s)\n  2) Claude Code (%s)\n  3) JetBrains Junie (%s)\n  4) Skip client setup\n' \
+      "$codex_status" "$claude_status" "$junie_status"
+    while :; do
+      printf 'Select [1-4, Enter skips]: '
+      IFS= read -r choice || choice=
+      case "$choice" in
+        1) client=codex; break ;;
+        2) client=claude; break ;;
+        3) client=junie; break ;;
+        4|'') client=skip; break ;;
+        *) echo 'Enter 1, 2, 3, or 4.' ;;
+      esac
+    done
+  fi
+fi
+
+print_command() {
+  python3 -c 'import shlex,sys; print(" ".join(map(shlex.quote, sys.argv[1:])))' "$@"
+}
+
 case "$client" in
   codex)
-    printf 'Register with Codex: codex mcp add epic --env "EPIC_DATABASE=%s" --env MCP_MODULES=%s -- "%s"\n' "$database" "$modules" "$host"
+    set -- mcp add epic --env "EPIC_DATABASE=$database" --env "MCP_MODULES=$modules" -- "$host"
+    show_command=1
+    if [ -n "${codex_cli:-}" ]; then
+      # Codex add can replace an entry. Proceed only on the CLI's specific missing-server result.
+      if result=$("$codex_cli" mcp get epic --json </dev/null 2>&1); then
+        echo 'Codex already has an epic entry. Review it with: codex mcp get epic --json'
+        show_command=0
+      elif printf '%s\n' "$result" | grep -Fxq "Error: No MCP server named 'epic' found."; then
+        if "$codex_cli" "$@" </dev/null; then
+          show_command=0
+        fi
+      fi
+    fi
+    if [ "$show_command" -eq 1 ]; then
+      echo 'Register with Codex. Check for an existing entry first with: codex mcp get epic --json'
+      print_command codex "$@"
+    fi
     ;;
   claude)
-    echo 'Register with Claude Code (user scope). If epic already exists, use claude mcp get epic to review it.'
-    python3 - "$database" "$modules" "$host" <<'PY'
-import shlex
-import sys
-
-database, modules, host = sys.argv[1:]
-print(f"claude mcp add --scope user --transport stdio epic --env {shlex.quote('EPIC_DATABASE=' + database)} "
-      f"--env MCP_MODULES={modules} -- {shlex.quote(host)}")
-PY
+    set -- mcp add --scope user --transport stdio epic --env "EPIC_DATABASE=$database" --env "MCP_MODULES=$modules" -- "$host"
+    # Claude Code rejects duplicate names in the requested scope.
+    if [ -z "${claude_cli:-}" ] || ! "$claude_cli" "$@" </dev/null; then
+      echo 'Register with Claude Code (user scope). If epic already exists, review it with: claude mcp get epic'
+      print_command claude "$@"
+    fi
     ;;
   junie)
-    echo 'For Junie CLI, use ~/.junie/mcp/mcp.json (user) or .junie/mcp/mcp.json at your project root.'
-    echo 'For the standalone IDE plugin, use Settings > Tools > Junie > MCP Settings.'
-    echo 'In AI Assistant, add a STDIO server in MCP settings and enable Pass custom MCP servers under Agents.'
-    echo 'In an existing file, merge only the epic entry into mcpServers and review any existing epic entry first.'
-    python3 - "$database" "$modules" "$host" <<'PY'
+    if [ -n "${junie_cli:-}" ]; then
+      setup_junie=yes
+    else
+      setup_junie=no
+    fi
+    python3 - "$database" "$modules" "$host" "$setup_junie" <<'PYTHON'
 import json
+import os
+from pathlib import Path
+import stat
 import sys
+import tempfile
 
-database, modules, host = sys.argv[1:]
+database, modules, host, setup = sys.argv[1:]
 server = {"command": host, "args": [], "env": {"EPIC_DATABASE": database, "MCP_MODULES": modules}}
+
+def unique_keys(pairs):
+    result = {}
+    for key, value in pairs:
+        if key in result:
+            raise ValueError(f"duplicate JSON key {key!r}")
+        result[key] = value
+    return result
+
+def add_junie_server():
+    home = Path.home().resolve()
+    junie_home = home / ".junie"
+    path = junie_home / "mcp" / "mcp.json"
+    if os.environ.get("JUNIE_HOME") or os.environ.get("JUNIE_MCP_DEFAULT_LOCATIONS", "").lower() == "false":
+        raise ValueError("Junie uses custom config locations")
+    if path.resolve() != path or any(entry.is_symlink() for entry in (junie_home, path.parent, path)):
+        raise ValueError("Junie config paths must be inside the user profile and cannot be symbolic links")
+
+    original = None
+    if path.exists():
+        if not path.is_file():
+            raise ValueError("Junie config is not a regular file")
+        original = path.read_bytes()
+    config = {} if original is None else json.loads(original.decode("utf-8-sig"), object_pairs_hook=unique_keys)
+    if not isinstance(config, dict) or not isinstance(config.setdefault("mcpServers", {}), dict):
+        raise ValueError("Junie config and mcpServers must be JSON objects")
+    servers = config["mcpServers"]
+    if "epic" in servers:
+        print(f"Junie already has an epic entry at {path}. It was preserved.")
+        return
+
+    servers["epic"] = server
+    contents = json.dumps(config, ensure_ascii=False, allow_nan=False, indent=2) + "\n"
+    path.parent.mkdir(parents=True, exist_ok=True)
+    with tempfile.NamedTemporaryFile(dir=path.parent, delete=False) as staged_file:
+        staged = Path(staged_file.name)
+        try:
+            staged_file.write(contents.encode("utf-8"))
+            staged_file.close()
+            if original is None:
+                os.link(staged, path)
+            else:
+                if path.is_symlink() or path.read_bytes() != original:
+                    raise ValueError("Junie config changed while it was being read")
+                staged.chmod(stat.S_IMODE(path.stat().st_mode))
+                staged.replace(path)
+        finally:
+            if staged.exists():
+                staged.unlink()
+    print(f"Registered Epic with Junie CLI at {path}. Check its status with /mcp.")
+
+if setup == "yes":
+    try:
+        add_junie_server()
+    except (OSError, RuntimeError, ValueError) as error:
+        print(f"Automatic Junie CLI setup was unavailable ({error}). Use the manual setup below.")
+
+print("Manual Junie CLI setup: use ~/.junie/mcp/mcp.json (user), the mcp folder under JUNIE_HOME if set, or .junie/mcp/mcp.json at your project root.")
+print("Manual standalone IDE setup: open Settings > Tools > Junie > MCP Settings and use Add to open the config.")
+print("Manual AI Assistant setup: add a STDIO server under Model Context Protocol (MCP) and enable Pass custom MCP servers under Agents.")
+print("In an existing file, merge only the epic entry into mcpServers and review any existing epic entry first.")
 print(json.dumps({"mcpServers": {"epic": server}}, indent=2))
-PY
+PYTHON
     ;;
+  skip) echo 'Client setup skipped.' ;;
 esac
-echo 'Reconnect your MCP client. Run this installer again to update.'
+echo 'Run this installer again to update Epic or choose another client.'

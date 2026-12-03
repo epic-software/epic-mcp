@@ -3,8 +3,8 @@ param(
   [string]$Version,
   [switch]$Beta,
   [string]$Database = $env:EPIC_DATABASE,
-  [ValidateSet('codex', 'claude', 'junie', IgnoreCase = $false)]
-  [string]$Client = 'codex'
+  [ValidateSet('codex', 'claude', 'junie', 'skip', IgnoreCase = $false)]
+  [string]$Client
 )
 $ErrorActionPreference = 'Stop'
 $repo = 'https://github.com/epic-software/epic-mcp'
@@ -32,6 +32,93 @@ function Remove-InstallDirectory([string]$Path, [string]$Parent) {
   $allowed = [IO.Path]::GetFullPath($Parent).TrimEnd([IO.Path]::DirectorySeparatorChar) + [IO.Path]::DirectorySeparatorChar
   if (-not $resolved.StartsWith($allowed, [StringComparison]::OrdinalIgnoreCase)) { throw 'Installer cleanup escaped its directory.' }
   if (Test-Path -LiteralPath $resolved) { Remove-Item -LiteralPath $resolved -Recurse -Force }
+}
+
+function Read-ClientChoice($Codex, $Claude, $Junie) {
+  $codexStatus = if ($Codex) { 'CLI detected, register Epic' } else { 'CLI unavailable, show command' }
+  $claudeStatus = if ($Claude) { 'CLI detected, register Epic' } else { 'CLI unavailable, show command' }
+  $junieStatus = if ($Junie) { 'CLI detected, set up user config and show IDE setup' } else { 'CLI unavailable, show IDE setup' }
+  Write-Host "`nChoose an Epic MCP client"
+  Write-Host "  1) Codex ($codexStatus)"
+  Write-Host "  2) Claude Code ($claudeStatus)"
+  Write-Host "  3) JetBrains Junie ($junieStatus)"
+  Write-Host '  4) Skip client setup'
+  while ($true) {
+    $choice = Read-Host 'Select [1-4, Enter skips]'
+    switch ([string]$choice) {
+      '1' { return 'codex' }
+      '2' { return 'claude' }
+      '3' { return 'junie' }
+      { $_ -in '', '4' } { return 'skip' }
+      default { Write-Host 'Enter 1, 2, 3, or 4.' }
+    }
+  }
+}
+
+function Invoke-McpCommand([string]$Cli, [string[]]$CliArguments) {
+  $ErrorActionPreference = 'Continue'
+  $PSNativeCommandUseErrorActionPreference = $false
+  # Native commands update the global status. Preserve the caller's status.
+  $previousExitCode = $global:LASTEXITCODE
+  try {
+    $global:LASTEXITCODE = 1
+    $output = @('' | & $Cli @CliArguments 2>&1)
+    return @{ ExitCode = $global:LASTEXITCODE; Output = $output }
+  }
+  finally { $global:LASTEXITCODE = $previousExitCode }
+}
+
+function Add-JunieUserServer([string]$Json) {
+  if ($env:JUNIE_HOME -or $env:JUNIE_MCP_DEFAULT_LOCATIONS -eq 'false' -or
+      -not [IO.Path]::IsPathRooted($env:USERPROFILE)) { throw 'Junie uses custom config locations or the user profile is unavailable.' }
+
+  $junieHome = Join-Path $env:USERPROFILE '.junie'
+  $directory = Join-Path $junieHome 'mcp'
+  $configPath = Join-Path $directory 'mcp.json'
+  foreach ($path in $junieHome, $directory, $configPath) {
+    $item = Get-Item -LiteralPath $path -Force -ErrorAction SilentlyContinue
+    if ($item -and ($item.Attributes -band [IO.FileAttributes]::ReparsePoint)) { throw 'Junie config paths cannot be links.' }
+  }
+
+  $original = $null
+  if ([IO.File]::Exists($configPath)) {
+    $original = [IO.File]::ReadAllText($configPath, [Text.UTF8Encoding]::new($false, $true))
+    if ($original -ceq $Json) {
+      Write-Host "Junie already has an epic entry at $configPath. It was preserved."
+      return
+    }
+    if ($PSVersionTable.PSVersion -lt [version]'7.2') { throw 'Merging an existing Junie configuration requires PowerShell 7.2 or later.' }
+    $config = [Text.Json.Nodes.JsonNode]::Parse($original).AsObject()
+    if ($config.ContainsKey('mcpServers')) {
+      $servers = $config['mcpServers'].AsObject()
+    }
+    else {
+      $servers = [Text.Json.Nodes.JsonObject]::new()
+      $config.Add('mcpServers', $servers)
+    }
+    if ($servers.ContainsKey('epic')) {
+      Write-Host "Junie already has an epic entry at $configPath. It was preserved."
+      return
+    }
+    $newServers = [Text.Json.Nodes.JsonNode]::Parse($Json)['mcpServers']
+    $entry = $newServers['epic']
+    [void]$newServers.Remove('epic')
+    $servers.Add('epic', $entry)
+    $Json = $config.ToJsonString([Text.Json.JsonSerializerOptions]@{ WriteIndented = $true }) + "`n"
+  }
+
+  [void][IO.Directory]::CreateDirectory($directory)
+  $staged = Join-Path $directory ('.epic-' + [Guid]::NewGuid().ToString('N') + '.tmp')
+  try {
+    [IO.File]::WriteAllText($staged, $Json)
+    if ($null -eq $original) { [IO.File]::Move($staged, $configPath) }
+    else {
+      if ([IO.File]::ReadAllText($configPath) -cne $original) { throw 'Junie config changed while it was being read.' }
+      [IO.File]::Replace($staged, $configPath, [NullString]::Value)
+    }
+  }
+  finally { [IO.File]::Delete($staged) }
+  Write-Host "Registered Epic with Junie CLI at $configPath. Check its status with /mcp."
 }
 
 New-Item -ItemType Directory -Force -Path $base | Out-Null
@@ -126,22 +213,52 @@ try {
   Write-Host "Database: $Database"
   $modules = 'reviews,index,workspace-catalog'
   $hostPath = Join-Path $current 'Epic.Mcp.Host.exe'
+  $codex = $null
+  $claude = $null
+  $junie = $null
+  if (-not $Client) {
+    $Client = 'codex'
+    if (-not $env:CI -and $Host.Name -eq 'ConsoleHost' -and -not [Console]::IsInputRedirected -and -not [Console]::IsOutputRedirected) {
+      $codex = Get-Command -Name codex -CommandType Application -ErrorAction SilentlyContinue
+      $claude = Get-Command -Name claude -CommandType Application -ErrorAction SilentlyContinue
+      $junie = Get-Command -Name junie -CommandType Application -ErrorAction SilentlyContinue
+      try { $Client = Read-ClientChoice $codex $claude $junie }
+      catch [System.Management.Automation.PSInvalidOperationException] { $codex = $null }
+    }
+  }
+
+  # PowerShell treats typographic apostrophes as string delimiters too.
+  $databaseArgument = 'EPIC_DATABASE=' + ($Database -replace "['\u2018\u2019]", '$0$0')
+  $hostArgument = $hostPath -replace "['\u2018\u2019]", '$0$0'
+  # Batch shims interpret command-shell metacharacters in paths.
+  $canUseBatch = ($Database + $hostPath) -notmatch '[%&|<>^!()]'
   switch ($Client) {
     'codex' {
-      Write-Host "Register with Codex: codex mcp add epic --env `"EPIC_DATABASE=$Database`" --env MCP_MODULES=$modules -- `"$hostPath`""
+      if ($codex -and ($canUseBatch -or $codex.Source -notmatch '\.(cmd|bat)$')) {
+        $existing = Invoke-McpCommand $codex.Source @('mcp', 'get', 'epic', '--json')
+        if ($existing.ExitCode -eq 0) {
+          Write-Host 'Codex already has an epic entry. Review it with: codex mcp get epic --json'
+          break
+        }
+        # Codex add can replace an entry. Proceed only on the CLI's specific missing-server result.
+        if (($existing.Output | ForEach-Object ToString) -ccontains "Error: No MCP server named 'epic' found.") {
+          $registration = Invoke-McpCommand $codex.Source @('mcp', 'add', 'epic', '--env', "EPIC_DATABASE=$Database", '--env', "MCP_MODULES=$modules", '--', $hostPath)
+          if ($registration.ExitCode -eq 0) { Write-Host 'Registered Epic with Codex.'; break }
+        }
+      }
+      Write-Host 'Register with Codex. Check for an existing entry first with: codex mcp get epic --json'
+      Write-Host "codex mcp add epic --env '$databaseArgument' --env 'MCP_MODULES=$modules' -- '$hostArgument'"
     }
     'claude' {
-      Write-Host 'Register with Claude Code (user scope). If epic already exists, use claude mcp get epic to review it.'
-      # PowerShell treats typographic apostrophes as string delimiters too.
-      $databaseArgument = 'EPIC_DATABASE=' + ($Database -replace "['\u2018\u2019]", '$0$0')
-      $hostArgument = $hostPath -replace "['\u2018\u2019]", '$0$0'
+      if ($claude -and ($canUseBatch -or $claude.Source -notmatch '\.(cmd|bat)$')) {
+        # Claude Code rejects duplicate names in the requested scope.
+        $registration = Invoke-McpCommand $claude.Source @('mcp', 'add', '--scope', 'user', '--transport', 'stdio', 'epic', '--env', "EPIC_DATABASE=$Database", '--env', "MCP_MODULES=$modules", '--', $hostPath)
+        if ($registration.ExitCode -eq 0) { Write-Host 'Registered Epic with Claude Code (user scope).'; break }
+      }
+      Write-Host 'Register with Claude Code (user scope). If epic already exists, review it with: claude mcp get epic'
       Write-Host "claude mcp add --scope user --transport stdio epic --env '$databaseArgument' --env 'MCP_MODULES=$modules' -- '$hostArgument'"
     }
     'junie' {
-      Write-Host 'For Junie CLI, use ~/.junie/mcp/mcp.json (user) or .junie/mcp/mcp.json at your project root.'
-      Write-Host 'For the standalone IDE plugin, use Settings > Tools > Junie > MCP Settings.'
-      Write-Host 'In AI Assistant, add a STDIO server in MCP settings and enable Pass custom MCP servers under Agents.'
-      Write-Host 'In an existing file, merge only the epic entry into mcpServers and review any existing epic entry first.'
       $config = @{
         mcpServers = @{
           epic = [ordered]@{
@@ -151,10 +268,20 @@ try {
           }
         }
       }
-      Write-Host (ConvertTo-Json -InputObject $config -Depth 5)
+      $json = ConvertTo-Json -InputObject $config -Depth 5
+      if ($junie) {
+        try { Add-JunieUserServer $json }
+        catch { Write-Host "Automatic Junie CLI setup was unavailable ($($_.Exception.Message)). Use the manual setup below." }
+      }
+      Write-Host 'Manual Junie CLI setup: use ~/.junie/mcp/mcp.json (user), the mcp folder under JUNIE_HOME if set, or .junie/mcp/mcp.json at your project root.'
+      Write-Host 'Manual standalone IDE setup: open Settings > Tools > Junie > MCP Settings and use Add to open the config.'
+      Write-Host 'Manual AI Assistant setup: add a STDIO server under Model Context Protocol (MCP) and enable Pass custom MCP servers under Agents.'
+      Write-Host 'In an existing file, merge only the epic entry into mcpServers and review any existing epic entry first.'
+      Write-Host $json
     }
+    'skip' { Write-Host 'Client setup skipped.' }
   }
-  Write-Host 'Reconnect your MCP client. Run this installer again to update.'
+  Write-Host 'Run this installer again to update Epic or choose another client.'
 }
 finally {
   try {

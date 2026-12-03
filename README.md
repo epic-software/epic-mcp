@@ -7,7 +7,7 @@ Give your coding agent local project context. Epic can review changes with you, 
 ## Quick start
 
 1. **Install.** For the internal Alpha, sign in to GitHub and [download the exact test build](ONBOARDING.md#get-an-approved-package). Then follow the [manual Windows or Linux setup](docs/client-setup.md#prepare-a-fresh-database). Windows can use this route without running a PowerShell script or changing execution policy. For a public stable release, the [public installer](ONBOARDING.md#use-the-public-installer) can prepare it for you. For a public beta, download and verify the exact beta archive and use manual setup.
-2. **Connect.** Choose Codex, Claude Code, or JetBrains Junie in the [public installer](ONBOARDING.md#use-the-public-installer) and follow its printed registration instructions. For an extracted package or another stdio client, use the [client setup guide](docs/client-setup.md#connect-a-client).
+2. **Connect.** Choose Codex, Claude Code, or JetBrains Junie in the [public installer menu](ONBOARDING.md#use-the-public-installer). For manual registration, an extracted package, or another stdio client, use the [client setup guide](docs/client-setup.md#connect-a-client).
 3. **Try a local review.** With an MCP Apps client and Git on Epic’s host `PATH`, ask the client to **Open Epic**, create a workspace for a local Git checkout, then inspect **Changes**. In a text-only client, ask it to call `workspace_catalog` first to verify the connection. No provider token is needed for either path.
 
 ## Explore

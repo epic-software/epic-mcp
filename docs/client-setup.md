@@ -2,7 +2,7 @@
 
 ## Connect a client
 
-The release installer prints setup for Codex, Claude Code, or JetBrains Junie. Apply the command or configuration after installation. When using an extracted package, [prepare a fresh database](#prepare-a-fresh-database) before registering the packaged host over stdio.
+The release installer can register Epic with Codex, Claude Code, or Junie CLI after you choose the client from its menu. It also offers manual setup. When using an extracted package, [prepare a fresh database](#prepare-a-fresh-database) before registering the packaged host over stdio.
 
 | Setting | Packaged build | Source publish |
 | --- | --- | --- |
@@ -21,6 +21,8 @@ claude mcp add --scope user --transport stdio epic --env 'EPIC_DATABASE=/absolut
 On Windows PowerShell, use single-quoted Windows paths and `Epic.Mcp.Host.exe`. Choose `--scope local` from the project directory if only that project should use Epic. If `epic` already exists, review its scope and command with `claude mcp get epic` before deciding whether to update it or use a different name. Start a new Claude Code session, open `/mcp`, and call `workspace_catalog` to verify the connection. See [Anthropic’s MCP documentation](https://code.claude.com/docs/en/mcp#option-3-add-a-local-stdio-server).
 
 ### JetBrains Junie
+
+Selecting Junie in the menu adds Epic to the default user configuration when `junie` is on `PATH`. If that file already contains `epic`, the installer keeps the existing entry. Automatic merging into an existing file on Windows requires PowerShell 7.2 or later. Use the manual steps for custom config locations, project setup, or JetBrains IDE settings.
 
 Copy the JSON printed by `-Client junie` (Windows) or `--client junie` (Linux). For an extracted package, fill in the paths below. On Windows, use `Epic.Mcp.Host.exe` and double backslashes in JSON paths, as in `C:\\Epic\\Epic.Mcp.Host.exe`.
 
