@@ -34,7 +34,7 @@ The checksum verifies the download. The package is not signed with an Apple Deve
 
 ## First install
 
-If you already use Epic on this Mac, follow [the update instructions](#update-an-existing-install) instead.
+If you already use Epic on this Mac, follow [the update instructions](#update-an-existing-install) instead. Otherwise, [extract the package](#extract-the-package) and run this in the same terminal.
 
 ```sh
 (
@@ -45,8 +45,12 @@ If you already use Epic on this Mac, follow [the update instructions](#update-an
     printf '%s\n' 'Epic is already registered. Follow the update instructions instead.' >&2
     exit 1
   fi
-  mkdir -p "$HOME/.local/share/Epic"
   database="$HOME/.local/share/Epic/epic.db"
+  if [ -e "$database" ] || [ -L "$database" ]; then
+    printf '%s\n' 'An Epic database already exists. Reconnect it or follow the update instructions.' >&2
+    exit 1
+  fi
+  mkdir -p "$HOME/.local/share/Epic"
   "$install_dir/Epic.Database.Migrations" prepare "$database"
   codex mcp add epic --env "EPIC_DATABASE=$database" \
     --env MCP_MODULES=reviews,index,workspace-catalog -- "$install_dir/Epic.Mcp.Host"
@@ -59,29 +63,46 @@ Start a new Codex session and ask it to call `workspace_catalog` on the `epic` M
 
 Do not run the first-install block. Run `codex mcp list` to find your current server name. Run `codex mcp get --json epic` (substitute your actual server name) and copy `EPIC_DATABASE` from `transport.env`. Note the old host path as well.
 
+If `EPIC_DATABASE` is listed in `transport.env_vars` instead, check its value in the environment that starts Codex. With no override, Epic defaults to `~/Library/Application Support/Epic/epic.db` on macOS. Confirm which existing file the host uses before continuing; do not create a replacement if the path is unclear.
+
 1. Quit Codex and any other clients using the database. [Extract the new package](#extract-the-package) into a fresh directory.
-2. Replace the example path below with the exact existing `EPIC_DATABASE` value. Back it up and prepare that same database with the new release:
+2. Replace the example path with the absolute path you confirmed. Back up the database, prepare a separate copy beside the original, and replace the original only after preparation succeeds:
 
    ```sh
    (
      set -e
+     umask 077
      test -n "$install_dir"
      database='/absolute/path/to/your/existing/epic.db'
      test -f "$database"
-     "$install_dir/Epic.Database.Migrations" copy "$database" "$install_dir/epic-before-update.db"
-     "$install_dir/Epic.Database.Migrations" prepare "$database"
+     if [ -e "$database-wal" ] || [ -e "$database-shm" ]; then
+       printf '%s\n' 'Close all Epic clients before updating. Do not remove SQLite sidecar files.' >&2
+       exit 1
+     fi
+
+     migrations="$install_dir/Epic.Database.Migrations"
+     backup="$install_dir/epic-before-update.db"
+     staging_dir=$(mktemp -d "$database.update.XXXXXX")
+     candidate="$staging_dir/epic.db"
+     "$migrations" copy "$database" "$backup"
+     "$migrations" copy "$backup" "$candidate"
+     "$migrations" prepare "$candidate"
+     test ! -e "$candidate-wal"
+     test ! -e "$candidate-shm"
+     mv -f "$candidate" "$database"
+     rmdir "$staging_dir"
      printf 'New Codex command: %s\n' "$install_dir/Epic.Mcp.Host"
    )
    ```
 
-3. If both commands succeed, update only `command` in the existing Codex MCP server entry to the printed host path. In the default setup this is in `~/.codex/config.toml`, under `[mcp_servers.<your-server-name>]`. Keep the existing server name, arguments, and environment, especially `EPIC_DATABASE`.
-4. Start a new Codex session. Call `workspace_catalog` on the same server and confirm your existing workspaces are listed.
+3. If the update block succeeds, update only `command` in the existing Codex MCP server entry to the printed host path. In the default setup this is in `~/.codex/config.toml`, under `[mcp_servers.<your-server-name>]`. Keep the existing server name, arguments, and environment, especially `EPIC_DATABASE`.
+4. Start a new Codex session. Use an already enabled Epic tool to look up something you recognize. If Workspace Catalog is enabled, call `workspace_catalog` and confirm your existing workspaces are listed.
 
-Keep the old package and `epic-before-update.db` together. If you have to roll back after a schema upgrade, use the old package with its matching database backup. Simply pointing the old host at the upgraded database may not work.
+If preparation fails, the existing database stays in place. Retry with a freshly extracted package after resolving the error. Keep `epic-before-update.db` and the old package for rollback. If the live database is inside the old package directory (as in the original `epic-macos-check` setup), leave that directory in place and copy any rollback files separately. To roll back after a schema upgrade, stop all Epic clients and restore the matching pre-upgrade backup before starting the old host.
 
 ## Test an isolated build
 
-For a specific commit, download its `epic-osx-arm64-<commit>-<attempt>` artifact from the **Apple Silicon package check** run and unpack the outer ZIP first. The artifact expires after 14 days. [Extract the inner archive](#extract-the-package), then use a scratch database and the dedicated `epic-macos-test` registration:
+For a specific commit, download its `epic-osx-arm64-<commit>-<attempt>` artifact from the **Apple Silicon package check** run and unpack the outer ZIP first. The artifact expires after 14 days. [Extract the inner archive](#extract-the-package), then use a scratch database and the dedicated `epic-macos-test` registration. If that name already exists, substitute an unused test name in the commands and verification below unless you intend to replace your previous test entry:
 
 ```sh
 (
