@@ -30,6 +30,7 @@ internal static class FlagRowMapper
         RaisedBy = flag.RaisedBy,
         SourceBranch = flag.Source is { } source ? source.Branch ?? "" : null,
         SourceCommit = flag.Source?.Commit,
+        SourceHostedRepositoryJson = flag.Source?.HostedRepository is { } hosted ? StoredDocuments.Write(hosted) : null,
         RaisedUtc = flag.RaisedAt.UtcDateTime,
         RepositoryId = repositoryId,
         RevisionId = flag.DraftContentRevisionId.RevisionId.Value
@@ -81,7 +82,7 @@ internal static class FlagRowMapper
                 revision,
                 row.RaisedUtc,
                 row.RaisedBy,
-                ReadSource(row.SourceBranch, row.SourceCommit),
+                ReadSource(row.SourceBranch, row.SourceCommit, row.SourceHostedRepositoryJson),
                 state,
                 decision is null ? null : new OperationKey(decision.OperationKey),
                 decision?.DecidedBy,
@@ -100,11 +101,13 @@ internal static class FlagRowMapper
     /// </summary>
     /// <param name="branch">The stored branch, empty when unknown, or null for a legacy Flag.</param>
     /// <param name="commit">The stored commit or null for a legacy Flag.</param>
+    /// <param name="hostedRepositoryJson">The hosted observation when loading the aggregate, if one was recorded.</param>
     /// <returns>The recorded source, or null when the Flag predates source capture.</returns>
-    /// <exception cref="InvalidDataException">Only one source column is populated or the recorded source is invalid.</exception>
-    internal static FlagSource? ReadSource(string? branch, string? commit)
+    /// <exception cref="InvalidDataException">The recorded source is incomplete or invalid.</exception>
+    /// <exception cref="System.Text.Json.JsonException">The stored hosted observation is malformed.</exception>
+    internal static FlagSource? ReadSource(string? branch, string? commit, string? hostedRepositoryJson = null)
     {
-        if (branch is null && commit is null)
+        if (branch is null && commit is null && hostedRepositoryJson is null)
         {
             return null;
         }
@@ -116,7 +119,8 @@ internal static class FlagRowMapper
 
         try
         {
-            return new FlagSource(branch.Length == 0 ? null : branch, commit);
+            FlagHostedRepository? hosted = hostedRepositoryJson is null ? null : StoredDocuments.Read<FlagHostedRepository>(hostedRepositoryJson);
+            return new FlagSource(branch.Length == 0 ? null : branch, commit, hosted);
         }
         catch (ArgumentException error)
         {

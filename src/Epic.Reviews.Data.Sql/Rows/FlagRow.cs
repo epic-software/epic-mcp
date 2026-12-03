@@ -36,6 +36,11 @@ internal sealed class FlagRow
     public string? SourceCommit { get; init; }
 
     /// <summary>
+    /// Preserves the provider observation when the commit was verified at registration.
+    /// </summary>
+    public string? SourceHostedRepositoryJson { get; init; }
+
+    /// <summary>
     /// The raising time in UTC.
     /// </summary>
     public required DateTime RaisedUtc { get; init; }

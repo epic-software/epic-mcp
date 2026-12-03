@@ -6,6 +6,7 @@ using Epic.Reviews.Contracts.PullRequests;
 using Epic.Reviews.Domain;
 using Epic.Reviews.Domain.Base;
 using Epic.Reviews.Domain.Code;
+using Epic.Reviews.Domain.Flag;
 using Epic.Reviews.Domain.PullRequests;
 using Epic.Reviews.Domain.Verification;
 using Epic.Workspace.Contracts;
@@ -119,6 +120,13 @@ internal static class StoredDocumentContract
         [
             new("Passage", nameof(DocumentCapture.Passage)),
             new("SuppliedBy", nameof(DocumentCapture.SuppliedBy))
+        ],
+        [typeof(FlagHostedRepository)] =
+        [
+            new("Provider", nameof(FlagHostedRepository.Provider)),
+            new("Organization", nameof(FlagHostedRepository.Organization)),
+            new("NativeRepositoryId", nameof(FlagHostedRepository.NativeRepositoryId)),
+            new("ServiceUrl", nameof(FlagHostedRepository.ServiceUrl))
         ],
         [typeof(PullRequestRepository)] =
         [

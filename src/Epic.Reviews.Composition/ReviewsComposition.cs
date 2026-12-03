@@ -19,7 +19,7 @@ public static class ReviewsComposition
     /// <exception cref="ArgumentNullException">The service collection is null.</exception>
     /// <remarks>
     /// The caller supplies the workspace catalog, the Git origin reader, and the pull request and issue
-    /// provider ports, and may supply a TimeProvider.
+    /// provider ports. It may also supply the Workspace hosted commit verifier and a TimeProvider.
     /// </remarks>
     public static void AddReviewsCore(this IServiceCollection services, string databasePath)
     {

@@ -10,10 +10,16 @@ namespace Epic.Reviews.Data.Sql.Configurations;
 /// </summary>
 internal sealed class FlagConfiguration : IEntityTypeConfiguration<FlagRow>
 {
-    /// <inheritdoc/>
+    /// <summary>
+    /// Maps Flag rows and requires a recorded commit whenever hosted provenance is present.
+    /// </summary>
     public void Configure(EntityTypeBuilder<FlagRow> builder)
     {
-        builder.ToTable("Flags", table => table.HasCheckConstraint("CK_Flags_SourcePair", "(SourceBranch IS NULL) = (SourceCommit IS NULL)"));
+        builder.ToTable("Flags", table =>
+        {
+            table.HasCheckConstraint("CK_Flags_SourcePair", "(SourceBranch IS NULL) = (SourceCommit IS NULL)");
+            table.HasCheckConstraint("CK_Flags_HostedSourceCommit", "SourceHostedRepositoryJson IS NULL OR SourceCommit IS NOT NULL");
+        });
         builder.HasKey(row => row.FlagId);
         builder.Property(row => row.RaisedUtc).HasConversion<UtcTimestamp>();
         builder.HasAlternateKey(row => new { row.RepositoryId, row.FlagId, row.RevisionId });

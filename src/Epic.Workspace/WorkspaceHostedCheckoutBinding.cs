@@ -15,7 +15,10 @@ public sealed class WorkspaceHostedCheckoutBinding(IWorkspaceCheckoutOriginReade
     IWorkspaceHostedRemoteStore remotes, IEnumerable<IWorkspaceHostedRepositoryResolver> resolvers)
     : IWorkspaceHostedCheckoutBinding
 {
-    /// <inheritdoc />
+    /// <summary>
+    /// Persists an origin binding only when the observed identity matches the expected repository and checkout state.
+    /// </summary>
+    /// <exception cref="WorkspaceProviderException">The provider could not verify the origin metadata.</exception>
     public async Task<bool> TryBindAsync(Guid workspaceId, Guid repositoryId, WorkspaceProviderConnection connection,
         ProviderRepositoryDto expected, CancellationToken cancellationToken)
     {
@@ -39,15 +42,7 @@ public sealed class WorkspaceHostedCheckoutBinding(IWorkspaceCheckoutOriginReade
                 return false;
             }
 
-            HostedRemoteIdentity? observed = null;
-            foreach (IWorkspaceHostedRepositoryResolver resolver in resolvers)
-            {
-                observed = await resolver.ResolveOriginAsync(connection, origin, cancellationToken).ConfigureAwait(false);
-                if (observed is not null)
-                {
-                    break;
-                }
-            }
+            HostedRemoteIdentity? observed = await HostedCheckoutOrigin.ResolveAsync(resolvers, connection, origin, cancellationToken).ConfigureAwait(false);
 
             if (observed is null || observed.Identity != expected)
             {
@@ -96,7 +91,23 @@ public interface IWorkspaceHostedRemoteStore
 /// <summary>
 /// Qualifies a provider read with the checkout path and the storage adapter's remote state token.
 /// </summary>
-public sealed record HostedCheckoutSnapshot(string Path, string RemoteState);
+public sealed record HostedCheckoutSnapshot(string Path, string RemoteState)
+{
+    /// <summary>
+    /// Selects the registered checkout root for Git reads.
+    /// </summary>
+    public string Path { get; init; } = Path;
+
+    /// <summary>
+    /// Carries the opaque storage token that detects a changed remote binding.
+    /// </summary>
+    public string RemoteState { get; init; } = RemoteState;
+
+    /// <summary>
+    /// Carries the hosted remotes included in the observed remote state.
+    /// </summary>
+    public IReadOnlyList<HostedRepository> HostedRepositories { get; init; } = [];
+}
 
 /// <summary>
 /// Distinguishes a stale checkout observation from a rejected binding.

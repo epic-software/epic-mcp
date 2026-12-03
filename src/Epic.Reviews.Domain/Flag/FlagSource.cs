@@ -1,7 +1,7 @@
 namespace Epic.Reviews.Domain.Flag;
 
 /// <summary>
-/// Pins a Flag to the commit under review independently of later evidence edits.
+/// Pins a <see cref="Flag"/> to the commit under review independently of later evidence edits.
 /// </summary>
 public sealed record FlagSource
 {
@@ -16,11 +16,17 @@ public sealed record FlagSource
     public string Commit { get; }
 
     /// <summary>
+    /// Retains the hosted repository that was verified for this commit when the Flag was raised.
+    /// </summary>
+    public FlagHostedRepository? HostedRepository { get; }
+
+    /// <summary>
     /// Requires source context before a new Flag can be raised.
     /// </summary>
     /// <param name="branch">The branch where the concern was found, or null when unknown.</param>
     /// <param name="commit">The commit identifier captured during review.</param>
-    public FlagSource(string? branch, string commit)
+    /// <param name="hostedRepository">The verified repository observation, when available at raising.</param>
+    public FlagSource(string? branch, string commit, FlagHostedRepository? hostedRepository = null)
     {
         if (branch is not null && (string.IsNullOrWhiteSpace(branch) || branch == "HEAD"))
         {
@@ -34,5 +40,6 @@ public sealed record FlagSource
 
         Branch = branch;
         Commit = commit.ToLowerInvariant();
+        HostedRepository = hostedRepository;
     }
 }

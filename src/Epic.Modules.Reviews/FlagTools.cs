@@ -27,7 +27,8 @@ internal sealed class FlagTools(IFlagRegistrationService flags, ICapabilityAutho
     /// <exception cref="ModelContextProtocol.McpException">The caller lacks the capability, the request is invalid or conflicts, or storage failed.</exception>
     [McpServerTool(Name = RegisterName, ReadOnly = false, Destructive = false, Idempotent = true, UseStructuredContent = true)]
     [Description("Raise a Flag for the selected workspace and repository. Resolve the IDs and short key with workspace_catalog. " +
-        "Supply the full commit SHA you reviewed and the branch when known. Omit the branch or use null if unknown. Epic records the raising time. " +
+        "Supply the full commit SHA you reviewed and the branch when known. Omit the branch or use null if unknown. " +
+        "Epic records the raising time and any hosted repository it verifies for that commit. " +
         "Provide as much available information as possible. Include exact code excerpts, claim assessment, an ordered chain of events, " +
         "reproduction preconditions and steps, expected and observed behavior, recorded executions, verification, citations and supplied attribution. " +
         "Separate observations from inferences. Use null for unavailable evidence and never invent results or sources. " +
