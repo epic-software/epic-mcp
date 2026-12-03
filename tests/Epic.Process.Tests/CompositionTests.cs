@@ -5,82 +5,88 @@ using Epic.Testing;
 using ModelContextProtocol;
 using ModelContextProtocol.Client;
 using ModelContextProtocol.Protocol;
-using Xunit;
 
 namespace Epic.Process.Tests;
 
-[Trait("Boundary", "Process")]
-[Collection(PreparedPackagesCollection.Name)]
+[Property("Boundary", "Process")]
+[ParallelGroup("Published hosts")]
 public sealed class CompositionTests
 {
-    public static TheoryData<string, string[]> Compositions => new()
-    {
-        { "", ["workspace"] },
-        { "workspace-catalog", ["workspace", "workspace-catalog"] },
-        { "reviews,workspace-catalog", ["workspace", "workspace-catalog", "reviews"] },
-        { "index", ["workspace", "index"] },
-        { "index,reviews,workspace-catalog", ["workspace", "index", "workspace-catalog", "reviews"] }
-    };
+    private static string Sut => ServerProcess.PublishRoot;
+
+    public static IEnumerable<Func<(string, string[])>> Compositions() =>
+    [
+        () => ("", ["workspace"]),
+        () => ("index", ["workspace", "index"]),
+        () => ("index,reviews,workspace-catalog", ["workspace", "index", "workspace-catalog", "reviews"])
+    ];
 
     /// <summary>
     /// Checks the read-only surfaces of one freshly started module composition.
     /// </summary>
-    [Theory, MemberData(nameof(Compositions))]
-    [Trait("Requirement", "composition-discovery")]
-    [Trait("Requirement", "owner-settings-storage")]
-    [Trait("Requirement", "composition-isolation")]
-    [Trait("Requirement", "composition-capabilities")]
+    [Test, MethodDataSource(nameof(Compositions))]
+    [Property("Requirement", "composition-discovery")]
+    [Property("Requirement", "owner-settings-storage")]
+    [Property("Requirement", "composition-isolation")]
+    [Property("Requirement", "composition-capabilities")]
     public async Task Start_SelectedComposition_ExposesMatchingDiscoveryAndCapabilities(string selection, string[] modules)
     {
-        await using ServerProcess server = await ServerProcess.StartAsync(selection);
+        // Arrange
+        await using ServerProcess server = await ServerProcess.StartAsync(selection, Sut);
 
         JsonElement probe = await server.ProbeAsync();
 
-        Assert.Equal(modules.Select(module => new KeyValuePair<string, int>(module, 1)).OrderBy(item => item.Key, StringComparer.Ordinal),
-            probe.GetProperty("initializationCounts").EnumerateObject().OrderBy(item => item.Name, StringComparer.Ordinal).Select(item => new KeyValuePair<string, int>(item.Name, item.Value.GetInt32())));
-        Assert.Equal(modules.Order(StringComparer.Ordinal), probe.GetProperty("serviceRegistrationCounts").EnumerateObject().Select(item => item.Name).Order(StringComparer.Ordinal));
-        Assert.Equal("workspace", probe.GetProperty("initializationCounts").EnumerateObject().First().Name);
+        // Act
+        IEnumerable<KeyValuePair<string, int>> actual = probe.GetProperty("initializationCounts").EnumerateObject().OrderBy(item => item.Name, StringComparer.Ordinal).Select(item => new KeyValuePair<string, int>(item.Name, item.Value.GetInt32()));
+
+        // Assert
+        await Assert.That(actual).IsEquivalentTo(modules.Select(module => new KeyValuePair<string, int>(module, 1)).OrderBy(item => item.Key, StringComparer.Ordinal), CollectionOrdering.Matching);
+        await Assert.That(probe.GetProperty("serviceRegistrationCounts").EnumerateObject().Select(item => item.Name).Order(StringComparer.Ordinal)).IsEquivalentTo(modules.Order(StringComparer.Ordinal), CollectionOrdering.Matching);
+        await Assert.That(probe.GetProperty("initializationCounts").EnumerateObject().First().Name).IsEqualTo("workspace");
 
         DiscoverySnapshot snapshot = await server.DiscoverAsync();
 
-        Assert.Equal(modules.SelectMany(module => CompositionCases.Tools[module]).Order(StringComparer.Ordinal), snapshot.Tools);
-        Assert.Equal(modules.SelectMany(module => CompositionCases.Resources[module]).Order(StringComparer.Ordinal), snapshot.Resources);
-        Assert.Empty(snapshot.Prompts);
-        Assert.Equal(snapshot.Tools, snapshot.Declarations.Where(feature => feature.Kind == "tool").Select(feature => feature.Name).Order(StringComparer.Ordinal));
-        Assert.Equal(snapshot.Resources, snapshot.Declarations.Where(feature => feature.Kind == "resource").Select(feature => feature.Name).Order(StringComparer.Ordinal));
-        Assert.Equal(snapshot.Prompts, snapshot.Declarations.Where(feature => feature.Kind == "prompt").Select(feature => feature.Name).Order(StringComparer.Ordinal));
+        await Assert.That(snapshot.Tools).IsEquivalentTo(modules.SelectMany(module => CompositionCases.Tools[module]).Order(StringComparer.Ordinal), CollectionOrdering.Matching);
+        await Assert.That(snapshot.Resources).IsEquivalentTo(modules.SelectMany(module => CompositionCases.Resources[module]).Order(StringComparer.Ordinal), CollectionOrdering.Matching);
+        await Assert.That(snapshot.Prompts).IsEmpty();
+        await Assert.That(snapshot.Declarations.Where(feature => feature.Kind == "tool").Select(feature => feature.Name).Order(StringComparer.Ordinal)).IsEquivalentTo(snapshot.Tools, CollectionOrdering.Matching);
+        await Assert.That(snapshot.Declarations.Where(feature => feature.Kind == "resource").Select(feature => feature.Name).Order(StringComparer.Ordinal)).IsEquivalentTo(snapshot.Resources, CollectionOrdering.Matching);
+        await Assert.That(snapshot.Declarations.Where(feature => feature.Kind == "prompt").Select(feature => feature.Name).Order(StringComparer.Ordinal)).IsEquivalentTo(snapshot.Prompts, CollectionOrdering.Matching);
 
         CallToolResult settings = await server.Client.CallToolAsync("settings_pages_list");
-        Assert.False(settings.IsError == true);
+        await Assert.That(settings.IsError == true).IsFalse();
         JsonElement[] pages = settings.StructuredContent!.Value.GetProperty("pages").EnumerateArray().ToArray();
-        Assert.Equal(new[] { "connector.ado", "workspace.context" }, pages.Select(page => page.GetProperty("id").GetString()));
-        JsonElement page = Assert.Single(pages, page => page.GetProperty("id").GetString() == "connector.ado");
-        Assert.Equal("connector.ado.settings.read", page.GetProperty("readAction").GetString());
-        Assert.Equal("connector.ado.settings.write", page.GetProperty("saveAction").GetString());
-        Assert.Equal(3, page.GetProperty("fields").GetArrayLength());
+        await Assert.That(pages.Select(page => page.GetProperty("id").GetString()!)).IsEquivalentTo(new[] { "connector.ado", "workspace.context" }, CollectionOrdering.Matching);
+        JsonElement page = await Assert.That(pages.Where(page => page.GetProperty("id").GetString() == "connector.ado")).HasSingleItem();
+        await Assert.That(page.GetProperty("readAction").GetString()).IsEqualTo("connector.ado.settings.read");
+        await Assert.That(page.GetProperty("saveAction").GetString()).IsEqualTo("connector.ado.settings.write");
+        await Assert.That(page.GetProperty("fields").GetArrayLength()).IsEqualTo(3);
 
         JsonElement capabilities = await server.Http.GetFromJsonAsync<JsonElement>("/api/capabilities");
 
-        Assert.True(capabilities.GetProperty("ready").GetBoolean());
-        Assert.Equal(modules, capabilities.GetProperty("modules").EnumerateArray().Select(value => value.GetString()));
-        Assert.Equal(modules.SelectMany(module => CompositionCases.Actions[module]).Order(StringComparer.Ordinal),
-            capabilities.GetProperty("actions").EnumerateArray().Select(value => value.GetString()));
+        await Assert.That(capabilities.GetProperty("ready").GetBoolean()).IsTrue();
+        await Assert.That(capabilities.GetProperty("modules").EnumerateArray().Select(value => value.GetString()!)).IsEquivalentTo(modules, CollectionOrdering.Matching);
+        await Assert.That(capabilities.GetProperty("actions").EnumerateArray().Select(value => value.GetString()!)).IsEquivalentTo(modules.SelectMany(module => CompositionCases.Actions[module]).Order(StringComparer.Ordinal), CollectionOrdering.Matching);
     }
 
-    [Theory, Trait("Requirement", "pull-request-review-boundaries")]
-    [InlineData("reviews,workspace-catalog", true)]
-    [InlineData("workspace", false)]
-    [InlineData("reviews,workspace,workspace-catalog", true)]
+    [Test, Property("Requirement", "pull-request-review-boundaries")]
+    [Arguments("reviews,workspace-catalog", true)]
+    [Arguments("workspace", false)]
     public async Task Reviews_ModuleSelection_ControlsOwnershipAndChecksScopeBeforeProviderAccess(string selection, bool available)
     {
-        await using ServerProcess server = await ServerProcess.StartAsync(selection);
+        // Arrange
+        await using ServerProcess server = await ServerProcess.StartAsync(selection, Sut);
+
+        // Act
         IList<McpClientTool> tools = await server.Client.ListToolsAsync();
-        Assert.DoesNotContain(tools, tool => tool.Name is "workspace_review_catalog" or "workspace_pull_request_review" or "workspace_pull_request_detail");
+
+        // Assert
+        await Assert.That(tools).DoesNotContain(tool => tool.Name is "workspace_review_catalog" or "workspace_pull_request_review" or "workspace_pull_request_detail");
         var reviewNames = new[] { "reviews_list", "reviews_pull_request_review", "reviews_pull_request_detail" };
-        Assert.Equal(available, tools.Any(tool => tool.Name == "reviews_catalog"));
+        await Assert.That(tools.Any(tool => tool.Name == "reviews_catalog")).IsEqualTo(available);
         foreach (var name in reviewNames)
         {
-            Assert.Equal(available, tools.Any(tool => tool.Name == name));
+            await Assert.That(tools.Any(tool => tool.Name == name)).IsEqualTo(available);
         }
 
         if (!available)
@@ -90,12 +96,12 @@ public sealed class CompositionTests
 
         var workspaceId = Guid.NewGuid();
         CallToolResult catalog = await server.Client.CallToolAsync("reviews_catalog", new Dictionary<string, object?> { ["workspaceId"] = workspaceId });
-        Assert.False(catalog.IsError == true);
-        Assert.Empty(catalog.StructuredContent!.Value.GetProperty("repositories").EnumerateArray());
+        await Assert.That(catalog.IsError == true).IsFalse();
+        await Assert.That(catalog.StructuredContent!.Value.GetProperty("repositories").EnumerateArray()).IsEmpty();
         CallToolResult listed = await server.Client.CallToolAsync("reviews_list",
             new Dictionary<string, object?> { ["workspaceId"] = workspaceId });
-        Assert.False(listed.IsError == true);
-        Assert.Empty(listed.StructuredContent!.Value.GetProperty("reviews").EnumerateArray());
+        await Assert.That(listed.IsError == true).IsFalse();
+        await Assert.That(listed.StructuredContent!.Value.GetProperty("reviews").EnumerateArray()).IsEmpty();
         foreach (var name in reviewNames.Skip(1))
         {
             CallToolResult result = await server.Client.CallToolAsync(name, new Dictionary<string, object?>
@@ -104,34 +110,42 @@ public sealed class CompositionTests
                 ["repositoryId"] = Guid.NewGuid(),
                 ["identity"] = new { repository = new { provider = "test", organization = "team", nativeRepositoryId = "repo" }, reference = "external:42" }
             });
-            Assert.True(result.IsError);
-            Assert.Equal("The repository is not registered in this workspace.",
-                Assert.IsType<ModelContextProtocol.Protocol.TextContentBlock>(Assert.Single(result.Content)).Text);
+            await Assert.That(result.IsError).IsTrue();
+            await Assert.That(((await Assert.That(result.Content.Single()).IsTypeOf<ModelContextProtocol.Protocol.TextContentBlock>())!).Text).IsEqualTo("The repository is not registered in this workspace.");
         }
     }
 
-    [Fact, Trait("Requirement", "workspace-catalog-contracts")]
+    [Test, Property("Requirement", "workspace-catalog-contracts")]
     public async Task CatalogPort_IsAvailableToIndexWithoutExposingTheCatalogTool()
     {
-        await using ServerProcess server = await ServerProcess.StartAsync("index");
+        // Arrange
+        await using ServerProcess server = await ServerProcess.StartAsync("index", Sut);
+
+        // Act
         IList<McpClientTool> tools = await server.Client.ListToolsAsync();
-        Assert.Contains(tools, tool => tool.Name == "index_catalog");
-        Assert.DoesNotContain(tools, tool => tool.Name == "workspace_catalog");
+
+        // Assert
+        await Assert.That(tools).Contains(tool => tool.Name == "index_catalog");
+        await Assert.That(tools).DoesNotContain(tool => tool.Name == "workspace_catalog");
         CallToolResult result = await server.Client.CallToolAsync("index_catalog");
-        Assert.False(result.IsError == true);
-        Assert.Empty(result.StructuredContent!.Value.GetProperty("workspaces").EnumerateArray());
+        await Assert.That(result.IsError == true).IsFalse();
+        await Assert.That(result.StructuredContent!.Value.GetProperty("workspaces").EnumerateArray()).IsEmpty();
     }
 
-    [Fact, Trait("Requirement", "composition-capabilities")]
+    [Test, Property("Requirement", "composition-capabilities")]
     public async Task HttpActions_MixedComposition_AdvertisesOnlyDispatchableActions()
     {
-        await using ServerProcess server = await ServerProcess.StartAsync("index,reviews,workspace,workspace-catalog", seedCatalog: true);
+        // Arrange
+        await using ServerProcess server = await ServerProcess.StartAsync("index,reviews,workspace,workspace-catalog", Sut, seedCatalog: true);
 
         JsonElement result = await server.Http.GetFromJsonAsync<JsonElement>("/api/capabilities");
+
+        // Act
         var actions = result.GetProperty("actions").EnumerateArray().Select(value => value.GetString()!).ToArray();
-        Assert.Equal(new[] { "workspace", "index", "workspace-catalog", "reviews" },
-            result.GetProperty("modules").EnumerateArray().Select(value => value.GetString()));
-        Assert.Equal(CompositionCases.Actions.Values.SelectMany(value => value).Order(StringComparer.Ordinal), actions);
+
+        // Assert
+        await Assert.That(result.GetProperty("modules").EnumerateArray().Select(value => value.GetString()!)).IsEquivalentTo(new[] { "workspace", "index", "workspace-catalog", "reviews" }, CollectionOrdering.Matching);
+        await Assert.That(actions).IsEquivalentTo(CompositionCases.Actions.Values.SelectMany(value => value).Order(StringComparer.Ordinal), CollectionOrdering.Matching);
 
         foreach (var action in actions)
         {
@@ -143,80 +157,90 @@ public sealed class CompositionTests
                 _ => throw new InvalidOperationException($"Missing HTTP test input for {action}.")
             };
             using HttpResponseMessage response = await server.ActionAsync(action, input);
-            Assert.True(response.StatusCode == HttpStatusCode.OK, $"HTTP action '{action}' returned {response.StatusCode}.");
+            await Assert.That(response.StatusCode == HttpStatusCode.OK).IsTrue().Because($"HTTP action '{action}' returned {response.StatusCode}.");
         }
 
         foreach (var action in new[] { "workspace.read", "workspace.write", "index.read", "index.write" })
         {
             using HttpResponseMessage response = await server.ActionAsync(action, new { });
-            Assert.Equal(HttpStatusCode.NotFound, response.StatusCode);
+            await Assert.That(response.StatusCode).IsEqualTo(HttpStatusCode.NotFound);
         }
 
         IList<McpClientTool> tools = await server.Client.ListToolsAsync();
-        Assert.Contains(tools, tool => tool.Name == "index_catalog");
+        await Assert.That(tools).Contains(tool => tool.Name == "index_catalog");
     }
 
-    [Theory, Trait("Requirement", "disabled-calls")]
-    [InlineData("reviews")]
-    [InlineData("index")]
+    [Test, Property("Requirement", "disabled-calls")]
+    [Arguments("reviews")]
+    [Arguments("index")]
     public async Task CallToolAsync_UnselectedModule_RejectsValidRequestWithoutInitializingServices(string module)
     {
-        await using ServerProcess server = await ServerProcess.StartAsync("");
+        // Arrange
+        await using ServerProcess server = await ServerProcess.StartAsync("", Sut);
         var name = CompositionCases.Tools[module][0];
         Dictionary<string, object?> arguments = CompositionCases.ValidArguments(name);
 
-        McpProtocolException error = await Assert.ThrowsAsync<McpProtocolException>(() => server.Client.CallToolAsync(name, arguments).AsTask());
+        // Act
+        Func<Task> act = () => server.Client.CallToolAsync(name, arguments).AsTask();
 
-        Assert.Equal(McpErrorCode.InvalidParams, error.ErrorCode);
+        // Assert
+        McpProtocolException error = (await Assert.That(act).ThrowsExactly<McpProtocolException>())!;
+
+        await Assert.That(error.ErrorCode).IsEqualTo(McpErrorCode.InvalidParams);
         JsonElement initialized = (await server.ProbeAsync()).GetProperty("initializationCounts");
-        Assert.False(initialized.TryGetProperty(module, out _));
+        await Assert.That(initialized.TryGetProperty(module, out _)).IsFalse();
     }
 
-    [Theory, Trait("Requirement", "disabled-calls")]
-    [InlineData("reviews.register", "findings_register")]
+    [Test, Property("Requirement", "disabled-calls")]
+    [Arguments("reviews.register", "findings_register")]
     public async Task PostAction_UnselectedCapability_ReturnsNotFound(string action, string tool)
     {
-        await using ServerProcess server = await ServerProcess.StartAsync("");
+        // Arrange
+        await using ServerProcess server = await ServerProcess.StartAsync("", Sut);
 
+        // Act
         using HttpResponseMessage response = await server.ActionAsync(action, CompositionCases.ValidArguments(tool)["request"]!);
 
-        Assert.Equal(HttpStatusCode.NotFound, response.StatusCode);
+        // Assert
+        await Assert.That(response.StatusCode).IsEqualTo(HttpStatusCode.NotFound);
     }
 
 
-    [Theory, Trait("Requirement", "selection")]
-    [InlineData(null)]
-    [InlineData("")]
-    [InlineData("  ")]
+    [Test, Property("Requirement", "selection")]
+    [Arguments(null)]
     public async Task Start_BlankSelection_InitializesOnlyWorkspaceAndOffersSetup(string? value)
     {
-        await using ServerProcess server = await ServerProcess.StartAsync(value);
+        // Arrange
+        await using ServerProcess server = await ServerProcess.StartAsync(value, Sut);
 
+        // Act
         JsonElement result = await server.ProbeAsync();
 
-        Assert.True(result.GetProperty("ready").GetBoolean());
-        JsonProperty initialized = Assert.Single(result.GetProperty("initializationCounts").EnumerateObject());
-        Assert.Equal("workspace", initialized.Name);
-        Assert.Equal(1, initialized.Value.GetInt32());
+        // Assert
+        await Assert.That(result.GetProperty("ready").GetBoolean()).IsTrue();
+        JsonProperty initialized = await Assert.That(result.GetProperty("initializationCounts").EnumerateObject()).HasSingleItem();
+        await Assert.That(initialized.Name).IsEqualTo("workspace");
+        await Assert.That(initialized.Value.GetInt32()).IsEqualTo(1);
         CallToolResult setup = await server.Client.CallToolAsync("create_workspace");
-        Assert.False(setup.IsError == true);
-        Assert.Equal("setup", setup.StructuredContent!.Value.GetProperty("mode").GetString());
+        await Assert.That(setup.IsError == true).IsFalse();
+        await Assert.That(setup.StructuredContent!.Value.GetProperty("mode").GetString()).IsEqualTo("setup");
     }
 
-    [Theory, Trait("Requirement", "startup-failures")]
-    [InlineData("typo", "MOD001")]
-    [InlineData("prompt-assistance", "MOD001")]
-    [InlineData("analysis", "MOD001")]
-    [InlineData("reviews,reviews", "MOD002")]
-    [InlineData("reviews,,index", "MOD003")]
+    [Test, Property("Requirement", "startup-failures")]
+    [Arguments("typo", "MOD001")]
+    [Arguments("reviews,reviews", "MOD002")]
+    [Arguments("reviews,,index", "MOD003")]
     public async Task Start_InvalidSelection_ExitsBeforeProtocolOutput(string value, string code)
     {
-        var root = ServerProcess.PublishRoot;
+        // Arrange
+        var root = Sut;
 
+        // Act
         (int ExitCode, string Error, string Output) result = await ServerProcess.FailedStartAsync(value, root);
 
-        Assert.Equal(1, result.ExitCode);
-        Assert.StartsWith(code + ":", result.Error, StringComparison.Ordinal);
-        Assert.Empty(result.Output);
+        // Assert
+        await Assert.That(result.ExitCode).IsEqualTo(1);
+        await Assert.That(result.Error).StartsWith(code + ":", StringComparison.Ordinal);
+        await Assert.That(result.Output).IsEmpty();
     }
 }

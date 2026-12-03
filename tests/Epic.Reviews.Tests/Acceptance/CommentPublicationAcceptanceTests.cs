@@ -6,86 +6,94 @@ using Epic.Reviews.Contracts.PullRequests;
 using Epic.Reviews.Findings;
 using Epic.Testing;
 using Microsoft.Extensions.DependencyInjection;
-using Xunit;
 
 namespace Epic.Reviews.Tests.Acceptance;
 
 public sealed class CommentPublicationAcceptanceTests
 {
+    private readonly CommentProviderProbe _probe = new();
+    private Task<ReviewsScenario> Sut => CreateAsync(_probe);
     /// <summary>
     /// Both providers must receive the retained PR identity, exact text and captured placement, and replay must survive a restart.
     /// </summary>
-    [Theory]
-    [InlineData("ado", false)]
-    [InlineData("ado", true)]
-    [InlineData("github", false)]
-    [InlineData("github", true)]
+    [Test]
+    [Arguments("ado", false)]
+    [Arguments("ado", true)]
+    [Arguments("github", false)]
+    [Arguments("github", true)]
     [EpicRequirement("BR-REVIEW-COMMENTS")]
     public async Task PostAsync_AdmittedFinding_PublishesOnceAndRetainsReceipt(string provider, bool inline)
     {
-        var probe = new CommentProviderProbe { Provider = provider };
-        await using ReviewsScenario scenario = await CreateAsync(probe);
+        // Arrange
+        _probe.Provider = provider;
+        await using ReviewsScenario scenario = await Sut;
         string id = await RegisterAsync(scenario, provider);
         var command = new PostFindingComment(ReviewsScenario.Workspace, id, "comment-revision", Guid.NewGuid(),
             "Exact **comment**\r\n\r\nSelected evidence.", inline ? new("src/file.cs", 3, 4, "head") : null);
 
+        // Act
         FindingCommentReceipt posted = await PostAsync(scenario, command);
 
-        Assert.Equal(FindingCommentStatus.Posted, posted.Status);
-        Assert.Equal(command.Body, posted.Body);
-        Assert.Equal(command.Placement, posted.Placement);
-        Assert.Equal(scenario.Clock.Now, posted.PostedAt);
-        (string Origin, PullRequestLocatorDto Identity, string Body, CommentAnchorDto? Placement) sent = Assert.Single(probe.Posts);
-        Assert.Equal("origin:" + provider, sent.Origin);
-        Assert.Equal(provider, sent.Identity.Repository.Provider);
-        Assert.Equal("number:42", sent.Identity.Reference);
-        Assert.Equal(command.Body, sent.Body);
-        Assert.Equal(command.Placement, sent.Placement);
-        Assert.Equal(inline ? CommentKind.File : CommentKind.General, posted.Comment!.Kind);
+        // Assert
+        await Assert.That(posted.Status).IsEqualTo(FindingCommentStatus.Posted);
+        await Assert.That(posted.Body).IsEqualTo(command.Body);
+        await Assert.That(posted.Placement).IsEqualTo(command.Placement);
+        await Assert.That(posted.PostedAt).IsEqualTo(scenario.Clock.Now);
+        (string Origin, PullRequestLocatorDto Identity, string Body, CommentAnchorDto? Placement) sent = await Assert.That(_probe.Posts).HasSingleItem();
+        await Assert.That(sent.Origin).IsEqualTo("origin:" + provider);
+        await Assert.That(sent.Identity.Repository.Provider).IsEqualTo(provider);
+        await Assert.That(sent.Identity.Reference).IsEqualTo("number:42");
+        await Assert.That(sent.Body).IsEqualTo(command.Body);
+        await Assert.That(sent.Placement).IsEqualTo(command.Placement);
+        await Assert.That(posted.Comment!.Kind).IsEqualTo(inline ? CommentKind.File : CommentKind.General);
         await scenario.RestartAsync();
-        Assert.Equal(posted, await PostAsync(scenario, command));
-        Assert.Single(probe.Posts);
+        await Assert.That(await PostAsync(scenario, command)).IsEqualTo(posted);
+        await Assert.That(_probe.Posts).HasSingleItem();
         Contracts.FindingDetail detail = (await scenario.FindingAsync(id))!;
-        Assert.Equal(posted, Assert.Single(detail.Comments));
-        Assert.True(Assert.Single((await scenario.SnapshotAsync()).Findings.Items).HasPostedComment);
+        await Assert.That(detail.Comments.Single()).IsEqualTo(posted);
+        await Assert.That(((await scenario.SnapshotAsync()).Findings.Items.Single()).HasPostedComment).IsTrue();
         Epic.Reviews.Contracts.Findings.FindingResponse original = (await scenario.ExecuteAsync<IFindingService, Epic.Reviews.Contracts.Findings.FindingResponse?>((store, token) => store.GetAsync(id, token).AsTask()))!;
-        Assert.Empty(original.Detail!.Notes);
-        Assert.Equal("comment-revision", detail.CurrentRevision.Id);
+        await Assert.That(original.Detail!.Notes).IsEmpty();
+        await Assert.That(detail.CurrentRevision.Id).IsEqualTo("comment-revision");
     }
 
     /// <summary>
     /// A changed payload cannot reuse a publication identity or obtain another provider write.
     /// </summary>
-    [Fact]
+    [Test]
     [EpicRequirement("BR-REVIEW-COMMENTS")]
     public async Task PostAsync_ReusedKeyWithChangedBody_RejectsBeforeSecondDispatch()
     {
-        var probe = new CommentProviderProbe();
-        await using ReviewsScenario scenario = await CreateAsync(probe);
+        // Arrange
+        await using ReviewsScenario scenario = await Sut;
         string id = await RegisterAsync(scenario, "github");
         var command = new PostFindingComment(ReviewsScenario.Workspace, id, "comment-revision", Guid.NewGuid(), "Original comment");
         await PostAsync(scenario, command);
 
-        await Assert.ThrowsAsync<ReviewConflictException>(() => PostAsync(scenario, command with { Body = "Other comment" }));
+        // Act
+        Func<Task> act = () => PostAsync(scenario, command with { Body = "Other comment" });
 
-        Assert.Single(probe.Posts);
+        // Assert
+        await Assert.That(act).ThrowsExactly<ReviewConflictException>();
+
+        await Assert.That(_probe.Posts).HasSingleItem();
     }
 
     /// <summary>
     /// Foreign scope, stale revisions and uncaptured coordinates must never reach a provider.
     /// </summary>
-    [Theory]
-    [InlineData("workspace")]
-    [InlineData("revision")]
-    [InlineData("path")]
-    [InlineData("commit")]
-    [InlineData("range")]
-    [InlineData("missing-pr")]
+    [Test]
+    [Arguments("workspace")]
+    [Arguments("revision")]
+    [Arguments("path")]
+    [Arguments("commit")]
+    [Arguments("range")]
+    [Arguments("missing-pr")]
     [EpicRequirement("BR-REVIEW-COMMENTS")]
     public async Task PostAsync_InvalidScopeOrPlacement_RejectsWithoutDispatch(string invalid)
     {
-        var probe = new CommentProviderProbe();
-        await using ReviewsScenario scenario = await CreateAsync(probe);
+        // Arrange
+        await using ReviewsScenario scenario = await Sut;
         string id = await RegisterAsync(scenario, "github", invalid != "missing-pr");
         var command = new PostFindingComment(invalid == "workspace" ? ReviewsScenario.ForeignWorkspace : ReviewsScenario.Workspace,
             id, invalid == "revision" ? "other-revision" : "comment-revision", Guid.NewGuid(), "Body",
@@ -99,152 +107,174 @@ public sealed class CommentPublicationAcceptanceTests
             "revision" => typeof(ReviewConflictException),
             _ => typeof(ReviewValidationException)
         };
-        Exception error = await Assert.ThrowsAnyAsync<Exception>(() => PostAsync(scenario, command));
 
-        Assert.IsType(expected, error);
-        Assert.Empty(probe.Posts);
-        Assert.Empty((await scenario.FindingAsync(id))!.Comments);
+        // Act
+        Func<Task> act = () => PostAsync(scenario, command);
+
+        // Assert
+        Exception error = (await Assert.That(act).Throws<Exception>())!;
+
+        await Assert.That(error.GetType()).IsEqualTo(expected);
+        await Assert.That(_probe.Posts).IsEmpty();
+        await Assert.That((await scenario.FindingAsync(id))!.Comments).IsEmpty();
     }
 
     /// <summary>
     /// Losing a provider response must retain uncertainty and block redispatch even after restarting the host.
     /// </summary>
-    [Theory]
-    [InlineData("ado")]
-    [InlineData("github")]
+    [Test]
+    [Arguments("ado")]
+    [Arguments("github")]
     [EpicRequirement("BR-REVIEW-COMMENTS")]
     public async Task PostAsync_ProviderResponseLost_BlocksDuplicateAcrossRestart(string provider)
     {
-        var probe = new CommentProviderProbe
-        {
-            Provider = provider,
-            Failure = new PullRequestAccessException("Response lost.", PullRequestFailureKind.Unavailable) { WriteMayHaveCompleted = true }
-        };
-        await using ReviewsScenario scenario = await CreateAsync(probe);
+        // Arrange
+        _probe.Provider = provider;
+        _probe.Failure = new PullRequestAccessException("Response lost.", PullRequestFailureKind.Unavailable) { WriteMayHaveCompleted = true };
+        await using ReviewsScenario scenario = await Sut;
         string id = await RegisterAsync(scenario, provider);
         var command = new PostFindingComment(ReviewsScenario.Workspace, id, "comment-revision", Guid.NewGuid(), "Body");
 
+        // Act
         FindingCommentReceipt uncertain = await PostAsync(scenario, command);
 
-        Assert.Equal(FindingCommentStatus.Uncertain, uncertain.Status);
-        Assert.Null(uncertain.Comment);
-        Assert.False(Assert.Single((await scenario.SnapshotAsync()).Findings.Items).HasPostedComment);
+        // Assert
+        await Assert.That(uncertain.Status).IsEqualTo(FindingCommentStatus.Uncertain);
+        await Assert.That(uncertain.Comment).IsNull();
+        await Assert.That(((await scenario.SnapshotAsync()).Findings.Items.Single()).HasPostedComment).IsFalse();
         await scenario.RestartAsync();
-        probe.Failure = null;
-        Assert.Equal(uncertain, await PostAsync(scenario, command));
-        Assert.Single(probe.Posts);
-        Assert.Equal(uncertain, Assert.Single((await scenario.FindingAsync(id))!.Comments));
+        _probe.Failure = null;
+        await Assert.That(await PostAsync(scenario, command)).IsEqualTo(uncertain);
+        await Assert.That(_probe.Posts).HasSingleItem();
+        await Assert.That((await scenario.FindingAsync(id))!.Comments.Single()).IsEqualTo(uncertain);
     }
 
     /// <summary>
     /// A known permission rejection may retry the same exact operation after credentials or permissions are corrected.
     /// </summary>
-    [Fact]
+    [Test]
     [EpicRequirement("BR-REVIEW-COMMENTS")]
     public async Task PostAsync_KnownPermissionRejection_AllowsExplicitSameKeyRetry()
     {
-        var probe = new CommentProviderProbe { Provider = "ado", Failure = new PullRequestAccessException("Permission denied.", PullRequestFailureKind.Permission) };
-        await using ReviewsScenario scenario = await CreateAsync(probe);
+        // Arrange
+        _probe.Provider = "ado";
+        _probe.Failure = new PullRequestAccessException("Permission denied.", PullRequestFailureKind.Permission);
+        await using ReviewsScenario scenario = await Sut;
         string id = await RegisterAsync(scenario, "ado");
         var command = new PostFindingComment(ReviewsScenario.Workspace, id, "comment-revision", Guid.NewGuid(), "Body");
-        Assert.Equal(FindingCommentStatus.Rejected, (await PostAsync(scenario, command)).Status);
-        probe.Failure = null;
+
+        // Act
+        FindingCommentStatus actual = (await PostAsync(scenario, command)).Status;
+
+        // Assert
+        await Assert.That(actual).IsEqualTo(FindingCommentStatus.Rejected);
+        _probe.Failure = null;
 
         FindingCommentReceipt posted = await PostAsync(scenario, command);
 
-        Assert.Equal(FindingCommentStatus.Posted, posted.Status);
-        Assert.Equal(2, probe.Posts.Count);
-        Assert.Equal(posted, Assert.Single((await scenario.FindingAsync(id))!.Comments));
+        await Assert.That(posted.Status).IsEqualTo(FindingCommentStatus.Posted);
+        await Assert.That(_probe.Posts.Count).IsEqualTo(2);
+        await Assert.That((await scenario.FindingAsync(id))!.Comments.Single()).IsEqualTo(posted);
     }
 
     /// <summary>
     /// A provider failure that leaves no doubt about the write may retry the same exact operation, whatever its kind.
     /// </summary>
-    [Theory]
-    [InlineData(PullRequestFailureKind.Unavailable)]
-    [InlineData(PullRequestFailureKind.InvalidResponse)]
-    [InlineData(PullRequestFailureKind.IncompleteDetail)]
+    [Test]
+    [Arguments(PullRequestFailureKind.Unavailable)]
+    [Arguments(PullRequestFailureKind.InvalidResponse)]
+    [Arguments(PullRequestFailureKind.IncompleteDetail)]
     [EpicRequirement("BR-REVIEW-COMMENTS")]
     public async Task PostAsync_FailureWithoutDoubtAboutTheWrite_AllowsExplicitSameKeyRetry(PullRequestFailureKind kind)
     {
-        var probe = new CommentProviderProbe { Provider = "github", Failure = new PullRequestAccessException("Pull request not found.", kind) };
-        await using ReviewsScenario scenario = await CreateAsync(probe);
+        // Arrange
+        _probe.Provider = "github";
+        _probe.Failure = new PullRequestAccessException("Pull request not found.", kind);
+        await using ReviewsScenario scenario = await Sut;
         string id = await RegisterAsync(scenario, "github");
         var command = new PostFindingComment(ReviewsScenario.Workspace, id, "comment-revision", Guid.NewGuid(), "Body");
+
+        // Act
         FindingCommentReceipt rejected = await PostAsync(scenario, command);
-        Assert.Equal(FindingCommentStatus.Rejected, rejected.Status);
-        Assert.Equal("Pull request not found.", rejected.Message);
-        probe.Failure = null;
+
+        // Assert
+        await Assert.That(rejected.Status).IsEqualTo(FindingCommentStatus.Rejected);
+        await Assert.That(rejected.Message).IsEqualTo("Pull request not found.");
+        _probe.Failure = null;
 
         FindingCommentReceipt posted = await PostAsync(scenario, command);
 
-        Assert.Equal(FindingCommentStatus.Posted, posted.Status);
-        Assert.Equal(2, probe.Posts.Count);
-        Assert.Equal(posted, Assert.Single((await scenario.FindingAsync(id))!.Comments));
+        await Assert.That(posted.Status).IsEqualTo(FindingCommentStatus.Posted);
+        await Assert.That(_probe.Posts.Count).IsEqualTo(2);
+        await Assert.That((await scenario.FindingAsync(id))!.Comments.Single()).IsEqualTo(posted);
     }
 
     /// <summary>
     /// A failure that leaves the write in doubt must block redispatch, also when its kind names a refusal.
     /// </summary>
-    [Fact]
+    [Test]
     [EpicRequirement("BR-REVIEW-COMMENTS")]
     public async Task PostAsync_FailureThatLeavesTheWriteInDoubt_BlocksRedispatchWhateverItsKind()
     {
-        var probe = new CommentProviderProbe
-        {
-            Failure = new PullRequestAccessException("Rate limited.", PullRequestFailureKind.RateLimit) { WriteMayHaveCompleted = true }
-        };
-        await using ReviewsScenario scenario = await CreateAsync(probe);
+        // Arrange
+        _probe.Failure = new PullRequestAccessException("Rate limited.", PullRequestFailureKind.RateLimit) { WriteMayHaveCompleted = true };
+        await using ReviewsScenario scenario = await Sut;
         string id = await RegisterAsync(scenario, "github");
         var command = new PostFindingComment(ReviewsScenario.Workspace, id, "comment-revision", Guid.NewGuid(), "Body");
 
+        // Act
         FindingCommentReceipt uncertain = await PostAsync(scenario, command);
 
-        Assert.Equal(FindingCommentStatus.Uncertain, uncertain.Status);
-        probe.Failure = null;
-        Assert.Equal(uncertain, await PostAsync(scenario, command));
-        Assert.Single(probe.Posts);
+        // Assert
+        await Assert.That(uncertain.Status).IsEqualTo(FindingCommentStatus.Uncertain);
+        _probe.Failure = null;
+        await Assert.That(await PostAsync(scenario, command)).IsEqualTo(uncertain);
+        await Assert.That(_probe.Posts).HasSingleItem();
     }
 
     /// <summary>
     /// Simultaneous publishers must obtain one durable dispatch claim rather than two provider comments.
     /// </summary>
-    [Fact]
+    [Test]
     [EpicRequirement("BR-REVIEW-COMMENTS")]
     public async Task PostAsync_ConcurrentIdenticalIntent_DispatchesOnce()
     {
-        var probe = new CommentProviderProbe();
-        await using ReviewsScenario scenario = await CreateAsync(probe);
+        // Arrange
+        await using ReviewsScenario scenario = await Sut;
         string id = await RegisterAsync(scenario, "github");
         var command = new PostFindingComment(ReviewsScenario.Workspace, id, "comment-revision", Guid.NewGuid(), "Body");
 
+        // Act
         FindingCommentReceipt[] receipts = await Task.WhenAll(PostAsync(scenario, command), PostAsync(scenario, command));
 
-        Assert.Single(probe.Posts);
-        Assert.Contains(receipts, receipt => receipt.Status == FindingCommentStatus.Posted);
-        Assert.Equal(FindingCommentStatus.Posted, (await PostAsync(scenario, command)).Status);
+        // Assert
+        await Assert.That(_probe.Posts).HasSingleItem();
+        await Assert.That(receipts).Contains(receipt => receipt.Status == FindingCommentStatus.Posted);
+        await Assert.That((await PostAsync(scenario, command)).Status).IsEqualTo(FindingCommentStatus.Posted);
     }
 
     /// <summary>
     /// Caller cancellation after provider acknowledgement cannot erase the durable publication receipt.
     /// </summary>
-    [Fact]
+    [Test]
     [EpicRequirement("BR-REVIEW-COMMENTS")]
     public async Task PostAsync_CancelledAfterProviderAcknowledgement_RetainsSuccess()
     {
-        var probe = new CommentProviderProbe();
-        await using ReviewsScenario scenario = await CreateAsync(probe);
+        // Arrange
+        await using ReviewsScenario scenario = await Sut;
         string id = await RegisterAsync(scenario, "github");
         using var caller = CancellationTokenSource.CreateLinkedTokenSource(scenario.Token);
-        probe.AfterDispatch = caller.Cancel;
+        _probe.AfterDispatch = caller.Cancel;
         var command = new PostFindingComment(ReviewsScenario.Workspace, id, "comment-revision", Guid.NewGuid(), "Body");
 
+        // Act
         FindingCommentReceipt posted = await scenario.ExecuteAsync<IFindingCommentService, FindingCommentReceipt>((service, _) => service.PostAsync(command, caller.Token));
 
-        Assert.True(caller.IsCancellationRequested);
-        Assert.Equal(FindingCommentStatus.Posted, posted.Status);
-        Assert.Equal(posted, Assert.Single((await scenario.FindingAsync(id))!.Comments));
-        Assert.Single(probe.Posts);
+        // Assert
+        await Assert.That(caller.IsCancellationRequested).IsTrue();
+        await Assert.That(posted.Status).IsEqualTo(FindingCommentStatus.Posted);
+        await Assert.That((await scenario.FindingAsync(id))!.Comments.Single()).IsEqualTo(posted);
+        await Assert.That(_probe.Posts).HasSingleItem();
     }
 
     private static Task<FindingCommentReceipt> PostAsync(ReviewsScenario scenario, PostFindingComment command) =>

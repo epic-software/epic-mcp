@@ -3,16 +3,17 @@ using System.Text.RegularExpressions;
 using Epic.Mcp;
 using Epic.Mcp.Host;
 using Epic.Testing;
-using Xunit;
 
 namespace Epic.Architecture.Tests;
 
 /// <summary>
 /// Keeps capability actions typed: tools demand constants, and every declared capability is one of those constants.
 /// </summary>
-[Trait("Boundary", "Architecture")]
+[Property("Boundary", "Architecture")]
 public sealed partial class CapabilityActionTests
 {
+    private static string Sut => RepositoryPaths.Root;
+
     /// <summary>
     /// Demanded by a tool, never dispatched over HTTP, so it is deliberately not a declared module capability.
     /// </summary>
@@ -21,11 +22,13 @@ public sealed partial class CapabilityActionTests
     [GeneratedRegex("""\.(Demand|Allows)\(\s*"m""", RegexOptions.CultureInvariant)]
     private static partial Regex LiteralDemand();
 
-    [Fact, Trait("Requirement", "authorization")]
-    public void ModuleSources_DemandCapabilities_ThroughConstantsOnly()
+    [Test, Property("Requirement", "authorization")]
+    public async Task ModuleSources_DemandCapabilities_ThroughConstantsOnly()
     {
-        var root = Path.Combine(RepositoryPaths.Root, "src");
+        // Arrange
+        var root = Path.Combine(Sut, "src");
 
+        // Act
         var offenders = Directory.EnumerateDirectories(root, "Epic.Modules.*")
             .SelectMany(directory => Directory.EnumerateFiles(directory, "*.cs", SearchOption.AllDirectories))
             .Where(file => !file.Split(Path.DirectorySeparatorChar, Path.AltDirectorySeparatorChar).Any(segment => segment is "bin" or "obj"))
@@ -33,12 +36,14 @@ public sealed partial class CapabilityActionTests
             .Select(file => Path.GetRelativePath(root, file))
             .ToArray();
 
-        Assert.Empty(offenders);
+        // Assert
+        await Assert.That(offenders).IsEmpty();
     }
 
-    [Fact, Trait("Requirement", "authorization")]
-    public void DeclaredCapabilities_MatchTheModuleActionConstants()
+    [Test, Property("Requirement", "authorization")]
+    public async Task DeclaredCapabilities_MatchTheModuleActionConstants()
     {
+        // Arrange
         IReadOnlyList<IMcpModule> modules = ModuleComposition.Create(ModuleCatalog.Registrations.Select(registration => registration.Id).ToArray(), ModuleCatalog.Registrations);
 
         var constants = modules.Select(module => module.GetType().Assembly).Distinct()
@@ -48,11 +53,13 @@ public sealed partial class CapabilityActionTests
             .Where(field => field.IsLiteral && field.FieldType == typeof(string))
             .Select(field => (string)field.GetRawConstantValue()!)
             .ToHashSet(StringComparer.Ordinal);
+
+        // Act
         var declared = modules.SelectMany(module => module.Capabilities.Select(capability => capability.Action)).ToHashSet(StringComparer.Ordinal);
 
-        Assert.NotEmpty(declared);
-        Assert.True(declared.IsSubsetOf(constants), "Declared without a constant: " + string.Join(", ", declared.Except(constants)));
-        Assert.True(constants.Except(declared).ToHashSet(StringComparer.Ordinal).SetEquals(s_toolOnlyActions),
-            "Constants without a declaration: " + string.Join(", ", constants.Except(declared).Except(s_toolOnlyActions)));
+        // Assert
+        await Assert.That(declared).IsNotEmpty();
+        await Assert.That(declared.IsSubsetOf(constants)).IsTrue().Because("Declared without a constant: " + string.Join(", ", declared.Except(constants)));
+        await Assert.That(constants.Except(declared).ToHashSet(StringComparer.Ordinal).SetEquals(s_toolOnlyActions)).IsTrue().Because("Constants without a declaration: " + string.Join(", ", constants.Except(declared).Except(s_toolOnlyActions)));
     }
 }

@@ -6,16 +6,17 @@ using Epic.Reviews.Domain;
 using Epic.Reviews.Domain.Base;
 using Epic.Reviews.Domain.Code;
 using Epic.Reviews.Domain.Verification;
-using Xunit;
 
 namespace Epic.Domain.Tests;
 
 /// <summary>
 /// Pins canonical envelope version 1 byte for byte so a domain refactor cannot silently invalidate stored digests.
 /// </summary>
-[Trait("Requirement", "revision-fidelity")]
+[Property("Requirement", "revision-fidelity")]
 public sealed class CanonicalEnvelopeTests
 {
+    private ConcernContentRevision Sut { get; } = FullRevision();
+
     private const string RepositoryKey = "repo-ü";
     private const string BlockMetadata = "{\"blocks\":[1,2]}";
     private const int SchemaVersion = 7;
@@ -24,21 +25,28 @@ public sealed class CanonicalEnvelopeTests
     /// <summary>
     /// The frozen vector for a revision that exercises every evidence type with non-ASCII and HTML-sensitive characters.
     /// </summary>
-    [Fact]
-    public void CanonicalEnvelopeVersionOne_FullEvidenceGraph_MatchesTheFrozenDigestVector()
+    [Test]
+    public async Task CanonicalEnvelopeVersionOne_FullEvidenceGraph_MatchesTheFrozenDigestVector()
     {
-        ConcernContentRevision revision = FullRevision();
+        // Arrange
 
-        Assert.Equal("5628a0933807d17e4268889624004d0ad8680e36859d932ce427df2d879b1132", revision.Digest);
+        // Act
+        ConcernContentRevision revision = Sut;
+
+        // Assert
+        await Assert.That(revision.Digest).IsEqualTo("5628a0933807d17e4268889624004d0ad8680e36859d932ce427df2d879b1132");
     }
 
     /// <summary>
     /// Digests produced before the explicit writer existed were reflection-serialized; the explicit writer must reproduce those bytes exactly.
     /// </summary>
-    [Fact]
-    public void CanonicalEnvelopeVersionOne_FullEvidenceGraph_MatchesTheReflectionSerializedDigest()
+    [Test]
+    public async Task CanonicalEnvelopeVersionOne_FullEvidenceGraph_MatchesTheReflectionSerializedDigest()
     {
-        ConcernContentRevision revision = FullRevision();
+        // Arrange
+        ConcernContentRevision revision = Sut;
+
+        // Act
         var envelope = JsonSerializer.SerializeToUtf8Bytes(new
         {
             EnvelopeVersion = 1,
@@ -48,16 +56,20 @@ public sealed class CanonicalEnvelopeTests
             BlockMetadata
         });
 
-        Assert.Equal(Digest(envelope, s_report), revision.Digest);
+        // Assert
+        await Assert.That(revision.Digest).IsEqualTo(Digest(envelope, s_report));
     }
 
     /// <summary>
     /// Null and absent optional evidence must keep distinct envelopes in the explicit writer, as they did under reflection.
     /// </summary>
-    [Fact]
-    public void CanonicalEnvelopeVersionOne_MinimalContent_MatchesTheReflectionSerializedDigest()
+    [Test]
+    public async Task CanonicalEnvelopeVersionOne_MinimalContent_MatchesTheReflectionSerializedDigest()
     {
+        // Arrange
         ConcernContentRevision revision = Samples.Revision(content: Samples.Content(), report: "", blocks: null);
+
+        // Act
         var envelope = JsonSerializer.SerializeToUtf8Bytes(new
         {
             EnvelopeVersion = 1,
@@ -67,7 +79,8 @@ public sealed class CanonicalEnvelopeTests
             BlockMetadata = (string?)null
         });
 
-        Assert.Equal(Digest(envelope, []), revision.Digest);
+        // Assert
+        await Assert.That(revision.Digest).IsEqualTo(Digest(envelope, []));
     }
 
     private static ConcernContentRevision FullRevision() =>

@@ -4,12 +4,13 @@ using Epic.Reviews.Data.Sql;
 using Epic.Testing;
 using Microsoft.Data.Sqlite;
 using Microsoft.EntityFrameworkCore;
-using Xunit;
 
 namespace Epic.Reviews.Tests;
 
 public sealed class CompositionTests
 {
+    private static Task<ReviewsScenario> Sut => ReviewsScenario.CreateAsync();
+
     /// <summary>
     /// The registered production context factory must use an existing migrated file with WAL, foreign keys and the selected timeout.
     /// </summary>
@@ -20,28 +21,32 @@ public sealed class CompositionTests
     /// enabled and default timeout 30 seconds. Live PRAGMA reads must confirm WAL and foreign-key enforcement. This
     /// checks production registration, not a separately hand-configured context.</para>
     /// </remarks>
-    [Fact]
+    [Test]
     [EpicRequirement("reviews-composition-boundary")]
     [EpicRequirement("test-platform-migration")]
     public async Task ContextFactory_ProductionComposition_UsesMigratedSqlitePolicy()
     {
-        await using ReviewsScenario scenario = await ReviewsScenario.CreateAsync();
+        // Arrange
+        await using ReviewsScenario scenario = await Sut;
 
         await using ReviewsDbContext context = await scenario.ExecuteAsync<IDbContextFactory<ReviewsDbContext>, ReviewsDbContext>(
             (factory, token) => factory.CreateDbContextAsync(token));
 
+        // Act
         var policy = new SqliteConnectionStringBuilder(context.Database.GetConnectionString());
-        Assert.Equal(scenario.DatabasePath, policy.DataSource);
-        Assert.Equal(SqliteOpenMode.ReadWrite, policy.Mode);
-        Assert.True(policy.Pooling);
-        Assert.True(policy.ForeignKeys);
-        Assert.Equal(30, policy.DefaultTimeout);
+
+        // Assert
+        await Assert.That(policy.DataSource).IsEqualTo(scenario.DatabasePath);
+        await Assert.That(policy.Mode).IsEqualTo(SqliteOpenMode.ReadWrite);
+        await Assert.That(policy.Pooling).IsTrue();
+        await Assert.That(policy.ForeignKeys).IsTrue();
+        await Assert.That(policy.DefaultTimeout).IsEqualTo(30);
         await context.Database.OpenConnectionAsync(scenario.Token);
         await using DbCommand command = context.Database.GetDbConnection().CreateCommand();
         command.CommandText = "PRAGMA journal_mode";
-        Assert.Equal("wal", await command.ExecuteScalarAsync(scenario.Token));
+        await Assert.That(await command.ExecuteScalarAsync(scenario.Token)).IsEqualTo("wal");
         command.CommandText = "PRAGMA foreign_keys";
-        Assert.Equal(1L, await command.ExecuteScalarAsync(scenario.Token));
+        await Assert.That(await command.ExecuteScalarAsync(scenario.Token)).IsEqualTo(1L);
     }
 
     /// <summary>
@@ -53,20 +58,26 @@ public sealed class CompositionTests
     /// <para>Both second-scenario pages must be empty and the database paths must differ. The first read proves
     /// setup actually retained the Flag, so isolation cannot pass because both stores were empty.</para>
     /// </remarks>
-    [Fact]
+    [Test]
     [EpicRequirement("reviews-composition-boundary")]
     public async Task ReadAsync_AnotherScenarioHasCommittedFlag_ReturnsEmptyInventory()
     {
-        await using ReviewsScenario first = await ReviewsScenario.CreateAsync();
-        await using ReviewsScenario second = await ReviewsScenario.CreateAsync();
+        // Arrange
+        await using ReviewsScenario first = await Sut;
+        await using ReviewsScenario second = await Sut;
         await first.RaiseAsync("isolated");
-        Assert.NotNull(await first.FlagAsync("isolated"));
+
+        // Act
+        FlagDetail? actual = await first.FlagAsync("isolated");
+
+        // Assert
+        await Assert.That(actual).IsNotNull();
 
         ReviewSnapshot empty = await second.SnapshotAsync();
 
-        Assert.NotEqual(first.DatabasePath, second.DatabasePath);
-        Assert.Empty(empty.Flags.Items);
-        Assert.Empty(empty.Findings.Items);
+        await Assert.That(second.DatabasePath).IsNotEqualTo(first.DatabasePath);
+        await Assert.That(empty.Flags.Items).IsEmpty();
+        await Assert.That(empty.Findings.Items).IsEmpty();
     }
 
     /// <summary>
@@ -79,19 +90,22 @@ public sealed class CompositionTests
     /// ownership of mutable connection state; it does not assert model-cache allocation or connection-pool
     /// internals.</para>
     /// </remarks>
-    [Fact]
+    [Test]
     [EpicRequirement("reviews-composition-boundary")]
     public async Task ContextFactory_SecondOperation_CreatesIndependentConnection()
     {
-        await using ReviewsScenario scenario = await ReviewsScenario.CreateAsync();
+        // Arrange
+        await using ReviewsScenario scenario = await Sut;
         await using ReviewsDbContext first = await scenario.ExecuteAsync<IDbContextFactory<ReviewsDbContext>, ReviewsDbContext>(
             (factory, token) => factory.CreateDbContextAsync(token));
 
+        // Act
         await using ReviewsDbContext second = await scenario.ExecuteAsync<IDbContextFactory<ReviewsDbContext>, ReviewsDbContext>(
             (factory, token) => factory.CreateDbContextAsync(token));
 
-        Assert.NotSame(first, second);
-        Assert.NotSame(first.Database.GetDbConnection(), second.Database.GetDbConnection());
-        Assert.Equal(first.Database.GetConnectionString(), second.Database.GetConnectionString());
+        // Assert
+        await Assert.That(second).IsNotSameReferenceAs(first);
+        await Assert.That(second.Database.GetDbConnection()).IsNotSameReferenceAs(first.Database.GetDbConnection());
+        await Assert.That(second.Database.GetConnectionString()).IsEqualTo(first.Database.GetConnectionString());
     }
 }

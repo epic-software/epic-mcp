@@ -1,17 +1,17 @@
 using System.Net;
 using Epic.Reviews.Contracts.Comments;
 using Epic.Reviews.Contracts.PullRequests;
-using Xunit;
 
 namespace Epic.Connectors.Tests;
 
 /// <summary>
 /// Holds the Azure DevOps connector to the promises every pull request connector keeps.
 /// </summary>
-[Trait("Requirement", "ado-pull-request-adapters")]
+[Property("Requirement", "ado-pull-request-adapters")]
+[InheritsTests]
 public sealed class AdoConnectorContractTests : PullRequestConnectorContract
 {
-    internal override ConnectorHarness CreateHarness() => new AdoConnectorHarness();
+    internal override ConnectorHarness Sut => new AdoConnectorHarness();
 }
 
 /// <summary>

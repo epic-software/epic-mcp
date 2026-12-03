@@ -2,34 +2,38 @@ using System.Reflection;
 using System.Reflection.Metadata;
 using System.Reflection.PortableExecutable;
 using Epic.Testing;
-using Xunit;
 
 namespace Epic.Architecture.Tests;
 
 /// <summary>
 /// Checks compiled SQL API references so comments, aliases and file edits do not determine the result.
 /// </summary>
-[Trait("Requirement", "workspace-ef-persistence")]
+[Property("Requirement", "workspace-ef-persistence")]
 public sealed class WorkspaceSqlPolicyTests
 {
+    private static string Sut => RepositoryPaths.Root;
+
     /// <summary>
     /// Keeps Workspace runtime statements on EF while allowing SQL constraint expressions in mappings.
     /// </summary>
-    [Fact]
-    public void WorkspaceAssemblies_DoNotReferenceDirectSqlExecutionApis()
+    [Test]
+    public async Task WorkspaceAssemblies_DoNotReferenceDirectSqlExecutionApis()
     {
-        string[] projects = Directory.EnumerateDirectories(Path.Combine(RepositoryPaths.Root, "src"), "Epic.Workspace*")
+        // Arrange
+
+        // Act
+        string[] projects = Directory.EnumerateDirectories(Path.Combine(Sut, "src"), "Epic.Workspace*")
             .Where(directory => File.Exists(Path.Combine(directory, Path.GetFileName(directory) + ".csproj")))
             .Select(directory => Path.GetFileName(directory))
             .ToArray();
 
-        Assert.NotEmpty(projects);
+        // Assert
+        await Assert.That(projects).IsNotEmpty();
         foreach (string project in projects)
         {
-            var assembly = Assembly.Load(project);
+            var assembly = System.Reflection.Assembly.Load(project);
             IReadOnlyList<string> references = DirectSqlReferences(assembly.Location);
-            Assert.True(references.Count == 0,
-                $"{project} references direct SQL APIs:{Environment.NewLine}{string.Join(Environment.NewLine, references)}");
+            await Assert.That(references.Count == 0).IsTrue().Because($"{project} references direct SQL APIs:{Environment.NewLine}{string.Join(Environment.NewLine, references)}");
         }
     }
 

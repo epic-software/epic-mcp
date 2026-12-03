@@ -1,27 +1,29 @@
 using System.Text.Json;
 using Microsoft.Data.Sqlite;
 using ModelContextProtocol.Protocol;
-using Xunit;
 
 namespace Epic.Process.Tests;
 
 /// <summary>
 /// Verifies that the published host applies the operator's workspace limit across its modules.
 /// </summary>
-[Trait("Boundary", "Process")]
-[Trait("Requirement", "workspace-access")]
-[Collection(PreparedPackagesCollection.Name)]
+[Property("Boundary", "Process")]
+[Property("Requirement", "workspace-access")]
+[ParallelGroup("Published hosts")]
 public sealed class WorkspaceAccessTests
 {
+    private static string Sut => ServerProcess.PublishRoot;
+
     private const string Organization = "99b7162e-af26-46ca-90bf-1c4b4363538a";
     private const string Modules = "reviews,index,workspace-catalog";
 
     /// <summary>
     /// Arranges two workspaces through an unlimited host, then reads them through a host limited to one.
     /// </summary>
-    [Fact]
+    [Test]
     public async Task AllowedWorkspaces_LimitedHost_HidesOtherWorkspacesAcrossModules()
     {
+        // Arrange
         var path = Path.Combine(PreparedPackages.WorkRoot, Guid.NewGuid() + ".db");
         await ServerProcess.PrepareDatabaseAsync(path);
         (Guid Workspace, Guid Repository, string Name)[] arranged =
@@ -30,8 +32,12 @@ public sealed class WorkspaceAccessTests
             (Guid.NewGuid(), Guid.NewGuid(), "hidden")
         ];
         await ArrangeAsync(path, arranged);
+
+        // Act
         var environment = new Dictionary<string, string?> { ["EPIC_DATABASE"] = path };
-        await using (ServerProcess open = await ServerProcess.StartAsync(Modules, extra: environment))
+
+        // Assert
+        await using (ServerProcess open = await ServerProcess.StartAsync(Modules, Sut, extra: environment))
         {
             foreach ((Guid workspace, Guid repository, string name) in arranged)
             {
@@ -43,50 +49,55 @@ public sealed class WorkspaceAccessTests
                     ["title"] = "Research " + name,
                     ["description"] = ""
                 });
-                Assert.False(created.IsError == true);
+                await Assert.That(created.IsError == true).IsFalse();
             }
 
-            Assert.Equal(2, (await open.ActionJsonAsync("reviews.query", new { })).GetArrayLength());
+            await Assert.That((await open.ActionJsonAsync("reviews.query", new { })).GetArrayLength()).IsEqualTo(2);
         }
 
         (Guid permitted, _, _) = arranged[0];
         (_, Guid hiddenRepository, _) = arranged[1];
         environment["MCP_ALLOWED_WORKSPACES"] = permitted.ToString("D");
-        await using ServerProcess subject = await ServerProcess.StartAsync(Modules, extra: environment);
+        await using ServerProcess subject = await ServerProcess.StartAsync(Modules, Sut, extra: environment);
 
         JsonElement workspaces = (await subject.Client.CallToolAsync("workspace_catalog")).StructuredContent!.Value.GetProperty("workspaces");
-        Assert.Equal(permitted, Assert.Single(workspaces.EnumerateArray()).GetProperty("id").GetGuid());
-        JsonElement finding = Assert.Single((await subject.ActionJsonAsync("reviews.query", new { })).EnumerateArray());
-        Assert.Equal("Finding permitted", finding.GetProperty("title").GetString());
+        await Assert.That((workspaces.EnumerateArray().Single()).GetProperty("id").GetGuid()).IsEqualTo(permitted);
+        JsonElement finding = await Assert.That((await subject.ActionJsonAsync("reviews.query", new { })).EnumerateArray()).HasSingleItem();
+        await Assert.That(finding.GetProperty("title").GetString()).IsEqualTo("Finding permitted");
         JsonElement catalog = (await subject.Client.CallToolAsync("index_catalog")).StructuredContent!.Value;
-        Assert.Equal(permitted, Assert.Single(catalog.GetProperty("workspaces").EnumerateArray()).GetProperty("id").GetGuid());
-        Assert.Equal(permitted, Assert.Single(catalog.GetProperty("indexes").EnumerateArray()).GetProperty("workspaceId").GetGuid());
+        await Assert.That((catalog.GetProperty("workspaces").EnumerateArray().Single()).GetProperty("id").GetGuid()).IsEqualTo(permitted);
+        await Assert.That((catalog.GetProperty("indexes").EnumerateArray().Single()).GetProperty("workspaceId").GetGuid()).IsEqualTo(permitted);
         CallToolResult rejected = await subject.Client.CallToolAsync("findings_register",
             new Dictionary<string, object?> { ["request"] = Finding("another", hiddenRepository) });
-        Assert.True(rejected.IsError);
+        await Assert.That(rejected.IsError).IsTrue();
     }
 
     /// <summary>
     /// A list the host cannot read completely must stop startup instead of serving every workspace.
     /// </summary>
-    [Fact]
+    [Test]
     public async Task AllowedWorkspaces_InvalidEntry_RefusesToStart()
     {
+        // Arrange
+
+        // Act
         (int exitCode, string error, _) = await ServerProcess.FailedStartAsync(Modules,
             extra: new() { ["MCP_ALLOWED_WORKSPACES"] = Guid.NewGuid().ToString("D") + ",not-a-workspace" });
 
-        Assert.Equal(1, exitCode);
-        Assert.Contains("MOD020", error);
+        // Assert
+        await Assert.That(exitCode).IsEqualTo(1);
+        await Assert.That(error).Contains("MOD020");
     }
 
     /// <summary>
     /// Browser startup preserves the effective child policy, including an empty allowlist.
     /// </summary>
-    [Theory]
-    [InlineData(false)]
-    [InlineData(true)]
-    public async Task BrowserLauncher_WorkspacePolicy_RestrictsTheChildCatalog(bool denyAll)
+    [Test]
+    [Arguments(false)]
+    [Arguments(true)]
+    public async Task BrowserLauncher_WorkspacePolicy_RestrictsTheChildCatalog(bool denyAll, CancellationToken cancellationToken)
     {
+        // Arrange
         var database = Path.Combine(PreparedPackages.WorkRoot, $"browser-policy-{Guid.NewGuid():N}.db");
         await ServerProcess.PrepareDatabaseAsync(database);
         var permitted = Guid.NewGuid();
@@ -96,19 +107,21 @@ public sealed class WorkspaceAccessTests
             (Guid.NewGuid(), Guid.NewGuid(), "hidden")
         ]);
         string allowlist = denyAll ? "" : permitted.ToString("D");
-        await using BrowserAppProcess browser = await BrowserAppProcess.StartAsync(database, allowlist, TestContext.Current.CancellationToken);
+        await using BrowserAppProcess browser = await BrowserAppProcess.StartAsync(database, allowlist, cancellationToken);
 
-        JsonElement result = await browser.CallToolAsync("workspace_open", new { }, TestContext.Current.CancellationToken);
+        // Act
+        JsonElement result = await browser.CallToolAsync("workspace_open", new { }, cancellationToken);
 
-        Assert.False(result.TryGetProperty("isError", out JsonElement error) && error.GetBoolean());
+        // Assert
+        await Assert.That(result.TryGetProperty("isError", out JsonElement error) && error.GetBoolean()).IsFalse();
         JsonElement workspaces = result.GetProperty("structuredContent").GetProperty("workspaces");
         if (denyAll)
         {
-            Assert.Empty(workspaces.EnumerateArray());
+            await Assert.That(workspaces.EnumerateArray()).IsEmpty();
         }
         else
         {
-            Assert.Equal(permitted, Assert.Single(workspaces.EnumerateArray()).GetProperty("id").GetGuid());
+            await Assert.That((workspaces.EnumerateArray().Single()).GetProperty("id").GetGuid()).IsEqualTo(permitted);
         }
     }
 

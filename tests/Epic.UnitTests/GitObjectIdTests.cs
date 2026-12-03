@@ -1,36 +1,49 @@
 using Epic.Workspace.Contracts;
-using Xunit;
 
 namespace Epic.UnitTests;
 
 /// <summary>
 /// Pins the accepted Git object ID shapes through the pure <see cref="GitObjectId"/> predicate.
 /// </summary>
-[Trait("Requirement", "hosted-commit-verification")]
+[Property("Requirement", "hosted-commit-verification")]
 public sealed class GitObjectIdTests
 {
+    private static Func<string?, bool> Sut => GitObjectId.IsFull;
+
     /// <summary>
     /// Full hexadecimal SHA-1 and SHA-256 IDs accept either letter case.
     /// </summary>
-    [Theory]
-    [InlineData("a123456789012345678901234567890123456789")]
-    [InlineData("ABCDEF0123456789ABCDEF0123456789ABCDEF0123456789ABCDEF0123456789")]
-    public void IsFull_CompleteHexObjectId_ReturnsTrue(string commit)
+    [Test]
+    [Arguments("a123456789012345678901234567890123456789")]
+    [Arguments("ABCDEF0123456789ABCDEF0123456789ABCDEF0123456789ABCDEF0123456789")]
+    public async Task IsFull_CompleteHexObjectId_ReturnsTrue(string commit)
     {
-        Assert.True(GitObjectId.IsFull(commit));
+        // Arrange
+
+        // Act
+        var actual = Sut(commit);
+
+        // Assert
+        await Assert.That(actual).IsTrue();
     }
 
     /// <summary>
     /// Missing, abbreviated and malformed values cannot select an exact Git object.
     /// </summary>
-    [Theory]
-    [InlineData(null)]
-    [InlineData("")]
-    [InlineData("a123456")]
-    [InlineData("z123456789012345678901234567890123456789")]
-    [InlineData("a123456789012345678901234567890123456789 ")]
-    public void IsFull_IncompleteOrMalformedObjectId_ReturnsFalse(string? commit)
+    [Test]
+    [Arguments(null)]
+    [Arguments("")]
+    [Arguments("a123456")]
+    [Arguments("z123456789012345678901234567890123456789")]
+    [Arguments("a123456789012345678901234567890123456789 ")]
+    public async Task IsFull_IncompleteOrMalformedObjectId_ReturnsFalse(string? commit)
     {
-        Assert.False(GitObjectId.IsFull(commit));
+        // Arrange
+
+        // Act
+        var actual = Sut(commit);
+
+        // Assert
+        await Assert.That(actual).IsFalse();
     }
 }

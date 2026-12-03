@@ -5,75 +5,85 @@ using Epic.Reviews.Contracts.Comments;
 using Epic.Testing;
 using Microsoft.Extensions.DependencyInjection;
 using ModelContextProtocol.Protocol;
-using Xunit;
 
 namespace Epic.UnitTests;
 
-[Trait("Requirement", "finding-comment-publication")]
+[Property("Requirement", "finding-comment-publication")]
 public sealed class FindingCommentToolTests
 {
+    private ReviewsModule Sut { get; } = new();
+
     /// <summary>
     /// The registered app tool must preserve explicit scope, text, source coordinates and cancellation through the application boundary.
     /// </summary>
-    [Fact]
+    [Test]
     public async Task PostComment_RegisteredTool_ForwardsExactIntentAndRequiresWritePermission()
     {
+        // Arrange
         using var caller = new CancellationTokenSource();
         var probe = new Probe();
         var authorization = new Authorization();
         var command = new PostFindingComment(Guid.NewGuid(), "finding", "revision", Guid.NewGuid(), "Exact **text**\r\n\r\nEvidence.", new("src/file.cs", 3, 5, "head"));
 
+        // Act
         CallToolResult result = await InvokeAsync(command, probe, authorization, caller.Token);
 
-        Assert.Equal(command, probe.Command);
-        Assert.Equal(caller.Token, probe.Token);
-        Assert.Equal(new[] { "workspace.write", "reviews.publish" }, authorization.Actions);
-        Assert.Equal("Posted", result.StructuredContent!.Value.GetProperty("status").GetString());
-        Assert.Equal(command.OperationKey, result.StructuredContent.Value.GetProperty("operationKey").GetGuid());
-        Assert.Equal(command.Body, result.StructuredContent.Value.GetProperty("body").GetString());
-        Assert.Equal(3, result.StructuredContent.Value.GetProperty("placement").GetProperty("startLine").GetInt32());
+        // Assert
+        await Assert.That(probe.Command).IsEqualTo(command);
+        await Assert.That(probe.Token).IsEqualTo(caller.Token);
+        await Assert.That(authorization.Actions).IsEquivalentTo(new[] { "workspace.write", "reviews.publish" }, CollectionOrdering.Matching);
+        await Assert.That(result.StructuredContent!.Value.GetProperty("status").GetString()).IsEqualTo("Posted");
+        await Assert.That(result.StructuredContent.Value.GetProperty("operationKey").GetGuid()).IsEqualTo(command.OperationKey);
+        await Assert.That(result.StructuredContent.Value.GetProperty("body").GetString()).IsEqualTo(command.Body);
+        await Assert.That(result.StructuredContent.Value.GetProperty("placement").GetProperty("startLine").GetInt32()).IsEqualTo(3);
     }
 
     /// <summary>
     /// Denied Workspace or Reviews write authority must stop before the publication service is called.
     /// </summary>
-    [Theory]
-    [InlineData("workspace.write")]
-    [InlineData("reviews.publish")]
-    public async Task PostComment_DeniedPermission_DoesNotPublish(string denied)
+    [Test]
+    [Arguments("workspace.write")]
+    [Arguments("reviews.publish")]
+    public async Task PostComment_DeniedPermission_DoesNotPublish(string denied, CancellationToken cancellationToken)
     {
+        // Arrange
         var probe = new Probe();
         var authorization = new Authorization { Denied = denied };
         var command = new PostFindingComment(Guid.NewGuid(), "finding", "revision", Guid.NewGuid(), "Body");
 
-        CallToolResult result = await InvokeAsync(command, probe, authorization, TestContext.Current.CancellationToken);
+        // Act
+        CallToolResult result = await InvokeAsync(command, probe, authorization, cancellationToken);
 
-        Assert.True(result.IsError);
-        Assert.Equal("Reviews access is not authorized.", Assert.IsType<TextContentBlock>(Assert.Single(result.Content)).Text);
-        Assert.Null(probe.Command);
+        // Assert
+        await Assert.That(result.IsError).IsTrue();
+        await Assert.That(((await Assert.That(result.Content.Single()).IsTypeOf<TextContentBlock>())!).Text).IsEqualTo("Reviews access is not authorized.");
+        await Assert.That(probe.Command).IsNull();
     }
 
     /// <summary>
     /// Registering local Findings must not grant external publication.
     /// </summary>
-    [Fact]
-    public async Task PostComment_RegisterOnlyPermission_DoesNotPublish()
+    [Test]
+    public async Task PostComment_RegisterOnlyPermission_DoesNotPublish(CancellationToken cancellationToken)
     {
+        // Arrange
         var probe = new Probe();
         var authorization = new Authorization { Denied = "reviews.publish" };
         var command = new PostFindingComment(Guid.NewGuid(), "finding", "revision", Guid.NewGuid(), "Body");
 
-        CallToolResult result = await InvokeAsync(command, probe, authorization, TestContext.Current.CancellationToken);
+        // Act
+        CallToolResult result = await InvokeAsync(command, probe, authorization, cancellationToken);
 
-        Assert.True(result.IsError);
-        Assert.Contains("reviews.publish", authorization.Actions);
-        Assert.DoesNotContain("reviews.register", authorization.Actions);
-        Assert.Null(probe.Command);
+        // Assert
+        await Assert.That(result.IsError).IsTrue();
+        await Assert.That(authorization.Actions).Contains("reviews.publish");
+        await Assert.That(authorization.Actions).DoesNotContain("reviews.register");
+        await Assert.That(probe.Command).IsNull();
     }
 
-    private static Task<CallToolResult> InvokeAsync(PostFindingComment command, Probe probe, Authorization authorization, CancellationToken token)
+    private Task<CallToolResult> InvokeAsync(PostFindingComment command, Probe probe, Authorization authorization, CancellationToken token)
     {
-        var module = new ReviewsModule();
+        ReviewsModule module = Sut;
         module.AttachToApp("ui://test/workspace");
         return RegisteredTools.InvokeAsync(module, services =>
         {

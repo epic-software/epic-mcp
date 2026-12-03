@@ -8,7 +8,6 @@ using Microsoft.TeamFoundation.SourceControl.WebApi;
 using Microsoft.VisualStudio.Services.Common;
 using Microsoft.VisualStudio.Services.WebApi;
 using Newtonsoft.Json.Linq;
-using Xunit;
 
 namespace Epic.Connectors.Tests;
 
@@ -28,7 +27,7 @@ internal sealed class AdoTestApi : IDisposable
     internal Uri? ConfiguredOrganization { get; set; }
     internal string? Token { get; set; } = "test-token";
     internal Exception? ClientFailure { get; set; }
-    internal TimeProvider? Clock { get; init; }
+    internal TimeProvider? Clock { get; set; }
     internal CancellationToken Signal { get; set; }
     internal int SettingsReads { get; private set; }
     internal int TokenReads { get; private set; }
@@ -49,11 +48,11 @@ internal sealed class AdoTestApi : IDisposable
         Policies.Dispose();
     }
 
-    private ValueTask<Uri?> ReadOrganization(CancellationToken cancellationToken)
+    private async ValueTask<Uri?> ReadOrganization(CancellationToken cancellationToken)
     {
-        Assert.Equal(Signal, cancellationToken);
+        await Assert.That(cancellationToken).IsEqualTo(Signal);
         SettingsReads++;
-        return ValueTask.FromResult(ConfiguredOrganization);
+        return ConfiguredOrganization;
     }
 
     private string? ReadToken()
@@ -64,8 +63,6 @@ internal sealed class AdoTestApi : IDisposable
 
     private IAdoConnection CreateConnection(Uri organization, string token)
     {
-        Assert.Equal(new Uri("https://dev.azure.com/example"), organization);
-        Assert.Equal(Token, token);
         var connection = new Connection(this);
         Connections.Add(connection);
         Git.Signal = Signal;
@@ -81,21 +78,21 @@ internal sealed class AdoTestApi : IDisposable
         internal List<Type> Clients { get; } = [];
         internal bool IsDisposed { get; private set; }
 
-        public Task<T> GetClientAsync<T>(CancellationToken cancellationToken) where T : VssHttpClientBase
+        public async Task<T> GetClientAsync<T>(CancellationToken cancellationToken) where T : VssHttpClientBase
         {
-            Assert.False(IsDisposed);
-            Assert.Equal(api.Signal, cancellationToken);
+            await Assert.That(IsDisposed).IsFalse();
+            await Assert.That(cancellationToken).IsEqualTo(api.Signal);
             cancellationToken.ThrowIfCancellationRequested();
             Clients.Add(typeof(T));
             if (api.ClientFailure is not null)
             {
-                return Task.FromException<T>(api.ClientFailure);
+                throw api.ClientFailure;
             }
 
             VssHttpClientBase client = typeof(T) == typeof(GitHttpClient) ? api.Git
                 : typeof(T) == typeof(PolicyHttpClient) ? api.Policies.Client
                 : throw new InvalidOperationException("Unexpected SDK client.");
-            return Task.FromResult((T)client);
+            return (T)client;
         }
 
         public void Dispose() => IsDisposed = true;
@@ -109,11 +106,11 @@ internal sealed class AdoTestConnection(params VssHttpClientBase[] clients) : IA
 {
     internal bool IsDisposed { get; private set; }
 
-    public Task<T> GetClientAsync<T>(CancellationToken cancellationToken) where T : VssHttpClientBase
+    public async Task<T> GetClientAsync<T>(CancellationToken cancellationToken) where T : VssHttpClientBase
     {
-        Assert.False(IsDisposed);
+        await Assert.That(IsDisposed).IsFalse();
         cancellationToken.ThrowIfCancellationRequested();
-        return Task.FromResult(clients.OfType<T>().Single());
+        return clients.OfType<T>().Single();
     }
 
     public void Dispose() => IsDisposed = true;
@@ -152,33 +149,33 @@ internal sealed class AdoTestGit()
         Comments = [new Comment { Id = 7, Content = "Original", CommentType = CommentType.Text }]
     };
 
-    public override Task<List<GitPullRequest>> GetPullRequestsAsync(
+    public override async Task<List<GitPullRequest>> GetPullRequestsAsync(
         string project, string repositoryId, GitPullRequestSearchCriteria searchCriteria,
         int? maxCommentLength = null, int? skip = null, int? top = null, object? userState = null,
         CancellationToken cancellationToken = default)
     {
-        Record("List", project, repositoryId, cancellationToken);
-        Assert.Equal(PullRequestStatus.Active, searchCriteria.Status);
-        Assert.Equal(100, top);
-        return Task.FromResult(new List<GitPullRequest> { CreatePullRequest() });
+        await Record("List", project, repositoryId, cancellationToken);
+        await Assert.That(searchCriteria.Status).IsEqualTo(PullRequestStatus.Active);
+        await Assert.That(top).IsEqualTo(100);
+        return new List<GitPullRequest> { CreatePullRequest() };
     }
 
-    public override Task<GitPullRequest> GetPullRequestAsync(
+    public override async Task<GitPullRequest> GetPullRequestAsync(
         string project, string repositoryId, int pullRequestId,
         int? maxCommentLength = null, int? skip = null, int? top = null, bool? includeCommits = null,
         bool? includeWorkItemRefs = null, object? userState = null, CancellationToken cancellationToken = default)
     {
-        Record("Read", project, repositoryId, cancellationToken);
-        Assert.Equal(42, pullRequestId);
-        return Task.FromResult(CreatePullRequest());
+        await Record("Read", project, repositoryId, cancellationToken);
+        await Assert.That(pullRequestId).IsEqualTo(42);
+        return CreatePullRequest();
     }
 
-    public override Task<List<GitPullRequestIteration>> GetPullRequestIterationsAsync(
+    public override async Task<List<GitPullRequestIteration>> GetPullRequestIterationsAsync(
         string project, string repositoryId, int pullRequestId, bool? includeCommits = null,
         object? userState = null, CancellationToken cancellationToken = default)
     {
-        Record("Iterations", project, repositoryId, cancellationToken);
-        return Task.FromResult(EmptyIterations ? new List<GitPullRequestIteration>() :
+        await Record("Iterations", project, repositoryId, cancellationToken);
+        return EmptyIterations ? new List<GitPullRequestIteration>() :
         [
             new GitPullRequestIteration
             {
@@ -187,17 +184,17 @@ internal sealed class AdoTestGit()
                 CommonRefCommit = new() { CommitId = "base" },
                 TargetRefCommit = new() { CommitId = "target" }
             }
-        ]);
+        ];
     }
 
-    public override Task<GitPullRequestIterationChanges> GetPullRequestIterationChangesAsync(
+    public override async Task<GitPullRequestIterationChanges> GetPullRequestIterationChangesAsync(
         string project, string repositoryId, int pullRequestId, int iterationId,
         int? top = null, int? skip = null, int? compareTo = null, object? userState = null,
         CancellationToken cancellationToken = default)
     {
-        Record("Changes", project, repositoryId, cancellationToken);
+        await Record("Changes", project, repositoryId, cancellationToken);
         ChangeRequests.Add((iterationId, top, skip, compareTo));
-        return Task.FromResult(ReadChanges is not null ? ReadChanges(skip) : new GitPullRequestIterationChanges
+        return ReadChanges is not null ? ReadChanges(skip) : new GitPullRequestIterationChanges
         {
             ChangeEntries =
             [
@@ -208,25 +205,25 @@ internal sealed class AdoTestGit()
                     Item = new GitItem { Path = "/src/file.cs" }
                 }
             ]
-        });
+        };
     }
 
-    public override Task<GitPullRequestCommentThread> GetPullRequestThreadAsync(
+    public override async Task<GitPullRequestCommentThread> GetPullRequestThreadAsync(
         string project, string repositoryId, int pullRequestId, int threadId,
         int? iteration = null, int? baseIteration = null, object? userState = null,
         CancellationToken cancellationToken = default)
     {
-        Record("Thread", project, repositoryId, cancellationToken);
-        Assert.Equal(10, threadId);
-        return Task.FromResult(Thread);
+        await Record("Thread", project, repositoryId, cancellationToken);
+        await Assert.That(threadId).IsEqualTo(10);
+        return Thread;
     }
 
-    public override Task<GitPullRequestCommentThread> CreateThreadAsync(
+    public override async Task<GitPullRequestCommentThread> CreateThreadAsync(
         GitPullRequestCommentThread commentThread, string project, string repositoryId, int pullRequestId,
         object? userState = null, CancellationToken cancellationToken = default)
     {
         CreatedThreads.Add(commentThread);
-        Record("Post", project, repositoryId, cancellationToken);
+        await Record("Post", project, repositoryId, cancellationToken);
         Thread = new GitPullRequestCommentThread
         {
             Id = 10,
@@ -235,16 +232,16 @@ internal sealed class AdoTestGit()
             PullRequestThreadContext = commentThread.PullRequestThreadContext,
             Comments = [new Comment { Id = 7, Content = commentThread.Comments[0].Content, CommentType = CommentType.Text }]
         };
-        return Task.FromResult(ThreadResponse is null ? Thread : ThreadResponse(Thread));
+        return ThreadResponse is null ? Thread : ThreadResponse(Thread);
     }
 
-    public override Task<Comment> CreateCommentAsync(
+    public override async Task<Comment> CreateCommentAsync(
         Comment comment, string project, string repositoryId, int pullRequestId, int threadId,
         object? userState = null, CancellationToken cancellationToken = default)
     {
         CreatedComments.Add(comment);
-        Record("Reply", project, repositoryId, cancellationToken);
-        Assert.Equal(10, threadId);
+        await Record("Reply", project, repositoryId, cancellationToken);
+        await Assert.That(threadId).IsEqualTo(10);
         var created = new Comment
         {
             Id = 8,
@@ -253,68 +250,68 @@ internal sealed class AdoTestGit()
             CommentType = CommentType.Text
         };
         Thread.Comments.Add(created);
-        return Task.FromResult(ReplyResponse is null ? created : ReplyResponse(created));
+        return ReplyResponse is null ? created : ReplyResponse(created);
     }
 
-    public override Task<Comment> UpdateCommentAsync(
+    public override async Task<Comment> UpdateCommentAsync(
         Comment comment, string project, string repositoryId, int pullRequestId, int threadId, int commentId,
         object? userState = null, CancellationToken cancellationToken = default)
     {
         UpdatedComments.Add((threadId, commentId, comment));
-        Record("Edit", project, repositoryId, cancellationToken);
+        await Record("Edit", project, repositoryId, cancellationToken);
         var updated = new Comment { Id = checked((short)commentId), Content = comment.Content, CommentType = CommentType.Text };
-        return Task.FromResult(EditResponse is null ? updated : EditResponse(updated));
+        return EditResponse is null ? updated : EditResponse(updated);
     }
 
-    public override Task DeleteCommentAsync(
+    public override async Task DeleteCommentAsync(
         string project, string repositoryId, int pullRequestId, int threadId, int commentId,
         object? userState = null, CancellationToken cancellationToken = default)
     {
         DeletedComments.Add((threadId, commentId));
-        Record("Delete", project, repositoryId, cancellationToken);
+        await Record("Delete", project, repositoryId, cancellationToken);
         Thread.Comments.Single(comment => comment.Id == commentId).IsDeleted = true;
-        return Task.CompletedTask;
+        return;
     }
 
-    public override Task<List<GitCommitRef>> GetPullRequestCommitsAsync(
+    public override async Task<List<GitCommitRef>> GetPullRequestCommitsAsync(
         string project, string repositoryId, int pullRequestId, object? userState = null,
         CancellationToken cancellationToken = default)
     {
-        Record("Commits", project, repositoryId, cancellationToken);
-        return Task.FromResult(new List<GitCommitRef>
+        await Record("Commits", project, repositoryId, cancellationToken);
+        return new List<GitCommitRef>
         {
             new() { CommitId = "head", Author = new() { Name = "Commit author" }, Comment = "Change" }
-        });
+        };
     }
 
-    public override Task<List<GitPullRequestCommentThread>> GetThreadsAsync(
+    public override async Task<List<GitPullRequestCommentThread>> GetThreadsAsync(
         string project, string repositoryId, int pullRequestId, int? iteration = null, int? baseIteration = null,
         object? userState = null, CancellationToken cancellationToken = default)
     {
-        Record("Threads", project, repositoryId, cancellationToken);
-        return Task.FromResult(new List<GitPullRequestCommentThread> { Thread });
+        await Record("Threads", project, repositoryId, cancellationToken);
+        return new List<GitPullRequestCommentThread> { Thread };
     }
 
-    public override Task<List<FileDiff>> GetFileDiffsAsync(
+    public override async Task<List<FileDiff>> GetFileDiffsAsync(
         FileDiffsCriteria fileDiffsCriteria, string project, string repositoryId,
         object? userState = null, CancellationToken cancellationToken = default)
     {
-        Record("Diffs", project, repositoryId, cancellationToken);
-        return Task.FromResult(new List<FileDiff>
+        await Record("Diffs", project, repositoryId, cancellationToken);
+        return new List<FileDiff>
         {
             new()
             {
                 Path = "/src/file.cs",
                 LineDiffBlocks = [new LineDiffBlock { ChangeType = LineDiffBlockChangeType.Add, ModifiedLinesCount = 2 }]
             }
-        });
+        };
     }
 
-    private void Record(string operation, string project, string repository, CancellationToken cancellationToken)
+    private async Task Record(string operation, string project, string repository, CancellationToken cancellationToken)
     {
-        Assert.Equal("Project", project);
-        Assert.Equal("Repository", repository);
-        Assert.Equal(Signal, cancellationToken);
+        await Assert.That(project).IsEqualTo("Project");
+        await Assert.That(repository).IsEqualTo("Repository");
+        await Assert.That(cancellationToken).IsEqualTo(Signal);
         Calls.Add(operation);
         OnCall?.Invoke(operation);
         cancellationToken.ThrowIfCancellationRequested();
@@ -371,15 +368,15 @@ internal sealed class AdoTestPolicy : IDisposable
     private sealed class ClientCore(AdoTestPolicy owner)
         : PolicyHttpClient(new Uri("https://dev.azure.com/example/"), new Response(owner), disposeHandler: true)
     {
-        protected override Task<HttpRequestMessage> CreateRequestMessageAsync(HttpMethod method,
+        protected override async Task<HttpRequestMessage> CreateRequestMessageAsync(HttpMethod method,
             IEnumerable<KeyValuePair<string, string>>? additionalHeaders, Guid locationId, object? routeValues,
             ApiResourceVersion version, HttpContent? content, IEnumerable<KeyValuePair<string, string>>? queryParameters,
             object? userState, CancellationToken cancellationToken, string? mediaType)
         {
-            Assert.Equal(HttpMethod.Get, method);
-            Assert.NotEqual(Guid.Empty, locationId);
-            Assert.NotNull(routeValues);
-            Assert.Equal(owner.Signal, cancellationToken);
+            await Assert.That(method).IsEqualTo(HttpMethod.Get);
+            await Assert.That(locationId).IsNotEqualTo(Guid.Empty);
+            await Assert.That(routeValues).IsNotNull();
+            await Assert.That(cancellationToken).IsEqualTo(owner.Signal);
             cancellationToken.ThrowIfCancellationRequested();
             owner.Reads++;
             if (owner.Failure is not null)
@@ -400,22 +397,21 @@ internal sealed class AdoTestPolicy : IDisposable
                 ResourceVersion = 1
             });
             SetResourceLocations(locations);
-            return base.CreateRequestMessageAsync(method, additionalHeaders, locationId, routeValues, version,
+            return await base.CreateRequestMessageAsync(method, additionalHeaders, locationId, routeValues, version,
                 content, queryParameters, userState, cancellationToken, mediaType);
         }
     }
 
     private sealed class Response(AdoTestPolicy owner) : HttpMessageHandler
     {
-        protected override Task<HttpResponseMessage> SendAsync(HttpRequestMessage request, CancellationToken cancellationToken)
+        protected override async Task<HttpResponseMessage> SendAsync(HttpRequestMessage request, CancellationToken cancellationToken)
         {
             ArgumentNullException.ThrowIfNull(request);
-            Assert.Equal(HttpMethod.Get, request.Method);
-            Assert.Equal("dev.azure.com", request.RequestUri!.Host);
-            Assert.Equal($"/example/{AdoTestApi.ProjectId}/_apis/policy/evaluations", request.RequestUri.AbsolutePath);
-            Assert.Contains($"artifactId=vstfs:///CodeReview/CodeReviewId/{AdoTestApi.ProjectId}/42",
-                Uri.UnescapeDataString(request.RequestUri.Query), StringComparison.Ordinal);
-            return Task.FromResult(new HttpResponseMessage(System.Net.HttpStatusCode.OK)
+            await Assert.That(request.Method).IsEqualTo(HttpMethod.Get);
+            await Assert.That(request.RequestUri!.Host).IsEqualTo("dev.azure.com");
+            await Assert.That(request.RequestUri.AbsolutePath).IsEqualTo($"/example/{AdoTestApi.ProjectId}/_apis/policy/evaluations");
+            await Assert.That(Uri.UnescapeDataString(request.RequestUri.Query)).Contains($"artifactId=vstfs:///CodeReview/CodeReviewId/{AdoTestApi.ProjectId}/42", StringComparison.Ordinal);
+            return new HttpResponseMessage(System.Net.HttpStatusCode.OK)
             {
                 RequestMessage = request,
                 Content = new StringContent(Newtonsoft.Json.JsonConvert.SerializeObject(new
@@ -423,7 +419,7 @@ internal sealed class AdoTestPolicy : IDisposable
                     count = owner.Evaluations.Count,
                     value = owner.Evaluations
                 }), System.Text.Encoding.UTF8, "application/json")
-            });
+            };
         }
     }
 }

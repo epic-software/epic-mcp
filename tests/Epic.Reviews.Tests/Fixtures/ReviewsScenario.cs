@@ -12,7 +12,6 @@ using Epic.Testing;
 using Epic.Workspace.Contracts;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.DependencyInjection;
-using Xunit;
 
 namespace Epic.Reviews.Tests;
 
@@ -27,7 +26,7 @@ internal sealed class ReviewsScenario : IAsyncDisposable
     private readonly string _directory;
     private readonly Action<IServiceCollection, string>? _customize;
     private ServiceProvider _provider = null!;
-    private readonly CancellationTokenSource _budget = CancellationTokenSource.CreateLinkedTokenSource(TestContext.Current.CancellationToken);
+    private readonly CancellationTokenSource _budget = CancellationTokenSource.CreateLinkedTokenSource(TestContext.Current!.Execution.CancellationToken);
 
     private ReviewsScenario(string directory, Action<IServiceCollection, string>? customize)
     {
@@ -56,7 +55,7 @@ internal sealed class ReviewsScenario : IAsyncDisposable
     {
         var directory = Path.Combine(Path.GetTempPath(), "Epic.Reviews.Tests", Guid.NewGuid().ToString("N"));
         Directory.CreateDirectory(directory);
-        CancellationToken testToken = TestContext.Current.CancellationToken;
+        CancellationToken testToken = TestContext.Current!.Execution.CancellationToken;
         using var setup = CancellationTokenSource.CreateLinkedTokenSource(testToken);
         setup.CancelAfter(TimeSpan.FromMinutes(2));
         var scenario = new ReviewsScenario(directory, customize);
@@ -66,10 +65,14 @@ internal sealed class ReviewsScenario : IAsyncDisposable
             if (arrangeDatabase is not null)
             {
                 await arrangeDatabase(scenario.DatabasePath, setup.Token);
+                phase = "migrating the Reviews database";
+                await EpicDatabaseMigrator.ApplyAsync(scenario.DatabasePath, setup.Token);
             }
-
-            phase = "migrating the Reviews database";
-            await EpicDatabaseMigrator.ApplyAsync(scenario.DatabasePath, setup.Token);
+            else
+            {
+                phase = "copying the Reviews database";
+                await TestDatabase.CreateAsync(scenario.DatabasePath, setup.Token);
+            }
             phase = "composing Reviews services";
             scenario._provider = scenario.Compose();
             setup.Token.ThrowIfCancellationRequested();
@@ -176,7 +179,7 @@ internal sealed class ReviewsScenario : IAsyncDisposable
                 await _provider.DisposeAsync();
             }
 
-            Assert.Equal(0, Outbound.Calls);
+            await Assert.That(Outbound.Calls).IsEqualTo(0);
         }
         finally
         {

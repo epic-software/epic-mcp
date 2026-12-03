@@ -2,14 +2,10 @@
   <PropertyGroup>
     <OutputType>Exe</OutputType>
     <IsPackable>false</IsPackable>
-    <UseMicrosoftTestingPlatformRunner>true</UseMicrosoftTestingPlatformRunner>
   </PropertyGroup>
   <ItemGroup>
-    <PackageReference Include="xunit.v3.mtp-v2" />
-    <PackageReference Include="Microsoft.Testing.Platform" />
-    <PackageReference Include="Microsoft.Testing.Extensions.TrxReport" />
-    <None Include="$(MSBuildThisFileDirectory)testconfig.json"
-          Link="testconfig.json" CopyToOutputDirectory="PreserveNewest" />
+    <Using Include="TUnit.Assertions.Enums" />
+    <PackageReference Include="TUnit" />
     <Compile Include="$(MSBuildThisFileDirectory)Fixtures/EpicRequirementAttribute.cs"
              Link="Requirements/EpicRequirementAttribute.cs" />
   </ItemGroup>

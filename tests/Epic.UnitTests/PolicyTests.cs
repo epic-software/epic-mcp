@@ -2,114 +2,156 @@ using System.Threading.RateLimiting;
 using Epic.Mcp;
 using Epic.Mcp.Host;
 using ModelContextProtocol;
-using Xunit;
 
 namespace Epic.UnitTests;
 
-[Trait("Boundary", "Unit")]
+[Property("Boundary", "Unit")]
 public sealed class PolicyTests
 {
-    [Theory, Trait("Requirement", "authorization")]
-    [InlineData(null, "index.read", true)]
-    [InlineData("", "index.read", false)]
-    [InlineData(" index.read , reviews.read ", "reviews.read", true)]
-    [InlineData("index.read", "Index.Read", false)]
-    [InlineData("*", "index.read", true)]
-    [InlineData(" * ", "reviews.register", true)]
-    [InlineData("none", "index.read", false)]
-    [InlineData(" none ", "reviews.register", false)]
-    public void Allows_PermissionConfiguration_ReturnsExactDecision(string? configured, string action, bool expected)
+    private static Action<IEnumerable<IMcpModule>> Sut => ModuleComposition.ValidateFeatures;
+
+    [Test, Property("Requirement", "authorization")]
+    [Arguments(null, "index.read", true)]
+    [Arguments("", "index.read", false)]
+    [Arguments(" index.read , reviews.read ", "reviews.read", true)]
+    [Arguments("index.read", "Index.Read", false)]
+    [Arguments("*", "index.read", true)]
+    [Arguments(" * ", "reviews.register", true)]
+    [Arguments("none", "index.read", false)]
+    [Arguments(" none ", "reviews.register", false)]
+    public async Task Allows_PermissionConfiguration_ReturnsExactDecision(string? configured, string action, bool expected)
     {
+        // Arrange
         var subject = new CapabilityAuthorization(configured);
 
+        // Act
         var result = subject.Allows(action);
 
-        Assert.Equal(expected, result);
+        // Assert
+        await Assert.That(result).IsEqualTo(expected);
     }
 
-    [Theory, Trait("Requirement", "authorization")]
-    [InlineData(null, "every selected action is permitted")]
-    [InlineData("*", "every selected action is permitted")]
-    [InlineData("", "no action is permitted")]
-    [InlineData("none", "no action is permitted")]
-    [InlineData("reviews.read, index.read", "permitted actions: index.read, reviews.read")]
-    public void Policy_PermissionConfiguration_DescribesTheEffectivePolicy(string? configured, string expected)
+    [Test, Property("Requirement", "authorization")]
+    [Arguments(null, "every selected action is permitted")]
+    [Arguments("*", "every selected action is permitted")]
+    [Arguments("", "no action is permitted")]
+    [Arguments("none", "no action is permitted")]
+    [Arguments("reviews.read, index.read", "permitted actions: index.read, reviews.read")]
+    public async Task Policy_PermissionConfiguration_DescribesTheEffectivePolicy(string? configured, string expected)
     {
-        Assert.Equal(expected, new CapabilityAuthorization(configured).Policy);
+        // Arrange
+
+        // Act
+        var actual = new CapabilityAuthorization(configured).Policy;
+
+        // Assert
+        await Assert.That(actual).IsEqualTo(expected);
     }
 
-    [Fact, Trait("Requirement", "authorization")]
-    public void Demand_PermissionDenied_DoesNotAcquireBudget()
+    [Test, Property("Requirement", "authorization")]
+    public async Task Demand_PermissionDenied_DoesNotAcquireBudget()
     {
+        // Arrange
         var limiter = new LimiterDouble(true);
         using var subject = new RateLimitedAuthorization(new CapabilityAuthorization(""), limiter);
 
-        CapabilityDeniedException denied = Assert.Throws<CapabilityDeniedException>(() => subject.Demand("index.read"));
-        Assert.Equal("index.read", denied.Action);
+        // Act
+        Action act = () => subject.Demand("index.read");
 
-        Assert.Empty(limiter.Requests);
+        // Assert
+        CapabilityDeniedException denied = (await Assert.That(act).ThrowsExactly<CapabilityDeniedException>())!;
+        await Assert.That(denied.Action).IsEqualTo("index.read");
+
+        await Assert.That(limiter.Requests).IsEmpty();
     }
 
-    [Theory, Trait("Requirement", "rate-budget")]
-    [InlineData(true)]
-    [InlineData(false)]
-    public void Demand_BudgetDecision_AcquiresOnePermitAndDisposesLease(bool granted)
+    [Test, Property("Requirement", "rate-budget")]
+    [Arguments(true)]
+    [Arguments(false)]
+    public async Task Demand_BudgetDecision_AcquiresOnePermitAndDisposesLease(bool granted)
     {
+        // Arrange
         var limiter = new LimiterDouble(granted);
         using var subject = new RateLimitedAuthorization(new CapabilityAuthorization("index.read"), limiter);
 
-        Exception? error = Record.Exception(() => subject.Demand("index.read"));
+        // Act
+        Action demand = () => subject.Demand("index.read");
 
-        Assert.Equal(new[] { 1 }, limiter.Requests);
-        Assert.Equal(1, limiter.Lease.Disposals);
-        Assert.Equal(granted ? null : typeof(OperationBudgetExceededException), error?.GetType());
-        Assert.Equal(granted ? null : OperationBudgetExceededException.Text, error?.Message);
-        Assert.True(granted || error is McpException);
+        // Assert
+        if (granted)
+        {
+            await Assert.That(demand).ThrowsNothing();
+        }
+        else
+        {
+            await Assert.That(demand).Throws<OperationBudgetExceededException>();
+        }
+
+        await Assert.That(limiter.Requests).IsEquivalentTo(new[] { 1 }, CollectionOrdering.Matching);
+        await Assert.That(limiter.Lease.Disposals).IsEqualTo(1);
     }
 
-    [Theory, Trait("Requirement", "feature-validation")]
-    [InlineData("tool")]
-    [InlineData("resource")]
-    [InlineData("prompt")]
-    public void ValidateFeatures_DuplicatePrimitive_RejectsBeforeLifecycle(string kind)
+    [Test, Property("Requirement", "feature-validation")]
+    [Arguments("tool")]
+    [Arguments("resource")]
+    [Arguments("prompt")]
+    public async Task ValidateFeatures_DuplicatePrimitive_RejectsBeforeLifecycle(string kind)
     {
+        // Arrange
         IMcpModule[] modules = [new ModuleDouble("alpha", [new(kind, "same")]), new ModuleDouble("beta", [new(kind, "same")])];
 
-        ModuleException error = Assert.Throws<ModuleException>(() => ModuleComposition.ValidateFeatures(modules));
+        // Act
+        Action act = () => Sut(modules);
 
-        Assert.Equal("MOD021", error.Code);
+        // Assert
+        ModuleException error = (await Assert.That(act).ThrowsExactly<ModuleException>())!;
+
+        await Assert.That(error.Code).IsEqualTo("MOD021");
     }
 
-    [Fact, Trait("Requirement", "feature-validation")]
-    public void ValidateFeatures_SameNameAcrossDifferentKinds_AcceptsIndependentPrimitives()
+    [Test, Property("Requirement", "feature-validation")]
+    public async Task ValidateFeatures_SameNameAcrossDifferentKinds_AcceptsIndependentPrimitives()
     {
+        // Arrange
         IMcpModule[] modules = [new ModuleDouble("alpha", [new("tool", "same")]), new ModuleDouble("beta", [new("resource", "same")])];
 
-        Exception? error = Record.Exception(() => ModuleComposition.ValidateFeatures(modules));
+        // Act
+        Action act = () => Sut(modules);
 
-        Assert.Null(error);
+        // Assert
+        await Assert.That(act).ThrowsNothing();
     }
 
-    [Theory, Trait("Requirement", "feature-validation")]
-    [InlineData("unknown", "valid")]
-    [InlineData("tool", " ")]
-    public void ValidateFeatures_InvalidDescriptor_RejectsComposition(string kind, string name)
+    [Test, Property("Requirement", "feature-validation")]
+    [Arguments("unknown", "valid")]
+    [Arguments("tool", " ")]
+    public async Task ValidateFeatures_InvalidDescriptor_RejectsComposition(string kind, string name)
     {
+        // Arrange
         var module = new ModuleDouble("alpha", [new(kind, name)]);
 
-        ModuleException error = Assert.Throws<ModuleException>(() => ModuleComposition.ValidateFeatures([module]));
+        // Act
+        Action act = () => Sut([module]);
 
-        Assert.Equal("MOD021", error.Code);
+        // Assert
+        ModuleException error = (await Assert.That(act).ThrowsExactly<ModuleException>())!;
+
+        await Assert.That(error.Code).IsEqualTo("MOD021");
     }
 
-    [Fact, Trait("Requirement", "feature-validation")]
-    public void ValidateFeatures_CapabilityHasNoPrimitive_RejectsComposition()
+    [Test, Property("Requirement", "feature-validation")]
+    public async Task ValidateFeatures_CapabilityHasNoPrimitive_RejectsComposition()
     {
+        // Arrange
         var module = new ModuleDouble("alpha", [], [new("alpha.read", "missing")]);
 
-        ModuleException error = Assert.Throws<ModuleException>(() => ModuleComposition.ValidateFeatures([module]));
+        // Act
+        Action act = () => Sut([module]);
 
-        Assert.Equal("MOD021", error.Code);
+        // Assert
+        ModuleException error = (await Assert.That(act).ThrowsExactly<ModuleException>())!;
+
+        await Assert.That(error.Code).IsEqualTo("MOD021");
     }
 
     private sealed class LimiterDouble(bool granted) : RateLimiter

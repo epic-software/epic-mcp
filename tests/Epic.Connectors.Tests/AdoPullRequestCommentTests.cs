@@ -3,7 +3,6 @@ using Epic.Connectors.Ado.Comments;
 using Epic.Reviews.Contracts.Comments;
 using Epic.Reviews.Contracts.PullRequests;
 using Microsoft.TeamFoundation.SourceControl.WebApi;
-using Xunit;
 
 namespace Epic.Connectors.Tests;
 
@@ -11,94 +10,103 @@ namespace Epic.Connectors.Tests;
 /// Pins the Azure DevOps comment write path: scope, anchoring, receipts and the checks that run before a write
 /// leaves.
 /// </summary>
-[Trait("Requirement", "ado-pull-request-adapters")]
-public sealed class AdoPullRequestCommentTests
+[Property("Requirement", "ado-pull-request-adapters")]
+public sealed class AdoPullRequestCommentTests : IDisposable
 {
+    private readonly AdoTestApi _api = new();
+    private IPullRequestCommentService Sut => _api.CreateComments();
+    public void Dispose() => _api.Dispose();
+
     /// <summary>
     /// Posts, replies, edits and deletes within the thread the provider assigned. A file comment carries its
     /// path, line range and change tracking id.
     /// </summary>
-    [Theory]
-    [InlineData(false)]
-    [InlineData(true)]
+    [Test]
+    [Arguments(false)]
+    [Arguments(true)]
     public async Task Comments_PostReplyEditAndDeletePreserveNativeScope(bool inline)
     {
-        using var api = new AdoTestApi();
+        // Arrange
         using var cancellation = new CancellationTokenSource();
-        api.Signal = cancellation.Token;
-        IPullRequestCommentService service = api.CreateComments();
+        _api.Signal = cancellation.Token;
+        IPullRequestCommentService service = Sut;
 
+        // Act
         CommentReferenceDto posted = await service.PostAsync(
             AdoTestApi.Origin, AdoTestApi.Identity, "Body",
             inline ? new("src/file.cs", 2, 4, "head") : null, cancellation.Token);
 
-        Assert.Equal(new(AdoTestApi.Identity, inline ? CommentKind.File : CommentKind.General, "7", "10"), posted);
-        GitPullRequestCommentThread request = Assert.Single(api.Git.CreatedThreads);
-        Assert.Equal("Body", Assert.Single(request.Comments).Content);
+        // Assert
+        await Assert.That(posted).IsEqualTo(new(AdoTestApi.Identity, inline ? CommentKind.File : CommentKind.General, "7", "10"));
+        GitPullRequestCommentThread request = await Assert.That(_api.Git.CreatedThreads).HasSingleItem();
+        await Assert.That((request.Comments.Single()).Content).IsEqualTo("Body");
         if (inline)
         {
-            Assert.Equal(81, request.PullRequestThreadContext.ChangeTrackingId);
-            Assert.Equal(3, request.PullRequestThreadContext.IterationContext.SecondComparingIteration);
-            Assert.Equal("/src/file.cs", request.ThreadContext.FilePath);
-            Assert.Equal(2, request.ThreadContext.RightFileStart.Line);
-            Assert.Equal(4, request.ThreadContext.RightFileEnd.Line);
+            await Assert.That(request.PullRequestThreadContext.ChangeTrackingId).IsEqualTo(81);
+            await Assert.That(request.PullRequestThreadContext.IterationContext.SecondComparingIteration).IsEqualTo(3);
+            await Assert.That(request.ThreadContext.FilePath).IsEqualTo("/src/file.cs");
+            await Assert.That(request.ThreadContext.RightFileStart.Line).IsEqualTo(2);
+            await Assert.That(request.ThreadContext.RightFileEnd.Line).IsEqualTo(4);
         }
         else
         {
-            Assert.Null(request.PullRequestThreadContext);
-            Assert.Null(request.ThreadContext);
+            await Assert.That(request.PullRequestThreadContext).IsNull();
+            await Assert.That(request.ThreadContext).IsNull();
         }
 
         CommentReferenceDto reply = await service.ReplyAsync(AdoTestApi.Origin, posted, "Reply", cancellation.Token);
-        Assert.Equal(posted with { CommentId = "8" }, reply);
-        Assert.Equal(7, Assert.Single(api.Git.CreatedComments).ParentCommentId);
+        await Assert.That(reply).IsEqualTo(posted with { CommentId = "8" });
+        await Assert.That((_api.Git.CreatedComments.Single()).ParentCommentId).IsEqualTo(7);
 
         await service.EditAsync(AdoTestApi.Origin, reply, "Changed", cancellation.Token);
-        Assert.Equal((10, 8), (Assert.Single(api.Git.UpdatedComments).ThreadId, api.Git.UpdatedComments[0].CommentId));
-        Assert.Equal("Changed", api.Git.UpdatedComments[0].Comment.Content);
+        await Assert.That(((_api.Git.UpdatedComments.Single()).ThreadId, _api.Git.UpdatedComments[0].CommentId)).IsEqualTo((10, 8));
+        await Assert.That(_api.Git.UpdatedComments[0].Comment.Content).IsEqualTo("Changed");
         await service.DeleteAsync(AdoTestApi.Origin, reply, cancellation.Token);
-        Assert.Equal((10, 8), Assert.Single(api.Git.DeletedComments));
-        Assert.Equal(4, api.Connections.Count);
-        Assert.All(api.Connections, connection =>
+        await Assert.That(_api.Git.DeletedComments.Single()).IsEqualTo((10, 8));
+        await Assert.That(_api.Connections.Count).IsEqualTo(4);
+        foreach (AdoTestApi.Connection connection in _api.Connections)
         {
-            Assert.True(connection.IsDisposed);
-            Assert.Equal(typeof(GitHttpClient), Assert.Single(connection.Clients));
-        });
-        Assert.Equal(4, api.TokenReads);
+            await Assert.That(connection.IsDisposed).IsTrue();
+            await Assert.That(connection.Clients.Single()).IsEqualTo(typeof(GitHttpClient));
+        }
+        await Assert.That(_api.TokenReads).IsEqualTo(4);
     }
 
     /// <summary>
     /// Accepts the repository GUID in D, N and B format and returns references in canonical form.
     /// </summary>
-    [Theory]
-    [InlineData("D")]
-    [InlineData("N")]
-    [InlineData("B")]
+    [Test]
+    [Arguments("D")]
+    [Arguments("N")]
+    [Arguments("B")]
     public async Task Comments_CanonicalizeEquivalentRepositoryAndRequestEncodings(string guidFormat)
     {
-        using var api = new AdoTestApi();
+        // Arrange
         var identity = new PullRequestLocatorDto(
             new("ado", "https://example.visualstudio.com",
                 AdoTestApi.RepositoryId.ToString(guidFormat).ToUpperInvariant()), "number:00042");
 
-        CommentReferenceDto posted = await api.CreateComments().PostAsync(
+        CommentReferenceDto posted = await Sut.PostAsync(
             AdoTestApi.Origin, identity, "Body", null, CancellationToken.None);
-        CommentReferenceDto reply = await api.CreateComments().ReplyAsync(
+
+        // Act
+        CommentReferenceDto reply = await Sut.ReplyAsync(
             AdoTestApi.Origin, posted with { PullRequest = identity, ThreadId = "0010", CommentId = "0007" },
             "Reply", CancellationToken.None);
 
-        Assert.Equal(AdoTestApi.Identity, posted.PullRequest);
-        Assert.Equal(new(AdoTestApi.Identity, CommentKind.General, "8", "10"), reply);
+        // Assert
+        await Assert.That(posted.PullRequest).IsEqualTo(AdoTestApi.Identity);
+        await Assert.That(reply).IsEqualTo(new(AdoTestApi.Identity, CommentKind.General, "8", "10"));
     }
 
     /// <summary>
     /// Finds the change tracking id of a file that sits on the second page of iteration changes.
     /// </summary>
-    [Fact]
+    [Test]
     public async Task Post_ResolvesChangeTrackingAcrossIterationPages()
     {
-        using var api = new AdoTestApi();
-        api.Git.ReadChanges = skip => new GitPullRequestIterationChanges
+        // Arrange
+        _api.Git.ReadChanges = skip => new GitPullRequestIterationChanges
         {
             ChangeEntries =
             [
@@ -114,60 +122,68 @@ public sealed class AdoPullRequestCommentTests
             NextSkip = skip is null ? 1 : 0
         };
 
-        await api.CreateComments().PostAsync(
+        await Sut.PostAsync(
             AdoTestApi.Origin, AdoTestApi.Identity, "Body", new("src/file.cs", 2, 4, "head"), CancellationToken.None);
 
-        Assert.Equal(81, Assert.Single(api.Git.CreatedThreads).PullRequestThreadContext.ChangeTrackingId);
-        Assert.Equal(2, api.Git.ChangeRequests.Count);
-        Assert.All(api.Git.ChangeRequests, request =>
+        // Act
+        var actual = (_api.Git.CreatedThreads.Single()).PullRequestThreadContext.ChangeTrackingId;
+
+        // Assert
+        await Assert.That(actual).IsEqualTo(81);
+        await Assert.That(_api.Git.ChangeRequests.Count).IsEqualTo(2);
+        foreach ((int IterationId, int? Top, int? Skip, int? BaseIterationId) request in _api.Git.ChangeRequests)
         {
-            Assert.Equal(3, request.IterationId);
-            Assert.Equal(0, request.BaseIterationId);
-        });
-        Assert.Equal(1, api.Git.ChangeRequests[1].Skip);
+            await Assert.That(request.IterationId).IsEqualTo(3);
+            await Assert.That(request.BaseIterationId).IsEqualTo(0);
+        }
+        await Assert.That(_api.Git.ChangeRequests[1].Skip).IsEqualTo(1);
     }
 
     /// <summary>
     /// Refuses a file comment as a stale revision when summary or iteration no longer match the anchored
     /// commit, or no iteration exists. Nothing is posted.
     /// </summary>
-    [Theory]
-    [InlineData("summary")]
-    [InlineData("iteration")]
-    [InlineData("missing")]
+    [Test]
+    [Arguments("summary")]
+    [Arguments("iteration")]
+    [Arguments("missing")]
     public async Task Post_RejectsStaleSourceBeforeDispatch(string change)
     {
-        using var api = new AdoTestApi();
-        api.Git.SourceHead = change == "summary" ? "changed" : "head";
-        api.Git.IterationHead = change == "iteration" ? "changed" : "head";
-        api.Git.EmptyIterations = change == "missing";
+        // Arrange
+        _api.Git.SourceHead = change == "summary" ? "changed" : "head";
+        _api.Git.IterationHead = change == "iteration" ? "changed" : "head";
+        _api.Git.EmptyIterations = change == "missing";
 
-        PullRequestAccessException failure = await Assert.ThrowsAsync<PullRequestAccessException>(() =>
-            api.CreateComments().PostAsync(
-                AdoTestApi.Origin, AdoTestApi.Identity, "Body", new("src/file.cs", 2, 4, "head"), CancellationToken.None));
+        // Act
+        Func<Task> act = () =>
+            Sut.PostAsync(
+                AdoTestApi.Origin, AdoTestApi.Identity, "Body", new("src/file.cs", 2, 4, "head"), CancellationToken.None);
 
-        Assert.Equal(PullRequestFailureKind.StaleRevision, failure.Kind);
-        Assert.Empty(api.Git.CreatedThreads);
-        Assert.True(Assert.Single(api.Connections).IsDisposed);
+        // Assert
+        PullRequestAccessException failure = (await Assert.That(act).ThrowsExactly<PullRequestAccessException>())!;
+
+        await Assert.That(failure.Kind).IsEqualTo(PullRequestFailureKind.StaleRevision);
+        await Assert.That(_api.Git.CreatedThreads).IsEmpty();
+        await Assert.That((_api.Connections.Single()).IsDisposed).IsTrue();
     }
 
     /// <summary>
     /// Refuses a file comment when the file is missing or deleted in the iteration (validation) or the change
     /// list is malformed (invalid response). Nothing is posted.
     /// </summary>
-    [Theory]
-    [InlineData("missing", PullRequestFailureKind.Validation)]
-    [InlineData("deleted", PullRequestFailureKind.Validation)]
-    [InlineData("tracking", PullRequestFailureKind.InvalidResponse)]
-    [InlineData("duplicate", PullRequestFailureKind.InvalidResponse)]
-    [InlineData("continuation", PullRequestFailureKind.InvalidResponse)]
-    [InlineData("entries", PullRequestFailureKind.InvalidResponse)]
-    [InlineData("entry", PullRequestFailureKind.InvalidResponse)]
-    [InlineData("page", PullRequestFailureKind.InvalidResponse)]
+    [Test]
+    [Arguments("missing", PullRequestFailureKind.Validation)]
+    [Arguments("deleted", PullRequestFailureKind.Validation)]
+    [Arguments("tracking", PullRequestFailureKind.InvalidResponse)]
+    [Arguments("duplicate", PullRequestFailureKind.InvalidResponse)]
+    [Arguments("continuation", PullRequestFailureKind.InvalidResponse)]
+    [Arguments("entries", PullRequestFailureKind.InvalidResponse)]
+    [Arguments("entry", PullRequestFailureKind.InvalidResponse)]
+    [Arguments("page", PullRequestFailureKind.InvalidResponse)]
     public async Task Post_RejectsUnresolvableOrMalformedChangesBeforeDispatch(string shape, PullRequestFailureKind expected)
     {
-        using var api = new AdoTestApi();
-        api.Git.ReadChanges = skip =>
+        // Arrange
+        _api.Git.ReadChanges = skip =>
         {
             if (shape == "page")
             {
@@ -188,54 +204,62 @@ public sealed class AdoPullRequestCommentTests
             };
         };
 
-        PullRequestAccessException failure = await Assert.ThrowsAsync<PullRequestAccessException>(() =>
-            api.CreateComments().PostAsync(
-                AdoTestApi.Origin, AdoTestApi.Identity, "Body", new("src/file.cs", 2, 4, "head"), CancellationToken.None));
+        // Act
+        Func<Task> act = () =>
+            Sut.PostAsync(
+                AdoTestApi.Origin, AdoTestApi.Identity, "Body", new("src/file.cs", 2, 4, "head"), CancellationToken.None);
 
-        Assert.Equal(expected, failure.Kind);
-        Assert.Empty(api.Git.CreatedThreads);
+        // Assert
+        PullRequestAccessException failure = (await Assert.That(act).ThrowsExactly<PullRequestAccessException>())!;
+
+        await Assert.That(failure.Kind).IsEqualTo(expected);
+        await Assert.That(_api.Git.CreatedThreads).IsEmpty();
     }
 
     /// <summary>
     /// Refuses an iteration id that is missing, zero or above 32767.
     /// </summary>
-    [Theory]
-    [InlineData(null)]
-    [InlineData(0)]
-    [InlineData(32768)]
+    [Test]
+    [Arguments(null)]
+    [Arguments(0)]
+    [Arguments(32768)]
     public async Task Post_RejectsUnrepresentableIterationBeforeDispatch(int? iterationId)
     {
-        using var api = new AdoTestApi();
-        api.Git.IterationId = iterationId;
+        // Arrange
+        _api.Git.IterationId = iterationId;
 
-        PullRequestAccessException failure = await Assert.ThrowsAsync<PullRequestAccessException>(() =>
-            api.CreateComments().PostAsync(
-                AdoTestApi.Origin, AdoTestApi.Identity, "Body", new("src/file.cs", 2, 4, "head"), CancellationToken.None));
+        // Act
+        Func<Task> act = () =>
+            Sut.PostAsync(
+                AdoTestApi.Origin, AdoTestApi.Identity, "Body", new("src/file.cs", 2, 4, "head"), CancellationToken.None);
 
-        Assert.Equal(PullRequestFailureKind.InvalidResponse, failure.Kind);
-        Assert.Empty(api.Git.CreatedThreads);
+        // Assert
+        PullRequestAccessException failure = (await Assert.That(act).ThrowsExactly<PullRequestAccessException>())!;
+
+        await Assert.That(failure.Kind).IsEqualTo(PullRequestFailureKind.InvalidResponse);
+        await Assert.That(_api.Git.CreatedThreads).IsEmpty();
     }
 
     /// <summary>
     /// Reports a malformed post receipt as an invalid response, says the write may have completed and sends it
     /// once.
     /// </summary>
-    [Theory]
-    [InlineData("thread")]
-    [InlineData("thread-id")]
-    [InlineData("deleted-thread")]
-    [InlineData("comments")]
-    [InlineData("empty")]
-    [InlineData("multiple")]
-    [InlineData("comment")]
-    [InlineData("comment-id")]
-    [InlineData("deleted-comment")]
-    [InlineData("system-comment")]
-    [InlineData("kind")]
+    [Test]
+    [Arguments("thread")]
+    [Arguments("thread-id")]
+    [Arguments("deleted-thread")]
+    [Arguments("comments")]
+    [Arguments("empty")]
+    [Arguments("multiple")]
+    [Arguments("comment")]
+    [Arguments("comment-id")]
+    [Arguments("deleted-comment")]
+    [Arguments("system-comment")]
+    [Arguments("kind")]
     public async Task Post_RejectsMalformedReceiptWithoutReplayingWrite(string shape)
     {
-        using var api = new AdoTestApi();
-        api.Git.ThreadResponse = thread =>
+        // Arrange
+        _api.Git.ThreadResponse = thread =>
         {
             switch (shape)
             {
@@ -276,31 +300,35 @@ public sealed class AdoPullRequestCommentTests
             return thread;
         };
 
-        PullRequestAccessException failure = await Assert.ThrowsAsync<PullRequestAccessException>(() =>
-            api.CreateComments().PostAsync(AdoTestApi.Origin, AdoTestApi.Identity, "Body", null, CancellationToken.None));
+        // Act
+        Func<Task> act = () =>
+            Sut.PostAsync(AdoTestApi.Origin, AdoTestApi.Identity, "Body", null, CancellationToken.None);
 
-        Assert.Equal(PullRequestFailureKind.InvalidResponse, failure.Kind);
-        Assert.True(failure.WriteMayHaveCompleted);
-        Assert.Contains("may have completed", failure.Message);
-        Assert.Single(api.Git.CreatedThreads);
-        Assert.True(Assert.Single(api.Connections).IsDisposed);
+        // Assert
+        PullRequestAccessException failure = (await Assert.That(act).ThrowsExactly<PullRequestAccessException>())!;
+
+        await Assert.That(failure.Kind).IsEqualTo(PullRequestFailureKind.InvalidResponse);
+        await Assert.That(failure.WriteMayHaveCompleted).IsTrue();
+        await Assert.That(failure.Message).Contains("may have completed");
+        await Assert.That(_api.Git.CreatedThreads).HasSingleItem();
+        await Assert.That((_api.Connections.Single()).IsDisposed).IsTrue();
     }
 
     /// <summary>
     /// Reports a malformed reply receipt as an invalid response, says the write may have completed and sends it
     /// once.
     /// </summary>
-    [Theory]
-    [InlineData("null")]
-    [InlineData("id")]
-    [InlineData("deleted")]
-    [InlineData("system")]
-    [InlineData("parent")]
-    [InlineData("target")]
+    [Test]
+    [Arguments("null")]
+    [Arguments("id")]
+    [Arguments("deleted")]
+    [Arguments("system")]
+    [Arguments("parent")]
+    [Arguments("target")]
     public async Task Reply_RejectsMalformedReceiptWithoutReplayingWrite(string shape)
     {
-        using var api = new AdoTestApi();
-        api.Git.ReplyResponse = comment =>
+        // Arrange
+        _api.Git.ReplyResponse = comment =>
         {
             switch (shape)
             {
@@ -326,48 +354,62 @@ public sealed class AdoPullRequestCommentTests
             return comment;
         };
 
-        PullRequestAccessException failure = await Assert.ThrowsAsync<PullRequestAccessException>(() =>
-            api.CreateComments().ReplyAsync(AdoTestApi.Origin, Target(), "Reply", CancellationToken.None));
+        // Act
+        Func<Task> act = () =>
+            Sut.ReplyAsync(AdoTestApi.Origin, Target(), "Reply", CancellationToken.None);
 
-        Assert.Equal(PullRequestFailureKind.InvalidResponse, failure.Kind);
-        Assert.True(failure.WriteMayHaveCompleted);
-        Assert.Contains("may have completed", failure.Message);
-        Assert.Single(api.Git.CreatedComments);
+        // Assert
+        PullRequestAccessException failure = (await Assert.That(act).ThrowsExactly<PullRequestAccessException>())!;
+
+        await Assert.That(failure.Kind).IsEqualTo(PullRequestFailureKind.InvalidResponse);
+        await Assert.That(failure.WriteMayHaveCompleted).IsTrue();
+        await Assert.That(failure.Message).Contains("may have completed");
+        await Assert.That(_api.Git.CreatedComments).HasSingleItem();
     }
 
     /// <summary>
     /// Reports an edit receipt that names another comment as an invalid response, after a single update.
     /// </summary>
-    [Fact]
+    [Test]
     public async Task Edit_RejectsAnotherCommentInWriteReceipt()
     {
-        using var api = new AdoTestApi();
-        api.Git.EditResponse = comment =>
+        // Arrange
+        _api.Git.EditResponse = comment =>
         {
             comment.Id = 99;
             return comment;
         };
 
-        PullRequestAccessException failure = await Assert.ThrowsAsync<PullRequestAccessException>(() =>
-            api.CreateComments().EditAsync(AdoTestApi.Origin, Target(), "Edit", CancellationToken.None));
+        // Act
+        Func<Task> act = () =>
+            Sut.EditAsync(AdoTestApi.Origin, Target(), "Edit", CancellationToken.None);
 
-        Assert.Equal(PullRequestFailureKind.InvalidResponse, failure.Kind);
-        Assert.True(failure.WriteMayHaveCompleted);
-        Assert.Contains("may have completed", failure.Message);
-        Assert.Single(api.Git.UpdatedComments);
+        // Assert
+        PullRequestAccessException failure = (await Assert.That(act).ThrowsExactly<PullRequestAccessException>())!;
+
+        await Assert.That(failure.Kind).IsEqualTo(PullRequestFailureKind.InvalidResponse);
+        await Assert.That(failure.WriteMayHaveCompleted).IsTrue();
+        await Assert.That(failure.Message).Contains("may have completed");
+        await Assert.That(_api.Git.UpdatedComments).HasSingleItem();
     }
 
     /// <summary>
     /// Refuses reply, edit and delete with an identity mismatch when the target sits in another repository,
     /// request or thread, or is missing, deleted, of another kind or system-authored.
     /// </summary>
-    [Theory]
-    [InlineData("reply")]
-    [InlineData("edit")]
-    [InlineData("delete")]
+    [Test]
+    [Arguments("reply")]
+    [Arguments("edit")]
+    [Arguments("delete")]
     public async Task ExistingComments_RejectWrongScopeOrUnavailableTargetBeforeWrite(string operation)
     {
-        foreach (string mismatch in new[] { "repository", "pull-request", "thread", "missing", "deleted", "kind", "system" })
+        // Arrange
+
+        // Act
+        var entries = new[] { "repository", "pull-request", "thread", "missing", "deleted", "kind", "system" };
+
+        // Assert
+        foreach (string mismatch in entries)
         {
             using var api = new AdoTestApi();
             switch (mismatch)
@@ -396,32 +438,32 @@ public sealed class AdoPullRequestCommentTests
             }
 
             IPullRequestCommentService service = api.CreateComments();
-            PullRequestAccessException failure = await Assert.ThrowsAsync<PullRequestAccessException>(() =>
+            PullRequestAccessException failure = (await Assert.That(() =>
                 operation switch
                 {
                     "reply" => service.ReplyAsync(AdoTestApi.Origin, Target(), "Reply", CancellationToken.None),
                     "edit" => service.EditAsync(AdoTestApi.Origin, Target(), "Edit", CancellationToken.None),
                     _ => service.DeleteAsync(AdoTestApi.Origin, Target(), CancellationToken.None)
-                });
+                }).ThrowsExactly<PullRequestAccessException>())!;
 
-            Assert.Equal(PullRequestFailureKind.IdentityMismatch, failure.Kind);
-            Assert.Empty(api.Git.CreatedComments);
-            Assert.Empty(api.Git.UpdatedComments);
-            Assert.Empty(api.Git.DeletedComments);
+            await Assert.That(failure.Kind).IsEqualTo(PullRequestFailureKind.IdentityMismatch);
+            await Assert.That(api.Git.CreatedComments).IsEmpty();
+            await Assert.That(api.Git.UpdatedComments).IsEmpty();
+            await Assert.That(api.Git.DeletedComments).IsEmpty();
         }
     }
 
     /// <summary>
     /// Rejects a malformed comment reference as an argument error, before settings or the token are read.
     /// </summary>
-    [Theory]
-    [InlineData("kind")]
-    [InlineData("thread")]
-    [InlineData("comment")]
-    [InlineData("range")]
+    [Test]
+    [Arguments("kind")]
+    [Arguments("thread")]
+    [Arguments("comment")]
+    [Arguments("range")]
     public async Task ExistingComments_RejectInvalidNativeReferencesBeforeSettings(string shape)
     {
-        using var api = new AdoTestApi();
+        // Arrange
         CommentReferenceDto target = Target() with
         {
             Kind = shape == "kind" ? (CommentKind)99 : CommentKind.General,
@@ -429,34 +471,42 @@ public sealed class AdoPullRequestCommentTests
             CommentId = shape == "comment" ? "0" : shape == "range" ? "32768" : "7"
         };
 
-        await Assert.ThrowsAsync<ArgumentException>(() =>
-            api.CreateComments().ReplyAsync(AdoTestApi.Origin, target, "Reply", CancellationToken.None));
-        Assert.Equal(0, api.SettingsReads);
-        Assert.Equal(0, api.TokenReads);
+        // Act
+        Func<Task> act = () =>
+            Sut.ReplyAsync(AdoTestApi.Origin, target, "Reply", CancellationToken.None);
+
+        // Assert
+        await Assert.That(act).ThrowsExactly<ArgumentException>();
+        await Assert.That(_api.SettingsReads).IsEqualTo(0);
+        await Assert.That(_api.TokenReads).IsEqualTo(0);
     }
 
     /// <summary>
     /// Rejects null, empty or blank content for post, reply and edit as an argument error, before settings or
     /// the token are read.
     /// </summary>
-    [Theory]
-    [InlineData(null)]
-    [InlineData("")]
-    [InlineData(" ")]
+    [Test]
+    [Arguments(null)]
+    [Arguments("")]
+    [Arguments(" ")]
     public async Task Comments_RejectInvalidContentBeforeSettings(string? content)
     {
-        using var api = new AdoTestApi();
-        IPullRequestCommentService service = api.CreateComments();
+        // Arrange
+        IPullRequestCommentService service = Sut;
 
-        await Assert.ThrowsAnyAsync<ArgumentException>(() =>
-            service.PostAsync(AdoTestApi.Origin, AdoTestApi.Identity, content!, null, CancellationToken.None));
-        await Assert.ThrowsAnyAsync<ArgumentException>(() =>
-            service.ReplyAsync(AdoTestApi.Origin, Target(), content!, CancellationToken.None));
-        await Assert.ThrowsAnyAsync<ArgumentException>(() =>
-            service.EditAsync(AdoTestApi.Origin, Target(), content!, CancellationToken.None));
+        // Act
+        Func<Task> act = () =>
+            service.PostAsync(AdoTestApi.Origin, AdoTestApi.Identity, content!, null, CancellationToken.None);
 
-        Assert.Equal(0, api.SettingsReads);
-        Assert.Equal(0, api.TokenReads);
+        // Assert
+        await Assert.That(act).Throws<ArgumentException>();
+        await Assert.That(() =>
+            service.ReplyAsync(AdoTestApi.Origin, Target(), content!, CancellationToken.None)).Throws<ArgumentException>();
+        await Assert.That(() =>
+            service.EditAsync(AdoTestApi.Origin, Target(), content!, CancellationToken.None)).Throws<ArgumentException>();
+
+        await Assert.That(_api.SettingsReads).IsEqualTo(0);
+        await Assert.That(_api.TokenReads).IsEqualTo(0);
     }
 
     private static CommentReferenceDto Target() => new(AdoTestApi.Identity, CommentKind.General, "7", "10");

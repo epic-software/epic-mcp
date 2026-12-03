@@ -5,134 +5,164 @@ using System.Net;
 using System.Reflection;
 using Epic.Connectors.GitHub;
 using Epic.Reviews.Contracts.PullRequests;
-using Xunit;
 
 namespace Epic.Connectors.Tests;
 
 /// <summary>
 /// Pins how the GitHub connector is put together: its public surface, its arguments and the clock it is given.
 /// </summary>
-[Trait("Requirement", "github-pull-requests")]
-public sealed class GitHubConnectorTests
+[Property("Requirement", "github-pull-requests")]
+public sealed class GitHubConnectorTests : IDisposable
 {
     private const string Origin = "https://github.com/team/repo.git";
+    private readonly GitHubTestApi _api = new();
+    private GitHubTestConnection Sut => _api.Connect();
+
+    public void Dispose() => _api.Dispose();
 
     /// <summary>
     /// Exposes the entry point and the repository address and nothing else, with no public constructor on
     /// either, and depends on the platform and on Epic contracts only.
     /// </summary>
-    [Fact]
-    public void Connector_ExposesOnlyTheEntryPointAndTheRepositoryAddress()
+    [Test]
+    public async Task Connector_ExposesOnlyTheEntryPointAndTheRepositoryAddress()
     {
+        // Arrange
         Assembly connector = typeof(GitHubConnector).Assembly;
 
-        Assert.Equal(new[] { typeof(GitHubConnector), typeof(GitHubRepositoryAddress) },
-            connector.GetExportedTypes().OrderBy(type => type.Name, StringComparer.Ordinal));
-        Assert.Empty(typeof(GitHubConnector).GetConstructors());
-        Assert.Empty(typeof(GitHubRepositoryAddress).GetConstructors());
-        Assert.All(connector.GetReferencedAssemblies(), reference => Assert.True(
-            reference.Name!.StartsWith("System.", StringComparison.Ordinal) || reference.Name.EndsWith(".Contracts", StringComparison.Ordinal),
-            $"The connector references {reference.Name}."));
+        // Act
+        IOrderedEnumerable<Type> actual = connector.GetExportedTypes().OrderBy(type => type.Name, StringComparer.Ordinal);
+
+        // Assert
+        await Assert.That(actual).IsEquivalentTo(new[] { typeof(GitHubConnector), typeof(GitHubRepositoryAddress) }, CollectionOrdering.Matching);
+        await Assert.That(typeof(GitHubConnector).GetConstructors()).IsEmpty();
+        await Assert.That(typeof(GitHubRepositoryAddress).GetConstructors()).IsEmpty();
+        foreach (AssemblyName reference in connector.GetReferencedAssemblies())
+        {
+            await Assert.That(reference.Name!.StartsWith("System.", StringComparison.Ordinal) || reference.Name.EndsWith(".Contracts", StringComparison.Ordinal)).IsTrue().Because($"The connector references {reference.Name}.");
+        }
     }
 
     /// <summary>
     /// Refuses a missing client, a missing token reader and an empty instruction when the connector is built.
     /// </summary>
-    [Fact]
-    public void Connector_RejectsMissingArgumentsWhenItIsBuilt()
+    [Test]
+    public async Task Connector_RejectsMissingArgumentsWhenItIsBuilt()
     {
+        // Arrange
         using var http = new HttpClient();
 
-        Assert.Throws<ArgumentNullException>(() => GitHubConnector.Create(null!, () => "token"));
-        Assert.Throws<ArgumentNullException>(() => GitHubConnector.Create(http, null!));
-        Assert.Throws<ArgumentException>(() => GitHubConnector.Create(http, () => "token", " "));
+        // Act
+        Func<GitHubConnector> act = () => GitHubConnector.Create(null!, () => "token");
+
+        // Assert
+        await Assert.That(act).ThrowsExactly<ArgumentNullException>();
+        await Assert.That(() => GitHubConnector.Create(http, null!)).ThrowsExactly<ArgumentNullException>();
+        await Assert.That(() => GitHubConnector.Create(http, () => "token", " ")).ThrowsExactly<ArgumentException>();
     }
 
     /// <summary>
     /// Stamps list, preview and detail observations with the clock the connector was given.
     /// </summary>
-    [Fact]
+    [Test]
     public async Task Connector_StampsObservationsWithItsClock()
     {
+        // Arrange
         var now = new DateTimeOffset(2026, 11, 15, 9, 30, 0, TimeSpan.Zero);
-        using var api = new GitHubTestApi
-        {
-            Respond = (path, body) => path.Contains("/pulls?state=open", StringComparison.Ordinal)
+        _api.Respond = (path, body) => path.Contains("/pulls?state=open", StringComparison.Ordinal)
                 ? new[] { GitHubTestApi.Pull() }
-                : GitHubTestApi.Detail(path, body)
-        };
-        using GitHubTestConnection connection = api.Connect(clock: new FixedClock(now));
+                : GitHubTestApi.Detail(path, body);
+        using GitHubTestConnection connection = _api.Connect(clock: new FixedClock(now));
 
         IReadOnlyList<PullRequestPreviewDto> listed = await connection.PullRequests.ListActiveAsync(Origin, CancellationToken.None);
         PullRequestPreviewDto preview = await connection.PullRequests.GetAsync(Origin, GitHubTestApi.Identity(), CancellationToken.None);
         PullRequestDetailsDto detail =
             await connection.PullRequests.GetDetailsAsync(Origin, GitHubTestApi.Identity(), CancellationToken.None);
 
-        Assert.Equal(now, Assert.Single(listed).Observation.ObservedAtUtc);
-        Assert.Equal(now, preview.Observation.ObservedAtUtc);
-        Assert.Equal(now, detail.Observation.ObservedAtUtc);
+        // Act
+        DateTimeOffset actual = (listed.Single()).Observation.ObservedAtUtc;
+
+        // Assert
+        await Assert.That(actual).IsEqualTo(now);
+        await Assert.That(preview.Observation.ObservedAtUtc).IsEqualTo(now);
+        await Assert.That(detail.Observation.ObservedAtUtc).IsEqualTo(now);
     }
 
     /// <summary>
     /// Builds a handler that refuses redirects and cookies, decompresses responses and renews its connections.
     /// </summary>
-    [Fact]
-    public void Connector_CreatesAHandlerWithItsHttpRequirements()
+    [Test]
+    public async Task Connector_CreatesAHandlerWithItsHttpRequirements()
     {
+        // Arrange
+
+        // Act
         using SocketsHttpHandler handler = GitHubConnector.CreateHttpHandler();
 
-        Assert.False(handler.AllowAutoRedirect);
-        Assert.False(handler.UseCookies);
-        Assert.Equal(DecompressionMethods.All, handler.AutomaticDecompression);
-        Assert.NotEqual(Timeout.InfiniteTimeSpan, handler.ConnectTimeout);
-        Assert.NotEqual(Timeout.InfiniteTimeSpan, handler.PooledConnectionLifetime);
+        // Assert
+        await Assert.That(handler.AllowAutoRedirect).IsFalse();
+        await Assert.That(handler.UseCookies).IsFalse();
+        await Assert.That(handler.AutomaticDecompression).IsEqualTo(DecompressionMethods.All);
+        await Assert.That(handler.ConnectTimeout).IsNotEqualTo(Timeout.InfiniteTimeSpan);
+        await Assert.That(handler.PooledConnectionLifetime).IsNotEqualTo(Timeout.InfiniteTimeSpan);
     }
 
     /// <summary>
     /// Reports a refused operation to the activity source with its method, route template, status code and
     /// failure kind, and with nothing that names the repository or repeats the provider.
     /// </summary>
-    [Fact]
+    [Test]
     public async Task Connector_ReportsARefusedOperationWithoutAddressesOrProviderText()
     {
+        // Arrange
         var reported = new ConcurrentQueue<Activity>();
         using ActivityListener listener = Listen(reported);
         using Activity trace = new Activity("test").Start();
-        using var api = new GitHubTestApi { Status = HttpStatusCode.Unauthorized, Respond = (_, _) => new { message = "private test-secret" } };
-        using GitHubTestConnection connection = api.Connect();
+        _api.Status = HttpStatusCode.Unauthorized;
+        _api.Respond = (_, _) => new { message = "private test-secret" };
+        using GitHubTestConnection connection = Sut;
 
-        await Assert.ThrowsAsync<PullRequestAccessException>(() => connection.PullRequests.ListActiveAsync(Origin, CancellationToken.None));
+        // Act
+        Func<Task> act = () => connection.PullRequests.ListActiveAsync(Origin, CancellationToken.None);
 
-        Activity operation = Assert.Single(reported, activity => activity.TraceId == trace.TraceId);
-        Assert.Equal("GET repos/{owner}/{repo}/pulls", operation.DisplayName);
-        Assert.Equal(ActivityStatusCode.Error, operation.Status);
-        Assert.Equal("GET", operation.GetTagItem("http.request.method"));
-        Assert.Equal("repos/{owner}/{repo}/pulls", operation.GetTagItem("http.route"));
-        Assert.Equal(401, operation.GetTagItem("http.response.status_code"));
-        Assert.Equal("Authentication", operation.GetTagItem("epic.failure.kind"));
-        AssertNoAddressOrSecret(operation);
+        // Assert
+        await Assert.That(act).ThrowsExactly<PullRequestAccessException>();
+
+        Activity operation = await Assert.That(reported.Where(activity => activity.TraceId == trace.TraceId)).HasSingleItem();
+        await Assert.That(operation.DisplayName).IsEqualTo("GET repos/{owner}/{repo}/pulls");
+        await Assert.That(operation.Status).IsEqualTo(ActivityStatusCode.Error);
+        await Assert.That(operation.GetTagItem("http.request.method")).IsEqualTo("GET");
+        await Assert.That(operation.GetTagItem("http.route")).IsEqualTo("repos/{owner}/{repo}/pulls");
+        await Assert.That(operation.GetTagItem("http.response.status_code")).IsEqualTo(401);
+        await Assert.That(operation.GetTagItem("epic.failure.kind")).IsEqualTo("Authentication");
+        await AssertNoAddressOrSecret(operation);
     }
 
     /// <summary>
     /// Reports a lost connection with the type of its cause and the number of repeats, never with its message.
     /// </summary>
-    [Fact]
+    [Test]
     public async Task Connector_ReportsTheCauseAndTheRepeatsOfALostConnection()
     {
+        // Arrange
         var reported = new ConcurrentQueue<Activity>();
         using ActivityListener listener = Listen(reported);
         using Activity trace = new Activity("test").Start();
-        using var api = new GitHubTestApi { Respond = (_, _) => throw new HttpRequestException("private test-secret") };
-        using GitHubTestConnection connection = api.Connect();
+        _api.Respond = (_, _) => throw new HttpRequestException("private test-secret");
+        using GitHubTestConnection connection = Sut;
 
-        await Assert.ThrowsAsync<PullRequestAccessException>(() => connection.PullRequests.ListActiveAsync(Origin, CancellationToken.None));
+        // Act
+        Func<Task> act = () => connection.PullRequests.ListActiveAsync(Origin, CancellationToken.None);
 
-        Activity operation = Assert.Single(reported, activity => activity.TraceId == trace.TraceId);
-        Assert.Equal("System.Net.Http.HttpRequestException", operation.GetTagItem("error.type"));
-        Assert.Equal(2, operation.GetTagItem("http.request.resend_count"));
-        Assert.Equal("Unavailable", operation.GetTagItem("epic.failure.kind"));
-        Assert.Null(operation.GetTagItem("http.response.status_code"));
-        AssertNoAddressOrSecret(operation);
+        // Assert
+        await Assert.That(act).ThrowsExactly<PullRequestAccessException>();
+
+        Activity operation = await Assert.That(reported.Where(activity => activity.TraceId == trace.TraceId)).HasSingleItem();
+        await Assert.That(operation.GetTagItem("error.type")).IsEqualTo("System.Net.Http.HttpRequestException");
+        await Assert.That(operation.GetTagItem("http.request.resend_count")).IsEqualTo(2);
+        await Assert.That(operation.GetTagItem("epic.failure.kind")).IsEqualTo("Unavailable");
+        await Assert.That(operation.GetTagItem("http.response.status_code")).IsNull();
+        await AssertNoAddressOrSecret(operation);
     }
 
     /// <summary>
@@ -151,15 +181,15 @@ public sealed class GitHubConnectorTests
         return listener;
     }
 
-    private static void AssertNoAddressOrSecret(Activity operation)
+    private static async Task AssertNoAddressOrSecret(Activity operation)
     {
-        Assert.All(operation.TagObjects, tag =>
+        foreach (KeyValuePair<string, object?> tag in operation.TagObjects)
         {
             string text = Convert.ToString(tag.Value, CultureInfo.InvariantCulture) ?? string.Empty;
-            Assert.DoesNotContain("team", text, StringComparison.OrdinalIgnoreCase);
-            Assert.DoesNotContain("test-secret", text, StringComparison.Ordinal);
-        });
-        Assert.DoesNotContain("team", operation.DisplayName, StringComparison.OrdinalIgnoreCase);
+            await Assert.That(text).DoesNotContain("team", StringComparison.OrdinalIgnoreCase);
+            await Assert.That(text).DoesNotContain("test-secret", StringComparison.Ordinal);
+        }
+        await Assert.That(operation.DisplayName).DoesNotContain("team", StringComparison.OrdinalIgnoreCase);
     }
 
     private sealed class FixedClock(DateTimeOffset now) : TimeProvider

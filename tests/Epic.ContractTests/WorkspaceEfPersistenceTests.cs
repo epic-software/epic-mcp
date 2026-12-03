@@ -12,60 +12,69 @@ using Epic.Workspace.Domain;
 using Microsoft.Data.Sqlite;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.DependencyInjection;
-using Xunit;
 using WorkspaceAggregate = Epic.Workspace.Domain.Workspace;
 
 namespace Epic.ContractTests;
 
-[Trait("Requirement", "workspace-ef-persistence")]
-public sealed class WorkspaceEfPersistenceTests
+[Property("Requirement", "workspace-ef-persistence")]
+public sealed class WorkspaceEfPersistenceTests : IDisposable
 {
-    [Theory]
-    [InlineData(false)]
-    [InlineData(true)]
+    private readonly TemporaryDirectory _directory = new();
+    private ServiceProvider Sut => Services(Path.Combine(_directory.Path, "epic.db"));
+
+    public void Dispose() => _directory.Dispose();
+
+    [Test]
+    [Arguments(false)]
+    [Arguments(true)]
     public async Task Registration_ReplaysTheRetainedRequestAndRejectsChangedData(bool populated)
     {
-        using var directory = new TemporaryDirectory();
-        var path = Path.Combine(directory.Path, "epic.db");
-        await EpicDatabaseMigrator.ApplyAsync(path);
-        await using ServiceProvider provider = Services(path);
+        // Arrange
+        var path = Path.Combine(_directory.Path, "epic.db");
+        await Epic.Testing.TestDatabase.CreateAsync(path);
+        await using ServiceProvider provider = Sut;
         IWorkspaceRegistrationStorageService store = provider.GetRequiredService<IWorkspaceRegistrationStorageService>();
         var id = Guid.NewGuid();
         var organization = Guid.NewGuid();
         (WorkspaceAggregate Workspace, Dictionary<Guid, (string Path, string? ShortName)> Paths) first = Candidate(id, organization, populated);
-        Assert.True(store.TryRegister(first.Workspace, first.Paths, CancellationToken.None));
-        RegisteredWorkspace retained = Assert.Single(store.List(organization));
+
+        // Act
+        var actual = store.TryRegister(first.Workspace, first.Paths, CancellationToken.None);
+
+        // Assert
+        await Assert.That(actual).IsTrue();
+        RegisteredWorkspace retained = await Assert.That(store.List(organization)).HasSingleItem();
         (WorkspaceAggregate Workspace, Dictionary<Guid, (string Path, string? ShortName)> Paths) retry = Candidate(id, organization, populated);
-        Assert.True(store.TryRegister(retry.Workspace, retry.Paths, CancellationToken.None));
-        Assert.Equal(retained.Repositories, Assert.Single(store.List(organization)).Repositories);
-        Assert.False(store.TryRegister(new(id, organization, "draft", "Changed"), first.Paths, CancellationToken.None));
-        Assert.False(store.TryRegister(new(id, Guid.NewGuid(), "draft", "Workspace"), first.Paths, CancellationToken.None));
-        Assert.Empty(store.List(Guid.NewGuid()));
+        await Assert.That(store.TryRegister(retry.Workspace, retry.Paths, CancellationToken.None)).IsTrue();
+        await Assert.That((store.List(organization).Single()).Repositories).IsEquivalentTo(retained.Repositories, CollectionOrdering.Matching);
+        await Assert.That(store.TryRegister(new(id, organization, "draft", "Changed"), first.Paths, CancellationToken.None)).IsFalse();
+        await Assert.That(store.TryRegister(new(id, Guid.NewGuid(), "draft", "Workspace"), first.Paths, CancellationToken.None)).IsFalse();
+        await Assert.That(store.List(Guid.NewGuid())).IsEmpty();
         if (!populated)
         {
             return;
         }
 
-        RegisteredRepository repository = Assert.Single(retained.Repositories);
-        Assert.Equal("Repository", repository.Name);
-        Assert.Equal("REPO", repository.ShortKey);
-        Assert.Equal("C:/repo", store.CheckoutPath(organization, id, repository.Id));
-        Assert.Null(store.CheckoutPath(Guid.NewGuid(), id, repository.Id));
-        Assert.Null(store.CheckoutPath(organization, Guid.NewGuid(), repository.Id));
-        Assert.Null(store.CheckoutPath(organization, id, Guid.NewGuid()));
-        Guid retryId = Assert.Single(retry.Workspace.Repositories).RepositoryId;
+        RegisteredRepository repository = await Assert.That(retained.Repositories).HasSingleItem();
+        await Assert.That(repository.Name).IsEqualTo("Repository");
+        await Assert.That(repository.ShortKey).IsEqualTo("REPO");
+        await Assert.That(store.CheckoutPath(organization, id, repository.Id)).IsEqualTo("C:/repo");
+        await Assert.That(store.CheckoutPath(Guid.NewGuid(), id, repository.Id)).IsNull();
+        await Assert.That(store.CheckoutPath(organization, Guid.NewGuid(), repository.Id)).IsNull();
+        await Assert.That(store.CheckoutPath(organization, id, Guid.NewGuid())).IsNull();
+        Guid retryId = (await Assert.That(retry.Workspace.Repositories).HasSingleItem()).RepositoryId;
         retry.Paths[retryId] = ("C:/changed", "REPO");
-        Assert.False(store.TryRegister(retry.Workspace, retry.Paths, CancellationToken.None));
+        await Assert.That(store.TryRegister(retry.Workspace, retry.Paths, CancellationToken.None)).IsFalse();
         retry.Paths[retryId] = ("C:/repo", "CHANGED");
-        Assert.False(store.TryRegister(retry.Workspace, retry.Paths, CancellationToken.None));
+        await Assert.That(store.TryRegister(retry.Workspace, retry.Paths, CancellationToken.None)).IsFalse();
     }
 
-    [Fact]
+    [Test]
     public async Task RegistrationList_PreservesOrderingVisibilityAndEmptyWorkspaces()
     {
-        using var directory = new TemporaryDirectory();
-        string path = Path.Combine(directory.Path, "epic.db");
-        await EpicDatabaseMigrator.ApplyAsync(path);
+        // Arrange
+        string path = Path.Combine(_directory.Path, "epic.db");
+        await Epic.Testing.TestDatabase.CreateAsync(path);
         var organization = Guid.NewGuid();
         var firstId = Guid.Parse("10000000-0000-0000-0000-000000000001");
         var secondId = Guid.Parse("10000000-0000-0000-0000-000000000002");
@@ -93,24 +102,24 @@ public sealed class WorkspaceEfPersistenceTests
         await using ServiceProvider provider = services.BuildServiceProvider();
         IWorkspaceRegistrationStorageService store = provider.GetRequiredService<IWorkspaceRegistrationStorageService>();
 
+        // Act
         RegisteredWorkspace[] workspaces = store.List(organization);
 
-        Assert.Equal(new[] { firstId, secondId, emptyId }, workspaces.Select(workspace => workspace.Id));
-        Assert.Equal(new[] { "first", "second", "empty" }, workspaces.Select(workspace => workspace.Code));
-        Assert.Equal(new[] { "Alpha", "Alpha", "Zulu" }, workspaces.Select(workspace => workspace.Name));
-        Assert.Equal(
-            new[] { new RegisteredRepository(alphaRepo, "alpha", "alpha"), new RegisteredRepository(zebraRepo, "Zebra", "ZK") },
-            workspaces[0].Repositories);
-        Assert.Empty(workspaces[1].Repositories);
-        Assert.Empty(workspaces[2].Repositories);
+        // Assert
+        await Assert.That(workspaces.Select(workspace => workspace.Id)).IsEquivalentTo(new[] { firstId, secondId, emptyId }, CollectionOrdering.Matching);
+        await Assert.That(workspaces.Select(workspace => workspace.Code)).IsEquivalentTo(new[] { "first", "second", "empty" }, CollectionOrdering.Matching);
+        await Assert.That(workspaces.Select(workspace => workspace.Name)).IsEquivalentTo(new[] { "Alpha", "Alpha", "Zulu" }, CollectionOrdering.Matching);
+        await Assert.That(workspaces[0].Repositories).IsEquivalentTo(new[] { new RegisteredRepository(alphaRepo, "alpha", "alpha"), new RegisteredRepository(zebraRepo, "Zebra", "ZK") }, CollectionOrdering.Matching);
+        await Assert.That(workspaces[1].Repositories).IsEmpty();
+        await Assert.That(workspaces[2].Repositories).IsEmpty();
     }
 
-    [Fact]
+    [Test]
     public async Task RegistrationList_SeeksCheckoutsByAllowedWorkspace()
     {
-        using var directory = new TemporaryDirectory();
-        string path = Path.Combine(directory.Path, "epic.db");
-        await EpicDatabaseMigrator.ApplyAsync(path);
+        // Arrange
+        string path = Path.Combine(_directory.Path, "epic.db");
+        await Epic.Testing.TestDatabase.CreateAsync(path);
         var organization = Guid.NewGuid();
         var allowed = Guid.NewGuid();
         var hidden = Guid.NewGuid();
@@ -133,24 +142,27 @@ public sealed class WorkspaceEfPersistenceTests
         IWorkspaceRegistrationStorageService store = provider.GetRequiredService<IWorkspaceRegistrationStorageService>();
         using var commands = new SqliteQueryPlan.Commands(path);
 
-        RegisteredWorkspace workspace = Assert.Single(store.List(organization));
+        // Act
+        RegisteredWorkspace[] actual = store.List(organization);
 
-        Assert.Equal(allowedRepo, Assert.Single(workspace.Repositories).Id);
-        SqliteQueryPlan.CapturedCommand checkoutRead = Assert.Single(commands.Executed,
-            command => command.Sql.Contains("\"WorkspaceRepositories\"", StringComparison.Ordinal));
-        Assert.Contains(SqliteQueryPlan.Plan(path, checkoutRead), step =>
+        // Assert
+        RegisteredWorkspace workspace = await Assert.That(actual).HasSingleItem();
+
+        await Assert.That((workspace.Repositories.Single()).Id).IsEqualTo(allowedRepo);
+        SqliteQueryPlan.CapturedCommand checkoutRead = await Assert.That(commands.Executed.Where(command => command.Sql.Contains("\"WorkspaceRepositories\"", StringComparison.Ordinal))).HasSingleItem();
+        await Assert.That(SqliteQueryPlan.Plan(path, checkoutRead)).Contains(step =>
             step.Contains("SEARCH ", StringComparison.Ordinal) &&
             step.Contains("IX_WorkspaceRepositories_WorkspaceId_", StringComparison.Ordinal) &&
             step.Contains("WorkspaceId=?", StringComparison.Ordinal));
     }
 
-    [Fact]
+    [Test]
     public async Task Registration_ConcurrentRetriesRetainOneWorkspaceAndRepository()
     {
-        using var directory = new TemporaryDirectory();
-        var path = Path.Combine(directory.Path, "epic.db");
-        await EpicDatabaseMigrator.ApplyAsync(path);
-        await using ServiceProvider provider = Services(path);
+        // Arrange
+        var path = Path.Combine(_directory.Path, "epic.db");
+        await Epic.Testing.TestDatabase.CreateAsync(path);
+        await using ServiceProvider provider = Sut;
         IWorkspaceRegistrationStorageService store = provider.GetRequiredService<IWorkspaceRegistrationStorageService>();
         var id = Guid.NewGuid();
         var organization = Guid.NewGuid();
@@ -162,18 +174,23 @@ public sealed class WorkspaceEfPersistenceTests
             return store.TryRegister(candidate.Workspace, candidate.Paths, CancellationToken.None);
         })).ToArray();
         start.Set();
-        Assert.All(await Task.WhenAll(attempts), Assert.True);
-        RegisteredWorkspace registered = Assert.Single(store.List(organization));
-        RegisteredRepository repository = Assert.Single(registered.Repositories);
-        Assert.Contains(candidates, candidate => candidate.Paths.ContainsKey(repository.Id));
+
+        // Act
+        var actual = await Task.WhenAll(attempts);
+
+        // Assert
+        await Assert.That(actual).All(succeeded => succeeded);
+        RegisteredWorkspace registered = await Assert.That(store.List(organization)).HasSingleItem();
+        RegisteredRepository repository = await Assert.That(registered.Repositories).HasSingleItem();
+        await Assert.That(candidates).Contains(candidate => candidate.Paths.ContainsKey(repository.Id));
     }
 
-    [Fact]
+    [Test]
     public async Task Registration_RollsBackEveryRowWhenARepositoryConflicts()
     {
-        using var directory = new TemporaryDirectory();
-        var path = Path.Combine(directory.Path, "epic.db");
-        await EpicDatabaseMigrator.ApplyAsync(path);
+        // Arrange
+        var path = Path.Combine(_directory.Path, "epic.db");
+        await Epic.Testing.TestDatabase.CreateAsync(path);
         var organization = Guid.NewGuid();
         var conflictId = Guid.NewGuid();
         await using (EpicDbContext db = EpicDbContextFactory.Create(path))
@@ -181,39 +198,49 @@ public sealed class WorkspaceEfPersistenceTests
             db.InsertRepository(conflictId.ToString("D"), organization.ToString("D"), "Local", "Retained");
         }
 
-        await using ServiceProvider provider = Services(path);
+        await using ServiceProvider provider = Sut;
         IWorkspaceRegistrationStorageService store = provider.GetRequiredService<IWorkspaceRegistrationStorageService>();
         (WorkspaceAggregate Workspace, Dictionary<Guid, (string Path, string? ShortName)> Paths) candidate = Candidate(Guid.NewGuid(), organization, true);
         candidate.Workspace.AssignRepository(new(conflictId, organization), "Conflict");
         candidate.Paths.Add(conflictId, ("C:/conflict", "CONFLICT"));
-        Assert.Throws<DbUpdateException>(() => store.TryRegister(candidate.Workspace, candidate.Paths, CancellationToken.None));
+
+        // Act
+        Func<bool> act = () => store.TryRegister(candidate.Workspace, candidate.Paths, CancellationToken.None);
+
+        // Assert
+        await Assert.That(act).ThrowsExactly<DbUpdateException>();
         IWorkspaceCatalogQueryService catalog = new SqliteWorkspaceCatalogQueryService(path);
-        Assert.Null(catalog.FindWorkspace(candidate.Workspace.Id));
-        Assert.Null(catalog.FindRepository(candidate.Paths.Keys.Single(key => key != conflictId)));
-        Assert.NotNull(catalog.FindRepository(conflictId));
-        Assert.Empty(store.List(organization));
+        await Assert.That(catalog.FindWorkspace(candidate.Workspace.Id)).IsNull();
+        await Assert.That(catalog.FindRepository(candidate.Paths.Keys.Single(key => key != conflictId))).IsNull();
+        await Assert.That(catalog.FindRepository(conflictId)).IsNotNull();
+        await Assert.That(store.List(organization)).IsEmpty();
     }
 
-    [Fact]
+    [Test]
     public async Task Registration_CancellationLeavesNoWorkspace()
     {
-        using var directory = new TemporaryDirectory();
-        var path = Path.Combine(directory.Path, "epic.db");
-        await EpicDatabaseMigrator.ApplyAsync(path);
-        await using ServiceProvider provider = Services(path);
+        // Arrange
+        var path = Path.Combine(_directory.Path, "epic.db");
+        await Epic.Testing.TestDatabase.CreateAsync(path);
+        await using ServiceProvider provider = Sut;
         IWorkspaceRegistrationStorageService store = provider.GetRequiredService<IWorkspaceRegistrationStorageService>();
         (WorkspaceAggregate Workspace, Dictionary<Guid, (string Path, string? ShortName)> Paths) candidate = Candidate(Guid.NewGuid(), Guid.NewGuid(), true);
-        Assert.ThrowsAny<OperationCanceledException>(() =>
-            store.TryRegister(candidate.Workspace, candidate.Paths, new CancellationToken(true)));
-        Assert.Null(new SqliteWorkspaceCatalogQueryService(path).FindWorkspace(candidate.Workspace.Id));
+
+        // Act
+        Func<bool> act = () =>
+            store.TryRegister(candidate.Workspace, candidate.Paths, new CancellationToken(true));
+
+        // Assert
+        await Assert.That(act).Throws<OperationCanceledException>();
+        await Assert.That(new SqliteWorkspaceCatalogQueryService(path).FindWorkspace(candidate.Workspace.Id)).IsNull();
     }
 
-    [Fact]
+    [Test]
     public async Task ReviewRegistration_RejectsRepositoriesTheCatalogDoesNotKnow()
     {
-        using var directory = new TemporaryDirectory();
-        string path = Path.Combine(directory.Path, "epic.db");
-        await EpicDatabaseMigrator.ApplyAsync(path);
+        // Arrange
+        string path = Path.Combine(_directory.Path, "epic.db");
+        await Epic.Testing.TestDatabase.CreateAsync(path);
         var services = new ServiceCollection();
         services.AddWorkspacePersistence(path);
         services.AddReviewsPersistence(path);
@@ -223,34 +250,38 @@ public sealed class WorkspaceEfPersistenceTests
         var request = new Epic.Reviews.Contracts.Findings.RegisterFindingRequest("independent-operation", "Title", "Description", "Owner",
             "repository", "revision", 1, "High", "", repository);
 
+        // Act
         // Admission goes through the catalog port; the Findings table never gains a foreign key into the Workspace tables.
-        await Assert.ThrowsAsync<ReviewValidationException>(() => service.RegisterAsync(request, CancellationToken.None).AsTask());
-        Assert.Null(provider.GetRequiredService<IWorkspaceCatalogQueryService>().FindRepository(repository));
+        Func<Task> act = () => service.RegisterAsync(request, CancellationToken.None).AsTask();
+
+        // Assert
+        await Assert.That(act).ThrowsExactly<ReviewValidationException>();
+        await Assert.That(provider.GetRequiredService<IWorkspaceCatalogQueryService>().FindRepository(repository)).IsNull();
         await using (EpicDbContext rejected = EpicDbContextFactory.Create(path))
         {
-            Assert.Equal(0, await rejected.Database.SqlQueryRaw<int>("SELECT count(*) AS Value FROM Findings").SingleAsync());
+            await Assert.That(await rejected.Database.SqlQueryRaw<int>("SELECT count(*) AS Value FROM Findings").SingleAsync()).IsEqualTo(0);
             rejected.InsertRepository(repository.ToString("D"), WorkspaceCatalogScope.OrganizationId.ToString("D"), "Local");
         }
 
         FindingResponse finding = await service.RegisterAsync(request, CancellationToken.None);
-        Assert.Equal(finding, await service.RegisterAsync(request, CancellationToken.None));
-        Assert.Empty(provider.GetRequiredService<IWorkspaceCatalogQueryService>().ListWorkspaces());
+        await Assert.That(await service.RegisterAsync(request, CancellationToken.None)).IsEqualTo(finding);
+        await Assert.That(provider.GetRequiredService<IWorkspaceCatalogQueryService>().ListWorkspaces()).IsEmpty();
         await using EpicDbContext db = EpicDbContextFactory.Create(path);
-        Assert.Equal(1, await db.Database.SqlQueryRaw<int>("SELECT count(*) AS Value FROM Findings").SingleAsync());
+        await Assert.That(await db.Database.SqlQueryRaw<int>("SELECT count(*) AS Value FROM Findings").SingleAsync()).IsEqualTo(1);
     }
 
-    [Theory]
-    [InlineData("Workspaces", "Name")]
-    [InlineData("WorkspaceRepositories", "CheckoutPath")]
-    [InlineData("Repositories", "ShortName")]
-    [InlineData("RepositoryRemotes", "Ordinal")]
-    [InlineData("ProviderConnections", "ServiceUrl")]
-    [InlineData("WorkspaceContextBindings", "WorkspaceId")]
+    [Test]
+    [Arguments("Workspaces", "Name")]
+    [Arguments("WorkspaceRepositories", "CheckoutPath")]
+    [Arguments("Repositories", "ShortName")]
+    [Arguments("RepositoryRemotes", "Ordinal")]
+    [Arguments("ProviderConnections", "ServiceUrl")]
+    [Arguments("WorkspaceContextBindings", "WorkspaceId")]
     public async Task SchemaVerification_RejectsAMissingColumnInEveryWorkspaceTable(string table, string column)
     {
-        using var directory = new TemporaryDirectory();
-        var path = Path.Combine(directory.Path, "epic.db");
-        await EpicDatabaseMigrator.ApplyAsync(path);
+        // Arrange
+        var path = Path.Combine(_directory.Path, "epic.db");
+        await Epic.Testing.TestDatabase.CreateAsync(path);
         await WorkspacePersistence.VerifySchemaAsync(path, CancellationToken.None);
         await using (EpicDbContext db = EpicDbContextFactory.Create(path))
         {
@@ -266,9 +297,13 @@ public sealed class WorkspaceEfPersistenceTests
             });
         }
 
-        SqliteSchemaException error = await Assert.ThrowsAsync<SqliteSchemaException>(() =>
-            WorkspacePersistence.VerifySchemaAsync(path, CancellationToken.None).AsTask());
-        Assert.StartsWith($"Missing database column {table}.{column}.", error.Message, StringComparison.Ordinal);
+        // Act
+        Func<Task> act = () =>
+            WorkspacePersistence.VerifySchemaAsync(path, CancellationToken.None).AsTask();
+
+        // Assert
+        SqliteSchemaException error = (await Assert.That(act).ThrowsExactly<SqliteSchemaException>())!;
+        await Assert.That(error.Message).StartsWith($"Missing database column {table}.{column}.", StringComparison.Ordinal);
     }
 
     private static ServiceProvider Services(string path)

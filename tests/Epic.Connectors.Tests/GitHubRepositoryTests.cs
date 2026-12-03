@@ -1,44 +1,49 @@
 using System.Text.Json;
 using Epic.Reviews.Contracts.PullRequests;
 using Epic.Reviews.Contracts.Repositories;
-using Xunit;
 
 namespace Epic.Connectors.Tests;
 
 /// <summary>
 /// Pins GitHub repository discovery for one account.
 /// </summary>
-[Trait("Requirement", "github-repositories")]
-public sealed class GitHubRepositoryTests
+[Property("Requirement", "github-repositories")]
+public sealed class GitHubRepositoryTests : IDisposable
 {
+    private readonly GitHubTestApi _api = new();
+    private GitHubTestConnection Sut => _api.Connect();
+    public void Dispose() => _api.Dispose();
+
     /// <summary>
     /// Rejects a malformed account name and a cancelled call before any request.
     /// </summary>
-    [Fact]
+    [Test]
     public async Task Repositories_RejectsMalformedAccountNamesBeforeCredentials()
     {
-        using var api = new GitHubTestApi();
-        using GitHubTestConnection connection = api.Connect(() => throw new InvalidOperationException("Credentials must remain unread."));
+        // Arrange
+        using GitHubTestConnection connection = _api.Connect(() => throw new InvalidOperationException("Credentials must remain unread."));
         IRepositoryService service = connection.Repositories;
-        await Assert.ThrowsAsync<ArgumentException>(() => service.ListAsync("team/../other", CancellationToken.None));
-        await Assert.ThrowsAnyAsync<OperationCanceledException>(() => service.ListAsync("team", new CancellationToken(true)));
-        Assert.Empty(api.Requests);
+
+        // Act
+        Func<Task> act = () => service.ListAsync("team/../other", CancellationToken.None);
+
+        // Assert
+        await Assert.That(act).ThrowsExactly<ArgumentException>();
+        await Assert.That(() => service.ListAsync("team", new CancellationToken(true))).Throws<OperationCanceledException>();
+        await Assert.That(_api.Requests).IsEmpty();
     }
 
     /// <summary>
     /// Follows the GraphQL cursor across pages, keeps a repository without a default branch and keeps ids
     /// beyond the 32-bit range as text.
     /// </summary>
-    [Fact]
+    [Test]
     public async Task Repositories_PaginatesVisibleRepositoriesAndRetainsEmptyRepositoryMetadata()
     {
-        using var api = new GitHubTestApi
+        // Arrange
+        _api.Respond = (_, body) =>
         {
-            Respond = (_, body) =>
-        {
-            Assert.Contains("ownerAffiliations: OWNER", body.GetProperty("query").GetString());
             JsonElement variables = body.GetProperty("variables");
-            Assert.Equal("team", variables.GetProperty("owner").GetString());
             var first = variables.GetProperty("cursor").ValueKind == JsonValueKind.Null;
             return new
             {
@@ -54,28 +59,39 @@ public sealed class GitHubRepositoryTests
                     }
                 }
             };
-        }
         };
-        using GitHubTestConnection connection = api.Connect();
+        using GitHubTestConnection connection = Sut;
+
+        // Act
         IReadOnlyList<RepositoryInfoDto> result = await connection.Repositories.ListAsync("team", CancellationToken.None);
-        Assert.Equal(2, result.Count);
-        Assert.Equal("main", result[0].DefaultBranch);
-        Assert.Null(result[1].DefaultBranch);
-        Assert.Equal("2147483648", result[1].Id);
-        Assert.Equal(2, api.Requests.Count);
+
+        // Assert
+        await Assert.That(_api.Requests).All(request => request.Body.GetProperty("variables").GetProperty("owner").GetString() == "team");
+        await Assert.That(_api.Requests.First().Body.GetProperty("query").GetString()).Contains("ownerAffiliations: OWNER");
+        await Assert.That(result.Count).IsEqualTo(2);
+        await Assert.That(result[0].DefaultBranch).IsEqualTo("main");
+        await Assert.That(result[1].DefaultBranch).IsNull();
+        await Assert.That(result[1].Id).IsEqualTo("2147483648");
+        await Assert.That(_api.Requests.Count).IsEqualTo(2);
     }
 
     /// <summary>
     /// Fails on an unknown account, and on a page that announces more with a cursor that does not advance.
     /// </summary>
-    [Fact]
+    [Test]
     public async Task Repositories_RejectsMissingAccountsAndBrokenPagination()
     {
-        using var api = new GitHubTestApi { Respond = (_, _) => new { data = new { repositoryOwner = (object?)null } } };
-        using GitHubTestConnection connection = api.Connect();
+        // Arrange
+        _api.Respond = (_, _) => new { data = new { repositoryOwner = (object?)null } };
+        using GitHubTestConnection connection = Sut;
         IRepositoryService service = connection.Repositories;
-        await Assert.ThrowsAsync<PullRequestAccessException>(() => service.ListAsync("missing", CancellationToken.None));
-        api.Respond = (_, _) => new
+
+        // Act
+        Func<Task> act = () => service.ListAsync("missing", CancellationToken.None);
+
+        // Assert
+        await Assert.That(act).ThrowsExactly<PullRequestAccessException>();
+        _api.Respond = (_, _) => new
         {
             data = new
             {
@@ -89,7 +105,7 @@ public sealed class GitHubRepositoryTests
                 }
             }
         };
-        await Assert.ThrowsAsync<PullRequestAccessException>(() => service.ListAsync("team", CancellationToken.None));
-        Assert.Equal(3, api.Requests.Count);
+        await Assert.That(() => service.ListAsync("team", CancellationToken.None)).ThrowsExactly<PullRequestAccessException>();
+        await Assert.That(_api.Requests.Count).IsEqualTo(3);
     }
 }

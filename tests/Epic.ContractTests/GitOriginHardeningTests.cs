@@ -1,47 +1,36 @@
 using Epic.Infra.Git;
-using Xunit;
 
 namespace Epic.ContractTests;
 
 /// <summary>
-/// Keeps tests that change the process environment from running beside other collections.
-/// </summary>
-[CollectionDefinition(Name, DisableParallelization = true)]
-public sealed class ProcessEnvironmentCollection
-{
-    /// <summary>
-    /// Names the collection for tests that set process environment variables.
-    /// </summary>
-    public const string Name = "Process environment";
-}
-
-/// <summary>
 /// Verifies that the origin query uses the same hardened Git start as checkout reads.
 /// </summary>
-[Trait("Requirement", "git-origin-hardening")]
-[Collection(ProcessEnvironmentCollection.Name)]
+[Property("Requirement", "git-origin-hardening")]
+[NotInParallel]
 public sealed class GitOriginHardeningTests
 {
+    private GitOriginQueryService Sut { get; } = new GitOriginQueryService();
+
     /// <summary>
     /// Git honors an inherited GIT_DIR over its working directory, so the query must remove it.
     /// </summary>
-    [Fact]
-    public async Task Origin_IgnoresAGitDirectoryInheritedFromTheHostEnvironment()
+    [Test]
+    public async Task Origin_IgnoresAGitDirectoryInheritedFromTheHostEnvironment(CancellationToken cancellationToken)
     {
+        // Arrange
         using var registered = new TemporaryDirectory();
         using var other = new TemporaryDirectory();
-        CancellationToken cancellation = TestContext.Current.CancellationToken;
-        await GitOriginFixture.WriteAsync(registered.Path, "https://github.com/example/registered", cancellation);
-        await GitOriginFixture.WriteAsync(other.Path, "https://github.com/example/other", cancellation);
+        await GitOriginFixture.WriteAsync(registered.Path, "https://github.com/example/registered", cancellationToken);
+        await GitOriginFixture.WriteAsync(other.Path, "https://github.com/example/other", cancellationToken);
         string? previous = Environment.GetEnvironmentVariable("GIT_DIR");
         Environment.SetEnvironmentVariable("GIT_DIR", Path.Combine(other.Path, ".git"));
         try
         {
-            using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(15));
+            // Act
+            string origin = await Sut.GetOriginAsync(registered.Path, cancellationToken);
 
-            string origin = await new GitOriginQueryService().GetOriginAsync(registered.Path, timeout.Token);
-
-            Assert.Equal("https://github.com/example/registered", origin);
+            // Assert
+            await Assert.That(origin).IsEqualTo("https://github.com/example/registered");
         }
         finally
         {

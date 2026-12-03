@@ -5,68 +5,90 @@ using Epic.Mcp;
 using Epic.Modules.Index;
 using Epic.Testing;
 using ModelContextProtocol.Server;
-using Xunit;
 
 namespace Epic.Architecture.Tests;
 
-[Trait("Requirement", "index-module")]
+[Property("Requirement", "index-module")]
 public sealed class IndexModuleTests
 {
-    [Fact]
-    public void EntryPoint_OwnsTheModuleWithoutASecondModuleInTheFeatureLibrary()
-    {
-        Assembly entryAssembly = typeof(IndexModule).Assembly;
-        Assert.Equal("Epic.Modules.Index", entryAssembly.GetName().Name);
-        Assert.Equal(typeof(IndexModule), Assert.Single(entryAssembly.GetTypes(),
-            type => typeof(IMcpModule).IsAssignableFrom(type)));
+    private static Assembly Sut => typeof(IndexModule).Assembly;
 
-        var featureAssembly = Assembly.Load("Epic.Index");
-        Assert.DoesNotContain(featureAssembly.GetTypes(), type => typeof(IMcpModule).IsAssignableFrom(type));
-        Assert.DoesNotContain(featureAssembly.GetReferencedAssemblies(),
-            reference => reference.Name is "Epic.Modules.Index" or "Epic.Index.Data.Sql" or "Epic.Infra.Sqlite" or "Epic.Mcp" or "ModelContextProtocol");
+    [Test]
+    public async Task EntryPoint_OwnsTheModuleWithoutASecondModuleInTheFeatureLibrary()
+    {
+        // Arrange
+        Assembly entryAssembly = Sut;
+
+        // Act
+        var actual = entryAssembly.GetName().Name;
+
+        // Assert
+        await Assert.That(actual).IsEqualTo("Epic.Modules.Index");
+        await Assert.That(entryAssembly.GetTypes().Where(type => typeof(IMcpModule).IsAssignableFrom(type)).Single()).IsEqualTo(typeof(IndexModule));
+
+        var featureAssembly = System.Reflection.Assembly.Load("Epic.Index");
+        await Assert.That(featureAssembly.GetTypes()).DoesNotContain(type => typeof(IMcpModule).IsAssignableFrom(type));
+        await Assert.That(featureAssembly.GetReferencedAssemblies()).DoesNotContain(reference => reference.Name is "Epic.Modules.Index" or "Epic.Index.Data.Sql" or "Epic.Infra.Sqlite" or "Epic.Mcp" or "ModelContextProtocol");
     }
 
-    [Fact]
-    public void FeatureAssembly_ExposesOnlyItsIntendedContracts()
+    [Test]
+    public async Task FeatureAssembly_ExposesOnlyItsIntendedContracts()
     {
-        Assert.True(typeof(IIndexDocumentStore).IsPublic);
+        // Arrange
+
+        // Act
+        var actual = typeof(IIndexDocumentStore).IsPublic;
+
+        // Assert
+        await Assert.That(actual).IsTrue();
         // The SQL adapter publishes its data model and its registration only; stores, rows and the context stay internal.
-        Assert.Equal(new[] { "IndexDataModel", "IndexSqlRegistration" },
-            Assembly.Load("Epic.Index.Data.Sql").GetExportedTypes().Select(type => type.Name).Order(StringComparer.Ordinal));
+        await Assert.That(System.Reflection.Assembly.Load("Epic.Index.Data.Sql").GetExportedTypes().Select(type => type.Name).Order(StringComparer.Ordinal)).IsEquivalentTo(new[] { "IndexDataModel", "IndexSqlRegistration" }, CollectionOrdering.Matching);
     }
 
-    [Fact]
-    public void ModuleAssembly_OwnsReaderResourcesInsteadOfTheFeatureLibrary()
+    [Test]
+    public async Task ModuleAssembly_OwnsReaderResourcesInsteadOfTheFeatureLibrary()
     {
-        Assert.Equal(new[] { "index.html", "mermaid.js" },
-            typeof(IndexModule).Assembly.GetManifestResourceNames().Order(StringComparer.Ordinal));
-        Assert.Empty(Assembly.Load("Epic.Index").GetManifestResourceNames());
+        // Arrange
+
+        // Act
+        IOrderedEnumerable<string> actual = Sut.GetManifestResourceNames().Order(StringComparer.Ordinal);
+
+        // Assert
+        await Assert.That(actual).IsEquivalentTo(new[] { "index.html", "mermaid.js" }, CollectionOrdering.Matching);
+        await Assert.That(System.Reflection.Assembly.Load("Epic.Index").GetManifestResourceNames()).IsEmpty();
     }
 
-    [Fact]
-    public void ModuleAssembly_OwnsEveryIndexToolDefinition()
+    [Test]
+    public async Task ModuleAssembly_OwnsEveryIndexToolDefinition()
     {
+        // Arrange
         static IEnumerable<MethodInfo> ToolMethods(Assembly assembly) => assembly.GetTypes()
             .SelectMany(type => type.GetMethods(BindingFlags.Public | BindingFlags.Instance | BindingFlags.DeclaredOnly))
             .Where(method => method.GetCustomAttribute<McpServerToolAttribute>() is not null);
 
-        MethodInfo[] methods = ToolMethods(typeof(IndexModule).Assembly).ToArray();
-        Assert.Contains(methods, method => method.GetCustomAttribute<McpServerToolAttribute>()!.Name == "index_open");
-        Assert.Contains(methods, method => method.GetCustomAttribute<McpServerToolAttribute>()!.Name == "index_upload");
-        Assert.Contains(methods, method => method.GetCustomAttribute<McpServerToolAttribute>()!.Name == "index_dossier_save");
-        Assert.Equal(new IndexModule().Features.Where(feature => feature.Kind == "tool").Select(feature => feature.Name).Order(StringComparer.Ordinal),
-            methods.Select(method => method.GetCustomAttribute<McpServerToolAttribute>()!.Name).Order(StringComparer.Ordinal));
-        Assert.Empty(ToolMethods(Assembly.Load("Epic.Index")));
+        // Act
+        MethodInfo[] methods = ToolMethods(Sut).ToArray();
+
+        // Assert
+        await Assert.That(methods).Contains(method => method.GetCustomAttribute<McpServerToolAttribute>()!.Name == "index_open");
+        await Assert.That(methods).Contains(method => method.GetCustomAttribute<McpServerToolAttribute>()!.Name == "index_upload");
+        await Assert.That(methods).Contains(method => method.GetCustomAttribute<McpServerToolAttribute>()!.Name == "index_dossier_save");
+        await Assert.That(methods.Select(method => method.GetCustomAttribute<McpServerToolAttribute>()!.Name!).Order(StringComparer.Ordinal)).IsEquivalentTo(new IndexModule().Features.Where(feature => feature.Kind == "tool").Select(feature => feature.Name).Order(StringComparer.Ordinal), CollectionOrdering.Matching);
+        await Assert.That(ToolMethods(System.Reflection.Assembly.Load("Epic.Index"))).IsEmpty();
     }
 
-    [Fact]
-    public void FeatureProject_DoesNotBuildTheFrontendOrReferenceTheMcpSdk()
+    [Test]
+    public async Task FeatureProject_DoesNotBuildTheFrontendOrReferenceTheMcpSdk()
     {
+        // Arrange
         var project = XDocument.Load(Path.Combine(RepositoryPaths.Root, "src", "Epic.Index", "Epic.Index.csproj"));
-        Assert.Empty(project.Descendants("EmbeddedResource"));
-        Assert.DoesNotContain(project.Descendants("Exec"),
-            command => ((string?)command.Attribute("Command"))?.Contains("npm", StringComparison.OrdinalIgnoreCase) == true);
-        Assert.DoesNotContain(project.Descendants("PackageReference"),
-            reference => ((string?)reference.Attribute("Include"))?.StartsWith("ModelContextProtocol", StringComparison.Ordinal) == true);
+
+        // Act
+        IEnumerable<XElement> actual = project.Descendants("EmbeddedResource");
+
+        // Assert
+        await Assert.That(actual).IsEmpty();
+        await Assert.That(project.Descendants("Exec")).DoesNotContain(command => ((string?)command.Attribute("Command"))?.Contains("npm", StringComparison.OrdinalIgnoreCase) == true);
+        await Assert.That(project.Descendants("PackageReference")).DoesNotContain(reference => ((string?)reference.Attribute("Include"))?.StartsWith("ModelContextProtocol", StringComparison.Ordinal) == true);
     }
 }

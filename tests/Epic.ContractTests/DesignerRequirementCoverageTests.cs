@@ -1,5 +1,5 @@
+using System.Reflection;
 using Epic.Testing;
-using Xunit;
 
 namespace Epic.ContractTests;
 
@@ -8,10 +8,19 @@ namespace Epic.ContractTests;
 /// </summary>
 public sealed class DesignerRequirementCoverageTests
 {
-    /// <summary>
-    /// Verifies the requirement annotations on Designer's application and provider tests.
-    /// </summary>
-    [Fact]
-    public Task DesignerContractTests_CoverTheAssignedRequirements() =>
-        DesignerRequirementCoverage.VerifyAsync("contract", TestContext.Current.CancellationToken, typeof(DesignerTests), typeof(DesignerProviderTests));
+    private static IEnumerable<MethodInfo> Sut => DesignerRequirementCoverage.TestCases(typeof(DesignerTests), typeof(DesignerProviderTests));
+
+    [Test]
+    public async Task CompiledTests_CoverEveryAssignedDesignerRequirement(CancellationToken cancellationToken)
+    {
+        // Arrange
+        string[] assigned = await DesignerRequirementCoverage.AssignedAsync("contract", cancellationToken);
+
+        // Act
+        string[][] coverage = Sut.Select(test => test.GetCustomAttributes<EpicRequirementAttribute>().Select(rule => rule.Id).ToArray()).ToArray();
+
+        // Assert
+        await Assert.That(coverage).DoesNotContain(ids => ids.Length == 0);
+        await Assert.That(coverage.SelectMany(ids => ids).Distinct()).IsEquivalentTo(assigned, CollectionOrdering.Any);
+    }
 }

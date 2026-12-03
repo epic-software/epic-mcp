@@ -4,6 +4,7 @@ param(
   [string]$Output = 'artifacts/epic',
   [string]$Configuration = 'Release',
   [string]$Runtime,
+  [switch]$NoBuild,
   [switch]$SelfContained
 )
 $ErrorActionPreference = 'Stop'
@@ -19,6 +20,7 @@ if ($SelfContained -and -not $Runtime) { throw 'Self-contained publish requires 
 New-Item -ItemType Directory -Force -Path $destination | Out-Null
 $common = @('-c', $Configuration, '--self-contained', $SelfContained.IsPresent.ToString().ToLowerInvariant(),
   '--disable-build-servers', '-m:1', '-p:UseSharedCompilation=false', '-p:PublishTrimmed=false', '-p:PublishSingleFile=false', '-p:PublishAot=false')
+if ($NoBuild) { $common += '--no-build' }
 if ($Runtime) { $common += @('-r', $Runtime) }
 foreach ($project in 'Epic.Mcp.Host', 'Epic.Database.Migrations') {
   & $Dotnet publish (Join-Path $repository "src/$project/$project.csproj") @common -o $destination

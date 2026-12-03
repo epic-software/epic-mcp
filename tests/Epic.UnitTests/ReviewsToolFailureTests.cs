@@ -9,155 +9,202 @@ using Epic.Testing;
 using Microsoft.Extensions.DependencyInjection;
 using ModelContextProtocol;
 using ModelContextProtocol.Protocol;
-using Xunit;
 
 namespace Epic.UnitTests;
 
 /// <summary>
 /// Every Reviews tool reports the same business failures in the same words, and nothing else.
 /// </summary>
-[Trait("Boundary", "Unit")]
-[Trait("Requirement", "reviews-tool-failures")]
+[Property("Boundary", "Unit")]
+[Property("Requirement", "reviews-tool-failures")]
 public sealed class ReviewsToolFailureTests
 {
+    private ReviewsModule Sut { get; } = new();
+
     private const string FlagMessage = "Flag registration outcome is uncertain. Retry with the same Flag ID.";
     private static readonly Guid Workspace = new("10000000-0000-0000-0000-0000000000bb");
 
-    public static TheoryData<Exception, ModuleFailure, string> BusinessFailures => new()
-    {
-        { new ReviewValidationException("Choose a repository registered in the selected workspace."), ModuleFailure.Validation, "Choose a repository registered in the selected workspace." },
-        { new ReviewNotFoundException("The Finding is unavailable in this workspace."), ModuleFailure.NotFound, "The Finding is unavailable in this workspace." },
-        { new FlagNotFoundException("flag-1"), ModuleFailure.NotFound, "Flag 'flag-1' does not exist in the selected workspace." },
-        { new ReviewConflictException("This Flag ID already belongs to a different registration."), ModuleFailure.Conflict, "This Flag ID already belongs to a different registration." },
-        { new FlagDecisionConflictException("flag-1"), ModuleFailure.Conflict, "Flag 'flag-1' already has a different decision." },
-        { new ReviewStorageException(ReviewStorageFailure.Unavailable, "The review store is unavailable or contains invalid data.", new IOException("disk")), ModuleFailure.Unavailable, "MOD101: The review store is unavailable or contains invalid data." },
-        { new ReviewStorageException(ReviewStorageFailure.OutcomeUnknown, FlagMessage, new IOException("disk")), ModuleFailure.OutcomeUnknown, "MOD102: " + FlagMessage }
-    };
+    public static IEnumerable<Func<(Exception, ModuleFailure, string)>> BusinessFailures() =>
+    [
+        () => (new ReviewValidationException("Choose a repository registered in the selected workspace."), ModuleFailure.Validation, "Choose a repository registered in the selected workspace."),
+        () => (new ReviewNotFoundException("The Finding is unavailable in this workspace."), ModuleFailure.NotFound, "The Finding is unavailable in this workspace."),
+        () => (new FlagNotFoundException("flag-1"), ModuleFailure.NotFound, "Flag 'flag-1' does not exist in the selected workspace."),
+        () => (new ReviewConflictException("This Flag ID already belongs to a different registration."), ModuleFailure.Conflict, "This Flag ID already belongs to a different registration."),
+        () => (new FlagDecisionConflictException("flag-1"), ModuleFailure.Conflict, "Flag 'flag-1' already has a different decision."),
+        () => (new ReviewStorageException(ReviewStorageFailure.Unavailable, "The review store is unavailable or contains invalid data.", new IOException("disk")), ModuleFailure.Unavailable, "MOD101: The review store is unavailable or contains invalid data."),
+        () => (new ReviewStorageException(ReviewStorageFailure.OutcomeUnknown, FlagMessage, new IOException("disk")), ModuleFailure.OutcomeUnknown, "MOD102: " + FlagMessage)
+    ];
 
-    [Fact]
+    [Test]
     public async Task FlagsRegister_UncertainCommit_TellsTheCallerToRetryWithTheFlagIdentity()
     {
+        // Arrange
         var failure = new ReviewStorageException(ReviewStorageFailure.OutcomeUnknown, FlagMessage, new IOException("disk"));
 
-        ModuleOperationException error = await Assert.ThrowsAsync<ModuleOperationException>(() => RegisterFlagAsync(failure));
+        // Act
+        Func<Task> act = () => RegisterFlagAsync(failure);
 
-        Assert.Equal(ModuleFailure.OutcomeUnknown, error.Failure);
-        Assert.Equal("MOD102: " + FlagMessage, error.Message);
-        Assert.DoesNotContain("operation key", error.Message, StringComparison.OrdinalIgnoreCase);
-        Assert.Same(failure, error.InnerException);
+        // Assert
+        ModuleOperationException error = (await Assert.That(act).ThrowsExactly<ModuleOperationException>())!;
+
+        await Assert.That(error.Failure).IsEqualTo(ModuleFailure.OutcomeUnknown);
+        await Assert.That(error.Message).IsEqualTo("MOD102: " + FlagMessage);
+        await Assert.That(error.Message).DoesNotContain("operation key", StringComparison.OrdinalIgnoreCase);
+        await Assert.That(error.InnerException).IsSameReferenceAs(failure);
     }
 
-    [Theory]
-    [MemberData(nameof(BusinessFailures))]
+    [Test]
+    [MethodDataSource(nameof(BusinessFailures))]
     public async Task TypedTool_BusinessFailure_IsClassifiedWithItsOwnMessage(Exception failure, ModuleFailure expected, string message)
     {
-        ModuleOperationException error = await Assert.ThrowsAsync<ModuleOperationException>(() => RegisterFlagAsync(failure));
+        // Arrange
 
-        Assert.Equal(expected, error.Failure);
-        Assert.Equal(message, error.Message);
+        // Act
+        Func<Task> act = () => RegisterFlagAsync(failure);
+
+        // Assert
+        ModuleOperationException error = (await Assert.That(act).ThrowsExactly<ModuleOperationException>())!;
+
+        await Assert.That(error.Failure).IsEqualTo(expected);
+        await Assert.That(error.Message).IsEqualTo(message);
     }
 
-    [Theory]
-    [MemberData(nameof(BusinessFailures))]
+    [Test]
+    [MethodDataSource(nameof(BusinessFailures))]
     public async Task ResultTool_BusinessFailure_ReturnsTheSameMessageAsATypedTool(Exception failure, ModuleFailure expected, string message)
     {
+        // Arrange
+
+        // Act
         CallToolResult result = await DecideFlagAsync(failure, new Authorization());
 
-        Assert.True(result.IsError);
-        Assert.Equal(message, Assert.IsType<TextContentBlock>(Assert.Single(result.Content)).Text);
-        Assert.Equal(expected == ModuleFailure.OutcomeUnknown ? "Unknown" : "Rejected",
-            result.StructuredContent!.Value.GetProperty("writeOutcome").GetString());
+        // Assert
+        await Assert.That(result.IsError).IsTrue();
+        await Assert.That(((await Assert.That(result.Content.Single()).IsTypeOf<TextContentBlock>())!).Text).IsEqualTo(message);
+        await Assert.That(result.StructuredContent!.Value.GetProperty("writeOutcome").GetString()).IsEqualTo(expected == ModuleFailure.OutcomeUnknown ? "Unknown" : "Rejected");
     }
 
-    [Fact]
+    [Test]
     public async Task TypedTool_ProgrammingError_IsNotReportedAsInvalidInput()
     {
+        // Arrange
         var bug = new ArgumentNullException("source", "internal detail");
 
-        ArgumentNullException error = await Assert.ThrowsAsync<ArgumentNullException>(() => RegisterFlagAsync(bug));
+        // Act
+        Func<Task> act = () => RegisterFlagAsync(bug);
 
-        Assert.Same(bug, error);
+        // Assert
+        ArgumentNullException error = (await Assert.That(act).ThrowsExactly<ArgumentNullException>())!;
+
+        await Assert.That(error).IsSameReferenceAs(bug);
     }
 
-    [Fact]
+    [Test]
     public async Task ResultTool_ProgrammingError_IsNotReportedAsInvalidInput()
     {
+        // Arrange
         var bug = new ArgumentException("internal detail");
 
-        ArgumentException error = await Assert.ThrowsAsync<ArgumentException>(() => DecideFlagAsync(bug, new Authorization()));
+        // Act
+        Func<Task> act = () => DecideFlagAsync(bug, new Authorization());
 
-        Assert.Same(bug, error);
+        // Assert
+        ArgumentException error = (await Assert.That(act).ThrowsExactly<ArgumentException>())!;
+
+        await Assert.That(error).IsSameReferenceAs(bug);
     }
 
-    [Fact]
+    [Test]
     public async Task ResultTool_Cancellation_Propagates()
     {
-        await Assert.ThrowsAsync<OperationCanceledException>(() => DecideFlagAsync(new OperationCanceledException(), new Authorization()));
+        // Arrange
+
+        // Act
+        Func<Task> act = () => DecideFlagAsync(new OperationCanceledException(), new Authorization());
+
+        // Assert
+        await Assert.That(act).ThrowsExactly<OperationCanceledException>();
     }
 
-    [Fact]
+    [Test]
     public async Task DeniedCapability_IsReportedInTheSameWordsByBothKindsOfTool()
     {
+        // Arrange
         var denied = new Authorization { Denied = "reviews.register" };
 
-        McpException typed = await Assert.ThrowsAsync<McpException>(() => RegisterFlagAsync(new InvalidOperationException("must not run"), denied));
+        // Act
+        Func<Task> act = () => RegisterFlagAsync(new InvalidOperationException("must not run"), denied);
+
+        // Assert
+        McpException typed = (await Assert.That(act).ThrowsExactly<McpException>())!;
         CallToolResult result = await DecideFlagAsync(new InvalidOperationException("must not run"), denied);
 
-        Assert.Equal("Reviews access is not authorized.", typed.Message);
-        Assert.True(result.IsError);
-        Assert.Equal(typed.Message, Assert.IsType<TextContentBlock>(Assert.Single(result.Content)).Text);
-        Assert.Equal("Rejected", result.StructuredContent!.Value.GetProperty("writeOutcome").GetString());
+        await Assert.That(typed.Message).IsEqualTo("Reviews access is not authorized.");
+        await Assert.That(result.IsError).IsTrue();
+        await Assert.That(((await Assert.That(result.Content.Single()).IsTypeOf<TextContentBlock>())!).Text).IsEqualTo(typed.Message);
+        await Assert.That(result.StructuredContent!.Value.GetProperty("writeOutcome").GetString()).IsEqualTo("Rejected");
     }
 
-    [Fact]
+    [Test]
     public async Task DecideFlag_RecordsTheActorTheHostSupplies()
     {
+        // Arrange
         var decisions = new Decisions(null);
 
+        // Act
         CallToolResult result = await DecideFlagAsync(decisions, new Authorization());
 
-        Assert.NotEqual(true, result.IsError);
-        Assert.Equal("Test reviewer", decisions.Command!.DecidedBy);
-        Assert.Equal(Workspace, decisions.Command.WorkspaceId);
-        Assert.Equal(FlagVerdict.Dismissed, decisions.Command.Verdict);
-        Assert.Equal("reviewed-revision", decisions.Command.ExpectedRevisionId);
+        // Assert
+        await Assert.That(result.IsError).IsNotEqualTo(true);
+        await Assert.That(decisions.Command!.DecidedBy).IsEqualTo("Test reviewer");
+        await Assert.That(decisions.Command.WorkspaceId).IsEqualTo(Workspace);
+        await Assert.That(decisions.Command.Verdict).IsEqualTo(FlagVerdict.Dismissed);
+        await Assert.That(decisions.Command.ExpectedRevisionId).IsEqualTo("reviewed-revision");
     }
 
-    [Theory]
-    [InlineData("reviews.read", "[]", "Action input must be a JSON object.")]
-    [InlineData("reviews.read", "{}", "Action input requires the text property 'id'.")]
-    [InlineData("reviews.read", """{"id":null}""", "Action input requires the text property 'id'.")]
-    [InlineData("reviews.read", """{"id":7}""", "Action input property 'id' must be text.")]
-    [InlineData("reviews.query", """{"text":7}""", "Action input property 'text' must be text.")]
-    [InlineData("reviews.register", "null", "Action input requires a Finding registration.")]
-    [InlineData("reviews.register", """{"operationKey":7}""", "Action input is not a valid Finding registration.")]
-    public async Task HttpAction_MalformedInput_IsReportedAsValidationWithoutReachingTheUseCase(string action, string json, string message)
+    [Test]
+    [Arguments("reviews.read", "[]", "Action input must be a JSON object.")]
+    [Arguments("reviews.read", "{}", "Action input requires the text property 'id'.")]
+    [Arguments("reviews.read", """{"id":null}""", "Action input requires the text property 'id'.")]
+    [Arguments("reviews.read", """{"id":7}""", "Action input property 'id' must be text.")]
+    [Arguments("reviews.query", """{"text":7}""", "Action input property 'text' must be text.")]
+    [Arguments("reviews.register", "null", "Action input requires a Finding registration.")]
+    [Arguments("reviews.register", """{"operationKey":7}""", "Action input is not a valid Finding registration.")]
+    public async Task HttpAction_MalformedInput_IsReportedAsValidationWithoutReachingTheUseCase(string action, string json, string message, CancellationToken cancellationToken)
     {
+        // Arrange
         var findings = new Findings();
         using ServiceProvider services = ActionServices(findings);
         using var input = JsonDocument.Parse(json);
 
-        ModuleOperationException error = await Assert.ThrowsAsync<ModuleOperationException>(() =>
-            Actions(services).InvokeAsync(action, input.RootElement, TestContext.Current.CancellationToken).AsTask());
+        // Act
+        Func<Task<object?>> act = () =>
+            Actions(services).InvokeAsync(action, input.RootElement, cancellationToken).AsTask();
 
-        Assert.Equal(ModuleFailure.Validation, error.Failure);
-        Assert.Equal(message, error.Message);
-        Assert.Empty(findings.Calls);
+        // Assert
+        ModuleOperationException error = (await Assert.That(act).ThrowsExactly<ModuleOperationException>())!;
+
+        await Assert.That(error.Failure).IsEqualTo(ModuleFailure.Validation);
+        await Assert.That(error.Message).IsEqualTo(message);
+        await Assert.That(findings.Calls).IsEmpty();
     }
 
-    [Theory]
-    [InlineData("{}", null)]
-    [InlineData("""{"text":null}""", null)]
-    [InlineData("""{"text":"queue"}""", "queue")]
-    public async Task HttpAction_Query_PassesAnOptionalTextToTheUseCase(string json, string? expected)
+    [Test]
+    [Arguments("{}", null)]
+    [Arguments("""{"text":null}""", null)]
+    [Arguments("""{"text":"queue"}""", "queue")]
+    public async Task HttpAction_Query_PassesAnOptionalTextToTheUseCase(string json, string? expected, CancellationToken cancellationToken)
     {
+        // Arrange
         var findings = new Findings();
         using ServiceProvider services = ActionServices(findings);
         using var input = JsonDocument.Parse(json);
 
-        await Actions(services).InvokeAsync("reviews.query", input.RootElement, TestContext.Current.CancellationToken);
+        // Act
+        await Actions(services).InvokeAsync("reviews.query", input.RootElement, cancellationToken);
 
-        Assert.Equal(new[] { expected }, findings.Calls);
+        // Assert
+        await Assert.That(findings.Calls).IsEquivalentTo(new[] { expected }, CollectionOrdering.Matching);
     }
 
     private static ServiceProvider ActionServices(Findings findings)
@@ -170,25 +217,25 @@ public sealed class ReviewsToolFailureTests
         return services.BuildServiceProvider();
     }
 
-    private static IModuleActions Actions(ServiceProvider services) =>
-        Assert.Single(services.GetServices<IModuleActions>(), actions => actions.ModuleId == ReviewsModule.ModuleId);
+    private IModuleActions Actions(ServiceProvider services) =>
+        services.GetServices<IModuleActions>().Single(actions => actions.ModuleId == ReviewsModule.ModuleId);
 
-    private static Task<CallToolResult> RegisterFlagAsync(Exception failure, Authorization? authorization = null)
+    private Task<CallToolResult> RegisterFlagAsync(Exception failure, Authorization? authorization = null)
     {
         var request = new RegisterFlag("flag-1", Workspace, Guid.NewGuid(), "Title", "Description", "Raiser", "4f8a2c17cfc14e1dad44cf103ebc2edc19c74207", new EvidencePayload(new("Author")), Branch: "main");
         return RegisteredTools.InvokeAsync(new ReviewsModule(), services =>
         {
             services.AddSingleton<IFlagRegistrationService>(new Flags(failure));
             services.AddSingleton<ICapabilityAuthorization>(authorization ?? new Authorization());
-        }, "flags_register", new { request }, TestContext.Current.CancellationToken);
+        }, "flags_register", new { request }, TestContext.Current!.Execution.CancellationToken);
     }
 
-    private static Task<CallToolResult> DecideFlagAsync(Exception failure, Authorization authorization) =>
+    private Task<CallToolResult> DecideFlagAsync(Exception failure, Authorization authorization) =>
         DecideFlagAsync(new Decisions(failure), authorization);
 
-    private static Task<CallToolResult> DecideFlagAsync(Decisions decisions, Authorization authorization)
+    private Task<CallToolResult> DecideFlagAsync(Decisions decisions, Authorization authorization)
     {
-        var module = new ReviewsModule();
+        ReviewsModule module = Sut;
         module.AttachToApp("ui://test/workspace");
         return RegisteredTools.InvokeAsync(module, services =>
         {
@@ -198,7 +245,7 @@ public sealed class ReviewsToolFailureTests
             services.AddSingleton<IFindingIssueService>(new Unused());
             services.AddSingleton<IDecisionActor>(new Actor());
             services.AddSingleton<ICapabilityAuthorization>(authorization);
-        }, "workspace_flag_decide", new { workspaceId = Workspace, flagId = "flag-1", expectedRevisionId = "reviewed-revision", verdict = "Dismissed" }, TestContext.Current.CancellationToken);
+        }, "workspace_flag_decide", new { workspaceId = Workspace, flagId = "flag-1", expectedRevisionId = "reviewed-revision", verdict = "Dismissed" }, TestContext.Current!.Execution.CancellationToken);
     }
 
     private sealed class Flags(Exception failure) : IFlagRegistrationService

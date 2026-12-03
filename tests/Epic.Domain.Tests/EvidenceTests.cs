@@ -3,157 +3,210 @@ using Epic.Reviews.Domain.Base;
 using Epic.Reviews.Domain.Code;
 using Epic.Reviews.Domain.Flag;
 using Epic.Reviews.Domain.Verification;
-using Xunit;
 
 namespace Epic.Domain.Tests;
 
-[Trait("Requirement", "evidence-contracts")]
+[Property("Requirement", "evidence-contracts")]
 public sealed class EvidenceTests
 {
-    [Fact]
-    public void EvidenceList_CopiesSourceAndUsesSequenceEquality()
+    private static Func<string, Severity> Sut => value => new Severity(value);
+
+    [Test]
+    public async Task EvidenceList_CopiesSourceAndUsesSequenceEquality()
     {
+        // Arrange
         Citation[] original = new[] { new Citation("first"), new Citation("second") };
         var snapshot = new EvidenceList<Citation>(original);
+
+        // Act
         original[0] = new("changed");
 
-        Assert.Equal("first", snapshot[0].Reference);
-        Assert.Equal(2, snapshot.Count);
+        // Assert
+        await Assert.That(snapshot[0].Reference).IsEqualTo("first");
+        await Assert.That(snapshot.Count).IsEqualTo(2);
         var same = new EvidenceList<Citation>([new("first"), new("second")]);
-        Assert.Equal(snapshot, same);
-        Assert.Equal(snapshot.GetHashCode(), same.GetHashCode());
-        Assert.NotEqual(snapshot, new EvidenceList<Citation>([new("second"), new("first")]));
-        Assert.Throws<ArgumentNullException>(() => new EvidenceList<Citation>(null!));
-        Assert.Throws<ArgumentException>(() => new EvidenceList<Citation>([null!]));
+        await Assert.That(same.Equals(snapshot)).IsTrue();
+        await Assert.That(same.GetHashCode()).IsEqualTo(snapshot.GetHashCode());
+        await Assert.That(new EvidenceList<Citation>([new("second"), new("first")])).IsNotEqualTo(snapshot);
+        await Assert.That(() => new EvidenceList<Citation>(null!)).ThrowsExactly<ArgumentNullException>();
+        await Assert.That(() => new EvidenceList<Citation>([null!])).ThrowsExactly<ArgumentException>();
     }
 
-    [Fact]
-    public void OpaqueValues_PreserveExactTextWithoutInventingFormatsOrVocabulary()
+    [Test]
+    public async Task OpaqueValues_PreserveExactTextWithoutInventingFormatsOrVocabulary()
     {
-        Assert.Equal("author-defined range", new LineRange("author-defined range").Value);
-        Assert.Equal("needs another observation", new VerificationOutcome("needs another observation").Value);
-        Assert.Equal("same", new FindingId("same").Value);
-        Assert.NotEqual<object>(new FindingId("same"), new FlagId("same"));
-        Assert.Equal(new FindingId("same"), new FindingId("same"));
-        Assert.NotEqual(new FindingId("Same"), new FindingId("same"));
-        Assert.Throws<ArgumentException>(() => new FindingId(" "));
-        Assert.Throws<ArgumentNullException>(() => new RepositoryKey(null!));
-        Assert.Throws<ArgumentException>(() => new Severity(""));
+        // Arrange
+
+        // Act
+        var actual = new LineRange("author-defined range").Value;
+
+        // Assert
+        await Assert.That(actual).IsEqualTo("author-defined range");
+        await Assert.That(new VerificationOutcome("needs another observation").Value).IsEqualTo("needs another observation");
+        await Assert.That(new FindingId("same").Value).IsEqualTo("same");
+        await Assert.That<object>(new FlagId("same")).IsNotEqualTo((object)new FindingId("same"));
+        await Assert.That(new FindingId("same")).IsEqualTo(new FindingId("same"));
+        await Assert.That(new FindingId("same")).IsNotEqualTo(new FindingId("Same"));
+        await Assert.That(() => new FindingId(" ")).ThrowsExactly<ArgumentException>();
+        await Assert.That(() => new RepositoryKey(null!)).ThrowsExactly<ArgumentNullException>();
+        await Assert.That(() => new Severity("")).ThrowsExactly<ArgumentException>();
     }
 
-    [Theory]
-    [InlineData("Critical", "Critical")]
-    [InlineData("high", "High")]
-    [InlineData("Medium", "Medium")]
-    [InlineData("Low", "Low")]
-    public void Severity_UsesTheCanonicalReviewScale(string input, string expected) =>
-        Assert.Equal(expected, new Severity(input).Value);
-
-    [Theory]
-    [InlineData("major")]
-    [InlineData("1")]
-    public void Severity_RejectsUnknownLabels(string input) =>
-        Assert.Throws<ArgumentException>(() => new Severity(input));
-
-    [Theory]
-    [InlineData(ExecutionOutcome.Reproduced)]
-    [InlineData(ExecutionOutcome.NotReproduced)]
-    [InlineData(ExecutionOutcome.Inconclusive)]
-    [InlineData(ExecutionOutcome.Blocked)]
-    [InlineData(ExecutionOutcome.NotRun)]
-    public void ExecutionRun_RetainsEachSourceOutcomeAndSeparateAttribution(ExecutionOutcome outcome)
+    [Test]
+    [Arguments("Critical", "Critical")]
+    [Arguments("high", "High")]
+    [Arguments("Medium", "Medium")]
+    [Arguments("Low", "Low")]
+    public async Task Severity_UsesTheCanonicalReviewScale(string input, string expected)
     {
+        // Arrange
+
+        // Act
+        var actual = Sut(input).Value;
+
+        // Assert
+        await Assert.That(actual).IsEqualTo(expected);
+    }
+
+    [Test]
+    [Arguments("major")]
+    [Arguments("1")]
+    public async Task Severity_RejectsUnknownLabels(string input)
+    {
+        // Arrange
+
+        // Act
+        Func<Severity> act = () => Sut(input);
+
+        // Assert
+        await Assert.That(act).ThrowsExactly<ArgumentException>();
+    }
+
+    [Test]
+    [Arguments(ExecutionOutcome.Reproduced)]
+    [Arguments(ExecutionOutcome.NotReproduced)]
+    [Arguments(ExecutionOutcome.Inconclusive)]
+    [Arguments(ExecutionOutcome.Blocked)]
+    [Arguments(ExecutionOutcome.NotRun)]
+    public async Task ExecutionRun_RetainsEachSourceOutcomeAndSeparateAttribution(ExecutionOutcome outcome)
+    {
+        // Arrange
+
+        // Act
         var run = new ExecutionRun(outcome, "execution supplier", "");
 
-        Assert.Equal(outcome, run.Outcome);
-        Assert.Equal("execution supplier", run.SuppliedBy);
-        Assert.Equal("", run.Output);
-        Assert.Null(new ExecutionRun(outcome).Output);
-        Assert.Throws<ArgumentOutOfRangeException>(() => new ExecutionRun((ExecutionOutcome)999));
+        // Assert
+        await Assert.That(run.Outcome).IsEqualTo(outcome);
+        await Assert.That(run.SuppliedBy).IsEqualTo("execution supplier");
+        await Assert.That(run.Output).IsEqualTo("");
+        await Assert.That(new ExecutionRun(outcome).Output).IsNull();
+        await Assert.That(() => new ExecutionRun((ExecutionOutcome)999)).ThrowsExactly<ArgumentOutOfRangeException>();
     }
 
-    [Fact]
-    public void ReproductionPlan_DoesNotFabricateExecutionOrVerification()
+    [Test]
+    public async Task ReproductionPlan_DoesNotFabricateExecutionOrVerification()
     {
+        // Arrange
         var plan = new ReproductionReport("Run the described check");
+
+        // Act
         var initialized = new ReproductionReport("Run the described check", new([]), new([]));
 
-        Assert.Null(plan.ExecutionRuns);
-        Assert.Null(plan.Verification);
-        Assert.Empty(initialized.ExecutionRuns!);
-        Assert.Empty(initialized.Verification!);
-        Assert.NotEqual(plan, initialized);
+        // Assert
+        await Assert.That(plan.ExecutionRuns).IsNull();
+        await Assert.That(plan.Verification).IsNull();
+        await Assert.That(initialized.ExecutionRuns!).IsEmpty();
+        await Assert.That(initialized.Verification!).IsEmpty();
+        await Assert.That(initialized).IsNotEqualTo(plan);
     }
 
-    [Fact]
-    public void SourcePin_AllowsRepositoryAndCommitWithoutInventingPlacement()
+    [Test]
+    public async Task SourcePin_AllowsRepositoryAndCommitWithoutInventingPlacement()
     {
+        // Arrange
         var repository = new RepositoryKey("repository-a");
+
+        // Act
         var pin = new SourcePin(repository, "opaque-commit");
 
-        Assert.Null(pin.CodeReference);
+        // Assert
+        await Assert.That(pin.CodeReference).IsNull();
         var placement = new CodeReference(repository, "opaque-commit", "src/code.cs", new("authored range"));
-        Assert.Same(placement, new SourcePin(repository, "opaque-commit", placement).CodeReference);
-        Assert.Throws<ArgumentException>(() => new SourcePin(new("other"), "opaque-commit", placement));
-        Assert.Throws<ArgumentException>(() => new SourcePin(repository, "other-commit", placement));
+        await Assert.That(new SourcePin(repository, "opaque-commit", placement).CodeReference).IsSameReferenceAs(placement);
+        await Assert.That(() => new SourcePin(new("other"), "opaque-commit", placement)).ThrowsExactly<ArgumentException>();
+        await Assert.That(() => new SourcePin(repository, "other-commit", placement)).ThrowsExactly<ArgumentException>();
     }
 
-    [Fact]
-    public void VerificationObservation_PreservesSuppliedFactsAndDoesNotInferAuthority()
+    [Test]
+    public async Task VerificationObservation_PreservesSuppliedFactsAndDoesNotInferAuthority()
     {
+        // Arrange
         ConcernContentRevision revision = Samples.Revision();
         var pin = new SourcePin(new("examined-repository"), "examined-commit");
         var observation = new VerificationObservation(new("observation-a"), revision.Reference, pin, new("Authored conclusion"),
             Samples.At, Samples.At.AddDays(-1), "verification supplier", "preconditions", "limited scope");
+
+        // Act
         var later = new VerificationObservation(new("observation-b"), revision.Reference, pin, new("Later conclusion"));
 
-        Assert.Equal(revision.Reference, observation.ConcernContentRevisionId);
-        Assert.Same(pin, observation.SourcePin);
-        Assert.Equal("verification supplier", observation.SuppliedAuthority);
-        Assert.Equal(Samples.At.Offset, observation.RecordedAt!.Value.Offset);
-        Assert.Equal(Samples.At.AddDays(-1), observation.ReproductionDate);
-        Assert.Equal("preconditions", observation.Preconditions);
-        Assert.Equal("limited scope", observation.Scope);
-        Assert.NotEqual(observation.Id, later.Id);
-        Assert.Null(later.SuppliedAuthority);
-        Assert.Null(later.RecordedAt);
-        Assert.Null(later.SourcePin.CodeReference);
+        // Assert
+        await Assert.That(observation.ConcernContentRevisionId).IsEqualTo(revision.Reference);
+        await Assert.That(observation.SourcePin).IsSameReferenceAs(pin);
+        await Assert.That(observation.SuppliedAuthority).IsEqualTo("verification supplier");
+        await Assert.That(observation.RecordedAt!.Value.Offset).IsEqualTo(Samples.At.Offset);
+        await Assert.That(observation.ReproductionDate).IsEqualTo(Samples.At.AddDays(-1));
+        await Assert.That(observation.Preconditions).IsEqualTo("preconditions");
+        await Assert.That(observation.Scope).IsEqualTo("limited scope");
+        await Assert.That(later.Id).IsNotEqualTo(observation.Id);
+        await Assert.That(later.SuppliedAuthority).IsNull();
+        await Assert.That(later.RecordedAt).IsNull();
+        await Assert.That(later.SourcePin.CodeReference).IsNull();
     }
 
-    [Fact]
-    public void ReporterAndCapture_RetainSuppliedProvenanceWithoutNormalization()
+    [Test]
+    public async Task ReporterAndCapture_RetainSuppliedProvenanceWithoutNormalization()
     {
+        // Arrange
         var reporter = new Reporter(" Authored name ", "", null);
+
+        // Act
         var capture = new DocumentCapture(" Exact passage ", "capture supplier");
 
-        Assert.Equal(" Authored name ", reporter.DisplayName);
-        Assert.Equal("", reporter.Initials);
-        Assert.Null(reporter.ExternalSubject);
-        Assert.Equal(" Exact passage ", capture.Passage);
-        Assert.Equal("capture supplier", capture.SuppliedBy);
-        Assert.Null(new DocumentCapture("passage").SuppliedBy);
+        // Assert
+        await Assert.That(reporter.DisplayName).IsEqualTo(" Authored name ");
+        await Assert.That(reporter.Initials).IsEqualTo("");
+        await Assert.That(reporter.ExternalSubject).IsNull();
+        await Assert.That(capture.Passage).IsEqualTo(" Exact passage ");
+        await Assert.That(capture.SuppliedBy).IsEqualTo("capture supplier");
+        await Assert.That(new DocumentCapture("passage").SuppliedBy).IsNull();
     }
 
-    [Fact]
-    public void RequiredEvidenceValues_RejectStructurallyMissingInput()
+    [Test]
+    public async Task RequiredEvidenceValues_RejectStructurallyMissingInput()
     {
-        Assert.Throws<ArgumentException>(() => new Reporter(" "));
-        Assert.Throws<ArgumentException>(() => new ClaimAssessment(""));
-        Assert.Throws<ArgumentException>(() => new ChainOfEventsStep(" "));
-        Assert.Throws<ArgumentException>(() => new ConcernContent("title", "description", new("custom"),
-            chainOfEvents: new([new("explains the concern", "unknown-excerpt")])));
+        // Arrange
+
+        // Act
+        Func<Reporter> act = () => new Reporter(" ");
+
+        // Assert
+        await Assert.That(act).ThrowsExactly<ArgumentException>();
+        await Assert.That(() => new ClaimAssessment("")).ThrowsExactly<ArgumentException>();
+        await Assert.That(() => new ChainOfEventsStep(" ")).ThrowsExactly<ArgumentException>();
+        await Assert.That(() => new ConcernContent("title", "description", new("custom"),
+            chainOfEvents: new([new("explains the concern", "unknown-excerpt")]))).ThrowsExactly<ArgumentException>();
         var excerpt = new CodeExcerpt(new(new("repo"), "commit", "file"), "source", "excerpt");
-        Assert.Throws<ArgumentException>(() => new ConcernContent("title", "description", new("custom"),
-            codeExcerpts: new([excerpt, excerpt])));
-        Assert.Throws<ArgumentException>(() => new DocumentCapture(""));
-        Assert.Throws<ArgumentException>(() => new Citation(""));
-        Assert.Throws<ArgumentException>(() => new ReproductionReport(""));
-        Assert.Throws<ArgumentNullException>(() => new CodeExcerpt(null!, "source"));
-        Assert.Throws<ArgumentException>(() => new CodeReference(new("repo"), "", "file"));
-        Assert.Throws<ArgumentNullException>(() => new RepositoryAdmissionScope(null!));
-        Assert.Throws<ArgumentNullException>(() => new RevisionReference(Samples.Scope(), null!));
-        Assert.Throws<ArgumentNullException>(() => new ConcernContent("title", "description", null!));
-        Assert.Throws<ArgumentException>(() => new ConcernContent(" ", "description", new("custom")));
-        Assert.Throws<ArgumentNullException>(() => new VerificationObservation(null!, Samples.Revision().Reference, new(new("repo"), "commit"), new("outcome")));
+        await Assert.That(() => new ConcernContent("title", "description", new("custom"),
+            codeExcerpts: new([excerpt, excerpt]))).ThrowsExactly<ArgumentException>();
+        await Assert.That(() => new DocumentCapture("")).ThrowsExactly<ArgumentException>();
+        await Assert.That(() => new Citation("")).ThrowsExactly<ArgumentException>();
+        await Assert.That(() => new ReproductionReport("")).ThrowsExactly<ArgumentException>();
+        await Assert.That(() => new CodeExcerpt(null!, "source")).ThrowsExactly<ArgumentNullException>();
+        await Assert.That(() => new CodeReference(new("repo"), "", "file")).ThrowsExactly<ArgumentException>();
+        await Assert.That(() => new RepositoryAdmissionScope(null!)).ThrowsExactly<ArgumentNullException>();
+        await Assert.That(() => new RevisionReference(Samples.Scope(), null!)).ThrowsExactly<ArgumentNullException>();
+        await Assert.That(() => new ConcernContent("title", "description", null!)).ThrowsExactly<ArgumentNullException>();
+        await Assert.That(() => new ConcernContent(" ", "description", new("custom"))).ThrowsExactly<ArgumentException>();
+        await Assert.That(() => new VerificationObservation(null!, Samples.Revision().Reference, new(new("repo"), "commit"), new("outcome"))).ThrowsExactly<ArgumentNullException>();
     }
 }

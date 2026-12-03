@@ -5,7 +5,6 @@ using Epic.Workspace;
 using Epic.Workspace.Contracts;
 using Epic.Workspace.Data.Sql;
 using Microsoft.Extensions.DependencyInjection;
-using Xunit;
 
 namespace Epic.ContractTests;
 
@@ -16,51 +15,63 @@ namespace Epic.ContractTests;
 /// Rows are written with SQL, the way a database from another source would arrive, and read through
 /// the production Workspace registrations.
 /// </remarks>
-[Trait("Requirement", "checkout-location")]
+[Property("Requirement", "checkout-location")]
 public sealed class CheckoutPathReadBackTests
 {
-    [Theory]
-    [InlineData(@"\\attacker\share\repository")]
-    [InlineData("//attacker/share/repository")]
-    [InlineData(@"\\attacker@SSL\DavWWWRoot\repository")]
-    [InlineData(@"\\?\C:\repository")]
+    private GitOriginQueryService Sut { get; } = new GitOriginQueryService();
+
+    [Test]
+    [Arguments(@"\\attacker\share\repository")]
+    [Arguments("//attacker/share/repository")]
+    [Arguments(@"\\attacker@SSL\DavWWWRoot\repository")]
+    [Arguments(@"\\?\C:\repository")]
     public async Task StoredRemoteCheckoutPath_IsNotPublishedAndGitNeverStarts(string stored)
     {
+        // Arrange
         using var directory = new TemporaryDirectory();
         (ServiceProvider provider, Guid workspace, Guid repository) = await ArrangeAsync(directory, stored);
         await using ServiceProvider services = provider;
         IWorkspaceRegistrationStorageService registrations = services.GetRequiredService<IWorkspaceRegistrationStorageService>();
 
-        RepositoryCheckout checkout = Assert.Single(services.GetRequiredService<IWorkspaceCatalogQueryService>().ListRepositories(workspace));
+        // Act
+        IReadOnlyList<RepositoryCheckout> actual = services.GetRequiredService<IWorkspaceCatalogQueryService>().ListRepositories(workspace);
 
-        Assert.Equal(repository, checkout.RepositoryId);
-        Assert.Null(checkout.CheckoutPath);
-        Assert.Null(registrations.CheckoutPath(WorkspaceCatalogScope.OrganizationId, workspace, repository));
-        PullRequestAccessException origin = await Assert.ThrowsAsync<PullRequestAccessException>(() =>
-            new GitOriginQueryService().GetOriginAsync(checkout.CheckoutPath, CancellationToken.None));
-        Assert.Contains("no registered checkout", origin.Message);
-        RepositoryChangesException changes = await Assert.ThrowsAsync<RepositoryChangesException>(() =>
-            new RepositoryChanges(registrations, new UnexpectedReader()).ListAsync(workspace, repository, "workingTree", null, CancellationToken.None));
-        Assert.Contains("no checkout registered", changes.Message);
+        // Assert
+        RepositoryCheckout checkout = await Assert.That(actual).HasSingleItem();
+
+        await Assert.That(checkout.RepositoryId).IsEqualTo(repository);
+        await Assert.That(checkout.CheckoutPath).IsNull();
+        await Assert.That(registrations.CheckoutPath(WorkspaceCatalogScope.OrganizationId, workspace, repository)).IsNull();
+        PullRequestAccessException origin = (await Assert.That(() =>
+            Sut.GetOriginAsync(checkout.CheckoutPath, CancellationToken.None)).ThrowsExactly<PullRequestAccessException>())!;
+        await Assert.That(origin.Message).Contains("no registered checkout");
+        RepositoryChangesException changes = (await Assert.That(() =>
+            new RepositoryChanges(registrations, new UnexpectedReader()).ListAsync(workspace, repository, "workingTree", null, CancellationToken.None)).ThrowsExactly<RepositoryChangesException>())!;
+        await Assert.That(changes.Message).Contains("no checkout registered");
     }
 
-    [Fact]
+    [Test]
     public async Task StoredLocalCheckoutPath_IsPublishedUnchanged()
     {
+        // Arrange
         using var directory = new TemporaryDirectory();
         string stored = Path.Combine(directory.Path, "repository");
         (ServiceProvider provider, Guid workspace, Guid repository) = await ArrangeAsync(directory, stored);
         await using ServiceProvider services = provider;
 
-        Assert.Equal(stored, Assert.Single(services.GetRequiredService<IWorkspaceCatalogQueryService>().ListRepositories(workspace)).CheckoutPath);
-        Assert.Equal(stored, services.GetRequiredService<IWorkspaceRegistrationStorageService>()
-            .CheckoutPath(WorkspaceCatalogScope.OrganizationId, workspace, repository));
+        // Act
+        var actual = (services.GetRequiredService<IWorkspaceCatalogQueryService>().ListRepositories(workspace).Single()).CheckoutPath;
+
+        // Assert
+        await Assert.That(actual).IsEqualTo(stored);
+        await Assert.That(services.GetRequiredService<IWorkspaceRegistrationStorageService>()
+            .CheckoutPath(WorkspaceCatalogScope.OrganizationId, workspace, repository)).IsEqualTo(stored);
     }
 
     private static async Task<(ServiceProvider Provider, Guid Workspace, Guid Repository)> ArrangeAsync(TemporaryDirectory directory, string stored)
     {
         string path = Path.Combine(directory.Path, "epic.db");
-        await EpicDatabaseMigrator.ApplyAsync(path);
+        await Epic.Testing.TestDatabase.CreateAsync(path);
         var workspace = Guid.NewGuid();
         var repository = Guid.NewGuid();
         string organization = WorkspaceCatalogScope.OrganizationId.ToString("D");

@@ -1,13 +1,11 @@
 using System.Collections.Concurrent;
 using System.Diagnostics;
-using System.Net;
 using System.Net.Http.Headers;
 using System.Net.Http.Json;
-using System.Net.Sockets;
 using System.Runtime.InteropServices;
 using System.Text.Json;
-using Epic.Database.Migrations;
 using Epic.Mcp;
+using Epic.Testing;
 using ModelContextProtocol.Client;
 using ModelContextProtocol.Protocol;
 
@@ -24,32 +22,27 @@ internal sealed class ServerProcess : IAsyncDisposable
     public HttpClient Http { get; }
     public ConcurrentQueue<string> Errors { get; } = new();
     public string ShutdownPath { get; } = Path.Combine(PreparedPackages.WorkRoot, Guid.NewGuid() + ".json");
-    private StdioClientTransport? _transport;
     private bool _stopped;
     private readonly TaskCompletionSource _ready = new(TaskCreationOptions.RunContinuationsAsynchronously);
     public int? ExitCode { get; private set; }
 
-    private ServerProcess(int port)
+    private ServerProcess()
     {
-        Http = new() { BaseAddress = new Uri($"http://127.0.0.1:{port}"), Timeout = TimeSpan.FromSeconds(15) };
+        Http = new() { Timeout = TimeSpan.FromSeconds(15) };
         Http.DefaultRequestHeaders.Authorization = new AuthenticationHeaderValue("Bearer", Token);
     }
     public const string Token = "epic-test-token-with-at-least-32-characters";
 
     public static async Task<ServerProcess> StartAsync(string? selection, string? hostDirectory = null, Dictionary<string, string?>? extra = null, ClientCapabilities? capabilities = null, bool seedCatalog = false)
     {
-        using var listener = new TcpListener(IPAddress.Loopback, 0);
-        listener.Start();
-        var port = ((IPEndPoint)listener.LocalEndpoint).Port;
-        listener.Stop();
-        var server = new ServerProcess(port);
+        var server = new ServerProcess();
         Directory.CreateDirectory(Path.GetDirectoryName(server.ShutdownPath)!);
         var environment = new Dictionary<string, string?>
         {
             ["MCP_MODULES"] = selection,
             ["MCP_DEFAULT_MODULE"] = null,
             ["MCP_MODULE_ROOT"] = null,
-            ["MCP_UI_URL"] = server.Http.BaseAddress!.ToString(),
+            ["MCP_UI_URL"] = "http://127.0.0.1:0",
             ["MCP_UI_TOKEN"] = Token,
             ["MCP_TEST_DIAGNOSTICS"] = "1",
             ["MCP_TEST_SHUTDOWN_FILE"] = server.ShutdownPath,
@@ -72,7 +65,7 @@ internal sealed class ServerProcess : IAsyncDisposable
         {
             if (!File.Exists(database))
             {
-                await PrepareDatabaseAsync(database);
+                await TestDatabase.CreateAsync(database);
             }
             // Finding registration admits only catalog repositories; tests that register Findings seed the fixture repository.
             if (seedCatalog)
@@ -80,7 +73,7 @@ internal sealed class ServerProcess : IAsyncDisposable
                 await Epic.Testing.CatalogSeed.EnsureRepositoryAsync(database);
             }
         }
-        server._transport = new StdioClientTransport(new()
+        var transport = new StdioClientTransport(new()
         {
             Command = Dotnet,
             Arguments = [HostAssembly(hostDirectory ?? PublishRoot)],
@@ -94,7 +87,7 @@ internal sealed class ServerProcess : IAsyncDisposable
         try
         {
             var clientOptions = new McpClientOptions { DiscoverProbeTimeout = Timeout.InfiniteTimeSpan, Capabilities = capabilities };
-            server.Client = await McpClient.CreateAsync(server._transport, clientOptions, cancellationToken: timeout.Token);
+            server.Client = await McpClient.CreateAsync(transport, clientOptions, cancellationToken: timeout.Token);
             phase = "waiting for the host startup log";
             await server._ready.Task.WaitAsync(timeout.Token);
             return server;
@@ -108,7 +101,11 @@ internal sealed class ServerProcess : IAsyncDisposable
                     await server.Client.DisposeAsync();
                 }
             }
-            finally { server.Http.Dispose(); }
+            finally
+            {
+                server._stopped = true;
+                await server.DisposeAsync();
+            }
 
             string logs = string.Join(Environment.NewLine, server.Errors);
             if (error is OperationCanceledException && timeout.IsCancellationRequested)
@@ -134,7 +131,7 @@ internal sealed class ServerProcess : IAsyncDisposable
             throw new InvalidOperationException(response.StatusCode + ": " + body);
         }
 
-        return JsonDocument.Parse(body).RootElement.Clone();
+        return JsonElement.Parse(body);
     }
 
     public async Task StopAsync()
@@ -147,10 +144,10 @@ internal sealed class ServerProcess : IAsyncDisposable
         _stopped = true;
         if (Client is not null)
         {
-            using HttpResponseMessage response = await Http.PostAsync("/_test/stop", null);
-            response.EnsureSuccessStatusCode();
             try
             {
+                using HttpResponseMessage response = await Http.PostAsync("/_test/stop", null);
+                response.EnsureSuccessStatusCode();
                 // Disposing first can complete the session without stdio process details.
                 ClientCompletionDetails completion = await Client.Completion.WaitAsync(TimeSpan.FromSeconds(10));
                 ExitCode = ((StdioClientCompletionDetails)completion).ExitCode;
@@ -161,7 +158,18 @@ internal sealed class ServerProcess : IAsyncDisposable
             }
         }
     }
-    public async ValueTask DisposeAsync() { await StopAsync(); Http.Dispose(); }
+    public async ValueTask DisposeAsync()
+    {
+        try
+        {
+            await StopAsync();
+        }
+        finally
+        {
+            Http.Dispose();
+            await File.WriteAllLinesAsync(Path.ChangeExtension(ShutdownPath, ".stderr.log"), Errors);
+        }
+    }
 
     private static string HostAssembly(string directory) =>
         Path.Combine(directory, directory == FixtureRoot ? "Epic.CompositionHost.dll" : "Epic.Mcp.Host.dll");
@@ -175,7 +183,7 @@ internal sealed class ServerProcess : IAsyncDisposable
         if (extra?.ContainsKey("EPIC_DATABASE") != true)
         {
             var database = Path.Combine(PreparedPackages.WorkRoot, Guid.NewGuid() + ".db");
-            await PrepareDatabaseAsync(database);
+            await TestDatabase.CreateAsync(database);
             start.Environment["EPIC_DATABASE"] = database;
         }
         if (extra is not null)
@@ -189,7 +197,7 @@ internal sealed class ServerProcess : IAsyncDisposable
         using System.Diagnostics.Process process = System.Diagnostics.Process.Start(start)!;
         Task<string> error = process.StandardError.ReadToEndAsync();
         Task<string> output = process.StandardOutput.ReadToEndAsync();
-        using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(20));
+        using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(45));
         try { await process.WaitForExitAsync(timeout.Token); }
         catch (OperationCanceledException) { process.Kill(entireProcessTree: true); throw; }
         string stderr = await error;
@@ -209,13 +217,20 @@ internal sealed class ServerProcess : IAsyncDisposable
     private void ObserveLog(string line)
     {
         Errors.Enqueue(line);
-        File.AppendAllText(Path.ChangeExtension(ShutdownPath, ".stderr.log"), line + "\r\n");
         try
         {
             using var document = JsonDocument.Parse(line);
             JsonElement root = document.RootElement;
-            if (root.TryGetProperty("Category", out JsonElement category) && category.GetString() == "Epic.Mcp.Startup" &&
-                root.TryGetProperty("State", out JsonElement state) && state.TryGetProperty("ModuleCount", out _))
+            if (!root.TryGetProperty("Category", out JsonElement category) || !root.TryGetProperty("State", out JsonElement state))
+            {
+                return;
+            }
+
+            if (category.GetString() == "Microsoft.Hosting.Lifetime" && state.TryGetProperty("address", out JsonElement address))
+            {
+                Http.BaseAddress = new Uri(address.GetString()!);
+            }
+            else if (category.GetString() == "Epic.Mcp.Startup" && state.TryGetProperty("ModuleCount", out _))
             {
                 _ready.TrySetResult();
             }

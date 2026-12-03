@@ -9,46 +9,55 @@ using Epic.Modules.Reviews;
 using Epic.Modules.Workspace;
 using Epic.Workspace.Contracts.WorkItems;
 using Microsoft.Extensions.DependencyInjection;
-using Xunit;
 
 namespace Epic.ContractTests;
 
-[Trait("Requirement", "owner-settings-storage")]
-public sealed class SettingsPageTests
+[Property("Requirement", "owner-settings-storage")]
+public sealed class SettingsPageTests : IDisposable
 {
-    [Fact]
+    private readonly TemporaryDirectory _directory = new();
+    private string Database => Path.Combine(_directory.Path, "epic.db");
+    private SqliteSettingsStorageService Sut => new(Database);
+
+    public void Dispose() => _directory.Dispose();
+
+    [Test]
     public async Task Discovery_PublishesSelectedOwnersAndExcludesStoredUnselectedOwners()
     {
-        using var directory = new TemporaryDirectory();
-        var path = Path.Combine(directory.Path, "epic.db");
-        await EpicDatabaseMigrator.ApplyAsync(path);
-        var storage = new SqliteSettingsStorageService(path);
+        // Arrange
+        var path = Path.Combine(_directory.Path, "epic.db");
+        await Epic.Testing.TestDatabase.CreateAsync(path);
+        SqliteSettingsStorageService storage = Sut;
         await new ConfigurationCatalog([new Page("unselected")], storage).InitializeAsync(CancellationToken.None);
         var first = new Page("shared");
         var catalog = new ConfigurationCatalog([first], storage);
         await catalog.InitializeAsync(CancellationToken.None);
 
-        Assert.Equal("shared", Assert.Single(await catalog.ListPagesAsync(CancellationToken.None)).Id);
-        Assert.Equal(2, (await storage.ListSpecificationsAsync(["shared", "unselected"], CancellationToken.None)).Count);
-        Assert.Empty(await new ConfigurationCatalog([], storage).ListPagesAsync(CancellationToken.None));
-        Assert.Throws<ArgumentException>(() => catalog.GetService("unselected"));
-        await Assert.ThrowsAsync<ArgumentException>(async () => await catalog.GetSpecificationAsync("unselected", CancellationToken.None));
-        Assert.Equal(0, first.Reads);
-        Assert.Equal(0, first.Writes);
+        // Act
+        var actual = ((await catalog.ListPagesAsync(CancellationToken.None)).Single()).Id;
+
+        // Assert
+        await Assert.That(actual).IsEqualTo("shared");
+        await Assert.That((await storage.ListSpecificationsAsync(["shared", "unselected"], CancellationToken.None)).Count).IsEqualTo(2);
+        await Assert.That(await new ConfigurationCatalog([], storage).ListPagesAsync(CancellationToken.None)).IsEmpty();
+        await Assert.That(() => catalog.GetService("unselected")).ThrowsExactly<ArgumentException>();
+        await Assert.That(async () => await catalog.GetSpecificationAsync("unselected", CancellationToken.None)).ThrowsExactly<ArgumentException>();
+        await Assert.That(first.Reads).IsEqualTo(0);
+        await Assert.That(first.Writes).IsEqualTo(0);
     }
 
     /// <summary>
     /// Equal page definitions cannot establish equal handler behavior.
     /// </summary>
     /// <param name="duplicate">The repeated registration, equal definition or conflicting definition to reject.</param>
-    [Theory]
-    [InlineData("same-instance")]
-    [InlineData("same-definition")]
-    [InlineData("different-definition")]
-    public void Discovery_RejectsDuplicatePageIdsBeforeStorageAccess(string duplicate)
+    [Test]
+    [Arguments("same-instance")]
+    [Arguments("same-definition")]
+    [Arguments("different-definition")]
+    public async Task Discovery_RejectsDuplicatePageIdsBeforeStorageAccess(string duplicate)
     {
-        using var directory = new TemporaryDirectory();
-        string path = Path.Combine(directory.Path, "unused.db");
+        // Arrange
+        string path = Path.Combine(_directory.Path, "epic.db");
         var first = new Page("duplicate");
         Page second = duplicate switch
         {
@@ -57,12 +66,16 @@ public sealed class SettingsPageTests
             _ => new Page("duplicate", "Other title")
         };
 
-        InvalidOperationException error = Assert.Throws<InvalidOperationException>(() =>
-            new ConfigurationCatalog([first, second], new SqliteSettingsStorageService(path)));
+        // Act
+        Func<ConfigurationCatalog> act = () =>
+            new ConfigurationCatalog([first, second], Sut);
 
-        Assert.Equal("Duplicate settings page: duplicate", error.Message);
-        Assert.False(File.Exists(path));
-        Assert.Equal(0, first.Reads + first.Writes + second.Reads + second.Writes);
+        // Assert
+        InvalidOperationException error = (await Assert.That(act).ThrowsExactly<InvalidOperationException>())!;
+
+        await Assert.That(error.Message).IsEqualTo("Duplicate settings page: duplicate");
+        await Assert.That(File.Exists(path)).IsFalse();
+        await Assert.That(first.Reads + first.Writes + second.Reads + second.Writes).IsEqualTo(0);
     }
 
     /// <summary>
@@ -70,17 +83,17 @@ public sealed class SettingsPageTests
     /// </summary>
     /// <param name="includeReviews">Whether the optional Reviews adapter is registered.</param>
     /// <param name="reviewsFirst">Whether Reviews precedes Workspace in this registration-order regression.</param>
-    [Theory]
-    [InlineData(false, false)]
-    [InlineData(true, false)]
-    [InlineData(true, true)]
+    [Test]
+    [Arguments(false, false)]
+    [Arguments(true, false)]
+    [Arguments(true, true)]
     public async Task Composition_WorkspaceOwnsOneAdoPageWithOrWithoutReviews(bool includeReviews, bool reviewsFirst)
     {
-        using var directory = new TemporaryDirectory();
-        string path = Path.Combine(directory.Path, "epic.db");
-        await EpicDatabaseMigrator.ApplyAsync(path);
+        // Arrange
+        string path = Path.Combine(_directory.Path, "epic.db");
+        await Epic.Testing.TestDatabase.CreateAsync(path);
         var registrations = new ServiceCollection();
-        registrations.AddSingleton<IConfigurationStorage>(new SqliteSettingsStorageService(path));
+        registrations.AddSingleton<IConfigurationStorage>(Sut);
         if (includeReviews && reviewsFirst)
         {
             new ReviewsModule().ConfigureServices(registrations);
@@ -92,12 +105,16 @@ public sealed class SettingsPageTests
         }
         using ServiceProvider services = registrations.BuildServiceProvider();
         IConfigurationOwner[] owners = services.GetServices<IConfigurationOwner>().ToArray();
-        IConfigurationOwner owner = Assert.Single(owners, page => page.DescribePage().Id == "connector.ado");
-        Assert.IsType<AdoSettingsPageService>(owner);
-        Assert.Equal(new[] { "connector.ado", "workspace.context" },
-            owners.Select(page => page.DescribePage().Id).Order(StringComparer.Ordinal));
+
+        // Act
+        IEnumerable<IConfigurationOwner> actual = owners.Where(page => page.DescribePage().Id == "connector.ado");
+
+        // Assert
+        IConfigurationOwner owner = await Assert.That(actual).HasSingleItem();
+        await Assert.That(owner).IsTypeOf<AdoSettingsPageService>();
+        await Assert.That(owners.Select(page => page.DescribePage().Id).Order(StringComparer.Ordinal)).IsEquivalentTo(new[] { "connector.ado", "workspace.context" }, CollectionOrdering.Matching);
         ConfigurationCatalog catalog = services.GetRequiredService<ConfigurationCatalog>();
-        Assert.Same(owner, catalog.GetService("connector.ado"));
+        await Assert.That(catalog.GetService("connector.ado")).IsSameReferenceAs(owner);
         await catalog.InitializeAsync(CancellationToken.None);
         await owner.SaveValuesAsync(JsonSerializer.SerializeToElement(new
         {
@@ -106,29 +123,34 @@ public sealed class SettingsPageTests
         }), CancellationToken.None);
 
         AdoSettings saved = await services.GetRequiredService<IAdoSettingsService>().GetSettingsAsync(CancellationToken.None);
-        Assert.Equal(new Uri("https://dev.azure.com/contoso"), saved.OrganizationUrl);
-        Assert.Equal("Short sentences.", saved.CommentWritingStyle);
-        Assert.Same(services.GetRequiredService<AdoConnector>().WorkItems,
-            services.GetRequiredService<IWorkItemReportService>());
+        await Assert.That(saved.OrganizationUrl).IsEqualTo(new Uri("https://dev.azure.com/contoso"));
+        await Assert.That(saved.CommentWritingStyle).IsEqualTo("Short sentences.");
+        await Assert.That(services.GetRequiredService<IWorkItemReportService>()).IsSameReferenceAs(services.GetRequiredService<AdoConnector>().WorkItems);
     }
 
-    [Theory]
-    [InlineData("unknown", false, null)]
-    [InlineData("status", false, null)]
-    [InlineData("multiline", false, 0)]
-    public void Discovery_RejectsControlsTheFormCannotRender(string editor, bool readOnly, int? maximumLength)
+    [Test]
+    [Arguments("unknown", false, null)]
+    [Arguments("status", false, null)]
+    [Arguments("multiline", false, 0)]
+    public async Task Discovery_RejectsControlsTheFormCannotRender(string editor, bool readOnly, int? maximumLength)
     {
-        Assert.Throws<InvalidOperationException>(() => new ConfigurationCatalog([
-            new Page("owner", field: new("value", "Value", editor, readOnly, maximumLength))], new SqliteSettingsStorageService("unused")));
+        // Arrange
+
+        // Act
+        Func<ConfigurationCatalog> act = () => new ConfigurationCatalog([
+            new Page("owner", field: new("value", "Value", editor, readOnly, maximumLength))], new SqliteSettingsStorageService("unused"));
+
+        // Assert
+        await Assert.That(act).ThrowsExactly<InvalidOperationException>();
     }
 
-    [Fact]
+    [Test]
     public async Task Permission_UsesTheLiveOwnerSpecAndIgnoresARewrittenStoredRow()
     {
-        using var directory = new TemporaryDirectory();
-        var path = Path.Combine(directory.Path, "epic.db");
-        await EpicDatabaseMigrator.ApplyAsync(path);
-        var storage = new SqliteSettingsStorageService(path);
+        // Arrange
+        var path = Path.Combine(_directory.Path, "epic.db");
+        await Epic.Testing.TestDatabase.CreateAsync(path);
+        SqliteSettingsStorageService storage = Sut;
         var page = new Page("selected");
         var catalog = new ConfigurationCatalog([page], storage);
         await catalog.InitializeAsync(CancellationToken.None);
@@ -137,84 +159,104 @@ public sealed class SettingsPageTests
 
         // A rewritten storage row must not grant or rename anything: the live owner decides.
         var impostor = new SettingsTools(catalog, new CapabilityAuthorization("persisted.read,persisted.write"));
-        Assert.Empty((await impostor.List(CancellationToken.None)).StructuredContent!.Value.GetProperty("pages").EnumerateArray());
-        Assert.True((await impostor.Get("selected", CancellationToken.None)).IsError);
-        Assert.True((await impostor.Save("selected", JsonSerializer.SerializeToElement(new { value = "changed" }), CancellationToken.None)).IsError);
-        Assert.Equal(0, page.Reads);
-        Assert.Equal(0, page.Writes);
+
+        // Act
+        JsonElement.ArrayEnumerator actual = (await impostor.List(CancellationToken.None)).StructuredContent!.Value.GetProperty("pages").EnumerateArray();
+
+        // Assert
+        await Assert.That(actual).IsEmpty();
+        await Assert.That((await impostor.Get("selected", CancellationToken.None)).IsError).IsTrue();
+        await Assert.That((await impostor.Save("selected", JsonSerializer.SerializeToElement(new { value = "changed" }), CancellationToken.None)).IsError).IsTrue();
+        await Assert.That(page.Reads).IsEqualTo(0);
+        await Assert.That(page.Writes).IsEqualTo(0);
 
         var readOnly = new SettingsTools(catalog, new CapabilityAuthorization("selected.read"));
-        JsonElement discovered = Assert.Single((await readOnly.List(CancellationToken.None)).StructuredContent!.Value.GetProperty("pages").EnumerateArray());
-        Assert.Equal("Title", discovered.GetProperty("title").GetString());
-        Assert.Equal("selected.read", (await catalog.GetSpecificationAsync("selected", CancellationToken.None)).ReadAction);
-        Assert.False((await readOnly.Get("selected", CancellationToken.None)).IsError == true);
-        Assert.True((await readOnly.Save("selected", JsonSerializer.SerializeToElement(new { }), CancellationToken.None)).IsError);
-        Assert.Equal(1, page.Reads);
-        Assert.Equal(0, page.Writes);
-        Assert.True((await readOnly.Get("unselected", CancellationToken.None)).IsError);
+        JsonElement discovered = await Assert.That((await readOnly.List(CancellationToken.None)).StructuredContent!.Value.GetProperty("pages").EnumerateArray()).HasSingleItem();
+        await Assert.That(discovered.GetProperty("title").GetString()).IsEqualTo("Title");
+        await Assert.That((await catalog.GetSpecificationAsync("selected", CancellationToken.None)).ReadAction).IsEqualTo("selected.read");
+        await Assert.That((await readOnly.Get("selected", CancellationToken.None)).IsError == true).IsFalse();
+        await Assert.That((await readOnly.Save("selected", JsonSerializer.SerializeToElement(new { }), CancellationToken.None)).IsError).IsTrue();
+        await Assert.That(page.Reads).IsEqualTo(1);
+        await Assert.That(page.Writes).IsEqualTo(0);
+        await Assert.That((await readOnly.Get("unselected", CancellationToken.None)).IsError).IsTrue();
 
         var writer = new SettingsTools(catalog, new CapabilityAuthorization("selected.write"));
-        Assert.False((await writer.Save("selected", JsonSerializer.SerializeToElement(new { value = "changed" }), CancellationToken.None)).IsError == true);
-        Assert.Equal(1, page.Writes);
+        await Assert.That((await writer.Save("selected", JsonSerializer.SerializeToElement(new { value = "changed" }), CancellationToken.None)).IsError == true).IsFalse();
+        await Assert.That(page.Writes).IsEqualTo(1);
     }
 
-    [Fact]
+    [Test]
     public async Task Refresh_ReplacesTheSpecAndRetainsOwnerJsonAcrossStorageInstances()
     {
-        using var directory = new TemporaryDirectory();
-        var path = Path.Combine(directory.Path, "epic.db");
-        await EpicDatabaseMigrator.ApplyAsync(path);
-        var storage = new SqliteSettingsStorageService(path);
+        // Arrange
+        var path = Path.Combine(_directory.Path, "epic.db");
+        await Epic.Testing.TestDatabase.CreateAsync(path);
+        SqliteSettingsStorageService storage = Sut;
         var initial = new Page("module.example", "Original");
         await new ConfigurationCatalog([initial], storage).InitializeAsync(CancellationToken.None);
-        Assert.Null(await storage.GetValuesAsync("module.example", CancellationToken.None));
+
+        // Act
+        JsonElement? actual = await storage.GetValuesAsync("module.example", CancellationToken.None);
+
+        // Assert
+        await Assert.That(actual).IsNull();
         JsonElement values = JsonSerializer.SerializeToElement(new { retries = 3, enabled = true, nested = new { names = new[] { "first", "second" } } });
         await storage.SaveValuesAsync("module.example", values, CancellationToken.None);
         await storage.SaveValuesAsync("connector.other", JsonSerializer.SerializeToElement(new { endpoint = "other" }), CancellationToken.None);
 
-        var reopened = new SqliteSettingsStorageService(path);
+        SqliteSettingsStorageService reopened = Sut;
         var updated = new Page("module.example", "Updated", new("instructions", "Instructions", "multiline", MaximumLength: 200));
         var catalog = new ConfigurationCatalog([updated], reopened);
         await catalog.InitializeAsync(CancellationToken.None);
-        ConfigurationSpec spec = Assert.Single(await catalog.ListPagesAsync(CancellationToken.None));
-        Assert.Equal("Updated", spec.Title);
-        Assert.Equal(200, Assert.Single(spec.Fields).MaximumLength);
-        Assert.Equal(values.GetRawText(), (await reopened.GetValuesAsync("module.example", CancellationToken.None))!.Value.GetRawText());
-        Assert.Equal("other", (await reopened.GetValuesAsync("connector.other", CancellationToken.None))!.Value.GetProperty("endpoint").GetString());
-        Assert.Equal(0, updated.Reads);
-        Assert.Equal(0, updated.Writes);
+        ConfigurationSpec spec = await Assert.That(await catalog.ListPagesAsync(CancellationToken.None)).HasSingleItem();
+        await Assert.That(spec.Title).IsEqualTo("Updated");
+        await Assert.That((spec.Fields.Single()).MaximumLength).IsEqualTo(200);
+        await Assert.That((await reopened.GetValuesAsync("module.example", CancellationToken.None))!.Value.GetRawText()).IsEqualTo(values.GetRawText());
+        await Assert.That((await reopened.GetValuesAsync("connector.other", CancellationToken.None))!.Value.GetProperty("endpoint").GetString()).IsEqualTo("other");
+        await Assert.That(updated.Reads).IsEqualTo(0);
+        await Assert.That(updated.Writes).IsEqualTo(0);
     }
 
-    [Fact]
+    [Test]
     public async Task DiscoveryAndRefresh_PropagateCancellation()
     {
-        using var directory = new TemporaryDirectory();
-        var path = Path.Combine(directory.Path, "epic.db");
-        await EpicDatabaseMigrator.ApplyAsync(path);
-        var storage = new SqliteSettingsStorageService(path);
+        // Arrange
+        var path = Path.Combine(_directory.Path, "epic.db");
+        await Epic.Testing.TestDatabase.CreateAsync(path);
+        SqliteSettingsStorageService storage = Sut;
         var catalog = new ConfigurationCatalog([new Page("cancelled")], storage);
         using var cancelled = new CancellationTokenSource();
         cancelled.Cancel();
-        await Assert.ThrowsAnyAsync<OperationCanceledException>(async () => await catalog.InitializeAsync(cancelled.Token));
-        await Assert.ThrowsAnyAsync<OperationCanceledException>(async () => await catalog.ListPagesAsync(cancelled.Token));
-        await Assert.ThrowsAnyAsync<OperationCanceledException>(async () => await catalog.GetSpecificationAsync("cancelled", cancelled.Token));
+
+        // Act
+        Func<Task> act = async () => await catalog.InitializeAsync(cancelled.Token);
+
+        // Assert
+        await Assert.That(act).Throws<OperationCanceledException>();
+        await Assert.That(async () => await catalog.ListPagesAsync(cancelled.Token)).Throws<OperationCanceledException>();
+        await Assert.That(async () => await catalog.GetSpecificationAsync("cancelled", cancelled.Token)).Throws<OperationCanceledException>();
         // The cancelled publication wrote nothing, while the live owner still answers.
-        Assert.Empty(await storage.ListSpecificationsAsync(["cancelled"], CancellationToken.None));
-        Assert.Equal("cancelled", Assert.Single(await catalog.ListPagesAsync(CancellationToken.None)).Id);
+        await Assert.That(await storage.ListSpecificationsAsync(["cancelled"], CancellationToken.None)).IsEmpty();
+        await Assert.That(((await catalog.ListPagesAsync(CancellationToken.None)).Single()).Id).IsEqualTo("cancelled");
     }
 
-    [Fact]
+    [Test]
     public async Task Discovery_PersistsBooleanControlsWithoutConvertingTheirValuesToText()
     {
-        using var directory = new TemporaryDirectory();
-        var path = Path.Combine(directory.Path, "epic.db");
-        await EpicDatabaseMigrator.ApplyAsync(path);
-        var storage = new SqliteSettingsStorageService(path);
+        // Arrange
+        var path = Path.Combine(_directory.Path, "epic.db");
+        await Epic.Testing.TestDatabase.CreateAsync(path);
+        SqliteSettingsStorageService storage = Sut;
         var catalog = new ConfigurationCatalog([new Page("toggle", field: new("enabled", "Enabled", "toggle"))], storage);
         await catalog.InitializeAsync(CancellationToken.None);
         await storage.SaveValuesAsync("toggle", JsonSerializer.SerializeToElement(new { enabled = false }), CancellationToken.None);
-        Assert.Equal("toggle", Assert.Single((await catalog.GetSpecificationAsync("toggle", CancellationToken.None)).Fields).Editor);
-        Assert.Equal(JsonValueKind.False, (await storage.GetValuesAsync("toggle", CancellationToken.None))!.Value.GetProperty("enabled").ValueKind);
+
+        // Act
+        var actual = ((await catalog.GetSpecificationAsync("toggle", CancellationToken.None)).Fields.Single()).Editor;
+
+        // Assert
+        await Assert.That(actual).IsEqualTo("toggle");
+        await Assert.That((await storage.GetValuesAsync("toggle", CancellationToken.None))!.Value.GetProperty("enabled").ValueKind).IsEqualTo(JsonValueKind.False);
     }
 
     private sealed class Page(string id, string title = "Title", ConfigurationField? field = null, string value = "saved") : IConfigurationOwner

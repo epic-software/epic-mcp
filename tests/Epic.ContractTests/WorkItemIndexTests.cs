@@ -1,5 +1,6 @@
 using System.Text;
 using System.Text.Json;
+using System.Text.Json.Nodes;
 using Epic.Configuration;
 using Epic.Database.Migrations;
 using Epic.Index;
@@ -17,13 +18,16 @@ using Microsoft.Data.Sqlite;
 using Microsoft.Extensions.DependencyInjection;
 using ModelContextProtocol.Client;
 using ModelContextProtocol.Protocol;
-using Xunit;
 
 namespace Epic.ContractTests;
 
-[Trait("Requirement", "ado-work-item-index-document")]
-public sealed class WorkItemIndexTests
+[Property("Requirement", "ado-work-item-index-document")]
+public sealed class WorkItemIndexTests : IDisposable
 {
+    private readonly TemporaryDirectory _directory = new();
+    private string Database => Path.Combine(_directory.Path, "epic.db");
+    private IndexTestApplication Sut => new(new IndexTestStore(Database, new SqliteWorkspaceCatalogQueryService(Database)));
+
     private static readonly Guid s_workspaceId = new("10000000-0000-0000-0000-000000000001");
     private const string SourceUrl = "https://dev.azure.com/example/Project/_workitems/edit/42";
     private const string Dossier = """
@@ -51,88 +55,100 @@ public sealed class WorkItemIndexTests
         | --- | --- | --- |
         """;
 
-    [Fact]
+    public void Dispose() => _directory.Dispose();
+
+    [Test]
     public async Task SeparateCalls_ReadEvidenceThenUploadTheRequestedReportAsDocumentBody()
     {
-        using var directory = new TemporaryDirectory();
-        (string? database, Guid folderId) = await PrepareAsync(directory.Path);
+        // Arrange
+        (string? database, Guid folderId) = await PrepareAsync(_directory.Path);
         var source = new Source();
         await using WireFixture fixture = await WireFixture.StartAsync(new AgentModule(database, source, new Authorization()));
         IList<McpClientTool> tools = await fixture.Client.ListToolsAsync();
-        Assert.Null(Assert.Single(tools, tool => tool.Name == "open_work_item").ProtocolTool.Meta?["ui"]);
-        Assert.DoesNotContain(tools, tool => tool.Name == "index_work_item_dossier_save");
-        McpClientTool catalogTool = Assert.Single(tools, tool => tool.Name == "index_catalog");
-        Assert.Null(catalogTool.ProtocolTool.Meta?["ui"]?["resourceUri"]);
-        Assert.Contains(new WorkspaceModule().Features, feature => feature.Name == "open_work_item");
-        Assert.Contains(new IndexModule().Features, feature => feature.Name == "index_upload");
+
+        // Act
+        JsonNode? actual = (tools.Where(tool => tool.Name == "open_work_item").Single()).ProtocolTool.Meta?["ui"];
+
+        // Assert
+        await Assert.That(actual).IsNull();
+        await Assert.That(tools).DoesNotContain(tool => tool.Name == "index_work_item_dossier_save");
+        McpClientTool catalogTool = await Assert.That(tools.Where(tool => tool.Name == "index_catalog")).HasSingleItem();
+        await Assert.That(catalogTool.ProtocolTool.Meta?["ui"]?["resourceUri"]).IsNull();
+        await Assert.That(new WorkspaceModule().Features).Contains(feature => feature.Name == "open_work_item");
+        await Assert.That(new IndexModule().Features).Contains(feature => feature.Name == "index_upload");
 
         CallToolResult evidence = await fixture.Client.CallToolAsync("open_work_item", new Dictionary<string, object?> { ["workItemId"] = 42 });
-        Assert.NotEqual(true, evidence.IsError);
-        Assert.Equal(Source.Markdown, evidence.StructuredContent!.Value.GetProperty("markdown").GetString());
-        Assert.Equal(SourceUrl, evidence.StructuredContent.Value.GetProperty("sourceUrl").GetString());
-        var instructions = Assert.IsType<TextContentBlock>(Assert.Single(evidence.Content)).Text;
-        Assert.StartsWith(Source.Instructions, instructions);
-        Assert.Contains("only when the user explicitly requests saving", instructions);
-        Assert.DoesNotContain("index_", instructions);
-        Assert.Equal(Source.Template, evidence.StructuredContent.Value.GetProperty("dossierTemplate").GetString());
-        Assert.Equal(0L, await CountAsync(database));
+        await Assert.That(evidence.IsError).IsNotEqualTo(true);
+        await Assert.That(evidence.StructuredContent!.Value.GetProperty("markdown").GetString()).IsEqualTo(Source.Markdown);
+        await Assert.That(evidence.StructuredContent.Value.GetProperty("sourceUrl").GetString()).IsEqualTo(SourceUrl);
+        var instructions = ((await Assert.That(evidence.Content.Single()).IsTypeOf<TextContentBlock>())!).Text;
+        await Assert.That(instructions).StartsWith(Source.Instructions);
+        await Assert.That(instructions).Contains("only when the user explicitly requests saving");
+        await Assert.That(instructions).DoesNotContain("index_");
+        await Assert.That(evidence.StructuredContent.Value.GetProperty("dossierTemplate").GetString()).IsEqualTo(Source.Template);
+        await Assert.That(await CountAsync(database)).IsEqualTo(0L);
         CallToolResult catalog = await fixture.Client.CallToolAsync("index_catalog");
-        Assert.Equal(folderId, catalog.StructuredContent!.Value.GetProperty("folders")[0].GetProperty("id").GetGuid());
+        await Assert.That(catalog.StructuredContent!.Value.GetProperty("folders")[0].GetProperty("id").GetGuid()).IsEqualTo(folderId);
         CallToolResult saved = await fixture.Client.CallToolAsync("index_upload", Arguments(folderId));
-        Assert.NotEqual(true, saved.IsError);
+        await Assert.That(saved.IsError).IsNotEqualTo(true);
         JsonElement receipt = saved.StructuredContent!.Value.GetProperty("receipt");
         var documentId = receipt.GetProperty("documentId").GetString()!;
         CallToolResult refreshed = await fixture.Client.CallToolAsync("index_catalog");
-        JsonElement metadata = Assert.Single(refreshed.StructuredContent!.Value.GetProperty("documents").EnumerateArray());
-        Assert.Matches("^[0123456789abcdefghjkmnpqrstvwxyz]{8}$", documentId);
-        Assert.Equal("Checkout", metadata.GetProperty("title").GetString());
-        Assert.Equal("Work item dossier", metadata.GetProperty("description").GetString());
-        var markdown = new IndexTestApplication(new IndexTestStore(database, new SqliteWorkspaceCatalogQueryService(database))).Documents.ReadMarkdown(s_workspaceId, "research", documentId);
-        Assert.Equal(Dossier.ReplaceLineEndings("\n"), markdown);
-        Assert.Equal(Encoding.UTF8.GetByteCount(markdown), metadata.GetProperty("size").GetInt64());
-        Assert.DoesNotContain("\r", markdown);
-        Assert.NotEqual(Source.Markdown, markdown);
-        Assert.Equal(1, source.Reads);
-        Assert.Equal(1L, await CountAsync(database));
+        JsonElement metadata = await Assert.That(refreshed.StructuredContent!.Value.GetProperty("documents").EnumerateArray()).HasSingleItem();
+        await Assert.That(documentId).Matches("^[0123456789abcdefghjkmnpqrstvwxyz]{8}$");
+        await Assert.That(metadata.GetProperty("title").GetString()).IsEqualTo("Checkout");
+        await Assert.That(metadata.GetProperty("description").GetString()).IsEqualTo("Work item dossier");
+        var markdown = Sut.Documents.ReadMarkdown(s_workspaceId, "research", documentId);
+        await Assert.That(markdown).IsEqualTo(Dossier.ReplaceLineEndings("\n"));
+        await Assert.That(metadata.GetProperty("size").GetInt64()).IsEqualTo(Encoding.UTF8.GetByteCount(markdown));
+        await Assert.That(markdown).DoesNotContain("\r");
+        await Assert.That(markdown).IsNotEqualTo(Source.Markdown);
+        await Assert.That(source.Reads).IsEqualTo(1);
+        await Assert.That(await CountAsync(database)).IsEqualTo(1L);
 
         CallToolResult duplicate = await fixture.Client.CallToolAsync("index_upload", Arguments(folderId));
-        Assert.True(duplicate.IsError);
-        Assert.Equal(1L, await CountAsync(database));
+        await Assert.That(duplicate.IsError).IsTrue();
+        await Assert.That(await CountAsync(database)).IsEqualTo(1L);
     }
 
     /// <summary>
     /// Keeps source evidence available through the production Workspace tools without enabling Index operations.
     /// </summary>
     /// <remarks>The public registration may include other Workspace tools. This case requires exactly one open_work_item tool and no Index tool, then checks the complete source response.</remarks>
-    [Fact]
+    [Test]
     public async Task WorkspaceOnly_ReturnsDossierEvidenceWithoutAdvertisingIndex()
     {
-        using var directory = new TemporaryDirectory();
-        (string? database, Guid _) = await PrepareAsync(directory.Path);
+        // Arrange
+        (string? database, Guid _) = await PrepareAsync(_directory.Path);
         await using WireFixture fixture = await WireFixture.StartAsync(new AgentModule(database, new Source(), new Authorization(), includeIndex: false));
         IList<McpClientTool> tools = await fixture.Client.ListToolsAsync();
-        McpClientTool tool = Assert.Single(tools, candidate => candidate.Name == "open_work_item");
-        Assert.DoesNotContain(tools, candidate => candidate.Name.StartsWith("index_", StringComparison.Ordinal));
-        Assert.DoesNotContain("index_work_item_dossier_save", tool.Description);
+
+        // Act
+        IEnumerable<McpClientTool> actual = tools.Where(candidate => candidate.Name == "open_work_item");
+
+        // Assert
+        McpClientTool tool = await Assert.That(actual).HasSingleItem();
+        await Assert.That(tools).DoesNotContain(candidate => candidate.Name.StartsWith("index_", StringComparison.Ordinal));
+        await Assert.That(tool.Description).DoesNotContain("index_work_item_dossier_save");
 
         CallToolResult result = await fixture.Client.CallToolAsync(tool.Name, new Dictionary<string, object?> { ["workItemId"] = 42 });
-        Assert.NotEqual(true, result.IsError);
-        Assert.Equal(Source.Markdown, result.StructuredContent!.Value.GetProperty("markdown").GetString());
-        Assert.Equal(Source.Template, result.StructuredContent.Value.GetProperty("dossierTemplate").GetString());
-        var instructions = Assert.IsType<TextContentBlock>(Assert.Single(result.Content)).Text;
-        Assert.Contains("Return the dossier in the conversation.", instructions);
-        Assert.DoesNotContain("index_catalog", instructions);
-        Assert.DoesNotContain("index_work_item_dossier_save", instructions);
+        await Assert.That(result.IsError).IsNotEqualTo(true);
+        await Assert.That(result.StructuredContent!.Value.GetProperty("markdown").GetString()).IsEqualTo(Source.Markdown);
+        await Assert.That(result.StructuredContent.Value.GetProperty("dossierTemplate").GetString()).IsEqualTo(Source.Template);
+        var instructions = ((await Assert.That(result.Content.Single()).IsTypeOf<TextContentBlock>())!).Text;
+        await Assert.That(instructions).Contains("Return the dossier in the conversation.");
+        await Assert.That(instructions).DoesNotContain("index_catalog");
+        await Assert.That(instructions).DoesNotContain("index_work_item_dossier_save");
     }
 
-    [Theory]
-    [InlineData("workspace.read", "open_work_item")]
-    [InlineData("index.read", "index_catalog")]
-    [InlineData("index.write", "index_upload")]
+    [Test]
+    [Arguments("workspace.read", "open_work_item")]
+    [Arguments("index.read", "index_catalog")]
+    [Arguments("index.write", "index_upload")]
     public async Task AgentWorkflow_EnforcesEachPermissionWithoutSavingADocument(string denied, string tool)
     {
-        using var directory = new TemporaryDirectory();
-        (string? database, Guid folderId) = await PrepareAsync(directory.Path);
+        // Arrange
+        (string? database, Guid folderId) = await PrepareAsync(_directory.Path);
         var source = new Source();
         await using WireFixture fixture = await WireFixture.StartAsync(new AgentModule(database, source, new Authorization { Denied = denied }));
         Dictionary<string, object?> arguments = tool switch
@@ -141,85 +157,106 @@ public sealed class WorkItemIndexTests
             "index_upload" => Arguments(folderId),
             _ => new Dictionary<string, object?>()
         };
+
+        // Act
         CallToolResult result = await fixture.Client.CallToolAsync(tool, arguments);
-        Assert.True(result.IsError);
-        Assert.Equal(0, source.Reads);
-        Assert.Equal(0L, await CountAsync(database));
+
+        // Assert
+        await Assert.That(result.IsError).IsTrue();
+        await Assert.That(source.Reads).IsEqualTo(0);
+        await Assert.That(await CountAsync(database)).IsEqualTo(0L);
     }
 
-    [Theory]
-    [InlineData("Plain text with no dossier headings.")]
-    [InlineData("# Another source\n\n## Custom section\n| Different | Columns |\n| --- | --- |\n")]
-    [InlineData("# Dossier: <title>\n\n## Facts\nAn incomplete source report remains valid Markdown.")]
+    [Test]
+    [Arguments("Plain text with no dossier headings.")]
+    [Arguments("# Another source\n\n## Custom section\n| Different | Columns |\n| --- | --- |\n")]
+    [Arguments("# Dossier: <title>\n\n## Facts\nAn incomplete source report remains valid Markdown.")]
     public async Task Upload_PreservesSourceFormattingWithoutApplyingAReportSchema(string markdown)
     {
-        using var directory = new TemporaryDirectory();
-        (string? database, Guid folderId) = await PrepareAsync(directory.Path);
-        IndexTestApplication.IndexToolCalls tools = new IndexTestApplication(new IndexTestStore(database, new SqliteWorkspaceCatalogQueryService(database))).Tools(new Authorization());
+        // Arrange
+        (string? database, Guid folderId) = await PrepareAsync(_directory.Path);
+        IndexTestApplication.IndexToolCalls tools = Sut.Tools(new Authorization());
+
+        // Act
         CallToolResult saved = tools.Upload(Guid.NewGuid(), s_workspaceId, "research", folderId, "report.md",
             Encode(markdown), null, null, CancellationToken.None);
-        Assert.NotEqual(true, saved.IsError);
+
+        // Assert
+        await Assert.That(saved.IsError).IsNotEqualTo(true);
         var id = saved.StructuredContent!.Value.GetProperty("receipt").GetProperty("documentId").GetString()!;
-        Assert.Equal(markdown, tools.Read(s_workspaceId, "research", id).StructuredContent!.Value.GetProperty("markdown").GetString());
-        Assert.Equal(1L, await CountAsync(database));
+        await Assert.That(tools.Read(s_workspaceId, "research", id).StructuredContent!.Value.GetProperty("markdown").GetString()).IsEqualTo(markdown);
+        await Assert.That(await CountAsync(database)).IsEqualTo(1L);
     }
 
-    [Theory]
-    [InlineData("workspace")]
-    [InlineData("index")]
-    [InlineData("folder")]
-    [InlineData("filename")]
-    [InlineData("utf8")]
-    [InlineData("size")]
+    [Test]
+    [Arguments("workspace")]
+    [Arguments("index")]
+    [Arguments("folder")]
+    [Arguments("filename")]
+    [Arguments("utf8")]
+    [Arguments("size")]
     public async Task Upload_RejectsInvalidDestinationNamesEncodingAndOversizedBodies(string defect)
     {
-        using var directory = new TemporaryDirectory();
-        (string? database, Guid folderId) = await PrepareAsync(directory.Path);
+        // Arrange
+        (string? database, Guid folderId) = await PrepareAsync(_directory.Path);
         var contentBase64 = defect switch
         {
             "utf8" => "/w==",
             "size" => Convert.ToBase64String(new byte[10 * 1024 * 1024 + 1]),
             _ => Encode(Dossier)
         };
-        CallToolResult result = new IndexTestApplication(new IndexTestStore(database, new SqliteWorkspaceCatalogQueryService(database))).Tools(new Authorization()).Upload(Guid.NewGuid(),
+
+        // Act
+        CallToolResult result = Sut.Tools(new Authorization()).Upload(Guid.NewGuid(),
             defect == "workspace" ? Guid.NewGuid() : s_workspaceId, defect == "index" ? "other" : "research",
             defect == "folder" ? Guid.NewGuid() : folderId, defect == "filename" ? "../work-item-42.md" : "work-item-42.md",
             contentBase64, null, null, CancellationToken.None);
-        Assert.True(result.IsError);
-        Assert.Equal(0L, await CountAsync(database));
+
+        // Assert
+        await Assert.That(result.IsError).IsTrue();
+        await Assert.That(await CountAsync(database)).IsEqualTo(0L);
     }
 
-    [Fact]
+    [Test]
     public async Task Upload_CancellationAndPayloadFailureLeaveNoPartialDocument()
     {
-        using var directory = new TemporaryDirectory();
-        (string? database, Guid folderId) = await PrepareAsync(directory.Path);
-        IndexTestApplication.IndexToolCalls tools = new IndexTestApplication(new IndexTestStore(database, new SqliteWorkspaceCatalogQueryService(database))).Tools(new Authorization());
+        // Arrange
+        (string? database, Guid folderId) = await PrepareAsync(_directory.Path);
+        IndexTestApplication.IndexToolCalls tools = Sut.Tools(new Authorization());
         using var cancellation = new CancellationTokenSource();
         cancellation.Cancel();
-        Assert.ThrowsAny<OperationCanceledException>(() => tools.Upload(Guid.NewGuid(),
-            s_workspaceId, "research", folderId, "work-item-42.md", Encode(Dossier), null, null, cancellation.Token));
-        Assert.Equal(0L, await CountAsync(database));
+
+        // Act
+        Func<CallToolResult> act = () => tools.Upload(Guid.NewGuid(),
+            s_workspaceId, "research", folderId, "work-item-42.md", Encode(Dossier), null, null, cancellation.Token);
+
+        // Assert
+        await Assert.That(act).Throws<OperationCanceledException>();
+        await Assert.That(await CountAsync(database)).IsEqualTo(0L);
         await SqlAsync(database, "CREATE TRIGGER FailDossier BEFORE INSERT ON IndexDocumentPayloads BEGIN SELECT RAISE(ABORT, 'test rollback'); END;");
         CallToolResult failed = tools.Upload(Guid.NewGuid(), s_workspaceId, "research", folderId, "work-item-42.md", Encode(Dossier), null, null, CancellationToken.None);
-        Assert.True(failed.IsError);
-        Assert.Equal(0L, await CountAsync(database));
+        await Assert.That(failed.IsError).IsTrue();
+        await Assert.That(await CountAsync(database)).IsEqualTo(0L);
     }
 
-    [Theory]
-    [InlineData(null, "report")]
-    [InlineData("Chosen report title", "Chosen report title")]
+    [Test]
+    [Arguments(null, "report")]
+    [Arguments("Chosen report title", "Chosen report title")]
     public async Task Upload_UsesExplicitMetadataOrTheFilenameInsteadOfParsingSourceHeadings(string? title, string expected)
     {
-        using var directory = new TemporaryDirectory();
-        (string? database, Guid folderId) = await PrepareAsync(directory.Path);
-        IndexTestApplication.IndexToolCalls tools = new IndexTestApplication(new IndexTestStore(database, new SqliteWorkspaceCatalogQueryService(database))).Tools(new Authorization());
+        // Arrange
+        (string? database, Guid folderId) = await PrepareAsync(_directory.Path);
+        IndexTestApplication.IndexToolCalls tools = Sut.Tools(new Authorization());
+
+        // Act
         CallToolResult result = tools.Upload(Guid.NewGuid(), s_workspaceId, "research", folderId, "report.md",
             Encode(Dossier), title, null, CancellationToken.None);
-        Assert.NotEqual(true, result.IsError);
-        Assert.True(result.StructuredContent!.Value.GetProperty("created").GetBoolean());
-        JsonElement metadata = Assert.Single(tools.Catalog().StructuredContent!.Value.GetProperty("documents").EnumerateArray());
-        Assert.Equal(expected, metadata.GetProperty("title").GetString());
+
+        // Assert
+        await Assert.That(result.IsError).IsNotEqualTo(true);
+        await Assert.That(result.StructuredContent!.Value.GetProperty("created").GetBoolean()).IsTrue();
+        JsonElement metadata = await Assert.That(tools.Catalog().StructuredContent!.Value.GetProperty("documents").EnumerateArray()).HasSingleItem();
+        await Assert.That(metadata.GetProperty("title").GetString()).IsEqualTo(expected);
     }
 
     private static string Encode(string markdown) => Convert.ToBase64String(Encoding.UTF8.GetBytes(markdown));
@@ -239,7 +276,7 @@ public sealed class WorkItemIndexTests
     private static async Task<(string Database, Guid FolderId)> PrepareAsync(string directory)
     {
         var database = Path.Combine(directory, "epic.db");
-        await EpicDatabaseMigrator.ApplyAsync(database);
+        await Epic.Testing.TestDatabase.CreateAsync(database);
         await SqlAsync(database, """
             INSERT INTO Workspaces (WorkspaceId, OrganizationId, Code, Name) VALUES
             ('10000000-0000-0000-0000-000000000001', '20000000-0000-0000-0000-000000000001', 'team', 'Team');
@@ -273,12 +310,12 @@ public sealed class WorkItemIndexTests
         internal const string Instructions = "Summarize the source evidence.";
         internal const string Markdown = "# User Story 42: Checkout\r\nState: Active\r\nAccept valid orders.\r\n## Test Case 43\r\n1. Place an order.\r\n";
         internal int Reads { get; private set; }
-        public Task<WorkItemReportDto> GenerateReportAsync(int workItemId, CancellationToken cancellationToken)
+        public async Task<WorkItemReportDto> GenerateReportAsync(int workItemId, CancellationToken cancellationToken)
         {
             cancellationToken.ThrowIfCancellationRequested();
-            Assert.Equal(42, workItemId);
+            await Assert.That(workItemId).IsEqualTo(42);
             Reads++;
-            return Task.FromResult(new WorkItemReportDto(42, "Checkout", SourceUrl, Markdown, Template, Instructions));
+            return new WorkItemReportDto(42, "Checkout", SourceUrl, Markdown, Template, Instructions);
         }
     }
 

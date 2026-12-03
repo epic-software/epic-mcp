@@ -18,16 +18,17 @@ using Epic.Workspace.Data.Sql;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.DependencyInjection;
 using ModelContextProtocol.Protocol;
-using Xunit;
 
 namespace Epic.ContractTests;
 
 /// <summary>
 /// Pins hosted checkout verification and Flag registration through production composition, controlled HTTP responses, and real SQLite.
 /// </summary>
-[Trait("Requirement", "hosted-commit-verification")]
+[Property("Requirement", "hosted-commit-verification")]
 public sealed class WorkspaceHostedCommitTests
 {
+    private IWorkspaceHostedCommitVerifier Sut { get; set; } = null!;
+
     private const string Commit = "a123456789012345678901234567890123456789";
     private const string OtherCommit = "b123456789012345678901234567890123456789";
     private const string AdoRepositoryId = "10000000-0000-0000-0000-000000000022";
@@ -41,9 +42,10 @@ public sealed class WorkspaceHostedCommitTests
     /// <summary>
     /// A native ID mismatch remains visible even when the provider cannot serve refs for the other repository.
     /// </summary>
-    [Fact]
-    public async Task VerifyAsync_OriginNamesAnotherRepositoryWithTheSameCommit_ReportsIdentityMismatch()
+    [Test]
+    public async Task VerifyAsync_OriginNamesAnotherRepositoryWithTheSameCommit_ReportsIdentityMismatch(CancellationToken cancellationToken)
     {
+        // Arrange
         using var directory = new TemporaryDirectory();
         await using Arrangement arranged = await ArrangeAsync(directory, "https://github.com/current/replacement.git", s_pinned,
             s_gitHubEndpoint, request => request.AbsolutePath switch
@@ -55,20 +57,23 @@ public sealed class WorkspaceHostedCommitTests
                 _ => throw new InvalidOperationException($"Unexpected provider route {request}.")
             });
 
-        HostedCommitVerification result = await arranged.VerifyAsync();
+        // Act
+        HostedCommitVerification result = await Sut.VerifyAsync(CatalogSeed.Workspace, CatalogSeed.Repository, Commit, cancellationToken);
 
-        Assert.Equal(HostedCommitStatus.IdentityMismatch, result.Status);
-        Assert.Null(result.Source);
-        Assert.Equal("/repos/current/replacement", Assert.Single(arranged.Requests).AbsolutePath);
-        Assert.Equal(2, arranged.Origin.Reads);
+        // Assert
+        await Assert.That(result.Status).IsEqualTo(HostedCommitStatus.IdentityMismatch);
+        await Assert.That(result.Source).IsNull();
+        await Assert.That(arranged.Requests.Single().AbsolutePath).IsEqualTo("/repos/current/replacement");
+        await Assert.That(arranged.Origin.Reads).IsEqualTo(2);
     }
 
     /// <summary>
     /// A transferred repository retains its stable ID and verification waits for its exact commit response.
     /// </summary>
-    [Fact]
-    public async Task VerifyAsync_GitHubRepositoryTransfers_ReturnsTheCurrentIdentityForThePinnedId()
+    [Test]
+    public async Task VerifyAsync_GitHubRepositoryTransfers_ReturnsTheCurrentIdentityForThePinnedId(CancellationToken cancellationToken)
     {
+        // Arrange
         var requested = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
         var releaseCommit = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
         using var directory = new TemporaryDirectory();
@@ -80,11 +85,11 @@ public sealed class WorkspaceHostedCommitTests
                 _ => throw new InvalidOperationException($"Unexpected provider route {request}.")
             });
 
-        Task<HostedCommitVerification> verification = arranged.VerifyAsync(Commit.ToUpperInvariant());
+        Task<HostedCommitVerification> verification = Sut.VerifyAsync(CatalogSeed.Workspace, CatalogSeed.Repository, Commit.ToUpperInvariant(), cancellationToken);
         bool commitWasPending;
         try
         {
-            await Task.WhenAny(verification, requested.Task).WaitAsync(TimeSpan.FromSeconds(5), TestContext.Current.CancellationToken);
+            await Task.WhenAny(verification, requested.Task).WaitAsync(TimeSpan.FromSeconds(5), cancellationToken);
             commitWasPending = requested.Task.IsCompletedSuccessfully && !verification.IsCompleted;
         }
         finally
@@ -92,12 +97,15 @@ public sealed class WorkspaceHostedCommitTests
             releaseCommit.SetResult();
         }
 
+        // Act
         HostedCommitVerification result = await verification;
-        Assert.True(commitWasPending);
-        Assert.Equal(HostedCommitStatus.Verified, result.Status);
-        Assert.Equal(new VerifiedHostedCommit(s_transferred, s_gitHubEndpoint, Commit), result.Source);
-        Assert.Equal(2, arranged.Requests.Count);
-        Assert.Equal(s_pinned, arranged.ReadPinnedIdentity());
+
+        // Assert
+        await Assert.That(commitWasPending).IsTrue();
+        await Assert.That(result.Status).IsEqualTo(HostedCommitStatus.Verified);
+        await Assert.That(result.Source).IsEqualTo(new VerifiedHostedCommit(s_transferred, s_gitHubEndpoint, Commit));
+        await Assert.That(arranged.Requests.Count).IsEqualTo(2);
+        await Assert.That(arranged.ReadPinnedIdentity()).IsEqualTo(s_pinned);
 
         async Task<HttpResponseMessage> ReadCommitAsync(CancellationToken token)
         {
@@ -110,9 +118,10 @@ public sealed class WorkspaceHostedCommitTests
     /// <summary>
     /// Azure DevOps uses the approved organization and native repository ID to verify the exact commit.
     /// </summary>
-    [Fact]
-    public async Task VerifyAsync_AzureDevOpsOriginMatchesPin_ReturnsTheScopedIdentityForTheExactCommit()
+    [Test]
+    public async Task VerifyAsync_AzureDevOpsOriginMatchesPin_ReturnsTheScopedIdentityForTheExactCommit(CancellationToken cancellationToken)
     {
+        // Arrange
         using var directory = new TemporaryDirectory();
         await using Arrangement arranged = await ArrangeAsync(directory, "https://dev.azure.com/northwind/Sales/_git/Billing", s_ado, s_adoEndpoint,
             request => request.AbsoluteUri switch
@@ -124,22 +133,25 @@ public sealed class WorkspaceHostedCommitTests
                 _ => throw new InvalidOperationException($"Unexpected provider route {request}.")
             });
 
-        HostedCommitVerification result = await arranged.VerifyAsync();
+        // Act
+        HostedCommitVerification result = await Sut.VerifyAsync(CatalogSeed.Workspace, CatalogSeed.Repository, Commit, cancellationToken);
 
-        Assert.Equal(HostedCommitStatus.Verified, result.Status);
-        Assert.Equal(new VerifiedHostedCommit(s_ado, s_adoEndpoint, Commit), result.Source);
-        Assert.Equal(2, arranged.Requests.Count);
+        // Assert
+        await Assert.That(result.Status).IsEqualTo(HostedCommitStatus.Verified);
+        await Assert.That(result.Source).IsEqualTo(new VerifiedHostedCommit(s_ado, s_adoEndpoint, Commit));
+        await Assert.That(arranged.Requests.Count).IsEqualTo(2);
     }
 
     /// <summary>
     /// Missing commits, partial responses and a different returned SHA leave the hosted source unavailable.
     /// </summary>
-    [Theory]
-    [InlineData(HttpStatusCode.NotFound, Commit)]
-    [InlineData(HttpStatusCode.PartialContent, Commit)]
-    [InlineData(HttpStatusCode.OK, OtherCommit)]
-    public async Task VerifyAsync_ProviderCannotConfirmExactCommit_LeavesHostedSourceUnavailable(HttpStatusCode status, string responseCommit)
+    [Test]
+    [Arguments(HttpStatusCode.NotFound, Commit)]
+    [Arguments(HttpStatusCode.PartialContent, Commit)]
+    [Arguments(HttpStatusCode.OK, OtherCommit)]
+    public async Task VerifyAsync_ProviderCannotConfirmExactCommit_LeavesHostedSourceUnavailable(HttpStatusCode status, string responseCommit, CancellationToken cancellationToken)
     {
+        // Arrange
         using var directory = new TemporaryDirectory();
         await using Arrangement arranged = await ArrangeAsync(directory, "https://github.com/original/billing.git", s_pinned, s_gitHubEndpoint,
             request => request.AbsolutePath switch
@@ -149,25 +161,28 @@ public sealed class WorkspaceHostedCommitTests
                 _ => throw new InvalidOperationException($"Unexpected provider route {request}.")
             });
 
-        HostedCommitVerification result = await arranged.VerifyAsync();
+        // Act
+        HostedCommitVerification result = await Sut.VerifyAsync(CatalogSeed.Workspace, CatalogSeed.Repository, Commit, cancellationToken);
 
-        Assert.Equal(HostedCommitStatus.Unavailable, result.Status);
-        Assert.Null(result.Source);
-        Assert.Equal(["/repos/original/billing", "/repositories/42/git/commits/" + Commit], arranged.Requests.Select(uri => uri.AbsolutePath));
+        // Assert
+        await Assert.That(result.Status).IsEqualTo(HostedCommitStatus.Unavailable);
+        await Assert.That(result.Source).IsNull();
+        await Assert.That(arranged.Requests.Select(uri => uri.AbsolutePath)).IsEquivalentTo(["/repos/original/billing", "/repositories/42/git/commits/" + Commit], CollectionOrdering.Matching);
     }
 
     /// <summary>
     /// A slow metadata response and pending commit lookup share one deadline, after which the Flag retains its local source.
     /// </summary>
-    [Fact]
+    [Test]
     [EpicRequirement("BR-REVIEW-PROVENANCE")]
-    public async Task RegisterAsync_SharedVerificationBudgetExpiresDuringCommitLookup_PersistsLocalSource()
+    public async Task RegisterAsync_SharedVerificationBudgetExpiresDuringCommitLookup_PersistsLocalSource(CancellationToken cancellationToken)
     {
+        // Arrange
         const string originUrl = "https://github.com/original/billing.git";
         const string metadataPath = "/repos/original/billing";
         const string commitPath = "/repositories/42/git/commits/" + Commit;
         using var directory = new TemporaryDirectory();
-        using var caller = CancellationTokenSource.CreateLinkedTokenSource(TestContext.Current.CancellationToken);
+        using var caller = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken);
         var origin = new CheckoutOrigin(originUrl) { ExpectedCancellation = null };
         var metadataRequested = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
         var releaseMetadata = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
@@ -182,26 +197,28 @@ public sealed class WorkspaceHostedCommitTests
             }, originReader: origin);
         var clock = new VerificationClock();
         var storage = new SqliteFlagStorageService(ReviewAdapters.UnitOfWork(Path.Combine(directory.Path, "epic.db")));
-        var flags = new FlagRegistrationService(storage, arranged.Catalog, clock, arranged.Verifier);
+        var flags = new FlagRegistrationService(storage, arranged.Catalog, clock, Sut);
         var request = new RegisterFlag("slow-provider", CatalogSeed.Workspace, CatalogSeed.Repository, "Concern",
             "A local commit under review.", "Raiser", Commit, new EvidencePayload(), Branch: "topic");
 
+        // Act
         Task<RegisteredFlag> registration = flags.RegisterAsync(request, caller.Token);
         RegisteredFlag result;
         try
         {
             await metadataRequested.Task.WaitAsync(TimeSpan.FromSeconds(5), caller.Token);
-            Action expire = Assert.IsType<Action>(clock.Expiration);
+            Action expire = clock.Expiration ?? throw new InvalidOperationException("Verification did not schedule its deadline.");
+            await Assert.That(clock.Schedule).IsEqualTo((TimeSpan.FromSeconds(5), Timeout.InfiniteTimeSpan));
             releaseMetadata.SetResult();
 
             CancellationToken commitToken = await commitRequested.Task.WaitAsync(TimeSpan.FromSeconds(5), caller.Token);
-            Assert.Same(expire, clock.Expiration);
-            Assert.False(registration.IsCompleted);
+            await Assert.That(ReferenceEquals(clock.Expiration, expire)).IsTrue();
+            await Assert.That(registration.IsCompleted).IsFalse();
             expire();
 
             result = await registration.WaitAsync(TimeSpan.FromSeconds(5), caller.Token);
-            Assert.True(commitToken.IsCancellationRequested);
-            Assert.False(caller.IsCancellationRequested);
+            await Assert.That(commitToken.IsCancellationRequested).IsTrue();
+            await Assert.That(caller.IsCancellationRequested).IsFalse();
         }
         finally
         {
@@ -211,10 +228,11 @@ public sealed class WorkspaceHostedCommitTests
                 .ConfigureAwait(ConfigureAwaitOptions.SuppressThrowing | ConfigureAwaitOptions.ContinueOnCapturedContext);
         }
 
-        Assert.Equal(request.FlagId, result.Id);
-        RetainedFlag retained = Assert.IsType<RetainedFlag>(await storage.FindAsync(new(result.Id), TestContext.Current.CancellationToken));
-        Assert.Equal(new FlagSource("topic", Commit), retained.Flag.Source);
-        Assert.Equal([metadataPath, commitPath], arranged.Requests.Select(uri => uri.AbsolutePath));
+        // Assert
+        await Assert.That(result.Id).IsEqualTo(request.FlagId);
+        RetainedFlag retained = (await Assert.That(await storage.FindAsync(new(result.Id), cancellationToken)).IsTypeOf<RetainedFlag>())!;
+        await Assert.That(retained.Flag.Source).IsEqualTo(new FlagSource("topic", Commit));
+        await Assert.That(arranged.Requests.Select(uri => uri.AbsolutePath)).IsEquivalentTo([metadataPath, commitPath], CollectionOrdering.Matching);
 
         async Task<HttpResponseMessage> ReadMetadataAsync(CancellationToken token)
         {
@@ -233,9 +251,10 @@ public sealed class WorkspaceHostedCommitTests
     /// <summary>
     /// An approved workspace PAT qualifies both provider reads before the registered Flag tool persists the observation.
     /// </summary>
-    [Fact]
-    public async Task InvokeAsync_PrivateHostedOriginWithScopedPat_PersistsVerifiedFlagSource()
+    [Test]
+    public async Task InvokeAsync_PrivateHostedOriginWithScopedPat_PersistsVerifiedFlagSource(CancellationToken cancellationToken)
     {
+        // Arrange
         using var directory = new TemporaryDirectory();
         var credentials = new ProviderCredentialScopes($"{CatalogSeed.Workspace:D}=https://dev.azure.com/northwind",
             name => name == "EPIC_ADO_PAT" ? "synthetic-flag-pat" : null);
@@ -249,7 +268,6 @@ public sealed class WorkspaceHostedCommitTests
                 commitUrl => JsonResponse(new { commitId = Commit }),
                 _ => throw new InvalidOperationException($"Unexpected provider route {request}.")
             }, originReader: origin, credentials: credentials, expectedAuthorization: "Basic OnN5bnRoZXRpYy1mbGFnLXBhdA==");
-        CancellationToken token = TestContext.Current.CancellationToken;
         string database = Path.Combine(directory.Path, "epic.db");
         const string flagId = "scoped-flag";
         var arguments = new
@@ -268,80 +286,90 @@ public sealed class WorkspaceHostedCommitTests
             }
         };
 
+        // Act
         CallToolResult result = await RegisteredTools.InvokeAsync(new ReviewsModule(), services =>
         {
             services.AddSingleton<ICapabilityAuthorization>(new CapabilityAuthorization(null));
             services.AddSingleton(arranged.Catalog);
-            services.AddSingleton(arranged.Verifier);
+            services.AddSingleton(Sut);
             services.AddSingleton<TimeProvider>(new FixedClock());
             services.AddReviewsCore(database);
-        }, "flags_register", arguments, token);
+        }, "flags_register", arguments, cancellationToken);
 
-        Assert.False(result.IsError == true);
-        Assert.Equal(flagId, result.StructuredContent!.Value.GetProperty("id").GetString());
-        Assert.Equal("Raised", result.StructuredContent.Value.GetProperty("status").GetString());
-        Assert.Equal("flag-scoped-flag", result.StructuredContent.Value.GetProperty("revisionId").GetString());
+        // Assert
+        await Assert.That(result.IsError == true).IsFalse();
+        await Assert.That(result.StructuredContent!.Value.GetProperty("id").GetString()).IsEqualTo(flagId);
+        await Assert.That(result.StructuredContent.Value.GetProperty("status").GetString()).IsEqualTo("Raised");
+        await Assert.That(result.StructuredContent.Value.GetProperty("revisionId").GetString()).IsEqualTo("flag-scoped-flag");
         var flags = new SqliteFlagStorageService(ReviewAdapters.UnitOfWork(database));
-        RetainedFlag retained = Assert.IsType<RetainedFlag>(await flags.FindAsync(new(flagId), token));
-        Assert.Equal(new FlagSource("topic", Commit, new("ado", "https://dev.azure.com/northwind", AdoRepositoryId,
-            new("https://dev.azure.com/northwind/"))), retained.Flag.Source);
-        Assert.Equal(s_raisedAt, retained.Flag.RaisedAt);
-        Assert.Equal([metadataUrl, commitUrl], arranged.Requests.Select(uri => uri.AbsoluteUri));
+        RetainedFlag retained = (await Assert.That(await flags.FindAsync(new(flagId), cancellationToken)).IsTypeOf<RetainedFlag>())!;
+        await Assert.That(retained.Flag.Source).IsEqualTo(new FlagSource("topic", Commit, new("ado", "https://dev.azure.com/northwind", AdoRepositoryId,
+            new("https://dev.azure.com/northwind/"))));
+        await Assert.That(retained.Flag.RaisedAt).IsEqualTo(s_raisedAt);
+        await Assert.That(arranged.Requests.Select(uri => uri.AbsoluteUri)).IsEquivalentTo([metadataUrl, commitUrl], CollectionOrdering.Matching);
     }
 
     /// <summary>
     /// A valid local SHA survives an Azure DevOps origin that cannot be used as a hosted locator.
     /// </summary>
-    [Fact]
-    public async Task RegisterAsync_AzureDevOpsOriginCannotBeUsedAsHostedLocator_RetainsTheLocalSource()
+    [Test]
+    public async Task RegisterAsync_AzureDevOpsOriginCannotBeUsedAsHostedLocator_RetainsTheLocalSource(CancellationToken cancellationToken)
     {
+        // Arrange
         using var directory = new TemporaryDirectory();
         var origin = new CheckoutOrigin("https://dev.azure.com/northwind/Sales/_git/Cost%2FEstimate") { ExpectedCancellation = null };
         await using Arrangement arranged = await ArrangeAsync(directory, origin.Url, s_ado, s_adoEndpoint,
             request => throw new InvalidOperationException($"Unexpected provider route {request}."), originReader: origin);
-        CancellationToken token = TestContext.Current.CancellationToken;
         var storage = new SqliteFlagStorageService(ReviewAdapters.UnitOfWork(Path.Combine(directory.Path, "epic.db")));
-        var flags = new FlagRegistrationService(storage, arranged.Catalog, new FixedClock(), arranged.Verifier);
+        var flags = new FlagRegistrationService(storage, arranged.Catalog, new FixedClock(), Sut);
         var request = new RegisterFlag("unsupported-origin", CatalogSeed.Workspace, CatalogSeed.Repository, "Concern",
             "A local commit under review.", "Raiser", Commit, new EvidencePayload(), Branch: "topic");
 
-        RegisteredFlag receipt = await flags.RegisterAsync(request, token);
+        RegisteredFlag receipt = await flags.RegisterAsync(request, cancellationToken);
 
-        RetainedFlag retained = Assert.IsType<RetainedFlag>(await storage.FindAsync(new(receipt.Id), token));
-        Assert.Equal(new FlagSource("topic", Commit), retained.Flag.Source);
-        Assert.Equal(s_raisedAt, retained.Flag.RaisedAt);
-        Assert.Empty(arranged.Requests);
-        Assert.Equal(1, arranged.Origin.Reads);
+        // Act
+        RetainedFlag? actual = await storage.FindAsync(new(receipt.Id), cancellationToken);
+
+        // Assert
+        RetainedFlag retained = (await Assert.That(actual).IsTypeOf<RetainedFlag>())!;
+        await Assert.That(retained.Flag.Source).IsEqualTo(new FlagSource("topic", Commit));
+        await Assert.That(retained.Flag.RaisedAt).IsEqualTo(s_raisedAt);
+        await Assert.That(arranged.Requests).IsEmpty();
+        await Assert.That(arranged.Origin.Reads).IsEqualTo(1);
     }
 
     /// <summary>
     /// Workspace access prevents a hidden checkout from reaching Git or a provider.
     /// </summary>
-    [Fact]
-    public async Task VerifyAsync_WorkspaceIsOutsideHostScope_LeavesHostedSourceUnavailableWithoutAccessingOrigin()
+    [Test]
+    public async Task VerifyAsync_WorkspaceIsOutsideHostScope_LeavesHostedSourceUnavailableWithoutAccessingOrigin(CancellationToken cancellationToken)
     {
+        // Arrange
         var access = WorkspaceAccess.Only(new Guid("10000000-0000-0000-0000-000000000011"));
         using var directory = new TemporaryDirectory();
         await using Arrangement arranged = await ArrangeAsync(directory, "https://github.com/original/billing.git", s_pinned, s_gitHubEndpoint,
             request => throw new InvalidOperationException($"Unexpected provider route {request}."), access);
 
-        HostedCommitVerification result = await arranged.VerifyAsync();
+        // Act
+        HostedCommitVerification result = await Sut.VerifyAsync(CatalogSeed.Workspace, CatalogSeed.Repository, Commit, cancellationToken);
 
-        Assert.Equal(HostedCommitStatus.Unavailable, result.Status);
-        Assert.Null(result.Source);
-        Assert.Empty(arranged.Requests);
-        Assert.Equal(0, arranged.Origin.Reads);
+        // Assert
+        await Assert.That(result.Status).IsEqualTo(HostedCommitStatus.Unavailable);
+        await Assert.That(result.Source).IsNull();
+        await Assert.That(arranged.Requests).IsEmpty();
+        await Assert.That(arranged.Origin.Reads).IsEqualTo(0);
     }
 
     /// <summary>
     /// Origin, path and retained binding drift each invalidate an in-flight provider observation.
     /// </summary>
-    [Theory]
-    [InlineData("origin")]
-    [InlineData("path")]
-    [InlineData("binding")]
-    public async Task VerifyAsync_CheckoutChangesDuringCommitLookup_LeavesHostedSourceUnavailable(string change)
+    [Test]
+    [Arguments("origin")]
+    [Arguments("path")]
+    [Arguments("binding")]
+    public async Task VerifyAsync_CheckoutChangesDuringCommitLookup_LeavesHostedSourceUnavailable(string change, CancellationToken cancellationToken)
     {
+        // Arrange
         var origin = new CheckoutOrigin("https://github.com/original/billing.git");
         using var directory = new TemporaryDirectory();
         await using Arrangement arranged = await ArrangeAsync(directory, origin.Url, s_pinned, s_gitHubEndpoint, async (request, token) =>
@@ -358,11 +386,13 @@ public sealed class WorkspaceHostedCommitTests
             }
         }, originReader: origin);
 
-        HostedCommitVerification result = await arranged.VerifyAsync();
+        // Act
+        HostedCommitVerification result = await Sut.VerifyAsync(CatalogSeed.Workspace, CatalogSeed.Repository, Commit, cancellationToken);
 
-        Assert.Equal(HostedCommitStatus.Unavailable, result.Status);
-        Assert.Null(result.Source);
-        Assert.Equal(2, origin.Reads);
+        // Assert
+        await Assert.That(result.Status).IsEqualTo(HostedCommitStatus.Unavailable);
+        await Assert.That(result.Source).IsNull();
+        await Assert.That(origin.Reads).IsEqualTo(2);
 
         async Task ChangeCheckoutAsync(CancellationToken token)
         {
@@ -381,18 +411,19 @@ public sealed class WorkspaceHostedCommitTests
                     $"UPDATE RepositoryRemotes SET RepositoryLocator = 'current/billing' WHERE RepositoryId = {CatalogSeed.Repository}", token),
                 _ => throw new InvalidOperationException($"Unexpected checkout change {change}.")
             };
-            Assert.Equal(1, updated);
+            await Assert.That(updated).IsEqualTo(1);
         }
     }
 
     /// <summary>
     /// Caller cancellation reaches the pending HTTP request before the provider's own deadline.
     /// </summary>
-    [Fact]
-    public async Task VerifyAsync_CallerCancelsDuringCommitLookup_PropagatesCancellation()
+    [Test]
+    public async Task VerifyAsync_CallerCancelsDuringCommitLookup_PropagatesCancellation(CancellationToken cancellationToken)
     {
+        // Arrange
         using var directory = new TemporaryDirectory();
-        using var caller = CancellationTokenSource.CreateLinkedTokenSource(TestContext.Current.CancellationToken);
+        using var caller = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken);
         var origin = new CheckoutOrigin("https://github.com/original/billing.git") { ExpectedCancellation = caller.Token };
         var requested = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
         var commitResponse = new TaskCompletionSource<HttpResponseMessage>(TaskCreationOptions.RunContinuationsAsynchronously);
@@ -405,11 +436,11 @@ public sealed class WorkspaceHostedCommitTests
                 _ => throw new InvalidOperationException($"Unexpected provider route {request}.")
             }, originReader: origin);
 
-        Task<HostedCommitVerification> verification = arranged.VerifyAsync(cancellationToken: caller.Token);
+        Task<HostedCommitVerification> verification = Sut.VerifyAsync(CatalogSeed.Workspace, CatalogSeed.Repository, Commit, caller.Token);
         bool commitWasPending;
         try
         {
-            await Task.WhenAny(verification, requested.Task).WaitAsync(TimeSpan.FromSeconds(5), TestContext.Current.CancellationToken);
+            await Task.WhenAny(verification, requested.Task).WaitAsync(TimeSpan.FromSeconds(5), cancellationToken);
             commitWasPending = requested.Task.IsCompletedSuccessfully && !verification.IsCompleted;
         }
         finally
@@ -417,12 +448,17 @@ public sealed class WorkspaceHostedCommitTests
             await caller.CancelAsync();
         }
 
-        await transportCanceled.Task.WaitAsync(TimeSpan.FromSeconds(5), TestContext.Current.CancellationToken);
-        await Assert.ThrowsAnyAsync<OperationCanceledException>(() =>
-            verification.WaitAsync(TimeSpan.FromSeconds(5), TestContext.Current.CancellationToken));
-        Assert.True(commitWasPending);
-        Assert.True(verification.IsCanceled);
-        Assert.Equal(1, origin.Reads);
+        await transportCanceled.Task.WaitAsync(TimeSpan.FromSeconds(5), cancellationToken);
+
+        // Act
+        Func<Task> act = () =>
+            verification.WaitAsync(TimeSpan.FromSeconds(5), cancellationToken);
+
+        // Assert
+        await Assert.That(act).Throws<OperationCanceledException>();
+        await Assert.That(commitWasPending).IsTrue();
+        await Assert.That(verification.IsCanceled).IsTrue();
+        await Assert.That(origin.Reads).IsEqualTo(1);
 
         async Task<HttpResponseMessage> WaitForCommitAsync(CancellationToken token)
         {
@@ -442,37 +478,45 @@ public sealed class WorkspaceHostedCommitTests
     /// <summary>
     /// An unlinked checkout cannot select a provider, so its origin remains unread.
     /// </summary>
-    [Fact]
-    public async Task VerifyAsync_CheckoutHasNoHostedBinding_LeavesSourceUnavailableWithoutAccessingOrigin()
+    [Test]
+    public async Task VerifyAsync_CheckoutHasNoHostedBinding_LeavesSourceUnavailableWithoutAccessingOrigin(CancellationToken cancellationToken)
     {
+        // Arrange
         using var directory = new TemporaryDirectory();
         await using Arrangement arranged = await ArrangeAsync(directory, "https://github.com/original/billing.git", null, s_gitHubEndpoint,
             request => throw new InvalidOperationException($"Unexpected provider route {request}."));
 
-        HostedCommitVerification result = await arranged.VerifyAsync();
+        // Act
+        HostedCommitVerification result = await Sut.VerifyAsync(CatalogSeed.Workspace, CatalogSeed.Repository, Commit, cancellationToken);
 
-        Assert.Equal(HostedCommitStatus.Unavailable, result.Status);
-        Assert.Null(result.Source);
-        Assert.Equal(0, arranged.Origin.Reads);
-        Assert.Empty(arranged.Requests);
+        // Assert
+        await Assert.That(result.Status).IsEqualTo(HostedCommitStatus.Unavailable);
+        await Assert.That(result.Source).IsNull();
+        await Assert.That(arranged.Origin.Reads).IsEqualTo(0);
+        await Assert.That(arranged.Requests).IsEmpty();
     }
 
     /// <summary>
     /// Invalid commit IDs are rejected before checkout access.
     /// </summary>
-    [Theory]
-    [InlineData("a123456")]
-    [InlineData("z123456789012345678901234567890123456789")]
-    public async Task VerifyAsync_CommitIsNotAFullObjectId_RejectsBeforeAccessingOrigin(string commit)
+    [Test]
+    [Arguments("a123456")]
+    [Arguments("z123456789012345678901234567890123456789")]
+    public async Task VerifyAsync_CommitIsNotAFullObjectId_RejectsBeforeAccessingOrigin(string commit, CancellationToken cancellationToken)
     {
+        // Arrange
         using var directory = new TemporaryDirectory();
         await using Arrangement arranged = await ArrangeAsync(directory, "https://github.com/original/billing.git", s_pinned, s_gitHubEndpoint,
             request => throw new InvalidOperationException($"Unexpected provider route {request}."));
 
-        await Assert.ThrowsAsync<ArgumentException>(nameof(commit), () => arranged.VerifyAsync(commit));
+        // Act
+        Func<Task> act = () => Sut.VerifyAsync(CatalogSeed.Workspace, CatalogSeed.Repository, commit, cancellationToken);
 
-        Assert.Equal(0, arranged.Origin.Reads);
-        Assert.Empty(arranged.Requests);
+        // Assert
+        await Assert.That(act).ThrowsExactly<ArgumentException>().WithParameterName(nameof(commit));
+
+        await Assert.That(arranged.Origin.Reads).IsEqualTo(0);
+        await Assert.That(arranged.Requests).IsEmpty();
     }
 
     private static HttpResponseMessage GitHubRepository(int id, string owner, string name) =>
@@ -481,19 +525,19 @@ public sealed class WorkspaceHostedCommitTests
     private static HttpResponseMessage JsonResponse(object body, HttpStatusCode status = HttpStatusCode.OK) =>
         new(status) { Content = JsonContent.Create(body) };
 
-    private static Task<Arrangement> ArrangeAsync(TemporaryDirectory directory, string origin, ProviderRepositoryDto? pinned, Uri endpoint,
+    private Task<Arrangement> ArrangeAsync(TemporaryDirectory directory, string origin, ProviderRepositoryDto? pinned, Uri endpoint,
         Func<Uri, HttpResponseMessage> respond, WorkspaceAccess? access = null, CheckoutOrigin? originReader = null,
         ProviderCredentialScopes? credentials = null, string? expectedAuthorization = null) =>
         ArrangeAsync(directory, origin, pinned, endpoint, (request, _) => Task.FromResult(respond(request)), access, originReader,
             credentials, expectedAuthorization);
 
-    private static async Task<Arrangement> ArrangeAsync(TemporaryDirectory directory, string origin, ProviderRepositoryDto? pinned, Uri endpoint,
+    private async Task<Arrangement> ArrangeAsync(TemporaryDirectory directory, string origin, ProviderRepositoryDto? pinned, Uri endpoint,
         Func<Uri, CancellationToken, Task<HttpResponseMessage>> respond, WorkspaceAccess? access = null, CheckoutOrigin? originReader = null,
         ProviderCredentialScopes? credentials = null, string? expectedAuthorization = null)
     {
-        CancellationToken token = TestContext.Current.CancellationToken;
+        CancellationToken token = TestContext.Current!.Execution.CancellationToken;
         string database = Path.Combine(directory.Path, "epic.db");
-        await EpicDatabaseMigrator.ApplyAsync(database, cancellationToken: token);
+        await TestDatabase.CreateAsync(database, token);
         await CatalogSeed.EnsureRepositoryAsync(database, cancellationToken: token);
         string checkoutPath = Path.Combine(directory.Path, "checkout");
         Directory.CreateDirectory(checkoutPath);
@@ -519,7 +563,9 @@ public sealed class WorkspaceHostedCommitTests
         registrations.AddSingleton<IWorkspaceCheckoutOriginReader>(checkoutOrigin);
         var transport = new ProviderTransport(respond, expectedAuthorization);
         registrations.AddSingleton(_ => new HostedRepositoryReader(new HttpClient(transport), credentials ?? new ProviderCredentialScopes(null, _ => null)));
-        return new Arrangement(storage, registrations.BuildServiceProvider(), checkoutOrigin, transport.Requests);
+        var arrangement = new Arrangement(storage, registrations.BuildServiceProvider(), checkoutOrigin, transport.Requests);
+        Sut = arrangement.Verifier;
+        return arrangement;
     }
 
     private static async Task PinAsync(string database, ProviderRepositoryDto pinned, Uri endpoint, CancellationToken cancellationToken)
@@ -529,13 +575,12 @@ public sealed class WorkspaceHostedCommitTests
         await using ServiceProvider storage = registrations.BuildServiceProvider();
         IWorkspaceHostedRemoteStore pins = storage.GetRequiredService<IWorkspaceHostedRemoteStore>();
         bool gitHub = pinned.Provider == "github";
-        WorkspaceProviderConnection connection = Assert.IsType<WorkspaceProviderConnection>(storage.GetRequiredService<IWorkspaceProviderConnections>()
-            .Register(CatalogSeed.Workspace, gitHub ? "GitHub" : "AzureDevOps", endpoint, cancellationToken));
-        HostedCheckoutSnapshot checkout = Assert.IsType<HostedCheckoutSnapshot>(
-            pins.ReadCheckout(CatalogSeed.Workspace, CatalogSeed.Repository, cancellationToken));
+        WorkspaceProviderConnection connection = (await Assert.That(storage.GetRequiredService<IWorkspaceProviderConnections>()
+            .Register(CatalogSeed.Workspace, gitHub ? "GitHub" : "AzureDevOps", endpoint, cancellationToken)).IsTypeOf<WorkspaceProviderConnection>())!;
+        HostedCheckoutSnapshot checkout = (await Assert.That(pins.ReadCheckout(CatalogSeed.Workspace, CatalogSeed.Repository, cancellationToken)).IsTypeOf<HostedCheckoutSnapshot>())!;
         var remote = new HostedRemoteIdentity(pinned, gitHub ? "original/billing" : "Sales/Billing",
             new Uri(endpoint, gitHub ? "original/billing.git" : "Sales/_git/Billing"));
-        Assert.Equal(HostedBindOutcome.Bound, pins.TryBind(CatalogSeed.Workspace, CatalogSeed.Repository, checkout, connection.Id, remote, cancellationToken));
+        await Assert.That(pins.TryBind(CatalogSeed.Workspace, CatalogSeed.Repository, checkout, connection.Id, remote, cancellationToken)).IsEqualTo(HostedBindOutcome.Bound);
     }
 
     private sealed class CheckoutOrigin(string url) : IWorkspaceCheckoutOriginReader
@@ -553,7 +598,7 @@ public sealed class WorkspaceHostedCommitTests
         /// <summary>
         /// Pins the forwarded token when the test supplies it directly.
         /// </summary>
-        internal CancellationToken? ExpectedCancellation { get; init; } = TestContext.Current.CancellationToken;
+        internal CancellationToken? ExpectedCancellation { get; init; } = TestContext.Current!.Execution.CancellationToken;
 
         private CancellationToken? _observedCancellation;
 
@@ -565,15 +610,15 @@ public sealed class WorkspaceHostedCommitTests
         /// <summary>
         /// Returns the scenario's origin after checking the checkout path and forwarded token.
         /// </summary>
-        public Task<string?> ReadAsync(string checkoutPath, CancellationToken cancellationToken)
+        public async Task<string?> ReadAsync(string checkoutPath, CancellationToken cancellationToken)
         {
-            Assert.Equal(ExpectedPath, checkoutPath);
-            Assert.True(cancellationToken.CanBeCanceled);
-            Assert.Equal(ExpectedCancellation ?? _observedCancellation ?? cancellationToken, cancellationToken);
+            await Assert.That(checkoutPath).IsEqualTo(ExpectedPath);
+            await Assert.That(cancellationToken.CanBeCanceled).IsTrue();
+            await Assert.That(cancellationToken).IsEqualTo(ExpectedCancellation ?? _observedCancellation ?? cancellationToken);
             _observedCancellation = cancellationToken;
             cancellationToken.ThrowIfCancellationRequested();
             Reads++;
-            return Task.FromResult<string?>(Url);
+            return Url;
         }
     }
 
@@ -603,10 +648,11 @@ public sealed class WorkspaceHostedCommitTests
         /// <summary>
         /// Captures the production deadline so a pending provider can be canceled without a wall-clock wait.
         /// </summary>
+        internal (TimeSpan DueTime, TimeSpan Period) Schedule { get; private set; }
+
         public override ITimer CreateTimer(TimerCallback callback, object? state, TimeSpan dueTime, TimeSpan period)
         {
-            Assert.Equal(TimeSpan.FromSeconds(5), dueTime);
-            Assert.Equal(Timeout.InfiniteTimeSpan, period);
+            Schedule = (dueTime, period);
             Expiration = () => callback(state);
             return base.CreateTimer(callback, state, Timeout.InfiniteTimeSpan, period);
         }
@@ -619,13 +665,13 @@ public sealed class WorkspaceHostedCommitTests
         /// </summary>
         internal List<Uri> Requests { get; } = [];
 
-        protected override Task<HttpResponseMessage> SendAsync(HttpRequestMessage request, CancellationToken cancellationToken)
+        protected override async Task<HttpResponseMessage> SendAsync(HttpRequestMessage request, CancellationToken cancellationToken)
         {
-            Assert.Equal(HttpMethod.Get, request.Method);
-            Assert.Equal(expectedAuthorization, request.Headers.Authorization?.ToString());
-            Uri uri = Assert.IsType<Uri>(request.RequestUri);
+            await Assert.That(request.Method).IsEqualTo(HttpMethod.Get);
+            await Assert.That(request.Headers.Authorization?.ToString()).IsEqualTo(expectedAuthorization);
+            Uri uri = (await Assert.That(request.RequestUri).IsTypeOf<Uri>())!;
             Requests.Add(uri);
-            return respond(uri, cancellationToken);
+            return await respond(uri, cancellationToken);
         }
     }
 
@@ -656,13 +702,7 @@ public sealed class WorkspaceHostedCommitTests
         /// Reads the persisted repository identity to detect unintended binding changes.
         /// </summary>
         internal ProviderRepositoryDto? ReadPinnedIdentity() =>
-            Assert.Single(Catalog.FindRepository(CatalogSeed.Repository, TestContext.Current.CancellationToken)!.HostedRepositories).Identity;
-
-        /// <summary>
-        /// Verifies the requested commit for the fixture checkout with the supplied caller token.
-        /// </summary>
-        internal Task<HostedCommitVerification> VerifyAsync(string commit = Commit, CancellationToken? cancellationToken = null) =>
-            Verifier.VerifyAsync(CatalogSeed.Workspace, CatalogSeed.Repository, commit, cancellationToken ?? TestContext.Current.CancellationToken);
+            Catalog.FindRepository(CatalogSeed.Repository, TestContext.Current!.Execution.CancellationToken)!.HostedRepositories.Single().Identity;
 
         /// <summary>
         /// Disposes the hosted services and storage before the scenario directory is removed.

@@ -1,22 +1,27 @@
 using Epic.Designer.Domain;
-using Xunit;
 
 namespace Epic.Domain.Tests;
 
-[Trait("Requirement", "designer-step-requirements")]
+[Property("Requirement", "designer-step-requirements")]
 public sealed class DesignerRequirementTests
 {
-    [Fact]
-    public void Requirement_NormalizesItsIdAndVersionsItsExactWording()
-    {
-        var requirement = new Requirement(" req-01 ", "  Record the price. ");
+    private Requirement Sut { get; } = new Requirement(" req-01 ", "  Record the price. ");
 
-        Assert.Equal("REQ-01", requirement.Id);
-        Assert.Equal("Record the price.", requirement.Description);
-        Assert.Throws<DefinitionRuleException>(() => new Requirement("REQ-02", " "));
-        Assert.Throws<DefinitionRuleException>(() => new Requirement(" ", "Text."));
-        Assert.Equal(64, Requirement.VersionOf(requirement.Description).Length);
-        Assert.Equal(Requirement.VersionOf("Record the price."), Requirement.VersionOf(requirement.Description));
-        Assert.NotEqual(Requirement.VersionOf("Record the price."), Requirement.VersionOf("Record the price"));
+    [Test]
+    public async Task Requirement_NormalizesItsIdAndVersionsItsExactWording()
+    {
+        // Arrange
+
+        // Act
+        Requirement requirement = Sut;
+
+        // Assert
+        await Assert.That(requirement.Id).IsEqualTo("REQ-01");
+        await Assert.That(requirement.Description).IsEqualTo("Record the price.");
+        await Assert.That(() => new Requirement("REQ-02", " ")).ThrowsExactly<DefinitionRuleException>();
+        await Assert.That(() => new Requirement(" ", "Text.")).ThrowsExactly<DefinitionRuleException>();
+        await Assert.That(Requirement.VersionOf(requirement.Description).Length).IsEqualTo(64);
+        await Assert.That(Requirement.VersionOf(requirement.Description)).IsEqualTo(Requirement.VersionOf("Record the price."));
+        await Assert.That(Requirement.VersionOf("Record the price")).IsNotEqualTo(Requirement.VersionOf("Record the price."));
     }
 }

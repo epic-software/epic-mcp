@@ -14,7 +14,6 @@ $resultRoot = Join-Path $runRoot 'results'
 foreach ($directory in $packageRoot, $logRoot, $resultRoot, (Join-Path $runRoot 'work')) {
   [void][IO.Directory]::CreateDirectory($directory)
 }
-$previousArtifacts = $env:ArtifactsPath
 $previousPackages = $env:EPIC_TEST_PACKAGE_ROOT
 $preparation = [Diagnostics.Stopwatch]::StartNew()
 $execution = [Diagnostics.Stopwatch]::new()
@@ -38,16 +37,15 @@ function Invoke-Logged([string]$Label, [string]$File, [string[]]$Arguments) {
 Push-Location $repository
 try {
   Write-Host "Integration run: $runRoot"
-  $env:ArtifactsPath = Join-Path $runRoot 'build'
   $env:EPIC_TEST_PACKAGE_ROOT = $packageRoot
   $project = 'tests/Epic.Process.Tests/Epic.Process.Tests.csproj'
   Invoke-Logged 'build' 'dotnet' @('build', $project, '-c', $Configuration,
-    '--disable-build-servers', '-m:1', '-p:UseSharedCompilation=false')
+    '-p:SelfContained=false')
   Invoke-Logged 'production-package' 'pwsh' @('-NoLogo', '-NoProfile', '-NonInteractive', '-File', (Join-Path $repository 'scripts/build/Publish-Epic.ps1'),
-    '-Output', ([IO.Path]::GetRelativePath($repository, (Join-Path $packageRoot 'epic'))), '-Configuration', $Configuration)
+    '-Output', ([IO.Path]::GetRelativePath($repository, (Join-Path $packageRoot 'epic'))), '-Configuration', $Configuration, '-NoBuild')
   Invoke-Logged 'fixture-package' 'dotnet' @('publish', 'tests/Fixtures/Epic.CompositionHost/Epic.CompositionHost.csproj',
     '-c', $Configuration, '-o', (Join-Path $packageRoot 'fixtures'), '--self-contained', 'false',
-    '--disable-build-servers', '-m:1', '-p:UseSharedCompilation=false',
+    '--no-build',
     '-p:PublishTrimmed=false', '-p:PublishSingleFile=false', '-p:PublishAot=false')
   $platform = if ($IsWindows) { 'windows' } elseif ($IsLinux) { 'linux' } else { 'macos' }
   $metadata = @{ configuration = $Configuration; platform = $platform } | ConvertTo-Json
@@ -78,7 +76,6 @@ finally {
   [IO.File]::WriteAllText((Join-Path $runRoot 'timings.json'), ($timings -replace '\r\n|\r|\n', "`r`n") + "`r`n")
   Write-Host ('Integration {0}. Preparation {1:N2}s; execution {2:N2}s. Evidence: {3}' -f $status,
     $preparation.Elapsed.TotalSeconds, $execution.Elapsed.TotalSeconds, $runRoot)
-  $env:ArtifactsPath = $previousArtifacts
   $env:EPIC_TEST_PACKAGE_ROOT = $previousPackages
   Pop-Location
 }
