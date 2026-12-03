@@ -1,6 +1,8 @@
-# Apple Silicon package check
+# Install Epic on Apple Silicon
 
-Download the `epic-osx-arm64-<commit>-<attempt>` artifact from a successful **Apple Silicon package check** run for the commit you want to test. The artifact requires repository access and expires after 14 days. Unpack the outer ZIP to get `epic-osx-arm64.tar.gz` and its SHA-256 checksum. The inner archive targets Apple Silicon and includes its own .NET runtime.
+Download `epic-osx-arm64.tar.gz` and its `.sha256` file from the same [GitHub release](https://github.com/epic-software/epic-mcp/releases). The archive includes the .NET runtime and requires an Apple Silicon Mac. The Linux installer does not install this package.
+
+If you are testing a specific commit, you can instead download the `epic-osx-arm64-<commit>-<attempt>` artifact from its **Apple Silicon package check** run. The artifact expires after 14 days. Unpack the outer ZIP first.
 
 ## Install and verify
 
@@ -16,7 +18,9 @@ On the Mac, open a terminal in the directory containing the inner archive and ch
   fi
   sw_vers
   printf '%s\n' "$architecture"
-  shasum -a 256 -c epic-osx-arm64.tar.gz.sha256
+  archive=epic-osx-arm64.tar.gz
+  expected=$(awk 'NR == 1 {print $1}' "$archive.sha256")
+  printf '%s  %s\n' "$expected" "$archive" | shasum -a 256 -c -
   mkdir -p "$HOME/.local/share/epic-mcp"
   install_dir=$(mktemp -d "$HOME/.local/share/epic-mcp/macos-check.XXXXXX")
   tar -xzf epic-osx-arm64.tar.gz -C "$install_dir"
