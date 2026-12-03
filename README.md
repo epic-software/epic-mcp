@@ -6,9 +6,23 @@ Give your coding agent local project context. Epic can review changes with you, 
 
 ## Quick start
 
-1. **Install.** For the internal Alpha, sign in to GitHub and [download the exact test build](ONBOARDING.md#get-an-approved-package). Then follow the [manual Windows or Linux setup](docs/client-setup.md#prepare-a-fresh-database). Windows can use this route without running a PowerShell script or changing execution policy. For a public stable release, the [public installer](ONBOARDING.md#use-the-public-installer) can prepare it for you. For a public beta, download and verify the exact beta archive and use manual setup.
-2. **Connect.** Choose Codex, Claude Code, or JetBrains Junie in the [public installer menu](ONBOARDING.md#use-the-public-installer). For manual registration, an extracted package, or another stdio client, use the [client setup guide](docs/client-setup.md#connect-a-client).
-3. **Try a local review.** With an MCP Apps client and Git on Epic’s host `PATH`, ask the client to **Open Epic**, create a workspace for a local Git checkout, then inspect **Changes**. In a text-only client, ask it to call `workspace_catalog` first to verify the connection. No provider token is needed for either path.
+Run one line in an interactive terminal to install the latest stable Epic MCP and prepare its local database. No coding agent, account, API key, or .NET SDK is required to install.
+
+**Windows x64 (PowerShell)**
+
+```powershell
+powershell -NoProfile -Command "iex (irm 'https://raw.githubusercontent.com/epic-software/epic-mcp/main/scripts/install.ps1')"
+```
+
+**Linux x64** (requires Bash, `curl`, `tar`, and Python 3)
+
+```sh
+installer=$(curl -fsSL https://raw.githubusercontent.com/epic-software/epic-mcp/main/scripts/install.sh) && bash -c "$installer"
+```
+
+The installer asks where to register Epic: **Codex**, **Claude Code**, or **JetBrains Junie**. It uses an existing supported CLI when detected, or shows manual setup. Choose **Skip** (or press Enter) to install only Epic MCP; the installer never installs an agent. After registering, restart your client and ask it to **Open Epic**.
+
+These commands run the installer from this repository. [Manual setup](docs/client-setup.md#prepare-a-fresh-database) is also available.
 
 ## Explore
 
