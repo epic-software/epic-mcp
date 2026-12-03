@@ -2,7 +2,7 @@
 
 ## Connect a client
 
-The release installer prints a registration command; it does not register the client. A manually extracted Windows or Linux package uses its bundled database tool and registers the packaged host over stdio.
+The release installer can register Epic with Codex, Claude Code, or Junie CLI after you choose the client from its menu. It also offers manual setup. When using an extracted package, [prepare a fresh database](#prepare-a-fresh-database) before registering the packaged host over stdio.
 
 | Setting | Packaged build | Source publish |
 | --- | --- | --- |
@@ -10,11 +10,52 @@ The release installer prints a registration command; it does not register the cl
 | Arguments | None | Absolute path to `Epic.Mcp.Host.dll` |
 | Environment | `EPIC_DATABASE` and `MCP_MODULES` | `EPIC_DATABASE` and `MCP_MODULES` |
 
+### Claude Code
+
+Run the command printed by `-Client claude` (Windows) or `--client claude` (Linux) in a terminal with `claude` on `PATH`. For an extracted package, use the same form with your absolute paths. This Linux example registers Epic for your user across projects.
+
+```sh
+claude mcp add --scope user --transport stdio epic --env 'EPIC_DATABASE=/absolute/path/to/epic.db' --env MCP_MODULES=reviews,index,workspace-catalog -- '/absolute/path/to/Epic.Mcp.Host'
+```
+
+On Windows PowerShell, use single-quoted Windows paths and `Epic.Mcp.Host.exe`. Choose `--scope local` from the project directory if only that project should use Epic. If `epic` already exists, review its scope and command with `claude mcp get epic` before deciding whether to update it or use a different name. Start a new Claude Code session, open `/mcp`, and call `workspace_catalog` to verify the connection. See [Anthropic’s MCP documentation](https://code.claude.com/docs/en/mcp#option-3-add-a-local-stdio-server).
+
+### JetBrains Junie
+
+Selecting Junie in the menu adds Epic to the default user configuration when `junie` is on `PATH`. If that file already contains `epic`, the installer keeps the existing entry. Automatic merging into an existing file on Windows requires PowerShell 7.2 or later. Use the manual steps for custom config locations, project setup, or JetBrains IDE settings.
+
+If Junie disables `mcp-default-locations` or uses custom MCP folders, add the JSON to `mcp.json` in a folder listed under `mcp-locations` or `JUNIE_MCP_LOCATIONS`. Relative paths in `config.json` start from the folder containing that file. [Junie configuration reference](https://junie.jetbrains.com/docs/junie-cli-configuration.html)
+
+Copy the JSON printed by `-Client junie` (Windows) or `--client junie` (Linux). For an extracted package, fill in the paths below. On Windows, use `Epic.Mcp.Host.exe` and double backslashes in JSON paths, as in `C:\\Epic\\Epic.Mcp.Host.exe`.
+
+```json
+{
+  "mcpServers": {
+    "epic": {
+      "command": "/absolute/path/to/Epic.Mcp.Host",
+      "args": [],
+      "env": {
+        "EPIC_DATABASE": "/absolute/path/to/epic.db",
+        "MCP_MODULES": "reviews,index,workspace-catalog"
+      }
+    }
+  }
+}
+```
+
+- **Junie CLI.** Save the JSON to `~/.junie/mcp/mcp.json` for your user (`%USERPROFILE%\.junie\mcp\mcp.json` in a typical Windows installation). For a single project, use `.junie/mcp/mcp.json` at its root and review any project trust or server approval prompt. In an existing file, add only the `epic` entry inside `mcpServers`, and review any existing `epic` entry before changing it. Check its status with `/mcp`. [Junie CLI MCP configuration](https://junie.jetbrains.com/docs/junie-cli-mcp-configuration.html#add-an-mcp-server-from-json-configuration)
+- **Standalone Junie IDE plugin.** Open **Settings > Tools > Junie > MCP Settings**. Use **Add** to open the configuration file, then add `epic` to `mcpServers`. Review the scope and connection status in the MCP Servers list. [Junie plugin MCP settings](https://junie.jetbrains.com/docs/junie-plugin-mcp-settings.html)
+- **Junie in JetBrains AI Assistant.** In **Settings > Tools > AI Assistant > Model Context Protocol (MCP)**, add a STDIO server, paste the JSON, choose its scope, and apply. Under **Settings > Tools > AI Assistant > Agents**, enable **Pass custom MCP servers**. Check the server status and start a new Junie chat. [AI Assistant MCP setup](https://www.jetbrains.com/help/ai-assistant/mcp.html#connect-to-an-mcp-server) · [Junie in AI Assistant](https://www.jetbrains.com/help/ai-assistant/junie-agent.html)
+
+Once Epic is connected, ask Junie to call `workspace_catalog`. The same stdio settings can also be adapted for clients such as [VS Code](https://code.visualstudio.com/docs/agent-customization/mcp-servers).
+
 ### Prepare a fresh database
 
 Use an absolute database path. These first-run commands refuse to touch an existing database; choose another path if the file already exists. For an upgrade, stop all Epic clients and [copy the database before preparing it](../ONBOARDING.md#update-or-recover-an-installation).
 
-**Windows PowerShell** (no installer script or execution-policy change required):
+The examples prepare a database and register it with Codex. Claude Code and Junie users can omit the final Codex command and its exit-code check, then use the same host and database paths in the instructions above.
+
+**Windows PowerShell** (no installer script or execution-policy change required)
 
 ```powershell
 & {
@@ -49,7 +90,7 @@ Use an absolute database path. These first-run commands refuse to touch an exist
 )
 ```
 
-Restart Codex and call `workspace_catalog` on `epic-alpha`. For another client, use the command, arguments, and environment in the table above. For a source publish, use [`epic.ps1 database`](../scripts/README.md#source-workflows) with an explicit database path.
+After Codex registration, restart Codex and call `workspace_catalog` on `epic-alpha`. For a source publish, use [`epic.ps1 database`](../scripts/README.md#source-workflows) with an explicit database path.
 
 ## Open a workspace
 
@@ -73,7 +114,7 @@ Select which optional modules to load with the comma-separated `MCP_MODULES` var
 | `workspace-catalog` | Workspace and repository discovery. |
 | `designer` | Context definitions, scenarios, process flows, requirements, and implementation evidence. |
 
-The installer’s printed registration command enables `reviews,index,workspace-catalog`. Add `designer` only if the selected package includes it and you want to test it. Use the app switcher to change views. Clients can request a view with `epic_open`, or set `MCP_DEFAULT_MODULE` to select the initial view. Existing integrations can still use `index_open` to open Index.
+The installer’s printed registration enables `reviews,index,workspace-catalog`. Add `designer` only if the selected package includes it and you want to test it. Use the app switcher to change views. Clients can request a view with `epic_open`, or set `MCP_DEFAULT_MODULE` to select the initial view. Existing integrations can still use `index_open` to open Index.
 
 ## Open the interface in a browser
 

@@ -12,7 +12,7 @@ On Windows, compare the hash from `Get-FileHash -Algorithm SHA256 <archive>` wit
 
 ## Use the public installer
 
-Use these commands **only after a stable release and the installer are publicly downloadable**. The installer prepares a local database and prints a registration command.
+Use these commands **only after a stable release and the installer are publicly downloadable**. The installer prepares a local database, then offers a numbered client menu in an interactive terminal. Choose Codex, Claude Code, JetBrains Junie, or skip client setup. Detected Codex and Claude Code CLIs can register Epic. Junie offers user-level CLI setup when available and shows manual IDE setup.
 
 If only a public beta is available, download the exact announced beta tag from [Releases](https://github.com/epic-software/epic-mcp/releases). Verify its archive using the checksum from the same tag, then follow [manual Windows or Linux setup](docs/client-setup.md#prepare-a-fresh-database). Do not use the unversioned installer commands below for a beta-only release.
 
@@ -42,6 +42,10 @@ If Windows blocks the script, [use the manual package route](docs/client-setup.m
   sh "$installer/install.sh"
 )
 ```
+
+For scripted runs, pass `-Client` on Windows or `--client` on Linux with `codex`, `claude`, `junie`, or `skip`. The first three print manual setup and `skip` installs only Epic. With redirected input or output, or when `CI` is set, the installer defaults to printing the Codex command. Use the download-and-run commands above to get the menu in a terminal.
+
+For Junie CLI, the standalone IDE plugin, or Junie in AI Assistant, follow the matching [Junie setup steps](docs/client-setup.md#jetbrains-junie). Run a local client that can launch the installed Epic binary. For example, use the Linux installer with a client running inside WSL, and the Windows installer with a native Windows client.
 
 ## Build from source
 

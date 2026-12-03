@@ -1,7 +1,7 @@
 import assert from "node:assert/strict"
 import { createHash } from "node:crypto"
 import { spawnSync } from "node:child_process"
-import { cpSync, existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, rmSync, writeFileSync } from "node:fs"
+import { cpSync, existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, rmSync, symlinkSync, writeFileSync } from "node:fs"
 import { tmpdir } from "node:os"
 import { dirname, join, resolve } from "node:path"
 import { DatabaseSync } from "node:sqlite"
@@ -37,12 +37,14 @@ const shell = process.env.EPIC_TEST_SHELL ?? (process.platform === "win32" ? "C:
 const posix = path => process.platform === "win32" ? path.replaceAll("\\", "/").replace(/^([A-Za-z]):/, (_, drive) => "/" + drive.toLowerCase()) : path
 const quote = text => "'" + text.replaceAll("'", "'\"'\"'") + "'"
 const fixture = join(root, "fixture")
-const database = join(root, "data with spaces", "epic.db")
-const base = join(root, "local data", "epic-mcp")
+const database = join(root, "data's $directory", "epic.db")
+const localData = join(root, "local data's $directory")
+const base = join(localData, "epic-mcp")
 const current = join(base, "current")
 const bundle = join(root, "bundle.tar.gz")
 const state = { version: "v0.0.1", bundle, hash: "" }
-const env = { ...process.env, EPIC_FIXTURE_ROOT: root, XDG_DATA_HOME: posix(join(root, "local data")), EPIC_DATABASE: posix(database) }
+const env = { ...process.env, EPIC_FIXTURE_ROOT: root, HOME: posix(root), XDG_DATA_HOME: posix(localData), EPIC_DATABASE: posix(database),
+  CODEX_HOME: posix(join(root, ".codex")), JUNIE_HOME: posix(join(root, ".junie")), CLAUDE_CONFIG_DIR: posix(root) }
 const installer = readFileSync(join(repository, "scripts/install.sh"), "utf8").replaceAll("\r", "")
 
 function run(extra = {}, expected, args = []) {
@@ -51,16 +53,174 @@ function run(extra = {}, expected, args = []) {
     ${process.env.EPIC_TEST_PYTHON ? `python3() { ${quote(posix(process.env.EPIC_TEST_PYTHON))} "$@"; }` : ""}
     curl() { ${quote(posix(process.execPath))} ${quote(posix(import.meta.filename))} --curl "$@"; }
     uname() { if [ "$1" = -s ]; then echo Linux; else echo x86_64; fi; }
+    codex() { echo 'Unexpected Codex invocation' >&2; exit 1; }
+    claude() { echo 'Unexpected Claude Code invocation' >&2; exit 1; }
+    junie() { echo 'Unexpected Junie invocation' >&2; exit 1; }
     mv() { if [ "\${FAIL_ACTIVATION:-0}" = 1 ] && [ "\${1##*/}" = contents ]; then echo 'Injected activation failure' >&2; return 1; fi; command mv "$@"; }
     ${installer}
   `
-  const result = spawnSync(shell, ["-c", command, "install.sh", ...args], { env: { ...env, ...extra }, encoding: "utf8", timeout: 120_000, windowsHide: true })
+  const result = spawnSync(shell, ["-c", command, "install.sh", ...args], { cwd: root, env: { ...env, ...extra }, encoding: "utf8", timeout: 120_000, windowsHide: true })
   const output = result.stdout + result.stderr
   if (expected) {
     assert.notEqual(result.status, 0, output)
     assert.match(output, expected)
   } else assert.equal(result.status, 0, output)
   return output
+}
+
+function checkClientSetup() {
+  const claudeConfig = join(root, ".claude.json")
+  const junieConfig = join(root, ".junie", "mcp", "mcp.json")
+  const codexConfig = join(root, ".codex", "config.toml")
+  const existingServers = '{"mcpServers":{"epic":{"command":"old-epic"},"other":{"command":"keep-me"}}}'
+  const configs = [[claudeConfig, existingServers], [junieConfig, existingServers], [codexConfig, '[mcp_servers.other]\ncommand = "keep-me"']]
+  for (const [config, contents] of configs) {
+    mkdirSync(dirname(config), { recursive: true })
+    writeFileSync(config, contents)
+  }
+
+  const host = posix(join(current, "Epic.Mcp.Host"))
+  const modules = "reviews,index,workspace-catalog"
+  const codex = run()
+  assert(codex.includes(`codex mcp add epic --env ${quote(`EPIC_DATABASE=${posix(database)}`)} --env MCP_MODULES=${modules} -- ${quote(host)}`))
+  assert.equal(run({}, undefined, ["--client", "codex"]), codex)
+  run({}, /--client needs codex, claude, junie, or skip/, ["--client", "unknown"])
+  run({}, /--client needs codex, claude, junie, or skip/, ["--client"])
+  assert.match(run({}, undefined, ["--client", "skip"]), /Client setup skipped/)
+
+  const claude = run({}, undefined, ["--client", "claude"])
+  assert.match(claude, /Already installed/)
+  assert.doesNotMatch(claude, /Register with Codex/)
+  assert.equal(run({}, undefined, ["--client", "claude"]), claude)
+  const command = claude.split(/\r?\n/).find(line => line.startsWith("claude mcp add"))
+  assert(command, claude)
+  const registration = spawnSync(shell, ["-c", `claude() { printf '%s\\n' "$@"; }\n${command}`], { cwd: root, env, encoding: "utf8" })
+  assert.equal(registration.status, 0, registration.stderr)
+  assert.deepEqual(registration.stdout.trimEnd().split(/\r?\n/),
+    ["mcp", "add", "--scope", "user", "--transport", "stdio", "epic", "--env", `EPIC_DATABASE=${posix(database)}`, "--env", `MCP_MODULES=${modules}`, "--", host])
+
+  const junie = run({}, undefined, ["--client", "junie"])
+  assert.match(junie, /Already installed/)
+  assert.doesNotMatch(junie, /Register with Codex/)
+  assert.equal(run({}, undefined, ["--client", "junie"]), junie)
+  const json = junie.slice(junie.indexOf("{"), junie.lastIndexOf("}") + 1)
+  assert.deepEqual(JSON.parse(json), { mcpServers: { epic: { command: host, args: [], env: { EPIC_DATABASE: posix(database), MCP_MODULES: modules } } } })
+  for (const [config, contents] of configs) assert.equal(readFileSync(config, "utf8"), contents)
+}
+
+function checkClientMenu() {
+  const bin = join(root, "bin")
+  mkdirSync(bin)
+  const installerPath = join(root, "install.sh")
+  writeFileSync(installerPath, installer)
+  const codexArgs = join(root, "codex-args")
+  const claudeArgs = join(root, "claude-args")
+  const junieConfig = join(root, ".junie", "mcp", "mcp.json")
+  const project = join(root, "project")
+  const projectConfig = join(project, ".junie", "mcp", "mcp.json")
+  mkdirSync(dirname(projectConfig), { recursive: true })
+  const projectContents = '{"mcpServers":{"project-server":{"command":"keep-me"}}}'
+  writeFileSync(projectConfig, projectContents)
+  const menuEnv = { ...env, CI: "", PATH: `${bin}:/usr/bin:/bin`, JUNIE_HOME: "", JUNIE_CONFIG_LOCATION: "",
+    JUNIE_MCP_DEFAULT_LOCATIONS: "", JUNIE_MCP_LOCATIONS: "" }
+  const options = { cwd: project, env: menuEnv, encoding: "utf8", timeout: 10_000 }
+
+  writeFileSync(join(bin, "codex"), `#!/bin/sh
+case "$1 $2 $3" in
+  'mcp get epic')
+    [ -z "$EPIC_GET_FAIL" ] || { echo 'Could not load config' >&2; exit 1; }
+    [ ! -f ${quote(codexArgs)} ] || exit 0
+    echo "Error: No MCP server named 'epic' found." >&2
+    exit 1 ;;
+  'mcp add epic') printf '%s\\n' "$@" > ${quote(codexArgs)} ;;
+  *) exit 2 ;;
+esac
+`, { mode: 0o700 })
+  writeFileSync(join(bin, "claude"), `#!/bin/sh
+[ "$1 $2" = 'mcp add' ] || exit 2
+[ ! -f ${quote(claudeArgs)} ] || { echo 'MCP server epic already exists in user config' >&2; exit 1; }
+printf '%s\\n' "$@" > ${quote(claudeArgs)}
+`, { mode: 0o700 })
+
+  function terminal(input, args = "", extra = {}) {
+    const command = `/bin/sh ${quote(installerPath)} --version ${state.version} ${args}`
+    const result = spawnSync("script", ["-qec", command, "/dev/null"], { ...options, input, env: { ...menuEnv, ...extra } })
+    assert.equal(result.status, 0, result.error?.message ?? (result.stdout + result.stderr))
+    return result.stdout.replaceAll("\r", "")
+  }
+
+  const menu = terminal("9\n\n")
+  assert.match(menu, /1\) Codex \(CLI detected/)
+  assert.match(menu, /2\) Claude Code \(CLI detected/)
+  assert.match(menu, /3\) JetBrains Junie \(CLI unavailable/)
+  assert.match(menu, /Enter 1, 2, 3, or 4[\s\S]*Client setup skipped/)
+  assert.match(terminal("3\n"), /Manual standalone IDE setup/)
+  assert.doesNotMatch(terminal("1\n", "", { CI: "true" }), /Choose an Epic MCP client/)
+  assert.match(terminal("1\n", "--client skip"), /Client setup skipped/)
+  assert.match(terminal("1\n", "--client claude"), /^claude mcp add /m)
+  const piped = spawnSync(shell, ["-s", "--", "--version", state.version], { ...options, input: installer })
+  assert.equal(piped.status, 0, piped.error?.message ?? piped.stderr)
+  assert.match(piped.stdout, /^codex mcp add /m)
+  assert.doesNotMatch(piped.stdout, /Choose an Epic MCP client/)
+  assert.equal(existsSync(codexArgs), false)
+  assert.equal(existsSync(claudeArgs), false)
+
+  assert.match(terminal("1\n", "", { EPIC_GET_FAIL: "1" }), /^codex mcp add /m)
+  assert.equal(existsSync(codexArgs), false)
+  terminal("1\n")
+  const host = join(current, "Epic.Mcp.Host")
+  const epicArgs = ["--env", `EPIC_DATABASE=${database}`, "--env", "MCP_MODULES=reviews,index,workspace-catalog", "--", host].join("\n") + "\n"
+  assert.equal(readFileSync(codexArgs, "utf8"), `mcp\nadd\nepic\n${epicArgs}`)
+  writeFileSync(codexArgs, "existing Codex registration")
+  assert.match(terminal("1\n"), /Codex already has an epic entry/)
+  assert.equal(readFileSync(codexArgs, "utf8"), "existing Codex registration")
+
+  terminal("2\n")
+  const registeredClaude = readFileSync(claudeArgs, "utf8")
+  assert.equal(registeredClaude, `mcp\nadd\n--scope\nuser\n--transport\nstdio\nepic\n${epicArgs}`)
+  assert.match(terminal("2\n"), /already exists in user config/)
+  assert.equal(readFileSync(claudeArgs, "utf8"), registeredClaude)
+
+  writeFileSync(join(bin, "junie"), "#!/bin/sh\nexit 99\n", { mode: 0o700 })
+  const junieSettings = join(root, ".junie", "config.json")
+  const defaultSettings = '{"mcp-default-locations":true,"mcp-locations":[]}'
+  writeFileSync(junieSettings, defaultSettings)
+  const before = { setting: { date: "2026-12-03T10:00:00Z" }, mcpServers: { other: { command: "keep-me" } } }
+  writeFileSync(junieConfig, JSON.stringify(before))
+  assert.match(terminal("3\n"), /Registered Epic with Junie CLI/)
+  const merged = readFileSync(junieConfig, "utf8")
+  assert.deepEqual(JSON.parse(merged), { ...before, mcpServers: { ...before.mcpServers,
+    epic: { command: host, args: [], env: { EPIC_DATABASE: database, MCP_MODULES: "reviews,index,workspace-catalog" } } } })
+  assert.equal(readFileSync(junieSettings, "utf8"), defaultSettings)
+  assert.match(terminal("3\n"), /Junie already has an epic entry/)
+  assert.equal(readFileSync(junieConfig, "utf8"), merged)
+  for (const contents of ['{"mcpServers":{"epic":{"command":"old-epic"}}}', '{invalid', '{"mcpServers":[]}', '{"mcpServers":{},"mcpServers":{}}']) {
+    writeFileSync(junieConfig, contents)
+    assert.match(terminal("3\n"), /Manual Junie CLI setup/)
+    assert.equal(readFileSync(junieConfig, "utf8"), contents)
+  }
+  rmSync(junieConfig)
+  assert.match(terminal("3\n"), /Registered Epic with Junie CLI/)
+  assert.equal(JSON.parse(readFileSync(junieConfig, "utf8")).mcpServers.epic.command, host)
+  rmSync(junieConfig)
+  symlinkSync(projectConfig, junieConfig)
+  assert.match(terminal("3\n"), /Automatic Junie CLI setup was unavailable/)
+  assert.equal(readFileSync(projectConfig, "utf8"), projectContents)
+  rmSync(junieConfig)
+  assert.match(terminal("3\n", "", { JUNIE_HOME: dirname(dirname(projectConfig)) }), /Automatic Junie CLI setup was unavailable/)
+  assert.equal(existsSync(junieConfig), false)
+  assert.equal(readFileSync(projectConfig, "utf8"), projectContents)
+  for (const settings of ['{"mcp-default-locations":false}', '{"mcp-locations":["../project/.junie/mcp"]}', '{invalid']) {
+    writeFileSync(junieSettings, settings)
+    const output = terminal("3\n")
+    assert.match(output, /Automatic Junie CLI setup was unavailable/)
+    assert.match(output, /mcp-locations or JUNIE_MCP_LOCATIONS/)
+    assert.doesNotMatch(output, /Registered Epic with Junie CLI/)
+    assert.equal(existsSync(junieConfig), false)
+    assert.equal(readFileSync(junieSettings, "utf8"), settings)
+    assert.equal(readFileSync(projectConfig, "utf8"), projectContents)
+  }
+  console.log("Passed POSIX terminal client menu, detection, manual fallback, skip, registration and no-clobber checks.")
 }
 function preserved(previousHash) {
   assert.equal(hash(database), previousHash)
@@ -85,7 +245,8 @@ try {
   run()
   assert.equal(readFileSync(join(current, "VERSION"), "utf8").trim(), state.version)
   assert(existsSync(database))
-  assert.match(run(), /Already installed/)
+  checkClientSetup()
+  if (process.platform === "linux") checkClientMenu()
   const alternate = join(root, "alternate.db")
   writeText(alternate, "not a database\n")
   run({ EPIC_DATABASE: posix(alternate) }, /not a database/)
@@ -139,7 +300,7 @@ try {
   state.stableTransportError = true
   assert.doesNotMatch(run({}, /Could not reach GitHub/), /opt in/)
   assert.equal(readFileSync(join(current, "VERSION"), "utf8").trim(), "main-45-1")
-  console.log("Passed POSIX installer: stable by default, beta opt-in without implicit fallback, exact legacy pin, pagination, setup, no-op, checksum, incomplete package, activation rollback, install lock, corrupt database, update and retained backup.")
+  console.log("Passed POSIX installer: release selection, setup, client registration output and config preservation, no-op, checksum, incomplete package, activation rollback, install lock, corrupt database, update and retained backup.")
 } finally {
   assert.equal(dirname(root), resolve(tmpdir()))
   assert.match(root.split(/[\\/]/).at(-1), /^epic-installer-/)
