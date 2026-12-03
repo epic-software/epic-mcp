@@ -24,6 +24,8 @@ On Windows PowerShell, use single-quoted Windows paths and `Epic.Mcp.Host.exe`. 
 
 Selecting Junie in the menu adds Epic to the default user configuration when `junie` is on `PATH`. If that file already contains `epic`, the installer keeps the existing entry. Automatic merging into an existing file on Windows requires PowerShell 7.2 or later. Use the manual steps for custom config locations, project setup, or JetBrains IDE settings.
 
+If Junie disables `mcp-default-locations` or uses custom MCP folders, add the JSON to `mcp.json` in a folder listed under `mcp-locations` or `JUNIE_MCP_LOCATIONS`. Relative paths in `config.json` start from the folder containing that file. [Junie configuration reference](https://junie.jetbrains.com/docs/junie-cli-configuration.html)
+
 Copy the JSON printed by `-Client junie` (Windows) or `--client junie` (Linux). For an extracted package, fill in the paths below. On Windows, use `Epic.Mcp.Host.exe` and double backslashes in JSON paths, as in `C:\\Epic\\Epic.Mcp.Host.exe`.
 
 ```json

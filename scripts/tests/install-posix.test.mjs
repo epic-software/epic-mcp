@@ -121,7 +121,8 @@ function checkClientMenu() {
   mkdirSync(dirname(projectConfig), { recursive: true })
   const projectContents = '{"mcpServers":{"project-server":{"command":"keep-me"}}}'
   writeFileSync(projectConfig, projectContents)
-  const menuEnv = { ...env, CI: "", PATH: `${bin}:/usr/bin:/bin`, JUNIE_HOME: "", JUNIE_MCP_DEFAULT_LOCATIONS: "" }
+  const menuEnv = { ...env, CI: "", PATH: `${bin}:/usr/bin:/bin`, JUNIE_HOME: "", JUNIE_CONFIG_LOCATION: "",
+    JUNIE_MCP_DEFAULT_LOCATIONS: "", JUNIE_MCP_LOCATIONS: "" }
   const options = { cwd: project, env: menuEnv, encoding: "utf8", timeout: 10_000 }
 
   writeFileSync(join(bin, "codex"), `#!/bin/sh
@@ -181,12 +182,16 @@ printf '%s\\n' "$@" > ${quote(claudeArgs)}
   assert.equal(readFileSync(claudeArgs, "utf8"), registeredClaude)
 
   writeFileSync(join(bin, "junie"), "#!/bin/sh\nexit 99\n", { mode: 0o700 })
+  const junieSettings = join(root, ".junie", "config.json")
+  const defaultSettings = '{"mcp-default-locations":true,"mcp-locations":[]}'
+  writeFileSync(junieSettings, defaultSettings)
   const before = { setting: { date: "2026-12-03T10:00:00Z" }, mcpServers: { other: { command: "keep-me" } } }
   writeFileSync(junieConfig, JSON.stringify(before))
   assert.match(terminal("3\n"), /Registered Epic with Junie CLI/)
   const merged = readFileSync(junieConfig, "utf8")
   assert.deepEqual(JSON.parse(merged), { ...before, mcpServers: { ...before.mcpServers,
     epic: { command: host, args: [], env: { EPIC_DATABASE: database, MCP_MODULES: "reviews,index,workspace-catalog" } } } })
+  assert.equal(readFileSync(junieSettings, "utf8"), defaultSettings)
   assert.match(terminal("3\n"), /Junie already has an epic entry/)
   assert.equal(readFileSync(junieConfig, "utf8"), merged)
   for (const contents of ['{"mcpServers":{"epic":{"command":"old-epic"}}}', '{invalid', '{"mcpServers":[]}', '{"mcpServers":{},"mcpServers":{}}']) {
@@ -205,6 +210,16 @@ printf '%s\\n' "$@" > ${quote(claudeArgs)}
   assert.match(terminal("3\n", "", { JUNIE_HOME: dirname(dirname(projectConfig)) }), /Automatic Junie CLI setup was unavailable/)
   assert.equal(existsSync(junieConfig), false)
   assert.equal(readFileSync(projectConfig, "utf8"), projectContents)
+  for (const settings of ['{"mcp-default-locations":false}', '{"mcp-locations":["../project/.junie/mcp"]}', '{invalid']) {
+    writeFileSync(junieSettings, settings)
+    const output = terminal("3\n")
+    assert.match(output, /Automatic Junie CLI setup was unavailable/)
+    assert.match(output, /mcp-locations or JUNIE_MCP_LOCATIONS/)
+    assert.doesNotMatch(output, /Registered Epic with Junie CLI/)
+    assert.equal(existsSync(junieConfig), false)
+    assert.equal(readFileSync(junieSettings, "utf8"), settings)
+    assert.equal(readFileSync(projectConfig, "utf8"), projectContents)
+  }
   console.log("Passed POSIX terminal client menu, detection, manual fallback, skip, registration and no-clobber checks.")
 }
 function preserved(previousHash) {

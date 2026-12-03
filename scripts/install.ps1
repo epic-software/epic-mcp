@@ -69,15 +69,25 @@ function Invoke-McpCommand([string]$Cli, [string[]]$CliArguments) {
 }
 
 function Add-JunieUserServer([string]$Json) {
-  if ($env:JUNIE_HOME -or $env:JUNIE_MCP_DEFAULT_LOCATIONS -eq 'false' -or
+  if ($env:JUNIE_HOME -or $env:JUNIE_CONFIG_LOCATION -or $env:JUNIE_MCP_LOCATIONS -or $env:JUNIE_MCP_DEFAULT_LOCATIONS -eq 'false' -or
       -not [IO.Path]::IsPathRooted($env:USERPROFILE)) { throw 'Junie uses custom config locations or the user profile is unavailable.' }
 
   $junieHome = Join-Path $env:USERPROFILE '.junie'
+  $settingsPath = Join-Path $junieHome 'config.json'
   $directory = Join-Path $junieHome 'mcp'
   $configPath = Join-Path $directory 'mcp.json'
-  foreach ($path in $junieHome, $directory, $configPath) {
+  foreach ($path in $junieHome, $settingsPath, $directory, $configPath) {
     $item = Get-Item -LiteralPath $path -Force -ErrorAction SilentlyContinue
     if ($item -and ($item.Attributes -band [IO.FileAttributes]::ReparsePoint)) { throw 'Junie config paths cannot be links.' }
+  }
+
+  if (Test-Path -LiteralPath $settingsPath) {
+    $settingsJson = [IO.File]::ReadAllText($settingsPath, [Text.UTF8Encoding]::new($false, $true))
+    if (-not $settingsJson.TrimStart().StartsWith('{')) { throw 'Junie config.json must be a JSON object.' }
+    $settings = ConvertFrom-Json -InputObject $settingsJson
+    if ($settings.'mcp-default-locations' -eq $false -or $settings.'mcp-locations') {
+      throw 'Junie config.json disables default MCP locations or lists custom folders.'
+    }
   }
 
   $original = $null
@@ -219,9 +229,9 @@ try {
   if (-not $Client) {
     $Client = 'codex'
     if (-not $env:CI -and $Host.Name -eq 'ConsoleHost' -and -not [Console]::IsInputRedirected -and -not [Console]::IsOutputRedirected) {
-      $codex = Get-Command -Name codex -CommandType Application -ErrorAction SilentlyContinue
-      $claude = Get-Command -Name claude -CommandType Application -ErrorAction SilentlyContinue
-      $junie = Get-Command -Name junie -CommandType Application -ErrorAction SilentlyContinue
+      $codex = Get-Command -Name codex -CommandType Application -ErrorAction SilentlyContinue | Select-Object -First 1
+      $claude = Get-Command -Name claude -CommandType Application -ErrorAction SilentlyContinue | Select-Object -First 1
+      $junie = Get-Command -Name junie -CommandType Application -ErrorAction SilentlyContinue | Select-Object -First 1
       try { $Client = Read-ClientChoice $codex $claude $junie }
       catch [System.Management.Automation.PSInvalidOperationException] { $codex = $null }
     }
@@ -274,6 +284,7 @@ try {
         catch { Write-Host "Automatic Junie CLI setup was unavailable ($($_.Exception.Message)). Use the manual setup below." }
       }
       Write-Host 'Manual Junie CLI setup: use ~/.junie/mcp/mcp.json (user), the mcp folder under JUNIE_HOME if set, or .junie/mcp/mcp.json at your project root.'
+      Write-Host 'For custom MCP locations, use mcp.json in a folder configured in mcp-locations or JUNIE_MCP_LOCATIONS.'
       Write-Host 'Manual standalone IDE setup: open Settings > Tools > Junie > MCP Settings and use Add to open the config.'
       Write-Host 'Manual AI Assistant setup: add a STDIO server under Model Context Protocol (MCP) and enable Pass custom MCP servers under Agents.'
       Write-Host 'In an existing file, merge only the epic entry into mcpServers and review any existing epic entry first.'

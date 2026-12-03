@@ -11,6 +11,7 @@ $originalDatabase = $env:EPIC_DATABASE
 $originalCodexHome = $env:CODEX_HOME
 $originalClaudeConfig = $env:CLAUDE_CONFIG_DIR
 $originalJunieHome = $env:JUNIE_HOME
+$originalCI = $env:CI
 try {
   if (-not $PackageRoot) {
     $PackageRoot = Join-Path $root 'package'
@@ -24,6 +25,7 @@ try {
     & (Join-Path $PSScriptRoot 'Test-Development.ps1') -PackageRoot $PackageRoot
     return
   }
+  $env:CI = 'true'
   $bundle = Join-Path $root 'bundle.zip'
   Compress-Archive -Path (Join-Path $PackageRoot '*') -DestinationPath $bundle
   $fixtureState = @{ Bundle = $bundle; Hash = ''; Version = ''; Downloads = 0; FailActivation = $false }
@@ -127,12 +129,46 @@ try {
       if ([IO.File]::ReadAllText($config) -cne $configs[$config]) { throw "Installer edited client config: $config" }
     }
   }
+  function Assert-ClientPathPrecedence {
+    if (-not $IsWindows -or $Host.Name -ne 'ConsoleHost' -or [Console]::IsInputRedirected -or [Console]::IsOutputRedirected) { return }
+
+    $first = Join-Path $root 'first client bin'
+    $second = Join-Path $root 'second client bin'
+    [void][IO.Directory]::CreateDirectory($first)
+    [void][IO.Directory]::CreateDirectory($second)
+    foreach ($cli in 'codex.cmd', 'claude.cmd') {
+      Set-Content -LiteralPath (Join-Path $first $cli) -Value '@exit /b 0' -Encoding ascii
+      Set-Content -LiteralPath (Join-Path $second $cli) -Value '@exit /b 87' -Encoding ascii
+    }
+
+    function Read-Host { $choice }
+    $previousPath = $env:PATH
+    $previousCI = $env:CI
+    try {
+      $env:PATH = "$first;$second;$previousPath"
+      $env:CI = $null
+      $choice = '1'
+      $codex = (& $installer 6>&1 | ForEach-Object ToString) -join "`n"
+      if ($codex -notmatch 'Codex already has an epic entry') { throw 'Codex did not use the first application on PATH.' }
+      $choice = '2'
+      $claude = (& $installer 6>&1 | ForEach-Object ToString) -join "`n"
+      if ($claude -notmatch 'Registered Epic with Claude Code') { throw 'Claude Code did not use the first application on PATH.' }
+      Set-Content -LiteralPath (Join-Path $first 'claude.cmd') -Value '@exit /b 87' -Encoding ascii
+      $fallback = (& $installer 6>&1 | ForEach-Object ToString) -join "`n"
+      if ($fallback -notmatch '(?m)^claude mcp add ') { throw 'Claude Code did not print manual setup after the first application failed.' }
+    }
+    finally {
+      $env:PATH = $previousPath
+      $env:CI = $previousCI
+    }
+  }
   Assert-Failure 'outside the EpicMcp installation directory' { & $installer -Database (Join-Path $installed 'epic.db') }
   & $installer
   if ((Get-Content -LiteralPath (Join-Path $installed 'VERSION') -Raw).Trim() -ne $fixtureState.Version) { throw 'Selected the wrong release.' }
   if (-not (Test-Path -LiteralPath $env:EPIC_DATABASE -PathType Leaf)) { throw 'Fresh install did not prepare its database.' }
   $beforeNoOp = $fixtureState.Downloads
   Assert-ClientSetup
+  Assert-ClientPathPrecedence
   if ($fixtureState.Downloads -ne $beforeNoOp) { throw 'An unchanged version was downloaded again.' }
   $alternate = Join-Path $root 'alternate.db'
   Set-Content -LiteralPath $alternate -Value 'not a database'
@@ -194,6 +230,7 @@ try {
   Write-Host 'Passed PowerShell installer: release selection, setup, client registration output and config preservation, no-op, checksum, incomplete package, activation rollback, locked binaries, install lock, corrupt database, update and retained backup.'
 }
 finally {
+  $env:CI = $originalCI
   $env:LOCALAPPDATA = $originalLocalAppData
   $env:EPIC_DATABASE = $originalDatabase
   $env:CODEX_HOME = $originalCodexHome

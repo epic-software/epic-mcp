@@ -221,11 +221,20 @@ def unique_keys(pairs):
 def add_junie_server():
     home = Path.home().resolve()
     junie_home = home / ".junie"
+    settings_path = junie_home / "config.json"
     path = junie_home / "mcp" / "mcp.json"
-    if os.environ.get("JUNIE_HOME") or os.environ.get("JUNIE_MCP_DEFAULT_LOCATIONS", "").lower() == "false":
+    custom_locations = any(os.environ.get(key) for key in ("JUNIE_HOME", "JUNIE_CONFIG_LOCATION", "JUNIE_MCP_LOCATIONS"))
+    if custom_locations or os.environ.get("JUNIE_MCP_DEFAULT_LOCATIONS", "").lower() == "false":
         raise ValueError("Junie uses custom config locations")
-    if path.resolve() != path or any(entry.is_symlink() for entry in (junie_home, path.parent, path)):
+    if path.resolve() != path or any(entry.is_symlink() for entry in (junie_home, settings_path, path.parent, path)):
         raise ValueError("Junie config paths must be inside the user profile and cannot be symbolic links")
+
+    if settings_path.exists():
+        settings = json.loads(settings_path.read_text(encoding="utf-8-sig"), object_pairs_hook=unique_keys)
+        if not isinstance(settings, dict):
+            raise ValueError("Junie config.json must be a JSON object")
+        if settings.get("mcp-default-locations") is False or settings.get("mcp-locations"):
+            raise ValueError("Junie config.json disables default MCP locations or lists custom folders")
 
     original = None
     if path.exists():
@@ -267,6 +276,7 @@ if setup == "yes":
         print(f"Automatic Junie CLI setup was unavailable ({error}). Use the manual setup below.")
 
 print("Manual Junie CLI setup: use ~/.junie/mcp/mcp.json (user), the mcp folder under JUNIE_HOME if set, or .junie/mcp/mcp.json at your project root.")
+print("For custom MCP locations, use mcp.json in a folder configured in mcp-locations or JUNIE_MCP_LOCATIONS.")
 print("Manual standalone IDE setup: open Settings > Tools > Junie > MCP Settings and use Add to open the config.")
 print("Manual AI Assistant setup: add a STDIO server under Model Context Protocol (MCP) and enable Pass custom MCP servers under Agents.")
 print("In an existing file, merge only the epic entry into mcpServers and review any existing epic entry first.")
