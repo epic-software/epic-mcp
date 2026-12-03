@@ -6,21 +6,23 @@ Give your coding agent local project context. Epic can review changes with you, 
 
 ## Quick start
 
-Install the latest stable Epic MCP and prepare its local database in one command. No coding agent, account, API key, or .NET SDK needed.
+Run one line in an interactive terminal to install the latest stable Epic MCP and prepare its local database. No coding agent, account, API key, or .NET SDK is required to install.
 
 **Windows x64 (PowerShell)**
 
 ```powershell
-& { $installer = Join-Path ([IO.Path]::GetTempPath()) ("epic-install-$([guid]::NewGuid()).ps1"); try { Invoke-WebRequest -UseBasicParsing https://raw.githubusercontent.com/epic-software/epic-mcp/main/scripts/install.ps1 -OutFile $installer -ErrorAction Stop; & $installer -Client skip } finally { Remove-Item -LiteralPath $installer -ErrorAction SilentlyContinue } }
+powershell -NoProfile -Command "& ([scriptblock]::Create((Invoke-RestMethod 'https://raw.githubusercontent.com/epic-software/epic-mcp/main/scripts/install.ps1' -ErrorAction Stop)))"
 ```
 
-**Linux x64** (requires `curl`, `tar`, and Python 3)
+**Linux x64** (requires Bash, `curl`, `tar`, and Python 3)
 
 ```sh
-( installer=$(mktemp) || exit; trap 'rm -f -- "$installer"' EXIT; curl -fsSL https://raw.githubusercontent.com/epic-software/epic-mcp/main/scripts/install.sh -o "$installer" && sh "$installer" --client skip )
+installer=$(curl -fsSL https://raw.githubusercontent.com/epic-software/epic-mcp/main/scripts/install.sh) && bash -c "$installer"
 ```
 
-Epic MCP is installed as a local server. To use it from an agent, [connect an MCP client](docs/client-setup.md#connect-a-client) and ask it to **Open Epic**. If your system blocks the installer script, use the [manual package setup](docs/client-setup.md#prepare-a-fresh-database).
+The installer asks where to register Epic: **Codex**, **Claude Code**, or **JetBrains Junie**. It uses an existing supported CLI when detected, or shows manual setup. Choose **Skip** (or press Enter) to install only Epic MCP; the installer never installs an agent. After registering, restart your client and ask it to **Open Epic**.
+
+These commands run the installer from this repository. [Manual setup](docs/client-setup.md#prepare-a-fresh-database) is also available.
 
 ## Explore
 
