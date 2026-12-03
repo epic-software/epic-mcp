@@ -3,15 +3,18 @@ set -eu
 
 version=
 beta=0
+client=codex
 database=${EPIC_DATABASE:-${XDG_DATA_HOME:-$HOME/.local/share}/Epic/epic.db}
 while [ "$#" -gt 0 ]; do
   case "$1" in
     --version) [ "$#" -ge 2 ] || { echo '--version needs a tag.' >&2; exit 2; }; version=$2; shift 2 ;;
     --beta) beta=1; shift ;;
     --database) [ "$#" -ge 2 ] || { echo '--database needs an absolute path.' >&2; exit 2; }; database=$2; shift 2 ;;
-    *) echo 'Usage: install.sh [--beta | --version TAG] [--database /absolute/epic.db]' >&2; exit 2 ;;
+    --client) [ "$#" -ge 2 ] || { echo '--client needs codex, claude, or junie.' >&2; exit 2; }; client=$2; shift 2 ;;
+    *) echo 'Usage: install.sh [--beta | --version TAG] [--database /absolute/epic.db] [--client codex|claude|junie]' >&2; exit 2 ;;
   esac
 done
+case "$client" in codex|claude|junie) ;; *) echo '--client needs codex, claude, or junie.' >&2; exit 2 ;; esac
 case "$database" in /*) ;; *) echo 'EPIC_DATABASE must be an absolute path.' >&2; exit 1 ;; esac
 case "$(uname -s)-$(uname -m)" in
   Linux-x86_64) rid=linux-x64 ;;
@@ -123,5 +126,36 @@ else
   [ "$database_moved" -eq 0 ] || printf 'Previous database: %s\n' "$database_backup"
 fi
 printf 'Database: %s\n' "$database"
-printf 'Register with Codex: codex mcp add epic --env "EPIC_DATABASE=%s" --env MCP_MODULES=reviews,index,workspace-catalog -- "%s/Epic.Mcp.Host"\n' "$database" "$current"
+modules=reviews,index,workspace-catalog
+host=$current/Epic.Mcp.Host
+case "$client" in
+  codex)
+    printf 'Register with Codex: codex mcp add epic --env "EPIC_DATABASE=%s" --env MCP_MODULES=%s -- "%s"\n' "$database" "$modules" "$host"
+    ;;
+  claude)
+    echo 'Register with Claude Code (user scope). If epic already exists, use claude mcp get epic to review it.'
+    python3 - "$database" "$modules" "$host" <<'PY'
+import shlex
+import sys
+
+database, modules, host = sys.argv[1:]
+print(f"claude mcp add --scope user --transport stdio epic --env {shlex.quote('EPIC_DATABASE=' + database)} "
+      f"--env MCP_MODULES={modules} -- {shlex.quote(host)}")
+PY
+    ;;
+  junie)
+    echo 'For Junie CLI, use ~/.junie/mcp/mcp.json (user) or .junie/mcp/mcp.json at your project root.'
+    echo 'For the standalone IDE plugin, use Settings > Tools > Junie > MCP Settings.'
+    echo 'In AI Assistant, add a STDIO server in MCP settings and enable Pass custom MCP servers under Agents.'
+    echo 'In an existing file, merge only the epic entry into mcpServers and review any existing epic entry first.'
+    python3 - "$database" "$modules" "$host" <<'PY'
+import json
+import sys
+
+database, modules, host = sys.argv[1:]
+server = {"command": host, "args": [], "env": {"EPIC_DATABASE": database, "MCP_MODULES": modules}}
+print(json.dumps({"mcpServers": {"epic": server}}, indent=2))
+PY
+    ;;
+esac
 echo 'Reconnect your MCP client. Run this installer again to update.'

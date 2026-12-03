@@ -37,12 +37,14 @@ const shell = process.env.EPIC_TEST_SHELL ?? (process.platform === "win32" ? "C:
 const posix = path => process.platform === "win32" ? path.replaceAll("\\", "/").replace(/^([A-Za-z]):/, (_, drive) => "/" + drive.toLowerCase()) : path
 const quote = text => "'" + text.replaceAll("'", "'\"'\"'") + "'"
 const fixture = join(root, "fixture")
-const database = join(root, "data with spaces", "epic.db")
-const base = join(root, "local data", "epic-mcp")
+const database = join(root, "data's $directory", "epic.db")
+const localData = join(root, "local data's $directory")
+const base = join(localData, "epic-mcp")
 const current = join(base, "current")
 const bundle = join(root, "bundle.tar.gz")
 const state = { version: "v0.0.1", bundle, hash: "" }
-const env = { ...process.env, EPIC_FIXTURE_ROOT: root, XDG_DATA_HOME: posix(join(root, "local data")), EPIC_DATABASE: posix(database) }
+const env = { ...process.env, EPIC_FIXTURE_ROOT: root, HOME: posix(root), XDG_DATA_HOME: posix(localData), EPIC_DATABASE: posix(database),
+  CODEX_HOME: posix(join(root, ".codex")), JUNIE_HOME: posix(join(root, ".junie")), CLAUDE_CONFIG_DIR: posix(root) }
 const installer = readFileSync(join(repository, "scripts/install.sh"), "utf8").replaceAll("\r", "")
 
 function run(extra = {}, expected, args = []) {
@@ -51,16 +53,58 @@ function run(extra = {}, expected, args = []) {
     ${process.env.EPIC_TEST_PYTHON ? `python3() { ${quote(posix(process.env.EPIC_TEST_PYTHON))} "$@"; }` : ""}
     curl() { ${quote(posix(process.execPath))} ${quote(posix(import.meta.filename))} --curl "$@"; }
     uname() { if [ "$1" = -s ]; then echo Linux; else echo x86_64; fi; }
+    codex() { echo 'Unexpected Codex invocation' >&2; exit 1; }
+    claude() { echo 'Unexpected Claude Code invocation' >&2; exit 1; }
+    junie() { echo 'Unexpected Junie invocation' >&2; exit 1; }
     mv() { if [ "\${FAIL_ACTIVATION:-0}" = 1 ] && [ "\${1##*/}" = contents ]; then echo 'Injected activation failure' >&2; return 1; fi; command mv "$@"; }
     ${installer}
   `
-  const result = spawnSync(shell, ["-c", command, "install.sh", ...args], { env: { ...env, ...extra }, encoding: "utf8", timeout: 120_000, windowsHide: true })
+  const result = spawnSync(shell, ["-c", command, "install.sh", ...args], { cwd: root, env: { ...env, ...extra }, encoding: "utf8", timeout: 120_000, windowsHide: true })
   const output = result.stdout + result.stderr
   if (expected) {
     assert.notEqual(result.status, 0, output)
     assert.match(output, expected)
   } else assert.equal(result.status, 0, output)
   return output
+}
+
+function checkClientSetup() {
+  const claudeConfig = join(root, ".claude.json")
+  const junieConfig = join(root, ".junie", "mcp", "mcp.json")
+  const codexConfig = join(root, ".codex", "config.toml")
+  const existingServers = '{"mcpServers":{"epic":{"command":"old-epic"},"other":{"command":"keep-me"}}}'
+  const configs = [[claudeConfig, existingServers], [junieConfig, existingServers], [codexConfig, '[mcp_servers.other]\ncommand = "keep-me"']]
+  for (const [config, contents] of configs) {
+    mkdirSync(dirname(config), { recursive: true })
+    writeFileSync(config, contents)
+  }
+
+  const host = posix(join(current, "Epic.Mcp.Host"))
+  const modules = "reviews,index,workspace-catalog"
+  const codex = run()
+  assert(codex.includes(`Register with Codex: codex mcp add epic --env "EPIC_DATABASE=${posix(database)}" --env MCP_MODULES=${modules} -- "${host}"`))
+  assert.equal(run({}, undefined, ["--client", "codex"]), codex)
+  run({}, /--client needs codex, claude, or junie/, ["--client", "unknown"])
+  run({}, /--client needs codex, claude, or junie/, ["--client"])
+
+  const claude = run({}, undefined, ["--client", "claude"])
+  assert.match(claude, /Already installed/)
+  assert.doesNotMatch(claude, /Register with Codex/)
+  assert.equal(run({}, undefined, ["--client", "claude"]), claude)
+  const command = claude.split(/\r?\n/).find(line => line.startsWith("claude mcp add"))
+  assert(command, claude)
+  const registration = spawnSync(shell, ["-c", `claude() { printf '%s\\n' "$@"; }\n${command}`], { cwd: root, env, encoding: "utf8" })
+  assert.equal(registration.status, 0, registration.stderr)
+  assert.deepEqual(registration.stdout.trimEnd().split(/\r?\n/),
+    ["mcp", "add", "--scope", "user", "--transport", "stdio", "epic", "--env", `EPIC_DATABASE=${posix(database)}`, "--env", `MCP_MODULES=${modules}`, "--", host])
+
+  const junie = run({}, undefined, ["--client", "junie"])
+  assert.match(junie, /Already installed/)
+  assert.doesNotMatch(junie, /Register with Codex/)
+  assert.equal(run({}, undefined, ["--client", "junie"]), junie)
+  const json = junie.slice(junie.indexOf("{"), junie.lastIndexOf("}") + 1)
+  assert.deepEqual(JSON.parse(json), { mcpServers: { epic: { command: host, args: [], env: { EPIC_DATABASE: posix(database), MCP_MODULES: modules } } } })
+  for (const [config, contents] of configs) assert.equal(readFileSync(config, "utf8"), contents)
 }
 function preserved(previousHash) {
   assert.equal(hash(database), previousHash)
@@ -85,7 +129,7 @@ try {
   run()
   assert.equal(readFileSync(join(current, "VERSION"), "utf8").trim(), state.version)
   assert(existsSync(database))
-  assert.match(run(), /Already installed/)
+  checkClientSetup()
   const alternate = join(root, "alternate.db")
   writeText(alternate, "not a database\n")
   run({ EPIC_DATABASE: posix(alternate) }, /not a database/)
@@ -139,7 +183,7 @@ try {
   state.stableTransportError = true
   assert.doesNotMatch(run({}, /Could not reach GitHub/), /opt in/)
   assert.equal(readFileSync(join(current, "VERSION"), "utf8").trim(), "main-45-1")
-  console.log("Passed POSIX installer: stable by default, beta opt-in without implicit fallback, exact legacy pin, pagination, setup, no-op, checksum, incomplete package, activation rollback, install lock, corrupt database, update and retained backup.")
+  console.log("Passed POSIX installer: release selection, setup, client registration output and config preservation, no-op, checksum, incomplete package, activation rollback, install lock, corrupt database, update and retained backup.")
 } finally {
   assert.equal(dirname(root), resolve(tmpdir()))
   assert.match(root.split(/[\\/]/).at(-1), /^epic-installer-/)

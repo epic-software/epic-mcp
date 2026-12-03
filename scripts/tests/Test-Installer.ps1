@@ -8,6 +8,9 @@ $root = Join-Path $allowedRoot ([Guid]::NewGuid().ToString('N'))
 [void][IO.Directory]::CreateDirectory($root)
 $originalLocalAppData = $env:LOCALAPPDATA
 $originalDatabase = $env:EPIC_DATABASE
+$originalCodexHome = $env:CODEX_HOME
+$originalClaudeConfig = $env:CLAUDE_CONFIG_DIR
+$originalJunieHome = $env:JUNIE_HOME
 try {
   if (-not $PackageRoot) {
     $PackageRoot = Join-Path $root 'package'
@@ -28,8 +31,11 @@ try {
   $fixtureState.Version = 'v0.0.1'
   $fixtureState.Downloads = 0
   $fixtureState.FailActivation = $false
-  $env:LOCALAPPDATA = Join-Path $root 'local data'
-  $env:EPIC_DATABASE = Join-Path $root 'database/epic.db'
+  $env:LOCALAPPDATA = Join-Path $root 'local data''s $directory'
+  $env:EPIC_DATABASE = Join-Path $root 'database''s $directory/epic.db'
+  $env:CODEX_HOME = Join-Path $root '.codex'
+  $env:CLAUDE_CONFIG_DIR = $root
+  $env:JUNIE_HOME = Join-Path $root '.junie'
   $installed = Join-Path $env:LOCALAPPDATA 'EpicMcp/current'
   $installer = Join-Path $repository 'scripts/install.ps1'
   function Invoke-RestMethod {
@@ -70,12 +76,59 @@ try {
     }
     if (-not $caught) { throw "Expected failure: $Expected" }
   }
+  function Assert-ClientSetup {
+    function codex { throw 'Unexpected Codex invocation' }
+    function claude { throw 'Unexpected Claude Code invocation' }
+    function junie { throw 'Unexpected Junie invocation' }
+    $existingServers = '{"mcpServers":{"epic":{"command":"old-epic"},"other":{"command":"keep-me"}}}'
+    $configs = @{
+      (Join-Path $env:CLAUDE_CONFIG_DIR '.claude.json') = $existingServers
+      (Join-Path $env:JUNIE_HOME 'mcp/mcp.json') = $existingServers
+      (Join-Path $env:CODEX_HOME 'config.toml') = "[mcp_servers.other]`ncommand = 'keep-me'"
+    }
+    foreach ($config in $configs.Keys) {
+      [void][IO.Directory]::CreateDirectory((Split-Path $config -Parent))
+      [IO.File]::WriteAllText($config, $configs[$config])
+    }
+
+    $hostPath = Join-Path $installed 'Epic.Mcp.Host.exe'
+    $modules = 'reviews,index,workspace-catalog'
+    $codex = (& $installer 6>&1 | ForEach-Object ToString) -join "`n"
+    $expected = "Register with Codex: codex mcp add epic --env `"EPIC_DATABASE=$env:EPIC_DATABASE`" --env MCP_MODULES=$modules -- `"$hostPath`""
+    if (-not $codex.Contains($expected)) { throw 'The default Codex command changed.' }
+    $explicitCodex = (& $installer -Client codex 6>&1 | ForEach-Object ToString) -join "`n"
+    if ($codex -cne $explicitCodex) { throw 'Explicit Codex selection differed from the default.' }
+    Assert-Failure 'ValidateSet|does not belong' { & $installer -Client unknown }
+
+    $claude = (& $installer -Client claude 6>&1 | ForEach-Object ToString) -join "`n"
+    $repeatedClaude = (& $installer -Client claude 6>&1 | ForEach-Object ToString) -join "`n"
+    if ($claude -cne $repeatedClaude -or $claude -notmatch 'Already installed' -or $claude -match 'Register with Codex') { throw 'Claude Code selection did not print stable setup on an unchanged install.' }
+    $command = ($claude -split "`n") -cmatch '^claude mcp add '
+    if ($command.Count -ne 1) { throw 'Expected one copy-ready Claude Code command.' }
+    $captureArguments = $command -replace '^claude ', 'node -p ''JSON.stringify(process.argv.slice(1))'' -- '
+    $registration = & ([scriptblock]::Create($captureArguments)) | ConvertFrom-Json
+    $expectedArguments = @('mcp', 'add', '--scope', 'user', '--transport', 'stdio', 'epic', '--env', "EPIC_DATABASE=$env:EPIC_DATABASE", '--env', "MCP_MODULES=$modules", '--', $hostPath)
+    if (($registration -join "`n") -cne ($expectedArguments -join "`n")) { throw 'Claude Code registration arguments changed.' }
+
+    $junie = (& $installer -Client junie 6>&1 | ForEach-Object ToString) -join "`n"
+    $repeatedJunie = (& $installer -Client junie 6>&1 | ForEach-Object ToString) -join "`n"
+    if ($junie -cne $repeatedJunie -or $junie -notmatch 'Already installed' -or $junie -match 'Register with Codex') { throw 'Junie selection did not print stable setup on an unchanged install.' }
+    $jsonStart = $junie.IndexOf('{')
+    if ($jsonStart -lt 0) { throw 'Expected Junie JSON.' }
+    $config = $junie.Substring($jsonStart, $junie.LastIndexOf('}') - $jsonStart + 1) | ConvertFrom-Json
+    $epic = $config.mcpServers.epic
+    if ($epic.command -cne $hostPath -or $null -eq $epic.args -or $epic.args.Count -ne 0 -or
+        $epic.env.EPIC_DATABASE -cne $env:EPIC_DATABASE -or $epic.env.MCP_MODULES -cne $modules) { throw 'Junie JSON does not match the installed host.' }
+    foreach ($config in $configs.Keys) {
+      if ([IO.File]::ReadAllText($config) -cne $configs[$config]) { throw "Installer edited client config: $config" }
+    }
+  }
   Assert-Failure 'outside the EpicMcp installation directory' { & $installer -Database (Join-Path $installed 'epic.db') }
   & $installer
   if ((Get-Content -LiteralPath (Join-Path $installed 'VERSION') -Raw).Trim() -ne $fixtureState.Version) { throw 'Selected the wrong release.' }
   if (-not (Test-Path -LiteralPath $env:EPIC_DATABASE -PathType Leaf)) { throw 'Fresh install did not prepare its database.' }
   $beforeNoOp = $fixtureState.Downloads
-  & $installer
+  Assert-ClientSetup
   if ($fixtureState.Downloads -ne $beforeNoOp) { throw 'An unchanged version was downloaded again.' }
   $alternate = Join-Path $root 'alternate.db'
   Set-Content -LiteralPath $alternate -Value 'not a database'
@@ -134,11 +187,14 @@ try {
   & $installer -Version 'main-45-1'
   if ((Get-Content -LiteralPath (Join-Path $installed 'VERSION') -Raw).Trim() -ne 'main-45-1') { throw 'An exact legacy tag could not be installed.' }
   & (Join-Path $PSScriptRoot 'Test-Development.ps1') -PackageRoot $PackageRoot
-  Write-Host 'Passed: pagination, fresh setup, no-op, checksum, incomplete package, activation rollback, locked binaries, install lock, corrupt database, update and retained backup.'
+  Write-Host 'Passed PowerShell installer: release selection, setup, client registration output and config preservation, no-op, checksum, incomplete package, activation rollback, locked binaries, install lock, corrupt database, update and retained backup.'
 }
 finally {
   $env:LOCALAPPDATA = $originalLocalAppData
   $env:EPIC_DATABASE = $originalDatabase
+  $env:CODEX_HOME = $originalCodexHome
+  $env:CLAUDE_CONFIG_DIR = $originalClaudeConfig
+  $env:JUNIE_HOME = $originalJunieHome
   $resolved = [IO.Path]::GetFullPath($root)
   if (-not $resolved.StartsWith([IO.Path]::GetFullPath($allowedRoot) + [IO.Path]::DirectorySeparatorChar, [StringComparison]::OrdinalIgnoreCase)) { throw 'Installer test cleanup escaped its root.' }
   Remove-Item -LiteralPath $resolved -Recurse -Force

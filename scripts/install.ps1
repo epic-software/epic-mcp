@@ -2,7 +2,9 @@
 param(
   [string]$Version,
   [switch]$Beta,
-  [string]$Database = $env:EPIC_DATABASE
+  [string]$Database = $env:EPIC_DATABASE,
+  [ValidateSet('codex', 'claude', 'junie', IgnoreCase = $false)]
+  [string]$Client = 'codex'
 )
 $ErrorActionPreference = 'Stop'
 $repo = 'https://github.com/epic-software/epic-mcp'
@@ -122,7 +124,36 @@ try {
     if ($databaseMoved) { Write-Host "Previous database: $databaseBackup" }
   }
   Write-Host "Database: $Database"
-  Write-Host "Register with Codex: codex mcp add epic --env `"EPIC_DATABASE=$Database`" --env MCP_MODULES=reviews,index,workspace-catalog -- `"$current\Epic.Mcp.Host.exe`""
+  $modules = 'reviews,index,workspace-catalog'
+  $hostPath = Join-Path $current 'Epic.Mcp.Host.exe'
+  switch ($Client) {
+    'codex' {
+      Write-Host "Register with Codex: codex mcp add epic --env `"EPIC_DATABASE=$Database`" --env MCP_MODULES=$modules -- `"$hostPath`""
+    }
+    'claude' {
+      Write-Host 'Register with Claude Code (user scope). If epic already exists, use claude mcp get epic to review it.'
+      # PowerShell treats typographic apostrophes as string delimiters too.
+      $databaseArgument = 'EPIC_DATABASE=' + ($Database -replace "['\u2018\u2019]", '$0$0')
+      $hostArgument = $hostPath -replace "['\u2018\u2019]", '$0$0'
+      Write-Host "claude mcp add --scope user --transport stdio epic --env '$databaseArgument' --env 'MCP_MODULES=$modules' -- '$hostArgument'"
+    }
+    'junie' {
+      Write-Host 'For Junie CLI, use ~/.junie/mcp/mcp.json (user) or .junie/mcp/mcp.json at your project root.'
+      Write-Host 'For the standalone IDE plugin, use Settings > Tools > Junie > MCP Settings.'
+      Write-Host 'In AI Assistant, add a STDIO server in MCP settings and enable Pass custom MCP servers under Agents.'
+      Write-Host 'In an existing file, merge only the epic entry into mcpServers and review any existing epic entry first.'
+      $config = @{
+        mcpServers = @{
+          epic = [ordered]@{
+            command = $hostPath
+            args = @()
+            env = [ordered]@{ EPIC_DATABASE = $Database; MCP_MODULES = $modules }
+          }
+        }
+      }
+      Write-Host (ConvertTo-Json -InputObject $config -Depth 5)
+    }
+  }
   Write-Host 'Reconnect your MCP client. Run this installer again to update.'
 }
 finally {
