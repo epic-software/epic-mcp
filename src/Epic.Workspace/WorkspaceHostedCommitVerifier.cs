@@ -14,6 +14,7 @@ public sealed class WorkspaceHostedCommitVerifier(IWorkspaceCheckoutOriginReader
     /// Verifies the pinned origin and exact commit while requiring the checkout and binding to remain stable during verification.
     /// </summary>
     /// <exception cref="ArgumentException">The commit is not a full Git object ID.</exception>
+    /// <exception cref="OperationCanceledException">The supplied token was canceled.</exception>
     public async Task<HostedCommitVerification> VerifyAsync(Guid workspaceId, Guid repositoryId, string commit, CancellationToken cancellationToken)
     {
         cancellationToken.ThrowIfCancellationRequested();
@@ -52,13 +53,17 @@ public sealed class WorkspaceHostedCommitVerifier(IWorkspaceCheckoutOriginReader
                 return HostedCommitVerification.Unavailable;
             }
 
-            string normalizedCommit = commit.ToLowerInvariant();
-            bool matchesPinnedIdentity = expected.HasSameNativeId(ToIdentity(observed.Identity));
-            Uri? endpoint = null;
-            if (matchesPinnedIdentity)
+            HostedCommitVerification verification;
+            if (expected.HasSameNativeId(ToIdentity(observed.Identity)))
             {
-                endpoint = await commits.VerifyCommitAsync(connection, expected.NativeRepositoryId, normalizedCommit, cancellationToken)
+                string normalizedCommit = commit.ToLowerInvariant();
+                Uri endpoint = await commits.VerifyCommitAsync(connection, expected.NativeRepositoryId, normalizedCommit, cancellationToken)
                     .ConfigureAwait(false);
+                verification = HostedCommitVerification.Verified(new(observed.Identity, endpoint, normalizedCommit));
+            }
+            else
+            {
+                verification = HostedCommitVerification.IdentityMismatch;
             }
 
             // The verification covers the checkout and binding that supplied the origin.
@@ -70,9 +75,7 @@ public sealed class WorkspaceHostedCommitVerifier(IWorkspaceCheckoutOriginReader
                 return HostedCommitVerification.Unavailable;
             }
 
-            return endpoint is null
-                ? HostedCommitVerification.IdentityMismatch
-                : HostedCommitVerification.Verified(new(observed.Identity, endpoint, normalizedCommit));
+            return verification;
         }
         catch (WorkspaceProviderException error) when (error.Failure is WorkspaceProviderFailure.NotFound
             or WorkspaceProviderFailure.Unavailable or WorkspaceProviderFailure.InvalidMetadata)

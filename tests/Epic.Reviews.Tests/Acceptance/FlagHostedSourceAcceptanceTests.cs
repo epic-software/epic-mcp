@@ -38,8 +38,8 @@ public sealed class FlagHostedSourceAcceptanceTests
 
         await scenario.RestartAsync();
         Assert.Equal(s_expectedSource, await LoadSourceAsync(scenario));
-        Assert.Equal((ReviewsScenario.Workspace, ReviewsScenario.Repository, ReviewTestData.Source.Commit, scenario.Token),
-            Assert.Single(verifier.Requests));
+        (Guid workspaceId, Guid repositoryId, string commit, _) = Assert.Single(verifier.Requests);
+        Assert.Equal((ReviewsScenario.Workspace, ReviewsScenario.Repository, ReviewTestData.Source.Commit), (workspaceId, repositoryId, commit));
         await using ReviewsDbContext db = scenario.OpenContext();
         string snapshot = await db.Database.SqlQueryRaw<string>("SELECT SourceHostedRepositoryJson AS Value FROM Flags")
             .SingleAsync(scenario.Token);

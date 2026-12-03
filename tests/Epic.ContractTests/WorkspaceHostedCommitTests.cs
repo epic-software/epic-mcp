@@ -60,6 +60,7 @@ public sealed class WorkspaceHostedCommitTests
         Assert.Equal(HostedCommitStatus.IdentityMismatch, result.Status);
         Assert.Null(result.Source);
         Assert.Equal("/repos/current/replacement", Assert.Single(arranged.Requests).AbsolutePath);
+        Assert.Equal(2, arranged.Origin.Reads);
     }
 
     /// <summary>
@@ -156,6 +157,80 @@ public sealed class WorkspaceHostedCommitTests
     }
 
     /// <summary>
+    /// A slow metadata response and pending commit lookup share one deadline, after which the Flag retains its local source.
+    /// </summary>
+    [Fact]
+    [EpicRequirement("BR-REVIEW-PROVENANCE")]
+    public async Task RegisterAsync_SharedVerificationBudgetExpiresDuringCommitLookup_PersistsLocalSource()
+    {
+        const string originUrl = "https://github.com/original/billing.git";
+        const string metadataPath = "/repos/original/billing";
+        const string commitPath = "/repositories/42/git/commits/" + Commit;
+        using var directory = new TemporaryDirectory();
+        using var caller = CancellationTokenSource.CreateLinkedTokenSource(TestContext.Current.CancellationToken);
+        var origin = new CheckoutOrigin(originUrl) { ExpectedCancellation = null };
+        var metadataRequested = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        var releaseMetadata = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        var commitRequested = new TaskCompletionSource<CancellationToken>(TaskCreationOptions.RunContinuationsAsynchronously);
+        var pendingCommit = new TaskCompletionSource<HttpResponseMessage>(TaskCreationOptions.RunContinuationsAsynchronously);
+        await using Arrangement arranged = await ArrangeAsync(directory, originUrl, s_pinned, s_gitHubEndpoint,
+            (request, token) => request.AbsolutePath switch
+            {
+                metadataPath => ReadMetadataAsync(token),
+                commitPath => WaitForCommitAsync(token),
+                _ => throw new InvalidOperationException($"Unexpected provider route {request}.")
+            }, originReader: origin);
+        var clock = new VerificationClock();
+        var storage = new SqliteFlagStorageService(ReviewAdapters.UnitOfWork(Path.Combine(directory.Path, "epic.db")));
+        var flags = new FlagRegistrationService(storage, arranged.Catalog, clock, arranged.Verifier);
+        var request = new RegisterFlag("slow-provider", CatalogSeed.Workspace, CatalogSeed.Repository, "Concern",
+            "A local commit under review.", "Raiser", Commit, new EvidencePayload(), Branch: "topic");
+
+        Task<RegisteredFlag> registration = flags.RegisterAsync(request, caller.Token);
+        RegisteredFlag result;
+        try
+        {
+            await metadataRequested.Task.WaitAsync(TimeSpan.FromSeconds(5), caller.Token);
+            Action expire = Assert.IsType<Action>(clock.Expiration);
+            releaseMetadata.SetResult();
+
+            CancellationToken commitToken = await commitRequested.Task.WaitAsync(TimeSpan.FromSeconds(5), caller.Token);
+            Assert.Same(expire, clock.Expiration);
+            Assert.False(registration.IsCompleted);
+            expire();
+
+            result = await registration.WaitAsync(TimeSpan.FromSeconds(5), caller.Token);
+            Assert.True(commitToken.IsCancellationRequested);
+            Assert.False(caller.IsCancellationRequested);
+        }
+        finally
+        {
+            await caller.CancelAsync();
+            // Preserve any original assertion failure while the canceled registration finishes.
+            await ((Task)registration).WaitAsync(TimeSpan.FromSeconds(5))
+                .ConfigureAwait(ConfigureAwaitOptions.SuppressThrowing | ConfigureAwaitOptions.ContinueOnCapturedContext);
+        }
+
+        Assert.Equal(request.FlagId, result.Id);
+        RetainedFlag retained = Assert.IsType<RetainedFlag>(await storage.FindAsync(new(result.Id), TestContext.Current.CancellationToken));
+        Assert.Equal(new FlagSource("topic", Commit), retained.Flag.Source);
+        Assert.Equal([metadataPath, commitPath], arranged.Requests.Select(uri => uri.AbsolutePath));
+
+        async Task<HttpResponseMessage> ReadMetadataAsync(CancellationToken token)
+        {
+            metadataRequested.SetResult();
+            await releaseMetadata.Task.WaitAsync(token);
+            return GitHubRepository(42, "original", "billing");
+        }
+
+        Task<HttpResponseMessage> WaitForCommitAsync(CancellationToken token)
+        {
+            commitRequested.SetResult(token);
+            return pendingCommit.Task.WaitAsync(token);
+        }
+    }
+
+    /// <summary>
     /// An approved workspace PAT qualifies both provider reads before the registered Flag tool persists the observation.
     /// </summary>
     [Fact]
@@ -166,13 +241,14 @@ public sealed class WorkspaceHostedCommitTests
             name => name == "EPIC_ADO_PAT" ? "synthetic-flag-pat" : null);
         const string metadataUrl = "https://dev.azure.com/northwind/Sales/_apis/git/repositories/Billing?api-version=7.1&";
         const string commitUrl = "https://dev.azure.com/northwind/_apis/git/repositories/" + AdoRepositoryId + "/commits/" + Commit + "?api-version=7.1&";
-        await using Arrangement arranged = await ArrangeAsync(directory, "https://dev.azure.com/northwind/Sales/_git/Billing", s_ado, s_adoEndpoint,
+        var origin = new CheckoutOrigin("https://dev.azure.com/northwind/Sales/_git/Billing") { ExpectedCancellation = null };
+        await using Arrangement arranged = await ArrangeAsync(directory, origin.Url, s_ado, s_adoEndpoint,
             request => request.AbsoluteUri switch
             {
                 metadataUrl => JsonResponse(new { id = AdoRepositoryId, name = "Billing", project = new { name = "Sales" } }),
                 commitUrl => JsonResponse(new { commitId = Commit }),
                 _ => throw new InvalidOperationException($"Unexpected provider route {request}.")
-            }, credentials: credentials, expectedAuthorization: "Basic OnN5bnRoZXRpYy1mbGFnLXBhdA==");
+            }, originReader: origin, credentials: credentials, expectedAuthorization: "Basic OnN5bnRoZXRpYy1mbGFnLXBhdA==");
         CancellationToken token = TestContext.Current.CancellationToken;
         string database = Path.Combine(directory.Path, "epic.db");
         const string flagId = "scoped-flag";
@@ -220,8 +296,9 @@ public sealed class WorkspaceHostedCommitTests
     public async Task RegisterAsync_AzureDevOpsOriginCannotBeUsedAsHostedLocator_RetainsTheLocalSource()
     {
         using var directory = new TemporaryDirectory();
-        await using Arrangement arranged = await ArrangeAsync(directory, "https://dev.azure.com/northwind/Sales/_git/Cost%2FEstimate",
-            s_ado, s_adoEndpoint, request => throw new InvalidOperationException($"Unexpected provider route {request}."));
+        var origin = new CheckoutOrigin("https://dev.azure.com/northwind/Sales/_git/Cost%2FEstimate") { ExpectedCancellation = null };
+        await using Arrangement arranged = await ArrangeAsync(directory, origin.Url, s_ado, s_adoEndpoint,
+            request => throw new InvalidOperationException($"Unexpected provider route {request}."), originReader: origin);
         CancellationToken token = TestContext.Current.CancellationToken;
         var storage = new SqliteFlagStorageService(ReviewAdapters.UnitOfWork(Path.Combine(directory.Path, "epic.db")));
         var flags = new FlagRegistrationService(storage, arranged.Catalog, new FixedClock(), arranged.Verifier);
@@ -474,9 +551,11 @@ public sealed class WorkspaceHostedCommitTests
         internal string? ExpectedPath { get; set; }
 
         /// <summary>
-        /// Pins the exact caller token the verifier forwards to Git.
+        /// Pins the forwarded token when the test supplies it directly.
         /// </summary>
-        internal CancellationToken ExpectedCancellation { get; init; } = TestContext.Current.CancellationToken;
+        internal CancellationToken? ExpectedCancellation { get; init; } = TestContext.Current.CancellationToken;
+
+        private CancellationToken? _observedCancellation;
 
         /// <summary>
         /// Counts origin reads so early exits and the final drift check are observable.
@@ -489,7 +568,10 @@ public sealed class WorkspaceHostedCommitTests
         public Task<string?> ReadAsync(string checkoutPath, CancellationToken cancellationToken)
         {
             Assert.Equal(ExpectedPath, checkoutPath);
-            Assert.Equal(ExpectedCancellation, cancellationToken);
+            Assert.True(cancellationToken.CanBeCanceled);
+            Assert.Equal(ExpectedCancellation ?? _observedCancellation ?? cancellationToken, cancellationToken);
+            _observedCancellation = cancellationToken;
+            cancellationToken.ThrowIfCancellationRequested();
             Reads++;
             return Task.FromResult<string?>(Url);
         }
@@ -501,6 +583,33 @@ public sealed class WorkspaceHostedCommitTests
         /// Supplies a reproducible raising time for the production registration composition.
         /// </summary>
         public override DateTimeOffset GetUtcNow() => s_raisedAt;
+    }
+
+    /// <summary>
+    /// Exercises the registration deadline on demand while leaving the production transport timer in place.
+    /// </summary>
+    private sealed class VerificationClock : TimeProvider
+    {
+        /// <summary>
+        /// Exposes the current expiration so the test can check that metadata and commit share it.
+        /// </summary>
+        internal Action? Expiration { get; private set; }
+
+        /// <summary>
+        /// Supplies a reproducible raising time while the test controls deadline expiry.
+        /// </summary>
+        public override DateTimeOffset GetUtcNow() => s_raisedAt;
+
+        /// <summary>
+        /// Captures the production deadline so a pending provider can be canceled without a wall-clock wait.
+        /// </summary>
+        public override ITimer CreateTimer(TimerCallback callback, object? state, TimeSpan dueTime, TimeSpan period)
+        {
+            Assert.Equal(TimeSpan.FromSeconds(5), dueTime);
+            Assert.Equal(Timeout.InfiniteTimeSpan, period);
+            Expiration = () => callback(state);
+            return base.CreateTimer(callback, state, Timeout.InfiniteTimeSpan, period);
+        }
     }
 
     private sealed class ProviderTransport(Func<Uri, CancellationToken, Task<HttpResponseMessage>> respond, string? expectedAuthorization) : HttpMessageHandler

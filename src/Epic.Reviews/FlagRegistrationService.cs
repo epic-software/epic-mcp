@@ -11,15 +11,18 @@ namespace Epic.Reviews;
 /// <remarks>Provider reads finish before the writer lock is acquired. Instances are safe for concurrent calls.</remarks>
 /// <param name="storage">Retains Flags as domain state.</param>
 /// <param name="catalog">Resolves the repositories of a workspace.</param>
-/// <param name="clock">Supplies the raising time of a new Flag.</param>
+/// <param name="clock">Supplies the raising time and measures the budget for hosted verification.</param>
 /// <param name="hostedCommits">Verifies checkout provenance when hosted reads are composed.</param>
 public sealed class FlagRegistrationService(IFlagRegistrationStorageService storage, IWorkspaceCatalogQueryService catalog, TimeProvider clock,
     IWorkspaceHostedCommitVerifier? hostedCommits = null)
     : IFlagRegistrationService
 {
+    private static readonly TimeSpan s_hostedVerificationBudget = TimeSpan.FromSeconds(5);
+
     /// <summary>
-    /// Raises a flag with available hosted provenance or replays its committed registration without contacting the provider.
+    /// Raises a Flag with hosted provenance when verification finishes within budget, or replays its committed registration without contacting the provider.
     /// </summary>
+    /// <exception cref="OperationCanceledException">The caller canceled the registration.</exception>
     /// <exception cref="ReviewValidationException">The request or workspace repository is inadmissible.</exception>
     /// <exception cref="ReviewConflictException">The flag ID belongs to another request or the checkout resolves to a different hosted repository.</exception>
     /// <exception cref="InvalidOperationException">The hosted verifier reports a different commit than requested.</exception>
@@ -39,9 +42,10 @@ public sealed class FlagRegistrationService(IFlagRegistrationStorageService stor
                 return Replay(committed, request.RepositoryId, flag);
             }
 
-            verification = await hostedCommits.VerifyAsync(request.WorkspaceId, checkout.RepositoryId, flag.Source!.Commit, cancellationToken);
+            verification = await VerifyWithinBudgetAsync(hostedCommits, request, flag.Source!.Commit, cancellationToken);
         }
 
+        cancellationToken.ThrowIfCancellationRequested();
         await using IFlagWriteTransaction transaction = await storage.BeginAsync(flag.Id, cancellationToken);
         if (transaction.Retained is { } retained)
         {
@@ -93,6 +97,22 @@ public sealed class FlagRegistrationService(IFlagRegistrationStorageService stor
         }
 
         return Receipt(revised, retained.DisplayNumber);
+    }
+
+    private async Task<HostedCommitVerification> VerifyWithinBudgetAsync(IWorkspaceHostedCommitVerifier verifier, RegisterFlag request,
+        string commit, CancellationToken cancellationToken)
+    {
+        using var deadline = new CancellationTokenSource(s_hostedVerificationBudget, clock);
+        using var budget = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken, deadline.Token);
+        try
+        {
+            return await verifier.VerifyAsync(request.WorkspaceId, request.RepositoryId, commit, budget.Token);
+        }
+        catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested || deadline.IsCancellationRequested)
+        {
+            cancellationToken.ThrowIfCancellationRequested();
+            return HostedCommitVerification.Unavailable;
+        }
     }
 
     private static Flag Revise(Flag flag, ConcernContentRevision revision)

@@ -271,13 +271,14 @@ public sealed class FlagRegistrationServiceTests
             Subject(storage, verifier).RegisterAsync(Request, token));
 
         Assert.Contains("different commit", error.Message, StringComparison.Ordinal);
-        Assert.Equal((Workspace, Repository, Request.Commit, token), Assert.Single(verifier.Requests));
+        (Guid workspaceId, Guid repositoryId, string commit, _) = Assert.Single(verifier.Requests);
+        Assert.Equal((Workspace, Repository, Request.Commit), (workspaceId, repositoryId, commit));
         Assert.Empty(storage.Added);
         Assert.Equal(1, storage.Disposals);
     }
 
     /// <summary>
-    /// A pending provider read keeps the SQLite writer available while preserving the original caller token.
+    /// A pending provider read keeps the SQLite writer available and the eventual write uses the original caller token.
     /// </summary>
     [Fact]
     public async Task RegisterAsync_HostedVerificationIsPending_AcquiresWriterOnlyAfterTheReadCompletes()
@@ -308,8 +309,47 @@ public sealed class FlagRegistrationServiceTests
 
         Assert.True(readPrecededWrite);
         Assert.Equal((new FlagId(Request.FlagId), caller.Token), Assert.Single(storage.Lookups));
-        Assert.Equal((Workspace, Repository, Request.Commit, caller.Token), Assert.Single(verifier.Requests));
+        (Guid workspaceId, Guid repositoryId, string commit, CancellationToken verificationToken) = Assert.Single(verifier.Requests);
+        Assert.Equal((Workspace, Repository, Request.Commit), (workspaceId, repositoryId, commit));
+        Assert.True(verificationToken.CanBeCanceled);
+        Assert.NotEqual(caller.Token, verificationToken);
         Assert.Equal(caller.Token, Assert.Single(storage.Added).Token);
+    }
+
+    /// <summary>
+    /// Canceling the caller while verification waits stops the read and propagates the caller token before any write.
+    /// </summary>
+    [Fact]
+    public async Task RegisterAsync_CallerCancelsDuringVerification_PropagatesCancellationWithoutWriter()
+    {
+        using var caller = CancellationTokenSource.CreateLinkedTokenSource(TestContext.Current.CancellationToken);
+        var pendingProvider = new TaskCompletionSource<HostedCommitVerification>(TaskCreationOptions.RunContinuationsAsynchronously);
+        var entered = new TaskCompletionSource<CancellationToken>(TaskCreationOptions.RunContinuationsAsynchronously);
+        var storage = new FlagStorageDouble();
+        var verifier = new HostedVerifier(token =>
+        {
+            entered.SetResult(token);
+            return pendingProvider.Task.WaitAsync(token);
+        });
+        Task<RegisteredFlag> registration = Subject(storage, verifier).RegisterAsync(Request, caller.Token);
+        CancellationToken verificationToken;
+        try
+        {
+            verificationToken = await entered.Task.WaitAsync(TimeSpan.FromSeconds(5), TestContext.Current.CancellationToken);
+        }
+        finally
+        {
+            await caller.CancelAsync();
+        }
+
+        OperationCanceledException error = await Assert.ThrowsAnyAsync<OperationCanceledException>(() =>
+            registration.WaitAsync(TimeSpan.FromSeconds(5), TestContext.Current.CancellationToken));
+
+        Assert.Equal(caller.Token, error.CancellationToken);
+        Assert.True(verificationToken.IsCancellationRequested);
+        Assert.NotEqual(caller.Token, verificationToken);
+        Assert.Null(storage.Begun);
+        Assert.Empty(storage.Added);
     }
 
     private static ReviseFlag Revision(string revisionId, string title) =>

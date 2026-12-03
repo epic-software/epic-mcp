@@ -14,6 +14,7 @@ public interface IWorkspaceHostedCommitVerifier
     /// </remarks>
     /// <returns>The verified source, an identity mismatch, or an unavailable source.</returns>
     /// <exception cref="ArgumentException">The commit is not a full Git object ID.</exception>
+    /// <exception cref="OperationCanceledException">The supplied token was canceled.</exception>
     Task<HostedCommitVerification> VerifyAsync(Guid workspaceId, Guid repositoryId, string commit, CancellationToken cancellationToken);
 }
 
