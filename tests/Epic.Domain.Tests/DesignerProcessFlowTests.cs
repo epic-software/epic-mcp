@@ -1,89 +1,111 @@
 using Epic.Designer.Domain;
-using Xunit;
 
 namespace Epic.Domain.Tests;
 
-[Trait("Requirement", "designer-scenario-flows")]
+[Property("Requirement", "designer-scenario-flows")]
 public sealed class DesignerProcessFlowTests
 {
+    private ProcessFlow Sut { get; } = Flow();
+
     private static readonly Guid s_workspace = Guid.NewGuid();
 
     private static ProcessFlow Flow(Guid? parent = null, int? position = null) =>
         new(s_workspace, "DOM-1", Guid.NewGuid(), "Flow", parent, position, 0);
 
-    [Fact]
-    public void ValidatePlacement_GivesARootNoPositionAndAChildBoth()
+    [Test]
+    public async Task ValidatePlacement_GivesARootNoPositionAndAChildBoth()
     {
-        ProcessFlow root = Flow();
+        // Arrange
+        ProcessFlow root = Sut;
 
         ProcessFlowRules.ValidatePlacement(root, usedAsRoot: true);
         ProcessFlowRules.ValidatePlacement(Flow(root.Id, 0), usedAsRoot: false);
-        Assert.Throws<DefinitionRuleException>(() => ProcessFlowRules.ValidatePlacement(Flow(null, 0), usedAsRoot: false));
-        Assert.Throws<DefinitionRuleException>(() => ProcessFlowRules.ValidatePlacement(Flow(root.Id, null), usedAsRoot: false));
-        Assert.Throws<DefinitionRuleException>(() => ProcessFlowRules.ValidatePlacement(Flow(root.Id, -1), usedAsRoot: false));
-        Assert.Throws<DefinitionRuleException>(() => ProcessFlowRules.ValidatePlacement(Flow() with { Name = " " }, usedAsRoot: false));
-        Assert.Throws<DefinitionRuleException>(() => ProcessFlowRules.ValidatePlacement(Flow(root.Id, 0), usedAsRoot: true));
+
+        // Act
+        Action act = () => ProcessFlowRules.ValidatePlacement(Flow(null, 0), usedAsRoot: false);
+
+        // Assert
+        await Assert.That(act).ThrowsExactly<DefinitionRuleException>();
+        await Assert.That(() => ProcessFlowRules.ValidatePlacement(Flow(root.Id, null), usedAsRoot: false)).ThrowsExactly<DefinitionRuleException>();
+        await Assert.That(() => ProcessFlowRules.ValidatePlacement(Flow(root.Id, -1), usedAsRoot: false)).ThrowsExactly<DefinitionRuleException>();
+        await Assert.That(() => ProcessFlowRules.ValidatePlacement(Flow() with { Name = " " }, usedAsRoot: false)).ThrowsExactly<DefinitionRuleException>();
+        await Assert.That(() => ProcessFlowRules.ValidatePlacement(Flow(root.Id, 0), usedAsRoot: true)).ThrowsExactly<DefinitionRuleException>();
     }
 
-    [Fact]
-    public void ResolveParent_RequiresTheWholeChainInOneWorkspaceAndDomainWithoutACycle()
+    [Test]
+    public async Task ResolveParent_RequiresTheWholeChainInOneWorkspaceAndDomainWithoutACycle()
     {
-        ProcessFlow root = Flow();
+        // Arrange
+        ProcessFlow root = Sut;
         ProcessFlow middle = Flow(root.Id, 0);
         ProcessFlow leaf = Flow(middle.Id, 0);
 
-        Assert.Null(ProcessFlowRules.ResolveParent(root, _ => throw new InvalidOperationException("A root has no parent.")));
-        Assert.Equal(middle, ProcessFlowRules.ResolveParent(leaf, Find(middle, root)));
-        Assert.Throws<DefinitionRuleException>(() => ProcessFlowRules.ResolveParent(leaf, Find(middle)));
-        Assert.Throws<DefinitionRuleException>(() => ProcessFlowRules.ResolveParent(leaf, _ => root));
-        Assert.Throws<DefinitionRuleException>(() =>
-            ProcessFlowRules.ResolveParent(leaf, Find(middle with { DomainId = "DOM-2" }, root)));
-        Assert.Throws<DefinitionRuleException>(() =>
-            ProcessFlowRules.ResolveParent(leaf, Find(middle with { WorkspaceId = Guid.NewGuid() }, root)));
+        // Act
+        ProcessFlow? actual = ProcessFlowRules.ResolveParent(root, _ => throw new InvalidOperationException("A root has no parent."));
+
+        // Assert
+        await Assert.That(actual).IsNull();
+        await Assert.That(ProcessFlowRules.ResolveParent(leaf, Find(middle, root))).IsEqualTo(middle);
+        await Assert.That(() => ProcessFlowRules.ResolveParent(leaf, Find(middle))).ThrowsExactly<DefinitionRuleException>();
+        await Assert.That(() => ProcessFlowRules.ResolveParent(leaf, _ => root)).ThrowsExactly<DefinitionRuleException>();
+        await Assert.That(() =>
+            ProcessFlowRules.ResolveParent(leaf, Find(middle with { DomainId = "DOM-2" }, root))).ThrowsExactly<DefinitionRuleException>();
+        await Assert.That(() =>
+            ProcessFlowRules.ResolveParent(leaf, Find(middle with { WorkspaceId = Guid.NewGuid() }, root))).ThrowsExactly<DefinitionRuleException>();
 
         ProcessFlow looped = root with { ParentFlowId = leaf.Id, Position = 0 };
         Func<Guid, ProcessFlow?> findLoop = Find(middle, looped);
-        DefinitionRuleException cycle = Assert.Throws<DefinitionRuleException>(() =>
+        DefinitionRuleException cycle = (await Assert.That(() =>
             ProcessFlowRules.ResolveParent(leaf, id => id == leaf.Id
                 ? throw new InvalidOperationException("A cycle must fail before reading the candidate.")
-                : findLoop(id)));
-        Assert.Contains("own ancestor", cycle.Message, StringComparison.Ordinal);
+                : findLoop(id))).ThrowsExactly<DefinitionRuleException>())!;
+        await Assert.That(cycle.Message).Contains("own ancestor", StringComparison.Ordinal);
     }
 
     private static Func<Guid, ProcessFlow?> Find(params ProcessFlow[] flows) =>
         id => flows.SingleOrDefault(flow => flow.Id == id);
 
-    [Fact]
-    public void ValidateOrder_SharesOnePositionSpaceBetweenActiveStepsAndChildFlows()
+    [Test]
+    public async Task ValidateOrder_SharesOnePositionSpaceBetweenActiveStepsAndChildFlows()
     {
-        ProcessFlow root = Flow();
+        // Arrange
+        ProcessFlow root = Sut;
         ProcessStep Step(int position, bool retired = false) => new(s_workspace, "DOM-1", Guid.NewGuid(), root.Id, "Step",
             "Does the work.", position, retired ? DateTimeOffset.UnixEpoch : null);
 
         ProcessFlowRules.ValidateOrder([Flow(root.Id, 1)], [Step(0), Step(2), Step(1, retired: true)]);
-        Assert.Throws<DefinitionRuleException>(() => ProcessFlowRules.ValidateOrder([Flow(root.Id, 1)], [Step(1)]));
-        Assert.Throws<DefinitionRuleException>(() => ProcessFlowRules.ValidateOrder([], [Step(0), Step(0)]));
-        Assert.Throws<DefinitionRuleException>(() => ProcessFlowRules.ValidateOrder([Flow(root.Id, 0), Flow(root.Id, 0)], []));
-        Assert.Throws<DefinitionRuleException>(() => ProcessFlowRules.ValidateOrder([Flow()], []));
-        Assert.Throws<DefinitionRuleException>(() => ProcessFlowRules.ValidateOrder([], [Step(-1)]));
+
+        // Act
+        Action act = () => ProcessFlowRules.ValidateOrder([Flow(root.Id, 1)], [Step(1)]);
+
+        // Assert
+        await Assert.That(act).ThrowsExactly<DefinitionRuleException>();
+        await Assert.That(() => ProcessFlowRules.ValidateOrder([], [Step(0), Step(0)])).ThrowsExactly<DefinitionRuleException>();
+        await Assert.That(() => ProcessFlowRules.ValidateOrder([Flow(root.Id, 0), Flow(root.Id, 0)], [])).ThrowsExactly<DefinitionRuleException>();
+        await Assert.That(() => ProcessFlowRules.ValidateOrder([Flow()], [])).ThrowsExactly<DefinitionRuleException>();
+        await Assert.That(() => ProcessFlowRules.ValidateOrder([], [Step(-1)])).ThrowsExactly<DefinitionRuleException>();
     }
 
-    [Fact]
-    public void Step_KeepsItsFlowAndCannotChangeAfterRetirement()
+    [Test]
+    public async Task Step_KeepsItsFlowAndCannotChangeAfterRetirement()
     {
-        ProcessFlow flow = Flow();
+        // Arrange
+        ProcessFlow flow = Sut;
         var id = Guid.NewGuid();
 
+        // Act
         var created = ProcessStep.Change(flow, null, id, " Build ", "Build the quote.", 0, null);
-        Assert.Equal("Build", created.Label);
-        Assert.Equal(flow.Id, created.ProcessFlowId);
-        Assert.Throws<DefinitionRuleException>(() => ProcessStep.Change(flow, null, Guid.NewGuid(), "", "Text.", 0, null));
-        Assert.Throws<FlowConflictException>(() => ProcessStep.Change(flow, null, Guid.NewGuid(), "New", "Text.", 0, DateTimeOffset.UnixEpoch));
-        Assert.Throws<FlowConflictException>(() => ProcessStep.Change(Flow(), created, id, "Build", "Text.", 0, null));
-        Assert.Throws<FlowConflictException>(() => ProcessStep.Change(flow, created, Guid.NewGuid(), "Build", "Text.", 0, null));
+
+        // Assert
+        await Assert.That(created.Label).IsEqualTo("Build");
+        await Assert.That(created.ProcessFlowId).IsEqualTo(flow.Id);
+        await Assert.That(() => ProcessStep.Change(flow, null, Guid.NewGuid(), "", "Text.", 0, null)).ThrowsExactly<DefinitionRuleException>();
+        await Assert.That(() => ProcessStep.Change(flow, null, Guid.NewGuid(), "New", "Text.", 0, DateTimeOffset.UnixEpoch)).ThrowsExactly<FlowConflictException>();
+        await Assert.That(() => ProcessStep.Change(Flow(), created, id, "Build", "Text.", 0, null)).ThrowsExactly<FlowConflictException>();
+        await Assert.That(() => ProcessStep.Change(flow, created, Guid.NewGuid(), "Build", "Text.", 0, null)).ThrowsExactly<FlowConflictException>();
 
         var retired = ProcessStep.Change(flow, created, id, "ignored", "ignored", 5, DateTimeOffset.UnixEpoch);
-        Assert.Equal(created with { RetiredAtUtc = DateTimeOffset.UnixEpoch }, retired);
-        Assert.Throws<FlowConflictException>(() => ProcessStep.Change(flow, retired, id, "Build", "Text.", 0, null));
+        await Assert.That(retired).IsEqualTo(created with { RetiredAtUtc = DateTimeOffset.UnixEpoch });
+        await Assert.That(() => ProcessStep.Change(flow, retired, id, "Build", "Text.", 0, null)).ThrowsExactly<FlowConflictException>();
     }
 }

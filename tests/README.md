@@ -35,7 +35,8 @@
 - The process project stays outside `Epic.slnx`. CI restores, audits and formats it and the fixture-host project explicitly.
 - `CompositionCases` lives in `tests/Fixtures` because both in-process wire tests and process tests use its independent expected values.
 - `RepositoryPaths` provides source discovery without bringing the process harness into structural tests.
-- The split preserves process assertions; new browser policy cases verify the launched child rather than a simulated environment. A structural regression check requires the process project to remain outside the default solution.
+- Unit and connector tests exercise branching behavior at the owning service. SQLite contracts cover queries, transaction failures and migrations. Published tests cover representative user workflows, protocol wiring and process lifetime.
+- Each test owns its mutable inputs. Tests that need a clean SQLite database copy an empty schema prepared with the production migrator. Upgrade and recovery cases run the real migrations against their own files.
 
 ## Index SQL query contract
 
@@ -47,19 +48,20 @@
 ## Integration lifecycle
 
 1. Create one owned run directory under `artifacts/integration/<run-id>`.
-2. Build the process-test project and publish the production package and fixture host. All three operations share the run's build-output directory, so common projects can be reused while the published packages stay separate.
+2. Build the process project and its dependencies incrementally. Publish the production and fixture packages from those outputs with `--no-build`.
 3. Record the prepared configuration and platform. Run the process project with `--no-build` and `EPIC_TEST_PACKAGE_ROOT` selecting those packages.
 4. Preserve results, timings and workspaces after execution. Package, host and test failures propagate as a failed command.
 
 - `PreparedPackages` validates files, configuration, platform and matching Epic assemblies before any case starts. It performs no publication and never deletes the packages.
-- Cases retain their existing serialized collection. Each host and database uses unique paths or ports; mutable work stays outside the package directories.
+- TUnit’s `Application` parallel group shares one published host and MCP client for compatible workflows. Tests use distinct workspace, thread or operation identities. The `Published hosts` group covers startup configurations, process recovery and cross-process writes. Up to four scenarios run at once, bounded by the available processor count.
+- Kestrel assigns a loopback port to each live host. Mutable databases and files live under the run’s work directory.
 - Host stderr and failed-start stdout/stderr are retained beside the case's work files. No persistent package cache is selected automatically.
 - Direct process-project execution without preparation fails with the command needed to prepare it.
 
 ## Prepared packages and IDE runs
 
 - Run `./epic.ps1 test -Suite integration` first. The command prints its run directory.
-- Set `EPIC_TEST_PACKAGE_ROOT` to that run's absolute `packages` path and `ArtifactsPath` to its absolute `build` path in the test runner environment.
+- Set `EPIC_TEST_PACKAGE_ROOT` to that run's absolute `packages` path in the test runner environment.
 - Select the matching build configuration. Run the selected process cases from the IDE, or use `dotnet test --project tests/Epic.Process.Tests/Epic.Process.Tests.csproj --no-build`.
 - Prepare a new run after source changes. Configuration and assembly checks reject a package that differs from the executing test build.
 - Keep prepared paths under this checkout's `artifacts/integration` directory so work files remain inside the owned run.
@@ -74,14 +76,12 @@
 | `artifacts/integration/<run-id>/results/` | Process-suite TRX reports. |
 | `artifacts/integration/<run-id>/work/` | Isolated databases, workspaces, shutdown evidence and host logs. |
 | `artifacts/integration/<run-id>/packages/` | The prepared production and fixture packages, plus preparation metadata. |
-| `artifacts/integration/<run-id>/build/` | Build output shared within the explicit run. |
 
 - CI runs integration on Windows and Ubuntu in parallel with the default .NET jobs. Frontend and browser jobs remain separate.
 - Integration participates in the existing reusable verification workflow. Release packaging waits for that workflow to succeed.
 - CI retains timings, logs and TRX results for every integration run, plus workspaces on failure. Local run directories remain available for diagnosis and IDE execution.
 - Reviews business requirements remain in their existing canonical catalog. Method-level requirement metadata follows each case to its owning suite.
 - The [Designer catalog](Epic.ContractTests/Requirements/designer-business-acceptance.json) also assigns browser rules to Playwright cases. Browser runs check unfiltered discovery first so missing and unknown requirement tags fail even when the requested run filters cases. Designer browser case titles identify which tests require a tag.
-- The 102-Finding ordering arrangement has a two-minute scenario deadline because each seed commits through the real storage port. Its acceptance rule covers ordering and the 100-item cap, not disk throughput.
 - [Workspace access checks](Epic.Process.Tests/WorkspaceAccessTests.cs) cover launcher policy propagation and protection of existing context bindings.
 - [Module ownership checks](Epic.Architecture.Tests/WorkspaceModuleTests.cs) cover settings contributions and Workspace reporting contracts. [Settings contracts](Epic.ContractTests/SettingsPageTests.cs) verify owner uniqueness across module selections.
 - [Domain admission tests](Epic.Domain.Tests/IndexAdmissionTests.cs) and [evidence pinning tests](Epic.Domain.Tests/IndexTests.cs) cover retained dossier rules. [Published Changes tests](Epic.Process.Tests/RepositoryChangesTests.cs) verify the Git workflow.

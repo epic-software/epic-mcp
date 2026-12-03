@@ -2,64 +2,83 @@ using System.Diagnostics;
 using System.Globalization;
 using Epic.Infra.Git;
 using Epic.Workspace;
-using Xunit;
 
 namespace Epic.UnitTests;
 
-[Trait("Requirement", "workspace-setup")]
+[Property("Requirement", "workspace-setup")]
 public sealed class RepositoryFolderBrowserTests
 {
-    [Theory]
-    [InlineData(@"\\server\share")]
-    [InlineData(@"\\server\share\folder")]
-    [InlineData(@"\\server@80\share")]
-    [InlineData(@"\\?\C:\Windows")]
-    [InlineData(@"\\.\C:\Windows")]
-    [InlineData("//server/share")]
-    public void ReadAndNormalize_RemoteOrDevicePath_RejectBeforeAnyFilesystemCall(string path)
+    private RepositoryFolderBrowser Sut { get; } = new RepositoryFolderBrowser();
+
+    [Test]
+    [Arguments(@"\\server\share")]
+    [Arguments(@"\\server\share\folder")]
+    [Arguments(@"\\server@80\share")]
+    [Arguments(@"\\?\C:\Windows")]
+    [Arguments(@"\\.\C:\Windows")]
+    [Arguments("//server/share")]
+    public async Task ReadAndNormalize_RemoteOrDevicePath_RejectBeforeAnyFilesystemCall(string path)
     {
-        var browser = new RepositoryFolderBrowser();
+        // Arrange
+        RepositoryFolderBrowser browser = Sut;
         var started = Stopwatch.StartNew();
 
-        WorkspaceSetupException read = Assert.Throws<WorkspaceSetupException>(() => browser.Read(path, CancellationToken.None));
-        WorkspaceSetupException normalize = Assert.Throws<WorkspaceSetupException>(() => browser.NormalizeExistingFolder(path));
+        // Act
+        Func<RepositoryFolderListing> act = () => browser.Read(path, CancellationToken.None);
+
+        // Assert
+        WorkspaceSetupException read = (await Assert.That(act).ThrowsExactly<WorkspaceSetupException>())!;
+        WorkspaceSetupException normalize = (await Assert.That(() => browser.NormalizeExistingFolder(path)).ThrowsExactly<WorkspaceSetupException>())!;
 
         // A rejection message proves the guard fired; the I/O messages would prove a connection attempt.
-        Assert.DoesNotContain("could not open", read.Message, StringComparison.Ordinal);
-        Assert.DoesNotContain("no longer available", normalize.Message, StringComparison.Ordinal);
-        Assert.True(started.Elapsed < TimeSpan.FromSeconds(2), "Rejection must not wait for a network round trip.");
+        await Assert.That(read.Message).DoesNotContain("could not open", StringComparison.Ordinal);
+        await Assert.That(normalize.Message).DoesNotContain("no longer available", StringComparison.Ordinal);
+        await Assert.That(started.Elapsed < TimeSpan.FromSeconds(2)).IsTrue().Because("Rejection must not wait for a network round trip.");
     }
 
-    [Theory]
-    [InlineData("relative/folder")]
-    [InlineData("")]
-    public void ReadAndNormalize_RelativePath_IsRejected(string path)
+    [Test]
+    [Arguments("relative/folder")]
+    [Arguments("")]
+    public async Task ReadAndNormalize_RelativePath_IsRejected(string path)
     {
-        var browser = new RepositoryFolderBrowser();
+        // Arrange
+        RepositoryFolderBrowser browser = Sut;
 
-        Assert.Throws<WorkspaceSetupException>(() => browser.Read(path, CancellationToken.None));
-        Assert.Throws<WorkspaceSetupException>(() => browser.NormalizeExistingFolder(path));
+        // Act
+        Func<RepositoryFolderListing> act = () => browser.Read(path, CancellationToken.None);
+
+        // Assert
+        await Assert.That(act).ThrowsExactly<WorkspaceSetupException>();
+        await Assert.That(() => browser.NormalizeExistingFolder(path)).ThrowsExactly<WorkspaceSetupException>();
     }
 
-    [Fact]
-    public void Read_LocalFolder_ListsSortedChildrenAndNormalizesSelection()
+    [Test]
+    public async Task Read_LocalFolder_ListsSortedChildrenAndNormalizesSelection()
     {
+        // Arrange
+
+        // Act
         DirectoryInfo root = Directory.CreateTempSubdirectory("epic-browser-");
+
+        // Assert
         try
         {
             root.CreateSubdirectory("beta");
             root.CreateSubdirectory("Alpha");
-            var browser = new RepositoryFolderBrowser();
+            RepositoryFolderBrowser browser = Sut;
 
             RepositoryFolderListing listing = browser.Read(root.FullName + Path.DirectorySeparatorChar, CancellationToken.None);
 
-            Assert.Equal(root.FullName, listing.Path);
-            Assert.Equal(root.Parent!.FullName, listing.Parent);
-            Assert.Equal(new[] { "Alpha", "beta" }, listing.Folders.Select(folder => folder.Name));
-            Assert.All(listing.Folders, folder => Assert.True(Path.IsPathFullyQualified(folder.Path)));
-            Assert.False(listing.Truncated);
-            Assert.Equal(root.FullName, browser.NormalizeExistingFolder(root.FullName + Path.DirectorySeparatorChar));
-            Assert.Throws<WorkspaceSetupException>(() => browser.NormalizeExistingFolder(Path.Combine(root.FullName, "missing")));
+            await Assert.That(listing.Path).IsEqualTo(root.FullName);
+            await Assert.That(listing.Parent).IsEqualTo(root.Parent!.FullName);
+            await Assert.That(listing.Folders.Select(folder => folder.Name)).IsEquivalentTo(new[] { "Alpha", "beta" }, CollectionOrdering.Matching);
+            foreach (RepositoryFolder folder in listing.Folders)
+            {
+                await Assert.That(Path.IsPathFullyQualified(folder.Path)).IsTrue();
+            }
+            await Assert.That(listing.Truncated).IsFalse();
+            await Assert.That(browser.NormalizeExistingFolder(root.FullName + Path.DirectorySeparatorChar)).IsEqualTo(root.FullName);
+            await Assert.That(() => browser.NormalizeExistingFolder(Path.Combine(root.FullName, "missing"))).ThrowsExactly<WorkspaceSetupException>();
         }
         finally
         {
@@ -67,10 +86,15 @@ public sealed class RepositoryFolderBrowserTests
         }
     }
 
-    [Fact]
-    public void Read_MoreChildrenThanTheCap_ReturnsTheCapAndReportsTruncation()
+    [Test]
+    public async Task Read_MoreChildrenThanTheCap_ReturnsTheCapAndReportsTruncation()
     {
+        // Arrange
+
+        // Act
         DirectoryInfo root = Directory.CreateTempSubdirectory("epic-browser-cap-");
+
+        // Assert
         try
         {
             for (var index = 0; index <= RepositoryFolderBrowser.MaximumFolders; index++)
@@ -78,10 +102,10 @@ public sealed class RepositoryFolderBrowserTests
                 root.CreateSubdirectory("folder-" + index.ToString("D4", CultureInfo.InvariantCulture));
             }
 
-            RepositoryFolderListing listing = new RepositoryFolderBrowser().Read(root.FullName, CancellationToken.None);
+            RepositoryFolderListing listing = Sut.Read(root.FullName, CancellationToken.None);
 
-            Assert.Equal(RepositoryFolderBrowser.MaximumFolders, listing.Folders.Length);
-            Assert.True(listing.Truncated);
+            await Assert.That(listing.Folders.Length).IsEqualTo(RepositoryFolderBrowser.MaximumFolders);
+            await Assert.That(listing.Truncated).IsTrue();
         }
         finally
         {

@@ -1,5 +1,5 @@
+using System.Reflection;
 using Epic.Testing;
-using Xunit;
 
 namespace Epic.Process.Tests;
 
@@ -8,15 +8,22 @@ namespace Epic.Process.Tests;
 /// </summary>
 public sealed class DesignerRequirementCoverageTests
 {
-    /// <summary>
-    /// Verifies the module-selection and authorization requirements are covered.
-    /// </summary>
-    [Fact]
-    public Task DesignerProcessTests_CoverTheAssignedRequirements() =>
-        DesignerRequirementCoverage.VerifyAsync("process", TestContext.Current.CancellationToken,
-            DesignerRequirementCoverage.TestCases(typeof(DesignerModuleTests)).Concat(
-                DesignerRequirementCoverage.TestCases(typeof(EpicAppTests), typeof(WorkspaceContextTests)).Where(test => test.Name is
-                    nameof(EpicAppTests.OpenEpic_UsesVisibleModulesAndAdvertisesOneThreadLauncher)
-                    or nameof(EpicAppTests.OpenEpic_ToolOnlyDesignerAdvertisesItsBrowserLauncher)
-                    or nameof(WorkspaceContextTests.OpenEpic_DesignerReceivesTheLinkedWorkspace))));
+    private static IEnumerable<MethodInfo> Sut =>
+        DesignerRequirementCoverage.TestCases(typeof(DesignerModuleTests), typeof(DesignerWorkflowTests), typeof(EpicAppTests), typeof(AppDisplayTests))
+            .Concat(DesignerRequirementCoverage.TestCases(typeof(WorkspaceWorkflowTests))
+                .Where(test => test.Name == nameof(WorkspaceWorkflowTests.OpenEpic_UsesTheWorkspaceLinkedToTheThread)));
+
+    [Test]
+    public async Task CompiledTests_CoverEveryAssignedDesignerRequirement(CancellationToken cancellationToken)
+    {
+        // Arrange
+        string[] assigned = await DesignerRequirementCoverage.AssignedAsync("process", cancellationToken);
+
+        // Act
+        string[][] coverage = Sut.Select(test => test.GetCustomAttributes<EpicRequirementAttribute>().Select(rule => rule.Id).ToArray()).ToArray();
+
+        // Assert
+        await Assert.That(coverage).DoesNotContain(ids => ids.Length == 0);
+        await Assert.That(coverage.SelectMany(ids => ids).Distinct()).IsEquivalentTo(assigned, CollectionOrdering.Any);
+    }
 }

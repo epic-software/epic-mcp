@@ -15,28 +15,32 @@ using Microsoft.EntityFrameworkCore;
 using Microsoft.EntityFrameworkCore.Infrastructure;
 using Microsoft.EntityFrameworkCore.Migrations;
 using Microsoft.Extensions.DependencyInjection;
-using Xunit;
 
 namespace Epic.ContractTests;
 
 /// <summary>
 /// Verifies that module data survives repeated preparation and references repositories independently.
 /// </summary>
-[Trait("Requirement", "module-persistence-boundaries")]
-public sealed class ModulePersistenceBoundaryTests
+[Property("Requirement", "module-persistence-boundaries")]
+public sealed class ModulePersistenceBoundaryTests : IDisposable
 {
+    private readonly TemporaryDirectory _directory = new();
+    private EpicDbContext Sut => EpicDbContextFactory.Create(Path.Combine(_directory.Path, "epic.db"));
+
+    public void Dispose() => _directory.Dispose();
+
     /// <summary>
     /// Protects existing module data while keeping it free of dependencies on another owner's tables.
     /// </summary>
-    [Fact]
+    [Test]
     public async Task Preparation_RetainsReviewsAndIndexesWithoutCrossOwnerForeignKeys()
     {
-        using var directory = new TemporaryDirectory();
-        string path = Path.Combine(directory.Path, "epic.db");
+        // Arrange
+        string path = Path.Combine(_directory.Path, "epic.db");
         var workspace = Guid.NewGuid();
         var repository = Guid.NewGuid();
         await EpicDatabaseMigrator.ApplyAsync(path);
-        await using (EpicDbContext prepared = EpicDbContextFactory.Create(path))
+        await using (EpicDbContext prepared = Sut)
         {
             string organization = WorkspaceCatalogScope.OrganizationId.ToString("D");
             prepared.InsertWorkspace(workspace.ToString("D"), organization, "retained", "Retained workspace");
@@ -67,28 +71,32 @@ public sealed class ModulePersistenceBoundaryTests
 
         await EpicDatabaseMigrator.ApplyAsync(path);
 
-        Assert.Equal(finding, await findingService.RegisterAsync(request, CancellationToken.None));
-        Assert.Single(await reviews.ListAsync(workspace, CancellationToken.None));
-        Assert.Single(index.Catalog().Indexes);
-        await using EpicDbContext current = EpicDbContextFactory.Create(path);
-        Assert.False(current.Database.HasPendingModelChanges());
+        // Act
+        FindingResponse actual = await findingService.RegisterAsync(request, CancellationToken.None);
+
+        // Assert
+        await Assert.That(actual).IsEqualTo(finding);
+        await Assert.That(await reviews.ListAsync(workspace, CancellationToken.None)).HasSingleItem();
+        await Assert.That(index.Catalog().Indexes).HasSingleItem();
+        await using EpicDbContext current = Sut;
+        await Assert.That(current.Database.HasPendingModelChanges()).IsFalse();
         foreach (string table in new[] { "ContentRevisions", "PullRequests", "Indexes" })
         {
             string[] principals = await current.Database.SqlQuery<string>(
                 $"SELECT \"table\" AS Value FROM pragma_foreign_key_list({table})").ToArrayAsync();
-            Assert.DoesNotContain("Repositories", principals);
-            Assert.DoesNotContain("Workspaces", principals);
+            await Assert.That(principals).DoesNotContain("Repositories");
+            await Assert.That(principals).DoesNotContain("Workspaces");
         }
-        Assert.NotEmpty(await current.Database.SqlQueryRaw<string>(
-            "SELECT \"table\" AS Value FROM pragma_foreign_key_list('Findings')").ToArrayAsync());
+        await Assert.That(await current.Database.SqlQueryRaw<string>(
+            "SELECT \"table\" AS Value FROM pragma_foreign_key_list('Findings')").ToArrayAsync()).IsNotEmpty();
 
         var unregistered = Guid.NewGuid();
         // Findings reference repositories without a foreign key, but admission still requires a catalog registration.
-        await Assert.ThrowsAsync<ReviewValidationException>(() => findingService.RegisterAsync(request with { OperationKey = "independent-operation", RepositoryId = unregistered }, CancellationToken.None).AsTask());
-        Assert.Null(catalog.FindRepository(unregistered));
-        Assert.Equal(1, await current.Database.SqlQueryRaw<int>("SELECT count(*) AS Value FROM Repositories").SingleAsync());
-        Assert.Equal(1, await current.Database.SqlQueryRaw<int>("SELECT count(*) AS Value FROM Findings").SingleAsync());
-        Assert.Throws<ArgumentException>(() => index.CreateIndex(
-            new KnowledgeIndex(Guid.NewGuid(), "invalid", "Invalid", ""), CancellationToken.None));
+        await Assert.That(() => findingService.RegisterAsync(request with { OperationKey = "independent-operation", RepositoryId = unregistered }, CancellationToken.None).AsTask()).ThrowsExactly<ReviewValidationException>();
+        await Assert.That(catalog.FindRepository(unregistered)).IsNull();
+        await Assert.That(await current.Database.SqlQueryRaw<int>("SELECT count(*) AS Value FROM Repositories").SingleAsync()).IsEqualTo(1);
+        await Assert.That(await current.Database.SqlQueryRaw<int>("SELECT count(*) AS Value FROM Findings").SingleAsync()).IsEqualTo(1);
+        await Assert.That(() => index.CreateIndex(
+            new KnowledgeIndex(Guid.NewGuid(), "invalid", "Invalid", ""), CancellationToken.None)).ThrowsExactly<ArgumentException>();
     }
 }

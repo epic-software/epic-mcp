@@ -7,7 +7,6 @@ using Epic.Reviews.Contracts.Repositories;
 using Microsoft.TeamFoundation.SourceControl.WebApi;
 using Microsoft.VisualStudio.Services.Common;
 using Microsoft.VisualStudio.Services.WebApi;
-using Xunit;
 
 namespace Epic.Connectors.Tests;
 
@@ -15,191 +14,235 @@ namespace Epic.Connectors.Tests;
 /// Pins repository discovery: what it returns, what it leaves unread until the organization is trusted, and how
 /// it reports a failure.
 /// </summary>
-[Trait("Requirement", "repository-discovery")]
-public sealed class AdoRepositoryTests
+[Property("Requirement", "repository-discovery")]
+public sealed class AdoRepositoryTests : IDisposable
 {
     private const string ProviderText = "provider-detail-that-must-stay-inside";
     private static readonly Uri s_organization = new("https://dev.azure.com/example");
+    private readonly DiscoveryGit _git = new();
+    private IRepositoryService Sut => CreateService(_git);
+
+    public void Dispose() => _git.Dispose();
 
     /// <summary>
     /// Returns the provider's repository id and default branch, and null for a repository without branches.
     /// It opens one connection for the organization from Settings and disposes it.
     /// </summary>
-    [Fact]
+    [Test]
     public async Task Discovery_PreservesProviderIdentityAndEmptyRepositoryBranches()
     {
-        using var git = new DiscoveryGit();
+        // Arrange
         using var cancellation = new CancellationTokenSource();
         var connections = new List<AdoTestConnection>();
+        (Uri?, string?) credentials = default;
         IRepositoryService service = AdoConnector.Create(
             _ => ValueTask.FromResult<Uri?>(s_organization), () => "test-token",
             createConnection: (organization, token) =>
             {
-                Assert.Equal(s_organization, organization);
-                Assert.Equal("test-token", token);
-                var connection = new AdoTestConnection(git);
+                credentials = (organization, token);
+                var connection = new AdoTestConnection(_git);
                 connections.Add(connection);
                 return connection;
             }).Repositories;
 
+        // Act
         IReadOnlyList<RepositoryInfoDto> repositories = await service.ListAsync("Project", cancellation.Token);
 
-        Assert.Equal("Project", git.Project);
-        Assert.Equal(cancellation.Token, git.Signal);
-        Assert.Equal(git.RepositoryId.ToString("D"), repositories[0].Id);
-        Assert.Equal("main", repositories[0].DefaultBranch);
-        Assert.Null(repositories[1].DefaultBranch);
-        Assert.True(Assert.Single(connections).IsDisposed);
+        // Assert
+        await Assert.That(credentials).IsEqualTo((s_organization, "test-token"));
+        await Assert.That(_git.Project).IsEqualTo("Project");
+        await Assert.That(_git.Signal).IsEqualTo(cancellation.Token);
+        await Assert.That(repositories[0].Id).IsEqualTo(_git.RepositoryId.ToString("D"));
+        await Assert.That(repositories[0].DefaultBranch).IsEqualTo("main");
+        await Assert.That(repositories[1].DefaultBranch).IsNull();
+        await Assert.That((connections.Single()).IsDisposed).IsTrue();
     }
 
     /// <summary>
     /// Asks for an organization when Settings has none, before the token is read.
     /// </summary>
-    [Fact]
+    [Test]
     public async Task Discovery_WithoutAnOrganizationInSettings_AsksForOneBeforeCredentials()
     {
+        // Arrange
         IRepositoryService service = AdoConnector.Create(_ => ValueTask.FromResult<Uri?>(null),
             () => throw new InvalidOperationException("Credentials must remain unread.")).Repositories;
 
-        PullRequestAccessException error = await Assert.ThrowsAsync<PullRequestAccessException>(() => service.ListAsync("Project", CancellationToken.None));
+        // Act
+        Func<Task> act = () => service.ListAsync("Project", CancellationToken.None);
 
-        Assert.Contains("organization in Settings", error.Message, StringComparison.Ordinal);
+        // Assert
+        PullRequestAccessException error = (await Assert.That(act).ThrowsExactly<PullRequestAccessException>())!;
+
+        await Assert.That(error.Message).Contains("organization in Settings", StringComparison.Ordinal);
     }
 
     /// <summary>
     /// Fails with a validation kind on an untrusted configured organization, before the token is read.
     /// </summary>
-    [Fact]
+    [Test]
     public async Task Discovery_RejectsUntrustedConfigurationBeforeCredentials()
     {
+        // Arrange
         IRepositoryService service = AdoConnector.Create(_ => ValueTask.FromResult<Uri?>(new("https://untrusted.example")),
             () => throw new InvalidOperationException("Credentials must remain unread.")).Repositories;
 
-        PullRequestAccessException error = await Assert.ThrowsAsync<PullRequestAccessException>(() => service.ListAsync("Project", CancellationToken.None));
+        // Act
+        Func<Task> act = () => service.ListAsync("Project", CancellationToken.None);
 
-        Assert.Equal(PullRequestFailureKind.Validation, error.Kind);
+        // Assert
+        PullRequestAccessException error = (await Assert.That(act).ThrowsExactly<PullRequestAccessException>())!;
+
+        await Assert.That(error.Kind).IsEqualTo(PullRequestFailureKind.Validation);
     }
 
     /// <summary>
     /// Reports a missing token with the host's instruction and opens no connection.
     /// </summary>
-    [Theory]
-    [InlineData(null)]
-    [InlineData("")]
-    [InlineData(" ")]
+    [Test]
+    [Arguments(null)]
+    [Arguments("")]
+    [Arguments(" ")]
     public async Task Discovery_WithoutAToken_ShowsTheHostsInstructionAndOpensNoConnection(string? token)
     {
+        // Arrange
         IRepositoryService service = AdoConnector.Create(_ => ValueTask.FromResult<Uri?>(s_organization), () => token,
             "Set the token on the host.",
             createConnection: (_, _) => throw new InvalidOperationException("No connection may be opened.")).Repositories;
 
-        PullRequestAccessException error = await Assert.ThrowsAsync<PullRequestAccessException>(() => service.ListAsync("Project", CancellationToken.None));
+        // Act
+        Func<Task> act = () => service.ListAsync("Project", CancellationToken.None);
 
-        Assert.Equal(PullRequestFailureKind.MissingCredentials, error.Kind);
-        Assert.Equal("Set the token on the host.", error.Message);
+        // Assert
+        PullRequestAccessException error = (await Assert.That(act).ThrowsExactly<PullRequestAccessException>())!;
+
+        await Assert.That(error.Kind).IsEqualTo(PullRequestFailureKind.MissingCredentials);
+        await Assert.That(error.Message).IsEqualTo("Set the token on the host.");
     }
 
     /// <summary>
     /// Honors a cancelled call before settings are read.
     /// </summary>
-    [Fact]
+    [Test]
     public async Task Discovery_PropagatesCancellationBeforeConfigurationAccess()
     {
+        // Arrange
         IRepositoryService service = AdoConnector.Create(
             _ => throw new InvalidOperationException("Configuration must remain unread."), () => null).Repositories;
 
-        await Assert.ThrowsAnyAsync<OperationCanceledException>(() => service.ListAsync("Project", new CancellationToken(true)));
+        // Act
+        Func<Task> act = () => service.ListAsync("Project", new CancellationToken(true));
+
+        // Assert
+        await Assert.That(act).Throws<OperationCanceledException>();
     }
 
     /// <summary>
     /// Rejects an empty project name as an argument error.
     /// </summary>
-    [Theory]
-    [InlineData("")]
-    [InlineData(" ")]
+    [Test]
+    [Arguments("")]
+    [Arguments(" ")]
     public async Task Discovery_RejectsAnEmptyScope(string scope)
     {
-        using var git = new DiscoveryGit();
+        // Arrange
 
-        await Assert.ThrowsAsync<ArgumentException>(() => CreateService(git).ListAsync(scope, CancellationToken.None));
+        // Act
+        Func<Task> act = () => Sut.ListAsync(scope, CancellationToken.None);
 
-        Assert.Null(git.Project);
+        // Assert
+        await Assert.That(act).ThrowsExactly<ArgumentException>();
+
+        await Assert.That(_git.Project).IsNull();
     }
 
     /// <summary>
     /// Lets an <see cref="InvalidOperationException"/> from the client surface unchanged.
     /// </summary>
-    [Fact]
+    [Test]
     public async Task Discovery_DoesNotHideProgrammingErrorsAsProviderFailures()
     {
+        // Arrange
         var bug = new InvalidOperationException("Programming error.");
-        using var git = new DiscoveryGit { Failure = bug };
+        _git.Failure = bug;
 
-        InvalidOperationException error = await Assert.ThrowsAsync<InvalidOperationException>(() =>
-            CreateService(git).ListAsync("Project", CancellationToken.None));
+        // Act
+        Func<Task> act = () =>
+            Sut.ListAsync("Project", CancellationToken.None);
 
-        Assert.Same(bug, error);
+        // Assert
+        InvalidOperationException error = (await Assert.That(act).ThrowsExactly<InvalidOperationException>())!;
+
+        await Assert.That(error).IsSameReferenceAs(bug);
     }
 
     /// <summary>
     /// Reports refused credentials with their recovery kind and without the provider's text. The SDK reports
     /// two of them with exceptions that are no service exception.
     /// </summary>
-    [Theory]
-    [InlineData("unauthorized", PullRequestFailureKind.Authentication)]
-    [InlineData("authentication", PullRequestFailureKind.Authentication)]
-    [InlineData("forbidden", PullRequestFailureKind.Permission)]
-    [InlineData("unavailable", PullRequestFailureKind.Unavailable)]
-    [InlineData("timeout", PullRequestFailureKind.Unavailable)]
+    [Test]
+    [Arguments("unauthorized", PullRequestFailureKind.Authentication)]
+    [Arguments("authentication", PullRequestFailureKind.Authentication)]
+    [Arguments("forbidden", PullRequestFailureKind.Permission)]
+    [Arguments("unavailable", PullRequestFailureKind.Unavailable)]
+    [Arguments("timeout", PullRequestFailureKind.Unavailable)]
     public async Task Discovery_RefusedByTheProvider_ReportsTheRecoveryKindWithoutProviderText(string refusal, PullRequestFailureKind expected)
     {
-        using var git = new DiscoveryGit
+        // Arrange
+        _git.Failure = refusal switch
         {
-            Failure = refusal switch
-            {
-                "unauthorized" => new VssUnauthorizedException(ProviderText),
-                "authentication" => new VssAuthenticationException(ProviderText),
-                "forbidden" => new VssServiceResponseException(HttpStatusCode.Forbidden, ProviderText, null!),
-                "timeout" => new OperationCanceledException(ProviderText),
-                _ => new VssServiceException(ProviderText)
-            }
+            "unauthorized" => new VssUnauthorizedException(ProviderText),
+            "authentication" => new VssAuthenticationException(ProviderText),
+            "forbidden" => new VssServiceResponseException(HttpStatusCode.Forbidden, ProviderText, null!),
+            "timeout" => new OperationCanceledException(ProviderText),
+            _ => new VssServiceException(ProviderText)
         };
 
-        PullRequestAccessException failure = await Assert.ThrowsAsync<PullRequestAccessException>(() =>
-            CreateService(git).ListAsync("Project", CancellationToken.None));
+        // Act
+        Func<Task> act = () =>
+            Sut.ListAsync("Project", CancellationToken.None);
 
-        Assert.Equal(expected, failure.Kind);
-        Assert.False(failure.WriteMayHaveCompleted);
-        Assert.Null(failure.InnerException);
-        Assert.DoesNotContain(ProviderText, failure.ToString(), StringComparison.Ordinal);
+        // Assert
+        PullRequestAccessException failure = (await Assert.That(act).ThrowsExactly<PullRequestAccessException>())!;
+
+        await Assert.That(failure.Kind).IsEqualTo(expected);
+        await Assert.That(failure.WriteMayHaveCompleted).IsFalse();
+        await Assert.That(failure.InnerException).IsNull();
+        await Assert.That(failure.ToString()).DoesNotContain(ProviderText, StringComparison.Ordinal);
     }
 
     /// <summary>
     /// Reports a repository without an identity, a name or a usable address as an invalid response.
     /// </summary>
-    [Theory]
-    [InlineData("id")]
-    [InlineData("name")]
-    [InlineData("address")]
-    [InlineData("entry")]
-    [InlineData("list")]
+    [Test]
+    [Arguments("id")]
+    [Arguments("name")]
+    [Arguments("address")]
+    [Arguments("entry")]
+    [Arguments("list")]
     public async Task Discovery_MalformedRepository_ReportsInvalidResponse(string defect)
     {
-        using var git = new DiscoveryGit { Defect = defect };
+        // Arrange
+        _git.Defect = defect;
 
-        PullRequestAccessException failure = await Assert.ThrowsAsync<PullRequestAccessException>(() =>
-            CreateService(git).ListAsync("Project", CancellationToken.None));
+        // Act
+        Func<Task> act = () =>
+            Sut.ListAsync("Project", CancellationToken.None);
 
-        Assert.Equal(PullRequestFailureKind.InvalidResponse, failure.Kind);
+        // Assert
+        PullRequestAccessException failure = (await Assert.That(act).ThrowsExactly<PullRequestAccessException>())!;
+
+        await Assert.That(failure.Kind).IsEqualTo(PullRequestFailureKind.InvalidResponse);
     }
 
     /// <summary>
     /// Reports a failed discovery to the connector's activity source with its failure kind and the type of its
     /// cause.
     /// </summary>
-    [Fact]
+    [Test]
     public async Task Discovery_ReportsAFailureToTheActivitySource()
     {
+        // Arrange
         var reported = new ConcurrentQueue<Activity>();
         using var listener = new ActivityListener
         {
@@ -209,15 +252,19 @@ public sealed class AdoRepositoryTests
         };
         ActivitySource.AddActivityListener(listener);
         using Activity trace = new Activity("test").Start();
-        using var git = new DiscoveryGit { Failure = new VssUnauthorizedException(ProviderText) };
+        _git.Failure = new VssUnauthorizedException(ProviderText);
 
-        await Assert.ThrowsAsync<PullRequestAccessException>(() => CreateService(git).ListAsync("Project", CancellationToken.None));
+        // Act
+        Func<Task> act = () => Sut.ListAsync("Project", CancellationToken.None);
 
-        Activity operation = Assert.Single(reported, activity => activity.TraceId == trace.TraceId);
-        Assert.Equal("ListAsync", operation.DisplayName);
-        Assert.Equal(false, operation.GetTagItem("epic.write"));
-        Assert.Equal("Authentication", operation.GetTagItem("epic.failure.kind"));
-        Assert.Equal(typeof(VssUnauthorizedException).FullName, operation.GetTagItem("error.type"));
+        // Assert
+        await Assert.That(act).ThrowsExactly<PullRequestAccessException>();
+
+        Activity operation = await Assert.That(reported.Where(activity => activity.TraceId == trace.TraceId)).HasSingleItem();
+        await Assert.That(operation.DisplayName).IsEqualTo("ListAsync");
+        await Assert.That(operation.GetTagItem("epic.write") is false).IsTrue();
+        await Assert.That(operation.GetTagItem("epic.failure.kind")).IsEqualTo("Authentication");
+        await Assert.That(operation.GetTagItem("error.type")).IsEqualTo(typeof(VssUnauthorizedException).FullName);
     }
 
     private static IRepositoryService CreateService(DiscoveryGit git) => AdoConnector.Create(
@@ -229,12 +276,12 @@ public sealed class AdoRepositoryTests
         internal Guid RepositoryId { get; } = Guid.NewGuid();
         internal string? Project { get; private set; }
         internal CancellationToken Signal { get; private set; }
-        internal Exception? Failure { get; init; }
+        internal Exception? Failure { get; set; }
 
         /// <summary>
         /// Names the one thing this provider answers in a shape that cannot be read.
         /// </summary>
-        internal string? Defect { get; init; }
+        internal string? Defect { get; set; }
 
         public override Task<List<GitRepository>> GetRepositoriesAsync(string project, bool? includeLinks = null,
             bool? includeAllUrls = null, bool? includeHidden = null, object? userState = null, CancellationToken cancellationToken = default)

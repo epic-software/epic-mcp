@@ -1,52 +1,67 @@
 using Epic.Mcp.Host;
-using Xunit;
 
 namespace Epic.UnitTests;
 
-[Trait("Boundary", "Unit")]
+[Property("Boundary", "Unit")]
 public sealed class SelectionTests
 {
+    private static Func<string?, IReadOnlyList<string>> Sut => ModuleSelection.Parse;
+
     /// <summary>
     /// Keeps workspace setup available before any optional feature is selected.
     /// </summary>
-    [Theory, Trait("Requirement", "selection")]
-    [InlineData(null)]
-    [InlineData("")]
-    [InlineData(" \t ")]
-    public void Parse_BlankValue_ReturnsWorkspace(string? value)
+    [Test, Property("Requirement", "selection")]
+    [Arguments(null)]
+    [Arguments("")]
+    [Arguments(" \t ")]
+    public async Task Parse_BlankValue_ReturnsWorkspace(string? value)
     {
-        IReadOnlyList<string> result = ModuleSelection.Parse(value);
+        // Arrange
 
-        Assert.Equal(new[] { "workspace" }, result);
+        // Act
+        IReadOnlyList<string> result = Sut(value);
+
+        // Assert
+        await Assert.That(result).IsEquivalentTo(new[] { "workspace" }, CollectionOrdering.Matching);
     }
 
-    [Theory, Trait("Requirement", "selection")]
-    [InlineData("index, reviews", new[] { "index", "reviews", "workspace" })]
-    [InlineData(" index ", new[] { "index", "workspace" })]
-    [InlineData("reviews", new[] { "reviews", "workspace" })]
-    [InlineData("index", new[] { "index", "workspace" })]
-    [InlineData("workspace", new[] { "workspace" })]
-    [InlineData("workspace,reviews", new[] { "reviews", "workspace" })]
-    public void Parse_ValidIdentifiers_ReturnsTrimmedOrdinalOrder(string value, string[] expected)
+    [Test, Property("Requirement", "selection")]
+    [Arguments("index, reviews", new[] { "index", "reviews", "workspace" })]
+    [Arguments(" index ", new[] { "index", "workspace" })]
+    [Arguments("reviews", new[] { "reviews", "workspace" })]
+    [Arguments("index", new[] { "index", "workspace" })]
+    [Arguments("workspace", new[] { "workspace" })]
+    [Arguments("workspace,reviews", new[] { "reviews", "workspace" })]
+    public async Task Parse_ValidIdentifiers_ReturnsTrimmedOrdinalOrder(string value, string[] expected)
     {
-        IReadOnlyList<string> result = ModuleSelection.Parse(value);
+        // Arrange
 
-        Assert.Equal(expected, result);
+        // Act
+        IReadOnlyList<string> result = Sut(value);
+
+        // Assert
+        await Assert.That(result).IsEquivalentTo(expected, CollectionOrdering.Matching);
     }
 
-    [Theory, Trait("Requirement", "selection")]
-    [InlineData("reviews,reviews", "MOD002", "reviews")]
-    [InlineData("workspace,workspace", "MOD002", "workspace")]
-    [InlineData("reviews,,index", "MOD003", "Malformed")]
-    [InlineData("reviews,", "MOD003", "Malformed")]
-    [InlineData("Reviews", "MOD003", "Malformed")]
-    [InlineData("../reviews", "MOD003", "Malformed")]
-    public void Parse_InvalidValue_ThrowsClassifiedError(string value, string code, string context)
+    [Test, Property("Requirement", "selection")]
+    [Arguments("reviews,reviews", "MOD002", "reviews")]
+    [Arguments("workspace,workspace", "MOD002", "workspace")]
+    [Arguments("reviews,,index", "MOD003", "Malformed")]
+    [Arguments("reviews,", "MOD003", "Malformed")]
+    [Arguments("Reviews", "MOD003", "Malformed")]
+    [Arguments("../reviews", "MOD003", "Malformed")]
+    public async Task Parse_InvalidValue_ThrowsClassifiedError(string value, string code, string context)
     {
-        ModuleException error = Assert.Throws<ModuleException>(() => ModuleSelection.Parse(value));
+        // Arrange
 
-        Assert.Equal(code, error.Code);
-        Assert.Contains(context, error.Message, StringComparison.Ordinal);
-        Assert.Null(error.InnerException);
+        // Act
+        Func<IReadOnlyList<string>> act = () => Sut(value);
+
+        // Assert
+        ModuleException error = (await Assert.That(act).ThrowsExactly<ModuleException>())!;
+
+        await Assert.That(error.Code).IsEqualTo(code);
+        await Assert.That(error.Message).Contains(context, StringComparison.Ordinal);
+        await Assert.That(error.InnerException).IsNull();
     }
 }

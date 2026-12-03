@@ -1,51 +1,69 @@
 using Epic.Index.Domain;
-using Xunit;
 
 namespace Epic.Domain.Tests;
 
-[Trait("Requirement", "index-domain")]
-[Trait("Requirement", "knowledge-index")]
+[Property("Requirement", "index-domain")]
+[Property("Requirement", "knowledge-index")]
 public sealed class IndexAdmissionTests
 {
+    private Dossier Sut { get; } = Dossier.Create(Guid.NewGuid(), "Dossier", "", "Summary");
+
     private static readonly DateTimeOffset CapturedAt = new(2026, 11, 3, 9, 0, 0, TimeSpan.Zero);
 
-    [Theory]
-    [InlineData("dossierId")]
-    [InlineData("statementId")]
-    [InlineData("revisionId")]
-    public void StatementRevision_RejectsEmptyIdentitiesAtConstruction(string field)
+    [Test]
+    [Arguments("dossierId")]
+    [Arguments("statementId")]
+    [Arguments("revisionId")]
+    public async Task StatementRevision_RejectsEmptyIdentitiesAtConstruction(string field)
     {
-        ArgumentException error = Assert.Throws<ArgumentException>(() => new StatementRevision(
+        // Arrange
+
+        // Act
+        Func<StatementRevision> act = () => new StatementRevision(
             field == "dossierId" ? Guid.Empty : Guid.NewGuid(),
             field == "statementId" ? Guid.Empty : Guid.NewGuid(), "Claim", [], CapturedAt,
-            field == "revisionId" ? Guid.Empty : Guid.NewGuid()));
-        Assert.Equal(field, error.ParamName);
+            field == "revisionId" ? Guid.Empty : Guid.NewGuid());
+
+        // Assert
+        ArgumentException error = (await Assert.That(act).ThrowsExactly<ArgumentException>())!;
+        await Assert.That(error.ParamName).IsEqualTo(field);
     }
 
-    [Fact]
-    public void Dossier_RejectsNullSummaryWithThePublicParameterName()
+    [Test]
+    public async Task Dossier_RejectsNullSummaryWithThePublicParameterName()
     {
-        var dossier = Dossier.Create(Guid.NewGuid(), "Dossier", "", "Summary");
-        Assert.Equal("executiveSummary", Assert.Throws<ArgumentNullException>(() =>
-            dossier.Edit("Dossier", "", null!)).ParamName);
-        Assert.Equal("executiveSummary", Assert.Throws<ArgumentNullException>(() =>
-            Dossier.Create(Guid.NewGuid(), "Dossier", "", null!)).ParamName);
-        Assert.Contains("executive summary is required", Assert.Throws<ArgumentException>(() =>
-            dossier.Edit("Dossier", "", " ")).Message);
+        // Arrange
+
+        // Act
+        Dossier dossier = Sut;
+
+        // Assert
+        await Assert.That(((await Assert.That(() =>
+            dossier.Edit("Dossier", "", null!)).ThrowsExactly<ArgumentNullException>())!).ParamName).IsEqualTo("executiveSummary");
+        await Assert.That(((await Assert.That(() =>
+            Dossier.Create(Guid.NewGuid(), "Dossier", "", null!)).ThrowsExactly<ArgumentNullException>())!).ParamName).IsEqualTo("executiveSummary");
+        await Assert.That(((await Assert.That(() =>
+            dossier.Edit("Dossier", "", " ")).ThrowsExactly<ArgumentException>())!).Message).Contains("executive summary is required");
     }
 
-    [Fact]
-    public void SourceReference_RetainsTheValidatedIdentityAndExactPassage()
+    [Test]
+    public async Task SourceReference_RetainsTheValidatedIdentityAndExactPassage()
     {
+        // Arrange
         var identity = new DocumentId("abcdefgh");
+
+        // Act
         var source = new SourceReference("Report", "report.md", "  Exact\r\n", CapturedAt, documentId: identity);
-        Assert.Same(identity, source.DocumentId);
-        Assert.Equal("  Exact\r\n", source.ExactPassage);
+
+        // Assert
+        await Assert.That(source.DocumentId).IsSameReferenceAs(identity);
+        await Assert.That(source.ExactPassage).IsEqualTo("  Exact\r\n");
     }
 
-    [Fact]
-    public void Composition_FreezesEvidenceNavigationAndCanonicalSourceOrder()
+    [Test]
+    public async Task Composition_FreezesEvidenceNavigationAndCanonicalSourceOrder()
     {
+        // Arrange
         var dossier = Dossier.Create(Guid.NewGuid(), "Dossier", "", "  Summary  ");
         DocumentId[] sourceIds = [new("abcdefgj"), new("abcdefgh")];
         var source = new SourceReference("Report", "report.md", "Passage", CapturedAt, documentId: sourceIds[0]);
@@ -59,37 +77,41 @@ public sealed class IndexAdmissionTests
         placements[0] = new(Guid.NewGuid(), 0);
         links[0] = new(new DossierPage(Guid.NewGuid(), "Replacement", ""));
         statements[0] = new(dossier.Id, Guid.NewGuid(), "Replacement", [], CapturedAt);
+
+        // Act
         sourceIds[0] = new("abcdefgk");
 
-        Assert.Equal(revisionId, saved.RevisionId);
-        Assert.Equal(CapturedAt, saved.CreatedAt);
-        Assert.Equal("Summary", saved.Dossier.ExecutiveSummary);
-        Assert.Equal("Main", saved.MainPage.Title);
-        Assert.Equal("A\r\nB\nC\r", saved.MainPage.Content);
-        Assert.Equal(new[] { "abcdefgh", "abcdefgj" }, saved.SourceIds.Select(id => id.Value));
-        DossierPageLink link = Assert.Single(saved.Subpages);
-        Assert.Equal(child.Id, link.Page.Id);
-        Assert.Equal("Read next", link.WhenToRead);
-        Assert.Null(link.ParentPageId);
-        Assert.Equal(Assert.Single(saved.Statements).RevisionId, Assert.Single(saved.MainPage.StatementEmbeds).RevisionId);
+        // Assert
+        await Assert.That(saved.RevisionId).IsEqualTo(revisionId);
+        await Assert.That(saved.CreatedAt).IsEqualTo(CapturedAt);
+        await Assert.That(saved.Dossier.ExecutiveSummary).IsEqualTo("Summary");
+        await Assert.That(saved.MainPage.Title).IsEqualTo("Main");
+        await Assert.That(saved.MainPage.Content).IsEqualTo("A\r\nB\nC\r");
+        await Assert.That(saved.SourceIds.Select(id => id.Value)).IsEquivalentTo(new[] { "abcdefgh", "abcdefgj" }, CollectionOrdering.Matching);
+        DossierPageLink link = await Assert.That(saved.Subpages).HasSingleItem();
+        await Assert.That(link.Page.Id).IsEqualTo(child.Id);
+        await Assert.That(link.WhenToRead).IsEqualTo("Read next");
+        await Assert.That(link.ParentPageId).IsNull();
+        await Assert.That((saved.MainPage.StatementEmbeds.Single()).RevisionId).IsEqualTo((await Assert.That(saved.Statements).HasSingleItem()).RevisionId);
     }
 
-    [Theory]
-    [InlineData("revision")]
-    [InlineData("baseline")]
-    [InlineData("duplicatePage")]
-    [InlineData("duplicateStatement")]
-    [InlineData("foreignStatement")]
-    [InlineData("missingStatement")]
-    [InlineData("unusedStatement")]
-    [InlineData("duplicateSource")]
-    [InlineData("unattachedSource")]
-    [InlineData("nullLink")]
-    [InlineData("nullStatement")]
-    [InlineData("nullSource")]
-    public void Composition_RejectsInconsistentMembership(string defect)
+    [Test]
+    [Arguments("revision")]
+    [Arguments("baseline")]
+    [Arguments("duplicatePage")]
+    [Arguments("duplicateStatement")]
+    [Arguments("foreignStatement")]
+    [Arguments("missingStatement")]
+    [Arguments("unusedStatement")]
+    [Arguments("duplicateSource")]
+    [Arguments("unattachedSource")]
+    [Arguments("nullLink")]
+    [Arguments("nullStatement")]
+    [Arguments("nullSource")]
+    public async Task Composition_RejectsInconsistentMembership(string defect)
     {
-        var dossier = Dossier.Create(Guid.NewGuid(), "Dossier", "", "Summary");
+        // Arrange
+        Dossier dossier = Sut;
         var sourceId = new DocumentId("abcdefgh");
         var source = new SourceReference("Report", "report.md", "Passage", CapturedAt, documentId: sourceId);
         var statement = new StatementRevision(defect == "foreignStatement" ? Guid.NewGuid() : dossier.Id,
@@ -115,37 +137,57 @@ public sealed class IndexAdmissionTests
             "nullSource" => [null!],
             _ => [sourceId]
         };
-        Assert.Throws<ArgumentException>(() => dossier.Compose(
+
+        // Act
+        Func<DossierRevision> act = () => dossier.Compose(
             defect == "revision" ? Guid.Empty : Guid.NewGuid(),
-            defect == "baseline" ? Guid.Empty : null, main, links, sources, statements, CapturedAt));
+            defect == "baseline" ? Guid.Empty : null, main, links, sources, statements, CapturedAt);
+
+        // Assert
+        await Assert.That(act).ThrowsExactly<ArgumentException>();
     }
 
-    [Theory]
-    [InlineData("missing")]
-    [InlineData("self")]
-    [InlineData("cycle")]
-    public void Composition_RejectsInvalidParentMaps(string defect)
+    [Test]
+    [Arguments("missing")]
+    [Arguments("self")]
+    [Arguments("cycle")]
+    public async Task Composition_RejectsInvalidParentMaps(string defect)
     {
-        var dossier = Dossier.Create(Guid.NewGuid(), "Dossier", "", "Summary");
+        // Arrange
+        Dossier dossier = Sut;
         var main = new DossierPage(Guid.NewGuid(), "Main", "");
         var first = new DossierPage(Guid.NewGuid(), "First", "");
         var second = new DossierPage(Guid.NewGuid(), "Second", "");
         Guid parent = defect == "missing" ? Guid.NewGuid() : defect == "self" ? first.Id : second.Id;
         DossierPageLink[] links = [new(first, parentPageId: parent), new(second, parentPageId: first.Id)];
-        Assert.Throws<ArgumentException>(() => dossier.Compose(Guid.NewGuid(), null, main, links, [], [], CapturedAt));
+
+        // Act
+        Func<DossierRevision> act = () => dossier.Compose(Guid.NewGuid(), null, main, links, [], [], CapturedAt);
+
+        // Assert
+        await Assert.That(act).ThrowsExactly<ArgumentException>();
     }
 
-    [Theory]
-    [InlineData("abc", 4)]
-    [InlineData("a\r\nb", 2)]
-    [InlineData("\uD83D\uDE00", 1)]
-    public void PageAdmission_RejectsOffsetsThatSplitOrExceedMarkdown(string content, int offset) =>
-        Assert.Throws<ArgumentException>(() => new DossierPage(Guid.NewGuid(), "Page", content,
-            [new StatementPlacement(Guid.NewGuid(), offset)]));
-
-    [Fact]
-    public void Restoration_PreservesMembershipWithoutSharingMutableFolders()
+    [Test]
+    [Arguments("abc", 4)]
+    [Arguments("a\r\nb", 2)]
+    [Arguments("\uD83D\uDE00", 1)]
+    public async Task PageAdmission_RejectsOffsetsThatSplitOrExceedMarkdown(string content, int offset)
     {
+        // Arrange
+
+        // Act
+        Func<DossierPage> act = () => new DossierPage(Guid.NewGuid(), "Page", content,
+            [new StatementPlacement(Guid.NewGuid(), offset)]);
+
+        // Assert
+        await Assert.That(act).ThrowsExactly<ArgumentException>();
+    }
+
+    [Test]
+    public async Task Restoration_PreservesMembershipWithoutSharingMutableFolders()
+    {
+        // Arrange
         var original = new KnowledgeIndex(Guid.NewGuid(), "research", "Research", "");
         Folder folder = original.CreateFolder("Reports");
         Dossier dossier = original.CreateDossier("Dossier", "", "Summary");
@@ -153,27 +195,32 @@ public sealed class IndexAdmissionTests
         var restored = KnowledgeIndex.Restore(original.WorkspaceId, original.ShortKey, original.Title,
             original.Description, original.Folders, original.DossierIds);
 
-        Assert.Equal(folder.Id, Assert.Single(restored.Folders).Id);
-        Assert.Equal(document.Id, Assert.Single(Assert.Single(restored.Folders).Documents).Id);
-        Assert.Equal(dossier.Id, Assert.Single(restored.DossierIds));
-        Assert.Throws<IndexConflictException>(() => restored.CreateFolder("REPORTS"));
-        Assert.Null(restored.TryRegisterDocument(folder.Id, document.Id, "Other.md", 0));
-        Assert.Contains("Choose a folder", Assert.Throws<ArgumentException>(() =>
-            restored.RegisterDocument(Guid.NewGuid(), new("abcdefgj"), "Other.md", 0)).Message);
-        Assert.Throws<IndexConflictException>(() => restored.RegisterDocument(folder.Id, new("abcdefgj"), "REPORT.MD", 0));
+        // Act
+        Guid actual = (restored.Folders.Single()).Id;
+
+        // Assert
+        await Assert.That(actual).IsEqualTo(folder.Id);
+        await Assert.That(((restored.Folders.Single()).Documents.Single()).Id).IsEqualTo(document.Id);
+        await Assert.That(restored.DossierIds.Single()).IsEqualTo(dossier.Id);
+        await Assert.That(() => restored.CreateFolder("REPORTS")).ThrowsExactly<IndexConflictException>();
+        await Assert.That(restored.TryRegisterDocument(folder.Id, document.Id, "Other.md", 0)).IsNull();
+        await Assert.That(((await Assert.That(() =>
+            restored.RegisterDocument(Guid.NewGuid(), new("abcdefgj"), "Other.md", 0)).ThrowsExactly<ArgumentException>())!).Message).Contains("Choose a folder");
+        await Assert.That(() => restored.RegisterDocument(folder.Id, new("abcdefgj"), "REPORT.MD", 0)).ThrowsExactly<IndexConflictException>();
         restored.RegisterDocument(folder.Id, new("abcdefgj"), "Other.md", 0);
-        Assert.Single(folder.Documents);
-        Assert.Equal(2, Assert.Single(restored.Folders).Documents.Count);
+        await Assert.That(folder.Documents).HasSingleItem();
+        await Assert.That((restored.Folders.Single()).Documents.Count).IsEqualTo(2);
     }
 
-    [Theory]
-    [InlineData("folderId")]
-    [InlineData("folderName")]
-    [InlineData("documentId")]
-    [InlineData("dossierId")]
-    [InlineData("emptyDossierId")]
-    public void Restoration_RejectsInconsistentRetainedMembership(string defect)
+    [Test]
+    [Arguments("folderId")]
+    [Arguments("folderName")]
+    [Arguments("documentId")]
+    [Arguments("dossierId")]
+    [Arguments("emptyDossierId")]
+    public async Task Restoration_RejectsInconsistentRetainedMembership(string defect)
     {
+        // Arrange
         var firstId = Guid.NewGuid();
         var document = MarkdownDocument.Create(new("abcdefgh"), "Report.md", 0);
         Folder[] folders =
@@ -185,8 +232,13 @@ public sealed class IndexAdmissionTests
         var dossierId = Guid.NewGuid();
         Guid[] dossierIds = defect == "dossierId" ? [dossierId, dossierId] :
             defect == "emptyDossierId" ? [Guid.Empty] : [];
-        Assert.Throws<ArgumentException>(() => KnowledgeIndex.Restore(Guid.NewGuid(), "research", "Research", "",
-            folders, dossierIds));
+
+        // Act
+        Func<KnowledgeIndex> act = () => KnowledgeIndex.Restore(Guid.NewGuid(), "research", "Research", "",
+            folders, dossierIds);
+
+        // Assert
+        await Assert.That(act).ThrowsExactly<ArgumentException>();
     }
 }
 

@@ -7,63 +7,81 @@ using Epic.Index.Domain;
 using Epic.Workspace.Contracts;
 using Epic.Workspace.Data.Sql;
 using Microsoft.EntityFrameworkCore;
-using Xunit;
 
 namespace Epic.ContractTests;
 
-[Trait("Requirement", "index-domain")]
-[Trait("Requirement", "knowledge-index")]
-public sealed class IndexAdmissionTests
+[Property("Requirement", "index-domain")]
+[Property("Requirement", "knowledge-index")]
+public sealed class IndexAdmissionTests : IDisposable
 {
-    [Theory]
-    [InlineData("invalid")]
-    [InlineData("ABCDEFGH")]
-    public void CitationMapping_ReportsTheDocumentInputField(string documentId)
+    private readonly TemporaryDirectory _directory = new();
+    private string Database => Path.Combine(_directory.Path, "epic.db");
+    private IndexTestApplication Sut => new(new IndexTestStore(Database, new SqliteWorkspaceCatalogQueryService(Database)));
+
+    public void Dispose() => _directory.Dispose();
+
+    [Test]
+    [Arguments("invalid")]
+    [Arguments("ABCDEFGH")]
+    public async Task CitationMapping_ReportsTheDocumentInputField(string documentId)
     {
+        // Arrange
+
+        // Act
         var source = new SourceReferenceDraft("Report", "report.md", "Passage", DateTimeOffset.UtcNow, DocumentId: documentId);
-        Assert.Equal("documentId", Assert.Throws<ArgumentException>(() => source.ToDomain()).ParamName);
+
+        // Assert
+        await Assert.That(((await Assert.That(() => source.ToDomain()).ThrowsExactly<ArgumentException>())!).ParamName).IsEqualTo("documentId");
     }
 
-    [Fact]
-    public void CitationMapping_RoundTripsTheExistingJsonShapeWithATypedDomainIdentity()
+    [Test]
+    public async Task CitationMapping_RoundTripsTheExistingJsonShapeWithATypedDomainIdentity()
     {
+        // Arrange
         const string json = """
             {"title":"Report","locator":"report.md","exactPassage":"  Passage\r\n","retrievedAt":"2026-11-03T09:00:00+00:00","documentId":"abcdefgh"}
             """;
         SourceReferenceDraft draft = JsonSerializer.Deserialize<SourceReferenceDraft>(json, JsonSerializerOptions.Web)!;
+
+        // Act
         SourceReference domain = draft.ToDomain();
-        Assert.Equal(new DocumentId("abcdefgh"), domain.DocumentId);
-        Assert.Equal(draft, SourceReferenceDraft.FromDomain(domain));
+
+        // Assert
+        await Assert.That(domain.DocumentId).IsEqualTo(new DocumentId("abcdefgh"));
+        await Assert.That(SourceReferenceDraft.FromDomain(domain)).IsEqualTo(draft);
         JsonElement result = JsonSerializer.SerializeToElement(SourceReferenceDraft.FromDomain(domain), JsonSerializerOptions.Web);
-        Assert.Equal(JsonValueKind.String, result.GetProperty("documentId").ValueKind);
-        Assert.Equal("abcdefgh", result.GetProperty("documentId").GetString());
-        Assert.Equal(new[] { "title", "publication", "publishedOn", "locator", "documentId", "passageLocation", "exactPassage", "retrievedAt" },
-            result.EnumerateObject().Select(property => property.Name));
+        await Assert.That(result.GetProperty("documentId").ValueKind).IsEqualTo(JsonValueKind.String);
+        await Assert.That(result.GetProperty("documentId").GetString()).IsEqualTo("abcdefgh");
+        await Assert.That(result.EnumerateObject().Select(property => property.Name)).IsEquivalentTo(new[] { "title", "publication", "publishedOn", "locator", "documentId", "passageLocation", "exactPassage", "retrievedAt" }, CollectionOrdering.Matching);
     }
 
-    [Fact]
+    [Test]
     public async Task RetainedIndexAdmission_RejectsConflictsAfterRestartAndLeavesNoPartialWrites()
     {
-        using var directory = new TemporaryDirectory();
-        (string path, Guid workspace, IndexTestApplication documents) = await PrepareAsync(directory);
+        // Arrange
+        (string path, Guid workspace, IndexTestApplication documents) = await PrepareAsync(_directory);
         IndexFolder folder = documents.Catalogs.CreateFolder(workspace, "research", "Reports");
         documents.Documents.Upload(new(Guid.NewGuid(), new(workspace, "research"), folder.Id, "Report.md", Encode("Passage"), null, null), CancellationToken.None);
-        var restarted = new IndexTestApplication(new IndexTestStore(path, new SqliteWorkspaceCatalogQueryService(path)));
+        IndexTestApplication restarted = Sut;
 
-        Assert.Throws<IndexConflictException>(() => restarted.Catalogs.CreateFolder(workspace, "research", "REPORTS"));
-        Assert.Throws<IndexConflictException>(() => restarted.Documents.Upload(new(Guid.NewGuid(), new(workspace, "research"), folder.Id, "REPORT.MD", Encode("Other"), null, null), CancellationToken.None));
-        Assert.Throws<ArgumentException>(() => restarted.Documents.Upload(new(Guid.NewGuid(), new(workspace, "research"), Guid.NewGuid(), "Other.md", Encode("Other"), null, null), CancellationToken.None));
-        Assert.Single(restarted.Catalogs.Catalog().Folders);
-        Assert.Single(restarted.Catalogs.Catalog().Documents);
+        // Act
+        Func<IndexFolder> act = () => restarted.Catalogs.CreateFolder(workspace, "research", "REPORTS");
+
+        // Assert
+        await Assert.That(act).ThrowsExactly<IndexConflictException>();
+        await Assert.That(() => restarted.Documents.Upload(new(Guid.NewGuid(), new(workspace, "research"), folder.Id, "REPORT.MD", Encode("Other"), null, null), CancellationToken.None)).ThrowsExactly<IndexConflictException>();
+        await Assert.That(() => restarted.Documents.Upload(new(Guid.NewGuid(), new(workspace, "research"), Guid.NewGuid(), "Other.md", Encode("Other"), null, null), CancellationToken.None)).ThrowsExactly<ArgumentException>();
+        await Assert.That(restarted.Catalogs.Catalog().Folders).HasSingleItem();
+        await Assert.That(restarted.Catalogs.Catalog().Documents).HasSingleItem();
         await using EpicDbContext db = EpicDbContextFactory.Create(path);
-        Assert.Equal(1, await db.Database.SqlQueryRaw<int>("SELECT count(*) AS Value FROM IndexUploadReceipts").SingleAsync());
+        await Assert.That(await db.Database.SqlQueryRaw<int>("SELECT count(*) AS Value FROM IndexUploadReceipts").SingleAsync()).IsEqualTo(1);
     }
 
-    [Fact]
+    [Test]
     public async Task DossierSave_AdmitsDomainCompositionAndRetainsTypedCitationsAcrossRestart()
     {
-        using var directory = new TemporaryDirectory();
-        (string path, Guid workspace, IndexTestApplication documents) = await PrepareAsync(directory);
+        // Arrange
+        (string path, Guid workspace, IndexTestApplication documents) = await PrepareAsync(_directory);
         IndexFolder folder = documents.Catalogs.CreateFolder(workspace, "research", "Reports");
         UploadReceipt upload = documents.Documents.Upload(new(Guid.NewGuid(), new(workspace, "research"), folder.Id, "Report.md", Encode("Exact passage."), null, null), CancellationToken.None).Receipt;
         var statement = new DossierStatementDraft(Guid.NewGuid(), Guid.NewGuid(), "Claim",
@@ -72,24 +90,28 @@ public sealed class IndexAdmissionTests
         var draft = new DossierDraft(Guid.NewGuid(), Guid.NewGuid(), null, " Dossier ", null, " Summary ",
             page, [], [upload.DocumentId], [statement]);
         DossierEntry saved = documents.Dossiers.SaveDossier(workspace, "research", draft, CancellationToken.None);
-        var restarted = new IndexTestApplication(new IndexTestStore(path, new SqliteWorkspaceCatalogQueryService(path)));
+        IndexTestApplication restarted = Sut;
+
+        // Act
         DossierDraft edited = restarted.Dossiers.EditDossier(workspace, "research", saved.Id);
-        Assert.Equal("Dossier", edited.Title);
-        Assert.Equal("Main", edited.MainPage.Title);
-        Assert.Equal("Context\r\n", edited.MainPage.Markdown);
-        Assert.Equal(upload.DocumentId, Assert.Single(Assert.Single(edited.Statements!).Sources).DocumentId);
-        Assert.Equal(saved, restarted.Dossiers.SaveDossier(workspace, "research", draft, CancellationToken.None));
+
+        // Assert
+        await Assert.That(edited.Title).IsEqualTo("Dossier");
+        await Assert.That(edited.MainPage.Title).IsEqualTo("Main");
+        await Assert.That(edited.MainPage.Markdown).IsEqualTo("Context\r\n");
+        await Assert.That(((edited.Statements!.Single()).Sources.Single()).DocumentId).IsEqualTo(upload.DocumentId);
+        await Assert.That(restarted.Dossiers.SaveDossier(workspace, "research", draft, CancellationToken.None)).IsEqualTo(saved);
     }
 
-    [Theory]
-    [InlineData("cycle")]
-    [InlineData("duplicatePage")]
-    [InlineData("unusedStatement")]
-    [InlineData("unattachedSource")]
+    [Test]
+    [Arguments("cycle")]
+    [Arguments("duplicatePage")]
+    [Arguments("unusedStatement")]
+    [Arguments("unattachedSource")]
     public async Task DossierSave_RejectsDomainViolationsBeforeRetainingRows(string defect)
     {
-        using var directory = new TemporaryDirectory();
-        (string path, Guid workspace, IndexTestApplication documents) = await PrepareAsync(directory);
+        // Arrange
+        (string path, Guid workspace, IndexTestApplication documents) = await PrepareAsync(_directory);
         var main = new DossierPageDraft(Guid.NewGuid(), "Main", "");
         var child = new DossierPageDraft(Guid.NewGuid(), "Child", "");
         var statement = new DossierStatementDraft(Guid.NewGuid(), Guid.NewGuid(), "Claim",
@@ -98,11 +120,16 @@ public sealed class IndexAdmissionTests
             defect == "cycle" ? [new(child, ParentPageId: child.Id)] :
             defect == "duplicatePage" ? [new(main)] : [], [],
             defect is "unusedStatement" or "unattachedSource" ? [statement] : []);
-        Assert.Throws<ArgumentException>(() => documents.Dossiers.SaveDossier(workspace, "research", draft, CancellationToken.None));
-        Assert.Empty(documents.Dossiers.ListDossiers(workspace, "research"));
+
+        // Act
+        Func<DossierEntry> act = () => documents.Dossiers.SaveDossier(workspace, "research", draft, CancellationToken.None);
+
+        // Assert
+        await Assert.That(act).ThrowsExactly<ArgumentException>();
+        await Assert.That(documents.Dossiers.ListDossiers(workspace, "research")).IsEmpty();
         await using EpicDbContext db = EpicDbContextFactory.Create(path);
-        Assert.Equal(0, await db.Database.SqlQueryRaw<int>("SELECT count(*) AS Value FROM IndexDossierRevisions").SingleAsync());
-        Assert.Equal(0, await db.Database.SqlQueryRaw<int>("SELECT count(*) AS Value FROM IndexStatementRevisions").SingleAsync());
+        await Assert.That(await db.Database.SqlQueryRaw<int>("SELECT count(*) AS Value FROM IndexDossierRevisions").SingleAsync()).IsEqualTo(0);
+        await Assert.That(await db.Database.SqlQueryRaw<int>("SELECT count(*) AS Value FROM IndexStatementRevisions").SingleAsync()).IsEqualTo(0);
     }
 
     private static string Encode(string value) => Convert.ToBase64String(Encoding.UTF8.GetBytes(value));
@@ -110,7 +137,7 @@ public sealed class IndexAdmissionTests
     private static async Task<(string Path, Guid Workspace, IndexTestApplication Documents)> PrepareAsync(TemporaryDirectory directory)
     {
         string path = System.IO.Path.Combine(directory.Path, "epic.db");
-        await EpicDatabaseMigrator.ApplyAsync(path);
+        await Epic.Testing.TestDatabase.CreateAsync(path);
         var workspace = Guid.NewGuid();
         await using EpicDbContext db = EpicDbContextFactory.Create(path);
         db.InsertWorkspace(workspace.ToString("D"), WorkspaceCatalogScope.OrganizationId.ToString("D"), "admission", "Admission");

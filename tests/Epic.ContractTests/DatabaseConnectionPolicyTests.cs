@@ -11,7 +11,6 @@ using Epic.Workspace.Domain;
 using Microsoft.Data.Sqlite;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.DependencyInjection;
-using Xunit;
 using WorkspaceAggregate = Epic.Workspace.Domain.Workspace;
 
 namespace Epic.ContractTests;
@@ -24,39 +23,51 @@ namespace Epic.ContractTests;
 /// process when they clean up. So these tests assert only what holds after a release, never that a
 /// pooled connection is still open.
 /// </remarks>
-[Trait("Requirement", "database-connection-policy")]
-public sealed class DatabaseConnectionPolicyTests
+[Property("Requirement", "database-connection-policy")]
+public sealed class DatabaseConnectionPolicyTests : IDisposable
 {
-    [Fact]
-    public void ConnectionString_PoolsConnectionsAndEnforcesForeignKeys()
+    private readonly TemporaryDirectory _directory = new();
+    private ServiceProvider Sut => Compose(Path.Combine(_directory.Path, "epic.db"));
+
+    public void Dispose() => _directory.Dispose();
+
+    [Test]
+    public async Task ConnectionString_PoolsConnectionsAndEnforcesForeignKeys()
     {
+        // Arrange
         string path = Path.Combine(Path.GetTempPath(), "epic-contracts", "policy.db");
 
+        // Act
         var policy = new SqliteConnectionStringBuilder(EpicDatabase.ConnectionString(path, SqliteOpenMode.ReadWrite));
 
-        Assert.Equal(path, policy.DataSource);
-        Assert.True(policy.Pooling);
-        Assert.True(policy.ForeignKeys);
-        Assert.Equal(SqliteOpenMode.ReadWrite, policy.Mode);
-        Assert.Equal(30, policy.DefaultTimeout);
-        Assert.False(new SqliteConnectionStringBuilder(EpicDatabase.ConnectionString(path, SqliteOpenMode.ReadOnly)).Pooling);
+        // Assert
+        await Assert.That(policy.DataSource).IsEqualTo(path);
+        await Assert.That(policy.Pooling).IsTrue();
+        await Assert.That(policy.ForeignKeys).IsTrue();
+        await Assert.That(policy.Mode).IsEqualTo(SqliteOpenMode.ReadWrite);
+        await Assert.That(policy.DefaultTimeout).IsEqualTo(30);
+        await Assert.That(new SqliteConnectionStringBuilder(EpicDatabase.ConnectionString(path, SqliteOpenMode.ReadOnly)).Pooling).IsFalse();
     }
 
     /// <summary>
     /// The installers move the database file after a maintenance command. That needs one file and no open handle.
     /// </summary>
-    [Fact]
+    [Test]
     public async Task ReleasePooledConnections_AfterWrites_LeavesOneFileThatCanBeMoved()
     {
-        using var directory = new TemporaryDirectory();
-        string path = Path.Combine(directory.Path, "epic.db");
+        // Arrange
+        string path = Path.Combine(_directory.Path, "epic.db");
         await EpicDatabaseMigrator.ApplyAsync(path);
+
+        // Act
         var workspace = new WorkspaceAggregate(Guid.NewGuid(), WorkspaceCatalogScope.OrganizationId, "pooled", "Pooled");
-        await using (ServiceProvider provider = Compose(path))
+
+        // Assert
+        await using (ServiceProvider provider = Sut)
         {
-            Assert.True(provider.GetRequiredService<IWorkspaceRegistrationStorageService>().TryRegister(
-                workspace, new Dictionary<Guid, (string, string?)>(), CancellationToken.None));
-            Assert.Equal(workspace.Id, provider.GetRequiredService<IWorkspaceCatalogQueryService>().FindWorkspace(workspace.Id)!.Id);
+            await Assert.That(provider.GetRequiredService<IWorkspaceRegistrationStorageService>().TryRegister(
+                workspace, new Dictionary<Guid, (string, string?)>(), CancellationToken.None)).IsTrue();
+            await Assert.That(provider.GetRequiredService<IWorkspaceCatalogQueryService>().FindWorkspace(workspace.Id)!.Id).IsEqualTo(workspace.Id);
         }
 
         string[] history;
@@ -67,51 +78,61 @@ public sealed class DatabaseConnectionPolicyTests
 
         EpicDatabase.ReleasePooledConnections();
 
-        Assert.False(File.Exists(path + "-wal"));
-        Assert.False(File.Exists(path + "-shm"));
-        string moved = Path.Combine(directory.Path, "moved.db");
+        await Assert.That(File.Exists(path + "-wal")).IsFalse();
+        await Assert.That(File.Exists(path + "-shm")).IsFalse();
+        string moved = Path.Combine(_directory.Path, "moved.db");
         File.Move(path, moved);
 
         await EpicDatabaseMigrator.ApplyAsync(moved);
         await using EpicDbContext reopened = EpicDbContextFactory.Create(moved);
-        Assert.Equal(history, await reopened.Database.GetAppliedMigrationsAsync());
+        await Assert.That(await reopened.Database.GetAppliedMigrationsAsync()).IsEquivalentTo(history, CollectionOrdering.Matching);
         await using ServiceProvider movedProvider = Compose(moved);
-        Assert.Equal(workspace.Id, movedProvider.GetRequiredService<IWorkspaceCatalogQueryService>().FindWorkspace(workspace.Id)!.Id);
+        await Assert.That(movedProvider.GetRequiredService<IWorkspaceCatalogQueryService>().FindWorkspace(workspace.Id)!.Id).IsEqualTo(workspace.Id);
     }
 
-    [Fact]
+    [Test]
     public async Task ReleasePooledConnections_NextOperation_OpensTheDatabaseAgain()
     {
-        using var directory = new TemporaryDirectory();
-        string path = Path.Combine(directory.Path, "epic.db");
+        // Arrange
+        string path = Path.Combine(_directory.Path, "epic.db");
         await EpicDatabaseMigrator.ApplyAsync(path);
-        await using ServiceProvider provider = Compose(path);
+        await using ServiceProvider provider = Sut;
         var workspace = new WorkspaceAggregate(Guid.NewGuid(), WorkspaceCatalogScope.OrganizationId, "reopened", "Reopened");
-        Assert.True(provider.GetRequiredService<IWorkspaceRegistrationStorageService>().TryRegister(
-            workspace, new Dictionary<Guid, (string, string?)>(), CancellationToken.None));
+
+        // Act
+        var actual = provider.GetRequiredService<IWorkspaceRegistrationStorageService>().TryRegister(
+            workspace, new Dictionary<Guid, (string, string?)>(), CancellationToken.None);
+
+        // Assert
+        await Assert.That(actual).IsTrue();
 
         EpicDatabase.ReleasePooledConnections();
 
         IWorkspaceCatalogQueryService catalog = provider.GetRequiredService<IWorkspaceCatalogQueryService>();
-        Assert.Equal(workspace.Id, catalog.FindWorkspace(workspace.Id)!.Id);
-        Assert.Equal(workspace.Id, Assert.Single(catalog.ListWorkspaces(WorkspaceCatalogScope.OrganizationId)).Id);
+        await Assert.That(catalog.FindWorkspace(workspace.Id)!.Id).IsEqualTo(workspace.Id);
+        await Assert.That((catalog.ListWorkspaces(WorkspaceCatalogScope.OrganizationId).Single()).Id).IsEqualTo(workspace.Id);
     }
 
     /// <summary>
     /// The provider removes a registered SQL function when a connection goes back to the pool, so the
     /// search function must be registered again on every open.
     /// </summary>
-    [Fact]
+    [Test]
     public async Task TextSearch_OnAConnectionAnEarlierOperationUsed_StillFindsItsFunction()
     {
-        using var directory = new TemporaryDirectory();
-        string path = Path.Combine(directory.Path, "epic.db");
+        // Arrange
+        string path = Path.Combine(_directory.Path, "epic.db");
         await EpicDatabaseMigrator.ApplyAsync(path);
-        await using ServiceProvider provider = Compose(path);
+        await using ServiceProvider provider = Sut;
         var workspace = new WorkspaceAggregate(Guid.NewGuid(), WorkspaceCatalogScope.OrganizationId, "search", "Search");
         GitRepository repository = workspace.CreateRepository("Repository", shortName: "REPO");
-        Assert.True(provider.GetRequiredService<IWorkspaceRegistrationStorageService>().TryRegister(workspace,
-            new Dictionary<Guid, (string, string?)> { [repository.Id] = ("C:/repo", "REPO") }, CancellationToken.None));
+
+        // Act
+        var actual = provider.GetRequiredService<IWorkspaceRegistrationStorageService>().TryRegister(workspace,
+            new Dictionary<Guid, (string, string?)> { [repository.Id] = ("C:/repo", "REPO") }, CancellationToken.None);
+
+        // Assert
+        await Assert.That(actual).IsTrue();
         var findings = new FindingService(provider.GetRequiredService<IFindingStorageService>(),
             provider.GetRequiredService<IWorkspaceCatalogQueryService>(), TimeProvider.System);
         await findings.RegisterAsync(new RegisterFindingRequest("pooled-search", "Finding needle", "Description needle", "owner", "repo",
@@ -119,8 +140,8 @@ public sealed class DatabaseConnectionPolicyTests
 
         for (int attempt = 0; attempt < 3; attempt++)
         {
-            Assert.Single(await findings.QueryAsync("needle", CancellationToken.None));
-            Assert.Empty(await findings.QueryAsync("haystack", CancellationToken.None));
+            await Assert.That(await findings.QueryAsync("needle", CancellationToken.None)).HasSingleItem();
+            await Assert.That(await findings.QueryAsync("haystack", CancellationToken.None)).IsEmpty();
         }
     }
 

@@ -1,17 +1,22 @@
-using Xunit;
-
 namespace Epic.Reviews.Tests;
 
 public sealed class ReviewsScenarioTests
 {
-    [Fact]
+    private static Func<TimeSpan, Func<string, CancellationToken, Task>, Task<ReviewsScenario>> Sut =>
+        (timeout, arrange) => ReviewsScenario.CreateAsync(timeout: timeout, arrangeDatabase: arrange);
+
+    [Test]
     public async Task DatabasePreparationDoesNotConsumeOperationDeadline()
     {
-        await using ReviewsScenario scenario = await ReviewsScenario.CreateAsync(
-            timeout: TimeSpan.FromMilliseconds(10),
-            arrangeDatabase: (_, token) => Task.Delay(TimeSpan.FromMilliseconds(150), token));
+        // Arrange
+        var operationBudget = TimeSpan.FromMilliseconds(10);
+        Task Prepare(string path, CancellationToken token) => Task.Delay(TimeSpan.FromMilliseconds(150), token);
 
-        await Assert.ThrowsAnyAsync<OperationCanceledException>(
-            () => Task.Delay(TimeSpan.FromSeconds(5), scenario.Token));
+        // Act
+        await using ReviewsScenario scenario = await Sut(operationBudget, Prepare);
+        Func<Task> wait = () => Task.Delay(TimeSpan.FromSeconds(5), scenario.Token);
+
+        // Assert
+        await Assert.That(wait).Throws<OperationCanceledException>();
     }
 }

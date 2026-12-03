@@ -8,7 +8,6 @@ using Epic.Reviews.Findings;
 using Epic.Testing;
 using Microsoft.Data.Sqlite;
 using Microsoft.EntityFrameworkCore;
-using Xunit;
 using DomainFinding = Epic.Reviews.Domain.Finding;
 
 namespace Epic.Reviews.Tests.Acceptance;
@@ -18,85 +17,103 @@ namespace Epic.Reviews.Tests.Acceptance;
 /// </summary>
 public sealed class FlagRevisionAcceptanceTests
 {
+    private static Task<ReviewsScenario> Sut => ReviewsScenario.CreateAsync();
+
     /// <summary>
     /// A decision cannot silently apply to evidence changed after the reviewer opened the Flag.
     /// </summary>
-    [Theory]
-    [InlineData(FlagVerdict.Accepted)]
-    [InlineData(FlagVerdict.Dismissed)]
+    [Test]
+    [Arguments(FlagVerdict.Accepted)]
+    [Arguments(FlagVerdict.Dismissed)]
     [EpicRequirement("BR-REVIEW-ACCEPT")]
     [EpicRequirement("BR-REVIEW-RECOVERY")]
     public async Task DecideAsync_EvidenceChangesAfterReview_RejectsStaleRevisionWithoutWrites(FlagVerdict verdict)
     {
+        // Arrange
         var probe = new DecisionProbe();
         await using ReviewsScenario scenario = await ReviewsScenario.CreateAsync(probe.Install);
         await RetryEvidence.RaiseAsync(scenario);
-        FlagDetail reviewed = Assert.IsType<FlagDetail>(await scenario.FlagAsync(RetryEvidence.FlagId));
+
+        // Act
+        FlagDetail? actual = await scenario.FlagAsync(RetryEvidence.FlagId);
+
+        // Assert
+        FlagDetail reviewed = (await Assert.That(actual).IsTypeOf<FlagDetail>())!;
         probe.BeforeCommit = async _ =>
         {
             probe.BeforeCommit = null;
             await RetryEvidence.ReviseAsync(scenario);
         };
 
-        ReviewConflictException error = await Assert.ThrowsAsync<ReviewConflictException>(() =>
-            scenario.DecideAsync(RetryEvidence.FlagId, verdict, expectedRevisionId: reviewed.Revision.Id));
+        ReviewConflictException error = (await Assert.That(() =>
+            scenario.DecideAsync(RetryEvidence.FlagId, verdict, expectedRevisionId: reviewed.Revision.Id)).ThrowsExactly<ReviewConflictException>())!;
 
-        Assert.Contains("evidence changed", error.Message, StringComparison.Ordinal);
+        await Assert.That(error.Message).Contains("evidence changed", StringComparison.Ordinal);
         await scenario.RestartAsync();
         await DecisionAssertions.RaisedAsync(scenario, RetryEvidence.FlagId, RetryEvidence.RevisionB);
-        Assert.Empty((await scenario.SnapshotAsync()).Findings.Items);
+        await Assert.That((await scenario.SnapshotAsync()).Findings.Items).IsEmpty();
         await using (ReviewsDbContext db = scenario.OpenContext())
         {
-            Assert.Equal(0, await db.Database.SqlQueryRaw<int>("SELECT count(*) AS Value FROM FlagDecisions").SingleAsync(scenario.Token));
+            await Assert.That(await db.Database.SqlQueryRaw<int>("SELECT count(*) AS Value FROM FlagDecisions").SingleAsync(scenario.Token)).IsEqualTo(0);
         }
 
-        FlagDetail refreshed = Assert.IsType<FlagDetail>(await scenario.FlagAsync(RetryEvidence.FlagId));
+        FlagDetail refreshed = (await Assert.That(await scenario.FlagAsync(RetryEvidence.FlagId)).IsTypeOf<FlagDetail>())!;
         FlagDecisionReceipt receipt = await scenario.DecideAsync(RetryEvidence.FlagId, verdict,
             expectedRevisionId: refreshed.Revision.Id);
-        Assert.Equal(verdict, receipt.Verdict);
+        await Assert.That(receipt.Verdict).IsEqualTo(verdict);
         await RetryEvidence.AssertRetainedRevisionsAsync(scenario);
     }
 
     /// <summary>
     /// Matching a terminal verdict cannot turn an unreviewed revision into a successful replay.
     /// </summary>
-    [Theory]
-    [InlineData(FlagVerdict.Accepted)]
-    [InlineData(FlagVerdict.Dismissed)]
+    [Test]
+    [Arguments(FlagVerdict.Accepted)]
+    [Arguments(FlagVerdict.Dismissed)]
     [EpicRequirement("BR-REVIEW-REPLAY")]
     public async Task DecideAsync_TerminalVerdictWithAnotherReviewedRevision_RejectsReplay(FlagVerdict verdict)
     {
-        await using ReviewsScenario scenario = await ReviewsScenario.CreateAsync();
+        // Arrange
+        await using ReviewsScenario scenario = await Sut;
         await RetryEvidence.ArrangeRevisedAsync(scenario);
         FlagDecisionReceipt retained = await scenario.DecideAsync(RetryEvidence.FlagId, verdict,
             expectedRevisionId: RetryEvidence.RevisionB);
 
-        await Assert.ThrowsAsync<ReviewConflictException>(() => scenario.DecideAsync(RetryEvidence.FlagId, verdict,
-            expectedRevisionId: RetryEvidence.RevisionA));
+        // Act
+        Func<Task> act = () => scenario.DecideAsync(RetryEvidence.FlagId, verdict,
+            expectedRevisionId: RetryEvidence.RevisionA);
+
+        // Assert
+        await Assert.That(act).ThrowsExactly<ReviewConflictException>();
 
         FlagDecisionReceipt replay = await scenario.DecideAsync(RetryEvidence.FlagId, verdict,
             expectedRevisionId: RetryEvidence.RevisionB);
-        Assert.Equal(retained, replay);
+        await Assert.That(replay).IsEqualTo(retained);
         await RetryEvidence.AssertRetainedRevisionsAsync(scenario);
     }
 
     /// <summary>
     /// A caller must identify reviewed evidence before storage can admit a decision.
     /// </summary>
-    [Theory]
-    [InlineData(null)]
-    [InlineData("")]
-    [InlineData(" ")]
+    [Test]
+    [Arguments(null)]
+    [Arguments("")]
+    [Arguments(" ")]
     [EpicRequirement("BR-REVIEW-ACCEPT")]
     public async Task DecideAsync_MissingReviewedRevision_RejectsCommand(string? expectedRevisionId)
     {
-        await using ReviewsScenario scenario = await ReviewsScenario.CreateAsync();
+        // Arrange
+        await using ReviewsScenario scenario = await Sut;
         await RetryEvidence.RaiseAsync(scenario);
 
-        await Assert.ThrowsAsync<ReviewValidationException>(() =>
+        // Act
+        Func<Task> act = () =>
             scenario.ExecuteAsync<IFlagDecisionService, FlagDecisionReceipt>((service, token) =>
                 service.DecideAsync(new(ReviewsScenario.Workspace, RetryEvidence.FlagId, expectedRevisionId!,
-                    FlagVerdict.Accepted, "Reviewer"), token)));
+                    FlagVerdict.Accepted, "Reviewer"), token));
+
+        // Assert
+        await Assert.That(act).ThrowsExactly<ReviewValidationException>();
 
         await DecisionAssertions.RaisedAsync(scenario, RetryEvidence.FlagId, RetryEvidence.RevisionA);
     }
@@ -112,43 +129,46 @@ public sealed class FlagRevisionAcceptanceTests
     /// <see cref="RetryEvidence.AssertRetainedRevisionsAsync"/> checks that A and B remain separately retained with
     /// their supplied titles and report bytes. A successful return alone is not the persistence oracle.</para>
     /// </remarks>
-    [Fact]
+    [Test]
     [EpicRequirement("BR-REVIEW-ACCEPT")]
     [EpicRequirement("BR-REVIEW-PROVENANCE")]
     public async Task DecideAsync_EvidenceRevisedFromAToB_PinsReviewedRevisionB()
     {
-        await using ReviewsScenario scenario = await ReviewsScenario.CreateAsync();
+        // Arrange
+        await using ReviewsScenario scenario = await Sut;
         await RetryEvidence.ArrangeRevisedAsync(scenario);
 
+        // Act
         FlagDecisionReceipt receipt = await scenario.DecideAsync(RetryEvidence.FlagId, FlagVerdict.Accepted, "Reviewer U", expectedRevisionId: RetryEvidence.RevisionB);
 
-        Assert.Equal(RetryEvidence.FlagId, receipt.FlagId);
-        Assert.Equal(FlagVerdict.Accepted, receipt.Verdict);
-        Assert.Equal("Reviewer U", receipt.DecidedBy);
-        Assert.Equal(ReviewsScenario.DecidedAt, receipt.DecidedAt);
-        Assert.NotNull(receipt.FindingId);
-        Assert.NotEqual(RetryEvidence.FlagId, receipt.FindingId);
+        // Assert
+        await Assert.That(receipt.FlagId).IsEqualTo(RetryEvidence.FlagId);
+        await Assert.That(receipt.Verdict).IsEqualTo(FlagVerdict.Accepted);
+        await Assert.That(receipt.DecidedBy).IsEqualTo("Reviewer U");
+        await Assert.That(receipt.DecidedAt).IsEqualTo(ReviewsScenario.DecidedAt);
+        await Assert.That(receipt.FindingId).IsNotNull();
+        await Assert.That(receipt.FindingId).IsNotEqualTo(RetryEvidence.FlagId);
         await scenario.RestartAsync();
         await DecisionAssertions.TerminalAsync(scenario, receipt, FlagStatus.Accepted, 1);
-        FlagDetail flag = Assert.IsType<FlagDetail>(await scenario.FlagAsync(RetryEvidence.FlagId));
-        Assert.Equal(RetryEvidence.RevisionB, flag.Revision.Id);
-        Contracts.FindingDetail finding = Assert.IsType<Contracts.FindingDetail>(await scenario.FindingAsync(receipt.FindingId));
-        Assert.Equal(RetryEvidence.FlagId, finding.Summary.SourceFlagId);
-        Assert.Equal(RetryEvidence.RevisionB, finding.InitialRevision.Id);
-        Assert.Equal(RetryEvidence.RevisionB, finding.CurrentRevision.Id);
-        RetryEvidence.AssertComplete(finding.InitialRevision.Evidence);
-        RetryEvidence.AssertComplete(finding.CurrentRevision.Evidence);
+        FlagDetail flag = (await Assert.That(await scenario.FlagAsync(RetryEvidence.FlagId)).IsTypeOf<FlagDetail>())!;
+        await Assert.That(flag.Revision.Id).IsEqualTo(RetryEvidence.RevisionB);
+        Contracts.FindingDetail finding = (await Assert.That(await scenario.FindingAsync(receipt.FindingId)).IsTypeOf<Contracts.FindingDetail>())!;
+        await Assert.That(finding.Summary.SourceFlagId).IsEqualTo(RetryEvidence.FlagId);
+        await Assert.That(finding.InitialRevision.Id).IsEqualTo(RetryEvidence.RevisionB);
+        await Assert.That(finding.CurrentRevision.Id).IsEqualTo(RetryEvidence.RevisionB);
+        await RetryEvidence.AssertComplete(finding.InitialRevision.Evidence);
+        await RetryEvidence.AssertComplete(finding.CurrentRevision.Evidence);
         await using (ReviewsDbContext db = scenario.OpenContext())
         {
             Flag retained = await scenario.ExecuteAsync<IFlagDecisionStorageService, Flag>((storage, token) => ReviewTestData.LoadFlagAsync(storage, ReviewsScenario.Workspace, new(RetryEvidence.FlagId), token));
             DomainFinding concern = (await scenario.ExecuteAsync<IFindingStorageService, RetainedFinding?>((storage, token) => storage.FindAsync(receipt.FindingId!, token)))!.Finding;
-            Assert.Equal(ReviewsScenario.Workspace.ToString("D"), retained.Owner.Value);
-            Assert.Equal(retained.Owner, concern.Owner);
-            Assert.Equal("accepted_flag", (await scenario.ExecuteAsync<IFindingService, Reviews.Contracts.Findings.FindingResponse?>(
-                (service, token) => service.GetAsync(receipt.FindingId, token).AsTask()))!.Detail!.Origin);
-            Assert.Equal(RetryEvidence.FlagId, concern.Origin.FlagId!.Value);
-            Assert.Equal(RetryEvidence.RevisionB, retained.Decision!.AcceptedContentRevisionId!.RevisionId.Value);
-            Assert.Equal(receipt.FindingId, retained.Decision.FindingId!.Value);
+            await Assert.That(retained.Owner.Value).IsEqualTo(ReviewsScenario.Workspace.ToString("D"));
+            await Assert.That(concern.Owner).IsEqualTo(retained.Owner);
+            await Assert.That((await scenario.ExecuteAsync<IFindingService, Reviews.Contracts.Findings.FindingResponse?>(
+                (service, token) => service.GetAsync(receipt.FindingId, token).AsTask()))!.Detail!.Origin).IsEqualTo("accepted_flag");
+            await Assert.That(concern.Origin.FlagId!.Value).IsEqualTo(RetryEvidence.FlagId);
+            await Assert.That(retained.Decision!.AcceptedContentRevisionId!.RevisionId.Value).IsEqualTo(RetryEvidence.RevisionB);
+            await Assert.That(retained.Decision.FindingId!.Value).IsEqualTo(receipt.FindingId);
         }
         await RetryEvidence.AssertRetainedRevisionsAsync(scenario);
     }
@@ -164,28 +184,31 @@ public sealed class FlagRevisionAcceptanceTests
     /// terminal snapshot. This covers application awaiting and acknowledgement ordering; it does not pause SQLite
     /// inside its native COMMIT instruction.</para>
     /// </remarks>
-    [Fact]
+    [Test]
     [EpicRequirement("BR-REVIEW-ACCEPT")]
     public async Task DecideAsync_CommitPending_DelaysAcknowledgement()
     {
+        // Arrange
         var entered = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
         var release = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
         var probe = new DecisionProbe { BeforeCommit = async token => { entered.TrySetResult(); await release.Task.WaitAsync(token); } };
         await using ReviewsScenario scenario = await ReviewsScenario.CreateAsync(probe.Install);
         await RetryEvidence.ArrangeRevisedAsync(scenario);
 
+        // Act
         Task<FlagDecisionReceipt> operation = scenario.DecideAsync(RetryEvidence.FlagId, FlagVerdict.Accepted, "Reviewer U", expectedRevisionId: RetryEvidence.RevisionB);
 
+        // Assert
         try
         {
             await entered.Task.WaitAsync(TimeSpan.FromSeconds(10), scenario.Token);
-            Assert.False(operation.IsCompleted);
-            Assert.Equal(0, probe.CompletedCommits);
+            await Assert.That(operation.IsCompleted).IsFalse();
+            await Assert.That(probe.CompletedCommits).IsEqualTo(0);
             await DecisionAssertions.RaisedAsync(scenario, RetryEvidence.FlagId, RetryEvidence.RevisionB);
             release.TrySetResult();
             FlagDecisionReceipt receipt = await operation.WaitAsync(TimeSpan.FromSeconds(10), scenario.Token);
-            Assert.Equal(1, probe.CompletedCommits);
-            Assert.Equal("Reviewer U", receipt.DecidedBy);
+            await Assert.That(probe.CompletedCommits).IsEqualTo(1);
+            await Assert.That(receipt.DecidedBy).IsEqualTo("Reviewer U");
             await DecisionAssertions.TerminalAsync(scenario, receipt, FlagStatus.Accepted, 1);
         }
         finally
@@ -206,26 +229,31 @@ public sealed class FlagRevisionAcceptanceTests
     /// injected constraint produces a rollback; the adapter's conservative uncertainty classification is checked
     /// separately from that observed durable state.</para>
     /// </remarks>
-    [Fact]
+    [Test]
     [EpicRequirement("BR-REVIEW-RECOVERY")]
     [EpicRequirement("BR-REVIEW-ACCEPT")]
     public async Task DecideAsync_RevisedEvidenceCommitFails_RetainsUnchangedAAndB()
     {
-        await using ReviewsScenario scenario = await ReviewsScenario.CreateAsync();
+        // Arrange
+        await using ReviewsScenario scenario = await Sut;
         await RetryEvidence.ArrangeRevisedAsync(scenario);
         await RecoveryAcceptanceTests.InstallCommitFailureAsync(scenario);
 
-        ReviewStorageException error = await Assert.ThrowsAsync<ReviewStorageException>(() =>
-            scenario.DecideAsync(RetryEvidence.FlagId, FlagVerdict.Accepted, "Reviewer U", expectedRevisionId: RetryEvidence.RevisionB));
+        // Act
+        Func<Task> act = () =>
+            scenario.DecideAsync(RetryEvidence.FlagId, FlagVerdict.Accepted, "Reviewer U", expectedRevisionId: RetryEvidence.RevisionB);
 
-        Assert.Equal(ReviewStorageFailure.OutcomeUnknown, error.Failure);
-        Assert.Equal(787, Assert.IsType<SqliteException>(error.InnerException).SqliteExtendedErrorCode);
+        // Assert
+        ReviewStorageException error = (await Assert.That(act).ThrowsExactly<ReviewStorageException>())!;
+
+        await Assert.That(error.Failure).IsEqualTo(ReviewStorageFailure.OutcomeUnknown);
+        await Assert.That(((await Assert.That(error.InnerException).IsTypeOf<SqliteException>())!).SqliteExtendedErrorCode).IsEqualTo(787);
         await scenario.RestartAsync();
         await DecisionAssertions.RaisedAsync(scenario, RetryEvidence.FlagId, RetryEvidence.RevisionB);
         await RetryEvidence.AssertRetainedRevisionsAsync(scenario);
         await using ReviewsDbContext db = scenario.OpenContext();
-        Assert.Equal(0, await db.Database.SqlQueryRaw<int>("SELECT count(*) AS Value FROM FlagDecisions").SingleAsync(scenario.Token));
-        Assert.Empty((await scenario.SnapshotAsync()).Findings.Items);
+        await Assert.That(await db.Database.SqlQueryRaw<int>("SELECT count(*) AS Value FROM FlagDecisions").SingleAsync(scenario.Token)).IsEqualTo(0);
+        await Assert.That((await scenario.SnapshotAsync()).Findings.Items).IsEmpty();
     }
 
     /// <summary>
@@ -238,28 +266,31 @@ public sealed class FlagRevisionAcceptanceTests
     /// <para>A new provider and owner context verify visibility, display identity, repository/owner scope and the
     /// separate raising/reporter facts. No decision or Finding may appear as a side effect of raising.</para>
     /// </remarks>
-    [Fact]
+    [Test]
     [EpicRequirement("BR-REVIEW-EVIDENCE")]
     public async Task RegisterAsync_NewFlag_RetainsRaisedIdentityAndAttribution()
     {
-        await using ReviewsScenario scenario = await ReviewsScenario.CreateAsync();
+        // Arrange
+        await using ReviewsScenario scenario = await Sut;
 
+        // Act
         RegisteredFlag receipt = await RetryEvidence.RaiseAsync(scenario);
 
-        Assert.Equal(RetryEvidence.FlagId, receipt.Id);
-        Assert.Equal("Raised", receipt.Status);
-        Assert.Equal("Medium", receipt.Severity);
-        Assert.Equal(RetryEvidence.RevisionA, receipt.RevisionId);
+        // Assert
+        await Assert.That(receipt.Id).IsEqualTo(RetryEvidence.FlagId);
+        await Assert.That(receipt.Status).IsEqualTo("Raised");
+        await Assert.That(receipt.Severity).IsEqualTo("Medium");
+        await Assert.That(receipt.RevisionId).IsEqualTo(RetryEvidence.RevisionA);
         await scenario.RestartAsync();
         await DecisionAssertions.RaisedAsync(scenario, RetryEvidence.FlagId, RetryEvidence.RevisionA);
-        FlagDetail detail = Assert.IsType<FlagDetail>(await scenario.FlagAsync(RetryEvidence.FlagId));
-        Assert.Equal(receipt.DisplayId, detail.Summary.DisplayId);
-        Assert.Equal("Flag raiser", detail.Summary.RaisedBy.Name);
-        Assert.Equal(ReviewsScenario.RaisedAt, detail.Summary.RaisedBy.RaisedAt);
-        Assert.Equal("Original author", detail.Revision.Evidence.Reporter!.DisplayName);
-        Assert.Equal(ReviewsScenario.Repository, detail.Summary.Scope.RepositoryId);
+        FlagDetail detail = (await Assert.That(await scenario.FlagAsync(RetryEvidence.FlagId)).IsTypeOf<FlagDetail>())!;
+        await Assert.That(detail.Summary.DisplayId).IsEqualTo(receipt.DisplayId);
+        await Assert.That(detail.Summary.RaisedBy.Name).IsEqualTo("Flag raiser");
+        await Assert.That(detail.Summary.RaisedBy.RaisedAt).IsEqualTo(ReviewsScenario.RaisedAt);
+        await Assert.That(detail.Revision.Evidence.Reporter!.DisplayName).IsEqualTo("Original author");
+        await Assert.That(detail.Summary.Scope.RepositoryId).IsEqualTo(ReviewsScenario.Repository);
         await using ReviewsDbContext db = scenario.OpenContext();
-        Assert.Equal(ReviewsScenario.Workspace.ToString("D"), (await scenario.ExecuteAsync<IFlagDecisionStorageService, Flag>((storage, token) => ReviewTestData.LoadFlagAsync(storage, ReviewsScenario.Workspace, new(RetryEvidence.FlagId), token))).Owner.Value);
+        await Assert.That((await scenario.ExecuteAsync<IFlagDecisionStorageService, Flag>((storage, token) => ReviewTestData.LoadFlagAsync(storage, ReviewsScenario.Workspace, new(RetryEvidence.FlagId), token))).Owner.Value).IsEqualTo(ReviewsScenario.Workspace.ToString("D"));
     }
 
     /// <summary>
@@ -273,27 +304,30 @@ public sealed class FlagRevisionAcceptanceTests
     /// package retains its authored order and pins; run and verification inventories stay absent. The retained A/B
     /// title and report checks guard against overwriting the earlier artifact.</para>
     /// </remarks>
-    [Fact]
+    [Test]
     [EpicRequirement("BR-REVIEW-EVIDENCE")]
     [EpicRequirement("BR-REVIEW-PROVENANCE")]
     public async Task ReviseAsync_RaisedFlag_CommitsCoherentCallChainAndPlan()
     {
-        await using ReviewsScenario scenario = await ReviewsScenario.CreateAsync();
+        // Arrange
+        await using ReviewsScenario scenario = await Sut;
         await RetryEvidence.RaiseAsync(scenario);
 
+        // Act
         RegisteredFlag receipt = await RetryEvidence.ReviseAsync(scenario);
 
-        Assert.Equal(RetryEvidence.RevisionB, receipt.RevisionId);
-        Assert.Equal("High", receipt.Severity);
-        Assert.Equal("Raised", receipt.Status);
+        // Assert
+        await Assert.That(receipt.RevisionId).IsEqualTo(RetryEvidence.RevisionB);
+        await Assert.That(receipt.Severity).IsEqualTo("High");
+        await Assert.That(receipt.Status).IsEqualTo("Raised");
         await scenario.RestartAsync();
         await DecisionAssertions.RaisedAsync(scenario, RetryEvidence.FlagId, RetryEvidence.RevisionB);
-        FlagDetail retained = Assert.IsType<FlagDetail>(await scenario.FlagAsync(RetryEvidence.FlagId));
-        Assert.Equal("Flag raiser", retained.Summary.RaisedBy.Name);
-        Assert.Equal(new FlagReviewSource(ReviewTestData.Source.Branch, ReviewTestData.Source.Commit), retained.Summary.Source);
-        Assert.Equal(ReviewsScenario.RaisedAt, retained.Summary.RaisedBy.RaisedAt);
-        Assert.Equal(ReviewsScenario.Repository, retained.Summary.Scope.RepositoryId);
-        RetryEvidence.AssertComplete(retained.Revision.Evidence);
+        FlagDetail retained = (await Assert.That(await scenario.FlagAsync(RetryEvidence.FlagId)).IsTypeOf<FlagDetail>())!;
+        await Assert.That(retained.Summary.RaisedBy.Name).IsEqualTo("Flag raiser");
+        await Assert.That(retained.Summary.Source).IsEqualTo(new FlagReviewSource(ReviewTestData.Source.Branch, ReviewTestData.Source.Commit));
+        await Assert.That(retained.Summary.RaisedBy.RaisedAt).IsEqualTo(ReviewsScenario.RaisedAt);
+        await Assert.That(retained.Summary.Scope.RepositoryId).IsEqualTo(ReviewsScenario.Repository);
+        await RetryEvidence.AssertComplete(retained.Revision.Evidence);
         await RetryEvidence.AssertRetainedRevisionsAsync(scenario);
     }
 
@@ -307,30 +341,33 @@ public sealed class FlagRevisionAcceptanceTests
     /// <see cref="RetryEvidence.AssertComplete"/> checks the supplied reporter, ordered chain, excerpt fields, plan
     /// and absent execution/verification inventories.</para>
     /// </remarks>
-    [Fact]
+    [Test]
     [EpicRequirement("BR-REVIEW-EVIDENCE")]
     public async Task RegisterAsync_CompleteEvidence_RetainsCallChainAndPlanInA()
     {
-        await using ReviewsScenario scenario = await ReviewsScenario.CreateAsync();
+        // Arrange
+        await using ReviewsScenario scenario = await Sut;
 
+        // Act
         RegisteredFlag receipt = await RetryEvidence.RaiseAsync(scenario, RetryEvidence.Complete);
 
-        Assert.Equal(RetryEvidence.RevisionA, receipt.RevisionId);
+        // Assert
+        await Assert.That(receipt.RevisionId).IsEqualTo(RetryEvidence.RevisionA);
         await scenario.RestartAsync();
         await DecisionAssertions.RaisedAsync(scenario, RetryEvidence.FlagId, RetryEvidence.RevisionA);
-        RetryEvidence.AssertComplete((await scenario.FlagAsync(RetryEvidence.FlagId))!.Revision.Evidence);
+        await RetryEvidence.AssertComplete((await scenario.FlagAsync(RetryEvidence.FlagId))!.Revision.Evidence);
     }
 
     /// <summary>
     /// Keeps the three incoherent replacement packages separate so each admission failure has an independent diagnostic expectation.
     /// </summary>
     /// <value>Rows contain an invalid package and the expected ArgumentException parameter: chainOfEvents, codeExcerpts or plan.</value>
-    public static TheoryData<EvidencePayload, string> InvalidEvidence => new()
-    {
-        { RetryEvidence.Complete with { ChainOfEvents = [new("Missing excerpt", "absent-E")] }, "chainOfEvents" },
-        { RetryEvidence.Complete with { CodeExcerpts = [RetryEvidence.Complete.CodeExcerpts![0], RetryEvidence.Complete.CodeExcerpts![0]] }, "codeExcerpts" },
-        { RetryEvidence.Complete with { ReproductionReport = new(" ") }, "plan" }
-    };
+    public static IEnumerable<Func<(EvidencePayload, string)>> InvalidEvidence() =>
+    [
+        () => (RetryEvidence.Complete with { ChainOfEvents = [new("Missing excerpt", "absent-E")] }, "chainOfEvents"),
+        () => (RetryEvidence.Complete with { CodeExcerpts = [RetryEvidence.Complete.CodeExcerpts![0], RetryEvidence.Complete.CodeExcerpts![0]] }, "codeExcerpts"),
+        () => (RetryEvidence.Complete with { ReproductionReport = new(" ") }, "plan")
+    ];
 
     /// <summary>
     /// Deliberately invalid chain links, duplicate excerpts or a blank plan must leave current A and its evidence unchanged.
@@ -345,24 +382,29 @@ public sealed class FlagRevisionAcceptanceTests
     /// decision or Finding; an owner-context read must find only the original revision and title. These are
     /// rejected inputs, not successful wire fixtures.</para>
     /// </remarks>
-    [Theory]
-    [MemberData(nameof(InvalidEvidence), DisableDiscoveryEnumeration = true)]
+    [Test]
+    [MethodDataSource(nameof(InvalidEvidence))]
     [EpicRequirement("BR-REVIEW-EVIDENCE")]
     public async Task ReviseAsync_IncoherentEvidence_RejectsWithoutPartialRevision(EvidencePayload evidence, string parameter)
     {
-        await using ReviewsScenario scenario = await ReviewsScenario.CreateAsync();
+        // Arrange
+        await using ReviewsScenario scenario = await Sut;
         await RetryEvidence.RaiseAsync(scenario);
 
-        ReviewValidationException error = await Assert.ThrowsAsync<ReviewValidationException>(() =>
-            RetryEvidence.ReviseAsync(scenario, RetryEvidence.Revision(evidence)));
+        // Act
+        Func<Task> act = () =>
+            RetryEvidence.ReviseAsync(scenario, RetryEvidence.Revision(evidence));
 
-        Assert.Equal(parameter, Assert.IsAssignableFrom<ArgumentException>(error.InnerException).ParamName);
+        // Assert
+        ReviewValidationException error = (await Assert.That(act).ThrowsExactly<ReviewValidationException>())!;
+
+        await Assert.That(((await Assert.That(error.InnerException).IsAssignableTo<ArgumentException>())!).ParamName).IsEqualTo(parameter);
         await scenario.RestartAsync();
         await DecisionAssertions.RaisedAsync(scenario, RetryEvidence.FlagId, RetryEvidence.RevisionA);
         await using ReviewsDbContext db = scenario.OpenContext();
-        ReviewTestData.StoredRevision original = Assert.Single(await ReviewTestData.ReadRevisionsAsync(db, scenario.Token));
-        Assert.Equal(RetryEvidence.RevisionA, original.RevisionId);
-        Assert.Equal("Retry drops its payload", original.Title);
+        ReviewTestData.StoredRevision original = await Assert.That(await ReviewTestData.ReadRevisionsAsync(db, scenario.Token)).HasSingleItem();
+        await Assert.That(original.RevisionId).IsEqualTo(RetryEvidence.RevisionA);
+        await Assert.That(original.Title).IsEqualTo("Retry drops its payload");
     }
 
     /// <summary>
@@ -378,24 +420,29 @@ public sealed class FlagRevisionAcceptanceTests
     /// owner store must still contain one revision. The theory obtains the verdict/status/count expectations from
     /// <see cref="VerdictCases.Terminal"/>.</para>
     /// </remarks>
-    [Theory]
-    [MemberData(nameof(VerdictCases.Terminal), MemberType = typeof(VerdictCases))]
+    [Test]
+    [MethodDataSource(typeof(VerdictCases), nameof(VerdictCases.Terminal))]
     [EpicRequirement("BR-REVIEW-TERMINAL")]
     [EpicRequirement("BR-REVIEW-EVIDENCE")]
     public async Task ReviseAsync_TerminalFlag_RejectsEvidenceChange(FlagVerdict verdict, FlagStatus status, int findingCount)
     {
-        await using ReviewsScenario scenario = await ReviewsScenario.CreateAsync();
+        // Arrange
+        await using ReviewsScenario scenario = await Sut;
         await RetryEvidence.RaiseAsync(scenario);
         FlagDecisionReceipt decision = await scenario.DecideAsync(RetryEvidence.FlagId, verdict);
 
-        ReviewConflictException error = await Assert.ThrowsAsync<ReviewConflictException>(() => RetryEvidence.ReviseAsync(scenario));
+        // Act
+        Func<Task> act = () => RetryEvidence.ReviseAsync(scenario);
 
-        Assert.Equal("Terminal Flag content cannot change.", error.Message);
+        // Assert
+        ReviewConflictException error = (await Assert.That(act).ThrowsExactly<ReviewConflictException>())!;
+
+        await Assert.That(error.Message).IsEqualTo("Terminal Flag content cannot change.");
         await scenario.RestartAsync();
         await DecisionAssertions.TerminalAsync(scenario, decision, status, findingCount);
-        Assert.Equal(RetryEvidence.RevisionA, (await scenario.FlagAsync(RetryEvidence.FlagId))!.Revision.Id);
+        await Assert.That((await scenario.FlagAsync(RetryEvidence.FlagId))!.Revision.Id).IsEqualTo(RetryEvidence.RevisionA);
         await using ReviewsDbContext db = scenario.OpenContext();
-        Assert.Single(await ReviewTestData.ReadRevisionsAsync(db, scenario.Token));
+        await Assert.That(await ReviewTestData.ReadRevisionsAsync(db, scenario.Token)).HasSingleItem();
     }
 
     /// <summary>
@@ -409,12 +456,13 @@ public sealed class FlagRevisionAcceptanceTests
     /// This checks rollback of the inserted B and pointer update together, before a successful commit can be
     /// acknowledged.</para>
     /// </remarks>
-    [Fact]
+    [Test]
     [EpicRequirement("BR-REVIEW-RECOVERY")]
     [EpicRequirement("BR-REVIEW-EVIDENCE")]
     public async Task ReviseAsync_WriteFails_RetainsOnlyPreviousRevisionA()
     {
-        await using ReviewsScenario scenario = await ReviewsScenario.CreateAsync();
+        // Arrange
+        await using ReviewsScenario scenario = await Sut;
         await RetryEvidence.RaiseAsync(scenario);
         await using (ReviewsDbContext db = scenario.OpenContext())
         {
@@ -424,14 +472,18 @@ public sealed class FlagRevisionAcceptanceTests
                 """, scenario.Token);
         }
 
-        ReviewStorageException error = await Assert.ThrowsAsync<ReviewStorageException>(() => RetryEvidence.ReviseAsync(scenario));
+        // Act
+        Func<Task> act = () => RetryEvidence.ReviseAsync(scenario);
 
-        Assert.Equal(ReviewStorageFailure.Unavailable, error.Failure);
-        Assert.Equal(1811, Assert.IsType<SqliteException>(error.InnerException).SqliteExtendedErrorCode);
+        // Assert
+        ReviewStorageException error = (await Assert.That(act).ThrowsExactly<ReviewStorageException>())!;
+
+        await Assert.That(error.Failure).IsEqualTo(ReviewStorageFailure.Unavailable);
+        await Assert.That(((await Assert.That(error.InnerException).IsTypeOf<SqliteException>())!).SqliteExtendedErrorCode).IsEqualTo(1811);
         await scenario.RestartAsync();
         await DecisionAssertions.RaisedAsync(scenario, RetryEvidence.FlagId, RetryEvidence.RevisionA);
         await using ReviewsDbContext retained = scenario.OpenContext();
-        Assert.Equal(RetryEvidence.RevisionA, Assert.Single(await ReviewTestData.ReadRevisionsAsync(retained, scenario.Token)).RevisionId);
+        await Assert.That(((await ReviewTestData.ReadRevisionsAsync(retained, scenario.Token)).Single()).RevisionId).IsEqualTo(RetryEvidence.RevisionA);
     }
 
     /// <summary>
@@ -444,19 +496,22 @@ public sealed class FlagRevisionAcceptanceTests
     /// This checks revision replay across composition recreation, rather than only reuse of an in-memory
     /// object.</para>
     /// </remarks>
-    [Fact]
+    [Test]
     [EpicRequirement("BR-REVIEW-EVIDENCE")]
     [EpicRequirement("BR-REVIEW-REPLAY")]
     public async Task ReviseAsync_IdenticalRevisionRetry_ReturnsRetainedReceipt()
     {
-        await using ReviewsScenario scenario = await ReviewsScenario.CreateAsync();
+        // Arrange
+        await using ReviewsScenario scenario = await Sut;
         await RetryEvidence.RaiseAsync(scenario);
         RegisteredFlag original = await RetryEvidence.ReviseAsync(scenario);
         await scenario.RestartAsync();
 
+        // Act
         RegisteredFlag replay = await RetryEvidence.ReviseAsync(scenario);
 
-        Assert.Equal(original, replay);
+        // Assert
+        await Assert.That(replay).IsEqualTo(original);
         await RetryEvidence.AssertRetainedRevisionsAsync(scenario);
     }
 
@@ -470,33 +525,38 @@ public sealed class FlagRevisionAcceptanceTests
     /// content under an existing identity; identical current-revision replay is covered by
     /// <see cref="ReviseAsync_IdenticalRevisionRetry_ReturnsRetainedReceipt"/>.</para>
     /// </remarks>
-    [Fact]
+    [Test]
     [EpicRequirement("BR-REVIEW-EVIDENCE")]
     public async Task ReviseAsync_RewrittenRevisionIdentity_RetainsOriginalEvidence()
     {
-        await using ReviewsScenario scenario = await ReviewsScenario.CreateAsync();
+        // Arrange
+        await using ReviewsScenario scenario = await Sut;
         await RetryEvidence.RaiseAsync(scenario);
         ReviseFlag rewritten = RetryEvidence.Revision() with { RevisionId = RetryEvidence.RevisionA };
 
-        ReviewConflictException error = await Assert.ThrowsAsync<ReviewConflictException>(() => RetryEvidence.ReviseAsync(scenario, rewritten));
+        // Act
+        Func<Task> act = () => RetryEvidence.ReviseAsync(scenario, rewritten);
+
+        // Assert
+        ReviewConflictException error = (await Assert.That(act).ThrowsExactly<ReviewConflictException>())!;
 
         // The caller reads the rule; the parameter name of the domain check stays on the inner exception.
-        Assert.Equal("A revision identity cannot be rewritten.", error.Message);
-        Assert.Equal("content", Assert.IsAssignableFrom<ArgumentException>(error.InnerException).ParamName);
+        await Assert.That(error.Message).IsEqualTo("A revision identity cannot be rewritten.");
+        await Assert.That(((await Assert.That(error.InnerException).IsAssignableTo<ArgumentException>())!).ParamName).IsEqualTo("content");
         await DecisionAssertions.RaisedAsync(scenario, RetryEvidence.FlagId, RetryEvidence.RevisionA);
         await using ReviewsDbContext db = scenario.OpenContext();
-        Assert.Single(await ReviewTestData.ReadRevisionsAsync(db, scenario.Token));
+        await Assert.That(await ReviewTestData.ReadRevisionsAsync(db, scenario.Token)).HasSingleItem();
     }
 
     /// <summary>
     /// Supplies the foreign-workspace and absent-identity variants of revision admission.
     /// </summary>
     /// <value>Rows contain selected workspace and requested Flag identity; the valid original Flag remains in its owning workspace.</value>
-    public static TheoryData<Guid, string> UnavailableFlags => new()
-    {
-        { ReviewsScenario.ForeignWorkspace, RetryEvidence.FlagId },
-        { ReviewsScenario.Workspace, "missing-revision-flag" }
-    };
+    public static IEnumerable<(Guid, string)> UnavailableFlags() =>
+    [
+        (ReviewsScenario.ForeignWorkspace, RetryEvidence.FlagId),
+        (ReviewsScenario.Workspace, "missing-revision-flag")
+    ];
 
     /// <summary>
     /// Revision admission must enforce the same workspace boundary as decision admission.
@@ -510,21 +570,26 @@ public sealed class FlagRevisionAcceptanceTests
     /// owning workspace must retain Raised A and one artifact. Workspace membership comes from a controlled
     /// published port; real catalog persistence belongs to the separate contract suite.</para>
     /// </remarks>
-    [Theory]
-    [MemberData(nameof(UnavailableFlags))]
+    [Test]
+    [MethodDataSource(nameof(UnavailableFlags))]
     [EpicRequirement("BR-REVIEW-SCOPE")]
     public async Task ReviseAsync_UnavailableFlag_RejectsWithoutWrites(Guid workspace, string id)
     {
-        await using ReviewsScenario scenario = await ReviewsScenario.CreateAsync();
+        // Arrange
+        await using ReviewsScenario scenario = await Sut;
         await RetryEvidence.RaiseAsync(scenario);
         ReviseFlag request = RetryEvidence.Revision() with { WorkspaceId = workspace, FlagId = id };
 
-        FlagNotFoundException error = await Assert.ThrowsAsync<FlagNotFoundException>(() => RetryEvidence.ReviseAsync(scenario, request));
+        // Act
+        Func<Task> act = () => RetryEvidence.ReviseAsync(scenario, request);
 
-        Assert.Contains("'" + id + "'", error.Message, StringComparison.Ordinal);
+        // Assert
+        FlagNotFoundException error = (await Assert.That(act).ThrowsExactly<FlagNotFoundException>())!;
+
+        await Assert.That(error.Message).Contains("'" + id + "'", StringComparison.Ordinal);
         await DecisionAssertions.RaisedAsync(scenario, RetryEvidence.FlagId, RetryEvidence.RevisionA);
         await using ReviewsDbContext db = scenario.OpenContext();
-        Assert.Single(await ReviewTestData.ReadRevisionsAsync(db, scenario.Token));
+        await Assert.That(await ReviewTestData.ReadRevisionsAsync(db, scenario.Token)).HasSingleItem();
     }
 
     /// <summary>
@@ -538,12 +603,13 @@ public sealed class FlagRevisionAcceptanceTests
     /// This guards against a successful creation acknowledgement or an orphan initial artifact after the forced
     /// rollback.</para>
     /// </remarks>
-    [Fact]
+    [Test]
     [EpicRequirement("BR-REVIEW-EVIDENCE")]
     [EpicRequirement("BR-REVIEW-RECOVERY")]
     public async Task RegisterAsync_CommitFails_LeavesNoFlagOrEvidence()
     {
-        await using ReviewsScenario scenario = await ReviewsScenario.CreateAsync();
+        // Arrange
+        await using ReviewsScenario scenario = await Sut;
         await using (ReviewsDbContext db = scenario.OpenContext())
         {
             await db.Database.ExecuteSqlRawAsync("""
@@ -553,16 +619,20 @@ public sealed class FlagRevisionAcceptanceTests
                 """, scenario.Token);
         }
 
-        ReviewStorageException error = await Assert.ThrowsAsync<ReviewStorageException>(() => RetryEvidence.RaiseAsync(scenario));
+        // Act
+        Func<Task> act = () => RetryEvidence.RaiseAsync(scenario);
 
-        Assert.Equal(ReviewStorageFailure.OutcomeUnknown, error.Failure);
-        Assert.Equal(787, Assert.IsType<SqliteException>(error.InnerException).SqliteExtendedErrorCode);
+        // Assert
+        ReviewStorageException error = (await Assert.That(act).ThrowsExactly<ReviewStorageException>())!;
+
+        await Assert.That(error.Failure).IsEqualTo(ReviewStorageFailure.OutcomeUnknown);
+        await Assert.That(((await Assert.That(error.InnerException).IsTypeOf<SqliteException>())!).SqliteExtendedErrorCode).IsEqualTo(787);
         await scenario.RestartAsync();
         ReviewSnapshot snapshot = await scenario.SnapshotAsync();
-        Assert.Empty(snapshot.Flags.Items);
-        Assert.Empty(snapshot.Findings.Items);
+        await Assert.That(snapshot.Flags.Items).IsEmpty();
+        await Assert.That(snapshot.Findings.Items).IsEmpty();
         await using ReviewsDbContext retained = scenario.OpenContext();
-        Assert.Empty(await ReviewTestData.ReadRevisionsAsync(retained, scenario.Token));
+        await Assert.That(await ReviewTestData.ReadRevisionsAsync(retained, scenario.Token)).IsEmpty();
     }
 
     /// <summary>
@@ -575,12 +645,13 @@ public sealed class FlagRevisionAcceptanceTests
     /// branch, separately from <see cref="ReviseAsync_WriteFails_RetainsOnlyPreviousRevisionA"/>, which rejects the
     /// update itself.</para>
     /// </remarks>
-    [Fact]
+    [Test]
     [EpicRequirement("BR-REVIEW-EVIDENCE")]
     [EpicRequirement("BR-REVIEW-RECOVERY")]
     public async Task ReviseAsync_CommitFails_RetainsPreviousArtifactAndPointer()
     {
-        await using ReviewsScenario scenario = await ReviewsScenario.CreateAsync();
+        // Arrange
+        await using ReviewsScenario scenario = await Sut;
         await RetryEvidence.RaiseAsync(scenario);
         await using (ReviewsDbContext db = scenario.OpenContext())
         {
@@ -591,13 +662,17 @@ public sealed class FlagRevisionAcceptanceTests
                 """, scenario.Token);
         }
 
-        ReviewStorageException error = await Assert.ThrowsAsync<ReviewStorageException>(() => RetryEvidence.ReviseAsync(scenario));
+        // Act
+        Func<Task> act = () => RetryEvidence.ReviseAsync(scenario);
 
-        Assert.Equal(ReviewStorageFailure.OutcomeUnknown, error.Failure);
-        Assert.Equal(787, Assert.IsType<SqliteException>(error.InnerException).SqliteExtendedErrorCode);
+        // Assert
+        ReviewStorageException error = (await Assert.That(act).ThrowsExactly<ReviewStorageException>())!;
+
+        await Assert.That(error.Failure).IsEqualTo(ReviewStorageFailure.OutcomeUnknown);
+        await Assert.That(((await Assert.That(error.InnerException).IsTypeOf<SqliteException>())!).SqliteExtendedErrorCode).IsEqualTo(787);
         await scenario.RestartAsync();
         await DecisionAssertions.RaisedAsync(scenario, RetryEvidence.FlagId, RetryEvidence.RevisionA);
         await using ReviewsDbContext retained = scenario.OpenContext();
-        Assert.Equal(RetryEvidence.RevisionA, Assert.Single(await ReviewTestData.ReadRevisionsAsync(retained, scenario.Token)).RevisionId);
+        await Assert.That(((await ReviewTestData.ReadRevisionsAsync(retained, scenario.Token)).Single()).RevisionId).IsEqualTo(RetryEvidence.RevisionA);
     }
 }

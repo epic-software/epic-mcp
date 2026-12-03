@@ -1,23 +1,25 @@
 using Epic.Mcp;
 using Epic.Mcp.Host;
-using Xunit;
 
 namespace Epic.UnitTests;
 
 /// <summary>
 /// Verifies selection before construction and preserves the single-release lifecycle boundary.
 /// </summary>
-[Trait("Requirement", "static-composition")]
+[Property("Requirement", "static-composition")]
 public sealed class ModuleCompositionTests
 {
+    private static Func<IReadOnlyList<string>, IReadOnlyList<ModuleRegistration>, IReadOnlyList<IMcpModule>> Sut => ModuleComposition.Create;
+
     /// <summary>
     /// Makes incomplete selection fail before any module constructor runs.
     /// </summary>
-    [Theory]
-    [InlineData("unknown", "MOD001")]
-    [InlineData("reviews", "MOD012")]
-    public void Create_InvalidSelection_DoesNotInvokeAnyFactory(string selected, string code)
+    [Test]
+    [Arguments("unknown", "MOD001")]
+    [Arguments("reviews", "MOD012")]
+    public async Task Create_InvalidSelection_DoesNotInvokeAnyFactory(string selected, string code)
     {
+        // Arrange
         var calls = new List<string>();
         ModuleRegistration[] registrations =
         [
@@ -26,18 +28,23 @@ public sealed class ModuleCompositionTests
             new("reviews", ["workspace", "workspace-catalog"], () => Make("reviews", calls))
         ];
 
-        ModuleException error = Assert.Throws<ModuleException>(() => ModuleComposition.Create(["workspace", selected], registrations));
+        // Act
+        Func<IReadOnlyList<IMcpModule>> act = () => Sut(["workspace", selected], registrations);
 
-        Assert.Equal(code, error.Code);
-        Assert.Empty(calls);
+        // Assert
+        ModuleException error = (await Assert.That(act).ThrowsExactly<ModuleException>())!;
+
+        await Assert.That(error.Code).IsEqualTo(code);
+        await Assert.That(calls).IsEmpty();
     }
 
     /// <summary>
     /// Keeps disabled constructors inactive and orders selected dependencies before consumers.
     /// </summary>
-    [Fact]
-    public void Create_UnorderedSelection_ConstructsOnlySelectedModulesInDependencyOrder()
+    [Test]
+    public async Task Create_UnorderedSelection_ConstructsOnlySelectedModulesInDependencyOrder()
     {
+        // Arrange
         var calls = new List<string>();
         ModuleRegistration[] registrations =
         [
@@ -46,59 +53,83 @@ public sealed class ModuleCompositionTests
             new("reviews", ["workspace"], () => throw new InvalidOperationException("Disabled factory ran."))
         ];
 
-        IReadOnlyList<IMcpModule> modules = ModuleComposition.Create(["index", "workspace"], registrations);
+        // Act
+        IReadOnlyList<IMcpModule> modules = Sut(["index", "workspace"], registrations);
 
-        Assert.Equal(new[] { "workspace", "index" }, calls);
-        Assert.Equal(calls, modules.Select(module => module.Id));
+        // Assert
+        await Assert.That(calls).IsEquivalentTo(new[] { "workspace", "index" }, CollectionOrdering.Matching);
+        await Assert.That(modules.Select(module => module.Id)).IsEquivalentTo(calls, CollectionOrdering.Matching);
     }
 
     /// <summary>
     /// Treats incorrect built-in order as a composition defect before constructors run.
     /// </summary>
-    [Fact]
-    public void Create_DependencyAfterConsumer_RejectsTheRegistrationTable()
+    [Test]
+    public async Task Create_DependencyAfterConsumer_RejectsTheRegistrationTable()
     {
+        // Arrange
         ModuleRegistration[] registrations =
         [
             new("index", ["workspace"], () => throw new InvalidOperationException("Factory ran.")),
             new("workspace", [], () => throw new InvalidOperationException("Factory ran."))
         ];
 
-        ModuleException error = Assert.Throws<ModuleException>(() => ModuleComposition.Create(["workspace"], registrations));
+        // Act
+        Func<IReadOnlyList<IMcpModule>> act = () => Sut(["workspace"], registrations);
 
-        Assert.Equal("MOD013", error.Code);
+        // Assert
+        ModuleException error = (await Assert.That(act).ThrowsExactly<ModuleException>())!;
+
+        await Assert.That(error.Code).IsEqualTo("MOD013");
     }
 
     /// <summary>
     /// Prevents a factory from claiming another feature's identity.
     /// </summary>
-    [Fact]
-    public void Create_MismatchedRuntimeIdentity_RejectsTheModule()
+    [Test]
+    public async Task Create_MismatchedRuntimeIdentity_RejectsTheModule()
     {
-        ModuleException error = Assert.Throws<ModuleException>(() => ModuleComposition.Create(["workspace"],
-            [new("workspace", [], () => new ModuleDouble("other", []))]));
+        // Arrange
 
-        Assert.Equal("MOD014", error.Code);
+        // Act
+        Func<IReadOnlyList<IMcpModule>> act = () => Sut(["workspace"],
+            [new("workspace", [], () => new ModuleDouble("other", []))]);
+
+        // Assert
+        ModuleException error = (await Assert.That(act).ThrowsExactly<ModuleException>())!;
+
+        await Assert.That(error.Code).IsEqualTo("MOD014");
     }
 
     /// <summary>
     /// Keeps shutdown cancellation distinct from construction failures.
     /// </summary>
-    [Fact]
-    public void Create_CancelledFactory_PropagatesCancellation()
+    [Test]
+    public async Task Create_CancelledFactory_PropagatesCancellation()
     {
-        Assert.Throws<OperationCanceledException>(() => ModuleComposition.Create(["workspace"],
-            [new("workspace", [], () => throw new OperationCanceledException())]));
+        // Arrange
+
+        // Act
+        Func<IReadOnlyList<IMcpModule>> act = () => Sut(["workspace"],
+            [new("workspace", [], () => throw new OperationCanceledException())]);
+
+        // Assert
+        await Assert.That(act).ThrowsExactly<OperationCanceledException>();
     }
 
     /// <summary>
     /// Keeps the supported release inventory independent of its configuration parser.
     /// </summary>
-    [Fact]
-    public void BuiltInCatalog_ContainsTheSupportedFeatureIds()
+    [Test]
+    public async Task BuiltInCatalog_ContainsTheSupportedFeatureIds()
     {
-        Assert.Equal(new[] { "workspace", "index", "workspace-catalog", "reviews", "designer" },
-            ModuleCatalog.Registrations.Select(registration => registration.Id));
+        // Arrange
+
+        // Act
+        IEnumerable<string> actual = ModuleCatalog.Registrations.Select(registration => registration.Id);
+
+        // Assert
+        await Assert.That(actual).IsEquivalentTo(new[] { "workspace", "index", "workspace-catalog", "reviews", "designer" }, CollectionOrdering.Matching);
     }
 
     private static IMcpModule Make(string id, List<string> calls)

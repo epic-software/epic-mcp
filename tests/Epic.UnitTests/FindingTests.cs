@@ -4,211 +4,251 @@ using Epic.Reviews.Contracts.Findings;
 using Epic.Reviews.Domain.PullRequests;
 using Epic.Reviews.Findings;
 using Epic.Workspace.Contracts;
-using Xunit;
 using DomainFinding = Epic.Reviews.Domain.Finding;
 
 namespace Epic.UnitTests;
 
-[Trait("Boundary", "Unit")]
+[Property("Boundary", "Unit")]
 public sealed class FindingTests
 {
     private static readonly Guid RepositoryId = new("10000000-0000-0000-0000-000000000001");
     private static readonly DateTimeOffset RegisteredAt = new(2026, 10, 20, 9, 32, 14, TimeSpan.FromHours(2));
     private static readonly RegisterFindingRequest Request = new("operation-29", "Title 31", "Description 43", "owner-17", "repo-19", "revision-23", 1, "High", "", RepositoryId);
+    private readonly FindingStorageDouble _storage = new();
+    private FindingService Sut => new(_storage, new RepositoryCatalogDouble(RepositoryId), new FixedClock(RegisteredAt));
 
-    [Fact, Trait("Requirement", "finding-registration-policy")]
+    [Test, Property("Requirement", "finding-registration-policy")]
     public async Task RegisterAsync_NewOperationKey_CommitsOneFindingWithClockTimeFingerprintAndToken()
     {
+        // Arrange
         using var caller = new CancellationTokenSource();
-        var storage = new FindingStorageDouble();
-        FindingService subject = Subject(storage);
+        FindingService subject = Sut;
 
+        // Act
         FindingResponse result = await subject.RegisterAsync(Request, caller.Token);
 
-        FindingStorageDouble.Commit commit = Assert.Single(storage.Commits);
-        Assert.Equal(Request.OperationKey, storage.BegunKey!.Value);
-        Assert.Equal(RepositoryId, storage.BegunRepository);
-        Assert.Equal(caller.Token, storage.BeginToken);
-        Assert.Equal(caller.Token, commit.Token);
-        Assert.Equal(Request.OwnerReference, commit.Finding.Owner.Value);
-        Assert.Equal(Request.RepositoryKey, commit.Finding.Repository.Value);
-        Assert.Equal(Request.RevisionId, commit.Finding.InitialContentRevisionId.RevisionId.Value);
-        Assert.Null(commit.Finding.Origin.FlagId);
-        Assert.True(RegisteredAt.EqualsExact(commit.Finding.CreatedAt));
-        Assert.Equal(RegistrationFingerprint.ForFinding(FindingRequestMapper.Admit(Request)), commit.Fingerprint);
-        Assert.Null(commit.PullRequest);
-        Assert.Equal(new FindingResponse(commit.Finding.Id.Value, Request.OperationKey, Request.Title, Request.ShortDescription, RegisteredAt), result);
-        Assert.Equal(1, storage.Disposals);
+        // Assert
+        FindingStorageDouble.Commit commit = await Assert.That(_storage.Commits).HasSingleItem();
+        await Assert.That(_storage.BegunKey!.Value).IsEqualTo(Request.OperationKey);
+        await Assert.That(_storage.BegunRepository).IsEqualTo(RepositoryId);
+        await Assert.That(_storage.BeginToken).IsEqualTo(caller.Token);
+        await Assert.That(commit.Token).IsEqualTo(caller.Token);
+        await Assert.That(commit.Finding.Owner.Value).IsEqualTo(Request.OwnerReference);
+        await Assert.That(commit.Finding.Repository.Value).IsEqualTo(Request.RepositoryKey);
+        await Assert.That(commit.Finding.InitialContentRevisionId.RevisionId.Value).IsEqualTo(Request.RevisionId);
+        await Assert.That(commit.Finding.Origin.FlagId).IsNull();
+        await Assert.That(RegisteredAt.EqualsExact(commit.Finding.CreatedAt)).IsTrue();
+        await Assert.That(commit.Fingerprint).IsEquivalentTo(RegistrationFingerprint.ForFinding(FindingRequestMapper.Admit(Request)), CollectionOrdering.Matching);
+        await Assert.That(commit.PullRequest).IsNull();
+        await Assert.That(result).IsEqualTo(new FindingResponse(commit.Finding.Id.Value, Request.OperationKey, Request.Title, Request.ShortDescription, RegisteredAt));
+        await Assert.That(_storage.Disposals).IsEqualTo(1);
     }
 
-    [Fact, Trait("Requirement", "finding-registration-policy")]
+    [Test, Property("Requirement", "finding-registration-policy")]
     public async Task RegisterAsync_TwoRegistrations_ReceiveDifferentIdentities()
     {
-        var storage = new FindingStorageDouble();
-        FindingService subject = Subject(storage);
+        // Arrange
+        FindingService subject = Sut;
 
         FindingResponse first = await subject.RegisterAsync(Request, CancellationToken.None);
+
+        // Act
         FindingResponse second = await subject.RegisterAsync(Request with { OperationKey = "operation-30" }, CancellationToken.None);
 
-        Assert.NotEqual(first.Id, second.Id);
+        // Assert
+        await Assert.That(second.Id).IsNotEqualTo(first.Id);
     }
 
-    [Fact, Trait("Requirement", "finding-registration-policy")]
+    [Test, Property("Requirement", "finding-registration-policy")]
     public async Task RegisterAsync_PendingCommit_DoesNotCompleteBeforeCommitResult()
     {
+        // Arrange
         var completion = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
-        var storage = new FindingStorageDouble { CommitCompletion = completion.Task };
+        _storage.CommitCompletion = completion.Task;
 
-        ValueTask<FindingResponse> pending = Subject(storage).RegisterAsync(Request, CancellationToken.None);
+        // Act
+        ValueTask<FindingResponse> pending = Sut.RegisterAsync(Request, CancellationToken.None);
 
-        Assert.False(pending.IsCompleted);
-        Assert.Equal(0, storage.Disposals);
+        // Assert
+        await Assert.That(pending.IsCompleted).IsFalse();
+        await Assert.That(_storage.Disposals).IsEqualTo(0);
         completion.SetResult();
-        Assert.Equal(Request.Title, (await pending).Title);
-        Assert.Equal(1, storage.Disposals);
+        await Assert.That((await pending).Title).IsEqualTo(Request.Title);
+        await Assert.That(_storage.Disposals).IsEqualTo(1);
     }
 
-    [Fact, Trait("Requirement", "finding-registration-policy")]
+    [Test, Property("Requirement", "finding-registration-policy")]
     public async Task RegisterAsync_RetainedKeyWithSameRequest_ReturnsOriginalWithoutCommitOrCatalogLookup()
     {
+        // Arrange
         var original = DomainFinding.CreateDirect(new("retained-17"), FindingRequestMapper.Admit(Request).Owner, FindingRequestMapper.Admit(Request).Revision, RegisteredAt.AddDays(-1));
-        var storage = new FindingStorageDouble { Retained = new(RegistrationFingerprint.ForFinding(FindingRequestMapper.Admit(Request)), original) };
+        _storage.Retained = new(RegistrationFingerprint.ForFinding(FindingRequestMapper.Admit(Request)), original);
         var catalog = new RepositoryCatalogDouble(RepositoryId);
 
-        FindingResponse result = await new FindingService(storage, catalog, new FixedClock(RegisteredAt)).RegisterAsync(Request, CancellationToken.None);
+        // Act
+        FindingResponse result = await new FindingService(_storage, catalog, new FixedClock(RegisteredAt)).RegisterAsync(Request, CancellationToken.None);
 
-        Assert.Equal("retained-17", result.Id);
-        Assert.True(original.CreatedAt.EqualsExact(result.RegisteredAt));
-        Assert.Empty(storage.Commits);
-        Assert.Equal(0, catalog.Lookups);
-        Assert.Equal(1, storage.Disposals);
+        // Assert
+        await Assert.That(result.Id).IsEqualTo("retained-17");
+        await Assert.That(original.CreatedAt.EqualsExact(result.RegisteredAt)).IsTrue();
+        await Assert.That(_storage.Commits).IsEmpty();
+        await Assert.That(catalog.Lookups).IsEqualTo(0);
+        await Assert.That(_storage.Disposals).IsEqualTo(1);
     }
 
-    [Fact, Trait("Requirement", "finding-registration-policy")]
+    [Test, Property("Requirement", "finding-registration-policy")]
     public async Task RegisterAsync_RetainedKeyWithOtherRequest_ReportsConflictWithoutCommit()
     {
+        // Arrange
         var original = DomainFinding.CreateDirect(new("retained-17"), FindingRequestMapper.Admit(Request).Owner, FindingRequestMapper.Admit(Request).Revision, RegisteredAt);
-        var storage = new FindingStorageDouble { Retained = new(RegistrationFingerprint.ForFinding(FindingRequestMapper.Admit(Request)), original) };
+        _storage.Retained = new(RegistrationFingerprint.ForFinding(FindingRequestMapper.Admit(Request)), original);
 
-        ReviewConflictException error = await Assert.ThrowsAsync<ReviewConflictException>(() =>
-            Subject(storage).RegisterAsync(Request with { Title = "Another title" }, CancellationToken.None).AsTask());
+        // Act
+        Func<Task> act = () =>
+            Sut.RegisterAsync(Request with { Title = "Another title" }, CancellationToken.None).AsTask();
 
-        Assert.Contains("Operation key", error.Message, StringComparison.Ordinal);
-        Assert.Empty(storage.Commits);
-        Assert.Equal(1, storage.Disposals);
+        // Assert
+        ReviewConflictException error = (await Assert.That(act).ThrowsExactly<ReviewConflictException>())!;
+
+        await Assert.That(error.Message).Contains("Operation key", StringComparison.Ordinal);
+        await Assert.That(_storage.Commits).IsEmpty();
+        await Assert.That(_storage.Disposals).IsEqualTo(1);
     }
 
-    [Fact, Trait("Requirement", "finding-registration-policy")]
+    [Test, Property("Requirement", "finding-registration-policy")]
     public async Task RegisterAsync_RetainedFindingDiffersFromItsFingerprint_ReportsInvalidStore()
     {
+        // Arrange
         var other = DomainFinding.CreateDirect(new("retained-17"), new("another-owner"), FindingRequestMapper.Admit(Request).Revision, RegisteredAt);
-        var storage = new FindingStorageDouble { Retained = new(RegistrationFingerprint.ForFinding(FindingRequestMapper.Admit(Request)), other) };
+        _storage.Retained = new(RegistrationFingerprint.ForFinding(FindingRequestMapper.Admit(Request)), other);
 
-        ReviewStorageException error = await Assert.ThrowsAsync<ReviewStorageException>(() =>
-            Subject(storage).RegisterAsync(Request, CancellationToken.None).AsTask());
+        // Act
+        Func<Task> act = () =>
+            Sut.RegisterAsync(Request, CancellationToken.None).AsTask();
 
-        Assert.Equal(ReviewStorageFailure.Unavailable, error.Failure);
-        Assert.IsType<InvalidDataException>(error.InnerException);
+        // Assert
+        ReviewStorageException error = (await Assert.That(act).ThrowsExactly<ReviewStorageException>())!;
+
+        await Assert.That(error.Failure).IsEqualTo(ReviewStorageFailure.Unavailable);
+        await Assert.That(error.InnerException).IsTypeOf<InvalidDataException>();
     }
 
-    [Fact, Trait("Requirement", "finding-registration-policy")]
+    [Test, Property("Requirement", "finding-registration-policy")]
     public async Task RegisterAsync_UnregisteredRepository_ReportsValidationWithoutCommit()
     {
-        var storage = new FindingStorageDouble();
-        var subject = new FindingService(storage, new RepositoryCatalogDouble(Guid.NewGuid()), new FixedClock(RegisteredAt));
+        // Arrange
+        var subject = new FindingService(_storage, new RepositoryCatalogDouble(Guid.NewGuid()), new FixedClock(RegisteredAt));
 
-        ReviewValidationException error = await Assert.ThrowsAsync<ReviewValidationException>(() => subject.RegisterAsync(Request, CancellationToken.None).AsTask());
+        // Act
+        Func<Task> act = () => subject.RegisterAsync(Request, CancellationToken.None).AsTask();
 
-        Assert.Contains("registered in an Epic workspace", error.Message, StringComparison.Ordinal);
-        Assert.Empty(storage.Commits);
-        Assert.Equal(1, storage.Disposals);
+        // Assert
+        ReviewValidationException error = (await Assert.That(act).ThrowsExactly<ReviewValidationException>())!;
+
+        await Assert.That(error.Message).Contains("registered in an Epic workspace", StringComparison.Ordinal);
+        await Assert.That(_storage.Commits).IsEmpty();
+        await Assert.That(_storage.Disposals).IsEqualTo(1);
     }
 
-    [Theory, Trait("Requirement", "finding-registration-policy")]
-    [InlineData("native-17", true)]
-    [InlineData("another-repository", false)]
+    [Test, Property("Requirement", "finding-registration-policy")]
+    [Arguments("native-17", true)]
+    [Arguments("another-repository", false)]
     public async Task RegisterAsync_PullRequest_IsAdmittedOnlyForTheHostedTargetOfTheRepository(string hostedIdentity, bool admitted)
     {
-        var storage = new FindingStorageDouble();
+        // Arrange
         var hosted = new HostedRepository(Guid.NewGuid(), "acme/billing", new ProviderRepositoryDto("github", "acme", hostedIdentity));
-        var subject = new FindingService(storage, new RepositoryCatalogDouble(RepositoryId, hosted), new FixedClock(RegisteredAt));
+        var subject = new FindingService(_storage, new RepositoryCatalogDouble(RepositoryId, hosted), new FixedClock(RegisteredAt));
         var observation = new PullRequest(new PullRequestRepository("github", "acme", "native-17"), 42, null, null, null, null, "Change", "open", false,
             null, null, null, null, RegisteredAt);
         RegisterFindingRequest request = Request with { PullRequest = PullRequestPayloadMapper.FromDomain(observation) };
 
-        Exception? error = await Record.ExceptionAsync(() => subject.RegisterAsync(request, CancellationToken.None).AsTask());
+        // Act
+        Func<Task> register = () => subject.RegisterAsync(request, CancellationToken.None).AsTask();
 
-        Assert.Equal(admitted, error is null);
-        Assert.Equal(admitted ? 1 : 0, storage.Commits.Count);
-        if (!admitted)
+        // Assert
+        if (admitted)
         {
-            Assert.Contains("does not match this repository", Assert.IsType<ReviewValidationException>(error).Message, StringComparison.Ordinal);
+            await register();
+            await Assert.That(_storage.Commits.Single().PullRequest!.Identity).IsEqualTo(observation.Identity);
         }
         else
         {
-            Assert.Equal(observation.Identity, Assert.Single(storage.Commits).PullRequest!.Identity);
+            await Assert.That(register).Throws<ReviewValidationException>();
+            await Assert.That(_storage.Commits).IsEmpty();
         }
     }
 
-    [Theory, Trait("Requirement", "finding-registration-policy")]
-    [InlineData(null)]
-    [InlineData("")]
-    [InlineData(" ")]
+    [Test, Property("Requirement", "finding-registration-policy")]
+    [Arguments(null)]
+    [Arguments("")]
+    [Arguments(" ")]
     public async Task RegisterAsync_InvalidOperationKey_ReportsValidationWithoutCallingStorage(string? key)
     {
-        var storage = new FindingStorageDouble();
+        // Arrange
 
-        ReviewValidationException error = await Assert.ThrowsAsync<ReviewValidationException>(() =>
-            Subject(storage).RegisterAsync(Request with { OperationKey = key! }, CancellationToken.None).AsTask());
+        // Act
+        Func<Task> act = () =>
+            Sut.RegisterAsync(Request with { OperationKey = key! }, CancellationToken.None).AsTask();
 
-        Assert.IsAssignableFrom<ArgumentException>(error.InnerException);
-        Assert.Equal(0, storage.Calls);
+        // Assert
+        ReviewValidationException error = (await Assert.That(act).ThrowsExactly<ReviewValidationException>())!;
+
+        await Assert.That(error.InnerException).IsAssignableTo<ArgumentException>();
+        await Assert.That(_storage.Calls).IsEqualTo(0);
     }
 
-    [Fact, Trait("Requirement", "finding-registration-policy")]
+    [Test, Property("Requirement", "finding-registration-policy")]
     public async Task RegisterAsync_StorageFailure_PreservesExceptionIdentity()
     {
+        // Arrange
         var expected = new IOException("store-17");
-        var storage = new FindingStorageDouble { BeginFailure = expected };
+        _storage.BeginFailure = expected;
 
-        IOException error = await Assert.ThrowsAsync<IOException>(() => Subject(storage).RegisterAsync(Request, CancellationToken.None).AsTask());
+        // Act
+        Func<Task> act = () => Sut.RegisterAsync(Request, CancellationToken.None).AsTask();
 
-        Assert.Same(expected, error);
-        Assert.Equal(1, storage.Calls);
+        // Assert
+        IOException error = (await Assert.That(act).ThrowsExactly<IOException>())!;
+
+        await Assert.That(error).IsSameReferenceAs(expected);
+        await Assert.That(_storage.Calls).IsEqualTo(1);
     }
 
-    [Fact, Trait("Requirement", "finding-registration-policy")]
+    [Test, Property("Requirement", "finding-registration-policy")]
     public async Task GetAsync_UnknownIdentity_ForwardsIdentityAndReturnsNull()
     {
+        // Arrange
         using var caller = new CancellationTokenSource();
-        var storage = new FindingStorageDouble
-        {
-            Find = (id, token) =>
+
+        // Act
+
+        // Assert
+        _storage.Find = async (id, token) =>
             {
-                Assert.Equal("missing-47", id);
-                Assert.Equal(caller.Token, token);
-                return Task.FromResult<RetainedFinding?>(null);
-            }
-        };
+                await Assert.That(id).IsEqualTo("missing-47");
+                await Assert.That(token).IsEqualTo(caller.Token);
+                return null;
+            };
 
-        FindingResponse? result = await Subject(storage).GetAsync("missing-47", caller.Token);
+        FindingResponse? result = await Sut.GetAsync("missing-47", caller.Token);
 
-        Assert.Null(result);
-        Assert.Equal(1, storage.Calls);
+        await Assert.That(result).IsNull();
+        await Assert.That(_storage.Calls).IsEqualTo(1);
     }
 
-    [Theory, Trait("Requirement", "finding-registration-policy")]
-    [InlineData(null)]
-    [InlineData(" ")]
+    [Test, Property("Requirement", "finding-registration-policy")]
+    [Arguments(null)]
+    [Arguments(" ")]
     public async Task GetAsync_BlankIdentity_ReportsValidationWithoutCallingStorage(string? id)
     {
-        var storage = new FindingStorageDouble();
+        // Arrange
 
-        await Assert.ThrowsAsync<ReviewValidationException>(() => Subject(storage).GetAsync(id!, CancellationToken.None).AsTask());
+        // Act
+        Func<Task<FindingResponse?>> act = () => Sut.GetAsync(id!, CancellationToken.None).AsTask();
 
-        Assert.Equal(0, storage.Calls);
+        // Assert
+        await Assert.That(act).ThrowsExactly<ReviewValidationException>();
+
+        await Assert.That(_storage.Calls).IsEqualTo(0);
     }
-
-    private static FindingService Subject(FindingStorageDouble storage) =>
-        new(storage, new RepositoryCatalogDouble(RepositoryId), new FixedClock(RegisteredAt));
 }

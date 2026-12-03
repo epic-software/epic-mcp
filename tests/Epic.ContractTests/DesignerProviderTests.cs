@@ -1,6 +1,7 @@
 using System.Collections.Concurrent;
 using System.IO.Compression;
 using System.Net;
+using System.Net.Http.Headers;
 using System.Text;
 using Epic.Designer;
 using Epic.Designer.Contracts;
@@ -9,7 +10,6 @@ using Epic.Testing;
 using Epic.Workspace.Contracts;
 using Epic.Workspace.Contracts.WorkItems;
 using Epic.Workspace.Data.Providers;
-using Xunit;
 
 namespace Epic.ContractTests;
 
@@ -18,6 +18,8 @@ namespace Epic.ContractTests;
 /// </summary>
 public sealed class DesignerProviderTests
 {
+    private static Func<string, Uri, Uri> Sut => HostedRepositoryReader.NormalizeEndpoint;
+
     private const string Head = "1111111111111111111111111111111111111111";
     private const string RootTree = "2222222222222222222222222222222222222222";
     private const string ChildTree = "3333333333333333333333333333333333333333";
@@ -26,53 +28,62 @@ public sealed class DesignerProviderTests
     private const string RefName = "refs/heads/main";
     private const string Path = "src/Quote.cs";
     private const string File = "  first\r\n  second\r\nthird";
-    private static CancellationToken Cancellation => TestContext.Current.CancellationToken;
+    private static CancellationToken Cancellation => TestContext.Current!.Execution.CancellationToken;
 
     /// <summary>
     /// Accepts an empty blob only when the provider confirms a full response.
     /// </summary>
-    [Theory]
-    [InlineData(HttpStatusCode.OK)]
-    [InlineData(HttpStatusCode.NoContent)]
-    [InlineData(HttpStatusCode.PartialContent)]
+    [Test]
+    [Arguments(HttpStatusCode.OK)]
+    [Arguments(HttpStatusCode.NoContent)]
+    [Arguments(HttpStatusCode.PartialContent)]
     [EpicRequirement("designer-complete-hosted-reads")]
     public async Task BlobRead_RequiresCompleteResponse(HttpStatusCode status)
     {
+        // Arrange
         var connection = new WorkspaceProviderConnection(Guid.NewGuid(), Guid.NewGuid(), "GitHub", new("https://github.com"));
         var route = new Uri("https://api.github.com/repositories/42/git/blobs/example");
+
+        // Act
         using var http = new HostedProviderHttp(new HttpClient(new CallbackHandler(_ => new HttpResponseMessage(status)
         {
             Content = new ByteArrayContent(status == HttpStatusCode.PartialContent ? [(byte)65] : [])
         })), new ProviderCredentialScopes(null, _ => null));
 
+        // Assert
         if (status == HttpStatusCode.OK)
         {
-            Assert.Empty(await http.BlobAsync(connection, route, "application/vnd.github.raw+json", 32, Cancellation));
+            await Assert.That(await http.BlobAsync(connection, route, "application/vnd.github.raw+json", 32, Cancellation)).IsEmpty();
         }
         else
         {
-            WorkspaceProviderException failure = await Assert.ThrowsAsync<WorkspaceProviderException>(() =>
-                http.BlobAsync(connection, route, "application/vnd.github.raw+json", 32, Cancellation));
-            Assert.Equal(WorkspaceProviderFailure.Unavailable, failure.Failure);
+            WorkspaceProviderException failure = (await Assert.That(() =>
+                http.BlobAsync(connection, route, "application/vnd.github.raw+json", 32, Cancellation)).ThrowsExactly<WorkspaceProviderException>())!;
+            await Assert.That(failure.Failure).IsEqualTo(WorkspaceProviderFailure.Unavailable);
         }
     }
 
     /// <summary>
     /// Distinguishes a secondary throttle from an anonymous refusal even without retry headers.
     /// </summary>
-    [Theory]
-    [InlineData("""{"message":"You have exceeded a secondary rate limit."}""", false, WorkspaceProviderFailure.Unavailable)]
-    [InlineData("""{"message":"Resource not accessible."}""", false, WorkspaceProviderFailure.NotFound)]
-    [InlineData("{", false, WorkspaceProviderFailure.NotFound)]
-    [InlineData("""{"message":"You have exceeded a secondary rate limit."}""", true, WorkspaceProviderFailure.NotFound)]
+    [Test]
+    [Arguments("""{"message":"You have exceeded a secondary rate limit."}""", false, WorkspaceProviderFailure.Unavailable)]
+    [Arguments("""{"message":"Resource not accessible."}""", false, WorkspaceProviderFailure.NotFound)]
+    [Arguments("{", false, WorkspaceProviderFailure.NotFound)]
+    [Arguments("""{"message":"You have exceeded a secondary rate limit."}""", true, WorkspaceProviderFailure.NotFound)]
     [EpicRequirement("designer-github-secondary-throttling")]
     public async Task AnonymousGitHubForbidden_RecognizesOnlyABoundedThrottleMessage(string body, bool oversized,
         WorkspaceProviderFailure expected)
     {
+        // Arrange
+
+        // Act
         var connection = new WorkspaceProviderConnection(Guid.NewGuid(), Guid.NewGuid(), "GitHub", new("https://github.com"));
-        using var reader = new HostedRepositoryReader(new HttpClient(new CallbackHandler(request =>
+
+        // Assert
+        using var reader = new HostedRepositoryReader(new HttpClient(new CallbackHandler(async request =>
         {
-            Assert.Null(request.Headers.Authorization);
+            await Assert.That(request.Headers.Authorization).IsNull();
             var response = new HttpResponseMessage(HttpStatusCode.Forbidden)
             {
                 Content = new StringContent(oversized ? body.PadRight(32 * 1024) : body, Encoding.UTF8, "application/json")
@@ -81,31 +92,36 @@ public sealed class DesignerProviderTests
             return response;
         })), new ProviderCredentialScopes(null, _ => null));
 
-        WorkspaceProviderException failure = await Assert.ThrowsAsync<WorkspaceProviderException>(() =>
-            reader.ResolveAsync(connection, "owner/repository", Cancellation));
-        Assert.Equal(expected, failure.Failure);
+        WorkspaceProviderException failure = (await Assert.That(() =>
+            reader.ResolveAsync(connection, "owner/repository", Cancellation)).ThrowsExactly<WorkspaceProviderException>())!;
+        await Assert.That(failure.Failure).IsEqualTo(expected);
     }
 
     /// <summary>
     /// Requires an exact Azure Repos match or a complete search before deciding whether a ref exists.
     /// </summary>
-    [Theory]
-    [InlineData(HttpStatusCode.OK, true, null, null)]
-    [InlineData(HttpStatusCode.OK, false, null, WorkspaceProviderFailure.NotFound)]
-    [InlineData(HttpStatusCode.NotFound, false, null, WorkspaceProviderFailure.Unavailable)]
-    [InlineData(HttpStatusCode.PartialContent, true, null, WorkspaceProviderFailure.Unavailable)]
-    [InlineData(HttpStatusCode.OK, false, "next+page&check", WorkspaceProviderFailure.Unavailable)]
+    [Test]
+    [Arguments(HttpStatusCode.OK, true, null, null)]
+    [Arguments(HttpStatusCode.OK, false, null, WorkspaceProviderFailure.NotFound)]
+    [Arguments(HttpStatusCode.NotFound, false, null, WorkspaceProviderFailure.Unavailable)]
+    [Arguments(HttpStatusCode.PartialContent, true, null, WorkspaceProviderFailure.Unavailable)]
+    [Arguments(HttpStatusCode.OK, false, "next+page&check", WorkspaceProviderFailure.Unavailable)]
     [EpicRequirement("designer-complete-hosted-reads")]
     public async Task AzureReposHead_FollowsContinuationUntilExactMatchOrExhaustion(HttpStatusCode finalStatus, bool exact,
         string? finalToken, WorkspaceProviderFailure? expectedFailure)
     {
+        // Arrange
         const string continuation = "next+page&check";
         (WorkspaceProviderConnection connection, ResolvedHostedRepository repository) = AzureRepo();
+
+        // Act
         var queries = new List<string>();
-        using var reader = new HostedRepositoryReader(new HttpClient(new CallbackHandler(request =>
+
+        // Assert
+        using var reader = new HostedRepositoryReader(new HttpClient(new CallbackHandler(async request =>
         {
             queries.Add(request.RequestUri!.Query);
-            Assert.InRange(queries.Count, 1, 2);
+            await Assert.That(queries.Count).IsBetween(1, 2);
             return queries.Count == 1
                 ? RefPage(HttpStatusCode.OK, false, continuation)
                 : RefPage(finalStatus, exact, finalToken);
@@ -113,64 +129,71 @@ public sealed class DesignerProviderTests
 
         if (expectedFailure is { } expected)
         {
-            WorkspaceProviderException failure = await Assert.ThrowsAsync<WorkspaceProviderException>(() =>
-                reader.ReadHeadAsync(connection, repository, "refs/heads/main", Cancellation));
-            Assert.Equal(expected, failure.Failure);
+            WorkspaceProviderException failure = (await Assert.That(() =>
+                reader.ReadHeadAsync(connection, repository, "refs/heads/main", Cancellation)).ThrowsExactly<WorkspaceProviderException>())!;
+            await Assert.That(failure.Failure).IsEqualTo(expected);
         }
         else
         {
-            Assert.Equal("0123456789abcdef0123456789abcdef01234567",
-                await reader.ReadHeadAsync(connection, repository, "refs/heads/main", Cancellation));
+            await Assert.That(await reader.ReadHeadAsync(connection, repository, "refs/heads/main", Cancellation)).IsEqualTo("0123456789abcdef0123456789abcdef01234567");
         }
 
-        Assert.Equal(2, queries.Count);
-        Assert.All(queries, query => Assert.Contains("filter=heads%2Fmain", query, StringComparison.Ordinal));
-        Assert.DoesNotContain("continuationToken=", queries[0], StringComparison.Ordinal);
-        Assert.Contains("continuationToken=next%2Bpage%26check", queries[1], StringComparison.Ordinal);
+        await Assert.That(queries.Count).IsEqualTo(2);
+        foreach (var query in queries)
+        {
+            await Assert.That(query).Contains("filter=heads%2Fmain", StringComparison.Ordinal);
+        }
+        await Assert.That(queries[0]).DoesNotContain("continuationToken=", StringComparison.Ordinal);
+        await Assert.That(queries[1]).Contains("continuationToken=next%2Bpage%26check", StringComparison.Ordinal);
     }
 
     /// <summary>
     /// Distinguishes a truncated search from a complete result on the last allowed page.
     /// </summary>
-    [Theory]
-    [InlineData(true, null)]
-    [InlineData(false, WorkspaceProviderFailure.NotFound)]
-    [InlineData(false, WorkspaceProviderFailure.Unavailable)]
+    [Test]
+    [Arguments(true, null)]
+    [Arguments(false, WorkspaceProviderFailure.NotFound)]
+    [Arguments(false, WorkspaceProviderFailure.Unavailable)]
     [EpicRequirement("designer-complete-hosted-reads")]
     public async Task AzureReposHead_BoundsDistinctContinuationTokens(bool exact, WorkspaceProviderFailure? failure)
     {
+        // Arrange
         (WorkspaceProviderConnection connection, ResolvedHostedRepository repository) = AzureRepo();
+
+        // Act
         int reads = 0;
-        using var reader = new HostedRepositoryReader(new HttpClient(new CallbackHandler(_ =>
+
+        // Assert
+        using var reader = new HostedRepositoryReader(new HttpClient(new CallbackHandler(async _ =>
         {
             int page = ++reads;
-            Assert.InRange(page, 1, 8);
+            await Assert.That(page).IsBetween(1, 8);
             return RefPage(HttpStatusCode.OK, page == 8 && exact,
                 page < 8 || failure == WorkspaceProviderFailure.Unavailable ? $"page-{page}" : null);
         })), new ProviderCredentialScopes(null, _ => null));
 
         if (failure is { } expected)
         {
-            WorkspaceProviderException error = await Assert.ThrowsAsync<WorkspaceProviderException>(() =>
-                reader.ReadHeadAsync(connection, repository, "refs/heads/main", Cancellation));
-            Assert.Equal(expected, error.Failure);
+            WorkspaceProviderException error = (await Assert.That(() =>
+                reader.ReadHeadAsync(connection, repository, "refs/heads/main", Cancellation)).ThrowsExactly<WorkspaceProviderException>())!;
+            await Assert.That(error.Failure).IsEqualTo(expected);
         }
         else
         {
-            Assert.Equal("0123456789abcdef0123456789abcdef01234567",
-                await reader.ReadHeadAsync(connection, repository, "refs/heads/main", Cancellation));
+            await Assert.That(await reader.ReadHeadAsync(connection, repository, "refs/heads/main", Cancellation)).IsEqualTo("0123456789abcdef0123456789abcdef01234567");
         }
 
-        Assert.Equal(8, reads);
+        await Assert.That(reads).IsEqualTo(8);
     }
 
     /// <summary>
     /// Preserves the caller's cancellation during a continuation request.
     /// </summary>
-    [Fact]
+    [Test]
     [EpicRequirement("designer-complete-hosted-reads")]
     public async Task AzureReposHead_CancellationDuringContinuationPropagates()
     {
+        // Arrange
         (WorkspaceProviderConnection connection, ResolvedHostedRepository repository) = AzureRepo();
         using var stop = CancellationTokenSource.CreateLinkedTokenSource(Cancellation);
         int requests = 0;
@@ -185,9 +208,13 @@ public sealed class DesignerProviderTests
             return RefPage(HttpStatusCode.OK, false, "next");
         })), new ProviderCredentialScopes(null, _ => null));
 
-        await Assert.ThrowsAnyAsync<OperationCanceledException>(() =>
-            reader.ReadHeadAsync(connection, repository, "refs/heads/main", stop.Token));
-        Assert.Equal(2, requests);
+        // Act
+        Func<Task> act = () =>
+            reader.ReadHeadAsync(connection, repository, "refs/heads/main", stop.Token);
+
+        // Assert
+        await Assert.That(act).Throws<OperationCanceledException>();
+        await Assert.That(requests).IsEqualTo(2);
     }
 
     private static (WorkspaceProviderConnection Connection, ResolvedHostedRepository Repository) AzureRepo()
@@ -218,10 +245,11 @@ public sealed class DesignerProviderTests
     /// <summary>
     /// Attaches the operator credential only when both the workspace and endpoint are approved.
     /// </summary>
-    [Fact]
+    [Test]
     [EpicRequirement("designer-scoped-credentials")]
     public async Task AzureDevOpsCredential_RequiresTheApprovedWorkspaceAndEndpoint()
     {
+        // Arrange
         var workspace = Guid.NewGuid();
         var scopes = new ProviderCredentialScopes($"{workspace:D}=https://dev.azure.com/approved", name =>
             name == "EPIC_ADO_PAT" ? "synthetic-token" : null);
@@ -233,34 +261,39 @@ public sealed class DesignerProviderTests
         })), scopes);
 
         var connection = new WorkspaceProviderConnection(Guid.NewGuid(), workspace, "AzureDevOps", new("https://dev.azure.com/approved"));
+
+        // Act
         WorkspaceProviderConnection[] candidates =
         [
             connection,
             connection with { ServiceUrl = new Uri("https://dev.azure.com/other") },
             connection with { WorkspaceId = Guid.NewGuid() }
         ];
+
+        // Assert
         foreach (WorkspaceProviderConnection candidate in candidates)
         {
-            await Assert.ThrowsAsync<DesignerNotFoundException>(() => reader.ResolveAsync(candidate, "Project/Repo", Cancellation));
+            await Assert.That(() => reader.ResolveAsync(candidate, "Project/Repo", Cancellation)).ThrowsExactly<DesignerNotFoundException>();
         }
 
-        Assert.Equal(new[] { "Basic", null, null }, seen.Select(item => item.Scheme));
-        Assert.StartsWith("/approved/", seen[0].Path, StringComparison.Ordinal);
-        Assert.StartsWith("/other/", seen[1].Path, StringComparison.Ordinal);
+        await Assert.That(seen.Select(item => item.Scheme)).IsEquivalentTo(new[] { "Basic", null, null }, CollectionOrdering.Matching);
+        await Assert.That(seen[0].Path).StartsWith("/approved/", StringComparison.Ordinal);
+        await Assert.That(seen[1].Path).StartsWith("/other/", StringComparison.Ordinal);
     }
 
     /// <summary>
     /// Reports a refused credential as an outage and keeps an anonymous refusal hidden.
     /// </summary>
-    [Theory]
-    [InlineData("GitHub", "https://github.com", "EPIC_GITHUB_TOKEN", "owner/repository", HttpStatusCode.Unauthorized, "Bearer")]
-    [InlineData("AzureDevOps", "https://dev.azure.com/approved", "EPIC_ADO_PAT", "Project/Repo", HttpStatusCode.Unauthorized, "Basic")]
-    [InlineData("GitHub", "https://github.com", "EPIC_GITHUB_TOKEN", "owner/repository", HttpStatusCode.Forbidden, "Bearer")]
-    [InlineData("AzureDevOps", "https://dev.azure.com/approved", "EPIC_ADO_PAT", "Project/Repo", HttpStatusCode.Forbidden, "Basic")]
+    [Test]
+    [Arguments("GitHub", "https://github.com", "EPIC_GITHUB_TOKEN", "owner/repository", HttpStatusCode.Unauthorized, "Bearer")]
+    [Arguments("AzureDevOps", "https://dev.azure.com/approved", "EPIC_ADO_PAT", "Project/Repo", HttpStatusCode.Unauthorized, "Basic")]
+    [Arguments("GitHub", "https://github.com", "EPIC_GITHUB_TOKEN", "owner/repository", HttpStatusCode.Forbidden, "Bearer")]
+    [Arguments("AzureDevOps", "https://dev.azure.com/approved", "EPIC_ADO_PAT", "Project/Repo", HttpStatusCode.Forbidden, "Basic")]
     [EpicRequirement("designer-scoped-credentials")]
     public async Task RefusedCredential_ReportsTheSourceUnavailable(string provider, string endpoint, string variable, string locator,
         HttpStatusCode refusal, string scheme)
     {
+        // Arrange
         var workspace = Guid.NewGuid();
         var scopes = new ProviderCredentialScopes($"{workspace:D}={endpoint}", name => name == variable ? "expired-token" : null);
         var schemes = new List<string?>();
@@ -271,98 +304,118 @@ public sealed class DesignerProviderTests
         })), scopes);
         var approved = new WorkspaceProviderConnection(Guid.NewGuid(), workspace, provider, new(endpoint));
 
-        await Assert.ThrowsAsync<DesignerSourceException>(() => reader.ResolveAsync(approved, locator, Cancellation));
-        await Assert.ThrowsAsync<DesignerNotFoundException>(() =>
-            reader.ResolveAsync(approved with { WorkspaceId = Guid.NewGuid() }, locator, Cancellation));
-        Assert.Equal(new[] { scheme, null }, schemes);
+        // Act
+        Func<Task> act = () => reader.ResolveAsync(approved, locator, Cancellation);
+
+        // Assert
+        await Assert.That(act).ThrowsExactly<DesignerSourceException>();
+        await Assert.That(() =>
+            reader.ResolveAsync(approved with { WorkspaceId = Guid.NewGuid() }, locator, Cancellation)).ThrowsExactly<DesignerNotFoundException>();
+        await Assert.That(schemes).IsEquivalentTo(new[] { scheme, null }, CollectionOrdering.Matching);
     }
 
     /// <summary>
     /// Names the variable and the entry when the operator's approval list cannot be read, without repeating its value.
     /// </summary>
-    [Theory]
-    [InlineData("""[{"workspaceId":"workspace","serviceUrl":"https://github.com/"}]""", 1)]
-    [InlineData("10000000-0000-0000-0000-000000000010", 1)]
-    [InlineData("not-a-workspace=https://github.com", 1)]
-    [InlineData("00000000-0000-0000-0000-000000000000=https://github.com", 1)]
-    [InlineData("10000000-0000-0000-0000-000000000010=github.com", 1)]
-    [InlineData("10000000-0000-0000-0000-000000000010=https://github.com/acme", 1)]
-    [InlineData("10000000-0000-0000-0000-000000000010=https://github.com,10000000-0000-0000-0000-000000000010=https://example.com/secret", 2)]
+    [Test]
+    [Arguments("""[{"workspaceId":"workspace","serviceUrl":"https://github.com/"}]""", 1)]
+    [Arguments("10000000-0000-0000-0000-000000000010", 1)]
+    [Arguments("not-a-workspace=https://github.com", 1)]
+    [Arguments("00000000-0000-0000-0000-000000000000=https://github.com", 1)]
+    [Arguments("10000000-0000-0000-0000-000000000010=github.com", 1)]
+    [Arguments("10000000-0000-0000-0000-000000000010=https://github.com/acme", 1)]
+    [Arguments("10000000-0000-0000-0000-000000000010=https://github.com,10000000-0000-0000-0000-000000000010=https://example.com/secret", 2)]
     [EpicRequirement("designer-scoped-credentials")]
-    public void MalformedScopes_NameTheVariableAndTheEntry(string configured, int entry)
+    public async Task MalformedScopes_NameTheVariableAndTheEntry(string configured, int entry)
     {
-        InvalidOperationException failure = Assert.Throws<InvalidOperationException>(() => new ProviderCredentialScopes(configured, _ => null));
+        // Arrange
 
-        Assert.StartsWith($"EPIC_PROVIDER_CREDENTIAL_SCOPES entry {entry} is invalid.", failure.Message, StringComparison.Ordinal);
-        Assert.DoesNotContain("secret", failure.Message, StringComparison.Ordinal);
-        Assert.DoesNotContain("acme", failure.Message, StringComparison.Ordinal);
+        // Act
+        Func<ProviderCredentialScopes> act = () => new ProviderCredentialScopes(configured, _ => null);
+
+        // Assert
+        InvalidOperationException failure = (await Assert.That(act).ThrowsExactly<InvalidOperationException>())!;
+
+        await Assert.That(failure.Message).StartsWith($"EPIC_PROVIDER_CREDENTIAL_SCOPES entry {entry} is invalid.", StringComparison.Ordinal);
+        await Assert.That(failure.Message).DoesNotContain("secret", StringComparison.Ordinal);
+        await Assert.That(failure.Message).DoesNotContain("acme", StringComparison.Ordinal);
     }
 
     /// <summary>
     /// Admits only GitHub and an Azure DevOps Services organization, and never keeps the host the caller wrote.
     /// </summary>
-    [Theory]
-    [InlineData("GitHub", "https://GitHub.com", "https://github.com/")]
-    [InlineData("AzureDevOps", "https://dev.azure.com/Approved/", "https://dev.azure.com/approved/")]
-    [InlineData("AzureDevOps", "https://approved.visualstudio.com", "https://dev.azure.com/approved/")]
-    [InlineData("GitHub", "http://github.com", null)]
-    [InlineData("GitHub", "https://github.com:8443", null)]
-    [InlineData("GitHub", "https://token@github.com", null)]
-    [InlineData("GitHub", "https://github.com/?next=1", null)]
-    [InlineData("GitHub", "https://github.com/#fragment", null)]
-    [InlineData("GitHub", "https://github.com/acme", null)]
-    [InlineData("GitHub", "https://github.com.example.org", null)]
-    [InlineData("GitHub", "https://dev.azure.com/approved", null)]
-    [InlineData("AzureDevOps", "https://github.com", null)]
-    [InlineData("AzureDevOps", "https://dev.azure.com", null)]
-    [InlineData("AzureDevOps", "https://dev.azure.com/approved/project", null)]
-    [InlineData("AzureDevOps", "https://approved.visualstudio.com/project", null)]
-    [InlineData("AzureDevOps", "https://dev.azure.com//Approved//", "https://dev.azure.com/approved/")]
-    [InlineData("AzureDevOps", "https://dev.azure.com/approved_team", null)]
-    [InlineData("AzureDevOps", "https://dev.azure.com/approved%20team", null)]
-    [InlineData("AzureDevOps", "https://approved.visualstudio.com//", null)]
-    [InlineData("AzureDevOps", "https://approved.visualstudio.com.example.org", null)]
-    [InlineData("AzureDevOps", "https://app.roved.visualstudio.com", null)]
-    [InlineData("Bitbucket", "https://bitbucket.org", null)]
+    [Test]
+    [Arguments("GitHub", "https://GitHub.com", "https://github.com/")]
+    [Arguments("AzureDevOps", "https://dev.azure.com/Approved/", "https://dev.azure.com/approved/")]
+    [Arguments("AzureDevOps", "https://approved.visualstudio.com", "https://dev.azure.com/approved/")]
+    [Arguments("GitHub", "http://github.com", null)]
+    [Arguments("GitHub", "https://github.com:8443", null)]
+    [Arguments("GitHub", "https://token@github.com", null)]
+    [Arguments("GitHub", "https://github.com/?next=1", null)]
+    [Arguments("GitHub", "https://github.com/#fragment", null)]
+    [Arguments("GitHub", "https://github.com/acme", null)]
+    [Arguments("GitHub", "https://github.com.example.org", null)]
+    [Arguments("GitHub", "https://dev.azure.com/approved", null)]
+    [Arguments("AzureDevOps", "https://github.com", null)]
+    [Arguments("AzureDevOps", "https://dev.azure.com", null)]
+    [Arguments("AzureDevOps", "https://dev.azure.com/approved/project", null)]
+    [Arguments("AzureDevOps", "https://approved.visualstudio.com/project", null)]
+    [Arguments("AzureDevOps", "https://dev.azure.com//Approved//", "https://dev.azure.com/approved/")]
+    [Arguments("AzureDevOps", "https://dev.azure.com/approved_team", null)]
+    [Arguments("AzureDevOps", "https://dev.azure.com/approved%20team", null)]
+    [Arguments("AzureDevOps", "https://approved.visualstudio.com//", null)]
+    [Arguments("AzureDevOps", "https://approved.visualstudio.com.example.org", null)]
+    [Arguments("AzureDevOps", "https://app.roved.visualstudio.com", null)]
+    [Arguments("Bitbucket", "https://bitbucket.org", null)]
     [EpicRequirement("designer-scoped-credentials")]
-    public void ProviderEndpoint_IsNormalizedToAKnownHostOrRejected(string provider, string address, string? normalized)
+    public async Task ProviderEndpoint_IsNormalizedToAKnownHostOrRejected(string provider, string address, string? normalized)
     {
+
+        // Act
+        // Arrange
+        // Assert
         if (normalized is null)
         {
-            Assert.Equal(WorkspaceProviderFailure.InvalidRequest, Assert.Throws<WorkspaceProviderException>(() =>
-                HostedRepositoryReader.NormalizeEndpoint(provider, new Uri(address))).Failure);
+            await Assert.That(((await Assert.That(() =>
+                Sut(provider, new Uri(address))).ThrowsExactly<WorkspaceProviderException>())!).Failure).IsEqualTo(WorkspaceProviderFailure.InvalidRequest);
             return;
         }
 
-        Assert.Equal(normalized, HostedRepositoryReader.NormalizeEndpoint(provider, new Uri(address)).AbsoluteUri);
+        await Assert.That(Sut(provider, new Uri(address)).AbsoluteUri).IsEqualTo(normalized);
     }
 
     /// <summary>
     /// Gives a provider without a credential of its own public access only.
     /// </summary>
-    [Fact]
+    [Test]
     [EpicRequirement("designer-scoped-credentials")]
-    public void UnknownProvider_NeverReceivesAnotherProvidersCredential()
+    public async Task UnknownProvider_NeverReceivesAnotherProvidersCredential()
     {
+        // Arrange
         var workspace = Guid.NewGuid();
         var scopes = new ProviderCredentialScopes($"{workspace:D}=https://dev.azure.com/approved", _ => "synthetic-token");
         var connection = new WorkspaceProviderConnection(Guid.NewGuid(), workspace, "AzureDevOps", new("https://dev.azure.com/approved"));
 
-        Assert.NotNull(scopes.For(connection));
-        Assert.Null(scopes.For(connection with { Provider = "Bitbucket" }));
+        // Act
+        AuthenticationHeaderValue? actual = scopes.For(connection);
+
+        // Assert
+        await Assert.That(actual).IsNotNull();
+        await Assert.That(scopes.For(connection with { Provider = "Bitbucket" })).IsNull();
     }
 
     /// <summary>
     /// Proves that exact line endings and the last path change come from the requested commit through either provider.
     /// </summary>
-    [Theory]
-    [InlineData(true, "\r\n", "\r\n")]
-    [InlineData(false, "\n", "\n")]
-    [InlineData(true, "\r", "\r\n")]
-    [InlineData(false, "\r", "\r")]
+    [Test]
+    [Arguments(true, "\r\n", "\r\n")]
+    [Arguments(false, "\n", "\n")]
+    [Arguments(true, "\r", "\r\n")]
+    [Arguments(false, "\r", "\r")]
     [EpicRequirement("designer-bounded-provider-reads")]
     public async Task EvidenceTransport_UsesPinnedFileAndPathHistory(bool github, string firstEnding, string secondEnding)
     {
+        // Arrange
         var workspace = Guid.NewGuid();
         var source = Guid.NewGuid();
         string provider = github ? "GitHub" : "AzureDevOps";
@@ -377,30 +430,35 @@ public sealed class DesignerProviderTests
         var resolved = new ResolvedHostedRepository(new(github ? "github" : "ado", endpoint.AbsoluteUri, repositoryId), "owner/pricing",
             "pricing", new("https://github.com/owner/pricing.git"));
 
-        Assert.Equal(Head, await reader.ReadHeadAsync(connection, resolved, RefName, Cancellation));
+        // Act
+        var actual = await reader.ReadHeadAsync(connection, resolved, RefName, Cancellation);
+
+        // Assert
+        await Assert.That(actual).IsEqualTo(Head);
         var baseline = new GitSourceBaseline(source, RefName, Head, DateTimeOffset.UnixEpoch);
         CodeLocation[] evidence = await reader.ReadLocationsAsync(connection, resolved, baseline,
             [new(Path, 1, 2, "Explains pricing."), new(Path, 3, 3, "Finishes pricing.")], Cancellation);
 
-        Assert.Equal($"  first{firstEnding}  second{secondEnding}", evidence[0].Excerpt);
-        Assert.Equal("third", evidence[1].Excerpt);
-        Assert.All(evidence, item =>
+        await Assert.That(evidence[0].Excerpt).IsEqualTo($"  first{firstEnding}  second{secondEnding}");
+        await Assert.That(evidence[1].Excerpt).IsEqualTo("third");
+        foreach (CodeLocation item in evidence)
         {
-            Assert.Equal(LastChange, item.LastChangedCommit);
-            Assert.Equal(source, item.GitRepositorySourceId);
-        });
-        Assert.Single(fileRoutes);
+            await Assert.That(item.LastChangedCommit).IsEqualTo(LastChange);
+            await Assert.That(item.GitRepositorySourceId).IsEqualTo(source);
+        }
+        await Assert.That(fileRoutes).HasSingleItem();
     }
 
     /// <summary>
     /// Rejects oversized provider responses and signals rate limiting as an availability failure.
     /// </summary>
-    [Theory]
-    [InlineData(HttpStatusCode.TooManyRequests)]
-    [InlineData(HttpStatusCode.OK)]
+    [Test]
+    [Arguments(HttpStatusCode.TooManyRequests)]
+    [Arguments(HttpStatusCode.OK)]
     [EpicRequirement("designer-bounded-provider-reads")]
     public async Task ProviderFailures_ReportUnavailableWithinTheReadBudget(HttpStatusCode status)
     {
+        // Arrange
         var connection = new WorkspaceProviderConnection(Guid.NewGuid(), Guid.NewGuid(), "GitHub", new("https://github.com"));
         using var reader = new GitSourceOverProviders(new HttpClient(new CallbackHandler(_ =>
             new HttpResponseMessage(status)
@@ -408,21 +466,26 @@ public sealed class DesignerProviderTests
                 Content = new ByteArrayContent(new byte[HostedProviderHttp.ResponseLimit + 1])
             })), new ProviderCredentialScopes(null, _ => null));
 
-        await Assert.ThrowsAsync<DesignerSourceException>(() => reader.ResolveAsync(connection, "owner/repository", Cancellation));
+        // Act
+        Func<Task> act = () => reader.ResolveAsync(connection, "owner/repository", Cancellation);
+
+        // Assert
+        await Assert.That(act).ThrowsExactly<DesignerSourceException>();
     }
 
     /// <summary>
     /// Tells a rate limit and a redirect apart from content that an anonymous caller may not see.
     /// </summary>
-    [Theory]
-    [InlineData(HttpStatusCode.Forbidden, "X-RateLimit-Remaining", "0", true)]
-    [InlineData(HttpStatusCode.Forbidden, "Retry-After", "60", true)]
-    [InlineData(HttpStatusCode.Forbidden, "X-RateLimit-Remaining", "12", false)]
-    [InlineData(HttpStatusCode.MovedPermanently, "Location", "https://api.github.com/repositories/42", true)]
-    [InlineData(HttpStatusCode.InternalServerError, "X-Request-Id", "1", true)]
+    [Test]
+    [Arguments(HttpStatusCode.Forbidden, "X-RateLimit-Remaining", "0", true)]
+    [Arguments(HttpStatusCode.Forbidden, "Retry-After", "60", true)]
+    [Arguments(HttpStatusCode.Forbidden, "X-RateLimit-Remaining", "12", false)]
+    [Arguments(HttpStatusCode.MovedPermanently, "Location", "https://api.github.com/repositories/42", true)]
+    [Arguments(HttpStatusCode.InternalServerError, "X-Request-Id", "1", true)]
     [EpicRequirement("designer-bounded-provider-reads")]
     public async Task AnonymousRefusal_IsHiddenUnlessTheProviderSignalsAnOutage(HttpStatusCode status, string header, string value, bool outage)
     {
+        // Arrange
         var connection = new WorkspaceProviderConnection(Guid.NewGuid(), Guid.NewGuid(), "GitHub", new("https://github.com"));
         using var reader = new GitSourceOverProviders(new HttpClient(new CallbackHandler(_ =>
         {
@@ -431,57 +494,64 @@ public sealed class DesignerProviderTests
             return response;
         })), new ProviderCredentialScopes(null, _ => null));
 
+        // Act
         Task Resolve() => reader.ResolveAsync(connection, "owner/repository", Cancellation);
+
+        // Assert
         if (outage)
         {
-            await Assert.ThrowsAsync<DesignerSourceException>(Resolve);
+            await Assert.That(Resolve).ThrowsExactly<DesignerSourceException>();
         }
         else
         {
-            await Assert.ThrowsAsync<DesignerNotFoundException>(Resolve);
+            await Assert.That(Resolve).ThrowsExactly<DesignerNotFoundException>();
         }
     }
 
     /// <summary>
     /// Reads the pinned commit and each directory once for all files of one inspection.
     /// </summary>
-    [Fact]
+    [Test]
     [EpicRequirement("designer-bounded-provider-reads")]
     public async Task GitHubInspection_ReadsTheSharedCommitAndTreesOnce()
     {
+        // Arrange
         const string otherBlob = "6666666666666666666666666666666666666666";
         const string root = "/repositories/42";
         var routes = new List<string>();
         var connection = new WorkspaceProviderConnection(Guid.NewGuid(), Guid.NewGuid(), "GitHub", new("https://github.com"));
         var repository = new ResolvedHostedRepository(new("github", "https://github.com/owner", "42"), "owner/pricing", "pricing",
             new("https://github.com/owner/pricing.git"));
-        using var reader = new GitSourceOverProviders(new HttpClient(new CallbackHandler(request =>
+        using var reader = new GitSourceOverProviders(new HttpClient(new CallbackHandler(async request =>
         {
             routes.Add(request.RequestUri!.AbsolutePath[root.Length..]);
-            return Respond(request, github: true, root, siblingBlob: otherBlob);
+            return await Respond(request, github: true, root, siblingBlob: otherBlob);
         })), new ProviderCredentialScopes(null, _ => null));
 
+        // Act
         CodeLocation[] evidence = await reader.ReadLocationsAsync(connection, repository,
             new(Guid.NewGuid(), RefName, Head, DateTimeOffset.UnixEpoch),
             [new(Path, 1, 1, "Prices."), new("src/Order.cs", 2, 2, "Orders."), new(Path, 3, 3, "Totals.")], Cancellation);
 
-        Assert.Equal(["  first\r\n", "  second\r\n", "third"], evidence.Select(item => item.Excerpt));
-        Assert.Single(routes, route => route == $"/git/commits/{Head}");
-        Assert.Single(routes, route => route == $"/git/trees/{RootTree}");
-        Assert.Single(routes, route => route == $"/git/trees/{ChildTree}");
-        Assert.Equal([$"/git/blobs/{Blob}", $"/git/blobs/{otherBlob}"], routes.Where(route => route.StartsWith("/git/blobs/", StringComparison.Ordinal)));
-        Assert.Equal(7, routes.Count);
+        // Assert
+        await Assert.That(evidence.Select(item => item.Excerpt)).IsEquivalentTo(["  first\r\n", "  second\r\n", "third"], CollectionOrdering.Matching);
+        await Assert.That(routes.Where(route => route == $"/git/commits/{Head}")).HasSingleItem();
+        await Assert.That(routes.Where(route => route == $"/git/trees/{RootTree}")).HasSingleItem();
+        await Assert.That(routes.Where(route => route == $"/git/trees/{ChildTree}")).HasSingleItem();
+        await Assert.That(routes.Where(route => route.StartsWith("/git/blobs/", StringComparison.Ordinal))).IsEquivalentTo([$"/git/blobs/{Blob}", $"/git/blobs/{otherBlob}"], CollectionOrdering.Matching);
+        await Assert.That(routes.Count).IsEqualTo(7);
     }
 
     /// <summary>
     /// Stops an inspection whose excerpts together exceed the limit, although every file is within its own limit.
     /// </summary>
-    [Theory]
-    [InlineData('x', 2047)]
-    [InlineData('é', 1023)]
+    [Test]
+    [Arguments('x', 2047)]
+    [Arguments('é', 1023)]
     [EpicRequirement("designer-bounded-provider-reads")]
     public async Task Inspection_RejectsExcerptsBeyondTheTotalLimit(char character, int lineContentLength)
     {
+        // Arrange
         string line = new string(character, lineContentLength) + "\n";
         byte[] contents = Encoding.UTF8.GetBytes(string.Concat(Enumerable.Repeat(line, 600)));
         var connection = new WorkspaceProviderConnection(Guid.NewGuid(), Guid.NewGuid(), "GitHub", new("https://github.com"));
@@ -491,22 +561,27 @@ public sealed class DesignerProviderTests
             Respond(request, true, "/repositories/42", [], contents))), new ProviderCredentialScopes(null, _ => null));
         var baseline = new GitSourceBaseline(Guid.NewGuid(), RefName, Head, DateTimeOffset.UnixEpoch);
 
-        CodeLocation excerpt = Assert.Single(await reader.ReadLocationsAsync(connection, repository, baseline,
-            [new(Path, 1, 500, "")], Cancellation));
-        Assert.Equal(500 * Encoding.UTF8.GetByteCount(line), Encoding.UTF8.GetByteCount(excerpt.Excerpt));
-        await Assert.ThrowsAsync<DesignerValidationException>(() => reader.ReadLocationsAsync(connection, repository, baseline,
-            [new(Path, 1, 500, ""), new(Path, 501, 520, "")], Cancellation));
-        await Assert.ThrowsAsync<DesignerValidationException>(() => reader.ReadLocationsAsync(connection, repository, baseline,
-            [new(Path, 601, 601, "")], Cancellation));
+        // Act
+        CodeLocation[] actual = await reader.ReadLocationsAsync(connection, repository, baseline,
+            [new(Path, 1, 500, "")], Cancellation);
+
+        // Assert
+        CodeLocation excerpt = await Assert.That(actual).HasSingleItem();
+        await Assert.That(Encoding.UTF8.GetByteCount(excerpt.Excerpt)).IsEqualTo(500 * Encoding.UTF8.GetByteCount(line));
+        await Assert.That(() => reader.ReadLocationsAsync(connection, repository, baseline,
+            [new(Path, 1, 500, ""), new(Path, 501, 520, "")], Cancellation)).ThrowsExactly<DesignerValidationException>();
+        await Assert.That(() => reader.ReadLocationsAsync(connection, repository, baseline,
+            [new(Path, 601, 601, "")], Cancellation)).ThrowsExactly<DesignerValidationException>();
     }
 
     /// <summary>
     /// Refuses archive entries that are ambiguous, not regular files, too large or not text.
     /// </summary>
-    [Fact]
+    [Test]
     [EpicRequirement("designer-archive-evidence")]
     public async Task ArchiveEntry_MustBeOneBoundedRegularTextFile()
     {
+        // Arrange
         byte[] package = Package(archive =>
         {
             Add(archive, "Src/Twice.yaml", "first"u8.ToArray());
@@ -524,15 +599,20 @@ public sealed class DesignerProviderTests
         });
 
         using var source = new GitEvidenceText(package);
-        Assert.Equal("Visible: true", await source.ReadAsync("Src/Text.yaml", Cancellation));
-        Assert.Equal("Visible: true", await source.ReadAsync("Src/Regular.yaml", Cancellation));
+
+        // Act
+        var actual = await source.ReadAsync("Src/Text.yaml", Cancellation);
+
+        // Assert
+        await Assert.That(actual).IsEqualTo("Visible: true");
+        await Assert.That(await source.ReadAsync("Src/Regular.yaml", Cancellation)).IsEqualTo("Visible: true");
         foreach (string entry in new[] { "Src/Twice.yaml", "Src/Folder/", "Src/DosFolder.yaml", "Src/UnixFolder.yaml", "Src/Pipe.yaml", "Src/Link.yaml", "Src/Large.yaml", "Src/Binary.yaml", "Src/Latin.yaml", "Src/Missing.yaml" })
         {
-            await Assert.ThrowsAsync<DesignerValidationException>(() => source.ReadAsync(entry, Cancellation));
+            await Assert.That(() => source.ReadAsync(entry, Cancellation)).ThrowsExactly<DesignerValidationException>();
         }
 
         using var invalid = new GitEvidenceText("not an archive"u8.ToArray());
-        await Assert.ThrowsAsync<DesignerValidationException>(() => invalid.ReadAsync("Src/Text.yaml", Cancellation));
+        await Assert.That(() => invalid.ReadAsync("Src/Text.yaml", Cancellation)).ThrowsExactly<DesignerValidationException>();
 
         static ZipArchiveEntry Add(ZipArchive archive, string name, byte[] contents)
         {
@@ -557,16 +637,21 @@ public sealed class DesignerProviderTests
     /// <summary>
     /// Maps wrong metadata shapes without aborting otherwise usable source reads.
     /// </summary>
-    [Fact]
+    [Test]
     [EpicRequirement("designer-hosted-evidence")]
     public async Task MalformedProviderMetadata_ReportsSourceUnavailable()
     {
+        // Arrange
+
+        // Act
         var github = new WorkspaceProviderConnection(Guid.NewGuid(), Guid.NewGuid(), "GitHub", new("https://github.com"));
+
+        // Assert
         using (var reader = new GitSourceOverProviders(new HttpClient(new CallbackHandler(_ =>
             new HttpResponseMessage(HttpStatusCode.OK) { Content = new StringContent("""{"id":"42","name":"pricing","owner":{"login":"owner"}}""") })),
             new ProviderCredentialScopes(null, _ => null)))
         {
-            await Assert.ThrowsAsync<DesignerSourceException>(() => reader.ResolveAsync(github, "owner/pricing", Cancellation));
+            await Assert.That(() => reader.ResolveAsync(github, "owner/pricing", Cancellation)).ThrowsExactly<DesignerSourceException>();
         }
 
         using (var reader = new GitSourceOverProviders(new HttpClient(new CallbackHandler(request =>
@@ -577,7 +662,7 @@ public sealed class DesignerProviderTests
                     : "{}")
             })), new ProviderCredentialScopes(null, _ => null)))
         {
-            await Assert.ThrowsAsync<DesignerSourceException>(() => reader.ResolveAsync(github, "owner/pricing", Cancellation));
+            await Assert.That(() => reader.ResolveAsync(github, "owner/pricing", Cancellation)).ThrowsExactly<DesignerSourceException>();
         }
 
         var ado = new WorkspaceProviderConnection(Guid.NewGuid(), Guid.NewGuid(), "AzureDevOps", new("https://dev.azure.com/approved"));
@@ -587,35 +672,40 @@ public sealed class DesignerProviderTests
             new HttpResponseMessage(HttpStatusCode.OK) { Content = new StringContent("""{"value":{}}""") })),
             new ProviderCredentialScopes(null, _ => null)))
         {
-            await Assert.ThrowsAsync<DesignerSourceException>(() => reader.ReadHeadAsync(ado, adoSource, RefName, Cancellation));
+            await Assert.That(() => reader.ReadHeadAsync(ado, adoSource, RefName, Cancellation)).ThrowsExactly<DesignerSourceException>();
         }
 
         var gitHubSource = new ResolvedHostedRepository(new("github", "https://github.com/owner", "42"),
             "owner/pricing", "pricing", new("https://github.com/owner/pricing.git"));
-        using var gitReader = new GitSourceOverProviders(new HttpClient(new CallbackHandler(request =>
+        using var gitReader = new GitSourceOverProviders(new HttpClient(new CallbackHandler(async request =>
             request.RequestUri!.AbsolutePath.EndsWith($"/git/trees/{RootTree}", StringComparison.Ordinal)
                 ? new HttpResponseMessage(HttpStatusCode.OK) { Content = new StringContent("""{"tree":{}}""") }
-                : Respond(request, true, "/repositories/42", []))), new ProviderCredentialScopes(null, _ => null));
+                : await Respond(request, true, "/repositories/42", []))), new ProviderCredentialScopes(null, _ => null));
 
-        await Assert.ThrowsAsync<DesignerSourceException>(() => gitReader.ReadLocationsAsync(github, gitHubSource,
-            new(Guid.NewGuid(), RefName, Head, DateTimeOffset.UnixEpoch), [new(Path, 1, 1, "")], Cancellation));
+        await Assert.That(() => gitReader.ReadLocationsAsync(github, gitHubSource,
+            new(Guid.NewGuid(), RefName, Head, DateTimeOffset.UnixEpoch), [new(Path, 1, 1, "")], Cancellation)).ThrowsExactly<DesignerSourceException>();
     }
 
     /// <summary>
     /// Identifies the unavailable source and the reason a successful provider response was rejected.
     /// </summary>
-    [Theory]
-    [InlineData("{", "The provider returned invalid metadata.")]
-    [InlineData("""{"owner":{"login":"owner"},"name":"pricing"}""", "The provider returned incomplete repository metadata.")]
+    [Test]
+    [Arguments("{", "The provider returned invalid metadata.")]
+    [Arguments("""{"owner":{"login":"owner"},"name":"pricing"}""", "The provider returned incomplete repository metadata.")]
     [EpicRequirement("designer-hosted-evidence")]
     public async Task InvalidSourceMetadata_LogsOnlyTheSourceAndValidationReason(string payload, string reason)
     {
+        // Arrange
         var connection = new WorkspaceProviderConnection(Guid.NewGuid(), Guid.NewGuid(), "GitHub", new("https://github.com"));
+
+        // Act
         var source = new GitRepositorySource(Guid.NewGuid(), connection.WorkspaceId, connection.Id, "github",
             "https://github.com/owner", "42", "owner/pricing", "pricing");
-        using var reader = new GitSourceOverProviders(new HttpClient(new CallbackHandler(request =>
+
+        // Assert
+        using var reader = new GitSourceOverProviders(new HttpClient(new CallbackHandler(async request =>
         {
-            Assert.Equal("/repositories/42", request.RequestUri!.AbsolutePath);
+            await Assert.That(request.RequestUri!.AbsolutePath).IsEqualTo("/repositories/42");
             return new HttpResponseMessage(HttpStatusCode.OK) { Content = new StringContent(payload) };
         })), new ProviderCredentialScopes(null, _ => null));
         var diagnostics = new MetadataDiagnostics();
@@ -623,18 +713,19 @@ public sealed class DesignerProviderTests
 
         HostedSourceAccess.VisibleSources visible = await access.VisibleAsync([source], Cancellation);
 
-        Assert.Empty(visible.Sources);
-        Assert.True(visible.EvidenceUnavailable);
-        Assert.Equal((source.Id, source.Provider, reason), Assert.Single(diagnostics.Rejections));
+        await Assert.That(visible.Sources).IsEmpty();
+        await Assert.That(visible.EvidenceUnavailable).IsTrue();
+        await Assert.That(diagnostics.Rejections.Single()).IsEqualTo((source.Id, source.Provider, reason));
     }
 
     /// <summary>
     /// Reads pinned YAML from an archive and retains the tracked file's last change.
     /// </summary>
-    [Fact]
+    [Test]
     [EpicRequirement("designer-archive-evidence")]
     public async Task EvidenceTransport_UsesTheExactArchiveEntryAndThePackageHistory()
     {
+        // Arrange
         const string entry = "Src/SignQuote.pa.yaml";
         const string other = "Src/Other.pa.yaml";
         using var bytes = new MemoryStream();
@@ -660,34 +751,35 @@ public sealed class DesignerProviderTests
             Respond(request, false, $"/approved/_apis/git/repositories/{repository}", files, package))),
             new ProviderCredentialScopes(null, _ => null));
 
+        // Act
         CodeLocation[] result = await reader.ReadLocationsAsync(connection, source, baseline,
             [new(Path, 1, 1, "", entry), new(Path, 1, 1, "", other), new(Path, 2, 2, "", entry)], Cancellation);
-        Assert.Equal(["ValidationState: =IsMatch(IBAN)\r", "Visible: =true", "Visible: =ValidationState.None\r\n"],
-            result.Select(location => location.Excerpt));
-        Assert.Equal([entry, other, entry], result.Select(location => location.ArchiveEntryPath));
-        Assert.All(result, location =>
+
+        // Assert
+        await Assert.That(result.Select(location => location.Excerpt)).IsEquivalentTo(["ValidationState: =IsMatch(IBAN)\r", "Visible: =true", "Visible: =ValidationState.None\r\n"], CollectionOrdering.Matching);
+        await Assert.That(result.Select(location => location.ArchiveEntryPath!)).IsEquivalentTo([entry, other, entry], CollectionOrdering.Matching);
+        foreach (CodeLocation location in result)
         {
-            Assert.Equal(LastChange, location.LastChangedCommit);
-            Assert.Equal(Path, location.RelativePath);
-        });
-        Assert.Single(files);
-        await Assert.ThrowsAsync<DesignerValidationException>(() => reader.ReadLocationsAsync(connection, source, baseline,
-            [new(Path, 1, 1, "", "src/SignQuote.pa.yaml")], Cancellation));
+            await Assert.That(location.LastChangedCommit).IsEqualTo(LastChange);
+            await Assert.That(location.RelativePath).IsEqualTo(Path);
+        }
+        await Assert.That(files).HasSingleItem();
+        await Assert.That(() => reader.ReadLocationsAsync(connection, source, baseline,
+            [new(Path, 1, 1, "", "src/SignQuote.pa.yaml")], Cancellation)).ThrowsExactly<DesignerValidationException>();
     }
 
-    private static HttpResponseMessage Respond(HttpRequestMessage request, bool github, string root, List<string>? files = null,
+    private static async Task<HttpResponseMessage> Respond(HttpRequestMessage request, bool github, string root, List<string>? files = null,
         byte[]? bytes = null, string? siblingBlob = null)
     {
         Uri url = request.RequestUri!;
-        Assert.StartsWith(root, url.AbsolutePath, StringComparison.Ordinal);
+        await Assert.That(url.AbsolutePath).StartsWith(root, StringComparison.Ordinal);
         string path = url.AbsolutePath[root.Length..];
         string query = Uri.UnescapeDataString(url.Query);
         if (path == $"/git/blobs/{Blob}" || path == $"/blobs/{Blob}"
             || github && siblingBlob is not null && path == $"/git/blobs/{siblingBlob}")
         {
             files?.Add(path);
-            Assert.Equal(github ? "application/vnd.github.raw+json" : "application/octet-stream",
-                Assert.Single(request.Headers.Accept).MediaType);
+            await Assert.That((request.Headers.Accept.Single()).MediaType).IsEqualTo(github ? "application/vnd.github.raw+json" : "application/octet-stream");
             return new(HttpStatusCode.OK) { Content = new ByteArrayContent(bytes ?? Encoding.UTF8.GetBytes(File)) };
         }
 
@@ -719,18 +811,23 @@ public sealed class DesignerProviderTests
     /// <summary>
     /// Rejects foreign locators before a credential can leave the selected connection.
     /// </summary>
-    [Fact]
+    [Test]
     [EpicRequirement("designer-scoped-work-item-provider")]
     public async Task AzureBoards_ResolvesCanonicalIdTitleAndUrlWithinTheApprovedConnection()
     {
+        // Arrange
         var workspace = Guid.NewGuid();
         var scopes = new ProviderCredentialScopes($"{workspace:D}=https://dev.azure.com/approved", _ => "synthetic-token");
+
+        // Act
         int requests = 0;
-        using var http = new HostedProviderHttp(new HttpClient(new CallbackHandler(request =>
+
+        // Assert
+        using var http = new HostedProviderHttp(new HttpClient(new CallbackHandler(async request =>
         {
             requests++;
-            Assert.Equal("Basic", request.Headers.Authorization?.Scheme);
-            Assert.Equal("/approved/_apis/wit/workitems/42", request.RequestUri!.AbsolutePath);
+            await Assert.That(request.Headers.Authorization?.Scheme).IsEqualTo("Basic");
+            await Assert.That(request.RequestUri!.AbsolutePath).IsEqualTo("/approved/_apis/wit/workitems/42");
             return new HttpResponseMessage(HttpStatusCode.OK)
             {
                 Content = new StringContent("""{"id":42,"fields":{"System.Title":"Confirm quote","System.TeamProject":"Sales Team"}}""",
@@ -740,20 +837,20 @@ public sealed class DesignerProviderTests
         var provider = new AdoWorkItemProvider(http);
         var connection = new WorkspaceProviderConnection(Guid.NewGuid(), workspace, "AzureDevOps", new("https://dev.azure.com/approved"));
 
-        await Assert.ThrowsAsync<WorkspaceProviderException>(() =>
-            provider.ResolveAsync(connection, "https://dev.azure.com/foreign/Sales/_workitems/edit/42", Cancellation));
-        await Assert.ThrowsAsync<WorkspaceProviderException>(() =>
-            provider.ResolveAsync(connection, "https://dev.azure.com@foreign.example/Sales/_workitems/edit/42", Cancellation));
-        Assert.Equal(0, requests);
+        await Assert.That(() =>
+            provider.ResolveAsync(connection, "https://dev.azure.com/foreign/Sales/_workitems/edit/42", Cancellation)).ThrowsExactly<WorkspaceProviderException>();
+        await Assert.That(() =>
+            provider.ResolveAsync(connection, "https://dev.azure.com@foreign.example/Sales/_workitems/edit/42", Cancellation)).ThrowsExactly<WorkspaceProviderException>();
+        await Assert.That(requests).IsEqualTo(0);
 
         WorkspaceWorkItem byNumber = await provider.ResolveAsync(connection, "42", Cancellation);
         WorkspaceWorkItem byUrl = await provider.ResolveAsync(connection, "https://approved.visualstudio.com/Sales/_workitems/edit/0042", Cancellation);
-        Assert.Equal(byNumber, byUrl);
-        Assert.Equal("42", byUrl.ExternalId);
-        Assert.Equal("approved", byUrl.Organization);
-        Assert.Equal("Confirm quote", byUrl.Title);
-        Assert.Equal("https://dev.azure.com/approved/Sales%20Team/_workitems/edit/42", byUrl.Url.AbsoluteUri);
-        Assert.Equal(2, requests);
+        await Assert.That(byUrl).IsEqualTo(byNumber);
+        await Assert.That(byUrl.ExternalId).IsEqualTo("42");
+        await Assert.That(byUrl.Organization).IsEqualTo("approved");
+        await Assert.That(byUrl.Title).IsEqualTo("Confirm quote");
+        await Assert.That(byUrl.Url.AbsoluteUri).IsEqualTo("https://dev.azure.com/approved/Sales%20Team/_workitems/edit/42");
+        await Assert.That(requests).IsEqualTo(2);
     }
 
     /// <summary>
@@ -799,9 +896,12 @@ public sealed class DesignerProviderTests
             Rejections.Enqueue((sourceId, provider, reason));
     }
 
-    private sealed class CallbackHandler(Func<HttpRequestMessage, HttpResponseMessage> respond) : HttpMessageHandler
+    private sealed class CallbackHandler(Func<HttpRequestMessage, Task<HttpResponseMessage>> respond) : HttpMessageHandler
     {
+        internal CallbackHandler(Func<HttpRequestMessage, HttpResponseMessage> respond)
+            : this(request => Task.FromResult(respond(request))) { }
+
         protected override Task<HttpResponseMessage> SendAsync(HttpRequestMessage request, CancellationToken cancellationToken) =>
-            Task.FromResult(respond(request));
+            respond(request);
     }
 }

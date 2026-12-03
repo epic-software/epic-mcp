@@ -3,12 +3,13 @@ using Epic.Reviews.Data.Sql;
 using Epic.Testing;
 using Microsoft.Data.Sqlite;
 using Microsoft.EntityFrameworkCore;
-using Xunit;
 
 namespace Epic.Reviews.Tests.Acceptance;
 
 public sealed class RecoveryAcceptanceTests
 {
+    private static Task<ReviewsScenario> Sut => ReviewsScenario.CreateAsync();
+
     /// <summary>
     /// A rejected SaveChanges must roll back its staged Finding and retain the provider diagnostic.
     /// </summary>
@@ -20,23 +21,28 @@ public sealed class RecoveryAcceptanceTests
     /// including extended code 1811 and stable save-failure context. Provider recreation must still expose Raised
     /// evidence with no decision or Finding. This case rejects saving, before commit success.</para>
     /// </remarks>
-    [Theory]
-    [MemberData(nameof(VerdictCases.Values), MemberType = typeof(VerdictCases))]
+    [Test]
+    [MethodDataSource(typeof(VerdictCases), nameof(VerdictCases.Values))]
     [EpicRequirement("BR-REVIEW-RECOVERY")]
     public async Task DecideAsync_SaveRejected_RollsBackAllDecisionWrites(FlagVerdict verdict)
     {
-        await using ReviewsScenario scenario = await ReviewsScenario.CreateAsync();
+        // Arrange
+        await using ReviewsScenario scenario = await Sut;
         await scenario.RaiseAsync("failure");
         await InstallSaveFailureAsync(scenario);
 
-        ReviewStorageException error = await Assert.ThrowsAsync<ReviewStorageException>(() => scenario.DecideAsync("failure", verdict));
+        // Act
+        Func<Task> act = () => scenario.DecideAsync("failure", verdict);
 
-        Assert.Equal(ReviewStorageFailure.Unavailable, error.Failure);
-        DbUpdateException update = Assert.IsType<DbUpdateException>(error.InnerException);
-        SqliteException sqlite = Assert.IsType<SqliteException>(update.InnerException);
-        Assert.Equal(1811, sqlite.SqliteExtendedErrorCode);
-        Assert.Contains("injected save failure", sqlite.Message, StringComparison.Ordinal);
-        Assert.Equal("The review store is unavailable or contains invalid data.", error.Message);
+        // Assert
+        ReviewStorageException error = (await Assert.That(act).ThrowsExactly<ReviewStorageException>())!;
+
+        await Assert.That(error.Failure).IsEqualTo(ReviewStorageFailure.Unavailable);
+        DbUpdateException update = (await Assert.That(error.InnerException).IsTypeOf<DbUpdateException>())!;
+        SqliteException sqlite = (await Assert.That(update.InnerException).IsTypeOf<SqliteException>())!;
+        await Assert.That(sqlite.SqliteExtendedErrorCode).IsEqualTo(1811);
+        await Assert.That(sqlite.Message).Contains("injected save failure", StringComparison.Ordinal);
+        await Assert.That(error.Message).IsEqualTo("The review store is unavailable or contains invalid data.");
         await scenario.RestartAsync();
         await DecisionAssertions.RaisedAsync(scenario, "failure", "flag-failure");
     }
@@ -52,20 +58,25 @@ public sealed class RecoveryAcceptanceTests
     /// <para>Fresh state must still be Raised with no decision or Finding. The trigger forces a rollback in this
     /// fixture; the test does not infer durable state solely from the adapter's uncertainty classification.</para>
     /// </remarks>
-    [Theory]
-    [MemberData(nameof(VerdictCases.Values), MemberType = typeof(VerdictCases))]
+    [Test]
+    [MethodDataSource(typeof(VerdictCases), nameof(VerdictCases.Values))]
     [EpicRequirement("BR-REVIEW-RECOVERY")]
     public async Task DecideAsync_CommitRejected_ReportsUncertaintyAndRollsBack(FlagVerdict verdict)
     {
-        await using ReviewsScenario scenario = await ReviewsScenario.CreateAsync();
+        // Arrange
+        await using ReviewsScenario scenario = await Sut;
         await scenario.RaiseAsync("failure");
         await InstallCommitFailureAsync(scenario);
 
-        ReviewStorageException error = await Assert.ThrowsAsync<ReviewStorageException>(() => scenario.DecideAsync("failure", verdict));
+        // Act
+        Func<Task> act = () => scenario.DecideAsync("failure", verdict);
 
-        Assert.Equal(ReviewStorageFailure.OutcomeUnknown, error.Failure);
-        Assert.Equal(787, Assert.IsType<SqliteException>(error.InnerException).SqliteExtendedErrorCode);
-        Assert.Contains("same verdict", error.Message, StringComparison.Ordinal);
+        // Assert
+        ReviewStorageException error = (await Assert.That(act).ThrowsExactly<ReviewStorageException>())!;
+
+        await Assert.That(error.Failure).IsEqualTo(ReviewStorageFailure.OutcomeUnknown);
+        await Assert.That(((await Assert.That(error.InnerException).IsTypeOf<SqliteException>())!).SqliteExtendedErrorCode).IsEqualTo(787);
+        await Assert.That(error.Message).Contains("same verdict", StringComparison.Ordinal);
         await scenario.RestartAsync();
         await DecisionAssertions.RaisedAsync(scenario, "failure", "flag-failure");
     }
@@ -83,15 +94,21 @@ public sealed class RecoveryAcceptanceTests
     /// arrangement for the recovery outcome; original failure classification is covered by
     /// <see cref="DecideAsync_SaveRejected_RollsBackAllDecisionWrites"/>.</para>
     /// </remarks>
-    [Theory]
-    [MemberData(nameof(VerdictCases.Terminal), MemberType = typeof(VerdictCases))]
+    [Test]
+    [MethodDataSource(typeof(VerdictCases), nameof(VerdictCases.Terminal))]
     [EpicRequirement("BR-REVIEW-RECOVERY")]
     public async Task DecideAsync_PreviousSaveRejected_CommitsRetry(FlagVerdict verdict, FlagStatus status, int findingCount)
     {
-        await using ReviewsScenario scenario = await ReviewsScenario.CreateAsync();
+        // Arrange
+        await using ReviewsScenario scenario = await Sut;
         await scenario.RaiseAsync("failure");
         await InstallSaveFailureAsync(scenario);
-        await Assert.ThrowsAsync<ReviewStorageException>(() => scenario.DecideAsync("failure", verdict));
+
+        // Act
+        Func<Task> act = () => scenario.DecideAsync("failure", verdict);
+
+        // Assert
+        await Assert.That(act).ThrowsExactly<ReviewStorageException>();
         await using (ReviewsDbContext db = scenario.OpenContext())
         {
             await db.Database.ExecuteSqlRawAsync("DROP TRIGGER fail_decision", scenario.Token);
@@ -101,7 +118,7 @@ public sealed class RecoveryAcceptanceTests
 
         FlagDecisionReceipt receipt = await scenario.DecideAsync("failure", verdict);
 
-        Assert.Equal(verdict, receipt.Verdict);
+        await Assert.That(receipt.Verdict).IsEqualTo(verdict);
         await DecisionAssertions.TerminalAsync(scenario, receipt, status, findingCount);
     }
 
@@ -120,11 +137,12 @@ public sealed class RecoveryAcceptanceTests
     /// forwarding and disposal of an acquired transaction; it does not inject cancellation inside SQLite
     /// SaveChanges.</para>
     /// </remarks>
-    [Theory]
-    [MemberData(nameof(VerdictCases.Values), MemberType = typeof(VerdictCases))]
+    [Test]
+    [MethodDataSource(typeof(VerdictCases), nameof(VerdictCases.Values))]
     [EpicRequirement("BR-REVIEW-RECOVERY")]
-    public async Task DecideAsync_CallerCancelsPendingCommit_LeavesTheFlagRaised(FlagVerdict verdict)
+    public async Task DecideAsync_CallerCancelsPendingCommit_LeavesTheFlagRaised(FlagVerdict verdict, CancellationToken cancellationToken)
     {
+        // Arrange
         var entered = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
         var pending = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
         var probe = new DecisionProbe { BeforeCommit = async token => { entered.TrySetResult(); await pending.Task.WaitAsync(token); } };
@@ -132,33 +150,35 @@ public sealed class RecoveryAcceptanceTests
         using var caller = CancellationTokenSource.CreateLinkedTokenSource(scenario.Token);
         await scenario.RaiseAsync("cancelled");
         scenario.Catalog.MembershipReads.Clear();
+
+        // Act
         Task<FlagDecisionReceipt> operation = scenario.ExecuteAsync<IFlagDecisionService, FlagDecisionReceipt>((service, _) =>
             service.DecideAsync(new(ReviewsScenario.Workspace, "cancelled", "flag-cancelled", verdict, "First reviewer"), caller.Token));
+
+        // Assert
         try
         {
             await entered.Task.WaitAsync(TimeSpan.FromSeconds(10), scenario.Token);
-            Assert.False(operation.IsCompleted);
-            Assert.Equal(caller.Token, probe.CommitToken);
-            Assert.Collection(scenario.Catalog.MembershipReads, read =>
-            {
-                Assert.Equal(ReviewsScenario.Workspace, read.WorkspaceId);
-                Assert.Null(read.OrganizationId);
-                Assert.Equal(caller.Token, read.Token);
-            });
+            await Assert.That(operation.IsCompleted).IsFalse();
+            await Assert.That(probe.CommitToken).IsEqualTo(caller.Token);
+            (Guid WorkspaceId, Guid? OrganizationId, CancellationToken Token) read = await Assert.That(scenario.Catalog.MembershipReads).HasSingleItem();
+            await Assert.That(read.WorkspaceId).IsEqualTo(ReviewsScenario.Workspace);
+            await Assert.That(read.OrganizationId).IsNull();
+            await Assert.That(read.Token).IsEqualTo(caller.Token);
 
             await caller.CancelAsync();
-            OperationCanceledException error = await Assert.ThrowsAnyAsync<OperationCanceledException>(() => operation.WaitAsync(TimeSpan.FromSeconds(10), scenario.Token));
+            OperationCanceledException error = (await Assert.That(() => operation.WaitAsync(TimeSpan.FromSeconds(10), scenario.Token)).Throws<OperationCanceledException>())!;
 
-            Assert.Equal(caller.Token, error.CancellationToken);
-            Assert.Equal(1, probe.CommitCalls);
-            Assert.Equal(0, probe.CompletedCommits);
+            await Assert.That(error.CancellationToken).IsEqualTo(caller.Token);
+            await Assert.That(probe.CommitCalls).IsEqualTo(1);
+            await Assert.That(probe.CompletedCommits).IsEqualTo(0);
             await scenario.RestartAsync();
             await DecisionAssertions.RaisedAsync(scenario, "cancelled", "flag-cancelled");
         }
         finally
         {
             await caller.CancelAsync();
-            try { await operation.WaitAsync(TimeSpan.FromSeconds(10), TestContext.Current.CancellationToken); }
+            try { await operation.WaitAsync(TimeSpan.FromSeconds(10), cancellationToken); }
             catch (OperationCanceledException) { }
         }
     }
@@ -176,19 +196,25 @@ public sealed class RecoveryAcceptanceTests
     /// the same verdict. The complete durable receipt, original reviewer/time and Finding inventory must remain
     /// unchanged. A thrown response error is not evidence that the commit rolled back.</para>
     /// </remarks>
-    [Theory]
-    [MemberData(nameof(VerdictCases.Terminal), MemberType = typeof(VerdictCases))]
+    [Test]
+    [MethodDataSource(typeof(VerdictCases), nameof(VerdictCases.Terminal))]
     [EpicRequirement("BR-REVIEW-RECOVERY")]
     [EpicRequirement("BR-REVIEW-REPLAY")]
     public async Task DecideAsync_ResponseLostAfterCommit_ReplaysOriginalReceipt(FlagVerdict verdict, FlagStatus status, int findingCount)
     {
+        // Arrange
         var lost = new IOException("Response channel closed after commit.");
         var probe = new DecisionProbe { AfterCommit = () => throw lost };
         await using ReviewsScenario scenario = await ReviewsScenario.CreateAsync(probe.Install);
         await scenario.RaiseAsync("lost");
-        IOException observed = await Assert.ThrowsAsync<IOException>(() => scenario.DecideAsync("lost", verdict));
-        Assert.Same(lost, observed);
-        Assert.Equal(1, probe.CompletedCommits);
+
+        // Act
+        Func<Task> act = () => scenario.DecideAsync("lost", verdict);
+
+        // Assert
+        IOException observed = (await Assert.That(act).ThrowsExactly<IOException>())!;
+        await Assert.That(observed).IsSameReferenceAs(lost);
+        await Assert.That(probe.CompletedCommits).IsEqualTo(1);
         probe.AfterCommit = null;
         await scenario.RestartAsync();
         FlagDecisionReceipt committed = (await scenario.FlagAsync("lost"))!.Summary.Decision!;
@@ -196,9 +222,9 @@ public sealed class RecoveryAcceptanceTests
 
         FlagDecisionReceipt replay = await scenario.DecideAsync("lost", verdict, "Retry reviewer");
 
-        Assert.Equal(committed, replay);
-        Assert.Equal("Decision reviewer", replay.DecidedBy);
-        Assert.Equal(ReviewsScenario.DecidedAt, replay.DecidedAt);
+        await Assert.That(replay).IsEqualTo(committed);
+        await Assert.That(replay.DecidedBy).IsEqualTo("Decision reviewer");
+        await Assert.That(replay.DecidedAt).IsEqualTo(ReviewsScenario.DecidedAt);
         await DecisionAssertions.TerminalAsync(scenario, replay, status, findingCount);
     }
 
@@ -215,24 +241,27 @@ public sealed class RecoveryAcceptanceTests
     /// reviewer. A fresh provider must retain the terminal state and expected Finding count. This covers the
     /// current application's late-cancellation ordering, not cancellation during native commit.</para>
     /// </remarks>
-    [Theory]
-    [MemberData(nameof(VerdictCases.Terminal), MemberType = typeof(VerdictCases))]
+    [Test]
+    [MethodDataSource(typeof(VerdictCases), nameof(VerdictCases.Terminal))]
     [EpicRequirement("BR-REVIEW-RECOVERY")]
-    public async Task DecideAsync_CallerCancelledAfterCommit_PreservesCommittedOutcome(FlagVerdict verdict, FlagStatus status, int findingCount)
+    public async Task DecideAsync_CallerCancelledAfterCommit_PreservesCommittedOutcome(FlagVerdict verdict, FlagStatus status, int findingCount, CancellationToken cancellationToken)
     {
-        using var caller = CancellationTokenSource.CreateLinkedTokenSource(TestContext.Current.CancellationToken);
+        // Arrange
+        using var caller = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken);
         var probe = new DecisionProbe { AfterCommit = caller.Cancel };
         await using ReviewsScenario scenario = await ReviewsScenario.CreateAsync(probe.Install);
         await scenario.RaiseAsync("late");
 
+        // Act
         FlagDecisionReceipt receipt = await scenario.ExecuteAsync<IFlagDecisionService, FlagDecisionReceipt>((service, _) =>
             service.DecideAsync(new(ReviewsScenario.Workspace, "late", "flag-late", verdict, "Late reviewer"), caller.Token));
 
-        Assert.True(caller.IsCancellationRequested);
-        Assert.Equal(caller.Token, probe.CommitToken);
-        Assert.Equal(1, probe.CompletedCommits);
-        Assert.Equal("Late reviewer", receipt.DecidedBy);
-        Assert.Equal(verdict, receipt.Verdict);
+        // Assert
+        await Assert.That(caller.IsCancellationRequested).IsTrue();
+        await Assert.That(probe.CommitToken).IsEqualTo(caller.Token);
+        await Assert.That(probe.CompletedCommits).IsEqualTo(1);
+        await Assert.That(receipt.DecidedBy).IsEqualTo("Late reviewer");
+        await Assert.That(receipt.Verdict).IsEqualTo(verdict);
         await scenario.RestartAsync();
         await DecisionAssertions.TerminalAsync(scenario, receipt, status, findingCount);
     }

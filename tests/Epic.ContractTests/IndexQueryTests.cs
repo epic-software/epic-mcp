@@ -8,27 +8,31 @@ using Epic.Infra.Sqlite;
 using Epic.Workspace.Contracts;
 using Epic.Workspace.Data.Sql;
 using Microsoft.Data.Sqlite;
-using Xunit;
 
 namespace Epic.ContractTests;
 
-[Trait("Requirement", "module-data-sql")]
-public sealed class IndexQueryTests
+[Property("Requirement", "module-data-sql")]
+public sealed class IndexQueryTests : IDisposable
 {
-    [Theory]
-    [InlineData(1)]
-    [InlineData(25)]
+    private readonly TemporaryDirectory _directory = new();
+    private IndexTestStore Sut => new IndexTestStore(Path.Combine(_directory.Path, "epic.db"), new SqliteWorkspaceCatalogQueryService(Path.Combine(_directory.Path, "epic.db")));
+
+    public void Dispose() => _directory.Dispose();
+
+    [Test]
+    [Arguments(1)]
+    [Arguments(25)]
     public async Task EditDossier_BatchesPinnedPagesAndStatementsAndUsesTheirIdentityIndexes(int count)
     {
-        using var directory = new TemporaryDirectory();
-        var path = Path.Combine(directory.Path, "epic.db");
-        await EpicDatabaseMigrator.ApplyAsync(path);
+        // Arrange
+        var path = Path.Combine(_directory.Path, "epic.db");
+        await Epic.Testing.TestDatabase.CreateAsync(path);
         var workspace = Guid.NewGuid();
         await using (EpicDbContext db = EpicDbContextFactory.Create(path))
         {
             db.InsertWorkspace(workspace.ToString("D"), WorkspaceCatalogScope.OrganizationId.ToString("D"), "queries", "Queries");
         }
-        var store = new IndexTestStore(path, new SqliteWorkspaceCatalogQueryService(path));
+        IndexTestStore store = Sut;
         store.CreateIndex(new KnowledgeIndex(workspace, "research", "Research", ""), CancellationToken.None);
         DossierStatementDraft[] statements = Enumerable.Range(0, count).Select(number => new DossierStatementDraft(Guid.NewGuid(), Guid.NewGuid(), "Claim " + number, [])).ToArray();
         DossierLinkDraft[] links = statements.Select((statement, number) => new DossierLinkDraft(new(Guid.NewGuid(), "Page " + number, "", [new(statement.RevisionId, 0)]))).ToArray();
@@ -37,34 +41,38 @@ public sealed class IndexQueryTests
         new IndexDossiers(store).SaveDossier(workspace, "research", draft, CancellationToken.None);
 
         using var commands = new SqliteQueryPlan.Commands(path);
+
+        // Act
         DossierDraft edited = store.EditDossier(workspace, "research", draft.DossierId);
-        Assert.Equal(count, edited.Subpages.Length);
-        Assert.Equal(statements.Select(statement => statement.RevisionId), edited.Statements!.Select(statement => statement.RevisionId));
+
+        // Assert
+        await Assert.That(edited.Subpages.Length).IsEqualTo(count);
+        await Assert.That(edited.Statements!.Select(statement => statement.RevisionId)).IsEquivalentTo(statements.Select(statement => statement.RevisionId), CollectionOrdering.Matching);
         // One round trip each for the workspace, the revision, the main page, the subpages, the sources and the statements.
-        Assert.Equal(6, commands.Executed.Count);
-        Assert.Single(commands.Executed, command => command.Sql.Contains("FROM \"Workspaces\"", StringComparison.Ordinal));
-        SqliteQueryPlan.CapturedCommand statementRead = Assert.Single(commands.Executed, command => command.Sql.Contains("FROM \"IndexStatementRevisions\"", StringComparison.Ordinal));
+        await Assert.That(commands.Executed.Count).IsEqualTo(6);
+        await Assert.That(commands.Executed.Where(command => command.Sql.Contains("FROM \"Workspaces\"", StringComparison.Ordinal))).HasSingleItem();
+        SqliteQueryPlan.CapturedCommand statementRead = await Assert.That(commands.Executed.Where(command => command.Sql.Contains("FROM \"IndexStatementRevisions\"", StringComparison.Ordinal))).HasSingleItem();
         List<string> plan = SqliteQueryPlan.Plan(path, statementRead);
-        Assert.Contains(plan, step => step.Contains("SEARCH", StringComparison.Ordinal) && step.Contains("IndexStatementRevisions", StringComparison.Ordinal));
+        await Assert.That(plan).Contains(step => step.Contains("SEARCH", StringComparison.Ordinal) && step.Contains("IndexStatementRevisions", StringComparison.Ordinal));
     }
 
-    [Theory]
-    [InlineData(null, 26, new[] { 3, 2, 1 })]
-    [InlineData(null, 1, new[] { 3 })]
-    [InlineData(3, 1, new[] { 2 })]
-    [InlineData(2, 26, new[] { 1 })]
-    [InlineData(1, 26, new int[0])]
+    [Test]
+    [Arguments(null, 26, new[] { 3, 2, 1 })]
+    [Arguments(null, 1, new[] { 3 })]
+    [Arguments(3, 1, new[] { 2 })]
+    [Arguments(2, 26, new[] { 1 })]
+    [Arguments(1, 26, new int[0])]
     public async Task ReadDossierActivity_ListsTheSourcesOfEachRevisionAndSearchesThemByRevision(int? beforeSequence, int limit, int[] expectedSequences)
     {
-        using var directory = new TemporaryDirectory();
-        var path = Path.Combine(directory.Path, "epic.db");
-        await EpicDatabaseMigrator.ApplyAsync(path);
+        // Arrange
+        var path = Path.Combine(_directory.Path, "epic.db");
+        await Epic.Testing.TestDatabase.CreateAsync(path);
         var workspace = Guid.NewGuid();
         await using (EpicDbContext db = EpicDbContextFactory.Create(path))
         {
             db.InsertWorkspace(workspace.ToString("D"), WorkspaceCatalogScope.OrganizationId.ToString("D"), "activity", "Activity");
         }
-        var store = new IndexTestStore(path, new SqliteWorkspaceCatalogQueryService(path));
+        IndexTestStore store = Sut;
         store.CreateIndex(new KnowledgeIndex(workspace, "research", "Research", ""), CancellationToken.None);
         var dossiers = new IndexDossiers(store);
         DossierDraft subject = WithoutSources();
@@ -77,35 +85,41 @@ public sealed class IndexQueryTests
         Attach(store, workspace, other.DossierId, "defghjkm", "Other.md");
 
         using var commands = new SqliteQueryPlan.Commands(path);
+
+        // Act
         DossierActivitySnapshot[] activity = store.ReadDossierActivity(workspace, "research", subject.DossierId, beforeSequence, limit);
 
-        Assert.Equal(expectedSequences, activity.Select(revision => revision.Sequence));
+        // Assert
+        await Assert.That(activity.Select(revision => revision.Sequence)).IsEquivalentTo(expectedSequences, CollectionOrdering.Matching);
         string[][] expectedSources = [[], ["Second.md"], ["First.md", "Second.md"]];
-        Assert.All(activity, revision => Assert.Equal(expectedSources[revision.Sequence - 1], revision.Sources.Select(source => source.FileName)));
+        foreach (DossierActivitySnapshot revision in activity)
+        {
+            await Assert.That(revision.Sources.Select(source => source.FileName)).IsEquivalentTo(expectedSources[revision.Sequence - 1], CollectionOrdering.Matching);
+        }
         if (expectedSequences.Length == 0)
         {
-            Assert.Equal(2, commands.Executed.Count);
+            await Assert.That(commands.Executed.Count).IsEqualTo(2);
             return;
         }
         // One round trip each for the workspace, the newest revision, the window, the page links and the sources.
-        Assert.Equal(5, commands.Executed.Count);
-        SqliteQueryPlan.CapturedCommand sourceRead = Assert.Single(commands.Executed, command => command.Sql.Contains("\"IndexDossierSources\"", StringComparison.Ordinal));
+        await Assert.That(commands.Executed.Count).IsEqualTo(5);
+        SqliteQueryPlan.CapturedCommand sourceRead = await Assert.That(commands.Executed.Where(command => command.Sql.Contains("\"IndexDossierSources\"", StringComparison.Ordinal))).HasSingleItem();
         // Entering through the revision keeps the cost with the revisions shown, not with every source of the index.
-        Assert.Contains(SqliteQueryPlan.Plan(path, sourceRead), step => step.Contains("IndexDossierSources", StringComparison.Ordinal) && step.Contains("RevisionId=?", StringComparison.Ordinal));
+        await Assert.That(SqliteQueryPlan.Plan(path, sourceRead)).Contains(step => step.Contains("IndexDossierSources", StringComparison.Ordinal) && step.Contains("RevisionId=?", StringComparison.Ordinal));
     }
 
-    [Fact]
+    [Test]
     public async Task ReadDossier_FlagsSubpagesWithContentAndTreatsWhitespaceAsEmpty()
     {
-        using var directory = new TemporaryDirectory();
-        var path = Path.Combine(directory.Path, "epic.db");
-        await EpicDatabaseMigrator.ApplyAsync(path);
+        // Arrange
+        var path = Path.Combine(_directory.Path, "epic.db");
+        await Epic.Testing.TestDatabase.CreateAsync(path);
         var workspace = Guid.NewGuid();
         await using (EpicDbContext db = EpicDbContextFactory.Create(path))
         {
             db.InsertWorkspace(workspace.ToString("D"), WorkspaceCatalogScope.OrganizationId.ToString("D"), "outline", "Outline");
         }
-        var store = new IndexTestStore(path, new SqliteWorkspaceCatalogQueryService(path));
+        IndexTestStore store = Sut;
         store.CreateIndex(new KnowledgeIndex(workspace, "research", "Research", ""), CancellationToken.None);
         var claim = new DossierStatementDraft(Guid.NewGuid(), Guid.NewGuid(), "Claim", []);
         DossierLinkDraft[] links =
@@ -119,29 +133,36 @@ public sealed class IndexQueryTests
             new(Guid.NewGuid(), "Main", "Main body"), links, [], [claim]);
         new IndexDossiers(store).SaveDossier(workspace, "research", draft, CancellationToken.None);
 
+        // Act
         DossierOutline outline = store.ReadDossier(workspace, "research", draft.DossierId, null);
 
-        Assert.Equal(new[] { "Written", "Empty", "Blank", "Claim only" }, outline.Subpages.Select(link => link.Title));
-        Assert.Equal(new[] { true, false, false, true }, outline.Subpages.Select(link => link.HasContent));
+        // Assert
+        await Assert.That(outline.Subpages.Select(link => link.Title)).IsEquivalentTo(new[] { "Written", "Empty", "Blank", "Claim only" }, CollectionOrdering.Matching);
+        await Assert.That(outline.Subpages.Select(link => link.HasContent)).IsEquivalentTo(new[] { true, false, false, true }, CollectionOrdering.Matching);
     }
 
-    [Fact]
+    [Test]
     public async Task Catalog_OpenCallerTransaction_PreservesCallerConnectionAndTransaction()
     {
-        using var directory = new TemporaryDirectory();
-        var path = Path.Combine(directory.Path, "epic.db");
-        await EpicDatabaseMigrator.ApplyAsync(path);
+        // Arrange
+        var path = Path.Combine(_directory.Path, "epic.db");
+        await Epic.Testing.TestDatabase.CreateAsync(path);
         using var connection = new SqliteConnection(EpicDatabase.ConnectionString(path));
         connection.Open();
         using SqliteTransaction transaction = connection.BeginTransaction(deferred: false);
-        var store = new IndexTestStore(path, new SqliteWorkspaceCatalogQueryService(path));
-        Assert.Empty(store.Catalog().Indexes);
+        IndexTestStore store = Sut;
 
-        Assert.Equal(ConnectionState.Open, connection.State);
+        // Act
+        IReadOnlyList<IndexEntry> actual = store.Catalog().Indexes;
+
+        // Assert
+        await Assert.That(actual).IsEmpty();
+
+        await Assert.That(connection.State).IsEqualTo(ConnectionState.Open);
         using SqliteCommand command = connection.CreateCommand();
         command.Transaction = transaction;
         command.CommandText = "SELECT 1";
-        Assert.Equal(1L, command.ExecuteScalar());
+        await Assert.That(command.ExecuteScalar()).IsEqualTo(1L);
         transaction.Rollback();
     }
 

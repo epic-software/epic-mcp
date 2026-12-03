@@ -1,9 +1,9 @@
 <Project Sdk="Microsoft.NET.Sdk">
   <PropertyGroup><IsTestProject>true</IsTestProject><IsPackable>false</IsPackable></PropertyGroup>
-  <!-- Cancellation timing is part of the lifecycle assertions, so these cases keep explicit tokens. -->
-  <PropertyGroup><NoWarn>$(NoWarn);xUnit1051</NoWarn></PropertyGroup>
   <Import Project="../TestProject.props" />
   <ItemGroup>
+    <ProjectReference Include="../Fixtures/Epic.CompositionHost/Epic.CompositionHost.csproj" ReferenceOutputAssembly="false" />
+    <Compile Include="../Fixtures/TestDatabase.cs" Link="Fixtures/TestDatabase.cs" />
     <Compile Include="../Fixtures/DesignerRequirementCoverage.cs" Link="Fixtures/DesignerRequirementCoverage.cs" />
     <Compile Include="../Fixtures/RepositoryPaths.cs" Link="Fixtures/RepositoryPaths.cs" />
     <Compile Include="../Fixtures/CatalogSeed.cs" Link="Fixtures/CatalogSeed.cs" />

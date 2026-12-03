@@ -7,108 +7,120 @@ using Epic.Testing;
 using Epic.Workspace.Contracts;
 using Microsoft.Extensions.DependencyInjection;
 using ModelContextProtocol.Protocol;
-using Xunit;
 
 namespace Epic.UnitTests;
 
-[Trait("Requirement", "finding-issue-publication")]
+[Property("Requirement", "finding-issue-publication")]
 public sealed class FindingIssueToolTests
 {
+    private ReviewsModule Sut { get; } = new();
+
     /// <summary>
     /// The registered app tool must carry scope, exact title and text, the confirmed visibility and
     /// cancellation through the application boundary, and demand the publish capability.
     /// </summary>
-    [Fact]
+    [Test]
     public async Task OpenIssue_RegisteredTool_ForwardsExactIntentAndRequiresPublishPermission()
     {
+        // Arrange
         using var caller = new CancellationTokenSource();
         var probe = new Probe();
         var authorization = new Authorization();
         var command = new OpenFindingIssue(Guid.NewGuid(), "finding", "revision", Guid.NewGuid(), "Exact title",
             "Exact **text**\r\n\r\nEvidence.", RepositoryVisibility.Internal);
 
+        // Act
         CallToolResult result = await InvokeAsync("reviews_finding_issue_open", Arguments(command), probe, authorization, caller.Token);
 
-        Assert.Equal(command, probe.Command);
-        Assert.Equal(caller.Token, probe.Token);
-        Assert.Equal(new[] { "workspace.write", "reviews.publish" }, authorization.Actions);
-        Assert.Equal("Opened", result.StructuredContent!.Value.GetProperty("status").GetString());
-        Assert.Equal("Internal", result.StructuredContent.Value.GetProperty("confirmedVisibility").GetString());
-        Assert.Equal(command.Title, result.StructuredContent.Value.GetProperty("title").GetString());
-        Assert.Equal(command.Body, result.StructuredContent.Value.GetProperty("body").GetString());
-        Assert.Equal(55, result.StructuredContent.Value.GetProperty("issue").GetProperty("number").GetInt64());
-        Assert.Equal("https://github.com/acme/repo/issues/55", result.StructuredContent.Value.GetProperty("issue").GetProperty("webUrl").GetString());
+        // Assert
+        await Assert.That(probe.Command).IsEqualTo(command);
+        await Assert.That(probe.Token).IsEqualTo(caller.Token);
+        await Assert.That(authorization.Actions).IsEquivalentTo(new[] { "workspace.write", "reviews.publish" }, CollectionOrdering.Matching);
+        await Assert.That(result.StructuredContent!.Value.GetProperty("status").GetString()).IsEqualTo("Opened");
+        await Assert.That(result.StructuredContent.Value.GetProperty("confirmedVisibility").GetString()).IsEqualTo("Internal");
+        await Assert.That(result.StructuredContent.Value.GetProperty("title").GetString()).IsEqualTo(command.Title);
+        await Assert.That(result.StructuredContent.Value.GetProperty("body").GetString()).IsEqualTo(command.Body);
+        await Assert.That(result.StructuredContent.Value.GetProperty("issue").GetProperty("number").GetInt64()).IsEqualTo(55);
+        await Assert.That(result.StructuredContent.Value.GetProperty("issue").GetProperty("webUrl").GetString()).IsEqualTo("https://github.com/acme/repo/issues/55");
     }
 
     /// <summary>
     /// Denied Workspace or Reviews write authority must stop before the use case is called. Registering local
     /// Findings grants no publication.
     /// </summary>
-    [Theory]
-    [InlineData("workspace.write")]
-    [InlineData("reviews.publish")]
-    public async Task OpenIssue_DeniedPermission_DoesNotOpen(string denied)
+    [Test]
+    [Arguments("workspace.write")]
+    [Arguments("reviews.publish")]
+    public async Task OpenIssue_DeniedPermission_DoesNotOpen(string denied, CancellationToken cancellationToken)
     {
+        // Arrange
         var probe = new Probe();
         var authorization = new Authorization { Denied = denied };
         var command = new OpenFindingIssue(Guid.NewGuid(), "finding", "revision", Guid.NewGuid(), "Title", "Body", RepositoryVisibility.Private);
 
-        CallToolResult result = await InvokeAsync("reviews_finding_issue_open", Arguments(command), probe, authorization, TestContext.Current.CancellationToken);
+        // Act
+        CallToolResult result = await InvokeAsync("reviews_finding_issue_open", Arguments(command), probe, authorization, cancellationToken);
 
-        Assert.True(result.IsError);
-        Assert.Equal("Reviews access is not authorized.", Assert.IsType<TextContentBlock>(Assert.Single(result.Content)).Text);
-        Assert.DoesNotContain("reviews.register", authorization.Actions);
-        Assert.Null(probe.Command);
+        // Assert
+        await Assert.That(result.IsError).IsTrue();
+        await Assert.That(((await Assert.That(result.Content.Single()).IsTypeOf<TextContentBlock>())!).Text).IsEqualTo("Reviews access is not authorized.");
+        await Assert.That(authorization.Actions).DoesNotContain("reviews.register");
+        await Assert.That(probe.Command).IsNull();
     }
 
     /// <summary>
     /// Reading where the issue goes needs read capabilities only and answers with the repository and its readers.
     /// </summary>
-    [Fact]
-    public async Task IssueTarget_RegisteredTool_RequiresPublishPermissionsAndReportsTheAudience()
+    [Test]
+    public async Task IssueTarget_RegisteredTool_RequiresPublishPermissionsAndReportsTheAudience(CancellationToken cancellationToken)
     {
+        // Arrange
         var probe = new Probe();
         var authorization = new Authorization();
         var workspace = Guid.NewGuid();
 
+        // Act
         CallToolResult result = await InvokeAsync("reviews_finding_issue_target", new { workspaceId = workspace, findingId = "finding" },
-            probe, authorization, TestContext.Current.CancellationToken);
+            probe, authorization, cancellationToken);
 
-        Assert.Equal((workspace, "finding"), probe.TargetRead);
-        Assert.Equal(new[] { "workspace.write", "reviews.publish" }, authorization.Actions);
-        Assert.Equal("Repository", result.StructuredContent!.Value.GetProperty("repositoryName").GetString());
-        Assert.Equal("Public", result.StructuredContent.Value.GetProperty("visibility").GetString());
-        Assert.True(result.StructuredContent.Value.GetProperty("acceptsIssues").GetBoolean());
-        Assert.Equal("https://github.com/acme/repo", result.StructuredContent.Value.GetProperty("webUrl").GetString());
-        Assert.Null(probe.Command);
+        // Assert
+        await Assert.That(probe.TargetRead).IsEqualTo((workspace, "finding"));
+        await Assert.That(authorization.Actions).IsEquivalentTo(new[] { "workspace.write", "reviews.publish" }, CollectionOrdering.Matching);
+        await Assert.That(result.StructuredContent!.Value.GetProperty("repositoryName").GetString()).IsEqualTo("Repository");
+        await Assert.That(result.StructuredContent.Value.GetProperty("visibility").GetString()).IsEqualTo("Public");
+        await Assert.That(result.StructuredContent.Value.GetProperty("acceptsIssues").GetBoolean()).IsTrue();
+        await Assert.That(result.StructuredContent.Value.GetProperty("webUrl").GetString()).IsEqualTo("https://github.com/acme/repo");
+        await Assert.That(probe.Command).IsNull();
     }
 
     /// <summary>
     /// A provider that cannot open issues is reported with the connector's own sentence, as an error result.
     /// </summary>
-    [Fact]
-    public async Task IssueTarget_ProviderThatCannotOpenIssues_AnswersWithItsMessageAsAnError()
+    [Test]
+    public async Task IssueTarget_ProviderThatCannotOpenIssues_AnswersWithItsMessageAsAnError(CancellationToken cancellationToken)
     {
+        // Arrange
         var probe = new Probe
         {
             Failure = new PullRequestAccessException("Opening issues is not available for the provider of this checkout.",
                 PullRequestFailureKind.UnsupportedOperation)
         };
 
+        // Act
         CallToolResult result = await InvokeAsync("reviews_finding_issue_target", new { workspaceId = Guid.NewGuid(), findingId = "finding" },
-            probe, new Authorization(), TestContext.Current.CancellationToken);
+            probe, new Authorization(), cancellationToken);
 
-        Assert.True(result.IsError);
-        Assert.Equal("Opening issues is not available for the provider of this checkout.",
-            Assert.IsType<TextContentBlock>(Assert.Single(result.Content)).Text);
+        // Assert
+        await Assert.That(result.IsError).IsTrue();
+        await Assert.That(((await Assert.That(result.Content.Single()).IsTypeOf<TextContentBlock>())!).Text).IsEqualTo("Opening issues is not available for the provider of this checkout.");
     }
 
     private static object Arguments(OpenFindingIssue command) =>
         new { command.WorkspaceId, command.FindingId, command.RevisionId, command.OperationKey, command.Title, command.Body, command.ConfirmedVisibility };
 
-    private static Task<CallToolResult> InvokeAsync(string tool, object arguments, Probe probe, Authorization authorization, CancellationToken token)
+    private Task<CallToolResult> InvokeAsync(string tool, object arguments, Probe probe, Authorization authorization, CancellationToken token)
     {
-        var module = new ReviewsModule();
+        ReviewsModule module = Sut;
         module.AttachToApp("ui://test/workspace");
         return RegisteredTools.InvokeAsync(module, services =>
         {
@@ -148,7 +160,7 @@ public sealed class FindingIssueToolTests
         internal OpenFindingIssue? Command { get; private set; }
         internal (Guid Workspace, string Finding)? TargetRead { get; private set; }
         internal CancellationToken Token { get; private set; }
-        internal Exception? Failure { get; init; }
+        internal Exception? Failure { get; set; }
 
         public Task<FindingIssueTarget> GetTargetAsync(Guid workspaceId, string findingId, CancellationToken cancellationToken)
         {
