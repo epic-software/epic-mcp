@@ -14,6 +14,7 @@ public sealed class EpicAppTests(ApplicationHost host)
 
     [Test]
     [Arguments(null, "designer")]
+    [Arguments("reviews", "designer")]
     [Arguments("workspace", "workspace")]
     [Arguments("index", "index")]
     [Arguments("designer", "designer")]

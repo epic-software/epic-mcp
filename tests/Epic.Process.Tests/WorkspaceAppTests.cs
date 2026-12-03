@@ -1,3 +1,4 @@
+using System.Net.Http.Json;
 using System.Text.Json;
 using System.Text.Json.Nodes;
 using System.Text.RegularExpressions;
@@ -409,16 +410,18 @@ public sealed class WorkspaceAppTests
     }
 
     [Test]
-    public async Task AppVisibilityDoesNotGrantWritePermission()
+    public async Task AppVisibilityDoesNotGrantWritePermission(CancellationToken cancellationToken)
     {
         // Arrange
         await using ServerProcess server = await ServerProcess.StartAsync("reviews,workspace,workspace-catalog",
             extra: new() { ["MCP_ALLOWED_ACTIONS"] = "workspace.read" }, capabilities: s_apps);
 
         // Act
+        JsonElement capabilities = await server.Http.GetFromJsonAsync<JsonElement>("/api/capabilities", cancellationToken);
         using HttpResponseMessage http = await server.ActionAsync("reviews.register", Epic.Testing.CompositionCases.ValidArguments("findings_register")["request"]!);
 
         // Assert
+        await Assert.That(capabilities.GetProperty("actions").EnumerateArray()).IsEmpty();
         await Assert.That(http.StatusCode).IsEqualTo(System.Net.HttpStatusCode.Forbidden);
         await Error(server, "reviews_catalog", "not authorized", ("workspaceId", Guid.Empty));
         var identity = new { repository = new { provider = "ado", organization = "team", nativeRepositoryId = "repo" }, reference = "number:42" };
@@ -427,7 +430,7 @@ public sealed class WorkspaceAppTests
             ["workspaceId"] = Guid.NewGuid(),
             ["repositoryId"] = Guid.NewGuid(),
             ["identity"] = identity
-        });
+        }, cancellationToken: cancellationToken);
         await Assert.That(denied.IsError).IsTrue();
         await Assert.That(((await Assert.That(denied.Content.Single()).IsTypeOf<TextContentBlock>())!).Text).Contains("not authorized");
         await Error(server, "browse_folders", "not authorized");

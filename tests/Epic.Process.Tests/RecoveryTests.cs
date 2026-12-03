@@ -160,7 +160,8 @@ public sealed class RecoveryTests
 
     [Test, Property("Requirement", "selection"), Property("Requirement", "database-physical-schema")]
     [Arguments("Workspaces", "reviews,workspace-catalog")]
-    public async Task Initialize_MissingWorkspaceTable_BlocksHostBeforeTransport(string table, string selection)
+    [Arguments("SettingsDocuments", "index")]
+    public async Task Initialize_MissingRequiredTable_BlocksHostBeforeTransport(string table, string selection)
     {
         // Arrange
         var path = Path.Combine(PreparedPackages.WorkRoot, Guid.NewGuid() + ".db");

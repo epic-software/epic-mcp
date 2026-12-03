@@ -230,11 +230,13 @@ public sealed class McpWireTests(ReviewsWireHost host)
     }
 
     [Test, Property("Requirement", "mcp-wire")]
-    public async Task CallToolAsync_DeliberatelyInvalidFinding_ReturnsToolFailure()
+    public async Task CallToolAsync_FindingWithEmptyTitle_ReturnsValidationError()
     {
         // Arrange
         Dictionary<string, object?> arguments = Epic.Testing.CompositionCases.ValidArguments("findings_register");
         JsonObject request = JsonSerializer.SerializeToNode(arguments["request"], ModuleContract.Json)!.AsObject();
+        request["operationKey"] = "register-with-empty-title";
+        request["revisionId"] = "empty-title-revision";
         request["title"] = "";
         arguments["request"] = request;
 
@@ -243,7 +245,7 @@ public sealed class McpWireTests(ReviewsWireHost host)
 
         // Assert
         await Assert.That(result.IsError).IsTrue();
-        await Assert.That((result.Content.OfType<TextContentBlock>().Single()).Text).IsNotEmpty();
+        await Assert.That(result.Content.OfType<TextContentBlock>().Single().Text).Contains("empty string", StringComparison.OrdinalIgnoreCase);
     }
 }
 

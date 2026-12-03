@@ -39,12 +39,15 @@ public sealed class WorkspaceWorkflowTests(ApplicationHost host)
         Guid workspace = CatalogSeed.Workspace;
         string project = Guid.NewGuid().ToString();
         CallToolResult draft = await Sut.CallToolAsync("create_workspace", cancellationToken: cancellationToken);
-        await Sut.CallToolAsync("workspace_launch", new Dictionary<string, object?>
+        Guid secondWorkspace = draft.StructuredContent!.Value.GetProperty("draftId").GetGuid();
+        CallToolResult launched = await Sut.CallToolAsync("workspace_launch", new Dictionary<string, object?>
         {
-            ["draftId"] = draft.StructuredContent!.Value.GetProperty("draftId").GetGuid(),
+            ["draftId"] = secondWorkspace,
             ["name"] = "Second metadata workspace",
             ["repositories"] = Array.Empty<object>()
         }, cancellationToken: cancellationToken);
+        await Assert.That(launched.IsError).IsNotEqualTo(true);
+        await Assert.That(launched.StructuredContent!.Value.GetProperty("id").GetGuid()).IsEqualTo(secondWorkspace);
         JsonObject Portable(string thread) => new()
         {
             ["epic/context"] = new JsonObject { ["authority"] = "portable/account", ["projectId"] = project, ["threadId"] = thread }
