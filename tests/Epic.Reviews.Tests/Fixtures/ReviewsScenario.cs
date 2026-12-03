@@ -1,5 +1,6 @@
 using Epic.Database.Migrations;
 using Epic.Infra.Sqlite;
+using Epic.Reviews;
 using Epic.Reviews.Composition;
 using Epic.Reviews.Contracts;
 using Epic.Reviews.Contracts.Comments;
@@ -97,6 +98,7 @@ internal sealed class ReviewsScenario : IAsyncDisposable
         services.AddSingleton<IPullRequestCommentService>(Outbound);
         services.AddSingleton<IRepositoryIssueService>(Outbound);
         services.AddSingleton<TimeProvider>(Clock);
+        services.AddSingleton<IWorkspaceHostedCommitVerifier>(LocalOnlyHostedCommitVerifier.Instance);
         services.AddReviewsCore(DatabasePath);
         _customize?.Invoke(services, DatabasePath);
         return services.BuildServiceProvider(new ServiceProviderOptions { ValidateOnBuild = true, ValidateScopes = true });

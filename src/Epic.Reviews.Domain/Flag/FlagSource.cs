@@ -18,15 +18,22 @@ public sealed record FlagSource
     /// <summary>
     /// Retains the hosted repository that was verified for this commit when the Flag was raised.
     /// </summary>
-    public FlagHostedRepository? HostedRepository { get; }
+    public FlagHostedRepository? HostedRepository { get; private init; }
 
     /// <summary>
-    /// Requires source context before a new Flag can be raised.
+    /// Creates a local source for the reviewed commit before any hosted observation is attached.
+    /// </summary>
+    public FlagSource(string? branch, string commit) : this(branch, commit, hostedRepository: null)
+    {
+    }
+
+    /// <summary>
+    /// Creates source context with the hosted observation retained at registration when one exists.
     /// </summary>
     /// <param name="branch">The branch where the concern was found, or null when unknown.</param>
     /// <param name="commit">The commit identifier captured during review.</param>
     /// <param name="hostedRepository">The verified repository observation, when available at raising.</param>
-    public FlagSource(string? branch, string commit, FlagHostedRepository? hostedRepository = null)
+    public FlagSource(string? branch, string commit, FlagHostedRepository? hostedRepository)
     {
         if (branch is not null && (string.IsNullOrWhiteSpace(branch) || branch == "HEAD"))
         {
@@ -42,4 +49,9 @@ public sealed record FlagSource
         Commit = commit.ToLowerInvariant();
         HostedRepository = hostedRepository;
     }
+
+    /// <summary>
+    /// Preserves the validated branch and SHA when the aggregate attaches the verified repository.
+    /// </summary>
+    internal FlagSource WithHostedRepository(FlagHostedRepository repository) => this with { HostedRepository = repository };
 }

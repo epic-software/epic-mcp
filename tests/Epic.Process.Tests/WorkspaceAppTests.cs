@@ -447,7 +447,7 @@ public sealed class WorkspaceAppTests
     }
 
     /// <summary>
-    /// The published fixture host routes verified provenance through the production Flag tool and persists the source payload.
+    /// The published fixture host persists the verified identity, SHA and browser URL through the production Flag tool.
     /// </summary>
     [Fact, Trait("Requirement", "BR-REVIEW-PROVENANCE")]
     public async Task CallToolAsync_PublishedFixtureVerifiesHostedCommit_PersistsHostedFlagSource()
@@ -486,7 +486,7 @@ public sealed class WorkspaceAppTests
         Assert.True(await row.ReadAsync(token));
         Assert.Equal(branch, row.GetString(0));
         Assert.Equal(commit, row.GetString(1));
-        Assert.Equal("""{"Provider":"github","Organization":"https://github.com/fixture-owner","NativeRepositoryId":"784","ServiceUrl":"https://github.com/"}""",
+        Assert.Equal("""{"Provider":"github","Organization":"https://github.com/fixture-owner","NativeRepositoryId":"784","ServiceUrl":"https://github.com/","CommitUrl":"https://github.com/fixture-owner/queue/commit/a123456789012345678901234567890123456789"}""",
             row.GetString(2));
         Assert.False(await row.ReadAsync(token));
     }

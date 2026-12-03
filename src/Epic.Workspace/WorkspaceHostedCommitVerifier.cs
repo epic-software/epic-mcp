@@ -11,14 +11,13 @@ public sealed class WorkspaceHostedCommitVerifier(IWorkspaceCheckoutOriginReader
     : IWorkspaceHostedCommitVerifier
 {
     /// <summary>
-    /// Verifies the pinned origin and exact commit while requiring the checkout and binding to remain stable during verification.
+    /// Returns an exact commit observation or identity mismatch only when the checkout path, origin and binding still match the initial reads.
     /// </summary>
-    /// <exception cref="ArgumentException">The commit is not a full Git object ID.</exception>
-    /// <exception cref="OperationCanceledException">The supplied token was canceled.</exception>
+    /// <inheritdoc />
     public async Task<HostedCommitVerification> VerifyAsync(Guid workspaceId, Guid repositoryId, string commit, CancellationToken cancellationToken)
     {
         cancellationToken.ThrowIfCancellationRequested();
-        if (!GitObjectId.IsFull(commit))
+        if (!GitObjectId.TryParse(commit, out GitObjectId? objectId))
         {
             throw new ArgumentException("Supply the full Git commit SHA under review.", nameof(commit));
         }
@@ -29,11 +28,8 @@ public sealed class WorkspaceHostedCommitVerifier(IWorkspaceCheckoutOriginReader
             return HostedCommitVerification.Unavailable;
         }
 
-        RepositoryIdentity expected = ToIdentity(identity);
-        bool bindingsAgree = checkout.HostedRepositories.All(remote => remote.ConnectionId == pin.ConnectionId
-            && remote.Identity is { } retained
-            && expected.HasSameNativeId(ToIdentity(retained)));
-        if (!bindingsAgree)
+        var expected = new RepositoryIdentity(identity.Provider, identity.Organization, identity.NativeRepositoryId);
+        if (!BindingsAgree(checkout, pin.ConnectionId, expected))
         {
             return HostedCommitVerification.Unavailable;
         }
@@ -53,38 +49,100 @@ public sealed class WorkspaceHostedCommitVerifier(IWorkspaceCheckoutOriginReader
                 return HostedCommitVerification.Unavailable;
             }
 
-            HostedCommitVerification verification;
-            if (expected.HasSameNativeId(ToIdentity(observed.Identity)))
+            HostedCommitVerification verification = await VerifyObservedCommitAsync(connection, expected, observed, objectId, cancellationToken)
+                .ConfigureAwait(false);
+            if (verification.Status == HostedCommitStatus.Unavailable)
             {
-                string normalizedCommit = commit.ToLowerInvariant();
-                Uri endpoint = await commits.VerifyCommitAsync(connection, expected.NativeRepositoryId, normalizedCommit, cancellationToken)
-                    .ConfigureAwait(false);
-                verification = HostedCommitVerification.Verified(new(observed.Identity, endpoint, normalizedCommit));
-            }
-            else
-            {
-                verification = HostedCommitVerification.IdentityMismatch;
+                return verification;
             }
 
-            // The verification covers the checkout and binding that supplied the origin.
-            string? currentOrigin = await origins.ReadAsync(checkout.Path, cancellationToken).ConfigureAwait(false);
-            HostedCheckoutSnapshot? current = remotes.ReadCheckout(workspaceId, repositoryId, cancellationToken);
-            cancellationToken.ThrowIfCancellationRequested();
-            if (current is null || currentOrigin != origin || current.Path != checkout.Path || current.RemoteState != checkout.RemoteState)
-            {
-                return HostedCommitVerification.Unavailable;
-            }
-
-            return verification;
+            // Reject drift observed across the provider read. The Flag write happens separately.
+            bool checkoutIsCurrent = await CheckoutIsCurrentAsync(workspaceId, repositoryId, checkout, origin, cancellationToken)
+                .ConfigureAwait(false);
+            return checkoutIsCurrent ? verification : HostedCommitVerification.Unavailable;
         }
-        catch (WorkspaceProviderException error) when (error.Failure is WorkspaceProviderFailure.NotFound
-            or WorkspaceProviderFailure.Unavailable or WorkspaceProviderFailure.InvalidMetadata)
+        catch (WorkspaceProviderException error) when (error.Failure is WorkspaceProviderFailure.InvalidRequest
+            or WorkspaceProviderFailure.NotFound or WorkspaceProviderFailure.Unavailable or WorkspaceProviderFailure.InvalidMetadata)
         {
             cancellationToken.ThrowIfCancellationRequested();
             return HostedCommitVerification.Unavailable;
         }
     }
 
-    private static RepositoryIdentity ToIdentity(ProviderRepositoryDto identity) =>
-        new(identity.Provider, identity.Organization, identity.NativeRepositoryId);
+    private static bool BindingsAgree(HostedCheckoutSnapshot checkout, Guid connectionId, RepositoryIdentity expected) =>
+        checkout.HostedRepositories.All(remote => remote.ConnectionId == connectionId
+            && remote.Identity is { } retained && expected.HasSameNativeId(retained.Provider, retained.NativeRepositoryId));
+
+    private async Task<HostedCommitVerification> VerifyObservedCommitAsync(WorkspaceProviderConnection connection, RepositoryIdentity expected,
+        HostedRemoteIdentity observed, GitObjectId commit, CancellationToken cancellationToken)
+    {
+        if (!expected.HasSameNativeId(observed.Identity.Provider, observed.Identity.NativeRepositoryId))
+        {
+            return HostedCommitVerification.IdentityMismatch;
+        }
+
+        HostedCommitMatch? match = await commits.VerifyCommitAsync(connection, expected.NativeRepositoryId, commit, cancellationToken)
+            .ConfigureAwait(false);
+        if (match is null)
+        {
+            cancellationToken.ThrowIfCancellationRequested();
+            return HostedCommitVerification.Unavailable;
+        }
+
+        HostedRepositoryBrowserAddress? browser = observed.BrowserAddress;
+        if (browser is not null && !IsBrowserAddress(browser.ServiceUrl))
+        {
+            browser = null;
+        }
+
+        Uri serviceUrl = browser?.ServiceUrl ?? connection.ServiceUrl;
+        Uri? commitUrl = GetValidatedCommitUrl(browser, match.SuggestedUrl, commit.Value);
+        return HostedCommitVerification.Verified(new(observed.Identity, serviceUrl, commit.Value, commitUrl));
+    }
+
+    private async Task<bool> CheckoutIsCurrentAsync(Guid workspaceId, Guid repositoryId, HostedCheckoutSnapshot checkout, string origin,
+        CancellationToken cancellationToken)
+    {
+        string? currentOrigin = await origins.ReadAsync(checkout.Path, cancellationToken).ConfigureAwait(false);
+        HostedCheckoutSnapshot? current = remotes.ReadCheckout(workspaceId, repositoryId, cancellationToken);
+        cancellationToken.ThrowIfCancellationRequested();
+        return current is not null && currentOrigin == origin && current.Path == checkout.Path && current.RemoteState == checkout.RemoteState;
+    }
+
+    private static Uri? GetValidatedCommitUrl(HostedRepositoryBrowserAddress? browser, Uri? candidate, string commit)
+    {
+        if (browser is null || candidate is null || !IsBrowserAddress(candidate))
+        {
+            return null;
+        }
+
+        Uri serviceUrl = browser.ServiceUrl;
+        // A directory base keeps the organization in the containment check even without a trailing slash.
+        Uri scope = serviceUrl.AbsolutePath.EndsWith('/', StringComparison.Ordinal) ? serviceUrl : new Uri($"{serviceUrl.AbsoluteUri}/");
+        if (!IsWithinService(scope, browser.RepositoryUrl))
+        {
+            return null;
+        }
+
+        var canonical = new Uri(CommitUrl(browser.RepositoryUrl, commit));
+        if (string.Equals(candidate.AbsoluteUri, canonical.AbsoluteUri, StringComparison.OrdinalIgnoreCase))
+        {
+            return canonical;
+        }
+
+        // Keep the project-qualified URL so an Azure Repos alias cannot lose the observed project.
+        return browser.Alias is { } alias && IsWithinService(scope, alias)
+            && string.Equals(candidate.AbsoluteUri, CommitUrl(alias, commit), StringComparison.OrdinalIgnoreCase)
+                ? canonical
+                : null;
+    }
+
+    private static bool IsWithinService(Uri scope, Uri address) => IsBrowserAddress(address) && scope.IsBaseOf(address);
+
+    private static bool IsBrowserAddress(Uri address) =>
+        address.IsAbsoluteUri && address.Scheme == Uri.UriSchemeHttps && address.Host.Length != 0
+        && address.UserInfo.Length == 0 && address.Query.Length == 0 && address.Fragment.Length == 0;
+
+    private static string CommitUrl(Uri repositoryUrl, string commit) =>
+        $"{repositoryUrl.AbsoluteUri.TrimEnd('/')}/commit/{commit}";
 }

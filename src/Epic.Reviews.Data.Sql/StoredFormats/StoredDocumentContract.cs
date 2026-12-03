@@ -126,7 +126,8 @@ internal static class StoredDocumentContract
             new("Provider", nameof(FlagHostedRepository.Provider)),
             new("Organization", nameof(FlagHostedRepository.Organization)),
             new("NativeRepositoryId", nameof(FlagHostedRepository.NativeRepositoryId)),
-            new("ServiceUrl", nameof(FlagHostedRepository.ServiceUrl))
+            new("ServiceUrl", nameof(FlagHostedRepository.ServiceUrl)),
+            new("CommitUrl", nameof(FlagHostedRepository.CommitUrl), OmitWhenNull: true)
         ],
         [typeof(PullRequestRepository)] =
         [

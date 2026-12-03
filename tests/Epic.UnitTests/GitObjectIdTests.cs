@@ -4,7 +4,7 @@ using Xunit;
 namespace Epic.UnitTests;
 
 /// <summary>
-/// Pins the accepted Git object ID shapes through the pure <see cref="GitObjectId"/> predicate.
+/// Pins admission and canonical casing through the <see cref="GitObjectId"/> value object without provider dependencies.
 /// </summary>
 [Trait("Requirement", "hosted-commit-verification")]
 public sealed class GitObjectIdTests
@@ -13,11 +13,16 @@ public sealed class GitObjectIdTests
     /// Full hexadecimal SHA-1 and SHA-256 IDs accept either letter case.
     /// </summary>
     [Theory]
-    [InlineData("a123456789012345678901234567890123456789")]
-    [InlineData("ABCDEF0123456789ABCDEF0123456789ABCDEF0123456789ABCDEF0123456789")]
-    public void IsFull_CompleteHexObjectId_ReturnsTrue(string commit)
+    [InlineData("a123456789012345678901234567890123456789", "a123456789012345678901234567890123456789")]
+    [InlineData("ABCDEF0123456789ABCDEF0123456789ABCDEF0123456789ABCDEF0123456789",
+        "abcdef0123456789abcdef0123456789abcdef0123456789abcdef0123456789")]
+    public void TryParse_CompleteHexObjectId_ReturnsLowercaseValue(string commit, string expected)
     {
-        Assert.True(GitObjectId.IsFull(commit));
+        bool parsed = GitObjectId.TryParse(commit, out GitObjectId? objectId);
+
+        Assert.True(parsed);
+        Assert.NotNull(objectId);
+        Assert.Equal(expected, objectId.Value);
     }
 
     /// <summary>
@@ -29,8 +34,11 @@ public sealed class GitObjectIdTests
     [InlineData("a123456")]
     [InlineData("z123456789012345678901234567890123456789")]
     [InlineData("a123456789012345678901234567890123456789 ")]
-    public void IsFull_IncompleteOrMalformedObjectId_ReturnsFalse(string? commit)
+    public void TryParse_IncompleteOrMalformedObjectId_RejectsValue(string? commit)
     {
-        Assert.False(GitObjectId.IsFull(commit));
+        bool parsed = GitObjectId.TryParse(commit, out GitObjectId? objectId);
+
+        Assert.False(parsed);
+        Assert.Null(objectId);
     }
 }

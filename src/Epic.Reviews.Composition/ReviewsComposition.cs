@@ -18,8 +18,9 @@ public static class ReviewsComposition
     /// <param name="databasePath">The absolute prepared SQLite file path.</param>
     /// <exception cref="ArgumentNullException">The service collection is null.</exception>
     /// <remarks>
-    /// The caller supplies the workspace catalog, the Git origin reader, and the pull request and issue
-    /// provider ports. It may also supply the Workspace hosted commit verifier and a TimeProvider.
+    /// The caller supplies the workspace catalog, Git origin reader, pull request and issue provider ports,
+    /// and <see cref="Epic.Workspace.Contracts.IWorkspaceHostedCommitVerifier"/>. A local-only host can register
+    /// <see cref="LocalOnlyHostedCommitVerifier"/> explicitly. The caller can also override the default <see cref="TimeProvider"/>.
     /// </remarks>
     public static void AddReviewsCore(this IServiceCollection services, string databasePath)
     {

@@ -6,6 +6,7 @@ import { useReviewFindings } from "@/hooks/use-review-findings"
 import { emptyReviewFilters, flagDetail, parseReviewRoute } from "@/lib/finding-navigation"
 import type { EvidenceRevision, FlagDetail, FlagSummary, FlagVerdict, ReviewSnapshot } from "@/lib/review-contracts"
 import type { ReviewGateway } from "@/lib/review-gateway"
+import { localFlagSource } from "./flag-detail-fixtures"
 import "./finding-quickview.css"
 
 type Decision = { id: string; verdict: FlagVerdict; expectedRevisionId: string }
@@ -15,7 +16,7 @@ function createFixture(onRead: (revision: string) => void, onDecision: (command:
   const params = new URLSearchParams(location.search)
   const scenario = params.get("case")
   let current: FlagSummary = { id: "flag", displayId: "FLG-1", status: "Raised", decision: null,
-    source: { branch: "feature/retry", commit: "4f8a2c17cfc14e1dad44cf103ebc2edc19c74207" },
+    source: localFlagSource,
     scope: { repositoryId: "repository", repositoryName: "Repository", pullRequest: null },
     raisedBy: { name: "Raiser", raisedAt: "2026-11-16T12:00:00Z", flagDisplayId: "FLG-1" },
     revision: { id: "first", repositoryKey: "REPO", title: "Original concern", description: "Consequence", severity: "High", reporter: null } }
@@ -42,7 +43,8 @@ function createFixture(onRead: (revision: string) => void, onDecision: (command:
       return snapshot
     },
     readFindingDetail: unused, postFindingComment: unused, readFindingIssueTarget: unused, openFindingIssue: unused,
-    async readFlagDetail() {
+    async readFlagDetail(id) {
+      if (id !== current.id) throw new Error("Unexpected Flag detail request")
       if (scenario === "detail-advance" && reads === 0) revise(false)
       onRead(current.revision.id)
       reads++
@@ -56,6 +58,7 @@ function createFixture(onRead: (revision: string) => void, onDecision: (command:
       return paused ? new Promise<FlagDetail>((resolve, reject) => pending.push({ detail, resolve, reject })) : detail
     },
     async decideFlag(id, verdict, expectedRevisionId) {
+      if (id !== current.id) throw new Error("Unexpected Flag decision request")
       if (expectedRevisionId !== current.revision.id) throw new Error("Stale evidence revision")
       onDecision({ id, verdict, expectedRevisionId })
       const receipt = { flagId: id, verdict, findingId: verdict === "Accepted" ? "finding" : null,

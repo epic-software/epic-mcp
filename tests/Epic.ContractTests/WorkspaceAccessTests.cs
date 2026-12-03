@@ -410,7 +410,7 @@ public sealed class WorkspaceAccessTests
         new(name, "FindingResponse " + name, "Description " + name, "owner", "repo", "revision-" + name, 1, "High", "", repository);
 
     private static FlagRegistrationService Flags(ServiceProvider host) => new(host.GetRequiredService<IFlagRegistrationStorageService>(),
-        host.GetRequiredService<IWorkspaceCatalogQueryService>(), TimeProvider.System);
+        host.GetRequiredService<IWorkspaceCatalogQueryService>(), TimeProvider.System, LocalOnlyHostedCommitVerifier.Instance);
 
     private static RegisterFlag FlagRequest(string id, Guid workspace, Guid repository) => new(id, workspace, repository, "Flag title", "Flag description",
         "Raiser", ReviewTestData.Source.Commit, new EvidencePayload(new("Flag reporter")), SeverityLevel.Low, "Flag report", Branch: ReviewTestData.Source.Branch);

@@ -49,7 +49,7 @@ public sealed class Flag
     /// <summary>
     /// Retains the reviewed source. Older Flags may predate source recording.
     /// </summary>
-    public FlagSource? Source { get; }
+    public FlagSource? Source { get; private set; }
     /// <summary>
     /// Retains decision provenance only after a terminal verdict.
     /// </summary>
@@ -148,6 +148,25 @@ public sealed class Flag
         ArgumentNullException.ThrowIfNull(content);
         ArgumentNullException.ThrowIfNull(source);
         return new(id, owner, content, raisedAt, DomainGuard.Text(raisedBy, nameof(raisedBy)), source, FlagState.Raised, null);
+    }
+
+    /// <summary>
+    /// Qualifies the source of a newly raised Flag with a verified repository before registration persists it.
+    /// </summary>
+    /// <exception cref="ArgumentNullException">The verified repository is null.</exception>
+    /// <exception cref="InvalidOperationException">The Flag has a verdict, lacks a local source, or already has a hosted source.</exception>
+    public Flag WithVerifiedHostedRepository(FlagHostedRepository repository)
+    {
+        ArgumentNullException.ThrowIfNull(repository);
+        if (State != FlagState.Raised || Source is not { HostedRepository: null } source)
+        {
+            throw new InvalidOperationException("Only a raised Flag with an unqualified local source can retain hosted provenance.");
+        }
+
+        // Copy the admitted observation so qualification preserves every field and leaves the original immutable.
+        var qualified = (Flag)MemberwiseClone();
+        qualified.Source = source.WithHostedRepository(repository);
+        return qualified;
     }
 
     /// <summary>

@@ -25,7 +25,7 @@ const scope = { repositoryId: "catalog-id", repositoryName: "Repository", pullRe
 const raisedBy = { name: "Flag raiser", raisedAt: "2026-11-12T10:00:00Z", flagDisplayId: "FLG-1" }
 const finding: FindingSummary = { id: "finding", displayId: "FND-1", scope, revision: summaryRevision, initialRevisionId: revision.id,
   sourceFlagId: "flag", raisedBy, createdAt: raisedBy.raisedAt, updatedAt: raisedBy.raisedAt }
-const flag: FlagSummary = { id: "flag", displayId: "FLG-1", scope, revision: summaryRevision, status: "Accepted", raisedBy, source: { branch: "feature/retry", commit: "4f8a2c17cfc14e1dad44cf103ebc2edc19c74207" },
+const flag: FlagSummary = { id: "flag", displayId: "FLG-1", scope, revision: summaryRevision, status: "Accepted", raisedBy, source: { branch: "feature/retry", commit: "4f8a2c17cfc14e1dad44cf103ebc2edc19c74207", commitUrl: null },
   decision: { flagId: "flag", verdict: "Accepted", findingId: "finding", decidedBy: "Decision reviewer", decidedAt: "2026-11-12T11:00:00Z" } }
 
 test("canonical assessment survives without imported rationale and all retained evidence reaches the view", () => {
@@ -99,20 +99,36 @@ test("a moved Finding cannot overwrite another Finding's genuine shared initial 
   assert.equal(findingDetail(alone, "moved"), null)
 })
 
-test("Flag detail distinguishes summary from loaded evidence and preserves source outside the current page", () => {
-  const summary = flagDetail(projectReviews([], [flag]), flag.id)!
-  assert.equal(summary.content.evidenceLoaded, false)
-  assert.deepEqual(summary.source, flag.source)
-  const row = flagDetail(projectReviews([], [], [], [{ summary: flag, revision }]), flag.id)!
-  assert.equal(row.content.evidenceLoaded, true)
-  assert.deepEqual(row.source, flag.source)
-  assert.equal(row.date, raisedBy.raisedAt)
-  assert.equal(row.flagState, "Accepted")
+for (const [location, evidenceLoaded] of [["from the summary", false], ["outside the current page", true]] as const) {
+  test("Flag detail keeps the retained hosted source " + location, () => {
+    const expectedSource = {
+      branch: "release/verified",
+      commit: "a123456789012345678901234567890123456789",
+      commitUrl: "https://github.com/billing/queue/commit/a123456789012345678901234567890123456789",
+    }
+    const hosted = { ...flag, source: { ...expectedSource } }
+    const model = evidenceLoaded ? projectReviews([], [], [], [{ summary: hosted, revision }]) : projectReviews([], [hosted])
+
+    const row = flagDetail(model, hosted.id)
+
+    assert.ok(row)
+    assert.deepEqual(row.source, expectedSource)
+    assert.equal(row.content.evidenceLoaded, evidenceLoaded)
+    assert.equal(row.date, raisedBy.raisedAt)
+    assert.equal(row.flagState, "Accepted")
+  })
+}
+
+test("a legacy Flag keeps its PR branch searchable without a recorded source", () => {
   const pullRequest = { branch: "pull-request/topic", number: 42, url: null }
   const legacy = { ...flag, source: null, scope: { ...scope, pullRequest } }
   const archive = reviewRows(projectReviews([], [], [], [{ summary: legacy, revision }]), "archive")
-  const [oldRow] = filterReviewRows(archive, { ...emptyReviewFilters, query: pullRequest.branch })
-  assert.equal(oldRow.owner.branch, pullRequest.branch)
+
+  const matches = filterReviewRows(archive, { ...emptyReviewFilters, query: pullRequest.branch })
+
+  assert.equal(matches.length, 1)
+  const [oldRow] = matches
+  assert.equal(oldRow.owner.branch, "pull-request/topic")
   assert.equal(oldRow.source, null)
   assert.equal(oldRow.date, raisedBy.raisedAt)
 })

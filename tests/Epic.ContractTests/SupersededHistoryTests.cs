@@ -301,7 +301,7 @@ public sealed class SupersededHistoryTests
         ReviewsUnitOfWork reviews = ReviewAdapters.UnitOfWork(path);
         var query = new SqliteReviewQueryService(reviews, catalog);
         FlagSummary summary = Assert.Single((await query.ReadAsync(new(CatalogSeed.Workspace), token)).Flags.Items);
-        FlagReviewSource? expectedSource = recordedCommit ? new(s_legacyFlag.Branch, s_legacyFlag.Commit) : null;
+        FlagReviewSource? expectedSource = recordedCommit ? new(s_legacyFlag.Branch, s_legacyFlag.Commit, CommitUrl: null) : null;
         Assert.Equal(expectedSource, summary.Source);
         Assert.Equal(s_legacyRaisedAt, summary.RaisedBy.RaisedAt);
         FlagDetail detail = Assert.IsType<FlagDetail>(await query.FindFlagAsync(CatalogSeed.Workspace, s_legacyFlag.FlagId, token));
@@ -324,7 +324,8 @@ public sealed class SupersededHistoryTests
         CancellationToken token = TestContext.Current.CancellationToken;
         await PrepareUpgradedFlagAsync(path, recordedCommit, token);
         var storage = new SqliteFlagStorageService(ReviewAdapters.UnitOfWork(path));
-        var registrations = new FlagRegistrationService(storage, new SqliteWorkspaceCatalogQueryService(path), new FlagMigrationClock());
+        var registrations = new FlagRegistrationService(storage, new SqliteWorkspaceCatalogQueryService(path), new FlagMigrationClock(),
+            LocalOnlyHostedCommitVerifier.Instance);
         RegisterFlag retry = recordedCommit ? s_legacyFlag : s_legacyFlag with { Branch = null, Commit = new string('a', 40) };
 
         RegisteredFlag replay = await registrations.RegisterAsync(retry, token);
@@ -345,7 +346,8 @@ public sealed class SupersededHistoryTests
         CancellationToken token = TestContext.Current.CancellationToken;
         await PrepareUpgradedFlagAsync(path, recordedCommit: false, token);
         var storage = new SqliteFlagStorageService(ReviewAdapters.UnitOfWork(path));
-        var registrations = new FlagRegistrationService(storage, new SqliteWorkspaceCatalogQueryService(path), new FlagMigrationClock());
+        var registrations = new FlagRegistrationService(storage, new SqliteWorkspaceCatalogQueryService(path), new FlagMigrationClock(),
+            LocalOnlyHostedCommitVerifier.Instance);
         RegisterFlag changed = s_legacyFlag with { ShortDescription = "A different consequence." };
 
         ReviewConflictException error = await Assert.ThrowsAsync<ReviewConflictException>(() => registrations.RegisterAsync(changed, token));

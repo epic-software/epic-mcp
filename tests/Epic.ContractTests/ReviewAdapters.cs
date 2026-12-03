@@ -24,10 +24,10 @@ internal static class ReviewAdapters
         new(Findings(factory), Catalog(factory), clock ?? TimeProvider.System);
 
     /// <summary>
-    /// Composes the Flag registration use case over the real storage and the real catalog.
+    /// Composes local-only Flag registration over the real storage and catalog.
     /// </summary>
     internal static FlagRegistrationService Flags(IDbContextFactory<ReviewsDbContext> factory, TimeProvider? clock = null) =>
-        new(FlagStorage(factory), Catalog(factory), clock ?? TimeProvider.System);
+        new(FlagStorage(factory), Catalog(factory), clock ?? TimeProvider.System, LocalOnlyHostedCommitVerifier.Instance);
 
     /// <summary>
     /// Gives a case the Flag storage port itself, for state no use case can arrange.

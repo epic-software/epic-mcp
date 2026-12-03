@@ -5,6 +5,9 @@ using Xunit;
 
 namespace Epic.Domain.Tests;
 
+/// <summary>
+/// Pins Flag state changes and provenance with immutable in-memory evidence and fixed times.
+/// </summary>
 [Trait("Requirement", "flag-decisions")]
 public sealed class FlagTests
 {
@@ -23,6 +26,55 @@ public sealed class FlagTests
         Assert.Same(reporter, flag.DraftContentRevision.Content.Reporter);
         Assert.Equal(Samples.At.Offset, flag.RaisedAt.Offset);
         Assert.Null(Samples.Flag().DraftContentRevision.Content.Reporter);
+    }
+
+    /// <summary>
+    /// Attaching the initial hosted source preserves the admitted observation and leaves the original intact.
+    /// </summary>
+    [Fact]
+    [Trait("Requirement", "BR-REVIEW-PROVENANCE")]
+    public void WithVerifiedHostedRepository_UnqualifiedRaisedFlag_PreservesAdmittedObservation()
+    {
+        Flag original = Samples.Flag();
+        var repository = new FlagHostedRepository("github", "https://github.com/team", "784", new("https://github.com/"), CommitUrl: null);
+
+        Flag qualified = original.WithVerifiedHostedRepository(repository);
+
+        Assert.Equal(Samples.FlagSource, original.Source);
+        Assert.Equal(new FlagSource(Samples.FlagSource.Branch, Samples.FlagSource.Commit, repository), qualified.Source);
+        Assert.Equal(original.Id, qualified.Id);
+        Assert.Equal(original.Owner, qualified.Owner);
+        Assert.Same(original.DraftContentRevision, qualified.DraftContentRevision);
+        Assert.True(original.RaisedAt.EqualsExact(qualified.RaisedAt));
+        Assert.Equal(original.RaisedBy, qualified.RaisedBy);
+        Assert.Equal(FlagState.Raised, qualified.State);
+        Assert.Null(qualified.Decision);
+    }
+
+    /// <summary>
+    /// Qualification rejects a legacy Flag, a terminal Flag, and a Flag whose hosted identity was already retained.
+    /// </summary>
+    [Theory]
+    [InlineData("legacy")]
+    [InlineData("dismissed")]
+    [InlineData("qualified")]
+    [Trait("Requirement", "BR-REVIEW-PROVENANCE")]
+    public void WithVerifiedHostedRepository_SourceCannotBeQualified_RejectsTransition(string state)
+    {
+        Flag raised = Samples.Flag();
+        var repository = new FlagHostedRepository("github", "https://github.com/team", "784", new("https://github.com/"), CommitUrl: null);
+        Flag flag = state switch
+        {
+            "legacy" => Flag.Rehydrate(raised.Id, raised.Owner, raised.DraftContentRevision, raised.RaisedAt, raised.RaisedBy,
+                null, FlagState.Raised, null, null, null, null, null),
+            "dismissed" => raised.Dismiss(new("verdict"), "Reviewer", Samples.At),
+            "qualified" => raised.WithVerifiedHostedRepository(repository),
+            _ => throw new InvalidOperationException($"Unexpected Flag state {state}.")
+        };
+
+        InvalidOperationException error = Assert.Throws<InvalidOperationException>(() => flag.WithVerifiedHostedRepository(repository));
+
+        Assert.Contains("unqualified local source", error.Message, StringComparison.Ordinal);
     }
 
     [Fact]

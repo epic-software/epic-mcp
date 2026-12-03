@@ -18,7 +18,7 @@ public sealed class WorkspaceHostedCheckoutBinding(IWorkspaceCheckoutOriginReade
     /// <summary>
     /// Persists an origin binding only when the observed identity matches the expected repository and checkout state.
     /// </summary>
-    /// <exception cref="WorkspaceProviderException">The provider could not verify the origin metadata.</exception>
+    /// <inheritdoc />
     public async Task<bool> TryBindAsync(Guid workspaceId, Guid repositoryId, WorkspaceProviderConnection connection,
         ProviderRepositoryDto expected, CancellationToken cancellationToken)
     {
@@ -91,18 +91,10 @@ public interface IWorkspaceHostedRemoteStore
 /// <summary>
 /// Qualifies a provider read with the checkout path and the storage adapter's remote state token.
 /// </summary>
+/// <param name="Path">The registered checkout root for Git reads.</param>
+/// <param name="RemoteState">The opaque storage token that detects a changed remote binding.</param>
 public sealed record HostedCheckoutSnapshot(string Path, string RemoteState)
 {
-    /// <summary>
-    /// Selects the registered checkout root for Git reads.
-    /// </summary>
-    public string Path { get; init; } = Path;
-
-    /// <summary>
-    /// Carries the opaque storage token that detects a changed remote binding.
-    /// </summary>
-    public string RemoteState { get; init; } = RemoteState;
-
     /// <summary>
     /// Carries the hosted remotes included in the observed remote state.
     /// </summary>

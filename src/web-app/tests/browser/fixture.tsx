@@ -13,6 +13,7 @@ import type { WorkspaceGateway } from "../../src/lib/workspace-gateway"
 import { useReviewFindings } from "../../src/hooks/use-review-findings"
 import type { ReviewGateway } from "../../src/lib/review-gateway"
 import type { FindingDetail, FlagDecisionReceipt, FlagSummary, FlagVerdict, ReviewSnapshot } from "../../src/lib/review-contracts"
+import { hostedFlagSource, localFlagSource } from "./flag-detail-fixtures"
 
 function Markdown() {
   const [value, setValue] = useState("A\r\n\nB")
@@ -72,7 +73,7 @@ function deferred<T>() {
   return { promise, resolve }
 }
 const revision = { id: "revision", repositoryKey: "REPO", title: "Concern", description: "Consequence", severity: "High" as const, reporter: null }
-const flag: FlagSummary = { id: "flag", displayId: "FLG-1", source: { branch: "feature/retry", commit: "4f8a2c17cfc14e1dad44cf103ebc2edc19c74207" }, scope: { repositoryId: "repository", repositoryName: "Repository", pullRequest: null },
+const flag: FlagSummary = { id: "flag", displayId: "FLG-1", source: localFlagSource, scope: { repositoryId: "repository", repositoryName: "Repository", pullRequest: null },
   revision, status: "Raised" as const, raisedBy: { name: "Raiser", raisedAt: "2026-11-12T10:00:00Z", flagDisplayId: "FLG-1" }, decision: null }
 const finding = { id: "finding", displayId: "FND-1", scope: flag.scope, revision, initialRevisionId: revision.id,
   sourceFlagId: null, raisedBy: null, createdAt: "2026-11-12T11:00:00Z", updatedAt: "2026-11-12T11:00:00Z" }
@@ -117,8 +118,11 @@ const details = {
 function FlagDetails() {
   const reads = useRef(0)
   const commands = useRef<{ id: string; verdict: FlagVerdict; expectedRevisionId: string }[]>([])
-  const retained = useRef<FlagSummary>(reviewFlag)
   const params = new URLSearchParams(location.search)
+  const retained = useRef<FlagSummary>(params.has("hostedCommit")
+    ? { ...reviewFlag, source: hostedFlagSource }
+    : reviewFlag)
+  const [openedLink, setOpenedLink] = useState("")
   const legacy: FlagSummary = params.has("legacyArchive") ? {
     ...olderFlag,
     scope: { ...olderFlag.scope, pullRequest: { branch: "pull-request/topic", number: 42, url: null } },
@@ -160,12 +164,16 @@ function FlagDetails() {
         retained.current = { ...retained.current, status: verdict, decision }
         return decision
       },
-      openExternalLink: async () => {},
+      openExternalLink: async url => {
+        if (params.has("blockedLink")) throw new Error("Host refused the link")
+        setOpenedLink(url)
+      },
     }
   })
   return <>
     <App gateway={gateway} workspace={workspace} workspaces={[workspace]} onSelectWorkspace={() => {}} reviewsAvailable />
     <output aria-label="Decision requests" hidden>{JSON.stringify(requests)}</output>
+    <output aria-label="Opened link" hidden>{openedLink}</output>
   </>
 }
 

@@ -11,6 +11,9 @@ public interface IWorkspaceHostedCommitVerifier
     /// <remarks>
     /// Use the authorized <paramref name="workspaceId"/> and its registered checkout's <paramref name="repositoryId"/>.
     /// The <paramref name="commit"/> must be a full hexadecimal Git object ID.
+    /// An unsupported endpoint or other <see cref="WorkspaceProviderException"/> read failure yields
+    /// <see cref="HostedCommitVerification.Unavailable"/>. The checkout path, origin and retained binding are
+    /// sampled again after a provider observation to detect drift before returning it.
     /// </remarks>
     /// <returns>The verified source, an identity mismatch, or an unavailable source.</returns>
     /// <exception cref="ArgumentException">The commit is not a full Git object ID.</exception>
@@ -42,23 +45,11 @@ public enum HostedCommitStatus
 /// <summary>
 /// Holds the provider observation a caller can retain with the reviewed commit.
 /// </summary>
-public sealed record VerifiedHostedCommit(ProviderRepositoryDto Repository, Uri ServiceUrl, string Commit)
-{
-    /// <summary>
-    /// Preserves the identity the provider reported when it verified the commit.
-    /// </summary>
-    public ProviderRepositoryDto Repository { get; init; } = Repository;
-
-    /// <summary>
-    /// Scopes the native repository ID to the canonical service endpoint.
-    /// </summary>
-    public Uri ServiceUrl { get; init; } = ServiceUrl;
-
-    /// <summary>
-    /// Carries the full commit SHA confirmed by the provider, in lowercase.
-    /// </summary>
-    public string Commit { get; init; } = Commit;
-}
+/// <param name="Repository">The identity observed through the verified origin.</param>
+/// <param name="ServiceUrl">The endpoint that scopes the native repository ID.</param>
+/// <param name="Commit">The full commit SHA confirmed by the provider, in lowercase.</param>
+/// <param name="CommitUrl">The validated browser URL for the commit, or null when unavailable.</param>
+public sealed record VerifiedHostedCommit(ProviderRepositoryDto Repository, Uri ServiceUrl, string Commit, Uri? CommitUrl);
 
 /// <summary>
 /// Carries a source only when verification succeeded.

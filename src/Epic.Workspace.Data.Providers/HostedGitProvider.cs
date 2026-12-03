@@ -21,10 +21,15 @@ internal interface IHostedGitProvider
     /// </summary>
     Task VerifyReadAsync(WorkspaceProviderConnection connection, ResolvedHostedRepository repository, CancellationToken cancellationToken);
     /// <summary>
-    /// Confirms the requested commit through the repository's native ID.
+    /// Supplies the repository's browser routes from its verified metadata.
     /// </summary>
-    /// <exception cref="WorkspaceProviderException">The provider did not return verifiable commit evidence.</exception>
-    Task VerifyCommitAsync(WorkspaceProviderConnection connection, string repositoryId, string commit, CancellationToken cancellationToken);
+    HostedRepositoryBrowserAddress BrowserAddress(WorkspaceProviderConnection connection, ResolvedHostedRepository repository);
+    /// <summary>
+    /// Looks for the exact commit through the repository's native ID.
+    /// </summary>
+    /// <returns>A confirmed match, or null when the provider reports the commit absent or hidden.</returns>
+    /// <exception cref="WorkspaceProviderException">The request failed or the response did not confirm the requested commit.</exception>
+    Task<HostedCommitMatch?> VerifyCommitAsync(WorkspaceProviderConnection connection, string nativeRepositoryId, string commit, CancellationToken cancellationToken);
     /// <summary>
     /// Reads a fully qualified branch and verifies the returned reference.
     /// </summary>
@@ -115,6 +120,30 @@ internal static class HostedGitJson
         {
             throw WorkspaceProviderException.Unavailable($"{providerName} returned a different commit.");
         }
+    }
+
+    /// <summary>
+    /// Reads an optional browser URL, discarding malformed link metadata after commit verification succeeds.
+    /// </summary>
+    internal static Uri? ReadCommitUrl(JsonElement commit, string propertyName)
+    {
+        if (!commit.TryGetProperty(propertyName, out JsonElement property) || property.ValueKind != JsonValueKind.String)
+        {
+            return null;
+        }
+
+        string? value;
+        try
+        {
+            value = property.GetString();
+        }
+        catch (InvalidOperationException error) when (error is not ObjectDisposedException)
+        {
+            // An undecodable URL cannot undo the independent verification of the commit ID.
+            return null;
+        }
+
+        return Uri.TryCreate(value, UriKind.Absolute, out Uri? url) ? url : null;
     }
 
     /// <summary>

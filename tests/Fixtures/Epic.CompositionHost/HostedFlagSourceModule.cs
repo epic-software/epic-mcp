@@ -65,7 +65,7 @@ internal sealed class HostedFlagSourceModule : IMcpModule
             }
 
             return Task.FromResult(HostedCommitVerification.Verified(new(new("github", "https://github.com/fixture-owner", "784"),
-                new("https://github.com/"), Commit)));
+                new("https://github.com/"), Commit, new("https://github.com/fixture-owner/queue/commit/" + Commit))));
         }
     }
 }

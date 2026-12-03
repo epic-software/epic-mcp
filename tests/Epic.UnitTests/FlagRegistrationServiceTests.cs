@@ -3,6 +3,7 @@ using Epic.Reviews.Contracts;
 using Epic.Reviews.Contracts.Evidence;
 using Epic.Reviews.Domain;
 using Epic.Reviews.Domain.Flag;
+using Epic.Testing;
 using Epic.Workspace.Contracts;
 using Xunit;
 
@@ -73,20 +74,26 @@ public sealed class FlagRegistrationServiceTests
         Assert.Null(storage.Begun);
     }
 
+    /// <summary>
+    /// A case-only SHA change can replay the committed receipt without acquiring the writer.
+    /// </summary>
     [Theory]
     [InlineData(false)]
     [InlineData(true)]
-    public async Task RegisterAsync_RepeatWithDifferentCommitCasing_ReturnsTheRetainedRegistrationWithoutWriting(bool uppercase)
+    [EpicRequirement("BR-REVIEW-PROVENANCE")]
+    public async Task RegisterAsync_RepeatWithDifferentCommitCasing_ReturnsTheRetainedRegistrationWithoutWriter(bool uppercase)
     {
         Flag original = Request.Raise("REPO", RaisedAt.AddDays(-1));
         var storage = new FlagStorageDouble { Retained = new(original, Repository, 3) };
-
+        CancellationToken token = TestContext.Current.CancellationToken;
         string commit = uppercase ? Request.Commit.ToUpperInvariant() : Request.Commit;
-        RegisteredFlag result = await Subject(storage).RegisterAsync(Request with { Commit = commit }, CancellationToken.None);
+
+        RegisteredFlag result = await Subject(storage).RegisterAsync(Request with { Commit = commit }, token);
 
         Assert.Equal("FLG-0003", result.DisplayId);
+        Assert.Equal((new FlagId(Request.FlagId), token), Assert.Single(storage.Lookups));
+        Assert.Null(storage.Begun);
         Assert.Empty(storage.Added);
-        Assert.Equal(1, storage.Disposals);
     }
 
     /// <summary>
@@ -263,7 +270,7 @@ public sealed class FlagRegistrationServiceTests
         var storage = new FlagStorageDouble();
         string differentCommit = new('b', 40);
         var observed = new VerifiedHostedCommit(new("github", "https://github.com/team", "784"),
-            new("https://github.com/"), differentCommit);
+            new("https://github.com/"), differentCommit, CommitUrl: null);
         var verification = HostedCommitVerification.Verified(observed);
         var verifier = new HostedVerifier(_ => Task.FromResult(verification));
 
@@ -278,7 +285,7 @@ public sealed class FlagRegistrationServiceTests
     }
 
     /// <summary>
-    /// A pending provider read keeps the SQLite writer available and the eventual write uses the original caller token.
+    /// A pending provider read delays writer acquisition, and the eventual write uses the original caller token.
     /// </summary>
     [Fact]
     public async Task RegisterAsync_HostedVerificationIsPending_AcquiresWriterOnlyAfterTheReadCompletes()
@@ -295,25 +302,29 @@ public sealed class FlagRegistrationServiceTests
         });
 
         Task<RegisteredFlag> registration = Subject(storage, verifier).RegisterAsync(Request, caller.Token);
-        bool readPrecededWrite;
         try
         {
             await Task.WhenAny(registration, entered.Task).WaitAsync(caller.Token);
-            readPrecededWrite = entered.Task.IsCompletedSuccessfully && !registration.IsCompleted && storage.Begun is null;
+            Assert.True(entered.Task.IsCompletedSuccessfully);
+            Assert.False(registration.IsCompleted);
+            Assert.Null(storage.Begun);
         }
         finally
         {
             release.SetResult(HostedCommitVerification.Unavailable);
-            await registration;
+            // Drain the operation before releasing the fixture without replacing a failed ordering assertion.
+            await ((Task)registration).WaitAsync(TimeSpan.FromSeconds(5))
+                .ConfigureAwait(ConfigureAwaitOptions.SuppressThrowing | ConfigureAwaitOptions.ContinueOnCapturedContext);
         }
 
-        Assert.True(readPrecededWrite);
+        await registration.WaitAsync(TimeSpan.FromSeconds(5), TestContext.Current.CancellationToken);
         Assert.Equal((new FlagId(Request.FlagId), caller.Token), Assert.Single(storage.Lookups));
         (Guid workspaceId, Guid repositoryId, string commit, CancellationToken verificationToken) = Assert.Single(verifier.Requests);
         Assert.Equal((Workspace, Repository, Request.Commit), (workspaceId, repositoryId, commit));
         Assert.True(verificationToken.CanBeCanceled);
         Assert.NotEqual(caller.Token, verificationToken);
-        Assert.Equal(caller.Token, Assert.Single(storage.Added).Token);
+        (Guid repository, Flag flag, CancellationToken writeToken) = Assert.Single(storage.Added);
+        Assert.Equal((Repository, new FlagId(Request.FlagId), caller.Token), (repository, flag.Id, writeToken));
     }
 
     /// <summary>
@@ -348,6 +359,7 @@ public sealed class FlagRegistrationServiceTests
         Assert.Equal(caller.Token, error.CancellationToken);
         Assert.True(verificationToken.IsCancellationRequested);
         Assert.NotEqual(caller.Token, verificationToken);
+        Assert.Equal((Workspace, Repository, Request.Commit, verificationToken), Assert.Single(verifier.Requests));
         Assert.Null(storage.Begun);
         Assert.Empty(storage.Added);
     }
@@ -356,7 +368,7 @@ public sealed class FlagRegistrationServiceTests
         new("flag-1", Workspace, revisionId, title, "Edited consequence.", new EvidencePayload(new("Evidence author")), SeverityLevel.Low, "Edited report");
 
     private static FlagRegistrationService Subject(FlagStorageDouble storage, IWorkspaceHostedCommitVerifier? verifier = null) =>
-        new(storage, new WorkspaceCatalog(), new FixedClock(RaisedAt), verifier);
+        new(storage, new WorkspaceCatalog(), new FixedClock(RaisedAt), verifier ?? LocalOnlyHostedCommitVerifier.Instance);
 
     private sealed class HostedVerifier(Func<CancellationToken, Task<HostedCommitVerification>> verify) : IWorkspaceHostedCommitVerifier
     {

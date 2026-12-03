@@ -3,8 +3,8 @@ namespace Epic.Reviews.Domain.Flag;
 /// <summary>
 /// Preserves the hosted repository observation that qualified a <see cref="Flag"/> at registration.
 /// </summary>
-/// <exception cref="ArgumentException">An identity component is absent or the endpoint is invalid.</exception>
-public sealed record FlagHostedRepository(string Provider, string Organization, string NativeRepositoryId, Uri ServiceUrl)
+/// <exception cref="ArgumentException">An identity component is absent, the endpoint is invalid, or the commit URL is outside the verified service or contains credentials, a query or a fragment.</exception>
+public sealed record FlagHostedRepository(string Provider, string Organization, string NativeRepositoryId, Uri ServiceUrl, Uri? CommitUrl)
 {
     /// <summary>
     /// Names the provider that owns the native identity.
@@ -25,6 +25,29 @@ public sealed record FlagHostedRepository(string Provider, string Organization, 
     /// Scopes the provider observation to the service that answered.
     /// </summary>
     public Uri ServiceUrl { get; } = RequireServiceUrl(ServiceUrl);
+
+    /// <summary>
+    /// Preserves the validated browser URL for the commit in this repository observation.
+    /// </summary>
+    public Uri? CommitUrl { get; } = RequireCommitUrl(ServiceUrl, CommitUrl);
+
+    private static Uri? RequireCommitUrl(Uri serviceUrl, Uri? commitUrl)
+    {
+        if (commitUrl is null)
+        {
+            return null;
+        }
+
+        // Treat the endpoint as a directory so the final path segment stays in scope.
+        Uri scope = serviceUrl.AbsolutePath.EndsWith('/', StringComparison.Ordinal) ? serviceUrl : new Uri($"{serviceUrl.AbsoluteUri}/");
+        if (!commitUrl.IsAbsoluteUri || !scope.IsBaseOf(commitUrl) || commitUrl.UserInfo.Length != 0
+            || commitUrl.Query.Length != 0 || commitUrl.Fragment.Length != 0)
+        {
+            throw new ArgumentException("Supply a commit URL within the verified service endpoint.", nameof(commitUrl));
+        }
+
+        return commitUrl;
+    }
 
     private static Uri RequireServiceUrl(Uri serviceUrl)
     {
