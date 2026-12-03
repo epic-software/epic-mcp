@@ -11,7 +11,7 @@ Run one line in an interactive terminal to install the latest stable Epic MCP an
 **Windows x64 (PowerShell)**
 
 ```powershell
-powershell -NoProfile -Command "& ([scriptblock]::Create((Invoke-RestMethod 'https://raw.githubusercontent.com/epic-software/epic-mcp/main/scripts/install.ps1' -ErrorAction Stop)))"
+powershell -NoProfile -Command "iex (irm 'https://raw.githubusercontent.com/epic-software/epic-mcp/main/scripts/install.ps1')"
 ```
 
 **Linux x64** (requires Bash, `curl`, `tar`, and Python 3)

@@ -3,7 +3,7 @@ param(
   [string]$Version,
   [switch]$Beta,
   [string]$Database = $env:EPIC_DATABASE,
-  [ValidateSet('codex', 'claude', 'junie', 'skip', IgnoreCase = $false)]
+  [ValidateSet('', 'codex', 'claude', 'junie', 'skip', IgnoreCase = $false)]
   [string]$Client
 )
 $ErrorActionPreference = 'Stop'
