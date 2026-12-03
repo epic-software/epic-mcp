@@ -6,8 +6,9 @@ namespace Epic.Workspace.Contracts;
 public interface IWorkspaceHostedRepositoryResolver
 {
     /// <summary>
-    /// Resolves the origin in the scope of the selected provider connection.
+    /// Resolves the origin's repository metadata so a caller can compare identities before reading code.
     /// </summary>
+    /// <returns>The observed identity, or null when the origin is unsupported or the repository is hidden.</returns>
     Task<HostedRemoteIdentity?> ResolveOriginAsync(WorkspaceProviderConnection connection, string origin, CancellationToken cancellationToken);
 }
 

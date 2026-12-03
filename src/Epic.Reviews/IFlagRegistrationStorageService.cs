@@ -10,6 +10,13 @@ namespace Epic.Reviews;
 public interface IFlagRegistrationStorageService
 {
     /// <summary>
+    /// Finds a committed registration before the application needs to verify a new hosted source.
+    /// </summary>
+    /// <returns>The retained Flag or null when the identity is absent in the committed snapshot.</returns>
+    /// <exception cref="ReviewStorageException">The store is unavailable or holds invalid data.</exception>
+    Task<RetainedFlag?> FindAsync(FlagId flagId, CancellationToken cancellationToken);
+
+    /// <summary>
     /// Serializes competing writers and loads the Flag already retained under an identity.
     /// </summary>
     /// <param name="flagId">The caller-owned Flag identity.</param>

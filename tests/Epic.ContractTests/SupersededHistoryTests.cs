@@ -20,13 +20,17 @@ using DomainFinding = Epic.Reviews.Domain.Finding;
 namespace Epic.ContractTests;
 
 /// <summary>
-/// Verifies how a database prepared before the migrations were consolidated joins the current baseline.
+/// Pins migration lineage and retained data across real SQLite upgrades and refused downgrades.
 /// </summary>
 [Trait("Requirement", "database-schema-lineage")]
 public sealed class SupersededHistoryTests
 {
     private const string FlagSourcePredecessor = "20261129154506_AddScenarioPlacementAndRelationshipVersion";
     private const string FlagSourceMigration = "20261201192801_AddFlagSource";
+    private const string FlagHostedSourceMigration = "20261203052522_AddFlagHostedSource";
+    private static readonly DateTimeOffset s_legacyRaisedAt = new DateTimeOffset(2026, 11, 12, 10, 0, 0, TimeSpan.Zero).AddTicks(1234567);
+    private static readonly RegisterFlag s_legacyFlag = new("legacy-flag", CatalogSeed.Workspace, CatalogSeed.Repository, "Concern",
+        "A retained consequence.", "Raiser", "4f8a2c17cfc14e1dad44cf103ebc2edc19c74207", new EvidencePayload(), Branch: "topic");
 
     // The history recorded by the last build before the consolidation, stated here independently of the migrator.
     private static readonly string[] s_superseded =
@@ -278,92 +282,232 @@ public sealed class SupersededHistoryTests
         await AssertCurrentReviewsAsync(current);
     }
 
-    [Fact, Trait("Requirement", "review-stored-formats"), Trait("Requirement", "flag-decision-provenance")]
-    public async Task ApplyAsync_FlagAtSourceMigrationPredecessor_KeepsItsTimeAndAllowsReplayAndDecision()
+    /// <summary>
+    /// Upgrading either legacy shape preserves its source and original raising time.
+    /// </summary>
+    [Theory, InlineData(false), InlineData(true)]
+    [Trait("Requirement", "review-stored-formats"), Trait("Requirement", "flag-decision-provenance")]
+    public async Task ApplyAsync_FlagFromBeforeHostedSourceMigration_PreservesSourceAndTime(bool recordedCommit)
     {
         using var directory = new TemporaryDirectory();
         string path = Path.Combine(directory.Path, "legacy-flag.db");
         CancellationToken token = TestContext.Current.CancellationToken;
-        await using EpicDbContext db = EpicDbContextFactory.Create(path);
-        string[] migrations = [.. db.Database.GetMigrations()];
-        await MigrateToBaselineAsync(db);
-        await db.Database.OpenConnectionAsync(token);
-        await EpicDatabaseMigrator.ApplyReviewsUtcUpgradeAsync(db, migrations, 1, token);
-        await db.GetService<IMigrator>().MigrateAsync(FlagSourcePredecessor, token);
-        Assert.Equal(FlagSourcePredecessor, (await db.Database.GetAppliedMigrationsAsync(token)).Last());
-        await CatalogSeed.EnsureRepositoryAsync(path, cancellationToken: token);
-
-        DateTimeOffset raisedAt = new DateTimeOffset(2026, 11, 12, 10, 0, 0, TimeSpan.Zero).AddTicks(1234567);
-        var request = new RegisterFlag("legacy-flag", CatalogSeed.Workspace, CatalogSeed.Repository, "Concern",
-            "A retained consequence.", "Raiser", ReviewTestData.Source.Commit, new EvidencePayload(), Branch: "topic");
-        var catalog = new SqliteWorkspaceCatalogQueryService(path);
-        RepositoryCheckout checkout = Assert.Single(catalog.ListRepositories(CatalogSeed.Workspace, cancellationToken: token));
-        Flag flag = request.Raise(checkout.ShortName ?? checkout.RepositoryName, raisedAt);
-        ReviewsUnitOfWork reviews = ReviewAdapters.UnitOfWork(path);
-        string revisionId = flag.DraftContentRevisionId.RevisionId.Value;
-        string repository = CatalogSeed.Repository.ToString("D");
-
-        // Stage a valid artifact through a writer whose schema is unchanged, then seed the Flag in its previous shape.
-        await ReviewTestData.RetainFindingAsync(new SqliteFindingStorageService(reviews, catalog),
-            DomainFinding.CreateDirect(new("seed"), flag.Owner, flag.DraftContentRevision, raisedAt),
-            CatalogSeed.Repository, "legacy-evidence", token);
-        await db.Database.ExecuteSqlAsync($"""
-            INSERT INTO Flags (FlagId, OwnerReference, State, RaisedBy, RaisedUtc, RepositoryId, RevisionId)
-                VALUES ({request.FlagId}, {flag.Owner.Value}, 'Raised', {flag.RaisedBy}, {raisedAt.UtcTicks}, {repository}, {revisionId});
-            INSERT INTO FlagDisplayNumbers (FlagId) VALUES ({request.FlagId});
-            """, token);
+        string startingMigration = recordedCommit ? FlagSourceMigration : FlagSourcePredecessor;
+        await StageHistoricalFlagAsync(path, startingMigration, recordedCommit, hosted: null, token);
 
         await EpicDatabaseMigrator.ApplyAsync(path, token);
 
+        var catalog = new SqliteWorkspaceCatalogQueryService(path);
+        ReviewsUnitOfWork reviews = ReviewAdapters.UnitOfWork(path);
         var query = new SqliteReviewQueryService(reviews, catalog);
         FlagSummary summary = Assert.Single((await query.ReadAsync(new(CatalogSeed.Workspace), token)).Flags.Items);
-        Assert.Null(summary.Source);
-        Assert.Equal(raisedAt, summary.RaisedBy.RaisedAt);
-        FlagDetail detail = Assert.IsType<FlagDetail>(await query.FindFlagAsync(CatalogSeed.Workspace, request.FlagId, token));
+        FlagReviewSource? expectedSource = recordedCommit ? new(s_legacyFlag.Branch, s_legacyFlag.Commit) : null;
+        Assert.Equal(expectedSource, summary.Source);
+        Assert.Equal(s_legacyRaisedAt, summary.RaisedBy.RaisedAt);
+        FlagDetail detail = Assert.IsType<FlagDetail>(await query.FindFlagAsync(CatalogSeed.Workspace, s_legacyFlag.FlagId, token));
         Assert.Equal(summary, detail.Summary);
-        Assert.Equal(revisionId, detail.Revision.Id);
-
-        SqliteException branchOnly = await Assert.ThrowsAsync<SqliteException>(() => db.Database.ExecuteSqlAsync(
-            $"UPDATE Flags SET SourceBranch = 'topic' WHERE FlagId = {request.FlagId}", token));
-        SqliteException commitOnly = await Assert.ThrowsAsync<SqliteException>(() => db.Database.ExecuteSqlAsync(
-            $"UPDATE Flags SET SourceCommit = {ReviewTestData.Source.Commit} WHERE FlagId = {request.FlagId}", token));
-        Assert.Equal(275, branchOnly.SqliteExtendedErrorCode);
-        Assert.Equal(275, commitOnly.SqliteExtendedErrorCode);
-
-        var registration = new FlagRegistrationService(new SqliteFlagStorageService(reviews), catalog, TimeProvider.System);
-        RegisterFlag retry = request with { Branch = null, Commit = new string('a', 40) };
-        RegisteredFlag replay = await registration.RegisterAsync(retry, token);
-        Assert.Equal(new RegisteredFlag(summary.Id, summary.DisplayId, "Raised", request.Title, "Medium", revisionId), replay);
-        await Assert.ThrowsAsync<ReviewConflictException>(() =>
-            registration.RegisterAsync(retry with { ShortDescription = "A different consequence." }, token));
-
-        var decisions = new FlagDecisionService(new SqliteFlagDecisionStorageService(reviews, catalog), TimeProvider.System);
-        FlagDecisionReceipt receipt = await decisions.DecideAsync(
-            new(CatalogSeed.Workspace, request.FlagId, revisionId, FlagVerdict.Dismissed, "Reviewer"), token);
-        Assert.Equal(FlagVerdict.Dismissed, receipt.Verdict);
-        FlagSummary dismissed = Assert.Single((await query.ReadAsync(new(CatalogSeed.Workspace), token)).Flags.Items);
-        Assert.Null(dismissed.Source);
-        Assert.Equal(raisedAt, dismissed.RaisedBy.RaisedAt);
+        Assert.Equal("flag-legacy-flag", detail.Revision.Id);
+        var flags = new SqliteFlagStorageService(reviews);
+        RetainedFlag retained = Assert.IsType<RetainedFlag>(await flags.FindAsync(new(s_legacyFlag.FlagId), token));
+        Assert.Equal(recordedCommit ? new FlagSource(s_legacyFlag.Branch, s_legacyFlag.Commit) : null, retained.Flag.Source);
     }
 
-    [Fact, Trait("Requirement", "review-stored-formats")]
-    public async Task FlagSourceMigration_RefusesDowngradeToItsImmediatePredecessor()
+    /// <summary>
+    /// A valid replay of either migrated shape returns its original receipt and source.
+    /// </summary>
+    [Theory, InlineData(false), InlineData(true)]
+    [Trait("Requirement", "flag-decision-provenance")]
+    public async Task RegisterAsync_UpgradedFlagWithMatchingEvidence_ReplaysOriginalRegistration(bool recordedCommit)
     {
         using var directory = new TemporaryDirectory();
-        string path = Path.Combine(directory.Path, "flag-migration.db");
+        string path = Path.Combine(directory.Path, "replay.db");
         CancellationToken token = TestContext.Current.CancellationToken;
+        await PrepareUpgradedFlagAsync(path, recordedCommit, token);
+        var storage = new SqliteFlagStorageService(ReviewAdapters.UnitOfWork(path));
+        var registrations = new FlagRegistrationService(storage, new SqliteWorkspaceCatalogQueryService(path), new FlagMigrationClock());
+        RegisterFlag retry = recordedCommit ? s_legacyFlag : s_legacyFlag with { Branch = null, Commit = new string('a', 40) };
+
+        RegisteredFlag replay = await registrations.RegisterAsync(retry, token);
+
+        Assert.Equal(new RegisteredFlag(s_legacyFlag.FlagId, "FLG-0001", "Raised", s_legacyFlag.Title, "Medium", "flag-legacy-flag"), replay);
+        RetainedFlag retained = Assert.IsType<RetainedFlag>(await storage.FindAsync(new(s_legacyFlag.FlagId), token));
+        Assert.Equal(recordedCommit ? new FlagSource(s_legacyFlag.Branch, s_legacyFlag.Commit) : null, retained.Flag.Source);
+    }
+
+    /// <summary>
+    /// A legacy Flag without source still rejects a replay that changes its evidence.
+    /// </summary>
+    [Fact, Trait("Requirement", "flag-decision-provenance")]
+    public async Task RegisterAsync_UpgradedFlagWithDifferentEvidence_ReportsConflict()
+    {
+        using var directory = new TemporaryDirectory();
+        string path = Path.Combine(directory.Path, "conflict.db");
+        CancellationToken token = TestContext.Current.CancellationToken;
+        await PrepareUpgradedFlagAsync(path, recordedCommit: false, token);
+        var storage = new SqliteFlagStorageService(ReviewAdapters.UnitOfWork(path));
+        var registrations = new FlagRegistrationService(storage, new SqliteWorkspaceCatalogQueryService(path), new FlagMigrationClock());
+        RegisterFlag changed = s_legacyFlag with { ShortDescription = "A different consequence." };
+
+        ReviewConflictException error = await Assert.ThrowsAsync<ReviewConflictException>(() => registrations.RegisterAsync(changed, token));
+
+        Assert.Contains("different registration", error.Message, StringComparison.Ordinal);
+    }
+
+    /// <summary>
+    /// A verdict on either upgraded Flag shape retains its historical source.
+    /// </summary>
+    [Theory, InlineData(false), InlineData(true)]
+    [Trait("Requirement", "flag-decision-provenance")]
+    public async Task DecideAsync_UpgradedFlag_PreservesSourceOnDismissal(bool recordedCommit)
+    {
+        using var directory = new TemporaryDirectory();
+        string path = Path.Combine(directory.Path, "decision.db");
+        CancellationToken token = TestContext.Current.CancellationToken;
+        await PrepareUpgradedFlagAsync(path, recordedCommit, token);
+        var catalog = new SqliteWorkspaceCatalogQueryService(path);
+        var storage = new SqliteFlagDecisionStorageService(ReviewAdapters.UnitOfWork(path), catalog);
+        var decisions = new FlagDecisionService(storage, new FlagMigrationClock());
+
+        FlagDecisionReceipt receipt = await decisions.DecideAsync(
+            new(CatalogSeed.Workspace, s_legacyFlag.FlagId, "flag-legacy-flag", FlagVerdict.Dismissed, "Reviewer"), token);
+
+        Assert.Equal(FlagVerdict.Dismissed, receipt.Verdict);
+        Flag retained = await ReviewTestData.LoadFlagAsync(storage, CatalogSeed.Workspace, new(s_legacyFlag.FlagId), token);
+        Assert.Equal(FlagState.Dismissed, retained.State);
+        Assert.Equal(recordedCommit ? new FlagSource(s_legacyFlag.Branch, s_legacyFlag.Commit) : null, retained.Source);
+        Assert.Equal(s_legacyRaisedAt, retained.RaisedAt);
+    }
+
+    /// <summary>
+    /// Each partial source write is rejected by its SQLite constraint.
+    /// </summary>
+    [Theory, Trait("Requirement", "review-stored-formats")]
+    [InlineData("UPDATE Flags SET SourceBranch = {0}", "topic", "CK_Flags_SourcePair")]
+    [InlineData("UPDATE Flags SET SourceCommit = {0}", "4f8a2c17cfc14e1dad44cf103ebc2edc19c74207", "CK_Flags_SourcePair")]
+    [InlineData("UPDATE Flags SET SourceHostedRepositoryJson = {0}", "{}", "CK_Flags_HostedSourceCommit")]
+    public async Task FlagSourceConstraints_PartialSourceUpdate_RejectsTheWrite(string statement, string value, string constraint)
+    {
+        using var directory = new TemporaryDirectory();
+        string path = Path.Combine(directory.Path, "constraint.db");
+        CancellationToken token = TestContext.Current.CancellationToken;
+        await PrepareUpgradedFlagAsync(path, recordedCommit: false, token);
+        await using EpicDbContext db = EpicDbContextFactory.Create(path);
+
+        SqliteException error = await Assert.ThrowsAsync<SqliteException>(() => db.Database.ExecuteSqlRawAsync(statement, [value], token));
+
+        Assert.Equal(275, error.SqliteExtendedErrorCode);
+        Assert.Contains(constraint, error.Message, StringComparison.Ordinal);
+    }
+
+    /// <summary>
+    /// Refusing the commit-source downgrade preserves the branch, SHA and full migration history.
+    /// </summary>
+    [Fact, Trait("Requirement", "review-stored-formats")]
+    public async Task FlagSourceMigration_RefusedDowngrade_PreservesSourceAndHistory()
+    {
+        using var directory = new TemporaryDirectory();
+        string path = Path.Combine(directory.Path, "flag-source.db");
+        CancellationToken token = TestContext.Current.CancellationToken;
+        await StageHistoricalFlagAsync(path, FlagSourceMigration, recordedCommit: true, hosted: null, token);
+
+        await AssertDowngradePreservesSourceAsync(path, FlagSourceMigration, FlagSourcePredecessor,
+            "The Flag source migration cannot be downgraded.", token);
+    }
+
+    /// <summary>
+    /// Refusing the hosted-source downgrade also preserves the exact stored provider observation.
+    /// </summary>
+    [Fact, Trait("Requirement", "review-stored-formats")]
+    public async Task FlagHostedSourceMigration_RefusedDowngrade_PreservesHostedSnapshotAndHistory()
+    {
+        using var directory = new TemporaryDirectory();
+        string path = Path.Combine(directory.Path, "flag-hosted-source.db");
+        CancellationToken token = TestContext.Current.CancellationToken;
+        const string hosted = """{"Provider":"github","Organization":"https://github.com/billing","NativeRepositoryId":"417","ServiceUrl":"https://github.com/"}""";
+        await StageHistoricalFlagAsync(path, FlagHostedSourceMigration, recordedCommit: true, hosted, token);
+
+        await AssertDowngradePreservesSourceAsync(path, FlagHostedSourceMigration, FlagSourceMigration,
+            "The hosted Flag source migration cannot be downgraded.", token);
+
+        await using EpicDbContext reopened = EpicDbContextFactory.Create(path);
+        Assert.Equal(hosted, await reopened.Database.SqlQueryRaw<string>("SELECT SourceHostedRepositoryJson AS Value FROM Flags").SingleAsync(token));
+    }
+
+    private static async Task AssertDowngradePreservesSourceAsync(string path, string migration, string predecessor, string message,
+        CancellationToken cancellationToken)
+    {
+        await using EpicDbContext db = EpicDbContextFactory.Create(path);
+        string[] history = [.. await db.Database.GetAppliedMigrationsAsync(cancellationToken)];
+        Assert.Equal(migration, history[^1]);
+
+        NotSupportedException error = await Assert.ThrowsAsync<NotSupportedException>(() =>
+            db.GetService<IMigrator>().MigrateAsync(predecessor, cancellationToken));
+
+        Assert.Contains(message, error.Message, StringComparison.Ordinal);
+        await using EpicDbContext reopened = EpicDbContextFactory.Create(path);
+        Assert.Equal(history, await reopened.Database.GetAppliedMigrationsAsync(cancellationToken));
+        Assert.Equal(s_legacyFlag.Branch, await reopened.Database.SqlQueryRaw<string>("SELECT SourceBranch AS Value FROM Flags").SingleAsync(cancellationToken));
+        Assert.Equal(s_legacyFlag.Commit, await reopened.Database.SqlQueryRaw<string>("SELECT SourceCommit AS Value FROM Flags").SingleAsync(cancellationToken));
+    }
+
+    private static async Task PrepareUpgradedFlagAsync(string path, bool recordedCommit, CancellationToken cancellationToken)
+    {
+        await StageHistoricalFlagAsync(path, recordedCommit ? FlagSourceMigration : FlagSourcePredecessor, recordedCommit, hosted: null, cancellationToken);
+        await EpicDatabaseMigrator.ApplyAsync(path, cancellationToken);
+    }
+
+    private static async Task StageHistoricalFlagAsync(string path, string migration, bool recordedCommit, string? hosted,
+        CancellationToken cancellationToken)
+    {
         await using EpicDbContext db = EpicDbContextFactory.Create(path);
         string[] migrations = [.. db.Database.GetMigrations()];
         await MigrateToBaselineAsync(db);
-        await db.Database.OpenConnectionAsync(token);
-        await EpicDatabaseMigrator.ApplyReviewsUtcUpgradeAsync(db, migrations, 1, token);
+        await db.Database.OpenConnectionAsync(cancellationToken);
+        await EpicDatabaseMigrator.ApplyReviewsUtcUpgradeAsync(db, migrations, 1, cancellationToken);
+        await db.GetService<IMigrator>().MigrateAsync(migration, cancellationToken);
+        Assert.Equal(migration, (await db.Database.GetAppliedMigrationsAsync(cancellationToken)).Last());
+        await CatalogSeed.EnsureRepositoryAsync(path, cancellationToken: cancellationToken);
+        var catalog = new SqliteWorkspaceCatalogQueryService(path);
+        RepositoryCheckout checkout = Assert.Single(catalog.ListRepositories(CatalogSeed.Workspace, cancellationToken: cancellationToken));
+        Flag flag = s_legacyFlag.Raise(checkout.ShortName ?? checkout.RepositoryName, s_legacyRaisedAt);
+        await SeedFlagRowAsync(db, ReviewAdapters.UnitOfWork(path), catalog, flag, cancellationToken);
 
-        IMigrator migrator = db.GetService<IMigrator>();
-        await migrator.MigrateAsync(FlagSourceMigration, token);
-        NotSupportedException downgradeError = await Assert.ThrowsAsync<NotSupportedException>(() =>
-            migrator.MigrateAsync(FlagSourcePredecessor, token));
-        Assert.Contains("The Flag source migration cannot be downgraded.", downgradeError.Message, StringComparison.Ordinal);
-        Assert.Equal(FlagSourceMigration, (await db.Database.GetAppliedMigrationsAsync(token)).Last());
+        if (recordedCommit)
+        {
+            await db.Database.ExecuteSqlAsync($"""
+                UPDATE Flags SET SourceBranch = {s_legacyFlag.Branch}, SourceCommit = {s_legacyFlag.Commit} WHERE FlagId = {s_legacyFlag.FlagId}
+                """, cancellationToken);
+        }
+
+        if (hosted is not null)
+        {
+            await db.Database.ExecuteSqlAsync($"""
+                UPDATE Flags SET SourceHostedRepositoryJson = {hosted} WHERE FlagId = {s_legacyFlag.FlagId}
+                """, cancellationToken);
+        }
+    }
+
+    private sealed class FlagMigrationClock : TimeProvider
+    {
+        /// <summary>
+        /// Supplies a reproducible decision time after the fixture's historical raising instant.
+        /// </summary>
+        public override DateTimeOffset GetUtcNow() => s_legacyRaisedAt.AddHours(1);
+    }
+
+    private static async Task SeedFlagRowAsync(EpicDbContext db, ReviewsUnitOfWork reviews, SqliteWorkspaceCatalogQueryService catalog,
+        Flag flag, CancellationToken cancellationToken)
+    {
+        // Use the stable revision writer, then insert the Flag with columns shared by the historical schemas.
+        await ReviewTestData.RetainFindingAsync(new SqliteFindingStorageService(reviews, catalog),
+            DomainFinding.CreateDirect(new("seed"), flag.Owner, flag.DraftContentRevision, flag.RaisedAt),
+            CatalogSeed.Repository, "legacy-evidence", cancellationToken);
+        await db.Database.ExecuteSqlAsync($"""
+            INSERT INTO Flags (FlagId, OwnerReference, State, RaisedBy, RaisedUtc, RepositoryId, RevisionId)
+                VALUES ({flag.Id.Value}, {flag.Owner.Value}, 'Raised', {flag.RaisedBy}, {flag.RaisedAt.UtcTicks},
+                    {CatalogSeed.Repository.ToString("D")}, {flag.DraftContentRevisionId.RevisionId.Value});
+            INSERT INTO FlagDisplayNumbers (FlagId) VALUES ({flag.Id.Value});
+            """, cancellationToken);
     }
 
     [Fact, Trait("Requirement", "review-stored-formats")]

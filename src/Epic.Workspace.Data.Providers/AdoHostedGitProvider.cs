@@ -34,6 +34,18 @@ internal sealed class AdoHostedGitProvider(HostedProviderHttp http) : IHostedGit
         _ = HostedGitJson.Array(result, "value");
     }
 
+    /// <summary>
+    /// Requires a complete Azure DevOps response that confirms the exact commit under the repository ID.
+    /// </summary>
+    /// <exception cref="WorkspaceProviderException">The provider could not confirm the requested commit.</exception>
+    public async Task VerifyCommitAsync(WorkspaceProviderConnection connection, string repositoryId, string commit,
+        CancellationToken cancellationToken)
+    {
+        JsonElement result = await http.JsonAsync(connection, RepositoryRoute(connection, repositoryId, $"/commits/{commit}"),
+            cancellationToken, requireCompleteResponse: true).ConfigureAwait(false);
+        HostedGitJson.RequireCommit(result, "commitId", commit, "Azure DevOps");
+    }
+
     /// <inheritdoc />
     public async Task<string> ReadHeadAsync(WorkspaceProviderConnection connection, ResolvedHostedRepository repository, string reference,
         CancellationToken cancellationToken)

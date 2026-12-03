@@ -14,13 +14,12 @@ namespace Epic.Workspace.Data.Providers;
 public static class WorkspaceProviders
 {
     /// <summary>
-    /// Binds the hosted repository reader, the work-item adapter and the origin resolver to the host's credential policy.
+    /// Registers hosted repository reads, origin resolution, commit verification and work items under the host's credential policy.
     /// </summary>
-    /// <param name="services">The service collection of the host.</param>
     /// <remarks>
-    /// The credential approvals are read from <c>EPIC_PROVIDER_CREDENTIAL_SCOPES</c> on first use, so a
-    /// mistake in the variable surfaces in <see cref="VerifyCredentialScopes"/> and not during registration.
-    /// The hosted repository reader is registered with TryAdd, so a host may supply its own.
+    /// The scoped approvals in <c>EPIC_PROVIDER_CREDENTIAL_SCOPES</c> are read on first use so configuration errors surface in
+    /// <see cref="VerifyCredentialScopes"/>. A host may supply its own <see cref="IWorkspaceHostedRepositories"/> or
+    /// <see cref="IWorkspaceHostedCommitReader"/> registration.
     /// </remarks>
     public static void AddWorkspaceProviders(this IServiceCollection services)
     {
@@ -32,6 +31,7 @@ public static class WorkspaceProviders
             provider.GetRequiredService<ProviderCredentialScopes>(), provider.GetService<ILogger<HostedProviderHttp>>()));
         services.AddSingleton<IWorkspaceWorkItemProvider, AdoWorkItemProvider>();
         services.TryAddSingleton<IWorkspaceHostedRepositories>(provider => provider.GetRequiredService<HostedRepositoryReader>());
+        services.TryAddSingleton<IWorkspaceHostedCommitReader>(provider => provider.GetRequiredService<HostedRepositoryReader>());
         // The checkout binding asks every resolver for the provider identity of a checkout's origin.
         services.AddSingleton<IWorkspaceHostedRepositoryResolver>(provider => provider.GetRequiredService<HostedRepositoryReader>());
     }

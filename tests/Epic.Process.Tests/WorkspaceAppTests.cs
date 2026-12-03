@@ -1,6 +1,7 @@
 using System.Text.Json;
 using System.Text.Json.Nodes;
 using System.Text.RegularExpressions;
+using Epic.Testing;
 using Microsoft.Data.Sqlite;
 using ModelContextProtocol;
 using ModelContextProtocol.Client;
@@ -9,6 +10,9 @@ using Xunit;
 
 namespace Epic.Process.Tests;
 
+/// <summary>
+/// Pins the published Workspace MCP contract through isolated host processes and fixture databases.
+/// </summary>
 [Trait("Requirement", "workspace-mcp-app")]
 [Collection(PreparedPackagesCollection.Name)]
 public sealed class WorkspaceAppTests
@@ -440,6 +444,51 @@ public sealed class WorkspaceAppTests
 
         Task<CallToolResult> Register(Dictionary<string, object?> payload) =>
             server.Client.CallToolAsync("flags_register", new Dictionary<string, object?> { ["request"] = payload }).AsTask();
+    }
+
+    /// <summary>
+    /// The published fixture host routes verified provenance through the production Flag tool and persists the source payload.
+    /// </summary>
+    [Fact, Trait("Requirement", "BR-REVIEW-PROVENANCE")]
+    public async Task CallToolAsync_PublishedFixtureVerifiesHostedCommit_PersistsHostedFlagSource()
+    {
+        CancellationToken token = TestContext.Current.CancellationToken;
+        await using ServerProcess server = await ServerProcess.StartAsync("reviews,workspace,workspace-catalog", ServerProcess.FixtureRoot,
+            extra: new() { ["EPIC_FIXTURE"] = "hosted-flag-source", ["EPIC_PROVIDER_CREDENTIAL_SCOPES"] = null }, seedCatalog: true);
+        const string flagId = "published-hosted-flag";
+        const string branch = "release/retry";
+        const string commit = "a123456789012345678901234567890123456789";
+        var request = new
+        {
+            FlagId = flagId,
+            WorkspaceId = CatalogSeed.Workspace,
+            RepositoryId = CatalogSeed.Repository,
+            Title = "Retry drops the payload",
+            ShortDescription = "Retry leaves the job without its input.",
+            RaisedBy = "Review agent",
+            Branch = branch,
+            Commit = commit,
+            Evidence = new { }
+        };
+
+        CallToolResult result = await server.Client.CallToolAsync("flags_register",
+            new Dictionary<string, object?> { ["request"] = request }, cancellationToken: token);
+
+        Assert.False(result.IsError == true, string.Join(" ", result.Content.OfType<TextContentBlock>().Select(block => block.Text)));
+        Assert.Equal(flagId, result.StructuredContent!.Value.GetProperty("id").GetString());
+        string database = Path.ChangeExtension(server.ShutdownPath, ".db");
+        await using var db = new SqliteConnection(new SqliteConnectionStringBuilder { DataSource = database, Mode = SqliteOpenMode.ReadOnly }.ToString());
+        await db.OpenAsync(token);
+        await using SqliteCommand command = db.CreateCommand();
+        command.CommandText = "SELECT SourceBranch, SourceCommit, SourceHostedRepositoryJson FROM Flags WHERE FlagId = $flag";
+        command.Parameters.AddWithValue("$flag", flagId);
+        await using SqliteDataReader row = await command.ExecuteReaderAsync(token);
+        Assert.True(await row.ReadAsync(token));
+        Assert.Equal(branch, row.GetString(0));
+        Assert.Equal(commit, row.GetString(1));
+        Assert.Equal("""{"Provider":"github","Organization":"https://github.com/fixture-owner","NativeRepositoryId":"784","ServiceUrl":"https://github.com/"}""",
+            row.GetString(2));
+        Assert.False(await row.ReadAsync(token));
     }
 
     [Fact]
