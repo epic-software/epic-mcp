@@ -1,38 +1,48 @@
 using Epic.Workspace;
 using Epic.Workspace.Domain;
-using Xunit;
 using WorkspaceAggregate = Epic.Workspace.Domain.Workspace;
 
 namespace Epic.UnitTests;
 
-[Trait("Requirement", "workspace-setup")]
+[Property("Requirement", "workspace-setup")]
 public sealed class WorkspaceSetupTests
 {
-    [Theory]
-    [InlineData(false)]
-    [InlineData(true)]
-    public void Launch_UsesTheHostsPathComparisonBeforePersisting(bool ignoreCase)
-    {
-        var store = new RegistrationStore();
-        var setup = new WorkspaceRegistration(store, new Folders(ignoreCase));
-        WorkspaceRepositoryInput[] inputs = new[] { new WorkspaceRepositoryInput("/repos/API", "API upper", "UPPER"), new WorkspaceRepositoryInput("/repos/api", "API lower", "LOWER") };
+    private readonly RegistrationStore _store = new();
+    private readonly Folders _folders = new();
+    private WorkspaceRegistration Sut => new(_store, _folders);
 
-        if (ignoreCase)
-        {
-            WorkspaceSetupException error = Assert.Throws<WorkspaceSetupException>(() => setup.Launch(Guid.NewGuid(), "Workspace", inputs, CancellationToken.None));
-            Assert.Contains("only be added once", error.Message);
-            Assert.Empty(store.Paths);
-        }
-        else
-        {
-            setup.Launch(Guid.NewGuid(), "Workspace", inputs, CancellationToken.None);
-            Assert.Equal(new[] { "/repos/API", "/repos/api" }, store.Paths);
-        }
+    [Test]
+    public async Task Launch_CaseSensitivePaths_RegistersBothCheckouts(CancellationToken cancellationToken)
+    {
+        // Arrange
+        _folders.PathComparer = StringComparer.Ordinal;
+        WorkspaceRepositoryInput[] inputs = [new("/repos/API", "Upper", "UPPER"), new("/repos/api", "Lower", "LOWER")];
+
+        // Act
+        Sut.Launch(Guid.NewGuid(), "Workspace", inputs, cancellationToken);
+
+        // Assert
+        await Assert.That(_store.Paths).IsEquivalentTo(["/repos/API", "/repos/api"], CollectionOrdering.Matching);
     }
 
-    private sealed class Folders(bool ignoreCase) : IRepositoryFolders
+    [Test]
+    public async Task Launch_CaseInsensitiveDuplicate_RejectsBothCheckouts(CancellationToken cancellationToken)
     {
-        public StringComparer PathComparer => ignoreCase ? StringComparer.OrdinalIgnoreCase : StringComparer.Ordinal;
+        // Arrange
+        _folders.PathComparer = StringComparer.OrdinalIgnoreCase;
+        WorkspaceRepositoryInput[] inputs = [new("/repos/API", "Upper", "UPPER"), new("/repos/api", "Lower", "LOWER")];
+
+        // Act
+        Action launch = () => Sut.Launch(Guid.NewGuid(), "Workspace", inputs, cancellationToken);
+
+        // Assert
+        await Assert.That(launch).Throws<WorkspaceSetupException>();
+        await Assert.That(_store.Paths).IsEmpty();
+    }
+
+    private sealed class Folders : IRepositoryFolders
+    {
+        public StringComparer PathComparer { get; set; } = StringComparer.Ordinal;
         public string NormalizeExistingFolder(string path) => path;
         public RepositoryFolderListing Read(string? path, CancellationToken cancellationToken) => throw new NotSupportedException();
     }

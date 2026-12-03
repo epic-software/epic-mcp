@@ -1,3 +1,4 @@
+using System.Collections.Immutable;
 using Epic.Reviews.Contracts;
 using Epic.Reviews.Contracts.Findings;
 using Epic.Reviews.Data.Sql;
@@ -7,13 +8,14 @@ using Epic.Reviews.Domain.Flag;
 using Epic.Reviews.Findings;
 using Epic.Testing;
 using Microsoft.EntityFrameworkCore;
-using Xunit;
 using DomainFinding = Epic.Reviews.Domain.Finding;
 
 namespace Epic.Reviews.Tests.Acceptance;
 
 public sealed class EvidenceAcceptanceTests
 {
+    private static Task<ReviewsScenario> Sut => ReviewsScenario.CreateAsync();
+
     /// <summary>
     /// Unavailable evidence inventories must remain absent after persistence and a fresh detail read.
     /// </summary>
@@ -24,20 +26,23 @@ public sealed class EvidenceAcceptanceTests
     /// This distinguishes unknown inventories from the explicitly empty package in
     /// <see cref="FindFlagAsync_EmptyInventories_RetainsEmptyCollections"/>.</para>
     /// </remarks>
-    [Fact]
+    [Test]
     [EpicRequirement("BR-REVIEW-EVIDENCE")]
     public async Task FindFlagAsync_UnknownInventories_RetainsNulls()
     {
-        await using ReviewsScenario scenario = await ReviewsScenario.CreateAsync();
+        // Arrange
+        await using ReviewsScenario scenario = await Sut;
         await scenario.RaiseAsync("unknown", new(new("Evidence author")));
 
+        // Act
         ReviewEvidence evidence = (await scenario.FlagAsync("unknown"))!.Revision.Evidence;
 
-        Assert.Null(evidence.CodeExcerpts);
-        Assert.Null(evidence.ChainOfEvents);
-        Assert.Null(evidence.Citations);
-        Assert.Null(evidence.Reproduction);
-        Assert.Equal("Evidence author", evidence.Reporter!.DisplayName);
+        // Assert
+        await Assert.That(evidence.CodeExcerpts).IsNull();
+        await Assert.That(evidence.ChainOfEvents).IsNull();
+        await Assert.That(evidence.Citations).IsNull();
+        await Assert.That(evidence.Reproduction).IsNull();
+        await Assert.That(evidence.Reporter!.DisplayName).IsEqualTo("Evidence author");
     }
 
     /// <summary>
@@ -49,19 +54,22 @@ public sealed class EvidenceAcceptanceTests
     /// <para>The authored plan must survive, run and verification inventories must remain null, and no reporter may
     /// be inferred. The test retains a plan as data; it executes no queue operation or reproduction command.</para>
     /// </remarks>
-    [Fact]
+    [Test]
     [EpicRequirement("BR-REVIEW-EVIDENCE")]
     public async Task FindFlagAsync_PlanOnly_DoesNotInventExecutions()
     {
-        await using ReviewsScenario scenario = await ReviewsScenario.CreateAsync();
+        // Arrange
+        await using ReviewsScenario scenario = await Sut;
         await scenario.RaiseAsync("plan", new(ReproductionReport: new("Run the queue.")));
 
+        // Act
         ReviewEvidence evidence = (await scenario.FlagAsync("plan"))!.Revision.Evidence;
 
-        Assert.Equal("Run the queue.", evidence.Reproduction!.Plan);
-        Assert.Null(evidence.Reproduction.Runs);
-        Assert.Null(evidence.Reproduction.Verification);
-        Assert.Null(evidence.Reporter);
+        // Assert
+        await Assert.That(evidence.Reproduction!.Plan).IsEqualTo("Run the queue.");
+        await Assert.That(evidence.Reproduction.Runs).IsNull();
+        await Assert.That(evidence.Reproduction.Verification).IsNull();
+        await Assert.That(evidence.Reporter).IsNull();
     }
 
     /// <summary>
@@ -73,22 +81,25 @@ public sealed class EvidenceAcceptanceTests
     /// <para>Every supplied inventory must remain present with zero entries, and the plan must retain its text.
     /// Null inventories would lose the caller's distinction between known empty and unavailable evidence.</para>
     /// </remarks>
-    [Fact]
+    [Test]
     [EpicRequirement("BR-REVIEW-EVIDENCE")]
     public async Task FindFlagAsync_EmptyInventories_RetainsEmptyCollections()
     {
-        await using ReviewsScenario scenario = await ReviewsScenario.CreateAsync();
+        // Arrange
+        await using ReviewsScenario scenario = await Sut;
         await scenario.RaiseAsync("empty", new(CodeExcerpts: [], ChainOfEvents: [], Citations: [],
             ReproductionReport: new("Run the queue.", [], [])));
 
+        // Act
         ReviewEvidence evidence = (await scenario.FlagAsync("empty"))!.Revision.Evidence;
 
-        Assert.Empty(evidence.CodeExcerpts!.Value);
-        Assert.Empty(evidence.ChainOfEvents!.Value);
-        Assert.Empty(evidence.Citations!.Value);
-        Assert.Equal("Run the queue.", evidence.Reproduction!.Plan);
-        Assert.Empty(evidence.Reproduction.Runs!.Value);
-        Assert.Empty(evidence.Reproduction.Verification!.Value);
+        // Assert
+        await Assert.That(evidence.CodeExcerpts!.Value).IsEmpty();
+        await Assert.That(evidence.ChainOfEvents!.Value).IsEmpty();
+        await Assert.That(evidence.Citations!.Value).IsEmpty();
+        await Assert.That(evidence.Reproduction!.Plan).IsEqualTo("Run the queue.");
+        await Assert.That(evidence.Reproduction.Runs!.Value).IsEmpty();
+        await Assert.That(evidence.Reproduction.Verification!.Value).IsEmpty();
     }
 
     /// <summary>
@@ -101,11 +112,12 @@ public sealed class EvidenceAcceptanceTests
     /// L-prefixed excerpt placement remains unnumbered, and its highlight inventory stays empty. Reproduced is
     /// supplied fixture evidence, not a result of executing the fictional plan.</para>
     /// </remarks>
-    [Fact]
+    [Test]
     [EpicRequirement("BR-REVIEW-EVIDENCE")]
     public async Task FindFlagAsync_RecordedEvidence_RetainsEverySuppliedField()
     {
-        await using ReviewsScenario scenario = await ReviewsScenario.CreateAsync();
+        // Arrange
+        await using ReviewsScenario scenario = await Sut;
         var recordedAt = new DateTimeOffset(2025, 3, 4, 6, 7, 8, TimeSpan.Zero);
         var reproducedAt = new DateTimeOffset(2025, 1, 2, 9, 10, 11, TimeSpan.Zero);
         await scenario.RaiseAsync("recorded", new(new("Evidence author", "EA", "author-subject"),
@@ -117,25 +129,26 @@ public sealed class EvidenceAcceptanceTests
                     "Verification actor", "Known precondition", "Verification scope")]),
             [new("https://example.test/evidence", "Source description", [new("Exact passage", "Citation author")])]));
 
+        // Act
         ReviewEvidence evidence = (await scenario.FlagAsync("recorded"))!.Revision.Evidence;
 
-        Assert.Equal(new Contracts.Reporter("Evidence author", "EA", "author-subject"), evidence.Reporter);
-        Assert.Equal("Canonical assessment", evidence.ClaimAssessment);
-        Contracts.CodeExcerpt excerpt = Assert.Single(evidence.CodeExcerpts!.Value);
-        Assert.Equal(("excerpt-E", "excerpt-source", "excerpt-commit", "Queue.cs", "L42-L45", "Queue();"),
-            (excerpt.Id, excerpt.RepositoryKey, excerpt.Commit, excerpt.Path, excerpt.SourceLines, excerpt.Text));
-        Assert.Null(excerpt.StartLine);
-        Assert.Empty(excerpt.HighlightedRanges);
-        Assert.Equal(new ChainStep("The queue accepts the request.", "excerpt-E"), Assert.Single(evidence.ChainOfEvents!.Value));
-        Assert.Equal("Run the queue.", evidence.Reproduction!.Plan);
-        Assert.Equal(new ExecutionEvidence(ExecutionStatus.Reproduced, "Execution actor", "Exact output"), Assert.Single(evidence.Reproduction.Runs!.Value));
-        Assert.Equal(new VerificationEvidence("verification-V", "assessed-repo", "assessed-revision", "verified-source", "verified-commit",
+        // Assert
+        await Assert.That(evidence.Reporter).IsEqualTo(new Contracts.Reporter("Evidence author", "EA", "author-subject"));
+        await Assert.That(evidence.ClaimAssessment).IsEqualTo("Canonical assessment");
+        Contracts.CodeExcerpt excerpt = await Assert.That(evidence.CodeExcerpts!.Value).HasSingleItem();
+        await Assert.That((excerpt.Id, excerpt.RepositoryKey, excerpt.Commit, excerpt.Path, excerpt.SourceLines, excerpt.Text)).IsEqualTo(("excerpt-E", "excerpt-source", "excerpt-commit", "Queue.cs", "L42-L45", "Queue();"));
+        await Assert.That(excerpt.StartLine).IsNull();
+        await Assert.That(excerpt.HighlightedRanges).IsEmpty();
+        await Assert.That(evidence.ChainOfEvents!.Value.Single()).IsEqualTo(new ChainStep("The queue accepts the request.", "excerpt-E"));
+        await Assert.That(evidence.Reproduction!.Plan).IsEqualTo("Run the queue.");
+        await Assert.That(evidence.Reproduction.Runs!.Value.Single()).IsEqualTo(new ExecutionEvidence(ExecutionStatus.Reproduced, "Execution actor", "Exact output"));
+        await Assert.That(evidence.Reproduction.Verification!.Value.Single()).IsEqualTo(new VerificationEvidence("verification-V", "assessed-repo", "assessed-revision", "verified-source", "verified-commit",
             "Observed result", new("verified-source", "verified-commit", "Verify.cs", "L81-L89"), recordedAt, reproducedAt,
-            "Verification actor", "Known precondition", "Verification scope"), Assert.Single(evidence.Reproduction.Verification!.Value));
-        Contracts.Citation citation = Assert.Single(evidence.Citations!.Value);
-        Assert.Equal("https://example.test/evidence", citation.Reference);
-        Assert.Equal("Source description", citation.Description);
-        Assert.Equal(new Capture("Exact passage", "Citation author"), Assert.Single(citation.Captures!.Value));
+            "Verification actor", "Known precondition", "Verification scope"));
+        Contracts.Citation citation = await Assert.That(evidence.Citations!.Value).HasSingleItem();
+        await Assert.That(citation.Reference).IsEqualTo("https://example.test/evidence");
+        await Assert.That(citation.Description).IsEqualTo("Source description");
+        await Assert.That(citation.Captures!.Value.Single()).IsEqualTo(new Capture("Exact passage", "Citation author"));
     }
 
     /// <summary>
@@ -149,31 +162,34 @@ public sealed class EvidenceAcceptanceTests
     /// Flag decision receipt remain intact. Exact-revision replay is covered by the retained persistence contract
     /// suite.</para>
     /// </remarks>
-    [Fact]
+    [Test]
     [EpicRequirement("BR-REVIEW-PROVENANCE")]
     public async Task ReviseAsync_AcceptedFinding_PreservesInitialEvidenceAndDecision()
     {
-        await using ReviewsScenario scenario = await ReviewsScenario.CreateAsync();
+        // Arrange
+        await using ReviewsScenario scenario = await Sut;
         await scenario.RaiseAsync("provenance");
         FlagDecisionReceipt decision = await scenario.DecideAsync("provenance", FlagVerdict.Accepted);
         ConcernContentRevision revision = FindingRequestMapper.Admit(new RegisterFindingRequest("unused", "Updated diagnosis", "Additional evidence", ReviewsScenario.Workspace.ToString("D"),
             "REPO", "revision-next", 1, "High", "", ReviewsScenario.Repository, new(new("Revision author")))).Revision;
 
+        // Act
         bool changed = await scenario.ExecuteAsync<IFindingStorageService, bool>((storage, token) =>
             storage.ReviseAsync(new(decision.FindingId!), revision, ReviewsScenario.DecidedAt.AddMinutes(7), token));
 
-        Assert.True(changed);
+        // Assert
+        await Assert.That(changed).IsTrue();
         await scenario.RestartAsync();
-        Contracts.FindingDetail detail = Assert.IsType<Contracts.FindingDetail>(await scenario.FindingAsync(decision.FindingId!));
-        Assert.Equal("flag-provenance", detail.InitialRevision.Id);
-        Assert.Equal("Queue drops a request", detail.InitialRevision.Title);
-        Assert.Equal("Evidence author", detail.InitialRevision.Evidence.Reporter!.DisplayName);
-        Assert.Equal("revision-next", detail.CurrentRevision.Id);
-        Assert.Equal("Updated diagnosis", detail.CurrentRevision.Title);
-        Assert.Equal("Revision author", detail.CurrentRevision.Evidence.Reporter!.DisplayName);
-        Assert.Equal(ReviewsScenario.DecidedAt.AddMinutes(7), detail.Summary.UpdatedAt);
-        Assert.Equal("Flag raiser", detail.Summary.RaisedBy!.Name);
-        Assert.Equal(decision, (await scenario.FlagAsync("provenance"))!.Summary.Decision);
+        Contracts.FindingDetail detail = (await Assert.That(await scenario.FindingAsync(decision.FindingId!)).IsTypeOf<Contracts.FindingDetail>())!;
+        await Assert.That(detail.InitialRevision.Id).IsEqualTo("flag-provenance");
+        await Assert.That(detail.InitialRevision.Title).IsEqualTo("Queue drops a request");
+        await Assert.That(detail.InitialRevision.Evidence.Reporter!.DisplayName).IsEqualTo("Evidence author");
+        await Assert.That(detail.CurrentRevision.Id).IsEqualTo("revision-next");
+        await Assert.That(detail.CurrentRevision.Title).IsEqualTo("Updated diagnosis");
+        await Assert.That(detail.CurrentRevision.Evidence.Reporter!.DisplayName).IsEqualTo("Revision author");
+        await Assert.That(detail.Summary.UpdatedAt).IsEqualTo(ReviewsScenario.DecidedAt.AddMinutes(7));
+        await Assert.That(detail.Summary.RaisedBy!.Name).IsEqualTo("Flag raiser");
+        await Assert.That((await scenario.FlagAsync("provenance"))!.Summary.Decision).IsEqualTo(decision);
     }
 
     /// <summary>
@@ -187,27 +203,30 @@ public sealed class EvidenceAcceptanceTests
     /// body. This is direct domain behavior: no SQLite round trip, publication, or edit after a later Finding
     /// content revision is exercised.</para>
     /// </remarks>
-    [Fact]
+    [Test]
     [EpicRequirement("BR-REVIEW-PROVENANCE")]
-    public void EditNote_AcceptedFinding_PreservesEvidenceInstances()
+    public async Task EditNote_AcceptedFinding_PreservesEvidenceInstances()
     {
+        // Arrange
         Flag flag = new RegisterFlag("note-flag", ReviewsScenario.Workspace, ReviewsScenario.Repository,
             "Concern", "Consequence", "Flag raiser", ReviewTestData.Source.Commit, new(), Branch: ReviewTestData.Source.Branch).Raise("REPO", ReviewsScenario.RaisedAt);
         DomainFinding before = flag.Accept(new("note-finding"), new("note-operation"), "Reviewer", ReviewsScenario.DecidedAt).InitialFinding
             .AddNote(new("note-N"), "Original annotation", ReviewsScenario.DecidedAt.AddMinutes(1));
 
+        // Act
         DomainFinding edited = before.EditNote(new("note-N"), "Corrected annotation", ReviewsScenario.DecidedAt.AddMinutes(2));
 
-        Assert.Same(before.InitialContentRevision, edited.InitialContentRevision);
-        Assert.Same(before.CurrentContentRevision, edited.CurrentContentRevision);
-        Assert.Equal("note-flag", edited.Origin.FlagId!.Value);
-        Note note = Assert.Single(edited.Notes);
-        Assert.Equal("note-N", note.Id.Value);
-        Assert.Equal("note-finding", note.FindingId.Value);
-        Assert.Equal("Corrected annotation", note.Body);
-        Assert.Equal(ReviewsScenario.DecidedAt.AddMinutes(1), note.CreatedAt);
-        Assert.Equal(ReviewsScenario.DecidedAt.AddMinutes(2), note.UpdatedAt);
-        Assert.Equal("Original annotation", Assert.Single(before.Notes).Body);
+        // Assert
+        await Assert.That(edited.InitialContentRevision).IsSameReferenceAs(before.InitialContentRevision);
+        await Assert.That(edited.CurrentContentRevision).IsSameReferenceAs(before.CurrentContentRevision);
+        await Assert.That(edited.Origin.FlagId!.Value).IsEqualTo("note-flag");
+        Note note = await Assert.That(edited.Notes).HasSingleItem();
+        await Assert.That(note.Id.Value).IsEqualTo("note-N");
+        await Assert.That(note.FindingId.Value).IsEqualTo("note-finding");
+        await Assert.That(note.Body).IsEqualTo("Corrected annotation");
+        await Assert.That(note.CreatedAt).IsEqualTo(ReviewsScenario.DecidedAt.AddMinutes(1));
+        await Assert.That(note.UpdatedAt).IsEqualTo(ReviewsScenario.DecidedAt.AddMinutes(2));
+        await Assert.That((before.Notes.Single()).Body).IsEqualTo("Original annotation");
     }
 
     /// <summary>
@@ -220,17 +239,22 @@ public sealed class EvidenceAcceptanceTests
     /// Finding title. The companion detail cases check integrity failure; this case does not treat the report
     /// itself as valid.</para>
     /// </remarks>
-    [Fact]
+    [Test]
     [EpicRequirement("BR-REVIEW-READS")]
     public async Task ReadAsync_CorruptReport_RetainsBoundedSummary()
     {
+        // Arrange
         await using ReviewsScenario scenario = await ArrangeCorruptReportAsync();
 
         ReviewSnapshot summary = await scenario.SnapshotAsync(size: 1);
 
-        Assert.Equal("corrupt", Assert.Single(summary.Flags.Items).Id);
-        Assert.Equal("Queue drops a request", Assert.Single(summary.Findings.Items).Revision.Title);
-        Assert.Equal("corrupt", Assert.Single(summary.Findings.Items).SourceFlagId);
+        // Act
+        var actual = (summary.Flags.Items.Single()).Id;
+
+        // Assert
+        await Assert.That(actual).IsEqualTo("corrupt");
+        await Assert.That((summary.Findings.Items.Single()).Revision.Title).IsEqualTo("Queue drops a request");
+        await Assert.That((summary.Findings.Items.Single()).SourceFlagId).IsEqualTo("corrupt");
     }
 
     /// <summary>
@@ -243,17 +267,22 @@ public sealed class EvidenceAcceptanceTests
     /// <c>InvalidDataException</c> integrity cause. This covers the Flag detail materialization path, not every
     /// possible retained-data corruption.</para>
     /// </remarks>
-    [Fact]
+    [Test]
     [EpicRequirement("BR-REVIEW-READS")]
     [EpicRequirement("BR-REVIEW-EVIDENCE")]
     public async Task FindFlagAsync_CorruptReport_ReportsUnavailableEvidence()
     {
+        // Arrange
         await using ReviewsScenario scenario = await ArrangeCorruptReportAsync();
 
-        ReviewStorageException error = await Assert.ThrowsAsync<ReviewStorageException>(() => scenario.FlagAsync("corrupt"));
+        // Act
+        Func<Task<FlagDetail?>> act = () => scenario.FlagAsync("corrupt");
 
-        Assert.Equal(ReviewStorageFailure.Unavailable, error.Failure);
-        Assert.IsType<InvalidDataException>(error.InnerException);
+        // Assert
+        ReviewStorageException error = (await Assert.That(act).ThrowsExactly<ReviewStorageException>())!;
+
+        await Assert.That(error.Failure).IsEqualTo(ReviewStorageFailure.Unavailable);
+        await Assert.That(error.InnerException).IsTypeOf<InvalidDataException>();
     }
 
     /// <summary>
@@ -265,23 +294,29 @@ public sealed class EvidenceAcceptanceTests
     /// <para>The query must fail as Unavailable with the retained integrity cause. A navigable summary must not
     /// make corrupted initial/current evidence appear valid.</para>
     /// </remarks>
-    [Fact]
+    [Test]
     [EpicRequirement("BR-REVIEW-READS")]
     [EpicRequirement("BR-REVIEW-EVIDENCE")]
     public async Task FindFindingAsync_CorruptReport_ReportsUnavailableEvidence()
     {
+        // Arrange
         await using ReviewsScenario scenario = await ArrangeCorruptReportAsync();
-        string id = Assert.Single((await scenario.SnapshotAsync()).Findings.Items).Id;
 
-        ReviewStorageException error = await Assert.ThrowsAsync<ReviewStorageException>(() => scenario.FindingAsync(id));
+        // Act
+        ImmutableArray<FindingSummary> actual = (await scenario.SnapshotAsync()).Findings.Items;
 
-        Assert.Equal(ReviewStorageFailure.Unavailable, error.Failure);
-        Assert.IsType<InvalidDataException>(error.InnerException);
+        // Assert
+        string id = (await Assert.That(actual).HasSingleItem()).Id;
+
+        ReviewStorageException error = (await Assert.That(() => scenario.FindingAsync(id)).ThrowsExactly<ReviewStorageException>())!;
+
+        await Assert.That(error.Failure).IsEqualTo(ReviewStorageFailure.Unavailable);
+        await Assert.That(error.InnerException).IsTypeOf<InvalidDataException>();
     }
 
     private static async Task<ReviewsScenario> ArrangeCorruptReportAsync()
     {
-        ReviewsScenario scenario = await ReviewsScenario.CreateAsync();
+        ReviewsScenario scenario = await Sut;
         try
         {
             await scenario.RaiseAsync("corrupt");

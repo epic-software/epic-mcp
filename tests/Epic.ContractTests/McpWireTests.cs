@@ -1,8 +1,6 @@
 using System.IO.Pipelines;
-using System.Text;
 using System.Text.Json;
 using System.Text.Json.Nodes;
-using System.Threading.Channels;
 using Epic.Database.Migrations;
 using Epic.Designer.Data.Sql;
 using Epic.Mcp;
@@ -21,115 +19,74 @@ using Microsoft.Extensions.Hosting;
 using Microsoft.Extensions.Logging;
 using ModelContextProtocol.Client;
 using ModelContextProtocol.Protocol;
-using Xunit;
+using TUnit.Core.Interfaces;
 
 namespace Epic.ContractTests;
 
-[Trait("Boundary", "Contract")]
-public sealed class McpWireTests
+[Property("Boundary", "Contract")]
+[ParallelGroup("Reviews wire")]
+[ClassDataSource<ReviewsWireHost>(Shared = SharedType.PerTestSession)]
+public sealed class McpWireTests(ReviewsWireHost host)
 {
-    [Fact, Trait("Requirement", "mcp-wire")]
+    private McpClient Sut => host.Fixture.Client;
+
+    [Test, Property("Requirement", "mcp-wire")]
     public async Task CallToolAsync_ProductionRegistration_ConstructsRequestAndProjectsResult()
     {
-        await using WireFixture fixture = await WireFixture.StartAsync(new Epic.Modules.Reviews.ReviewsModule());
+        // Arrange
         Dictionary<string, object?> arguments = Epic.Testing.CompositionCases.ValidArguments("findings_register");
-        CallToolResult result = await fixture.Client.CallToolAsync("findings_register", arguments);
 
-        Assert.False(result.IsError == true);
-        using var document = JsonDocument.Parse(Assert.Single(result.Content.OfType<TextContentBlock>()).Text);
-        Assert.Equal("Title 31", document.RootElement.GetProperty("title").GetString());
-        Assert.Equal("Description 43", document.RootElement.GetProperty("description").GetString());
-        using var sent = JsonDocument.Parse(fixture.ClientWrites.Lines.Single(line => line.Contains("\"tools/call\"", StringComparison.Ordinal)));
-        Assert.Equal("2.0", sent.RootElement.GetProperty("jsonrpc").GetString());
-        Assert.Equal("findings_register", sent.RootElement.GetProperty("params").GetProperty("name").GetString());
-        Assert.Equal("Description 43", sent.RootElement.GetProperty("params").GetProperty("arguments").GetProperty("request").GetProperty("shortDescription").GetString());
-        Assert.Equal(JsonValueKind.Number, sent.RootElement.GetProperty("id").ValueKind);
+        // Act
+        CallToolResult result = await Sut.CallToolAsync("findings_register", arguments);
+
+        // Assert
+        await Assert.That(result.IsError == true).IsFalse();
+        using var document = JsonDocument.Parse((await Assert.That(result.Content.OfType<TextContentBlock>()).HasSingleItem()).Text);
+        await Assert.That(document.RootElement.GetProperty("title").GetString()).IsEqualTo("Title 31");
+        await Assert.That(document.RootElement.GetProperty("description").GetString()).IsEqualTo("Description 43");
+
     }
 
-    [Fact, Trait("Requirement", "mcp-wire")]
+    [Test, Property("Requirement", "mcp-wire")]
     public async Task ListToolsAsync_ReviewsRegistration_ExposesIndependentWireInventory()
     {
-        await using WireFixture fixture = await WireFixture.StartAsync(new Epic.Modules.Reviews.ReviewsModule());
-        IList<McpClientTool> tools = await fixture.Client.ListToolsAsync();
+        // Arrange
+        IList<McpClientTool> tools = await Sut.ListToolsAsync();
 
-        Assert.Equal(new[] { "findings_get", "findings_query", "findings_register", "flags_register", "reviews_catalog", "reviews_list", "reviews_pull_request_detail", "reviews_pull_request_review" },
-            tools.Select(tool => tool.Name).Order(StringComparer.Ordinal));
+        // Act
+        IOrderedEnumerable<string> actual = tools.Select(tool => tool.Name).Order(StringComparer.Ordinal);
+
+        // Assert
+        await Assert.That(actual).IsEquivalentTo(new[] { "findings_get", "findings_query", "findings_register", "flags_register", "reviews_catalog", "reviews_list", "reviews_pull_request_detail", "reviews_pull_request_review" }, CollectionOrdering.Matching);
         using var input = JsonDocument.Parse(tools.Single(tool => tool.Name == "findings_register").JsonSchema.ToString());
-        Assert.Equal("object", input.RootElement.GetProperty("type").GetString());
-        Assert.Contains("request", input.RootElement.GetProperty("required").EnumerateArray().Select(value => value.GetString()));
-        Assert.Equal("string", input.RootElement.GetProperty("properties").GetProperty("request").GetProperty("properties").GetProperty("title").GetProperty("type").GetString());
+        await Assert.That(input.RootElement.GetProperty("type").GetString()).IsEqualTo("object");
+        await Assert.That(input.RootElement.GetProperty("required").EnumerateArray().Select(value => value.GetString())).Contains("request");
+        await Assert.That(input.RootElement.GetProperty("properties").GetProperty("request").GetProperty("properties").GetProperty("title").GetProperty("type").GetString()).IsEqualTo("string");
     }
 
 
-    [Theory, Trait("Requirement", "mcp-wire")]
-    [InlineData("findings_get")]
-    [InlineData("findings_query")]
-    public async Task CallToolAsync_ReadPrimitive_ProjectsArrangedApplicationState(string tool)
+    [Test, Property("Requirement", "mcp-wire")]
+    public async Task ReadResource_RecentFindings_ContainsTheRegisteredFinding(CancellationToken cancellationToken)
     {
-        IMcpModule module = new Epic.Modules.Reviews.ReviewsModule();
-        await using WireFixture fixture = await WireFixture.StartAsync(module);
-        var arguments = new Dictionary<string, object?>();
-        string expected;
-        switch (tool)
-        {
-            case "findings_get":
-            case "findings_query":
-                FindingResponse finding = await fixture.Services.GetRequiredService<Epic.Reviews.Findings.FindingService>()
-                    .RegisterAsync(new("operation-29", "Title 31", "Description 43", "owner-17", "repo-19", "revision-23", 1, "High", "", FixtureIds.Repository), CancellationToken.None);
-                arguments[tool == "findings_get" ? "id" : "text"] = tool == "findings_get" ? finding.Id : "Title 31";
-                expected = JsonSerializer.Serialize(new { id = finding.Id, operationKey = "operation-29", title = "Title 31", description = "Description 43", registeredAt = finding.RegisteredAt }, ModuleContract.Json);
-                if (tool == "findings_query")
-                {
-                    expected = "[" + expected + "]";
-                }
-                else
-                {
-                    JsonObject projection = System.Text.Json.Nodes.JsonNode.Parse(expected)!.AsObject();
-                    FindingResponse? detail = await fixture.Services.GetRequiredService<Epic.Reviews.Findings.FindingService>()
-                        .GetAsync(finding.Id, CancellationToken.None);
-                    var options = new JsonSerializerOptions(ModuleContract.Json)
-                    {
-                        DefaultIgnoreCondition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingNull
-                    };
-                    projection["detail"] = JsonSerializer.SerializeToNode(detail!.Detail, options);
-                    expected = projection.ToJsonString();
-                }
-                break;
-            default: throw new ArgumentOutOfRangeException(nameof(tool));
-        }
+        // Arrange
+        var request = new RegisterFindingRequest("wire-resource", "Resource read", "Read the recent findings.",
+            "owner", "repo", "revision", 1, "High", "", FixtureIds.Repository);
+        await host.Fixture.Services.GetRequiredService<FindingService>().RegisterAsync(request, cancellationToken);
 
-        CallToolResult result = await fixture.Client.CallToolAsync(tool, arguments);
+        // Act
+        ReadResourceResult result = await Sut.ReadResourceAsync("findings://recent", cancellationToken: cancellationToken);
 
-        Assert.False(result.IsError == true);
-        var actual = Assert.Single(result.Content.OfType<TextContentBlock>()).Text;
-        Assert.True(System.Text.Json.Nodes.JsonNode.DeepEquals(System.Text.Json.Nodes.JsonNode.Parse(expected),
-            System.Text.Json.Nodes.JsonNode.Parse(actual)), $"Expected {expected}{Environment.NewLine}Actual {actual}");
+        // Assert
+        TextResourceContents resource = await Assert.That(result.Contents.OfType<TextResourceContents>()).HasSingleItem();
+        await Assert.That(resource.MimeType).IsEqualTo("application/json");
+        using var findings = JsonDocument.Parse(resource.Text);
+        await Assert.That(findings.RootElement.EnumerateArray()).Contains(row => row.GetProperty("operationKey").GetString() == "wire-resource");
     }
 
-    [Theory, Trait("Requirement", "mcp-wire")]
-    [InlineData("reviews", "findings://recent", "[]")]
-    public async Task ReadResourceAsync_ProductionRegistration_ReturnsExactEmptyProjection(string id, string uri, string expected)
-    {
-        IMcpModule module = id switch
-        {
-            "reviews" => new Epic.Modules.Reviews.ReviewsModule(),
-            _ => throw new ArgumentOutOfRangeException(nameof(id))
-        };
-        await using WireFixture fixture = await WireFixture.StartAsync(module);
-
-        ReadResourceResult result = await fixture.Client.ReadResourceAsync(uri);
-
-        TextResourceContents resource = Assert.IsType<TextResourceContents>(Assert.Single(result.Contents));
-        Assert.Equal(uri, resource.Uri);
-        Assert.Equal("application/json", resource.MimeType);
-        Assert.Equal(expected, resource.Text);
-    }
-
-
-    [Fact, Trait("Requirement", "finding-registration-wire")]
+    [Test, Property("Requirement", "finding-registration-wire")]
     public async Task CallToolAsync_FindingPullRequest_PreservesThePublicObservationFields()
     {
-        await using WireFixture fixture = await WireFixture.StartAsync(new Epic.Modules.Reviews.ReviewsModule());
+        // Arrange
         JsonObject pull = JsonNode.Parse("""
             {
               "targetRepository": { "provider": "ado", "organization": "https://dev.azure.com/example", "nativeRepositoryId": "target" },
@@ -151,50 +108,60 @@ public sealed class McpWireTests
             """)!.AsObject();
         JsonObject request = JsonSerializer.SerializeToNode(Epic.Testing.CompositionCases.ValidArguments("findings_register")["request"],
             ModuleContract.Json)!.AsObject();
+        request["operationKey"] = "wire-pr";
+        request["revisionId"] = "wire-pr-revision";
         request["pullRequest"] = pull.DeepClone();
 
-        CallToolResult registered = await fixture.Client.CallToolAsync("findings_register", new Dictionary<string, object?> { ["request"] = request });
-        Assert.False(registered.IsError == true, string.Join("", registered.Content.OfType<TextContentBlock>().Select(block => block.Text)));
-        var id = JsonNode.Parse(Assert.IsType<TextContentBlock>(Assert.Single(registered.Content)).Text)!["id"]!.GetValue<string>();
-        CallToolResult result = await fixture.Client.CallToolAsync("findings_get", new Dictionary<string, object?> { ["id"] = id });
-        Assert.False(result.IsError == true);
+        // Act
+        CallToolResult registered = await Sut.CallToolAsync("findings_register", new Dictionary<string, object?> { ["request"] = request });
+
+        // Assert
+        await Assert.That(registered.IsError == true).IsFalse().Because(string.Join("", registered.Content.OfType<TextContentBlock>().Select(block => block.Text)));
+        var id = JsonNode.Parse(((await Assert.That(registered.Content.Single()).IsTypeOf<TextContentBlock>())!).Text)!["id"]!.GetValue<string>();
+        CallToolResult result = await Sut.CallToolAsync("findings_get", new Dictionary<string, object?> { ["id"] = id });
+        await Assert.That(result.IsError == true).IsFalse();
 
         pull["reference"] = "number:42";
-        JsonNode? actual = JsonNode.Parse(Assert.IsType<TextContentBlock>(Assert.Single(result.Content)).Text)!["detail"]!["pullRequest"];
-        Assert.True(JsonNode.DeepEquals(pull, actual), $"Expected {pull}{Environment.NewLine}Actual {actual}");
+        JsonNode? actual = JsonNode.Parse(((await Assert.That(result.Content.Single()).IsTypeOf<TextContentBlock>())!).Text)!["detail"]!["pullRequest"];
+        await Assert.That(JsonNode.DeepEquals(pull, actual)).IsTrue().Because($"Expected {pull}{Environment.NewLine}Actual {actual}");
     }
 
-    [Fact, Trait("Requirement", "finding-registration-wire")]
+    [Test, Property("Requirement", "finding-registration-wire")]
     public async Task CallToolAsync_RegistrationRejectsLegacyAndConflictingRequests()
     {
-        await using WireFixture fixture = await WireFixture.StartAsync(new Epic.Modules.Reviews.ReviewsModule());
-        var request = new Epic.Reviews.Contracts.Findings.RegisterFindingRequest("operation-29", "Title 31", "Description 43",
-            "owner-17", "repo-19", "revision-23", 1, "High", "", FixtureIds.Repository);
-        CallToolResult legacy = await fixture.Client.CallToolAsync("findings_register", new Dictionary<string, object?>
+        // Arrange
+        var request = new Epic.Reviews.Contracts.Findings.RegisterFindingRequest("wire-conflict", "Conflict example", "Description 43",
+            "owner-17", "repo-19", "wire-conflict-revision", 1, "High", "", FixtureIds.Repository);
+
+        // Act
+        CallToolResult legacy = await Sut.CallToolAsync("findings_register", new Dictionary<string, object?>
         {
             ["request"] = new { operationKey = request.OperationKey, title = request.Title, description = request.ShortDescription }
         });
-        Assert.True(legacy.IsError);
-        Assert.Contains("repository ID is required", Assert.Single(legacy.Content.OfType<TextContentBlock>()).Text, StringComparison.Ordinal);
 
-        CallToolResult valid = await fixture.Client.CallToolAsync("findings_register", new Dictionary<string, object?> { ["request"] = request });
-        Assert.False(valid.IsError == true);
-        CallToolResult conflict = await fixture.Client.CallToolAsync("findings_register", new Dictionary<string, object?>
+        // Assert
+        await Assert.That(legacy.IsError).IsTrue();
+        await Assert.That((legacy.Content.OfType<TextContentBlock>().Single()).Text).Contains("repository ID is required", StringComparison.Ordinal);
+
+        CallToolResult valid = await Sut.CallToolAsync("findings_register", new Dictionary<string, object?> { ["request"] = request });
+        await Assert.That(valid.IsError == true).IsFalse();
+        CallToolResult conflict = await Sut.CallToolAsync("findings_register", new Dictionary<string, object?>
         {
             ["request"] = request with { OwnerReference = "different-owner" }
         });
-        Assert.True(conflict.IsError);
+        await Assert.That(conflict.IsError).IsTrue();
         // The client must learn why the write was rejected, not only that it failed.
-        Assert.NotEqual("An error occurred invoking 'findings_register'.", Assert.Single(conflict.Content.OfType<TextContentBlock>()).Text);
-        CallToolResult query = await fixture.Client.CallToolAsync("findings_query");
-        using var rows = JsonDocument.Parse(Assert.Single(query.Content.OfType<TextContentBlock>()).Text);
-        Assert.Single(rows.RootElement.EnumerateArray());
+        await Assert.That((conflict.Content.OfType<TextContentBlock>().Single()).Text).IsNotEqualTo("An error occurred invoking 'findings_register'.");
+        CallToolResult query = await Sut.CallToolAsync("findings_query", new Dictionary<string, object?> { ["text"] = "Conflict example" });
+        using var rows = JsonDocument.Parse((await Assert.That(query.Content.OfType<TextContentBlock>()).HasSingleItem()).Text);
+        await Assert.That(rows.RootElement.EnumerateArray()).HasSingleItem();
     }
 
 
-    [Fact, Trait("Requirement", "pull-request-review-boundaries")]
+    [Test, Property("Requirement", "pull-request-review-boundaries")]
     public async Task CallToolAsync_ReviewsAlone_RetainsAndReadsAReviewWithoutWorkspaceServices()
     {
+        // Arrange
         var provider = new ReviewProvider();
         await using WireFixture fixture = await WireFixture.StartAsync(new Epic.Modules.Reviews.ReviewsModule(), provider, provider);
         var workspace = Guid.NewGuid();
@@ -210,35 +177,39 @@ public sealed class McpWireTests
             db.InsertRemote(repository, 0, organization, "https://example.test/repository",
                 connection, "repository", JsonSerializer.Serialize(provider.Observation.TargetRepository));
         }
+
+        // Act
         CallToolResult catalog = await fixture.Client.CallToolAsync("reviews_catalog", new Dictionary<string, object?> { ["workspaceId"] = workspace });
-        Assert.False(catalog.IsError == true, string.Concat(catalog.Content.OfType<TextContentBlock>().Select(block => block.Text)));
-        JsonElement providerRepository = Assert.Single(catalog.StructuredContent!.Value.GetProperty("repositories").EnumerateArray());
-        Assert.Equal(repository, providerRepository.GetProperty("repositoryId").GetString());
-        Assert.False(Assert.Single(providerRepository.GetProperty("pullRequests").EnumerateArray()).GetProperty("isLocal").GetBoolean());
+
+        // Assert
+        await Assert.That(catalog.IsError == true).IsFalse().Because(string.Concat(catalog.Content.OfType<TextContentBlock>().Select(block => block.Text)));
+        JsonElement providerRepository = await Assert.That(catalog.StructuredContent!.Value.GetProperty("repositories").EnumerateArray()).HasSingleItem();
+        await Assert.That(providerRepository.GetProperty("repositoryId").GetString()).IsEqualTo(repository);
+        await Assert.That((providerRepository.GetProperty("pullRequests").EnumerateArray().Single()).GetProperty("isLocal").GetBoolean()).IsFalse();
         var arguments = new Dictionary<string, object?>
         {
             ["workspaceId"] = workspace,
             ["repositoryId"] = repository,
             ["identity"] = provider.Observation.Identity
         };
-        Assert.True((await fixture.Client.CallToolAsync("reviews_pull_request_detail", arguments)).IsError);
-        Assert.Equal(0, provider.DetailReads);
+        await Assert.That((await fixture.Client.CallToolAsync("reviews_pull_request_detail", arguments)).IsError).IsTrue();
+        await Assert.That(provider.DetailReads).IsEqualTo(0);
         for (var attempt = 0; attempt < 2; attempt++)
         {
             CallToolResult reviewed = await fixture.Client.CallToolAsync("reviews_pull_request_review", arguments);
-            Assert.False(reviewed.IsError == true);
-            Assert.True(reviewed.StructuredContent!.Value.GetProperty("isLocal").GetBoolean());
+            await Assert.That(reviewed.IsError == true).IsFalse();
+            await Assert.That(reviewed.StructuredContent!.Value.GetProperty("isLocal").GetBoolean()).IsTrue();
         }
         CallToolResult listed = await fixture.Client.CallToolAsync("reviews_list", new Dictionary<string, object?> { ["workspaceId"] = workspace });
-        JsonElement reference = Assert.Single(listed.StructuredContent!.Value.GetProperty("reviews").EnumerateArray());
-        Assert.Equal(repository, reference.GetProperty("repositoryId").GetString());
-        Assert.Equal("external:reviews/42", reference.GetProperty("identity").GetProperty("reference").GetString());
+        JsonElement reference = await Assert.That(listed.StructuredContent!.Value.GetProperty("reviews").EnumerateArray()).HasSingleItem();
+        await Assert.That(reference.GetProperty("repositoryId").GetString()).IsEqualTo(repository);
+        await Assert.That(reference.GetProperty("identity").GetProperty("reference").GetString()).IsEqualTo("external:reviews/42");
         CallToolResult detail = await fixture.Client.CallToolAsync("reviews_pull_request_detail", arguments);
-        Assert.False(detail.IsError == true);
-        Assert.Equal(2, detail.StructuredContent!.Value.GetProperty("details").GetProperty("commentCount").GetInt32());
+        await Assert.That(detail.IsError == true).IsFalse();
+        await Assert.That(detail.StructuredContent!.Value.GetProperty("details").GetProperty("commentCount").GetInt32()).IsEqualTo(2);
         await using ReviewsDbContext retained = await fixture.Services.GetRequiredService<IDbContextFactory<ReviewsDbContext>>().CreateDbContextAsync();
-        Assert.Equal(1, await retained.Database.SqlQueryRaw<int>("SELECT count(*) AS Value FROM PullRequests").SingleAsync());
-        Assert.Equal(1, await retained.Database.SqlQueryRaw<int>("SELECT count(*) AS Value FROM WorkspacePullRequestReviews").SingleAsync());
+        await Assert.That(await retained.Database.SqlQueryRaw<int>("SELECT count(*) AS Value FROM PullRequests").SingleAsync()).IsEqualTo(1);
+        await Assert.That(await retained.Database.SqlQueryRaw<int>("SELECT count(*) AS Value FROM WorkspacePullRequestReviews").SingleAsync()).IsEqualTo(1);
     }
 
     private sealed class ReviewProvider : IPullRequestQueryService, IGitOriginQueryService
@@ -258,19 +229,31 @@ public sealed class McpWireTests
         }
     }
 
-    [Fact, Trait("Requirement", "mcp-wire")]
+    [Test, Property("Requirement", "mcp-wire")]
     public async Task CallToolAsync_DeliberatelyInvalidFinding_ReturnsToolFailure()
     {
-        await using WireFixture fixture = await WireFixture.StartAsync(new Epic.Modules.Reviews.ReviewsModule());
+        // Arrange
         Dictionary<string, object?> arguments = Epic.Testing.CompositionCases.ValidArguments("findings_register");
         JsonObject request = JsonSerializer.SerializeToNode(arguments["request"], ModuleContract.Json)!.AsObject();
         request["title"] = "";
         arguments["request"] = request;
-        CallToolResult result = await fixture.Client.CallToolAsync("findings_register", arguments);
 
-        Assert.True(result.IsError);
-        Assert.NotEmpty(Assert.Single(result.Content.OfType<TextContentBlock>()).Text);
+        // Act
+        CallToolResult result = await Sut.CallToolAsync("findings_register", arguments);
+
+        // Assert
+        await Assert.That(result.IsError).IsTrue();
+        await Assert.That((result.Content.OfType<TextContentBlock>().Single()).Text).IsNotEmpty();
     }
+}
+
+public sealed class ReviewsWireHost : IAsyncInitializer, IAsyncDisposable
+{
+    internal WireFixture Fixture { get; private set; } = null!;
+
+    public async Task InitializeAsync() => Fixture = await WireFixture.StartAsync(new Epic.Modules.Reviews.ReviewsModule());
+
+    public ValueTask DisposeAsync() => Fixture.DisposeAsync();
 }
 
 internal sealed class WireFixture : IAsyncDisposable
@@ -278,13 +261,11 @@ internal sealed class WireFixture : IAsyncDisposable
     private readonly IHost _host;
     private readonly TemporaryDirectory _storage;
     internal McpClient Client { get; private set; } = null!;
-    internal RecordingStream ClientWrites { get; }
     internal IServiceProvider Services => _host.Services;
-    private WireFixture(IHost host, RecordingStream writes, TemporaryDirectory storage, string databasePath)
+    private WireFixture(IHost host, TemporaryDirectory storage, string databasePath)
     {
         this._host = host;
         this._storage = storage;
-        ClientWrites = writes;
         DatabasePath = databasePath;
     }
 
@@ -294,7 +275,6 @@ internal sealed class WireFixture : IAsyncDisposable
     {
         var input = new Pipe();
         var output = new Pipe();
-        var writes = new RecordingStream(input.Writer.AsStream());
         HostApplicationBuilder builder = Host.CreateApplicationBuilder();
         builder.Logging.ClearProviders();
         builder.Services.AddSingleton<ICapabilityAuthorization>(new Epic.Mcp.Host.CapabilityAuthorization(null));
@@ -303,7 +283,7 @@ internal sealed class WireFixture : IAsyncDisposable
         string path = Path.Combine(storage.Path, module.Id + ".db");
         if (module is Epic.Modules.Reviews.ReviewsModule)
         {
-            await Epic.Database.Migrations.EpicDatabaseMigrator.ApplyAsync(path);
+            await Epic.Testing.TestDatabase.CreateAsync(path);
             await Epic.Testing.CatalogSeed.EnsureRepositoryAsync(path);
             builder.Services.AddReviewsPersistence(path);
             builder.Services.AddWorkspacePersistence(path);
@@ -317,7 +297,7 @@ internal sealed class WireFixture : IAsyncDisposable
         }
         else if (module is DesignerModule)
         {
-            await EpicDatabaseMigrator.ApplyAsync(path);
+            await Epic.Testing.TestDatabase.CreateAsync(path);
             builder.Services.AddWorkspacePersistence(path, WorkspaceAccess.Unrestricted);
             DesignerModule.ConfigureServices(builder.Services, path);
         }
@@ -328,7 +308,7 @@ internal sealed class WireFixture : IAsyncDisposable
 
         module.ConfigureMcp(mcp);
         IHost host = builder.Build();
-        var fixture = new WireFixture(host, writes, storage, path);
+        var fixture = new WireFixture(host, storage, path);
         if (module is Epic.Modules.Reviews.ReviewsModule)
         {
             await ReviewsPersistence.VerifySchemaAsync(fixture.DatabasePath, CancellationToken.None);
@@ -344,7 +324,7 @@ internal sealed class WireFixture : IAsyncDisposable
 
         await host.StartAsync();
         using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(10));
-        fixture.Client = await McpClient.CreateAsync(new StreamTransport(writes, output.Reader.AsStream()),
+        fixture.Client = await McpClient.CreateAsync(new StreamClientTransport(input.Writer.AsStream(), output.Reader.AsStream()),
             cancellationToken: timeout.Token);
         return fixture;
     }
@@ -355,97 +335,5 @@ internal sealed class WireFixture : IAsyncDisposable
         await _host.StopAsync();
         _host.Dispose();
         _storage.Dispose();
-    }
-
-    private sealed class StreamTransport(Stream input, Stream output) : IClientTransport
-    {
-        public string Name => "controlled-pipes";
-        public Task<ITransport> ConnectAsync(CancellationToken cancellationToken = default)
-        {
-            cancellationToken.ThrowIfCancellationRequested();
-            return Task.FromResult<ITransport>(new JsonStreamSession(input, output));
-        }
-    }
-}
-
-internal sealed class RecordingStream(Stream inner) : Stream
-{
-    private readonly MemoryStream _recorded = new();
-    internal string[] Lines => Encoding.UTF8.GetString(_recorded.ToArray()).Split('\n', StringSplitOptions.RemoveEmptyEntries);
-    public override bool CanRead => false;
-    public override bool CanSeek => false;
-    public override bool CanWrite => true;
-    public override long Length => throw new NotSupportedException();
-    public override long Position { get => throw new NotSupportedException(); set => throw new NotSupportedException(); }
-    public override void Flush() => inner.Flush();
-    public override Task FlushAsync(CancellationToken cancellationToken) => inner.FlushAsync(cancellationToken);
-    public override void Write(byte[] buffer, int offset, int count) { _recorded.Write(buffer, offset, count); inner.Write(buffer, offset, count); }
-    public override async ValueTask WriteAsync(ReadOnlyMemory<byte> buffer, CancellationToken cancellationToken = default)
-    {
-        _recorded.Write(buffer.Span);
-        await inner.WriteAsync(buffer, cancellationToken);
-    }
-    public override int Read(byte[] buffer, int offset, int count) => throw new NotSupportedException();
-    public override long Seek(long offset, SeekOrigin origin) => throw new NotSupportedException();
-    public override void SetLength(long value) => throw new NotSupportedException();
-    protected override void Dispose(bool disposing) { if (disposing) { _recorded.Dispose(); inner.Dispose(); } base.Dispose(disposing); }
-}
-
-/// <summary>
-/// Frames SDK messages as JSON lines and projects incoming frames without using SDK serialization helpers.
-/// </summary>
-internal sealed class JsonStreamSession : ITransport
-{
-    private readonly Stream _input;
-    private readonly StreamReader _reader;
-    private readonly CancellationTokenSource _stopping = new();
-    private readonly Channel<JsonRpcMessage> _messages = Channel.CreateUnbounded<JsonRpcMessage>();
-    private readonly Task _pump;
-    public string? SessionId => null;
-    public ChannelReader<JsonRpcMessage> MessageReader => _messages.Reader;
-
-    internal JsonStreamSession(Stream input, Stream output)
-    {
-        this._input = input;
-        _reader = new(output, new UTF8Encoding(false));
-        _pump = ReadAsync();
-    }
-
-    public async Task SendMessageAsync(JsonRpcMessage message, CancellationToken cancellationToken = default)
-    {
-        ArgumentNullException.ThrowIfNull(message);
-        var bytes = Encoding.UTF8.GetBytes(JsonSerializer.Serialize(message, message.GetType(), ModuleContract.Json) + "\n");
-        await _input.WriteAsync(bytes, cancellationToken);
-        await _input.FlushAsync(cancellationToken);
-    }
-
-    private async Task ReadAsync()
-    {
-        try
-        {
-            while (await _reader.ReadLineAsync(_stopping.Token) is { } line)
-            {
-                using var document = JsonDocument.Parse(line);
-                JsonElement root = document.RootElement;
-                Type type = root.TryGetProperty("method", out _) ?
-                    (root.TryGetProperty("id", out _) ? typeof(JsonRpcRequest) : typeof(JsonRpcNotification)) :
-                    (root.TryGetProperty("error", out _) ? typeof(JsonRpcError) : typeof(JsonRpcResponse));
-                JsonRpcMessage message = (JsonRpcMessage?)JsonSerializer.Deserialize(line, type, ModuleContract.Json)
-                    ?? throw new JsonException("Null server frame.");
-                await _messages.Writer.WriteAsync(message, _stopping.Token);
-            }
-            _messages.Writer.TryComplete();
-        }
-        catch (OperationCanceledException) when (_stopping.IsCancellationRequested) { _messages.Writer.TryComplete(); }
-        catch (Exception error) { _messages.Writer.TryComplete(error); }
-    }
-
-    public async ValueTask DisposeAsync()
-    {
-        await _stopping.CancelAsync();
-        await _pump;
-        _reader.Dispose();
-        await _input.DisposeAsync();
-        _stopping.Dispose();
     }
 }

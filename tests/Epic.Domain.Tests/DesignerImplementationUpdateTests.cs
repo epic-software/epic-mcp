@@ -1,11 +1,12 @@
 using Epic.Designer.Domain;
-using Xunit;
 
 namespace Epic.Domain.Tests;
 
-[Trait("Requirement", "designer-hosted-evidence")]
+[Property("Requirement", "designer-hosted-evidence")]
 public sealed class DesignerImplementationUpdateTests
 {
+    private ImplementationUpdate Sut { get; } = Update(Assessment.Implemented, null, Location());
+
     private static readonly Guid s_source = Guid.NewGuid();
 
     private static ImplementationUpdate Update(Assessment assessment, string? gaps, params CodeLocation[] locations) =>
@@ -17,30 +18,40 @@ public sealed class DesignerImplementationUpdateTests
     private static CodeLocation Location(int start = 1, int end = 2, string? entry = null) =>
         new(s_source, "src/Quote.cs", start, end, "quote = Build();", new string('2', 40), "Builds the quote.", entry);
 
-    [Fact]
-    public void Validate_MatchesTheAssessmentWithItsEvidenceAndGaps()
+    [Test]
+    public async Task Validate_MatchesTheAssessmentWithItsEvidenceAndGaps()
     {
-        Update(Assessment.Implemented, null, Location()).Validate();
+        // Arrange
+        Sut.Validate();
         Update(Assessment.Partial, "The runtime check is missing.", Location()).Validate();
         Update(Assessment.NoImplementationFound, null).Validate();
 
-        Assert.Throws<DefinitionRuleException>(() => Update(Assessment.Implemented, null).Validate());
-        Assert.Throws<DefinitionRuleException>(() => Update(Assessment.NoImplementationFound, null, Location()).Validate());
-        Assert.Throws<DefinitionRuleException>(() => Update(Assessment.Partial, " ", Location()).Validate());
-        Assert.Throws<DefinitionRuleException>(() => Update((Assessment)7, null, Location()).Validate());
-        Assert.Throws<DefinitionRuleException>(() => (Update((Assessment)7, null) with { Locations = default }).Validate());
+        // Act
+        Action act = () => Update(Assessment.Implemented, null).Validate();
+
+        // Assert
+        await Assert.That(act).ThrowsExactly<DefinitionRuleException>();
+        await Assert.That(() => Update(Assessment.NoImplementationFound, null, Location()).Validate()).ThrowsExactly<DefinitionRuleException>();
+        await Assert.That(() => Update(Assessment.Partial, " ", Location()).Validate()).ThrowsExactly<DefinitionRuleException>();
+        await Assert.That(() => Update((Assessment)7, null, Location()).Validate()).ThrowsExactly<DefinitionRuleException>();
+        await Assert.That(() => (Update((Assessment)7, null) with { Locations = default }).Validate()).ThrowsExactly<DefinitionRuleException>();
     }
 
-    [Fact]
-    public void Validate_RequiresDistinctValidRangesOfTheInspectedSource()
+    [Test]
+    public async Task Validate_RequiresDistinctValidRangesOfTheInspectedSource()
     {
+        // Arrange
         Update(Assessment.Implemented, null, Location(1, 2), Location(1, 2, "canvas/App.yaml"), Location(3, 3)).Validate();
 
-        Assert.Throws<DefinitionRuleException>(() => Update(Assessment.Implemented, null, Location(), Location()).Validate());
-        Assert.Throws<DefinitionRuleException>(() => Update(Assessment.Implemented, null, Location(0, 2)).Validate());
-        Assert.Throws<DefinitionRuleException>(() => Update(Assessment.Implemented, null, Location(3, 2)).Validate());
-        Assert.Throws<DefinitionRuleException>(() =>
-            Update(Assessment.Implemented, null, Location() with { GitRepositorySourceId = Guid.NewGuid() }).Validate());
-        Assert.Throws<DefinitionRuleException>(() => Update(Assessment.Implemented, null, Location() with { Explanation = " " }).Validate());
+        // Act
+        Action act = () => Update(Assessment.Implemented, null, Location(), Location()).Validate();
+
+        // Assert
+        await Assert.That(act).ThrowsExactly<DefinitionRuleException>();
+        await Assert.That(() => Update(Assessment.Implemented, null, Location(0, 2)).Validate()).ThrowsExactly<DefinitionRuleException>();
+        await Assert.That(() => Update(Assessment.Implemented, null, Location(3, 2)).Validate()).ThrowsExactly<DefinitionRuleException>();
+        await Assert.That(() =>
+            Update(Assessment.Implemented, null, Location() with { GitRepositorySourceId = Guid.NewGuid() }).Validate()).ThrowsExactly<DefinitionRuleException>();
+        await Assert.That(() => Update(Assessment.Implemented, null, Location() with { Explanation = " " }).Validate()).ThrowsExactly<DefinitionRuleException>();
     }
 }

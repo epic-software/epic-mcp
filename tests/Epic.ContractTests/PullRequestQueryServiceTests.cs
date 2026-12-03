@@ -10,126 +10,165 @@ using Epic.Reviews.Contracts.Git;
 using Epic.Reviews.Contracts.PullRequests;
 using Epic.Reviews.Contracts.Repositories;
 using Microsoft.Extensions.DependencyInjection;
-using Xunit;
 
 namespace Epic.ContractTests;
 
-[Trait("Requirement", "labs-workspace-pull-requests")]
+[Property("Requirement", "labs-workspace-pull-requests")]
 public sealed class PullRequestQueryServiceTests
 {
-    [Fact, Trait("Requirement", "github-pull-requests")]
+    private ReviewsModule Sut { get; } = new ReviewsModule();
+
+    [Test, Property("Requirement", "github-pull-requests")]
     public async Task ReviewsModule_RoutesGitHubWithoutReadingAzureDevOpsSettings()
     {
+        // Arrange
         var registrations = new ServiceCollection();
         using var http = new HttpClient();
         registrations.AddSingleton<IAdoSettingsService>(new ForbiddenAdoSettings());
         registrations.AddSingleton(GitHubConnector.Create(http, () => null));
-        new ReviewsModule().ConfigureServices(registrations);
+        Sut.ConfigureServices(registrations);
         using ServiceProvider services = registrations.BuildServiceProvider();
         IPullRequestQueryService source = services.GetRequiredService<IPullRequestQueryService>();
-        PullRequestAccessException error = await Assert.ThrowsAsync<PullRequestAccessException>(() => source.ListActiveAsync("git@github.com:team/repo.git", CancellationToken.None));
-        Assert.Equal(PullRequestFailureKind.MissingCredentials, error.Kind);
+
+        // Act
+        Func<Task> act = () => source.ListActiveAsync("git@github.com:team/repo.git", CancellationToken.None);
+
+        // Assert
+        PullRequestAccessException error = (await Assert.That(act).ThrowsExactly<PullRequestAccessException>())!;
+        await Assert.That(error.Kind).IsEqualTo(PullRequestFailureKind.MissingCredentials);
     }
 
-    [Fact, Trait("Requirement", "github-pull-requests")]
-    public void ReviewsModule_SharesOneGitHubConnectorBetweenItsServices()
+    [Test, Property("Requirement", "github-pull-requests")]
+    public async Task ReviewsModule_SharesOneGitHubConnectorBetweenItsServices()
     {
+        // Arrange
         var registrations = new ServiceCollection();
-        new ReviewsModule().ConfigureServices(registrations);
+        Sut.ConfigureServices(registrations);
         using ServiceProvider services = registrations.BuildServiceProvider();
 
         GitHubConnector connector = services.GetRequiredService<GitHubConnector>();
-        PullRequestProviderRegistration github = Assert.Single(services.GetServices<PullRequestProviderRegistration>(),
-            registration => registration.HandlesOrigin("https://github.com/team/repo"));
 
-        Assert.Same(connector.PullRequests, github.Queries);
-        Assert.Same(connector.Comments, github.Comments);
-        Assert.Same(connector.Repositories, services.GetRequiredKeyedService<IRepositoryService>("github"));
+        // Act
+        IEnumerable<PullRequestProviderRegistration> actual = services.GetServices<PullRequestProviderRegistration>().Where(registration => registration.HandlesOrigin("https://github.com/team/repo"));
+
+        // Assert
+        PullRequestProviderRegistration github = await Assert.That(actual).HasSingleItem();
+
+        await Assert.That(github.Queries).IsSameReferenceAs(connector.PullRequests);
+        await Assert.That(github.Comments).IsSameReferenceAs(connector.Comments);
+        await Assert.That(services.GetRequiredKeyedService<IRepositoryService>("github")).IsSameReferenceAs(connector.Repositories);
     }
 
-    [Fact]
+    [Test]
     public async Task Origin_RejectsOrdinaryFoldersBeforeGitCanInheritAParentRepository()
     {
+        // Arrange
         using var directory = new TemporaryDirectory();
         var origins = new GitOriginQueryService();
-        PullRequestAccessException error = await Assert.ThrowsAsync<PullRequestAccessException>(() => origins.GetOriginAsync(directory.Path, CancellationToken.None));
-        Assert.Contains("not a Git repository root", error.Message);
-        await Assert.ThrowsAnyAsync<OperationCanceledException>(() => origins.GetOriginAsync(directory.Path, new CancellationToken(true)));
+
+        // Act
+        Func<Task> act = () => origins.GetOriginAsync(directory.Path, CancellationToken.None);
+
+        // Assert
+        PullRequestAccessException error = (await Assert.That(act).ThrowsExactly<PullRequestAccessException>())!;
+        await Assert.That(error.Message).Contains("not a Git repository root");
+        await Assert.That(() => origins.GetOriginAsync(directory.Path, new CancellationToken(true))).Throws<OperationCanceledException>();
     }
 
-    [Fact]
-    public async Task Origin_ReadsOnlyTheRegisteredGitRootWithoutConsumingHostInput()
+    [Test]
+    public async Task Origin_ReadsOnlyTheRegisteredGitRootWithoutConsumingHostInput(CancellationToken cancellationToken)
     {
+        // Arrange
         using var directory = new TemporaryDirectory();
-        await GitOriginFixture.WriteAsync(directory.Path, "https://github.com/example/repository", TestContext.Current.CancellationToken);
+        await GitOriginFixture.WriteAsync(directory.Path, "https://github.com/example/repository", cancellationToken);
         IPullRequestQueryService source = AdoConnector.Create(_ => throw new InvalidOperationException("Unsupported origins must not read Settings."),
             UnexpectedCredentials).PullRequests;
         using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(15));
+
+        // Act
         var origin = await new GitOriginQueryService().GetOriginAsync(directory.Path, timeout.Token);
-        Assert.Equal("https://github.com/example/repository", origin);
-        PullRequestAccessException error = await Assert.ThrowsAsync<PullRequestAccessException>(() => source.ListActiveAsync(origin, timeout.Token));
-        Assert.Contains("Azure DevOps origin remote", error.Message);
+
+        // Assert
+        await Assert.That(origin).IsEqualTo("https://github.com/example/repository");
+        PullRequestAccessException error = (await Assert.That(() => source.ListActiveAsync(origin, timeout.Token)).ThrowsExactly<PullRequestAccessException>())!;
+        await Assert.That(error.Message).Contains("Azure DevOps origin remote");
     }
 
-    [Fact]
+    [Test]
     public async Task Origin_RejectsAnotherOrganizationBeforeReadingCredentials()
     {
+        // Arrange
         IPullRequestQueryService source = AdoConnector.Create(_ => ValueTask.FromResult<Uri?>(new Uri("https://dev.azure.com/configured")), UnexpectedCredentials).PullRequests;
         const string origin = "https://dev.azure.com/other/Project/_git/Repository";
 
-        PullRequestAccessException error = await Assert.ThrowsAsync<PullRequestAccessException>(() => source.ListActiveAsync(origin, CancellationToken.None));
+        // Act
+        Func<Task> act = () => source.ListActiveAsync(origin, CancellationToken.None);
 
-        Assert.Contains("organization differs from Settings", error.Message);
+        // Assert
+        PullRequestAccessException error = (await Assert.That(act).ThrowsExactly<PullRequestAccessException>())!;
+
+        await Assert.That(error.Message).Contains("organization differs from Settings");
     }
 
-    [Theory]
-    [InlineData("number:0")]
-    [InlineData("number:2147483648")]
-    [InlineData("external:reviews/42")]
+    [Test]
+    [Arguments("number:0")]
+    [Arguments("number:2147483648")]
+    [Arguments("external:reviews/42")]
     public async Task AzureDevOps_RejectsUnsupportedReferencesBeforeAccessingProviderSettings(string reference)
     {
+        // Arrange
         IPullRequestQueryService source = AdoConnector.Create(_ => throw new InvalidOperationException("Invalid references must not read Settings."),
             UnexpectedCredentials).PullRequests;
         var identity = new PullRequestLocatorDto(new("ado", "https://dev.azure.com/example", "repo"), reference);
         const string origin = "https://dev.azure.com/example/Project/_git/Repository";
 
-        await Assert.ThrowsAsync<PullRequestAccessException>(() => source.GetAsync(origin, identity, CancellationToken.None));
-        await Assert.ThrowsAsync<PullRequestAccessException>(() => source.GetDetailsAsync(origin, identity, CancellationToken.None));
+        // Act
+        Func<Task> act = () => source.GetAsync(origin, identity, CancellationToken.None);
+
+        // Assert
+        await Assert.That(act).ThrowsExactly<PullRequestAccessException>();
+        await Assert.That(() => source.GetDetailsAsync(origin, identity, CancellationToken.None)).ThrowsExactly<PullRequestAccessException>();
     }
 
-    [Fact]
+    [Test]
     public async Task ReviewsModule_RoutesTheCheckoutToAnAdditionalProvider()
     {
+        // Arrange
         var registrations = new ServiceCollection();
         var provider = new AlternateProvider();
         registrations.AddSingleton(new PullRequestProviderRegistration(origin => origin == AlternateProvider.Origin, provider, provider));
-        new ReviewsModule().ConfigureServices(registrations);
+        Sut.ConfigureServices(registrations);
         using ServiceProvider services = registrations.BuildServiceProvider();
         IPullRequestQueryService source = services.GetRequiredService<IPullRequestQueryService>();
         var origin = AlternateProvider.Origin;
 
-        PullRequestPreviewDto preview = Assert.Single(await source.ListActiveAsync(origin, CancellationToken.None));
-        Assert.Same(provider.Pull, preview.Observation);
-        Assert.Equal("Provider description", preview.Description);
-        Assert.Equal(preview, await source.GetAsync(origin, provider.Pull.Identity, CancellationToken.None));
+        // Act
+        IReadOnlyList<PullRequestPreviewDto> actual = await source.ListActiveAsync(origin, CancellationToken.None);
+
+        // Assert
+        PullRequestPreviewDto preview = await Assert.That(actual).HasSingleItem();
+        await Assert.That(preview.Observation).IsSameReferenceAs(provider.Pull);
+        await Assert.That(preview.Description).IsEqualTo("Provider description");
+        await Assert.That(await source.GetAsync(origin, provider.Pull.Identity, CancellationToken.None)).IsEqualTo(preview);
         PullRequestDetailsDto detail = await source.GetDetailsAsync(origin, provider.Pull.Identity, CancellationToken.None);
-        Assert.Same(provider.Pull, detail.Observation);
-        Assert.Equal(2, detail.Evidence.CommentCount);
-        Assert.Equal("https://code.example.test/diff", Assert.Single(detail.Evidence.Changes).WebUrl);
+        await Assert.That(detail.Observation).IsSameReferenceAs(provider.Pull);
+        await Assert.That(detail.Evidence.CommentCount).IsEqualTo(2);
+        await Assert.That((detail.Evidence.Changes.Single()).WebUrl).IsEqualTo("https://code.example.test/diff");
 
         IPullRequestCommentService comments = services.GetRequiredService<IPullRequestCommentService>();
         CommentReferenceDto created = await comments.PostAsync(origin, provider.Pull.Identity, "Comment", null, CancellationToken.None);
         CommentReferenceDto reply = await comments.ReplyAsync(origin, created, "Reply", CancellationToken.None);
         await comments.EditAsync(origin, reply, "Edit", CancellationToken.None);
         await comments.DeleteAsync(origin, reply, CancellationToken.None);
-        Assert.Equal(new[] { "Comment", "Reply", "Edit", "Delete" }, provider.Commands);
+        await Assert.That(provider.Commands).IsEquivalentTo(new[] { "Comment", "Reply", "Edit", "Delete" }, CollectionOrdering.Matching);
     }
 
-    [Theory]
-    [InlineData(0, "No pull request provider")]
-    [InlineData(2, "More than one pull request provider")]
+    [Test]
+    [Arguments(0, "No pull request provider")]
+    [Arguments(2, "More than one pull request provider")]
     public async Task ReviewsModule_RejectsOriginsWithoutOneProvider(int matches, string message)
     {
+        // Arrange
         var registrations = new ServiceCollection();
         var provider = new AlternateProvider();
         for (var i = 0; i < matches; i++)
@@ -137,34 +176,44 @@ public sealed class PullRequestQueryServiceTests
             registrations.AddSingleton(new PullRequestProviderRegistration(origin => origin == AlternateProvider.Origin, provider, provider));
         }
 
-        new ReviewsModule().ConfigureServices(registrations);
+        Sut.ConfigureServices(registrations);
         using ServiceProvider services = registrations.BuildServiceProvider();
         IPullRequestQueryService source = services.GetRequiredService<IPullRequestQueryService>();
 
-        PullRequestAccessException error = await Assert.ThrowsAsync<PullRequestAccessException>(async () =>
-            await source.ListActiveAsync(AlternateProvider.Origin, CancellationToken.None));
-        Assert.Contains(message, error.Message);
+        // Act
+        Func<Task> act = () =>
+            source.ListActiveAsync(AlternateProvider.Origin, CancellationToken.None);
+
+        // Assert
+        PullRequestAccessException error = (await Assert.That(act).ThrowsExactly<PullRequestAccessException>())!;
+        await Assert.That(error.Message).Contains(message);
         IPullRequestCommentService comments = services.GetRequiredService<IPullRequestCommentService>();
         var reference = new CommentReferenceDto(provider.Pull.Identity, CommentKind.General, "comment", "thread");
-        await Assert.ThrowsAsync<PullRequestAccessException>(() => source.GetAsync(AlternateProvider.Origin, provider.Pull.Identity, CancellationToken.None));
-        await Assert.ThrowsAsync<PullRequestAccessException>(() => source.GetDetailsAsync(AlternateProvider.Origin, provider.Pull.Identity, CancellationToken.None));
-        await Assert.ThrowsAsync<PullRequestAccessException>(() => comments.PostAsync(AlternateProvider.Origin, provider.Pull.Identity, "Comment", null, CancellationToken.None));
-        await Assert.ThrowsAsync<PullRequestAccessException>(() => comments.ReplyAsync(AlternateProvider.Origin, reference, "Reply", CancellationToken.None));
-        await Assert.ThrowsAsync<PullRequestAccessException>(() => comments.EditAsync(AlternateProvider.Origin, reference, "Edit", CancellationToken.None));
-        await Assert.ThrowsAsync<PullRequestAccessException>(() => comments.DeleteAsync(AlternateProvider.Origin, reference, CancellationToken.None));
-        Assert.Equal(0, provider.Reads);
-        Assert.Empty(provider.Commands);
+        await Assert.That(() => source.GetAsync(AlternateProvider.Origin, provider.Pull.Identity, CancellationToken.None)).ThrowsExactly<PullRequestAccessException>();
+        await Assert.That(() => source.GetDetailsAsync(AlternateProvider.Origin, provider.Pull.Identity, CancellationToken.None)).ThrowsExactly<PullRequestAccessException>();
+        await Assert.That(() => comments.PostAsync(AlternateProvider.Origin, provider.Pull.Identity, "Comment", null, CancellationToken.None)).ThrowsExactly<PullRequestAccessException>();
+        await Assert.That(() => comments.ReplyAsync(AlternateProvider.Origin, reference, "Reply", CancellationToken.None)).ThrowsExactly<PullRequestAccessException>();
+        await Assert.That(() => comments.EditAsync(AlternateProvider.Origin, reference, "Edit", CancellationToken.None)).ThrowsExactly<PullRequestAccessException>();
+        await Assert.That(() => comments.DeleteAsync(AlternateProvider.Origin, reference, CancellationToken.None)).ThrowsExactly<PullRequestAccessException>();
+        await Assert.That(provider.Reads).IsEqualTo(0);
+        await Assert.That(provider.Commands).IsEmpty();
     }
 
-    [Fact]
-    public void WorkspaceModule_DoesNotRegisterPullRequestProvidersOrOriginReaders()
+    [Test]
+    public async Task WorkspaceModule_DoesNotRegisterPullRequestProvidersOrOriginReaders()
     {
+        // Arrange
         var registrations = new ServiceCollection();
         new WorkspaceModule().ConfigureServices(registrations);
         using ServiceProvider services = registrations.BuildServiceProvider();
-        Assert.Null(services.GetService<IPullRequestQueryService>());
-        Assert.Null(services.GetService<IPullRequestCommentService>());
-        Assert.Null(services.GetService<IGitOriginQueryService>());
+
+        // Act
+        IPullRequestQueryService? actual = services.GetService<IPullRequestQueryService>();
+
+        // Assert
+        await Assert.That(actual).IsNull();
+        await Assert.That(services.GetService<IPullRequestCommentService>()).IsNull();
+        await Assert.That(services.GetService<IGitOriginQueryService>()).IsNull();
     }
 
     private static string? UnexpectedCredentials() =>
@@ -194,51 +243,51 @@ public sealed class PullRequestQueryServiceTests
             return Task.FromResult<IReadOnlyList<PullRequestPreviewDto>>([new(Pull, "Provider description")]);
         }
 
-        public Task<PullRequestPreviewDto> GetAsync(string origin, PullRequestLocatorDto identity, CancellationToken cancellationToken)
+        public async Task<PullRequestPreviewDto> GetAsync(string origin, PullRequestLocatorDto identity, CancellationToken cancellationToken)
         {
             Reads++;
-            Assert.Equal(Pull.Identity, identity);
-            return Task.FromResult(new PullRequestPreviewDto(Pull, "Provider description"));
+            await Assert.That(identity).IsEqualTo(Pull.Identity);
+            return new PullRequestPreviewDto(Pull, "Provider description");
         }
 
-        public Task<PullRequestDetailsDto> GetDetailsAsync(string origin, PullRequestLocatorDto identity, CancellationToken cancellationToken)
+        public async Task<PullRequestDetailsDto> GetDetailsAsync(string origin, PullRequestLocatorDto identity, CancellationToken cancellationToken)
         {
             Reads++;
-            Assert.Equal(Pull.Identity, identity);
-            return Task.FromResult(new PullRequestDetailsDto(Pull, new PullRequestEvidenceDto("Author", "topic", "main", null, "Succeeded", [],
-                [new("file.cs", "Edit", 1, 0, 0, "https://code.example.test/diff")], [], [], 0, 0, 2, null)));
+            await Assert.That(identity).IsEqualTo(Pull.Identity);
+            return new PullRequestDetailsDto(Pull, new PullRequestEvidenceDto("Author", "topic", "main", null, "Succeeded", [],
+                [new("file.cs", "Edit", 1, 0, 0, "https://code.example.test/diff")], [], [], 0, 0, 2, null));
         }
 
-        public Task<CommentReferenceDto> PostAsync(string origin, PullRequestLocatorDto identity, string content, CommentAnchorDto? anchor, CancellationToken cancellationToken)
+        public async Task<CommentReferenceDto> PostAsync(string origin, PullRequestLocatorDto identity, string content, CommentAnchorDto? anchor, CancellationToken cancellationToken)
         {
-            Assert.Equal(Origin, origin);
-            Assert.Equal(Pull.Identity, identity);
+            await Assert.That(origin).IsEqualTo(Origin);
+            await Assert.That(identity).IsEqualTo(Pull.Identity);
             Commands.Add(content);
-            return Task.FromResult(new CommentReferenceDto(identity, CommentKind.General, "comment", "thread"));
+            return new CommentReferenceDto(identity, CommentKind.General, "comment", "thread");
         }
 
-        public Task<CommentReferenceDto> ReplyAsync(string origin, CommentReferenceDto target, string content, CancellationToken cancellationToken)
+        public async Task<CommentReferenceDto> ReplyAsync(string origin, CommentReferenceDto target, string content, CancellationToken cancellationToken)
         {
-            Assert.Equal(Origin, origin);
-            Assert.Equal(Pull.Identity, target.PullRequest);
+            await Assert.That(origin).IsEqualTo(Origin);
+            await Assert.That(target.PullRequest).IsEqualTo(Pull.Identity);
             Commands.Add(content);
-            return Task.FromResult(target with { CommentId = "reply" });
+            return target with { CommentId = "reply" };
         }
 
-        public Task EditAsync(string origin, CommentReferenceDto target, string content, CancellationToken cancellationToken)
+        public async Task EditAsync(string origin, CommentReferenceDto target, string content, CancellationToken cancellationToken)
         {
-            Assert.Equal(Origin, origin);
-            Assert.Equal("reply", target.CommentId);
+            await Assert.That(origin).IsEqualTo(Origin);
+            await Assert.That(target.CommentId).IsEqualTo("reply");
             Commands.Add(content);
-            return Task.CompletedTask;
+            return;
         }
 
-        public Task DeleteAsync(string origin, CommentReferenceDto target, CancellationToken cancellationToken)
+        public async Task DeleteAsync(string origin, CommentReferenceDto target, CancellationToken cancellationToken)
         {
-            Assert.Equal(Origin, origin);
-            Assert.Equal("reply", target.CommentId);
+            await Assert.That(origin).IsEqualTo(Origin);
+            await Assert.That(target.CommentId).IsEqualTo("reply");
             Commands.Add("Delete");
-            return Task.CompletedTask;
+            return;
         }
     }
 }

@@ -4,18 +4,25 @@ using Epic.Reviews.Contracts.Git;
 using Epic.Reviews.Contracts.PullRequests;
 using Epic.Reviews.Contracts.Repositories;
 using Epic.Workspace.Contracts;
-using Xunit;
 
 namespace Epic.ContractTests;
 
-[Trait("Requirement", "reviews-owned-contracts")]
+[Property("Requirement", "reviews-owned-contracts")]
 public sealed class ReviewsBoundaryTests
 {
-    [Fact]
-    public void ReviewsBoundary_OwnsApplicationPortsAndPublishedModels()
+    private static Assembly Sut => typeof(IPullRequestQueryService).Assembly;
+
+    [Test]
+    public async Task ReviewsBoundary_OwnsApplicationPortsAndPublishedModels()
     {
-        Assembly assembly = typeof(IPullRequestQueryService).Assembly;
-        Assert.Equal("Epic.Reviews.Contracts", assembly.GetName().Name);
+        // Arrange
+        Assembly assembly = Sut;
+
+        // Act
+        var actual = assembly.GetName().Name;
+
+        // Assert
+        await Assert.That(actual).IsEqualTo("Epic.Reviews.Contracts");
         foreach (Type? type in new[]
         {
             typeof(IPullRequestCommentService), typeof(IRepositoryService), typeof(IGitOriginQueryService),
@@ -24,20 +31,28 @@ public sealed class ReviewsBoundaryTests
             typeof(PullRequestCommitDto), typeof(PullRequestChangeDto), typeof(PullRequestReviewerDto), typeof(PullRequestPolicyDto)
         })
         {
-            Assert.Same(assembly, type.Assembly);
+            await Assert.That(type.Assembly).IsSameReferenceAs(assembly);
         }
 
-        Assert.NotSame(assembly, typeof(WorkspaceCatalogScope).Assembly);
+        await Assert.That(typeof(WorkspaceCatalogScope).Assembly).IsNotSameReferenceAs(assembly);
         foreach (Type type in assembly.GetExportedTypes())
         {
-            Assert.True(type.Namespace == "Epic.Reviews.Contracts" || type.Namespace!.StartsWith("Epic.Reviews.Contracts.", StringComparison.Ordinal));
+            await Assert.That(type.Namespace == "Epic.Reviews.Contracts" || type.Namespace!.StartsWith("Epic.Reviews.Contracts.", StringComparison.Ordinal)).IsTrue();
         }
     }
 
-    [Fact]
-    public void ReviewsBoundary_DependsOnlyOnFrameworkAndWorkspaceIdentityContracts()
+    [Test]
+    public async Task ReviewsBoundary_DependsOnlyOnFrameworkAndWorkspaceIdentityContracts()
     {
-        Assert.All(typeof(IPullRequestQueryService).Assembly.GetReferencedAssemblies(), reference =>
-            Assert.True(reference.Name == "Epic.Workspace.Contracts" || reference.Name!.StartsWith("System.", StringComparison.Ordinal)));
+        // Arrange
+
+        // Act
+        AssemblyName[] references = Sut.GetReferencedAssemblies();
+
+        // Assert
+        foreach (AssemblyName reference in references)
+        {
+            await Assert.That(reference.Name == "Epic.Workspace.Contracts" || reference.Name!.StartsWith("System.", StringComparison.Ordinal)).IsTrue();
+        }
     }
 }

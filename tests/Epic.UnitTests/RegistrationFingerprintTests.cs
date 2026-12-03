@@ -9,7 +9,6 @@ using Epic.Reviews.Contracts.Findings;
 using Epic.Reviews.Contracts.PullRequests;
 using Epic.Reviews.Findings;
 using Epic.Workspace.Contracts;
-using Xunit;
 
 namespace Epic.UnitTests;
 
@@ -17,76 +16,103 @@ namespace Epic.UnitTests;
 /// Pins the frozen fingerprint layouts. A retained operation key carries a fingerprint that an earlier build
 /// computed, so these vectors must never change without a migration of the retained rows.
 /// </summary>
-[Trait("Boundary", "Unit")]
-[Trait("Requirement", "operation-fingerprints")]
+[Property("Boundary", "Unit")]
+[Property("Requirement", "operation-fingerprints")]
 public sealed class RegistrationFingerprintTests
 {
+    private static Func<PostFindingComment, PullRequestLocatorDto, byte[]> Sut => RegistrationFingerprint.ForComment;
+
     private static readonly Guid Repository = new("10000000-0000-0000-0000-0000000000aa");
     private static readonly Guid Workspace = new("10000000-0000-0000-0000-0000000000bb");
     private static readonly PullRequestLocatorDto Target = new(new ProviderRepositoryDto("github", "acme", "native-1"), "number:42");
 
-    [Theory]
-    [InlineData(true, "FC7903AF79B0B34BD610A36CD53BE7AA4CBF20D974E419F4FEE235859F2B31C0")]
-    [InlineData(false, "F77876E211062678176CAE76C770A13D88C66EE07C799497DBABEC7C5C618C2C")]
-    public void ForFinding_KnownRegistration_MatchesTheVectorOfEarlierBuilds(bool withPullRequest, string expected)
+    [Test]
+    [Arguments(true, "FC7903AF79B0B34BD610A36CD53BE7AA4CBF20D974E419F4FEE235859F2B31C0")]
+    [Arguments(false, "F77876E211062678176CAE76C770A13D88C66EE07C799497DBABEC7C5C618C2C")]
+    public async Task ForFinding_KnownRegistration_MatchesTheVectorOfEarlierBuilds(bool withPullRequest, string expected)
     {
+        // Arrange
         RegisterFindingRequest request = withPullRequest ? Registration() : Registration() with { PullRequest = null };
 
         byte[] fingerprint = RegistrationFingerprint.ForFinding(FindingRequestMapper.Admit(request));
 
-        Assert.Equal(expected, Convert.ToHexString(fingerprint));
+        // Act
+        var actual = Convert.ToHexString(fingerprint);
+
+        // Assert
+        await Assert.That(actual).IsEqualTo(expected);
     }
 
-    [Theory]
-    [InlineData(true, "153C4CF1EFCD6E6FAA8F530EE427C11E5AEA9BE816B3443CC887FC5176FC7052")]
-    [InlineData(false, "DF5A8D8C1E2526DC5F13A5975543B236F6FEB80C88632D7B989731B2C32BC599")]
-    public void ForComment_KnownPublication_MatchesTheVectorOfEarlierBuilds(bool withPlacement, string expected)
+    [Test]
+    [Arguments(true, "153C4CF1EFCD6E6FAA8F530EE427C11E5AEA9BE816B3443CC887FC5176FC7052")]
+    [Arguments(false, "DF5A8D8C1E2526DC5F13A5975543B236F6FEB80C88632D7B989731B2C32BC599")]
+    public async Task ForComment_KnownPublication_MatchesTheVectorOfEarlierBuilds(bool withPlacement, string expected)
     {
+        // Arrange
         PostFindingComment command = Comment(withPlacement ? new CommentAnchorDto("/src/File.cs", 10, 11, "commit-1") : null);
 
-        byte[] fingerprint = RegistrationFingerprint.ForComment(command, Target);
+        byte[] fingerprint = Sut(command, Target);
 
-        Assert.Equal(expected, Convert.ToHexString(fingerprint));
+        // Act
+        var actual = Convert.ToHexString(fingerprint);
+
+        // Assert
+        await Assert.That(actual).IsEqualTo(expected);
     }
 
-    [Theory]
-    [InlineData(true)]
-    [InlineData(false)]
-    public void ForComment_AnyPublication_EqualsTheSerializerLayoutItReplaced(bool withPlacement)
+    [Test]
+    [Arguments(true)]
+    [Arguments(false)]
+    public async Task ForComment_AnyPublication_EqualsTheSerializerLayoutItReplaced(bool withPlacement)
     {
+        // Arrange
         PostFindingComment command = Comment(withPlacement ? new CommentAnchorDto("src/File.cs", 3, 5, "head") : null);
         byte[] reflected = SHA256.HashData(JsonSerializer.SerializeToUtf8Bytes(new { Command = command, Target }, new JsonSerializerOptions(JsonSerializerDefaults.Web)));
 
-        Assert.Equal(reflected, RegistrationFingerprint.ForComment(command, Target));
+        // Act
+        var actual = Sut(command, Target);
+
+        // Assert
+        await Assert.That(actual).IsEquivalentTo(reflected, CollectionOrdering.Matching);
     }
 
-    [Fact]
-    public void ForFinding_ChangedEvidenceOwnerScopeOrPullRequest_ChangesTheFingerprint()
+    [Test]
+    public async Task ForFinding_ChangedEvidenceOwnerScopeOrPullRequest_ChangesTheFingerprint()
     {
+        // Arrange
         RegisterFindingRequest request = Registration();
         string original = Fingerprint(request);
 
-        Assert.NotEqual(original, Fingerprint(request with { Title = "Another title" }));
-        Assert.NotEqual(original, Fingerprint(request with { OwnerReference = "another-owner" }));
-        Assert.NotEqual(original, Fingerprint(request with { RepositoryKey = "another-repo" }));
-        Assert.NotEqual(original, Fingerprint(request with { RepositoryId = Guid.NewGuid() }));
-        Assert.NotEqual(original, Fingerprint(request with { RevisionId = "golden-r2" }));
-        Assert.NotEqual(original, Fingerprint(request with { PullRequest = request.PullRequest! with { Number = 43 } }));
-        Assert.Equal(original, Fingerprint(request with { OperationKey = "another-operation" }));
-        Assert.Equal(original, Fingerprint(request with { PullRequest = request.PullRequest! with { Title = "Renamed pull request" } }));
+        // Act
+        var actual = Fingerprint(request with { Title = "Another title" });
+
+        // Assert
+        await Assert.That(actual).IsNotEqualTo(original);
+        await Assert.That(Fingerprint(request with { OwnerReference = "another-owner" })).IsNotEqualTo(original);
+        await Assert.That(Fingerprint(request with { RepositoryKey = "another-repo" })).IsNotEqualTo(original);
+        await Assert.That(Fingerprint(request with { RepositoryId = Guid.NewGuid() })).IsNotEqualTo(original);
+        await Assert.That(Fingerprint(request with { RevisionId = "golden-r2" })).IsNotEqualTo(original);
+        await Assert.That(Fingerprint(request with { PullRequest = request.PullRequest! with { Number = 43 } })).IsNotEqualTo(original);
+        await Assert.That(Fingerprint(request with { OperationKey = "another-operation" })).IsEqualTo(original);
+        await Assert.That(Fingerprint(request with { PullRequest = request.PullRequest! with { Title = "Renamed pull request" } })).IsEqualTo(original);
     }
 
-    [Fact]
-    public void ForComment_ChangedTextPlacementScopeOrTarget_ChangesTheFingerprint()
+    [Test]
+    public async Task ForComment_ChangedTextPlacementScopeOrTarget_ChangesTheFingerprint()
     {
+        // Arrange
         PostFindingComment command = Comment(new CommentAnchorDto("src/File.cs", 3, 5, "head"));
-        string original = Convert.ToHexString(RegistrationFingerprint.ForComment(command, Target));
+        string original = Convert.ToHexString(Sut(command, Target));
 
-        Assert.NotEqual(original, Convert.ToHexString(RegistrationFingerprint.ForComment(command with { Body = "Other text" }, Target)));
-        Assert.NotEqual(original, Convert.ToHexString(RegistrationFingerprint.ForComment(command with { Placement = null }, Target)));
-        Assert.NotEqual(original, Convert.ToHexString(RegistrationFingerprint.ForComment(command with { Placement = new CommentAnchorDto("src/File.cs", 3, 6, "head") }, Target)));
-        Assert.NotEqual(original, Convert.ToHexString(RegistrationFingerprint.ForComment(command with { RevisionId = "golden-r2" }, Target)));
-        Assert.NotEqual(original, Convert.ToHexString(RegistrationFingerprint.ForComment(command, Target with { Reference = "number:43" })));
+        // Act
+        var actual = Convert.ToHexString(Sut(command with { Body = "Other text" }, Target));
+
+        // Assert
+        await Assert.That(actual).IsNotEqualTo(original);
+        await Assert.That(Convert.ToHexString(Sut(command with { Placement = null }, Target))).IsNotEqualTo(original);
+        await Assert.That(Convert.ToHexString(Sut(command with { Placement = new CommentAnchorDto("src/File.cs", 3, 6, "head") }, Target))).IsNotEqualTo(original);
+        await Assert.That(Convert.ToHexString(Sut(command with { RevisionId = "golden-r2" }, Target))).IsNotEqualTo(original);
+        await Assert.That(Convert.ToHexString(Sut(command, Target with { Reference = "number:43" }))).IsNotEqualTo(original);
     }
 
     private static string Fingerprint(RegisterFindingRequest request) =>

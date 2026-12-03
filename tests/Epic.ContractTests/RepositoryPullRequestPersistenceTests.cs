@@ -19,67 +19,82 @@ using Microsoft.EntityFrameworkCore;
 using Microsoft.EntityFrameworkCore.Infrastructure;
 using Microsoft.EntityFrameworkCore.Migrations;
 using Microsoft.Extensions.DependencyInjection;
-using Xunit;
 
 namespace Epic.ContractTests;
 
-[Trait("Requirement", "labs-workspace-pull-requests")]
-public sealed class RepositoryPullRequestPersistenceTests
+[Property("Requirement", "labs-workspace-pull-requests")]
+public sealed class RepositoryPullRequestPersistenceTests : IDisposable
 {
-    [Fact]
+    private readonly TemporaryDirectory _directory = new();
+    private readonly Source _source = new();
+    private ReviewSession Sut => new(Path.Combine(_directory.Path, "epic.db"), new Origin(), _source);
+
+    public void Dispose() => _directory.Dispose();
+
+    [Test]
     public async Task Browse_IsReadOnlyAndReviewRetainsExactlyOneRequestAcrossRetriesAndRestart()
     {
-        using var directory = new TemporaryDirectory();
-        var database = Path.Combine(directory.Path, "epic.db");
-        await EpicDatabaseMigrator.ApplyAsync(database);
+        // Arrange
+        var database = Path.Combine(_directory.Path, "epic.db");
+        await Epic.Testing.TestDatabase.CreateAsync(database);
         (Guid workspaceId, string? id) = await RegisterAsync(database);
         var store = new SqlitePullRequestReviewStorageService(ReviewAdapters.UnitOfWork(database), new SqliteWorkspaceCatalogQueryService(database));
-        var source = new Source();
-        var service = new ReviewSession(database, new Origin(), source);
+        ReviewSession service = Sut;
         (Guid otherWorkspaceId, string? otherRepositoryId) = await RegisterAsync(database);
-        RepositoryPullRequestCatalog catalog = Assert.Single(await service.ListAsync(workspaceId, CancellationToken.None));
-        Assert.Equal(Guid.Parse(id), catalog.RepositoryId);
-        Assert.Equal(Guid.Parse(otherRepositoryId), Assert.Single(await service.ListAsync(otherWorkspaceId, CancellationToken.None)).RepositoryId);
-        await Assert.ThrowsAsync<PullRequestAccessException>(() => service.ReviewAsync(otherWorkspaceId, id, Source.Pull(42).Identity, CancellationToken.None));
-        await Assert.ThrowsAsync<PullRequestAccessException>(() => service.DetailAsync(otherWorkspaceId, id, Source.Pull(42).Identity, CancellationToken.None));
-        Assert.Equal(2, catalog.PullRequests.Length);
-        Assert.All(catalog.PullRequests, pull => Assert.False(pull.IsLocal));
+
+        // Act
+        RepositoryPullRequestCatalog[] actual = await service.ListAsync(workspaceId, CancellationToken.None);
+
+        // Assert
+        RepositoryPullRequestCatalog catalog = await Assert.That(actual).HasSingleItem();
+        await Assert.That(catalog.RepositoryId).IsEqualTo(Guid.Parse(id));
+        await Assert.That(((await service.ListAsync(otherWorkspaceId, CancellationToken.None)).Single()).RepositoryId).IsEqualTo(Guid.Parse(otherRepositoryId));
+        await Assert.That(() => service.ReviewAsync(otherWorkspaceId, id, Source.Pull(42).Identity, CancellationToken.None)).ThrowsExactly<PullRequestAccessException>();
+        await Assert.That(() => service.DetailAsync(otherWorkspaceId, id, Source.Pull(42).Identity, CancellationToken.None)).ThrowsExactly<PullRequestAccessException>();
+        await Assert.That(catalog.PullRequests.Length).IsEqualTo(2);
+        foreach (PullRequestSummary pull in catalog.PullRequests)
+        {
+            await Assert.That(pull.IsLocal).IsFalse();
+        }
         await using (EpicDbContext db = EpicDbContextFactory.Create(database))
         {
-            Assert.Equal(0, await RetainedPullRequestsAsync(db));
+            await Assert.That(await RetainedPullRequestsAsync(db)).IsEqualTo(0);
         }
 
         PullRequestSummary local = await service.ReviewAsync(workspaceId, id, Source.Pull(42).Identity, CancellationToken.None);
-        Assert.True(local.IsLocal);
+        await Assert.That(local.IsLocal).IsTrue();
         await service.ReviewAsync(workspaceId, id, Source.Pull(42).Identity, CancellationToken.None);
         await using (EpicDbContext db = EpicDbContextFactory.Create(database))
         {
-            Assert.Equal("42|native-repository|refs/heads/fix", await db.Database.SqlQueryRaw<string>(
-                "SELECT Number || '|' || NativeRepositoryId || '|' || SourceRefName AS Value FROM PullRequests").SingleAsync());
+            await Assert.That(await db.Database.SqlQueryRaw<string>(
+                "SELECT Number || '|' || NativeRepositoryId || '|' || SourceRefName AS Value FROM PullRequests").SingleAsync()).IsEqualTo("42|native-repository|refs/heads/fix");
         }
 
-        var restarted = new ReviewSession(database, new Origin(), source);
-        RepositoryPullRequestCatalog reloaded = Assert.Single(await restarted.ListAsync(workspaceId, CancellationToken.None));
-        Assert.Contains(await restarted.ReviewsAsync(workspaceId), review => review.RepositoryId == Guid.Parse(id) && review.Identity == Source.Pull(42).Identity);
-        Assert.False(reloaded.PullRequests.Single(x => x.Number == 7).IsLocal);
+        ReviewSession restarted = Sut;
+        RepositoryPullRequestCatalog reloaded = await Assert.That(await restarted.ListAsync(workspaceId, CancellationToken.None)).HasSingleItem();
+        await Assert.That(await restarted.ReviewsAsync(workspaceId)).Contains(review => review.RepositoryId == Guid.Parse(id) && review.Identity == Source.Pull(42).Identity);
+        await Assert.That(reloaded.PullRequests.Single(x => x.Number == 7).IsLocal).IsFalse();
         JsonElement json = JsonSerializer.SerializeToElement(reloaded, JsonSerializerOptions.Web);
-        Assert.All(json.GetProperty("pullRequests").EnumerateArray(), pull => Assert.False(pull.TryGetProperty("findings", out _)));
+        foreach (JsonElement pull in json.GetProperty("pullRequests").EnumerateArray())
+        {
+            await Assert.That(pull.TryGetProperty("findings", out _)).IsFalse();
+        }
 
-        source.Fail = true;
-        RepositoryPullRequestCatalog failed = Assert.Single(await restarted.ListAsync(workspaceId, CancellationToken.None));
-        Assert.NotNull(failed.LoadError);
-        Assert.Empty(failed.PullRequests);
-        await Assert.ThrowsAsync<PullRequestAccessException>(() => restarted.ReviewAsync(workspaceId, id, Source.Pull(7).Identity, CancellationToken.None));
+        _source.Fail = true;
+        RepositoryPullRequestCatalog failed = await Assert.That(await restarted.ListAsync(workspaceId, CancellationToken.None)).HasSingleItem();
+        await Assert.That(failed.LoadError).IsNotNull();
+        await Assert.That(failed.PullRequests).IsEmpty();
+        await Assert.That(() => restarted.ReviewAsync(workspaceId, id, Source.Pull(7).Identity, CancellationToken.None)).ThrowsExactly<PullRequestAccessException>();
         await using EpicDbContext final = EpicDbContextFactory.Create(database);
-        Assert.Equal(1, await RetainedPullRequestsAsync(final));
+        await Assert.That(await RetainedPullRequestsAsync(final)).IsEqualTo(1);
     }
 
-    [Fact]
+    [Test]
     public async Task FindingObservation_RequiresExplicitWorkspaceReview()
     {
-        using var directory = new TemporaryDirectory();
-        var database = Path.Combine(directory.Path, "epic.db");
-        await EpicDatabaseMigrator.ApplyAsync(database);
+        // Arrange
+        var database = Path.Combine(_directory.Path, "epic.db");
+        await Epic.Testing.TestDatabase.CreateAsync(database);
 
         (Guid workspaceId, string? id) = await RegisterAsync(database);
         var registrations = new ServiceCollection();
@@ -90,213 +105,248 @@ public sealed class RepositoryPullRequestPersistenceTests
         FindingResponse finding = await findings.RegisterAsync(new("operation", "Title", "Description", "owner", "repo", "revision", 1,
             "High", "", Guid.Parse(id), PullRequest: PullRequestPayloadMapper.FromDomain(DomainPull(Source.Pull(42)))), CancellationToken.None);
 
-        var source = new Source();
-        var workspace = new ReviewSession(database, new Origin(), source);
-        RepositoryPullRequestCatalog catalog = Assert.Single(await workspace.ListAsync(workspaceId, CancellationToken.None));
-        Assert.All(catalog.PullRequests, pull => Assert.False(pull.IsLocal));
-        await Assert.ThrowsAsync<PullRequestAccessException>(() => workspace.DetailAsync(workspaceId, id, Source.Pull(42).Identity, CancellationToken.None));
+        ReviewSession workspace = Sut;
+
+        // Act
+        RepositoryPullRequestCatalog[] actual = await workspace.ListAsync(workspaceId, CancellationToken.None);
+
+        // Assert
+        RepositoryPullRequestCatalog catalog = await Assert.That(actual).HasSingleItem();
+        foreach (PullRequestSummary pull in catalog.PullRequests)
+        {
+            await Assert.That(pull.IsLocal).IsFalse();
+        }
+        await Assert.That(() => workspace.DetailAsync(workspaceId, id, Source.Pull(42).Identity, CancellationToken.None)).ThrowsExactly<PullRequestAccessException>();
 
         PullRequestSummary[] reviews = await Task.WhenAll(
             Task.Run(() => workspace.ReviewAsync(workspaceId, id, Source.Pull(42).Identity, CancellationToken.None)),
             Task.Run(() => workspace.ReviewAsync(workspaceId, id, Source.Pull(42).Identity, CancellationToken.None)));
-        Assert.All(reviews, review => Assert.True(review.IsLocal));
+        foreach (PullRequestSummary review in reviews)
+        {
+            await Assert.That(review.IsLocal).IsTrue();
+        }
 
-        var restarted = new ReviewSession(database, new Origin(), source);
-        RepositoryPullRequestCatalog reloaded = Assert.Single(await restarted.ListAsync(workspaceId, CancellationToken.None));
-        Assert.Contains(await restarted.ReviewsAsync(workspaceId), review => review.RepositoryId == Guid.Parse(id) && review.Identity == Source.Pull(42).Identity);
-        Assert.False(Assert.Single(reloaded.PullRequests, pull => pull.Number == 7).IsLocal);
+        ReviewSession restarted = Sut;
+        RepositoryPullRequestCatalog reloaded = await Assert.That(await restarted.ListAsync(workspaceId, CancellationToken.None)).HasSingleItem();
+        await Assert.That(await restarted.ReviewsAsync(workspaceId)).Contains(review => review.RepositoryId == Guid.Parse(id) && review.Identity == Source.Pull(42).Identity);
+        await Assert.That((reloaded.PullRequests.Where(pull => pull.Number == 7).Single()).IsLocal).IsFalse();
         RepositoryPullRequestDetail detail = await restarted.DetailAsync(workspaceId, id, Source.Pull(42).Identity, CancellationToken.None);
-        Assert.True(detail.Details.Summary.IsLocal);
+        await Assert.That(detail.Details.Summary.IsLocal).IsTrue();
         JsonElement json = JsonSerializer.SerializeToElement(detail, JsonSerializerOptions.Web);
-        Assert.Equal(0, json.GetProperty("details").GetProperty("commentCount").GetInt32());
-        Assert.Equal(42, (await findings.GetAsync(finding.Id, CancellationToken.None))!.Detail!.PullRequest!.Number);
+        await Assert.That(json.GetProperty("details").GetProperty("commentCount").GetInt32()).IsEqualTo(0);
+        await Assert.That((await findings.GetAsync(finding.Id, CancellationToken.None))!.Detail!.PullRequest!.Number).IsEqualTo(42);
         await using EpicDbContext db = EpicDbContextFactory.Create(database);
-        Assert.Equal(1, await RetainedPullRequestsAsync(db));
+        await Assert.That(await RetainedPullRequestsAsync(db)).IsEqualTo(1);
     }
 
-    [Fact]
+    [Test]
     public async Task Review_KeepsRetainedIdentityAndRejectsSameNumberAtNewOriginUntilReviewed()
     {
-        using var directory = new TemporaryDirectory();
-        var database = Path.Combine(directory.Path, "epic.db");
-        await EpicDatabaseMigrator.ApplyAsync(database);
+        // Arrange
+        var database = Path.Combine(_directory.Path, "epic.db");
+        await Epic.Testing.TestDatabase.CreateAsync(database);
         await using EpicDbContext db = EpicDbContextFactory.Create(database);
         (Guid workspaceId, string? id) = await RegisterAsync(database);
         PullRequestSnapshotDto original = Source.Pull(42);
 
         var origin = new Origin();
-        var source = new Source();
-        var service = new ReviewSession(database, origin, source);
-        Assert.True((await service.ReviewAsync(workspaceId, id, original.Identity, CancellationToken.None)).IsLocal);
+        var service = new ReviewSession(database, origin, _source);
+
+        // Act
+        var actual = (await service.ReviewAsync(workspaceId, id, original.Identity, CancellationToken.None)).IsLocal;
+
+        // Assert
+        await Assert.That(actual).IsTrue();
         var originalId = await db.Database.SqlQueryRaw<string>("SELECT PullRequestId AS Value FROM WorkspacePullRequestReviews").SingleAsync();
-        Assert.True((await service.DetailAsync(workspaceId, id, original.Identity, CancellationToken.None)).Details.Summary.IsLocal);
+        await Assert.That((await service.DetailAsync(workspaceId, id, original.Identity, CancellationToken.None)).Details.Summary.IsLocal).IsTrue();
         origin.Repository = "replacement";
         PullRequestSnapshotDto replacement = Source.Pull(42, "replacement");
-        await Assert.ThrowsAsync<PullRequestAccessException>(() => service.ReviewAsync(workspaceId, id, replacement.Identity, CancellationToken.None));
+        await Assert.That(() => service.ReviewAsync(workspaceId, id, replacement.Identity, CancellationToken.None)).ThrowsExactly<PullRequestAccessException>();
         RegisterHosted(db, id, WorkspaceCatalogScope.OrganizationId.ToString("D"), "replacement", 1);
         PullRequestSnapshotDto opaque = Source.Pull(null, "replacement", "reviews/42");
-        RepositoryPullRequestCatalog catalog = Assert.Single(await service.ListAsync(workspaceId, CancellationToken.None));
-        Assert.All(catalog.PullRequests, pull => Assert.False(pull.IsLocal));
-        await Assert.ThrowsAsync<PullRequestAccessException>(() => service.DetailAsync(workspaceId, id, original.Identity, CancellationToken.None));
-        await Assert.ThrowsAsync<PullRequestAccessException>(() => service.ReviewAsync(workspaceId, id, original.Identity, CancellationToken.None));
+        RepositoryPullRequestCatalog catalog = await Assert.That(await service.ListAsync(workspaceId, CancellationToken.None)).HasSingleItem();
+        foreach (PullRequestSummary pull in catalog.PullRequests)
+        {
+            await Assert.That(pull.IsLocal).IsFalse();
+        }
+        await Assert.That(() => service.DetailAsync(workspaceId, id, original.Identity, CancellationToken.None)).ThrowsExactly<PullRequestAccessException>();
+        await Assert.That(() => service.ReviewAsync(workspaceId, id, original.Identity, CancellationToken.None)).ThrowsExactly<PullRequestAccessException>();
 
-        Assert.True((await service.ReviewAsync(workspaceId, id, replacement.Identity, CancellationToken.None)).IsLocal);
-        Assert.True((await service.ReviewAsync(workspaceId, id, opaque.Identity, CancellationToken.None)).IsLocal);
-        var restarted = new ReviewSession(database, origin, source);
-        Assert.Equal(replacement.Identity, (await restarted.DetailAsync(workspaceId, id, replacement.Identity, CancellationToken.None)).Details.Summary.Identity);
-        Assert.Equal(opaque.Identity, (await restarted.DetailAsync(workspaceId, id, opaque.Identity, CancellationToken.None)).Details.Summary.Identity);
-        Assert.Equal(3, await RetainedPullRequestsAsync(db));
-        Assert.Equal(3, await db.Database.SqlQueryRaw<int>("SELECT count(*) AS Value FROM WorkspacePullRequestReviews").SingleAsync());
-        Assert.Equal(1, await db.Database.SqlQuery<int>($"SELECT count(*) AS Value FROM WorkspacePullRequestReviews WHERE PullRequestId = {originalId}").SingleAsync());
+        await Assert.That((await service.ReviewAsync(workspaceId, id, replacement.Identity, CancellationToken.None)).IsLocal).IsTrue();
+        await Assert.That((await service.ReviewAsync(workspaceId, id, opaque.Identity, CancellationToken.None)).IsLocal).IsTrue();
+        var restarted = new ReviewSession(database, origin, _source);
+        await Assert.That((await restarted.DetailAsync(workspaceId, id, replacement.Identity, CancellationToken.None)).Details.Summary.Identity).IsEqualTo(replacement.Identity);
+        await Assert.That((await restarted.DetailAsync(workspaceId, id, opaque.Identity, CancellationToken.None)).Details.Summary.Identity).IsEqualTo(opaque.Identity);
+        await Assert.That(await RetainedPullRequestsAsync(db)).IsEqualTo(3);
+        await Assert.That(await db.Database.SqlQueryRaw<int>("SELECT count(*) AS Value FROM WorkspacePullRequestReviews").SingleAsync()).IsEqualTo(3);
+        await Assert.That(await db.Database.SqlQuery<int>($"SELECT count(*) AS Value FROM WorkspacePullRequestReviews WHERE PullRequestId = {originalId}").SingleAsync()).IsEqualTo(1);
     }
 
-    [Fact]
-    public async Task VerifiedGitHubTransfer_KeepsTheSelectedReviewAndItsFindingLink()
+    [Test]
+    public async Task VerifiedGitHubTransfer_KeepsTheSelectedReviewAndItsFindingLink(CancellationToken cancellationToken)
     {
-        using var directory = new TemporaryDirectory();
-        string database = Path.Combine(directory.Path, "epic.db");
-        await EpicDatabaseMigrator.ApplyAsync(database);
+        // Arrange
+        string database = Path.Combine(_directory.Path, "epic.db");
+        await Epic.Testing.TestDatabase.CreateAsync(database);
         (Guid workspace, string repository) = await RegisterAsync(database, registerHosted: false);
         var repositoryId = Guid.Parse(repository);
         var services = new ServiceCollection();
         services.AddReviewsPersistence(database);
         services.AddWorkspacePersistence(database);
         await using ServiceProvider host = services.BuildServiceProvider();
-        CancellationToken token = TestContext.Current.CancellationToken;
         Guid connection = host.GetRequiredService<IWorkspaceProviderConnections>()
-            .Register(workspace, "GitHub", new Uri("https://github.com"), token)!.Id;
+            .Register(workspace, "GitHub", new Uri("https://github.com"), cancellationToken)!.Id;
         IWorkspaceHostedRemoteStore pins = host.GetRequiredService<IWorkspaceHostedRemoteStore>();
         var original = new ProviderRepositoryDto("github", "https://github.com/acme", "42");
         ProviderRepositoryDto moved = original with { Organization = "https://github.com/new-owner" };
-        Pin(original, "acme");
+        await Pin(original, "acme");
         var before = new ReviewSession(database, new Origin(), new Source { TargetOverride = original });
         var locator = new PullRequestLocatorDto(original, "number:42");
-        await before.ReviewAsync(workspace, repository, locator, token);
+        await before.ReviewAsync(workspace, repository, locator, cancellationToken);
         var findings = new FindingService(host.GetRequiredService<IFindingStorageService>(),
             host.GetRequiredService<IWorkspaceCatalogQueryService>(), TimeProvider.System);
         FindingResponse finding = await findings.RegisterAsync(new("transfer", "Title", "Description", "owner", "repo", "transfer-revision",
-            1, "High", "", repositoryId, PullRequest: PullRequestPayloadMapper.FromDomain(DomainPull(Source.Pull(42) with { TargetRepository = original }))), token);
+            1, "High", "", repositoryId, PullRequest: PullRequestPayloadMapper.FromDomain(DomainPull(Source.Pull(42) with { TargetRepository = original }))), cancellationToken);
         await using EpicDbContext db = EpicDbContextFactory.Create(database);
-        string retainedId = await db.Database.SqlQueryRaw<string>("SELECT PullRequestId AS Value FROM WorkspacePullRequestReviews").SingleAsync(token);
+        string retainedId = await db.Database.SqlQueryRaw<string>("SELECT PullRequestId AS Value FROM WorkspacePullRequestReviews").SingleAsync(cancellationToken);
         var probe = new CommentProbe();
         var publisher = new FindingCommentService(host.GetRequiredService<IFindingPublicationTargetReader>(),
             host.GetRequiredService<IFindingCommentPublicationStorage>(), host.GetRequiredService<IWorkspaceCatalogQueryService>(),
             new Origin(), probe, TimeProvider.System);
         var command = new PostFindingComment(workspace, finding.Id, "transfer-revision", Guid.NewGuid(), "Original comment");
-        FindingCommentReceipt posted = await publisher.PostAsync(command, token);
-        Assert.Equal(locator, posted.Comment!.PullRequest);
+
+        // Act
+        FindingCommentReceipt posted = await publisher.PostAsync(command, cancellationToken);
+
+        // Assert
+        await Assert.That(posted.Comment!.PullRequest).IsEqualTo(locator);
         PostFindingComment uncertainCommand = command with { OperationKey = Guid.NewGuid(), Body = "Lost acknowledgement" };
         probe.LoseResponse = true;
-        FindingCommentReceipt uncertain = await publisher.PostAsync(uncertainCommand, token);
-        Assert.Equal(FindingCommentStatus.Uncertain, uncertain.Status);
+        FindingCommentReceipt uncertain = await publisher.PostAsync(uncertainCommand, cancellationToken);
+        await Assert.That(uncertain.Status).IsEqualTo(FindingCommentStatus.Uncertain);
         probe.LoseResponse = false;
 
         // A pre-upgrade uncertain claim did not store its destination in the receipt.
         string key = uncertainCommand.OperationKey.ToString("D");
-        Assert.Equal(1, await db.Database.ExecuteSqlAsync(
-            $"UPDATE FindingCommentPublications SET ReceiptJson = json_remove(ReceiptJson, '$.ClaimTarget') WHERE OperationKey = {key}", token));
+        await Assert.That(await db.Database.ExecuteSqlAsync(
+            $"UPDATE FindingCommentPublications SET ReceiptJson = json_remove(ReceiptJson, '$.ClaimTarget') WHERE OperationKey = {key}", cancellationToken)).IsEqualTo(1);
 
-        Pin(moved, "new-owner");
-        Assert.Equal(1, await db.Database.ExecuteSqlAsync($"""
+        await Pin(moved, "new-owner");
+        await Assert.That(await db.Database.ExecuteSqlAsync($"""
             INSERT INTO RepositoryRemotes (RepositoryId, Ordinal, OrganizationId, CloneUrl, ConnectionId, RepositoryLocator, ProviderIdentity)
             SELECT RepositoryId, Ordinal + 1, OrganizationId, CloneUrl, ConnectionId, {"alias/repo"}, ProviderIdentity
             FROM RepositoryRemotes WHERE lower(RepositoryId) = lower({repository})
-            """, token));
-        FindingCommentReceipt fresh = await publisher.PostAsync(command with { OperationKey = Guid.NewGuid(), Body = "New owner" }, token);
-        Assert.Equal(moved, fresh.Comment!.PullRequest.Repository);
+            """, cancellationToken)).IsEqualTo(1);
+        FindingCommentReceipt fresh = await publisher.PostAsync(command with { OperationKey = Guid.NewGuid(), Body = "New owner" }, cancellationToken);
+        await Assert.That(fresh.Comment!.PullRequest.Repository).IsEqualTo(moved);
         var after = new ReviewSession(database, new Origin(), new Source { TargetOverride = moved });
         PullRequestLocatorDto transferred = locator with { Repository = moved };
-        Assert.Equal(transferred, Assert.Single(await after.ReviewsAsync(workspace)).Identity);
-        Assert.True((await after.DetailAsync(workspace, repository, transferred, token)).Details.Summary.IsLocal);
-        Assert.True((await after.ReviewAsync(workspace, repository, transferred, token)).IsLocal);
-        Assert.Equal(retainedId, await db.Database.SqlQueryRaw<string>("SELECT PullRequestId AS Value FROM WorkspacePullRequestReviews").SingleAsync(token));
-        Assert.Equal(retainedId, await db.Database.SqlQuery<string>($"SELECT PullRequestId AS Value FROM Findings WHERE FindingId = {finding.Id}").SingleAsync(token));
-        Assert.Equal(moved.Organization, await db.Database.SqlQueryRaw<string>("SELECT ProviderOrganization AS Value FROM PullRequests").SingleAsync(token));
-        Assert.Equal(posted, await publisher.PostAsync(command, token));
-        Assert.Equal(uncertain, await publisher.PostAsync(uncertainCommand, token));
-        await Assert.ThrowsAsync<ReviewConflictException>(() => publisher.PostAsync(command with { Body = "Different comment" }, token));
-        Assert.Equal([original, original, moved], probe.Destinations.Select(destination => destination.Repository));
+        await Assert.That(((await after.ReviewsAsync(workspace)).Single()).Identity).IsEqualTo(transferred);
+        await Assert.That((await after.DetailAsync(workspace, repository, transferred, cancellationToken)).Details.Summary.IsLocal).IsTrue();
+        await Assert.That((await after.ReviewAsync(workspace, repository, transferred, cancellationToken)).IsLocal).IsTrue();
+        await Assert.That(await db.Database.SqlQueryRaw<string>("SELECT PullRequestId AS Value FROM WorkspacePullRequestReviews").SingleAsync(cancellationToken)).IsEqualTo(retainedId);
+        await Assert.That(await db.Database.SqlQuery<string>($"SELECT PullRequestId AS Value FROM Findings WHERE FindingId = {finding.Id}").SingleAsync(cancellationToken)).IsEqualTo(retainedId);
+        await Assert.That(await db.Database.SqlQueryRaw<string>("SELECT ProviderOrganization AS Value FROM PullRequests").SingleAsync(cancellationToken)).IsEqualTo(moved.Organization);
+        await Assert.That(await publisher.PostAsync(command, cancellationToken)).IsEqualTo(posted);
+        await Assert.That(await publisher.PostAsync(uncertainCommand, cancellationToken)).IsEqualTo(uncertain);
+        await Assert.That(() => publisher.PostAsync(command with { Body = "Different comment" }, cancellationToken)).ThrowsExactly<ReviewConflictException>();
+        await Assert.That(probe.Destinations.Select(destination => destination.Repository)).IsEquivalentTo([original, original, moved], CollectionOrdering.Matching);
 
-        void Pin(ProviderRepositoryDto repo, string owner)
+        async Task Pin(ProviderRepositoryDto repo, string owner)
         {
-            HostedCheckoutSnapshot checkout = Assert.IsType<HostedCheckoutSnapshot>(pins.ReadCheckout(workspace, repositoryId, token));
+            HostedCheckoutSnapshot checkout = (await Assert.That(pins.ReadCheckout(workspace, repositoryId, cancellationToken)).IsTypeOf<HostedCheckoutSnapshot>())!;
             var observation = new HostedRemoteIdentity(repo, owner + "/repo", new Uri(repo.Organization + "/repo.git"));
-            Assert.Equal(HostedBindOutcome.Bound, pins.TryBind(workspace, repositoryId, checkout, connection, observation, token));
+            await Assert.That(pins.TryBind(workspace, repositoryId, checkout, connection, observation, cancellationToken)).IsEqualTo(HostedBindOutcome.Bound);
         }
     }
 
-    [Fact]
+    [Test]
     public async Task Membership_ExcludesOtherOrganizationsAndRejectsUnregisteredImports()
     {
-        using var directory = new TemporaryDirectory();
-        var database = Path.Combine(directory.Path, "epic.db");
-        await EpicDatabaseMigrator.ApplyAsync(database);
+        // Arrange
+        var database = Path.Combine(_directory.Path, "epic.db");
+        await Epic.Testing.TestDatabase.CreateAsync(database);
         (Guid workspaceId, string? id) = await RegisterAsync(database, Guid.NewGuid());
         var store = new SqlitePullRequestReviewStorageService(ReviewAdapters.UnitOfWork(database), new SqliteWorkspaceCatalogQueryService(database));
-        Assert.Empty(await store.ListAsync(workspaceId, CancellationToken.None));
-        await Assert.ThrowsAsync<PullRequestAccessException>(() => store.SelectForReviewAsync(workspaceId, Guid.Parse(id), DomainPull(Source.Pull(42)), CancellationToken.None));
+
+        // Act
+        PullRequestReviewReference[] actual = await store.ListAsync(workspaceId, CancellationToken.None);
+
+        // Assert
+        await Assert.That(actual).IsEmpty();
+        await Assert.That(() => store.SelectForReviewAsync(workspaceId, Guid.Parse(id), DomainPull(Source.Pull(42)), CancellationToken.None)).ThrowsExactly<PullRequestAccessException>();
         await using EpicDbContext db = EpicDbContextFactory.Create(database);
-        Assert.Equal(0, await RetainedPullRequestsAsync(db));
+        await Assert.That(await RetainedPullRequestsAsync(db)).IsEqualTo(0);
     }
 
-    [Fact, Trait("Requirement", "workspace-catalog-contracts")]
+    [Test, Property("Requirement", "workspace-catalog-contracts")]
     public async Task ReviewAdmission_RechecksMembershipAfterAnEarlierCatalogRead()
     {
-        using var directory = new TemporaryDirectory();
-        var database = Path.Combine(directory.Path, "epic.db");
-        await EpicDatabaseMigrator.ApplyAsync(database);
+        // Arrange
+        var database = Path.Combine(_directory.Path, "epic.db");
+        await Epic.Testing.TestDatabase.CreateAsync(database);
         (Guid workspaceId, string? repositoryId) = await RegisterAsync(database);
-        Assert.Single(new SqliteWorkspaceCatalogQueryService(database).ListRepositories(workspaceId));
+
+        // Act
+        IReadOnlyList<RepositoryCheckout> actual = new SqliteWorkspaceCatalogQueryService(database).ListRepositories(workspaceId);
+
+        // Assert
+        await Assert.That(actual).HasSingleItem();
         await using (EpicDbContext db = EpicDbContextFactory.Create(database))
         {
             await db.Database.ExecuteSqlAsync($"DELETE FROM WorkspaceRepositories WHERE RepositoryId = {repositoryId}");
         }
-        PullRequestAccessException error = await Assert.ThrowsAsync<PullRequestAccessException>(() => new SqlitePullRequestReviewStorageService(ReviewAdapters.UnitOfWork(database), new SqliteWorkspaceCatalogQueryService(database))
-            .SelectForReviewAsync(workspaceId, Guid.Parse(repositoryId), DomainPull(Source.Pull(42)), CancellationToken.None));
-        Assert.Equal("The repository is no longer registered in this workspace.", error.Message);
+        PullRequestAccessException error = (await Assert.That(() => new SqlitePullRequestReviewStorageService(ReviewAdapters.UnitOfWork(database), new SqliteWorkspaceCatalogQueryService(database))
+            .SelectForReviewAsync(workspaceId, Guid.Parse(repositoryId), DomainPull(Source.Pull(42)), CancellationToken.None)).ThrowsExactly<PullRequestAccessException>())!;
+        await Assert.That(error.Message).IsEqualTo("The repository is no longer registered in this workspace.");
         await using EpicDbContext reopened = EpicDbContextFactory.Create(database);
-        Assert.Equal(0, await RetainedPullRequestsAsync(reopened));
+        await Assert.That(await RetainedPullRequestsAsync(reopened)).IsEqualTo(0);
     }
 
-    [Theory]
-    [InlineData("github", "https://github.com/team", "123")]
-    [InlineData("ado", "https://dev.azure.com/example", "native-repository")]
+    [Test]
+    [Arguments("github", "https://github.com/team", "123")]
+    [Arguments("ado", "https://dev.azure.com/example", "native-repository")]
     public async Task LocalCheckoutReview_ResolvesProviderTargetWithoutHostedRegistration(string provider, string organization, string nativeRepository)
     {
-        using var directory = new TemporaryDirectory();
-        var database = Path.Combine(directory.Path, "epic.db");
-        await EpicDatabaseMigrator.ApplyAsync(database);
+        // Arrange
+        var database = Path.Combine(_directory.Path, "epic.db");
+        await Epic.Testing.TestDatabase.CreateAsync(database);
         (Guid workspace, string repository) = await RegisterAsync(database, registerHosted: false);
-        var source = new Source { TargetOverride = new(provider, organization, nativeRepository) };
-        var service = new ReviewSession(database, new Origin(), source);
-        RepositoryPullRequestCatalog catalog = Assert.Single(await service.ListAsync(workspace, CancellationToken.None));
-        PullRequestSummary selected = Assert.Single(catalog.PullRequests, pull => pull.Number == 42);
+        _source.TargetOverride = new(provider, organization, nativeRepository);
+        ReviewSession service = Sut;
 
-        Assert.False(selected.IsLocal);
-        Assert.True((await service.ReviewAsync(workspace, repository, selected.Identity, CancellationToken.None)).IsLocal);
-        Assert.True((await service.ReviewAsync(workspace, repository, selected.Identity, CancellationToken.None)).IsLocal);
+        // Act
+        RepositoryPullRequestCatalog[] actual = await service.ListAsync(workspace, CancellationToken.None);
 
-        var restarted = new ReviewSession(database, new Origin(), source);
+        // Assert
+        RepositoryPullRequestCatalog catalog = await Assert.That(actual).HasSingleItem();
+        PullRequestSummary selected = await Assert.That(catalog.PullRequests.Where(pull => pull.Number == 42)).HasSingleItem();
+
+        await Assert.That(selected.IsLocal).IsFalse();
+        await Assert.That((await service.ReviewAsync(workspace, repository, selected.Identity, CancellationToken.None)).IsLocal).IsTrue();
+        await Assert.That((await service.ReviewAsync(workspace, repository, selected.Identity, CancellationToken.None)).IsLocal).IsTrue();
+
+        ReviewSession restarted = Sut;
         RepositoryPullRequestDetail detail = await restarted.DetailAsync(workspace, repository, selected.Identity, CancellationToken.None);
-        Assert.Equal(selected.Identity, detail.Details.Summary.Identity);
-        Assert.True(detail.Details.Summary.IsLocal);
+        await Assert.That(detail.Details.Summary.Identity).IsEqualTo(selected.Identity);
+        await Assert.That(detail.Details.Summary.IsLocal).IsTrue();
         await using EpicDbContext db = EpicDbContextFactory.Create(database);
-        Assert.Equal(1, await RetainedPullRequestsAsync(db));
-        Assert.Equal(1, await db.Database.SqlQueryRaw<int>("SELECT count(*) AS Value FROM WorkspacePullRequestReviews").SingleAsync());
-        Assert.Empty(await db.Database.SqlQuery<int>($"SELECT Ordinal AS Value FROM RepositoryRemotes WHERE RepositoryId = {repository}").ToArrayAsync());
-        Assert.Empty(await db.Database.SqlQuery<string>($"SELECT ConnectionId AS Value FROM ProviderConnections").ToArrayAsync());
+        await Assert.That(await RetainedPullRequestsAsync(db)).IsEqualTo(1);
+        await Assert.That(await db.Database.SqlQueryRaw<int>("SELECT count(*) AS Value FROM WorkspacePullRequestReviews").SingleAsync()).IsEqualTo(1);
+        await Assert.That(await db.Database.SqlQuery<int>($"SELECT Ordinal AS Value FROM RepositoryRemotes WHERE RepositoryId = {repository}").ToArrayAsync()).IsEmpty();
+        await Assert.That(await db.Database.SqlQuery<string>($"SELECT ConnectionId AS Value FROM ProviderConnections").ToArrayAsync()).IsEmpty();
     }
 
-    [Theory]
-    [InlineData("provider")]
-    [InlineData("organization")]
-    [InlineData("repository")]
-    [InlineData("unresolved")]
+    [Test]
+    [Arguments("provider")]
+    [Arguments("organization")]
+    [Arguments("repository")]
+    [Arguments("unresolved")]
     public async Task ReviewAdmission_RejectsUnrelatedOrUnresolvedHostedTargetsWithoutRetainingRows(string mismatch)
     {
-        using var directory = new TemporaryDirectory();
-        var database = Path.Combine(directory.Path, "epic.db");
-        await EpicDatabaseMigrator.ApplyAsync(database);
+        // Arrange
+        var database = Path.Combine(_directory.Path, "epic.db");
+        await Epic.Testing.TestDatabase.CreateAsync(database);
         (Guid workspace, string? repository) = await RegisterAsync(database);
         ProviderRepositoryDto target = Source.Pull(42).TargetRepository;
         PullRequestSnapshotDto pull = Source.Pull(42) with
@@ -312,10 +362,15 @@ public sealed class RepositoryPullRequestPersistenceTests
         }
 
         var store = new SqlitePullRequestReviewStorageService(ReviewAdapters.UnitOfWork(database), new SqliteWorkspaceCatalogQueryService(database));
-        await Assert.ThrowsAsync<PullRequestAccessException>(() =>
-            store.SelectForReviewAsync(workspace, Guid.Parse(repository), DomainPull(pull), CancellationToken.None));
-        Assert.Equal(0, await RetainedPullRequestsAsync(db));
-        Assert.Equal(0, await db.Database.SqlQueryRaw<int>("SELECT count(*) AS Value FROM WorkspacePullRequestReviews").SingleAsync());
+
+        // Act
+        Func<Task> act = () =>
+            store.SelectForReviewAsync(workspace, Guid.Parse(repository), DomainPull(pull), CancellationToken.None);
+
+        // Assert
+        await Assert.That(act).ThrowsExactly<PullRequestAccessException>();
+        await Assert.That(await RetainedPullRequestsAsync(db)).IsEqualTo(0);
+        await Assert.That(await db.Database.SqlQueryRaw<int>("SELECT count(*) AS Value FROM WorkspacePullRequestReviews").SingleAsync()).IsEqualTo(0);
     }
 
     private static PullRequest DomainPull(PullRequestSnapshotDto value) => new(
@@ -405,7 +460,7 @@ public sealed class RepositoryPullRequestPersistenceTests
     private sealed class Source : IPullRequestQueryService
     {
         internal bool Fail { get; set; }
-        internal ProviderRepositoryDto? TargetOverride { get; init; }
+        internal ProviderRepositoryDto? TargetOverride { get; set; }
         public Task<IReadOnlyList<PullRequestPreviewDto>> ListActiveAsync(string origin, CancellationToken cancellationToken) =>
             Fail ? throw new PullRequestAccessException("Provider unavailable.") : Task.FromResult<IReadOnlyList<PullRequestPreviewDto>>(Observations(origin).Select(pull => new PullRequestPreviewDto(pull, null)).ToArray());
 

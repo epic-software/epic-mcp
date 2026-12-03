@@ -1,39 +1,59 @@
 using Epic.Workspace.Domain;
-using Xunit;
 
 namespace Epic.Domain.Tests;
 
-[Trait("Requirement", "workspace-context-links")]
+[Property("Requirement", "workspace-context-links")]
 public sealed class WorkspaceContextTests
 {
-    [Theory]
-    [InlineData("", "thread", "id")]
-    [InlineData("host", "session", "id")]
-    [InlineData("host", "Thread", "id")]
-    [InlineData("host", "project", " ")]
-    [InlineData("host\naccount", "thread", "id")]
-    [InlineData("host", "project", "id\u2028other")]
-    public void Reference_RejectsIncompleteOrMultilineIdentities(string authority, string scope, string id) =>
-        Assert.Throws<ArgumentException>(() => new WorkspaceContextReference(authority, scope, id));
+    private WorkspaceContextReference Sut { get; } = new WorkspaceContextReference("host", "thread", "id");
 
-    [Fact]
-    public void Reference_RetainsOrdinalIdentityAndSeparatesScopesAndAuthorities()
+    [Test]
+    [Arguments("", "thread", "id")]
+    [Arguments("host", "session", "id")]
+    [Arguments("host", "Thread", "id")]
+    [Arguments("host", "project", " ")]
+    [Arguments("host\naccount", "thread", "id")]
+    [Arguments("host", "project", "id\u2028other")]
+    public async Task Reference_RejectsIncompleteOrMultilineIdentities(string authority, string scope, string id)
     {
-        var reference = new WorkspaceContextReference("provider/account", "thread", "Chat-A");
-        Assert.Equal("Chat-A", reference.ExternalId);
-        Assert.NotEqual(reference, new("provider/account", "thread", "chat-a"));
-        Assert.NotEqual(reference, new("provider/account", "project", "Chat-A"));
-        Assert.NotEqual(reference, new("provider/other", "thread", "Chat-A"));
-        Assert.Throws<ArgumentException>(() => new WorkspaceContextReference(new string('a', 257), "thread", "id"));
-        Assert.Throws<ArgumentException>(() => new WorkspaceContextReference("host", "thread", new string('x', 513)));
+        // Arrange
+
+        // Act
+        Func<WorkspaceContextReference> act = () => new WorkspaceContextReference(authority, scope, id);
+
+        // Assert
+        await Assert.That(act).ThrowsExactly<ArgumentException>();
     }
 
-    [Fact]
-    public void Binding_RequiresAnExistingIdentityShapeWithoutOwningWorkspaceMembership()
+    [Test]
+    public async Task Reference_RetainsOrdinalIdentityAndSeparatesScopesAndAuthorities()
     {
-        var reference = new WorkspaceContextReference("host", "thread", "id");
-        Assert.Throws<ArgumentException>(() => new WorkspaceContextBinding(Guid.Empty, Guid.NewGuid(), reference));
-        Assert.Throws<ArgumentException>(() => new WorkspaceContextBinding(Guid.NewGuid(), Guid.Empty, reference));
-        Assert.Throws<ArgumentNullException>(() => new WorkspaceContextBinding(Guid.NewGuid(), Guid.NewGuid(), null!));
+        // Arrange
+
+        // Act
+        var reference = new WorkspaceContextReference("provider/account", "thread", "Chat-A");
+
+        // Assert
+        await Assert.That(reference.ExternalId).IsEqualTo("Chat-A");
+        await Assert.That(new WorkspaceContextReference("provider/account", "thread", "chat-a")).IsNotEqualTo(reference);
+        await Assert.That(new WorkspaceContextReference("provider/account", "project", "Chat-A")).IsNotEqualTo(reference);
+        await Assert.That(new WorkspaceContextReference("provider/other", "thread", "Chat-A")).IsNotEqualTo(reference);
+        await Assert.That(() => new WorkspaceContextReference(new string('a', 257), "thread", "id")).ThrowsExactly<ArgumentException>();
+        await Assert.That(() => new WorkspaceContextReference("host", "thread", new string('x', 513))).ThrowsExactly<ArgumentException>();
+    }
+
+    [Test]
+    public async Task Binding_RequiresAnExistingIdentityShapeWithoutOwningWorkspaceMembership()
+    {
+        // Arrange
+        WorkspaceContextReference reference = Sut;
+
+        // Act
+        Func<WorkspaceContextBinding> act = () => new WorkspaceContextBinding(Guid.Empty, Guid.NewGuid(), reference);
+
+        // Assert
+        await Assert.That(act).ThrowsExactly<ArgumentException>();
+        await Assert.That(() => new WorkspaceContextBinding(Guid.NewGuid(), Guid.Empty, reference)).ThrowsExactly<ArgumentException>();
+        await Assert.That(() => new WorkspaceContextBinding(Guid.NewGuid(), Guid.NewGuid(), null!)).ThrowsExactly<ArgumentNullException>();
     }
 }

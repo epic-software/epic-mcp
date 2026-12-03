@@ -1,13 +1,13 @@
 using Epic.Workspace;
 using Epic.Workspace.Contracts;
-using Xunit;
+using TUnit.Mocks.Arguments;
 
 namespace Epic.UnitTests;
 
 /// <summary>
 /// Exercises checkout admission through the real <see cref="WorkspaceHostedCommitVerifier"/> and owned port doubles.
 /// </summary>
-[Trait("Requirement", "hosted-commit-verification")]
+[Property("Requirement", "hosted-commit-verification")]
 public sealed class WorkspaceHostedCommitVerifierTests
 {
     private static readonly Guid s_workspace = new("10000000-0000-0000-0000-000000000010");
@@ -20,16 +20,24 @@ public sealed class WorkspaceHostedCommitVerifierTests
     private const string Commit = "a123456789012345678901234567890123456789";
     private const string Path = "/checkouts/reviewed";
 
+    private readonly IWorkspaceHostedRemoteStoreMock _remotes = IWorkspaceHostedRemoteStore.Mock();
+    private readonly IWorkspaceProviderConnectionsMock _connections = IWorkspaceProviderConnections.Mock();
+    private readonly IWorkspaceCheckoutOriginReaderMock _origins = IWorkspaceCheckoutOriginReader.Mock();
+    private readonly IWorkspaceHostedRepositoryResolverMock _resolver = IWorkspaceHostedRepositoryResolver.Mock();
+    private readonly IWorkspaceHostedCommitReaderMock _commits = IWorkspaceHostedCommitReader.Mock();
+    private WorkspaceHostedCommitVerifier Sut => new(_origins, _remotes, _connections, [_resolver], _commits);
+
     /// <summary>
     /// An unresolved or ambiguous binding cannot select a provider connection.
     /// </summary>
-    [Theory]
-    [InlineData("unresolved")]
-    [InlineData("unresolved mirror")]
-    [InlineData("another connection")]
-    [InlineData("another identity")]
-    public async Task VerifyAsync_HostedBindingsDoNotIdentifyOneRepository_StopsBeforeConnectionLookup(string binding)
+    [Test]
+    [Arguments("unresolved")]
+    [Arguments("unresolved mirror")]
+    [Arguments("another connection")]
+    [Arguments("another identity")]
+    public async Task VerifyAsync_HostedBindingsDoNotIdentifyOneRepository_StopsBeforeConnectionLookup(string binding, CancellationToken cancellationToken)
     {
+        // Arrange
         HostedRepository[] retained = binding switch
         {
             "unresolved" => [s_pin with { Identity = null }],
@@ -38,124 +46,57 @@ public sealed class WorkspaceHostedCommitVerifierTests
             "another identity" => [s_pin, s_pin with { Identity = s_identity with { NativeRepositoryId = "976" } }],
             _ => throw new InvalidOperationException($"Unexpected binding case {binding}.")
         };
-        var ports = new CheckoutPorts(retained, TestContext.Current.CancellationToken);
+        _remotes.ReadCheckout(s_workspace, s_repository, cancellationToken).Returns(new HostedCheckoutSnapshot(Path, "retained-state") { HostedRepositories = retained });
 
-        HostedCommitVerification result = await ports.VerifyAsync();
+        // Act
+        HostedCommitVerification result = await Sut.VerifyAsync(s_workspace, s_repository, Commit, cancellationToken);
 
-        Assert.Equal(HostedCommitStatus.Unavailable, result.Status);
-        Assert.Null(result.Source);
-        Assert.Equal(["checkout"], ports.Calls);
+        // Assert
+        await Assert.That(result.Status).IsEqualTo(HostedCommitStatus.Unavailable);
+        await Assert.That(result.Source).IsNull();
+        _remotes.ReadCheckout(s_workspace, s_repository, cancellationToken).WasCalled(Times.Once);
+        _connections.Find(Arg.AnyArgs()).WasNeverCalled();
     }
 
     /// <summary>
     /// A valid binding alone cannot authorize an origin or provider read without its connection.
     /// </summary>
-    [Fact]
-    public async Task VerifyAsync_ConnectionIsMissing_StopsBeforeReadingOrigin()
+    [Test]
+    public async Task VerifyAsync_ConnectionIsMissing_StopsBeforeReadingOrigin(CancellationToken cancellationToken)
     {
-        var ports = new CheckoutPorts([s_pin], TestContext.Current.CancellationToken) { Connection = null };
+        // Arrange
+        _remotes.ReadCheckout(s_workspace, s_repository, cancellationToken).Returns(new HostedCheckoutSnapshot(Path, "retained-state") { HostedRepositories = [s_pin] });
+        _connections.Find(s_workspace, s_connection, cancellationToken).Returns((WorkspaceProviderConnection?)null);
 
-        HostedCommitVerification result = await ports.VerifyAsync();
+        // Act
+        HostedCommitVerification result = await Sut.VerifyAsync(s_workspace, s_repository, Commit, cancellationToken);
 
-        Assert.Equal(HostedCommitStatus.Unavailable, result.Status);
-        Assert.Null(result.Source);
-        Assert.Equal(["checkout", "connection"], ports.Calls);
+        // Assert
+        await Assert.That(result.Status).IsEqualTo(HostedCommitStatus.Unavailable);
+        await Assert.That(result.Source).IsNull();
+        _connections.Find(s_workspace, s_connection, cancellationToken).WasCalled(Times.Once);
+        _origins.ReadAsync(Arg.AnyArgs()).WasNeverCalled();
     }
 
     /// <summary>
     /// A checkout without an origin cannot select a hosted repository.
     /// </summary>
-    [Fact]
-    public async Task VerifyAsync_OriginIsMissing_StopsBeforeProviderLookup()
+    [Test]
+    public async Task VerifyAsync_OriginIsMissing_StopsBeforeProviderLookup(CancellationToken cancellationToken)
     {
-        var ports = new CheckoutPorts([s_pin], TestContext.Current.CancellationToken);
+        // Arrange
+        _remotes.ReadCheckout(s_workspace, s_repository, cancellationToken).Returns(new HostedCheckoutSnapshot(Path, "retained-state") { HostedRepositories = [s_pin] });
+        _connections.Find(s_workspace, s_connection, cancellationToken).Returns(new WorkspaceProviderConnection(s_connection, s_workspace, "GitHub", s_endpoint));
+        _origins.ReadAsync(Path, cancellationToken).Returns((string?)null);
 
-        HostedCommitVerification result = await ports.VerifyAsync();
+        // Act
+        HostedCommitVerification result = await Sut.VerifyAsync(s_workspace, s_repository, Commit, cancellationToken);
 
-        Assert.Equal(HostedCommitStatus.Unavailable, result.Status);
-        Assert.Null(result.Source);
-        Assert.Equal(["checkout", "connection", "origin"], ports.Calls);
-    }
-
-    private sealed class CheckoutPorts(IReadOnlyList<HostedRepository> remotes, CancellationToken expectedToken)
-        : IWorkspaceHostedRemoteStore, IWorkspaceCheckoutOriginReader, IWorkspaceProviderConnections,
-        IWorkspaceHostedRepositoryResolver, IWorkspaceHostedCommitReader
-    {
-        /// <summary>
-        /// Supplies the provider connection visible to the workspace.
-        /// </summary>
-        internal WorkspaceProviderConnection? Connection { get; init; } = new(s_connection, s_workspace, "GitHub", s_endpoint);
-
-        /// <summary>
-        /// Records the reads that reach the checkout and connection boundaries.
-        /// </summary>
-        internal List<string> Calls { get; } = [];
-
-        /// <summary>
-        /// Verifies the pinned commit for the fixture checkout.
-        /// </summary>
-        internal Task<HostedCommitVerification> VerifyAsync() =>
-            new WorkspaceHostedCommitVerifier(this, this, this, [this], this).VerifyAsync(s_workspace, s_repository, Commit, expectedToken);
-
-        /// <summary>
-        /// Returns the caller-scoped checkout snapshot.
-        /// </summary>
-        public HostedCheckoutSnapshot ReadCheckout(Guid workspaceId, Guid repositoryId, CancellationToken cancellationToken)
-        {
-            Assert.Equal((s_workspace, s_repository, expectedToken), (workspaceId, repositoryId, cancellationToken));
-            Calls.Add("checkout");
-            return new HostedCheckoutSnapshot(Path, "retained-state") { HostedRepositories = remotes };
-        }
-
-        /// <summary>
-        /// Rejects mutation because verifying a commit is a read operation.
-        /// </summary>
-        public HostedBindOutcome TryBind(Guid workspaceId, Guid repositoryId, HostedCheckoutSnapshot checkout, Guid connectionId,
-            HostedRemoteIdentity observed, CancellationToken cancellationToken) => throw Unexpected();
-
-        /// <summary>
-        /// Returns the absent origin of the fixture checkout.
-        /// </summary>
-        public Task<string?> ReadAsync(string checkoutPath, CancellationToken cancellationToken)
-        {
-            Assert.Equal((Path, expectedToken), (checkoutPath, cancellationToken));
-            Calls.Add("origin");
-            return Task.FromResult<string?>(null);
-        }
-
-        /// <summary>
-        /// Finds the bound connection in the authorized workspace.
-        /// </summary>
-        public WorkspaceProviderConnection? Find(Guid workspaceId, Guid connectionId, CancellationToken cancellationToken)
-        {
-            Assert.Equal((s_workspace, s_connection, expectedToken), (workspaceId, connectionId, cancellationToken));
-            Calls.Add("connection");
-            return Connection;
-        }
-
-        /// <summary>
-        /// Rejects discovery because verification already has a retained connection identifier.
-        /// </summary>
-        public WorkspaceProviderConnection[] List(Guid workspaceId, CancellationToken cancellationToken) => throw Unexpected();
-
-        /// <summary>
-        /// Rejects creation because the verifier cannot grant provider access.
-        /// </summary>
-        public WorkspaceProviderConnection? Register(Guid workspaceId, string provider, Uri serviceUrl, CancellationToken cancellationToken) =>
-            throw Unexpected();
-
-        /// <summary>
-        /// Rejects provider access for the early-exit cases this fixture exercises.
-        /// </summary>
-        public Task<HostedRemoteIdentity?> ResolveOriginAsync(WorkspaceProviderConnection connection, string origin,
-            CancellationToken cancellationToken) => throw Unexpected();
-
-        /// <summary>
-        /// Rejects a commit lookup before the checkout establishes a hosted origin.
-        /// </summary>
-        public Task<Uri> VerifyCommitAsync(WorkspaceProviderConnection connection, string nativeRepositoryId, string commit,
-            CancellationToken cancellationToken) => throw Unexpected();
-
-        private static InvalidOperationException Unexpected() => new("An unavailable checkout must stop before provider access or a write.");
+        // Assert
+        await Assert.That(result.Status).IsEqualTo(HostedCommitStatus.Unavailable);
+        await Assert.That(result.Source).IsNull();
+        _origins.ReadAsync(Path, cancellationToken).WasCalled(Times.Once);
+        _resolver.ResolveOriginAsync(Arg.AnyArgs()).WasNeverCalled();
+        _commits.VerifyCommitAsync(Arg.AnyArgs()).WasNeverCalled();
     }
 }

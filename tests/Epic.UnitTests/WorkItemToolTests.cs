@@ -6,118 +6,158 @@ using Epic.Workspace;
 using Epic.Workspace.Contracts.WorkItems;
 using Microsoft.Extensions.DependencyInjection;
 using ModelContextProtocol.Protocol;
-using Xunit;
 
 namespace Epic.UnitTests;
 
-[Trait("Requirement", "ado-work-item-index-document")]
+[Property("Requirement", "ado-work-item-index-document")]
 public sealed class WorkItemToolTests
 {
+    private readonly Source _source = new();
+    private readonly Authorization _authorization = new();
+    private WorkItemCall Sut => new(_source, _authorization);
+
     private static readonly Uri s_organization = new("https://dev.azure.com/example");
 
-    [Fact]
+    [Test]
     public async Task Read_ReturnsCompleteEvidenceAndSourceFormatWithoutChoosingStorage()
     {
+        // Arrange
         using var cancellation = new CancellationTokenSource();
-        var source = new Source { Signal = cancellation.Token };
-        var authorization = new Authorization();
-        CallToolResult result = await CreateTools(source, authorization).Read(42, cancellation.Token);
-        Assert.NotEqual(true, result.IsError);
-        Assert.Equal(1, source.Reads);
-        Assert.Equal(new[] { "workspace.read" }, authorization.Actions);
-        Assert.Equal(42, result.StructuredContent!.Value.GetProperty("workItemId").GetInt32());
-        Assert.Equal(Source.Markdown, result.StructuredContent.Value.GetProperty("markdown").GetString());
-        Assert.Equal(Source.Url, result.StructuredContent.Value.GetProperty("sourceUrl").GetString());
-        var instructions = Assert.IsType<TextContentBlock>(Assert.Single(result.Content)).Text;
-        Assert.StartsWith(Source.Instructions, instructions);
-        Assert.Contains("Return the dossier in the conversation.", instructions);
-        Assert.Contains("only when the user explicitly requests saving", instructions);
-        Assert.DoesNotContain("index_", instructions);
-        Assert.Equal(Source.Template, result.StructuredContent.Value.GetProperty("dossierTemplate").GetString());
+        _source.Signal = cancellation.Token;
+
+        // Act
+        CallToolResult result = await Sut.Read(42, cancellation.Token);
+
+        // Assert
+        await Assert.That(result.IsError).IsNotEqualTo(true);
+        await Assert.That(_source.Reads).IsEqualTo(1);
+        await Assert.That(_authorization.Actions).IsEquivalentTo(new[] { "workspace.read" }, CollectionOrdering.Matching);
+        await Assert.That(result.StructuredContent!.Value.GetProperty("workItemId").GetInt32()).IsEqualTo(42);
+        await Assert.That(result.StructuredContent.Value.GetProperty("markdown").GetString()).IsEqualTo(Source.Markdown);
+        await Assert.That(result.StructuredContent.Value.GetProperty("sourceUrl").GetString()).IsEqualTo(Source.Url);
+        var instructions = ((await Assert.That(result.Content.Single()).IsTypeOf<TextContentBlock>())!).Text;
+        await Assert.That(instructions).StartsWith(Source.Instructions);
+        await Assert.That(instructions).Contains("Return the dossier in the conversation.");
+        await Assert.That(instructions).Contains("only when the user explicitly requests saving");
+        await Assert.That(instructions).DoesNotContain("index_");
+        await Assert.That(result.StructuredContent.Value.GetProperty("dossierTemplate").GetString()).IsEqualTo(Source.Template);
     }
 
-    [Theory]
-    [InlineData(0)]
-    [InlineData(-1)]
+    [Test]
+    [Arguments(0)]
+    [Arguments(-1)]
     public async Task Read_InvalidIdFailsBeforeProviderAccess(int id)
     {
-        var source = new Source();
-        CallToolResult result = await CreateTools(source, new Authorization()).Read(id, CancellationToken.None);
-        Assert.True(result.IsError);
-        Assert.Equal(0, source.Reads);
+        // Arrange
+
+        // Act
+        CallToolResult result = await Sut.Read(id, CancellationToken.None);
+
+        // Assert
+        await Assert.That(result.IsError).IsTrue();
+        await Assert.That(_source.Reads).IsEqualTo(0);
     }
 
-    [Fact]
+    [Test]
     public async Task Read_DeniedPermissionDoesNotFetchSourceEvidence()
     {
-        var source = new Source();
-        CallToolResult result = await CreateTools(source, new Authorization { Denied = true }).Read(42, CancellationToken.None);
-        Assert.True(result.IsError);
-        Assert.Contains("not authorized", Assert.IsType<TextContentBlock>(Assert.Single(result.Content)).Text);
-        Assert.Equal(0, source.Reads);
-        Assert.Null(result.StructuredContent);
+        // Arrange
+
+        _authorization.Denied = true;
+
+        // Act
+        CallToolResult result = await Sut.Read(42, CancellationToken.None);
+
+        // Assert
+        await Assert.That(result.IsError).IsTrue();
+        await Assert.That(((await Assert.That(result.Content.Single()).IsTypeOf<TextContentBlock>())!).Text).Contains("not authorized");
+        await Assert.That(_source.Reads).IsEqualTo(0);
+        await Assert.That(result.StructuredContent).IsNull();
     }
 
-    [Fact]
+    [Test]
     public async Task Read_ProviderFailureReturnsNoPartialMarkdown()
     {
-        var source = new Source { Failure = new WorkItemReportAccessException("Complete work item context is unavailable.") };
-        CallToolResult result = await CreateTools(source, new Authorization()).Read(42, CancellationToken.None);
-        Assert.True(result.IsError);
-        Assert.Null(result.StructuredContent);
-        Assert.Equal("Complete work item context is unavailable.", Assert.IsType<TextContentBlock>(Assert.Single(result.Content)).Text);
+        // Arrange
+        _source.Failure = new WorkItemReportAccessException("Complete work item context is unavailable.");
+
+        // Act
+        CallToolResult result = await Sut.Read(42, CancellationToken.None);
+
+        // Assert
+        await Assert.That(result.IsError).IsTrue();
+        await Assert.That(result.StructuredContent).IsNull();
+        await Assert.That(((await Assert.That(result.Content.Single()).IsTypeOf<TextContentBlock>())!).Text).IsEqualTo("Complete work item context is unavailable.");
     }
 
-    [Theory]
-    [InlineData(false)]
-    [InlineData(true)]
+    [Test]
+    [Arguments(false)]
+    [Arguments(true)]
     public async Task Read_CancellationPropagatesWithoutReturningPartialSource(bool beforeRead)
     {
+        // Arrange
         using var cancellation = new CancellationTokenSource();
-        var source = new Source { Signal = cancellation.Token, Failure = new OperationCanceledException(cancellation.Token) };
+        _source.Signal = cancellation.Token;
+        _source.Failure = new OperationCanceledException(cancellation.Token);
         if (beforeRead)
         {
             cancellation.Cancel();
         }
 
-        await Assert.ThrowsAnyAsync<OperationCanceledException>(() => CreateTools(source, new Authorization()).Read(42, cancellation.Token));
-        Assert.Equal(beforeRead ? 0 : 1, source.Reads);
+        // Act
+        Func<Task> act = () => Sut.Read(42, cancellation.Token);
+
+        // Assert
+        await Assert.That(act).Throws<OperationCanceledException>();
+        await Assert.That(_source.Reads).IsEqualTo(beforeRead ? 0 : 1);
     }
 
-    [Fact]
+    [Test]
     public async Task Read_MissingOrganizationReportsSettingsBeforeCredentialOrNetworkAccess()
     {
+        // Arrange
         IWorkItemReportService source = AdoConnector.Create(_ => ValueTask.FromResult<Uri?>(null), () => throw new InvalidOperationException("Credentials were requested.")).WorkItems;
-        CallToolResult result = await CreateTools(source, new Authorization()).Read(42, CancellationToken.None);
-        Assert.True(result.IsError);
-        Assert.Contains("organization in Settings", Assert.IsType<TextContentBlock>(Assert.Single(result.Content)).Text);
+
+        // Act
+        CallToolResult result = await new WorkItemCall(source, _authorization).Read(42, CancellationToken.None);
+
+        // Assert
+        await Assert.That(result.IsError).IsTrue();
+        await Assert.That(((await Assert.That(result.Content.Single()).IsTypeOf<TextContentBlock>())!).Text).Contains("organization in Settings");
     }
 
-    [Fact]
+    [Test]
     public async Task Read_UntrustedOrganization_ReportsErrorBeforeCredentialAccess()
     {
+        // Arrange
         IWorkItemReportService source = AdoConnector.Create(_ => ValueTask.FromResult<Uri?>(new Uri("https://untrusted.example/contoso")),
             () => throw new InvalidOperationException("Credentials were requested.")).WorkItems;
 
-        CallToolResult result = await CreateTools(source, new Authorization()).Read(42, CancellationToken.None);
+        // Act
+        CallToolResult result = await new WorkItemCall(source, _authorization).Read(42, CancellationToken.None);
 
-        Assert.True(result.IsError);
+        // Assert
+        await Assert.That(result.IsError).IsTrue();
     }
 
-    [Theory]
-    [InlineData(null)]
-    [InlineData("")]
-    [InlineData(" ")]
+    [Test]
+    [Arguments(null)]
+    [Arguments("")]
+    [Arguments(" ")]
     public async Task Read_MissingCredentialsReportsHostConfigurationWithoutNetworkAccess(string? token)
     {
+        // Arrange
         IWorkItemReportService source = AdoConnector.Create(_ => ValueTask.FromResult<Uri?>(s_organization), () => token,
             "Set EPIC_ADO_PAT on the Epic host with Azure DevOps code and work item read access.").WorkItems;
-        CallToolResult result = await CreateTools(source, new Authorization()).Read(42, CancellationToken.None);
-        Assert.True(result.IsError);
-        Assert.Contains("EPIC_ADO_PAT", Assert.IsType<TextContentBlock>(Assert.Single(result.Content)).Text);
+
+        // Act
+        CallToolResult result = await new WorkItemCall(source, _authorization).Read(42, CancellationToken.None);
+
+        // Assert
+        await Assert.That(result.IsError).IsTrue();
+        await Assert.That(((await Assert.That(result.Content.Single()).IsTypeOf<TextContentBlock>())!).Text).Contains("EPIC_ADO_PAT");
     }
 
-    private static WorkItemCall CreateTools(IWorkItemReportService source, Authorization authorization) => new(source, authorization);
 
     private sealed record WorkItemCall(IWorkItemReportService Source, ICapabilityAuthorization Authorization)
     {
@@ -134,27 +174,27 @@ public sealed class WorkItemToolTests
         internal const string Instructions = "Use the source report format and cite the evidence.";
         internal const string Url = "https://dev.azure.com/example/Project/_workitems/edit/42";
         internal const string Markdown = "# User Story 42: Checkout\r\n\r\n## Acceptance criteria\r\nA valid order is accepted.\r\n\r\n## Test Case 43\r\n1. Place the order.\r\n";
-        internal CancellationToken Signal { get; init; }
-        internal Exception? Failure { get; init; }
+        internal CancellationToken Signal { get; set; }
+        internal Exception? Failure { get; set; }
         internal int Reads { get; private set; }
 
-        public Task<WorkItemReportDto> GenerateReportAsync(int workItemId, CancellationToken cancellationToken)
+        public async Task<WorkItemReportDto> GenerateReportAsync(int workItemId, CancellationToken cancellationToken)
         {
             Reads++;
-            Assert.Equal(42, workItemId);
-            Assert.Equal(Signal, cancellationToken);
+            await Assert.That(workItemId).IsEqualTo(42);
+            await Assert.That(cancellationToken).IsEqualTo(Signal);
             if (Failure is not null)
             {
                 throw Failure;
             }
 
-            return Task.FromResult(new WorkItemReportDto(42, "Checkout", Url, Markdown, Template, Instructions));
+            return new WorkItemReportDto(42, "Checkout", Url, Markdown, Template, Instructions);
         }
     }
 
     private sealed class Authorization : ICapabilityAuthorization
     {
-        internal bool Denied { get; init; }
+        internal bool Denied { get; set; }
         internal string? DeniedAction { get; init; }
         internal List<string> Actions { get; } = [];
         public bool Allows(string action) => !Denied && action != DeniedAction;

@@ -1,94 +1,125 @@
 using Epic.Workspace.Domain;
-using Xunit;
 using WorkspaceAggregate = Epic.Workspace.Domain.Workspace;
 
 namespace Epic.Domain.Tests;
 
-[Trait("Requirement", "workspace-domain")]
+[Property("Requirement", "workspace-domain")]
 public sealed class WorkspaceTests
 {
+    private WorkspaceAggregate Sut => NewWorkspace();
+
     private readonly Guid _organizationId = Guid.NewGuid();
 
-    [Theory]
-    [InlineData("")]
-    [InlineData("Upper")]
-    [InlineData("café")]
-    [InlineData("code١")]
-    [InlineData("123456789012345678901")]
-    public void WorkspaceCode_RejectsNamesOutsideItsAsciiContract(string code) =>
-        Assert.Throws<ArgumentException>(() => NewWorkspace(code));
-
-    [Theory]
-    [InlineData(" ")]
-    [InlineData("Two\nLines")]
-    [InlineData("Two\u2028Lines")]
-    public void DisplayName_UsesTheSameRuleForCreationAndRename(string name)
+    [Test]
+    [Arguments("")]
+    [Arguments("Upper")]
+    [Arguments("café")]
+    [Arguments("code١")]
+    [Arguments("123456789012345678901")]
+    public async Task WorkspaceCode_RejectsNamesOutsideItsAsciiContract(string code)
     {
-        Assert.ThrowsAny<ArgumentException>(() => NewWorkspace("lab-1", name));
+        // Arrange
+
+        // Act
+        Func<WorkspaceAggregate> act = () => NewWorkspace(code);
+
+        // Assert
+        await Assert.That(act).ThrowsExactly<ArgumentException>();
+    }
+
+    [Test]
+    [Arguments(" ")]
+    [Arguments("Two\nLines")]
+    [Arguments("Two\u2028Lines")]
+    public async Task DisplayName_UsesTheSameRuleForCreationAndRename(string name)
+    {
+        // Arrange
+
+        // Act
+        Func<WorkspaceAggregate> act = () => NewWorkspace("lab-1", name);
+
+        // Assert
+        await Assert.That(act).Throws<ArgumentException>();
         WorkspaceAggregate workspace = NewWorkspace("lab-1", " Lab ");
-        Assert.ThrowsAny<ArgumentException>(() => workspace.Rename(name));
+        await Assert.That(() => workspace.Rename(name)).Throws<ArgumentException>();
 
-        Assert.Equal("Lab", workspace.Name);
+        await Assert.That(workspace.Name).IsEqualTo("Lab");
         workspace.Rename(" New name ");
-        Assert.Equal("New name", workspace.Name);
-        Assert.Equal("lab-1", workspace.Code);
+        await Assert.That(workspace.Name).IsEqualTo("New name");
+        await Assert.That(workspace.Code).IsEqualTo("lab-1");
     }
 
-    [Theory]
-    [InlineData("CON")]
-    [InlineData("nul.txt")]
-    [InlineData("COM¹.log")]
-    [InlineData("repo.")]
-    [InlineData(" repo")]
-    [InlineData("repo ")]
-    [InlineData("nested/repo")]
-    [InlineData("..")]
-    public void Creation_RejectsUnsafeCheckoutNames(string name)
+    [Test]
+    [Arguments("CON")]
+    [Arguments("nul.txt")]
+    [Arguments("COM¹.log")]
+    [Arguments("repo.")]
+    [Arguments(" repo")]
+    [Arguments("repo ")]
+    [Arguments("nested/repo")]
+    [Arguments("..")]
+    public async Task Creation_RejectsUnsafeCheckoutNames(string name)
     {
-        WorkspaceAggregate workspace = NewWorkspace();
-        Assert.Throws<ArgumentException>(() => workspace.CreateRepository(name));
-        Assert.Empty(workspace.Repositories);
+        // Arrange
+        WorkspaceAggregate workspace = Sut;
+
+        // Act
+        Func<GitRepository> act = () => workspace.CreateRepository(name);
+
+        // Assert
+        await Assert.That(act).ThrowsExactly<ArgumentException>();
+        await Assert.That(workspace.Repositories).IsEmpty();
     }
 
-    [Fact]
-    public void Assignment_RejectsCaseCollisionsAndForeignRepositories()
+    [Test]
+    public async Task Assignment_RejectsCaseCollisionsAndForeignRepositories()
     {
-        WorkspaceAggregate workspace = NewWorkspace();
+        // Arrange
+        WorkspaceAggregate workspace = Sut;
         workspace.CreateRepository("Billing");
         var candidate = new GitRepository(Guid.NewGuid(), _organizationId);
         var foreign = new GitRepository(Guid.NewGuid(), Guid.NewGuid());
 
-        Assert.Throws<InvalidOperationException>(() => workspace.AssignRepository(candidate, "billing"));
-        Assert.Throws<InvalidOperationException>(() => workspace.AssignRepository(foreign, "other"));
+        // Act
+        Action act = () => workspace.AssignRepository(candidate, "billing");
 
-        Assert.Null(candidate.Assignment);
-        Assert.Null(foreign.Assignment);
-        Assert.Equal("Billing", Assert.Single(workspace.Repositories).CheckoutName);
+        // Assert
+        await Assert.That(act).ThrowsExactly<InvalidOperationException>();
+        await Assert.That(() => workspace.AssignRepository(foreign, "other")).ThrowsExactly<InvalidOperationException>();
+
+        await Assert.That(candidate.Assignment).IsNull();
+        await Assert.That(foreign.Assignment).IsNull();
+        await Assert.That((workspace.Repositories.Single()).CheckoutName).IsEqualTo("Billing");
     }
 
-    [Fact]
-    public void Unassignment_AllowsARepositoryToChangeWorkspacesWithoutLosingRemotes()
+    [Test]
+    public async Task Unassignment_AllowsARepositoryToChangeWorkspacesWithoutLosingRemotes()
     {
+        // Arrange
         WorkspaceAggregate source = NewWorkspace("source");
         WorkspaceAggregate destination = NewWorkspace("destination");
+
+        // Act
         GitRepository repository = source.CreateRepository("Billing", shortName: "billing");
-        Assert.Equal("billing", repository.ShortName);
-        Assert.Equal(RepositoryOrigin.Local, repository.Origin);
-        Assert.Empty(repository.Remotes);
+
+        // Assert
+        await Assert.That(repository.ShortName).IsEqualTo("billing");
+        await Assert.That(repository.Origin).IsEqualTo(RepositoryOrigin.Local);
+        await Assert.That(repository.Remotes).IsEmpty();
         Guid id = repository.Id;
         RepositoryRemote remote = repository.LinkRemote(new Uri("file:///repos/billing.git"));
 
-        Assert.Throws<InvalidOperationException>(() => destination.AssignRepository(repository, "Billing"));
-        Assert.False(destination.UnassignRepository(repository));
-        Assert.True(source.UnassignRepository(repository));
-        Assert.Null(repository.Assignment);
-        Assert.Empty(source.Repositories);
+        await Assert.That(() => destination.AssignRepository(repository, "Billing")).ThrowsExactly<InvalidOperationException>();
+        await Assert.That(destination.UnassignRepository(repository)).IsFalse();
+        await Assert.That(source.UnassignRepository(repository)).IsTrue();
+        await Assert.That(repository.Assignment).IsNull();
+        await Assert.That(source.Repositories).IsEmpty();
 
         destination.AssignRepository(repository, "Billing");
 
-        Assert.Equal(destination.Id, repository.Assignment!.WorkspaceId);
-        Assert.Equal(id, Assert.Single(destination.Repositories).RepositoryId);
-        Assert.Same(remote, repository.PrimaryRemote);
+        await Assert.That(repository.Assignment!.WorkspaceId).IsEqualTo(destination.Id);
+        await Assert.That((destination.Repositories.Single()).RepositoryId).IsEqualTo(id);
+        await Assert.That(repository.PrimaryRemote).IsSameReferenceAs(remote);
     }
 
     private WorkspaceAggregate NewWorkspace(string code = "lab", string name = "Lab") =>

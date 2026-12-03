@@ -13,11 +13,10 @@
 ## .NET acceptance verification
 
 - Use `dotnet test --project tests/Epic.Reviews.Tests/Epic.Reviews.Tests.csproj -c Release` for the module-owned Reviews catalog. Use `./epic.ps1 test -Suite dotnet` for the default solution, `./epic.ps1 test -Suite integration` for published hosts and `./epic.ps1 test -Suite all` for all repository checks. See the [test execution contract](../tests/README.md).
-- The pinned SDK selects Microsoft.Testing.Platform in `global.json`. Test projects import [TestProject.props](../tests/TestProject.props), use xUnit v3 and load the shared [runner configuration](../tests/testconfig.json). VSTest package references and its logger flags are removed.
+- Use TUnit through the pinned SDK’s Microsoft.Testing.Platform runner. Each test class exposes its subject through a `Sut` property. Arrange the case in the test and await `Assert.That` on its result. [Shared test settings](../tests/TestProject.props)
 - Add method-level `EpicRequirement` metadata to every Reviews acceptance case and synchronize [versioned acceptance catalog](../tests/Epic.Reviews.Tests/Requirements/reviews-business-acceptance.json). The compiled coverage case rejects missing rules and unknown IDs. Keep business assertions in the case; share resource setup, concise command defaults, published outbound fakes and fault coordination.
 - Set `EPIC_TEST_EVIDENCE_ROOT` to an absolute artifact directory to retain compiled requirement metadata. Run with `--report-trx --results-directory <directory> --results-directory-layout per-module` to preserve each test executable's results.
-- The retained suites suppress the newly introduced `xUnit1051` diagnostic during runner migration because their cancellation cases have existing timing contracts. The Reviews suite does not suppress it. Revisit a legacy case's token when changing that case, with its requirement and affected suite.
-- Runner selection and configuration follow [Microsoft's native MTP commands](https://learn.microsoft.com/dotnet/core/tools/dotnet-test-mtp) and [xUnit's testconfig contract](https://xunit.net/docs/config-testconfig-json).
+- Compatible MCP and HTTP workflows share one host. Use a separate process for scenarios that depend on startup settings, restart, shutdown or competing writers. [Suite conventions](../tests/README.md)
 
 ## Compatibility notes
 

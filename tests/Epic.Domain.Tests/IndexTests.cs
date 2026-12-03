@@ -1,19 +1,21 @@
 using Epic.Index.Domain;
-using Xunit;
 
 namespace Epic.Domain.Tests;
 
-[Trait("Requirement", "index-domain")]
+[Property("Requirement", "index-domain")]
 public sealed class IndexTests
 {
+    private KnowledgeIndex Sut { get; } = CreateIndex();
+
     private static readonly DateTimeOffset CapturedAt = new(2026, 11, 3, 9, 0, 0, TimeSpan.Zero);
 
     private static KnowledgeIndex CreateIndex() => new(Guid.NewGuid(), "research", "Research", "");
 
-    [Fact]
-    public void Composition_PreservesWordingAndEvidencePinnedByMultiplePagesAcrossRevisions()
+    [Test]
+    public async Task Composition_PreservesWordingAndEvidencePinnedByMultiplePagesAcrossRevisions()
     {
-        Dossier dossier = CreateIndex().CreateDossier("Testing", "Research on test quality", "Use response-code checks.");
+        // Arrange
+        Dossier dossier = Sut.CreateDossier("Testing", "Research on test quality", "Use response-code checks.");
         const string passage = "  The test checks the response code.\r\n";
         var source = new SourceReference("Example report", "report.md", passage, CapturedAt,
             publication: "Research notes", publishedOn: new DateOnly(2026, 11, 2), passageLocation: "Results");
@@ -31,28 +33,39 @@ public sealed class IndexTests
         var updated = new StatementRevision(dossier.Id, first.StatementId, "The test only checks the status.", [], CapturedAt.AddMinutes(1));
         var revisedMain = new DossierPage(main.Id, main.Title, markdown, [new(updated.RevisionId, 10), new(second.RevisionId, 10)]);
         var revisedOther = new DossierPage(other.Id, other.Title, "", [new(updated.RevisionId, 0)]);
+
+        // Act
         DossierRevision revised = dossier.Compose(Guid.NewGuid(), saved.RevisionId, revisedMain, [new(revisedOther)], [],
             [updated, second], CapturedAt.AddMinutes(1));
 
-        Assert.Equal(first.StatementId, updated.StatementId);
-        Assert.NotEqual(first.RevisionId, updated.RevisionId);
-        Assert.Equal(saved.RevisionId, revised.ExpectedRevisionId);
-        Assert.Equal(markdown, saved.MainPage.Content);
-        Assert.Equal(new[] { first.RevisionId, second.RevisionId }, saved.MainPage.StatementEmbeds.Select(embed => embed.RevisionId));
+        // Assert
+        await Assert.That(updated.StatementId).IsEqualTo(first.StatementId);
+        await Assert.That(updated.RevisionId).IsNotEqualTo(first.RevisionId);
+        await Assert.That(revised.ExpectedRevisionId).IsEqualTo(saved.RevisionId);
+        await Assert.That(saved.MainPage.Content).IsEqualTo(markdown);
+        await Assert.That(saved.MainPage.StatementEmbeds.Select(embed => embed.RevisionId)).IsEquivalentTo(new[] { first.RevisionId, second.RevisionId }, CollectionOrdering.Matching);
         Guid pinnedId = saved.MainPage.StatementEmbeds[0].RevisionId;
-        Assert.Equal(pinnedId, Assert.Single(Assert.Single(saved.Subpages).Page.StatementEmbeds).RevisionId);
-        StatementRevision pinned = Assert.Single(saved.Statements, revision => revision.RevisionId == pinnedId);
-        Assert.Equal(CapturedAt, pinned.CreatedAt);
-        Assert.Equal("The test checks the status.", pinned.Content);
-        Assert.Equal(source, Assert.Single(pinned.SourceReferences));
-        Assert.Equal(passage, Assert.Single(pinned.SourceReferences).ExactPassage);
-        Assert.Equal(updated.RevisionId, revised.MainPage.StatementEmbeds[0].RevisionId);
-        Assert.Equal(updated.RevisionId, Assert.Single(Assert.Single(revised.Subpages).Page.StatementEmbeds).RevisionId);
-        Assert.Equal("The test only checks the status.", Assert.Single(revised.Statements, revision => revision.StatementId == first.StatementId).Content);
+        await Assert.That(((saved.Subpages.Single()).Page.StatementEmbeds.Single()).RevisionId).IsEqualTo(pinnedId);
+        StatementRevision pinned = await Assert.That(saved.Statements.Where(revision => revision.RevisionId == pinnedId)).HasSingleItem();
+        await Assert.That(pinned.CreatedAt).IsEqualTo(CapturedAt);
+        await Assert.That(pinned.Content).IsEqualTo("The test checks the status.");
+        await Assert.That(pinned.SourceReferences.Single()).IsEqualTo(source);
+        await Assert.That((pinned.SourceReferences.Single()).ExactPassage).IsEqualTo(passage);
+        await Assert.That(revised.MainPage.StatementEmbeds[0].RevisionId).IsEqualTo(updated.RevisionId);
+        await Assert.That(((revised.Subpages.Single()).Page.StatementEmbeds.Single()).RevisionId).IsEqualTo(updated.RevisionId);
+        await Assert.That((revised.Statements.Where(revision => revision.StatementId == first.StatementId).Single()).Content).IsEqualTo("The test only checks the status.");
     }
 
-    [Fact]
-    public void PageAdmission_RejectsOutOfOrderPlacements() =>
-        Assert.Throws<ArgumentException>(() =>
-            new DossierPage(Guid.NewGuid(), "Draft", "abc", [new(Guid.NewGuid(), 2), new(Guid.NewGuid(), 1)]));
+    [Test]
+    public async Task PageAdmission_RejectsOutOfOrderPlacements()
+    {
+        // Arrange
+
+        // Act
+        Func<DossierPage> act = () =>
+            new DossierPage(Guid.NewGuid(), "Draft", "abc", [new(Guid.NewGuid(), 2), new(Guid.NewGuid(), 1)]);
+
+        // Assert
+        await Assert.That(act).ThrowsExactly<ArgumentException>();
+    }
 }

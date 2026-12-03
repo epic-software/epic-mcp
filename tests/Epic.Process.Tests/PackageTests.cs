@@ -1,82 +1,107 @@
-using Xunit;
 
 namespace Epic.Process.Tests;
 
-[Trait("Boundary", "Process")]
-[Collection(PreparedPackagesCollection.Name)]
+[Property("Boundary", "Process")]
+[ParallelGroup("Published hosts")]
 public sealed class PackageTests
 {
+    private static string Sut => ServerProcess.PublishRoot;
+
     /// <summary>
     /// Requires one complete release containing all built-in features and native SQLite assets.
     /// </summary>
-    [Fact, Trait("Requirement", "single-release")]
-    public void PublishedHost_ContainsAllModulesAndSqliteInOneDirectory()
+    [Test, Property("Requirement", "single-release")]
+    public async Task PublishedHost_ContainsAllModulesAndSqliteInOneDirectory()
     {
-        string root = ServerProcess.PublishRoot;
+        // Arrange
+
+        // Act
+        string root = Sut;
+
+        // Assert
         foreach (string name in new[] { "Workspace", "Index", "WorkspaceCatalog", "Reviews" })
         {
-            Assert.True(File.Exists(Path.Combine(root, $"Epic.Modules.{name}.dll")));
+            await Assert.That(File.Exists(Path.Combine(root, $"Epic.Modules.{name}.dll"))).IsTrue();
         }
-        Assert.True(File.Exists(Path.Combine(root, "Epic.Workspace.Contracts.dll")));
-        Assert.True(File.Exists(Path.Combine(root, "Epic.Reviews.Contracts.dll")));
-        Assert.True(File.Exists(Path.Combine(root, "Epic.Database.Migrations.dll")));
-        Assert.NotEmpty(Directory.EnumerateFiles(root, "*e_sqlite3*", SearchOption.AllDirectories));
-        Assert.False(Directory.Exists(Path.Combine(root, "modules")));
+        await Assert.That(File.Exists(Path.Combine(root, "Epic.Workspace.Contracts.dll"))).IsTrue();
+        await Assert.That(File.Exists(Path.Combine(root, "Epic.Reviews.Contracts.dll"))).IsTrue();
+        await Assert.That(File.Exists(Path.Combine(root, "Epic.Database.Migrations.dll"))).IsTrue();
+        await Assert.That(Directory.EnumerateFiles(root, "*e_sqlite3*", SearchOption.AllDirectories)).IsNotEmpty();
+        await Assert.That(Directory.Exists(Path.Combine(root, "modules"))).IsFalse();
     }
 
     /// <summary>
     /// Makes stale plugin-directory configuration actionable before any protocol output.
     /// </summary>
-    [Fact, Trait("Requirement", "selection")]
+    [Test, Property("Requirement", "selection")]
     public async Task Start_ExternalModuleRoot_RejectsUnsupportedConfiguration()
     {
+        // Arrange
+
+        // Act
         (int ExitCode, string Error, string Output) result = await ServerProcess.FailedStartAsync("", extra: new() { ["MCP_MODULE_ROOT"] = "old-modules" });
-        Assert.Equal(1, result.ExitCode);
-        Assert.StartsWith("MOD003:", result.Error, StringComparison.Ordinal);
-        Assert.Contains("MCP_MODULE_ROOT", result.Error, StringComparison.Ordinal);
-        Assert.Empty(result.Output);
+
+        // Assert
+        await Assert.That(result.ExitCode).IsEqualTo(1);
+        await Assert.That(result.Error).StartsWith("MOD003:", StringComparison.Ordinal);
+        await Assert.That(result.Error).Contains("MCP_MODULE_ROOT", StringComparison.Ordinal);
+        await Assert.That(result.Output).IsEmpty();
     }
 
     /// <summary>
     /// Keeps the catalog dependency explicit rather than silently activating another feature.
     /// </summary>
-    [Fact, Trait("Requirement", "selection")]
+    [Test, Property("Requirement", "selection")]
     public async Task Start_MissingRequiredFeature_FailsBeforeProtocolOutput()
     {
+        // Arrange
+
+        // Act
         (int ExitCode, string Error, string Output) result = await ServerProcess.FailedStartAsync("reviews");
-        Assert.Equal(1, result.ExitCode);
-        Assert.StartsWith("MOD012:", result.Error, StringComparison.Ordinal);
-        Assert.Contains("workspace-catalog", result.Error, StringComparison.Ordinal);
-        Assert.Empty(result.Output);
+
+        // Assert
+        await Assert.That(result.ExitCode).IsEqualTo(1);
+        await Assert.That(result.Error).StartsWith("MOD012:", StringComparison.Ordinal);
+        await Assert.That(result.Error).Contains("workspace-catalog", StringComparison.Ordinal);
+        await Assert.That(result.Output).IsEmpty();
     }
 
     /// <summary>
     /// Exercises the real startup boundary with test-owned module factories.
     /// </summary>
-    [Theory, Trait("Requirement", "startup-failures")]
-    [InlineData("collision", "index,reviews,workspace-catalog", "MOD021")]
-    [InlineData("id", "index", "MOD014")]
-    [InlineData("initialize", "index", "MOD030")]
-    [InlineData("registration", "index", "MOD020")]
-    [InlineData("scope", "index", "MOD020")]
+    [Test, Property("Requirement", "startup-failures")]
+    [Arguments("collision", "index,reviews,workspace-catalog", "MOD021")]
+    [Arguments("id", "index", "MOD014")]
+    [Arguments("initialize", "index", "MOD030")]
+    [Arguments("registration", "index", "MOD020")]
+    [Arguments("scope", "index", "MOD020")]
     public async Task Start_InjectedFailure_NeverStartsTransport(string mode, string selection, string code)
     {
+        // Arrange
+
+        // Act
         (int ExitCode, string Error, string Output) result = await ServerProcess.FailedStartAsync(selection, ServerProcess.FixtureRoot, new() { ["EPIC_FIXTURE"] = mode });
-        Assert.Equal(1, result.ExitCode);
-        Assert.Contains(result.Error.Split(Environment.NewLine), line => line.StartsWith(code + ":", StringComparison.Ordinal));
-        Assert.Empty(result.Output);
+
+        // Assert
+        await Assert.That(result.ExitCode).IsEqualTo(1);
+        await Assert.That(result.Error.Split(Environment.NewLine)).Contains(line => line.StartsWith(code + ":", StringComparison.Ordinal));
+        await Assert.That(result.Output).IsEmpty();
     }
-    [Theory, Trait("Requirement", "startup-failures")]
-    [InlineData("registration-cancel")]
-    [InlineData("mcp-cancel")]
+    [Test, Property("Requirement", "startup-failures")]
+    [Arguments("registration-cancel")]
+    [Arguments("mcp-cancel")]
     public async Task Registration_CancellationExitsWithoutWrappingItAsAModuleFailure(string mode)
     {
+        // Arrange
+
+        // Act
         (int ExitCode, string Error, string Output) result = await ServerProcess.FailedStartAsync("index", ServerProcess.FixtureRoot,
             new() { ["EPIC_FIXTURE"] = mode });
 
-        Assert.Equal(130, result.ExitCode);
-        Assert.DoesNotContain("MOD020", result.Error, StringComparison.Ordinal);
-        Assert.Empty(result.Output);
+        // Assert
+        await Assert.That(result.ExitCode).IsEqualTo(130);
+        await Assert.That(result.Error).DoesNotContain("MOD020", StringComparison.Ordinal);
+        await Assert.That(result.Output).IsEmpty();
     }
 
 }

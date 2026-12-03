@@ -1,0 +1,135 @@
+using System.Text.Json;
+using System.Text.Json.Nodes;
+using Epic.Testing;
+using ModelContextProtocol.Client;
+using ModelContextProtocol.Protocol;
+
+namespace Epic.Process.Tests;
+
+[ParallelGroup("Application")]
+[ClassDataSource<ApplicationHost>(Shared = SharedType.PerTestSession)]
+public sealed class WorkspaceWorkflowTests(ApplicationHost host)
+{
+    private McpClient Sut => host.Server.Client;
+
+    [Test]
+    [Arguments("index", "indexWorkspaceId")]
+    [Arguments("designer", "linkedWorkspaceId")]
+    [EpicRequirement("designer-linked-workspace")]
+    public async Task OpenEpic_UsesTheWorkspaceLinkedToTheThread(string module, string workspaceProperty, CancellationToken cancellationToken)
+    {
+        // Arrange
+        var context = new { authority = "workflow-tests", threadId = Guid.NewGuid().ToString(), projectId = Guid.NewGuid().ToString() };
+        var link = new Dictionary<string, object?> { ["workspaceId"] = CatalogSeed.Workspace, ["context"] = context, ["scope"] = "thread" };
+        CallToolResult linked = await Sut.CallToolAsync("workspace_context_link", link, cancellationToken: cancellationToken);
+        await Assert.That(linked.IsError).IsNotEqualTo(true);
+
+        // Act
+        var args = new Dictionary<string, object?> { ["module"] = module, ["context"] = context };
+        CallToolResult opened = await Sut.CallToolAsync("epic_open", args, cancellationToken: cancellationToken);
+
+        // Assert
+        await Assert.That(opened.StructuredContent!.Value.GetProperty(workspaceProperty).GetGuid()).IsEqualTo(CatalogSeed.Workspace);
+    }
+
+    [Test, Property("Requirement", "workspace-context-links")]
+    public async Task OpenWorkspace_HonorsExplicitContextAndKeepsMetadataFromDifferentAccountsSeparate(CancellationToken cancellationToken)
+    {
+        // Arrange
+        Guid workspace = CatalogSeed.Workspace;
+        string project = Guid.NewGuid().ToString();
+        CallToolResult draft = await Sut.CallToolAsync("create_workspace", cancellationToken: cancellationToken);
+        await Sut.CallToolAsync("workspace_launch", new Dictionary<string, object?>
+        {
+            ["draftId"] = draft.StructuredContent!.Value.GetProperty("draftId").GetGuid(),
+            ["name"] = "Second metadata workspace",
+            ["repositories"] = Array.Empty<object>()
+        }, cancellationToken: cancellationToken);
+        JsonObject Portable(string thread) => new()
+        {
+            ["epic/context"] = new JsonObject { ["authority"] = "portable/account", ["projectId"] = project, ["threadId"] = thread }
+        };
+        JsonObject Account(string subject) => new()
+        {
+            ["openai/organization"] = "organization",
+            ["openai/session"] = project,
+            ["openai/subject"] = subject
+        };
+        async Task<JsonElement> Call(string name, JsonObject metadata, Dictionary<string, object?>? arguments = null)
+        {
+            CallToolResult result = await Sut.CallToolAsync(new CallToolRequestParams
+            {
+                Name = name,
+                Meta = metadata,
+                Arguments = arguments?.ToDictionary(pair => pair.Key, pair => JsonSerializer.SerializeToElement(pair.Value))
+            }, cancellationToken);
+            return result.StructuredContent!.Value;
+        }
+        await Call("workspace_context_link", Portable("anchor"), new() { ["workspaceId"] = workspace });
+        await Call("workspace_context_link", Account("first-user"), new() { ["workspaceId"] = workspace });
+
+        // Act
+        JsonElement inherited = await Call("workspace_open", Portable("inherited"));
+        JsonElement overridden = await Call("workspace_open", Portable("inherited"), new()
+        {
+            ["context"] = new { authority = "another/account", threadId = "inherited", projectId = project }
+        });
+        JsonElement owner = await Call("workspace_open", Account("first-user"));
+        JsonElement other = await Call("workspace_open", Account("second-user"));
+
+        // Assert
+        await Assert.That(inherited.GetProperty("workspace").GetProperty("id").GetGuid()).IsEqualTo(workspace);
+        await Assert.That(inherited.GetProperty("selectionSource").GetString()).IsEqualTo("project");
+        await Assert.That(overridden.GetProperty("workspace").ValueKind).IsEqualTo(JsonValueKind.Null);
+        await Assert.That(owner.GetProperty("workspace").GetProperty("id").GetGuid()).IsEqualTo(workspace);
+        await Assert.That(owner.GetProperty("selectionSource").GetString()).IsEqualTo("thread");
+        await Assert.That(other.GetProperty("workspace").ValueKind).IsEqualTo(JsonValueKind.Null);
+        await Assert.That(other.GetProperty("context").GetProperty("projectId").ValueKind).IsEqualTo(JsonValueKind.Null);
+    }
+
+    [Test, Property("Requirement", "workspace-scoped-review"), Property("Requirement", "flag-registration-evidence")]
+    public async Task RegisterFlag_KeepsTheEvidenceInItsWorkspace(CancellationToken cancellationToken)
+    {
+        // Arrange
+        const string flag = "workflow-retry";
+        var request = new
+        {
+            workspaceId = CatalogSeed.Workspace,
+            repositoryId = CatalogSeed.Repository,
+            flagId = flag,
+            branch = "feature/retry",
+            commit = "4f8a2c17cfc14e1dad44cf103ebc2edc19c74207",
+            title = "Retry loses the payload",
+            shortDescription = "Retry starts with empty input.",
+            raisedBy = "Reviewer",
+            evidence = new
+            {
+                codeExcerpts = new[] { new { id = "retry", reference = new { repositoryKey = "repo", commit = "source", path = "Queue.cs", lines = "3-4" }, text = "Retry();" } },
+                chainOfEvents = new[] { new { description = "The job starts without its payload.", codeExcerptId = "retry" } },
+                reproductionReport = new { plan = "Retry with a payload.", executionRuns = new[] { new { outcome = "Reproduced", output = "Input was empty." } } }
+            }
+        };
+        CallToolResult draft = await Sut.CallToolAsync("create_workspace", cancellationToken: cancellationToken);
+        Guid other = draft.StructuredContent!.Value.GetProperty("draftId").GetGuid();
+        await Sut.CallToolAsync("workspace_launch", new Dictionary<string, object?>
+        {
+            ["draftId"] = other,
+            ["name"] = "Unrelated workspace",
+            ["repositories"] = Array.Empty<object>()
+        }, cancellationToken: cancellationToken);
+
+        // Act
+        CallToolResult saved = await Sut.CallToolAsync("flags_register", new Dictionary<string, object?> { ["request"] = request }, cancellationToken: cancellationToken);
+        CallToolResult detail = await Sut.CallToolAsync("reviews_flag_detail",
+            new Dictionary<string, object?> { ["workspaceId"] = CatalogSeed.Workspace, ["flagId"] = flag }, cancellationToken: cancellationToken);
+        CallToolResult unrelated = await Sut.CallToolAsync("workspace_findings_list",
+            new Dictionary<string, object?> { ["workspaceId"] = other }, cancellationToken: cancellationToken);
+
+        // Assert
+        await Assert.That(saved.IsError).IsNotEqualTo(true);
+        JsonElement evidence = detail.StructuredContent!.Value.GetProperty("revision").GetProperty("evidence");
+        await Assert.That(evidence.GetProperty("chainOfEvents")[0].GetProperty("codeExcerptId").GetString()).IsEqualTo("retry");
+        await Assert.That(evidence.GetProperty("reproduction").GetProperty("runs")[0].GetProperty("output").GetString()).IsEqualTo("Input was empty.");
+        await Assert.That(unrelated.StructuredContent!.Value.GetProperty("flags").GetProperty("items").EnumerateArray()).IsEmpty();
+    }
+}

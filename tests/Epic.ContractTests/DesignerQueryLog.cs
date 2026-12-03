@@ -1,6 +1,5 @@
 using System.Collections.Concurrent;
 using Microsoft.Extensions.Logging;
-using Xunit;
 
 namespace Epic.ContractTests;
 
@@ -53,10 +52,13 @@ internal sealed class DesignerQueryLog : ILoggerProvider, ILogger
     /// <summary>
     /// Requires every read of the selected table to include the expected scope.
     /// </summary>
-    internal void AssertReadsAreScopedTo(string table, string column)
+    internal async Task AssertReadsAreScopedTo(string table, string column)
     {
         string[] predicates = Predicates(table);
-        Assert.NotEmpty(predicates);
-        Assert.All(predicates, predicate => Assert.Contains($"\"{column}\"", predicate, StringComparison.Ordinal));
+        await Assert.That(predicates).IsNotEmpty();
+        foreach (var predicate in predicates)
+        {
+            await Assert.That(predicate).Contains($"\"{column}\"", StringComparison.Ordinal);
+        }
     }
 }

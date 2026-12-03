@@ -3,12 +3,9 @@
     <IsTestProject>true</IsTestProject>
     <IsPackable>false</IsPackable>
   </PropertyGroup>
-  <!-- Existing cancellation cases retain their explicit timing during the runner cutover. -->
-  <PropertyGroup>
-    <NoWarn>$(NoWarn);xUnit1051</NoWarn>
-  </PropertyGroup>
   <Import Project="../TestProject.props" />
   <ItemGroup>
+    <PackageReference Include="TUnit.Mocks" />
     <ProjectReference Include="../../src/Epic.Connectors.Ado/Epic.Connectors.Ado.csproj" />
     <ProjectReference Include="../../src/Epic.Connectors.GitHub/Epic.Connectors.GitHub.csproj" />
     <ProjectReference Include="../../src/Epic.Reviews.Contracts/Epic.Reviews.Contracts.csproj" />
