@@ -28,16 +28,20 @@ internal sealed class HostedProviderHttp(HttpClient client, ProviderCredentialSc
     private readonly ILogger _logger = logger ?? NullLogger.Instance;
 
     /// <summary>
-    /// Reads provider metadata from a route built by the selected adapter.
+    /// Reads provider metadata through the selected connection and can require a complete response for exact-commit verification.
     /// </summary>
-    internal async Task<JsonElement> JsonAsync(WorkspaceProviderConnection connection, Uri route, CancellationToken cancellationToken) =>
-        (await ReadJsonAsync(connection, route, cancellationToken).ConfigureAwait(false)).Value;
+    /// <remarks>When <paramref name="requireCompleteResponse"/> is true, only HTTP 200 is accepted.</remarks>
+    /// <exception cref="WorkspaceProviderException">The provider returned an unavailable, incomplete or malformed response.</exception>
+    internal async Task<JsonElement> JsonAsync(WorkspaceProviderConnection connection, Uri route, CancellationToken cancellationToken,
+        bool requireCompleteResponse = false) =>
+        (await ReadJsonAsync(connection, route, requireCompleteResponse ? HttpStatusCode.OK : null, readContinuations: false,
+            cancellationToken).ConfigureAwait(false)).Value;
 
     /// <summary>
-    /// Reads one Azure DevOps metadata page and its continuation headers while the response is open.
+    /// Reads one complete Azure DevOps metadata page and preserves its continuation headers for the next request.
     /// </summary>
     internal Task<(JsonElement Value, string[] Continuations)> JsonPageAsync(WorkspaceProviderConnection connection, Uri route,
-        CancellationToken cancellationToken) => ReadJsonAsync(connection, route, cancellationToken, readContinuations: true);
+        CancellationToken cancellationToken) => ReadJsonAsync(connection, route, HttpStatusCode.OK, readContinuations: true, cancellationToken);
 
     /// <summary>
     /// Reads the exact bytes of one bounded Git blob.
@@ -51,10 +55,10 @@ internal sealed class HostedProviderHttp(HttpClient client, ProviderCredentialSc
     public void Dispose() => client.Dispose();
 
     private async Task<(JsonElement Value, string[] Continuations)> ReadJsonAsync(WorkspaceProviderConnection connection, Uri route,
-        CancellationToken cancellationToken, bool readContinuations = false)
+        HttpStatusCode? requiredStatus, bool readContinuations, CancellationToken cancellationToken)
     {
         (byte[] bytes, string[] continuations) = await ReadAsync(connection, route, "application/json", ResponseLimit,
-            cancellationToken, requiredStatus: readContinuations ? HttpStatusCode.OK : null, readContinuations: readContinuations)
+            cancellationToken, requiredStatus: requiredStatus, readContinuations: readContinuations)
             .ConfigureAwait(false);
         try
         {

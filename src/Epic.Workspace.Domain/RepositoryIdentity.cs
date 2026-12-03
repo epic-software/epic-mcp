@@ -22,6 +22,12 @@ public sealed record RepositoryIdentity(string Provider, string Organization, st
     /// Retains the exact provider repository identifier.
     /// </summary>
     public string NativeRepositoryId { get; } = RequiredText(NativeRepositoryId, nameof(NativeRepositoryId));
+    /// <summary>
+    /// Compares the stable identity within a provider connection, where owner names may change.
+    /// </summary>
+    public bool HasSameNativeId(RepositoryIdentity? other) =>
+        other is not null && Provider == other.Provider && NativeRepositoryId == other.NativeRepositoryId;
+
     private static string RequiredText(string value, string parameter)
     {
         ArgumentException.ThrowIfNullOrWhiteSpace(value, parameter);

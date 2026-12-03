@@ -16,22 +16,29 @@ public sealed class SqliteFlagStorageService(ReviewsUnitOfWork unitOfWork) : IFl
     private const string UncertainRegistration = "Flag registration outcome is uncertain. Retry with the same Flag ID.";
     private const string UncertainRevision = "Flag revision outcome is uncertain. Retry the same Flag and revision identity.";
 
-    /// <inheritdoc/>
+    /// <summary>
+    /// Reads a committed registration without acquiring the SQLite writer lock.
+    /// </summary>
+    /// <exception cref="ReviewStorageException">Storage is unavailable or the retained registration is invalid.</exception>
+    public Task<RetainedFlag?> FindAsync(FlagId flagId, CancellationToken cancellationToken)
+    {
+        ArgumentNullException.ThrowIfNull(flagId);
+        return unitOfWork.ReadAsync(async db => (await LoadAsync(db, flagId, cancellationToken).ConfigureAwait(false))?.Retained,
+            cancellationToken);
+    }
+
+    /// <summary>
+    /// Acquires the writer lock before reading the registration so competing writers see the winner.
+    /// </summary>
+    /// <returns>A transaction the caller must dispose to release the writer lock.</returns>
+    /// <exception cref="ReviewStorageException">Storage is unavailable or the retained registration is invalid.</exception>
     public async Task<IFlagWriteTransaction> BeginAsync(FlagId flagId, CancellationToken cancellationToken)
     {
         ArgumentNullException.ThrowIfNull(flagId);
         ReviewsDbContext db = await unitOfWork.BeginWriteAsync(cancellationToken).ConfigureAwait(false);
         try
         {
-            FlagRow? row = await db.FlagStore.FindAsync(flagId.Value, repositories: null, cancellationToken).ConfigureAwait(false);
-            LoadedFlag? loaded = null;
-            if (row is not null)
-            {
-                long number = await db.FlagStore.FindDisplayNumberAsync(row.FlagId, cancellationToken).ConfigureAwait(false);
-                loaded = new LoadedFlag(row, new RetainedFlag(FlagRowMapper.ToFlag(row), StoredRepositoryId.Read(row.RepositoryId), number));
-            }
-
-            return new WriteTransaction(db, loaded);
+            return new WriteTransaction(db, await LoadAsync(db, flagId, cancellationToken).ConfigureAwait(false));
         }
         catch (Exception error)
         {
@@ -42,6 +49,18 @@ public sealed class SqliteFlagStorageService(ReviewsUnitOfWork unitOfWork) : IFl
             }
             throw;
         }
+    }
+
+    private static async Task<LoadedFlag?> LoadAsync(ReviewsDbContext db, FlagId flagId, CancellationToken cancellationToken)
+    {
+        FlagRow? row = await db.FlagStore.FindAsync(flagId.Value, repositories: null, cancellationToken).ConfigureAwait(false);
+        if (row is null)
+        {
+            return null;
+        }
+
+        long number = await db.FlagStore.FindDisplayNumberAsync(row.FlagId, cancellationToken).ConfigureAwait(false);
+        return new LoadedFlag(row, new RetainedFlag(FlagRowMapper.ToFlag(row), StoredRepositoryId.Read(row.RepositoryId), number));
     }
 
     // The row of a retained Flag together with the aggregate that was rebuilt from it.

@@ -182,7 +182,7 @@ public sealed class GitRepository
         }
 
         if (_remotes.Exists(remote => remote.HostedTarget is { } pinned && (pinned.ConnectionId != connection.Id
-            || pinned.Identity.Provider != identity.Provider || pinned.Identity.NativeRepositoryId != identity.NativeRepositoryId)))
+            || !pinned.Identity.HasSameNativeId(identity))))
         {
             return false;
         }

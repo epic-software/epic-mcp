@@ -21,6 +21,11 @@ internal interface IHostedGitProvider
     /// </summary>
     Task VerifyReadAsync(WorkspaceProviderConnection connection, ResolvedHostedRepository repository, CancellationToken cancellationToken);
     /// <summary>
+    /// Confirms the requested commit through the repository's native ID.
+    /// </summary>
+    /// <exception cref="WorkspaceProviderException">The provider did not return verifiable commit evidence.</exception>
+    Task VerifyCommitAsync(WorkspaceProviderConnection connection, string repositoryId, string commit, CancellationToken cancellationToken);
+    /// <summary>
     /// Reads a fully qualified branch and verifies the returned reference.
     /// </summary>
     Task<string> ReadHeadAsync(WorkspaceProviderConnection connection, ResolvedHostedRepository repository, string reference, CancellationToken cancellationToken);
@@ -96,8 +101,20 @@ internal static class HostedGitJson
     internal static string ObjectId(JsonElement value, string name)
     {
         string id = Text(value, name);
-        return id.Length is 40 or 64 && id.All(Uri.IsHexDigit) ? id.ToLowerInvariant()
+        return GitObjectId.IsFull(id) ? id.ToLowerInvariant()
             : throw WorkspaceProviderException.InvalidMetadata("The provider returned an invalid Git object identity.");
+    }
+
+    /// <summary>
+    /// Confirms that the returned commit is the one the caller requested.
+    /// </summary>
+    /// <exception cref="WorkspaceProviderException">The returned object ID is missing, malformed or different.</exception>
+    internal static void RequireCommit(JsonElement value, string name, string expected, string providerName)
+    {
+        if (ObjectId(value, name) != expected)
+        {
+            throw WorkspaceProviderException.Unavailable($"{providerName} returned a different commit.");
+        }
     }
 
     /// <summary>

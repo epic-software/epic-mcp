@@ -71,7 +71,9 @@ public sealed class WorkspaceModule : IMcpModule, IMcpAppHost
     public IReadOnlyCollection<ModuleCapability> Capabilities => [
         new(WorkspaceActions.Read, "workspace_open"), new(WorkspaceActions.Write, "workspace_launch")];
 
-    /// <inheritdoc/>
+    /// <summary>
+    /// Registers Workspace storage, provider access and hosted commit verification for the host.
+    /// </summary>
     public void ConfigureServices(IServiceCollection services)
     {
         services.AddSingleton(_appModules);
@@ -90,6 +92,7 @@ public sealed class WorkspaceModule : IMcpModule, IMcpAppHost
         // Workspace owns the checkout binding and the provider adapters that verify an origin for it.
         services.TryAddSingleton<IWorkspaceCheckoutOriginReader, GitOriginQueryService>();
         services.TryAddSingleton<IWorkspaceHostedCheckoutBinding, WorkspaceHostedCheckoutBinding>();
+        services.TryAddSingleton<IWorkspaceHostedCommitVerifier, WorkspaceHostedCommitVerifier>();
         services.AddWorkspaceProviders();
         services.TryAddSingleton<IConfigurationStorage>(new SqliteSettingsStorageService(EpicDatabase.ResolvePath()));
         services.TryAddSingleton<IAdoSettingsService, AdoSettingsService>();

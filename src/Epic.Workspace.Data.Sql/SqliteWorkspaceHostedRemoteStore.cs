@@ -14,12 +14,28 @@ namespace Epic.Workspace.Data.Sql;
 /// </summary>
 internal sealed class SqliteWorkspaceHostedRemoteStore(WorkspaceUnitOfWork work, WorkspaceAccess access) : IWorkspaceHostedRemoteStore
 {
-    /// <inheritdoc />
+    /// <summary>
+    /// Reads an authorized checkout path and its retained remote state from the same SQLite snapshot.
+    /// </summary>
     public HostedCheckoutSnapshot? ReadCheckout(Guid workspaceId, Guid repositoryId, CancellationToken cancellationToken) =>
         access.Allows(workspaceId)
-            ? work.ReadWithStorageOutcome(db => FindCheckoutPath(db, workspaceId, repositoryId) is { } path
-                ? new HostedCheckoutSnapshot(path, RemoteState(Remotes(db, repositoryId))) : null, cancellationToken)
+            ? work.ReadWithStorageOutcome(db => ReadCheckout(db, workspaceId, repositoryId), cancellationToken)
             : null;
+
+    private static HostedCheckoutSnapshot? ReadCheckout(WorkspaceDbContext db, Guid workspaceId, Guid repositoryId)
+    {
+        if (FindCheckoutPath(db, workspaceId, repositoryId) is not { } path)
+        {
+            return null;
+        }
+
+        RepositoryRemoteRow[] retained = Remotes(db, repositoryId);
+        return new HostedCheckoutSnapshot(path, RemoteState(retained))
+        {
+            HostedRepositories = retained.Where(row => row.ConnectionId is not null)
+                .Select(row => CatalogRowMapper.ToHosted(row.ConnectionId, row.RepositoryLocator, row.ProviderIdentity)).ToArray()
+        };
+    }
 
     /// <inheritdoc />
     public HostedBindOutcome TryBind(Guid workspaceId, Guid repositoryId, HostedCheckoutSnapshot checkout, Guid connectionId,

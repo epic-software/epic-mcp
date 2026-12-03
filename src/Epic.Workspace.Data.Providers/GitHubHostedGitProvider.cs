@@ -34,6 +34,18 @@ internal sealed class GitHubHostedGitProvider(HostedProviderHttp http) : IHosted
         _ = HostedGitJson.Array(result);
     }
 
+    /// <summary>
+    /// Requires a complete GitHub response that confirms the exact commit under the repository ID.
+    /// </summary>
+    /// <exception cref="WorkspaceProviderException">The provider could not confirm the requested commit.</exception>
+    public async Task VerifyCommitAsync(WorkspaceProviderConnection connection, string repositoryId, string commit,
+        CancellationToken cancellationToken)
+    {
+        JsonElement result = await http.JsonAsync(connection, CommitRoute(repositoryId, commit), cancellationToken, requireCompleteResponse: true)
+            .ConfigureAwait(false);
+        HostedGitJson.RequireCommit(result, "sha", commit, "GitHub");
+    }
+
     /// <inheritdoc />
     public async Task<string> ReadHeadAsync(WorkspaceProviderConnection connection, ResolvedHostedRepository repository, string reference,
         CancellationToken cancellationToken)
@@ -49,18 +61,18 @@ internal sealed class GitHubHostedGitProvider(HostedProviderHttp http) : IHosted
         return HostedGitJson.ObjectId(HostedGitJson.Member(response, "object"), "sha");
     }
 
-    /// <inheritdoc />
+    /// <summary>
+    /// Reads captured file bytes and last-change identity from a verified commit in the selected repository.
+    /// </summary>
+    /// <exception cref="WorkspaceProviderException">The requested path or provider evidence is unavailable or invalid.</exception>
     public async Task<GitFileAtCommit> ReadFileAsync(WorkspaceProviderConnection connection, ResolvedHostedRepository repository, string commit,
         string path, int sizeLimit, GitObjectMemo objects, CancellationToken cancellationToken)
     {
         string id = repository.Identity.NativeRepositoryId;
         // A commit and a tree are named by their content, so one read serves every file of the inspection.
         JsonElement pinned = await objects.GetAsync($"commit:{commit}", () =>
-            http.JsonAsync(connection, RepositoryRoute(id, $"/git/commits/{commit}"), cancellationToken)).ConfigureAwait(false);
-        if (HostedGitJson.ObjectId(pinned, "sha") != commit)
-        {
-            throw WorkspaceProviderException.Unavailable("GitHub returned a different commit.");
-        }
+            http.JsonAsync(connection, CommitRoute(id, commit), cancellationToken)).ConfigureAwait(false);
+        HostedGitJson.RequireCommit(pinned, "sha", commit, "GitHub");
 
         string tree = HostedGitJson.ObjectId(HostedGitJson.Member(pinned, "tree"), "sha");
         string[] segments = path.Split('/');
@@ -110,6 +122,8 @@ internal sealed class GitHubHostedGitProvider(HostedProviderHttp http) : IHosted
         return new(new("github", $"https://github.com/{owner.ToLowerInvariant()}", id.ToString(CultureInfo.InvariantCulture)), locator, name,
             new Uri(connection.ServiceUrl, locator + ".git"));
     }
+
+    private static Uri CommitRoute(string id, string commit) => RepositoryRoute(id, $"/git/commits/{commit}");
 
     private static Uri RepositoryRoute(string id, string relative = "") =>
         long.TryParse(id, NumberStyles.None, CultureInfo.InvariantCulture, out long numeric) && numeric > 0
