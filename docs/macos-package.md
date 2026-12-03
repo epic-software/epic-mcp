@@ -57,6 +57,8 @@ If you already use Epic on this Mac, follow [the update instructions](#update-an
 )
 ```
 
+If database preparation succeeded but Codex registration failed, fix the Codex error and rerun only the `codex mcp add` command in the same terminal. Replace `$database` in that command with `$HOME/.local/share/Epic/epic.db`; do not rerun `prepare`.
+
 Start a new Codex session and ask it to call `workspace_catalog` on the `epic` MCP server.
 
 ## Update an existing install
@@ -66,7 +68,7 @@ Do not run the first-install block. Run `codex mcp list` to find your current se
 If `EPIC_DATABASE` is listed in `transport.env_vars` instead, check its value in the environment that starts Codex. With no override, Epic defaults to `~/Library/Application Support/Epic/epic.db` on macOS. Confirm which existing file the host uses before continuing; do not create a replacement if the path is unclear.
 
 1. Quit Codex and any other clients using the database. [Extract the new package](#extract-the-package) into a fresh directory.
-2. Replace the example path with the absolute path you confirmed. Back up the database, prepare a separate copy beside the original, and replace the original only after preparation succeeds:
+2. Replace the example path with the absolute path to the database file. If your configured path is a symbolic link, use the final target file in this block and leave the Codex setting unchanged. Back up the database, prepare a separate copy beside the original, and replace the original only after preparation succeeds:
 
    ```sh
    (
@@ -74,6 +76,10 @@ If `EPIC_DATABASE` is listed in `transport.env_vars` instead, check its value in
      umask 077
      test -n "$install_dir"
      database='/absolute/path/to/your/existing/epic.db'
+     if [ -L "$database" ]; then
+       printf '%s\n' 'Use the absolute path to the database file, not its symbolic link.' >&2
+       exit 1
+     fi
      test -f "$database"
      if [ -e "$database-wal" ] || [ -e "$database-shm" ]; then
        printf '%s\n' 'Close all Epic clients before updating. Do not remove SQLite sidecar files.' >&2
@@ -90,7 +96,7 @@ If `EPIC_DATABASE` is listed in `transport.env_vars` instead, check its value in
      test ! -e "$candidate-wal"
      test ! -e "$candidate-shm"
      mv -f "$candidate" "$database"
-     rmdir "$staging_dir"
+     rmdir "$staging_dir" || :
      printf 'New Codex command: %s\n' "$install_dir/Epic.Mcp.Host"
    )
    ```
