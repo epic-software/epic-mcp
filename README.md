@@ -17,7 +17,7 @@ Give your coding agent local project context. Epic can review changes with you, 
 | Configure a client, select modules, or open the browser UI | [Client setup](docs/client-setup.md) |
 | Review a hosted pull request or read work items | [Provider access](docs/provider-access.md) |
 | Install from source, update, or recover an installation | [Setup options](ONBOARDING.md) |
-| Test a specific Apple Silicon build | [macOS package guide](docs/macos-package.md) |
+| Install on Apple Silicon | [macOS package guide](docs/macos-package.md) |
 | Build, test, or contribute | [Contributor guide](CONTRIBUTING.md) |
 | Report a vulnerability | [Security policy](SECURITY.md) |
 

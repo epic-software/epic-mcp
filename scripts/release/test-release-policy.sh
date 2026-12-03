@@ -35,7 +35,13 @@ gh() {
     "api/repos/$GH_REPO/compare/$SHA...main")
       if [[ "$scenario" == off-main ]]; then echo diverged; else echo ahead; fi ;;
     "api/repos/$GH_REPO/releases/tags/v1.0.0-beta.1")
-      echo '{"draft":false,"prerelease":true,"immutable":true}' ;;
+      case "$scenario" in
+        promote-with-mac|repeat-stable|different-assets)
+          echo '{"draft":false,"prerelease":true,"immutable":true,"assets":[{"name":"epic-osx-arm64.tar.gz"},{"name":"epic-osx-arm64.tar.gz.sha256"}]}' ;;
+        partial-mac-pair)
+          echo '{"draft":false,"prerelease":true,"immutable":true,"assets":[{"name":"epic-osx-arm64.tar.gz"}]}' ;;
+        *) echo '{"draft":false,"prerelease":true,"immutable":true,"assets":[]}' ;;
+      esac ;;
     "api/repos/$GH_REPO/releases/tags/v1.0.0")
       echo '{"draft":false,"prerelease":false,"immutable":true}' ;;
     release/download)
@@ -44,8 +50,10 @@ gh() {
       if [[ "$1" == --dir ]]; then directory=$2; shift 2; fi
       asset=$2
       printf '%s\n' "$asset" > "$directory/$asset"
-      sha256sum "$directory/$asset" | cut -d' ' -f1 > "$directory/$asset.sha256"
-      if [[ "$tag" == v1.0.0 && "$scenario" == different-assets ]]; then
+      if [[ "$scenario" != partial-mac-pair || "$asset" != epic-osx-arm64.tar.gz ]]; then
+        sha256sum "$directory/$asset" | cut -d' ' -f1 > "$directory/$asset.sha256"
+      fi
+      if [[ "$tag" == v1.0.0 && "$scenario" == different-assets && "$asset" == epic-osx-arm64.tar.gz ]]; then
         echo different > "$directory/$asset"
       fi ;;
     release/create)
@@ -66,7 +74,13 @@ run_case() (
   mkdir "$scratch/$scenario"
   cd "$scratch/$scenario"
   mkdir -p release/unsigned release/signed
-  touch release/signed/epic-win-x64.zip
+  for archive in release/signed/epic-win-x64.zip release/unsigned/epic-{linux-x64,osx-arm64}.tar.gz; do
+    printf '%s\n' "$archive" > "$archive"
+    sha256sum "$archive" | cut -d' ' -f1 > "$archive.sha256"
+  done
+  if [[ "$scenario" == missing-mac-checksum ]]; then
+    rm release/unsigned/epic-osx-arm64.tar.gz.sha256
+  fi
   local outcome=passed
   bash "$scripts/$2" > output 2>&1 || outcome=failed
   if [[ "$outcome" != "$3" ]] || { [[ -n "$4" ]] && ! grep -Fq -- "$4" output; }; then
@@ -75,17 +89,35 @@ run_case() (
     exit 1
   fi
   case "$scenario" in
-    fresh-beta) grep -Fxq -- '--verify-tag' publish-call ;;
+    fresh-beta)
+      grep -Fxq -- '--verify-tag' publish-call
+      grep -Fxq 'release/signed/epic-win-x64.zip' publish-call
+      grep -Fxq 'release/signed/epic-win-x64.zip.sha256' publish-call
+      grep -Fxq 'release/unsigned/epic-linux-x64.tar.gz' publish-call
+      grep -Fxq 'release/unsigned/epic-linux-x64.tar.gz.sha256' publish-call
+      grep -Fxq 'release/unsigned/epic-osx-arm64.tar.gz' publish-call
+      grep -Fxq 'release/unsigned/epic-osx-arm64.tar.gz.sha256' publish-call ;;
+    promote-with-mac)
+      grep -Fxq 'epic-osx-arm64.tar.gz' publish-call
+      grep -Fxq 'epic-osx-arm64.tar.gz.sha256' publish-call ;;
+    promote-legacy)
+      grep -Fxq 'epic-win-x64.zip' publish-call
+      grep -Fxq 'epic-linux-x64.tar.gz' publish-call
+      ! grep -Fq 'epic-osx-arm64' publish-call ;;
     *) test ! -f publish-call ;;
   esac
 )
 
 run_case fresh-beta publish-beta.sh passed ''
+run_case missing-mac-checksum publish-beta.sh failed 'Missing release archive or checksum'
 run_case tag-mismatch publish-beta.sh failed 'points to a different commit'
 run_case newer-beta publish-beta.sh passed 'Skipping candidate'
 run_case override-ancestry publish-beta.sh failed 'not an ancestor'
 run_case off-main promote-stable.sh failed 'not reachable from main'
 run_case older-stable promote-stable.sh failed 'Cannot make'
+run_case promote-with-mac promote-stable.sh passed ''
+run_case promote-legacy promote-stable.sh passed ''
+run_case partial-mac-pair promote-stable.sh failed 'epic-osx-arm64.tar.gz.sha256'
 run_case repeat-stable promote-stable.sh passed 'already matches'
 run_case different-assets promote-stable.sh failed 'Existing stable release differs'
 echo 'Release policy checks passed.'

@@ -16,6 +16,7 @@ jobs:
         include:
           - { runner: windows-latest, rid: win-x64 }
           - { runner: ubuntu-latest, rid: linux-x64 }
+          - { runner: macos-15, rid: osx-arm64 }
     runs-on: ${{ matrix.runner }}
     steps:
       - uses: actions/checkout@v4
@@ -28,13 +29,17 @@ jobs:
       # The Workspace typecheck includes browser fixtures that import Index source.
       - name: Install Index browser fixture dependencies
         run: npm ci --prefix src/index-app --no-audit --no-fund
-      - name: Publish and smoke test
+      - name: Publish
+        shell: pwsh
+        run: ./epic.ps1 publish -Runtime '${{ matrix.rid }}' -SelfContained -Output 'artifacts/package'
+      - name: Smoke test package
+        if: runner.os != 'macOS'
         shell: pwsh
         run: |
-          ./epic.ps1 publish -Runtime '${{ matrix.rid }}' -SelfContained -Output 'artifacts/package'
           node scripts/release/smoke-package.mjs artifacts/package
           if ($LASTEXITCODE) { exit $LASTEXITCODE }
       - name: Test installer and source update
+        if: runner.os != 'macOS'
         shell: pwsh
         run: |
           ./scripts/tests/Test-Installer.ps1 -PackageRoot artifacts/package
@@ -46,7 +51,11 @@ jobs:
           New-Item -ItemType Directory -Force artifacts/release | Out-Null
           $archive = Join-Path (Resolve-Path artifacts/release) $name
           if ($IsWindows) { Compress-Archive -Path artifacts/package/* -DestinationPath $archive }
-          else { tar -czf $archive -C artifacts/package .; if ($LASTEXITCODE) { exit $LASTEXITCODE } }
+          else {
+            $env:COPYFILE_DISABLE = '1'
+            tar -czf $archive -C artifacts/package .
+            if ($LASTEXITCODE) { exit $LASTEXITCODE }
+          }
           (Get-FileHash $archive -Algorithm SHA256).Hash.ToLowerInvariant() | Set-Content "$archive.sha256" -NoNewline
       - uses: actions/upload-artifact@v4
         with:

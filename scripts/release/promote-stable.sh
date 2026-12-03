@@ -6,7 +6,8 @@ if [[ ! "$BETA_TAG" =~ ^v(0|[1-9][0-9]*)(\.(0|[1-9][0-9]*)){2}-beta\.[1-9][0-9]*
   echo 'Expected a tag such as v0.0.1-beta.1.' >&2; exit 1
 fi
 stable_tag=${BETA_TAG%-beta.*}
-gh api "repos/$GH_REPO/releases/tags/$BETA_TAG" | jq -e '(.draft | not) and .prerelease and .immutable' >/dev/null
+beta_release=$(gh api "repos/$GH_REPO/releases/tags/$BETA_TAG")
+jq -e '(.draft | not) and .prerelease and .immutable and (.assets | type == "array")' <<<"$beta_release" >/dev/null
 sha=$(tag_commit "$BETA_TAG")
 case "$(compare_status "$sha" main)" in
   ahead|identical) ;;
@@ -19,18 +20,24 @@ if [[ -z "$published" && -n "$latest" && "$(printf '%s\n' "$latest" "$stable_tag
   echo "Cannot make $stable_tag the latest stable release after $latest." >&2; exit 1
 fi
 
-assets=(epic-win-x64.zip epic-linux-x64.tar.gz)
-for asset in "${assets[@]}"; do
+archives=(epic-win-x64.zip epic-linux-x64.tar.gz)
+# Older immutable betas have no macOS assets. If either is listed, require the pair.
+if jq -e 'any(.assets[]; .name == "epic-osx-arm64.tar.gz" or .name == "epic-osx-arm64.tar.gz.sha256")' <<<"$beta_release" >/dev/null; then
+  archives+=(epic-osx-arm64.tar.gz)
+fi
+assets=()
+for asset in "${archives[@]}"; do
   gh release download "$BETA_TAG" --pattern "$asset" --pattern "$asset.sha256"
   expected=$(cat "$asset.sha256")
   [[ "$expected" =~ ^[0-9a-f]{64}$ ]]
   printf '%s  %s\n' "$expected" "$asset" | sha256sum --check
+  assets+=("$asset" "$asset.sha256")
 done
 if [[ -n "$published" ]]; then
   [[ "$(tag_commit "$stable_tag")" == "$sha" ]] || { echo 'Existing stable release points to another commit.' >&2; exit 1; }
   gh api "repos/$GH_REPO/releases/tags/$stable_tag" | jq -e '(.draft or .prerelease | not) and .immutable' >/dev/null
   mkdir existing-stable
-  for asset in "${assets[@]}"; do
+  for asset in "${archives[@]}"; do
     gh release download "$stable_tag" --dir existing-stable --pattern "$asset" --pattern "$asset.sha256"
     cmp -s "$asset" "existing-stable/$asset" &&
       cmp -s "$asset.sha256" "existing-stable/$asset.sha256" ||
@@ -41,5 +48,5 @@ if [[ -n "$published" ]]; then
 fi
 
 ensure_tag "$stable_tag" "$sha"
-gh release create "$stable_tag" epic-win-x64.zip epic-win-x64.zip.sha256 epic-linux-x64.tar.gz epic-linux-x64.tar.gz.sha256 \
+gh release create "$stable_tag" "${assets[@]}" \
   --verify-tag --title "Epic MCP $stable_tag" --notes "Promoted from $BETA_TAG (commit $sha)." --latest
