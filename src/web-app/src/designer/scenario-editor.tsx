@@ -1,5 +1,6 @@
 import { useState, type FormEvent } from "react"
 import type { App } from "@modelcontextprotocol/ext-apps"
+import { Plus, Trash2 } from "lucide-react"
 import { Button } from "@epic/web-ui/components/button"
 import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from "@epic/web-ui/components/dialog"
 import { Input } from "@epic/web-ui/components/input"
@@ -20,10 +21,45 @@ function narrativeText(value: FormDataEntryValue | null, original: string | null
   return typeof original === "string" && display(text) === display(original) ? original : text
 }
 
-function narrativeEntries(value: FormDataEntryValue | null, original: string[] = []) {
-  const text = normalizeLineEndings(String(value ?? ""))
-  if (text === normalizeLineEndings(original.join("\n"))) return original
-  return text.split("\n").map(line => line.trim()).filter(Boolean)
+type NarrativeEntry = { id: string; text: string; original?: string }
+
+function editableEntries(entries: string[] = []): NarrativeEntry[] {
+  return entries.map((text, index) => ({ id: String(index), text, original: text }))
+}
+
+function entryValues(entries: NarrativeEntry[]) {
+  return entries.map(({ text, original }) =>
+    original !== undefined && normalizeLineEndings(text) === normalizeLineEndings(original) ? original : text,
+  ).filter(text => text.trim())
+}
+
+function NarrativeListEditor({ label, item, entries, onChange }: {
+  label: string
+  item: string
+  entries: NarrativeEntry[]
+  onChange: (entries: NarrativeEntry[]) => void
+}) {
+  const [addedId, setAddedId] = useState<string>()
+
+  function addEntry() {
+    const id = crypto.randomUUID()
+    setAddedId(id)
+    onChange([...entries, { id, text: "" }])
+  }
+
+  return <fieldset className="min-w-0 space-y-2">
+    <legend className="text-sm font-medium">{label}</legend>
+    {entries.map((entry, index) => <div key={entry.id} className="flex items-start gap-2">
+      <Textarea aria-label={`${item} ${index + 1}`} rows={2} className="min-h-12" value={entry.text}
+        autoFocus={entry.id === addedId} onChange={event => {
+          const text = event.target.value
+          onChange(entries.map(current => current.id === entry.id ? { ...current, text } : current))
+        }} />
+      <Button type="button" variant="ghost" size="icon-sm" aria-label={`Remove ${item.toLowerCase()} ${index + 1}`}
+        onClick={() => onChange(entries.filter(current => current.id !== entry.id))}><Trash2 aria-hidden /></Button>
+    </div>)}
+    <Button type="button" variant="outline" size="sm" onClick={addEntry}><Plus aria-hidden />Add {item.toLowerCase()}</Button>
+  </fieldset>
 }
 
 export function ScenarioEditor({ app, scope, draft, onClose, onSaved }: {
@@ -34,6 +70,10 @@ export function ScenarioEditor({ app, scope, draft, onClose, onSaved }: {
   onSaved: (scenario: Scenario) => void
 }) {
   const original = draft.scenario?.narrative
+  const [preconditions, setPreconditions] = useState(() => editableEntries(original?.startingFacts.preconditions))
+  const [assumptions, setAssumptions] = useState(() => editableEntries(original?.startingFacts.assumptions))
+  const [information, setInformation] = useState(() => editableEntries(original?.interaction.informationUsed))
+  const [outcomes, setOutcomes] = useState(() => editableEntries(original?.successfulOutcome))
   const [newProcessFlowId] = useState(() => draft.scenario ? undefined : crypto.randomUUID())
   const [saving, setSaving] = useState(false)
   const [error, setError] = useState("")
@@ -50,15 +90,15 @@ export function ScenarioEditor({ app, scope, draft, onClose, onSaved }: {
         narrative: {
           businessPurpose: narrativeText(fields.get("purpose"), original?.businessPurpose),
           startingFacts: {
-            preconditions: narrativeEntries(fields.get("preconditions"), original?.startingFacts.preconditions),
-            assumptions: narrativeEntries(fields.get("assumptions"), original?.startingFacts.assumptions),
+            preconditions: entryValues(preconditions),
+            assumptions: entryValues(assumptions),
           },
           interaction: {
             participant: narrativeText(fields.get("participant"), original?.interaction.participant, singleLine),
             trigger: narrativeText(fields.get("trigger"), original?.interaction.trigger, singleLine),
-            informationUsed: narrativeEntries(fields.get("information"), original?.interaction.informationUsed), actions: original?.interaction.actions ?? [],
+            informationUsed: entryValues(information), actions: original?.interaction.actions ?? [],
           },
-          successfulOutcome: narrativeEntries(fields.get("outcome"), original?.successfulOutcome),
+          successfulOutcome: entryValues(outcomes),
           alternativeOutcomes: original?.alternativeOutcomes ?? [],
           openQuestions: original?.openQuestions ?? [],
           sourceSections: original?.sourceSections ?? "",
@@ -95,18 +135,10 @@ export function ScenarioEditor({ app, scope, draft, onClose, onSaved }: {
           <label className="grid gap-2 text-sm font-medium">Trigger
             <Input name="trigger" required defaultValue={original?.interaction.trigger} />
           </label>
-          <label className="grid gap-2 text-sm font-medium">Preconditions
-            <Textarea name="preconditions" placeholder="One per line" defaultValue={original?.startingFacts.preconditions.join("\n")} />
-          </label>
-          <label className="grid gap-2 text-sm font-medium">Assumptions
-            <Textarea name="assumptions" placeholder="One per line" defaultValue={original?.startingFacts.assumptions.join("\n")} />
-          </label>
-          <label className="grid gap-2 text-sm font-medium">Information used
-            <Textarea name="information" placeholder="One per line" defaultValue={original?.interaction.informationUsed.join("\n")} />
-          </label>
-          <label className="grid gap-2 text-sm font-medium">Successful outcome
-            <Textarea name="outcome" placeholder="One per line" defaultValue={original?.successfulOutcome.join("\n")} />
-          </label>
+          <NarrativeListEditor label="Preconditions" item="Precondition" entries={preconditions} onChange={setPreconditions} />
+          <NarrativeListEditor label="Assumptions" item="Assumption" entries={assumptions} onChange={setAssumptions} />
+          <NarrativeListEditor label="Information used" item="Information item" entries={information} onChange={setInformation} />
+          <NarrativeListEditor label="Successful outcome" item="Outcome" entries={outcomes} onChange={setOutcomes} />
           <label className="grid gap-2 text-sm font-medium sm:col-span-2">Process diagram (Mermaid)
             <Textarea name="processDiagram" className="font-mono" spellCheck={false} defaultValue={original?.processDiagram ?? ""} />
           </label>

@@ -337,6 +337,24 @@ for (const state of ["loading", "error"]) test(`quickview ${state} does not expo
   await expect(page.getByRole("button", { name: "Post to PR", exact: true })).toHaveCount(0)
 })
 
+test("an open quickview reloads changed Finding evidence even when its path is filtered out", async ({ page }) => {
+  await page.goto("/finding-quickview.html?live&holdRevisionReload")
+  await page.getByRole("searchbox", { name: "Search findings" }).fill("src/Orders/SubmitOrderHandler.cs")
+  await page.getByRole("button", { name: "Comment FND-001", exact: true }).click()
+  const sheet = page.getByRole("dialog")
+  await expect(sheet.getByRole("button", { name: "Post to PR", exact: true })).toBeEnabled()
+  await page.evaluate(() => window.dispatchEvent(new Event("advance-finding-evidence")))
+  await expect(sheet.getByText("Loading evidence...", { exact: true })).toBeVisible()
+  await expect(page.locator("tbody").getByText("FND-001", { exact: true })).toHaveCount(0)
+  await expect(sheet.getByRole("navigation", { name: "Finding navigation" })).toHaveCount(0)
+  await page.evaluate(() => window.dispatchEvent(new Event("release-finding-evidence")))
+  await expect(sheet.getByRole("heading", { name: "Refreshed Finding evidence" })).toBeVisible()
+  await sheet.getByRole("button", { name: "Post to PR", exact: true }).click()
+  await expect(sheet.getByRole("button", { name: "Posted to PR", exact: true })).toBeDisabled()
+  const requests = JSON.parse(await page.getByLabel("Comment requests", { exact: true }).innerText())
+  expect(requests.map((request: { revisionId: string }) => request.revisionId)).toEqual(["refreshed-revision"])
+})
+
 for (const theme of ["dark", "light"] as const) for (const width of [1440, 390]) test(`${theme} quickview at ${width}px keeps the action row and menu within the sheet`, async ({ page }, testInfo) => {
   await page.setViewportSize({ width, height: 1100 })
   await page.emulateMedia({ colorScheme: theme, reducedMotion: "reduce" })

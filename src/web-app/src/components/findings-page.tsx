@@ -172,7 +172,8 @@ export function FindingsPage({
   const selectedRow = quickview ? rows.find(row => row.kind === "Finding" && row.id === quickview.id) : undefined
   const selectedDetail = selectedRow ? findingDetail(model, selectedRow.id) : null
   const selectedId = selectedRow?.id
-  const { error: detailError, retryDetail } = useQuickviewDetail(selectedId, onReadDetail)
+  const missingRevision = selectedRow?.content.evidenceLoaded === false ? selectedRow.content.id : undefined
+  const { error: detailError, retryDetail } = useQuickviewDetail(selectedId, missingRevision, onReadDetail)
   const setCommentAttempt = useCallback<Dispatch<SetStateAction<CommentAttempt | undefined>>>(update => {
     if (!selectedId) return
     setCommentAttempts(current => {
