@@ -1,0 +1,10 @@
+{
+  "name": "epic-web-tooling",
+  "private": true,
+  "scripts": {
+    "lint:web": "biome lint src/web-app src/index-app src/web-ui"
+  },
+  "devDependencies": {
+    "@biomejs/biome": "2.6.10"
+  }
+}

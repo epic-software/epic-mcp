@@ -139,6 +139,7 @@ jobs:
           cache-dependency-path: |
             src/web-app/package-lock.json
             src/index-app/package-lock.json
+            package-lock.json
       - name: Test release version and publication policy
         if: runner.os == 'Linux' && github.event_name == 'pull_request'
         working-directory: .
@@ -148,6 +149,15 @@ jobs:
       - run: npm ci
       - name: Install Index test dependencies
         run: npm ci --prefix ../index-app
+      - name: Install Biome
+        if: runner.os == 'Linux'
+        working-directory: .
+        run: npm ci
+      - name: Report Biome web lint findings
+        if: runner.os == 'Linux'
+        continue-on-error: true
+        working-directory: .
+        run: npm run lint:web -- --reporter=github
       - run: npm test
       - name: Test Index components
         run: npm test --prefix ../index-app
