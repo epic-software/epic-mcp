@@ -8,8 +8,7 @@ export default defineConfig({
   plugins: [react(), tailwindcss()],
   cacheDir: fileURLToPath(new URL("../../../../artifacts/browser-vite", import.meta.url)),
   resolve: {
-    alias: { "@": fileURLToPath(new URL("../../src", import.meta.url)),
-      "@epic/web-ui": fileURLToPath(new URL("../../node_modules/@epic/web-ui", import.meta.url)) },
+    alias: { "@": fileURLToPath(new URL("../../src", import.meta.url)) },
     dedupe: ["react", "react-dom", "highlight.js", "lowlight"],
   },
   // Read the local renderer module directly so its exports follow the checkout.

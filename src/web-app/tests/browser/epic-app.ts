@@ -176,7 +176,7 @@ if (params.has("view")) {
   bridge.onreadresource = async ({ uri }) => {
     if (uri !== "epic://workspace/mermaid.js") throw new Error("Unexpected resource: " + uri)
     document.body.dataset.diagramRendererReads = String(Number(document.body.dataset.diagramRendererReads ?? 0) + 1)
-    const renderer = await import("../../node_modules/mermaid/dist/mermaid.min.js?raw")
+    const renderer = await import("mermaid/dist/mermaid.min.js?raw")
     return { contents: [{ uri, mimeType: "text/javascript", text: renderer.default }] }
   }
   let failIndexCatalog = params.has("failFirstIndexCatalog")

@@ -5,6 +5,7 @@
     <NoWarn>$(NoWarn);MCPEXP003</NoWarn>
     <IndexUiDir>$(MSBuildProjectDirectory)/../index-app</IndexUiDir>
   </PropertyGroup>
+  <Import Project="../../scripts/build/WebFrontend.targets" />
   <ItemGroup>
     <ProjectReference Include="../Epic.Index/Epic.Index.csproj" />
     <ProjectReference Include="../Epic.Index.Data.Sql/Epic.Index.Data.Sql.csproj" />
@@ -13,15 +14,11 @@
     <PackageReference Include="ModelContextProtocol" />
     <PackageReference Include="ModelContextProtocol.Extensions.Apps" />
     <EmbeddedResource Include="$(IndexUiDir)/dist/index.html" LogicalName="index.html" />
-    <EmbeddedResource Include="$(IndexUiDir)/node_modules/mermaid/dist/mermaid.min.js" LogicalName="mermaid.js" />
-    <IndexUiDependencies Include="$(IndexUiDir)/package*.json;$(IndexUiDir)/.npmrc;$(MSBuildProjectDirectory)/../web-ui/**/*" />
-    <IndexUiSource Include="$(IndexUiDir)/src/**/*;$(IndexUiDir)/index.html;$(IndexUiDir)/vite.config.ts;$(IndexUiDir)/tsconfig.json;@(IndexUiDependencies)" />
+    <EmbeddedResource Include="$(EpicMermaidAsset)" LogicalName="mermaid.js" />
+    <IndexUiSource Include="$(IndexUiDir)/src/**/*;$(IndexUiDir)/index.html;$(IndexUiDir)/vite.config.ts;$(IndexUiDir)/tsconfig.json;$(IndexUiDir)/package.json;@(EpicWebBuildInputs)" />
   </ItemGroup>
-  <Target Name="RestoreIndexUi" BeforeTargets="BuildIndexUi" Inputs="@(IndexUiDependencies)"
-          Outputs="$(IndexUiDir)/node_modules/.package-lock.json;$(IndexUiDir)/node_modules/@epic/web-ui/package.json;$(IndexUiDir)/node_modules/mermaid/dist/mermaid.min.js">
-    <Exec WorkingDirectory="$(IndexUiDir)" Command="npm ci --no-audit --no-fund" />
-  </Target>
-  <Target Name="BuildIndexUi" BeforeTargets="PrepareForBuild" Inputs="@(IndexUiSource)" Outputs="$(IndexUiDir)/dist/index.html">
-    <Exec WorkingDirectory="$(IndexUiDir)" Command="npm run build" />
+  <Target Name="BuildIndexUi" BeforeTargets="PrepareForBuild" DependsOnTargets="RestoreEpicWebDependencies"
+          Inputs="@(IndexUiSource)" Outputs="$(IndexUiDir)/dist/index.html">
+    <Exec WorkingDirectory="$(EpicWebRoot)" Command="npm run build --workspace epic-index-ui" />
   </Target>
 </Project>
