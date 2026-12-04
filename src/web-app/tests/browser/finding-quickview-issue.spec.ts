@@ -25,6 +25,20 @@ test("publish from Finding detail with the keyboard and see the linked result", 
   await expect(page.getByRole("button", { name: "View issue #55" })).toBeFocused()
 })
 
+test("missing issue history keeps the Finding visible and retries before offering the issue form", async ({ page }) => {
+  await page.goto("/finding-quickview.html?missingIssueHistory#review/findings/FND-001")
+  await expect(page.getByRole("article")).toBeVisible()
+  await expect(page.getByRole("button", { name: "Open reviewed code" })).toBeEnabled()
+  await page.getByRole("button", { name: "Check issue history", exact: true }).click()
+  const dialog = page.getByRole("dialog")
+  await expect(dialog.getByRole("alert")).toHaveText("Issue history is unavailable. Try again before opening an issue.")
+  await expect(dialog.getByRole("button", { name: "Publish issue" })).toHaveCount(0)
+  await expect(page.getByLabel("Issue target reads")).toHaveText("0")
+  await dialog.getByRole("button", { name: "Retry issue history" }).click()
+  await expect(dialog.getByRole("button", { name: "Publish issue" })).toBeEnabled()
+  await expect(page.getByLabel("Issue requests")).toHaveText("[]")
+})
+
 test("a lost publish response checks the retained attempt without a second write", async ({ page }) => {
   await page.goto("/finding-quickview.html?issueResponseLost&issueVisibility=Internal#review/findings/FND-001")
   await page.getByRole("button", { name: "Open issue", exact: true }).click()

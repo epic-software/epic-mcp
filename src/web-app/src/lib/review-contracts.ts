@@ -105,7 +105,15 @@ export interface ReviewEvidence {
 }
 export interface ReviewPresentation { primaryCodeExcerptId: string | null; claimRationale: string | null; likelihood: string | null }
 export interface EvidenceRevision extends Omit<RevisionSummary, "reporter"> { evidence: ReviewEvidence; presentation: ReviewPresentation }
-export interface FindingDetail { summary: FindingSummary; initialRevision: EvidenceRevision; currentRevision: EvidenceRevision; comments?: FindingCommentReceipt[]; issues?: FindingIssueReceipt[] }
+export interface PublicationHistoryUnavailable { comments: boolean; issues: boolean }
+export interface FindingDetail {
+  summary: FindingSummary
+  initialRevision: EvidenceRevision
+  currentRevision: EvidenceRevision
+  comments: FindingCommentReceipt[]
+  issues: FindingIssueReceipt[]
+  publicationHistoryUnavailable?: PublicationHistoryUnavailable
+}
 export interface FlagDetail { summary: FlagSummary; revision: EvidenceRevision }
 
 export interface CommentPlacement { path: string; startLine: number; endLine: number; sourceRevision: string }

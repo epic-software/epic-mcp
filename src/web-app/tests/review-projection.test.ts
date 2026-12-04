@@ -62,14 +62,14 @@ test("unknown and explicitly empty evidence inventories retain distinct meanings
 })
 test("summaries cannot masquerade as loaded details and direct detail navigation can resolve outside the current page", () => {
   assert.equal(findingDetail(projectReviews([finding], []), finding.id), null)
-  const detail: FindingDetail = { summary: finding, initialRevision: revision, currentRevision: revision }
+  const detail: FindingDetail = { summary: finding, initialRevision: revision, currentRevision: revision, comments: [], issues: [] }
   const model = projectReviews([], [], [detail])
   assert.equal(findingDetail(model, finding.id)!.content.claimRationale, revision.evidence.claimAssessment)
 })
 test("catalog identity scopes revisions and reporter raiser and decider remain separate", () => {
   const flagDetail: FlagDetail = { summary: flag, revision }
   const foreign = { ...finding, id: "foreign", scope: { ...scope, repositoryId: "other-catalog-id" } }
-  const model = projectReviews([finding, foreign], [flag], [{ summary: finding, initialRevision: revision, currentRevision: revision }], [flagDetail])
+  const model = projectReviews([finding, foreign], [flag], [{ summary: finding, initialRevision: revision, currentRevision: revision, comments: [], issues: [] }], [flagDetail])
   assert.equal(model.contentRevisions.length, 2)
   assert.equal(model.findings[0].owner.repositoryId, "catalog-id")
   assert.equal(model.flags[0].raisedBy!.name, "Flag raiser")

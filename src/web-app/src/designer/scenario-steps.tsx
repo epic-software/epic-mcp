@@ -6,19 +6,13 @@ import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, D
 import { Input } from "@epic/web-ui/components/input"
 import { Textarea } from "@epic/web-ui/components/textarea"
 import { callDesigner, useDesignerData } from "./designer-gateway"
+import type { FlowResult, ProcessStep as Step } from "./designer-payloads"
 import type { ScenarioScope } from "./scenario-model"
-
-type Step = { id: string; label: string; description: string; position: number }
-type FlowResult = {
-  flow: { id: string; name: string; parentFlowId?: string; position?: number; structureVersion: number }
-  steps: (Step & { retiredAtUtc?: string })[]
-  directChildPositions: number[]
-}
 
 export function ScenarioSteps({ app, scope, flowId }: {
   app: App; scope: ScenarioScope; flowId: string
 }) {
-  const [result, setResult] = useDesignerData<FlowResult>(app, "designer_flow_read", { ...scope, flowId })
+  const [result, setResult] = useDesignerData(app, "designer_flow_read", { ...scope, flowId })
   const [editing, setEditing] = useState(false)
   const flow = result?.data
   const steps = flow?.steps.filter(step => !step.retiredAtUtc).sort((a, b) => a.position - b.position) ?? []
@@ -78,7 +72,7 @@ function StepEditor({ app, scope, flow, initial, childPositions, onClose, onSave
     setError("")
 
     try {
-      onSaved(await callDesigner<FlowResult>(app, "designer_flow_save", { request: {
+      onSaved(await callDesigner(app, "designer_flow_save", { request: {
         ...scope, id: flowAtOpen.id, name: flowAtOpen.name, parentFlowId: flowAtOpen.parentFlowId, position: flowAtOpen.position,
         expectedVersion: flowAtOpen.structureVersion,
         steps: steps.map(({ id, label, description, position }) => ({ id, label, description, position })),

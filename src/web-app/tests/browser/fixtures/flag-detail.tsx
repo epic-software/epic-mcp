@@ -1,0 +1,99 @@
+import { useRef, useState } from "react"
+import { App } from "../../../src/App"
+import type { WorkspaceGateway } from "../../../src/lib/workspace-gateway"
+import type { FlagSummary, FlagVerdict } from "../../../src/lib/review-contracts"
+import { hostedFlagSource } from "../flag-detail-fixtures"
+import { workspace } from "./index-data"
+import { evidence, finding, flag, receipt, revision } from "./review-data"
+
+export interface FlagDetailOptions {
+  /** The first evidence read fails. */
+  readError: boolean
+  /** The response to the first decision is lost. */
+  decisionLost: boolean
+  /** The overview lists the legacy Flag before the reviewed one. */
+  groupOrder: boolean
+  /** The legacy Flag is a dismissed pull request Flag, so it sits in Archive. */
+  legacyArchive: boolean
+  /** The reviewed Flag has a verified hosted commit. */
+  hostedCommit: boolean
+  /** The host refuses to open external links. */
+  blockedLink: boolean
+}
+
+export function flagDetailOptions(params: URLSearchParams): FlagDetailOptions {
+  return { readError: params.has("readError"), decisionLost: params.has("decisionLost"),
+    groupOrder: params.has("groupOrder"), legacyArchive: params.has("legacyArchive"),
+    hostedCommit: params.has("hostedCommit"), blockedLink: params.has("blockedLink") }
+}
+
+const flagRevision = { ...revision, id: "flag-revision", title: "Retry drops the payload" }
+const reviewFlag: FlagSummary = { ...flag, id: "flag/retry", revision: flagRevision }
+const olderFlag: FlagSummary = { ...flag, id: "legacy", displayId: "FLG-2", source: null,
+  revision: { ...flagRevision, id: "legacy-revision", title: "Legacy Flag", severity: "Low" } }
+const details = {
+  ...evidence.evidence,
+  claimAssessment: "The replacement omits the original payload.",
+  chainOfEvents: [{ description: "Retry constructs an empty replacement.", codeExcerptId: null }],
+  reproduction: { plan: "Retry a job with stored input.", runs: null, verification: null },
+  citations: [{ reference: "Queue documentation", description: null, captures: null }],
+}
+
+export function FlagDetails({ options }: { options: FlagDetailOptions }) {
+  const reads = useRef(0)
+  const commands = useRef<{ id: string; verdict: FlagVerdict; expectedRevisionId: string }[]>([])
+  const retained = useRef<FlagSummary>(options.hostedCommit ? { ...reviewFlag, source: hostedFlagSource } : reviewFlag)
+  const [openedLink, setOpenedLink] = useState("")
+  const legacy: FlagSummary = options.legacyArchive ? {
+    ...olderFlag,
+    scope: { ...olderFlag.scope, pullRequest: { branch: "pull-request/topic", number: 42, url: null } },
+    status: "Dismissed",
+    decision: { ...receipt, flagId: olderFlag.id, verdict: "Dismissed", findingId: null },
+  } : olderFlag
+  const [requests, setRequests] = useState<typeof commands.current>([])
+  const [gateway] = useState<WorkspaceGateway>(() => {
+    const unused = async () => { throw new Error("Unexpected workspace operation") }
+    return {
+      listSettingsPages: unused,
+      getSettingsPage: unused,
+      saveSettingsPage: unused,
+      listRepositoryChanges: unused,
+      listRepositoryCommits: unused,
+      readRepositoryPatch: unused,
+      readReviewCatalog: unused,
+      readPullRequestDetail: unused,
+      reviewPullRequest: unused,
+      postFindingComment: unused,
+      readFindingIssueTarget: unused,
+      openFindingIssue: unused,
+      readReviewOverview: async () => ({
+        findings: { items: [], nextCursor: null },
+        flags: { items: options.groupOrder ? [legacy, retained.current] : [retained.current, legacy], nextCursor: null },
+      }),
+      readFlagDetail: async (id: string) => {
+        if (++reads.current === 1 && options.readError) throw new Error("Read unavailable")
+        if (id !== reviewFlag.id && id !== olderFlag.id) throw new Error("Unknown Flag")
+        const summary = id === reviewFlag.id ? retained.current : legacy
+        return { summary, revision: { ...evidence, ...summary.revision, evidence: details } }
+      },
+      readFindingDetail: async () => ({ summary: finding, initialRevision: evidence, currentRevision: evidence, comments: [], issues: [] }),
+      decideFlag: async (id: string, verdict: FlagVerdict, expectedRevisionId: string) => {
+        commands.current = [...commands.current, { id, verdict, expectedRevisionId }]
+        setRequests(commands.current)
+        if (commands.current.length === 1 && options.decisionLost) throw new Error("Decision response lost")
+        const decision = { ...receipt, flagId: id, verdict, findingId: verdict === "Accepted" ? finding.id : null }
+        retained.current = { ...retained.current, status: verdict, decision }
+        return decision
+      },
+      openExternalLink: async url => {
+        if (options.blockedLink) throw new Error("Host refused the link")
+        setOpenedLink(url)
+      },
+    }
+  })
+  return <>
+    <App gateway={gateway} workspace={workspace} workspaces={[workspace]} onSelectWorkspace={() => {}} reviewsAvailable />
+    <output aria-label="Decision requests" hidden>{JSON.stringify(requests)}</output>
+    <output aria-label="Opened link" hidden>{openedLink}</output>
+  </>
+}

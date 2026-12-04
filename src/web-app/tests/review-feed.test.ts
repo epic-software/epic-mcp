@@ -3,8 +3,8 @@ import { test } from "node:test"
 import { createReviewFeed, ReviewDecisionConflict } from "../src/lib/review-feed.ts"
 import { ReviewDecisionRejected } from "../src/lib/review-gateway.ts"
 import { projectReviews } from "../src/lib/review-projection.ts"
-import { canDecideFlag, reviewRows } from "../src/lib/finding-navigation.ts"
-import type { FindingCommentReceipt, FindingIssueReceipt, OpenFindingIssue, PostFindingComment, EvidenceRevision, FindingSummary, FlagDecisionReceipt, FlagSummary, ReviewSnapshot } from "../src/lib/review-contracts.ts"
+import { canDecideFlag, reviewPublicationStatus, reviewRows } from "../src/lib/finding-navigation.ts"
+import type { FindingCommentReceipt, FindingDetail, FindingIssueReceipt, OpenFindingIssue, PostFindingComment, EvidenceRevision, FindingSummary, FlagDecisionReceipt, FlagSummary, ReviewSnapshot } from "../src/lib/review-contracts.ts"
 
 function deferred<T>() {
   let resolve!: (value: T) => void
@@ -32,7 +32,7 @@ test("comment publication shares pending intent and preserves acknowledged statu
   let writes = 0
   const feed = createReviewFeed({
     readReviewOverview: async () => ({ findings: { items: [finding], nextCursor: null }, flags: { items: [], nextCursor: null } }),
-    readFindingDetail: async () => ({ summary: finding, initialRevision: evidence, currentRevision: evidence, comments: [] }), readFlagDetail: unused,
+    readFindingDetail: async () => ({ summary: finding, initialRevision: evidence, currentRevision: evidence, comments: [], issues: [] }), readFlagDetail: unused,
     decideFlag: unused, readFindingIssueTarget: unused, openFindingIssue: unused,
     postFindingComment: async actual => { writes++; assert.deepEqual(actual, command); return delivery.promise },
   })
@@ -61,7 +61,7 @@ test("opening an issue shares pending intent, reads the target in the session an
   let writes = 0
   const feed = createReviewFeed({
     readReviewOverview: async () => ({ findings: { items: [finding], nextCursor: null }, flags: { items: [], nextCursor: null } }),
-    readFindingDetail: async () => ({ summary: finding, initialRevision: evidence, currentRevision: evidence, comments: [] }), readFlagDetail: unused,
+    readFindingDetail: async () => ({ summary: finding, initialRevision: evidence, currentRevision: evidence, comments: [], issues: [] }), readFlagDetail: unused,
     decideFlag: unused, postFindingComment: unused,
     readFindingIssueTarget: async (findingId, signal) => {
       assert.equal(findingId, finding.id)
@@ -87,6 +87,37 @@ test("opening an issue shares pending intent, reads the target in the session an
   feed.dispose()
   await assert.rejects(feed.openFindingIssue(command), error => (error as Error).name === "AbortError")
   await assert.rejects(feed.readFindingIssueTarget(finding.id), error => (error as Error).name === "AbortError")
+})
+
+test("an incomplete history keeps evidence and cached receipts while issue recovery stays uncertain", async () => {
+  const comment: FindingCommentReceipt = { findingId: finding.id, revisionId: revision.id, operationKey: "retained-comment",
+    status: "Uncertain", body: "Exact comment", placement: null, comment: null, message: null, postedAt: null }
+  const issue: FindingIssueReceipt = { findingId: finding.id, revisionId: revision.id, operationKey: "retained-issue",
+    title: "Existing issue attempt", body: "Exact issue text", confirmedVisibility: "Private", status: "Uncertain",
+    issue: null, message: null, openedAt: null }
+  const retained: FindingDetail = { summary: finding, initialRevision: evidence, currentRevision: evidence, comments: [comment], issues: [issue] }
+  let response = retained
+  const feed = createReviewFeed({
+    readReviewOverview: async () => snapshot([], null), readFindingDetail: async () => response, readFlagDetail: unused,
+    decideFlag: unused, postFindingComment: unused, readFindingIssueTarget: unused, openFindingIssue: unused,
+  })
+  await feed.start()
+  await feed.readDetail("Finding", finding.id)
+  response = { ...retained, comments: [], issues: [], publicationHistoryUnavailable: { comments: true, issues: true } }
+  await assert.rejects(feed.readIssueAttempts(finding.id), /Issue history is unavailable/)
+  const cached = feed.getSnapshot().findingDetails[finding.id]
+  assert.deepEqual(cached.comments, [comment])
+  assert.deepEqual(cached.issues, [issue])
+  const [row] = reviewRows(projectReviews([], [], [cached]), "findings")
+  assert.equal(row.content.evidenceLoaded, true)
+  assert.equal(reviewPublicationStatus(row), "History unavailable")
+
+  response = { ...retained, comments: [], publicationHistoryUnavailable: { comments: true, issues: false } }
+  assert.deepEqual(await feed.readIssueAttempts(finding.id), [issue])
+  response = retained
+  await feed.readDetail("Finding", finding.id)
+  assert.equal(feed.getSnapshot().findingDetails[finding.id].publicationHistoryUnavailable, undefined)
+  feed.dispose()
 })
 
 async function overviewSettled(feed: ReturnType<typeof createReviewFeed>) {
@@ -198,7 +229,7 @@ test("a detail opened during initial overview loading survives that overview res
 
 test("a navigation detail started during a pending decision survives its automatic refresh", async () => {
   const write = deferred<FlagDecisionReceipt>()
-  const detail = deferred<{ summary: FindingSummary; initialRevision: EvidenceRevision; currentRevision: EvidenceRevision }>()
+  const detail = deferred<FindingDetail>()
   const outside = { ...finding, id: "outside-page" }
   const feed = createReviewFeed({ postFindingComment: unused, readFindingIssueTarget: unused, openFindingIssue: unused,
     readReviewOverview: async () => snapshot(), decideFlag: async () => write.promise,
@@ -210,7 +241,7 @@ test("a navigation detail started during a pending decision survives its automat
   write.resolve(receipt)
   assert.deepEqual(await decision, receipt)
   await overviewSettled(feed)
-  detail.resolve({ summary: outside, initialRevision: evidence, currentRevision: evidence })
+  detail.resolve({ summary: outside, initialRevision: evidence, currentRevision: evidence, comments: [], issues: [] })
   await navigation
   assert.equal(feed.getSnapshot().findingDetails[outside.id].summary.id, outside.id)
   assert.deepEqual(feed.getSnapshot().selectedDetail, { record: { id: outside.id, kind: "Finding" }, status: "ready" })

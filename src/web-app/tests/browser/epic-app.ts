@@ -41,7 +41,9 @@ if (params.has("view")) {
   const catalogRelease = params.has("holdCatalog") ? new Promise<void>((resolve) => {
     window.addEventListener("release-index-catalog", () => resolve(), { once: true })
   }) : undefined
-  type TestStep = { id: string; label: string; description: string; position: number }
+  // Tool results are complete, as the server sends them: an empty member is null, never left out.
+  type TestStep = { id: string; label: string; description: string; position: number; retiredAtUtc: null }
+  const rootFlow = (id: string, name: string) => ({ id, name, parentFlowId: null, position: null, structureVersion: 0 })
   const scenarioFixture: Scenario[] = [
     { title: "CRM", section: "Opportunity creation", group: "Intake", sectionOrder: 0 },
     { title: "MEZ", section: "Opportunity creation", group: "Intake", sectionOrder: 0 },
@@ -75,22 +77,23 @@ if (params.has("view")) {
       startingFacts: { preconditions: diagram ? ["Order data is available."] : [], assumptions: [] },
       interaction: { participant: "Sales", trigger: "A request arrives", informationUsed: [], actions: [] },
       successfulOutcome: diagram ? ["The order is recorded."] : [],
-      alternativeOutcomes: diagram ? [{ title: "Invalid connection", outcome: "Create a CRM task." }] : [],
+      alternativeOutcomes: diagram ? [{ title: "Invalid connection", outcome: "Create a CRM task.", unresolved: null }] : [],
       openQuestions: diagram ? [{ question: "When is the order ready?", blocks: "The handoff." }] : [],
       sourceSections: "Opportunity & Quote process",
-      placement: { section, group, sectionOrder, position, isGroupOverview }, processDiagram: diagram,
+      placement: { section, group: group ?? null, sectionOrder, position, isGroupOverview: isGroupOverview ?? false },
+      processDiagram: diagram ?? null,
     },
   }))
   const catalogKey = "epic-designer-reorder-fixture"
   const storedScenarios = reorderView ? sessionStorage.getItem(catalogKey) : null
   const scenarios: Scenario[] = storedScenarios ? JSON.parse(storedScenarios) : scenarioFixture
   const flows = new Map(scenarios.map(scenario => [scenario.id, {
-    flow: { id: scenario.id, name: scenario.title, structureVersion: 0 },
-    steps: [{ id: scenario.id, label: "Verify current state", description: "Read the saved record.", position: 0 }] as TestStep[],
+    flow: rootFlow(scenario.id, scenario.title),
+    steps: [{ id: scenario.id, label: "Verify current state", description: "Read the saved record.", position: 0, retiredAtUtc: null }] as TestStep[],
     directChildPositions: [] as number[],
   }]))
   const externalOrder = flows.get("External order")!
-  externalOrder.steps.push({ id: "validate-connection", label: "Validate the connection", description: "Check the connection data.", position: 1 })
+  externalOrder.steps.push({ id: "validate-connection", label: "Validate the connection", description: "Check the connection data.", position: 1, retiredAtUtc: null })
   if (params.has("childOnly")) {
     externalOrder.steps = []
     externalOrder.directChildPositions.push(0)
@@ -109,7 +112,7 @@ if (params.has("view")) {
       const scenario = scenarios.find(item => item.id === "External order")!
       scenario.title = "External order refreshed"
       scenario.version++
-      delete scenario.narrative.processDiagram
+      scenario.narrative.processDiagram = null
       externalOrder.flow.structureVersion++
       externalOrder.steps[0].label = "Verify refreshed order"
     }, { once: true })
@@ -197,10 +200,13 @@ if (params.has("view")) {
       if (request.workspaceId !== zulu.id || request.domainId !== "pricing") throw new Error("Incorrect scenario scope.")
       const previous = scenarios.find(item => item.id === request.id)
       if (request.expectedVersion !== previous?.version) throw new Error("Incorrect scenario version.")
-      const saved = { id: request.id, title: request.title, narrative: request.narrative,
-        processFlowId: previous?.processFlowId ?? request.newProcessFlowId, version: (previous?.version ?? -1) + 1 }
+      const { placement, processDiagram } = request.narrative
+      const saved = { id: request.id, title: request.title,
+        narrative: { ...request.narrative, processDiagram: processDiagram ?? null,
+          placement: placement ? { ...placement, group: placement.group ?? null, isGroupOverview: placement.isGroupOverview ?? false } : null },
+        processFlowId: previous?.processFlowId ?? request.newProcessFlowId ?? null, version: (previous?.version ?? -1) + 1 }
       if (saved.processFlowId && !previous) {
-        flows.set(saved.processFlowId, { flow: { id: saved.processFlowId, name: saved.title, structureVersion: 0 }, steps: [], directChildPositions: [] })
+        flows.set(saved.processFlowId, { flow: rootFlow(saved.processFlowId, saved.title), steps: [], directChildPositions: [] })
       }
       if (previous) scenarios[scenarios.indexOf(previous)] = saved
       else scenarios.push(saved)
@@ -284,7 +290,7 @@ if (params.has("view")) {
       document.body.dataset.implementationReads = JSON.stringify(implementationReads)
       if (args?.workspaceId !== zulu.id || args.updateId !== implementation.id) throw new Error("Incorrect implementation update scope.")
       return { content: [], structuredContent: { locations: [{
-        relativePath: "src/Orders/ExternalOrderHandler.cs", startLine: 24, endLine: 26,
+        relativePath: "src/Orders/ExternalOrderHandler.cs", archiveEntryPath: null, startLine: 24, endLine: 26,
         lastChangedCommit: "1ea92a64" + "2".repeat(32), explanation: "The handler copies the validated delivery point.", excerpt,
       }, ...(workItemView ? [{
         relativePath: "canvas/SignQuote.msapp", archiveEntryPath: "Src/SignQuote.pa.yaml", startLine: 42, endLine: 42,
@@ -293,12 +299,12 @@ if (params.has("view")) {
       }] : [])] } }
     }
     if (designScenarios && name === "designer_flow_save") {
-      const request = args?.request as { id: string; expectedVersion: number; steps: TestStep[] }
+      const request = args?.request as { id: string; expectedVersion: number; steps: Omit<TestStep, "retiredAtUtc">[] }
       const result = flows.get(request.id)!
       if (request.expectedVersion !== result.flow.structureVersion) throw new Error("Incorrect flow version.")
       const positions = [...result.directChildPositions, ...request.steps.map(step => step.position)]
       if (new Set(positions).size !== positions.length) throw new Error("Steps and child flows share one position order.")
-      result.steps = request.steps
+      result.steps = request.steps.map(step => ({ ...step, retiredAtUtc: null }))
       result.flow.structureVersion++
       return { content: [], structuredContent: result }
     }

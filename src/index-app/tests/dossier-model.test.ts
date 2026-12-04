@@ -46,11 +46,11 @@ test("Topics groups top-level entries and each parent orders its children", () =
 
 test("navigation search keeps ancestors of matching pages and the children of matching groups", () => {
   const pages = dossierPagesByParent([
-    { pageId: "architecture", revisionId: "1", title: "Architecture LLM reviews" },
-    { pageId: "intent", revisionId: "2", title: "Intent and review judgment", parentPageId: "architecture" },
-    { pageId: "cost", revisionId: "3", title: "Selective retrieval and review cost", parentPageId: "architecture" },
-    { pageId: "extra", revisionId: "4", title: "Budget notes", parentPageId: "cost" },
-    { pageId: "unrelated", revisionId: "5", title: "Other notes" },
+    { pageId: "architecture", revisionId: "1", title: "Architecture LLM reviews", parentPageId: null, hasContent: true },
+    { pageId: "intent", revisionId: "2", title: "Intent and review judgment", parentPageId: "architecture", hasContent: true },
+    { pageId: "cost", revisionId: "3", title: "Selective retrieval and review cost", parentPageId: "architecture", hasContent: true },
+    { pageId: "extra", revisionId: "4", title: "Budget notes", parentPageId: "cost", hasContent: true },
+    { pageId: "unrelated", revisionId: "5", title: "Other notes", parentPageId: null, hasContent: true },
   ])
 
   const byChild = filterDossierPages(pages, "budget")

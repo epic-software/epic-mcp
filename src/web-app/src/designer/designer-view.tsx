@@ -8,14 +8,13 @@ import { ThemeProvider } from "@epic/web-ui/components/theme-provider"
 import { ThemeSwitch } from "@epic/web-ui/components/theme-switch"
 
 import { callDesigner, DesignerRefreshContext, useDesignerData } from "./designer-gateway"
+import type { ContextDefinition, DesignerWorkspace as Workspace } from "./designer-payloads"
 import { ScenarioNavigation } from "./scenario-navigation"
 import { ScenarioEditor } from "./scenario-editor"
 import { ScenarioDetail } from "./scenario-detail"
 import { ScenarioDiagramProvider } from "./scenario-diagram"
 import { scenarioSections, type Scenario, type ScenarioPlacement, type ScenarioScope, type ScenarioSection } from "./scenario-model"
 
-type Workspace = { id: string; name: string }
-type ContextDefinition = { id: string; name: string; purpose: string }
 type DesignerViewProps = { app: App; moduleControl?: ReactNode; workspaceId?: string }
 type DesignerControls = Pick<ComponentProps<typeof AppLayout>, "moduleControl" | "actions" | "sidebarControl">
 
@@ -32,7 +31,7 @@ function DesignerCatalog({ app, moduleControl, workspaceId, onRefresh }: Designe
   const [hostTheme, setHostTheme] = useState(() => app.getHostContext()?.theme)
   const [selectedWorkspaceId, setSelectedWorkspaceId] = useState(workspaceId)
   const [sidebarExpanded, setSidebarExpanded] = useState(true)
-  const [catalog, , refreshError] = useDesignerData<{ workspaces: Workspace[] }>(app, "designer_workspace_list", {}, { retainOnUnavailable: true })
+  const [catalog, , refreshError] = useDesignerData(app, "designer_workspace_list", {}, { retainOnUnavailable: true })
   const workspaces = catalog?.data?.workspaces ?? []
   const workspace = selectedWorkspaceId === undefined ? workspaces[0] : workspaces.find(item => item.id === selectedWorkspaceId)
   const workspaceUnavailable = Boolean(catalog?.data && selectedWorkspaceId !== undefined && !workspace)
@@ -75,7 +74,7 @@ function DesignerWorkspace({ app, controls, workspace, workspaces, onSelectWorks
   catalogLoading: boolean
   catalogError?: string
 }) {
-  const [result] = useDesignerData<{ domains: ContextDefinition[] }>(app, "designer_domain_list", { workspaceId: workspace?.id }, { enabled: Boolean(workspace) })
+  const [result] = useDesignerData(app, "designer_domain_list", { workspaceId: workspace?.id }, { enabled: Boolean(workspace) })
   const contexts = result?.data?.domains ?? []
   const [selectedId, setSelectedId] = useState("")
   const active = contexts.find(context => context.id === selectedId) ?? (contexts.length === 1 ? contexts[0] : undefined)
@@ -130,7 +129,7 @@ function DesignerContext({ app, context, scope, selector, layout, refreshError }
   layout: DesignerControls & Pick<ComponentProps<typeof AppLayout>, "module" | "workspaceNavigation">
   refreshError?: string
 }) {
-  const [result, setResult] = useDesignerData<{ scenarios: Scenario[] }>(app, "designer_scenario_list", scope)
+  const [result, setResult] = useDesignerData(app, "designer_scenario_list", scope)
   const scenarios = result?.data?.scenarios ?? []
   const [selectedId, setSelectedId] = useState<string>()
   const [editor, setEditor] = useState<{ id: string; scenario?: Scenario; placement?: ScenarioPlacement }>()
@@ -170,13 +169,13 @@ function DesignerContext({ app, context, scope, selector, layout, refreshError }
     setOrderStatus({ kind: "saving" })
     try {
       const request = { ...scope, section: section.title, order: ordered.map(item => ({ id: item.id, expectedVersion: item.version })) }
-      const saved = await callDesigner<{ scenarios: Scenario[] }>(app, "designer_scenario_reorder", { request })
+      const saved = await callDesigner(app, "designer_scenario_reorder", { request })
       updateScenarios(saved.scenarios)
       setOrderStatus({ kind: "saved" })
     } catch (failure) {
       let message = failure instanceof Error ? failure.message : "Scenario order could not be saved."
       try {
-        const refreshed = await callDesigner<{ scenarios: Scenario[] }>(app, "designer_scenario_list", scope)
+        const refreshed = await callDesigner(app, "designer_scenario_list", scope)
         updateScenarios(refreshed.scenarios)
       } catch {
         message += " Reload Designer before trying again."

@@ -46,7 +46,8 @@ export function createReviewFeed(gateway: ReviewGateway) {
     const detail = await gateway.readFindingDetail(findingId, signal)
     signal.throwIfAborted()
     if (queries.isCurrent(signal)) state.finding(detail)
-    return detail.issues ?? []
+    if (detail.publicationHistoryUnavailable?.issues) throw new Error("Issue history is unavailable.")
+    return detail.issues
   }
   async function decideFlag(id: string, verdict: FlagVerdict, expectedRevisionId: string): Promise<FlagDecisionReceipt> {
     const signal = queries.requireSession()

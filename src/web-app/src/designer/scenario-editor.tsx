@@ -45,7 +45,7 @@ export function ScenarioEditor({ app, scope, draft, onClose, onSaved }: {
     setSaving(true)
     setError("")
     try {
-      const scenario = await callDesigner<Scenario>(app, "designer_scenario_save", { request: {
+      const scenario = await callDesigner(app, "designer_scenario_save", { request: {
         ...scope, id: draft.id, title: String(fields.get("title")), newProcessFlowId, expectedVersion: draft.scenario?.version,
         narrative: {
           businessPurpose: narrativeText(fields.get("purpose"), original?.businessPurpose),

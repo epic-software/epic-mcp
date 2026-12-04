@@ -5,5 +5,5 @@ export interface DossierDestination { workspaceId: string; shortKey: string }
 
 export function saveDossier(gateway: Pick<IndexGateway, "call">, destination: DossierDestination,
   draft: DossierDraft): Promise<DossierEntry> {
-  return gateway.call<DossierEntry>("dossierSave", { ...destination, draft })
+  return gateway.call("dossierSave", { ...destination, draft })
 }

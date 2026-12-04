@@ -1,7 +1,7 @@
-import { useRef, useState, useSyncExternalStore } from "react"
+import { useCallback, useRef, useState, useSyncExternalStore } from "react"
 import { createRoot } from "react-dom/client"
 import { ThemeProvider } from "@epic/web-ui/components/theme-provider"
-import { ReviewPage } from "@/components/review-page"
+import { ReviewPage, type ReviewPageFeed } from "@/components/review-page"
 import { emptyReviewFilters, findingDetail, parseReviewRoute } from "@/lib/finding-navigation"
 import type { FindingCommentReceipt, FindingIssueReceipt, FindingIssueTarget, OpenFindingIssue, PostFindingComment, RepositoryVisibility } from "@/lib/review-contracts"
 import type { ReviewWorkspaceViewModel } from "@/viewmodels/findings"
@@ -34,7 +34,6 @@ const seededIssues: FindingIssueReceipt[] = [
   ...(params.has("issueEarlierUncertain") ? [{ ...seededIssue, operationKey: "seeded-uncertain", status: "Uncertain" as const, issue: null,
     message: "The issue may have been opened. Check the repository before opening another issue.", openedAt: null }] : []),
 ]
-async function readDetail() { if (params.has("error")) throw new Error("Evidence unavailable") }
 function subscribeToRoute(onChange: () => void) {
   window.addEventListener("hashchange", onChange)
   return () => window.removeEventListener("hashchange", onChange)
@@ -53,6 +52,38 @@ function Quickview() {
   const [issueTargetReadCount, setIssueTargetReadCount] = useState(0)
   const issueTargetReads = useRef(0)
   const issueWrites = useRef(0)
+  const [commentHistoryAvailable, setCommentHistoryAvailable] = useState(!params.has("missingCommentHistory"))
+  const [issueHistoryAvailable, setIssueHistoryAvailable] = useState(!params.has("missingIssueHistory"))
+  const commentHistoryReads = useRef(0)
+  const issueHistoryReads = useRef(0)
+  const [newEvidence, setNewEvidence] = useState(false)
+  const readDetail: ReviewPageFeed["readDetail"] = useCallback(async (_kind, id, signal) => {
+    if (params.has("error")) throw new Error("Evidence unavailable")
+    if (id !== "FND-001") return
+    const read = ++commentHistoryReads.current
+    if (read === 2 && params.has("historyRetryRace")) {
+      try {
+        await new Promise<void>(resolve => window.addEventListener("release-comment-history-retry", () => resolve(), { once: true }))
+        signal?.throwIfAborted()
+        setCommentHistoryAvailable(false)
+        setNewEvidence(false)
+      } finally {
+        window.dispatchEvent(new CustomEvent("comment-history-retry-finished", { detail: signal?.aborted === true }))
+      }
+      return
+    }
+    signal?.throwIfAborted()
+    if (read === 1 && params.has("historyMissingOnOpen")) setCommentHistoryAvailable(false)
+    if (read > 1) {
+      setCommentHistoryAvailable(true)
+      if (params.has("historyRetryRace")) setNewEvidence(true)
+    }
+  }, [])
+  async function readIssueAttempts() {
+    if (!issueHistoryAvailable && ++issueHistoryReads.current === 1) throw new Error("Issue history is unavailable.")
+    setIssueHistoryAvailable(true)
+    return issues
+  }
   async function postComment(command: PostFindingComment): Promise<FindingCommentReceipt> {
     setRequests(current => [...current, structuredClone(command)])
     if (params.has("delayed")) await new Promise(resolve => setTimeout(resolve, 1000))
@@ -90,16 +121,20 @@ function Quickview() {
     if (params.has("issueResponseLost")) throw new Error("Response lost after dispatch")
     return receipt
   }
-  const liveModel = { ...model, commentPublications: publications, issuePublications: issues }
+  const liveModel = { ...model, commentPublications: publications, issuePublications: issues,
+    contentRevisions: newEvidence ? model.contentRevisions.map(content => content.id === current.id
+      ? { ...content, title: "Refreshed Finding evidence" } : content) : model.contentRevisions,
+    findings: model.findings.map(finding => finding.id === "FND-001" && (!commentHistoryAvailable || !issueHistoryAvailable)
+      ? { ...finding, publicationHistoryUnavailable: { comments: !commentHistoryAvailable, issues: !issueHistoryAvailable } } : finding) }
   const detail = route?.record?.kind === "Finding" ? findingDetail(liveModel, route.record.id) : null
-  const finding = detail ? { detail, issueActions: { onReadIssueTarget: readIssueTarget, onOpenIssue: openIssue, onReadIssueAttempts: async () => issues } } : undefined
+  const feed: ReviewPageFeed = { model: liveModel, detailStatus: "ready", retryDetail: async () => {},
+    overviewLoading: false, loadError: false, refreshFailedAfterDecision: false, refresh: async () => {}, hasMore: false, loadMore: async () => {},
+    decideFlag: async () => { throw new Error("Unexpected decision") }, decisionAttempts: {}, readDetail,
+    postComment,
+    readIssueTarget, openIssue, readIssueAttempts }
   return <>
-    <ReviewPage model={liveModel} route={route} finding={finding}
-      flag={null} detailStatus="ready" onRetryDetail={async () => {}}
-      collection="findings" filters={filters} setFilters={setFilters} grouping={grouping} setGrouping={setGrouping}
-      overviewLoading={false} loadError={false} refreshFailedAfterDecision={false} onRefresh={async () => {}} hasMore={false} onLoadMore={async () => {}}
-      onDecideFlag={async () => { throw new Error("Unexpected decision") }} decisionAttempts={{}} onReadDetail={readDetail}
-      onPostComment={postComment}
+    <ReviewPage route={route} collection="findings" feed={feed}
+      listView={{ filters, setFilters, grouping, setGrouping }} finding={detail} flag={null}
       openLink={async url => { if (params.has("blockedLink")) throw new Error("Blocked"); setUrl(url) }} />
     <output aria-label="Issue requests">{JSON.stringify(issueRequests)}</output>
     <output aria-label="Issue target reads">{issueTargetReadCount}</output>

@@ -60,8 +60,12 @@ test("repository browsing stays read-only and review and detail calls preserve t
   const controller = new AbortController()
   const requests: unknown[] = []
   const identity = { repository: { provider: "example", organization: "team", nativeRepositoryId: "repo" }, reference: "external:review/42" }
-  const summary = { identity, number: null, createdBy: "Alex Morgan", description: "Provider description", isLocal: true }
-  const repositories = [{ repositoryId: "repo", pullRequests: [{ ...summary, isLocal: false }] }]
+  const summary = { identity, number: null, externalReference: "review/42", title: null, createdBy: "Alex Morgan", description: "Provider description",
+    status: null, isDraft: null, webUrl: null, observedAtUtc: "2026-11-12T10:00:00Z", isLocal: true }
+  const repositories = [{ workspaceName: "Workspace", repositoryName: "Repository", shortName: null, checkoutPath: null, repositoryId: "repo",
+    loadError: null, pullRequests: [{ ...summary, isLocal: false }] }]
+  const details = { summary, createdBy: "Alex Morgan", sourceBranch: "feature", targetBranch: "main", description: null, mergeStatus: "succeeded",
+    requiredApprovals: null, activeThreads: 0, resolvedThreads: 0, commentCount: 4, commits: [], changes: [], reviewers: [], policies: [] }
   const gateway = createMcpWorkspaceGateway({
     async openLink() { throw new Error("Unexpected external link.") },
     async callServerTool(request, options) {
@@ -76,7 +80,7 @@ test("repository browsing stays read-only and review and detail calls preserve t
       }
       if (request.name === "reviews_pull_request_detail") {
         assert.equal(options?.signal, controller.signal)
-        return { content: [], structuredContent: { repositoryId: "repo", repositoryName: "Repository", details: { summary, commentCount: 4 } } }
+        return { content: [], structuredContent: { repositoryId: "repo", repositoryName: "Repository", details } }
       }
       assert.equal(options?.signal, controller.signal)
       return { content: [], structuredContent: summary }
@@ -162,8 +166,10 @@ test("Workspace alone does not call Reviews catalog or membership tools", async 
 })
 
 test("an unavailable Reviews membership read preserves provider browsing and exposes a separate review error", async () => {
-  const repositories = [{ repositoryId: "repo", pullRequests: [{
-    identity: { repository: { provider: "ado", organization: "team", nativeRepositoryId: "native" }, reference: "number:42" }, isLocal: false,
+  const repositories = [{ workspaceName: "Workspace", repositoryName: "Repository", shortName: null, checkoutPath: null, repositoryId: "repo", loadError: null, pullRequests: [{
+    identity: { repository: { provider: "ado", organization: "team", nativeRepositoryId: "native" }, reference: "number:42" },
+    number: 42, externalReference: null, title: null, createdBy: null, description: null, status: null, isDraft: null, webUrl: null,
+    observedAtUtc: "2026-11-12T10:00:00Z", isLocal: false,
   }] }]
   const gateway = createMcpWorkspaceGateway({
     async openLink() { return {} },
@@ -205,7 +211,8 @@ test("selected commit comparisons and suggestions preserve repository scope and 
     async openLink() { return {} },
     async callServerTool(request, options) {
       calls.push([request, options?.signal])
-      return { content: [], structuredContent: request.name === "repository_commits_list" ? commits : changes }
+      return { content: [], structuredContent: request.name === "repository_commits_list" ? commits
+        : request.name === "repository_changes_patch" ? { state: "empty", text: null } : changes }
     },
   }, "workspace")
   assert.deepEqual(await gateway.listRepositoryCommits("repo", "Change", controller.signal), commits)
@@ -223,18 +230,31 @@ test("review overview continuations detail reads and explicit verdicts preserve 
   const controller = new AbortController()
   const requests: unknown[] = []
   const receipt = { flagId: "flag", verdict: "Accepted", findingId: "finding", decidedBy: "Reviewer", decidedAt: "2026-11-12T10:00:00Z" }
-  const snapshot = { findings: { items: [], nextCursor: null }, flags: { items: [], nextCursor: 42 } }
+  const revision = { id: "revision", repositoryKey: "REPO", title: "Concern", description: "Consequence", severity: "High" }
+  const evidence = { ...revision,
+    evidence: { reporter: null, claimAssessment: null, codeExcerpts: null, chainOfEvents: null, reproduction: null, citations: null },
+    presentation: { primaryCodeExcerptId: null, claimRationale: null, likelihood: null } }
+  const record = { scope: { repositoryId: "repository", repositoryName: null, pullRequest: null }, revision: { ...revision, reporter: null } }
+  const raisedBy = { name: "Raiser", raisedAt: "2026-11-12T09:00:00Z", flagDisplayId: "FLG-1" }
+  const finding = { summary: { ...record, id: "finding", displayId: "FND-1", initialRevisionId: "revision", sourceFlagId: "flag", raisedBy,
+    createdAt: "2026-11-12T10:00:00Z", updatedAt: "2026-11-12T10:00:00Z", hasPostedComment: false },
+    initialRevision: evidence, currentRevision: evidence, comments: [], issues: [] }
+  const commit = "4f8a2c17cfc14e1dad44cf103ebc2edc19c74207"
+  const source = { branch: "feature/retry", commit, commitUrl: `https://github.com/billing/queue/commit/${commit}` }
+  const flag = { summary: { ...record, id: "flag", displayId: "FLG-1", status: "Accepted", raisedBy, source, decision: receipt }, revision: evidence }
+  const snapshot = { findings: { items: [], nextCursor: null }, flags: { items: [flag.summary], nextCursor: 42 } }
   const gateway = createMcpWorkspaceGateway({
     async openLink() { throw new Error("Unexpected link") },
     async callServerTool(request, options) {
       requests.push(request)
       if (request.name !== "workspace_flag_decide") assert.equal(options?.signal, controller.signal)
-      return { content: [], structuredContent: request.name === "workspace_findings_list" ? snapshot : request.name === "workspace_flag_decide" ? receipt : { id: "detail" } }
+      return { content: [], structuredContent: request.name === "workspace_findings_list" ? snapshot : request.name === "workspace_flag_decide" ? receipt
+        : request.name === "reviews_finding_detail" ? finding : flag }
     },
   }, "workspace", true)
   assert.deepEqual(await gateway.readReviewOverview({ pageSize: 2, findingCursor: 0, flagCursor: 50 }, controller.signal), snapshot)
-  await gateway.readFindingDetail("finding", controller.signal)
-  await gateway.readFlagDetail("flag", controller.signal)
+  assert.deepEqual(await gateway.readFindingDetail("finding", controller.signal), finding)
+  assert.deepEqual(await gateway.readFlagDetail("flag", controller.signal), flag)
   assert.deepEqual(await gateway.decideFlag("flag", "Accepted", "reviewed-revision"), receipt)
   assert.deepEqual(requests, [
     { name: "workspace_findings_list", arguments: { workspaceId: "workspace", pageSize: 2, findingCursor: 0, flagCursor: 50 } },
@@ -275,7 +295,10 @@ test("Finding comment publication forwards exact text placement operation key wo
   const requests: unknown[] = []
   const command = { findingId: "finding", revisionId: "revision", operationKey: "stable-operation", body: "Exact **text**\r\n\r\nEvidence.",
     placement: { path: "src/file.cs", startLine: 3, endLine: 5, sourceRevision: "head" } }
-  const receipt = { ...command, status: "Posted", comment: null, message: null, postedAt: "2026-11-14T10:00:00Z" }
+  const receipt = { ...command, status: "Posted", comment: {
+    pullRequest: { repository: { provider: "github", organization: "https://github.com/acme", nativeRepositoryId: "42" }, reference: "number:7" },
+    kind: 1, commentId: "17", threadId: null,
+  }, message: null, postedAt: "2026-11-14T10:00:00Z" }
   const gateway = createMcpWorkspaceGateway({
     async openLink() { throw new Error("Unexpected link") },
     async callServerTool(request, options) { requests.push(request); assert.equal(options?.signal, signal); return { content: [], structuredContent: receipt } },

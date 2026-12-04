@@ -38,7 +38,7 @@ export function ScenarioDetail({ app, scope, scenario, onSaved, onEdit }: {
     setCreating(true)
     setFlowError("")
     try {
-      onSaved(await callDesigner<Scenario>(app, "designer_scenario_save", { request: {
+      onSaved(await callDesigner(app, "designer_scenario_save", { request: {
         ...scope, id: scenario.id, title: scenario.title, narrative, expectedVersion: scenario.version,
         newProcessFlowId: crypto.randomUUID(),
       } }))

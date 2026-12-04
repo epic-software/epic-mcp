@@ -10,7 +10,7 @@ import { Label } from "@epic/web-ui/components/label"
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@epic/web-ui/components/select"
 import { Textarea } from "@epic/web-ui/components/textarea"
 
-import { indexDestination, indexKey, indexView, type IndexCatalog, type IndexDocument, type IndexFolder, type IndexLocation, type KnowledgeIndex } from "./index-navigation"
+import { indexDestination, indexKey, indexView, type IndexCatalog, type IndexDocument, type IndexLocation, type KnowledgeIndex } from "./index-navigation"
 
 import { type IndexGateway } from "./gateway"
 import { IndexLayout, type WorkspaceNavigation } from "./index-layout"
@@ -32,7 +32,7 @@ function DocumentReader({ index, document, gateway }: { index: KnowledgeIndex; d
 
   useEffect(() => {
     const abort = new AbortController()
-    void gateway.call<{ markdown: string }>("read", {
+    void gateway.call("read", {
       workspaceId: index.workspaceId, shortKey: index.shortKey, documentId: document.id,
     }, abort.signal).then((result) => {
       if (!abort.signal.aborted) setMarkdown(result.markdown)
@@ -83,7 +83,7 @@ export function IndexApp({ gateway, workspaceScope }: { gateway: IndexGateway; w
 
   useEffect(() => {
     const abort = new AbortController()
-    void callIndex<IndexCatalog>("catalog", {}, abort.signal).then((result) => {
+    void callIndex("catalog", {}, abort.signal).then((result) => {
       if (!abort.signal.aborted) setCatalog(result)
     }).catch((error: unknown) => {
       if (!abort.signal.aborted) setLoadError(errorMessage(error))
@@ -110,14 +110,14 @@ export function IndexApp({ gateway, workspaceScope }: { gateway: IndexGateway; w
     try {
       const target = { workspaceId: targetIndex.workspaceId, shortKey: targetIndex.shortKey, documentId: document.id }
       if (suggestTitle === undefined && document.title === document.originalFileName.slice(0, -3)) {
-        const { markdown } = await callIndex<{ markdown: string }>("read", target)
+        const { markdown } = await callIndex("read", target)
         suggestTitle = documentTitle(cleanMarkdown(markdown)) !== document.title
       }
       const { requestId, delivery } = await gateway.requestSummary({ ...target, suggestTitle: suggestTitle ?? false })
       if (delivery === "rejected") throw new Error("The host declined the summary request.")
       setUploadNotice(delivery === "accepted" ? "Summary requested in the conversation." : "Summary delivery is uncertain. Check the conversation before retrying.")
       for (let attempt = 0; attempt < 40; attempt++) {
-        const status = await callIndex<{ completed: boolean; description: string; title: string }>("summaryStatus", { requestId })
+        const status = await callIndex("summaryStatus", { requestId })
         if (status.completed) {
           setCatalog((current) => current && {
             ...current,
@@ -139,7 +139,7 @@ export function IndexApp({ gateway, workspaceScope }: { gateway: IndexGateway; w
 
   async function refreshUpload(pending: { index: KnowledgeIndex; result: UploadResult; suggestTitle: boolean }) {
     try {
-      const refreshed = await callIndex<IndexCatalog>("catalog")
+      const refreshed = await callIndex("catalog")
       setCatalog(refreshed)
       setUnreadUpload(undefined)
       const { receipt, created } = pending.result
@@ -172,13 +172,13 @@ export function IndexApp({ gateway, workspaceScope }: { gateway: IndexGateway; w
     setActionError("")
     try {
       if (action === "index") {
-        const saved = await callIndex<KnowledgeIndex>("create", {
+        const saved = await callIndex("create", {
           workspaceId, shortKey: field("shortKey"), title: field("title"), description: field("description"),
         })
         setCatalog((current) => current && { ...current, indexes: [...current.indexes, saved] })
         navigate({ view: "workspace", workspaceId: saved.workspaceId }, saved.workspaceId)
       } else if (index && action === "folder") {
-        const saved = await callIndex<IndexFolder>("createFolder", {
+        const saved = await callIndex("createFolder", {
           workspaceId: index.workspaceId, shortKey: index.shortKey, name: field("name"),
         })
         setCatalog((current) => current && { ...current, folders: [...current.folders, saved] })
@@ -191,7 +191,7 @@ export function IndexApp({ gateway, workspaceScope }: { gateway: IndexGateway; w
           workspaceId: index.workspaceId, shortKey: index.shortKey, folderId: uploadFolder,
           ...upload, description: "",
         })
-        const result = await callIndex<UploadResult>("upload", request)
+        const result = await callIndex("upload", request)
         setAction(undefined)
         navigate({ view: "sources", key: indexKey(index), documentId: result.receipt.documentId })
         setUploadNotice("Markdown uploaded.")
@@ -246,7 +246,7 @@ export function IndexApp({ gateway, workspaceScope }: { gateway: IndexGateway; w
       sidebar={indexRail} workspace={workspace} workspaceNavigation={workspaceNavigation}
       activeIndex={index} indexes={dossierIndexes} catalog={catalog} gateway={gateway} onEditingChange={setEditingDossier}
       onHome={openDashboard} onIndex={(item) => navigate({ view: "index", key: indexKey(item) })}
-      refreshCatalog={async () => setCatalog(await callIndex<IndexCatalog>("catalog"))}
+      refreshCatalog={async () => setCatalog(await callIndex("catalog"))}
       onSources={(item) => navigate({ view: "sources", key: indexKey(item) })} />
     : <IndexLayout sidebar={indexRail} onHome={openDashboard} workspaceNavigation={workspaceNavigation}
       crumbs={index ? trail.map(({ title, destination }) => ({

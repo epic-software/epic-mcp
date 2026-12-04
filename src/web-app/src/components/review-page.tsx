@@ -41,55 +41,45 @@ export function ReviewDetailNavigation({ kind, id, ids }: { kind: "Finding" | "F
   )
 }
 
-export function ReviewPage({
-  route,
-  finding,
-  flag,
-  detailStatus,
-  onRetryDetail,
-  collection,
-  model,
-  overviewLoading,
-  loadError,
-  refreshFailedAfterDecision,
-  onRefresh,
-  filters,
-  setFilters,
-  grouping,
-  setGrouping,
-  onDecideFlag,
-  onReadDetail,
-  hasMore,
-  onLoadMore,
-  openLink,
-  onPostComment,
-  decisionAttempts,
-}: {
-  route: ReturnType<typeof parseReviewRoute>
-  finding?: { detail: FindingDetailViewModel; issueActions: Omit<FindingIssueActions, "receipts"> }
-  flag: ReviewRowViewModel | null
-  detailStatus: ReadStatus
-  onRetryDetail: () => Promise<void>
-  collection: ReviewCollection
+/** The review feed as this page reads it. The result of `useReviewFindings` satisfies it. */
+export interface ReviewPageFeed {
   model: ReviewWorkspaceViewModel
+  detailStatus: ReadStatus
   overviewLoading: boolean
   loadError: boolean
   refreshFailedAfterDecision: boolean
-  onRefresh: () => Promise<unknown>
+  hasMore: boolean
+  decisionAttempts: FlagDecisionAttempts
+  refresh: () => Promise<unknown>
+  loadMore: () => Promise<unknown>
+  retryDetail: () => Promise<void>
+  readDetail: (kind: "Finding", id: string, signal?: AbortSignal) => Promise<void>
+  decideFlag: (id: string, verdict: FlagVerdict, expectedRevisionId: string) => Promise<FlagDecisionReceipt>
+  postComment: (command: PostFindingComment) => Promise<FindingCommentReceipt>
+  readIssueTarget: FindingIssueActions["onReadIssueTarget"]
+  openIssue: FindingIssueActions["onOpenIssue"]
+  readIssueAttempts: FindingIssueActions["onReadIssueAttempts"]
+}
+
+/** The filter and grouping state of the review list. It outlives a visit to a detail page. */
+export interface ReviewListView {
   filters: ReviewFilters
   setFilters: Dispatch<SetStateAction<ReviewFilters>>
   grouping: ReviewGrouping
   setGrouping: (grouping: ReviewGrouping) => void
-  onDecideFlag: (id: string, verdict: FlagVerdict, expectedRevisionId: string) => Promise<FlagDecisionReceipt>
-  onReadDetail: (kind: "Finding", id: string, signal?: AbortSignal) => Promise<void>
-  hasMore: boolean
-  onLoadMore: () => Promise<unknown>
+}
+
+export function ReviewPage({ route, collection, feed, listView, finding, flag, openLink }: {
+  route: ReturnType<typeof parseReviewRoute>
+  collection: ReviewCollection
+  feed: ReviewPageFeed
+  listView: ReviewListView
+  finding?: FindingDetailViewModel | null
+  flag: ReviewRowViewModel | null
   openLink: (url: string) => Promise<void>
-  onPostComment: (command: PostFindingComment) => Promise<FindingCommentReceipt>
-  decisionAttempts: FlagDecisionAttempts
 }) {
-  const detail = finding?.detail
-  const detailRow = detail ? reviewRows(model, model.archivedFindingIds.includes(detail.finding.id) ? "archive" : "findings").find(row => row.kind === "Finding" && row.id === detail.finding.id) : undefined
+  const { model, detailStatus, overviewLoading, loadError, refreshFailedAfterDecision } = feed
+  const detailRow = finding ? reviewRows(model, model.archivedFindingIds.includes(finding.finding.id) ? "archive" : "findings").find(row => row.kind === "Finding" && row.id === finding.finding.id) : undefined
   const record = route?.record
   return (
     <>
@@ -97,31 +87,29 @@ export function ReviewPage({
         {(loadError || refreshFailedAfterDecision) && <p role="alert">{refreshFailedAfterDecision
           ? "The Flag decision was saved. Could not refresh reviews. Refresh the list to load the latest Findings."
           : "Could not load the review list."}</p>}
-        <Button variant="outline" disabled={overviewLoading} onClick={() => void onRefresh()}>Refresh reviews</Button>
+        <Button variant="outline" disabled={overviewLoading} onClick={() => void feed.refresh()}>Refresh reviews</Button>
       </div>}
       <div hidden={!route || Boolean(record)} className="min-w-0">
         <FindingsPage
           model={model}
           collection={collection}
-          filters={filters}
-          setFilters={setFilters}
-          grouping={grouping}
-          setGrouping={setGrouping}
-          onReadDetail={onReadDetail}
+          {...listView}
+          onReadDetail={feed.readDetail}
           openLink={openLink}
-          onPostComment={onPostComment}
+          onPostComment={feed.postComment}
         />
-        {hasMore && <div className="px-6 pb-6"><p className="mb-2 text-xs text-muted-foreground">Filters apply to loaded reviews.</p><Button disabled={overviewLoading} onClick={() => void onLoadMore()}>Load more reviews</Button></div>}
+        {feed.hasMore && <div className="px-6 pb-6"><p className="mb-2 text-xs text-muted-foreground">Filters apply to loaded reviews.</p><Button disabled={overviewLoading} onClick={() => void feed.loadMore()}>Load more reviews</Button></div>}
       </div>
       {record && detailStatus === "failed" && <div className="space-y-2 px-6 pt-4">
         <p role="alert">Could not load this {record.kind}.</p>
-        <Button variant="outline" onClick={() => void onRetryDetail()}>Retry loading {record.kind}</Button>
+        <Button variant="outline" onClick={() => void feed.retryDetail()}>Retry loading {record.kind}</Button>
       </div>}
-      {finding && detailRow && <FindingDetailPage key={finding.detail.finding.id} detail={finding.detail} openLink={openLink}
-        receipts={detailRow.issuePublications ?? []} {...finding.issueActions} />}
+      {finding && detailRow && <FindingDetailPage key={finding.finding.id} detail={finding} openLink={openLink}
+        receipts={detailRow.issuePublications ?? []} onReadIssueTarget={feed.readIssueTarget}
+        onOpenIssue={feed.openIssue} onReadIssueAttempts={feed.readIssueAttempts} />}
       {flag && <FlagDetailPage key={flag.id} flag={flag} detailStatus={detailStatus}
-        attempt={decisionAttempts[flag.id]} onDecide={onDecideFlag} openLink={openLink} />}
-      {record && !detail && !flag && detailStatus === "loading" && <p role="status" className="p-6">Loading {record.kind}...</p>}
+        attempt={feed.decisionAttempts[flag.id]} onDecide={feed.decideFlag} openLink={openLink} />}
+      {record && !finding && !flag && detailStatus === "loading" && <p role="status" className="p-6">Loading {record.kind}...</p>}
       {!route && <div className="p-6"><h1 className="text-xl font-semibold">Review page not found</h1></div>}
     </>
   )

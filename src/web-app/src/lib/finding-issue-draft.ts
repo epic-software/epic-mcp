@@ -73,12 +73,22 @@ export function createFindingIssueDraft(source: IssueDraftSource) {
     set({ phase: "uncertain", repositoryUrl: receipt.repositoryUrl ?? state.target?.webUrl ?? state.repositoryUrl,
       message: receipt.message ?? unknown })
   }
-  async function start(receipts: readonly FindingIssueReceipt[]) {
+  async function reloadIssueHistory() {
+    const current = ++generation
+    set({ phase: "loading", message: "" })
+    try {
+      const receipts = await source.readAttempts(source.findingId)
+      if (current === generation) await start(receipts)
+    } catch {
+      if (current === generation) set({ phase: "unavailable", message: "Issue history is unavailable. Try again before opening an issue." })
+    }
+  }
+  async function start(receipts: readonly FindingIssueReceipt[], historyUnavailable = false) {
     const success = receipts.find(receipt => receipt.status === "Opened")
     if (success) return opened(success)
     const pending = receipts.find(receipt => receipt.status === "Uncertain")
     if (pending) await apply(pending)
-    if (!attempt && !followedOperationKey) return loadTarget()
+    if (!attempt && !followedOperationKey) return historyUnavailable ? reloadIssueHistory() : loadTarget()
     if (attempt) set({ phase: "uncertain", title: attempt.title, body: attempt.body, message: unknown })
     else if (!pending) set({ phase: "uncertain", message: unknown })
     await check()
