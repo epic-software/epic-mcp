@@ -156,7 +156,15 @@ jobs:
       - name: Lint web source with Biome
         if: runner.os == 'Linux'
         working-directory: .
-        run: npm run lint:web -- --reporter=github
+        run: npm run lint:web:biome -- --reporter=github
+      - name: Check discarded web Promises
+        if: runner.os == 'Linux'
+        working-directory: .
+        run: npm run lint:web:promises -- --format=github
+      - name: Verify cross-package Promise diagnostics
+        if: runner.os == 'Linux'
+        working-directory: .
+        run: npm run test:web:lint
       - run: npm test
       - name: Test Index components
         run: npm test --prefix ../index-app

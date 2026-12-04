@@ -12,10 +12,10 @@
 
 ## Web lint
 
-- From the repository root, run `npm ci`, `npm ci --prefix src/web-app`, and `npm ci --prefix src/index-app` once per clean install. Biome uses the app dependencies to resolve imported types.
-- Run `npm run lint:web` to check Workspace, Index and shared UI together. Biome checks Promise handling and React hook dependencies, and reports unsafe type usage as warnings. TypeScript still checks both app builds.
-- Biome 2.6.10 resolves the Workspace `@/` alias. Promise inference across the installed `@epic/index-ui` and `@epic/web-ui` packages is incomplete.
-- The Ubuntu Node job blocks on Biome errors before running app tests. Warnings are reported without failing the job. Lint is read-only and the formatter and import organizer are disabled.
+- From the repository root, run `npm ci`, `npm ci --prefix src/web-app`, and `npm ci --prefix src/index-app` once per clean install. The linters use the installed app dependencies to resolve imports.
+- Run `npm run lint:web` to check Workspace, Index and shared UI. Biome checks misplaced Promises and React hook dependencies and warns about unsafe types. Oxlint uses the TypeScript projects for discarded Promises, including calls through the installed Epic UI packages. The compiler still checks both app builds.
+- The Node test runner owns the Promise returned by `node:test` registration. Other Promise calls in test files still go through the rule.
+- The Ubuntu Node job blocks on lint errors before running app tests. Lint is read-only. The formatter and import organizer are disabled.
 
 ## .NET acceptance verification
 

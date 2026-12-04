@@ -15,6 +15,7 @@
 | `./epic.ps1 test -Suite all` | Default .NET, integration, frontend, browser and installer suites | Full repository verification remains an explicit choice. |
 | `./epic.ps1 test -Suite web` | Frontend tests and production builds | Verify frontend changes without publishing hosts. |
 | `./epic.ps1 test -Suite browser` | Browser workflows | Verify rendered interaction through Playwright. |
+| `npm run test:web:lint` | Discarded Promise diagnostics | Verify the lint gate rejects discarded Promises from both installed Epic UI packages and accepts their awaited counterparts. |
 | `./epic.ps1 test -Suite scripts` | Installer and source-update acceptance | Exercise activation, rollback and backup behavior. |
 
 - `test` accepts `-Configuration Debug` or `-Configuration Release`. Debug is the default. Package preparation and process execution use the same configuration.
