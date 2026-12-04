@@ -1,7 +1,9 @@
 import { useState } from "react"
+import { DossierEditor } from "@epic/index-ui/dossier-editor.tsx"
+import { DossierUpload, type DossierUploadDraft } from "@epic/index-ui/dossier-upload.tsx"
 import { DossierPanel } from "@epic/index-ui/dossier-panel.tsx"
 import { newDossier, type DossierDraft, type DossierRead } from "@epic/index-ui/dossier-model.ts"
-import type { IndexGateway } from "@epic/index-ui/gateway.ts"
+import { DossierUploadRejected, type IndexGateway } from "@epic/index-ui/gateway.ts"
 import { catalog, index, indexes, workspace } from "./index-data"
 
 const navigation = { current: workspace, workspaces: [workspace], onSelect() {} }
@@ -44,7 +46,43 @@ export function Dossier() {
   const [{ gateway, saves }] = useState(createDossierFixture)
   return <><DossierPanel sidebar={null} workspace={workspace} workspaceNavigation={navigation}
     activeIndex={index} indexes={indexes} catalog={catalog} gateway={gateway}
+    uploads={new Map()} onUploadChange={() => {}}
     onHome={() => {}} onIndex={() => {}} onSources={() => {}} refreshCatalog={async () => {}} />
     <button onClick={() => document.querySelector("output")!.textContent = JSON.stringify(saves)}>Inspect saves</button>
     <output aria-label="Saved baselines" /></>
+}
+
+export function PinnedDossier({ mixedEndings = false }: { mixedEndings?: boolean }) {
+  const [submitted, setSubmitted] = useState<DossierDraft>()
+  const [initial] = useState<DossierDraft>(() => ({ ...initialDraft,
+    mainPage: { ...initialDraft.mainPage, markdown: mixedEndings ? "A\rX\nB" : "A\r\nB",
+      embeds: [{ statementRevisionId: "claim-revision", offset: mixedEndings ? 4 : 3 }] },
+    statements: [{ id: "claim", revisionId: "claim-revision", markdown: "Pinned observation", sources: [] }],
+  }))
+  return <><DossierEditor initial={initial} documents={[]} onSave={async next => { setSubmitted(next); return dossierEntry(next) }}
+    onSaved={() => {}} onCancel={() => {}} />
+    <output aria-label="Submitted main page">{JSON.stringify(submitted?.mainPage)}</output></>
+}
+
+export function DossierBatch({ rejectRetry = false }: { rejectRetry?: boolean }) {
+  const [draft, setDraft] = useState<DossierUploadDraft>()
+  const [saved, setSaved] = useState<string[]>([])
+  const [attempts, setAttempts] = useState<Record<string, unknown>[]>([])
+  const gateway = {
+    async call(operation: string, args: Record<string, unknown> = {}) {
+      if (operation !== "dossierUpload") throw new Error("Unexpected operation")
+      setAttempts(previous => [...previous, structuredClone(args)])
+      if (args.fileName === "Retry.md") {
+        if (rejectRetry && attempts.length) throw new DossierUploadRejected("Upload access denied.")
+        throw new Error("Publication could not be confirmed")
+      }
+      setSaved(previous => [...previous, String(args.fileName)])
+      return dossierEntry(initialDraft)
+    },
+  } as unknown as IndexGateway
+  return <><DossierUpload scope={{ workspaceId: workspace.id, shortKey: index.shortKey, dossierId: initialDraft.dossierId }}
+    folders={[]} gateway={gateway} needsSummary={false} disabled={false}
+    pending={draft} onPendingChange={setDraft} onUploaded={async () => {}} />
+    <output aria-label="Saved files">{JSON.stringify(saved)}</output>
+    <output aria-label="Upload requests">{JSON.stringify(attempts)}</output></>
 }

@@ -2,10 +2,12 @@ using System.Text;
 using Epic.Database.Migrations;
 using Epic.Index;
 using Epic.Index.Domain;
+using Epic.Mcp.Host;
 using Epic.Workspace.Contracts;
 using Epic.Workspace.Data.Sql;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.EntityFrameworkCore.Metadata;
+using ModelContextProtocol.Protocol;
 
 namespace Epic.ContractTests;
 
@@ -258,6 +260,11 @@ public sealed class IndexStorageContractTests : IDisposable
 
         // Assert
         await Assert.That(act).ThrowsExactly<IndexStorageException>();
+        var app = new IndexTestApplication(store);
+        IndexTestApplication.IndexToolCalls tools = app.Tools(new CapabilityAuthorization(null));
+        CallToolResult uncertain = tools.UploadDossierSource(s_workspace, Index, initial.Id, uploadRevisionId, "Evidence.md", content);
+        await Assert.That(uncertain.IsError).IsTrue();
+        await Assert.That(uncertain.StructuredContent).IsNull();
 
         IndexCatalog catalog = store.Catalog();
         await Assert.That(catalog.Folders).IsEmpty();
@@ -270,6 +277,13 @@ public sealed class IndexStorageContractTests : IDisposable
         DossierEntry committed = Upload();
         await Assert.That(committed.RevisionId).IsEqualTo(uploadRevisionId);
         await Assert.That(Upload()).IsEqualTo(committed);
+        CallToolResult duplicate = tools.UploadDossierSource(s_workspace, Index, initial.Id, Guid.NewGuid(), "Evidence.md", content);
+        await Assert.That(duplicate.IsError).IsTrue();
+        await Assert.That(duplicate.StructuredContent!.Value.GetProperty("writeOutcome").GetString()).IsEqualTo("Rejected");
+        CallToolResult denied = app.Tools(new CapabilityAuthorization("index.read"))
+            .UploadDossierSource(s_workspace, Index, initial.Id, Guid.NewGuid(), "Other.md", content);
+        await Assert.That(denied.IsError).IsTrue();
+        await Assert.That(denied.StructuredContent!.Value.GetProperty("writeOutcome").GetString()).IsEqualTo("Rejected");
         await Assert.That((store.Catalog().Folders.Single()).Name).IsEqualTo("Dossier sources");
         DossierSource source = await Assert.That(dossiers.ReadDossier(s_workspace, Index, initial.Id, null).Sources).HasSingleItem();
         await Assert.That(dossiers.ReadDossierSource(s_workspace, Index, initial.Id, uploadRevisionId, source.Id)).IsEqualTo(Evidence);

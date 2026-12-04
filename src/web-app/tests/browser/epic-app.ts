@@ -1,9 +1,11 @@
 import { AppBridge, PostMessageTransport } from "@modelcontextprotocol/ext-apps/app-bridge"
+import { hostedFlagSource } from "./flag-detail-fixtures"
 import type { Scenario, ScenarioNarrative } from "../../src/designer/scenario-model"
 
 const params = new URLSearchParams(location.search)
 if (params.has("view")) {
-  await import("../../src/main")
+  if (params.get("view") === "index_open") await import("@epic/index-ui/main.tsx")
+  else await import("../../src/main")
 } else {
   const frame = document.createElement("iframe")
   frame.title = "Epic"
@@ -14,9 +16,11 @@ if (params.has("view")) {
     { serverTools: {}, serverResources: {} }, { hostContext: { theme: "light" } })
   const profile = params.get("profile")
   const staleReadonly = profile === "stale-readonly"
-  const guideCatalog = profile === "narrow" || staleReadonly
+  const standalone = profile === "standalone-index"
+  const guideCatalog = profile === "narrow" || staleReadonly || standalone
   const alpha = { id: "workspace-1", name: "Alpha", code: "ALP", repositories: [] }
   const zulu = { id: "workspace-2", name: "Zulu", code: "ZUL", repositories: [] }
+  const workspaceRoute = profile === "workspace-route"
   const workItemView = profile === "designer-work-items"
   const reorderView = profile === "designer-reorder"
   let rejectReorder = params.has("rejectFirstOrder")
@@ -24,7 +28,7 @@ if (params.has("view")) {
   let rejectCatalogRefresh = false
   const designScenarios = profile === "designer-scenarios" || workItemView || reorderView || refreshView
   const designer = profile === "designer" || designScenarios
-  const scoped = profile === "linked-index" || profile === "scoped-index" || profile === "scoped-workspace" || profile === "draft-scope" || designer
+  const scoped = workspaceRoute || profile === "linked-index" || profile === "scoped-index" || profile === "scoped-workspace" || profile === "draft-scope" || designer
   const workspaces = scoped ? [alpha, zulu] : [
     { ...alpha, name: "Research", code: "RSH" },
     ...(guideCatalog ? [{ ...zulu, name: "Operations", code: "OPS" }] : []),
@@ -37,7 +41,18 @@ if (params.has("view")) {
   const workspaceEntry = {
     mode: "setup", firstWorkspace: true, draftId: "fixture-draft", workspaces: [], reviewsAvailable: false,
   }
-  const workspaceContext = { authority: "test", threadId: "thread-1" }
+  const workspaceContext = { authority: "test", threadId: "thread-1", ...(params.has("archiveFlag") ? { projectId: "project-1" } : {}) }
+  const archivedRevision = { id: "archive-revision", repositoryKey: "repo", title: "Archived observation",
+    description: "A reviewed observation.", severity: "Low", reporter: null }
+  const archivedFlag = { id: "archived-flag", displayId: "FLG-0042", revision: archivedRevision,
+    scope: { repositoryId: "repository", repositoryName: "Repository", pullRequest: null }, status: "Dismissed",
+    source: hostedFlagSource, raisedBy: { name: "Reporter", raisedAt: "2026-12-04T10:00:00Z", flagDisplayId: "FLG-0042" },
+    decision: { flagId: "archived-flag", verdict: "Dismissed", findingId: null, decidedBy: "Reviewer", decidedAt: "2026-12-04T11:00:00Z" },
+  }
+  const dossier = { id: "research", revisionId: "dossier-revision", title: "Research brief", description: "" }
+  const dossierUploadRequests: Record<string, unknown>[] = []
+  let activityTime = "malformed"
+  window.addEventListener("restore-activity-time", () => { activityTime = "2026-12-04T10:00:00+00:00" }, { once: true })
   const catalogRelease = params.has("holdCatalog") ? new Promise<void>((resolve) => {
     window.addEventListener("release-index-catalog", () => resolve(), { once: true })
   }) : undefined
@@ -167,6 +182,38 @@ if (params.has("view")) {
   let failIndexCatalog = params.has("failFirstIndexCatalog")
   if (failIndexCatalog) window.addEventListener("restore-index-catalog", () => { failIndexCatalog = false }, { once: true })
   bridge.oncalltool = async ({ name, arguments: args }) => {
+    if (workspaceRoute && name === "workspace_context_link") {
+      if (params.has("linkFailure")) return { isError: true, content: [{ type: "text", text: "Workspace link failed." }] }
+      return { content: [], structuredContent: {
+        workspaceId: args?.confirmed && !params.has("linkMismatch") ? alpha.id : zulu.id,
+        source: "thread", context: workspaceContext, requiresConfirmation: args?.confirmed !== true,
+      } }
+    }
+    if (workspaceRoute && name === "workspace_context_unlink") return { content: [], structuredContent: {
+      workspaceId: alpha.id, source: "project", context: workspaceContext,
+    } }
+    if (workspaceRoute && name === "workspace_findings_list") return { content: [], structuredContent: {
+      findings: { items: [], nextCursor: null }, flags: {
+        items: params.has("archiveFlag") && args?.workspaceId === zulu.id ? [archivedFlag] : [], nextCursor: null,
+      },
+    } }
+    if (workspaceRoute && name === "reviews_flag_detail") return { content: [], structuredContent: {
+      summary: archivedFlag, revision: { ...archivedRevision,
+        evidence: { reporter: null, codeExcerpts: null, chainOfEvents: null, reproduction: null, citations: null },
+        presentation: { primaryCodeExcerptId: null, claimRationale: null, likelihood: null },
+      },
+    } }
+    if (workspaceRoute && name === "reviews_catalog") return { content: [], structuredContent: { repositories: [] } }
+    if (workspaceRoute && name === "reviews_list") return { content: [], structuredContent: { reviews: [] } }
+    if (workspaceRoute && name === "reviews_pull_request_detail") return { content: [], structuredContent: {
+      repositoryId: "repository", repositoryName: "Repository", details: {
+        summary: { identity: args?.identity, title: "Retained pull request", number: 42, externalReference: null,
+          createdBy: "Reporter", description: null, status: "Active", isDraft: false, webUrl: null,
+          observedAtUtc: "2026-12-04T10:00:00Z", isLocal: true },
+        createdBy: "Reporter", sourceBranch: "feature", targetBranch: "main", description: null, mergeStatus: "Unknown",
+        requiredApprovals: null, activeThreads: 0, resolvedThreads: 0, commentCount: 0, commits: [], changes: [], reviewers: [], policies: [],
+      },
+    } }
     if (name === "designer_scenario_list") {
       return { content: [], structuredContent: { scenarios: designScenarios && args?.domainId === "pricing" ? scenarios : [] } }
     }
@@ -317,6 +364,9 @@ if (params.has("view")) {
       }
       return { content: [], structuredContent: { workspaces: profile === "designer-only" ? [] : workspaces } }
     }
+    if (name === "index_catalog" && params.has("invalidIndexCatalog")) {
+      return { content: [], structuredContent: { indexes, folders: [], documents: [] } }
+    }
     if (name === "designer_domain_list") {
       const domains = !designer || params.has("noDesignerContexts") ? []
         : args?.workspaceId === zulu.id ? [{ id: "pricing", name: "GES Pricing", purpose: "Model pricing." }]
@@ -345,7 +395,26 @@ if (params.has("view")) {
       document.documentElement.dataset.savedWorkspace = saved.workspaceId
       return { content: [], structuredContent: saved }
     }
-    if (name === "index_dossier_list") return { content: [], structuredContent: { dossiers: [] } }
+    if (standalone && name === "index_dossier_upload") {
+      const firstForFile = dossierUploadRequests.find(request => request.fileName === args?.fileName)
+      dossierUploadRequests.push({ ...args })
+      document.documentElement.dataset.dossierUploadRequests = JSON.stringify(dossierUploadRequests)
+      if (args?.fileName === "Duplicate.md" || firstForFile && firstForFile.uploadRevisionId !== args?.uploadRevisionId) {
+        return { isError: true, content: [{ type: "text", text: "A document with that filename already exists in this folder." }],
+          structuredContent: { writeOutcome: "Rejected" } }
+      }
+      if (args?.fileName === "Lost.md" && !firstForFile) return { content: [], structuredContent: { ...dossier, revisionId: null } }
+      return { content: [], structuredContent: { ...dossier, revisionId: args?.uploadRevisionId } }
+    }
+    if (standalone && name === "index_dossier_read") return { content: [], structuredContent: {
+      dossier, executiveSummary: "Summary", mainPage: { id: "main-page", revisionId: "page-revision",
+        title: "Main page", markdown: "Text", statements: [] }, subpages: [], sources: [],
+    } }
+    if (standalone && name === "index_dossier_activity") return { content: [], structuredContent: {
+      revisions: [{ revisionId: dossier.revisionId, sequence: 1, createdAtUtc: activityTime, changes: [{ kind: "dossierCreated", subject: null }] }],
+      nextBeforeSequence: null,
+    } }
+    if (name === "index_dossier_list") return { content: [], structuredContent: { dossiers: standalone ? [dossier] : [] } }
     if (name === "workspace_open" && profile === "recovery") {
       return { isError: true, content: [{ type: "text", text: "Unexpected second attempt to open Workspace." }] }
     }
@@ -357,6 +426,8 @@ if (params.has("view")) {
   bridge.oninitialized = async () => {
     const structuredContent = profile === "none" ? { enabledModules: [], module: null }
       : profile === "recovery" ? { enabledModules: ["workspace", "index"], module: "workspace", workspaceError: "Workspace capability denied." }
+      : workspaceRoute ? { enabledModules: ["workspace"], module: "workspace",
+        workspaceEntry: { ...openZulu, reviewsAvailable: true, context: workspaceContext, selectionSource: "thread" } }
       : profile === "scoped-workspace" ? { enabledModules: ["workspace", "index"], module: "workspace", workspaceEntry: openZulu }
       : designer ? {
         enabledModules: ["workspace", "index", "designer"], module: "designer", workspaceContext,
@@ -375,5 +446,7 @@ if (params.has("view")) {
   }
   const target = frame.contentWindow!
   await bridge.connect(new PostMessageTransport(target, target))
-  frame.src = "./epic-app.html?view"
+  const route = params.has("archiveFlag") ? "#review/flags/archived-flag"
+    : workspaceRoute ? "#repositories/repository/pull-requests/github/owner/repository/number%3A42" : ""
+  frame.src = "./epic-app.html?view=" + (standalone ? "index_open" : "epic_open") + route
 }

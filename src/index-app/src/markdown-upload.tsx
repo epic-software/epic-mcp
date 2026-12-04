@@ -60,8 +60,10 @@ export function MarkdownDropzone({ multiple = false, disabled = false, onChoose 
         const files = Array.from(event.dataTransfer.files)
         try {
           if (!files.length) return
-          if (!multiple && files.length !== 1) throw new Error("Drop one Markdown file at a time.")
-          files.forEach(validateFile)
+          if (!multiple) {
+            if (files.length !== 1) throw new Error("Drop one Markdown file at a time.")
+            validateFile(files[0])
+          }
           setError("")
           onChoose(files)
         } catch (failure) {

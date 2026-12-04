@@ -18,6 +18,7 @@ import { IndexMarkdown as Markdown } from "./index-markdown"
 import { cleanMarkdown, documentTitle, MarkdownDropzone, prepareMarkdownUpload } from "./markdown-upload"
 import { createUploadRequest } from "./upload-attempt"
 import { DossierPanel } from "./dossier-panel"
+import type { DossierUploadDraft } from "./dossier-upload"
 
 import type { UploadResult } from "./upload-attempt"
 type Action = "index" | "folder" | "upload"
@@ -69,6 +70,17 @@ export function IndexApp({ gateway, workspaceScope }: { gateway: IndexGateway; w
   })
   const [action, setAction] = useState<Action>()
   const [editingDossier, setEditingDossier] = useState(false)
+  const [dossierUploads, setDossierUploads] = useState<ReadonlyMap<string, DossierUploadDraft>>(() => new Map())
+
+  function changeDossierUpload(key: string, draft: DossierUploadDraft | undefined) {
+    setDossierUploads(current => {
+      const next = new Map(current)
+      if (draft) next.set(key, draft)
+      else next.delete(key)
+      return next
+    })
+  }
+
   // Carry the new scope on return, without abandoning a draft already open in Index.
   if (scope !== workspaceScope && !editingDossier && !action) {
     const staysInWorkspace = indexView(catalog, location).workspace?.id === workspaceScope?.id
@@ -249,6 +261,7 @@ export function IndexApp({ gateway, workspaceScope }: { gateway: IndexGateway; w
     {catalog && workspace && workspaceNavigation && location.view !== "sources" ? <DossierPanel key={visit}
       sidebar={indexRail} workspace={workspace} workspaceNavigation={workspaceNavigation}
       activeIndex={index} indexes={dossierIndexes} catalog={catalog} gateway={gateway} onEditingChange={setEditingDossier}
+      uploads={dossierUploads} onUploadChange={changeDossierUpload}
       onHome={openDashboard} onIndex={(item) => navigate({ view: "index", key: indexKey(item) })}
       refreshCatalog={async () => setCatalog(await callIndex("catalog"))}
       onSources={(item) => navigate({ view: "sources", key: indexKey(item) })} />

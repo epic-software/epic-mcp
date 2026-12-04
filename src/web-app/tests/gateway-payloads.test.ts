@@ -46,7 +46,7 @@ const valid: Record<string, unknown> = {
   reviews_finding_comment_post: comment,
   reviews_finding_issue_target: { repositoryName: "acme/repo", webUrl: "https://github.com/acme/repo", visibility: "Internal", acceptsIssues: true },
   reviews_finding_issue_open: issue,
-  reviews_catalog: { repositories: [catalogEntry] },
+  reviews_catalog: { repositories: [{ ...catalogEntry, reviewError: "Untrusted error from the catalog" }] },
   reviews_list: { reviews: [{ repositoryId: "repository", identity }] },
   reviews_pull_request_review: { ...pull, isLocal: true },
   reviews_pull_request_detail: { repositoryId: "repository", repositoryName: "Repository", details: {
