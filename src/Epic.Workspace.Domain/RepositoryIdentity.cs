@@ -26,7 +26,13 @@ public sealed record RepositoryIdentity(string Provider, string Organization, st
     /// Compares the stable identity within a provider connection, where owner names may change.
     /// </summary>
     public bool HasSameNativeId(RepositoryIdentity? other) =>
-        other is not null && Provider == other.Provider && NativeRepositoryId == other.NativeRepositoryId;
+        other is not null && HasSameNativeId(other.Provider, other.NativeRepositoryId);
+
+    /// <summary>
+    /// Compares the provider and native ID of an observed repository within the selected connection.
+    /// </summary>
+    public bool HasSameNativeId(string provider, string nativeRepositoryId) =>
+        Provider == provider && NativeRepositoryId == nativeRepositoryId;
 
     private static string RequiredText(string value, string parameter)
     {

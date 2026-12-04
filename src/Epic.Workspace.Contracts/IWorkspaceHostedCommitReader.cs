@@ -6,10 +6,25 @@ namespace Epic.Workspace.Contracts;
 public interface IWorkspaceHostedCommitReader
 {
     /// <summary>
-    /// Completes only when the provider confirms the full commit ID in the selected repository.
+    /// Returns the canonical service address, with a trailing slash so it scopes repository routes.
     /// </summary>
-    /// <returns>The canonical service endpoint used to verify the commit.</returns>
-    /// <exception cref="WorkspaceProviderException">The provider did not confirm the requested commit.</exception>
-    /// <exception cref="ArgumentException">The commit is not a full Git object ID.</exception>
-    Task<Uri> VerifyCommitAsync(WorkspaceProviderConnection connection, string nativeRepositoryId, string commit, CancellationToken cancellationToken);
+    /// <inheritdoc cref="IWorkspaceHostedRepositories.NormalizeServiceUrl" />
+    Uri NormalizeServiceUrl(string provider, Uri serviceUrl);
+
+    /// <summary>
+    /// Looks for the full commit ID in the selected repository.
+    /// </summary>
+    /// <remarks>The <paramref name="nativeRepositoryId"/> must be resolved within the selected connection.</remarks>
+    /// <returns>A confirmed match, or null when the provider reports the commit absent or hidden.</returns>
+    /// <exception cref="WorkspaceProviderException">The request failed or the response did not confirm the requested commit.</exception>
+    /// <exception cref="ArgumentNullException">The commit object ID is null.</exception>
+    /// <exception cref="OperationCanceledException">The supplied token was canceled.</exception>
+    Task<HostedCommitMatch?> VerifyCommitAsync(WorkspaceProviderConnection connection, string nativeRepositoryId, GitObjectId commit,
+        CancellationToken cancellationToken);
 }
+
+/// <summary>
+/// Confirms the requested commit even when the response has no usable browser URL.
+/// </summary>
+/// <param name="SuggestedUrl">A provider-supplied URL that Workspace must validate before retention.</param>
+public sealed record HostedCommitMatch(Uri? SuggestedUrl);

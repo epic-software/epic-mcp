@@ -2,6 +2,7 @@ import { useState, type ReactNode } from "react"
 import { CalendarDays, GitBranch, GitCommitHorizontal } from "lucide-react"
 
 import { ConcernSummary } from "@/components/finding-detail-page"
+import { ProviderLink } from "@/components/provider-link"
 import { ChainDetails, CitationDetails, ReproductionDetails } from "@/components/review-evidence"
 import { SeverityBadge } from "@/components/review-primitives"
 import { Badge } from "@/components/ui/badge"
@@ -9,7 +10,7 @@ import { Button } from "@/components/ui/button"
 import { Card, CardContent, CardHeader } from "@/components/ui/card"
 import { Separator } from "@/components/ui/separator"
 import { canDecideFlag, findingHref, formatReviewTimestamp } from "@/lib/finding-navigation"
-import type { FlagDecisionAttempt, FlagDecisionReceipt, FlagVerdict } from "@/lib/review-contracts"
+import type { FlagDecisionAttempt, FlagDecisionReceipt, FlagReviewSource, FlagVerdict } from "@/lib/review-contracts"
 import { ReviewDecisionConflict } from "@/lib/review-feed"
 import type { ReadStatus } from "@/lib/review-state"
 import type { ReviewRowViewModel } from "@/viewmodels/findings"
@@ -20,6 +21,21 @@ function DetailField({ label, children }: { label: ReactNode; children: ReactNod
       <dt className="flex items-center gap-2 text-xs text-muted-foreground">{label}</dt>
       <dd className="wrap-anywhere text-sm">{children}</dd>
     </div>
+  )
+}
+
+function FlagCommit({ source, openLink }: {
+  source: FlagReviewSource | null
+  openLink: (url: string) => Promise<void>
+}) {
+  if (!source?.commitUrl) {
+    return <span className="font-mono">{source?.commit ?? "Unrecorded"}</span>
+  }
+
+  return (
+    <ProviderLink url={source.commitUrl} openLink={openLink} inline title="Open verified commit">
+      <span className="min-w-0 wrap-anywhere text-left font-mono whitespace-normal">{source.commit}</span>
+    </ProviderLink>
   )
 }
 
@@ -70,7 +86,7 @@ export function FlagDetailPage({ flag, detailStatus, attempt, onDecide, openLink
               <span className="font-mono">{source ? source.branch ?? "Unknown" : "Unrecorded"}</span>
             </DetailField>
             <DetailField label={<><GitCommitHorizontal className="size-4" aria-hidden="true" />Commit</>}>
-              <span className="font-mono">{source?.commit ?? "Unrecorded"}</span>
+              <FlagCommit source={source ?? null} openLink={openLink} />
             </DetailField>
             <DetailField label={<><CalendarDays className="size-4" aria-hidden="true" />Raised at</>}>
               {date ? <time dateTime={flag.date}>{date}</time> : "Unrecorded"}

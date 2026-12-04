@@ -3,10 +3,14 @@ using Epic.Reviews.Contracts;
 using Epic.Reviews.Contracts.Evidence;
 using Epic.Reviews.Domain;
 using Epic.Reviews.Domain.Flag;
+using Epic.Testing;
 using Epic.Workspace.Contracts;
 
 namespace Epic.UnitTests;
 
+/// <summary>
+/// Pins <see cref="FlagRegistrationService"/> admission, replay and lock ordering with a fixed clock and owned port doubles.
+/// </summary>
 [Property("Boundary", "Unit")]
 [Property("Requirement", "flag-registration-policy")]
 public sealed class FlagRegistrationServiceTests
@@ -17,21 +21,16 @@ public sealed class FlagRegistrationServiceTests
     private static readonly DateTimeOffset RaisedAt = new(2026, 5, 6, 7, 8, 9, TimeSpan.FromHours(2));
     private static readonly RegisterFlag Request = new("flag-1", Workspace, Repository, "Queue drops a request", "The accepted request is lost.",
         "Flag raiser", "4f8a2c17cfc14e1dad44cf103ebc2edc19c74207", new EvidencePayload(new("Evidence author")), SeverityLevel.High, "Report\nsecond line", Branch: "feature/retry");
-    private readonly FlagStorageDouble _storage = new();
-    private FlagRegistrationService Sut => new(_storage, new WorkspaceCatalog(), new FixedClock(RaisedAt));
 
     [Test]
     public async Task RegisterAsync_NewFlag_AddsOneRaisedFlagInTheRepositoryScopeAtClockTime()
     {
-        // Arrange
         using var caller = new CancellationTokenSource();
-        _storage.NextNumber = 7;
+        var storage = new FlagStorageDouble { NextNumber = 7 };
 
-        // Act
-        RegisteredFlag result = await Sut.RegisterAsync(Request, caller.Token);
+        RegisteredFlag result = await Subject(storage).RegisterAsync(Request, caller.Token);
 
-        // Assert
-        (Guid repositoryId, Flag flag, CancellationToken token) = await Assert.That(_storage.Added).HasSingleItem();
+        (Guid repositoryId, Flag flag, CancellationToken token) = (await Assert.That(storage.Added).HasSingleItem())!;
         await Assert.That(repositoryId).IsEqualTo(Repository);
         await Assert.That(token).IsEqualTo(caller.Token);
         await Assert.That(flag.State).IsEqualTo(FlagState.Raised);
@@ -41,64 +40,64 @@ public sealed class FlagRegistrationServiceTests
         await Assert.That(flag.Source).IsEqualTo(new FlagSource(Request.Branch, Request.Commit));
         await Assert.That(System.Text.Encoding.UTF8.GetString(flag.DraftContentRevision.GetReportBytes())).IsEqualTo("Report\r\nsecond line");
         await Assert.That(result).IsEqualTo(new RegisteredFlag("flag-1", "FLG-0007", "Raised", Request.Title, "High", "flag-flag-1"));
-        await Assert.That(_storage.Begun).IsEqualTo(new FlagId("flag-1"));
-        await Assert.That(_storage.Disposals).IsEqualTo(1);
+        await Assert.That(storage.Begun).IsEqualTo(new FlagId("flag-1"));
+        await Assert.That(storage.Disposals).IsEqualTo(1);
     }
 
+    /// <summary>
+    /// Admission rejects a repository outside the workspace before acquiring the writer lock.
+    /// </summary>
     [Test]
     public async Task RegisterAsync_RepositoryOutsideTheWorkspace_ReportsValidationBeforeTakingTheWriterLock()
     {
-        // Arrange
+        var storage = new FlagStorageDouble();
 
-        // Act
-        Func<Task> act = () =>
-            Sut.RegisterAsync(Request with { RepositoryId = s_foreignRepository }, CancellationToken.None);
-
-        // Assert
-        ReviewValidationException error = (await Assert.That(act).ThrowsExactly<ReviewValidationException>())!;
+        ReviewValidationException error = (await Assert.That(() =>
+            Subject(storage).RegisterAsync(Request with { RepositoryId = s_foreignRepository }, CancellationToken.None)).ThrowsExactly<ReviewValidationException>())!;
 
         await Assert.That(error.Message).Contains("registered in the selected workspace", StringComparison.Ordinal);
-        await Assert.That(_storage.Begun).IsNull();
+        await Assert.That(storage.Begun).IsNull();
     }
 
     [Test]
     public async Task RegisterAsync_InvalidEvidence_ReportsValidationBeforeTakingTheWriterLock()
     {
-        // Arrange
+        var storage = new FlagStorageDouble();
 
-        // Act
-        Func<Task> act = () =>
-            Sut.RegisterAsync(Request with { Title = " " }, CancellationToken.None);
-
-        // Assert
-        ReviewValidationException error = (await Assert.That(act).ThrowsExactly<ReviewValidationException>())!;
+        ReviewValidationException error = (await Assert.That(() =>
+            Subject(storage).RegisterAsync(Request with { Title = " " }, CancellationToken.None)).ThrowsExactly<ReviewValidationException>())!;
 
         // The caller reads the rule, not the name of the parameter that checks it.
         await Assert.That(error.Message).DoesNotContain("(Parameter", StringComparison.Ordinal);
-        await Assert.That(((await Assert.That(error.InnerException).IsAssignableTo<ArgumentException>())!).ParamName).IsNotNull();
-        await Assert.That(_storage.Begun).IsNull();
+        await Assert.That((await Assert.That(error.InnerException).IsAssignableTo<ArgumentException>())!.ParamName).IsNotNull();
+        await Assert.That(storage.Begun).IsNull();
     }
 
+    /// <summary>
+    /// A case-only SHA change can replay the committed receipt without acquiring the writer.
+    /// </summary>
     [Test]
     [Arguments(false)]
     [Arguments(true)]
-    public async Task RegisterAsync_RepeatWithDifferentCommitCasing_ReturnsTheRetainedRegistrationWithoutWriting(bool uppercase)
+    [EpicRequirement("BR-REVIEW-PROVENANCE")]
+    public async Task RegisterAsync_RepeatWithDifferentCommitCasing_ReturnsTheRetainedRegistrationWithoutWriter(bool uppercase)
     {
-        // Arrange
         Flag original = Request.Raise("REPO", RaisedAt.AddDays(-1));
-        _storage.Retained = new(original, Repository, 3);
-
+        var storage = new FlagStorageDouble { Retained = new(original, Repository, 3) };
+        CancellationToken token = TestContext.Current!.Execution.CancellationToken;
         string commit = uppercase ? Request.Commit.ToUpperInvariant() : Request.Commit;
 
-        // Act
-        RegisteredFlag result = await Sut.RegisterAsync(Request with { Commit = commit }, CancellationToken.None);
+        RegisteredFlag result = await Subject(storage).RegisterAsync(Request with { Commit = commit }, token);
 
-        // Assert
         await Assert.That(result.DisplayId).IsEqualTo("FLG-0003");
-        await Assert.That(_storage.Added).IsEmpty();
-        await Assert.That(_storage.Disposals).IsEqualTo(1);
+        await Assert.That((await Assert.That(storage.Lookups).HasSingleItem())!).IsEqualTo((new FlagId(Request.FlagId), token));
+        await Assert.That(storage.Begun).IsNull();
+        await Assert.That(storage.Added).IsEmpty();
     }
 
+    /// <summary>
+    /// Reusing an identity with different admission facts conflicts without saving evidence.
+    /// </summary>
     [Test]
     [Arguments("repository")]
     [Arguments("raiser")]
@@ -108,9 +107,8 @@ public sealed class FlagRegistrationServiceTests
     [Arguments("commit")]
     public async Task RegisterAsync_SameIdentityWithAnotherRegistration_ReportsConflictWithoutWriting(string difference)
     {
-        // Arrange
         Flag original = Request.Raise("REPO", RaisedAt);
-        _storage.Retained = new(original, difference == "repository" ? s_foreignRepository : Repository, 3);
+        var storage = new FlagStorageDouble { Retained = new(original, difference == "repository" ? s_foreignRepository : Repository, 3) };
         RegisterFlag repeat = difference switch
         {
             "raiser" => Request with { RaisedBy = "Somebody else" },
@@ -121,28 +119,21 @@ public sealed class FlagRegistrationServiceTests
             _ => Request
         };
 
-        // Act
-        Func<Task> act = () => Sut.RegisterAsync(repeat, CancellationToken.None);
-
-        // Assert
-        ReviewConflictException error = (await Assert.That(act).ThrowsExactly<ReviewConflictException>())!;
+        ReviewConflictException error = (await Assert.That(() => Subject(storage).RegisterAsync(repeat, CancellationToken.None)).ThrowsExactly<ReviewConflictException>())!;
 
         await Assert.That(error.Message).Contains("different registration", StringComparison.Ordinal);
-        await Assert.That(_storage.Added).IsEmpty();
+        await Assert.That(storage.Added).IsEmpty();
     }
 
     [Test]
     public async Task ReviseAsync_RaisedFlagWithNewRevision_ReplacesTheRevisionAndKeepsRaisingProvenance()
     {
-        // Arrange
         Flag original = Request.Raise("REPO", RaisedAt);
-        _storage.Retained = new(original, Repository, 3);
+        var storage = new FlagStorageDouble { Retained = new(original, Repository, 3) };
 
-        // Act
-        RegisteredFlag result = await Sut.ReviseAsync(Revision("revision-B", "Edited title"), CancellationToken.None);
+        RegisteredFlag result = await Subject(storage).ReviseAsync(Revision("revision-B", "Edited title"), CancellationToken.None);
 
-        // Assert
-        Flag revised = await Assert.That(_storage.Replaced).HasSingleItem();
+        Flag revised = (await Assert.That(storage.Replaced).HasSingleItem())!;
         await Assert.That(revised.DraftContentRevisionId.RevisionId.Value).IsEqualTo("revision-B");
         await Assert.That(revised.Repository.Value).IsEqualTo("REPO");
         await Assert.That(revised.RaisedBy).IsEqualTo(original.RaisedBy);
@@ -154,268 +145,232 @@ public sealed class FlagRegistrationServiceTests
     [Test]
     public async Task ReviseAsync_IdenticalRepeatOfTheCurrentRevision_WritesNothing()
     {
-        // Arrange
         Flag original = Request.Raise("REPO", RaisedAt);
-        _storage.Retained = new(original, Repository, 3);
+        var storage = new FlagStorageDouble { Retained = new(original, Repository, 3) };
         var same = new ReviseFlag("flag-1", Workspace, "flag-flag-1", Request.Title, Request.ShortDescription, Request.Evidence, Request.Severity, Request.ReportMarkdown);
 
-        // Act
-        RegisteredFlag result = await Sut.ReviseAsync(same, CancellationToken.None);
+        RegisteredFlag result = await Subject(storage).ReviseAsync(same, CancellationToken.None);
 
-        // Assert
         await Assert.That(result.RevisionId).IsEqualTo("flag-flag-1");
-        await Assert.That(_storage.Replaced).IsEmpty();
+        await Assert.That(storage.Replaced).IsEmpty();
     }
 
+    /// <summary>
+    /// Missing and out-of-scope flags share the same outcome to preserve workspace isolation.
+    /// </summary>
     [Test]
     [Arguments(false)]
     [Arguments(true)]
     public async Task ReviseAsync_AbsentOrForeignFlag_IsReportedAsNotFound(bool retainedElsewhere)
     {
-        // Arrange
-        _storage.Retained = retainedElsewhere ? new(Request.Raise("REPO", RaisedAt), s_foreignRepository, 3) : null;
+        var storage = new FlagStorageDouble { Retained = retainedElsewhere ? new(Request.Raise("REPO", RaisedAt), s_foreignRepository, 3) : null };
 
-        // Act
-        Func<Task> act = () =>
-            Sut.ReviseAsync(Revision("revision-B", "Edited title"), CancellationToken.None);
-
-        // Assert
-        FlagNotFoundException error = (await Assert.That(act).ThrowsExactly<FlagNotFoundException>())!;
+        FlagNotFoundException error = (await Assert.That(() =>
+            Subject(storage).ReviseAsync(Revision("revision-B", "Edited title"), CancellationToken.None)).ThrowsExactly<FlagNotFoundException>())!;
 
         await Assert.That(error.FlagId).IsEqualTo("flag-1");
-        await Assert.That(_storage.Replaced).IsEmpty();
+        await Assert.That(storage.Replaced).IsEmpty();
     }
 
     [Test]
     public async Task ReviseAsync_FlagWithVerdict_ReportsConflict()
     {
-        // Arrange
         Flag dismissed = Request.Raise("REPO", RaisedAt).Dismiss(new("operation"), "decider", RaisedAt.AddHours(1));
-        _storage.Retained = new(dismissed, Repository, 3);
+        var storage = new FlagStorageDouble { Retained = new(dismissed, Repository, 3) };
 
-        // Act
-        Func<Task> act = () =>
-            Sut.ReviseAsync(Revision("revision-B", "Edited title"), CancellationToken.None);
-
-        // Assert
-        ReviewConflictException error = (await Assert.That(act).ThrowsExactly<ReviewConflictException>())!;
+        ReviewConflictException error = (await Assert.That(() =>
+            Subject(storage).ReviseAsync(Revision("revision-B", "Edited title"), CancellationToken.None)).ThrowsExactly<ReviewConflictException>())!;
 
         await Assert.That(error.Message).Contains("Terminal Flag", StringComparison.Ordinal);
         await Assert.That(error.InnerException).IsTypeOf<InvalidOperationException>();
-        await Assert.That(_storage.Replaced).IsEmpty();
+        await Assert.That(storage.Replaced).IsEmpty();
     }
 
     [Test]
     public async Task ReviseAsync_CurrentRevisionIdentityWithOtherEvidence_ReportsConflict()
     {
-        // Arrange
-        _storage.Retained = new(Request.Raise("REPO", RaisedAt), Repository, 3);
+        var storage = new FlagStorageDouble { Retained = new(Request.Raise("REPO", RaisedAt), Repository, 3) };
 
-        // Act
-        Func<Task> act = () =>
-            Sut.ReviseAsync(Revision("flag-flag-1", "Rewritten title"), CancellationToken.None);
-
-        // Assert
-        ReviewConflictException error = (await Assert.That(act).ThrowsExactly<ReviewConflictException>())!;
+        ReviewConflictException error = (await Assert.That(() =>
+            Subject(storage).ReviseAsync(Revision("flag-flag-1", "Rewritten title"), CancellationToken.None)).ThrowsExactly<ReviewConflictException>())!;
 
         await Assert.That(error.Message).IsEqualTo("A revision identity cannot be rewritten.");
-        await Assert.That(((await Assert.That(error.InnerException).IsTypeOf<ArgumentException>())!).ParamName).IsEqualTo("content");
-        await Assert.That(_storage.Replaced).IsEmpty();
+        await Assert.That((await Assert.That(error.InnerException).IsTypeOf<ArgumentException>())!.ParamName).IsEqualTo("content");
+        await Assert.That(storage.Replaced).IsEmpty();
     }
 
-    [Property("Boundary", "Unit")]
-    [Property("Requirement", "flag-registration-policy")]
-    public sealed class HostedRegistrationTests
+    /// <summary>
+    /// A replay returns the retained registration from the read path without verifying or taking the writer lock.
+    /// </summary>
+    [Test]
+    public async Task RegisterAsync_HostedReplayMatches_ReturnsReceiptWithoutProviderOrWriter()
     {
-        private readonly FlagStorageDouble _storage = new();
-        private readonly HostedVerifier _verifier = new();
-        private FlagRegistrationService Sut => new(_storage, new WorkspaceCatalog(), new FixedClock(RaisedAt), _verifier);
+        CancellationToken token = TestContext.Current!.Execution.CancellationToken;
+        var storage = new FlagStorageDouble { Retained = new(Request.Raise("REPO", RaisedAt), Repository, 3) };
+        var verifier = new HostedVerifier(_ => throw new InvalidOperationException("Replays cannot reach the provider."));
 
-        /// <summary>
-        /// A replay returns the retained registration from the read path without verifying or taking the writer lock.
-        /// </summary>
-        [Test]
-        public async Task RegisterAsync_HostedReplayMatches_ReturnsReceiptWithoutProviderOrWriter(CancellationToken cancellationToken)
+        RegisteredFlag result = await Subject(storage, verifier).RegisterAsync(Request with { Commit = Request.Commit.ToUpperInvariant() }, token);
+
+        await Assert.That(result).IsEqualTo(new RegisteredFlag("flag-1", "FLG-0003", "Raised", Request.Title, "High", "flag-flag-1"));
+        await Assert.That((await Assert.That(storage.Lookups).HasSingleItem())!).IsEqualTo((new FlagId(Request.FlagId), token));
+        await Assert.That(storage.Begun).IsNull();
+        await Assert.That(storage.Added).IsEmpty();
+        await Assert.That(verifier.Requests).IsEmpty();
+    }
+
+    /// <summary>
+    /// A different commit with the same Flag ID conflicts before provider access or writer acquisition.
+    /// </summary>
+    [Test]
+    public async Task RegisterAsync_HostedReplayChangesCommit_ReportsConflictWithoutProviderOrWriter()
+    {
+        CancellationToken token = TestContext.Current!.Execution.CancellationToken;
+        var storage = new FlagStorageDouble { Retained = new(Request.Raise("REPO", RaisedAt), Repository, 3) };
+        var verifier = new HostedVerifier(_ => throw new InvalidOperationException("Conflicting replays cannot reach the provider."));
+
+        ReviewConflictException error = (await Assert.That(() =>
+            Subject(storage, verifier).RegisterAsync(Request with { Commit = new string('b', 40) }, token)).ThrowsExactly<ReviewConflictException>())!;
+
+        await Assert.That(error.Message).Contains("different registration", StringComparison.Ordinal);
+        await Assert.That((await Assert.That(storage.Lookups).HasSingleItem())!).IsEqualTo((new FlagId(Request.FlagId), token));
+        await Assert.That(storage.Begun).IsNull();
+        await Assert.That(storage.Added).IsEmpty();
+        await Assert.That(verifier.Requests).IsEmpty();
+    }
+
+    /// <summary>
+    /// A verifier registered on the host cannot observe a command that fails initial admission.
+    /// </summary>
+    [Test]
+    [Arguments(true)]
+    [Arguments(false)]
+    public async Task RegisterAsync_InvalidCommandWithHostedVerifier_RejectsBeforeStorageOrProvider(bool foreignRepository)
+    {
+        var storage = new FlagStorageDouble();
+        var verifier = new HostedVerifier(_ => throw new InvalidOperationException("Invalid requests cannot reach the provider."));
+        RegisterFlag invalid = foreignRepository ? Request with { RepositoryId = s_foreignRepository } : Request with { Title = " " };
+
+        await Assert.That(() =>
+            Subject(storage, verifier).RegisterAsync(invalid, TestContext.Current!.Execution.CancellationToken)).ThrowsExactly<ReviewValidationException>();
+
+        await Assert.That(storage.Lookups).IsEmpty();
+        await Assert.That(storage.Begun).IsNull();
+        await Assert.That(storage.Added).IsEmpty();
+        await Assert.That(verifier.Requests).IsEmpty();
+    }
+
+    /// <summary>
+    /// A provider observation cannot qualify a different commit even when the verifier labels it successful.
+    /// </summary>
+    [Test]
+    public async Task RegisterAsync_VerifierReturnsDifferentSha_RejectsWithoutWriting()
+    {
+        CancellationToken token = TestContext.Current!.Execution.CancellationToken;
+        var storage = new FlagStorageDouble();
+        string differentCommit = new('b', 40);
+        var observed = new VerifiedHostedCommit(new("github", "https://github.com/team", "784"),
+            new("https://github.com/"), differentCommit, CommitUrl: null);
+        var verification = HostedCommitVerification.Verified(observed);
+        var verifier = new HostedVerifier(_ => Task.FromResult(verification));
+
+        InvalidOperationException error = (await Assert.That(() =>
+            Subject(storage, verifier).RegisterAsync(Request, token)).ThrowsExactly<InvalidOperationException>())!;
+
+        await Assert.That(error.Message).Contains("different commit", StringComparison.Ordinal);
+        (Guid workspaceId, Guid repositoryId, string commit, _) = (await Assert.That(verifier.Requests).HasSingleItem())!;
+        await Assert.That((workspaceId, repositoryId, commit)).IsEqualTo((Workspace, Repository, Request.Commit));
+        await Assert.That(storage.Added).IsEmpty();
+        await Assert.That(storage.Disposals).IsEqualTo(1);
+    }
+
+    /// <summary>
+    /// A pending provider read delays writer acquisition, and the eventual write uses the original caller token.
+    /// </summary>
+    [Test]
+    public async Task RegisterAsync_HostedVerificationIsPending_AcquiresWriterOnlyAfterTheReadCompletes()
+    {
+        using var caller = CancellationTokenSource.CreateLinkedTokenSource(TestContext.Current!.Execution.CancellationToken);
+        caller.CancelAfter(TimeSpan.FromSeconds(5));
+        var entered = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        var release = new TaskCompletionSource<HostedCommitVerification>(TaskCreationOptions.RunContinuationsAsynchronously);
+        var storage = new FlagStorageDouble();
+        var verifier = new HostedVerifier(token =>
         {
-            // Arrange
-            _storage.Retained = new(Request.Raise("REPO", RaisedAt), Repository, 3);
+            entered.SetResult();
+            return release.Task.WaitAsync(token);
+        });
 
-            // Act
-            RegisteredFlag result = await Sut.RegisterAsync(Request with { Commit = Request.Commit.ToUpperInvariant() }, cancellationToken);
-
-            // Assert
-            await Assert.That(result).IsEqualTo(new RegisteredFlag("flag-1", "FLG-0003", "Raised", Request.Title, "High", "flag-flag-1"));
-            await Assert.That(_storage.Lookups.Single()).IsEqualTo((new FlagId(Request.FlagId), cancellationToken));
-            await Assert.That(_storage.Begun).IsNull();
-            await Assert.That(_storage.Added).IsEmpty();
-            await Assert.That(_verifier.Requests).IsEmpty();
+        Task<RegisteredFlag> registration = Subject(storage, verifier).RegisterAsync(Request, caller.Token);
+        try
+        {
+            await Task.WhenAny(registration, entered.Task).WaitAsync(caller.Token);
+            await Assert.That(entered.Task.IsCompletedSuccessfully).IsTrue();
+            await Assert.That(registration.IsCompleted).IsFalse();
+            await Assert.That(storage.Begun).IsNull();
+        }
+        finally
+        {
+            release.SetResult(HostedCommitVerification.Unavailable);
+            // Drain the operation before releasing the fixture without replacing a failed ordering assertion.
+            await ((Task)registration).WaitAsync(TimeSpan.FromSeconds(5))
+                .ConfigureAwait(ConfigureAwaitOptions.SuppressThrowing | ConfigureAwaitOptions.ContinueOnCapturedContext);
         }
 
-        /// <summary>
-        /// A different commit with the same Flag ID conflicts before provider access or writer acquisition.
-        /// </summary>
-        [Test]
-        public async Task RegisterAsync_HostedReplayChangesCommit_ReportsConflictWithoutProviderOrWriter(CancellationToken cancellationToken)
+        await registration.WaitAsync(TimeSpan.FromSeconds(5), TestContext.Current!.Execution.CancellationToken);
+        await Assert.That((await Assert.That(storage.Lookups).HasSingleItem())!).IsEqualTo((new FlagId(Request.FlagId), caller.Token));
+        (Guid workspaceId, Guid repositoryId, string commit, CancellationToken verificationToken) = (await Assert.That(verifier.Requests).HasSingleItem())!;
+        await Assert.That((workspaceId, repositoryId, commit)).IsEqualTo((Workspace, Repository, Request.Commit));
+        await Assert.That(verificationToken.CanBeCanceled).IsTrue();
+        await Assert.That(verificationToken).IsNotEqualTo(caller.Token);
+        (Guid repository, Flag flag, CancellationToken writeToken) = (await Assert.That(storage.Added).HasSingleItem())!;
+        await Assert.That((repository, flag.Id, writeToken)).IsEqualTo((Repository, new FlagId(Request.FlagId), caller.Token));
+    }
+
+    /// <summary>
+    /// Canceling the caller while verification waits stops the read and propagates the caller token before any write.
+    /// </summary>
+    [Test]
+    public async Task RegisterAsync_CallerCancelsDuringVerification_PropagatesCancellationWithoutWriter()
+    {
+        using var caller = CancellationTokenSource.CreateLinkedTokenSource(TestContext.Current!.Execution.CancellationToken);
+        var pendingProvider = new TaskCompletionSource<HostedCommitVerification>(TaskCreationOptions.RunContinuationsAsynchronously);
+        var entered = new TaskCompletionSource<CancellationToken>(TaskCreationOptions.RunContinuationsAsynchronously);
+        var storage = new FlagStorageDouble();
+        var verifier = new HostedVerifier(token =>
         {
-            // Arrange
-            _storage.Retained = new(Request.Raise("REPO", RaisedAt), Repository, 3);
-
-            // Act
-            Func<Task> act = () =>
-                Sut.RegisterAsync(Request with { Commit = new string('b', 40) }, cancellationToken);
-
-            // Assert
-            ReviewConflictException error = (await Assert.That(act).ThrowsExactly<ReviewConflictException>())!;
-
-            await Assert.That(error.Message).Contains("different registration", StringComparison.Ordinal);
-            await Assert.That(_storage.Lookups.Single()).IsEqualTo((new FlagId(Request.FlagId), cancellationToken));
-            await Assert.That(_storage.Begun).IsNull();
-            await Assert.That(_storage.Added).IsEmpty();
-            await Assert.That(_verifier.Requests).IsEmpty();
+            entered.SetResult(token);
+            return pendingProvider.Task.WaitAsync(token);
+        });
+        Task<RegisteredFlag> registration = Subject(storage, verifier).RegisterAsync(Request, caller.Token);
+        CancellationToken verificationToken;
+        try
+        {
+            verificationToken = await entered.Task.WaitAsync(TimeSpan.FromSeconds(5), TestContext.Current!.Execution.CancellationToken);
+        }
+        finally
+        {
+            await caller.CancelAsync();
         }
 
-        /// <summary>
-        /// A verifier registered on the host cannot observe a command that fails initial admission.
-        /// </summary>
-        [Test]
-        [Arguments(true)]
-        [Arguments(false)]
-        public async Task RegisterAsync_InvalidCommandWithHostedVerifier_RejectsBeforeStorageOrProvider(bool foreignRepository, CancellationToken cancellationToken)
-        {
-            // Arrange
-            RegisterFlag invalid = foreignRepository ? Request with { RepositoryId = s_foreignRepository } : Request with { Title = " " };
+        OperationCanceledException error = (await Assert.That(() =>
+            registration.WaitAsync(TimeSpan.FromSeconds(5), TestContext.Current!.Execution.CancellationToken)).Throws<OperationCanceledException>())!;
 
-            // Act
-            Func<Task> act = () =>
-                Sut.RegisterAsync(invalid, cancellationToken);
-
-            // Assert
-            await Assert.That(act).ThrowsExactly<ReviewValidationException>();
-
-            await Assert.That(_storage.Lookups).IsEmpty();
-            await Assert.That(_storage.Begun).IsNull();
-            await Assert.That(_storage.Added).IsEmpty();
-            await Assert.That(_verifier.Requests).IsEmpty();
-        }
-
-        /// <summary>
-        /// A provider observation cannot qualify a different commit even when the verifier labels it successful.
-        /// </summary>
-        [Test]
-        public async Task RegisterAsync_VerifierReturnsDifferentSha_RejectsWithoutWriting(CancellationToken cancellationToken)
-        {
-            // Arrange
-            string differentCommit = new('b', 40);
-            var observed = new VerifiedHostedCommit(new("github", "https://github.com/team", "784"),
-                new("https://github.com/"), differentCommit);
-            var verification = HostedCommitVerification.Verified(observed);
-            _verifier.Respond = _ => Task.FromResult(verification);
-
-            // Act
-            Func<Task> act = () =>
-                Sut.RegisterAsync(Request, cancellationToken);
-
-            // Assert
-            InvalidOperationException error = (await Assert.That(act).ThrowsExactly<InvalidOperationException>())!;
-
-            await Assert.That(error.Message).Contains("different commit", StringComparison.Ordinal);
-            (Guid workspaceId, Guid repositoryId, string commit, _) = await Assert.That(_verifier.Requests).HasSingleItem();
-            await Assert.That((workspaceId, repositoryId, commit)).IsEqualTo((Workspace, Repository, Request.Commit));
-            await Assert.That(_storage.Added).IsEmpty();
-            await Assert.That(_storage.Disposals).IsEqualTo(1);
-        }
-
-        /// <summary>
-        /// A pending provider read keeps the SQLite writer available and the eventual write uses the original caller token.
-        /// </summary>
-        [Test]
-        public async Task RegisterAsync_HostedVerificationIsPending_AcquiresWriterOnlyAfterTheReadCompletes(CancellationToken cancellationToken)
-        {
-            // Arrange
-            using var caller = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken);
-            caller.CancelAfter(TimeSpan.FromSeconds(5));
-            var entered = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
-            var release = new TaskCompletionSource<HostedCommitVerification>(TaskCreationOptions.RunContinuationsAsynchronously);
-            _verifier.Respond = token =>
-            {
-                entered.SetResult();
-                return release.Task.WaitAsync(token);
-            };
-
-            Task<RegisteredFlag> registration = Sut.RegisterAsync(Request, caller.Token);
-            bool readPrecededWrite;
-
-            // Act
-            try
-            {
-                await Task.WhenAny(registration, entered.Task).WaitAsync(caller.Token);
-                readPrecededWrite = entered.Task.IsCompletedSuccessfully && !registration.IsCompleted && _storage.Begun is null;
-            }
-            finally
-            {
-                release.SetResult(HostedCommitVerification.Unavailable);
-                await registration;
-            }
-
-            // Assert
-            await Assert.That(readPrecededWrite).IsTrue();
-            await Assert.That(_storage.Lookups.Single()).IsEqualTo((new FlagId(Request.FlagId), caller.Token));
-            (Guid workspaceId, Guid repositoryId, string commit, CancellationToken verificationToken) = await Assert.That(_verifier.Requests).HasSingleItem();
-            await Assert.That((workspaceId, repositoryId, commit)).IsEqualTo((Workspace, Repository, Request.Commit));
-            await Assert.That(verificationToken.CanBeCanceled).IsTrue();
-            await Assert.That(verificationToken).IsNotEqualTo(caller.Token);
-            await Assert.That((_storage.Added.Single()).Token).IsEqualTo(caller.Token);
-        }
-
-        /// <summary>
-        /// Canceling the caller while verification waits stops the read and propagates the caller token before any write.
-        /// </summary>
-        [Test]
-        public async Task RegisterAsync_CallerCancelsDuringVerification_PropagatesCancellationWithoutWriter(CancellationToken cancellationToken)
-        {
-            // Arrange
-            using var caller = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken);
-            var pendingProvider = new TaskCompletionSource<HostedCommitVerification>(TaskCreationOptions.RunContinuationsAsynchronously);
-            var entered = new TaskCompletionSource<CancellationToken>(TaskCreationOptions.RunContinuationsAsynchronously);
-            _verifier.Respond = token =>
-            {
-                entered.SetResult(token);
-                return pendingProvider.Task.WaitAsync(token);
-            };
-            Task<RegisteredFlag> registration = Sut.RegisterAsync(Request, caller.Token);
-            CancellationToken verificationToken;
-            try
-            {
-                verificationToken = await entered.Task.WaitAsync(TimeSpan.FromSeconds(5), cancellationToken);
-            }
-            finally
-            {
-                await caller.CancelAsync();
-            }
-
-            // Act
-            Func<Task> act = () =>
-                registration.WaitAsync(TimeSpan.FromSeconds(5), cancellationToken);
-
-            // Assert
-            OperationCanceledException error = (await Assert.That(act).Throws<OperationCanceledException>())!;
-
-            await Assert.That(error.CancellationToken).IsEqualTo(caller.Token);
-            await Assert.That(verificationToken.IsCancellationRequested).IsTrue();
-            await Assert.That(verificationToken).IsNotEqualTo(caller.Token);
-            await Assert.That(_storage.Begun).IsNull();
-            await Assert.That(_storage.Added).IsEmpty();
-        }
+        await Assert.That(error.CancellationToken).IsEqualTo(caller.Token);
+        await Assert.That(verificationToken.IsCancellationRequested).IsTrue();
+        await Assert.That(verificationToken).IsNotEqualTo(caller.Token);
+        await Assert.That((await Assert.That(verifier.Requests).HasSingleItem())!).IsEqualTo((Workspace, Repository, Request.Commit, verificationToken));
+        await Assert.That(storage.Begun).IsNull();
+        await Assert.That(storage.Added).IsEmpty();
     }
 
     private static ReviseFlag Revision(string revisionId, string title) =>
         new("flag-1", Workspace, revisionId, title, "Edited consequence.", new EvidencePayload(new("Evidence author")), SeverityLevel.Low, "Edited report");
 
-    private sealed class HostedVerifier : IWorkspaceHostedCommitVerifier
-    {
-        internal Func<CancellationToken, Task<HostedCommitVerification>> Respond { get; set; } =
-            _ => throw new InvalidOperationException("Unexpected hosted commit verification.");
+    private static FlagRegistrationService Subject(FlagStorageDouble storage, IWorkspaceHostedCommitVerifier? verifier = null) =>
+        new(storage, new WorkspaceCatalog(), new FixedClock(RaisedAt), verifier ?? LocalOnlyHostedCommitVerifier.Instance);
 
+    private sealed class HostedVerifier(Func<CancellationToken, Task<HostedCommitVerification>> verify) : IWorkspaceHostedCommitVerifier
+    {
         /// <summary>
         /// Records the requests and caller tokens that reached verification.
         /// </summary>
@@ -427,14 +382,14 @@ public sealed class FlagRegistrationServiceTests
         public Task<HostedCommitVerification> VerifyAsync(Guid workspaceId, Guid repositoryId, string commit, CancellationToken cancellationToken)
         {
             Requests.Add((workspaceId, repositoryId, commit, cancellationToken));
-            return Respond(cancellationToken);
+            return verify(cancellationToken);
         }
     }
 
     private sealed class FlagStorageDouble : IFlagRegistrationStorageService
     {
-        internal RetainedFlag? Retained { get; set; }
-        internal long NextNumber { get; set; } = 1;
+        internal RetainedFlag? Retained { get; init; }
+        internal long NextNumber { get; init; } = 1;
         internal List<(Guid RepositoryId, Flag Flag, CancellationToken Token)> Added { get; } = [];
         internal List<Flag> Replaced { get; } = [];
         internal FlagId? Begun { get; private set; }

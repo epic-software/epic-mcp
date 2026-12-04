@@ -1,4 +1,5 @@
 import { expect, test } from "@playwright/test"
+import { hostedFlagSource, localFlagSource } from "./flag-detail-fixtures"
 
 const flagRoute = "#review/flags/flag%2Fretry"
 
@@ -11,8 +12,10 @@ for (const [theme, width] of [["dark", 390], ["light", 1440]] as const) {
     expect(new URL(page.url()).hash).toBe(flagRoute)
     const detail = page.getByRole("article", { name: "Retry drops the payload" })
     await expect(detail).toBeVisible()
-    await expect(detail.getByText("feature/retry", { exact: true })).toBeVisible()
-    await expect(detail.getByText("4f8a2c17cfc14e1dad44cf103ebc2edc19c74207", { exact: true })).toBeVisible()
+    await expect(detail.getByText(localFlagSource.branch, { exact: true })).toBeVisible()
+    await expect(detail.getByText(localFlagSource.commit, { exact: true })).toBeVisible()
+    await expect(detail.getByRole("button", { name: localFlagSource.commit, exact: true })).toHaveCount(0)
+    await expect(detail.locator("dd").filter({ hasText: /^Repository$/ })).toBeVisible()
     await expect(detail.locator("time")).toHaveAttribute("datetime", "2026-11-12T10:00:00Z")
     await expect(detail.getByText("Retry constructs an empty replacement.")).toBeVisible()
     await expect(detail.getByText("Retry a job with stored input.")).toBeVisible()
@@ -39,6 +42,42 @@ for (const [theme, width] of [["dark", 390], ["light", 1440]] as const) {
     await expect(page.getByRole("link", { name: "Details FLG-1" })).toBeVisible()
   })
 }
+
+for (const [theme, width] of [["light", 320], ["dark", 639], ["light", 1440]] as const) {
+  test(`${theme} Flag opens its verified commit through the host at ${width}px`, async ({ page }) => {
+    await page.setViewportSize({ width, height: 900 })
+    await page.emulateMedia({ colorScheme: theme, reducedMotion: "reduce" })
+    await page.goto("/?mode=flag-detail&hostedCommit" + flagRoute)
+    const detail = page.getByRole("article", { name: "Retry drops the payload" })
+    const trigger = page.getByRole("button", { name: hostedFlagSource.commit, exact: true })
+
+    await trigger.press("Enter")
+
+    await expect(page.getByLabel("Opened link")).toHaveText(hostedFlagSource.commitUrl)
+    expect((await trigger.boundingBox())?.height).toBeGreaterThanOrEqual(24)
+    const field = detail.locator("dd").filter({ has: trigger })
+    expect(await field.evaluate(node => node.scrollWidth <= node.clientWidth)).toBe(true)
+  })
+}
+
+test("a blocked Flag commit link offers the retained URL for copying", async ({ page }) => {
+  await page.setViewportSize({ width: 320, height: 900 })
+  await page.emulateMedia({ colorScheme: "dark", reducedMotion: "reduce" })
+  await page.goto("/?mode=flag-detail&hostedCommit&blockedLink" + flagRoute)
+  const detail = page.getByRole("article", { name: "Retry drops the payload" })
+  const trigger = page.getByRole("button", { name: hostedFlagSource.commit, exact: true })
+  const field = detail.locator("dd").filter({ has: trigger })
+
+  await trigger.press("Enter")
+
+  const alert = field.getByRole("alert")
+  await expect(alert).toContainText("The host could not open this link.")
+  const url = field.getByRole("textbox", { name: "Provider URL" })
+  await expect(url).toBeVisible()
+  await expect(url).toHaveValue(hostedFlagSource.commitUrl)
+  await expect(url).toHaveJSProperty("readOnly", true)
+  expect(await field.evaluate(node => node.scrollWidth <= node.clientWidth)).toBe(true)
+})
 
 test("a failed direct Flag read can be retried before a decision", async ({ page }) => {
   await page.goto("/?mode=flag-detail&readError" + flagRoute)

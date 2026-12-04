@@ -720,7 +720,7 @@ public sealed class ReviewsStorageContractTests : IDisposable
             Issues = new SqliteFindingIssuePublicationStorage(UnitOfWork);
             Query = new SqliteReviewQueryService(UnitOfWork, catalog);
             Findings = new FindingService(FindingStorage, catalog, clock);
-            Flags = new FlagRegistrationService(FlagStorage, catalog, clock);
+            Flags = new FlagRegistrationService(FlagStorage, catalog, clock, LocalOnlyHostedCommitVerifier.Instance);
             Decisions = new FlagDecisionService(DecisionStorage, clock);
         }
 

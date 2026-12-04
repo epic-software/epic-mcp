@@ -35,15 +35,27 @@ internal sealed class GitHubHostedGitProvider(HostedProviderHttp http) : IHosted
     }
 
     /// <summary>
-    /// Requires a complete GitHub response that confirms the exact commit under the repository ID.
+    /// Supplies the browser page for the observed GitHub owner and repository.
     /// </summary>
-    /// <exception cref="WorkspaceProviderException">The provider could not confirm the requested commit.</exception>
-    public async Task VerifyCommitAsync(WorkspaceProviderConnection connection, string repositoryId, string commit,
+    public HostedRepositoryBrowserAddress BrowserAddress(WorkspaceProviderConnection connection, ResolvedHostedRepository repository) =>
+        new(connection.ServiceUrl, new Uri(connection.ServiceUrl, repository.Locator), Alias: null);
+
+    /// <summary>
+    /// Confirms the GitHub commit by native repository ID and reads its optional browser URL.
+    /// </summary>
+    /// <inheritdoc />
+    public async Task<HostedCommitMatch?> VerifyCommitAsync(WorkspaceProviderConnection connection, string nativeRepositoryId, string commit,
         CancellationToken cancellationToken)
     {
-        JsonElement result = await http.JsonAsync(connection, CommitRoute(repositoryId, commit), cancellationToken, requireCompleteResponse: true)
+        JsonElement? response = await http.CommitJsonAsync(connection, CommitRoute(nativeRepositoryId, commit), cancellationToken)
             .ConfigureAwait(false);
+        if (response is not { } result)
+        {
+            return null;
+        }
+
         HostedGitJson.RequireCommit(result, "sha", commit, "GitHub");
+        return new HostedCommitMatch(HostedGitJson.ReadCommitUrl(result, "html_url"));
     }
 
     /// <inheritdoc />
@@ -64,6 +76,7 @@ internal sealed class GitHubHostedGitProvider(HostedProviderHttp http) : IHosted
     /// <summary>
     /// Reads captured file bytes and last-change identity from a verified commit in the selected repository.
     /// </summary>
+    /// <inheritdoc />
     /// <exception cref="WorkspaceProviderException">The requested path or provider evidence is unavailable or invalid.</exception>
     public async Task<GitFileAtCommit> ReadFileAsync(WorkspaceProviderConnection connection, ResolvedHostedRepository repository, string commit,
         string path, int sizeLimit, GitObjectMemo objects, CancellationToken cancellationToken)

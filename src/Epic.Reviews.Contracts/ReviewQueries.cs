@@ -35,6 +35,7 @@ public interface IReviewQueryService
     /// <param name="query">Workspace scope, per-collection page size and independent exclusive cursors.</param>
     /// <param name="cancellationToken">Cancels the query and snapshot completion.</param>
     /// <returns>Two bounded pages from one committed state. Each page has its own continuation cursor.</returns>
+    /// <remarks>An unreadable hosted document leaves the local source intact with a null <see cref="FlagReviewSource.CommitUrl"/>.</remarks>
     /// <exception cref="ArgumentNullException">The query is null.</exception>
     /// <exception cref="ReviewValidationException">
     /// The workspace scope is absent, or the page size or a cursor is outside its supported range.
@@ -59,6 +60,7 @@ public interface IReviewQueryService
     /// <param name="flagId">The retained Flag identity, not its display number.</param>
     /// <param name="cancellationToken">Cancels the detail read.</param>
     /// <returns>The retained detail, or null when absent or outside workspace scope.</returns>
+    /// <remarks>An unreadable hosted document leaves the local source intact with a null <see cref="FlagReviewSource.CommitUrl"/>.</remarks>
     /// <exception cref="ReviewValidationException">The workspace or the Flag identity is absent.</exception>
     /// <exception cref="ReviewStorageException">The retained store is unavailable or the pinned evidence fails validation.</exception>
     Task<FlagDetail?> FindFlagAsync(Guid workspaceId, string flagId, CancellationToken cancellationToken);
@@ -106,7 +108,10 @@ public sealed record FindingSummary(string Id, string DisplayId, ReviewScope Sco
 /// <summary>
 /// Pins the reviewed commit and any known branch independently of pull request scope.
 /// </summary>
-public sealed record FlagReviewSource(string? Branch, string Commit);
+/// <param name="Branch">The branch under review, or null when unknown.</param>
+/// <param name="Commit">The full SHA of the reviewed commit.</param>
+/// <param name="CommitUrl">The retained browser URL, or null when unavailable.</param>
+public sealed record FlagReviewSource(string? Branch, string Commit, Uri? CommitUrl);
 
 /// <summary>
 /// Keeps observation, authorship and decision roles distinct in list responses.

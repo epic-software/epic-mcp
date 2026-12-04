@@ -13,7 +13,7 @@ function deferred<T>() {
   return { promise, resolve, reject }
 }
 const revision = { id: "revision", repositoryKey: "REPO", title: "Concern", description: "Consequence", severity: "High" as const, reporter: null }
-const flag: FlagSummary = { id: "flag", displayId: "FLG-1", source: { branch: "feature/retry", commit: "4f8a2c17cfc14e1dad44cf103ebc2edc19c74207" },
+const flag: FlagSummary = { id: "flag", displayId: "FLG-1", source: { branch: "feature/retry", commit: "4f8a2c17cfc14e1dad44cf103ebc2edc19c74207", commitUrl: null },
   scope: { repositoryId: "repository", repositoryName: "Repository", pullRequest: null },
   revision, status: "Raised", raisedBy: { name: "Raiser", raisedAt: "2026-11-12T10:00:00Z", flagDisplayId: "FLG-1" }, decision: null }
 const receipt: FlagDecisionReceipt = { flagId: "flag", verdict: "Accepted", findingId: "finding", decidedBy: "Reviewer", decidedAt: "2026-11-12T11:00:00Z" }

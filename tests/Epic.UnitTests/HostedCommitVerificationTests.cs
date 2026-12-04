@@ -24,7 +24,7 @@ public sealed class HostedCommitVerificationTests
     {
         // Arrange
         var observation = new VerifiedHostedCommit(new("github", "https://github.com/team", "784"), new("https://github.com/"),
-            "a123456789012345678901234567890123456789");
+            "a123456789012345678901234567890123456789", CommitUrl: null);
         VerifiedHostedCommit? expected = status == HostedCommitStatus.Verified ? observation : null;
 
         // Act

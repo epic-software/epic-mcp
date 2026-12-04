@@ -258,6 +258,9 @@ public sealed class ReviewsWireHost : IAsyncInitializer, IAsyncDisposable
     public ValueTask DisposeAsync() => Fixture.DisposeAsync();
 }
 
+/// <summary>
+/// Runs production MCP tools over paired in-process streams and an isolated SQLite database.
+/// </summary>
 internal sealed class WireFixture : IAsyncDisposable
 {
     private readonly IHost _host;
@@ -273,6 +276,12 @@ internal sealed class WireFixture : IAsyncDisposable
 
     internal string DatabasePath { get; }
 
+    /// <summary>
+    /// Starts a host for the selected module and connects the client through its production tool registration.
+    /// </summary>
+    /// <remarks>Reviews uses local-only hosted verification. Supply <paramref name="source"/> or <paramref name="origins"/>
+    /// to substitute the pull request or Git origin boundary for a case.</remarks>
+    /// <returns>A started fixture whose host, client and database the caller owns through <see cref="DisposeAsync"/>.</returns>
     internal static async Task<WireFixture> StartAsync(IMcpModule module, IPullRequestQueryService? source = null, IGitOriginQueryService? origins = null)
     {
         var input = new Pipe();
@@ -291,6 +300,7 @@ internal sealed class WireFixture : IAsyncDisposable
             builder.Services.AddWorkspacePersistence(path);
             builder.Services.AddSingleton<Epic.Reviews.Findings.FindingService>();
             builder.Services.AddSingleton<IFindingService>(provider => provider.GetRequiredService<FindingService>());
+            builder.Services.AddSingleton<IWorkspaceHostedCommitVerifier>(LocalOnlyHostedCommitVerifier.Instance);
             builder.Services.AddSingleton<IFlagRegistrationService, FlagRegistrationService>();
             builder.Services.AddSingleton<Epic.Reviews.IRepositoryPullRequestService, Epic.Reviews.RepositoryPullRequests>();
             builder.Services.AddSingleton<Epic.Reviews.IPullRequestReviewService, Epic.Reviews.PullRequestReviews>();

@@ -8,22 +8,16 @@ namespace Epic.Domain.Tests;
 [Property("Requirement", "BR-REVIEW-PROVENANCE")]
 public sealed class FlagHostedRepositoryTests
 {
-    private static Func<string, string, string, Uri, FlagHostedRepository> Sut => (provider, organization, id, url) => new(provider, organization, id, url);
-
     /// <summary>
     /// An admitted observation preserves each independently supplied identity field.
     /// </summary>
     [Test]
     public async Task Create_CompleteHostedIdentity_RetainsExactFields()
     {
-        // Arrange
         var endpoint = new Uri("https://dev.azure.com/northwind/");
+        var repository = new FlagHostedRepository("ado", "https://dev.azure.com/northwind",
+            "20000000-0000-0000-0000-000000000033", endpoint, CommitUrl: null);
 
-        // Act
-        FlagHostedRepository repository = Sut("ado", "https://dev.azure.com/northwind",
-            "20000000-0000-0000-0000-000000000033", endpoint);
-
-        // Assert
         await Assert.That(repository.Provider).IsEqualTo("ado");
         await Assert.That(repository.Organization).IsEqualTo("https://dev.azure.com/northwind");
         await Assert.That(repository.NativeRepositoryId).IsEqualTo("20000000-0000-0000-0000-000000000033");
@@ -39,14 +33,8 @@ public sealed class FlagHostedRepositoryTests
     [Arguments("github", "owner", "", "NativeRepositoryId")]
     public async Task Create_IncompleteHostedIdentity_RejectsTheMissingComponent(string provider, string organization, string nativeId, string parameter)
     {
-        // Arrange
-
-        // Act
-        Func<FlagHostedRepository> act = () =>
-            Sut(provider, organization, nativeId, new("https://github.com/"));
-
-        // Assert
-        ArgumentException error = (await Assert.That(act).ThrowsExactly<ArgumentException>())!;
+        ArgumentException error = (await Assert.That(() =>
+            new FlagHostedRepository(provider, organization, nativeId, new("https://github.com/"), CommitUrl: null)).ThrowsExactly<ArgumentException>())!;
 
         await Assert.That(error.ParamName).IsEqualTo(parameter);
     }
@@ -57,13 +45,7 @@ public sealed class FlagHostedRepositoryTests
     [Test]
     public async Task Create_NullProvider_ReportsTheMissingProvider()
     {
-        // Arrange
-
-        // Act
-        Func<FlagHostedRepository> act = () => Sut(null!, "owner", "417", new("https://github.com/"));
-
-        // Assert
-        await Assert.That(act).ThrowsExactly<ArgumentNullException>().WithParameterName("Provider");
+        await Assert.That(() => new FlagHostedRepository(null!, "owner", "417", new("https://github.com/"), CommitUrl: null)).ThrowsExactly<ArgumentNullException>().WithParameterName("Provider");
     }
 
     /// <summary>
@@ -77,17 +59,42 @@ public sealed class FlagHostedRepositoryTests
     [Arguments("https://github.com/#source")]
     public async Task Create_UnsafeEndpoint_RejectsTheServiceUrl(string address)
     {
-        // Arrange
         var endpoint = new Uri(address, UriKind.RelativeOrAbsolute);
 
-        // Act
-        Func<FlagHostedRepository> act = () => Sut("github", "owner", "417", endpoint);
-
-        // Assert
-        ArgumentException error = (await Assert.That(act).ThrowsExactly<ArgumentException>())!;
+        ArgumentException error = (await Assert.That(() => new FlagHostedRepository("github", "owner", "417", endpoint, CommitUrl: null)).ThrowsExactly<ArgumentException>())!;
 
         await Assert.That(error.Message).Contains("HTTPS service endpoint", StringComparison.Ordinal);
         await Assert.That(error.ParamName).IsEqualTo("serviceUrl");
+    }
+
+    /// <summary>
+    /// A service endpoint without a trailing slash still excludes a sibling organization.
+    /// </summary>
+    [Test]
+    [Arguments("https://dev.azure.com/northwind")]
+    [Arguments("https://dev.azure.com/northwind/")]
+    public async Task Create_CommitUrlUsesAnotherOrganization_RejectsTheLink(string endpoint)
+    {
+        var serviceUrl = new Uri(endpoint);
+        var browserUrl = new Uri("https://dev.azure.com/northwind-east/Sales/_git/Billing/commit/a123456789012345678901234567890123456789");
+
+        await Assert.That(() =>
+            new FlagHostedRepository("ado", "northwind", "417", serviceUrl, browserUrl)).ThrowsExactly<ArgumentException>().WithParameterName("commitUrl");
+    }
+
+    /// <summary>
+    /// A service endpoint without a trailing slash accepts a commit within its organization.
+    /// </summary>
+    [Test]
+    public async Task Create_CommitUrlWithinServicePath_RetainsTheLink()
+    {
+        var endpoint = new Uri("https://dev.azure.com/northwind");
+        var browserUrl = new Uri("https://dev.azure.com/northwind/Sales/_git/Billing/commit/a123456789012345678901234567890123456789");
+
+        var repository = new FlagHostedRepository("ado", "northwind", "417", endpoint, browserUrl);
+
+        await Assert.That(repository.CommitUrl).IsEqualTo(browserUrl);
+        await Assert.That(repository.ServiceUrl).IsEqualTo(endpoint);
     }
 
     /// <summary>
@@ -96,12 +103,6 @@ public sealed class FlagHostedRepositoryTests
     [Test]
     public async Task Create_NullEndpoint_ReportsTheMissingServiceUrl()
     {
-        // Arrange
-
-        // Act
-        Func<FlagHostedRepository> act = () => Sut("github", "owner", "417", null!);
-
-        // Assert
-        await Assert.That(act).ThrowsExactly<ArgumentNullException>().WithParameterName("serviceUrl");
+        await Assert.That(() => new FlagHostedRepository("github", "owner", "417", null!, CommitUrl: null)).ThrowsExactly<ArgumentNullException>().WithParameterName("serviceUrl");
     }
 }

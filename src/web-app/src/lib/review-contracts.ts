@@ -40,6 +40,17 @@ export interface FindingSummary {
   createdAt: string
   updatedAt: string
 }
+
+/** Pins the reviewed commit independently of the pull request and later revisions. */
+export interface FlagReviewSource {
+  /** The reviewed branch, or null when the checkout had no known branch. */
+  branch: string | null
+  /** The full lowercase SHA as 40 or 64 hexadecimal characters. */
+  commit: string
+  /** The retained browser link, or null when no usable link is available. */
+  commitUrl: string | null
+}
+
 export interface FlagSummary {
   id: string
   displayId: string
@@ -47,7 +58,8 @@ export interface FlagSummary {
   revision: RevisionSummary
   status: FlagStatus
   raisedBy: FlagAttribution
-  source: { branch: string | null; commit: string } | null
+  /** The retained {@link FlagReviewSource}, or null for a Flag created before source capture. */
+  source: FlagReviewSource | null
   decision: FlagDecisionReceipt | null
 }
 export interface ReviewPage<T> { items: T[]; nextCursor: number | null }

@@ -9,6 +9,55 @@ public sealed class FlagTests
 {
     private Flag Sut { get; } = Samples.Flag();
 
+    /// <summary>
+    /// Attaching the initial hosted source preserves the admitted observation and leaves the original intact.
+    /// </summary>
+    [Test]
+    [Property("Requirement", "BR-REVIEW-PROVENANCE")]
+    public async Task WithVerifiedHostedRepository_UnqualifiedRaisedFlag_PreservesAdmittedObservation()
+    {
+        Flag original = Samples.Flag();
+        var repository = new FlagHostedRepository("github", "https://github.com/team", "784", new("https://github.com/"), CommitUrl: null);
+
+        Flag qualified = original.WithVerifiedHostedRepository(repository);
+
+        await Assert.That(original.Source).IsEqualTo(Samples.FlagSource);
+        await Assert.That(qualified.Source).IsEqualTo(new FlagSource(Samples.FlagSource.Branch, Samples.FlagSource.Commit, repository));
+        await Assert.That(qualified.Id).IsEqualTo(original.Id);
+        await Assert.That(qualified.Owner).IsEqualTo(original.Owner);
+        await Assert.That(qualified.DraftContentRevision).IsSameReferenceAs(original.DraftContentRevision);
+        await Assert.That(original.RaisedAt.EqualsExact(qualified.RaisedAt)).IsTrue();
+        await Assert.That(qualified.RaisedBy).IsEqualTo(original.RaisedBy);
+        await Assert.That(qualified.State).IsEqualTo(FlagState.Raised);
+        await Assert.That(qualified.Decision).IsNull();
+    }
+
+    /// <summary>
+    /// Qualification rejects a legacy Flag, a terminal Flag, and a Flag whose hosted identity was already retained.
+    /// </summary>
+    [Test]
+    [Arguments("legacy")]
+    [Arguments("dismissed")]
+    [Arguments("qualified")]
+    [Property("Requirement", "BR-REVIEW-PROVENANCE")]
+    public async Task WithVerifiedHostedRepository_SourceCannotBeQualified_RejectsTransition(string state)
+    {
+        Flag raised = Samples.Flag();
+        var repository = new FlagHostedRepository("github", "https://github.com/team", "784", new("https://github.com/"), CommitUrl: null);
+        Flag flag = state switch
+        {
+            "legacy" => Flag.Rehydrate(raised.Id, raised.Owner, raised.DraftContentRevision, raised.RaisedAt, raised.RaisedBy,
+                null, FlagState.Raised, null, null, null, null, null),
+            "dismissed" => raised.Dismiss(new("verdict"), "Reviewer", Samples.At),
+            "qualified" => raised.WithVerifiedHostedRepository(repository),
+            _ => throw new InvalidOperationException($"Unexpected Flag state {state}.")
+        };
+
+        InvalidOperationException error = (await Assert.That(() => flag.WithVerifiedHostedRepository(repository)).ThrowsExactly<InvalidOperationException>())!;
+
+        await Assert.That(error.Message).Contains("unqualified local source", StringComparison.Ordinal);
+    }
+
     [Test]
     public async Task Raise_KeepsRaisingAttributionSeparateFromReporter()
     {

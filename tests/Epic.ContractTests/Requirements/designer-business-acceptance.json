@@ -38,7 +38,7 @@
     },
     "designer-checkout-binding": {
       "suite": "contract",
-      "description": "Workspace verifies the actual checkout origin against the selected provider identity before pinning it. A mismatched origin leaves the catalog unchanged. Checkout provider exceptions return the corresponding Designer error. Repeating the verified link is safe. A verified transfer can refresh metadata for the same connection, provider and native repository ID without changing the retained remote position."
+      "description": "Designer confirms current code-read access before Workspace verifies the actual checkout origin against the selected provider identity. Unavailable code access or a mismatched origin leaves the catalog unchanged. Checkout provider exceptions return the corresponding Designer error. Repeating the verified link is safe. A verified transfer can refresh metadata for the same connection, provider and native repository ID without changing the retained remote position."
     },
     "designer-stored-scenario-format": {
       "suite": "contract",

@@ -2,8 +2,11 @@ using Epic.Reviews.Contracts;
 using Epic.Reviews.Data.Sql.RowMappers;
 using Epic.Reviews.Data.Sql.Rows;
 using Epic.Reviews.Data.Sql.StoredFormats;
+using Epic.Reviews.Data.Sql.Stores;
 using Epic.Reviews.Domain.Base;
 using Epic.Workspace.Contracts;
+using Microsoft.Extensions.Logging;
+using Microsoft.Extensions.Logging.Abstractions;
 
 namespace Epic.Reviews.Data.Sql;
 
@@ -19,9 +22,12 @@ namespace Epic.Reviews.Data.Sql;
 /// </remarks>
 /// <param name="unitOfWork">Runs each read with its own context and the shared failure policy.</param>
 /// <param name="catalog">Resolves the repositories of the workspace the caller selected.</param>
-public sealed class SqliteReviewQueryService(ReviewsUnitOfWork unitOfWork, IWorkspaceCatalogQueryService catalog) : IReviewQueryService
+/// <param name="logger">Reports recoverable read-side damage when the host supplies logging.</param>
+public sealed class SqliteReviewQueryService(ReviewsUnitOfWork unitOfWork, IWorkspaceCatalogQueryService catalog,
+    ILogger<SqliteReviewQueryService>? logger = null) : IReviewQueryService
 {
     private const int MaximumPageSize = 100;
+    private readonly ILogger<SqliteReviewQueryService> _logger = logger ?? NullLogger<SqliteReviewQueryService>.Instance;
 
     /// <inheritdoc/>
     public Task<ReviewSnapshot> ReadAsync(ReviewQuery query, CancellationToken cancellationToken)
@@ -41,8 +47,9 @@ public sealed class SqliteReviewQueryService(ReviewsUnitOfWork unitOfWork, IWork
             query.WorkspaceId,
             async (db, labels) =>
             {
-                ReviewPage<FindingSummary> findings = await db.SummaryStore.FindingsPageAsync(labels, query.FindingCursor, query.PageSize, cancellationToken).ConfigureAwait(false);
-                ReviewPage<FlagSummary> flags = await db.SummaryStore.FlagsPageAsync(labels, query.FlagCursor, query.PageSize, cancellationToken).ConfigureAwait(false);
+                var summaries = new ReviewSummaryStore(db, _logger);
+                ReviewPage<FindingSummary> findings = await summaries.FindingsPageAsync(labels, query.FindingCursor, query.PageSize, cancellationToken).ConfigureAwait(false);
+                ReviewPage<FlagSummary> flags = await summaries.FlagsPageAsync(labels, query.FlagCursor, query.PageSize, cancellationToken).ConfigureAwait(false);
                 string[] ids = findings.Items.Select(finding => finding.Id).ToArray();
                 List<string> posted = await db.PublicationStore.ListPostedFindingIdsAsync(ids, cancellationToken).ConfigureAwait(false);
                 return new ReviewSnapshot(findings with { Items = [.. findings.Items.Select(finding => finding with { HasPostedComment = posted.Contains(finding.Id) })] }, flags);
@@ -59,8 +66,8 @@ public sealed class SqliteReviewQueryService(ReviewsUnitOfWork unitOfWork, IWork
             async (db, labels) =>
             {
                 string[] repositories = [.. labels.Keys];
-                FindingSummary? summary = await db.SummaryStore
-                    .FindFindingAsync(findingId, labels, cancellationToken)
+                var summaries = new ReviewSummaryStore(db, _logger);
+                FindingSummary? summary = await summaries.FindFindingAsync(findingId, labels, cancellationToken)
                     .ConfigureAwait(false);
                 if (summary is null)
                 {
@@ -96,8 +103,8 @@ public sealed class SqliteReviewQueryService(ReviewsUnitOfWork unitOfWork, IWork
             async (db, labels) =>
             {
                 string[] repositories = [.. labels.Keys];
-                FlagSummary? summary = await db.SummaryStore
-                    .FindFlagAsync(flagId, labels, cancellationToken)
+                var summaries = new ReviewSummaryStore(db, _logger);
+                FlagSummary? summary = await summaries.FindFlagAsync(flagId, labels, cancellationToken)
                     .ConfigureAwait(false);
                 if (summary is null)
                 {

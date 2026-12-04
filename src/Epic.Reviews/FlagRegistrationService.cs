@@ -12,20 +12,18 @@ namespace Epic.Reviews;
 /// <param name="storage">Retains Flags as domain state.</param>
 /// <param name="catalog">Resolves the repositories of a workspace.</param>
 /// <param name="clock">Supplies the raising time and measures the budget for hosted verification.</param>
-/// <param name="hostedCommits">Verifies checkout provenance when hosted reads are composed.</param>
+/// <param name="hostedCommits">Verifies checkout provenance before a new Flag is written.</param>
 public sealed class FlagRegistrationService(IFlagRegistrationStorageService storage, IWorkspaceCatalogQueryService catalog, TimeProvider clock,
-    IWorkspaceHostedCommitVerifier? hostedCommits = null)
+    IWorkspaceHostedCommitVerifier hostedCommits)
     : IFlagRegistrationService
 {
     private static readonly TimeSpan s_hostedVerificationBudget = TimeSpan.FromSeconds(5);
+    private readonly IWorkspaceHostedCommitVerifier _hostedCommits = hostedCommits ?? throw new ArgumentNullException(nameof(hostedCommits));
 
     /// <summary>
     /// Raises a Flag with hosted provenance when verification finishes within budget, or replays its committed registration without contacting the provider.
     /// </summary>
-    /// <exception cref="OperationCanceledException">The caller canceled the registration.</exception>
-    /// <exception cref="ReviewValidationException">The request or workspace repository is inadmissible.</exception>
-    /// <exception cref="ReviewConflictException">The flag ID belongs to another request or the checkout resolves to a different hosted repository.</exception>
-    /// <exception cref="InvalidOperationException">The hosted verifier reports a different commit than requested.</exception>
+    /// <inheritdoc />
     public async Task<RegisteredFlag> RegisterAsync(RegisterFlag request, CancellationToken cancellationToken)
     {
         ArgumentNullException.ThrowIfNull(request);
@@ -33,46 +31,23 @@ public sealed class FlagRegistrationService(IFlagRegistrationStorageService stor
         RepositoryCheckout checkout = catalog.ListRepositories(request.WorkspaceId, cancellationToken: cancellationToken)
             .SingleOrDefault(row => row.RepositoryId == request.RepositoryId)
             ?? throw new ReviewValidationException("Choose a repository registered in the selected workspace.");
-        Flag flag = request.Raise(checkout.ShortName ?? checkout.RepositoryName, clock.GetUtcNow());
-        HostedCommitVerification? verification = null;
-        if (hostedCommits is not null)
+        (Flag flag, FlagSource source) = request.Admit(checkout.ShortName ?? checkout.RepositoryName, clock.GetUtcNow());
+        if (await storage.FindAsync(flag.Id, cancellationToken) is { } committed)
         {
-            if (await storage.FindAsync(flag.Id, cancellationToken) is { } committed)
-            {
-                return Replay(committed, request.RepositoryId, flag);
-            }
-
-            verification = await VerifyWithinBudgetAsync(hostedCommits, request, flag.Source!.Commit, cancellationToken);
+            return Replay(committed, request.RepositoryId, flag, source);
         }
 
+        HostedCommitVerification verification = await VerifyWithinBudgetAsync(_hostedCommits, request, source.Commit, cancellationToken);
         cancellationToken.ThrowIfCancellationRequested();
         await using IFlagWriteTransaction transaction = await storage.BeginAsync(flag.Id, cancellationToken);
         if (transaction.Retained is { } retained)
         {
-            return Replay(retained, request.RepositoryId, flag);
+            return Replay(retained, request.RepositoryId, flag, source);
         }
 
-        if (verification?.Status == HostedCommitStatus.IdentityMismatch)
-        {
-            throw new ReviewConflictException("The checkout origin resolves to a different hosted repository than the one linked in Workspace.");
-        }
-
-        if (verification?.Source is { } observed)
-        {
-            FlagSource source = flag.Source!;
-            if (observed.Commit != source.Commit)
-            {
-                throw new InvalidOperationException("Hosted verification returned a different commit.");
-            }
-
-            var hosted = new FlagHostedRepository(observed.Repository.Provider, observed.Repository.Organization,
-                observed.Repository.NativeRepositoryId, observed.ServiceUrl);
-            flag = Flag.Raise(flag.Id, flag.Owner, flag.DraftContentRevision, flag.RaisedAt, flag.RaisedBy,
-                new FlagSource(source.Branch, source.Commit, hosted));
-        }
-
-        long displayNumber = await transaction.AddAsync(request.RepositoryId, flag, cancellationToken);
-        return Receipt(flag, displayNumber);
+        Flag registered = QualifySource(flag, source, verification);
+        long displayNumber = await transaction.AddAsync(request.RepositoryId, registered, cancellationToken);
+        return Receipt(registered, displayNumber);
     }
 
     /// <inheritdoc />
@@ -115,6 +90,29 @@ public sealed class FlagRegistrationService(IFlagRegistrationStorageService stor
         }
     }
 
+    private static Flag QualifySource(Flag flag, FlagSource source, HostedCommitVerification verification)
+    {
+        if (verification.Status == HostedCommitStatus.IdentityMismatch)
+        {
+            throw new ReviewConflictException("The checkout origin resolves to a different hosted repository than the one linked in Workspace.");
+        }
+
+        if (verification.Source is not { } observed)
+        {
+            return flag;
+        }
+
+        if (observed.Commit != source.Commit)
+        {
+            throw new InvalidOperationException("Hosted verification returned a different commit.");
+        }
+
+        Uri? commitUrl = FlagHostedRepository.CommitUrlFor(observed.ServiceUrl, observed.CommitUrl, source.Commit);
+        var hosted = new FlagHostedRepository(observed.Repository.Provider, observed.Repository.Organization,
+            observed.Repository.NativeRepositoryId, observed.ServiceUrl, commitUrl);
+        return flag.WithVerifiedHostedRepository(hosted);
+    }
+
     private static Flag Revise(Flag flag, ConcernContentRevision revision)
     {
         try
@@ -128,10 +126,9 @@ public sealed class FlagRegistrationService(IFlagRegistrationStorageService stor
         }
     }
 
-    private static RegisteredFlag Replay(RetainedFlag retained, Guid repositoryId, Flag candidate)
+    private static RegisteredFlag Replay(RetainedFlag retained, Guid repositoryId, Flag candidate, FlagSource source)
     {
         Flag original = retained.Flag;
-        FlagSource source = candidate.Source!;
         // The request can match the recorded commit and branch. The hosted observation belongs to the original write.
         bool matchesSource = original.Source is not { } recorded
             || (recorded.Commit == source.Commit && recorded.Branch == source.Branch);

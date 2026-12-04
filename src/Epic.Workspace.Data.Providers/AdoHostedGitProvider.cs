@@ -35,15 +35,27 @@ internal sealed class AdoHostedGitProvider(HostedProviderHttp http) : IHostedGit
     }
 
     /// <summary>
-    /// Requires a complete Azure DevOps response that confirms the exact commit under the repository ID.
+    /// Supplies the project-qualified browser page and the organization-relative alias Azure Repos can return.
     /// </summary>
-    /// <exception cref="WorkspaceProviderException">The provider could not confirm the requested commit.</exception>
-    public async Task VerifyCommitAsync(WorkspaceProviderConnection connection, string repositoryId, string commit,
+    public HostedRepositoryBrowserAddress BrowserAddress(WorkspaceProviderConnection connection, ResolvedHostedRepository repository) =>
+        new(connection.ServiceUrl, repository.CloneUrl, new Uri(connection.ServiceUrl, $"_git/{Uri.EscapeDataString(repository.Name)}"));
+
+    /// <summary>
+    /// Confirms the Azure Repos commit by native repository ID and reads its optional browser URL.
+    /// </summary>
+    /// <inheritdoc />
+    public async Task<HostedCommitMatch?> VerifyCommitAsync(WorkspaceProviderConnection connection, string nativeRepositoryId, string commit,
         CancellationToken cancellationToken)
     {
-        JsonElement result = await http.JsonAsync(connection, RepositoryRoute(connection, repositoryId, $"/commits/{commit}"),
-            cancellationToken, requireCompleteResponse: true).ConfigureAwait(false);
+        Uri route = RepositoryRoute(connection, nativeRepositoryId, $"/commits/{commit}");
+        JsonElement? response = await http.CommitJsonAsync(connection, route, cancellationToken).ConfigureAwait(false);
+        if (response is not { } result)
+        {
+            return null;
+        }
+
         HostedGitJson.RequireCommit(result, "commitId", commit, "Azure DevOps");
+        return new HostedCommitMatch(HostedGitJson.ReadCommitUrl(result, "remoteUrl"));
     }
 
     /// <inheritdoc />

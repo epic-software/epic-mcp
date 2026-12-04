@@ -33,14 +33,20 @@ public sealed record RegisterFlag(
     /// <param name="now">Raising instant supplied by the operation clock, including its UTC offset.</param>
     /// <returns>A Raised aggregate. The registration use case still owns membership checks and persistence.</returns>
     /// <exception cref="ReviewValidationException">An identity, required text or evidence relationship is invalid.</exception>
-    public Flag Raise(string repositoryKey, DateTimeOffset now) => ReviewAdmission.Admit(() =>
+    public Flag Raise(string repositoryKey, DateTimeOffset now) => Admit(repositoryKey, now).Flag;
+
+    /// <summary>
+    /// Admits a new Flag and gives registration its required local source without relying on historical nullability.
+    /// </summary>
+    internal (Flag Flag, FlagSource Source) Admit(string repositoryKey, DateTimeOffset now) => ReviewAdmission.Admit(() =>
     {
         ArgumentNullException.ThrowIfNull(Evidence);
         var id = new FlagId(FlagId);
         RevisionReference reference = RevisionReferences.For(repositoryKey, InitialRevisionPrefix + id.Value);
         ConcernContent content = EvidencePayloadMapper.ToContent(Evidence, Title, ShortDescription, Severity.ToString());
         var revision = new ConcernContentRevision(reference, FlagReport.SchemaVersion, content, FlagReport.ToBytes(ReportMarkdown));
-        return Flag.Raise(id, new OwnerReference(WorkspaceId.ToString("D")), revision, now, RaisedBy, new FlagSource(Branch, Commit));
+        var source = new FlagSource(Branch, Commit);
+        return (Flag.Raise(id, new OwnerReference(WorkspaceId.ToString("D")), revision, now, RaisedBy, source), source);
     });
 }
 

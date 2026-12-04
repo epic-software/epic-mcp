@@ -3,28 +3,25 @@ using Epic.Workspace.Contracts;
 namespace Epic.UnitTests;
 
 /// <summary>
-/// Pins the accepted Git object ID shapes through the pure <see cref="GitObjectId"/> predicate.
+/// Pins admission and canonical casing through the <see cref="GitObjectId"/> value object without provider dependencies.
 /// </summary>
 [Property("Requirement", "hosted-commit-verification")]
 public sealed class GitObjectIdTests
 {
-    private static Func<string?, bool> Sut => GitObjectId.IsFull;
-
     /// <summary>
     /// Full hexadecimal SHA-1 and SHA-256 IDs accept either letter case.
     /// </summary>
     [Test]
-    [Arguments("a123456789012345678901234567890123456789")]
-    [Arguments("ABCDEF0123456789ABCDEF0123456789ABCDEF0123456789ABCDEF0123456789")]
-    public async Task IsFull_CompleteHexObjectId_ReturnsTrue(string commit)
+    [Arguments("a123456789012345678901234567890123456789", "a123456789012345678901234567890123456789")]
+    [Arguments("ABCDEF0123456789ABCDEF0123456789ABCDEF0123456789ABCDEF0123456789",
+        "abcdef0123456789abcdef0123456789abcdef0123456789abcdef0123456789")]
+    public async Task TryParse_CompleteHexObjectId_ReturnsLowercaseValue(string commit, string expected)
     {
-        // Arrange
+        bool parsed = GitObjectId.TryParse(commit, out GitObjectId? objectId);
 
-        // Act
-        var actual = Sut(commit);
-
-        // Assert
-        await Assert.That(actual).IsTrue();
+        await Assert.That(parsed).IsTrue();
+        await Assert.That(objectId).IsNotNull();
+        await Assert.That(objectId.Value).IsEqualTo(expected);
     }
 
     /// <summary>
@@ -36,14 +33,11 @@ public sealed class GitObjectIdTests
     [Arguments("a123456")]
     [Arguments("z123456789012345678901234567890123456789")]
     [Arguments("a123456789012345678901234567890123456789 ")]
-    public async Task IsFull_IncompleteOrMalformedObjectId_ReturnsFalse(string? commit)
+    public async Task TryParse_IncompleteOrMalformedObjectId_RejectsValue(string? commit)
     {
-        // Arrange
+        bool parsed = GitObjectId.TryParse(commit, out GitObjectId? objectId);
 
-        // Act
-        var actual = Sut(commit);
-
-        // Assert
-        await Assert.That(actual).IsFalse();
+        await Assert.That(parsed).IsFalse();
+        await Assert.That(objectId).IsNull();
     }
 }

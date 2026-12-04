@@ -10,9 +10,9 @@ namespace Epic.Workspace.Data.Providers;
 /// Bounds provider reads and applies the operator's credential policy on the requested connection.
 /// </summary>
 /// <remarks>
-/// Every failed read is logged here with the provider host, the route and the status, because the
-/// application reports a failed source to its caller only as hidden or unavailable. A token, a query
-/// string and a response body are never logged.
+/// Failed reads are logged here with the provider host, route and any available status, because
+/// the application reports them as hidden or unavailable. A missing commit is an expected result.
+/// A token, a query string and a response body are never logged.
 /// </remarks>
 /// <param name="client">The client that sends the requests. The owner of this instance disposes it.</param>
 /// <param name="credentials">The operator's approval of a credential per workspace and endpoint.</param>
@@ -28,38 +28,52 @@ internal sealed class HostedProviderHttp(HttpClient client, ProviderCredentialSc
     private readonly ILogger _logger = logger ?? NullLogger.Instance;
 
     /// <summary>
-    /// Reads provider metadata through the selected connection and can require a complete response for exact-commit verification.
+    /// Reads provider metadata from a successful JSON response through the selected connection.
     /// </summary>
-    /// <remarks>When <paramref name="requireCompleteResponse"/> is true, only HTTP 200 is accepted.</remarks>
-    /// <exception cref="WorkspaceProviderException">The provider returned an unavailable, incomplete or malformed response.</exception>
-    internal async Task<JsonElement> JsonAsync(WorkspaceProviderConnection connection, Uri route, CancellationToken cancellationToken,
-        bool requireCompleteResponse = false) =>
-        (await ReadJsonAsync(connection, route, requireCompleteResponse ? HttpStatusCode.OK : null, readContinuations: false,
+    /// <exception cref="WorkspaceProviderException">The provider returned an unavailable or malformed response.</exception>
+    internal async Task<JsonElement> JsonAsync(WorkspaceProviderConnection connection, Uri route, CancellationToken cancellationToken) =>
+        (await ReadJsonAsync(connection, route, requiredStatus: null, readContinuations: false, allowMissingCommit: false,
             cancellationToken).ConfigureAwait(false)).Value;
+
+    /// <summary>
+    /// Reads an exact commit response, requiring HTTP 200 and treating HTTP 404 as an absent or hidden commit.
+    /// </summary>
+    /// <exception cref="WorkspaceProviderException">The provider returned an unavailable, incomplete or malformed response.</exception>
+    internal async Task<JsonElement?> CommitJsonAsync(WorkspaceProviderConnection connection, Uri route, CancellationToken cancellationToken)
+    {
+        (JsonElement value, _) = await ReadJsonAsync(connection, route, HttpStatusCode.OK, readContinuations: false,
+            allowMissingCommit: true, cancellationToken).ConfigureAwait(false);
+        return value.ValueKind == JsonValueKind.Undefined ? null : value;
+    }
 
     /// <summary>
     /// Reads one complete Azure DevOps metadata page and preserves its continuation headers for the next request.
     /// </summary>
     internal Task<(JsonElement Value, string[] Continuations)> JsonPageAsync(WorkspaceProviderConnection connection, Uri route,
-        CancellationToken cancellationToken) => ReadJsonAsync(connection, route, HttpStatusCode.OK, readContinuations: true, cancellationToken);
+        CancellationToken cancellationToken) =>
+        ReadJsonAsync(connection, route, HttpStatusCode.OK, readContinuations: true, allowMissingCommit: false, cancellationToken);
 
     /// <summary>
     /// Reads the exact bytes of one bounded Git blob.
     /// </summary>
     internal async Task<byte[]> BlobAsync(WorkspaceProviderConnection connection, Uri route, string mediaType, int sizeLimit,
         CancellationToken cancellationToken) =>
-        (await ReadAsync(connection, route, mediaType, sizeLimit, cancellationToken, requiredStatus: HttpStatusCode.OK)
-            .ConfigureAwait(false)).Bytes;
+        (await ReadAsync(connection, route, mediaType, sizeLimit, HttpStatusCode.OK, readContinuations: false,
+            allowMissingCommit: false, cancellationToken).ConfigureAwait(false)).Bytes;
 
     /// <inheritdoc />
     public void Dispose() => client.Dispose();
 
     private async Task<(JsonElement Value, string[] Continuations)> ReadJsonAsync(WorkspaceProviderConnection connection, Uri route,
-        HttpStatusCode? requiredStatus, bool readContinuations, CancellationToken cancellationToken)
+        HttpStatusCode? requiredStatus, bool readContinuations, bool allowMissingCommit, CancellationToken cancellationToken)
     {
-        (byte[] bytes, string[] continuations) = await ReadAsync(connection, route, "application/json", ResponseLimit,
-            cancellationToken, requiredStatus: requiredStatus, readContinuations: readContinuations)
-            .ConfigureAwait(false);
+        (byte[] bytes, string[] continuations, bool missingCommit) = await ReadAsync(connection, route, "application/json", ResponseLimit,
+            requiredStatus, readContinuations, allowMissingCommit, cancellationToken).ConfigureAwait(false);
+        if (missingCommit)
+        {
+            return (default, []);
+        }
+
         try
         {
             using var document = JsonDocument.Parse(bytes);
@@ -71,9 +85,9 @@ internal sealed class HostedProviderHttp(HttpClient client, ProviderCredentialSc
         }
     }
 
-    private async Task<(byte[] Bytes, string[] Continuations)> ReadAsync(WorkspaceProviderConnection connection, Uri route,
-        string mediaType, int sizeLimit, CancellationToken cancellationToken, HttpStatusCode? requiredStatus = null,
-        bool readContinuations = false)
+    private async Task<(byte[] Bytes, string[] Continuations, bool MissingCommit)> ReadAsync(WorkspaceProviderConnection connection, Uri route,
+        string mediaType, int sizeLimit, HttpStatusCode? requiredStatus, bool readContinuations, bool allowMissingCommit,
+        CancellationToken cancellationToken)
     {
         using var deadline = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken);
         deadline.CancelAfter(TimeSpan.FromSeconds(10));
@@ -99,6 +113,11 @@ internal sealed class HostedProviderHttp(HttpClient client, ProviderCredentialSc
                 throw Failed(route, response.StatusCode, "The provider refused the credential approved for this connection.");
             }
 
+            if (allowMissingCommit && response.StatusCode == HttpStatusCode.NotFound)
+            {
+                return ([], [], true);
+            }
+
             if (response.StatusCode is HttpStatusCode.NotFound or HttpStatusCode.Unauthorized or HttpStatusCode.Forbidden)
             {
                 ProviderReadLog.Hidden(_logger, route.Host, route.AbsolutePath, (int)response.StatusCode);
@@ -115,7 +134,7 @@ internal sealed class HostedProviderHttp(HttpClient client, ProviderCredentialSc
             string[] continuations = readContinuations && response.Headers.TryGetValues("x-ms-continuationtoken", out IEnumerable<string>? values)
                 ? values.ToArray()
                 : [];
-            return (bytes, continuations);
+            return (bytes, continuations, false);
         }
         catch (Exception error) when (error is HttpRequestException or IOException
             || error is OperationCanceledException && !cancellationToken.IsCancellationRequested)

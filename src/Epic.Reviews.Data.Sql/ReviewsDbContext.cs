@@ -38,11 +38,6 @@ public sealed class ReviewsDbContext(DbContextOptions<ReviewsDbContext> options)
     /// </summary>
     internal IssuePublicationStore IssuePublicationStore => new(this);
 
-    /// <summary>
-    /// Projects only the inventory columns requested by the caller.
-    /// </summary>
-    internal ReviewSummaryStore SummaryStore => new(this);
-
     // The rows are internal, so the typed query roots are too. Every table is named by its configuration.
 
     /// <summary>

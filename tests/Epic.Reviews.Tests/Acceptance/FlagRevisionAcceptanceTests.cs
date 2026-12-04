@@ -324,7 +324,7 @@ public sealed class FlagRevisionAcceptanceTests
         await DecisionAssertions.RaisedAsync(scenario, RetryEvidence.FlagId, RetryEvidence.RevisionB);
         FlagDetail retained = (await Assert.That(await scenario.FlagAsync(RetryEvidence.FlagId)).IsTypeOf<FlagDetail>())!;
         await Assert.That(retained.Summary.RaisedBy.Name).IsEqualTo("Flag raiser");
-        await Assert.That(retained.Summary.Source).IsEqualTo(new FlagReviewSource(ReviewTestData.Source.Branch, ReviewTestData.Source.Commit));
+        await Assert.That(retained.Summary.Source).IsEqualTo(new FlagReviewSource(ReviewTestData.Source.Branch, ReviewTestData.Source.Commit, CommitUrl: null));
         await Assert.That(retained.Summary.RaisedBy.RaisedAt).IsEqualTo(ReviewsScenario.RaisedAt);
         await Assert.That(retained.Summary.Scope.RepositoryId).IsEqualTo(ReviewsScenario.Repository);
         await RetryEvidence.AssertComplete(retained.Revision.Evidence);

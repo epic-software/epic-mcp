@@ -1,9 +1,11 @@
+using System.Text.Json;
 using Epic.Reviews.Contracts;
 using Epic.Reviews.Data.Sql.RowMappers;
 using Epic.Reviews.Data.Sql.Rows;
 using Epic.Reviews.Data.Sql.StoredFormats;
 using Epic.Reviews.Domain.Flag;
 using Microsoft.EntityFrameworkCore;
+using Microsoft.Extensions.Logging;
 
 namespace Epic.Reviews.Data.Sql.Stores;
 
@@ -18,7 +20,8 @@ namespace Epic.Reviews.Data.Sql.Stores;
 /// operation. Not safe for concurrent use.
 /// </remarks>
 /// <param name="db">The operation-owned context.</param>
-internal sealed class ReviewSummaryStore(ReviewsDbContext db)
+/// <param name="logger">Reports damaged hosted documents that the inventory can skip.</param>
+internal sealed partial class ReviewSummaryStore(ReviewsDbContext db, ILogger logger)
 {
     /// <summary>
     /// Reads one page of Findings, newest display number first.
@@ -166,6 +169,7 @@ internal sealed class ReviewSummaryStore(ReviewsDbContext db)
         RaiserName = flag.RaisedBy,
         SourceBranch = flag.SourceBranch,
         SourceCommit = flag.SourceCommit,
+        SourceHostedRepositoryJson = flag.SourceHostedRepositoryJson,
         RaisedUtc = flag.RaisedUtc,
         State = flag.State,
         FindingId = flag.Decision!.FindingId,
@@ -211,7 +215,7 @@ internal sealed class ReviewSummaryStore(ReviewsDbContext db)
     /// <param name="labels">The display label of each repository of the workspace, by stored repository identity.</param>
     /// <returns>The published summary with the verdict, when the Flag has one.</returns>
     /// <exception cref="InvalidDataException">The row names an invalid repository or holds an invalid state.</exception>
-    private static FlagSummary ToFlagSummary(FlagSummaryResult row, IReadOnlyDictionary<string, string> labels)
+    private FlagSummary ToFlagSummary(FlagSummaryResult row, IReadOnlyDictionary<string, string> labels)
     {
         FlagStatus status = StoredFlagState.Read(row.State) switch
         {
@@ -230,7 +234,8 @@ internal sealed class ReviewSummaryStore(ReviewsDbContext db)
                 decidedUtc)
             : null;
         string displayId = ReviewDisplayIds.Flag(row.Number);
-        FlagSource? source = FlagRowMapper.ReadSource(row.SourceBranch, row.SourceCommit);
+        FlagSource? source = FlagRowMapper.ReadLocalSource(row.SourceBranch, row.SourceCommit);
+        Uri? commitUrl = source is null ? null : ReadOptionalCommitUrl(row.Id, row.SourceHostedRepositoryJson, source.Commit);
         return new FlagSummary(
             Id: row.Id,
             DisplayId: displayId,
@@ -239,8 +244,25 @@ internal sealed class ReviewSummaryStore(ReviewsDbContext db)
             Status: status,
             RaisedBy: new FlagAttribution(row.RaiserName, row.RaisedUtc, displayId),
             Decision: decision,
-            Source: source is null ? null : new FlagReviewSource(source.Branch, source.Commit));
+            Source: source is null ? null : new FlagReviewSource(source.Branch, source.Commit, commitUrl));
     }
+
+    private Uri? ReadOptionalCommitUrl(string flagId, string? hostedRepositoryJson, string commit)
+    {
+        try
+        {
+            return FlagRowMapper.ReadHostedRepository(hostedRepositoryJson, commit)?.CommitUrl;
+        }
+        catch (Exception error) when (error is JsonException or InvalidDataException)
+        {
+            // Keep the summary readable and omit the damaged payload from diagnostics.
+            HostedLinkUnreadable(logger, flagId, error.GetType().Name);
+            return null;
+        }
+    }
+
+    [LoggerMessage(Level = LogLevel.Warning, Message = "Could not read the hosted commit link for Flag {FlagId}. Storage failure {FailureType}.")]
+    private static partial void HostedLinkUnreadable(ILogger logger, string flagId, string failureType);
 
     private static ReviewScope Scope(SummaryResult row, IReadOnlyDictionary<string, string> labels) => new(
         StoredRepositoryId.Read(row.RepositoryId),
@@ -285,6 +307,12 @@ internal sealed class ReviewSummaryStore(ReviewsDbContext db)
     {
         public string? SourceBranch { get; init; }
         public string? SourceCommit { get; init; }
+
+        /// <summary>
+        /// Supplies the retained hosted observation for the stored source projection.
+        /// </summary>
+        public string? SourceHostedRepositoryJson { get; init; }
+
         public required string RaiserName { get; init; }
         public required DateTime RaisedUtc { get; init; }
         public required string State { get; init; }

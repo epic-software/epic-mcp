@@ -357,7 +357,7 @@ public sealed class SupersededHistoryTests
 
         // Assert
         FlagSummary summary = await Assert.That(actual).HasSingleItem();
-        FlagReviewSource? expectedSource = recordedCommit ? new(s_legacyFlag.Branch, s_legacyFlag.Commit) : null;
+        FlagReviewSource? expectedSource = recordedCommit ? new(s_legacyFlag.Branch, s_legacyFlag.Commit, CommitUrl: null) : null;
         await Assert.That(summary.Source).IsEqualTo(expectedSource);
         await Assert.That(summary.RaisedBy.RaisedAt).IsEqualTo(s_legacyRaisedAt);
         FlagDetail detail = (await Assert.That(await query.FindFlagAsync(CatalogSeed.Workspace, s_legacyFlag.FlagId, cancellationToken)).IsTypeOf<FlagDetail>())!;
@@ -380,7 +380,8 @@ public sealed class SupersededHistoryTests
         string path = Path.Combine(directory.Path, "replay.db");
         await PrepareUpgradedFlagAsync(path, recordedCommit, cancellationToken);
         var storage = new SqliteFlagStorageService(ReviewAdapters.UnitOfWork(path));
-        var registrations = new FlagRegistrationService(storage, new SqliteWorkspaceCatalogQueryService(path), new FlagMigrationClock());
+        var registrations = new FlagRegistrationService(storage, new SqliteWorkspaceCatalogQueryService(path), new FlagMigrationClock(),
+            LocalOnlyHostedCommitVerifier.Instance);
         RegisterFlag retry = recordedCommit ? s_legacyFlag : s_legacyFlag with { Branch = null, Commit = new string('a', 40) };
 
         // Act
@@ -403,7 +404,8 @@ public sealed class SupersededHistoryTests
         string path = Path.Combine(directory.Path, "conflict.db");
         await PrepareUpgradedFlagAsync(path, recordedCommit: false, cancellationToken);
         var storage = new SqliteFlagStorageService(ReviewAdapters.UnitOfWork(path));
-        var registrations = new FlagRegistrationService(storage, new SqliteWorkspaceCatalogQueryService(path), new FlagMigrationClock());
+        var registrations = new FlagRegistrationService(storage, new SqliteWorkspaceCatalogQueryService(path), new FlagMigrationClock(),
+            LocalOnlyHostedCommitVerifier.Instance);
         RegisterFlag changed = s_legacyFlag with { ShortDescription = "A different consequence." };
 
         // Act

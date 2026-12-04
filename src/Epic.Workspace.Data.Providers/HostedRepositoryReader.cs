@@ -18,7 +18,7 @@ internal sealed class HostedRepositoryReader(HttpClient client, ProviderCredenti
     private readonly IHostedGitProvider _gitHub = new GitHubHostedGitProvider(new HostedProviderHttp(client, credentials, logger));
     private readonly IHostedGitProvider _ado = new AdoHostedGitProvider(new HostedProviderHttp(client, credentials, logger));
 
-    /// <inheritdoc />
+    /// <inheritdoc cref="IWorkspaceHostedRepositories.NormalizeServiceUrl" />
     public Uri NormalizeServiceUrl(string provider, Uri serviceUrl) => NormalizeEndpoint(provider, serviceUrl);
 
     /// <inheritdoc />
@@ -51,8 +51,7 @@ internal sealed class HostedRepositoryReader(HttpClient client, ProviderCredenti
     /// <summary>
     /// Resolves an origin's hosted repository identity from metadata before any code or commit read.
     /// </summary>
-    /// <returns>The observed identity, or null when the origin is unsupported or the repository is hidden.</returns>
-    /// <exception cref="WorkspaceProviderException">The connection is invalid or the metadata could not be verified.</exception>
+    /// <inheritdoc />
     public async Task<HostedRemoteIdentity?> ResolveOriginAsync(WorkspaceProviderConnection connection, string origin,
         CancellationToken cancellationToken)
     {
@@ -73,8 +72,12 @@ internal sealed class HostedRepositoryReader(HttpClient client, ProviderCredenti
         try
         {
             // A confirmed identity mismatch must survive a later failure to read code.
-            ResolvedHostedRepository repository = await Provider(connection).FindAsync(connection, locator, cancellationToken).ConfigureAwait(false);
-            return new(repository.Identity, repository.Locator, repository.CloneUrl);
+            IHostedGitProvider provider = Provider(connection);
+            ResolvedHostedRepository repository = await provider.FindAsync(connection, locator, cancellationToken).ConfigureAwait(false);
+            return new HostedRemoteIdentity(repository.Identity, repository.Locator, repository.CloneUrl)
+            {
+                BrowserAddress = provider.BrowserAddress(connection, repository)
+            };
         }
         catch (WorkspaceProviderException error) when (error.Failure is WorkspaceProviderFailure.NotFound or WorkspaceProviderFailure.InvalidRequest)
         {
@@ -86,20 +89,13 @@ internal sealed class HostedRepositoryReader(HttpClient client, ProviderCredenti
     /// <summary>
     /// Confirms the requested full commit through the selected provider connection and native repository ID.
     /// </summary>
-    /// <returns>The canonical service endpoint that confirmed the commit.</returns>
-    /// <exception cref="ArgumentException">The commit is not a full Git object ID.</exception>
-    /// <exception cref="WorkspaceProviderException">The provider could not confirm the requested commit.</exception>
-    public async Task<Uri> VerifyCommitAsync(WorkspaceProviderConnection connection, string nativeRepositoryId, string commit, CancellationToken cancellationToken)
+    /// <inheritdoc />
+    public Task<HostedCommitMatch?> VerifyCommitAsync(WorkspaceProviderConnection connection, string nativeRepositoryId, GitObjectId commit,
+        CancellationToken cancellationToken)
     {
-        if (!GitObjectId.IsFull(commit))
-        {
-            throw new ArgumentException("Supply the full Git commit SHA under review.", nameof(commit));
-        }
-
+        ArgumentNullException.ThrowIfNull(commit);
         connection = Normalize(connection);
-        await Provider(connection).VerifyCommitAsync(connection, nativeRepositoryId, commit.ToLowerInvariant(), cancellationToken)
-            .ConfigureAwait(false);
-        return connection.ServiceUrl;
+        return Provider(connection).VerifyCommitAsync(connection, nativeRepositoryId, commit.Value, cancellationToken);
     }
 
     /// <inheritdoc />
