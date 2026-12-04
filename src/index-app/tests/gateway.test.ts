@@ -1,6 +1,6 @@
 import assert from "node:assert/strict"
 import { test } from "node:test"
-import { createIndexGateway } from "../src/gateway.ts"
+import { createIndexGateway, DossierUploadRejected } from "../src/gateway.ts"
 
 test("the Index gateway calls its own MCP tools and sends the summary request through the host", async () => {
   const input = { workspaceId: "team", shortKey: "research", documentId: "abcdefgh", suggestTitle: true }
@@ -83,6 +83,24 @@ function gatewayAnswering(answers: Array<() => unknown>) {
     async callServerTool() { return answers.shift()!() as never },
   })
 }
+
+test("the dossier upload gateway distinguishes a tagged refusal from an unknown write outcome", async () => {
+  const refused = { isError: true, content: [{ type: "text", text: "The filename is already taken." }] }
+  const gateway = gatewayAnswering([
+    () => ({ ...refused, structuredContent: { writeOutcome: "Rejected" } }),
+    () => refused,
+    () => ({ ...refused, structuredContent: { writeOutcome: "Unknown" } }),
+  ])
+
+  await assert.rejects(gateway.call("dossierUpload"), DossierUploadRejected)
+  for (const _ of [1, 2]) {
+    await assert.rejects(gateway.call("dossierUpload"), (error) => {
+      assert.ok(error instanceof Error && !(error instanceof DossierUploadRejected))
+      assert.equal(error.message, "The filename is already taken.")
+      return true
+    })
+  }
+})
 
 function refusal(message: string, code: number | string) {
   return Object.assign(new Error(message), { code })

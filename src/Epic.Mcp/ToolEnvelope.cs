@@ -48,8 +48,10 @@ public sealed class ToolEnvelope(string deniedMessage, Func<Exception, bool> isC
     /// <param name="authorization">Caller permission and operation-budget policy.</param>
     /// <param name="action">Ordinal capability action to demand.</param>
     /// <param name="operation">Operation that builds the successful result.</param>
+    /// <param name="errorResult">Optional formatter for admitted failures that need structured outcome data.</param>
     /// <returns>The operation result, or an error result for a denied capability or client fault.</returns>
-    public CallToolResult Run(ICapabilityAuthorization authorization, string action, Func<CallToolResult> operation)
+    public CallToolResult Run(ICapabilityAuthorization authorization, string action, Func<CallToolResult> operation,
+        Func<string, Exception, CallToolResult>? errorResult = null)
     {
         ArgumentNullException.ThrowIfNull(authorization);
         ArgumentNullException.ThrowIfNull(operation);
@@ -58,13 +60,13 @@ public sealed class ToolEnvelope(string deniedMessage, Func<Exception, bool> isC
             authorization.Demand(action);
             return operation();
         }
-        catch (CapabilityDeniedException)
+        catch (CapabilityDeniedException error)
         {
-            return ToolResults.Error(deniedMessage);
+            return errorResult?.Invoke(deniedMessage, error) ?? ToolResults.Error(deniedMessage);
         }
         catch (Exception error) when (error is not OperationCanceledException && isClientFault(error))
         {
-            return ToolResults.Error(error.Message);
+            return errorResult?.Invoke(error.Message, error) ?? ToolResults.Error(error.Message);
         }
     }
 

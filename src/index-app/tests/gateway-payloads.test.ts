@@ -23,8 +23,9 @@ const valid: Record<string, unknown> = {
   index_dossier_read: { dossier: entry, executiveSummary: "Summary", mainPage: page,
     subpages: [{ pageId: "subpage", revisionId: "subpage-revision", title: "Details", whenToRead: "", parentPageId: null, hasContent: true }],
     sources: [{ id: "abcdefgh", originalFileName: "Evidence.md", size: 8, digest: "AB12" }] },
-  index_dossier_activity: { revisions: [{ revisionId: "revision", sequence: 2, createdAtUtc: "2026-11-12T10:00:00+00:00",
-    changes: [{ kind: "titleUpdated", subject: "Design" }, { kind: "summaryUpdated", subject: null }] }], nextBeforeSequence: null },
+  index_dossier_activity: { revisions: [{ revisionId: "revision", sequence: 2, createdAtUtc: "2026-12-04T15:00:00.1234567+01:00",
+    changes: [{ kind: "titleUpdated", subject: "Design" }, { kind: "summaryUpdated", subject: null }] },
+    { revisionId: "original", sequence: 1, createdAtUtc: null, changes: [] }], nextBeforeSequence: null },
   index_dossier_page_read: page,
   index_dossier_source_read: { markdown: "Source" },
   // A top-level page has no parentPageId member at all.

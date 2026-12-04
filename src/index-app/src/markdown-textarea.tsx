@@ -1,23 +1,35 @@
-import { useEffect, useRef, useState, type ComponentProps } from "react"
+import { useEffect, useLayoutEffect, useRef, useState, type ComponentProps } from "react"
 import { Textarea } from "@epic/web-ui/components/textarea"
 import { applyMarkdownEdit, markdownForTextarea, resolveTextareaEdit, type TextSelection, type TextareaInput } from "./markdown-edit"
 
 type Props = Omit<ComponentProps<typeof Textarea>, "value" | "defaultValue" | "onChange"> & {
   value: string
-  onValueChange: (value: string) => void
+  offsets?: readonly number[]
+  onValueChange: (value: string, offsets: readonly number[]) => void
 }
-type Entry = { value: string; selection: TextSelection }
+type Entry = { value: string; offsets: readonly number[]; selection: TextSelection }
+const noOffsets: readonly number[] = []
 const selection = (node: HTMLTextAreaElement): TextSelection => ({ start: node.selectionStart, end: node.selectionEnd })
 
-export function MarkdownTextarea({ value, onValueChange, ...props }: Props) {
+export function MarkdownTextarea({ value, offsets = noOffsets, onValueChange, ...props }: Props) {
   const node = useRef<HTMLTextAreaElement>(null)
-  const model = useRef({ value, undo: [] as Entry[], redo: [] as Entry[] })
+  const model = useRef({ value, offsets, undo: [] as Entry[], redo: [] as Entry[] })
   const change = useRef(onValueChange)
   change.current = onValueChange
   const pending = useRef<(TextareaInput & { value: string }) | null>(null)
   const composition = useRef<Entry | null>(null)
   const [error, setError] = useState("")
-  if (model.current.value !== value) model.current = { value, undo: [], redo: [] }
+  useLayoutEffect(() => {
+    const current = model.current
+    if (current.value !== value || current.offsets.length !== offsets.length) {
+      model.current = { value, offsets, undo: [], redo: [] }
+    } else if (current.offsets.some((offset, index) => offset !== offsets[index])) {
+      const cursor = node.current ? selection(node.current) : { start: 0, end: 0 }
+      current.undo.push({ value, offsets: current.offsets, selection: cursor })
+      current.redo = []
+      current.offsets = offsets
+    }
+  }, [value, offsets])
 
   function restore(direction: "undo" | "redo") {
     const element = node.current
@@ -25,12 +37,13 @@ export function MarkdownTextarea({ value, onValueChange, ...props }: Props) {
     const current = model.current
     const entry = current[direction].pop()
     if (!entry) return
-    current[direction === "undo" ? "redo" : "undo"].push({ value: current.value, selection: selection(element) })
+    current[direction === "undo" ? "redo" : "undo"].push({ value: current.value, offsets: current.offsets, selection: selection(element) })
     current.value = entry.value
+    current.offsets = entry.offsets
     pending.current = null
     setError("")
     element.value = markdownForTextarea(entry.value)
-    change.current(entry.value)
+    change.current(entry.value, entry.offsets)
     element.setSelectionRange(entry.selection.start, entry.selection.end)
   }
 
@@ -63,7 +76,7 @@ export function MarkdownTextarea({ value, onValueChange, ...props }: Props) {
       }}
       onCompositionStart={event => {
         props.onCompositionStart?.(event)
-        composition.current = { value: model.current.value, selection: selection(event.currentTarget) }
+        composition.current = { value: model.current.value, offsets: model.current.offsets, selection: selection(event.currentTarget) }
       }}
       onCompositionEnd={event => {
         props.onCompositionEnd?.(event)
@@ -86,15 +99,16 @@ export function MarkdownTextarea({ value, onValueChange, ...props }: Props) {
           const edit = resolveTextareaEdit(previous, element.value, { before, after: selection(element),
             inputType: activeComposition ? "insertCompositionText" : captured?.inputType ?? native.inputType ?? "",
             data: captured?.data ?? native.data })
-          const next = applyMarkdownEdit(previous, edit)
-          if (model.current.value === next) return
+          const next = applyMarkdownEdit(previous, edit, activeComposition?.offsets ?? model.current.offsets)
+          if (model.current.value === next.value && next.offsets.every((offset, index) => offset === model.current.offsets[index])) return
           if (!activeComposition) {
-            model.current.undo.push({ value: model.current.value, selection: before })
+            model.current.undo.push({ value: model.current.value, offsets: model.current.offsets, selection: before })
             model.current.redo = []
           }
-          model.current.value = next
+          model.current.value = next.value
+          model.current.offsets = next.offsets
           setError("")
-          onValueChange(next)
+          onValueChange(next.value, next.offsets)
         } catch {
           element.value = markdownForTextarea(model.current.value)
           element.setSelectionRange(before.start, before.end)

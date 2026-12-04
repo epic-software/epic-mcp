@@ -76,9 +76,9 @@ export const pullRequestSummary = shape<PullRequestSummary>({
   observedAtUtc: text,
   isLocal: flag,
 })
-export const reviewCatalog = shape<{ repositories: RepositoryReviewCatalog[] }>({
-  repositories: list(shape<RepositoryReviewCatalog>({
-    reviewError: optional(text),
+type CatalogRepository = Omit<RepositoryReviewCatalog, "reviewError">
+const reviewCatalogPayload = shape<{ repositories: CatalogRepository[] }>({
+  repositories: list(shape<CatalogRepository>({
     workspaceName: text,
     repositoryName: text,
     shortName: nullable(text),
@@ -88,6 +88,12 @@ export const reviewCatalog = shape<{ repositories: RepositoryReviewCatalog[] }>(
     pullRequests: list(pullRequestSummary),
   })),
 })
+export const reviewCatalog: Parser<{ repositories: CatalogRepository[] }> = (value, path) => {
+  const { repositories } = reviewCatalogPayload(value, path)
+  // Review membership is the only source of the UI's review error.
+  return { repositories: repositories.map(({ workspaceName, repositoryName, shortName, checkoutPath, repositoryId, loadError, pullRequests }) =>
+    ({ workspaceName, repositoryName, shortName, checkoutPath, repositoryId, loadError, pullRequests })) }
+}
 export const reviewMembership = shape<{ reviews: PullRequestReviewReference[] }>({
   reviews: list(shape<PullRequestReviewReference>({ repositoryId: text, identity: pullRequestIdentity })),
 })

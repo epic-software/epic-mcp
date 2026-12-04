@@ -3,6 +3,8 @@ import { parseToolResult } from "@epic/web-ui/payload"
 import type { App } from "@modelcontextprotocol/ext-apps"
 import { indexParsers, type IndexResults } from "./index-payloads.ts"
 
+export class DossierUploadRejected extends Error {}
+
 const names: Record<keyof IndexResults, string> = {
   catalog: "index_catalog",
   read: "index_document_read",
@@ -53,8 +55,12 @@ export function createIndexGateway(app: Pick<App, "callServerTool" | "getHostCap
     }
     reachedEpic = true
     if (result.isError) {
-      const message = result.content.find((block) => block.type === "text")
-      throw new Error(message?.text ?? "Epic could not complete the Index operation.")
+      const message = result.content.find((block) => block.type === "text")?.text ?? "Epic could not complete the Index operation."
+      const outcome = result.structuredContent
+      if (operation === "dossierUpload" && outcome && typeof outcome === "object"
+        && "writeOutcome" in outcome && outcome.writeOutcome === "Rejected")
+        throw new DossierUploadRejected(message)
+      throw new Error(message)
     }
     if (!result.structuredContent) throw new Error("The Epic server returned no Index data.")
     return parseToolResult(names[operation], indexParsers[operation], result.structuredContent)

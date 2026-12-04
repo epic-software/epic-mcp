@@ -125,10 +125,13 @@ export function DossierEditor({ initial, focusPageId, documents, onSave, onSaved
         <div className="space-y-2">
           <Label htmlFor={page.id + "-markdown"}>Markdown</Label>
           <MarkdownTextarea id={page.id + "-markdown"} className="min-h-32 font-mono" value={page.markdown}
-            onValueChange={markdown => editPage(position, value => ({ ...value, page: { ...value.page, markdown } }))} />
+            offsets={page.embeds.map(embed => embed.offset)}
+            onValueChange={(markdown, offsets) => editPage(position, value => ({ ...value, page: {
+              ...value.page, markdown, embeds: value.page.embeds.map((embed, index) => ({ ...embed, offset: offsets[index] })),
+            } }))} />
           {page.embeds.length > 0 && <details className="space-y-2 rounded-md border p-3">
             <summary className="cursor-pointer text-sm font-medium">Pinned claims</summary>
-            <p className="text-xs text-muted-foreground">Adjust the insertion offsets after editing Markdown. Offsets start at 0.</p>
+            <p className="text-xs text-muted-foreground">Claims follow the Markdown as you edit. You can also adjust their insertion offsets, which start at 0.</p>
             {page.embeds.map((embed, embedIndex) => <div key={embedIndex} className="flex flex-wrap items-end gap-2">
               <p className="min-w-0 flex-1 basis-48 wrap-anywhere text-sm">{initial.statements.find((claim) => claim.revisionId === embed.statementRevisionId)?.markdown}</p>
               <div className="space-y-1">

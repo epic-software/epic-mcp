@@ -14,6 +14,129 @@ async function openEpicHomeWhileCatalogLoads(page: Page) {
   await page.evaluate(() => window.dispatchEvent(new Event("release-index-catalog")))
 }
 
+test("a malformed Index reply becomes an operation error and Workspace stays accessible", async ({ page }) => {
+  await page.goto("/epic-app.html?profile=narrow&invalidIndexCatalog")
+  const app = page.frameLocator("iframe[title=Epic]")
+  await expect(app.getByRole("alert")).toContainText("The Epic server returned unexpected data for index_catalog:")
+  await app.getByRole("combobox", { name: "Epic module" }).selectOption("workspace")
+  await expect(app.getByRole("heading", { name: "Create your first workspace" })).toBeVisible()
+})
+
+for (const outcome of ["cancel", "failed", "confirmed", "unlinked"]) {
+  test(`Workspace switching preserves the open pull request until commit (${outcome})`, async ({ page }) => {
+    await page.goto("/epic-app.html?profile=workspace-route" + (outcome === "failed" ? "&linkFailure" : ""))
+    const app = page.frameLocator("iframe[title=Epic]")
+    const pullRequest = app.getByRole("heading", { name: /Retained pull request/ }).first()
+    await expect(pullRequest).toBeVisible()
+    await app.getByRole("combobox", { name: "Switch workspace" }).click()
+    await app.getByRole("option", { name: "Alpha", exact: true }).click()
+    if (outcome === "failed") {
+      await expect(app.getByText("Workspace link failed.", { exact: true })).toBeVisible()
+    } else {
+      const dialog = app.getByRole("dialog")
+      await expect(dialog).toBeVisible()
+      await expect.poll(() => app.locator("body").evaluate(body => body.ownerDocument.location?.hash))
+        .toBe("#repositories/repository/pull-requests/github/owner/repository/number%3A42")
+      await dialog.getByRole("button", { name: outcome === "cancel" ? "Cancel" : outcome === "confirmed" ? "Link workspace" : "Open without linking", exact: true }).click()
+      await expect(dialog).toHaveCount(0)
+    }
+    const committed = outcome === "confirmed" || outcome === "unlinked"
+    await expect(app.getByRole("combobox", { name: "Switch workspace" })).toHaveText(committed ? "Alpha" : "Zulu")
+    if (committed) {
+      await expect.poll(() => app.locator("body").evaluate(body => body.ownerDocument.location?.hash)).toBe("#repositories")
+      await expect(pullRequest).toHaveCount(0)
+    } else await expect(pullRequest).toBeVisible()
+  })
+}
+
+test("a contradictory link confirmation keeps the current workspace and pull request", async ({ page }) => {
+  await page.goto("/epic-app.html?profile=workspace-route&linkMismatch")
+  const app = page.frameLocator("iframe[title=Epic]")
+  await expect(app.getByRole("heading", { name: /Retained pull request/ }).first()).toBeVisible()
+  await app.getByRole("combobox", { name: "Switch workspace" }).click()
+  await app.getByRole("option", { name: "Alpha", exact: true }).click()
+  const dialog = app.getByRole("dialog")
+  await dialog.getByRole("button", { name: "Link workspace", exact: true }).click()
+  await expect(dialog.getByRole("alert")).toHaveText("Epic confirmed a different workspace. The current workspace is still open.")
+  await dialog.getByRole("button", { name: "Cancel", exact: true }).click()
+  await expect(app.getByRole("combobox", { name: "Switch workspace" })).toHaveText("Zulu")
+  await expect(app.getByRole("heading", { name: /Retained pull request/ }).first()).toBeVisible()
+})
+
+test("restoring a project default returns an archived Flag to Archive", async ({ page }) => {
+  await page.goto("/epic-app.html?profile=workspace-route&archiveFlag")
+  const app = page.frameLocator("iframe[title=Epic]")
+  await expect(app.getByRole("navigation", { name: "breadcrumb" }).getByRole("link", { name: "Archive" })).toBeVisible()
+  await expect(app.getByRole("button", { name: /a123456789012345678901234567890123456789/ })).toBeVisible()
+  await app.getByRole("button", { name: "Use project default", exact: true }).click()
+  await expect(app.getByRole("combobox", { name: "Switch workspace" })).toHaveText("Alpha")
+  await expect.poll(() => app.locator("body").evaluate(body => body.ownerDocument.location?.hash)).toBe("#review/archive")
+})
+
+test("a definitive dossier upload rejection lets the user dismiss and replace the file", async ({ page }) => {
+  await page.goto("/epic-app.html?profile=standalone-index")
+  const app = page.frameLocator("iframe[title=Epic]")
+  await app.getByRole("button", { name: "Research brief", exact: true }).click()
+  const zone = app.getByRole("button", { name: /Drop Markdown files here or click to browse/ })
+  await zone.click()
+  const dialog = app.getByRole("dialog", { name: "Upload dossier documents" })
+  await dialog.getByLabel("Markdown files").setInputFiles({ name: "Duplicate.md", mimeType: "text/markdown", buffer: Buffer.from("# Duplicate") })
+  await dialog.getByRole("button", { name: "Upload", exact: true }).click()
+  await expect(dialog.getByRole("alert")).toContainText("filename already exists")
+  await expect(dialog.getByRole("button", { name: "Cancel", exact: true })).toBeEnabled()
+  await expect(dialog.getByRole("button", { name: "Close", exact: true })).toBeVisible()
+  await page.keyboard.press("Escape")
+  await expect(dialog).toBeHidden()
+  await zone.click()
+  await dialog.getByLabel("Markdown files").setInputFiles({ name: "Replacement.md", mimeType: "text/markdown", buffer: Buffer.from("# Replacement") })
+  await dialog.getByRole("button", { name: "Upload", exact: true }).click()
+  await expect(app.getByRole("status")).toHaveText("Upload complete.")
+  const [refused, replacement] = JSON.parse(await page.locator("html").getAttribute("data-dossier-upload-requests") ?? "[]")
+  expect(replacement.fileName).toBe("Replacement.md")
+  expect(replacement.uploadRevisionId).not.toBe(refused.uploadRevisionId)
+})
+
+test("an uncertain dossier drop keeps its request and remaining files across dossier navigation", async ({ page }) => {
+  await page.goto("/epic-app.html?profile=standalone-index")
+  const app = page.frameLocator("iframe[title=Epic]")
+  const open = app.getByRole("button", { name: "Research brief", exact: true })
+  await open.click()
+  const zone = app.getByRole("button", { name: /Drop Markdown files here or click to browse/ })
+  const data = await zone.evaluateHandle(element => {
+    const transfer = new (element.ownerDocument.defaultView!.DataTransfer)()
+    transfer.items.add(new File(["# Lost"], "Lost.md"))
+    transfer.items.add(new File(["# Next"], "Next.md"))
+    return transfer
+  })
+  await zone.dispatchEvent("drop", { dataTransfer: data })
+  await expect(app.getByRole("alert")).toContainText("unexpected data")
+  await app.getByRole("button", { name: "Activity log", exact: true }).click()
+  await app.getByRole("button", { name: "Main overview", exact: true }).click()
+  await expect(app.getByRole("button", { name: "Retry upload", exact: true })).toBeEnabled()
+  await app.getByRole("button", { name: "Guide", exact: true }).click()
+  await open.click()
+  await expect(zone).toBeDisabled()
+  await expect(app.getByRole("list", { name: "Files to upload" }).getByRole("listitem")).toHaveText(["Lost.md", "Next.md"])
+  await app.getByRole("button", { name: "Retry upload", exact: true }).click()
+  await expect(app.getByRole("status")).toHaveText("Upload complete.")
+  const [first, retry, next] = JSON.parse(await page.locator("html").getAttribute("data-dossier-upload-requests") ?? "[]")
+  expect(retry).toEqual(first)
+  expect(next.fileName).toBe("Next.md")
+  expect(next.uploadRevisionId).not.toBe(first.uploadRevisionId)
+})
+
+test("standalone index_open keeps the dossier available after malformed activity and allows a retry", async ({ page }) => {
+  await page.goto("/epic-app.html?profile=standalone-index")
+  const app = page.frameLocator("iframe[title=Epic]")
+  await app.getByRole("button", { name: "Research brief", exact: true }).click()
+  await app.getByRole("button", { name: "Activity log", exact: true }).click()
+  await expect(app.getByRole("alert")).toHaveText("The Epic server returned unexpected data for index_dossier_activity: revisions[0].createdAtUtc must be a valid timestamp.")
+  await expect(app.getByRole("heading", { name: "Activity log", exact: true })).toBeVisible()
+  await page.evaluate(() => window.dispatchEvent(new Event("restore-activity-time")))
+  await app.getByRole("button", { name: "Try again", exact: true }).click()
+  await expect(app.getByRole("heading", { name: "Revision 1", exact: true })).toBeVisible()
+})
+
 test("Index-only opens Index with its own controls and no module switcher", async ({ page }) => {
   await page.goto("/epic-app.html")
   const app = page.frameLocator("iframe")
@@ -615,8 +738,9 @@ test("Designer lets users select the full excerpt when the embedded launcher blo
       steps: [{ id: "step", processFlowId: "flow", label: "Read order", position: 0 }],
       requirements: [{ stepId: "step", requirement: { id: "ORDER-01", description: "Handle the order." }, latestUpdates: [{
         id: "update", source: { repositoryName: "Orders" }, assessment: "Implemented", summary: "Reads the order.",
+        earlierRequirementWording: false, earlierStepWording: false,
         baseline: { refName: "refs/heads/main", scannedHeadCommit: "1".repeat(40), scannedAtUtc: "2026-11-28T11:00:00Z" },
-        gaps: null, earlierRequirementWording: false, earlierStepWording: false,
+        gaps: null,
       }] }],
       evidenceUnavailable: false,
       requirementWorkItems: {},

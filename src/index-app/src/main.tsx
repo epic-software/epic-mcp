@@ -1,5 +1,6 @@
 import { createRoot } from "react-dom/client"
 import { useApp } from "@modelcontextprotocol/ext-apps/react"
+import { ModuleErrorBoundary } from "@epic/web-ui/components/module-error-boundary"
 import { initializeTheme } from "@epic/web-ui/theme"
 import { ConnectedIndex } from "./connected-index"
 import "./index.css"
@@ -19,4 +20,4 @@ function IndexView() {
 initializeTheme()
 createRoot(document.getElementById("root")!).render(window.parent === window
   ? <p className="p-6">Open Epic from an MCP Apps host using epic_open.</p>
-  : <IndexView />)
+  : <ModuleErrorBoundary name="Index"><IndexView /></ModuleErrorBoundary>)

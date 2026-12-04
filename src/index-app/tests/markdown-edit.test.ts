@@ -34,6 +34,37 @@ test("editing one line preserves every untouched break and pinned prefix offset"
   assert.equal(result.indexOf("Third"), previous.indexOf("Third"))
 })
 
+test("pins inside replaced text move to its boundary without reordering adjacent pins", () => {
+  const previous = "A\r\nBCD"
+  const replaced = applyMarkdownEdit(previous, { start: 1, end: 4, text: "X" }, [1, 3, 5, 6])
+  assert.deepEqual(replaced, { value: "AXD", offsets: [1, 2, 2, 3] })
+  const deleted = applyMarkdownEdit(previous, { start: 1, end: 4, text: "" }, [1, 3, 5, 6])
+  assert.deepEqual(deleted, { value: "AD", offsets: [1, 1, 1, 2] })
+})
+
+test("closing a gap between a bare CR and LF keeps both breaks and their pin boundaries", () => {
+  const previous = "A\rX\nB"
+  const next = "A\n\nB"
+  const edit = resolveTextareaEdit(previous, next, {
+    before: { start: 2, end: 3 }, after: { start: 2, end: 2 }, inputType: "deleteByCut",
+  })
+  const result = applyMarkdownEdit(previous, edit, [2, 3, 4])
+  assert.deepEqual(result, { value: "A\r\n\nB", offsets: [3, 3, 4] })
+  assert.equal(markdownForTextarea(result.value), next)
+  assert.equal(applyMarkdownEdit(previous, edit), result.value)
+})
+
+test("inserting a CR before an untouched LF creates a separate break", () => {
+  const result = applyMarkdownEdit("A\rX\nB", { start: 3, end: 3, text: "\n" }, [3, 4])
+  assert.deepEqual(result, { value: "A\rX\r\n\nB", offsets: [3, 6] })
+  assert.equal(markdownForTextarea(result.value), "A\nX\n\nB")
+})
+
+test("a pin advances past a surrogate pair formed by closing an edit gap", () => {
+  assert.deepEqual(applyMarkdownEdit("\uD83DX\uDE00", { start: 1, end: 2, text: "" }, [1, 2]),
+    { value: "😀", offsets: [2, 2] })
+})
+
 test("new breaks inherit a retained style and replacement never rewrites the raw suffix", () => {
   assert.equal(applyMarkdownEdit("First\r\nSecond\nThird", { start: 6, end: 6, text: "New\n" }),
     "First\r\nNew\r\nSecond\nThird")

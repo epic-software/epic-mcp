@@ -1,5 +1,8 @@
 using System.ComponentModel;
+using System.Text.Json;
 using Epic.Index;
+using Epic.Index.Domain;
+using Epic.Mcp;
 using ModelContextProtocol.Protocol;
 using ModelContextProtocol.Server;
 
@@ -57,8 +60,22 @@ internal sealed partial class IndexTools
     public CallToolResult UploadDossierSource(Guid workspaceId, string shortKey, Guid dossierId, Guid uploadRevisionId,
         Guid? folderId, string fileName, string contentBase64, string? title, string? executiveSummary = null,
         CancellationToken cancellationToken = default) =>
-        Run(IndexActions.Write, () => dossiers.UploadDossierSource(workspaceId, shortKey, dossierId, uploadRevisionId,
-            folderId, fileName, contentBase64, title, executiveSummary, cancellationToken));
+        IndexToolEnvelope.Instance.Run(authorization, IndexActions.Write,
+            () => ToolResults.Ok(dossiers.UploadDossierSource(workspaceId, shortKey, dossierId, uploadRevisionId,
+                folderId, fileName, contentBase64, title, executiveSummary, cancellationToken)),
+            DossierUploadFailure);
+
+    private static CallToolResult DossierUploadFailure(string message, Exception error)
+    {
+        CallToolResult result = ToolResults.Error(message);
+        // Only a known refusal establishes that a newly attempted upload could not have committed.
+        if (error is CapabilityDeniedException or ArgumentException or FormatException or IndexConflictException)
+        {
+            result.StructuredContent = JsonSerializer.SerializeToElement(new { writeOutcome = "Rejected" }, ModuleContract.Json);
+        }
+
+        return result;
+    }
 
     /// <summary>
     /// Returns authored Markdown and embed positions so editing preserves evidence links.

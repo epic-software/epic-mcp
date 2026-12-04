@@ -5,12 +5,15 @@ import { applyHostStyleVariables } from "@modelcontextprotocol/ext-apps"
 import type { App as McpApp, McpUiHostContext } from "@modelcontextprotocol/ext-apps"
 
 import { ConnectedIndex } from "@epic/index-ui/connected-index"
-import { App } from "@/App"
+import { App, type WorkspaceDetailNavigation } from "@/App"
+import { collectionHref, parseReviewRoute } from "@/lib/finding-navigation"
+import { parsePullRequestRoute } from "@/viewmodels/pull-request-detail"
 import { DesignerView } from "@/designer/designer-view"
 import { ThemeProvider } from "@epic/web-ui/components/theme-provider"
 import { initializeTheme } from "@epic/web-ui/theme"
 import { Button } from "@/components/ui/button"
 import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from "@/components/ui/dialog"
+import { ModuleErrorBoundary } from "@epic/web-ui/components/module-error-boundary"
 import { WorkspaceSetup } from "@/components/workspace-setup"
 import { createMcpWorkspaceGateway, type WorkspaceEntry, type WorkspaceContext, type WorkspaceContextSelection } from "@/lib/mcp-workspace-gateway"
 import type { WorkspaceIdentity } from "@/lib/workspace-gateway"
@@ -22,6 +25,13 @@ import { loadEpicBrandFont } from "@epic/web-ui/brand-font"
 loadEpicBrandFont()
 
 initializeTheme()
+
+type WorkspaceLink = {
+  workspace: WorkspaceIdentity
+  scope: "thread" | "project"
+  openWorkspace: boolean
+  navigation?: WorkspaceDetailNavigation
+}
 
 function ConnectedWorkspace({ app, entry, moduleControl, onOpenWorkspace }: {
   app: McpApp
@@ -35,11 +45,24 @@ function ConnectedWorkspace({ app, entry, moduleControl, onOpenWorkspace }: {
   const [host, setHost] = useState(() => app.getHostContext())
   const [displayError, setDisplayError] = useState("")
   const [linkMessage, setLinkMessage] = useState("")
-  const [pendingLink, setPendingLink] = useState<{ workspace: WorkspaceIdentity; scope: "thread" | "project"; openWorkspace: boolean }>()
+  const [pendingLink, setPendingLink] = useState<WorkspaceLink>()
   const [linking, setLinking] = useState(false)
   const changingWorkspace = useRef(false)
   const initialLink = useRef("")
-  async function linkWorkspace(workspace: WorkspaceIdentity, scope: "thread" | "project", openWorkspace: boolean, confirmed = false) {
+  function commitWorkspace(workspace?: WorkspaceIdentity, selection?: WorkspaceContextSelection, navigation?: WorkspaceDetailNavigation) {
+    if (workspace?.id !== workspaceId) {
+      const currentHash = window.location.hash
+      const currentPage = currentHash.slice(1)
+      const review = parseReviewRoute(currentPage)
+      if (navigation?.from === currentHash) window.location.hash = navigation.to
+      else if (parsePullRequestRoute(currentPage)) window.location.hash = "#repositories"
+      else if (review?.record) window.location.hash = collectionHref(review.collection)
+    }
+    onOpenWorkspace(workspace, selection)
+  }
+
+  async function linkWorkspace(attempt: WorkspaceLink, confirmed = false) {
+    const { workspace, scope, openWorkspace, navigation } = attempt
     if (!entry?.context) return
     if (changingWorkspace.current) return
     changingWorkspace.current = true
@@ -48,28 +71,30 @@ function ConnectedWorkspace({ app, entry, moduleControl, onOpenWorkspace }: {
     try {
       const selection = await gateway.linkWorkspaceContext(workspace.id, entry.context, scope, undefined, confirmed)
       if (selection.requiresConfirmation) {
-        setPendingLink({ workspace, scope, openWorkspace })
+        setPendingLink(attempt)
         setLinkMessage("")
       } else {
+        if (openWorkspace && selection.workspaceId !== workspace.id)
+          throw new Error("Epic confirmed a different workspace. The current workspace is still open.")
         setPendingLink(undefined)
-        if (openWorkspace) onOpenWorkspace(workspace, selection)
+        if (openWorkspace) commitWorkspace(workspace, selection, navigation)
         setLinkMessage(openWorkspace ? "" : "Project default updated.")
       }
     } catch (error) {
       setLinkMessage(error instanceof Error ? error.message : "Could not link the workspace.")
     } finally { changingWorkspace.current = false; setLinking(false) }
   }
-  async function openWorkspace(workspace?: WorkspaceIdentity) {
+  async function openWorkspace(workspace?: WorkspaceIdentity, navigation?: WorkspaceDetailNavigation) {
     if (changingWorkspace.current || pendingLink) return
-    if (!workspace || !entry?.context) { onOpenWorkspace(workspace); return }
-    await linkWorkspace(workspace, entry.context.threadId ? "thread" : "project", true)
+    if (!workspace || !entry?.context) { commitWorkspace(workspace, undefined, navigation); return }
+    await linkWorkspace({ workspace, scope: entry.context.threadId ? "thread" : "project", openWorkspace: true, navigation })
   }
   useEffect(() => {
     if (entry?.mode !== "workspace" || !entry.workspace || !entry.context || entry.selectionSource) return
     const key = JSON.stringify([entry.workspace.id, entry.context])
     if (initialLink.current === key) return
     initialLink.current = key
-    void linkWorkspace(entry.workspace, entry.context.threadId ? "thread" : "project", true)
+    void linkWorkspace({ workspace: entry.workspace, scope: entry.context.threadId ? "thread" : "project", openWorkspace: true })
   }, [entry, gateway])
   useEffect(() => {
     const update = (change: McpUiHostContext) => setHost((current) => ({ ...current, ...change }))
@@ -99,7 +124,7 @@ function ConnectedWorkspace({ app, entry, moduleControl, onOpenWorkspace }: {
   }, [app, host])
 
   const nextMode = host?.displayMode === "fullscreen" ? "inline" : "fullscreen"
-  const control = <>
+  const renderControl = (navigation?: WorkspaceDetailNavigation) => <>
     {moduleControl}
     {entry.selectionSource === "project" && <span className="text-xs text-muted-foreground">Project default</span>}
     {entry?.selectionSource === "thread" && entry.context?.projectId && <Button variant="ghost" size="sm" onClick={async () => {
@@ -107,13 +132,13 @@ function ConnectedWorkspace({ app, entry, moduleControl, onOpenWorkspace }: {
       changingWorkspace.current = true
       try {
         const selection = await gateway.unlinkWorkspaceContext(entry.context, "thread")
-        onOpenWorkspace(entry.workspaces.find(workspace => workspace.id === selection.workspaceId), selection)
+        commitWorkspace(entry.workspaces.find(workspace => workspace.id === selection.workspaceId), selection, navigation)
         setLinkMessage("")
       } catch (error) { setLinkMessage(error instanceof Error ? error.message : "Could not restore the project default.") }
       finally { changingWorkspace.current = false }
     }}>Use project default</Button>}
     {entry?.context?.projectId && entry.workspace && <Button variant="ghost" size="sm" disabled={linking || !!pendingLink} onClick={() => {
-      if (entry.workspace) void linkWorkspace(entry.workspace, "project", false)
+      if (entry.workspace) void linkWorkspace({ workspace: entry.workspace, scope: "project", openWorkspace: false })
     }}>Set project default</Button>}
     {linkMessage && <span role="status" className="text-xs">{linkMessage}</span>}
     {host?.availableDisplayModes?.includes(nextMode) && <Button variant="ghost" size="sm" onClick={async () => {
@@ -128,10 +153,10 @@ function ConnectedWorkspace({ app, entry, moduleControl, onOpenWorkspace }: {
     {displayError && <span role="status" className="text-xs">{displayError}</span>}
   </>
   return <ThemeProvider hostTheme={host?.theme}>
-    {entry.mode === "setup" ? <WorkspaceSetup key={entry.draftId} entry={entry} gateway={gateway} displayControl={control} onOpenWorkspace={openWorkspace} />
+    {entry.mode === "setup" ? <WorkspaceSetup key={entry.draftId} entry={entry} gateway={gateway} displayControl={renderControl()} onOpenWorkspace={openWorkspace} />
       : <WorkspaceDiagramRenderer.Provider value={loadDiagramRenderer}>
         <App key={workspaceId} gateway={gateway} workspace={entry.workspace} workspaces={entry.workspaces}
-          onSelectWorkspace={openWorkspace} reviewsAvailable={entry.reviewsAvailable} displayControl={control} />
+          onSelectWorkspace={openWorkspace} reviewsAvailable={entry.reviewsAvailable} renderDisplayControl={renderControl} />
       </WorkspaceDiagramRenderer.Provider>}
     <Dialog open={!!pendingLink} onOpenChange={open => { if (!open && !linking) { setPendingLink(undefined); setLinkMessage("") } }}>
       <DialogContent showCloseButton={!linking} onEscapeKeyDown={event => { if (linking) event.preventDefault() }} onInteractOutside={event => { if (linking) event.preventDefault() }}>
@@ -146,11 +171,11 @@ function ConnectedWorkspace({ app, entry, moduleControl, onOpenWorkspace }: {
         <DialogFooter className="flex-wrap">
           <Button variant="ghost" disabled={linking} onClick={() => { setPendingLink(undefined); setLinkMessage("") }}>Cancel</Button>
           {pendingLink?.openWorkspace && <Button variant="outline" disabled={linking} onClick={() => {
-            onOpenWorkspace(pendingLink.workspace)
+            commitWorkspace(pendingLink.workspace, undefined, pendingLink.navigation)
             setPendingLink(undefined); setLinkMessage("")
           }}>Open without linking</Button>}
           <Button disabled={linking || !pendingLink} onClick={() => {
-            if (pendingLink) void linkWorkspace(pendingLink.workspace, pendingLink.scope, pendingLink.openWorkspace, true)
+            if (pendingLink) void linkWorkspace(pendingLink, true)
           }}>{linking ? "Linking..." : "Link workspace"}</Button>
         </DialogFooter>
       </DialogContent>
@@ -294,21 +319,27 @@ function ConnectedEpic({ app, launch }: { app: McpApp; launch: EpicEntry }) {
   return <>
     {/* Suspend the inactive module without losing its in-progress forms. */}
     {opened.includes("index") && <Activity mode={module === "index" ? "visible" : "hidden"}>
-      <ConnectedIndex app={app} workspaceScope={indexScope} moduleControl={control || undefined} />
+      <ModuleErrorBoundary name="Index" control={control}>
+        <ConnectedIndex app={app} workspaceScope={indexScope} moduleControl={control || undefined} />
+      </ModuleErrorBoundary>
     </Activity>}
     {opened.includes("designer") && <Activity mode={module === "designer" ? "visible" : "hidden"}>
-      <DesignerView key={designerWorkspaceId} app={app} workspaceId={designerWorkspaceId} moduleControl={control || undefined} />
+      <ModuleErrorBoundary key={designerWorkspaceId} name="Designer" control={control}>
+        <DesignerView app={app} workspaceId={designerWorkspaceId} moduleControl={control || undefined} />
+      </ModuleErrorBoundary>
     </Activity>}
     {entry ? <Activity mode={module === "workspace" ? "visible" : "hidden"}>
-      <ConnectedWorkspace app={app} entry={entry} moduleControl={control} onOpenWorkspace={(workspace, selection) => setEntry(current =>
-        current && {
-          mode: "workspace",
-          workspace,
-          workspaces: workspace && !current.workspaces.some(item => item.id === workspace.id) ? [...current.workspaces, workspace] : current.workspaces,
-          context: selection?.context ?? current.context,
-          selectionSource: selection ? selection.source : "explicit",
-          reviewsAvailable: current.reviewsAvailable,
-        })} />
+      <ModuleErrorBoundary name="Workspace" control={control}>
+        <ConnectedWorkspace app={app} entry={entry} moduleControl={control} onOpenWorkspace={(workspace, selection) => setEntry(current =>
+          current && {
+            mode: "workspace",
+            workspace,
+            workspaces: workspace && !current.workspaces.some(item => item.id === workspace.id) ? [...current.workspaces, workspace] : current.workspaces,
+            context: selection?.context ?? current.context,
+            selectionSource: selection ? selection.source : "explicit",
+            reviewsAvailable: current.reviewsAvailable,
+          })} />
+      </ModuleErrorBoundary>
     </Activity> : module === "workspace" && <div className="flex items-center gap-4 p-6">
       {control}
       {error ? <p role="alert">{error}</p> : <p role="status">Opening Epic workspace...</p>}
