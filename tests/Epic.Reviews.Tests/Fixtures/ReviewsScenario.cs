@@ -11,6 +11,7 @@ using Epic.Reviews.Contracts.PullRequests;
 using Epic.Reviews.Data.Sql;
 using Epic.Testing;
 using Epic.Workspace.Contracts;
+using Microsoft.Data.Sqlite;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.DependencyInjection;
 
@@ -48,7 +49,7 @@ internal sealed class ReviewsScenario : IAsyncDisposable
     /// Creates a separately migrated file and production Reviews core so a case owns all database and service lifetime.
     /// </summary>
     /// <param name="customize">Optional registration override, applied after the shared core; receives the prepared absolute file path.</param>
-    /// <param name="timeout">Optional deadline for scenario operations after database and service setup.</param>
+    /// <param name="timeout">Overrides the one-minute operation deadline that starts after setup.</param>
     /// <param name="arrangeDatabase">Optionally supplies a historical database in the owned fixture directory before preparation.</param>
     /// <returns>A scenario the caller must asynchronously dispose after its operations finish.</returns>
     /// <remarks>Persistence setup has its own two-minute cancellation budget. Catalog facts, clock and forbidden outbound ports stay local to this instance; no host or provider client is started.</remarks>
@@ -77,7 +78,7 @@ internal sealed class ReviewsScenario : IAsyncDisposable
             phase = "composing Reviews services";
             scenario._provider = scenario.Compose();
             setup.Token.ThrowIfCancellationRequested();
-            scenario._budget.CancelAfter(timeout ?? TimeSpan.FromSeconds(30));
+            scenario._budget.CancelAfter(timeout ?? TimeSpan.FromMinutes(1));
             return scenario;
         }
         catch (Exception error)
@@ -195,9 +196,11 @@ internal sealed class ReviewsScenario : IAsyncDisposable
 
             if (Directory.Exists(target))
             {
-                // Connections are pooled, so the provider still holds the database file. A connection that was
-                // never returned stays open and makes the delete fail, which is the leak this cleanup exposes.
-                EpicDatabase.ReleasePooledConnections();
+                // Setup and runtime use separate pools. Clearing them by file avoids disrupting parallel cases.
+                using var setupConnection = new SqliteConnection(EpicDatabase.ConnectionString(DatabasePath));
+                using var runtimeConnection = new SqliteConnection(EpicDatabase.ConnectionString(DatabasePath, SqliteOpenMode.ReadWrite));
+                SqliteConnection.ClearPool(setupConnection);
+                SqliteConnection.ClearPool(runtimeConnection);
                 Directory.Delete(target, recursive: true);
             }
         }
