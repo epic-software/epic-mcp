@@ -18,7 +18,7 @@ internal sealed class HostedRepositoryReader(HttpClient client, ProviderCredenti
     private readonly IHostedGitProvider _gitHub = new GitHubHostedGitProvider(new HostedProviderHttp(client, credentials, logger));
     private readonly IHostedGitProvider _ado = new AdoHostedGitProvider(new HostedProviderHttp(client, credentials, logger));
 
-    /// <inheritdoc />
+    /// <inheritdoc cref="IWorkspaceHostedRepositories.NormalizeServiceUrl" />
     public Uri NormalizeServiceUrl(string provider, Uri serviceUrl) => NormalizeEndpoint(provider, serviceUrl);
 
     /// <inheritdoc />

@@ -111,7 +111,7 @@ internal static class FlagRowMapper
     internal static FlagHostedRepository? ReadHostedRepository(string? hostedRepositoryJson, string commit)
     {
         FlagHostedRepository? hosted = hostedRepositoryJson is null ? null : StoredDocuments.Read<FlagHostedRepository>(hostedRepositoryJson);
-        if (hosted?.CommitUrl is { } url && !url.AbsolutePath.EndsWith($"/commit/{commit}", StringComparison.OrdinalIgnoreCase))
+        if (hosted?.CommitUrl is { } url && FlagHostedRepository.CommitUrlFor(hosted.ServiceUrl, url, commit) is null)
         {
             throw new InvalidDataException("Stored Flag link names a different commit than its recorded source.");
         }

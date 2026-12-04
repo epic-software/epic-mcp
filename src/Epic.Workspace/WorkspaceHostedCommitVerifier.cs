@@ -43,6 +43,7 @@ public sealed class WorkspaceHostedCommitVerifier(IWorkspaceCheckoutOriginReader
 
         try
         {
+            connection = connection with { ServiceUrl = commits.NormalizeServiceUrl(connection.Provider, connection.ServiceUrl) };
             HostedRemoteIdentity? observed = await HostedCheckoutOrigin.ResolveAsync(resolvers, connection, origin, cancellationToken).ConfigureAwait(false);
             if (observed is null)
             {
@@ -89,10 +90,8 @@ public sealed class WorkspaceHostedCommitVerifier(IWorkspaceCheckoutOriginReader
             return HostedCommitVerification.Unavailable;
         }
 
-        Uri serviceUrl = ServiceScope(connection.ServiceUrl);
-        HostedRepositoryBrowserAddress? browser = observed.BrowserAddress;
-        Uri? commitUrl = GetValidatedCommitUrl(serviceUrl, browser, match.SuggestedUrl, commit.Value);
-        return HostedCommitVerification.Verified(new(observed.Identity, serviceUrl, commit.Value, commitUrl));
+        Uri? commitUrl = GetValidatedCommitUrl(connection, observed.BrowserAddress, match.SuggestedUrl, commit.Value);
+        return HostedCommitVerification.Verified(new(observed.Identity, connection.ServiceUrl, commit.Value, commitUrl));
     }
 
     private async Task<bool> CheckoutIsCurrentAsync(Guid workspaceId, Guid repositoryId, HostedCheckoutSnapshot checkout, string origin,
@@ -104,19 +103,11 @@ public sealed class WorkspaceHostedCommitVerifier(IWorkspaceCheckoutOriginReader
         return current is not null && currentOrigin == origin && current.Path == checkout.Path && current.RemoteState == checkout.RemoteState;
     }
 
-    private static Uri? GetValidatedCommitUrl(Uri serviceUrl, HostedRepositoryBrowserAddress? browser, Uri? candidate, string commit)
+    private Uri? GetValidatedCommitUrl(WorkspaceProviderConnection connection, HostedRepositoryBrowserAddress? browser, Uri? candidate, string commit)
     {
-        if (browser is null || !IsBrowserAddress(browser.ServiceUrl) || candidate is null || !IsBrowserAddress(candidate))
-        {
-            return null;
-        }
-
-        if (ServiceScope(browser.ServiceUrl) != serviceUrl)
-        {
-            return null;
-        }
-
-        if (!IsWithinService(serviceUrl, browser.RepositoryUrl))
+        if (browser is null || candidate is null || !IsBrowserAddress(candidate)
+            || !MatchesVerifiedService(connection, browser.ServiceUrl)
+            || !IsWithinService(connection.ServiceUrl, browser.RepositoryUrl))
         {
             return null;
         }
@@ -128,15 +119,29 @@ public sealed class WorkspaceHostedCommitVerifier(IWorkspaceCheckoutOriginReader
         }
 
         // Keep the project-qualified URL so an Azure Repos alias cannot lose the observed project.
-        return browser.Alias is { } alias && IsWithinService(serviceUrl, alias)
+        return browser.Alias is { } alias && IsWithinService(connection.ServiceUrl, alias)
             && string.Equals(candidate.AbsoluteUri, CommitUrl(alias, commit), StringComparison.OrdinalIgnoreCase)
                 ? canonical
                 : null;
     }
 
-    // A directory base keeps the organization in the comparison and containment checks.
-    private static Uri ServiceScope(Uri serviceUrl) =>
-        serviceUrl.AbsolutePath.EndsWith('/', StringComparison.Ordinal) ? serviceUrl : new Uri($"{serviceUrl.AbsoluteUri}/");
+    private bool MatchesVerifiedService(WorkspaceProviderConnection connection, Uri browserServiceUrl)
+    {
+        if (!IsBrowserAddress(browserServiceUrl))
+        {
+            return false;
+        }
+
+        try
+        {
+            return commits.NormalizeServiceUrl(connection.Provider, browserServiceUrl) == connection.ServiceUrl;
+        }
+        catch (WorkspaceProviderException error) when (error.Failure == WorkspaceProviderFailure.InvalidRequest)
+        {
+            // An unsupported browser endpoint leaves the verified commit available without a link.
+            return false;
+        }
+    }
 
     private static bool IsWithinService(Uri scope, Uri address) => IsBrowserAddress(address) && scope.IsBaseOf(address);
 

@@ -107,8 +107,9 @@ public sealed class FlagRegistrationService(IFlagRegistrationStorageService stor
             throw new InvalidOperationException("Hosted verification returned a different commit.");
         }
 
+        Uri? commitUrl = FlagHostedRepository.CommitUrlFor(observed.ServiceUrl, observed.CommitUrl, source.Commit);
         var hosted = new FlagHostedRepository(observed.Repository.Provider, observed.Repository.Organization,
-            observed.Repository.NativeRepositoryId, observed.ServiceUrl, observed.CommitUrl);
+            observed.Repository.NativeRepositoryId, observed.ServiceUrl, commitUrl);
         return flag.WithVerifiedHostedRepository(hosted);
     }
 

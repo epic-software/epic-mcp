@@ -165,34 +165,47 @@ public sealed class WorkspaceHostedCommitVerifierTests
     }
 
     /// <summary>
-    /// A confirmed commit keeps its hosted identity when the resolver supplies unusable browser metadata.
+    /// Browser metadata supplies a link only when its normalized endpoint and repository belong to the verified service.
     /// </summary>
     [Test]
-    [Arguments("https://dev.azure.com/northwind", "https://dev.azure.com/northwind-east/Sales/_git/Billing")]
-    [Arguments("northwind/", "https://dev.azure.com/northwind/Sales/_git/Billing")]
-    [Arguments("https://dev.azure.com/another", "https://dev.azure.com/another/Sales/_git/Billing")]
+    [Arguments("https://northwind.visualstudio.com/", "https://dev.azure.com/northwind/Sales/_git/Billing", true)]
+    [Arguments("https://dev.azure.com/northwind", "https://dev.azure.com/northwind-east/Sales/_git/Billing", false)]
+    [Arguments("northwind/", "https://dev.azure.com/northwind/Sales/_git/Billing", false)]
+    [Arguments("https://unsupported.example/", "https://dev.azure.com/northwind/Sales/_git/Billing", false)]
+    [Arguments("https://dev.azure.com/another", "https://dev.azure.com/another/Sales/_git/Billing", false)]
     [EpicRequirement("BR-REVIEW-PROVENANCE")]
-    public async Task VerifyAsync_BrowserMetadataCannotBeUsed_RetainsTheVerifiedSourceWithoutLink(string browserService, string browserRepository)
+    public async Task VerifyAsync_BrowserMetadata_UsesTheVerifiedProviderScope(string browserService, string browserRepository, bool keepLink)
     {
         var endpoint = new Uri("https://dev.azure.com/northwind");
+        var canonicalEndpoint = new Uri("https://dev.azure.com/northwind/");
+        var canonicalEndpoints = new Dictionary<Uri, Uri>
+        {
+            [endpoint] = canonicalEndpoint,
+            [new Uri("https://northwind.visualstudio.com/")] = canonicalEndpoint,
+            [new Uri("https://dev.azure.com/another")] = new("https://dev.azure.com/another/")
+        };
         var identity = new ProviderRepositoryDto("ado", "https://dev.azure.com/northwind", "10000000-0000-0000-0000-000000000055");
         var repositoryUrl = new Uri(browserRepository);
         var observed = new HostedRemoteIdentity(identity, "Sales/Billing", new Uri("https://dev.azure.com/northwind/Sales/_git/Billing"))
         {
             BrowserAddress = new HostedRepositoryBrowserAddress(new Uri(browserService, UriKind.RelativeOrAbsolute), repositoryUrl, Alias: null)
         };
+        var candidate = new Uri(browserRepository + "/commit/" + Commit);
         var fixture = new Fixture([new HostedRepository(s_connection, "Sales/Billing", identity)])
         {
             Connection = new WorkspaceProviderConnection(s_connection, s_workspace, "AzureDevOps", endpoint),
+            Normalize = address => canonicalEndpoints.TryGetValue(address, out Uri? canonical)
+                ? canonical
+                : throw WorkspaceProviderException.Invalid("Unsupported endpoint."),
             Origin = "https://dev.azure.com/northwind/Sales/_git/Billing",
             Observed = observed,
-            Match = new HostedCommitMatch(new Uri(browserRepository + "/commit/" + Commit))
+            Match = new HostedCommitMatch(candidate)
         };
 
         HostedCommitVerification result = await fixture.VerifyAsync();
 
         await Assert.That(result.Status).IsEqualTo(HostedCommitStatus.Verified);
-        await Assert.That(result.Source).IsEqualTo(new VerifiedHostedCommit(identity, new Uri("https://dev.azure.com/northwind/"), Commit, CommitUrl: null));
+        await Assert.That(result.Source).IsEqualTo(new VerifiedHostedCommit(identity, canonicalEndpoint, Commit, keepLink ? candidate : null));
         await Assert.That(fixture.Calls).IsEquivalentTo(["checkout", "connection", "origin", "resolve", "commit", "origin", "checkout"], CollectionOrdering.Matching);
     }
 
@@ -215,6 +228,15 @@ public sealed class WorkspaceHostedCommitVerifierTests
         /// Provides the connection visible to the caller.
         /// </summary>
         internal WorkspaceProviderConnection? Connection { get; init; } = s_gitHub;
+
+        /// <summary>
+        /// Supplies the provider's canonical endpoint in cases with equivalent URI spellings.
+        /// </summary>
+        internal Func<Uri, Uri> Normalize { get; init; } = static endpoint => endpoint;
+
+        private WorkspaceProviderConnection? CanonicalConnection => Connection is { } connection
+            ? connection with { ServiceUrl = Normalize(connection.ServiceUrl) }
+            : null;
 
         /// <summary>
         /// Provides the checkout's observed Git origin.
@@ -322,13 +344,18 @@ public sealed class WorkspaceHostedCommitVerifierTests
 
         private sealed class Provider(Fixture fixture) : IWorkspaceHostedRepositoryResolver, IWorkspaceHostedCommitReader
         {
+            /// <inheritdoc />
+            public Uri NormalizeServiceUrl(string provider, Uri serviceUrl) => provider == fixture.Connection?.Provider
+                ? fixture.Normalize(serviceUrl)
+                : throw Unexpected();
+
             /// <summary>
             /// Confirms the arranged repository for the exact connection and origin.
             /// </summary>
             public Task<HostedRemoteIdentity?> ResolveOriginAsync(WorkspaceProviderConnection connection, string origin,
                 CancellationToken cancellationToken)
             {
-                if ((connection, origin, cancellationToken) != (fixture.Connection, fixture.Origin, fixture._token))
+                if ((connection, origin, cancellationToken) != (fixture.CanonicalConnection, fixture.Origin, fixture._token))
                 {
                     throw Unexpected();
                 }
@@ -344,7 +371,7 @@ public sealed class WorkspaceHostedCommitVerifierTests
                 CancellationToken cancellationToken)
             {
                 HostedRemoteIdentity observed = fixture.Observed ?? throw Unexpected();
-                if ((connection, nativeRepositoryId, commit.Value, cancellationToken) != (fixture.Connection, observed.Identity.NativeRepositoryId, Commit, fixture._token))
+                if ((connection, nativeRepositoryId, commit.Value, cancellationToken) != (fixture.CanonicalConnection, observed.Identity.NativeRepositoryId, Commit, fixture._token))
                 {
                     throw Unexpected();
                 }

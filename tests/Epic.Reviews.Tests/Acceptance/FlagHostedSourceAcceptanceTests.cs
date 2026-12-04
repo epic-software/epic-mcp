@@ -72,6 +72,31 @@ public sealed class FlagHostedSourceAcceptanceTests
     }
 
     /// <summary>
+    /// A mismatched browser URL cannot make a verified Flag unusable after it is saved.
+    /// </summary>
+    [Test]
+    [EpicRequirement("BR-REVIEW-PROVENANCE")]
+    public async Task RegisterAsync_VerifiedCommitWithAnotherLink_PreservesSourceAndAllowsDecision()
+    {
+        var otherCommitUrl = new Uri(s_commitUrl, new string('a', 40));
+        var verifier = new Verification(HostedCommitVerification.Verified(new(s_repository, s_endpoint, ReviewTestData.Source.Commit, otherCommitUrl)));
+        await using ReviewsScenario scenario = await ScenarioAsync(verifier);
+
+        await scenario.RaiseAsync(FlagId);
+        await scenario.RestartAsync();
+
+        var identity = new FlagHostedRepository(s_repository.Provider, s_repository.Organization, s_repository.NativeRepositoryId, s_endpoint, CommitUrl: null);
+        var expected = new FlagSource(ReviewTestData.Source.Branch, ReviewTestData.Source.Commit, identity);
+        await Assert.That(await LoadSourceAsync(scenario)).IsEqualTo(expected);
+        FlagDetail? detail = await scenario.FlagAsync(FlagId);
+        await Assert.That(detail!.Summary.Source).IsEqualTo(new FlagReviewSource(expected.Branch, expected.Commit, CommitUrl: null));
+
+        FlagDecisionReceipt decided = await scenario.DecideAsync(FlagId, FlagVerdict.Accepted);
+        await Assert.That(decided.FindingId).IsNotNull();
+        await Assert.That(await LoadSourceAsync(scenario)).IsEqualTo(expected);
+    }
+
+    /// <summary>
     /// Reads the four-field hosted document written before browser URLs were stored.
     /// </summary>
     [Test]

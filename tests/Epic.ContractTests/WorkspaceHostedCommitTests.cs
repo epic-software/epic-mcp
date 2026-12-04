@@ -127,13 +127,15 @@ public sealed class WorkspaceHostedCommitTests
     /// Azure DevOps uses the approved organization and native repository ID to verify the exact commit.
     /// </summary>
     [Test]
-    [Arguments("https://dev.azure.com/northwind/Sales/_git/Billing/commit/" + Commit)]
-    [Arguments("https://dev.azure.com/northwind/_git/Billing/commit/" + Commit)]
+    [Arguments("https://dev.azure.com/northwind/", "https://dev.azure.com/northwind/Sales/_git/Billing/commit/" + Commit)]
+    [Arguments("https://dev.azure.com/northwind/", "https://dev.azure.com/northwind/_git/Billing/commit/" + Commit)]
+    [Arguments("https://northwind.visualstudio.com/", "https://dev.azure.com/northwind/Sales/_git/Billing/commit/" + Commit)]
+    [Arguments("https://northwind.visualstudio.com/", "https://dev.azure.com/northwind/_git/Billing/commit/" + Commit)]
     [EpicRequirement("BR-REVIEW-PROVENANCE")]
-    public async Task VerifyAsync_AzureDevOpsOriginMatchesPin_ReturnsTheScopedIdentityForTheExactCommit(string remoteUrl)
+    public async Task VerifyAsync_AzureDevOpsOriginMatchesPin_ReturnsTheScopedIdentityForTheExactCommit(string registeredEndpoint, string remoteUrl)
     {
         using var directory = new TemporaryDirectory();
-        await using Arrangement arranged = await ArrangeAsync(directory, "https://dev.azure.com/northwind/Sales/_git/Billing", s_ado, s_adoEndpoint,
+        await using Arrangement arranged = await ArrangeAsync(directory, "https://dev.azure.com/northwind/Sales/_git/Billing", s_ado, new Uri(registeredEndpoint),
             request => request.AbsoluteUri switch
             {
                 "https://dev.azure.com/northwind/Sales/_apis/git/repositories/Billing?api-version=7.1&" =>
@@ -406,8 +408,10 @@ public sealed class WorkspaceHostedCommitTests
     /// An approved workspace PAT qualifies both provider reads before the registered Flag tool persists the observation.
     /// </summary>
     [Test]
+    [Arguments("https://dev.azure.com/northwind/", null)]
+    [Arguments("https://northwind.visualstudio.com/", "https://dev.azure.com/northwind/Sales/_git/Billing/commit/" + Commit)]
     [EpicRequirement("BR-REVIEW-PROVENANCE")]
-    public async Task InvokeAsync_PrivateHostedOriginWithScopedPat_PersistsVerifiedFlagSource()
+    public async Task InvokeAsync_PrivateHostedOriginWithScopedPat_PersistsVerifiedFlagSource(string endpoint, string? browserUrl)
     {
         using var directory = new TemporaryDirectory();
         var credentials = new ProviderCredentialScopes($"{CatalogSeed.Workspace:D}=https://dev.azure.com/northwind",
@@ -415,11 +419,11 @@ public sealed class WorkspaceHostedCommitTests
         const string metadataUrl = "https://dev.azure.com/northwind/Sales/_apis/git/repositories/Billing?api-version=7.1&";
         const string commitUrl = "https://dev.azure.com/northwind/_apis/git/repositories/" + AdoRepositoryId + "/commits/" + Commit + "?api-version=7.1&";
         var origin = new CheckoutOrigin("https://dev.azure.com/northwind/Sales/_git/Billing", null);
-        await using Arrangement arranged = await ArrangeAsync(directory, origin.Url, s_ado, s_adoEndpoint,
+        await using Arrangement arranged = await ArrangeAsync(directory, origin.Url, s_ado, new Uri(endpoint),
             request => request.AbsoluteUri switch
             {
                 metadataUrl => JsonResponse(new { id = AdoRepositoryId, name = "Billing", project = new { name = "Sales" } }),
-                commitUrl => JsonResponse(new { commitId = Commit }),
+                commitUrl => JsonResponse(new { commitId = Commit, remoteUrl = browserUrl }),
                 _ => throw new InvalidOperationException($"Unexpected provider route {request}.")
             }, originReader: origin, credentials: credentials, expectedAuthorization: "Basic OnN5bnRoZXRpYy1mbGFnLXBhdA==");
         CancellationToken token = TestContext.Current!.Execution.CancellationToken;
@@ -457,7 +461,7 @@ public sealed class WorkspaceHostedCommitTests
         var flags = new SqliteFlagStorageService(ReviewAdapters.UnitOfWork(database));
         RetainedFlag retained = (await Assert.That(await flags.FindAsync(new(flagId), token)).IsTypeOf<RetainedFlag>())!;
         await Assert.That(retained.Flag.Source).IsEqualTo(new FlagSource("topic", Commit, new("ado", "https://dev.azure.com/northwind", AdoRepositoryId,
-            new("https://dev.azure.com/northwind/"), CommitUrl: null)));
+            s_adoEndpoint, browserUrl is null ? null : new Uri(browserUrl))));
         await Assert.That(retained.Flag.RaisedAt).IsEqualTo(s_raisedAt);
         await Assert.That(arranged.Requests.Select(uri => uri.AbsoluteUri)).IsEquivalentTo([metadataUrl, commitUrl], CollectionOrdering.Matching);
     }
@@ -1088,6 +1092,9 @@ public sealed class WorkspaceHostedCommitTests
         /// Records the exact connection, repository, commit and token that Workspace asked the reader to check.
         /// </summary>
         internal List<(WorkspaceProviderConnection Connection, string NativeRepositoryId, string Commit, CancellationToken Token)> Requests { get; } = [];
+
+        /// <inheritdoc />
+        public Uri NormalizeServiceUrl(string provider, Uri serviceUrl) => HostedRepositoryReader.NormalizeEndpoint(provider, serviceUrl);
 
         /// <summary>
         /// Completes the controlled verification with its optional browser URL.

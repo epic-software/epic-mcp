@@ -6,6 +6,12 @@ namespace Epic.Workspace.Contracts;
 public interface IWorkspaceHostedCommitReader
 {
     /// <summary>
+    /// Returns the canonical service address, with a trailing slash so it scopes repository routes.
+    /// </summary>
+    /// <inheritdoc cref="IWorkspaceHostedRepositories.NormalizeServiceUrl" />
+    Uri NormalizeServiceUrl(string provider, Uri serviceUrl);
+
+    /// <summary>
     /// Looks for the full commit ID in the selected repository.
     /// </summary>
     /// <remarks>The <paramref name="nativeRepositoryId"/> must be resolved within the selected connection.</remarks>
