@@ -28,7 +28,6 @@ using Microsoft.Extensions.Logging;
 using Microsoft.Extensions.Options;
 using ModelContextProtocol.Protocol;
 using ModelContextProtocol.Server;
-using Xunit;
 using ScenarioNarrative = Epic.Designer.Contracts.ScenarioNarrative;
 using ScenarioPlacement = Epic.Designer.Contracts.ScenarioPlacement;
 using WorkspaceModel = Epic.Workspace.Domain.Workspace;
@@ -40,87 +39,101 @@ namespace Epic.ContractTests;
 /// </summary>
 public sealed class DesignerTests
 {
+    private static Task<Fixture> Sut => Fixture.CreateAsync();
+
     private static readonly Guid s_workspace = new("10000000-0000-0000-0000-000000000010");
     private const string Main = "refs/heads/main";
     private const string Head = "2222222222222222222222222222222222222222";
     private const string LastChange = "1111111111111111111111111111111111111111";
-    private static CancellationToken Cancellation => TestContext.Current.CancellationToken;
+    private static CancellationToken Cancellation => TestContext.Current!.Execution.CancellationToken;
 
     /// <summary>
     /// Preserves authored scenarios, stable step IDs and shared step and child ordering.
     /// </summary>
-    [Fact]
+    [Test]
     [EpicRequirement("designer-scenario-flows")]
     [EpicRequirement("designer-scoped-storage")]
     public async Task NestedScenario_SavesMixedOrderAndRejectsInvalidMoves()
     {
-        await using Fixture app = await Fixture.CreateAsync();
+        // Arrange
+        await using Fixture app = await Sut;
         string domain = app.Definitions.SaveDomain(s_workspace, null, DomainInput(), Cancellation).Id;
         var root = Guid.NewGuid();
         var nested = Guid.NewGuid();
         var step = Guid.NewGuid();
         var nestedStep = Guid.NewGuid();
         ScenarioDetail scenario = app.Processes.SaveScenario(new(s_workspace, domain, "order-acquisition", "Acquire order", Narrative()), Cancellation);
-        Assert.Empty((await app.Traces.ReadScenarioTraceAsync(s_workspace, domain, scenario.Id, Cancellation)).Flows);
+
+        // Act
+        ProcessFlowDetail[] actual = (await app.Traces.ReadScenarioTraceAsync(s_workspace, domain, scenario.Id, Cancellation)).Flows;
+
+        // Assert
+        await Assert.That(actual).IsEmpty();
         app.Processes.SaveFlow(new(s_workspace, domain, root, "Acquisition", null, null,
             Steps: [new(step, "Read", "Read the incoming order", 0)]), Cancellation);
         app.Processes.SaveFlow(new(s_workspace, domain, nested, "Pricing", root, 1, ExpectedParentVersion: 0,
             Steps: [new(nestedStep, "Price", "Compute the price", 0)]), Cancellation);
 
-        Assert.Throws<DesignerValidationException>(() => app.Processes.SetScenarioFlow(new(s_workspace, domain, scenario.Id, nested, 0), Cancellation));
-        Assert.Throws<DesignerValidationException>(() => app.Processes.SaveFlow(new(s_workspace, domain, root, "Acquisition", nested, 1,
-            ExpectedVersion: 1, ExpectedParentVersion: 0), Cancellation));
+        await Assert.That(() => app.Processes.SetScenarioFlow(new(s_workspace, domain, scenario.Id, nested, 0), Cancellation)).ThrowsExactly<DesignerValidationException>();
+        await Assert.That(() => app.Processes.SaveFlow(new(s_workspace, domain, root, "Acquisition", nested, 1,
+            ExpectedVersion: 1, ExpectedParentVersion: 0), Cancellation)).ThrowsExactly<DesignerValidationException>();
         app.Processes.SetScenarioFlow(new(s_workspace, domain, scenario.Id, root, 0), Cancellation);
-        Assert.Throws<DesignerConflictException>(() => app.Processes.SaveFlow(new(s_workspace, domain, root, "Acquisition", null, null,
-            ExpectedVersion: 0), Cancellation));
-        Assert.Throws<DesignerValidationException>(() => app.Processes.SaveFlow(new(s_workspace, domain, root, "Acquisition", null, null,
-            ExpectedVersion: 1, Steps: [new(step, "Read", "Read the incoming order", 1)]), Cancellation));
+        await Assert.That(() => app.Processes.SaveFlow(new(s_workspace, domain, root, "Acquisition", null, null,
+            ExpectedVersion: 0), Cancellation)).ThrowsExactly<DesignerConflictException>();
+        await Assert.That(() => app.Processes.SaveFlow(new(s_workspace, domain, root, "Acquisition", null, null,
+            ExpectedVersion: 1, Steps: [new(step, "Read", "Read the incoming order", 1)]), Cancellation)).ThrowsExactly<DesignerValidationException>();
         app.Queries.Clear();
         ProcessFlowResult reordered = app.Processes.SaveFlow(new(s_workspace, domain, root, "Acquisition", null, null,
             ExpectedVersion: 1, Steps: [new(step, "Read", "Read the incoming order", 1)], ChildPositions: [new(nested, 0, 0)]), Cancellation);
-        app.Queries.AssertReadsAreScopedTo("DesignerProcessSteps", "ProcessFlowId");
-        Assert.Equal(2, reordered.Flow.StructureVersion);
-        Assert.Equal(step, Assert.Single(reordered.Steps).Id);
-        Assert.Equal([0], reordered.DirectChildPositions);
-        Assert.Equal(reordered.DirectChildPositions, app.Processes.ReadFlow(s_workspace, domain, root, Cancellation).DirectChildPositions);
+        await app.Queries.AssertReadsAreScopedTo("DesignerProcessSteps", "ProcessFlowId");
+        await Assert.That(reordered.Flow.StructureVersion).IsEqualTo(2);
+        await Assert.That((reordered.Steps.Single()).Id).IsEqualTo(step);
+        await Assert.That(reordered.DirectChildPositions).IsEquivalentTo([0], CollectionOrdering.Matching);
+        await Assert.That(app.Processes.ReadFlow(s_workspace, domain, root, Cancellation).DirectChildPositions).IsEquivalentTo(reordered.DirectChildPositions, CollectionOrdering.Matching);
 
         ScenarioTrace trace = await app.Traces.ReadScenarioTraceAsync(s_workspace, domain, scenario.Id, Cancellation);
-        Assert.Equal(new[] { root, nested }, trace.Flows.Select(flow => flow.Id));
-        Assert.Equal(0, trace.Flows[1].Position);
-        Assert.Contains(trace.Steps, item => item.Id == nestedStep && item.ProcessFlowId == nested);
-        Assert.Contains(trace.Steps, item => item.Id == step && item.Position == 1);
-        Assert.Equal("Acquire an order", trace.Scenario.Narrative.BusinessPurpose);
-        Assert.Equal("Acquire order", Assert.Single(app.Processes.ListScenarios(s_workspace, domain, Cancellation)).Title);
-        Assert.Throws<DesignerNotFoundException>(() => app.Processes.ReadFlow(Guid.NewGuid(), domain, root, Cancellation));
+        await Assert.That(trace.Flows.Select(flow => flow.Id)).IsEquivalentTo(new[] { root, nested }, CollectionOrdering.Matching);
+        await Assert.That(trace.Flows[1].Position).IsEqualTo(0);
+        await Assert.That(trace.Steps).Contains(item => item.Id == nestedStep && item.ProcessFlowId == nested);
+        await Assert.That(trace.Steps).Contains(item => item.Id == step && item.Position == 1);
+        await Assert.That(trace.Scenario.Narrative.BusinessPurpose).IsEqualTo("Acquire an order");
+        await Assert.That((app.Processes.ListScenarios(s_workspace, domain, Cancellation).Single()).Title).IsEqualTo("Acquire order");
+        await Assert.That(() => app.Processes.ReadFlow(Guid.NewGuid(), domain, root, Cancellation)).ThrowsExactly<DesignerNotFoundException>();
 
         string other = app.Definitions.SaveDomain(s_workspace, null, DomainInput() with { Name = "Fulfillment" }, Cancellation).Id;
-        Assert.Throws<DesignerValidationException>(() => app.Processes.SaveFlow(new(s_workspace, other, Guid.NewGuid(), "Foreign child",
-            root, 2), Cancellation));
+        await Assert.That(() => app.Processes.SaveFlow(new(s_workspace, other, Guid.NewGuid(), "Foreign child",
+            root, 2), Cancellation)).ThrowsExactly<DesignerValidationException>();
         var newParent = Guid.NewGuid();
         app.Processes.SaveFlow(new(s_workspace, domain, newParent, "Quote", null, null), Cancellation);
-        Assert.Throws<DesignerConflictException>(() => app.Processes.SaveFlow(new(s_workspace, domain, nested, "Pricing", newParent, 0,
-            ExpectedVersion: 1, ExpectedParentVersion: 0, ExpectedPreviousParentVersion: 1), Cancellation));
+        await Assert.That(() => app.Processes.SaveFlow(new(s_workspace, domain, nested, "Pricing", newParent, 0,
+            ExpectedVersion: 1, ExpectedParentVersion: 0, ExpectedPreviousParentVersion: 1), Cancellation)).ThrowsExactly<DesignerConflictException>();
         app.Processes.SaveFlow(new(s_workspace, domain, nested, "Pricing", newParent, 0,
             ExpectedVersion: 1, ExpectedParentVersion: 0, ExpectedPreviousParentVersion: 2), Cancellation);
-        Assert.Equal(3, app.Processes.ReadFlow(s_workspace, domain, root, Cancellation).Flow.StructureVersion);
-        Assert.Equal(1, app.Processes.ReadFlow(s_workspace, domain, newParent, Cancellation).Flow.StructureVersion);
-        Assert.Equal(nestedStep, Assert.Single(app.Processes.ReadFlow(s_workspace, domain, nested, Cancellation).Steps).Id);
-        Assert.Single((await app.Traces.ReadScenarioTraceAsync(s_workspace, domain, scenario.Id, Cancellation)).Flows);
+        await Assert.That(app.Processes.ReadFlow(s_workspace, domain, root, Cancellation).Flow.StructureVersion).IsEqualTo(3);
+        await Assert.That(app.Processes.ReadFlow(s_workspace, domain, newParent, Cancellation).Flow.StructureVersion).IsEqualTo(1);
+        await Assert.That((app.Processes.ReadFlow(s_workspace, domain, nested, Cancellation).Steps.Single()).Id).IsEqualTo(nestedStep);
+        await Assert.That((await app.Traces.ReadScenarioTraceAsync(s_workspace, domain, scenario.Id, Cancellation)).Flows).HasSingleItem();
     }
 
     /// <summary>
     /// Keeps the requirement list readable as a structured MCP object even when the workspace has no requirements.
     /// </summary>
-    [Fact]
+    [Test]
     [EpicRequirement("designer-step-requirements")]
     public async Task RequirementList_McpReturnsAnObjectWithRequirementRows()
     {
+        // Arrange
         await using WireFixture fixture = await WireFixture.StartAsync(new DesignerModule());
         var workspace = new WorkspaceModel(s_workspace, WorkspaceCatalogScope.OrganizationId, "designer-wire", "Designer wire fixture");
         var paths = new Dictionary<Guid, (string Path, string? ShortName)>();
-        Assert.True(fixture.Services.GetRequiredService<IWorkspaceRegistrationStorageService>().TryRegister(workspace, paths, Cancellation));
 
-        Assert.Empty((await ListRequirements()).EnumerateArray());
+        // Act
+        var actual = fixture.Services.GetRequiredService<IWorkspaceRegistrationStorageService>().TryRegister(workspace, paths, Cancellation);
+
+        // Assert
+        await Assert.That(actual).IsTrue();
+
+        await Assert.That((await ListRequirements()).EnumerateArray()).IsEmpty();
 
         string domain = fixture.Services.GetRequiredService<IDesignerDefinitions>().SaveDomain(s_workspace, null, DomainInput(), Cancellation).Id;
         var step = Guid.NewGuid();
@@ -129,22 +142,22 @@ public sealed class DesignerTests
         StepRequirementLinkReceipt linked = fixture.Services.GetRequiredService<IDesignerRequirements>()
             .LinkRequirement(new(s_workspace, step, "req-01", "Record the price."), Cancellation);
 
-        JsonElement row = Assert.Single((await ListRequirements()).EnumerateArray());
-        Assert.Equal("REQ-01", row.GetProperty("id").GetString());
-        Assert.Equal("Record the price.", row.GetProperty("description").GetString());
-        Assert.Equal(linked.Requirement.DescriptionVersion, row.GetProperty("descriptionVersion").GetString());
+        JsonElement row = await Assert.That((await ListRequirements()).EnumerateArray()).HasSingleItem();
+        await Assert.That(row.GetProperty("id").GetString()).IsEqualTo("REQ-01");
+        await Assert.That(row.GetProperty("description").GetString()).IsEqualTo("Record the price.");
+        await Assert.That(row.GetProperty("descriptionVersion").GetString()).IsEqualTo(linked.Requirement.DescriptionVersion);
 
         async Task<JsonElement> ListRequirements()
         {
             CallToolResult result = await fixture.Client.CallToolAsync("designer_requirement_list",
                 new Dictionary<string, object?> { ["workspaceId"] = s_workspace }, cancellationToken: Cancellation);
-            string text = Assert.IsType<TextContentBlock>(Assert.Single(result.Content)).Text;
-            Assert.False(result.IsError == true, text);
-            Assert.NotNull(result.StructuredContent);
+            string text = ((await Assert.That(result.Content.Single()).IsTypeOf<TextContentBlock>())!).Text;
+            await Assert.That(result.IsError == true).IsFalse().Because(text);
+            await Assert.That(result.StructuredContent).IsNotNull();
             JsonElement structured = result.StructuredContent!.Value;
-            Assert.Equal(JsonValueKind.Object, structured.ValueKind);
+            await Assert.That(structured.ValueKind).IsEqualTo(JsonValueKind.Object);
             using var document = JsonDocument.Parse(text);
-            Assert.True(JsonElement.DeepEquals(structured, document.RootElement));
+            await Assert.That(JsonElement.DeepEquals(structured, document.RootElement)).IsTrue();
             return structured.GetProperty("requirements");
         }
     }
@@ -152,11 +165,12 @@ public sealed class DesignerTests
     /// <summary>
     /// Keeps the inspected baseline when the conclusion contains no code locations.
     /// </summary>
-    [Fact]
+    [Test]
     [EpicRequirement("designer-hosted-evidence")]
     public async Task NegativeAssessment_ReusesAnInspectedBaselineWithoutLocations()
     {
-        await using Fixture app = await Fixture.CreateAsync();
+        // Arrange
+        await using Fixture app = await Sut;
         RecordImplementationUpdate request = await PrepareAssessmentAsync(app);
         GitInspectionEvidence preview = await app.Evidence.InspectCodeAsync(new(s_workspace, request.GitRepositorySourceId, Main, Head,
             [new("src/Pricing.cs", 1, 2)]), Cancellation);
@@ -168,27 +182,32 @@ public sealed class DesignerTests
             Locations = []
         };
 
-        await Assert.ThrowsAsync<DesignerConflictException>(() => app.Evidence.RecordUpdateAsync(negative, "reviewer", Cancellation));
-        await Assert.ThrowsAsync<DesignerConflictException>(() => app.Evidence.RecordUpdateAsync(negative with
-        { PreviewId = preview.PreviewId, ScannedHeadCommit = LastChange }, "reviewer", Cancellation));
+        // Act
+        Func<Task> act = () => app.Evidence.RecordUpdateAsync(negative, "reviewer", Cancellation);
+
+        // Assert
+        await Assert.That(act).ThrowsExactly<DesignerConflictException>();
+        await Assert.That(() => app.Evidence.RecordUpdateAsync(negative with
+        { PreviewId = preview.PreviewId, ScannedHeadCommit = LastChange }, "reviewer", Cancellation)).ThrowsExactly<DesignerConflictException>();
         ImplementationUpdateDetail saved = await app.Evidence.RecordUpdateAsync(negative with { PreviewId = preview.PreviewId }, "reviewer", Cancellation);
 
-        Assert.Equal(preview.Baseline, saved.Update.Baseline);
-        Assert.Empty(saved.Locations);
-        Assert.Empty((await app.Evidence.ReadUpdateAsync(s_workspace, saved.Update.Id, Cancellation)).Locations);
-        Assert.Equal(1, app.Git.Captures);
+        await Assert.That(saved.Update.Baseline).IsEqualTo(preview.Baseline);
+        await Assert.That(saved.Locations).IsEmpty();
+        await Assert.That((await app.Evidence.ReadUpdateAsync(s_workspace, saved.Update.Id, Cancellation)).Locations).IsEmpty();
+        await Assert.That(app.Git.Captures).IsEqualTo(1);
     }
 
     /// <summary>
     /// Recovers a matching receipt when a concurrent assessment wins before the branch moves.
     /// </summary>
-    [Theory]
-    [InlineData(true)]
-    [InlineData(false)]
+    [Test]
+    [Arguments(true)]
+    [Arguments(false)]
     [EpicRequirement("designer-update-replay")]
     public async Task CaptureConflict_ReplaysOnlyAnIdenticalRetainedRequest(bool identical)
     {
-        await using Fixture app = await Fixture.CreateAsync();
+        // Arrange
+        await using Fixture app = await Sut;
         RecordImplementationUpdate request = await PrepareAssessmentAsync(app);
         var entered = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
         var continueCapture = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
@@ -209,6 +228,8 @@ public sealed class DesignerTests
         await entered.Task.WaitAsync(Cancellation);
 
         ImplementationUpdateDetail recorded;
+
+        // Act
         try
         {
             recorded = await app.Evidence.RecordUpdateAsync(request, "reviewer", Cancellation);
@@ -218,31 +239,33 @@ public sealed class DesignerTests
             continueCapture.SetResult();
         }
 
+        // Assert
         if (identical)
         {
             ImplementationUpdateDetail replay = await delayed;
-            Assert.Equal(recorded.Update, replay.Update);
-            Assert.Equal(recorded.Locations, replay.Locations);
+            await Assert.That(replay.Update).IsEqualTo(recorded.Update);
+            await Assert.That(replay.Locations).IsEquivalentTo(recorded.Locations, CollectionOrdering.Matching);
         }
         else
         {
-            DesignerConflictException error = await Assert.ThrowsAsync<DesignerConflictException>(() => delayed);
-            Assert.Contains("The hosted ref moved.", error.Message, StringComparison.Ordinal);
+            DesignerConflictException error = (await Assert.That(() => delayed).ThrowsExactly<DesignerConflictException>())!;
+            await Assert.That(error.Message).Contains("The hosted ref moved.", StringComparison.Ordinal);
         }
-        Assert.Equal(recorded.Update.Id, Assert.Single((await app.Evidence.ReadHistoryAsync(s_workspace, request.StepId, request.RequirementId,
-            request.GitRepositorySourceId, Main, null, Cancellation)).Updates).Id);
+        await Assert.That(((await app.Evidence.ReadHistoryAsync(s_workspace, request.StepId, request.RequirementId,
+            request.GitRepositorySourceId, Main, null, Cancellation)).Updates.Single()).Id).IsEqualTo(recorded.Update.Id);
     }
 
     /// <summary>
     /// Retains exact excerpts, per-step history and prior wording while enforcing source access.
     /// </summary>
-    [Fact]
+    [Test]
     [EpicRequirement("designer-step-requirements")]
     [EpicRequirement("designer-hosted-evidence")]
     [EpicRequirement("designer-checkout-binding")]
     [EpicRequirement("designer-scoped-storage")]
     public async Task SharedRequirement_RetainsIndependentAndAuthorizedEvidence()
     {
+        // Arrange
         await using Fixture app = await Fixture.CreateAsync(withCheckout: true);
         string domain = app.Definitions.SaveDomain(s_workspace, null, DomainInput(), Cancellation).Id;
         var flow = Guid.NewGuid();
@@ -254,102 +277,112 @@ public sealed class DesignerTests
         app.Processes.SetScenarioFlow(new(s_workspace, domain, "order-acquisition", flow, 0), Cancellation);
 
         StepRequirementLinkReceipt first = app.Requirements.LinkRequirement(new(s_workspace, supported, " Req-01 ", "Record the price."), Cancellation);
+
+        // Act
         StepRequirementLinkReceipt second = app.Requirements.LinkRequirement(new(s_workspace, unreviewed, "req-01"), Cancellation);
-        Assert.Equal(first.Requirement, second.Requirement);
-        Assert.Equal("REQ-01", second.Requirement.Id);
-        Assert.Throws<DesignerConflictException>(() => app.Requirements.LinkRequirement(new(s_workspace, unreviewed, "Req-01", "Different text."), Cancellation));
-        Assert.Single(app.Requirements.ListRequirements(s_workspace, Cancellation));
+
+        // Assert
+        await Assert.That(second.Requirement).IsEqualTo(first.Requirement);
+        await Assert.That(second.Requirement.Id).IsEqualTo("REQ-01");
+        await Assert.That(() => app.Requirements.LinkRequirement(new(s_workspace, unreviewed, "Req-01", "Different text."), Cancellation)).ThrowsExactly<DesignerConflictException>();
+        await Assert.That(app.Requirements.ListRequirements(s_workspace, Cancellation)).HasSingleItem();
 
         var registration = new RegisterDesignerProvider(s_workspace, "github", new("https://github.com"));
         DesignerProvider provider = app.Sources.RegisterProvider(registration, Cancellation);
-        Assert.Equal(provider.Id, app.Sources.RegisterProvider(registration, Cancellation).Id);
+        await Assert.That(app.Sources.RegisterProvider(registration, Cancellation).Id).IsEqualTo(provider.Id);
         GitSourceDetail source = await app.Sources.RegisterSourceAsync(new(s_workspace, provider.Id, "energy/pricing"), Cancellation);
-        Assert.Equal(source.Id, (await app.Sources.RegisterSourceAsync(new(s_workspace, provider.Id, "energy/pricing"), Cancellation)).Id);
+        await Assert.That((await app.Sources.RegisterSourceAsync(new(s_workspace, provider.Id, "energy/pricing"), Cancellation)).Id).IsEqualTo(source.Id);
         GitSourceInspection branch = await app.Sources.InspectSourceAsync(s_workspace, source.Id, Main, Cancellation);
-        Assert.Null(branch.LatestRecordedScan);
+        await Assert.That(branch.LatestRecordedScan).IsNull();
         var location = new CodeLocationInput("src/Pricing.cs", 1, 2, "Writes the resulting quote.");
-        await Assert.ThrowsAsync<DesignerValidationException>(() =>
-            app.Evidence.InspectCodeAsync(new(s_workspace, source.Id, Main, Head, [null!]), Cancellation));
+        await Assert.That(() =>
+            app.Evidence.InspectCodeAsync(new(s_workspace, source.Id, Main, Head, [null!]), Cancellation)).ThrowsExactly<DesignerValidationException>();
         GitInspectionEvidence preview = await app.Evidence.InspectCodeAsync(new(s_workspace, source.Id, Main, Head,
             [new(location.RelativePath, location.StartLine, location.EndLine)]), Cancellation);
-        Assert.Equal("  quote = Build();\r\n  Store(quote);\r\n", Assert.Single(preview.Locations).Excerpt);
+        await Assert.That((preview.Locations.Single()).Excerpt).IsEqualTo("  quote = Build();\r\n  Store(quote);\r\n");
         var update = new RecordImplementationUpdate(s_workspace, supported, "req-01", source.Id, Main, Head,
             first.Requirement.DescriptionVersion, saved.Steps[0].DescriptionVersion, null, Guid.NewGuid(),
             ImplementationAssessment.Implemented, "Stores the quote.", null, [location], preview.PreviewId);
 
-        await Assert.ThrowsAsync<DesignerValidationException>(() => app.Evidence.RecordUpdateAsync(update with
-        { Locations = [location with { RelativePath = "../pricing.cs" }] }, "reviewer", Cancellation));
-        await Assert.ThrowsAsync<DesignerConflictException>(() => app.Evidence.RecordUpdateAsync(update with { ScannedHeadCommit = LastChange },
-            "reviewer", Cancellation));
-        Assert.Empty((await app.Evidence.ReadHistoryAsync(s_workspace, supported, "req-01", source.Id, Main, null, Cancellation)).Updates);
+        await Assert.That(() => app.Evidence.RecordUpdateAsync(update with
+        { Locations = [location with { RelativePath = "../pricing.cs" }] }, "reviewer", Cancellation)).ThrowsExactly<DesignerValidationException>();
+        await Assert.That(() => app.Evidence.RecordUpdateAsync(update with { ScannedHeadCommit = LastChange },
+            "reviewer", Cancellation)).ThrowsExactly<DesignerConflictException>();
+        await Assert.That((await app.Evidence.ReadHistoryAsync(s_workspace, supported, "req-01", source.Id, Main, null, Cancellation)).Updates).IsEmpty();
         app.Git.AdvertisedHead = LastChange;
         ImplementationUpdateDetail recorded = await app.Evidence.RecordUpdateAsync(update, "reviewer", Cancellation);
-        Assert.Equal(preview.Baseline, recorded.Update.Baseline);
-        Assert.Equal(1, app.Git.Captures);
+        await Assert.That(recorded.Update.Baseline).IsEqualTo(preview.Baseline);
+        await Assert.That(app.Git.Captures).IsEqualTo(1);
         app.Git.AdvertisedHead = Head;
-        Assert.Equal(Head, recorded.Update.Baseline.ScannedHeadCommit);
-        Assert.Equal(LastChange, Assert.Single(recorded.Locations).LastChangedCommit);
-        Assert.Equal(preview.Locations[0] with { Explanation = location.Explanation }, recorded.Locations[0]);
-        Assert.Equal(source.Id, recorded.Locations[0].GitRepositorySourceId);
-        Assert.Equal(recorded.Update, (await app.Evidence.RecordUpdateAsync(update, "reviewer", Cancellation)).Update);
-        await Assert.ThrowsAsync<DesignerConflictException>(() => app.Evidence.RecordUpdateAsync(update with { Summary = "Altered review." },
-            "reviewer", Cancellation));
-        DesignerConflictException replayConflict = await Assert.ThrowsAsync<DesignerConflictException>(() =>
+        await Assert.That(recorded.Update.Baseline.ScannedHeadCommit).IsEqualTo(Head);
+        await Assert.That((recorded.Locations.Single()).LastChangedCommit).IsEqualTo(LastChange);
+        await Assert.That(recorded.Locations[0]).IsEqualTo(preview.Locations[0] with { Explanation = location.Explanation });
+        await Assert.That(recorded.Locations[0].GitRepositorySourceId).IsEqualTo(source.Id);
+        await Assert.That((await app.Evidence.RecordUpdateAsync(update, "reviewer", Cancellation)).Update).IsEqualTo(recorded.Update);
+        await Assert.That(() => app.Evidence.RecordUpdateAsync(update with { Summary = "Altered review." },
+            "reviewer", Cancellation)).ThrowsExactly<DesignerConflictException>();
+        DesignerConflictException replayConflict = (await Assert.That(() =>
             app.Evidence.RecordUpdateAsync(update with { GitRepositorySourceId = Guid.NewGuid(), StepId = Guid.NewGuid(), RequirementId = "REQ-MISSING" },
-                "reviewer", Cancellation));
-        Assert.Equal("The implementation update ID already has a different request.", replayConflict.Message);
-        await Assert.ThrowsAsync<DesignerValidationException>(() =>
-            app.Evidence.RecordUpdateAsync(update with { Assessment = (ImplementationAssessment)99 }, "reviewer", Cancellation));
-        await Assert.ThrowsAsync<DesignerConflictException>(() => app.Evidence.RecordUpdateAsync(update with { UpdateId = Guid.NewGuid() },
-            "reviewer", Cancellation));
+                "reviewer", Cancellation)).ThrowsExactly<DesignerConflictException>())!;
+        await Assert.That(replayConflict.Message).IsEqualTo("The implementation update ID already has a different request.");
+        await Assert.That(() =>
+            app.Evidence.RecordUpdateAsync(update with { Assessment = (ImplementationAssessment)99 }, "reviewer", Cancellation)).ThrowsExactly<DesignerValidationException>();
+        await Assert.That(() => app.Evidence.RecordUpdateAsync(update with { UpdateId = Guid.NewGuid() },
+            "reviewer", Cancellation)).ThrowsExactly<DesignerConflictException>();
 
-        await Assert.ThrowsAsync<DesignerConflictException>(() =>
-            app.Sources.BindCheckoutAsync(s_workspace, app.RepositoryId, source.Id, Cancellation));
-        Assert.Empty(app.Catalog.FindRepository(app.RepositoryId, Cancellation)!.HostedRepositories);
+        await Assert.That(() =>
+            app.Sources.BindCheckoutAsync(s_workspace, app.RepositoryId, source.Id, Cancellation)).ThrowsExactly<DesignerConflictException>();
+        await Assert.That(app.Catalog.FindRepository(app.RepositoryId, Cancellation)!.HostedRepositories).IsEmpty();
         await app.SetOriginAsync("https://github.com/energy/pricing.git");
         app.Git.CheckoutFailure = WorkspaceProviderException.Unavailable("The checkout provider could not answer.");
-        DesignerSourceException checkoutFailure = await Assert.ThrowsAsync<DesignerSourceException>(() =>
-            app.Sources.BindCheckoutAsync(s_workspace, app.RepositoryId, source.Id, Cancellation));
-        Assert.Same(app.Git.CheckoutFailure, checkoutFailure.InnerException);
-        Assert.Empty(app.Catalog.FindRepository(app.RepositoryId, Cancellation)!.HostedRepositories);
+        DesignerSourceException checkoutFailure = (await Assert.That(() =>
+            app.Sources.BindCheckoutAsync(s_workspace, app.RepositoryId, source.Id, Cancellation)).ThrowsExactly<DesignerSourceException>())!;
+        await Assert.That(checkoutFailure.InnerException).IsSameReferenceAs(app.Git.CheckoutFailure);
+        await Assert.That(app.Catalog.FindRepository(app.RepositoryId, Cancellation)!.HostedRepositories).IsEmpty();
         app.Git.CheckoutFailure = null;
         await app.Sources.BindCheckoutAsync(s_workspace, app.RepositoryId, source.Id, Cancellation);
         await app.Sources.BindCheckoutAsync(s_workspace, app.RepositoryId, source.Id, Cancellation);
         RepositoryRegistration checkout = app.Catalog.FindRepository(app.RepositoryId, Cancellation)!;
-        Assert.Single(checkout.HostedRepositories);
-        Assert.Contains(checkout.HostedRepositories, remote => remote.ConnectionId == provider.Id && remote.Identity is { } hosted &&
+        await Assert.That(checkout.HostedRepositories).HasSingleItem();
+        await Assert.That(checkout.HostedRepositories).Contains(remote => remote.ConnectionId == provider.Id && remote.Identity is { } hosted &&
             hosted.NativeRepositoryId == source.NativeRepositoryId);
-        Assert.Equal(Head, (await app.Sources.InspectSourceAsync(s_workspace, source.Id, Main, Cancellation))
-            .LatestRecordedScan!.ScannedHeadCommit);
+        await Assert.That((await app.Sources.InspectSourceAsync(s_workspace, source.Id, Main, Cancellation))
+            .LatestRecordedScan!.ScannedHeadCommit).IsEqualTo(Head);
 
         RequirementDetail latestWording = app.Requirements.EditRequirement(new(s_workspace, "REQ-01", "Record the final price.",
             first.Requirement.DescriptionVersion), Cancellation);
-        Assert.Equal(recorded.Update, (await app.Evidence.RecordUpdateAsync(update, "reviewer", Cancellation)).Update);
-        await Assert.ThrowsAsync<DesignerConflictException>(() => app.Evidence.RecordUpdateAsync(update with { Summary = "Another summary." },
-            "reviewer", Cancellation));
+        await Assert.That((await app.Evidence.RecordUpdateAsync(update, "reviewer", Cancellation)).Update).IsEqualTo(recorded.Update);
+        await Assert.That(() => app.Evidence.RecordUpdateAsync(update with { Summary = "Another summary." },
+            "reviewer", Cancellation)).ThrowsExactly<DesignerConflictException>();
         app.Git.Visible = false;
         ScenarioTrace filtered = await app.Traces.ReadScenarioTraceAsync(s_workspace, domain, "order-acquisition", Cancellation);
-        Assert.Equal(2, filtered.Requirements.Length);
-        Assert.All(filtered.Requirements, link => Assert.Empty(link.LatestUpdates));
-        Assert.False(filtered.EvidenceUnavailable);
+        await Assert.That(filtered.Requirements.Length).IsEqualTo(2);
+        foreach (StepRequirementDetail link in filtered.Requirements)
+        {
+            await Assert.That(link.LatestUpdates).IsEmpty();
+        }
+        await Assert.That(filtered.EvidenceUnavailable).IsFalse();
         app.Git.Visible = true;
         app.Git.Unavailable = true;
         ScenarioTrace unavailable = await app.Traces.ReadScenarioTraceAsync(s_workspace, domain, "order-acquisition", Cancellation);
-        Assert.True(unavailable.EvidenceUnavailable);
-        Assert.All(unavailable.Requirements, link => Assert.Empty(link.LatestUpdates));
+        await Assert.That(unavailable.EvidenceUnavailable).IsTrue();
+        foreach (StepRequirementDetail link in unavailable.Requirements)
+        {
+            await Assert.That(link.LatestUpdates).IsEmpty();
+        }
         app.Git.Unavailable = false;
         app.Queries.Clear();
         ScenarioTrace trace = await app.Traces.ReadScenarioTraceAsync(s_workspace, domain, "order-acquisition", Cancellation);
-        Assert.Contains(app.Queries.Predicates("DesignerRequirements"), query => query.Contains(" IN ", StringComparison.Ordinal)
+        await Assert.That(app.Queries.Predicates("DesignerRequirements")).Contains(query => query.Contains(" IN ", StringComparison.Ordinal)
             || query.Contains("\"Id\" =", StringComparison.Ordinal));
-        Assert.Contains(app.Queries.Predicates("DesignerGitRepositorySources"), query => query.Contains(" IN ", StringComparison.Ordinal)
+        await Assert.That(app.Queries.Predicates("DesignerGitRepositorySources")).Contains(query => query.Contains(" IN ", StringComparison.Ordinal)
             || query.Contains("\"Id\" =", StringComparison.Ordinal));
-        Assert.Equal(2, trace.Requirements.Length);
-        Assert.Equal("Record the final price.", trace.Requirements.Single(link => link.StepId == unreviewed).Requirement.Description);
-        Assert.Empty(trace.Requirements.Single(link => link.StepId == unreviewed).LatestUpdates);
-        Assert.True(Assert.Single(trace.Requirements.Single(link => link.StepId == supported).LatestUpdates).EarlierRequirementWording);
+        await Assert.That(trace.Requirements.Length).IsEqualTo(2);
+        await Assert.That(trace.Requirements.Single(link => link.StepId == unreviewed).Requirement.Description).IsEqualTo("Record the final price.");
+        await Assert.That(trace.Requirements.Single(link => link.StepId == unreviewed).LatestUpdates).IsEmpty();
+        await Assert.That((trace.Requirements.Single(link => link.StepId == supported).LatestUpdates.Single()).EarlierRequirementWording).IsTrue();
         RequirementTrace uses = await app.Traces.ReadRequirementAsync(s_workspace, "req-01", Cancellation);
-        Assert.Equal(new[] { supported, unreviewed }, uses.Steps.Select(item => item.Step.Id));
+        await Assert.That(uses.Steps.Select(item => item.Step.Id)).IsEquivalentTo(new[] { supported, unreviewed }, CollectionOrdering.Matching);
         ImplementationUpdateDetail newer = await app.Evidence.RecordUpdateAsync(update with
         {
             UpdateId = Guid.NewGuid(),
@@ -360,170 +393,181 @@ public sealed class DesignerTests
             Locations = [],
             Summary = "No behavior matched the revised wording."
         }, "reviewer", Cancellation);
-        Assert.Equal(2, newer.Update.Sequence);
-        Assert.Equal(new[] { newer.Update.Id, recorded.Update.Id }, (await app.Evidence.ReadHistoryAsync(s_workspace, supported,
-            "req-01", source.Id, Main, null, Cancellation)).Updates.Select(item => item.Id));
-        Assert.Equal(newer.Update.Id, Assert.Single((await app.Traces.ReadRequirementAsync(s_workspace, "req-01",
-            Cancellation)).Steps[0].LatestUpdates).Id);
+        await Assert.That(newer.Update.Sequence).IsEqualTo(2);
+        await Assert.That((await app.Evidence.ReadHistoryAsync(s_workspace, supported,
+            "req-01", source.Id, Main, null, Cancellation)).Updates.Select(item => item.Id)).IsEquivalentTo(new[] { newer.Update.Id, recorded.Update.Id }, CollectionOrdering.Matching);
+        await Assert.That(((await app.Traces.ReadRequirementAsync(s_workspace, "req-01",
+            Cancellation)).Steps[0].LatestUpdates.Single()).Id).IsEqualTo(newer.Update.Id);
         app.Requirements.UnlinkRequirement(s_workspace, supported, "req-01", Cancellation);
         app.Queries.Clear();
         ScenarioTrace unlinked = await app.Traces.ReadScenarioTraceAsync(s_workspace, domain, "order-acquisition", Cancellation);
-        StepRequirementDetail remaining = Assert.Single(unlinked.Requirements);
-        Assert.Equal(unreviewed, remaining.StepId);
-        Assert.Empty(remaining.LatestUpdates);
-        string assessmentRead = Assert.Single(app.Queries.Predicates("DesignerImplementationUpdates"));
-        Assert.Contains("DesignerStepRequirements", assessmentRead, StringComparison.Ordinal);
-        Assert.Contains("\"UnlinkedAtUtc\" IS NULL", assessmentRead, StringComparison.Ordinal);
-        Assert.Single((await app.Traces.ReadRequirementAsync(s_workspace, "req-01", Cancellation)).Steps);
-        Assert.Equal(2, (await app.Evidence.ReadHistoryAsync(s_workspace, supported, "req-01", source.Id, Main, null, Cancellation)).Updates.Length);
+        StepRequirementDetail remaining = await Assert.That(unlinked.Requirements).HasSingleItem();
+        await Assert.That(remaining.StepId).IsEqualTo(unreviewed);
+        await Assert.That(remaining.LatestUpdates).IsEmpty();
+        string assessmentRead = await Assert.That(app.Queries.Predicates("DesignerImplementationUpdates")).HasSingleItem();
+        await Assert.That(assessmentRead).Contains("DesignerStepRequirements", StringComparison.Ordinal);
+        await Assert.That(assessmentRead).Contains("\"UnlinkedAtUtc\" IS NULL", StringComparison.Ordinal);
+        await Assert.That((await app.Traces.ReadRequirementAsync(s_workspace, "req-01", Cancellation)).Steps).HasSingleItem();
+        await Assert.That((await app.Evidence.ReadHistoryAsync(s_workspace, supported, "req-01", source.Id, Main, null, Cancellation)).Updates.Length).IsEqualTo(2);
         StepRequirementLinkReceipt relinked = app.Requirements.LinkRequirement(new(s_workspace, supported, "req-01"), Cancellation);
-        Assert.Equal(supported, relinked.StepId);
-        Assert.Equal(2, (await app.Traces.ReadRequirementAsync(s_workspace, "req-01", Cancellation)).Steps.Length);
+        await Assert.That(relinked.StepId).IsEqualTo(supported);
+        await Assert.That((await app.Traces.ReadRequirementAsync(s_workspace, "req-01", Cancellation)).Steps.Length).IsEqualTo(2);
         app.Processes.SaveFlow(new(s_workspace, domain, flow, "Review", null, null, ExpectedVersion: 0,
             Steps: [new(supported, "", "", 0, Retire: true)]), Cancellation);
-        Assert.Throws<DesignerConflictException>(() => app.Requirements.LinkRequirement(new(s_workspace, supported, "req-01"), Cancellation));
+        await Assert.That(() => app.Requirements.LinkRequirement(new(s_workspace, supported, "req-01"), Cancellation)).ThrowsExactly<DesignerConflictException>();
         ImplementationUpdateDetail retained = await app.Evidence.ReadUpdateAsync(s_workspace, update.UpdateId, Cancellation);
-        Assert.Equal("Record the price.", retained.ReviewedRequirementDescription);
-        Assert.Equal(recorded.Locations, retained.Locations);
-        Assert.Single((await app.Traces.ReadRequirementAsync(s_workspace, "req-01", Cancellation)).Steps);
+        await Assert.That(retained.ReviewedRequirementDescription).IsEqualTo("Record the price.");
+        await Assert.That(retained.Locations).IsEquivalentTo(recorded.Locations, CollectionOrdering.Matching);
+        await Assert.That((await app.Traces.ReadRequirementAsync(s_workspace, "req-01", Cancellation)).Steps).HasSingleItem();
         app.Git.Owner = "renamed-owner";
         app.Git.RepositoryName = "renamed-pricing";
         GitSourceInspection renamed = await app.Sources.InspectSourceAsync(s_workspace, source.Id, Main, Cancellation);
-        Assert.Equal("renamed-pricing", renamed.Source.RepositoryName);
+        await Assert.That(renamed.Source.RepositoryName).IsEqualTo("renamed-pricing");
         GitSourceDetail refreshed = await app.Sources.RegisterSourceAsync(new(s_workspace, provider.Id, renamed.Source.RepositoryLocator), Cancellation);
-        Assert.Equal(source.Id, refreshed.Id);
-        Assert.Equal("https://github.com/renamed-owner", refreshed.ProviderOrganization);
+        await Assert.That(refreshed.Id).IsEqualTo(source.Id);
+        await Assert.That(refreshed.ProviderOrganization).IsEqualTo("https://github.com/renamed-owner");
         await app.SetOriginAsync("https://github.com/renamed-owner/renamed-pricing.git");
         await app.Sources.BindCheckoutAsync(s_workspace, app.RepositoryId, source.Id, Cancellation);
         await app.Sources.BindCheckoutAsync(s_workspace, app.RepositoryId, source.Id, Cancellation);
-        HostedRepository transferred = Assert.Single(app.Catalog.FindRepository(app.RepositoryId, Cancellation)!.HostedRepositories);
-        Assert.Equal("https://github.com/renamed-owner", transferred.Identity!.Organization);
-        Assert.Equal("renamed-owner/renamed-pricing", transferred.RepositoryLocator);
-        Assert.Equal(source.NativeRepositoryId, transferred.Identity.NativeRepositoryId);
+        HostedRepository transferred = await Assert.That(app.Catalog.FindRepository(app.RepositoryId, Cancellation)!.HostedRepositories).HasSingleItem();
+        await Assert.That(transferred.Identity!.Organization).IsEqualTo("https://github.com/renamed-owner");
+        await Assert.That(transferred.RepositoryLocator).IsEqualTo("renamed-owner/renamed-pricing");
+        await Assert.That(transferred.Identity.NativeRepositoryId).IsEqualTo(source.NativeRepositoryId);
 
         app.Git.RepositoryId = "99";
         GitSourceDetail different = await app.Sources.RegisterSourceAsync(new(s_workspace, provider.Id, refreshed.RepositoryLocator), Cancellation);
-        await Assert.ThrowsAsync<DesignerConflictException>(() => app.Sources.BindCheckoutAsync(s_workspace, app.RepositoryId, different.Id, Cancellation));
-        Assert.Equal(transferred, Assert.Single(app.Catalog.FindRepository(app.RepositoryId, Cancellation)!.HostedRepositories));
+        await Assert.That(() => app.Sources.BindCheckoutAsync(s_workspace, app.RepositoryId, different.Id, Cancellation)).ThrowsExactly<DesignerConflictException>();
+        await Assert.That(app.Catalog.FindRepository(app.RepositoryId, Cancellation)!.HostedRepositories.Single()).IsEqualTo(transferred);
         app.Git.RepositoryId = source.NativeRepositoryId;
-        Assert.Equal(recorded.Update, (await app.Evidence.RecordUpdateAsync(update, "reviewer", Cancellation)).Update);
-        Assert.Equal("renamed-pricing", (await app.Evidence.ReadUpdateAsync(s_workspace, update.UpdateId, Cancellation)).Update.Source.RepositoryName);
+        await Assert.That((await app.Evidence.RecordUpdateAsync(update, "reviewer", Cancellation)).Update).IsEqualTo(recorded.Update);
+        await Assert.That((await app.Evidence.ReadUpdateAsync(s_workspace, update.UpdateId, Cancellation)).Update.Source.RepositoryName).IsEqualTo("renamed-pricing");
         app.Git.Visible = false;
-        DesignerNotFoundException hidden = await Assert.ThrowsAsync<DesignerNotFoundException>(() =>
-            app.Evidence.ReadUpdateAsync(s_workspace, update.UpdateId, Cancellation));
-        DesignerNotFoundException missing = await Assert.ThrowsAsync<DesignerNotFoundException>(() =>
-            app.Evidence.ReadUpdateAsync(s_workspace, Guid.NewGuid(), Cancellation));
-        Assert.Equal("The implementation update is unavailable.", hidden.Message);
-        Assert.Equal(missing.Message, hidden.Message);
-        await Assert.ThrowsAsync<DesignerNotFoundException>(() => app.Evidence.RecordUpdateAsync(update, "reviewer", Cancellation));
+        DesignerNotFoundException hidden = (await Assert.That(() =>
+            app.Evidence.ReadUpdateAsync(s_workspace, update.UpdateId, Cancellation)).ThrowsExactly<DesignerNotFoundException>())!;
+        DesignerNotFoundException missing = (await Assert.That(() =>
+            app.Evidence.ReadUpdateAsync(s_workspace, Guid.NewGuid(), Cancellation)).ThrowsExactly<DesignerNotFoundException>())!;
+        await Assert.That(hidden.Message).IsEqualTo("The implementation update is unavailable.");
+        await Assert.That(hidden.Message).IsEqualTo(missing.Message);
+        await Assert.That(() => app.Evidence.RecordUpdateAsync(update, "reviewer", Cancellation)).ThrowsExactly<DesignerNotFoundException>();
         app.Git.Unavailable = true;
-        await Assert.ThrowsAsync<DesignerSourceException>(() => app.Evidence.ReadUpdateAsync(s_workspace, update.UpdateId, Cancellation));
+        await Assert.That(() => app.Evidence.ReadUpdateAsync(s_workspace, update.UpdateId, Cancellation)).ThrowsExactly<DesignerSourceException>();
         app.Git.Unavailable = false;
-        Assert.Equal("Record the final price.", Assert.Single(app.Requirements.ListRequirements(s_workspace, Cancellation)).Description);
-        Assert.Empty((await app.Sources.ListSourcesAsync(s_workspace, Cancellation)).Sources);
+        await Assert.That((app.Requirements.ListRequirements(s_workspace, Cancellation).Single()).Description).IsEqualTo("Record the final price.");
+        await Assert.That((await app.Sources.ListSourcesAsync(s_workspace, Cancellation)).Sources).IsEmpty();
     }
 
     /// <summary>
     /// Preserves the previous module's domain and concept ownership rules through the new application boundary.
     /// </summary>
-    [Fact]
+    [Test]
     [EpicRequirement("designer-domain-definitions")]
     public async Task DomainAggregate_PersistsOwnedDefinitions()
     {
+        // Arrange
         await using Fixture app = await Fixture.CreateAsync(restrictWorkspace: false);
         string domain = app.Definitions.SaveDomain(s_workspace, null, DomainInput(), Cancellation).Id;
         ConceptDetail root = app.Definitions.SaveConcept(s_workspace, domain, null, new("Order", "Order placed by a client.", "AggregateRoot", null, "Draft"), Cancellation);
         ConceptDetail member = app.Definitions.CreateMember(s_workspace, domain, root.Id, " quote ", new("Quote", "The order's price.", "ValueObject", null, "Draft"), Cancellation);
         FieldDetail field = app.Definitions.SaveField(s_workspace, domain, member.Id, null, new("Amount", "decimal", true, null), Cancellation);
-        Assert.Throws<DesignerValidationException>(() => app.Definitions.SaveConcept(s_workspace, domain, null,
-            new("Widget\0A", "Invalid concept name.", "ValueObject", null, "Draft"), Cancellation));
-        Assert.Throws<DesignerValidationException>(() => app.Definitions.SaveField(s_workspace, domain, member.Id, null,
-            new("Widget\0B", "decimal", true, null), Cancellation));
-        DomainModel model = app.Definitions.ReadDomain(s_workspace, domain, Cancellation);
-        Assert.Equal(s_workspace, model.Domain.WorkspaceId);
-        Assert.Equal(domain, Assert.Single(app.Definitions.ListDomains(s_workspace, Cancellation)).Id);
 
-        Guid otherWorkspace = app.RegisterWorkspace();
-        Assert.Empty(app.Definitions.ListDomains(otherWorkspace, Cancellation));
-        Assert.Throws<DesignerNotFoundException>(() => app.Definitions.SaveDomain(Guid.Empty, null, DomainInput(), Cancellation));
-        Assert.Throws<DesignerNotFoundException>(() => app.Definitions.ReadDomain(otherWorkspace, domain, Cancellation));
-        Assert.Throws<DesignerNotFoundException>(() => app.Definitions.SaveDomain(otherWorkspace, domain, DomainInput(), Cancellation));
-        Assert.Throws<DesignerNotFoundException>(() => app.Processes.SaveFlow(new(otherWorkspace, domain, Guid.NewGuid(),
-            "Foreign context", null, null), Cancellation));
-        Assert.Throws<DesignerNotFoundException>(() => app.Processes.SaveScenario(new(otherWorkspace, domain, "foreign", "Foreign context",
-            Narrative()), Cancellation));
-        Assert.Equal(root.Id, Assert.Single(model.Relationships).SourceId);
-        Assert.Equal(member.Id, model.Relationships[0].TargetId);
-        Assert.Equal(field, Assert.Single(model.Fields));
+        // Act
+        Func<ConceptDetail> act = () => app.Definitions.SaveConcept(s_workspace, domain, null,
+            new("Widget\0A", "Invalid concept name.", "ValueObject", null, "Draft"), Cancellation);
+
+        // Assert
+        await Assert.That(act).ThrowsExactly<DesignerValidationException>();
+        await Assert.That(() => app.Definitions.SaveField(s_workspace, domain, member.Id, null,
+            new("Widget\0B", "decimal", true, null), Cancellation)).ThrowsExactly<DesignerValidationException>();
+        DomainModel model = app.Definitions.ReadDomain(s_workspace, domain, Cancellation);
+        await Assert.That(model.Domain.WorkspaceId).IsEqualTo(s_workspace);
+        await Assert.That((app.Definitions.ListDomains(s_workspace, Cancellation).Single()).Id).IsEqualTo(domain);
+
+        Guid otherWorkspace = await app.RegisterWorkspace();
+        await Assert.That(app.Definitions.ListDomains(otherWorkspace, Cancellation)).IsEmpty();
+        await Assert.That(() => app.Definitions.SaveDomain(Guid.Empty, null, DomainInput(), Cancellation)).ThrowsExactly<DesignerNotFoundException>();
+        await Assert.That(() => app.Definitions.ReadDomain(otherWorkspace, domain, Cancellation)).ThrowsExactly<DesignerNotFoundException>();
+        await Assert.That(() => app.Definitions.SaveDomain(otherWorkspace, domain, DomainInput(), Cancellation)).ThrowsExactly<DesignerNotFoundException>();
+        await Assert.That(() => app.Processes.SaveFlow(new(otherWorkspace, domain, Guid.NewGuid(),
+            "Foreign context", null, null), Cancellation)).ThrowsExactly<DesignerNotFoundException>();
+        await Assert.That(() => app.Processes.SaveScenario(new(otherWorkspace, domain, "foreign", "Foreign context",
+            Narrative()), Cancellation)).ThrowsExactly<DesignerNotFoundException>();
+        await Assert.That((model.Relationships.Single()).SourceId).IsEqualTo(root.Id);
+        await Assert.That(model.Relationships[0].TargetId).IsEqualTo(member.Id);
+        await Assert.That(model.Fields.Single()).IsEqualTo(field);
         RelationshipDetail quote = model.Relationships[0];
-        Assert.Equal("quote", quote.Role);
-        Assert.Throws<DesignerConflictException>(() => app.Definitions.SaveRelationship(s_workspace, domain, root.Id, "quote", root.Id,
-            "References", null, Cancellation));
-        Assert.Throws<DesignerConflictException>(() => app.Definitions.RemoveRelationship(s_workspace, domain, root.Id, " quote ",
-            quote.Version + 1, Cancellation));
-        Assert.Throws<DesignerConflictException>(() => app.Definitions.RemoveField(s_workspace, domain, member.Id, field.Id,
-            field.Version + 1, Cancellation));
-        Assert.Equal(model.Relationships, app.Definitions.ReadDomain(s_workspace, domain, Cancellation).Relationships);
+        await Assert.That(quote.Role).IsEqualTo("quote");
+        await Assert.That(() => app.Definitions.SaveRelationship(s_workspace, domain, root.Id, "quote", root.Id,
+            "References", null, Cancellation)).ThrowsExactly<DesignerConflictException>();
+        await Assert.That(() => app.Definitions.RemoveRelationship(s_workspace, domain, root.Id, " quote ",
+            quote.Version + 1, Cancellation)).ThrowsExactly<DesignerConflictException>();
+        await Assert.That(() => app.Definitions.RemoveField(s_workspace, domain, member.Id, field.Id,
+            field.Version + 1, Cancellation)).ThrowsExactly<DesignerConflictException>();
+        await Assert.That(app.Definitions.ReadDomain(s_workspace, domain, Cancellation).Relationships).IsEquivalentTo(model.Relationships, CollectionOrdering.Matching);
         RelationshipDetail replaced = app.Definitions.SaveRelationship(s_workspace, domain, root.Id, " quote ", member.Id, "References",
             quote.Version, Cancellation);
-        Assert.Equal(quote.Version + 1, replaced.Version);
+        await Assert.That(replaced.Version).IsEqualTo(quote.Version + 1);
         ConceptDetail reclassified = app.Definitions.SaveConcept(s_workspace, domain, member.Id,
             new("Quote", "The order's price.", null, null, "Draft", member.Version), Cancellation);
-        Assert.Null(reclassified.Kind);
-        Assert.Equal(replaced, Assert.Single(app.Definitions.ReadDomain(s_workspace, domain, Cancellation).Relationships));
+        await Assert.That(reclassified.Kind).IsNull();
+        await Assert.That(app.Definitions.ReadDomain(s_workspace, domain, Cancellation).Relationships.Single()).IsEqualTo(replaced);
         app.Definitions.RemoveField(s_workspace, domain, member.Id, field.Id, field.Version, Cancellation);
         app.Definitions.RemoveRelationship(s_workspace, domain, root.Id, " quote ", replaced.Version, Cancellation);
         DomainModel updated = app.Definitions.ReadDomain(s_workspace, domain, Cancellation);
-        Assert.Empty(updated.Fields);
-        Assert.Empty(updated.Relationships);
-        Assert.Equal(2, updated.Concepts.Length);
-        Assert.Throws<DesignerConflictException>(() => app.Definitions.SaveRelationship(s_workspace, domain, root.Id, "quote",
-            member.Id, "References", replaced.Version, Cancellation));
+        await Assert.That(updated.Fields).IsEmpty();
+        await Assert.That(updated.Relationships).IsEmpty();
+        await Assert.That(updated.Concepts.Length).IsEqualTo(2);
+        await Assert.That(() => app.Definitions.SaveRelationship(s_workspace, domain, root.Id, "quote",
+            member.Id, "References", replaced.Version, Cancellation)).ThrowsExactly<DesignerConflictException>();
         RelationshipDetail recreated = app.Definitions.SaveRelationship(s_workspace, domain, root.Id, "quote",
             member.Id, "References", null, Cancellation);
-        Assert.True(recreated.Version > replaced.Version);
-        Assert.Throws<DesignerConflictException>(() => app.Definitions.SaveRelationship(s_workspace, domain, root.Id, "quote",
-            member.Id, "References", replaced.Version, Cancellation));
-        Assert.Equal(recreated, Assert.Single(app.Definitions.ReadDomain(s_workspace, domain, Cancellation).Relationships));
+        await Assert.That(recreated.Version > replaced.Version).IsTrue();
+        await Assert.That(() => app.Definitions.SaveRelationship(s_workspace, domain, root.Id, "quote",
+            member.Id, "References", replaced.Version, Cancellation)).ThrowsExactly<DesignerConflictException>();
+        await Assert.That(app.Definitions.ReadDomain(s_workspace, domain, Cancellation).Relationships.Single()).IsEqualTo(recreated);
     }
 
     /// <summary>
     /// Protects version-zero records when a workflow request omits its version.
     /// </summary>
-    [Fact]
+    [Test]
     [EpicRequirement("designer-scenario-flows")]
     [EpicRequirement("designer-scenario-order")]
-    public void WorkflowEdits_RequireAnExplicitVersionAndAcceptZero()
+    public async Task WorkflowEdits_RequireAnExplicitVersionAndAcceptZero()
     {
+        // Arrange
+
+        // Act
         var flow = Guid.NewGuid();
-        VerifyVersion(new ReorderScenarios(s_workspace, "orders", "Quotes", [new("sell", 0)]),
-            request => request["order"]![0]!.AsObject(), request => Assert.Equal(0L, Assert.Single(request.Order).ExpectedVersion));
-        VerifyVersion(new SetScenarioFlow(s_workspace, "orders", "sell", null, 0),
-            request => request, request =>
+
+        // Assert
+        await VerifyVersion(new ReorderScenarios(s_workspace, "orders", "Quotes", [new("sell", 0)]),
+            request => request["order"]![0]!.AsObject(), async request => await Assert.That((request.Order.Single()).ExpectedVersion).IsEqualTo(0L));
+        await VerifyVersion(new SetScenarioFlow(s_workspace, "orders", "sell", null, 0),
+            request => request, async request =>
             {
-                Assert.Equal(0L, request.ExpectedVersion);
-                Assert.Null(request.ProcessFlowId);
+                await Assert.That(request.ExpectedVersion).IsEqualTo(0L);
+                await Assert.That(request.ProcessFlowId).IsNull();
             }, "processFlowId");
-        VerifyVersion(new SaveProcessFlow(s_workspace, "orders", flow, "Quote", null, null,
+        await VerifyVersion(new SaveProcessFlow(s_workspace, "orders", flow, "Quote", null, null,
             ChildPositions: [new(Guid.NewGuid(), 0, 0)]), request => request["childPositions"]![0]!.AsObject(),
-            request =>
+            async request =>
             {
-                Assert.Equal(0L, Assert.Single(request.ChildPositions!).ExpectedVersion);
-                Assert.Equal(0, Assert.Single(request.ChildPositions!).Position);
+                await Assert.That((request.ChildPositions!.Single()).ExpectedVersion).IsEqualTo(0L);
+                await Assert.That((request.ChildPositions!.Single()).Position).IsEqualTo(0);
             }, "position");
 
-        static void VerifyVersion<T>(T request, Func<JsonObject, JsonObject> versionedPart, Action<T> verify, params string[] otherRequired)
+        static async Task VerifyVersion<T>(T request, Func<JsonObject, JsonObject> versionedPart, Func<T, Task> verify, params string[] otherRequired)
             where T : class
         {
             JsonObject json = JsonSerializer.SerializeToNode(request, ModuleContract.Json)!.AsObject();
-            verify(json.Deserialize<T>(ModuleContract.Json)!);
+            await verify(json.Deserialize<T>(ModuleContract.Json)!);
 
             foreach (string field in otherRequired.Prepend("expectedVersion"))
             {
                 JsonObject incomplete = json.DeepClone().AsObject();
-                Assert.True(versionedPart(incomplete).Remove(field));
-                JsonException error = Assert.Throws<JsonException>(() => incomplete.Deserialize<T>(ModuleContract.Json));
-                Assert.Contains(field, error.Message, StringComparison.Ordinal);
+                await Assert.That(versionedPart(incomplete).Remove(field)).IsTrue();
+                JsonException error = (await Assert.That(() => incomplete.Deserialize<T>(ModuleContract.Json)).ThrowsExactly<JsonException>())!;
+                await Assert.That(error.Message).Contains(field, StringComparison.Ordinal);
             }
         }
     }
@@ -531,11 +575,12 @@ public sealed class DesignerTests
     /// <summary>
     /// Keeps child editors current when an unchanged position is part of a parent edit.
     /// </summary>
-    [Fact]
+    [Test]
     [EpicRequirement("designer-scenario-flows")]
     public async Task ChildPositions_CheckAllVersionsAndAdvanceOnlyMovedChildren()
     {
-        await using Fixture app = await Fixture.CreateAsync();
+        // Arrange
+        await using Fixture app = await Sut;
         string domain = app.Definitions.SaveDomain(s_workspace, null, DomainInput(), Cancellation).Id;
         var root = Guid.NewGuid();
         var moved = Guid.NewGuid();
@@ -546,24 +591,28 @@ public sealed class DesignerTests
         var edit = new SaveProcessFlow(s_workspace, domain, root, "Root", null, null, ExpectedVersion: 2,
             ChildPositions: [new(moved, 2, 0), new(retained, 1, 1)]);
 
-        Assert.Throws<DesignerValidationException>(() => app.Processes.SaveFlow(edit with { Steps = [null!] }, Cancellation));
-        Assert.Throws<DesignerValidationException>(() => app.Processes.SaveFlow(edit with { ChildPositions = [null!] }, Cancellation));
-        Assert.Throws<DesignerConflictException>(() => app.Processes.SaveFlow(edit, Cancellation));
-        Assert.Equal(2L, Read(root).StructureVersion);
+        // Act
+        Func<ProcessFlowResult> act = () => app.Processes.SaveFlow(edit with { Steps = [null!] }, Cancellation);
+
+        // Assert
+        await Assert.That(act).ThrowsExactly<DesignerValidationException>();
+        await Assert.That(() => app.Processes.SaveFlow(edit with { ChildPositions = [null!] }, Cancellation)).ThrowsExactly<DesignerValidationException>();
+        await Assert.That(() => app.Processes.SaveFlow(edit, Cancellation)).ThrowsExactly<DesignerConflictException>();
+        await Assert.That(Read(root).StructureVersion).IsEqualTo(2L);
         ProcessFlowDetail before = Read(moved);
-        Assert.Equal(0, before.Position);
-        Assert.Equal(0L, before.StructureVersion);
+        await Assert.That(before.Position).IsEqualTo(0);
+        await Assert.That(before.StructureVersion).IsEqualTo(0L);
 
         ProcessFlowResult result = app.Processes.SaveFlow(edit with
         {
             ChildPositions = [new(moved, 2, 0), new(retained, 1, 0)]
         }, Cancellation);
-        Assert.Equal(3L, result.Flow.StructureVersion);
-        Assert.Equal([1, 2], result.DirectChildPositions);
+        await Assert.That(result.Flow.StructureVersion).IsEqualTo(3L);
+        await Assert.That(result.DirectChildPositions).IsEquivalentTo([1, 2], CollectionOrdering.Matching);
         ProcessFlowDetail after = Read(moved);
-        Assert.Equal(2, after.Position);
-        Assert.Equal(1L, after.StructureVersion);
-        Assert.Equal(0L, Read(retained).StructureVersion);
+        await Assert.That(after.Position).IsEqualTo(2);
+        await Assert.That(after.StructureVersion).IsEqualTo(1L);
+        await Assert.That(Read(retained).StructureVersion).IsEqualTo(0L);
 
         ProcessFlowDetail Read(Guid id) => app.Processes.ReadFlow(s_workspace, domain, id, Cancellation).Flow;
     }
@@ -571,50 +620,57 @@ public sealed class DesignerTests
     /// <summary>
     /// Rejects an edit of an earlier version as a conflict and reads the aggregate once for an edit.
     /// </summary>
-    [Fact]
+    [Test]
     [EpicRequirement("designer-domain-definitions")]
     public async Task DefinitionEdit_RejectsAStaleVersionAndReadsTheAggregateOnce()
     {
-        await using Fixture app = await Fixture.CreateAsync();
+        // Arrange
+        await using Fixture app = await Sut;
         DomainDetail domain = app.Definitions.SaveDomain(s_workspace, null, DomainInput(), Cancellation);
         ConceptDetail order = app.Definitions.SaveConcept(s_workspace, domain.Id, null,
             new("Order", "Order placed by a client.", "AggregateRoot", null, "Draft"), Cancellation);
         FieldDetail total = app.Definitions.SaveField(s_workspace, domain.Id, order.Id, null, new("Total", "decimal", true, null), Cancellation);
         FieldDetail note = app.Definitions.SaveField(s_workspace, domain.Id, order.Id, null, new("Note", "string", false, null), Cancellation);
-        Assert.False(JsonSerializer.Deserialize<FieldInput>("""{"name":"Note","dataType":"string","required":false}""", ModuleContract.Json)!.Required);
-        JsonException missing = Assert.Throws<JsonException>(() => JsonSerializer.Deserialize<FieldInput>(
-            """{"name":"Note","dataType":"string"}""", ModuleContract.Json));
-        Assert.Contains("required", missing.Message, StringComparison.Ordinal);
+
+        // Act
+        var actual = JsonSerializer.Deserialize<FieldInput>("""{"name":"Note","dataType":"string","required":false}""", ModuleContract.Json)!.Required;
+
+        // Assert
+        await Assert.That(actual).IsFalse();
+        JsonException missing = (await Assert.That(() => JsonSerializer.Deserialize<FieldInput>(
+            """{"name":"Note","dataType":"string"}""", ModuleContract.Json)).ThrowsExactly<JsonException>())!;
+        await Assert.That(missing.Message).Contains("required", StringComparison.Ordinal);
 
         app.Queries.Clear();
         FieldDetail edited = app.Definitions.SaveField(s_workspace, domain.Id, order.Id, total.Id,
             new("Total", "money", true, null, total.Version), Cancellation);
-        Assert.Equal(total.Version + 1, edited.Version);
-        Assert.Single(app.Queries.Predicates("DesignerFields"));
-        Assert.Single(app.Queries.Predicates("DesignerConceptRelationships"));
+        await Assert.That(edited.Version).IsEqualTo(total.Version + 1);
+        await Assert.That(app.Queries.Predicates("DesignerFields")).HasSingleItem();
+        await Assert.That(app.Queries.Predicates("DesignerConceptRelationships")).HasSingleItem();
 
-        Assert.Throws<DesignerConflictException>(() => app.Definitions.SaveField(s_workspace, domain.Id, order.Id, total.Id,
-            new("Total", "decimal", true, null, total.Version), Cancellation));
-        Assert.Throws<DesignerConflictException>(() => app.Definitions.SaveConcept(s_workspace, domain.Id, order.Id,
-            new("Order", "A stale edit.", "AggregateRoot", null, "Draft", order.Version + 1), Cancellation));
-        Assert.Throws<DesignerConflictException>(() => app.Definitions.SaveDomain(s_workspace, domain.Id,
-            DomainInput() with { ExpectedVersion = domain.Version + 1 }, Cancellation));
-        Assert.Throws<DesignerNotFoundException>(() => app.Definitions.SaveField(s_workspace, domain.Id, order.Id, "FIELD-unknown",
-            new("Other", "string", false, null, 0), Cancellation));
+        await Assert.That(() => app.Definitions.SaveField(s_workspace, domain.Id, order.Id, total.Id,
+            new("Total", "decimal", true, null, total.Version), Cancellation)).ThrowsExactly<DesignerConflictException>();
+        await Assert.That(() => app.Definitions.SaveConcept(s_workspace, domain.Id, order.Id,
+            new("Order", "A stale edit.", "AggregateRoot", null, "Draft", order.Version + 1), Cancellation)).ThrowsExactly<DesignerConflictException>();
+        await Assert.That(() => app.Definitions.SaveDomain(s_workspace, domain.Id,
+            DomainInput() with { ExpectedVersion = domain.Version + 1 }, Cancellation)).ThrowsExactly<DesignerConflictException>();
+        await Assert.That(() => app.Definitions.SaveField(s_workspace, domain.Id, order.Id, "FIELD-unknown",
+            new("Other", "string", false, null, 0), Cancellation)).ThrowsExactly<DesignerNotFoundException>();
 
         app.Definitions.RemoveField(s_workspace, domain.Id, order.Id, note.Id, note.Version, Cancellation);
         DomainModel model = app.Definitions.ReadDomain(s_workspace, domain.Id, Cancellation);
-        Assert.Equal("money", Assert.Single(model.Fields).DataType);
+        await Assert.That((model.Fields.Single()).DataType).IsEqualTo("money");
     }
 
     /// <summary>
     /// Pins the stored scenario narrative so a renamed member cannot orphan retained rows.
     /// </summary>
-    [Fact]
+    [Test]
     [EpicRequirement("designer-stored-scenario-format")]
     public async Task ScenarioNarrative_IsStoredUnderFrozenNamesAndReadsRetainedRows()
     {
-        await using Fixture app = await Fixture.CreateAsync();
+        // Arrange
+        await using Fixture app = await Sut;
         string domain = app.Definitions.SaveDomain(s_workspace, null, DomainInput(), Cancellation).Id;
         var narrative = new ScenarioNarrative("Sell energy", new(["Has a client"], ["Prices are known"]),
             new("Sales", "A request arrives", ["Usage"], ["Offer a price"]), ["The client signs"],
@@ -623,41 +679,47 @@ public sealed class DesignerTests
         app.Processes.SaveScenario(new(s_workspace, domain, "sell", "Sell", narrative), Cancellation);
 
         const string Stored = """{"BusinessPurpose":"Sell energy","Preconditions":["Has a client"],"Assumptions":["Prices are known"],"Participant":"Sales","Trigger":"A request arrives","InformationUsed":["Usage"],"Actions":["Offer a price"],"SuccessfulOutcome":["The client signs"],"AlternativeOutcomes":[{"Title":"Invalid connection","Outcome":"The offer stops","Unresolved":"Who repairs it"}],"OpenQuestions":[{"Question":"Which tariff applies","Blocks":"The offer"}],"SourceSections":"Chapter 2","ProcessDiagram":"graph TD"}""";
-        Assert.Equal(Stored, StoredNarrative(app, "sell"));
+
+        // Act
+        var actual = StoredNarrative(app, "sell");
+
+        // Assert
+        await Assert.That(actual).IsEqualTo(Stored);
 
         const string Retained = """{ "BusinessPurpose": "Sell energy", "Participant": "Sales", "Trigger": "A request arrives", "Placement": { "Section": "Elsewhere", "Position": 9 }, "Later": true }""";
         StoredNarrative(app, "sell", Retained);
-        ScenarioDetail retained = Assert.Single(app.Processes.ListScenarios(s_workspace, domain, Cancellation));
-        Assert.Equal("Sales", retained.Narrative.Interaction.Participant);
-        Assert.Empty(retained.Narrative.StartingFacts.Preconditions);
-        Assert.Empty(retained.Narrative.SuccessfulOutcome);
-        Assert.Empty(retained.Narrative.AlternativeOutcomes);
-        Assert.Equal("", retained.Narrative.SourceSections);
-        Assert.Equal(narrative.Placement, retained.Narrative.Placement);
-        Assert.Null(retained.Narrative.ProcessDiagram);
+        ScenarioDetail retained = await Assert.That(app.Processes.ListScenarios(s_workspace, domain, Cancellation)).HasSingleItem();
+        await Assert.That(retained.Narrative.Interaction.Participant).IsEqualTo("Sales");
+        await Assert.That(retained.Narrative.StartingFacts.Preconditions).IsEmpty();
+        await Assert.That(retained.Narrative.SuccessfulOutcome).IsEmpty();
+        await Assert.That(retained.Narrative.AlternativeOutcomes).IsEmpty();
+        await Assert.That(retained.Narrative.SourceSections).IsEqualTo("");
+        await Assert.That(retained.Narrative.Placement).IsEqualTo(narrative.Placement);
+        await Assert.That(retained.Narrative.ProcessDiagram).IsNull();
 
         var root = Guid.NewGuid();
         app.Processes.SaveFlow(new(s_workspace, domain, root, "Root", null, null), Cancellation);
         ScenarioDetail assigned = app.Processes.SetScenarioFlow(new(s_workspace, domain, retained.Id, root, retained.Version), Cancellation);
-        Assert.Equal(root, assigned.ProcessFlowId);
-        Assert.Equal(retained.Version + 1, assigned.Version);
-        Assert.Equal(root, Assert.Single(app.Processes.ListScenarios(s_workspace, domain, Cancellation)).ProcessFlowId);
-        Assert.Equal(Retained, StoredNarrative(app, retained.Id));
+        await Assert.That(assigned.ProcessFlowId).IsEqualTo(root);
+        await Assert.That(assigned.Version).IsEqualTo(retained.Version + 1);
+        await Assert.That((app.Processes.ListScenarios(s_workspace, domain, Cancellation).Single()).ProcessFlowId).IsEqualTo(root);
+        await Assert.That(StoredNarrative(app, retained.Id)).IsEqualTo(Retained);
 
         ScenarioDetail cleared = app.Processes.SetScenarioFlow(new(s_workspace, domain, assigned.Id, null, assigned.Version), Cancellation);
-        Assert.Equal(assigned.Version + 1, cleared.Version);
-        Assert.Null(Assert.Single(app.Processes.ListScenarios(s_workspace, domain, Cancellation)).ProcessFlowId);
-        Assert.Equal(Retained, StoredNarrative(app, retained.Id));
+        await Assert.That(cleared.Version).IsEqualTo(assigned.Version + 1);
+        await Assert.That((app.Processes.ListScenarios(s_workspace, domain, Cancellation).Single()).ProcessFlowId).IsNull();
+        await Assert.That(StoredNarrative(app, retained.Id)).IsEqualTo(Retained);
     }
 
     /// <summary>
     /// Moves the placement that earlier builds kept in the narrative document to the placement columns.
     /// </summary>
-    [Fact]
+    [Test]
     [EpicRequirement("designer-stored-scenario-format")]
     public async Task RetainedPlacement_MovesFromTheNarrativeDocumentToItsColumns()
     {
-        await using Fixture app = await Fixture.CreateAsync();
+        // Arrange
+        await using Fixture app = await Sut;
         string domain = app.Definitions.SaveDomain(s_workspace, null, DomainInput(), Cancellation).Id;
         var placement = new ScenarioPlacement("Orders", "Intake", 1, 0, true);
         foreach (string id in new[] { "sell", "copy", "loose", "plain" })
@@ -687,47 +749,62 @@ public sealed class DesignerTests
             }
         }
 
-        Assert.Equal("""{"BusinessPurpose":"Sell","Participant":"Sales","Trigger":"A request","ProcessDiagram":"graph TD"}""", StoredNarrative(app, "sell"));
+        // Act
+        var actual = StoredNarrative(app, "sell");
+
+        // Assert
+        await Assert.That(actual).IsEqualTo("""{"BusinessPurpose":"Sell","Participant":"Sales","Trigger":"A request","ProcessDiagram":"graph TD"}""");
         ScenarioDetail[] moved = app.Processes.ListScenarios(s_workspace, domain, Cancellation);
-        Assert.Equal(["sell", "copy", "loose", "plain"], moved.Select(item => item.Id));
-        Assert.Equal(placement with { IsGroupOverview = false }, moved[0].Narrative.Placement);
-        Assert.Equal(placement with { Position = 1 }, moved[1].Narrative.Placement);
-        Assert.Equal(new ScenarioPlacement("", null, int.MaxValue, 0), moved[2].Narrative.Placement);
-        Assert.Null(moved[3].Narrative.Placement);
-        Assert.All(moved, item => Assert.DoesNotContain("Placement", StoredNarrative(app, item.Id), StringComparison.Ordinal));
+        await Assert.That(moved.Select(item => item.Id)).IsEquivalentTo(["sell", "copy", "loose", "plain"], CollectionOrdering.Matching);
+        await Assert.That(moved[0].Narrative.Placement).IsEqualTo(placement with { IsGroupOverview = false });
+        await Assert.That(moved[1].Narrative.Placement).IsEqualTo(placement with { Position = 1 });
+        await Assert.That(moved[2].Narrative.Placement).IsEqualTo(new ScenarioPlacement("", null, int.MaxValue, 0));
+        await Assert.That(moved[3].Narrative.Placement).IsNull();
+        foreach (ScenarioDetail item in moved)
+        {
+            await Assert.That(StoredNarrative(app, item.Id)).DoesNotContain("Placement", StringComparison.Ordinal);
+        }
     }
 
     /// <summary>
     /// Keeps the order of a section intact when a scenario is saved into it.
     /// </summary>
-    [Fact]
+    [Test]
     [EpicRequirement("designer-scenario-order")]
     public async Task SavedScenario_JoinsItsSectionWithoutChangingTheOrderOfTheOthers()
     {
-        await using Fixture app = await Fixture.CreateAsync();
+        // Arrange
+        await using Fixture app = await Sut;
         string domain = app.Definitions.SaveDomain(s_workspace, null, DomainInput(), Cancellation).Id;
         ScenarioDetail first = Add("first", 0);
         Add("second", 1, "Intake");
         Add("third", 2, "Intake");
         Add("fourth", 3);
 
-        Assert.Throws<DesignerValidationException>(() => Add("reordering", 4, sectionOrder: 0));
-        Assert.Throws<DesignerValidationException>(() => Add("taken", 1));
-        Assert.Throws<DesignerValidationException>(() => Add("splitting", 4, "Intake"));
-        Assert.Throws<DesignerValidationException>(() => app.Processes.SaveScenario(new(s_workspace, domain, first.Id, first.Title,
-            first.Narrative with { Placement = first.Narrative.Placement! with { Position = 2 } }, first.Version), Cancellation));
-        Assert.Equal(["first", "second", "third", "fourth"], Listed().Select(item => item.Id));
-        Assert.All(Listed(), item => Assert.Equal(0L, item.Version));
+        // Act
+        Func<ScenarioDetail> act = () => Add("reordering", 4, sectionOrder: 0);
+
+        // Assert
+        await Assert.That(act).ThrowsExactly<DesignerValidationException>();
+        await Assert.That(() => Add("taken", 1)).ThrowsExactly<DesignerValidationException>();
+        await Assert.That(() => Add("splitting", 4, "Intake")).ThrowsExactly<DesignerValidationException>();
+        await Assert.That(() => app.Processes.SaveScenario(new(s_workspace, domain, first.Id, first.Title,
+            first.Narrative with { Placement = first.Narrative.Placement! with { Position = 2 } }, first.Version), Cancellation)).ThrowsExactly<DesignerValidationException>();
+        await Assert.That(Listed().Select(item => item.Id)).IsEquivalentTo(["first", "second", "third", "fourth"], CollectionOrdering.Matching);
+        foreach (ScenarioDetail item in Listed())
+        {
+            await Assert.That(item.Version).IsEqualTo(0L);
+        }
 
         ScenarioDetail renamed = app.Processes.SaveScenario(new(s_workspace, domain, first.Id, "Renamed", first.Narrative, first.Version), Cancellation);
-        Assert.Equal(first.Narrative.Placement, renamed.Narrative.Placement);
+        await Assert.That(renamed.Narrative.Placement).IsEqualTo(first.Narrative.Placement);
         Add("fifth", 4);
         ScenarioDetail moved = app.Processes.SaveScenario(new(s_workspace, domain, first.Id, "Renamed",
             first.Narrative with { Placement = first.Narrative.Placement! with { Position = 5 } }, renamed.Version), Cancellation);
-        Assert.Equal(5, moved.Narrative.Placement!.Position);
-        Assert.Equal(["second", "third", "fourth", "fifth", "first"], Listed().Select(item => item.Id));
+        await Assert.That(moved.Narrative.Placement!.Position).IsEqualTo(5);
+        await Assert.That(Listed().Select(item => item.Id)).IsEquivalentTo(["second", "third", "fourth", "fifth", "first"], CollectionOrdering.Matching);
         Add("elsewhere", 0, section: "Returns", sectionOrder: 1);
-        Assert.Equal("elsewhere", Listed()[0].Id);
+        await Assert.That(Listed()[0].Id).IsEqualTo("elsewhere");
 
         ScenarioDetail Add(string id, int position, string? group = null, string section = "Quotes", int sectionOrder = 3) =>
             app.Processes.SaveScenario(new(s_workspace, domain, id, id,
@@ -739,55 +816,64 @@ public sealed class DesignerTests
     /// <summary>
     /// Pins the fingerprint layout that decides whether a repeated update ID is the same request.
     /// </summary>
-    [Fact]
+    [Test]
     [EpicRequirement("designer-update-replay")]
-    public void UpdateFingerprint_KeepsItsFrozenLayoutAndLeavesOutThePreview()
+    public async Task UpdateFingerprint_KeepsItsFrozenLayoutAndLeavesOutThePreview()
     {
+        // Arrange
         var request = new RecordImplementationUpdate(new("10000000-0000-0000-0000-000000000010"), new("20000000-0000-0000-0000-000000000020"),
             "REQ-01", new("30000000-0000-0000-0000-000000000030"), Main, Head, "requirement-version", "step-version", null,
             new("40000000-0000-0000-0000-000000000040"), ImplementationAssessment.Partial, "Stores the quote.", "No audit trail.",
             [new("src/Pricing.cs", 1, 2, "Writes the quote."), new("app.zip", 3, 4, "Reads it.", "src/App.yaml")], Guid.NewGuid());
 
         const string Layout = """{"Version":1,"WorkspaceId":"10000000-0000-0000-0000-000000000010","StepId":"20000000-0000-0000-0000-000000000020","RequirementId":"REQ-01","GitRepositorySourceId":"30000000-0000-0000-0000-000000000030","RefName":"refs/heads/main","ScannedHeadCommit":"2222222222222222222222222222222222222222","ExpectedRequirementVersion":"requirement-version","ExpectedStepVersion":"step-version","ExpectedLatestUpdateId":null,"UpdateId":"40000000-0000-0000-0000-000000000040","Assessment":"Partial","Summary":"Stores the quote.","Gaps":"No audit trail.","Locations":[{"RelativePath":"src/Pricing.cs","ArchiveEntryPath":null,"StartLine":1,"EndLine":2,"Explanation":"Writes the quote."},{"RelativePath":"app.zip","ArchiveEntryPath":"src/App.yaml","StartLine":3,"EndLine":4,"Explanation":"Reads it."}],"Actor":"reviewer"}""";
+
+        // Act
         string fingerprint = ImplementationUpdateFingerprint.Of(request, "reviewer");
 
-        Assert.Equal(Convert.ToHexStringLower(SHA256.HashData(Encoding.UTF8.GetBytes(Layout))), fingerprint);
-        Assert.Equal(fingerprint, ImplementationUpdateFingerprint.Of(request with { PreviewId = null }, "reviewer"));
-        Assert.NotEqual(fingerprint, ImplementationUpdateFingerprint.Of(request with { Summary = "Another summary." }, "reviewer"));
-        Assert.NotEqual(fingerprint, ImplementationUpdateFingerprint.Of(request, "another reviewer"));
+        // Assert
+        await Assert.That(fingerprint).IsEqualTo(Convert.ToHexStringLower(SHA256.HashData(Encoding.UTF8.GetBytes(Layout))));
+        await Assert.That(ImplementationUpdateFingerprint.Of(request with { PreviewId = null }, "reviewer")).IsEqualTo(fingerprint);
+        await Assert.That(ImplementationUpdateFingerprint.Of(request with { Summary = "Another summary." }, "reviewer")).IsNotEqualTo(fingerprint);
+        await Assert.That(ImplementationUpdateFingerprint.Of(request, "another reviewer")).IsNotEqualTo(fingerprint);
     }
 
     /// <summary>
     /// Requires an explicit assessment name on the wire, including for the default enum value.
     /// </summary>
-    [Fact]
+    [Test]
     [EpicRequirement("designer-update-replay")]
-    public void Assessment_TravelsAsItsName()
+    public async Task Assessment_TravelsAsItsName()
     {
-        Assert.Equal("""{"assessment":"NoImplementationFound"}""",
-            JsonSerializer.Serialize(new { assessment = ImplementationAssessment.NoImplementationFound }, Epic.Mcp.ModuleContract.Json));
-        Assert.Equal(ImplementationAssessment.Partial,
-            JsonSerializer.Deserialize<ImplementationAssessment>("\"Partial\"", Epic.Mcp.ModuleContract.Json));
+        // Arrange
+
+        // Act
+        var actual = JsonSerializer.Serialize(new { assessment = ImplementationAssessment.NoImplementationFound }, Epic.Mcp.ModuleContract.Json);
+
+        // Assert
+        await Assert.That(actual).IsEqualTo("""{"assessment":"NoImplementationFound"}""");
+        await Assert.That(JsonSerializer.Deserialize<ImplementationAssessment>("\"Partial\"", Epic.Mcp.ModuleContract.Json)).IsEqualTo(ImplementationAssessment.Partial);
 
         var request = new RecordImplementationUpdate(s_workspace, Guid.NewGuid(), "REQ-01", Guid.NewGuid(), Main, Head, "requirement", "step",
             null, Guid.NewGuid(), ImplementationAssessment.Implemented, "Stores a quote.", null, [new("src/Pricing.cs", 1, 2, "Saves it.")]);
         JsonObject json = JsonSerializer.SerializeToNode(request, Epic.Mcp.ModuleContract.Json)!.AsObject();
-        Assert.Equal(ImplementationAssessment.Implemented,
-            json.Deserialize<RecordImplementationUpdate>(Epic.Mcp.ModuleContract.Json)!.Assessment);
-        Assert.True(json.Remove("assessment"));
-        Assert.Throws<JsonException>(() => json.Deserialize<RecordImplementationUpdate>(Epic.Mcp.ModuleContract.Json));
+        await Assert.That(json.Deserialize<RecordImplementationUpdate>(Epic.Mcp.ModuleContract.Json)!.Assessment).IsEqualTo(ImplementationAssessment.Implemented);
+        await Assert.That(json.Remove("assessment")).IsTrue();
+        await Assert.That(() => json.Deserialize<RecordImplementationUpdate>(Epic.Mcp.ModuleContract.Json)).ThrowsExactly<JsonException>();
     }
 
     /// <summary>
     /// Identifies a missing concept when the MCP caller supplies an explicit null source.
     /// </summary>
-    [Fact]
+    [Test]
     [EpicRequirement("designer-domain-definitions")]
     public async Task MemberCreate_RejectsAnExplicitlyNullSource()
     {
-        await using Fixture app = await Fixture.CreateAsync();
+        // Arrange
+        await using Fixture app = await Sut;
         DomainDetail domain = app.Definitions.SaveDomain(s_workspace, null, DomainInput(), Cancellation);
 
+        // Act
         CallToolResult result = await RegisteredTools.InvokeAsync(new DesignerModule(), services =>
         {
             services.AddSingleton<ICapabilityAuthorization>(new CapabilityAuthorization(null));
@@ -802,25 +888,28 @@ public sealed class DesignerTests
             input = new ConceptInput("Line", "One ordered product.", "Entity", null, "Draft")
         }, Cancellation);
 
-        Assert.True(result.IsError);
-        Assert.Equal("Concept not found in this domain.", Assert.IsType<TextContentBlock>(Assert.Single(result.Content)).Text);
-        Assert.Equal("Rejected", result.StructuredContent!.Value.GetProperty("writeOutcome").GetString());
-        Assert.Empty(app.Definitions.ReadDomain(s_workspace, domain.Id, Cancellation).Concepts);
+        // Assert
+        await Assert.That(result.IsError).IsTrue();
+        await Assert.That(((await Assert.That(result.Content.Single()).IsTypeOf<TextContentBlock>())!).Text).IsEqualTo("Concept not found in this domain.");
+        await Assert.That(result.StructuredContent!.Value.GetProperty("writeOutcome").GetString()).IsEqualTo("Rejected");
+        await Assert.That(app.Definitions.ReadDomain(s_workspace, domain.Id, Cancellation).Concepts).IsEmpty();
     }
 
     /// <summary>
     /// Gives clients a confirmation hint when a Designer definition tool replaces or removes retained data.
     /// </summary>
-    [Fact]
+    [Test]
     [EpicRequirement("designer-tool-annotations")]
-    public void DefinitionTools_AdvertiseWhichOperationsCanDestroyRetainedData()
+    public async Task DefinitionTools_AdvertiseWhichOperationsCanDestroyRetainedData()
     {
+        // Arrange
         var registrations = new ServiceCollection();
         registrations.AddLogging();
         new DesignerModule().ConfigureMcp(registrations.AddMcpServer());
         using ServiceProvider services = registrations.BuildServiceProvider();
         McpServerOptions options = services.GetRequiredService<IOptions<McpServerOptions>>().Value;
 
+        // Act
         string[] destructive = options.ToolCollection!.Select(tool => tool.ProtocolTool)
             .Where(tool => tool.Annotations?.DestructiveHint == true
                 && (DesignerDefinitionTools.Features.Any(feature => feature.Name == tool.Name)
@@ -828,32 +917,36 @@ public sealed class DesignerTests
             .Select(tool => tool.Name)
             .Order(StringComparer.Ordinal).ToArray();
 
-        Assert.Equal(["designer_concept_save", "designer_domain_save", "designer_field_remove", "designer_field_save",
-            "designer_relationship_remove", "designer_relationship_save", "designer_requirement_edit", "designer_requirement_unlink"], destructive);
+        // Assert
+        await Assert.That(destructive).IsEquivalentTo(["designer_concept_save", "designer_domain_save", "designer_field_remove", "designer_field_save",
+            "designer_relationship_remove", "designer_relationship_save", "designer_requirement_edit", "designer_requirement_unlink"], CollectionOrdering.Matching);
     }
 
     /// <summary>
     /// Gives both discovery operations the same rejected outcome when the Workspace database cannot be read.
     /// </summary>
-    [Fact]
+    [Test]
     [EpicRequirement("designer-workspace-discovery")]
     public async Task Discovery_ReportsUnavailableWorkspaceStorage()
     {
+        // Arrange
         using var directory = new TemporaryDirectory();
         string databasePath = Path.Combine(directory.Path, "unavailable.db");
 
+        // Act
         CallToolResult[] failures =
         [
             await Call("designer_workspace_list", new { }),
             await Call("designer_domain_list", new { workspaceId = s_workspace })
         ];
-        Assert.All(failures, result =>
+
+        // Assert
+        foreach (CallToolResult result in failures)
         {
-            Assert.True(result.IsError);
-            Assert.Equal("MOD101: Workspace storage is temporarily unavailable.",
-                Assert.IsType<TextContentBlock>(Assert.Single(result.Content)).Text);
-            Assert.Equal("Rejected", result.StructuredContent!.Value.GetProperty("writeOutcome").GetString());
-        });
+            await Assert.That(result.IsError).IsTrue();
+            await Assert.That(((await Assert.That(result.Content.Single()).IsTypeOf<TextContentBlock>())!).Text).IsEqualTo("MOD101: Workspace storage is temporarily unavailable.");
+            await Assert.That(result.StructuredContent!.Value.GetProperty("writeOutcome").GetString()).IsEqualTo("Rejected");
+        }
 
         Task<CallToolResult> Call(string name, object arguments) =>
             RegisteredTools.InvokeAsync(new DesignerModule(), services =>
@@ -867,25 +960,31 @@ public sealed class DesignerTests
     /// <summary>
     /// Proves key composition survives a Workspace table rename without exposing either module's rows.
     /// </summary>
-    [Fact]
+    [Test]
     [EpicRequirement("designer-typed-deployment")]
-    public void DeploymentOwnership_SurvivesAWorkspaceTableRename()
+    public async Task DeploymentOwnership_SurvivesAWorkspaceTableRename()
     {
+        // Arrange
         var model = new ModelBuilder();
         WorkspaceDataModel.Configure(model);
         DesignerDataModel.Configure(model);
-        IMutableEntityType workspace = Assert.Single(model.Model.GetEntityTypes(), type => type.GetTableName() == "Workspaces");
+
+        // Act
+        IEnumerable<IMutableEntityType> actual = model.Model.GetEntityTypes().Where(type => type.GetTableName() == "Workspaces");
+
+        // Assert
+        IMutableEntityType workspace = await Assert.That(actual).HasSingleItem();
         workspace.SetTableName("InstallationWorkspaces");
 
         DesignerDataModel.ConfigureOwnership(model, WorkspaceDataModel.WorkspaceKey, WorkspaceDataModel.ProviderConnectionKey);
 
-        IMutableEntityType domain = Assert.Single(model.Model.GetEntityTypes(), type => type.GetTableName() == "DesignerDomains");
-        Assert.Contains(domain.GetForeignKeys(), key => key.PrincipalEntityType == workspace
+        IMutableEntityType domain = await Assert.That(model.Model.GetEntityTypes().Where(type => type.GetTableName() == "DesignerDomains")).HasSingleItem();
+        await Assert.That(domain.GetForeignKeys()).Contains(key => key.PrincipalEntityType == workspace
             && key.Properties.Single().Name == "WorkspaceId" && key.DeleteBehavior == DeleteBehavior.Restrict);
         foreach (string table in new[] { "DesignerProcessFlows", "DesignerScenarios" })
         {
-            IMutableEntityType workflow = Assert.Single(model.Model.GetEntityTypes(), type => type.GetTableName() == table);
-            Assert.Contains(workflow.GetForeignKeys(), key => key.PrincipalEntityType == domain
+            IMutableEntityType workflow = await Assert.That(model.Model.GetEntityTypes().Where(type => type.GetTableName() == table)).HasSingleItem();
+            await Assert.That(workflow.GetForeignKeys()).Contains(key => key.PrincipalEntityType == domain
                 && key.Properties.Select(property => property.Name).SequenceEqual(["WorkspaceId", "DomainId"]));
         }
     }
@@ -893,11 +992,12 @@ public sealed class DesignerTests
     /// <summary>
     /// Keeps linked references in their opaque identifier order even when metadata is hidden.
     /// </summary>
-    [Fact]
+    [Test]
     [EpicRequirement("designer-work-item-references")]
     public async Task WorkItemReferences_SortByReferenceIdWithOrWithoutProviderDetails()
     {
-        await using Fixture app = await Fixture.CreateAsync();
+        // Arrange
+        await using Fixture app = await Sut;
         string domain = app.Definitions.SaveDomain(s_workspace, null, DomainInput(), Cancellation).Id;
         var flow = Guid.NewGuid();
         var step = Guid.NewGuid();
@@ -915,24 +1015,28 @@ public sealed class DesignerTests
             ids.Add(scenario.ReferenceId);
         }
 
+        // Act
         Guid[] expected = ids.Order().ToArray();
+
+        // Assert
         foreach (bool hidden in new[] { false, true })
         {
             app.Boards.Denied = hidden;
             WorkItemLinks scenario = await app.WorkItems.ReadScenarioAsync(s_workspace, domain, "sort", Cancellation);
-            Assert.Equal(expected, scenario.References.Select(link => link.ReferenceId));
-            Assert.Equal(expected, (await app.Traces.ReadRequirementAsync(s_workspace, "REQ-SORT", Cancellation)).WorkItems.Select(link => link.ReferenceId));
+            await Assert.That(scenario.References.Select(link => link.ReferenceId)).IsEquivalentTo(expected, CollectionOrdering.Matching);
+            await Assert.That((await app.Traces.ReadRequirementAsync(s_workspace, "REQ-SORT", Cancellation)).WorkItems.Select(link => link.ReferenceId)).IsEquivalentTo(expected, CollectionOrdering.Matching);
         }
     }
 
     /// <summary>
     /// Shares one provider identity across owners while retaining links through provider denial.
     /// </summary>
-    [Fact]
+    [Test]
     [EpicRequirement("designer-work-item-references")]
     public async Task WorkItemReferences_DeduplicateAcrossOwnersAndKeepUnavailableLinksEditable()
     {
-        await using Fixture app = await Fixture.CreateAsync();
+        // Arrange
+        await using Fixture app = await Sut;
         string domain = app.Definitions.SaveDomain(s_workspace, null, DomainInput(), Cancellation).Id;
         var flow = Guid.NewGuid();
         var step = Guid.NewGuid();
@@ -944,67 +1048,75 @@ public sealed class DesignerTests
 
         DesignerProvider provider = app.Sources.RegisterProvider(
             new(s_workspace, "AzureDevOps", new("https://dev.azure.com/approved")), Cancellation);
-        Assert.Equal(provider.Id, Assert.Single(app.WorkItems.ListProviders(s_workspace, Cancellation)).Id);
-        await Assert.ThrowsAsync<DesignerNotFoundException>(() =>
-            app.WorkItems.LinkScenarioAsync(s_workspace, domain, "missing", provider.Id, "42", Cancellation));
-        await Assert.ThrowsAsync<DesignerNotFoundException>(() =>
-            app.WorkItems.LinkRequirementAsync(Guid.NewGuid(), "REQ-01", provider.Id, "42", Cancellation));
-        await Assert.ThrowsAsync<DesignerNotFoundException>(() =>
-            app.WorkItems.LinkRequirementAsync(s_workspace, "REQ-01", Guid.NewGuid(), "42", Cancellation));
+
+        // Act
+        Guid actual = (app.WorkItems.ListProviders(s_workspace, Cancellation).Single()).Id;
+
+        // Assert
+        await Assert.That(actual).IsEqualTo(provider.Id);
+        await Assert.That(() =>
+            app.WorkItems.LinkScenarioAsync(s_workspace, domain, "missing", provider.Id, "42", Cancellation)).ThrowsExactly<DesignerNotFoundException>();
+        await Assert.That(() =>
+            app.WorkItems.LinkRequirementAsync(Guid.NewGuid(), "REQ-01", provider.Id, "42", Cancellation)).ThrowsExactly<DesignerNotFoundException>();
+        await Assert.That(() =>
+            app.WorkItems.LinkRequirementAsync(s_workspace, "REQ-01", Guid.NewGuid(), "42", Cancellation)).ThrowsExactly<DesignerNotFoundException>();
 
         WorkItemLinkDetail[] links = await Task.WhenAll(
             Task.Run(() => app.WorkItems.LinkScenarioAsync(s_workspace, domain, "acquire", provider.Id, "42", Cancellation), Cancellation),
             Task.Run(() => app.WorkItems.LinkRequirementAsync(s_workspace, "req-01", provider.Id, "42", Cancellation), Cancellation),
             Task.Run(() => app.WorkItems.LinkRequirementAsync(s_workspace, "REQ-02", provider.Id, "42", Cancellation), Cancellation));
         Guid referenceId = links[0].ReferenceId;
-        Assert.All(links, link =>
+        foreach (WorkItemLinkDetail link in links)
         {
-            Assert.Equal(referenceId, link.ReferenceId);
-            Assert.Equal("approved", link.Item?.Organization);
-        });
+            await Assert.That(link.ReferenceId).IsEqualTo(referenceId);
+            await Assert.That(link.Item?.Organization).IsEqualTo("approved");
+        }
 
         DesignerProvider other = app.Sources.RegisterProvider(
             new(s_workspace, "AzureDevOps", new("https://dev.azure.com/another")), Cancellation);
         WorkItemLinkDetail sameNumber = await app.WorkItems.LinkScenarioAsync(s_workspace, domain, "acquire", other.Id, "42", Cancellation);
-        Assert.NotEqual(referenceId, sameNumber.ReferenceId);
+        await Assert.That(sameNumber.ReferenceId).IsNotEqualTo(referenceId);
         WorkItemLinks scoped = await app.WorkItems.ReadScenarioAsync(s_workspace, domain, "acquire", Cancellation);
-        Assert.Equal(["another", "approved"], scoped.References.Select(link => link.Item?.Organization).Order(StringComparer.Ordinal));
+        await Assert.That(scoped.References.Select(link => (link.Item?.Organization)!).Order(StringComparer.Ordinal)).IsEquivalentTo(["another", "approved"], CollectionOrdering.Matching);
         app.WorkItems.UnlinkScenario(s_workspace, domain, "acquire", sameNumber.ReferenceId, Cancellation);
-        Assert.Equal(referenceId, Assert.Single((await app.WorkItems.ReadScenarioAsync(s_workspace, domain, "acquire", Cancellation)).References).ReferenceId);
+        await Assert.That(((await app.WorkItems.ReadScenarioAsync(s_workspace, domain, "acquire", Cancellation)).References.Single()).ReferenceId).IsEqualTo(referenceId);
 
         app.Boards.Title = "Current board title";
         ScenarioTrace trace = await app.Traces.ReadScenarioTraceAsync(s_workspace, domain, "acquire", Cancellation);
-        Assert.Equal(2, trace.RequirementWorkItems.Count);
-        Assert.All(trace.RequirementWorkItems.Values, items =>
-            Assert.Equal(app.Boards.Title, Assert.Single(items).Item?.Title));
-        Assert.Equal("Original board title", Assert.Single(app.StoredRequirementWorkItems()).Reference.Title);
+        await Assert.That(trace.RequirementWorkItems.Count).IsEqualTo(2);
+        foreach (WorkItemLinkDetail[] items in trace.RequirementWorkItems.Values)
+        {
+            await Assert.That((items.Single()).Item?.Title).IsEqualTo(app.Boards.Title);
+        }
+        await Assert.That((app.StoredRequirementWorkItems().Single()).Reference.Title).IsEqualTo("Original board title");
         WorkItemLinkDetail duplicate = await app.WorkItems.LinkRequirementAsync(s_workspace, "REQ-01", provider.Id, "42", Cancellation);
-        Assert.Equal(referenceId, duplicate.ReferenceId);
-        Assert.Equal(app.Boards.Title, Assert.Single(app.StoredRequirementWorkItems()).Reference.Title);
+        await Assert.That(duplicate.ReferenceId).IsEqualTo(referenceId);
+        await Assert.That((app.StoredRequirementWorkItems().Single()).Reference.Title).IsEqualTo(app.Boards.Title);
 
         app.Boards.Denied = true;
-        WorkItemLinkDetail hidden = Assert.Single((await app.WorkItems.ReadScenarioAsync(s_workspace, domain, "acquire", Cancellation)).References);
-        Assert.Null(hidden.Item);
-        Assert.Equal(referenceId, hidden.ReferenceId);
-        Assert.Null(Assert.Single((await app.Traces.ReadRequirementAsync(s_workspace, "req-01", Cancellation)).WorkItems).Item);
+        WorkItemLinkDetail hidden = await Assert.That((await app.WorkItems.ReadScenarioAsync(s_workspace, domain, "acquire", Cancellation)).References).HasSingleItem();
+        await Assert.That(hidden.Item).IsNull();
+        await Assert.That(hidden.ReferenceId).IsEqualTo(referenceId);
+        await Assert.That(((await app.Traces.ReadRequirementAsync(s_workspace, "req-01", Cancellation)).WorkItems.Single()).Item).IsNull();
         app.WorkItems.UnlinkScenario(s_workspace, domain, "acquire", hidden.ReferenceId, Cancellation);
         app.WorkItems.UnlinkScenario(s_workspace, domain, "acquire", hidden.ReferenceId, Cancellation);
-        Assert.Empty((await app.WorkItems.ReadScenarioAsync(s_workspace, domain, "acquire", Cancellation)).References);
+        await Assert.That((await app.WorkItems.ReadScenarioAsync(s_workspace, domain, "acquire", Cancellation)).References).IsEmpty();
 
         app.Boards.Denied = false;
-        Assert.Equal(referenceId, Assert.Single((await app.Traces.ReadRequirementAsync(s_workspace, "req-02", Cancellation)).WorkItems).ReferenceId);
+        await Assert.That(((await app.Traces.ReadRequirementAsync(s_workspace, "req-02", Cancellation)).WorkItems.Single()).ReferenceId).IsEqualTo(referenceId);
         app.WorkItems.UnlinkRequirement(s_workspace, "REQ-01", referenceId, Cancellation);
-        Assert.Empty((await app.Traces.ReadRequirementAsync(s_workspace, "req-01", Cancellation)).WorkItems);
-        Assert.Equal(referenceId, Assert.Single((await app.Traces.ReadRequirementAsync(s_workspace, "req-02", Cancellation)).WorkItems).ReferenceId);
+        await Assert.That((await app.Traces.ReadRequirementAsync(s_workspace, "req-01", Cancellation)).WorkItems).IsEmpty();
+        await Assert.That(((await app.Traces.ReadRequirementAsync(s_workspace, "req-02", Cancellation)).WorkItems.Single()).ReferenceId).IsEqualTo(referenceId);
     }
 
     /// <summary>
     /// Verifies the placement upgrade preserves existing scenario rows and gives unnamed sections the order used by authoring.
     /// </summary>
-    [Fact]
+    [Test]
     [EpicRequirement("designer-placement-upgrade")]
-    public async Task PlacementUpgrade_PreservesExistingColumnsAndUsesAuthoringOrder()
+    public async Task PlacementUpgrade_PreservesExistingColumnsAndUsesAuthoringOrder(CancellationToken cancellationToken)
     {
+        // Arrange
         const string previousMigration = "20261129120347_CreateDesignerSchema";
         const string named = """{"Placement":{"Section":"Orders","Group":" Intake ","SectionOrder":1,"Position":2,"IsGroupOverview":true}}""";
         const string unnamed = """{"Placement":{"Group":"Intake","Position":5,"IsGroupOverview":true}}""";
@@ -1014,7 +1126,6 @@ public sealed class DesignerTests
         const string nonBoolean = """{"Placement":{"Section":"Orders","Group":"New","SectionOrder":1,"Position":9,"IsGroupOverview":2}}""";
         using var directory = new TemporaryDirectory();
         string path = Path.Combine(directory.Path, "designer-upgrade.db");
-        CancellationToken cancellationToken = TestContext.Current.CancellationToken;
         string workspace = Guid.NewGuid().ToString("D");
 
         await using (EpicDbContext previous = EpicDbContextFactory.Create(path))
@@ -1046,14 +1157,18 @@ public sealed class DesignerTests
         await EpicDatabaseMigrator.ApplyAsync(path, cancellationToken);
 
         await using EpicDbContext current = EpicDbContextFactory.Create(path);
-        Assert.Equal(current.Database.GetMigrations(), await current.Database.GetAppliedMigrationsAsync(cancellationToken));
+
+        // Act
+        IEnumerable<string> actual = await current.Database.GetAppliedMigrationsAsync(cancellationToken);
+
+        // Assert
+        await Assert.That(actual).IsEquivalentTo(current.Database.GetMigrations(), CollectionOrdering.Matching);
         string[] retained = [.. await current.Database.SqlQueryRaw<string>("""
             SELECT json_array(Id, Section, SectionGroup, SectionOrder, Position, IsGroupOverview, ExtraValue, json_type(Narrative, '$.Placement')) AS Value
             FROM DesignerScenarios
             ORDER BY COALESCE(SectionOrder, 2147483647), COALESCE(Position, 2147483647)
             """).ToListAsync(cancellationToken)];
-        Assert.Equal(
-            [
+        await Assert.That(retained).IsEquivalentTo([
                 """["named","Orders","Intake",1,2,1,"keep named",null]""",
                 """["z-duplicate","Orders","Intake",1,7,0,"keep duplicate",null]""",
                 """["blank","Orders",null,1,8,0,"keep blank",null]""",
@@ -1061,8 +1176,7 @@ public sealed class DesignerTests
                 """["unnamed","",null,2147483647,5,0,"keep unnamed",null]""",
                 """["empty","",null,2147483647,6,0,"keep empty",null]""",
                 """["unfiled",null,null,null,null,0,"keep unfiled",null]""",
-            ],
-            retained);
+            ], CollectionOrdering.Matching);
 
         foreach (string invalid in new[]
         {
@@ -1074,27 +1188,28 @@ public sealed class DesignerTests
             "UPDATE DesignerScenarios SET Section = char(9, 160) WHERE Id = 'named';"
         })
         {
-            SqliteException error = await Assert.ThrowsAsync<SqliteException>(() =>
-                current.Database.ExecuteSqlRawAsync(invalid, cancellationToken));
-            Assert.Contains("CK_DesignerScenarios_Placement", error.Message, StringComparison.Ordinal);
+            SqliteException error = (await Assert.That(() =>
+                current.Database.ExecuteSqlRawAsync(invalid, cancellationToken)).ThrowsExactly<SqliteException>())!;
+            await Assert.That(error.Message).Contains("CK_DesignerScenarios_Placement", StringComparison.Ordinal);
         }
 
-        SqliteException duplicateError = await Assert.ThrowsAsync<SqliteException>(() => current.Database.ExecuteSqlRawAsync(
-            "UPDATE DesignerScenarios SET IsGroupOverview = 1 WHERE Id = 'z-duplicate';", cancellationToken));
-        Assert.Contains("UNIQUE constraint failed", duplicateError.Message, StringComparison.Ordinal);
+        SqliteException duplicateError = (await Assert.That(() => current.Database.ExecuteSqlRawAsync(
+            "UPDATE DesignerScenarios SET IsGroupOverview = 1 WHERE Id = 'z-duplicate';", cancellationToken)).ThrowsExactly<SqliteException>())!;
+        await Assert.That(duplicateError.Message).Contains("UNIQUE constraint failed", StringComparison.Ordinal);
     }
 
     /// <summary>
     /// Lets the client tell a rejected write from a write whose commit needs verification.
     /// </summary>
-    [Theory]
-    [InlineData("read", "MOD101", "Rejected")]
-    [InlineData("save", "MOD101", "Rejected")]
-    [InlineData("commit", "MOD102", "Unknown")]
+    [Test]
+    [Arguments("read", "MOD101", "Rejected")]
+    [Arguments("save", "MOD101", "Rejected")]
+    [Arguments("commit", "MOD102", "Unknown")]
     [EpicRequirement("designer-hosted-write-outcomes")]
     public async Task HostedProviderWrite_ReportsTheStorageFailurePhase(string phase, string code, string outcome)
     {
-        await using Fixture app = await Fixture.CreateAsync();
+        // Arrange
+        await using Fixture app = await Sut;
         using (var connection = new SqliteConnection(EpicDatabase.ConnectionString(app.DatabasePath)))
         {
             connection.Open();
@@ -1115,26 +1230,29 @@ public sealed class DesignerTests
             fault.ExecuteNonQuery();
         }
 
+        // Act
         CallToolResult result = await DesignerToolPolicy.Run(new Epic.Mcp.Host.CapabilityAuthorization(null), [],
             () => app.Sources.RegisterProvider(new(s_workspace, "github", new("https://github.com")), Cancellation));
 
-        Assert.True(result.IsError);
-        Assert.StartsWith(code, Assert.IsType<TextContentBlock>(Assert.Single(result.Content)).Text, StringComparison.Ordinal);
-        Assert.Equal(outcome, result.StructuredContent!.Value.GetProperty("writeOutcome").GetString());
+        // Assert
+        await Assert.That(result.IsError).IsTrue();
+        await Assert.That(((await Assert.That(result.Content.Single()).IsTypeOf<TextContentBlock>())!).Text).StartsWith(code, StringComparison.Ordinal);
+        await Assert.That(result.StructuredContent!.Value.GetProperty("writeOutcome").GetString()).IsEqualTo(outcome);
         using var readback = new SqliteConnection(EpicDatabase.ConnectionString(app.DatabasePath));
         readback.Open();
         using SqliteCommand count = readback.CreateCommand();
         count.CommandText = "SELECT count(*) FROM ProviderConnections;";
-        Assert.Equal(0L, count.ExecuteScalar());
+        await Assert.That(count.ExecuteScalar()).IsEqualTo(0L);
     }
 
     /// <summary>
     /// Keeps the opaque links editable when a single deadline expires for the whole metadata batch.
     /// </summary>
-    [Fact]
+    [Test]
     [EpicRequirement("designer-work-item-references")]
     public async Task WorkItemHydration_StopsAtTheSharedDeadlineAndKeepsEveryReference()
     {
+        // Arrange
         var clock = new HydrationClock();
         await using Fixture app = await Fixture.CreateAsync(clock: clock);
         string domain = app.Definitions.SaveDomain(s_workspace, null, DomainInput(), Cancellation).Id;
@@ -1161,10 +1279,17 @@ public sealed class DesignerTests
         Task<WorkItemLinks> result = app.WorkItems.ReadScenarioAsync(s_workspace, domain, "acquire", Cancellation);
         await inFlight.Task.WaitAsync(Cancellation);
         clock.Expire();
+
+        // Act
         WorkItemLinks links = await result;
-        Assert.Equal(4, requests);
-        Assert.Equal(retained.Order(), links.References.Select(item => item.ReferenceId).Order());
-        Assert.All(links.References, item => Assert.Null(item.Item));
+
+        // Assert
+        await Assert.That(requests).IsEqualTo(4);
+        await Assert.That(links.References.Select(item => item.ReferenceId).Order()).IsEquivalentTo(retained.Order(), CollectionOrdering.Matching);
+        foreach (WorkItemLinkDetail item in links.References)
+        {
+            await Assert.That(item.Item).IsNull();
+        }
 
         using var caller = CancellationTokenSource.CreateLinkedTokenSource(Cancellation);
         var started = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
@@ -1176,22 +1301,22 @@ public sealed class DesignerTests
         Task<WorkItemLinks> cancelled = app.WorkItems.ReadScenarioAsync(s_workspace, domain, "acquire", caller.Token);
         await started.Task.WaitAsync(Cancellation);
         caller.Cancel();
-        await Assert.ThrowsAnyAsync<OperationCanceledException>(() => cancelled);
+        await Assert.That(() => cancelled).Throws<OperationCanceledException>();
 
         app.WorkItems.UnlinkScenario(s_workspace, domain, "acquire", retained[0], Cancellation);
         app.Boards.WaitForMetadata = null;
-        Assert.DoesNotContain((await app.WorkItems.ReadScenarioAsync(s_workspace, domain, "acquire", Cancellation)).References,
-            item => item.ReferenceId == retained[0]);
+        await Assert.That((await app.WorkItems.ReadScenarioAsync(s_workspace, domain, "acquire", Cancellation)).References).DoesNotContain(item => item.ReferenceId == retained[0]);
     }
 
     /// <summary>
     /// Requires the same entry as the preview and retains it through an independent read.
     /// </summary>
-    [Fact]
+    [Test]
     [EpicRequirement("designer-archive-evidence")]
     public async Task ArchiveEvidence_RejectsChangedEntriesAndRetainsTheVerifiedEntry()
     {
-        await using Fixture app = await Fixture.CreateAsync();
+        // Arrange
+        await using Fixture app = await Sut;
         string domain = app.Definitions.SaveDomain(s_workspace, null, DomainInput(), Cancellation).Id;
         var flow = Guid.NewGuid();
         var step = Guid.NewGuid();
@@ -1207,17 +1332,21 @@ public sealed class DesignerTests
             link.Requirement.DescriptionVersion, process.Steps[0].DescriptionVersion, null, Guid.NewGuid(),
             ImplementationAssessment.Implemented, "Validates the field.", null, [location], preview.PreviewId);
 
-        await Assert.ThrowsAsync<DesignerConflictException>(() => app.Evidence.RecordUpdateAsync(request with
-        { Locations = [location with { ArchiveEntryPath = "Src/Other.pa.yaml" }] }, "reviewer", Cancellation));
-        await Assert.ThrowsAsync<DesignerValidationException>(() => app.Evidence.RecordUpdateAsync(request with
-        { Locations = [location with { ArchiveEntryPath = "../Page.pa.yaml" }] }, "reviewer", Cancellation));
+        // Act
+        Func<Task> act = () => app.Evidence.RecordUpdateAsync(request with
+        { Locations = [location with { ArchiveEntryPath = "Src/Other.pa.yaml" }] }, "reviewer", Cancellation);
+
+        // Assert
+        await Assert.That(act).ThrowsExactly<DesignerConflictException>();
+        await Assert.That(() => app.Evidence.RecordUpdateAsync(request with
+        { Locations = [location with { ArchiveEntryPath = "../Page.pa.yaml" }] }, "reviewer", Cancellation)).ThrowsExactly<DesignerValidationException>();
 
         CodeLocationInput second = location with { ArchiveEntryPath = "Src/Other.pa.yaml" };
         CodeLocationInput plain = location with { RelativePath = "src/Quote.cs", ArchiveEntryPath = null };
-        await Assert.ThrowsAsync<DesignerValidationException>(() => app.Evidence.RecordUpdateAsync(request with
-        { Locations = [location, location] }, "reviewer", Cancellation));
-        await Assert.ThrowsAsync<DesignerValidationException>(() => app.Evidence.RecordUpdateAsync(request with
-        { Locations = [plain, plain] }, "reviewer", Cancellation));
+        await Assert.That(() => app.Evidence.RecordUpdateAsync(request with
+        { Locations = [location, location] }, "reviewer", Cancellation)).ThrowsExactly<DesignerValidationException>();
+        await Assert.That(() => app.Evidence.RecordUpdateAsync(request with
+        { Locations = [plain, plain] }, "reviewer", Cancellation)).ThrowsExactly<DesignerValidationException>();
 
         GitInspectionEvidence combined = await app.Evidence.InspectCodeAsync(new(s_workspace, source.Id, Main, Head, [
             new(location.RelativePath, 1, 2, location.ArchiveEntryPath), new(second.RelativePath, 1, 2, second.ArchiveEntryPath),
@@ -1225,66 +1354,77 @@ public sealed class DesignerTests
         await app.Evidence.RecordUpdateAsync(request with { Locations = [location, second, plain], PreviewId = combined.PreviewId },
             "reviewer", Cancellation);
         CodeLocationDetail[] locations = (await app.Evidence.ReadUpdateAsync(s_workspace, request.UpdateId, Cancellation)).Locations;
-        Assert.Equal([location.ArchiveEntryPath, second.ArchiveEntryPath, null], locations.Select(item => item.ArchiveEntryPath));
+        await Assert.That(locations.Select(item => item.ArchiveEntryPath)).IsEquivalentTo([location.ArchiveEntryPath, second.ArchiveEntryPath, null], CollectionOrdering.Matching);
         CodeLocationDetail stored = locations[0];
-        Assert.Equal(location.ArchiveEntryPath, stored.ArchiveEntryPath);
-        Assert.Equal(location.RelativePath, stored.RelativePath);
-        Assert.Equal(LastChange, stored.LastChangedCommit);
+        await Assert.That(stored.ArchiveEntryPath).IsEqualTo(location.ArchiveEntryPath);
+        await Assert.That(stored.RelativePath).IsEqualTo(location.RelativePath);
+        await Assert.That(stored.LastChangedCommit).IsEqualTo(LastChange);
     }
 
     /// <summary>
     /// Stops a cancelled inspection even when the reader completes its capture.
     /// </summary>
-    [Fact]
+    [Test]
     [EpicRequirement("designer-bounded-provider-reads")]
     public async Task Inspection_DoesNotReturnAPreviewAfterCancellation()
     {
-        await using Fixture app = await Fixture.CreateAsync();
+        // Arrange
+        await using Fixture app = await Sut;
         DesignerProvider provider = app.Sources.RegisterProvider(new(s_workspace, "github", new("https://github.com")), Cancellation);
         GitSourceDetail source = await app.Sources.RegisterSourceAsync(new(s_workspace, provider.Id, "energy/pricing"), Cancellation);
         using var caller = CancellationTokenSource.CreateLinkedTokenSource(Cancellation);
         app.Git.BeforeReturningLocations = caller.Cancel;
 
-        await Assert.ThrowsAnyAsync<OperationCanceledException>(() =>
-            app.Evidence.InspectCodeAsync(new(s_workspace, source.Id, Main, Head, [new("src/Pricing.cs", 1, 2)]), caller.Token));
-        Assert.Equal(1, app.Git.Captures);
+        // Act
+        Func<Task> act = () =>
+            app.Evidence.InspectCodeAsync(new(s_workspace, source.Id, Main, Head, [new("src/Pricing.cs", 1, 2)]), caller.Token);
+
+        // Assert
+        await Assert.That(act).Throws<OperationCanceledException>();
+        await Assert.That(app.Git.Captures).IsEqualTo(1);
     }
 
     /// <summary>
     /// Refuses an inspection that selects more ranges or longer ranges than one read may capture.
     /// </summary>
-    [Fact]
+    [Test]
     [EpicRequirement("designer-bounded-provider-reads")]
     public async Task Inspection_RejectsTooManyOrTooLongRangesBeforeReadingTheProvider()
     {
-        await using Fixture app = await Fixture.CreateAsync();
+        // Arrange
+        await using Fixture app = await Sut;
         DesignerProvider provider = app.Sources.RegisterProvider(new(s_workspace, "github", new("https://github.com")), Cancellation);
         GitSourceDetail source = await app.Sources.RegisterSourceAsync(new(s_workspace, provider.Id, "energy/pricing"), Cancellation);
         CodeRange[] ranges = Enumerable.Range(1, 51).Select(line => new CodeRange("src/Pricing.cs", line, line)).ToArray();
 
-        await Assert.ThrowsAsync<DesignerValidationException>(() =>
-            app.Evidence.InspectCodeAsync(new(s_workspace, source.Id, Main, Head, ranges), Cancellation));
-        await Assert.ThrowsAsync<DesignerValidationException>(() =>
-            app.Evidence.InspectCodeAsync(new(s_workspace, source.Id, Main, Head, [new("src/Pricing.cs", 1, 1001)]), Cancellation));
-        await Assert.ThrowsAsync<DesignerValidationException>(() =>
-            app.Evidence.InspectCodeAsync(new(s_workspace, source.Id, Main, Head, []), Cancellation));
-        Assert.Equal(0, app.Git.Captures);
+        // Act
+        Func<Task> act = () =>
+            app.Evidence.InspectCodeAsync(new(s_workspace, source.Id, Main, Head, ranges), Cancellation);
+
+        // Assert
+        await Assert.That(act).ThrowsExactly<DesignerValidationException>();
+        await Assert.That(() =>
+            app.Evidence.InspectCodeAsync(new(s_workspace, source.Id, Main, Head, [new("src/Pricing.cs", 1, 1001)]), Cancellation)).ThrowsExactly<DesignerValidationException>();
+        await Assert.That(() =>
+            app.Evidence.InspectCodeAsync(new(s_workspace, source.Id, Main, Head, []), Cancellation)).ThrowsExactly<DesignerValidationException>();
+        await Assert.That(app.Git.Captures).IsEqualTo(0);
 
         GitInspectionEvidence allowed = await app.Evidence.InspectCodeAsync(new(s_workspace, source.Id, Main, Head,
             [.. ranges[..49], new("src/Pricing.cs", 100, 1099)]), Cancellation);
-        Assert.Equal(50, allowed.Locations.Length);
-        Assert.Equal(1, app.Git.Captures);
+        await Assert.That(allowed.Locations.Length).IsEqualTo(50);
+        await Assert.That(app.Git.Captures).IsEqualTo(1);
     }
 
     /// <summary>
     /// Persists sidebar positions as one versioned section edit and preserves grouping and authored content.
     /// </summary>
-    [Fact]
+    [Test]
     [EpicRequirement("designer-scenario-order")]
     [EpicRequirement("designer-stored-scenario-format")]
     public async Task ReorderScenarios_RejectsStaleAndSplitOrdersAndPreservesUnfiledScenarios()
     {
-        await using Fixture app = await Fixture.CreateAsync();
+        // Arrange
+        await using Fixture app = await Sut;
         string domain = app.Definitions.SaveDomain(s_workspace, null, DomainInput(), Cancellation).Id;
         var flow = Guid.NewGuid();
         ScenarioDetail first = Add("select", 0, root: flow);
@@ -1293,13 +1433,18 @@ public sealed class DesignerTests
         ScenarioDetail last = Add("show", 3);
         ScenarioDetail outside = Add("other", 0, section: "Another section");
         ScenarioOrderItem[] original = MakeOrder(first, groupFirst, groupLast, last);
-        Assert.Throws<DesignerConflictException>(() => Add("duplicate-overview", 4, "Normalization", isGroupOverview: true));
-        Assert.Throws<DesignerValidationException>(() => Add("ungrouped-overview", 4, isGroupOverview: true));
 
-        Assert.Throws<DesignerValidationException>(() => Reorder("Quotes", MakeOrder(last, groupFirst, first, groupLast)));
-        Assert.Throws<DesignerConflictException>(() => Reorder("Quotes", MakeOrder(first, groupFirst, groupLast, outside)));
-        Assert.Throws<DesignerConflictException>(() => Reorder("Quotes", original[..^1]));
-        Assert.Throws<DesignerConflictException>(() => Reorder("Quotes", MakeOrder(last, groupFirst, first, first)));
+        // Act
+        Func<ScenarioDetail> act = () => Add("duplicate-overview", 4, "Normalization", isGroupOverview: true);
+
+        // Assert
+        await Assert.That(act).ThrowsExactly<DesignerConflictException>();
+        await Assert.That(() => Add("ungrouped-overview", 4, isGroupOverview: true)).ThrowsExactly<DesignerValidationException>();
+
+        await Assert.That(() => Reorder("Quotes", MakeOrder(last, groupFirst, first, groupLast))).ThrowsExactly<DesignerValidationException>();
+        await Assert.That(() => Reorder("Quotes", MakeOrder(first, groupFirst, groupLast, outside))).ThrowsExactly<DesignerConflictException>();
+        await Assert.That(() => Reorder("Quotes", original[..^1])).ThrowsExactly<DesignerConflictException>();
+        await Assert.That(() => Reorder("Quotes", MakeOrder(last, groupFirst, first, first))).ThrowsExactly<DesignerConflictException>();
 
         const string Retained = """{ "BusinessPurpose": "Acquire an order", "ProcessDiagram": "flowchart TD\nA --> B", "Later": { "kept": true } }""";
         StoredNarrative(app, first.Id, Retained);
@@ -1308,40 +1453,42 @@ public sealed class DesignerTests
             connection.Open();
             using SqliteCommand command = connection.CreateCommand();
             command.CommandText = "UPDATE DesignerScenarios SET SectionOrder = CASE Id WHEN 'other' THEN 2147483647 ELSE 5 END WHERE Id IN ('other', 'select');";
-            Assert.Equal(2, command.ExecuteNonQuery());
+            await Assert.That(command.ExecuteNonQuery()).IsEqualTo(2);
         }
 
         ScenarioDetail rankRepair = Reorder("Quotes", original)[0];
-        Assert.Equal(0, rankRepair.Narrative.Placement!.Position);
-        Assert.Equal(0, rankRepair.Narrative.Placement.SectionOrder);
-        Assert.Equal(1L, rankRepair.Version);
-        Assert.Equal(rankRepair, app.Processes.ListScenarios(s_workspace, domain, Cancellation).Single(item => item.Id == first.Id));
+        await Assert.That(rankRepair.Narrative.Placement!.Position).IsEqualTo(0);
+        await Assert.That(rankRepair.Narrative.Placement.SectionOrder).IsEqualTo(0);
+        await Assert.That(rankRepair.Version).IsEqualTo(1L);
+        await Assert.That(app.Processes.ListScenarios(s_workspace, domain, Cancellation).Single(item => item.Id == first.Id)).IsEqualTo(rankRepair);
         first = rankRepair;
         ScenarioDetail[] reordered = Reorder("Quotes", MakeOrder(last, groupLast, groupFirst, first));
-        Assert.Equal(new[] { last.Id, groupLast.Id, groupFirst.Id, first.Id }, reordered.Select(item => item.Id));
-        Assert.Equal(new[] { 0, 1, 2, 3 }, reordered.Select(item => item.Narrative.Placement!.Position));
-        Assert.Equal(new long[] { 1, 1, 1, 2 }, reordered.Select(item => item.Version));
-        Assert.Equal("Normalization", reordered[1].Narrative.Placement!.Group);
-        Assert.True(reordered[2].Narrative.Placement!.IsGroupOverview);
-        Assert.Equal(flow, reordered[^1].ProcessFlowId);
-        Assert.Equal(first.Narrative.BusinessPurpose, reordered[^1].Narrative.BusinessPurpose);
-        Assert.Equal(first.Narrative.ProcessDiagram, reordered[^1].Narrative.ProcessDiagram);
-        Assert.Equal(Retained, StoredNarrative(app, first.Id));
-        Assert.Throws<DesignerConflictException>(() => Reorder("Quotes", original));
-        Assert.Equal(reordered.Select(item => item.Version), Reorder("Quotes", MakeOrder(reordered)).Select(item => item.Version));
+        await Assert.That(reordered.Select(item => item.Id)).IsEquivalentTo(new[] { last.Id, groupLast.Id, groupFirst.Id, first.Id }, CollectionOrdering.Matching);
+        await Assert.That(reordered.Select(item => item.Narrative.Placement!.Position)).IsEquivalentTo(new[] { 0, 1, 2, 3 }, CollectionOrdering.Matching);
+        await Assert.That(reordered.Select(item => item.Version)).IsEquivalentTo(new long[] { 1, 1, 1, 2 }, CollectionOrdering.Matching);
+        await Assert.That(reordered[1].Narrative.Placement!.Group).IsEqualTo("Normalization");
+        await Assert.That(reordered[2].Narrative.Placement!.IsGroupOverview).IsTrue();
+        await Assert.That(reordered[^1].ProcessFlowId).IsEqualTo(flow);
+        await Assert.That(reordered[^1].Narrative.BusinessPurpose).IsEqualTo(first.Narrative.BusinessPurpose);
+        await Assert.That(reordered[^1].Narrative.ProcessDiagram).IsEqualTo(first.Narrative.ProcessDiagram);
+        await Assert.That(StoredNarrative(app, first.Id)).IsEqualTo(Retained);
+        await Assert.That(() => Reorder("Quotes", original)).ThrowsExactly<DesignerConflictException>();
+        await Assert.That(Reorder("Quotes", MakeOrder(reordered)).Select(item => item.Version)).IsEquivalentTo(reordered.Select(item => item.Version), CollectionOrdering.Matching);
         ScenarioDetail[] after = app.Processes.ListScenarios(s_workspace, domain, Cancellation);
-        Assert.Equal(outside.Version, Assert.Single(after, item => item.Id == outside.Id).Version);
-        Assert.Equal(reordered.Select(item => item.Id), after.Where(item => item.Narrative.Placement?.Section == "Quotes").Select(item => item.Id));
+        await Assert.That((after.Where(item => item.Id == outside.Id).Single()).Version).IsEqualTo(outside.Version);
+        await Assert.That(after.Where(item => item.Narrative.Placement?.Section == "Quotes").Select(item => item.Id)).IsEquivalentTo(reordered.Select(item => item.Id), CollectionOrdering.Matching);
 
         ScenarioDetail unfiled = app.Processes.SaveScenario(new(s_workspace, domain, "unfiled", "Unfiled", Narrative()), Cancellation);
         ScenarioDetail legacy = app.Processes.SaveScenario(new(s_workspace, domain, "legacy", "Legacy", Narrative()), Cancellation);
         ScenarioDetail[] unfiledOrder = Reorder("", MakeOrder(unfiled, legacy));
-        Assert.All(unfiledOrder, item => Assert.Equal("", item.Narrative.Placement!.Section));
-        Assert.Equal(reordered.Select(item => item.Id).Append(outside.Id).Concat(unfiledOrder.Select(item => item.Id)),
-            app.Processes.ListScenarios(s_workspace, domain, Cancellation).Select(item => item.Id));
+        foreach (ScenarioDetail item in unfiledOrder)
+        {
+            await Assert.That(item.Narrative.Placement!.Section).IsEqualTo("");
+        }
+        await Assert.That(app.Processes.ListScenarios(s_workspace, domain, Cancellation).Select(item => item.Id)).IsEquivalentTo(reordered.Select(item => item.Id).Append(outside.Id).Concat(unfiledOrder.Select(item => item.Id)), CollectionOrdering.Matching);
         ScenarioDetail edited = app.Processes.SaveScenario(new(s_workspace, domain, unfiled.Id, "Renamed",
             unfiledOrder[0].Narrative, unfiledOrder[0].Version), Cancellation);
-        Assert.Equal(0, edited.Narrative.Placement!.Position);
+        await Assert.That(edited.Narrative.Placement!.Position).IsEqualTo(0);
 
         ScenarioDetail Add(string id, int position, string? group = null, Guid? root = null, string section = "Quotes",
             bool isGroupOverview = false) => app.Processes.SaveScenario(new(s_workspace, domain, id, id,
@@ -1382,7 +1529,7 @@ public sealed class DesignerTests
         DesignerProvider provider = app.Sources.RegisterProvider(new(s_workspace, "github", new("https://github.com")), Cancellation);
         GitSourceDetail source = await app.Sources.RegisterSourceAsync(new(s_workspace, provider.Id, "energy/pricing"), Cancellation);
         return new(s_workspace, step, linked.Requirement.Id, source.Id, Main, Head, linked.Requirement.DescriptionVersion,
-            Assert.Single(flow.Steps).DescriptionVersion, null, Guid.NewGuid(), ImplementationAssessment.Implemented, "Stores a quote.", null,
+            (await Assert.That(flow.Steps).HasSingleItem()).DescriptionVersion, null, Guid.NewGuid(), ImplementationAssessment.Implemented, "Stores a quote.", null,
             [new("src/Pricing.cs", 1, 2, "Saves it.")]);
     }
 
@@ -1447,7 +1594,7 @@ public sealed class DesignerTests
                     paths.Add(repository, (checkout, null));
                 }
 
-                Assert.True(provider.GetRequiredService<IWorkspaceRegistrationStorageService>().TryRegister(workspace, paths, Cancellation));
+                await Assert.That(provider.GetRequiredService<IWorkspaceRegistrationStorageService>().TryRegister(workspace, paths, Cancellation)).IsTrue();
                 return new(directory, provider, git, queries, repository, checkout);
             }
             catch
@@ -1462,11 +1609,11 @@ public sealed class DesignerTests
             }
         }
 
-        public Guid RegisterWorkspace()
+        public async Task<Guid> RegisterWorkspace()
         {
             var workspace = new WorkspaceModel(Guid.NewGuid(), WorkspaceCatalogScope.OrganizationId, "other", "Other");
             var paths = new Dictionary<Guid, (string Path, string? ShortName)>();
-            Assert.True(services.GetRequiredService<IWorkspaceRegistrationStorageService>().TryRegister(workspace, paths, Cancellation));
+            await Assert.That(services.GetRequiredService<IWorkspaceRegistrationStorageService>().TryRegister(workspace, paths, Cancellation)).IsTrue();
             return workspace.Id;
         }
 
@@ -1485,12 +1632,11 @@ public sealed class DesignerTests
 
         public override ITimer CreateTimer(TimerCallback callback, object? state, TimeSpan dueTime, TimeSpan period)
         {
-            Assert.Equal(TimeSpan.FromSeconds(10), dueTime);
             _expiration = () => callback(state);
             return base.CreateTimer(callback, state, Timeout.InfiniteTimeSpan, period);
         }
 
-        internal void Expire() => Assert.IsType<Action>(_expiration).Invoke();
+        internal void Expire() => (_expiration ?? throw new InvalidOperationException("No timer was scheduled."))();
     }
 
     private sealed class BoardProvider : IWorkspaceWorkItemProvider

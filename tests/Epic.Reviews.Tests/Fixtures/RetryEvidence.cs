@@ -5,7 +5,6 @@ using Epic.Reviews.Data.Sql;
 using Epic.Reviews.Domain.Base;
 using Epic.Testing;
 using Microsoft.EntityFrameworkCore;
-using Xunit;
 
 namespace Epic.Reviews.Tests;
 
@@ -91,11 +90,11 @@ internal static class RetryEvidence
     {
         await using ReviewsDbContext db = scenario.OpenContext();
         ReviewTestData.StoredRevision[] revisions = await ReviewTestData.ReadRevisionsAsync(db, scenario.Token);
-        Assert.Equal(new[] { RevisionA, RevisionB }, revisions.Select(item => item.RevisionId));
-        Assert.Equal("Retry drops its payload", revisions[0].Title);
-        Assert.Equal(ReportA, Encoding.UTF8.GetString(revisions[0].ReportBytes));
-        Assert.Equal("Retry drops its payload after requeue", revisions[1].Title);
-        Assert.Equal(ReportB, Encoding.UTF8.GetString(revisions[1].ReportBytes));
+        await Assert.That(revisions.Select(item => item.RevisionId)).IsEquivalentTo(new[] { RevisionA, RevisionB }, CollectionOrdering.Matching);
+        await Assert.That(revisions[0].Title).IsEqualTo("Retry drops its payload");
+        await Assert.That(Encoding.UTF8.GetString(revisions[0].ReportBytes)).IsEqualTo(ReportA);
+        await Assert.That(revisions[1].Title).IsEqualTo("Retry drops its payload after requeue");
+        await Assert.That(Encoding.UTF8.GetString(revisions[1].ReportBytes)).IsEqualTo(ReportB);
     }
 
     /// <summary>
@@ -103,27 +102,24 @@ internal static class RetryEvidence
     /// </summary>
     /// <param name="evidence">The retained projection expected to contain the fixture reporter, E1/E2/E3 chain, source pins and plan.</param>
     /// <remarks>Order, excerpt identity/source fields and absent run/verification inventories are part of this assertion. It does not execute the fictional source snippets.</remarks>
-    internal static void AssertComplete(ReviewEvidence evidence)
+    internal static async Task AssertComplete(ReviewEvidence evidence)
     {
-        Assert.Equal("Evidence author", evidence.Reporter!.DisplayName);
-        Assert.Equal("EA", evidence.Reporter.Initials);
-        Assert.Equal("author-subject", evidence.Reporter.ExternalSubject);
-        Assert.Equal(new[]
+        await Assert.That(evidence.Reporter!.DisplayName).IsEqualTo("Evidence author");
+        await Assert.That(evidence.Reporter.Initials).IsEqualTo("EA");
+        await Assert.That(evidence.Reporter.ExternalSubject).IsEqualTo("author-subject");
+        await Assert.That(evidence.ChainOfEvents!.Value.Select(step => step.Description)).IsEquivalentTo(new[]
         {
             "RetryEndpoint.Retry loads the original job and requests a retry.",
             "RetryService.Requeue constructs a replacement job without copying its payload.",
             "JobRepository.Save retains the replacement with an empty payload."
-        }, evidence.ChainOfEvents!.Value.Select(step => step.Description));
-        Assert.Equal(new[] { "E1", "E2", "E3" }, evidence.ChainOfEvents.Value.Select(step => step.CodeExcerptId));
-        Assert.Collection(evidence.CodeExcerpts!.Value,
-            item => Assert.Equal(("E1", "job-source", "job-commit-7", "RetryEndpoint.cs", "L11-L13", "return retryService.Requeue(originalJob);"),
-                (item.Id, item.RepositoryKey, item.Commit, item.Path, item.SourceLines, item.Text)),
-            item => Assert.Equal(("E2", "job-source", "job-commit-7", "RetryService.cs", "L21-L24", "var retry = new Job();"),
-                (item.Id, item.RepositoryKey, item.Commit, item.Path, item.SourceLines, item.Text)),
-            item => Assert.Equal(("E3", "job-source", "job-commit-7", "JobRepository.cs", "L31-L33", "database.Save(retry);"),
-                (item.Id, item.RepositoryKey, item.Commit, item.Path, item.SourceLines, item.Text)));
-        Assert.Equal(Plan, evidence.Reproduction!.Plan);
-        Assert.Null(evidence.Reproduction.Runs);
-        Assert.Null(evidence.Reproduction.Verification);
+        }, CollectionOrdering.Matching);
+        await Assert.That(evidence.ChainOfEvents.Value.Select(step => step.CodeExcerptId!)).IsEquivalentTo(new[] { "E1", "E2", "E3" }, CollectionOrdering.Matching);
+        await Assert.That(evidence.CodeExcerpts!.Value.Select(item => (item.Id!, item.RepositoryKey, item.Commit, item.Path, item.SourceLines!, item.Text)))
+            .IsEquivalentTo([("E1", "job-source", "job-commit-7", "RetryEndpoint.cs", "L11-L13", "return retryService.Requeue(originalJob);"),
+                ("E2", "job-source", "job-commit-7", "RetryService.cs", "L21-L24", "var retry = new Job();"),
+                ("E3", "job-source", "job-commit-7", "JobRepository.cs", "L31-L33", "database.Save(retry);")], CollectionOrdering.Matching);
+        await Assert.That(evidence.Reproduction!.Plan).IsEqualTo(Plan);
+        await Assert.That(evidence.Reproduction.Runs).IsNull();
+        await Assert.That(evidence.Reproduction.Verification).IsNull();
     }
 }

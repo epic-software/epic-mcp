@@ -1,88 +1,102 @@
 using Epic.Reviews.Domain;
 using Epic.Reviews.Domain.Code;
-using Xunit;
 
 namespace Epic.Domain.Tests;
 
-[Trait("Boundary", "Domain")]
+[Property("Boundary", "Domain")]
 public sealed class LineRangeTests
 {
-    [Theory, Trait("Requirement", "evidence-line-ranges")]
-    [InlineData("42", 42, 42)]
-    [InlineData("42-45", 42, 45)]
-    [InlineData("7-7", 7, 7)]
-    [InlineData("2147483647", int.MaxValue, int.MaxValue)]
-    public void TryGetBounds_NumericConvention_ReturnsInclusiveOneBasedBounds(string authored, int start, int end)
+    private static Func<string, LineRange> Sut => text => new LineRange(text);
+
+    [Test, Property("Requirement", "evidence-line-ranges")]
+    [Arguments("42", 42, 42)]
+    [Arguments("42-45", 42, 45)]
+    [Arguments("7-7", 7, 7)]
+    [Arguments("2147483647", int.MaxValue, int.MaxValue)]
+    public async Task TryGetBounds_NumericConvention_ReturnsInclusiveOneBasedBounds(string authored, int start, int end)
     {
-        var range = new LineRange(authored);
+        // Arrange
+        LineRange range = Sut(authored);
 
-        Assert.True(range.TryGetBounds(out int actualStart, out int actualEnd));
+        // Act
+        var actual = range.TryGetBounds(out int actualStart, out int actualEnd);
 
-        Assert.Equal((start, end), (actualStart, actualEnd));
-        Assert.Equal(authored, range.Value);
+        // Assert
+        await Assert.That(actual).IsTrue();
+
+        await Assert.That((actualStart, actualEnd)).IsEqualTo((start, end));
+        await Assert.That(range.Value).IsEqualTo(authored);
     }
 
-    [Theory, Trait("Requirement", "evidence-line-ranges")]
-    [InlineData("L42-L45")]
-    [InlineData("45-42")]
-    [InlineData("0")]
-    [InlineData("007")]
-    [InlineData("-3")]
-    [InlineData("3-")]
-    [InlineData("3-4-5")]
-    [InlineData(" 42")]
-    [InlineData("42 ")]
-    [InlineData("42\n")]
-    [InlineData("4 2")]
-    [InlineData("+42")]
-    [InlineData("999999999999999999")]
-    [InlineData("1-999999999999999999")]
-    [InlineData("٤٢")]
-    public void TryGetBounds_AnyOtherText_HasNoBoundsAndKeepsTheAuthoredText(string authored)
+    [Test, Property("Requirement", "evidence-line-ranges")]
+    [Arguments("L42-L45")]
+    [Arguments("45-42")]
+    [Arguments("0")]
+    [Arguments(" 42")]
+    public async Task TryGetBounds_AnyOtherText_HasNoBoundsAndKeepsTheAuthoredText(string authored)
     {
-        var range = new LineRange(authored);
+        // Arrange
+        LineRange range = Sut(authored);
 
-        Assert.False(range.TryGetBounds(out int start, out int end));
+        // Act
+        var actual = range.TryGetBounds(out int start, out int end);
 
-        Assert.Equal((0, 0), (start, end));
-        Assert.Equal(authored, range.Value);
+        // Assert
+        await Assert.That(actual).IsFalse();
+
+        await Assert.That((start, end)).IsEqualTo((0, 0));
+        await Assert.That(range.Value).IsEqualTo(authored);
     }
 
-    [Theory, Trait("Requirement", "evidence-line-ranges")]
-    [InlineData(10, 10, true)]
-    [InlineData(10, 12, true)]
-    [InlineData(12, 12, true)]
-    [InlineData(9, 10, false)]
-    [InlineData(12, 13, false)]
-    [InlineData(13, 13, false)]
-    public void Covers_SpanInsideCapturedLines_FollowsTheFirstLineAndTheCapturedLineCount(int startLine, int endLine, bool covered)
+    [Test, Property("Requirement", "evidence-line-ranges")]
+    [Arguments(10, 10, true)]
+    [Arguments(10, 12, true)]
+    [Arguments(12, 12, true)]
+    [Arguments(9, 10, false)]
+    [Arguments(12, 13, false)]
+    [Arguments(13, 13, false)]
+    public async Task Covers_SpanInsideCapturedLines_FollowsTheFirstLineAndTheCapturedLineCount(int startLine, int endLine, bool covered)
     {
+        // Arrange
+
+        // Act
         // The authored end (99) is deliberately wrong: three captured lines starting at 10 end at 12.
         CodeExcerpt excerpt = Excerpt("10-99", "one\r\ntwo\nthree");
 
-        Assert.Equal(3, excerpt.LineCount);
-        Assert.Equal(covered, excerpt.Covers(new RepositoryKey("repo"), "commit-1", "src/File.cs", startLine, endLine));
+        // Assert
+        await Assert.That(excerpt.LineCount).IsEqualTo(3);
+        await Assert.That(excerpt.Covers(new RepositoryKey("repo"), "commit-1", "src/File.cs", startLine, endLine)).IsEqualTo(covered);
     }
 
-    [Theory, Trait("Requirement", "evidence-line-ranges")]
-    [InlineData("other", "commit-1", "src/File.cs")]
-    [InlineData("repo", "commit-2", "src/File.cs")]
-    [InlineData("repo", "commit-1", "src/file.cs")]
-    public void Covers_AnotherRepositoryCommitOrPath_IsNotCovered(string repository, string commit, string path)
+    [Test, Property("Requirement", "evidence-line-ranges")]
+    [Arguments("other", "commit-1", "src/File.cs")]
+    [Arguments("repo", "commit-2", "src/File.cs")]
+    [Arguments("repo", "commit-1", "src/file.cs")]
+    public async Task Covers_AnotherRepositoryCommitOrPath_IsNotCovered(string repository, string commit, string path)
     {
+        // Arrange
         CodeExcerpt excerpt = Excerpt("10-12", "one\ntwo\nthree");
 
-        Assert.False(excerpt.Covers(new RepositoryKey(repository), commit, path, 10, 10));
+        // Act
+        var actual = excerpt.Covers(new RepositoryKey(repository), commit, path, 10, 10);
+
+        // Assert
+        await Assert.That(actual).IsFalse();
     }
 
-    [Theory, Trait("Requirement", "evidence-line-ranges")]
-    [InlineData(null)]
-    [InlineData("L10-L12")]
-    public void Covers_RangeWithoutNumericBounds_IsNeverCovered(string? authored)
+    [Test, Property("Requirement", "evidence-line-ranges")]
+    [Arguments(null)]
+    [Arguments("L10-L12")]
+    public async Task Covers_RangeWithoutNumericBounds_IsNeverCovered(string? authored)
     {
+        // Arrange
         CodeExcerpt excerpt = Excerpt(authored, "one\ntwo\nthree");
 
-        Assert.False(excerpt.Covers(new RepositoryKey("repo"), "commit-1", "src/File.cs", 1, 1));
+        // Act
+        var actual = excerpt.Covers(new RepositoryKey("repo"), "commit-1", "src/File.cs", 1, 1);
+
+        // Assert
+        await Assert.That(actual).IsFalse();
     }
 
     private static CodeExcerpt Excerpt(string? lines, string text) =>

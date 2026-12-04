@@ -103,6 +103,8 @@ try {
     $explicitCodex = (& $installer -Client codex 6>&1 | ForEach-Object ToString) -join "`n"
     if ($codex -cne $explicitCodex) { throw 'Explicit Codex selection differed from the default.' }
     Assert-Failure 'ValidateSet|does not belong' { & $installer -Client unknown }
+    $downloaded = (& { Invoke-Expression ([IO.File]::ReadAllText($installer)) } 6>&1 | ForEach-Object ToString) -join "`n"
+    if ($downloaded -notmatch 'codex mcp add epic') { throw 'Downloaded script did not reach the noninteractive client setup.' }
     $skipped = (& $installer -Client skip 6>&1 | ForEach-Object ToString) -join "`n"
     if ($skipped -notmatch 'Client setup skipped' -or $skipped -match 'mcp add') { throw 'Skip printed client registration.' }
 

@@ -146,13 +146,13 @@ internal sealed class GitHubTestApi : HttpMessageHandler
 
     protected override async Task<HttpResponseMessage> SendAsync(HttpRequestMessage request, CancellationToken cancellationToken)
     {
-        Xunit.Assert.Equal("https", request.RequestUri!.Scheme);
-        Xunit.Assert.Equal("api.github.com", request.RequestUri.Host);
-        Xunit.Assert.Equal("Bearer", request.Headers.Authorization!.Scheme);
-        Xunit.Assert.Equal("test-secret", request.Headers.Authorization.Parameter);
-        Xunit.Assert.NotEmpty(request.Headers.UserAgent);
-        Xunit.Assert.Equal("2026-03-10", Xunit.Assert.Single(request.Headers.GetValues("X-GitHub-Api-Version")));
-        Xunit.Assert.True(cancellationToken.CanBeCanceled);
+        await Assert.That(request.RequestUri!.Scheme).IsEqualTo("https");
+        await Assert.That(request.RequestUri.Host).IsEqualTo("api.github.com");
+        await Assert.That(request.Headers.Authorization!.Scheme).IsEqualTo("Bearer");
+        await Assert.That(request.Headers.Authorization.Parameter).IsEqualTo("test-secret");
+        await Assert.That(request.Headers.UserAgent).IsNotEmpty();
+        await Assert.That(request.Headers.GetValues("X-GitHub-Api-Version").Single()).IsEqualTo("2026-03-10");
+        await Assert.That(cancellationToken.CanBeCanceled).IsTrue();
         Signal = cancellationToken;
         JsonElement body = request.Content is null ? default : JsonDocument.Parse(await request.Content.ReadAsStringAsync(cancellationToken)).RootElement.Clone();
         var path = request.RequestUri.PathAndQuery;

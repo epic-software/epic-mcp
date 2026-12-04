@@ -18,7 +18,6 @@ using Epic.Workspace;
 using Epic.Workspace.Contracts;
 using Epic.Workspace.Data.Sql;
 using Microsoft.Extensions.DependencyInjection;
-using Xunit;
 using WorkspaceAggregate = Epic.Workspace.Domain.Workspace;
 
 namespace Epic.ContractTests;
@@ -30,125 +29,152 @@ namespace Epic.ContractTests;
 /// Each test arranges one permitted and one hidden workspace through an unlimited composition, then
 /// reads through a composition limited to the permitted workspace. Both use the production registrations.
 /// </remarks>
-[Trait("Requirement", "workspace-access")]
-public sealed class WorkspaceAccessTests
+[Property("Requirement", "workspace-access")]
+public sealed class WorkspaceAccessTests : IDisposable
 {
+    private readonly TemporaryDirectory _directory = new();
+    private Func<WorkspaceAccess, ServiceProvider> Sut => access => Compose(Path.Combine(_directory.Path, "epic.db"), access);
+
     private static readonly Guid s_organization = WorkspaceCatalogScope.OrganizationId;
 
-    [Fact]
+    public void Dispose() => _directory.Dispose();
+
+    [Test]
     public async Task Catalog_LimitedHost_HidesOtherWorkspacesAndTheirRepositories()
     {
-        using var directory = new TemporaryDirectory();
-        Arrangement arranged = await ArrangeAsync(directory);
+        // Arrange
+        Arrangement arranged = await ArrangeAsync(_directory);
+
+        // Act
         IWorkspaceCatalogQueryService subject = new SqliteWorkspaceCatalogQueryService(arranged.Path, WorkspaceAccess.Only(arranged.Permitted));
 
-        Assert.True(subject.Access.IsRestricted);
-        Assert.Equal(new[] { arranged.Permitted }, subject.ListWorkspaces().Select(row => row.Id));
-        Assert.Equal(new[] { arranged.Permitted }, subject.ListWorkspaces(s_organization).Select(row => row.Id));
-        Assert.Null(subject.FindWorkspace(arranged.Hidden));
-        Assert.Empty(subject.ListRepositories(arranged.Hidden));
-        Assert.Null(subject.FindRepository(arranged.HiddenRepository));
-        Assert.Equal(arranged.PermittedRepository, Assert.Single(subject.ListRepositories(arranged.Permitted)).RepositoryId);
-        Assert.NotNull(subject.FindRepository(arranged.PermittedRepository));
+        // Assert
+        await Assert.That(subject.Access.IsRestricted).IsTrue();
+        await Assert.That(subject.ListWorkspaces().Select(row => row.Id)).IsEquivalentTo(new[] { arranged.Permitted }, CollectionOrdering.Matching);
+        await Assert.That(subject.ListWorkspaces(s_organization).Select(row => row.Id)).IsEquivalentTo(new[] { arranged.Permitted }, CollectionOrdering.Matching);
+        await Assert.That(subject.FindWorkspace(arranged.Hidden)).IsNull();
+        await Assert.That(subject.ListRepositories(arranged.Hidden)).IsEmpty();
+        await Assert.That(subject.FindRepository(arranged.HiddenRepository)).IsNull();
+        await Assert.That((subject.ListRepositories(arranged.Permitted).Single()).RepositoryId).IsEqualTo(arranged.PermittedRepository);
+        await Assert.That(subject.FindRepository(arranged.PermittedRepository)).IsNotNull();
     }
 
-    [Fact]
+    [Test]
     public async Task Catalog_EmptyLimit_HidesEveryWorkspace()
     {
-        using var directory = new TemporaryDirectory();
-        Arrangement arranged = await ArrangeAsync(directory);
+        // Arrange
+        Arrangement arranged = await ArrangeAsync(_directory);
         IWorkspaceCatalogQueryService subject = new SqliteWorkspaceCatalogQueryService(arranged.Path, WorkspaceAccess.Only());
 
-        Assert.Empty(subject.ListWorkspaces());
-        Assert.Null(subject.FindWorkspace(arranged.Permitted));
-        Assert.Empty(subject.ListRepositories(arranged.Permitted));
-        Assert.Null(subject.FindRepository(arranged.PermittedRepository));
+        // Act
+        IReadOnlyList<WorkspaceSummary> actual = subject.ListWorkspaces();
+
+        // Assert
+        await Assert.That(actual).IsEmpty();
+        await Assert.That(subject.FindWorkspace(arranged.Permitted)).IsNull();
+        await Assert.That(subject.ListRepositories(arranged.Permitted)).IsEmpty();
+        await Assert.That(subject.FindRepository(arranged.PermittedRepository)).IsNull();
     }
 
-    [Fact]
+    [Test]
     public async Task Catalog_UnlimitedHost_KeepsEveryWorkspaceVisible()
     {
-        using var directory = new TemporaryDirectory();
-        Arrangement arranged = await ArrangeAsync(directory);
+        // Arrange
+        Arrangement arranged = await ArrangeAsync(_directory);
+
+        // Act
         IWorkspaceCatalogQueryService subject = new SqliteWorkspaceCatalogQueryService(arranged.Path);
 
-        Assert.False(subject.Access.IsRestricted);
-        Assert.Equal(2, subject.ListWorkspaces().Count);
-        Assert.NotNull(subject.FindWorkspace(arranged.Hidden));
-        Assert.NotNull(subject.FindRepository(arranged.HiddenRepository));
+        // Assert
+        await Assert.That(subject.Access.IsRestricted).IsFalse();
+        await Assert.That(subject.ListWorkspaces().Count).IsEqualTo(2);
+        await Assert.That(subject.FindWorkspace(arranged.Hidden)).IsNotNull();
+        await Assert.That(subject.FindRepository(arranged.HiddenRepository)).IsNotNull();
     }
 
-    [Fact]
+    [Test]
     public async Task Registration_LimitedHost_ListsResolvesAndRegistersOnlyPermittedWorkspaces()
     {
-        using var directory = new TemporaryDirectory();
-        Arrangement arranged = await ArrangeAsync(directory);
-        await using ServiceProvider open = Compose(arranged.Path, WorkspaceAccess.Unrestricted);
-        await using ServiceProvider limited = Compose(arranged.Path, WorkspaceAccess.Only(arranged.Permitted));
+        // Arrange
+        Arrangement arranged = await ArrangeAsync(_directory);
+        await using ServiceProvider open = Sut(WorkspaceAccess.Unrestricted);
+        await using ServiceProvider limited = Sut(WorkspaceAccess.Only(arranged.Permitted));
         IWorkspaceRegistrationStorageService subject = limited.GetRequiredService<IWorkspaceRegistrationStorageService>();
 
-        Assert.Equal(new[] { arranged.Permitted }, subject.List(s_organization).Select(workspace => workspace.Id));
-        Assert.Equal("C:/checkouts/permitted", subject.CheckoutPath(s_organization, arranged.Permitted, arranged.PermittedRepository));
-        Assert.Null(subject.CheckoutPath(s_organization, arranged.Hidden, arranged.HiddenRepository));
-        Assert.Equal("C:/checkouts/hidden", open.GetRequiredService<IWorkspaceRegistrationStorageService>()
-            .CheckoutPath(s_organization, arranged.Hidden, arranged.HiddenRepository));
-        Assert.Throws<WorkspaceSetupException>(() => subject.TryRegister(
-            new WorkspaceAggregate(Guid.NewGuid(), s_organization, "another", "Another"), new Dictionary<Guid, (string, string?)>(), default));
-        Assert.Equal(2, open.GetRequiredService<IWorkspaceRegistrationStorageService>().List(s_organization).Length);
+        // Act
+        IEnumerable<Guid> actual = subject.List(s_organization).Select(workspace => workspace.Id);
+
+        // Assert
+        await Assert.That(actual).IsEquivalentTo(new[] { arranged.Permitted }, CollectionOrdering.Matching);
+        await Assert.That(subject.CheckoutPath(s_organization, arranged.Permitted, arranged.PermittedRepository)).IsEqualTo("C:/checkouts/permitted");
+        await Assert.That(subject.CheckoutPath(s_organization, arranged.Hidden, arranged.HiddenRepository)).IsNull();
+        await Assert.That(open.GetRequiredService<IWorkspaceRegistrationStorageService>()
+            .CheckoutPath(s_organization, arranged.Hidden, arranged.HiddenRepository)).IsEqualTo("C:/checkouts/hidden");
+        await Assert.That(() => subject.TryRegister(
+            new WorkspaceAggregate(Guid.NewGuid(), s_organization, "another", "Another"), new Dictionary<Guid, (string, string?)>(), default)).ThrowsExactly<WorkspaceSetupException>();
+        await Assert.That(open.GetRequiredService<IWorkspaceRegistrationStorageService>().List(s_organization).Length).IsEqualTo(2);
     }
 
-    [Fact]
+    [Test]
     public async Task ContextLinks_LimitedHost_ProtectsHiddenBindingsAndAllowsVisibleLinks()
     {
-        using var directory = new TemporaryDirectory();
-        Arrangement arranged = await ArrangeAsync(directory);
-        await using ServiceProvider open = Compose(arranged.Path, WorkspaceAccess.Unrestricted);
-        await using ServiceProvider limited = Compose(arranged.Path, WorkspaceAccess.Only(arranged.Permitted));
+        // Arrange
+        Arrangement arranged = await ArrangeAsync(_directory);
+        await using ServiceProvider open = Sut(WorkspaceAccess.Unrestricted);
+        await using ServiceProvider limited = Sut(WorkspaceAccess.Only(arranged.Permitted));
         var context = new WorkspaceContextInput("host/account", "thread");
         open.GetRequiredService<WorkspaceContextLinks>().Link(arranged.Hidden, context, "thread", default);
         WorkspaceContextLinks subject = limited.GetRequiredService<WorkspaceContextLinks>();
 
-        Assert.Null(subject.Resolve(context, default).WorkspaceId);
-        Assert.Throws<WorkspaceSetupException>(() => subject.Link(arranged.Hidden, new("host/account", "other-thread"), "thread", default));
-        Assert.Equal(arranged.Hidden, open.GetRequiredService<WorkspaceContextLinks>().Resolve(context, default).WorkspaceId);
-        Assert.Throws<ArgumentException>(() => subject.Link(arranged.Permitted, context, "thread", default));
-        Assert.Throws<ArgumentException>(() => subject.Unlink(context, "thread", default));
-        Assert.Equal(arranged.Hidden, open.GetRequiredService<WorkspaceContextLinks>().Resolve(context, default).WorkspaceId);
-        Assert.Equal(arranged.Permitted, subject.Link(arranged.Permitted, new("host/account", "visible-thread"), "thread", default).WorkspaceId);
+        // Act
+        Guid? actual = subject.Resolve(context, default).WorkspaceId;
+
+        // Assert
+        await Assert.That(actual).IsNull();
+        await Assert.That(() => subject.Link(arranged.Hidden, new("host/account", "other-thread"), "thread", default)).ThrowsExactly<WorkspaceSetupException>();
+        await Assert.That(open.GetRequiredService<WorkspaceContextLinks>().Resolve(context, default).WorkspaceId).IsEqualTo(arranged.Hidden);
+        await Assert.That(() => subject.Link(arranged.Permitted, context, "thread", default)).ThrowsExactly<ArgumentException>();
+        await Assert.That(() => subject.Unlink(context, "thread", default)).ThrowsExactly<ArgumentException>();
+        await Assert.That(open.GetRequiredService<WorkspaceContextLinks>().Resolve(context, default).WorkspaceId).IsEqualTo(arranged.Hidden);
+        await Assert.That(subject.Link(arranged.Permitted, new("host/account", "visible-thread"), "thread", default).WorkspaceId).IsEqualTo(arranged.Permitted);
     }
 
-    [Fact]
+    [Test]
     public async Task Findings_LimitedHost_ReadsAndRegistersOnlyInPermittedWorkspaces()
     {
-        using var directory = new TemporaryDirectory();
-        Arrangement arranged = await ArrangeAsync(directory);
-        await using ServiceProvider open = Compose(arranged.Path, WorkspaceAccess.Unrestricted);
-        await using ServiceProvider limited = Compose(arranged.Path, WorkspaceAccess.Only(arranged.Permitted));
+        // Arrange
+        Arrangement arranged = await ArrangeAsync(_directory);
+        await using ServiceProvider open = Sut(WorkspaceAccess.Unrestricted);
+        await using ServiceProvider limited = Sut(WorkspaceAccess.Only(arranged.Permitted));
         var all = new FindingService(open.GetRequiredService<IFindingStorageService>(), open.GetRequiredService<IWorkspaceCatalogQueryService>(), TimeProvider.System);
         FindingResponse permitted = await all.RegisterAsync(Request("permitted", arranged.PermittedRepository), CancellationToken.None);
         FindingResponse hidden = await all.RegisterAsync(Request("hidden", arranged.HiddenRepository), CancellationToken.None);
         var subject = new FindingService(limited.GetRequiredService<IFindingStorageService>(), limited.GetRequiredService<IWorkspaceCatalogQueryService>(), TimeProvider.System);
 
-        Assert.Equal(new[] { permitted.Id }, (await subject.QueryAsync(null, CancellationToken.None)).Select(finding => finding.Id));
-        Assert.Empty(await subject.QueryAsync("hidden", CancellationToken.None));
-        Assert.Equal(permitted.Id, (await subject.GetAsync(permitted.Id, CancellationToken.None))!.Id);
-        Assert.Equal(permitted.Id, (await subject.GetAsync("FND-0001", CancellationToken.None))!.Id);
-        Assert.Null(await subject.GetAsync(hidden.Id, CancellationToken.None));
-        Assert.Null(await subject.GetAsync("FND-0002", CancellationToken.None));
-        Assert.Equal(hidden.Id, (await all.GetAsync("FND-0002", CancellationToken.None))!.Id);
-        Assert.Equal(2, (await all.QueryAsync(null, CancellationToken.None)).Count);
+        // Act
+        IEnumerable<string> actual = (await subject.QueryAsync(null, CancellationToken.None)).Select(finding => finding.Id);
+
+        // Assert
+        await Assert.That(actual).IsEquivalentTo(new[] { permitted.Id }, CollectionOrdering.Matching);
+        await Assert.That(await subject.QueryAsync("hidden", CancellationToken.None)).IsEmpty();
+        await Assert.That((await subject.GetAsync(permitted.Id, CancellationToken.None))!.Id).IsEqualTo(permitted.Id);
+        await Assert.That((await subject.GetAsync("FND-0001", CancellationToken.None))!.Id).IsEqualTo(permitted.Id);
+        await Assert.That(await subject.GetAsync(hidden.Id, CancellationToken.None)).IsNull();
+        await Assert.That(await subject.GetAsync("FND-0002", CancellationToken.None)).IsNull();
+        await Assert.That((await all.GetAsync("FND-0002", CancellationToken.None))!.Id).IsEqualTo(hidden.Id);
+        await Assert.That((await all.QueryAsync(null, CancellationToken.None)).Count).IsEqualTo(2);
     }
 
-    [Theory]
-    [InlineData("hidden")]
-    [InlineData("replay")]
-    [InlineData("unregistered")]
+    [Test]
+    [Arguments("hidden")]
+    [Arguments("replay")]
+    [Arguments("unregistered")]
     public async Task Findings_LimitedHost_RejectsRegistrationOutsidePermittedWorkspaces(string target)
     {
-        using var directory = new TemporaryDirectory();
-        Arrangement arranged = await ArrangeAsync(directory);
-        await using ServiceProvider open = Compose(arranged.Path, WorkspaceAccess.Unrestricted);
-        await using ServiceProvider limited = Compose(arranged.Path, WorkspaceAccess.Only(arranged.Permitted));
+        // Arrange
+        Arrangement arranged = await ArrangeAsync(_directory);
+        await using ServiceProvider open = Sut(WorkspaceAccess.Unrestricted);
+        await using ServiceProvider limited = Sut(WorkspaceAccess.Only(arranged.Permitted));
         var all = new FindingService(open.GetRequiredService<IFindingStorageService>(), open.GetRequiredService<IWorkspaceCatalogQueryService>(), TimeProvider.System);
         RegisterFindingRequest retained = Request("retained", arranged.HiddenRepository);
         await all.RegisterAsync(retained, CancellationToken.None);
@@ -160,101 +186,121 @@ public sealed class WorkspaceAccessTests
         };
         var subject = new FindingService(limited.GetRequiredService<IFindingStorageService>(), limited.GetRequiredService<IWorkspaceCatalogQueryService>(), TimeProvider.System);
 
-        await Assert.ThrowsAsync<ReviewValidationException>(() => subject.RegisterAsync(request, CancellationToken.None).AsTask());
+        // Act
+        Func<Task> act = () => subject.RegisterAsync(request, CancellationToken.None).AsTask();
 
-        Assert.Single(await all.QueryAsync(null, CancellationToken.None));
-        Assert.Equal("permitted", (await subject.RegisterAsync(Request("permitted", arranged.PermittedRepository), CancellationToken.None)).OperationKey);
+        // Assert
+        await Assert.That(act).ThrowsExactly<ReviewValidationException>();
+
+        await Assert.That(await all.QueryAsync(null, CancellationToken.None)).HasSingleItem();
+        await Assert.That((await subject.RegisterAsync(Request("permitted", arranged.PermittedRepository), CancellationToken.None)).OperationKey).IsEqualTo("permitted");
     }
 
     // SECURITY.md names this exception: operation keys are unique across the database, so the caller learns that one is in use.
-    [Fact]
+    [Test]
     public async Task Findings_LimitedHost_OperationKeyRetainedInAHiddenWorkspace_IsRefusedAsConflict()
     {
-        using var directory = new TemporaryDirectory();
-        Arrangement arranged = await ArrangeAsync(directory);
-        await using ServiceProvider open = Compose(arranged.Path, WorkspaceAccess.Unrestricted);
-        await using ServiceProvider limited = Compose(arranged.Path, WorkspaceAccess.Only(arranged.Permitted));
+        // Arrange
+        Arrangement arranged = await ArrangeAsync(_directory);
+        await using ServiceProvider open = Sut(WorkspaceAccess.Unrestricted);
+        await using ServiceProvider limited = Sut(WorkspaceAccess.Only(arranged.Permitted));
         var all = new FindingService(open.GetRequiredService<IFindingStorageService>(), open.GetRequiredService<IWorkspaceCatalogQueryService>(), TimeProvider.System);
         FindingResponse hidden = await all.RegisterAsync(Request("taken", arranged.HiddenRepository), CancellationToken.None);
         var subject = new FindingService(limited.GetRequiredService<IFindingStorageService>(), limited.GetRequiredService<IWorkspaceCatalogQueryService>(), TimeProvider.System);
 
-        await Assert.ThrowsAsync<ReviewConflictException>(() => subject.RegisterAsync(Request("taken", arranged.PermittedRepository), CancellationToken.None).AsTask());
+        // Act
+        Func<Task> act = () => subject.RegisterAsync(Request("taken", arranged.PermittedRepository), CancellationToken.None).AsTask();
 
-        Assert.Empty(await subject.QueryAsync(null, CancellationToken.None));
-        Assert.Equal(hidden.Id, Assert.Single(await all.QueryAsync(null, CancellationToken.None)).Id);
-        Assert.Equal("free", (await subject.RegisterAsync(Request("free", arranged.PermittedRepository), CancellationToken.None)).OperationKey);
+        // Assert
+        await Assert.That(act).ThrowsExactly<ReviewConflictException>();
+
+        await Assert.That(await subject.QueryAsync(null, CancellationToken.None)).IsEmpty();
+        await Assert.That(((await all.QueryAsync(null, CancellationToken.None)).Single()).Id).IsEqualTo(hidden.Id);
+        await Assert.That((await subject.RegisterAsync(Request("free", arranged.PermittedRepository), CancellationToken.None)).OperationKey).IsEqualTo("free");
     }
 
-    [Fact]
+    [Test]
     public async Task Flags_LimitedHost_ReadsOnlyInPermittedWorkspaces()
     {
-        using var directory = new TemporaryDirectory();
-        Arrangement arranged = await ArrangeAsync(directory);
-        await using ServiceProvider open = Compose(arranged.Path, WorkspaceAccess.Unrestricted);
-        await using ServiceProvider limited = Compose(arranged.Path, WorkspaceAccess.Only(arranged.Permitted));
+        // Arrange
+        Arrangement arranged = await ArrangeAsync(_directory);
+        await using ServiceProvider open = Sut(WorkspaceAccess.Unrestricted);
+        await using ServiceProvider limited = Sut(WorkspaceAccess.Only(arranged.Permitted));
         await Flags(open).RegisterAsync(FlagRequest("permitted", arranged.Permitted, arranged.PermittedRepository), CancellationToken.None);
         await Flags(open).RegisterAsync(FlagRequest("hidden", arranged.Hidden, arranged.HiddenRepository), CancellationToken.None);
         IReviewQueryService subject = limited.GetRequiredService<IReviewQueryService>();
 
-        Assert.Equal("permitted", Assert.Single((await subject.ReadAsync(new ReviewQuery(arranged.Permitted), CancellationToken.None)).Flags.Items).Id);
-        Assert.Empty((await subject.ReadAsync(new ReviewQuery(arranged.Hidden), CancellationToken.None)).Flags.Items);
-        Assert.NotNull(await subject.FindFlagAsync(arranged.Permitted, "permitted", CancellationToken.None));
-        Assert.Null(await subject.FindFlagAsync(arranged.Permitted, "hidden", CancellationToken.None));
-        Assert.Null(await subject.FindFlagAsync(arranged.Hidden, "hidden", CancellationToken.None));
-        Assert.NotNull(await open.GetRequiredService<IReviewQueryService>().FindFlagAsync(arranged.Hidden, "hidden", CancellationToken.None));
+        // Act
+        var actual = ((await subject.ReadAsync(new ReviewQuery(arranged.Permitted), CancellationToken.None)).Flags.Items.Single()).Id;
+
+        // Assert
+        await Assert.That(actual).IsEqualTo("permitted");
+        await Assert.That((await subject.ReadAsync(new ReviewQuery(arranged.Hidden), CancellationToken.None)).Flags.Items).IsEmpty();
+        await Assert.That(await subject.FindFlagAsync(arranged.Permitted, "permitted", CancellationToken.None)).IsNotNull();
+        await Assert.That(await subject.FindFlagAsync(arranged.Permitted, "hidden", CancellationToken.None)).IsNull();
+        await Assert.That(await subject.FindFlagAsync(arranged.Hidden, "hidden", CancellationToken.None)).IsNull();
+        await Assert.That(await open.GetRequiredService<IReviewQueryService>().FindFlagAsync(arranged.Hidden, "hidden", CancellationToken.None)).IsNotNull();
     }
 
-    [Fact]
+    [Test]
     public async Task Flags_LimitedHost_RegistersRevisesAndDecidesOnlyInPermittedWorkspaces()
     {
-        using var directory = new TemporaryDirectory();
-        Arrangement arranged = await ArrangeAsync(directory);
-        await using ServiceProvider open = Compose(arranged.Path, WorkspaceAccess.Unrestricted);
-        await using ServiceProvider limited = Compose(arranged.Path, WorkspaceAccess.Only(arranged.Permitted));
+        // Arrange
+        Arrangement arranged = await ArrangeAsync(_directory);
+        await using ServiceProvider open = Sut(WorkspaceAccess.Unrestricted);
+        await using ServiceProvider limited = Sut(WorkspaceAccess.Only(arranged.Permitted));
         RegisterFlag retained = FlagRequest("retained", arranged.Hidden, arranged.HiddenRepository);
         RegisteredFlag hidden = await Flags(open).RegisterAsync(retained, CancellationToken.None);
         FlagRegistrationService subject = Flags(limited);
         var decisions = new FlagDecisionService(limited.GetRequiredService<IFlagDecisionStorageService>(), TimeProvider.System);
 
-        await Assert.ThrowsAsync<ReviewValidationException>(() => subject.RegisterAsync(FlagRequest("new", arranged.Hidden, arranged.HiddenRepository), CancellationToken.None));
-        // A hidden Flag gets the answer of a Flag that does not exist, whichever workspace the caller names.
-        await Assert.ThrowsAsync<FlagNotFoundException>(() => subject.ReviseAsync(FlagRevision("retained", arranged.Permitted), CancellationToken.None));
-        await Assert.ThrowsAsync<FlagNotFoundException>(() => subject.ReviseAsync(FlagRevision("retained", arranged.Hidden), CancellationToken.None));
-        await Assert.ThrowsAsync<FlagNotFoundException>(() => subject.ReviseAsync(FlagRevision("absent", arranged.Permitted), CancellationToken.None));
-        await Assert.ThrowsAsync<FlagNotFoundException>(() => decisions.DecideAsync(Dismissal("retained", arranged.Permitted, hidden.RevisionId), CancellationToken.None));
-        await Assert.ThrowsAsync<FlagNotFoundException>(() => decisions.DecideAsync(Dismissal("retained", arranged.Hidden, hidden.RevisionId), CancellationToken.None));
-        await Assert.ThrowsAsync<FlagNotFoundException>(() => decisions.DecideAsync(Dismissal("absent", arranged.Permitted, hidden.RevisionId), CancellationToken.None));
+        // Act
+        Func<Task> act = () => subject.RegisterAsync(FlagRequest("new", arranged.Hidden, arranged.HiddenRepository), CancellationToken.None);
 
-        Assert.Equal(hidden, await Flags(open).RegisterAsync(retained, CancellationToken.None));
+        // Assert
+        await Assert.That(act).ThrowsExactly<ReviewValidationException>();
+        // A hidden Flag gets the answer of a Flag that does not exist, whichever workspace the caller names.
+        await Assert.That(() => subject.ReviseAsync(FlagRevision("retained", arranged.Permitted), CancellationToken.None)).ThrowsExactly<FlagNotFoundException>();
+        await Assert.That(() => subject.ReviseAsync(FlagRevision("retained", arranged.Hidden), CancellationToken.None)).ThrowsExactly<FlagNotFoundException>();
+        await Assert.That(() => subject.ReviseAsync(FlagRevision("absent", arranged.Permitted), CancellationToken.None)).ThrowsExactly<FlagNotFoundException>();
+        await Assert.That(() => decisions.DecideAsync(Dismissal("retained", arranged.Permitted, hidden.RevisionId), CancellationToken.None)).ThrowsExactly<FlagNotFoundException>();
+        await Assert.That(() => decisions.DecideAsync(Dismissal("retained", arranged.Hidden, hidden.RevisionId), CancellationToken.None)).ThrowsExactly<FlagNotFoundException>();
+        await Assert.That(() => decisions.DecideAsync(Dismissal("absent", arranged.Permitted, hidden.RevisionId), CancellationToken.None)).ThrowsExactly<FlagNotFoundException>();
+
+        await Assert.That(await Flags(open).RegisterAsync(retained, CancellationToken.None)).IsEqualTo(hidden);
         RegisteredFlag own = await subject.RegisterAsync(FlagRequest("own", arranged.Permitted, arranged.PermittedRepository), CancellationToken.None);
         RegisteredFlag revised = await subject.ReviseAsync(FlagRevision("own", arranged.Permitted), CancellationToken.None);
-        Assert.NotEqual(own.RevisionId, revised.RevisionId);
-        Assert.Equal(FlagVerdict.Dismissed, (await decisions.DecideAsync(Dismissal("own", arranged.Permitted, revised.RevisionId), CancellationToken.None)).Verdict);
+        await Assert.That(revised.RevisionId).IsNotEqualTo(own.RevisionId);
+        await Assert.That((await decisions.DecideAsync(Dismissal("own", arranged.Permitted, revised.RevisionId), CancellationToken.None)).Verdict).IsEqualTo(FlagVerdict.Dismissed);
     }
 
     // SECURITY.md names this exception: Flag IDs are unique across the database, so the caller learns that one is in use.
-    [Fact]
+    [Test]
     public async Task Flags_LimitedHost_IdentityRetainedInAHiddenWorkspace_IsRefusedAsConflict()
     {
-        using var directory = new TemporaryDirectory();
-        Arrangement arranged = await ArrangeAsync(directory);
-        await using ServiceProvider open = Compose(arranged.Path, WorkspaceAccess.Unrestricted);
-        await using ServiceProvider limited = Compose(arranged.Path, WorkspaceAccess.Only(arranged.Permitted));
+        // Arrange
+        Arrangement arranged = await ArrangeAsync(_directory);
+        await using ServiceProvider open = Sut(WorkspaceAccess.Unrestricted);
+        await using ServiceProvider limited = Sut(WorkspaceAccess.Only(arranged.Permitted));
         RegisterFlag retained = FlagRequest("taken", arranged.Hidden, arranged.HiddenRepository);
         RegisteredFlag hidden = await Flags(open).RegisterAsync(retained, CancellationToken.None);
         FlagRegistrationService subject = Flags(limited);
 
-        await Assert.ThrowsAsync<ReviewConflictException>(() => subject.RegisterAsync(FlagRequest("taken", arranged.Permitted, arranged.PermittedRepository), CancellationToken.None));
+        // Act
+        Func<Task> act = () => subject.RegisterAsync(FlagRequest("taken", arranged.Permitted, arranged.PermittedRepository), CancellationToken.None);
 
-        Assert.Equal(hidden, await Flags(open).RegisterAsync(retained, CancellationToken.None));
-        Assert.Equal("free", (await subject.RegisterAsync(FlagRequest("free", arranged.Permitted, arranged.PermittedRepository), CancellationToken.None)).Id);
+        // Assert
+        await Assert.That(act).ThrowsExactly<ReviewConflictException>();
+
+        await Assert.That(await Flags(open).RegisterAsync(retained, CancellationToken.None)).IsEqualTo(hidden);
+        await Assert.That((await subject.RegisterAsync(FlagRequest("free", arranged.Permitted, arranged.PermittedRepository), CancellationToken.None)).Id).IsEqualTo("free");
     }
 
-    [Fact]
+    [Test]
     public async Task Index_LimitedHost_ListsAndReadsOnlyPermittedWorkspaces()
     {
-        using var directory = new TemporaryDirectory();
-        Arrangement arranged = await ArrangeAsync(directory);
+        // Arrange
+        Arrangement arranged = await ArrangeAsync(_directory);
         IndexTestApplication open = OpenIndex(arranged.Path, WorkspaceAccess.Unrestricted);
         string permittedDocument = Upload(open, arranged.Permitted, "Permitted.md");
         string hiddenDocument = Upload(open, arranged.Hidden, "Hidden.md");
@@ -262,102 +308,115 @@ public sealed class WorkspaceAccessTests
 
         IndexCatalog catalog = subject.Catalogs.Catalog();
 
-        Assert.Equal(arranged.Permitted, Assert.Single(catalog.Workspaces).Id);
-        Assert.Equal(arranged.Permitted, Assert.Single(catalog.Indexes).WorkspaceId);
-        Assert.Equal(arranged.Permitted, Assert.Single(catalog.Folders).WorkspaceId);
-        Assert.Equal(permittedDocument, Assert.Single(catalog.Documents).Id);
-        Assert.Equal("# Permitted.md\n", subject.Documents.ReadMarkdown(arranged.Permitted, "research", permittedDocument));
-        Assert.Throws<ArgumentException>(() => subject.Documents.ReadMarkdown(arranged.Hidden, "research", hiddenDocument));
-        Assert.Throws<ArgumentException>(() => subject.Catalogs.CreateIndex(arranged.Hidden, "other", "Other", "", CancellationToken.None));
-        Assert.Throws<ArgumentException>(() => subject.Dossiers.ListDossiers(arranged.Hidden, "research"));
-        Assert.Equal(2, open.Catalogs.Catalog().Documents.Count);
+        // Act
+        Guid actual = (catalog.Workspaces.Single()).Id;
+
+        // Assert
+        await Assert.That(actual).IsEqualTo(arranged.Permitted);
+        await Assert.That((catalog.Indexes.Single()).WorkspaceId).IsEqualTo(arranged.Permitted);
+        await Assert.That((catalog.Folders.Single()).WorkspaceId).IsEqualTo(arranged.Permitted);
+        await Assert.That((catalog.Documents.Single()).Id).IsEqualTo(permittedDocument);
+        await Assert.That(subject.Documents.ReadMarkdown(arranged.Permitted, "research", permittedDocument)).IsEqualTo("# Permitted.md\n");
+        await Assert.That(() => subject.Documents.ReadMarkdown(arranged.Hidden, "research", hiddenDocument)).ThrowsExactly<ArgumentException>();
+        await Assert.That(() => subject.Catalogs.CreateIndex(arranged.Hidden, "other", "Other", "", CancellationToken.None)).ThrowsExactly<ArgumentException>();
+        await Assert.That(() => subject.Dossiers.ListDossiers(arranged.Hidden, "research")).ThrowsExactly<ArgumentException>();
+        await Assert.That(open.Catalogs.Catalog().Documents.Count).IsEqualTo(2);
     }
 
-    [Fact]
+    [Test]
     public async Task IndexSummaries_LimitedHost_RejectsRequestHandlesForHiddenWorkspaces()
     {
-        using var directory = new TemporaryDirectory();
-        Arrangement arranged = await ArrangeAsync(directory);
+        // Arrange
+        Arrangement arranged = await ArrangeAsync(_directory);
         IndexTestApplication open = OpenIndex(arranged.Path, WorkspaceAccess.Unrestricted);
         Guid permitted = open.Summaries.RequestSummary(arranged.Permitted, "research", Upload(open, arranged.Permitted, "Permitted.md"), false).RequestId;
         Guid hidden = open.Summaries.RequestSummary(arranged.Hidden, "research", Upload(open, arranged.Hidden, "Hidden.md"), false).RequestId;
         IndexTestApplication subject = OpenIndex(arranged.Path, WorkspaceAccess.Only(arranged.Permitted));
 
-        Assert.Equal("# Permitted.md\n", subject.Summaries.ReadSummary(permitted));
-        Assert.Throws<ArgumentException>(() => subject.Summaries.ReadSummary(hidden));
-        Assert.Throws<ArgumentException>(() => subject.Summaries.SummaryStatus(hidden));
-        Assert.Throws<ArgumentException>(() => subject.Summaries.SaveSummary(hidden, ["Written by a limited host."], null));
-        Assert.False(open.Summaries.SummaryStatus(hidden).Completed);
-        Assert.Equal("# Hidden.md\n", open.Summaries.ReadSummary(hidden));
+        // Act
+        var actual = subject.Summaries.ReadSummary(permitted);
+
+        // Assert
+        await Assert.That(actual).IsEqualTo("# Permitted.md\n");
+        await Assert.That(() => subject.Summaries.ReadSummary(hidden)).ThrowsExactly<ArgumentException>();
+        await Assert.That(() => subject.Summaries.SummaryStatus(hidden)).ThrowsExactly<ArgumentException>();
+        await Assert.That(() => subject.Summaries.SaveSummary(hidden, ["Written by a limited host."], null)).ThrowsExactly<ArgumentException>();
+        await Assert.That(open.Summaries.SummaryStatus(hidden).Completed).IsFalse();
+        await Assert.That(open.Summaries.ReadSummary(hidden)).IsEqualTo("# Hidden.md\n");
     }
 
-    [Fact]
+    [Test]
     public async Task ProviderConnections_LimitedHost_ListsFindsAndRegistersOnlyForPermittedWorkspaces()
     {
-        using var directory = new TemporaryDirectory();
-        Arrangement arranged = await ArrangeAsync(directory);
-        await using ServiceProvider open = Compose(arranged.Path, WorkspaceAccess.Unrestricted);
-        await using ServiceProvider limited = Compose(arranged.Path, WorkspaceAccess.Only(arranged.Permitted));
+        // Arrange
+        Arrangement arranged = await ArrangeAsync(_directory);
+        await using ServiceProvider open = Sut(WorkspaceAccess.Unrestricted);
+        await using ServiceProvider limited = Sut(WorkspaceAccess.Only(arranged.Permitted));
         IWorkspaceProviderConnections all = open.GetRequiredService<IWorkspaceProviderConnections>();
         WorkspaceProviderConnection retained = all.Register(arranged.Hidden, "GitHub", new Uri("https://github.com"), default)!;
         IWorkspaceProviderConnections subject = limited.GetRequiredService<IWorkspaceProviderConnections>();
 
-        Assert.Empty(subject.List(arranged.Hidden, default));
-        Assert.Null(subject.Find(arranged.Hidden, retained.Id, default));
-        Assert.Null(subject.Register(arranged.Hidden, "AzureDevOps", new Uri("https://dev.azure.com/acme"), default));
-        Assert.Equal(retained.Id, Assert.Single(all.List(arranged.Hidden, default)).Id);
+        // Act
+        WorkspaceProviderConnection[] actual = subject.List(arranged.Hidden, default);
+
+        // Assert
+        await Assert.That(actual).IsEmpty();
+        await Assert.That(subject.Find(arranged.Hidden, retained.Id, default)).IsNull();
+        await Assert.That(subject.Register(arranged.Hidden, "AzureDevOps", new Uri("https://dev.azure.com/acme"), default)).IsNull();
+        await Assert.That((all.List(arranged.Hidden, default).Single()).Id).IsEqualTo(retained.Id);
 
         // A connection belongs to the organization, so a permitted workspace of that organization sees it under its own ID.
-        Assert.Equal(retained with { WorkspaceId = arranged.Permitted }, Assert.Single(subject.List(arranged.Permitted, default)));
-        Assert.Equal(arranged.Permitted, subject.Find(arranged.Permitted, retained.Id, default)!.WorkspaceId);
-        Assert.Equal(retained.Id, subject.Register(arranged.Permitted, "GitHub", new Uri("https://github.com"), default)!.Id);
+        await Assert.That(subject.List(arranged.Permitted, default).Single()).IsEqualTo(retained with { WorkspaceId = arranged.Permitted });
+        await Assert.That(subject.Find(arranged.Permitted, retained.Id, default)!.WorkspaceId).IsEqualTo(arranged.Permitted);
+        await Assert.That(subject.Register(arranged.Permitted, "GitHub", new Uri("https://github.com"), default)!.Id).IsEqualTo(retained.Id);
     }
 
-    [Fact]
+    [Test]
     public async Task HostedCheckouts_LimitedHost_ReadsAndBindsOnlyInPermittedWorkspaces()
     {
-        using var directory = new TemporaryDirectory();
-        Arrangement arranged = await ArrangeAsync(directory);
-        await using ServiceProvider open = Compose(arranged.Path, WorkspaceAccess.Unrestricted);
-        await using ServiceProvider limited = Compose(arranged.Path, WorkspaceAccess.Only(arranged.Permitted));
+        // Arrange
+        Arrangement arranged = await ArrangeAsync(_directory);
+        await using ServiceProvider open = Sut(WorkspaceAccess.Unrestricted);
+        await using ServiceProvider limited = Sut(WorkspaceAccess.Only(arranged.Permitted));
         Guid connection = open.GetRequiredService<IWorkspaceProviderConnections>()
             .Register(arranged.Hidden, "GitHub", new Uri("https://github.com"), default)!.Id;
         var observed = new HostedRemoteIdentity(new("github", "https://github.com/acme", "42"), "acme/billing", new Uri("https://github.com/acme/billing.git"));
         IWorkspaceHostedRemoteStore subject = limited.GetRequiredService<IWorkspaceHostedRemoteStore>();
 
-        Assert.Null(subject.ReadCheckout(arranged.Hidden, arranged.HiddenRepository, default));
-        IWorkspaceHostedRemoteStore unrestricted = open.GetRequiredService<IWorkspaceHostedRemoteStore>();
-        HostedCheckoutSnapshot hidden = Assert.IsType<HostedCheckoutSnapshot>(
-            unrestricted.ReadCheckout(arranged.Hidden, arranged.HiddenRepository, default));
-        Assert.Equal("C:/checkouts/hidden", hidden.Path);
-        Assert.Equal(HostedBindOutcome.Rejected, subject.TryBind(arranged.Hidden, arranged.HiddenRepository, hidden, connection, observed, default));
-        IWorkspaceCatalogQueryService catalog = open.GetRequiredService<IWorkspaceCatalogQueryService>();
-        Assert.Empty(catalog.FindRepository(arranged.HiddenRepository)!.HostedRepositories);
+        // Act
+        HostedCheckoutSnapshot? actual = subject.ReadCheckout(arranged.Hidden, arranged.HiddenRepository, default);
 
-        HostedCheckoutSnapshot permitted = Assert.IsType<HostedCheckoutSnapshot>(
-            subject.ReadCheckout(arranged.Permitted, arranged.PermittedRepository, default));
-        Assert.Equal("C:/checkouts/permitted", permitted.Path);
-        Assert.Equal(HostedBindOutcome.Changed, subject.TryBind(arranged.Permitted, arranged.HiddenRepository, hidden, connection, observed, default));
-        Assert.Equal(HostedBindOutcome.Bound, subject.TryBind(arranged.Permitted, arranged.PermittedRepository, permitted, connection, observed, default));
-        HostedCheckoutSnapshot pinned = Assert.IsType<HostedCheckoutSnapshot>(
-            subject.ReadCheckout(arranged.Permitted, arranged.PermittedRepository, default));
+        // Assert
+        await Assert.That(actual).IsNull();
+        IWorkspaceHostedRemoteStore unrestricted = open.GetRequiredService<IWorkspaceHostedRemoteStore>();
+        HostedCheckoutSnapshot hidden = (await Assert.That(unrestricted.ReadCheckout(arranged.Hidden, arranged.HiddenRepository, default)).IsTypeOf<HostedCheckoutSnapshot>())!;
+        await Assert.That(hidden.Path).IsEqualTo("C:/checkouts/hidden");
+        await Assert.That(subject.TryBind(arranged.Hidden, arranged.HiddenRepository, hidden, connection, observed, default)).IsEqualTo(HostedBindOutcome.Rejected);
+        IWorkspaceCatalogQueryService catalog = open.GetRequiredService<IWorkspaceCatalogQueryService>();
+        await Assert.That(catalog.FindRepository(arranged.HiddenRepository)!.HostedRepositories).IsEmpty();
+
+        HostedCheckoutSnapshot permitted = (await Assert.That(subject.ReadCheckout(arranged.Permitted, arranged.PermittedRepository, default)).IsTypeOf<HostedCheckoutSnapshot>())!;
+        await Assert.That(permitted.Path).IsEqualTo("C:/checkouts/permitted");
+        await Assert.That(subject.TryBind(arranged.Permitted, arranged.HiddenRepository, hidden, connection, observed, default)).IsEqualTo(HostedBindOutcome.Changed);
+        await Assert.That(subject.TryBind(arranged.Permitted, arranged.PermittedRepository, permitted, connection, observed, default)).IsEqualTo(HostedBindOutcome.Bound);
+        HostedCheckoutSnapshot pinned = (await Assert.That(subject.ReadCheckout(arranged.Permitted, arranged.PermittedRepository, default)).IsTypeOf<HostedCheckoutSnapshot>())!;
         HostedRemoteIdentity transferred = observed with
         {
             Identity = observed.Identity with { Organization = "https://github.com/new-owner" },
             Locator = "new-owner/billing",
             CloneUrl = new Uri("https://github.com/new-owner/billing.git")
         };
-        Assert.Equal(HostedBindOutcome.Bound, subject.TryBind(arranged.Permitted, arranged.PermittedRepository, pinned, connection, transferred, default));
-        Assert.Equal(HostedBindOutcome.Changed, subject.TryBind(arranged.Permitted, arranged.PermittedRepository, pinned, connection, observed, default));
-        Assert.Equal(transferred.Identity, Assert.Single(catalog.FindRepository(arranged.PermittedRepository)!.HostedRepositories).Identity);
-        Assert.Empty(catalog.FindRepository(arranged.HiddenRepository)!.HostedRepositories);
+        await Assert.That(subject.TryBind(arranged.Permitted, arranged.PermittedRepository, pinned, connection, transferred, default)).IsEqualTo(HostedBindOutcome.Bound);
+        await Assert.That(subject.TryBind(arranged.Permitted, arranged.PermittedRepository, pinned, connection, observed, default)).IsEqualTo(HostedBindOutcome.Changed);
+        await Assert.That((catalog.FindRepository(arranged.PermittedRepository)!.HostedRepositories.Single()).Identity).IsEqualTo(transferred.Identity);
+        await Assert.That(catalog.FindRepository(arranged.HiddenRepository)!.HostedRepositories).IsEmpty();
     }
 
-    [Fact]
+    [Test]
     public async Task Designer_LimitedHost_ReadsAndWritesOnlyInPermittedWorkspacesWithoutContactingAProvider()
     {
-        using var directory = new TemporaryDirectory();
-        Arrangement arranged = await ArrangeAsync(directory);
+        // Arrange
+        Arrangement arranged = await ArrangeAsync(_directory);
         await using ServiceProvider open = ComposeDesigner(arranged.Path, WorkspaceAccess.Unrestricted);
         await using ServiceProvider limited = ComposeDesigner(arranged.Path, WorkspaceAccess.Only(arranged.Permitted));
         var input = new DomainInput("Pricing", "Prices energy contracts.", null, null, null, "Draft");
@@ -373,37 +432,41 @@ public sealed class WorkspaceAccessTests
         IDesignerTraces traces = limited.GetRequiredService<IDesignerTraces>();
         IDesignerWorkItems workItems = limited.GetRequiredService<IDesignerWorkItems>();
 
+        // Act
         // Every answer for a hidden workspace is the answer for a workspace that does not exist.
-        Assert.Throws<DesignerNotFoundException>(() => definitions.ListDomains(arranged.Hidden, default));
-        Assert.Throws<DesignerNotFoundException>(() => definitions.ReadDomain(arranged.Hidden, hidden, default));
-        Assert.Throws<DesignerNotFoundException>(() => definitions.SaveDomain(arranged.Hidden, null, input, default));
-        Assert.Throws<DesignerNotFoundException>(() => definitions.SaveDomain(arranged.Hidden, hidden, input with { ExpectedVersion = 0 }, default));
-        Assert.Throws<DesignerNotFoundException>(() => processes.ListScenarios(arranged.Hidden, hidden, default));
-        Assert.Throws<DesignerNotFoundException>(() => processes.SaveScenario(new(arranged.Hidden, hidden, "sell", "Changed", narrative, 0), default));
-        Assert.Throws<DesignerNotFoundException>(() => processes.ListFlows(arranged.Hidden, hidden, default));
-        Assert.Throws<DesignerNotFoundException>(() => limited.GetRequiredService<IDesignerRequirements>().ListRequirements(arranged.Hidden, default));
-        Assert.Throws<DesignerNotFoundException>(() => sources.ListProviders(arranged.Hidden, default));
-        Assert.Throws<DesignerNotFoundException>(() => sources.RegisterProvider(new(arranged.Hidden, "github", new Uri("https://github.com")), default));
-        await Assert.ThrowsAsync<DesignerNotFoundException>(() => sources.RegisterSourceAsync(new(arranged.Hidden, connection, "acme/billing"), default));
-        await Assert.ThrowsAsync<DesignerNotFoundException>(() => sources.ListSourcesAsync(arranged.Hidden, default));
-        await Assert.ThrowsAsync<DesignerNotFoundException>(() =>
-            sources.BindCheckoutAsync(arranged.Hidden, arranged.HiddenRepository, Guid.NewGuid(), default));
-        await Assert.ThrowsAsync<DesignerNotFoundException>(() => evidence.ReadUpdateAsync(arranged.Hidden, Guid.NewGuid(), default));
-        await Assert.ThrowsAsync<DesignerNotFoundException>(() => traces.ReadScenarioTraceAsync(arranged.Hidden, hidden, "sell", default));
-        await Assert.ThrowsAsync<DesignerNotFoundException>(() => traces.ReadRequirementAsync(arranged.Hidden, "REQ-01", default));
-        await Assert.ThrowsAsync<DesignerNotFoundException>(() => workItems.ReadScenarioAsync(arranged.Hidden, hidden, "sell", default));
-        await Assert.ThrowsAsync<DesignerNotFoundException>(() => workItems.LinkScenarioAsync(arranged.Hidden, hidden, "sell", connection, "42", default));
+        Func<DomainDetail[]> act = () => definitions.ListDomains(arranged.Hidden, default);
+
+        // Assert
+        await Assert.That(act).ThrowsExactly<DesignerNotFoundException>();
+        await Assert.That(() => definitions.ReadDomain(arranged.Hidden, hidden, default)).ThrowsExactly<DesignerNotFoundException>();
+        await Assert.That(() => definitions.SaveDomain(arranged.Hidden, null, input, default)).ThrowsExactly<DesignerNotFoundException>();
+        await Assert.That(() => definitions.SaveDomain(arranged.Hidden, hidden, input with { ExpectedVersion = 0 }, default)).ThrowsExactly<DesignerNotFoundException>();
+        await Assert.That(() => processes.ListScenarios(arranged.Hidden, hidden, default)).ThrowsExactly<DesignerNotFoundException>();
+        await Assert.That(() => processes.SaveScenario(new(arranged.Hidden, hidden, "sell", "Changed", narrative, 0), default)).ThrowsExactly<DesignerNotFoundException>();
+        await Assert.That(() => processes.ListFlows(arranged.Hidden, hidden, default)).ThrowsExactly<DesignerNotFoundException>();
+        await Assert.That(() => limited.GetRequiredService<IDesignerRequirements>().ListRequirements(arranged.Hidden, default)).ThrowsExactly<DesignerNotFoundException>();
+        await Assert.That(() => sources.ListProviders(arranged.Hidden, default)).ThrowsExactly<DesignerNotFoundException>();
+        await Assert.That(() => sources.RegisterProvider(new(arranged.Hidden, "github", new Uri("https://github.com")), default)).ThrowsExactly<DesignerNotFoundException>();
+        await Assert.That(() => sources.RegisterSourceAsync(new(arranged.Hidden, connection, "acme/billing"), default)).ThrowsExactly<DesignerNotFoundException>();
+        await Assert.That(() => sources.ListSourcesAsync(arranged.Hidden, default)).ThrowsExactly<DesignerNotFoundException>();
+        await Assert.That(() =>
+            sources.BindCheckoutAsync(arranged.Hidden, arranged.HiddenRepository, Guid.NewGuid(), default)).ThrowsExactly<DesignerNotFoundException>();
+        await Assert.That(() => evidence.ReadUpdateAsync(arranged.Hidden, Guid.NewGuid(), default)).ThrowsExactly<DesignerNotFoundException>();
+        await Assert.That(() => traces.ReadScenarioTraceAsync(arranged.Hidden, hidden, "sell", default)).ThrowsExactly<DesignerNotFoundException>();
+        await Assert.That(() => traces.ReadRequirementAsync(arranged.Hidden, "REQ-01", default)).ThrowsExactly<DesignerNotFoundException>();
+        await Assert.That(() => workItems.ReadScenarioAsync(arranged.Hidden, hidden, "sell", default)).ThrowsExactly<DesignerNotFoundException>();
+        await Assert.That(() => workItems.LinkScenarioAsync(arranged.Hidden, hidden, "sell", connection, "42", default)).ThrowsExactly<DesignerNotFoundException>();
 
         // A hidden domain is not reachable through a permitted workspace either.
-        Assert.Throws<DesignerNotFoundException>(() => definitions.ReadDomain(arranged.Permitted, hidden, default));
-        Assert.Throws<DesignerNotFoundException>(() => processes.ListScenarios(arranged.Permitted, hidden, default));
-        Assert.Throws<DesignerNotFoundException>(() => processes.SaveScenario(new(arranged.Permitted, hidden, "new", "New", narrative), default));
+        await Assert.That(() => definitions.ReadDomain(arranged.Permitted, hidden, default)).ThrowsExactly<DesignerNotFoundException>();
+        await Assert.That(() => processes.ListScenarios(arranged.Permitted, hidden, default)).ThrowsExactly<DesignerNotFoundException>();
+        await Assert.That(() => processes.SaveScenario(new(arranged.Permitted, hidden, "new", "New", narrative), default)).ThrowsExactly<DesignerNotFoundException>();
 
-        Assert.Equal("Sell", Assert.Single(open.GetRequiredService<IDesignerProcesses>().ListScenarios(arranged.Hidden, hidden, default)).Title);
-        Assert.Equal(0, open.GetRequiredService<IDesignerDefinitions>().ReadDomain(arranged.Hidden, hidden, default).Domain.Version);
+        await Assert.That((open.GetRequiredService<IDesignerProcesses>().ListScenarios(arranged.Hidden, hidden, default).Single()).Title).IsEqualTo("Sell");
+        await Assert.That(open.GetRequiredService<IDesignerDefinitions>().ReadDomain(arranged.Hidden, hidden, default).Domain.Version).IsEqualTo(0);
         string permitted = definitions.SaveDomain(arranged.Permitted, null, input, default).Id;
-        Assert.Equal(permitted, Assert.Single(definitions.ListDomains(arranged.Permitted, default)).Id);
-        Assert.Empty(processes.ListScenarios(arranged.Permitted, permitted, default));
+        await Assert.That((definitions.ListDomains(arranged.Permitted, default).Single()).Id).IsEqualTo(permitted);
+        await Assert.That(processes.ListScenarios(arranged.Permitted, permitted, default)).IsEmpty();
     }
 
     private static RegisterFindingRequest Request(string name, Guid repository) =>
@@ -478,7 +541,7 @@ public sealed class WorkspaceAccessTests
     private static async Task<Arrangement> ArrangeAsync(TemporaryDirectory directory)
     {
         string path = Path.Combine(directory.Path, "epic.db");
-        await EpicDatabaseMigrator.ApplyAsync(path);
+        await Epic.Testing.TestDatabase.CreateAsync(path);
         var arranged = new Arrangement(path, Guid.NewGuid(), Guid.NewGuid(), Guid.NewGuid(), Guid.NewGuid());
         string organization = s_organization.ToString("D");
         await using EpicDbContext db = EpicDbContextFactory.Create(path);

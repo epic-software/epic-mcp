@@ -8,88 +8,111 @@ using Epic.Workspace.Data.Sql;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.EntityFrameworkCore.Infrastructure;
 using Microsoft.EntityFrameworkCore.Migrations;
-using Xunit;
 
 namespace Epic.ContractTests;
 
-[Trait("Requirement", "index-upload-replay")]
-public sealed class IndexUploadTests
+[Property("Requirement", "index-upload-replay")]
+public sealed class IndexUploadTests : IDisposable
 {
+    private readonly TemporaryDirectory _directory = new();
+    private string Database => Path.Combine(_directory.Path, "epic.db");
+    private IndexTestApplication Sut => new(new IndexTestStore(Database, new SqliteWorkspaceCatalogQueryService(Database)));
+
     private const string Markdown = "# Evidence\r\nExact bytes.\n";
 
-    [Fact]
+    public void Dispose() => _directory.Dispose();
+
+    [Test]
     public async Task Upload_ReplaysTheOriginalReceiptAfterRestartSummaryEditsAndConcurrentRetries()
     {
-        using var directory = new TemporaryDirectory();
-        (string? path, Guid workspace, Guid folder, IndexTestApplication? documents) = await PrepareAsync(directory);
+        // Arrange
+        (string? path, Guid workspace, Guid folder, IndexTestApplication? documents) = await PrepareAsync(_directory);
         var operation = Guid.NewGuid();
+
+        // Act
         UploadResult result = documents.Documents.Upload(new(operation, new(workspace, "research"), folder, "Evidence.md", Encode(Markdown), null, null), CancellationToken.None);
-        Assert.True(result.Created);
+
+        // Assert
+        await Assert.That(result.Created).IsTrue();
         UploadReceipt saved = result.Receipt;
         IndexSummaryReservation request = documents.Summaries.RequestSummary(workspace, "research", saved.DocumentId, true);
         documents.Summaries.SaveSummary(request.RequestId, ["New summary."], "New title");
 
-        var restarted = new IndexTestApplication(new IndexTestStore(path, new SqliteWorkspaceCatalogQueryService(path)));
+        IndexTestApplication restarted = Sut;
         UploadResult[] retries = await Task.WhenAll(Enumerable.Range(0, 8).Select(_ => Task.Run(() =>
             restarted.Documents.Upload(new(operation, new(workspace, "research"), folder, "Evidence.md", Encode(Markdown), null, null), CancellationToken.None))));
-        Assert.All(retries, retry => { Assert.Equal(saved, retry.Receipt); Assert.False(retry.Created); });
-        Assert.Equal(Markdown, restarted.Documents.ReadMarkdown(workspace, "research", saved.DocumentId));
-        Assert.Equal("New title", Assert.Single(restarted.Catalogs.Catalog().Documents).Title);
+        foreach (UploadResult retry in retries)
+        {
+            await Assert.That(retry.Receipt).IsEqualTo(saved);
+            await Assert.That(retry.Created).IsFalse();
+        }
+        await Assert.That(restarted.Documents.ReadMarkdown(workspace, "research", saved.DocumentId)).IsEqualTo(Markdown);
+        await Assert.That((restarted.Catalogs.Catalog().Documents.Single()).Title).IsEqualTo("New title");
         await using EpicDbContext db = EpicDbContextFactory.Create(path);
-        Assert.Equal(1, await db.Database.SqlQueryRaw<int>("SELECT count(*) AS Value FROM IndexDocuments").SingleAsync());
-        Assert.Equal(1, await db.Database.SqlQueryRaw<int>("SELECT count(*) AS Value FROM IndexUploadReceipts").SingleAsync());
+        await Assert.That(await db.Database.SqlQueryRaw<int>("SELECT count(*) AS Value FROM IndexDocuments").SingleAsync()).IsEqualTo(1);
+        await Assert.That(await db.Database.SqlQueryRaw<int>("SELECT count(*) AS Value FROM IndexUploadReceipts").SingleAsync()).IsEqualTo(1);
     }
 
-    [Theory]
-    [InlineData("workspace")]
-    [InlineData("index")]
-    [InlineData("folder")]
-    [InlineData("filename")]
-    [InlineData("title")]
-    [InlineData("description")]
-    [InlineData("bytes")]
+    [Test]
+    [Arguments("workspace")]
+    [Arguments("index")]
+    [Arguments("folder")]
+    [Arguments("filename")]
+    [Arguments("title")]
+    [Arguments("description")]
+    [Arguments("bytes")]
     public async Task Upload_RejectsReusingAnOperationForADifferentRequest(string field)
     {
-        using var directory = new TemporaryDirectory();
-        (string? path, Guid workspace, Guid folder, IndexTestApplication? documents) = await PrepareAsync(directory);
+        // Arrange
+        (string? path, Guid workspace, Guid folder, IndexTestApplication? documents) = await PrepareAsync(_directory);
         var operation = Guid.NewGuid();
         UploadReceipt saved = documents.Documents.Upload(new(operation, new(workspace, "research"), folder, "Evidence.md", Encode(Markdown), null, null), CancellationToken.None).Receipt;
         var otherWorkspace = Guid.NewGuid();
         await using EpicDbContext db = EpicDbContextFactory.Create(path);
         db.InsertWorkspace(otherWorkspace.ToString("D"), WorkspaceCatalogScope.OrganizationId.ToString("D"), "other", "Other");
-        IndexConflictException failure = Assert.Throws<IndexConflictException>(() =>
-            documents.Documents.Upload(new(operation, new(field == "workspace" ? otherWorkspace : workspace, field == "index" ? "other" : "research"), field == "folder" ? Guid.NewGuid() : folder, field == "filename" ? "Other.md" : "Evidence.md", Encode(field == "bytes" ? "Changed" : Markdown), field == "title" ? "Other" : null, field == "description" ? "Other" : null), CancellationToken.None));
-        Assert.Contains("different request", failure.Message);
-        Assert.Equal(saved.DocumentId, Assert.Single(documents.Catalogs.Catalog().Documents).Id);
-        Assert.Equal(1, await db.Database.SqlQueryRaw<int>("SELECT count(*) AS Value FROM IndexUploadReceipts").SingleAsync());
+
+        // Act
+        Func<UploadResult> act = () =>
+            documents.Documents.Upload(new(operation, new(field == "workspace" ? otherWorkspace : workspace, field == "index" ? "other" : "research"), field == "folder" ? Guid.NewGuid() : folder, field == "filename" ? "Other.md" : "Evidence.md", Encode(field == "bytes" ? "Changed" : Markdown), field == "title" ? "Other" : null, field == "description" ? "Other" : null), CancellationToken.None);
+
+        // Assert
+        IndexConflictException failure = (await Assert.That(act).ThrowsExactly<IndexConflictException>())!;
+        await Assert.That(failure.Message).Contains("different request");
+        await Assert.That((documents.Catalogs.Catalog().Documents.Single()).Id).IsEqualTo(saved.DocumentId);
+        await Assert.That(await db.Database.SqlQueryRaw<int>("SELECT count(*) AS Value FROM IndexUploadReceipts").SingleAsync()).IsEqualTo(1);
     }
 
-    [Fact]
+    [Test]
     public async Task Upload_ReceiptFailureRollsBackMetadataAndPayloadAndTheSameOperationCanRetry()
     {
-        using var directory = new TemporaryDirectory();
-        (string? path, Guid workspace, Guid folder, IndexTestApplication? documents) = await PrepareAsync(directory);
+        // Arrange
+        (string? path, Guid workspace, Guid folder, IndexTestApplication? documents) = await PrepareAsync(_directory);
         var operation = Guid.NewGuid();
         await using EpicDbContext db = EpicDbContextFactory.Create(path);
         await db.Database.ExecuteSqlRawAsync("""
             CREATE TRIGGER fail_receipt BEFORE INSERT ON IndexUploadReceipts
             BEGIN SELECT RAISE(ABORT, 'receipt unavailable'); END;
             """);
-        Assert.Throws<IndexStorageException>(() =>
-            documents.Documents.Upload(new(operation, new(workspace, "research"), folder, "Evidence.md", Encode(Markdown), null, null), CancellationToken.None));
-        Assert.Empty(documents.Catalogs.Catalog().Documents);
-        Assert.Equal(0, await db.Database.SqlQueryRaw<int>("SELECT count(*) AS Value FROM IndexDocumentPayloads").SingleAsync());
-        Assert.Equal(0, await db.Database.SqlQueryRaw<int>("SELECT count(*) AS Value FROM IndexUploadReceipts").SingleAsync());
+
+        // Act
+        Func<UploadResult> act = () =>
+            documents.Documents.Upload(new(operation, new(workspace, "research"), folder, "Evidence.md", Encode(Markdown), null, null), CancellationToken.None);
+
+        // Assert
+        await Assert.That(act).ThrowsExactly<IndexStorageException>();
+        await Assert.That(documents.Catalogs.Catalog().Documents).IsEmpty();
+        await Assert.That(await db.Database.SqlQueryRaw<int>("SELECT count(*) AS Value FROM IndexDocumentPayloads").SingleAsync()).IsEqualTo(0);
+        await Assert.That(await db.Database.SqlQueryRaw<int>("SELECT count(*) AS Value FROM IndexUploadReceipts").SingleAsync()).IsEqualTo(0);
         await db.Database.ExecuteSqlRawAsync("DROP TRIGGER fail_receipt");
         UploadReceipt saved = documents.Documents.Upload(new(operation, new(workspace, "research"), folder, "Evidence.md", Encode(Markdown), null, null), CancellationToken.None).Receipt;
-        Assert.Equal(saved.DocumentId, Assert.Single(documents.Catalogs.Catalog().Documents).Id);
+        await Assert.That((documents.Catalogs.Catalog().Documents.Single()).Id).IsEqualTo(saved.DocumentId);
     }
 
-    [Fact]
+    [Test]
     public async Task Upload_DocumentIdentityCollisionDoesNotReserveTheOperation()
     {
-        using var directory = new TemporaryDirectory();
-        (string? path, Guid workspace, Guid folder, IndexTestApplication? documents) = await PrepareAsync(directory);
+        // Arrange
+        (string? path, Guid workspace, Guid folder, IndexTestApplication? documents) = await PrepareAsync(_directory);
         UploadReceipt saved = documents.Documents.Upload(new(Guid.NewGuid(), new(workspace, "research"), folder, "Evidence.md", Encode(Markdown), null, null), CancellationToken.None).Receipt;
         var operation = Guid.NewGuid();
         var store = new IndexTestStore(path, new SqliteWorkspaceCatalogQueryService(path));
@@ -99,20 +122,30 @@ public sealed class IndexUploadTests
         MarkdownDocument candidate = index.RegisterDocument(candidateFolder.Id, new DocumentId(saved.DocumentId), "Other.md", bytes.Length, null, null);
         var admitted = AdmittedUpload.Create(new(operation, new(workspace, "research"), folder,
             candidate.OriginalFileName, Convert.ToBase64String(bytes), null, null), candidate.Id);
-        Assert.IsType<UploadStoreResult.IdentityCollision>(store.Upload(admitted, CancellationToken.None));
+
+        // Act
+        UploadStoreResult actual = store.Upload(admitted, CancellationToken.None);
+
+        // Assert
+        await Assert.That(actual).IsTypeOf<UploadStoreResult.IdentityCollision>();
         UploadReceipt retried = documents.Documents.Upload(new(operation, new(workspace, "research"), folder, "Other.md", Encode("Other"), null, null), CancellationToken.None).Receipt;
-        Assert.NotEqual(saved.DocumentId, retried.DocumentId);
-        Assert.Equal(2, documents.Catalogs.Catalog().Documents.Count);
+        await Assert.That(retried.DocumentId).IsNotEqualTo(saved.DocumentId);
+        await Assert.That(documents.Catalogs.Catalog().Documents.Count).IsEqualTo(2);
     }
 
-    [Fact]
+    [Test]
     public async Task Upload_RejectsAnEmptyOperationIdBeforeWriting()
     {
-        using var directory = new TemporaryDirectory();
-        (string _, Guid workspace, Guid folder, IndexTestApplication? documents) = await PrepareAsync(directory);
-        Assert.Throws<ArgumentException>(() =>
-            documents.Documents.Upload(new(Guid.Empty, new(workspace, "research"), folder, "Evidence.md", Encode(Markdown), null, null), CancellationToken.None));
-        Assert.Empty(documents.Catalogs.Catalog().Documents);
+        // Arrange
+        (string _, Guid workspace, Guid folder, IndexTestApplication? documents) = await PrepareAsync(_directory);
+
+        // Act
+        Func<UploadResult> act = () =>
+            documents.Documents.Upload(new(Guid.Empty, new(workspace, "research"), folder, "Evidence.md", Encode(Markdown), null, null), CancellationToken.None);
+
+        // Assert
+        await Assert.That(act).ThrowsExactly<ArgumentException>();
+        await Assert.That(documents.Catalogs.Catalog().Documents).IsEmpty();
     }
 
     private static string Encode(string markdown) => Convert.ToBase64String(Encoding.UTF8.GetBytes(markdown));
@@ -120,7 +153,7 @@ public sealed class IndexUploadTests
     private static async Task<(string Path, Guid Workspace, Guid Folder, IndexTestApplication Documents)> PrepareAsync(TemporaryDirectory directory)
     {
         var path = Path.Combine(directory.Path, "epic.db");
-        await EpicDatabaseMigrator.ApplyAsync(path);
+        await Epic.Testing.TestDatabase.CreateAsync(path);
         var workspace = Guid.NewGuid();
         await using EpicDbContext db = EpicDbContextFactory.Create(path);
         db.InsertWorkspace(workspace.ToString("D"), WorkspaceCatalogScope.OrganizationId.ToString("D"), "uploads", "Uploads");

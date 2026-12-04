@@ -19,7 +19,6 @@ using Epic.Workspace.Data.Sql;
 using Microsoft.Data.Sqlite;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.DependencyInjection;
-using Xunit;
 using DomainFinding = Epic.Reviews.Domain.Finding;
 
 namespace Epic.ContractTests;
@@ -27,9 +26,12 @@ namespace Epic.ContractTests;
 /// <summary>
 /// Pins what the Reviews store keeps on disk and how every adapter reports a store it cannot use.
 /// </summary>
-[Trait("Boundary", "Contract")]
-public sealed class ReviewsStorageContractTests
+[Property("Boundary", "Contract")]
+public sealed class ReviewsStorageContractTests : IDisposable
 {
+    private readonly TemporaryDirectory _directory = new();
+    private Task<Store> Sut => Store.CreateAsync(_directory);
+
     private const string GoldenContent = """{"Title":"Golden title","ShortDescription":"Golden description","Severity":{"Value":"High"},"Reporter":{"DisplayName":"Reporter name","Initials":"RN","ExternalSubject":"subject-1"},"CodeExcerpts":[{"CodeReference":{"RepositoryKey":{"Value":"source-repo"},"Commit":"commit-1","Path":"src/File.cs","Lines":{"Value":"10-12"}},"Text":"line one\r\nline two","Id":"E1"},{"CodeReference":{"RepositoryKey":{"Value":"source-repo"},"Commit":"commit-1","Path":"src/Other.cs","Lines":null},"Text":"other"}],"ClaimAssessment":{"Text":"Assessment text"},"ChainOfEvents":[{"Description":"Step one","CodeExcerptId":"E1"},{"Description":"Step two","CodeExcerptId":null}],"ReproductionReport":{"Plan":"Plan text","ExecutionRuns":[{"Outcome":0,"SuppliedBy":"Runner","Output":"Output \u00E9"},{"Outcome":4,"SuppliedBy":null,"Output":null}],"Verification":[{"Id":{"Value":"obs-1"},"ConcernContentRevisionId":{"Scope":{"RepositoryKey":{"Value":"golden-repo"}},"RevisionId":{"Value":"golden-r1"}},"SourcePin":{"RepositoryKey":{"Value":"source-repo"},"Commit":"commit-1","CodeReference":{"RepositoryKey":{"Value":"source-repo"},"Commit":"commit-1","Path":"src/File.cs","Lines":{"Value":"10-12"}}},"Outcome":{"Value":"Verified"},"RecordedAt":"2026-01-02T03:04:05+01:00","ReproductionDate":null,"SuppliedAuthority":"Verifier","Preconditions":null,"Scope":"Scope text"}]},"Citations":[{"Reference":"https://example.test/doc","Description":"Doc description","Captures":[{"Passage":"Passage text","SuppliedBy":"Capturer"}]},{"Reference":"ref-2","Description":null,"Captures":null}]}""";
     private const string GoldenReference = """{"Scope":{"RepositoryKey":{"Value":"golden-repo"}},"RevisionId":{"Value":"golden-r1"}}""";
     private const string GoldenDigest = "9c9239d6afd5407dc6f942620a650e901d9c2dc76f3e2216abd8ce20a32ae81c";
@@ -44,76 +46,87 @@ public sealed class ReviewsStorageContractTests
     // The repository the frozen fingerprint vector was computed for; the fingerprint covers the repository identity.
     private static readonly Guid GoldenRepository = new("10000000-0000-0000-0000-0000000000aa");
 
-    [Fact, Trait("Requirement", "review-stored-formats")]
+    public void Dispose() => _directory.Dispose();
+
+    [Test, Property("Requirement", "review-stored-formats")]
     public async Task RegisterAsync_FullEvidence_StoresTheFrozenDocumentsAndColumns()
     {
-        using var directory = new TemporaryDirectory();
-        Store store = await Store.CreateAsync(directory);
+        // Arrange
+        Store store = await Sut;
 
         FindingResponse registered = await store.Findings.RegisterAsync(Golden(), Token);
 
-        Assert.Equal(GoldenContent, await store.ScalarAsync<string>("SELECT ContentJson AS Value FROM ContentRevisions WHERE RevisionId = 'golden-r1'"));
-        Assert.Equal(GoldenReference, await store.ScalarAsync<string>("SELECT ReferenceJson AS Value FROM ContentRevisions WHERE RevisionId = 'golden-r1'"));
-        Assert.Equal(GoldenDigest, await store.ScalarAsync<string>("SELECT DigestSha256 AS Value FROM ContentRevisions WHERE RevisionId = 'golden-r1'"));
-        Assert.Equal("23205265706F72740D0A4C696E650D0A", await store.ScalarAsync<string>("SELECT hex(ReportBytes) AS Value FROM ContentRevisions WHERE RevisionId = 'golden-r1'"));
-        Assert.Equal("golden-repo|Golden title|Golden description|High|1|{\"k\":1}", await store.ScalarAsync<string>(
-            "SELECT RepositoryKey || '|' || Title || '|' || ShortDescription || '|' || Severity || '|' || EvidenceSchemaVersion || '|' || BlockMetadata AS Value FROM ContentRevisions WHERE RevisionId = 'golden-r1'"));
-        Assert.Equal(GoldenSourceRepository, await store.ScalarAsync<string>("SELECT SourceRepository AS Value FROM PullRequests"));
-        Assert.Equal("number:42|github|acme|native-1|42|https://example.test/pr/42", await store.ScalarAsync<string>(
-            "SELECT ProviderPrKey || '|' || Provider || '|' || ProviderOrganization || '|' || NativeRepositoryId || '|' || Number || '|' || WebUrl AS Value FROM PullRequests"));
-        Assert.Equal("FC7903AF79B0B34BD610A36CD53BE7AA4CBF20D974E419F4FEE235859F2B31C0", await store.ScalarAsync<string>(
-            "SELECT hex(RequestFingerprint) AS Value FROM FindingRegistrationReceipts WHERE OperationKey = 'golden-operation'"));
-        Assert.Equal("golden-owner||golden-r1|golden-r1|0|639030027060000000|639030027060000000", await store.ScalarAsync<string>(
-            "SELECT OwnerReference || '|' || SourceFlagId || '|' || InitialRevisionId || '|' || CurrentRevisionId || '|' || Version || '|' || CreatedUtc || '|' || UpdatedUtc AS Value FROM Findings"));
-        Assert.True(Now.EqualsExact(registered.RegisteredAt));
+        // Act
+        var actual = await store.ScalarAsync<string>("SELECT ContentJson AS Value FROM ContentRevisions WHERE RevisionId = 'golden-r1'");
+
+        // Assert
+        await Assert.That(actual).IsEqualTo(GoldenContent);
+        await Assert.That(await store.ScalarAsync<string>("SELECT ReferenceJson AS Value FROM ContentRevisions WHERE RevisionId = 'golden-r1'")).IsEqualTo(GoldenReference);
+        await Assert.That(await store.ScalarAsync<string>("SELECT DigestSha256 AS Value FROM ContentRevisions WHERE RevisionId = 'golden-r1'")).IsEqualTo(GoldenDigest);
+        await Assert.That(await store.ScalarAsync<string>("SELECT hex(ReportBytes) AS Value FROM ContentRevisions WHERE RevisionId = 'golden-r1'")).IsEqualTo("23205265706F72740D0A4C696E650D0A");
+        await Assert.That(await store.ScalarAsync<string>(
+            "SELECT RepositoryKey || '|' || Title || '|' || ShortDescription || '|' || Severity || '|' || EvidenceSchemaVersion || '|' || BlockMetadata AS Value FROM ContentRevisions WHERE RevisionId = 'golden-r1'")).IsEqualTo("golden-repo|Golden title|Golden description|High|1|{\"k\":1}");
+        await Assert.That(await store.ScalarAsync<string>("SELECT SourceRepository AS Value FROM PullRequests")).IsEqualTo(GoldenSourceRepository);
+        await Assert.That(await store.ScalarAsync<string>(
+            "SELECT ProviderPrKey || '|' || Provider || '|' || ProviderOrganization || '|' || NativeRepositoryId || '|' || Number || '|' || WebUrl AS Value FROM PullRequests")).IsEqualTo("number:42|github|acme|native-1|42|https://example.test/pr/42");
+        await Assert.That(await store.ScalarAsync<string>(
+            "SELECT hex(RequestFingerprint) AS Value FROM FindingRegistrationReceipts WHERE OperationKey = 'golden-operation'")).IsEqualTo("FC7903AF79B0B34BD610A36CD53BE7AA4CBF20D974E419F4FEE235859F2B31C0");
+        await Assert.That(await store.ScalarAsync<string>(
+            "SELECT OwnerReference || '|' || SourceFlagId || '|' || InitialRevisionId || '|' || CurrentRevisionId || '|' || Version || '|' || CreatedUtc || '|' || UpdatedUtc AS Value FROM Findings")).IsEqualTo("golden-owner||golden-r1|golden-r1|0|639030027060000000|639030027060000000");
+        await Assert.That(Now.EqualsExact(registered.RegisteredAt)).IsTrue();
     }
 
-    [Fact, Trait("Requirement", "review-stored-formats")]
+    [Test, Property("Requirement", "review-stored-formats")]
     public async Task GetAsync_RowWrittenByAnEarlierBuild_IsReadBackUnchanged()
     {
-        using var directory = new TemporaryDirectory();
-        Store store = await Store.CreateAsync(directory);
+        // Arrange
+        Store store = await Sut;
         FindingResponse registered = await store.Findings.RegisterAsync(Golden(), Token);
         // The literals are what earlier builds stored. Writing them back proves the reader accepts that exact text.
         await store.ExecuteAsync($"UPDATE ContentRevisions SET ContentJson = {GoldenContent}, ReferenceJson = {GoldenReference} WHERE RevisionId = 'golden-r1'");
         await store.ExecuteAsync($"UPDATE PullRequests SET SourceRepository = {GoldenSourceRepository}");
 
+        // Act
         FindingDetailResponse detail = (await store.Findings.GetAsync(registered.Id, Token))!.Detail!;
 
-        Assert.Equal(GoldenDigest, detail.CurrentRevision.Digest);
-        Assert.Equal(Golden().OptionalEvidence!.Reporter, detail.CurrentRevision.OptionalEvidence.Reporter);
-        Assert.Equal(new[] { "E1", null }, detail.CurrentRevision.OptionalEvidence.CodeExcerpts!.Select(excerpt => excerpt.Id));
-        Assert.Equal(new[] { "Reproduced", "NotRun" }, detail.CurrentRevision.OptionalEvidence.ReproductionReport!.ExecutionRuns!.Select(run => run.Outcome));
-        Assert.Equal(new PullRequestRepositoryPayload("github", "fork-owner", "native-2"), detail.PullRequest!.SourceRepository);
+        // Assert
+        await Assert.That(detail.CurrentRevision.Digest).IsEqualTo(GoldenDigest);
+        await Assert.That(detail.CurrentRevision.OptionalEvidence.Reporter).IsEqualTo(Golden().OptionalEvidence!.Reporter);
+        await Assert.That(detail.CurrentRevision.OptionalEvidence.CodeExcerpts!.Select(excerpt => excerpt.Id)).IsEquivalentTo(new[] { "E1", null }, CollectionOrdering.Matching);
+        await Assert.That(detail.CurrentRevision.OptionalEvidence.ReproductionReport!.ExecutionRuns!.Select(run => run.Outcome)).IsEquivalentTo(new[] { "Reproduced", "NotRun" }, CollectionOrdering.Matching);
+        await Assert.That(detail.PullRequest!.SourceRepository).IsEqualTo(new PullRequestRepositoryPayload("github", "fork-owner", "native-2"));
         ReviewSnapshot snapshot = await store.Query.ReadAsync(new ReviewQuery(CatalogSeed.Workspace), Token);
-        Assert.Equal(Golden().PullRequest!.ObservedAtUtc, Assert.Single(snapshot.Findings.Items).Scope.PullRequest!.ObservedAtUtc);
-        Assert.Equal(new Epic.Reviews.Contracts.Reporter("Reporter name", "RN", "subject-1"), Assert.Single(snapshot.Findings.Items).Revision.Reporter);
+        await Assert.That((snapshot.Findings.Items.Single()).Scope.PullRequest!.ObservedAtUtc).IsEqualTo(Golden().PullRequest!.ObservedAtUtc);
+        await Assert.That((snapshot.Findings.Items.Single()).Revision.Reporter).IsEqualTo(new Epic.Reviews.Contracts.Reporter("Reporter name", "RN", "subject-1"));
     }
 
-    [Fact, Trait("Requirement", "review-stored-formats")]
+    [Test, Property("Requirement", "review-stored-formats")]
     public async Task Decision_AcceptedFlag_StoresTheFrozenReferenceAndProvenance()
     {
-        using var directory = new TemporaryDirectory();
-        Store store = await Store.CreateAsync(directory);
+        // Arrange
+        Store store = await Sut;
         await store.Flags.RegisterAsync(Flag("golden-flag"), Token);
 
         FlagDecisionReceipt receipt = await store.Decisions.DecideAsync(new DecideFlag(CatalogSeed.Workspace, "golden-flag", "flag-golden-flag", FlagVerdict.Accepted, "Decider"), Token);
 
-        Assert.Equal("""{"Scope":{"RepositoryKey":{"Value":"fixture-0001"}},"RevisionId":{"Value":"flag-golden-flag"}}""",
-            await store.ScalarAsync<string>("SELECT AcceptedRevisionJson AS Value FROM FlagDecisions"));
-        Assert.Equal("Accepted|flag-decision:golden-flag|Decider|flag-golden-flag|flag-golden-flag|639030027060000000", await store.ScalarAsync<string>(
-            "SELECT Outcome || '|' || OperationKey || '|' || DecidedBy || '|' || ReviewedRevisionId || '|' || FindingInitialRevisionId || '|' || DecidedUtc AS Value FROM FlagDecisions"));
-        Assert.Equal("Accepted|Raiser|639030027060000000|flag-golden-flag|" + CatalogSeed.Workspace.ToString("D"), await store.ScalarAsync<string>(
-            "SELECT State || '|' || RaisedBy || '|' || RaisedUtc || '|' || RevisionId || '|' || OwnerReference AS Value FROM Flags"));
-        Assert.Equal("466C6167207265706F72740D0A7365636F6E64206C696E65", await store.ScalarAsync<string>("SELECT hex(ReportBytes) AS Value FROM ContentRevisions WHERE RevisionId = 'flag-golden-flag'"));
-        Assert.Equal(receipt.FindingId, await store.ScalarAsync<string>("SELECT FindingId AS Value FROM Findings WHERE SourceFlagId = 'golden-flag'"));
+        // Act
+        var actual = await store.ScalarAsync<string>("SELECT AcceptedRevisionJson AS Value FROM FlagDecisions");
+
+        // Assert
+        await Assert.That(actual).IsEqualTo("""{"Scope":{"RepositoryKey":{"Value":"fixture-0001"}},"RevisionId":{"Value":"flag-golden-flag"}}""");
+        await Assert.That(await store.ScalarAsync<string>(
+            "SELECT Outcome || '|' || OperationKey || '|' || DecidedBy || '|' || ReviewedRevisionId || '|' || FindingInitialRevisionId || '|' || DecidedUtc AS Value FROM FlagDecisions")).IsEqualTo("Accepted|flag-decision:golden-flag|Decider|flag-golden-flag|flag-golden-flag|639030027060000000");
+        await Assert.That(await store.ScalarAsync<string>(
+            "SELECT State || '|' || RaisedBy || '|' || RaisedUtc || '|' || RevisionId || '|' || OwnerReference AS Value FROM Flags")).IsEqualTo("Accepted|Raiser|639030027060000000|flag-golden-flag|" + CatalogSeed.Workspace.ToString("D"));
+        await Assert.That(await store.ScalarAsync<string>("SELECT hex(ReportBytes) AS Value FROM ContentRevisions WHERE RevisionId = 'flag-golden-flag'")).IsEqualTo("466C6167207265706F72740D0A7365636F6E64206C696E65");
+        await Assert.That(await store.ScalarAsync<string>("SELECT FindingId AS Value FROM Findings WHERE SourceFlagId = 'golden-flag'")).IsEqualTo(receipt.FindingId);
     }
 
-    [Fact, Trait("Requirement", "review-stored-formats")]
+    [Test, Property("Requirement", "review-stored-formats")]
     public async Task CompleteAsync_PostedComment_StoresTheFrozenReceiptAndReadsItBack()
     {
-        using var directory = new TemporaryDirectory();
-        Store store = await Store.CreateAsync(directory);
+        // Arrange
+        Store store = await Sut;
         FindingResponse registered = await store.Findings.RegisterAsync(Golden(), Token);
         var locator = new PullRequestLocatorDto(new ProviderRepositoryDto("github", "acme", "native-1"), "number:42");
         var command = new PostFindingComment(CatalogSeed.Workspace, registered.Id, "golden-r1", new Guid("20000000-0000-0000-0000-0000000000cc"),
@@ -127,40 +140,46 @@ public sealed class ReviewsStorageContractTests
             PostedAt = new DateTimeOffset(2026, 1, 3, 4, 5, 6, TimeSpan.Zero)
         };
 
+        // Act
         await store.Publications.CompleteAsync(posted, Token);
 
-        Assert.True(claim.Dispatch);
-        Assert.Equal(GoldenReceipt.Replace("FINDING", registered.Id, StringComparison.Ordinal), await store.ScalarAsync<string>("SELECT ReceiptJson AS Value FROM FindingCommentPublications"));
+        // Assert
+        await Assert.That(claim.Dispatch).IsTrue();
+        await Assert.That(await store.ScalarAsync<string>("SELECT ReceiptJson AS Value FROM FindingCommentPublications")).IsEqualTo(GoldenReceipt.Replace("FINDING", registered.Id, StringComparison.Ordinal));
         FindingCommentClaim replay = await store.Publications.ClaimAsync(command, locator, Token);
-        Assert.False(replay.Dispatch);
-        Assert.Equal(posted, replay.Receipt);
+        await Assert.That(replay.Dispatch).IsFalse();
+        await Assert.That(replay.Receipt).IsEqualTo(posted);
         FindingDetail detail = (await store.Query.FindFindingAsync(CatalogSeed.Workspace, registered.Id, Token))!;
-        Assert.Equal(posted, Assert.Single(detail.Comments));
-        Assert.True(detail.Summary.HasPostedComment);
+        await Assert.That(detail.Comments.Single()).IsEqualTo(posted);
+        await Assert.That(detail.Summary.HasPostedComment).IsTrue();
     }
 
-    [Fact, Trait("Requirement", "review-storage-failures")]
+    [Test, Property("Requirement", "review-storage-failures")]
     public async Task ClaimAsync_SameOperationKeyWithOtherContent_ReportsConflict()
     {
-        using var directory = new TemporaryDirectory();
-        Store store = await Store.CreateAsync(directory);
+        // Arrange
+        Store store = await Sut;
         FindingResponse registered = await store.Findings.RegisterAsync(Golden(), Token);
         var locator = new PullRequestLocatorDto(new ProviderRepositoryDto("github", "acme", "native-1"), "number:42");
         var command = new PostFindingComment(CatalogSeed.Workspace, registered.Id, "golden-r1", Guid.NewGuid(), "Body");
         await store.Publications.ClaimAsync(command, locator, Token);
         PostFindingComment other = command with { Body = "Other body" };
 
-        ReviewConflictException error = await Assert.ThrowsAsync<ReviewConflictException>(() =>
-            store.Publications.ClaimAsync(other, locator, Token));
+        // Act
+        Func<Task> act = () =>
+            store.Publications.ClaimAsync(other, locator, Token);
 
-        Assert.Contains("different content or placement", error.Message, StringComparison.Ordinal);
+        // Assert
+        ReviewConflictException error = (await Assert.That(act).ThrowsExactly<ReviewConflictException>())!;
+
+        await Assert.That(error.Message).Contains("different content or placement", StringComparison.Ordinal);
     }
 
-    [Fact, Trait("Requirement", "review-stored-formats")]
+    [Test, Property("Requirement", "review-stored-formats")]
     public async Task CompleteAsync_OpenedIssue_StoresTheFrozenReceiptAndReadsItBack()
     {
-        using var directory = new TemporaryDirectory();
-        Store store = await Store.CreateAsync(directory);
+        // Arrange
+        Store store = await Sut;
         FindingResponse registered = await store.Findings.RegisterAsync(Golden(), Token);
         var command = new OpenFindingIssue(CatalogSeed.Workspace, registered.Id, "golden-r1", new Guid("30000000-0000-0000-0000-0000000000dd"),
             "Title", "Body", RepositoryVisibility.Internal);
@@ -173,124 +192,145 @@ public sealed class ReviewsStorageContractTests
             OpenedAt = new DateTimeOffset(2026, 1, 3, 4, 5, 6, TimeSpan.Zero)
         };
 
+        // Act
         await store.Issues.CompleteAsync(opened, Token);
 
-        Assert.True(claim.Dispatch);
-        Assert.Equal(FindingIssueStatus.Uncertain, claim.Receipt.Status);
-        Assert.Equal(GoldenIssueReceipt.Replace("FINDING", registered.Id, StringComparison.Ordinal),
-            await store.ScalarAsync<string>("SELECT ReceiptJson AS Value FROM FindingIssuePublications"));
-        Assert.Equal("Opened", await store.ScalarAsync<string>("SELECT Status AS Value FROM FindingIssuePublications"));
+        // Assert
+        await Assert.That(claim.Dispatch).IsTrue();
+        await Assert.That(claim.Receipt.Status).IsEqualTo(FindingIssueStatus.Uncertain);
+        await Assert.That(await store.ScalarAsync<string>("SELECT ReceiptJson AS Value FROM FindingIssuePublications")).IsEqualTo(GoldenIssueReceipt.Replace("FINDING", registered.Id, StringComparison.Ordinal));
+        await Assert.That(await store.ScalarAsync<string>("SELECT Status AS Value FROM FindingIssuePublications")).IsEqualTo("Opened");
         FindingIssueClaim replay = await store.Issues.ClaimAsync(command, IssueRepository, Token);
-        Assert.False(replay.Dispatch);
-        Assert.Equal(opened, replay.Receipt);
+        await Assert.That(replay.Dispatch).IsFalse();
+        await Assert.That(replay.Receipt).IsEqualTo(opened);
         FindingDetail detail = (await store.Query.FindFindingAsync(CatalogSeed.Workspace, registered.Id, Token))!;
-        Assert.Equal(opened, Assert.Single(detail.Issues));
+        await Assert.That(detail.Issues.Single()).IsEqualTo(opened);
     }
 
-    [Fact, Trait("Requirement", "review-storage-failures")]
+    [Test, Property("Requirement", "review-storage-failures")]
     public async Task ClaimAsync_IssueKeyWithOtherContent_ReportsConflict()
     {
-        using var directory = new TemporaryDirectory();
-        Store store = await Store.CreateAsync(directory);
+        // Arrange
+        Store store = await Sut;
         FindingResponse registered = await store.Findings.RegisterAsync(Golden(), Token);
         var command = new OpenFindingIssue(CatalogSeed.Workspace, registered.Id, "golden-r1", Guid.NewGuid(), "Title", "Body", RepositoryVisibility.Private);
         await store.Issues.ClaimAsync(command, IssueRepository, Token);
         OpenFindingIssue other = command with { ConfirmedVisibility = RepositoryVisibility.Public };
 
-        ReviewConflictException error = await Assert.ThrowsAsync<ReviewConflictException>(() =>
-            store.Issues.ClaimAsync(other, IssueRepository, Token));
+        // Act
+        Func<Task> act = () =>
+            store.Issues.ClaimAsync(other, IssueRepository, Token);
 
-        Assert.Contains("different issue", error.Message, StringComparison.Ordinal);
+        // Assert
+        ReviewConflictException error = (await Assert.That(act).ThrowsExactly<ReviewConflictException>())!;
+
+        await Assert.That(error.Message).Contains("different issue", StringComparison.Ordinal);
     }
 
-    [Fact, Trait("Requirement", "finding-issue-publication")]
+    [Test, Property("Requirement", "finding-issue-publication")]
     public async Task ClaimAsync_RejectedIssue_MayBeClaimedAgainAndAnUncertainOneMayNot()
     {
-        using var directory = new TemporaryDirectory();
-        Store store = await Store.CreateAsync(directory);
+        // Arrange
+        Store store = await Sut;
         FindingResponse registered = await store.Findings.RegisterAsync(Golden(), Token);
         var command = new OpenFindingIssue(CatalogSeed.Workspace, registered.Id, "golden-r1", Guid.NewGuid(), "Title", "Body", RepositoryVisibility.Private);
         FindingIssueClaim first = await store.Issues.ClaimAsync(command, IssueRepository, Token);
 
         FindingIssueClaim whileUncertain = await store.Issues.ClaimAsync(command, IssueRepository, Token);
         await store.Issues.CompleteAsync(first.Receipt with { Status = FindingIssueStatus.Rejected, Message = "Refused." }, Token);
+
+        // Act
         FindingIssueClaim afterRejection = await store.Issues.ClaimAsync(command, IssueRepository, Token);
 
-        Assert.False(whileUncertain.Dispatch);
-        Assert.Equal(FindingIssueStatus.Uncertain, whileUncertain.Receipt.Status);
-        Assert.True(afterRejection.Dispatch);
+        // Assert
+        await Assert.That(whileUncertain.Dispatch).IsFalse();
+        await Assert.That(whileUncertain.Receipt.Status).IsEqualTo(FindingIssueStatus.Uncertain);
+        await Assert.That(afterRejection.Dispatch).IsTrue();
     }
 
-    [Fact, Trait("Requirement", "finding-issue-publication")]
+    [Test, Property("Requirement", "finding-issue-publication")]
     public async Task ClaimAsync_FindingWithAnOpenedIssue_AdmitsNoOtherKeyAndTheStoreKeepsOneOpenedIssue()
     {
-        using var directory = new TemporaryDirectory();
-        Store store = await Store.CreateAsync(directory);
+        // Arrange
+        Store store = await Sut;
         FindingResponse registered = await store.Findings.RegisterAsync(Golden(), Token);
         var first = new OpenFindingIssue(CatalogSeed.Workspace, registered.Id, "golden-r1", Guid.NewGuid(), "Title", "Body", RepositoryVisibility.Private);
         OpenFindingIssue second = first with { OperationKey = Guid.NewGuid() };
         var reference = new IssueReferenceDto(IssueRepository, 55, "6430608264", new Uri("https://github.com/acme/repo/issues/55"));
         FindingIssueClaim firstClaim = await store.Issues.ClaimAsync(first, IssueRepository, Token);
-        await Assert.ThrowsAsync<ReviewConflictException>(() =>
-            store.Issues.ClaimAsync(second, IssueRepository, Token));
+
+        // Act
+        Func<Task> act = () =>
+            store.Issues.ClaimAsync(second, IssueRepository, Token);
+
+        // Assert
+        await Assert.That(act).ThrowsExactly<ReviewConflictException>();
         await store.Issues.CompleteAsync(firstClaim.Receipt with { Status = FindingIssueStatus.Opened, Issue = reference, Message = null, OpenedAt = Now }, Token);
 
         OpenFindingIssue third = first with { OperationKey = Guid.NewGuid() };
-        ReviewConflictException refused = await Assert.ThrowsAsync<ReviewConflictException>(() =>
-            store.Issues.ClaimAsync(third, IssueRepository, Token));
+        ReviewConflictException refused = (await Assert.That(() =>
+            store.Issues.ClaimAsync(third, IssueRepository, Token)).ThrowsExactly<ReviewConflictException>())!;
 
-        Assert.Contains("already has an issue", refused.Message, StringComparison.Ordinal);
-        Assert.Equal(1L, await store.ScalarAsync<long>("SELECT COUNT(*) AS Value FROM FindingIssuePublications WHERE Status = 'Opened'"));
+        await Assert.That(refused.Message).Contains("already has an issue", StringComparison.Ordinal);
+        await Assert.That(await store.ScalarAsync<long>("SELECT COUNT(*) AS Value FROM FindingIssuePublications WHERE Status = 'Opened'")).IsEqualTo(1L);
     }
 
-    [Fact, Trait("Requirement", "finding-comment-publication")]
+    [Test, Property("Requirement", "finding-comment-publication")]
     public async Task FindTargetAsync_ReadsRevisionsAndPullRequestOnlyWithinTheWorkspace()
     {
-        using var directory = new TemporaryDirectory();
-        Store store = await Store.CreateAsync(directory);
+        // Arrange
+        Store store = await Sut;
         FindingResponse registered = await store.Findings.RegisterAsync(Golden(), Token);
         FindingResponse withoutPullRequest = await store.Findings.RegisterAsync(Golden() with { OperationKey = "other", RevisionId = "golden-r2", PullRequest = null }, Token);
 
+        // Act
         FindingPublicationTarget target = (await store.Targets.FindTargetAsync(CatalogSeed.Workspace, new FindingId(registered.Id), Token))!;
 
-        Assert.Equal(GoldenRepository, target.RepositoryId);
-        Assert.Equal(GoldenDigest, target.CurrentRevision.Digest);
-        Assert.Same(target.InitialRevision, target.CurrentRevision);
-        Assert.Equal(new PullRequestIdentity(new PullRequestRepository("github", "acme", "native-1"), "number:42"), target.PullRequest);
-        Assert.Null((await store.Targets.FindTargetAsync(CatalogSeed.Workspace, new FindingId(withoutPullRequest.Id), Token))!.PullRequest);
-        Assert.Null(await store.Targets.FindTargetAsync(Guid.NewGuid(), new FindingId(registered.Id), Token));
-        Assert.Null(await store.Targets.FindTargetAsync(CatalogSeed.Workspace, new FindingId("absent"), Token));
+        // Assert
+        await Assert.That(target.RepositoryId).IsEqualTo(GoldenRepository);
+        await Assert.That(target.CurrentRevision.Digest).IsEqualTo(GoldenDigest);
+        await Assert.That(target.CurrentRevision).IsSameReferenceAs(target.InitialRevision);
+        await Assert.That(target.PullRequest).IsEqualTo(new PullRequestIdentity(new PullRequestRepository("github", "acme", "native-1"), "number:42"));
+        await Assert.That((await store.Targets.FindTargetAsync(CatalogSeed.Workspace, new FindingId(withoutPullRequest.Id), Token))!.PullRequest).IsNull();
+        await Assert.That(await store.Targets.FindTargetAsync(Guid.NewGuid(), new FindingId(registered.Id), Token)).IsNull();
+        await Assert.That(await store.Targets.FindTargetAsync(CatalogSeed.Workspace, new FindingId("absent"), Token)).IsNull();
     }
 
-    [Fact, Trait("Requirement", "review-storage-failures")]
+    [Test, Property("Requirement", "review-storage-failures")]
     public async Task GetAsync_StoredNoteOutsideTheLifetimeOfItsFinding_IsAStorageFailureNotInvalidInput()
     {
-        using var directory = new TemporaryDirectory();
-        Store store = await Store.CreateAsync(directory);
+        // Arrange
+        Store store = await Sut;
         FindingResponse registered = await store.Findings.RegisterAsync(Golden(), Token);
         await store.ExecuteAsync($"""
             INSERT INTO FindingNotes (FindingId, NoteId, Ordinal, Body, CreatedAt, UpdatedAt, PlacementJson)
             VALUES ({registered.Id}, 'note-1', 0, 'Written before the Finding existed.', '2020-01-01 00:00:00+00:00', '2020-01-01 00:00:00+00:00', NULL)
             """);
 
-        ReviewStorageException error = await Assert.ThrowsAsync<ReviewStorageException>(() => store.Findings.GetAsync(registered.Id, Token).AsTask());
+        // Act
+        Func<Task<FindingResponse?>> act = () => store.Findings.GetAsync(registered.Id, Token).AsTask();
 
-        Assert.Equal(ReviewStorageFailure.Unavailable, error.Failure);
-        Assert.IsType<InvalidDataException>(error.InnerException);
-        Assert.IsAssignableFrom<ArgumentException>(error.InnerException.InnerException);
+        // Assert
+        ReviewStorageException error = (await Assert.That(act).ThrowsExactly<ReviewStorageException>())!;
+
+        await Assert.That(error.Failure).IsEqualTo(ReviewStorageFailure.Unavailable);
+        await Assert.That(error.InnerException).IsTypeOf<InvalidDataException>();
+        await Assert.That(error.InnerException!.InnerException).IsAssignableTo<ArgumentException>();
     }
 
-    [Fact, Trait("Requirement", "review-storage-failures")]
+    [Test, Property("Requirement", "review-storage-failures")]
     public async Task EveryAdapter_StoreWithoutSchema_ReportsTheStoreAsUnavailable()
     {
-        using var directory = new TemporaryDirectory();
-        Store store = await Store.CreateAsync(directory, migrate: false);
+        // Arrange
+        Store store = await Store.CreateAsync(_directory, migrate: false);
         var locator = new PullRequestLocatorDto(new ProviderRepositoryDto("github", "acme", "native-1"), "number:42");
         var command = new PostFindingComment(CatalogSeed.Workspace, "finding", "revision", Guid.NewGuid(), "Body");
         var receipt = new FindingCommentReceipt(command.OperationKey, "finding", "revision", "Body", null, FindingCommentStatus.Rejected, null, "Refused.", null);
         var issue = new OpenFindingIssue(CatalogSeed.Workspace, "finding", "revision", Guid.NewGuid(), "Title", "Body", RepositoryVisibility.Private);
         var issueReceipt = new FindingIssueReceipt(issue.OperationKey, "finding", "revision", "Title", "Body", RepositoryVisibility.Private,
             FindingIssueStatus.Rejected, null, "Refused.", null);
+
+        // Act
         var operations = new Dictionary<string, Func<Task>>
         {
             ["issue claim"] = () => store.Issues.ClaimAsync(issue, IssueRepository, Token),
@@ -310,104 +350,120 @@ public sealed class ReviewsStorageContractTests
             ["flag detail"] = () => store.Query.FindFlagAsync(CatalogSeed.Workspace, "flag", Token)
         };
 
-        var escaped = new List<string>();
-        foreach ((string name, Func<Task> operation) in operations)
+        // Assert
+        foreach (Func<Task> operation in operations.Values)
         {
-            Exception? error = await Record.ExceptionAsync(operation);
-            if (error is not ReviewStorageException { Failure: ReviewStorageFailure.Unavailable, InnerException: SqliteException } failure
-                || failure.Message.Contains(directory.Path, StringComparison.Ordinal))
-            {
-                escaped.Add($"{name}: {error?.GetType().Name ?? "no failure"}");
-            }
+            ReviewStorageException failure = (await Assert.That(operation).Throws<ReviewStorageException>())!;
+            await Assert.That(failure.Failure).IsEqualTo(ReviewStorageFailure.Unavailable);
+            await Assert.That(failure.InnerException).IsTypeOf<SqliteException>();
         }
-
-        Assert.Empty(escaped);
     }
 
-    [Fact, Trait("Requirement", "review-storage-failures")]
+    [Test, Property("Requirement", "review-storage-failures")]
     public async Task CompleteAsync_ClaimThatDoesNotExist_ReportsTheStoreAsInvalid()
     {
-        using var directory = new TemporaryDirectory();
-        Store store = await Store.CreateAsync(directory);
+        // Arrange
+        Store store = await Sut;
         var receipt = new FindingCommentReceipt(Guid.NewGuid(), "finding", "revision", "Body", null, FindingCommentStatus.Rejected, null, "Refused.", null);
 
-        ReviewStorageException error = await Assert.ThrowsAsync<ReviewStorageException>(() => store.Publications.CompleteAsync(receipt, Token));
+        // Act
+        Func<Task> act = () => store.Publications.CompleteAsync(receipt, Token);
 
-        Assert.Equal(ReviewStorageFailure.Unavailable, error.Failure);
-        Assert.IsType<InvalidDataException>(error.InnerException);
+        // Assert
+        ReviewStorageException error = (await Assert.That(act).ThrowsExactly<ReviewStorageException>())!;
+
+        await Assert.That(error.Failure).IsEqualTo(ReviewStorageFailure.Unavailable);
+        await Assert.That(error.InnerException).IsTypeOf<InvalidDataException>();
     }
 
-    [Theory, Trait("Requirement", "finding-query-unicode")]
-    [InlineData("Éclair", "éCLAIR", 1L)]
-    [InlineData("Éclair", "eclair", 0L)]
-    [InlineData("100%_done", "%_", 1L)]
+    [Test, Property("Requirement", "finding-query-unicode")]
+    [Arguments("Éclair", "éCLAIR", 1L)]
+    [Arguments("Éclair", "eclair", 0L)]
+    [Arguments("100%_done", "%_", 1L)]
     public async Task SearchFunction_IsAvailableOnEveryConnectionAReviewsContextOpens(string value, string term, long expected)
     {
-        using var directory = new TemporaryDirectory();
-        Store store = await Store.CreateAsync(directory);
+        // Arrange
+        Store store = await Sut;
         // No query of the adapters has run on these connections; the function must exist anyway.
         await using ReviewsDbContext first = store.CreateContext();
         await using ReviewsDbContext second = store.CreateContext();
 
-        Assert.Equal(expected, await first.Database.SqlQuery<long>($"SELECT epic_contains({value}, {term}) AS Value").SingleAsync(Token));
-        Assert.Equal(expected, await second.Database.SqlQuery<long>($"SELECT epic_contains({value}, {term}) AS Value").SingleAsync(Token));
+        // Act
+        var actual = await first.Database.SqlQuery<long>($"SELECT epic_contains({value}, {term}) AS Value").SingleAsync(Token);
+
+        // Assert
+        await Assert.That(actual).IsEqualTo(expected);
+        await Assert.That(await second.Database.SqlQuery<long>($"SELECT epic_contains({value}, {term}) AS Value").SingleAsync(Token)).IsEqualTo(expected);
     }
 
-    [Fact, Trait("Requirement", "labs-workspace-pull-requests")]
+    [Test, Property("Requirement", "labs-workspace-pull-requests")]
     public async Task IsRetainedAsync_AnswersForOneReviewWithoutListingTheWorkspace()
     {
-        using var directory = new TemporaryDirectory();
-        Store store = await Store.CreateAsync(directory);
+        // Arrange
+        Store store = await Sut;
         var target = new PullRequestRepository("github", "acme", "native-1");
         var pullRequest = new PullRequest(target, 42, null, null, null, null, "Change", "open", false, null, null, null, null, Now);
         var locator = new PullRequestLocatorDto(new ProviderRepositoryDto("github", "acme", "native-1"), "number:42");
-        Assert.False(await store.Reviews.IsRetainedAsync(CatalogSeed.Workspace, CatalogSeed.Repository, locator, Token));
+
+        // Act
+        var actual = await store.Reviews.IsRetainedAsync(CatalogSeed.Workspace, CatalogSeed.Repository, locator, Token);
+
+        // Assert
+        await Assert.That(actual).IsFalse();
 
         await store.Reviews.SelectForReviewAsync(CatalogSeed.Workspace, CatalogSeed.Repository, pullRequest, Token);
 
-        Assert.True(await store.Reviews.IsRetainedAsync(CatalogSeed.Workspace, CatalogSeed.Repository, locator, Token));
-        Assert.False(await store.Reviews.IsRetainedAsync(CatalogSeed.Workspace, CatalogSeed.Repository, locator with { Reference = "number:43" }, Token));
-        Assert.False(await store.Reviews.IsRetainedAsync(CatalogSeed.Workspace, Guid.NewGuid(), locator, Token));
-        Assert.False(await store.Reviews.IsRetainedAsync(Guid.NewGuid(), CatalogSeed.Repository, locator, Token));
-        Assert.Equal(new PullRequestReviewReference(CatalogSeed.Repository, locator), Assert.Single(await store.Reviews.ListAsync(CatalogSeed.Workspace, Token)));
+        await Assert.That(await store.Reviews.IsRetainedAsync(CatalogSeed.Workspace, CatalogSeed.Repository, locator, Token)).IsTrue();
+        await Assert.That(await store.Reviews.IsRetainedAsync(CatalogSeed.Workspace, CatalogSeed.Repository, locator with { Reference = "number:43" }, Token)).IsFalse();
+        await Assert.That(await store.Reviews.IsRetainedAsync(CatalogSeed.Workspace, Guid.NewGuid(), locator, Token)).IsFalse();
+        await Assert.That(await store.Reviews.IsRetainedAsync(Guid.NewGuid(), CatalogSeed.Repository, locator, Token)).IsFalse();
+        await Assert.That((await store.Reviews.ListAsync(CatalogSeed.Workspace, Token)).Single()).IsEqualTo(new PullRequestReviewReference(CatalogSeed.Repository, locator));
     }
 
-    [Fact, Trait("Requirement", "review-stored-formats")]
+    [Test, Property("Requirement", "review-stored-formats")]
     public async Task FlagStates_AreStoredUnderTheirFrozenNames()
     {
-        using var directory = new TemporaryDirectory();
-        Store store = await Store.CreateAsync(directory);
+        // Arrange
+        Store store = await Sut;
         await store.Flags.RegisterAsync(Flag("raised-flag"), Token);
         await store.Flags.RegisterAsync(Flag("dismissed-flag"), Token);
 
         await store.Decisions.DecideAsync(new DecideFlag(CatalogSeed.Workspace, "dismissed-flag", "flag-dismissed-flag", FlagVerdict.Dismissed, "Decider"), Token);
 
-        Assert.Equal("Raised", await store.ScalarAsync<string>("SELECT State AS Value FROM Flags WHERE FlagId = 'raised-flag'"));
-        Assert.Equal("Dismissed", await store.ScalarAsync<string>("SELECT State AS Value FROM Flags WHERE FlagId = 'dismissed-flag'"));
-        Assert.Equal("Dismissed", await store.ScalarAsync<string>("SELECT Outcome AS Value FROM FlagDecisions WHERE FlagId = 'dismissed-flag'"));
+        // Act
+        var actual = await store.ScalarAsync<string>("SELECT State AS Value FROM Flags WHERE FlagId = 'raised-flag'");
+
+        // Assert
+        await Assert.That(actual).IsEqualTo("Raised");
+        await Assert.That(await store.ScalarAsync<string>("SELECT State AS Value FROM Flags WHERE FlagId = 'dismissed-flag'")).IsEqualTo("Dismissed");
+        await Assert.That(await store.ScalarAsync<string>("SELECT Outcome AS Value FROM FlagDecisions WHERE FlagId = 'dismissed-flag'")).IsEqualTo("Dismissed");
         ReviewSnapshot snapshot = await store.Query.ReadAsync(new ReviewQuery(CatalogSeed.Workspace), Token);
-        Assert.Equal([FlagStatus.Dismissed, FlagStatus.Raised], snapshot.Flags.Items.Select(flag => flag.Status));
+        await Assert.That(snapshot.Flags.Items.Select(flag => flag.Status)).IsEquivalentTo([FlagStatus.Dismissed, FlagStatus.Raised], CollectionOrdering.Matching);
     }
 
-    [Fact, Trait("Requirement", "review-storage-failures")]
+    [Test, Property("Requirement", "review-storage-failures")]
     public async Task FindFlagAsync_StoredStateOutsideTheFrozenNames_IsAStorageFailure()
     {
-        using var directory = new TemporaryDirectory();
-        Store store = await Store.CreateAsync(directory);
+        // Arrange
+        Store store = await Sut;
         await store.Flags.RegisterAsync(Flag("cased-flag"), Token);
         await store.ExecuteAsync($"UPDATE Flags SET State = 'raised'");
 
-        ReviewStorageException error = await Assert.ThrowsAsync<ReviewStorageException>(() => store.Query.FindFlagAsync(CatalogSeed.Workspace, "cased-flag", Token));
+        // Act
+        Func<Task<FlagDetail?>> act = () => store.Query.FindFlagAsync(CatalogSeed.Workspace, "cased-flag", Token);
 
-        Assert.Equal(ReviewStorageFailure.Unavailable, error.Failure);
-        Assert.IsType<InvalidDataException>(error.InnerException);
+        // Assert
+        ReviewStorageException error = (await Assert.That(act).ThrowsExactly<ReviewStorageException>())!;
+
+        await Assert.That(error.Failure).IsEqualTo(ReviewStorageFailure.Unavailable);
+        await Assert.That(error.InnerException).IsTypeOf<InvalidDataException>();
     }
 
-    [Fact, Trait("Requirement", "review-storage-failures")]
+    [Test, Property("Requirement", "review-storage-failures")]
     public async Task FindFindingAsync_StoredCommentStatusOutsideTheFrozenNames_IsAStorageFailure()
     {
-        using var directory = new TemporaryDirectory();
-        Store store = await Store.CreateAsync(directory);
+        // Arrange
+        Store store = await Sut;
         FindingResponse registered = await store.Findings.RegisterAsync(Golden(), Token);
         var locator = new PullRequestLocatorDto(new ProviderRepositoryDto("github", "acme", "native-1"), "number:42");
         var command = new PostFindingComment(CatalogSeed.Workspace, registered.Id, "golden-r1", Guid.NewGuid(), "Body");
@@ -415,27 +471,36 @@ public sealed class ReviewsStorageContractTests
         // The check constraint is off for this connection only, the way a damaged file gets past it.
         await store.ExecuteAsync($"PRAGMA ignore_check_constraints = ON; UPDATE FindingCommentPublications SET Status = 'uncertain'");
 
-        ReviewStorageException error = await Assert.ThrowsAsync<ReviewStorageException>(() => store.Query.FindFindingAsync(CatalogSeed.Workspace, registered.Id, Token));
+        // Act
+        Func<Task<FindingDetail?>> act = () => store.Query.FindFindingAsync(CatalogSeed.Workspace, registered.Id, Token);
 
-        Assert.Equal(ReviewStorageFailure.Unavailable, error.Failure);
-        Assert.IsType<InvalidDataException>(error.InnerException);
+        // Assert
+        ReviewStorageException error = (await Assert.That(act).ThrowsExactly<ReviewStorageException>())!;
+
+        await Assert.That(error.Failure).IsEqualTo(ReviewStorageFailure.Unavailable);
+        await Assert.That(error.InnerException).IsTypeOf<InvalidDataException>();
     }
 
-    [Fact, Trait("Requirement", "review-stored-formats")]
+    [Test, Property("Requirement", "review-stored-formats")]
     public async Task Publication_StoresItsStatusUnderTheFrozenNamesInTheColumnAndInTheReceipt()
     {
+        // Arrange
         const string StoredStatus = "SELECT Status || '|' || json_extract(ReceiptJson, '$.status') AS Value FROM FindingCommentPublications";
-        using var directory = new TemporaryDirectory();
-        Store store = await Store.CreateAsync(directory);
+        Store store = await Sut;
         FindingResponse registered = await store.Findings.RegisterAsync(Golden(), Token);
         var locator = new PullRequestLocatorDto(new ProviderRepositoryDto("github", "acme", "native-1"), "number:42");
         var command = new PostFindingComment(CatalogSeed.Workspace, registered.Id, "golden-r1", Guid.NewGuid(), "Body");
 
         FindingCommentClaim claim = await store.Publications.ClaimAsync(command, locator, Token);
-        Assert.Equal("Uncertain|Uncertain", await store.ScalarAsync<string>(StoredStatus));
+
+        // Act
+        var actual = await store.ScalarAsync<string>(StoredStatus);
+
+        // Assert
+        await Assert.That(actual).IsEqualTo("Uncertain|Uncertain");
 
         await store.Publications.CompleteAsync(claim.Receipt with { Status = FindingCommentStatus.Rejected, Message = "Refused." }, Token);
-        Assert.Equal("Rejected|Rejected", await store.ScalarAsync<string>(StoredStatus));
+        await Assert.That(await store.ScalarAsync<string>(StoredStatus)).IsEqualTo("Rejected|Rejected");
 
         FindingCommentClaim retry = await store.Publications.ClaimAsync(command, locator, Token);
         await store.Publications.CompleteAsync(retry.Receipt with
@@ -445,14 +510,14 @@ public sealed class ReviewsStorageContractTests
             Message = null,
             PostedAt = Now
         }, Token);
-        Assert.Equal("Posted|Posted", await store.ScalarAsync<string>(StoredStatus));
+        await Assert.That(await store.ScalarAsync<string>(StoredStatus)).IsEqualTo("Posted|Posted");
     }
 
-    [Fact, Trait("Requirement", "finding-comment-publication")]
+    [Test, Property("Requirement", "finding-comment-publication")]
     public async Task CompleteAsync_ReceiptThatIsAlreadyPosted_IsNotReplacedByALaterCompletion()
     {
-        using var directory = new TemporaryDirectory();
-        Store store = await Store.CreateAsync(directory);
+        // Arrange
+        Store store = await Sut;
         FindingResponse registered = await store.Findings.RegisterAsync(Golden(), Token);
         var locator = new PullRequestLocatorDto(new ProviderRepositoryDto("github", "acme", "native-1"), "number:42");
         var command = new PostFindingComment(CatalogSeed.Workspace, registered.Id, "golden-r1", Guid.NewGuid(), "Body");
@@ -466,18 +531,20 @@ public sealed class ReviewsStorageContractTests
         };
         await store.Publications.CompleteAsync(posted, Token);
 
+        // Act
         FindingCommentReceipt retained = await store.Publications.CompleteAsync(
             claim.Receipt with { Status = FindingCommentStatus.Rejected, Message = "Late refusal." }, Token);
 
-        Assert.Equal(posted, retained);
-        Assert.Equal("Posted", await store.ScalarAsync<string>("SELECT Status AS Value FROM FindingCommentPublications"));
+        // Assert
+        await Assert.That(retained).IsEqualTo(posted);
+        await Assert.That(await store.ScalarAsync<string>("SELECT Status AS Value FROM FindingCommentPublications")).IsEqualTo("Posted");
     }
 
-    [Fact, Trait("Requirement", "finding-comment-publication")]
+    [Test, Property("Requirement", "finding-comment-publication")]
     public async Task ClaimAsync_CommitThatFails_ReportsTheOutcomeAsUnknownAndStoresNoClaim()
     {
-        using var directory = new TemporaryDirectory();
-        Store store = await Store.CreateAsync(directory);
+        // Arrange
+        Store store = await Sut;
         FindingResponse registered = await store.Findings.RegisterAsync(Golden(), Token);
         var locator = new PullRequestLocatorDto(new ProviderRepositoryDto("github", "acme", "native-1"), "number:42");
         var command = new PostFindingComment(CatalogSeed.Workspace, registered.Id, "golden-r1", Guid.NewGuid(), "Body");
@@ -490,18 +557,22 @@ public sealed class ReviewsStorageContractTests
             END;
             """);
 
-        ReviewStorageException error = await Assert.ThrowsAsync<ReviewStorageException>(() =>
-            store.Publications.ClaimAsync(command, locator, Token));
+        // Act
+        Func<Task> act = () =>
+            store.Publications.ClaimAsync(command, locator, Token);
 
-        Assert.Equal(ReviewStorageFailure.OutcomeUnknown, error.Failure);
-        Assert.Equal(0, await store.ScalarAsync<int>("SELECT count(*) AS Value FROM FindingCommentPublications"));
+        // Assert
+        ReviewStorageException error = (await Assert.That(act).ThrowsExactly<ReviewStorageException>())!;
+
+        await Assert.That(error.Failure).IsEqualTo(ReviewStorageFailure.OutcomeUnknown);
+        await Assert.That(await store.ScalarAsync<int>("SELECT count(*) AS Value FROM FindingCommentPublications")).IsEqualTo(0);
     }
 
-    [Fact, Trait("Requirement", "finding-comment-publication")]
+    [Test, Property("Requirement", "finding-comment-publication")]
     public async Task CompleteAsync_CommitThatFails_ReportsTheOutcomeAsUnknownAndKeepsTheClaim()
     {
-        using var directory = new TemporaryDirectory();
-        Store store = await Store.CreateAsync(directory);
+        // Arrange
+        Store store = await Sut;
         FindingResponse registered = await store.Findings.RegisterAsync(Golden(), Token);
         var locator = new PullRequestLocatorDto(new ProviderRepositoryDto("github", "acme", "native-1"), "number:42");
         var command = new PostFindingComment(CatalogSeed.Workspace, registered.Id, "golden-r1", Guid.NewGuid(), "Body");
@@ -515,18 +586,22 @@ public sealed class ReviewsStorageContractTests
             END;
             """);
 
-        ReviewStorageException error = await Assert.ThrowsAsync<ReviewStorageException>(() =>
-            store.Publications.CompleteAsync(claim.Receipt with { Status = FindingCommentStatus.Rejected, Message = "Refused." }, Token));
+        // Act
+        Func<Task> act = () =>
+            store.Publications.CompleteAsync(claim.Receipt with { Status = FindingCommentStatus.Rejected, Message = "Refused." }, Token);
 
-        Assert.Equal(ReviewStorageFailure.OutcomeUnknown, error.Failure);
-        Assert.Equal("Uncertain", await store.ScalarAsync<string>("SELECT Status AS Value FROM FindingCommentPublications"));
+        // Assert
+        ReviewStorageException error = (await Assert.That(act).ThrowsExactly<ReviewStorageException>())!;
+
+        await Assert.That(error.Failure).IsEqualTo(ReviewStorageFailure.OutcomeUnknown);
+        await Assert.That(await store.ScalarAsync<string>("SELECT Status AS Value FROM FindingCommentPublications")).IsEqualTo("Uncertain");
     }
 
-    [Fact, Trait("Requirement", "review-read-side")]
+    [Test, Property("Requirement", "review-read-side")]
     public async Task Reads_LoadRowsWithoutTrackingThem()
     {
-        using var directory = new TemporaryDirectory();
-        Store store = await Store.CreateAsync(directory);
+        // Arrange
+        Store store = await Sut;
         FindingResponse registered = await store.Findings.RegisterAsync(Golden(), Token);
         await store.Flags.RegisterAsync(Flag("read-flag"), Token);
         int trackedByWrites = store.TrackedEntities;
@@ -537,53 +612,69 @@ public sealed class ReviewsStorageContractTests
         RetainedFinding? retained = await store.FindingStorage.FindAsync(registered.Id, Token);
         await store.FindingStorage.QueryAsync(null, Token);
         FindingPublicationTarget? target = await store.Targets.FindTargetAsync(CatalogSeed.Workspace, new FindingId(registered.Id), Token);
+
+        // Act
         await store.Reviews.ListAsync(CatalogSeed.Workspace, Token);
 
+        // Assert
         // The writes above did track rows, so the probe sees tracking when it happens.
-        Assert.True(trackedByWrites > 0);
-        Assert.Equal(trackedByWrites, store.TrackedEntities);
-        Assert.NotNull(finding);
-        Assert.NotNull(flag);
-        Assert.NotNull(retained);
-        Assert.NotNull(target);
+        await Assert.That(trackedByWrites > 0).IsTrue();
+        await Assert.That(store.TrackedEntities).IsEqualTo(trackedByWrites);
+        await Assert.That(finding).IsNotNull();
+        await Assert.That(flag).IsNotNull();
+        await Assert.That(retained).IsNotNull();
+        await Assert.That(target).IsNotNull();
     }
 
-    [Fact, Trait("Requirement", "review-storage-failures")]
+    [Test, Property("Requirement", "review-storage-failures")]
     public async Task BeginRegistrationAsync_LimitedHostWhoseCatalogCannotBeRead_ReportsTheStoreAsUnavailable()
     {
-        using var directory = new TemporaryDirectory();
-        Store store = await Store.CreateAsync(directory);
+        // Arrange
+        Store store = await Sut;
         var storage = new SqliteFindingStorageService(store.UnitOfWork, new UnreadableCatalog());
 
-        ReviewStorageException error = await Assert.ThrowsAsync<ReviewStorageException>(() =>
-            storage.BeginRegistrationAsync(new OperationKey("operation"), CatalogSeed.Repository, Token));
+        // Act
+        Func<Task> act = () =>
+            storage.BeginRegistrationAsync(new OperationKey("operation"), CatalogSeed.Repository, Token);
 
-        Assert.Equal(ReviewStorageFailure.Unavailable, error.Failure);
-        Assert.IsType<SqliteException>(error.InnerException);
+        // Assert
+        ReviewStorageException error = (await Assert.That(act).ThrowsExactly<ReviewStorageException>())!;
+
+        await Assert.That(error.Failure).IsEqualTo(ReviewStorageFailure.Unavailable);
+        await Assert.That(error.InnerException).IsTypeOf<SqliteException>();
     }
 
-    [Fact, Trait("Requirement", "review-storage-failures")]
+    [Test, Property("Requirement", "review-storage-failures")]
     public async Task BeginRegistrationAsync_RepositoryOutsideTheHostLimit_IsRefusedWithoutTheWriterLock()
     {
-        using var directory = new TemporaryDirectory();
-        Store store = await Store.CreateAsync(directory);
+        // Arrange
+        Store store = await Sut;
         var storage = new SqliteFindingStorageService(store.UnitOfWork, new LimitedEmptyCatalog());
         // Another writer holds the lock for the whole call. A refusal that asked for the lock would wait for it and fail.
         await using ReviewsDbContext holder = store.CreateContext();
         await holder.Database.OpenConnectionAsync(Token);
         await using SqliteTransaction held = ((SqliteConnection)holder.Database.GetDbConnection()).BeginTransaction(deferred: false);
 
-        await Assert.ThrowsAsync<ReviewValidationException>(() =>
-            storage.BeginRegistrationAsync(new OperationKey("operation"), CatalogSeed.Repository, Token));
+        // Act
+        Func<Task> act = () =>
+            storage.BeginRegistrationAsync(new OperationKey("operation"), CatalogSeed.Repository, Token);
+
+        // Assert
+        await Assert.That(act).ThrowsExactly<ReviewValidationException>();
     }
 
-    [Fact, Trait("Requirement", "module-composition")]
-    public void AddReviewsPersistence_ReturnsTheCollectionAndRejectsABlankPath()
+    [Test, Property("Requirement", "module-composition")]
+    public async Task AddReviewsPersistence_ReturnsTheCollectionAndRejectsABlankPath()
     {
+        // Arrange
         var services = new ServiceCollection();
 
-        Assert.Same(services, services.AddReviewsPersistence(Path.Combine(Path.GetTempPath(), "unused.db")));
-        Assert.Throws<ArgumentException>(() => services.AddReviewsPersistence(" "));
+        // Act
+        IServiceCollection actual = services.AddReviewsPersistence(Path.Combine(Path.GetTempPath(), "unused.db"));
+
+        // Assert
+        await Assert.That(actual).IsSameReferenceAs(services);
+        await Assert.That(() => services.AddReviewsPersistence(" ")).ThrowsExactly<ArgumentException>();
     }
 
     private static RegisterFlag Flag(string id) => new(id, CatalogSeed.Workspace, CatalogSeed.Repository, "Flag title", "Flag description",
@@ -652,7 +743,7 @@ public sealed class ReviewsStorageContractTests
             string path = Path.Combine(directory.Path, "reviews.db");
             if (migrate)
             {
-                await EpicDatabaseMigrator.ApplyAsync(path, Token);
+                await Epic.Testing.TestDatabase.CreateAsync(path, Token);
                 await CatalogSeed.EnsureRepositoryAsync(path, cancellationToken: Token);
                 await CatalogSeed.EnsureRepositoryAsync(path, GoldenRepository, Token);
             }

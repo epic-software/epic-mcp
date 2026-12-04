@@ -1,14 +1,13 @@
 using Epic.Testing;
 using Epic.Workspace;
 using Epic.Workspace.Contracts;
-using Xunit;
 
 namespace Epic.UnitTests;
 
 /// <summary>
 /// Exercises checkout admission and link validation through the real <see cref="WorkspaceHostedCommitVerifier"/> and owned port doubles.
 /// </summary>
-[Trait("Requirement", "hosted-commit-verification")]
+[Property("Requirement", "hosted-commit-verification")]
 public sealed class WorkspaceHostedCommitVerifierTests
 {
     private static readonly Guid s_workspace = new("10000000-0000-0000-0000-000000000010");
@@ -50,11 +49,11 @@ public sealed class WorkspaceHostedCommitVerifierTests
     /// <summary>
     /// An unresolved or ambiguous binding cannot select a provider connection.
     /// </summary>
-    [Theory]
-    [InlineData(BindingCase.Unresolved)]
-    [InlineData(BindingCase.UnresolvedMirror)]
-    [InlineData(BindingCase.DifferentConnection)]
-    [InlineData(BindingCase.DifferentRepository)]
+    [Test]
+    [Arguments(BindingCase.Unresolved)]
+    [Arguments(BindingCase.UnresolvedMirror)]
+    [Arguments(BindingCase.DifferentConnection)]
+    [Arguments(BindingCase.DifferentRepository)]
     public async Task VerifyAsync_HostedBindingsDoNotIdentifyOneRepository_StopsBeforeConnectionLookup(BindingCase binding)
     {
         HostedRepository[] retained = binding switch
@@ -69,37 +68,37 @@ public sealed class WorkspaceHostedCommitVerifierTests
 
         HostedCommitVerification result = await fixture.VerifyAsync();
 
-        Assert.Equal(HostedCommitStatus.Unavailable, result.Status);
-        Assert.Null(result.Source);
-        Assert.Equal(["checkout"], fixture.Calls);
+        await Assert.That(result.Status).IsEqualTo(HostedCommitStatus.Unavailable);
+        await Assert.That(result.Source).IsNull();
+        await Assert.That(fixture.Calls).IsEquivalentTo(["checkout"], CollectionOrdering.Matching);
     }
 
     /// <summary>
     /// Bad commit input stops verification before any checkout, connection or provider read.
     /// </summary>
-    [Theory]
-    [InlineData("a123456")]
-    [InlineData("z123456789012345678901234567890123456789")]
+    [Test]
+    [Arguments("a123456")]
+    [Arguments("z123456789012345678901234567890123456789")]
     [EpicRequirement("BR-REVIEW-PROVENANCE")]
     public async Task VerifyAsync_CommitIsNotAFullObjectId_RejectsBeforeCheckoutAccess(string commit)
     {
         var fixture = new Fixture([s_pin]);
 
-        await Assert.ThrowsAsync<ArgumentException>(nameof(commit), () => fixture.VerifyAsync(commit));
+        await Assert.That(() => fixture.VerifyAsync(commit)).ThrowsExactly<ArgumentException>().WithParameterName(nameof(commit));
 
-        Assert.Empty(fixture.Calls);
+        await Assert.That(fixture.Calls).IsEmpty();
     }
 
     /// <summary>
     /// Covers each provider failure so a new classification needs an explicit verification policy.
     /// </summary>
-    public static TheoryData<WorkspaceProviderFailure> ProviderFailures => new(Enum.GetValues<WorkspaceProviderFailure>());
+    public static WorkspaceProviderFailure[] ProviderFailures() => Enum.GetValues<WorkspaceProviderFailure>();
 
     /// <summary>
     /// A classified failure at the exact-commit port leaves hosted provenance unavailable.
     /// </summary>
-    [Theory]
-    [MemberData(nameof(ProviderFailures))]
+    [Test]
+    [MethodDataSource(nameof(ProviderFailures))]
     [EpicRequirement("BR-REVIEW-PROVENANCE")]
     public async Task VerifyAsync_CommitReaderReportsProviderFailure_LeavesSourceUnavailable(WorkspaceProviderFailure failure)
     {
@@ -115,62 +114,63 @@ public sealed class WorkspaceHostedCommitVerifierTests
 
         HostedCommitVerification result = await fixture.VerifyAsync();
 
-        Assert.Equal(HostedCommitStatus.Unavailable, result.Status);
-        Assert.Null(result.Source);
-        Assert.Equal(["checkout", "connection", "origin", "resolve", "commit"], fixture.Calls);
+        await Assert.That(result.Status).IsEqualTo(HostedCommitStatus.Unavailable);
+        await Assert.That(result.Source).IsNull();
+        await Assert.That(fixture.Calls).IsEquivalentTo(["checkout", "connection", "origin", "resolve", "commit"], CollectionOrdering.Matching);
     }
 
     /// <summary>
     /// An unexpected adapter failure propagates with its original identity.
     /// </summary>
-    [Fact]
+    [Test]
     public async Task VerifyAsync_CommitReaderThrowsUnexpectedFailure_PreservesTheException()
     {
         var fault = new InvalidOperationException("Adapter encountered an unexpected state.");
         Fixture fixture = ArrangeGitHubCommitFailure(fault);
 
-        InvalidOperationException error = await Assert.ThrowsAsync<InvalidOperationException>(() => fixture.VerifyAsync());
+        InvalidOperationException error = (await Assert.That(() => fixture.VerifyAsync()).ThrowsExactly<InvalidOperationException>())!;
 
-        Assert.Same(fault, error);
-        Assert.Equal(["checkout", "connection", "origin", "resolve", "commit"], fixture.Calls);
+        await Assert.That(error).IsSameReferenceAs(fault);
+        await Assert.That(fixture.Calls).IsEquivalentTo(["checkout", "connection", "origin", "resolve", "commit"], CollectionOrdering.Matching);
     }
 
     /// <summary>
     /// A valid binding alone cannot authorize an origin or provider read without its connection.
     /// </summary>
-    [Fact]
+    [Test]
     public async Task VerifyAsync_ConnectionIsMissing_StopsBeforeReadingOrigin()
     {
         var fixture = new Fixture([s_pin]) { Connection = null };
 
         HostedCommitVerification result = await fixture.VerifyAsync();
 
-        Assert.Equal(HostedCommitStatus.Unavailable, result.Status);
-        Assert.Null(result.Source);
-        Assert.Equal(["checkout", "connection"], fixture.Calls);
+        await Assert.That(result.Status).IsEqualTo(HostedCommitStatus.Unavailable);
+        await Assert.That(result.Source).IsNull();
+        await Assert.That(fixture.Calls).IsEquivalentTo(["checkout", "connection"], CollectionOrdering.Matching);
     }
 
     /// <summary>
     /// A checkout without an origin cannot select a hosted repository.
     /// </summary>
-    [Fact]
+    [Test]
     public async Task VerifyAsync_OriginIsMissing_StopsBeforeProviderLookup()
     {
         var fixture = new Fixture([s_pin]);
 
         HostedCommitVerification result = await fixture.VerifyAsync();
 
-        Assert.Equal(HostedCommitStatus.Unavailable, result.Status);
-        Assert.Null(result.Source);
-        Assert.Equal(["checkout", "connection", "origin"], fixture.Calls);
+        await Assert.That(result.Status).IsEqualTo(HostedCommitStatus.Unavailable);
+        await Assert.That(result.Source).IsNull();
+        await Assert.That(fixture.Calls).IsEquivalentTo(["checkout", "connection", "origin"], CollectionOrdering.Matching);
     }
 
     /// <summary>
     /// A confirmed commit keeps its hosted identity when the resolver supplies unusable browser metadata.
     /// </summary>
-    [Theory]
-    [InlineData("https://dev.azure.com/northwind", "https://dev.azure.com/northwind-east/Sales/_git/Billing")]
-    [InlineData("northwind/", "https://dev.azure.com/northwind/Sales/_git/Billing")]
+    [Test]
+    [Arguments("https://dev.azure.com/northwind", "https://dev.azure.com/northwind-east/Sales/_git/Billing")]
+    [Arguments("northwind/", "https://dev.azure.com/northwind/Sales/_git/Billing")]
+    [Arguments("https://dev.azure.com/another", "https://dev.azure.com/another/Sales/_git/Billing")]
     [EpicRequirement("BR-REVIEW-PROVENANCE")]
     public async Task VerifyAsync_BrowserMetadataCannotBeUsed_RetainsTheVerifiedSourceWithoutLink(string browserService, string browserRepository)
     {
@@ -191,9 +191,9 @@ public sealed class WorkspaceHostedCommitVerifierTests
 
         HostedCommitVerification result = await fixture.VerifyAsync();
 
-        Assert.Equal(HostedCommitStatus.Verified, result.Status);
-        Assert.Equal(new VerifiedHostedCommit(identity, endpoint, Commit, CommitUrl: null), result.Source);
-        Assert.Equal(["checkout", "connection", "origin", "resolve", "commit", "origin", "checkout"], fixture.Calls);
+        await Assert.That(result.Status).IsEqualTo(HostedCommitStatus.Verified);
+        await Assert.That(result.Source).IsEqualTo(new VerifiedHostedCommit(identity, new Uri("https://dev.azure.com/northwind/"), Commit, CommitUrl: null));
+        await Assert.That(fixture.Calls).IsEquivalentTo(["checkout", "connection", "origin", "resolve", "commit", "origin", "checkout"], CollectionOrdering.Matching);
     }
 
     private static Fixture ArrangeGitHubCommitFailure(Exception fault)
@@ -209,7 +209,7 @@ public sealed class WorkspaceHostedCommitVerifierTests
 
     private sealed class Fixture(IReadOnlyList<HostedRepository> remotes)
     {
-        private readonly CancellationToken _token = TestContext.Current.CancellationToken;
+        private readonly CancellationToken _token = TestContext.Current!.Execution.CancellationToken;
 
         /// <summary>
         /// Provides the connection visible to the caller.
@@ -259,7 +259,11 @@ public sealed class WorkspaceHostedCommitVerifierTests
             /// </summary>
             public HostedCheckoutSnapshot ReadCheckout(Guid workspaceId, Guid repositoryId, CancellationToken cancellationToken)
             {
-                Assert.Equal((s_workspace, s_repository, fixture._token), (workspaceId, repositoryId, cancellationToken));
+                if ((workspaceId, repositoryId, cancellationToken) != (s_workspace, s_repository, fixture._token))
+                {
+                    throw Unexpected();
+                }
+
                 fixture.Calls.Add("checkout");
                 return new HostedCheckoutSnapshot(Path, "retained-state") { HostedRepositories = remotes };
             }
@@ -278,7 +282,11 @@ public sealed class WorkspaceHostedCommitVerifierTests
             /// </summary>
             public WorkspaceProviderConnection? Find(Guid workspaceId, Guid connectionId, CancellationToken cancellationToken)
             {
-                Assert.Equal((s_workspace, s_connection, fixture._token), (workspaceId, connectionId, cancellationToken));
+                if ((workspaceId, connectionId, cancellationToken) != (s_workspace, s_connection, fixture._token))
+                {
+                    throw Unexpected();
+                }
+
                 fixture.Calls.Add("connection");
                 return fixture.Connection;
             }
@@ -302,7 +310,11 @@ public sealed class WorkspaceHostedCommitVerifierTests
             /// </summary>
             public Task<string?> ReadAsync(string checkoutPath, CancellationToken cancellationToken)
             {
-                Assert.Equal((Path, fixture._token), (checkoutPath, cancellationToken));
+                if ((checkoutPath, cancellationToken) != (Path, fixture._token))
+                {
+                    throw Unexpected();
+                }
+
                 fixture.Calls.Add("origin");
                 return Task.FromResult(fixture.Origin);
             }
@@ -316,7 +328,11 @@ public sealed class WorkspaceHostedCommitVerifierTests
             public Task<HostedRemoteIdentity?> ResolveOriginAsync(WorkspaceProviderConnection connection, string origin,
                 CancellationToken cancellationToken)
             {
-                Assert.Equal((fixture.Connection, fixture.Origin, fixture._token), (connection, origin, cancellationToken));
+                if ((connection, origin, cancellationToken) != (fixture.Connection, fixture.Origin, fixture._token))
+                {
+                    throw Unexpected();
+                }
+
                 fixture.Calls.Add("resolve");
                 return Task.FromResult<HostedRemoteIdentity?>(fixture.Observed ?? throw Unexpected());
             }
@@ -328,8 +344,11 @@ public sealed class WorkspaceHostedCommitVerifierTests
                 CancellationToken cancellationToken)
             {
                 HostedRemoteIdentity observed = fixture.Observed ?? throw Unexpected();
-                Assert.Equal((fixture.Connection, observed.Identity.NativeRepositoryId, Commit, fixture._token),
-                    (connection, nativeRepositoryId, commit.Value, cancellationToken));
+                if ((connection, nativeRepositoryId, commit.Value, cancellationToken) != (fixture.Connection, observed.Identity.NativeRepositoryId, Commit, fixture._token))
+                {
+                    throw Unexpected();
+                }
+
                 fixture.Calls.Add("commit");
                 return fixture.CommitFailure is { } error
                     ? Task.FromException<HostedCommitMatch?>(error)

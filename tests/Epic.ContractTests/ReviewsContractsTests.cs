@@ -4,35 +4,50 @@ using Epic.Reviews.Contracts;
 using Epic.Reviews.Contracts.PullRequests;
 using Epic.Reviews.Contracts.Repositories;
 using Epic.Workspace.Contracts;
-using Xunit;
 
 namespace Epic.ContractTests;
 
-[Trait("Requirement", "reviews-contracts")]
+[Property("Requirement", "reviews-contracts")]
 public sealed class ReviewsContractsTests
 {
-    [Fact]
-    public void PublishedReviewApi_HasOneOwnerWithoutAliasesInTransportOrProviderContracts()
+    private static Assembly Sut => typeof(IReviewQueryService).Assembly;
+
+    [Test]
+    public async Task PublishedReviewApi_HasOneOwnerWithoutAliasesInTransportOrProviderContracts()
     {
-        Assembly assembly = typeof(IReviewQueryService).Assembly;
-        Assert.Equal("Epic.Reviews.Contracts", assembly.GetName().Name);
-        Assert.Same(assembly, typeof(IFlagDecisionService).Assembly);
-        Assert.Same(assembly, typeof(PullRequestSummary).Assembly);
-        Assert.Same(assembly, typeof(PullRequestReviewReference).Assembly);
+        // Arrange
+        Assembly assembly = Sut;
+
+        // Act
+        var actual = assembly.GetName().Name;
+
+        // Assert
+        await Assert.That(actual).IsEqualTo("Epic.Reviews.Contracts");
+        await Assert.That(typeof(IFlagDecisionService).Assembly).IsSameReferenceAs(assembly);
+        await Assert.That(typeof(PullRequestSummary).Assembly).IsSameReferenceAs(assembly);
+        await Assert.That(typeof(PullRequestReviewReference).Assembly).IsSameReferenceAs(assembly);
         foreach (Type type in assembly.GetExportedTypes())
         {
-            Assert.True(type.Namespace == "Epic.Reviews.Contracts" || type.Namespace?.StartsWith("Epic.Reviews.Contracts.", StringComparison.Ordinal) == true);
-            Assert.Null(typeof(IMcpModule).Assembly.GetType("Epic.Mcp." + type.Name));
+            await Assert.That(type.Namespace == "Epic.Reviews.Contracts" || type.Namespace?.StartsWith("Epic.Reviews.Contracts.", StringComparison.Ordinal) == true).IsTrue();
+            await Assert.That(typeof(IMcpModule).Assembly.GetType("Epic.Mcp." + type.Name)).IsNull();
         }
-        Assert.Equal("Epic.Workspace.Contracts", typeof(ProviderRepositoryDto).Assembly.GetName().Name);
-        Assert.NotSame(typeof(ProviderRepositoryDto).Assembly, typeof(PullRequestSnapshotDto).Assembly);
-        Assert.NotSame(typeof(ProviderRepositoryDto).Assembly, typeof(PullRequestEvidenceDto).Assembly);
+        await Assert.That(typeof(ProviderRepositoryDto).Assembly.GetName().Name).IsEqualTo("Epic.Workspace.Contracts");
+        await Assert.That(typeof(PullRequestSnapshotDto).Assembly).IsNotSameReferenceAs(typeof(ProviderRepositoryDto).Assembly);
+        await Assert.That(typeof(PullRequestEvidenceDto).Assembly).IsNotSameReferenceAs(typeof(ProviderRepositoryDto).Assembly);
     }
 
-    [Fact]
-    public void PublishedReviewApi_HasNoDomainPersistenceApplicationOrTransportDependency()
+    [Test]
+    public async Task PublishedReviewApi_HasNoDomainPersistenceApplicationOrTransportDependency()
     {
-        AssemblyName[] references = typeof(IReviewQueryService).Assembly.GetReferencedAssemblies();
-        Assert.All(references, reference => Assert.True(reference.Name == "Epic.Workspace.Contracts" || reference.Name!.StartsWith("System.", StringComparison.Ordinal)));
+        // Arrange
+
+        // Act
+        AssemblyName[] references = Sut.GetReferencedAssemblies();
+
+        // Assert
+        foreach (AssemblyName reference in references)
+        {
+            await Assert.That(reference.Name == "Epic.Workspace.Contracts" || reference.Name!.StartsWith("System.", StringComparison.Ordinal)).IsTrue();
+        }
     }
 }

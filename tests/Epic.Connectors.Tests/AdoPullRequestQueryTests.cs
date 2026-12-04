@@ -5,7 +5,6 @@ using Epic.Reviews.Contracts.Comments;
 using Epic.Reviews.Contracts.PullRequests;
 using Microsoft.TeamFoundation.Policy.WebApi;
 using Microsoft.TeamFoundation.SourceControl.WebApi;
-using Xunit;
 
 namespace Epic.Connectors.Tests;
 
@@ -13,141 +12,170 @@ namespace Epic.Connectors.Tests;
 /// Pins the Azure DevOps read path: what the three queries project, and which inputs stop before settings,
 /// credentials or a connection.
 /// </summary>
-[Trait("Requirement", "ado-pull-request-adapters")]
-public sealed class AdoPullRequestQueryTests
+[Property("Requirement", "ado-pull-request-adapters")]
+public sealed class AdoPullRequestQueryTests : IDisposable
 {
+    private readonly AdoTestApi _api = new();
+    private IPullRequestQueryService Sut => _api.CreateQueries();
+    public void Dispose() => _api.Dispose();
+
     /// <summary>
     /// Projects list, metadata and detail from the provider. Each call opens one connection, uses the Git
     /// client for metadata and both Git and policy clients for detail, then disposes the connection.
     /// </summary>
-    [Fact]
+    [Test]
     public async Task Queries_ProjectOverviewMetadataAndEvidenceThroughOwnedConnections()
     {
-        using var api = new AdoTestApi();
+        // Arrange
         using var cancellation = new CancellationTokenSource();
-        api.Signal = cancellation.Token;
-        IPullRequestQueryService service = api.CreateQueries();
+        _api.Signal = cancellation.Token;
+        IPullRequestQueryService service = Sut;
 
-        PullRequestPreviewDto listed = Assert.Single(await service.ListActiveAsync(AdoTestApi.Origin, cancellation.Token));
+        // Act
+        IReadOnlyList<PullRequestPreviewDto> actual = await service.ListActiveAsync(AdoTestApi.Origin, cancellation.Token);
+
+        // Assert
+        PullRequestPreviewDto listed = await Assert.That(actual).HasSingleItem();
         PullRequestPreviewDto selected = await service.GetAsync(AdoTestApi.Origin, AdoTestApi.Identity, cancellation.Token);
         (PullRequestSnapshotDto observation, PullRequestEvidenceDto evidence) =
             await service.GetDetailsAsync(AdoTestApi.Origin, AdoTestApi.Identity, cancellation.Token);
 
-        Assert.Equal(AdoTestApi.Identity, listed.Observation.Identity);
-        Assert.Equal(AdoTestApi.Identity, selected.Observation.Identity);
-        Assert.Equal(AdoTestApi.Identity, observation.Identity);
-        Assert.Equal("Provider description", selected.Description);
-        Assert.Equal("refs/heads/topic", observation.SourceRefName);
-        Assert.Equal("refs/heads/main", observation.TargetRefName);
-        Assert.Equal("Author", evidence.CreatedBy);
-        Assert.Equal("head", Assert.Single(evidence.Commits).Id);
-        PullRequestChangeDto change = Assert.Single(evidence.Changes);
-        Assert.Equal("/src/file.cs", change.Path);
-        Assert.Equal(2, change.AddedLines);
-        Assert.Equal("https://dev.azure.com/example/Project/_git/Repository/pullrequest/42?_a=files&path=%2Fsrc%2Ffile.cs", change.WebUrl);
-        Assert.Equal(10, Assert.Single(evidence.Reviewers).Vote);
-        Assert.True(evidence.Reviewers[0].IsRequired);
-        Assert.True(Assert.Single(evidence.Policies).IsBlocking);
-        Assert.Equal(2, evidence.RequiredApprovals);
-        Assert.Equal(1, evidence.CommentCount);
-        Assert.Equal(1, evidence.ActiveThreads);
-        Assert.Equal(0, evidence.ResolvedThreads);
-        Assert.Equal(3, api.Connections.Count);
-        Assert.Equal(new[] { typeof(GitHttpClient) }, api.Connections[0].Clients);
-        Assert.Equal(new[] { typeof(GitHttpClient) }, api.Connections[1].Clients);
-        Assert.Equal(new[] { typeof(GitHttpClient), typeof(PolicyHttpClient) }, api.Connections[2].Clients);
-        Assert.All(api.Connections, connection => Assert.True(connection.IsDisposed));
+        await Assert.That(listed.Observation.Identity).IsEqualTo(AdoTestApi.Identity);
+        await Assert.That(selected.Observation.Identity).IsEqualTo(AdoTestApi.Identity);
+        await Assert.That(observation.Identity).IsEqualTo(AdoTestApi.Identity);
+        await Assert.That(selected.Description).IsEqualTo("Provider description");
+        await Assert.That(observation.SourceRefName).IsEqualTo("refs/heads/topic");
+        await Assert.That(observation.TargetRefName).IsEqualTo("refs/heads/main");
+        await Assert.That(evidence.CreatedBy).IsEqualTo("Author");
+        await Assert.That((evidence.Commits.Single()).Id).IsEqualTo("head");
+        PullRequestChangeDto change = await Assert.That(evidence.Changes).HasSingleItem();
+        await Assert.That(change.Path).IsEqualTo("/src/file.cs");
+        await Assert.That(change.AddedLines).IsEqualTo(2);
+        await Assert.That(change.WebUrl).IsEqualTo("https://dev.azure.com/example/Project/_git/Repository/pullrequest/42?_a=files&path=%2Fsrc%2Ffile.cs");
+        await Assert.That((evidence.Reviewers.Single()).Vote).IsEqualTo(10);
+        await Assert.That(evidence.Reviewers[0].IsRequired).IsTrue();
+        await Assert.That((evidence.Policies.Single()).IsBlocking).IsTrue();
+        await Assert.That(evidence.RequiredApprovals).IsEqualTo(2);
+        await Assert.That(evidence.CommentCount).IsEqualTo(1);
+        await Assert.That(evidence.ActiveThreads).IsEqualTo(1);
+        await Assert.That(evidence.ResolvedThreads).IsEqualTo(0);
+        await Assert.That(_api.Connections.Count).IsEqualTo(3);
+        await Assert.That(_api.Connections[0].Clients).IsEquivalentTo(new[] { typeof(GitHttpClient) }, CollectionOrdering.Matching);
+        await Assert.That(_api.Connections[1].Clients).IsEquivalentTo(new[] { typeof(GitHttpClient) }, CollectionOrdering.Matching);
+        await Assert.That(_api.Connections[2].Clients).IsEquivalentTo(new[] { typeof(GitHttpClient), typeof(PolicyHttpClient) }, CollectionOrdering.Matching);
+        foreach (AdoTestApi.Connection connection in _api.Connections)
+        {
+            await Assert.That(connection.IsDisposed).IsTrue();
+        }
     }
 
     /// <summary>
     /// Stamps the list, the preview and the detail with the time of the connector's clock.
     /// </summary>
-    [Fact]
+    [Test]
     public async Task Queries_StampObservationsWithTheConnectorsClock()
     {
+        // Arrange
         var now = new DateTimeOffset(2026, 11, 15, 12, 30, 0, TimeSpan.Zero);
-        using var api = new AdoTestApi { Clock = new FixedClock(now) };
-        IPullRequestQueryService service = api.CreateQueries();
+        _api.Clock = new FixedClock(now);
+        IPullRequestQueryService service = Sut;
 
-        PullRequestPreviewDto listed = Assert.Single(await service.ListActiveAsync(AdoTestApi.Origin, CancellationToken.None));
+        // Act
+        IReadOnlyList<PullRequestPreviewDto> actual = await service.ListActiveAsync(AdoTestApi.Origin, CancellationToken.None);
+
+        // Assert
+        PullRequestPreviewDto listed = await Assert.That(actual).HasSingleItem();
         PullRequestPreviewDto selected = await service.GetAsync(AdoTestApi.Origin, AdoTestApi.Identity, CancellationToken.None);
         (PullRequestSnapshotDto observation, _) = await service.GetDetailsAsync(AdoTestApi.Origin, AdoTestApi.Identity, CancellationToken.None);
 
-        Assert.Equal(now, listed.Observation.ObservedAtUtc);
-        Assert.Equal(now, selected.Observation.ObservedAtUtc);
-        Assert.Equal(now, observation.ObservedAtUtc);
+        await Assert.That(listed.Observation.ObservedAtUtc).IsEqualTo(now);
+        await Assert.That(selected.Observation.ObservedAtUtc).IsEqualTo(now);
+        await Assert.That(observation.ObservedAtUtc).IsEqualTo(now);
     }
 
     /// <summary>
     /// Refuses an identity whose organization is no Azure DevOps address as invalid input, before settings or
     /// the token are read.
     /// </summary>
-    [Theory]
-    [InlineData("https://github.com/example")]
-    [InlineData("https://dev.azure.com/example/project")]
-    [InlineData("http://dev.azure.com/example")]
-    [InlineData("example")]
+    [Test]
+    [Arguments("https://github.com/example")]
+    [Arguments("https://dev.azure.com/example/project")]
+    [Arguments("http://dev.azure.com/example")]
+    [Arguments("example")]
     public async Task Operations_RejectAnIdentityOfAnotherHostBeforeSettings(string organization)
     {
-        using var api = new AdoTestApi();
+        // Arrange
         PullRequestLocatorDto identity = AdoTestApi.Identity with
         {
             Repository = AdoTestApi.Identity.Repository with { Organization = organization }
         };
 
-        PullRequestAccessException failure = await Assert.ThrowsAsync<PullRequestAccessException>(() =>
-            api.CreateQueries().GetAsync(AdoTestApi.Origin, identity, CancellationToken.None));
+        // Act
+        Func<Task> act = () =>
+            Sut.GetAsync(AdoTestApi.Origin, identity, CancellationToken.None);
 
-        Assert.Equal(PullRequestFailureKind.Validation, failure.Kind);
-        Assert.Equal(0, api.SettingsReads);
-        Assert.Equal(0, api.TokenReads);
+        // Assert
+        PullRequestAccessException failure = (await Assert.That(act).ThrowsExactly<PullRequestAccessException>())!;
+
+        await Assert.That(failure.Kind).IsEqualTo(PullRequestFailureKind.Validation);
+        await Assert.That(_api.SettingsReads).IsEqualTo(0);
+        await Assert.That(_api.TokenReads).IsEqualTo(0);
     }
 
     /// <summary>
     /// Accepts the repository GUID in D, N and B format and always answers with the canonical identity.
     /// </summary>
-    [Theory]
-    [InlineData("D")]
-    [InlineData("N")]
-    [InlineData("B")]
+    [Test]
+    [Arguments("D")]
+    [Arguments("N")]
+    [Arguments("B")]
     public async Task Queries_AcceptEquivalentNativeEncodingsAndReturnCanonicalIdentity(string guidFormat)
     {
-        using var api = new AdoTestApi();
+        // Arrange
         var identity = new PullRequestLocatorDto(
             new("ado", "https://example.visualstudio.com",
                 AdoTestApi.RepositoryId.ToString(guidFormat).ToUpperInvariant()), "number:00042");
 
-        PullRequestPreviewDto selected = await api.CreateQueries().GetAsync(
-            AdoTestApi.Origin, identity, CancellationToken.None);
-        (PullRequestSnapshotDto observation, _) = await api.CreateQueries().GetDetailsAsync(
+        PullRequestPreviewDto selected = await Sut.GetAsync(
             AdoTestApi.Origin, identity, CancellationToken.None);
 
-        Assert.Equal(AdoTestApi.Identity, selected.Observation.Identity);
-        Assert.Equal(AdoTestApi.Identity, observation.Identity);
+        // Act
+        (PullRequestSnapshotDto observation, _) = await Sut.GetDetailsAsync(
+            AdoTestApi.Origin, identity, CancellationToken.None);
+
+        // Assert
+        await Assert.That(selected.Observation.Identity).IsEqualTo(AdoTestApi.Identity);
+        await Assert.That(observation.Identity).IsEqualTo(AdoTestApi.Identity);
     }
 
     /// <summary>
     /// Reports an identity mismatch when the provider answers with another repository or pull request number.
     /// </summary>
-    [Theory]
-    [InlineData(false)]
-    [InlineData(true)]
+    [Test]
+    [Arguments(false)]
+    [Arguments(true)]
     public async Task Queries_RejectAnotherRepositoryOrRequestWithIdentityMismatch(bool details)
     {
-        foreach (string mismatch in new[] { "repository", "number" })
+        // Arrange
+
+        // Act
+        var entries = new[] { "repository", "number" };
+
+        // Assert
+        foreach (string mismatch in entries)
         {
             using var api = new AdoTestApi();
             api.Git.ReturnedRepositoryId = mismatch == "repository" ? Guid.NewGuid() : AdoTestApi.RepositoryId;
             api.Git.ReturnedNumber = mismatch == "number" ? 43 : 42;
             IPullRequestQueryService service = api.CreateQueries();
 
-            PullRequestAccessException failure = await Assert.ThrowsAsync<PullRequestAccessException>(() =>
+            PullRequestAccessException failure = (await Assert.That(() =>
                 details
                     ? service.GetDetailsAsync(AdoTestApi.Origin, AdoTestApi.Identity, CancellationToken.None)
-                    : service.GetAsync(AdoTestApi.Origin, AdoTestApi.Identity, CancellationToken.None));
+                    : service.GetAsync(AdoTestApi.Origin, AdoTestApi.Identity, CancellationToken.None)).ThrowsExactly<PullRequestAccessException>())!;
 
-            Assert.Equal(PullRequestFailureKind.IdentityMismatch, failure.Kind);
-            Assert.True(Assert.Single(api.Connections).IsDisposed);
+            await Assert.That(failure.Kind).IsEqualTo(PullRequestFailureKind.IdentityMismatch);
+            await Assert.That((api.Connections.Single()).IsDisposed).IsTrue();
         }
     }
 
@@ -155,35 +183,45 @@ public sealed class AdoPullRequestQueryTests
     /// Rejects a missing, non-positive, overflowing or non-numeric request reference before settings or the
     /// token are read.
     /// </summary>
-    [Theory]
-    [InlineData(null)]
-    [InlineData("number:0")]
-    [InlineData("number:2147483648")]
-    [InlineData("external:42")]
+    [Test]
+    [Arguments(null)]
+    [Arguments("number:0")]
+    [Arguments("number:2147483648")]
+    [Arguments("external:42")]
     public async Task Operations_RejectInvalidRequestReferencesBeforeSettings(string? reference)
     {
-        using var api = new AdoTestApi();
+        // Arrange
         PullRequestLocatorDto identity = AdoTestApi.Identity with { Reference = reference! };
 
-        await Assert.ThrowsAsync<PullRequestAccessException>(() =>
-            api.CreateQueries().GetAsync(AdoTestApi.Origin, identity, CancellationToken.None));
-        await Assert.ThrowsAsync<PullRequestAccessException>(() =>
-            api.CreateQueries().GetDetailsAsync(AdoTestApi.Origin, identity, CancellationToken.None));
-        await Assert.ThrowsAsync<PullRequestAccessException>(() =>
-            api.CreateComments().PostAsync(AdoTestApi.Origin, identity, "Body", null, CancellationToken.None));
+        // Act
+        Func<Task> act = () =>
+            Sut.GetAsync(AdoTestApi.Origin, identity, CancellationToken.None);
 
-        Assert.Equal(0, api.SettingsReads);
-        Assert.Equal(0, api.TokenReads);
+        // Assert
+        await Assert.That(act).ThrowsExactly<PullRequestAccessException>();
+        await Assert.That(() =>
+            Sut.GetDetailsAsync(AdoTestApi.Origin, identity, CancellationToken.None)).ThrowsExactly<PullRequestAccessException>();
+        await Assert.That(() =>
+            _api.CreateComments().PostAsync(AdoTestApi.Origin, identity, "Body", null, CancellationToken.None)).ThrowsExactly<PullRequestAccessException>();
+
+        await Assert.That(_api.SettingsReads).IsEqualTo(0);
+        await Assert.That(_api.TokenReads).IsEqualTo(0);
     }
 
     /// <summary>
     /// Rejects a malformed repository id, and an organization that differs from the origin or from settings,
     /// before the token is read.
     /// </summary>
-    [Fact]
+    [Test]
     public async Task Operations_RejectInvalidRepositoryOrOrganizationBeforeCredentials()
     {
-        foreach (string mismatch in new[] { "guid", "organization", "configured" })
+        // Arrange
+
+        // Act
+        var entries = new[] { "guid", "organization", "configured" };
+
+        // Assert
+        foreach (string mismatch in entries)
         {
             using var api = new AdoTestApi();
             PullRequestLocatorDto identity = AdoTestApi.Identity with
@@ -196,44 +234,50 @@ public sealed class AdoPullRequestQueryTests
             };
             api.ConfiguredOrganization = mismatch == "configured" ? new Uri("https://dev.azure.com/other") : null;
 
-            await Assert.ThrowsAsync<PullRequestAccessException>(() =>
-                api.CreateQueries().GetAsync(AdoTestApi.Origin, identity, CancellationToken.None));
-            await Assert.ThrowsAsync<PullRequestAccessException>(() =>
-                api.CreateComments().PostAsync(AdoTestApi.Origin, identity, "Body", null, CancellationToken.None));
+            await Assert.That(() =>
+                api.CreateQueries().GetAsync(AdoTestApi.Origin, identity, CancellationToken.None)).ThrowsExactly<PullRequestAccessException>();
+            await Assert.That(() =>
+                api.CreateComments().PostAsync(AdoTestApi.Origin, identity, "Body", null, CancellationToken.None)).ThrowsExactly<PullRequestAccessException>();
 
-            Assert.Equal(0, api.TokenReads);
-            Assert.Empty(api.Connections);
+            await Assert.That(api.TokenReads).IsEqualTo(0);
+            await Assert.That(api.Connections).IsEmpty();
         }
     }
 
     /// <summary>
     /// Refuses an origin on an untrusted host with a validation kind, before the token is read.
     /// </summary>
-    [Fact]
+    [Test]
     public async Task ListActiveAsync_OriginOutsideTrustedHosts_ThrowsBeforeCredentials()
     {
-        using var api = new AdoTestApi();
+        // Arrange
 
-        PullRequestAccessException error = await Assert.ThrowsAsync<PullRequestAccessException>(() => api.CreateQueries().ListActiveAsync(
-            "https://nested.example.visualstudio.com/Project/_git/Repository", CancellationToken.None));
+        // Act
+        Func<Task> act = () => Sut.ListActiveAsync(
+            "https://nested.example.visualstudio.com/Project/_git/Repository", CancellationToken.None);
 
-        Assert.Equal(PullRequestFailureKind.Validation, error.Kind);
-        Assert.Equal(0, api.TokenReads);
-        Assert.Empty(api.Connections);
+        // Assert
+        PullRequestAccessException error = (await Assert.That(act).ThrowsExactly<PullRequestAccessException>())!;
+
+        await Assert.That(error.Kind).IsEqualTo(PullRequestFailureKind.Validation);
+        await Assert.That(_api.TokenReads).IsEqualTo(0);
+        await Assert.That(_api.Connections).IsEmpty();
     }
 
     /// <summary>
     /// Honors a cancelled call in all seven operations before settings, token or connection.
     /// </summary>
-    [Fact]
+    [Test]
     public async Task Operations_ObserveCancellationBeforeReadingSettingsOrCredentials()
     {
-        using var api = new AdoTestApi();
+        // Arrange
         var cancelled = new CancellationToken(canceled: true);
-        api.Signal = cancelled;
+        _api.Signal = cancelled;
         var target = new CommentReferenceDto(AdoTestApi.Identity, CommentKind.General, "7", "10");
-        IPullRequestQueryService queries = api.CreateQueries();
-        IPullRequestCommentService comments = api.CreateComments();
+        IPullRequestQueryService queries = Sut;
+        IPullRequestCommentService comments = _api.CreateComments();
+
+        // Act
         Func<Task>[] operations =
         [
             () => queries.ListActiveAsync(AdoTestApi.Origin, cancelled),
@@ -245,94 +289,121 @@ public sealed class AdoPullRequestQueryTests
             () => comments.DeleteAsync(AdoTestApi.Origin, target, cancelled)
         ];
 
+        // Assert
         foreach (Func<Task> operation in operations)
         {
-            await Assert.ThrowsAnyAsync<OperationCanceledException>(operation);
+            await Assert.That(operation).Throws<OperationCanceledException>();
         }
 
-        Assert.Equal(0, api.SettingsReads);
-        Assert.Equal(0, api.TokenReads);
-        Assert.Empty(api.Connections);
+        await Assert.That(_api.SettingsReads).IsEqualTo(0);
+        await Assert.That(_api.TokenReads).IsEqualTo(0);
+        await Assert.That(_api.Connections).IsEmpty();
     }
 
     /// <summary>
     /// Names the missing delegate when a connector is built without its settings reader or token reader, and
     /// refuses an empty instruction for a missing token.
     /// </summary>
-    [Fact]
-    public void Create_RejectsMissingConfigurationDependencies()
+    [Test]
+    public async Task Create_RejectsMissingConfigurationDependencies()
     {
-        Assert.Equal("readConfiguredOrganization", Assert.Throws<ArgumentNullException>(() =>
-            AdoConnector.Create(null!, () => null)).ParamName);
-        Assert.Equal("readToken", Assert.Throws<ArgumentNullException>(() =>
-            AdoConnector.Create(_ => ValueTask.FromResult<Uri?>(null), null!)).ParamName);
-        Assert.Equal("missingTokenMessage", Assert.Throws<ArgumentException>(() =>
-            AdoConnector.Create(_ => ValueTask.FromResult<Uri?>(null), () => null, " ")).ParamName);
+
+        // Act
+        // Arrange
+        // Assert
+        await Assert.That(((await Assert.That(() =>
+            AdoConnector.Create(null!, () => null)).ThrowsExactly<ArgumentNullException>())!).ParamName).IsEqualTo("readConfiguredOrganization");
+        await Assert.That(((await Assert.That(() =>
+            AdoConnector.Create(_ => ValueTask.FromResult<Uri?>(null), null!)).ThrowsExactly<ArgumentNullException>())!).ParamName).IsEqualTo("readToken");
+        await Assert.That(((await Assert.That(() =>
+            AdoConnector.Create(_ => ValueTask.FromResult<Uri?>(null), () => null, " ")).ThrowsExactly<ArgumentException>())!).ParamName).IsEqualTo("missingTokenMessage");
     }
 
     /// <summary>
     /// Builds every service once and shares one session between them.
     /// </summary>
-    [Fact]
-    public void Create_ReturnsOneServiceOfEachKind()
+    [Test]
+    public async Task Create_ReturnsOneServiceOfEachKind()
     {
+        // Arrange
+
+        // Act
         var connector = AdoConnector.Create(_ => ValueTask.FromResult<Uri?>(null), () => null);
 
-        Assert.NotNull(connector.PullRequests);
-        Assert.NotNull(connector.Comments);
-        Assert.NotNull(connector.Repositories);
-        Assert.NotNull(connector.WorkItems);
-        Assert.Same(connector.PullRequests, connector.PullRequests);
+        // Assert
+        await Assert.That(connector.PullRequests).IsNotNull();
+        await Assert.That(connector.Comments).IsNotNull();
+        await Assert.That(connector.Repositories).IsNotNull();
+        await Assert.That(connector.WorkItems).IsNotNull();
+        await Assert.That(connector.PullRequests).IsSameReferenceAs(connector.PullRequests);
     }
 
     /// <summary>
     /// Tells an Azure DevOps origin from any other without reading settings or credentials.
     /// </summary>
-    [Theory]
-    [InlineData("https://dev.azure.com/example/Project/_git/Repository", true)]
-    [InlineData("git@ssh.dev.azure.com:v3/example/Project/Repository", true)]
-    [InlineData("https://example.visualstudio.com/Project/_git/Repository", true)]
-    [InlineData("https://github.com/team/repo", false)]
-    [InlineData("", false)]
-    [InlineData(null, false)]
-    public void Supports_TellsAzureDevOpsOriginsFromOthers(string? origin, bool expected) =>
-        Assert.Equal(expected, AdoConnector.Supports(origin));
+    [Test]
+    [Arguments("https://dev.azure.com/example/Project/_git/Repository", true)]
+    [Arguments("git@ssh.dev.azure.com:v3/example/Project/Repository", true)]
+    [Arguments("https://example.visualstudio.com/Project/_git/Repository", true)]
+    [Arguments("https://github.com/team/repo", false)]
+    [Arguments("", false)]
+    [Arguments(null, false)]
+    public async Task Supports_TellsAzureDevOpsOriginsFromOthers(string? origin, bool expected)
+    {
+        // Arrange
+
+        // Act
+        var actual = AdoConnector.Supports(origin);
+
+        // Assert
+        await Assert.That(actual).IsEqualTo(expected);
+    }
 
     /// <summary>
     /// Shows the host's own instruction when no token is configured, and a neutral sentence when the host
     /// gave none.
     /// </summary>
-    [Theory]
-    [InlineData("Set EPIC_ADO_PAT on the Epic host.", "Set EPIC_ADO_PAT on the Epic host.")]
-    [InlineData(null, "No Azure DevOps token is configured.")]
+    [Test]
+    [Arguments("Set EPIC_ADO_PAT on the Epic host.", "Set EPIC_ADO_PAT on the Epic host.")]
+    [Arguments(null, "No Azure DevOps token is configured.")]
     public async Task Operations_MissingToken_ShowTheHostsInstruction(string? instruction, string expected)
     {
+        // Arrange
         var connector = AdoConnector.Create(_ => ValueTask.FromResult<Uri?>(null), () => null, instruction);
 
-        PullRequestAccessException failure = await Assert.ThrowsAsync<PullRequestAccessException>(() =>
-            connector.PullRequests.ListActiveAsync(AdoTestApi.Origin, CancellationToken.None));
+        // Act
+        Func<Task> act = () =>
+            connector.PullRequests.ListActiveAsync(AdoTestApi.Origin, CancellationToken.None);
 
-        Assert.Equal(PullRequestFailureKind.MissingCredentials, failure.Kind);
-        Assert.Equal(expected, failure.Message);
+        // Assert
+        PullRequestAccessException failure = (await Assert.That(act).ThrowsExactly<PullRequestAccessException>())!;
+
+        await Assert.That(failure.Kind).IsEqualTo(PullRequestFailureKind.MissingCredentials);
+        await Assert.That(failure.Message).IsEqualTo(expected);
     }
 
     /// <summary>
     /// Reports missing credentials as their own kind and opens no connection.
     /// </summary>
-    [Theory]
-    [InlineData(false)]
-    [InlineData(true)]
+    [Test]
+    [Arguments(false)]
+    [Arguments(true)]
     public async Task Operations_ReportMissingCredentialsBeforeOpeningConnection(bool write)
     {
-        using var api = new AdoTestApi { Token = null };
+        // Arrange
+        _api.Token = null;
 
-        PullRequestAccessException failure = await Assert.ThrowsAsync<PullRequestAccessException>(() =>
+        // Act
+        Func<Task> act = () =>
             write
-                ? api.CreateComments().PostAsync(AdoTestApi.Origin, AdoTestApi.Identity, "Body", null, CancellationToken.None)
-                : api.CreateQueries().ListActiveAsync(AdoTestApi.Origin, CancellationToken.None));
+                ? _api.CreateComments().PostAsync(AdoTestApi.Origin, AdoTestApi.Identity, "Body", null, CancellationToken.None)
+                : Sut.ListActiveAsync(AdoTestApi.Origin, CancellationToken.None);
 
-        Assert.Equal(PullRequestFailureKind.MissingCredentials, failure.Kind);
-        Assert.Empty(api.Connections);
+        // Assert
+        PullRequestAccessException failure = (await Assert.That(act).ThrowsExactly<PullRequestAccessException>())!;
+
+        await Assert.That(failure.Kind).IsEqualTo(PullRequestFailureKind.MissingCredentials);
+        await Assert.That(_api.Connections).IsEmpty();
     }
 
     private sealed class FixedClock(DateTimeOffset now) : TimeProvider

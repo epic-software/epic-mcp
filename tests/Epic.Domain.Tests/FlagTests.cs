@@ -1,65 +1,46 @@
 using Epic.Reviews.Domain;
 using Epic.Reviews.Domain.Base;
 using Epic.Reviews.Domain.Flag;
-using Xunit;
 
 namespace Epic.Domain.Tests;
 
-/// <summary>
-/// Pins Flag state changes and provenance with immutable in-memory evidence and fixed times.
-/// </summary>
-[Trait("Requirement", "flag-decisions")]
+[Property("Requirement", "flag-decisions")]
 public sealed class FlagTests
 {
-    [Fact]
-    public void Raise_KeepsRaisingAttributionSeparateFromReporter()
-    {
-        var reporter = new Reporter("Concern author", "CA", "supplied-subject");
-        ConcernContentRevision revision = Samples.Revision(content: Samples.Content(reporter: reporter));
-
-        var flag = Flag.Raise(new("flag-a"), new("owner-a"), revision, Samples.At, "Different raiser", Samples.FlagSource);
-
-        Assert.Equal(FlagState.Raised, flag.State);
-        Assert.Null(flag.Decision);
-        Assert.Equal("Different raiser", flag.RaisedBy);
-        Assert.Equal(Samples.FlagSource, flag.Source);
-        Assert.Same(reporter, flag.DraftContentRevision.Content.Reporter);
-        Assert.Equal(Samples.At.Offset, flag.RaisedAt.Offset);
-        Assert.Null(Samples.Flag().DraftContentRevision.Content.Reporter);
-    }
+    private Flag Sut { get; } = Samples.Flag();
 
     /// <summary>
     /// Attaching the initial hosted source preserves the admitted observation and leaves the original intact.
     /// </summary>
-    [Fact]
-    [Trait("Requirement", "BR-REVIEW-PROVENANCE")]
-    public void WithVerifiedHostedRepository_UnqualifiedRaisedFlag_PreservesAdmittedObservation()
+    [Test]
+    [Property("Requirement", "BR-REVIEW-PROVENANCE")]
+    public async Task WithVerifiedHostedRepository_UnqualifiedRaisedFlag_PreservesAdmittedObservation()
     {
         Flag original = Samples.Flag();
         var repository = new FlagHostedRepository("github", "https://github.com/team", "784", new("https://github.com/"), CommitUrl: null);
 
         Flag qualified = original.WithVerifiedHostedRepository(repository);
 
-        Assert.Equal(Samples.FlagSource, original.Source);
-        Assert.Equal(new FlagSource(Samples.FlagSource.Branch, Samples.FlagSource.Commit, repository), qualified.Source);
-        Assert.Equal(original.Id, qualified.Id);
-        Assert.Equal(original.Owner, qualified.Owner);
-        Assert.Same(original.DraftContentRevision, qualified.DraftContentRevision);
-        Assert.True(original.RaisedAt.EqualsExact(qualified.RaisedAt));
-        Assert.Equal(original.RaisedBy, qualified.RaisedBy);
-        Assert.Equal(FlagState.Raised, qualified.State);
-        Assert.Null(qualified.Decision);
+        await Assert.That(original.Source).IsEqualTo(Samples.FlagSource);
+        await Assert.That(qualified.Source).IsEqualTo(new FlagSource(Samples.FlagSource.Branch, Samples.FlagSource.Commit, repository));
+        await Assert.That(qualified.Id).IsEqualTo(original.Id);
+        await Assert.That(qualified.Owner).IsEqualTo(original.Owner);
+        await Assert.That(qualified.DraftContentRevision).IsSameReferenceAs(original.DraftContentRevision);
+        await Assert.That(original.RaisedAt.EqualsExact(qualified.RaisedAt)).IsTrue();
+        await Assert.That(qualified.RaisedBy).IsEqualTo(original.RaisedBy);
+        await Assert.That(qualified.State).IsEqualTo(FlagState.Raised);
+        await Assert.That(qualified.Decision).IsNull();
     }
 
     /// <summary>
     /// Qualification rejects a legacy Flag, a terminal Flag, and a Flag whose hosted identity was already retained.
     /// </summary>
-    [Theory]
-    [InlineData("legacy")]
-    [InlineData("dismissed")]
-    [InlineData("qualified")]
-    [Trait("Requirement", "BR-REVIEW-PROVENANCE")]
-    public void WithVerifiedHostedRepository_SourceCannotBeQualified_RejectsTransition(string state)
+    [Test]
+    [Arguments("legacy")]
+    [Arguments("dismissed")]
+    [Arguments("qualified")]
+    [Property("Requirement", "BR-REVIEW-PROVENANCE")]
+    public async Task WithVerifiedHostedRepository_SourceCannotBeQualified_RejectsTransition(string state)
     {
         Flag raised = Samples.Flag();
         var repository = new FlagHostedRepository("github", "https://github.com/team", "784", new("https://github.com/"), CommitUrl: null);
@@ -72,147 +53,208 @@ public sealed class FlagTests
             _ => throw new InvalidOperationException($"Unexpected Flag state {state}.")
         };
 
-        InvalidOperationException error = Assert.Throws<InvalidOperationException>(() => flag.WithVerifiedHostedRepository(repository));
+        InvalidOperationException error = (await Assert.That(() => flag.WithVerifiedHostedRepository(repository)).ThrowsExactly<InvalidOperationException>())!;
 
-        Assert.Contains("unqualified local source", error.Message, StringComparison.Ordinal);
+        await Assert.That(error.Message).Contains("unqualified local source", StringComparison.Ordinal);
     }
 
-    [Fact]
-    public void Revise_RaisedContent_ReplacesEvidenceWithoutChangingIdentityOrProvenance()
+    [Test]
+    public async Task Raise_KeepsRaisingAttributionSeparateFromReporter()
     {
-        Flag flag = Samples.Flag();
+        // Arrange
+        var reporter = new Reporter("Concern author", "CA", "supplied-subject");
+        ConcernContentRevision revision = Samples.Revision(content: Samples.Content(reporter: reporter));
+
+        // Act
+        var flag = Flag.Raise(new("flag-a"), new("owner-a"), revision, Samples.At, "Different raiser", Samples.FlagSource);
+
+        // Assert
+        await Assert.That(flag.State).IsEqualTo(FlagState.Raised);
+        await Assert.That(flag.Decision).IsNull();
+        await Assert.That(flag.RaisedBy).IsEqualTo("Different raiser");
+        await Assert.That(flag.Source).IsEqualTo(Samples.FlagSource);
+        await Assert.That(flag.DraftContentRevision.Content.Reporter).IsSameReferenceAs(reporter);
+        await Assert.That(flag.RaisedAt.Offset).IsEqualTo(Samples.At.Offset);
+        await Assert.That(Sut.DraftContentRevision.Content.Reporter).IsNull();
+    }
+
+    [Test]
+    public async Task Revise_RaisedContent_ReplacesEvidenceWithoutChangingIdentityOrProvenance()
+    {
+        // Arrange
+        Flag flag = Sut;
         ConcernContentRevision next = Samples.Revision("revision-b");
 
+        // Act
         Flag updated = flag.Revise(next);
 
-        Assert.Equal(flag.Id, updated.Id);
-        Assert.Equal(flag.Owner, updated.Owner);
-        Assert.Equal(flag.DraftContentRevisionId.Scope.RepositoryKey, updated.Repository);
-        Assert.Equal(flag.RaisedAt, updated.RaisedAt);
-        Assert.Equal(flag.RaisedBy, updated.RaisedBy);
-        Assert.Equal(flag.Source, updated.Source);
-        Assert.Same(next, updated.DraftContentRevision);
-        Assert.Equal("revision-a", flag.DraftContentRevisionId.RevisionId.Value);
-        Assert.Same(flag, flag.Revise(Samples.Revision()));
-        Assert.Throws<ArgumentException>(() => flag.Revise(Samples.Revision("revision-b", "repository-b")));
-        Assert.Throws<ArgumentException>(() => flag.Revise(Samples.Revision(content: Samples.Content("Rewritten"))));
+        // Assert
+        await Assert.That(updated.Id).IsEqualTo(flag.Id);
+        await Assert.That(updated.Owner).IsEqualTo(flag.Owner);
+        await Assert.That(updated.Repository).IsEqualTo(flag.DraftContentRevisionId.Scope.RepositoryKey);
+        await Assert.That(updated.RaisedAt).IsEqualTo(flag.RaisedAt);
+        await Assert.That(updated.RaisedBy).IsEqualTo(flag.RaisedBy);
+        await Assert.That(updated.Source).IsEqualTo(flag.Source);
+        await Assert.That(updated.DraftContentRevision).IsSameReferenceAs(next);
+        await Assert.That(flag.DraftContentRevisionId.RevisionId.Value).IsEqualTo("revision-a");
+        await Assert.That(flag.Revise(Samples.Revision())).IsSameReferenceAs(flag);
+        await Assert.That(() => flag.Revise(Samples.Revision("revision-b", "repository-b"))).ThrowsExactly<ArgumentException>();
+        await Assert.That(() => flag.Revise(Samples.Revision(content: Samples.Content("Rewritten")))).ThrowsExactly<ArgumentException>();
     }
 
-    [Fact]
-    public void Accept_ProducesBothLocalStatesAndPinsTheExactReviewedRevision()
+    [Test]
+    public async Task Accept_ProducesBothLocalStatesAndPinsTheExactReviewedRevision()
     {
-        Flag raised = Samples.Flag();
+        // Arrange
+        Flag raised = Sut;
         DateTimeOffset at = Samples.At.AddMinutes(1);
 
+        // Act
         FlagAcceptance result = raised.Accept(new("finding-b"), new("operation-a"), "Decision authority", at);
 
-        Assert.Equal(FlagState.Raised, raised.State);
-        Assert.Equal(FlagState.Accepted, result.Flag.State);
-        Assert.Equal(raised.Id, result.Flag.Id);
-        Assert.Equal(new FindingId("finding-b"), result.Flag.Decision!.FindingId);
-        Assert.Equal(raised.Id, result.InitialFinding.Origin.FlagId);
-        Assert.Equal(raised.Owner, result.InitialFinding.Owner);
-        Assert.Same(raised.DraftContentRevision, result.InitialFinding.InitialContentRevision);
-        Assert.Same(raised.DraftContentRevision, result.InitialFinding.CurrentContentRevision);
-        Assert.Equal(raised.DraftContentRevisionId, result.Flag.Decision.AcceptedContentRevisionId);
-        Assert.Equal("Decision authority", result.Flag.Decision.DecidedBy);
-        Assert.Equal(at, result.InitialFinding.CreatedAt);
+        // Assert
+        await Assert.That(raised.State).IsEqualTo(FlagState.Raised);
+        await Assert.That(result.Flag.State).IsEqualTo(FlagState.Accepted);
+        await Assert.That(result.Flag.Id).IsEqualTo(raised.Id);
+        await Assert.That(result.Flag.Decision!.FindingId).IsEqualTo(new FindingId("finding-b"));
+        await Assert.That(result.InitialFinding.Origin.FlagId).IsEqualTo(raised.Id);
+        await Assert.That(result.InitialFinding.Owner).IsEqualTo(raised.Owner);
+        await Assert.That(result.InitialFinding.InitialContentRevision).IsSameReferenceAs(raised.DraftContentRevision);
+        await Assert.That(result.InitialFinding.CurrentContentRevision).IsSameReferenceAs(raised.DraftContentRevision);
+        await Assert.That(result.Flag.Decision.AcceptedContentRevisionId).IsEqualTo(raised.DraftContentRevisionId);
+        await Assert.That(result.Flag.Decision.DecidedBy).IsEqualTo("Decision authority");
+        await Assert.That(result.InitialFinding.CreatedAt).IsEqualTo(at);
     }
 
-    [Fact]
-    public void Accept_IdenticalReplay_PreservesIdentityAndOriginalTimestampOffset()
+    [Test]
+    public async Task Accept_IdenticalReplay_PreservesIdentityAndOriginalTimestampOffset()
     {
-        FlagAcceptance result = Samples.Flag().Accept(new("finding-a"), new("operation-a"), "authority", Samples.At);
+        // Arrange
+        FlagAcceptance result = Sut.Accept(new("finding-a"), new("operation-a"), "authority", Samples.At);
         DateTimeOffset replayTime = Samples.At.ToOffset(TimeSpan.FromHours(-4));
 
+        // Act
         FlagAcceptance replay = result.Flag.Accept(new("finding-a"), new("operation-a"), "authority", replayTime);
 
-        Assert.Same(result.Flag, replay.Flag);
-        Assert.Equal(result.InitialFinding.Id, replay.InitialFinding.Id);
-        Assert.Equal(result.InitialFinding.CreatedAt.Offset, replay.InitialFinding.CreatedAt.Offset);
-        Assert.Equal(result.Flag.Decision, replay.Flag.Decision);
+        // Assert
+        await Assert.That(replay.Flag).IsSameReferenceAs(result.Flag);
+        await Assert.That(replay.InitialFinding.Id).IsEqualTo(result.InitialFinding.Id);
+        await Assert.That(replay.InitialFinding.CreatedAt.Offset).IsEqualTo(result.InitialFinding.CreatedAt.Offset);
+        await Assert.That(replay.Flag.Decision).IsEqualTo(result.Flag.Decision);
     }
 
-    [Theory]
-    [InlineData("finding-b", "operation-a", "authority", 0)]
-    [InlineData("finding-a", "operation-b", "authority", 0)]
-    [InlineData("finding-a", "operation-a", "other authority", 0)]
-    [InlineData("finding-a", "operation-a", "authority", 1)]
-    public void Accept_ChangedTerminalReplay_RejectsConflictingDecision(string finding, string operation, string authority, int minutes)
+    [Test]
+    [Arguments("finding-b", "operation-a", "authority", 0)]
+    [Arguments("finding-a", "operation-b", "authority", 0)]
+    [Arguments("finding-a", "operation-a", "other authority", 0)]
+    [Arguments("finding-a", "operation-a", "authority", 1)]
+    public async Task Accept_ChangedTerminalReplay_RejectsConflictingDecision(string finding, string operation, string authority, int minutes)
     {
-        Flag accepted = Samples.Flag().Accept(new("finding-a"), new("operation-a"), "authority", Samples.At).Flag;
+        // Arrange
+        Flag accepted = Sut.Accept(new("finding-a"), new("operation-a"), "authority", Samples.At).Flag;
 
-        Assert.Throws<InvalidOperationException>(() => accepted.Accept(new(finding), new(operation), authority, Samples.At.AddMinutes(minutes)));
+        // Act
+        Func<FlagAcceptance> act = () => accepted.Accept(new(finding), new(operation), authority, Samples.At.AddMinutes(minutes));
+
+        // Assert
+        await Assert.That(act).ThrowsExactly<InvalidOperationException>();
     }
 
-    [Fact]
-    public void Accept_FindingAdvances_LeavesAcceptedEvidenceUnchanged()
+    [Test]
+    public async Task Accept_FindingAdvances_LeavesAcceptedEvidenceUnchanged()
     {
-        FlagAcceptance result = Samples.Flag().Accept(new("finding-a"), new("operation-a"), "authority", Samples.At);
+        // Arrange
+        FlagAcceptance result = Sut.Accept(new("finding-a"), new("operation-a"), "authority", Samples.At);
 
+        // Act
         Finding updated = result.InitialFinding.Revise(Samples.Revision("revision-b"), Samples.At.AddMinutes(1));
 
-        Assert.Equal("revision-a", result.Flag.Decision!.AcceptedContentRevisionId!.RevisionId.Value);
-        Assert.Equal("revision-a", updated.InitialContentRevisionId.RevisionId.Value);
-        Assert.Equal("revision-b", updated.CurrentContentRevisionId.RevisionId.Value);
+        // Assert
+        await Assert.That(result.Flag.Decision!.AcceptedContentRevisionId!.RevisionId.Value).IsEqualTo("revision-a");
+        await Assert.That(updated.InitialContentRevisionId.RevisionId.Value).IsEqualTo("revision-a");
+        await Assert.That(updated.CurrentContentRevisionId.RevisionId.Value).IsEqualTo("revision-b");
     }
 
-    [Fact]
-    public void Dismiss_IsTerminalRetainsEvidenceAndReplaysOnlyTheSameDecision()
+    [Test]
+    public async Task Dismiss_IsTerminalRetainsEvidenceAndReplaysOnlyTheSameDecision()
     {
-        Flag raised = Samples.Flag();
+        // Arrange
+        Flag raised = Sut;
+
+        // Act
         Flag dismissed = raised.Dismiss(new("dismiss-a"), "authority", Samples.At, "Exact reason");
 
-        Assert.Equal(FlagState.Dismissed, dismissed.State);
-        Assert.Same(raised.DraftContentRevision, dismissed.DraftContentRevision);
-        Assert.Null(dismissed.Decision!.FindingId);
-        Assert.Null(dismissed.Decision.AcceptedContentRevisionId);
-        Assert.Equal("Exact reason", dismissed.Decision.Reason);
-        Assert.Same(dismissed, dismissed.Dismiss(new("dismiss-a"), "authority", Samples.At, "Exact reason"));
-        Assert.Throws<InvalidOperationException>(() => dismissed.Dismiss(new("dismiss-a"), "authority", Samples.At, "Other reason"));
-        Assert.Throws<InvalidOperationException>(() => dismissed.Accept(new("finding-a"), new("accept-a"), "authority", Samples.At));
-        Assert.Throws<InvalidOperationException>(() => dismissed.Revise(Samples.Revision("revision-b")));
+        // Assert
+        await Assert.That(dismissed.State).IsEqualTo(FlagState.Dismissed);
+        await Assert.That(dismissed.DraftContentRevision).IsSameReferenceAs(raised.DraftContentRevision);
+        await Assert.That(dismissed.Decision!.FindingId).IsNull();
+        await Assert.That(dismissed.Decision.AcceptedContentRevisionId).IsNull();
+        await Assert.That(dismissed.Decision.Reason).IsEqualTo("Exact reason");
+        await Assert.That(dismissed.Dismiss(new("dismiss-a"), "authority", Samples.At, "Exact reason")).IsSameReferenceAs(dismissed);
+        await Assert.That(() => dismissed.Dismiss(new("dismiss-a"), "authority", Samples.At, "Other reason")).ThrowsExactly<InvalidOperationException>();
+        await Assert.That(() => dismissed.Accept(new("finding-a"), new("accept-a"), "authority", Samples.At)).ThrowsExactly<InvalidOperationException>();
+        await Assert.That(() => dismissed.Revise(Samples.Revision("revision-b"))).ThrowsExactly<InvalidOperationException>();
     }
 
-    [Fact]
-    public void AcceptedFlag_RejectsDismissalAndContentEdits()
+    [Test]
+    public async Task AcceptedFlag_RejectsDismissalAndContentEdits()
     {
-        Flag accepted = Samples.Flag().Accept(new("finding-a"), new("operation-a"), "authority", Samples.At).Flag;
+        // Arrange
+        Flag accepted = Sut.Accept(new("finding-a"), new("operation-a"), "authority", Samples.At).Flag;
 
-        Assert.Throws<InvalidOperationException>(() => accepted.Dismiss(new("dismiss-a"), "authority", Samples.At));
-        Assert.Throws<InvalidOperationException>(() => accepted.Revise(Samples.Revision("revision-b")));
+        // Act
+        Func<Flag> act = () => accepted.Dismiss(new("dismiss-a"), "authority", Samples.At);
+
+        // Assert
+        await Assert.That(act).ThrowsExactly<InvalidOperationException>();
+        await Assert.That(() => accepted.Revise(Samples.Revision("revision-b"))).ThrowsExactly<InvalidOperationException>();
     }
 
-    [Fact]
-    public void Dismiss_WithoutAReason_DoesNotInventAMandatoryReasonPolicy()
+    [Test]
+    public async Task Dismiss_WithoutAReason_DoesNotInventAMandatoryReasonPolicy()
     {
-        Flag dismissed = Samples.Flag().Dismiss(new("dismiss-a"), "authority", Samples.At);
+        // Arrange
 
-        Assert.Null(dismissed.Decision!.Reason);
+        // Act
+        Flag dismissed = Sut.Dismiss(new("dismiss-a"), "authority", Samples.At);
+
+        // Assert
+        await Assert.That(dismissed.Decision!.Reason).IsNull();
     }
 
-    [Fact]
-    public void Decisions_InvalidInputsOrTime_LeaveRaisedStateUnchanged()
+    [Test]
+    public async Task Decisions_InvalidInputsOrTime_LeaveRaisedStateUnchanged()
     {
-        Flag flag = Samples.Flag();
+        // Arrange
+        Flag flag = Sut;
 
-        Assert.Throws<ArgumentNullException>(() => flag.Accept(null!, new("operation-a"), "authority", Samples.At));
-        Assert.Throws<ArgumentNullException>(() => flag.Accept(new("finding-a"), null!, "authority", Samples.At));
-        Assert.Throws<ArgumentException>(() => flag.Accept(new("finding-a"), new("operation-a"), " ", Samples.At));
-        Assert.Throws<ArgumentOutOfRangeException>(() => flag.Accept(new("finding-a"), new("operation-a"), "authority", Samples.At.AddTicks(-1)));
-        Assert.Throws<ArgumentNullException>(() => flag.Dismiss(null!, "authority", Samples.At));
-        Assert.Throws<ArgumentException>(() => flag.Dismiss(new("operation-a"), " ", Samples.At));
-        Assert.Throws<ArgumentOutOfRangeException>(() => flag.Dismiss(new("operation-a"), "authority", Samples.At.AddTicks(-1)));
-        Assert.Equal(FlagState.Raised, flag.State);
-        Assert.Null(flag.Decision);
+        // Act
+        Func<FlagAcceptance> act = () => flag.Accept(null!, new("operation-a"), "authority", Samples.At);
+
+        // Assert
+        await Assert.That(act).ThrowsExactly<ArgumentNullException>();
+        await Assert.That(() => flag.Accept(new("finding-a"), null!, "authority", Samples.At)).ThrowsExactly<ArgumentNullException>();
+        await Assert.That(() => flag.Accept(new("finding-a"), new("operation-a"), " ", Samples.At)).ThrowsExactly<ArgumentException>();
+        await Assert.That(() => flag.Accept(new("finding-a"), new("operation-a"), "authority", Samples.At.AddTicks(-1))).ThrowsExactly<ArgumentOutOfRangeException>();
+        await Assert.That(() => flag.Dismiss(null!, "authority", Samples.At)).ThrowsExactly<ArgumentNullException>();
+        await Assert.That(() => flag.Dismiss(new("operation-a"), " ", Samples.At)).ThrowsExactly<ArgumentException>();
+        await Assert.That(() => flag.Dismiss(new("operation-a"), "authority", Samples.At.AddTicks(-1))).ThrowsExactly<ArgumentOutOfRangeException>();
+        await Assert.That(flag.State).IsEqualTo(FlagState.Raised);
+        await Assert.That(flag.Decision).IsNull();
     }
 
-    [Fact]
-    public void Raise_MissingIdentityOwnerContentOrAttribution_IsRejected()
+    [Test]
+    public async Task Raise_MissingIdentityOwnerContentOrAttribution_IsRejected()
     {
-        Assert.Throws<ArgumentNullException>(() => Flag.Raise(null!, new("owner-a"), Samples.Revision(), Samples.At, "raiser", Samples.FlagSource));
-        Assert.Throws<ArgumentNullException>(() => Flag.Raise(new("flag-a"), null!, Samples.Revision(), Samples.At, "raiser", Samples.FlagSource));
-        Assert.Throws<ArgumentNullException>(() => Flag.Raise(new("flag-a"), new("owner-a"), null!, Samples.At, "raiser", Samples.FlagSource));
-        Assert.Throws<ArgumentException>(() => Flag.Raise(new("flag-a"), new("owner-a"), Samples.Revision(), Samples.At, " ", Samples.FlagSource));
+        // Arrange
+
+        // Act
+        Func<Flag> act = () => Flag.Raise(null!, new("owner-a"), Samples.Revision(), Samples.At, "raiser", Samples.FlagSource);
+
+        // Assert
+        await Assert.That(act).ThrowsExactly<ArgumentNullException>();
+        await Assert.That(() => Flag.Raise(new("flag-a"), null!, Samples.Revision(), Samples.At, "raiser", Samples.FlagSource)).ThrowsExactly<ArgumentNullException>();
+        await Assert.That(() => Flag.Raise(new("flag-a"), new("owner-a"), null!, Samples.At, "raiser", Samples.FlagSource)).ThrowsExactly<ArgumentNullException>();
+        await Assert.That(() => Flag.Raise(new("flag-a"), new("owner-a"), Samples.Revision(), Samples.At, " ", Samples.FlagSource)).ThrowsExactly<ArgumentException>();
     }
 }

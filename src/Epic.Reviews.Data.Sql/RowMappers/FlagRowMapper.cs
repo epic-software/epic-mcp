@@ -108,8 +108,16 @@ internal static class FlagRowMapper
     /// </summary>
     /// <exception cref="InvalidDataException">The stored observation breaks a domain invariant.</exception>
     /// <exception cref="System.Text.Json.JsonException">The stored observation is malformed.</exception>
-    internal static FlagHostedRepository? ReadHostedRepository(string? hostedRepositoryJson) =>
-        hostedRepositoryJson is null ? null : StoredDocuments.Read<FlagHostedRepository>(hostedRepositoryJson);
+    internal static FlagHostedRepository? ReadHostedRepository(string? hostedRepositoryJson, string commit)
+    {
+        FlagHostedRepository? hosted = hostedRepositoryJson is null ? null : StoredDocuments.Read<FlagHostedRepository>(hostedRepositoryJson);
+        if (hosted?.CommitUrl is { } url && !url.AbsolutePath.EndsWith($"/commit/{commit}", StringComparison.OrdinalIgnoreCase))
+        {
+            throw new InvalidDataException("Stored Flag link names a different commit than its recorded source.");
+        }
+
+        return hosted;
+    }
 
     /// <summary>
     /// Decodes the retained aggregate source with strict storage validation.
@@ -134,7 +142,7 @@ internal static class FlagRowMapper
 
         try
         {
-            FlagHostedRepository? hosted = ReadHostedRepository(hostedRepositoryJson);
+            FlagHostedRepository? hosted = ReadHostedRepository(hostedRepositoryJson, commit);
             return new FlagSource(branch.Length == 0 ? null : branch, commit, hosted);
         }
         catch (ArgumentException error)

@@ -3,17 +3,17 @@ using System.Text.Json;
 using System.Text.Json.Nodes;
 using Epic.Reviews.Contracts.Comments;
 using Epic.Reviews.Contracts.PullRequests;
-using Xunit;
 
 namespace Epic.Connectors.Tests;
 
 /// <summary>
 /// Holds the GitHub connector to the promises every pull request connector keeps.
 /// </summary>
-[Trait("Requirement", "github-pull-requests")]
+[Property("Requirement", "github-pull-requests")]
+[InheritsTests]
 public sealed class GitHubConnectorContractTests : PullRequestConnectorContract
 {
-    internal override ConnectorHarness CreateHarness() => new GitHubConnectorHarness();
+    internal override ConnectorHarness Sut => new GitHubConnectorHarness();
 }
 
 /// <summary>

@@ -6,59 +6,85 @@ using Epic.Workspace;
 using Epic.Workspace.Contracts;
 using Epic.Workspace.Contracts.WorkItems;
 using ModelContextProtocol.Server;
-using Xunit;
 
 namespace Epic.Architecture.Tests;
 
-[Trait("Requirement", "workspace-module")]
+[Property("Requirement", "workspace-module")]
 public sealed class WorkspaceModuleTests
 {
+    private static Assembly Sut => typeof(WorkspaceRegistration).Assembly;
+
     /// <summary>
     /// Keeps the reporting workflow usable without the optional Reviews boundary.
     /// </summary>
-    [Fact]
-    [Trait("Requirement", "workspace-reporting-contracts")]
-    public void ReportingContracts_BelongToWorkspaceWithoutReviewsDependencies()
+    [Test]
+    [Property("Requirement", "workspace-reporting-contracts")]
+    public async Task ReportingContracts_BelongToWorkspaceWithoutReviewsDependencies()
     {
+        // Arrange
         Assembly contracts = typeof(WorkspaceCatalogScope).Assembly;
-        Assert.Equal("Epic.Workspace.Contracts", contracts.GetName().Name);
-        Assert.Same(contracts, typeof(IWorkItemReportService).Assembly);
-        Assert.Same(contracts, typeof(WorkItemReportDto).Assembly);
-        Assert.Same(contracts, typeof(WorkItemReportAccessException).Assembly);
-        Assert.All(contracts.GetReferencedAssemblies(), reference =>
-            Assert.StartsWith("System.", reference.Name!, StringComparison.Ordinal));
-        Assert.DoesNotContain(typeof(WorkItemReports).Assembly.GetReferencedAssemblies(), reference =>
+
+        // Act
+        var actual = contracts.GetName().Name;
+
+        // Assert
+        await Assert.That(actual).IsEqualTo("Epic.Workspace.Contracts");
+        await Assert.That(typeof(IWorkItemReportService).Assembly).IsSameReferenceAs(contracts);
+        await Assert.That(typeof(WorkItemReportDto).Assembly).IsSameReferenceAs(contracts);
+        await Assert.That(typeof(WorkItemReportAccessException).Assembly).IsSameReferenceAs(contracts);
+        foreach (AssemblyName reference in contracts.GetReferencedAssemblies())
+        {
+            await Assert.That(reference.Name!).StartsWith("System.", StringComparison.Ordinal);
+        }
+        await Assert.That(typeof(WorkItemReports).Assembly.GetReferencedAssemblies()).DoesNotContain(reference =>
             reference.Name!.StartsWith("Epic.Reviews", StringComparison.Ordinal));
     }
 
-    [Fact]
-    public void SqlAdapter_KeepsStorageTypesPrivate()
+    [Test]
+    public async Task SqlAdapter_KeepsStorageTypesPrivate()
     {
+        // Arrange
         Assembly adapter = typeof(Epic.Workspace.Data.Sql.WorkspaceDataModel).Assembly;
-        Assert.DoesNotContain(adapter.GetExportedTypes(), type => type.Name.EndsWith("Row", StringComparison.Ordinal)
+
+        // Act
+        Type[] actual = adapter.GetExportedTypes();
+
+        // Assert
+        await Assert.That(actual).DoesNotContain(type => type.Name.EndsWith("Row", StringComparison.Ordinal)
             || type.Name is "WorkspaceDbContext" or "SqliteDefinitionStorageService" or "SqliteWorkspaceRegistrationStorageService");
     }
 
-    [Fact]
-    public void EntryPoint_OwnsTheModuleWithoutAnInnerModuleInTheFeatureLibrary()
+    [Test]
+    public async Task EntryPoint_OwnsTheModuleWithoutAnInnerModuleInTheFeatureLibrary()
     {
+        // Arrange
         Assembly module = typeof(WorkspaceModule).Assembly;
-        Assert.Equal("Epic.Modules.Workspace", module.GetName().Name);
-        Assert.Equal(typeof(WorkspaceModule), Assert.Single(module.GetTypes(),
-            type => typeof(IMcpModule).IsAssignableFrom(type)));
 
-        Assembly feature = typeof(WorkspaceRegistration).Assembly;
-        Assert.DoesNotContain(feature.GetTypes(), type => typeof(IMcpModule).IsAssignableFrom(type));
-        Assert.DoesNotContain(feature.GetReferencedAssemblies(), reference => reference.Name is
+        // Act
+        var actual = module.GetName().Name;
+
+        // Assert
+        await Assert.That(actual).IsEqualTo("Epic.Modules.Workspace");
+        await Assert.That(module.GetTypes().Where(type => typeof(IMcpModule).IsAssignableFrom(type)).Single()).IsEqualTo(typeof(WorkspaceModule));
+
+        Assembly feature = Sut;
+        await Assert.That(feature.GetTypes()).DoesNotContain(type => typeof(IMcpModule).IsAssignableFrom(type));
+        await Assert.That(feature.GetReferencedAssemblies()).DoesNotContain(reference => reference.Name is
             "Epic.Modules.Workspace" or "Epic.Workspace.Data.Sql" or "Epic.Infra.Sqlite" or "Epic.Mcp");
 
     }
 
-    [Fact]
-    public void FeatureLibrary_CanBeConsumedWithoutModuleTransportOrFrontendDependencies()
+    [Test]
+    public async Task FeatureLibrary_CanBeConsumedWithoutModuleTransportOrFrontendDependencies()
     {
-        Assembly feature = typeof(WorkspaceRegistration).Assembly;
-        Assert.Empty(feature.GetManifestResourceNames());
+        // Arrange
+        Assembly feature = Sut;
+
+        // Act
+        var actual = feature.GetManifestResourceNames();
+
+        // Assert
+        await Assert.That(actual).IsEmpty();
 
     }
 

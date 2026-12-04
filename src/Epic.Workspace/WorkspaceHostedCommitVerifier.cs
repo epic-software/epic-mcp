@@ -89,14 +89,9 @@ public sealed class WorkspaceHostedCommitVerifier(IWorkspaceCheckoutOriginReader
             return HostedCommitVerification.Unavailable;
         }
 
+        Uri serviceUrl = ServiceScope(connection.ServiceUrl);
         HostedRepositoryBrowserAddress? browser = observed.BrowserAddress;
-        if (browser is not null && !IsBrowserAddress(browser.ServiceUrl))
-        {
-            browser = null;
-        }
-
-        Uri serviceUrl = browser?.ServiceUrl ?? connection.ServiceUrl;
-        Uri? commitUrl = GetValidatedCommitUrl(browser, match.SuggestedUrl, commit.Value);
+        Uri? commitUrl = GetValidatedCommitUrl(serviceUrl, browser, match.SuggestedUrl, commit.Value);
         return HostedCommitVerification.Verified(new(observed.Identity, serviceUrl, commit.Value, commitUrl));
     }
 
@@ -109,17 +104,19 @@ public sealed class WorkspaceHostedCommitVerifier(IWorkspaceCheckoutOriginReader
         return current is not null && currentOrigin == origin && current.Path == checkout.Path && current.RemoteState == checkout.RemoteState;
     }
 
-    private static Uri? GetValidatedCommitUrl(HostedRepositoryBrowserAddress? browser, Uri? candidate, string commit)
+    private static Uri? GetValidatedCommitUrl(Uri serviceUrl, HostedRepositoryBrowserAddress? browser, Uri? candidate, string commit)
     {
-        if (browser is null || candidate is null || !IsBrowserAddress(candidate))
+        if (browser is null || !IsBrowserAddress(browser.ServiceUrl) || candidate is null || !IsBrowserAddress(candidate))
         {
             return null;
         }
 
-        Uri serviceUrl = browser.ServiceUrl;
-        // A directory base keeps the organization in the containment check even without a trailing slash.
-        Uri scope = serviceUrl.AbsolutePath.EndsWith('/', StringComparison.Ordinal) ? serviceUrl : new Uri($"{serviceUrl.AbsoluteUri}/");
-        if (!IsWithinService(scope, browser.RepositoryUrl))
+        if (ServiceScope(browser.ServiceUrl) != serviceUrl)
+        {
+            return null;
+        }
+
+        if (!IsWithinService(serviceUrl, browser.RepositoryUrl))
         {
             return null;
         }
@@ -131,11 +128,15 @@ public sealed class WorkspaceHostedCommitVerifier(IWorkspaceCheckoutOriginReader
         }
 
         // Keep the project-qualified URL so an Azure Repos alias cannot lose the observed project.
-        return browser.Alias is { } alias && IsWithinService(scope, alias)
+        return browser.Alias is { } alias && IsWithinService(serviceUrl, alias)
             && string.Equals(candidate.AbsoluteUri, CommitUrl(alias, commit), StringComparison.OrdinalIgnoreCase)
                 ? canonical
                 : null;
     }
+
+    // A directory base keeps the organization in the comparison and containment checks.
+    private static Uri ServiceScope(Uri serviceUrl) =>
+        serviceUrl.AbsolutePath.EndsWith('/', StringComparison.Ordinal) ? serviceUrl : new Uri($"{serviceUrl.AbsoluteUri}/");
 
     private static bool IsWithinService(Uri scope, Uri address) => IsBrowserAddress(address) && scope.IsBaseOf(address);
 

@@ -1,6 +1,6 @@
 # Set up Epic MCP
 
-Start with the [quick start](README.md#quick-start). A Windows x64 or Linux x64 package includes its .NET runtime. For another platform, check the handoff or build from source.
+Start with the [quick start](README.md#quick-start). Release packages include the .NET runtime. For Apple Silicon, use the [manual macOS setup](docs/macos-package.md).
 
 ## Get an approved package
 

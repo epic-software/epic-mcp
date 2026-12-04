@@ -1,7 +1,6 @@
 using Epic.Reviews;
 using Epic.Testing;
 using Epic.Workspace.Contracts;
-using Xunit;
 
 namespace Epic.UnitTests;
 
@@ -17,40 +16,40 @@ public sealed class LocalOnlyHostedCommitVerifierTests
     /// <summary>
     /// An admitted local commit can be recorded when the host deliberately omits provider verification.
     /// </summary>
-    [Fact]
+    [Test]
     [EpicRequirement("BR-REVIEW-PROVENANCE")]
     public async Task VerifyAsync_CommitIsValid_ReportsUnavailableHostedSource()
     {
         HostedCommitVerification result = await LocalOnlyHostedCommitVerifier.Instance.VerifyAsync(s_workspace, s_repository, Commit,
-            TestContext.Current.CancellationToken);
+            TestContext.Current!.Execution.CancellationToken);
 
-        Assert.Equal(HostedCommitStatus.Unavailable, result.Status);
-        Assert.Null(result.Source);
+        await Assert.That(result.Status).IsEqualTo(HostedCommitStatus.Unavailable);
+        await Assert.That(result.Source).IsNull();
     }
 
     /// <summary>
     /// The local-only implementation still enforces the full commit contract.
     /// </summary>
-    [Fact]
+    [Test]
     public async Task VerifyAsync_CommitIsMalformed_RejectsCommit()
     {
-        await Assert.ThrowsAsync<ArgumentException>("commit", async () =>
+        await Assert.That(async () =>
             await LocalOnlyHostedCommitVerifier.Instance.VerifyAsync(s_workspace, s_repository, "abbreviated",
-                TestContext.Current.CancellationToken));
+                TestContext.Current!.Execution.CancellationToken)).ThrowsExactly<ArgumentException>().WithParameterName("commit");
     }
 
     /// <summary>
     /// A canceled request preserves the caller token in the propagated cancellation.
     /// </summary>
-    [Fact]
+    [Test]
     public async Task VerifyAsync_CallerIsCanceled_PropagatesCallerCancellation()
     {
-        using var caller = CancellationTokenSource.CreateLinkedTokenSource(TestContext.Current.CancellationToken);
+        using var caller = CancellationTokenSource.CreateLinkedTokenSource(TestContext.Current!.Execution.CancellationToken);
         await caller.CancelAsync();
 
-        OperationCanceledException error = await Assert.ThrowsAnyAsync<OperationCanceledException>(async () =>
-            await LocalOnlyHostedCommitVerifier.Instance.VerifyAsync(s_workspace, s_repository, Commit, caller.Token));
+        OperationCanceledException error = (await Assert.That(async () =>
+            await LocalOnlyHostedCommitVerifier.Instance.VerifyAsync(s_workspace, s_repository, Commit, caller.Token)).Throws<OperationCanceledException>())!;
 
-        Assert.Equal(caller.Token, error.CancellationToken);
+        await Assert.That(error.CancellationToken).IsEqualTo(caller.Token);
     }
 }

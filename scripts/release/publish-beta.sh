@@ -29,8 +29,21 @@ if [[ -n "$last" ]]; then
   esac
 fi
 
+archives=(
+  release/signed/epic-win-x64.zip
+  release/unsigned/epic-linux-x64.tar.gz
+  release/unsigned/epic-osx-arm64.tar.gz
+)
+assets=()
+for archive in "${archives[@]}"; do
+  if [[ ! -s "$archive" || ! -s "$archive.sha256" ]]; then
+    echo "Missing release archive or checksum: $archive" >&2
+    exit 1
+  fi
+  assets+=("$archive" "$archive.sha256")
+done
+
 tag="v$base-beta.$(( ${last:-0} + 1 ))"
 ensure_tag "$tag" "$SHA"
-cp release/signed/* release/unsigned/
-gh release create "$tag" release/unsigned/* --verify-tag --title "Epic MCP $tag" \
+gh release create "$tag" "${assets[@]}" --verify-tag --title "Epic MCP $tag" \
   --notes "Automated main build for commit $SHA." --prerelease --latest=false

@@ -1,11 +1,12 @@
 using Epic.Reviews.Contracts;
 using Epic.Testing;
-using Xunit;
 
 namespace Epic.Reviews.Tests.Acceptance;
 
 public sealed class DecisionAcceptanceTests
 {
+    private static Task<ReviewsScenario> Sut => ReviewsScenario.CreateAsync();
+
     /// <summary>
     /// Acceptance must retain one independently addressable Finding with the reviewed evidence and three distinct actors.
     /// </summary>
@@ -17,43 +18,46 @@ public sealed class DecisionAcceptanceTests
     /// identity, source Flag, reviewed revision and repository. Evidence author, Flag raiser and decision reviewer
     /// remain separate; raising and creation times are checked against their respective fixture clocks.</para>
     /// </remarks>
-    [Fact]
+    [Test]
     [EpicRequirement("BR-REVIEW-ACCEPT")]
     [EpicRequirement("BR-REVIEW-PROVENANCE")]
     public async Task DecideAsync_RaisedFlag_CommitsOneFinding()
     {
-        await using ReviewsScenario scenario = await ReviewsScenario.CreateAsync();
+        // Arrange
+        await using ReviewsScenario scenario = await Sut;
         await scenario.RaiseAsync("accepted");
         scenario.Catalog.MembershipReads.Clear();
 
+        // Act
         FlagDecisionReceipt receipt = await scenario.DecideAsync("accepted", FlagVerdict.Accepted);
 
-        Assert.Equal("accepted", receipt.FlagId);
-        Assert.Equal(FlagVerdict.Accepted, receipt.Verdict);
-        Assert.Equal("Decision reviewer", receipt.DecidedBy);
-        Assert.Equal(ReviewsScenario.DecidedAt, receipt.DecidedAt);
-        Assert.NotNull(receipt.FindingId);
-        Assert.NotEqual("accepted", receipt.FindingId);
-        Assert.Equal(2, scenario.Catalog.MembershipReads.Count);
-        Assert.All(scenario.Catalog.MembershipReads, read =>
+        // Assert
+        await Assert.That(receipt.FlagId).IsEqualTo("accepted");
+        await Assert.That(receipt.Verdict).IsEqualTo(FlagVerdict.Accepted);
+        await Assert.That(receipt.DecidedBy).IsEqualTo("Decision reviewer");
+        await Assert.That(receipt.DecidedAt).IsEqualTo(ReviewsScenario.DecidedAt);
+        await Assert.That(receipt.FindingId).IsNotNull();
+        await Assert.That(receipt.FindingId).IsNotEqualTo("accepted");
+        await Assert.That(scenario.Catalog.MembershipReads.Count).IsEqualTo(2);
+        foreach ((Guid WorkspaceId, Guid? OrganizationId, CancellationToken Token) read in scenario.Catalog.MembershipReads)
         {
-            Assert.Equal(ReviewsScenario.Workspace, read.WorkspaceId);
-            Assert.Null(read.OrganizationId);
-            Assert.Equal(scenario.Token, read.Token);
-        });
+            await Assert.That(read.WorkspaceId).IsEqualTo(ReviewsScenario.Workspace);
+            await Assert.That(read.OrganizationId).IsNull();
+            await Assert.That(read.Token).IsEqualTo(scenario.Token);
+        }
         await scenario.RestartAsync();
         await DecisionAssertions.TerminalAsync(scenario, receipt, FlagStatus.Accepted, 1);
-        Contracts.FindingDetail detail = Assert.IsType<Contracts.FindingDetail>(await scenario.FindingAsync(receipt.FindingId));
-        Assert.Equal("accepted", detail.Summary.SourceFlagId);
-        Assert.Equal(ReviewsScenario.Repository, detail.Summary.Scope.RepositoryId);
-        Assert.Equal("flag-accepted", detail.InitialRevision.Id);
-        Assert.Equal("flag-accepted", detail.CurrentRevision.Id);
-        Assert.Equal("Queue drops a request", detail.InitialRevision.Title);
-        Assert.Equal("The accepted request is lost.", detail.InitialRevision.Description);
-        Assert.Equal("Evidence author", detail.InitialRevision.Evidence.Reporter!.DisplayName);
-        Assert.Equal("Flag raiser", detail.Summary.RaisedBy!.Name);
-        Assert.Equal(ReviewsScenario.RaisedAt, detail.Summary.RaisedBy.RaisedAt);
-        Assert.Equal(ReviewsScenario.DecidedAt, detail.Summary.CreatedAt);
+        Contracts.FindingDetail detail = (await Assert.That(await scenario.FindingAsync(receipt.FindingId)).IsTypeOf<Contracts.FindingDetail>())!;
+        await Assert.That(detail.Summary.SourceFlagId).IsEqualTo("accepted");
+        await Assert.That(detail.Summary.Scope.RepositoryId).IsEqualTo(ReviewsScenario.Repository);
+        await Assert.That(detail.InitialRevision.Id).IsEqualTo("flag-accepted");
+        await Assert.That(detail.CurrentRevision.Id).IsEqualTo("flag-accepted");
+        await Assert.That(detail.InitialRevision.Title).IsEqualTo("Queue drops a request");
+        await Assert.That(detail.InitialRevision.Description).IsEqualTo("The accepted request is lost.");
+        await Assert.That(detail.InitialRevision.Evidence.Reporter!.DisplayName).IsEqualTo("Evidence author");
+        await Assert.That(detail.Summary.RaisedBy!.Name).IsEqualTo("Flag raiser");
+        await Assert.That(detail.Summary.RaisedBy.RaisedAt).IsEqualTo(ReviewsScenario.RaisedAt);
+        await Assert.That(detail.Summary.CreatedAt).IsEqualTo(ReviewsScenario.DecidedAt);
     }
 
     /// <summary>
@@ -70,22 +74,25 @@ public sealed class DecisionAcceptanceTests
     /// defined verdicts are supplied by <see cref="VerdictCases.Terminal"/>; a later caller cannot rewrite original
     /// decision attribution.</para>
     /// </remarks>
-    [Theory]
-    [MemberData(nameof(VerdictCases.Terminal), MemberType = typeof(VerdictCases))]
+    [Test]
+    [MethodDataSource(typeof(VerdictCases), nameof(VerdictCases.Terminal))]
     [EpicRequirement("BR-REVIEW-REPLAY")]
     public async Task DecideAsync_IdenticalVerdictAfterRestart_ReturnsOriginalReceipt(FlagVerdict verdict, FlagStatus status, int findingCount)
     {
-        await using ReviewsScenario scenario = await ReviewsScenario.CreateAsync();
+        // Arrange
+        await using ReviewsScenario scenario = await Sut;
         await scenario.RaiseAsync("replayed");
         FlagDecisionReceipt original = await scenario.DecideAsync("replayed", verdict);
         scenario.Clock.Now = ReviewsScenario.DecidedAt.AddDays(2);
         await scenario.RestartAsync();
 
+        // Act
         FlagDecisionReceipt replay = await scenario.DecideAsync("replayed", verdict, "Retry reviewer");
 
-        Assert.Equal(original, replay);
-        Assert.Equal("Decision reviewer", replay.DecidedBy);
-        Assert.Equal(ReviewsScenario.DecidedAt, replay.DecidedAt);
+        // Assert
+        await Assert.That(replay).IsEqualTo(original);
+        await Assert.That(replay.DecidedBy).IsEqualTo("Decision reviewer");
+        await Assert.That(replay.DecidedAt).IsEqualTo(ReviewsScenario.DecidedAt);
         await DecisionAssertions.TerminalAsync(scenario, replay, status, findingCount);
     }
 
@@ -102,32 +109,37 @@ public sealed class DecisionAcceptanceTests
     /// <para>A fresh provider must retain the original receipt, status, Finding count and evidence revision. The
     /// rows exercise both Accepted-to-Dismissed and Dismissed-to-Accepted conflicts.</para>
     /// </remarks>
-    [Theory]
-    [MemberData(nameof(VerdictCases.Conflicting), MemberType = typeof(VerdictCases))]
+    [Test]
+    [MethodDataSource(typeof(VerdictCases), nameof(VerdictCases.Conflicting))]
     [EpicRequirement("BR-REVIEW-TERMINAL")]
     public async Task DecideAsync_OppositeTerminalVerdict_PreservesCommittedDecision(FlagVerdict original, FlagVerdict opposite, FlagStatus status, int findingCount)
     {
-        await using ReviewsScenario scenario = await ReviewsScenario.CreateAsync();
+        // Arrange
+        await using ReviewsScenario scenario = await Sut;
         await scenario.RaiseAsync("terminal");
         FlagDecisionReceipt retained = await scenario.DecideAsync("terminal", original);
 
-        FlagDecisionConflictException error = await Assert.ThrowsAsync<FlagDecisionConflictException>(() => scenario.DecideAsync("terminal", opposite));
+        // Act
+        Func<Task> act = () => scenario.DecideAsync("terminal", opposite);
 
-        Assert.Contains("'terminal'", error.Message, StringComparison.Ordinal);
+        // Assert
+        FlagDecisionConflictException error = (await Assert.That(act).ThrowsExactly<FlagDecisionConflictException>())!;
+
+        await Assert.That(error.Message).Contains("'terminal'", StringComparison.Ordinal);
         await scenario.RestartAsync();
         await DecisionAssertions.TerminalAsync(scenario, retained, status, findingCount);
-        Assert.Equal("flag-terminal", (await scenario.FlagAsync("terminal"))!.Revision.Id);
+        await Assert.That((await scenario.FlagAsync("terminal"))!.Revision.Id).IsEqualTo("flag-terminal");
     }
 
     /// <summary>
     /// Separates a known Flag in the foreign workspace from a missing Flag in the owning workspace.
     /// </summary>
     /// <value>Rows contain selected workspace and requested Flag identity; both combinations are unavailable to that scope.</value>
-    public static TheoryData<Guid, string> UnavailableFlags => new()
-    {
-        { ReviewsScenario.ForeignWorkspace, "scoped" },
-        { ReviewsScenario.Workspace, "missing" }
-    };
+    public static IEnumerable<(Guid, string)> UnavailableFlags() =>
+    [
+        (ReviewsScenario.ForeignWorkspace, "scoped"),
+        (ReviewsScenario.Workspace, "missing")
+    ];
 
     /// <summary>
     /// A missing or foreign Flag must not admit a decision or produce a Finding.
@@ -140,18 +152,23 @@ public sealed class DecisionAcceptanceTests
     /// <para>The command must throw <c>FlagNotFoundException</c> naming the requested identity. Recreating the
     /// provider must leave the owner's Flag Raised with its original revision, no decision and no Finding.</para>
     /// </remarks>
-    [Theory]
-    [MemberData(nameof(UnavailableFlags))]
+    [Test]
+    [MethodDataSource(nameof(UnavailableFlags))]
     [EpicRequirement("BR-REVIEW-SCOPE")]
     public async Task DecideAsync_UnavailableFlag_RejectsWithoutWrites(Guid workspace, string id)
     {
-        await using ReviewsScenario scenario = await ReviewsScenario.CreateAsync();
+        // Arrange
+        await using ReviewsScenario scenario = await Sut;
         await scenario.RaiseAsync("scoped");
 
-        FlagNotFoundException error = await Assert.ThrowsAsync<FlagNotFoundException>(() =>
-            scenario.DecideAsync(id, FlagVerdict.Accepted, workspace: workspace));
+        // Act
+        Func<Task> act = () =>
+            scenario.DecideAsync(id, FlagVerdict.Accepted, workspace: workspace);
 
-        Assert.Contains("'" + id + "'", error.Message, StringComparison.Ordinal);
+        // Assert
+        FlagNotFoundException error = (await Assert.That(act).ThrowsExactly<FlagNotFoundException>())!;
+
+        await Assert.That(error.Message).Contains("'" + id + "'", StringComparison.Ordinal);
         await scenario.RestartAsync();
         await DecisionAssertions.RaisedAsync(scenario, "scoped", "flag-scoped");
     }
@@ -167,17 +184,20 @@ public sealed class DecisionAcceptanceTests
     /// <para>The public detail result must be null in both cases. This pins visibility semantics; the
     /// decision-rejection companion case checks that a rejected command does not write state.</para>
     /// </remarks>
-    [Theory]
-    [MemberData(nameof(UnavailableFlags))]
+    [Test]
+    [MethodDataSource(nameof(UnavailableFlags))]
     [EpicRequirement("BR-REVIEW-SCOPE")]
     public async Task FindFlagAsync_UnavailableFlag_ReturnsNull(Guid workspace, string id)
     {
-        await using ReviewsScenario scenario = await ReviewsScenario.CreateAsync();
+        // Arrange
+        await using ReviewsScenario scenario = await Sut;
         await scenario.RaiseAsync("scoped");
 
+        // Act
         FlagDetail? result = await scenario.FlagAsync(id, workspace);
 
-        Assert.Null(result);
+        // Assert
+        await Assert.That(result).IsNull();
     }
 
     /// <summary>
@@ -189,16 +209,19 @@ public sealed class DecisionAcceptanceTests
     /// <para>The public detail result must be null. Setup creates a real Finding, so an empty result cannot pass
     /// merely because no Finding was ever registered.</para>
     /// </remarks>
-    [Fact]
+    [Test]
     [EpicRequirement("BR-REVIEW-SCOPE")]
     public async Task FindFindingAsync_ForeignWorkspace_ReturnsNull()
     {
-        await using ReviewsScenario scenario = await ReviewsScenario.CreateAsync();
+        // Arrange
+        await using ReviewsScenario scenario = await Sut;
         await scenario.RaiseAsync("scoped");
         FlagDecisionReceipt retained = await scenario.DecideAsync("scoped", FlagVerdict.Accepted);
 
+        // Act
         Contracts.FindingDetail? result = await scenario.FindingAsync(retained.FindingId!, ReviewsScenario.ForeignWorkspace);
 
-        Assert.Null(result);
+        // Assert
+        await Assert.That(result).IsNull();
     }
 }

@@ -14,19 +14,21 @@ using Microsoft.EntityFrameworkCore;
 using Microsoft.EntityFrameworkCore.Diagnostics;
 using Microsoft.EntityFrameworkCore.Infrastructure;
 using Microsoft.EntityFrameworkCore.Migrations;
-using Xunit;
 using DomainFinding = Epic.Reviews.Domain.Finding;
 
 namespace Epic.ContractTests;
 
 /// <summary>
-/// Pins migration lineage and retained data across real SQLite upgrades and refused downgrades.
+/// Verifies how a database prepared before the migrations were consolidated joins the current baseline.
 /// </summary>
-[Trait("Requirement", "database-schema-lineage")]
+[Property("Requirement", "database-schema-lineage")]
 public sealed class SupersededHistoryTests
 {
+    private static Func<string, CancellationToken, ValueTask> Sut => EpicDatabaseMigrator.ApplyAsync;
+
     private const string FlagSourcePredecessor = "20261129154506_AddScenarioPlacementAndRelationshipVersion";
     private const string FlagSourceMigration = "20261201192801_AddFlagSource";
+
     private const string FlagHostedSourceMigration = "20261203052522_AddFlagHostedSource";
     private static readonly DateTimeOffset s_legacyRaisedAt = new DateTimeOffset(2026, 11, 12, 10, 0, 0, TimeSpan.Zero).AddTicks(1234567);
     private static readonly RegisterFlag s_legacyFlag = new("legacy-flag", CatalogSeed.Workspace, CatalogSeed.Repository, "Concern",
@@ -58,9 +60,10 @@ public sealed class SupersededHistoryTests
     /// <summary>
     /// Lets an up-to-date database from the earlier history continue without losing what it holds.
     /// </summary>
-    [Fact]
-    public async Task Prepare_DatabaseAtTheEndOfTheSupersededHistory_AdoptsTheBaselineAndKeepsData()
+    [Test]
+    public async Task Prepare_DatabaseAtTheEndOfTheSupersededHistory_AdoptsTheBaselineAndKeepsData(CancellationToken cancellationToken)
     {
+        // Arrange
         using var directory = new TemporaryDirectory();
         string path = Path.Combine(directory.Path, "epic.db");
         await using EpicDbContext db = EpicDbContextFactory.Create(path);
@@ -68,43 +71,54 @@ public sealed class SupersededHistoryTests
         string workspace = Guid.NewGuid().ToString("D");
         db.InsertWorkspace(workspace, WorkspaceCatalogScope.OrganizationId.ToString("D"), "retained", "Retained workspace");
         await RecordAsync(db, s_superseded);
-        await Assert.ThrowsAsync<SqliteSchemaException>(async () =>
-            await WorkspacePersistence.VerifySchemaAsync(path, CancellationToken.None));
 
-        await EpicDatabaseMigrator.ApplyAsync(path);
-        await EpicDatabaseMigrator.ApplyAsync(path);
+        // Act
+        Func<Task> act = async () =>
+            await WorkspacePersistence.VerifySchemaAsync(path, CancellationToken.None);
 
-        Assert.Equal(db.Database.GetMigrations(), await db.Database.GetAppliedMigrationsAsync());
+        // Assert
+        await Assert.That(act).ThrowsExactly<SqliteSchemaException>();
+
+        await Sut(path, cancellationToken);
+        await Sut(path, cancellationToken);
+
+        await Assert.That(await db.Database.GetAppliedMigrationsAsync()).IsEquivalentTo(db.Database.GetMigrations(), CollectionOrdering.Matching);
         await WorkspacePersistence.VerifySchemaAsync(path, CancellationToken.None);
-        Assert.Equal("Retained workspace", await db.Database.SqlQuery<string>(
-            $"SELECT Name AS Value FROM Workspaces WHERE WorkspaceId = {workspace}").SingleAsync());
+        await Assert.That(await db.Database.SqlQuery<string>(
+            $"SELECT Name AS Value FROM Workspaces WHERE WorkspaceId = {workspace}").SingleAsync()).IsEqualTo("Retained workspace");
     }
 
     /// <summary>
     /// Keeps a database that never received the later superseded migrations from being treated as current.
     /// </summary>
-    [Fact]
-    public async Task Prepare_DatabaseBehindTheEndOfTheSupersededHistory_FailsAndLeavesItsHistoryIntact()
+    [Test]
+    public async Task Prepare_DatabaseBehindTheEndOfTheSupersededHistory_FailsAndLeavesItsHistoryIntact(CancellationToken cancellationToken)
     {
+        // Arrange
         using var directory = new TemporaryDirectory();
         string path = Path.Combine(directory.Path, "epic.db");
         await using EpicDbContext db = EpicDbContextFactory.Create(path);
         await MigrateToBaselineAsync(db);
         await RecordAsync(db, s_superseded[..^1]);
 
-        SqliteSchemaException error = await Assert.ThrowsAsync<SqliteSchemaException>(() =>
-            EpicDatabaseMigrator.ApplyAsync(path).AsTask());
+        // Act
+        Func<Task> act = () =>
+            Sut(path, cancellationToken).AsTask();
 
-        Assert.Contains("Unsupported Epic database schema", error.Message);
-        Assert.Equal(s_superseded[..^1], await db.Database.GetAppliedMigrationsAsync());
+        // Assert
+        SqliteSchemaException error = (await Assert.That(act).ThrowsExactly<SqliteSchemaException>())!;
+
+        await Assert.That(error.Message).Contains("Unsupported Epic database schema");
+        await Assert.That(await db.Database.GetAppliedMigrationsAsync()).IsEquivalentTo(s_superseded[..^1], CollectionOrdering.Matching);
     }
 
     /// <summary>
     /// Refuses to relabel a file whose tables do not match the schema the superseded history ended at.
     /// </summary>
-    [Fact]
-    public async Task Prepare_SupersededHistoryWithoutItsSchema_FailsBeforeChangingTheHistory()
+    [Test]
+    public async Task Prepare_SupersededHistoryWithoutItsSchema_FailsBeforeChangingTheHistory(CancellationToken cancellationToken)
     {
+        // Arrange
         using var directory = new TemporaryDirectory();
         string path = Path.Combine(directory.Path, "epic.db");
         await using EpicDbContext db = EpicDbContextFactory.Create(path);
@@ -112,16 +126,21 @@ public sealed class SupersededHistoryTests
             "CREATE TABLE __EFMigrationsHistory (MigrationId TEXT PRIMARY KEY, ProductVersion TEXT NOT NULL);");
         await RecordAsync(db, s_superseded);
 
-        await Assert.ThrowsAsync<SqliteSchemaException>(() => EpicDatabaseMigrator.ApplyAsync(path).AsTask());
+        // Act
+        Func<Task> act = () => Sut(path, cancellationToken).AsTask();
 
-        Assert.Equal(s_superseded, await db.Database.GetAppliedMigrationsAsync());
+        // Assert
+        await Assert.That(act).ThrowsExactly<SqliteSchemaException>();
+
+        await Assert.That(await db.Database.GetAppliedMigrationsAsync()).IsEquivalentTo(s_superseded, CollectionOrdering.Matching);
     }
 
-    [Theory]
-    [InlineData(false)]
-    [InlineData(true)]
+    [Test]
+    [Arguments(false)]
+    [Arguments(true)]
     public async Task Prepare_AnotherPreparerWinsAfterHistoryRead_OnlyMovesForward(bool superseded)
     {
+        // Arrange
         using var directory = new TemporaryDirectory();
         string path = Path.Combine(directory.Path, "concurrent.db");
         if (superseded)
@@ -134,14 +153,17 @@ public sealed class SupersededHistoryTests
         var competing = new PrepareBeforeFirstWrite(path);
         DbContextOptions<EpicDbContext> options = new DbContextOptionsBuilder<EpicDbContext>(EpicDbContextFactory.Options(path))
             .AddInterceptors(competing).Options;
+
+        // Act
         await using (var stale = new EpicDbContext(options))
         {
             await EpicDatabaseMigrator.ApplyAsync(stale, CancellationToken.None);
         }
 
-        Assert.True(competing.Completed);
+        // Assert
+        await Assert.That(competing.Completed).IsTrue();
         await using EpicDbContext reopened = EpicDbContextFactory.Create(path);
-        Assert.Equal(reopened.Database.GetMigrations(), await reopened.Database.GetAppliedMigrationsAsync());
+        await Assert.That(await reopened.Database.GetAppliedMigrationsAsync()).IsEquivalentTo(reopened.Database.GetMigrations(), CollectionOrdering.Matching);
         await AssertNoTemporaryTablesOrBrokenReferencesAsync(reopened);
     }
 
@@ -151,24 +173,29 @@ public sealed class SupersededHistoryTests
     private static Task MigrateToBaselineAsync(EpicDbContext db) =>
         db.GetService<IMigrator>().MigrateAsync(db.Database.GetMigrations().First());
 
-    [Fact, Trait("Requirement", "review-stored-formats")]
-    public async Task ApplyAsync_LegacyTimestamps_KeepTheInstantAndSevenFractionalDigits()
+    [Test, Property("Requirement", "review-stored-formats")]
+    public async Task ApplyAsync_LegacyTimestamps_KeepTheInstantAndSevenFractionalDigits(CancellationToken cancellationToken)
     {
+        // Arrange
         using var directory = new TemporaryDirectory();
         string path = Path.Combine(directory.Path, "utc.db");
         await CreateLegacyReviewsAsync(path);
 
-        await EpicDatabaseMigrator.ApplyAsync(path);
+        await Sut(path, cancellationToken);
 
+        // Act
         await using EpicDbContext db = EpicDbContextFactory.Create(path);
+
+        // Assert
         await AssertCurrentReviewsAsync(db);
     }
 
-    [Theory, Trait("Requirement", "review-stored-formats")]
-    [InlineData("2026-11-01T05:00:00.1234567Z", 1234567)]
-    [InlineData("2026-11-01T05:00:00Z", 0)]
-    public async Task ApplyAsync_LegacyZuluCreationTime_IsNotErased(string timestamp, int fractionalTicks)
+    [Test, Property("Requirement", "review-stored-formats")]
+    [Arguments("2026-11-01T05:00:00.1234567Z", 1234567)]
+    [Arguments("2026-11-01T05:00:00Z", 0)]
+    public async Task ApplyAsync_LegacyZuluCreationTime_IsNotErased(string timestamp, int fractionalTicks, CancellationToken cancellationToken)
     {
+        // Arrange
         using var directory = new TemporaryDirectory();
         string path = Path.Combine(directory.Path, "zulu.db");
         await CreateLegacyReviewsAsync(path);
@@ -176,52 +203,67 @@ public sealed class SupersededHistoryTests
         await db.Database.ExecuteSqlAsync($"UPDATE PullRequests SET CreatedAtUtc = {timestamp};");
         long expected = new DateTime(2026, 11, 1, 5, 0, 0, DateTimeKind.Utc).AddTicks(fractionalTicks).Ticks;
 
-        await EpicDatabaseMigrator.ApplyAsync(path);
+        await Sut(path, cancellationToken);
 
-        Assert.Equal(expected, await db.Database.SqlQueryRaw<long?>("SELECT CreatedAtUtc AS Value FROM PullRequests").SingleAsync());
-        Assert.Null(await db.Database.SqlQueryRaw<long?>("SELECT ClosedAtUtc AS Value FROM PullRequests").SingleAsync());
+        // Act
+        var actual = await db.Database.SqlQueryRaw<long?>("SELECT CreatedAtUtc AS Value FROM PullRequests").SingleAsync();
+
+        // Assert
+        await Assert.That(actual).IsEqualTo(expected);
+        await Assert.That(await db.Database.SqlQueryRaw<long?>("SELECT ClosedAtUtc AS Value FROM PullRequests").SingleAsync()).IsNull();
     }
 
-    [Fact, Trait("Requirement", "review-stored-formats")]
-    public async Task ApplyAsync_UnreadableOptionalTimestamp_RejectsInsteadOfClearingIt()
+    [Test, Property("Requirement", "review-stored-formats")]
+    public async Task ApplyAsync_UnreadableOptionalTimestamp_RejectsInsteadOfClearingIt(CancellationToken cancellationToken)
     {
+        // Arrange
         using var directory = new TemporaryDirectory();
         string path = Path.Combine(directory.Path, "bad-timestamp.db");
         await CreateLegacyReviewsAsync(path);
         await using EpicDbContext db = EpicDbContextFactory.Create(path);
         await db.Database.ExecuteSqlRawAsync("UPDATE PullRequests SET ClosedAtUtc = 'not-a-timestamp';");
 
-        SqliteException error = await Assert.ThrowsAsync<SqliteException>(() => EpicDatabaseMigrator.ApplyAsync(path).AsTask());
-        Assert.Contains("A legacy Reviews timestamp could not be read.", error.Message, StringComparison.Ordinal);
+        // Act
+        Func<Task> act = () => Sut(path, cancellationToken).AsTask();
 
-        Assert.Equal(db.Database.GetMigrations().First(), Assert.Single(await db.Database.GetAppliedMigrationsAsync()));
-        Assert.Equal("not-a-timestamp", await db.Database.SqlQueryRaw<string>("SELECT ClosedAtUtc AS Value FROM PullRequests").SingleAsync());
-        Assert.Equal("1965-01-01 00:00:00+02:00", await db.Database.SqlQueryRaw<string>("SELECT CreatedAtUtc AS Value FROM PullRequests").SingleAsync());
+        // Assert
+        SqliteException error = (await Assert.That(act).ThrowsExactly<SqliteException>())!;
+        await Assert.That(error.Message).Contains("A legacy Reviews timestamp could not be read.", StringComparison.Ordinal);
+
+        await Assert.That((await db.Database.GetAppliedMigrationsAsync()).Single()).IsEqualTo(db.Database.GetMigrations().First());
+        await Assert.That(await db.Database.SqlQueryRaw<string>("SELECT ClosedAtUtc AS Value FROM PullRequests").SingleAsync()).IsEqualTo("not-a-timestamp");
+        await Assert.That(await db.Database.SqlQueryRaw<string>("SELECT CreatedAtUtc AS Value FROM PullRequests").SingleAsync()).IsEqualTo("1965-01-01 00:00:00+02:00");
         await AssertNoTemporaryTablesOrBrokenReferencesAsync(db);
     }
 
-    [Fact, Trait("Requirement", "review-stored-formats")]
-    public async Task ApplyAsync_UnrelatedSchemaDrift_LeavesTimestampsAndHistoryUnchanged()
+    [Test, Property("Requirement", "review-stored-formats")]
+    public async Task ApplyAsync_UnrelatedSchemaDrift_LeavesTimestampsAndHistoryUnchanged(CancellationToken cancellationToken)
     {
+        // Arrange
         using var directory = new TemporaryDirectory();
         string path = Path.Combine(directory.Path, "schema-drift.db");
         await CreateLegacyReviewsAsync(path);
         await using EpicDbContext db = EpicDbContextFactory.Create(path);
         await db.Database.ExecuteSqlRawAsync("ALTER TABLE SettingsDocuments RENAME TO UnexpectedSettingsDocuments;");
 
-        await Assert.ThrowsAsync<SqliteSchemaException>(() => EpicDatabaseMigrator.ApplyAsync(path).AsTask());
+        // Act
+        Func<Task> act = () => Sut(path, cancellationToken).AsTask();
 
-        Assert.Equal(db.Database.GetMigrations().First(), Assert.Single(await db.Database.GetAppliedMigrationsAsync()));
-        Assert.Equal("1965-01-01 00:00:00+02:00", await db.Database.SqlQueryRaw<string>("SELECT CreatedAtUtc AS Value FROM PullRequests").SingleAsync());
-        Assert.Equal(638000000000000001L, await db.Database.SqlQueryRaw<long>("SELECT CreatedUtcTicks AS Value FROM Findings").SingleAsync());
+        // Assert
+        await Assert.That(act).ThrowsExactly<SqliteSchemaException>();
+
+        await Assert.That((await db.Database.GetAppliedMigrationsAsync()).Single()).IsEqualTo(db.Database.GetMigrations().First());
+        await Assert.That(await db.Database.SqlQueryRaw<string>("SELECT CreatedAtUtc AS Value FROM PullRequests").SingleAsync()).IsEqualTo("1965-01-01 00:00:00+02:00");
+        await Assert.That(await db.Database.SqlQueryRaw<long>("SELECT CreatedUtcTicks AS Value FROM Findings").SingleAsync()).IsEqualTo(638000000000000001L);
         await AssertNoTemporaryTablesOrBrokenReferencesAsync(db);
     }
 
-    [Theory, Trait("Requirement", "review-stored-formats")]
-    [InlineData(false)]
-    [InlineData(true)]
-    public async Task ApplyAsync_ExtraColumnOnRebuiltTable_PreservesColumnValueAndHistory(bool superseded)
+    [Test, Property("Requirement", "review-stored-formats")]
+    [Arguments(false)]
+    [Arguments(true)]
+    public async Task ApplyAsync_ExtraColumnOnRebuiltTable_PreservesColumnValueAndHistory(bool superseded, CancellationToken cancellationToken)
     {
+        // Arrange
         using var directory = new TemporaryDirectory();
         string path = Path.Combine(directory.Path, "extra-column.db");
         await CreateLegacyReviewsAsync(path);
@@ -237,29 +279,38 @@ public sealed class SupersededHistoryTests
             UPDATE PullRequests SET ExtraValue = 'keep me';
             """);
 
-        SqliteSchemaException error = await Assert.ThrowsAsync<SqliteSchemaException>(() =>
-            EpicDatabaseMigrator.ApplyAsync(path).AsTask());
+        // Act
+        Func<Task> act = () =>
+            Sut(path, cancellationToken).AsTask();
 
-        Assert.Contains("Unexpected database column PullRequests.ExtraValue.", error.Message, StringComparison.Ordinal);
-        Assert.Equal(history, await db.Database.GetAppliedMigrationsAsync());
-        Assert.Equal("keep me", await db.Database.SqlQueryRaw<string>("SELECT ExtraValue AS Value FROM PullRequests").SingleAsync());
+        // Assert
+        SqliteSchemaException error = (await Assert.That(act).ThrowsExactly<SqliteSchemaException>())!;
+
+        await Assert.That(error.Message).Contains("Unexpected database column PullRequests.ExtraValue.", StringComparison.Ordinal);
+        await Assert.That(await db.Database.GetAppliedMigrationsAsync()).IsEquivalentTo(history, CollectionOrdering.Matching);
+        await Assert.That(await db.Database.SqlQueryRaw<string>("SELECT ExtraValue AS Value FROM PullRequests").SingleAsync()).IsEqualTo("keep me");
     }
 
-    [Theory, Trait("Requirement", "review-stored-formats")]
-    [InlineData(false)]
-    [InlineData(true)]
-    public async Task ApplyAsync_InterruptedAtFirstUtcCommit_ReopensAndConverges(bool afterCommit)
+    [Test, Property("Requirement", "review-stored-formats")]
+    [Arguments(false)]
+    [Arguments(true)]
+    public async Task ApplyAsync_InterruptedAtFirstUtcCommit_ReopensAndConverges(bool afterCommit, CancellationToken cancellationToken)
     {
+        // Arrange
         using var directory = new TemporaryDirectory();
         string path = Path.Combine(directory.Path, "interrupted.db");
         await CreateLegacyReviewsAsync(path);
         var interruption = new InterruptFirstUtcCommit(afterCommit);
+
+        // Act
         DbContextOptions<EpicDbContext> options = new DbContextOptionsBuilder<EpicDbContext>(EpicDbContextFactory.Options(path))
             .AddInterceptors(interruption, new ArmUtcInterruption(interruption)).Options;
+
+        // Assert
         await using (var interrupted = new EpicDbContext(options))
         {
-            await Assert.ThrowsAsync<InterruptedUpgradeException>(() => EpicDatabaseMigrator.ApplyAsync(interrupted, CancellationToken.None).AsTask());
-            Assert.Equal(1, await interrupted.Database.SqlQueryRaw<int>("SELECT [foreign_keys] AS Value FROM pragma_foreign_keys").SingleAsync());
+            await Assert.That(() => EpicDatabaseMigrator.ApplyAsync(interrupted, CancellationToken.None).AsTask()).ThrowsExactly<InterruptedUpgradeException>();
+            await Assert.That(await interrupted.Database.SqlQueryRaw<int>("SELECT [foreign_keys] AS Value FROM pragma_foreign_keys").SingleAsync()).IsEqualTo(1);
         }
 
         await using (EpicDbContext reopened = EpicDbContextFactory.Create(path))
@@ -270,14 +321,14 @@ public sealed class SupersededHistoryTests
             }
             else
             {
-                Assert.Equal(reopened.Database.GetMigrations().First(), Assert.Single(await reopened.Database.GetAppliedMigrationsAsync()));
-                Assert.Equal("2026-11-01 01:00:00.1234567-04:00", await reopened.Database.SqlQueryRaw<string>("SELECT ObservedAtUtc AS Value FROM PullRequests").SingleAsync());
-                Assert.Equal(638000000000000001L, await reopened.Database.SqlQueryRaw<long>("SELECT CreatedUtcTicks AS Value FROM Findings").SingleAsync());
+                await Assert.That((await reopened.Database.GetAppliedMigrationsAsync()).Single()).IsEqualTo(reopened.Database.GetMigrations().First());
+                await Assert.That(await reopened.Database.SqlQueryRaw<string>("SELECT ObservedAtUtc AS Value FROM PullRequests").SingleAsync()).IsEqualTo("2026-11-01 01:00:00.1234567-04:00");
+                await Assert.That(await reopened.Database.SqlQueryRaw<long>("SELECT CreatedUtcTicks AS Value FROM Findings").SingleAsync()).IsEqualTo(638000000000000001L);
                 await AssertNoTemporaryTablesOrBrokenReferencesAsync(reopened);
             }
         }
 
-        await EpicDatabaseMigrator.ApplyAsync(path);
+        await Sut(path, cancellationToken);
         await using EpicDbContext current = EpicDbContextFactory.Create(path);
         await AssertCurrentReviewsAsync(current);
     }
@@ -285,154 +336,179 @@ public sealed class SupersededHistoryTests
     /// <summary>
     /// Upgrading either legacy shape preserves its source and original raising time.
     /// </summary>
-    [Theory, InlineData(false), InlineData(true)]
-    [Trait("Requirement", "review-stored-formats"), Trait("Requirement", "flag-decision-provenance")]
-    public async Task ApplyAsync_FlagFromBeforeHostedSourceMigration_PreservesSourceAndTime(bool recordedCommit)
+    [Test, Arguments(false), Arguments(true)]
+    [Property("Requirement", "review-stored-formats"), Property("Requirement", "flag-decision-provenance")]
+    public async Task ApplyAsync_FlagFromBeforeHostedSourceMigration_PreservesSourceAndTime(bool recordedCommit, CancellationToken cancellationToken)
     {
+        // Arrange
         using var directory = new TemporaryDirectory();
         string path = Path.Combine(directory.Path, "legacy-flag.db");
-        CancellationToken token = TestContext.Current.CancellationToken;
         string startingMigration = recordedCommit ? FlagSourceMigration : FlagSourcePredecessor;
-        await StageHistoricalFlagAsync(path, startingMigration, recordedCommit, hosted: null, token);
+        await StageHistoricalFlagAsync(path, startingMigration, recordedCommit, hosted: null, cancellationToken);
 
-        await EpicDatabaseMigrator.ApplyAsync(path, token);
+        await Sut(path, cancellationToken);
 
         var catalog = new SqliteWorkspaceCatalogQueryService(path);
         ReviewsUnitOfWork reviews = ReviewAdapters.UnitOfWork(path);
         var query = new SqliteReviewQueryService(reviews, catalog);
-        FlagSummary summary = Assert.Single((await query.ReadAsync(new(CatalogSeed.Workspace), token)).Flags.Items);
+
+        // Act
+        System.Collections.Immutable.ImmutableArray<FlagSummary> actual = (await query.ReadAsync(new(CatalogSeed.Workspace), cancellationToken)).Flags.Items;
+
+        // Assert
+        FlagSummary summary = await Assert.That(actual).HasSingleItem();
         FlagReviewSource? expectedSource = recordedCommit ? new(s_legacyFlag.Branch, s_legacyFlag.Commit, CommitUrl: null) : null;
-        Assert.Equal(expectedSource, summary.Source);
-        Assert.Equal(s_legacyRaisedAt, summary.RaisedBy.RaisedAt);
-        FlagDetail detail = Assert.IsType<FlagDetail>(await query.FindFlagAsync(CatalogSeed.Workspace, s_legacyFlag.FlagId, token));
-        Assert.Equal(summary, detail.Summary);
-        Assert.Equal("flag-legacy-flag", detail.Revision.Id);
+        await Assert.That(summary.Source).IsEqualTo(expectedSource);
+        await Assert.That(summary.RaisedBy.RaisedAt).IsEqualTo(s_legacyRaisedAt);
+        FlagDetail detail = (await Assert.That(await query.FindFlagAsync(CatalogSeed.Workspace, s_legacyFlag.FlagId, cancellationToken)).IsTypeOf<FlagDetail>())!;
+        await Assert.That(detail.Summary).IsEqualTo(summary);
+        await Assert.That(detail.Revision.Id).IsEqualTo("flag-legacy-flag");
         var flags = new SqliteFlagStorageService(reviews);
-        RetainedFlag retained = Assert.IsType<RetainedFlag>(await flags.FindAsync(new(s_legacyFlag.FlagId), token));
-        Assert.Equal(recordedCommit ? new FlagSource(s_legacyFlag.Branch, s_legacyFlag.Commit) : null, retained.Flag.Source);
+        RetainedFlag retained = (await Assert.That(await flags.FindAsync(new(s_legacyFlag.FlagId), cancellationToken)).IsTypeOf<RetainedFlag>())!;
+        await Assert.That(retained.Flag.Source).IsEqualTo(recordedCommit ? new FlagSource(s_legacyFlag.Branch, s_legacyFlag.Commit) : null);
     }
 
     /// <summary>
     /// A valid replay of either migrated shape returns its original receipt and source.
     /// </summary>
-    [Theory, InlineData(false), InlineData(true)]
-    [Trait("Requirement", "flag-decision-provenance")]
-    public async Task RegisterAsync_UpgradedFlagWithMatchingEvidence_ReplaysOriginalRegistration(bool recordedCommit)
+    [Test, Arguments(false), Arguments(true)]
+    [Property("Requirement", "flag-decision-provenance")]
+    public async Task RegisterAsync_UpgradedFlagWithMatchingEvidence_ReplaysOriginalRegistration(bool recordedCommit, CancellationToken cancellationToken)
     {
+        // Arrange
         using var directory = new TemporaryDirectory();
         string path = Path.Combine(directory.Path, "replay.db");
-        CancellationToken token = TestContext.Current.CancellationToken;
-        await PrepareUpgradedFlagAsync(path, recordedCommit, token);
+        await PrepareUpgradedFlagAsync(path, recordedCommit, cancellationToken);
         var storage = new SqliteFlagStorageService(ReviewAdapters.UnitOfWork(path));
         var registrations = new FlagRegistrationService(storage, new SqliteWorkspaceCatalogQueryService(path), new FlagMigrationClock(),
             LocalOnlyHostedCommitVerifier.Instance);
         RegisterFlag retry = recordedCommit ? s_legacyFlag : s_legacyFlag with { Branch = null, Commit = new string('a', 40) };
 
-        RegisteredFlag replay = await registrations.RegisterAsync(retry, token);
+        // Act
+        RegisteredFlag replay = await registrations.RegisterAsync(retry, cancellationToken);
 
-        Assert.Equal(new RegisteredFlag(s_legacyFlag.FlagId, "FLG-0001", "Raised", s_legacyFlag.Title, "Medium", "flag-legacy-flag"), replay);
-        RetainedFlag retained = Assert.IsType<RetainedFlag>(await storage.FindAsync(new(s_legacyFlag.FlagId), token));
-        Assert.Equal(recordedCommit ? new FlagSource(s_legacyFlag.Branch, s_legacyFlag.Commit) : null, retained.Flag.Source);
+        // Assert
+        await Assert.That(replay).IsEqualTo(new RegisteredFlag(s_legacyFlag.FlagId, "FLG-0001", "Raised", s_legacyFlag.Title, "Medium", "flag-legacy-flag"));
+        RetainedFlag retained = (await Assert.That(await storage.FindAsync(new(s_legacyFlag.FlagId), cancellationToken)).IsTypeOf<RetainedFlag>())!;
+        await Assert.That(retained.Flag.Source).IsEqualTo(recordedCommit ? new FlagSource(s_legacyFlag.Branch, s_legacyFlag.Commit) : null);
     }
 
     /// <summary>
     /// A legacy Flag without source still rejects a replay that changes its evidence.
     /// </summary>
-    [Fact, Trait("Requirement", "flag-decision-provenance")]
-    public async Task RegisterAsync_UpgradedFlagWithDifferentEvidence_ReportsConflict()
+    [Test, Property("Requirement", "flag-decision-provenance")]
+    public async Task RegisterAsync_UpgradedFlagWithDifferentEvidence_ReportsConflict(CancellationToken cancellationToken)
     {
+        // Arrange
         using var directory = new TemporaryDirectory();
         string path = Path.Combine(directory.Path, "conflict.db");
-        CancellationToken token = TestContext.Current.CancellationToken;
-        await PrepareUpgradedFlagAsync(path, recordedCommit: false, token);
+        await PrepareUpgradedFlagAsync(path, recordedCommit: false, cancellationToken);
         var storage = new SqliteFlagStorageService(ReviewAdapters.UnitOfWork(path));
         var registrations = new FlagRegistrationService(storage, new SqliteWorkspaceCatalogQueryService(path), new FlagMigrationClock(),
             LocalOnlyHostedCommitVerifier.Instance);
         RegisterFlag changed = s_legacyFlag with { ShortDescription = "A different consequence." };
 
-        ReviewConflictException error = await Assert.ThrowsAsync<ReviewConflictException>(() => registrations.RegisterAsync(changed, token));
+        // Act
+        Func<Task> act = () => registrations.RegisterAsync(changed, cancellationToken);
 
-        Assert.Contains("different registration", error.Message, StringComparison.Ordinal);
+        // Assert
+        ReviewConflictException error = (await Assert.That(act).ThrowsExactly<ReviewConflictException>())!;
+
+        await Assert.That(error.Message).Contains("different registration", StringComparison.Ordinal);
     }
 
     /// <summary>
     /// A verdict on either upgraded Flag shape retains its historical source.
     /// </summary>
-    [Theory, InlineData(false), InlineData(true)]
-    [Trait("Requirement", "flag-decision-provenance")]
-    public async Task DecideAsync_UpgradedFlag_PreservesSourceOnDismissal(bool recordedCommit)
+    [Test, Arguments(false), Arguments(true)]
+    [Property("Requirement", "flag-decision-provenance")]
+    public async Task DecideAsync_UpgradedFlag_PreservesSourceOnDismissal(bool recordedCommit, CancellationToken cancellationToken)
     {
+        // Arrange
         using var directory = new TemporaryDirectory();
         string path = Path.Combine(directory.Path, "decision.db");
-        CancellationToken token = TestContext.Current.CancellationToken;
-        await PrepareUpgradedFlagAsync(path, recordedCommit, token);
+        await PrepareUpgradedFlagAsync(path, recordedCommit, cancellationToken);
         var catalog = new SqliteWorkspaceCatalogQueryService(path);
         var storage = new SqliteFlagDecisionStorageService(ReviewAdapters.UnitOfWork(path), catalog);
         var decisions = new FlagDecisionService(storage, new FlagMigrationClock());
 
+        // Act
         FlagDecisionReceipt receipt = await decisions.DecideAsync(
-            new(CatalogSeed.Workspace, s_legacyFlag.FlagId, "flag-legacy-flag", FlagVerdict.Dismissed, "Reviewer"), token);
+            new(CatalogSeed.Workspace, s_legacyFlag.FlagId, "flag-legacy-flag", FlagVerdict.Dismissed, "Reviewer"), cancellationToken);
 
-        Assert.Equal(FlagVerdict.Dismissed, receipt.Verdict);
-        Flag retained = await ReviewTestData.LoadFlagAsync(storage, CatalogSeed.Workspace, new(s_legacyFlag.FlagId), token);
-        Assert.Equal(FlagState.Dismissed, retained.State);
-        Assert.Equal(recordedCommit ? new FlagSource(s_legacyFlag.Branch, s_legacyFlag.Commit) : null, retained.Source);
-        Assert.Equal(s_legacyRaisedAt, retained.RaisedAt);
+        // Assert
+        await Assert.That(receipt.Verdict).IsEqualTo(FlagVerdict.Dismissed);
+        Flag retained = await ReviewTestData.LoadFlagAsync(storage, CatalogSeed.Workspace, new(s_legacyFlag.FlagId), cancellationToken);
+        await Assert.That(retained.State).IsEqualTo(FlagState.Dismissed);
+        await Assert.That(retained.Source).IsEqualTo(recordedCommit ? new FlagSource(s_legacyFlag.Branch, s_legacyFlag.Commit) : null);
+        await Assert.That(retained.RaisedAt).IsEqualTo(s_legacyRaisedAt);
     }
 
     /// <summary>
     /// Each partial source write is rejected by its SQLite constraint.
     /// </summary>
-    [Theory, Trait("Requirement", "review-stored-formats")]
-    [InlineData("UPDATE Flags SET SourceBranch = {0}", "topic", "CK_Flags_SourcePair")]
-    [InlineData("UPDATE Flags SET SourceCommit = {0}", "4f8a2c17cfc14e1dad44cf103ebc2edc19c74207", "CK_Flags_SourcePair")]
-    [InlineData("UPDATE Flags SET SourceHostedRepositoryJson = {0}", "{}", "CK_Flags_HostedSourceCommit")]
-    public async Task FlagSourceConstraints_PartialSourceUpdate_RejectsTheWrite(string statement, string value, string constraint)
+    [Test, Property("Requirement", "review-stored-formats")]
+    [Arguments("UPDATE Flags SET SourceBranch = {0}", "topic", "CK_Flags_SourcePair")]
+    [Arguments("UPDATE Flags SET SourceCommit = {0}", "4f8a2c17cfc14e1dad44cf103ebc2edc19c74207", "CK_Flags_SourcePair")]
+    [Arguments("UPDATE Flags SET SourceHostedRepositoryJson = {0}", "{}", "CK_Flags_HostedSourceCommit")]
+    public async Task FlagSourceConstraints_PartialSourceUpdate_RejectsTheWrite(string statement, string value, string constraint, CancellationToken cancellationToken)
     {
+        // Arrange
         using var directory = new TemporaryDirectory();
         string path = Path.Combine(directory.Path, "constraint.db");
-        CancellationToken token = TestContext.Current.CancellationToken;
-        await PrepareUpgradedFlagAsync(path, recordedCommit: false, token);
+        await PrepareUpgradedFlagAsync(path, recordedCommit: false, cancellationToken);
         await using EpicDbContext db = EpicDbContextFactory.Create(path);
 
-        SqliteException error = await Assert.ThrowsAsync<SqliteException>(() => db.Database.ExecuteSqlRawAsync(statement, [value], token));
+        // Act
+        Func<Task<int>> act = () => db.Database.ExecuteSqlRawAsync(statement, [value], cancellationToken);
 
-        Assert.Equal(275, error.SqliteExtendedErrorCode);
-        Assert.Contains(constraint, error.Message, StringComparison.Ordinal);
+        // Assert
+        SqliteException error = (await Assert.That(act).ThrowsExactly<SqliteException>())!;
+
+        await Assert.That(error.SqliteExtendedErrorCode).IsEqualTo(275);
+        await Assert.That(error.Message).Contains(constraint, StringComparison.Ordinal);
     }
 
     /// <summary>
     /// Refusing the commit-source downgrade preserves the branch, SHA and full migration history.
     /// </summary>
-    [Fact, Trait("Requirement", "review-stored-formats")]
-    public async Task FlagSourceMigration_RefusedDowngrade_PreservesSourceAndHistory()
+    [Test, Property("Requirement", "review-stored-formats")]
+    public async Task FlagSourceMigration_RefusedDowngrade_PreservesSourceAndHistory(CancellationToken cancellationToken)
     {
+        // Arrange
         using var directory = new TemporaryDirectory();
         string path = Path.Combine(directory.Path, "flag-source.db");
-        CancellationToken token = TestContext.Current.CancellationToken;
-        await StageHistoricalFlagAsync(path, FlagSourceMigration, recordedCommit: true, hosted: null, token);
 
+        // Act
+        await StageHistoricalFlagAsync(path, FlagSourceMigration, recordedCommit: true, hosted: null, cancellationToken);
+
+        // Assert
         await AssertDowngradePreservesSourceAsync(path, FlagSourceMigration, FlagSourcePredecessor,
-            "The Flag source migration cannot be downgraded.", token);
+            "The Flag source migration cannot be downgraded.", cancellationToken);
     }
 
     /// <summary>
     /// Refusing the hosted-source downgrade also preserves the exact stored provider observation.
     /// </summary>
-    [Fact, Trait("Requirement", "review-stored-formats")]
-    public async Task FlagHostedSourceMigration_RefusedDowngrade_PreservesHostedSnapshotAndHistory()
+    [Test, Property("Requirement", "review-stored-formats")]
+    public async Task FlagHostedSourceMigration_RefusedDowngrade_PreservesHostedSnapshotAndHistory(CancellationToken cancellationToken)
     {
+        // Arrange
         using var directory = new TemporaryDirectory();
         string path = Path.Combine(directory.Path, "flag-hosted-source.db");
-        CancellationToken token = TestContext.Current.CancellationToken;
         const string hosted = """{"Provider":"github","Organization":"https://github.com/billing","NativeRepositoryId":"417","ServiceUrl":"https://github.com/"}""";
-        await StageHistoricalFlagAsync(path, FlagHostedSourceMigration, recordedCommit: true, hosted, token);
+        await StageHistoricalFlagAsync(path, FlagHostedSourceMigration, recordedCommit: true, hosted, cancellationToken);
 
         await AssertDowngradePreservesSourceAsync(path, FlagHostedSourceMigration, FlagSourceMigration,
-            "The hosted Flag source migration cannot be downgraded.", token);
+            "The hosted Flag source migration cannot be downgraded.", cancellationToken);
 
         await using EpicDbContext reopened = EpicDbContextFactory.Create(path);
-        Assert.Equal(hosted, await reopened.Database.SqlQueryRaw<string>("SELECT SourceHostedRepositoryJson AS Value FROM Flags").SingleAsync(token));
+
+        // Act
+        var actual = await reopened.Database.SqlQueryRaw<string>("SELECT SourceHostedRepositoryJson AS Value FROM Flags").SingleAsync(cancellationToken);
+
+        // Assert
+        await Assert.That(actual).IsEqualTo(hosted);
     }
 
     private static async Task AssertDowngradePreservesSourceAsync(string path, string migration, string predecessor, string message,
@@ -440,16 +516,16 @@ public sealed class SupersededHistoryTests
     {
         await using EpicDbContext db = EpicDbContextFactory.Create(path);
         string[] history = [.. await db.Database.GetAppliedMigrationsAsync(cancellationToken)];
-        Assert.Equal(migration, history[^1]);
+        await Assert.That(history[^1]).IsEqualTo(migration);
 
-        NotSupportedException error = await Assert.ThrowsAsync<NotSupportedException>(() =>
-            db.GetService<IMigrator>().MigrateAsync(predecessor, cancellationToken));
+        NotSupportedException error = (await Assert.That(() =>
+            db.GetService<IMigrator>().MigrateAsync(predecessor, cancellationToken)).ThrowsExactly<NotSupportedException>())!;
 
-        Assert.Contains(message, error.Message, StringComparison.Ordinal);
+        await Assert.That(error.Message).Contains(message, StringComparison.Ordinal);
         await using EpicDbContext reopened = EpicDbContextFactory.Create(path);
-        Assert.Equal(history, await reopened.Database.GetAppliedMigrationsAsync(cancellationToken));
-        Assert.Equal(s_legacyFlag.Branch, await reopened.Database.SqlQueryRaw<string>("SELECT SourceBranch AS Value FROM Flags").SingleAsync(cancellationToken));
-        Assert.Equal(s_legacyFlag.Commit, await reopened.Database.SqlQueryRaw<string>("SELECT SourceCommit AS Value FROM Flags").SingleAsync(cancellationToken));
+        await Assert.That(await reopened.Database.GetAppliedMigrationsAsync(cancellationToken)).IsEquivalentTo(history, CollectionOrdering.Matching);
+        await Assert.That(await reopened.Database.SqlQueryRaw<string>("SELECT SourceBranch AS Value FROM Flags").SingleAsync(cancellationToken)).IsEqualTo(s_legacyFlag.Branch);
+        await Assert.That(await reopened.Database.SqlQueryRaw<string>("SELECT SourceCommit AS Value FROM Flags").SingleAsync(cancellationToken)).IsEqualTo(s_legacyFlag.Commit);
     }
 
     private static async Task PrepareUpgradedFlagAsync(string path, bool recordedCommit, CancellationToken cancellationToken)
@@ -467,10 +543,10 @@ public sealed class SupersededHistoryTests
         await db.Database.OpenConnectionAsync(cancellationToken);
         await EpicDatabaseMigrator.ApplyReviewsUtcUpgradeAsync(db, migrations, 1, cancellationToken);
         await db.GetService<IMigrator>().MigrateAsync(migration, cancellationToken);
-        Assert.Equal(migration, (await db.Database.GetAppliedMigrationsAsync(cancellationToken)).Last());
+        await Assert.That((await db.Database.GetAppliedMigrationsAsync(cancellationToken)).Last()).IsEqualTo(migration);
         await CatalogSeed.EnsureRepositoryAsync(path, cancellationToken: cancellationToken);
         var catalog = new SqliteWorkspaceCatalogQueryService(path);
-        RepositoryCheckout checkout = Assert.Single(catalog.ListRepositories(CatalogSeed.Workspace, cancellationToken: cancellationToken));
+        RepositoryCheckout checkout = await Assert.That(catalog.ListRepositories(CatalogSeed.Workspace, cancellationToken: cancellationToken)).HasSingleItem();
         Flag flag = s_legacyFlag.Raise(checkout.ShortName ?? checkout.RepositoryName, s_legacyRaisedAt);
         await SeedFlagRowAsync(db, ReviewAdapters.UnitOfWork(path), catalog, flag, cancellationToken);
 
@@ -512,29 +588,35 @@ public sealed class SupersededHistoryTests
             """, cancellationToken);
     }
 
-    [Fact, Trait("Requirement", "review-stored-formats")]
+    [Test, Property("Requirement", "review-stored-formats")]
     public async Task DirectEfMigration_StopsBeforeChangingLegacyData()
     {
+        // Arrange
         using var directory = new TemporaryDirectory();
         string path = Path.Combine(directory.Path, "direct.db");
         await CreateLegacyReviewsAsync(path);
         await using EpicDbContext db = EpicDbContextFactory.Create(path);
         IMigrator migrator = db.GetService<IMigrator>();
 
-        NotSupportedException generatorError = Assert.Throws<NotSupportedException>(() =>
-            migrator.GenerateScript(db.Database.GetMigrations().First(), db.Database.GetMigrations().Last()));
-        Assert.Contains("epic database prepare", generatorError.Message, StringComparison.Ordinal);
+        // Act
+        Func<string> act = () =>
+            migrator.GenerateScript(db.Database.GetMigrations().First(), db.Database.GetMigrations().Last());
 
-        NotSupportedException error = await Assert.ThrowsAsync<NotSupportedException>(() => migrator.MigrateAsync());
-        Assert.Contains("epic database prepare", error.Message, StringComparison.Ordinal);
-        Assert.Equal(db.Database.GetMigrations().First(), Assert.Single(await db.Database.GetAppliedMigrationsAsync()));
-        Assert.Equal("2026-11-01 01:00:00.1234567-04:00", await db.Database.SqlQueryRaw<string>("SELECT ObservedAtUtc AS Value FROM PullRequests").SingleAsync());
+        // Assert
+        NotSupportedException generatorError = (await Assert.That(act).ThrowsExactly<NotSupportedException>())!;
+        await Assert.That(generatorError.Message).Contains("epic database prepare", StringComparison.Ordinal);
+
+        NotSupportedException error = (await Assert.That(() => migrator.MigrateAsync()).ThrowsExactly<NotSupportedException>())!;
+        await Assert.That(error.Message).Contains("epic database prepare", StringComparison.Ordinal);
+        await Assert.That((await db.Database.GetAppliedMigrationsAsync()).Single()).IsEqualTo(db.Database.GetMigrations().First());
+        await Assert.That(await db.Database.SqlQueryRaw<string>("SELECT ObservedAtUtc AS Value FROM PullRequests").SingleAsync()).IsEqualTo("2026-11-01 01:00:00.1234567-04:00");
         await AssertNoTemporaryTablesOrBrokenReferencesAsync(db);
     }
 
-    [Fact, Trait("Requirement", "review-stored-formats")]
-    public async Task ApplyAsync_BrokenLegacyForeignKey_RejectsAndRollsBackTheUpgrade()
+    [Test, Property("Requirement", "review-stored-formats")]
+    public async Task ApplyAsync_BrokenLegacyForeignKey_RejectsAndRollsBackTheUpgrade(CancellationToken cancellationToken)
     {
+        // Arrange
         using var directory = new TemporaryDirectory();
         string path = Path.Combine(directory.Path, "orphan.db");
         await CreateLegacyReviewsAsync(path);
@@ -547,14 +629,18 @@ public sealed class SupersededHistoryTests
                 """);
         }
 
-        SqliteSchemaException error = await Assert.ThrowsAsync<SqliteSchemaException>(() => EpicDatabaseMigrator.ApplyAsync(path).AsTask());
-        Assert.Contains("invalid foreign keys", error.Message, StringComparison.Ordinal);
+        // Act
+        Func<Task> act = () => Sut(path, cancellationToken).AsTask();
+
+        // Assert
+        SqliteSchemaException error = (await Assert.That(act).ThrowsExactly<SqliteSchemaException>())!;
+        await Assert.That(error.Message).Contains("invalid foreign keys", StringComparison.Ordinal);
 
         await using EpicDbContext reopened = EpicDbContextFactory.Create(path);
-        Assert.Equal(reopened.Database.GetMigrations().First(), Assert.Single(await reopened.Database.GetAppliedMigrationsAsync()));
-        Assert.Equal("2026-11-01 01:00:00.1234567-04:00", await reopened.Database.SqlQueryRaw<string>("SELECT ObservedAtUtc AS Value FROM PullRequests").SingleAsync());
-        Assert.Equal("missing", await reopened.Database.SqlQueryRaw<string>("SELECT FindingId AS Value FROM FindingNotes").SingleAsync());
-        Assert.Empty(await reopened.Database.SqlQueryRaw<string>("SELECT name AS Value FROM sqlite_schema WHERE name GLOB 'ef_temp_*'").ToListAsync());
+        await Assert.That((await reopened.Database.GetAppliedMigrationsAsync()).Single()).IsEqualTo(reopened.Database.GetMigrations().First());
+        await Assert.That(await reopened.Database.SqlQueryRaw<string>("SELECT ObservedAtUtc AS Value FROM PullRequests").SingleAsync()).IsEqualTo("2026-11-01 01:00:00.1234567-04:00");
+        await Assert.That(await reopened.Database.SqlQueryRaw<string>("SELECT FindingId AS Value FROM FindingNotes").SingleAsync()).IsEqualTo("missing");
+        await Assert.That(await reopened.Database.SqlQueryRaw<string>("SELECT name AS Value FROM sqlite_schema WHERE name GLOB 'ef_temp_*'").ToListAsync()).IsEmpty();
     }
 
     private static async Task CreateLegacyReviewsAsync(string path)
@@ -578,34 +664,31 @@ public sealed class SupersededHistoryTests
 
     private static async Task AssertCurrentReviewsAsync(EpicDbContext db, bool issueApplied = true)
     {
-        Assert.Equal(issueApplied ? db.Database.GetMigrations() : db.Database.GetMigrations().Take(2), await db.Database.GetAppliedMigrationsAsync());
-        Assert.Equal(issueApplied ? 1 : 0, await db.Database.SqlQueryRaw<int>("""
+        await Assert.That(await db.Database.GetAppliedMigrationsAsync()).IsEquivalentTo(issueApplied ? db.Database.GetMigrations() : db.Database.GetMigrations().Take(2), CollectionOrdering.Matching);
+        await Assert.That(await db.Database.SqlQueryRaw<int>("""
             SELECT COUNT(*) AS Value FROM sqlite_schema WHERE name = 'FindingIssuePublications'
-            """).SingleAsync());
-        Assert.Equal(issueApplied ? 2 : 0, await db.Database.SqlQueryRaw<int>("""
+            """).SingleAsync()).IsEqualTo(issueApplied ? 1 : 0);
+        await Assert.That(await db.Database.SqlQueryRaw<int>("""
             SELECT COUNT(*) AS Value FROM pragma_table_info('Flags') WHERE name IN ('SourceBranch', 'SourceCommit')
-            """).SingleAsync());
-        Assert.Equal(638000000000000001L, await db.Database.SqlQueryRaw<long>("SELECT CreatedUtc AS Value FROM Findings").SingleAsync());
-        Assert.Equal(638000000000000009L, await db.Database.SqlQueryRaw<long>("SELECT UpdatedUtc AS Value FROM Findings").SingleAsync());
-        Assert.Equal(new DateTime(2026, 11, 1, 5, 0, 0, DateTimeKind.Utc).AddTicks(1234567).Ticks,
-            await db.Database.SqlQueryRaw<long>("SELECT ObservedAtUtc AS Value FROM PullRequests").SingleAsync());
-        Assert.Equal(new DateTime(1964, 12, 31, 22, 0, 0, DateTimeKind.Utc).Ticks,
-            await db.Database.SqlQueryRaw<long>("SELECT CreatedAtUtc AS Value FROM PullRequests").SingleAsync());
-        Assert.Equal("pr", await db.Database.SqlQueryRaw<string>("SELECT PullRequestId AS Value FROM Findings").SingleAsync());
-        Assert.Equal("Retained note", await db.Database.SqlQueryRaw<string>("SELECT Body AS Value FROM FindingNotes").SingleAsync());
-        Assert.Equal(new DateTime(2026, 11, 1, 5, 0, 0, DateTimeKind.Utc).AddTicks(9876543).Ticks,
-            await db.Database.SqlQueryRaw<long>("SELECT UpdatedAt AS Value FROM FindingNotes").SingleAsync());
-        Assert.Equal(3, await db.Database.SqlQueryRaw<int>("""
+            """).SingleAsync()).IsEqualTo(issueApplied ? 2 : 0);
+        await Assert.That(await db.Database.SqlQueryRaw<long>("SELECT CreatedUtc AS Value FROM Findings").SingleAsync()).IsEqualTo(638000000000000001L);
+        await Assert.That(await db.Database.SqlQueryRaw<long>("SELECT UpdatedUtc AS Value FROM Findings").SingleAsync()).IsEqualTo(638000000000000009L);
+        await Assert.That(await db.Database.SqlQueryRaw<long>("SELECT ObservedAtUtc AS Value FROM PullRequests").SingleAsync()).IsEqualTo(new DateTime(2026, 11, 1, 5, 0, 0, DateTimeKind.Utc).AddTicks(1234567).Ticks);
+        await Assert.That(await db.Database.SqlQueryRaw<long>("SELECT CreatedAtUtc AS Value FROM PullRequests").SingleAsync()).IsEqualTo(new DateTime(1964, 12, 31, 22, 0, 0, DateTimeKind.Utc).Ticks);
+        await Assert.That(await db.Database.SqlQueryRaw<string>("SELECT PullRequestId AS Value FROM Findings").SingleAsync()).IsEqualTo("pr");
+        await Assert.That(await db.Database.SqlQueryRaw<string>("SELECT Body AS Value FROM FindingNotes").SingleAsync()).IsEqualTo("Retained note");
+        await Assert.That(await db.Database.SqlQueryRaw<long>("SELECT UpdatedAt AS Value FROM FindingNotes").SingleAsync()).IsEqualTo(new DateTime(2026, 11, 1, 5, 0, 0, DateTimeKind.Utc).AddTicks(9876543).Ticks);
+        await Assert.That(await db.Database.SqlQueryRaw<int>("""
             SELECT count(*) AS Value FROM sqlite_schema WHERE type = 'index' AND name IN
                 ('IX_Flags_RaisedUtc_FlagId', 'IX_Findings_CreatedUtc_FindingId', 'IX_Findings_UpdatedUtc_FindingId')
-            """).SingleAsync());
+            """).SingleAsync()).IsEqualTo(3);
         await AssertNoTemporaryTablesOrBrokenReferencesAsync(db);
     }
 
     private static async Task AssertNoTemporaryTablesOrBrokenReferencesAsync(EpicDbContext db)
     {
-        Assert.Empty(await db.Database.SqlQueryRaw<string>("SELECT name AS Value FROM sqlite_schema WHERE name GLOB 'ef_temp_*'").ToListAsync());
-        Assert.Empty(await db.Database.SqlQueryRaw<int>("SELECT 1 AS Value FROM pragma_foreign_key_check").ToListAsync());
+        await Assert.That(await db.Database.SqlQueryRaw<string>("SELECT name AS Value FROM sqlite_schema WHERE name GLOB 'ef_temp_*'").ToListAsync()).IsEmpty();
+        await Assert.That(await db.Database.SqlQueryRaw<int>("SELECT 1 AS Value FROM pragma_foreign_key_check").ToListAsync()).IsEmpty();
     }
 
     private sealed class PrepareBeforeFirstWrite(string path) : DbTransactionInterceptor
@@ -673,9 +756,10 @@ public sealed class SupersededHistoryTests
         }
     }
 
-    [Fact, Trait("Requirement", "review-stored-formats")]
-    public async Task ApplyAsync_DatabaseFromTheUtcSqlBase_AdmitsTheIssueTable()
+    [Test, Property("Requirement", "review-stored-formats")]
+    public async Task ApplyAsync_DatabaseFromTheUtcSqlBase_AdmitsTheIssueTable(CancellationToken cancellationToken)
     {
+        // Arrange
         using var directory = new TemporaryDirectory();
         string path = Path.Combine(directory.Path, "sql-base.db");
         await using EpicDbContext db = EpicDbContextFactory.Create(path);
@@ -683,16 +767,21 @@ public sealed class SupersededHistoryTests
         await MigrateToBaselineAsync(db);
         await db.Database.OpenConnectionAsync();
         await EpicDatabaseMigrator.ApplyReviewsUtcUpgradeAsync(db, migrations, 1, CancellationToken.None);
-        Assert.Equal(migrations[..2], await db.Database.GetAppliedMigrationsAsync());
-        Assert.Equal(0, await db.Database.SqlQueryRaw<int>("""
+
+        // Act
+        IEnumerable<string> actual = await db.Database.GetAppliedMigrationsAsync();
+
+        // Assert
+        await Assert.That(actual).IsEquivalentTo(migrations[..2], CollectionOrdering.Matching);
+        await Assert.That(await db.Database.SqlQueryRaw<int>("""
             SELECT COUNT(*) AS Value FROM sqlite_schema WHERE name = 'FindingIssuePublications'
-            """).SingleAsync());
+            """).SingleAsync()).IsEqualTo(0);
 
-        await EpicDatabaseMigrator.ApplyAsync(path);
-        await EpicDatabaseMigrator.ApplyAsync(path);
+        await Sut(path, cancellationToken);
+        await Sut(path, cancellationToken);
 
-        Assert.Equal(db.Database.GetMigrations(), await db.Database.GetAppliedMigrationsAsync());
-        Assert.Equal(0, await db.Database.SqlQueryRaw<int>("SELECT COUNT(*) AS Value FROM FindingIssuePublications").SingleAsync());
+        await Assert.That(await db.Database.GetAppliedMigrationsAsync()).IsEquivalentTo(db.Database.GetMigrations(), CollectionOrdering.Matching);
+        await Assert.That(await db.Database.SqlQueryRaw<int>("SELECT COUNT(*) AS Value FROM FindingIssuePublications").SingleAsync()).IsEqualTo(0);
     }
 
     private static async Task RecordAsync(EpicDbContext db, string[] history)

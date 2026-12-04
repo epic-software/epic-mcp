@@ -10,7 +10,6 @@ using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.DependencyInjection.Extensions;
 using Microsoft.Extensions.Logging;
-using Xunit;
 
 namespace Epic.Reviews.Tests.Acceptance;
 
@@ -22,6 +21,7 @@ public sealed class FlagHostedSourceAcceptanceTests
     private const string FlagId = "hosted-source";
     private const string RevisedId = "revised-hosted-source";
     private const string MalformedHostedSnapshot = "{";
+    private const string WrongShaHostedLink = """{"Provider":"github","Organization":"https://github.com/billing","NativeRepositoryId":"417","ServiceUrl":"https://github.com/","CommitUrl":"https://github.com/billing/queue/commit/aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"}""";
     private const string InvalidHostedLink = """{"Provider":"github","Organization":"https://github.com/billing","NativeRepositoryId":"417","ServiceUrl":"https://github.com/","CommitUrl":"http://github.com/billing/queue"}""";
     private const string UndecodableHostedLink = """{"Provider":"github","Organization":"https://github.com/billing","NativeRepositoryId":"417","ServiceUrl":"https://github.com/","CommitUrl":"\uD800"}""";
     private static readonly Uri s_endpoint = new("https://github.com/");
@@ -34,25 +34,25 @@ public sealed class FlagHostedSourceAcceptanceTests
     /// <summary>
     /// Production Reviews composition requires an explicit hosted or local-only verification policy.
     /// </summary>
-    [Fact]
+    [Test]
     [EpicRequirement("BR-REVIEW-PROVENANCE")]
     public async Task CreateAsync_HostedVerifierRegistrationIsMissing_RejectsTheServiceGraph()
     {
-        AggregateException error = await Assert.ThrowsAsync<AggregateException>(async () =>
+        AggregateException error = (await Assert.That(async () =>
         {
             await using ReviewsScenario scenario = await ReviewsScenario.CreateAsync((services, _) =>
                 services.RemoveAll<IWorkspaceHostedCommitVerifier>());
-        });
+        }).ThrowsExactly<AggregateException>())!;
 
-        InvalidOperationException failure = Assert.IsType<InvalidOperationException>(Assert.Single(error.InnerExceptions));
-        Assert.Contains(nameof(IFlagRegistrationService), failure.Message, StringComparison.Ordinal);
-        Assert.Contains(nameof(IWorkspaceHostedCommitVerifier), failure.Message, StringComparison.Ordinal);
+        InvalidOperationException failure = (await Assert.That((await Assert.That(error.InnerExceptions).HasSingleItem())!).IsTypeOf<InvalidOperationException>())!;
+        await Assert.That(failure.Message).Contains(nameof(IFlagRegistrationService), StringComparison.Ordinal);
+        await Assert.That(failure.Message).Contains(nameof(IWorkspaceHostedCommitVerifier), StringComparison.Ordinal);
     }
 
     /// <summary>
     /// A persisted observation must survive a new service root and retain its frozen storage names.
     /// </summary>
-    [Fact]
+    [Test]
     [EpicRequirement("BR-REVIEW-PROVENANCE")]
     public async Task RegisterAsync_VerifiedHostedRepository_PersistsIdentityAndShaAcrossRestart()
     {
@@ -62,20 +62,19 @@ public sealed class FlagHostedSourceAcceptanceTests
         await scenario.RaiseAsync(FlagId);
 
         await scenario.RestartAsync();
-        Assert.Equal(s_expectedSource, await LoadSourceAsync(scenario));
-        (Guid workspaceId, Guid repositoryId, string commit, _) = Assert.Single(verifier.Requests);
-        Assert.Equal((ReviewsScenario.Workspace, ReviewsScenario.Repository, ReviewTestData.Source.Commit), (workspaceId, repositoryId, commit));
+        await Assert.That(await LoadSourceAsync(scenario)).IsEqualTo(s_expectedSource);
+        (Guid workspaceId, Guid repositoryId, string commit, _) = (await Assert.That(verifier.Requests).HasSingleItem())!;
+        await Assert.That((workspaceId, repositoryId, commit)).IsEqualTo((ReviewsScenario.Workspace, ReviewsScenario.Repository, ReviewTestData.Source.Commit));
         await using ReviewsDbContext db = scenario.OpenContext();
         string snapshot = await db.Database.SqlQueryRaw<string>("SELECT SourceHostedRepositoryJson AS Value FROM Flags")
             .SingleAsync(scenario.Token);
-        Assert.Equal("""{"Provider":"github","Organization":"https://github.com/billing","NativeRepositoryId":"417","ServiceUrl":"https://github.com/","CommitUrl":"https://github.com/billing/queue/commit/4f8a2c17cfc14e1dad44cf103ebc2edc19c74207"}""",
-            snapshot);
+        await Assert.That(snapshot).IsEqualTo("""{"Provider":"github","Organization":"https://github.com/billing","NativeRepositoryId":"417","ServiceUrl":"https://github.com/","CommitUrl":"https://github.com/billing/queue/commit/4f8a2c17cfc14e1dad44cf103ebc2edc19c74207"}""");
     }
 
     /// <summary>
     /// Reads the four-field hosted document written before browser URLs were stored.
     /// </summary>
-    [Fact]
+    [Test]
     [EpicRequirement("BR-REVIEW-PROVENANCE")]
     public async Task LoadAsync_OriginalHostedSourceDocument_PreservesIdentityAndShaWithoutLink()
     {
@@ -84,21 +83,21 @@ public sealed class FlagHostedSourceAcceptanceTests
         await scenario.RaiseAsync(FlagId);
         await using (ReviewsDbContext db = scenario.OpenContext())
         {
-            Assert.Equal(1, await db.Database.ExecuteSqlAsync(
-                $"UPDATE Flags SET SourceHostedRepositoryJson = {originalSnapshot} WHERE FlagId = {FlagId}", scenario.Token));
+            await Assert.That(await db.Database.ExecuteSqlAsync(
+                $"UPDATE Flags SET SourceHostedRepositoryJson = {originalSnapshot} WHERE FlagId = {FlagId}", scenario.Token)).IsEqualTo(1);
         }
         await scenario.RestartAsync();
 
         FlagSource? result = await LoadSourceAsync(scenario);
 
         var repository = new FlagHostedRepository("github", "https://github.com/billing", "417", new("https://github.com/"), CommitUrl: null);
-        Assert.Equal(new FlagSource(ReviewTestData.Source.Branch, ReviewTestData.Source.Commit, repository), result);
+        await Assert.That(result).IsEqualTo(new FlagSource(ReviewTestData.Source.Branch, ReviewTestData.Source.Commit, repository));
     }
 
     /// <summary>
     /// The stored commit URL is available on the list after reopening the database without provider access.
     /// </summary>
-    [Fact]
+    [Test]
     [EpicRequirement("BR-REVIEW-PROVENANCE")]
     public async Task ReadAsync_StoredHostedSource_ReturnsCommitLinkWithoutVerifyingAgain()
     {
@@ -109,15 +108,15 @@ public sealed class FlagHostedSourceAcceptanceTests
 
         ReviewSnapshot result = await scenario.SnapshotAsync();
 
-        FlagSummary summary = Assert.Single(result.Flags.Items);
-        Assert.Equal(new FlagReviewSource(ReviewTestData.Source.Branch, ReviewTestData.Source.Commit, s_commitUrl), summary.Source);
-        Assert.Single(verifier.Requests);
+        FlagSummary summary = (await Assert.That(result.Flags.Items).HasSingleItem())!;
+        await Assert.That(summary.Source).IsEqualTo(new FlagReviewSource(ReviewTestData.Source.Branch, ReviewTestData.Source.Commit, s_commitUrl));
+        await Assert.That(verifier.Requests).HasSingleItem();
     }
 
     /// <summary>
     /// The Flag detail uses the source link from the original verification.
     /// </summary>
-    [Fact]
+    [Test]
     [EpicRequirement("BR-REVIEW-PROVENANCE")]
     public async Task FindFlagAsync_StoredHostedSource_ReturnsOriginalCommitLink()
     {
@@ -126,16 +125,16 @@ public sealed class FlagHostedSourceAcceptanceTests
 
         FlagDetail? result = await scenario.FlagAsync(FlagId);
 
-        Assert.NotNull(result);
-        Assert.Equal(new FlagReviewSource(ReviewTestData.Source.Branch, ReviewTestData.Source.Commit, s_commitUrl), result.Summary.Source);
+        await Assert.That(result).IsNotNull();
+        await Assert.That(result.Summary.Source).IsEqualTo(new FlagReviewSource(ReviewTestData.Source.Branch, ReviewTestData.Source.Commit, s_commitUrl));
     }
 
     /// <summary>
     /// Replaying a retained registration leaves the original observation or absence intact.
     /// </summary>
-    [Theory]
-    [InlineData(true)]
-    [InlineData(false)]
+    [Test]
+    [Arguments(true)]
+    [Arguments(false)]
     [EpicRequirement("BR-REVIEW-PROVENANCE")]
     public async Task RegisterAsync_HostedSourceAvailabilityChanges_ReplaysWithoutVerifying(bool observedInitially)
     {
@@ -147,35 +146,34 @@ public sealed class FlagHostedSourceAcceptanceTests
 
         RegisteredFlag replay = await scenario.RaiseAsync(FlagId);
 
-        Assert.Equal(original, replay);
-        Assert.Single(verifier.Requests);
-        Assert.Equal(new FlagSource(ReviewTestData.Source.Branch, ReviewTestData.Source.Commit, observedInitially ? s_expectedRepository : null),
-            await LoadSourceAsync(scenario));
+        await Assert.That(replay).IsEqualTo(original);
+        await Assert.That(verifier.Requests).HasSingleItem();
+        await Assert.That(await LoadSourceAsync(scenario)).IsEqualTo(new FlagSource(ReviewTestData.Source.Branch, ReviewTestData.Source.Commit, observedInitially ? s_expectedRepository : null));
     }
 
     /// <summary>
     /// An origin that resolves to another hosted repository cannot establish a Flag or an evidence revision.
     /// </summary>
-    [Fact]
+    [Test]
     [EpicRequirement("BR-REVIEW-PROVENANCE")]
     public async Task RegisterAsync_OriginHasAnotherHostedIdentity_RejectsWithoutWriting()
     {
         var verifier = new Verification(HostedCommitVerification.IdentityMismatch);
         await using ReviewsScenario scenario = await ScenarioAsync(verifier);
 
-        ReviewConflictException error = await Assert.ThrowsAsync<ReviewConflictException>(() => scenario.RaiseAsync(FlagId));
+        ReviewConflictException error = (await Assert.That(() => scenario.RaiseAsync(FlagId)).ThrowsExactly<ReviewConflictException>())!;
 
-        Assert.Contains("different hosted repository", error.Message, StringComparison.Ordinal);
-        Assert.Single(verifier.Requests);
-        Assert.Null(await scenario.FlagAsync(FlagId));
+        await Assert.That(error.Message).Contains("different hosted repository", StringComparison.Ordinal);
+        await Assert.That(verifier.Requests).HasSingleItem();
+        await Assert.That(await scenario.FlagAsync(FlagId)).IsNull();
         await using ReviewsDbContext db = scenario.OpenContext();
-        Assert.Equal(0, await db.Database.SqlQueryRaw<int>("SELECT COUNT(*) AS Value FROM ContentRevisions").SingleAsync(scenario.Token));
+        await Assert.That(await db.Database.SqlQueryRaw<int>("SELECT COUNT(*) AS Value FROM ContentRevisions").SingleAsync(scenario.Token)).IsEqualTo(0);
     }
 
     /// <summary>
     /// A registration that commits during verification settles which observation survives the race.
     /// </summary>
-    [Fact]
+    [Test]
     [EpicRequirement("BR-REVIEW-PROVENANCE")]
     public async Task RegisterAsync_CompetingRegistrationCommitsDuringVerification_ReplaysTheWinner()
     {
@@ -200,8 +198,8 @@ public sealed class FlagHostedSourceAcceptanceTests
         try
         {
             await entered.Task.WaitAsync(TimeSpan.FromSeconds(5), scenario.Token);
-            Assert.False(pending.IsCompleted);
-            Assert.Null(await scenario.FlagAsync(FlagId));
+            await Assert.That(pending.IsCompleted).IsFalse();
+            await Assert.That(await scenario.FlagAsync(FlagId)).IsNull();
             winner = await SubmitAsync();
         }
         finally
@@ -213,10 +211,10 @@ public sealed class FlagHostedSourceAcceptanceTests
         }
 
         RegisteredFlag replay = await pending.WaitAsync(TimeSpan.FromSeconds(5), scenario.Token);
-        Assert.Equal(winner, replay);
+        await Assert.That(replay).IsEqualTo(winner);
         (Guid workspace, Guid repository, string commit) expected = (ReviewsScenario.Workspace, ReviewsScenario.Repository, ReviewTestData.Source.Commit);
-        Assert.Equal([expected, expected], verifier.Requests.Select(call => (call.WorkspaceId, call.RepositoryId, call.Commit)));
-        Assert.Equal(s_expectedSource, await LoadSourceAsync(scenario));
+        await Assert.That(verifier.Requests.Select(call => (call.WorkspaceId, call.RepositoryId, call.Commit))).IsEquivalentTo([expected, expected], CollectionOrdering.Matching);
+        await Assert.That(await LoadSourceAsync(scenario)).IsEqualTo(s_expectedSource);
 
         Task<RegisteredFlag> SubmitAsync() => scenario.ExecuteAsync<IFlagRegistrationService, RegisteredFlag>(
             (registration, token) => registration.RegisterAsync(request, token));
@@ -225,7 +223,7 @@ public sealed class FlagHostedSourceAcceptanceTests
     /// <summary>
     /// A revised Flag keeps the provider observation from registration alongside its new evidence pointer.
     /// </summary>
-    [Fact]
+    [Test]
     [EpicRequirement("BR-REVIEW-PROVENANCE")]
     public async Task ReviseAsync_FlagHasVerifiedHostedSource_ReloadsWithItsOriginalSource()
     {
@@ -235,19 +233,19 @@ public sealed class FlagHostedSourceAcceptanceTests
 
         RegisteredFlag revised = await ReviseAsync(scenario);
 
-        Assert.Equal(RevisedId, revised.RevisionId);
+        await Assert.That(revised.RevisionId).IsEqualTo(RevisedId);
         await scenario.RestartAsync();
         Flag retained = await LoadFlagAsync(scenario);
-        Assert.Equal(RevisedId, retained.DraftContentRevisionId.RevisionId.Value);
-        Assert.Equal(FlagState.Raised, retained.State);
-        Assert.Equal(s_expectedSource, retained.Source);
-        Assert.Single(verifier.Requests);
+        await Assert.That(retained.DraftContentRevisionId.RevisionId.Value).IsEqualTo(RevisedId);
+        await Assert.That(retained.State).IsEqualTo(FlagState.Raised);
+        await Assert.That(retained.Source).IsEqualTo(s_expectedSource);
+        await Assert.That(verifier.Requests).HasSingleItem();
     }
 
     /// <summary>
     /// A verdict on revised evidence preserves the provider observation from registration.
     /// </summary>
-    [Fact]
+    [Test]
     [EpicRequirement("BR-REVIEW-PROVENANCE")]
     public async Task DecideAsync_RevisedFlagHasVerifiedHostedSource_ReloadsWithItsOriginalSource()
     {
@@ -258,31 +256,32 @@ public sealed class FlagHostedSourceAcceptanceTests
 
         FlagDecisionReceipt decision = await scenario.DecideAsync(FlagId, FlagVerdict.Accepted, expectedRevisionId: revised.RevisionId);
 
-        Assert.Equal(FlagVerdict.Accepted, decision.Verdict);
+        await Assert.That(decision.Verdict).IsEqualTo(FlagVerdict.Accepted);
         await scenario.RestartAsync();
         Flag retained = await LoadFlagAsync(scenario);
-        Assert.Equal(FlagState.Accepted, retained.State);
-        Assert.Equal(RevisedId, retained.Decision!.AcceptedContentRevisionId!.RevisionId.Value);
-        Assert.Equal(decision.FindingId, retained.Decision.FindingId!.Value);
-        Assert.Equal(s_expectedSource, retained.Source);
-        Assert.Single(verifier.Requests);
+        await Assert.That(retained.State).IsEqualTo(FlagState.Accepted);
+        await Assert.That(retained.Decision!.AcceptedContentRevisionId!.RevisionId.Value).IsEqualTo(RevisedId);
+        await Assert.That(retained.Decision.FindingId!.Value).IsEqualTo(decision.FindingId);
+        await Assert.That(retained.Source).IsEqualTo(s_expectedSource);
+        await Assert.That(verifier.Requests).HasSingleItem();
     }
 
     /// <summary>
     /// Exercises syntax corruption, an invalid link invariant and unreadable string data under both source read policies.
     /// </summary>
-    public static TheoryData<string, Type> DamagedSnapshots => new()
-    {
-        { MalformedHostedSnapshot, typeof(JsonException) },
-        { InvalidHostedLink, typeof(InvalidDataException) },
-        { UndecodableHostedLink, typeof(JsonException) }
-    };
+    public static IEnumerable<(string, Type)> DamagedSnapshots() =>
+    [
+        (MalformedHostedSnapshot, typeof(JsonException)),
+        (InvalidHostedLink, typeof(InvalidDataException)),
+        (UndecodableHostedLink, typeof(JsonException)),
+        (WrongShaHostedLink, typeof(InvalidDataException))
+    ];
 
     /// <summary>
     /// A damaged hosted document removes only its optional URL from the overview.
     /// </summary>
-    [Theory]
-    [MemberData(nameof(DamagedSnapshots))]
+    [Test]
+    [MethodDataSource(nameof(DamagedSnapshots))]
     [EpicRequirement("BR-REVIEW-PROVENANCE")]
     public async Task ReadAsync_DamagedHostedDocument_ReturnsCompletePageWithLocalSource(string damage, Type failureType)
     {
@@ -305,27 +304,23 @@ public sealed class FlagHostedSourceAcceptanceTests
 
         ReviewSnapshot result = await scenario.SnapshotAsync();
 
-        Assert.Equal(decision.FindingId, Assert.Single(result.Findings.Items).Id);
-        Assert.Collection(result.Flags.Items,
-            damaged =>
-            {
-                Assert.Equal(FlagId, damaged.Id);
-                Assert.Equal(new FlagReviewSource(ReviewTestData.Source.Branch, ReviewTestData.Source.Commit, CommitUrl: null), damaged.Source);
-            },
-            healthy =>
-            {
-                Assert.Equal(healthyFlagId, healthy.Id);
-                Assert.Equal(new FlagReviewSource(healthyBranch, healthyCommit, healthyUrl), healthy.Source);
-            });
-        Assert.Null(result.Flags.NextCursor);
-        Assert.Equal((LogLevel.Warning, "HostedLinkUnreadable", FlagId, failureType.Name), Assert.Single(log.Warnings));
+        await Assert.That((await Assert.That(result.Findings.Items).HasSingleItem())!.Id).IsEqualTo(decision.FindingId);
+        await Assert.That(result.Flags.Items.Length).IsEqualTo(2);
+        FlagSummary damaged = result.Flags.Items[0];
+        await Assert.That(damaged.Id).IsEqualTo(FlagId);
+        await Assert.That(damaged.Source).IsEqualTo(new FlagReviewSource(ReviewTestData.Source.Branch, ReviewTestData.Source.Commit, CommitUrl: null));
+        FlagSummary healthy = result.Flags.Items[1];
+        await Assert.That(healthy.Id).IsEqualTo(healthyFlagId);
+        await Assert.That(healthy.Source).IsEqualTo(new FlagReviewSource(healthyBranch, healthyCommit, healthyUrl));
+        await Assert.That(result.Flags.NextCursor).IsNull();
+        await Assert.That((await Assert.That(log.Warnings).HasSingleItem())!).IsEqualTo((LogLevel.Warning, "HostedLinkUnreadable", FlagId, failureType.Name));
     }
 
     /// <summary>
     /// The Flag detail still exposes the local source and retained revision when its optional hosted document is damaged.
     /// </summary>
-    [Theory]
-    [MemberData(nameof(DamagedSnapshots))]
+    [Test]
+    [MethodDataSource(nameof(DamagedSnapshots))]
     [EpicRequirement("BR-REVIEW-PROVENANCE")]
     public async Task FindFlagAsync_DamagedHostedDocument_ReturnsLocalSourceAndRevision(string damage, Type failureType)
     {
@@ -336,18 +331,18 @@ public sealed class FlagHostedSourceAcceptanceTests
 
         FlagDetail? result = await scenario.FlagAsync(FlagId);
 
-        Assert.NotNull(result);
-        Assert.Equal(FlagId, result.Summary.Id);
-        Assert.Equal(new FlagReviewSource(ReviewTestData.Source.Branch, ReviewTestData.Source.Commit, CommitUrl: null), result.Summary.Source);
-        Assert.Equal(raised.RevisionId, result.Revision.Id);
-        Assert.Equal((LogLevel.Warning, "HostedLinkUnreadable", FlagId, failureType.Name), Assert.Single(log.Warnings));
+        await Assert.That(result).IsNotNull();
+        await Assert.That(result.Summary.Id).IsEqualTo(FlagId);
+        await Assert.That(result.Summary.Source).IsEqualTo(new FlagReviewSource(ReviewTestData.Source.Branch, ReviewTestData.Source.Commit, CommitUrl: null));
+        await Assert.That(result.Revision.Id).IsEqualTo(raised.RevisionId);
+        await Assert.That((await Assert.That(log.Warnings).HasSingleItem())!).IsEqualTo((LogLevel.Warning, "HostedLinkUnreadable", FlagId, failureType.Name));
     }
 
     /// <summary>
     /// A damaged hosted source fails as unavailable storage instead of silently appearing as a local Flag.
     /// </summary>
-    [Theory]
-    [MemberData(nameof(DamagedSnapshots))]
+    [Test]
+    [MethodDataSource(nameof(DamagedSnapshots))]
     [EpicRequirement("BR-REVIEW-PROVENANCE")]
     public async Task LoadAsync_HostedSourceIsDamaged_ReportsUnavailableStorageWithCause(string damage, Type failureType)
     {
@@ -355,18 +350,18 @@ public sealed class FlagHostedSourceAcceptanceTests
         await scenario.RaiseAsync(FlagId);
         await DamageHostedSnapshotAsync(scenario, damage);
 
-        ReviewStorageException error = await Assert.ThrowsAsync<ReviewStorageException>(() => LoadFlagAsync(scenario));
+        ReviewStorageException error = (await Assert.That(() => LoadFlagAsync(scenario)).ThrowsExactly<ReviewStorageException>())!;
 
-        Assert.Equal(ReviewStorageFailure.Unavailable, error.Failure);
-        Assert.Contains("invalid data", error.Message, StringComparison.Ordinal);
-        Assert.IsAssignableFrom(failureType, error.InnerException);
+        await Assert.That(error.Failure).IsEqualTo(ReviewStorageFailure.Unavailable);
+        await Assert.That(error.Message).Contains("invalid data", StringComparison.Ordinal);
+        await Assert.That(failureType.IsInstanceOfType(error.InnerException)).IsTrue();
     }
 
     private static async Task DamageHostedSnapshotAsync(ReviewsScenario scenario, string damage)
     {
         await using ReviewsDbContext db = scenario.OpenContext();
-        Assert.Equal(1, await db.Database.ExecuteSqlAsync(
-            $"UPDATE Flags SET SourceHostedRepositoryJson = {damage} WHERE FlagId = {FlagId}", scenario.Token));
+        await Assert.That(await db.Database.ExecuteSqlAsync(
+            $"UPDATE Flags SET SourceHostedRepositoryJson = {damage} WHERE FlagId = {FlagId}", scenario.Token)).IsEqualTo(1);
     }
 
     private static Task<RegisteredFlag> ReviseAsync(ReviewsScenario scenario) =>
@@ -410,11 +405,14 @@ public sealed class FlagHostedSourceAcceptanceTests
         void ILogger.Log<TState>(LogLevel logLevel, EventId eventId, TState state, Exception? exception,
             Func<TState, Exception?, string> formatter)
         {
-            var fields = Assert.IsAssignableFrom<IReadOnlyList<KeyValuePair<string, object?>>>(state)
+            var fields = ((IReadOnlyList<KeyValuePair<string, object?>>)state!)
                 .ToDictionary(item => item.Key, item => item.Value);
-            Assert.Null(exception);
-            Assert.Equal(3, fields.Count);
-            Warnings.Add((logLevel, eventId.Name, Assert.IsType<string>(fields["FlagId"]), Assert.IsType<string>(fields["FailureType"])));
+            if (exception is not null || fields.Count != 3)
+            {
+                throw new InvalidOperationException("The summary warning must retain only its structured metadata.");
+            }
+
+            Warnings.Add((logLevel, eventId.Name, (string)fields["FlagId"]!, (string)fields["FailureType"]!));
         }
     }
 

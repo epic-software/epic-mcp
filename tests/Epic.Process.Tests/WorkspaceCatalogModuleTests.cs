@@ -1,52 +1,63 @@
 using System.Text.Json;
 using ModelContextProtocol.Client;
 using ModelContextProtocol.Protocol;
-using Xunit;
 
 namespace Epic.Process.Tests;
 
-[Collection(PreparedPackagesCollection.Name)]
-[Trait("Requirement", "workspace-catalog-contracts")]
+[ParallelGroup("Published hosts")]
+[Property("Requirement", "workspace-catalog-contracts")]
 public sealed class WorkspaceCatalogModuleTests
 {
-    [Fact]
+    private static string Sut => ServerProcess.PublishRoot;
+
+    [Test]
     public async Task Workspace_DoesNotInitializeUnselectedCatalog()
     {
-        await using ServerProcess server = await ServerProcess.StartAsync("workspace");
+        // Arrange
+        await using ServerProcess server = await ServerProcess.StartAsync("workspace", Sut);
+
+        // Act
         IList<McpClientTool> tools = await server.Client.ListToolsAsync();
-        Assert.DoesNotContain(tools, tool => tool.Name == "workspace_catalog");
+
+        // Assert
+        await Assert.That(tools).DoesNotContain(tool => tool.Name == "workspace_catalog");
         JsonElement probe = await server.ProbeAsync();
-        Assert.True(probe.GetProperty("ready").GetBoolean());
-        Assert.Single(probe.GetProperty("initializationCounts").EnumerateObject());
+        await Assert.That(probe.GetProperty("ready").GetBoolean()).IsTrue();
+        await Assert.That(probe.GetProperty("initializationCounts").EnumerateObject()).HasSingleItem();
     }
 
-    [Fact]
+    [Test]
     public async Task Catalog_DiscoversRegisteredWorkspacesAndEnforcesItsOwnReadPermission()
     {
+        // Arrange
         var database = Path.Combine(PreparedPackages.WorkRoot, Guid.NewGuid() + ".db");
         var environment = new Dictionary<string, string?> { ["EPIC_DATABASE"] = database };
+
+        // Act
         Guid workspaceId;
-        await using (ServerProcess server = await ServerProcess.StartAsync("workspace-catalog", extra: environment))
+
+        // Assert
+        await using (ServerProcess server = await ServerProcess.StartAsync("workspace-catalog", Sut, extra: environment))
         {
             JsonElement draft = await Invoke(server, "create_workspace");
             workspaceId = draft.GetProperty("draftId").GetGuid();
             await Invoke(server, "workspace_launch", ("draftId", workspaceId), ("name", "Catalog only"), ("repositories", Array.Empty<object>()));
             JsonElement catalog = await Invoke(server, "workspace_catalog");
-            JsonElement workspace = Assert.Single(catalog.GetProperty("workspaces").EnumerateArray());
-            Assert.Equal(workspaceId, workspace.GetProperty("id").GetGuid());
-            Assert.Equal("Catalog only", workspace.GetProperty("name").GetString());
+            JsonElement workspace = await Assert.That(catalog.GetProperty("workspaces").EnumerateArray()).HasSingleItem();
+            await Assert.That(workspace.GetProperty("id").GetGuid()).IsEqualTo(workspaceId);
+            await Assert.That(workspace.GetProperty("name").GetString()).IsEqualTo("Catalog only");
         }
         environment["MCP_ALLOWED_ACTIONS"] = "workspace.read";
-        await using ServerProcess restricted = await ServerProcess.StartAsync("workspace-catalog", extra: environment);
+        await using ServerProcess restricted = await ServerProcess.StartAsync("workspace-catalog", Sut, extra: environment);
         CallToolResult denied = await restricted.Client.CallToolAsync("workspace_catalog");
-        Assert.True(denied.IsError);
-        Assert.Null(denied.StructuredContent);
+        await Assert.That(denied.IsError).IsTrue();
+        await Assert.That(denied.StructuredContent).IsNull();
     }
 
     private static async Task<JsonElement> Invoke(ServerProcess server, string tool, params (string Name, object Value)[] arguments)
     {
         CallToolResult result = await server.Client.CallToolAsync(tool, arguments.ToDictionary(argument => argument.Name, argument => (object?)argument.Value));
-        Assert.False(result.IsError == true, string.Join(" ", result.Content.OfType<TextContentBlock>().Select(block => block.Text)));
+        await Assert.That(result.IsError == true).IsFalse().Because(string.Join(" ", result.Content.OfType<TextContentBlock>().Select(block => block.Text)));
         return result.StructuredContent!.Value;
     }
 }

@@ -235,7 +235,7 @@ internal sealed partial class ReviewSummaryStore(ReviewsDbContext db, ILogger lo
             : null;
         string displayId = ReviewDisplayIds.Flag(row.Number);
         FlagSource? source = FlagRowMapper.ReadLocalSource(row.SourceBranch, row.SourceCommit);
-        Uri? commitUrl = source is null ? null : ReadOptionalCommitUrl(row.Id, row.SourceHostedRepositoryJson);
+        Uri? commitUrl = source is null ? null : ReadOptionalCommitUrl(row.Id, row.SourceHostedRepositoryJson, source.Commit);
         return new FlagSummary(
             Id: row.Id,
             DisplayId: displayId,
@@ -247,11 +247,11 @@ internal sealed partial class ReviewSummaryStore(ReviewsDbContext db, ILogger lo
             Source: source is null ? null : new FlagReviewSource(source.Branch, source.Commit, commitUrl));
     }
 
-    private Uri? ReadOptionalCommitUrl(string flagId, string? hostedRepositoryJson)
+    private Uri? ReadOptionalCommitUrl(string flagId, string? hostedRepositoryJson, string commit)
     {
         try
         {
-            return FlagRowMapper.ReadHostedRepository(hostedRepositoryJson)?.CommitUrl;
+            return FlagRowMapper.ReadHostedRepository(hostedRepositoryJson, commit)?.CommitUrl;
         }
         catch (Exception error) when (error is JsonException or InvalidDataException)
         {

@@ -7,7 +7,6 @@ using Epic.Workspace.Domain;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.EntityFrameworkCore.Diagnostics;
 using Microsoft.Extensions.DependencyInjection;
-using Xunit;
 using WorkspaceAggregate = Epic.Workspace.Domain.Workspace;
 
 namespace Epic.ContractTests;
@@ -19,80 +18,98 @@ namespace Epic.ContractTests;
 /// Damaged rows are written with SQL, the way a database from another source would arrive, and read
 /// through the production registrations.
 /// </remarks>
-[Trait("Requirement", "workspace-storage-contract")]
-public sealed class WorkspaceStorageContractTests
+[Property("Requirement", "workspace-storage-contract")]
+public sealed class WorkspaceStorageContractTests : IDisposable
 {
+    private readonly TemporaryDirectory _directory = new();
+    private ServiceProvider Sut => Compose(Path.Combine(_directory.Path, "epic.db"));
+
     private static readonly string s_organization = WorkspaceCatalogScope.OrganizationId.ToString("D");
+
+    public void Dispose() => _directory.Dispose();
 
     /// <summary>
     /// Other modules compare these identities as text, so the stored form must not follow the provider default.
     /// </summary>
-    [Fact]
+    [Test]
     public async Task Registration_StoresIdentitiesInLowercaseHyphenatedFormAndTheOriginUnderItsFrozenName()
     {
-        using var directory = new TemporaryDirectory();
-        string path = await PrepareAsync(directory);
-        await using ServiceProvider provider = Compose(path);
+        // Arrange
+        string path = await PrepareAsync(_directory);
+        await using ServiceProvider provider = Sut;
         var workspace = new WorkspaceAggregate(Guid.NewGuid(), Guid.NewGuid(), "stored", "Stored");
         GitRepository repository = workspace.CreateRepository("Repository", shortName: "REPO");
 
-        Assert.True(provider.GetRequiredService<IWorkspaceRegistrationStorageService>().TryRegister(workspace,
-            new Dictionary<Guid, (string, string?)> { [repository.Id] = ("C:/repo", "REPO") }, CancellationToken.None));
+        // Act
+        var actual = provider.GetRequiredService<IWorkspaceRegistrationStorageService>().TryRegister(workspace,
+            new Dictionary<Guid, (string, string?)> { [repository.Id] = ("C:/repo", "REPO") }, CancellationToken.None);
+
+        // Assert
+        await Assert.That(actual).IsTrue();
 
         await using EpicDbContext db = EpicDbContextFactory.Create(path);
-        Assert.Equal(workspace.Id.ToString("D"), await TextAsync(db, "SELECT WorkspaceId AS Value FROM Workspaces"));
-        Assert.Equal(workspace.OrganizationId.ToString("D"), await TextAsync(db, "SELECT OrganizationId AS Value FROM Workspaces"));
-        Assert.Equal(repository.Id.ToString("D"), await TextAsync(db, "SELECT RepositoryId AS Value FROM Repositories"));
-        Assert.Equal(repository.Id.ToString("D"), await TextAsync(db, "SELECT RepositoryId AS Value FROM WorkspaceRepositories"));
-        Assert.Equal(workspace.Id.ToString("D"), await TextAsync(db, "SELECT WorkspaceId AS Value FROM WorkspaceRepositories"));
-        Assert.Equal("Local", await TextAsync(db, "SELECT Origin AS Value FROM Repositories"));
+        await Assert.That(await TextAsync(db, "SELECT WorkspaceId AS Value FROM Workspaces")).IsEqualTo(workspace.Id.ToString("D"));
+        await Assert.That(await TextAsync(db, "SELECT OrganizationId AS Value FROM Workspaces")).IsEqualTo(workspace.OrganizationId.ToString("D"));
+        await Assert.That(await TextAsync(db, "SELECT RepositoryId AS Value FROM Repositories")).IsEqualTo(repository.Id.ToString("D"));
+        await Assert.That(await TextAsync(db, "SELECT RepositoryId AS Value FROM WorkspaceRepositories")).IsEqualTo(repository.Id.ToString("D"));
+        await Assert.That(await TextAsync(db, "SELECT WorkspaceId AS Value FROM WorkspaceRepositories")).IsEqualTo(workspace.Id.ToString("D"));
+        await Assert.That(await TextAsync(db, "SELECT Origin AS Value FROM Repositories")).IsEqualTo("Local");
     }
 
-    [Fact]
+    [Test]
     public async Task ContextLink_StoresTheWorkspaceIdentityInLowercaseHyphenatedForm()
     {
-        using var directory = new TemporaryDirectory();
-        string path = await PrepareAsync(directory);
+        // Arrange
+        string path = await PrepareAsync(_directory);
         var workspace = Guid.NewGuid();
         await using (EpicDbContext seed = EpicDbContextFactory.Create(path))
         {
             seed.InsertWorkspace(workspace.ToString("D"), s_organization, "linked", "Linked");
         }
 
-        await using ServiceProvider provider = Compose(path);
+        await using ServiceProvider provider = Sut;
         provider.GetRequiredService<IWorkspaceContextStorageService>().Link(
             new(WorkspaceCatalogScope.OrganizationId, workspace, new("host/account", "thread", "stored")), null, CancellationToken.None);
 
         await using EpicDbContext db = EpicDbContextFactory.Create(path);
-        Assert.Equal(workspace.ToString("D"), await TextAsync(db, "SELECT WorkspaceId AS Value FROM WorkspaceContextBindings"));
-        Assert.Equal(s_organization, await TextAsync(db, "SELECT OrganizationId AS Value FROM WorkspaceContextBindings"));
+
+        // Act
+        var actual = await TextAsync(db, "SELECT WorkspaceId AS Value FROM WorkspaceContextBindings");
+
+        // Assert
+        await Assert.That(actual).IsEqualTo(workspace.ToString("D"));
+        await Assert.That(await TextAsync(db, "SELECT OrganizationId AS Value FROM WorkspaceContextBindings")).IsEqualTo(s_organization);
     }
 
     /// <summary>
     /// A stored identity that is no identity is a storage failure, not a malformed argument of the caller.
     /// </summary>
-    [Fact]
+    [Test]
     public async Task StoredIdentityThatIsNotAnIdentity_IsReportedAsDamagedData()
     {
-        using var directory = new TemporaryDirectory();
-        string path = await PrepareAsync(directory);
+        // Arrange
+        string path = await PrepareAsync(_directory);
         await using (EpicDbContext seed = EpicDbContextFactory.Create(path))
         {
             seed.InsertWorkspace("not-an-identity", s_organization, "damaged", "Damaged");
         }
 
-        await using ServiceProvider provider = Compose(path);
+        await using ServiceProvider provider = Sut;
 
-        Assert.Throws<InvalidDataException>(() => provider.GetRequiredService<IWorkspaceCatalogQueryService>().ListWorkspaces());
-        Assert.Throws<InvalidDataException>(() => provider.GetRequiredService<IWorkspaceRegistrationStorageService>()
-            .List(WorkspaceCatalogScope.OrganizationId));
+        // Act
+        Func<IReadOnlyList<WorkspaceSummary>> act = () => provider.GetRequiredService<IWorkspaceCatalogQueryService>().ListWorkspaces();
+
+        // Assert
+        await Assert.That(act).ThrowsExactly<InvalidDataException>();
+        await Assert.That(() => provider.GetRequiredService<IWorkspaceRegistrationStorageService>()
+            .List(WorkspaceCatalogScope.OrganizationId)).ThrowsExactly<InvalidDataException>();
     }
 
-    [Fact]
+    [Test]
     public async Task StoredProviderIdentity_IsReadByItsFrozenMemberNames()
     {
-        using var directory = new TemporaryDirectory();
-        string path = await PrepareAsync(directory);
+        // Arrange
+        string path = await PrepareAsync(_directory);
         var resolved = Guid.NewGuid();
         var unresolved = Guid.NewGuid();
         var connection = Guid.NewGuid();
@@ -108,27 +125,31 @@ public sealed class WorkspaceStorageContractTests
 
         IWorkspaceCatalogQueryService catalog = new SqliteWorkspaceCatalogQueryService(path);
 
-        HostedRepository hosted = Assert.Single(catalog.FindRepository(resolved)!.HostedRepositories);
-        Assert.Equal(connection, hosted.ConnectionId);
-        Assert.Equal("owner/name", hosted.RepositoryLocator);
-        Assert.Equal(new ProviderRepositoryDto("github", "owner", "42"), hosted.Identity);
-        Assert.Null(Assert.Single(catalog.FindRepository(unresolved)!.HostedRepositories).Identity);
+        // Act
+        IReadOnlyList<HostedRepository> actual = catalog.FindRepository(resolved)!.HostedRepositories;
+
+        // Assert
+        HostedRepository hosted = await Assert.That(actual).HasSingleItem();
+        await Assert.That(hosted.ConnectionId).IsEqualTo(connection);
+        await Assert.That(hosted.RepositoryLocator).IsEqualTo("owner/name");
+        await Assert.That(hosted.Identity).IsEqualTo(new ProviderRepositoryDto("github", "owner", "42"));
+        await Assert.That((catalog.FindRepository(unresolved)!.HostedRepositories.Single()).Identity).IsNull();
     }
 
     /// <summary>
     /// A provider identity document the adapter cannot read is a storage failure, whatever is wrong with it.
     /// </summary>
-    [Theory]
-    [InlineData("""{"Provider":"","Organization":"owner","NativeRepositoryId":"42"}""")]
-    [InlineData("""{"provider":"github","organization":"owner","nativeRepositoryId":"42"}""")]
-    [InlineData("""{"Provider":"github","Organization":"owner"}""")]
-    [InlineData("""{"Provider":"github","Organization":"owner","NativeRepositoryId":42}""")]
-    [InlineData("[]")]
-    [InlineData("not json")]
+    [Test]
+    [Arguments("""{"Provider":"","Organization":"owner","NativeRepositoryId":"42"}""")]
+    [Arguments("""{"provider":"github","organization":"owner","nativeRepositoryId":"42"}""")]
+    [Arguments("""{"Provider":"github","Organization":"owner"}""")]
+    [Arguments("""{"Provider":"github","Organization":"owner","NativeRepositoryId":42}""")]
+    [Arguments("[]")]
+    [Arguments("not json")]
     public async Task StoredProviderIdentityThatCannotBeRead_IsReportedAsDamagedData(string stored)
     {
-        using var directory = new TemporaryDirectory();
-        string path = await PrepareAsync(directory);
+        // Arrange
+        string path = await PrepareAsync(_directory);
         var repository = Guid.NewGuid();
         var connection = Guid.NewGuid();
         await using (EpicDbContext seed = EpicDbContextFactory.Create(path))
@@ -140,17 +161,21 @@ public sealed class WorkspaceStorageContractTests
 
         IWorkspaceCatalogQueryService catalog = new SqliteWorkspaceCatalogQueryService(path);
 
-        Assert.Throws<InvalidDataException>(() => catalog.FindRepository(repository));
+        // Act
+        Func<RepositoryRegistration?> act = () => catalog.FindRepository(repository);
+
+        // Assert
+        await Assert.That(act).ThrowsExactly<InvalidDataException>();
     }
 
     /// <summary>
     /// The domain rejects an empty workspace identity with an argument error. From a stored row that is damaged data.
     /// </summary>
-    [Fact]
+    [Test]
     public async Task StoredContextBindingTheDomainRejects_IsReportedAsDamagedData()
     {
-        using var directory = new TemporaryDirectory();
-        string path = await PrepareAsync(directory);
+        // Arrange
+        string path = await PrepareAsync(_directory);
         string empty = Guid.Empty.ToString("D");
         await using (EpicDbContext seed = EpicDbContextFactory.Create(path))
         {
@@ -158,18 +183,22 @@ public sealed class WorkspaceStorageContractTests
             seed.InsertContextBinding(s_organization, "host/account", "thread", "damaged", empty);
         }
 
-        await using ServiceProvider provider = Compose(path);
+        await using ServiceProvider provider = Sut;
         IWorkspaceContextStorageService store = provider.GetRequiredService<IWorkspaceContextStorageService>();
 
-        Assert.Throws<InvalidDataException>(() =>
-            store.Read(WorkspaceCatalogScope.OrganizationId, [new("host/account", "thread", "damaged")], CancellationToken.None));
+        // Act
+        Func<WorkspaceContextBinding[]> act = () =>
+            store.Read(WorkspaceCatalogScope.OrganizationId, [new("host/account", "thread", "damaged")], CancellationToken.None);
+
+        // Assert
+        await Assert.That(act).ThrowsExactly<InvalidDataException>();
     }
 
-    [Fact]
+    [Test]
     public async Task ContextRead_ReturnsEachBoundContextOnceInTheRequestedOrder()
     {
-        using var directory = new TemporaryDirectory();
-        string path = await PrepareAsync(directory);
+        // Arrange
+        string path = await PrepareAsync(_directory);
         var workspace = Guid.NewGuid();
         await using (EpicDbContext seed = EpicDbContextFactory.Create(path))
         {
@@ -180,90 +209,111 @@ public sealed class WorkspaceStorageContractTests
             seed.InsertContextBinding(s_organization, "other/account", "thread", "shared", workspace.ToString("D"));
         }
 
-        await using ServiceProvider provider = Compose(path);
+        await using ServiceProvider provider = Sut;
         var thread = new WorkspaceContextReference("host/account", "thread", "shared");
         var project = new WorkspaceContextReference("host/account", "project", "shared");
         var unbound = new WorkspaceContextReference("host/account", "thread", "unbound");
 
+        // Act
         WorkspaceContextBinding[] bindings = provider.GetRequiredService<IWorkspaceContextStorageService>()
             .Read(WorkspaceCatalogScope.OrganizationId, [thread, unbound, project, thread], CancellationToken.None);
 
-        Assert.Equal(new[] { thread, project }, bindings.Select(binding => binding.Reference));
-        Assert.All(bindings, binding => Assert.Equal(workspace, binding.WorkspaceId));
+        // Assert
+        await Assert.That(bindings.Select(binding => binding.Reference)).IsEquivalentTo(new[] { thread, project }, CollectionOrdering.Matching);
+        foreach (WorkspaceContextBinding binding in bindings)
+        {
+            await Assert.That(binding.WorkspaceId).IsEqualTo(workspace);
+        }
     }
 
-    [Fact]
-    public void AddWorkspacePersistence_KeepsTheOriginalSignatureAndRejectsABlankPath()
+    [Test]
+    public async Task AddWorkspacePersistence_KeepsTheOriginalSignatureAndRejectsABlankPath()
     {
+        // Arrange
         var services = new ServiceCollection();
 
         Action<IServiceCollection, string, WorkspaceAccess?> register = WorkspacePersistence.AddWorkspacePersistence;
         services.AddWorkspacePersistence(path: "C:/epic/epic.db", access: WorkspaceAccess.Unrestricted);
-        Assert.Throws<ArgumentException>(() => register(new ServiceCollection(), " ", WorkspaceAccess.Unrestricted));
-        Assert.Throws<ArgumentNullException>(() => WorkspacePersistence.AddWorkspacePersistence(null!, "C:/epic/epic.db", WorkspaceAccess.Unrestricted));
+
+        // Act
+        Action act = () => register(new ServiceCollection(), " ", WorkspaceAccess.Unrestricted);
+
+        // Assert
+        await Assert.That(act).ThrowsExactly<ArgumentException>();
+        await Assert.That(() => WorkspacePersistence.AddWorkspacePersistence(null!, "C:/epic/epic.db", WorkspaceAccess.Unrestricted)).ThrowsExactly<ArgumentNullException>();
     }
 
     /// <summary>
     /// The composed adapters share one unit of work, so a registration is visible to the catalog at once.
     /// </summary>
-    [Fact]
+    [Test]
     public async Task Composition_CatalogSeesWhatRegistrationCommitted()
     {
-        using var directory = new TemporaryDirectory();
-        string path = await PrepareAsync(directory);
-        await using ServiceProvider provider = Compose(path);
+        // Arrange
+        string path = await PrepareAsync(_directory);
+        await using ServiceProvider provider = Sut;
         var workspace = new WorkspaceAggregate(Guid.NewGuid(), WorkspaceCatalogScope.OrganizationId, "composed", "Composed");
         GitRepository repository = workspace.CreateRepository("Repository", shortName: "REPO");
 
-        Assert.True(provider.GetRequiredService<IWorkspaceRegistrationStorageService>().TryRegister(workspace,
-            new Dictionary<Guid, (string, string?)> { [repository.Id] = ("C:/repo", "REPO") }, CancellationToken.None));
+        // Act
+        var actual = provider.GetRequiredService<IWorkspaceRegistrationStorageService>().TryRegister(workspace,
+            new Dictionary<Guid, (string, string?)> { [repository.Id] = ("C:/repo", "REPO") }, CancellationToken.None);
+
+        // Assert
+        await Assert.That(actual).IsTrue();
 
         IWorkspaceCatalogQueryService catalog = provider.GetRequiredService<IWorkspaceCatalogQueryService>();
-        Assert.Equal(new WorkspaceSummary(workspace.Id, workspace.OrganizationId, "composed", "Composed"), catalog.FindWorkspace(workspace.Id));
-        RepositoryCheckout checkout = Assert.Single(catalog.ListRepositories(workspace.Id));
-        Assert.Equal(new RepositoryCheckout(workspace.Id, "Composed", repository.Id, "Repository", "REPO", "C:/repo"), checkout);
-        Assert.Empty(catalog.FindRepository(repository.Id)!.HostedRepositories);
+        await Assert.That(catalog.FindWorkspace(workspace.Id)).IsEqualTo(new WorkspaceSummary(workspace.Id, workspace.OrganizationId, "composed", "Composed"));
+        RepositoryCheckout checkout = await Assert.That(catalog.ListRepositories(workspace.Id)).HasSingleItem();
+        await Assert.That(checkout).IsEqualTo(new RepositoryCheckout(workspace.Id, "Composed", repository.Id, "Repository", "REPO", "C:/repo"));
+        await Assert.That(catalog.FindRepository(repository.Id)!.HostedRepositories).IsEmpty();
     }
 
-    [Fact]
+    [Test]
     public async Task IdentityPin_ReplaysOnlyTheVerifiedIdentityForAnAdmittedCheckout()
     {
-        using var directory = new TemporaryDirectory();
-        string path = await PrepareAsync(directory);
-        await using ServiceProvider provider = Compose(path);
+        // Arrange
+        string path = await PrepareAsync(_directory);
+        await using ServiceProvider provider = Sut;
         var workspace = new WorkspaceAggregate(Guid.NewGuid(), WorkspaceCatalogScope.OrganizationId, "pinned", "Pinned");
         GitRepository repository = workspace.CreateRepository("Repository", shortName: "REPO");
-        Assert.True(provider.GetRequiredService<IWorkspaceRegistrationStorageService>().TryRegister(workspace,
-            new Dictionary<Guid, (string, string?)> { [repository.Id] = ("C:/repo", "REPO") }, CancellationToken.None));
+
+        // Act
+        var actual = provider.GetRequiredService<IWorkspaceRegistrationStorageService>().TryRegister(workspace,
+            new Dictionary<Guid, (string, string?)> { [repository.Id] = ("C:/repo", "REPO") }, CancellationToken.None);
+
+        // Assert
+        await Assert.That(actual).IsTrue();
 
         var verified = new ProviderRepositoryDto("github", "https://github.com/owner", "42");
         var repositoryUrl = new Uri("https://github.com/owner/repo");
         IWorkspaceRepositoryIdentityStore pin = provider.GetRequiredService<IWorkspaceRepositoryIdentityStore>();
-        Assert.False(pin.TryPin(Guid.NewGuid(), repository.Id, verified, repositoryUrl, CancellationToken.None));
-        Assert.True(pin.TryPin(workspace.Id, repository.Id, verified, repositoryUrl, CancellationToken.None));
-        Assert.True(pin.TryPin(workspace.Id, repository.Id, verified, repositoryUrl, CancellationToken.None));
-        Assert.False(pin.TryPin(workspace.Id, repository.Id, verified with { NativeRepositoryId = "43" }, repositoryUrl, CancellationToken.None));
+        await Assert.That(pin.TryPin(Guid.NewGuid(), repository.Id, verified, repositoryUrl, CancellationToken.None)).IsFalse();
+        await Assert.That(pin.TryPin(workspace.Id, repository.Id, verified, repositoryUrl, CancellationToken.None)).IsTrue();
+        await Assert.That(pin.TryPin(workspace.Id, repository.Id, verified, repositoryUrl, CancellationToken.None)).IsTrue();
+        await Assert.That(pin.TryPin(workspace.Id, repository.Id, verified with { NativeRepositoryId = "43" }, repositoryUrl, CancellationToken.None)).IsFalse();
 
         IWorkspaceCatalogQueryService catalog = provider.GetRequiredService<IWorkspaceCatalogQueryService>();
-        HostedRepository hosted = Assert.Single(catalog.FindRepository(repository.Id)!.HostedRepositories);
-        Assert.Equal(verified, hosted.Identity);
-        Assert.Equal("owner/repo", hosted.RepositoryLocator);
+        HostedRepository hosted = await Assert.That(catalog.FindRepository(repository.Id)!.HostedRepositories).HasSingleItem();
+        await Assert.That(hosted.Identity).IsEqualTo(verified);
+        await Assert.That(hosted.RepositoryLocator).IsEqualTo("owner/repo");
     }
 
-    [Theory]
-    [InlineData("owner", "", nameof(ProviderRepositoryDto.NativeRepositoryId))]
-    [InlineData("   ", "42", nameof(ProviderRepositoryDto.Organization))]
+    [Test]
+    [Arguments("owner", "", nameof(ProviderRepositoryDto.NativeRepositoryId))]
+    [Arguments("   ", "42", nameof(ProviderRepositoryDto.Organization))]
     public async Task IdentityPin_InvalidIdentity_LeavesCheckoutAvailableForAValidRetry(
         string organization, string nativeRepositoryId, string invalidParameter)
     {
         // Arrange
-        using var directory = new TemporaryDirectory();
-        string path = await PrepareAsync(directory);
-        await using ServiceProvider provider = Compose(path);
+        string path = await PrepareAsync(_directory);
+        await using ServiceProvider provider = Sut;
         var workspace = new WorkspaceAggregate(Guid.NewGuid(), WorkspaceCatalogScope.OrganizationId, "retry", "Retry");
         GitRepository repository = workspace.CreateRepository("Repository", shortName: "REPO");
-        Assert.True(provider.GetRequiredService<IWorkspaceRegistrationStorageService>().TryRegister(workspace,
-            new Dictionary<Guid, (string, string?)> { [repository.Id] = ("C:/repo", "REPO") }, CancellationToken.None));
+
+        // Assert
+        await Assert.That(provider.GetRequiredService<IWorkspaceRegistrationStorageService>().TryRegister(workspace,
+            new Dictionary<Guid, (string, string?)> { [repository.Id] = ("C:/repo", "REPO") }, CancellationToken.None)).IsTrue();
         IWorkspaceRepositoryIdentityStore pin = provider.GetRequiredService<IWorkspaceRepositoryIdentityStore>();
         IWorkspaceCatalogQueryService catalog = provider.GetRequiredService<IWorkspaceCatalogQueryService>();
         var invalid = new ProviderRepositoryDto("github", organization, nativeRepositoryId);
@@ -271,21 +321,20 @@ public sealed class WorkspaceStorageContractTests
         var repositoryUrl = new Uri("https://github.com/owner/repo");
 
         // Act and assert
-        Assert.Throws<ArgumentException>(invalidParameter, () =>
+        await Assert.That(() =>
         {
             pin.TryPin(workspace.Id, repository.Id, invalid, repositoryUrl, CancellationToken.None);
-        });
-        Assert.Empty(catalog.FindRepository(repository.Id)!.HostedRepositories);
-        Assert.True(pin.TryPin(workspace.Id, repository.Id, valid, repositoryUrl, CancellationToken.None));
-        Assert.Equal(valid, Assert.Single(catalog.FindRepository(repository.Id)!.HostedRepositories).Identity);
+        }).ThrowsExactly<ArgumentException>().WithParameterName(invalidParameter);
+        await Assert.That(catalog.FindRepository(repository.Id)!.HostedRepositories).IsEmpty();
+        await Assert.That(pin.TryPin(workspace.Id, repository.Id, valid, repositoryUrl, CancellationToken.None)).IsTrue();
+        await Assert.That((catalog.FindRepository(repository.Id)!.HostedRepositories.Single()).Identity).IsEqualTo(valid);
     }
 
-    [Fact]
+    [Test]
     public async Task ListWorkspaces_CancelledWhenReaderOpens_DoesNotReadTheRestOfTheCatalog()
     {
         // Arrange
-        using var directory = new TemporaryDirectory();
-        string path = await PrepareAsync(directory);
+        string path = await PrepareAsync(_directory);
         await using (EpicDbContext seed = EpicDbContextFactory.Create(path))
         {
             seed.InsertWorkspace(Guid.NewGuid().ToString("D"), s_organization, "first", "A First");
@@ -293,25 +342,26 @@ public sealed class WorkspaceStorageContractTests
             seed.InsertWorkspace("not-an-identity", s_organization, "last", "Z Last");
         }
 
-        await using ServiceProvider provider = Compose(path);
+        await using ServiceProvider provider = Sut;
         IWorkspaceCatalogQueryService catalog = provider.GetRequiredService<IWorkspaceCatalogQueryService>();
         using var cancellation = new CancellationTokenSource();
         using var observer = new CancelWhenReaderOpens(path, "Workspaces", cancellation);
         using IDisposable subscription = DiagnosticListener.AllListeners.Subscribe(observer);
 
+        // Assert
         // Act and assert
-        OperationCanceledException error = Assert.Throws<OperationCanceledException>(() =>
+        OperationCanceledException error = (await Assert.That(() =>
         {
             catalog.ListWorkspaces(cancellationToken: cancellation.Token);
-        });
-        Assert.Equal(cancellation.Token, error.CancellationToken);
+        }).ThrowsExactly<OperationCanceledException>())!;
+        await Assert.That(error.CancellationToken).IsEqualTo(cancellation.Token);
     }
 
-    [Fact]
+    [Test]
     public async Task ListRepositories_CancelledWhenReaderOpens_DoesNotReadTheRemainingCheckouts()
     {
-        using var directory = new TemporaryDirectory();
-        string path = await PrepareAsync(directory);
+        // Arrange
+        string path = await PrepareAsync(_directory);
         var workspace = Guid.NewGuid();
         await using (EpicDbContext seed = EpicDbContextFactory.Create(path))
         {
@@ -329,16 +379,19 @@ public sealed class WorkspaceStorageContractTests
         using var observer = new CancelWhenReaderOpens(path, "WorkspaceRepositories", cancellation);
         using IDisposable subscription = DiagnosticListener.AllListeners.Subscribe(observer);
 
-        OperationCanceledException error = Assert.Throws<OperationCanceledException>(
-            () => catalog.ListRepositories(workspace, cancellationToken: cancellation.Token));
-        Assert.Equal(cancellation.Token, error.CancellationToken);
+        // Act
+        Func<IReadOnlyList<RepositoryCheckout>> act = () => catalog.ListRepositories(workspace, cancellationToken: cancellation.Token);
+
+        // Assert
+        OperationCanceledException error = (await Assert.That(act).ThrowsExactly<OperationCanceledException>())!;
+        await Assert.That(error.CancellationToken).IsEqualTo(cancellation.Token);
     }
 
-    [Fact]
+    [Test]
     public async Task FindRepository_CancelledWhenReaderOpens_DoesNotReadTheRemainingRemotes()
     {
-        using var directory = new TemporaryDirectory();
-        string path = await PrepareAsync(directory);
+        // Arrange
+        string path = await PrepareAsync(_directory);
         var repository = Guid.NewGuid();
         await using (EpicDbContext seed = EpicDbContextFactory.Create(path))
         {
@@ -356,17 +409,20 @@ public sealed class WorkspaceStorageContractTests
         using var observer = new CancelWhenReaderOpens(path, "RepositoryRemotes", cancellation);
         using IDisposable subscription = DiagnosticListener.AllListeners.Subscribe(observer);
 
-        OperationCanceledException error = Assert.Throws<OperationCanceledException>(
-            () => catalog.FindRepository(repository, cancellation.Token));
-        Assert.Equal(cancellation.Token, error.CancellationToken);
+        // Act
+        Func<RepositoryRegistration?> act = () => catalog.FindRepository(repository, cancellation.Token);
+
+        // Assert
+        OperationCanceledException error = (await Assert.That(act).ThrowsExactly<OperationCanceledException>())!;
+        await Assert.That(error.CancellationToken).IsEqualTo(cancellation.Token);
     }
 
-    [Fact]
+    [Test]
     public async Task Registration_CancelledWhileBuildingCheckouts_StopsAndAllowsRetry()
     {
-        using var directory = new TemporaryDirectory();
-        string path = await PrepareAsync(directory);
-        await using ServiceProvider provider = Compose(path);
+        // Arrange
+        string path = await PrepareAsync(_directory);
+        await using ServiceProvider provider = Sut;
         var workspace = new WorkspaceAggregate(Guid.NewGuid(), WorkspaceCatalogScope.OrganizationId, "cancel", "Cancel");
         GitRepository first = workspace.CreateRepository("First");
         GitRepository second = workspace.CreateRepository("Second");
@@ -379,13 +435,16 @@ public sealed class WorkspaceStorageContractTests
         IWorkspaceRegistrationStorageService storage = provider.GetRequiredService<IWorkspaceRegistrationStorageService>();
         IWorkspaceCatalogQueryService catalog = provider.GetRequiredService<IWorkspaceCatalogQueryService>();
 
-        OperationCanceledException error = Assert.Throws<OperationCanceledException>(
-            () => storage.TryRegister(workspace, checkouts, cancellation.Token));
-        Assert.Equal(cancellation.Token, error.CancellationToken);
-        Assert.Equal(1, checkouts.ReadCount);
-        Assert.Null(catalog.FindWorkspace(workspace.Id));
-        Assert.True(storage.TryRegister(workspace, new Dictionary<Guid, (string, string?)>(checkouts), CancellationToken.None));
-        Assert.Equal(2, catalog.ListRepositories(workspace.Id).Count);
+        // Act
+        Func<bool> act = () => storage.TryRegister(workspace, checkouts, cancellation.Token);
+
+        // Assert
+        OperationCanceledException error = (await Assert.That(act).ThrowsExactly<OperationCanceledException>())!;
+        await Assert.That(error.CancellationToken).IsEqualTo(cancellation.Token);
+        await Assert.That(checkouts.ReadCount).IsEqualTo(1);
+        await Assert.That(catalog.FindWorkspace(workspace.Id)).IsNull();
+        await Assert.That(storage.TryRegister(workspace, new Dictionary<Guid, (string, string?)>(checkouts), CancellationToken.None)).IsTrue();
+        await Assert.That(catalog.ListRepositories(workspace.Id).Count).IsEqualTo(2);
     }
 
     private sealed class CancelOnFirstCheckout(CancellationTokenSource cancellation)
@@ -446,7 +505,7 @@ public sealed class WorkspaceStorageContractTests
     private static async Task<string> PrepareAsync(TemporaryDirectory directory)
     {
         string path = Path.Combine(directory.Path, "epic.db");
-        await EpicDatabaseMigrator.ApplyAsync(path);
+        await Epic.Testing.TestDatabase.CreateAsync(path);
         return path;
     }
 

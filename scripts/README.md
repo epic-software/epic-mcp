@@ -34,7 +34,7 @@
 ## Release installation
 
 - Public bootstrap URLs remain `scripts/install.ps1` and `scripts/install.sh`. Both are standalone files because a first install has no checkout.
-- Windows needs x64 PowerShell. Linux x64 needs `curl`, `tar` and Python 3. Both release bundles include .NET and the database tool. macOS release assets are unavailable.
+- Windows needs x64 PowerShell. Linux x64 needs `curl`, `tar` and Python 3. Both installers use self-contained packages. For macOS ARM64, [install the release archive manually](../docs/macos-package.md).
 - Run the same installer again to update. An unchanged version and the same recorded database skip the download.
 - Beta numbering starts at `.1` for each `major.minor.patch` series and increments the highest published beta in that series. Before the first stable release the default series is `0.0.1`. After that, the largest Conventional Commit change since the latest stable tag chooses the series: `fix:` is patch, `feat:` is minor, and a breaking `!` header or `BREAKING CHANGE:` footer is major. If no commit indicates a bump, use the next patch. Set the GitHub Actions repository variable `EPIC_BETA_BASE` (for example `2.0.0`) to start a new minor or major series. Clear it or choose a newer series after promoting that version to stable.
 - The default is the latest stable release. For beta, run the downloaded script with `-Beta` (Windows) or `--beta` (Linux). To pin a release, use `-Version v0.0.1-beta.1` or `--version v0.0.1-beta.1` instead. Explicit historical `main-N-N` tags still work. You can set the database path with `-Database` or `--database`.

@@ -1,74 +1,97 @@
 using Epic.Index;
 using Epic.Index.Domain;
-using Xunit;
 
 namespace Epic.UnitTests;
 
-[Trait("Requirement", "index-upload-replay")]
+[Property("Requirement", "index-upload-replay")]
 public sealed class IndexDocumentUploadTests
 {
-    [Fact]
-    public void Upload_CandidateCollisionChangesOnlyTheDocumentIdentity()
+    private readonly Documents _store = new();
+    private IndexDocuments Sut => new(_store);
+
+    [Test]
+    public async Task Upload_CandidateCollisionChangesOnlyTheDocumentIdentity()
     {
-        var store = new Documents(collisions: 1);
+        // Arrange
+        _store.Collisions = 1;
         UploadCommand command = Command();
-        UploadResult result = new IndexDocuments(store).Upload(command, CancellationToken.None);
 
-        Assert.True(result.Created);
-        Assert.Equal(2, store.Attempts.Count);
-        Assert.NotEqual(store.Attempts[0].Document.Id, store.Attempts[1].Document.Id);
-        Assert.Equal(store.Attempts[0].RequestHash, store.Attempts[1].RequestHash);
-        Assert.Equal(command.UploadId, result.Receipt.UploadId);
-        Assert.Equal(store.Attempts[1].Document.Id.Value, result.Receipt.DocumentId);
+        // Act
+        UploadResult result = Sut.Upload(command, CancellationToken.None);
+
+        // Assert
+        await Assert.That(result.Created).IsTrue();
+        await Assert.That(_store.Attempts.Count).IsEqualTo(2);
+        await Assert.That(_store.Attempts[1].Document.Id).IsNotEqualTo(_store.Attempts[0].Document.Id);
+        await Assert.That(_store.Attempts[1].RequestHash).IsEqualTo(_store.Attempts[0].RequestHash);
+        await Assert.That(result.Receipt.UploadId).IsEqualTo(command.UploadId);
+        await Assert.That(result.Receipt.DocumentId).IsEqualTo(_store.Attempts[1].Document.Id.Value);
     }
 
-    [Fact]
-    public void Upload_EightCollisionsStopWithoutReturningAFalseAcknowledgement()
+    [Test]
+    public async Task Upload_EightCollisionsStopWithoutReturningAFalseAcknowledgement()
     {
-        var store = new Documents(collisions: 8);
+        // Arrange
+        _store.Collisions = 8;
 
-        Assert.Throws<IndexConflictException>(() => new IndexDocuments(store).Upload(Command(), CancellationToken.None));
+        // Act
+        Func<UploadResult> act = () => Sut.Upload(Command(), CancellationToken.None);
 
-        Assert.Equal(8, store.Attempts.Count);
-        Assert.Single(store.Attempts.Select(upload => upload.RequestHash).Distinct());
+        // Assert
+        await Assert.That(act).ThrowsExactly<IndexConflictException>();
+
+        await Assert.That(_store.Attempts.Count).IsEqualTo(8);
+        await Assert.That(_store.Attempts.Select(upload => upload.RequestHash).Distinct()).HasSingleItem();
     }
 
-    [Fact]
-    public void Upload_CancellationBetweenCandidatesStopsBeforeAnotherStorageAttempt()
+    [Test]
+    public async Task Upload_CancellationBetweenCandidatesStopsBeforeAnotherStorageAttempt()
     {
+        // Arrange
         using var cancellation = new CancellationTokenSource();
-        var store = new Documents(collisions: 8, cancellation);
+        _store.Collisions = 8;
+        _store.Cancellation = cancellation;
 
-        Assert.ThrowsAny<OperationCanceledException>(() => new IndexDocuments(store).Upload(Command(), cancellation.Token));
+        // Act
+        Func<UploadResult> act = () => Sut.Upload(Command(), cancellation.Token);
 
-        Assert.Single(store.Attempts);
+        // Assert
+        await Assert.That(act).Throws<OperationCanceledException>();
+
+        await Assert.That(_store.Attempts).HasSingleItem();
     }
 
-    [Fact]
-    public void Admission_DefaultMetadataAndGeneratedIdentityDoNotChangeRequestEquality()
+    [Test]
+    public async Task Admission_DefaultMetadataAndGeneratedIdentityDoNotChangeRequestEquality()
     {
+        // Arrange
         UploadCommand command = Command();
         var first = AdmittedUpload.Create(command, DocumentId.New());
+
+        // Act
         var second = AdmittedUpload.Create(command with { Title = "Evidence", Description = "" }, DocumentId.New());
 
-        Assert.Equal(first.RequestHash, second.RequestHash);
-        Assert.Equal(first.Digest, second.Digest);
-        Assert.NotEqual(first.Document.Id, second.Document.Id);
+        // Assert
+        await Assert.That(second.RequestHash).IsEqualTo(first.RequestHash);
+        await Assert.That(second.Digest).IsEqualTo(first.Digest);
+        await Assert.That(second.Document.Id).IsNotEqualTo(first.Document.Id);
     }
 
     private static UploadCommand Command() => new(Guid.NewGuid(), new(Guid.NewGuid(), "research"), Guid.NewGuid(),
         "Evidence.md", Convert.ToBase64String(System.Text.Encoding.UTF8.GetBytes("Exact\r\nbytes.\n")), null, null);
 
-    private sealed class Documents(int collisions, CancellationTokenSource? cancellation = null) : IIndexDocumentStore
+    private sealed class Documents : IIndexDocumentStore
     {
+        internal int Collisions { get; set; }
+        internal CancellationTokenSource? Cancellation { get; set; }
         internal List<AdmittedUpload> Attempts { get; } = [];
 
         public UploadStoreResult Upload(AdmittedUpload upload, CancellationToken cancellationToken)
         {
             cancellationToken.ThrowIfCancellationRequested();
             Attempts.Add(upload);
-            cancellation?.Cancel();
-            return Attempts.Count <= collisions ? new UploadStoreResult.IdentityCollision()
+            Cancellation?.Cancel();
+            return Attempts.Count <= Collisions ? new UploadStoreResult.IdentityCollision()
                 : new UploadStoreResult.Committed(new(upload.UploadId, upload.Destination, upload.Document.Id.Value,
                     upload.FolderId, upload.Document.OriginalFileName, upload.Bytes.Length), true);
         }
