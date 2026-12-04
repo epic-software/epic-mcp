@@ -101,12 +101,8 @@ function FlagRefresh() {
     <button onClick={fixture.omit}>Move Flag to a later page</button>
     <button onClick={fixture.deliver}>Deliver evidence</button>
     <button onClick={fixture.fail}>Fail evidence</button>
-    <ReviewPage route={route} model={feed.model} collection="flags" filters={filters} setFilters={setFilters} grouping={grouping} setGrouping={setGrouping}
-      flag={flag} detailStatus={feed.detailStatus} onRetryDetail={feed.retryDetail}
-      overviewLoading={feed.overviewLoading} loadError={feed.loadError} refreshFailedAfterDecision={feed.refreshFailedAfterDecision}
-      onRefresh={feed.refresh} hasMore={feed.hasMore} onLoadMore={feed.loadMore}
-      onReadDetail={feed.readDetail} onDecideFlag={feed.decideFlag} decisionAttempts={feed.decisionAttempts}
-      onPostComment={feed.postComment} openLink={async () => {}} />
+    <ReviewPage route={route} collection="flags" feed={feed}
+      listView={{ filters, setFilters, grouping, setGrouping }} flag={flag} openLink={async () => {}} />
     <output aria-label="Flag FLG-51 listed">{String(feed.model.flags.some(item => item.displayId === "FLG-51"))}</output>
     <output aria-label="Evidence reads">{JSON.stringify(reads)}</output>
     <output aria-label="Overview loading">{String(feed.overviewLoading)}</output>

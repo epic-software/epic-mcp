@@ -9,53 +9,14 @@ import { CopyButton } from "@/components/review-primitives"
 import { Textarea } from "@epic/web-ui/components/textarea"
 import { highlightCode } from "@/lib/code-highlighting"
 import { useDesignerData } from "./designer-gateway"
-import { ReferencedWorkItems, type WorkItemReference } from "./scenario-work-items"
+import type { ImplementationUpdate, TraceFlow, TraceStep } from "./designer-payloads"
+import { ReferencedWorkItems } from "./scenario-work-items"
 import type { ScenarioScope } from "./scenario-model"
 
-const assessmentStatuses = {
+const assessmentStatuses: Record<ImplementationUpdate["assessment"], { label: string; tone: string }> = {
   Implemented: { label: "Implemented", tone: "border-emerald-200 bg-emerald-50 text-emerald-800 dark:border-emerald-900 dark:bg-emerald-950/60 dark:text-emerald-200" },
   Partial: { label: "Partially implemented", tone: "border-orange-200 bg-orange-50 text-orange-900 dark:border-orange-900 dark:bg-orange-950/60 dark:text-orange-200" },
   NoImplementationFound: { label: "Not implemented", tone: "border-red-200 bg-red-50 text-red-800 dark:border-red-900 dark:bg-red-950/60 dark:text-red-200" },
-}
-
-type ImplementationUpdate = {
-  id: string
-  source: { repositoryName: string }
-  baseline: { refName: string; scannedHeadCommit: string; scannedAtUtc: string }
-  assessment: keyof typeof assessmentStatuses
-  summary: string
-  gaps?: string | null
-  earlierRequirementWording: boolean
-  earlierStepWording: boolean
-}
-
-type RequirementLink = {
-  stepId: string
-  requirement: { id: string; description: string }
-  latestUpdates: ImplementationUpdate[]
-}
-
-type TraceFlow = { id: string; name: string; parentFlowId?: string | null; position?: number | null }
-type TraceStep = { id: string; processFlowId: string; label: string; position: number }
-
-type ScenarioTrace = {
-  flows: TraceFlow[]
-  steps: TraceStep[]
-  requirements: RequirementLink[]
-  evidenceUnavailable: boolean
-  requirementWorkItems: Record<string, WorkItemReference[]>
-}
-
-type ImplementationDetail = {
-  locations: {
-    relativePath: string
-    archiveEntryPath?: string | null
-    startLine: number
-    endLine: number
-    lastChangedCommit: string
-    explanation: string
-    excerpt: string
-  }[]
 }
 
 function groupBy<T>(items: T[], keyOf: (item: T) => string) {
@@ -90,7 +51,7 @@ function inProcessOrder(flows: TraceFlow[], steps: TraceStep[]) {
 }
 
 export function ScenarioRequirements({ app, scope, scenarioId }: { app: App; scope: ScenarioScope; scenarioId: string }) {
-  const [result] = useDesignerData<ScenarioTrace>(app, "designer_scenario_trace", { ...scope, scenarioId })
+  const [result] = useDesignerData(app, "designer_scenario_trace", { ...scope, scenarioId })
   if (!result) return <p role="status" className="text-sm text-muted-foreground">Loading requirements…</p>
   if (result.error !== undefined) return <p role="alert" className="text-sm text-destructive">{result.error}</p>
 
@@ -187,7 +148,7 @@ function RequirementEvidence({ app, workspaceId, update }: {
 }
 
 function CodeLocations({ app, workspaceId, updateId }: { app: App; workspaceId: string; updateId: string }) {
-  const [result] = useDesignerData<ImplementationDetail>(app, "designer_implementation_update_read", { workspaceId, updateId })
+  const [result] = useDesignerData(app, "designer_implementation_update_read", { workspaceId, updateId })
   if (!result) return <p role="status" className="text-xs text-muted-foreground">Loading code evidence…</p>
   if (result.error !== undefined) return <p role="alert" className="text-xs text-destructive">{result.error}</p>
   if (!result.data.locations.length) return <p className="text-xs text-muted-foreground">No code excerpts in this update.</p>

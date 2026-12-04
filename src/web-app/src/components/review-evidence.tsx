@@ -1,7 +1,7 @@
-import { useState } from "react"
 import { ExternalLinkFallback } from "@epic/web-ui/components/external-link-fallback"
 import { externalHttpUrl } from "@epic/web-ui/links"
 
+import { useExternalLink } from "@/hooks/use-external-link"
 import { chainEvidence } from "@/lib/finding-navigation"
 import { Badge } from "@/components/ui/badge"
 import { Button } from "@/components/ui/button"
@@ -54,16 +54,16 @@ type Citation = NonNullable<ConcernContentRevisionViewModel["citations"]>[number
 
 // A citation URL is supplied evidence, so it opens through the host like every other external link.
 function CitationTitle({ citation, openLink }: { citation: Citation; openLink: (url: string) => Promise<void> }) {
-  const [blocked, setBlocked] = useState(false)
+  const link = useExternalLink(openLink)
   const url = citation.url ? externalHttpUrl(citation.url) : null
   return <>
     <h3 className="text-sm font-semibold">
       {url ? <Button type="button" variant="link" className="h-auto max-w-full justify-start p-0 text-left font-semibold whitespace-normal underline"
-        onClick={async () => { setBlocked(false); try { await openLink(url) } catch { setBlocked(true) } }}>
+        onClick={() => link.open(url)}>
         <span className="min-w-0 wrap-anywhere">{citation.title}</span>
       </Button> : citation.title}
     </h3>
-    {blocked && url && <ExternalLinkFallback url={url} />}
+    {link.blockedUrl !== null && url && <ExternalLinkFallback url={url} />}
   </>
 }
 

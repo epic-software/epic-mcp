@@ -3,10 +3,10 @@ import { History } from "lucide-react"
 import { Alert, AlertDescription } from "@epic/web-ui/components/alert"
 import { Button } from "@epic/web-ui/components/button"
 
-import type { DossierScope } from "./dossier-model"
+import type { DossierActivityPage, DossierChange, DossierScope } from "./dossier-model"
 import type { IndexGateway } from "./gateway"
 
-const changeLabels = {
+const changeLabels: Record<DossierChange["kind"], string> = {
   dossierCreated: "Created dossier",
   titleUpdated: "Updated title to",
   descriptionUpdated: "Updated description",
@@ -24,21 +24,12 @@ const changeLabels = {
   revisionSaved: "Saved a revision with no content changes",
 }
 
-type Revision = {
-  revisionId: string
-  sequence: number
-  createdAtUtc: string | null
-  changes: { kind: keyof typeof changeLabels; subject?: string | null }[]
-}
-
-type ActivityPage = { revisions: Revision[]; nextBeforeSequence: number | null }
-
 const timestamp = new Intl.DateTimeFormat(undefined, { dateStyle: "medium", timeStyle: "short" })
 
 export function DossierActivity({ scope, gateway }: { scope: DossierScope; gateway: IndexGateway }) {
   const { workspaceId, shortKey, dossierId } = scope
   const { call } = gateway
-  const [page, setPage] = useState<ActivityPage>()
+  const [page, setPage] = useState<DossierActivityPage>()
   const [request, setRequest] = useState<{ beforeSequence: number | null }>({ beforeSequence: null })
   const [loading, setLoading] = useState(true)
   const [error, setError] = useState("")
@@ -46,7 +37,7 @@ export function DossierActivity({ scope, gateway }: { scope: DossierScope; gatew
   useEffect(() => {
     const abort = new AbortController()
     const { beforeSequence } = request
-    void call<ActivityPage>("dossierActivity", { workspaceId, shortKey, dossierId, beforeSequence }, abort.signal).then(
+    void call("dossierActivity", { workspaceId, shortKey, dossierId, beforeSequence }, abort.signal).then(
       (result) => {
         if (abort.signal.aborted) return
         setPage((current) => beforeSequence === null || !current

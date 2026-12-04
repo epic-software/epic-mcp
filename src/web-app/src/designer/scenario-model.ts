@@ -13,10 +13,10 @@ export type ScenarioNarrative = {
   startingFacts: { preconditions: string[]; assumptions: string[] }
   interaction: { participant: string; trigger: string; informationUsed: string[]; actions: string[] }
   successfulOutcome: string[]
-  alternativeOutcomes: { title: string; outcome: string; unresolved?: string }[]
+  alternativeOutcomes: { title: string; outcome: string; unresolved: string | null }[]
   openQuestions: { question: string; blocks: string }[]
   sourceSections: string
-  placement?: ScenarioPlacement
+  placement?: ScenarioPlacement | null
   processDiagram?: string | null
 }
 
@@ -24,7 +24,7 @@ export type Scenario = {
   id: string
   title: string
   narrative: ScenarioNarrative
-  processFlowId?: string
+  processFlowId: string | null
   version: number
 }
 

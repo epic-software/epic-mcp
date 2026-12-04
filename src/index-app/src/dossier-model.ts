@@ -1,6 +1,6 @@
 export type DossierEntry = { id: string; revisionId: string; title: string; description: string }
 export type DossierScope = { workspaceId: string; shortKey: string; dossierId: string }
-export type DossierLink = { pageId: string; revisionId: string; title: string; parentPageId?: string | null; hasContent?: boolean }
+export type DossierLink = { pageId: string; revisionId: string; title: string; parentPageId: string | null; hasContent: boolean }
 export type DossierSource = { id: string; originalFileName: string; size: number; digest: string }
 export type SourceReference = {
   title: string
@@ -15,6 +15,14 @@ export type SourceReference = {
 export type DossierStatement = { id: string; revisionId: string; markdown: string; sources: SourceReference[] }
 export type DossierPage = { id: string; revisionId: string; title: string; markdown: string; statements: DossierStatement[] }
 export type DossierRead = { dossier: DossierEntry; executiveSummary: string; mainPage: DossierPage; subpages: DossierLink[]; sources: DossierSource[] }
+
+export const dossierChangeKinds = [
+  "dossierCreated", "titleUpdated", "descriptionUpdated", "summaryUpdated", "mainPageSelected", "mainPageUpdated", "pageAdded",
+  "pageUpdated", "pageRemoved", "guidanceUpdated", "pageMoved", "pagesReordered", "sourceAdded", "sourceRemoved", "revisionSaved",
+] as const
+export type DossierChange = { kind: (typeof dossierChangeKinds)[number]; subject: string | null }
+export type DossierRevision = { revisionId: string; sequence: number; createdAtUtc: string | null; changes: DossierChange[] }
+export type DossierActivityPage = { revisions: DossierRevision[]; nextBeforeSequence: number | null }
 
 export type PageDraft = { id: string; title: string; markdown: string; embeds: { statementRevisionId: string; offset: number }[] }
 export type PageLinkDraft = { page: PageDraft; whenToRead?: string; parentPageId?: string | null }

@@ -103,13 +103,14 @@ test("a client that shows the app but refuses its first request is told what tha
 })
 
 test("once a request has reached Epic, a later refusal is reported without doubting the client's app support", async () => {
+  const catalog = { workspaces: [], indexes: [], folders: [], documents: [] }
   const gateway = gatewayAnswering([
-    () => ({ content: [], structuredContent: { workspaces: [] } }),
+    () => ({ content: [], structuredContent: catalog }),
     () => { throw refusal("Unknown tool", -32602) },
     () => ({ isError: true, content: [{ type: "text", text: "Index access is not authorized." }] }),
   ])
 
-  assert.deepEqual(await gateway.call("catalog"), { workspaces: [] })
+  assert.deepEqual(await gateway.call("catalog"), catalog)
   await assert.rejects(gateway.call("dossiers"), (error: Error) => {
     assert.equal(error.message, "The client did not complete this Index request. Client message: Unknown tool")
     return true

@@ -167,10 +167,11 @@ export function FindingsPage({
   const allCollapsed =
     groups.length > 0 && groups.every((group) => collapsed.has(group.key))
   const navigationRows = groups.flatMap(group => group.rows).filter(row => row.kind === "Finding")
-  const selectedRow = navigationRows.find(row => row.id === quickview?.id)
+  // A publication status change can filter the row out while its quickview still needs the history retry.
+  const selectedRow = quickview ? rows.find(row => row.kind === "Finding" && row.id === quickview.id) : undefined
   const selectedDetail = selectedRow ? findingDetail(model, selectedRow.id) : null
-  const detailError = useQuickviewDetail(quickview?.id, onReadDetail)
-  const selectedPosition = navigationRows.findIndex(row => row === selectedRow)
+  const { error: detailError, retryDetail } = useQuickviewDetail(selectedRow?.id, onReadDetail)
+  const selectedPosition = navigationRows.findIndex(row => row.id === selectedRow?.id)
   const previousRow = navigationRows[selectedPosition - 1]
   const nextRow = selectedPosition >= 0 ? navigationRows[selectedPosition + 1] : undefined
   const activeFilters = [
@@ -644,7 +645,7 @@ export function FindingsPage({
             </SheetClose>
           </div>
           <SheetHeader className="gap-4 border-b p-6 pr-12">
-            {selectedRow && (
+            {selectedPosition >= 0 && (
               <nav aria-label="Finding navigation" className="flex flex-wrap items-center justify-between gap-2 border-b pb-4">
                 <Button size="sm" variant="outline" disabled={!previousRow}
                   onClick={() => previousRow && setQuickview({ id: previousRow.id, mode: quickview?.mode ?? "summary" })}>
@@ -682,7 +683,8 @@ export function FindingsPage({
               {quickview?.mode !== "comment" && <ConcernSummary content={selectedRow.content} compact />}
               {selectedRow.content.evidenceLoaded !== false && <FindingQuickviewComment
                 key={`${selectedRow.id}:${selectedRow.content.id}`}
-                row={selectedRow} initialContent={selectedDetail?.initialContent} openLink={openLink} onPostComment={onPostComment} />}
+                row={selectedRow} initialContent={selectedDetail?.initialContent} openLink={openLink} onPostComment={onPostComment}
+                onReadHistory={retryDetail} />}
             </div>
           )}
         </SheetContent>

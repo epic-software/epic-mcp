@@ -134,7 +134,7 @@
     },
     "designer-browser-work-items": {
       "suite": "browser",
-      "description": "Work items appears last and lists, opens, links and unlinks direct scenario references. Pending writes and their results survive tab switches. The locator keeps focus when submitted with Enter. Relinking preserves the row position and a new link follows the service order. Visible work items display their provider organization in the row and unlink label. When the provider list is empty, the tab explains that linking requires an Azure DevOps connection. Requirements displays accessible work-item links in each requirement row, including when there are no assessments. Work-item links open through the host and offer the URL if the host blocks the launch. Refresh confirms that an unlink removed the selected reference alone."
+      "description": "Work items appears last and lists, opens, links and unlinks direct scenario references. Pending writes and their results survive tab switches. The locator keeps focus when submitted with Enter. Relinking preserves the row position and a new link follows the service order. Visible work items display their provider organization in the row and unlink label. When the provider list is empty, the tab explains that linking requires an Azure DevOps connection. Requirements displays accessible work-item links in each requirement row, including when there are no assessments. Work-item links open through the host and offer the URL if the host blocks the launch. The browser removes a reference from the list only after an affirmative unlink acknowledgement. Refresh confirms that an unlink removed the selected reference alone."
     },
     "designer-browser-diagram-layout": {
       "suite": "browser",

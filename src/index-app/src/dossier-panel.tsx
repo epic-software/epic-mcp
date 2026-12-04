@@ -54,7 +54,7 @@ export function DossierPanel({ sidebar, workspace, workspaceNavigation, activeIn
     void Promise.all(indexes.map(async (index): Promise<IndexDossiers> => {
       const { workspaceId, shortKey } = index
       try {
-        const { dossiers } = await call<{ dossiers: DossierEntry[] }>("dossiers", { workspaceId, shortKey }, abort.signal)
+        const { dossiers } = await call("dossiers", { workspaceId, shortKey }, abort.signal)
         return { index, dossiers }
       } catch (failure) {
         return { index, error: message(failure) }
@@ -67,7 +67,7 @@ export function DossierPanel({ sidebar, workspace, workspaceNavigation, activeIn
     setError("")
     setBusy(true)
     try {
-      const view = await call<DossierRead>("dossier", { ...scope(index, entry.id), revisionId: entry.revisionId })
+      const view = await call("dossier", { ...scope(index, entry.id), revisionId: entry.revisionId })
       setOpened({ index, view })
     } catch (failure) {
       setError(message(failure))
@@ -80,7 +80,7 @@ export function DossierPanel({ sidebar, workspace, workspaceNavigation, activeIn
     setError("")
     setBusy(true)
     try {
-      const value = await call<DossierDraft>("dossierEdit", scope(index, entry.id))
+      const value = await call("dossierEdit", scope(index, entry.id))
       const page = newPageParent !== undefined ? newPage() : undefined
       setDraft(page
         ? { index, value: { ...value, subpages: [...value.subpages, { page, parentPageId: newPageParent }] }, focusPageId: page.id }
@@ -112,7 +112,7 @@ export function DossierPanel({ sidebar, workspace, workspaceNavigation, activeIn
   async function readSaved(index: KnowledgeIndex, receipt: DossierEntry) {
     setBusy(true)
     try {
-      const view = await call<DossierRead>("dossier", { ...scope(index, receipt.id), revisionId: receipt.revisionId })
+      const view = await call("dossier", { ...scope(index, receipt.id), revisionId: receipt.revisionId })
       remember(index, view)
     } catch (failure) {
       setError("Dossier saved. " + message(failure))
@@ -136,7 +136,7 @@ export function DossierPanel({ sidebar, workspace, workspaceNavigation, activeIn
   async function refreshDossier(index: KnowledgeIndex, dossierId: string) {
     setError("")
     const [read, refreshed] = await Promise.allSettled([
-      call<DossierRead>("dossier", scope(index, dossierId)), refreshCatalog(),
+      call("dossier", scope(index, dossierId)), refreshCatalog(),
     ])
     if (read.status === "fulfilled") remember(index, read.value)
     else setError(message(read.reason))

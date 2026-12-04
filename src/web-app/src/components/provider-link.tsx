@@ -1,7 +1,8 @@
-import { useState, type ComponentProps, type ReactNode } from "react"
+import type { ComponentProps, ReactNode } from "react"
 import { ExternalLink } from "lucide-react"
 
 import { Button } from "@/components/ui/button"
+import { useExternalLink } from "@/hooks/use-external-link"
 import { ExternalLinkFallback } from "@epic/web-ui/components/external-link-fallback"
 
 export function ProviderLink({ url, openLink, children, variant = "outline", title, inline = false }: {
@@ -12,15 +13,13 @@ export function ProviderLink({ url, openLink, children, variant = "outline", tit
   title?: string
   inline?: boolean
 }) {
-  const [blocked, setBlocked] = useState(false)
+  const link = useExternalLink(openLink)
 
   return <div className={inline ? "inline" : "min-w-0 max-w-full"}>
     <Button type="button" variant={inline ? "link" : variant} size="sm" title={title}
-      className={inline ? "h-auto min-h-6 max-w-full p-0 text-foreground underline underline-offset-4" : undefined} onClick={async () => {
-      setBlocked(false)
-      try { await openLink(url) } catch { setBlocked(true) }
-    }}>{children}{!inline && <ExternalLink aria-hidden="true" />}</Button>
-    {blocked && (
+      className={inline ? "h-auto min-h-6 max-w-full p-0 text-foreground underline underline-offset-4" : undefined}
+      onClick={() => link.open(url)}>{children}{!inline && <ExternalLink aria-hidden="true" />}</Button>
+    {link.blockedUrl === url && (
       <div className="mt-1 min-w-0 max-w-full space-y-1">
         <ExternalLinkFallback url={url} />
       </div>

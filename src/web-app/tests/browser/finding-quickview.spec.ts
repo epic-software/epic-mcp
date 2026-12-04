@@ -25,6 +25,58 @@ for (const provider of ["ado", "github"]) for (const general of [false, true]) t
   await expect(page.getByLabel("External comment writes", { exact: true })).toHaveText("1")
 })
 
+test("missing comment history keeps the draft editable and retries without posting", async ({ page }) => {
+  await page.goto("/finding-quickview.html?missingCommentHistory")
+  await page.getByRole("button", { name: "Comment FND-001", exact: true }).click()
+  const sheet = page.getByRole("dialog")
+  await expect(sheet.getByText("Comment history is unavailable. Check it before posting.")).toBeVisible()
+  await expect(sheet.getByRole("button", { name: "Post to PR", exact: true })).toBeDisabled()
+  await sheet.getByRole("button", { name: "Edit comment", exact: true }).click()
+  const draft = sheet.getByRole("textbox", { name: "Comment text", exact: true })
+  await draft.fill("Keep my draft")
+  await sheet.getByRole("button", { name: "Retry comment history" }).click()
+  await expect(draft).toHaveValue("Keep my draft")
+  await expect(sheet.getByRole("button", { name: "Post to PR", exact: true })).toBeEnabled()
+  await expect(page.getByLabel("External comment writes")).toHaveText("0")
+})
+
+test("closing and reopening the quickview ignores an older history retry", async ({ page }) => {
+  await page.goto("/finding-quickview.html?missingCommentHistory&historyRetryRace")
+  const open = page.getByRole("button", { name: "Comment FND-001", exact: true })
+  const sheet = page.getByRole("dialog")
+  await open.click()
+  await sheet.getByRole("button", { name: "Retry comment history" }).click()
+  await expect(sheet.getByRole("button", { name: "Checking comment history..." })).toBeDisabled()
+  await sheet.getByRole("button", { name: "Close quickview" }).click()
+  await open.click()
+  await expect(sheet.getByRole("heading", { name: "Refreshed Finding evidence" })).toBeVisible()
+
+  const canceled = await page.evaluate(() => new Promise<boolean>(resolve => {
+    window.addEventListener("comment-history-retry-finished", event => resolve((event as CustomEvent<boolean>).detail), { once: true })
+    window.dispatchEvent(new Event("release-comment-history-retry"))
+  }))
+  expect(canceled).toBe(true)
+  await expect(sheet.getByRole("heading", { name: "Refreshed Finding evidence" })).toBeVisible()
+  await expect(sheet.getByRole("button", { name: "Post to PR", exact: true })).toBeEnabled()
+})
+
+test("discovering missing history under the Not posted filter keeps the quickview open", async ({ page }) => {
+  await page.goto("/finding-quickview.html?live&historyMissingOnOpen")
+  await page.getByRole("button", { name: "Filters", exact: true }).click()
+  await page.getByRole("combobox", { name: "Publication", exact: true }).click()
+  await page.getByRole("option", { name: "Not posted", exact: true }).click()
+  await page.keyboard.press("Escape")
+  await page.getByRole("button", { name: "Comment FND-001", exact: true }).click()
+
+  const sheet = page.getByRole("dialog")
+  const listedFinding = page.locator("tbody").getByText("FND-001", { exact: true })
+  await expect(listedFinding).toHaveCount(0)
+  await expect(sheet.getByRole("button", { name: "Post to PR", exact: true })).toBeDisabled()
+  await sheet.getByRole("button", { name: "Retry comment history" }).click()
+  await expect(sheet.getByRole("button", { name: "Post to PR", exact: true })).toBeEnabled()
+  await expect(listedFinding).toHaveCount(1)
+})
+
 test("a pending publication blocks duplicate clicks and editing until acknowledgement", async ({ page }) => {
   await page.goto("/finding-quickview.html?delayed")
   await page.getByRole("button", { name: "Comment FND-001", exact: true }).click()

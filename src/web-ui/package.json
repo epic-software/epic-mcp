@@ -11,6 +11,7 @@
     "./diagram-renderer": "./diagram-renderer.ts",
     "./code-highlighting": "./code-highlighting.mjs",
     "./links": "./links.mjs",
+    "./payload": "./payload.mjs",
     "./theme.css": "./theme.css"
   },
   "dependencies": {

@@ -36,6 +36,7 @@ export function projectRevision(repositoryId: string, revision: Immutable<Revisi
 }
 
 export function projectReviews(findings: Immutable<readonly FindingSummary[]>, flags: Immutable<readonly FlagSummary[]>, findingDetails: Immutable<readonly FindingDetail[]> = [], flagDetails: Immutable<readonly FlagDetail[]> = []): ReviewWorkspaceViewModel {
+  const unavailableHistories = new Map(findingDetails.map(detail => [detail.summary.id, detail.publicationHistoryUnavailable]))
   const findingMap = new Map(findings.map(finding => [finding.id, finding]))
   const flagMap = new Map(flags.map(flag => [flag.id, flag]))
   findingDetails.forEach(detail => findingMap.set(detail.summary.id, detail.summary))
@@ -62,6 +63,7 @@ export function projectReviews(findings: Immutable<readonly FindingSummary[]>, f
   return {
     findings: [...findingMap.values()].map(finding => ({
       hasPostedComment: finding.hasPostedComment,
+      publicationHistoryUnavailable: unavailableHistories.get(finding.id),
       id: finding.id, displayId: finding.displayId, owner: owner(finding.scope),
       raisedBy: finding.raisedBy,
       origin: finding.sourceFlagId ? { kind: "AcceptedFlag", flagId: finding.sourceFlagId } : { kind: "Direct" },

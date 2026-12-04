@@ -12,6 +12,7 @@ import {
   DropdownMenuRadioItem, DropdownMenuSeparator, DropdownMenuTrigger,
 } from "@/components/ui/dropdown-menu"
 import { Input } from "@/components/ui/input"
+import { useExternalLink } from "@/hooks/use-external-link"
 import { formatReviewDate } from "@/lib/finding-navigation"
 import type { WorkspaceGateway, RepositoryReviewCatalog } from "@/lib/workspace-gateway"
 import type { PullRequestSelection } from "@/lib/pull-request-loading"
@@ -31,7 +32,7 @@ function PullRequestReviewCard({ pull, onReview, openLink, reviewsAvailable }: {
   reviewsAvailable: boolean
   openLink: WorkspaceGateway["openExternalLink"]
 }) {
-  const [linkBlocked, setLinkBlocked] = useState(false)
+  const link = useExternalLink(openLink)
   const reference = pull.number === null ? pull.externalReference : `#${pull.number}`
   const title = pull.title ?? "Pull request"
   const author = pull.createdBy?.trim()
@@ -61,10 +62,7 @@ function PullRequestReviewCard({ pull, onReview, openLink, reviewsAvailable }: {
           </Button>
         </DropdownMenuTrigger>
         <DropdownMenuContent align="end">
-          <DropdownMenuItem onSelect={async () => {
-            setLinkBlocked(false)
-            try { await openLink(url) } catch { setLinkBlocked(true) }
-          }}>
+          <DropdownMenuItem onSelect={() => link.open(url)}>
             <ExternalLink aria-hidden="true" />Open pull request
           </DropdownMenuItem>
         </DropdownMenuContent>
@@ -74,7 +72,7 @@ function PullRequestReviewCard({ pull, onReview, openLink, reviewsAvailable }: {
       <div className="min-w-0 space-y-2 text-sm text-muted-foreground">
         <Markdown markdown={pull.description ?? ""} emptyMessage="No description provided." openLink={openLink} />
       </div>
-      {url && linkBlocked && <div className="space-y-1"><ProviderLinkFallback url={url} /></div>}
+      {url && link.blockedUrl !== null && <div className="space-y-1"><ProviderLinkFallback url={url} /></div>}
     </CardContent>
     <CardFooter className="flex flex-wrap items-center justify-between gap-x-3 gap-y-2 border-t px-0 text-xs [.border-t]:pt-3 text-muted-foreground">
       <p className="flex items-center gap-1.5"><Clock3 aria-hidden="true" className="size-3.5 shrink-0" />Observed <time dateTime={pull.observedAtUtc}>{formatReviewDate(pull.observedAtUtc)}</time> UTC</p>
