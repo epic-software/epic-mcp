@@ -1,9 +1,10 @@
-import { useCallback, useRef, useState, useSyncExternalStore } from "react"
+import { useCallback, useEffect, useRef, useState, useSyncExternalStore } from "react"
 import { createRoot } from "react-dom/client"
 import { ThemeProvider } from "@epic/web-ui/components/theme-provider"
 import { ReviewPage, type ReviewPageFeed } from "@/components/review-page"
 import { emptyReviewFilters, findingDetail, parseReviewRoute } from "@/lib/finding-navigation"
 import type { FindingCommentReceipt, FindingIssueReceipt, FindingIssueTarget, OpenFindingIssue, PostFindingComment, RepositoryVisibility } from "@/lib/review-contracts"
+import { ReviewWriteRejected } from "@/lib/review-gateway"
 import type { ReviewWorkspaceViewModel } from "@/viewmodels/findings"
 import { reviewFindings } from "../review-fixtures"
 import "./finding-quickview.css"
@@ -34,6 +35,9 @@ const seededIssues: FindingIssueReceipt[] = [
   ...(params.has("issueEarlierUncertain") ? [{ ...seededIssue, operationKey: "seeded-uncertain", status: "Uncertain" as const, issue: null,
     message: "The issue may have been opened. Check the repository before opening another issue.", openedAt: null }] : []),
 ]
+const delayedLookup = params.has("lateLookup")
+  ? new Promise<void>(resolve => window.addEventListener("fail-comment-lookup", () => resolve(), { once: true }))
+  : undefined
 function subscribeToRoute(onChange: () => void) {
   window.addEventListener("hashchange", onChange)
   return () => window.removeEventListener("hashchange", onChange)
@@ -47,6 +51,11 @@ function Quickview() {
   const [publications, setPublications] = useState<FindingCommentReceipt[]>([])
   const [requests, setRequests] = useState<PostFindingComment[]>([])
   const posted = useRef(new Map<string, FindingCommentReceipt>()).current
+  useEffect(() => {
+    const refresh = () => setPublications([...posted.values()])
+    window.addEventListener("refresh-comment-receipts", refresh)
+    return () => window.removeEventListener("refresh-comment-receipts", refresh)
+  }, [posted])
   const [issues, setIssues] = useState<FindingIssueReceipt[]>(seededIssues)
   const [issueRequests, setIssueRequests] = useState<OpenFindingIssue[]>([])
   const [issueTargetReadCount, setIssueTargetReadCount] = useState(0)
@@ -78,7 +87,15 @@ function Quickview() {
       setCommentHistoryAvailable(true)
       if (params.has("historyRetryRace")) setNewEvidence(true)
     }
-  }, [])
+
+    if (posted.size) {
+      if (delayedLookup) await delayedLookup
+      signal?.throwIfAborted()
+      if (params.has("lookupRefused") || delayedLookup) throw new ReviewWriteRejected("Lookup access denied.")
+      setPublications([...posted.values()])
+    }
+    return (read > 1 || !params.has("missingCommentHistory") && !params.has("historyMissingOnOpen")) ? [...posted.values()] : undefined
+  }, [posted])
   async function readIssueAttempts() {
     if (!issueHistoryAvailable && ++issueHistoryReads.current === 1) throw new Error("Issue history is unavailable.")
     setIssueHistoryAvailable(true)
@@ -86,14 +103,24 @@ function Quickview() {
   }
   async function postComment(command: PostFindingComment): Promise<FindingCommentReceipt> {
     setRequests(current => [...current, structuredClone(command)])
+    if (params.has("writeNeverReachedHost") && !requests.length) throw new Error("Write never reached the host")
     if (params.has("delayed")) await new Promise(resolve => setTimeout(resolve, 1000))
-    if (params.has("reject")) return { ...command, status: "Rejected", comment: null, message: "Provider permission denied.", postedAt: null }
+    if (params.has("toolRejected") || params.has("resendRejected") && requests.length === 1)
+      throw new ReviewWriteRejected("Permission denied.")
+    if (params.has("reject")) {
+      const rejection: FindingCommentReceipt = { ...command, status: "Rejected", comment: null, message: "Provider permission denied.", postedAt: null }
+      if (params.has("responseLost") && !requests.length) {
+        posted.set(command.operationKey, rejection)
+        throw new Error("Response lost")
+      }
+      return rejection
+    }
     const receipt: FindingCommentReceipt = posted.get(command.operationKey) ?? { ...command, status: params.has("uncertain") ? "Uncertain" : "Posted",
       comment: params.has("uncertain") ? null : { pullRequest: { repository: { provider: params.get("provider") ?? "github", organization: "example", nativeRepositoryId: "commerce-api" }, reference: "number:248" },
         kind: command.placement ? 1 : 0, commentId: "17", threadId: "23" }, message: params.has("uncertain") ? "Posting may have completed." : null, postedAt: new Date().toISOString() }
     posted.set(command.operationKey, receipt)
-    setPublications(current => [...current.filter(item => item.operationKey !== command.operationKey), receipt])
     if (params.has("responseLost") && !requests.length) throw new Error("Response lost")
+    setPublications(current => [...current.filter(item => item.operationKey !== command.operationKey), receipt])
     return receipt
   }
   // The issue flow is scripted by query parameters, one per state of the draft:

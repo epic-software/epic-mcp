@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useRef, useState, type FormEvent } from "react"
+import { useCallback, useEffect, useMemo, useRef, useState, type FormEvent } from "react"
 import { BookOpen, ChevronRight, FileText, Folder, FolderPlus, LayoutDashboard, ListChecks, Plus, Upload } from "lucide-react"
 
 import { Alert, AlertDescription } from "@epic/web-ui/components/alert"
@@ -55,7 +55,12 @@ function DocumentReader({ index, document, gateway }: { index: KnowledgeIndex; d
 
 export function IndexApp({ gateway, workspaceScope }: { gateway: IndexGateway; workspaceScope?: { id: string } }) {
   const { call: callIndex } = gateway
-  const [catalog, setCatalog] = useState<IndexCatalog>()
+  const [{ catalog, loadError }, setCatalogState] = useState<{ catalog?: IndexCatalog; loadError?: string }>({})
+  const setCatalog = useCallback((catalog: IndexCatalog) => setCatalogState({ catalog }), [])
+
+  function updateCatalog(update: (current: IndexCatalog) => IndexCatalog) {
+    setCatalogState(current => current.catalog ? { ...current, catalog: update(current.catalog) } : current)
+  }
   const scopeLocation: IndexLocation = workspaceScope ? { view: "workspace", workspaceId: workspaceScope.id } : { view: "home" }
   const [{ location, visit, scope, ownerId }, setNavigation] = useState<{
     location: IndexLocation; visit: number; scope?: { id: string }; ownerId?: string
@@ -79,17 +84,16 @@ export function IndexApp({ gateway, workspaceScope }: { gateway: IndexGateway; w
   const [uploadNotice, setUploadNotice] = useState("")
   const summarizedUploads = useRef(new Set<string>())
   const [unreadUpload, setUnreadUpload] = useState<{ index: KnowledgeIndex; result: UploadResult; suggestTitle: boolean }>()
-  const [loadError, setLoadError] = useState("")
 
   useEffect(() => {
     const abort = new AbortController()
     void callIndex("catalog", {}, abort.signal).then((result) => {
       if (!abort.signal.aborted) setCatalog(result)
     }).catch((error: unknown) => {
-      if (!abort.signal.aborted) setLoadError(errorMessage(error))
+      if (!abort.signal.aborted) setCatalogState(current => ({ ...current, loadError: errorMessage(error) }))
     })
     return () => abort.abort()
-  }, [callIndex])
+  }, [callIndex, setCatalog])
 
   const { indexes, dossierIndexes, index, workspace, folders, documents, activeDocument, trail } = useMemo(() => indexView(catalog, location), [catalog, location])
 
@@ -119,11 +123,11 @@ export function IndexApp({ gateway, workspaceScope }: { gateway: IndexGateway; w
       for (let attempt = 0; attempt < 40; attempt++) {
         const status = await callIndex("summaryStatus", { requestId })
         if (status.completed) {
-          setCatalog((current) => current && {
+          updateCatalog(current => ({
             ...current,
             documents: current.documents.map((item) => item.id === document.id && item.folderId === document.folderId
               ? { ...item, description: status.description, title: status.title } : item),
-          })
+          }))
           setUploadNotice("Summary saved.")
           return
         }
@@ -175,13 +179,13 @@ export function IndexApp({ gateway, workspaceScope }: { gateway: IndexGateway; w
         const saved = await callIndex("create", {
           workspaceId, shortKey: field("shortKey"), title: field("title"), description: field("description"),
         })
-        setCatalog((current) => current && { ...current, indexes: [...current.indexes, saved] })
+        updateCatalog(current => ({ ...current, indexes: [...current.indexes, saved] }))
         navigate({ view: "workspace", workspaceId: saved.workspaceId }, saved.workspaceId)
       } else if (index && action === "folder") {
         const saved = await callIndex("createFolder", {
           workspaceId: index.workspaceId, shortKey: index.shortKey, name: field("name"),
         })
-        setCatalog((current) => current && { ...current, folders: [...current.folders, saved] })
+        updateCatalog(current => ({ ...current, folders: [...current.folders, saved] }))
       } else if (index) {
         const picked = fields.get("file")
         const file = picked instanceof File && picked.name ? picked : droppedFile

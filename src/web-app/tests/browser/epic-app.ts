@@ -164,6 +164,8 @@ if (params.has("view")) {
     const renderer = await import("../../node_modules/mermaid/dist/mermaid.min.js?raw")
     return { contents: [{ uri, mimeType: "text/javascript", text: renderer.default }] }
   }
+  let failIndexCatalog = params.has("failFirstIndexCatalog")
+  if (failIndexCatalog) window.addEventListener("restore-index-catalog", () => { failIndexCatalog = false }, { once: true })
   bridge.oncalltool = async ({ name, arguments: args }) => {
     if (name === "designer_scenario_list") {
       return { content: [], structuredContent: { scenarios: designScenarios && args?.domainId === "pricing" ? scenarios : [] } }
@@ -325,6 +327,9 @@ if (params.has("view")) {
       return { content: [], structuredContent: { domains } }
     }
     if (name === "index_catalog") {
+      if (failIndexCatalog) {
+        return { isError: true, content: [{ type: "text", text: "Index is temporarily unavailable." }] }
+      }
       if (catalogRelease) {
         document.documentElement.dataset.catalogRequested = "true"
         await catalogRelease

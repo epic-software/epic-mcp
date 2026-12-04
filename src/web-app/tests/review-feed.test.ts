@@ -53,6 +53,59 @@ test("comment publication shares pending intent and preserves acknowledged statu
   await assert.rejects(feed.postFindingComment(command), error => (error as Error).name === "AbortError")
 })
 
+test("a confirmed comment read supersedes uncertainty and survives a late uncertain write reply", async () => {
+  const command: PostFindingComment = {
+    findingId: finding.id, revisionId: revision.id, operationKey: "comment-operation", body: "Exact text", placement: null,
+  }
+  const uncertain: FindingCommentReceipt = { ...command, status: "Uncertain", comment: null, message: "Check publication.", postedAt: null }
+  const posted: FindingCommentReceipt = { ...uncertain, status: "Posted", message: null, postedAt: "2026-11-14T10:00:00Z" }
+  const lateWrite = deferred<FindingCommentReceipt>()
+  let detailReceipt = uncertain
+  let writes = 0
+  const feed = createReviewFeed({
+    readReviewOverview: async () => ({ ...snapshot(), findings: { items: [finding], nextCursor: null } }),
+    readFindingDetail: async () => ({ summary: finding, initialRevision: evidence, currentRevision: evidence, comments: [detailReceipt], issues: [] }),
+    postFindingComment: async () => writes++ === 0 ? uncertain : lateWrite.promise,
+    readFlagDetail: unused, decideFlag: unused, readFindingIssueTarget: unused, openFindingIssue: unused,
+  })
+  await feed.start()
+  await feed.postFindingComment(command)
+  const pending = feed.postFindingComment(command)
+  detailReceipt = posted
+  await feed.readDetail("Finding", finding.id)
+  assert.deepEqual(feed.getSnapshot().findingDetails[finding.id].comments, [posted])
+  lateWrite.resolve(uncertain)
+  await pending
+  detailReceipt = uncertain
+  await feed.readDetail("Finding", finding.id)
+  assert.deepEqual(feed.getSnapshot().findingDetails[finding.id].comments, [posted])
+  assert.equal(feed.getSnapshot().snapshot.findings.items[0].hasPostedComment, true)
+  feed.dispose()
+})
+
+test("a Finding read started before rejection cannot restore an uncertain comment", async () => {
+  const command: PostFindingComment = {
+    findingId: finding.id, revisionId: revision.id, operationKey: "comment-operation", body: "Exact text", placement: null,
+  }
+  const rejected: FindingCommentReceipt = { ...command, status: "Rejected", comment: null, message: "Provider refused.", postedAt: null }
+  const observed = deferred<FindingCommentReceipt>()
+  const feed = createReviewFeed({
+    readReviewOverview: async () => snapshot(),
+    readFindingDetail: async () => ({ summary: finding, initialRevision: evidence, currentRevision: evidence, comments: [await observed.promise], issues: [] }),
+    postFindingComment: async () => rejected, readFlagDetail: unused, decideFlag: unused, readFindingIssueTarget: unused, openFindingIssue: unused,
+  })
+  await feed.start()
+  const pending = feed.readDetail("Finding", finding.id)
+  await feed.postFindingComment(command)
+  const uncertain = { ...rejected, status: "Uncertain" as const }
+  observed.resolve(uncertain)
+  await pending
+  assert.deepEqual(feed.getSnapshot().findingDetails[finding.id].comments, [rejected])
+  await feed.readDetail("Finding", finding.id)
+  assert.deepEqual(feed.getSnapshot().findingDetails[finding.id].comments, [uncertain])
+  feed.dispose()
+})
+
 test("opening an issue shares pending intent, reads the target in the session and keeps the opened state through stale reads", async () => {
   const delivery = deferred<FindingIssueReceipt>()
   const command: OpenFindingIssue = { findingId: finding.id, revisionId: revision.id, operationKey: "issue-operation", title: "Exact title", body: "Exact text", confirmedVisibility: "Private" }

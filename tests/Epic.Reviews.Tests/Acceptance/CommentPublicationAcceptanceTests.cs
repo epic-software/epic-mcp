@@ -5,6 +5,7 @@ using Epic.Reviews.Contracts.Git;
 using Epic.Reviews.Contracts.PullRequests;
 using Epic.Reviews.Findings;
 using Epic.Testing;
+using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.DependencyInjection;
 
 namespace Epic.Reviews.Tests.Acceptance;
@@ -274,6 +275,35 @@ public sealed class CommentPublicationAcceptanceTests
         await Assert.That(caller.IsCancellationRequested).IsTrue();
         await Assert.That(posted.Status).IsEqualTo(FindingCommentStatus.Posted);
         await Assert.That((await scenario.FindingAsync(id))!.Comments.Single()).IsEqualTo(posted);
+        await Assert.That(_probe.Posts).HasSingleItem();
+    }
+
+    /// <summary>
+    /// A failed receipt update after provider acceptance leaves the durable claim unresolved.
+    /// </summary>
+    [Test]
+    [EpicRequirement("BR-REVIEW-COMMENTS")]
+    public async Task PostAsync_ReceiptSaveFailsAfterProviderAcceptance_PreservesUncertainty()
+    {
+        await using ReviewsScenario scenario = await Sut;
+        string id = await RegisterAsync(scenario, "github");
+        var command = new PostFindingComment(ReviewsScenario.Workspace, id, "comment-revision", Guid.NewGuid(), "Original comment");
+        await using (Epic.Reviews.Data.Sql.ReviewsDbContext db = scenario.OpenContext())
+        {
+            await db.Database.ExecuteSqlRawAsync("""
+                CREATE TRIGGER fail_comment_receipt BEFORE UPDATE ON FindingCommentPublications
+                BEGIN SELECT RAISE(ABORT, 'receipt write refused'); END;
+                """, scenario.Token);
+        }
+
+        ReviewStorageException failure = (await Assert.That(() => PostAsync(scenario, command)).ThrowsExactly<ReviewStorageException>())!;
+        await Assert.That(failure.Failure).IsEqualTo(ReviewStorageFailure.OutcomeUnknown);
+        await Assert.That(_probe.Posts).HasSingleItem();
+
+        await scenario.RestartAsync();
+        Contracts.FindingDetail detail = (await scenario.FindingAsync(id))!;
+        await Assert.That(detail.Comments.Single().Status).IsEqualTo(FindingCommentStatus.Uncertain);
+        await Assert.That((await PostAsync(scenario, command)).Status).IsEqualTo(FindingCommentStatus.Uncertain);
         await Assert.That(_probe.Posts).HasSingleItem();
     }
 

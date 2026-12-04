@@ -1,4 +1,4 @@
-import { useId, useRef, useState, useTransition } from "react"
+import { useId, useLayoutEffect, useRef, useState, useTransition, type Dispatch, type SetStateAction } from "react"
 import { Check, ChevronDown, ChevronLeft, ChevronRight, ExternalLink, ListPlus, Pencil, Send } from "lucide-react"
 import { Markdown } from "@epic/web-ui/components/markdown"
 
@@ -14,32 +14,40 @@ import { Textarea } from "@/components/ui/textarea"
 import { useExternalLink } from "@/hooks/use-external-link"
 import { excerptLineLabel, findingCommentBody, findingCommentPlacement, findingSourceUrl, type CommentIncludes } from "@/lib/finding-comment"
 import type { FindingCommentReceipt, PostFindingComment } from "@/lib/review-contracts"
+import { ReviewWriteRejected } from "@/lib/review-gateway"
 import { primaryCodeExcerpt } from "@/lib/finding-navigation"
 import type { ConcernContentRevisionViewModel, ReviewRowViewModel } from "@/viewmodels/findings"
 
-export function FindingQuickviewComment({ row, initialContent, openLink, onPostComment, onReadHistory }: {
+type CommentWrite = (command: PostFindingComment) => Promise<FindingCommentReceipt>
+type CommentRead = (signal?: AbortSignal) => Promise<FindingCommentReceipt[] | undefined>
+export type CommentAttempt = { command: PostFindingComment; receipt?: FindingCommentReceipt; error?: string; canResend?: boolean }
+type CommentAttemptProps = { attempt?: CommentAttempt; setAttempt: Dispatch<SetStateAction<CommentAttempt | undefined>> }
+type CommentRequest = { operationKey: string; kind: "post" | "check"; controller: AbortController }
+
+export function FindingQuickviewComment({ row, initialContent, openLink, onPostComment, onCheckComment, attempt, setAttempt }: CommentAttemptProps & {
   row: ReviewRowViewModel
   initialContent?: ConcernContentRevisionViewModel
-  onReadHistory: () => Promise<void>
   openLink: (url: string) => Promise<void>
-  onPostComment: (command: PostFindingComment) => Promise<FindingCommentReceipt>
+  onPostComment: CommentWrite
+  onCheckComment: CommentRead
 }) {
   const [showInitial, setShowInitial] = useState(false)
   const hasPreviousVersion = initialContent !== undefined && initialContent.id !== row.content.id
   const content = showInitial && hasPreviousVersion ? initialContent : row.content
-  return <FindingCommentVersion key={content.id} row={row} content={content} openLink={openLink} onPostComment={onPostComment} onReadHistory={onReadHistory}
+  return <FindingCommentVersion key={content.id} row={row} content={content} openLink={openLink}
+    onPostComment={onPostComment} onCheckComment={onCheckComment} attempt={attempt} setAttempt={setAttempt}
     versionLabel={showInitial ? "Initial version" : "Current version"}
     previousDisabled={showInitial || !hasPreviousVersion}
     nextDisabled={!showInitial}
     onPrevious={() => setShowInitial(true)} onNext={() => setShowInitial(false)} />
 }
 
-function FindingCommentVersion({ row, content, openLink, onPostComment, onReadHistory, versionLabel, previousDisabled, nextDisabled, onPrevious, onNext }: {
+function FindingCommentVersion({ row, content, openLink, onPostComment, onCheckComment, attempt, setAttempt, versionLabel, previousDisabled, nextDisabled, onPrevious, onNext }: CommentAttemptProps & {
   row: ReviewRowViewModel
   content: ConcernContentRevisionViewModel
-  onReadHistory: () => Promise<void>
   openLink: (url: string) => Promise<void>
-  onPostComment: (command: PostFindingComment) => Promise<FindingCommentReceipt>
+  onPostComment: CommentWrite
+  onCheckComment: CommentRead
   versionLabel: string
   previousDisabled: boolean
   nextDisabled: boolean
@@ -53,10 +61,8 @@ function FindingCommentVersion({ row, content, openLink, onPostComment, onReadHi
   const sourceLink = useExternalLink(openLink)
   const pullRequestLink = useExternalLink(openLink)
   const [editing, setEditing] = useState(false)
-  const [posting, setPosting] = useState(false)
-  const postingRef = useRef(false)
-  const [attempt, setAttempt] = useState<{ command: PostFindingComment; receipt?: FindingCommentReceipt } | null>(null)
-  const [postingError, setPostingError] = useState("")
+  const [pending, setPending] = useState<CommentRequest>()
+  const pendingRef = useRef<CommentRequest | undefined>(undefined)
   const [checkingHistory, checkHistory] = useTransition()
   const [historyReadFailed, setHistoryReadFailed] = useState(false)
   const excerpt = primaryCodeExcerpt(content)
@@ -67,42 +73,91 @@ function FindingCommentVersion({ row, content, openLink, onPostComment, onReadHi
   const sourceUrl = findingSourceUrl(row.owner, excerpt)
   const { placement, error: lineError } = findingCommentPlacement(excerpt, lines)
   const body = findingCommentBody(content, commentText, include)
-  const localUncertain = attempt && (!attempt.receipt || attempt.receipt.status === "Uncertain") ? attempt.command : null
-  const retainedUncertain = row.commentPublications?.find(comment => comment.revisionId === content.id && comment.status === "Uncertain")
-  const backendUncertain = attempt?.receipt?.status === "Uncertain" ? attempt.receipt : retainedUncertain
+  const recorded = row.commentPublications?.find(comment => comment.operationKey === attempt?.command.operationKey)
+  const settlement = recorded?.status === "Posted" || recorded?.status === "Rejected" ? recorded : undefined
+  const attemptReceipt = settlement ?? attempt?.receipt ?? recorded
+  const localUncertain = attempt && !attemptReceipt ? attempt.command : null
+  const retainedUncertain = row.commentPublications?.find(comment => comment.revisionId === content.id
+    && comment.status === "Uncertain" && comment.operationKey !== attempt?.command.operationKey)
+  const canResend = Boolean(localUncertain && attempt?.canResend)
+  const backendUncertain = attemptReceipt?.status === "Uncertain" ? attemptReceipt : retainedUncertain
   const uncertain = backendUncertain ?? localUncertain
   const pullRequestUrl = row.owner.pullRequestUrl
-  const locked = posting || Boolean(uncertain)
-  const matching = row.commentPublications?.find(comment => comment.revisionId === content.id && comment.body === body
-    && JSON.stringify(comment.placement) === JSON.stringify(placement))
-  const outcome = attempt?.command.body === body && JSON.stringify(attempt.command.placement) === JSON.stringify(placement) ? attempt.receipt : matching
+  const request = pending?.operationKey === settlement?.operationKey ? undefined : pending
+  const locked = Boolean(request || uncertain)
+  const matchesDraft = (comment: PostFindingComment) => comment.revisionId === content.id && comment.body === body
+    && JSON.stringify(comment.placement) === JSON.stringify(placement)
+  const matchingPost = row.commentPublications?.find(comment => comment.status === "Posted" && matchesDraft(comment))
+  const matchesAttempt = attempt && matchesDraft(attempt.command)
+  const outcome = matchingPost ?? (matchesAttempt ? attemptReceipt : undefined)
   const posted = outcome?.status === "Posted"
+  const failureMessage = !posted && (matchesAttempt || uncertain)
+    ? (settlement ? undefined : attempt?.error) ?? outcome?.message : undefined
   const hasPullRequest = row.owner.pullRequestNumber !== null
   const needsHistory = row.publicationHistoryUnavailable?.comments && !posted && !uncertain
-  const canPost = hasPullRequest && !posting && !posted && !backendUncertain
-    && (Boolean(uncertain) || (!needsHistory && !lineError && Boolean(commentText.trim()) && body.length <= 65000))
+  const canPost = hasPullRequest && !request && !posted && !backendUncertain
+    && (Boolean(localUncertain) || (!needsHistory && !lineError && Boolean(commentText.trim()) && body.length <= 65000))
+
+  useLayoutEffect(() => {
+    if (!settlement) return
+    setAttempt(current => current?.command.operationKey === settlement.operationKey
+      && (current.error !== undefined || current.receipt !== settlement)
+      ? { command: current.command, receipt: settlement } : current)
+    const active = pendingRef.current
+    if (active?.operationKey === settlement.operationKey) {
+      pendingRef.current = undefined
+      setPending(undefined)
+      active.controller.abort()
+    }
+  }, [settlement, setAttempt])
+
+  useLayoutEffect(() => () => {
+    const active = pendingRef.current
+    pendingRef.current = undefined
+    active?.controller.abort()
+  }, [])
 
   async function postComment() {
-    if (!canPost || postingRef.current) return
-    const command: PostFindingComment = uncertain ? {
-      findingId: uncertain.findingId, revisionId: uncertain.revisionId, operationKey: uncertain.operationKey,
-      body: uncertain.body, placement: uncertain.placement,
-    } : { findingId: row.id, revisionId: content.id, operationKey: attempt?.receipt?.status === "Rejected"
-      && attempt.command.body === body && JSON.stringify(attempt.command.placement) === JSON.stringify(placement)
-      ? attempt.command.operationKey : crypto.randomUUID(), body, placement }
-    postingRef.current = true
-    setPosting(true)
-    setPostingError("")
+    if (!canPost || pendingRef.current) return
+    const command = localUncertain ?? { findingId: row.id, revisionId: content.id, operationKey: crypto.randomUUID(), body, placement }
+    const active: CommentRequest = {
+      operationKey: command.operationKey, kind: localUncertain && !canResend ? "check" : "post", controller: new AbortController(),
+    }
+    pendingRef.current = active
+    setPending(active)
     setAttempt({ command })
     try {
-      const receipt = await onPostComment(command)
-      setAttempt({ command, receipt })
-      if (receipt.status !== "Posted") setPostingError(receipt.message ?? "Could not post the comment.")
-    } catch {
-      setPostingError("Could not confirm publication. Check posting status before sending another comment.")
+      if (active.kind === "check") {
+        const history = await onCheckComment(active.controller.signal)
+        if (pendingRef.current !== active) return
+        const receipt = history?.find(item => item.operationKey === command.operationKey)
+        if (receipt) setAttempt({ command, receipt })
+        else if (history) setAttempt({ command, canResend: true })
+        else setAttempt({ command, error: "Comment history is unavailable. Publication remains unconfirmed." })
+      } else {
+        const receipt = await onPostComment(command)
+        if (pendingRef.current === active) setAttempt({ command, receipt })
+      }
+    } catch (error) {
+      if (pendingRef.current !== active) return
+      if (active.kind === "check") {
+        const reason = error instanceof Error ? error.message : "The status lookup failed."
+        setAttempt({ command, error: `Could not check posting status. ${reason}` })
+      } else if (error instanceof ReviewWriteRejected) {
+        if (localUncertain) {
+          // A refusal of the resend cannot settle an earlier request with the same key.
+          setAttempt({ command, error: `Resend refused. ${error.message} The original post is still unconfirmed.` })
+        } else {
+          setAttempt({ command, receipt: { ...command, status: "Rejected", comment: null, message: error.message, postedAt: null } })
+        }
+      } else {
+        setAttempt({ command, error: "Could not confirm publication. Check posting status before sending another comment." })
+      }
     } finally {
-      postingRef.current = false
-      setPosting(false)
+      if (pendingRef.current === active) {
+        pendingRef.current = undefined
+        setPending(undefined)
+      }
     }
   }
   const options = [
@@ -175,7 +230,7 @@ function FindingCommentVersion({ row, content, openLink, onPostComment, onReadHi
           onClick={() => void postComment()} aria-describedby={postingId}
           className="h-10 border border-emerald-600 bg-emerald-700 px-4 font-semibold text-white hover:bg-emerald-800 disabled:opacity-60">
           <Send aria-hidden="true" className="size-4" />
-          {posting ? "Posting..." : backendUncertain ? "Posting unconfirmed" : uncertain ? "Check posting status" : posted ? "Posted to PR" : "Post to PR"}
+          {request ? request.kind === "post" ? "Posting..." : "Checking posting status..." : backendUncertain ? "Posting unconfirmed" : canResend ? "Resend comment" : uncertain ? "Check posting status" : posted ? "Posted to PR" : "Post to PR"}
         </Button>
       </div>
     </div>
@@ -183,21 +238,22 @@ function FindingCommentVersion({ row, content, openLink, onPostComment, onReadHi
     <p id={postingId} role={posted ? "status" : undefined} className="text-xs text-muted-foreground">
       {posted ? "Comment posted to PR. This receipt records publication. Open the pull request for current thread status." : !hasPullRequest ? "This Finding has no pull request." : backendUncertain
         ? "Posting may have completed. Check the pull request for this exact comment. Epic cannot confirm this attempt automatically and will not send it again."
-        : uncertain ? "Publication is unconfirmed. Check the saved receipt using the same operation."
+        : canResend ? "No receipt was found. You can resend this exact comment."
+        : uncertain ? "Publication is unconfirmed. Check for the saved receipt before sending another comment."
         : needsHistory ? historyReadFailed ? "Could not reload comment history. Try again." : "Comment history is unavailable. Check it before posting."
         : "Leave Lines blank to post a general PR comment."}
     </p>
     {hasPullRequest && needsHistory && <Button type="button" variant="outline" disabled={checkingHistory} onClick={() => {
       setHistoryReadFailed(false)
       checkHistory(async () => {
-        try { await onReadHistory() } catch { setHistoryReadFailed(true) }
+        try { await onCheckComment() } catch { setHistoryReadFailed(true) }
       })
     }}>{checkingHistory ? "Checking comment history..." : "Retry comment history"}</Button>}
     {backendUncertain && pullRequestUrl && <div className="space-y-2">
       <Button type="button" variant="outline" onClick={() => pullRequestLink.open(pullRequestUrl)}><ExternalLink aria-hidden="true" />Open pull request</Button>
       {pullRequestLink.blockedUrl !== null && <ExternalLinkFallback url={pullRequestUrl} />}
     </div>}
-    {(postingError || outcome?.status === "Rejected" || outcome?.status === "Uncertain") && <p role="alert" className="text-xs text-destructive">{postingError || outcome?.message}</p>}
+    {failureMessage && <p role="alert" className="text-xs text-destructive">{failureMessage}</p>}
     {body.length > 65000 && <p role="alert" className="text-xs text-destructive">A PR comment must contain at most 65000 characters.</p>}
     {excerpt && <div className="min-w-0 space-y-2">
       {sourceUrl ? <Button type="button" variant="link" className="h-auto max-w-full justify-start p-0 text-left text-xs whitespace-normal text-foreground underline underline-offset-4"

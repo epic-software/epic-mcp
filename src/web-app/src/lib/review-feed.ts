@@ -43,9 +43,10 @@ export function createReviewFeed(gateway: ReviewGateway) {
   }
   async function readIssueAttempts(findingId: string) {
     const signal = queries.requireSession()
+    const readVersion = state.captureCommentRead()
     const detail = await gateway.readFindingDetail(findingId, signal)
     signal.throwIfAborted()
-    if (queries.isCurrent(signal)) state.finding(detail)
+    if (queries.isCurrent(signal)) state.finding(detail, readVersion)
     if (detail.publicationHistoryUnavailable?.issues) throw new Error("Issue history is unavailable.")
     return detail.issues
   }

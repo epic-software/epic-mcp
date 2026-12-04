@@ -1,19 +1,20 @@
 import { useCallback, useEffect, useRef, useState } from "react"
 
-export function useQuickviewDetail(id: string | undefined, readDetail: (kind: "Finding", id: string, signal?: AbortSignal) => Promise<void>) {
+export function useQuickviewDetail<T>(id: string | undefined, readDetail: (kind: "Finding", id: string, signal?: AbortSignal) => Promise<T>) {
   const [error, setError] = useState("")
-  const retry = useRef<(() => Promise<void>) | null>(null)
+  const retry = useRef<((signal?: AbortSignal) => Promise<T>) | null>(null)
 
   useEffect(() => {
     if (!id) return
     let currentRead: AbortController | undefined
-    const load = () => {
+    const load = (external?: AbortSignal) => {
       currentRead?.abort()
       const controller = new AbortController()
       currentRead = controller
-      return { result: readDetail("Finding", id, controller.signal), signal: controller.signal }
+      const signal = external ? AbortSignal.any([controller.signal, external]) : controller.signal
+      return { result: readDetail("Finding", id, signal), signal }
     }
-    retry.current = () => load().result
+    retry.current = signal => load(signal).result
     setError("")
     const { result, signal } = load()
     void result.catch(failure => {
@@ -25,6 +26,6 @@ export function useQuickviewDetail(id: string | undefined, readDetail: (kind: "F
     }
   }, [id, readDetail])
 
-  const retryDetail = useCallback(async () => { await retry.current?.() }, [])
+  const retryDetail = useCallback(async (signal?: AbortSignal) => retry.current?.(signal), [])
   return { error, retryDetail }
 }

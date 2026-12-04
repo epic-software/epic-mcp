@@ -1,6 +1,6 @@
-import { FindingQuickviewComment } from "@/components/finding-quickview-comment"
+import { FindingQuickviewComment, type CommentAttempt } from "@/components/finding-quickview-comment"
 import type { FindingCommentReceipt, PostFindingComment } from "@/lib/review-contracts"
-import { useRef, useState, type Dispatch, type SetStateAction } from "react"
+import { useCallback, useRef, useState, type Dispatch, type SetStateAction } from "react"
 import { useQuickviewDetail } from "@/hooks/use-quickview-detail"
 import {
   ChevronDown,
@@ -146,7 +146,7 @@ export function FindingsPage({
   setFilters: Dispatch<SetStateAction<ReviewFilters>>
   grouping: ReviewGrouping
   setGrouping: (grouping: ReviewGrouping) => void
-  onReadDetail: (kind: "Finding", id: string, signal?: AbortSignal) => Promise<void>
+  onReadDetail: (kind: "Finding", id: string, signal?: AbortSignal) => Promise<FindingCommentReceipt[] | undefined>
   openLink: (url: string) => Promise<void>
   onPostComment: (command: PostFindingComment) => Promise<FindingCommentReceipt>
 }) {
@@ -160,6 +160,7 @@ export function FindingsPage({
     id: string
     mode: "summary" | "comment"
   } | null>(null)
+  const [commentAttempts, setCommentAttempts] = useState(() => new Map<string, CommentAttempt>())
   const searchRef = useRef<HTMLInputElement>(null)
   const rows = reviewRows(model, collection)
   const filtered = filterReviewRows(rows, filters)
@@ -170,7 +171,20 @@ export function FindingsPage({
   // A publication status change can filter the row out while its quickview still needs the history retry.
   const selectedRow = quickview ? rows.find(row => row.kind === "Finding" && row.id === quickview.id) : undefined
   const selectedDetail = selectedRow ? findingDetail(model, selectedRow.id) : null
-  const { error: detailError, retryDetail } = useQuickviewDetail(selectedRow?.id, onReadDetail)
+  const selectedId = selectedRow?.id
+  const { error: detailError, retryDetail } = useQuickviewDetail(selectedId, onReadDetail)
+  const setCommentAttempt = useCallback<Dispatch<SetStateAction<CommentAttempt | undefined>>>(update => {
+    if (!selectedId) return
+    setCommentAttempts(current => {
+      const previous = current.get(selectedId)
+      const next = typeof update === "function" ? update(previous) : update
+      if (next === previous) return current
+      const attempts = new Map(current)
+      if (next) attempts.set(selectedId, next)
+      else attempts.delete(selectedId)
+      return attempts
+    })
+  }, [selectedId])
   const selectedPosition = navigationRows.findIndex(row => row.id === selectedRow?.id)
   const previousRow = navigationRows[selectedPosition - 1]
   const nextRow = selectedPosition >= 0 ? navigationRows[selectedPosition + 1] : undefined
@@ -684,7 +698,7 @@ export function FindingsPage({
               {selectedRow.content.evidenceLoaded !== false && <FindingQuickviewComment
                 key={`${selectedRow.id}:${selectedRow.content.id}`}
                 row={selectedRow} initialContent={selectedDetail?.initialContent} openLink={openLink} onPostComment={onPostComment}
-                onReadHistory={retryDetail} />}
+                onCheckComment={retryDetail} attempt={commentAttempts.get(selectedRow.id)} setAttempt={setCommentAttempt} />}
             </div>
           )}
         </SheetContent>

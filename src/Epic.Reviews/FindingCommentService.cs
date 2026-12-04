@@ -62,7 +62,16 @@ public sealed class FindingCommentService(IFindingPublicationTargetReader target
         FindingCommentReceipt outcome = await DispatchAsync(command, claim.Receipt, checkout, identity, cancellationToken);
         // An acknowledged write must survive caller cancellation, including a closed quickview.
         using var completion = new CancellationTokenSource(s_completionBudget);
-        return await publications.CompleteAsync(outcome, completion.Token);
+        try
+        {
+            return await publications.CompleteAsync(outcome, completion.Token);
+        }
+        catch (Exception error) when (error is ReviewStorageException { Failure: ReviewStorageFailure.Unavailable }
+            or OperationCanceledException)
+        {
+            // The durable claim is unresolved when the completion budget or storage fails.
+            throw new ReviewStorageException(ReviewStorageFailure.OutcomeUnknown, UncertainMessage, error);
+        }
     }
 
     private async Task<FindingCommentReceipt> DispatchAsync(PostFindingComment command, FindingCommentReceipt claimed,
