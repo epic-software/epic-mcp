@@ -14,8 +14,11 @@ internal static class ReviewAdapters
     /// <summary>
     /// Keeps the catalog connection separate from the Reviews unit of work.
     /// </summary>
-    internal static SqliteFindingStorageService Findings(IDbContextFactory<ReviewsDbContext> factory) =>
-        new(new ReviewsUnitOfWork(factory), Catalog(factory));
+    internal static SqliteFindingStorageService Findings(IDbContextFactory<ReviewsDbContext> factory)
+    {
+        SqliteWorkspaceCatalogQueryService catalog = Catalog(factory);
+        return new SqliteFindingStorageService(new ReviewsUnitOfWork(factory), catalog, catalog);
+    }
 
     /// <summary>
     /// Composes the Finding use case over the real storage and the real catalog.

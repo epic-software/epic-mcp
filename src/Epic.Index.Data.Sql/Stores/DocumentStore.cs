@@ -133,10 +133,11 @@ internal sealed class DocumentStore(IndexDbContext db)
     /// <summary>
     /// Finds the receipt of a committed upload.
     /// </summary>
+    /// <param name="workspace">The workspace that owns the receipt.</param>
     /// <param name="uploadId">The identity the caller gave the upload.</param>
     /// <returns>The row, or null when no upload was committed under that identity.</returns>
-    internal IndexUploadReceiptRow? FindReceipt(Guid uploadId) =>
-        db.IndexUploadReceipts.SingleOrDefault(row => row.UploadId == uploadId);
+    internal IndexUploadReceiptRow? FindReceipt(Guid workspace, Guid uploadId) =>
+        db.IndexUploadReceipts.SingleOrDefault(row => row.WorkspaceId == workspace && row.RequestId == uploadId);
 
     /// <summary>
     /// Stages the receipt of an upload that this operation commits.

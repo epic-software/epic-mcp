@@ -59,7 +59,8 @@ internal static class DocumentRowMapper
     /// <returns>A new row that holds the receipt as a stored document.</returns>
     internal static IndexUploadReceiptRow ToReceiptRow(UploadReceipt receipt, Guid workspace, string requestHash) => new()
     {
-        UploadId = receipt.UploadId,
+        UploadId = Guid.NewGuid(),
+        RequestId = receipt.UploadId,
         WorkspaceId = workspace,
         IndexKey = receipt.Destination.ShortKey,
         DocumentId = receipt.DocumentId,

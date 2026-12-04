@@ -8,7 +8,10 @@ namespace Epic.ContractTests;
 /// </summary>
 public sealed class DesignerRequirementCoverageTests
 {
-    private static IEnumerable<MethodInfo> Sut => DesignerRequirementCoverage.TestCases(typeof(DesignerTests), typeof(DesignerProviderTests));
+    private static IEnumerable<MethodInfo> Sut =>
+        DesignerRequirementCoverage.TestCases(typeof(DesignerTests), typeof(DesignerProviderTests))
+            .Append(DesignerRequirementCoverage.TestCases(typeof(WorkspaceAccessTests))
+                .Single(test => test.Name == nameof(WorkspaceAccessTests.Designer_LimitedHost_ReadsAndWritesOnlyInPermittedWorkspacesWithoutContactingAProvider)));
 
     [Test]
     public async Task CompiledTests_CoverEveryAssignedDesignerRequirement(CancellationToken cancellationToken)

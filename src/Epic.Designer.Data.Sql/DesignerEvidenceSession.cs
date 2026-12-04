@@ -17,21 +17,18 @@ internal sealed class DesignerEvidenceSession(DesignerDbContext db) : IDesignerE
     /// <inheritdoc />
     public ImplementationUpdate? Update(Guid workspaceId, Guid id)
     {
-        SavedUpdate? found = WithBaseline(db.Set<UpdateRow>().Where(row => row.WorkspaceId == workspaceId && row.Id == id)).SingleOrDefault();
+        SavedUpdate? found = WithBaseline(db.Set<UpdateRow>().Where(row => row.WorkspaceId == workspaceId && row.RequestId == id)).SingleOrDefault();
         if (found is null)
         {
             return null;
         }
 
-        CodeLocationRow[] locations = db.Set<CodeLocationRow>().Where(row => row.ImplementationUpdateId == id)
+        CodeLocationRow[] locations = db.Set<CodeLocationRow>().Where(row => row.ImplementationUpdateId == found.Update.Id)
             .OrderBy(row => row.Position).ToArray();
         return new(ToRecord(found), locations.Select(row =>
             new CodeLocation(row.GitRepositorySourceId, row.RelativePath, row.StartLine, row.EndLine, row.Excerpt,
                 row.LastChangedCommit, row.Explanation, row.ArchiveEntryPath)).ToImmutableArray());
     }
-
-    /// <inheritdoc />
-    public bool HasUpdate(Guid id) => db.Set<UpdateRow>().Any(row => row.Id == id);
 
     /// <inheritdoc />
     public AssessmentRecord[] History(Guid workspaceId, Guid stepId, string requirementId, Guid sourceId, string refName,
@@ -67,9 +64,11 @@ internal sealed class DesignerEvidenceSession(DesignerDbContext db) : IDesignerE
     {
         AssessmentRecord record = value.Record;
         GitSourceBaseline baseline = record.Baseline;
+        var storageId = Guid.NewGuid();
         db.Add(new UpdateRow
         {
-            Id = record.Id,
+            Id = storageId,
+            RequestId = record.Id,
             WorkspaceId = record.WorkspaceId,
             StepId = record.StepId,
             RequirementId = record.RequirementId,
@@ -90,14 +89,14 @@ internal sealed class DesignerEvidenceSession(DesignerDbContext db) : IDesignerE
         });
         db.Add(new BaselineRow
         {
-            ImplementationUpdateId = record.Id,
+            ImplementationUpdateId = storageId,
             GitRepositorySourceId = baseline.GitRepositorySourceId,
             ScannedHeadCommit = baseline.ScannedHeadCommit,
             ScannedAtUtc = baseline.ScannedAtUtc
         });
         db.AddRange(value.Locations.Select((location, index) => new CodeLocationRow
         {
-            ImplementationUpdateId = record.Id,
+            ImplementationUpdateId = storageId,
             Position = index,
             GitRepositorySourceId = location.GitRepositorySourceId,
             RelativePath = location.RelativePath,
@@ -135,7 +134,7 @@ internal sealed class DesignerEvidenceSession(DesignerDbContext db) : IDesignerE
         row.Baseline.ScannedHeadCommit, row.Baseline.ScannedAtUtc);
 
     private static AssessmentRecord ToRecord(SavedUpdate row) =>
-        new(row.Update.Id, row.Update.WorkspaceId, row.Update.StepId, row.Update.RequirementId, ToBaseline(row),
+        new(row.Update.RequestId, row.Update.WorkspaceId, row.Update.StepId, row.Update.RequirementId, ToBaseline(row),
             new GitSourceLabels(row.Update.ReviewedOrganization, row.Update.ReviewedLocator, row.Update.ReviewedRepositoryName),
             row.Update.ReviewedRequirementDescription, row.Update.ReviewedStepDescription, Enum.Parse<Assessment>(row.Update.Assessment),
             row.Update.Summary, row.Update.Gaps, row.Update.RecordedAtUtc, row.Update.RecordedBy, row.Update.Sequence, row.Update.Fingerprint);

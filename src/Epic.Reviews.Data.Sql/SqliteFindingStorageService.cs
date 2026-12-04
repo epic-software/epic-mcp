@@ -19,8 +19,10 @@ namespace Epic.Reviews.Data.Sql;
 /// limited to selected workspaces reads and admits only Findings of repositories in those workspaces.
 /// </remarks>
 /// <param name="unitOfWork">Runs each operation with its own context and the shared failure policy.</param>
-/// <param name="catalog">Publishes the workspace limit of this host and the repositories of its workspaces.</param>
-public sealed class SqliteFindingStorageService(ReviewsUnitOfWork unitOfWork, IWorkspaceCatalogQueryService catalog) : IFindingStorageService
+/// <param name="catalog">Publishes the host workspace limit and repository metadata.</param>
+/// <param name="assignments">Resolves the repositories in each permitted workspace.</param>
+public sealed class SqliteFindingStorageService(ReviewsUnitOfWork unitOfWork, IWorkspaceCatalogQueryService catalog,
+    IWorkspaceRepositoryAssignments assignments) : IFindingStorageService
 {
     private const int MaximumListings = 100;
     private const string UncertainRegistration = "Registration outcome is uncertain. Reconcile using the same operation key.";
@@ -64,7 +66,7 @@ public sealed class SqliteFindingStorageService(ReviewsUnitOfWork unitOfWork, IW
         return unitOfWork.ReadAsync(
             async db =>
             {
-                string[]? repositories = catalog.ListHostRepositoryIds(cancellationToken);
+                string[]? repositories = catalog.ListHostRepositoryIds(assignments, cancellationToken);
                 FindingRow? row = await db.FindingStore.FindAsync(id, repositories, cancellationToken).ConfigureAwait(false);
                 if (row is null && ReviewDisplayIds.TryParseFinding(id, out long number))
                 {
@@ -94,7 +96,7 @@ public sealed class SqliteFindingStorageService(ReviewsUnitOfWork unitOfWork, IW
             async db =>
             {
                 List<FindingListingRow> rows = await db.FindingStore
-                    .ListAsync(text?.Trim() ?? "", catalog.ListHostRepositoryIds(cancellationToken), MaximumListings, cancellationToken)
+                    .ListAsync(text?.Trim() ?? "", catalog.ListHostRepositoryIds(assignments, cancellationToken), MaximumListings, cancellationToken)
                     .ConfigureAwait(false);
                 return rows
                     .Select(row => new FindingListing(
@@ -122,7 +124,7 @@ public sealed class SqliteFindingStorageService(ReviewsUnitOfWork unitOfWork, IW
             {
                 string findingId = id.Value;
                 FindingRow row = await db.FindingStore
-                    .FindAsync(findingId, catalog.ListHostRepositoryIds(cancellationToken), cancellationToken)
+                    .FindAsync(findingId, catalog.ListHostRepositoryIds(assignments, cancellationToken), cancellationToken)
                     .ConfigureAwait(false)
                     ?? throw new ReviewNotFoundException($"Finding '{findingId}' does not exist.");
                 var retained = FindingRowMapper.ToFinding(row);
@@ -146,7 +148,7 @@ public sealed class SqliteFindingStorageService(ReviewsUnitOfWork unitOfWork, IW
     {
         try
         {
-            return catalog.ListHostRepositoryIds(cancellationToken);
+            return catalog.ListHostRepositoryIds(assignments, cancellationToken);
         }
         catch (Exception error) when (ReviewStorageFailures.Translate(error) is { } translated)
         {

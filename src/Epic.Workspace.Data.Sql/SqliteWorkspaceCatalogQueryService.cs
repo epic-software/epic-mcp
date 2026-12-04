@@ -78,14 +78,14 @@ public sealed class SqliteWorkspaceCatalogQueryService : IWorkspaceCatalogQueryS
             return [];
         }
 
-        return _unitOfWork.Read(
+        return _unitOfWork.ReadWithStorageOutcome(
             db => new RepositoryStore(db).ListCheckouts(workspaceId, organizationId, cancellationToken),
             cancellationToken);
     }
 
     /// <inheritdoc/>
     public RepositoryRegistration? FindRepository(Guid repositoryId, CancellationToken cancellationToken = default) =>
-        _unitOfWork.Read(
+        _unitOfWork.ReadWithStorageOutcome(
             db =>
             {
                 var repositories = new RepositoryStore(db);

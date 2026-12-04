@@ -355,7 +355,10 @@ public sealed class ReviewsStorageContractTests : IDisposable
         {
             ReviewStorageException failure = (await Assert.That(operation).Throws<ReviewStorageException>())!;
             await Assert.That(failure.Failure).IsEqualTo(ReviewStorageFailure.Unavailable);
-            await Assert.That(failure.InnerException).IsTypeOf<SqliteException>();
+            Exception? cause = failure.InnerException is WorkspaceStorageException { OutcomeUnknown: false } catalogFailure
+                ? catalogFailure.InnerException
+                : failure.InnerException;
+            await Assert.That(cause).IsTypeOf<SqliteException>();
         }
     }
 
@@ -631,7 +634,8 @@ public sealed class ReviewsStorageContractTests : IDisposable
     {
         // Arrange
         Store store = await Sut;
-        var storage = new SqliteFindingStorageService(store.UnitOfWork, new UnreadableCatalog());
+        var catalog = new UnreadableCatalog();
+        var storage = new SqliteFindingStorageService(store.UnitOfWork, catalog, catalog);
 
         // Act
         Func<Task> act = () =>
@@ -649,7 +653,8 @@ public sealed class ReviewsStorageContractTests : IDisposable
     {
         // Arrange
         Store store = await Sut;
-        var storage = new SqliteFindingStorageService(store.UnitOfWork, new LimitedEmptyCatalog());
+        var catalog = new LimitedEmptyCatalog();
+        var storage = new SqliteFindingStorageService(store.UnitOfWork, catalog, catalog);
         // Another writer holds the lock for the whole call. A refusal that asked for the lock would wait for it and fail.
         await using ReviewsDbContext holder = store.CreateContext();
         await holder.Database.OpenConnectionAsync(Token);
@@ -711,10 +716,10 @@ public sealed class ReviewsStorageContractTests : IDisposable
             UnitOfWork = new ReviewsUnitOfWork(_factory);
             var catalog = new SqliteWorkspaceCatalogQueryService(path);
             var clock = new Clock(Now);
-            FindingStorage = new SqliteFindingStorageService(UnitOfWork, catalog);
+            FindingStorage = new SqliteFindingStorageService(UnitOfWork, catalog, catalog);
             FlagStorage = new SqliteFlagStorageService(UnitOfWork);
             DecisionStorage = new SqliteFlagDecisionStorageService(UnitOfWork, catalog);
-            Reviews = new SqlitePullRequestReviewStorageService(UnitOfWork, catalog);
+            Reviews = new SqlitePullRequestReviewStorageService(UnitOfWork, catalog, catalog);
             Targets = new SqliteFindingPublicationTargetReader(UnitOfWork, catalog);
             Publications = new SqliteFindingCommentPublicationStorage(UnitOfWork);
             Issues = new SqliteFindingIssuePublicationStorage(UnitOfWork);

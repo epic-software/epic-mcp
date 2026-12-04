@@ -15,7 +15,7 @@ partial class EpicDbContextModelSnapshot : ModelSnapshot
     // If you encounter a merge conflict in the line below, it means you need to
     // discard one of the migration branches and recreate its migrations on top of
     // the other branch. See https://aka.ms/efcore-docs-migrations-conflicts for more info.
-    public override string LastMigrationId => "20261203052522_AddFlagHostedSource";
+    public override string LastMigrationId => "20261203152341_ScopeCallerIdentitiesToWorkspaces";
 
     protected override void BuildModel(ModelBuilder modelBuilder)
     {
@@ -541,6 +541,10 @@ partial class EpicDbContextModelSnapshot : ModelSnapshot
                     .IsRequired()
                     .HasColumnType("TEXT");
 
+                b.Property<string>("RequestId")
+                    .IsRequired()
+                    .HasColumnType("TEXT");
+
                 b.Property<string>("RequirementId")
                     .IsRequired()
                     .HasColumnType("TEXT");
@@ -583,6 +587,9 @@ partial class EpicDbContextModelSnapshot : ModelSnapshot
                 b.HasKey("Id");
 
                 b.HasIndex("WorkspaceId", "GitRepositorySourceId");
+
+                b.HasIndex("WorkspaceId", "RequestId")
+                    .IsUnique();
 
                 b.HasIndex("WorkspaceId", "StepId", "RequirementId", "GitRepositorySourceId", "RefName", "Sequence")
                     .IsUnique();
@@ -627,15 +634,17 @@ partial class EpicDbContextModelSnapshot : ModelSnapshot
 
         modelBuilder.Entity("Epic.Index.Data.Sql.Rows.DossierPageLinkRow", b =>
             {
-                b.Property<string>("RevisionId")
-                    .HasColumnType("TEXT");
+                b.Property<string>("RevisionRowId")
+                    .HasColumnType("TEXT")
+                    .HasColumnName("RevisionId");
 
                 b.Property<int>("Position")
                     .HasColumnType("INTEGER");
 
-                b.Property<string>("DossierId")
+                b.Property<string>("DossierRowId")
                     .IsRequired()
-                    .HasColumnType("TEXT");
+                    .HasColumnType("TEXT")
+                    .HasColumnName("DossierId");
 
                 b.Property<string>("ParentPageId")
                     .HasColumnType("TEXT");
@@ -648,15 +657,15 @@ partial class EpicDbContextModelSnapshot : ModelSnapshot
                     .IsRequired()
                     .HasColumnType("TEXT");
 
-                b.HasKey("RevisionId", "Position");
+                b.HasKey("RevisionRowId", "Position");
 
-                b.HasIndex("DossierId", "ParentPageId");
+                b.HasIndex("DossierRowId", "ParentPageId");
 
-                b.HasIndex("DossierId", "RecordingRevisionId");
+                b.HasIndex("DossierRowId", "RecordingRevisionId");
 
-                b.HasIndex("DossierId", "RevisionId");
+                b.HasIndex("DossierRowId", "RevisionRowId");
 
-                b.HasIndex("RevisionId", "RecordingRevisionId")
+                b.HasIndex("RevisionRowId", "RecordingRevisionId")
                     .IsUnique();
 
                 b.ToTable("IndexDossierPageLinks");
@@ -664,8 +673,9 @@ partial class EpicDbContextModelSnapshot : ModelSnapshot
 
         modelBuilder.Entity("Epic.Index.Data.Sql.Rows.DossierRecordingRevisionRow", b =>
             {
-                b.Property<string>("DossierId")
-                    .HasColumnType("TEXT");
+                b.Property<string>("DossierRowId")
+                    .HasColumnType("TEXT")
+                    .HasColumnName("DossierId");
 
                 b.Property<string>("RecordingRevisionId")
                     .HasColumnType("TEXT");
@@ -689,31 +699,34 @@ partial class EpicDbContextModelSnapshot : ModelSnapshot
                     .IsRequired()
                     .HasColumnType("TEXT");
 
-                b.HasKey("DossierId", "RecordingRevisionId");
+                b.HasKey("DossierRowId", "RecordingRevisionId");
 
-                b.HasIndex("DossierId", "RecordingId");
+                b.HasIndex("DossierRowId", "RecordingId");
 
                 b.ToTable("IndexRecordingRevisions");
             });
 
         modelBuilder.Entity("Epic.Index.Data.Sql.Rows.DossierRecordingRow", b =>
             {
+                b.Property<string>("DossierRowId")
+                    .HasColumnType("TEXT")
+                    .HasColumnName("DossierId");
+
                 b.Property<string>("RecordingId")
                     .HasColumnType("TEXT");
 
-                b.Property<string>("DossierId")
-                    .IsRequired()
-                    .HasColumnType("TEXT");
+                b.HasKey("DossierRowId", "RecordingId");
 
-                b.HasKey("RecordingId");
+                b.HasIndex("RecordingId");
 
                 b.ToTable("IndexRecordings");
             });
 
         modelBuilder.Entity("Epic.Index.Data.Sql.Rows.DossierRevisionRow", b =>
             {
-                b.Property<string>("RevisionId")
-                    .HasColumnType("TEXT");
+                b.Property<string>("RevisionRowId")
+                    .HasColumnType("TEXT")
+                    .HasColumnName("RevisionId");
 
                 b.Property<DateTimeOffset?>("CreatedAtUtc")
                     .HasColumnType("TEXT");
@@ -722,9 +735,10 @@ partial class EpicDbContextModelSnapshot : ModelSnapshot
                     .IsRequired()
                     .HasColumnType("TEXT");
 
-                b.Property<string>("DossierId")
+                b.Property<string>("DossierRowId")
                     .IsRequired()
-                    .HasColumnType("TEXT");
+                    .HasColumnType("TEXT")
+                    .HasColumnName("DossierId");
 
                 b.Property<string>("ExecutiveSummary")
                     .IsRequired()
@@ -738,6 +752,11 @@ partial class EpicDbContextModelSnapshot : ModelSnapshot
                     .IsRequired()
                     .HasColumnType("TEXT");
 
+                b.Property<string>("RevisionId")
+                    .IsRequired()
+                    .HasColumnType("TEXT")
+                    .HasColumnName("PublicId");
+
                 b.Property<int>("Sequence")
                     .HasColumnType("INTEGER");
 
@@ -745,11 +764,20 @@ partial class EpicDbContextModelSnapshot : ModelSnapshot
                     .IsRequired()
                     .HasColumnType("TEXT");
 
-                b.HasKey("RevisionId");
+                b.Property<string>("WorkspaceId")
+                    .IsRequired()
+                    .HasColumnType("TEXT");
 
-                b.HasIndex("DossierId", "MainRecordingRevisionId");
+                b.HasKey("RevisionRowId");
 
-                b.HasIndex("DossierId", "Sequence")
+                b.HasIndex("DossierRowId", "MainRecordingRevisionId");
+
+                b.HasIndex("DossierRowId", "Sequence")
+                    .IsUnique();
+
+                b.HasIndex("DossierRowId", "WorkspaceId");
+
+                b.HasIndex("WorkspaceId", "RevisionId")
                     .IsUnique();
 
                 b.ToTable("IndexDossierRevisions");
@@ -757,8 +785,14 @@ partial class EpicDbContextModelSnapshot : ModelSnapshot
 
         modelBuilder.Entity("Epic.Index.Data.Sql.Rows.DossierRow", b =>
             {
+                b.Property<string>("DossierRowId")
+                    .HasColumnType("TEXT")
+                    .HasColumnName("DossierId");
+
                 b.Property<string>("DossierId")
-                    .HasColumnType("TEXT");
+                    .IsRequired()
+                    .HasColumnType("TEXT")
+                    .HasColumnName("PublicId");
 
                 b.Property<string>("IndexKey")
                     .IsRequired()
@@ -768,7 +802,10 @@ partial class EpicDbContextModelSnapshot : ModelSnapshot
                     .IsRequired()
                     .HasColumnType("TEXT");
 
-                b.HasKey("DossierId");
+                b.HasKey("DossierRowId");
+
+                b.HasIndex("WorkspaceId", "DossierId")
+                    .IsUnique();
 
                 b.HasIndex("WorkspaceId", "IndexKey");
 
@@ -777,8 +814,9 @@ partial class EpicDbContextModelSnapshot : ModelSnapshot
 
         modelBuilder.Entity("Epic.Index.Data.Sql.Rows.DossierSourceRow", b =>
             {
-                b.Property<string>("RevisionId")
-                    .HasColumnType("TEXT");
+                b.Property<string>("RevisionRowId")
+                    .HasColumnType("TEXT")
+                    .HasColumnName("RevisionId");
 
                 b.Property<string>("WorkspaceId")
                     .HasColumnType("TEXT");
@@ -789,7 +827,7 @@ partial class EpicDbContextModelSnapshot : ModelSnapshot
                 b.Property<string>("DocumentId")
                     .HasColumnType("TEXT");
 
-                b.HasKey("RevisionId", "WorkspaceId", "IndexKey", "DocumentId");
+                b.HasKey("RevisionRowId", "WorkspaceId", "IndexKey", "DocumentId");
 
                 b.HasIndex("WorkspaceId", "IndexKey", "DocumentId");
 
@@ -798,8 +836,9 @@ partial class EpicDbContextModelSnapshot : ModelSnapshot
 
         modelBuilder.Entity("Epic.Index.Data.Sql.Rows.DossierStatementRevisionRow", b =>
             {
-                b.Property<string>("DossierId")
-                    .HasColumnType("TEXT");
+                b.Property<string>("DossierRowId")
+                    .HasColumnType("TEXT")
+                    .HasColumnName("DossierId");
 
                 b.Property<string>("StatementRevisionId")
                     .HasColumnType("TEXT");
@@ -819,7 +858,7 @@ partial class EpicDbContextModelSnapshot : ModelSnapshot
                     .IsRequired()
                     .HasColumnType("TEXT");
 
-                b.HasKey("DossierId", "StatementRevisionId");
+                b.HasKey("DossierRowId", "StatementRevisionId");
 
                 b.ToTable("IndexStatementRevisions");
             });
@@ -997,11 +1036,18 @@ partial class EpicDbContextModelSnapshot : ModelSnapshot
                     .IsRequired()
                     .HasColumnType("TEXT");
 
+                b.Property<string>("RequestId")
+                    .IsRequired()
+                    .HasColumnType("TEXT");
+
                 b.Property<string>("WorkspaceId")
                     .IsRequired()
                     .HasColumnType("TEXT");
 
                 b.HasKey("UploadId");
+
+                b.HasIndex("WorkspaceId", "RequestId")
+                    .IsUnique();
 
                 b.HasIndex("WorkspaceId", "IndexKey", "DocumentId");
 
@@ -1937,20 +1983,19 @@ partial class EpicDbContextModelSnapshot : ModelSnapshot
             {
                 b.HasOne("Epic.Index.Data.Sql.Rows.DossierRecordingRow", null)
                     .WithMany()
-                    .HasForeignKey("DossierId", "ParentPageId")
-                    .HasPrincipalKey("DossierId", "RecordingId")
+                    .HasForeignKey("DossierRowId", "ParentPageId")
                     .OnDelete(DeleteBehavior.Restrict);
 
                 b.HasOne("Epic.Index.Data.Sql.Rows.DossierRecordingRevisionRow", "Page")
                     .WithMany()
-                    .HasForeignKey("DossierId", "RecordingRevisionId")
+                    .HasForeignKey("DossierRowId", "RecordingRevisionId")
                     .OnDelete(DeleteBehavior.Restrict)
                     .IsRequired();
 
                 b.HasOne("Epic.Index.Data.Sql.Rows.DossierRevisionRow", null)
                     .WithMany()
-                    .HasForeignKey("DossierId", "RevisionId")
-                    .HasPrincipalKey("DossierId", "RevisionId")
+                    .HasForeignKey("DossierRowId", "RevisionRowId")
+                    .HasPrincipalKey("DossierRowId", "RevisionRowId")
                     .OnDelete(DeleteBehavior.Restrict)
                     .IsRequired();
 
@@ -1961,8 +2006,7 @@ partial class EpicDbContextModelSnapshot : ModelSnapshot
             {
                 b.HasOne("Epic.Index.Data.Sql.Rows.DossierRecordingRow", null)
                     .WithMany()
-                    .HasForeignKey("DossierId", "RecordingId")
-                    .HasPrincipalKey("DossierId", "RecordingId")
+                    .HasForeignKey("DossierRowId", "RecordingId")
                     .OnDelete(DeleteBehavior.Restrict)
                     .IsRequired();
             });
@@ -1971,22 +2015,23 @@ partial class EpicDbContextModelSnapshot : ModelSnapshot
             {
                 b.HasOne("Epic.Index.Data.Sql.Rows.DossierRow", null)
                     .WithMany()
-                    .HasForeignKey("DossierId")
+                    .HasForeignKey("DossierRowId")
                     .OnDelete(DeleteBehavior.Restrict)
                     .IsRequired();
             });
 
         modelBuilder.Entity("Epic.Index.Data.Sql.Rows.DossierRevisionRow", b =>
             {
-                b.HasOne("Epic.Index.Data.Sql.Rows.DossierRow", "Dossier")
+                b.HasOne("Epic.Index.Data.Sql.Rows.DossierRecordingRevisionRow", "MainPage")
                     .WithMany()
-                    .HasForeignKey("DossierId")
+                    .HasForeignKey("DossierRowId", "MainRecordingRevisionId")
                     .OnDelete(DeleteBehavior.Restrict)
                     .IsRequired();
 
-                b.HasOne("Epic.Index.Data.Sql.Rows.DossierRecordingRevisionRow", "MainPage")
+                b.HasOne("Epic.Index.Data.Sql.Rows.DossierRow", "Dossier")
                     .WithMany()
-                    .HasForeignKey("DossierId", "MainRecordingRevisionId")
+                    .HasForeignKey("DossierRowId", "WorkspaceId")
+                    .HasPrincipalKey("DossierRowId", "WorkspaceId")
                     .OnDelete(DeleteBehavior.Restrict)
                     .IsRequired();
 
@@ -2008,7 +2053,7 @@ partial class EpicDbContextModelSnapshot : ModelSnapshot
             {
                 b.HasOne("Epic.Index.Data.Sql.Rows.DossierRevisionRow", null)
                     .WithMany()
-                    .HasForeignKey("RevisionId")
+                    .HasForeignKey("RevisionRowId")
                     .OnDelete(DeleteBehavior.Restrict)
                     .IsRequired();
 
@@ -2025,7 +2070,7 @@ partial class EpicDbContextModelSnapshot : ModelSnapshot
             {
                 b.HasOne("Epic.Index.Data.Sql.Rows.DossierRow", null)
                     .WithMany()
-                    .HasForeignKey("DossierId")
+                    .HasForeignKey("DossierRowId")
                     .OnDelete(DeleteBehavior.Restrict)
                     .IsRequired();
             });

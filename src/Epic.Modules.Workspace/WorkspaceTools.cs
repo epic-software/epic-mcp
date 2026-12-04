@@ -103,7 +103,7 @@ internal sealed class WorkspaceTools(WorkspaceRegistration registration,
         WorkspaceContextInput? context = null, Guid? workspaceId = null) => Envelope.Run(authorization, WorkspaceActions.Read, () =>
     {
         WorkspaceContextSelection selection = links.Resolve(WorkspaceRequestContext.Read(requestContext, context), cancellationToken);
-        WorkspaceEntry entry = registration.Entry();
+        WorkspaceEntry entry = registration.Entry(cancellationToken: cancellationToken);
         Guid? selectedId = workspaceId ?? selection.WorkspaceId;
         if (selectedId is not null)
         {
@@ -114,13 +114,13 @@ internal sealed class WorkspaceTools(WorkspaceRegistration registration,
             };
         }
         var source = workspaceId is not null ? "explicit" : selection.Source;
+        cancellationToken.ThrowIfCancellationRequested();
         if (entry.FirstWorkspace)
         {
             return EntryResult(entry, Summary(requestContext, "Open the Epic view to create your first workspace.",
                 "No workspace is registered yet."), selection.Context, source);
         }
 
-        cancellationToken.ThrowIfCancellationRequested();
         return EntryResult(entry, Summary(requestContext, "Epic workspace: " + entry.Workspace?.Name,
             entry.Workspace is { } selected ? $"Selected workspace: {selected.Name}." : "No workspace is selected."),
             selection.Context, source);
@@ -134,10 +134,14 @@ internal sealed class WorkspaceTools(WorkspaceRegistration registration,
     [McpAppUi(ResourceUri = Uri, Visibility = [McpUiToolVisibility.Model, McpUiToolVisibility.App])]
     public CallToolResult CreateWorkspace(RequestContext<CallToolRequestParams> requestContext, CancellationToken cancellationToken, WorkspaceContextInput? context = null) =>
         Envelope.Run(authorization, WorkspaceActions.Write, () =>
-            EntryResult(registration.Entry(create: true), Summary(requestContext,
-                    "Name the workspace and choose its repository folders in the Epic view.",
-                    "Workspace setup continues in the Epic workspace view."),
-                links.Resolve(WorkspaceRequestContext.Read(requestContext, context), cancellationToken).Context));
+        {
+            WorkspaceContextSelection selection = links.Resolve(WorkspaceRequestContext.Read(requestContext, context), cancellationToken);
+            WorkspaceEntry entry = registration.Entry(create: true, cancellationToken: cancellationToken);
+            cancellationToken.ThrowIfCancellationRequested();
+            return EntryResult(entry, Summary(requestContext,
+                "Name the workspace and choose its repository folders in the Epic view.",
+                "Workspace setup continues in the Epic workspace view."), selection.Context);
+        });
 
     /// <summary>
     /// Provides folder navigation for the user's checkout selection.

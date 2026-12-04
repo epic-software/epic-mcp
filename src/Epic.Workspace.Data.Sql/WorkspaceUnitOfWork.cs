@@ -63,7 +63,7 @@ internal sealed class WorkspaceUnitOfWork(IDbContextFactory<WorkspaceDbContext> 
     }
 
     /// <summary>
-    /// Reports a rejected outcome when a lookup fails before a write can begin.
+    /// Reports an unavailable read without implying an uncertain commit.
     /// </summary>
     internal T ReadWithStorageOutcome<T>(Func<WorkspaceDbContext, T> read, CancellationToken cancellationToken)
     {

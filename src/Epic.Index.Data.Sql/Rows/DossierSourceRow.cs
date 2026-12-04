@@ -8,7 +8,7 @@ internal sealed class DossierSourceRow
     /// <summary>
     /// The saved composition that attaches the document.
     /// </summary>
-    public required Guid RevisionId { get; init; }
+    public required Guid RevisionRowId { get; init; }
 
     /// <summary>
     /// The workspace of the index that holds the document.

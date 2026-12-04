@@ -115,6 +115,23 @@ public sealed class WorkspaceCatalogTests : IDisposable
     }
 
     [Test]
+    public async Task RepositoryQueries_WhenTheDatabaseIsUnavailable_ReportWorkspaceStorageFailure()
+    {
+        // Arrange
+        SqliteWorkspaceCatalogQueryService catalog = Sut;
+
+        // Act
+        Func<IReadOnlyList<RepositoryCheckout>> list = () => catalog.ListRepositories(Guid.NewGuid());
+        Func<RepositoryRegistration?> find = () => catalog.FindRepository(Guid.NewGuid());
+
+        // Assert
+        WorkspaceStorageException assignments = (await Assert.That(list).ThrowsExactly<WorkspaceStorageException>())!;
+        WorkspaceStorageException repository = (await Assert.That(find).ThrowsExactly<WorkspaceStorageException>())!;
+        await Assert.That(assignments.OutcomeUnknown).IsFalse();
+        await Assert.That(repository.OutcomeUnknown).IsFalse();
+    }
+
+    [Test]
     public async Task PublishedContract_HasNoDomainPersistenceOrTransportDependency()
     {
         // Arrange

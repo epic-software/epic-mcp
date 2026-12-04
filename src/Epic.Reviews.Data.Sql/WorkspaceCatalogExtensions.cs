@@ -20,7 +20,7 @@ internal static class WorkspaceCatalogExtensions
     /// <param name="workspaceId">The workspace the caller selected.</param>
     /// <param name="cancellationToken">Cancels the catalog query.</param>
     /// <returns>The stored identities of the repositories assigned to the workspace. Empty for an unknown workspace.</returns>
-    internal static string[] ListStoredRepositoryIds(this IWorkspaceCatalogQueryService catalog, Guid workspaceId, CancellationToken cancellationToken) =>
+    internal static string[] ListStoredRepositoryIds(this IWorkspaceRepositoryAssignments catalog, Guid workspaceId, CancellationToken cancellationToken) =>
         catalog.ListStoredRepositoryIds(workspaceId, organizationId: null, cancellationToken);
 
     /// <summary>
@@ -32,7 +32,7 @@ internal static class WorkspaceCatalogExtensions
     /// <param name="cancellationToken">Cancels the catalog query.</param>
     /// <returns>The stored identities of the matching repositories. Empty for an unknown workspace.</returns>
     internal static string[] ListStoredRepositoryIds(
-        this IWorkspaceCatalogQueryService catalog,
+        this IWorkspaceRepositoryAssignments catalog,
         Guid workspaceId,
         Guid? organizationId,
         CancellationToken cancellationToken) =>
@@ -44,15 +44,16 @@ internal static class WorkspaceCatalogExtensions
     /// Resolves the repositories a host limited to selected workspaces may use.
     /// </summary>
     /// <param name="catalog">The Workspace catalog, which publishes the workspace limit of this host.</param>
+    /// <param name="assignments">Resolves the repositories in each permitted workspace.</param>
     /// <param name="cancellationToken">Cancels the catalog queries.</param>
     /// <returns>The stored identities of the repositories in the permitted workspaces, or null when the host is not limited.</returns>
     /// <remarks>
     /// Reads that carry no workspace use this as their scope. An unlimited host keeps reading every retained
     /// row, including rows registered before admission required a catalog registration.
     /// </remarks>
-    internal static string[]? ListHostRepositoryIds(this IWorkspaceCatalogQueryService catalog, CancellationToken cancellationToken) =>
+    internal static string[]? ListHostRepositoryIds(this IWorkspaceCatalogQueryService catalog, IWorkspaceRepositoryAssignments assignments, CancellationToken cancellationToken) =>
         catalog.Access.Workspaces?
-            .SelectMany(workspace => catalog.ListRepositories(workspace, cancellationToken: cancellationToken))
+            .SelectMany(workspace => assignments.ListRepositories(workspace, cancellationToken: cancellationToken))
             .Select(repository => StoredRepositoryId.Write(repository.RepositoryId))
             .Distinct(StringComparer.Ordinal)
             .ToArray();

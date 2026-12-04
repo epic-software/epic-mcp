@@ -12,7 +12,7 @@ namespace Epic.Reviews.Data.Sql;
 /// </summary>
 /// <param name="unitOfWork">Runs each read with its own context and the shared failure policy.</param>
 /// <param name="catalog">Resolves the repositories of the workspace the caller selected.</param>
-public sealed class SqliteFindingPublicationTargetReader(ReviewsUnitOfWork unitOfWork, IWorkspaceCatalogQueryService catalog)
+public sealed class SqliteFindingPublicationTargetReader(ReviewsUnitOfWork unitOfWork, IWorkspaceRepositoryAssignments catalog)
     : IFindingPublicationTargetReader
 {
     /// <inheritdoc />

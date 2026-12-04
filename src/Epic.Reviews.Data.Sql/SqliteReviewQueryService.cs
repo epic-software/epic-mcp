@@ -23,7 +23,7 @@ namespace Epic.Reviews.Data.Sql;
 /// <param name="unitOfWork">Runs each read with its own context and the shared failure policy.</param>
 /// <param name="catalog">Resolves the repositories of the workspace the caller selected.</param>
 /// <param name="logger">Reports recoverable read-side damage when the host supplies logging.</param>
-public sealed class SqliteReviewQueryService(ReviewsUnitOfWork unitOfWork, IWorkspaceCatalogQueryService catalog,
+public sealed class SqliteReviewQueryService(ReviewsUnitOfWork unitOfWork, IWorkspaceRepositoryAssignments catalog,
     ILogger<SqliteReviewQueryService>? logger = null) : IReviewQueryService
 {
     private const int MaximumPageSize = 100;

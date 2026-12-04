@@ -1,4 +1,5 @@
 using System.Text;
+using System.Text.Json;
 using Epic.Database.Migrations;
 using Epic.Index;
 using Epic.Index.Data.Sql;
@@ -6,8 +7,6 @@ using Epic.Index.Domain;
 using Epic.Workspace.Contracts;
 using Epic.Workspace.Data.Sql;
 using Microsoft.EntityFrameworkCore;
-using Microsoft.EntityFrameworkCore.Infrastructure;
-using Microsoft.EntityFrameworkCore.Migrations;
 
 namespace Epic.ContractTests;
 
@@ -54,7 +53,6 @@ public sealed class IndexUploadTests : IDisposable
     }
 
     [Test]
-    [Arguments("workspace")]
     [Arguments("index")]
     [Arguments("folder")]
     [Arguments("filename")]
@@ -67,19 +65,82 @@ public sealed class IndexUploadTests : IDisposable
         (string? path, Guid workspace, Guid folder, IndexTestApplication? documents) = await PrepareAsync(_directory);
         var operation = Guid.NewGuid();
         UploadReceipt saved = documents.Documents.Upload(new(operation, new(workspace, "research"), folder, "Evidence.md", Encode(Markdown), null, null), CancellationToken.None).Receipt;
-        var otherWorkspace = Guid.NewGuid();
         await using EpicDbContext db = EpicDbContextFactory.Create(path);
-        db.InsertWorkspace(otherWorkspace.ToString("D"), WorkspaceCatalogScope.OrganizationId.ToString("D"), "other", "Other");
 
         // Act
         Func<UploadResult> act = () =>
-            documents.Documents.Upload(new(operation, new(field == "workspace" ? otherWorkspace : workspace, field == "index" ? "other" : "research"), field == "folder" ? Guid.NewGuid() : folder, field == "filename" ? "Other.md" : "Evidence.md", Encode(field == "bytes" ? "Changed" : Markdown), field == "title" ? "Other" : null, field == "description" ? "Other" : null), CancellationToken.None);
+            documents.Documents.Upload(new(operation, new(workspace, field == "index" ? "other" : "research"), field == "folder" ? Guid.NewGuid() : folder, field == "filename" ? "Other.md" : "Evidence.md", Encode(field == "bytes" ? "Changed" : Markdown), field == "title" ? "Other" : null, field == "description" ? "Other" : null), CancellationToken.None);
 
         // Assert
         IndexConflictException failure = (await Assert.That(act).ThrowsExactly<IndexConflictException>())!;
         await Assert.That(failure.Message).Contains("different request");
         await Assert.That((documents.Catalogs.Catalog().Documents.Single()).Id).IsEqualTo(saved.DocumentId);
         await Assert.That(await db.Database.SqlQueryRaw<int>("SELECT count(*) AS Value FROM IndexUploadReceipts").SingleAsync()).IsEqualTo(1);
+    }
+
+    [Test]
+    public async Task Upload_TheSameOperationHasAnIndependentReceiptInEachWorkspace()
+    {
+        // Arrange
+        (string path, Guid workspace, Guid folder, IndexTestApplication documents) = await PrepareAsync(_directory);
+        var otherWorkspace = Guid.NewGuid();
+        await using EpicDbContext db = EpicDbContextFactory.Create(path);
+        db.InsertWorkspace(otherWorkspace.ToString("D"), WorkspaceCatalogScope.OrganizationId.ToString("D"), "other", "Other");
+        var other = new IndexTestApplication(new IndexTestStore(path,
+            new SqliteWorkspaceCatalogQueryService(path, WorkspaceAccess.Only(otherWorkspace))));
+        other.Catalogs.CreateIndex(otherWorkspace, "research", "Research", "", CancellationToken.None);
+        Guid otherFolder = other.Catalogs.CreateFolder(otherWorkspace, "research", "Sources").Id;
+        var operation = Guid.NewGuid();
+        var original = new UploadCommand(operation, new(workspace, "research"), folder, "Evidence.md", Encode(Markdown), null, null);
+        var independent = new UploadCommand(operation, new(otherWorkspace, "research"), otherFolder, "Evidence.md", Encode("Other"), null, null);
+        UploadReceipt saved = documents.Documents.Upload(original, CancellationToken.None).Receipt;
+
+        // Act
+        UploadResult actual = other.Documents.Upload(independent, CancellationToken.None);
+
+        // Assert
+        await Assert.That(actual.Created).IsTrue();
+        await Assert.That(actual.Receipt.Destination.WorkspaceId).IsEqualTo(otherWorkspace);
+        await Assert.That(other.Documents.Upload(independent, CancellationToken.None).Receipt).IsEqualTo(actual.Receipt);
+        await Assert.That(documents.Documents.Upload(original, CancellationToken.None).Receipt).IsEqualTo(saved);
+    }
+
+    [Test]
+    public async Task Upload_PreUpgradeReceipt_ReplaysTheOriginalOperation(CancellationToken cancellationToken)
+    {
+        // Arrange
+        (string path, Guid workspace, Guid folder, IndexTestApplication documents) =
+            await PrepareAsync(_directory, beforeWorkspaceIdentities: true, cancellationToken: cancellationToken);
+        var command = new UploadCommand(Guid.NewGuid(), new(workspace, "research"), folder, "Evidence.md", Encode(Markdown), null, null);
+        const string documentId = "abcdefgh";
+        var admitted = AdmittedUpload.Create(command, new DocumentId(documentId));
+        MarkdownDocument document = admitted.Document;
+        string workspaceKey = workspace.ToString("D");
+        var expected = new UploadReceipt(command.UploadId, command.Destination, documentId, folder, document.OriginalFileName, document.Size);
+        string receiptJson = JsonSerializer.Serialize(expected, JsonSerializerOptions.Web);
+        await using (EpicDbContext previous = EpicDbContextFactory.Create(path))
+        {
+            await previous.Database.ExecuteSqlAsync($"""
+                INSERT INTO IndexDocuments
+                    (WorkspaceId, IndexKey, DocumentId, FolderId, OriginalFileName, FileNameKey, Title, Description, Size, Digest)
+                    VALUES ({workspaceKey}, 'research', {documentId}, {folder.ToString("D")}, {document.OriginalFileName},
+                            {document.OriginalFileName.ToUpperInvariant()}, {document.Title}, {document.Description}, {document.Size}, {admitted.Digest});
+                INSERT INTO IndexDocumentPayloads (WorkspaceId, IndexKey, DocumentId, MarkdownBytes)
+                    VALUES ({workspaceKey}, 'research', {documentId}, {admitted.Bytes});
+                INSERT INTO IndexUploadReceipts (UploadId, WorkspaceId, IndexKey, DocumentId, RequestHash, ReceiptJson)
+                    VALUES ({command.UploadId.ToString("D")}, {workspaceKey}, 'research', {documentId}, {admitted.RequestHash}, {receiptJson});
+                """, cancellationToken);
+        }
+
+        // Act
+        await EpicDatabaseMigrator.ApplyAsync(path, cancellationToken);
+        UploadResult actual = documents.Documents.Upload(command, cancellationToken);
+
+        // Assert
+        await Assert.That(actual.Receipt).IsEqualTo(expected);
+        await Assert.That(actual.Created).IsFalse();
+        await Assert.That(documents.Documents.ReadMarkdown(workspace, "research", actual.Receipt.DocumentId)).IsEqualTo(Markdown);
+        await Assert.That(documents.Catalogs.Catalog().Documents).HasSingleItem();
     }
 
     [Test]
@@ -150,15 +211,24 @@ public sealed class IndexUploadTests : IDisposable
 
     private static string Encode(string markdown) => Convert.ToBase64String(Encoding.UTF8.GetBytes(markdown));
 
-    private static async Task<(string Path, Guid Workspace, Guid Folder, IndexTestApplication Documents)> PrepareAsync(TemporaryDirectory directory)
+    private static async Task<(string Path, Guid Workspace, Guid Folder, IndexTestApplication Documents)> PrepareAsync(TemporaryDirectory directory,
+        bool beforeWorkspaceIdentities = false, CancellationToken cancellationToken = default)
     {
         var path = Path.Combine(directory.Path, "epic.db");
-        await Epic.Testing.TestDatabase.CreateAsync(path);
+        if (beforeWorkspaceIdentities)
+        {
+            await SchemaUpgradeFixture.PrepareAsync(path, SchemaUpgradeFixture.BeforeWorkspaceIdentities, cancellationToken);
+        }
+        else
+        {
+            await Epic.Testing.TestDatabase.CreateAsync(path, cancellationToken);
+        }
+
         var workspace = Guid.NewGuid();
         await using EpicDbContext db = EpicDbContextFactory.Create(path);
         db.InsertWorkspace(workspace.ToString("D"), WorkspaceCatalogScope.OrganizationId.ToString("D"), "uploads", "Uploads");
         var documents = new IndexTestApplication(new IndexTestStore(path, new SqliteWorkspaceCatalogQueryService(path)));
-        documents.Catalogs.CreateIndex(workspace, "research", "Research", "", CancellationToken.None);
+        documents.Catalogs.CreateIndex(workspace, "research", "Research", "", cancellationToken);
         return (path, workspace, documents.Catalogs.CreateFolder(workspace, "research", "Sources").Id, documents);
     }
 }

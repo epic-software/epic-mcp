@@ -76,7 +76,7 @@ public sealed class FindingService(IFindingStorageService storage, IWorkspaceCat
     private void Admit(FindingRegistration registration, CancellationToken cancellationToken)
     {
         // The Findings table keeps no foreign key into the Workspace tables, so admission needs the catalog.
-        RepositoryRegistration repository = catalog.FindRepository(registration.RepositoryId, cancellationToken)
+        RepositoryRegistration repository = catalog.FindReviewRepository(registration.RepositoryId, cancellationToken)
             ?? throw new ReviewValidationException("Choose a repository registered in an Epic workspace.");
         if (registration.PullRequest is { } pullRequest && !RepositoryAdmission.Admits(repository, pullRequest))
         {

@@ -18,14 +18,18 @@ internal static class UiEndpoints
     /// </summary>
     /// <param name="url">Absolute loopback HTTP URL; remote binding and HTTPS are outside this baseline.</param>
     /// <param name="token">Bearer secret of at least 32 UTF-16 units.</param>
+    /// <returns>The sole TCP endpoint permitted to serve the UI.</returns>
     /// <exception cref="ModuleException">MOD003 identifies invalid UI configuration.</exception>
-    public static void ValidateConfiguration(string url, string? token)
+    internal static IPEndPoint ValidateConfiguration(string url, string? token)
     {
         if (!Uri.TryCreate(url, UriKind.Absolute, out Uri? uri) || uri.Scheme != "http" ||
+            uri.AbsolutePath != "/" || uri.Query.Length != 0 || uri.Fragment.Length != 0 || uri.UserInfo.Length != 0 ||
             !IPAddress.TryParse(uri.Host, out IPAddress? address) || !IPAddress.IsLoopback(address) || token is null || token.Length < 32)
         {
             throw new ModuleException("MOD003", "UI requires an explicit loopback HTTP URL and MCP_UI_TOKEN of at least 32 characters.");
         }
+
+        return new(address, uri.Port);
     }
 
     /// <summary>

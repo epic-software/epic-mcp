@@ -18,12 +18,13 @@ namespace Epic.Reviews;
 /// </remarks>
 /// <param name="targets">Reads what may be published for a Finding.</param>
 /// <param name="publications">Retains the dispatch claim and its outcome.</param>
-/// <param name="catalog">Resolves the checkout of the repository the Finding belongs to.</param>
+/// <param name="catalog">Resolves hosted repository metadata.</param>
+/// <param name="assignments">Resolves the checkout assigned in the selected workspace.</param>
 /// <param name="origins">Reads the Git origin of that checkout.</param>
 /// <param name="comments">Sends the comment to the provider.</param>
 /// <param name="clock">Supplies the time an acknowledged comment was posted.</param>
 public sealed class FindingCommentService(IFindingPublicationTargetReader targets, IFindingCommentPublicationStorage publications,
-    IWorkspaceCatalogQueryService catalog, IGitOriginQueryService origins, IPullRequestCommentService comments, TimeProvider clock)
+    IWorkspaceCatalogQueryService catalog, IWorkspaceRepositoryAssignments assignments, IGitOriginQueryService origins, IPullRequestCommentService comments, TimeProvider clock)
     : IFindingCommentService
 {
     private const int MaximumBodyLength = 65000;
@@ -40,14 +41,14 @@ public sealed class FindingCommentService(IFindingPublicationTargetReader target
             ?? throw new ReviewNotFoundException("The Finding is unavailable in this workspace.");
         ConcernContentRevision revision = target.SelectRevision(command.RevisionId);
         RequirePlacementInsideCapturedCode(command.Placement, revision);
-        RepositoryCheckout checkout = catalog.ListRepositories(command.WorkspaceId, cancellationToken: cancellationToken)
+        RepositoryCheckout checkout = assignments.ListReviewCheckouts(command.WorkspaceId, cancellationToken: cancellationToken)
             .SingleOrDefault(row => row.RepositoryId == target.RepositoryId)
             ?? throw new ReviewValidationException("The repository is not registered in this workspace.");
         PullRequestIdentity pullRequest = target.PullRequest
             ?? throw new ReviewValidationException("This Finding has no retained pull request. Register its pull request before commenting.");
         PullRequestLocatorDto observed = PullRequestMapping.ToLocator(pullRequest);
         PullRequestLocatorDto identity = observed;
-        if (observed.Repository.Provider == "github" && RepositoryAdmission.GitHubPin(catalog.FindRepository(checkout.RepositoryId, cancellationToken)) is { } pin
+        if (observed.Repository.Provider == "github" && RepositoryAdmission.GitHubPin(catalog.FindReviewRepository(checkout.RepositoryId, cancellationToken)) is { } pin
             && pin.NativeRepositoryId == observed.Repository.NativeRepositoryId)
         {
             identity = observed with { Repository = pin };

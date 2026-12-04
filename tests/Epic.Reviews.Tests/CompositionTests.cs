@@ -1,9 +1,12 @@
 using System.Data.Common;
+using Epic.Reviews.Composition;
 using Epic.Reviews.Contracts;
 using Epic.Reviews.Data.Sql;
 using Epic.Testing;
+using Epic.Workspace.Contracts;
 using Microsoft.Data.Sqlite;
 using Microsoft.EntityFrameworkCore;
+using Microsoft.Extensions.DependencyInjection;
 
 namespace Epic.Reviews.Tests;
 
@@ -47,6 +50,36 @@ public sealed class CompositionTests
         await Assert.That(await command.ExecuteScalarAsync(scenario.Token)).IsEqualTo("wal");
         command.CommandText = "PRAGMA foreign_keys";
         await Assert.That(await command.ExecuteScalarAsync(scenario.Token)).IsEqualTo(1L);
+    }
+
+    /// <summary>
+    /// A composed catalog supplies assignment reads unless the caller has chosen a separate reader.
+    /// </summary>
+    [Test]
+    [EpicRequirement("reviews-composition-boundary")]
+    [Arguments(false)]
+    [Arguments(true)]
+    public async Task AssignmentReader_CompositionUsesCatalogByDefaultAndPreservesAnExplicitOverride(bool useOverride)
+    {
+        // Arrange
+        await using ReviewsScenario scenario = await Sut;
+        var services = new ServiceCollection();
+        services.AddSingleton<IWorkspaceCatalogQueryService>(scenario.Catalog);
+        IWorkspaceRepositoryAssignments expected = scenario.Catalog;
+        if (useOverride)
+        {
+            expected = new ScenarioCatalog();
+            services.AddSingleton(expected);
+        }
+
+        services.AddReviewsCore(scenario.DatabasePath);
+        await using ServiceProvider provider = services.BuildServiceProvider();
+
+        // Act
+        IWorkspaceRepositoryAssignments actual = provider.GetRequiredService<IWorkspaceRepositoryAssignments>();
+
+        // Assert
+        await Assert.That(actual).IsSameReferenceAs(expected);
     }
 
     /// <summary>

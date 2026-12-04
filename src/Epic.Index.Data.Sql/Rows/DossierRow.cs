@@ -6,7 +6,12 @@ namespace Epic.Index.Data.Sql.Rows;
 internal sealed class DossierRow
 {
     /// <summary>
-    /// The identity of the dossier.
+    /// The storage identity used by the dossier's pins.
+    /// </summary>
+    public required Guid DossierRowId { get; init; }
+
+    /// <summary>
+    /// The caller's dossier identity within the owning workspace.
     /// </summary>
     public required Guid DossierId { get; init; }
 

@@ -23,4 +23,5 @@
 - Azure DevOps reporting contracts live in [`Epic.Workspace.Contracts.WorkItems`](../src/Epic.Workspace.Contracts/WorkItems), not the former `Epic.Reviews.Contracts.WorkItems` namespace.
 - Flag decision calls must supply the `expectedRevisionId` of the loaded evidence. Reload if it changes. Reconcile uncertain decisions and provider writes before trying again; Epic does not automatically repost an uncertain PR comment.
 - Dossier pages and evidence belong to [dossier composition](../src/Epic.Index.Domain/DossierRevision.cs). Do not build against removed recording, statement, or branch domain APIs.
+- Direct callers of `SqlitePullRequestReviewStorageService` must supply a third argument for repository assignments. Pass the same Workspace catalog as the second and third arguments to use the default assignment policy.
 - The database tool can bridge a complete legacy history to the consolidated baseline. Older histories need the last matching pre-consolidation build first. See the [migration contract](../tests/Epic.ContractTests/SupersededHistoryTests.cs).

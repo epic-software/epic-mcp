@@ -2,6 +2,7 @@ using Epic.Infra.Sqlite;
 using Epic.Workspace.Contracts;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.DependencyInjection;
+using Microsoft.Extensions.DependencyInjection.Extensions;
 using Microsoft.Extensions.Logging;
 
 namespace Epic.Workspace.Data.Sql;
@@ -44,6 +45,7 @@ public static class WorkspacePersistence
             new SqliteWorkspaceRepositoryIdentityStore(provider.GetRequiredService<WorkspaceUnitOfWork>(), limit));
         services.AddSingleton<IWorkspaceCatalogQueryService>(provider =>
             new SqliteWorkspaceCatalogQueryService(provider.GetRequiredService<WorkspaceUnitOfWork>(), limit));
+        services.TryAddSingleton<IWorkspaceRepositoryAssignments>(provider => provider.GetRequiredService<IWorkspaceCatalogQueryService>());
         services.AddSingleton<IWorkspaceRegistrationStorageService>(provider =>
             new SqliteWorkspaceRegistrationStorageService(provider.GetRequiredService<WorkspaceUnitOfWork>(), limit));
         services.AddSingleton<IWorkspaceContextStorageService>(provider =>

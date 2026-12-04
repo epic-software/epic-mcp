@@ -8,7 +8,7 @@ namespace Epic.Workspace.Contracts;
 /// Cancellation applies to the current query; a caller needing several reads from one state must use
 /// an adapter that binds them to a shared database transaction.
 /// </remarks>
-public interface IWorkspaceCatalogQueryService
+public interface IWorkspaceCatalogQueryService : IWorkspaceRepositoryAssignments
 {
     /// <summary>
     /// Publishes the operator's workspace limit to consumers that own reads the catalog cannot filter.
@@ -35,16 +35,8 @@ public interface IWorkspaceCatalogQueryService
     /// <param name="workspaceId">The retained workspace identity.</param>
     /// <param name="cancellationToken">Cancels the query.</param>
     /// <returns>The workspace, or null when its identity is unknown.</returns>
+    /// <exception cref="WorkspaceStorageException">The workspace could not be read.</exception>
     WorkspaceSummary? FindWorkspace(Guid workspaceId, CancellationToken cancellationToken = default);
-
-    /// <summary>
-    /// Includes only assignments whose workspace and repository agree on organization ownership.
-    /// </summary>
-    /// <param name="workspaceId">The workspace whose repository assignments are requested.</param>
-    /// <param name="organizationId">An optional organization filter; null still requires matching workspace and repository ownership.</param>
-    /// <param name="cancellationToken">Cancels the query before or during enumeration.</param>
-    /// <returns>The assigned repository identities and optional checkout paths. Empty means no matching assignments.</returns>
-    IReadOnlyList<RepositoryCheckout> ListRepositories(Guid workspaceId, Guid? organizationId = null, CancellationToken cancellationToken = default);
 
     /// <summary>
     /// Separates an unknown repository from a retained registration with unresolved hosted remotes.
@@ -52,5 +44,7 @@ public interface IWorkspaceCatalogQueryService
     /// <param name="repositoryId">The catalog repository identity.</param>
     /// <param name="cancellationToken">Cancels the query.</param>
     /// <returns>The registration and hosted remote inventory, or null when the repository is unknown.</returns>
+    /// <exception cref="WorkspaceStorageException">The repository registration could not be read from storage.</exception>
+    /// <exception cref="InvalidDataException">The retained repository registration contains invalid data.</exception>
     RepositoryRegistration? FindRepository(Guid repositoryId, CancellationToken cancellationToken = default);
 }

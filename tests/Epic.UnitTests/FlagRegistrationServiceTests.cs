@@ -439,13 +439,9 @@ public sealed class FlagRegistrationServiceTests
         }
     }
 
-    private sealed class WorkspaceCatalog : IWorkspaceCatalogQueryService
+    private sealed class WorkspaceCatalog : IWorkspaceRepositoryAssignments
     {
         public IReadOnlyList<RepositoryCheckout> ListRepositories(Guid workspaceId, Guid? organizationId = null, CancellationToken cancellationToken = default) =>
             workspaceId == Workspace ? [new(workspaceId, "Workspace", Repository, "Repository", "REPO", null)] : [];
-
-        public IReadOnlyList<WorkspaceSummary> ListWorkspaces(Guid? organizationId = null, CancellationToken cancellationToken = default) => throw new NotSupportedException();
-        public WorkspaceSummary? FindWorkspace(Guid workspaceId, CancellationToken cancellationToken = default) => throw new NotSupportedException();
-        public RepositoryRegistration? FindRepository(Guid repositoryId, CancellationToken cancellationToken = default) => throw new NotSupportedException();
     }
 }

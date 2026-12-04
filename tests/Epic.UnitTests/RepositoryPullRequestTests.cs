@@ -10,7 +10,7 @@ namespace Epic.UnitTests;
 [Property("Requirement", "labs-workspace-pull-requests")]
 public sealed class RepositoryPullRequestTests
 {
-    private readonly IWorkspaceCatalogQueryServiceMock _catalog = IWorkspaceCatalogQueryService.Mock();
+    private readonly IWorkspaceRepositoryAssignmentsMock _catalog = IWorkspaceRepositoryAssignments.Mock();
     private readonly IGitOriginQueryServiceMock _origins = IGitOriginQueryService.Mock();
     private readonly IPullRequestQueryServiceMock _source = IPullRequestQueryService.Mock();
     private RepositoryPullRequests Sut => new(_catalog, _origins, _source);
@@ -62,7 +62,7 @@ public sealed class RepositoryPullRequestTests
 [Property("Requirement", "labs-workspace-pull-requests")]
 public sealed class PullRequestReviewTests
 {
-    private readonly IWorkspaceCatalogQueryServiceMock _catalog = IWorkspaceCatalogQueryService.Mock();
+    private readonly IWorkspaceRepositoryAssignmentsMock _catalog = IWorkspaceRepositoryAssignments.Mock();
     private readonly IPullRequestReviewStorageServiceMock _store = IPullRequestReviewStorageService.Mock();
     private readonly IGitOriginQueryServiceMock _origins = IGitOriginQueryService.Mock();
     private readonly IPullRequestQueryServiceMock _source = IPullRequestQueryService.Mock();
@@ -82,6 +82,25 @@ public sealed class PullRequestReviewTests
 
         // Assert
         await Assert.That(read).Throws<PullRequestAccessException>();
+    }
+
+    [Test]
+    public async Task DetailAsync_CatalogIsUnavailable_ReportsReviewStorageFailure(CancellationToken cancellationToken)
+    {
+        // Arrange
+        var workspace = Guid.NewGuid();
+        var repository = Guid.NewGuid();
+        var identity = new PullRequestLocatorDto(new("ado", "team", "orders"), "number:42");
+        var catalogFailure = new WorkspaceStorageException(false);
+        _catalog.ListRepositories(workspace, WorkspaceCatalogScope.OrganizationId, cancellationToken).Throws(catalogFailure);
+
+        // Act
+        Func<Task> read = () => Sut.DetailAsync(workspace, repository, identity, cancellationToken);
+
+        // Assert
+        ReviewStorageException failure = (await Assert.That(read).ThrowsExactly<ReviewStorageException>())!;
+        await Assert.That(failure.Failure).IsEqualTo(ReviewStorageFailure.Unavailable);
+        await Assert.That(failure.InnerException).IsSameReferenceAs(catalogFailure);
     }
 
     [Test]

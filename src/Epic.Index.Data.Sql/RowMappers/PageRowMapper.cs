@@ -23,27 +23,27 @@ internal static class PageRowMapper
     /// Writes the identity of a page as the row that reserves it for its dossier.
     /// </summary>
     /// <param name="pageId">The identity of the page.</param>
-    /// <param name="dossier">The dossier that owns the page.</param>
+    /// <param name="dossierRowId">The dossier that owns the page.</param>
     /// <returns>A new row.</returns>
-    internal static DossierRecordingRow ToRow(Guid pageId, Guid dossier) => new()
+    internal static DossierRecordingRow ToRow(Guid pageId, Guid dossierRowId) => new()
     {
         RecordingId = pageId,
-        DossierId = dossier
+        DossierRowId = dossierRowId
     };
 
     /// <summary>
     /// Writes the content of a page as a new revision row.
     /// </summary>
     /// <param name="page">The admitted page.</param>
-    /// <param name="dossier">The dossier that owns the page.</param>
+    /// <param name="dossierRowId">The dossier that owns the page.</param>
     /// <param name="revisionId">The identity of the new revision.</param>
     /// <param name="embeds">The statement placements of the page, from <see cref="ToEmbeds"/>.</param>
     /// <param name="createdAt">The time of the save.</param>
     /// <returns>A new row that holds the placements as a stored document.</returns>
-    internal static DossierRecordingRevisionRow ToRevisionRow(DossierPage page, Guid dossier, Guid revisionId,
+    internal static DossierRecordingRevisionRow ToRevisionRow(DossierPage page, Guid dossierRowId, Guid revisionId,
         DossierEmbedDraft[] embeds, DateTimeOffset createdAt) => new()
         {
-            DossierId = dossier,
+            DossierRowId = dossierRowId,
             RecordingRevisionId = revisionId,
             RecordingId = page.Id,
             Title = page.Title,

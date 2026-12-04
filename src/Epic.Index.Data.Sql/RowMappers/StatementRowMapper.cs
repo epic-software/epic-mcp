@@ -23,14 +23,14 @@ internal static class StatementRowMapper
     /// Writes a statement revision as its row.
     /// </summary>
     /// <param name="statement">The admitted statement revision.</param>
-    /// <param name="dossier">The dossier that owns the statement.</param>
+    /// <param name="dossierRowId">The dossier that owns the statement.</param>
     /// <param name="sources">The captured sources of the statement, from <see cref="ToSources"/>.</param>
     /// <param name="createdAt">The time of the save.</param>
     /// <returns>A new row that holds the sources as a stored document.</returns>
-    internal static DossierStatementRevisionRow ToRow(StatementRevision statement, Guid dossier, SourceReferenceDraft[] sources,
+    internal static DossierStatementRevisionRow ToRow(StatementRevision statement, Guid dossierRowId, SourceReferenceDraft[] sources,
         DateTimeOffset createdAt) => new()
         {
-            DossierId = dossier,
+            DossierRowId = dossierRowId,
             StatementRevisionId = statement.RevisionId,
             StatementId = statement.StatementId,
             Markdown = statement.Content,

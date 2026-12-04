@@ -413,6 +413,7 @@ public sealed class WorkspaceAccessTests : IDisposable
     }
 
     [Test]
+    [EpicRequirement("designer-domain-definitions")]
     public async Task Designer_LimitedHost_ReadsAndWritesOnlyInPermittedWorkspacesWithoutContactingAProvider()
     {
         // Arrange

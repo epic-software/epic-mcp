@@ -1,5 +1,6 @@
 using Epic.Infra.Sqlite;
 using Epic.Reviews.Contracts;
+using Epic.Workspace.Contracts;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.DependencyInjection.Extensions;
@@ -35,6 +36,7 @@ public static class ReviewsPersistence
         services.TryAddSingleton(TimeProvider.System);
         services.AddDbContextFactory<ReviewsDbContext>(options => EpicDatabase.Configure(options, databasePath));
         services.AddSingleton<ReviewsUnitOfWork>();
+        services.TryAddSingleton<IWorkspaceRepositoryAssignments>(provider => provider.GetRequiredService<IWorkspaceCatalogQueryService>());
         services.AddSingleton<IPullRequestReviewStorageService, SqlitePullRequestReviewStorageService>();
         services.AddSingleton<IFindingStorageService, SqliteFindingStorageService>();
         services.AddSingleton<IFlagRegistrationStorageService, SqliteFlagStorageService>();

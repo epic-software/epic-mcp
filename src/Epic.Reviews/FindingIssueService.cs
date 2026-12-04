@@ -17,13 +17,14 @@ namespace Epic.Reviews;
 /// </remarks>
 /// <param name="targets">Reads what may be published for a Finding.</param>
 /// <param name="publications">Retains the dispatch claim and its outcome.</param>
-/// <param name="catalog">Resolves the checkout and the provider identity of the repository the Finding belongs to.</param>
+/// <param name="catalog">Resolves hosted repository metadata.</param>
+/// <param name="assignments">Resolves the checkout assigned in the selected workspace.</param>
 /// <param name="origins">Reads the Git origin of that checkout.</param>
 /// <param name="issues">Reads the repository at the provider and sends the issue to it.</param>
 /// <param name="clock">Supplies the time an acknowledged issue was opened.</param>
 /// <param name="identityStore">Pins the verified identity of a previously local-only checkout.</param>
 public sealed class FindingIssueService(IFindingPublicationTargetReader targets, IFindingIssuePublicationStorage publications,
-    IWorkspaceCatalogQueryService catalog, IGitOriginQueryService origins, IRepositoryIssueService issues, TimeProvider clock,
+    IWorkspaceCatalogQueryService catalog, IWorkspaceRepositoryAssignments assignments, IGitOriginQueryService origins, IRepositoryIssueService issues, TimeProvider clock,
     IWorkspaceRepositoryIdentityStore? identityStore = null)
     : IFindingIssueService
 {
@@ -147,12 +148,12 @@ public sealed class FindingIssueService(IFindingPublicationTargetReader targets,
     /// the provider must confirm. Unlike a comment, an issue has no retained pull request to take it from.
     /// </summary>
     private RepositoryCheckout FindCheckout(Guid workspaceId, FindingPublicationTarget target, CancellationToken cancellationToken) =>
-        catalog.ListRepositories(workspaceId, cancellationToken: cancellationToken)
+        assignments.ListReviewCheckouts(workspaceId, cancellationToken: cancellationToken)
             .SingleOrDefault(row => row.RepositoryId == target.RepositoryId)
             ?? throw new ReviewValidationException("The repository is not registered in this workspace.");
 
     private RepositoryRegistration FindRegistration(FindingPublicationTarget target, CancellationToken cancellationToken) =>
-        catalog.FindRepository(target.RepositoryId, cancellationToken)
+        catalog.FindReviewRepository(target.RepositoryId, cancellationToken)
             ?? throw new ReviewValidationException("The repository is not registered in this workspace.");
 
     private static ProviderRepositoryDto RequirePinnedIdentity(RepositoryRegistration registration)

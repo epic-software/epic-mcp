@@ -16,7 +16,9 @@ public interface IWorkspaceRegistrationStorageService
     /// <summary>
     /// Identifies the workspaces and review destinations available in this installation.
     /// </summary>
-    RegisteredWorkspace[] List(Guid organizationId);
+    /// <param name="organizationId">The installation organization.</param>
+    /// <param name="cancellationToken">Cancels enumeration of the registrations.</param>
+    RegisteredWorkspace[] List(Guid organizationId, CancellationToken cancellationToken = default);
 
     /// <summary>
     /// Commits the aggregate and checkout paths together and reconciles an identical retry.

@@ -13,11 +13,17 @@ internal sealed class DossierRevisionConfiguration : IEntityTypeConfiguration<Do
     public void Configure(EntityTypeBuilder<DossierRevisionRow> builder)
     {
         builder.ToTable("IndexDossierRevisions");
-        builder.HasKey(row => row.RevisionId);
-        builder.HasAlternateKey(row => new { row.DossierId, row.RevisionId });
-        builder.HasIndex(row => new { row.DossierId, row.Sequence }).IsUnique();
-        builder.HasOne(row => row.Dossier).WithMany().HasForeignKey(row => row.DossierId).OnDelete(DeleteBehavior.Restrict);
+        builder.Property(row => row.RevisionRowId).HasColumnName("RevisionId");
+        builder.Property(row => row.RevisionId).HasColumnName("PublicId");
+        builder.Property(row => row.DossierRowId).HasColumnName("DossierId");
+        builder.HasKey(row => row.RevisionRowId);
+        builder.HasAlternateKey(row => new { row.DossierRowId, row.RevisionRowId });
+        builder.HasIndex(row => new { row.DossierRowId, row.Sequence }).IsUnique();
+        builder.HasIndex(row => new { row.WorkspaceId, row.RevisionId }).IsUnique();
+        builder.HasOne(row => row.Dossier).WithMany()
+            .HasForeignKey(row => new { row.DossierRowId, row.WorkspaceId })
+            .HasPrincipalKey(dossier => new { dossier.DossierRowId, dossier.WorkspaceId }).OnDelete(DeleteBehavior.Restrict);
         builder.HasOne(row => row.MainPage).WithMany()
-            .HasForeignKey(row => new { row.DossierId, row.MainRecordingRevisionId }).OnDelete(DeleteBehavior.Restrict);
+            .HasForeignKey(row => new { row.DossierRowId, row.MainRecordingRevisionId }).OnDelete(DeleteBehavior.Restrict);
     }
 }

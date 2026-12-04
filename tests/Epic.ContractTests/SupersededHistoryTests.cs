@@ -577,7 +577,7 @@ public sealed class SupersededHistoryTests
         Flag flag, CancellationToken cancellationToken)
     {
         // Use the stable revision writer, then insert the Flag with columns shared by the historical schemas.
-        await ReviewTestData.RetainFindingAsync(new SqliteFindingStorageService(reviews, catalog),
+        await ReviewTestData.RetainFindingAsync(new SqliteFindingStorageService(reviews, catalog, catalog),
             DomainFinding.CreateDirect(new("seed"), flag.Owner, flag.DraftContentRevision, flag.RaisedAt),
             CatalogSeed.Repository, "legacy-evidence", cancellationToken);
         await db.Database.ExecuteSqlAsync($"""

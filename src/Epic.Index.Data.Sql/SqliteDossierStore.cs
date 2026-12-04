@@ -68,14 +68,19 @@ internal sealed class SqliteDossierStore(IDbContextFactory<IndexDbContext> facto
                 throw new IndexConflictException("The dossier changed. Reload its current revision before saving.");
             }
 
+            Guid dossierRowId;
             if (head is null)
             {
-                if (!new IndexStore(db).Exists(workspace, shortKey) || revisions.IsDossierUsed(subject.Id))
+                if (!new IndexStore(db).Exists(workspace, shortKey) || revisions.IsDossierUsed(workspace, subject.Id))
                 {
                     throw new ArgumentException("Choose an index and an unused dossier identity.");
                 }
 
-                revisions.AddDossier(subject.Id, workspace, shortKey);
+                dossierRowId = revisions.AddDossier(subject.Id, workspace, shortKey);
+            }
+            else
+            {
+                dossierRowId = head.Revision.DossierRowId;
             }
 
             foreach (IGrouping<DocumentId, SourceReference> cited in CitationsByDocument(revision.Statements))
@@ -88,16 +93,16 @@ internal sealed class SqliteDossierStore(IDbContextFactory<IndexDbContext> facto
                 }
             }
 
-            var pins = new PinStore(db, head?.Revision);
-            pins.Retain(subject.Id, revision.Statements, revision.CreatedAt);
-            Guid mainPage = pins.Pin(subject.Id, revision.MainPage, revision.CreatedAt);
-            revisions.AddRevision(revision, mainPage, (head?.Revision.Sequence ?? 0) + 1, requestHash);
+            var pins = new PinStore(db, head?.Revision, workspace);
+            pins.Retain(dossierRowId, revision.Statements, revision.CreatedAt);
+            Guid mainPage = pins.Pin(dossierRowId, revision.MainPage, revision.CreatedAt);
+            Guid revisionRowId = revisions.AddRevision(revision, dossierRowId, workspace, mainPage, (head?.Revision.Sequence ?? 0) + 1, requestHash);
             for (var position = 0; position < revision.Subpages.Length; position++)
             {
                 cancellationToken.ThrowIfCancellationRequested();
                 DossierPageLink link = revision.Subpages[position];
-                Guid page = pins.Pin(subject.Id, link.Page, revision.CreatedAt);
-                revisions.AddLink(link, revision.RevisionId, subject.Id, position, page);
+                Guid page = pins.Pin(dossierRowId, link.Page, revision.CreatedAt);
+                revisions.AddLink(link, revisionRowId, dossierRowId, position, page);
             }
 
             string[] sourceIds = revision.SourceIds.Select(id => id.Value).ToArray();
@@ -106,7 +111,7 @@ internal sealed class SqliteDossierStore(IDbContextFactory<IndexDbContext> facto
                 throw new ArgumentException("Choose source documents from this index.");
             }
 
-            revisions.AddSources(revision.RevisionId, workspace, shortKey, sourceIds);
+            revisions.AddSources(revisionRowId, workspace, shortKey, sourceIds);
             cancellationToken.ThrowIfCancellationRequested();
             db.SaveChanges();
             transaction.Commit();
@@ -206,8 +211,8 @@ internal sealed class SqliteDossierStore(IDbContextFactory<IndexDbContext> facto
             }
 
             // The new revision repeats every pin of its predecessor and attaches the upload.
-            revisions.AddSuccessor(previous, uploadRevisionId, summary, requestHash, DateTimeOffset.UtcNow);
-            revisions.AddSources(uploadRevisionId, workspace, shortKey, [document.Id.Value]);
+            Guid revisionRowId = revisions.AddSuccessor(previous, uploadRevisionId, summary, requestHash, DateTimeOffset.UtcNow);
+            revisions.AddSources(revisionRowId, workspace, shortKey, [document.Id.Value]);
             cancellationToken.ThrowIfCancellationRequested();
             db.SaveChanges();
             transaction.Commit();

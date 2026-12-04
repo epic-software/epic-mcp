@@ -1,5 +1,6 @@
 using System.Text.Json;
 using Epic.Reviews.Contracts;
+using Epic.Workspace.Contracts;
 using Microsoft.Data.Sqlite;
 using Microsoft.EntityFrameworkCore;
 
@@ -34,7 +35,8 @@ internal static class ReviewStorageFailures
     internal static Exception? Translate(Exception error) => error switch
     {
         DbUpdateConcurrencyException => new ReviewConflictException(ConflictMessage, error),
-        SqliteException or DbUpdateException or IOException or InvalidDataException or JsonException =>
+        SqliteException or DbUpdateException or IOException or InvalidDataException or JsonException
+            or WorkspaceStorageException { OutcomeUnknown: false } =>
             new ReviewStorageException(ReviewStorageFailure.Unavailable, UnavailableMessage, error),
         _ => null
     };

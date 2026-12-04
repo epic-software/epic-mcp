@@ -13,5 +13,5 @@ internal sealed class DossierRecordingRow
     /// <summary>
     /// The dossier that owns the page.
     /// </summary>
-    public required Guid DossierId { get; init; }
+    public required Guid DossierRowId { get; init; }
 }

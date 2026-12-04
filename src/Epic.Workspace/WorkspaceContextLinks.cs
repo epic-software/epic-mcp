@@ -42,7 +42,7 @@ public sealed class WorkspaceContextLinks(IWorkspaceContextStorageService store,
         WorkspaceContextReference reference = references.SingleOrDefault(item => item.Scope == scope)
             ?? throw new WorkspaceSetupException("The selected scope requires its external identifier.");
         cancellationToken.ThrowIfCancellationRequested();
-        if (!catalog.List(WorkspaceCatalogScope.OrganizationId).Any(workspace => workspace.Id == workspaceId))
+        if (!catalog.List(WorkspaceCatalogScope.OrganizationId, cancellationToken).Any(workspace => workspace.Id == workspaceId))
         {
             throw new WorkspaceSetupException("The workspace is not registered in this installation.");
         }

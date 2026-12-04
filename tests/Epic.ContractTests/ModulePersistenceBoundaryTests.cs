@@ -62,7 +62,7 @@ public sealed class ModulePersistenceBoundaryTests : IDisposable
             "revision", 1, "High", "", repository);
         FindingResponse finding = await findingService.RegisterAsync(request, CancellationToken.None);
         IWorkspaceCatalogQueryService catalog = provider.GetRequiredService<IWorkspaceCatalogQueryService>();
-        var reviews = new SqlitePullRequestReviewStorageService(ReviewAdapters.UnitOfWork(path), catalog);
+        var reviews = new SqlitePullRequestReviewStorageService(ReviewAdapters.UnitOfWork(path), catalog, catalog);
         var pull = new PullRequest(new("github", "example", "native-repository"), 42, null, null, "feature", "main",
             "Retained pull request", "open", false, "Author", null, null, null, DateTimeOffset.UtcNow);
         await reviews.SelectForReviewAsync(workspace, repository, pull, CancellationToken.None);

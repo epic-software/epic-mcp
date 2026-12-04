@@ -2,9 +2,11 @@ using System.Text;
 using Epic.Database.Migrations;
 using Epic.Index;
 using Epic.Index.Domain;
+using Epic.Infra.Sqlite;
 using Epic.Mcp.Host;
 using Epic.Workspace.Contracts;
 using Epic.Workspace.Data.Sql;
+using Microsoft.Data.Sqlite;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.EntityFrameworkCore.Metadata;
 using ModelContextProtocol.Protocol;
@@ -21,6 +23,29 @@ namespace Epic.ContractTests;
 [Property("Requirement", "module-data-sql")]
 public sealed class IndexStorageContractTests : IDisposable
 {
+    /// <summary>
+    /// A preparer that reaches the writer after a later migration preserves its history and data.
+    /// </summary>
+    [Test]
+    public async Task WorkspaceUpgrade_LaterHistoryAlreadyCommitted_PreservesLaterData(CancellationToken cancellationToken)
+    {
+        using var directory = new TemporaryDirectory();
+        string path = Path.Combine(directory.Path, "later-migration.db");
+        await EpicDatabaseMigrator.ApplyAsync(path, cancellationToken);
+        await using EpicDbContext db = EpicDbContextFactory.Create(path);
+        await db.Database.OpenConnectionAsync(cancellationToken);
+        const string productVersion = "11.0.0";
+        const string later = "20261204000000_LaterMigration";
+        string[] migrations = [.. db.Database.GetMigrations(), later];
+        await db.Database.ExecuteSqlRawAsync("CREATE TABLE LaterData (Id INTEGER PRIMARY KEY); INSERT INTO LaterData VALUES (42);", cancellationToken);
+        await db.Database.ExecuteSqlAsync($"INSERT INTO __EFMigrationsHistory VALUES ({later}, {productVersion});", cancellationToken);
+
+        await EpicDatabaseMigrator.ApplyWorkspaceIdentityUpgradeAsync(db, migrations, migrations.Length - 2, cancellationToken);
+
+        await Assert.That(await db.Database.GetAppliedMigrationsAsync(cancellationToken)).IsEquivalentTo(migrations, CollectionOrdering.Matching);
+        await Assert.That(await db.Database.SqlQueryRaw<int>("SELECT Id AS Value FROM LaterData").SingleAsync(cancellationToken)).IsEqualTo(42);
+    }
+
     private readonly TemporaryDirectory _directory = new();
     private string Database => Path.Combine(_directory.Path, "epic.db");
     private IndexDossiers Sut => new(new IndexTestStore(Database, new SqliteWorkspaceCatalogQueryService(Database)));
@@ -192,6 +217,176 @@ public sealed class IndexStorageContractTests : IDisposable
         };
 
         await Assert.That(() => dossiers.SaveDossier(s_workspace, Index, changed, CancellationToken.None)).ThrowsExactly<IndexConflictException>();
+    }
+
+    [Test]
+    [Arguments(false)]
+    [Arguments(true)]
+    public async Task Upgrade_WorkspaceScopedIdentities_PreservesRetainedDossierAndPagePins(bool failFirst, CancellationToken cancellationToken)
+    {
+        // Arrange
+        const string previousMigration = SchemaUpgradeFixture.BeforeWorkspaceIdentities;
+        string path = Database;
+        await SchemaUpgradeFixture.PrepareAsync(path, previousMigration, cancellationToken);
+        await using EpicDbContext db = EpicDbContextFactory.Create(path);
+        (Guid dossier, Guid revision, Guid main, Guid subpage) = await SeedHistoricalDossierAsync(db, path, cancellationToken);
+
+        if (failFirst)
+        {
+            await db.Database.ExecuteSqlRawAsync("""
+                CREATE TRIGGER RejectMigrationHistory BEFORE INSERT ON __EFMigrationsHistory
+                BEGIN SELECT RAISE(ABORT, 'The migration history could not be saved'); END;
+                """, cancellationToken);
+
+            await Assert.That(() => EpicDatabaseMigrator.ApplyAsync(path, cancellationToken).AsTask()).ThrowsExactly<SqliteException>();
+            await Assert.That((await db.Database.GetAppliedMigrationsAsync(cancellationToken)).Last()).IsEqualTo(previousMigration);
+            await Assert.That(await db.Database.SqlQueryRaw<int>(
+                "SELECT count(*) AS Value FROM pragma_table_info('IndexDossiers') WHERE name = 'PublicId'")
+                .SingleAsync(cancellationToken)).IsEqualTo(0);
+            await Assert.That(await db.Database.SqlQueryRaw<int>(
+                "SELECT count(*) AS Value FROM sqlite_schema WHERE name = 'ef_temp_IndexRecordings'")
+                .SingleAsync(cancellationToken)).IsEqualTo(0);
+            await db.Database.ExecuteSqlRawAsync("DROP TRIGGER RejectMigrationHistory", cancellationToken);
+        }
+
+        // Act
+        await EpicDatabaseMigrator.ApplyAsync(path, cancellationToken);
+
+        // Assert
+        DossierRead actual = Sut.ReadDossier(s_workspace, Index, dossier, revision);
+        await Assert.That(actual.Dossier.Id).IsEqualTo(dossier);
+        await Assert.That(actual.Dossier.RevisionId).IsEqualTo(revision);
+        await Assert.That(actual.MainPage.Id).IsEqualTo(main);
+        DossierLink link = await Assert.That(actual.Subpages).HasSingleItem();
+        await Assert.That(link.ParentPageId).IsEqualTo(main);
+        await Assert.That(Sut.ReadDossierPage(s_workspace, Index, dossier, revision, subpage).Markdown).IsEqualTo("Subpage body");
+        await Assert.That(await db.Database.SqlQueryRaw<string>("SELECT \"table\" AS Value FROM pragma_foreign_key_check").ToArrayAsync(cancellationToken)).IsEmpty();
+    }
+
+    /// <summary>
+    /// Refuses to rebuild an extended table and preserves its populated extension and migration history.
+    /// </summary>
+    [Test]
+    [Arguments("IndexDossiers")]
+    [Arguments("IndexDossierRevisions")]
+    [Arguments("IndexRecordings")]
+    public async Task Upgrade_ExtendedRebuildTable_PreservesPopulatedColumn(string table, CancellationToken cancellationToken)
+    {
+        const string previousMigration = SchemaUpgradeFixture.BeforeWorkspaceIdentities;
+        string path = Database;
+        await SchemaUpgradeFixture.PrepareAsync(path, previousMigration, cancellationToken);
+        await using EpicDbContext db = EpicDbContextFactory.Create(path);
+        await SeedHistoricalDossierAsync(db, path, cancellationToken);
+
+        // These names are the three fixed table cases above.
+        string alter = $"ALTER TABLE {table} ADD COLUMN ExtraValue TEXT; UPDATE {table} SET ExtraValue = 'retained';";
+        await db.Database.ExecuteSqlRawAsync(alter, cancellationToken);
+
+        SqliteSchemaException error = (await Assert.That(() => EpicDatabaseMigrator.ApplyAsync(path, cancellationToken).AsTask())
+            .ThrowsExactly<SqliteSchemaException>())!;
+        await Assert.That(error.Message).Contains($"Unexpected database column {table}.ExtraValue.", StringComparison.Ordinal);
+        await Assert.That((await db.Database.GetAppliedMigrationsAsync(cancellationToken)).Last()).IsEqualTo(previousMigration);
+        string select = $"SELECT DISTINCT ExtraValue AS Value FROM {table}";
+        await Assert.That(await db.Database.SqlQueryRaw<string>(select).SingleAsync(cancellationToken)).IsEqualTo("retained");
+    }
+
+    private static async Task<(Guid Dossier, Guid Revision, Guid Main, Guid Subpage)> SeedHistoricalDossierAsync(
+        EpicDbContext db, string path, CancellationToken cancellationToken)
+    {
+        var dossier = Guid.NewGuid();
+        var revision = Guid.NewGuid();
+        var main = Guid.NewGuid();
+        var mainRevision = Guid.NewGuid();
+        var subpage = Guid.NewGuid();
+        var subpageRevision = Guid.NewGuid();
+        string workspace = s_workspace.ToString("D");
+        string organization = WorkspaceCatalogScope.OrganizationId.ToString("D");
+        var store = new IndexTestStore(path, new SqliteWorkspaceCatalogQueryService(path));
+        db.InsertWorkspace(workspace, organization, "migration", "Migration");
+        store.CreateIndex(new KnowledgeIndex(s_workspace, Index, "Research", ""), cancellationToken);
+        await db.Database.ExecuteSqlAsync($"""
+            INSERT INTO IndexDossiers (DossierId, WorkspaceId, IndexKey) VALUES ({dossier.ToString("D")}, {workspace}, {Index});
+            INSERT INTO IndexRecordings (RecordingId, DossierId) VALUES ({main.ToString("D")}, {dossier.ToString("D")}), ({subpage.ToString("D")}, {dossier.ToString("D")});
+            INSERT INTO IndexRecordingRevisions
+                (DossierId, RecordingRevisionId, RecordingId, Title, Markdown, Embeds, CreatedAtUtc)
+                VALUES ({dossier.ToString("D")}, {mainRevision.ToString("D")}, {main.ToString("D")}, 'Main', 'Main body', '[]', '2026-01-03T00:00:00Z'),
+                       ({dossier.ToString("D")}, {subpageRevision.ToString("D")}, {subpage.ToString("D")}, 'Subpage', 'Subpage body', '[]', '2026-01-03T00:00:00Z');
+            INSERT INTO IndexDossierRevisions
+                (RevisionId, DossierId, MainRecordingRevisionId, Sequence, Title, Description, ExecutiveSummary, RequestHash)
+                VALUES ({revision.ToString("D")}, {dossier.ToString("D")}, {mainRevision.ToString("D")}, 1, 'Retained dossier', 'Description', 'Summary', 'legacy');
+            INSERT INTO IndexDossierPageLinks
+                (RevisionId, Position, DossierId, RecordingRevisionId, WhenToRead, ParentPageId)
+                VALUES ({revision.ToString("D")}, 0, {dossier.ToString("D")}, {subpageRevision.ToString("D")}, 'After the main page', {main.ToString("D")});
+            """, cancellationToken);
+        return (dossier, revision, main, subpage);
+    }
+
+    [Test]
+    public async Task DossierIdentitiesAndSourceRevisions_AreIndependentInEachWorkspace()
+    {
+        // Arrange
+        (string path, IndexTestStore store) = await PrepareAsync(_directory);
+        var otherWorkspace = Guid.NewGuid();
+        await using EpicDbContext db = EpicDbContextFactory.Create(path);
+        db.InsertWorkspace(otherWorkspace.ToString("D"), WorkspaceCatalogScope.OrganizationId.ToString("D"), "other", "Other");
+        var limitedStore = new IndexTestStore(path, new SqliteWorkspaceCatalogQueryService(path, WorkspaceAccess.Only(otherWorkspace)));
+        limitedStore.CreateIndex(new KnowledgeIndex(otherWorkspace, Index, "Other index", ""), CancellationToken.None);
+        var other = new IndexDossiers(limitedStore);
+        DossierDraft draft = UncitedDraft();
+        DossierEntry original = Sut.SaveDossier(s_workspace, Index, draft, CancellationToken.None);
+
+        // Act
+        DossierEntry independent = other.SaveDossier(otherWorkspace, Index, draft with { Title = "Other dossier" }, CancellationToken.None);
+
+        // Assert
+        await Assert.That(independent.Id).IsEqualTo(original.Id);
+        await Assert.That(independent.RevisionId).IsEqualTo(original.RevisionId);
+        await Assert.That(independent.Title).IsEqualTo("Other dossier");
+        await Assert.That(Sut.ReadDossier(s_workspace, Index, original.Id, original.RevisionId).Dossier).IsEqualTo(original);
+        await Assert.That(other.ReadDossier(otherWorkspace, Index, independent.Id, independent.RevisionId).Dossier).IsEqualTo(independent);
+
+        var upload = Guid.NewGuid();
+        DossierEntry firstUpload = Attach(Sut, s_workspace, "Original source.");
+        DossierEntry secondUpload = Attach(other, otherWorkspace, "Other source.");
+        await Assert.That(firstUpload.RevisionId).IsEqualTo(secondUpload.RevisionId);
+        await Assert.That(Attach(other, otherWorkspace, "Other source.")).IsEqualTo(secondUpload);
+        await Assert.That(store.ReadDossierActivity(s_workspace, Index, original.Id, null, 2).Select(item => item.RevisionId))
+            .IsEquivalentTo([upload, original.RevisionId], CollectionOrdering.Matching);
+        await Assert.That((other.ReadDossier(otherWorkspace, Index, independent.Id, upload).Sources).Length).IsEqualTo(1);
+
+        DossierEntry Attach(IndexDossiers dossiers, Guid workspace, string markdown) =>
+            dossiers.UploadDossierSource(workspace, Index, draft.DossierId, upload, null, "Evidence.md",
+                Convert.ToBase64String(Encoding.UTF8.GetBytes(markdown)), null, null, CancellationToken.None);
+    }
+
+    /// <summary>
+    /// Keeps independent dossier revisions from reserving the same caller identity or claiming a different workspace.
+    /// </summary>
+    [Test]
+    public async Task DossierRevision_WorkspaceAndCallerIdentityAreEnforcedBySqlite(CancellationToken cancellationToken)
+    {
+        // Arrange
+        (string path, _) = await PrepareAsync(_directory);
+        string firstRevisionId = Sut.SaveDossier(s_workspace, Index, UncitedDraft(), cancellationToken).RevisionId.ToString("D");
+        string secondRevisionId = Sut.SaveDossier(s_workspace, Index, UncitedDraft(), cancellationToken).RevisionId.ToString("D");
+        string workspace = s_workspace.ToString("D");
+        string otherWorkspace = Guid.NewGuid().ToString("D");
+        await using EpicDbContext db = EpicDbContextFactory.Create(path);
+        db.InsertWorkspace(otherWorkspace, WorkspaceCatalogScope.OrganizationId.ToString("D"), "other", "Other");
+
+        // Act
+        SqliteException duplicate = (await Assert.That(() => db.Database.ExecuteSqlAsync($"""
+            UPDATE IndexDossierRevisions SET PublicId = {firstRevisionId}
+            WHERE WorkspaceId = {workspace} AND PublicId = {secondRevisionId};
+            """, cancellationToken)).ThrowsExactly<SqliteException>())!;
+        SqliteException foreignWorkspace = (await Assert.That(() => db.Database.ExecuteSqlAsync($"""
+            UPDATE IndexDossierRevisions SET WorkspaceId = {otherWorkspace}
+            WHERE WorkspaceId = {workspace} AND PublicId = {secondRevisionId};
+            """, cancellationToken)).ThrowsExactly<SqliteException>())!;
+
+        // Assert
+        await Assert.That(duplicate.SqliteExtendedErrorCode).IsEqualTo(2067);
+        await Assert.That(foreignWorkspace.SqliteExtendedErrorCode).IsEqualTo(787);
     }
 
     [Test]

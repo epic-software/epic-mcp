@@ -13,8 +13,9 @@ internal sealed class DossierRecordingRevisionConfiguration : IEntityTypeConfigu
     public void Configure(EntityTypeBuilder<DossierRecordingRevisionRow> builder)
     {
         builder.ToTable("IndexRecordingRevisions");
-        builder.HasKey(row => new { row.DossierId, row.RecordingRevisionId });
-        builder.HasOne<DossierRecordingRow>().WithMany().HasForeignKey(row => new { row.DossierId, row.RecordingId })
-            .HasPrincipalKey(page => new { page.DossierId, page.RecordingId }).OnDelete(DeleteBehavior.Restrict);
+        builder.Property(row => row.DossierRowId).HasColumnName("DossierId");
+        builder.HasKey(row => new { row.DossierRowId, row.RecordingRevisionId });
+        builder.HasOne<DossierRecordingRow>().WithMany().HasForeignKey(row => new { row.DossierRowId, row.RecordingId })
+            .HasPrincipalKey(page => new { page.DossierRowId, page.RecordingId }).OnDelete(DeleteBehavior.Restrict);
     }
 }

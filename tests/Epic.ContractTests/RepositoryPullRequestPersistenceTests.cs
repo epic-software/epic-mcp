@@ -38,7 +38,7 @@ public sealed class RepositoryPullRequestPersistenceTests : IDisposable
         var database = Path.Combine(_directory.Path, "epic.db");
         await Epic.Testing.TestDatabase.CreateAsync(database);
         (Guid workspaceId, string? id) = await RegisterAsync(database);
-        var store = new SqlitePullRequestReviewStorageService(ReviewAdapters.UnitOfWork(database), new SqliteWorkspaceCatalogQueryService(database));
+        SqlitePullRequestReviewStorageService store = CreateReviewStore(database);
         ReviewSession service = Sut;
         (Guid otherWorkspaceId, string? otherRepositoryId) = await RegisterAsync(database);
 
@@ -87,6 +87,43 @@ public sealed class RepositoryPullRequestPersistenceTests : IDisposable
         await Assert.That(() => restarted.ReviewAsync(workspaceId, id, Source.Pull(7).Identity, CancellationToken.None)).ThrowsExactly<PullRequestAccessException>();
         await using EpicDbContext final = EpicDbContextFactory.Create(database);
         await Assert.That(await RetainedPullRequestsAsync(final)).IsEqualTo(1);
+    }
+
+    /// <summary>
+    /// A caller-supplied policy survives Workspace registration and governs both retained PR reads.
+    /// </summary>
+    [Test]
+    public async Task RetainedReviews_CustomAssignmentsHideRepositoryFromListAndDetail(CancellationToken cancellationToken)
+    {
+        string database = Path.Combine(_directory.Path, "epic.db");
+        await Epic.Testing.TestDatabase.CreateAsync(database, cancellationToken);
+        (Guid workspaceId, string repositoryId) = await RegisterAsync(database);
+        PullRequestLocatorDto identity = Source.Pull(42).Identity;
+        await Sut.ReviewAsync(workspaceId, repositoryId, identity, cancellationToken);
+        await Assert.That(await Sut.ReviewsAsync(workspaceId)).HasSingleItem();
+
+        var services = new ServiceCollection();
+        var assignments = new NoAssignments();
+        services.AddSingleton<IWorkspaceRepositoryAssignments>(assignments);
+        services.AddReviewsPersistence(database);
+        services.AddWorkspacePersistence(database);
+        services.AddSingleton<IGitOriginQueryService>(new Origin());
+        services.AddSingleton<IPullRequestQueryService>(_source);
+        services.AddSingleton<IPullRequestReviewService, PullRequestReviews>();
+
+        await using ServiceProvider provider = services.BuildServiceProvider();
+        IPullRequestReviewService reviews = provider.GetRequiredService<IPullRequestReviewService>();
+
+        await Assert.That(provider.GetRequiredService<IWorkspaceRepositoryAssignments>()).IsSameReferenceAs(assignments);
+        await Assert.That(await reviews.ListAsync(workspaceId, cancellationToken)).IsEmpty();
+        await Assert.That(() => reviews.DetailAsync(workspaceId, Guid.Parse(repositoryId), identity, cancellationToken))
+            .ThrowsExactly<PullRequestAccessException>();
+    }
+
+    private sealed class NoAssignments : IWorkspaceRepositoryAssignments
+    {
+        public IReadOnlyList<RepositoryCheckout> ListRepositories(Guid workspaceId, Guid? organizationId = null,
+            CancellationToken cancellationToken = default) => [];
     }
 
     [Test]
@@ -212,7 +249,7 @@ public sealed class RepositoryPullRequestPersistenceTests : IDisposable
         var probe = new CommentProbe();
         var publisher = new FindingCommentService(host.GetRequiredService<IFindingPublicationTargetReader>(),
             host.GetRequiredService<IFindingCommentPublicationStorage>(), host.GetRequiredService<IWorkspaceCatalogQueryService>(),
-            new Origin(), probe, TimeProvider.System);
+            host.GetRequiredService<IWorkspaceRepositoryAssignments>(), new Origin(), probe, TimeProvider.System);
         var command = new PostFindingComment(workspace, finding.Id, "transfer-revision", Guid.NewGuid(), "Original comment");
 
         // Act
@@ -267,7 +304,7 @@ public sealed class RepositoryPullRequestPersistenceTests : IDisposable
         var database = Path.Combine(_directory.Path, "epic.db");
         await Epic.Testing.TestDatabase.CreateAsync(database);
         (Guid workspaceId, string? id) = await RegisterAsync(database, Guid.NewGuid());
-        var store = new SqlitePullRequestReviewStorageService(ReviewAdapters.UnitOfWork(database), new SqliteWorkspaceCatalogQueryService(database));
+        SqlitePullRequestReviewStorageService store = CreateReviewStore(database);
 
         // Act
         PullRequestReviewReference[] actual = await store.ListAsync(workspaceId, CancellationToken.None);
@@ -296,7 +333,7 @@ public sealed class RepositoryPullRequestPersistenceTests : IDisposable
         {
             await db.Database.ExecuteSqlAsync($"DELETE FROM WorkspaceRepositories WHERE RepositoryId = {repositoryId}");
         }
-        PullRequestAccessException error = (await Assert.That(() => new SqlitePullRequestReviewStorageService(ReviewAdapters.UnitOfWork(database), new SqliteWorkspaceCatalogQueryService(database))
+        PullRequestAccessException error = (await Assert.That(() => CreateReviewStore(database)
             .SelectForReviewAsync(workspaceId, Guid.Parse(repositoryId), DomainPull(Source.Pull(42)), CancellationToken.None)).ThrowsExactly<PullRequestAccessException>())!;
         await Assert.That(error.Message).IsEqualTo("The repository is no longer registered in this workspace.");
         await using EpicDbContext reopened = EpicDbContextFactory.Create(database);
@@ -361,7 +398,7 @@ public sealed class RepositoryPullRequestPersistenceTests : IDisposable
             await db.Database.ExecuteSqlAsync($"UPDATE RepositoryRemotes SET ProviderIdentity = NULL WHERE RepositoryId = {repository}");
         }
 
-        var store = new SqlitePullRequestReviewStorageService(ReviewAdapters.UnitOfWork(database), new SqliteWorkspaceCatalogQueryService(database));
+        SqlitePullRequestReviewStorageService store = CreateReviewStore(database);
 
         // Act
         Func<Task> act = () =>
@@ -417,7 +454,7 @@ public sealed class RepositoryPullRequestPersistenceTests : IDisposable
     private sealed class ReviewSession(string database, IGitOriginQueryService origin, IPullRequestQueryService source)
     {
         private readonly RepositoryPullRequests _browsing = new(new SqliteWorkspaceCatalogQueryService(database), origin, source);
-        private readonly SqlitePullRequestReviewStorageService _store = new(ReviewAdapters.UnitOfWork(database), new SqliteWorkspaceCatalogQueryService(database));
+        private readonly SqlitePullRequestReviewStorageService _store = CreateReviewStore(database);
         public Task<RepositoryPullRequestCatalog[]> ListAsync(Guid workspaceId, CancellationToken token) => _browsing.ListAsync(workspaceId, token);
         public Task<PullRequestReviewReference[]> ReviewsAsync(Guid workspaceId) => _store.ListAsync(workspaceId, CancellationToken.None);
         public Task<PullRequestSummary> ReviewAsync(Guid workspaceId, string repositoryId, PullRequestLocatorDto identity, CancellationToken token) =>
@@ -485,5 +522,10 @@ public sealed class RepositoryPullRequestPersistenceTests : IDisposable
         internal static PullRequestSnapshotDto Pull(int? number, string repository = "native-repository", string? externalReference = null) =>
             new(new("ado", "https://dev.azure.com/example", repository), number, externalReference, null,
             "refs/heads/fix", "refs/heads/main", "Fix " + number, "Active", false, "Author", null, null, null, DateTimeOffset.UtcNow);
+    }
+    private static SqlitePullRequestReviewStorageService CreateReviewStore(string database)
+    {
+        var catalog = new SqliteWorkspaceCatalogQueryService(database);
+        return new SqlitePullRequestReviewStorageService(ReviewAdapters.UnitOfWork(database), catalog, catalog);
     }
 }

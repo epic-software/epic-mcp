@@ -43,6 +43,15 @@
 - A confirmed PR comment receipt survives stale detail and write responses. Definite tool rejection shows the reason and leaves the draft editable.
 - A successful Index catalog load clears a previous failure when the module becomes active again.
 
+## Host and workspace contracts
+
+- The HTTP UI uses the single loopback endpoint selected by its host setting. Published tests cover inherited listener configuration.
+- The registered Workspace open and create tools pass request cancellation through to registration storage.
+- Workspace catalog access reports database read failures as unavailable and identifies invalid retained registrations separately. Reviews translates both to its unavailable outcome.
+- Reviews composition uses the Workspace catalog for assignments by default and accepts an explicit assignment reader.
+- Workspace registration checks cancellation while reading checkout rows. The Reviews composition preserves a caller-supplied assignment reader and uses its policy to raise, list, decide and publish reviews, admit Findings in limited hosts, and read retained pull requests.
+- Designer and Index isolate caller identities by workspace. SQLite contract tests verify independent writes and retries across workspaces, database rejection of duplicate revision IDs within one workspace, and rejection of revisions assigned to a different workspace from their dossier. Schema upgrade tests preserve dossier IDs, page pins, Designer updates and Index upload receipts, retry after a failed migration history write, preserve a later migration already committed by another preparer, and refuse a rebuild that would discard an extra populated column. [Deployment safeguards](../docs/security-configuration.md)
+
 ## Index SQL query contract
 
 - Dossier activity reads use the requested limit and an exclusive sequence cursor. The browser validates non-null activity timestamps before formatting them, with null reserved for unknown dates. Activity reads retain attachments from each saved revision in filename and document identity order.

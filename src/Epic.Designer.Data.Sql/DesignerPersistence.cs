@@ -10,7 +10,7 @@ namespace Epic.Designer.Data.Sql;
 public static class DesignerPersistence
 {
     // The newest migration that changes a Designer table. Raise it with every such migration.
-    private const string RequiredMigration = "AddScenarioPlacementAndRelationshipVersion";
+    private const string RequiredMigration = "ScopeCallerIdentitiesToWorkspaces";
 
     /// <summary>
     /// Binds the Designer store to its operation context factory.

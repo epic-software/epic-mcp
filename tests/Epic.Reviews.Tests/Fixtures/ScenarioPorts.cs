@@ -12,6 +12,9 @@ namespace Epic.Reviews.Tests;
 /// </summary>
 internal sealed class ScenarioCatalog : IWorkspaceCatalogQueryService
 {
+    public WorkspaceAccess Access { get; set; } = WorkspaceAccess.Unrestricted;
+    internal bool AssignRepository { get; set; } = true;
+
     internal ConcurrentQueue<(Guid WorkspaceId, Guid? OrganizationId, CancellationToken Token)> MembershipReads { get; } = new();
     private static readonly Guid s_organization = Guid.Parse("f93a21a4-948c-4871-b3be-ed1deee00004");
 
@@ -35,7 +38,7 @@ internal sealed class ScenarioCatalog : IWorkspaceCatalogQueryService
             throw new InvalidOperationException("Unexpected workspace destination.");
         }
 
-        return workspaceId == ReviewsScenario.Workspace && (organizationId is null || organizationId == s_organization)
+        return AssignRepository && workspaceId == ReviewsScenario.Workspace && (organizationId is null || organizationId == s_organization)
             ? [new(workspaceId, "Reviews", ReviewsScenario.Repository, "Repository", "REPO", null)] : [];
     }
 
