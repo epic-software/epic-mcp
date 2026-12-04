@@ -2,6 +2,7 @@ import { readFile } from "node:fs/promises"
 import { expect, test, type Page } from "@playwright/test"
 import { rolldown } from "rolldown"
 import { startMcpApp } from "../../../../scripts/browser/start-mcp-app.mjs"
+import type { ScenarioNarrative } from "../../src/designer/scenario-model"
 
 // Chromium quantizes the intersection of fractional CSS pixels.
 const fullViewportRatio = 0.99999
@@ -380,7 +381,7 @@ test("Designer preserves multiline narrative entries when editing the same list 
   const app = page.frameLocator("iframe")
   await app.getByRole("navigation", { name: "Scenarios" }).getByRole("button", { name: "External order", exact: true }).click()
   const original = ["Keep the header\r\n\r\nand footer together.", "Order data is available."]
-  const savedNarrative = () => page.evaluate(() => JSON.parse(document.documentElement.dataset.savedNarrative ?? "{}"))
+  const savedNarrative = () => page.evaluate(() => JSON.parse(document.documentElement.dataset.savedNarrative ?? "{}") as ScenarioNarrative)
 
   await app.getByRole("button", { name: "Edit scenario" }).click()
   const editor = app.getByRole("dialog", { name: "Edit scenario" })

@@ -282,7 +282,7 @@ if (params.has("view")) {
         const titles = { "17": "Link an earlier work item", "42": "Accept updated orders", "43": "Record the order source" }
         const id = args.locator as keyof typeof titles
         if (!Object.hasOwn(titles, id)) throw new Error("Unexpected work-item locator.")
-        if (workItemLinkRelease) {
+        if (workItemLinkRelease !== undefined) {
           document.body.dataset.pendingWorkItemLink = id
           await workItemLinkRelease
           if (params.has("rejectWorkItemLink")) {
@@ -380,7 +380,7 @@ if (params.has("view")) {
       if (failIndexCatalog) {
         return { isError: true, content: [{ type: "text", text: "Index is temporarily unavailable." }] }
       }
-      if (catalogRelease) {
+      if (catalogRelease !== undefined) {
         document.documentElement.dataset.catalogRequested = "true"
         await catalogRelease
       }

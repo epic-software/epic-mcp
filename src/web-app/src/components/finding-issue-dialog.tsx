@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useRef, useSyncExternalStore } from "react"
+import { useEffect, useRef, useState, useSyncExternalStore } from "react"
 import { ExternalLinkFallback } from "@epic/web-ui/components/external-link-fallback"
 import { useExternalLink } from "@/hooks/use-external-link"
 import { Button } from "@/components/ui/button"
@@ -26,7 +26,8 @@ export function FindingIssueDialog(props: FindingIssueActions & { detail: Findin
   const link = useExternalLink(props.openLink)
   const title = useRef<HTMLInputElement>(null)
   const result = useRef<HTMLParagraphElement>(null)
-  const draft = useMemo(() => {
+  // FindingDetailPage keys the dialog by Finding and revision so a refresh keeps the draft for the same evidence.
+  const [draft] = useState(() => {
     const key = "epic:issue-attempt:" + detail.finding.id
     let previous: OpenFindingIssue | null = null
     try { previous = JSON.parse(sessionStorage.getItem(key) ?? "null") } catch { /* Storage is optional in embedded hosts. */ }
@@ -40,7 +41,7 @@ export function FindingIssueDialog(props: FindingIssueActions & { detail: Findin
         } catch { /* The mounted draft still owns the exact command. */ }
       },
     })
-  }, [detail.finding.id, detail.content.id])
+  })
   const state = useSyncExternalStore(draft.subscribe, draft.snapshot)
   const sending = state.phase === "sending"
   const repositoryUrl = state.repositoryUrl ?? state.target?.webUrl

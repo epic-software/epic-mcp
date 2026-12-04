@@ -47,6 +47,7 @@ export function ChangesPage({ gateway, repositories, onNavigationChange }: { gat
     onNavigationChange?.({ repositoryId, repositoryName, headCommit, headError, onSelect: resetComparison })
   }, [onNavigationChange, repositoryId, repositoryName, resetComparison])
   useEffect(() => () => onNavigationChange?.(undefined), [onNavigationChange])
+  // biome-ignore lint/correctness/useExhaustiveDependencies(refresh): Refresh re-reads HEAD for the same repository and comparison.
   useEffect(() => {
     if (!repositoryId || comparison !== "againstCommit" || selectedCommit) return
     const controller = new AbortController()

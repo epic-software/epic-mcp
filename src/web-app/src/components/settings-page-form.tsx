@@ -16,6 +16,7 @@ export function SettingsPageForm({ page, gateway, onSavingChange }: { page: Sett
   const [saving, setSaving] = useState(false)
   const [attempt, setAttempt] = useState(0)
   const saveRequest = useRef<AbortController | null>(null)
+  // biome-ignore lint/correctness/useExhaustiveDependencies(attempt): Retry reloads values for the same settings page.
   useEffect(() => {
     const controller = new AbortController()
     setError(undefined)
