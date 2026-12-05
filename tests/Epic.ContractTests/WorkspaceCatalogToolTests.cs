@@ -51,6 +51,24 @@ public sealed class WorkspaceCatalogToolTests : IDisposable
             """[{"id":"7c9e6679-7425-40de-944b-e07fc1f90ae7","name":"Repository","shortKey":"REPO"}]}]}""");
     }
 
+    /// <summary>
+    /// The catalog result has the shape the tool's output schema promises to a client.
+    /// </summary>
+    /// <param name="cancellationToken">Cancels the calls when the test run stops.</param>
+    [Test]
+    public async Task Read_RegisteredWorkspace_MatchesTheDeclaredOutputSchema(CancellationToken cancellationToken)
+    {
+        // Arrange
+        await SeedAsync();
+        Tool tool = (await ToolSurface.ListAsync(new WorkspaceCatalogModule(), cancellationToken: cancellationToken)).Single();
+
+        // Act
+        CallToolResult actual = await Sut(cancellationToken);
+
+        // Assert
+        await Assert.That(ToolSurface.ResultProblems(tool, actual)).IsEmpty();
+    }
+
     private async Task SeedAsync()
     {
         await TestDatabase.CreateAsync(DatabasePath);
