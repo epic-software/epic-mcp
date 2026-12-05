@@ -292,7 +292,7 @@ internal sealed class WireFixture : IAsyncDisposable
         builder.Logging.ClearProviders();
         builder.Services.AddSingleton<ICapabilityAuthorization>(new Epic.Mcp.Host.CapabilityAuthorization(null));
         IMcpServerBuilder mcp = builder.Services.AddMcpServer().WithStreamServerTransport(input.Reader.AsStream(), output.Writer.AsStream())
-            .WithToolBoundary();
+            .WithToolBoundary().WithAppResourceBoundary();
         var storage = new TemporaryDirectory();
         string path = Path.Combine(storage.Path, module.Id + ".db");
         if (module is Epic.Modules.Reviews.ReviewsModule)

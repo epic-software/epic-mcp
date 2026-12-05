@@ -132,9 +132,9 @@ public sealed class WorkspaceAppTests
         await Assert.That(display["availableDisplayModes"]!.AsArray().Select(mode => mode!.GetValue<string>())).IsEquivalentTo(new[] { "inline", "fullscreen" }, CollectionOrdering.Matching);
 
         const string rendererUri = "epic://workspace/mermaid.js";
-        TextResourceContents renderer = (await Assert.That((await server.Client.ReadResourceAsync(rendererUri)).Contents.Single()).IsTypeOf<TextResourceContents>())!;
-        await Assert.That(renderer.MimeType).IsEqualTo("text/javascript");
-        await Assert.That(string.IsNullOrWhiteSpace(renderer.Text)).IsFalse();
+        McpProtocolException renderer = (await Assert.That(() => server.Client.ReadResourceAsync(rendererUri).AsTask()).ThrowsExactly<McpProtocolException>())!;
+        await Assert.That(renderer.ErrorCode).IsEqualTo(McpErrorCode.InvalidParams);
+        await Assert.That(renderer.Message).Contains("This client did not declare MCP Apps support, so the resource is not offered here.", StringComparison.Ordinal);
     }
 
     [Test]

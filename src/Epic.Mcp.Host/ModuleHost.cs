@@ -52,7 +52,7 @@ public static class ModuleHost
             builder.Services.AddSingleton<ICapabilityAuthorization>(authorization);
             builder.Services.AddSingleton(registry);
             builder.Services.AddSingleton<ICapabilityAvailability>(registry);
-            IMcpServerBuilder mcp = builder.Services.AddMcpServer().WithStdioServerTransport().WithToolBoundary();
+            IMcpServerBuilder mcp = builder.Services.AddMcpServer().WithStdioServerTransport().WithToolBoundary().WithAppResourceBoundary();
             foreach (IMcpModule item in modules)
             {
                 try
