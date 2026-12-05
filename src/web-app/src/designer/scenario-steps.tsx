@@ -1,18 +1,17 @@
 import { useState, type FormEvent } from "react"
-import type { App } from "@modelcontextprotocol/ext-apps"
 import { Pencil, Plus } from "lucide-react"
 import { Button } from "@epic/web-ui/components/button"
 import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from "@epic/web-ui/components/dialog"
 import { Input } from "@epic/web-ui/components/input"
 import { Textarea } from "@epic/web-ui/components/textarea"
-import { callDesigner, useDesignerData } from "./designer-gateway"
+import { type DesignerGateway, useDesignerData } from "./designer-gateway"
 import type { FlowResult, ProcessStep as Step } from "./designer-payloads"
 import type { ScenarioScope } from "./scenario-model"
 
-export function ScenarioSteps({ app, scope, flowId }: {
-  app: App; scope: ScenarioScope; flowId: string
+export function ScenarioSteps({ gateway, scope, flowId }: {
+  gateway: DesignerGateway; scope: ScenarioScope; flowId: string
 }) {
-  const [result, setResult] = useDesignerData(app, "designer_flow_read", { ...scope, flowId })
+  const [result, setResult] = useDesignerData(gateway, "flow", { ...scope, flowId })
   const [editing, setEditing] = useState(false)
   const flow = result?.data
   const steps = flow?.steps.filter(step => !step.retiredAtUtc).sort((a, b) => a.position - b.position) ?? []
@@ -37,13 +36,13 @@ export function ScenarioSteps({ app, scope, flowId }: {
       </Button>}
     </div>
     {stepList}
-    {editing && flow && <StepEditor app={app} scope={scope} flow={flow.flow} initial={steps} childPositions={flow.directChildPositions}
+    {editing && flow && <StepEditor gateway={gateway} scope={scope} flow={flow.flow} initial={steps} childPositions={flow.directChildPositions}
       onClose={() => setEditing(false)} onSaved={data => { setResult({ data }); setEditing(false) }} />}
   </section>
 }
 
-function StepEditor({ app, scope, flow, initial, childPositions, onClose, onSaved }: {
-  app: App
+function StepEditor({ gateway, scope, flow, initial, childPositions, onClose, onSaved }: {
+  gateway: DesignerGateway
   scope: ScenarioScope
   flow: FlowResult["flow"]
   initial: Step[]
@@ -72,7 +71,7 @@ function StepEditor({ app, scope, flow, initial, childPositions, onClose, onSave
     setError("")
 
     try {
-      onSaved(await callDesigner(app, "designer_flow_save", { request: {
+      onSaved(await gateway.call("saveFlow", { request: {
         ...scope, id: flowAtOpen.id, name: flowAtOpen.name, parentFlowId: flowAtOpen.parentFlowId, position: flowAtOpen.position,
         expectedVersion: flowAtOpen.structureVersion,
         steps: steps.map(({ id, label, description, position }) => ({ id, label, description, position })),

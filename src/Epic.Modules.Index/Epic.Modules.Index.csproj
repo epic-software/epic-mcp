@@ -19,6 +19,6 @@
   </ItemGroup>
   <Target Name="BuildIndexUi" BeforeTargets="PrepareForBuild" DependsOnTargets="RestoreEpicWebDependencies"
           Inputs="@(IndexUiSource)" Outputs="$(IndexUiDir)/dist/index.html;$(IndexUiDir)/dist/mermaid.js">
-    <Exec WorkingDirectory="$(EpicWebRoot)" Command="npm run build --workspace epic-index-ui" />
+    <Exec WorkingDirectory="$(EpicWebRoot)" Command="npm run build --workspace @epic/index-ui" />
   </Target>
 </Project>

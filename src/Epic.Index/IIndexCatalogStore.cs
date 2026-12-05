@@ -8,9 +8,14 @@ namespace Epic.Index;
 public interface IIndexCatalogStore
 {
     /// <summary>
-    /// Reads a consistent view of destinations and uploads.
+    /// Reads the destinations available for navigation.
     /// </summary>
     IndexCatalog Catalog();
+
+    /// <summary>
+    /// Reads a consistent view of folders and uploads within a single index.
+    /// </summary>
+    IndexSources Sources(Guid workspaceId, string shortKey);
 
     /// <summary>
     /// Persists an admitted index under a registered workspace.

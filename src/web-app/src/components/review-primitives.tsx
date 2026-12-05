@@ -76,7 +76,7 @@ export function PublicationBadge({ status }: { status: PublicationStatus }) {
           "size-1.5 rounded-full",
           status === "Posted"
             ? "bg-emerald-600 dark:bg-emerald-400"
-            : status === "Needs linking"
+            : status === "History unavailable"
               ? "bg-amber-600 dark:bg-amber-400"
               : "bg-muted-foreground/60",
         )}

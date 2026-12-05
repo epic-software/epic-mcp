@@ -2,8 +2,8 @@ import { useEffect, useMemo, useState, type MouseEvent } from "react"
 import createDOMPurify from "dompurify"
 import { marked } from "marked"
 
-import { highlightCode } from "../code-highlighting.mjs"
-import { externalHttpUrl } from "../links.mjs"
+import { highlightCode } from "../code-highlighting.ts"
+import { externalHttpUrl } from "../links.ts"
 import { ExternalLinkFallback } from "./external-link-fallback"
 
 const renderer = new marked.Renderer()

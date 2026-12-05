@@ -1,6 +1,6 @@
 import assert from "node:assert/strict"
 import { test } from "node:test"
-import { externalHttpUrl } from "../../web-ui/links.mjs"
+import { externalHttpUrl } from "@epic/web-ui/links"
 
 test("Markdown citations admit HTTP and HTTPS URLs with their path, query and fragment", () => {
   for (const href of ["https://example.com/research?q=testing#results", "http://example.com:8080/report"])

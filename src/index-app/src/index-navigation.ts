@@ -2,12 +2,9 @@ export type Workspace = { id: string; name: string; code: string }
 export type KnowledgeIndex = { workspaceId: string; shortKey: string; title: string; description: string }
 export type IndexFolder = { id: string; workspaceId: string; indexKey: string; name: string }
 export type IndexDocument = { id: string; folderId: string; title: string; description: string; originalFileName: string }
-export type IndexCatalog = {
-  workspaces: Workspace[]
-  indexes: KnowledgeIndex[]
-  folders: IndexFolder[]
-  documents: IndexDocument[]
-}
+export type IndexScope = Pick<KnowledgeIndex, "workspaceId" | "shortKey">
+export type IndexCatalog = { workspaces: Workspace[]; indexes: KnowledgeIndex[] }
+export type IndexSources = { folders: IndexFolder[]; documents: IndexDocument[] }
 
 export type IndexLocation =
   | { view: "home"; preferredWorkspaceId?: string }
@@ -18,14 +15,17 @@ export type IndexLocation =
 export type IndexDestination = "workspace" | "index" | "upload"
 export type IndexCrumb = { title: string; destination?: IndexDestination }
 
-export function indexKey(index: KnowledgeIndex) {
+export function indexKey(index: IndexScope) {
   return index.workspaceId + "/" + index.shortKey
 }
 
-export function indexDocuments(catalog: IndexCatalog, index: KnowledgeIndex) {
-  const folders = catalog.folders.filter((item) => item.workspaceId === index.workspaceId && item.indexKey === index.shortKey)
+const emptySources: IndexSources = { folders: [], documents: [] }
+
+export function indexDocuments(sources: IndexSources | undefined, index: IndexScope) {
+  if (!sources) return emptySources
+  const folders = sources.folders.filter((item) => item.workspaceId === index.workspaceId && item.indexKey === index.shortKey)
   const folderIds = new Set(folders.map((folder) => folder.id))
-  return { folders, documents: catalog.documents.filter((item) => folderIds.has(item.folderId)) }
+  return { folders, documents: sources.documents.filter((item) => folderIds.has(item.folderId)) }
 }
 
 export function indexView(catalog: IndexCatalog | undefined, location: IndexLocation) {
@@ -37,17 +37,21 @@ export function indexView(catalog: IndexCatalog | undefined, location: IndexLoca
   const workspace = requestedWorkspace ?? (location.view === "home" || !workspaceId ? catalog?.workspaces[0] : undefined)
   const indexes = catalog?.indexes.filter((item) => item.workspaceId === workspace?.id) ?? []
   const dossierIndexes = location.view === "index" && index ? [index] : indexes
-  const { folders, documents } = catalog && index ? indexDocuments(catalog, index) : { folders: [], documents: [] }
+  return { indexes, dossierIndexes, index, workspace }
+}
+
+export function sourceView(index: KnowledgeIndex | undefined, location: IndexLocation, sources: IndexSources | undefined) {
+  const { folders, documents } = index ? indexDocuments(sources, index) : emptySources
   const activeDocument = location.view === "sources" ? documents.find((item) => item.id === location.documentId) : undefined
 
   const trail: IndexCrumb[] = []
-  if (workspace && index) {
+  if (index) {
     trail.push({ title: index.title, destination: "index" })
     if (location.view === "sources") trail.push({ title: "Sources", destination: activeDocument ? "upload" : undefined })
     if (activeDocument) trail.push({ title: activeDocument.title })
   }
 
-  return { indexes, dossierIndexes, index, workspace, folders, documents, activeDocument, trail }
+  return { folders, documents, activeDocument, trail }
 }
 
 export function indexDestination(destination: IndexDestination, index: KnowledgeIndex): IndexLocation {

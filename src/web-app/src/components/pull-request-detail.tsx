@@ -11,8 +11,8 @@ import { Card, CardContent, CardFooter, CardHeader, CardTitle } from "@/componen
 import { Collapsible, CollapsibleContent, CollapsibleTrigger } from "@/components/ui/collapsible"
 import { Separator } from "@/components/ui/separator"
 import { Tabs, TabsContent, TabsList, TabsTrigger, reviewTabClass, reviewTabCountClass, reviewTabListClass } from "@/components/ui/tabs"
-import type { PullRequestIdentity, RepositoryPullRequestDetail, WorkspaceGateway } from "@/lib/workspace-gateway"
-import { loadPullRequestDetail, type PullRequestSelection } from "@/lib/pull-request-loading"
+import type { PullRequestIdentity, RepositoryPullRequestDetail, PullRequestGateway } from "@/lib/workspace-gateway"
+import type { PullRequestSelection } from "@/lib/pull-request-loading"
 import { formatReviewDate } from "@/lib/finding-navigation"
 import { lineTotals, pullRequestReviewState, reviewerVote } from "@/viewmodels/pull-request-detail"
 
@@ -32,7 +32,7 @@ function LineCount({ value, kind, sign }: { value: number | null; kind: string; 
 
 function PullRequestDetailContent({ detail, openLink }: {
   detail: RepositoryPullRequestDetail
-  openLink: WorkspaceGateway["openExternalLink"]
+  openLink: PullRequestGateway["openExternalLink"]
 }) {
   const data = detail.details
   const pull = data.summary
@@ -175,7 +175,7 @@ function PullRequestDetailContent({ detail, openLink }: {
 }
 
 export function PullRequestDetailPage({ gateway, repositoryId, identity, selection }: {
-  gateway: WorkspaceGateway
+  gateway: Pick<PullRequestGateway, "openExternalLink" | "readPullRequestDetail">
   repositoryId: string
   identity: PullRequestIdentity
   selection?: PullRequestSelection
@@ -188,13 +188,13 @@ export function PullRequestDetailPage({ gateway, repositoryId, identity, selecti
     const controller = new AbortController()
     setDetail(undefined)
     setError("")
-    loadPullRequestDetail(gateway, repositoryId, identity, selection?.summary.isLocal === false, controller.signal).then(value => {
+    void gateway.readPullRequestDetail(repositoryId, identity, controller.signal).then(value => {
       if (!controller.signal.aborted) setDetail(value)
     }, error => {
       if (!controller.signal.aborted) setError(error instanceof Error ? error.message : "Could not load the pull request.")
     })
     return () => controller.abort()
-  }, [gateway, repositoryId, identity, selection, attempt])
+  }, [gateway, repositoryId, identity, attempt])
   if (error) return <div className="m-auto w-full max-w-lg space-y-4 p-6"><Alert variant="destructive"><AlertTriangle /><AlertTitle>Could not open pull request</AlertTitle><AlertDescription>{error}</AlertDescription></Alert><div className="flex gap-2"><Button variant="outline" onClick={() => setAttempt(value => value + 1)}>Try again</Button><Button variant="ghost" asChild><a href="#repositories">Back to repositories</a></Button></div></div>
   if (!detail) return <PullRequestLoading identity={identity} repositoryName={selection?.repositoryName} title={selection?.summary.title} />
   return <PullRequestDetailContent detail={detail} openLink={gateway.openExternalLink} />

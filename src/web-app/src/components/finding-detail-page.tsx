@@ -20,11 +20,11 @@ import {
   RecordDetails,
   SeverityBadge,
 } from "@/components/review-primitives"
+import { excerptLineLabel } from "@/lib/finding-comment"
 import { formatReviewDate, primaryCodeExcerpt } from "@/lib/finding-navigation"
 import type {
   ConcernContentRevisionViewModel,
   FindingDetailViewModel,
-  ReviewRemarkViewModel,
 } from "@/viewmodels/findings"
 
 function FindingSectionTitle({ number, children }: { number: string; children: string }) {
@@ -36,8 +36,10 @@ function FindingSectionTitle({ number, children }: { number: string; children: s
   )
 }
 
-export function ReviewComment({ remark }: { remark: ReviewRemarkViewModel | null }) {
-  if (!remark)
+function ReviewComment({ content }: { content: ConcernContentRevisionViewModel }) {
+  const excerpt = primaryCodeExcerpt(content)
+  const body = content.claimRationale || content.shortDescription
+  if (!body)
     return <EmptyEvidence>No review comment has been supplied.</EmptyEvidence>
 
   return (
@@ -45,14 +47,14 @@ export function ReviewComment({ remark }: { remark: ReviewRemarkViewModel | null
       <div className="space-y-2 border-b bg-muted/40 px-4 py-3 sm:px-5">
         <div className="flex flex-wrap items-center gap-2">
           <h3 className="mr-auto text-xs font-semibold">Suggested review comment</h3>
-          <CopyButton text={remark.body} label="Copy review comment" />
+          <CopyButton text={body} label="Copy review comment" />
         </div>
         <p className="wrap-anywhere font-mono text-[11px] text-muted-foreground">
-          {remark.path ?? "No code placement supplied"} · {remark.lineLabel || "No lines supplied"}
+          {excerpt?.path ?? "No code placement supplied"} · {excerptLineLabel(excerpt) || "No lines supplied"}
         </p>
       </div>
       <blockquote className="whitespace-pre-wrap px-4 py-5 text-sm leading-7 sm:px-5">
-        {remark.body || "No comment body supplied."}
+        {body}
       </blockquote>
     </section>
   )
@@ -75,7 +77,7 @@ function RecordField({
 }
 
 export function FindingRecord({ detail }: { detail: FindingDetailViewModel }) {
-  const { finding, content, remark } = detail
+  const { finding, content } = detail
   return (
     <aside aria-label="Finding record" className="min-w-0 md:sticky md:top-[calc(var(--app-header-height)+5rem)]">
       <Card className="min-w-0 gap-5 p-5 shadow-none">
@@ -91,11 +93,8 @@ export function FindingRecord({ detail }: { detail: FindingDetailViewModel }) {
           </RecordField>
           <RecordField label="Relative path">
             <span className="font-mono text-[11px]">
-              {remark?.path ?? primaryCodeExcerpt(content)?.path ?? "Not supplied"}
+              {primaryCodeExcerpt(content)?.path ?? "Not supplied"}
             </span>
-          </RecordField>
-          <RecordField label="Category draft">
-            {remark?.categoryDraft || "Unassigned"}
           </RecordField>
           <RecordField label={content.reporter || !finding.raisedBy ? "Reporter" : "Source Flag raised by"}>
             {content.reporter?.name ?? finding.raisedBy?.name ?? "Not supplied"}
@@ -171,7 +170,7 @@ export function ConcernSummary({
 
 export function FindingDetailPage({ detail, openLink, ...actions }: FindingIssueActions & { detail: FindingDetailViewModel; openLink: (url: string) => Promise<void> }) {
   const [tab, setTab] = useState("overview")
-  const { finding, content, remark } = detail
+  const { finding, content } = detail
   const primaryCode = primaryCodeExcerpt(content)
   return (
     <article aria-labelledby="finding-title" className="mx-auto w-full min-w-0 max-w-7xl px-4 py-6 sm:px-6">
@@ -267,7 +266,7 @@ export function FindingDetailPage({ detail, openLink, ...actions }: FindingIssue
                 )}
                 <ReviewComment
                   key={finding.id}
-                  remark={remark}
+                  content={content}
                 />
               </section>
             </TabsContent>

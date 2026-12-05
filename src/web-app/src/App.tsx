@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useRef, useState, useSyncExternalStore, type ReactNode } from "react"
+import { Activity, useEffect, useMemo, useRef, useState, useSyncExternalStore, type ReactNode } from "react"
 
 import { changesPage, type ChangesNavigation } from "@/lib/repository-changes"
 import { ChangesPage } from "@/components/changes-page"
@@ -18,7 +18,7 @@ import type {
   ShellViewModel,
 } from "@/viewmodels/app-shell"
 
-import type { ReviewCollection, ReviewGrouping } from "@/viewmodels/findings"
+import type { ReviewGrouping } from "@/viewmodels/findings"
 import { workspaceShell } from "@/viewmodels/app-shell"
 import type { WorkspaceGateway, WorkspaceIdentity } from "@/lib/workspace-gateway"
 
@@ -80,17 +80,13 @@ export function App({ gateway, workspace, workspaces, onSelectWorkspace, reviews
   const review = useReviewFindings(gateway, isReviewPage && reviewsAvailable && Boolean(workspace), reviewRoute?.record)
   const [reviewFilters, setReviewFilters] = useState(emptyReviewFilters)
   const [reviewGrouping, setReviewGrouping] = useState<ReviewGrouping>("severity")
-  const lastReviewCollection = useRef<ReviewCollection>("findings")
   const flagVisit = useRef<{ collection: "flags" | "archive"; ids: string[] }>(null)
-  if (!isReviewPage) lastReviewCollection.current = "findings"
   const record = reviewRoute?.record
   if (record?.kind !== "Flag") flagVisit.current = null
-  if (reviewRoute && !record) lastReviewCollection.current = reviewRoute.collection
   const findingId = record?.kind === "Finding" ? record.id : null
   const detail = findingId ? findingDetail(review.model, findingId) : null
   const flag = record?.kind === "Flag" ? flagDetail(review.model, record.id) : null
   let reviewCollection = reviewRoute?.collection ?? "findings"
-  if (findingId) reviewCollection = review.model.archivedFindingIds.includes(findingId) ? "archive" : lastReviewCollection.current
   if (flag && !flagVisit.current) {
     // A verdict moves the Flag to Archive while the reviewer is still using the opening list.
     const collection = flag.decision ? "archive" : "flags"
@@ -101,7 +97,7 @@ export function App({ gateway, workspace, workspaces, onSelectWorkspace, reviews
   }
   if (flagVisit.current) reviewCollection = flagVisit.current.collection
   const recordIds = flagVisit.current?.ids ?? (detail
-    ? reviewRows(review.model, reviewCollection === "archive" ? "archive" : "findings").filter(row => row.kind === "Finding").map(row => row.id)
+    ? review.model.findings.map(finding => finding.id)
     : [])
   const pullRequestRoute = useMemo(() => parsePullRequestRoute(pageId), [pageId])
   const [pullRequestSelection, setPullRequestSelection] = useState<PullRequestSelection>()
@@ -153,9 +149,12 @@ export function App({ gateway, workspace, workspaces, onSelectWorkspace, reviews
   return (
     <AppShell viewModel={navigation} page={page} workspaceNavigation={{ current: workspace, workspaces, onSelect: selectWorkspace }} displayControl={<>
       {renderDisplayControl?.(detailNavigation)}
-      {record && recordIds.length > 0 && <ReviewDetailNavigation {...record} ids={recordIds} />}
+      {record && recordIds.length > 0 && <ReviewDetailNavigation {...record} ids={recordIds} fromArchive={reviewCollection === "archive"} />}
     </>}>
-      {pageId === "settings" ? <SettingsPage gateway={gateway} />
+      <Activity mode={pageId === "settings" ? "visible" : "hidden"}>
+        <SettingsPage gateway={gateway} />
+      </Activity>
+      {pageId === "settings" ? null
         : !workspace && (pageId === "repositories" || pullRequestRoute || isReviewPage)
           ? <p role="status" className="p-6">Select a workspace to see its repositories and review records.</p>
         : pageId === "changes" ? workspace

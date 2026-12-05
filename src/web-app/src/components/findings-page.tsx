@@ -152,7 +152,6 @@ export function FindingsPage({
 }) {
   const [columns, setColumns] = useState({
     location: true,
-    category: true,
     reporter: true,
   })
   const [collapsed, setCollapsed] = useState<Set<string>>(new Set())
@@ -327,7 +326,7 @@ export function FindingsPage({
                       label="Publication"
                       value={filters.publication}
                       onChange={(value) => changeFilter("publication", value)}
-                      options={["Not posted", "Posted", "Needs linking"].map(
+                      options={["Not posted", "Posted", "History unavailable"].map(
                         (value) => ({ value, label: value }),
                       )}
                     />
@@ -372,7 +371,6 @@ export function FindingsPage({
                   {(
                     [
                       ["location", "Location"],
-                      ["category", "Category draft"],
                       ["reporter", "Reporter"],
                     ] as const
                   ).map(([key, label]) => (
@@ -461,9 +459,6 @@ export function FindingsPage({
                     {columns.location && (
                       <TableHead className="w-44">Location</TableHead>
                     )}
-                    {columns.category && (
-                      <TableHead className="w-36">Category draft</TableHead>
-                    )}
                     {columns.reporter && (
                       <TableHead className="w-36">Reporter</TableHead>
                     )}
@@ -515,7 +510,7 @@ export function FindingsPage({
                       group.rows.map((row) => {
                         const href = row.kind === "Flag" ? flagHref(row.id) : findingHref(row.id)
                         const excerpt = primaryCodeExcerpt(row.content)
-                        const lines = excerpt?.highlightedLineLabel || excerpt?.sourceLines || row.remark?.lineLabel
+                        const lines = excerpt?.highlightedLineLabel || excerpt?.sourceLines
                         return <TableRow
                           key={`${row.kind}:${row.id}`}
                           className="hover:bg-muted/20"
@@ -577,17 +572,12 @@ export function FindingsPage({
                           {columns.location && (
                             <TableCell className="space-y-1 py-5 whitespace-normal">
                               <p className="break-all font-mono text-[10px] leading-5">
-                                {excerpt?.path ?? row.remark?.path ??
+                                {excerpt?.path ??
                                   "Not supplied"}
                               </p>
                               <p className="text-[10px] text-muted-foreground">
                                 {lines ? `Lines ${lines}` : "No line placement"}
                               </p>
-                            </TableCell>
-                          )}
-                          {columns.category && (
-                            <TableCell className="py-5">
-                              <span className="text-xs text-muted-foreground">{row.remark?.categoryDraft || "Unassigned"}</span>
                             </TableCell>
                           )}
                           {columns.reporter && (

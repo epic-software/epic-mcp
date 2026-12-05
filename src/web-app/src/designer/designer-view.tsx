@@ -1,13 +1,12 @@
-import { useEffect, useRef, useState, type ComponentProps, type ReactNode } from "react"
-import { applyHostStyleVariables, type App, type McpUiHostContext } from "@modelcontextprotocol/ext-apps"
+import { useEffect, useMemo, useRef, useState, type ComponentProps, type ReactNode } from "react"
+import type { App } from "@modelcontextprotocol/ext-apps"
 import { RefreshCw } from "lucide-react"
 import { Button } from "@epic/web-ui/components/button"
 import { AppLayout } from "@epic/web-ui/components/app-layout"
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@epic/web-ui/components/select"
-import { ThemeProvider } from "@epic/web-ui/components/theme-provider"
 import { ThemeSwitch } from "@epic/web-ui/components/theme-switch"
 
-import { callDesigner, DesignerRefreshContext, useDesignerData } from "./designer-gateway"
+import { createDesignerGateway, type DesignerGateway, DesignerRefreshContext, useDesignerData } from "./designer-gateway"
 import type { ContextDefinition, DesignerWorkspace as Workspace } from "./designer-payloads"
 import { ScenarioNavigation } from "./scenario-navigation"
 import { ScenarioEditor } from "./scenario-editor"
@@ -19,36 +18,24 @@ type DesignerViewProps = { app: App; moduleControl?: ReactNode; workspaceId?: st
 type DesignerControls = Pick<ComponentProps<typeof AppLayout>, "moduleControl" | "actions" | "sidebarControl">
 
 export function DesignerView(props: DesignerViewProps) {
+  const gateway = useMemo(() => createDesignerGateway(props.app), [props.app])
   const [refresh, setRefresh] = useState(0)
   return <DesignerRefreshContext.Provider value={refresh}>
     <ScenarioDiagramProvider app={props.app}>
-      <DesignerCatalog {...props} onRefresh={() => setRefresh(revision => revision + 1)} />
+      <DesignerCatalog gateway={gateway} moduleControl={props.moduleControl} workspaceId={props.workspaceId} onRefresh={() => setRefresh(revision => revision + 1)} />
     </ScenarioDiagramProvider>
   </DesignerRefreshContext.Provider>
 }
 
-function DesignerCatalog({ app, moduleControl, workspaceId, onRefresh }: DesignerViewProps & { onRefresh: () => void }) {
-  const [hostTheme, setHostTheme] = useState(() => app.getHostContext()?.theme)
+function DesignerCatalog({ gateway, moduleControl, workspaceId, onRefresh }: Omit<DesignerViewProps, "app"> & { gateway: DesignerGateway; onRefresh: () => void }) {
   const [selectedWorkspaceId, setSelectedWorkspaceId] = useState(workspaceId)
   const [sidebarExpanded, setSidebarExpanded] = useState(true)
-  const [catalog, , refreshError] = useDesignerData(app, "designer_workspace_list", {}, { retainOnUnavailable: true })
+  const [catalog, , refreshError] = useDesignerData(gateway, "workspaces", {}, { retainOnUnavailable: true })
   const workspaces = catalog?.data?.workspaces ?? []
   const workspace = selectedWorkspaceId === undefined ? workspaces[0] : workspaces.find(item => item.id === selectedWorkspaceId)
   const workspaceUnavailable = Boolean(catalog?.data && selectedWorkspaceId !== undefined && !workspace)
 
-  useEffect(() => {
-    function applyContext(context?: McpUiHostContext) {
-      if (context?.theme) setHostTheme(context.theme)
-      if (context?.styles?.variables) applyHostStyleVariables(context.styles.variables)
-    }
-
-    applyContext(app.getHostContext())
-    app.addEventListener("hostcontextchanged", applyContext)
-    return () => app.removeEventListener("hostcontextchanged", applyContext)
-  }, [app])
-
-  return <ThemeProvider hostTheme={hostTheme}>
-    <DesignerWorkspace key={workspace?.id} app={app}
+  return <DesignerWorkspace key={workspace?.id} gateway={gateway}
       controls={{
         moduleControl,
         sidebarControl: { expanded: sidebarExpanded, onToggle: () => setSidebarExpanded(expanded => !expanded) },
@@ -61,11 +48,10 @@ function DesignerCatalog({ app, moduleControl, workspaceId, onRefresh }: Designe
       }}
       workspace={workspace} workspaces={workspaces} onSelectWorkspace={setSelectedWorkspaceId}
       workspaceUnavailable={workspaceUnavailable} catalogLoading={!catalog} catalogError={refreshError ?? catalog?.error} />
-  </ThemeProvider>
 }
 
-function DesignerWorkspace({ app, controls, workspace, workspaces, onSelectWorkspace, workspaceUnavailable, catalogLoading, catalogError }: {
-  app: App
+function DesignerWorkspace({ gateway, controls, workspace, workspaces, onSelectWorkspace, workspaceUnavailable, catalogLoading, catalogError }: {
+  gateway: DesignerGateway
   controls: DesignerControls
   workspace?: Workspace
   workspaces: Workspace[]
@@ -74,11 +60,12 @@ function DesignerWorkspace({ app, controls, workspace, workspaces, onSelectWorks
   catalogLoading: boolean
   catalogError?: string
 }) {
-  const [result] = useDesignerData(app, "designer_domain_list", { workspaceId: workspace?.id }, { enabled: Boolean(workspace) })
+  const [result, , contextRefreshError] = useDesignerData(gateway, "domains", workspace && { workspaceId: workspace.id },
+    { enabled: Boolean(workspace), retainOnUnavailable: true })
   const contexts = result?.data?.domains ?? []
   const [selectedId, setSelectedId] = useState("")
   const active = contexts.find(context => context.id === selectedId) ?? (contexts.length === 1 ? contexts[0] : undefined)
-  const error = catalogError ?? result?.error
+  const error = catalogError ?? contextRefreshError ?? result?.error
   const loading = catalogLoading || Boolean(workspace && !result)
   const selector = <aside aria-label="Context definitions" className="min-w-0 p-3">
     <Select value={active?.id ?? ""} onValueChange={setSelectedId} disabled={contexts.length === 0}>
@@ -98,8 +85,8 @@ function DesignerWorkspace({ app, controls, workspace, workspaces, onSelectWorks
   }
 
   if (workspace && active) {
-    return <DesignerContext key={active.id} app={app} context={active}
-      scope={{ workspaceId: workspace.id, domainId: active.id }} selector={selector} layout={layout} refreshError={catalogError} />
+    return <DesignerContext key={active.id} gateway={gateway} context={active}
+      scope={{ workspaceId: workspace.id, domainId: active.id }} selector={selector} layout={layout} refreshError={error} />
   }
 
   return <AppLayout {...layout} sidebar={selector} crumbs={[{ title: "Designer" }]}>
@@ -121,15 +108,15 @@ function DesignerWorkspace({ app, controls, workspace, workspaces, onSelectWorks
   </AppLayout>
 }
 
-function DesignerContext({ app, context, scope, selector, layout, refreshError }: {
-  app: App
+function DesignerContext({ gateway, context, scope, selector, layout, refreshError }: {
+  gateway: DesignerGateway
   context: ContextDefinition
   scope: ScenarioScope
   selector: ReactNode
   layout: DesignerControls & Pick<ComponentProps<typeof AppLayout>, "module" | "workspaceNavigation">
   refreshError?: string
 }) {
-  const [result, setResult] = useDesignerData(app, "designer_scenario_list", scope)
+  const [result, setResult] = useDesignerData(gateway, "scenarios", scope)
   const scenarios = result?.data?.scenarios ?? []
   const [selectedId, setSelectedId] = useState<string>()
   const [editor, setEditor] = useState<{ id: string; scenario?: Scenario; placement?: ScenarioPlacement }>()
@@ -169,13 +156,13 @@ function DesignerContext({ app, context, scope, selector, layout, refreshError }
     setOrderStatus({ kind: "saving" })
     try {
       const request = { ...scope, section: section.title, order: ordered.map(item => ({ id: item.id, expectedVersion: item.version })) }
-      const saved = await callDesigner(app, "designer_scenario_reorder", { request })
+      const saved = await gateway.call("reorderScenarios", { request })
       updateScenarios(saved.scenarios)
       setOrderStatus({ kind: "saved" })
     } catch (failure) {
       let message = failure instanceof Error ? failure.message : "Scenario order could not be saved."
       try {
-        const refreshed = await callDesigner(app, "designer_scenario_list", scope)
+        const refreshed = await gateway.call("scenarios", scope)
         updateScenarios(refreshed.scenarios)
       } catch {
         message += " Reload Designer before trying again."
@@ -199,7 +186,7 @@ function DesignerContext({ app, context, scope, selector, layout, refreshError }
         orderError={orderStatus?.kind === "error" ? orderStatus.message : undefined} />}
     </>} crumbs={[{ title: context.name }, ...(scenario ? [{ title: scenario.title }] : [])]}>
     {refreshError && <p role="alert" className="px-5 pt-4 text-sm text-destructive">{refreshError}</p>}
-    {scenario ? <ScenarioDetail key={scenario.id} app={app} scope={scope} scenario={scenario} onSaved={updateScenario}
+    {scenario ? <ScenarioDetail key={scenario.id} gateway={gateway} scope={scope} scenario={scenario} onSaved={updateScenario}
       onEdit={() => setEditor({ id: scenario.id, scenario })} />
       : <section className="p-5 sm:p-6">
           <h1 className="text-2xl font-semibold tracking-tight">{context.name}</h1>
@@ -207,6 +194,6 @@ function DesignerContext({ app, context, scope, selector, layout, refreshError }
             : !result ? <p role="status" className="mt-3 text-sm text-muted-foreground">Loading scenarios…</p>
             : <p className="mt-3 max-w-prose whitespace-pre-wrap text-sm text-muted-foreground">{context.purpose}</p>}
         </section>}
-    {editor && <ScenarioEditor key={`editor-${editor.id}`} app={app} scope={scope} draft={editor} onClose={() => setEditor(undefined)} onSaved={saved} />}
+    {editor && <ScenarioEditor key={`editor-${editor.id}`} gateway={gateway} scope={scope} draft={editor} onClose={() => setEditor(undefined)} onSaved={saved} />}
   </AppLayout>
 }

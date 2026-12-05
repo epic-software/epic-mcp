@@ -1,9 +1,8 @@
 import { useState } from "react"
-import type { App } from "@modelcontextprotocol/ext-apps"
 import { Pencil } from "lucide-react"
 import { Button } from "@epic/web-ui/components/button"
 import { Tabs, TabsContent, TabsList, TabsTrigger, reviewTabClass, reviewTabListClass } from "@/components/ui/tabs"
-import { callDesigner } from "./designer-gateway"
+import type { DesignerGateway } from "./designer-gateway"
 import { ScenarioSteps } from "./scenario-steps"
 import { ScenarioDiagram } from "./scenario-diagram"
 import { ScenarioRequirements } from "./scenario-requirements"
@@ -20,8 +19,8 @@ function FactList({ title, values }: { title: string; values: string[] }) {
   </section>
 }
 
-export function ScenarioDetail({ app, scope, scenario, onSaved, onEdit }: {
-  app: App
+export function ScenarioDetail({ gateway, scope, scenario, onSaved, onEdit }: {
+  gateway: DesignerGateway
   scope: ScenarioScope
   scenario: Scenario
   onSaved: (scenario: Scenario) => void
@@ -31,14 +30,14 @@ export function ScenarioDetail({ app, scope, scenario, onSaved, onEdit }: {
   const [flowError, setFlowError] = useState("")
   const [creating, setCreating] = useState(false)
   const [openedWorkItems, setOpenedWorkItems] = useState(false)
-  const workItems = useScenarioWorkItems(app, scope, scenario.id, openedWorkItems)
+  const workItems = useScenarioWorkItems(gateway, scope, scenario.id, openedWorkItems)
 
   async function createFlow() {
     if (creating) return
     setCreating(true)
     setFlowError("")
     try {
-      onSaved(await callDesigner(app, "designer_scenario_save", { request: {
+      onSaved(await gateway.call("saveScenario", { request: {
         ...scope, id: scenario.id, title: scenario.title, narrative, expectedVersion: scenario.version,
         newProcessFlowId: crypto.randomUUID(),
       } }))
@@ -82,7 +81,7 @@ export function ScenarioDetail({ app, scope, scenario, onSaved, onEdit }: {
           </TabsContent>
           <TabsContent value="steps">
             {scenario.processFlowId
-              ? <ScenarioSteps key={scenario.processFlowId} app={app} scope={scope} flowId={scenario.processFlowId} />
+              ? <ScenarioSteps key={scenario.processFlowId} gateway={gateway} scope={scope} flowId={scenario.processFlowId} />
               : <div className="space-y-3">
                 <div className="flex flex-wrap items-center justify-between gap-2">
                   <h3 className="text-lg font-semibold">Process steps</h3>
@@ -96,10 +95,10 @@ export function ScenarioDetail({ app, scope, scenario, onSaved, onEdit }: {
         </Tabs>
       </TabsContent>
       <TabsContent value="requirements">
-        <ScenarioRequirements app={app} scope={scope} scenarioId={scenario.id} />
+        <ScenarioRequirements gateway={gateway} scope={scope} scenarioId={scenario.id} />
       </TabsContent>
       <TabsContent value="work-items">
-        <ScenarioWorkItems app={app} workItems={workItems} />
+        <ScenarioWorkItems gateway={gateway} workItems={workItems} />
       </TabsContent>
     </Tabs>
   </article>

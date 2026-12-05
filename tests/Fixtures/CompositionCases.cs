@@ -12,7 +12,7 @@ internal static class CompositionCases
         ["reviews"] = ["reviews_catalog", "findings_register", "findings_get", "findings_query", "flags_register", "reviews_list", "reviews_pull_request_review", "reviews_pull_request_detail",
             "workspace_findings_list", "workspace_flag_decide", "reviews_finding_detail", "reviews_flag_detail", "reviews_finding_comment_post",
             "reviews_finding_issue_target", "reviews_finding_issue_open"],
-        ["index"] = ["index_open", "index_catalog", "index_document_read", "index_create", "index_folder_create", "index_upload",
+        ["index"] = ["index_open", "index_catalog", "index_sources", "index_document_read", "index_create", "index_folder_create", "index_upload",
             "index_document_summary_read", "index_document_summary_save", "index_document_summary_request", "index_document_summary_status",
             "index_dossier_list", "index_dossier_read", "index_dossier_page_read", "index_dossier_source_read", "index_dossier_activity",
             "index_dossier_edit", "index_dossier_upload", "index_dossier_save"]

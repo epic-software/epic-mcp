@@ -8,7 +8,6 @@ $installInputs = @(
   'package-lock.json',
   'src/web-app/package.json',
   'src/index-app/package.json',
-  'src/index-app/src/package.json',
   'src/web-ui/package.json',
   'scripts/build/Verify-WebWorkspaceLinks.mjs'
 )

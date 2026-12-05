@@ -1,3 +1,5 @@
+import { parseToolResult } from "@epic/web-ui/payload"
+import { workspaceEntry } from "../src/lib/workspace-payloads.ts"
 import assert from "node:assert/strict"
 import { test } from "node:test"
 
@@ -280,4 +282,13 @@ test("Finding detail rejects a successful reply for a different Finding", async 
   const result = damaged("reviews_finding_detail", "summary.id", "other-finding")
   await assert.rejects(operations.reviews_finding_detail(gatewayReturning({ reviews_finding_detail: result })),
     error => error instanceof McpReadError && error.kind === "invalid-response" && error.message.includes("summary.id"))
+})
+
+test("launch and setup share the Workspace identity decoder", () => {
+  const identity = { id: "workspace", code: "W", name: "Workspace", repositories: [{ id: "repo", name: "Repository" }] }
+  const entry = { mode: "workspace", reviewsAvailable: false, workspaces: [identity], workspace: identity }
+  assert.deepEqual(parseToolResult("entry", workspaceEntry, entry).workspace, identity)
+  const malformed = { ...identity, repositories: [{ id: "repo", name: 7 }] }
+  assert.throws(() => parseToolResult("entry", workspaceEntry, { ...entry, workspaces: [malformed] }), /workspaces\[0\]\.repositories\[0\]\.name/)
+  assert.throws(() => parseToolResult("entry", workspaceEntry, { ...entry, workspaces: [] }), /workspace must match an entry/)
 })

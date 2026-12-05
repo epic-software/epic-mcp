@@ -16,7 +16,8 @@ const index = { workspaceId: "workspace", shortKey: "KB", title: "Knowledge", de
 const folder = { id: "folder", workspaceId: "workspace", indexKey: "KB", name: "Sources" }
 
 const valid: Record<string, unknown> = {
-  index_catalog: { workspaces: [{ id: "workspace", code: "WS", name: "Workspace" }], indexes: [index], folders: [folder],
+  index_catalog: { workspaces: [{ id: "workspace", code: "WS", name: "Workspace" }], indexes: [index] },
+  index_sources: { folders: [folder],
     documents: [{ id: "abcdefgh", folderId: "folder", title: "Evidence", description: "", size: 8, originalFileName: "Evidence.md" }] },
   index_document_read: { markdown: "# Evidence" },
   index_dossier_list: { dossiers: [entry] },
@@ -44,26 +45,29 @@ const valid: Record<string, unknown> = {
   index_document_summary_status: { completed: false, title: "Evidence", description: "" },
 }
 
+const indexScope = { workspaceId: "workspace", shortKey: "KB" }
+const dossierScope = { ...indexScope, dossierId: "dossier" }
+const uploadFields = { folderId: "folder", fileName: "Evidence.md", contentBase64: Buffer.from("Evidence").toString("base64"), title: null }
+const summaryRequest = { ...indexScope, documentId: "abcdefgh", suggestTitle: false }
+
 type Gateway = ReturnType<typeof createIndexGateway>
 const operations: Record<string, (gateway: Gateway) => Promise<unknown>> = {
-  index_catalog: gateway => gateway.call("catalog"),
-  index_document_read: gateway => gateway.call("read"),
-  index_dossier_list: gateway => gateway.call("dossiers"),
-  index_dossier_read: gateway => gateway.call("dossier"),
-  index_dossier_activity: gateway => gateway.call("dossierActivity"),
-  index_dossier_page_read: gateway => gateway.call("dossierPage"),
-  index_dossier_source_read: gateway => gateway.call("dossierSource"),
-  index_dossier_edit: gateway => gateway.call("dossierEdit"),
-  index_dossier_save: gateway => gateway.call("dossierSave"),
-  index_dossier_upload: gateway => gateway.call("dossierUpload", { dossierId: entry.id, uploadRevisionId: entry.revisionId }),
-  index_create: gateway => gateway.call("create"),
-  index_folder_create: gateway => gateway.call("createFolder"),
-  index_upload: gateway => gateway.call("upload", {
-    uploadId: "upload", workspaceId: index.workspaceId, shortKey: index.shortKey, folderId: folder.id, fileName: "Evidence.md",
-    contentBase64: Buffer.from("Evidence").toString("base64"),
-  }),
-  index_document_summary_request: gateway => gateway.call("requestSummary"),
-  index_document_summary_status: gateway => gateway.call("summaryStatus"),
+  index_catalog: gateway => gateway.call("catalog", {}),
+  index_sources: gateway => gateway.call("sources", { workspaceId: "workspace", shortKey: "KB" }),
+  index_document_read: gateway => gateway.call("read", { ...indexScope, documentId: "abcdefgh" }),
+  index_dossier_list: gateway => gateway.call("dossiers", indexScope),
+  index_dossier_read: gateway => gateway.call("dossier", dossierScope),
+  index_dossier_activity: gateway => gateway.call("dossierActivity", dossierScope),
+  index_dossier_page_read: gateway => gateway.call("dossierPage", { ...dossierScope, revisionId: "revision", pageId: "page" }),
+  index_dossier_source_read: gateway => gateway.call("dossierSource", { ...dossierScope, revisionId: "revision", documentId: "abcdefgh" }),
+  index_dossier_edit: gateway => gateway.call("dossierEdit", dossierScope),
+  index_dossier_save: gateway => gateway.call("dossierSave", { ...indexScope, draft: newDossier() }),
+  index_dossier_upload: gateway => gateway.call("dossierUpload", { ...dossierScope, ...uploadFields, uploadRevisionId: "revision", executiveSummary: null }),
+  index_create: gateway => gateway.call("create", { ...indexScope, title: "Knowledge", description: "" }),
+  index_folder_create: gateway => gateway.call("createFolder", { ...indexScope, name: "Sources" }),
+  index_upload: gateway => gateway.call("upload", { ...indexScope, ...uploadFields, uploadId: "upload", description: "" }),
+  index_document_summary_request: gateway => gateway.call("requestSummary", summaryRequest),
+  index_document_summary_status: gateway => gateway.call("summaryStatus", { requestId: "request-42" }),
 }
 
 function gatewayReturning(results: Record<string, unknown>, conversation = false) {
@@ -98,7 +102,7 @@ test("every Index result the server sends today is accepted unchanged, including
 const mismatches: [tool: string, path: string, value: unknown, message: RegExp][] = [
   ["index_catalog", "indexes", undefined, /index_catalog: indexes must be a list, received nothing/],
   ["index_catalog", "workspaces.0.code", null, /index_catalog: workspaces\[0\]\.code must be text, received null/],
-  ["index_catalog", "documents.0.folderId", 7, /documents\[0\]\.folderId must be text, received 7/],
+  ["index_sources", "documents.0.folderId", 7, /documents\[0\]\.folderId must be text, received 7/],
   ["index_document_read", "markdown", null, /index_document_read: markdown must be text, received null/],
   ["index_dossier_list", "dossiers.0.revisionId", undefined, /index_dossier_list: dossiers\[0\]\.revisionId must be text, received nothing/],
   ["index_dossier_read", "dossier", "dossier", /index_dossier_read: dossier must be an object, received "dossier"/],
@@ -154,7 +158,7 @@ test("an unreadable result of an Index write is an error, never a saved dossier,
 
 test("an unreadable summary reservation sends nothing to the conversation", async () => {
   const gateway = gatewayReturning({ index_document_summary_request: { requestId: 42, suggestTitle: true } }, true)
-  await assert.rejects(gateway.requestSummary({}), /index_document_summary_request: requestId must be text, received 42/)
+  await assert.rejects(gateway.requestSummary(summaryRequest), /index_document_summary_request: requestId must be text, received 42/)
 })
 
 test("an unreadable result still shows that the request reached Epic", async () => {
@@ -169,6 +173,6 @@ test("an unreadable result still shows that the request reached Epic", async () 
     async callServerTool() { return answers.shift()!() as never },
   })
 
-  await assert.rejects(gateway.call("catalog"), /index_catalog: indexes must be a list, received nothing/)
-  await assert.rejects(gateway.call("dossiers"), /^Error: The client did not complete this Index request\. Client message: Unknown tool$/)
+  await assert.rejects(gateway.call("catalog", {}), /index_catalog: indexes must be a list, received nothing/)
+  await assert.rejects(gateway.call("dossiers", indexScope), /^Error: The client did not complete this Index request\. Client message: Unknown tool$/)
 })

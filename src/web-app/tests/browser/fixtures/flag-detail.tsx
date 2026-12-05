@@ -3,8 +3,9 @@ import { App } from "../../../src/App"
 import type { WorkspaceGateway } from "../../../src/lib/workspace-gateway"
 import type { FlagSummary, FlagVerdict } from "../../../src/lib/review-contracts"
 import { hostedFlagSource } from "../flag-detail-fixtures"
-import { workspace } from "./index-data"
 import { evidence, finding, flag, receipt, revision } from "./review-data"
+
+const workspace = { id: "workspace", name: "Workspace", code: "WS" }
 
 export interface FlagDetailOptions {
   /** The first evidence read fails. */

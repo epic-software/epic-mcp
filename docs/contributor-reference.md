@@ -14,6 +14,7 @@
 ## Web lint
 
 - Run `npm ci --include=dev` at the repository root to install the locked frontend workspaces and lint tools. The launcher and MSBuild include development dependencies even when npm is configured for production, because the local tooling builds both apps. They share a restore lock because `npm ci` replaces the dependency tree, and reuse it only when the required tools and assets are present. npm links the Epic UI packages to checkout source so edits reach their consumers. Before reusing a stamped install after a branch switch, restore verifies package resolution from both apps and reinstalls when a stale local copy shadows a link.
+- Index owns its embedded component, styles, and standalone entry in `@epic/index-ui`. Workspace browser fixtures use the Index-owned test harness so internal Index refactors do not require changes in Workspace tests.
 - Run `npm run lint:web` to check Workspace, Index and shared UI. Biome checks misplaced Promises and React hook dependencies and warns about unsafe types. Oxlint uses the TypeScript projects for discarded Promises, including calls through installed Epic UI packages and Mermaid calls from shared UI source. The compiler still checks both app builds.
 - The Node test runner owns the Promise returned by `node:test` registration. Other Promise calls in test files still go through the rule.
 - The Ubuntu Node job blocks on lint errors before running app tests. Lint is read-only. The formatter and import organizer are disabled.
@@ -30,6 +31,7 @@
 
 - Azure DevOps reporting contracts live in [`Epic.Workspace.Contracts.WorkItems`](../src/Epic.Workspace.Contracts/WorkItems), not the former `Epic.Reviews.Contracts.WorkItems` namespace.
 - Flag decision calls must supply the `expectedRevisionId` of the loaded evidence. Reload if it changes. Reconcile uncertain decisions and provider writes before trying again; Epic does not automatically repost an uncertain PR comment.
+- Breaking Index tool contract. `index_catalog()` returns `workspaces` and `indexes`. Clients that read folder or document metadata from the catalog must take `workspaceId` and `shortKey` from the chosen index and call `index_sources({ workspaceId, shortKey })`. The source read applies the same host workspace limit.
 - Dossier pages and evidence belong to [dossier composition](../src/Epic.Index.Domain/DossierRevision.cs). Do not build against removed recording, statement, or branch domain APIs.
 - Reviews checkout reads use `ReviewsWorkspaceAssignments` to apply the host’s workspace limit before reading assignments. Direct callers can construct it with the Workspace catalog to use the default assignments. A composed host accepts a custom `IWorkspaceRepositoryAssignments` singleton registered before or after Reviews composition.
 - A custom assignment outside the checkout's registered workspace can use an existing hosted identity for issue publication. Resolve an unpinned identity in the registered workspace first so the catalog can verify and retain the binding there.

@@ -1,4 +1,4 @@
-import { useEffect, useState } from "react"
+import { useEffect, useLayoutEffect, useRef, useState } from "react"
 import { AlertTriangle, Clock3, Ellipsis, ExternalLink, Folder, FolderGit2, GitPullRequest, Search, SlidersHorizontal } from "lucide-react"
 import { Markdown } from "@epic/web-ui/components/markdown"
 
@@ -14,8 +14,8 @@ import {
 import { Input } from "@/components/ui/input"
 import { useExternalLink } from "@/hooks/use-external-link"
 import { formatReviewDate } from "@/lib/finding-navigation"
-import type { WorkspaceGateway, RepositoryReviewCatalog } from "@/lib/workspace-gateway"
-import type { PullRequestSelection } from "@/lib/pull-request-loading"
+import type { PullRequestGateway, RepositoryReviewCatalog } from "@/lib/workspace-gateway"
+import { retainPullRequest, type PullRequestSelection } from "@/lib/pull-request-loading"
 import { filterRepositoryReviews, type RepositoryReviewFilter } from "@/viewmodels/repository-reviews"
 import { pullRequestKey } from "@/viewmodels/pull-request-detail"
 
@@ -30,7 +30,7 @@ function PullRequestReviewCard({ pull, onReview, openLink, reviewsAvailable }: {
   pull: PullRequest
   onReview: (pull: PullRequest) => void
   reviewsAvailable: boolean
-  openLink: WorkspaceGateway["openExternalLink"]
+  openLink: PullRequestGateway["openExternalLink"]
 }) {
   const link = useExternalLink(openLink)
   const reference = pull.number === null ? pull.externalReference : `#${pull.number}`
@@ -86,7 +86,7 @@ function RepositoryReviewGroup({ repository, onReview, onRetry, openLink, review
   onReview: (pull: PullRequest) => void
   onRetry: () => void
   reviewsAvailable: boolean
-  openLink: WorkspaceGateway["openExternalLink"]
+  openLink: PullRequestGateway["openExternalLink"]
 }) {
   return <section aria-label={`${repository.repositoryName} in ${repository.workspaceName}`} className="min-w-0 space-y-4">
     <header className="flex flex-col gap-3 border-b pb-4 sm:flex-row sm:items-center sm:justify-between">
@@ -126,12 +126,23 @@ function RepositoryReviewGroup({ repository, onReview, onRetry, openLink, review
   </section>
 }
 
-export function RepositoryReviews({ gateway, onOpenPullRequest, reviewsAvailable }: { gateway: WorkspaceGateway; reviewsAvailable: boolean; onOpenPullRequest: (selection: PullRequestSelection) => void }) {
+export function RepositoryReviews({ gateway, onOpenPullRequest, reviewsAvailable }: { gateway: Pick<PullRequestGateway, "openExternalLink" | "readReviewCatalog" | "reviewPullRequest">; reviewsAvailable: boolean; onOpenPullRequest: (selection: PullRequestSelection) => void }) {
   const [repositories, setRepositories] = useState<RepositoryReviewCatalog[]>()
   const [error, setError] = useState("")
   const [attempt, setAttempt] = useState(0)
+  const [retaining, setRetaining] = useState(false)
+  const listVisit = useRef<{ retaining: boolean }>(null)
+  const [retentionError, setRetentionError] = useState("")
   const [query, setQuery] = useState("")
   const [filter, setFilter] = useState<RepositoryReviewFilter>("all")
+
+  // biome-ignore lint/correctness/useExhaustiveDependencies(gateway): A workspace change ends this list visit.
+  useLayoutEffect(() => {
+    listVisit.current = { retaining: false }
+    setRetaining(false)
+    setRetentionError("")
+    return () => { listVisit.current = null }
+  }, [gateway])
 
   // biome-ignore lint/correctness/useExhaustiveDependencies(attempt): Retry reloads the pull request catalog.
   useEffect(() => {
@@ -150,6 +161,25 @@ export function RepositoryReviews({ gateway, onOpenPullRequest, reviewsAvailable
   const pullCount = visible.reduce((count, repository) => count + repository.pullRequests.length, 0)
   const filtered = query.trim() !== "" || filter !== "all"
   function clearFilters() { setQuery(""); setFilter("all") }
+
+  async function review(selection: PullRequestSelection) {
+    const visit = listVisit.current
+    if (!visit || visit.retaining) return
+    visit.retaining = true
+    setRetaining(true)
+    setRetentionError("")
+    const route = window.location.hash
+    const isCurrent = () => listVisit.current === visit && window.location.hash === route
+    try {
+      const retained = await retainPullRequest(gateway, selection)
+      if (isCurrent()) onOpenPullRequest(retained)
+    } catch (failure) {
+      if (isCurrent()) setRetentionError(failure instanceof Error ? failure.message : "Could not retain the pull request.")
+    } finally {
+      visit.retaining = false
+      if (listVisit.current === visit) setRetaining(false)
+    }
+  }
 
   return <section className="mx-auto flex w-full max-w-[1600px] flex-1 flex-col gap-6 px-4 py-8 sm:px-8">
     <header className="space-y-2">
@@ -186,6 +216,7 @@ export function RepositoryReviews({ gateway, onOpenPullRequest, reviewsAvailable
         </DropdownMenu>
       </div>
     </div>
+    {retentionError && <p role="alert" className="text-sm text-destructive">{retentionError}</p>}
     {error ? <div className="flex flex-col items-center gap-3 rounded-xl border bg-card px-6 py-12 text-center">
       <p role="alert">{error}</p><Button variant="outline" onClick={() => setAttempt(value => value + 1)}>Try again</Button>
     </div> : !repositories ? <div aria-hidden="true" className="grid gap-4 md:grid-cols-2 xl:grid-cols-3">
@@ -196,8 +227,8 @@ export function RepositoryReviews({ gateway, onOpenPullRequest, reviewsAvailable
       <p className="text-sm text-muted-foreground">{repositories.length === 0 ? "No repositories are registered in this Workspace." : "Try another search or clear the filters."}</p>
       {filtered && <Button variant="outline" onClick={clearFilters}>Clear filters</Button>}
     </div> : <div className="space-y-8">
-      {visible.map(repository => <RepositoryReviewGroup key={JSON.stringify([repository.workspaceName, repository.repositoryId, repository.checkoutPath])} repository={repository} reviewsAvailable={reviewsAvailable} openLink={gateway.openExternalLink} onRetry={() => setAttempt(value => value + 1)}
-        onReview={pull => onOpenPullRequest({ repositoryId: repository.repositoryId, repositoryName: repository.repositoryName, summary: pull })} />)}
+      {visible.map(repository => <RepositoryReviewGroup key={JSON.stringify([repository.workspaceName, repository.repositoryId, repository.checkoutPath])} repository={repository} reviewsAvailable={reviewsAvailable && !retaining} openLink={gateway.openExternalLink} onRetry={() => setAttempt(value => value + 1)}
+        onReview={pull => void review({ repositoryId: repository.repositoryId, repositoryName: repository.repositoryName, summary: pull })} />)}
     </div>}
   </section>
 }

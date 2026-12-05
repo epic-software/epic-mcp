@@ -6,7 +6,7 @@ import { findingHref } from "../../src/lib/finding-navigation"
 
 const params = new URLSearchParams(location.search)
 if (params.has("view")) {
-  if (params.get("view") === "index_open") await import("@epic/index-ui/main.tsx")
+  if (params.get("view") === "index_open") await import("@epic/index-ui/standalone")
   else await import("../../src/main")
 } else {
   const frame = document.createElement("iframe")
@@ -19,15 +19,29 @@ if (params.has("view")) {
   const profile = params.get("profile")
   const staleReadonly = profile === "stale-readonly"
   const standalone = profile === "standalone-index"
-  const guideCatalog = profile === "narrow" || staleReadonly || standalone
+  const dashboardReads = profile === "dashboard-reads"
+  const guideCatalog = profile === "narrow" || staleReadonly || standalone || dashboardReads
   const alpha = { id: "workspace-1", name: "Alpha", code: "ALP", repositories: [] }
   const zulu = { id: "workspace-2", name: "Zulu", code: "ZUL", repositories: [] }
   const workspaceRoute = profile === "workspace-route"
+  const retainedVisitRace = workspaceRoute && params.has("retainedVisitRace")
+  const retentionFixture = workspaceRoute && (params.has("retentionRetry") || retainedVisitRace)
+  const retainedIdentity = { repository: { provider: "github", organization: "https://github.com/acme", nativeRepositoryId: "123" }, reference: "number:42" }
+  const retainedSummary = { identity: retainedIdentity, title: "Retained pull request", number: 42, externalReference: null,
+    createdBy: "Reporter", description: null, status: "Active", isDraft: false, webUrl: null,
+    observedAtUtc: "2026-12-04T10:00:00Z", isLocal: true }
+  let retentionCalls = 0
+  let detailAvailable = false
+  if (retentionFixture) window.addEventListener("restore-pr-detail", () => { detailAvailable = true }, { once: true })
   const workItemView = profile === "designer-work-items"
   const reorderView = profile === "designer-reorder"
   let rejectReorder = params.has("rejectFirstOrder")
   const refreshView = profile === "designer-refresh"
   let rejectCatalogRefresh = false
+  let domainRefresh: Promise<void> | undefined
+  window.addEventListener("hold-designer-contexts", () => {
+    domainRefresh = new Promise(resolve => window.addEventListener("release-designer-contexts", () => resolve(), { once: true }))
+  })
   const designScenarios = profile === "designer-scenarios" || workItemView || reorderView || refreshView
   const designer = profile === "designer" || designScenarios
   const scoped = workspaceRoute || profile === "linked-index" || profile === "scoped-index" || profile === "scoped-workspace" || profile === "draft-scope" || designer
@@ -39,6 +53,11 @@ if (params.has("view")) {
     profile === "drafts" || profile === "draft-scope" ? [{ workspaceId: alpha.id, shortKey: "research", title: "Research index", description: "" }]
       : guideCatalog ? [{ workspaceId: alpha.id, shortKey: "GUIDE", title: "Guide", description: "" }]
       : []
+  if (dashboardReads) indexes.push(
+    { workspaceId: alpha.id, shortKey: "SLOW", title: "Slow index", description: "" },
+    { workspaceId: alpha.id, shortKey: "RETRY", title: "Retry index", description: "" },
+    { workspaceId: zulu.id, shortKey: "GUIDE", title: "Other workspace", description: "" },
+  )
   const openZulu = { mode: "workspace", workspace: zulu, workspaces, reviewsAvailable: false }
   const workspaceEntry = {
     mode: "setup", firstWorkspace: true, draftId: "fixture-draft", workspaces: [], reviewsAvailable: false,
@@ -69,6 +88,13 @@ if (params.has("view")) {
   }
   const dossier = { id: "research", revisionId: "dossier-revision", title: "Research brief", description: "" }
   const dossierUploadRequests: Record<string, unknown>[] = []
+  const dossierListRequests: string[] = []
+  const sourceRequests: Record<string, unknown>[] = []
+  let dossierRetryAvailable = false
+  if (dashboardReads) window.addEventListener("restore-dossier-list", () => { dossierRetryAvailable = true }, { once: true })
+  const releaseDossiers = dashboardReads ? new Promise<void>(resolve => {
+    window.addEventListener("release-slow-dossiers", () => resolve(), { once: true })
+  }) : undefined
   let activityTime = "malformed"
   window.addEventListener("restore-activity-time", () => { activityTime = "2026-12-04T10:00:00+00:00" }, { once: true })
   const catalogRelease = params.has("holdCatalog") ? new Promise<void>((resolve) => {
@@ -231,7 +257,21 @@ if (params.has("view")) {
         presentation: { primaryCodeExcerptId: null, claimRationale: null, likelihood: null },
       },
     } }
-    if (workspaceRoute && name === "reviews_catalog") return { content: [], structuredContent: { repositories: [] } }
+    if (workspaceRoute && name === "reviews_catalog") return { content: [], structuredContent: {
+      repositories: retentionFixture ? [{ workspaceName: zulu.name, repositoryName: "Repository",
+        shortName: null, checkoutPath: null, repositoryId: "repository", loadError: null,
+        pullRequests: [{ ...retainedSummary, identity: { ...retainedIdentity, reference: "external:requested" }, isLocal: false }],
+      }] : [],
+    } }
+    if (retentionFixture && name === "reviews_pull_request_review") {
+      document.documentElement.dataset.retentionCalls = String(++retentionCalls)
+      if (retainedVisitRace) await new Promise<void>(resolve => window.addEventListener("release-retention", () => resolve(), { once: true }))
+      return { content: [], structuredContent: retainedSummary }
+    }
+    if (retentionFixture && name === "reviews_pull_request_detail") {
+      if ((args?.identity as typeof retainedIdentity | undefined)?.reference !== retainedIdentity.reference) throw new Error("Expected retained identity")
+      if (!detailAvailable) return { isError: true, content: [{ type: "text", text: "Detail is temporarily unavailable." }] }
+    }
     if (workspaceRoute && name === "reviews_list") return { content: [], structuredContent: { reviews: [] } }
     if (workspaceRoute && name === "reviews_pull_request_detail") return { content: [], structuredContent: {
       repositoryId: "repository", repositoryName: "Repository", details: {
@@ -393,9 +433,16 @@ if (params.has("view")) {
       return { content: [], structuredContent: { workspaces: profile === "designer-only" ? [] : workspaces } }
     }
     if (name === "index_catalog" && params.has("invalidIndexCatalog")) {
-      return { content: [], structuredContent: { indexes, folders: [], documents: [] } }
+      return { content: [], structuredContent: { indexes } }
     }
     if (name === "designer_domain_list") {
+      if (domainRefresh !== undefined) {
+        const pending = domainRefresh
+        document.documentElement.dataset.contextRefresh = "pending"
+        await pending
+        domainRefresh = undefined
+        return { isError: true, content: [{ type: "text", text: "MOD101: Context definitions are temporarily unavailable." }] }
+      }
       const domains = !designer || params.has("noDesignerContexts") ? []
         : args?.workspaceId === zulu.id ? [{ id: "pricing", name: "GES Pricing", purpose: "Model pricing." }]
         : [
@@ -413,9 +460,25 @@ if (params.has("view")) {
         await catalogRelease
       }
       return { content: [], structuredContent: {
-        workspaces,
-        indexes, folders: [], documents: [],
+        workspaces, indexes,
       } }
+    }
+    if (name === "index_sources") {
+      if (!indexes.some(index => index.workspaceId === args?.workspaceId && index.shortKey === args?.shortKey)) {
+        throw new Error("Missing Index source scope")
+      }
+      sourceRequests.push({ workspaceId: args?.workspaceId, shortKey: args?.shortKey })
+      document.documentElement.dataset.indexSourceReads = JSON.stringify(sourceRequests)
+      if (params.has("dossierSourceRecovery")) {
+        const read = sourceRequests.length
+        if (read === 1) return { isError: true, content: [{ type: "text", text: "Sources unavailable." }] }
+        if (read === 3) await new Promise<void>(resolve => window.addEventListener("release-dossier-sources", () => resolve(), { once: true }))
+        const folder = { id: "sources", workspaceId: String(args?.workspaceId), indexKey: String(args?.shortKey), name: "Sources" }
+        const documents = ["Cached", ...(read >= 3 ? ["New"] : [])].map(title =>
+          ({ id: title, folderId: folder.id, title, description: "", originalFileName: title + ".md" }))
+        return { content: [], structuredContent: { folders: [folder], documents } }
+      }
+      return { content: [], structuredContent: { folders: [], documents: [] } }
     }
     if (!staleReadonly && name === "index_create" && typeof args?.workspaceId === "string") {
       const saved = { workspaceId: args.workspaceId, shortKey: String(args.shortKey), title: String(args.title), description: String(args.description) }
@@ -439,11 +502,57 @@ if (params.has("view")) {
       dossier, executiveSummary: "Summary", mainPage: { id: "main-page", revisionId: "page-revision",
         title: "Main page", markdown: "Text", statements: [] }, subpages: [], sources: [],
     } }
+    if (standalone && name === "index_dossier_edit") return { content: [], structuredContent: {
+      dossierId: dossier.id, revisionId: dossier.revisionId, expectedRevisionId: dossier.revisionId, title: dossier.title,
+      description: dossier.description, executiveSummary: "Summary",
+      mainPage: { id: "main-page", title: "Main page", markdown: "Text", embeds: [] }, subpages: [], sourceIds: [], statements: [],
+    } }
     if (standalone && name === "index_dossier_activity") return { content: [], structuredContent: {
       revisions: [{ revisionId: dossier.revisionId, sequence: 1, createdAtUtc: activityTime, changes: [{ kind: "dossierCreated", subject: null }] }],
       nextBeforeSequence: null,
     } }
-    if (name === "index_dossier_list") return { content: [], structuredContent: { dossiers: standalone ? [dossier] : [] } }
+    if (name === "index_dossier_list") {
+      if (dashboardReads) {
+        const key = String(args?.shortKey)
+        if (args?.workspaceId !== alpha.id) throw new Error("Unexpected dossier workspace")
+        dossierListRequests.push(key)
+        document.documentElement.dataset.dossierListReads = JSON.stringify(dossierListRequests)
+        if (key === "SLOW") await releaseDossiers
+        if (key === "RETRY" && !dossierRetryAvailable) {
+          return { isError: true, content: [{ type: "text", text: "Dossier list unavailable." }] }
+        }
+        const title = key === "RETRY" ? "Recovered dossier" : key === "SLOW" ? "Delayed dossier" : dossier.title
+        return { content: [], structuredContent: { dossiers: [{ ...dossier, title }] } }
+      }
+      return { content: [], structuredContent: { dossiers: standalone ? [dossier] : [] } }
+    }
+    if (profile === "scoped-workspace" && name === "settings_pages_list") return { content: [], structuredContent: {
+      pages: [{ id: "fixture", title: "Test settings", fields: [
+        { id: "notes", label: "Notes", editor: "multiline", maximumLength: null, readOnly: false },
+        { id: "url", label: "Service URL", editor: "url", maximumLength: null, readOnly: false },
+      ] }],
+    } }
+    if (profile === "scoped-workspace" && name === "settings_page_get") {
+      const host = document.documentElement.dataset
+      const read = Number(host.settingsReads ?? 0) + 1
+      host.settingsReads = String(read)
+      if (host.settingsRefresh === "held") {
+        await new Promise<void>(resolve => window.addEventListener("release-settings-refresh", () => resolve(), { once: true }))
+      }
+      const values = host.savedSettings ? JSON.parse(host.savedSettings) : { notes: "Saved settings", url: host.settingsRefresh ? "https://fresh.example.test/" : null }
+      return { content: [], structuredContent: values }
+    }
+    if (profile === "scoped-workspace" && name === "settings_page_save") {
+      const host = document.documentElement.dataset
+      host.settingsWrites = String(Number(host.settingsWrites ?? 0) + 1)
+      if (params.has("settingsWriteRace")) {
+        await new Promise<void>(resolve => window.addEventListener("release-settings-save", () => resolve(), { once: true }))
+      }
+      const values = args?.values as Record<string, unknown> | undefined
+      if (!values) throw new Error("Missing settings values")
+      host.savedSettings = JSON.stringify(values)
+      return { content: [], structuredContent: values }
+    }
     if (name === "workspace_open" && profile === "recovery") {
       return { isError: true, content: [{ type: "text", text: "Unexpected second attempt to open Workspace." }] }
     }
@@ -454,6 +563,7 @@ if (params.has("view")) {
   }
   bridge.oninitialized = async () => {
     const structuredContent = profile === "none" ? { enabledModules: [], module: null }
+      : profile === "recovery-invalid" ? { enabledModules: ["workspace", "index"], module: "workspace", workspaceEntry: { mode: "workspace" } }
       : profile === "workspace-unavailable" ? { enabledModules: ["workspace", "index"], module: "workspace",
         workspaceEntry: { ...openZulu, workspace: null, workspaces: [] } }
       : profile === "recovery" ? { enabledModules: ["workspace", "index"], module: "workspace", workspaceError: "Workspace capability denied." }

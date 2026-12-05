@@ -1,7 +1,6 @@
-import { Activity, StrictMode, useEffect, useEffectEvent, useMemo, useRef, useState, type ReactNode } from "react"
+import { Activity, StrictMode, useCallback, useEffect, useEffectEvent, useMemo, useRef, useState, type ReactNode } from "react"
 import { createRoot } from "react-dom/client"
 import { useApp } from "@modelcontextprotocol/ext-apps/react"
-import { applyHostStyleVariables } from "@modelcontextprotocol/ext-apps"
 import type { App as McpApp, McpUiHostContext } from "@modelcontextprotocol/ext-apps"
 
 import { ConnectedIndex } from "@epic/index-ui/connected-index"
@@ -9,15 +8,17 @@ import { App, type WorkspaceDetailNavigation } from "@/App"
 import { collectionHref, parseReviewRoute } from "@/lib/finding-navigation"
 import { parsePullRequestRoute } from "@/viewmodels/pull-request-detail"
 import { DesignerView } from "@/designer/designer-view"
-import { ThemeProvider } from "@epic/web-ui/components/theme-provider"
+import { McpHostTheme, useMcpHostContext } from "@epic/web-ui/components/mcp-host-theme"
 import { initializeTheme } from "@epic/web-ui/theme"
 import { Button } from "@/components/ui/button"
 import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from "@/components/ui/dialog"
 import { ModuleErrorBoundary } from "@epic/web-ui/components/module-error-boundary"
 import { WorkspaceSetup } from "@/components/workspace-setup"
-import { createMcpWorkspaceGateway, type WorkspaceEntry, type WorkspaceContext, type WorkspaceContextSelection } from "@/lib/mcp-workspace-gateway"
+import { createMcpWorkspaceGateway } from "@/lib/mcp-workspace-gateway"
+import type { WorkspaceEntry, WorkspaceContext, WorkspaceContextSelection } from "@/lib/workspace-entry"
+import { workspaceEntry } from "@/lib/workspace-payloads"
+import { parseToolResult } from "@epic/web-ui/payload"
 import type { WorkspaceIdentity } from "@/lib/workspace-gateway"
-import { createDiagramRendererLoader, WorkspaceDiagramRenderer } from "@/lib/workspace-diagram-renderer"
 import "@/index.css"
 import { loadEpicBrandFont } from "@epic/web-ui/brand-font"
 
@@ -33,16 +34,16 @@ type WorkspaceLink = {
   navigation?: WorkspaceDetailNavigation
 }
 
-function ConnectedWorkspace({ app, entry, moduleControl, onOpenWorkspace }: {
+function ConnectedWorkspace({ app, entry, host, onDisplayModeChange, moduleControl, onOpenWorkspace }: {
   app: McpApp
   entry: WorkspaceEntry
+  host?: McpUiHostContext
+  onDisplayModeChange: (mode: NonNullable<McpUiHostContext["displayMode"]>) => void
   moduleControl?: ReactNode
   onOpenWorkspace: (workspace?: WorkspaceIdentity, selection?: WorkspaceContextSelection) => void
 }) {
   const workspaceId = entry?.workspace?.id
   const gateway = useMemo(() => createMcpWorkspaceGateway(app, workspaceId, entry?.reviewsAvailable), [app, workspaceId, entry?.reviewsAvailable])
-  const loadDiagramRenderer = useMemo(() => createDiagramRendererLoader(app), [app])
-  const [host, setHost] = useState(() => app.getHostContext())
   const [displayError, setDisplayError] = useState("")
   const [linkMessage, setLinkMessage] = useState("")
   const [pendingLink, setPendingLink] = useState<WorkspaceLink>()
@@ -97,16 +98,6 @@ function ConnectedWorkspace({ app, entry, moduleControl, onOpenWorkspace }: {
     initialLink.current = key
     void linkInitialWorkspace({ workspace: entry.workspace, scope: entry.context.threadId ? "thread" : "project", openWorkspace: true })
   }, [entry])
-  useEffect(() => {
-    const update = (change: McpUiHostContext) => setHost((current) => ({ ...current, ...change }))
-    app.addEventListener("hostcontextchanged", update)
-    return () => app.removeEventListener("hostcontextchanged", update)
-  }, [app])
-
-  useEffect(() => {
-    if (host?.styles?.variables) applyHostStyleVariables(host.styles.variables)
-  }, [host?.styles?.variables])
-
   const requestedFullscreen = useRef(false)
   useEffect(() => {
     if (requestedFullscreen.current) return
@@ -118,11 +109,11 @@ function ConnectedWorkspace({ app, entry, moduleControl, onOpenWorkspace }: {
 
     requestedFullscreen.current = true
     void app.requestDisplayMode({ mode: "fullscreen" }).then(({ mode }) => {
-      setHost((current) => ({ ...current, displayMode: mode }))
+      onDisplayModeChange(mode)
     }, () => {
       // The manual control remains available if the host requires a click.
     })
-  }, [app, host])
+  }, [app, host, onDisplayModeChange])
 
   const nextMode = host?.displayMode === "fullscreen" ? "inline" : "fullscreen"
   const renderControl = (navigation?: WorkspaceDetailNavigation) => <>
@@ -146,23 +137,21 @@ function ConnectedWorkspace({ app, entry, moduleControl, onOpenWorkspace }: {
       setDisplayError("")
       try {
         const result = await app.requestDisplayMode({ mode: nextMode })
-        setHost((current) => ({ ...current, displayMode: result.mode }))
+        onDisplayModeChange(result.mode)
       } catch {
         setDisplayError("The host could not change the display mode.")
       }
     }}>{nextMode === "fullscreen" ? "Fullscreen" : "Exit fullscreen"}</Button>}
     {displayError && <span role="status" className="text-xs">{displayError}</span>}
   </>
-  return <ThemeProvider hostTheme={host?.theme}>
+  return <>
     {entry.mode === "setup" ? <WorkspaceSetup key={entry.draftId} entry={entry} gateway={gateway} displayControl={renderControl()} onOpenWorkspace={openWorkspace} />
       : !entry.workspace && entry.workspaces.length === 0 ? <div className="space-y-4 p-6">
         {renderControl()}
         <p role="status">No workspace is available to this Epic host.</p>
       </div>
-      : <WorkspaceDiagramRenderer.Provider value={loadDiagramRenderer}>
-        <App key={workspaceId} gateway={gateway} workspace={entry.workspace} workspaces={entry.workspaces}
-          onSelectWorkspace={openWorkspace} reviewsAvailable={entry.reviewsAvailable} renderDisplayControl={renderControl} />
-      </WorkspaceDiagramRenderer.Provider>}
+      : <App key={workspaceId} gateway={gateway} workspace={entry.workspace} workspaces={entry.workspaces}
+          onSelectWorkspace={openWorkspace} reviewsAvailable={entry.reviewsAvailable} renderDisplayControl={renderControl} />}
     <Dialog open={!!pendingLink} onOpenChange={open => { if (!open && !linking) { setPendingLink(undefined); setLinkMessage("") } }}>
       <DialogContent showCloseButton={!linking} onEscapeKeyDown={event => { if (linking) event.preventDefault() }} onInteractOutside={event => { if (linking) event.preventDefault() }}>
         <DialogHeader><DialogTitle>Link {pendingLink?.workspace.name}?</DialogTitle>
@@ -185,17 +174,7 @@ function ConnectedWorkspace({ app, entry, moduleControl, onOpenWorkspace }: {
         </DialogFooter>
       </DialogContent>
     </Dialog>
-  </ThemeProvider>
-}
-
-function workspaceIdentity(value: unknown): WorkspaceIdentity | undefined {
-  if (!value || typeof value !== "object") return undefined
-  const { id, code, name, repositories } = value as Partial<WorkspaceIdentity>
-  if (typeof id === "string" && typeof code === "string" && typeof name === "string") {
-    return { id, code, name, repositories: Array.isArray(repositories)
-      ? repositories.filter(repository => repository && typeof repository.id === "string" && typeof repository.name === "string")
-      : [] }
-  }
+  </>
 }
 
 function workspaceContext(value: unknown): WorkspaceContext | undefined {
@@ -227,20 +206,7 @@ function asRecord(value: unknown): Record<string, unknown> | undefined {
 }
 
 function readWorkspaceEntry(value: unknown): WorkspaceEntry | undefined {
-  const data = asRecord(value)
-  const workspaces = Array.isArray(data?.workspaces)
-    ? data.workspaces.map(workspaceIdentity).filter((item): item is WorkspaceIdentity => Boolean(item))
-    : []
-  const initial = workspaceIdentity(data?.workspace)
-  const workspace = workspaces.find(item => item.id === initial?.id)
-  const reviewsAvailable = data?.reviewsAvailable === true
-  const context = workspaceContext(data?.context)
-  const selectionSource: WorkspaceEntry["selectionSource"] = data?.selectionSource === "thread" || data?.selectionSource === "project" || data?.selectionSource === "explicit" ? data.selectionSource : null
-  const entry = { workspace, workspaces, reviewsAvailable, context, selectionSource }
-  if (data?.mode === "setup" && typeof data.firstWorkspace === "boolean" && typeof data.draftId === "string") {
-    return { ...entry, mode: "setup", firstWorkspace: data.firstWorkspace, draftId: data.draftId }
-  }
-  if (data?.mode === "workspace") return { ...entry, mode: "workspace" }
+  return value == null ? undefined : parseToolResult("Workspace entry", workspaceEntry, value)
 }
 
 function isEpicModule(value: unknown): value is EpicModule {
@@ -250,18 +216,22 @@ function isEpicModule(value: unknown): value is EpicModule {
 function readEpicEntry(value: unknown): EpicEntry | undefined {
   const data = asRecord(value)
   if (!Array.isArray(data?.enabledModules)) {
-    const workspaceEntry = readWorkspaceEntry(data)
-    if (workspaceEntry) return { enabledModules: ["workspace"], module: "workspace", workspaceEntry }
-    return
+    if (data?.mode !== "setup" && data?.mode !== "workspace") return
+    return { enabledModules: ["workspace"], module: "workspace", workspaceEntry: readWorkspaceEntry(data) }
   }
 
   const enabledModules = data.enabledModules.filter(isEpicModule)
   if (enabledModules.length === 0) return { enabledModules, module: null }
   if (!isEpicModule(data.module) || !enabledModules.includes(data.module)) return
+  let workspace: WorkspaceEntry | undefined
+  let workspaceError = typeof data.workspaceError === "string" ? data.workspaceError : undefined
+  try {
+    workspace = readWorkspaceEntry(data.workspaceEntry)
+  } catch (failure) {
+    workspaceError = failure instanceof Error ? failure.message : "Epic could not open Workspace."
+  }
   return {
-    enabledModules, module: data.module,
-    workspaceEntry: readWorkspaceEntry(data.workspaceEntry),
-    workspaceError: typeof data.workspaceError === "string" ? data.workspaceError : undefined,
+    enabledModules, module: data.module, workspaceEntry: workspace, workspaceError,
     workspaceContext: workspaceContext(data.workspaceContext),
     workspaceId: typeof data.workspaceId === "string" ? data.workspaceId : undefined,
     linkedWorkspaceId: typeof data.linkedWorkspaceId === "string" ? data.linkedWorkspaceId
@@ -276,6 +246,9 @@ function toolError(result: LaunchResult) {
 }
 
 function ConnectedEpic({ app, launch }: { app: McpApp; launch: EpicEntry }) {
+  const [host, updateHost] = useMcpHostContext(app)
+  const onDisplayModeChange = useCallback((displayMode: NonNullable<McpUiHostContext["displayMode"]>) =>
+    updateHost({ displayMode }), [updateHost])
   const [module, setModule] = useState(launch.module)
   const [entry, setEntry] = useState(launch.workspaceEntry)
   const [opened, setOpened] = useState<EpicModule[]>(launch.module ? [launch.module] : [])
@@ -321,7 +294,7 @@ function ConnectedEpic({ app, launch }: { app: McpApp; launch: EpicEntry }) {
     {launch.enabledModules.map(id => <option key={id} value={id}>{moduleLabels[id]}</option>)}
   </select>
 
-  return <>
+  return <McpHostTheme host={host}>
     {/* Suspend the inactive module without losing its in-progress forms. */}
     {opened.includes("index") && <Activity mode={module === "index" ? "visible" : "hidden"}>
       <ModuleErrorBoundary name="Index" control={control}>
@@ -335,7 +308,7 @@ function ConnectedEpic({ app, launch }: { app: McpApp; launch: EpicEntry }) {
     </Activity>}
     {entry ? <Activity mode={module === "workspace" ? "visible" : "hidden"}>
       <ModuleErrorBoundary name="Workspace" control={control}>
-        <ConnectedWorkspace app={app} entry={entry} moduleControl={control} onOpenWorkspace={(workspace, selection) => setEntry(current =>
+        <ConnectedWorkspace app={app} entry={entry} host={host} onDisplayModeChange={onDisplayModeChange} moduleControl={control} onOpenWorkspace={(workspace, selection) => setEntry(current =>
           current && {
             mode: "workspace",
             workspace,
@@ -349,7 +322,7 @@ function ConnectedEpic({ app, launch }: { app: McpApp; launch: EpicEntry }) {
       {control}
       {error ? <p role="alert">{error}</p> : <p role="status">Opening Epic workspace...</p>}
     </div>}
-  </>
+  </McpHostTheme>
 }
 
 function EpicView() {
@@ -361,13 +334,15 @@ function EpicView() {
     strict: true,
     onAppCreated(app) {
       app.addEventListener("toolresult", (result) => {
-        const entry = !result.isError && readEpicEntry(result.structuredContent)
-        if (!entry) {
-          setLaunchError(result.isError ? toolError(result) : "Epic did not return an app entry.")
-          return
+        try {
+          if (result.isError) throw new Error(toolError(result))
+          const entry = readEpicEntry(result.structuredContent)
+          if (!entry) throw new Error("Epic did not return an app entry.")
+          setLaunch(current => ({ entry, revision: (current?.revision ?? 0) + 1 }))
+          setLaunchError("")
+        } catch (failure) {
+          setLaunchError(failure instanceof Error ? failure.message : "Epic could not open the requested view.")
         }
-        setLaunch(current => ({ entry, revision: (current?.revision ?? 0) + 1 }))
-        setLaunchError("")
       })
     },
   })

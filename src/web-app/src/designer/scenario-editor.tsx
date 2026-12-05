@@ -1,11 +1,10 @@
 import { useState, type FormEvent } from "react"
-import type { App } from "@modelcontextprotocol/ext-apps"
 import { Plus, Trash2 } from "lucide-react"
 import { Button } from "@epic/web-ui/components/button"
 import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from "@epic/web-ui/components/dialog"
 import { Input } from "@epic/web-ui/components/input"
 import { Textarea } from "@epic/web-ui/components/textarea"
-import { callDesigner } from "./designer-gateway"
+import type { DesignerGateway } from "./designer-gateway"
 import type { Scenario, ScenarioPlacement, ScenarioScope } from "./scenario-model"
 
 function normalizeLineEndings(text: string) {
@@ -62,8 +61,8 @@ function NarrativeListEditor({ label, item, entries, onChange }: {
   </fieldset>
 }
 
-export function ScenarioEditor({ app, scope, draft, onClose, onSaved }: {
-  app: App
+export function ScenarioEditor({ gateway, scope, draft, onClose, onSaved }: {
+  gateway: DesignerGateway
   scope: ScenarioScope
   draft: { id: string; scenario?: Scenario; placement?: ScenarioPlacement }
   onClose: () => void
@@ -85,7 +84,7 @@ export function ScenarioEditor({ app, scope, draft, onClose, onSaved }: {
     setSaving(true)
     setError("")
     try {
-      const scenario = await callDesigner(app, "designer_scenario_save", { request: {
+      const scenario = await gateway.call("saveScenario", { request: {
         ...scope, id: draft.id, title: String(fields.get("title")), newProcessFlowId, expectedVersion: draft.scenario?.version,
         narrative: {
           businessPurpose: narrativeText(fields.get("purpose"), original?.businessPurpose),
