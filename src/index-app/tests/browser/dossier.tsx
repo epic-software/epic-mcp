@@ -13,7 +13,7 @@ export const initialDraft: DossierDraft = { ...emptyDraft, title: "Design", exec
 export const dossierEntry = (draft: DossierDraft) => ({ id: draft.dossierId, revisionId: draft.revisionId, title: draft.title, description: draft.description })
 
 // One dossier whose first read after the first save fails.
-function createDossierFixture() {
+function createDossierFixture(lostSave: boolean) {
   let draft = initialDraft
   let failRead = false
   const saves: (string | null)[] = []
@@ -24,10 +24,15 @@ function createDossierFixture() {
       if (operation === "dossierEdit") return { ...draft, expectedRevisionId: draft.revisionId }
       if (operation === "dossierSave") {
         const next = args.draft as DossierDraft
+        if (lostSave && next.revisionId === draft.revisionId) {
+          if (JSON.stringify(next) !== JSON.stringify(draft)) throw new Error("Retry changed the pending draft.")
+          return entry()
+        }
         if (next.expectedRevisionId !== draft.revisionId) throw new Error("Stale revision")
         saves.push(next.expectedRevisionId)
         draft = next
-        failRead = saves.length === 1
+        if (lostSave && saves.length === 1) throw new Error("Save response was lost")
+        failRead = !lostSave && saves.length === 1
         return entry()
       }
       if (operation === "dossier") {
@@ -42,8 +47,8 @@ function createDossierFixture() {
   return { gateway, saves }
 }
 
-export function Dossier() {
-  const [{ gateway, saves }] = useState(createDossierFixture)
+export function Dossier({ lostSave = false }: { lostSave?: boolean }) {
+  const [{ gateway, saves }] = useState(() => createDossierFixture(lostSave))
   return <><DossierPanel sidebar={null} workspace={workspace} workspaceNavigation={navigation}
     activeIndex={index} indexes={indexes} sources={new Map([[workspace.id + "/" + index.shortKey, { folders: [], documents: [] }]])} gateway={gateway}
     uploads={new Map()} onUploadChange={() => {}}

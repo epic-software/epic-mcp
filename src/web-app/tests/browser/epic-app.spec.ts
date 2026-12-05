@@ -965,6 +965,19 @@ test("Designer aligns the visualization and edit button with the scenario header
   await expect(completion).toBeInViewport({ ratio: fullViewportRatio })
 })
 
+test("retrying a pull request detail keeps the retention receipt and only reads", async ({ page }) => {
+  await page.goto("/epic-app.html?profile=workspace-route&retentionRetry")
+  const app = page.frameLocator("iframe")
+  await expect(app.getByRole("link", { name: "Repositories", exact: true }).first()).toBeVisible()
+  await app.locator("body").evaluate(() => { location.hash = "repositories" })
+  await app.getByRole("button", { name: "Review", exact: true }).click()
+  await expect(app.getByRole("alert")).toContainText("Detail is temporarily unavailable.")
+  await page.evaluate(() => window.dispatchEvent(new Event("restore-pr-detail")))
+  await app.getByRole("button", { name: "Try again" }).click()
+  await expect(app.getByRole("heading", { name: /Retained pull request/ }).first()).toBeVisible()
+  await expect(page.locator("html")).toHaveAttribute("data-retention-calls", "1")
+})
+
 test("Workspace keeps Settings drafts and theme across module switches", async ({ page }) => {
   await page.goto("/epic-app.html?profile=scoped-workspace")
   const app = page.frameLocator("iframe")

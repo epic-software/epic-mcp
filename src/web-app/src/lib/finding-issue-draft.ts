@@ -29,6 +29,7 @@ export function createFindingIssueDraft(source: IssueDraftSource) {
   let attempt = source.previous
   let followedOperationKey: string | null = null
   let rejected: OpenFindingIssue | null = null
+  let checkedWithoutClaim = false
   let generation = 0
   const listeners = new Set<() => void>()
   let state: State = { phase: "closed", target: null, repositoryUrl: null, title: findingIssueTitle(source.content),
@@ -66,10 +67,8 @@ export function createFindingIssueDraft(source: IssueDraftSource) {
       remember(null)
       return loadTarget(receipt.message ?? "GitHub refused the issue. Review the destination and try again.")
     }
-    if (receipt.operationKey !== attempt?.operationKey) {
-      followedOperationKey = receipt.operationKey
-      if (attempt) remember(null)
-    }
+    followedOperationKey = receipt.operationKey
+    if (attempt && receipt.operationKey !== attempt.operationKey) remember(null)
     set({ phase: "uncertain", repositoryUrl: receipt.repositoryUrl ?? state.target?.webUrl ?? state.repositoryUrl,
       message: receipt.message ?? unknown })
   }
@@ -89,7 +88,7 @@ export function createFindingIssueDraft(source: IssueDraftSource) {
     const pending = receipts.find(receipt => receipt.status === "Uncertain")
     if (pending) await apply(pending)
     if (!attempt && !followedOperationKey) return historyUnavailable ? reloadIssueHistory() : loadTarget()
-    if (attempt) set({ phase: "uncertain", title: attempt.title, body: attempt.body, message: unknown })
+    if (attempt) set({ phase: "uncertain", title: attempt.title, body: attempt.body, ...(pending ? {} : { message: unknown }) })
     else if (!pending) set({ phase: "uncertain", message: unknown })
     await check()
     if (state.phase === "uncertain" && !state.target && !state.repositoryUrl) {
@@ -104,15 +103,17 @@ export function createFindingIssueDraft(source: IssueDraftSource) {
     const operationKey = followedOperationKey ?? attempt?.operationKey
     if (!operationKey || state.phase !== "uncertain") return
     const current = ++generation
+    checkedWithoutClaim = false
     set({ phase: "loading", message: "Checking the recorded attempt..." })
     try {
       const receipts = await source.readAttempts(source.findingId)
       if (current !== generation) return
       const receipt = receipts.find(item => item.status === "Opened") ?? receipts.find(item => item.operationKey === operationKey)
       if (receipt) return apply(receipt)
-      const message = attempt
-        ? "No receipt is available yet. You can retry this exact attempt without opening a duplicate."
-        : "No receipt is available yet."
+      checkedWithoutClaim = attempt !== null && followedOperationKey === null
+      const message = checkedWithoutClaim
+        ? "No receipt is available yet. You can retry this exact attempt."
+        : "No receipt is available yet. Check the recorded attempt again or inspect the repository."
       set({ phase: "uncertain", message })
     } catch {
       if (current === generation) set({ phase: "uncertain", message: unknown })
@@ -133,10 +134,14 @@ export function createFindingIssueDraft(source: IssueDraftSource) {
     remember(command)
     await publish(command)
   }
+  function canRetry() {
+    return state.phase === "uncertain" && attempt !== null && checkedWithoutClaim && followedOperationKey === null
+  }
   async function retry() {
-    if (state.phase === "uncertain" && attempt) await publish(attempt, true)
+    if (attempt && canRetry()) await publish(attempt, true)
   }
   async function publish(command: OpenFindingIssue, retrying = false) {
+    checkedWithoutClaim = false
     set({ phase: "sending", message: "" })
     try {
       await apply(await source.publish(command))
@@ -166,7 +171,7 @@ export function createFindingIssueDraft(source: IssueDraftSource) {
     }
   }
   return { subscribe(listener: () => void) { listeners.add(listener); return () => { listeners.delete(listener) } },
-    snapshot: () => state, canSubmit, canRetry: () => state.phase === "uncertain" && attempt !== null, start, check, retry, submit,
+    snapshot: () => state, canSubmit, canRetry, start, check, retry, submit,
     edit(next: Partial<Pick<State, "title" | "body" | "confirmed">>) { if (state.phase === "draft") set(next) },
     close() { if (state.phase !== "sending") { generation++; set({ phase: "closed" }) } },
   }

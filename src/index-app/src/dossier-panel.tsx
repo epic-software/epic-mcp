@@ -44,6 +44,7 @@ export function DossierPanel({ sidebar, workspace, workspaceNavigation, activeIn
   const groupReads = useRef(new Map<string, AbortController>())
   const [opened, setOpened] = useState<{ index: KnowledgeIndex; view: DossierRead }>()
   const [draft, setDraft] = useState<{ index: KnowledgeIndex; value: DossierDraft; focusPageId?: string }>()
+  const [editorVersion, setEditorVersion] = useState(0)
   const [query, setQuery] = useState("")
   const [busy, setBusy] = useState(false)
   const [error, setError] = useState("")
@@ -187,8 +188,13 @@ export function DossierPanel({ sidebar, workspace, workspaceNavigation, activeIn
     crumbs={[{ title: draft.index.title, onSelect: () => onIndex(draft.index), disabled: true },
       { title: draft.value.title || "Create dossier" }]}>
     <section className="mx-auto max-w-4xl px-5 py-6">
-      <DossierEditor initial={draft.value} focusPageId={draft.focusPageId} documents={indexDocuments(sources.get(indexKey(draft.index)), draft.index).documents}
-        onSave={(next) => save(draft.index, next)} onSaved={(receipt) => saved(draft.index, receipt)} onCancel={() => setDraft(undefined)} />
+      <DossierEditor key={editorVersion} initial={draft.value} focusPageId={draft.focusPageId} documents={indexDocuments(sources.get(indexKey(draft.index)), draft.index).documents}
+        onSave={(next) => save(draft.index, next)} onSaved={(receipt) => saved(draft.index, receipt)} onCancel={() => setDraft(undefined)}
+        onReload={async () => {
+          const value = await call("dossierEdit", scope(draft.index, draft.value.dossierId))
+          setDraft({ index: draft.index, value })
+          setEditorVersion(version => version + 1)
+        }} />
     </section>
   </IndexLayout>
 

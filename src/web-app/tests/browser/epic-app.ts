@@ -24,6 +24,14 @@ if (params.has("view")) {
   const alpha = { id: "workspace-1", name: "Alpha", code: "ALP", repositories: [] }
   const zulu = { id: "workspace-2", name: "Zulu", code: "ZUL", repositories: [] }
   const workspaceRoute = profile === "workspace-route"
+  const retentionFixture = workspaceRoute && params.has("retentionRetry")
+  const retainedIdentity = { repository: { provider: "github", organization: "https://github.com/acme", nativeRepositoryId: "123" }, reference: "number:42" }
+  const retainedSummary = { identity: retainedIdentity, title: "Retained pull request", number: 42, externalReference: null,
+    createdBy: "Reporter", description: null, status: "Active", isDraft: false, webUrl: null,
+    observedAtUtc: "2026-12-04T10:00:00Z", isLocal: true }
+  let retentionCalls = 0
+  let detailAvailable = false
+  if (retentionFixture) window.addEventListener("restore-pr-detail", () => { detailAvailable = true }, { once: true })
   const workItemView = profile === "designer-work-items"
   const reorderView = profile === "designer-reorder"
   let rejectReorder = params.has("rejectFirstOrder")
@@ -248,7 +256,20 @@ if (params.has("view")) {
         presentation: { primaryCodeExcerptId: null, claimRationale: null, likelihood: null },
       },
     } }
-    if (workspaceRoute && name === "reviews_catalog") return { content: [], structuredContent: { repositories: [] } }
+    if (workspaceRoute && name === "reviews_catalog") return { content: [], structuredContent: {
+      repositories: retentionFixture ? [{ workspaceName: zulu.name, repositoryName: "Repository",
+        shortName: null, checkoutPath: null, repositoryId: "repository", loadError: null,
+        pullRequests: [{ ...retainedSummary, identity: { ...retainedIdentity, reference: "external:requested" }, isLocal: false }],
+      }] : [],
+    } }
+    if (retentionFixture && name === "reviews_pull_request_review") {
+      document.documentElement.dataset.retentionCalls = String(++retentionCalls)
+      return { content: [], structuredContent: retainedSummary }
+    }
+    if (retentionFixture && name === "reviews_pull_request_detail") {
+      if ((args?.identity as typeof retainedIdentity | undefined)?.reference !== retainedIdentity.reference) throw new Error("Expected retained identity")
+      if (!detailAvailable) return { isError: true, content: [{ type: "text", text: "Detail is temporarily unavailable." }] }
+    }
     if (workspaceRoute && name === "reviews_list") return { content: [], structuredContent: { reviews: [] } }
     if (workspaceRoute && name === "reviews_pull_request_detail") return { content: [], structuredContent: {
       repositoryId: "repository", repositoryName: "Repository", details: {

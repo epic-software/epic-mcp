@@ -35,6 +35,21 @@ test("Index preserves the Mermaid viewBox around a thick node outline", async ({
   await expect(diagram.locator("rect")).toHaveAttribute("stroke-width", "15")
 })
 
+test("an unacknowledged dossier save retries its exact frozen draft", async ({ page }) => {
+  await page.goto("/?mode=dossier&lostSave")
+  await page.getByRole("button", { name: "Design", exact: false }).click()
+  await page.getByRole("button", { name: "Edit dossier", exact: true }).click()
+  const title = page.getByLabel("Dossier title")
+  await title.fill("Pending revision")
+  await page.getByRole("button", { name: "Save dossier", exact: true }).click()
+  await expect(page.getByRole("alert")).toContainText("Dossier save could not be confirmed")
+  await expect(title).toBeDisabled()
+  await page.getByRole("button", { name: "Retry exact save" }).click()
+  await expect(page.getByRole("heading", { name: "Pending revision" })).toBeVisible()
+  await page.getByRole("button", { name: "Inspect saves" }).click()
+  expect(JSON.parse(await page.getByLabel("Saved baselines").innerText())).toHaveLength(1)
+})
+
 test("saved dossier survives a failed read and the next edit uses its new baseline", async ({ page }) => {
   await page.goto("/?mode=dossier")
   await page.getByRole("button", { name: "Design", exact: true }).click()

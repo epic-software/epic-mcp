@@ -102,6 +102,8 @@ test("a refused exact resend keeps an earlier uncertain issue attempt", async ()
 
   await draft.start([])
   await draft.submit()
+  assert.equal(draft.canRetry(), false)
+  await draft.check()
   resend = true
   await draft.retry()
   assert.deepEqual(commands, [commands[0], commands[0]])
@@ -174,3 +176,18 @@ for (const publishReturnsReceipt of [true, false]) {
     assert.equal(commands.length, 1)
   })
 }
+
+test("a known same-key uncertain claim offers checks and never resends", async () => {
+  const { draft, commands, setReceipts } = scenario(command =>
+    ({ ...command, status: "Uncertain", issue: null, openedAt: null, message: null }))
+  await draft.start([])
+  await draft.submit()
+  assert.equal(draft.canRetry(), false)
+  await draft.check()
+  assert.equal(draft.canRetry(), false)
+  await draft.retry()
+  assert.equal(commands.length, 1)
+  setReceipts([opened(commands[0])])
+  await draft.check()
+  assert.equal(draft.snapshot().phase, "opened")
+})
