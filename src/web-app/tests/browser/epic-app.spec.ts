@@ -1144,3 +1144,23 @@ test("workspace and index navigation wait while a dossier draft is open", { tag:
   const dialog = app.getByRole("dialog", { name: "Create index" })
   await expect(dialog.getByRole("combobox", { name: "Workspace" })).toContainText("Zulu")
 })
+
+test("a dossier opens when sources fail and the editor refreshes cached sources without losing selections", async ({ page }) => {
+  await page.goto("/epic-app.html?profile=standalone-index&dossierSourceRecovery")
+  const app = page.frameLocator("iframe[title=Epic]")
+  await app.getByRole("button", { name: "Research brief", exact: true }).click()
+  await expect(app.getByRole("heading", { name: "Research brief", exact: true })).toBeVisible()
+  await expect(app.getByText("Summary", { exact: true })).toBeVisible()
+  await expect(app.getByRole("alert")).toContainText("Sources unavailable.")
+  await app.getByRole("button", { name: "Retry sources" }).click()
+  await expect(app.getByRole("alert")).toHaveCount(0)
+
+  await app.getByRole("button", { name: "Edit dossier" }).click()
+  const cached = app.getByRole("checkbox", { name: "Cached.md" })
+  const fresh = app.getByRole("checkbox", { name: "New.md" })
+  await cached.check()
+  await expect(fresh).toHaveCount(0)
+  await page.evaluate(() => window.dispatchEvent(new Event("release-dossier-sources")))
+  await expect(fresh).toBeVisible()
+  await expect(cached).toBeChecked()
+})

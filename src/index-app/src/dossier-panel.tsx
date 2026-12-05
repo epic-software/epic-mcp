@@ -23,7 +23,7 @@ function scope(index: KnowledgeIndex, dossierId: string): DossierScope {
 
 type IndexDossiers = { state: "loading" } | { state: "failed"; error: string } | { state: "ready"; dossiers: DossierEntry[] }
 
-export function DossierPanel({ sidebar, workspace, workspaceNavigation, activeIndex, indexes, sources, gateway, uploads, onUploadChange, onHome, onIndex, onSources, refreshSources, onEditingChange }: {
+export function DossierPanel({ sidebar, workspace, workspaceNavigation, activeIndex, indexes, sources, gateway, uploads, onUploadChange, onHome, onIndex, onSources, refreshSources, sourceErrors, onEditingChange }: {
   sidebar: ReactNode
   workspace: Workspace
   workspaceNavigation: WorkspaceNavigation
@@ -37,6 +37,7 @@ export function DossierPanel({ sidebar, workspace, workspaceNavigation, activeIn
   onIndex: (index: KnowledgeIndex) => void
   onSources: (index: KnowledgeIndex) => void
   refreshSources: (index: IndexScope) => Promise<void>
+  sourceErrors?: ReadonlyMap<string, string>
   onEditingChange?: (editing: boolean) => void
 }) {
   const { call } = gateway
@@ -80,30 +81,30 @@ export function DossierPanel({ sidebar, workspace, workspaceNavigation, activeIn
     }
   }, [indexes, readGroup])
 
-  async function ensureSources(index: KnowledgeIndex) {
-    if (!sources.has(indexKey(index))) await refreshSources(index)
+  function readSources(index: KnowledgeIndex) {
+    return refreshSources(index).catch(() => undefined)
   }
 
-  async function create(index: KnowledgeIndex) {
+  function sourceFeedback(index: KnowledgeIndex) {
+    const failure = sourceErrors?.get(indexKey(index))
+    return failure && <div className="space-y-2">
+      <Alert variant="destructive" role="alert"><AlertDescription>{failure}</AlertDescription></Alert>
+      <Button type="button" variant="outline" onClick={() => void readSources(index)}>Retry sources</Button>
+    </div>
+  }
+
+  function create(index: KnowledgeIndex) {
     setError("")
-    setBusy(true)
-    try {
-      await ensureSources(index)
-      setDraft({ index, value: newDossier() })
-    } catch (failure) {
-      setError(message(failure))
-    } finally {
-      setBusy(false)
-    }
+    setDraft({ index, value: newDossier() })
+    void readSources(index)
   }
 
   async function open(index: KnowledgeIndex, entry: DossierEntry) {
     setError("")
     setBusy(true)
     try {
-      const [view] = await Promise.all([
-        call("dossier", { ...scope(index, entry.id), revisionId: entry.revisionId }), ensureSources(index),
-      ])
+      if (!sources.has(indexKey(index))) void readSources(index)
+      const view = await call("dossier", { ...scope(index, entry.id), revisionId: entry.revisionId })
       setOpened({ index, view })
     } catch (failure) {
       setError(message(failure))
@@ -116,7 +117,8 @@ export function DossierPanel({ sidebar, workspace, workspaceNavigation, activeIn
     setError("")
     setBusy(true)
     try {
-      const [value] = await Promise.all([call("dossierEdit", scope(index, entry.id)), ensureSources(index)])
+      void readSources(index)
+      const value = await call("dossierEdit", scope(index, entry.id))
       const page = newPageParent !== undefined ? newPage() : undefined
       setDraft(page
         ? { index, value: { ...value, subpages: [...value.subpages, { page, parentPageId: newPageParent }] }, focusPageId: page.id }
@@ -175,18 +177,19 @@ export function DossierPanel({ sidebar, workspace, workspaceNavigation, activeIn
 
   async function refreshDossier(index: KnowledgeIndex, dossierId: string) {
     setError("")
-    const [read, refreshed] = await Promise.allSettled([
-      call("dossier", scope(index, dossierId)), refreshSources(index),
-    ])
-    if (read.status === "fulfilled") remember(index, read.value)
-    else setError(message(read.reason))
-    if (refreshed.status === "rejected") setError(message(refreshed.reason))
+    void readSources(index)
+    try {
+      remember(index, await call("dossier", scope(index, dossierId)))
+    } catch (failure) {
+      setError(message(failure))
+    }
   }
 
   if (draft) return <IndexLayout workspaceNavigation={{ ...workspaceCrumb, disabled: true }}
     crumbs={[{ title: draft.index.title, onSelect: () => onIndex(draft.index), disabled: true },
       { title: draft.value.title || "Create dossier" }]}>
-    <section className="mx-auto max-w-4xl px-5 py-6">
+    <section className="mx-auto max-w-4xl space-y-4 px-5 py-6">
+      {sourceFeedback(draft.index)}
       <DossierEditor initial={draft.value} focusPageId={draft.focusPageId} documents={indexDocuments(sources.get(indexKey(draft.index)), draft.index).documents}
         onSave={(next) => save(draft.index, next)} onSaved={(receipt) => saved(draft.index, receipt)} onCancel={() => setDraft(undefined)} />
     </section>
@@ -198,7 +201,7 @@ export function DossierPanel({ sidebar, workspace, workspaceNavigation, activeIn
     const uploadKey = indexKey(index) + "/" + view.dossier.id
     return <DossierReader key={uploadKey} view={view} indexTitle={index.title}
       workspaceNavigation={workspaceCrumb} scope={scope(index, view.dossier.id)}
-      folders={folders} documents={documents} gateway={gateway} busy={busy} error={error}
+      folders={folders} documents={documents} gateway={gateway} busy={busy} error={error} sourceFeedback={sourceFeedback(index)}
       upload={uploads.get(uploadKey)} onUploadChange={(draft) => onUploadChange(uploadKey, draft)}
       onHome={onHome} onBack={() => onIndex(index)}
       onEdit={() => void edit(index, view.dossier)} onNewPage={(parent) => void edit(index, view.dossier, parent)}
@@ -239,7 +242,7 @@ export function DossierPanel({ sidebar, workspace, workspaceNavigation, activeIn
                   <FolderOpen aria-hidden /> Sources
                 </Button>
                 <Button type="button" size="sm" variant="outline" disabled={busy || group?.state !== "ready"}
-                  onClick={() => void create(index)}><Plus aria-hidden /> Create dossier</Button>
+                  onClick={() => create(index)}><Plus aria-hidden /> Create dossier</Button>
               </div>
             </div>
             {!group || group.state === "loading" ? <p role="status" className="px-5 py-4 text-sm text-muted-foreground">Loading dossiers…</p>

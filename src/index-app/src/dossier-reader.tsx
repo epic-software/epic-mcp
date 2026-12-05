@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useState } from "react"
+import { useEffect, useMemo, useState, type ReactNode } from "react"
 import { FileText, Pencil } from "lucide-react"
 import { Alert, AlertDescription } from "@epic/web-ui/components/alert"
 import { Button } from "@epic/web-ui/components/button"
@@ -16,7 +16,7 @@ import { IndexMarkdown as Markdown, UploadedMarkdown } from "./index-markdown"
 type ContentTarget = { kind: "page"; link: DossierLink } | { kind: "source"; source: DossierSource }
 type Target = ContentTarget | { kind: "activity" | "uploads" }
 
-export function DossierReader({ view, indexTitle, workspaceNavigation, scope, folders, documents, gateway, busy, error, upload, onUploadChange, onHome, onBack, onEdit, onNewPage, onUploaded }: {
+export function DossierReader({ view, indexTitle, workspaceNavigation, scope, folders, documents, gateway, busy, error, sourceFeedback, upload, onUploadChange, onHome, onBack, onEdit, onNewPage, onUploaded }: {
   view: DossierRead
   indexTitle: string
   workspaceNavigation: WorkspaceNavigation
@@ -26,6 +26,7 @@ export function DossierReader({ view, indexTitle, workspaceNavigation, scope, fo
   gateway: IndexGateway
   busy: boolean
   error: string
+  sourceFeedback?: ReactNode
   upload?: DossierUploadDraft
   onUploadChange: (draft: DossierUploadDraft | undefined) => void
   onHome: () => void
@@ -72,6 +73,7 @@ export function DossierReader({ view, indexTitle, workspaceNavigation, scope, fo
     <div className="@container mx-auto max-w-6xl space-y-6 px-5 py-6 sm:px-6">
       <h1 className="sr-only">{view.dossier.title}</h1>
       {error && <Alert variant="destructive" role="alert"><AlertDescription>{error}</AlertDescription></Alert>}
+      {sourceFeedback}
       {selectedSection === "activity" ? <DossierActivity scope={scope} gateway={gateway} />
         : selectedSection === "uploads" ? <section aria-labelledby="dossier-uploads-heading" className="space-y-4">
           <h2 id="dossier-uploads-heading" className="text-xl font-semibold">Uploads &amp; sources</h2>

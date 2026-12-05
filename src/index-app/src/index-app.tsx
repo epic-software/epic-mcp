@@ -58,10 +58,9 @@ export function IndexApp({ gateway, workspaceScope }: { gateway: IndexGateway; w
   const { call: callIndex } = gateway
   const sourceState = useMemo(() => createIndexSources((index, signal) =>
     callIndex("sources", { workspaceId: index.workspaceId, shortKey: index.shortKey }, signal)), [callIndex])
-  const { byIndex, pendingUploads } = useSyncExternalStore(sourceState.subscribe, sourceState.getSnapshot)
+  const { byIndex, pendingUploads, errors: sourceErrors } = useSyncExternalStore(sourceState.subscribe, sourceState.getSnapshot)
   const [catalog, setCatalog] = useState<IndexCatalog>()
   const [loadError, setLoadError] = useState("")
-  const [sourceError, setSourceError] = useState<{ key: string; message: string }>()
   const catalogRead = useRef<AbortController | null>(null)
   const sourceViewRead = useRef<AbortController | null>(null)
 
@@ -116,7 +115,7 @@ export function IndexApp({ gateway, workspaceScope }: { gateway: IndexGateway; w
   const { indexes, dossierIndexes, index, workspace } = useMemo(() => indexView(catalog, location), [catalog, location])
   const indexSources = index && byIndex.get(indexKey(index))
   const { folders, documents, activeDocument, trail } = sourceView(index, location, indexSources)
-  const activeSourceError = index && sourceError?.key === indexKey(index) ? sourceError.message : ""
+  const activeSourceError = index && sourceErrors.get(indexKey(index))
   const sourceWorkspaceId = location.view === "sources" ? index?.workspaceId : undefined
   const sourceShortKey = location.view === "sources" ? index?.shortKey : undefined
 
@@ -182,12 +181,7 @@ export function IndexApp({ gateway, workspaceScope }: { gateway: IndexGateway; w
     sourceViewRead.current?.abort()
     const abort = new AbortController()
     sourceViewRead.current = abort
-    setSourceError(undefined)
-    try {
-      await refreshSources(targetIndex, abort.signal)
-    } catch (failure) {
-      if (!abort.signal.aborted) setSourceError({ key: indexKey(targetIndex), message: errorMessage(failure) })
-    }
+    await refreshSources(targetIndex, abort.signal).catch(() => undefined)
   }, [refreshSources])
 
   useEffect(() => {
@@ -234,7 +228,7 @@ export function IndexApp({ gateway, workspaceScope }: { gateway: IndexGateway; w
         const saved = await callIndex("createFolder", {
           workspaceId: index.workspaceId, shortKey: index.shortKey, name: field("name"),
         })
-        sourceState.update(index, current => ({ ...current, folders: [...current.folders, saved] }))
+        sourceState.rememberFolder(index, saved)
       } else if (index) {
         const picked = fields.get("file")
         const file = picked instanceof File && picked.name ? picked : droppedFile
@@ -298,7 +292,7 @@ export function IndexApp({ gateway, workspaceScope }: { gateway: IndexGateway; w
       activeIndex={index} indexes={dossierIndexes} sources={byIndex} gateway={gateway} onEditingChange={setEditingDossier}
       uploads={dossierUploads} onUploadChange={changeDossierUpload}
       onHome={openDashboard} onIndex={(item) => navigate({ view: "index", key: indexKey(item) })}
-      refreshSources={refreshSources}
+      refreshSources={refreshSources} sourceErrors={sourceErrors}
       onSources={(item) => navigate({ view: "sources", key: indexKey(item) })} />
     : <IndexLayout sidebar={indexRail} onHome={openDashboard} workspaceNavigation={workspaceNavigation}
       crumbs={index ? trail.map(({ title, destination }) => ({
