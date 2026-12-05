@@ -679,7 +679,7 @@ public sealed class ReviewsPersistenceTests : IDisposable
             string workspaceId = await db.Database.SqlQuery<string>(
                 $"SELECT WorkspaceId AS Value FROM WorkspaceRepositories WHERE RepositoryId = {repositoryId}").FirstAsync(Token);
             var catalog = new Epic.Workspace.Data.Sql.SqliteWorkspaceCatalogQueryService(databasePath);
-            await ReviewTestData.RetainDecisionAsync(new SqliteFlagDecisionStorageService(ReviewAdapters.UnitOfWork(databasePath), catalog),
+            await ReviewTestData.RetainDecisionAsync(new SqliteFlagDecisionStorageService(ReviewAdapters.UnitOfWork(databasePath), new(catalog)),
                 Guid.Parse(workspaceId), flag, finding, Token);
         }
     }

@@ -29,7 +29,7 @@ public interface IRepositoryPullRequestService
 /// <param name="catalog">Resolves the repositories of a workspace.</param>
 /// <param name="origins">Reads the Git origin of a checkout.</param>
 /// <param name="pullRequests">Reads pull requests from the provider of that origin.</param>
-public sealed class RepositoryPullRequests(IWorkspaceRepositoryAssignments catalog, IGitOriginQueryService origins, IPullRequestQueryService pullRequests)
+public sealed class RepositoryPullRequests(ReviewsWorkspaceAssignments catalog, IGitOriginQueryService origins, IPullRequestQueryService pullRequests)
     : IRepositoryPullRequestService
 {
     /// <inheritdoc />

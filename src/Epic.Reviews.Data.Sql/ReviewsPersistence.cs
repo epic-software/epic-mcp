@@ -14,7 +14,6 @@ namespace Epic.Reviews.Data.Sql;
 public static class ReviewsPersistence
 {
     private const string RequiredMigration = "AddFlagHostedSource";
-    private static readonly object s_assignmentSource = new();
 
     /// <summary>
     /// Registers the storage and query adapters against one database file.
@@ -52,37 +51,18 @@ public static class ReviewsPersistence
 
     private static void ScopeAssignments(IServiceCollection services)
     {
-        Type port = typeof(IWorkspaceRepositoryAssignments);
-        if (services.Any(descriptor => descriptor.ServiceType == port && descriptor.ServiceKey == s_assignmentSource))
+        ServiceDescriptor? reader = services.LastOrDefault(descriptor =>
+            descriptor.ServiceType == typeof(IWorkspaceRepositoryAssignments) && !descriptor.IsKeyedService);
+        if (reader is { Lifetime: not ServiceLifetime.Singleton })
         {
-            return;
+            throw new InvalidOperationException("The Reviews repository assignment reader must be registered as a singleton.");
         }
 
-        ServiceDescriptor? reader = services.LastOrDefault(descriptor => descriptor.ServiceType == port && !descriptor.IsKeyedService);
-        if (reader is null)
-        {
-            services.AddKeyedSingleton<IWorkspaceRepositoryAssignments>(s_assignmentSource,
-                (provider, _) => provider.GetRequiredService<IWorkspaceCatalogQueryService>());
-        }
-        else
-        {
-            if (reader.Lifetime != ServiceLifetime.Singleton)
-            {
-                throw new InvalidOperationException("The Reviews repository assignment reader must be registered as a singleton.");
-            }
-
-            services.Remove(reader);
-            ServiceDescriptor keyed = reader.ImplementationInstance is { } instance
-                ? ServiceDescriptor.KeyedSingleton(port, s_assignmentSource, instance)
-                : reader.ImplementationFactory is { } factory
-                    ? ServiceDescriptor.KeyedSingleton(port, s_assignmentSource, (provider, _) => factory(provider))
-                    : ServiceDescriptor.KeyedSingleton(port, s_assignmentSource, reader.ImplementationType!);
-            services.Add(keyed);
-        }
-
-        services.AddSingleton<IWorkspaceRepositoryAssignments>(provider => new ReviewsWorkspaceAssignments(
+        services.TryAddSingleton<IWorkspaceRepositoryAssignments>(provider => provider.GetRequiredService<IWorkspaceCatalogQueryService>());
+        // Reviews uses a separate service identity so a later catalog reader cannot replace the policy.
+        services.TryAddSingleton<ReviewsWorkspaceAssignments>(provider => new(
             provider.GetRequiredService<IWorkspaceCatalogQueryService>(),
-            provider.GetRequiredKeyedService<IWorkspaceRepositoryAssignments>(s_assignmentSource)));
+            provider.GetRequiredService<IWorkspaceRepositoryAssignments>()));
     }
 
     /// <summary>
