@@ -110,7 +110,7 @@
     },
     "designer-browser-refresh-layout": {
       "suite": "browser",
-      "description": "Refresh sits beside the theme control. It reloads Designer data and retains the current workspace, context, scenario and tab when available. The sidebar button collapses the full Designer sidebar and restores it on desktop and mobile. The main view uses the space freed by the collapsed sidebar. A temporary catalog outage reports the error and keeps the selected Process subtab and its workspace, context and scenario. A successful retry removes the error."
+      "description": "Refresh sits beside the theme control. It reloads Designer data and retains the current workspace, context, scenario and tab when available. The sidebar button collapses the full Designer sidebar and restores it on desktop and mobile. The main view uses the space freed by the collapsed sidebar. A temporary catalog outage reports the error and keeps the selected Process subtab and its workspace, context and scenario. A temporary context-definition outage also keeps the active editor and its draft. A successful retry removes the error."
     },
     "designer-browser-edit-workflows": {
       "suite": "browser",
