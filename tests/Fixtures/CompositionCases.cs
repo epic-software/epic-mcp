@@ -35,14 +35,14 @@ internal static class CompositionCases
     {
         ["workspace"] = ["workspace_app", "workspace_diagram_renderer"],
         ["workspace-catalog"] = [],
-        ["reviews"] = ["findings_recent"],
+        ["reviews"] = ["findings_recent", "reviews_retained"],
         ["index"] = ["index_app"]
     };
     internal static readonly IReadOnlyDictionary<string, string[]> Prompts = new Dictionary<string, string[]>
     {
         ["workspace"] = [],
         ["workspace-catalog"] = [],
-        ["reviews"] = [],
+        ["reviews"] = ["reviews_review_pull_request"],
         ["index"] = []
     };
     internal static Dictionary<string, object?> ValidArguments(string tool) => tool switch

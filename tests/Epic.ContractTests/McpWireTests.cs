@@ -154,7 +154,7 @@ public sealed class McpWireTests(ReviewsWireHost host)
         await Assert.That((conflict.Content.OfType<TextContentBlock>().Single()).Text).IsNotEqualTo("An error occurred invoking 'findings_register'.");
         CallToolResult query = await Sut.CallToolAsync("findings_query", new Dictionary<string, object?> { ["text"] = "Conflict example" });
         using var rows = JsonDocument.Parse((await Assert.That(query.Content.OfType<TextContentBlock>()).HasSingleItem()).Text);
-        await Assert.That(rows.RootElement.EnumerateArray()).HasSingleItem();
+        await Assert.That(rows.RootElement.GetProperty("findings").EnumerateArray()).HasSingleItem();
     }
 
 

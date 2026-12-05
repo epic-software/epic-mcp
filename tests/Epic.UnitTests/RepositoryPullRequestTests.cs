@@ -28,7 +28,7 @@ public sealed class RepositoryPullRequestTests
         _source.ListActiveAsync("orders-origin", cancellationToken).Returns([new(observation, "Order validation")]);
 
         // Act
-        RepositoryPullRequestCatalog[] repositories = await Sut.ListAsync(workspace, cancellationToken);
+        RepositoryPullRequestCatalog[] repositories = await Sut.ListAsync(workspace, null, cancellationToken);
 
         // Assert
         RepositoryPullRequestCatalog repository = await Assert.That(repositories).HasSingleItem();
@@ -51,7 +51,7 @@ public sealed class RepositoryPullRequestTests
         _source.ListActiveAsync("billing-origin", cancellationToken).Returns([]);
 
         // Act
-        RepositoryPullRequestCatalog[] repositories = await Sut.ListAsync(workspace, cancellationToken);
+        RepositoryPullRequestCatalog[] repositories = await Sut.ListAsync(workspace, null, cancellationToken);
 
         // Assert
         await Assert.That(repositories.Single(repository => repository.RepositoryId == orders.RepositoryId).LoadError).IsEqualTo("Orders is unavailable");

@@ -249,12 +249,13 @@ internal sealed class ServerProcess : IAsyncDisposable
     {
         IList<McpClientTool> tools = await ListOrEmptyAsync(() => Client.ListToolsAsync());
         IList<McpClientResource> resources = await ListOrEmptyAsync(() => Client.ListResourcesAsync());
+        IList<McpClientResourceTemplate> templates = await ListOrEmptyAsync(() => Client.ListResourceTemplatesAsync());
         IList<McpClientPrompt> prompts = await ListOrEmptyAsync(() => Client.ListPromptsAsync());
         JsonElement probe = await ProbeAsync();
         McpFeature[] declarations = probe.GetProperty("declaredFeatures").EnumerateObject().SelectMany(module => module.Value.EnumerateArray())
             .Select(feature => new Epic.Mcp.McpFeature(feature.GetProperty("kind").GetString()!, feature.GetProperty("name").GetString()!)).ToArray();
         return new(tools.Select(tool => tool.Name).Order(StringComparer.Ordinal).ToArray(),
-            resources.Select(resource => resource.Name).Order(StringComparer.Ordinal).ToArray(),
+            resources.Select(resource => resource.Name).Concat(templates.Select(template => template.Name)).Order(StringComparer.Ordinal).ToArray(),
             prompts.Select(prompt => prompt.Name).Order(StringComparer.Ordinal).ToArray(), declarations);
     }
 }
