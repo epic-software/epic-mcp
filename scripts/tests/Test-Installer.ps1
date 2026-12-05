@@ -62,16 +62,19 @@ try {
   }
   # Fixture packages are built here and are not signed. This stands in for the Windows signature check, like the
   # download stand-ins above. Only a caller that defines the function before the installer starts can do that.
+  # It signs as the publisher the installer names, read from the installer the way the signing job reads it.
+  $expectedPublisher = [regex]::Match((Get-Content -LiteralPath $installer -Raw), "\`$publisher = '([^']+)'").Groups[1].Value
+  if (-not $expectedPublisher) { throw 'The installer names no publisher.' }
   function Get-AuthenticodeSignature {
     param($LiteralPath)
     $path = ($LiteralPath -split '[\\/]\.install-[0-9a-f]{32}[\\/]contents[\\/]', 2)[1].Replace('\', '/')
     $fixtureState.Verified.Add($path)
     $name = Split-Path $path -Leaf
     $signed = $name -ne $fixtureState.Unsigned
-    $publisher = if ($name -eq $fixtureState.OtherPublisher) { 'CN=Another Publisher' } else { 'CN=Fixture Publisher' }
+    $subject = if ($name -eq $fixtureState.OtherPublisher) { 'CN=Another Publisher' } else { $expectedPublisher }
     [pscustomobject]@{
       Status = if ($signed) { 'Valid' } else { 'NotSigned' }
-      SignerCertificate = if ($signed) { [pscustomobject]@{ Subject = $publisher } }
+      SignerCertificate = if ($signed) { [pscustomobject]@{ Subject = $subject } }
       TimeStamperCertificate = if ($signed -and $name -ne $fixtureState.Untimestamped) { [pscustomobject]@{ Subject = 'CN=Fixture Timestamp' } }
     }
   }
@@ -226,7 +229,7 @@ try {
   Assert-Preserved $databaseHash
   $fixtureState.Untimestamped = ''
   $fixtureState.OtherPublisher = 'Epic.Modules.Reviews.dll'
-  Assert-Failure 'signed by more than one publisher' { & $installer }
+  Assert-Failure 'Signature verification failed: Epic\.Modules\.Reviews\.dll is signed by another publisher \(CN=Another Publisher\)' { & $installer }
   Assert-Preserved $databaseHash
   $fixtureState.OtherPublisher = ''
   $fixtureState.FailActivation = $true
