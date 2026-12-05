@@ -34,7 +34,7 @@
 - Open the issue form from full Finding detail after the selected revision loads. Keep issue publication callbacks scoped to Finding detail because Flag details have no issue action.
 - Show the provider-confirmed owner, repository, visibility and audience. Internal repositories are visible to enterprise members.
 - Suggest the Finding title, description and rationale. The author may edit the exact title and body. Require explicit public audience confirmation.
-- When issue history is unavailable, keep the Finding visible and check history before offering a new issue. Keep known linked issues available. Closing the issue dialog cancels history reads, and a delayed history check cannot replace a revision observed while the check was pending.
+- When issue history is unavailable, keep the Finding visible and check history before offering a new issue. Keep known linked issues available across Finding revision changes. Closing the issue dialog cancels history reads, and a delayed history check cannot replace a revision observed while the check was pending.
 - Lock the command during dispatch. A lost response retains its key, revision, title, body and audience. Check the recorded attempt with a read.
 - A definitive rejection reopens editing after refreshing the target. A successful issue links to GitHub. An uncertain claim blocks another write.
 - Return focus to the opener after closing. Focus the title when editing starts and the result after publication.

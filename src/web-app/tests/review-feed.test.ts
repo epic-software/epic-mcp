@@ -89,6 +89,33 @@ test("opening an issue shares pending intent, reads the target in the session an
   await assert.rejects(feed.readFindingIssueTarget(finding.id), error => (error as Error).name === "AbortError")
 })
 
+test("an issue link read from history survives a new Finding revision with unavailable history", async () => {
+  const opened: FindingIssueReceipt = {
+    findingId: finding.id, revisionId: revision.id, operationKey: "linked-issue",
+    title: "Linked issue", body: "Issue body", confirmedVisibility: "Private", status: "Opened",
+    issue: { repository: { provider: "github", organization: "https://github.com/acme", nativeRepositoryId: "42" },
+      number: 55, issueId: "6430608264", webUrl: "https://github.com/acme/repo/issues/55" },
+    message: null, openedAt: "2026-11-16T12:00:00Z",
+  }
+  let detail: FindingDetail = { summary: finding, initialRevision: evidence, currentRevision: evidence, comments: [], issues: [opened] }
+  const feed = createReviewFeed({
+    readReviewOverview: async () => ({ ...snapshot([], null), findings: { items: [detail.summary], nextCursor: null } }),
+    readFindingDetail: async () => detail, readFlagDetail: unused, decideFlag: unused, postFindingComment: unused,
+    readFindingIssueTarget: unused, openFindingIssue: unused,
+  })
+  try {
+    await feed.start()
+    await feed.readDetail("Finding", finding.id)
+    const updated = { ...evidence, id: "next" }
+    detail = { ...detail, summary: { ...finding, revision: updated }, currentRevision: updated, issues: [],
+      publicationHistoryUnavailable: { comments: false, issues: true } }
+    await feed.refresh()
+    assert.equal(feed.getSnapshot().findingDetails[finding.id], undefined)
+    await feed.readDetail("Finding", finding.id)
+    assert.deepEqual(feed.getSnapshot().findingDetails[finding.id].issues, [opened])
+  } finally { feed.dispose() }
+})
+
 test("an incomplete history keeps evidence and cached receipts while issue recovery stays uncertain", async () => {
   const comment: FindingCommentReceipt = { findingId: finding.id, revisionId: revision.id, operationKey: "retained-comment",
     status: "Uncertain", body: "Exact comment", placement: null, comment: null, message: null, postedAt: null }
