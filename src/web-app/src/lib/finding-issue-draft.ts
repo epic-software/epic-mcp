@@ -28,7 +28,6 @@ const unknown = "GitHub may have opened this issue. Check the recorded attempt o
 export function createFindingIssueDraft(source: IssueDraftSource) {
   let attempt = source.previous
   let followedOperationKey: string | null = null
-  let rejected: OpenFindingIssue | null = null
   let checkedWithoutClaim = false
   let generation = 0
   let historyRead: AbortController | undefined
@@ -163,7 +162,7 @@ export function createFindingIssueDraft(source: IssueDraftSource) {
     } catch (error) {
       if (error instanceof ReviewWriteRejected) {
         try {
-          const receipts = await source.readAttempts(source.findingId)
+          const receipts = await readHistory()
           const existing = receipts.find(receipt => receipt.status === "Opened")
           if (existing) return opened(existing)
           const pending = receipts.find(receipt => receipt.status === "Uncertain")
