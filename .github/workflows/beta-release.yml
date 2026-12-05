@@ -33,7 +33,6 @@ jobs:
         shell: pwsh
         run: ./epic.ps1 publish -Runtime '${{ matrix.rid }}' -SelfContained -Output 'artifacts/package'
       - name: Smoke test package
-        if: runner.os != 'macOS'
         shell: pwsh
         run: |
           node scripts/release/smoke-package.mjs artifacts/package

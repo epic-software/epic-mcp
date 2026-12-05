@@ -76,6 +76,42 @@ public sealed class DatabaseToolTests
     }
 
     /// <summary>
+    /// Preserves the first completed backup when two invocations choose the same output.
+    /// </summary>
+    [Test]
+    [EpicRequirement("installation")]
+    public async Task Copy_ConcurrentInvocationsPublishOneCompleteSnapshot()
+    {
+        string destination = NewPath();
+        string first = NewPath();
+        string second = NewPath();
+        CreateSource(first, "first");
+        CreateSource(second, "second");
+
+        (int ExitCode, string Error)[] results = await Task.WhenAll(
+            ExecuteAsync("copy", first, destination),
+            ExecuteAsync("copy", second, destination));
+
+        await Assert.That(results.Count(result => result.ExitCode == 0)).IsEqualTo(1);
+        await Assert.That(results.Single(result => result.ExitCode != 0).Error).Contains("new destination", StringComparison.Ordinal);
+        using var reader = new SqliteConnection(EpicDatabase.ConnectionString(destination, SqliteOpenMode.ReadOnly));
+        reader.Open();
+        using SqliteCommand read = reader.CreateCommand();
+        read.CommandText = "SELECT Value FROM Probe;";
+        await Assert.That(read.ExecuteScalar()).IsEqualTo(results[0].ExitCode == 0 ? "first" : "second");
+    }
+
+    private static void CreateSource(string source, string value)
+    {
+        using var connection = new SqliteConnection(EpicDatabase.ConnectionString(source));
+        connection.Open();
+        using SqliteCommand command = connection.CreateCommand();
+        command.CommandText = "CREATE TABLE Probe(Value TEXT); INSERT INTO Probe VALUES ($value);";
+        command.Parameters.AddWithValue("$value", value);
+        command.ExecuteNonQuery();
+    }
+
+    /// <summary>
     /// Makes a bad invocation actionable without creating a database in an accidental directory.
     /// </summary>
     [Test]
