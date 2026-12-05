@@ -211,7 +211,7 @@ if (params.has("view")) {
   bridge.onreadresource = async ({ uri }) => {
     if (uri !== "epic://workspace/mermaid.js") throw new Error("Unexpected resource: " + uri)
     document.body.dataset.diagramRendererReads = String(Number(document.body.dataset.diagramRendererReads ?? 0) + 1)
-    const renderer = await import("mermaid/dist/mermaid.min.js?raw")
+    const renderer = await import("../../dist-mcp/mermaid.js?raw")
     return { contents: [{ uri, mimeType: "text/javascript", text: renderer.default }] }
   }
   let failIndexCatalog = params.has("failFirstIndexCatalog")
@@ -446,6 +446,15 @@ if (params.has("view")) {
       }
       sourceRequests.push({ workspaceId: args?.workspaceId, shortKey: args?.shortKey })
       document.documentElement.dataset.indexSourceReads = JSON.stringify(sourceRequests)
+      if (params.has("dossierSourceRecovery")) {
+        const read = sourceRequests.length
+        if (read === 1) return { isError: true, content: [{ type: "text", text: "Sources unavailable." }] }
+        if (read === 3) await new Promise<void>(resolve => window.addEventListener("release-dossier-sources", () => resolve(), { once: true }))
+        const folder = { id: "sources", workspaceId: String(args?.workspaceId), indexKey: String(args?.shortKey), name: "Sources" }
+        const documents = ["Cached", ...(read >= 3 ? ["New"] : [])].map(title =>
+          ({ id: title, folderId: folder.id, title, description: "", originalFileName: title + ".md" }))
+        return { content: [], structuredContent: { folders: [folder], documents } }
+      }
       return { content: [], structuredContent: { folders: [], documents: [] } }
     }
     if (!staleReadonly && name === "index_create" && typeof args?.workspaceId === "string") {
@@ -458,9 +467,10 @@ if (params.has("view")) {
       const firstForFile = dossierUploadRequests.find(request => request.fileName === args?.fileName)
       dossierUploadRequests.push({ ...args })
       document.documentElement.dataset.dossierUploadRequests = JSON.stringify(dossierUploadRequests)
-      if (args?.fileName === "Duplicate.md" || firstForFile && firstForFile.uploadRevisionId !== args?.uploadRevisionId) {
+      if (args?.fileName === "Duplicate.md" || firstForFile && (firstForFile.uploadRevisionId !== args?.uploadRevisionId
+        || args?.fileName === "Lost.md" && params.has("conflictOnReplay"))) {
         return { isError: true, content: [{ type: "text", text: "A document with that filename already exists in this folder." }],
-          structuredContent: { writeOutcome: "Rejected" } }
+          structuredContent: { writeOutcome: "NotCommitted" } }
       }
       if (args?.fileName === "Lost.md" && !firstForFile) return { content: [], structuredContent: { ...dossier, revisionId: null } }
       return { content: [], structuredContent: { ...dossier, revisionId: args?.uploadRevisionId } }
@@ -468,6 +478,11 @@ if (params.has("view")) {
     if (standalone && name === "index_dossier_read") return { content: [], structuredContent: {
       dossier, executiveSummary: "Summary", mainPage: { id: "main-page", revisionId: "page-revision",
         title: "Main page", markdown: "Text", statements: [] }, subpages: [], sources: [],
+    } }
+    if (standalone && name === "index_dossier_edit") return { content: [], structuredContent: {
+      dossierId: dossier.id, revisionId: dossier.revisionId, expectedRevisionId: dossier.revisionId, title: dossier.title,
+      description: dossier.description, executiveSummary: "Summary",
+      mainPage: { id: "main-page", title: "Main page", markdown: "Text", embeds: [] }, subpages: [], sourceIds: [], statements: [],
     } }
     if (standalone && name === "index_dossier_activity") return { content: [], structuredContent: {
       revisions: [{ revisionId: dossier.revisionId, sequence: 1, createdAtUtc: activityTime, changes: [{ kind: "dossierCreated", subject: null }] }],
@@ -525,6 +540,8 @@ if (params.has("view")) {
   }
   bridge.oninitialized = async () => {
     const structuredContent = profile === "none" ? { enabledModules: [], module: null }
+      : profile === "workspace-unavailable" ? { enabledModules: ["workspace", "index"], module: "workspace",
+        workspaceEntry: { ...openZulu, workspace: null, workspaces: [] } }
       : profile === "recovery" ? { enabledModules: ["workspace", "index"], module: "workspace", workspaceError: "Workspace capability denied." }
       : workspaceRoute ? { enabledModules: ["workspace"], module: "workspace",
         workspaceEntry: { ...openZulu, reviewsAvailable: true, context: workspaceContext, selectionSource: "thread" } }

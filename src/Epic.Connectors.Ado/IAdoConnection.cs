@@ -1,4 +1,3 @@
-using Microsoft.TeamFoundation.SourceControl.WebApi;
 using Microsoft.VisualStudio.Services.WebApi;
 
 namespace Epic.Connectors.Ado;
@@ -22,15 +21,4 @@ public interface IAdoConnection : IDisposable
     /// <returns>The client. The connection owns it; the caller does not dispose it.</returns>
     /// <exception cref="OperationCanceledException">The caller cancelled.</exception>
     Task<T> GetClientAsync<T>(CancellationToken cancellationToken) where T : VssHttpClientBase;
-
-    /// <summary>
-    /// Reads one pull request commit page together with the continuation supplied by the provider.
-    /// </summary>
-    Task<AdoPullRequestCommitPage> ReadCommitPageAsync(string project, string repository, int pullRequest,
-        string? continuationToken, CancellationToken cancellationToken);
 }
-
-/// <summary>
-/// Preserves provider pagination separately from the commit evidence of a single response.
-/// </summary>
-public sealed record AdoPullRequestCommitPage(IReadOnlyList<GitCommitRef>? Commits, string? ContinuationToken);
