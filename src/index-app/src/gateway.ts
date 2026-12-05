@@ -98,15 +98,16 @@ export function createIndexGateway(app: Pick<App, "callServerTool" | "getHostCap
     if (!result.structuredContent) throw new Error("The Epic server returned no Index data.")
     const parsed = parseToolResult(names[operation], indexParsers[operation], result.structuredContent)
     if (operation === "upload") {
+      const request = args as IndexRequests["upload"]
       const { receipt } = parsed as IndexResults["upload"]
-      const size = typeof args.contentBase64 === "string" ? atob(args.contentBase64).length : undefined
-      if (receipt.uploadId !== args.uploadId || receipt.folderId !== args.folderId
-        || receipt.destination.workspaceId !== args.workspaceId || receipt.destination.shortKey !== args.shortKey
-        || receipt.originalFileName !== args.fileName || receipt.size !== size)
+      if (receipt.uploadId !== request.uploadId || receipt.folderId !== request.folderId
+        || receipt.destination.workspaceId !== request.workspaceId || receipt.destination.shortKey !== request.shortKey
+        || receipt.originalFileName !== request.fileName || receipt.size !== atob(request.contentBase64).length)
         throw new Error("Epic returned a receipt for a different file upload.")
     } else if (operation === "dossierUpload") {
+      const request = args as IndexRequests["dossierUpload"]
       const dossier = parsed as IndexResults["dossierUpload"]
-      if (dossier.id !== args.dossierId || dossier.revisionId !== args.uploadRevisionId)
+      if (dossier.id !== request.dossierId || dossier.revisionId !== request.uploadRevisionId)
         throw new Error("Epic returned a revision for a different dossier upload.")
     }
     return parsed
