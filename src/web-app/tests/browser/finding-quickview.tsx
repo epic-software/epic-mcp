@@ -38,6 +38,9 @@ const seededIssues: FindingIssueReceipt[] = [
 const delayedLookup = params.has("lateLookup")
   ? new Promise<void>(resolve => window.addEventListener("fail-comment-lookup", () => resolve(), { once: true }))
   : undefined
+const heldCommentWrite = params.has("heldCommentRefusal")
+  ? new Promise<void>(resolve => window.addEventListener("release-comment-write", () => resolve(), { once: true }))
+  : undefined
 function subscribeToRoute(onChange: () => void) {
   window.addEventListener("hashchange", onChange)
   return () => window.removeEventListener("hashchange", onChange)
@@ -66,6 +69,7 @@ function Quickview() {
   const commentHistoryReads = useRef(0)
   const issueHistoryReads = useRef(0)
   const [newEvidence, setNewEvidence] = useState(false)
+  const [retiredCommentEvidence, setRetiredCommentEvidence] = useState(false)
   const readDetail: ReviewPageFeed["readDetail"] = useCallback(async (_kind, id, signal) => {
     if (params.has("error")) throw new Error("Evidence unavailable")
     if (id !== "FND-001") return
@@ -105,8 +109,17 @@ function Quickview() {
     setRequests(current => [...current, structuredClone(command)])
     if (params.has("writeNeverReachedHost") && !requests.length) throw new Error("Write never reached the host")
     if (params.has("delayed")) await new Promise(resolve => setTimeout(resolve, 1000))
+    if (heldCommentWrite) {
+      await heldCommentWrite
+      throw new ReviewWriteRejected("Permission denied.")
+    }
+    if (params.has("resendAlwaysRejected") && requests.length > 0) {
+      setRetiredCommentEvidence(true)
+      throw new ReviewWriteRejected("The reviewed revision is no longer available.")
+    }
     if (params.has("toolRejected") || params.has("resendRejected") && requests.length === 1)
       throw new ReviewWriteRejected("Permission denied.")
+    if (params.has("followupResponseLost") && requests.length === 1) throw new Error("Write never reached the host")
     if (params.has("reject")) {
       const rejection: FindingCommentReceipt = { ...command, status: "Rejected", comment: null, message: "Provider permission denied.", postedAt: null }
       if (params.has("responseLost") && !requests.length) {
@@ -148,11 +161,17 @@ function Quickview() {
     if (params.has("issueResponseLost")) throw new Error("Response lost after dispatch")
     return receipt
   }
+  const nextRevision = { ...current, id: "next-current-revision" }
   const liveModel = { ...model, commentPublications: publications, issuePublications: issues,
-    contentRevisions: newEvidence ? model.contentRevisions.map(content => content.id === current.id
-      ? { ...content, title: "Refreshed Finding evidence" } : content) : model.contentRevisions,
-    findings: model.findings.map(finding => finding.id === "FND-001" && (!commentHistoryAvailable || !issueHistoryAvailable)
-      ? { ...finding, publicationHistoryUnavailable: { comments: !commentHistoryAvailable, issues: !issueHistoryAvailable } } : finding) }
+    contentRevisions: retiredCommentEvidence ? [...model.contentRevisions, nextRevision]
+      : newEvidence ? model.contentRevisions.map(content => content.id === current.id
+        ? { ...content, title: "Refreshed Finding evidence" } : content) : model.contentRevisions,
+    findings: model.findings.map(finding => finding.id === "FND-001"
+      ? { ...finding,
+        currentContentRevisionId: retiredCommentEvidence ? nextRevision.id : finding.currentContentRevisionId,
+        publicationHistoryUnavailable: !commentHistoryAvailable || !issueHistoryAvailable
+          ? { comments: !commentHistoryAvailable, issues: !issueHistoryAvailable } : undefined }
+      : finding) }
   const detail = route?.record?.kind === "Finding" ? findingDetail(liveModel, route.record.id) : null
   const feed: ReviewPageFeed = { model: liveModel, detailStatus: "ready", retryDetail: async () => {},
     overviewLoading: false, loadError: false, refreshFailedAfterDecision: false, refresh: async () => {}, hasMore: false, loadMore: async () => {},
