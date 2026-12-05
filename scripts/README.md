@@ -21,7 +21,7 @@
 | Check published hosts | `./epic.ps1 test -Suite integration` | Build once and verify the prepared executables |
 | Check one boundary | `./epic.ps1 test -Suite scripts` | Exercise installation and update failures with real packaged database tooling |
 | Prepare a database explicitly | `./epic.ps1 database -Build artifacts/new-package -Database /absolute/epic.db` | Use the selected binary's migration policy |
-| Back up a database online | `./epic.ps1 backup -Database /absolute/epic.db -Output artifacts/backup.db` | Preserve committed WAL pages and publish one complete snapshot without replacing an existing destination |
+| Back up a database online | `./epic.ps1 backup -Database /absolute/epic.db -Output artifacts/backup.db` | Preserve committed WAL pages and atomically claim the destination for one complete snapshot |
 | Open a browser view | `./epic.ps1 workspace`, `./epic.ps1 index` or `./epic.ps1 designer` | Resolve the selected build instead of remembering a host DLL path |
 
 - The [test execution contract](../tests/README.md) owns suite boundaries, package preparation, configuration and evidence. `test` now defaults to the .NET suite; use `-Suite all` for full verification.

@@ -1,0 +1,58 @@
+using Epic.Database.Migrations;
+using Epic.Infra.Sqlite;
+using Microsoft.Data.Sqlite;
+
+namespace Epic.ContractTests;
+
+/// <summary>
+/// Checks publication after both candidate snapshots are complete.
+/// </summary>
+public sealed class SnapshotPublicationTests
+{
+    /// <summary>
+    /// Keeps the winner's database when two completed snapshots try to claim one filename.
+    /// </summary>
+    [Test]
+    public async Task Publish_CompletedSnapshots_OnlyOneClaimsDestination()
+    {
+        using var directory = new TemporaryDirectory();
+        string destination = Path.Combine(directory.Path, "backup.db");
+        string[] labels = ["first", "second"];
+        foreach (string label in labels)
+        {
+            using var connection = new SqliteConnection(ConnectionString(Path.Combine(directory.Path, label + ".db")));
+            connection.Open();
+            using SqliteCommand insert = connection.CreateCommand();
+            insert.CommandText = "CREATE TABLE Probe(Value TEXT); INSERT INTO Probe VALUES ($label);";
+            insert.Parameters.AddWithValue("$label", label);
+            insert.ExecuteNonQuery();
+        }
+
+        var start = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        Task<bool>[] attempts = labels.Select(async label =>
+        {
+            await start.Task;
+            try
+            {
+                SnapshotPublication.Publish(Path.Combine(directory.Path, label + ".db"), destination);
+                return true;
+            }
+            catch (IOException)
+            {
+                return false;
+            }
+        }).ToArray();
+        start.SetResult();
+        bool[] results = await Task.WhenAll(attempts);
+
+        await Assert.That(results.Count(won => won)).IsEqualTo(1);
+        using var reader = new SqliteConnection(ConnectionString(destination, SqliteOpenMode.ReadOnly));
+        reader.Open();
+        using SqliteCommand read = reader.CreateCommand();
+        read.CommandText = "SELECT Value FROM Probe;";
+        await Assert.That(read.ExecuteScalar()).IsEqualTo(labels[Array.IndexOf(results, true)]);
+    }
+
+    private static string ConnectionString(string path, SqliteOpenMode mode = SqliteOpenMode.ReadWriteCreate) =>
+        new SqliteConnectionStringBuilder(EpicDatabase.ConnectionString(path, mode)) { Pooling = false }.ConnectionString;
+}
