@@ -49,7 +49,7 @@ export function createReviewQueries(gateway: ReviewReader, state: ReviewStateSto
       const detail = await gateway.readFindingDetail(id, combined)
       combined.throwIfAborted()
       if (!isCurrent(active)) throw cancelled()
-      return state.finding(detail, readVersion, commentReadVersion) ? detail : null
+      return state.finding(detail, readVersion, commentReadVersion)
     }
     const detail = (await read()) ?? (await read())
     if (!detail) throw new DOMException("The Finding evidence changed. Reload its current revision.", "AbortError")
@@ -123,6 +123,8 @@ export function createReviewQueries(gateway: ReviewReader, state: ReviewStateSto
       const revisionId = overviewRevision(record)
       if (selected) {
         if (!selected.observation.started || !revisionId || revisionId === selected.observation.revisionId) return
+        // Keep the first read through startup, but let a user retry it after the first overview fails.
+        if (!selected.observation.revisionId && reason !== "user") return
         return selectDetail(record, true)
       }
       if (reason !== "user" && current.findingDetails[record.id]) return
