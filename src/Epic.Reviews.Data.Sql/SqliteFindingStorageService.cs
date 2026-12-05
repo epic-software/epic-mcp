@@ -22,7 +22,7 @@ namespace Epic.Reviews.Data.Sql;
 /// <param name="catalog">Publishes the host workspace limit and repository metadata.</param>
 /// <param name="assignments">Resolves the repositories in each permitted workspace.</param>
 public sealed class SqliteFindingStorageService(ReviewsUnitOfWork unitOfWork, IWorkspaceCatalogQueryService catalog,
-    ReviewsWorkspaceAssignments assignments) : IFindingStorageService
+    ReviewsWorkspaceAssignments assignments) : IFindingStorageService, IFindingRevisionStorageService
 {
     private const int MaximumListings = 100;
     private const string UncertainRegistration = "Registration outcome is uncertain. Reconcile using the same operation key.";

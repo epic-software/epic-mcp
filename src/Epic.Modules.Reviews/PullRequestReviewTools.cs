@@ -26,29 +26,15 @@ internal sealed class PullRequestReviewTools(IPullRequestReviewService reviews, 
     /// <summary>
     /// Declares the tools this class registers, also without a selected app host.
     /// </summary>
-    internal static IReadOnlyList<McpFeature> Features { get; } =
-        [new("tool", CatalogName), new("tool", ListName), new("tool", ReviewName), new("tool", DetailName)];
+    internal static IReadOnlyList<McpFeature> Features => ReviewsToolSurface<PullRequestReviewTools>.Features;
 
     /// <summary>
     /// Registers the tools and attaches the Workspace app when that module is selected.
     /// </summary>
     /// <param name="server">Host-owned SDK builder.</param>
     /// <param name="resourceUri">The app resource the tools attach to, or null without an app host.</param>
-    internal static void Register(IMcpServerBuilder server, string? resourceUri)
-    {
-        string[] methods = [nameof(ListCatalogAsync), nameof(ListReviewsAsync), nameof(ReviewAsync), nameof(ReadDetailAsync)];
-        server.WithTools(methods.Select(method =>
-        {
-            var tool = McpServerTool.Create(typeof(PullRequestReviewTools).GetMethod(method)!,
-                context => ActivatorUtilities.CreateInstance<PullRequestReviewTools>(context.Services!));
-            if (resourceUri is not null)
-            {
-                McpApps.SetAppUi(tool, new() { ResourceUri = resourceUri, Visibility = [McpUiToolVisibility.Model, McpUiToolVisibility.App] });
-            }
-
-            return tool;
-        }));
-    }
+    internal static void Register(IMcpServerBuilder server, string? resourceUri) =>
+        ReviewsToolSurface<PullRequestReviewTools>.Register(server, resourceUri, McpUiToolVisibility.Model, McpUiToolVisibility.App);
 
     /// <summary>
     /// Lists the registered repositories of a workspace with their active provider pull requests.

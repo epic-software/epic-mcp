@@ -172,8 +172,8 @@ export function FindingsPage({
   const selectedRow = quickview ? rows.find(row => row.kind === "Finding" && row.id === quickview.id) : undefined
   const selectedDetail = selectedRow ? findingDetail(model, selectedRow.id) : null
   const selectedId = selectedRow?.id
-  const missingRevision = selectedRow?.content.evidenceLoaded === false ? selectedRow.content.id : undefined
-  const { error: detailError, retryDetail } = useQuickviewDetail(selectedId, missingRevision, onReadDetail)
+  const missingRevision = selectedRow && !selectedDetail ? selectedRow.content.id : undefined
+  const { error: detailError, retryDetail, retryEvidence } = useQuickviewDetail(selectedId, missingRevision, onReadDetail)
   const setCommentAttempt = useCallback<Dispatch<SetStateAction<CommentAttempt | undefined>>>(update => {
     if (!selectedId) return
     setCommentAttempts(current => {
@@ -693,12 +693,15 @@ export function FindingsPage({
           </SheetHeader>
           {selectedRow && (
             <div className="space-y-6 p-6">
-              {detailError && <p role="alert">{detailError}</p>}
-              {selectedRow.content.evidenceLoaded === false && !detailError && <p role="status">Loading evidence...</p>}
+              {detailError && <div>
+                <p role="alert">{detailError}</p>
+                <Button type="button" variant="outline" onClick={retryEvidence}>Retry evidence</Button>
+              </div>}
+              {!selectedDetail && !detailError && <p role="status">Loading evidence...</p>}
               {quickview?.mode !== "comment" && <ConcernSummary content={selectedRow.content} compact />}
-              {selectedRow.content.evidenceLoaded !== false && <FindingQuickviewComment
+              {selectedDetail && <FindingQuickviewComment
                 key={`${selectedRow.id}:${selectedRow.content.id}`}
-                row={selectedRow} initialContent={selectedDetail?.initialContent} openLink={openLink} onPostComment={onPostComment}
+                row={selectedRow} initialContent={selectedDetail.initialContent} openLink={openLink} onPostComment={onPostComment}
                 onCheckComment={retryDetail} attempt={commentAttempts.get(selectedRow.id)} setAttempt={setCommentAttempt} />}
             </div>
           )}

@@ -18,6 +18,9 @@ public sealed class RoutingPullRequestServices(IEnumerable<PullRequestProviderRe
     public Task<PullRequestDetailsDto> GetDetailsAsync(string origin, PullRequestLocatorDto identity, CancellationToken cancellationToken) =>
         Select(origin, cancellationToken).Queries.GetDetailsAsync(origin, identity, cancellationToken);
     /// <inheritdoc />
+    public bool MatchesReceipt(string origin, PullRequestLocatorDto expected, PullRequestLocatorDto actual) =>
+        Select(origin, CancellationToken.None).Comments.MatchesReceipt(origin, expected, actual);
+    /// <inheritdoc />
     public Task<CommentReferenceDto> PostAsync(string origin, PullRequestLocatorDto identity, string content, CommentAnchorDto? anchor, CancellationToken cancellationToken) =>
         Select(origin, cancellationToken).Comments.PostAsync(origin, identity, content, anchor, cancellationToken);
     /// <inheritdoc />

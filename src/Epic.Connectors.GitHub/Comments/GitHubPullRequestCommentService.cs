@@ -76,7 +76,13 @@ internal sealed class GitHubPullRequestCommentService : IPullRequestCommentServi
             GitHubRestJsonContext.Default.CommentDto,
             cancellationToken).ConfigureAwait(false);
 
-        return target with { CommentId = ReadCreatedId(created) };
+        string id = ReadReceiptId(created, CommentEndpoint.File, comment.Address, comment.PullRequest.Number, threadId);
+        if (id == threadId || id == target.CommentId)
+        {
+            throw GitHubFailure.InvalidResponse(isWrite: true);
+        }
+
+        return target with { CommentId = id };
     }
 
     /// <inheritdoc />
@@ -89,13 +95,19 @@ internal sealed class GitHubPullRequestCommentService : IPullRequestCommentServi
         ArgumentException.ThrowIfNullOrWhiteSpace(content);
 
         ValidatedComment comment = await ValidateAsync(origin, target, cancellationToken).ConfigureAwait(false);
-        await _rest.WriteAsync(
+        CommentDto updated = await _rest.WriteAsync(
             HttpMethod.Patch,
             comment.Route,
             new CommentBody(content),
             GitHubRestJsonContext.Default.CommentBody,
             GitHubRestJsonContext.Default.CommentDto,
             cancellationToken).ConfigureAwait(false);
+        var endpoint = CommentEndpoint.Resolve(target);
+        string? replyTo = endpoint.HasThreads && target.CommentId != target.ThreadId ? target.ThreadId : null;
+        if (ReadReceiptId(updated, endpoint, comment.Address, comment.PullRequest.Number, replyTo) != target.CommentId)
+        {
+            throw GitHubFailure.InvalidResponse(isWrite: true);
+        }
     }
 
     /// <inheritdoc />
@@ -121,7 +133,7 @@ internal sealed class GitHubPullRequestCommentService : IPullRequestCommentServi
             GitHubRestJsonContext.Default.CommentDto,
             cancellationToken).ConfigureAwait(false);
 
-        return endpoint.CreateReference(identity, ReadCreatedId(created));
+        return endpoint.CreateReference(identity, ReadReceiptId(created, endpoint, address, pullRequest.Number));
     }
 
     /// <summary>
@@ -182,7 +194,7 @@ internal sealed class GitHubPullRequestCommentService : IPullRequestCommentServi
             GitHubRestJsonContext.Default.CommentDto,
             cancellationToken).ConfigureAwait(false);
 
-        return endpoint.CreateReference(identity, ReadCreatedId(created));
+        return endpoint.CreateReference(identity, ReadReceiptId(created, endpoint, address, pullRequest.Number));
     }
 
     /// <summary>
@@ -215,11 +227,16 @@ internal sealed class GitHubPullRequestCommentService : IPullRequestCommentServi
     }
 
     /// <summary>
-    /// Reads the id of a comment GitHub just created. The write happened, so an unusable id says so.
+    /// Accepts only an acknowledgement from the intended destination. An unusable response leaves the write in doubt.
     /// </summary>
-    private static string ReadCreatedId(CommentDto created) => created.Id > 0
-        ? Text(created.Id)
-        : throw GitHubFailure.InvalidResponse(isWrite: true);
+    private static string ReadReceiptId(CommentDto receipt, CommentEndpoint endpoint, GitHubRepositoryAddress address,
+        int number, string? replyTo = null)
+    {
+        string? parent = receipt.InReplyToId is { } id ? Text(id) : null;
+        return receipt.Id > 0 && endpoint.IsOn(receipt, address, number) && parent == replyTo
+            ? Text(receipt.Id)
+            : throw GitHubFailure.InvalidResponse(isWrite: true);
+    }
 
     private static string Text(long id) => id.ToString(CultureInfo.InvariantCulture);
 

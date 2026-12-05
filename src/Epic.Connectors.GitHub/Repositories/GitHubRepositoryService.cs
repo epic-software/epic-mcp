@@ -44,7 +44,7 @@ internal sealed class GitHubRepositoryService : IRepositoryService
                 cancellationToken).ConfigureAwait(false);
             PageDto<DiscoveredRepositoryDto> page = data.RepositoryOwner?.Repositories
                 ?? throw new PullRequestAccessException("The GitHub account is not available to this token.");
-            foreach (DiscoveredRepositoryDto repository in page.Nodes)
+            foreach (DiscoveredRepositoryDto repository in page.ReadNodes())
             {
                 if (repository.FullDatabaseId <= 0 || string.IsNullOrWhiteSpace(repository.Name) || !repository.Url.IsAbsoluteUri ||
                     repository.Url.Scheme != Uri.UriSchemeHttps || repository.Url.Host != GitHubRepositoryAddress.Host)

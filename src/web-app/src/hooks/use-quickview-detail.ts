@@ -27,6 +27,15 @@ export function useQuickviewDetail<T>(id: string | undefined, missingRevision: s
     }
   }, [id, readDetail])
 
+  const retryEvidence = useCallback(() => {
+    const read = load.current?.()
+    if (!read) return
+    setError("")
+    void read.result.catch(failure => {
+      if (!read.signal.aborted) setError(failure instanceof Error ? failure.message : "Could not load evidence.")
+    })
+  }, [])
+
   // biome-ignore lint/correctness/useExhaustiveDependencies(id): A different Finding needs an initial read even without a missing revision.
   // biome-ignore lint/correctness/useExhaustiveDependencies(readDetail): The setup effect resets the read when its gateway changes.
   useEffect(() => {
@@ -34,12 +43,8 @@ export function useQuickviewDetail<T>(id: string | undefined, missingRevision: s
     const previous = observed.current
     observed.current = { missingRevision }
     if (previous && (!missingRevision || missingRevision === previous.missingRevision)) return
-    setError("")
-    const { result, signal } = load.current()
-    void result.catch(failure => {
-      if (!signal.aborted) setError(failure instanceof Error ? failure.message : "Could not load evidence.")
-    })
-  }, [id, readDetail, missingRevision])
+    retryEvidence()
+  }, [id, readDetail, missingRevision, retryEvidence])
 
   const retryDetail = useCallback(async (signal?: AbortSignal) => {
     const read = load.current?.(signal)
@@ -48,5 +53,5 @@ export function useQuickviewDetail<T>(id: string | undefined, missingRevision: s
     if (!read.signal.aborted) setError("")
     return detail
   }, [])
-  return { error, retryDetail }
+  return { error, retryDetail, retryEvidence }
 }

@@ -180,33 +180,48 @@ export function createReviewState() {
     },
     finding(detail: FindingDetail, readVersion: number, commentReadVersion: number): FindingDetail | undefined {
       const owned = structuredClone(detail)
-      if (findings.newerThanRead(owned.summary, readVersion)) return undefined
-      findings.observe(owned.summary)
-      const issueHistory = owned.publicationHistoryUnavailable?.issues ? state.findingDetails[owned.summary.id]?.issues ?? [] : owned.issues
-      const comments = mergeComments(owned.comments ?? [], commentReadVersion)
+      const superseded = findings.newerThanRead(owned.summary, readVersion)
+      const retained = state.findingDetails[owned.summary.id]
+      const terminalIssues = owned.issues.filter(issue => issue.status === "Opened" && state.issues[issue.operationKey]?.status !== "Opened")
+      const incomingComments = superseded
+        ? (owned.comments ?? []).filter(receipt => receipt.status === "Posted" && state.comments[receipt.operationKey]?.status !== "Posted")
+        : owned.comments ?? []
+      if (superseded && incomingComments.length === 0 && terminalIssues.length === 0) return undefined
+
+      const comments = mergeComments(incomingComments, commentReadVersion)
       const publications = findingComments(owned.summary.id, comments)
       const issueReceipts = { ...state.issues }
-      for (const issue of owned.issues) {
-        if (issue.status === "Opened" && issueReceipts[issue.operationKey]?.status !== "Opened") {
-          issueReceipts[issue.operationKey] = issue
-        }
-      }
+      for (const issue of terminalIssues) issueReceipts[issue.operationKey] = issue
       const knownIssues = Object.values(issueReceipts).filter(issue => issue.findingId === owned.summary.id)
-      const issues = [...new Map([...knownIssues, ...issueHistory, ...knownIssues.filter(issue => issue.status === "Opened")].map(issue => [issue.operationKey, issue])).values()]
+      const issueHistory = superseded || owned.publicationHistoryUnavailable?.issues ? retained?.issues ?? [] : owned.issues
+      const issues = new Map(issueHistory.map(issue => [issue.operationKey, issue]))
+      for (const receipt of knownIssues) {
+        if (receipt.status === "Opened" || !issues.has(receipt.operationKey)) issues.set(receipt.operationKey, receipt)
+      }
+      // Publication receipts belong to the Finding even when the response's evidence has been superseded.
+      if (!superseded) findings.observe(owned.summary)
+      const current = superseded ? retained : owned
+      const reconciled = current && { ...current, summary: findingSummary(current.summary, comments),
+        comments: publications, issues: [...issues.values()] }
       update({ comments, issues: issueReceipts, snapshot: withCommentSummaries(comments),
-        findingDetails: { ...state.findingDetails, [owned.summary.id]: { ...owned, summary: findingSummary(owned.summary, comments),
-          comments: publications, issues } } })
-      return { ...owned, comments: owned.comments?.map(receipt => comments[receipt.operationKey]) }
+        findingDetails: reconciled ? { ...state.findingDetails, [owned.summary.id]: reconciled } : state.findingDetails })
+      if (superseded) return undefined
+      const commentHistory = owned.comments?.map(receipt => comments[receipt.operationKey])
+      const resolvedHistory = new Map(owned.issues.map(issue => [issue.operationKey, issue]))
+      for (const receipt of knownIssues) if (receipt.status === "Opened") resolvedHistory.set(receipt.operationKey, receipt)
+      return { ...owned, comments: commentHistory, issues: [...resolvedHistory.values()] }
     },
     issueOpened(receipt: FindingIssueReceipt) {
       const owned = structuredClone(receipt)
-      if (state.issues[owned.operationKey]?.status === "Opened") return
+      const current = state.issues[owned.operationKey]
+      if (current?.status === "Opened") return current
       const issues = { ...state.issues, [owned.operationKey]: owned }
       const detail = state.findingDetails[owned.findingId]
       update({ issues,
         findingDetails: detail ? { ...state.findingDetails, [owned.findingId]: { ...detail,
           issues: [...(detail.issues ?? []).filter(issue => issue.operationKey !== owned.operationKey), owned] } } : state.findingDetails,
       })
+      return owned
     },
     commented(receipt: FindingCommentReceipt) {
       const owned = structuredClone(receipt)

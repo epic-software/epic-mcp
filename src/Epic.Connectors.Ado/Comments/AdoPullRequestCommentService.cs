@@ -32,6 +32,19 @@ internal sealed class AdoPullRequestCommentService : IPullRequestCommentService
     internal AdoPullRequestCommentService(AdoPullRequestAccess access) => _access = access;
 
     /// <inheritdoc />
+    public bool MatchesReceipt(string origin, PullRequestLocatorDto expected, PullRequestLocatorDto actual)
+    {
+        try
+        {
+            return AdoPullRequestIdentity.Parse(expected) == AdoPullRequestIdentity.Parse(actual);
+        }
+        catch (PullRequestAccessException)
+        {
+            return false;
+        }
+    }
+
+    /// <inheritdoc />
     public async Task<CommentReferenceDto> PostAsync(
         string origin,
         PullRequestLocatorDto identity,

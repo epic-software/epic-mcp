@@ -62,6 +62,7 @@ export function projectReviews(findings: Immutable<readonly FindingSummary[]>, f
   }
   return {
     findings: [...findingMap.values()].map(finding => ({
+      detailLoaded: unavailableHistories.has(finding.id),
       hasPostedComment: finding.hasPostedComment,
       publicationHistoryUnavailable: unavailableHistories.get(finding.id),
       id: finding.id, displayId: finding.displayId, owner: owner(finding.scope),

@@ -17,6 +17,12 @@ namespace Epic.Reviews.Contracts.Comments;
 public interface IPullRequestCommentService
 {
     /// <summary>
+    /// Checks the provider identity in a write acknowledgement without contacting the provider.
+    /// </summary>
+    bool MatchesReceipt(string origin, PullRequestLocatorDto expected, PullRequestLocatorDto actual) =>
+        expected == actual;
+
+    /// <summary>
     /// Keeps general discussion and source annotations behind the same Reviews boundary.
     /// </summary>
     /// <exception cref="ArgumentException"><paramref name="content"/> is empty or white space.</exception>

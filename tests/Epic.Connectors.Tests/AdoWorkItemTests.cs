@@ -423,6 +423,7 @@ public sealed class AdoWorkItemTests : IDisposable
     [Arguments("list")]
     [Arguments("comments")]
     [Arguments("continuation")]
+    [Arguments("continuation-cycle")]
     public async Task Report_MalformedProviderAnswer_ReportsMalformedData(string defect)
     {
         // Arrange
@@ -471,6 +472,13 @@ public sealed class AdoWorkItemTests : IDisposable
                 break;
             case "continuation":
                 _client.ReadComments = (_, _) => new CommentList { Comments = [], ContinuationToken = "same" };
+                break;
+            case "continuation-cycle":
+                _client.ReadComments = (_, token) => new CommentList
+                {
+                    Comments = [],
+                    ContinuationToken = token == "first" ? "second" : "first"
+                };
                 break;
         }
 

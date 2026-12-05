@@ -101,6 +101,10 @@ function Quickview() {
       }
       return
     }
+    if (advancing.current && params.has("failRevisionReload")) {
+      advancing.current = false
+      throw new Error("Current evidence is unavailable")
+    }
     if (advancing.current && params.has("holdRevisionReload")) {
       await new Promise<void>(resolve => window.addEventListener("release-finding-evidence", () => resolve(), { once: true }))
       advancing.current = false
@@ -196,6 +200,7 @@ function Quickview() {
         ? { ...content, title: "Refreshed Finding evidence" } : content) : model.contentRevisions,
     findings: model.findings.map(finding => finding.id === "FND-001" ? {
       ...finding,
+      detailLoaded: revisionState !== "summary",
       currentContentRevisionId: revisionState !== "initial" ? refreshed.id : retiredCommentEvidence ? nextRevision.id : current.id,
       ...(!commentHistoryAvailable || !issueHistoryAvailable
         ? { publicationHistoryUnavailable: { comments: !commentHistoryAvailable, issues: !issueHistoryAvailable } } : {}),

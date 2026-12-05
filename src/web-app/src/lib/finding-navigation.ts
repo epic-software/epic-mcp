@@ -90,7 +90,7 @@ export function findingDetail(
   id: string,
 ): FindingDetailViewModel | null {
   const finding = model.findings.find((item) => item.id === id)
-  if (!finding) return null
+  if (!finding || finding.detailLoaded === false) return null
   if ([finding.currentContentRevisionId, finding.initialContentRevisionId].some(id =>
     !model.contentRevisions.some(content => content.repositoryId === finding.owner.repositoryId && content.id === id && content.evidenceLoaded !== false))) return null
   return {

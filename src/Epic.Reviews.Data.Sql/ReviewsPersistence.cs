@@ -42,7 +42,9 @@ public static class ReviewsPersistence
         services.AddSingleton<ReviewsUnitOfWork>();
         ScopeAssignments(services);
         services.AddSingleton<IPullRequestReviewStorageService, SqlitePullRequestReviewStorageService>();
-        services.AddSingleton<IFindingStorageService, SqliteFindingStorageService>();
+        services.AddSingleton<SqliteFindingStorageService>();
+        services.AddSingleton<IFindingStorageService>(provider => provider.GetRequiredService<SqliteFindingStorageService>());
+        services.AddSingleton<IFindingRevisionStorageService>(provider => provider.GetRequiredService<SqliteFindingStorageService>());
         services.AddSingleton<IFlagRegistrationStorageService, SqliteFlagStorageService>();
         services.AddSingleton<IReviewQueryService, SqliteReviewQueryService>();
         services.AddSingleton<IFindingPublicationTargetReader, SqliteFindingPublicationTargetReader>();

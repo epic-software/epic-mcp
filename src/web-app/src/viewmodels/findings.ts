@@ -66,6 +66,7 @@ export interface FlagAttribution {
 }
 
 export interface FindingViewModel {
+  detailLoaded?: boolean
   hasPostedComment?: boolean
   publicationHistoryUnavailable?: PublicationHistoryUnavailable
   id: string

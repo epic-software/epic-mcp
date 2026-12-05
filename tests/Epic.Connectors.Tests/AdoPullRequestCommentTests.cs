@@ -96,6 +96,8 @@ public sealed class AdoPullRequestCommentTests : IDisposable
 
         // Assert
         await Assert.That(posted.PullRequest).IsEqualTo(AdoTestApi.Identity);
+        await Assert.That(Sut.MatchesReceipt(AdoTestApi.Origin, identity, posted.PullRequest)).IsTrue();
+        await Assert.That(Sut.MatchesReceipt(AdoTestApi.Origin, identity, posted.PullRequest with { Reference = "number:43" })).IsFalse();
         await Assert.That(reply).IsEqualTo(new(AdoTestApi.Identity, CommentKind.General, "8", "10"));
     }
 

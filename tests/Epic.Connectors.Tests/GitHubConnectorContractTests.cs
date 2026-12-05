@@ -116,7 +116,7 @@ internal sealed class GitHubConnectorHarness : ConnectorHarness
 
         return path switch
         {
-            CommentsPath => new { id = 10 },
+            CommentsPath => new { id = 10, issue_url = "https://api.github.com/repos/team/repo/issues/42" },
             CommentPath => new { id = 10, issue_url = "https://api.github.com/repos/team/repo/issues/42" },
             _ => GitHubTestApi.Detail(path, body)
         };

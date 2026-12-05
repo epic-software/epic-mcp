@@ -107,5 +107,22 @@ public sealed class GitHubRepositoryTests : IDisposable
         };
         await Assert.That(() => service.ListAsync("team", CancellationToken.None)).ThrowsExactly<PullRequestAccessException>();
         await Assert.That(_api.Requests.Count).IsEqualTo(3);
+        _api.Respond = (_, _) => new
+        {
+            data = new
+            {
+                repositoryOwner = new
+                {
+                    repositories = new
+                    {
+                        nodes = new object?[] { null },
+                        pageInfo = new { hasNextPage = false }
+                    }
+                }
+            }
+        };
+        PullRequestAccessException invalid = (await Assert.That(() => service.ListAsync("team", CancellationToken.None))
+            .ThrowsExactly<PullRequestAccessException>())!;
+        await Assert.That(invalid.Kind).IsEqualTo(PullRequestFailureKind.InvalidResponse);
     }
 }

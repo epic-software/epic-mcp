@@ -75,7 +75,7 @@ internal sealed class ReviewEvidenceAccumulator
     /// </summary>
     private void AddThreads(PageDto<ReviewThreadDto> threads)
     {
-        foreach (ReviewThreadDto thread in threads.Nodes)
+        foreach (ReviewThreadDto thread in threads.ReadNodes())
         {
             if (thread.Comments.TotalCount < 0)
             {
@@ -116,7 +116,7 @@ internal sealed class ReviewEvidenceAccumulator
         }
         else
         {
-            _checks.AddRange(rollup.Contexts.Nodes);
+            _checks.AddRange(rollup.Contexts.ReadNodes());
             CheckCursor = _checkPager.Advance(rollup.Contexts.PageInfo);
         }
 

@@ -46,7 +46,13 @@ public interface IFindingStorageService
     /// <returns>At most 100 listings ordered by creation time descending, then by identity.</returns>
     /// <exception cref="ReviewStorageException">The store is unavailable.</exception>
     Task<IReadOnlyList<FindingListing>> QueryAsync(string? text, CancellationToken cancellationToken);
+}
 
+/// <summary>
+/// Keeps revision writes separate from Finding registration and queries.
+/// </summary>
+public interface IFindingRevisionStorageService
+{
     /// <summary>
     /// Advances the current evidence of a Finding and keeps its initial evidence.
     /// </summary>

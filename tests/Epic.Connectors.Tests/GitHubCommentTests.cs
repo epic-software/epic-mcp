@@ -90,7 +90,7 @@ public sealed class GitHubCommentTests : IDisposable
         // Arrange
         _api.Respond = (path, body) => path.EndsWith("/comments/11", StringComparison.Ordinal)
             ? new { id = 11, in_reply_to_id = 10, pull_request_url = "https://api.github.com/repos/team/repo/pulls/42" }
-            : path.EndsWith("/replies", StringComparison.Ordinal) ? new { id = 12 } : Response(path, body);
+            : path.EndsWith("/replies", StringComparison.Ordinal) ? new { id = 12, in_reply_to_id = 10, pull_request_url = "https://api.github.com/repos/team/repo/pulls/42" } : Response(path, body);
         using GitHubTestConnection connection = Sut;
         var target = new CommentReferenceDto(GitHubTestApi.Identity(), CommentKind.File, "11", "10");
         CommentReferenceDto result = await connection.Comments.ReplyAsync(Origin, target, "Reply", CancellationToken.None);
@@ -430,6 +430,7 @@ public sealed class GitHubCommentTests : IDisposable
     [Test]
     [Arguments("{}")]
     [Arguments("{\"id\":0}")]
+    [Arguments("{\"id\":10}")]
     [Arguments("not JSON")]
     public async Task Comments_ReportsAnAcceptedPostWhoseAnswerCannotBeRead(string answer)
     {
@@ -470,6 +471,6 @@ public sealed class GitHubCommentTests : IDisposable
             return new { id = 10, pull_request_url = "https://api.github.com/repos/team/repo/pulls/42", issue_url = "https://api.github.com/repos/team/repo/issues/42" };
         }
 
-        return new { id = 10 };
+        return new { id = 10, pull_request_url = "https://api.github.com/repos/team/repo/pulls/42", issue_url = "https://api.github.com/repos/team/repo/issues/42" };
     }
 }
