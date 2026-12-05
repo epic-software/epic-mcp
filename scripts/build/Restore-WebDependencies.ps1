@@ -9,7 +9,8 @@ $installInputs = @(
   'src/web-app/package.json',
   'src/index-app/package.json',
   'src/index-app/src/package.json',
-  'src/web-ui/package.json'
+  'src/web-ui/package.json',
+  'scripts/build/Verify-WebWorkspaceLinks.mjs'
 )
 $installOutputs = @(
   'node_modules/.package-lock.json',
@@ -41,13 +42,16 @@ try {
   $missing = $installOutputs.Where({ -not (Test-Path -LiteralPath $_ -PathType Leaf) }, 'First')
   if (-not $missing -and (Test-Path -LiteralPath $stampPath) -and
       (Get-Content -Raw -LiteralPath $stampPath).Trim() -eq $fingerprint) {
-    return
+    node scripts/build/Verify-WebWorkspaceLinks.mjs 2>$null
+    if ($LASTEXITCODE -eq 0) { return }
   }
 
   npm ci --include=dev --no-audit --no-fund
   if ($LASTEXITCODE) { throw "npm ci failed with exit code $LASTEXITCODE." }
   $missing = $installOutputs.Where({ -not (Test-Path -LiteralPath $_ -PathType Leaf) }, 'First')
   if ($missing) { throw "npm ci did not install $missing." }
+  node scripts/build/Verify-WebWorkspaceLinks.mjs
+  if ($LASTEXITCODE) { throw 'Frontend packages must resolve to this checkout before the install can be reused.' }
   [IO.File]::WriteAllText($stampPath, $fingerprint + "`r`n")
 }
 finally {
