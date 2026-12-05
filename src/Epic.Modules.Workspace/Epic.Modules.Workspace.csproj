@@ -20,7 +20,7 @@
     <PackageReference Include="ModelContextProtocol.Extensions.Apps" />
     <EmbeddedResource Include="$(WorkspaceUiDir)/dist-mcp/workspace.html" LogicalName="workspace.html" />
     <EmbeddedResource Include="$(EpicMermaidAsset)" LogicalName="mermaid.js" />
-    <WorkspaceUiSource Include="$(WorkspaceUiDir)/src/**/*;$(WorkspaceUiDir)/index.html;$(WorkspaceUiDir)/vite.config.ts;$(WorkspaceUiDir)/tsconfig.json;$(WorkspaceUiDir)/package.json;@(EpicWebBuildInputs);$(EpicWebRoot)src/index-app/src/**/*" />
+    <WorkspaceUiSource Include="$(WorkspaceUiDir)/src/**/*;$(WorkspaceUiDir)/index.html;$(WorkspaceUiDir)/vite.config.ts;$(WorkspaceUiDir)/tsconfig.json;$(WorkspaceUiDir)/package.json;@(EpicWebBuildInputs);$(EpicWebRoot)src/index-app/package.json;$(EpicWebRoot)src/index-app/src/**/*" />
   </ItemGroup>
   <Target Name="BuildWorkspaceUi" BeforeTargets="PrepareForBuild" DependsOnTargets="RestoreEpicWebDependencies"
           Inputs="@(WorkspaceUiSource)" Outputs="$(WorkspaceUiDir)/dist-mcp/workspace.html">

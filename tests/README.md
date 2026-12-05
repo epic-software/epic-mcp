@@ -44,7 +44,8 @@
 ## Frontend recovery
 
 - A confirmed PR comment receipt survives stale detail and write responses. Definite tool rejection shows the reason and leaves the draft editable.
-- A successful Index catalog load clears a previous failure when the module becomes active again.
+- A successful Index catalog load clears a previous failure when the module becomes active again. A catalog read superseded by a newer read or a confirmed local write cannot replace the current snapshot.
+- Each source upload receipt remains recoverable until an accepted catalog read finds the document in that receipt's workspace, index, and folder. A failed or delayed read cannot clear another upload's recovery action. Readback retries reuse the receipt and send no new upload. A replay without an original pending creation skips automatic summarization.
 
 ## Host and workspace contracts
 

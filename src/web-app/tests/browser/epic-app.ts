@@ -6,7 +6,7 @@ import { findingHref } from "../../src/lib/finding-navigation"
 
 const params = new URLSearchParams(location.search)
 if (params.has("view")) {
-  if (params.get("view") === "index_open") await import("@epic/index-ui/main.tsx")
+  if (params.get("view") === "index_open") await import("@epic/index-ui/standalone")
   else await import("../../src/main")
 } else {
   const frame = document.createElement("iframe")

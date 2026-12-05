@@ -1,8 +1,13 @@
 {
-  "name": "epic-index-ui",
+  "name": "@epic/index-ui",
   "private": true,
   "version": "0.1.0",
   "type": "module",
+  "exports": {
+    "./connected-index": "./src/connected-index.tsx",
+    "./index-styles.css": "./src/index-styles.css",
+    "./standalone": "./src/main.tsx"
+  },
   "scripts": {
     "test": "node --test \"tests/*.test.ts\"",
     "build": "tsc --noEmit && vite build",

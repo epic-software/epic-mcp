@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useMemo, useRef, useState, type FormEvent } from "react"
+import { useEffect, useEffectEvent, useMemo, useRef, useState, useSyncExternalStore, type FormEvent } from "react"
 import { BookOpen, ChevronRight, FileText, Folder, FolderPlus, LayoutDashboard, ListChecks, Plus, Upload } from "lucide-react"
 
 import { Alert, AlertDescription } from "@epic/web-ui/components/alert"
@@ -10,9 +10,10 @@ import { Label } from "@epic/web-ui/components/label"
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@epic/web-ui/components/select"
 import { Textarea } from "@epic/web-ui/components/textarea"
 
-import { indexDestination, indexKey, indexView, type IndexCatalog, type IndexDocument, type IndexLocation, type KnowledgeIndex } from "./index-navigation"
+import { indexDestination, indexKey, indexView, type IndexDocument, type IndexLocation, type KnowledgeIndex } from "./index-navigation"
 
-import { type IndexGateway } from "./gateway"
+import type { IndexGateway } from "./gateway"
+import { createIndexCatalog } from "./index-catalog"
 import { IndexLayout, type WorkspaceNavigation } from "./index-layout"
 import { UploadedMarkdown } from "./index-markdown"
 import { cleanMarkdown, documentTitle, MarkdownDropzone, prepareMarkdownUpload } from "./markdown-upload"
@@ -20,7 +21,6 @@ import { createUploadRequest } from "./upload-attempt"
 import { DossierPanel } from "./dossier-panel"
 import type { DossierUploadDraft } from "./dossier-upload"
 
-import type { UploadResult } from "./upload-attempt"
 type Action = "index" | "folder" | "upload"
 
 function errorMessage(error: unknown) {
@@ -56,12 +56,9 @@ function DocumentReader({ index, document, gateway }: { index: KnowledgeIndex; d
 
 export function IndexApp({ gateway, workspaceScope }: { gateway: IndexGateway; workspaceScope?: { id: string } }) {
   const { call: callIndex } = gateway
-  const [{ catalog, loadError }, setCatalogState] = useState<{ catalog?: IndexCatalog; loadError?: string }>({})
-  const setCatalog = useCallback((catalog: IndexCatalog) => setCatalogState({ catalog }), [])
-
-  function updateCatalog(update: (current: IndexCatalog) => IndexCatalog) {
-    setCatalogState(current => current.catalog ? { ...current, catalog: update(current.catalog) } : current)
-  }
+  const catalogState = useMemo(() => createIndexCatalog(signal => callIndex("catalog", {}, signal)), [callIndex])
+  const { catalog, pendingUploads } = useSyncExternalStore(catalogState.subscribe, catalogState.getSnapshot)
+  const [loadError, setLoadError] = useState("")
   const scopeLocation: IndexLocation = workspaceScope ? { view: "workspace", workspaceId: workspaceScope.id } : { view: "home" }
   const [{ location, visit, scope, ownerId }, setNavigation] = useState<{
     location: IndexLocation; visit: number; scope?: { id: string }; ownerId?: string
@@ -95,17 +92,7 @@ export function IndexApp({ gateway, workspaceScope }: { gateway: IndexGateway; w
   const [actionError, setActionError] = useState("")
   const [uploadNotice, setUploadNotice] = useState("")
   const summarizedUploads = useRef(new Set<string>())
-  const [unreadUpload, setUnreadUpload] = useState<{ index: KnowledgeIndex; result: UploadResult; suggestTitle: boolean }>()
-
-  useEffect(() => {
-    const abort = new AbortController()
-    void callIndex("catalog", {}, abort.signal).then((result) => {
-      if (!abort.signal.aborted) setCatalog(result)
-    }).catch((error: unknown) => {
-      if (!abort.signal.aborted) setCatalogState(current => ({ ...current, loadError: errorMessage(error) }))
-    })
-    return () => abort.abort()
-  }, [callIndex, setCatalog])
+  const summaryQueue = useRef(Promise.resolve())
 
   const { indexes, dossierIndexes, index, workspace, folders, documents, activeDocument, trail } = useMemo(() => indexView(catalog, location), [catalog, location])
 
@@ -135,7 +122,7 @@ export function IndexApp({ gateway, workspaceScope }: { gateway: IndexGateway; w
       for (let attempt = 0; attempt < 40; attempt++) {
         const status = await callIndex("summaryStatus", { requestId })
         if (status.completed) {
-          updateCatalog(current => ({
+          catalogState.update(current => ({
             ...current,
             documents: current.documents.map((item) => item.id === document.id && item.folderId === document.folderId
               ? { ...item, description: status.description, title: status.title } : item),
@@ -153,17 +140,37 @@ export function IndexApp({ gateway, workspaceScope }: { gateway: IndexGateway; w
     }
   }
 
-  async function refreshUpload(pending: { index: KnowledgeIndex; result: UploadResult; suggestTitle: boolean }) {
-    try {
-      const refreshed = await callIndex("catalog")
-      setCatalog(refreshed)
-      setUnreadUpload(undefined)
-      const { receipt, created } = pending.result
-      const saved = refreshed.documents.find(document => document.id === receipt.documentId && document.folderId === receipt.folderId)
-      if (created && gateway.canMessage && saved && !summarizedUploads.current.has(receipt.uploadId)) {
-        summarizedUploads.current.add(receipt.uploadId)
-        void summarizeDocument(pending.index, saved, pending.suggestTitle)
+  async function refreshCatalog(signal?: AbortSignal) {
+    const recovered = await catalogState.refresh(signal)
+    if (!recovered) return
+    setLoadError("")
+    for (const upload of recovered) {
+      const { receipt, created } = upload.result
+      const key = receipt.destination.workspaceId + "/" + receipt.uploadId
+      if (created && gateway.canMessage && !summarizedUploads.current.has(key)) {
+        summarizedUploads.current.add(key)
+        summaryQueue.current = summaryQueue.current.then(() =>
+          summarizeDocument(upload.index, upload.document, upload.suggestTitle))
       }
+    }
+  }
+
+  const refreshOnOpen = useEffectEvent(refreshCatalog)
+  useEffect(() => {
+    const abort = new AbortController()
+    void refreshOnOpen(abort.signal).catch((error: unknown) => {
+      if (!abort.signal.aborted) setLoadError(errorMessage(error))
+    })
+    return () => {
+      abort.abort()
+      catalogState.invalidate()
+    }
+  }, [catalogState])
+
+  async function refreshUpload() {
+    setUploadNotice("Markdown uploaded.")
+    try {
+      await refreshCatalog()
     } catch (error) {
       setUploadNotice("Markdown uploaded. " + errorMessage(error))
     }
@@ -191,13 +198,13 @@ export function IndexApp({ gateway, workspaceScope }: { gateway: IndexGateway; w
         const saved = await callIndex("create", {
           workspaceId, shortKey: field("shortKey"), title: field("title"), description: field("description"),
         })
-        updateCatalog(current => ({ ...current, indexes: [...current.indexes, saved] }))
+        catalogState.update(current => ({ ...current, indexes: [...current.indexes, saved] }))
         navigate({ view: "workspace", workspaceId: saved.workspaceId }, saved.workspaceId)
       } else if (index && action === "folder") {
         const saved = await callIndex("createFolder", {
           workspaceId: index.workspaceId, shortKey: index.shortKey, name: field("name"),
         })
-        updateCatalog(current => ({ ...current, folders: [...current.folders, saved] }))
+        catalogState.update(current => ({ ...current, folders: [...current.folders, saved] }))
       } else if (index) {
         const picked = fields.get("file")
         const file = picked instanceof File && picked.name ? picked : droppedFile
@@ -210,10 +217,8 @@ export function IndexApp({ gateway, workspaceScope }: { gateway: IndexGateway; w
         const result = await callIndex("upload", request)
         setAction(undefined)
         navigate({ view: "sources", key: indexKey(index), documentId: result.receipt.documentId })
-        setUploadNotice("Markdown uploaded.")
-        const pending = { index, result, suggestTitle: !upload.title }
-        setUnreadUpload(pending)
-        void refreshUpload(pending)
+        catalogState.rememberUpload({ index, result, suggestTitle: !upload.title })
+        void refreshUpload()
         return
       }
       setAction(undefined)
@@ -263,7 +268,7 @@ export function IndexApp({ gateway, workspaceScope }: { gateway: IndexGateway; w
       activeIndex={index} indexes={dossierIndexes} catalog={catalog} gateway={gateway} onEditingChange={setEditingDossier}
       uploads={dossierUploads} onUploadChange={changeDossierUpload}
       onHome={openDashboard} onIndex={(item) => navigate({ view: "index", key: indexKey(item) })}
-      refreshCatalog={async () => setCatalog(await callIndex("catalog"))}
+      refreshCatalog={refreshCatalog}
       onSources={(item) => navigate({ view: "sources", key: indexKey(item) })} />
     : <IndexLayout sidebar={indexRail} onHome={openDashboard} workspaceNavigation={workspaceNavigation}
       crumbs={index ? trail.map(({ title, destination }) => ({
@@ -309,7 +314,8 @@ export function IndexApp({ gateway, workspaceScope }: { gateway: IndexGateway; w
             </nav>
             <div className="min-w-0 px-5 py-6">
               {uploadNotice && <p role="status" className="mb-4 text-sm text-muted-foreground">{uploadNotice}</p>}
-              {unreadUpload && <Button type="button" variant="outline" onClick={() => void refreshUpload(unreadUpload)}>Refresh uploaded document</Button>}
+              {pendingUploads.some(upload => indexKey(upload.index) === indexKey(index)) &&
+                <Button type="button" variant="outline" onClick={() => void refreshUpload()}>Refresh uploaded document</Button>}
               {activeDocument ? <DocumentReader key={indexKey(index) + "/" + activeDocument.id} index={index} document={activeDocument} gateway={gateway} />
                 : <section>
                   <h1 className="text-lg font-semibold">Sources</h1>

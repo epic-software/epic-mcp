@@ -15,7 +15,6 @@
   "workspaces": [
     "src/web-app",
     "src/index-app",
-    "src/index-app/src",
     "src/web-ui"
   ]
 }

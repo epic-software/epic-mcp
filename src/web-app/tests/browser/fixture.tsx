@@ -1,12 +1,8 @@
 import { createRoot } from "react-dom/client"
 import { ThemeProvider } from "@epic/web-ui/components/theme-provider"
-import { CallbackFailure } from "./fixtures/callback"
-import { Dossier, DossierBatch, PinnedDossier } from "./fixtures/dossier"
+import { CallbackFailure, Dossier, DossierBatch, IndexDiagram, Markdown, PinnedDossier, Upload, uploadOptions } from "../../../index-app/tests/browser/harness"
 import { FlagDetails, flagDetailOptions } from "./fixtures/flag-detail"
-import { IndexDiagram } from "./fixtures/index-diagram"
-import { Markdown } from "./fixtures/markdown"
 import { Reviews } from "./fixtures/reviews"
-import { Upload, uploadOptions } from "./fixtures/upload"
 
 // The mode query parameter selects one fixture. A fixture that takes URL flags reads them here, once,
 // through its own options function.

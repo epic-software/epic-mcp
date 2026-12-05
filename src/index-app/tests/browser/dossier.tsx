@@ -1,9 +1,9 @@
 import { useState } from "react"
-import { DossierEditor } from "@epic/index-ui/dossier-editor.tsx"
-import { DossierUpload, type DossierUploadDraft } from "@epic/index-ui/dossier-upload.tsx"
-import { DossierPanel } from "@epic/index-ui/dossier-panel.tsx"
-import { newDossier, type DossierDraft, type DossierRead } from "@epic/index-ui/dossier-model.ts"
-import { DossierUploadRejected, type IndexGateway } from "@epic/index-ui/gateway.ts"
+import { DossierEditor } from "../../src/dossier-editor.tsx"
+import { DossierUpload, type DossierUploadDraft } from "../../src/dossier-upload.tsx"
+import { DossierPanel } from "../../src/dossier-panel.tsx"
+import { newDossier, type DossierDraft, type DossierRead } from "../../src/dossier-model.ts"
+import { DossierUploadRejected, type IndexGateway } from "../../src/gateway.ts"
 import { catalog, index, indexes, workspace } from "./index-data"
 
 const navigation = { current: workspace, workspaces: [workspace], onSelect() {} }
