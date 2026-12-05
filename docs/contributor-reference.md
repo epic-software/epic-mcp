@@ -15,7 +15,7 @@
 - From the repository root, run `npm ci`, `npm ci --prefix src/web-app`, and `npm ci --prefix src/index-app` once per clean install. Biome uses the app dependencies to resolve imported types.
 - Run `npm run lint:web` to check Workspace, Index and shared UI together. Biome checks Promise handling and React hook dependencies, and reports unsafe type usage as warnings. TypeScript still checks both app builds.
 - Biome 2.6.10 resolves the Workspace `@/` alias. Promise inference across the installed `@epic/index-ui` and `@epic/web-ui` packages is incomplete.
-- The Ubuntu Node job reports Biome diagnostics before running tests. Lint is read-only and the formatter and import organizer are disabled.
+- The Ubuntu Node job reports Biome diagnostics before running tests. A tooling install or scan failure still lets the product checks run. Lint is read-only and the formatter and import organizer are disabled.
 
 ## .NET acceptance verification
 
