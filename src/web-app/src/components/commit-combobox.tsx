@@ -4,11 +4,11 @@ import { ChevronsUpDown } from "lucide-react"
 import { Button } from "@/components/ui/button"
 import { Input } from "@/components/ui/input"
 import { nextCommitIndex } from "@/lib/repository-changes"
-import type { RepositoryCommit, WorkspaceGateway } from "@/lib/workspace-gateway"
+import type { RepositoryCommit, ChangesGateway } from "@/lib/workspace-gateway"
 import { cn } from "@/lib/utils"
 
 export function CommitCombobox({ gateway, repositoryId, value, onSelect }: {
-  gateway: WorkspaceGateway
+  gateway: Pick<ChangesGateway, "listRepositoryCommits">
   repositoryId: string
   value?: RepositoryCommit
   onSelect: (commit: RepositoryCommit) => void

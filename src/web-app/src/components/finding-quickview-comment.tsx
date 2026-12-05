@@ -83,9 +83,8 @@ function FindingCommentVersion({ row, content, retiredRevision, openLink, onPost
   const settlement = recorded?.status === "Posted" || recorded?.status === "Rejected" ? recorded : undefined
   const attemptReceipt = settlement ?? attempt?.receipt ?? recorded
   const excerpt = primaryCodeExcerpt(content)
-  const currentRemark = content.id === row.content.id ? row.remark : null
-  const defaultLines = excerpt ? currentRemark?.lineLabel || excerptLineLabel(excerpt) : ""
-  const defaultText = currentRemark?.body || content.claimRationale || content.shortDescription
+  const defaultLines = excerptLineLabel(excerpt)
+  const defaultText = content.claimRationale || content.shortDescription
   const savedDraft = attempt && attemptReceipt?.status !== "Posted"
     && (attempt.command.revisionId === content.id || retiredRevision) ? attempt.draft : undefined
   const restoredOperation = useRef(savedDraft ? attempt?.command.operationKey : undefined)

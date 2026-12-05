@@ -49,8 +49,16 @@
 
 ## Frontend recovery
 
+- Review lists and details resolve against one indexed snapshot. Archive lists resolved Flags. Finding comments use the selected revision and its captured excerpt.
+
+- Dossier saves with unconfirmed outcomes keep the exact draft through failed reloads. A successful scoped list that confirms a first save is absent restores editing. When reload finds a saved revision, it updates the editor, reader and list together.
+- Retaining a pull request can navigate only the workspace and repository list visit that started the write.
+- Retaining an external pull request is a separate action from loading its details. Detail retries use the identity returned by retention.
+- An issue receipt with a durable uncertain status is checked through history. Exact resend requires an available history with no receipt for the unacknowledged attempt.
+
 - Switching Epic modules or leaving the Settings route retains its drafts and pending saves. The form keeps drafts editable during refresh, reconciles untouched fields with the server, and enables a full-form save only after a successful refresh. Dirty-field detection uses the same normalization as saving.
 - The shell shares one theme preference and host context across all modules.
+- An invalid nested Workspace launch leaves the enabled module switcher available so users can open Index.
 
 - A confirmed PR comment receipt survives stale detail and write responses. Definite tool rejection shows the reason and leaves the draft editable.
 - A successful Index navigation load clears a previous failure when the module becomes active again. The navigation tool returns workspace and index metadata. Opening sources or recovering an upload lists folders and document metadata only for the selected workspace and index.
@@ -114,7 +122,7 @@
 - Frontend gateways require provider receipts for successful writes and an affirmative Designer unlink acknowledgement. Workspace review data keeps the verified commit link and derives review errors from membership. Index activity rejects invalid timestamps, including in the standalone app.
 - Markdown edits and undo preserve independent line breaks and claim offsets. Closing a gap between a bare CR and an LF keeps both breaks. Removing a pin preserves text undo and redo with the surviving claims' offsets.
 - Index document and dossier uploads retain the exact prepared request after an unconfirmed outcome. Retrying or resuming a picker upload reuses the request without reopening the file. On the first send and on replay, a document acknowledgement must identify the upload and match the prepared document's byte count. A dossier acknowledgement must identify the requested dossier and revision. A mismatched acknowledgement keeps the exact request available for recovery.
-- Both upload tools check for a committed replay before reporting a conflict as `NotCommitted`. That outcome allows replacement or removal, and a dossier batch can continue after the refused file is removed. `Rejected` releases an initial send only, including a definitive JSON-RPC refusal before dispatch. A refusal before replay lookup, such as a denied capability, leaves an earlier uncertain send unresolved.
+- Both upload tools check for a committed replay before reporting a conflict as `NotCommitted`. That outcome allows replacement or removal, and a dossier batch can continue after the refused file is removed. `Rejected` releases an initial send only, including a definitive JSON-RPC refusal before dispatch. A refusal before replay lookup, such as denied capability or an exhausted operation budget, leaves an earlier uncertain send unresolved.
 - Workspace confirmation must identify the selected workspace. Restoring a project default returns a review detail to its active collection.
 - The [Designer catalog](Epic.ContractTests/Requirements/designer-business-acceptance.json) also assigns browser rules to Playwright cases. Browser runs check unfiltered discovery first so missing and unknown requirement tags fail even when the requested run filters cases. Designer browser case titles identify which tests require a tag.
 - [Workspace access checks](Epic.Process.Tests/WorkspaceAccessTests.cs) cover launcher policy propagation and protection of existing context bindings.

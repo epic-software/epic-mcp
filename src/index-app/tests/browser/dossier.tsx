@@ -3,7 +3,7 @@ import { DossierEditor } from "../../src/dossier-editor.tsx"
 import { DossierUpload, type DossierUploadDraft } from "../../src/dossier-upload.tsx"
 import { DossierPanel } from "../../src/dossier-panel.tsx"
 import { newDossier, type DossierDraft, type DossierRead } from "../../src/dossier-model.ts"
-import type { IndexGateway } from "../../src/gateway.ts"
+import { DossierWriteRejected, type IndexGateway } from "../../src/gateway.ts"
 import { uploadRefused } from "../../src/upload-attempt.ts"
 import { index, indexes, workspace } from "./index-data"
 
@@ -14,26 +14,39 @@ export const initialDraft: DossierDraft = { ...emptyDraft, title: "Design", exec
 export const dossierEntry = (draft: DossierDraft) => ({ id: draft.dossierId, revisionId: draft.revisionId, title: draft.title, description: draft.description })
 
 // One dossier whose first read after the first save fails.
-function createDossierFixture() {
-  let draft = initialDraft
+function createDossierFixture(lostSave: boolean, lostRefusal: boolean) {
+  const stored = new Map([[initialDraft.dossierId, initialDraft]])
   let failRead = false
+  let lost = false
   const saves: (string | null)[] = []
-  const entry = () => dossierEntry(draft)
   const gateway = {
     async call(operation: string, args: Record<string, unknown> = {}) {
-      if (operation === "dossiers") return { dossiers: [entry()] }
-      if (operation === "dossierEdit") return { ...draft, expectedRevisionId: draft.revisionId }
+      if (operation === "dossiers") return { dossiers: [...stored.values()].map(dossierEntry) }
       if (operation === "dossierSave") {
         const next = args.draft as DossierDraft
-        if (next.expectedRevisionId !== draft.revisionId) throw new Error("Stale revision")
+        const previous = stored.get(next.dossierId)
+        if (lostRefusal && next.title === "Refused draft") {
+          if (lost) throw new DossierWriteRejected("Title was refused")
+          lost = true
+          throw new Error("Save response was lost")
+        }
+        if (lostSave && previous && next.revisionId === previous.revisionId) {
+          if (JSON.stringify(next) !== JSON.stringify(previous)) throw new Error("Retry changed the pending draft.")
+          return dossierEntry(previous)
+        }
+        if (next.expectedRevisionId !== (previous?.revisionId ?? null)) throw new Error("Stale revision")
         saves.push(next.expectedRevisionId)
-        draft = next
-        failRead = saves.length === 1
-        return entry()
+        stored.set(next.dossierId, next)
+        if (lostSave && saves.length === 1) throw new Error("Save response was lost")
+        failRead = !lostSave && !lostRefusal && saves.length === 1
+        return dossierEntry(next)
       }
+      const draft = stored.get(String(args.dossierId))
+      if (!draft) throw new Error("Dossier is unavailable")
+      if (operation === "dossierEdit") return { ...draft, expectedRevisionId: draft.revisionId }
       if (operation === "dossier") {
         if (failRead) { failRead = false; throw new Error("Read unavailable") }
-        return { dossier: entry(), executiveSummary: draft.executiveSummary,
+        return { dossier: dossierEntry(draft), executiveSummary: draft.executiveSummary,
           mainPage: { ...draft.mainPage, revisionId: draft.revisionId, statements: [] }, subpages: [], sources: [] } satisfies DossierRead
       }
       throw new Error("Unexpected operation " + operation)
@@ -43,8 +56,8 @@ function createDossierFixture() {
   return { gateway, saves }
 }
 
-export function Dossier() {
-  const [{ gateway, saves }] = useState(createDossierFixture)
+export function Dossier({ lostSave = false, lostRefusal = false }: { lostSave?: boolean; lostRefusal?: boolean }) {
+  const [{ gateway, saves }] = useState(() => createDossierFixture(lostSave, lostRefusal))
   return <><DossierPanel sidebar={null} workspace={workspace} workspaceNavigation={navigation}
     activeIndex={index} indexes={indexes} sources={new Map([[workspace.id + "/" + index.shortKey, { folders: [], documents: [] }]])} gateway={gateway}
     uploads={new Map()} onUploadChange={() => {}}

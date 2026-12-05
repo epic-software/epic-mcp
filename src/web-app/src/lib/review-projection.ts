@@ -75,7 +75,7 @@ export function projectReviews(findings: Immutable<readonly FindingSummary[]>, f
       raisedBy: flag.raisedBy, raisedAt: flag.raisedBy.raisedAt, decision: flag.decision,
       contentRevisionId: flag.revision.id, findingId: flag.decision?.findingId ?? null,
     })),
-    contentRevisions: [...revisions.values()], remarks: [], archivedFindingIds: [],
+    contentRevisions: [...revisions.values()],
     commentPublications: findingDetails.flatMap(detail => detail.comments ?? []),
     issuePublications: findingDetails.flatMap(detail => detail.issues ?? []),
   }

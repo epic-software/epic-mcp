@@ -45,6 +45,7 @@ export function DossierPanel({ sidebar, workspace, workspaceNavigation, activeIn
   const groupReads = useRef(new Map<string, AbortController>())
   const [opened, setOpened] = useState<{ index: KnowledgeIndex; view: DossierRead }>()
   const [draft, setDraft] = useState<{ index: KnowledgeIndex; value: DossierDraft; focusPageId?: string }>()
+  const [editorVersion, setEditorVersion] = useState(0)
   const [query, setQuery] = useState("")
   const [busy, setBusy] = useState(false)
   const [error, setError] = useState("")
@@ -185,13 +186,30 @@ export function DossierPanel({ sidebar, workspace, workspaceNavigation, activeIn
     }
   }
 
+  async function reloadDraft(index: KnowledgeIndex, attempt: DossierDraft) {
+    if (attempt.expectedRevisionId === null) {
+      const { dossiers } = await call("dossiers", { workspaceId: index.workspaceId, shortKey: index.shortKey })
+      if (!dossiers.some(dossier => dossier.id === attempt.dossierId)) return "absent" as const
+    }
+    const target = scope(index, attempt.dossierId)
+    const value = await call("dossierEdit", target)
+    const view = await call("dossier", { ...target, revisionId: value.revisionId })
+    if (value.dossierId !== target.dossierId || view.dossier.id !== target.dossierId || view.dossier.revisionId !== value.revisionId)
+      throw new Error("Epic returned a different dossier revision. Try loading it again.")
+    remember(index, view)
+    setDraft({ index, value })
+    setEditorVersion(version => version + 1)
+    return "loaded" as const
+  }
+
   if (draft) return <IndexLayout workspaceNavigation={{ ...workspaceCrumb, disabled: true }}
     crumbs={[{ title: draft.index.title, onSelect: () => onIndex(draft.index), disabled: true },
       { title: draft.value.title || "Create dossier" }]}>
     <section className="mx-auto max-w-4xl space-y-4 px-5 py-6">
       {sourceFeedback(draft.index)}
-      <DossierEditor initial={draft.value} focusPageId={draft.focusPageId} documents={indexDocuments(sources.get(indexKey(draft.index)), draft.index).documents}
-        onSave={(next) => save(draft.index, next)} onSaved={(receipt) => saved(draft.index, receipt)} onCancel={() => setDraft(undefined)} />
+      <DossierEditor key={editorVersion} initial={draft.value} focusPageId={draft.focusPageId} documents={indexDocuments(sources.get(indexKey(draft.index)), draft.index).documents}
+        onSave={(next) => save(draft.index, next)} onSaved={(receipt) => saved(draft.index, receipt)} onCancel={() => setDraft(undefined)}
+        onReload={(attempt) => reloadDraft(draft.index, attempt)} />
     </section>
   </IndexLayout>
 

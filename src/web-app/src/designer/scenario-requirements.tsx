@@ -1,5 +1,4 @@
 import { useEffect, useMemo, useRef, useState } from "react"
-import type { App } from "@modelcontextprotocol/ext-apps"
 import { ChevronDown, FileCode2, GitBranch } from "lucide-react"
 import { Badge } from "@/components/ui/badge"
 import { Button } from "@/components/ui/button"
@@ -8,7 +7,7 @@ import { Collapsible, CollapsibleContent, CollapsibleTrigger } from "@/component
 import { CopyButton } from "@/components/review-primitives"
 import { Textarea } from "@epic/web-ui/components/textarea"
 import { highlightCode } from "@/lib/code-highlighting"
-import { useDesignerData } from "./designer-gateway"
+import { useDesignerData, type DesignerGateway } from "./designer-gateway"
 import type { ImplementationUpdate, TraceFlow, TraceStep } from "./designer-payloads"
 import { ReferencedWorkItems } from "./scenario-work-items"
 import type { ScenarioScope } from "./scenario-model"
@@ -50,8 +49,8 @@ function inProcessOrder(flows: TraceFlow[], steps: TraceStep[]) {
   return ordered
 }
 
-export function ScenarioRequirements({ app, scope, scenarioId }: { app: App; scope: ScenarioScope; scenarioId: string }) {
-  const [result] = useDesignerData(app, "designer_scenario_trace", { ...scope, scenarioId })
+export function ScenarioRequirements({ gateway, scope, scenarioId }: { gateway: DesignerGateway; scope: ScenarioScope; scenarioId: string }) {
+  const [result] = useDesignerData(gateway, "scenarioTrace", { ...scope, scenarioId })
   if (!result) return <p role="status" className="text-sm text-muted-foreground">Loading requirements…</p>
   if (result.error !== undefined) return <p role="alert" className="text-sm text-destructive">{result.error}</p>
 
@@ -85,9 +84,9 @@ export function ScenarioRequirements({ app, scope, scenarioId }: { app: App; sco
                 <Badge variant="outline" className="bg-muted/35 font-mono">{link.requirement.id}</Badge>
                 <div className="min-w-0 space-y-3 text-sm">
                   <p className="wrap-anywhere whitespace-pre-wrap leading-6">{link.requirement.description}</p>
-                  <ReferencedWorkItems app={app} references={requirementWorkItems[link.requirement.id]} />
+                  <ReferencedWorkItems gateway={gateway} references={requirementWorkItems[link.requirement.id]} />
                   {link.latestUpdates.map(update =>
-                    <RequirementEvidence key={update.id} app={app} workspaceId={scope.workspaceId} update={update} />)}
+                    <RequirementEvidence key={update.id} gateway={gateway} workspaceId={scope.workspaceId} update={update} />)}
                 </div>
               </li>)}
           </ul>
@@ -96,8 +95,8 @@ export function ScenarioRequirements({ app, scope, scenarioId }: { app: App; sco
   </div>
 }
 
-function RequirementEvidence({ app, workspaceId, update }: {
-  app: App; workspaceId: string; update: ImplementationUpdate
+function RequirementEvidence({ gateway, workspaceId, update }: {
+  gateway: DesignerGateway; workspaceId: string; update: ImplementationUpdate
 }) {
   const [open, setOpen] = useState(false)
   const { baseline } = update
@@ -142,13 +141,13 @@ function RequirementEvidence({ app, workspaceId, update }: {
           <dd><time dateTime={baseline.scannedAtUtc}>{new Date(baseline.scannedAtUtc).toLocaleString()}</time></dd>
         </div>
       </dl>
-      {open && <CodeLocations app={app} workspaceId={workspaceId} updateId={update.id} />}
+      {open && <CodeLocations gateway={gateway} workspaceId={workspaceId} updateId={update.id} />}
     </CollapsibleContent>
   </Collapsible>
 }
 
-function CodeLocations({ app, workspaceId, updateId }: { app: App; workspaceId: string; updateId: string }) {
-  const [result] = useDesignerData(app, "designer_implementation_update_read", { workspaceId, updateId })
+function CodeLocations({ gateway, workspaceId, updateId }: { gateway: DesignerGateway; workspaceId: string; updateId: string }) {
+  const [result] = useDesignerData(gateway, "implementation", { workspaceId, updateId })
   if (!result) return <p role="status" className="text-xs text-muted-foreground">Loading code evidence…</p>
   if (result.error !== undefined) return <p role="alert" className="text-xs text-destructive">{result.error}</p>
   if (!result.data.locations.length) return <p className="text-xs text-muted-foreground">No code excerpts in this update.</p>

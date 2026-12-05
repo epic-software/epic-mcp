@@ -1004,6 +1004,19 @@ test("Designer aligns the visualization and edit button with the scenario header
   await expect(completion).toBeInViewport({ ratio: fullViewportRatio })
 })
 
+test("retrying a pull request detail keeps the retention receipt and only reads", async ({ page }) => {
+  await page.goto("/epic-app.html?profile=workspace-route&retentionRetry")
+  const app = page.frameLocator("iframe")
+  await expect(app.getByRole("link", { name: "Repositories", exact: true }).first()).toBeVisible()
+  await app.locator("body").evaluate(() => { location.hash = "repositories" })
+  await app.getByRole("button", { name: "Review", exact: true }).click()
+  await expect(app.getByRole("alert")).toContainText("Detail is temporarily unavailable.")
+  await page.evaluate(() => window.dispatchEvent(new Event("restore-pr-detail")))
+  await app.getByRole("button", { name: "Try again" }).click()
+  await expect(app.getByRole("heading", { name: /Retained pull request/ }).first()).toBeVisible()
+  await expect(page.locator("html")).toHaveAttribute("data-retention-calls", "1")
+})
+
 test("Workspace keeps Settings drafts and theme across module switches", async ({ page }) => {
   await page.goto("/epic-app.html?profile=scoped-workspace")
   const app = page.frameLocator("iframe")
@@ -1055,10 +1068,10 @@ test("a successful Index reload replaces the previous catalog error", async ({ p
   await expect(app.getByRole("alert")).toHaveCount(0)
 })
 
-test("a failed default Workspace launch still lets the caller open Index", async ({ page }) => {
-  await page.goto("/epic-app.html?profile=recovery")
+for (const [profile, error] of [["recovery", "Workspace capability denied."], ["recovery-invalid", /unexpected data for Workspace entry/]] as const) test(`a failed default Workspace launch still lets the caller open Index (${profile})`, async ({ page }) => {
+  await page.goto(`/epic-app.html?profile=${profile}`)
   const app = page.frameLocator("iframe")
-  await expect(app.getByRole("alert")).toHaveText("Workspace capability denied.")
+  await expect(app.getByRole("alert")).toHaveText(error)
   await app.getByRole("combobox", { name: "Epic module" }).selectOption("index")
   await expect(app.getByRole("button", { name: "Create index" })).toBeEnabled()
 })
@@ -1284,6 +1297,33 @@ test("a dossier opens when sources fail and the editor refreshes cached sources 
   await page.evaluate(() => window.dispatchEvent(new Event("release-dossier-sources")))
   await expect(fresh).toBeVisible()
   await expect(cached).toBeChecked()
+})
+
+test("a retained pull request reply cannot navigate a different workspace on the repositories route", async ({ page }) => {
+  await page.goto("/epic-app.html?profile=workspace-route&retainedVisitRace")
+  const app = page.frameLocator("iframe")
+  const workspace = app.getByRole("combobox", { name: "Switch workspace" })
+  await expect(workspace).toHaveText("Zulu")
+  await app.locator("body").evaluate(() => { location.hash = "repositories" })
+  await app.getByRole("button", { name: "Review", exact: true }).click()
+  await expect(page.locator("html")).toHaveAttribute("data-retention-calls", "1")
+  await workspace.click()
+  await app.getByRole("option", { name: "Alpha", exact: true }).click()
+  await app.getByRole("dialog").getByRole("button", { name: "Link workspace", exact: true }).click()
+  await expect(workspace).toHaveText("Alpha")
+
+  await page.evaluate(() => new Promise<void>(resolve => {
+    const frame = document.querySelector("iframe")!.contentWindow!
+    const delivered = (event: MessageEvent) => {
+      if (event.data?.result?.structuredContent?.identity?.reference !== "number:42") return
+      frame.removeEventListener("message", delivered)
+      frame.setTimeout(resolve, 0)
+    }
+    frame.addEventListener("message", delivered)
+    window.dispatchEvent(new Event("release-retention"))
+  }))
+  await expect.poll(() => app.locator("body").evaluate(() => location.hash)).toBe("#repositories")
+  await expect(app.getByRole("heading", { name: "Repositories", exact: true })).toBeVisible()
 })
 
 test("an installed host with no permitted Workspace keeps the module switcher", async ({ page }) => {

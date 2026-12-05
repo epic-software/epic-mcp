@@ -236,7 +236,7 @@ function DossierTarget({ target, scope, revisionId, gateway, onSource, hideTitle
     setError("")
     if (pageId) void call("dossierPage", { ...args, pageId }, abort.signal)
       .then((result) => { if (!abort.signal.aborted) setPage(result) }, fail)
-    else void call("dossierSource", { ...args, documentId }, abort.signal)
+    else if (documentId) void call("dossierSource", { ...args, documentId }, abort.signal)
       .then((result) => { if (!abort.signal.aborted) setMarkdown(result.markdown) }, fail)
     return () => abort.abort()
   }, [call, workspaceId, shortKey, dossierId, revisionId, pageId, documentId, attempt])

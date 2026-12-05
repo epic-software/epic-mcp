@@ -1,5 +1,8 @@
 using System.ComponentModel;
+using System.Text.Json;
 using Epic.Index;
+using Epic.Index.Domain;
+using Epic.Mcp;
 using ModelContextProtocol.Protocol;
 using ModelContextProtocol.Server;
 
@@ -60,6 +63,18 @@ internal sealed partial class IndexTools
         RunUpload(() => dossiers.UploadDossierSource(workspaceId, shortKey, dossierId, uploadRevisionId,
             folderId, fileName, contentBase64, title, executiveSummary, cancellationToken));
 
+    private static CallToolResult DossierWriteFailure(string message, Exception error)
+    {
+        CallToolResult result = ToolResults.Error(message);
+        // Only a known refusal establishes that a newly attempted write could not have committed.
+        if (error is CapabilityDeniedException or OperationBudgetExceededException or ArgumentException or FormatException or IndexConflictException)
+        {
+            result.StructuredContent = JsonSerializer.SerializeToElement(new { writeOutcome = "Rejected" }, ModuleContract.Json);
+        }
+
+        return result;
+    }
+
     /// <summary>
     /// Returns authored Markdown and embed positions so editing preserves evidence links.
     /// </summary>
@@ -79,5 +94,6 @@ internal sealed partial class IndexTools
     [McpServerTool(Name = "index_dossier_save", ReadOnly = false, Destructive = false, Idempotent = true)]
     [Description("Saves a dossier's required executive summary, main page, ordered subpages with guidance, and selected source IDs. Use a new revision ID for a changed draft and reuse the ID for an identical retry.")]
     public CallToolResult SaveDossier(Guid workspaceId, string shortKey, DossierDraft draft, CancellationToken cancellationToken) =>
-        Run(IndexActions.Write, () => dossiers.SaveDossier(workspaceId, shortKey, draft, cancellationToken));
+        IndexToolEnvelope.Instance.Run(authorization, IndexActions.Write,
+            () => ToolResults.Ok(dossiers.SaveDossier(workspaceId, shortKey, draft, cancellationToken)), DossierWriteFailure);
 }

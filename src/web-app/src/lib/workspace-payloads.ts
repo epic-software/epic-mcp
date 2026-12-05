@@ -1,5 +1,5 @@
-import { dictionary, flag, list, nullable, number, oneOf, optional, shape, text, type Parser } from "@epic/web-ui/payload"
-import type { RepositoryFolderListing, WorkspaceContext, WorkspaceContextSelection } from "./mcp-workspace-gateway.ts"
+import { PayloadMismatch, dictionary, flag, list, nullable, number, oneOf, optional, shape, text, type Parser } from "@epic/web-ui/payload"
+import type { RepositoryFolderListing, WorkspaceContext, WorkspaceContextSelection, WorkspaceEntry } from "./workspace-entry.ts"
 import type { PullRequestReviewReference } from "./review-membership.ts"
 import type {
   ChangedFile, ChangeLayer, PullRequestIdentity, PullRequestReviewDetails, RepositoryChangeList, RepositoryCommit,
@@ -32,6 +32,29 @@ export const workspaceIdentity = shape<WorkspaceIdentity>({
   name: text,
   repositories: optional(list(shape<WorkspaceRepositoryIdentity>({ id: text, name: text }))),
 })
+
+type EntryFields = Omit<WorkspaceEntry, "mode" | "workspace" | "context"> & {
+  workspace?: WorkspaceIdentity | null
+  context?: WorkspaceContext | null
+}
+const workspaceEntryFields = shape<EntryFields>({
+  workspaces: list(workspaceIdentity),
+  reviewsAvailable: flag,
+  selectionSource: optional(nullable(oneOf("thread", "project", "explicit"))),
+  workspace: optional(nullable(workspaceIdentity)),
+  context: optional(nullable(context)),
+})
+const setupEntryFields = shape<{ firstWorkspace: boolean; draftId: string }>({ firstWorkspace: flag, draftId: text })
+const entryMode = shape<{ mode: "setup" | "workspace" }>({ mode: oneOf("setup", "workspace") })
+
+export const workspaceEntry: Parser<WorkspaceEntry> = (value, path) => {
+  const { mode } = entryMode(value, path)
+  const { workspaces, reviewsAvailable, selectionSource, workspace: selected, context: hostContext } = workspaceEntryFields(value, path)
+  const workspace = selected ? workspaces.find(item => item.id === selected.id) : undefined
+  if (selected && !workspace) throw new PayloadMismatch(path + ".workspace must match an entry in workspaces")
+  const fields = { workspaces, workspace, reviewsAvailable, selectionSource, context: hostContext ?? undefined }
+  return mode === "setup" ? { ...fields, mode, ...setupEntryFields(value, path) } : { ...fields, mode }
+}
 
 const comparison: Parser<RepositoryComparison> = oneOf("workingTree", "againstMain", "previousCommit", "againstCommit")
 const layer: Parser<ChangeLayer> = oneOf("staged", "unstaged", "conflict", "committed")

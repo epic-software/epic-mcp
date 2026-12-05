@@ -9,18 +9,20 @@ import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@
 import { Textarea } from "@epic/web-ui/components/textarea"
 
 import { dossierDraftForSave, makeMainPage, newPage, pageParentOptions, removeDossierPage, siblingPosition, type DossierDraft, type DossierEntry, type PageLinkDraft } from "./dossier-model"
+import { DossierWriteRejected } from "./gateway"
 import { MarkdownTextarea } from "./markdown-textarea"
 import type { IndexDocument } from "./index-navigation"
 
 type ClaimEmbed = PageLinkDraft["page"]["embeds"][number]
 
-export function DossierEditor({ initial, focusPageId, documents, onSave, onSaved, onCancel }: {
+export function DossierEditor({ initial, focusPageId, documents, onSave, onSaved, onCancel, onReload }: {
   initial: DossierDraft
   focusPageId?: string
   documents: IndexDocument[]
   onSave: (draft: DossierDraft) => Promise<DossierEntry>
   onSaved: (receipt: DossierEntry) => void
   onCancel: () => void
+  onReload?: (attempt: DossierDraft) => Promise<"loaded" | "absent">
 }) {
   const [title, setTitle] = useState(initial.title)
   const [description, setDescription] = useState(initial.description)
@@ -30,7 +32,8 @@ export function DossierEditor({ initial, focusPageId, documents, onSave, onSaved
   const [saving, setSaving] = useState(false)
   const [error, setError] = useState("")
   const [receipt, setReceipt] = useState<DossierEntry>()
-  const attempt = useRef<{ payload: string; id: string }>(null)
+  const attempt = useRef<DossierDraft>(null)
+  const [unconfirmed, setUnconfirmed] = useState(false)
   const pinIdentities = useRef({ keys: new WeakMap<ClaimEmbed, number>(), next: 0 })
 
   function pinKey(embed: ClaimEmbed) {
@@ -71,22 +74,44 @@ export function DossierEditor({ initial, focusPageId, documents, onSave, onSaved
       setError("An executive summary is required.")
       return
     }
-    const draft = dossierDraftForSave({ ...initial, title, description, executiveSummary }, pages, sourceIds)
-    const payload = JSON.stringify(draft)
-    if (attempt.current?.payload !== payload) attempt.current = { payload, id: crypto.randomUUID() }
+    attempt.current ??= {
+      ...dossierDraftForSave({ ...initial, title, description, executiveSummary }, pages, sourceIds),
+      revisionId: crypto.randomUUID(),
+    }
     setError("")
     setSaving(true)
     let saved: DossierEntry
     try {
-      saved = await onSave({ ...draft, revisionId: attempt.current.id })
+      saved = await onSave(attempt.current)
     } catch (failure) {
-      setError(failure instanceof Error ? failure.message : "Could not save the dossier.")
+      const reason = failure instanceof Error ? failure.message : "Could not save the dossier."
+      if (failure instanceof DossierWriteRejected && !unconfirmed) {
+        attempt.current = null
+        setError(reason)
+      } else {
+        setUnconfirmed(true)
+        setError("Dossier save could not be confirmed. " + reason)
+      }
       return
     } finally {
       setSaving(false)
     }
     setReceipt(saved)
     onSaved(saved)
+  }
+
+  async function reload() {
+    if (!onReload || !attempt.current || saving) return
+    setSaving(true)
+    try {
+      if (await onReload(attempt.current) === "absent") {
+        attempt.current = null
+        setUnconfirmed(false)
+        setError("No saved dossier was found. Review the draft and submit it again.")
+      }
+    } catch (failure) {
+      setError(failure instanceof Error ? failure.message : "Could not reload the saved dossier.")
+    } finally { setSaving(false) }
   }
 
   if (receipt) return <div role="status" className="space-y-3">
@@ -96,7 +121,7 @@ export function DossierEditor({ initial, focusPageId, documents, onSave, onSaved
 
   return <form className="space-y-5" onSubmit={submit}>
     <h1 className="text-xl font-semibold">{focusPageId ? "Create page" : initial.expectedRevisionId ? "Edit dossier" : "Create dossier"}</h1>
-    <fieldset disabled={saving} className="min-w-0 space-y-5">
+    <fieldset disabled={saving || unconfirmed} className="min-w-0 space-y-5">
       <div className="space-y-2">
         <Label htmlFor="dossier-title">Dossier title</Label>
         <Input id="dossier-title" value={title} onChange={(event) => setTitle(event.target.value)} required />
@@ -188,8 +213,9 @@ export function DossierEditor({ initial, focusPageId, documents, onSave, onSaved
     </fieldset>
     {error && <Alert variant="destructive" role="alert"><AlertDescription>{error}</AlertDescription></Alert>}
     <div className="flex flex-wrap gap-2">
-      <Button type="submit" disabled={saving}>{saving ? "Saving…" : "Save dossier"}</Button>
-      <Button type="button" variant="outline" onClick={onCancel} disabled={saving}>Cancel</Button>
+      <Button type="submit" disabled={saving}>{saving ? "Saving…" : unconfirmed ? "Retry exact save" : "Save dossier"}</Button>
+      {unconfirmed && onReload && <Button type="button" variant="outline" disabled={saving} onClick={() => void reload()}>Reload saved dossier</Button>}
+      <Button type="button" variant="outline" onClick={onCancel} disabled={saving || unconfirmed}>Cancel</Button>
     </div>
   </form>
 }
