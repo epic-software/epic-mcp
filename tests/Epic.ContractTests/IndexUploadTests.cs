@@ -15,6 +15,7 @@ namespace Epic.ContractTests;
 /// <summary>
 /// Pins upload replay, conflicts and rollback against temporary SQLite, with registered tools for wire checks.
 /// </summary>
+[Property("Requirement", "index-upload-replay")]
 public sealed class IndexUploadTests : IDisposable
 {
     private readonly TemporaryDirectory _directory = new();

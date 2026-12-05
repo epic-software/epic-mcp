@@ -20,10 +20,12 @@ if (params.has("view")) {
   const staleReadonly = profile === "stale-readonly"
   const standalone = profile === "standalone-index"
   const guideCatalog = profile === "narrow" || staleReadonly || standalone
-  const alpha = { id: "workspace-1", name: "Alpha", code: "ALP", repositories: [] }
+  const uploadFixture = params.has("holdUploadRefresh") || params.has("omitUploadedDocument")
+  const alpha = { id: uploadFixture ? "10000000-0000-0000-0000-000000000052" : "workspace-1", name: "Alpha", code: "ALP", repositories: [] }
   const zulu = { id: "workspace-2", name: "Zulu", code: "ZUL", repositories: [] }
   const workspaceRoute = profile === "workspace-route"
   const workspaceSetup = profile === "workspace-setup"
+  const setupWorkspaceId = "10000000-0000-0000-0000-000000000051"
   const workItemView = profile === "designer-work-items"
   const reorderView = profile === "designer-reorder"
   let rejectReorder = params.has("rejectFirstOrder")
@@ -38,11 +40,11 @@ if (params.has("view")) {
   ]
   const indexes: { workspaceId: string; shortKey: string; title: string; description: string }[] =
     profile === "drafts" || profile === "draft-scope" ? [{ workspaceId: alpha.id, shortKey: "research", title: "Research index", description: "" }]
-      : guideCatalog ? [{ workspaceId: alpha.id, shortKey: "GUIDE", title: "Guide", description: "" }]
+      : guideCatalog ? [{ workspaceId: alpha.id, shortKey: uploadFixture ? "guide" : "GUIDE", title: "Guide", description: "" }]
       : []
   const openZulu = { mode: "workspace", workspace: zulu, workspaces, reviewsAvailable: false }
   const workspaceEntry = {
-    mode: "setup", firstWorkspace: true, draftId: "fixture-draft", workspaces: [], reviewsAvailable: false,
+    mode: "setup", firstWorkspace: true, draftId: workspaceSetup ? setupWorkspaceId : "fixture-draft", workspaces: [], reviewsAvailable: false,
   }
   const workspaceContext = { authority: "test", threadId: "thread-1", ...(params.has("archiveFlag") ? { projectId: "project-1" } : {}) }
   const archivedRevision = { id: "archive-revision", repositoryKey: "repo", title: "Archived observation",
@@ -198,11 +200,12 @@ if (params.has("view")) {
     const renderer = await import("../../dist-mcp/mermaid.js?raw")
     return { contents: [{ uri, mimeType: "text/javascript", text: renderer.default }] }
   }
-  const hangUploadRefresh = params.has("holdUploadRefresh")
-  const folder = { id: "upload-folder", workspaceId: alpha.id, indexKey: "GUIDE", name: "Evidence" }
-  const uploaded = { id: "7k3m9q2d", folderId: folder.id, title: "Evidence", description: "", originalFileName: "Evidence.md" }
+  const folder = { id: "10000000-0000-0000-0000-000000000053", workspaceId: alpha.id, indexKey: "guide", name: "Evidence" }
+  const uploaded = { id: "7k3m9q2d", folderId: folder.id, title: "Evidence", description: "", originalFileName: "Evidence.md", size: 17 }
   let uploadedSource = false
-  const uploadRefresh = hangUploadRefresh
+  let uploadedVisible = !params.has("omitUploadedDocument")
+  window.addEventListener("include-uploaded-document", () => { uploadedVisible = true }, { once: true })
+  const uploadRefresh = params.has("holdUploadRefresh")
     ? new Promise<void>(resolve => window.addEventListener("release-upload-catalog", () => resolve(), { once: true }))
     : undefined
   let failIndexCatalog = params.has("failFirstIndexCatalog")
@@ -211,20 +214,27 @@ if (params.has("view")) {
   const workspaceLinks: unknown[] = []
   bridge.oncalltool = async ({ name, arguments: args }) => {
     if (workspaceSetup && name === "workspace_launch") {
-      if (!args || args.draftId !== "fixture-draft" || args.name !== "Saved workspace" || !Array.isArray(args.repositories))
+      if (!args || args.draftId !== setupWorkspaceId || args.name !== "Saved workspace" || !Array.isArray(args.repositories))
         throw new Error("Unexpected workspace launch destination.")
       workspaceLaunches.push(args)
       document.body.dataset.workspaceLaunches = JSON.stringify(workspaceLaunches)
-      return { content: [], structuredContent: { ...alpha, name: "Saved workspace" } }
+      return { content: [], structuredContent: { ...alpha, id: setupWorkspaceId, name: "Saved workspace" } }
     }
     if ((workspaceSetup || workspaceRoute) && name === "workspace_context_link") {
       if (workspaceSetup) {
-        if (!args || args.workspaceId !== alpha.id || args.scope !== "thread")
+        if (!args || args.workspaceId !== setupWorkspaceId || args.scope !== "thread")
           throw new Error("Unexpected workspace link destination.")
         workspaceLinks.push(args)
         document.body.dataset.workspaceLinks = JSON.stringify(workspaceLinks)
       }
       if (params.has("linkFailure")) return { isError: true, content: [{ type: "text", text: "Workspace link failed." }] }
+      if (workspaceSetup) {
+        const confirmed = args?.confirmed === true
+        return { content: [], structuredContent: {
+          workspaceId: confirmed ? setupWorkspaceId : null, source: confirmed ? "thread" : null, context: workspaceContext,
+          requiresConfirmation: !confirmed, requestedWorkspaceId: confirmed ? null : setupWorkspaceId,
+        } }
+      }
       return { content: [], structuredContent: {
         workspaceId: args?.confirmed && !params.has("linkMismatch") ? alpha.id : zulu.id,
         source: "thread", context: workspaceContext, requiresConfirmation: args?.confirmed !== true,
@@ -427,20 +437,21 @@ if (params.has("view")) {
           ]
       return { content: [], structuredContent: { domains } }
     }
-    if (hangUploadRefresh && name === "index_document_read") return { content: [], structuredContent: { markdown: "Uploaded evidence" } }
-    if (hangUploadRefresh && name === "index_upload") {
+    if (uploadFixture && name === "index_document_read") return { content: [], structuredContent: { markdown: "Uploaded evidence" } }
+    if (uploadFixture && name === "index_upload") {
       const expected = {
-        workspaceId: "workspace-1", shortKey: "GUIDE", folderId: "upload-folder",
+        workspaceId: "10000000-0000-0000-0000-000000000052", shortKey: "guide", folderId: "10000000-0000-0000-0000-000000000053",
         fileName: "Evidence.md", contentBase64: "VXBsb2FkZWQgZXZpZGVuY2U=", title: null,
-        description: "", uploadId: "14974cb5-b691-88ea-9950-b1b0fe9c6a19",
+        description: "", uploadId: "6b4cadcc-21e0-894f-b92e-86861b279725",
       }
       if (!args || Object.keys(args).length !== Object.keys(expected).length
         || Object.entries(expected).some(([key, value]) => args[key] !== value))
         throw new Error("Unexpected Index upload request.")
+      if (uploadedSource) throw new Error("Index readback must reuse the confirmed receipt.")
       uploadedSource = true
       return { content: [], structuredContent: { created: true, receipt: {
-        uploadId: "14974cb5-b691-88ea-9950-b1b0fe9c6a19", destination: { workspaceId: "workspace-1", shortKey: "GUIDE" },
-        folderId: "upload-folder", documentId: "7k3m9q2d", originalFileName: "Evidence.md", size: 17,
+        uploadId: "6b4cadcc-21e0-894f-b92e-86861b279725", destination: { workspaceId: "10000000-0000-0000-0000-000000000052", shortKey: "guide" },
+        folderId: "10000000-0000-0000-0000-000000000053", documentId: "7k3m9q2d", originalFileName: "Evidence.md", size: 17,
       } } }
     }
     if (name === "index_catalog") {
@@ -456,8 +467,8 @@ if (params.has("view")) {
         await catalogRelease
       }
       return { content: [], structuredContent: {
-        workspaces,
-        indexes, folders: hangUploadRefresh ? [folder] : [], documents: uploadedSource ? [uploaded] : [],
+        workspaces: uploadFixture ? [{ id: alpha.id, name: "Research", code: "RSH" }] : workspaces,
+        indexes, folders: uploadFixture ? [folder] : [], documents: uploadedSource && uploadedVisible ? [uploaded] : [],
       } }
     }
     if (!staleReadonly && name === "index_create" && typeof args?.workspaceId === "string") {
