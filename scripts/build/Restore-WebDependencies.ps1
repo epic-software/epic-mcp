@@ -15,7 +15,10 @@ $installOutputs = @(
   'node_modules/.package-lock.json',
   'node_modules/@epic/index-ui/package.json',
   'node_modules/@epic/web-ui/package.json',
-  'node_modules/mermaid/dist/mermaid.min.js'
+  'node_modules/mermaid/dist/mermaid.min.js',
+  'node_modules/rolldown/bin/cli.mjs',
+  'node_modules/typescript/bin/tsc',
+  'node_modules/vite/bin/vite.js'
 )
 
 New-Item -ItemType Directory -Force -Path (Split-Path $lockPath -Parent) | Out-Null
@@ -41,8 +44,10 @@ try {
     return
   }
 
-  npm ci --no-audit --no-fund
+  npm ci --include=dev --no-audit --no-fund
   if ($LASTEXITCODE) { throw "npm ci failed with exit code $LASTEXITCODE." }
+  $missing = $installOutputs.Where({ -not (Test-Path -LiteralPath $_ -PathType Leaf) }, 'First')
+  if ($missing) { throw "npm ci did not install $missing." }
   [IO.File]::WriteAllText($stampPath, $fingerprint + "`r`n")
 }
 finally {

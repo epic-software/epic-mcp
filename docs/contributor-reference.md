@@ -12,7 +12,7 @@
 
 ## Web lint
 
-- Run `npm ci` at the repository root to install the locked frontend workspaces and lint tools. npm links the Epic UI packages to checkout source so edits and branch switches reach their consumers. The launcher and MSBuild share a restore lock because `npm ci` replaces the dependency tree.
+- Run `npm ci --include=dev` at the repository root to install the locked frontend workspaces and lint tools. The launcher and MSBuild include development dependencies even when npm is configured for production, because the local tooling builds both apps. They share a restore lock because `npm ci` replaces the dependency tree, and reuse it only when the required tools and assets are present. npm links the Epic UI packages to checkout source so edits and branch switches reach their consumers.
 - Run `npm run lint:web` to check Workspace, Index and shared UI. Biome checks misplaced Promises and React hook dependencies and warns about unsafe types. Oxlint uses the TypeScript projects for discarded Promises, including calls through the installed Epic UI packages. The compiler still checks both app builds.
 - The Node test runner owns the Promise returned by `node:test` registration. Other Promise calls in test files still go through the rule.
 - The Ubuntu Node job blocks on lint errors before running app tests. Lint is read-only. The formatter and import organizer are disabled.
