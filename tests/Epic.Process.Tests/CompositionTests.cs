@@ -48,7 +48,7 @@ public sealed class CompositionTests
 
         await Assert.That(snapshot.Tools).IsEquivalentTo(modules.SelectMany(module => CompositionCases.Tools[module]).Order(StringComparer.Ordinal), CollectionOrdering.Matching);
         await Assert.That(snapshot.Resources).IsEquivalentTo(modules.SelectMany(module => CompositionCases.Resources[module]).Order(StringComparer.Ordinal), CollectionOrdering.Matching);
-        await Assert.That(snapshot.Prompts).IsEmpty();
+        await Assert.That(snapshot.Prompts).IsEquivalentTo(modules.SelectMany(module => CompositionCases.Prompts[module]).Order(StringComparer.Ordinal), CollectionOrdering.Matching);
         await Assert.That(snapshot.Declarations.Where(feature => feature.Kind == "tool").Select(feature => feature.Name).Order(StringComparer.Ordinal)).IsEquivalentTo(snapshot.Tools, CollectionOrdering.Matching);
         await Assert.That(snapshot.Declarations.Where(feature => feature.Kind == "resource").Select(feature => feature.Name).Order(StringComparer.Ordinal)).IsEquivalentTo(snapshot.Resources, CollectionOrdering.Matching);
         await Assert.That(snapshot.Declarations.Where(feature => feature.Kind == "prompt").Select(feature => feature.Name).Order(StringComparer.Ordinal)).IsEquivalentTo(snapshot.Prompts, CollectionOrdering.Matching);

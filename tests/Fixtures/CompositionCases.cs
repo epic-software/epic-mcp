@@ -38,6 +38,13 @@ internal static class CompositionCases
         ["reviews"] = ["findings_recent"],
         ["index"] = ["index_app"]
     };
+    internal static readonly IReadOnlyDictionary<string, string[]> Prompts = new Dictionary<string, string[]>
+    {
+        ["workspace"] = [],
+        ["workspace-catalog"] = [],
+        ["reviews"] = [],
+        ["index"] = []
+    };
     internal static Dictionary<string, object?> ValidArguments(string tool) => tool switch
     {
         "reviews_catalog" => new() { ["workspaceId"] = new Guid("10000000-0000-0000-0000-000000000001") },
