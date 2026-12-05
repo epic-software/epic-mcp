@@ -4,6 +4,7 @@ using Epic.Database.Migrations;
 using Epic.Index;
 using Epic.Index.Data.Sql;
 using Epic.Index.Domain;
+using Epic.Mcp;
 using Epic.Mcp.Host;
 using Epic.Workspace.Contracts;
 using Epic.Workspace.Data.Sql;
@@ -200,12 +201,12 @@ public sealed class IndexUploadTests : IDisposable
         {
             CallToolResult rejected = Send(competingId);
             await Assert.That(rejected.IsError).IsTrue();
-            await Assert.That(rejected.StructuredContent!.Value.GetProperty("writeOutcome").GetString()).IsEqualTo("NotCommitted");
+            await Assert.That(ToolResults.WriteOutcomeOf(rejected)).IsEqualTo(WriteOutcome.NotCommitted);
         }
 
         CallToolResult denied = app.Tools(new CapabilityAuthorization("index.read"))
             .Upload(committedId, workspace, "research", folder, "Evidence.md", Encode(Markdown), null, null, CancellationToken.None);
-        await Assert.That(denied.StructuredContent!.Value.GetProperty("writeOutcome").GetString()).IsEqualTo("Rejected");
+        await Assert.That(ToolResults.WriteOutcomeOf(denied)).IsEqualTo(WriteOutcome.Rejected);
         await Assert.That(app.Catalogs.Sources(workspace, "research").Documents).HasSingleItem();
     }
 

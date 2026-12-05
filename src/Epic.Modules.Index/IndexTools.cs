@@ -1,5 +1,4 @@
 using System.ComponentModel;
-using System.Text.Json;
 using Epic.Index;
 using Epic.Index.Domain;
 using Epic.Mcp;
@@ -184,14 +183,9 @@ internal sealed partial class IndexTools(IndexCatalogs catalogs, IndexDocuments 
     private static CallToolResult UploadFailure(string message, Exception error)
     {
         // A preflight refusal cannot settle an earlier send. Only the upload store's replay check can.
-        if (error is not UploadConflictException)
-        {
-            return WriteFailure(message, error);
-        }
-
-        CallToolResult result = ToolResults.Error(message);
-        result.StructuredContent = JsonSerializer.SerializeToElement(new { writeOutcome = "NotCommitted" }, ModuleContract.Json);
-        return result;
+        return error is UploadConflictException
+            ? ToolResults.Error(message, WriteOutcome.NotCommitted)
+            : WriteFailure(message, error);
     }
 
     private static CallToolResult WriteFailure(string message, Exception error) =>

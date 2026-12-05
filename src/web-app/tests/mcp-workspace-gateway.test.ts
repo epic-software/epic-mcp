@@ -340,7 +340,7 @@ for (const [message, writeOutcome, definite] of [
     const gateway = createMcpWorkspaceGateway({
       async openLink() { throw new Error("Unexpected link") },
       async callServerTool() { return { isError: true, content: [{ type: "text", text: message }],
-        ...(writeOutcome ? { structuredContent: { writeOutcome } } : {}) } },
+        ...(writeOutcome ? { _meta: { "epic/writeOutcome": writeOutcome } } : {}) } },
     }, "workspace")
     await assert.rejects(gateway.decideFlag("flag", "Accepted", "reviewed-revision"), error => {
       assert.equal(error instanceof ReviewDecisionRejected, definite)
@@ -355,7 +355,7 @@ test("only definite comment write failures expose a rejection to the composer", 
     const gateway = createMcpWorkspaceGateway({
       async openLink() { throw new Error("Unexpected link") },
       async callServerTool() {
-        return { isError: true, content: [{ type: "text", text: "Permission denied." }], structuredContent: { writeOutcome } }
+        return { isError: true, content: [{ type: "text", text: "Permission denied." }], ...(writeOutcome ? { _meta: { "epic/writeOutcome": writeOutcome } } : {}) }
       },
     }, "workspace")
     await assert.rejects(gateway.postFindingComment({
@@ -366,6 +366,19 @@ test("only definite comment write failures expose a rejection to the composer", 
       return true
     })
   }
+})
+
+test("a write outcome in structured content is not read, because that content belongs to the tool's output schema", async () => {
+  const gateway = createMcpWorkspaceGateway({
+    async openLink() { throw new Error("Unexpected link") },
+    async callServerTool() {
+      return { isError: true, content: [{ type: "text", text: "The Flag evidence changed." }], structuredContent: { writeOutcome: "Rejected" } }
+    },
+  }, "workspace")
+  await assert.rejects(gateway.decideFlag("flag", "Accepted", "reviewed-revision"), error => {
+    assert.equal(error instanceof ReviewDecisionRejected, false)
+    return true
+  })
 })
 
 test("a lost decision transport response remains uncertain", async () => {

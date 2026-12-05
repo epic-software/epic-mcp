@@ -493,7 +493,7 @@ if (params.has("view")) {
       if (args?.fileName === "Duplicate.md" || firstForFile && (firstForFile.uploadRevisionId !== args?.uploadRevisionId
         || args?.fileName === "Lost.md" && params.has("conflictOnReplay"))) {
         return { isError: true, content: [{ type: "text", text: "A document with that filename already exists in this folder." }],
-          structuredContent: { writeOutcome: "NotCommitted" } }
+          _meta: { "epic/writeOutcome": "NotCommitted" } }
       }
       if (args?.fileName === "Lost.md" && !firstForFile) return { content: [], structuredContent: { ...dossier, revisionId: null } }
       return { content: [], structuredContent: { ...dossier, revisionId: args?.uploadRevisionId } }

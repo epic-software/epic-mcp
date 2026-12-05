@@ -68,4 +68,88 @@ public sealed class ToolResultsTests
         // Assert
         await Assert.That(actual.Content).HasSingleItem();
     }
+
+    /// <summary>
+    /// A failure states its write outcome in metadata and never in structured content, which belongs to the tool's output schema.
+    /// </summary>
+    /// <param name="outcome">The outcome the failure states.</param>
+    /// <param name="expected">The wire value an app reads.</param>
+    [Test]
+    [Arguments(WriteOutcome.Rejected, "Rejected")]
+    [Arguments(WriteOutcome.NotCommitted, "NotCommitted")]
+    [Arguments(WriteOutcome.Unknown, "Unknown")]
+    public async Task Error_WithWriteOutcome_StatesItInMetadataAlone(WriteOutcome outcome, string expected)
+    {
+        // Arrange
+        const string message = "The write did not complete.";
+
+        // Act
+        CallToolResult actual = ToolResults.Error(message, outcome);
+
+        // Assert
+        await Assert.That(actual.IsError).IsTrue();
+        await Assert.That(actual.StructuredContent).IsNull();
+        await Assert.That(actual.Meta!.ToJsonString()).IsEqualTo($$"""{"epic/writeOutcome":"{{expected}}"}""");
+        TextContentBlock text = (await Assert.That((await Assert.That(actual.Content).HasSingleItem())!).IsTypeOf<TextContentBlock>())!;
+        await Assert.That(text.Text).IsEqualTo(message);
+        await Assert.That(ToolResults.WriteOutcomeOf(actual)).IsEqualTo(outcome);
+    }
+
+    /// <summary>
+    /// A refusal is the failure that states the attempt was rejected.
+    /// </summary>
+    [Test]
+    public async Task Rejected_Message_StatesTheRejectedOutcome()
+    {
+        // Arrange
+
+        // Act
+        CallToolResult actual = ToolResults.Rejected("Not allowed.");
+
+        // Assert
+        await Assert.That(actual.IsError).IsTrue();
+        await Assert.That(actual.StructuredContent).IsNull();
+        await Assert.That(ToolResults.WriteOutcomeOf(actual)).IsEqualTo(WriteOutcome.Rejected);
+    }
+
+    /// <summary>
+    /// A plain failure settles nothing about a write, so it states no outcome.
+    /// </summary>
+    [Test]
+    public async Task Error_WithoutWriteOutcome_StatesNone()
+    {
+        // Arrange
+
+        // Act
+        CallToolResult actual = ToolResults.Error("Something failed.");
+
+        // Assert
+        await Assert.That(actual.IsError).IsTrue();
+        await Assert.That(actual.StructuredContent).IsNull();
+        await Assert.That(actual.Meta).IsNull();
+        await Assert.That(ToolResults.WriteOutcomeOf(actual)).IsNull();
+    }
+
+    /// <summary>
+    /// Metadata that does not hold one of the three wire values states no outcome.
+    /// </summary>
+    /// <param name="meta">The result metadata as JSON.</param>
+    [Test]
+    [Arguments("""{}""")]
+    [Arguments("""{"epic/writeOutcome":"rejected"}""")]
+    [Arguments("""{"epic/writeOutcome":"1"}""")]
+    [Arguments("""{"epic/writeOutcome":1}""")]
+    [Arguments("""{"epic/writeOutcome":null}""")]
+    [Arguments("""{"writeOutcome":"Rejected"}""")]
+    public async Task WriteOutcomeOf_MetadataWithoutAWireValue_ReportsNone(string meta)
+    {
+        // Arrange
+        var result = new CallToolResult { IsError = true, Meta = System.Text.Json.Nodes.JsonNode.Parse(meta)!.AsObject() };
+
+        // Act
+        WriteOutcome? actual = ToolResults.WriteOutcomeOf(result);
+
+        // Assert
+        await Assert.That(actual).IsNull();
+    }
 }

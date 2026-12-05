@@ -1,5 +1,5 @@
 import { openProviderLink } from "./mcp-link.ts"
-import { parseToolResult, PayloadMismatch, type Parser } from "@epic/web-ui/payload"
+import { parseToolResult, PayloadMismatch, writeOutcome, type Parser, type WriteOutcome } from "@epic/web-ui/payload"
 import { readMcpTool } from "./mcp-read.ts"
 import { ReviewDecisionRejected, ReviewWriteRejected } from "./review-gateway.ts"
 import { mergeReviewMembership } from "./review-membership.ts"
@@ -15,26 +15,25 @@ import type { WorkspaceGateway } from "./workspace-gateway.ts"
 import type { WorkspaceSetupGateway } from "./workspace-entry.ts"
 
 
-function reviewWriteError(message: string, details?: unknown) {
-  return details && typeof details === "object" && "writeOutcome" in details && details.writeOutcome === "Rejected"
-    ? new ReviewWriteRejected(message) : new Error(message)
-}
+type WriteFailure = (message: string, outcome?: WriteOutcome) => Error
+
+const reviewWriteError: WriteFailure = (message, outcome) => outcome === "Rejected" ? new ReviewWriteRejected(message) : new Error(message)
 
 export function createMcpWorkspaceGateway(app: Pick<App, "callServerTool" | "openLink">, workspaceId?: string, reviewsAvailable = false): WorkspaceGateway & WorkspaceSetupGateway {
   // The parser is the only way server data gets its type: a result of another shape fails here, by name,
   // instead of somewhere in a component.
   async function call<T>(operation: string, args: Record<string, unknown>, parse: Parser<T>, signal?: AbortSignal,
-    failure: (message: string, details?: unknown) => Error = message => new Error(message)): Promise<T> {
+    failure: WriteFailure = message => new Error(message)): Promise<T> {
     const result = await app.callServerTool({ name: operation, arguments: args }, { signal })
     if (result.isError) {
       const message = result.content.find((block) => block.type === "text")
-      throw failure(message?.text || "Unable to complete the Workspace operation.", result.structuredContent)
+      throw failure(message?.text || "Unable to complete the Workspace operation.", writeOutcome(result))
     }
     if (!result.structuredContent) throw new Error("The Epic server returned no Workspace data.")
     return parseToolResult(operation, parse, result.structuredContent)
   }
 
-  function scoped<T>(operation: string, args: Record<string, unknown>, parse: Parser<T>, signal?: AbortSignal, failure?: (message: string, details?: unknown) => Error) {
+  function scoped<T>(operation: string, args: Record<string, unknown>, parse: Parser<T>, signal?: AbortSignal, failure?: WriteFailure) {
     if (!workspaceId) return Promise.reject(new Error("Select a workspace first."))
     return call(operation, { workspaceId, ...args }, parse, signal, failure)
   }
@@ -47,8 +46,7 @@ export function createMcpWorkspaceGateway(app: Pick<App, "callServerTool" | "ope
     browseFolders: (path, signal) => call("workspace_browse_folders", path === undefined ? {} : { path }, repositoryFolderListing, signal),
     launchWorkspace: (draftId, name, repositories) => call("workspace_launch", { draftId, name, repositories }, workspaceIdentity),
     decideFlag: (flagId, verdict, expectedRevisionId, signal) => scoped("workspace_flag_decide", { flagId, verdict, expectedRevisionId }, flagDecisionReceipt, signal,
-      (message, details) => details && typeof details === "object" && "writeOutcome" in details && details.writeOutcome === "Rejected"
-        ? new ReviewDecisionRejected(message) : new Error(message)),
+      (message, outcome) => outcome === "Rejected" ? new ReviewDecisionRejected(message) : new Error(message)),
     postFindingComment: (command, signal) => scoped("reviews_finding_comment_post", { ...command }, findingCommentReceipt, signal, reviewWriteError),
     readFindingIssueTarget: (findingId, signal) => scoped("reviews_finding_issue_target", { findingId }, findingIssueTarget, signal),
     openFindingIssue: (command, signal) => scoped("reviews_finding_issue_open", { ...command }, findingIssueReceipt, signal, reviewWriteError),

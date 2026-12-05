@@ -981,7 +981,7 @@ public sealed class DesignerTests
         // Assert
         await Assert.That(result.IsError).IsTrue();
         await Assert.That(((await Assert.That(result.Content.Single()).IsTypeOf<TextContentBlock>())!).Text).IsEqualTo("Concept not found in this domain.");
-        await Assert.That(result.StructuredContent!.Value.GetProperty("writeOutcome").GetString()).IsEqualTo("Rejected");
+        await Assert.That(ToolResults.WriteOutcomeOf(result)).IsEqualTo(WriteOutcome.Rejected);
         await Assert.That(app.Definitions.ReadDomain(s_workspace, domain.Id, Cancellation).Concepts).IsEmpty();
     }
 
@@ -1035,7 +1035,7 @@ public sealed class DesignerTests
         {
             await Assert.That(result.IsError).IsTrue();
             await Assert.That(((await Assert.That(result.Content.Single()).IsTypeOf<TextContentBlock>())!).Text).IsEqualTo("MOD101: Workspace storage is temporarily unavailable.");
-            await Assert.That(result.StructuredContent!.Value.GetProperty("writeOutcome").GetString()).IsEqualTo("Rejected");
+            await Assert.That(ToolResults.WriteOutcomeOf(result)).IsEqualTo(WriteOutcome.Rejected);
         }
 
         Task<CallToolResult> Call(string name, object arguments) =>
@@ -1320,7 +1320,7 @@ public sealed class DesignerTests
         // Assert
         await Assert.That(result.IsError).IsTrue();
         await Assert.That(((await Assert.That(result.Content.Single()).IsTypeOf<TextContentBlock>())!).Text).StartsWith(code, StringComparison.Ordinal);
-        await Assert.That(result.StructuredContent!.Value.GetProperty("writeOutcome").GetString()).IsEqualTo(outcome);
+        await Assert.That(ToolResults.WriteOutcomeOf(result)?.ToString()).IsEqualTo(outcome);
         using var readback = new SqliteConnection(EpicDatabase.ConnectionString(app.DatabasePath));
         readback.Open();
         using SqliteCommand count = readback.CreateCommand();

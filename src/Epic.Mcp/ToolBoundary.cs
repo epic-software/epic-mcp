@@ -11,7 +11,9 @@ namespace Epic.Mcp;
 /// Two rules hold for every module. A tool declared for the app view alone is neither listed to nor callable by
 /// a client that did not declare MCP Apps support, because such a client hands every listed tool to the model.
 /// The filter reports missing or unknown arguments and incompatible JSON types when it can identify them
-/// before binding. These calls do not run the tool or consume an operation permit.
+/// before binding. These calls do not run the tool or consume an operation permit. Each refusal is an error
+/// result that states <see cref="WriteOutcome.Rejected"/> in its metadata and carries no structured content,
+/// so it is the same for a tool with and without an output schema.
 /// </remarks>
 public static class ToolBoundary
 {
@@ -58,17 +60,13 @@ public static class ToolBoundary
 
         if (AppToolVisibility.IsAppOnly(tool) && !McpAppDisplay.IsAvailable(context.Server.ClientCapabilities))
         {
-            return Rejected(tool, $"'{tool.Name}' is available only inside the Epic app view. " +
+            return ToolResults.Rejected($"'{tool.Name}' is available only inside the Epic app view. " +
                 "This client did not declare MCP Apps support, so the tool is not offered here.");
         }
 
         IReadOnlyList<string> problems = ToolArguments.Validate(tool.InputSchema, context.Params?.Arguments);
         return problems.Count == 0
             ? null
-            : Rejected(tool, $"Invalid arguments for '{tool.Name}'. {string.Join(" ", problems)} Correct the arguments and call the tool again.");
+            : ToolResults.Rejected($"Invalid arguments for '{tool.Name}'. {string.Join(" ", problems)} Correct the arguments and call the tool again.");
     }
-
-    // A tool that declares an output schema promises that shape for any structured content, so its refusal carries text alone.
-    private static CallToolResult Rejected(Tool tool, string message) =>
-        tool.OutputSchema is null ? ToolResults.Rejected(message) : ToolResults.Error(message);
 }

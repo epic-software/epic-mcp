@@ -75,3 +75,14 @@ export function parseToolResult<T>(tool: string, parse: Parser<T>, value: unknow
     throw new Error(`The Epic server returned unexpected data for ${tool}: ${error.message}.`, { cause: error })
   }
 }
+
+// What a failed tool call settled about its write. "Rejected": this attempt was refused before it could commit.
+// "NotCommitted": the write did not commit, an earlier send of it included. "Unknown": it may have committed.
+export type WriteOutcome = "Rejected" | "NotCommitted" | "Unknown"
+
+// The server states the outcome in the result's _meta. Structured content belongs to the tool's output schema,
+// so an error result carries none. A result without the member settles nothing about the write.
+export function writeOutcome(result: { _meta?: Record<string, unknown> }): WriteOutcome | undefined {
+  const value = result._meta?.["epic/writeOutcome"]
+  return value === "Rejected" || value === "NotCommitted" || value === "Unknown" ? value : undefined
+}

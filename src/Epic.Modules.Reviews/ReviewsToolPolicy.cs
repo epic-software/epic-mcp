@@ -1,4 +1,3 @@
-using System.Text.Json;
 using Epic.Mcp;
 using Epic.Reviews.Contracts;
 using Epic.Reviews.Contracts.PullRequests;
@@ -126,13 +125,6 @@ internal static class ReviewsToolPolicy
         }
     }
 
-    private static CallToolResult FailureResult(string message, ModuleFailure failure) => new()
-    {
-        IsError = true,
-        Content = [new TextContentBlock { Text = message }],
-        StructuredContent = JsonSerializer.SerializeToElement(new
-        {
-            writeOutcome = failure == ModuleFailure.OutcomeUnknown ? "Unknown" : "Rejected"
-        }, ModuleContract.Json)
-    };
+    private static CallToolResult FailureResult(string message, ModuleFailure failure) =>
+        ToolResults.Error(message, failure == ModuleFailure.OutcomeUnknown ? WriteOutcome.Unknown : WriteOutcome.Rejected);
 }

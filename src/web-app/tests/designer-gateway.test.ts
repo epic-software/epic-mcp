@@ -153,7 +153,7 @@ test("an unreadable result of a Designer write is an ordinary error, neither a s
 
 test("a Designer rejection keeps the tool's message and a result without data keeps the general one", async () => {
   const rejected = call("designer_scenario_save", { isError: true, content: [{ type: "text", text: "The scenario changed." }],
-    structuredContent: { writeOutcome: "Rejected" } })
+    _meta: { "epic/writeOutcome": "Rejected" } })
   await assert.rejects(rejected, error => {
     assert.ok(error instanceof Error)
     assert.notEqual(error.constructor, Error)

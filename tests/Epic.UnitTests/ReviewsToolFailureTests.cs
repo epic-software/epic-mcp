@@ -81,7 +81,7 @@ public sealed class ReviewsToolFailureTests
         // Assert
         await Assert.That(result.IsError).IsTrue();
         await Assert.That(((await Assert.That(result.Content.Single()).IsTypeOf<TextContentBlock>())!).Text).IsEqualTo(message);
-        await Assert.That(result.StructuredContent!.Value.GetProperty("writeOutcome").GetString()).IsEqualTo(expected == ModuleFailure.OutcomeUnknown ? "Unknown" : "Rejected");
+        await Assert.That(ToolResults.WriteOutcomeOf(result)).IsEqualTo(expected == ModuleFailure.OutcomeUnknown ? WriteOutcome.Unknown : WriteOutcome.Rejected);
     }
 
     [Test]
@@ -142,7 +142,7 @@ public sealed class ReviewsToolFailureTests
         await Assert.That(typed.Message).IsEqualTo("Reviews access is not authorized.");
         await Assert.That(result.IsError).IsTrue();
         await Assert.That(((await Assert.That(result.Content.Single()).IsTypeOf<TextContentBlock>())!).Text).IsEqualTo(typed.Message);
-        await Assert.That(result.StructuredContent!.Value.GetProperty("writeOutcome").GetString()).IsEqualTo("Rejected");
+        await Assert.That(ToolResults.WriteOutcomeOf(result)).IsEqualTo(WriteOutcome.Rejected);
     }
 
     [Test]

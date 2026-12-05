@@ -1,5 +1,5 @@
 import { externalHttpUrl } from "@epic/web-ui/links"
-import { parseToolResult } from "@epic/web-ui/payload"
+import { parseToolResult, writeOutcome } from "@epic/web-ui/payload"
 import { ProtocolErrorCode } from "@modelcontextprotocol/client"
 import type { App } from "@modelcontextprotocol/ext-apps"
 import type { DossierDraft, DossierScope } from "./dossier-model.ts"
@@ -87,12 +87,9 @@ export function createIndexGateway(app: Pick<App, "callServerTool" | "getHostCap
     reachedEpic = true
     if (result.isError) {
       const message = result.content.find((block) => block.type === "text")?.text ?? "Epic could not complete the Index operation."
-      const outcome = result.structuredContent
-      if (isUpload && outcome && typeof outcome === "object"
-        && "writeOutcome" in outcome && (outcome.writeOutcome === "Rejected" || outcome.writeOutcome === "NotCommitted"))
-        throw uploadRefused(message, outcome.writeOutcome)
-      if (operation === "dossierSave" && outcome && typeof outcome === "object"
-        && "writeOutcome" in outcome && outcome.writeOutcome === "Rejected") throw new DossierWriteRejected(message)
+      const outcome = writeOutcome(result)
+      if (isUpload && (outcome === "Rejected" || outcome === "NotCommitted")) throw uploadRefused(message, outcome)
+      if (operation === "dossierSave" && outcome === "Rejected") throw new DossierWriteRejected(message)
       throw new Error(message)
     }
     if (!result.structuredContent) throw new Error("The Epic server returned no Index data.")

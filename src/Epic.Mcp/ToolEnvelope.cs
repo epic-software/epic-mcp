@@ -1,4 +1,5 @@
 using System.Text.Json;
+using System.Text.Json.Nodes;
 using ModelContextProtocol.Protocol;
 
 namespace Epic.Mcp;
@@ -32,26 +33,60 @@ public static class ToolResults
     }
 
     /// <summary>
+    /// Names the result metadata member that states the write outcome of a failed call.
+    /// </summary>
+    /// <remarks>
+    /// The outcome travels in <c>_meta</c> and never in structured content, because a tool's structured content
+    /// belongs to its declared output schema and a client may validate it against that schema.
+    /// </remarks>
+    public const string WriteOutcomeKey = "epic/writeOutcome";
+
+    /// <summary>
     /// Returns a caller-visible failure without exposing server internals.
     /// </summary>
     /// <param name="message">Caller-readable message.</param>
-    /// <returns>An error result with one text block.</returns>
+    /// <returns>An error result with one text block, no structured content and no stated write outcome.</returns>
     public static CallToolResult Error(string message) => new() { IsError = true, Content = [new TextContentBlock { Text = message }] };
+
+    /// <summary>
+    /// Returns a caller-visible failure that states what the call settled about its write.
+    /// </summary>
+    /// <param name="message">Caller-readable message.</param>
+    /// <param name="outcome">What the failure settled about the write.</param>
+    /// <returns>
+    /// An error result with one text block and no structured content, whose <c>_meta</c> states the outcome under
+    /// <see cref="WriteOutcomeKey"/>. The shape is the same whether or not the tool declares an output schema.
+    /// </returns>
+    public static CallToolResult Error(string message, WriteOutcome outcome)
+    {
+        CallToolResult result = Error(message);
+        result.Meta = new JsonObject { [WriteOutcomeKey] = outcome.ToString() };
+        return result;
+    }
 
     /// <summary>
     /// Returns a failure for a call whose current attempt was refused before it could commit.
     /// </summary>
     /// <param name="message">Caller-readable reason for the refusal.</param>
     /// <returns>
-    /// An error result with one text block whose structured content states <c>writeOutcome: "Rejected"</c>, so a
-    /// caller can distinguish a refusal from an unknown outcome of this attempt.
+    /// An error result that states <see cref="WriteOutcome.Rejected"/>, so a caller can distinguish a refusal
+    /// from an unknown outcome of this attempt.
     /// </returns>
-    public static CallToolResult Rejected(string message) => new()
+    public static CallToolResult Rejected(string message) => Error(message, WriteOutcome.Rejected);
+
+    /// <summary>
+    /// Reads the write outcome a result states.
+    /// </summary>
+    /// <param name="result">A tool result as a tool or the boundary built it.</param>
+    /// <returns>The stated outcome, or null when the result states none.</returns>
+    public static WriteOutcome? WriteOutcomeOf(CallToolResult result)
     {
-        IsError = true,
-        Content = [new TextContentBlock { Text = message }],
-        StructuredContent = JsonSerializer.SerializeToElement(new { writeOutcome = "Rejected" }, ModuleContract.Json)
-    };
+        ArgumentNullException.ThrowIfNull(result);
+        return result.Meta?[WriteOutcomeKey] is JsonValue value && value.TryGetValue(out string? text)
+            && Array.IndexOf(Enum.GetNames<WriteOutcome>(), text) >= 0
+            ? Enum.Parse<WriteOutcome>(text)
+            : null;
+    }
 }
 
 /// <summary>

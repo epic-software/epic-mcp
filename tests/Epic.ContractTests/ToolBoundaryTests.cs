@@ -43,7 +43,7 @@ public sealed class ToolBoundaryTests
 
         // Assert
         await Assert.That(actual.Select(tool => tool.Name).Order(StringComparer.Ordinal))
-            .IsEquivalentTo(new[] { "probe_both", "probe_read", "probe_typed" }, CollectionOrdering.Matching);
+            .IsEquivalentTo(new[] { "probe_both", "probe_read", "probe_typed", "probe_typed_failure" }, CollectionOrdering.Matching);
     }
 
     /// <summary>
@@ -60,7 +60,7 @@ public sealed class ToolBoundaryTests
 
         // Assert
         await Assert.That(actual.Select(tool => tool.Name).Order(StringComparer.Ordinal))
-            .IsEquivalentTo(new[] { "probe_app_only", "probe_both", "probe_read", "probe_typed" }, CollectionOrdering.Matching);
+            .IsEquivalentTo(new[] { "probe_app_only", "probe_both", "probe_read", "probe_typed", "probe_typed_failure" }, CollectionOrdering.Matching);
         McpClientTool appOnly = actual.Single(tool => tool.Name == "probe_app_only");
         await Assert.That(appOnly.ProtocolTool.Meta!["ui"]!["visibility"]!.AsArray().Select(value => value!.GetValue<string>()))
             .IsEquivalentTo(new[] { "app" }, CollectionOrdering.Matching);
@@ -83,7 +83,9 @@ public sealed class ToolBoundaryTests
         await Assert.That(actual.IsError).IsTrue();
         await Assert.That(Text(actual)).IsEqualTo("'probe_app_only' is available only inside the Epic app view. " +
             "This client did not declare MCP Apps support, so the tool is not offered here.");
-        await Assert.That(actual.StructuredContent!.Value.GetProperty("writeOutcome").GetString()).IsEqualTo("Rejected");
+        // The app reads this metadata member from the wire to learn that the call may be sent again.
+        await Assert.That(actual.Meta!["epic/writeOutcome"]!.GetValue<string>()).IsEqualTo("Rejected");
+        await Assert.That(actual.StructuredContent).IsNull();
         await Assert.That(runs.Count).IsEqualTo(0);
     }
 
@@ -132,7 +134,7 @@ public sealed class ToolBoundaryTests
         // Assert
         await Assert.That(actual.IsError).IsTrue();
         await Assert.That(Text(actual)).IsEqualTo($"Invalid arguments for 'probe_read'. {expected} Correct the arguments and call the tool again.");
-        await Assert.That(actual.StructuredContent!.Value.GetProperty("writeOutcome").GetString()).IsEqualTo("Rejected");
+        await Assert.That(ToolResults.WriteOutcomeOf(actual)).IsEqualTo(WriteOutcome.Rejected);
         await Assert.That(runs.Count).IsEqualTo(0);
     }
 
@@ -166,10 +168,11 @@ public sealed class ToolBoundaryTests
     }
 
     /// <summary>
-    /// A tool that declares its output shape keeps that promise: its refusal carries text and no other structure.
+    /// A tool that declares its output shape keeps that promise: its refusal carries no structured content, and
+    /// states the write outcome in metadata as the refusal of any other tool does.
     /// </summary>
     [Test, Property("Requirement", "mcp-argument-errors")]
-    public async Task CallToolAsync_BrokenArgumentsForToolWithOutputSchema_ReturnsTextAlone()
+    public async Task CallToolAsync_BrokenArgumentsForToolWithOutputSchema_StatesTheOutcomeOutsideStructuredContent()
     {
         // Arrange
         await using WireFixture fixture = await Sut();
@@ -182,6 +185,51 @@ public sealed class ToolBoundaryTests
         await Assert.That(Text(actual)).IsEqualTo("Invalid arguments for 'probe_typed'. 'count' must be an integer; got a string that is not a number. " +
             "Correct the arguments and call the tool again.");
         await Assert.That(actual.StructuredContent).IsNull();
+        await Assert.That(ToolResults.WriteOutcomeOf(actual)).IsEqualTo(WriteOutcome.Rejected);
+    }
+
+    /// <summary>
+    /// A failure the tool itself reports keeps its write outcome over the wire next to the declared output schema.
+    /// </summary>
+    /// <param name="outcome">The outcome the tool states.</param>
+    [Test, Property("Requirement", "mcp-tool-results")]
+    [Arguments(WriteOutcome.Rejected)]
+    [Arguments(WriteOutcome.NotCommitted)]
+    [Arguments(WriteOutcome.Unknown)]
+    public async Task CallToolAsync_FailureOfToolWithOutputSchema_KeepsTheWriteOutcomeInMetadata(WriteOutcome outcome)
+    {
+        // Arrange
+        await using WireFixture fixture = await Sut();
+
+        // Act
+        CallToolResult actual = await fixture.Client.CallToolAsync("probe_typed_failure", Arguments($$"""{"outcome":"{{outcome}}"}"""));
+
+        // Assert
+        await Assert.That(actual.IsError).IsTrue();
+        await Assert.That(Text(actual)).IsEqualTo("The write did not complete.");
+        await Assert.That(actual.StructuredContent).IsNull();
+        await Assert.That(actual.Meta!["epic/writeOutcome"]!.GetValue<string>()).IsEqualTo(outcome.ToString());
+    }
+
+    /// <summary>
+    /// A tool that returns its own result next to a declared output schema lists that schema and answers in its shape.
+    /// </summary>
+    [Test, Property("Requirement", "mcp-tool-results")]
+    public async Task CallToolAsync_ToolWithDeclaredResultRecord_ListsTheSchemaAndAnswersInItsShape()
+    {
+        // Arrange
+        await using WireFixture fixture = await Sut();
+
+        // Act
+        IList<McpClientTool> tools = await fixture.Client.ListToolsAsync();
+        CallToolResult actual = await fixture.Client.CallToolAsync("probe_typed_failure", Arguments("""{"count":4}"""));
+
+        // Assert
+        JsonElement schema = tools.Single(tool => tool.Name == "probe_typed_failure").ProtocolTool.OutputSchema!.Value;
+        await Assert.That(schema.GetProperty("properties").GetProperty("count").GetProperty("type").GetString()).IsEqualTo("integer");
+        await Assert.That(actual.IsError == true).IsFalse().Because(Text(actual));
+        await Assert.That(actual.StructuredContent!.Value.GetRawText()).IsEqualTo("""{"count":4}""");
+        await Assert.That(actual.Meta?["epic/writeOutcome"]).IsNull();
     }
 
     /// <summary>
@@ -270,5 +318,10 @@ public sealed class ToolBoundaryTests
         [McpServerTool(Name = "probe_typed", ReadOnly = true, UseStructuredContent = true)]
         [Description("Returns a declared shape.")]
         public static ProbeAnswer Typed(int count) => new(count);
+
+        [McpServerTool(Name = "probe_typed_failure", ReadOnly = false, UseStructuredContent = true, OutputSchemaType = typeof(ProbeAnswer))]
+        [Description("Returns a declared shape, or fails with the write outcome it is told to state.")]
+        public static CallToolResult TypedFailure(int count = 0, WriteOutcome? outcome = null) =>
+            outcome is { } stated ? ToolResults.Error("The write did not complete.", stated) : ToolResults.Ok(new ProbeAnswer(count));
     }
 }

@@ -4,6 +4,7 @@ using Epic.Database.Migrations;
 using Epic.Index;
 using Epic.Index.Domain;
 using Epic.Infra.Sqlite;
+using Epic.Mcp;
 using Epic.Mcp.Host;
 using Epic.Workspace.Contracts;
 using Epic.Workspace.Data.Sql;
@@ -479,13 +480,13 @@ public sealed class IndexStorageContractTests : IDisposable
         var competingRevisionId = Guid.NewGuid();
         CallToolResult duplicate = tools.UploadDossierSource(s_workspace, Index, initial.Id, competingRevisionId, "Evidence.md", content);
         await Assert.That(duplicate.IsError).IsTrue();
-        await Assert.That(duplicate.StructuredContent!.Value.GetProperty("writeOutcome").GetString()).IsEqualTo("NotCommitted");
+        await Assert.That(ToolResults.WriteOutcomeOf(duplicate)).IsEqualTo(WriteOutcome.NotCommitted);
         CallToolResult duplicateRetry = tools.UploadDossierSource(s_workspace, Index, initial.Id, competingRevisionId, "Evidence.md", content);
-        await Assert.That(duplicateRetry.StructuredContent!.Value.GetProperty("writeOutcome").GetString()).IsEqualTo("NotCommitted");
+        await Assert.That(ToolResults.WriteOutcomeOf(duplicateRetry)).IsEqualTo(WriteOutcome.NotCommitted);
         CallToolResult denied = app.Tools(new CapabilityAuthorization("index.read"))
             .UploadDossierSource(s_workspace, Index, initial.Id, uploadRevisionId, "Evidence.md", content);
         await Assert.That(denied.IsError).IsTrue();
-        await Assert.That(denied.StructuredContent!.Value.GetProperty("writeOutcome").GetString()).IsEqualTo("Rejected");
+        await Assert.That(ToolResults.WriteOutcomeOf(denied)).IsEqualTo(WriteOutcome.Rejected);
 
         var limiter = new FixedWindowRateLimiter(new FixedWindowRateLimiterOptions
         {
@@ -498,7 +499,7 @@ public sealed class IndexStorageContractTests : IDisposable
         CallToolResult exhausted = app.Tools(authorization)
             .UploadDossierSource(s_workspace, Index, initial.Id, Guid.NewGuid(), "Other.md", content);
         await Assert.That(exhausted.IsError).IsTrue();
-        await Assert.That(exhausted.StructuredContent!.Value.GetProperty("writeOutcome").GetString()).IsEqualTo("Rejected");
+        await Assert.That(ToolResults.WriteOutcomeOf(exhausted)).IsEqualTo(WriteOutcome.Rejected);
         await Assert.That(dossiers.ReadDossier(s_workspace, Index, initial.Id, null).Dossier).IsEqualTo(committed);
         await Assert.That((store.Sources(s_workspace, Index).Folders.Single()).Name).IsEqualTo("Dossier sources");
         DossierSource source = await Assert.That(dossiers.ReadDossier(s_workspace, Index, initial.Id, null).Sources).HasSingleItem();

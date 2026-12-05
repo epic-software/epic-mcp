@@ -100,12 +100,14 @@ test("both upload tools distinguish refused sends, ruled-out commits and unknown
   const refused = { isError: true, content: [{ type: "text", text: "Upload could not proceed." }] }
   for (const operation of ["upload", "dossierUpload"] as const) {
     const gateway = gatewayAnswering([
-      () => ({ ...refused, structuredContent: { writeOutcome: "Rejected" } }),
-      () => ({ ...refused, structuredContent: { writeOutcome: "NotCommitted" } }),
+      () => ({ ...refused, _meta: { "epic/writeOutcome": "Rejected" } }),
+      () => ({ ...refused, _meta: { "epic/writeOutcome": "NotCommitted" } }),
       () => refused,
-      () => ({ ...refused, structuredContent: { writeOutcome: "Unknown" } }),
+      () => ({ ...refused, _meta: { "epic/writeOutcome": "Unknown" } }),
+      // Structured content belongs to the tool's output schema, so an outcome placed there settles nothing.
+      () => ({ ...refused, structuredContent: { writeOutcome: "Rejected" } }),
     ])
-    for (const expected of ["Rejected", "NotCommitted", undefined, undefined]) {
+    for (const expected of ["Rejected", "NotCommitted", undefined, undefined, undefined]) {
       await assert.rejects(gateway.call(operation, operation === "upload" ? uploadRequest : dossierUploadRequest), (error) => {
         assert.ok(error instanceof Error)
         assert.equal(error.message, "Upload could not proceed.")
