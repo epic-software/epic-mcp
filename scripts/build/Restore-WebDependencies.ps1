@@ -16,7 +16,7 @@ $installOutputs = @(
   'node_modules/.package-lock.json',
   'node_modules/@epic/index-ui/package.json',
   'node_modules/@epic/web-ui/package.json',
-  'node_modules/mermaid/dist/mermaid.min.js',
+  'node_modules/mermaid/dist/mermaid.core.mjs',
   'node_modules/rolldown/bin/cli.mjs',
   'node_modules/typescript/bin/tsc',
   'node_modules/vite/bin/vite.js'

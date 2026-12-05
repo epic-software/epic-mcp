@@ -24,6 +24,8 @@ test("web lint rejects discarded Promises from both installed Epic UI packages",
 
   const probeName = `promise-lint-probe-${randomUUID()}.ts`
   const probe = new URL(`src/web-app/src/${probeName}`, root)
+  const sharedProbeName = `shared-${probeName}`
+  const sharedProbe = new URL(`src/web-ui/${sharedProbeName}`, root)
   const lines = [
     'import { encodeFile } from "@epic/index-ui/gateway.ts"',
     'import { createMermaidRenderer } from "@epic/web-ui/diagram-renderer"',
@@ -41,6 +43,14 @@ test("web lint rejects discarded Promises from both installed Epic UI packages",
   ]
   await writeFile(probe, lines.join("\r\n"), { flag: "wx" })
   t.after(() => unlink(probe))
+  await writeFile(sharedProbe, [
+    'import type { DiagramRenderer } from "./diagram-renderer.ts"',
+    'declare const renderer: DiagramRenderer',
+    'renderer.render("missing-await", "graph TD")',
+    'await renderer.render("handled", "graph TD")',
+    '',
+  ].join("\r\n"), { flag: "wx" })
+  t.after(() => unlink(sharedProbe))
 
   const result = spawnSync(process.execPath, [npm, "run", "--silent", "lint:web:promises", "--", "--format=json"], {
     cwd: root,
@@ -50,7 +60,7 @@ test("web lint rejects discarded Promises from both installed Epic UI packages",
   assert.equal(result.status, 1, result.stderr || result.stdout)
 
   const { diagnostics } = JSON.parse(result.stdout)
-  const probeDiagnostics = diagnostics.filter(({ filename }) => filename?.endsWith(probeName))
+  const probeDiagnostics = diagnostics.filter(({ filename }) => filename?.endsWith("/" + probeName) || filename?.endsWith("\\" + probeName))
   assert.deepEqual(probeDiagnostics.map(({ code, labels, severity }) => ({
     code,
     severity,
@@ -58,5 +68,9 @@ test("web lint rejects discarded Promises from both installed Epic UI packages",
   })).sort((a, b) => a.line - b.line), [
     { code: "typescript(no-floating-promises)", severity: "error", line: 8 },
     { code: "typescript(no-floating-promises)", severity: "error", line: 9 },
+  ])
+  const sharedDiagnostics = diagnostics.filter(({ filename }) => filename?.endsWith(sharedProbeName))
+  assert.deepEqual(sharedDiagnostics.map(({ code, labels, severity }) => ({ code, severity, line: labels[0].span.line })), [
+    { code: "typescript(no-floating-promises)", severity: "error", line: 3 },
   ])
 })

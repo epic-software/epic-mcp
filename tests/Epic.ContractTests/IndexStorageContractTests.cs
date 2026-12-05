@@ -472,11 +472,17 @@ public sealed class IndexStorageContractTests : IDisposable
         DossierEntry committed = Upload();
         await Assert.That(committed.RevisionId).IsEqualTo(uploadRevisionId);
         await Assert.That(Upload()).IsEqualTo(committed);
-        CallToolResult duplicate = tools.UploadDossierSource(s_workspace, Index, initial.Id, Guid.NewGuid(), "Evidence.md", content);
+        CallToolResult acknowledged = tools.UploadDossierSource(s_workspace, Index, initial.Id, uploadRevisionId, "Evidence.md", content);
+        await Assert.That(acknowledged.IsError).IsNotEqualTo(true);
+        await Assert.That(acknowledged.StructuredContent!.Value.GetProperty("revisionId").GetGuid()).IsEqualTo(uploadRevisionId);
+        var competingRevisionId = Guid.NewGuid();
+        CallToolResult duplicate = tools.UploadDossierSource(s_workspace, Index, initial.Id, competingRevisionId, "Evidence.md", content);
         await Assert.That(duplicate.IsError).IsTrue();
-        await Assert.That(duplicate.StructuredContent!.Value.GetProperty("writeOutcome").GetString()).IsEqualTo("Rejected");
+        await Assert.That(duplicate.StructuredContent!.Value.GetProperty("writeOutcome").GetString()).IsEqualTo("NotCommitted");
+        CallToolResult duplicateRetry = tools.UploadDossierSource(s_workspace, Index, initial.Id, competingRevisionId, "Evidence.md", content);
+        await Assert.That(duplicateRetry.StructuredContent!.Value.GetProperty("writeOutcome").GetString()).IsEqualTo("NotCommitted");
         CallToolResult denied = app.Tools(new CapabilityAuthorization("index.read"))
-            .UploadDossierSource(s_workspace, Index, initial.Id, Guid.NewGuid(), "Other.md", content);
+            .UploadDossierSource(s_workspace, Index, initial.Id, uploadRevisionId, "Evidence.md", content);
         await Assert.That(denied.IsError).IsTrue();
         await Assert.That(denied.StructuredContent!.Value.GetProperty("writeOutcome").GetString()).IsEqualTo("Rejected");
         await Assert.That((store.Catalog().Folders.Single()).Name).IsEqualTo("Dossier sources");
