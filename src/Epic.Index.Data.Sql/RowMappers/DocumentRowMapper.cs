@@ -27,7 +27,7 @@ internal static class DocumentRowMapper
         DocumentId = document.Id.Value,
         FolderId = folderId,
         OriginalFileName = document.OriginalFileName,
-        FileNameKey = StoredNameKey.Write(document.OriginalFileName),
+        FileNameKey = IndexNameKey.Write(document.OriginalFileName),
         Title = document.Title,
         Description = document.Description,
         Size = document.Size,

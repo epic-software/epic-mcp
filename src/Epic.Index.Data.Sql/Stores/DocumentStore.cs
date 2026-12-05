@@ -2,7 +2,6 @@ using System.Security.Cryptography;
 using Epic.Index;
 using Epic.Index.Data.Sql.RowMappers;
 using Epic.Index.Data.Sql.Rows;
-using Epic.Index.Data.Sql.StoredFormats;
 using Epic.Index.Domain;
 using Microsoft.EntityFrameworkCore;
 
@@ -33,7 +32,7 @@ internal sealed class DocumentStore(IndexDbContext db)
     internal bool TryAdd(Guid workspace, string shortKey, Guid folderId, MarkdownDocument document, byte[] bytes, string digest)
     {
         var documentId = document.Id.Value;
-        var fileNameKey = StoredNameKey.Write(document.OriginalFileName);
+        var fileNameKey = IndexNameKey.Write(document.OriginalFileName);
         if (!new IndexStore(db).Exists(workspace, shortKey))
         {
             throw new UploadConflictException("Choose an index in this workspace.");
