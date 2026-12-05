@@ -26,6 +26,7 @@
 
 - The [test execution contract](../tests/README.md) owns suite boundaries, package preparation, configuration and evidence. `test` now defaults to the .NET suite; use `-Suite all` for full verification.
 - Source workflows need PowerShell 7, the SDK pinned in `global.json` and Node 24 or later. Browser checks install Chromium. `doctor` also checks npm and Git.
+- On Unix, select a backup destination on a filesystem that supports hard links. The database tool uses a hard link to give one completed snapshot the requested filename without replacing another backup.
 - For day-one setup, see [setup options](../ONBOARDING.md). Every named development registration has its own pointer at `artifacts/dev-tools/<name>/current.txt`. Use the same `-Name` for setup, update and browser/database commands.
 - `-Build` selects a prepared publish directory. Source setup and updates restrict candidates to this checkout's `artifacts` directory.
 - Setup and updates use the packaged database tool, not `dotnet ef`. EF tooling remains for authoring migrations.

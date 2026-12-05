@@ -1,3 +1,4 @@
+using System.ComponentModel;
 using Epic.Database.Migrations;
 using Epic.Infra.Sqlite;
 using Microsoft.Data.Sqlite;
@@ -51,6 +52,28 @@ public sealed class SnapshotPublicationTests
         using SqliteCommand read = reader.CreateCommand();
         read.CommandText = "SELECT Value FROM Probe;";
         await Assert.That(read.ExecuteScalar()).IsEqualTo(labels[Array.IndexOf(results, true)]);
+    }
+
+    /// <summary>
+    /// Exposes the destination and native failure when Unix cannot claim the backup name.
+    /// </summary>
+    [Test]
+    public async Task Publish_MissingSnapshot_ReportsThePublicationFailure()
+    {
+        using var directory = new TemporaryDirectory();
+        string destination = Path.Combine(directory.Path, "backup.db");
+        Action publish = () => SnapshotPublication.Publish(Path.Combine(directory.Path, "missing.db"), destination);
+
+        if (OperatingSystem.IsWindows())
+        {
+            await Assert.That(publish).ThrowsExactly<FileNotFoundException>();
+            return;
+        }
+
+        IOException error = (await Assert.That(publish).ThrowsExactly<IOException>())!;
+        await Assert.That(error.InnerException).IsTypeOf<Win32Exception>();
+        await Assert.That(error.Message).Contains(destination, StringComparison.Ordinal);
+        await Assert.That(error.Message).Contains(error.InnerException!.Message, StringComparison.Ordinal);
     }
 
     /// <summary>

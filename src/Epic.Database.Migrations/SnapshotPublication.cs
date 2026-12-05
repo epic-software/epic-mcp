@@ -23,7 +23,8 @@ internal static partial class SnapshotPublication
         // Linking the completed file claims the name in one operation. The caller removes the temporary name.
         if (Link(snapshot, destination) != 0)
         {
-            throw new IOException("Could not publish the database snapshot.", new Win32Exception(Marshal.GetLastPInvokeError()));
+            var cause = new Win32Exception(Marshal.GetLastPInvokeError());
+            throw new IOException($"Could not publish the database snapshot to '{destination}'. The destination must support hard links. {cause.Message}", cause);
         }
     }
 
