@@ -141,6 +141,38 @@ test("an edited comment recovered after reopening remains visible beside the fre
   await expect(page.getByLabel("External comment writes")).toHaveText("1")
 })
 
+test("a posted receipt arriving after reopening replaces the restored draft with a fresh suggestion", async ({ page }) => {
+  await page.goto("/finding-quickview.html?responseLost&heldCommentReceipt")
+  const open = page.getByRole("button", { name: "Comment FND-001", exact: true })
+  const sheet = page.getByRole("dialog")
+  const preview = sheet.getByLabel("Suggested comment preview")
+  const edit = sheet.getByRole("button", { name: "Edit comment", exact: true })
+  const recovered = sheet.getByText("The previous comment was posted to the PR.", { exact: true })
+  const edited = "An edited comment with a lost reply"
+
+  await open.click()
+  const suggestion = await preview.innerText()
+  await edit.click()
+  await sheet.getByRole("textbox", { name: "Comment text", exact: true }).fill(edited)
+  await sheet.getByRole("button", { name: "Preview comment", exact: true }).click()
+  await sheet.getByRole("button", { name: "Post to PR", exact: true }).click()
+  await expect(sheet.getByRole("button", { name: "Check posting status", exact: true })).toBeVisible()
+  await sheet.getByRole("button", { name: "Close quickview", exact: true }).click()
+  await open.click()
+
+  await expect(page.getByLabel("Comment receipt lookup")).toHaveText("Pending")
+  await expect(preview).toContainText(edited)
+  await expect(edit).toBeDisabled()
+  await expect(recovered).toBeHidden()
+  await page.evaluate(() => { window.dispatchEvent(new Event("release-comment-receipt")) })
+
+  await expect(recovered).toBeVisible()
+  await expect(preview).toHaveText(suggestion)
+  await expect(sheet.getByRole("button", { name: "Post to PR", exact: true })).toBeEnabled()
+  expect(JSON.parse(await page.getByLabel("Comment requests").innerText())).toHaveLength(1)
+  await expect(page.getByLabel("External comment writes")).toHaveText("1")
+})
+
 test("a status check with no receipt allows the same comment to be resent once after reopening", async ({ page }) => {
   await page.goto("/finding-quickview.html?writeNeverReachedHost")
   const open = page.getByRole("button", { name: "Comment FND-001", exact: true })
