@@ -51,6 +51,10 @@ gh() {
           echo '{"draft":false,"prerelease":true,"immutable":true,"assets":[{"name":"epic-osx-arm64.tar.gz"},{"name":"epic-osx-arm64.tar.gz.sha256"}]}' ;;
         partial-mac-pair)
           echo '{"draft":false,"prerelease":true,"immutable":true,"assets":[{"name":"epic-osx-arm64.tar.gz"}]}' ;;
+        promote-with-installers)
+          echo '{"draft":false,"prerelease":true,"immutable":true,"assets":[{"name":"install.ps1"},{"name":"install.ps1.sha256"},{"name":"install.sh"},{"name":"install.sh.sha256"}]}' ;;
+        partial-installers)
+          echo '{"draft":false,"prerelease":true,"immutable":true,"assets":[{"name":"install.ps1"},{"name":"install.ps1.sha256"}]}' ;;
         *) echo '{"draft":false,"prerelease":true,"immutable":true,"assets":[]}' ;;
       esac ;;
     "api/repos/$GH_REPO/releases/tags/v1.0.0")
@@ -64,6 +68,10 @@ gh() {
         promote-bare-checksums/*|repeat-bare-stable/v1.0.0) format=bare ;;
         misnamed-checksum/*) format=misnamed ;;
       esac
+      if [[ "$scenario" == partial-installers && "$asset" == install.sh ]]; then
+        echo 'no assets match the file pattern' >&2
+        return 1
+      fi
       printf '%s\n' "$asset" > "$directory/$asset"
       if [[ "$scenario" != partial-mac-pair || "$asset" != epic-osx-arm64.tar.gz ]]; then
         sidecar "$directory/$asset" "$format"
@@ -115,17 +123,31 @@ run_case() (
       grep -Fxq 'release/unsigned/epic-linux-x64.tar.gz.sha256' publish-call
       grep -Fxq 'release/unsigned/epic-osx-arm64.tar.gz' publish-call
       grep -Fxq 'release/unsigned/epic-osx-arm64.tar.gz.sha256' publish-call
-      (cd release/unsigned && sha256sum --check --strict epic-linux-x64.tar.gz.sha256 epic-osx-arm64.tar.gz.sha256) ;;
+      (cd release/unsigned && sha256sum --check --strict epic-linux-x64.tar.gz.sha256 epic-osx-arm64.tar.gz.sha256)
+      for installer in install.ps1 install.sh; do
+        grep -Fxq "release/installers/$installer" publish-call
+        grep -Fxq "release/installers/$installer.sha256" publish-call
+        cmp -s "release/installers/$installer" "$scripts/../$installer"
+      done
+      (cd release/installers && sha256sum --check --strict install.ps1.sha256 install.sh.sha256) ;;
     promote-bare-checksums)
       grep -Fxq 'epic-win-x64.zip.sha256' publish-call
       grep -Fxq 'epic-linux-x64.tar.gz.sha256' publish-call
       sha256sum --check --strict epic-win-x64.zip.sha256 epic-linux-x64.tar.gz.sha256 ;;
     promote-with-mac)
       grep -Fxq 'epic-osx-arm64.tar.gz' publish-call
-      grep -Fxq 'epic-osx-arm64.tar.gz.sha256' publish-call ;;
+      grep -Fxq 'epic-osx-arm64.tar.gz.sha256' publish-call
+      if grep -q '^install\.' publish-call; then echo "$scenario: promoted installers the beta does not carry" >&2; exit 1; fi ;;
+    promote-with-installers)
+      for installer in install.ps1 install.sh; do
+        grep -Fxq "$installer" publish-call
+        grep -Fxq "$installer.sha256" publish-call
+      done
+      sha256sum --check --strict install.ps1.sha256 install.sh.sha256 ;;
     promote-legacy)
       grep -Fxq 'epic-win-x64.zip' publish-call
       grep -Fxq 'epic-linux-x64.tar.gz' publish-call
+      if grep -q '^install\.' publish-call; then echo "$scenario: promoted installers the beta does not carry" >&2; exit 1; fi
       ! grep -Fq 'epic-osx-arm64' publish-call ;;
     *) test ! -f publish-call ;;
   esac
@@ -144,6 +166,8 @@ run_case promote-legacy promote-stable.sh passed ''
 run_case promote-bare-checksums promote-stable.sh passed ''
 run_case misnamed-checksum promote-stable.sh failed 'Unexpected checksum file format: epic-win-x64.zip.sha256'
 run_case partial-mac-pair promote-stable.sh failed 'epic-osx-arm64.tar.gz.sha256'
+run_case promote-with-installers promote-stable.sh passed ''
+run_case partial-installers promote-stable.sh failed 'no assets match the file pattern'
 run_case repeat-stable promote-stable.sh passed 'already matches'
 run_case repeat-bare-stable promote-stable.sh passed 'already matches'
 run_case different-assets promote-stable.sh failed 'Existing stable release differs'
