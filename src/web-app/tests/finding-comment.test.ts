@@ -36,6 +36,19 @@ test("comment preview includes only selected evidence and uses current authored 
   assert.equal(findingCommentBody({ ...content, claimRationale: null }, "", { reproduction: false, code: false, documentation: false }), content.shortDescription)
 })
 
+test("a citation becomes a link only for an absolute web address and cannot rewrite the link", () => {
+  const citation = content.citations![0]
+  const withCitation = (title: string, url: string | null) => findingCommentBody(
+    { ...content, citations: [{ ...citation, title, url, description: "" }] }, "Comment", { reproduction: false, code: false, documentation: true })
+  assert.equal(withCitation("Design note", "https://example.com/docs/a(b)"),
+    "Comment\n\n### Documentation references\n\n- [Design note](https://example.com/docs/a%28b%29)")
+  assert.equal(withCitation("Safe](https://example.org) [other", "https://example.com/"),
+    "Comment\n\n### Documentation references\n\n- [Safe\\](https://example.org) \\[other](https://example.com/)")
+  for (const url of ["javascript:alert(1)", "data:text/html,x", "file:///etc/passwd", "/relative", "not a url"])
+    assert.equal(withCitation("Design note", url), `Comment\n\n### Documentation references\n\n- ${citation.reference}`)
+  assert.equal(withCitation("Design note", null), `Comment\n\n### Documentation references\n\n- ${citation.reference}`)
+})
+
 test("comment line defaults prefer authored highlights and preserve unknown coordinates", () => {
   assert.equal(excerptLineLabel(excerpt), "46-47")
   assert.equal(excerptLineLabel({ ...excerpt, highlightedLineLabel: "44, 46-47" }), "44, 46-47")
