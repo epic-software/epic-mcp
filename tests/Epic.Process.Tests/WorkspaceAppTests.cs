@@ -16,7 +16,8 @@ public sealed class WorkspaceAppTests
 {
     private static string Sut => ServerProcess.PublishRoot;
 
-    private const string Uri = "ui://epic/workspace/v11/app.html";
+    // The version segment is the hash of the built view, so the tests follow the module's value.
+    private const string Uri = Epic.Modules.Workspace.WorkspaceModule.AppUri;
     private static readonly ClientCapabilities s_apps = JsonSerializer.Deserialize<ClientCapabilities>(
         """{"extensions":{"io.modelcontextprotocol/ui":{"mimeTypes":["text/html;profile=mcp-app"]}}}""")!;
 
@@ -119,7 +120,12 @@ public sealed class WorkspaceAppTests
         McpClientResource resource = await Assert.That((await server.Client.ListResourcesAsync()).Where(item => item.Uri == Uri)).HasSingleItem();
         await Assert.That(resource.Uri).IsEqualTo(Uri);
         await Assert.That(resource.Title).IsEqualTo("Epic");
-        TextResourceContents contents = (await Assert.That((await server.Client.ReadResourceAsync(Uri)).Contents.Single()).IsTypeOf<TextResourceContents>())!;
+        await Assert.That(Uri).Matches(new Regex(@"^ui://epic/workspace/[0-9a-f]{16}/app\.html$"));
+        await Assert.That(Uri).DoesNotContain("0000000000000000");
+        ReadResourceResult view = await server.Client.ReadResourceAsync(Uri);
+        await Assert.That(view.TimeToLive).IsEqualTo(TimeSpan.FromDays(7));
+        await Assert.That(view.CacheScope).IsEqualTo(CacheScope.Public);
+        TextResourceContents contents = (await Assert.That(view.Contents.Single()).IsTypeOf<TextResourceContents>())!;
         await Assert.That(contents.Uri).IsEqualTo(Uri);
         await Assert.That(contents.MimeType).IsEqualTo("text/html;profile=mcp-app");
         await Assert.That(string.IsNullOrWhiteSpace(contents.Text)).IsFalse();
@@ -132,7 +138,10 @@ public sealed class WorkspaceAppTests
         await Assert.That(display["availableDisplayModes"]!.AsArray().Select(mode => mode!.GetValue<string>())).IsEquivalentTo(new[] { "inline", "fullscreen" }, CollectionOrdering.Matching);
 
         const string rendererUri = "epic://workspace/mermaid.js";
-        TextResourceContents renderer = (await Assert.That((await server.Client.ReadResourceAsync(rendererUri)).Contents.Single()).IsTypeOf<TextResourceContents>())!;
+        ReadResourceResult rendererRead = await server.Client.ReadResourceAsync(rendererUri);
+        await Assert.That(rendererRead.TimeToLive).IsEqualTo(TimeSpan.FromHours(1));
+        await Assert.That(rendererRead.CacheScope).IsEqualTo(CacheScope.Public);
+        TextResourceContents renderer = (await Assert.That(rendererRead.Contents.Single()).IsTypeOf<TextResourceContents>())!;
         await Assert.That(renderer.MimeType).IsEqualTo("text/javascript");
         await Assert.That(string.IsNullOrWhiteSpace(renderer.Text)).IsFalse();
     }

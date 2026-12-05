@@ -54,7 +54,8 @@ public sealed class IndexModuleTests
         IOrderedEnumerable<string> actual = Sut.GetManifestResourceNames().Order(StringComparer.Ordinal);
 
         // Assert
-        await Assert.That(actual).IsEquivalentTo(new[] { "index.html", "mermaid.js" }, CollectionOrdering.Matching);
+        // Workspace serves the one diagram renderer, so the reader is the only asset the Index module carries.
+        await Assert.That(actual).IsEquivalentTo(new[] { "index.html" }, CollectionOrdering.Matching);
         await Assert.That(System.Reflection.Assembly.Load("Epic.Index").GetManifestResourceNames()).IsEmpty();
     }
 

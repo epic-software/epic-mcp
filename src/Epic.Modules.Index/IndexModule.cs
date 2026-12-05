@@ -24,7 +24,7 @@ public sealed class IndexModule : IMcpModule
 
     /// <inheritdoc/>
     public IReadOnlyCollection<McpFeature> Features =>
-        [.. IndexToolSurface.Features, new("resource", IndexAssets.PageName), new("resource", IndexAssets.DiagramRendererName)];
+        [.. IndexToolSurface.Features, new("resource", IndexAssets.PageName)];
 
     /// <inheritdoc/>
     public IReadOnlyCollection<ModuleCapability> Capabilities =>
