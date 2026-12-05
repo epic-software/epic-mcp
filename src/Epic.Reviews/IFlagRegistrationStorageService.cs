@@ -1,4 +1,5 @@
 using Epic.Reviews.Contracts;
+using Epic.Reviews.Domain.Base;
 using Epic.Reviews.Domain.Flag;
 
 namespace Epic.Reviews;
@@ -76,4 +77,10 @@ public interface IFlagWriteTransaction : IAsyncDisposable
 /// <param name="Flag">The validated aggregate.</param>
 /// <param name="RepositoryId">The catalog repository the Flag was raised in.</param>
 /// <param name="DisplayNumber">The number storage assigned at registration.</param>
-public sealed record RetainedFlag(Flag Flag, Guid RepositoryId, long DisplayNumber);
+public sealed record RetainedFlag(Flag Flag, Guid RepositoryId, long DisplayNumber)
+{
+    /// <summary>
+    /// Preserves the evidence used to acknowledge an exact replay of the original raise.
+    /// </summary>
+    public ConcernContentRevision RegistrationRevision { get; init; } = Flag.DraftContentRevision;
+}

@@ -54,10 +54,12 @@ internal sealed class ReviewsScenario : IAsyncDisposable
     /// <param name="timeout">Overrides the one-minute operation deadline that starts after setup.</param>
     /// <param name="arrangeDatabase">Optionally supplies a historical database in the owned fixture directory before preparation.</param>
     /// <param name="assignments">An optional assignment reader registered before the shared core applies host scope.</param>
+    /// <param name="startBudget">An optional scheduler for observing the operation deadline without wall-clock timing.</param>
     /// <returns>A scenario the caller must asynchronously dispose after its operations finish.</returns>
     /// <remarks>Persistence setup has its own two-minute cancellation budget. Catalog facts, clock and forbidden outbound ports stay local to this instance; no host or provider client is started.</remarks>
     internal static async Task<ReviewsScenario> CreateAsync(Action<IServiceCollection, string>? customize = null, TimeSpan? timeout = null,
-        Func<string, CancellationToken, Task>? arrangeDatabase = null, IWorkspaceRepositoryAssignments? assignments = null)
+        Func<string, CancellationToken, Task>? arrangeDatabase = null, IWorkspaceRepositoryAssignments? assignments = null,
+        Action<CancellationTokenSource, TimeSpan>? startBudget = null)
     {
         var directory = Path.Combine(Path.GetTempPath(), "Epic.Reviews.Tests", Guid.NewGuid().ToString("N"));
         Directory.CreateDirectory(directory);
@@ -82,7 +84,15 @@ internal sealed class ReviewsScenario : IAsyncDisposable
             phase = "composing Reviews services";
             scenario._provider = scenario.Compose();
             setup.Token.ThrowIfCancellationRequested();
-            scenario._budget.CancelAfter(timeout ?? TimeSpan.FromMinutes(1));
+            TimeSpan budget = timeout ?? TimeSpan.FromMinutes(1);
+            if (startBudget is null)
+            {
+                scenario._budget.CancelAfter(budget);
+            }
+            else
+            {
+                startBudget(scenario._budget, budget);
+            }
             return scenario;
         }
         catch (Exception error)

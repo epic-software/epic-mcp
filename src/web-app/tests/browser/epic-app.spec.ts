@@ -50,7 +50,17 @@ for (const outcome of ["cancel", "failed", "confirmed", "unlinked"]) {
   })
 }
 
-test("a workspace switch opens current Finding evidence while the previous read is pending", async ({ page }) => {
+test("the Workspace header home link opens the configured home route", async ({ page }) => {
+  await page.goto("/epic-app.html?profile=workspace-route")
+  const app = page.frameLocator('iframe[title="Epic"]')
+  const home = app.getByRole("link", { name: "EPIC home", exact: true })
+  await expect(home).toHaveAttribute("href", "#changes")
+  await home.press("Enter")
+  await expect.poll(() => app.locator("body").evaluate(body => body.ownerDocument.location?.hash)).toBe("#changes")
+  await expect(app.getByText("Page not found", { exact: true })).toHaveCount(0)
+})
+
+test("a held Finding reply cannot replace evidence after switching workspaces", async ({ page }) => {
   await page.goto("/epic-app.html?profile=workspace-route&findingScopeRace")
   const app = page.frameLocator('iframe[title="Epic"]')
   const host = page.locator("html")

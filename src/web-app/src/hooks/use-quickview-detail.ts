@@ -41,6 +41,12 @@ export function useQuickviewDetail<T>(id: string | undefined, missingRevision: s
     })
   }, [id, readDetail, missingRevision])
 
-  const retryDetail = useCallback(async (signal?: AbortSignal) => load.current?.(signal).result, [])
+  const retryDetail = useCallback(async (signal?: AbortSignal) => {
+    const read = load.current?.(signal)
+    if (!read) return
+    const detail = await read.result
+    if (!read.signal.aborted) setError("")
+    return detail
+  }, [])
   return { error, retryDetail }
 }

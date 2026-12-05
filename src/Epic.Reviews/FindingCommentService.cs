@@ -39,8 +39,6 @@ public sealed class FindingCommentService(IFindingPublicationTargetReader target
         FindingId findingId = Validate(command);
         FindingPublicationTarget target = await targets.FindTargetAsync(command.WorkspaceId, findingId, cancellationToken)
             ?? throw new ReviewNotFoundException("The Finding is unavailable in this workspace.");
-        ConcernContentRevision revision = target.SelectRevision(command.RevisionId);
-        RequirePlacementInsideCapturedCode(command.Placement, revision);
         RepositoryCheckout checkout = assignments.ListReviewCheckouts(command.WorkspaceId, cancellationToken: cancellationToken)
             .SingleOrDefault(row => row.RepositoryId == target.RepositoryId)
             ?? throw new ReviewValidationException("The repository is not registered in this workspace.");
@@ -54,6 +52,14 @@ public sealed class FindingCommentService(IFindingPublicationTargetReader target
             identity = observed with { Repository = pin };
         }
 
+        FindingCommentReceipt? replay = await publications.FindReplayAsync(command, identity, cancellationToken, observed);
+        if (replay is not null)
+        {
+            return replay;
+        }
+
+        ConcernContentRevision revision = target.SelectRevision(command.RevisionId);
+        RequirePlacementInsideCapturedCode(command.Placement, revision);
         FindingCommentClaim claim = await publications.ClaimAsync(command, identity, cancellationToken, observed);
         if (!claim.Dispatch)
         {

@@ -28,7 +28,6 @@ const unknown = "GitHub may have opened this issue. Check the recorded attempt o
 export function createFindingIssueDraft(source: IssueDraftSource) {
   let attempt = source.previous
   let followedOperationKey: string | null = null
-  let rejected: OpenFindingIssue | null = null
   let generation = 0
   let historyRead: AbortController | undefined
   const listeners = new Set<() => void>()
@@ -62,7 +61,6 @@ export function createFindingIssueDraft(source: IssueDraftSource) {
   async function apply(receipt: FindingIssueReceipt) {
     if (receipt.status === "Opened") return opened(receipt)
     if (receipt.status === "Rejected") {
-      rejected = attempt?.operationKey === receipt.operationKey ? attempt : null
       followedOperationKey = null
       remember(null)
       return loadTarget(receipt.message ?? "GitHub refused the issue. Review the destination and try again.")
@@ -141,17 +139,16 @@ export function createFindingIssueDraft(source: IssueDraftSource) {
     if (!canSubmit() || !state.target) return
     const { title, body } = state
     const confirmedVisibility = state.target.visibility
-    const operationKey = rejected && rejected.revisionId === source.content.id && rejected.title === title && rejected.body === body && rejected.confirmedVisibility === confirmedVisibility
-      ? rejected.operationKey : crypto.randomUUID()
+    const operationKey = crypto.randomUUID()
     const command = { findingId: source.findingId, revisionId: source.content.id, title, body, confirmedVisibility, operationKey }
     followedOperationKey = null
     remember(command)
     await publish(command)
   }
   async function retry() {
-    if (state.phase === "uncertain" && attempt) await publish(attempt)
+    if (state.phase === "uncertain" && attempt) await publish(attempt, true)
   }
-  async function publish(command: OpenFindingIssue) {
+  async function publish(command: OpenFindingIssue, retrying = false) {
     set({ phase: "sending", message: "" })
     try {
       await apply(await source.publish(command))
@@ -163,8 +160,15 @@ export function createFindingIssueDraft(source: IssueDraftSource) {
           if (existing) return opened(existing)
           const pending = receipts.find(receipt => receipt.status === "Uncertain")
           if (pending) return apply(pending)
-        } catch { /* The rejection itself still means this request did not dispatch. */ }
-        rejected = command
+          if (retrying) {
+            const terminal = receipts.find(receipt => receipt.operationKey === command.operationKey && receipt.status === "Rejected")
+            if (terminal) return apply(terminal)
+          }
+        } catch { /* A refused retry cannot settle an earlier submission. */ }
+        if (retrying) {
+          set({ phase: "uncertain", message: unknown })
+          return
+        }
         remember(null)
         await loadTarget(error.message)
         return

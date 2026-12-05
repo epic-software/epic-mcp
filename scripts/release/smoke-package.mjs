@@ -18,7 +18,7 @@ try {
   delete env.MCP_UI_URL
   delete env.MCP_MODULE_ROOT
   delete env.EPIC_WORKSPACE_UI
-  await verifyMcp({ command: join(root, "Epic.Mcp.Host" + extension), args: [], env })
+  await verifyMcp({ command: join(root, "Epic.Mcp.Host" + extension), args: [], env, verifyPackagedAssets: true })
 } finally {
   assert.equal(dirname(resolve(scratch)), resolve(tmpdir()))
   assert(basename(scratch).startsWith("epic-package-"))

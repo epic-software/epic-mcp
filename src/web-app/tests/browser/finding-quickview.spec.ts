@@ -25,19 +25,19 @@ for (const provider of ["ado", "github"]) for (const general of [false, true]) t
   await expect(page.getByLabel("External comment writes", { exact: true })).toHaveText("1")
 })
 
-test("missing comment history keeps the draft editable and retries without posting", async ({ page }) => {
-  await page.goto("/finding-quickview.html?missingCommentHistory&initialHistoryReadFails")
+for (const initialError of [false, true]) test(`missing comment history keeps the draft editable and retries without posting (failed initial read: ${initialError})`, async ({ page }) => {
+  await page.goto("/finding-quickview.html?missingCommentHistory" + (initialError ? "&initialHistoryReadFails" : ""))
   await page.getByRole("button", { name: "Comment FND-001", exact: true }).click()
   const sheet = page.getByRole("dialog")
-  await expect(sheet.getByText("First history read failed")).toBeVisible()
   await expect(sheet.getByText("Comment history is unavailable. Check it before posting.")).toBeVisible()
+  if (initialError) await expect(page.getByText("Initial evidence read failed", { exact: true })).toBeVisible()
   await expect(sheet.getByRole("button", { name: "Post to PR", exact: true })).toBeDisabled()
   await sheet.getByRole("button", { name: "Edit comment", exact: true }).click()
   const draft = sheet.getByRole("textbox", { name: "Comment text", exact: true })
   await draft.fill("Keep my draft")
   await sheet.getByRole("button", { name: "Retry comment history" }).click()
   await expect(draft).toHaveValue("Keep my draft")
-  await expect(sheet.getByText("First history read failed")).toHaveCount(0)
+  await expect(page.getByText("Initial evidence read failed", { exact: true })).toHaveCount(0)
   await expect(sheet.getByRole("button", { name: "Post to PR", exact: true })).toBeEnabled()
   await expect(page.getByLabel("External comment writes")).toHaveText("0")
 })
@@ -121,6 +121,24 @@ test("response loss reconciles the same operation without another external comme
   const requests = JSON.parse(await page.getByLabel("Comment requests", { exact: true }).innerText())
   expect(requests).toHaveLength(1)
   await expect(page.getByLabel("External comment writes", { exact: true })).toHaveText("1")
+})
+
+test("an edited comment recovered after reopening remains visible beside the fresh draft", async ({ page }) => {
+  await page.goto("/finding-quickview.html?responseLost")
+  const open = page.getByRole("button", { name: "Comment FND-001", exact: true })
+  const sheet = page.getByRole("dialog")
+  await open.click()
+  await sheet.getByRole("button", { name: "Edit comment", exact: true }).click()
+  await sheet.getByRole("textbox", { name: "Comment text", exact: true }).fill("An edited comment")
+  await sheet.getByRole("button", { name: "Preview comment", exact: true }).click()
+  await sheet.getByRole("button", { name: "Post to PR", exact: true }).click()
+  await expect(sheet.getByRole("button", { name: "Check posting status", exact: true })).toBeVisible()
+  await sheet.getByRole("button", { name: "Close quickview" }).click()
+  await open.click()
+
+  await expect(sheet.getByText("The previous comment was posted to the PR.", { exact: true })).toBeVisible()
+  await expect(sheet.getByRole("button", { name: "Post to PR", exact: true })).toBeEnabled()
+  await expect(page.getByLabel("External comment writes")).toHaveText("1")
 })
 
 test("a posted receipt arriving after reopening replaces the restored draft with a fresh suggestion", async ({ page }) => {

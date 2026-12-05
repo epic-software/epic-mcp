@@ -10,9 +10,10 @@ type DesignerTool = keyof DesignerResults
 export async function callDesigner<K extends DesignerTool>(app: Pick<App, "callServerTool">, name: K, args: Record<string, unknown>,
   signal?: AbortSignal): Promise<DesignerResults[K]> {
   const response = await app.callServerTool({ name, arguments: args }, { signal })
-  if (response.isError || !response.structuredContent) {
+  if (response.isError) {
     throw new DesignerToolError(response.content.find(block => block.type === "text")?.text ?? "Designer could not complete the request.")
   }
+  if (!response.structuredContent) throw new Error("Designer could not complete the request.")
   return parseToolResult(name, designerParsers[name], response.structuredContent)
 }
 

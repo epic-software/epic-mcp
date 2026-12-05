@@ -5,6 +5,7 @@
     <!-- MCPEXP003: the MCP Apps extension API is experimental in ModelContextProtocol 2.3.0; this project uses it on purpose. -->
     <NoWarn>$(NoWarn);MCPEXP003</NoWarn>
   </PropertyGroup>
+  <Import Project="../../scripts/build/WebFrontend.targets" />
   <ItemGroup>
     <ProjectReference Include="../Epic.Infra.Git/Epic.Infra.Git.csproj" />
     <ProjectReference Include="../Epic.Workspace.Data.Providers/Epic.Workspace.Data.Providers.csproj" />
@@ -19,14 +20,10 @@
     <PackageReference Include="ModelContextProtocol.Extensions.Apps" />
     <EmbeddedResource Include="$(WorkspaceUiDir)/dist-mcp/workspace.html" LogicalName="workspace.html" />
     <EmbeddedResource Include="$(WorkspaceUiDir)/dist-mcp/mermaid.js" LogicalName="mermaid.js" />
-    <WorkspaceUiDependencies Include="$(WorkspaceUiDir)/package*.json;$(WorkspaceUiDir)/.npmrc;$(MSBuildProjectDirectory)/../web-ui/**/*;$(MSBuildProjectDirectory)/../index-app/src/**/*" />
-    <WorkspaceUiSource Include="$(WorkspaceUiDir)/src/**/*;$(WorkspaceUiDir)/index.html;$(WorkspaceUiDir)/vite.config.ts;$(WorkspaceUiDir)/tsconfig.json;$(MSBuildProjectDirectory)/../../scripts/build/Build-Mermaid.mjs;@(WorkspaceUiDependencies)" />
+    <WorkspaceUiSource Include="$(WorkspaceUiDir)/src/**/*;$(WorkspaceUiDir)/index.html;$(WorkspaceUiDir)/vite.config.ts;$(WorkspaceUiDir)/tsconfig.json;$(WorkspaceUiDir)/package.json;@(EpicWebBuildInputs);$(EpicWebRoot)src/index-app/src/**/*" />
   </ItemGroup>
-  <Target Name="RestoreWorkspaceUi" BeforeTargets="BuildWorkspaceUi" Inputs="@(WorkspaceUiDependencies)"
-          Outputs="$(WorkspaceUiDir)/node_modules/.package-lock.json;$(WorkspaceUiDir)/node_modules/@epic/web-ui/package.json;$(WorkspaceUiDir)/node_modules/@epic/index-ui/connected-index.tsx;$(WorkspaceUiDir)/node_modules/mermaid/dist/mermaid.core.mjs">
-    <Exec WorkingDirectory="$(WorkspaceUiDir)" Command="npm ci --no-audit --no-fund" />
-  </Target>
-  <Target Name="BuildWorkspaceUi" BeforeTargets="PrepareForBuild" Inputs="@(WorkspaceUiSource)" Outputs="$(WorkspaceUiDir)/dist-mcp/workspace.html;$(WorkspaceUiDir)/dist-mcp/mermaid.js">
-    <Exec WorkingDirectory="$(WorkspaceUiDir)" Command="npm run build" />
+  <Target Name="BuildWorkspaceUi" BeforeTargets="PrepareForBuild" DependsOnTargets="RestoreEpicWebDependencies"
+          Inputs="@(WorkspaceUiSource)" Outputs="$(WorkspaceUiDir)/dist-mcp/workspace.html;$(WorkspaceUiDir)/dist-mcp/mermaid.js">
+    <Exec WorkingDirectory="$(EpicWebRoot)" Command="npm run build --workspace workspace-shell" />
   </Target>
 </Project>

@@ -136,9 +136,11 @@ public sealed class FlagRegistrationService(IFlagRegistrationStorageService stor
             && original.Owner == candidate.Owner
             && original.RaisedBy == candidate.RaisedBy
             && matchesSource
-            && original.DraftContentRevision.HasSameContent(candidate.DraftContentRevision);
+            && retained.RegistrationRevision.HasSameContent(candidate.DraftContentRevision);
         return isSameRegistration
-            ? Receipt(original, retained.DisplayNumber)
+            ? new RegisteredFlag(original.Id.Value, ReviewDisplayIds.Flag(retained.DisplayNumber), FlagState.Raised.ToString(),
+                retained.RegistrationRevision.Content.Title, retained.RegistrationRevision.Content.Severity.DisplayValue,
+                retained.RegistrationRevision.Reference.RevisionId.Value)
             : throw new ReviewConflictException("This Flag ID already belongs to a different registration.");
     }
 
