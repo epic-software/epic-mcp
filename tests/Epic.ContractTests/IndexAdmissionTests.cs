@@ -69,8 +69,8 @@ public sealed class IndexAdmissionTests : IDisposable
 
         // Assert
         await Assert.That(act).ThrowsExactly<IndexConflictException>();
-        await Assert.That(() => restarted.Documents.Upload(new(Guid.NewGuid(), new(workspace, "research"), folder.Id, "REPORT.MD", Encode("Other"), null, null), CancellationToken.None)).ThrowsExactly<IndexConflictException>();
-        await Assert.That(() => restarted.Documents.Upload(new(Guid.NewGuid(), new(workspace, "research"), Guid.NewGuid(), "Other.md", Encode("Other"), null, null), CancellationToken.None)).ThrowsExactly<ArgumentException>();
+        await Assert.That(() => restarted.Documents.Upload(new(Guid.NewGuid(), new(workspace, "research"), folder.Id, "REPORT.MD", Encode("Other"), null, null), CancellationToken.None)).ThrowsExactly<UploadConflictException>();
+        await Assert.That(() => restarted.Documents.Upload(new(Guid.NewGuid(), new(workspace, "research"), Guid.NewGuid(), "Other.md", Encode("Other"), null, null), CancellationToken.None)).ThrowsExactly<UploadConflictException>();
         await Assert.That(restarted.Catalogs.Sources(workspace, "research").Folders).HasSingleItem();
         await Assert.That(restarted.Catalogs.Sources(workspace, "research").Documents).HasSingleItem();
         await using EpicDbContext db = EpicDbContextFactory.Create(path);

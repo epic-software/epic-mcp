@@ -18,9 +18,9 @@ import type {
   ReviewWorkspaceViewModel,
 } from "@/viewmodels/findings"
 
-export function ReviewDetailNavigation({ kind, id, ids }: { kind: "Finding" | "Flag"; id: string; ids: readonly string[] }) {
+export function ReviewDetailNavigation({ kind, id, ids, fromArchive = false }: { kind: "Finding" | "Flag"; id: string; ids: readonly string[]; fromArchive?: boolean }) {
   const label = kind.toLowerCase()
-  const href = kind === "Flag" ? flagHref : findingHref
+  const href = (next: string) => kind === "Flag" ? flagHref(next) : findingHref(next, fromArchive)
   const position = ids.indexOf(id)
   if (position < 0) return null
   return (
@@ -107,7 +107,7 @@ export function ReviewPage({ route, collection, feed, listView, finding, flag, o
       {finding && detailRow && <FindingDetailPage key={finding.finding.id} detail={finding} openLink={openLink}
         receipts={detailRow.issuePublications ?? []} onReadIssueTarget={feed.readIssueTarget}
         onOpenIssue={feed.openIssue} onReadIssueAttempts={feed.readIssueAttempts} />}
-      {flag && <FlagDetailPage key={flag.id} flag={flag} detailStatus={detailStatus}
+      {flag && <FlagDetailPage key={flag.id} flag={flag} detailStatus={detailStatus} fromArchive={collection === "archive"}
         attempt={feed.decisionAttempts[flag.id]} onDecide={feed.decideFlag} openLink={openLink} />}
       {record && !finding && !flag && detailStatus === "loading" && <p role="status" className="p-6">Loading {record.kind}...</p>}
       {!route && <div className="p-6"><h1 className="text-xl font-semibold">Review page not found</h1></div>}

@@ -1,6 +1,6 @@
 import assert from "node:assert/strict"
 import { test } from "node:test"
-import { createUploadRequest, type UploadCommand } from "../src/upload-attempt.ts"
+import { attemptUpload, createUploadRequest, uploadRefused, type UploadCommand } from "../src/upload-attempt.ts"
 
 const command: UploadCommand = {
   workspaceId: "11111111-1111-1111-1111-111111111111", shortKey: "research",
@@ -36,4 +36,35 @@ test("changing any upload scope content or metadata changes the operation identi
   ]
   for (const change of variants)
     assert.notEqual((await createUploadRequest({ ...command, ...change })).uploadId, first.uploadId)
+})
+
+test("a local preparation failure leaves no request to retry", async () => {
+  const error = new Error("File is unreadable.")
+  const result = await attemptUpload(undefined, async () => { throw error }, async () => assert.fail("Sent an unreadable file"))
+  assert.deepEqual(result, { status: "failed", error, request: undefined })
+})
+
+test("only a refusal that rules out a prior commit releases a retried upload", async () => {
+  const request = await createUploadRequest(command)
+  const refused = uploadRefused("Permission denied.", "Rejected")
+  const moduleUrl = new URL("../src/upload-attempt.ts?gateway-entry", import.meta.url)
+  const gateway: typeof import("../src/upload-attempt.ts") = await import(moduleUrl.href)
+  const conflict = gateway.uploadRefused("That filename already exists.", "NotCommitted")
+  const unknown = new Error("Connection lost.")
+  for (const [pending, error, retained] of [
+    [undefined, refused, undefined],
+    [undefined, unknown, request],
+    [request, refused, request],
+    [request, unknown, request],
+    [request, conflict, undefined],
+  ] as const) {
+    const result = await attemptUpload(pending, async () => {
+      assert.equal(pending, undefined, "A retry must never prepare the file again")
+      return request
+    }, async sent => {
+      assert.equal(sent, request)
+      throw error
+    })
+    assert.deepEqual(result, { status: "failed", error, request: retained })
+  }
 })

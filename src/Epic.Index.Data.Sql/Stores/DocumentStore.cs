@@ -25,11 +25,10 @@ internal sealed class DocumentStore(IndexDbContext db)
     /// <param name="bytes">The original file bytes.</param>
     /// <param name="digest">The SHA-256 digest of the bytes, as uppercase hexadecimal.</param>
     /// <returns>False when the candidate identity already belongs to the index; nothing is staged then.</returns>
-    /// <exception cref="ArgumentException">The index is unknown, or the folder is not in it.</exception>
-    /// <exception cref="IndexConflictException">The folder already holds that filename, compared without case.</exception>
+    /// <exception cref="UploadConflictException">The destination is unavailable or already holds that filename.</exception>
     /// <remarks>
-    /// Call it under the writer lock. Each rule is one indexed lookup, so the cost does not grow with the
-    /// inventory of the index. The document key and the folder filename index remain the final guards.
+    /// Call it under the writer lock after checking for a committed replay. Each rule is one indexed
+    /// lookup. The document key and the folder filename index remain the final guards.
     /// </remarks>
     internal bool TryAdd(Guid workspace, string shortKey, Guid folderId, MarkdownDocument document, byte[] bytes, string digest)
     {
@@ -37,12 +36,12 @@ internal sealed class DocumentStore(IndexDbContext db)
         var fileNameKey = StoredNameKey.Write(document.OriginalFileName);
         if (!new IndexStore(db).Exists(workspace, shortKey))
         {
-            throw new ArgumentException("Choose an index in this workspace.");
+            throw new UploadConflictException("Choose an index in this workspace.");
         }
 
         if (!new FolderStore(db).Exists(workspace, shortKey, folderId))
         {
-            throw new ArgumentException("Choose a folder in this index.", nameof(folderId));
+            throw new UploadConflictException("Choose a folder in this index.");
         }
 
         if (db.IndexDocuments.Any(row => row.WorkspaceId == workspace && row.IndexKey == shortKey && row.DocumentId == documentId))
@@ -52,7 +51,7 @@ internal sealed class DocumentStore(IndexDbContext db)
 
         if (db.IndexDocuments.Any(row => row.FolderId == folderId && row.FileNameKey == fileNameKey))
         {
-            throw new IndexConflictException("A document with that filename already exists in this folder.");
+            throw new UploadConflictException("A document with that filename already exists in this folder.");
         }
 
         db.IndexDocuments.Add(DocumentRowMapper.ToRow(document, workspace, shortKey, folderId, digest));

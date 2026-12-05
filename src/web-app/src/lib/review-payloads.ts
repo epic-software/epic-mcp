@@ -40,9 +40,18 @@ const findingSummary = shape<FindingSummary>({
   updatedAt: text,
 })
 
-export const flagDecisionReceipt = shape<FlagDecisionReceipt>({
+const decisionReceipt = shape<FlagDecisionReceipt>({
   flagId: text, verdict: flagVerdict, findingId: nullable(text), decidedBy: text, decidedAt: text,
 })
+
+export const flagDecisionReceipt: Parser<FlagDecisionReceipt> = (value, path) => {
+  const receipt = decisionReceipt(value, path)
+  if (receipt.verdict === "Accepted") {
+    const findingPath = path ? path + ".findingId" : "findingId"
+    if (!text(receipt.findingId, findingPath).trim()) throw new PayloadMismatch(`${findingPath} must be a nonblank Finding ID`)
+  }
+  return receipt
+}
 
 const flagSummary = shape<FlagSummary>({
   id: text,

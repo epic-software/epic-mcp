@@ -20,7 +20,15 @@ import type { ConcernContentRevisionViewModel, ReviewRowViewModel } from "@/view
 
 type CommentWrite = (command: PostFindingComment) => Promise<FindingCommentReceipt>
 type CommentRead = (signal?: AbortSignal) => Promise<FindingCommentReceipt[] | undefined>
-export type CommentAttempt = { command: PostFindingComment; receipt?: FindingCommentReceipt; error?: string; canResend?: boolean }
+type CommentDraft = { text: string; lines: string; include: CommentIncludes }
+export type CommentAttempt = {
+  command: PostFindingComment
+  draft: CommentDraft
+  receipt?: FindingCommentReceipt
+  error?: string
+  canResend?: boolean
+  resendRefused?: boolean
+}
 type CommentAttemptProps = { attempt?: CommentAttempt; setAttempt: Dispatch<SetStateAction<CommentAttempt | undefined>> }
 type CommentRequest = { operationKey: string; kind: "post" | "check"; controller: AbortController }
 
@@ -31,20 +39,24 @@ export function FindingQuickviewComment({ row, initialContent, openLink, onPostC
   onPostComment: CommentWrite
   onCheckComment: CommentRead
 }) {
-  const [showInitial, setShowInitial] = useState(false)
+  const revisionId = attempt?.command.revisionId
+  const [showInitial, setShowInitial] = useState(revisionId !== undefined && revisionId === initialContent?.id)
   const hasPreviousVersion = initialContent !== undefined && initialContent.id !== row.content.id
-  const content = showInitial && hasPreviousVersion ? initialContent : row.content
-  return <FindingCommentVersion key={content.id} row={row} content={content} openLink={openLink}
+  const isInitial = showInitial && hasPreviousVersion
+  const content = isInitial ? initialContent : row.content
+  const retiredRevision = revisionId !== undefined && revisionId !== row.content.id && revisionId !== initialContent?.id
+  return <FindingCommentVersion key={content.id} row={row} content={content} retiredRevision={retiredRevision} openLink={openLink}
     onPostComment={onPostComment} onCheckComment={onCheckComment} attempt={attempt} setAttempt={setAttempt}
-    versionLabel={showInitial ? "Initial version" : "Current version"}
-    previousDisabled={showInitial || !hasPreviousVersion}
-    nextDisabled={!showInitial}
+    versionLabel={isInitial ? "Initial version" : "Current version"}
+    previousDisabled={isInitial || !hasPreviousVersion}
+    nextDisabled={!isInitial}
     onPrevious={() => setShowInitial(true)} onNext={() => setShowInitial(false)} />
 }
 
-function FindingCommentVersion({ row, content, openLink, onPostComment, onCheckComment, attempt, setAttempt, versionLabel, previousDisabled, nextDisabled, onPrevious, onNext }: CommentAttemptProps & {
+function FindingCommentVersion({ row, content, retiredRevision, openLink, onPostComment, onCheckComment, attempt, setAttempt, versionLabel, previousDisabled, nextDisabled, onPrevious, onNext }: CommentAttemptProps & {
   row: ReviewRowViewModel
   content: ConcernContentRevisionViewModel
+  retiredRevision: boolean
   openLink: (url: string) => Promise<void>
   onPostComment: CommentWrite
   onCheckComment: CommentRead
@@ -66,9 +78,11 @@ function FindingCommentVersion({ row, content, openLink, onPostComment, onCheckC
   const [checkingHistory, checkHistory] = useTransition()
   const [historyReadFailed, setHistoryReadFailed] = useState(false)
   const excerpt = primaryCodeExcerpt(content)
-  const [lines, setLines] = useState(excerptLineLabel(excerpt))
-  const [commentText, setCommentText] = useState(content.claimRationale || content.shortDescription)
-  const [include, setInclude] = useState<CommentIncludes>({ reproduction: false, code: true, documentation: false })
+  const savedDraft = attempt && attempt.receipt?.status !== "Posted"
+    && (attempt.command.revisionId === content.id || retiredRevision) ? attempt.draft : undefined
+  const [lines, setLines] = useState(savedDraft ? retiredRevision ? "" : savedDraft.lines : excerptLineLabel(excerpt))
+  const [commentText, setCommentText] = useState(savedDraft?.text ?? (content.claimRationale || content.shortDescription))
+  const [include, setInclude] = useState<CommentIncludes>(savedDraft?.include ?? { reproduction: false, code: true, documentation: false })
   const sourceUrl = findingSourceUrl(row.owner, excerpt)
   const { placement, error: lineError } = findingCommentPlacement(excerpt, lines)
   const body = findingCommentBody(content, commentText, include)
@@ -88,11 +102,12 @@ function FindingCommentVersion({ row, content, openLink, onPostComment, onCheckC
     && JSON.stringify(comment.placement) === JSON.stringify(placement)
   const matchingPost = row.commentPublications?.find(comment => comment.status === "Posted" && matchesDraft(comment))
   const matchesAttempt = attempt && matchesDraft(attempt.command)
-  const outcome = matchingPost ?? (matchesAttempt ? attemptReceipt : undefined)
-  const posted = outcome?.status === "Posted"
+  const outcome = matchesAttempt || retiredRevision && attemptReceipt?.status === "Rejected" ? attemptReceipt : undefined
+  const posted = !uncertain && (outcome ?? matchingPost)?.status === "Posted"
   const recoveredPost = attemptReceipt?.status === "Posted" && !matchesAttempt
-  const failureMessage = !posted && (matchesAttempt || uncertain)
+  const failureMessage = !posted && (outcome || uncertain)
     ? (settlement ? undefined : attempt?.error) ?? outcome?.message : undefined
+  const canEditRecovered = canResend && attempt?.resendRefused && !request && !backendUncertain
   const hasPullRequest = row.owner.pullRequestNumber !== null
   const needsHistory = row.publicationHistoryUnavailable?.comments && !posted && !uncertain
   const canPost = hasPullRequest && !request && !posted && !backendUncertain
@@ -102,7 +117,7 @@ function FindingCommentVersion({ row, content, openLink, onPostComment, onCheckC
     if (!settlement) return
     setAttempt(current => current?.command.operationKey === settlement.operationKey
       && (current.error !== undefined || current.receipt !== settlement)
-      ? { command: current.command, receipt: settlement } : current)
+      ? { ...current, receipt: settlement, error: undefined } : current)
     const active = pendingRef.current
     if (active?.operationKey === settlement.operationKey) {
       pendingRef.current = undefined
@@ -125,33 +140,37 @@ function FindingCommentVersion({ row, content, openLink, onPostComment, onCheckC
     }
     pendingRef.current = active
     setPending(active)
-    setAttempt({ command })
+    setAttempt(localUncertain && attempt
+      ? { ...attempt, canResend: false, error: undefined, resendRefused: active.kind === "check" && attempt.resendRefused }
+      : { command, draft: { text: commentText, lines, include } })
+    const settle = (update: Partial<CommentAttempt>) => setAttempt(current =>
+      current?.command.operationKey === command.operationKey && !current.receipt
+        ? { ...current, ...update } : current)
     try {
       if (active.kind === "check") {
         const history = await onCheckComment(active.controller.signal)
         if (pendingRef.current !== active) return
         const receipt = history?.find(item => item.operationKey === command.operationKey)
-        if (receipt) setAttempt({ command, receipt })
-        else if (history) setAttempt({ command, canResend: true })
-        else setAttempt({ command, error: "Comment history is unavailable. Publication remains unconfirmed." })
+        if (receipt) settle({ receipt })
+        else if (history) settle({ canResend: true })
+        else settle({ error: "Comment history is unavailable. Publication remains unconfirmed." })
       } else {
-        const receipt = await onPostComment(command)
-        if (pendingRef.current === active) setAttempt({ command, receipt })
+        settle({ receipt: await onPostComment(command) })
       }
     } catch (error) {
-      if (pendingRef.current !== active) return
       if (active.kind === "check") {
+        if (pendingRef.current !== active) return
         const reason = error instanceof Error ? error.message : "The status lookup failed."
-        setAttempt({ command, error: `Could not check posting status. ${reason}` })
+        settle({ error: `Could not check posting status. ${reason}` })
       } else if (error instanceof ReviewWriteRejected) {
         if (localUncertain) {
-          // A refusal of the resend cannot settle an earlier request with the same key.
-          setAttempt({ command, error: `Resend refused. ${error.message} The original post is still unconfirmed.` })
+          // A refusal of the resend leaves the original request unconfirmed until history is checked again.
+          settle({ resendRefused: true, canResend: false, error: `Resend refused. ${error.message} The original post is still unconfirmed.` })
         } else {
-          setAttempt({ command, receipt: { ...command, status: "Rejected", comment: null, message: error.message, postedAt: null } })
+          settle({ receipt: { ...command, status: "Rejected", comment: null, message: error.message, postedAt: null } })
         }
       } else {
-        setAttempt({ command, error: "Could not confirm publication. Check posting status before sending another comment." })
+        settle({ error: "Could not confirm publication. Check posting status before sending another comment." })
       }
     } finally {
       if (pendingRef.current === active) {
@@ -246,6 +265,10 @@ function FindingCommentVersion({ row, content, openLink, onPostComment, onCheckC
         : needsHistory ? historyReadFailed ? "Could not reload comment history. Try again." : "Comment history is unavailable. Check it before posting."
         : "Leave Lines blank to post a general PR comment."}
     </p>
+    {canEditRecovered && <Button type="button" variant="outline" onClick={() => {
+      setAttempt(current => current?.command.operationKey === attempt?.command.operationKey ? undefined : current)
+      setEditing(true)
+    }}>Edit recovered draft</Button>}
     {hasPullRequest && needsHistory && <Button type="button" variant="outline" disabled={checkingHistory} onClick={() => {
       setHistoryReadFailed(false)
       checkHistory(async () => {

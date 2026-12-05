@@ -59,10 +59,8 @@ internal sealed partial class IndexTools
     public CallToolResult UploadDossierSource(Guid workspaceId, string shortKey, Guid dossierId, Guid uploadRevisionId,
         Guid? folderId, string fileName, string contentBase64, string? title, string? executiveSummary = null,
         CancellationToken cancellationToken = default) =>
-        IndexToolEnvelope.Instance.Run(authorization, IndexActions.Write,
-            () => ToolResults.Ok(dossiers.UploadDossierSource(workspaceId, shortKey, dossierId, uploadRevisionId,
-                folderId, fileName, contentBase64, title, executiveSummary, cancellationToken)),
-            DossierWriteFailure);
+        RunUpload(() => dossiers.UploadDossierSource(workspaceId, shortKey, dossierId, uploadRevisionId,
+            folderId, fileName, contentBase64, title, executiveSummary, cancellationToken));
 
     // Keep an unknown write outcome distinct from a definite refusal of the current attempt.
     private static CallToolResult DossierWriteFailure(string message, Exception error) =>

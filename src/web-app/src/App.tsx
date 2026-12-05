@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useRef, useState, useSyncExternalStore, type ReactNode } from "react"
+import { Activity, useEffect, useMemo, useRef, useState, useSyncExternalStore, type ReactNode } from "react"
 
 import { changesPage, type ChangesNavigation } from "@/lib/repository-changes"
 import { ChangesPage } from "@/components/changes-page"
@@ -149,9 +149,12 @@ export function App({ gateway, workspace, workspaces, onSelectWorkspace, reviews
   return (
     <AppShell viewModel={navigation} page={page} workspaceNavigation={{ current: workspace, workspaces, onSelect: selectWorkspace }} displayControl={<>
       {renderDisplayControl?.(detailNavigation)}
-      {record && recordIds.length > 0 && <ReviewDetailNavigation {...record} ids={recordIds} />}
+      {record && recordIds.length > 0 && <ReviewDetailNavigation {...record} ids={recordIds} fromArchive={reviewCollection === "archive"} />}
     </>}>
-      {pageId === "settings" ? <SettingsPage gateway={gateway} />
+      <Activity mode={pageId === "settings" ? "visible" : "hidden"}>
+        <SettingsPage gateway={gateway} />
+      </Activity>
+      {pageId === "settings" ? null
         : !workspace && (pageId === "repositories" || pullRequestRoute || isReviewPage)
           ? <p role="status" className="p-6">Select a workspace to see its repositories and review records.</p>
         : pageId === "changes" ? workspace

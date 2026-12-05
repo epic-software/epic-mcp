@@ -11,9 +11,10 @@ public interface IIndexDocumentStore
     /// Commits admitted metadata, bytes and a receipt in one transaction.
     /// </summary>
     /// <remarks>
-    /// Identical request hashes replay the receipt. Conflicting operation identities throw.
-    /// A candidate document identity collision changes no rows and permits another candidate.
+    /// Check for a committed replay before mutable admission rules. A candidate document identity collision
+    /// changes no rows and permits another candidate.
     /// </remarks>
+    /// <exception cref="UploadConflictException">The exact upload did not commit and cannot be admitted.</exception>
     UploadStoreResult Upload(AdmittedUpload upload, CancellationToken cancellationToken);
     /// <summary>
     /// Reads the verified bytes of a document scoped to the selected index.
