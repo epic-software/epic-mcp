@@ -1,4 +1,4 @@
-import { flag, list, nullable, number, oneOf, optional, shape, text, type Parser } from "@epic/web-ui/payload"
+import { flag, list, nullable, number, oneOf, optional, PayloadMismatch, shape, text, type Parser } from "@epic/web-ui/payload"
 import type {
   Citation, CodeExcerpt, CommentPlacement, EvidenceRevision, ExecutionStatus, FindingCommentReceipt, FindingDetail,
   FindingIssueReceipt, FindingIssueReference, FindingIssueTarget, FindingSummary, FlagAttribution, FlagDecisionReceipt,
@@ -46,7 +46,10 @@ const decisionReceipt = shape<FlagDecisionReceipt>({
 
 export const flagDecisionReceipt: Parser<FlagDecisionReceipt> = (value, path) => {
   const receipt = decisionReceipt(value, path)
-  if (receipt.verdict === "Accepted") text(receipt.findingId, path ? path + ".findingId" : "findingId")
+  if (receipt.verdict === "Accepted") {
+    const findingPath = path ? path + ".findingId" : "findingId"
+    if (!text(receipt.findingId, findingPath).trim()) throw new PayloadMismatch(`${findingPath} must be a nonblank Finding ID`)
+  }
   return receipt
 }
 
