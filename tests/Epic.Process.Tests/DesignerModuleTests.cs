@@ -15,7 +15,7 @@ public sealed class DesignerModuleTests
     private static string Sut => ServerProcess.PublishRoot;
 
     /// <summary>
-    /// Exercises the declared tools through the published MCP transport and workspace authorization.
+    /// Exercises the declared tools and prompts through the published MCP transport and workspace authorization.
     /// </summary>
     [Test]
     [EpicRequirement("designer-module-composition")]
@@ -40,6 +40,10 @@ public sealed class DesignerModuleTests
         await Assert.That(tools).Contains(tool => tool.Name == "designer_scenario_trace");
         await Assert.That(tools).Contains(tool => tool.Name == "designer_scenario_work_item_list");
         await Assert.That(tools).Contains(tool => tool.Name == "designer_scenario_reorder");
+        IList<McpClientPrompt> prompts = await server.Client.ListPromptsAsync();
+        await Assert.That(prompts.Select(prompt => prompt.Name).Where(name => name.StartsWith("designer_", StringComparison.Ordinal)).Order(StringComparer.Ordinal))
+            .IsEquivalentTo(new[] { "designer_author_scenario", "designer_record_implementation_evidence" }, CollectionOrdering.Matching);
+        await Assert.That(server.Client.ServerInstructions).Contains("designer_scenario_trace");
         CallToolResult deniedWorkItem = await server.Client.CallToolAsync("designer_requirement_work_item_link", new Dictionary<string, object?>
         {
             ["workspaceId"] = CatalogSeed.Workspace,
@@ -80,6 +84,7 @@ public sealed class DesignerModuleTests
 
         await using ServerProcess disabled = await ServerProcess.StartAsync("index", Sut);
         await Assert.That(await disabled.Client.ListToolsAsync()).DoesNotContain(tool => tool.Name.StartsWith("designer_", StringComparison.Ordinal));
+        await Assert.That(await disabled.Client.ListPromptsAsync()).DoesNotContain(prompt => prompt.Name.StartsWith("designer_", StringComparison.Ordinal));
     }
 
 }
