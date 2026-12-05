@@ -96,9 +96,29 @@ public sealed class AdoPullRequestCommentTests : IDisposable
 
         // Assert
         await Assert.That(posted.PullRequest).IsEqualTo(AdoTestApi.Identity);
-        await Assert.That(Sut.MatchesReceipt(AdoTestApi.Origin, identity, posted.PullRequest)).IsTrue();
-        await Assert.That(Sut.MatchesReceipt(AdoTestApi.Origin, identity, posted.PullRequest with { Reference = "number:43" })).IsFalse();
         await Assert.That(reply).IsEqualTo(new(AdoTestApi.Identity, CommentKind.General, "8", "10"));
+    }
+
+    /// <summary>
+    /// Matches equivalent locator spellings without reading credentials or dispatching a request.
+    /// </summary>
+    [Test]
+    [Arguments("number:42", true)]
+    [Arguments("number:43", false)]
+    [Arguments("unusable", false)]
+    public async Task MatchesReceipt_ProviderLocator_ComparesCanonicalIdentity(string reference, bool matches)
+    {
+        var expected = new PullRequestLocatorDto(
+            new("ado", "https://example.visualstudio.com", AdoTestApi.RepositoryId.ToString("B").ToUpperInvariant()),
+            "number:00042");
+        PullRequestLocatorDto actual = AdoTestApi.Identity with { Reference = reference };
+
+        bool result = Sut.MatchesReceipt(AdoTestApi.Origin, expected, actual);
+
+        await Assert.That(result).IsEqualTo(matches);
+        await Assert.That(_api.SettingsReads).IsEqualTo(0);
+        await Assert.That(_api.TokenReads).IsEqualTo(0);
+        await Assert.That(_api.Connections).IsEmpty();
     }
 
     /// <summary>

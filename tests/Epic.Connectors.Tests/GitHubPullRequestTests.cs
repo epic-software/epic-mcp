@@ -8,8 +8,7 @@ using Epic.Reviews.Contracts.PullRequests;
 namespace Epic.Connectors.Tests;
 
 /// <summary>
-/// Pins the GitHub read path: origin parsing, list and detail projection, pagination trust and failure
-/// reporting.
+/// Pins GitHub list and detail projection, pagination and failures through a controlled provider transport.
 /// </summary>
 [Property("Requirement", "github-pull-requests")]
 public sealed class GitHubPullRequestTests : IDisposable
@@ -875,6 +874,35 @@ public sealed class GitHubPullRequestTests : IDisposable
         await Assert.That(evidence.ResolvedThreads).IsEqualTo(0);
         await Assert.That(evidence.RequiredApprovals).IsNull();
         await Assert.That(evidence.Policies).IsEmpty();
+    }
+
+    /// <summary>
+    /// Rejects missing review evidence entries instead of treating an incomplete connection as a valid empty result.
+    /// </summary>
+    [Test]
+    [Arguments(true)]
+    [Arguments(false)]
+    public async Task Details_NullEvidenceConnectionNode_ReportsInvalidResponse(bool threads)
+    {
+        _api.Respond = (path, body) =>
+        {
+            JsonNode result = JsonSerializer.SerializeToNode(GitHubTestApi.Detail(path, body))!;
+            if (path == "/graphql")
+            {
+                JsonNode pull = result["data"]!["repository"]!["pullRequest"]!;
+                JsonNode connection = threads ? pull["reviewThreads"]!
+                    : pull["commits"]!["nodes"]![0]!["commit"]!["statusCheckRollup"]!["contexts"]!;
+                connection["nodes"] = new JsonArray { (JsonNode?)null };
+            }
+            return result;
+        };
+        using GitHubTestConnection connection = Sut;
+
+        Func<Task> act = () => connection.PullRequests.GetDetailsAsync(Origin, GitHubTestApi.Identity(), CancellationToken.None);
+
+        PullRequestAccessException failure = (await Assert.That(act).ThrowsExactly<PullRequestAccessException>())!;
+        await Assert.That(failure.Kind).IsEqualTo(PullRequestFailureKind.InvalidResponse);
+        await Assert.That(_api.Requests.Where(request => request.Path == "/graphql")).HasSingleItem();
     }
 
     /// <summary>

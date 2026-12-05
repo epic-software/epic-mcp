@@ -29,8 +29,8 @@ public static class ReviewsPersistence
     /// <remarks>
     /// Every adapter gets its contexts from one registered factory, through one unit of work. Decision and
     /// registration policy belong to the application layer. Registration does not apply migrations; readiness
-    /// checks require deployment to provision the schema. Timestamps use the caller-selected TimeProvider, or
-    /// TimeProvider.System when none was registered. A custom assignment reader can be registered before or
+    /// checks require deployment to provision the schema. Both Finding storage ports share one stateless adapter.
+    /// Timestamps use the caller-selected <see cref="TimeProvider"/>, or <see cref="TimeProvider.System"/> when none was registered. A custom assignment reader can be registered before or
     /// after this call. Both registration orders require a singleton because Reviews holds the reader for the host's lifetime.
     /// </remarks>
     public static IServiceCollection AddReviewsPersistence(this IServiceCollection services, string databasePath)

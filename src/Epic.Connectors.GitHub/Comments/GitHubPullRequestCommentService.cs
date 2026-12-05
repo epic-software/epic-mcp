@@ -49,6 +49,9 @@ internal sealed class GitHubPullRequestCommentService : IPullRequestCommentServi
             : await PostFileAsync(address, identity, pullRequest, content, anchor, cancellationToken).ConfigureAwait(false);
     }
 
+    /// <summary>
+    /// Posts a native reply and returns its identity only after GitHub confirms the requested pull request and thread.
+    /// </summary>
     /// <inheritdoc />
     public async Task<CommentReferenceDto> ReplyAsync(
         string origin,
@@ -85,6 +88,9 @@ internal sealed class GitHubPullRequestCommentService : IPullRequestCommentServi
         return target with { CommentId = id };
     }
 
+    /// <summary>
+    /// Replaces the comment text and accepts the acknowledgement only for the same comment, thread and pull request.
+    /// </summary>
     /// <inheritdoc />
     public async Task EditAsync(
         string origin,

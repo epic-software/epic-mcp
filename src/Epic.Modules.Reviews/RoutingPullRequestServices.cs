@@ -17,7 +17,10 @@ public sealed class RoutingPullRequestServices(IEnumerable<PullRequestProviderRe
     /// <inheritdoc />
     public Task<PullRequestDetailsDto> GetDetailsAsync(string origin, PullRequestLocatorDto identity, CancellationToken cancellationToken) =>
         Select(origin, cancellationToken).Queries.GetDetailsAsync(origin, identity, cancellationToken);
-    /// <inheritdoc />
+    /// <summary>
+    /// Checks whether a write acknowledgement identifies the requested pull request using the rules of the provider selected for the origin.
+    /// </summary>
+    /// <exception cref="PullRequestAccessException">No provider, or more than one provider, handles the origin.</exception>
     public bool MatchesReceipt(string origin, PullRequestLocatorDto expected, PullRequestLocatorDto actual) =>
         Select(origin, CancellationToken.None).Comments.MatchesReceipt(origin, expected, actual);
     /// <inheritdoc />

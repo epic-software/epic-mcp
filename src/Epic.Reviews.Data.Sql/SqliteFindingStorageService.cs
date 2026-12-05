@@ -110,6 +110,9 @@ public sealed class SqliteFindingStorageService(ReviewsUnitOfWork unitOfWork, IW
             cancellationToken);
     }
 
+    /// <summary>
+    /// Advances the retained Finding revision atomically while preserving its initial evidence.
+    /// </summary>
     /// <inheritdoc/>
     /// <remarks>
     /// The update states the row version it read. A writer that lost to another one changes nothing and is told

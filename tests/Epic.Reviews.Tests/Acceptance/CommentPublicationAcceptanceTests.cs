@@ -13,6 +13,9 @@ using Microsoft.Extensions.DependencyInjection;
 
 namespace Epic.Reviews.Tests.Acceptance;
 
+/// <summary>
+/// Pins Finding comment publication and replay through SQLite with substitute provider calls.
+/// </summary>
 public sealed class CommentPublicationAcceptanceTests
 {
     private readonly CommentProviderProbe _probe = new();

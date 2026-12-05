@@ -24,6 +24,9 @@ internal sealed class GitHubRepositoryService : IRepositoryService
         _graphQl = graphQl;
     }
 
+    /// <summary>
+    /// Lists the account's visible repositories only when every discovery page is usable.
+    /// </summary>
     /// <inheritdoc />
     public async Task<IReadOnlyList<RepositoryInfoDto>> ListAsync(string scope, CancellationToken cancellationToken)
     {

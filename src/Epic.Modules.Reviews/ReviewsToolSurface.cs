@@ -24,7 +24,7 @@ internal static class ReviewsToolSurface<TTool> where TTool : class
             ?? throw new InvalidOperationException($"Reviews tool '{method.Name}' must declare its wire name."))).ToArray();
 
     /// <summary>
-    /// Attaches tool UI metadata only when the app resource is available.
+    /// Registers the declared Reviews tools and attaches their visibility when the Workspace app is available.
     /// </summary>
     internal static void Register(IMcpServerBuilder server, string? resourceUri, params string[] visibility) =>
         server.WithTools(s_methods.Select(method =>

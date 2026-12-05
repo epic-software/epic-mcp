@@ -93,12 +93,11 @@ public sealed class GitHubCommentTests : IDisposable
             : path.EndsWith("/replies", StringComparison.Ordinal) ? new { id = 12, in_reply_to_id = 10, pull_request_url = "https://api.github.com/repos/team/repo/pulls/42" } : Response(path, body);
         using GitHubTestConnection connection = Sut;
         var target = new CommentReferenceDto(GitHubTestApi.Identity(), CommentKind.File, "11", "10");
+        // Act
         CommentReferenceDto result = await connection.Comments.ReplyAsync(Origin, target, "Reply", CancellationToken.None);
 
-        // Act
-        (HttpMethod Method, string Path, JsonElement Body) request = _api.Requests.Last();
-
         // Assert
+        (HttpMethod Method, string Path, JsonElement Body) request = await Assert.That(_api.Requests.Where(request => request.Method == HttpMethod.Post)).HasSingleItem();
         await Assert.That(request.Method).IsEqualTo(HttpMethod.Post);
         await Assert.That(request.Path).IsEqualTo("/repos/team/repo/pulls/42/comments/10/replies");
         await Assert.That(request.Body.GetProperty("body").GetString()).IsEqualTo("Reply");
@@ -424,13 +423,13 @@ public sealed class GitHubCommentTests : IDisposable
     }
 
     /// <summary>
-    /// Says that GitHub accepted a post when its answer has no usable id or cannot be parsed, and does not
-    /// send the post again.
+    /// Preserves write uncertainty when GitHub acknowledges a post without confirming its identity and destination.
     /// </summary>
     [Test]
     [Arguments("{}")]
     [Arguments("{\"id\":0}")]
     [Arguments("{\"id\":10}")]
+    [Arguments("{\"id\":10,\"issue_url\":\"https://api.github.com/repos/team/repo/issues/43\"}")]
     [Arguments("not JSON")]
     public async Task Comments_ReportsAnAcceptedPostWhoseAnswerCannotBeRead(string answer)
     {
@@ -453,6 +452,52 @@ public sealed class GitHubCommentTests : IDisposable
         await Assert.That(_api.Requests.Where(request => request.Method == HttpMethod.Post)).HasSingleItem();
     }
 
+    /// <summary>
+    /// Leaves a native reply unconfirmed when the acknowledgement identifies another thread.
+    /// </summary>
+    [Test]
+    public async Task ReplyAsync_AcknowledgementNamesAnotherThread_ReportsUncertainWrite()
+    {
+        const string writePath = "/repos/team/repo/pulls/42/comments/10/replies";
+        _api.Respond = (path, body) => path == writePath
+            ? new { id = 12, in_reply_to_id = 99, pull_request_url = "https://api.github.com/repos/team/repo/pulls/42" }
+            : Response(path, body);
+        using GitHubTestConnection connection = Sut;
+        var target = new CommentReferenceDto(GitHubTestApi.Identity(), CommentKind.File, "10", "10");
+
+        Func<Task> act = () => connection.Comments.ReplyAsync(Origin, target, "Reply", CancellationToken.None);
+
+        PullRequestAccessException error = (await Assert.That(act).ThrowsExactly<PullRequestAccessException>())!;
+        await Assert.That(error.Kind).IsEqualTo(PullRequestFailureKind.InvalidResponse);
+        await Assert.That(error.WriteMayHaveCompleted).IsTrue();
+        (HttpMethod Method, string Path, JsonElement Body) request = await Assert.That(_api.Requests.Where(request => request.Method == HttpMethod.Post)).HasSingleItem();
+        await Assert.That(request.Path).IsEqualTo(writePath);
+        await Assert.That(request.Body.GetProperty("body").GetString()).IsEqualTo("Reply");
+    }
+
+    /// <summary>
+    /// Leaves an edit unconfirmed when the provider acknowledgement identifies another comment.
+    /// </summary>
+    [Test]
+    public async Task EditAsync_AcknowledgementNamesAnotherComment_ReportsUncertainWrite()
+    {
+        const string writePath = "/repos/team/repo/issues/comments/10";
+        _api.Respond = (path, body) => path == writePath && _api.Requests.Last().Method == HttpMethod.Patch
+            ? new { id = 12, issue_url = "https://api.github.com/repos/team/repo/issues/42" }
+            : Response(path, body);
+        using GitHubTestConnection connection = Sut;
+        var target = new CommentReferenceDto(GitHubTestApi.Identity(), CommentKind.General, "10", null);
+
+        Func<Task> act = () => connection.Comments.EditAsync(Origin, target, "Changed", CancellationToken.None);
+
+        PullRequestAccessException error = (await Assert.That(act).ThrowsExactly<PullRequestAccessException>())!;
+        await Assert.That(error.Kind).IsEqualTo(PullRequestFailureKind.InvalidResponse);
+        await Assert.That(error.WriteMayHaveCompleted).IsTrue();
+        (HttpMethod Method, string Path, JsonElement Body) request = await Assert.That(_api.Requests.Where(request => request.Method == HttpMethod.Patch)).HasSingleItem();
+        await Assert.That(request.Path).IsEqualTo(writePath);
+        await Assert.That(request.Body.GetProperty("body").GetString()).IsEqualTo("Changed");
+    }
+
     private static object Response(string path, JsonElement body)
     {
         if (path == "/repos/team/repo/pulls/42")
@@ -464,11 +509,6 @@ public sealed class GitHubCommentTests : IDisposable
         {
             return new[] { new { filename = "src/file.cs", status = "modified", additions = 0, deletions = 0,
                 patch = "@@ -1,5 +1,5 @@\n one\n two\n three\n four\n five" } };
-        }
-
-        if (path is "/repos/team/repo/pulls/comments/10" or "/repos/team/repo/issues/comments/10")
-        {
-            return new { id = 10, pull_request_url = "https://api.github.com/repos/team/repo/pulls/42", issue_url = "https://api.github.com/repos/team/repo/issues/42" };
         }
 
         return new { id = 10, pull_request_url = "https://api.github.com/repos/team/repo/pulls/42", issue_url = "https://api.github.com/repos/team/repo/issues/42" };

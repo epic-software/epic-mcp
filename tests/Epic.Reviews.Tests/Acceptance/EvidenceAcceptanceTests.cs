@@ -12,6 +12,9 @@ using DomainFinding = Epic.Reviews.Domain.Finding;
 
 namespace Epic.Reviews.Tests.Acceptance;
 
+/// <summary>
+/// Pins retained Finding evidence and revision behavior against the Reviews SQLite fixture.
+/// </summary>
 public sealed class EvidenceAcceptanceTests
 {
     private static Task<ReviewsScenario> Sut => ReviewsScenario.CreateAsync();
