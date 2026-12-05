@@ -7,7 +7,7 @@ import { ThemeSwitch } from "@epic/web-ui/components/theme-switch"
 import { DossierActivity } from "./dossier-activity"
 import { dossierPagesByParent, type DossierLink, type DossierPage, type DossierRead, type DossierScope, type DossierSource } from "./dossier-model"
 import { DossierNavigation, type DossierSection } from "./dossier-navigation"
-import { DossierUpload } from "./dossier-upload"
+import { DossierUpload, type DossierUploadDraft } from "./dossier-upload"
 import type { IndexGateway } from "./gateway"
 import type { IndexDocument, IndexFolder } from "./index-navigation"
 import { IndexLayout, type WorkspaceNavigation } from "./index-layout"
@@ -16,7 +16,7 @@ import { IndexMarkdown as Markdown } from "./index-markdown"
 type ContentTarget = { kind: "page"; link: DossierLink } | { kind: "source"; source: DossierSource }
 type Target = ContentTarget | { kind: "activity" | "uploads" }
 
-export function DossierReader({ view, indexTitle, workspaceNavigation, scope, folders, documents, gateway, busy, error, onHome, onBack, onEdit, onNewPage, onUploaded }: {
+export function DossierReader({ view, indexTitle, workspaceNavigation, scope, folders, documents, gateway, busy, error, upload, onUploadChange, onHome, onBack, onEdit, onNewPage, onUploaded }: {
   view: DossierRead
   indexTitle: string
   workspaceNavigation: WorkspaceNavigation
@@ -26,6 +26,8 @@ export function DossierReader({ view, indexTitle, workspaceNavigation, scope, fo
   gateway: IndexGateway
   busy: boolean
   error: string
+  upload?: DossierUploadDraft
+  onUploadChange: (draft: DossierUploadDraft | undefined) => void
   onHome: () => void
   onBack: () => void
   onEdit: () => void
@@ -33,9 +35,8 @@ export function DossierReader({ view, indexTitle, workspaceNavigation, scope, fo
   onUploaded: () => Promise<void>
 }) {
   const [target, setTarget] = useState<Target>()
-  const [uploading, setUploading] = useState(false)
   const pageGroups = useMemo(() => dossierPagesByParent(view.subpages), [view.subpages])
-  const navigationBusy = busy || uploading
+  const navigationBusy = busy || Boolean(upload?.uploading)
   const selectedPage = target?.kind === "page" ? target.link.pageId : undefined
   const selectedSource = target?.kind === "source" ? target.source.id : undefined
   const folderPage = selectedPage !== undefined && pageGroups.has(selectedPage)
@@ -56,8 +57,8 @@ export function DossierReader({ view, indexTitle, workspaceNavigation, scope, fo
     disabled={navigationBusy} onSection={(section) => setTarget(section === "overview" ? undefined : { kind: section })}
     onPage={openPage} onNewPage={() => onNewPage(selectedPage ?? null)} />
   const uploadBox = <DossierUpload scope={scope} folders={folders} gateway={gateway}
-    needsSummary={!view.executiveSummary.trim()} disabled={busy} uploading={uploading}
-    onUploadingChange={setUploading} onUploaded={onUploaded} />
+    needsSummary={!view.executiveSummary.trim()} disabled={busy} pending={upload}
+    onPendingChange={onUploadChange} onUploaded={onUploaded} />
 
   return <IndexLayout sidebar={sidebar} onHome={navigationBusy ? undefined : onHome}
     workspaceNavigation={{ ...workspaceNavigation, disabled: navigationBusy || workspaceNavigation.disabled }}

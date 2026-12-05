@@ -16,7 +16,9 @@ function rawOffset(value: string, normalizedOffset: number) {
   return offset
 }
 
-export function applyMarkdownEdit(previous: string, edit: MarkdownEdit): string {
+export function applyMarkdownEdit(previous: string, edit: MarkdownEdit): string
+export function applyMarkdownEdit(previous: string, edit: MarkdownEdit, offsets: readonly number[]): { value: string; offsets: number[] }
+export function applyMarkdownEdit(previous: string, edit: MarkdownEdit, offsets?: readonly number[]) {
   const normalized = markdownForTextarea(previous)
   if (edit.start < 0 || edit.end < edit.start || edit.end > normalized.length)
     throw new RangeError("The edit is outside the Markdown text.")
@@ -26,7 +28,22 @@ export function applyMarkdownEdit(previous: string, edit: MarkdownEdit): string 
   const suffix = previous.slice(rawEnd)
   const separator = prefix.match(/\r\n|\r|\n/g)?.at(-1)
     ?? suffix.match(/\r\n|\r|\n/)?.[0] ?? previous.match(/\r\n|\r|\n/)?.[0] ?? "\n"
-  return prefix + markdownForTextarea(edit.text).replace(/\n/g, separator) + suffix
+  let inserted = markdownForTextarea(edit.text).replace(/\n/g, separator)
+  // Complete the bare CR before the join so the suffix's LF remains a separate line break.
+  if ((inserted || prefix).endsWith("\r") && suffix.startsWith("\n")) inserted += "\n"
+  const value = prefix + inserted + suffix
+  if (!offsets) return value
+  const delta = inserted.length - (rawEnd - rawStart)
+  const mappedOffsets = offsets.map(offset => {
+    const mapped = value === previous || offset <= rawStart ? offset
+      : offset < rawEnd ? rawStart + inserted.length : offset + delta
+    const crlf = value[mapped - 1] === "\r" && value[mapped] === "\n"
+    const high = value.charCodeAt(mapped - 1)
+    const low = value.charCodeAt(mapped)
+    const surrogatePair = high >= 0xD800 && high <= 0xDBFF && low >= 0xDC00 && low <= 0xDFFF
+    return crlf || surrogatePair ? mapped + 1 : mapped
+  })
+  return { value, offsets: mappedOffsets }
 }
 
 export function resolveTextareaEdit(previous: string, nextValue: string, input: TextareaInput): MarkdownEdit {

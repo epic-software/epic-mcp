@@ -7,6 +7,7 @@ import { Input } from "@epic/web-ui/components/input"
 import { saveDossier } from "./dossier-save"
 import { DossierEditor } from "./dossier-editor"
 import { DossierReader } from "./dossier-reader"
+import type { DossierUploadDraft } from "./dossier-upload"
 import { IndexLayout, type WorkspaceNavigation } from "./index-layout"
 import { newDossier, newPage, type DossierDraft, type DossierEntry, type DossierRead, type DossierScope } from "./dossier-model"
 import type { IndexGateway } from "./gateway"
@@ -22,7 +23,7 @@ function scope(index: KnowledgeIndex, dossierId: string): DossierScope {
 
 type IndexDossiers = { index: KnowledgeIndex } & ({ dossiers: DossierEntry[] } | { error: string })
 
-export function DossierPanel({ sidebar, workspace, workspaceNavigation, activeIndex, indexes, catalog, gateway, onHome, onIndex, onSources, refreshCatalog, onEditingChange }: {
+export function DossierPanel({ sidebar, workspace, workspaceNavigation, activeIndex, indexes, catalog, gateway, uploads, onUploadChange, onHome, onIndex, onSources, refreshCatalog, onEditingChange }: {
   sidebar: ReactNode
   workspace: Workspace
   workspaceNavigation: WorkspaceNavigation
@@ -30,6 +31,8 @@ export function DossierPanel({ sidebar, workspace, workspaceNavigation, activeIn
   indexes: KnowledgeIndex[]
   catalog: IndexCatalog
   gateway: IndexGateway
+  uploads: ReadonlyMap<string, DossierUploadDraft>
+  onUploadChange: (key: string, draft: DossierUploadDraft | undefined) => void
   onHome: () => void
   onIndex: (index: KnowledgeIndex) => void
   onSources: (index: KnowledgeIndex) => void
@@ -155,9 +158,11 @@ export function DossierPanel({ sidebar, workspace, workspaceNavigation, activeIn
   if (opened) {
     const { index, view } = opened
     const { folders, documents } = indexDocuments(catalog, index)
-    return <DossierReader key={view.dossier.id} view={view} indexTitle={index.title}
+    const uploadKey = indexKey(index) + "/" + view.dossier.id
+    return <DossierReader key={uploadKey} view={view} indexTitle={index.title}
       workspaceNavigation={workspaceCrumb} scope={scope(index, view.dossier.id)}
       folders={folders} documents={documents} gateway={gateway} busy={busy} error={error}
+      upload={uploads.get(uploadKey)} onUploadChange={(draft) => onUploadChange(uploadKey, draft)}
       onHome={onHome} onBack={() => onIndex(index)}
       onEdit={() => void edit(index, view.dossier)} onNewPage={(parent) => void edit(index, view.dossier, parent)}
       onUploaded={() => refreshDossier(index, view.dossier.id)} />

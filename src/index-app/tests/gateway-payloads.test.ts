@@ -23,8 +23,9 @@ const valid: Record<string, unknown> = {
   index_dossier_read: { dossier: entry, executiveSummary: "Summary", mainPage: page,
     subpages: [{ pageId: "subpage", revisionId: "subpage-revision", title: "Details", whenToRead: "", parentPageId: null, hasContent: true }],
     sources: [{ id: "abcdefgh", originalFileName: "Evidence.md", size: 8, digest: "AB12" }] },
-  index_dossier_activity: { revisions: [{ revisionId: "revision", sequence: 2, createdAtUtc: "2026-11-12T10:00:00+00:00",
-    changes: [{ kind: "titleUpdated", subject: "Design" }, { kind: "summaryUpdated", subject: null }] }], nextBeforeSequence: null },
+  index_dossier_activity: { revisions: [{ revisionId: "revision", sequence: 2, createdAtUtc: "2026-12-04T15:00:00.1234567+01:00",
+    changes: [{ kind: "titleUpdated", subject: "Design" }, { kind: "summaryUpdated", subject: null }] },
+    { revisionId: "original", sequence: 1, createdAtUtc: null, changes: [] }], nextBeforeSequence: null },
   index_dossier_page_read: page,
   index_dossier_source_read: { markdown: "Source" },
   // A top-level page has no parentPageId member at all.
@@ -54,10 +55,13 @@ const operations: Record<string, (gateway: Gateway) => Promise<unknown>> = {
   index_dossier_source_read: gateway => gateway.call("dossierSource"),
   index_dossier_edit: gateway => gateway.call("dossierEdit"),
   index_dossier_save: gateway => gateway.call("dossierSave"),
-  index_dossier_upload: gateway => gateway.call("dossierUpload"),
+  index_dossier_upload: gateway => gateway.call("dossierUpload", { dossierId: entry.id, uploadRevisionId: entry.revisionId }),
   index_create: gateway => gateway.call("create"),
   index_folder_create: gateway => gateway.call("createFolder"),
-  index_upload: gateway => gateway.call("upload"),
+  index_upload: gateway => gateway.call("upload", {
+    uploadId: "upload", workspaceId: index.workspaceId, shortKey: index.shortKey, folderId: folder.id, fileName: "Evidence.md",
+    contentBase64: Buffer.from("Evidence").toString("base64"),
+  }),
   index_document_summary_request: gateway => gateway.call("requestSummary"),
   index_document_summary_status: gateway => gateway.call("summaryStatus"),
 }

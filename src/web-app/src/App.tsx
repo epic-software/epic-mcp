@@ -61,13 +61,15 @@ function resolvePage(id: string): PageViewModel {
   return { id: "not-found", title: "Page not found", breadcrumbs: [{ title: "Page not found" }] }
 }
 
-export function App({ gateway, workspace, workspaces, onSelectWorkspace, reviewsAvailable, displayControl }: {
+export type WorkspaceDetailNavigation = { from: string; to: string }
+
+export function App({ gateway, workspace, workspaces, onSelectWorkspace, reviewsAvailable, renderDisplayControl }: {
   gateway: WorkspaceGateway
   workspace?: WorkspaceIdentity
   workspaces: WorkspaceIdentity[]
-  onSelectWorkspace: (workspace: WorkspaceIdentity) => void
+  onSelectWorkspace: (workspace: WorkspaceIdentity, navigation?: WorkspaceDetailNavigation) => void
   reviewsAvailable: boolean
-  displayControl?: ReactNode
+  renderDisplayControl?: (navigation?: WorkspaceDetailNavigation) => ReactNode
 }) {
   const navigation = workspaceShell(viewModel, workspace)
   const [changesNavigation, setChangesNavigation] = useState<ChangesNavigation>()
@@ -138,17 +140,18 @@ export function App({ gateway, workspace, workspaces, onSelectWorkspace, reviews
     window.scrollTo({ top: 0, left: 0 })
   }, [pageId])
 
+  const returnTo = pullRequestRoute ? "#repositories" : record ? collectionHref(reviewCollection) : undefined
+  const detailNavigation = returnTo ? { from: window.location.hash, to: returnTo } : undefined
+
   function selectWorkspace(id: string) {
     const selected = workspaces.find(item => item.id === id)
     if (!selected || selected.id === workspace?.id) return
-    if (pullRequestRoute) window.location.hash = "#repositories"
-    if (record) window.location.hash = collectionHref(reviewCollection)
-    onSelectWorkspace(selected)
+    onSelectWorkspace(selected, detailNavigation)
   }
 
   return (
     <AppShell viewModel={navigation} page={page} workspaceNavigation={{ current: workspace, workspaces, onSelect: selectWorkspace }} displayControl={<>
-      {displayControl}
+      {renderDisplayControl?.(detailNavigation)}
       {record && recordIds.length > 0 && <ReviewDetailNavigation {...record} ids={recordIds} />}
     </>}>
       {pageId === "settings" ? <SettingsPage gateway={gateway} />

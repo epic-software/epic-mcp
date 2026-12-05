@@ -54,6 +54,151 @@ test("saved dossier survives a failed read and the next edit uses its new baseli
   expect(baselines[0]).not.toBe(baselines[1])
 })
 
+test("Markdown edits, undo and redo keep the claim at its passage using raw offsets", async ({ page }) => {
+  await page.goto("/?mode=pinned-dossier")
+  await page.getByText("Pinned claims", { exact: true }).click()
+  const offset = page.getByRole("spinbutton", { name: "Offset" })
+  const markdown = page.getByRole("textbox", { name: "Markdown", exact: true })
+  await markdown.focus()
+  await markdown.evaluate((node: HTMLTextAreaElement) => node.setSelectionRange(0, 0))
+  await page.keyboard.insertText("X\n")
+  await expect(offset).toHaveValue("6")
+  await markdown.press("ControlOrMeta+z")
+  await expect(offset).toHaveValue("3")
+  await markdown.press("ControlOrMeta+Shift+z")
+  await expect(offset).toHaveValue("6")
+  await page.getByRole("button", { name: "Save dossier", exact: true }).click()
+  const saved = page.getByLabel("Submitted main page")
+  await expect(saved).toContainText('"offset":6')
+  expect(JSON.parse(await saved.innerText()).markdown).toBe("X\r\nA\r\nB")
+})
+
+test("closing a mixed Markdown gap keeps both breaks, the pin, and undo", async ({ page }) => {
+  await page.goto("/?mode=pinned-dossier&mixedEndings")
+  await page.getByText("Pinned claims", { exact: true }).click()
+  const offset = page.getByRole("spinbutton", { name: "Offset" })
+  const markdown = page.getByRole("textbox", { name: "Markdown", exact: true })
+  await markdown.evaluate((node: HTMLTextAreaElement) => { node.focus(); node.setSelectionRange(2, 3) })
+  await markdown.press("Delete")
+  await expect(markdown).toHaveValue("A\n\nB")
+  await expect(offset).toHaveValue("4")
+  await markdown.press("ControlOrMeta+z")
+  await expect(markdown).toHaveValue("A\nX\nB")
+  await markdown.press("ControlOrMeta+Shift+z")
+  await expect(markdown).toHaveValue("A\n\nB")
+  await page.getByRole("button", { name: "Save dossier", exact: true }).click()
+  const saved = page.getByLabel("Submitted main page")
+  await expect(saved).toContainText('"offset":4')
+  expect(JSON.parse(await saved.innerText()).markdown).toBe("A\r\n\nB")
+})
+
+test("manually adjusting a pin adds an undo step and preserves the earlier text edit", async ({ page }) => {
+  await page.goto("/?mode=pinned-dossier")
+  await page.getByText("Pinned claims", { exact: true }).click()
+  const offset = page.getByRole("spinbutton", { name: "Offset" })
+  const markdown = page.getByRole("textbox", { name: "Markdown", exact: true })
+  await markdown.evaluate((node: HTMLTextAreaElement) => { node.focus(); node.setSelectionRange(0, 0) })
+  await page.keyboard.insertText("X")
+  await expect(offset).toHaveValue("4")
+  await offset.fill("1")
+  await markdown.press("ControlOrMeta+z")
+  await expect(offset).toHaveValue("4")
+  await expect(markdown).toHaveValue("XA\nB")
+  await markdown.press("ControlOrMeta+z")
+  await expect(offset).toHaveValue("3")
+  await expect(markdown).toHaveValue("A\nB")
+  await markdown.press("ControlOrMeta+Shift+z")
+  await markdown.press("ControlOrMeta+Shift+z")
+  await expect(markdown).toHaveValue("XA\nB")
+  await expect(offset).toHaveValue("1")
+})
+
+test("removing one of two pins preserves text undo and redo for the surviving claim", async ({ page }) => {
+  await page.goto("/?mode=pinned-dossier&twoPins")
+  await page.getByText("Pinned claims", { exact: true }).click()
+  const offsets = page.getByRole("spinbutton", { name: "Offset" })
+  const markdown = page.getByRole("textbox", { name: "Markdown", exact: true })
+  await markdown.evaluate((node: HTMLTextAreaElement) => { node.focus(); node.setSelectionRange(0, 0) })
+  await page.keyboard.insertText("X")
+  await expect(markdown).toHaveValue("XA\nB")
+  await expect(offsets.nth(1)).toHaveValue("4")
+  await offsets.first().fill("2")
+  await page.getByRole("button", { name: "Remove pinned claim" }).first().click()
+  await expect(offsets).toHaveCount(1)
+  await markdown.press("ControlOrMeta+z")
+  await expect(markdown).toHaveValue("A\nB")
+  await expect(offsets).toHaveValue("3")
+  await markdown.press("ControlOrMeta+Shift+z")
+  await expect(markdown).toHaveValue("XA\nB")
+  await expect(offsets).toHaveValue("4")
+  await expect(offsets).toHaveCount(1)
+})
+
+test("removing an invalid Markdown file keeps the remaining dossier batch", async ({ page }) => {
+  await page.goto("/?mode=dossier-batch")
+  await page.getByRole("button", { name: /Drop Markdown files here or click to browse/ }).click()
+  await page.getByLabel("Markdown files").setInputFiles([
+    { name: "First.md", mimeType: "text/markdown", buffer: Buffer.from("# First") },
+    { name: "Invalid.md", mimeType: "text/markdown", buffer: Buffer.from([255]) },
+    { name: "Last.md", mimeType: "text/markdown", buffer: Buffer.from("# Last") },
+  ])
+  await page.getByRole("button", { name: "Upload", exact: true }).click()
+  await expect(page.getByRole("alert")).toContainText("Invalid.md")
+  await expect(page.getByLabel("Saved files")).toHaveText('["First.md"]')
+  await page.getByRole("button", { name: "Remove Invalid.md", exact: true }).click()
+  await expect(page.getByRole("list", { name: "Files to upload" })).toHaveText("Last.md")
+  await page.getByRole("button", { name: "Upload", exact: true }).click()
+  await expect(page.getByLabel("Saved files")).toHaveText('["First.md","Last.md"]')
+})
+
+test("a mixed dossier drop keeps valid Markdown queued after an unsupported file", async ({ page }) => {
+  await page.goto("/?mode=dossier-batch")
+  const data = await page.evaluateHandle(() => {
+    const transfer = new DataTransfer()
+    transfer.items.add(new File(["# First"], "First.md"))
+    transfer.items.add(new File(["Unsupported"], "Invalid.txt"))
+    transfer.items.add(new File(["# Last"], "Last.md"))
+    return transfer
+  })
+  await page.getByRole("button", { name: /Drop Markdown files here or click to browse/ }).dispatchEvent("drop", { dataTransfer: data })
+  await expect(page.getByRole("alert")).toContainText("Invalid.txt")
+  await expect(page.getByLabel("Saved files")).toHaveText('["First.md"]')
+  await page.getByRole("button", { name: "Remove Invalid.txt" }).click()
+  await page.getByRole("button", { name: "Upload", exact: true }).click()
+  await expect(page.getByLabel("Saved files")).toHaveText('["First.md","Last.md"]')
+})
+
+test("a dispatched dossier upload retries the exact request even when its file can no longer be read", async ({ page }) => {
+  await page.addInitScript(() => {
+    const read = File.prototype.arrayBuffer
+    let retryReads = 0
+    File.prototype.arrayBuffer = function () {
+      if (this.name === "Retry.md" && ++retryReads > 1) return Promise.reject(new Error("File is no longer available"))
+      return read.call(this)
+    }
+  })
+  await page.goto("/?mode=dossier-batch&rejectRetry")
+  await page.getByRole("button", { name: /Drop Markdown files here or click to browse/ }).click()
+  await page.getByLabel("Markdown files").setInputFiles({ name: "Retry.md", mimeType: "text/markdown", buffer: Buffer.from("# Retry") })
+  await page.getByRole("button", { name: "Upload", exact: true }).click()
+  await expect(page.getByRole("alert")).toContainText("Publication could not be confirmed")
+  await expect(page.getByRole("button", { name: "Remove Retry.md", exact: true })).toHaveCount(0)
+  const dialog = page.getByRole("dialog", { name: "Upload dossier documents" })
+  await dialog.getByRole("button", { name: "Pause upload", exact: true }).click()
+  await expect(dialog).toBeHidden()
+  await page.getByRole("button", { name: "Resume upload", exact: true }).click()
+  await dialog.getByRole("button", { name: "Retry upload", exact: true }).click()
+  await expect(dialog.getByRole("alert")).toContainText("Upload access denied.")
+  await expect(dialog.getByRole("button", { name: "Remove Retry.md", exact: true })).toHaveCount(0)
+  await dialog.getByRole("button", { name: "Pause upload", exact: true }).click()
+  await page.getByRole("button", { name: "Resume upload", exact: true }).click()
+  await dialog.getByRole("button", { name: "Retry upload", exact: true }).click()
+  const requests = page.getByLabel("Upload requests")
+  await expect.poll(async () => JSON.parse(await requests.innerText()).length).toBe(3)
+  const [first, second, third] = JSON.parse(await requests.innerText())
+  expect([second, third]).toEqual([first, first])
+})
+
 test("a presentation callback failure cannot reopen a committed dossier form", async ({ page }) => {
   const errors: string[] = []
   page.on("pageerror", error => errors.push(error.message))
@@ -101,6 +246,46 @@ for (const failRead of [false, true]) test("upload replay retains authoritative 
   await expect(page.getByRole("heading", { name: "Foreign title", exact: true })).toBeVisible()
   await expect(page.getByRole("article")).toContainText("Foreign bytes")
 })
+
+for (const replay of ["committed", "conflict", "size"]) {
+  test(`a document upload resumes the original request after a lost reply (${replay})`, async ({ page }) => {
+    await page.goto("/?mode=upload&replay=" + replay)
+    await page.getByRole("button", { name: "Sources", exact: true }).first().click()
+    await page.getByRole("button", { name: "Upload", exact: true }).click()
+    const dialog = page.getByRole("dialog", { name: "Upload Markdown" })
+    await dialog.getByLabel("Markdown file", { exact: true }).setInputFiles({
+      name: "Evidence.md", mimeType: "text/markdown", buffer: Buffer.from("# Evidence"),
+    })
+    await dialog.getByRole("button", { name: "Upload Markdown", exact: true }).click()
+    await expect(dialog.getByRole("alert")).toHaveText("Upload reply was lost.")
+    await dialog.getByRole("button", { name: "Pause upload" }).click()
+    await expect(dialog).toBeHidden()
+    await page.getByRole("button", { name: "Resume upload" }).click()
+    await expect(dialog.getByLabel("Markdown file", { exact: true })).toHaveCount(0)
+    await dialog.getByRole("button", { name: "Retry upload" }).click()
+    if (replay === "size") {
+      await expect(dialog.getByRole("alert")).toContainText("receipt for a different file upload")
+      await expect(dialog.getByLabel("Markdown file", { exact: true })).toHaveCount(0)
+      await dialog.getByRole("button", { name: "Retry upload" }).click()
+    }
+    if (replay === "conflict") {
+      await expect(dialog.getByRole("alert")).toContainText("filename already exists")
+      await dialog.getByLabel("Markdown file", { exact: true }).setInputFiles({
+        name: "Replacement.md", mimeType: "text/markdown", buffer: Buffer.from("# Replacement"),
+      })
+      await dialog.getByRole("button", { name: "Upload Markdown", exact: true }).click()
+    }
+    await expect(dialog).toBeHidden()
+    await expect(page.getByRole("heading", { name: "Current title", exact: true })).toBeVisible()
+    await page.getByRole("button", { name: "Inspect uploads" }).click()
+    const { requests } = JSON.parse(await page.getByLabel("Upload operations").innerText())
+    expect(requests[1]).toEqual(requests[0])
+    expect(requests.map((request: { fileName: string }) => request.fileName))
+      .toEqual(replay === "conflict" ? ["Evidence.md", "Evidence.md", "Replacement.md"]
+        : replay === "size" ? ["Evidence.md", "Evidence.md", "Evidence.md"] : ["Evidence.md", "Evidence.md"])
+    if (replay === "size") expect(requests[2]).toEqual(requests[0])
+  })
+}
 
 test("native IME composition preserves mixed endings and groups undo into one raw edit", async ({ page }) => {
   await page.goto("/")

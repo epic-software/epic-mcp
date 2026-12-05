@@ -57,7 +57,7 @@ internal sealed partial class IndexTools
     public CallToolResult UploadDossierSource(Guid workspaceId, string shortKey, Guid dossierId, Guid uploadRevisionId,
         Guid? folderId, string fileName, string contentBase64, string? title, string? executiveSummary = null,
         CancellationToken cancellationToken = default) =>
-        Run(IndexActions.Write, () => dossiers.UploadDossierSource(workspaceId, shortKey, dossierId, uploadRevisionId,
+        RunUpload(() => dossiers.UploadDossierSource(workspaceId, shortKey, dossierId, uploadRevisionId,
             folderId, fileName, contentBase64, title, executiveSummary, cancellationToken));
 
     /// <summary>

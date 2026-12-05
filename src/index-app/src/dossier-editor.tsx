@@ -12,6 +12,8 @@ import { dossierDraftForSave, makeMainPage, newPage, pageParentOptions, removeDo
 import { MarkdownTextarea } from "./markdown-textarea"
 import type { IndexDocument } from "./index-navigation"
 
+type ClaimEmbed = PageLinkDraft["page"]["embeds"][number]
+
 export function DossierEditor({ initial, focusPageId, documents, onSave, onSaved, onCancel }: {
   initial: DossierDraft
   focusPageId?: string
@@ -29,6 +31,23 @@ export function DossierEditor({ initial, focusPageId, documents, onSave, onSaved
   const [error, setError] = useState("")
   const [receipt, setReceipt] = useState<DossierEntry>()
   const attempt = useRef<{ payload: string; id: string }>(null)
+  const pinIdentities = useRef({ keys: new WeakMap<ClaimEmbed, number>(), next: 0 })
+
+  function pinKey(embed: ClaimEmbed) {
+    const identities = pinIdentities.current
+    const key = identities.keys.get(embed)
+    if (key !== undefined) return key
+    const assigned = identities.next++
+    identities.keys.set(embed, assigned)
+    return assigned
+  }
+
+  function withOffset(embed: ClaimEmbed, offset: number): ClaimEmbed {
+    if (embed.offset === offset) return embed
+    const updated = { ...embed, offset }
+    pinIdentities.current.keys.set(updated, pinKey(embed))
+    return updated
+  }
 
   function editPage(position: number, update: (value: PageLinkDraft) => PageLinkDraft) {
     setPages((current) => current.map((value, index) => index === position ? update(value) : value))
@@ -125,11 +144,14 @@ export function DossierEditor({ initial, focusPageId, documents, onSave, onSaved
         <div className="space-y-2">
           <Label htmlFor={page.id + "-markdown"}>Markdown</Label>
           <MarkdownTextarea id={page.id + "-markdown"} className="min-h-32 font-mono" value={page.markdown}
-            onValueChange={markdown => editPage(position, value => ({ ...value, page: { ...value.page, markdown } }))} />
+            pins={page.embeds.map(embed => ({ key: pinKey(embed), offset: embed.offset }))}
+            onValueChange={(markdown, offsets) => editPage(position, value => ({ ...value, page: {
+              ...value.page, markdown, embeds: value.page.embeds.map((embed, index) => withOffset(embed, offsets[index])),
+            } }))} />
           {page.embeds.length > 0 && <details className="space-y-2 rounded-md border p-3">
             <summary className="cursor-pointer text-sm font-medium">Pinned claims</summary>
-            <p className="text-xs text-muted-foreground">Adjust the insertion offsets after editing Markdown. Offsets start at 0.</p>
-            {page.embeds.map((embed, embedIndex) => <div key={embedIndex} className="flex flex-wrap items-end gap-2">
+            <p className="text-xs text-muted-foreground">Claims follow the Markdown as you edit. You can also adjust their insertion offsets, which start at 0.</p>
+            {page.embeds.map((embed, embedIndex) => <div key={pinKey(embed)} className="flex flex-wrap items-end gap-2">
               <p className="min-w-0 flex-1 basis-48 wrap-anywhere text-sm">{initial.statements.find((claim) => claim.revisionId === embed.statementRevisionId)?.markdown}</p>
               <div className="space-y-1">
                 <Label htmlFor={page.id + "-offset-" + embedIndex}>Offset</Label>
@@ -137,7 +159,7 @@ export function DossierEditor({ initial, focusPageId, documents, onSave, onSaved
                   className="w-24" onChange={(event) => {
                     const offset = Number(event.target.value)
                     editPage(position, (value) => ({ ...value, page: {
-                      ...value.page, embeds: value.page.embeds.map((claim, index) => index === embedIndex ? { ...claim, offset } : claim),
+                      ...value.page, embeds: value.page.embeds.map((claim, index) => index === embedIndex ? withOffset(claim, offset) : claim),
                     } }))
                   }} required />
               </div>
