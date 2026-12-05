@@ -1029,6 +1029,35 @@ for (const timestamp of ["2026-11-12T12:00:00.1234002+01:00", "2026-11-12T12:00:
   })
 }
 
+test("a newer Finding detail within the same millisecond is accepted without another read", async () => {
+  const pending = deferred<FindingDetail>()
+  const newerOverview = { ...nextFindingDetail.summary, updatedAt: "2026-11-12T12:00:00.1234002+01:00" }
+  const newestRevision = { ...nextFindingRevision, id: "newest", title: "Latest concern" }
+  const newest: FindingDetail = {
+    ...nextFindingDetail,
+    summary: { ...newerOverview, revision: newestRevision, updatedAt: "2026-11-12T11:00:00.1234003Z" },
+    currentRevision: { ...evidence, ...newestRevision },
+  }
+  let overview = finding
+  let reads = 0
+  const feed = createReviewFeed({
+    readReviewOverview: async () => findingOverview(overview), readFindingDetail: async () => ++reads === 1 ? pending.promise : newest,
+    readFlagDetail: unused, decideFlag: unused, postFindingComment: unused, readFindingIssueTarget: unused, openFindingIssue: unused,
+  })
+  try {
+    await feed.start()
+    const reading = feed.readDetail("Finding", finding.id)
+    overview = newerOverview
+    await feed.loadMore()
+    assert.equal(projectedFinding(feed).id, newerOverview.revision.id)
+    pending.resolve(newest)
+    await reading
+    assert.equal(projectedFinding(feed).id, newestRevision.id)
+    assert.equal(projectedFinding(feed).evidenceLoaded, true)
+    assert.equal(reads, 1)
+  } finally { feed.dispose() }
+})
+
 test("a bookmarked Finding uses its pending detail when the first overview agrees", async () => {
   const overview = deferred<ReviewSnapshot>()
   const pending = deferred<FindingDetail>()
