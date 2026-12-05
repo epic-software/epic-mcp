@@ -6,7 +6,22 @@ Start with the [security policy](../SECURITY.md) for private reporting.
 
 - Connect Epic’s stdio host only to trusted clients.
 - If you enable the HTTP UI, bind it to a loopback HTTP URL and use an `MCP_UI_TOKEN` with at least 32 characters. The UI binds only the loopback IP and port selected by `MCP_UI_URL`. Keep the token private. Review the security impact before exposing the UI through a proxy.
-- Protect local SQLite files, backups, logs, and test fixtures. Keep real credentials and personal data out of support material.
+- Protect local SQLite files, backups, logs, and test fixtures. Keep real credentials and personal data out of support material. On Linux and macOS a database or backup that Epic creates is readable by its owner only. A database from an earlier release keeps its mode until the Linux installer runs again, which removes group and other access from it and from its backups. [Database policy](../tests/Epic.ContractTests/DatabaseConnectionPolicyTests.cs)
+
+## Tools that write for you
+
+- Tools declared for the app view alone, such as posting a pull request comment, opening an issue, deciding a Flag, registering folders and saving settings, are neither listed to nor callable by a client that did not declare MCP Apps support. Such a client hands every listed tool to the model. A client that does declare MCP Apps is trusted to keep these tools away from the model, as the extension requires. [Tool boundary](../tests/Epic.Process.Tests/WorkspaceAppTests.cs)
+- `reviews.publish` covers every write to Azure DevOps or GitHub. Leave it out of `MCP_ALLOWED_ACTIONS` on a host that should never post.
+
+## Registered checkouts
+
+Register only folders you trust. Epic reads a checkout with Git and applies these limits to every read:
+
+- Git does not receive the host's `EPIC_` and `MCP_` settings, which include provider tokens.
+- A filter driver from the checkout's own configuration does not run. A driver from your user or system configuration, such as Git LFS after `git lfs install`, stays active. A checkout that configures a driver for itself, such as git-crypt, shows the stored content of the affected files.
+- Signature display is off, so the signature program the checkout names does not start.
+
+[Checkout hardening](../tests/Epic.ContractTests/GitCheckoutHardeningTests.cs)
 
 ## Limit host access
 
