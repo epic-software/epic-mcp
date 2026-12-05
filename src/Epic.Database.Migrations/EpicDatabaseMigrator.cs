@@ -72,7 +72,7 @@ public static class EpicDatabaseMigrator
     {
         cancellationToken.ThrowIfCancellationRequested();
         var connection = (SqliteConnection)db.Database.GetDbConnection();
-        Directory.CreateDirectory(Path.GetDirectoryName(connection.DataSource)!);
+        EpicDatabase.CreatePrivateFile(connection.DataSource);
         using var deadline = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken);
         deadline.CancelAfter(TimeSpan.FromSeconds(45));
         try

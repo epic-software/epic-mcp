@@ -1,5 +1,8 @@
 #!/bin/sh
 set -eu
+# The database holds pull request content. Keep what this installer creates private to the user.
+user_umask=$(umask)
+umask 077
 
 version=
 beta=0
@@ -37,6 +40,8 @@ case "$database" in "$base"|"$base"/*) echo 'Keep EPIC_DATABASE outside the epic
 current=$base/current
 lock=$base/.install-lock
 mkdir -p "$base"
+# An installation directory from an earlier installer may still be open to other users.
+chmod go-rwx "$base"
 mkdir "$lock" 2>/dev/null || { echo "Another installation is active. If interrupted, stop Epic and remove $lock before retrying." >&2; exit 1; }
 stage=
 database_stage=
@@ -96,13 +101,15 @@ else
   contents=$stage/contents
   mkdir "$contents"
   tar -xzf "$stage/$asset" -C "$contents"
+  # Run as root, tar gives the directory the mode stored in the archive and ignores the umask.
+  chmod go-rwx "$contents"
   for file in Epic.Mcp.Host Epic.Database.Migrations Epic.Workspace.Contracts.dll Epic.Reviews.Contracts.dll libe_sqlite3.so; do
     [ -f "$contents/$file" ] || { echo "Invalid release bundle: missing $file." >&2; exit 1; }
   done
   for module in Workspace Index WorkspaceCatalog Reviews; do
     [ -f "$contents/Epic.Modules.$module.dll" ] || { echo "Invalid release bundle: missing $module module." >&2; exit 1; }
   done
-  chmod +x "$contents/Epic.Mcp.Host" "$contents/Epic.Database.Migrations"
+  chmod u+x "$contents/Epic.Mcp.Host" "$contents/Epic.Database.Migrations"
   printf '%s\r\n' "$version" > "$contents/VERSION"
   printf '%s\r\n' "$database" > "$contents/DATABASE"
   echo '[3/4] Preparing a database copy. Stop all clients using Epic before updating.'
@@ -128,6 +135,12 @@ else
   printf 'Installed %s at %s\n' "$version" "$current"
   [ "$database_moved" -eq 0 ] || printf 'Previous database: %s\n' "$database_backup"
 fi
+# A database or backup written by an earlier installer keeps the mode it was created with. Close those too.
+for file in "$database" "$database".previous-*; do
+  [ ! -f "$file" ] || chmod go-rwx "$file" || printf 'Could not restrict access to %s\n' "$file" >&2
+done
+# Client tools run below with the caller's own umask.
+umask "$user_umask"
 printf 'Database: %s\n' "$database"
 modules=reviews,index,workspace-catalog
 host=$current/Epic.Mcp.Host
