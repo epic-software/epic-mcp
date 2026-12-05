@@ -1,3 +1,4 @@
+using System.ComponentModel;
 using System.Globalization;
 using Epic.Reviews.Contracts.Repositories;
 using Epic.Workspace.Contracts;
@@ -7,7 +8,9 @@ namespace Epic.Reviews.Contracts.PullRequests;
 /// <summary>
 /// Keeps external and numeric references scoped to their provider repository.
 /// </summary>
-public sealed record PullRequestLocatorDto(ProviderRepositoryDto Repository, string Reference)
+public sealed record PullRequestLocatorDto(
+    [property: Description("The provider repository the pull request belongs to.")] ProviderRepositoryDto Repository,
+    [property: Description("Epic's reference of the pull request in that repository: number: followed by its number, or external: followed by the provider's own reference.")] string Reference)
 {
     private const string NumberPrefix = "number:";
     private const string ExternalPrefix = "external:";

@@ -13,9 +13,9 @@ namespace Epic.Reviews;
 /// </summary>
 public sealed record RegisterFlag(
     [property: Description("Stable caller-generated Flag ID. The initial evidence revision ID is flag- followed by this ID.")] string FlagId,
-    Guid WorkspaceId,
-    Guid RepositoryId,
-    string Title,
+    [property: Description("ID of the workspace the repository is registered in, from workspace_catalog.")] Guid WorkspaceId,
+    [property: Description("ID of the registered repository you reviewed, from workspace_catalog.")] Guid RepositoryId,
+    [property: Description("Short title of the concern.")] string Title,
     [property: Description("State the concern and its concrete consequence.")] string ShortDescription,
     [property: Description("Identify who raised the Flag.")] string RaisedBy,
     [property: Description("Full Git commit SHA where the concern was found.")] string Commit,
@@ -56,7 +56,13 @@ public sealed record RegisterFlag(
 /// <summary>
 /// Confirms which raised observation was retained.
 /// </summary>
-public sealed record RegisteredFlag(string Id, string DisplayId, string Status, string Title, string Severity, string RevisionId);
+public sealed record RegisteredFlag(
+    [property: Description("Retained ID of the Flag; the flagId that was sent.")] string Id,
+    [property: Description("Display ID people use, such as FLG-0001.")] string DisplayId,
+    [property: Description("State of the Flag: Raised until a person decides it.")] string Status,
+    [property: Description("Short title of the concern.")] string Title,
+    [property: Description("Critical, High, Medium or Low.")] string Severity,
+    [property: Description("ID of the evidence revision the Flag was raised with.")] string RevisionId);
 
 /// <summary>
 /// Turns the report text of a Flag command into the exact bytes a revision retains.

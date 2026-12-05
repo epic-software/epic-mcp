@@ -1,3 +1,4 @@
+using System.ComponentModel;
 using System.Text.Json.Serialization;
 
 namespace Epic.Reviews.Contracts;
@@ -31,7 +32,12 @@ public sealed record DecideFlag(Guid WorkspaceId, string FlagId, string Expected
 /// <summary>
 /// Returns original provenance on replay; FindingId is present only for acceptance.
 /// </summary>
-public sealed record FlagDecisionReceipt(string FlagId, FlagVerdict Verdict, string? FindingId, string DecidedBy, DateTimeOffset DecidedAt);
+public sealed record FlagDecisionReceipt(
+    [property: Description("Retained ID of the decided Flag.")] string FlagId,
+    [property: Description("Accepted or Dismissed.")] FlagVerdict Verdict,
+    [property: Description("Retained ID of the Finding an acceptance established; null for a dismissal.")] string? FindingId,
+    [property: Description("Who decided.")] string DecidedBy,
+    [property: Description("When the decision was made, as an ISO 8601 time.")] DateTimeOffset DecidedAt);
 
 /// <summary>
 /// Owns decision policy independently of storage and transport.
