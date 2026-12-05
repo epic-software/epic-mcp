@@ -17,7 +17,7 @@ import { createIndexSources } from "./index-sources"
 import { IndexLayout, type WorkspaceNavigation } from "./index-layout"
 import { UploadedMarkdown } from "./index-markdown"
 import { cleanMarkdown, documentTitle, MarkdownDropzone, prepareMarkdownUpload } from "./markdown-upload"
-import { attemptUpload, createUploadRequest, type UploadRequest, type UploadResult } from "./upload-attempt"
+import { attemptUpload, createUploadRequest, type UploadRequest } from "./upload-attempt"
 import { DossierPanel } from "./dossier-panel"
 import type { DossierUploadDraft } from "./dossier-upload"
 
