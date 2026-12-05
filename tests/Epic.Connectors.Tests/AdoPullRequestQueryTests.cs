@@ -70,6 +70,33 @@ public sealed class AdoPullRequestQueryTests : IDisposable
     }
 
     /// <summary>
+    /// Keeps provider continuation pages in commit evidence and rejects a repeated token.
+    /// </summary>
+    [Test]
+    [Arguments(false)]
+    [Arguments(true)]
+    public async Task Details_ReadsCommitPagesOrRejectsRepeatedContinuation(bool repeated)
+    {
+        _api.CommitPages = token => token is null
+            ? new([new() { CommitId = "head", Author = new() { Name = "Author" } }], "next")
+            : new([new() { CommitId = "previous", Author = new() { Name = "Author" } }], repeated ? "next" : null);
+
+        if (repeated)
+        {
+            PullRequestAccessException? failure = await Assert.That(() =>
+                Sut.GetDetailsAsync(AdoTestApi.Origin, AdoTestApi.Identity, CancellationToken.None)).ThrowsExactly<PullRequestAccessException>();
+            await Assert.That(failure!.Kind).IsEqualTo(PullRequestFailureKind.InvalidResponse);
+        }
+        else
+        {
+            (_, PullRequestEvidenceDto evidence) = await Sut.GetDetailsAsync(AdoTestApi.Origin, AdoTestApi.Identity, CancellationToken.None);
+            await Assert.That(evidence.Commits.Select(commit => commit.Id)).IsEquivalentTo(new[] { "head", "previous" }, CollectionOrdering.Matching);
+        }
+
+        await Assert.That(_api.Connections.Single().CommitContinuations).IsEquivalentTo(new string?[] { null, "next" }, CollectionOrdering.Matching);
+    }
+
+    /// <summary>
     /// Stamps the list, the preview and the detail with the time of the connector's clock.
     /// </summary>
     [Test]

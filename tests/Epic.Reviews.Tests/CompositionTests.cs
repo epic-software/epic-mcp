@@ -65,11 +65,10 @@ public sealed class CompositionTests
         await using ReviewsScenario scenario = await Sut;
         var services = new ServiceCollection();
         services.AddSingleton<IWorkspaceCatalogQueryService>(scenario.Catalog);
-        IWorkspaceRepositoryAssignments expected = scenario.Catalog;
+        ScenarioCatalog expected = useOverride ? new ScenarioCatalog() : scenario.Catalog;
         if (useOverride)
         {
-            expected = new ScenarioCatalog();
-            services.AddSingleton(expected);
+            services.AddSingleton<IWorkspaceRepositoryAssignments>(expected);
         }
 
         services.AddReviewsCore(scenario.DatabasePath);
@@ -79,7 +78,11 @@ public sealed class CompositionTests
         IWorkspaceRepositoryAssignments actual = provider.GetRequiredService<IWorkspaceRepositoryAssignments>();
 
         // Assert
-        await Assert.That(actual).IsSameReferenceAs(expected);
+        await Assert.That(actual.ListRepositories(ReviewsScenario.Workspace)).HasSingleItem();
+        await Assert.That(expected.MembershipReads).HasSingleItem();
+        scenario.Catalog.Access = WorkspaceAccess.Only(ReviewsScenario.ForeignWorkspace);
+        await Assert.That(actual.ListRepositories(ReviewsScenario.Workspace)).IsEmpty();
+        await Assert.That(expected.MembershipReads).HasSingleItem();
     }
 
     /// <summary>

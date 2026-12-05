@@ -11,7 +11,11 @@ public sealed class DesignerRequirementCoverageTests
     private static IEnumerable<MethodInfo> Sut =>
         DesignerRequirementCoverage.TestCases(typeof(DesignerTests), typeof(DesignerProviderTests))
             .Append(DesignerRequirementCoverage.TestCases(typeof(WorkspaceAccessTests))
-                .Single(test => test.Name == nameof(WorkspaceAccessTests.Designer_LimitedHost_ReadsAndWritesOnlyInPermittedWorkspacesWithoutContactingAProvider)));
+                .Single(test => test.Name == nameof(WorkspaceAccessTests.Designer_LimitedHost_ReadsAndWritesOnlyInPermittedWorkspacesWithoutContactingAProvider)))
+            .Append(DesignerRequirementCoverage.TestCases(typeof(WorkspaceHostedCommitTests))
+                .Single(test => test.Name == nameof(WorkspaceHostedCommitTests.InvokeAsync_CheckoutBindLosesHostedCodeAccess_LeavesCheckoutUnbound)))
+            .Append(DesignerRequirementCoverage.TestCases(typeof(WorkspaceHostedCommitTests))
+                .Single(test => test.Name == nameof(WorkspaceHostedCommitTests.InvokeAsync_CheckoutOriginChangesDuringVerification_LeavesCheckoutUnbound)));
 
     [Test]
     public async Task CompiledTests_CoverEveryAssignedDesignerRequirement(CancellationToken cancellationToken)
