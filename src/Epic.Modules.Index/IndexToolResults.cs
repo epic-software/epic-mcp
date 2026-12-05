@@ -5,13 +5,6 @@ using Epic.Mcp;
 namespace Epic.Modules.Index;
 
 /// <summary>
-/// Declares what the legacy launcher returns.
-/// </summary>
-/// <param name="Opened">Whether the app was handed to a client that can display it.</param>
-internal sealed record IndexOpenResult(
-    [property: Description("True when the client can display the Index app and it was opened; false when this client cannot show it.")] bool Opened);
-
-/// <summary>
 /// Declares what a document read returns: one part of an uploaded document, framed as data a third party wrote.
 /// </summary>
 /// <param name="DataNotice">States that the Markdown is source data and names where it comes from.</param>

@@ -274,7 +274,7 @@ public sealed class ReviewsToolFailureTests
         {
             services.AddSingleton<IFlagRegistrationService>(new Flags(failure));
             services.AddSingleton<ICapabilityAuthorization>(authorization ?? new Authorization());
-        }, "flags_register", new { request }, TestContext.Current!.Execution.CancellationToken);
+        }, "reviews_flag_register", new { request }, TestContext.Current!.Execution.CancellationToken);
     }
 
     private Task<CallToolResult> PostCommentAsync(Unused comments, Authorization authorization)
@@ -308,7 +308,7 @@ public sealed class ReviewsToolFailureTests
             services.AddSingleton<IFindingIssueService>(new Unused());
             services.AddSingleton<IDecisionActor>(new Actor());
             services.AddSingleton<ICapabilityAuthorization>(authorization);
-        }, "workspace_flag_decide", new { workspaceId = Workspace, flagId = "flag-1", expectedRevisionId = "reviewed-revision", verdict = "Dismissed" }, TestContext.Current!.Execution.CancellationToken);
+        }, "reviews_flag_decide", new { workspaceId = Workspace, flagId = "flag-1", expectedRevisionId = "reviewed-revision", verdict = "Dismissed" }, TestContext.Current!.Execution.CancellationToken);
     }
 
     private sealed class Flags(Exception failure) : IFlagRegistrationService

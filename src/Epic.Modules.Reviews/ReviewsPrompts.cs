@@ -44,7 +44,7 @@ internal sealed class ReviewsPrompts
             "1. Resolve the workspace ID and the repository ID with workspace_catalog.",
             "2. Find the pull request with reviews_catalog and pass its identity unchanged to reviews_pull_request_review to retain it.",
             "3. Read it with reviews_pull_request_detail and review the changed code at the pull request's head commit in the repository checkout.",
-            "4. Raise one Flag per concern with flags_register. Give the full commit SHA you reviewed and the branch, exact code excerpts, " +
+            "4. Raise one Flag per concern with reviews_flag_register. Give the full commit SHA you reviewed and the branch, exact code excerpts, " +
                 "the chain of events from trigger to consequence and a reproduction plan where the evidence supports them.",
             "5. Report the Flags you raised, with their display IDs. A person accepts or dismisses them in the Workspace app.",
             "",

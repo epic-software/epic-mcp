@@ -22,7 +22,7 @@ internal sealed partial class FlagTools(IFlagRegistrationService flags, ICapabil
     /// <summary>
     /// The name of the tool that raises a Flag.
     /// </summary>
-    internal const string RegisterName = "flags_register";
+    internal const string RegisterName = "reviews_flag_register";
 
     /// <summary>
     /// Raises a Flag for review and answers an identical repeat with the original registration.

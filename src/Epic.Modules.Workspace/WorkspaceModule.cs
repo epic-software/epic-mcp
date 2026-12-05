@@ -40,7 +40,7 @@ public sealed class WorkspaceModule : IMcpModule, IMcpAppHost
     }
 
     private const string ToolSelectionInstructions =
-        "For requests to open Epic, call epic_open. For an explicitly requested view, set module to workspace, index, or designer. For an explicitly new workspace, call create_workspace. " +
+        "For requests to open Epic, call epic_open. For an explicitly requested view, set module to workspace, index, or designer. For an explicitly new workspace, call workspace_create. " +
         "For requests to open, read, show or inspect a work item or workitem, call " + WorkItemTools.ReadName + ". " +
         "Pass known stable thread and project identities through context or epic/context metadata so Epic can resolve project defaults and thread exceptions. Never invent host IDs. " +
         "When choosing an unlinked workspace, link the thread and initialize its project default through workspace_context_link. " +

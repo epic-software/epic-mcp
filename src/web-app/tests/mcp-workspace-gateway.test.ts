@@ -285,8 +285,8 @@ test("review overview continuations detail reads and explicit verdicts preserve 
     async openLink() { throw new Error("Unexpected link") },
     async callServerTool(request, options) {
       requests.push(request)
-      if (request.name !== "workspace_flag_decide") assert.equal(options?.signal, controller.signal)
-      return { content: [], structuredContent: request.name === "workspace_findings_list" ? snapshot : request.name === "workspace_flag_decide" ? receipt
+      if (request.name !== "reviews_flag_decide") assert.equal(options?.signal, controller.signal)
+      return { content: [], structuredContent: request.name === "reviews_findings_list" ? snapshot : request.name === "reviews_flag_decide" ? receipt
         : request.name === "reviews_finding_detail" ? finding : flag }
     },
   }, "workspace", true)
@@ -295,10 +295,10 @@ test("review overview continuations detail reads and explicit verdicts preserve 
   assert.deepEqual(await gateway.readFlagDetail("flag", controller.signal), flag)
   assert.deepEqual(await gateway.decideFlag("flag", "Accepted", "reviewed-revision"), receipt)
   assert.deepEqual(requests, [
-    { name: "workspace_findings_list", arguments: { workspaceId: "workspace", pageSize: 2, findingCursor: 0, flagCursor: 50 } },
+    { name: "reviews_findings_list", arguments: { workspaceId: "workspace", pageSize: 2, findingCursor: 0, flagCursor: 50 } },
     { name: "reviews_finding_detail", arguments: { workspaceId: "workspace", findingId: "finding" } },
     { name: "reviews_flag_detail", arguments: { workspaceId: "workspace", flagId: "flag" } },
-    { name: "workspace_flag_decide", arguments: { workspaceId: "workspace", flagId: "flag", verdict: "Accepted", expectedRevisionId: "reviewed-revision" } },
+    { name: "reviews_flag_decide", arguments: { workspaceId: "workspace", flagId: "flag", verdict: "Accepted", expectedRevisionId: "reviewed-revision" } },
   ])
 })
 

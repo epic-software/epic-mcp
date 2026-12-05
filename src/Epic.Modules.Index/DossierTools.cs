@@ -37,7 +37,7 @@ internal sealed partial class IndexTools
     /// <summary>
     /// Names the load of a dossier for editing.
     /// </summary>
-    internal const string DossierEditName = "index_dossier_edit";
+    internal const string DossierDraftReadName = "index_dossier_draft_read";
 
     /// <summary>
     /// Names the dossier save.
@@ -172,7 +172,7 @@ internal sealed partial class IndexTools
     /// <param name="dossierId">Dossier ID, from index_dossier_list.</param>
     /// <param name="cancellationToken">Cancels the read.</param>
     /// <returns>The current composition as a draft.</returns>
-    [McpServerTool(Name = DossierEditName, Title = "Load a dossier for editing", ReadOnly = true, Destructive = false, Idempotent = true,
+    [McpServerTool(Name = DossierDraftReadName, Title = "Load a dossier for editing", ReadOnly = true, Destructive = false, Idempotent = true,
         OpenWorld = false, UseStructuredContent = true, OutputSchemaType = typeof(DossierDraft))]
     [Description("Loads the current dossier composition as a complete draft: authored page Markdown without statement text, embed positions, statements, sources and the revision ID to save against. Change it and pass it to index_dossier_save with a new revisionId.")]
     public partial ValueTask<CallToolResult> EditDossier(Guid workspaceId, string shortKey, Guid dossierId, CancellationToken cancellationToken) =>
@@ -193,7 +193,7 @@ internal sealed partial class IndexTools
     /// <returns>The saved revision.</returns>
     [McpServerTool(Name = DossierSaveName, Title = "Save a dossier", ReadOnly = false, Destructive = false, Idempotent = true, OpenWorld = false,
         UseStructuredContent = true, OutputSchemaType = typeof(DossierEntry))]
-    [Description("Saves a dossier's required executive summary, main page, ordered subpages with guidance, statements and selected source IDs as a new revision; earlier revisions stay readable. For an edit, start from index_dossier_edit. Use a new revision ID for a changed draft and reuse the ID for an identical retry.")]
+    [Description("Saves a dossier's required executive summary, main page, ordered subpages with guidance, statements and selected source IDs as a new revision; earlier revisions stay readable. For an edit, start from index_dossier_draft_read. Use a new revision ID for a changed draft and reuse the ID for an identical retry.")]
     public partial CallToolResult SaveDossier(Guid workspaceId, string shortKey, DossierDraft draft, CancellationToken cancellationToken = default) =>
         IndexToolEnvelope.Instance.Run(authorization, IndexActions.Write,
             () => ToolResults.Ok(dossiers.SaveDossier(workspaceId, shortKey, draft, cancellationToken)), WriteFailure);

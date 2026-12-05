@@ -44,17 +44,17 @@ public sealed class ReviewsToolResultTests
             () => ("reviews_list", $$"""{"workspaceId":"{{workspace}}"}""", false),
             () => ("reviews_pull_request_review", $$"""{"workspaceId":"{{workspace}}","repositoryId":"{{repository}}","identity":{{identity}}}""", true),
             () => ("reviews_pull_request_detail", $$"""{"workspaceId":"{{workspace}}","repositoryId":"{{repository}}","identity":{{identity}}}""", true),
-            () => ("workspace_findings_list", $$"""{"workspaceId":"{{workspace}}","pageSize":2}""", false),
-            () => ("workspace_flag_decide", $$"""{"workspaceId":"{{workspace}}","flagId":"flag-1","expectedRevisionId":"flag-flag-1","verdict":"Accepted"}""", false),
+            () => ("reviews_findings_list", $$"""{"workspaceId":"{{workspace}}","pageSize":2}""", false),
+            () => ("reviews_flag_decide", $$"""{"workspaceId":"{{workspace}}","flagId":"flag-1","expectedRevisionId":"flag-flag-1","verdict":"Accepted"}""", false),
             () => ("reviews_finding_detail", $$"""{"workspaceId":"{{workspace}}","findingId":"finding-1"}""", true),
             () => ("reviews_flag_detail", $$"""{"workspaceId":"{{workspace}}","flagId":"flag-1"}""", true),
             () => ("reviews_finding_comment_post", $$$"""{"workspaceId":"{{{workspace}}}","findingId":"finding-1","revisionId":"revision-1","operationKey":"{{{Guid.Empty}}}","body":"Comment","placement":{"path":"src/a.cs","startLine":3,"endLine":4,"sourceRevision":"abc"}}""", false),
             () => ("reviews_finding_issue_target", $$"""{"workspaceId":"{{workspace}}","findingId":"finding-1"}""", false),
             () => ("reviews_finding_issue_open", $$"""{"workspaceId":"{{workspace}}","findingId":"finding-1","revisionId":"revision-1","operationKey":"{{Guid.Empty}}","title":"Title","body":"Body","confirmedVisibility":"Private"}""", false),
-            () => ("findings_register", JsonSerializer.Serialize(CompositionCases.ValidArguments("findings_register"), ModuleContract.Json), false),
-            () => ("findings_get", """{"id":"FND-0001"}""", false),
-            () => ("findings_query", """{"text":"Title"}""", false),
-            () => ("flags_register", $$$$"""{"request":{"flagId":"flag-1","workspaceId":"{{{{workspace}}}}","repositoryId":"{{{{repository}}}}","title":"Title","shortDescription":"Description","raisedBy":"Reviewer","commit":"4f8a2c17cfc14e1dad44cf103ebc2edc19c74207","evidence":{}}}""", false)
+            () => ("reviews_finding_register", JsonSerializer.Serialize(CompositionCases.ValidArguments("reviews_finding_register"), ModuleContract.Json), false),
+            () => ("reviews_finding_get", """{"id":"FND-0001"}""", false),
+            () => ("reviews_findings_query", """{"text":"Title"}""", false),
+            () => ("reviews_flag_register", $$$$"""{"request":{"flagId":"flag-1","workspaceId":"{{{{workspace}}}}","repositoryId":"{{{{repository}}}}","title":"Title","shortDescription":"Description","raisedBy":"Reviewer","commit":"4f8a2c17cfc14e1dad44cf103ebc2edc19c74207","evidence":{}}}""", false)
         ];
     }
 
@@ -95,7 +95,7 @@ public sealed class ReviewsToolResultTests
         var services = new Services { Missing = true };
 
         // Act
-        CallToolResult actual = await RegisteredTools.InvokeAsync(Module(), Configure(services), "findings_get", new { id = "FND-9999" }, cancellationToken);
+        CallToolResult actual = await RegisteredTools.InvokeAsync(Module(), Configure(services), "reviews_finding_get", new { id = "FND-9999" }, cancellationToken);
 
         // Assert
         await Assert.That(actual.IsError).IsTrue();

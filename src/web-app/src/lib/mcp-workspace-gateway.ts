@@ -49,12 +49,12 @@ export function createMcpWorkspaceGateway(app: Pick<App, "callServerTool" | "ope
     resolveWorkspaceContext: (context, signal) => call("workspace_context_resolve", { context }, workspaceContextSelection, signal),
     browseFolders: (path, signal) => call("workspace_browse_folders", path === undefined ? {} : { path }, repositoryFolderListing, signal),
     launchWorkspace: (draftId, name, repositories) => call("workspace_launch", { draftId, name, repositories }, workspaceIdentity),
-    decideFlag: (flagId, verdict, expectedRevisionId, signal) => scoped("workspace_flag_decide", { flagId, verdict, expectedRevisionId }, flagDecisionReceipt, signal,
+    decideFlag: (flagId, verdict, expectedRevisionId, signal) => scoped("reviews_flag_decide", { flagId, verdict, expectedRevisionId }, flagDecisionReceipt, signal,
       (message, outcome) => outcome === "Rejected" ? new ReviewDecisionRejected(message) : new Error(message)),
     postFindingComment: (command, signal) => scoped("reviews_finding_comment_post", { ...command }, findingCommentReceipt, signal, reviewWriteError),
     readFindingIssueTarget: (findingId, signal) => scoped("reviews_finding_issue_target", { findingId }, findingIssueTarget, signal),
     openFindingIssue: (command, signal) => scoped("reviews_finding_issue_open", { ...command }, findingIssueReceipt, signal, reviewWriteError),
-    readReviewOverview: (continuation = {}, signal) => scoped("workspace_findings_list", { ...continuation }, reviewSnapshot, signal),
+    readReviewOverview: (continuation = {}, signal) => scoped("reviews_findings_list", { ...continuation }, reviewSnapshot, signal),
     readFindingDetail: (findingId, signal) => {
       if (!workspaceId) return Promise.reject(new Error("Select a workspace first."))
       return readMcpTool(app, { name: "reviews_finding_detail", arguments: { workspaceId, findingId } }, (value, path) => {

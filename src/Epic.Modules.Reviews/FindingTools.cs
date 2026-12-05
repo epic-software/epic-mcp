@@ -25,17 +25,17 @@ public sealed partial class FindingTools(IFindingService findings, ICapabilityAu
     /// <summary>
     /// The name of the tool that registers a Finding.
     /// </summary>
-    public const string RegisterName = "findings_register";
+    public const string RegisterName = "reviews_finding_register";
 
     /// <summary>
     /// The name of the tool that reads one Finding.
     /// </summary>
-    public const string GetName = "findings_get";
+    public const string GetName = "reviews_finding_get";
 
     /// <summary>
     /// The name of the tool that lists recent Findings.
     /// </summary>
-    public const string QueryName = "findings_query";
+    public const string QueryName = "reviews_findings_query";
 
     /// <summary>
     /// The name of the resource that lists recent Findings.
@@ -60,7 +60,7 @@ public sealed partial class FindingTools(IFindingService findings, ICapabilityAu
     /// <summary>
     /// Reads one Finding with both pinned revisions.
     /// </summary>
-    /// <param name="id">The Finding's ID or its display ID such as FND-0001, from findings_register or findings_query.</param>
+    /// <param name="id">The Finding's ID or its display ID such as FND-0001, from reviews_finding_register or reviews_findings_query.</param>
     /// <param name="cancellationToken">Cancels the read.</param>
     /// <returns>The persisted Finding, or an error result that names the ID when no Finding has it.</returns>
     [McpServerTool(Name = GetName, Title = "Read a registered Finding", ReadOnly = true, Destructive = false, Idempotent = true,
@@ -92,7 +92,7 @@ public sealed partial class FindingTools(IFindingService findings, ICapabilityAu
     /// <returns>Camel-case JSON for up to 100 recent Findings.</returns>
     /// <exception cref="ModelContextProtocol.McpException">The caller lacks the capability or storage failed.</exception>
     [McpServerResource(Name = RecentName, Title = "Recent Findings", UriTemplate = "findings://recent", MimeType = "application/json")]
-    [Description("The 100 most recently registered Findings as a JSON list, newest first, without evidence detail. The same list findings_query returns without search text.")]
+    [Description("The 100 most recently registered Findings as a JSON list, newest first, without evidence detail. The same list reviews_findings_query returns without search text.")]
     public async ValueTask<string> RecentAsync(CancellationToken cancellationToken)
     {
         IReadOnlyList<FindingResponse> recent = await ReviewsToolPolicy.ExecuteAsync(authorization, ReviewsActions.Query, () => findings.QueryAsync(null, cancellationToken));

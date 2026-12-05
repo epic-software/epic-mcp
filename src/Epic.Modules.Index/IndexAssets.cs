@@ -15,7 +15,7 @@ internal static class IndexAssets
     internal const string PageName = "index_app";
 
     /// <summary>
-    /// Lets the app launcher identify the reader without opening another resource. The version segment is the hash of
+    /// Addresses the standalone reader resource. The version segment is the hash of
     /// the built reader, so a host drops its cached reader exactly when the reader changes.
     /// </summary>
     internal const string AppUri = "ui://epic/index/" + AppContentVersion.Value + "/app.html";

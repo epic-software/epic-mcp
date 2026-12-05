@@ -38,7 +38,7 @@ public sealed class WorkspaceWorkflowTests(ApplicationHost host)
         // Arrange
         Guid workspace = CatalogSeed.Workspace;
         string project = Guid.NewGuid().ToString();
-        CallToolResult draft = await Sut.CallToolAsync("create_workspace", cancellationToken: cancellationToken);
+        CallToolResult draft = await Sut.CallToolAsync("workspace_create", cancellationToken: cancellationToken);
         Guid secondWorkspace = draft.StructuredContent!.Value.GetProperty("draftId").GetGuid();
         CallToolResult launched = await Sut.CallToolAsync("workspace_launch", new Dictionary<string, object?>
         {
@@ -112,7 +112,7 @@ public sealed class WorkspaceWorkflowTests(ApplicationHost host)
                 reproductionReport = new { plan = "Retry with a payload.", executionRuns = new[] { new { outcome = "Reproduced", output = "Input was empty." } } }
             }
         };
-        CallToolResult draft = await Sut.CallToolAsync("create_workspace", cancellationToken: cancellationToken);
+        CallToolResult draft = await Sut.CallToolAsync("workspace_create", cancellationToken: cancellationToken);
         Guid other = draft.StructuredContent!.Value.GetProperty("draftId").GetGuid();
         await Sut.CallToolAsync("workspace_launch", new Dictionary<string, object?>
         {
@@ -122,10 +122,10 @@ public sealed class WorkspaceWorkflowTests(ApplicationHost host)
         }, cancellationToken: cancellationToken);
 
         // Act
-        CallToolResult saved = await Sut.CallToolAsync("flags_register", new Dictionary<string, object?> { ["request"] = request }, cancellationToken: cancellationToken);
+        CallToolResult saved = await Sut.CallToolAsync("reviews_flag_register", new Dictionary<string, object?> { ["request"] = request }, cancellationToken: cancellationToken);
         CallToolResult detail = await Sut.CallToolAsync("reviews_flag_detail",
             new Dictionary<string, object?> { ["workspaceId"] = CatalogSeed.Workspace, ["flagId"] = flag }, cancellationToken: cancellationToken);
-        CallToolResult unrelated = await Sut.CallToolAsync("workspace_findings_list",
+        CallToolResult unrelated = await Sut.CallToolAsync("reviews_findings_list",
             new Dictionary<string, object?> { ["workspaceId"] = other }, cancellationToken: cancellationToken);
 
         // Assert

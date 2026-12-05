@@ -114,7 +114,25 @@ Select which optional modules to load with the comma-separated `MCP_MODULES` var
 | `workspace-catalog` | Workspace and repository discovery. |
 | `designer` | Context definitions, scenarios, process flows, requirements, and implementation evidence. |
 
-The installer’s printed registration enables `reviews,index,workspace-catalog`. Add `designer` only if the selected package includes it and you want to test it. Use the app switcher to change views. Clients can request a view with `epic_open`, or set `MCP_DEFAULT_MODULE` to select the initial view. Existing integrations can still use `index_open` to open Index.
+The installer’s printed registration enables `reviews,index,workspace-catalog`. Add `designer` only if the selected package includes it and you want to test it. Use the app switcher to change views. Clients can request a view with `epic_open`, or set `MCP_DEFAULT_MODULE` to select the initial view. To open Index, call `epic_open` with `module` set to `index`.
+
+## Renamed tools
+
+Every tool name now starts with the module that owns it. If you scripted calls or wrote prompts against the old names, update them; the old names are not served.
+
+| Old name | New name |
+| --- | --- |
+| `create_workspace` | `workspace_create` |
+| `open_work_item` | `workspace_work_item_read` |
+| `findings_register` | `reviews_finding_register` |
+| `findings_get` | `reviews_finding_get` |
+| `findings_query` | `reviews_findings_query` |
+| `flags_register` | `reviews_flag_register` |
+| `workspace_findings_list` | `reviews_findings_list` |
+| `workspace_flag_decide` | `reviews_flag_decide` |
+| `index_dossier_edit` | `index_dossier_draft_read` |
+
+Removed: `index_open`. Call `epic_open` with `module` set to `index` instead.
 
 ## Open the interface in a browser
 

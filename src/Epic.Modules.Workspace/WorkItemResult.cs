@@ -4,7 +4,7 @@ using Epic.Mcp;
 namespace Epic.Modules.Workspace;
 
 /// <summary>
-/// Declares what open_work_item returns: one part of a work item report, framed as data a third party wrote.
+/// Declares what workspace_work_item_read returns: one part of a work item report, framed as data a third party wrote.
 /// </summary>
 /// <param name="DataNotice">States that the title and the Markdown are source data and names where they come from.</param>
 /// <param name="WorkItemId">The work item that was read.</param>

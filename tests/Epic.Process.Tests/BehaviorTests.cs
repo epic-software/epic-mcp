@@ -42,7 +42,7 @@ public sealed class BehaviorTests(ApplicationHost host)
     public async Task RegisterFinding_ValidRequest_ReturnsTheCommittedFinding(CancellationToken cancellationToken)
     {
         // Arrange
-        object request = CompositionCases.ValidArguments("findings_register")["request"]!;
+        object request = CompositionCases.ValidArguments("reviews_finding_register")["request"]!;
 
         // Act
         using HttpResponseMessage response = await HttpClientJsonExtensions.PostAsJsonAsync(Sut, "/api/actions/reviews.register", request, cancellationToken);

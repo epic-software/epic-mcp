@@ -175,5 +175,5 @@ internal sealed record FlagDetailResult(
 /// </summary>
 /// <param name="Findings">The matching Findings.</param>
 internal sealed record FindingQueryResult(
-    [property: Description("At most 100 matching Findings, newest first, without evidence detail. Read one with findings_get for its evidence.")]
+    [property: Description("At most 100 matching Findings, newest first, without evidence detail. Read one with reviews_finding_get for its evidence.")]
     IReadOnlyList<FindingResponse> Findings);

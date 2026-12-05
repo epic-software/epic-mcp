@@ -44,8 +44,8 @@ const catalogEntry = { workspaceName: "Workspace", repositoryName: "Repository",
   repositoryId: "repository", loadError: null, pullRequests: [pull] }
 
 const valid: Record<string, unknown> = {
-  workspace_findings_list: { findings: { items: [finding], nextCursor: null }, flags: { items: [flag], nextCursor: 50 } },
-  workspace_flag_decide: decision,
+  reviews_findings_list: { findings: { items: [finding], nextCursor: null }, flags: { items: [flag], nextCursor: 50 } },
+  reviews_flag_decide: decision,
   reviews_finding_detail: { dataNotice, summary: finding, initialRevision: evidenceRevision, currentRevision: evidenceRevision, comments: [comment], issues: [issue] },
   reviews_flag_detail: { dataNotice, summary: { ...flag, status: "Accepted", decision }, revision: evidenceRevision },
   reviews_finding_comment_post: comment,
@@ -85,8 +85,8 @@ const issueCommand = { findingId: "finding", revisionId: "revision", operationKe
 
 type Gateway = ReturnType<typeof createMcpWorkspaceGateway>
 const operations: Record<string, (gateway: Gateway) => Promise<unknown>> = {
-  workspace_findings_list: gateway => gateway.readReviewOverview(),
-  workspace_flag_decide: gateway => gateway.decideFlag("flag", "Accepted", "revision"),
+  reviews_findings_list: gateway => gateway.readReviewOverview(),
+  reviews_flag_decide: gateway => gateway.decideFlag("flag", "Accepted", "revision"),
   reviews_finding_detail: gateway => gateway.readFindingDetail("finding"),
   reviews_flag_detail: gateway => gateway.readFlagDetail("flag"),
   reviews_finding_comment_post: gateway => gateway.postFindingComment(commentCommand),
@@ -143,16 +143,16 @@ test("every tool result the server sends today is accepted unchanged, including 
 })
 
 const mismatches: [operation: string, path: string, value: unknown, message: RegExp][] = [
-  ["workspace_findings_list", "flags.items.0.status", "Open", /workspace_findings_list: flags\.items\[0\]\.status must be one of Raised, Accepted, Dismissed, received "Open"/],
-  ["workspace_findings_list", "findings.items.0.revision.severity", "Blocker", /findings\.items\[0\]\.revision\.severity must be one of Critical, High, Medium, Low/],
-  ["workspace_findings_list", "findings.items", null, /findings\.items must be a list, received null/],
-  ["workspace_findings_list", "flags.items.0.raisedBy", null, /flags\.items\[0\]\.raisedBy must be an object, received null/],
-  ["workspace_findings_list", "flags.nextCursor", "50", /flags\.nextCursor must be a number, received "50"/],
-  ["workspace_flag_decide", "findingId", null, /workspace_flag_decide: findingId must be text, received null/],
-  ["workspace_flag_decide", "findingId", "", /workspace_flag_decide: findingId must be a nonblank Finding ID/],
+  ["reviews_findings_list", "flags.items.0.status", "Open", /reviews_findings_list: flags\.items\[0\]\.status must be one of Raised, Accepted, Dismissed, received "Open"/],
+  ["reviews_findings_list", "findings.items.0.revision.severity", "Blocker", /findings\.items\[0\]\.revision\.severity must be one of Critical, High, Medium, Low/],
+  ["reviews_findings_list", "findings.items", null, /findings\.items must be a list, received null/],
+  ["reviews_findings_list", "flags.items.0.raisedBy", null, /flags\.items\[0\]\.raisedBy must be an object, received null/],
+  ["reviews_findings_list", "flags.nextCursor", "50", /flags\.nextCursor must be a number, received "50"/],
+  ["reviews_flag_decide", "findingId", null, /reviews_flag_decide: findingId must be text, received null/],
+  ["reviews_flag_decide", "findingId", "", /reviews_flag_decide: findingId must be a nonblank Finding ID/],
   ["reviews_flag_detail", "summary.decision.findingId", null, /summary\.decision\.findingId must be text, received null/],
   ["reviews_flag_detail", "summary.decision.findingId", " \t", /summary\.decision\.findingId must be a nonblank Finding ID/],
-  ["workspace_flag_decide", "verdict", "Deferred", /workspace_flag_decide: verdict must be one of Accepted, Dismissed/],
+  ["reviews_flag_decide", "verdict", "Deferred", /reviews_flag_decide: verdict must be one of Accepted, Dismissed/],
   ["reviews_finding_detail", "currentRevision.evidence", undefined, /reviews_finding_detail: currentRevision\.evidence must be an object, received nothing/],
   ["reviews_finding_detail", "currentRevision.evidence.codeExcerpts.0.highlightedRanges", null, /codeExcerpts\[0\]\.highlightedRanges must be a list/],
   ["reviews_finding_detail", "currentRevision.evidence.reproduction.runs.0.outcome", "Passed", /reproduction\.runs\[0\]\.outcome must be one of Reproduced/],
@@ -267,7 +267,7 @@ test("a text patch must carry its text and where the text sits in the whole patc
 })
 
 test("an unreadable write result stays uncertain instead of counting as a rejection", async () => {
-  for (const operation of ["workspace_flag_decide", "reviews_finding_issue_open", "reviews_finding_comment_post"]) {
+  for (const operation of ["reviews_flag_decide", "reviews_finding_issue_open", "reviews_finding_comment_post"]) {
     const gateway = gatewayReturning({ [operation]: { accepted: true } })
     await assert.rejects(operations[operation](gateway), error => {
       assert.equal(error instanceof ReviewWriteRejected, false, operation)

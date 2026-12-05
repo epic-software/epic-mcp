@@ -20,7 +20,7 @@ public sealed class RecoveryTests
     {
         // Arrange
         var path = Path.Combine(PreparedPackages.WorkRoot, Guid.NewGuid() + ".db");
-        Dictionary<string, object?> input = CompositionCases.ValidArguments("findings_register");
+        Dictionary<string, object?> input = CompositionCases.ValidArguments("reviews_finding_register");
         string committedId;
 
         // Act
@@ -29,7 +29,7 @@ public sealed class RecoveryTests
         // Assert
         await using (ServerProcess first = await ServerProcess.StartAsync("reviews,workspace-catalog", Sut, extra: new() { ["EPIC_DATABASE"] = path }, seedCatalog: true))
         {
-            CallToolResult discarded = await first.Client.CallToolAsync("findings_register", input);
+            CallToolResult discarded = await first.Client.CallToolAsync("reviews_finding_register", input);
             await Assert.That(discarded.IsError == true).IsFalse();
             JsonElement rows = await first.ActionJsonAsync("reviews.query", new { text = "Title 31" });
             JsonElement stored = await Assert.That(rows.EnumerateArray()).HasSingleItem();
@@ -38,7 +38,7 @@ public sealed class RecoveryTests
         }
         await using ServerProcess subject = await ServerProcess.StartAsync("reviews,workspace-catalog", Sut, extra: new() { ["EPIC_DATABASE"] = path }, seedCatalog: true);
 
-        CallToolResult replay = await subject.Client.CallToolAsync("findings_register", input);
+        CallToolResult replay = await subject.Client.CallToolAsync("reviews_finding_register", input);
         await Assert.That(replay.IsError == true).IsFalse();
         JsonElement result = JsonSerializer.Deserialize<JsonElement>((await Assert.That(replay.Content.OfType<TextContentBlock>()).HasSingleItem()).Text);
 
@@ -57,7 +57,7 @@ public sealed class RecoveryTests
         var environment = new Dictionary<string, string?> { ["EPIC_DATABASE"] = path };
         await using ServerProcess first = await ServerProcess.StartAsync("reviews,workspace-catalog", Sut, extra: environment, seedCatalog: true);
         await using ServerProcess second = await ServerProcess.StartAsync("reviews,workspace-catalog", Sut, extra: environment, seedCatalog: true);
-        var input = CompositionCases.ValidArguments("findings_register")["request"]!;
+        var input = CompositionCases.ValidArguments("reviews_finding_register")["request"]!;
 
         JsonElement[] results = await Task.WhenAll(first.ActionJsonAsync("reviews.register", input), second.ActionJsonAsync("reviews.register", input));
 

@@ -48,7 +48,7 @@ public sealed class WorkspaceContextTests
             JsonElement explicitOpen = await Call(server, "workspace_open", new() { ["workspaceId"] = second, ["context"] = Context("ordinary") });
             await AssertOpened(explicitOpen, second, "explicit");
             await AssertOpened(await Open(server, "ordinary"), first, "project");
-            JsonElement setup = await Call(server, "create_workspace", new() { ["context"] = Context("ordinary") });
+            JsonElement setup = await Call(server, "workspace_create", new() { ["context"] = Context("ordinary") });
             await Assert.That(setup.GetProperty("mode").GetString()).IsEqualTo("setup");
             await Assert.That(setup.GetProperty("context").GetProperty("threadId").GetString()).IsEqualTo("ordinary");
         }
@@ -162,7 +162,7 @@ public sealed class WorkspaceContextTests
         Call(server, "workspace_context_link", new() { ["workspaceId"] = workspace, ["context"] = Context(thread), ["scope"] = scope });
     private static async Task<Guid> Create(ServerProcess server, string name)
     {
-        JsonElement draft = await Call(server, "create_workspace", new());
+        JsonElement draft = await Call(server, "workspace_create", new());
         JsonElement workspace = await Call(server, "workspace_launch", new()
         {
             ["draftId"] = draft.GetProperty("draftId").GetGuid(),

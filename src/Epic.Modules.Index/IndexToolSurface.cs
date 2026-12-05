@@ -8,13 +8,12 @@ using ModelContextProtocol.Server;
 namespace Epic.Modules.Index;
 
 /// <summary>
-/// Keeps tool visibility separate from the explicit Index app launcher.
+/// Declares which Index tools the model and the app view may call, apart from the tools themselves.
 /// </summary>
 internal static class IndexToolSurface
 {
     private static readonly ToolMethod[] Tools =
     [
-        Describe(nameof(IndexTools.Open), [McpUiToolVisibility.Model, McpUiToolVisibility.App]),
         Describe(nameof(IndexTools.Catalog), [McpUiToolVisibility.Model, McpUiToolVisibility.App]),
         Describe(nameof(IndexTools.Sources), [McpUiToolVisibility.Model, McpUiToolVisibility.App]),
         Describe(nameof(IndexTools.ReadSummary)),
@@ -62,11 +61,7 @@ internal static class IndexToolSurface
             context => ActivatorUtilities.CreateInstance<IndexTools>(context.Services!));
         if (registration.Visibility is { } visibility)
         {
-            McpApps.SetAppUi(tool, new()
-            {
-                ResourceUri = registration.Method.Name == nameof(IndexTools.Open) ? IndexAssets.AppUri : null,
-                Visibility = visibility
-            });
+            McpApps.SetAppUi(tool, new() { Visibility = visibility });
         }
 
         return tool;

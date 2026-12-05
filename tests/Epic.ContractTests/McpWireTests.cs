@@ -34,10 +34,10 @@ public sealed class McpWireTests(ReviewsWireHost host)
     public async Task CallToolAsync_ProductionRegistration_ConstructsRequestAndProjectsResult()
     {
         // Arrange
-        Dictionary<string, object?> arguments = Epic.Testing.CompositionCases.ValidArguments("findings_register");
+        Dictionary<string, object?> arguments = Epic.Testing.CompositionCases.ValidArguments("reviews_finding_register");
 
         // Act
-        CallToolResult result = await Sut.CallToolAsync("findings_register", arguments);
+        CallToolResult result = await Sut.CallToolAsync("reviews_finding_register", arguments);
 
         // Assert
         await Assert.That(result.IsError == true).IsFalse();
@@ -57,8 +57,8 @@ public sealed class McpWireTests(ReviewsWireHost host)
         IOrderedEnumerable<string> actual = tools.Select(tool => tool.Name).Order(StringComparer.Ordinal);
 
         // Assert
-        await Assert.That(actual).IsEquivalentTo(new[] { "findings_get", "findings_query", "findings_register", "flags_register", "reviews_catalog", "reviews_list", "reviews_pull_request_detail", "reviews_pull_request_review" }, CollectionOrdering.Matching);
-        using var input = JsonDocument.Parse(tools.Single(tool => tool.Name == "findings_register").JsonSchema.ToString());
+        await Assert.That(actual).IsEquivalentTo(new[] { "reviews_catalog", "reviews_finding_get", "reviews_finding_register", "reviews_findings_query", "reviews_flag_register", "reviews_list", "reviews_pull_request_detail", "reviews_pull_request_review" }, CollectionOrdering.Matching);
+        using var input = JsonDocument.Parse(tools.Single(tool => tool.Name == "reviews_finding_register").JsonSchema.ToString());
         await Assert.That(input.RootElement.GetProperty("type").GetString()).IsEqualTo("object");
         await Assert.That(input.RootElement.GetProperty("required").EnumerateArray().Select(value => value.GetString())).Contains("request");
         await Assert.That(input.RootElement.GetProperty("properties").GetProperty("request").GetProperty("properties").GetProperty("title").GetProperty("type").GetString()).IsEqualTo("string");
@@ -106,19 +106,19 @@ public sealed class McpWireTests(ReviewsWireHost host)
               "reference": "ignored input"
             }
             """)!.AsObject();
-        JsonObject request = JsonSerializer.SerializeToNode(Epic.Testing.CompositionCases.ValidArguments("findings_register")["request"],
+        JsonObject request = JsonSerializer.SerializeToNode(Epic.Testing.CompositionCases.ValidArguments("reviews_finding_register")["request"],
             ModuleContract.Json)!.AsObject();
         request["operationKey"] = "wire-pr";
         request["revisionId"] = "wire-pr-revision";
         request["pullRequest"] = pull.DeepClone();
 
         // Act
-        CallToolResult registered = await Sut.CallToolAsync("findings_register", new Dictionary<string, object?> { ["request"] = request });
+        CallToolResult registered = await Sut.CallToolAsync("reviews_finding_register", new Dictionary<string, object?> { ["request"] = request });
 
         // Assert
         await Assert.That(registered.IsError == true).IsFalse().Because(string.Join("", registered.Content.OfType<TextContentBlock>().Select(block => block.Text)));
         var id = JsonNode.Parse(((await Assert.That(registered.Content.Single()).IsTypeOf<TextContentBlock>())!).Text)!["id"]!.GetValue<string>();
-        CallToolResult result = await Sut.CallToolAsync("findings_get", new Dictionary<string, object?> { ["id"] = id });
+        CallToolResult result = await Sut.CallToolAsync("reviews_finding_get", new Dictionary<string, object?> { ["id"] = id });
         await Assert.That(result.IsError == true).IsFalse();
 
         pull["reference"] = "number:42";
@@ -134,7 +134,7 @@ public sealed class McpWireTests(ReviewsWireHost host)
             "owner-17", "repo-19", "wire-conflict-revision", 1, "High", "", FixtureIds.Repository);
 
         // Act
-        CallToolResult legacy = await Sut.CallToolAsync("findings_register", new Dictionary<string, object?>
+        CallToolResult legacy = await Sut.CallToolAsync("reviews_finding_register", new Dictionary<string, object?>
         {
             ["request"] = new { operationKey = request.OperationKey, title = request.Title, description = request.ShortDescription }
         });
@@ -143,16 +143,16 @@ public sealed class McpWireTests(ReviewsWireHost host)
         await Assert.That(legacy.IsError).IsTrue();
         await Assert.That((legacy.Content.OfType<TextContentBlock>().Single()).Text).Contains("repository ID is required", StringComparison.Ordinal);
 
-        CallToolResult valid = await Sut.CallToolAsync("findings_register", new Dictionary<string, object?> { ["request"] = request });
+        CallToolResult valid = await Sut.CallToolAsync("reviews_finding_register", new Dictionary<string, object?> { ["request"] = request });
         await Assert.That(valid.IsError == true).IsFalse();
-        CallToolResult conflict = await Sut.CallToolAsync("findings_register", new Dictionary<string, object?>
+        CallToolResult conflict = await Sut.CallToolAsync("reviews_finding_register", new Dictionary<string, object?>
         {
             ["request"] = request with { OwnerReference = "different-owner" }
         });
         await Assert.That(conflict.IsError).IsTrue();
         // The client must learn why the write was rejected, not only that it failed.
-        await Assert.That((conflict.Content.OfType<TextContentBlock>().Single()).Text).IsNotEqualTo("An error occurred invoking 'findings_register'.");
-        CallToolResult query = await Sut.CallToolAsync("findings_query", new Dictionary<string, object?> { ["text"] = "Conflict example" });
+        await Assert.That((conflict.Content.OfType<TextContentBlock>().Single()).Text).IsNotEqualTo("An error occurred invoking 'reviews_finding_register'.");
+        CallToolResult query = await Sut.CallToolAsync("reviews_findings_query", new Dictionary<string, object?> { ["text"] = "Conflict example" });
         using var rows = JsonDocument.Parse((await Assert.That(query.Content.OfType<TextContentBlock>()).HasSingleItem()).Text);
         await Assert.That(rows.RootElement.GetProperty("findings").EnumerateArray()).HasSingleItem();
     }
@@ -233,7 +233,7 @@ public sealed class McpWireTests(ReviewsWireHost host)
     public async Task CallToolAsync_FindingWithEmptyTitle_ReturnsValidationError()
     {
         // Arrange
-        Dictionary<string, object?> arguments = Epic.Testing.CompositionCases.ValidArguments("findings_register");
+        Dictionary<string, object?> arguments = Epic.Testing.CompositionCases.ValidArguments("reviews_finding_register");
         JsonObject request = JsonSerializer.SerializeToNode(arguments["request"], ModuleContract.Json)!.AsObject();
         request["operationKey"] = "register-with-empty-title";
         request["revisionId"] = "empty-title-revision";
@@ -241,7 +241,7 @@ public sealed class McpWireTests(ReviewsWireHost host)
         arguments["request"] = request;
 
         // Act
-        CallToolResult result = await Sut.CallToolAsync("findings_register", arguments);
+        CallToolResult result = await Sut.CallToolAsync("reviews_finding_register", arguments);
 
         // Assert
         await Assert.That(result.IsError).IsTrue();

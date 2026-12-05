@@ -29,22 +29,6 @@ public sealed partial class CompositionToolSurfaceTests
         ["workspace-catalog"] = ["workspace"]
     };
 
-    // Tools named before the naming rule existed. Renaming them breaks clients that call them by name, so they are
-    // renamed together in one breaking change; until then they are the only exceptions to the rule.
-    private static readonly HashSet<string> s_legacyNames = new(StringComparer.Ordinal)
-    {
-        // Workspace: verb first instead of the module prefix.
-        "create_workspace",
-        "open_work_item",
-        // Reviews: no module prefix, or the prefix of the Workspace app the tools appear in.
-        "findings_register",
-        "findings_get",
-        "findings_query",
-        "flags_register",
-        "workspace_findings_list",
-        "workspace_flag_decide"
-    };
-
     /// <summary>
     /// Each tool of the full composition has a title, a description, a description on every parameter and nested
     /// member, explicit read-only, destructive and open-world annotations and an output schema.
@@ -98,32 +82,12 @@ public sealed partial class CompositionToolSurfaceTests
 
         // Act
         string[] actual = [.. modules.SelectMany(module => module.Features.Where(feature => feature.Kind == "tool")
-                .Where(feature => !s_legacyNames.Contains(feature.Name))
                 .SelectMany(feature => NameProblems(module.Id, feature.Name)))
             .Order(StringComparer.Ordinal)];
 
         // Assert
         await Assert.That(modules.Select(module => module.Id).Order(StringComparer.Ordinal))
             .IsEquivalentTo(s_prefixes.Keys.Order(StringComparer.Ordinal), CollectionOrdering.Matching);
-        await Assert.That(actual).IsEmpty();
-    }
-
-    /// <summary>
-    /// The exceptions to the naming rule are only names that exist and still break it, so the list shrinks as
-    /// tools are renamed and cannot hide a new name.
-    /// </summary>
-    [Test]
-    public async Task Names_LegacyExceptions_AreDeclaredAndStillBreakTheRule()
-    {
-        // Arrange
-        var owners = Compose().SelectMany(module => module.Features.Where(feature => feature.Kind == "tool")
-            .Select(feature => (feature.Name, module.Id))).ToDictionary(owner => owner.Name, owner => owner.Id, StringComparer.Ordinal);
-
-        // Act
-        string[] actual = [.. s_legacyNames.Where(name => !owners.TryGetValue(name, out string? module) || !NameProblems(module, name).Any())
-            .Order(StringComparer.Ordinal)];
-
-        // Assert
         await Assert.That(actual).IsEmpty();
     }
 

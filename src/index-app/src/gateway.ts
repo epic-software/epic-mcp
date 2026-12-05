@@ -42,7 +42,7 @@ const names: Record<keyof IndexResults, string> = {
   dossierActivity: "index_dossier_activity",
   dossierPage: "index_dossier_page_read",
   dossierSource: "index_dossier_source_read",
-  dossierEdit: "index_dossier_edit",
+  dossierEdit: "index_dossier_draft_read",
   dossierSave: "index_dossier_save",
   dossierUpload: "index_dossier_upload",
   create: "index_create",

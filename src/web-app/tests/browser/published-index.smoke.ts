@@ -28,7 +28,7 @@ test("the published Index opens through the real host and renders its packaged d
   }
 
   const launch = await startMcpApp({ publishedHost: host, title: "Published Index", modules: "index",
-    launchers: [{ name: "index_open" }], resourceUris: ["epic://workspace/mermaid.js"],
+    launchers: [{ name: "epic_open", arguments: { module: "index" } }], resourceUris: ["epic://workspace/mermaid.js"],
     Client, StdioClientTransport: SmokeTransport, rolldown,
     bridgeEntry: import.meta.resolve("@modelcontextprotocol/ext-apps/app-bridge"),
   })

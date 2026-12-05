@@ -57,7 +57,7 @@ public sealed class WorkspaceToolSurfaceTests
 
         await Assert.That(Choices(actual, "repository_changes_patch", "layer"))
             .IsEquivalentTo(new[] { "committed", "staged", "unstaged", "conflict" }, CollectionOrdering.Matching);
-        JsonElement limit = actual.Single(tool => tool.Name == "open_work_item").InputSchema.GetProperty("properties").GetProperty("limit");
+        JsonElement limit = actual.Single(tool => tool.Name == "workspace_work_item_read").InputSchema.GetProperty("properties").GetProperty("limit");
         await Assert.That(limit.GetProperty("maximum").GetInt32()).IsEqualTo(Epic.Mcp.TextWindow.MaxLimit);
     }
 
@@ -78,7 +78,7 @@ public sealed class WorkspaceToolSurfaceTests
         {
             ("epic_open", new() { ["context"] = context }),
             ("workspace_open", new() { ["context"] = context }),
-            ("create_workspace", new() { ["context"] = context }),
+            ("workspace_create", new() { ["context"] = context }),
             ("workspace_browse_folders", new()),
             ("workspace_context_resolve", new() { ["context"] = context }),
             ("workspace_context_link", new() { ["workspaceId"] = workspace, ["context"] = context }),
@@ -87,7 +87,7 @@ public sealed class WorkspaceToolSurfaceTests
             ("settings_pages_list", new()),
             ("settings_page_get", new() { ["pageId"] = "workspace.context" }),
             ("settings_page_save", new() { ["pageId"] = "workspace.context", ["values"] = new { askBeforeLinking = false } }),
-            ("open_work_item", new() { ["workItemId"] = 42 }),
+            ("workspace_work_item_read", new() { ["workItemId"] = 42 }),
             ("repository_changes_list", new() { ["workspaceId"] = workspace, ["repositoryId"] = repository, ["comparison"] = "workingTree" }),
             ("repository_changes_patch", new()
             {
@@ -96,7 +96,7 @@ public sealed class WorkspaceToolSurfaceTests
             }),
             ("repository_commits_list", new() { ["workspaceId"] = workspace, ["repositoryId"] = repository }),
         };
-        string draft = (await wire.CallAsync("create_workspace", new(), cancellationToken)).StructuredContent!.Value.GetProperty("draftId").GetString()!;
+        string draft = (await wire.CallAsync("workspace_create", new(), cancellationToken)).StructuredContent!.Value.GetProperty("draftId").GetString()!;
         calls = [.. calls, ("workspace_launch", new() { ["draftId"] = draft, ["name"] = "Second", ["repositories"] = Array.Empty<object>() })];
 
         // Act

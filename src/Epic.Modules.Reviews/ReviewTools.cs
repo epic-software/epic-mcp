@@ -36,8 +36,8 @@ namespace Epic.Modules.Reviews;
 internal sealed partial class ReviewTools(IReviewQueryService catalog, IFlagDecisionService decisions, IFindingCommentService comments,
     IFindingIssueService issues, IDecisionActor actor, ICapabilityAuthorization authorization)
 {
-    private const string ListName = "workspace_findings_list";
-    private const string DecideName = "workspace_flag_decide";
+    private const string ListName = "reviews_findings_list";
+    private const string DecideName = "reviews_flag_decide";
     private const string FindingDetailName = "reviews_finding_detail";
     private const string FlagDetailName = "reviews_flag_detail";
     private const string PostCommentName = "reviews_finding_comment_post";
@@ -88,7 +88,7 @@ internal sealed partial class ReviewTools(IReviewQueryService catalog, IFlagDeci
     /// without adding a confirmation by the person.
     /// </remarks>
     /// <param name="workspaceId">ID of the workspace whose registered repositories hold the Finding, from workspace_catalog.</param>
-    /// <param name="findingId">Retained ID of the Finding (not its display ID), from workspace_findings_list.</param>
+    /// <param name="findingId">Retained ID of the Finding (not its display ID), from reviews_findings_list.</param>
     /// <param name="revisionId">ID of the Finding evidence revision the comment cites: the current or the initial one, from reviews_finding_detail.</param>
     /// <param name="operationKey">A new GUID per comment. Send the same key and the same text again after a lost response; the comment is then not posted twice.</param>
     /// <param name="body">Exact comment text, posted as written.</param>
@@ -107,7 +107,7 @@ internal sealed partial class ReviewTools(IReviewQueryService catalog, IFlagDeci
     /// Reads from the provider where the issue of a Finding would be opened and who could read it there.
     /// </summary>
     /// <param name="workspaceId">ID of the workspace whose registered repositories hold the Finding, from workspace_catalog.</param>
-    /// <param name="findingId">Retained ID of the Finding (not its display ID), from workspace_findings_list.</param>
+    /// <param name="findingId">Retained ID of the Finding (not its display ID), from reviews_findings_list.</param>
     /// <param name="cancellationToken">Cancels admission and the provider read.</param>
     /// <returns>The repository, its visibility and whether it takes issues, or an error result.</returns>
     [McpServerTool(Name = IssueTargetName, Title = "Check a Finding issue target", ReadOnly = false, Destructive = false, Idempotent = true,
@@ -126,7 +126,7 @@ internal sealed partial class ReviewTools(IReviewQueryService catalog, IFlagDeci
     /// not make it visible to the model without adding a confirmation by the person.
     /// </remarks>
     /// <param name="workspaceId">ID of the workspace whose registered repositories hold the Finding, from workspace_catalog.</param>
-    /// <param name="findingId">Retained ID of the Finding (not its display ID), from workspace_findings_list.</param>
+    /// <param name="findingId">Retained ID of the Finding (not its display ID), from reviews_findings_list.</param>
     /// <param name="revisionId">ID of the Finding evidence revision the issue describes: the current or the initial one, from reviews_finding_detail.</param>
     /// <param name="operationKey">A new GUID per issue. Send the same key and payload again after a lost response; the issue is then not opened twice.</param>
     /// <param name="title">Exact issue title: one line, at most 256 characters.</param>
@@ -167,7 +167,7 @@ internal sealed partial class ReviewTools(IReviewQueryService catalog, IFlagDeci
     /// No provider comment is posted.
     /// </remarks>
     /// <param name="workspaceId">ID of the workspace whose registered repositories hold the Flag, from workspace_catalog.</param>
-    /// <param name="flagId">Retained ID of the Flag (not its display ID), from workspace_findings_list.</param>
+    /// <param name="flagId">Retained ID of the Flag (not its display ID), from reviews_findings_list.</param>
     /// <param name="expectedRevisionId">ID of the Flag evidence revision the reviewer read, from reviews_flag_detail; the decision fails when the evidence has changed since.</param>
     /// <param name="verdict">Accepted establishes a Finding from the Flag; Dismissed keeps the evidence without one.</param>
     /// <param name="cancellationToken">Cancels before the decision commits.</param>
@@ -184,7 +184,7 @@ internal sealed partial class ReviewTools(IReviewQueryService catalog, IFlagDeci
     /// Reads both pinned evidence revisions of one Finding.
     /// </summary>
     /// <param name="workspaceId">ID of the workspace whose registered repositories hold the Finding, from workspace_catalog.</param>
-    /// <param name="findingId">Retained ID of the Finding (not its display ID), from workspace_findings_list.</param>
+    /// <param name="findingId">Retained ID of the Finding (not its display ID), from reviews_findings_list.</param>
     /// <param name="cancellationToken">Cancels the read.</param>
     /// <returns>Both pinned evidence revisions, or an error result that names the Finding when it is absent.</returns>
     [McpServerTool(Name = FindingDetailName, Title = "Read a Finding", ReadOnly = true, Destructive = false, Idempotent = true,
@@ -200,7 +200,7 @@ internal sealed partial class ReviewTools(IReviewQueryService catalog, IFlagDeci
     /// Reads the retained evidence and decision provenance of one Flag.
     /// </summary>
     /// <param name="workspaceId">ID of the workspace whose registered repositories hold the Flag, from workspace_catalog.</param>
-    /// <param name="flagId">Retained ID of the Flag (not its display ID), from workspace_findings_list.</param>
+    /// <param name="flagId">Retained ID of the Flag (not its display ID), from reviews_findings_list.</param>
     /// <param name="cancellationToken">Cancels the read.</param>
     /// <returns>Retained evidence and decision provenance, or an error result that names the Flag when it is absent.</returns>
     [McpServerTool(Name = FlagDetailName, Title = "Read a Flag", ReadOnly = true, Destructive = false, Idempotent = true,

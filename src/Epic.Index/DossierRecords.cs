@@ -7,9 +7,9 @@ namespace Epic.Index;
 /// Carries one complete edit so page order, links and sources become visible together.
 /// </summary>
 public sealed record DossierDraft(
-    [property: Description("Dossier ID. For a new dossier, a new GUID you choose; for an edit, the dossierId from index_dossier_edit.")] Guid DossierId,
+    [property: Description("Dossier ID. For a new dossier, a new GUID you choose; for an edit, the dossierId from index_dossier_draft_read.")] Guid DossierId,
     [property: Description("New GUID that names this saved revision. Use a new one for every changed draft and the same one to retry an identical save.")] Guid RevisionId,
-    [property: Description("For an edit, the revisionId returned by index_dossier_edit; null or omitted for a new dossier. A save against an older revision is refused.")] Guid? ExpectedRevisionId,
+    [property: Description("For an edit, the revisionId returned by index_dossier_draft_read; null or omitted for a new dossier. A save against an older revision is refused.")] Guid? ExpectedRevisionId,
     [property: Description("Dossier title; required.")] string Title,
     [property: Description("Short description of the dossier; null or empty for none.")] string? Description,
     [property: Description("Executive summary shown above the main page; required.")] string ExecutiveSummary,

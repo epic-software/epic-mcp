@@ -110,10 +110,11 @@ async function verifyRevision({ command, args, cwd, env, verifyPackagedAssets = 
     // Each view URI carries the hash of its built content. Sixteen zeros mark a build that never hashed its view.
     const isContentUri = (uri, view) => typeof uri === "string" && uri !== "ui://epic/" + view + "/0000000000000000/app.html" &&
       new RegExp("^ui://epic/" + view + "/[0-9a-f]{16}/app\\.html$").test(uri)
-    const index = byName.get("index_open")?._meta?.ui?.resourceUri
-    for (const name of ["workspace_open", "create_workspace", "open_work_item", "settings_pages_list", "settings_page_get",
-      "settings_page_save", ...(reviewsEnabled ? ["findings_register", "flags_register", "workspace_findings_list"] : []),
-      ...(catalogEnabled ? ["workspace_catalog"] : []), ...(indexEnabled ? ["index_open", "index_catalog", "index_sources"] : [])]) {
+    // The standalone Index view is listed as a resource; the Index tools open no view of their own.
+    const index = indexEnabled ? (await request("resources/list")).resources.find(resource => resource.name === "index_app")?.uri : undefined
+    for (const name of ["workspace_open", "workspace_create", "workspace_work_item_read", "settings_pages_list", "settings_page_get",
+      "settings_page_save", ...(reviewsEnabled ? ["reviews_finding_register", "reviews_flag_register", "reviews_findings_list"] : []),
+      ...(catalogEnabled ? ["workspace_catalog"] : []), ...(indexEnabled ? ["index_catalog", "index_sources"] : [])]) {
       assert(byName.has(name), "Missing packaged tool " + name)
     }
     const epicOpen = byName.get("epic_open")
@@ -128,11 +129,11 @@ async function verifyRevision({ command, args, cwd, env, verifyPackagedAssets = 
       assert(isThreadEntrypoint(workspaceOpen), "Workspace must expose its legacy thread entrypoint.")
     }
 
-    const create = byName.get("create_workspace")
+    const create = byName.get("workspace_create")
     assert.equal(create?._meta?.ui?.resourceUri, workspace)
     assert(create?._meta?.ui?.visibility?.includes("model"), "Workspace setup must be available to the agent.")
     if (!epicOpen && workspaceEnabled) assert(isThreadEntrypoint(create), "Workspace setup must expose its legacy thread entrypoint.")
-    assert(server.instructions?.includes("create_workspace") && server.instructions?.includes("open_work_item"),
+    assert(server.instructions?.includes("workspace_create") && server.instructions?.includes("workspace_work_item_read"),
       "Epic must advertise its agent tool selection instructions.")
 
     if (designerEnabled) {
@@ -152,19 +153,14 @@ async function verifyRevision({ command, args, cwd, env, verifyPackagedAssets = 
     }
 
     if (indexEnabled) {
-      const indexOpen = byName.get("index_open")
       assert(isContentUri(index, "index"), "The Index app URI must name the built view.")
-      if (epicOpen) {
-        assert.equal(indexOpen?._meta?.["openai/ui"], undefined, "Legacy Index clients can still call index_open.")
-      } else {
-        assert(isThreadEntrypoint(indexOpen), "Index must expose its legacy thread entrypoint.")
-      }
-      for (const tool of tools.filter(tool => tool.name.startsWith("index_") && tool.name !== "index_open")) {
+      assert(epicOpen, "Index must open through the shared Epic launcher.")
+      for (const tool of tools.filter(tool => tool.name.startsWith("index_"))) {
         assert.equal(tool._meta?.ui?.resourceUri, undefined, tool.name + " must return data without opening Index.")
         assert.equal(tool._meta?.["openai/outputTemplate"], undefined, tool.name + " must not attach a UI template.")
         assert.equal(tool._meta?.["openai/ui"], undefined, tool.name + " must not be a native entrypoint.")
       }
-      for (const name of ["index_create", "index_folder_create", "index_upload", "index_dossier_edit", "index_dossier_upload"]) {
+      for (const name of ["index_create", "index_folder_create", "index_upload", "index_dossier_draft_read", "index_dossier_upload"]) {
         assert.deepEqual(byName.get(name)?._meta?.ui?.visibility, ["model", "app"],
           name + " must be available directly to the agent and the open app.")
       }
@@ -223,7 +219,6 @@ async function verifyRevision({ command, args, cwd, env, verifyPackagedAssets = 
       }
     }
     if (indexEnabled) {
-      assert.equal((await call("index_open"))?.opened, true)
       assert(Array.isArray((await call("index_catalog"))?.workspaces), "Index could not read its catalog.")
     }
     if (reviewsEnabled) {

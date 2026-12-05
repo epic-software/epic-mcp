@@ -73,7 +73,7 @@ public sealed class WorkspaceAccessTests
         CallToolResult rejectedSources = await subject.Client.CallToolAsync("index_sources",
             new Dictionary<string, object?> { ["workspaceId"] = hidden, ["shortKey"] = "research" });
         await Assert.That(rejectedSources.IsError).IsTrue();
-        CallToolResult rejected = await subject.Client.CallToolAsync("findings_register",
+        CallToolResult rejected = await subject.Client.CallToolAsync("reviews_finding_register",
             new Dictionary<string, object?> { ["request"] = Finding("another", hiddenRepository) });
         await Assert.That(rejected.IsError).IsTrue();
     }

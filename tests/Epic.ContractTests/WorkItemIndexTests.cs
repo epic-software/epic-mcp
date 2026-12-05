@@ -67,17 +67,17 @@ public sealed class WorkItemIndexTests : IDisposable
         IList<McpClientTool> tools = await fixture.Client.ListToolsAsync();
 
         // Act
-        JsonNode? actual = (tools.Where(tool => tool.Name == "open_work_item").Single()).ProtocolTool.Meta?["ui"];
+        JsonNode? actual = (tools.Where(tool => tool.Name == "workspace_work_item_read").Single()).ProtocolTool.Meta?["ui"];
 
         // Assert
         await Assert.That(actual).IsNull();
         await Assert.That(tools).DoesNotContain(tool => tool.Name == "index_work_item_dossier_save");
         McpClientTool catalogTool = await Assert.That(tools.Where(tool => tool.Name == "index_catalog")).HasSingleItem();
         await Assert.That(catalogTool.ProtocolTool.Meta?["ui"]?["resourceUri"]).IsNull();
-        await Assert.That(new WorkspaceModule().Features).Contains(feature => feature.Name == "open_work_item");
+        await Assert.That(new WorkspaceModule().Features).Contains(feature => feature.Name == "workspace_work_item_read");
         await Assert.That(new IndexModule().Features).Contains(feature => feature.Name == "index_upload");
 
-        CallToolResult evidence = await fixture.Client.CallToolAsync("open_work_item", new Dictionary<string, object?> { ["workItemId"] = 42 });
+        CallToolResult evidence = await fixture.Client.CallToolAsync("workspace_work_item_read", new Dictionary<string, object?> { ["workItemId"] = 42 });
         await Assert.That(evidence.IsError).IsNotEqualTo(true);
         await Assert.That(evidence.StructuredContent!.Value.GetProperty("markdown").GetString()).IsEqualTo(Source.Markdown);
         await Assert.That(evidence.StructuredContent.Value.GetProperty("sourceUrl").GetString()).IsEqualTo(SourceUrl);
@@ -125,7 +125,7 @@ public sealed class WorkItemIndexTests : IDisposable
     /// <summary>
     /// Keeps source evidence available through the production Workspace tools without enabling Index operations.
     /// </summary>
-    /// <remarks>The public registration may include other Workspace tools. This case requires exactly one open_work_item tool and no Index tool, then checks the complete source response.</remarks>
+    /// <remarks>The public registration may include other Workspace tools. This case requires exactly one workspace_work_item_read tool and no Index tool, then checks the complete source response.</remarks>
     [Test]
     public async Task WorkspaceOnly_ReturnsDossierEvidenceWithoutAdvertisingIndex()
     {
@@ -135,7 +135,7 @@ public sealed class WorkItemIndexTests : IDisposable
         IList<McpClientTool> tools = await fixture.Client.ListToolsAsync();
 
         // Act
-        IEnumerable<McpClientTool> actual = tools.Where(candidate => candidate.Name == "open_work_item");
+        IEnumerable<McpClientTool> actual = tools.Where(candidate => candidate.Name == "workspace_work_item_read");
 
         // Assert
         McpClientTool tool = await Assert.That(actual).HasSingleItem();
@@ -153,7 +153,7 @@ public sealed class WorkItemIndexTests : IDisposable
     }
 
     [Test]
-    [Arguments("workspace.read", "open_work_item")]
+    [Arguments("workspace.read", "workspace_work_item_read")]
     [Arguments("index.read", "index_catalog")]
     [Arguments("index.read", "index_sources")]
     [Arguments("index.write", "index_upload")]
@@ -165,7 +165,7 @@ public sealed class WorkItemIndexTests : IDisposable
         await using WireFixture fixture = await WireFixture.StartAsync(new AgentModule(database, source, new Authorization { Denied = denied }));
         Dictionary<string, object?> arguments = tool switch
         {
-            "open_work_item" => new Dictionary<string, object?> { ["workItemId"] = 42 },
+            "workspace_work_item_read" => new Dictionary<string, object?> { ["workItemId"] = 42 },
             "index_upload" => Arguments(folderId),
             "index_sources" => new Dictionary<string, object?> { ["workspaceId"] = s_workspaceId, ["shortKey"] = "research" },
             _ => new Dictionary<string, object?>()

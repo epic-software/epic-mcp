@@ -64,7 +64,7 @@ public sealed class IndexPromptResourceTests : IDisposable
         string summaryText = Text(summary);
         await Assert.That(summaryText).Contains("\"Release notes\"").And.Contains("index_document_read").And.Contains("nextOffset");
         string dossierText = Text(dossier);
-        await Assert.That(dossierText).Contains("open_work_item").And.Contains("index_upload").And.Contains("index_dossier_save")
+        await Assert.That(dossierText).Contains("workspace_work_item_read").And.Contains("index_upload").And.Contains("index_dossier_save")
             .And.Contains("\"42\"").And.Contains("\"research\"");
     }
 

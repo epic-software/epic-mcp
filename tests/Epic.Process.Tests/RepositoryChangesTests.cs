@@ -29,7 +29,7 @@ public sealed class RepositoryChangesTests(ApplicationHost host)
         await Git(checkout, "add", "--", ".");
 
 
-        Guid draft = Data(await Sut.Client.CallToolAsync("create_workspace")).GetProperty("draftId").GetGuid();
+        Guid draft = Data(await Sut.Client.CallToolAsync("workspace_create")).GetProperty("draftId").GetGuid();
         JsonElement workspace = Data(await Sut.Client.CallToolAsync("workspace_launch", new Dictionary<string, object?>
         {
             ["draftId"] = draft,

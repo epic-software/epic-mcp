@@ -24,7 +24,7 @@ public sealed class WorkspaceReadWireTests
         await using WorkspaceWire wire = await WorkspaceWire.StartAsync(cancellationToken: cancellationToken);
 
         // Act
-        CallToolResult actual = await wire.CallAsync("open_work_item", new() { ["workItemId"] = 42 }, cancellationToken);
+        CallToolResult actual = await wire.CallAsync("workspace_work_item_read", new() { ["workItemId"] = 42 }, cancellationToken);
 
         // Assert
         await Assert.That(actual.IsError == true).IsFalse().Because(WorkspaceWire.Text(actual));
@@ -51,7 +51,7 @@ public sealed class WorkspaceReadWireTests
         await using WorkspaceWire wire = await WorkspaceWire.StartAsync(cancellationToken: cancellationToken);
 
         // Act
-        CallToolResult actual = await wire.CallAsync("open_work_item", new() { ["workItemId"] = 42, ["limit"] = 10 }, cancellationToken);
+        CallToolResult actual = await wire.CallAsync("workspace_work_item_read", new() { ["workItemId"] = 42, ["limit"] = 10 }, cancellationToken);
 
         // Assert
         JsonElement result = actual.StructuredContent!.Value;
@@ -85,7 +85,7 @@ public sealed class WorkspaceReadWireTests
         });
 
         // Act
-        CallToolResult actual = await wire.Client.CallToolAsync("open_work_item", new Dictionary<string, object?> { ["workItemId"] = 42 },
+        CallToolResult actual = await wire.Client.CallToolAsync("workspace_work_item_read", new Dictionary<string, object?> { ["workItemId"] = 42 },
             options: new RequestOptions { ProgressToken = token }, cancellationToken: cancellationToken);
 
         // Assert
@@ -116,7 +116,7 @@ public sealed class WorkspaceReadWireTests
         });
 
         // Act
-        CallToolResult actual = await wire.CallAsync("open_work_item", new() { ["workItemId"] = 42 }, cancellationToken);
+        CallToolResult actual = await wire.CallAsync("workspace_work_item_read", new() { ["workItemId"] = 42 }, cancellationToken);
         await wire.CallAsync("workspace_context_resolve", new() { ["context"] = WorkspaceWire.Context("after") }, cancellationToken);
 
         // Assert

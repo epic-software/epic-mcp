@@ -23,7 +23,7 @@ internal sealed partial class WorkItemTools(WorkItemReports reports, ICapability
     /// <summary>
     /// Gives composition the agent function's stable name.
     /// </summary>
-    internal const string ReadName = "open_work_item";
+    internal const string ReadName = "workspace_work_item_read";
 
     /// <summary>
     /// Returns one part of the source evidence and its authoring guidance without initiating storage.
@@ -40,7 +40,7 @@ internal sealed partial class WorkItemTools(WorkItemReports reports, ICapability
     /// <param name="offset">Character position in the report Markdown to start at.</param>
     /// <param name="limit">Most characters of the report Markdown to return.</param>
     /// <returns>The work item, one part of its report, the dossier template and the authoring instructions.</returns>
-    [McpServerTool(Name = ReadName, Title = "Open work item", ReadOnly = true, Destructive = false, Idempotent = true, OpenWorld = true,
+    [McpServerTool(Name = ReadName, Title = "Read a work item", ReadOnly = true, Destructive = false, Idempotent = true, OpenWorld = true,
         UseStructuredContent = true, OutputSchemaType = typeof(WorkItemResult))]
     [Description("Use this when the user asks to open, read, show or inspect a work item or workitem. Retrieves the work item and its direct links from the configured provider. " +
         "Returns Markdown in parts, a source URL, a dossier template and instructions. " + ThirdPartyText.ToolDescription)]

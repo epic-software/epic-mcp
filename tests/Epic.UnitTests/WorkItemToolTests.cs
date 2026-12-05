@@ -169,7 +169,7 @@ public sealed class WorkItemToolTests
             {
                 services.AddSingleton(new WorkItemReports(Source));
                 services.AddSingleton(Authorization);
-            }, "open_work_item", new { workItemId }, token);
+            }, "workspace_work_item_read", new { workItemId }, token);
     }
     private sealed class Source : IWorkItemReportService
     {

@@ -30,7 +30,7 @@ internal sealed partial class WorkspaceTools(WorkspaceRegistration registration,
     /// <summary>
     /// Gives composition the exact registered tool inventory.
     /// </summary>
-    internal static IReadOnlyList<string> Names { get; } = ["epic_open", "workspace_open", "create_workspace", WorkItemTools.ReadName, "workspace_browse_folders", "workspace_launch"];
+    internal static IReadOnlyList<string> Names { get; } = ["epic_open", "workspace_open", "workspace_create", WorkItemTools.ReadName, "workspace_browse_folders", "workspace_launch"];
 
     private static ToolEnvelope Envelope => WorkspaceToolEnvelope.Instance;
 
@@ -137,7 +137,7 @@ internal sealed partial class WorkspaceTools(WorkspaceRegistration registration,
     /// <param name="cancellationToken">Cancels the catalog read.</param>
     /// <param name="context">Stable IDs of the current chat and project, to link the new workspace when it is launched. Pass them when the host does not send epic/context metadata, and omit them otherwise. Never invent an ID.</param>
     /// <returns>A setup entry with a new draft ID; nothing is stored until the view launches the workspace.</returns>
-    [McpServerTool(Name = "create_workspace", Title = "Create Epic workspace", ReadOnly = true, Destructive = false, Idempotent = true, OpenWorld = false,
+    [McpServerTool(Name = "workspace_create", Title = "Create Epic workspace", ReadOnly = true, Destructive = false, Idempotent = true, OpenWorld = false,
         UseStructuredContent = true, OutputSchemaType = typeof(WorkspaceEntryResult))]
     [Description("Creates a new Epic workspace setup draft. Use epic_open to open a linked workspace or project default. Pass stable context identities to link the new workspace when it is launched.")]
     [McpAppUi(ResourceUri = Uri, Visibility = [McpUiToolVisibility.Model, McpUiToolVisibility.App])]
@@ -168,7 +168,7 @@ internal sealed partial class WorkspaceTools(WorkspaceRegistration registration,
     /// <summary>
     /// Registers the confirmed draft and its checkout folders as one operation.
     /// </summary>
-    /// <param name="draftId">ID of the setup draft, from create_workspace or workspace_open in setup mode. Repeat it unchanged to retry the same registration.</param>
+    /// <param name="draftId">ID of the setup draft, from workspace_create or workspace_open in setup mode. Repeat it unchanged to retry the same registration.</param>
     /// <param name="name">Display name of the new workspace.</param>
     /// <param name="repositories">Repository folders to register with the workspace; an empty list registers a workspace without repositories.</param>
     /// <param name="cancellationToken">Cancels folder checks and storage before the registration commits.</param>

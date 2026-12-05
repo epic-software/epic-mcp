@@ -77,7 +77,7 @@ forward(process.stdin, child.stdin, ({ method, params, id }) => {
   } else if (method === "tools/list") {
     trace(method)
   } else if (method === "tools/call" && (params?.name?.startsWith("workspace_") ||
-      params?.name === "create_workspace" || params?.name === "open_work_item")) {
+      params?.name === "workspace_create" || params?.name === "workspace_work_item_read")) {
     trace(method, { tool: params.name })
   }
 })

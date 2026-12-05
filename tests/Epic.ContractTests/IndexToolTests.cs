@@ -51,7 +51,6 @@ public sealed class IndexToolTests : IDisposable
         }
 
         // Act
-        Call("index_open", new { });
         Call("index_create", new { workspaceId = s_workspace, shortKey = "other", title = "Other" });
         Guid folder = Member(Call("index_folder_create", new { workspaceId = s_workspace, shortKey = Index, name = "Sources" }), "id").GetGuid();
         string document = Member(Member(Call("index_upload", new
@@ -84,7 +83,7 @@ public sealed class IndexToolTests : IDisposable
             pageId = draft.Subpages[0].Page.Id
         });
         Call("index_dossier_source_read", new { workspaceId = s_workspace, shortKey = Index, dossierId = draft.DossierId, revisionId = revision, documentId = document });
-        Call("index_dossier_edit", new { workspaceId = s_workspace, shortKey = Index, dossierId = draft.DossierId });
+        Call("index_dossier_draft_read", new { workspaceId = s_workspace, shortKey = Index, dossierId = draft.DossierId });
         Call("index_dossier_upload", new
         {
             workspaceId = s_workspace,
