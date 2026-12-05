@@ -3,7 +3,8 @@ import { DossierEditor } from "../../src/dossier-editor.tsx"
 import { DossierUpload, type DossierUploadDraft } from "../../src/dossier-upload.tsx"
 import { DossierPanel } from "../../src/dossier-panel.tsx"
 import { newDossier, type DossierDraft, type DossierRead } from "../../src/dossier-model.ts"
-import { DossierUploadRejected, type IndexGateway } from "../../src/gateway.ts"
+import { DossierWriteRejected, type IndexGateway } from "../../src/gateway.ts"
+import { uploadRefused } from "../../src/upload-attempt.ts"
 import { index, indexes, workspace } from "./index-data"
 
 const navigation = { current: workspace, workspaces: [workspace], onSelect() {} }
@@ -13,31 +14,39 @@ export const initialDraft: DossierDraft = { ...emptyDraft, title: "Design", exec
 export const dossierEntry = (draft: DossierDraft) => ({ id: draft.dossierId, revisionId: draft.revisionId, title: draft.title, description: draft.description })
 
 // One dossier whose first read after the first save fails.
-function createDossierFixture(lostSave: boolean) {
-  let draft = initialDraft
+function createDossierFixture(lostSave: boolean, lostRefusal: boolean) {
+  const stored = new Map([[initialDraft.dossierId, initialDraft]])
   let failRead = false
+  let lost = false
   const saves: (string | null)[] = []
-  const entry = () => dossierEntry(draft)
   const gateway = {
     async call(operation: string, args: Record<string, unknown> = {}) {
-      if (operation === "dossiers") return { dossiers: [entry()] }
-      if (operation === "dossierEdit") return { ...draft, expectedRevisionId: draft.revisionId }
+      if (operation === "dossiers") return { dossiers: [...stored.values()].map(dossierEntry) }
       if (operation === "dossierSave") {
         const next = args.draft as DossierDraft
-        if (lostSave && next.revisionId === draft.revisionId) {
-          if (JSON.stringify(next) !== JSON.stringify(draft)) throw new Error("Retry changed the pending draft.")
-          return entry()
+        const previous = stored.get(next.dossierId)
+        if (lostRefusal && next.title === "Refused draft") {
+          if (lost) throw new DossierWriteRejected("Title was refused")
+          lost = true
+          throw new Error("Save response was lost")
         }
-        if (next.expectedRevisionId !== draft.revisionId) throw new Error("Stale revision")
+        if (lostSave && previous && next.revisionId === previous.revisionId) {
+          if (JSON.stringify(next) !== JSON.stringify(previous)) throw new Error("Retry changed the pending draft.")
+          return dossierEntry(previous)
+        }
+        if (next.expectedRevisionId !== (previous?.revisionId ?? null)) throw new Error("Stale revision")
         saves.push(next.expectedRevisionId)
-        draft = next
+        stored.set(next.dossierId, next)
         if (lostSave && saves.length === 1) throw new Error("Save response was lost")
-        failRead = !lostSave && saves.length === 1
-        return entry()
+        failRead = !lostSave && !lostRefusal && saves.length === 1
+        return dossierEntry(next)
       }
+      const draft = stored.get(String(args.dossierId))
+      if (!draft) throw new Error("Dossier is unavailable")
+      if (operation === "dossierEdit") return { ...draft, expectedRevisionId: draft.revisionId }
       if (operation === "dossier") {
         if (failRead) { failRead = false; throw new Error("Read unavailable") }
-        return { dossier: entry(), executiveSummary: draft.executiveSummary,
+        return { dossier: dossierEntry(draft), executiveSummary: draft.executiveSummary,
           mainPage: { ...draft.mainPage, revisionId: draft.revisionId, statements: [] }, subpages: [], sources: [] } satisfies DossierRead
       }
       throw new Error("Unexpected operation " + operation)
@@ -47,8 +56,8 @@ function createDossierFixture(lostSave: boolean) {
   return { gateway, saves }
 }
 
-export function Dossier({ lostSave = false }: { lostSave?: boolean }) {
-  const [{ gateway, saves }] = useState(() => createDossierFixture(lostSave))
+export function Dossier({ lostSave = false, lostRefusal = false }: { lostSave?: boolean; lostRefusal?: boolean }) {
+  const [{ gateway, saves }] = useState(() => createDossierFixture(lostSave, lostRefusal))
   return <><DossierPanel sidebar={null} workspace={workspace} workspaceNavigation={navigation}
     activeIndex={index} indexes={indexes} sources={new Map([[workspace.id + "/" + index.shortKey, { folders: [], documents: [] }]])} gateway={gateway}
     uploads={new Map()} onUploadChange={() => {}}
@@ -57,11 +66,14 @@ export function Dossier({ lostSave = false }: { lostSave?: boolean }) {
     <output aria-label="Saved baselines" /></>
 }
 
-export function PinnedDossier({ mixedEndings = false }: { mixedEndings?: boolean }) {
+export function PinnedDossier({ mixedEndings = false, twoPins = false }: { mixedEndings?: boolean; twoPins?: boolean }) {
   const [submitted, setSubmitted] = useState<DossierDraft>()
   const [initial] = useState<DossierDraft>(() => ({ ...initialDraft,
     mainPage: { ...initialDraft.mainPage, markdown: mixedEndings ? "A\rX\nB" : "A\r\nB",
-      embeds: [{ statementRevisionId: "claim-revision", offset: mixedEndings ? 4 : 3 }] },
+      embeds: [
+        ...(twoPins ? [{ statementRevisionId: "claim-revision", offset: 0 }] : []),
+        { statementRevisionId: "claim-revision", offset: mixedEndings ? 4 : 3 },
+      ] },
     statements: [{ id: "claim", revisionId: "claim-revision", markdown: "Pinned observation", sources: [] }],
   }))
   return <><DossierEditor initial={initial} documents={[]} onSave={async next => { setSubmitted(next); return dossierEntry(next) }}
@@ -78,7 +90,7 @@ export function DossierBatch({ rejectRetry = false }: { rejectRetry?: boolean })
       if (operation !== "dossierUpload") throw new Error("Unexpected operation")
       setAttempts(previous => [...previous, structuredClone(args)])
       if (args.fileName === "Retry.md") {
-        if (rejectRetry && attempts.length) throw new DossierUploadRejected("Upload access denied.")
+        if (rejectRetry && attempts.length) throw uploadRefused("Upload access denied.", "Rejected")
         throw new Error("Publication could not be confirmed")
       }
       setSaved(previous => [...previous, String(args.fileName)])

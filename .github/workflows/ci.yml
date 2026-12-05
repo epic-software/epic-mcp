@@ -150,6 +150,8 @@ jobs:
         if: runner.os == 'Linux'
         working-directory: .
         run: npm run test:web:lint
+      - name: Verify frontend workspace link recovery
+        run: node --test scripts/tests/web-workspace-links.test.mjs
       - name: Test web apps
         run: npm test --workspaces --if-present
       - name: Typecheck web apps

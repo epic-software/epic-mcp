@@ -38,7 +38,7 @@ public sealed class IndexDocumentUploadTests
         Func<UploadResult> act = () => Sut.Upload(Command(), CancellationToken.None);
 
         // Assert
-        await Assert.That(act).ThrowsExactly<IndexConflictException>();
+        await Assert.That(act).ThrowsExactly<UploadConflictException>();
 
         await Assert.That(_store.Attempts.Count).IsEqualTo(8);
         await Assert.That(_store.Attempts.Select(upload => upload.RequestHash).Distinct()).HasSingleItem();

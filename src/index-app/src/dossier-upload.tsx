@@ -8,9 +8,10 @@ import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@
 import { Textarea } from "@epic/web-ui/components/textarea"
 
 import type { DossierScope } from "./dossier-model"
-import { DossierUploadRejected, type IndexGateway, type IndexRequests } from "./gateway"
+import type { IndexGateway, IndexRequests } from "./gateway"
 import type { IndexFolder } from "./index-navigation"
 import { MarkdownDropzone, prepareMarkdownUpload } from "./markdown-upload"
+import { attemptUpload } from "./upload-attempt"
 
 type UploadRequest = IndexRequests["dossierUpload"]
 type QueuedFile = { file: File; revision: string; request?: UploadRequest }
@@ -21,7 +22,7 @@ export type DossierUploadDraft = {
   summary: string
   started: boolean
   uploading: boolean
-  failure?: { message: string; removableRevision?: string }
+  failure?: string
 }
 
 function queue(files: File[]) {
@@ -52,43 +53,31 @@ export function DossierUpload({ scope, folders, gateway, needsSummary, disabled,
     inFlight.current = true
     let progress: DossierUploadDraft = { ...batch, started: true, uploading: true, failure: undefined }
     onPendingChange(progress)
-    let active = batch.remaining[0]
-    let completed = false
     try {
       for (const [position, item] of batch.remaining.entries()) {
-        active = item
         setStatus("Uploading " + item.file.name + "…")
         const remaining = batch.remaining.slice(position + 1)
-        let request = item.request
-        if (!request) {
+        const attempt = await attemptUpload(item.request, async () => {
           const upload = await prepareMarkdownUpload(item.file)
-          request = { ...scope, ...upload, uploadRevisionId: item.revision, folderId: batch.folderId, executiveSummary: summary }
-          // Store the exact request before dispatch so it survives a navigation or an unreadable reply.
-          progress = { ...progress, remaining: [{ ...item, request }, ...remaining] }
+          return { ...scope, ...upload, uploadRevisionId: item.revision, folderId: batch.folderId, executiveSummary: summary }
+        }, request => gateway.call("dossierUpload", request))
+        if (attempt.status === "failed") {
+          const failed = attempt.request ? { ...item, request: attempt.request } : { file: item.file, revision: item.revision }
+          const detail = attempt.error instanceof Error ? attempt.error.message : "Could not upload this file."
+          progress = { ...progress, remaining: [failed, ...remaining], failure: item.file.name + ". " + detail }
+          setStatus("")
           onPendingChange(progress)
+          break
         }
-        await gateway.call("dossierUpload", request)
         progress = { ...progress, remaining }
         onPendingChange(progress)
       }
-      completed = true
-    } catch (failure) {
-      setStatus("")
-      const [failed, ...remaining] = progress.remaining
-      // Only a refusal of the initial dispatch can release the file. A prior dispatch may still have committed.
-      const refused = !active.request && failure instanceof DossierUploadRejected
-      const available: QueuedFile = refused ? { file: failed.file, revision: crypto.randomUUID() } : failed
-      progress = { ...progress, remaining: [available, ...remaining], failure: {
-        message: active.file.name + ". " + (failure instanceof Error ? failure.message : "Could not upload this file."),
-        removableRevision: available.request ? undefined : available.revision,
-      } }
-      onPendingChange(progress)
     } finally {
       try {
         await onUploaded()
       } finally {
         inFlight.current = false
-        if (completed) {
+        if (!progress.remaining.length) {
           onPendingChange(undefined)
           setBrowseOpen(false)
           setStatus("Upload complete.")
@@ -123,7 +112,7 @@ export function DossierUpload({ scope, folders, gateway, needsSummary, disabled,
   }
 
   const error = pending?.failure && <Alert variant="destructive" role="alert">
-    <AlertDescription>{pending.failure.message}</AlertDescription>
+    <AlertDescription>{pending.failure}</AlertDescription>
   </Alert>
   const form = pending && <form className="space-y-4" onSubmit={submit}>
     {needsSummary && !retrying && <div className="space-y-2">
@@ -152,9 +141,9 @@ export function DossierUpload({ scope, folders, gateway, needsSummary, disabled,
       </div>
     </>}
     {pending.remaining.length > 0 && <ul aria-label="Files to upload" className="max-h-32 space-y-1 overflow-auto text-sm">
-      {pending.remaining.map(({ file, revision }) => <li key={revision} className="wrap-anywhere">
+      {pending.remaining.map(({ file, revision, request }, position) => <li key={revision} className="wrap-anywhere">
         {file.name}
-        {revision === pending.failure?.removableRevision && <Button type="button" size="sm" variant="ghost" disabled={uploading}
+        {position === 0 && pending.failure && !request && <Button type="button" size="sm" variant="ghost" disabled={uploading}
           aria-label={"Remove " + file.name} onClick={() => {
             const remaining = pending.remaining.filter(item => item.revision !== revision)
             onPendingChange(remaining.length ? { ...pending, remaining, failure: undefined } : undefined)

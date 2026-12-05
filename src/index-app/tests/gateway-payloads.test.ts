@@ -47,7 +47,7 @@ const valid: Record<string, unknown> = {
 
 const indexScope = { workspaceId: "workspace", shortKey: "KB" }
 const dossierScope = { ...indexScope, dossierId: "dossier" }
-const uploadFields = { folderId: "folder", fileName: "Evidence.md", contentBase64: "ZQ==", title: null }
+const uploadFields = { folderId: "folder", fileName: "Evidence.md", contentBase64: Buffer.from("Evidence").toString("base64"), title: null }
 const summaryRequest = { ...indexScope, documentId: "abcdefgh", suggestTitle: false }
 
 type Gateway = ReturnType<typeof createIndexGateway>

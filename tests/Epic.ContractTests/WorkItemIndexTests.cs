@@ -91,8 +91,14 @@ public sealed class WorkItemIndexTests : IDisposable
         JsonElement navigation = catalog.StructuredContent!.Value;
         await Assert.That(navigation.GetProperty("indexes")[0].GetProperty("shortKey").GetString()).IsEqualTo("research");
         await Assert.That(navigation.EnumerateObject().Select(property => property.Name)).IsEquivalentTo(["workspaces", "indexes"]);
-        var sourceScope = new Dictionary<string, object?> { ["workspaceId"] = s_workspaceId, ["shortKey"] = "research" };
+        JsonElement index = navigation.GetProperty("indexes")[0];
+        var sourceScope = new Dictionary<string, object?>
+        {
+            ["workspaceId"] = index.GetProperty("workspaceId").GetGuid(),
+            ["shortKey"] = index.GetProperty("shortKey").GetString()
+        };
         CallToolResult sources = await fixture.Client.CallToolAsync("index_sources", sourceScope);
+        await Assert.That(sources.IsError).IsNotEqualTo(true);
         await Assert.That(sources.StructuredContent!.Value.GetProperty("folders")[0].GetProperty("id").GetGuid()).IsEqualTo(folderId);
         CallToolResult saved = await fixture.Client.CallToolAsync("index_upload", Arguments(folderId));
         await Assert.That(saved.IsError).IsNotEqualTo(true);
