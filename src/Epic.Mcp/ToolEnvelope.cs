@@ -1,5 +1,6 @@
 using System.Text.Json;
 using System.Text.Json.Nodes;
+using ModelContextProtocol;
 using ModelContextProtocol.Protocol;
 
 namespace Epic.Mcp;
@@ -120,7 +121,8 @@ public static class ToolResults
 /// </summary>
 /// <remarks>
 /// Permission is demanded before the operation runs. A denied capability and the module's own client faults
-/// become error results. Everything else, including cancellation, <see cref="ModelContextProtocol.McpException"/>
+/// become error results. A spent operation or publishing budget becomes an error result marked
+/// <see cref="WriteOutcome.Rejected"/>, because nothing ran. Everything else, including cancellation, <see cref="ModelContextProtocol.McpException"/>
 /// and programming errors such as <see cref="InvalidOperationException"/>, propagates to the SDK, which logs it
 /// and returns a generic error, so internal messages never reach a client by accident.
 /// </remarks>
@@ -147,9 +149,9 @@ public sealed class ToolEnvelope(string deniedMessage, Func<Exception, bool> isC
             {
                 authorization.Demand(action);
             }
-            catch (OperationBudgetExceededException error) when (errorResult is not null)
+            catch (McpException error) when (IsBudgetRefusal(error))
             {
-                return errorResult(error.Message, error);
+                return errorResult?.Invoke(error.Message, error) ?? ToolResults.Rejected(error.Message);
             }
 
             return operation();
@@ -188,9 +190,16 @@ public sealed class ToolEnvelope(string deniedMessage, Func<Exception, bool> isC
         ArgumentNullException.ThrowIfNull(operation);
         try
         {
-            foreach (var action in actions)
+            try
             {
-                authorization.Demand(action);
+                foreach (var action in actions)
+                {
+                    authorization.Demand(action);
+                }
+            }
+            catch (McpException error) when (IsBudgetRefusal(error))
+            {
+                return ToolResults.Rejected(error.Message);
             }
 
             return await operation();
@@ -204,4 +213,8 @@ public sealed class ToolEnvelope(string deniedMessage, Func<Exception, bool> isC
             return ToolResults.Error(error.Message);
         }
     }
+
+    // A spent budget refuses the call before anything runs, so the caller is told nothing was written and may retry.
+    private static bool IsBudgetRefusal(McpException error) =>
+        error is OperationBudgetExceededException or PublishBudgetExceededException;
 }
