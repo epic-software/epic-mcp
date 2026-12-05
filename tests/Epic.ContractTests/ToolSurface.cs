@@ -1,6 +1,7 @@
 using System.IO.Pipelines;
 using System.Text.Json;
 using Epic.Mcp;
+using Epic.Mcp.Host;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Hosting;
 using Microsoft.Extensions.Logging;
@@ -10,13 +11,13 @@ using ModelContextProtocol.Protocol;
 namespace Epic.ContractTests;
 
 /// <summary>
-/// Checks the tools of one module, as a client lists them, against the surface every tool must declare.
+/// Checks the tools of one module or of a composition, as a client lists them, against the surface every tool must declare.
 /// </summary>
 /// <remarks>
-/// A module adds one small test class in its own file that calls <see cref="ProblemsAsync"/> with the module and
-/// asserts that the answer is empty. The modules are converted one at a time, so no test runs this check over a
-/// module that has not been converted. The tools are listed over the wire by a client that declares MCP Apps
-/// support, so tools declared for the app view alone are checked too.
+/// Each module has one small test class in its own file that calls <see cref="ProblemsAsync"/> with the module and
+/// asserts that the answer is empty; <c>CompositionToolSurfaceTests</c> checks every module composed as the host
+/// composes them. The tools are listed over the wire by a client that declares MCP Apps support, so tools declared
+/// for the app view alone are checked too.
 /// </remarks>
 internal static class ToolSurface
 {
@@ -58,23 +59,43 @@ internal static class ToolSurface
     /// <param name="configure">Service registrations; null runs the module's own <see cref="IMcpModule.ConfigureServices"/>.</param>
     /// <param name="cancellationToken">Cancels the listing.</param>
     /// <returns>The tools in the order the server lists them.</returns>
-    internal static async Task<IReadOnlyList<Tool>> ListAsync(IMcpModule module, Action<IServiceCollection>? configure = null,
-        CancellationToken cancellationToken = default)
+    internal static Task<IReadOnlyList<Tool>> ListAsync(IMcpModule module, Action<IServiceCollection>? configure = null,
+        CancellationToken cancellationToken = default) =>
+        ListAsync(services => services.AddMcpServer().WithToolBoundary(), [module], configure, apps: true, cancellationToken);
+
+    /// <summary>
+    /// Lists the tools of a composition of modules over the wire, with the server the host configures.
+    /// </summary>
+    /// <param name="modules">
+    /// The modules in the order the host configures them, each attached to the app it contributes to, as
+    /// <see cref="ModuleComposition.Create"/> returns them. Each module registers its own services.
+    /// </param>
+    /// <param name="apps">True to list as a client that declares MCP Apps support; false to list as a client that declares no capabilities.</param>
+    /// <param name="cancellationToken">Cancels the listing.</param>
+    /// <returns>The tools in the order the server lists them.</returns>
+    internal static Task<IReadOnlyList<Tool>> ListAsync(IReadOnlyList<IMcpModule> modules, bool apps, CancellationToken cancellationToken = default) =>
+        ListAsync(services => services.AddEpicServer(), modules, configure: null, apps, cancellationToken);
+
+    private static async Task<IReadOnlyList<Tool>> ListAsync(Func<IServiceCollection, IMcpServerBuilder> server, IReadOnlyList<IMcpModule> modules,
+        Action<IServiceCollection>? configure, bool apps, CancellationToken cancellationToken)
     {
         var input = new Pipe();
         var output = new Pipe();
         HostApplicationBuilder builder = Host.CreateApplicationBuilder();
         builder.Logging.ClearProviders();
-        IMcpServerBuilder mcp = builder.Services.AddMcpServer().WithStreamServerTransport(input.Reader.AsStream(), output.Writer.AsStream())
-            .WithToolBoundary();
-        (configure ?? module.ConfigureServices)(builder.Services);
-        module.ConfigureMcp(mcp);
+        IMcpServerBuilder mcp = server(builder.Services).WithStreamServerTransport(input.Reader.AsStream(), output.Writer.AsStream());
+        foreach (IMcpModule module in modules)
+        {
+            (configure ?? module.ConfigureServices)(builder.Services);
+            module.ConfigureMcp(mcp);
+        }
+
         using IHost host = builder.Build();
         await host.StartAsync(cancellationToken);
         try
         {
             await using McpClient client = await McpClient.CreateAsync(new StreamClientTransport(input.Writer.AsStream(), output.Reader.AsStream()),
-                new McpClientOptions { Capabilities = s_apps }, cancellationToken: cancellationToken);
+                new McpClientOptions { Capabilities = apps ? s_apps : null }, cancellationToken: cancellationToken);
             IList<McpClientTool> tools = await client.ListToolsAsync(cancellationToken: cancellationToken);
             return [.. tools.Select(tool => tool.ProtocolTool)];
         }
