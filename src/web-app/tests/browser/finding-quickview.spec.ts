@@ -475,6 +475,20 @@ test("an open quickview reloads changed Finding evidence even when its path is f
   expect(requests.map((request: { revisionId: string }) => request.revisionId)).toEqual(["refreshed-revision"])
 })
 
+test("a failed refresh can retry evidence without closing the quickview", async ({ page }) => {
+  await page.goto("/finding-quickview.html?live&failRevisionReload")
+  await page.getByRole("button", { name: "Comment FND-001", exact: true }).click()
+  const sheet = page.getByRole("dialog")
+  await expect(sheet.getByRole("button", { name: "Post to PR", exact: true })).toBeEnabled()
+  await page.evaluate(() => window.dispatchEvent(new Event("advance-finding-evidence")))
+  await expect(sheet.getByRole("alert")).toHaveText("Current evidence is unavailable")
+  await expect(sheet.getByRole("button", { name: "Post to PR", exact: true })).toHaveCount(0)
+  await sheet.getByRole("button", { name: "Retry evidence", exact: true }).click()
+  await expect(sheet.getByRole("heading", { name: "Refreshed Finding evidence", exact: true })).toBeVisible()
+  await expect(sheet.getByRole("button", { name: "Post to PR", exact: true })).toBeEnabled()
+  await expect(sheet.getByRole("alert")).toHaveCount(0)
+})
+
 for (const theme of ["dark", "light"] as const) for (const width of [1440, 390]) test(`${theme} quickview at ${width}px keeps the action row and menu within the sheet`, async ({ page }, testInfo) => {
   await page.setViewportSize({ width, height: 1100 })
   await page.emulateMedia({ colorScheme: theme, reducedMotion: "reduce" })

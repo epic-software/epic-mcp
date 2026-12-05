@@ -408,7 +408,7 @@ public sealed class AdoWorkItemTests : IDisposable
     /// Reports an answer that cannot be read as malformed data, where it used to end in a missing key, a format
     /// error or an endless read: a missing type, a link or attachment that cannot be read, broken steps, a
     /// reference to something that is no shared steps, an answer that omits or repeats a work item, and a
-    /// discussion without pages or with a page that repeats.
+    /// discussion without pages.
     /// </summary>
     [Test]
     [Arguments("type")]
@@ -422,7 +422,6 @@ public sealed class AdoWorkItemTests : IDisposable
     [Arguments("repeated")]
     [Arguments("list")]
     [Arguments("comments")]
-    [Arguments("continuation")]
     public async Task Report_MalformedProviderAnswer_ReportsMalformedData(string defect)
     {
         // Arrange
@@ -469,9 +468,6 @@ public sealed class AdoWorkItemTests : IDisposable
             case "comments":
                 _client.ReadComments = (_, _) => null!;
                 break;
-            case "continuation":
-                _client.ReadComments = (_, _) => new CommentList { Comments = [], ContinuationToken = "same" };
-                break;
         }
 
         // Act
@@ -482,6 +478,39 @@ public sealed class AdoWorkItemTests : IDisposable
         WorkItemReportAccessException error = (await Assert.That(act).ThrowsExactly<WorkItemReportAccessException>())!;
 
         await Assert.That(error.Message).Contains("malformed", StringComparison.Ordinal);
+    }
+
+    /// <summary>
+    /// Stops discussion reads when a continuation repeats, including after an intervening page.
+    /// </summary>
+    [Test]
+    [Arguments(false)]
+    [Arguments(true)]
+    public async Task Report_RepeatedCommentContinuation_ReportsMalformedData(bool interveningPage)
+    {
+        _client.Items[1] = Item(1);
+        var pages = new Queue<(string? Request, string Next)>();
+        pages.Enqueue((null, "first"));
+        if (interveningPage)
+        {
+            pages.Enqueue(("first", "second"));
+        }
+        pages.Enqueue((interveningPage ? "second" : "first", "first"));
+        _client.ReadComments = (id, token) =>
+        {
+            if (!pages.TryDequeue(out (string? Request, string Next) page) || id != 1 || token != page.Request)
+            {
+                throw new InvalidOperationException("Unexpected comment page request.");
+            }
+
+            return new CommentList { Comments = [], ContinuationToken = page.Next };
+        };
+
+        Func<Task> act = () => Sut.GenerateReportAsync(1, CancellationToken.None);
+
+        WorkItemReportAccessException error = (await Assert.That(act).ThrowsExactly<WorkItemReportAccessException>())!;
+        await Assert.That(error.Message).Contains("malformed", StringComparison.Ordinal);
+        await Assert.That(pages).IsEmpty();
     }
 
     /// <summary>

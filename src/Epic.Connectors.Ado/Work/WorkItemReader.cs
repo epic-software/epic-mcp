@@ -254,6 +254,7 @@ internal sealed class WorkItemReader
     private async Task<IReadOnlyList<WorkItemComment>> ReadCommentsAsync(string project, int workItemId, CancellationToken cancellationToken)
     {
         var comments = new List<WorkItemComment>();
+        var seen = new HashSet<string>(StringComparer.Ordinal);
         string? continuationToken = null;
         do
         {
@@ -268,8 +269,8 @@ internal sealed class WorkItemReader
             comments.AddRange((page.Comments ?? []).Select(comment => new WorkItemComment(
                 comment.Id, comment.CreatedBy?.DisplayName ?? UnknownAuthor, ToUtc(comment.CreatedDate), comment.Text ?? string.Empty)));
 
-            // A continuation that does not change would repeat the same page forever.
-            if (page.ContinuationToken is not null && page.ContinuationToken == continuationToken)
+            // A repeated continuation cannot advance the report, even after intervening pages.
+            if (page.ContinuationToken is { } next && !seen.Add(next))
             {
                 throw AdoFailure.InvalidResponse();
             }

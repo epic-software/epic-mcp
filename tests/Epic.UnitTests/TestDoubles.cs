@@ -49,9 +49,6 @@ internal sealed class FindingStorageDouble : IFindingStorageService
         return Query(text, cancellationToken);
     }
 
-    public Task<bool> ReviseAsync(FindingId id, ConcernContentRevision revision, DateTimeOffset updatedAt, CancellationToken cancellationToken) =>
-        throw new InvalidOperationException("Unexpected revision.");
-
     internal sealed record Commit(DomainFinding Finding, byte[] Fingerprint, PullRequest? PullRequest, CancellationToken Token);
 
     private sealed class Transaction(FindingStorageDouble owner) : IFindingRegistrationTransaction

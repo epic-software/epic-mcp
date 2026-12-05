@@ -13,6 +13,9 @@ using Microsoft.Extensions.DependencyInjection;
 
 namespace Epic.Reviews.Tests.Acceptance;
 
+/// <summary>
+/// Pins Finding comment publication and replay through SQLite with substitute provider calls.
+/// </summary>
 public sealed class CommentPublicationAcceptanceTests
 {
     private readonly CommentProviderProbe _probe = new();
@@ -359,7 +362,7 @@ public sealed class CommentPublicationAcceptanceTests
         {
             ConcernContentRevision revision = FindingRequestMapper.Admit(new RegisterFindingRequest("not-retained", "Updated", "Evidence", "owner",
                 "REPO", revisionId, 1, "High", "", ReviewsScenario.Repository, new EvidencePayload())).Revision;
-            await scenario.ExecuteAsync<IFindingStorageService, bool>((store, token) =>
+            await scenario.ExecuteAsync<IFindingRevisionStorageService, bool>((store, token) =>
                 store.ReviseAsync(new(id), revision, scenario.Clock.Now.AddMinutes(1), token));
         }
 

@@ -31,6 +31,22 @@ internal sealed class AdoPullRequestCommentService : IPullRequestCommentService
     /// <param name="access">Admits every operation and runs it on a connection of its own.</param>
     internal AdoPullRequestCommentService(AdoPullRequestAccess access) => _access = access;
 
+    /// <summary>
+    /// Checks that both locators identify the same Azure DevOps pull request, including equivalent organization URLs and GUID spellings.
+    /// </summary>
+    /// <returns>False when either locator is invalid or identifies a different pull request.</returns>
+    public bool MatchesReceipt(string origin, PullRequestLocatorDto expected, PullRequestLocatorDto actual)
+    {
+        try
+        {
+            return AdoPullRequestIdentity.Parse(expected) == AdoPullRequestIdentity.Parse(actual);
+        }
+        catch (PullRequestAccessException)
+        {
+            return false;
+        }
+    }
+
     /// <inheritdoc />
     public async Task<CommentReferenceDto> PostAsync(
         string origin,

@@ -46,14 +46,20 @@ public interface IFindingStorageService
     /// <returns>At most 100 listings ordered by creation time descending, then by identity.</returns>
     /// <exception cref="ReviewStorageException">The store is unavailable.</exception>
     Task<IReadOnlyList<FindingListing>> QueryAsync(string? text, CancellationToken cancellationToken);
+}
 
+/// <summary>
+/// Keeps revision writes separate from Finding registration and queries.
+/// </summary>
+public interface IFindingRevisionStorageService
+{
     /// <summary>
     /// Advances the current evidence of a Finding and keeps its initial evidence.
     /// </summary>
-    /// <param name="id">The retained Finding identity.</param>
+    /// <param name="id">The retained Finding identity, resolved within the adapter's workspace scope.</param>
     /// <param name="revision">The new immutable evidence in the same repository.</param>
     /// <param name="updatedAt">The transition time, no earlier than the last transition.</param>
-    /// <param name="cancellationToken">Cancels before the write commits.</param>
+    /// <param name="cancellationToken">Honored before the write commits.</param>
     /// <returns>True when the current revision changed; false for a replay of the current revision.</returns>
     /// <exception cref="ReviewNotFoundException">No visible Finding has this identity.</exception>
     /// <exception cref="ReviewConflictException">

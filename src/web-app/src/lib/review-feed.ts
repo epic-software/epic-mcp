@@ -13,7 +13,7 @@ export function createReviewFeed(gateway: ReviewGateway) {
   const queries = createReviewQueries(gateway, state)
   const pending = new Map<string, { verdict: FlagVerdict; expectedRevisionId: string; promise: Promise<FlagDecisionReceipt> }>()
   function publication<C extends { operationKey: string }, R>(send: (command: C, signal: AbortSignal) => Promise<R>,
-    record: (receipt: R) => void, conflict: string) {
+    record: (receipt: R) => R | void, conflict: string) {
     const pending = new Map<string, { fingerprint: string; promise: Promise<R> }>()
     async function publish(command: C) {
       const signal = queries.requireSession()
@@ -24,8 +24,7 @@ export function createReviewFeed(gateway: ReviewGateway) {
         return existing.promise
       }
       const promise = send(structuredClone(command), signal).then(receipt => {
-        if (queries.isCurrent(signal)) record(receipt)
-        return receipt
+        return queries.isCurrent(signal) ? record(receipt) ?? receipt : receipt
       }).finally(() => {
         if (pending.get(command.operationKey)?.promise === promise) pending.delete(command.operationKey)
       })

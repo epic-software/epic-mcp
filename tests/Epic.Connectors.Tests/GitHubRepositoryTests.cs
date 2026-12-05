@@ -5,7 +5,7 @@ using Epic.Reviews.Contracts.Repositories;
 namespace Epic.Connectors.Tests;
 
 /// <summary>
-/// Pins GitHub repository discovery for one account.
+/// Pins GitHub repository discovery for one account through a controlled GraphQL transport.
 /// </summary>
 [Property("Requirement", "github-repositories")]
 public sealed class GitHubRepositoryTests : IDisposable
@@ -76,36 +76,55 @@ public sealed class GitHubRepositoryTests : IDisposable
     }
 
     /// <summary>
-    /// Fails on an unknown account, and on a page that announces more with a cursor that does not advance.
+    /// Reports an account absent from the provider response without attempting another page.
     /// </summary>
     [Test]
-    public async Task Repositories_RejectsMissingAccountsAndBrokenPagination()
+    public async Task Repositories_MissingAccount_StopsAfterFirstRequest()
     {
-        // Arrange
         _api.Respond = (_, _) => new { data = new { repositoryOwner = (object?)null } };
         using GitHubTestConnection connection = Sut;
-        IRepositoryService service = connection.Repositories;
 
-        // Act
-        Func<Task> act = () => service.ListAsync("missing", CancellationToken.None);
+        Func<Task> act = () => connection.Repositories.ListAsync("missing", CancellationToken.None);
 
-        // Assert
-        await Assert.That(act).ThrowsExactly<PullRequestAccessException>();
-        _api.Respond = (_, _) => new
-        {
-            data = new
-            {
-                repositoryOwner = new
-                {
-                    repositories = new
-                    {
-                        nodes = Array.Empty<object>(),
-                        pageInfo = new { hasNextPage = true, endCursor = "repeat" }
-                    }
-                }
-            }
-        };
-        await Assert.That(() => service.ListAsync("team", CancellationToken.None)).ThrowsExactly<PullRequestAccessException>();
-        await Assert.That(_api.Requests.Count).IsEqualTo(3);
+        PullRequestAccessException failure = (await Assert.That(act).ThrowsExactly<PullRequestAccessException>())!;
+        await Assert.That(failure.Kind).IsEqualTo(PullRequestFailureKind.Unavailable);
+        await Assert.That(_api.Requests).HasSingleItem();
     }
+
+    /// <summary>
+    /// Reports an incomplete catalog when the provider repeats a continuation.
+    /// </summary>
+    [Test]
+    public async Task Repositories_RepeatedCursor_ReportsIncompleteDetail()
+    {
+        using GitHubTestConnection connection = Sut;
+        _api.Respond = (_, _) => RepositoryPage([], hasNextPage: true, endCursor: "repeat");
+
+        Func<Task> act = () => connection.Repositories.ListAsync("team", CancellationToken.None);
+
+        PullRequestAccessException invalid = (await Assert.That(act).ThrowsExactly<PullRequestAccessException>())!;
+        await Assert.That(invalid.Kind).IsEqualTo(PullRequestFailureKind.IncompleteDetail);
+        await Assert.That(_api.Requests.Select(request => request.Body.GetProperty("variables").GetProperty("cursor").GetString()).ToArray())
+            .IsEquivalentTo(new string?[] { null, "repeat" }, CollectionOrdering.Matching);
+    }
+
+    /// <summary>
+    /// Rejects a nullable GraphQL node as incomplete provider data instead of exposing it as a repository.
+    /// </summary>
+    [Test]
+    public async Task Repositories_NullNode_ReportsInvalidResponse()
+    {
+        _api.Respond = (_, _) => RepositoryPage([null], hasNextPage: false, endCursor: null);
+        using GitHubTestConnection connection = Sut;
+
+        Func<Task> act = () => connection.Repositories.ListAsync("team", CancellationToken.None);
+
+        PullRequestAccessException invalid = (await Assert.That(act).ThrowsExactly<PullRequestAccessException>())!;
+        await Assert.That(invalid.Kind).IsEqualTo(PullRequestFailureKind.InvalidResponse);
+        (HttpMethod Method, string Path, JsonElement Body) request = await Assert.That(_api.Requests).HasSingleItem();
+        await Assert.That(request.Body.GetProperty("variables").GetProperty("owner").GetString()).IsEqualTo("team");
+    }
+
+    private static object RepositoryPage(object?[] nodes, bool hasNextPage, string? endCursor) =>
+        new { data = new { repositoryOwner = new { repositories = new { nodes, pageInfo = new { hasNextPage, endCursor } } } } };
 }

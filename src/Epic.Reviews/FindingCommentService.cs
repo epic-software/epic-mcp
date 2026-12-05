@@ -92,9 +92,9 @@ public sealed class FindingCommentService(IFindingPublicationTargetReader target
             dispatched = true;
             CommentReferenceDto posted = await comments.PostAsync(origin, identity, command.Body, command.Placement, cancellationToken);
             CommentKind expectedKind = command.Placement is null ? CommentKind.General : CommentKind.File;
-            if (posted.PullRequest != identity || posted.Kind != expectedKind || string.IsNullOrWhiteSpace(posted.CommentId))
+            if (!comments.MatchesReceipt(origin, identity, posted.PullRequest) || posted.Kind != expectedKind || string.IsNullOrWhiteSpace(posted.CommentId))
             {
-                // The provider accepted the comment, so a receipt that names something else leaves a comment behind.
+                // An unusable acknowledgement cannot establish whether the provider already applied the write.
                 throw new PullRequestAccessException("The provider did not return a valid comment receipt.", PullRequestFailureKind.InvalidResponse)
                 {
                     WriteMayHaveCompleted = true

@@ -38,32 +38,15 @@ internal sealed class ReviewTools(IReviewQueryService catalog, IFlagDecisionServ
     /// <summary>
     /// Declares the tools this class registers when Reviews can attach to Workspace.
     /// </summary>
-    internal static IReadOnlyList<McpFeature> Features { get; } =
-    [
-        new("tool", ListName), new("tool", DecideName), new("tool", FindingDetailName), new("tool", FlagDetailName),
-        new("tool", PostCommentName), new("tool", IssueTargetName), new("tool", OpenIssueName)
-    ];
+    internal static IReadOnlyList<McpFeature> Features => ReviewsToolSurface<ReviewTools>.Features;
 
     /// <summary>
     /// Binds the tools to the app resource that Workspace contributes.
     /// </summary>
     /// <param name="server">Host-owned SDK builder.</param>
     /// <param name="resourceUri">App resource the tools attach to.</param>
-    internal static void Register(IMcpServerBuilder server, string resourceUri)
-    {
-        string[] methods =
-        [
-            nameof(ListFindingsAsync), nameof(DecideFlagAsync), nameof(FindFindingAsync), nameof(FindFlagAsync),
-            nameof(PostCommentAsync), nameof(ReadIssueTargetAsync), nameof(OpenIssueAsync)
-        ];
-        server.WithTools(methods.Select(method =>
-        {
-            var tool = McpServerTool.Create(typeof(ReviewTools).GetMethod(method)!,
-                context => ActivatorUtilities.CreateInstance<ReviewTools>(context.Services!));
-            McpApps.SetAppUi(tool, new() { ResourceUri = resourceUri, Visibility = [McpUiToolVisibility.App] });
-            return tool;
-        }));
-    }
+    internal static void Register(IMcpServerBuilder server, string resourceUri) =>
+        ReviewsToolSurface<ReviewTools>.Register(server, resourceUri, McpUiToolVisibility.App);
 
     /// <summary>
     /// Posts the exact Finding comment to its retained pull request.
