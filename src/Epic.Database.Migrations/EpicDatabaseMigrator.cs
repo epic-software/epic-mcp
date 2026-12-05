@@ -456,27 +456,43 @@ public static class EpicDatabaseMigrator
         await using SqliteCommand command = writer.Connection!.CreateCommand();
         command.Transaction = writer;
         command.CommandText = """
-            SELECT c.name
-            FROM pragma_index_list($table) i, pragma_index_info(i.name) c
-            WHERE i.name = $index AND i."unique" = 1 AND i.partial = 0
-            ORDER BY c.seqno
+            SELECT i.name, c.name, c.coll
+            FROM pragma_index_list($table) i, pragma_index_xinfo(i.name) c
+            WHERE i."unique" = 1 AND i.partial = 0 AND c."key" = 1
+            ORDER BY i.name, c.seqno
             """;
         SqliteParameter tableName = command.Parameters.Add("$table", SqliteType.Text);
-        SqliteParameter indexName = command.Parameters.Add("$index", SqliteType.Text);
         foreach (ITable table in model.Tables.Where(table => !s_reviewsUtcRebuiltTables.Contains(table.Name)))
         {
-            foreach (ITableIndex index in table.Indexes.Where(index => index.IsUnique))
+            ITableIndex[] required = table.Indexes.Where(index => index.IsUnique).ToArray();
+            if (required.Length == 0)
             {
-                tableName.Value = table.Name;
-                indexName.Value = index.Name;
-                var columns = new List<string?>();
-                await using SqliteDataReader reader = await command.ExecuteReaderAsync(cancellationToken);
+                continue;
+            }
+
+            tableName.Value = table.Name;
+            var keysByIndex = new Dictionary<string, List<(string? Column, string Collation)>>(StringComparer.Ordinal);
+            await using (SqliteDataReader reader = await command.ExecuteReaderAsync(cancellationToken))
+            {
                 while (await reader.ReadAsync(cancellationToken))
                 {
-                    columns.Add(reader.IsDBNull(0) ? null : reader.GetString(0));
-                }
+                    string name = reader.GetString(0);
+                    if (!keysByIndex.TryGetValue(name, out List<(string? Column, string Collation)>? keys))
+                    {
+                        keys = [];
+                        keysByIndex.Add(name, keys);
+                    }
 
-                if (!columns.SequenceEqual(index.Columns.Select(column => column.Name), StringComparer.Ordinal))
+                    keys.Add((reader.IsDBNull(1) ? null : reader.GetString(1), reader.GetString(2).ToUpperInvariant()));
+                }
+            }
+
+            // Forward migrations do not address these retained unique indexes by name.
+            foreach (ITableIndex index in required)
+            {
+                (string? Column, string Collation)[] expected = index.Columns.Select(column => (Column: (string?)column.Name,
+                    Collation: (column.Collation ?? "BINARY").ToUpperInvariant())).ToArray();
+                if (!keysByIndex.Values.Any(keys => keys.SequenceEqual(expected)))
                 {
                     throw new SqliteSchemaException($"Missing or incompatible unique database index {table.Name}.{index.Name}.");
                 }
