@@ -141,6 +141,7 @@ if (params.has("view")) {
     scenario.narrative.interaction.participant = "External\r\ncustomer"
     scenario.narrative.interaction.trigger = "Order\rreceived"
     scenario.narrative.startingFacts.preconditions = ["Keep the header\r\n\r\nand footer together.", "Order data is available."]
+    scenario.narrative.successfulOutcome = ["Order verified.\r\nKeep the review record.", "Temporary outcome.", "Receipt sent.\rTrack delivery."]
   }
   if (refreshView) {
     window.addEventListener("fail-designer-refresh", () => { rejectCatalogRefresh = true }, { once: true })

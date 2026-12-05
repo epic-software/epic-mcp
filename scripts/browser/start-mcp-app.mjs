@@ -1,5 +1,5 @@
 import { randomBytes, timingSafeEqual } from "node:crypto"
-import { readFileSync } from "node:fs"
+import { readFile } from "node:fs/promises"
 import { createServer } from "node:http"
 import { isAbsolute, resolve } from "node:path"
 import { fileURLToPath } from "node:url"
@@ -8,6 +8,7 @@ export async function startMcpApp({ publishedHost, title, modules, launchers, re
   Client, StdioClientTransport, rolldown, bridgeEntry }) {
   if (!publishedHost) throw new Error("Pass the path to the published Epic.Mcp.Host.dll.")
   if (uiPath && !isAbsolute(uiPath)) throw new Error("The UI override must be an absolute HTML path.")
+  if (uiPath) await readUiOverride(uiPath)
   const hostPort = resolvePort(process.env.EPIC_BROWSER_PORT)
 
   const mimeType = "text/html;profile=mcp-app"
@@ -75,6 +76,8 @@ export async function startMcpApp({ publishedHost, title, modules, launchers, re
   async function stop() {
     if (stopping) return
     stopping = true
+    process.off("SIGINT", stop)
+    process.off("SIGTERM", stop)
     server?.close()
     viewServer?.close()
     await client.close()
@@ -104,14 +107,19 @@ export async function startMcpApp({ publishedHost, title, modules, launchers, re
     await bundle.close()
     const script = output.find(item => item.type === "chunk").code
 
-    viewServer = createServer((request, response) => {
+    viewServer = createServer(async (request, response) => {
       response.setHeader("Cache-Control", "no-store")
       response.setHeader("X-Content-Type-Options", "nosniff")
       response.setHeader("Referrer-Policy", "no-referrer")
       if (request.headers.host !== authority(viewServer)) return response.writeHead(403).end()
       if (request.method !== "GET" || request.url !== "/view") return response.writeHead(404).end()
       response.setHeader("Content-Security-Policy", "default-src 'none'; script-src 'unsafe-inline'; style-src 'unsafe-inline'; font-src data:; img-src data:; connect-src 'none'; frame-ancestors " + origin(server) + "; base-uri 'none'; form-action 'none'")
-      return send(response, "text/html; charset=utf-8", uiPath ? readFileSync(uiPath, "utf8") : view.text)
+      try {
+        return send(response, "text/html; charset=utf-8", uiPath ? await readUiOverride(uiPath) : view.text)
+      } catch {
+        response.statusCode = 503
+        return send(response, "text/plain; charset=utf-8", "The UI override is temporarily unavailable.")
+      }
     })
 
     server = createServer(async (request, response) => {
@@ -163,6 +171,12 @@ export async function startMcpApp({ publishedHost, title, modules, launchers, re
     await stop()
     throw error
   }
+}
+
+function readUiOverride(path) {
+  return readFile(path, "utf8").catch(cause => {
+    throw new Error("The UI override must name a readable HTML file.", { cause })
+  })
 }
 
 function sameSecret(value, secret) {

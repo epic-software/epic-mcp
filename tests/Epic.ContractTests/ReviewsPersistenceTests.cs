@@ -14,6 +14,8 @@ using Epic.Reviews.Domain.Flag;
 using Epic.Reviews.Domain.PullRequests;
 using Epic.Reviews.Findings;
 using Epic.Testing;
+using Epic.Workspace.Contracts;
+using Epic.Workspace.Data.Sql;
 using Epic.Workspace.Domain;
 using Microsoft.Data.Sqlite;
 using Microsoft.EntityFrameworkCore;
@@ -26,6 +28,9 @@ using Severity = Epic.Reviews.Domain.Severity;
 
 namespace Epic.ContractTests;
 
+/// <summary>
+/// Pins <see cref="DomainFinding"/> and <see cref="Flag"/> persistence against migrated temporary SQLite databases and fixture adapters.
+/// </summary>
 [Property("Boundary", "Contract")]
 public sealed class ReviewsPersistenceTests : IDisposable
 {
@@ -360,14 +365,56 @@ public sealed class ReviewsPersistenceTests : IDisposable
         await Assert.That(await db.Database.SqlQuery<long>($"SELECT Version AS Value FROM Findings WHERE FindingId = {finding.Id}").SingleAsync(Token)).IsEqualTo(1L);
     }
 
-    [Test, Property("Requirement", "finding-storage-constraints")]
+    /// <summary>
+    /// Seeds both fixture checkouts when two repository identities share their final four digits.
+    /// </summary>
+    [Test]
+    public async Task EnsureRepositoryAsync_DistinctRepositoryIdsWithTheSameSuffix_SeedsBothCheckouts()
+    {
+        await Sut;
+        string path = Path.Combine(_directory.Path, "reviews.db");
+        var other = new Guid("20000000-0000-0000-0000-000000000001");
+        var catalog = new SqliteWorkspaceCatalogQueryService(path, WorkspaceAccess.Only(CatalogSeed.Workspace));
+
+        await CatalogSeed.EnsureRepositoryAsync(path, other, Token);
+
+        IReadOnlyList<RepositoryCheckout> checkouts = catalog.ListRepositories(CatalogSeed.Workspace, cancellationToken: Token);
+        await Assert.That(checkouts.Select(checkout => checkout.RepositoryId)).IsEquivalentTo(new[] { CatalogSeed.Repository, other });
+    }
+
+    /// <summary>
+    /// Rolls back a fixture repository insert when its checkout name already belongs to another repository.
+    /// </summary>
+    [Test]
+    public async Task EnsureRepositoryAsync_CheckoutNameAlreadyExists_RollsBackRepositoryInsert()
+    {
+        await Sut;
+        string path = Path.Combine(_directory.Path, "reviews.db");
+        var repository = new Guid("20000000-0000-0000-0000-000000000057");
+        var occupiedKey = "FIXTURE 20000000-0000-0000-0000-000000000057";
+        await using EpicDbContext db = Context(_directory);
+        await db.Database.ExecuteSqlAsync($"UPDATE WorkspaceRepositories SET CheckoutNameKey = {occupiedKey} WHERE RepositoryId = {CatalogSeed.Repository}", Token);
+
+        Func<Task> act = () => CatalogSeed.EnsureRepositoryAsync(path, repository, Token);
+
+        SqliteException error = (await Assert.That(act).ThrowsExactly<SqliteException>())!;
+        await Assert.That(error.SqliteExtendedErrorCode).IsEqualTo(2067);
+        long rows = await db.Database.SqlQuery<long>($"SELECT COUNT(*) AS Value FROM Repositories WHERE RepositoryId = {repository}").SingleAsync(Token);
+        await Assert.That(rows).IsEqualTo(0L);
+    }
+
+    /// <summary>
+    /// Rejects a <see cref="DomainFinding"/> pointer to another repository's revision through SQLite's foreign key constraint.
+    /// </summary>
+    [Test]
+    [EpicRequirement("BR-REVIEW-EVIDENCE")]
     public async Task SaveChangesAsync_ForeignKeysRejectCrossRepositoryPointers()
     {
         // Arrange
         SqliteFindingStorageService repository = await Sut;
         var service = new FindingService(repository, ReviewAdapters.Catalog(new ContextFactory(_directory)), TimeProvider.System);
         Reviews.Contracts.Findings.FindingResponse finding = await service.RegisterAsync(Request, Token);
-        var foreignRepository = Guid.NewGuid();
+        var foreignRepository = new Guid("20000000-0000-0000-0000-000000000002");
         await CatalogSeed.EnsureRepositoryAsync(Path.Combine(_directory.Path, "reviews.db"), foreignRepository, Token);
         await service.RegisterAsync(Request with
         {
@@ -380,16 +427,13 @@ public sealed class ReviewsPersistenceTests : IDisposable
         using DbCommand command = db.Database.GetDbConnection().CreateCommand();
         command.CommandText = "PRAGMA foreign_keys";
 
-        // Act
-        var actual = await command.ExecuteScalarAsync(Token);
+        await Assert.That(await command.ExecuteScalarAsync(Token)).IsEqualTo(1L);
 
-        // Assert
-        await Assert.That(actual).IsEqualTo(1L);
+        // An existing foreign revision isolates the repository part of the composite constraint.
+        Func<Task> act = () =>
+            db.Database.ExecuteSqlAsync($"UPDATE Findings SET CurrentRevisionId = 'foreign-revision' WHERE FindingId = {finding.Id}", Token);
 
-
-        // The other repository holds a revision with this identity; the pointer may only name a revision of its own repository.
-        SqliteException error = (await Assert.That(() =>
-            db.Database.ExecuteSqlAsync($"UPDATE Findings SET CurrentRevisionId = 'foreign-revision' WHERE FindingId = {finding.Id}", Token)).ThrowsExactly<SqliteException>())!;
+        SqliteException error = (await Assert.That(act).ThrowsExactly<SqliteException>())!;
         await Assert.That(error.SqliteExtendedErrorCode).IsEqualTo(787);
     }
 
