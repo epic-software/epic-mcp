@@ -49,7 +49,7 @@ export function createReviewQueries(gateway: ReviewReader, state: ReviewStateSto
       const detail = await gateway.readFindingDetail(id, combined)
       combined.throwIfAborted()
       if (!isCurrent(active)) throw cancelled()
-      return state.finding(detail, readVersion, commentReadVersion) ? detail : null
+      return state.finding(detail, readVersion, commentReadVersion)
     }
     const detail = (await read()) ?? (await read())
     if (!detail) throw new DOMException("The Finding evidence changed. Reload its current revision.", "AbortError")

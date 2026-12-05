@@ -75,7 +75,7 @@ internal sealed class SqliteIndexDocumentStore(IDbContextFactory<IndexDbContext>
     {
         if (retained.RequestHash != upload.RequestHash)
         {
-            throw new IndexConflictException("This upload ID was already used for a different request.");
+            throw new UploadConflictException("This upload ID was already used for a different request.");
         }
 
         UploadReceipt receipt = StoredDocuments.Read<UploadReceipt>(retained.ReceiptJson);

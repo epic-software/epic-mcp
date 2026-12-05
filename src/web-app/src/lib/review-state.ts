@@ -48,7 +48,7 @@ export function createReviewState() {
   const findings = trackRevisions<FindingSummary>((incoming, observed) => compareTimestamp(incoming.updatedAt, observed.updatedAt))
   const flags = trackRevisions<FlagDetail["summary"]>()
   let commentVersion = 0
-  const rejectedComments = new Map<string, number>()
+  const commentObservations = new Map<string, number>()
   const listeners = new Set<() => void>()
 
   function trackRevisions<T extends { id: string; revision: { id: string } }>(compareTime?: (incoming: T, observed: T) => number) {
@@ -92,20 +92,18 @@ export function createReviewState() {
     const posted = Object.values(comments).some(comment => comment.findingId === finding.id && comment.status === "Posted")
     return posted ? { ...finding, hasPostedComment: true } : finding
   }
-  const mergeComments = (incoming: FindingCommentReceipt[], readVersion = commentVersion) => {
+  const mergeComments = (incoming: FindingCommentReceipt[], readVersion?: number) => {
     const comments = { ...state.comments }
     for (const receipt of incoming) {
-      const current = comments[receipt.operationKey]
+      const key = receipt.operationKey
+      const current = comments[key]
       if (current?.status === "Posted") continue
-      // An in-flight read may still see the claim. A fresh read can see an explicit retry of that key.
-      if (receipt.status === "Uncertain" && current?.status === "Rejected"
-        && (rejectedComments.get(receipt.operationKey) ?? 0) > readVersion) continue
-      comments[receipt.operationKey] = receipt
-      if (receipt.status === "Rejected") {
-        if (current?.status !== "Rejected") rejectedComments.set(receipt.operationKey, ++commentVersion)
-      } else {
-        rejectedComments.delete(receipt.operationKey)
-      }
+      // A late history read may describe the operation before its latest resend.
+      if (receipt.status !== "Posted" && readVersion !== undefined
+        && (commentObservations.get(key) ?? 0) > readVersion) continue
+      comments[key] = receipt
+      if (readVersion === undefined || current?.status !== receipt.status)
+        commentObservations.set(key, ++commentVersion)
     }
     return comments
   }
@@ -159,7 +157,7 @@ export function createReviewState() {
       findings.clear()
       flags.clear()
       observationVersion = 0
-      rejectedComments.clear()
+      commentObservations.clear()
       commentVersion = 0
       update({ ...initial(), decisionAttempts: state.decisionAttempts })
     },
@@ -180,9 +178,9 @@ export function createReviewState() {
         flags: { items: append(state.snapshot.flags.items, incoming.flags.items), nextCursor: incoming.flags.nextCursor },
       } })
     },
-    finding(detail: FindingDetail, readVersion: number, commentReadVersion: number): boolean {
+    finding(detail: FindingDetail, readVersion: number, commentReadVersion: number): FindingDetail | undefined {
       const owned = structuredClone(detail)
-      if (findings.newerThanRead(owned.summary, readVersion)) return false
+      if (findings.newerThanRead(owned.summary, readVersion)) return undefined
       findings.observe(owned.summary)
       const issueHistory = owned.publicationHistoryUnavailable?.issues ? state.findingDetails[owned.summary.id]?.issues ?? [] : owned.issues
       const comments = mergeComments(owned.comments ?? [], commentReadVersion)
@@ -198,7 +196,7 @@ export function createReviewState() {
       update({ comments, issues: issueReceipts, snapshot: withCommentSummaries(comments),
         findingDetails: { ...state.findingDetails, [owned.summary.id]: { ...owned, summary: findingSummary(owned.summary, comments),
           comments: publications, issues } } })
-      return true
+      return { ...owned, comments: owned.comments?.map(receipt => comments[receipt.operationKey]) }
     },
     issueOpened(receipt: FindingIssueReceipt) {
       const owned = structuredClone(receipt)
