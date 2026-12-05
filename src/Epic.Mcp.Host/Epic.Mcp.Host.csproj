@@ -17,5 +17,6 @@
     <ProjectReference Include="../Epic.Mcp/Epic.Mcp.csproj" />
     <PackageReference Include="ModelContextProtocol" />
     <PackageReference Include="ModelContextProtocol.Extensions.Apps" />
+    <InternalsVisibleTo Include="Epic.UnitTests" />
   </ItemGroup>
 </Project>

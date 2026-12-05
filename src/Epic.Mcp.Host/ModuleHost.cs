@@ -83,9 +83,9 @@ public static class ModuleHost
                 }
             }
             registry.MarkReady();
-            if (host is WebApplication app)
+            if (host is WebApplication app && uiEndpoint is not null)
             {
-                UiEndpoints.Map(app, modules, registry, uiToken!);
+                UiEndpoints.Map(app, modules, registry, uiToken!, uiEndpoint.Address);
             }
 
             await host.StartAsync();
