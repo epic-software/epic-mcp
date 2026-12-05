@@ -3,11 +3,13 @@ using Epic.Database.Migrations;
 using Epic.Index;
 using Epic.Index.Data.Sql;
 using Epic.Index.Domain;
+using Epic.Mcp.Host;
 using Epic.Workspace.Contracts;
 using Epic.Workspace.Data.Sql;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.EntityFrameworkCore.Infrastructure;
 using Microsoft.EntityFrameworkCore.Migrations;
+using ModelContextProtocol.Protocol;
 
 namespace Epic.ContractTests;
 
@@ -76,7 +78,7 @@ public sealed class IndexUploadTests : IDisposable
             documents.Documents.Upload(new(operation, new(field == "workspace" ? otherWorkspace : workspace, field == "index" ? "other" : "research"), field == "folder" ? Guid.NewGuid() : folder, field == "filename" ? "Other.md" : "Evidence.md", Encode(field == "bytes" ? "Changed" : Markdown), field == "title" ? "Other" : null, field == "description" ? "Other" : null), CancellationToken.None);
 
         // Assert
-        IndexConflictException failure = (await Assert.That(act).ThrowsExactly<IndexConflictException>())!;
+        UploadConflictException failure = (await Assert.That(act).ThrowsExactly<UploadConflictException>())!;
         await Assert.That(failure.Message).Contains("different request");
         await Assert.That((documents.Catalogs.Catalog().Documents.Single()).Id).IsEqualTo(saved.DocumentId);
         await Assert.That(await db.Database.SqlQueryRaw<int>("SELECT count(*) AS Value FROM IndexUploadReceipts").SingleAsync()).IsEqualTo(1);
@@ -106,6 +108,34 @@ public sealed class IndexUploadTests : IDisposable
         await db.Database.ExecuteSqlRawAsync("DROP TRIGGER fail_receipt");
         UploadReceipt saved = documents.Documents.Upload(new(operation, new(workspace, "research"), folder, "Evidence.md", Encode(Markdown), null, null), CancellationToken.None).Receipt;
         await Assert.That((documents.Catalogs.Catalog().Documents.Single()).Id).IsEqualTo(saved.DocumentId);
+    }
+
+    [Test]
+    public async Task Upload_ToolChecksTheReceiptBeforeReportingAFilenameConflict()
+    {
+        (_, Guid workspace, Guid folder, IndexTestApplication app) = await PrepareAsync(_directory);
+        IndexTestApplication.IndexToolCalls tools = app.Tools(new CapabilityAuthorization(null));
+        var committedId = Guid.NewGuid();
+        var competingId = Guid.NewGuid();
+        CallToolResult Send(Guid id) =>
+            tools.Upload(id, workspace, "research", folder, "Evidence.md", Encode(Markdown), null, null, CancellationToken.None);
+
+        CallToolResult first = Send(committedId);
+        CallToolResult replay = Send(committedId);
+        await Assert.That(replay.StructuredContent!.Value.GetProperty("created").GetBoolean()).IsFalse();
+        await Assert.That(replay.StructuredContent!.Value.GetProperty("receipt").GetRawText())
+            .IsEqualTo(first.StructuredContent!.Value.GetProperty("receipt").GetRawText());
+        for (var attempt = 0; attempt < 2; attempt++)
+        {
+            CallToolResult rejected = Send(competingId);
+            await Assert.That(rejected.IsError).IsTrue();
+            await Assert.That(rejected.StructuredContent!.Value.GetProperty("writeOutcome").GetString()).IsEqualTo("NotCommitted");
+        }
+
+        CallToolResult denied = app.Tools(new CapabilityAuthorization("index.read"))
+            .Upload(committedId, workspace, "research", folder, "Evidence.md", Encode(Markdown), null, null, CancellationToken.None);
+        await Assert.That(denied.StructuredContent!.Value.GetProperty("writeOutcome").GetString()).IsEqualTo("Rejected");
+        await Assert.That(app.Catalogs.Catalog().Documents).HasSingleItem();
     }
 
     [Test]

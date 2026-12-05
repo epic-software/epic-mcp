@@ -399,9 +399,10 @@ if (params.has("view")) {
       const firstForFile = dossierUploadRequests.find(request => request.fileName === args?.fileName)
       dossierUploadRequests.push({ ...args })
       document.documentElement.dataset.dossierUploadRequests = JSON.stringify(dossierUploadRequests)
-      if (args?.fileName === "Duplicate.md" || firstForFile && firstForFile.uploadRevisionId !== args?.uploadRevisionId) {
+      if (args?.fileName === "Duplicate.md" || firstForFile && (firstForFile.uploadRevisionId !== args?.uploadRevisionId
+        || args?.fileName === "Lost.md" && params.has("conflictOnReplay"))) {
         return { isError: true, content: [{ type: "text", text: "A document with that filename already exists in this folder." }],
-          structuredContent: { writeOutcome: "Rejected" } }
+          structuredContent: { writeOutcome: "NotCommitted" } }
       }
       if (args?.fileName === "Lost.md" && !firstForFile) return { content: [], structuredContent: { ...dossier, revisionId: null } }
       return { content: [], structuredContent: { ...dossier, revisionId: args?.uploadRevisionId } }

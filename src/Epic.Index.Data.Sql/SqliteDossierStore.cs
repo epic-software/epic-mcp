@@ -55,7 +55,7 @@ internal sealed class SqliteDossierStore(IDbContextFactory<IndexDbContext> facto
             var documents = new DocumentStore(db);
             var revisions = new DossierRevisionStore(db, documents);
             if (revisions.FindReplay(workspace, shortKey, subject.Id, revision.RevisionId, requestHash,
-                    "This dossier revision ID was already used for a different draft.") is { } replay)
+                    static () => new IndexConflictException("This dossier revision ID was already used for a different draft.")) is { } replay)
             {
                 cancellationToken.ThrowIfCancellationRequested();
                 transaction.Commit();
@@ -179,7 +179,7 @@ internal sealed class SqliteDossierStore(IDbContextFactory<IndexDbContext> facto
             var documents = new DocumentStore(db);
             var revisions = new DossierRevisionStore(db, documents);
             if (revisions.FindReplay(workspace, shortKey, dossierId, uploadRevisionId, requestHash,
-                    "This dossier revision ID was already used for a different request.") is { } replay)
+                    static () => new UploadConflictException("This dossier revision ID was already used for a different request.")) is { } replay)
             {
                 cancellationToken.ThrowIfCancellationRequested();
                 transaction.Commit();
@@ -187,22 +187,22 @@ internal sealed class SqliteDossierStore(IDbContextFactory<IndexDbContext> facto
             }
 
             SavedDossier head = revisions.Find(workspace, shortKey, dossierId, null)
-                ?? throw new ArgumentException("This dossier is unavailable in the selected index.");
+                ?? throw new UploadConflictException("This dossier is unavailable in the selected index.");
             DossierRevisionRow previous = head.Revision;
             var summary = previous.ExecutiveSummary;
             if (string.IsNullOrWhiteSpace(summary))
             {
-                summary = executiveSummary ?? throw new IndexConflictException("Add an executive summary to upload dossier sources.");
+                summary = executiveSummary ?? throw new UploadConflictException("Add an executive summary to upload dossier sources.");
             }
             else if (executiveSummary is not null && summary != executiveSummary)
             {
-                throw new IndexConflictException("The dossier already has a different executive summary. Reopen it before uploading.");
+                throw new UploadConflictException("The dossier already has a different executive summary. Reopen it before uploading.");
             }
 
             Guid destination = folderId ?? new FolderStore(db).FindOrAdd(workspace, shortKey, DefaultSourceFolder);
             if (!documents.TryAdd(workspace, shortKey, destination, document, bytes, digest))
             {
-                throw new IndexConflictException("Epic could not reserve a document ID. Retry the upload.");
+                throw new UploadConflictException("Epic could not reserve a document ID. Retry the upload.");
             }
 
             // The new revision repeats every pin of its predecessor and attaches the upload.

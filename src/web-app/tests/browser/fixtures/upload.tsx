@@ -1,15 +1,17 @@
 import { useState } from "react"
 import { IndexApp } from "@epic/index-ui/index-app.tsx"
 import type { IndexGateway } from "@epic/index-ui/gateway.ts"
+import { uploadRefused } from "@epic/index-ui/upload-attempt.ts"
 import { catalog, index, workspace } from "./index-data"
 
 export interface UploadOptions {
   /** The second catalog read fails. */
   failRead: boolean
+  replay: string | null
 }
 
 export function uploadOptions(params: URLSearchParams): UploadOptions {
-  return { failRead: params.has("failRead") }
+  return { failRead: params.has("failRead"), replay: params.get("replay") }
 }
 
 const primaryFolder = { id: "primary", workspaceId: workspace.id, indexKey: index.shortKey, name: "Sources" }
@@ -22,7 +24,7 @@ const uploadCatalog = { ...catalog, indexes: [index, otherIndex], folders: [prim
 // Counts what the Index app sends, so a test can tell a replayed upload from a new one.
 function createUploadFixture(options: UploadOptions) {
   let catalogReads = 0
-  let uploadWrites = 0
+  const requests: Record<string, unknown>[] = []
   let summaryRequests = 0
   let lastUploadId = ""
   const uploadGateway = {
@@ -34,8 +36,11 @@ function createUploadFixture(options: UploadOptions) {
       if (operation === "dossiers") return { dossiers: [] }
       if (operation === "read") return { markdown: args.shortKey === otherIndex.shortKey ? "Foreign bytes" : "Source bytes" }
       if (operation === "upload") {
-        uploadWrites++
+        requests.push(structuredClone(args))
         lastUploadId = String(args.uploadId)
+        if (options.replay && requests.length === 1) throw new Error("Upload reply was lost.")
+        if (options.replay === "conflict" && requests.length === 2)
+          throw uploadRefused("A document with that filename already exists in this folder.", "NotCommitted")
         return { receipt: { uploadId: args.uploadId, destination: { workspaceId: workspace.id, shortKey: index.shortKey },
           documentId: uploaded.id, folderId: primaryFolder.id, originalFileName: uploaded.originalFileName, size: 8 }, created: false }
       }
@@ -45,7 +50,7 @@ function createUploadFixture(options: UploadOptions) {
     async requestSummary() { summaryRequests++; throw new Error("Replay must not reserve a summary") },
     async openExternalLink() {},
   } as unknown as IndexGateway
-  return { uploadGateway, operations: () => ({ writes: uploadWrites, summaries: summaryRequests, uploadId: lastUploadId }) }
+  return { uploadGateway, operations: () => ({ writes: requests.length, summaries: summaryRequests, uploadId: lastUploadId, requests }) }
 }
 
 export function Upload({ options }: { options: UploadOptions }) {
