@@ -49,6 +49,7 @@ public sealed partial class IndexDossiers(IDossierStore store)
     /// must be supplied with the first attachment. Cancellation does not establish whether a commit occurred;
     /// use the same revision ID when retrying an uncertain result.
     /// </remarks>
+    /// <exception cref="UploadConflictException">The store ruled out a replay and could not admit the upload.</exception>
     public DossierEntry UploadDossierSource(Guid workspaceId, string shortKey, Guid dossierId, Guid uploadRevisionId,
         Guid? folderId, string fileName, string contentBase64, string? title, string? executiveSummary, CancellationToken cancellationToken)
     {
