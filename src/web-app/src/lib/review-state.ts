@@ -31,10 +31,21 @@ const initial = (): ReviewState => ({
   overview: { status: "idle", failure: null }, selectedDetail: { record: null, status: "idle" },
 })
 
+function compareTimestamp(left: string, right: string) {
+  const milliseconds = Date.parse(left) - Date.parse(right)
+  if (milliseconds !== 0) return milliseconds
+
+  // Date.parse drops fractional precision beyond milliseconds. Offset normalization leaves the fraction unchanged.
+  const fraction = (value: string) => (/\.(\d+)(?:Z|[+-]\d{2}:\d{2})$/i.exec(value)?.[1] ?? "").replace(/0+$/, "")
+  const current = fraction(left)
+  const previous = fraction(right)
+  return current < previous ? -1 : current > previous ? 1 : 0
+}
+
 export function createReviewState() {
   let state = freeze(initial())
   let observationVersion = 0
-  const findings = trackRevisions<FindingSummary>((incoming, observed) => Date.parse(incoming.updatedAt) - Date.parse(observed.updatedAt))
+  const findings = trackRevisions<FindingSummary>((incoming, observed) => compareTimestamp(incoming.updatedAt, observed.updatedAt))
   const flags = trackRevisions<FlagDetail["summary"]>()
   let commentVersion = 0
   const rejectedComments = new Map<string, number>()
@@ -42,14 +53,14 @@ export function createReviewState() {
 
   function trackRevisions<T extends { id: string; revision: { id: string } }>(compareTime?: (incoming: T, observed: T) => number) {
     const observations = new Map<string, { summary: T; version: number }>()
-    function newerThanRead(summary: T, readVersion: number, overview = false) {
+    function newerThanRead(summary: T, readVersion: number) {
       const observed = observations.get(summary.id)
       if (!observed || observed.summary.revision.id === summary.revision.id) return
       if (compareTime) {
         const order = compareTime(summary, observed.summary)
         if (order < 0) return observed.summary
-        // An overview with an ambiguous timestamp invalidates different cached Finding evidence.
-        if (order > 0 || overview) return
+        if (order > 0) return
+        // Conflicting revisions with the same instant defer to a read started after the current observation.
       }
       return observed.version > readVersion ? observed.summary : undefined
     }
@@ -61,7 +72,7 @@ export function createReviewState() {
     return {
       newerThanRead, observe, clear: () => observations.clear(),
       reconcile: (summaries: T[], readVersion: number) => summaries.map(summary => {
-        const newer = newerThanRead(summary, readVersion, true)
+        const newer = newerThanRead(summary, readVersion)
         if (newer) return newer
         observe(summary)
         return summary
@@ -176,9 +187,13 @@ export function createReviewState() {
       const issueHistory = owned.publicationHistoryUnavailable?.issues ? state.findingDetails[owned.summary.id]?.issues ?? [] : owned.issues
       const comments = mergeComments(owned.comments ?? [], commentReadVersion)
       const publications = findingComments(owned.summary.id, comments)
-      const knownIssues = Object.values(state.issues).filter(issue => issue.findingId === owned.summary.id)
+      const issueReceipts = { ...state.issues }
+      for (const issue of owned.issues) {
+        if (issue.status === "Opened") issueReceipts[issue.operationKey] ??= issue
+      }
+      const knownIssues = Object.values(issueReceipts).filter(issue => issue.findingId === owned.summary.id)
       const issues = [...new Map([...knownIssues, ...issueHistory, ...knownIssues.filter(issue => issue.status === "Opened")].map(issue => [issue.operationKey, issue])).values()]
-      update({ comments, snapshot: withCommentSummaries(comments),
+      update({ comments, issues: issueReceipts, snapshot: withCommentSummaries(comments),
         findingDetails: { ...state.findingDetails, [owned.summary.id]: { ...owned, summary: findingSummary(owned.summary, comments),
           comments: publications, issues } } })
       return true
