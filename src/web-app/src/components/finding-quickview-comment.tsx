@@ -20,6 +20,8 @@ import type { ConcernContentRevisionViewModel, ReviewRowViewModel } from "@/view
 
 type CommentWrite = (command: PostFindingComment) => Promise<FindingCommentReceipt>
 type CommentRead = (signal?: AbortSignal) => Promise<FindingCommentReceipt[] | undefined>
+const defaultIncludes: CommentIncludes = { reproduction: false, code: true, documentation: false }
+
 type CommentDraft = { text: string; lines: string; include: CommentIncludes }
 export type CommentAttempt = {
   command: PostFindingComment
@@ -77,18 +79,21 @@ function FindingCommentVersion({ row, content, retiredRevision, openLink, onPost
   const pendingRef = useRef<CommentRequest | undefined>(undefined)
   const [checkingHistory, checkHistory] = useTransition()
   const [historyReadFailed, setHistoryReadFailed] = useState(false)
-  const excerpt = primaryCodeExcerpt(content)
-  const savedDraft = attempt && attempt.receipt?.status !== "Posted"
-    && (attempt.command.revisionId === content.id || retiredRevision) ? attempt.draft : undefined
-  const [lines, setLines] = useState(savedDraft ? retiredRevision ? "" : savedDraft.lines : excerptLineLabel(excerpt))
-  const [commentText, setCommentText] = useState(savedDraft?.text ?? (content.claimRationale || content.shortDescription))
-  const [include, setInclude] = useState<CommentIncludes>(savedDraft?.include ?? { reproduction: false, code: true, documentation: false })
-  const sourceUrl = findingSourceUrl(row.owner, excerpt)
-  const { placement, error: lineError } = findingCommentPlacement(excerpt, lines)
-  const body = findingCommentBody(content, commentText, include)
   const recorded = row.commentPublications?.find(comment => comment.operationKey === attempt?.command.operationKey)
   const settlement = recorded?.status === "Posted" || recorded?.status === "Rejected" ? recorded : undefined
   const attemptReceipt = settlement ?? attempt?.receipt ?? recorded
+  const excerpt = primaryCodeExcerpt(content)
+  const defaultLines = excerptLineLabel(excerpt)
+  const defaultText = content.claimRationale || content.shortDescription
+  const savedDraft = attempt && attemptReceipt?.status !== "Posted"
+    && (attempt.command.revisionId === content.id || retiredRevision) ? attempt.draft : undefined
+  const restoredOperation = useRef(savedDraft ? attempt?.command.operationKey : undefined)
+  const [lines, setLines] = useState(savedDraft ? retiredRevision ? "" : savedDraft.lines : defaultLines)
+  const [commentText, setCommentText] = useState(savedDraft?.text ?? defaultText)
+  const [include, setInclude] = useState<CommentIncludes>(savedDraft?.include ?? defaultIncludes)
+  const sourceUrl = findingSourceUrl(row.owner, excerpt)
+  const { placement, error: lineError } = findingCommentPlacement(excerpt, lines)
+  const body = findingCommentBody(content, commentText, include)
   const localUncertain = attempt && !attemptReceipt ? attempt.command : null
   const retainedUncertain = row.commentPublications?.find(comment => comment.revisionId === content.id
     && comment.status === "Uncertain" && comment.operationKey !== attempt?.command.operationKey)
@@ -112,6 +117,15 @@ function FindingCommentVersion({ row, content, retiredRevision, openLink, onPost
   const needsHistory = row.publicationHistoryUnavailable?.comments && !posted && !uncertain
   const canPost = hasPullRequest && !request && !posted && !backendUncertain
     && (Boolean(localUncertain) || (!needsHistory && !lineError && Boolean(commentText.trim()) && body.length <= 65000))
+
+  useLayoutEffect(() => {
+    // When history settles an attempt restored on reopening, keep the receipt beside a fresh draft.
+    if (attemptReceipt?.status !== "Posted" || attemptReceipt.operationKey !== restoredOperation.current) return
+    restoredOperation.current = undefined
+    setLines(defaultLines)
+    setCommentText(defaultText)
+    setInclude(defaultIncludes)
+  }, [attemptReceipt, defaultLines, defaultText])
 
   useLayoutEffect(() => {
     if (!settlement) return

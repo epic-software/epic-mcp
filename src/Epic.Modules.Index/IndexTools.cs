@@ -187,7 +187,7 @@ internal sealed partial class IndexTools(IndexCatalogs catalogs, IndexDocuments 
         var outcome = error switch
         {
             UploadConflictException => "NotCommitted",
-            CapabilityDeniedException or ArgumentException or FormatException or IndexConflictException => "Rejected",
+            CapabilityDeniedException or OperationBudgetExceededException or ArgumentException or FormatException or IndexConflictException => "Rejected",
             _ => null
         };
         CallToolResult result = ToolResults.Error(message);
