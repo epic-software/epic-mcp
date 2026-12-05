@@ -14,7 +14,7 @@ import {
 import { Input } from "@/components/ui/input"
 import { useExternalLink } from "@/hooks/use-external-link"
 import { formatReviewDate } from "@/lib/finding-navigation"
-import type { WorkspaceGateway, RepositoryReviewCatalog } from "@/lib/workspace-gateway"
+import type { PullRequestGateway, RepositoryReviewCatalog } from "@/lib/workspace-gateway"
 import { retainPullRequest, type PullRequestSelection } from "@/lib/pull-request-loading"
 import { filterRepositoryReviews, type RepositoryReviewFilter } from "@/viewmodels/repository-reviews"
 import { pullRequestKey } from "@/viewmodels/pull-request-detail"
@@ -30,7 +30,7 @@ function PullRequestReviewCard({ pull, onReview, openLink, reviewsAvailable }: {
   pull: PullRequest
   onReview: (pull: PullRequest) => void
   reviewsAvailable: boolean
-  openLink: WorkspaceGateway["openExternalLink"]
+  openLink: PullRequestGateway["openExternalLink"]
 }) {
   const link = useExternalLink(openLink)
   const reference = pull.number === null ? pull.externalReference : `#${pull.number}`
@@ -86,7 +86,7 @@ function RepositoryReviewGroup({ repository, onReview, onRetry, openLink, review
   onReview: (pull: PullRequest) => void
   onRetry: () => void
   reviewsAvailable: boolean
-  openLink: WorkspaceGateway["openExternalLink"]
+  openLink: PullRequestGateway["openExternalLink"]
 }) {
   return <section aria-label={`${repository.repositoryName} in ${repository.workspaceName}`} className="min-w-0 space-y-4">
     <header className="flex flex-col gap-3 border-b pb-4 sm:flex-row sm:items-center sm:justify-between">
@@ -126,7 +126,7 @@ function RepositoryReviewGroup({ repository, onReview, onRetry, openLink, review
   </section>
 }
 
-export function RepositoryReviews({ gateway, onOpenPullRequest, reviewsAvailable }: { gateway: WorkspaceGateway; reviewsAvailable: boolean; onOpenPullRequest: (selection: PullRequestSelection) => void }) {
+export function RepositoryReviews({ gateway, onOpenPullRequest, reviewsAvailable }: { gateway: Pick<PullRequestGateway, "openExternalLink" | "readReviewCatalog" | "reviewPullRequest">; reviewsAvailable: boolean; onOpenPullRequest: (selection: PullRequestSelection) => void }) {
   const [repositories, setRepositories] = useState<RepositoryReviewCatalog[]>()
   const [error, setError] = useState("")
   const [attempt, setAttempt] = useState(0)

@@ -3,7 +3,7 @@ import type { FindingCommentReceipt, FindingIssueReceipt, ReproductionEvidence, 
 // Presentation contracts describe evidence without establishing domain policy.
 export type ReviewCollection = "flags" | "findings" | "archive"
 export type SeverityTone = "critical" | "high" | "medium" | "low" | "neutral"
-export type PublicationStatus = "Not posted" | "Posted" | "Needs linking" | "History unavailable"
+export type PublicationStatus = "Not posted" | "Posted" | "History unavailable"
 
 export interface ReviewOwnerViewModel {
   repositoryId: string
@@ -92,31 +92,18 @@ export interface FlagViewModel {
   findingId: string | null
 }
 
-// Publication and draft placement stay outside immutable authored content.
-export interface ReviewRemarkViewModel {
-  findingId: string
-  body: string
-  path: string | null
-  lineLabel: string
-  publicationStatus: PublicationStatus
-  categoryDraft: string
-}
-
 export interface ReviewWorkspaceViewModel {
   commentPublications?: readonly Immutable<FindingCommentReceipt>[]
   issuePublications?: readonly Immutable<FindingIssueReceipt>[]
   findings: readonly FindingViewModel[]
   flags: readonly FlagViewModel[]
   contentRevisions: readonly ConcernContentRevisionViewModel[]
-  remarks: readonly ReviewRemarkViewModel[]
-  archivedFindingIds: readonly string[]
 }
 
 export interface FindingDetailViewModel {
   finding: FindingViewModel
   content: ConcernContentRevisionViewModel
   initialContent: ConcernContentRevisionViewModel
-  remark: ReviewRemarkViewModel | null
 }
 
 export interface ReviewRowViewModel {
@@ -135,7 +122,6 @@ export interface ReviewRowViewModel {
   date: string
   originLabel: string
   raisedBy?: FlagAttribution | null
-  remark: ReviewRemarkViewModel | null
 }
 
 export interface ReviewFilters {

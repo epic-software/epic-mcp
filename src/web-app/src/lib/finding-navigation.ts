@@ -72,41 +72,51 @@ export function parseReviewRoute(
   }
 }
 
-function revision(
-  model: ReviewWorkspaceViewModel,
-  id: string,
-  repositoryId: string,
-): ConcernContentRevisionViewModel {
-  const content = model.contentRevisions.find(
-    (item) => item.id === id && item.repositoryId === repositoryId,
-  )
-  if (!content)
-    throw new Error(`Content revision ${id} is unavailable in this repository.`)
+function groupByFinding<T extends { findingId: string }>(receipts: readonly T[] | undefined) {
+  const groups = new Map<string, T[]>()
+  for (const receipt of receipts ?? []) {
+    const group = groups.get(receipt.findingId)
+    if (group) group.push(receipt)
+    else groups.set(receipt.findingId, [receipt])
+  }
+  return groups
+}
+
+const reviewIndexes = new WeakMap<ReviewWorkspaceViewModel, ReturnType<typeof indexReview>>()
+const revisionKey = (repositoryId: string, id: string) => JSON.stringify([repositoryId, id])
+
+function indexReview(model: ReviewWorkspaceViewModel) {
+  const indexed = {
+    revisions: new Map(model.contentRevisions.map(content => [revisionKey(content.repositoryId, content.id), content])),
+    findings: new Map(model.findings.map(finding => [finding.id, finding])),
+    flags: new Map(model.flags.map(flag => [flag.id, flag])),
+    comments: groupByFinding(model.commentPublications),
+    issues: groupByFinding(model.issuePublications),
+    rows: new Map<ReviewCollection, readonly ReviewRowViewModel[]>(),
+  }
+  reviewIndexes.set(model, indexed)
+  return indexed
+}
+
+function lookup(model: ReviewWorkspaceViewModel) {
+  return reviewIndexes.get(model) ?? indexReview(model)
+}
+
+function revision(model: ReviewWorkspaceViewModel, id: string, repositoryId: string) {
+  const content = lookup(model).revisions.get(revisionKey(repositoryId, id))
+  if (!content) throw new Error(`Content revision ${id} is unavailable in this repository.`)
   return content
 }
 
-export function findingDetail(
-  model: ReviewWorkspaceViewModel,
-  id: string,
-): FindingDetailViewModel | null {
-  const finding = model.findings.find((item) => item.id === id)
+export function findingDetail(model: ReviewWorkspaceViewModel, id: string): FindingDetailViewModel | null {
+  const { findings, revisions } = lookup(model)
+  const finding = findings.get(id)
   if (!finding) return null
-  if ([finding.currentContentRevisionId, finding.initialContentRevisionId].some(id =>
-    !model.contentRevisions.some(content => content.repositoryId === finding.owner.repositoryId && content.id === id && content.evidenceLoaded !== false))) return null
-  return {
-    finding,
-    content: revision(
-      model,
-      finding.currentContentRevisionId,
-      finding.owner.repositoryId,
-    ),
-    initialContent: revision(
-      model,
-      finding.initialContentRevisionId,
-      finding.owner.repositoryId,
-    ),
-    remark: model.remarks.find((item) => item.findingId === id) ?? null,
-  }
+  const { repositoryId } = finding.owner
+  const content = revisions.get(revisionKey(repositoryId, finding.currentContentRevisionId))
+  const initialContent = revisions.get(revisionKey(repositoryId, finding.initialContentRevisionId))
+  if (!content || !initialContent || content.evidenceLoaded === false || initialContent.evidenceLoaded === false) return null
+  return { finding, content, initialContent }
 }
 
 function flagRow(model: ReviewWorkspaceViewModel, flag: ReviewWorkspaceViewModel["flags"][number]): ReviewRowViewModel {
@@ -122,51 +132,46 @@ function flagRow(model: ReviewWorkspaceViewModel, flag: ReviewWorkspaceViewModel
     decision: flag.decision,
     flagState: flag.state,
     originLabel: flag.state,
-    remark: null,
   }
 }
 
 export function flagDetail(model: ReviewWorkspaceViewModel, id: string): ReviewRowViewModel | null {
-  const flag = model.flags.find(item => item.id === id)
+  const flag = lookup(model).flags.get(id)
   return flag ? flagRow(model, flag) : null
 }
 
-export function reviewRows(
-  model: ReviewWorkspaceViewModel,
-  collection: ReviewCollection,
-): ReviewRowViewModel[] {
-  const flags: ReviewRowViewModel[] = collection === "findings" ? [] : model.flags
-      .filter(flag => (flag.state === "Raised") === (collection === "flags"))
-      .map(flag => flagRow(model, flag))
-  if (collection === "flags") return flags
-  const findings: ReviewRowViewModel[] = model.findings
-    .filter(
-      (finding) =>
-        model.archivedFindingIds.includes(finding.id) ===
-        (collection === "archive"),
-    )
-    .map((finding) => ({
-      hasPostedComment: finding.hasPostedComment,
-      publicationHistoryUnavailable: finding.publicationHistoryUnavailable,
-      commentPublications: model.commentPublications?.filter(comment => comment.findingId === finding.id),
-      ...(model.issuePublications ? { issuePublications: model.issuePublications.filter(issue => issue.findingId === finding.id) } : {}),
-      id: finding.id,
-      displayId: finding.displayId,
-      raisedBy: finding.raisedBy,
-      kind: "Finding",
-      owner: finding.owner,
-      content: revision(
-        model,
-        finding.currentContentRevisionId,
-        finding.owner.repositoryId,
-      ),
-      date: finding.createdAt,
-      originLabel:
-        finding.origin.kind === "Direct" ? "Direct" : "Accepted Flag",
-      remark:
-        model.remarks.find((item) => item.findingId === finding.id) ?? null,
-    }))
-  return [...flags, ...findings]
+function projectFindingRow(model: ReviewWorkspaceViewModel, finding: ReviewWorkspaceViewModel["findings"][number]): ReviewRowViewModel {
+  const { comments, issues } = lookup(model)
+  return {
+    hasPostedComment: finding.hasPostedComment,
+    publicationHistoryUnavailable: finding.publicationHistoryUnavailable,
+    commentPublications: model.commentPublications ? comments.get(finding.id) ?? [] : undefined,
+    ...(model.issuePublications ? { issuePublications: issues.get(finding.id) ?? [] } : {}),
+    id: finding.id,
+    displayId: finding.displayId,
+    raisedBy: finding.raisedBy,
+    kind: "Finding",
+    owner: finding.owner,
+    content: revision(model, finding.currentContentRevisionId, finding.owner.repositoryId),
+    date: finding.createdAt,
+    originLabel: finding.origin.kind === "Direct" ? "Direct" : "Accepted Flag",
+  }
+}
+
+export function findingRow(model: ReviewWorkspaceViewModel, id: string): ReviewRowViewModel | undefined {
+  const finding = lookup(model).findings.get(id)
+  return finding && projectFindingRow(model, finding)
+}
+
+export function reviewRows(model: ReviewWorkspaceViewModel, collection: ReviewCollection): readonly ReviewRowViewModel[] {
+  const { rows } = lookup(model)
+  const cached = rows.get(collection)
+  if (cached) return cached
+  const projected = collection === "findings"
+    ? model.findings.map(finding => projectFindingRow(model, finding))
+    : model.flags.filter(flag => (flag.state === "Raised") === (collection === "flags")).map(flag => flagRow(model, flag))
+  rows.set(collection, projected)
+  return projected
 }
 
 export function filterReviewRows(
@@ -204,9 +209,7 @@ export function filterReviewRows(
       row.content.reporter?.name,
       row.content.reporter?.role,
       row.raisedBy?.name,
-      row.remark?.categoryDraft,
       ...(row.content.codeExcerpts?.map((excerpt) => excerpt.path) ?? []),
-      row.remark?.path,
     ]
       .join(" ")
       .toLocaleLowerCase()
@@ -217,7 +220,7 @@ export function filterReviewRows(
 export function reviewPublicationStatus(row: ReviewRowViewModel) {
   if (row.hasPostedComment || row.commentPublications?.some(comment => comment.status === "Posted")) return "Posted"
   if (row.publicationHistoryUnavailable?.comments) return "History unavailable"
-  return row.remark?.publicationStatus ?? "Not posted"
+  return "Not posted"
 }
 
 const toneOrder = { critical: 0, high: 1, medium: 2, low: 3, neutral: 4 }

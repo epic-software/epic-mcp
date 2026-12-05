@@ -14,7 +14,10 @@ import { Button } from "@/components/ui/button"
 import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from "@/components/ui/dialog"
 import { ModuleErrorBoundary } from "@epic/web-ui/components/module-error-boundary"
 import { WorkspaceSetup } from "@/components/workspace-setup"
-import { createMcpWorkspaceGateway, type WorkspaceEntry, type WorkspaceContext, type WorkspaceContextSelection } from "@/lib/mcp-workspace-gateway"
+import { createMcpWorkspaceGateway } from "@/lib/mcp-workspace-gateway"
+import type { WorkspaceEntry, WorkspaceContext, WorkspaceContextSelection } from "@/lib/workspace-entry"
+import { workspaceEntry } from "@/lib/workspace-payloads"
+import { parseToolResult } from "@epic/web-ui/payload"
 import type { WorkspaceIdentity } from "@/lib/workspace-gateway"
 import "@/index.css"
 import { loadEpicBrandFont } from "@epic/web-ui/brand-font"
@@ -170,16 +173,6 @@ function ConnectedWorkspace({ app, entry, host, onDisplayModeChange, moduleContr
   </>
 }
 
-function workspaceIdentity(value: unknown): WorkspaceIdentity | undefined {
-  if (!value || typeof value !== "object") return undefined
-  const { id, code, name, repositories } = value as Partial<WorkspaceIdentity>
-  if (typeof id === "string" && typeof code === "string" && typeof name === "string") {
-    return { id, code, name, repositories: Array.isArray(repositories)
-      ? repositories.filter(repository => repository && typeof repository.id === "string" && typeof repository.name === "string")
-      : [] }
-  }
-}
-
 function workspaceContext(value: unknown): WorkspaceContext | undefined {
   if (!value || typeof value !== "object") return undefined
   const { authority, threadId, projectId } = value as Partial<WorkspaceContext>
@@ -209,20 +202,7 @@ function asRecord(value: unknown): Record<string, unknown> | undefined {
 }
 
 function readWorkspaceEntry(value: unknown): WorkspaceEntry | undefined {
-  const data = asRecord(value)
-  const workspaces = Array.isArray(data?.workspaces)
-    ? data.workspaces.map(workspaceIdentity).filter((item): item is WorkspaceIdentity => Boolean(item))
-    : []
-  const initial = workspaceIdentity(data?.workspace)
-  const workspace = workspaces.find(item => item.id === initial?.id)
-  const reviewsAvailable = data?.reviewsAvailable === true
-  const context = workspaceContext(data?.context)
-  const selectionSource: WorkspaceEntry["selectionSource"] = data?.selectionSource === "thread" || data?.selectionSource === "project" || data?.selectionSource === "explicit" ? data.selectionSource : null
-  const entry = { workspace, workspaces, reviewsAvailable, context, selectionSource }
-  if (data?.mode === "setup" && typeof data.firstWorkspace === "boolean" && typeof data.draftId === "string") {
-    return { ...entry, mode: "setup", firstWorkspace: data.firstWorkspace, draftId: data.draftId }
-  }
-  if (data?.mode === "workspace") return { ...entry, mode: "workspace" }
+  return value == null ? undefined : parseToolResult("Workspace entry", workspaceEntry, value)
 }
 
 function isEpicModule(value: unknown): value is EpicModule {
@@ -232,9 +212,8 @@ function isEpicModule(value: unknown): value is EpicModule {
 function readEpicEntry(value: unknown): EpicEntry | undefined {
   const data = asRecord(value)
   if (!Array.isArray(data?.enabledModules)) {
-    const workspaceEntry = readWorkspaceEntry(data)
-    if (workspaceEntry) return { enabledModules: ["workspace"], module: "workspace", workspaceEntry }
-    return
+    if (data?.mode !== "setup" && data?.mode !== "workspace") return
+    return { enabledModules: ["workspace"], module: "workspace", workspaceEntry: readWorkspaceEntry(data) }
   }
 
   const enabledModules = data.enabledModules.filter(isEpicModule)
@@ -346,13 +325,15 @@ function EpicView() {
     strict: true,
     onAppCreated(app) {
       app.addEventListener("toolresult", (result) => {
-        const entry = !result.isError && readEpicEntry(result.structuredContent)
-        if (!entry) {
-          setLaunchError(result.isError ? toolError(result) : "Epic did not return an app entry.")
-          return
+        try {
+          if (result.isError) throw new Error(toolError(result))
+          const entry = readEpicEntry(result.structuredContent)
+          if (!entry) throw new Error("Epic did not return an app entry.")
+          setLaunch(current => ({ entry, revision: (current?.revision ?? 0) + 1 }))
+          setLaunchError("")
+        } catch (failure) {
+          setLaunchError(failure instanceof Error ? failure.message : "Epic could not open the requested view.")
         }
-        setLaunch(current => ({ entry, revision: (current?.revision ?? 0) + 1 }))
-        setLaunchError("")
       })
     },
   })

@@ -222,7 +222,7 @@ const contentRevisions: ConcernContentRevisionViewModel[] = descriptions.map(
 // A UI snapshot keeps sample concerns separate from the saved domain definitions.
 export const reviewFindings: ReviewWorkspaceViewModel = {
   findings: descriptions
-    .filter((item) => !["006", "007"].includes(item.id))
+    .filter((item) => !["006", "007", "008"].includes(item.id))
     .map((item) => ({
       id: `FND-${item.id}`,
       owner,
@@ -234,30 +234,17 @@ export const reviewFindings: ReviewWorkspaceViewModel = {
       currentContentRevisionId: `REV-${item.id}-1`,
       createdAt,
       updatedAt: createdAt,
+      hasPostedComment: ["002", "004"].includes(item.id),
     })),
-  flags: ["006", "007"].map((id) => ({
+  flags: ["006", "007", "008"].map((id) => ({
     source: null,
     id: `FLG-${id}`,
     owner,
-    state: "Raised",
+    state: id === "008" ? "Dismissed" : "Raised",
     contentRevisionId: `REV-${id}-1`,
     raisedAt: createdAt,
     findingId: null,
   })),
   contentRevisions,
-  remarks: descriptions
-    .filter((item) => !["006", "007"].includes(item.id))
-    .map((item) => ({
-      findingId: `FND-${item.id}`,
-      body: item.comment,
-      path: item.path,
-      lineLabel: item.id === "001" ? "46-47" : String(item.firstLine),
-      publicationStatus: ["002", "004"].includes(item.id)
-        ? "Posted"
-        : item.id === "003"
-          ? "Needs linking"
-          : "Not posted",
-      categoryDraft: item.category,
-    })),
-  archivedFindingIds: ["FND-008"],
+
 }

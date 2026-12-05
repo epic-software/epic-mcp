@@ -1,9 +1,9 @@
 import { useEffect, useState } from "react"
 import { Button } from "@/components/ui/button"
 import { SettingsPageForm } from "@/components/settings-page-form"
-import type { SettingsPageDefinition, WorkspaceGateway } from "@/lib/workspace-gateway"
+import type { SettingsPageDefinition, SettingsGateway } from "@/lib/workspace-gateway"
 
-export function SettingsPage({ gateway }: { gateway: Pick<WorkspaceGateway, "listSettingsPages" | "getSettingsPage" | "saveSettingsPage"> }) {
+export function SettingsPage({ gateway }: { gateway: SettingsGateway }) {
   const [pages, setPages] = useState<SettingsPageDefinition[]>()
   const [selected, setSelected] = useState("")
   const [error, setError] = useState<string>()

@@ -35,7 +35,7 @@ test("a host without conversation messages cannot reserve a summary request", as
   })
 
   assert.equal(gateway.canMessage, false)
-  await assert.rejects(gateway.requestSummary({}), /cannot send a summary request/)
+  await assert.rejects(gateway.requestSummary({ workspaceId: "workspace", shortKey: "KB", documentId: "document", suggestTitle: false }), /cannot send a summary request/)
 })
 
 test("external links use the host and surface application errors and rejected requests", async () => {
@@ -92,9 +92,9 @@ test("the dossier upload gateway distinguishes a tagged refusal from an unknown 
     () => ({ ...refused, structuredContent: { writeOutcome: "Unknown" } }),
   ])
 
-  await assert.rejects(gateway.call("dossierUpload"), DossierUploadRejected)
+  await assert.rejects(gateway.call("dossierUpload", { workspaceId: "workspace", shortKey: "KB", dossierId: "dossier", uploadRevisionId: "revision", folderId: null, fileName: "Readme.md", contentBase64: "ZQ==", title: null, executiveSummary: null }), DossierUploadRejected)
   for (const _ of [1, 2]) {
-    await assert.rejects(gateway.call("dossierUpload"), (error) => {
+    await assert.rejects(gateway.call("dossierUpload", { workspaceId: "workspace", shortKey: "KB", dossierId: "dossier", uploadRevisionId: "revision", folderId: null, fileName: "Readme.md", contentBase64: "ZQ==", title: null, executiveSummary: null }), (error) => {
       assert.ok(error instanceof Error && !(error instanceof DossierUploadRejected))
       assert.equal(error.message, "The filename is already taken.")
       return true
@@ -110,7 +110,7 @@ test("a client that shows the app but refuses its first request is told what tha
   const refused = refusal("MCP error -32603: IPC not available for MCP tool call", -32603)
   const gateway = gatewayAnswering([() => { throw refused }])
 
-  await assert.rejects(gateway.call("catalog"), (error: Error) => {
+  await assert.rejects(gateway.call("catalog", {}), (error: Error) => {
     assert.match(error.message, /^This client displayed Epic Index but did not run its first request/)
     assert.match(error.message, /a client that fully supports MCP Apps/)
     assert.match(error.message, /\.\/epic\.ps1 index/)
@@ -128,17 +128,17 @@ test("once a request has reached Epic, a later refusal is reported without doubt
     () => ({ isError: true, content: [{ type: "text", text: "Index access is not authorized." }] }),
   ])
 
-  assert.deepEqual(await gateway.call("catalog"), catalog)
-  await assert.rejects(gateway.call("dossiers"), (error: Error) => {
+  assert.deepEqual(await gateway.call("catalog", {}), catalog)
+  await assert.rejects(gateway.call("dossiers", { workspaceId: "workspace", shortKey: "KB" }), (error: Error) => {
     assert.equal(error.message, "The client did not complete this Index request. Client message: Unknown tool")
     return true
   })
-  await assert.rejects(gateway.call("catalog"), /^Error: Index access is not authorized\.$/)
+  await assert.rejects(gateway.call("catalog", {}), /^Error: Index access is not authorized\.$/)
 })
 
 test("timed-out and cancelled requests keep their own errors", async () => {
   const timedOut = refusal("Request timed out", "REQUEST_TIMEOUT")
-  await assert.rejects(gatewayAnswering([() => { throw timedOut }]).call("catalog"), (error) => error === timedOut)
+  await assert.rejects(gatewayAnswering([() => { throw timedOut }]).call("catalog", {}), (error) => error === timedOut)
 
   const cancelled = refusal("Cancelled by navigation", -32800)
   const abort = new AbortController()

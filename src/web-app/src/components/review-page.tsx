@@ -8,7 +8,7 @@ import type { FindingIssueActions } from "@/components/finding-issue-dialog"
 import { FindingsPage } from "@/components/findings-page"
 import { Button } from "@/components/ui/button"
 import type { ReadStatus } from "@/lib/review-state"
-import { findingHref, flagHref, reviewRows, type parseReviewRoute } from "@/lib/finding-navigation"
+import { findingHref, findingRow, flagHref, type parseReviewRoute } from "@/lib/finding-navigation"
 import type {
   FindingDetailViewModel,
   ReviewCollection,
@@ -79,7 +79,7 @@ export function ReviewPage({ route, collection, feed, listView, finding, flag, o
   openLink: (url: string) => Promise<void>
 }) {
   const { model, detailStatus, overviewLoading, loadError, refreshFailedAfterDecision } = feed
-  const detailRow = finding ? reviewRows(model, model.archivedFindingIds.includes(finding.finding.id) ? "archive" : "findings").find(row => row.kind === "Finding" && row.id === finding.finding.id) : undefined
+  const detailRow = finding ? findingRow(model, finding.finding.id) : undefined
   const record = route?.record
   return (
     <>

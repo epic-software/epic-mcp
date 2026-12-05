@@ -43,6 +43,8 @@
 
 ## Frontend recovery
 
+- Review lists and details resolve against one indexed snapshot. Archive lists resolved Flags. Finding comments use the selected revision and its captured excerpt.
+
 - Dossier saves with unconfirmed outcomes hold the exact draft until a replay or explicit reload resolves it. Known initial refusals keep the form editable.
 - Retaining an external pull request is a separate action from loading its details. Detail retries use the identity returned by retention.
 - An issue receipt with a durable uncertain status is checked through history. Exact resend requires an available history with no receipt for the unacknowledged attempt.

@@ -62,7 +62,7 @@ test("review routes preserve collection and encoded record identity and reject m
     assert.equal(parseReviewRoute(route), null)
 })
 
-test("review collections retain Flag status and separate archived Findings without changing origin or publication", () => {
+test("review collections separate raised and resolved Flags without changing origin or publication", () => {
   assert.deepEqual(
     reviewRows(reviewFindings, "findings").map((row) => row.id),
     ["FND-001", "FND-002", "FND-003", "FND-004", "FND-005"],
@@ -73,7 +73,7 @@ test("review collections retain Flag status and separate archived Findings witho
   )
   assert.deepEqual(
     reviewRows(reviewFindings, "archive").map((row) => row.id),
-    ["FND-008"],
+    ["FLG-008"],
   )
   const model: ReviewWorkspaceViewModel = {
     ...reviewFindings,
@@ -88,16 +88,13 @@ test("review collections retain Flag status and separate archived Findings witho
     ],
   }
   assert.deepEqual(reviewRows(model, "flags").map(row => row.originLabel), ["Raised", "Raised"])
-  assert.deepEqual(reviewRows(model, "archive").map(row => row.id), ["closed-flag", "FND-008"])
+  assert.deepEqual(reviewRows(model, "archive").map(row => row.id), ["FLG-008", "closed-flag"])
   assert.equal(findingDetail(model, "FND-005")!.finding.origin.kind, "Direct")
   assert.deepEqual(findingDetail(model, "FND-001")!.finding.origin, {
     kind: "AcceptedFlag",
     flagId: "FLG-001",
   })
-  assert.equal(
-    findingDetail(model, "FND-001")!.remark!.publicationStatus,
-    "Not posted",
-  )
+  assert.strictEqual(reviewRows(model, "findings"), reviewRows(model, "findings"))
 })
 
 test("Finding detail resolves repository-scoped current and initial revisions without rewriting accepted evidence", () => {
@@ -141,14 +138,13 @@ test("Finding detail resolves repository-scoped current and initial revisions wi
   )
 })
 
-test("review search and combined filters cover identity content location attribution and browser category drafts", () => {
+test("review search and combined filters cover identity content location attribution", () => {
   const rows = reviewRows(reviewFindings, "findings")
   const ids = (query: string) =>
     filterReviewRows(rows, { ...filters, query }).map((row) => row.id)
   assert.deepEqual(ids("  fnd-001  "), ["FND-001"])
-  assert.deepEqual(ids("PAYMENTRETRYPOLICY.CS"), ["FND-003"])
+  assert.deepEqual(ids("SUBMITORDERHANDLER.CS"), ["FND-001"])
   assert.deepEqual(ids("alex morgan"), ["FND-002"])
-  assert.deepEqual(ids("Concurrency"), ["FND-001"])
   assert.equal(ids("PR #248").length, rows.length)
   assert.equal(ids("feature/order-processing").length, rows.length)
   assert.equal(ids(" ").length, rows.length)
@@ -165,18 +161,6 @@ test("review search and combined filters cover identity content location attribu
   assert.equal(
     filterReviewRows(rows, { ...filters, repositoryId: "foreign" }).length,
     0,
-  )
-  const edited = rows.map((row) =>
-    row.id === "FND-001"
-      ? {
-          ...row,
-          remark: { ...row.remark!, categoryDraft: "Atomic operations" },
-        }
-      : row,
-  )
-  assert.equal(
-    filterReviewRows(edited, { ...filters, query: "atomic operations" })[0].id,
-    "FND-001",
   )
 })
 
@@ -251,8 +235,8 @@ test("chain evidence displays authored links inline and keeps unassigned excerpt
   assert.deepEqual(chainEvidence({ ...content, codeExcerpts: null }).unlinkedExcerpts, [])
 })
 
-test("publication filters retain server acknowledgements without requiring a draft remark", () => {
-  const model: ReviewWorkspaceViewModel = { ...reviewFindings, remarks: [], findings: reviewFindings.findings.map(finding =>
+test("publication filters retain server acknowledgements from published receipt and summary data", () => {
+  const model: ReviewWorkspaceViewModel = { ...reviewFindings, findings: reviewFindings.findings.map(finding =>
     ({ ...finding, hasPostedComment: finding.id === "FND-001" })) }
   const rows = reviewRows(model, "findings")
   assert.deepEqual(filterReviewRows(rows, { ...filters, publication: "Posted" }).map(row => row.id), ["FND-001"])

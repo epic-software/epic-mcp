@@ -1,10 +1,34 @@
 import { externalHttpUrl } from "@epic/web-ui/links"
 import { parseToolResult } from "@epic/web-ui/payload"
 import type { App } from "@modelcontextprotocol/ext-apps"
+import type { DossierDraft, DossierScope } from "./dossier-model.ts"
+import type { IndexScope } from "./index-navigation.ts"
+import type { UploadRequest } from "./upload-attempt.ts"
 import { indexParsers, type IndexResults } from "./index-payloads.ts"
 
 export class DossierWriteRejected extends Error {}
 export class DossierUploadRejected extends DossierWriteRejected {}
+
+type DocumentTarget = IndexScope & { documentId: string }
+type DossierRevisionTarget = DossierScope & { revisionId: string }
+export type IndexRequests = {
+  catalog: Record<string, never>
+  sources: IndexScope
+  read: DocumentTarget
+  dossiers: IndexScope
+  dossier: DossierScope & { revisionId?: string }
+  dossierActivity: DossierScope & { beforeSequence?: number | null }
+  dossierPage: DossierRevisionTarget & { pageId: string }
+  dossierSource: DossierRevisionTarget & { documentId: string }
+  dossierEdit: DossierScope
+  dossierSave: IndexScope & { draft: DossierDraft }
+  dossierUpload: DossierScope & { uploadRevisionId: string; folderId: string | null; fileName: string; contentBase64: string; title: string | null; executiveSummary: string | null }
+  create: IndexScope & { title: string; description: string }
+  createFolder: IndexScope & { name: string }
+  upload: UploadRequest
+  requestSummary: DocumentTarget & { suggestTitle: boolean }
+  summaryStatus: { requestId: string }
+}
 
 const names: Record<keyof IndexResults, string> = {
   catalog: "index_catalog",
@@ -47,7 +71,7 @@ export function createIndexGateway(app: Pick<App, "callServerTool" | "getHostCap
 
   // The parser of the operation is the only way server data gets its type: a result of another shape fails
   // here, by name, instead of somewhere in a component.
-  async function call<K extends keyof IndexResults>(operation: K, args: Record<string, unknown> = {}, signal?: AbortSignal): Promise<IndexResults[K]> {
+  async function call<K extends keyof IndexResults>(operation: K, args: IndexRequests[NoInfer<K>], signal?: AbortSignal): Promise<IndexResults[K]> {
     let result: Awaited<ReturnType<typeof app.callServerTool>>
     try {
       result = await app.callServerTool({ name: names[operation], arguments: args }, { signal, timeout: 60_000 })
@@ -69,7 +93,7 @@ export function createIndexGateway(app: Pick<App, "callServerTool" | "getHostCap
     return parseToolResult(names[operation], indexParsers[operation], result.structuredContent)
   }
 
-  async function requestSummary(args: Record<string, unknown>) {
+  async function requestSummary(args: IndexRequests["requestSummary"]) {
     if (!canMessage) throw new Error("This host cannot send a summary request to the conversation.")
     const { requestId, suggestTitle } = await call("requestSummary", args)
 

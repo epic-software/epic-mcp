@@ -66,9 +66,8 @@ function FindingCommentVersion({ row, content, openLink, onPostComment, onCheckC
   const [checkingHistory, checkHistory] = useTransition()
   const [historyReadFailed, setHistoryReadFailed] = useState(false)
   const excerpt = primaryCodeExcerpt(content)
-  const currentRemark = content.id === row.content.id ? row.remark : null
-  const [lines, setLines] = useState(excerpt ? currentRemark?.lineLabel || excerptLineLabel(excerpt) : "")
-  const [commentText, setCommentText] = useState(currentRemark?.body || content.claimRationale || content.shortDescription)
+  const [lines, setLines] = useState(excerptLineLabel(excerpt))
+  const [commentText, setCommentText] = useState(content.claimRationale || content.shortDescription)
   const [include, setInclude] = useState<CommentIncludes>({ reproduction: false, code: true, documentation: false })
   const sourceUrl = findingSourceUrl(row.owner, excerpt)
   const { placement, error: lineError } = findingCommentPlacement(excerpt, lines)

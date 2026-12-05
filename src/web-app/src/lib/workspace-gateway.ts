@@ -110,15 +110,26 @@ export interface SettingsPageDefinition {
   fields: SettingsFieldDefinition[]
 }
 
-export interface WorkspaceGateway extends ReviewGateway {
+export interface ExternalLinks {
   openExternalLink(url: string): Promise<void>
+}
+
+export interface SettingsGateway {
   listSettingsPages(signal?: AbortSignal): Promise<SettingsPageDefinition[]>
   getSettingsPage(pageId: string, signal?: AbortSignal): Promise<SettingsValues>
   saveSettingsPage(pageId: string, values: SettingsValues, signal?: AbortSignal): Promise<SettingsValues>
+}
+
+export interface ChangesGateway {
   listRepositoryChanges(repositoryId: string, comparison: RepositoryComparison, signal?: AbortSignal, commit?: string): Promise<RepositoryChangeList>
   listRepositoryCommits(repositoryId: string, query?: string, signal?: AbortSignal): Promise<RepositoryCommit[]>
   readRepositoryPatch(repositoryId: string, file: ChangedFile, changes: RepositoryChangeList, signal?: AbortSignal): Promise<RepositoryPatch>
+}
+
+export interface PullRequestGateway extends ExternalLinks {
   readReviewCatalog(signal?: AbortSignal): Promise<RepositoryReviewCatalog[]>
   readPullRequestDetail(repositoryId: string, identity: PullRequestIdentity, signal?: AbortSignal): Promise<RepositoryPullRequestDetail>
   reviewPullRequest(repositoryId: string, identity: PullRequestIdentity, signal?: AbortSignal): Promise<RepositoryReviewCatalog["pullRequests"][number]>
 }
+
+export type WorkspaceGateway = ReviewGateway & SettingsGateway & ChangesGateway & PullRequestGateway
