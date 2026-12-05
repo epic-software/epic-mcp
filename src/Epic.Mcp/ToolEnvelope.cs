@@ -18,12 +18,24 @@ public static class ToolResults
     /// that reads structured content gets, and a reader of the first block still gets the summary.
     /// </remarks>
     /// <typeparam name="T">Serializable result type.</typeparam>
-    /// <param name="value">Result serialized with <see cref="ModuleContract.Json"/>.</param>
+    /// <param name="value">
+    /// Result serialized with <see cref="ModuleContract.Json"/>. A result that carries third-party text implements
+    /// <see cref="IThirdPartyTextResult"/>.
+    /// </param>
     /// <param name="summary">Optional sentence for the reader, placed before the JSON; null or blank adds no block.</param>
     /// <returns>A successful result whose structured content and last text block carry the same data.</returns>
+    /// <exception cref="InvalidOperationException">
+    /// <paramref name="value"/> implements <see cref="IThirdPartyTextResult"/> without a notice, or its notice is not
+    /// the first member of its JSON. This is a programming error and never a caller fault.
+    /// </exception>
     public static CallToolResult Ok<T>(T value, string? summary = null)
     {
         JsonElement content = JsonSerializer.SerializeToElement(value, ModuleContract.Json);
+        if (value is IThirdPartyTextResult thirdParty)
+        {
+            RequireLeadingNotice(thirdParty, content);
+        }
+
         var json = new TextContentBlock { Text = content.GetRawText() };
         return new()
         {
@@ -86,6 +98,20 @@ public static class ToolResults
             && Array.IndexOf(Enum.GetNames<WriteOutcome>(), text) >= 0
             ? Enum.Parse<WriteOutcome>(text)
             : null;
+    }
+
+    // A reader must meet the notice before the text it frames, so it leads the JSON of the result.
+    private static void RequireLeadingNotice(IThirdPartyTextResult result, JsonElement content)
+    {
+        if (string.IsNullOrWhiteSpace(result.DataNotice))
+        {
+            throw new InvalidOperationException("A result that carries third-party text must state its notice. Use ThirdPartyText.Notice.");
+        }
+
+        if (content.ValueKind != JsonValueKind.Object || content.EnumerateObject().Select(member => member.Name).FirstOrDefault() != "dataNotice")
+        {
+            throw new InvalidOperationException("A result that carries third-party text must declare DataNotice as its first member.");
+        }
     }
 }
 
