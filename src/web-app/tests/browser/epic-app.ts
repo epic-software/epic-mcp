@@ -194,7 +194,7 @@ if (params.has("view")) {
   bridge.onreadresource = async ({ uri }) => {
     if (uri !== "epic://workspace/mermaid.js") throw new Error("Unexpected resource: " + uri)
     document.body.dataset.diagramRendererReads = String(Number(document.body.dataset.diagramRendererReads ?? 0) + 1)
-    const renderer = await import("../../node_modules/mermaid/dist/mermaid.min.js?raw")
+    const renderer = await import("../../dist-mcp/mermaid.js?raw")
     return { contents: [{ uri, mimeType: "text/javascript", text: renderer.default }] }
   }
   let failIndexCatalog = params.has("failFirstIndexCatalog")
@@ -427,9 +427,10 @@ if (params.has("view")) {
       const firstForFile = dossierUploadRequests.find(request => request.fileName === args?.fileName)
       dossierUploadRequests.push({ ...args })
       document.documentElement.dataset.dossierUploadRequests = JSON.stringify(dossierUploadRequests)
-      if (args?.fileName === "Duplicate.md" || firstForFile && firstForFile.uploadRevisionId !== args?.uploadRevisionId) {
+      if (args?.fileName === "Duplicate.md" || firstForFile && (firstForFile.uploadRevisionId !== args?.uploadRevisionId
+        || args?.fileName === "Lost.md" && params.has("conflictOnReplay"))) {
         return { isError: true, content: [{ type: "text", text: "A document with that filename already exists in this folder." }],
-          structuredContent: { writeOutcome: "Rejected" } }
+          structuredContent: { writeOutcome: "NotCommitted" } }
       }
       if (args?.fileName === "Lost.md" && !firstForFile) return { content: [], structuredContent: { ...dossier, revisionId: null } }
       return { content: [], structuredContent: { ...dossier, revisionId: args?.uploadRevisionId } }

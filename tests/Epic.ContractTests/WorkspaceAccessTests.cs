@@ -272,8 +272,7 @@ public sealed class WorkspaceAccessTests : IDisposable
         Guid repository = custom ? arranged.HiddenRepository : arranged.PermittedRepository;
         Guid originalWorkspace = custom ? arranged.Hidden : arranged.Permitted;
         var provider = new FollowUpProvider();
-        await Assert.That(open.GetRequiredService<IWorkspaceRepositoryIdentityStore>()
-            .TryPin(originalWorkspace, repository, provider.Identity, provider.Url, CancellationToken.None)).IsTrue();
+        IWorkspaceRepositoryIdentityStore openIdentities = open.GetRequiredService<IWorkspaceRepositoryIdentityStore>();
         var findings = new FindingService(open.GetRequiredService<IFindingStorageService>(),
             open.GetRequiredService<IWorkspaceCatalogQueryService>(), TimeProvider.System);
         FindingResponse retained = await findings.RegisterAsync(Request("follow-up", repository), CancellationToken.None);
@@ -285,11 +284,17 @@ public sealed class WorkspaceAccessTests : IDisposable
         IWorkspaceRepositoryAssignments assignments = limited.GetRequiredService<IWorkspaceRepositoryAssignments>();
         IWorkspaceCatalogQueryService catalog = limited.GetRequiredService<IWorkspaceCatalogQueryService>();
         var issues = new FindingIssueService(limited.GetRequiredService<IFindingPublicationTargetReader>(),
-            limited.GetRequiredService<IFindingIssuePublicationStorage>(), catalog, assignments, provider, provider, TimeProvider.System);
+            limited.GetRequiredService<IFindingIssuePublicationStorage>(), catalog, assignments, provider, provider, TimeProvider.System,
+            limited.GetRequiredService<IWorkspaceRepositoryIdentityStore>());
         IReviewQueryService query = limited.GetRequiredService<IReviewQueryService>();
         if (custom)
         {
             await Assert.That(catalog.FindRepository(repository)).IsNull();
+            ReviewValidationException unpinned = (await Assert.That(() => issues.GetTargetAsync(arranged.Permitted, retained.Id, CancellationToken.None))
+                .ThrowsExactly<ReviewValidationException>())!;
+            await Assert.That(unpinned.Message).Contains("registered workspace", StringComparison.Ordinal);
+            await Assert.That(provider.Resolutions).IsEqualTo(0);
+            await Assert.That(openIdentities.TryPin(originalWorkspace, repository, provider.Identity, provider.Url, CancellationToken.None)).IsTrue();
         }
 
         await Assert.That((await query.ReadAsync(new ReviewQuery(arranged.Permitted), CancellationToken.None)).Flags.Items.Single().Id)
@@ -300,6 +305,7 @@ public sealed class WorkspaceAccessTests : IDisposable
 
         FindingIssueTarget target = await issues.GetTargetAsync(arranged.Permitted, retained.Id, CancellationToken.None);
         await Assert.That(target.WebUrl).IsEqualTo(provider.Url);
+        await Assert.That(provider.Resolutions).IsEqualTo(custom ? 0 : 1);
         FindingIssueReceipt receipt = await issues.OpenAsync(new(arranged.Permitted, retained.Id, "revision-follow-up", Guid.NewGuid(),
             "Issue title", "Body", RepositoryVisibility.Private), CancellationToken.None);
         await Assert.That(receipt.Status).IsEqualTo(FindingIssueStatus.Opened);
@@ -656,8 +662,15 @@ public sealed class WorkspaceAccessTests : IDisposable
         internal ProviderRepositoryDto Identity { get; } = new("github", "https://github.com/acme", "42");
         internal Uri Url { get; } = new("https://github.com/acme/assigned");
         internal int Dispatches { get; private set; }
+        internal int Resolutions { get; private set; }
 
         public Task<string> GetOriginAsync(string? checkoutPath, CancellationToken cancellationToken) => Task.FromResult(Url.AbsoluteUri);
+
+        public Task<IssueTargetDto> ResolveTargetAsync(string origin, CancellationToken cancellationToken)
+        {
+            Resolutions++;
+            return GetTargetAsync(origin, Identity, cancellationToken);
+        }
 
         public Task<IssueTargetDto> GetTargetAsync(string origin, ProviderRepositoryDto repository, CancellationToken cancellationToken)
         {

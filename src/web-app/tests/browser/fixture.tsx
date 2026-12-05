@@ -14,7 +14,7 @@ const params = new URLSearchParams(location.search)
 const mode = params.get("mode")
 if (mode === "flag-detail") await import("./finding-quickview.css")
 const view = mode === "dossier" ? <Dossier />
-  : mode === "pinned-dossier" ? <PinnedDossier mixedEndings={params.has("mixedEndings")} />
+  : mode === "pinned-dossier" ? <PinnedDossier mixedEndings={params.has("mixedEndings")} twoPins={params.has("twoPins")} />
   : mode === "dossier-batch" ? <DossierBatch rejectRetry={params.has("rejectRetry")} />
   : mode === "callback" ? <CallbackFailure />
   : mode === "flag-detail" ? <FlagDetails options={flagDetailOptions(params)} />

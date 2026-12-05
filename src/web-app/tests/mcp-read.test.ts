@@ -1,5 +1,6 @@
 import assert from "node:assert/strict"
 import { test } from "node:test"
+import { SdkError, SdkErrorCode } from "@modelcontextprotocol/client"
 import { shape, text } from "@epic/web-ui/payload"
 import { McpReadError, readMcpTool } from "../src/lib/mcp-read.ts"
 
@@ -46,4 +47,10 @@ test("a cancelled MCP read skips dispatch and ignores a late host reply", async 
     },
   }, request, parse, abort.signal), error => error === cancelled)
   assert.equal(dispatched, false)
+})
+
+test("an SDK-invalid result is an invalid response and keeps its cause", async () => {
+  const invalid = new SdkError(SdkErrorCode.InvalidResult, "Could not decode the tool result")
+  await assert.rejects(readMcpTool({ async callServerTool() { throw invalid } }, request, parse),
+    error => error instanceof McpReadError && error.kind === "invalid-response" && error.cause === invalid)
 })

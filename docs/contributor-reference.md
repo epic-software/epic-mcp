@@ -4,6 +4,7 @@
 
 - Follow [Microsoft's C# conventions](https://learn.microsoft.com/en-us/dotnet/csharp/fundamentals/coding-style/coding-conventions), with repository `.editorconfig` settings as the local policy. Apply formatting to changed files so unrelated code stays reviewable.
 - Production assemblies may grant friend access only to repository test projects under `tests/` that declare `<IsTestProject>true</IsTestProject>`. Use documented public contracts for collaboration between production assemblies. Test public behavior through owned ports, registered composition, controlled transports and SQL contracts. Keep implementation helpers and storage rows private. [The compiled assembly check](../tests/Epic.Architecture.Tests/LayeringTests.cs) enforces this for every production project.
+- Build the Workspace and Index Mermaid resources from Mermaid’s core modules and the locked DOMPurify dependency. The build checks the sanitizer version in each resulting single-file renderer before embedding it.
 - Keep dependency direction and test requirements aligned with [module dependency checks](../tests/Epic.Architecture.Tests/LayeringTests.cs). Use behavioral tests for workflows and dependency checks for architecture.
 - New fields follow [Microsoft's naming conventions](https://learn.microsoft.com/en-us/dotnet/csharp/fundamentals/coding-style/identifier-names): `_camelCase` for private instance fields and `s_camelCase` for static fields. Keep the existing behavior-oriented test method names.
 - The process project is outside the default solution. Run its formatting and restore checks explicitly as documented in the [test execution contract](../tests/README.md).
@@ -13,7 +14,7 @@
 ## Web lint
 
 - From the repository root, run `npm ci`, `npm ci --prefix src/web-app`, and `npm ci --prefix src/index-app` once per clean install. The linters use the installed app dependencies to resolve imports.
-- Run `npm run lint:web` to check Workspace, Index and shared UI. Biome checks misplaced Promises and React hook dependencies and warns about unsafe types. Oxlint uses the TypeScript projects for discarded Promises, including calls through the installed Epic UI packages. The compiler still checks both app builds.
+- Run `npm run lint:web` to check Workspace, Index and shared UI. Biome checks misplaced Promises and React hook dependencies and warns about unsafe types. Oxlint uses the TypeScript projects for discarded Promises, including calls through installed Epic UI packages and Mermaid calls from shared UI source. The compiler still checks both app builds.
 - The Node test runner owns the Promise returned by `node:test` registration. Other Promise calls in test files still go through the rule.
 - The Ubuntu Node job blocks on lint errors before running app tests. Lint is read-only. The formatter and import organizer are disabled.
 
@@ -32,6 +33,7 @@
 - Dossier pages and evidence belong to [dossier composition](../src/Epic.Index.Domain/DossierRevision.cs). Do not build against removed recording, statement, or branch domain APIs.
 - Direct callers supply a separate assignment argument to `SqlitePullRequestReviewStorageService`, `SqliteFindingStorageService`, `FindingCommentService` and `FindingIssueService`. Pass the Workspace catalog for both arguments to use the default assignments.
 - `SqliteReviewQueryService`, `SqliteFindingPublicationTargetReader`, `SqliteFlagDecisionStorageService`, `FlagRegistrationService`, `PullRequestReviews` and `RepositoryPullRequests` take the `IWorkspaceRepositoryAssignments` port for their checkout reads. A composed host applies the Workspace catalog’s host limit to every reader. Register a custom reader as a singleton before composing Reviews.
+- A custom assignment outside the checkout's registered workspace can use an existing hosted identity for issue publication. Resolve an unpinned identity in the registered workspace first so the catalog can verify and retain the binding there.
 - Workspace registration adapters implement `CanCreateWorkspace` and accept a cancellation token in `List`. Checkout lookups use `IWorkspaceCheckoutLookup`. Read-only provider consumers use `IWorkspaceProviderConnectionReader`.
 - Explicit catalog implementations qualify `ListRepositories` with `IWorkspaceRepositoryAssignments`. Azure DevOps connection adapters implement `IAdoPullRequestCommitPages` when they support PR evidence paging. Work item adapters use only `IAdoConnection`.
 - The database tool can bridge a complete legacy history to the consolidated baseline. Older histories need the last matching pre-consolidation build first. See the [migration contract](../tests/Epic.ContractTests/SupersededHistoryTests.cs).
