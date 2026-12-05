@@ -12,6 +12,8 @@ import { IndexLayout, type WorkspaceNavigation } from "./index-layout"
 import { newDossier, newPage, type DossierDraft, type DossierEntry, type DossierRead, type DossierScope } from "./dossier-model"
 import type { IndexGateway } from "./gateway"
 import { indexDocuments, indexKey, type IndexScope, type IndexSources, type KnowledgeIndex, type Workspace } from "./index-navigation"
+import { useModelContext } from "@epic/web-ui/components/model-context"
+import { dossierContext } from "./model-context"
 
 function message(failure: unknown) {
   return failure instanceof Error ? failure.message : "Could not complete the dossier operation."
@@ -53,6 +55,14 @@ export function DossierPanel({ sidebar, workspace, workspaceNavigation, activeIn
 
   const editing = Boolean(draft)
   useEffect(() => onEditingChange?.(editing), [editing, onEditingChange])
+  // Tell the model which dossier is open or being edited. A draft that was never saved names only its index.
+  useModelContext("detail", dossierContext(draft
+    ? {
+      index: draft.index, editing: true,
+      dossier: draft.value.expectedRevisionId
+        ? { id: draft.value.dossierId, revisionId: draft.value.expectedRevisionId, title: draft.value.title } : undefined,
+    }
+    : opened && { index: opened.index, dossier: opened.view.dossier }))
 
   const readGroup = useCallback(async (index: KnowledgeIndex) => {
     const key = indexKey(index)

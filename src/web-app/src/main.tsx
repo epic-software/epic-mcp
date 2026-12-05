@@ -9,6 +9,8 @@ import { collectionHref, parseReviewRoute } from "@/lib/finding-navigation"
 import { parsePullRequestRoute } from "@/viewmodels/pull-request-detail"
 import { DesignerView } from "@/designer/designer-view"
 import { McpHostTheme, useMcpHostContext } from "@epic/web-ui/components/mcp-host-theme"
+import { ModelContextProvider, useModelContext } from "@epic/web-ui/components/model-context"
+import { epicModuleContext } from "@/model-context"
 import { initializeTheme } from "@epic/web-ui/theme"
 import { Button } from "@/components/ui/button"
 import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from "@/components/ui/dialog"
@@ -256,6 +258,14 @@ function ConnectedEpic({ app, launch }: { app: McpApp; launch: EpicEntry }) {
   const [indexScope, setIndexScope] = useState(() => launchWorkspaceId ? { id: launchWorkspaceId } : undefined)
   const designerWorkspaceId = entry ? entry.workspace?.id : launchWorkspaceId
   const [error, setError] = useState(launch.workspaceError ?? "")
+  // Tell the model which module is open and on which workspace. The module's own page adds what is open inside it.
+  useModelContext("module", epicModuleContext({
+    module,
+    workspace: module === "designer"
+      ? entry?.workspaces.find(workspace => workspace.id === designerWorkspaceId) ?? (designerWorkspaceId ? { id: designerWorkspaceId, name: "" } : undefined)
+      : entry?.workspace,
+    setup: module === "workspace" && entry?.mode === "setup",
+  }))
 
   useEffect(() => {
     if (module !== "workspace" || entry || error) return
@@ -350,7 +360,7 @@ function EpicView() {
   if (error) return <p className="p-6" role="alert">Could not connect to Epic: {error.message}</p>
   if (launchError) return <p className="p-6" role="alert">{launchError}</p>
   if (!isConnected || !app || !launch) return <p className="p-6" role="status">Opening Epic...</p>
-  return <ConnectedEpic key={launch.revision} app={app} launch={launch.entry} />
+  return <ModelContextProvider app={app}><ConnectedEpic key={launch.revision} app={app} launch={launch.entry} /></ModelContextProvider>
 }
 
 createRoot(document.getElementById("root")!).render(

@@ -19,6 +19,8 @@ import type {
 } from "@/viewmodels/app-shell"
 
 import type { ReviewGrouping } from "@/viewmodels/findings"
+import { useModelContext } from "@epic/web-ui/components/model-context"
+import { workspacePageContext } from "@/model-context"
 import { workspaceShell } from "@/viewmodels/app-shell"
 import type { WorkspaceGateway, WorkspaceIdentity } from "@/lib/workspace-gateway"
 
@@ -104,6 +106,19 @@ export function App({ gateway, workspace, workspaces, onSelectWorkspace, reviews
   const selectedPullRequest = pullRequestRoute && pullRequestSelection?.repositoryId === pullRequestRoute.repositoryId
     && pullRequestKey(pullRequestSelection.summary.identity) === pullRequestKey(pullRequestRoute.identity) ? pullRequestSelection : undefined
   useEffect(() => { if (!pullRequestRoute) setPullRequestSelection(undefined) }, [pullRequestRoute])
+  // Tell the model what this page has open, so "this finding" or "this pull request" needs no identifiers from the person.
+  useModelContext("page", workspacePageContext({
+    pageId,
+    repositories: workspace?.repositories,
+    changes: pageId === "changes" ? changesNavigation : undefined,
+    pullRequest: pullRequestRoute
+      ? { ...pullRequestRoute, repositoryName: selectedPullRequest?.repositoryName, title: selectedPullRequest?.summary.title }
+      : undefined,
+    collection: isReviewPage && reviewsAvailable ? reviewCollection : undefined,
+    record,
+    finding: detail,
+    flag,
+  }))
   let page = resolvePage(isReviewPage && !reviewsAvailable ? "review" : pageId)
   if (pullRequestRoute) {
     const reference = pullRequestRoute.identity.reference.replace(/^number:/, "#").replace(/^external:/, "")
