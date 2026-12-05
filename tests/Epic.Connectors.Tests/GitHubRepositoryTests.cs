@@ -86,7 +86,8 @@ public sealed class GitHubRepositoryTests : IDisposable
 
         Func<Task> act = () => connection.Repositories.ListAsync("missing", CancellationToken.None);
 
-        await Assert.That(act).ThrowsExactly<PullRequestAccessException>();
+        PullRequestAccessException failure = (await Assert.That(act).ThrowsExactly<PullRequestAccessException>())!;
+        await Assert.That(failure.Kind).IsEqualTo(PullRequestFailureKind.Unavailable);
         await Assert.That(_api.Requests).HasSingleItem();
     }
 

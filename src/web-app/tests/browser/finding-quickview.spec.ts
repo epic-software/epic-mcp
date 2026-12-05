@@ -484,6 +484,7 @@ test("a failed refresh can retry evidence without closing the quickview", async 
   await expect(sheet.getByRole("alert")).toHaveText("Current evidence is unavailable")
   await expect(sheet.getByRole("button", { name: "Post to PR", exact: true })).toHaveCount(0)
   await sheet.getByRole("button", { name: "Retry evidence", exact: true }).click()
+  await expect(sheet.getByRole("heading", { name: "Refreshed Finding evidence", exact: true })).toBeVisible()
   await expect(sheet.getByRole("button", { name: "Post to PR", exact: true })).toBeEnabled()
   await expect(sheet.getByRole("alert")).toHaveCount(0)
 })

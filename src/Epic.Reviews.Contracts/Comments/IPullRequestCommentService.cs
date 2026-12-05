@@ -27,11 +27,12 @@ public interface IPullRequestCommentService
     /// </summary>
     /// <exception cref="ArgumentException"><paramref name="content"/> is empty or white space.</exception>
     /// <exception cref="PullRequestAccessException">
-    /// The origin or the identity cannot be used, the provider answers with another pull request or repository
+    /// The origin or identity cannot be used, the preflight read resolves to another pull request or repository
     /// (<see cref="PullRequestFailureKind.IdentityMismatch"/>), the anchor names a revision that is no longer the
     /// head (<see cref="PullRequestFailureKind.StaleRevision"/>) or lines the provider cannot anchor
     /// (<see cref="PullRequestFailureKind.UnsupportedOperation"/>), credentials are missing or refused, or the
-    /// provider refuses or cannot be reached.
+    /// provider refuses or cannot be reached. A write acknowledgement for another identity is
+    /// <see cref="PullRequestFailureKind.InvalidResponse"/> with <see cref="PullRequestAccessException.WriteMayHaveCompleted"/> set.
     /// </exception>
     /// <exception cref="OperationCanceledException">The caller cancelled. The exception carries the caller's token.</exception>
     Task<CommentReferenceDto> PostAsync(string origin, PullRequestLocatorDto identity, string content,
@@ -46,8 +47,8 @@ public interface IPullRequestCommentService
     /// </exception>
     /// <exception cref="PullRequestAccessException">
     /// The provider has no native reply for this kind of comment
-    /// (<see cref="PullRequestFailureKind.UnsupportedOperation"/>), the comment belongs to another pull request or
-    /// thread (<see cref="PullRequestFailureKind.IdentityMismatch"/>), or any failure of <see cref="PostAsync"/>.
+    /// (<see cref="PullRequestFailureKind.UnsupportedOperation"/>), the preflight read locates the comment in another
+    /// pull request or thread (<see cref="PullRequestFailureKind.IdentityMismatch"/>), or any failure of <see cref="PostAsync"/>.
     /// </exception>
     /// <exception cref="OperationCanceledException">The caller cancelled. The exception carries the caller's token.</exception>
     Task<CommentReferenceDto> ReplyAsync(string origin, CommentReferenceDto target, string content, CancellationToken cancellationToken);
@@ -60,7 +61,7 @@ public interface IPullRequestCommentService
     /// provider can read.
     /// </exception>
     /// <exception cref="PullRequestAccessException">
-    /// The comment belongs to another pull request or thread
+    /// The preflight read locates the comment in another pull request or thread
     /// (<see cref="PullRequestFailureKind.IdentityMismatch"/>), or any failure of <see cref="PostAsync"/>.
     /// </exception>
     /// <exception cref="OperationCanceledException">The caller cancelled. The exception carries the caller's token.</exception>
