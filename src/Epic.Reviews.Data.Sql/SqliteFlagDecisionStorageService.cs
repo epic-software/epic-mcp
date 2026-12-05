@@ -12,7 +12,7 @@ namespace Epic.Reviews.Data.Sql;
 /// </summary>
 /// <param name="unitOfWork">Runs each operation with its own context and the shared failure policy.</param>
 /// <param name="catalog">Resolves the repositories of the workspace the caller selected.</param>
-public sealed class SqliteFlagDecisionStorageService(ReviewsUnitOfWork unitOfWork, IWorkspaceRepositoryAssignments catalog) : IFlagDecisionStorageService
+public sealed class SqliteFlagDecisionStorageService(ReviewsUnitOfWork unitOfWork, ReviewsWorkspaceAssignments catalog) : IFlagDecisionStorageService
 {
     private const string UncertainDecision = "The decision outcome is uncertain. Retry the same verdict to reconcile it.";
 

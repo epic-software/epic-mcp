@@ -15,7 +15,7 @@ namespace Epic.Reviews.Data.Sql;
 /// <param name="catalog">Resolves the repositories of a workspace and their hosted registrations.</param>
 /// <param name="assignments">Supplies the same workspace membership policy as the Reviews use cases.</param>
 public sealed class SqlitePullRequestReviewStorageService(ReviewsUnitOfWork unitOfWork, IWorkspaceCatalogQueryService catalog,
-    IWorkspaceRepositoryAssignments assignments) : IPullRequestReviewStorageService
+    ReviewsWorkspaceAssignments assignments) : IPullRequestReviewStorageService
 {
     private const string UncertainRetention = "The review outcome is uncertain. Choose Review again to reconcile it.";
 

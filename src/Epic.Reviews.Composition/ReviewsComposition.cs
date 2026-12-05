@@ -21,7 +21,7 @@ public static class ReviewsComposition
     /// The caller supplies the workspace catalog, Git origin reader, pull request and issue provider ports,
     /// and <see cref="Epic.Workspace.Contracts.IWorkspaceHostedCommitVerifier"/>. A local-only host can register
     /// <see cref="LocalOnlyHostedCommitVerifier"/> explicitly. The caller can also override the default <see cref="TimeProvider"/>.
-    /// Register a custom singleton assignment reader before composition. The host workspace limit applies to either reader.
+    /// Register a custom singleton assignment reader before or after composition. Reviews applies the host limit to either reader.
     /// </remarks>
     public static void AddReviewsCore(this IServiceCollection services, string databasePath)
     {

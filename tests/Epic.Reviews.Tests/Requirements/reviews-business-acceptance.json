@@ -77,7 +77,7 @@
       ]
     },
     "BR-REVIEW-SCOPE": {
-      "statement": "Missing Flags and Flags outside the selected workspace cannot be read, revised or decided through that scope. Rejected commands change no retained rows. Accepted Findings remain invisible through foreign workspace scope. An explicit singleton assignment reader governs Flag registration, listing, decisions and publication. Reviews applies the same host workspace limit before using that reader or the default catalog.",
+      "statement": "Missing Flags and Flags outside the selected workspace cannot be read, revised or decided through that scope. Rejected commands change no retained rows. Accepted Findings remain invisible through foreign workspace scope. An explicit singleton assignment reader governs Flag registration, listing, decisions and publication regardless of registration order. Reviews applies the same host workspace limit before using that reader or the default catalog.",
       "sources": [
         "src/Epic.Reviews.Contracts/ReviewQueries.cs",
         "src/Epic.Reviews.Data.Sql/SqliteFlagDecisionStorageService.cs",

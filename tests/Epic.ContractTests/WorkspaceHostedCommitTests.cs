@@ -356,7 +356,7 @@ public sealed class WorkspaceHostedCommitTests
             }, originReader: origin);
         var clock = new VerificationClock();
         var storage = new SqliteFlagStorageService(ReviewAdapters.UnitOfWork(Path.Combine(directory.Path, "epic.db")));
-        var flags = new FlagRegistrationService(storage, arranged.Catalog, clock, arranged.Verifier);
+        var flags = new FlagRegistrationService(storage, new(arranged.Catalog), clock, arranged.Verifier);
         var request = new RegisterFlag("slow-provider", CatalogSeed.Workspace, CatalogSeed.Repository, "Concern",
             "A local commit under review.", "Raiser", Commit, new EvidencePayload(), Branch: "topic");
 
@@ -491,7 +491,7 @@ public sealed class WorkspaceHostedCommitTests
                 : throw new InvalidOperationException($"Unexpected provider route {request}."),
             originReader: origin, commitReader: reader);
         var storage = new SqliteFlagStorageService(ReviewAdapters.UnitOfWork(Path.Combine(directory.Path, "epic.db")));
-        var flags = new FlagRegistrationService(storage, arranged.Catalog, new FixedClock(), arranged.Verifier);
+        var flags = new FlagRegistrationService(storage, new(arranged.Catalog), new FixedClock(), arranged.Verifier);
         var request = new RegisterFlag(flagId, CatalogSeed.Workspace, CatalogSeed.Repository, "Concern",
             "A reviewed commit in the transferred repository.", "Raiser", Commit.ToUpperInvariant(), new EvidencePayload(), Branch: "topic");
         Uri? expectedUrl = expectedLink is null ? null : new Uri(expectedLink);
@@ -624,7 +624,7 @@ public sealed class WorkspaceHostedCommitTests
             request => throw new InvalidOperationException($"Unexpected provider route {request}."), originReader: origin);
         CancellationToken token = TestContext.Current!.Execution.CancellationToken;
         var storage = new SqliteFlagStorageService(ReviewAdapters.UnitOfWork(Path.Combine(directory.Path, "epic.db")));
-        var flags = new FlagRegistrationService(storage, arranged.Catalog, new FixedClock(), arranged.Verifier);
+        var flags = new FlagRegistrationService(storage, new(arranged.Catalog), new FixedClock(), arranged.Verifier);
         var request = new RegisterFlag("unsupported-origin", CatalogSeed.Workspace, CatalogSeed.Repository, "Concern",
             "A local commit under review.", "Raiser", Commit, new EvidencePayload(), Branch: "topic");
 
@@ -815,7 +815,7 @@ public sealed class WorkspaceHostedCommitTests
         await using Arrangement arranged = await ArrangeAsync(directory, origin.Url, s_ado, s_adoEndpoint,
             request => throw new InvalidOperationException($"Unexpected provider route {request}."), originReader: origin);
         var storage = new SqliteFlagStorageService(ReviewAdapters.UnitOfWork(Path.Combine(directory.Path, "epic.db")));
-        var flags = new FlagRegistrationService(storage, arranged.Catalog, new FixedClock(), arranged.Verifier);
+        var flags = new FlagRegistrationService(storage, new(arranged.Catalog), new FixedClock(), arranged.Verifier);
         var request = new RegisterFlag("unsupported-origin", CatalogSeed.Workspace, CatalogSeed.Repository, "Concern",
             "A local commit under review.", "Raiser", Commit, new EvidencePayload(), Branch: "topic");
 

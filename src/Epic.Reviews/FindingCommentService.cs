@@ -24,7 +24,7 @@ namespace Epic.Reviews;
 /// <param name="comments">Sends the comment to the provider.</param>
 /// <param name="clock">Supplies the time an acknowledged comment was posted.</param>
 public sealed class FindingCommentService(IFindingPublicationTargetReader targets, IFindingCommentPublicationStorage publications,
-    IWorkspaceCatalogQueryService catalog, IWorkspaceRepositoryAssignments assignments, IGitOriginQueryService origins, IPullRequestCommentService comments, TimeProvider clock)
+    IWorkspaceCatalogQueryService catalog, ReviewsWorkspaceAssignments assignments, IGitOriginQueryService origins, IPullRequestCommentService comments, TimeProvider clock)
     : IFindingCommentService
 {
     private const int MaximumBodyLength = 65000;

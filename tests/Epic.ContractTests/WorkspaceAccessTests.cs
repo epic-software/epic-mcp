@@ -263,9 +263,10 @@ public sealed class WorkspaceAccessTests : IDisposable
     /// Keeps retained reviews and hosted issue metadata usable through the admitted assignment only.
     /// </summary>
     [Test]
-    [Arguments(false)]
-    [Arguments(true)]
-    public async Task Reviews_LimitedHost_AppliesTheSamePolicyWithEitherAssignmentReader(bool custom)
+    [Arguments(false, false)]
+    [Arguments(true, false)]
+    [Arguments(true, true)]
+    public async Task Reviews_LimitedHost_AppliesTheSamePolicyWithEitherAssignmentReader(bool custom, bool registerAfterReviews)
     {
         Arrangement arranged = await ArrangeAsync(_directory);
         await using ServiceProvider open = Sut(WorkspaceAccess.Unrestricted);
@@ -280,8 +281,8 @@ public sealed class WorkspaceAccessTests : IDisposable
 
         RepositoryCheckout checkout = open.GetRequiredService<IWorkspaceCatalogQueryService>().ListRepositories(originalWorkspace).Single();
         IWorkspaceRepositoryAssignments? customReader = custom ? new FixedAssignments(checkout) : null;
-        await using ServiceProvider limited = Compose(arranged.Path, WorkspaceAccess.Only(arranged.Permitted), customReader);
-        IWorkspaceRepositoryAssignments assignments = limited.GetRequiredService<IWorkspaceRepositoryAssignments>();
+        await using ServiceProvider limited = Compose(arranged.Path, WorkspaceAccess.Only(arranged.Permitted), customReader, registerAfterReviews);
+        ReviewsWorkspaceAssignments assignments = limited.GetRequiredService<ReviewsWorkspaceAssignments>();
         IWorkspaceCatalogQueryService catalog = limited.GetRequiredService<IWorkspaceCatalogQueryService>();
         var issues = new FindingIssueService(limited.GetRequiredService<IFindingPublicationTargetReader>(),
             limited.GetRequiredService<IFindingIssuePublicationStorage>(), catalog, assignments, provider, provider, TimeProvider.System,
@@ -561,7 +562,7 @@ public sealed class WorkspaceAccessTests : IDisposable
         new(name, "FindingResponse " + name, "Description " + name, "owner", "repo", "revision-" + name, 1, "High", "", repository);
 
     private static FlagRegistrationService Flags(ServiceProvider host) => new(host.GetRequiredService<IFlagRegistrationStorageService>(),
-        host.GetRequiredService<IWorkspaceCatalogQueryService>(), TimeProvider.System, LocalOnlyHostedCommitVerifier.Instance);
+        host.GetRequiredService<ReviewsWorkspaceAssignments>(), TimeProvider.System, LocalOnlyHostedCommitVerifier.Instance);
 
     private static RegisterFlag FlagRequest(string id, Guid workspace, Guid repository) => new(id, workspace, repository, "Flag title", "Flag description",
         "Raiser", ReviewTestData.Source.Commit, new EvidencePayload(new("Flag reporter")), SeverityLevel.Low, "Flag report", Branch: ReviewTestData.Source.Branch);
@@ -583,15 +584,21 @@ public sealed class WorkspaceAccessTests : IDisposable
             CancellationToken.None).Receipt.DocumentId;
     }
 
-    private static ServiceProvider Compose(string path, WorkspaceAccess access, IWorkspaceRepositoryAssignments? assignments = null)
+    private static ServiceProvider Compose(string path, WorkspaceAccess access, IWorkspaceRepositoryAssignments? assignments = null,
+        bool registerAfterReviews = false)
     {
         var services = new ServiceCollection();
-        if (assignments is not null)
+        if (assignments is not null && !registerAfterReviews)
         {
             services.AddSingleton(assignments);
         }
         services.AddWorkspacePersistence(path, access);
         services.AddReviewsPersistence(path);
+        if (assignments is not null && registerAfterReviews)
+        {
+            services.AddSingleton(assignments);
+        }
+
         services.AddIndexDataSql(path);
         services.AddSingleton<WorkspaceContextLinks>();
         return services.BuildServiceProvider();
