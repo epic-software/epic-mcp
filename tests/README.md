@@ -39,6 +39,8 @@
 - Each test owns its mutable inputs. Tests that need a clean SQLite database copy an empty schema prepared with the production migrator. Upgrade and recovery cases run the real migrations against their own files.
 - Reviews cases have separate setup and operation deadlines. The default one-minute operation budget allows for concurrent Windows CI runs, and cleanup releases only the case's SQLite pools.
 
+- [Workspace access contracts](Epic.ContractTests/WorkspaceAccessTests.cs) exercise the host limit and hosted metadata for both assignment readers.
+
 ## Frontend recovery
 
 - A confirmed PR comment receipt survives stale detail and write responses. Definite tool rejection shows the reason and leaves the draft editable.

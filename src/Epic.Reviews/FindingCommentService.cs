@@ -48,7 +48,7 @@ public sealed class FindingCommentService(IFindingPublicationTargetReader target
             ?? throw new ReviewValidationException("This Finding has no retained pull request. Register its pull request before commenting.");
         PullRequestLocatorDto observed = PullRequestMapping.ToLocator(pullRequest);
         PullRequestLocatorDto identity = observed;
-        if (observed.Repository.Provider == "github" && RepositoryAdmission.GitHubPin(catalog.FindReviewRepository(checkout.RepositoryId, cancellationToken)) is { } pin
+        if (observed.Repository.Provider == "github" && RepositoryAdmission.GitHubPin(catalog.FindReviewRepository(checkout, cancellationToken)) is { } pin
             && pin.NativeRepositoryId == observed.Repository.NativeRepositoryId)
         {
             identity = observed with { Repository = pin };

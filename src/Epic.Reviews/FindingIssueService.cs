@@ -45,7 +45,7 @@ public sealed class FindingIssueService(IFindingPublicationTargetReader targets,
         FindingPublicationTarget target = await targets.FindTargetAsync(workspaceId, new FindingId(findingId), cancellationToken)
             ?? throw new ReviewNotFoundException("The Finding is unavailable in this workspace.");
         RepositoryCheckout checkout = FindCheckout(workspaceId, target, cancellationToken);
-        RepositoryRegistration registration = FindRegistration(target, cancellationToken);
+        RepositoryRegistration registration = FindRegistration(checkout, cancellationToken);
         string origin = await origins.GetOriginAsync(checkout.CheckoutPath, cancellationToken);
         IssueTargetDto observed;
         if (registration.HostedRepositories.Count == 0 && identityStore is not null)
@@ -72,8 +72,8 @@ public sealed class FindingIssueService(IFindingPublicationTargetReader targets,
         FindingId findingId = Validate(command);
         FindingPublicationTarget target = await targets.FindTargetAsync(command.WorkspaceId, findingId, cancellationToken)
             ?? throw new ReviewNotFoundException("The Finding is unavailable in this workspace.");
-        var destination = new IssueDestination(FindCheckout(command.WorkspaceId, target, cancellationToken),
-            RequirePinnedIdentity(FindRegistration(target, cancellationToken)));
+        RepositoryCheckout checkout = FindCheckout(command.WorkspaceId, target, cancellationToken);
+        var destination = new IssueDestination(checkout, RequirePinnedIdentity(FindRegistration(checkout, cancellationToken)));
         FindingIssueReceipt? retained = await publications.FindReplayAsync(command, destination.Repository, cancellationToken);
         if (retained is not null)
         {
@@ -152,8 +152,8 @@ public sealed class FindingIssueService(IFindingPublicationTargetReader targets,
             .SingleOrDefault(row => row.RepositoryId == target.RepositoryId)
             ?? throw new ReviewValidationException("The repository is not registered in this workspace.");
 
-    private RepositoryRegistration FindRegistration(FindingPublicationTarget target, CancellationToken cancellationToken) =>
-        catalog.FindReviewRepository(target.RepositoryId, cancellationToken)
+    private RepositoryRegistration FindRegistration(RepositoryCheckout checkout, CancellationToken cancellationToken) =>
+        catalog.FindReviewRepository(checkout, cancellationToken)
             ?? throw new ReviewValidationException("The repository is not registered in this workspace.");
 
     private static ProviderRepositoryDto RequirePinnedIdentity(RepositoryRegistration registration)
