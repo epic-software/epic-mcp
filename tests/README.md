@@ -40,6 +40,11 @@
 - Each test owns its mutable inputs. Tests that need a clean SQLite database copy an empty schema prepared with the production migrator. Upgrade and recovery cases run the real migrations against their own files.
 - Reviews cases have separate setup and operation deadlines. The default one-minute operation budget allows for concurrent Windows CI runs, and cleanup releases only the case's SQLite pools.
 
+- An installed host with no permitted Workspace shows an unavailable view and lets the user switch to another enabled module.
+- [Workspace access contracts](Epic.ContractTests/WorkspaceAccessTests.cs) exercise the host limit and hosted metadata for both assignment readers.
+
+- Azure DevOps PR evidence reads both sides of provider continuation through the authenticated transport. It projects commit ID, author and comment and ignores unrelated metadata. Work item reports admit same-organization Shared Steps and Shared Parameters in either direction without following a second hop.
+
 ## Frontend recovery
 
 - A confirmed PR comment receipt survives stale detail and write responses. Definite tool rejection shows the reason and leaves the draft editable.

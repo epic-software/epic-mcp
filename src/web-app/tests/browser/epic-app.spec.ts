@@ -1107,3 +1107,12 @@ test("workspace and index navigation wait while a dossier draft is open", { tag:
   const dialog = app.getByRole("dialog", { name: "Create index" })
   await expect(dialog.getByRole("combobox", { name: "Workspace" })).toContainText("Zulu")
 })
+
+test("an installed host with no permitted Workspace keeps the module switcher", async ({ page }) => {
+  await page.goto("/epic-app.html?profile=workspace-unavailable")
+  const app = page.frameLocator("iframe")
+  await expect(app.getByRole("status")).toHaveText("No workspace is available to this Epic host.")
+  await expect(app.getByRole("combobox", { name: "Switch workspace" })).toHaveCount(0)
+  await app.getByRole("combobox", { name: "Epic module" }).selectOption("index")
+  await expect(app.getByRole("button", { name: "Create index" })).toBeVisible()
+})

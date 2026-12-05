@@ -453,6 +453,8 @@ if (params.has("view")) {
   }
   bridge.oninitialized = async () => {
     const structuredContent = profile === "none" ? { enabledModules: [], module: null }
+      : profile === "workspace-unavailable" ? { enabledModules: ["workspace", "index"], module: "workspace",
+        workspaceEntry: { ...openZulu, workspace: null, workspaces: [] } }
       : profile === "recovery" ? { enabledModules: ["workspace", "index"], module: "workspace", workspaceError: "Workspace capability denied." }
       : workspaceRoute ? { enabledModules: ["workspace"], module: "workspace",
         workspaceEntry: { ...openZulu, reviewsAvailable: true, context: workspaceContext, selectionSource: "thread" } }
