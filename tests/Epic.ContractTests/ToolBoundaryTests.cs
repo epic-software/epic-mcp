@@ -1,4 +1,5 @@
 using System.ComponentModel;
+using System.ComponentModel.DataAnnotations;
 using System.Text.Json;
 using System.Text.Json.Serialization;
 using Epic.Mcp;
@@ -122,6 +123,8 @@ public sealed class ToolBoundaryTests
         "'workspace_id' is not a parameter of this tool. Its parameters are: workspaceId, request, pageSize, verdict.")]
     [Arguments("""{"workspaceId":"3f2504e0-4f89-41d3-9a0c-0305e82c3301","request":{"title":"Title","line":"first"}}""",
         "'request.line' must be an integer; got a string that is not a number.")]
+    [Arguments("""{"workspaceId":"3f2504e0-4f89-41d3-9a0c-0305e82c3301","verdict":"Undecided"}""", "'verdict' must be one of: Accepted, Dismissed.")]
+    [Arguments("""{"workspaceId":"3f2504e0-4f89-41d3-9a0c-0305e82c3301","pageSize":0}""", "'pageSize' must be between 1 and 100.")]
     public async Task CallToolAsync_ArgumentsTheToolCannotBind_SaysWhatToCorrect(string arguments, string expected)
     {
         // Arrange
@@ -295,7 +298,7 @@ public sealed class ToolBoundaryTests
     {
         [McpServerTool(Name = "probe_read", ReadOnly = true)]
         [Description("Echoes the arguments it received.")]
-        public CallToolResult Read(Guid workspaceId, ProbeRequest? request = null, int pageSize = 10, ProbeVerdict verdict = ProbeVerdict.Accepted)
+        public CallToolResult Read(Guid workspaceId, ProbeRequest? request = null, [Range(1, 100)] int pageSize = 10, ProbeVerdict verdict = ProbeVerdict.Accepted)
         {
             runs.Add();
             return ToolResults.Ok(new { workspaceId, title = request?.Title, pageSize, verdict = verdict.ToString() });

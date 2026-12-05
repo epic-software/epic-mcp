@@ -18,9 +18,13 @@ namespace Epic.Mcp;
 /// <para>
 /// A tool declares the two parameters with the shared bounds and wording, for example
 /// <c>[Description(TextWindow.OffsetDescription)] [Range(0, int.MaxValue)] int offset = 0</c> and
-/// <c>[Description(TextWindow.LimitDescription)] [Range(1, TextWindow.MaxLimit)] int limit = TextWindow.DefaultLimit</c>,
+/// <c>[Description(TextWindow.LimitDescription)] [Range(1, TextWindow.MaxLimit)] int limit = Epic.Mcp.TextWindow.DefaultLimit</c>,
 /// returns <see cref="Text"/> under its own member name and this record next to it. <see cref="Text"/> is not
 /// serialized with the record, so the text is not sent twice.
+/// </para>
+/// <para>
+/// The default value names the constant with its namespace, because the MCP SDK generator copies the default
+/// of a parameter of a <c>partial</c> tool method as written into a file that has no <c>using</c> directives.
 /// </para>
 /// </remarks>
 public sealed record TextWindow
