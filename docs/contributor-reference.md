@@ -9,11 +9,11 @@
 - New fields follow [Microsoft's naming conventions](https://learn.microsoft.com/en-us/dotnet/csharp/fundamentals/coding-style/identifier-names): `_camelCase` for private instance fields and `s_camelCase` for static fields. Keep the existing behavior-oriented test method names.
 - The process project is outside the default solution. Run its formatting and restore checks explicitly as documented in the [test execution contract](../tests/README.md).
 - Verify changed C# files with `dotnet format style Epic.slnx --no-restore --verify-no-changes --diagnostics IDE1006 IDE0011 IDE0005 IDE0008 --severity info --include <changed-files>`. Verify whitespace separately with `dotnet format whitespace`.
-- For browser behavior, install both frontend dependency sets, then run `npx playwright install chromium` and `npm run test:browser` in `src/web-app`. The fixtures exercise production components and the CI matrix runs them on Windows and Ubuntu.
+- Run `./epic.ps1 test -Suite browser` for Chromium checks. The fixtures exercise production components and the CI matrix runs them on Windows and Ubuntu.
 
 ## Web lint
 
-- From the repository root, run `npm ci`, `npm ci --prefix src/web-app`, and `npm ci --prefix src/index-app` once per clean install. The linters use the installed app dependencies to resolve imports.
+- Run `npm ci --include=dev` at the repository root to install the locked frontend workspaces and lint tools. The launcher and MSBuild include development dependencies even when npm is configured for production, because the local tooling builds both apps. They share a restore lock because `npm ci` replaces the dependency tree, and reuse it only when the required tools and assets are present. npm links the Epic UI packages to checkout source so edits reach their consumers. Before reusing a stamped install after a branch switch, restore verifies package resolution from both apps and reinstalls when a stale local copy shadows a link.
 - Run `npm run lint:web` to check Workspace, Index and shared UI. Biome checks misplaced Promises and React hook dependencies and warns about unsafe types. Oxlint uses the TypeScript projects for discarded Promises, including calls through installed Epic UI packages and Mermaid calls from shared UI source. The compiler still checks both app builds.
 - The Node test runner owns the Promise returned by `node:test` registration. Other Promise calls in test files still go through the rule.
 - The Ubuntu Node job blocks on lint errors before running app tests. Lint is read-only. The formatter and import organizer are disabled.

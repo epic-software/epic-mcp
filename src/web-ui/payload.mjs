@@ -1,7 +1,6 @@
 // Parsers for data that crosses the MCP boundary. A parser returns the value it was given once the value
 // has the declared shape, and throws a PayloadMismatch that names the first member that does not.
-// The types are in payload.d.mts. This is JavaScript because the node tests load it from node_modules,
-// where Node does not strip types.
+// The declarations in payload.d.mts supply types for consumers of the native JavaScript module.
 
 export class PayloadMismatch extends Error {}
 

@@ -11,5 +11,11 @@
     "@biomejs/biome": "2.6.10",
     "oxlint": "1.96.0",
     "oxlint-tsgolint": "7.0.2009"
-  }
+  },
+  "workspaces": [
+    "src/web-app",
+    "src/index-app",
+    "src/index-app/src",
+    "src/web-ui"
+  ]
 }

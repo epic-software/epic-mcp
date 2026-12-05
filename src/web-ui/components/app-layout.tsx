@@ -20,7 +20,8 @@ export function AppLayout({ module, sidebar, sidebarControl, onHome, workspaceNa
   const sidebarVisible = Boolean(sidebar) && (sidebarControl?.expanded ?? true)
   const sidebarLabel = sidebarVisible ? "Collapse sidebar" : "Expand sidebar"
   const SidebarIcon = sidebarVisible ? PanelLeftClose : PanelLeftOpen
-  const rows = moduleControl
+  const hasModuleControl = Boolean(moduleControl)
+  const rows = hasModuleControl
     ? sidebarVisible ? "grid-rows-[minmax(3.5rem,auto)_auto_1fr] sm:grid-rows-[minmax(3.5rem,auto)_1fr]" : "grid-rows-[minmax(3.5rem,auto)_1fr]"
     : sidebarVisible ? "grid-rows-[3.5rem_auto_1fr] sm:grid-rows-[3.5rem_1fr]" : "grid-rows-[3.5rem_1fr]"
   return <div data-epic-module={module} data-workspace-id={workspaceNavigation?.current?.id}
@@ -29,8 +30,8 @@ export function AppLayout({ module, sidebar, sidebarControl, onHome, workspaceNa
       {onHome ? <button type="button" aria-label="Epic home" className={brand} onClick={onHome}><EpicWordmark /></button>
         : <EpicWordmark label="EPIC" />}
     </header>
-    <header className={`flex min-w-0 items-center gap-x-3 border-b bg-background px-4 sm:px-6 ${moduleControl ? "flex-wrap gap-y-2 py-2 lg:flex-nowrap lg:py-0" : ""}`}>
-      <div className={`flex min-w-0 items-center gap-3 ${moduleControl ? "flex-[1_1_100%] lg:flex-1" : "flex-1"}`}>
+    <header className={`flex min-w-0 items-center gap-x-3 border-b bg-background px-4 sm:px-6 ${hasModuleControl ? "flex-wrap gap-y-2 py-2 lg:flex-nowrap lg:py-0" : ""}`}>
+      <div className={`flex min-w-0 items-center gap-3 ${hasModuleControl ? "flex-[1_1_100%] lg:flex-1" : "flex-1"}`}>
         {sidebar && sidebarControl
           ? <Button type="button" variant="ghost" size="icon-sm" className="-ms-2"
               aria-label={sidebarLabel} title={sidebarLabel} aria-controls={sidebarId}

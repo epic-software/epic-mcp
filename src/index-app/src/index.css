@@ -2,4 +2,4 @@
 @import "tw-animate-css";
 @import "@epic/web-ui/theme.css";
 @import "./index-styles.css";
-@source "../node_modules/@epic/web-ui/components";
+@source "../../web-ui/components";

@@ -1,10 +1,22 @@
 import assert from "node:assert/strict"
 import { spawnSync } from "node:child_process"
 import { randomUUID } from "node:crypto"
-import { unlink, writeFile } from "node:fs/promises"
+import { realpath, unlink, writeFile } from "node:fs/promises"
+import { createRequire } from "node:module"
 import { test } from "node:test"
 
 const root = new URL("../../", import.meta.url)
+
+test("installed Epic UI imports resolve to checkout source", async () => {
+  const workspace = createRequire(new URL("src/web-app/package.json", root))
+  const index = createRequire(new URL("src/index-app/package.json", root))
+  const indexGateway = await realpath(new URL("src/index-app/src/gateway.ts", root))
+  const sharedRenderer = await realpath(new URL("src/web-ui/diagram-renderer.ts", root))
+
+  assert.equal(await realpath(workspace.resolve("@epic/index-ui/gateway.ts")), indexGateway)
+  assert.equal(await realpath(workspace.resolve("@epic/web-ui/diagram-renderer")), sharedRenderer)
+  assert.equal(await realpath(index.resolve("@epic/web-ui/diagram-renderer")), sharedRenderer)
+})
 
 test("web lint rejects discarded Promises from both installed Epic UI packages", async (t) => {
   const npm = process.env.npm_execpath

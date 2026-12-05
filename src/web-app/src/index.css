@@ -3,8 +3,8 @@
 
 @import "@epic/web-ui/theme.css";
 @import "@epic/index-ui/index-styles.css";
-@source "../node_modules/@epic/web-ui/components";
-@source "../node_modules/@epic/index-ui";
+@source "../../web-ui/components";
+@source "../../index-app/src";
 @source "./components/ui/tabs.tsx";
 @source "./designer";
 
