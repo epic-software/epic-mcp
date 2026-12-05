@@ -2,6 +2,7 @@ using System.Threading.RateLimiting;
 using Epic.Mcp;
 using Epic.Mcp.Host;
 using ModelContextProtocol;
+using ModelContextProtocol.Protocol;
 
 namespace Epic.UnitTests;
 
@@ -89,6 +90,29 @@ public sealed class PolicyTests
 
         await Assert.That(limiter.Requests).IsEquivalentTo(new[] { 1 }, CollectionOrdering.Matching);
         await Assert.That(limiter.Lease.Disposals).IsEqualTo(1);
+    }
+
+    [Test, Property("Requirement", "rate-budget")]
+    public async Task Run_BudgetRefusesBeforeDispatch_FormatsTheKnownRefusal()
+    {
+        using var authorization = new RateLimitedAuthorization(new CapabilityAuthorization("index.write"), new LimiterDouble(false));
+        var envelope = new ToolEnvelope("Access denied", _ => false);
+        var called = false;
+        Exception? refusal = null;
+
+        CallToolResult result = envelope.Run(authorization, "index.write", () =>
+        {
+            called = true;
+            return ToolResults.Ok(new { });
+        }, (message, error) =>
+        {
+            refusal = error;
+            return ToolResults.Error(message);
+        });
+
+        await Assert.That(called).IsFalse();
+        await Assert.That(refusal).IsTypeOf<OperationBudgetExceededException>();
+        await Assert.That(result.IsError).IsTrue();
     }
 
     [Test, Property("Requirement", "feature-validation")]

@@ -575,14 +575,17 @@ public sealed class IssuePublicationAcceptanceTests
     /// </summary>
     [Test]
     [EpicRequirement("BR-REVIEW-ISSUES")]
-    public async Task OpenAsync_ReceiptSaveFailsAfterDispatch_PreservesUncertainty()
+    [Arguments(false)]
+    [Arguments(true)]
+    public async Task OpenAsync_ReceiptSaveFailsAfterDispatch_PreservesUncertainty(bool deadlineExpired)
     {
         // Arrange
-        await using ReviewsScenario scenario = await Sut;
+        await using ReviewsScenario scenario = await CreateAsync(_probe, deadlineExpired: deadlineExpired);
         string id = await RegisterAsync(scenario);
         OpenFindingIssue command = Command(id);
-        await using (Epic.Reviews.Data.Sql.ReviewsDbContext db = scenario.OpenContext())
+        if (!deadlineExpired)
         {
+            await using Epic.Reviews.Data.Sql.ReviewsDbContext db = scenario.OpenContext();
             await db.Database.ExecuteSqlRawAsync("""
                 CREATE TRIGGER fail_issue_receipt BEFORE UPDATE ON FindingIssuePublications
                 BEGIN SELECT RAISE(ABORT, 'receipt write refused'); END;
@@ -608,15 +611,33 @@ public sealed class IssuePublicationAcceptanceTests
     private static Task<FindingIssueReceipt> OpenAsync(ReviewsScenario scenario, OpenFindingIssue command) =>
         scenario.ExecuteAsync<IFindingIssueService, FindingIssueReceipt>((service, token) => service.OpenAsync(command, token));
 
-    private static async Task<ReviewsScenario> CreateAsync(IssueProviderProbe probe, Func<string, CancellationToken, Task>? arrangeDatabase = null)
+    private static async Task<ReviewsScenario> CreateAsync(IssueProviderProbe probe, Func<string, CancellationToken, Task>? arrangeDatabase = null,
+        bool deadlineExpired = false)
     {
         ReviewsScenario scenario = await ReviewsScenario.CreateAsync((services, _) =>
         {
             services.AddSingleton<IRepositoryIssueService>(probe);
             services.AddSingleton<IGitOriginQueryService>(probe);
+            if (deadlineExpired)
+            {
+                services.AddSingleton<IFindingIssuePublicationStorage>(provider => new ExpiredReceiptStore(
+                    ActivatorUtilities.CreateInstance<Epic.Reviews.Data.Sql.SqliteFindingIssuePublicationStorage>(provider)));
+            }
         }, arrangeDatabase: arrangeDatabase);
         scenario.Catalog.HostedRepositories = [new HostedRepository(Guid.NewGuid(), "organization/repository", s_identity)];
         return scenario;
+    }
+
+    private sealed class ExpiredReceiptStore(IFindingIssuePublicationStorage storage) : IFindingIssuePublicationStorage
+    {
+        public Task<FindingIssueReceipt?> FindReplayAsync(OpenFindingIssue command, ProviderRepositoryDto repository, CancellationToken cancellationToken) =>
+            storage.FindReplayAsync(command, repository, cancellationToken);
+
+        public Task<FindingIssueClaim> ClaimAsync(OpenFindingIssue command, ProviderRepositoryDto repository, CancellationToken cancellationToken, Uri? repositoryUrl = null) =>
+            storage.ClaimAsync(command, repository, cancellationToken, repositoryUrl);
+
+        public Task<FindingIssueReceipt> CompleteAsync(FindingIssueReceipt receipt, CancellationToken cancellationToken) =>
+            Task.FromCanceled<FindingIssueReceipt>(new CancellationToken(canceled: true));
     }
 
     private static async Task SetCurrentRevisionAsync(ReviewsScenario scenario, string findingId, string revisionId)

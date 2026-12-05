@@ -59,6 +59,18 @@ internal static class PageRowMapper
     /// <returns>The page with its unexpanded Markdown and statement placements.</returns>
     /// <exception cref="InvalidDataException">The stored placements are the JSON null or hold an empty entry.</exception>
     /// <exception cref="System.Text.Json.JsonException">The stored placements are not JSON of the expected shape.</exception>
-    internal static DossierPageSnapshot ToSnapshot(DossierRecordingRevisionRow page) =>
-        new(page.RecordingId, page.RecordingRevisionId, page.Title, page.Markdown, StoredDocuments.ReadList<DossierEmbedDraft>(page.Embeds));
+    internal static DossierPageSnapshot ToSnapshot(DossierRecordingRevisionRow page)
+    {
+        DossierEmbedDraft[] embeds = StoredDocuments.ReadList<DossierEmbedDraft>(page.Embeds);
+        try
+        {
+            _ = new DossierPage(page.RecordingId, page.Title, page.Markdown, embeds.Select(embed => new StatementPlacement(embed.StatementRevisionId, embed.Offset)));
+        }
+        catch (ArgumentException error)
+        {
+            throw new InvalidDataException("A stored dossier page no longer satisfies its Markdown placement rules.", error);
+        }
+
+        return new(page.RecordingId, page.RecordingRevisionId, page.Title, page.Markdown, embeds);
+    }
 }

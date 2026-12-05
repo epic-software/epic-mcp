@@ -1,8 +1,10 @@
 using Epic.Reviews.Contracts;
 using Epic.Reviews.Contracts.Comments;
+using Epic.Reviews.Contracts.Evidence;
 using Epic.Reviews.Contracts.Findings;
 using Epic.Reviews.Contracts.Git;
 using Epic.Reviews.Contracts.PullRequests;
+using Epic.Reviews.Domain.Base;
 using Epic.Reviews.Findings;
 using Epic.Testing;
 using Epic.Workspace.Contracts;
@@ -341,6 +343,37 @@ public sealed class CommentPublicationAcceptanceTests
         await Assert.That(limited.Flags.Items).IsEmpty();
         await Assert.That(limited.Findings.Items).IsEmpty();
         await Assert.That(await scenario.FlagAsync(raised.Id)).IsNull();
+    }
+
+    /// <summary>
+    /// Acknowledges an exact comment receipt after its noninitial evidence revision has been superseded.
+    /// </summary>
+    [Test]
+    [EpicRequirement("BR-REVIEW-COMMENTS")]
+    public async Task PostAsync_ExactReceiptForSupersededRevision_ReplaysWithoutDispatch()
+    {
+        _probe.Provider = "github";
+        await using ReviewsScenario scenario = await Sut;
+        string id = await RegisterAsync(scenario, "github");
+        async Task AdvanceAsync(string revisionId)
+        {
+            ConcernContentRevision revision = FindingRequestMapper.Admit(new RegisterFindingRequest("not-retained", "Updated", "Evidence", "owner",
+                "REPO", revisionId, 1, "High", "", ReviewsScenario.Repository, new EvidencePayload())).Revision;
+            await scenario.ExecuteAsync<IFindingStorageService, bool>((store, token) =>
+                store.ReviseAsync(new(id), revision, scenario.Clock.Now.AddMinutes(1), token));
+        }
+
+        await AdvanceAsync("middle");
+        var command = new PostFindingComment(ReviewsScenario.Workspace, id, "middle", Guid.NewGuid(), "Original text");
+        FindingCommentReceipt posted = await PostAsync(scenario, command);
+        await AdvanceAsync("latest");
+        await scenario.RestartAsync();
+
+        await Assert.That(posted.Status).IsEqualTo(FindingCommentStatus.Posted);
+        await Assert.That(await PostAsync(scenario, command)).IsEqualTo(posted);
+        await Assert.That(() => PostAsync(scenario, command with { Body = "Different text" })).ThrowsExactly<ReviewConflictException>();
+        await Assert.That(() => PostAsync(scenario, command with { OperationKey = Guid.NewGuid() })).ThrowsExactly<ReviewConflictException>();
+        await Assert.That(_probe.Posts).HasSingleItem();
     }
 
     private static Task<FindingCommentReceipt> PostAsync(ReviewsScenario scenario, PostFindingComment command) =>

@@ -2,21 +2,33 @@ namespace Epic.Reviews.Tests;
 
 public sealed class ReviewsScenarioTests
 {
-    private static Func<TimeSpan, Func<string, CancellationToken, Task>, Task<ReviewsScenario>> Sut =>
-        (timeout, arrange) => ReviewsScenario.CreateAsync(timeout: timeout, arrangeDatabase: arrange);
-
     [Test]
     public async Task DatabasePreparationDoesNotConsumeOperationDeadline()
     {
-        // Arrange
         var operationBudget = TimeSpan.FromMilliseconds(10);
-        Task Prepare(string path, CancellationToken token) => Task.Delay(TimeSpan.FromMilliseconds(150), token);
+        bool setupComplete = false;
+        bool startedAfterSetup = false;
+        CancellationTokenSource? scheduled = null;
+        TimeSpan duration = default;
 
-        // Act
-        await using ReviewsScenario scenario = await Sut(operationBudget, Prepare);
-        Func<Task> wait = () => Task.Delay(TimeSpan.FromSeconds(5), scenario.Token);
+        async Task Prepare(string path, CancellationToken token)
+        {
+            await Epic.Testing.TestDatabase.CreateAsync(path, cancellationToken: token);
+            setupComplete = true;
+        }
 
-        // Assert
-        await Assert.That(wait).Throws<OperationCanceledException>();
+        await using ReviewsScenario scenario = await ReviewsScenario.CreateAsync(timeout: operationBudget, arrangeDatabase: Prepare,
+            startBudget: (source, budget) =>
+            {
+                startedAfterSetup = setupComplete;
+                scheduled = source;
+                duration = budget;
+            });
+
+        await Assert.That(startedAfterSetup).IsTrue();
+        await Assert.That(duration).IsEqualTo(operationBudget);
+        await Assert.That(scenario.Token.IsCancellationRequested).IsFalse();
+        scheduled!.Cancel();
+        await Assert.That(scenario.Token.IsCancellationRequested).IsTrue();
     }
 }
