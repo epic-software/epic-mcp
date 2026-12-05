@@ -134,7 +134,7 @@ test("repository changes use repository tools and pass the list endpoints to the
   const calls: [unknown, AbortSignal | undefined][] = []
   const file = { path: "both.txt", layer: "staged", status: "M" } as const
   const list = { branch: "feature", headCommit: "head", baseRef: null, baseCommit: null, comparison: "workingTree" as const, commit: null, files: [file] }
-  const patch = { state: "text", text: "+staged\n" }
+  const patch = { state: "text", text: "+staged\n", window: { offset: 0, length: 8, totalLength: 8, nextOffset: null, truncation: null } }
   const gateway = createMcpWorkspaceGateway({
     async callServerTool(request, options) {
       calls.push([request, options?.signal])
@@ -145,11 +145,49 @@ test("repository changes use repository tools and pass the list endpoints to the
   const { signal } = new AbortController()
 
   assert.deepEqual(await gateway.listRepositoryChanges("repo", "workingTree", signal), list)
-  assert.deepEqual(await gateway.readRepositoryPatch("repo", file, list, signal), patch)
+  assert.deepEqual(await gateway.readRepositoryPatch("repo", file, list, signal), { state: "text", text: "+staged\n" })
   assert.deepEqual(calls, [
     [{ name: "repository_changes_list", arguments: { workspaceId: "workspace", repositoryId: "repo", comparison: "workingTree" } }, signal],
-    [{ name: "repository_changes_patch", arguments: { workspaceId: "workspace", repositoryId: "repo", layer: "staged", path: "both.txt", headCommit: "head", baseCommit: null, comparison: "workingTree", commit: null } }, signal],
+    [{ name: "repository_changes_patch", arguments: { workspaceId: "workspace", repositoryId: "repo", layer: "staged", path: "both.txt", headCommit: "head", baseCommit: null, comparison: "workingTree", commit: null, limit: 50000, offset: 0 } }, signal],
   ])
+})
+
+test("a patch the server returns in parts is read on from nextOffset and joined into the whole patch", async () => {
+  const offsets: unknown[] = []
+  const file = { path: "long.txt", layer: "unstaged", status: "M" } as const
+  const list = { branch: "feature", headCommit: "head", baseRef: null, baseCommit: null, comparison: "workingTree" as const, commit: null, files: [file] }
+  const parts = new Map([
+    [0, { state: "text", text: "first\n", window: { offset: 0, length: 6, totalLength: 13, nextOffset: 6, truncation: "cut" } }],
+    [6, { state: "text", text: "second\n", window: { offset: 6, length: 7, totalLength: 13, nextOffset: null, truncation: null } }],
+  ])
+  const gateway = createMcpWorkspaceGateway({
+    async callServerTool(request) {
+      const offset = (request.arguments as { offset: number }).offset
+      offsets.push(offset)
+      return { content: [], structuredContent: parts.get(offset) }
+    },
+    async openLink() { return {} },
+  }, "workspace")
+
+  assert.deepEqual(await gateway.readRepositoryPatch("repo", file, list), { state: "text", text: "first\nsecond\n" })
+  assert.deepEqual(offsets, [0, 6])
+})
+
+test("a patch that changes between two parts is refused instead of joined", async () => {
+  const file = { path: "long.txt", layer: "unstaged", status: "M" } as const
+  const list = { branch: "feature", headCommit: "head", baseRef: null, baseCommit: null, comparison: "workingTree" as const, commit: null, files: [file] }
+  const parts = new Map([
+    [0, { state: "text", text: "first\n", window: { offset: 0, length: 6, totalLength: 13, nextOffset: 6, truncation: "cut" } }],
+    [6, { state: "text", text: "changed\n", window: { offset: 6, length: 8, totalLength: 14, nextOffset: null, truncation: null } }],
+  ])
+  const gateway = createMcpWorkspaceGateway({
+    async callServerTool(request) {
+      return { content: [], structuredContent: parts.get((request.arguments as { offset: number }).offset) }
+    },
+    async openLink() { return {} },
+  }, "workspace")
+
+  await assert.rejects(gateway.readRepositoryPatch("repo", file, list), /The file changed while its patch was read/)
 })
 
 test("Workspace alone does not call Reviews catalog or membership tools", async () => {
@@ -211,8 +249,8 @@ test("selected commit comparisons and suggestions preserve repository scope and 
     async openLink() { return {} },
     async callServerTool(request, options) {
       calls.push([request, options?.signal])
-      return { content: [], structuredContent: request.name === "repository_commits_list" ? commits
-        : request.name === "repository_changes_patch" ? { state: "empty", text: null } : changes }
+      return { content: [], structuredContent: request.name === "repository_commits_list" ? { commits }
+        : request.name === "repository_changes_patch" ? { state: "empty", text: null, window: null } : changes }
     },
   }, "workspace")
   assert.deepEqual(await gateway.listRepositoryCommits("repo", "Change", controller.signal), commits)
@@ -221,7 +259,7 @@ test("selected commit comparisons and suggestions preserve repository scope and 
   assert.deepEqual(calls, [
     [{ name: "repository_commits_list", arguments: { workspaceId: "workspace", repositoryId: "repo", query: "Change" } }, controller.signal],
     [{ name: "repository_changes_list", arguments: { workspaceId: "workspace", repositoryId: "repo", comparison: "againstCommit", commit: "base" } }, controller.signal],
-    [{ name: "repository_changes_patch", arguments: { workspaceId: "workspace", repositoryId: "repo", layer: "committed", path: "src/file.ts", headCommit: "head", baseCommit: "base", comparison: "againstCommit", commit: "base" } }, controller.signal],
+    [{ name: "repository_changes_patch", arguments: { workspaceId: "workspace", repositoryId: "repo", layer: "committed", path: "src/file.ts", headCommit: "head", baseCommit: "base", comparison: "againstCommit", commit: "base", limit: 50000, offset: 0 } }, controller.signal],
   ])
 })
 
@@ -283,9 +321,9 @@ test("context linking keeps host identities explicit and distinguishes thread ov
   await gateway.unlinkWorkspaceContext(context, "thread", controller.signal)
   assert.deepEqual(calls, [
     [{ name: "workspace_context_resolve", arguments: { context } }, controller.signal],
-    [{ name: "workspace_context_link", arguments: { workspaceId: "other", context, scope: "thread" } }, controller.signal],
-    [{ name: "workspace_context_link", arguments: { workspaceId: "other", context, scope: "project" } }, controller.signal],
-    [{ name: "workspace_context_link", arguments: { workspaceId: "other", context, scope: "thread", confirmed: true } }, controller.signal],
+    [{ name: "workspace_context_link_app", arguments: { workspaceId: "other", context, scope: "thread" } }, controller.signal],
+    [{ name: "workspace_context_link_app", arguments: { workspaceId: "other", context, scope: "project" } }, controller.signal],
+    [{ name: "workspace_context_link_app", arguments: { workspaceId: "other", context, scope: "thread", confirmed: true } }, controller.signal],
     [{ name: "workspace_context_unlink", arguments: { context, scope: "thread" } }, controller.signal],
   ])
 })

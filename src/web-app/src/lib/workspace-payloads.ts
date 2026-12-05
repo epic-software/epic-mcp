@@ -69,15 +69,19 @@ export const repositoryChangeList = shape<RepositoryChangeList>({
   commit: nullable(text),
 })
 
-export const repositoryCommits = list(shape<RepositoryCommit>({
-  sha: text, shortSha: text, subject: text, author: text, committedAt: text,
-}))
+export const repositoryCommits = shape<{ commits: RepositoryCommit[] }>({
+  commits: list(shape<RepositoryCommit>({ sha: text, shortSha: text, subject: text, author: text, committedAt: text })),
+})
 
-const textPatch = shape<Extract<RepositoryPatch, { state: "text" }>>({ state: oneOf("text"), text })
+/** One part of a text patch; the server returns a long patch in parts that the reader joins by following nextOffset. */
+export type RepositoryPatchPart = Extract<RepositoryPatch, { state: "text" }> & { window: { offset: number; totalLength: number; nextOffset: number | null } }
+
+const patchWindow = shape<RepositoryPatchPart["window"]>({ offset: number, totalLength: number, nextOffset: nullable(number) })
+const textPatch = shape<RepositoryPatchPart>({ state: oneOf("text"), text, window: patchWindow })
 const emptyPatch = shape<Exclude<RepositoryPatch, { state: "text" }>>({
   state: oneOf("binary", "conflict", "tooLarge", "empty", "directory"),
 })
-export const repositoryPatch: Parser<RepositoryPatch> = (value, path) =>
+export const repositoryPatch: Parser<RepositoryPatchPart | Exclude<RepositoryPatch, { state: "text" }>> = (value, path) =>
   typeof value === "object" && value !== null && "state" in value && value.state === "text"
     ? textPatch(value, path) : emptyPatch(value, path)
 

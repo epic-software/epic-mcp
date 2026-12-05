@@ -60,7 +60,7 @@ public sealed class RepositoryChangesTests(ApplicationHost host)
         {
             ["workspaceId"] = draft,
             ["repositoryId"] = repositories["Other repository"]
-        })).EnumerateArray()).IsEmpty();
+        })).GetProperty("commits").EnumerateArray()).IsEmpty();
         JsonElement unborn = await List("workingTree");
         await Assert.That(unborn.GetProperty("headCommit").GetString()).IsNull();
         await Assert.That((await Patch(unborn, "staged", "both.txt")).GetProperty("text").GetString()).Contains("+base line");
@@ -174,7 +174,7 @@ public sealed class RepositoryChangesTests(ApplicationHost host)
             new Dictionary<string, object?> { ["workspaceId"] = draft, ["repositoryId"] = repositoryId, ["comparison"] = comparison, ["commit"] = commit });
         async Task<JsonElement> List(string comparison, string? commit = null) => Data(await ReadList(comparison, commit));
         async Task<JsonElement> Commits(string? query) => Data(await Sut.Client.CallToolAsync("repository_commits_list",
-            new Dictionary<string, object?> { ["workspaceId"] = draft, ["repositoryId"] = repositoryId, ["query"] = query }));
+            new Dictionary<string, object?> { ["workspaceId"] = draft, ["repositoryId"] = repositoryId, ["query"] = query })).GetProperty("commits");
 
         async Task<JsonElement> Patch(JsonElement list, string layer, string path) => Data(await ReadPatch(list, layer, path));
 

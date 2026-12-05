@@ -100,7 +100,7 @@ After Codex registration, restart Codex and call `workspace_catalog` on `epic-al
 
 A text-only stdio client can call `workspace_catalog` and other data tools without rendering an app. Use the browser launchers below for a local interface.
 
-Choosing a workspace links the current chat and can set a project default. Enable **Settings > Workspace linking > Ask before linking a workspace to a chat or project** to confirm each link. Integrating clients should send stable thread and project identities using `context` or `epic/context` metadata; Epic doesn't infer them from display names.
+Choosing a workspace links the current chat and can set a project default. Enable **Settings > Workspace linking > Ask before linking a workspace to a chat or project** to confirm each link. The Epic view asks with its own dialog. When a model links a workspace, Epic asks you through the client if the client supports elicitation; otherwise the model must ask you in the conversation first. Integrating clients should send stable thread and project identities using `context` or `epic/context` metadata; Epic doesn't infer them from display names.
 
 ## Module selection
 

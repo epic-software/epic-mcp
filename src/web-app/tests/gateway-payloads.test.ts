@@ -61,14 +61,14 @@ const valid: Record<string, unknown> = {
     policies: [{ name: "Build", status: "approved", isBlocking: true, note: null }] } },
   repository_changes_list: { branch: "feature", headCommit: "head", baseRef: null, baseCommit: null, comparison: "workingTree", commit: null,
     files: [{ layer: "staged", status: "M", path: "src/retry.cs", oldPath: null }] },
-  repository_changes_patch: { state: "binary", text: null },
-  repository_commits_list: [{ sha: "4f8a2c17", shortSha: "4f8a2c1", subject: "Retry", author: "Author", committedAt: "2026-01-01T00:00:00+01:00" }],
+  repository_changes_patch: { state: "binary", text: null, window: null },
+  repository_commits_list: { commits: [{ sha: "4f8a2c17", shortSha: "4f8a2c1", subject: "Retry", author: "Author", committedAt: "2026-01-01T00:00:00+01:00" }] },
   settings_pages_list: { pages: [{ id: "connector.ado", title: "Azure DevOps", readAction: "settings.read", saveAction: "settings.write",
     fields: [{ id: "url", label: "Organization URL", editor: "url", readOnly: false, maximumLength: null }] }] },
   settings_page_get: { url: null, style: "Short sentences.", configured: true },
   settings_page_save: { url: "https://dev.azure.com/acme", style: "", configured: false },
   workspace_context_resolve: { workspaceId: null, source: null, context: null },
-  workspace_context_link: { workspaceId: "workspace", source: "thread", context: { authority: "client", threadId: "chat", projectId: null },
+  workspace_context_link_app: { workspaceId: "workspace", source: "thread", context: { authority: "client", threadId: "chat", projectId: null },
     requiresConfirmation: true, requestedWorkspaceId: "other" },
   workspace_context_unlink: { workspaceId: "workspace", source: "project", context: { authority: "client", threadId: null, projectId: "project" } },
   workspace_browse_folders: { path: "C:\\Repositories", parent: null, folders: [{ name: "api", path: "C:\\Repositories\\api" }], truncated: false },
@@ -100,7 +100,7 @@ const operations: Record<string, (gateway: Gateway) => Promise<unknown>> = {
   settings_page_get: gateway => gateway.getSettingsPage("connector.ado"),
   settings_page_save: gateway => gateway.saveSettingsPage("connector.ado", {}),
   workspace_context_resolve: gateway => gateway.resolveWorkspaceContext(context),
-  workspace_context_link: gateway => gateway.linkWorkspaceContext("workspace", context, "thread"),
+  workspace_context_link_app: gateway => gateway.linkWorkspaceContext("workspace", context, "thread"),
   workspace_context_unlink: gateway => gateway.unlinkWorkspaceContext(context, "thread"),
   workspace_browse_folders: gateway => gateway.browseFolders(),
   workspace_launch: gateway => gateway.launchWorkspace("draft", "Workspace", []),
@@ -132,6 +132,7 @@ test("every tool result the server sends today is accepted unchanged, including 
   const gateway = gatewayReturning(valid)
   for (const [operation, read] of Object.entries(operations)) {
     const expected = operation === "settings_pages_list" ? (valid[operation] as { pages: unknown }).pages
+      : operation === "repository_commits_list" ? (valid[operation] as { commits: unknown }).commits
       // The catalog read marks the pull requests that the membership read retains.
       : operation === "reviews_catalog" ? [{ ...catalogEntry, pullRequests: [{ ...pull, isLocal: true }] }]
       : valid[operation]
@@ -166,10 +167,10 @@ const mismatches: [operation: string, path: string, value: unknown, message: Reg
   ["repository_changes_list", "files.0.layer", "stashed", /repository_changes_list: files\[0\]\.layer must be one of staged, unstaged, conflict, committed/],
   ["repository_changes_list", "comparison", "againstTag", /comparison must be one of workingTree, againstMain, previousCommit, againstCommit/],
   ["repository_changes_patch", "state", "image", /repository_changes_patch: state must be one of binary, conflict, tooLarge, empty, directory/],
-  ["repository_commits_list", "0.committedAt", 1767222000, /repository_commits_list: \[0\]\.committedAt must be text/],
+  ["repository_commits_list", "commits.0.committedAt", 1767222000, /repository_commits_list: commits\[0\]\.committedAt must be text/],
   ["settings_pages_list", "pages.0.fields.0.editor", "password", /settings_pages_list: pages\[0\]\.fields\[0\]\.editor must be one of url, multiline, status, toggle/],
   ["workspace_context_resolve", "source", "team", /workspace_context_resolve: source must be one of thread, project/],
-  ["workspace_context_link", "context.authority", null, /workspace_context_link: context\.authority must be text, received null/],
+  ["workspace_context_link_app", "context.authority", null, /workspace_context_link_app: context\.authority must be text, received null/],
   ["workspace_browse_folders", "folders", undefined, /workspace_browse_folders: folders must be a list, received nothing/],
   ["workspace_launch", "id", undefined, /workspace_launch: id must be text, received nothing/],
 ]
@@ -239,8 +240,8 @@ test("an opened issue without its reference leaves the write outcome uncertain",
 })
 
 test("a tool result of the wrong kind is refused before any member is read", async () => {
-  await assert.rejects(operations.repository_commits_list(gatewayReturning({ repository_commits_list: { commits: [] } })),
-    /repository_commits_list: the result must be a list, received an object/)
+  await assert.rejects(operations.repository_commits_list(gatewayReturning({ repository_commits_list: [] })),
+    /repository_commits_list: the result must be an object, received a list/)
   await assert.rejects(operations.reviews_flag_detail(gatewayReturning({ reviews_flag_detail: [] })),
     /reviews_flag_detail: the result must be an object, received a list/)
 })
@@ -253,11 +254,14 @@ test("settings values pass through as their owner wrote them, and only a result 
     /settings_page_get: the result must be an object, received a list/)
 })
 
-test("a text patch must carry its text", async () => {
-  const gateway = gatewayReturning({ repository_changes_patch: { state: "text", text: "+retry\n" } })
+test("a text patch must carry its text and where the text sits in the whole patch", async () => {
+  const window = { offset: 0, length: 7, totalLength: 7, nextOffset: null, truncation: null }
+  const gateway = gatewayReturning({ repository_changes_patch: { state: "text", text: "+retry\n", window } })
   assert.deepEqual(await operations.repository_changes_patch(gateway), { state: "text", text: "+retry\n" })
-  await assert.rejects(operations.repository_changes_patch(gatewayReturning({ repository_changes_patch: { state: "text", text: null } })),
+  await assert.rejects(operations.repository_changes_patch(gatewayReturning({ repository_changes_patch: { state: "text", text: null, window } })),
     /repository_changes_patch: text must be text, received null/)
+  await assert.rejects(operations.repository_changes_patch(gatewayReturning({ repository_changes_patch: { state: "text", text: "+retry\n" } })),
+    /repository_changes_patch: window must be an object, received nothing/)
 })
 
 test("an unreadable write result stays uncertain instead of counting as a rejection", async () => {

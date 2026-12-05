@@ -8,6 +8,7 @@
   </PropertyGroup>
   <Import Project="../../scripts/build/WebFrontend.targets" />
   <ItemGroup>
+    <InternalsVisibleTo Include="Epic.ContractTests" />
     <ProjectReference Include="../Epic.Infra.Git/Epic.Infra.Git.csproj" />
     <ProjectReference Include="../Epic.Workspace.Data.Providers/Epic.Workspace.Data.Providers.csproj" />
     <ProjectReference Include="../Epic.Workspace.Data.Sql/Epic.Workspace.Data.Sql.csproj" />

@@ -7,7 +7,7 @@ internal static class CompositionCases
 {
     internal static readonly IReadOnlyDictionary<string, string[]> Tools = new Dictionary<string, string[]>
     {
-        ["workspace"] = ["settings_pages_list", "settings_page_get", "settings_page_save", "epic_open", "workspace_open", "create_workspace", "workspace_context_resolve", "workspace_context_link", "workspace_context_unlink", "open_work_item", "workspace_browse_folders", "workspace_launch", "repository_changes_list", "repository_changes_patch", "repository_commits_list"],
+        ["workspace"] = ["settings_pages_list", "settings_page_get", "settings_page_save", "epic_open", "workspace_open", "create_workspace", "workspace_context_resolve", "workspace_context_link", "workspace_context_link_app", "workspace_context_unlink", "open_work_item", "workspace_browse_folders", "workspace_launch", "repository_changes_list", "repository_changes_patch", "repository_commits_list"],
         ["workspace-catalog"] = ["workspace_catalog"],
         ["reviews"] = ["reviews_catalog", "findings_register", "findings_get", "findings_query", "flags_register", "reviews_list", "reviews_pull_request_review", "reviews_pull_request_detail",
             "workspace_findings_list", "workspace_flag_decide", "reviews_finding_detail", "reviews_flag_detail", "reviews_finding_comment_post",
