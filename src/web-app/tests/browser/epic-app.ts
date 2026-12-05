@@ -226,7 +226,7 @@ if (params.has("view")) {
   let failIndexCatalog = params.has("failFirstIndexCatalog")
   if (failIndexCatalog) window.addEventListener("restore-index-catalog", () => { failIndexCatalog = false }, { once: true })
   bridge.oncalltool = async ({ name, arguments: args }) => {
-    if (workspaceRoute && name === "workspace_context_link") {
+    if (workspaceRoute && name === "workspace_context_link_app") {
       if (params.has("linkFailure")) return { isError: true, content: [{ type: "text", text: "Workspace link failed." }] }
       return { content: [], structuredContent: {
         workspaceId: args?.confirmed && !params.has("linkMismatch") ? alpha.id : zulu.id,

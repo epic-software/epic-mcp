@@ -17,6 +17,9 @@ import type { WorkspaceSetupGateway } from "./workspace-entry.ts"
 
 type WriteFailure = (message: string, outcome?: WriteOutcome) => Error
 
+// The largest part the server returns in one call, so a patch takes as few calls as the server allows.
+const patchPartLimit = 50000
+
 const reviewWriteError: WriteFailure = (message, outcome) => outcome === "Rejected" ? new ReviewWriteRejected(message) : new Error(message)
 
 export function createMcpWorkspaceGateway(app: Pick<App, "callServerTool" | "openLink">, workspaceId?: string, reviewsAvailable = false): WorkspaceGateway & WorkspaceSetupGateway {
@@ -40,7 +43,8 @@ export function createMcpWorkspaceGateway(app: Pick<App, "callServerTool" | "ope
 
   return {
     openExternalLink: url => openProviderLink(app, url),
-    linkWorkspaceContext: (workspaceId, context, scope, signal, confirmed) => call("workspace_context_link", { workspaceId, context, scope, ...(confirmed ? { confirmed: true } : {}) }, workspaceContextSelection, signal),
+    // The view asks the person in its own dialog, so it links through the app-only variant that a model is never offered.
+    linkWorkspaceContext: (workspaceId, context, scope, signal, confirmed) => call("workspace_context_link_app", { workspaceId, context, scope, ...(confirmed ? { confirmed: true } : {}) }, workspaceContextSelection, signal),
     unlinkWorkspaceContext: (context, scope, signal) => call("workspace_context_unlink", { context, scope }, workspaceContextSelection, signal),
     resolveWorkspaceContext: (context, signal) => call("workspace_context_resolve", { context }, workspaceContextSelection, signal),
     browseFolders: (path, signal) => call("workspace_browse_folders", path === undefined ? {} : { path }, repositoryFolderListing, signal),
@@ -76,9 +80,26 @@ export function createMcpWorkspaceGateway(app: Pick<App, "callServerTool" | "ope
       return membership.reviewError ? repositories.map(repository => ({ ...repository, reviewError: membership.reviewError })) : repositories
     },
     listRepositoryChanges: (repositoryId, comparison, signal, commit) => scoped("repository_changes_list", { repositoryId, comparison, ...(commit ? { commit } : {}) }, repositoryChangeList, signal),
-    listRepositoryCommits: (repositoryId, query, signal) => scoped("repository_commits_list", { repositoryId, ...(query ? { query } : {}) }, repositoryCommits, signal),
-    readRepositoryPatch: (repositoryId, { layer, path }, { headCommit, baseCommit, comparison, commit }, signal) =>
-      scoped("repository_changes_patch", { repositoryId, layer, path, headCommit, baseCommit, comparison, commit }, repositoryPatch, signal),
+    listRepositoryCommits: async (repositoryId, query, signal) =>
+      (await scoped("repository_commits_list", { repositoryId, ...(query ? { query } : {}) }, repositoryCommits, signal)).commits,
+    readRepositoryPatch: async (repositoryId, { layer, path }, { headCommit, baseCommit, comparison, commit }, signal) => {
+      // The server returns a long patch in parts; the page shows the whole patch, so the parts are joined here.
+      const args = { repositoryId, layer, path, headCommit, baseCommit, comparison, commit, limit: patchPartLimit }
+      const first = await scoped("repository_changes_patch", { ...args, offset: 0 }, repositoryPatch, signal)
+      if (first.state !== "text") return first
+      let text = first.text
+      let next = first.window.nextOffset
+      while (next !== null) {
+        const part = await scoped("repository_changes_patch", { ...args, offset: next }, repositoryPatch, signal)
+        // A patch of the working tree can change between two parts; never join parts of two different patches.
+        if (part.state !== "text" || part.window.offset !== next || part.window.totalLength !== first.window.totalLength
+          || (part.window.nextOffset !== null && part.window.nextOffset <= next))
+          throw new Error("The file changed while its patch was read. Select the file again.")
+        text += part.text
+        next = part.window.nextOffset
+      }
+      return { state: "text", text }
+    },
     reviewPullRequest: (repositoryId, identity, signal) => scoped("reviews_pull_request_review", { repositoryId, identity }, pullRequestSummary, signal),
     readPullRequestDetail: (repositoryId, identity, signal) => scoped("reviews_pull_request_detail", { repositoryId, identity }, pullRequestDetail, signal),
     listSettingsPages: async (signal) => (await call("settings_pages_list", {}, settingsPages, signal)).pages,

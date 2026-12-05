@@ -2,6 +2,7 @@ using System.Text.Json;
 using Epic.Mcp;
 using Epic.Workspace;
 using Epic.Workspace.Contracts.WorkItems;
+using ModelContextProtocol.Protocol;
 
 namespace Epic.Modules.Workspace;
 
@@ -32,4 +33,19 @@ internal static class WorkspaceToolEnvelope
     internal static ToolEnvelope Instance { get; } = new("Workspace access is not authorized.", error =>
         error is WorkspaceSetupException or RepositoryChangesException or WorkItemReportAccessException
             or ArgumentException or JsonException or KeyNotFoundException);
+
+    /// <summary>
+    /// States the outcome of a failed Workspace write: refused before anything was written.
+    /// </summary>
+    /// <remarks>
+    /// The envelope returns an error result only for a denied capability and for the client faults above, and
+    /// Workspace raises those while it checks a write, before storage commits. A storage failure propagates and
+    /// never reaches this method.
+    /// </remarks>
+    /// <param name="result">The result of a Workspace write tool.</param>
+    /// <returns>The same result, with <see cref="WriteOutcome.Rejected"/> stated when it is an error without an outcome.</returns>
+    internal static CallToolResult Write(CallToolResult result) =>
+        result.IsError == true && ToolResults.WriteOutcomeOf(result) is null
+            ? ToolResults.Rejected(string.Join(" ", result.Content.OfType<TextContentBlock>().Select(block => block.Text)))
+            : result;
 }

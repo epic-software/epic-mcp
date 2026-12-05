@@ -56,7 +56,7 @@ public sealed class WorkspaceAppTests
         // Assert
         JsonElement entry = opened.StructuredContent!.Value;
         await Assert.That(entry.GetProperty("workspaceError").GetString()).IsEqualTo("Workspace access is not authorized.");
-        await Assert.That(entry.TryGetProperty("workspaceEntry", out _)).IsFalse();
+        await Assert.That(entry.GetProperty("workspaceEntry").ValueKind).IsEqualTo(JsonValueKind.Null);
         await Assert.That(index.IsError).IsNotEqualTo(true);
         await Assert.That(workspace.IsError).IsTrue();
     }
