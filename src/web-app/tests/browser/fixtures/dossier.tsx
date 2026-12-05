@@ -53,11 +53,14 @@ export function Dossier() {
     <output aria-label="Saved baselines" /></>
 }
 
-export function PinnedDossier({ mixedEndings = false }: { mixedEndings?: boolean }) {
+export function PinnedDossier({ mixedEndings = false, twoPins = false }: { mixedEndings?: boolean; twoPins?: boolean }) {
   const [submitted, setSubmitted] = useState<DossierDraft>()
   const [initial] = useState<DossierDraft>(() => ({ ...initialDraft,
     mainPage: { ...initialDraft.mainPage, markdown: mixedEndings ? "A\rX\nB" : "A\r\nB",
-      embeds: [{ statementRevisionId: "claim-revision", offset: mixedEndings ? 4 : 3 }] },
+      embeds: [
+        ...(twoPins ? [{ statementRevisionId: "claim-revision", offset: 0 }] : []),
+        { statementRevisionId: "claim-revision", offset: mixedEndings ? 4 : 3 },
+      ] },
     statements: [{ id: "claim", revisionId: "claim-revision", markdown: "Pinned observation", sources: [] }],
   }))
   return <><DossierEditor initial={initial} documents={[]} onSave={async next => { setSubmitted(next); return dossierEntry(next) }}

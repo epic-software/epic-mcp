@@ -1,5 +1,6 @@
 import { externalHttpUrl } from "@epic/web-ui/links"
 import { parseToolResult } from "@epic/web-ui/payload"
+import { ProtocolErrorCode } from "@modelcontextprotocol/client"
 import type { App } from "@modelcontextprotocol/ext-apps"
 import { indexParsers, type IndexResults } from "./index-payloads.ts"
 import { uploadRefused } from "./upload-attempt.ts"
@@ -22,8 +23,7 @@ const names: Record<keyof IndexResults, string> = {
   summaryStatus: "index_document_summary_status",
 }
 
-// A host answers a request it will not run with a JSON-RPC error, which carries a numeric code.
-// Timeouts and aborts carry a named code and keep their own errors.
+// A JSON-RPC reply carries a numeric error code. Timeouts and aborts keep their own errors.
 function refusedByHost(failure: unknown): failure is Error & { code: number } {
   return failure instanceof Error && typeof (failure as { code?: unknown }).code === "number"
 }
@@ -45,18 +45,23 @@ export function createIndexGateway(app: Pick<App, "callServerTool" | "getHostCap
   // The parser of the operation is the only way server data gets its type: a result of another shape fails
   // here, by name, instead of somewhere in a component.
   async function call<K extends keyof IndexResults>(operation: K, args: Record<string, unknown> = {}, signal?: AbortSignal): Promise<IndexResults[K]> {
+    const isUpload = operation === "upload" || operation === "dossierUpload"
     let result: Awaited<ReturnType<typeof app.callServerTool>>
     try {
       result = await app.callServerTool({ name: names[operation], arguments: args }, { signal, timeout: 60_000 })
     } catch (failure) {
       if (signal?.aborted || !refusedByHost(failure)) throw failure
-      throw new Error(refusalMessage(failure, reachedEpic), { cause: failure })
+      const message = refusalMessage(failure, reachedEpic)
+      if (isUpload && (failure.code === ProtocolErrorCode.ParseError || failure.code === ProtocolErrorCode.InvalidRequest
+        || failure.code === ProtocolErrorCode.MethodNotFound || failure.code === ProtocolErrorCode.InvalidParams))
+        throw uploadRefused(message, "Rejected", { cause: failure })
+      throw new Error(message, { cause: failure })
     }
     reachedEpic = true
     if (result.isError) {
       const message = result.content.find((block) => block.type === "text")?.text ?? "Epic could not complete the Index operation."
       const outcome = result.structuredContent
-      if ((operation === "upload" || operation === "dossierUpload") && outcome && typeof outcome === "object"
+      if (isUpload && outcome && typeof outcome === "object"
         && "writeOutcome" in outcome && (outcome.writeOutcome === "Rejected" || outcome.writeOutcome === "NotCommitted"))
         throw uploadRefused(message, outcome.writeOutcome)
       throw new Error(message)
@@ -65,9 +70,10 @@ export function createIndexGateway(app: Pick<App, "callServerTool" | "getHostCap
     const parsed = parseToolResult(names[operation], indexParsers[operation], result.structuredContent)
     if (operation === "upload") {
       const { receipt } = parsed as IndexResults["upload"]
+      const size = typeof args.contentBase64 === "string" ? atob(args.contentBase64).length : undefined
       if (receipt.uploadId !== args.uploadId || receipt.folderId !== args.folderId
         || receipt.destination.workspaceId !== args.workspaceId || receipt.destination.shortKey !== args.shortKey
-        || receipt.originalFileName !== args.fileName)
+        || receipt.originalFileName !== args.fileName || receipt.size !== size)
         throw new Error("Epic returned a receipt for a different file upload.")
     } else if (operation === "dossierUpload") {
       const dossier = parsed as IndexResults["dossierUpload"]

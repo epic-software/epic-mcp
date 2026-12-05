@@ -38,8 +38,8 @@ type RefusalOutcome = "Rejected" | "NotCommitted"
 // The gateway and UI can be bundled through different entry points of the Index package.
 const refusalOutcome = Symbol.for("@epic/index-ui/upload-refusal")
 
-export function uploadRefused(message: string, outcome: RefusalOutcome) {
-  return Object.assign(new Error(message), { [refusalOutcome]: outcome })
+export function uploadRefused(message: string, outcome: RefusalOutcome, options?: ErrorOptions) {
+  return Object.assign(new Error(message, options), { [refusalOutcome]: outcome })
 }
 
 export function uploadRefusalOutcome(error: unknown): RefusalOutcome | undefined {
