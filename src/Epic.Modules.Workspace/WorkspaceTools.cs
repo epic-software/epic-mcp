@@ -32,9 +32,6 @@ internal sealed partial class WorkspaceTools(WorkspaceRegistration registration,
     /// </summary>
     internal static IReadOnlyList<string> Names { get; } = ["epic_open", "workspace_open", "create_workspace", WorkItemTools.ReadName, "workspace_browse_folders", "workspace_launch"];
 
-    private const string ContextText = "Stable IDs of the current chat and project. Pass them when the host does not send epic/context metadata, " +
-        "and omit them otherwise. Never invent an ID.";
-
     private static ToolEnvelope Envelope => WorkspaceToolEnvelope.Instance;
 
     /// <summary>
