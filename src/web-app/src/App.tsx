@@ -149,7 +149,7 @@ export function App({ gateway, workspace, workspaces, onSelectWorkspace, reviews
   return (
     <AppShell viewModel={navigation} page={page} workspaceNavigation={{ current: workspace, workspaces, onSelect: selectWorkspace }} displayControl={<>
       {renderDisplayControl?.(detailNavigation)}
-      {record && recordIds.length > 0 && <ReviewDetailNavigation {...record} ids={recordIds} />}
+      {record && recordIds.length > 0 && <ReviewDetailNavigation {...record} ids={recordIds} fromArchive={reviewCollection === "archive"} />}
     </>}>
       {pageId === "settings" ? <SettingsPage gateway={gateway} />
         : !workspace && (pageId === "repositories" || pullRequestRoute || isReviewPage)

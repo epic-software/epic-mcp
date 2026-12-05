@@ -48,8 +48,8 @@ export function chainEvidence(content: ConcernContentRevisionViewModel) {
   return { steps, unlinkedExcerpts: excerpts.filter(excerpt => !linked.has(excerpt)) }
 }
 
-export const findingHref = (id: string) =>
-  `#review/findings/${encodeURIComponent(id)}`
+export const findingHref = (id: string, fromArchive = false) =>
+  `#review/${fromArchive ? "archive/" : ""}findings/${encodeURIComponent(id)}`
 export const flagHref = (id: string) =>
   `#review/flags/${encodeURIComponent(id)}`
 export const collectionHref = (collection: ReviewCollection) =>
@@ -62,10 +62,10 @@ export function parseReviewRoute(
     return { collection: "findings", record: null }
   if (id === "review/flags" || id === "review/archive")
     return { collection: id.slice(7) as ReviewCollection, record: null }
-  const match = /^review\/(findings|flags)\/([^/]+)$/.exec(id)
+  const match = /^review\/(archive\/findings|findings|flags)\/([^/]+)$/.exec(id)
   if (!match) return null
   try {
-    const collection = match[1] === "flags" ? "flags" : "findings"
+    const collection = match[1] === "archive/findings" ? "archive" : match[1] as "flags" | "findings"
     return { collection, record: { kind: collection === "flags" ? "Flag" : "Finding", id: decodeURIComponent(match[2]) } }
   } catch {
     return null

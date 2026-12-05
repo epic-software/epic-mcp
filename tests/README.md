@@ -49,6 +49,7 @@
 - Retaining an external pull request is a separate action from loading its details. Detail retries use the identity returned by retention.
 - An issue receipt with a durable uncertain status is checked through history. Exact resend requires an available history with no receipt for the unacknowledged attempt.
 
+- An invalid nested Workspace launch leaves the enabled module switcher available so users can open Index.
 - Switching Epic modules retains dirty Settings fields through revalidation. The shell shares one theme preference and host context across all modules.
 
 - A confirmed PR comment receipt survives stale detail and write responses. Definite tool rejection shows the reason and leaves the draft editable.

@@ -219,10 +219,15 @@ function readEpicEntry(value: unknown): EpicEntry | undefined {
   const enabledModules = data.enabledModules.filter(isEpicModule)
   if (enabledModules.length === 0) return { enabledModules, module: null }
   if (!isEpicModule(data.module) || !enabledModules.includes(data.module)) return
+  let workspace: WorkspaceEntry | undefined
+  let workspaceError = typeof data.workspaceError === "string" ? data.workspaceError : undefined
+  try {
+    workspace = readWorkspaceEntry(data.workspaceEntry)
+  } catch (failure) {
+    workspaceError = failure instanceof Error ? failure.message : "Epic could not open Workspace."
+  }
   return {
-    enabledModules, module: data.module,
-    workspaceEntry: readWorkspaceEntry(data.workspaceEntry),
-    workspaceError: typeof data.workspaceError === "string" ? data.workspaceError : undefined,
+    enabledModules, module: data.module, workspaceEntry: workspace, workspaceError,
     workspaceContext: workspaceContext(data.workspaceContext),
     workspaceId: typeof data.workspaceId === "string" ? data.workspaceId : undefined,
     linkedWorkspaceId: typeof data.linkedWorkspaceId === "string" ? data.linkedWorkspaceId
