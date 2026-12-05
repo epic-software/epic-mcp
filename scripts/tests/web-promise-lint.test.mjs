@@ -1,0 +1,50 @@
+import assert from "node:assert/strict"
+import { spawnSync } from "node:child_process"
+import { randomUUID } from "node:crypto"
+import { unlink, writeFile } from "node:fs/promises"
+import { test } from "node:test"
+
+const root = new URL("../../", import.meta.url)
+
+test("web lint rejects discarded Promises from both installed Epic UI packages", async (t) => {
+  const npm = process.env.npm_execpath
+  assert.ok(npm, "Run this check using npm run test:web:lint.")
+
+  const probeName = `promise-lint-probe-${randomUUID()}.ts`
+  const probe = new URL(`src/web-app/src/${probeName}`, root)
+  const lines = [
+    'import { encodeFile } from "@epic/index-ui/gateway.ts"',
+    'import { createMermaidRenderer } from "@epic/web-ui/diagram-renderer"',
+    "",
+    "declare const app: Parameters<typeof createMermaidRenderer>[0]",
+    'const render = createMermaidRenderer(app, "epic://test")',
+    "const signal = new AbortController().signal",
+    "",
+    "encodeFile(new File([], 'probe'))",
+    'render("graph TD", "dark", signal)',
+    "",
+    "await encodeFile(new File([], 'handled'))",
+    'await render("graph TD", "dark", signal)',
+    "",
+  ]
+  await writeFile(probe, lines.join("\r\n"), { flag: "wx" })
+  t.after(() => unlink(probe))
+
+  const result = spawnSync(process.execPath, [npm, "run", "--silent", "lint:web:promises", "--", "--format=json"], {
+    cwd: root,
+    encoding: "utf8",
+  })
+  assert.ifError(result.error)
+  assert.equal(result.status, 1, result.stderr || result.stdout)
+
+  const { diagnostics } = JSON.parse(result.stdout)
+  const probeDiagnostics = diagnostics.filter(({ filename }) => filename?.endsWith(probeName))
+  assert.deepEqual(probeDiagnostics.map(({ code, labels, severity }) => ({
+    code,
+    severity,
+    line: labels[0].span.line,
+  })).sort((a, b) => a.line - b.line), [
+    { code: "typescript(no-floating-promises)", severity: "error", line: 8 },
+    { code: "typescript(no-floating-promises)", severity: "error", line: 9 },
+  ])
+})

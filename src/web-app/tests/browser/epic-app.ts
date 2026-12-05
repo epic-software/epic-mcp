@@ -1,6 +1,8 @@
 import { AppBridge, PostMessageTransport } from "@modelcontextprotocol/ext-apps/app-bridge"
 import { hostedFlagSource } from "./flag-detail-fixtures"
 import type { Scenario, ScenarioNarrative } from "../../src/designer/scenario-model"
+import type { FindingDetail } from "../../src/lib/review-contracts"
+import { findingHref } from "../../src/lib/finding-navigation"
 
 const params = new URLSearchParams(location.search)
 if (params.has("view")) {
@@ -48,6 +50,22 @@ if (params.has("view")) {
     scope: { repositoryId: "repository", repositoryName: "Repository", pullRequest: null }, status: "Dismissed",
     source: hostedFlagSource, raisedBy: { name: "Reporter", raisedAt: "2026-12-04T10:00:00Z", flagDisplayId: "FLG-0042" },
     decision: { flagId: "archived-flag", verdict: "Dismissed", findingId: null, decidedBy: "Reviewer", decidedAt: "2026-12-04T11:00:00Z" },
+  }
+  const findingId = "scoped-finding"
+  const lateFinding = params.has("findingScopeRace") ? new Promise<void>(resolve => {
+    window.addEventListener("release-late-finding", () => resolve(), { once: true })
+  }) : undefined
+  function scopedFinding(workspaceId: unknown): FindingDetail {
+    const workspace = workspaces.find(item => item.id === workspaceId)
+    if (!workspace) throw new Error("Missing Finding workspace scope.")
+    const revision = { ...archivedRevision, id: "evidence-" + workspace.id, title: workspace.name + " evidence", severity: "Low" as const }
+    const summary = { id: findingId, displayId: "FND-1", scope: archivedFlag.scope, revision,
+      initialRevisionId: revision.id, sourceFlagId: archivedFlag.id, raisedBy: archivedFlag.raisedBy,
+      createdAt: archivedFlag.raisedBy.raisedAt, updatedAt: archivedFlag.raisedBy.raisedAt, hasPostedComment: false }
+    const evidence = { ...revision, evidence: { reporter: null, claimAssessment: null, codeExcerpts: null,
+      chainOfEvents: null, reproduction: null, citations: null },
+      presentation: { primaryCodeExcerptId: null, claimRationale: null, likelihood: null } }
+    return { summary, initialRevision: evidence, currentRevision: evidence, comments: [], issues: [] }
   }
   const dossier = { id: "research", revisionId: "dossier-revision", title: "Research brief", description: "" }
   const dossierUploadRequests: Record<string, unknown>[] = []
@@ -193,10 +211,20 @@ if (params.has("view")) {
       workspaceId: alpha.id, source: "project", context: workspaceContext,
     } }
     if (workspaceRoute && name === "workspace_findings_list") return { content: [], structuredContent: {
-      findings: { items: [], nextCursor: null }, flags: {
+      findings: { items: lateFinding === undefined ? [] : [scopedFinding(args?.workspaceId).summary], nextCursor: null }, flags: {
         items: params.has("archiveFlag") && args?.workspaceId === zulu.id ? [archivedFlag] : [], nextCursor: null,
       },
     } }
+    if (workspaceRoute && lateFinding !== undefined && name === "reviews_finding_detail") {
+      if (args?.findingId !== findingId) throw new Error("Unexpected Finding ID.")
+      const detail = scopedFinding(args.workspaceId)
+      if (args.workspaceId === zulu.id) {
+        document.documentElement.dataset.pendingFinding = zulu.id
+        await lateFinding
+        document.documentElement.dataset.releasedFinding = zulu.id
+      }
+      return { content: [], structuredContent: detail }
+    }
     if (workspaceRoute && name === "reviews_flag_detail") return { content: [], structuredContent: {
       summary: archivedFlag, revision: { ...archivedRevision,
         evidence: { reporter: null, codeExcerpts: null, chainOfEvents: null, reproduction: null, citations: null },
@@ -282,7 +310,7 @@ if (params.has("view")) {
         const titles = { "17": "Link an earlier work item", "42": "Accept updated orders", "43": "Record the order source" }
         const id = args.locator as keyof typeof titles
         if (!Object.hasOwn(titles, id)) throw new Error("Unexpected work-item locator.")
-        if (workItemLinkRelease) {
+        if (workItemLinkRelease !== undefined) {
           document.body.dataset.pendingWorkItemLink = id
           await workItemLinkRelease
           if (params.has("rejectWorkItemLink")) {
@@ -380,7 +408,7 @@ if (params.has("view")) {
       if (failIndexCatalog) {
         return { isError: true, content: [{ type: "text", text: "Index is temporarily unavailable." }] }
       }
-      if (catalogRelease) {
+      if (catalogRelease !== undefined) {
         document.documentElement.dataset.catalogRequested = "true"
         await catalogRelease
       }
@@ -446,7 +474,8 @@ if (params.has("view")) {
   }
   const target = frame.contentWindow!
   await bridge.connect(new PostMessageTransport(target, target))
-  const route = params.has("archiveFlag") ? "#review/flags/archived-flag"
+  const route = lateFinding !== undefined ? findingHref(findingId)
+    : params.has("archiveFlag") ? "#review/flags/archived-flag"
     : workspaceRoute ? "#repositories/repository/pull-requests/github/owner/repository/number%3A42" : ""
   frame.src = "./epic-app.html?view=" + (standalone ? "index_open" : "epic_open") + route
 }

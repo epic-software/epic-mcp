@@ -18,9 +18,12 @@ namespace Epic.Workspace.Data.Sql;
 /// </remarks>
 /// <param name="unitOfWork">Runs each operation with its own context.</param>
 /// <param name="access">The operator's workspace limit applied to every read and registration.</param>
-internal sealed class SqliteWorkspaceRegistrationStorageService(WorkspaceUnitOfWork unitOfWork, WorkspaceAccess access) : IWorkspaceRegistrationStorageService
+internal sealed class SqliteWorkspaceRegistrationStorageService(WorkspaceUnitOfWork unitOfWork, WorkspaceAccess access) : IWorkspaceRegistrationStorageService, IWorkspaceCheckoutLookup
 {
     private readonly Guid[]? _permitted = access.Workspaces?.ToArray();
+
+    /// <inheritdoc />
+    public bool CanCreateWorkspace => !access.IsRestricted;
 
     /// <summary>
     /// Includes empty workspaces and the repository identities needed to register evidence.

@@ -42,14 +42,14 @@ export function createReviewState() {
 
   function trackRevisions<T extends { id: string; revision: { id: string } }>(compareTime?: (incoming: T, observed: T) => number) {
     const observations = new Map<string, { summary: T; version: number }>()
-    function newerThanRead(summary: T, readVersion: number, overview = false) {
+    function newerThanRead(summary: T, readVersion: number) {
       const observed = observations.get(summary.id)
       if (!observed || observed.summary.revision.id === summary.revision.id) return
       if (compareTime) {
         const order = compareTime(summary, observed.summary)
         if (order < 0) return observed.summary
-        // An overview with an ambiguous timestamp invalidates different cached Finding evidence.
-        if (order > 0 || overview) return
+        if (order > 0) return
+        // For equal times, an overlapping read cannot supersede a revision already observed.
       }
       return observed.version > readVersion ? observed.summary : undefined
     }
@@ -61,7 +61,7 @@ export function createReviewState() {
     return {
       newerThanRead, observe, clear: () => observations.clear(),
       reconcile: (summaries: T[], readVersion: number) => summaries.map(summary => {
-        const newer = newerThanRead(summary, readVersion, true)
+        const newer = newerThanRead(summary, readVersion)
         if (newer) return newer
         observe(summary)
         return summary

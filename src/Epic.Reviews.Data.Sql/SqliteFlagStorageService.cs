@@ -60,7 +60,18 @@ public sealed class SqliteFlagStorageService(ReviewsUnitOfWork unitOfWork) : IFl
         }
 
         long number = await db.FlagStore.FindDisplayNumberAsync(row.FlagId, cancellationToken).ConfigureAwait(false);
-        return new LoadedFlag(row, new RetainedFlag(FlagRowMapper.ToFlag(row), StoredRepositoryId.Read(row.RepositoryId), number));
+        var retained = new RetainedFlag(FlagRowMapper.ToFlag(row), StoredRepositoryId.Read(row.RepositoryId), number);
+        string initialId = RegisterFlag.InitialRevisionId(flagId);
+        if (row.RevisionId != initialId)
+        {
+            ContentRevisionRow? initial = await db.ContentRevisions.FindAsync([row.RepositoryId, initialId], cancellationToken).ConfigureAwait(false);
+            if (initial is not null)
+            {
+                retained = retained with { RegistrationRevision = RevisionRowMapper.ToRevision(initial) };
+            }
+        }
+
+        return new LoadedFlag(row, retained);
     }
 
     // The row of a retained Flag together with the aggregate that was rebuilt from it.

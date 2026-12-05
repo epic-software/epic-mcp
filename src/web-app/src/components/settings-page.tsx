@@ -9,6 +9,7 @@ export function SettingsPage({ gateway }: { gateway: Pick<WorkspaceGateway, "lis
   const [error, setError] = useState<string>()
   const [attempt, setAttempt] = useState(0)
   const [saving, setSaving] = useState(false)
+  // biome-ignore lint/correctness/useExhaustiveDependencies(attempt): Retry rediscovers the settings pages.
   useEffect(() => {
     const controller = new AbortController()
     setError(undefined)

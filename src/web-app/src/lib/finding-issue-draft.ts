@@ -134,9 +134,9 @@ export function createFindingIssueDraft(source: IssueDraftSource) {
     await publish(command)
   }
   async function retry() {
-    if (state.phase === "uncertain" && attempt) await publish(attempt)
+    if (state.phase === "uncertain" && attempt) await publish(attempt, true)
   }
-  async function publish(command: OpenFindingIssue) {
+  async function publish(command: OpenFindingIssue, retrying = false) {
     set({ phase: "sending", message: "" })
     try {
       await apply(await source.publish(command))
@@ -148,7 +148,15 @@ export function createFindingIssueDraft(source: IssueDraftSource) {
           if (existing) return opened(existing)
           const pending = receipts.find(receipt => receipt.status === "Uncertain")
           if (pending) return apply(pending)
-        } catch { /* The rejection itself still means this request did not dispatch. */ }
+          if (retrying) {
+            const terminal = receipts.find(receipt => receipt.operationKey === command.operationKey && receipt.status === "Rejected")
+            if (terminal) return apply(terminal)
+          }
+        } catch { /* A refused retry cannot settle an earlier submission. */ }
+        if (retrying) {
+          set({ phase: "uncertain", message: unknown })
+          return
+        }
         rejected = command
         remember(null)
         await loadTarget(error.message)

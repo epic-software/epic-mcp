@@ -69,7 +69,7 @@ internal sealed partial class IndexTools
     {
         CallToolResult result = ToolResults.Error(message);
         // Only a known refusal establishes that a newly attempted upload could not have committed.
-        if (error is CapabilityDeniedException or ArgumentException or FormatException or IndexConflictException)
+        if (error is CapabilityDeniedException or OperationBudgetExceededException or ArgumentException or FormatException or IndexConflictException)
         {
             result.StructuredContent = JsonSerializer.SerializeToElement(new { writeOutcome = "Rejected" }, ModuleContract.Json);
         }

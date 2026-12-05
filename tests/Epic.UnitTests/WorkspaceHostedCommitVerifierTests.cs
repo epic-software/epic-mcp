@@ -297,7 +297,7 @@ public sealed class WorkspaceHostedCommitVerifierTests
                 HostedRemoteIdentity observed, CancellationToken cancellationToken) => throw Unexpected();
         }
 
-        private sealed class ConnectionLookup(Fixture fixture) : IWorkspaceProviderConnections
+        private sealed class ConnectionLookup(Fixture fixture) : IWorkspaceProviderConnectionReader
         {
             /// <summary>
             /// Finds the bound connection in the authorized workspace.
@@ -313,16 +313,6 @@ public sealed class WorkspaceHostedCommitVerifierTests
                 return fixture.Connection;
             }
 
-            /// <summary>
-            /// Fails if verification searches beyond the bound connection.
-            /// </summary>
-            public WorkspaceProviderConnection[] List(Guid workspaceId, CancellationToken cancellationToken) => throw Unexpected();
-
-            /// <summary>
-            /// Fails if verification attempts to grant provider access.
-            /// </summary>
-            public WorkspaceProviderConnection? Register(Guid workspaceId, string provider, Uri serviceUrl, CancellationToken cancellationToken) =>
-                throw Unexpected();
         }
 
         private sealed class OriginReader(Fixture fixture) : IWorkspaceCheckoutOriginReader

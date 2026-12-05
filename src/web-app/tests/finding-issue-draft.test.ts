@@ -93,6 +93,26 @@ test("a definitive refusal refreshes the destination, preserves edits and allows
   assert.deepEqual(commands[0], commands[1])
 })
 
+test("a refused exact resend keeps an earlier uncertain issue attempt", async () => {
+  let resend = false
+  const { draft, commands, saved, setReceipts } = scenario(() => {
+    if (resend) throw new ReviewWriteRejected("Refused before dispatch")
+    throw new Error("First response was lost")
+  })
+
+  await draft.start([])
+  await draft.submit()
+  resend = true
+  await draft.retry()
+  assert.deepEqual(commands, [commands[0], commands[0]])
+  assert.deepEqual(saved(), commands[0])
+  assert.equal(draft.snapshot().phase, "uncertain")
+
+  setReceipts([opened(commands[0])])
+  await draft.check()
+  assert.equal(draft.snapshot().phase, "opened")
+})
+
 test("a competing issue publication shows the existing issue rather than reopening the form", async () => {
   const { draft, commands, setReceipts } = scenario(() => { throw new ReviewWriteRejected("Already opened") })
   await draft.start([])

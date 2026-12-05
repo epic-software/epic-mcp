@@ -15,6 +15,7 @@
 | `./epic.ps1 test -Suite all` | Default .NET, integration, frontend, browser and installer suites | Full repository verification remains an explicit choice. |
 | `./epic.ps1 test -Suite web` | Frontend tests and production builds | Verify frontend changes without publishing hosts. |
 | `./epic.ps1 test -Suite browser` | Browser workflows | Verify rendered interaction through Playwright. |
+| `npm run test:web:lint` | Discarded Promise diagnostics | Verify the lint gate rejects discarded Promises from both installed Epic UI packages and accepts their awaited counterparts. |
 | `./epic.ps1 test -Suite scripts` | Installer and source-update acceptance | Exercise activation, rollback and backup behavior. |
 
 - `test` accepts `-Configuration Debug` or `-Configuration Release`. Debug is the default. Package preparation and process execution use the same configuration.
@@ -50,7 +51,7 @@
 - The registered Workspace open and create tools pass request cancellation through to registration storage.
 - Workspace catalog access reports database read failures as unavailable and identifies invalid retained registrations separately. Reviews translates both to its unavailable outcome.
 - Reviews composition uses the Workspace catalog for assignments by default and accepts an explicit assignment reader.
-- Workspace registration checks cancellation while reading checkout rows. The Reviews composition preserves a caller-supplied assignment reader and uses its policy to raise, list, decide and publish reviews, admit Findings in limited hosts, and read retained pull requests.
+- Workspace registration stops advancing checkout rows when cancellation arrives. A restricted host offers no setup draft, and a committed context link or unlink returns its resulting selection even if the request is canceled after commit. Reviews uses caller-supplied assignments only within the host's workspace allowlist for registration, review queries, decisions, publication, and retained pull requests.
 - Designer and Index isolate caller identities by workspace. SQLite contract tests verify independent writes and retries across workspaces, database rejection of duplicate revision IDs within one workspace, and rejection of revisions assigned to a different workspace from their dossier. Schema upgrade tests preserve dossier IDs, page pins, Designer updates and Index upload receipts, retry after a failed migration history write, preserve a later migration already committed by another preparer, and refuse a rebuild that would discard an extra populated column. [Deployment safeguards](../docs/security-configuration.md)
 
 ## Index SQL query contract

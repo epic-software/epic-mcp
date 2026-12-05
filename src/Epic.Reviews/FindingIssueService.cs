@@ -96,7 +96,8 @@ public sealed class FindingIssueService(IFindingPublicationTargetReader targets,
         {
             return await publications.CompleteAsync(outcome, completion.Token);
         }
-        catch (ReviewStorageException error) when (error.Failure == ReviewStorageFailure.Unavailable)
+        catch (Exception error) when (error is ReviewStorageException { Failure: ReviewStorageFailure.Unavailable }
+            or OperationCanceledException)
         {
             // Failure to record the result cannot undo a write already sent to GitHub.
             throw new ReviewStorageException(ReviewStorageFailure.OutcomeUnknown, UncertainMessage, error);

@@ -27,13 +27,15 @@ internal sealed class ReviewsScenario : IAsyncDisposable
     internal static Guid ForeignWorkspace { get; } = Guid.Parse("f93a21a4-948c-4871-b3be-ed1deee00003");
     private readonly string _directory;
     private readonly Action<IServiceCollection, string>? _customize;
+    private readonly IWorkspaceRepositoryAssignments? _assignments;
     private ServiceProvider _provider = null!;
     private readonly CancellationTokenSource _budget = CancellationTokenSource.CreateLinkedTokenSource(TestContext.Current!.Execution.CancellationToken);
 
-    private ReviewsScenario(string directory, Action<IServiceCollection, string>? customize)
+    private ReviewsScenario(string directory, Action<IServiceCollection, string>? customize, IWorkspaceRepositoryAssignments? assignments)
     {
         _directory = directory;
         _customize = customize;
+        _assignments = assignments;
         DatabasePath = Path.Combine(directory, "reviews.db");
     }
 
@@ -51,16 +53,20 @@ internal sealed class ReviewsScenario : IAsyncDisposable
     /// <param name="customize">Optional registration override, applied after the shared core; receives the prepared absolute file path.</param>
     /// <param name="timeout">Overrides the one-minute operation deadline that starts after setup.</param>
     /// <param name="arrangeDatabase">Optionally supplies a historical database in the owned fixture directory before preparation.</param>
+    /// <param name="assignments">An optional assignment reader registered before the shared core applies host scope.</param>
+    /// <param name="startBudget">An optional scheduler for observing the operation deadline without wall-clock timing.</param>
     /// <returns>A scenario the caller must asynchronously dispose after its operations finish.</returns>
     /// <remarks>Persistence setup has its own two-minute cancellation budget. Catalog facts, clock and forbidden outbound ports stay local to this instance; no host or provider client is started.</remarks>
-    internal static async Task<ReviewsScenario> CreateAsync(Action<IServiceCollection, string>? customize = null, TimeSpan? timeout = null, Func<string, CancellationToken, Task>? arrangeDatabase = null)
+    internal static async Task<ReviewsScenario> CreateAsync(Action<IServiceCollection, string>? customize = null, TimeSpan? timeout = null,
+        Func<string, CancellationToken, Task>? arrangeDatabase = null, IWorkspaceRepositoryAssignments? assignments = null,
+        Action<CancellationTokenSource, TimeSpan>? startBudget = null)
     {
         var directory = Path.Combine(Path.GetTempPath(), "Epic.Reviews.Tests", Guid.NewGuid().ToString("N"));
         Directory.CreateDirectory(directory);
         CancellationToken testToken = TestContext.Current!.Execution.CancellationToken;
         using var setup = CancellationTokenSource.CreateLinkedTokenSource(testToken);
         setup.CancelAfter(TimeSpan.FromMinutes(2));
-        var scenario = new ReviewsScenario(directory, customize);
+        var scenario = new ReviewsScenario(directory, customize, assignments);
         string phase = "arranging the Reviews database";
         try
         {
@@ -78,7 +84,15 @@ internal sealed class ReviewsScenario : IAsyncDisposable
             phase = "composing Reviews services";
             scenario._provider = scenario.Compose();
             setup.Token.ThrowIfCancellationRequested();
-            scenario._budget.CancelAfter(timeout ?? TimeSpan.FromMinutes(1));
+            TimeSpan budget = timeout ?? TimeSpan.FromMinutes(1);
+            if (startBudget is null)
+            {
+                scenario._budget.CancelAfter(budget);
+            }
+            else
+            {
+                startBudget(scenario._budget, budget);
+            }
             return scenario;
         }
         catch (Exception error)
@@ -103,6 +117,11 @@ internal sealed class ReviewsScenario : IAsyncDisposable
         services.AddSingleton<IRepositoryIssueService>(Outbound);
         services.AddSingleton<TimeProvider>(Clock);
         services.AddSingleton<IWorkspaceHostedCommitVerifier>(LocalOnlyHostedCommitVerifier.Instance);
+        if (_assignments is not null)
+        {
+            services.AddSingleton(_assignments);
+        }
+
         services.AddReviewsCore(DatabasePath);
         _customize?.Invoke(services, DatabasePath);
         return services.BuildServiceProvider(new ServiceProviderOptions { ValidateOnBuild = true, ValidateScopes = true });

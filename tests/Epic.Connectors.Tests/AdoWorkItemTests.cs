@@ -80,7 +80,8 @@ public sealed class AdoWorkItemTests : IDisposable
                 Rel = "AttachedFile",
                 Url = "https://dev.azure.com/example/_apis/wit/attachments/11111111-1111-1111-1111-111111111111",
                 Attributes = new Dictionary<string, object> { ["name"] = "spec.txt" }
-            }, new WorkItemRelation { Rel = "Hyperlink", Url = "https://example.com/context" });
+            }, new WorkItemRelation { Rel = "Hyperlink", Url = "https://dev.azure.com/example/_apis/wit/workItems/99" },
+            new WorkItemRelation { Rel = "System.LinkTypes.Related", Url = "https://dev.azure.com/foreign/_apis/wit/workItems/99" });
         _client.Items[1].Fields["System.AssignedTo"] = new IdentityRef { DisplayName = "Reviewer" };
         _client.Items[1].Fields["System.Description"] = "<p>First paragraph</p><p>Second | paragraph</p>";
         _client.Items[1].Fields["System.CreatedDate"] = new DateTime(2026, 11, 5, 10, 0, 0, DateTimeKind.Utc);

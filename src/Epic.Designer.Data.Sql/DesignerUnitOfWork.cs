@@ -1,3 +1,4 @@
+using System.Text.Json;
 using Epic.Designer.Contracts;
 using Microsoft.Data.Sqlite;
 using Microsoft.EntityFrameworkCore;
@@ -49,7 +50,7 @@ internal sealed class DesignerUnitOfWork(IDbContextFactory<DesignerDbContext> fa
             transaction.Commit();
             return response;
         }
-        catch (SqliteException error)
+        catch (Exception error) when (error is SqliteException or JsonException)
         {
             throw Unavailable(error);
         }

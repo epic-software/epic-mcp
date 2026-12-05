@@ -10,6 +10,13 @@
 - Verify changed C# files with `dotnet format style Epic.slnx --no-restore --verify-no-changes --diagnostics IDE1006 IDE0011 IDE0005 IDE0008 --severity info --include <changed-files>`. Verify whitespace separately with `dotnet format whitespace`.
 - For browser behavior, install both frontend dependency sets, then run `npx playwright install chromium` and `npm run test:browser` in `src/web-app`. The fixtures exercise production components and the CI matrix runs them on Windows and Ubuntu.
 
+## Web lint
+
+- From the repository root, run `npm ci`, `npm ci --prefix src/web-app`, and `npm ci --prefix src/index-app` once per clean install. The linters use the installed app dependencies to resolve imports.
+- Run `npm run lint:web` to check Workspace, Index and shared UI. Biome checks misplaced Promises and React hook dependencies and warns about unsafe types. Oxlint uses the TypeScript projects for discarded Promises, including calls through the installed Epic UI packages. The compiler still checks both app builds.
+- The Node test runner owns the Promise returned by `node:test` registration. Other Promise calls in test files still go through the rule.
+- The Ubuntu Node job blocks on lint errors before running app tests. Lint is read-only. The formatter and import organizer are disabled.
+
 ## .NET acceptance verification
 
 - Use `dotnet test --project tests/Epic.Reviews.Tests/Epic.Reviews.Tests.csproj -c Release` for the module-owned Reviews catalog. Use `./epic.ps1 test -Suite dotnet` for the default solution, `./epic.ps1 test -Suite integration` for published hosts and `./epic.ps1 test -Suite all` for all repository checks. See the [test execution contract](../tests/README.md).
@@ -23,5 +30,8 @@
 - Azure DevOps reporting contracts live in [`Epic.Workspace.Contracts.WorkItems`](../src/Epic.Workspace.Contracts/WorkItems), not the former `Epic.Reviews.Contracts.WorkItems` namespace.
 - Flag decision calls must supply the `expectedRevisionId` of the loaded evidence. Reload if it changes. Reconcile uncertain decisions and provider writes before trying again; Epic does not automatically repost an uncertain PR comment.
 - Dossier pages and evidence belong to [dossier composition](../src/Epic.Index.Domain/DossierRevision.cs). Do not build against removed recording, statement, or branch domain APIs.
-- Direct callers of `SqlitePullRequestReviewStorageService` must supply a third argument for repository assignments. Pass the same Workspace catalog as the second and third arguments to use the default assignment policy.
+- Direct callers of `SqlitePullRequestReviewStorageService`, `SqliteFindingStorageService`, `FindingCommentService`, and `FindingIssueService` must supply repository assignments. Use the same Workspace catalog for both arguments to retain its default assignment policy. Register a custom assignment reader before composing Reviews so the host workspace limit applies to it.
+- Workspace registration adapters implement `CanCreateWorkspace` and accept a cancellation token in `List`. Checkout lookups use `IWorkspaceCheckoutLookup`. Read-only provider consumers use `IWorkspaceProviderConnectionReader`.
+- Explicit catalog implementations qualify `ListRepositories` with `IWorkspaceRepositoryAssignments`. Custom Azure DevOps connections supply paged commit reads through `IAdoConnection.ReadCommitPageAsync`. Rebuild direct callers of the updated registration and Reviews constructors against the changed signatures.
+- Comment publication stores implement `FindReplayAsync` to look up an exact receipt before checking evidence eligibility for a new dispatch. Finding detail replies omit unreadable publication histories so clients can retry them while displaying the evidence.
 - The database tool can bridge a complete legacy history to the consolidated baseline. Older histories need the last matching pre-consolidation build first. See the [migration contract](../tests/Epic.ContractTests/SupersededHistoryTests.cs).

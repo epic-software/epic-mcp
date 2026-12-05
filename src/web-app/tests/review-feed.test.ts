@@ -128,14 +128,15 @@ test("a delayed issue status read cannot roll back newer Finding detail", async 
   } finally { feed.dispose() }
 })
 
-test("a delayed overview cannot evict newer Finding detail", async () => {
+for (const equalTime of [false, true]) test(`a delayed overview cannot evict newer Finding detail (equal timestamp: ${equalTime})`, async () => {
   const pending = deferred<ReviewSnapshot>()
+  const newer = equalTime ? { ...nextFindingDetail, summary: { ...nextFindingDetail.summary, updatedAt: finding.updatedAt } } : nextFindingDetail
   let first = true
   const feed = createReviewFeed({ readReviewOverview: async () => {
     if (!first) return pending.promise
     first = false
     return findingOverview(finding)
-  }, readFindingDetail: async () => nextFindingDetail, readFlagDetail: unused,
+  }, readFindingDetail: async () => newer, readFlagDetail: unused,
   decideFlag: unused, postFindingComment: unused, readFindingIssueTarget: unused, openFindingIssue: unused })
   try {
     await feed.start()
