@@ -1,6 +1,7 @@
 import assert from "node:assert/strict"
 import { test } from "node:test"
-import { createIndexGateway, DossierUploadRejected } from "../src/gateway.ts"
+import { createIndexGateway } from "../src/gateway.ts"
+import { uploadRefusalOutcome } from "../src/upload-attempt.ts"
 
 test("the Index gateway calls its own MCP tools and sends the summary request through the host", async () => {
   const input = { workspaceId: "team", shortKey: "research", documentId: "abcdefgh", suggestTitle: true }
@@ -84,22 +85,48 @@ function gatewayAnswering(answers: Array<() => unknown>) {
   })
 }
 
-test("the dossier upload gateway distinguishes a tagged refusal from an unknown write outcome", async () => {
-  const refused = { isError: true, content: [{ type: "text", text: "The filename is already taken." }] }
-  const gateway = gatewayAnswering([
-    () => ({ ...refused, structuredContent: { writeOutcome: "Rejected" } }),
-    () => refused,
-    () => ({ ...refused, structuredContent: { writeOutcome: "Unknown" } }),
-  ])
-
-  await assert.rejects(gateway.call("dossierUpload"), DossierUploadRejected)
-  for (const _ of [1, 2]) {
-    await assert.rejects(gateway.call("dossierUpload"), (error) => {
-      assert.ok(error instanceof Error && !(error instanceof DossierUploadRejected))
-      assert.equal(error.message, "The filename is already taken.")
-      return true
-    })
+test("both upload tools distinguish refused sends, ruled-out commits and unknown outcomes", async () => {
+  const refused = { isError: true, content: [{ type: "text", text: "Upload could not proceed." }] }
+  for (const operation of ["upload", "dossierUpload"] as const) {
+    const gateway = gatewayAnswering([
+      () => ({ ...refused, structuredContent: { writeOutcome: "Rejected" } }),
+      () => ({ ...refused, structuredContent: { writeOutcome: "NotCommitted" } }),
+      () => refused,
+      () => ({ ...refused, structuredContent: { writeOutcome: "Unknown" } }),
+    ])
+    for (const expected of ["Rejected", "NotCommitted", undefined, undefined]) {
+      await assert.rejects(gateway.call(operation), (error) => {
+        assert.ok(error instanceof Error)
+        assert.equal(error.message, "Upload could not proceed.")
+        assert.equal(uploadRefusalOutcome(error), expected)
+        return true
+      })
+    }
   }
+})
+
+test("a successful upload must acknowledge the requested operation and destination", async () => {
+  const request = { uploadId: "upload", workspaceId: "team", shortKey: "research", folderId: "folder", fileName: "Evidence.md" }
+  const dossierRequest = { dossierId: "dossier", uploadRevisionId: "revision" }
+  const receipt = {
+    uploadId: request.uploadId, destination: { workspaceId: request.workspaceId, shortKey: request.shortKey },
+    documentId: "document", folderId: request.folderId, originalFileName: request.fileName, size: 12,
+  }
+  const dossier = { id: dossierRequest.dossierId, revisionId: dossierRequest.uploadRevisionId, title: "Dossier", description: "" }
+  const gateway = gatewayAnswering([
+    () => ({ content: [], structuredContent: { receipt: { ...receipt, uploadId: "other" }, created: true } }),
+    () => ({ content: [], structuredContent: { receipt: { ...receipt, folderId: "other" }, created: true } }),
+    () => ({ content: [], structuredContent: { receipt, created: false } }),
+    () => ({ content: [], structuredContent: { ...dossier, id: "other" } }),
+    () => ({ content: [], structuredContent: { ...dossier, revisionId: "other" } }),
+    () => ({ content: [], structuredContent: dossier }),
+  ])
+  await assert.rejects(gateway.call("upload", request), /receipt for a different file upload/)
+  await assert.rejects(gateway.call("upload", request), /receipt for a different file upload/)
+  assert.deepEqual(await gateway.call("upload", request), { receipt, created: false })
+  await assert.rejects(gateway.call("dossierUpload", dossierRequest), /revision for a different dossier upload/)
+  await assert.rejects(gateway.call("dossierUpload", dossierRequest), /revision for a different dossier upload/)
+  assert.deepEqual(await gateway.call("dossierUpload", dossierRequest), dossier)
 })
 
 function refusal(message: string, code: number | string) {

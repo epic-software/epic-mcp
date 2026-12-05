@@ -125,6 +125,45 @@ test("an uncertain dossier drop keeps its request and remaining files across dos
   expect(next.uploadRevisionId).not.toBe(first.uploadRevisionId)
 })
 
+for (const mode of ["drop", "picker"]) {
+  test(`a filename conflict on replay releases the file and keeps the dossier batch (${mode})`, async ({ page }) => {
+    await page.goto("/epic-app.html?profile=standalone-index&conflictOnReplay")
+    const app = page.frameLocator("iframe[title=Epic]")
+    await app.getByRole("button", { name: "Research brief", exact: true }).click()
+    const zone = app.getByRole("button", { name: /Drop Markdown files here or click to browse/ })
+    if (mode === "drop") {
+      const data = await zone.evaluateHandle(element => {
+        const transfer = new (element.ownerDocument.defaultView!.DataTransfer)()
+        transfer.items.add(new File(["# Lost"], "Lost.md"))
+        transfer.items.add(new File(["# Next"], "Next.md"))
+        return transfer
+      })
+      await zone.dispatchEvent("drop", { dataTransfer: data })
+    } else {
+      await zone.click()
+      const dialog = app.getByRole("dialog", { name: "Upload dossier documents" })
+      await dialog.getByLabel("Markdown files").setInputFiles(["Lost", "Next"].map(name => ({
+        name: name + ".md", mimeType: "text/markdown", buffer: Buffer.from("# " + name),
+      })))
+      await dialog.getByRole("button", { name: "Upload", exact: true }).click()
+    }
+
+    await expect(app.getByRole("alert")).toContainText("unexpected data")
+    const remove = app.getByRole("button", { name: "Remove Lost.md", exact: true })
+    await expect(remove).toHaveCount(0)
+    await app.getByRole("button", { name: "Retry upload", exact: true }).click()
+    await expect(app.getByRole("alert")).toContainText("filename already exists")
+    await remove.click()
+    await expect(app.getByRole("list", { name: "Files to upload" })).toHaveText("Next.md")
+    await app.getByRole("button", { name: "Upload", exact: true }).click()
+    await expect(app.getByRole("status")).toHaveText("Upload complete.")
+    await expect(zone).toBeEnabled()
+    const requests = JSON.parse(await page.locator("html").getAttribute("data-dossier-upload-requests") ?? "[]")
+    expect(requests.map((request: { fileName: string }) => request.fileName)).toEqual(["Lost.md", "Lost.md", "Next.md"])
+    expect(requests[1]).toEqual(requests[0])
+  })
+}
+
 test("standalone index_open keeps the dossier available after malformed activity and allows a retry", async ({ page }) => {
   await page.goto("/epic-app.html?profile=standalone-index")
   const app = page.frameLocator("iframe[title=Epic]")

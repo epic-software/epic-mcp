@@ -55,10 +55,12 @@ const operations: Record<string, (gateway: Gateway) => Promise<unknown>> = {
   index_dossier_source_read: gateway => gateway.call("dossierSource"),
   index_dossier_edit: gateway => gateway.call("dossierEdit"),
   index_dossier_save: gateway => gateway.call("dossierSave"),
-  index_dossier_upload: gateway => gateway.call("dossierUpload"),
+  index_dossier_upload: gateway => gateway.call("dossierUpload", { dossierId: entry.id, uploadRevisionId: entry.revisionId }),
   index_create: gateway => gateway.call("create"),
   index_folder_create: gateway => gateway.call("createFolder"),
-  index_upload: gateway => gateway.call("upload"),
+  index_upload: gateway => gateway.call("upload", {
+    uploadId: "upload", workspaceId: index.workspaceId, shortKey: index.shortKey, folderId: folder.id, fileName: "Evidence.md",
+  }),
   index_document_summary_request: gateway => gateway.call("requestSummary"),
   index_document_summary_status: gateway => gateway.call("summaryStatus"),
 }

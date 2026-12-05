@@ -33,3 +33,37 @@ export type UploadReceipt = {
   size: number
 }
 export type UploadResult = { receipt: UploadReceipt; created: boolean }
+
+type RefusalOutcome = "Rejected" | "NotCommitted"
+// The gateway and UI can be bundled through different entry points of the Index package.
+const refusalOutcome = Symbol.for("@epic/index-ui/upload-refusal")
+
+export function uploadRefused(message: string, outcome: RefusalOutcome) {
+  return Object.assign(new Error(message), { [refusalOutcome]: outcome })
+}
+
+export function uploadRefusalOutcome(error: unknown): RefusalOutcome | undefined {
+  const outcome = error instanceof Error && refusalOutcome in error ? error[refusalOutcome] : undefined
+  if (outcome === "Rejected" || outcome === "NotCommitted") return outcome
+}
+
+type UploadAttempt<Request, Result> =
+  | { status: "saved"; request: Request; result: Result }
+  | { status: "failed"; request?: Request; error: unknown }
+
+export async function attemptUpload<Request, Result>(
+  pending: Request | undefined,
+  prepare: () => Promise<Request>,
+  send: (request: Request) => Promise<Result>,
+): Promise<UploadAttempt<Request, Result>> {
+  let request = pending
+  try {
+    request ??= await prepare()
+    return { status: "saved", request, result: await send(request) }
+  } catch (error) {
+    // A refusal of this send can only release a replay if the server checked for a prior commit.
+    const outcome = uploadRefusalOutcome(error)
+    const release = outcome === "NotCommitted" || (outcome === "Rejected" && !pending)
+    return { status: "failed", error, request: release ? undefined : request }
+  }
+}

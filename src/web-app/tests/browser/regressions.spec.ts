@@ -226,6 +226,39 @@ for (const failRead of [false, true]) test("upload replay retains authoritative 
   await expect(page.getByRole("article")).toContainText("Foreign bytes")
 })
 
+for (const replay of ["committed", "conflict"]) {
+  test(`a document upload resumes the original request after a lost reply (${replay})`, async ({ page }) => {
+    await page.goto("/?mode=upload&replay=" + replay)
+    await page.getByRole("button", { name: "Sources", exact: true }).first().click()
+    await page.getByRole("button", { name: "Upload", exact: true }).click()
+    const dialog = page.getByRole("dialog", { name: "Upload Markdown" })
+    await dialog.getByLabel("Markdown file", { exact: true }).setInputFiles({
+      name: "Evidence.md", mimeType: "text/markdown", buffer: Buffer.from("# Evidence"),
+    })
+    await dialog.getByRole("button", { name: "Upload Markdown", exact: true }).click()
+    await expect(dialog.getByRole("alert")).toHaveText("Upload reply was lost.")
+    await dialog.getByRole("button", { name: "Pause upload" }).click()
+    await expect(dialog).toBeHidden()
+    await page.getByRole("button", { name: "Resume upload" }).click()
+    await expect(dialog.getByLabel("Markdown file", { exact: true })).toHaveCount(0)
+    await dialog.getByRole("button", { name: "Retry upload" }).click()
+    if (replay === "conflict") {
+      await expect(dialog.getByRole("alert")).toContainText("filename already exists")
+      await dialog.getByLabel("Markdown file", { exact: true }).setInputFiles({
+        name: "Replacement.md", mimeType: "text/markdown", buffer: Buffer.from("# Replacement"),
+      })
+      await dialog.getByRole("button", { name: "Upload Markdown", exact: true }).click()
+    }
+    await expect(dialog).toBeHidden()
+    await expect(page.getByRole("heading", { name: "Current title", exact: true })).toBeVisible()
+    await page.getByRole("button", { name: "Inspect uploads" }).click()
+    const { requests } = JSON.parse(await page.getByLabel("Upload operations").innerText())
+    expect(requests[1]).toEqual(requests[0])
+    expect(requests.map((request: { fileName: string }) => request.fileName))
+      .toEqual(replay === "conflict" ? ["Evidence.md", "Evidence.md", "Replacement.md"] : ["Evidence.md", "Evidence.md"])
+  })
+}
+
 test("native IME composition preserves mixed endings and groups undo into one raw edit", async ({ page }) => {
   await page.goto("/")
   const editor = page.getByRole("textbox", { name: "Markdown" })

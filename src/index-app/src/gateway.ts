@@ -2,8 +2,7 @@ import { externalHttpUrl } from "@epic/web-ui/links"
 import { parseToolResult } from "@epic/web-ui/payload"
 import type { App } from "@modelcontextprotocol/ext-apps"
 import { indexParsers, type IndexResults } from "./index-payloads.ts"
-
-export class DossierUploadRejected extends Error {}
+import { uploadRefused } from "./upload-attempt.ts"
 
 const names: Record<keyof IndexResults, string> = {
   catalog: "index_catalog",
@@ -57,13 +56,25 @@ export function createIndexGateway(app: Pick<App, "callServerTool" | "getHostCap
     if (result.isError) {
       const message = result.content.find((block) => block.type === "text")?.text ?? "Epic could not complete the Index operation."
       const outcome = result.structuredContent
-      if (operation === "dossierUpload" && outcome && typeof outcome === "object"
-        && "writeOutcome" in outcome && outcome.writeOutcome === "Rejected")
-        throw new DossierUploadRejected(message)
+      if ((operation === "upload" || operation === "dossierUpload") && outcome && typeof outcome === "object"
+        && "writeOutcome" in outcome && (outcome.writeOutcome === "Rejected" || outcome.writeOutcome === "NotCommitted"))
+        throw uploadRefused(message, outcome.writeOutcome)
       throw new Error(message)
     }
     if (!result.structuredContent) throw new Error("The Epic server returned no Index data.")
-    return parseToolResult(names[operation], indexParsers[operation], result.structuredContent)
+    const parsed = parseToolResult(names[operation], indexParsers[operation], result.structuredContent)
+    if (operation === "upload") {
+      const { receipt } = parsed as IndexResults["upload"]
+      if (receipt.uploadId !== args.uploadId || receipt.folderId !== args.folderId
+        || receipt.destination.workspaceId !== args.workspaceId || receipt.destination.shortKey !== args.shortKey
+        || receipt.originalFileName !== args.fileName)
+        throw new Error("Epic returned a receipt for a different file upload.")
+    } else if (operation === "dossierUpload") {
+      const dossier = parsed as IndexResults["dossierUpload"]
+      if (dossier.id !== args.dossierId || dossier.revisionId !== args.uploadRevisionId)
+        throw new Error("Epic returned a revision for a different dossier upload.")
+    }
+    return parsed
   }
 
   async function requestSummary(args: Record<string, unknown>) {
