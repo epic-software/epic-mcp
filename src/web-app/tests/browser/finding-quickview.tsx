@@ -125,7 +125,7 @@ function Quickview() {
     setRequests(current => [...current, structuredClone(command)])
     if (params.has("writeNeverReachedHost") && !requests.length) throw new Error("Write never reached the host")
     if (params.has("delayed")) await new Promise(resolve => setTimeout(resolve, 1000))
-    if (heldCommentWrite) {
+    if (heldCommentWrite !== undefined) {
       await heldCommentWrite
       throw new ReviewWriteRejected("Permission denied.")
     }
