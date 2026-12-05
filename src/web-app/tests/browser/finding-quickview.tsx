@@ -26,7 +26,6 @@ const model: ReviewWorkspaceViewModel = {
     { ...initial, claimRationale: "Initial assessment before the comment was revised." },
     ...reviewFindings.contentRevisions.slice(1), current,
   ].map(content => ({ ...content, evidenceLoaded: !params.has("loading") && !params.has("error") })),
-  remarks: params.has("live") ? [] : reviewFindings.remarks,
 }
 const issueReference = { repository: { provider: "github", organization: "https://github.com/example", nativeRepositoryId: "1442702952" },
   number: 55, issueId: "6430608264", webUrl: "https://github.com/example/commerce-api/issues/55" }

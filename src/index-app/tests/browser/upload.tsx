@@ -1,6 +1,6 @@
 import { useState } from "react"
 import { IndexApp } from "../../src/index-app.tsx"
-import { createIndexGateway, type IndexGateway } from "../../src/gateway.ts"
+import { createIndexGateway, type IndexGateway, type IndexRequests } from "../../src/gateway.ts"
 import { catalog, index, workspace } from "./index-data"
 
 export interface UploadOptions {
@@ -76,7 +76,7 @@ function createUploadFixture(options: UploadOptions) {
       if (operation === "read") return { markdown: args.shortKey === otherIndex.shortKey ? "Foreign bytes" : "Source bytes" }
       if (operation === "upload") {
         uploadWrites++
-        if (options.replay) return transport.call("upload", args)
+        if (options.replay) return transport.call("upload", args as IndexRequests["upload"])
         requests.push(structuredClone(args))
         lastUploadId = String(args.uploadId)
         const saved = options.overlapReads

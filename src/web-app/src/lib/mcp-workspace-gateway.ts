@@ -1,4 +1,4 @@
-import { externalHttpUrl } from "@epic/web-ui/links"
+import { openProviderLink } from "./mcp-link.ts"
 import { parseToolResult, PayloadMismatch, type Parser } from "@epic/web-ui/payload"
 import { readMcpTool } from "./mcp-read.ts"
 import { ReviewDecisionRejected, ReviewWriteRejected } from "./review-gateway.ts"
@@ -11,56 +11,9 @@ import {
   reviewCatalog, reviewMembership, settingsPages, settingsValues, workspaceContextSelection, workspaceIdentity,
 } from "./workspace-payloads.ts"
 import type { App } from "@modelcontextprotocol/ext-apps"
-import type { WorkspaceGateway, WorkspaceIdentity } from "./workspace-gateway.ts"
+import type { WorkspaceGateway } from "./workspace-gateway.ts"
+import type { WorkspaceSetupGateway } from "./workspace-entry.ts"
 
-export async function openProviderLink(app: Pick<App, "openLink">, url: string) {
-  const target = externalHttpUrl(url)
-  if (!target) throw new Error("Only HTTP and HTTPS links can be opened.")
-  const result = await app.openLink({ url: target })
-  if (result.isError) throw new Error("The host could not open this link.")
-}
-
-export interface WorkspaceContext {
-  authority: string
-  threadId?: string | null
-  projectId?: string | null
-}
-
-export interface WorkspaceContextSelection {
-  workspaceId: string | null
-  source: "thread" | "project" | null
-  context: WorkspaceContext | null
-  requiresConfirmation?: boolean
-  requestedWorkspaceId?: string | null
-}
-
-export type WorkspaceEntry = ({ mode: "workspace" } | { mode: "setup"; firstWorkspace: boolean; draftId: string }) & {
-  workspace?: WorkspaceIdentity
-  workspaces: WorkspaceIdentity[]
-  reviewsAvailable: boolean
-  context?: WorkspaceContext
-  selectionSource?: "thread" | "project" | "explicit" | null
-}
-
-export interface RepositoryFolderListing {
-  path: string
-  parent: string | null
-  folders: { name: string; path: string }[]
-}
-
-export interface WorkspaceRepositoryDraft {
-  path: string
-  name: string
-  shortKey: string
-}
-
-export interface WorkspaceSetupGateway {
-  linkWorkspaceContext: (workspaceId: string, context: WorkspaceContext, scope: "thread" | "project", signal?: AbortSignal, confirmed?: boolean) => Promise<WorkspaceContextSelection>
-  unlinkWorkspaceContext: (context: WorkspaceContext, scope: "thread" | "project", signal?: AbortSignal) => Promise<WorkspaceContextSelection>
-  resolveWorkspaceContext: (context: WorkspaceContext, signal?: AbortSignal) => Promise<WorkspaceContextSelection>
-  browseFolders: (path?: string, signal?: AbortSignal) => Promise<RepositoryFolderListing>
-  launchWorkspace: (draftId: string, name: string, repositories: WorkspaceRepositoryDraft[]) => Promise<WorkspaceIdentity>
-}
 
 function reviewWriteError(message: string, details?: unknown) {
   return details && typeof details === "object" && "writeOutcome" in details && details.writeOutcome === "Rejected"

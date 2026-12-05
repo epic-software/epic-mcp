@@ -113,6 +113,11 @@ test("an uncertain Flag decision blocks new verdicts and reconciles the exact re
   await expect(open).toBeVisible()
   await open.click()
   await expect(page.getByText(/Accepted by Reviewer/)).toBeVisible()
+  await page.getByRole("link", { name: "Open accepted Finding", exact: true }).click()
+  await expect(page).toHaveURL(/#review\/archive\/findings\/finding$/)
+  await page.getByRole("link", { name: "Archive", exact: true }).click()
+  await expect(page).toHaveURL(/#review\/archive$/)
+  await expect(open).toBeVisible()
 })
 
 

@@ -1068,10 +1068,10 @@ test("a successful Index reload replaces the previous catalog error", async ({ p
   await expect(app.getByRole("alert")).toHaveCount(0)
 })
 
-test("a failed default Workspace launch still lets the caller open Index", async ({ page }) => {
-  await page.goto("/epic-app.html?profile=recovery")
+for (const [profile, error] of [["recovery", "Workspace capability denied."], ["recovery-invalid", /unexpected data for Workspace entry/]] as const) test(`a failed default Workspace launch still lets the caller open Index (${profile})`, async ({ page }) => {
+  await page.goto(`/epic-app.html?profile=${profile}`)
   const app = page.frameLocator("iframe")
-  await expect(app.getByRole("alert")).toHaveText("Workspace capability denied.")
+  await expect(app.getByRole("alert")).toHaveText(error)
   await app.getByRole("combobox", { name: "Epic module" }).selectOption("index")
   await expect(app.getByRole("button", { name: "Create index" })).toBeEnabled()
 })

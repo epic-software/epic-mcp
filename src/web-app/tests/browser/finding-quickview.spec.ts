@@ -338,7 +338,7 @@ test("quickview controls compose evidence, navigate supplied versions and reset 
   await expect(preview).toContainText("Initial assessment before the comment was revised.")
   await expect(sheet.getByRole("button", { name: "Previous comment version" })).toBeDisabled()
   await sheet.getByRole("button", { name: "Next comment version" }).click()
-  await expect(preview).toContainText("Could we claim the submission atomically")
+  await expect(preview).toContainText("The submission handler charges")
   await expect(sheet.getByRole("button", { name: "Next comment version" })).toBeDisabled()
   await sheet.getByRole("button", { name: "Next finding", exact: true }).click()
   await expect(sheet.getByLabel("Lines:", { exact: true })).toHaveValue("")
@@ -351,8 +351,8 @@ test("quickview controls compose evidence, navigate supplied versions and reset 
   await expect(sheet).toHaveCount(0)
 })
 
-test("live findings without remarks retain the comment preview, provider source link and enabled publication", async ({ page }) => {
-  await page.goto("/finding-quickview.html?live")
+test("the revision supplies the comment preview, provider source link and enabled publication", async ({ page }) => {
+  await page.goto("/finding-quickview.html")
   await page.getByRole("button", { name: "Comment FND-001", exact: true }).click()
   const sheet = page.getByRole("dialog")
   await expect(sheet.getByLabel("Suggested comment preview")).toContainText("The submission handler charges")

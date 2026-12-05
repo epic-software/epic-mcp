@@ -7,7 +7,7 @@ import { patchRows, type ChangesNavigation } from "@/lib/repository-changes"
 import { Badge } from "@/components/ui/badge"
 import { Button } from "@/components/ui/button"
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select"
-import type { ChangedFile, ChangeLayer, RepositoryChangeList, RepositoryCommit, RepositoryComparison, RepositoryPatch, WorkspaceGateway, WorkspaceRepositoryIdentity } from "@/lib/workspace-gateway"
+import type { ChangedFile, ChangeLayer, RepositoryChangeList, RepositoryCommit, RepositoryComparison, RepositoryPatch, ChangesGateway, WorkspaceRepositoryIdentity } from "@/lib/workspace-gateway"
 import { cn } from "@/lib/utils"
 
 type Filter = "all" | "staged" | "unstaged"
@@ -34,7 +34,7 @@ function errorMessage(error: unknown, fallback: string) {
   return error instanceof Error ? error.message : fallback
 }
 
-export function ChangesPage({ gateway, repositories, onNavigationChange }: { gateway: WorkspaceGateway; repositories: WorkspaceRepositoryIdentity[]; onNavigationChange?: (navigation: ChangesNavigation | undefined) => void }) {
+export function ChangesPage({ gateway, repositories, onNavigationChange }: { gateway: ChangesGateway; repositories: WorkspaceRepositoryIdentity[]; onNavigationChange?: (navigation: ChangesNavigation | undefined) => void }) {
   const [repositoryId, setRepositoryId] = useState(repositories[0]?.id ?? "")
   const [comparison, setComparison] = useState<RepositoryComparison>("workingTree")
   const [refresh, setRefresh] = useState(0)
@@ -96,7 +96,7 @@ export function ChangesPage({ gateway, repositories, onNavigationChange }: { gat
 }
 
 function Comparison({ gateway, repositoryId, comparison, commit, filter, onFilterChange, onHeadChange }: {
-  gateway: WorkspaceGateway
+  gateway: ChangesGateway
   repositoryId: string
   comparison: RepositoryComparison
   commit?: string
@@ -179,7 +179,7 @@ const patchMessages: Record<Exclude<RepositoryPatch["state"], "text">, string> =
   directory: "This entry is an untracked directory.",
 }
 
-function Patch({ gateway, repositoryId, file, changes }: { gateway: WorkspaceGateway; repositoryId: string; file: ChangedFile; changes: RepositoryChangeList }) {
+function Patch({ gateway, repositoryId, file, changes }: { gateway: Pick<ChangesGateway, "readRepositoryPatch">; repositoryId: string; file: ChangedFile; changes: RepositoryChangeList }) {
   const [result, setResult] = useState<Result<RepositoryPatch>>()
 
   useEffect(() => {

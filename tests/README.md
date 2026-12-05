@@ -49,6 +49,8 @@
 
 ## Frontend recovery
 
+- Review lists and details resolve against one indexed snapshot. Archive lists resolved Flags. Finding comments use the selected revision and its captured excerpt.
+
 - Dossier saves with unconfirmed outcomes keep the exact draft through failed reloads. A successful scoped list that confirms a first save is absent restores editing. When reload finds a saved revision, it updates the editor, reader and list together.
 - Retaining a pull request can navigate only the workspace and repository list visit that started the write.
 - Retaining an external pull request is a separate action from loading its details. Detail retries use the identity returned by retention.
@@ -56,6 +58,7 @@
 
 - Switching Epic modules or leaving the Settings route retains its drafts and pending saves. The form keeps drafts editable during refresh, reconciles untouched fields with the server, and enables a full-form save only after a successful refresh. Dirty-field detection uses the same normalization as saving.
 - The shell shares one theme preference and host context across all modules.
+- An invalid nested Workspace launch leaves the enabled module switcher available so users can open Index.
 
 - A confirmed PR comment receipt survives stale detail and write responses. Definite tool rejection shows the reason and leaves the draft editable.
 - A successful Index navigation load clears a previous failure when the module becomes active again. The navigation tool returns workspace and index metadata. Opening sources or recovering an upload lists folders and document metadata only for the selected workspace and index.

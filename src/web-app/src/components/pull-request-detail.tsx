@@ -11,7 +11,7 @@ import { Card, CardContent, CardFooter, CardHeader, CardTitle } from "@/componen
 import { Collapsible, CollapsibleContent, CollapsibleTrigger } from "@/components/ui/collapsible"
 import { Separator } from "@/components/ui/separator"
 import { Tabs, TabsContent, TabsList, TabsTrigger, reviewTabClass, reviewTabCountClass, reviewTabListClass } from "@/components/ui/tabs"
-import type { PullRequestIdentity, RepositoryPullRequestDetail, WorkspaceGateway } from "@/lib/workspace-gateway"
+import type { PullRequestIdentity, RepositoryPullRequestDetail, PullRequestGateway } from "@/lib/workspace-gateway"
 import type { PullRequestSelection } from "@/lib/pull-request-loading"
 import { formatReviewDate } from "@/lib/finding-navigation"
 import { lineTotals, pullRequestReviewState, reviewerVote } from "@/viewmodels/pull-request-detail"
@@ -32,7 +32,7 @@ function LineCount({ value, kind, sign }: { value: number | null; kind: string; 
 
 function PullRequestDetailContent({ detail, openLink }: {
   detail: RepositoryPullRequestDetail
-  openLink: WorkspaceGateway["openExternalLink"]
+  openLink: PullRequestGateway["openExternalLink"]
 }) {
   const data = detail.details
   const pull = data.summary
@@ -175,7 +175,7 @@ function PullRequestDetailContent({ detail, openLink }: {
 }
 
 export function PullRequestDetailPage({ gateway, repositoryId, identity, selection }: {
-  gateway: WorkspaceGateway
+  gateway: Pick<PullRequestGateway, "openExternalLink" | "readPullRequestDetail">
   repositoryId: string
   identity: PullRequestIdentity
   selection?: PullRequestSelection

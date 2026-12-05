@@ -1,25 +1,23 @@
 import { Fragment, useId, useRef, useState, type FormEvent } from "react"
-import type { App } from "@modelcontextprotocol/ext-apps"
 import { ProviderLink } from "@/components/provider-link"
 import { externalHttpUrl } from "@epic/web-ui/links"
 import { Button } from "@/components/ui/button"
 import { Input } from "@/components/ui/input"
 import { Label } from "@/components/ui/label"
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select"
-import { openProviderLink } from "@/lib/mcp-workspace-gateway"
-import { callDesigner, useDesignerData } from "./designer-gateway"
+import { type DesignerGateway, useDesignerData } from "./designer-gateway"
 import type { WorkItem, WorkItemReference } from "./designer-payloads"
 import type { ScenarioScope } from "./scenario-model"
 
-function WorkItemLink({ app, item }: { app: App; item: WorkItem }) {
+function WorkItemLink({ gateway, item }: { gateway: DesignerGateway; item: WorkItem }) {
   const url = externalHttpUrl(item.url)
   if (!url) return item.displayKey
-  return <ProviderLink url={url} title={item.title} inline openLink={value => openProviderLink(app, value)}>
+  return <ProviderLink url={url} title={item.title} inline openLink={gateway.openLink}>
     {item.displayKey}
   </ProviderLink>
 }
 
-export function ReferencedWorkItems({ app, references }: { app: App; references?: WorkItemReference[] }) {
+export function ReferencedWorkItems({ gateway, references }: { gateway: DesignerGateway; references?: WorkItemReference[] }) {
   const items = (references ?? []).flatMap(reference => reference.item ? [{ id: reference.referenceId, item: reference.item }] : [])
   if (!items.length) return null
 
@@ -27,15 +25,15 @@ export function ReferencedWorkItems({ app, references }: { app: App; references?
     Referenced work-items:{" "}
     {items.map(({ id, item }, index) => <Fragment key={id}>
       {index > 0 && ", "}
-      <WorkItemLink app={app} item={item} />
+      <WorkItemLink gateway={gateway} item={item} />
     </Fragment>)}
   </div>
 }
 
-export function useScenarioWorkItems(app: App, scope: ScenarioScope, scenarioId: string, enabled: boolean) {
+export function useScenarioWorkItems(gateway: DesignerGateway, scope: ScenarioScope, scenarioId: string, enabled: boolean) {
   const args = { ...scope, scenarioId }
-  const [result, setResult] = useDesignerData(app, "designer_scenario_work_item_list", args, { enabled })
-  const [providers] = useDesignerData(app, "designer_work_item_provider_list", { workspaceId: scope.workspaceId }, { enabled })
+  const [result, setResult] = useDesignerData(gateway, "scenarioWorkItems", args, { enabled })
+  const [providers] = useDesignerData(gateway, "workItemProviders", { workspaceId: scope.workspaceId }, { enabled })
   const connections = providers?.data?.connections ?? []
   const [selectedConnection, setSelectedConnection] = useState("")
   const providerConnectionId = selectedConnection || (connections.length === 1 ? connections[0].id : "")
@@ -64,7 +62,7 @@ export function useScenarioWorkItems(app: App, scope: ScenarioScope, scenarioId:
     if (!result?.data || !providerConnectionId || !locator.trim()) return
     const previous = result.data.references
     await save(async () => {
-      const reference = await callDesigner(app, "designer_scenario_work_item_link", { ...args, providerConnectionId, locator })
+      const reference = await gateway.call("linkScenarioWorkItem", { ...args, providerConnectionId, locator })
       setLocator("")
       if (previous.some(row => row.referenceId === reference.referenceId)) {
         setResult(current => ({ data: { references: (current?.data?.references ?? previous)
@@ -74,7 +72,7 @@ export function useScenarioWorkItems(app: App, scope: ScenarioScope, scenarioId:
 
       // Only the service can place a new row among references with unavailable metadata.
       try {
-        setResult({ data: await callDesigner(app, "designer_scenario_work_item_list", args) })
+        setResult({ data: await gateway.call("scenarioWorkItems", args) })
       } catch {
         setError("Work item linked. Refresh Designer to reload the list.")
       }
@@ -85,7 +83,7 @@ export function useScenarioWorkItems(app: App, scope: ScenarioScope, scenarioId:
     if (!result?.data) return
     const previous = result.data.references
     await save(async () => {
-      await callDesigner(app, "designer_scenario_work_item_unlink", { ...args, referenceId })
+      await gateway.call("unlinkScenarioWorkItem", { ...args, referenceId })
       setResult(current => ({ data: { references: (current?.data?.references ?? previous).filter(item => item.referenceId !== referenceId) } }))
     }, "Could not remove the work-item link.")
   }
@@ -93,7 +91,7 @@ export function useScenarioWorkItems(app: App, scope: ScenarioScope, scenarioId:
   return { result, providers, connections, providerConnectionId, setSelectedConnection, locator, setLocator, saving, error, link, unlink }
 }
 
-export function ScenarioWorkItems({ app, workItems }: { app: App; workItems: ReturnType<typeof useScenarioWorkItems> }) {
+export function ScenarioWorkItems({ gateway, workItems }: { gateway: DesignerGateway; workItems: ReturnType<typeof useScenarioWorkItems> }) {
   const { result, providers, connections, providerConnectionId, setSelectedConnection, locator, setLocator, saving, error, link, unlink } = workItems
   const inputId = useId()
 
@@ -105,7 +103,7 @@ export function ScenarioWorkItems({ app, workItems }: { app: App; workItems: Ret
       {result.data.references.map(reference => <li key={reference.referenceId} className="flex flex-wrap items-start justify-between gap-2 px-4 py-3 text-sm">
         <div className="min-w-0 flex-1 basis-40 space-y-1">
           {reference.item ? <>
-            <WorkItemLink app={app} item={reference.item} />
+            <WorkItemLink gateway={gateway} item={reference.item} />
             <span className="ms-2 wrap-anywhere text-muted-foreground">{reference.item.organization}</span>
             <p className="wrap-anywhere">{reference.item.title}</p>
           </> : <p className="text-muted-foreground">Work item unavailable</p>}

@@ -5,9 +5,9 @@ import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card"
 import { Input } from "@/components/ui/input"
 import { Textarea } from "@/components/ui/textarea"
 import { editableSettingsValues, settingsValidationError } from "@/lib/settings-values"
-import type { SettingsPageDefinition, SettingsValues, WorkspaceGateway } from "@/lib/workspace-gateway"
+import type { SettingsPageDefinition, SettingsValues, SettingsGateway } from "@/lib/workspace-gateway"
 
-type Gateway = Pick<WorkspaceGateway, "getSettingsPage" | "saveSettingsPage">
+type Gateway = Pick<SettingsGateway, "getSettingsPage" | "saveSettingsPage">
 export function SettingsPageForm({ page, gateway, onSavingChange }: { page: SettingsPageDefinition; gateway: Gateway; onSavingChange: (saving: boolean) => void }) {
   const [original, setOriginal] = useState<SettingsValues>()
   const [values, setValues] = useState<SettingsValues>({})
