@@ -16,6 +16,13 @@ internal sealed class ServerProcess : IAsyncDisposable
     public static string Repository => Epic.Testing.RepositoryPaths.Root;
     public static string PublishRoot => Path.Combine(PreparedPackages.Root, "epic");
     public static string FixtureRoot => Path.Combine(PreparedPackages.Root, "fixtures");
+
+    /// <summary>
+    /// Declares the MCP Apps extension, as a client that renders the Epic app view does.
+    /// </summary>
+    /// <remarks>The host lists and runs tools declared for the app view alone only for such a client.</remarks>
+    public static ClientCapabilities AppsClient { get; } = JsonSerializer.Deserialize<ClientCapabilities>(
+        """{"extensions":{"io.modelcontextprotocol/ui":{"mimeTypes":["text/html;profile=mcp-app"]}}}""")!;
     public static string Dotnet { get; } = Path.GetFullPath(Path.Combine(RuntimeEnvironment.GetRuntimeDirectory(), "..", "..", "..",
         OperatingSystem.IsWindows() ? "dotnet.exe" : "dotnet"));
     public McpClient Client { get; private set; } = null!;

@@ -97,9 +97,15 @@ public sealed class WorkspaceAppTests
         }
         McpClientTool workItem = await Assert.That(tools.Where(tool => tool.Name == "open_work_item")).HasSingleItem();
         await Assert.That(workItem.ProtocolTool.Meta?["ui"]).IsNull();
-        foreach (McpClientTool? tool in tools.Where(tool => tool.Name is not ("epic_open" or "workspace_open" or "create_workspace" or "open_work_item" or "workspace_catalog" or "workspace_context_resolve" or "workspace_context_link" or "workspace_context_unlink")))
+        // A client without MCP Apps hands every listed tool to the model, so the app-only tools are neither listed nor callable.
+        await Assert.That(tools.Select(tool => tool.Name).Order(StringComparer.Ordinal)).IsEquivalentTo(new[] { "create_workspace", "epic_open", "open_work_item",
+            "workspace_context_link", "workspace_context_resolve", "workspace_context_unlink", "workspace_open" }, CollectionOrdering.Matching);
+        foreach (var appTool in new[] { "settings_pages_list", "settings_page_save", "workspace_browse_folders", "workspace_launch", "repository_changes_list" })
         {
-            await Assert.That((tool.ProtocolTool.Meta!["ui"]!["visibility"]!.AsArray().Single())!.GetValue<string>()).IsEqualTo("app");
+            CallToolResult refused = await server.Client.CallToolAsync(appTool);
+            await Assert.That(refused.IsError).IsTrue();
+            await Assert.That(((await Assert.That(refused.Content.Single()).IsTypeOf<TextContentBlock>())!).Text)
+                .IsEqualTo($"'{appTool}' is available only inside the Epic app view. This client did not declare MCP Apps support, so the tool is not offered here.");
         }
 
         CallToolResult launch = await server.Client.CallToolAsync("workspace_open");
@@ -140,7 +146,7 @@ public sealed class WorkspaceAppTests
         // Arrange
 
         // Act
-        await using ServerProcess server = await ServerProcess.StartAsync(selection, Sut);
+        await using ServerProcess server = await ServerProcess.StartAsync(selection, Sut, capabilities: s_apps);
 
         // Assert
         if (selection == "workspace")
