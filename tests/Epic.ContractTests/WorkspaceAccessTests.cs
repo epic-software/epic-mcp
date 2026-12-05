@@ -329,13 +329,15 @@ public sealed class WorkspaceAccessTests : IDisposable
         // Assert
         await Assert.That(actual).IsEqualTo(arranged.Permitted);
         await Assert.That((catalog.Indexes.Single()).WorkspaceId).IsEqualTo(arranged.Permitted);
-        await Assert.That((catalog.Folders.Single()).WorkspaceId).IsEqualTo(arranged.Permitted);
-        await Assert.That((catalog.Documents.Single()).Id).IsEqualTo(permittedDocument);
+        IndexSources sources = subject.Catalogs.Sources(arranged.Permitted, "research");
+        await Assert.That((sources.Folders.Single()).WorkspaceId).IsEqualTo(arranged.Permitted);
+        await Assert.That((sources.Documents.Single()).Id).IsEqualTo(permittedDocument);
+        await Assert.That(() => subject.Catalogs.Sources(arranged.Hidden, "research")).ThrowsExactly<ArgumentException>();
         await Assert.That(subject.Documents.ReadMarkdown(arranged.Permitted, "research", permittedDocument)).IsEqualTo("# Permitted.md\n");
         await Assert.That(() => subject.Documents.ReadMarkdown(arranged.Hidden, "research", hiddenDocument)).ThrowsExactly<ArgumentException>();
         await Assert.That(() => subject.Catalogs.CreateIndex(arranged.Hidden, "other", "Other", "", CancellationToken.None)).ThrowsExactly<ArgumentException>();
         await Assert.That(() => subject.Dossiers.ListDossiers(arranged.Hidden, "research")).ThrowsExactly<ArgumentException>();
-        await Assert.That(open.Catalogs.Catalog().Documents.Count).IsEqualTo(2);
+        await Assert.That((open.Catalogs.Sources(arranged.Hidden, "research").Documents.Single()).Id).IsEqualTo(hiddenDocument);
     }
 
     [Test]

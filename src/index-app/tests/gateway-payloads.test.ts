@@ -16,7 +16,8 @@ const index = { workspaceId: "workspace", shortKey: "KB", title: "Knowledge", de
 const folder = { id: "folder", workspaceId: "workspace", indexKey: "KB", name: "Sources" }
 
 const valid: Record<string, unknown> = {
-  index_catalog: { workspaces: [{ id: "workspace", code: "WS", name: "Workspace" }], indexes: [index], folders: [folder],
+  index_catalog: { workspaces: [{ id: "workspace", code: "WS", name: "Workspace" }], indexes: [index] },
+  index_sources: { folders: [folder],
     documents: [{ id: "abcdefgh", folderId: "folder", title: "Evidence", description: "", size: 8, originalFileName: "Evidence.md" }] },
   index_document_read: { markdown: "# Evidence" },
   index_dossier_list: { dossiers: [entry] },
@@ -47,6 +48,7 @@ const valid: Record<string, unknown> = {
 type Gateway = ReturnType<typeof createIndexGateway>
 const operations: Record<string, (gateway: Gateway) => Promise<unknown>> = {
   index_catalog: gateway => gateway.call("catalog"),
+  index_sources: gateway => gateway.call("sources", { workspaceId: "workspace", shortKey: "KB" }),
   index_document_read: gateway => gateway.call("read"),
   index_dossier_list: gateway => gateway.call("dossiers"),
   index_dossier_read: gateway => gateway.call("dossier"),
@@ -95,7 +97,7 @@ test("every Index result the server sends today is accepted unchanged, including
 const mismatches: [tool: string, path: string, value: unknown, message: RegExp][] = [
   ["index_catalog", "indexes", undefined, /index_catalog: indexes must be a list, received nothing/],
   ["index_catalog", "workspaces.0.code", null, /index_catalog: workspaces\[0\]\.code must be text, received null/],
-  ["index_catalog", "documents.0.folderId", 7, /documents\[0\]\.folderId must be text, received 7/],
+  ["index_sources", "documents.0.folderId", 7, /documents\[0\]\.folderId must be text, received 7/],
   ["index_document_read", "markdown", null, /index_document_read: markdown must be text, received null/],
   ["index_dossier_list", "dossiers.0.revisionId", undefined, /index_dossier_list: dossiers\[0\]\.revisionId must be text, received nothing/],
   ["index_dossier_read", "dossier", "dossier", /index_dossier_read: dossier must be an object, received "dossier"/],

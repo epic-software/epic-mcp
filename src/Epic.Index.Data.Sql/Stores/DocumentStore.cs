@@ -87,23 +87,13 @@ internal sealed class DocumentStore(IndexDbContext db)
     }
 
     /// <summary>
-    /// Lists documents by title, without their bytes.
+    /// Lists source metadata of the selected index by title.
     /// </summary>
-    /// <param name="workspaces">The workspaces to list for, or null for every workspace.</param>
-    /// <returns>The documents in title order, then identity order.</returns>
-    internal IndexDocument[] List(IReadOnlyCollection<Guid>? workspaces)
-    {
-        IQueryable<IndexDocumentRow> documents = db.IndexDocuments;
-        if (workspaces is not null)
-        {
-            Guid[] allowed = workspaces.ToArray();
-            documents = documents.Where(row => allowed.Contains(row.WorkspaceId));
-        }
-
-        return documents.OrderBy(row => row.Title).ThenBy(row => row.DocumentId)
-            .Select(row => new IndexDocument(row.DocumentId, row.FolderId, row.Title, row.Description,
-                row.Size, row.OriginalFileName)).ToArray();
-    }
+    internal IndexDocument[] List(Guid workspace, string shortKey) => db.IndexDocuments
+        .Where(row => row.WorkspaceId == workspace && row.IndexKey == shortKey)
+        .OrderBy(row => row.Title).ThenBy(row => row.DocumentId)
+        .Select(row => new IndexDocument(row.DocumentId, row.FolderId, row.Title, row.Description,
+            row.Size, row.OriginalFileName)).ToArray();
 
     /// <summary>
     /// Tells whether an index holds every document of a list.

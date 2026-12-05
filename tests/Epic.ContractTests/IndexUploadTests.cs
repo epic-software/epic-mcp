@@ -46,7 +46,7 @@ public sealed class IndexUploadTests : IDisposable
             await Assert.That(retry.Created).IsFalse();
         }
         await Assert.That(restarted.Documents.ReadMarkdown(workspace, "research", saved.DocumentId)).IsEqualTo(Markdown);
-        await Assert.That((restarted.Catalogs.Catalog().Documents.Single()).Title).IsEqualTo("New title");
+        await Assert.That((restarted.Catalogs.Sources(workspace, "research").Documents.Single()).Title).IsEqualTo("New title");
         await using EpicDbContext db = EpicDbContextFactory.Create(path);
         await Assert.That(await db.Database.SqlQueryRaw<int>("SELECT count(*) AS Value FROM IndexDocuments").SingleAsync()).IsEqualTo(1);
         await Assert.That(await db.Database.SqlQueryRaw<int>("SELECT count(*) AS Value FROM IndexUploadReceipts").SingleAsync()).IsEqualTo(1);
@@ -74,7 +74,7 @@ public sealed class IndexUploadTests : IDisposable
         // Assert
         IndexConflictException failure = (await Assert.That(act).ThrowsExactly<IndexConflictException>())!;
         await Assert.That(failure.Message).Contains("different request");
-        await Assert.That((documents.Catalogs.Catalog().Documents.Single()).Id).IsEqualTo(saved.DocumentId);
+        await Assert.That((documents.Catalogs.Sources(workspace, "research").Documents.Single()).Id).IsEqualTo(saved.DocumentId);
         await Assert.That(await db.Database.SqlQueryRaw<int>("SELECT count(*) AS Value FROM IndexUploadReceipts").SingleAsync()).IsEqualTo(1);
     }
 
@@ -140,7 +140,7 @@ public sealed class IndexUploadTests : IDisposable
         await Assert.That(actual.Receipt).IsEqualTo(expected);
         await Assert.That(actual.Created).IsFalse();
         await Assert.That(documents.Documents.ReadMarkdown(workspace, "research", actual.Receipt.DocumentId)).IsEqualTo(Markdown);
-        await Assert.That(documents.Catalogs.Catalog().Documents).HasSingleItem();
+        await Assert.That(documents.Catalogs.Sources(workspace, "research").Documents).HasSingleItem();
     }
 
     [Test]
@@ -161,12 +161,12 @@ public sealed class IndexUploadTests : IDisposable
 
         // Assert
         await Assert.That(act).ThrowsExactly<IndexStorageException>();
-        await Assert.That(documents.Catalogs.Catalog().Documents).IsEmpty();
+        await Assert.That(documents.Catalogs.Sources(workspace, "research").Documents).IsEmpty();
         await Assert.That(await db.Database.SqlQueryRaw<int>("SELECT count(*) AS Value FROM IndexDocumentPayloads").SingleAsync()).IsEqualTo(0);
         await Assert.That(await db.Database.SqlQueryRaw<int>("SELECT count(*) AS Value FROM IndexUploadReceipts").SingleAsync()).IsEqualTo(0);
         await db.Database.ExecuteSqlRawAsync("DROP TRIGGER fail_receipt");
         UploadReceipt saved = documents.Documents.Upload(new(operation, new(workspace, "research"), folder, "Evidence.md", Encode(Markdown), null, null), CancellationToken.None).Receipt;
-        await Assert.That((documents.Catalogs.Catalog().Documents.Single()).Id).IsEqualTo(saved.DocumentId);
+        await Assert.That((documents.Catalogs.Sources(workspace, "research").Documents.Single()).Id).IsEqualTo(saved.DocumentId);
     }
 
     [Test]
@@ -191,7 +191,7 @@ public sealed class IndexUploadTests : IDisposable
         await Assert.That(actual).IsTypeOf<UploadStoreResult.IdentityCollision>();
         UploadReceipt retried = documents.Documents.Upload(new(operation, new(workspace, "research"), folder, "Other.md", Encode("Other"), null, null), CancellationToken.None).Receipt;
         await Assert.That(retried.DocumentId).IsNotEqualTo(saved.DocumentId);
-        await Assert.That(documents.Catalogs.Catalog().Documents.Count).IsEqualTo(2);
+        await Assert.That(documents.Catalogs.Sources(workspace, "research").Documents.Count).IsEqualTo(2);
     }
 
     [Test]
@@ -206,7 +206,7 @@ public sealed class IndexUploadTests : IDisposable
 
         // Assert
         await Assert.That(act).ThrowsExactly<ArgumentException>();
-        await Assert.That(documents.Catalogs.Catalog().Documents).IsEmpty();
+        await Assert.That(documents.Catalogs.Sources(workspace, "research").Documents).IsEmpty();
     }
 
     private static string Encode(string markdown) => Convert.ToBase64String(Encoding.UTF8.GetBytes(markdown));

@@ -1,4 +1,4 @@
-import { useEffect, useState, type ReactNode } from "react"
+import { useCallback, useEffect, useRef, useState, type ReactNode } from "react"
 import { FileText, FolderOpen, Plus, Search } from "lucide-react"
 import { Alert, AlertDescription } from "@epic/web-ui/components/alert"
 import { Button } from "@epic/web-ui/components/button"
@@ -11,7 +11,7 @@ import type { DossierUploadDraft } from "./dossier-upload"
 import { IndexLayout, type WorkspaceNavigation } from "./index-layout"
 import { newDossier, newPage, type DossierDraft, type DossierEntry, type DossierRead, type DossierScope } from "./dossier-model"
 import type { IndexGateway } from "./gateway"
-import { indexDocuments, indexKey, type IndexCatalog, type KnowledgeIndex, type Workspace } from "./index-navigation"
+import { indexDocuments, indexKey, type IndexScope, type IndexSources, type KnowledgeIndex, type Workspace } from "./index-navigation"
 
 function message(failure: unknown) {
   return failure instanceof Error ? failure.message : "Could not complete the dossier operation."
@@ -21,57 +21,89 @@ function scope(index: KnowledgeIndex, dossierId: string): DossierScope {
   return { workspaceId: index.workspaceId, shortKey: index.shortKey, dossierId }
 }
 
-type IndexDossiers = { index: KnowledgeIndex } & ({ dossiers: DossierEntry[] } | { error: string })
+type IndexDossiers = { state: "loading" } | { state: "failed"; error: string } | { state: "ready"; dossiers: DossierEntry[] }
 
-export function DossierPanel({ sidebar, workspace, workspaceNavigation, activeIndex, indexes, catalog, gateway, uploads, onUploadChange, onHome, onIndex, onSources, refreshCatalog, onEditingChange }: {
+export function DossierPanel({ sidebar, workspace, workspaceNavigation, activeIndex, indexes, sources, gateway, uploads, onUploadChange, onHome, onIndex, onSources, refreshSources, onEditingChange }: {
   sidebar: ReactNode
   workspace: Workspace
   workspaceNavigation: WorkspaceNavigation
   activeIndex?: KnowledgeIndex
   indexes: KnowledgeIndex[]
-  catalog: IndexCatalog
+  sources: ReadonlyMap<string, IndexSources>
   gateway: IndexGateway
   uploads: ReadonlyMap<string, DossierUploadDraft>
   onUploadChange: (key: string, draft: DossierUploadDraft | undefined) => void
   onHome: () => void
   onIndex: (index: KnowledgeIndex) => void
   onSources: (index: KnowledgeIndex) => void
-  refreshCatalog: () => Promise<void>
+  refreshSources: (index: IndexScope) => Promise<void>
   onEditingChange?: (editing: boolean) => void
 }) {
   const { call } = gateway
-  const [groups, setGroups] = useState<IndexDossiers[]>()
+  const [groups, setGroups] = useState<ReadonlyMap<string, IndexDossiers>>(() => new Map())
+  const groupReads = useRef(new Map<string, AbortController>())
   const [opened, setOpened] = useState<{ index: KnowledgeIndex; view: DossierRead }>()
   const [draft, setDraft] = useState<{ index: KnowledgeIndex; value: DossierDraft; focusPageId?: string }>()
   const [query, setQuery] = useState("")
   const [busy, setBusy] = useState(false)
   const [error, setError] = useState("")
-  const [attempt, setAttempt] = useState(0)
   const workspaceCrumb = { ...workspaceNavigation, disabled: busy || workspaceNavigation.disabled }
 
   const editing = Boolean(draft)
   useEffect(() => onEditingChange?.(editing), [editing, onEditingChange])
 
-  // biome-ignore lint/correctness/useExhaustiveDependencies(attempt): A retry reloads the same dossier list.
-  useEffect(() => {
+  const readGroup = useCallback(async (index: KnowledgeIndex) => {
+    const key = indexKey(index)
+    groupReads.current.get(key)?.abort()
     const abort = new AbortController()
-    void Promise.all(indexes.map(async (index): Promise<IndexDossiers> => {
-      const { workspaceId, shortKey } = index
-      try {
-        const { dossiers } = await call("dossiers", { workspaceId, shortKey }, abort.signal)
-        return { index, dossiers }
-      } catch (failure) {
-        return { index, error: message(failure) }
-      }
-    })).then((result) => { if (!abort.signal.aborted) setGroups(result) })
-    return () => abort.abort()
-  }, [call, indexes, attempt])
+    groupReads.current.set(key, abort)
+    setGroups(current => current.get(key)?.state === "ready" ? current : new Map(current).set(key, { state: "loading" }))
+    function settle(result: IndexDossiers) {
+      if (!abort.signal.aborted) setGroups(current => new Map(current).set(key, result))
+    }
+    try {
+      const { dossiers } = await call("dossiers", { workspaceId: index.workspaceId, shortKey: index.shortKey }, abort.signal)
+      settle({ state: "ready", dossiers })
+    } catch (failure) {
+      settle({ state: "failed", error: message(failure) })
+    } finally {
+      if (groupReads.current.get(key) === abort) groupReads.current.delete(key)
+    }
+  }, [call])
+
+  useEffect(() => {
+    const reads = groupReads.current
+    for (const index of indexes) void readGroup(index)
+    return () => {
+      for (const abort of reads.values()) abort.abort()
+      reads.clear()
+    }
+  }, [indexes, readGroup])
+
+  async function ensureSources(index: KnowledgeIndex) {
+    if (!sources.has(indexKey(index))) await refreshSources(index)
+  }
+
+  async function create(index: KnowledgeIndex) {
+    setError("")
+    setBusy(true)
+    try {
+      await ensureSources(index)
+      setDraft({ index, value: newDossier() })
+    } catch (failure) {
+      setError(message(failure))
+    } finally {
+      setBusy(false)
+    }
+  }
 
   async function open(index: KnowledgeIndex, entry: DossierEntry) {
     setError("")
     setBusy(true)
     try {
-      const view = await call("dossier", { ...scope(index, entry.id), revisionId: entry.revisionId })
+      const [view] = await Promise.all([
+        call("dossier", { ...scope(index, entry.id), revisionId: entry.revisionId }), ensureSources(index),
+      ])
       setOpened({ index, view })
     } catch (failure) {
       setError(message(failure))
@@ -84,7 +116,7 @@ export function DossierPanel({ sidebar, workspace, workspaceNavigation, activeIn
     setError("")
     setBusy(true)
     try {
-      const value = await call("dossierEdit", scope(index, entry.id))
+      const [value] = await Promise.all([call("dossierEdit", scope(index, entry.id)), ensureSources(index)])
       const page = newPageParent !== undefined ? newPage() : undefined
       setDraft(page
         ? { index, value: { ...value, subpages: [...value.subpages, { page, parentPageId: newPageParent }] }, focusPageId: page.id }
@@ -126,10 +158,14 @@ export function DossierPanel({ sidebar, workspace, workspaceNavigation, activeIn
   }
 
   function rememberEntry(index: KnowledgeIndex, saved: DossierEntry) {
-    setGroups((current) => current?.map((group) => indexKey(group.index) === indexKey(index) && "dossiers" in group
-      ? { index, dossiers: [...group.dossiers.filter((entry) => entry.id !== saved.id), saved]
-        .sort((left, right) => left.title.localeCompare(right.title)) }
-      : group))
+    const key = indexKey(index)
+    groupReads.current.get(key)?.abort()
+    setGroups(current => {
+      const group = current.get(key)
+      const entries = group?.state === "ready" ? group.dossiers.filter(entry => entry.id !== saved.id) : []
+      return new Map(current).set(key, { state: "ready", dossiers: [...entries, saved]
+        .sort((left, right) => left.title.localeCompare(right.title)) })
+    })
   }
 
   function remember(index: KnowledgeIndex, view: DossierRead) {
@@ -140,7 +176,7 @@ export function DossierPanel({ sidebar, workspace, workspaceNavigation, activeIn
   async function refreshDossier(index: KnowledgeIndex, dossierId: string) {
     setError("")
     const [read, refreshed] = await Promise.allSettled([
-      call("dossier", scope(index, dossierId)), refreshCatalog(),
+      call("dossier", scope(index, dossierId)), refreshSources(index),
     ])
     if (read.status === "fulfilled") remember(index, read.value)
     else setError(message(read.reason))
@@ -151,14 +187,14 @@ export function DossierPanel({ sidebar, workspace, workspaceNavigation, activeIn
     crumbs={[{ title: draft.index.title, onSelect: () => onIndex(draft.index), disabled: true },
       { title: draft.value.title || "Create dossier" }]}>
     <section className="mx-auto max-w-4xl px-5 py-6">
-      <DossierEditor initial={draft.value} focusPageId={draft.focusPageId} documents={indexDocuments(catalog, draft.index).documents}
+      <DossierEditor initial={draft.value} focusPageId={draft.focusPageId} documents={indexDocuments(sources.get(indexKey(draft.index)), draft.index).documents}
         onSave={(next) => save(draft.index, next)} onSaved={(receipt) => saved(draft.index, receipt)} onCancel={() => setDraft(undefined)} />
     </section>
   </IndexLayout>
 
   if (opened) {
     const { index, view } = opened
-    const { folders, documents } = indexDocuments(catalog, index)
+    const { folders, documents } = indexDocuments(sources.get(indexKey(index)), index)
     const uploadKey = indexKey(index) + "/" + view.dossier.id
     return <DossierReader key={uploadKey} view={view} indexTitle={index.title}
       workspaceNavigation={workspaceCrumb} scope={scope(index, view.dossier.id)}
@@ -173,7 +209,10 @@ export function DossierPanel({ sidebar, workspace, workspaceNavigation, activeIn
     <Alert variant="destructive" role="alert"><AlertDescription>{error}</AlertDescription></Alert>
 
   const term = query.trim().toLowerCase()
-  const count = groups?.reduce((total, group) => total + ("dossiers" in group ? group.dossiers.length : 0), 0)
+  const count = indexes.reduce((total, index) => {
+    const group = groups.get(indexKey(index))
+    return total + (group?.state === "ready" ? group.dossiers.length : 0)
+  }, 0)
 
   return <IndexLayout sidebar={sidebar} onHome={onHome} workspaceNavigation={workspaceCrumb}
     crumbs={[{ title: activeIndex?.title ?? "Dashboard" }]}>
@@ -186,11 +225,11 @@ export function DossierPanel({ sidebar, workspace, workspaceNavigation, activeIn
             <Input type="search" aria-label="Search dossiers" placeholder="Search dossiers…" className="ps-9"
               value={query} onChange={(event) => setQuery(event.target.value)} />
           </div>
-          {count !== undefined && <span className="shrink-0 text-xs text-muted-foreground">{count} {count === 1 ? "dossier" : "dossiers"}</span>}
+          {count > 0 && <span className="shrink-0 text-xs text-muted-foreground">{count} {count === 1 ? "dossier" : "dossiers"}</span>}
         </div>
-        {groups ? groups.map((group) => {
-          const { index } = group
-          const visible = "dossiers" in group ? group.dossiers.filter(({ title, description }) =>
+        {indexes.map(index => {
+          const group = groups.get(indexKey(index))
+          const visible = group?.state === "ready" ? group.dossiers.filter(({ title, description }) =>
             title.toLowerCase().includes(term) || (description ?? "").toLowerCase().includes(term)) : []
           return <section key={indexKey(index)} aria-label={index.title}>
             <div className="flex flex-wrap items-center justify-between gap-2 border-b bg-muted/30 px-5 py-2">
@@ -199,19 +238,15 @@ export function DossierPanel({ sidebar, workspace, workspaceNavigation, activeIn
                 <Button type="button" size="sm" variant="ghost" disabled={busy} onClick={() => onSources(index)}>
                   <FolderOpen aria-hidden /> Sources
                 </Button>
-                <Button type="button" size="sm" variant="outline" disabled={busy || "error" in group} onClick={() => {
-                  setError("")
-                  setDraft({ index, value: newDossier() })
-                }}><Plus aria-hidden /> Create dossier</Button>
+                <Button type="button" size="sm" variant="outline" disabled={busy || group?.state !== "ready"}
+                  onClick={() => void create(index)}><Plus aria-hidden /> Create dossier</Button>
               </div>
             </div>
-            {"error" in group ? <div className="space-y-3 border-b px-5 py-4">
-              <Alert variant="destructive" role="alert"><AlertDescription>{group.error}</AlertDescription></Alert>
-              <Button type="button" variant="outline" size="sm" disabled={busy} onClick={() => {
-                setGroups(undefined)
-                setAttempt((value) => value + 1)
-              }}>Try again</Button>
-            </div> : visible.length ? <ul>{visible.map((entry) => <li key={entry.id} className="border-b">
+            {!group || group.state === "loading" ? <p role="status" className="px-5 py-4 text-sm text-muted-foreground">Loading dossiers…</p>
+              : group.state === "failed" ? <div className="space-y-3 border-b px-5 py-4">
+                <Alert variant="destructive" role="alert"><AlertDescription>{group.error}</AlertDescription></Alert>
+                <Button type="button" variant="outline" size="sm" disabled={busy} onClick={() => void readGroup(index)}>Try again</Button>
+              </div> : visible.length ? <ul>{visible.map((entry) => <li key={entry.id} className="border-b">
               <Button type="button" variant="ghost" disabled={busy} onClick={() => void open(index, entry)}
                 className="h-auto w-full justify-start gap-3 rounded-none px-5 py-3.5 text-start whitespace-normal">
                 <span className="flex size-9 shrink-0 items-center justify-center rounded-full border bg-background text-muted-foreground">
@@ -226,7 +261,7 @@ export function DossierPanel({ sidebar, workspace, workspaceNavigation, activeIn
               {term && group.dossiers.length > 0 ? "No dossiers match your search." : "This index has no dossiers yet."}
             </p>}
           </section>
-        }) : <p role="status" className="px-5 py-4 text-sm text-muted-foreground">Loading dossiers…</p>}
+        })}
       </>}
     </section>
   </IndexLayout>

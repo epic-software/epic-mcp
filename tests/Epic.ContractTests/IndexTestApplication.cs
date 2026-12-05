@@ -29,7 +29,7 @@ internal sealed class IndexTestApplication(IndexTestStore store)
                 services.AddSingleton(Authorization);
             }, name, arguments, token).GetAwaiter().GetResult();
 
-        internal CallToolResult Catalog() => Call("index_catalog", new { });
+        internal CallToolResult Sources(Guid workspaceId, string shortKey) => Call("index_sources", new { workspaceId, shortKey });
         internal CallToolResult Read(Guid workspaceId, string shortKey, string documentId) =>
             Call("index_document_read", new { workspaceId, shortKey, documentId });
         internal CallToolResult Upload(Guid uploadId, Guid workspaceId, string shortKey, Guid folderId,

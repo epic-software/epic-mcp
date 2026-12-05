@@ -37,22 +37,12 @@ internal sealed class FolderStore(IndexDbContext db)
     }
 
     /// <summary>
-    /// Lists folders by name.
+    /// Lists the selected index's folders by name.
     /// </summary>
-    /// <param name="workspaces">The workspaces to list for, or null for every workspace.</param>
-    /// <returns>The folders in name order, then identity order.</returns>
-    internal IndexFolder[] List(IReadOnlyCollection<Guid>? workspaces)
-    {
-        IQueryable<IndexFolderRow> folders = db.IndexFolders;
-        if (workspaces is not null)
-        {
-            Guid[] allowed = workspaces.ToArray();
-            folders = folders.Where(row => allowed.Contains(row.WorkspaceId));
-        }
-
-        return folders.OrderBy(row => row.Name).ThenBy(row => row.FolderId)
-            .Select(row => new IndexFolder(row.FolderId, row.WorkspaceId, row.IndexKey, row.Name)).ToArray();
-    }
+    internal IndexFolder[] List(Guid workspace, string shortKey) => db.IndexFolders
+        .Where(row => row.WorkspaceId == workspace && row.IndexKey == shortKey)
+        .OrderBy(row => row.Name).ThenBy(row => row.FolderId)
+        .Select(row => new IndexFolder(row.FolderId, row.WorkspaceId, row.IndexKey, row.Name)).ToArray();
 
     /// <summary>
     /// Stages a new folder.

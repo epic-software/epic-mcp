@@ -44,8 +44,9 @@
 ## Frontend recovery
 
 - A confirmed PR comment receipt survives stale detail and write responses. Definite tool rejection shows the reason and leaves the draft editable.
-- A successful Index catalog load clears a previous failure when the module becomes active again. A catalog read superseded by a newer read or a confirmed local write cannot replace the current snapshot.
-- Each source upload receipt remains recoverable until an accepted catalog read finds the document in that receipt's workspace, index, and folder. A failed or delayed read cannot clear another upload's recovery action. Readback retries reuse the receipt and send no new upload. A replay without an original pending creation skips automatic summarization.
+- A successful Index navigation load clears a previous failure when the module becomes active again. The navigation tool returns workspace and index metadata. Opening sources or recovering an upload lists folders and document metadata only for the selected workspace and index.
+- Each source upload receipt remains recoverable until an accepted read finds the document in that receipt's workspace, index, and folder. Newer reads and confirmed writes supersede earlier reads in the same index. Readback retries reuse the receipt, and automatic summarization follows the original creation outcome.
+- The dossier dashboard renders each index as its list finishes. A failed group retries its own list while the other groups keep their results and pending requests.
 
 ## Host and workspace contracts
 

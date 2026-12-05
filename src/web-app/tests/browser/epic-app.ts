@@ -19,7 +19,8 @@ if (params.has("view")) {
   const profile = params.get("profile")
   const staleReadonly = profile === "stale-readonly"
   const standalone = profile === "standalone-index"
-  const guideCatalog = profile === "narrow" || staleReadonly || standalone
+  const dashboardReads = profile === "dashboard-reads"
+  const guideCatalog = profile === "narrow" || staleReadonly || standalone || dashboardReads
   const alpha = { id: "workspace-1", name: "Alpha", code: "ALP", repositories: [] }
   const zulu = { id: "workspace-2", name: "Zulu", code: "ZUL", repositories: [] }
   const workspaceRoute = profile === "workspace-route"
@@ -39,6 +40,11 @@ if (params.has("view")) {
     profile === "drafts" || profile === "draft-scope" ? [{ workspaceId: alpha.id, shortKey: "research", title: "Research index", description: "" }]
       : guideCatalog ? [{ workspaceId: alpha.id, shortKey: "GUIDE", title: "Guide", description: "" }]
       : []
+  if (dashboardReads) indexes.push(
+    { workspaceId: alpha.id, shortKey: "SLOW", title: "Slow index", description: "" },
+    { workspaceId: alpha.id, shortKey: "RETRY", title: "Retry index", description: "" },
+    { workspaceId: zulu.id, shortKey: "GUIDE", title: "Other workspace", description: "" },
+  )
   const openZulu = { mode: "workspace", workspace: zulu, workspaces, reviewsAvailable: false }
   const workspaceEntry = {
     mode: "setup", firstWorkspace: true, draftId: "fixture-draft", workspaces: [], reviewsAvailable: false,
@@ -69,6 +75,13 @@ if (params.has("view")) {
   }
   const dossier = { id: "research", revisionId: "dossier-revision", title: "Research brief", description: "" }
   const dossierUploadRequests: Record<string, unknown>[] = []
+  const dossierListRequests: string[] = []
+  const sourceRequests: Record<string, unknown>[] = []
+  let dossierRetryAvailable = false
+  if (dashboardReads) window.addEventListener("restore-dossier-list", () => { dossierRetryAvailable = true }, { once: true })
+  const releaseDossiers = dashboardReads ? new Promise<void>(resolve => {
+    window.addEventListener("release-slow-dossiers", () => resolve(), { once: true })
+  }) : undefined
   let activityTime = "malformed"
   window.addEventListener("restore-activity-time", () => { activityTime = "2026-12-04T10:00:00+00:00" }, { once: true })
   const catalogRelease = params.has("holdCatalog") ? new Promise<void>((resolve) => {
@@ -393,7 +406,7 @@ if (params.has("view")) {
       return { content: [], structuredContent: { workspaces: profile === "designer-only" ? [] : workspaces } }
     }
     if (name === "index_catalog" && params.has("invalidIndexCatalog")) {
-      return { content: [], structuredContent: { indexes, folders: [], documents: [] } }
+      return { content: [], structuredContent: { indexes } }
     }
     if (name === "designer_domain_list") {
       const domains = !designer || params.has("noDesignerContexts") ? []
@@ -413,9 +426,16 @@ if (params.has("view")) {
         await catalogRelease
       }
       return { content: [], structuredContent: {
-        workspaces,
-        indexes, folders: [], documents: [],
+        workspaces, indexes,
       } }
+    }
+    if (name === "index_sources") {
+      if (!indexes.some(index => index.workspaceId === args?.workspaceId && index.shortKey === args?.shortKey)) {
+        throw new Error("Missing Index source scope")
+      }
+      sourceRequests.push({ workspaceId: args?.workspaceId, shortKey: args?.shortKey })
+      document.documentElement.dataset.indexSourceReads = JSON.stringify(sourceRequests)
+      return { content: [], structuredContent: { folders: [], documents: [] } }
     }
     if (!staleReadonly && name === "index_create" && typeof args?.workspaceId === "string") {
       const saved = { workspaceId: args.workspaceId, shortKey: String(args.shortKey), title: String(args.title), description: String(args.description) }
@@ -442,7 +462,21 @@ if (params.has("view")) {
       revisions: [{ revisionId: dossier.revisionId, sequence: 1, createdAtUtc: activityTime, changes: [{ kind: "dossierCreated", subject: null }] }],
       nextBeforeSequence: null,
     } }
-    if (name === "index_dossier_list") return { content: [], structuredContent: { dossiers: standalone ? [dossier] : [] } }
+    if (name === "index_dossier_list") {
+      if (dashboardReads) {
+        const key = String(args?.shortKey)
+        if (args?.workspaceId !== alpha.id) throw new Error("Unexpected dossier workspace")
+        dossierListRequests.push(key)
+        document.documentElement.dataset.dossierListReads = JSON.stringify(dossierListRequests)
+        if (key === "SLOW") await releaseDossiers
+        if (key === "RETRY" && !dossierRetryAvailable) {
+          return { isError: true, content: [{ type: "text", text: "Dossier list unavailable." }] }
+        }
+        const title = key === "RETRY" ? "Recovered dossier" : key === "SLOW" ? "Delayed dossier" : dossier.title
+        return { content: [], structuredContent: { dossiers: [{ ...dossier, title }] } }
+      }
+      return { content: [], structuredContent: { dossiers: standalone ? [dossier] : [] } }
+    }
     if (name === "workspace_open" && profile === "recovery") {
       return { isError: true, content: [{ type: "text", text: "Unexpected second attempt to open Workspace." }] }
     }

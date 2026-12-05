@@ -7,6 +7,7 @@ export class DossierUploadRejected extends Error {}
 
 const names: Record<keyof IndexResults, string> = {
   catalog: "index_catalog",
+  sources: "index_sources",
   read: "index_document_read",
   dossiers: "index_dossier_list",
   dossier: "index_dossier_read",

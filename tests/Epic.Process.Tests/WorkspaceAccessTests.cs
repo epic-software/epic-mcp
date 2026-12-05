@@ -56,7 +56,7 @@ public sealed class WorkspaceAccessTests
         }
 
         (Guid permitted, _, _) = arranged[0];
-        (_, Guid hiddenRepository, _) = arranged[1];
+        (Guid hidden, Guid hiddenRepository, _) = arranged[1];
         environment["MCP_ALLOWED_WORKSPACES"] = permitted.ToString("D");
         await using ServerProcess subject = await ServerProcess.StartAsync(Modules, Sut, extra: environment);
 
@@ -67,6 +67,12 @@ public sealed class WorkspaceAccessTests
         JsonElement catalog = (await subject.Client.CallToolAsync("index_catalog")).StructuredContent!.Value;
         await Assert.That((catalog.GetProperty("workspaces").EnumerateArray().Single()).GetProperty("id").GetGuid()).IsEqualTo(permitted);
         await Assert.That((catalog.GetProperty("indexes").EnumerateArray().Single()).GetProperty("workspaceId").GetGuid()).IsEqualTo(permitted);
+        CallToolResult sources = await subject.Client.CallToolAsync("index_sources",
+            new Dictionary<string, object?> { ["workspaceId"] = permitted, ["shortKey"] = "research" });
+        await Assert.That(sources.StructuredContent!.Value.GetProperty("folders").GetArrayLength()).IsEqualTo(0);
+        CallToolResult rejectedSources = await subject.Client.CallToolAsync("index_sources",
+            new Dictionary<string, object?> { ["workspaceId"] = hidden, ["shortKey"] = "research" });
+        await Assert.That(rejectedSources.IsError).IsTrue();
         CallToolResult rejected = await subject.Client.CallToolAsync("findings_register",
             new Dictionary<string, object?> { ["request"] = Finding("another", hiddenRepository) });
         await Assert.That(rejected.IsError).IsTrue();

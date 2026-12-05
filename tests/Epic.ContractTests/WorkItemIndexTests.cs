@@ -88,12 +88,17 @@ public sealed class WorkItemIndexTests : IDisposable
         await Assert.That(evidence.StructuredContent.Value.GetProperty("dossierTemplate").GetString()).IsEqualTo(Source.Template);
         await Assert.That(await CountAsync(database)).IsEqualTo(0L);
         CallToolResult catalog = await fixture.Client.CallToolAsync("index_catalog");
-        await Assert.That(catalog.StructuredContent!.Value.GetProperty("folders")[0].GetProperty("id").GetGuid()).IsEqualTo(folderId);
+        JsonElement navigation = catalog.StructuredContent!.Value;
+        await Assert.That(navigation.GetProperty("indexes")[0].GetProperty("shortKey").GetString()).IsEqualTo("research");
+        await Assert.That(navigation.EnumerateObject().Select(property => property.Name)).IsEquivalentTo(["workspaces", "indexes"]);
+        var sourceScope = new Dictionary<string, object?> { ["workspaceId"] = s_workspaceId, ["shortKey"] = "research" };
+        CallToolResult sources = await fixture.Client.CallToolAsync("index_sources", sourceScope);
+        await Assert.That(sources.StructuredContent!.Value.GetProperty("folders")[0].GetProperty("id").GetGuid()).IsEqualTo(folderId);
         CallToolResult saved = await fixture.Client.CallToolAsync("index_upload", Arguments(folderId));
         await Assert.That(saved.IsError).IsNotEqualTo(true);
         JsonElement receipt = saved.StructuredContent!.Value.GetProperty("receipt");
         var documentId = receipt.GetProperty("documentId").GetString()!;
-        CallToolResult refreshed = await fixture.Client.CallToolAsync("index_catalog");
+        CallToolResult refreshed = await fixture.Client.CallToolAsync("index_sources", sourceScope);
         JsonElement metadata = await Assert.That(refreshed.StructuredContent!.Value.GetProperty("documents").EnumerateArray()).HasSingleItem();
         await Assert.That(documentId).Matches("^[0123456789abcdefghjkmnpqrstvwxyz]{8}$");
         await Assert.That(metadata.GetProperty("title").GetString()).IsEqualTo("Checkout");
@@ -144,6 +149,7 @@ public sealed class WorkItemIndexTests : IDisposable
     [Test]
     [Arguments("workspace.read", "open_work_item")]
     [Arguments("index.read", "index_catalog")]
+    [Arguments("index.read", "index_sources")]
     [Arguments("index.write", "index_upload")]
     public async Task AgentWorkflow_EnforcesEachPermissionWithoutSavingADocument(string denied, string tool)
     {
@@ -155,6 +161,7 @@ public sealed class WorkItemIndexTests : IDisposable
         {
             "open_work_item" => new Dictionary<string, object?> { ["workItemId"] = 42 },
             "index_upload" => Arguments(folderId),
+            "index_sources" => new Dictionary<string, object?> { ["workspaceId"] = s_workspaceId, ["shortKey"] = "research" },
             _ => new Dictionary<string, object?>()
         };
 
@@ -255,7 +262,7 @@ public sealed class WorkItemIndexTests : IDisposable
         // Assert
         await Assert.That(result.IsError).IsNotEqualTo(true);
         await Assert.That(result.StructuredContent!.Value.GetProperty("created").GetBoolean()).IsTrue();
-        JsonElement metadata = await Assert.That(tools.Catalog().StructuredContent!.Value.GetProperty("documents").EnumerateArray()).HasSingleItem();
+        JsonElement metadata = await Assert.That(tools.Sources(s_workspaceId, "research").StructuredContent!.Value.GetProperty("documents").EnumerateArray()).HasSingleItem();
         await Assert.That(metadata.GetProperty("title").GetString()).IsEqualTo(expected);
     }
 

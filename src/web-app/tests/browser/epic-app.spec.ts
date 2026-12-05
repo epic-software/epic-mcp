@@ -987,6 +987,33 @@ test("a failed default Workspace launch still lets the caller open Index", async
   await expect(app.getByRole("button", { name: "Create index" })).toBeEnabled()
 })
 
+test("dashboard groups load independently and retry only their own index", async ({ page }) => {
+  await page.goto("/epic-app.html?profile=dashboard-reads")
+  const app = page.frameLocator("iframe")
+  const host = page.locator("html")
+  const guide = app.getByRole("region", { name: "Guide", exact: true })
+  const slow = app.getByRole("region", { name: "Slow index", exact: true })
+  const retry = app.getByRole("region", { name: "Retry index", exact: true })
+
+  await expect(guide.getByRole("button", { name: "Research brief" })).toBeVisible()
+  await expect(slow.getByRole("status")).toHaveText("Loading dossiers…")
+  await expect(retry.getByRole("alert")).toHaveText("Dossier list unavailable.")
+  const initialReads: string[] = JSON.parse(await host.getAttribute("data-dossier-list-reads") ?? "[]")
+  expect(new Set(initialReads)).toEqual(new Set(["GUIDE", "SLOW", "RETRY"]))
+  await page.evaluate(() => window.dispatchEvent(new Event("restore-dossier-list")))
+  await retry.getByRole("button", { name: "Try again" }).click()
+  await expect(retry.getByRole("button", { name: "Recovered dossier" })).toBeVisible()
+  await expect(guide.getByRole("button", { name: "Research brief" })).toBeVisible()
+  await expect(slow.getByRole("status")).toHaveText("Loading dossiers…")
+  await expect(host).toHaveAttribute("data-dossier-list-reads", JSON.stringify([...initialReads, "RETRY"]))
+  expect(await host.getAttribute("data-index-source-reads")).toBeNull()
+
+  await page.evaluate(() => window.dispatchEvent(new Event("release-slow-dossiers")))
+  await expect(slow.getByRole("button", { name: "Delayed dossier" })).toBeVisible()
+  await guide.getByRole("button", { name: "Sources", exact: true }).click()
+  await expect(host).toHaveAttribute("data-index-source-reads", '[{"workspaceId":"workspace-1","shortKey":"GUIDE"}]')
+})
+
 test("Sources keeps the workspace switcher clickable at 375 pixels", async ({ page }) => {
   await page.setViewportSize({ width: 375, height: 812 })
   await page.goto("/epic-app.html?profile=narrow")

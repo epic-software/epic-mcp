@@ -74,7 +74,7 @@ export async function verifyMcp({ command, args, cwd, env, verifyPackagedAssets 
     const byName = new Map(tools.map(tool => [tool.name, tool]))
     for (const name of ["workspace_open", "create_workspace", "open_work_item", "settings_pages_list", "settings_page_get",
       "settings_page_save", ...(reviewsEnabled ? ["findings_register", "flags_register", "workspace_findings_list"] : []),
-      ...(catalogEnabled ? ["workspace_catalog"] : []), ...(indexEnabled ? ["index_open", "index_catalog"] : [])]) {
+      ...(catalogEnabled ? ["workspace_catalog"] : []), ...(indexEnabled ? ["index_open", "index_catalog", "index_sources"] : [])]) {
       assert(byName.has(name), "Missing packaged tool " + name)
     }
     const epicOpen = byName.get("epic_open")

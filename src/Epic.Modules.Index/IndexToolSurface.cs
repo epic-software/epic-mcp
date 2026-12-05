@@ -16,6 +16,7 @@ internal static class IndexToolSurface
     [
         Describe(nameof(IndexTools.Open), [McpUiToolVisibility.Model, McpUiToolVisibility.App]),
         Describe(nameof(IndexTools.Catalog), [McpUiToolVisibility.Model, McpUiToolVisibility.App]),
+        Describe(nameof(IndexTools.Sources), [McpUiToolVisibility.Model, McpUiToolVisibility.App]),
         Describe(nameof(IndexTools.ReadSummary)),
         Describe(nameof(IndexTools.SaveSummary)),
         Describe(nameof(IndexTools.ListDossiers), [McpUiToolVisibility.Model, McpUiToolVisibility.App]),

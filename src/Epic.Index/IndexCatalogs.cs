@@ -8,9 +8,14 @@ namespace Epic.Index;
 public sealed class IndexCatalogs(IIndexCatalogStore store)
 {
     /// <summary>
-    /// Lists the workspaces and their Index contents.
+    /// Lists the workspaces and indexes available for navigation.
     /// </summary>
     public IndexCatalog Catalog() => store.Catalog();
+
+    /// <summary>
+    /// Lists source metadata in the selected workspace and index.
+    /// </summary>
+    public IndexSources Sources(Guid workspaceId, string shortKey) => store.Sources(workspaceId, shortKey);
 
     /// <summary>
     /// Admits the index metadata before storing it.

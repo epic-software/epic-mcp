@@ -4,7 +4,7 @@ import {
   type DossierPage, type DossierRead, type DossierRevision, type DossierSource, type DossierStatement, type PageDraft,
   type PageLinkDraft, type SourceReference,
 } from "./dossier-model.ts"
-import type { IndexCatalog, IndexDocument, IndexFolder, KnowledgeIndex, Workspace } from "./index-navigation.ts"
+import type { IndexCatalog, IndexDocument, IndexFolder, IndexSources, KnowledgeIndex, Workspace } from "./index-navigation.ts"
 import type { UploadReceipt, UploadResult } from "./upload-attempt.ts"
 
 // Parsers for the Index tool results. Each one mirrors a type of the Index app, which mirrors the C# record
@@ -17,6 +17,7 @@ type SummaryStatus = { completed: boolean; title: string; description: string }
 /** What each Index operation returns. */
 export type IndexResults = {
   catalog: IndexCatalog
+  sources: IndexSources
   read: Markdown
   dossiers: { dossiers: DossierEntry[] }
   dossier: DossierRead
@@ -40,6 +41,8 @@ const folder = shape<IndexFolder>({ id: text, workspaceId: text, indexKey: text,
 const catalog = shape<IndexCatalog>({
   workspaces: list(shape<Workspace>({ id: text, name: text, code: text })),
   indexes: list(knowledgeIndex),
+})
+const sources = shape<IndexSources>({
   folders: list(folder),
   documents: list(shape<IndexDocument>({ id: text, folderId: text, title: text, description: text, originalFileName: text })),
 })
@@ -120,6 +123,7 @@ const upload = shape<UploadResult>({
 /** One parser per Index operation. An operation without a parser does not compile. */
 export const indexParsers: { [K in keyof IndexResults]: Parser<IndexResults[K]> } = {
   catalog,
+  sources,
   read: markdown,
   dossiers: shape<IndexResults["dossiers"]>({ dossiers: list(dossierEntry) }),
   dossier,

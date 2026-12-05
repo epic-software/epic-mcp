@@ -202,7 +202,7 @@ test("rendered review hook completes Finding navigation started during a Flag de
   await expect(page.getByLabel("Finding title")).toHaveText("Concern")
 })
 
-for (const failRead of [false, true]) test("upload replay retains authoritative metadata and foreign IDs, catalog read failure " + failRead, async ({ page }) => {
+for (const failRead of [false, true]) test("upload replay retains authoritative metadata and foreign IDs, source read failure " + failRead, async ({ page }) => {
   await page.goto("/?mode=upload" + (failRead ? "&failRead" : ""))
   await page.getByRole("button", { name: "Sources", exact: true }).first().click()
   await page.getByRole("button", { name: "Upload", exact: true }).click()
@@ -210,7 +210,7 @@ for (const failRead of [false, true]) test("upload replay retains authoritative 
   await page.getByRole("button", { name: "Upload Markdown", exact: true }).click()
   await expect(page.getByRole("dialog")).toHaveCount(0)
   if (failRead) {
-    await expect(page.getByText("Markdown uploaded. Catalog unavailable", { exact: true })).toBeVisible()
+    await expect(page.getByText("Markdown uploaded. Sources unavailable", { exact: true })).toBeVisible()
     await page.getByRole("button", { name: "Refresh uploaded document" }).click()
   }
   await expect(page.getByRole("heading", { name: "Current title", exact: true })).toBeVisible()
@@ -218,6 +218,8 @@ for (const failRead of [false, true]) test("upload replay retains authoritative 
   const operations = JSON.parse(await page.getByLabel("Upload operations").innerText())
   expect(operations.writes).toBe(1)
   expect(operations.summaries).toBe(0)
+  expect(operations.catalogReads).toBe(1)
+  expect(operations.sourceReads).toEqual(Array(failRead ? 3 : 2).fill({ workspaceId: "workspace", shortKey: "KB" }))
   expect(operations.uploadId).toMatch(/^[a-f0-9-]{36}$/)
   await page.getByRole("button", { name: "Other index", exact: true }).click()
   await page.getByRole("button", { name: "Sources", exact: true }).click()
@@ -237,14 +239,17 @@ test("a late upload read leaves the newer receipt recoverable without resending 
     await page.getByRole("button", { name: "Upload Markdown", exact: true }).click()
     await expect(page.getByRole("dialog")).toHaveCount(0)
   }
-  await expect(page.getByText("Markdown uploaded. Catalog unavailable", { exact: true })).toBeVisible()
-  await page.getByRole("button", { name: "Release earlier catalog" }).click()
+  await expect(page.getByText("Markdown uploaded. Sources unavailable", { exact: true })).toBeVisible()
+  await page.getByRole("button", { name: "Release earlier source read" }).click()
   const retry = page.getByRole("button", { name: "Refresh uploaded document" })
   await retry.click()
   await expect(page.getByRole("heading", { name: "Second.md", exact: true })).toBeVisible()
   await expect(retry).toHaveCount(0)
   await page.getByRole("button", { name: "Inspect uploads" }).click()
-  expect(JSON.parse(await page.getByLabel("Upload operations").innerText()).writes).toBe(2)
+  const operations = JSON.parse(await page.getByLabel("Upload operations").innerText())
+  expect(operations.writes).toBe(2)
+  expect(operations.catalogReads).toBe(1)
+  expect(operations.sourceReads).toEqual(Array(4).fill({ workspaceId: "workspace", shortKey: "KB" }))
 })
 
 test("native IME composition preserves mixed endings and groups undo into one raw edit", async ({ page }) => {

@@ -4,7 +4,7 @@ import { DossierUpload, type DossierUploadDraft } from "../../src/dossier-upload
 import { DossierPanel } from "../../src/dossier-panel.tsx"
 import { newDossier, type DossierDraft, type DossierRead } from "../../src/dossier-model.ts"
 import { DossierUploadRejected, type IndexGateway } from "../../src/gateway.ts"
-import { catalog, index, indexes, workspace } from "./index-data"
+import { index, indexes, workspace } from "./index-data"
 
 const navigation = { current: workspace, workspaces: [workspace], onSelect() {} }
 const emptyDraft = newDossier()
@@ -45,9 +45,9 @@ function createDossierFixture() {
 export function Dossier() {
   const [{ gateway, saves }] = useState(createDossierFixture)
   return <><DossierPanel sidebar={null} workspace={workspace} workspaceNavigation={navigation}
-    activeIndex={index} indexes={indexes} catalog={catalog} gateway={gateway}
+    activeIndex={index} indexes={indexes} sources={new Map([[workspace.id + "/" + index.shortKey, { folders: [], documents: [] }]])} gateway={gateway}
     uploads={new Map()} onUploadChange={() => {}}
-    onHome={() => {}} onIndex={() => {}} onSources={() => {}} refreshCatalog={async () => {}} />
+    onHome={() => {}} onIndex={() => {}} onSources={() => {}} refreshSources={async () => {}} />
     <button onClick={() => document.querySelector("output")!.textContent = JSON.stringify(saves)}>Inspect saves</button>
     <output aria-label="Saved baselines" /></>
 }
