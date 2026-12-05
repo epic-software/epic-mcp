@@ -35,7 +35,7 @@ export function createReviewState() {
   let state = freeze(initial())
   let flagObservationVersion = 0
   let commentVersion = 0
-  const rejectedComments = new Map<string, number>()
+  const commentObservations = new Map<string, number>()
   const flagObservations = new Map<string, { summary: FlagDetail["summary"]; version: number }>()
   const listeners = new Set<() => void>()
   const update = (next: Partial<ReviewState>) => {
@@ -50,20 +50,18 @@ export function createReviewState() {
     const posted = Object.values(comments).some(comment => comment.findingId === finding.id && comment.status === "Posted")
     return posted ? { ...finding, hasPostedComment: true } : finding
   }
-  const mergeComments = (incoming: FindingCommentReceipt[], readVersion = commentVersion) => {
+  const mergeComments = (incoming: FindingCommentReceipt[], readVersion?: number) => {
     const comments = { ...state.comments }
     for (const receipt of incoming) {
-      const current = comments[receipt.operationKey]
+      const key = receipt.operationKey
+      const current = comments[key]
       if (current?.status === "Posted") continue
-      // An in-flight read may still see the claim. A fresh read can see an explicit retry of that key.
-      if (receipt.status === "Uncertain" && current?.status === "Rejected"
-        && (rejectedComments.get(receipt.operationKey) ?? 0) > readVersion) continue
-      comments[receipt.operationKey] = receipt
-      if (receipt.status === "Rejected") {
-        if (current?.status !== "Rejected") rejectedComments.set(receipt.operationKey, ++commentVersion)
-      } else {
-        rejectedComments.delete(receipt.operationKey)
-      }
+      // A late history read may describe the operation before its latest resend.
+      if (receipt.status !== "Posted" && readVersion !== undefined
+        && (commentObservations.get(key) ?? 0) > readVersion) continue
+      comments[key] = receipt
+      if (readVersion === undefined || current?.status !== receipt.status)
+        commentObservations.set(key, ++commentVersion)
     }
     return comments
   }
@@ -119,7 +117,7 @@ export function createReviewState() {
     subscribe: (listener: () => void) => { listeners.add(listener); return () => { listeners.delete(listener) } },
     reset() {
       flagObservations.clear()
-      rejectedComments.clear()
+      commentObservations.clear()
       commentVersion = 0
       flagObservationVersion = 0
       update({ ...initial(), decisionAttempts: state.decisionAttempts })
@@ -151,11 +149,17 @@ export function createReviewState() {
       const issueHistory = owned.publicationHistoryUnavailable?.issues ? state.findingDetails[owned.summary.id]?.issues ?? [] : owned.issues
       const comments = mergeComments(owned.comments ?? [], readVersion)
       const publications = findingComments(owned.summary.id, comments)
-      const knownIssues = Object.values(state.issues).filter(issue => issue.findingId === owned.summary.id)
+      const issueReceipts = { ...state.issues }
+      for (const issue of owned.issues) {
+        if (issue.status === "Opened") issueReceipts[issue.operationKey] = issue
+      }
+      const knownIssues = Object.values(issueReceipts).filter(issue => issue.findingId === owned.summary.id)
       const issues = [...new Map([...knownIssues, ...issueHistory, ...knownIssues.filter(issue => issue.status === "Opened")].map(issue => [issue.operationKey, issue])).values()]
-      update({ comments, snapshot: withCommentSummaries(comments),
+      update({ comments, issues: issueReceipts, snapshot: withCommentSummaries(comments),
         findingDetails: { ...state.findingDetails, [owned.summary.id]: { ...owned, summary: findingSummary(owned.summary, comments),
           comments: publications, issues } } })
+      return owned.publicationHistoryUnavailable?.comments ? undefined
+        : owned.comments?.map(receipt => comments[receipt.operationKey])
     },
     issueOpened(receipt: FindingIssueReceipt) {
       const owned = structuredClone(receipt)

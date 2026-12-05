@@ -13,15 +13,15 @@
     <PackageReference Include="ModelContextProtocol" />
     <PackageReference Include="ModelContextProtocol.Extensions.Apps" />
     <EmbeddedResource Include="$(IndexUiDir)/dist/index.html" LogicalName="index.html" />
-    <EmbeddedResource Include="$(IndexUiDir)/node_modules/mermaid/dist/mermaid.min.js" LogicalName="mermaid.js" />
+    <EmbeddedResource Include="$(IndexUiDir)/dist/mermaid.js" LogicalName="mermaid.js" />
     <IndexUiDependencies Include="$(IndexUiDir)/package*.json;$(IndexUiDir)/.npmrc;$(MSBuildProjectDirectory)/../web-ui/**/*" />
-    <IndexUiSource Include="$(IndexUiDir)/src/**/*;$(IndexUiDir)/index.html;$(IndexUiDir)/vite.config.ts;$(IndexUiDir)/tsconfig.json;@(IndexUiDependencies)" />
+    <IndexUiSource Include="$(IndexUiDir)/src/**/*;$(IndexUiDir)/index.html;$(IndexUiDir)/vite.config.ts;$(IndexUiDir)/tsconfig.json;$(MSBuildProjectDirectory)/../../scripts/build/Build-Mermaid.mjs;@(IndexUiDependencies)" />
   </ItemGroup>
   <Target Name="RestoreIndexUi" BeforeTargets="BuildIndexUi" Inputs="@(IndexUiDependencies)"
-          Outputs="$(IndexUiDir)/node_modules/.package-lock.json;$(IndexUiDir)/node_modules/@epic/web-ui/package.json;$(IndexUiDir)/node_modules/mermaid/dist/mermaid.min.js">
+          Outputs="$(IndexUiDir)/node_modules/.package-lock.json;$(IndexUiDir)/node_modules/@epic/web-ui/package.json;$(IndexUiDir)/node_modules/mermaid/dist/mermaid.core.mjs">
     <Exec WorkingDirectory="$(IndexUiDir)" Command="npm ci --no-audit --no-fund" />
   </Target>
-  <Target Name="BuildIndexUi" BeforeTargets="PrepareForBuild" Inputs="@(IndexUiSource)" Outputs="$(IndexUiDir)/dist/index.html">
+  <Target Name="BuildIndexUi" BeforeTargets="PrepareForBuild" Inputs="@(IndexUiSource)" Outputs="$(IndexUiDir)/dist/index.html;$(IndexUiDir)/dist/mermaid.js">
     <Exec WorkingDirectory="$(IndexUiDir)" Command="npm run build" />
   </Target>
 </Project>

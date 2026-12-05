@@ -44,8 +44,7 @@ export function createReviewQueries(gateway: ReviewReader, state: ReviewStateSto
       const detail = await gateway.readFindingDetail(id, combined)
       combined.throwIfAborted()
       if (!isCurrent(active)) throw cancelled()
-      state.finding(detail, readVersion)
-      return detail.publicationHistoryUnavailable?.comments ? undefined : detail.comments
+      return state.finding(detail, readVersion)
     } else {
       const readVersion = state.captureFlagRead()
       const detail = await gateway.readFlagDetail(id, combined)
