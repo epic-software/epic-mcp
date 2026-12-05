@@ -9,16 +9,26 @@ namespace Epic.Mcp;
 public static class ToolResults
 {
     /// <summary>
-    /// Returns structured JSON together with the text block that content-only clients read.
+    /// Returns structured JSON together with the text blocks that content-only clients read.
     /// </summary>
+    /// <remarks>
+    /// The block order is one rule: the summary, when there is one, comes first and the serialized JSON is always
+    /// the last block. A client that hands only <c>content</c> to the model therefore gets the same data a client
+    /// that reads structured content gets, and a reader of the first block still gets the summary.
+    /// </remarks>
     /// <typeparam name="T">Serializable result type.</typeparam>
     /// <param name="value">Result serialized with <see cref="ModuleContract.Json"/>.</param>
-    /// <param name="summary">Optional text for clients that render only content; the raw JSON is used when null.</param>
-    /// <returns>A successful result whose structured content and text block carry the same data.</returns>
+    /// <param name="summary">Optional sentence for the reader, placed before the JSON; null or blank adds no block.</param>
+    /// <returns>A successful result whose structured content and last text block carry the same data.</returns>
     public static CallToolResult Ok<T>(T value, string? summary = null)
     {
         JsonElement content = JsonSerializer.SerializeToElement(value, ModuleContract.Json);
-        return new() { StructuredContent = content, Content = [new TextContentBlock { Text = summary ?? content.GetRawText() }] };
+        var json = new TextContentBlock { Text = content.GetRawText() };
+        return new()
+        {
+            StructuredContent = content,
+            Content = string.IsNullOrWhiteSpace(summary) ? [json] : [new TextContentBlock { Text = summary }, json]
+        };
     }
 
     /// <summary>

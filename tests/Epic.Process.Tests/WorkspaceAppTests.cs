@@ -109,7 +109,7 @@ public sealed class WorkspaceAppTests
         }
 
         CallToolResult launch = await server.Client.CallToolAsync("workspace_open");
-        await Assert.That(((await Assert.That(launch.Content.Single()).IsTypeOf<TextContentBlock>())!).Text).StartsWith("No workspace is registered yet. This client cannot display the Epic workspace view.", StringComparison.Ordinal);
+        await Assert.That(((await Assert.That(launch.Content[0]).IsTypeOf<TextContentBlock>())!).Text).StartsWith("No workspace is registered yet. This client cannot display the Epic workspace view.", StringComparison.Ordinal);
         await Assert.That(launch.StructuredContent!.Value.GetProperty("mode").GetString()).IsEqualTo("setup");
         await Assert.That(launch.StructuredContent.Value.GetProperty("firstWorkspace").GetBoolean()).IsTrue();
         await Assert.That(launch.StructuredContent.Value.GetProperty("reviewsAvailable").GetBoolean()).IsFalse();

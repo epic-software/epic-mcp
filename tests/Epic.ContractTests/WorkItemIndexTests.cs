@@ -81,7 +81,7 @@ public sealed class WorkItemIndexTests : IDisposable
         await Assert.That(evidence.IsError).IsNotEqualTo(true);
         await Assert.That(evidence.StructuredContent!.Value.GetProperty("markdown").GetString()).IsEqualTo(Source.Markdown);
         await Assert.That(evidence.StructuredContent.Value.GetProperty("sourceUrl").GetString()).IsEqualTo(SourceUrl);
-        var instructions = ((await Assert.That(evidence.Content.Single()).IsTypeOf<TextContentBlock>())!).Text;
+        var instructions = ((await Assert.That(evidence.Content[0]).IsTypeOf<TextContentBlock>())!).Text;
         await Assert.That(instructions).StartsWith(Source.Instructions);
         await Assert.That(instructions).Contains("only when the user explicitly requests saving");
         await Assert.That(instructions).DoesNotContain("index_");
@@ -146,7 +146,7 @@ public sealed class WorkItemIndexTests : IDisposable
         await Assert.That(result.IsError).IsNotEqualTo(true);
         await Assert.That(result.StructuredContent!.Value.GetProperty("markdown").GetString()).IsEqualTo(Source.Markdown);
         await Assert.That(result.StructuredContent.Value.GetProperty("dossierTemplate").GetString()).IsEqualTo(Source.Template);
-        var instructions = ((await Assert.That(result.Content.Single()).IsTypeOf<TextContentBlock>())!).Text;
+        var instructions = ((await Assert.That(result.Content[0]).IsTypeOf<TextContentBlock>())!).Text;
         await Assert.That(instructions).Contains("Return the dossier in the conversation.");
         await Assert.That(instructions).DoesNotContain("index_catalog");
         await Assert.That(instructions).DoesNotContain("index_work_item_dossier_save");

@@ -35,12 +35,15 @@ public sealed class WorkItemToolTests
         await Assert.That(result.StructuredContent!.Value.GetProperty("workItemId").GetInt32()).IsEqualTo(42);
         await Assert.That(result.StructuredContent.Value.GetProperty("markdown").GetString()).IsEqualTo(Source.Markdown);
         await Assert.That(result.StructuredContent.Value.GetProperty("sourceUrl").GetString()).IsEqualTo(Source.Url);
-        var instructions = ((await Assert.That(result.Content.Single()).IsTypeOf<TextContentBlock>())!).Text;
+        var instructions = ((await Assert.That(result.Content[0]).IsTypeOf<TextContentBlock>())!).Text;
         await Assert.That(instructions).StartsWith(Source.Instructions);
         await Assert.That(instructions).Contains("Return the dossier in the conversation.");
         await Assert.That(instructions).Contains("only when the user explicitly requests saving");
         await Assert.That(instructions).DoesNotContain("index_");
         await Assert.That(result.StructuredContent.Value.GetProperty("dossierTemplate").GetString()).IsEqualTo(Source.Template);
+        // A client that hands only content to the model gets the work item itself, not the instructions alone.
+        using var content = System.Text.Json.JsonDocument.Parse(((TextContentBlock)result.Content[^1]).Text);
+        await Assert.That(content.RootElement.GetProperty("markdown").GetString()).IsEqualTo(Source.Markdown);
     }
 
     [Test]
