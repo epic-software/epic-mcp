@@ -4,6 +4,7 @@
     <CodeAnalysisTreatWarningsAsErrors>true</CodeAnalysisTreatWarningsAsErrors>
   </PropertyGroup>
   <ItemGroup>
+    <InternalsVisibleTo Include="Epic.Connectors.Tests" />
     <ProjectReference Include="../Epic.Configuration/Epic.Configuration.csproj" />
     <ProjectReference Include="../Epic.Workspace.Contracts/Epic.Workspace.Contracts.csproj" />
     <ProjectReference Include="../Epic.Reviews.Contracts/Epic.Reviews.Contracts.csproj" />

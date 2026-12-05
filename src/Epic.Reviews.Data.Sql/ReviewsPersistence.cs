@@ -24,6 +24,7 @@ public static class ReviewsPersistence
     /// <returns>The same service collection, so registrations can be chained.</returns>
     /// <exception cref="ArgumentNullException">The service collection is null.</exception>
     /// <exception cref="ArgumentException">The database path is null or blank.</exception>
+    /// <exception cref="InvalidOperationException">A custom assignment reader is registered with a nonsingleton lifetime.</exception>
     /// <remarks>
     /// Every adapter gets its contexts from one registered factory, through one unit of work. Decision and
     /// registration policy belong to the application layer. Registration does not apply migrations; readiness
@@ -57,7 +58,6 @@ public static class ReviewsPersistence
             return;
         }
 
-        // Retain the selected reader and its original DI lifetime behind the composed host restriction.
         ServiceDescriptor? reader = services.LastOrDefault(descriptor => descriptor.ServiceType == port && !descriptor.IsKeyedService);
         if (reader is null)
         {
@@ -66,12 +66,17 @@ public static class ReviewsPersistence
         }
         else
         {
+            if (reader.Lifetime != ServiceLifetime.Singleton)
+            {
+                throw new InvalidOperationException("The Reviews repository assignment reader must be registered as a singleton.");
+            }
+
             services.Remove(reader);
             ServiceDescriptor keyed = reader.ImplementationInstance is { } instance
                 ? ServiceDescriptor.KeyedSingleton(port, s_assignmentSource, instance)
                 : reader.ImplementationFactory is { } factory
-                    ? ServiceDescriptor.DescribeKeyed(port, s_assignmentSource, (provider, _) => factory(provider), reader.Lifetime)
-                    : ServiceDescriptor.DescribeKeyed(port, s_assignmentSource, reader.ImplementationType!, reader.Lifetime);
+                    ? ServiceDescriptor.KeyedSingleton(port, s_assignmentSource, (provider, _) => factory(provider))
+                    : ServiceDescriptor.KeyedSingleton(port, s_assignmentSource, reader.ImplementationType!);
             services.Add(keyed);
         }
 

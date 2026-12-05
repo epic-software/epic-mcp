@@ -35,8 +35,7 @@ try
                 reader.BackupDatabase(writer);
             }
 
-            // Publish only the completed snapshot. The same-directory move claims the name without replacing a winner.
-            File.Move(temporaryPath, destinationPath);
+            SnapshotPublication.Publish(temporaryPath, destinationPath);
         }
         catch (IOException error) when (File.Exists(destinationPath))
         {
@@ -44,7 +43,7 @@ try
         }
         finally
         {
-            File.Delete(temporaryPath);
+            SnapshotPublication.CleanUp(temporaryPath, Console.Error);
         }
 
         Console.WriteLine($"Copied database to {destinationPath}");

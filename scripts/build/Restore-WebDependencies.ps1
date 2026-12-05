@@ -8,13 +8,17 @@ $installInputs = @(
   'package-lock.json',
   'src/web-app/package.json',
   'src/index-app/package.json',
-  'src/web-ui/package.json'
+  'src/web-ui/package.json',
+  'scripts/build/Verify-WebWorkspaceLinks.mjs'
 )
 $installOutputs = @(
   'node_modules/.package-lock.json',
   'node_modules/@epic/index-ui/package.json',
   'node_modules/@epic/web-ui/package.json',
-  'node_modules/mermaid/dist/mermaid.min.js'
+  'node_modules/mermaid/dist/mermaid.core.mjs',
+  'node_modules/rolldown/bin/cli.mjs',
+  'node_modules/typescript/bin/tsc',
+  'node_modules/vite/bin/vite.js'
 )
 
 New-Item -ItemType Directory -Force -Path (Split-Path $lockPath -Parent) | Out-Null
@@ -37,11 +41,16 @@ try {
   $missing = $installOutputs.Where({ -not (Test-Path -LiteralPath $_ -PathType Leaf) }, 'First')
   if (-not $missing -and (Test-Path -LiteralPath $stampPath) -and
       (Get-Content -Raw -LiteralPath $stampPath).Trim() -eq $fingerprint) {
-    return
+    node scripts/build/Verify-WebWorkspaceLinks.mjs 2>$null
+    if ($LASTEXITCODE -eq 0) { return }
   }
 
-  npm ci --no-audit --no-fund
+  npm ci --include=dev --no-audit --no-fund
   if ($LASTEXITCODE) { throw "npm ci failed with exit code $LASTEXITCODE." }
+  $missing = $installOutputs.Where({ -not (Test-Path -LiteralPath $_ -PathType Leaf) }, 'First')
+  if ($missing) { throw "npm ci did not install $missing." }
+  node scripts/build/Verify-WebWorkspaceLinks.mjs
+  if ($LASTEXITCODE) { throw 'Frontend packages must resolve to this checkout before the install can be reused.' }
   [IO.File]::WriteAllText($stampPath, $fingerprint + "`r`n")
 }
 finally {

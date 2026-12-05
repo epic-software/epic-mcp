@@ -24,18 +24,18 @@ test("installed Epic UI imports resolve to checkout source", async () => {
   assert.equal(await realpath(index.resolve("@epic/web-ui/diagram-renderer")), sharedRenderer)
 })
 
-test("web lint rejects discarded Promises in both app projects", async (t) => {
+test("web lint rejects discarded Promises in both apps and the shared UI", async (t) => {
   const npm = process.env.npm_execpath
   assert.ok(npm, "Run this check using npm run test:web:lint.")
 
   const probes = [
-    { app: "index-app", line: 3, lines: [
+    { directory: "src/index-app/src", line: 3, lines: [
       'import { encodeFile } from "./gateway.ts"',
       "",
       'encodeFile(new File([], "probe"))',
       'await encodeFile(new File([], "handled"))',
     ] },
-    { app: "web-app", line: 6, lines: [
+    { directory: "src/web-app/src", line: 6, lines: [
       'import { createMermaidRenderer } from "@epic/web-ui/diagram-renderer"',
       "",
       "declare const app: Parameters<typeof createMermaidRenderer>[0]",
@@ -44,11 +44,17 @@ test("web lint rejects discarded Promises in both app projects", async (t) => {
       'render("graph TD", "dark", signal)',
       'await render("graph TD", "dark", signal)',
     ] },
+    { directory: "src/web-ui", line: 3, lines: [
+      'import type { DiagramRenderer } from "./diagram-renderer.ts"',
+      "declare const renderer: DiagramRenderer",
+      'renderer.render("missing-await", "graph TD")',
+      'await renderer.render("handled", "graph TD")',
+    ] },
   ]
   const expected = new Map()
-  for (const { app, lines, line } of probes) {
+  for (const { directory, lines, line } of probes) {
     const name = `promise-lint-probe-${randomUUID()}.ts`
-    const probe = new URL(`src/${app}/src/${name}`, root)
+    const probe = new URL(`${directory}/${name}`, root)
     await writeFile(probe, [...lines, ""].join("\r\n"), { flag: "wx" })
     t.after(() => unlink(probe))
     expected.set(name, { code: "typescript(no-floating-promises)", severity: "error", line })

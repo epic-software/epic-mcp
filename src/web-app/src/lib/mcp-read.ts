@@ -1,4 +1,5 @@
 import { parseToolResult, PayloadMismatch, type Parser } from "@epic/web-ui/payload"
+import { SdkErrorCode } from "@modelcontextprotocol/client"
 import type { App } from "@modelcontextprotocol/ext-apps"
 
 type ScopedRead = {
@@ -31,6 +32,9 @@ export async function readMcpTool<T>(app: Pick<App, "callServerTool">, request: 
   } catch (error) {
     signal?.throwIfAborted()
     if (error instanceof Error && error.name === "AbortError") throw error
+    if (error instanceof Error && "code" in error && error.code === SdkErrorCode.InvalidResult) {
+      throw new McpReadError("invalid-response", request, error.message, error)
+    }
     throw new McpReadError("transport-failure", request,
       error instanceof Error ? error.message : "Could not reach Epic for " + request.name + ".", error)
   }
