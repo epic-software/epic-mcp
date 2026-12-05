@@ -26,9 +26,10 @@ for (const provider of ["ado", "github"]) for (const general of [false, true]) t
 })
 
 test("missing comment history keeps the draft editable and retries without posting", async ({ page }) => {
-  await page.goto("/finding-quickview.html?missingCommentHistory")
+  await page.goto("/finding-quickview.html?missingCommentHistory&initialHistoryReadFails")
   await page.getByRole("button", { name: "Comment FND-001", exact: true }).click()
   const sheet = page.getByRole("dialog")
+  await expect(sheet.getByText("First history read failed")).toBeVisible()
   await expect(sheet.getByText("Comment history is unavailable. Check it before posting.")).toBeVisible()
   await expect(sheet.getByRole("button", { name: "Post to PR", exact: true })).toBeDisabled()
   await sheet.getByRole("button", { name: "Edit comment", exact: true }).click()
@@ -36,6 +37,7 @@ test("missing comment history keeps the draft editable and retries without posti
   await draft.fill("Keep my draft")
   await sheet.getByRole("button", { name: "Retry comment history" }).click()
   await expect(draft).toHaveValue("Keep my draft")
+  await expect(sheet.getByText("First history read failed")).toHaveCount(0)
   await expect(sheet.getByRole("button", { name: "Post to PR", exact: true })).toBeEnabled()
   await expect(page.getByLabel("External comment writes")).toHaveText("0")
 })
