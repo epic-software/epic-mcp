@@ -17,8 +17,13 @@ public sealed class GitRepositoryDiffReader : IRepositoryDiffReader
     private static readonly string[] DiffOptions = ["--no-ext-diff", "--no-textconv", "--no-color", "--find-renames", "--ignore-submodules=dirty", "--submodule=short"];
 
     /// <inheritdoc />
-    public Task<RepositoryChangeList> ListAsync(string checkout, string comparison, string? commit, CancellationToken cancellationToken) =>
-        comparison == "workingTree" ? WorkingTreeAsync(checkout, cancellationToken) : CommittedAsync(checkout, comparison, commit, cancellationToken);
+    public async Task<RepositoryChangeList> ListAsync(string checkout, string comparison, string? commit, CancellationToken cancellationToken)
+    {
+        GitCheckout repository = await GitDiffCommand.OpenAsync(checkout, cancellationToken);
+        return comparison == "workingTree"
+            ? await WorkingTreeAsync(repository, cancellationToken)
+            : await CommittedAsync(repository, comparison, commit, cancellationToken);
+    }
 
     /// <inheritdoc />
     public async Task<RepositoryPatch> PatchAsync(string checkout, RepositoryChangeList changes, RepositoryChangedFile file,
@@ -46,7 +51,8 @@ public sealed class GitRepositoryDiffReader : IRepositoryDiffReader
         string[] arguments = untracked
             ? ["diff", "--no-index", "--no-ext-diff", "--no-textconv", "--no-color", "--unified=3", "--", "/dev/null", file.Path]
             : ["diff", .. DiffOptions, "--patch", "--unified=3", .. endpoints, "--", .. paths];
-        GitDiffResult result = await GitDiffCommand.RunAsync(checkout, arguments, PatchLimit, cancellationToken);
+        GitCheckout repository = await GitDiffCommand.OpenAsync(checkout, cancellationToken);
+        GitDiffResult result = await GitDiffCommand.RunAsync(repository, arguments, PatchLimit, cancellationToken);
         if (result.Truncated)
         {
             return new("tooLarge");
@@ -75,7 +81,7 @@ public sealed class GitRepositoryDiffReader : IRepositoryDiffReader
         return new("text", result.Output);
     }
 
-    private static async Task<RepositoryChangeList> WorkingTreeAsync(string checkout, CancellationToken cancellationToken)
+    private static async Task<RepositoryChangeList> WorkingTreeAsync(GitCheckout checkout, CancellationToken cancellationToken)
     {
         var output = await ListOutputAsync(checkout,
             ["status", "--porcelain=v2", "-z", "--branch", "--renames", "--untracked-files=all", "--ignore-submodules=dirty"], cancellationToken);
@@ -122,7 +128,7 @@ public sealed class GitRepositoryDiffReader : IRepositoryDiffReader
         }
     }
 
-    private static async Task<RepositoryChangeList> CommittedAsync(string checkout, string comparison, string? commit, CancellationToken cancellationToken)
+    private static async Task<RepositoryChangeList> CommittedAsync(GitCheckout checkout, string comparison, string? commit, CancellationToken cancellationToken)
     {
         var head = await CommitAsync(checkout, "HEAD", cancellationToken)
             ?? throw new RepositoryChangesException("This branch has no commits to compare.");
@@ -180,7 +186,8 @@ public sealed class GitRepositoryDiffReader : IRepositoryDiffReader
     public async Task<RepositoryCommit[]> CommitsAsync(string checkout, string? query, CancellationToken cancellationToken)
     {
         const string format = "%H%x00%h%x00%s%x00%an%x00%cI%x00";
-        var head = await CommitAsync(checkout, "HEAD", cancellationToken);
+        GitCheckout repository = await GitDiffCommand.OpenAsync(checkout, cancellationToken);
+        var head = await CommitAsync(repository, "HEAD", cancellationToken);
         if (head is null)
         {
             return [];
@@ -189,14 +196,14 @@ public sealed class GitRepositoryDiffReader : IRepositoryDiffReader
         var commits = new List<RepositoryCommit>();
         if (!string.IsNullOrEmpty(query) && query.Length >= 4 && query.All(Uri.IsHexDigit))
         {
-            var exact = await CommitAsync(checkout, query, cancellationToken);
+            var exact = await CommitAsync(repository, query, cancellationToken);
             if (exact is not null)
             {
-                AddCommits(await ListOutputAsync(checkout, ["show", "--no-patch", "--format=" + format, exact, "--"], cancellationToken), commits);
+                AddCommits(await ListOutputAsync(repository, ["show", "--no-patch", "--format=" + format, exact, "--"], cancellationToken), commits);
             }
         }
         string[] search = string.IsNullOrEmpty(query) ? [] : ["--fixed-strings", "--regexp-ignore-case", "--grep=" + query];
-        var output = await ListOutputAsync(checkout, ["log", "--all", "--max-count=40", "--format=" + format, .. search, head, "--"], cancellationToken);
+        var output = await ListOutputAsync(repository, ["log", "--all", "--max-count=40", "--format=" + format, .. search, head, "--"], cancellationToken);
         AddCommits(output, commits);
         return commits.DistinctBy(commit => commit.Sha).Take(40).ToArray();
     }
@@ -210,10 +217,10 @@ public sealed class GitRepositoryDiffReader : IRepositoryDiffReader
         }
     }
 
-    private static Task<string?> CommitAsync(string checkout, string revision, CancellationToken cancellationToken) =>
+    private static Task<string?> CommitAsync(GitCheckout checkout, string revision, CancellationToken cancellationToken) =>
         ResolveAsync(checkout, ["rev-parse", "--verify", "--quiet", "--end-of-options", revision + "^{commit}"], cancellationToken);
 
-    private static async Task<string?> ResolveAsync(string checkout, string[] arguments, CancellationToken cancellationToken)
+    private static async Task<string?> ResolveAsync(GitCheckout checkout, string[] arguments, CancellationToken cancellationToken)
     {
         GitDiffResult result = await GitDiffCommand.RunAsync(checkout, arguments, 4096, cancellationToken);
         if (result.ExitCode == 1 && !result.Truncated)
@@ -229,7 +236,7 @@ public sealed class GitRepositoryDiffReader : IRepositoryDiffReader
         return result.Output.TrimEnd('\r', '\n');
     }
 
-    private static async Task<string> ListOutputAsync(string checkout, string[] arguments, CancellationToken cancellationToken)
+    private static async Task<string> ListOutputAsync(GitCheckout checkout, string[] arguments, CancellationToken cancellationToken)
     {
         GitDiffResult result = await GitDiffCommand.RunAsync(checkout, arguments, FileListLimit, cancellationToken);
         if (result.Truncated)
