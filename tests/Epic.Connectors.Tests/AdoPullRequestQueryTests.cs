@@ -1,6 +1,9 @@
+using System.Net;
+using System.Text;
 using Epic.Connectors.Ado;
 using Epic.Connectors.Ado.Comments;
 using Epic.Connectors.Ado.PullRequests;
+using Epic.Connectors.Ado.Transport;
 using Epic.Reviews.Contracts.Comments;
 using Epic.Reviews.Contracts.PullRequests;
 using Microsoft.TeamFoundation.Policy.WebApi;
@@ -78,8 +81,8 @@ public sealed class AdoPullRequestQueryTests : IDisposable
     public async Task Details_ReadsCommitPagesOrRejectsRepeatedContinuation(bool repeated)
     {
         _api.CommitPages = token => token is null
-            ? new([new() { CommitId = "head", Author = new() { Name = "Author" } }], "next")
-            : new([new() { CommitId = "previous", Author = new() { Name = "Author" } }], repeated ? "next" : null);
+            ? new([new("head", "Author", "")], "next")
+            : new([new("previous", "Author", "")], repeated ? "next" : null);
 
         if (repeated)
         {
@@ -94,6 +97,53 @@ public sealed class AdoPullRequestQueryTests : IDisposable
         }
 
         await Assert.That(_api.Connections.Single().CommitContinuations).IsEquivalentTo(new string?[] { null, "next" }, CollectionOrdering.Matching);
+    }
+
+    /// <summary>
+    /// Uses the production HTTP decoder for both pages and projects only the evidence the review needs.
+    /// </summary>
+    [Test]
+    public async Task Details_ProductionCommitTransport_ReadsOptionalMetadataAndEscapedContinuation()
+    {
+        const string continuation = "next /+?=";
+        const string token = "fixture-token";
+        using var handler = new CommitPagesHandler(continuation);
+        using var client = new HttpClient(handler);
+        AdoOrganizationUrl.TryCreate(new Uri("https://dev.azure.com/example"), out AdoOrganizationUrl? organization);
+        _api.CommitTransport = new AdoCommitTransport(organization!, token, client);
+
+        (_, PullRequestEvidenceDto evidence) = await Sut.GetDetailsAsync(AdoTestApi.Origin, AdoTestApi.Identity, CancellationToken.None);
+
+        await Assert.That(evidence.Commits).IsEquivalentTo(
+            new[] { new PullRequestCommitDto("old", "Alice", "First"), new PullRequestCommitDto("head", "Bob", "") },
+            CollectionOrdering.Matching);
+        const string route = "https://dev.azure.com/example/Project/_apis/git/repositories/Repository/pullRequests/42/commits?api-version=7.1&$top=100";
+        await Assert.That(handler.Requests.Select(request => request.Address)).IsEquivalentTo(
+            new[] { route, route + "&continuationToken=next%20%2F%2B%3F%3D" }, CollectionOrdering.Matching);
+        string authorization = "Basic " + Convert.ToBase64String(Encoding.UTF8.GetBytes(":" + token));
+        await Assert.That(handler.Requests.Select(request => request.Authorization)).IsEquivalentTo(
+            new string?[] { authorization, authorization }, CollectionOrdering.Matching);
+    }
+
+    private sealed class CommitPagesHandler(string continuation) : HttpMessageHandler
+    {
+        internal List<(string Address, string? Authorization)> Requests { get; } = [];
+
+        protected override Task<HttpResponseMessage> SendAsync(HttpRequestMessage request, CancellationToken cancellationToken)
+        {
+            cancellationToken.ThrowIfCancellationRequested();
+            Requests.Add((request.RequestUri!.AbsoluteUri, request.Headers.Authorization?.ToString()));
+            bool first = Requests.Count == 1;
+            string body = first
+                ? """{"count":1,"value":[{"commitId":"old","author":{"name":"Alice","date":"optional"},"comment":"First","statuses":[{"state":"succeeded","context":{"name":"build"}}],"changeCounts":{"Edit":2},"changes":[{"changeType":"edit"}]}]}"""
+                : """{"count":1,"value":[{"commitId":"head","author":{"name":"Bob"},"comment":null,"statuses":null}]}""";
+            var response = new HttpResponseMessage(HttpStatusCode.OK) { Content = new StringContent(body, Encoding.UTF8, "application/json") };
+            if (first)
+            {
+                response.Headers.Add("x-ms-continuationtoken", continuation);
+            }
+            return Task.FromResult(response);
+        }
     }
 
     /// <summary>

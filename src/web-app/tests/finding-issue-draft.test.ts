@@ -80,7 +80,7 @@ test("a request lost before dispatch can be retried with the same command after 
   assert.equal(saved(), null)
 })
 
-test("a definitive refusal refreshes the destination, preserves edits and allows retry", async () => {
+test("a definitive refusal refreshes the destination and gives a new submit a fresh key", async () => {
   let refused = true
   const { draft, commands } = scenario(command => refused ? { ...command, status: "Rejected", issue: null, message: "Refused", openedAt: null } : opened(command))
   await draft.start([])
@@ -90,7 +90,8 @@ test("a definitive refusal refreshes the destination, preserves edits and allows
   assert.equal(draft.snapshot().body, "My text")
   refused = false
   await draft.submit()
-  assert.deepEqual(commands[0], commands[1])
+  assert.notEqual(commands[0].operationKey, commands[1].operationKey)
+  assert.deepEqual({ ...commands[0], operationKey: commands[1].operationKey }, commands[1])
 })
 
 test("a refused exact resend keeps an earlier uncertain issue attempt", async () => {
