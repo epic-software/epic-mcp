@@ -27,6 +27,21 @@ internal static partial class SnapshotPublication
         }
     }
 
+    /// <summary>
+    /// Reports a leftover temporary snapshot without hiding the outcome of the backup.
+    /// </summary>
+    internal static void CleanUp(string snapshot, TextWriter diagnostics)
+    {
+        try
+        {
+            File.Delete(snapshot);
+        }
+        catch (Exception error) when (error is IOException or UnauthorizedAccessException)
+        {
+            diagnostics.WriteLine($"Could not remove temporary backup '{snapshot}'. {error.Message}");
+        }
+    }
+
     [LibraryImport("libc", EntryPoint = "link", SetLastError = true, StringMarshalling = StringMarshalling.Utf8)]
     private static partial int Link(string snapshot, string destination);
 }

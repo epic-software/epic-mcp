@@ -53,6 +53,32 @@ public sealed class SnapshotPublicationTests
         await Assert.That(read.ExecuteScalar()).IsEqualTo(labels[Array.IndexOf(results, true)]);
     }
 
+    /// <summary>
+    /// Keeps the publication error visible when the staged path cannot be deleted.
+    /// </summary>
+    [Test]
+    public async Task CleanUp_DeleteFails_PreservesThePrimaryFailure()
+    {
+        using var directory = new TemporaryDirectory();
+        using var diagnostics = new StringWriter();
+        var primary = new ArgumentException("Copy needs an existing source and a new destination.");
+        Action publish = () =>
+        {
+            try
+            {
+                throw primary;
+            }
+            finally
+            {
+                SnapshotPublication.CleanUp(directory.Path, diagnostics);
+            }
+        };
+
+        await Assert.That(publish).ThrowsExactly<ArgumentException>();
+        await Assert.That(diagnostics.ToString()).Contains("Could not remove temporary backup", StringComparison.Ordinal);
+        await Assert.That(diagnostics.ToString()).Contains(directory.Path, StringComparison.Ordinal);
+    }
+
     private static string ConnectionString(string path, SqliteOpenMode mode = SqliteOpenMode.ReadWriteCreate) =>
         new SqliteConnectionStringBuilder(EpicDatabase.ConnectionString(path, mode)) { Pooling = false }.ConnectionString;
 }

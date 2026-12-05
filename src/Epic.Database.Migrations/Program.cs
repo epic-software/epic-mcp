@@ -43,7 +43,7 @@ try
         }
         finally
         {
-            File.Delete(temporaryPath);
+            SnapshotPublication.CleanUp(temporaryPath, Console.Error);
         }
 
         Console.WriteLine($"Copied database to {destinationPath}");
