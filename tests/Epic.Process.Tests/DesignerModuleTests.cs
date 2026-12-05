@@ -84,7 +84,9 @@ public sealed class DesignerModuleTests
 
         await using ServerProcess disabled = await ServerProcess.StartAsync("index", Sut);
         await Assert.That(await disabled.Client.ListToolsAsync()).DoesNotContain(tool => tool.Name.StartsWith("designer_", StringComparison.Ordinal));
-        await Assert.That(await disabled.Client.ListPromptsAsync()).DoesNotContain(prompt => prompt.Name.StartsWith("designer_", StringComparison.Ordinal));
+        // A host without prompts does not offer prompts/list at all.
+        IList<McpClientPrompt> disabledPrompts = disabled.Client.ServerCapabilities.Prompts is null ? [] : await disabled.Client.ListPromptsAsync();
+        await Assert.That(disabledPrompts).DoesNotContain(prompt => prompt.Name.StartsWith("designer_", StringComparison.Ordinal));
     }
 
 }
