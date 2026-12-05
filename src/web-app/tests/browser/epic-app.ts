@@ -29,6 +29,10 @@ if (params.has("view")) {
   let rejectReorder = params.has("rejectFirstOrder")
   const refreshView = profile === "designer-refresh"
   let rejectCatalogRefresh = false
+  let domainRefresh: Promise<void> | undefined
+  window.addEventListener("hold-designer-contexts", () => {
+    domainRefresh = new Promise(resolve => window.addEventListener("release-designer-contexts", () => resolve(), { once: true }))
+  })
   const designScenarios = profile === "designer-scenarios" || workItemView || reorderView || refreshView
   const designer = profile === "designer" || designScenarios
   const scoped = workspaceRoute || profile === "linked-index" || profile === "scoped-index" || profile === "scoped-workspace" || profile === "draft-scope" || designer
@@ -409,6 +413,13 @@ if (params.has("view")) {
       return { content: [], structuredContent: { indexes } }
     }
     if (name === "designer_domain_list") {
+      if (domainRefresh !== undefined) {
+        const pending = domainRefresh
+        document.documentElement.dataset.contextRefresh = "pending"
+        await pending
+        domainRefresh = undefined
+        return { isError: true, content: [{ type: "text", text: "MOD101: Context definitions are temporarily unavailable." }] }
+      }
       const domains = !designer || params.has("noDesignerContexts") ? []
         : args?.workspaceId === zulu.id ? [{ id: "pricing", name: "GES Pricing", purpose: "Model pricing." }]
         : [
@@ -476,6 +487,13 @@ if (params.has("view")) {
         return { content: [], structuredContent: { dossiers: [{ ...dossier, title }] } }
       }
       return { content: [], structuredContent: { dossiers: standalone ? [dossier] : [] } }
+    }
+    if (profile === "scoped-workspace" && name === "settings_pages_list") return { content: [], structuredContent: {
+      pages: [{ id: "fixture", title: "Test settings", fields: [{ id: "notes", label: "Notes", editor: "multiline", maximumLength: null, readOnly: false }] }],
+    } }
+    if (profile === "scoped-workspace" && name === "settings_page_get") {
+      document.documentElement.dataset.settingsReads = String(Number(document.documentElement.dataset.settingsReads ?? 0) + 1)
+      return { content: [], structuredContent: { notes: "Saved settings" } }
     }
     if (name === "workspace_open" && profile === "recovery") {
       return { isError: true, content: [{ type: "text", text: "Unexpected second attempt to open Workspace." }] }

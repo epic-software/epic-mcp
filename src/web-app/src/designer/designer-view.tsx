@@ -1,10 +1,9 @@
 import { useEffect, useRef, useState, type ComponentProps, type ReactNode } from "react"
-import { applyHostStyleVariables, type App, type McpUiHostContext } from "@modelcontextprotocol/ext-apps"
+import type { App } from "@modelcontextprotocol/ext-apps"
 import { RefreshCw } from "lucide-react"
 import { Button } from "@epic/web-ui/components/button"
 import { AppLayout } from "@epic/web-ui/components/app-layout"
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@epic/web-ui/components/select"
-import { ThemeProvider } from "@epic/web-ui/components/theme-provider"
 import { ThemeSwitch } from "@epic/web-ui/components/theme-switch"
 
 import { callDesigner, DesignerRefreshContext, useDesignerData } from "./designer-gateway"
@@ -28,7 +27,6 @@ export function DesignerView(props: DesignerViewProps) {
 }
 
 function DesignerCatalog({ app, moduleControl, workspaceId, onRefresh }: DesignerViewProps & { onRefresh: () => void }) {
-  const [hostTheme, setHostTheme] = useState(() => app.getHostContext()?.theme)
   const [selectedWorkspaceId, setSelectedWorkspaceId] = useState(workspaceId)
   const [sidebarExpanded, setSidebarExpanded] = useState(true)
   const [catalog, , refreshError] = useDesignerData(app, "designer_workspace_list", {}, { retainOnUnavailable: true })
@@ -36,19 +34,7 @@ function DesignerCatalog({ app, moduleControl, workspaceId, onRefresh }: Designe
   const workspace = selectedWorkspaceId === undefined ? workspaces[0] : workspaces.find(item => item.id === selectedWorkspaceId)
   const workspaceUnavailable = Boolean(catalog?.data && selectedWorkspaceId !== undefined && !workspace)
 
-  useEffect(() => {
-    function applyContext(context?: McpUiHostContext) {
-      if (context?.theme) setHostTheme(context.theme)
-      if (context?.styles?.variables) applyHostStyleVariables(context.styles.variables)
-    }
-
-    applyContext(app.getHostContext())
-    app.addEventListener("hostcontextchanged", applyContext)
-    return () => app.removeEventListener("hostcontextchanged", applyContext)
-  }, [app])
-
-  return <ThemeProvider hostTheme={hostTheme}>
-    <DesignerWorkspace key={workspace?.id} app={app}
+  return <DesignerWorkspace key={workspace?.id} app={app}
       controls={{
         moduleControl,
         sidebarControl: { expanded: sidebarExpanded, onToggle: () => setSidebarExpanded(expanded => !expanded) },
@@ -61,7 +47,6 @@ function DesignerCatalog({ app, moduleControl, workspaceId, onRefresh }: Designe
       }}
       workspace={workspace} workspaces={workspaces} onSelectWorkspace={setSelectedWorkspaceId}
       workspaceUnavailable={workspaceUnavailable} catalogLoading={!catalog} catalogError={refreshError ?? catalog?.error} />
-  </ThemeProvider>
 }
 
 function DesignerWorkspace({ app, controls, workspace, workspaces, onSelectWorkspace, workspaceUnavailable, catalogLoading, catalogError }: {
@@ -74,11 +59,12 @@ function DesignerWorkspace({ app, controls, workspace, workspaces, onSelectWorks
   catalogLoading: boolean
   catalogError?: string
 }) {
-  const [result] = useDesignerData(app, "designer_domain_list", { workspaceId: workspace?.id }, { enabled: Boolean(workspace) })
+  const [result, , contextRefreshError] = useDesignerData(app, "designer_domain_list", { workspaceId: workspace?.id },
+    { enabled: Boolean(workspace), retainOnUnavailable: true })
   const contexts = result?.data?.domains ?? []
   const [selectedId, setSelectedId] = useState("")
   const active = contexts.find(context => context.id === selectedId) ?? (contexts.length === 1 ? contexts[0] : undefined)
-  const error = catalogError ?? result?.error
+  const error = catalogError ?? contextRefreshError ?? result?.error
   const loading = catalogLoading || Boolean(workspace && !result)
   const selector = <aside aria-label="Context definitions" className="min-w-0 p-3">
     <Select value={active?.id ?? ""} onValueChange={setSelectedId} disabled={contexts.length === 0}>
@@ -99,7 +85,7 @@ function DesignerWorkspace({ app, controls, workspace, workspaces, onSelectWorks
 
   if (workspace && active) {
     return <DesignerContext key={active.id} app={app} context={active}
-      scope={{ workspaceId: workspace.id, domainId: active.id }} selector={selector} layout={layout} refreshError={catalogError} />
+      scope={{ workspaceId: workspace.id, domainId: active.id }} selector={selector} layout={layout} refreshError={error} />
   }
 
   return <AppLayout {...layout} sidebar={selector} crumbs={[{ title: "Designer" }]}>

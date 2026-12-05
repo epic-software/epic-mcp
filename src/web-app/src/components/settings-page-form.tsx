@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState, type FormEvent } from "react"
+import { useEffect, useEffectEvent, useRef, useState, type FormEvent } from "react"
 import { Badge } from "@/components/ui/badge"
 import { Button } from "@/components/ui/button"
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card"
@@ -16,25 +16,33 @@ export function SettingsPageForm({ page, gateway, onSavingChange }: { page: Sett
   const [saving, setSaving] = useState(false)
   const [attempt, setAttempt] = useState(0)
   const saveRequest = useRef<AbortController | null>(null)
+  const readRequest = useRef<AbortController | null>(null)
+  const acceptRead = useEffectEvent((value: SettingsValues) => {
+    if (saveRequest.current) return
+    const next = { ...value }
+    for (const field of page.fields) {
+      if (original && !field.readOnly && values[field.id] !== original[field.id]) next[field.id] = values[field.id]
+    }
+    setOriginal(value)
+    setValues(next)
+  })
   // biome-ignore lint/correctness/useExhaustiveDependencies(attempt): Retry reloads values for the same settings page.
   useEffect(() => {
+    if (saveRequest.current) return
     const controller = new AbortController()
+    readRequest.current = controller
     setError(undefined)
-    setOriginal(undefined)
-    setValues({})
-    setSaved(false)
-    setSaving(false)
-    onSavingChange(false)
-    gateway.getSettingsPage(page.id, controller.signal).then(value => {
-      if (!controller.signal.aborted) { setOriginal(value); setValues(value) }
+    void gateway.getSettingsPage(page.id, controller.signal).then(value => {
+      if (!controller.signal.aborted) acceptRead(value)
     }).catch(failure => { if (!controller.signal.aborted) setError(failure instanceof Error ? failure.message : "Could not load settings.") })
-    return () => { controller.abort(); saveRequest.current?.abort(); onSavingChange(false) }
-  }, [gateway, page.id, attempt, onSavingChange])
+    return () => controller.abort()
+  }, [gateway, page.id, attempt])
   const validation = settingsValidationError(page, values)
   const changed = original && JSON.stringify(editableSettingsValues(page, values)) !== JSON.stringify(editableSettingsValues(page, original))
   async function save(event: FormEvent<HTMLFormElement>) {
     event.preventDefault()
-    if (saving || !changed || validation) return
+    if (saveRequest.current || !changed || validation) return
+    readRequest.current?.abort()
     const controller = new AbortController()
     saveRequest.current = controller
     setSaving(true); onSavingChange(true); setError(undefined); setSaved(false)
@@ -44,7 +52,8 @@ export function SettingsPageForm({ page, gateway, onSavingChange }: { page: Sett
     } catch (failure) {
       if (!controller.signal.aborted) setError(failure instanceof Error ? failure.message : "Could not save settings.")
     } finally {
-      if (!controller.signal.aborted) { setSaving(false); onSavingChange(false) }
+      saveRequest.current = null
+      setSaving(false); onSavingChange(false)
     }
   }
   if (!original) return error ? <div className="space-y-3"><p role="alert">{error}</p><Button variant="outline" onClick={() => setAttempt(value => value + 1)}>Try again</Button></div> : <p role="status">Loading settings...</p>

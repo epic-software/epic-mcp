@@ -1,6 +1,8 @@
 import { createRoot } from "react-dom/client"
 import { useApp } from "@modelcontextprotocol/ext-apps/react"
 import { ModuleErrorBoundary } from "@epic/web-ui/components/module-error-boundary"
+import { McpHostTheme, useMcpHostContext } from "@epic/web-ui/components/mcp-host-theme"
+import type { App } from "@modelcontextprotocol/ext-apps"
 import { initializeTheme } from "@epic/web-ui/theme"
 import { ConnectedIndex } from "./connected-index"
 import "./index.css"
@@ -14,7 +16,12 @@ function IndexView() {
 
   if (error) return <p className="p-6" role="alert">Could not connect to Epic Index. {error.message}</p>
   if (!isConnected || !app) return <p className="p-6" role="status">Connecting to Epic Index…</p>
-  return <ConnectedIndex app={app} />
+  return <StandaloneIndex app={app} />
+}
+
+function StandaloneIndex({ app }: { app: App }) {
+  const [host] = useMcpHostContext(app)
+  return <McpHostTheme host={host}><ConnectedIndex app={app} /></McpHostTheme>
 }
 
 initializeTheme()
