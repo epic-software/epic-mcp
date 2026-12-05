@@ -1,10 +1,13 @@
 using Epic.Reviews.Contracts;
 using Epic.Reviews.Contracts.Comments;
+using Epic.Reviews.Contracts.Evidence;
 using Epic.Reviews.Contracts.Findings;
 using Epic.Reviews.Contracts.Git;
 using Epic.Reviews.Contracts.PullRequests;
+using Epic.Reviews.Domain.Base;
 using Epic.Reviews.Findings;
 using Epic.Testing;
+using Epic.Workspace.Contracts;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.DependencyInjection;
 
@@ -307,14 +310,80 @@ public sealed class CommentPublicationAcceptanceTests
         await Assert.That(_probe.Posts).HasSingleItem();
     }
 
+    /// <summary>
+    /// An explicit assignment reader governs the full workflow even when the host catalog assigns no repositories.
+    /// </summary>
+    [Test]
+    [EpicRequirement("BR-REVIEW-SCOPE")]
+    [EpicRequirement("BR-REVIEW-COMMENTS")]
+    public async Task ExplicitAssignments_RaiseListDecideAndPublish_UseTheSameScope()
+    {
+        var assignments = new ScenarioCatalog();
+        _probe.Provider = "github";
+        await using ReviewsScenario scenario = await CreateAsync(_probe, assignments);
+        scenario.Catalog.Access = WorkspaceAccess.Only(ReviewsScenario.Workspace);
+        scenario.Catalog.AssignRepository = false;
+
+        RegisteredFlag raised = await scenario.RaiseAsync("assigned");
+        ReviewSnapshot overview = await scenario.SnapshotAsync();
+        FlagSummary listed = await Assert.That(overview.Flags.Items).HasSingleItem();
+        await Assert.That(listed.Id).IsEqualTo(raised.Id);
+        FlagDecisionReceipt decision = await scenario.DecideAsync(raised.Id, FlagVerdict.Accepted);
+        await Assert.That(decision.FindingId).IsNotNull();
+
+        string findingId = await RegisterAsync(scenario, "github");
+        var command = new PostFindingComment(ReviewsScenario.Workspace, findingId, "comment-revision", Guid.NewGuid(), "Body");
+        FindingCommentReceipt posted = await PostAsync(scenario, command);
+        await Assert.That(posted.Status).IsEqualTo(FindingCommentStatus.Posted);
+        await Assert.That(_probe.Posts).HasSingleItem();
+        await Assert.That(scenario.Catalog.MembershipReads).IsEmpty();
+
+        scenario.Catalog.Access = WorkspaceAccess.Only(ReviewsScenario.ForeignWorkspace);
+        ReviewSnapshot limited = await scenario.SnapshotAsync();
+        await Assert.That(limited.Flags.Items).IsEmpty();
+        await Assert.That(limited.Findings.Items).IsEmpty();
+        await Assert.That(await scenario.FlagAsync(raised.Id)).IsNull();
+    }
+
+    /// <summary>
+    /// Acknowledges an exact comment receipt after its noninitial evidence revision has been superseded.
+    /// </summary>
+    [Test]
+    [EpicRequirement("BR-REVIEW-COMMENTS")]
+    public async Task PostAsync_ExactReceiptForSupersededRevision_ReplaysWithoutDispatch()
+    {
+        _probe.Provider = "github";
+        await using ReviewsScenario scenario = await Sut;
+        string id = await RegisterAsync(scenario, "github");
+        async Task AdvanceAsync(string revisionId)
+        {
+            ConcernContentRevision revision = FindingRequestMapper.Admit(new RegisterFindingRequest("not-retained", "Updated", "Evidence", "owner",
+                "REPO", revisionId, 1, "High", "", ReviewsScenario.Repository, new EvidencePayload())).Revision;
+            await scenario.ExecuteAsync<IFindingStorageService, bool>((store, token) =>
+                store.ReviseAsync(new(id), revision, scenario.Clock.Now.AddMinutes(1), token));
+        }
+
+        await AdvanceAsync("middle");
+        var command = new PostFindingComment(ReviewsScenario.Workspace, id, "middle", Guid.NewGuid(), "Original text");
+        FindingCommentReceipt posted = await PostAsync(scenario, command);
+        await AdvanceAsync("latest");
+        await scenario.RestartAsync();
+
+        await Assert.That(posted.Status).IsEqualTo(FindingCommentStatus.Posted);
+        await Assert.That(await PostAsync(scenario, command)).IsEqualTo(posted);
+        await Assert.That(() => PostAsync(scenario, command with { Body = "Different text" })).ThrowsExactly<ReviewConflictException>();
+        await Assert.That(() => PostAsync(scenario, command with { OperationKey = Guid.NewGuid() })).ThrowsExactly<ReviewConflictException>();
+        await Assert.That(_probe.Posts).HasSingleItem();
+    }
+
     private static Task<FindingCommentReceipt> PostAsync(ReviewsScenario scenario, PostFindingComment command) =>
         scenario.ExecuteAsync<IFindingCommentService, FindingCommentReceipt>((service, token) => service.PostAsync(command, token));
 
-    private static Task<ReviewsScenario> CreateAsync(CommentProviderProbe probe) => ReviewsScenario.CreateAsync((services, _) =>
+    private static Task<ReviewsScenario> CreateAsync(CommentProviderProbe probe, IWorkspaceRepositoryAssignments? assignments = null) => ReviewsScenario.CreateAsync((services, _) =>
     {
         services.AddSingleton<IPullRequestCommentService>(probe);
         services.AddSingleton<IGitOriginQueryService>(probe);
-    });
+    }, assignments: assignments);
 
     private static async Task<string> RegisterAsync(ReviewsScenario scenario, string provider, bool withPull = true)
     {

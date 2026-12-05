@@ -8,7 +8,7 @@ export function AppHeader({ viewModel, activePage }: { viewModel: ShellViewModel
   return (
     <header className="fixed inset-x-0 top-0 z-30 grid h-(--app-header-height) grid-cols-[auto_minmax(0,1fr)] grid-rows-2 border-b border-top-navigation-accent bg-top-navigation text-top-navigation-foreground sm:grid-cols-[auto_minmax(0,1fr)_auto] sm:grid-rows-1">
       <div className="col-start-1 row-start-1 flex items-center px-4 sm:px-6 lg:w-64">
-        <a href="#domain" aria-label="EPIC home" className="rounded-sm outline-none focus-visible:ring-2 focus-visible:ring-current focus-visible:ring-offset-4 focus-visible:ring-offset-top-navigation">
+        <a href={`#${viewModel.brand.home}`} aria-label="EPIC home" className="rounded-sm outline-none focus-visible:ring-2 focus-visible:ring-current focus-visible:ring-offset-4 focus-visible:ring-offset-top-navigation">
           <EpicWordmark />
         </a>
       </div>

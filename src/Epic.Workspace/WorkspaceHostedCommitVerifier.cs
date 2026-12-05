@@ -7,7 +7,7 @@ namespace Epic.Workspace;
 /// Checks the observed checkout origin and exact provider commit before Reviews can retain their association.
 /// </summary>
 public sealed class WorkspaceHostedCommitVerifier(IWorkspaceCheckoutOriginReader origins, IWorkspaceHostedRemoteStore remotes,
-    IWorkspaceProviderConnections connections, IEnumerable<IWorkspaceHostedRepositoryResolver> resolvers, IWorkspaceHostedCommitReader commits)
+    IWorkspaceProviderConnectionReader connections, IEnumerable<IWorkspaceHostedRepositoryResolver> resolvers, IWorkspaceHostedCommitReader commits)
     : IWorkspaceHostedCommitVerifier
 {
     /// <summary>

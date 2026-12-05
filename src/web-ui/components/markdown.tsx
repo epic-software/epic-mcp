@@ -45,6 +45,7 @@ export function Markdown({ markdown, emptyMessage, openLink, allowFragmentLinks 
   const [blockedUrl, setBlockedUrl] = useState<string>()
   const [linkError, setLinkError] = useState<string>()
 
+  // biome-ignore lint/correctness/useExhaustiveDependencies(markdown): A changed document clears link feedback for the previous document.
   useEffect(() => {
     setBlockedUrl(undefined)
     setLinkError(undefined)

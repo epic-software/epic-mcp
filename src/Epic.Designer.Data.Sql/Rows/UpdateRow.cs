@@ -6,9 +6,14 @@ namespace Epic.Designer.Data.Sql.Rows;
 internal sealed class UpdateRow
 {
     /// <summary>
-    /// The identity of the implementation update. The key.
+    /// The storage identity used by the baseline and code locations.
     /// </summary>
     public required Guid Id { get; init; }
+
+    /// <summary>
+    /// The caller's update identity within the owning workspace.
+    /// </summary>
+    public required Guid RequestId { get; init; }
 
     /// <summary>
     /// The workspace that owns the update.

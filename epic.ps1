@@ -98,8 +98,7 @@ See scripts/README.md for workflow guarantees, prerequisites and recovery.
       try {
         $env:EPIC_DATABASE = Resolve-Database
         $app = if ($Command -eq 'index') { 'index-app/start-index.mjs' } else { 'web-app/start-workspace.mjs' }
-        $folder = Split-Path $app -Parent
-        Invoke-Checked npm @('--prefix', "src/$folder", 'ci')
+        & (Join-Path $repository 'scripts/build/Restore-WebDependencies.ps1')
         $launch = @("src/$app", $hostDll)
         if ($Command -eq 'designer') { $launch += 'designer' }
         Invoke-Checked node $launch
@@ -114,21 +113,15 @@ See scripts/README.md for workflow guarantees, prerequisites and recovery.
         & (Join-Path $repository 'scripts/tests/Test-Integration.ps1') -Configuration $Configuration
       }
       if ($Suite -in 'all', 'web', 'browser') {
-        foreach ($app in 'web-app', 'index-app') {
-          Invoke-Checked npm @('--prefix', "src/$app", 'ci')
-          if ($Suite -ne 'browser') {
-            Invoke-Checked npm @('--prefix', "src/$app", 'test')
-            Invoke-Checked npm @('--prefix', "src/$app", 'run', 'build')
-          }
+        & (Join-Path $repository 'scripts/build/Restore-WebDependencies.ps1')
+        if ($Suite -ne 'browser') {
+          Invoke-Checked npm @('test', '--workspaces', '--if-present')
         }
+        Invoke-Checked npm @('run', 'build', '--workspaces', '--if-present')
       }
       if ($Suite -in 'all', 'browser') {
-        Push-Location (Join-Path $repository 'src/web-app')
-        try {
-          Invoke-Checked npx @('playwright', 'install', 'chromium')
-          Invoke-Checked npm @('run', 'test:browser')
-        }
-        finally { Pop-Location }
+        Invoke-Checked npm @('exec', '--workspace', 'workspace-shell', '--', 'playwright', 'install', 'chromium')
+        Invoke-Checked npm @('run', 'test:browser', '--workspace', 'workspace-shell')
       }
       if ($Suite -in 'all', 'scripts') { & (Join-Path $repository 'scripts/tests/Test-Installer.ps1') }
     }

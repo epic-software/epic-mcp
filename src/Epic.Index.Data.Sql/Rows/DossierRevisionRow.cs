@@ -6,14 +6,24 @@ namespace Epic.Index.Data.Sql.Rows;
 internal sealed class DossierRevisionRow
 {
     /// <summary>
-    /// The identity of the saved composition.
+    /// The storage identity used by links and sources.
+    /// </summary>
+    public required Guid RevisionRowId { get; init; }
+
+    /// <summary>
+    /// The caller's revision identity within the owning workspace.
     /// </summary>
     public required Guid RevisionId { get; init; }
 
     /// <summary>
     /// The dossier this is a revision of.
     /// </summary>
-    public required Guid DossierId { get; init; }
+    public required Guid DossierRowId { get; init; }
+
+    /// <summary>
+    /// Scopes the caller's revision ID to the same workspace as its dossier.
+    /// </summary>
+    public required Guid WorkspaceId { get; init; }
 
     /// <summary>
     /// The page revision the composition pins as its entry page.

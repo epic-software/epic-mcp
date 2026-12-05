@@ -17,13 +17,14 @@ namespace Epic.Reviews;
 /// </remarks>
 /// <param name="targets">Reads what may be published for a Finding.</param>
 /// <param name="publications">Retains the dispatch claim and its outcome.</param>
-/// <param name="catalog">Resolves the checkout and the provider identity of the repository the Finding belongs to.</param>
+/// <param name="catalog">Resolves hosted repository metadata.</param>
+/// <param name="assignments">Resolves the checkout assigned in the selected workspace.</param>
 /// <param name="origins">Reads the Git origin of that checkout.</param>
 /// <param name="issues">Reads the repository at the provider and sends the issue to it.</param>
 /// <param name="clock">Supplies the time an acknowledged issue was opened.</param>
 /// <param name="identityStore">Pins the verified identity of a previously local-only checkout.</param>
 public sealed class FindingIssueService(IFindingPublicationTargetReader targets, IFindingIssuePublicationStorage publications,
-    IWorkspaceCatalogQueryService catalog, IGitOriginQueryService origins, IRepositoryIssueService issues, TimeProvider clock,
+    IWorkspaceCatalogQueryService catalog, ReviewsWorkspaceAssignments assignments, IGitOriginQueryService origins, IRepositoryIssueService issues, TimeProvider clock,
     IWorkspaceRepositoryIdentityStore? identityStore = null)
     : IFindingIssueService
 {
@@ -44,13 +45,20 @@ public sealed class FindingIssueService(IFindingPublicationTargetReader targets,
         FindingPublicationTarget target = await targets.FindTargetAsync(workspaceId, new FindingId(findingId), cancellationToken)
             ?? throw new ReviewNotFoundException("The Finding is unavailable in this workspace.");
         RepositoryCheckout checkout = FindCheckout(workspaceId, target, cancellationToken);
-        RepositoryRegistration registration = FindRegistration(target, cancellationToken);
+        RepositoryRegistration registration = FindRegistration(checkout, cancellationToken);
+        IWorkspaceRepositoryIdentityStore? pinWriter = registration.HostedRepositories.Count == 0 ? identityStore : null;
+        if (pinWriter is not null && !catalog.ListReviewCheckouts(workspaceId, cancellationToken: cancellationToken)
+            .Any(registered => registered.RepositoryId == checkout.RepositoryId))
+        {
+            throw new ReviewValidationException("Resolve the hosted identity in the checkout's registered workspace before opening an issue from this assignment.");
+        }
+
         string origin = await origins.GetOriginAsync(checkout.CheckoutPath, cancellationToken);
         IssueTargetDto observed;
-        if (registration.HostedRepositories.Count == 0 && identityStore is not null)
+        if (pinWriter is not null)
         {
             observed = await issues.ResolveTargetAsync(origin, cancellationToken);
-            if (!identityStore.TryPin(workspaceId, checkout.RepositoryId, observed.Repository, observed.WebUrl, cancellationToken))
+            if (!pinWriter.TryPin(workspaceId, checkout.RepositoryId, observed.Repository, observed.WebUrl, cancellationToken))
             {
                 throw new ReviewValidationException("The workspace repository changed. Reload before opening an issue.");
             }
@@ -71,8 +79,8 @@ public sealed class FindingIssueService(IFindingPublicationTargetReader targets,
         FindingId findingId = Validate(command);
         FindingPublicationTarget target = await targets.FindTargetAsync(command.WorkspaceId, findingId, cancellationToken)
             ?? throw new ReviewNotFoundException("The Finding is unavailable in this workspace.");
-        var destination = new IssueDestination(FindCheckout(command.WorkspaceId, target, cancellationToken),
-            RequirePinnedIdentity(FindRegistration(target, cancellationToken)));
+        RepositoryCheckout checkout = FindCheckout(command.WorkspaceId, target, cancellationToken);
+        var destination = new IssueDestination(checkout, RequirePinnedIdentity(FindRegistration(checkout, cancellationToken)));
         FindingIssueReceipt? retained = await publications.FindReplayAsync(command, destination.Repository, cancellationToken);
         if (retained is not null)
         {
@@ -95,7 +103,8 @@ public sealed class FindingIssueService(IFindingPublicationTargetReader targets,
         {
             return await publications.CompleteAsync(outcome, completion.Token);
         }
-        catch (ReviewStorageException error) when (error.Failure == ReviewStorageFailure.Unavailable)
+        catch (Exception error) when (error is ReviewStorageException { Failure: ReviewStorageFailure.Unavailable }
+            or OperationCanceledException)
         {
             // Failure to record the result cannot undo a write already sent to GitHub.
             throw new ReviewStorageException(ReviewStorageFailure.OutcomeUnknown, UncertainMessage, error);
@@ -147,12 +156,12 @@ public sealed class FindingIssueService(IFindingPublicationTargetReader targets,
     /// the provider must confirm. Unlike a comment, an issue has no retained pull request to take it from.
     /// </summary>
     private RepositoryCheckout FindCheckout(Guid workspaceId, FindingPublicationTarget target, CancellationToken cancellationToken) =>
-        catalog.ListRepositories(workspaceId, cancellationToken: cancellationToken)
+        assignments.ListReviewCheckouts(workspaceId, cancellationToken: cancellationToken)
             .SingleOrDefault(row => row.RepositoryId == target.RepositoryId)
             ?? throw new ReviewValidationException("The repository is not registered in this workspace.");
 
-    private RepositoryRegistration FindRegistration(FindingPublicationTarget target, CancellationToken cancellationToken) =>
-        catalog.FindRepository(target.RepositoryId, cancellationToken)
+    private RepositoryRegistration FindRegistration(RepositoryCheckout checkout, CancellationToken cancellationToken) =>
+        catalog.FindReviewRepository(checkout, cancellationToken)
             ?? throw new ReviewValidationException("The repository is not registered in this workspace.");
 
     private static ProviderRepositoryDto RequirePinnedIdentity(RepositoryRegistration registration)

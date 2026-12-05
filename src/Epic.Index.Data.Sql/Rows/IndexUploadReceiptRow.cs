@@ -6,9 +6,14 @@ namespace Epic.Index.Data.Sql.Rows;
 internal sealed class IndexUploadReceiptRow
 {
     /// <summary>
-    /// The identity the caller gave the upload. A replay carries the same one.
+    /// The storage identity of the receipt.
     /// </summary>
     public required Guid UploadId { get; init; }
+
+    /// <summary>
+    /// The caller's upload identity within the owning workspace.
+    /// </summary>
+    public required Guid RequestId { get; init; }
 
     /// <summary>
     /// The workspace of the index that received the upload.

@@ -1,0 +1,125 @@
+using System.Diagnostics;
+using Epic.Database.Migrations;
+using Epic.Infra.Git;
+using Epic.Mcp;
+using Epic.Mcp.Host;
+using Epic.Modules.Workspace;
+using Epic.Testing;
+using Epic.Workspace;
+using Epic.Workspace.Contracts;
+using Epic.Workspace.Data.Sql;
+using Microsoft.EntityFrameworkCore.Diagnostics;
+using Microsoft.Extensions.DependencyInjection;
+using WorkspaceAggregate = Epic.Workspace.Domain.Workspace;
+
+namespace Epic.ContractTests;
+
+[Property("Requirement", "workspace-setup")]
+public sealed class WorkspaceToolCancellationTests
+{
+    private static WorkspaceModule Sut => new();
+
+    [Test]
+    [Arguments("workspace_open")]
+    [Arguments("create_workspace")]
+    public async Task InvokeAsync_CancellationDuringRegistrationRead_ReachesStorage(string tool, CancellationToken cancellationToken)
+    {
+        // Arrange
+        using var directory = new TemporaryDirectory();
+        using var request = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken);
+        var storage = new CancelingRegistrationStorage(request);
+
+        // Act
+        Func<Task> invoke = () => RegisteredTools.InvokeAsync(Sut, services =>
+        {
+            services.AddWorkspacePersistence(Path.Combine(directory.Path, "epic.db"), WorkspaceAccess.Unrestricted);
+            services.AddSingleton<IWorkspaceRegistrationStorageService>(storage);
+            services.AddSingleton<IRepositoryFolders, RepositoryFolderBrowser>();
+            services.AddSingleton<WorkspaceRegistration>();
+            services.AddSingleton<WorkspaceContextLinks>();
+            services.AddSingleton<ICapabilityAuthorization>(new CapabilityAuthorization(null));
+        }, tool, new { }, request.Token);
+
+        // Assert
+        await Assert.That(invoke).Throws<OperationCanceledException>();
+        await Assert.That(storage.ReadTokens).IsEquivalentTo([request.Token], CollectionOrdering.Matching);
+    }
+
+    /// <summary>
+    /// Cancellation during the checkout query aborts the real SQLite read.
+    /// </summary>
+    [Test]
+    public async Task List_CheckoutQueryIsCanceled_AbortsRegistrationRead(CancellationToken cancellationToken)
+    {
+        using var directory = new TemporaryDirectory();
+        string database = Path.Combine(directory.Path, "epic.db");
+        await EpicDatabaseMigrator.ApplyAsync(database, cancellationToken);
+        await CatalogSeed.EnsureRepositoryAsync(database, cancellationToken: cancellationToken);
+        await CatalogSeed.EnsureRepositoryAsync(database, new Guid("10000000-0000-0000-0000-000000000002"), cancellationToken);
+        using var request = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken);
+        using var probe = new CheckoutQueryCancellation(database, request);
+        using IDisposable listener = DiagnosticListener.AllListeners.Subscribe(probe);
+        var services = new ServiceCollection();
+        services.AddWorkspacePersistence(database, WorkspaceAccess.Unrestricted);
+        await using ServiceProvider provider = services.BuildServiceProvider();
+
+        IWorkspaceRegistrationStorageService storage = provider.GetRequiredService<IWorkspaceRegistrationStorageService>();
+        await Assert.That(() => storage.List(WorkspaceCatalogScope.OrganizationId, request.Token)).Throws<OperationCanceledException>();
+        await Assert.That(probe.CheckoutQueries).IsEqualTo(1);
+        await Assert.That(probe.CheckoutReads).IsEqualTo(1);
+    }
+
+    private sealed class CheckoutQueryCancellation(string database, CancellationTokenSource request)
+        : IObserver<DiagnosticListener>, IObserver<KeyValuePair<string, object?>>, IDisposable
+    {
+        internal int CheckoutQueries { get; private set; }
+        internal int CheckoutReads { get; private set; }
+
+        public void OnNext(DiagnosticListener listener)
+        {
+            if (listener.Name == "Microsoft.EntityFrameworkCore")
+            {
+                _subscription = listener.Subscribe(this, name => name == RelationalEventId.CommandExecuted.Name || name == RelationalEventId.DataReaderClosing.Name);
+            }
+        }
+
+        private IDisposable? _subscription;
+
+        public void OnNext(KeyValuePair<string, object?> value)
+        {
+            if (value.Value is CommandExecutedEventData { Command: { } command }
+                && command.Connection?.DataSource == database
+                && command.CommandText.Contains("WorkspaceRepositories", StringComparison.Ordinal))
+            {
+                CheckoutQueries++;
+                request.Cancel();
+            }
+            if (value.Value is DataReaderClosingEventData closing && closing.Command.Connection?.DataSource == database
+                && closing.Command.CommandText.Contains("WorkspaceRepositories", StringComparison.Ordinal))
+            {
+                CheckoutReads += closing.ReadCount;
+            }
+        }
+
+        public void OnCompleted() => Dispose();
+        public void OnError(Exception error) => Dispose();
+        public void Dispose() => _subscription?.Dispose();
+    }
+
+    private sealed class CancelingRegistrationStorage(CancellationTokenSource request) : IWorkspaceRegistrationStorageService
+    {
+        internal List<CancellationToken> ReadTokens { get; } = [];
+
+        public RegisteredWorkspace[] List(Guid organizationId, CancellationToken cancellationToken = default)
+        {
+            ReadTokens.Add(cancellationToken);
+            request.Cancel();
+            return [];
+        }
+
+        public bool CanCreateWorkspace => true;
+
+        public bool TryRegister(WorkspaceAggregate workspace, IReadOnlyDictionary<Guid, (string Path, string? ShortName)> checkouts,
+            CancellationToken cancellationToken) => throw new NotSupportedException();
+    }
+}

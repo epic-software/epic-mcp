@@ -1,3 +1,5 @@
+using System.Collections.Frozen;
+
 namespace Epic.Workspace.Contracts;
 
 /// <summary>
@@ -15,9 +17,9 @@ public sealed class WorkspaceAccess
     /// </summary>
     public const string EnvironmentVariable = "MCP_ALLOWED_WORKSPACES";
 
-    private readonly HashSet<Guid>? _allowed;
+    private readonly FrozenSet<Guid>? _allowed;
 
-    private WorkspaceAccess(HashSet<Guid>? allowed) => _allowed = allowed;
+    private WorkspaceAccess(FrozenSet<Guid>? allowed) => _allowed = allowed;
 
     /// <summary>
     /// Permits every workspace, which is the behavior when the setting is absent.
@@ -68,7 +70,7 @@ public sealed class WorkspaceAccess
             allowed.Add(workspaceId);
         }
 
-        return new(allowed);
+        return new(allowed.ToFrozenSet());
     }
 
     /// <summary>
@@ -79,7 +81,7 @@ public sealed class WorkspaceAccess
     public static WorkspaceAccess Only(params Guid[] workspaces)
     {
         ArgumentNullException.ThrowIfNull(workspaces);
-        return new([.. workspaces]);
+        return new(workspaces.ToFrozenSet());
     }
 
     /// <summary>

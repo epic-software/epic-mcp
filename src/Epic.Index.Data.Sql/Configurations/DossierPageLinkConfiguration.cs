@@ -13,13 +13,15 @@ internal sealed class DossierPageLinkConfiguration : IEntityTypeConfiguration<Do
     public void Configure(EntityTypeBuilder<DossierPageLinkRow> builder)
     {
         builder.ToTable("IndexDossierPageLinks");
-        builder.HasKey(row => new { row.RevisionId, row.Position });
-        builder.HasIndex(row => new { row.RevisionId, row.RecordingRevisionId }).IsUnique();
-        builder.HasOne<DossierRevisionRow>().WithMany().HasForeignKey(row => new { row.DossierId, row.RevisionId })
-            .HasPrincipalKey(revision => new { revision.DossierId, revision.RevisionId }).OnDelete(DeleteBehavior.Restrict);
+        builder.Property(row => row.DossierRowId).HasColumnName("DossierId");
+        builder.Property(row => row.RevisionRowId).HasColumnName("RevisionId");
+        builder.HasKey(row => new { row.RevisionRowId, row.Position });
+        builder.HasIndex(row => new { row.RevisionRowId, row.RecordingRevisionId }).IsUnique();
+        builder.HasOne<DossierRevisionRow>().WithMany().HasForeignKey(row => new { row.DossierRowId, row.RevisionRowId })
+            .HasPrincipalKey(revision => new { revision.DossierRowId, revision.RevisionRowId }).OnDelete(DeleteBehavior.Restrict);
         builder.HasOne(row => row.Page).WithMany()
-            .HasForeignKey(row => new { row.DossierId, row.RecordingRevisionId }).OnDelete(DeleteBehavior.Restrict);
-        builder.HasOne<DossierRecordingRow>().WithMany().HasForeignKey(row => new { row.DossierId, row.ParentPageId })
-            .HasPrincipalKey(page => new { page.DossierId, page.RecordingId }).OnDelete(DeleteBehavior.Restrict);
+            .HasForeignKey(row => new { row.DossierRowId, row.RecordingRevisionId }).OnDelete(DeleteBehavior.Restrict);
+        builder.HasOne<DossierRecordingRow>().WithMany().HasForeignKey(row => new { row.DossierRowId, row.ParentPageId })
+            .HasPrincipalKey(page => new { page.DossierRowId, page.RecordingId }).OnDelete(DeleteBehavior.Restrict);
     }
 }

@@ -1,5 +1,6 @@
 using Epic.Infra.Sqlite;
 using Epic.Reviews.Contracts;
+using Epic.Workspace.Contracts;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.DependencyInjection.Extensions;
@@ -22,11 +23,15 @@ public static class ReviewsPersistence
     /// <returns>The same service collection, so registrations can be chained.</returns>
     /// <exception cref="ArgumentNullException">The service collection is null.</exception>
     /// <exception cref="ArgumentException">The database path is null or blank.</exception>
+    /// <exception cref="InvalidOperationException">
+    /// A custom assignment reader already in the service collection has a nonsingleton lifetime.
+    /// </exception>
     /// <remarks>
     /// Every adapter gets its contexts from one registered factory, through one unit of work. Decision and
     /// registration policy belong to the application layer. Registration does not apply migrations; readiness
     /// checks require deployment to provision the schema. Timestamps use the caller-selected TimeProvider, or
-    /// TimeProvider.System when none was registered.
+    /// TimeProvider.System when none was registered. A custom assignment reader can be registered before or
+    /// after this call. Both registration orders require a singleton because Reviews holds the reader for the host's lifetime.
     /// </remarks>
     public static IServiceCollection AddReviewsPersistence(this IServiceCollection services, string databasePath)
     {
@@ -35,6 +40,7 @@ public static class ReviewsPersistence
         services.TryAddSingleton(TimeProvider.System);
         services.AddDbContextFactory<ReviewsDbContext>(options => EpicDatabase.Configure(options, databasePath));
         services.AddSingleton<ReviewsUnitOfWork>();
+        ScopeAssignments(services);
         services.AddSingleton<IPullRequestReviewStorageService, SqlitePullRequestReviewStorageService>();
         services.AddSingleton<IFindingStorageService, SqliteFindingStorageService>();
         services.AddSingleton<IFlagRegistrationStorageService, SqliteFlagStorageService>();
@@ -44,6 +50,22 @@ public static class ReviewsPersistence
         services.AddSingleton<IFindingIssuePublicationStorage, SqliteFindingIssuePublicationStorage>();
         services.AddSingleton<IFlagDecisionStorageService, SqliteFlagDecisionStorageService>();
         return services;
+    }
+
+    private static void ScopeAssignments(IServiceCollection services)
+    {
+        ServiceDescriptor? reader = services.LastOrDefault(descriptor =>
+            descriptor.ServiceType == typeof(IWorkspaceRepositoryAssignments) && !descriptor.IsKeyedService);
+        if (reader is { Lifetime: not ServiceLifetime.Singleton })
+        {
+            throw new InvalidOperationException("The Reviews repository assignment reader must be registered as a singleton.");
+        }
+
+        services.TryAddSingleton<IWorkspaceRepositoryAssignments>(provider => provider.GetRequiredService<IWorkspaceCatalogQueryService>());
+        // Reviews uses a separate service identity so a later catalog reader cannot replace the policy.
+        services.TryAddSingleton<ReviewsWorkspaceAssignments>(provider => new(
+            provider.GetRequiredService<IWorkspaceCatalogQueryService>(),
+            provider.GetRequiredService<IWorkspaceRepositoryAssignments>()));
     }
 
     /// <summary>

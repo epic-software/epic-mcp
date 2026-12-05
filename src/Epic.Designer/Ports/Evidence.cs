@@ -13,11 +13,6 @@ public interface IDesignerEvidenceReader : IDesignerSourceLookup, IDesignerRequi
     ImplementationUpdate? Update(Guid workspaceId, Guid id);
 
     /// <summary>
-    /// Detects an operation ID already reserved in any workspace without leaking its data.
-    /// </summary>
-    bool HasUpdate(Guid id);
-
-    /// <summary>
     /// Reads a bounded page from one assessment sequence without loading its excerpts.
     /// </summary>
     AssessmentRecord[] History(Guid workspaceId, Guid stepId, string requirementId, Guid sourceId, string refName,

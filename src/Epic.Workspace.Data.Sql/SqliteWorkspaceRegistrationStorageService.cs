@@ -18,18 +18,22 @@ namespace Epic.Workspace.Data.Sql;
 /// </remarks>
 /// <param name="unitOfWork">Runs each operation with its own context.</param>
 /// <param name="access">The operator's workspace limit applied to every read and registration.</param>
-internal sealed class SqliteWorkspaceRegistrationStorageService(WorkspaceUnitOfWork unitOfWork, WorkspaceAccess access) : IWorkspaceRegistrationStorageService
+internal sealed class SqliteWorkspaceRegistrationStorageService(WorkspaceUnitOfWork unitOfWork, WorkspaceAccess access) : IWorkspaceRegistrationStorageService, IWorkspaceCheckoutLookup
 {
     private readonly Guid[]? _permitted = access.Workspaces?.ToArray();
+
+    /// <inheritdoc />
+    public bool CanCreateWorkspace => !access.IsRestricted;
 
     /// <summary>
     /// Includes empty workspaces and the repository identities needed to register evidence.
     /// </summary>
     /// <param name="organizationId">The organization whose registered workspaces are requested.</param>
+    /// <param name="cancellationToken">Cancels enumeration of the registrations.</param>
     /// <returns>Workspaces ordered by name and identity, with repositories ordered by their normalized checkout name.</returns>
-    public RegisteredWorkspace[] List(Guid organizationId) => unitOfWork.Read(
-        db => new WorkspaceStore(db).ListRegistered(organizationId, _permitted),
-        CancellationToken.None);
+    public RegisteredWorkspace[] List(Guid organizationId, CancellationToken cancellationToken = default) => unitOfWork.Read(
+        db => new WorkspaceStore(db).ListRegistered(organizationId, _permitted, cancellationToken),
+        cancellationToken);
 
     /// <summary>
     /// Resolves one registered checkout without exposing paths outside the installation and workspace.

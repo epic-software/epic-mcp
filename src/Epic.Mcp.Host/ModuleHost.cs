@@ -1,3 +1,4 @@
+using System.Net;
 using Epic.Mcp;
 using Microsoft.Extensions.Logging.Console;
 
@@ -21,17 +22,20 @@ public static class ModuleHost
             IReadOnlyList<IMcpModule> modules = compose();
             var uiUrl = Environment.GetEnvironmentVariable("MCP_UI_URL");
             var uiToken = Environment.GetEnvironmentVariable("MCP_UI_TOKEN");
-            if (uiUrl is not null)
-            {
-                UiEndpoints.ValidateConfiguration(uiUrl, uiToken);
-            }
+            IPEndPoint? uiEndpoint = uiUrl is null ? null : UiEndpoints.ValidateConfiguration(uiUrl, uiToken);
 
-            IHostApplicationBuilder builder = uiUrl is null
+            IHostApplicationBuilder builder = uiEndpoint is null
                 ? Microsoft.Extensions.Hosting.Host.CreateApplicationBuilder(args)
                 : WebApplication.CreateBuilder(args);
-            if (builder is WebApplicationBuilder web)
+            if (builder is WebApplicationBuilder web && uiEndpoint is not null)
             {
-                web.WebHost.UseUrls(uiUrl!);
+                web.WebHost.PreferHostingUrls(false);
+                web.WebHost.ConfigureKestrel(options =>
+                {
+                    // The UI's listener must come from the validated endpoint, including after configuration reloads.
+                    options.Configure(new ConfigurationBuilder().Build(), reloadOnChange: false);
+                    options.Listen(uiEndpoint);
+                });
             }
 
             builder.ConfigureContainer(new DefaultServiceProviderFactory(new ServiceProviderOptions

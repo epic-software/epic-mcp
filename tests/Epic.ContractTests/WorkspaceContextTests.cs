@@ -33,6 +33,28 @@ public sealed class WorkspaceContextTests
     }
 
     [Test]
+    [Arguments(false)]
+    [Arguments(true)]
+    public async Task ContextMutation_CancellationAfterCommit_ReturnsCommittedSelection(bool unlink)
+    {
+        await using Fixture fixture = await Sut;
+        WorkspaceContextInput context = Context("commit");
+        if (unlink)
+        {
+            fixture.Links.Link(fixture.First, context, "thread", default);
+        }
+
+        using var request = new CancellationTokenSource();
+        var links = new WorkspaceContextLinks(new CancelAfterCommit(fixture.Store, request), fixture.Catalog);
+        WorkspaceContextSelection selection = unlink ? links.Unlink(context, "thread", request.Token)
+            : links.Link(fixture.First, context, "thread", request.Token);
+
+        await Assert.That(request.IsCancellationRequested).IsTrue();
+        await AssertSelection(selection, fixture.First, unlink ? "project" : "thread");
+        await Assert.That(fixture.Links.Resolve(context, default)).IsEqualTo(selection);
+    }
+
+    [Test]
     public async Task ChatException_DoesNotChangeProjectAndProjectChangesPreserveExplicitChatLinks()
     {
         // Arrange
@@ -240,6 +262,24 @@ public sealed class WorkspaceContextTests
         await Assert.That(selection.Source).IsEqualTo(scope);
     }
 
+    private sealed class CancelAfterCommit(IWorkspaceContextStorageService store, CancellationTokenSource request) : IWorkspaceContextStorageService
+    {
+        public WorkspaceContextBinding[] Read(Guid organizationId, WorkspaceContextReference[] references, CancellationToken cancellationToken) =>
+            store.Read(organizationId, references, cancellationToken);
+
+        public void Link(WorkspaceContextBinding binding, WorkspaceContextBinding? projectDefault, CancellationToken cancellationToken)
+        {
+            store.Link(binding, projectDefault, cancellationToken);
+            request.Cancel();
+        }
+
+        public void Unlink(Guid organizationId, WorkspaceContextReference reference, CancellationToken cancellationToken)
+        {
+            store.Unlink(organizationId, reference, cancellationToken);
+            request.Cancel();
+        }
+    }
+
     private sealed class Fixture(TemporaryDirectory directory, string database, ServiceProvider provider, Guid first, Guid second) : IAsyncDisposable
     {
         public string Database => database;
@@ -247,6 +287,7 @@ public sealed class WorkspaceContextTests
         public Guid Second => second;
         public WorkspaceContextLinks Links => provider.GetRequiredService<WorkspaceContextLinks>();
         public IWorkspaceContextStorageService Store => provider.GetRequiredService<IWorkspaceContextStorageService>();
+        public IWorkspaceCatalogQueryService Catalog => provider.GetRequiredService<IWorkspaceCatalogQueryService>();
         public static ServiceProvider Services(string database, WorkspaceAccess? access = null)
         {
             var services = new ServiceCollection();

@@ -1,0 +1,33 @@
+using Epic.Database.Migrations;
+using Epic.Database.Migrations.Migrations;
+using Microsoft.EntityFrameworkCore;
+using Microsoft.EntityFrameworkCore.Infrastructure;
+using Microsoft.EntityFrameworkCore.Migrations;
+
+namespace Epic.ContractTests;
+
+/// <summary>
+/// Prepares a real historical schema without bypassing the special Reviews UTC upgrade.
+/// </summary>
+internal static class SchemaUpgradeFixture
+{
+    /// <summary>
+    /// Identifies the last schema that stored public operation IDs as physical keys.
+    /// </summary>
+    internal const string BeforeWorkspaceIdentities = "20261203052522_AddFlagHostedSource";
+
+    /// <summary>
+    /// Applies migrations through a known predecessor of the workspace identity upgrade.
+    /// </summary>
+    internal static async Task PrepareAsync(string path, string target, CancellationToken cancellationToken)
+    {
+        await using EpicDbContext db = EpicDbContextFactory.Create(path);
+        string[] migrations = [.. db.Database.GetMigrations()];
+        IMigrator migrator = db.GetService<IMigrator>();
+        await migrator.MigrateAsync(migrations[0], cancellationToken);
+        await db.Database.OpenConnectionAsync(cancellationToken);
+        await EpicDatabaseMigrator.ApplyReviewsUtcUpgradeAsync(
+            db, migrations, Array.IndexOf(migrations, _20261119120319_StoreReviewTimesInUtc.Id), cancellationToken);
+        await migrator.MigrateAsync(target, cancellationToken);
+    }
+}

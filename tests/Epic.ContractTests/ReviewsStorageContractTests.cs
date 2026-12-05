@@ -1,4 +1,5 @@
 using System.Text;
+using System.Text.Json;
 using Epic.Database.Migrations;
 using Epic.Infra.Sqlite;
 using Epic.Reviews;
@@ -355,7 +356,10 @@ public sealed class ReviewsStorageContractTests : IDisposable
         {
             ReviewStorageException failure = (await Assert.That(operation).Throws<ReviewStorageException>())!;
             await Assert.That(failure.Failure).IsEqualTo(ReviewStorageFailure.Unavailable);
-            await Assert.That(failure.InnerException).IsTypeOf<SqliteException>();
+            Exception? cause = failure.InnerException is WorkspaceStorageException { OutcomeUnknown: false } catalogFailure
+                ? catalogFailure.InnerException
+                : failure.InnerException;
+            await Assert.That(cause).IsTypeOf<SqliteException>();
         }
     }
 
@@ -459,26 +463,109 @@ public sealed class ReviewsStorageContractTests : IDisposable
         await Assert.That(error.InnerException).IsTypeOf<InvalidDataException>();
     }
 
+    /// <summary>
+    /// Keeps readable history when receipts or the comment store fail, and retains posted status when readable.
+    /// </summary>
     [Test, Property("Requirement", "review-storage-failures")]
-    public async Task FindFindingAsync_StoredCommentStatusOutsideTheFrozenNames_IsAStorageFailure()
+    [Arguments(true, false)]
+    [Arguments(false, false)]
+    [Arguments(true, true)]
+    public async Task FindFindingAsync_UnreadableHistory_PreservesEvidenceAndOtherReceipts(bool corruptComments, bool missingCommentStore)
     {
-        // Arrange
         Store store = await Sut;
         FindingResponse registered = await store.Findings.RegisterAsync(Golden(), Token);
         var locator = new PullRequestLocatorDto(new ProviderRepositoryDto("github", "acme", "native-1"), "number:42");
         var command = new PostFindingComment(CatalogSeed.Workspace, registered.Id, "golden-r1", Guid.NewGuid(), "Body");
-        await store.Publications.ClaimAsync(command, locator, Token);
-        // The check constraint is off for this connection only, the way a damaged file gets past it.
-        await store.ExecuteAsync($"PRAGMA ignore_check_constraints = ON; UPDATE FindingCommentPublications SET Status = 'uncertain'");
+        FindingCommentClaim comment = await store.Publications.ClaimAsync(command, locator, Token);
+        FindingCommentReceipt posted = await store.Publications.CompleteAsync(comment.Receipt with
+        {
+            Status = FindingCommentStatus.Posted,
+            Comment = new CommentReferenceDto(locator, CommentKind.General, "c-1", "t-1"),
+            Message = null,
+            PostedAt = Now
+        }, Token);
 
-        // Act
-        Func<Task<FindingDetail?>> act = () => store.Query.FindFindingAsync(CatalogSeed.Workspace, registered.Id, Token);
+        var issueCommand = new OpenFindingIssue(CatalogSeed.Workspace, registered.Id, "golden-r1", Guid.NewGuid(),
+            "Title", "Body", RepositoryVisibility.Internal);
+        FindingIssueClaim issue = await store.Issues.ClaimAsync(issueCommand, IssueRepository, Token);
+        FindingIssueReceipt opened = await store.Issues.CompleteAsync(issue.Receipt with
+        {
+            Status = FindingIssueStatus.Opened,
+            Issue = new IssueReferenceDto(IssueRepository, 55, "6430608264", new Uri("https://github.com/acme/repo/issues/55")),
+            Message = null,
+            OpenedAt = Now
+        }, Token);
 
-        // Assert
-        ReviewStorageException error = (await Assert.That(act).ThrowsExactly<ReviewStorageException>())!;
+        const string malformed = "{";
+        if (missingCommentStore)
+        {
+            await store.ExecuteAsync($"ALTER TABLE FindingCommentPublications RENAME TO UnreadableCommentPublications");
+        }
+        else if (corruptComments)
+        {
+            await store.ExecuteAsync($"UPDATE FindingCommentPublications SET ReceiptJson = {malformed}");
+        }
+        else
+        {
+            await store.ExecuteAsync($"UPDATE FindingIssuePublications SET ReceiptJson = {malformed}");
+        }
 
-        await Assert.That(error.Failure).IsEqualTo(ReviewStorageFailure.Unavailable);
-        await Assert.That(error.InnerException).IsTypeOf<InvalidDataException>();
+        FindingDetail actual = (await store.Query.FindFindingAsync(CatalogSeed.Workspace, registered.Id, Token))!;
+        JsonElement payload = JsonSerializer.SerializeToElement(actual);
+        FindingDetail decoded = payload.Deserialize<FindingDetail>()!;
+
+        await Assert.That(actual.CurrentRevision.Id).IsEqualTo("golden-r1");
+        await Assert.That(actual.Summary.HasPostedComment).IsEqualTo(!missingCommentStore);
+        await Assert.That(decoded.Summary.HasPostedComment).IsEqualTo(!missingCommentStore);
+        if (corruptComments)
+        {
+            await Assert.That(payload.TryGetProperty(nameof(FindingDetail.Comments), out _)).IsFalse();
+            await Assert.That(decoded.Comments.IsDefault).IsTrue();
+            await Assert.That(decoded.Issues.Single()).IsEqualTo(opened);
+        }
+        else
+        {
+            await Assert.That(payload.TryGetProperty(nameof(FindingDetail.Issues), out _)).IsFalse();
+            await Assert.That(decoded.Issues.IsDefault).IsTrue();
+            await Assert.That(decoded.Comments.Single()).IsEqualTo(posted);
+        }
+    }
+
+    /// <summary>
+    /// Distinguishes a readable empty publication history from an omitted one after decoding.
+    /// </summary>
+    [Test, Property("Requirement", "review-storage-failures")]
+    public async Task FindingDetail_RoundTrip_PreservesEmptyAndOmittedHistory()
+    {
+        Store store = await Sut;
+        FindingResponse registered = await store.Findings.RegisterAsync(Golden(), Token);
+        FindingDetail actual = (await store.Query.FindFindingAsync(CatalogSeed.Workspace, registered.Id, Token))!;
+
+        FindingDetail withoutComments = JsonSerializer.SerializeToElement(actual with { Comments = default }).Deserialize<FindingDetail>()!;
+        await Assert.That(withoutComments.Comments.IsDefault).IsTrue();
+        await Assert.That(!withoutComments.Issues.IsDefault && withoutComments.Issues.IsEmpty).IsTrue();
+
+        FindingDetail withoutIssues = JsonSerializer.SerializeToElement(actual with { Issues = default }).Deserialize<FindingDetail>()!;
+        await Assert.That(!withoutIssues.Comments.IsDefault && withoutIssues.Comments.IsEmpty).IsTrue();
+        await Assert.That(withoutIssues.Issues.IsDefault).IsTrue();
+    }
+
+    /// <summary>
+    /// Keeps registration replay tied to the original evidence after a Flag is revised.
+    /// </summary>
+    [Test, Property("Requirement", "review-storage-failures")]
+    public async Task RegisterAsync_MissingOriginalFlagRevision_ReportsUnavailable()
+    {
+        Store store = await Sut;
+        RegisterFlag original = Flag("revised-flag");
+        await store.Flags.RegisterAsync(original, Token);
+        await store.Flags.ReviseAsync(new ReviseFlag("revised-flag", CatalogSeed.Workspace, "new-revision",
+            "Revised title", "Revised body", new EvidencePayload(new("Reviser")), SeverityLevel.Low, "Revised report"), Token);
+        await store.ExecuteAsync($"DELETE FROM ContentRevisions WHERE RevisionId = 'flag-revised-flag'");
+
+        ReviewStorageException failure = (await Assert.That(() => store.Flags.RegisterAsync(original, Token))
+            .ThrowsExactly<ReviewStorageException>())!;
+        await Assert.That(failure.Failure).IsEqualTo(ReviewStorageFailure.Unavailable);
     }
 
     [Test, Property("Requirement", "review-stored-formats")]
@@ -631,7 +718,8 @@ public sealed class ReviewsStorageContractTests : IDisposable
     {
         // Arrange
         Store store = await Sut;
-        var storage = new SqliteFindingStorageService(store.UnitOfWork, new UnreadableCatalog());
+        var catalog = new UnreadableCatalog();
+        var storage = new SqliteFindingStorageService(store.UnitOfWork, catalog, new(catalog));
 
         // Act
         Func<Task> act = () =>
@@ -649,7 +737,8 @@ public sealed class ReviewsStorageContractTests : IDisposable
     {
         // Arrange
         Store store = await Sut;
-        var storage = new SqliteFindingStorageService(store.UnitOfWork, new LimitedEmptyCatalog());
+        var catalog = new LimitedEmptyCatalog();
+        var storage = new SqliteFindingStorageService(store.UnitOfWork, catalog, new(catalog));
         // Another writer holds the lock for the whole call. A refusal that asked for the lock would wait for it and fail.
         await using ReviewsDbContext holder = store.CreateContext();
         await holder.Database.OpenConnectionAsync(Token);
@@ -711,16 +800,16 @@ public sealed class ReviewsStorageContractTests : IDisposable
             UnitOfWork = new ReviewsUnitOfWork(_factory);
             var catalog = new SqliteWorkspaceCatalogQueryService(path);
             var clock = new Clock(Now);
-            FindingStorage = new SqliteFindingStorageService(UnitOfWork, catalog);
+            FindingStorage = new SqliteFindingStorageService(UnitOfWork, catalog, new(catalog));
             FlagStorage = new SqliteFlagStorageService(UnitOfWork);
-            DecisionStorage = new SqliteFlagDecisionStorageService(UnitOfWork, catalog);
-            Reviews = new SqlitePullRequestReviewStorageService(UnitOfWork, catalog);
-            Targets = new SqliteFindingPublicationTargetReader(UnitOfWork, catalog);
+            DecisionStorage = new SqliteFlagDecisionStorageService(UnitOfWork, new(catalog));
+            Reviews = new SqlitePullRequestReviewStorageService(UnitOfWork, catalog, new(catalog));
+            Targets = new SqliteFindingPublicationTargetReader(UnitOfWork, new(catalog));
             Publications = new SqliteFindingCommentPublicationStorage(UnitOfWork);
             Issues = new SqliteFindingIssuePublicationStorage(UnitOfWork);
-            Query = new SqliteReviewQueryService(UnitOfWork, catalog);
+            Query = new SqliteReviewQueryService(UnitOfWork, new(catalog));
             Findings = new FindingService(FindingStorage, catalog, clock);
-            Flags = new FlagRegistrationService(FlagStorage, catalog, clock, LocalOnlyHostedCommitVerifier.Instance);
+            Flags = new FlagRegistrationService(FlagStorage, new(catalog), clock, LocalOnlyHostedCommitVerifier.Instance);
             Decisions = new FlagDecisionService(DecisionStorage, clock);
         }
 

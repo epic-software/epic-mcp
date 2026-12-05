@@ -13,7 +13,8 @@ internal sealed class DossierStatementRevisionConfiguration : IEntityTypeConfigu
     public void Configure(EntityTypeBuilder<DossierStatementRevisionRow> builder)
     {
         builder.ToTable("IndexStatementRevisions");
-        builder.HasKey(row => new { row.DossierId, row.StatementRevisionId });
-        builder.HasOne<DossierRow>().WithMany().HasForeignKey(row => row.DossierId).OnDelete(DeleteBehavior.Restrict);
+        builder.Property(row => row.DossierRowId).HasColumnName("DossierId");
+        builder.HasKey(row => new { row.DossierRowId, row.StatementRevisionId });
+        builder.HasOne<DossierRow>().WithMany().HasForeignKey(row => row.DossierRowId).OnDelete(DeleteBehavior.Restrict);
     }
 }

@@ -13,8 +13,9 @@ internal sealed class DossierRecordingConfiguration : IEntityTypeConfiguration<D
     public void Configure(EntityTypeBuilder<DossierRecordingRow> builder)
     {
         builder.ToTable("IndexRecordings");
-        builder.HasKey(row => row.RecordingId);
-        builder.HasAlternateKey(row => new { row.DossierId, row.RecordingId });
-        builder.HasOne<DossierRow>().WithMany().HasForeignKey(row => row.DossierId).OnDelete(DeleteBehavior.Restrict);
+        builder.Property(row => row.DossierRowId).HasColumnName("DossierId");
+        builder.HasKey(row => new { row.DossierRowId, row.RecordingId });
+        builder.HasIndex(row => row.RecordingId);
+        builder.HasOne<DossierRow>().WithMany().HasForeignKey(row => row.DossierRowId).OnDelete(DeleteBehavior.Restrict);
     }
 }

@@ -4,6 +4,7 @@ import { useTheme } from "@epic/web-ui/components/theme-provider"
 import { createMermaidRenderer, parseMermaidSvg, sizeMermaidSvg } from "@epic/web-ui/diagram-renderer"
 import type { Theme } from "@epic/web-ui/theme"
 import type { App } from "@modelcontextprotocol/ext-apps"
+import { cleanMarkdown } from "./markdown-upload"
 
 const diagramRendererUri = "epic://index/mermaid.js"
 type RenderDiagram = ReturnType<typeof createIndexDiagramRenderer>
@@ -49,12 +50,17 @@ async function showDiagram(code: HTMLElement, render: RenderDiagram, theme: Them
   }
 }
 
+export function UploadedMarkdown({ markdown, emptyMessage }: { markdown: string; emptyMessage: string }) {
+  return <IndexMarkdown markdown={cleanMarkdown(markdown)} emptyMessage={emptyMessage} />
+}
+
 export function IndexMarkdown(props: { markdown: string; emptyMessage: string }) {
   const container = useRef<HTMLDivElement>(null)
   const render = useContext(IndexDiagramRenderer)
   const openLink = useContext(IndexLinkOpener)
   const { theme } = useTheme()
 
+  // biome-ignore lint/correctness/useExhaustiveDependencies(props.markdown): New Markdown replaces the diagram source nodes.
   useEffect(() => {
     if (!render) return
     const abort = new AbortController()

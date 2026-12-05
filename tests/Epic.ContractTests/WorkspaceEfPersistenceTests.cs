@@ -58,10 +58,11 @@ public sealed class WorkspaceEfPersistenceTests : IDisposable
         RegisteredRepository repository = await Assert.That(retained.Repositories).HasSingleItem();
         await Assert.That(repository.Name).IsEqualTo("Repository");
         await Assert.That(repository.ShortKey).IsEqualTo("REPO");
-        await Assert.That(store.CheckoutPath(organization, id, repository.Id)).IsEqualTo("C:/repo");
-        await Assert.That(store.CheckoutPath(Guid.NewGuid(), id, repository.Id)).IsNull();
-        await Assert.That(store.CheckoutPath(organization, Guid.NewGuid(), repository.Id)).IsNull();
-        await Assert.That(store.CheckoutPath(organization, id, Guid.NewGuid())).IsNull();
+        IWorkspaceCheckoutLookup checkouts = provider.GetRequiredService<IWorkspaceCheckoutLookup>();
+        await Assert.That(checkouts.CheckoutPath(organization, id, repository.Id)).IsEqualTo("C:/repo");
+        await Assert.That(checkouts.CheckoutPath(Guid.NewGuid(), id, repository.Id)).IsNull();
+        await Assert.That(checkouts.CheckoutPath(organization, Guid.NewGuid(), repository.Id)).IsNull();
+        await Assert.That(checkouts.CheckoutPath(organization, id, Guid.NewGuid())).IsNull();
         Guid retryId = (await Assert.That(retry.Workspace.Repositories).HasSingleItem()).RepositoryId;
         retry.Paths[retryId] = ("C:/changed", "REPO");
         await Assert.That(store.TryRegister(retry.Workspace, retry.Paths, CancellationToken.None)).IsFalse();

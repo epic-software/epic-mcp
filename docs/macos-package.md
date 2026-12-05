@@ -133,7 +133,6 @@ If the Apple Silicon package check runner is unavailable, install the [source pr
     printf '%s\n' 'Open a native arm64 terminal on an Apple Silicon Mac.' >&2
     exit 1
   fi
-  npm ci --prefix src/index-app
   mkdir -p artifacts
   output=$(mktemp -d artifacts/macos-local.XXXXXX)
   install_dir="$(pwd -P)/$output"

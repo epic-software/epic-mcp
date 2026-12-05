@@ -20,8 +20,8 @@ internal sealed class SavedDossier
     private readonly DocumentStore _documents;
     private readonly Guid _workspace;
     private readonly string _shortKey;
-    private readonly Guid _dossier;
-    private readonly Guid _revision;
+    private readonly Guid _dossierRowId;
+    private readonly Guid _revisionRowId;
     private readonly Guid _mainPage;
 
     /// <summary>
@@ -31,18 +31,19 @@ internal sealed class SavedDossier
     /// <param name="documents">Reads the bytes of an attached document.</param>
     /// <param name="workspace">The workspace that owns the index.</param>
     /// <param name="shortKey">The workspace-relative index key.</param>
+    /// <param name="dossierId">The caller's dossier identity.</param>
     /// <param name="revision">The retained row of the revision.</param>
-    internal SavedDossier(IndexDbContext db, DocumentStore documents, Guid workspace, string shortKey, DossierRevisionRow revision)
+    internal SavedDossier(IndexDbContext db, DocumentStore documents, Guid workspace, string shortKey, Guid dossierId, DossierRevisionRow revision)
     {
         _db = db;
         _documents = documents;
         _workspace = workspace;
         _shortKey = shortKey;
-        _dossier = revision.DossierId;
-        _revision = revision.RevisionId;
+        _dossierRowId = revision.DossierRowId;
+        _revisionRowId = revision.RevisionRowId;
         _mainPage = revision.MainRecordingRevisionId;
         Revision = revision;
-        Entry = DossierRowMapper.ToEntry(revision);
+        Entry = DossierRowMapper.ToEntry(dossierId, revision);
     }
 
     /// <summary>
@@ -71,7 +72,7 @@ internal sealed class SavedDossier
     internal DossierPageSnapshot Page(Guid pageId) =>
         Snapshot(Pages().SingleOrDefault(page => page.RecordingId == pageId
             && (page.RecordingRevisionId == _mainPage || _db.DossierPageLinks.Any(link =>
-                link.RevisionId == _revision && link.RecordingRevisionId == page.RecordingRevisionId))));
+                link.RevisionRowId == _revisionRowId && link.RecordingRevisionId == page.RecordingRevisionId))));
 
     /// <summary>
     /// Lists the navigation map in saved order without loading page bodies.
@@ -79,7 +80,7 @@ internal sealed class SavedDossier
     /// <returns>One link per subpage. A page of only whitespace and no statement placements has no content.</returns>
     /// <remarks>The database reduces Markdown to a flag. For a page without Markdown, read its stored placements.</remarks>
     internal DossierLink[] Links() => _db.DossierPageLinks
-        .Where(link => link.RevisionId == _revision)
+        .Where(link => link.RevisionRowId == _revisionRowId)
         .OrderBy(link => link.Position)
         .Select(link => new
         {
@@ -101,7 +102,7 @@ internal sealed class SavedDossier
     /// </summary>
     /// <returns>One entry per subpage, with its reading guidance and its parent.</returns>
     internal (DossierPageSnapshot Page, string WhenToRead, Guid? ParentPageId)[] Subpages() => _db.DossierPageLinks
-        .Where(link => link.RevisionId == _revision)
+        .Where(link => link.RevisionRowId == _revisionRowId)
         .OrderBy(link => link.Position)
         .Select(link => new { link.Page, link.WhenToRead, link.ParentPageId })
         .AsEnumerable()
@@ -148,7 +149,7 @@ internal sealed class SavedDossier
         }
 
         var statements = _db.DossierStatementRevisions
-            .Where(statement => statement.DossierId == _dossier && revisionIds.Contains(statement.StatementRevisionId))
+            .Where(statement => statement.DossierRowId == _dossierRowId && revisionIds.Contains(statement.StatementRevisionId))
             .ToDictionary(statement => statement.StatementRevisionId);
         return revisionIds.Select(id => statements.TryGetValue(id, out DossierStatementRevisionRow? statement)
             ? StatementRowMapper.ToDraft(statement)
@@ -159,10 +160,10 @@ internal sealed class SavedDossier
         json != StoredDocuments.EmptyList && StoredDocuments.ReadList<DossierEmbedDraft>(json).Length != 0;
 
     private IQueryable<DossierRecordingRevisionRow> Pages() =>
-        _db.DossierRecordingRevisions.Where(page => page.DossierId == _dossier);
+        _db.DossierRecordingRevisions.Where(page => page.DossierRowId == _dossierRowId);
 
     private IQueryable<DossierSourceRow> AttachedSources() => _db.DossierSources
-        .Where(source => source.RevisionId == _revision && source.WorkspaceId == _workspace && source.IndexKey == _shortKey);
+        .Where(source => source.RevisionRowId == _revisionRowId && source.WorkspaceId == _workspace && source.IndexKey == _shortKey);
 
     private static DossierPageSnapshot Snapshot(DossierRecordingRevisionRow? page) => page is null
         ? throw new ArgumentException("This page is unavailable in the saved dossier revision.")

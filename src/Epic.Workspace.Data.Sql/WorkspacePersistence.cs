@@ -2,6 +2,7 @@ using Epic.Infra.Sqlite;
 using Epic.Workspace.Contracts;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.DependencyInjection;
+using Microsoft.Extensions.DependencyInjection.Extensions;
 using Microsoft.Extensions.Logging;
 
 namespace Epic.Workspace.Data.Sql;
@@ -40,12 +41,19 @@ public static class WorkspacePersistence
             new SqliteWorkspaceHostedRemoteStore(provider.GetRequiredService<WorkspaceUnitOfWork>(), limit));
         services.AddSingleton<IWorkspaceProviderConnections>(provider =>
             new SqliteWorkspaceProviderConnections(provider.GetRequiredService<WorkspaceUnitOfWork>(), limit));
+        services.AddSingleton<IWorkspaceProviderConnectionReader>(provider =>
+            provider.GetRequiredService<IWorkspaceProviderConnections>());
         services.AddSingleton<IWorkspaceRepositoryIdentityStore>(provider =>
             new SqliteWorkspaceRepositoryIdentityStore(provider.GetRequiredService<WorkspaceUnitOfWork>(), limit));
         services.AddSingleton<IWorkspaceCatalogQueryService>(provider =>
             new SqliteWorkspaceCatalogQueryService(provider.GetRequiredService<WorkspaceUnitOfWork>(), limit));
-        services.AddSingleton<IWorkspaceRegistrationStorageService>(provider =>
+        services.TryAddSingleton<IWorkspaceRepositoryAssignments>(provider => provider.GetRequiredService<IWorkspaceCatalogQueryService>());
+        services.AddSingleton(provider =>
             new SqliteWorkspaceRegistrationStorageService(provider.GetRequiredService<WorkspaceUnitOfWork>(), limit));
+        services.AddSingleton<IWorkspaceRegistrationStorageService>(provider =>
+            provider.GetRequiredService<SqliteWorkspaceRegistrationStorageService>());
+        services.AddSingleton<IWorkspaceCheckoutLookup>(provider =>
+            provider.GetRequiredService<SqliteWorkspaceRegistrationStorageService>());
         services.AddSingleton<IWorkspaceContextStorageService>(provider =>
             new SqliteWorkspaceContextStorageService(provider.GetRequiredService<WorkspaceUnitOfWork>(), limit));
     }

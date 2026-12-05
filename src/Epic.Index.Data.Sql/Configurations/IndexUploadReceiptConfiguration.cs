@@ -14,6 +14,7 @@ internal sealed class IndexUploadReceiptConfiguration : IEntityTypeConfiguration
     {
         builder.ToTable("IndexUploadReceipts");
         builder.HasKey(row => row.UploadId);
+        builder.HasIndex(row => new { row.WorkspaceId, row.RequestId }).IsUnique();
         builder.HasOne<IndexDocumentRow>().WithMany()
             .HasForeignKey(row => new { row.WorkspaceId, row.IndexKey, row.DocumentId })
             .OnDelete(DeleteBehavior.Restrict);

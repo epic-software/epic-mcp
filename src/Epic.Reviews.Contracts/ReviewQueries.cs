@@ -1,4 +1,5 @@
 using System.Collections.Immutable;
+using System.Text.Json.Serialization;
 
 namespace Epic.Reviews.Contracts;
 
@@ -125,14 +126,16 @@ public sealed record FlagSummary(string Id, string DisplayId, ReviewScope Scope,
 public sealed record FindingDetail(FindingSummary Summary, EvidenceRevision InitialRevision, EvidenceRevision CurrentRevision)
 {
     /// <summary>
-    /// Reconciles publication after closing the app or losing a write response.
+    /// Reconciles publication after closing the app or losing a write response. A default array means unreadable history.
     /// </summary>
-    public ImmutableArray<FindingCommentReceipt> Comments { get; init; } = [];
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault)]
+    public ImmutableArray<FindingCommentReceipt> Comments { get; init; }
 
     /// <summary>
-    /// Shows every attempt to open an issue, so an uncertain one is still visible after the app was closed.
+    /// Shows every attempt to open an issue after closing the app. A default array means unreadable history.
     /// </summary>
-    public ImmutableArray<FindingIssueReceipt> Issues { get; init; } = [];
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault)]
+    public ImmutableArray<FindingIssueReceipt> Issues { get; init; }
 }
 
 /// <summary>

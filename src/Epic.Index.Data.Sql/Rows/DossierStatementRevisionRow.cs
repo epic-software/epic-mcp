@@ -8,7 +8,7 @@ internal sealed class DossierStatementRevisionRow
     /// <summary>
     /// The dossier that owns the statement.
     /// </summary>
-    public required Guid DossierId { get; init; }
+    public required Guid DossierRowId { get; init; }
 
     /// <summary>
     /// The identity of this revision of the statement.

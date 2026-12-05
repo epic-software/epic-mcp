@@ -10,6 +10,8 @@ using Epic.Reviews;
 using Epic.Reviews.Contracts;
 using Epic.Reviews.Contracts.Evidence;
 using Epic.Reviews.Contracts.Findings;
+using Epic.Reviews.Contracts.Git;
+using Epic.Reviews.Contracts.Issues;
 using Epic.Reviews.Data.Sql;
 using Epic.Reviews.Domain;
 using Epic.Reviews.Findings;
@@ -106,13 +108,28 @@ public sealed class WorkspaceAccessTests : IDisposable
 
         // Assert
         await Assert.That(actual).IsEquivalentTo(new[] { arranged.Permitted }, CollectionOrdering.Matching);
-        await Assert.That(subject.CheckoutPath(s_organization, arranged.Permitted, arranged.PermittedRepository)).IsEqualTo("C:/checkouts/permitted");
-        await Assert.That(subject.CheckoutPath(s_organization, arranged.Hidden, arranged.HiddenRepository)).IsNull();
-        await Assert.That(open.GetRequiredService<IWorkspaceRegistrationStorageService>()
+        IWorkspaceCheckoutLookup checkouts = limited.GetRequiredService<IWorkspaceCheckoutLookup>();
+        await Assert.That(checkouts.CheckoutPath(s_organization, arranged.Permitted, arranged.PermittedRepository)).IsEqualTo("C:/checkouts/permitted");
+        await Assert.That(checkouts.CheckoutPath(s_organization, arranged.Hidden, arranged.HiddenRepository)).IsNull();
+        await Assert.That(open.GetRequiredService<IWorkspaceCheckoutLookup>()
             .CheckoutPath(s_organization, arranged.Hidden, arranged.HiddenRepository)).IsEqualTo("C:/checkouts/hidden");
         await Assert.That(() => subject.TryRegister(
             new WorkspaceAggregate(Guid.NewGuid(), s_organization, "another", "Another"), new Dictionary<Guid, (string, string?)>(), default)).ThrowsExactly<WorkspaceSetupException>();
         await Assert.That(open.GetRequiredService<IWorkspaceRegistrationStorageService>().List(s_organization).Length).IsEqualTo(2);
+    }
+
+    [Test]
+    public async Task Registration_EmptyAllowlist_OffersNoSetupDraft()
+    {
+        await ArrangeAsync(_directory);
+        await using ServiceProvider limited = Sut(WorkspaceAccess.Only());
+        var registration = new WorkspaceRegistration(limited.GetRequiredService<IWorkspaceRegistrationStorageService>(), new Epic.Infra.Git.RepositoryFolderBrowser());
+
+        WorkspaceEntry entry = registration.Entry();
+        await Assert.That(entry.Mode).IsEqualTo("workspace");
+        await Assert.That(entry.DraftId).IsNull();
+        await Assert.That(entry.Workspaces).IsEmpty();
+        await Assert.That(() => registration.Entry(create: true)).ThrowsExactly<WorkspaceSetupException>();
     }
 
     [Test]
@@ -240,6 +257,77 @@ public sealed class WorkspaceAccessTests : IDisposable
         await Assert.That(await subject.FindFlagAsync(arranged.Permitted, "hidden", CancellationToken.None)).IsNull();
         await Assert.That(await subject.FindFlagAsync(arranged.Hidden, "hidden", CancellationToken.None)).IsNull();
         await Assert.That(await open.GetRequiredService<IReviewQueryService>().FindFlagAsync(arranged.Hidden, "hidden", CancellationToken.None)).IsNotNull();
+    }
+
+    /// <summary>
+    /// Keeps retained reviews and hosted issue metadata usable through the admitted assignment only.
+    /// </summary>
+    [Test]
+    [Arguments(false, false)]
+    [Arguments(true, false)]
+    [Arguments(true, true)]
+    public async Task Reviews_LimitedHost_AppliesTheSamePolicyWithEitherAssignmentReader(bool custom, bool registerAfterReviews)
+    {
+        Arrangement arranged = await ArrangeAsync(_directory);
+        await using ServiceProvider open = Sut(WorkspaceAccess.Unrestricted);
+        Guid repository = custom ? arranged.HiddenRepository : arranged.PermittedRepository;
+        Guid originalWorkspace = custom ? arranged.Hidden : arranged.Permitted;
+        var provider = new FollowUpProvider();
+        IWorkspaceRepositoryIdentityStore openIdentities = open.GetRequiredService<IWorkspaceRepositoryIdentityStore>();
+        var findings = new FindingService(open.GetRequiredService<IFindingStorageService>(),
+            open.GetRequiredService<IWorkspaceCatalogQueryService>(), TimeProvider.System);
+        FindingResponse retained = await findings.RegisterAsync(Request("follow-up", repository), CancellationToken.None);
+        await Flags(open).RegisterAsync(FlagRequest("assigned", originalWorkspace, repository), CancellationToken.None);
+
+        RepositoryCheckout checkout = open.GetRequiredService<IWorkspaceCatalogQueryService>().ListRepositories(originalWorkspace).Single();
+        IWorkspaceRepositoryAssignments? customReader = custom ? new FixedAssignments(checkout) : null;
+        await using ServiceProvider limited = Compose(arranged.Path, WorkspaceAccess.Only(arranged.Permitted), customReader, registerAfterReviews);
+        ReviewsWorkspaceAssignments assignments = limited.GetRequiredService<ReviewsWorkspaceAssignments>();
+        IWorkspaceCatalogQueryService catalog = limited.GetRequiredService<IWorkspaceCatalogQueryService>();
+        var issues = new FindingIssueService(limited.GetRequiredService<IFindingPublicationTargetReader>(),
+            limited.GetRequiredService<IFindingIssuePublicationStorage>(), catalog, assignments, provider, provider, TimeProvider.System,
+            limited.GetRequiredService<IWorkspaceRepositoryIdentityStore>());
+        IReviewQueryService query = limited.GetRequiredService<IReviewQueryService>();
+        if (custom)
+        {
+            await Assert.That(catalog.FindRepository(repository)).IsNull();
+            ReviewValidationException unpinned = (await Assert.That(() => issues.GetTargetAsync(arranged.Permitted, retained.Id, CancellationToken.None))
+                .ThrowsExactly<ReviewValidationException>())!;
+            await Assert.That(unpinned.Message).Contains("registered workspace", StringComparison.Ordinal);
+            await Assert.That(provider.Resolutions).IsEqualTo(0);
+            await Assert.That(openIdentities.TryPin(originalWorkspace, repository, provider.Identity, provider.Url, CancellationToken.None)).IsTrue();
+        }
+
+        await Assert.That((await query.ReadAsync(new ReviewQuery(arranged.Permitted), CancellationToken.None)).Flags.Items.Single().Id)
+            .IsEqualTo("assigned");
+        await Assert.That(await query.FindFlagAsync(arranged.Hidden, "assigned", CancellationToken.None)).IsNull();
+        await Assert.That(() => issues.GetTargetAsync(arranged.Hidden, retained.Id, CancellationToken.None))
+            .ThrowsExactly<ReviewNotFoundException>();
+
+        FindingIssueTarget target = await issues.GetTargetAsync(arranged.Permitted, retained.Id, CancellationToken.None);
+        await Assert.That(target.WebUrl).IsEqualTo(provider.Url);
+        await Assert.That(provider.Resolutions).IsEqualTo(custom ? 0 : 1);
+        FindingIssueReceipt receipt = await issues.OpenAsync(new(arranged.Permitted, retained.Id, "revision-follow-up", Guid.NewGuid(),
+            "Issue title", "Body", RepositoryVisibility.Private), CancellationToken.None);
+        await Assert.That(receipt.Status).IsEqualTo(FindingIssueStatus.Opened);
+        await Assert.That(receipt.Issue!.Repository).IsEqualTo(provider.Identity);
+        await Assert.That(provider.Dispatches).IsEqualTo(1);
+    }
+
+    /// <summary>
+    /// Catches assignment lifetimes that cannot be held by the singleton Reviews readers at composition time.
+    /// </summary>
+    [Test]
+    [Arguments(ServiceLifetime.Scoped)]
+    [Arguments(ServiceLifetime.Transient)]
+    public async Task Reviews_UnsupportedAssignmentLifetime_FailsDuringRegistration(ServiceLifetime lifetime)
+    {
+        IServiceCollection services = new ServiceCollection();
+        services.Add(ServiceDescriptor.Describe(typeof(IWorkspaceRepositoryAssignments), _ => throw new InvalidOperationException(), lifetime));
+
+        InvalidOperationException failure = (await Assert.That(() => services.AddReviewsPersistence("reviews.db"))
+            .ThrowsExactly<InvalidOperationException>())!;
+        await Assert.That(failure.Message).Contains("registered as a singleton", StringComparison.Ordinal);
     }
 
     [Test]
@@ -413,6 +501,7 @@ public sealed class WorkspaceAccessTests : IDisposable
     }
 
     [Test]
+    [EpicRequirement("designer-domain-definitions")]
     public async Task Designer_LimitedHost_ReadsAndWritesOnlyInPermittedWorkspacesWithoutContactingAProvider()
     {
         // Arrange
@@ -473,7 +562,7 @@ public sealed class WorkspaceAccessTests : IDisposable
         new(name, "FindingResponse " + name, "Description " + name, "owner", "repo", "revision-" + name, 1, "High", "", repository);
 
     private static FlagRegistrationService Flags(ServiceProvider host) => new(host.GetRequiredService<IFlagRegistrationStorageService>(),
-        host.GetRequiredService<IWorkspaceCatalogQueryService>(), TimeProvider.System, LocalOnlyHostedCommitVerifier.Instance);
+        host.GetRequiredService<ReviewsWorkspaceAssignments>(), TimeProvider.System, LocalOnlyHostedCommitVerifier.Instance);
 
     private static RegisterFlag FlagRequest(string id, Guid workspace, Guid repository) => new(id, workspace, repository, "Flag title", "Flag description",
         "Raiser", ReviewTestData.Source.Commit, new EvidencePayload(new("Flag reporter")), SeverityLevel.Low, "Flag report", Branch: ReviewTestData.Source.Branch);
@@ -495,11 +584,21 @@ public sealed class WorkspaceAccessTests : IDisposable
             CancellationToken.None).Receipt.DocumentId;
     }
 
-    private static ServiceProvider Compose(string path, WorkspaceAccess access)
+    private static ServiceProvider Compose(string path, WorkspaceAccess access, IWorkspaceRepositoryAssignments? assignments = null,
+        bool registerAfterReviews = false)
     {
         var services = new ServiceCollection();
+        if (assignments is not null && !registerAfterReviews)
+        {
+            services.AddSingleton(assignments);
+        }
         services.AddWorkspacePersistence(path, access);
         services.AddReviewsPersistence(path);
+        if (assignments is not null && registerAfterReviews)
+        {
+            services.AddSingleton(assignments);
+        }
+
         services.AddIndexDataSql(path);
         services.AddSingleton<WorkspaceContextLinks>();
         return services.BuildServiceProvider();
@@ -557,6 +656,44 @@ public sealed class WorkspaceAccessTests : IDisposable
         }
 
         return arranged;
+    }
+
+    private sealed class FixedAssignments(RepositoryCheckout checkout) : IWorkspaceRepositoryAssignments
+    {
+        public IReadOnlyList<RepositoryCheckout> ListRepositories(Guid workspaceId, Guid? organizationId = null,
+            CancellationToken cancellationToken = default) => [checkout with { WorkspaceId = workspaceId }];
+    }
+
+    private sealed class FollowUpProvider : IGitOriginQueryService, IRepositoryIssueService
+    {
+        internal ProviderRepositoryDto Identity { get; } = new("github", "https://github.com/acme", "42");
+        internal Uri Url { get; } = new("https://github.com/acme/assigned");
+        internal int Dispatches { get; private set; }
+        internal int Resolutions { get; private set; }
+
+        public Task<string> GetOriginAsync(string? checkoutPath, CancellationToken cancellationToken) => Task.FromResult(Url.AbsoluteUri);
+
+        public Task<IssueTargetDto> ResolveTargetAsync(string origin, CancellationToken cancellationToken)
+        {
+            Resolutions++;
+            return GetTargetAsync(origin, Identity, cancellationToken);
+        }
+
+        public Task<IssueTargetDto> GetTargetAsync(string origin, ProviderRepositoryDto repository, CancellationToken cancellationToken)
+        {
+            if (repository != Identity)
+            {
+                throw new InvalidOperationException("The assigned checkout must use its retained hosted metadata.");
+            }
+            return Task.FromResult(new IssueTargetDto(repository, RepositoryVisibility.Private, true, Url));
+        }
+
+        public Task<IssueReferenceDto> CreateAsync(string origin, ProviderRepositoryDto repository, RepositoryVisibility confirmedVisibility,
+            IssueDraftDto draft, CancellationToken cancellationToken)
+        {
+            Dispatches++;
+            return Task.FromResult(new IssueReferenceDto(repository, 17, "17", new Uri(Url.AbsoluteUri + "/issues/17")));
+        }
     }
 
     private sealed record Arrangement(string Path, Guid Permitted, Guid Hidden, Guid PermittedRepository, Guid HiddenRepository);

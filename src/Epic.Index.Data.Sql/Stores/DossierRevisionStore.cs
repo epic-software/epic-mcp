@@ -28,11 +28,11 @@ internal sealed class DossierRevisionStore(IndexDbContext db, DocumentStore docu
         // subquery depends on the revision itself and the database tests every revision of every dossier.
         return (
             from dossier in db.Dossiers
-            join head in revisions on dossier.DossierId equals head.DossierId
+            join head in revisions on dossier.DossierRowId equals head.DossierRowId
             where dossier.WorkspaceId == workspace && dossier.IndexKey == shortKey
-                && head.Sequence == revisions.Where(revision => revision.DossierId == dossier.DossierId).Max(revision => revision.Sequence)
+                && head.Sequence == revisions.Where(revision => revision.DossierRowId == dossier.DossierRowId).Max(revision => revision.Sequence)
             orderby head.Title, dossier.DossierId
-            select new DossierEntry(head.DossierId, head.RevisionId, head.Title, head.Description))
+            select new DossierEntry(dossier.DossierId, head.RevisionId, head.Title, head.Description))
             .ToArray();
     }
 
@@ -47,14 +47,14 @@ internal sealed class DossierRevisionStore(IndexDbContext db, DocumentStore docu
     internal SavedDossier? Find(Guid workspace, string shortKey, Guid dossierId, Guid? revisionId)
     {
         IQueryable<DossierRevisionRow> revisions = db.DossierRevisions.Where(revision =>
-            revision.Dossier.WorkspaceId == workspace && revision.Dossier.IndexKey == shortKey && revision.DossierId == dossierId);
+            revision.WorkspaceId == workspace && revision.Dossier.IndexKey == shortKey && revision.Dossier.DossierId == dossierId);
         if (revisionId is { } selected)
         {
             revisions = revisions.Where(revision => revision.RevisionId == selected);
         }
 
         DossierRevisionRow? saved = revisions.OrderByDescending(revision => revision.Sequence).FirstOrDefault();
-        return saved is null ? null : new(db, documents, workspace, shortKey, saved);
+        return saved is null ? null : new(db, documents, workspace, shortKey, dossierId, saved);
     }
 
     /// <summary>
@@ -67,24 +67,26 @@ internal sealed class DossierRevisionStore(IndexDbContext db, DocumentStore docu
     /// <param name="requestHash">The hash of the request.</param>
     /// <param name="conflict">Creates the conflict for an identity that another request used.</param>
     /// <returns>The entry the first request got, or null when the revision identity is unused.</returns>
-    /// <exception cref="IndexConflictException">The identity was used for a different request, in this dossier or another.</exception>
+    /// <exception cref="IndexConflictException">The identity was used for a different request, in this workspace.</exception>
     /// <remarks>A repeated identity returns its saved result only for the same request.</remarks>
     internal DossierEntry? FindReplay(Guid workspace, string shortKey, Guid dossierId, Guid revisionId, string requestHash,
         Func<IndexConflictException> conflict)
     {
         SavedDossier? replay = Find(workspace, shortKey, dossierId, revisionId);
         var reused = replay is null
-            ? db.DossierRevisions.Any(row => row.RevisionId == revisionId)
+            ? db.DossierRevisions.Any(row => row.WorkspaceId == workspace && row.RevisionId == revisionId)
             : replay.Revision.RequestHash != requestHash;
         return reused ? throw conflict() : replay?.Entry;
     }
 
     /// <summary>
-    /// Tells whether a dossier identity is in use, in any index.
+    /// Tells whether a dossier identity is in use in this workspace.
     /// </summary>
+    /// <param name="workspace">The workspace that owns the identity.</param>
     /// <param name="dossierId">The dossier identity.</param>
     /// <returns>True when a dossier is retained under that identity.</returns>
-    internal bool IsDossierUsed(Guid dossierId) => db.Dossiers.Any(row => row.DossierId == dossierId);
+    internal bool IsDossierUsed(Guid workspace, Guid dossierId) =>
+        db.Dossiers.Any(row => row.WorkspaceId == workspace && row.DossierId == dossierId);
 
     /// <summary>
     /// Stages a new dossier.
@@ -93,39 +95,51 @@ internal sealed class DossierRevisionStore(IndexDbContext db, DocumentStore docu
     /// <param name="workspace">The workspace that owns the index.</param>
     /// <param name="shortKey">The workspace-relative index key.</param>
     /// <remarks>Call it under the writer lock, after <see cref="IsDossierUsed"/> said the identity is free.</remarks>
-    internal void AddDossier(Guid dossierId, Guid workspace, string shortKey) =>
-        db.Dossiers.Add(DossierRowMapper.ToRow(dossierId, workspace, shortKey));
+    /// <returns>The storage identity that owns later rows and pins.</returns>
+    internal Guid AddDossier(Guid dossierId, Guid workspace, string shortKey)
+    {
+        DossierRow row = DossierRowMapper.ToRow(dossierId, workspace, shortKey);
+        db.Dossiers.Add(row);
+        return row.DossierRowId;
+    }
 
     /// <summary>
     /// Stages the revision row of an admitted composition.
     /// </summary>
     /// <param name="revision">The admitted composition.</param>
+    /// <param name="dossierRowId">The storage identity that owns the revision.</param>
+    /// <param name="workspace">The workspace that scopes the caller's revision identity.</param>
     /// <param name="mainPageRevision">The page revision that pins the entry page.</param>
     /// <param name="sequence">The place of the revision among the revisions of its dossier, starting at 1.</param>
     /// <param name="requestHash">The hash of the request that saves the composition.</param>
-    internal void AddRevision(DossierRevision revision, Guid mainPageRevision, int sequence, string requestHash) =>
-        db.DossierRevisions.Add(DossierRowMapper.ToRevisionRow(revision, mainPageRevision, sequence, requestHash));
+    /// <returns>The storage identity for the revision's links and sources.</returns>
+    internal Guid AddRevision(DossierRevision revision, Guid dossierRowId, Guid workspace, Guid mainPageRevision, int sequence, string requestHash)
+    {
+        DossierRevisionRow row = DossierRowMapper.ToRevisionRow(revision, dossierRowId, workspace, mainPageRevision, sequence, requestHash);
+        db.DossierRevisions.Add(row);
+        return row.RevisionRowId;
+    }
 
     /// <summary>
     /// Stages the place of a subpage in a composition.
     /// </summary>
     /// <param name="link">The admitted link with its reading guidance and parent.</param>
-    /// <param name="revisionId">The composition that pins the subpage.</param>
-    /// <param name="dossier">The dossier that owns the composition and the page.</param>
+    /// <param name="revisionRowId">The storage identity of the composition that pins the subpage.</param>
+    /// <param name="dossierRowId">The storage identity of the dossier that owns the composition and the page.</param>
     /// <param name="position">The place of the subpage in the saved order, starting at 0.</param>
     /// <param name="pageRevision">The page revision that pins the subpage.</param>
-    internal void AddLink(DossierPageLink link, Guid revisionId, Guid dossier, int position, Guid pageRevision) =>
-        db.DossierPageLinks.Add(DossierRowMapper.ToLinkRow(link, revisionId, dossier, position, pageRevision));
+    internal void AddLink(DossierPageLink link, Guid revisionRowId, Guid dossierRowId, int position, Guid pageRevision) =>
+        db.DossierPageLinks.Add(DossierRowMapper.ToLinkRow(link, revisionRowId, dossierRowId, position, pageRevision));
 
     /// <summary>
     /// Stages the documents a composition attaches.
     /// </summary>
-    /// <param name="revisionId">The composition that attaches the documents.</param>
+    /// <param name="revisionRowId">The storage identity of the composition that attaches the documents.</param>
     /// <param name="workspace">The workspace that owns the index.</param>
     /// <param name="shortKey">The workspace-relative index key.</param>
     /// <param name="documentIds">Distinct documents of the index.</param>
-    internal void AddSources(Guid revisionId, Guid workspace, string shortKey, IEnumerable<string> documentIds) =>
-        db.DossierSources.AddRange(documentIds.Select(id => DossierRowMapper.ToSourceRow(revisionId, workspace, shortKey, id)));
+    internal void AddSources(Guid revisionRowId, Guid workspace, string shortKey, IEnumerable<string> documentIds) =>
+        db.DossierSources.AddRange(documentIds.Select(id => DossierRowMapper.ToSourceRow(revisionRowId, workspace, shortKey, id)));
 
     /// <summary>
     /// Stages a revision that repeats every page link and attached document of its predecessor.
@@ -136,14 +150,17 @@ internal sealed class DossierRevisionStore(IndexDbContext db, DocumentStore docu
     /// <param name="requestHash">The hash of the request that creates the new revision.</param>
     /// <param name="createdAt">The time of the save.</param>
     /// <remarks>Call it under the writer lock. It reads the links and attachments of the predecessor to copy them.</remarks>
-    internal void AddSuccessor(DossierRevisionRow previous, Guid revisionId, string executiveSummary, string requestHash,
+    /// <returns>The storage identity for the successor's sources.</returns>
+    internal Guid AddSuccessor(DossierRevisionRow previous, Guid revisionId, string executiveSummary, string requestHash,
         DateTimeOffset createdAt)
     {
-        db.DossierRevisions.Add(DossierRowMapper.ToSuccessor(previous, revisionId, executiveSummary, requestHash, createdAt));
-        db.DossierPageLinks.AddRange(db.DossierPageLinks.Where(link => link.RevisionId == previous.RevisionId).AsEnumerable()
-            .Select(link => DossierRowMapper.ToCopy(link, revisionId)));
-        db.DossierSources.AddRange(db.DossierSources.Where(source => source.RevisionId == previous.RevisionId).AsEnumerable()
-            .Select(source => DossierRowMapper.ToCopy(source, revisionId)));
+        DossierRevisionRow row = DossierRowMapper.ToSuccessor(previous, revisionId, executiveSummary, requestHash, createdAt);
+        db.DossierRevisions.Add(row);
+        db.DossierPageLinks.AddRange(db.DossierPageLinks.Where(link => link.RevisionRowId == previous.RevisionRowId).AsEnumerable()
+            .Select(link => DossierRowMapper.ToCopy(link, row.RevisionRowId)));
+        db.DossierSources.AddRange(db.DossierSources.Where(source => source.RevisionRowId == previous.RevisionRowId).AsEnumerable()
+            .Select(source => DossierRowMapper.ToCopy(source, row.RevisionRowId)));
+        return row.RevisionRowId;
     }
 
     /// <summary>
@@ -165,14 +182,15 @@ internal sealed class DossierRevisionStore(IndexDbContext db, DocumentStore docu
         }
 
         var first = Math.Max(1, last - limit + 1);
-        Guid dossier = head.DossierId;
+        Guid dossierRowId = head.DossierRowId;
         IQueryable<DossierRevisionRow> window = db.DossierRevisions
-            .Where(revision => revision.DossierId == dossier && revision.Sequence >= first && revision.Sequence <= last);
+            .Where(revision => revision.DossierRowId == dossierRowId && revision.Sequence >= first && revision.Sequence <= last);
 
         var revisions = window
             .OrderByDescending(revision => revision.Sequence)
             .Select(revision => new
             {
+                revision.RevisionRowId,
                 revision.RevisionId,
                 revision.Sequence,
                 revision.CreatedAtUtc,
@@ -185,11 +203,11 @@ internal sealed class DossierRevisionStore(IndexDbContext db, DocumentStore docu
         // Reuse the window to read its page links without repeating its sequence bounds.
         ILookup<Guid, DossierLink> subpages = (
             from revision in window
-            join link in db.DossierPageLinks on revision.RevisionId equals link.RevisionId
+            join link in db.DossierPageLinks on revision.RevisionRowId equals link.RevisionRowId
             orderby link.Position
             select new
             {
-                link.RevisionId,
+                link.RevisionRowId,
                 link.Page.RecordingId,
                 link.Page.RecordingRevisionId,
                 link.Page.Title,
@@ -197,22 +215,22 @@ internal sealed class DossierRevisionStore(IndexDbContext db, DocumentStore docu
                 link.ParentPageId
             })
             .AsEnumerable()
-            .ToLookup(row => row.RevisionId, row => new DossierLink(row.RecordingId, row.RecordingRevisionId, row.Title,
+            .ToLookup(row => row.RevisionRowId, row => new DossierLink(row.RecordingId, row.RecordingRevisionId, row.Title,
                 row.WhenToRead, row.ParentPageId));
 
         // Bound the source lookup by the revisions already read. Joining the window lets SQLite enter through
         // the workspace/index index instead and examine attachments outside the requested window.
-        Guid[] revisionIds = revisions.Select(revision => revision.RevisionId).ToArray();
+        Guid[] revisionRowIds = revisions.Select(revision => revision.RevisionRowId).ToArray();
         ILookup<Guid, DossierActivitySource> sources = db.DossierSources
-            .Where(source => revisionIds.Contains(source.RevisionId) && source.WorkspaceId == workspace && source.IndexKey == shortKey)
+            .Where(source => revisionRowIds.Contains(source.RevisionRowId) && source.WorkspaceId == workspace && source.IndexKey == shortKey)
             .OrderBy(source => source.Document.OriginalFileName).ThenBy(source => source.DocumentId)
-            .Select(source => new { source.RevisionId, source.DocumentId, source.Document.OriginalFileName })
+            .Select(source => new { source.RevisionRowId, source.DocumentId, source.Document.OriginalFileName })
             .AsEnumerable()
-            .ToLookup(row => row.RevisionId, row => new DossierActivitySource(row.DocumentId, row.OriginalFileName));
+            .ToLookup(row => row.RevisionRowId, row => new DossierActivitySource(row.DocumentId, row.OriginalFileName));
 
         return revisions.Select(revision => new DossierActivitySnapshot(revision.RevisionId, revision.Sequence,
             revision.CreatedAtUtc, revision.Title, revision.Description, revision.ExecutiveSummary,
             new DossierActivityPage(revision.MainPage.RecordingId, revision.MainPage.RecordingRevisionId, revision.MainPage.Title),
-            subpages[revision.RevisionId].ToArray(), sources[revision.RevisionId].ToArray())).ToArray();
+            subpages[revision.RevisionRowId].ToArray(), sources[revision.RevisionRowId].ToArray())).ToArray();
     }
 }

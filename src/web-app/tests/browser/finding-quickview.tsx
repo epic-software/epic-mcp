@@ -89,7 +89,7 @@ function Quickview() {
     if (params.has("error")) throw new Error("Evidence unavailable")
     if (id !== "FND-001") return
     const read = ++commentHistoryReads.current
-    if (read === 1 && params.has("initialHistoryReadFails")) throw new Error("First history read failed")
+    if (read === 1 && params.has("initialHistoryReadFails")) throw new Error("Initial evidence read failed")
     if (read === 2 && params.has("historyRetryRace")) {
       try {
         await new Promise<void>(resolve => window.addEventListener("release-comment-history-retry", () => resolve(), { once: true }))
@@ -119,9 +119,9 @@ function Quickview() {
         await heldCommentReceipt
         setCommentReceiptPending(false)
       }
-      if (delayedLookup) await delayedLookup
+      if (delayedLookup !== undefined) await delayedLookup
       signal?.throwIfAborted()
-      if (params.has("lookupRefused") || delayedLookup) throw new ReviewWriteRejected("Lookup access denied.")
+      if (params.has("lookupRefused") || delayedLookup !== undefined) throw new ReviewWriteRejected("Lookup access denied.")
       setPublications([...posted.values()])
     }
     return (read > 1 || !params.has("missingCommentHistory") && !params.has("historyMissingOnOpen")) ? [...posted.values()] : undefined

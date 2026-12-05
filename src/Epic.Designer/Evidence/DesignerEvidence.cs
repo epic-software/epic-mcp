@@ -194,11 +194,6 @@ public sealed class DesignerEvidence(IDesignerStore<IDesignerEvidenceReader, IDe
             return ReadRetained(reader, request.WorkspaceId, existing);
         }
 
-        if (reader.HasUpdate(request.UpdateId))
-        {
-            throw new DesignerConflictException("The implementation update ID is already in use.");
-        }
-
         GitRepositorySource source = DesignerRules.GetSource(reader, request.WorkspaceId, request.GitRepositorySourceId);
         ProcessStep step = DesignerRules.GetStep(reader, request.WorkspaceId, request.StepId);
         Requirement requirement = DesignerRules.GetRequirement(reader, request.WorkspaceId, request.RequirementId);

@@ -13,7 +13,7 @@ namespace Epic.Reviews;
 /// <param name="catalog">Resolves the repositories of a workspace.</param>
 /// <param name="clock">Supplies the raising time and measures the budget for hosted verification.</param>
 /// <param name="hostedCommits">Verifies checkout provenance before a new Flag is written.</param>
-public sealed class FlagRegistrationService(IFlagRegistrationStorageService storage, IWorkspaceCatalogQueryService catalog, TimeProvider clock,
+public sealed class FlagRegistrationService(IFlagRegistrationStorageService storage, ReviewsWorkspaceAssignments catalog, TimeProvider clock,
     IWorkspaceHostedCommitVerifier hostedCommits)
     : IFlagRegistrationService
 {
@@ -28,7 +28,7 @@ public sealed class FlagRegistrationService(IFlagRegistrationStorageService stor
     {
         ArgumentNullException.ThrowIfNull(request);
         cancellationToken.ThrowIfCancellationRequested();
-        RepositoryCheckout checkout = catalog.ListRepositories(request.WorkspaceId, cancellationToken: cancellationToken)
+        RepositoryCheckout checkout = catalog.ListReviewCheckouts(request.WorkspaceId, cancellationToken: cancellationToken)
             .SingleOrDefault(row => row.RepositoryId == request.RepositoryId)
             ?? throw new ReviewValidationException("Choose a repository registered in the selected workspace.");
         (Flag flag, FlagSource source) = request.Admit(checkout.ShortName ?? checkout.RepositoryName, clock.GetUtcNow());
@@ -56,7 +56,7 @@ public sealed class FlagRegistrationService(IFlagRegistrationStorageService stor
         ArgumentNullException.ThrowIfNull(request);
         cancellationToken.ThrowIfCancellationRequested();
         FlagId identity = ReviewAdmission.Admit(() => new FlagId(request.FlagId));
-        Guid[] repositories = catalog.ListRepositories(request.WorkspaceId, cancellationToken: cancellationToken)
+        Guid[] repositories = catalog.ListReviewCheckouts(request.WorkspaceId, cancellationToken: cancellationToken)
             .Select(row => row.RepositoryId).ToArray();
         await using IFlagWriteTransaction transaction = await storage.BeginAsync(identity, cancellationToken);
         if (transaction.Retained is not { } retained || !repositories.Contains(retained.RepositoryId))
@@ -136,9 +136,11 @@ public sealed class FlagRegistrationService(IFlagRegistrationStorageService stor
             && original.Owner == candidate.Owner
             && original.RaisedBy == candidate.RaisedBy
             && matchesSource
-            && original.DraftContentRevision.HasSameContent(candidate.DraftContentRevision);
+            && retained.RegistrationRevision.HasSameContent(candidate.DraftContentRevision);
         return isSameRegistration
-            ? Receipt(original, retained.DisplayNumber)
+            ? new RegisteredFlag(original.Id.Value, ReviewDisplayIds.Flag(retained.DisplayNumber), FlagState.Raised.ToString(),
+                retained.RegistrationRevision.Content.Title, retained.RegistrationRevision.Content.Severity.DisplayValue,
+                retained.RegistrationRevision.Reference.RevisionId.Value)
             : throw new ReviewConflictException("This Flag ID already belongs to a different registration.");
     }
 

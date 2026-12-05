@@ -40,6 +40,32 @@ public sealed class WorkspaceSetupTests
         await Assert.That(_store.Paths).IsEmpty();
     }
 
+    [Test]
+    [Arguments(false)]
+    [Arguments(true)]
+    public async Task Entry_CancellationDuringCatalogRead_PreventsReturningAnEntry(bool create)
+    {
+        // Arrange
+        using var request = new CancellationTokenSource();
+        var reads = 0;
+        CancellationToken observed = CancellationToken.None;
+        _store.OnList = token =>
+        {
+            reads++;
+            observed = token;
+            request.Cancel();
+        };
+
+        // Act
+        Func<WorkspaceEntry> entry = () => Sut.Entry(create, request.Token);
+
+        // Assert
+        await Assert.That(entry).Throws<OperationCanceledException>();
+        await Assert.That(observed).IsEqualTo(request.Token);
+        await Assert.That(entry).Throws<OperationCanceledException>();
+        await Assert.That(reads).IsEqualTo(1);
+    }
+
     private sealed class Folders : IRepositoryFolders
     {
         public StringComparer PathComparer { get; set; } = StringComparer.Ordinal;
@@ -51,8 +77,13 @@ public sealed class WorkspaceSetupTests
     {
         private RegisteredWorkspace[] _workspaces = [];
         public string[] Paths { get; private set; } = [];
-        public string? CheckoutPath(Guid organizationId, Guid workspaceId, Guid repositoryId) => throw new NotSupportedException();
-        public RegisteredWorkspace[] List(Guid organizationId) => _workspaces;
+        public bool CanCreateWorkspace => true;
+        public Action<CancellationToken>? OnList { get; set; }
+        public RegisteredWorkspace[] List(Guid organizationId, CancellationToken cancellationToken = default)
+        {
+            OnList?.Invoke(cancellationToken);
+            return _workspaces;
+        }
         public bool TryRegister(WorkspaceAggregate workspace, IReadOnlyDictionary<Guid, (string Path, string? ShortName)> checkouts, CancellationToken cancellationToken)
         {
             Paths = checkouts.Values.Select(checkout => checkout.Path).ToArray();

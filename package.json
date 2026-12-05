@@ -1,0 +1,21 @@
+{
+  "name": "epic-web-tooling",
+  "private": true,
+  "scripts": {
+    "lint:web": "npm run lint:web:biome && npm run lint:web:promises",
+    "lint:web:biome": "biome lint src/web-app src/index-app src/web-ui",
+    "lint:web:promises": "oxlint --ignore-path .gitignore src/web-app src/index-app src/web-ui",
+    "test:web:lint": "node --test scripts/tests/web-promise-lint.test.mjs"
+  },
+  "devDependencies": {
+    "@biomejs/biome": "2.6.10",
+    "oxlint": "1.96.0",
+    "oxlint-tsgolint": "7.0.2009"
+  },
+  "workspaces": [
+    "src/web-app",
+    "src/index-app",
+    "src/index-app/src",
+    "src/web-ui"
+  ]
+}

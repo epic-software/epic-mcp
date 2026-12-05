@@ -356,7 +356,7 @@ public sealed class WorkspaceHostedCommitTests
             }, originReader: origin);
         var clock = new VerificationClock();
         var storage = new SqliteFlagStorageService(ReviewAdapters.UnitOfWork(Path.Combine(directory.Path, "epic.db")));
-        var flags = new FlagRegistrationService(storage, arranged.Catalog, clock, arranged.Verifier);
+        var flags = new FlagRegistrationService(storage, new(arranged.Catalog), clock, arranged.Verifier);
         var request = new RegisterFlag("slow-provider", CatalogSeed.Workspace, CatalogSeed.Repository, "Concern",
             "A local commit under review.", "Raiser", Commit, new EvidencePayload(), Branch: "topic");
 
@@ -491,7 +491,7 @@ public sealed class WorkspaceHostedCommitTests
                 : throw new InvalidOperationException($"Unexpected provider route {request}."),
             originReader: origin, commitReader: reader);
         var storage = new SqliteFlagStorageService(ReviewAdapters.UnitOfWork(Path.Combine(directory.Path, "epic.db")));
-        var flags = new FlagRegistrationService(storage, arranged.Catalog, new FixedClock(), arranged.Verifier);
+        var flags = new FlagRegistrationService(storage, new(arranged.Catalog), new FixedClock(), arranged.Verifier);
         var request = new RegisterFlag(flagId, CatalogSeed.Workspace, CatalogSeed.Repository, "Concern",
             "A reviewed commit in the transferred repository.", "Raiser", Commit.ToUpperInvariant(), new EvidencePayload(), Branch: "topic");
         Uri? expectedUrl = expectedLink is null ? null : new Uri(expectedLink);
@@ -534,6 +534,34 @@ public sealed class WorkspaceHostedCommitTests
         await Assert.That(arranged.Catalog.FindRepository(CatalogSeed.Repository, token)!.HostedRepositories).IsEmpty();
         await Assert.That(arranged.Origin.Reads).IsEqualTo(0);
         await Assert.That(arranged.Requests.Skip(setupRequests).Select(uri => uri.AbsoluteUri)).IsEquivalentTo(["https://api.github.com/repositories/42", "https://api.github.com/repositories/42/branches?per_page=1"], CollectionOrdering.Matching);
+    }
+
+    /// <summary>
+    /// A checkout that changes during provider identity resolution cannot retain the previous origin.
+    /// </summary>
+    [Test]
+    [EpicRequirement("designer-checkout-binding")]
+    public async Task InvokeAsync_CheckoutOriginChangesDuringVerification_LeavesCheckoutUnbound()
+    {
+        CancellationToken token = TestContext.Current!.Execution.CancellationToken;
+        using var directory = new TemporaryDirectory();
+        CheckoutOrigin? origin = null;
+        await using Arrangement arranged = await ArrangeBindingWorkflowAsync(directory, null, onOriginLookup: () =>
+        {
+            if (origin is not null)
+            {
+                origin.Url = "https://github.com/different/billing.git";
+            }
+        });
+        Guid sourceId = await RegisterHostedSourceAsync(arranged, token);
+        origin = arranged.Origin;
+
+        CallToolResult result = await RegisteredTools.InvokeAsync(new DesignerModule(), arranged.ConfigureDesigner, "designer_checkout_bind",
+            new { WorkspaceId = CatalogSeed.Workspace, RepositoryId = CatalogSeed.Repository, SourceId = sourceId }, token);
+
+        await Assert.That(result.IsError).IsTrue();
+        await Assert.That(origin.Reads).IsEqualTo(2);
+        await Assert.That(arranged.Catalog.FindRepository(CatalogSeed.Repository, token)!.HostedRepositories).IsEmpty();
     }
 
     /// <summary>
@@ -596,7 +624,7 @@ public sealed class WorkspaceHostedCommitTests
             request => throw new InvalidOperationException($"Unexpected provider route {request}."), originReader: origin);
         CancellationToken token = TestContext.Current!.Execution.CancellationToken;
         var storage = new SqliteFlagStorageService(ReviewAdapters.UnitOfWork(Path.Combine(directory.Path, "epic.db")));
-        var flags = new FlagRegistrationService(storage, arranged.Catalog, new FixedClock(), arranged.Verifier);
+        var flags = new FlagRegistrationService(storage, new(arranged.Catalog), new FixedClock(), arranged.Verifier);
         var request = new RegisterFlag("unsupported-origin", CatalogSeed.Workspace, CatalogSeed.Repository, "Concern",
             "A local commit under review.", "Raiser", Commit, new EvidencePayload(), Branch: "topic");
 
@@ -787,7 +815,7 @@ public sealed class WorkspaceHostedCommitTests
         await using Arrangement arranged = await ArrangeAsync(directory, origin.Url, s_ado, s_adoEndpoint,
             request => throw new InvalidOperationException($"Unexpected provider route {request}."), originReader: origin);
         var storage = new SqliteFlagStorageService(ReviewAdapters.UnitOfWork(Path.Combine(directory.Path, "epic.db")));
-        var flags = new FlagRegistrationService(storage, arranged.Catalog, new FixedClock(), arranged.Verifier);
+        var flags = new FlagRegistrationService(storage, new(arranged.Catalog), new FixedClock(), arranged.Verifier);
         var request = new RegisterFlag("unsupported-origin", CatalogSeed.Workspace, CatalogSeed.Repository, "Concern",
             "A local commit under review.", "Raiser", Commit, new EvidencePayload(), Branch: "topic");
 
@@ -840,16 +868,24 @@ public sealed class WorkspaceHostedCommitTests
     }
 
     private static Task<Arrangement> ArrangeBindingWorkflowAsync(TemporaryDirectory directory, string? browserUrl,
-        Func<HttpResponseMessage>? readBranches = null) =>
+        Func<HttpResponseMessage>? readBranches = null, Action? onOriginLookup = null) =>
         ArrangeAsync(directory, "https://github.com/original/billing.git", null, s_gitHubEndpoint,
-            request => request.AbsoluteUri switch
+            request =>
             {
-                "https://api.github.com/repos/original/billing" or "https://api.github.com/repositories/42" =>
-                    GitHubRepository(42, "original", "billing"),
-                "https://api.github.com/repositories/42/branches?per_page=1" => readBranches?.Invoke() ?? GitHubBranches(),
-                "https://api.github.com/repositories/42/git/commits/" + Commit =>
-                    JsonResponse(new { sha = Commit, html_url = browserUrl }),
-                _ => throw new InvalidOperationException($"Unexpected provider route {request}.")
+                if (request.AbsoluteUri == "https://api.github.com/repos/original/billing")
+                {
+                    onOriginLookup?.Invoke();
+                }
+
+                return request.AbsoluteUri switch
+                {
+                    "https://api.github.com/repos/original/billing" or "https://api.github.com/repositories/42" =>
+                        GitHubRepository(42, "original", "billing"),
+                    "https://api.github.com/repositories/42/branches?per_page=1" => readBranches?.Invoke() ?? GitHubBranches(),
+                    "https://api.github.com/repositories/42/git/commits/" + Commit =>
+                        JsonResponse(new { sha = Commit, html_url = browserUrl }),
+                    _ => throw new InvalidOperationException($"Unexpected provider route {request}.")
+                };
             });
 
     private static HttpResponseMessage GitHubBranches() =>
@@ -970,6 +1006,7 @@ public sealed class WorkspaceHostedCommitTests
         new WorkspaceModule().ConfigureServices(registrations);
         registrations.AddSingleton(storage.GetRequiredService<IWorkspaceHostedRemoteStore>());
         registrations.AddSingleton(storage.GetRequiredService<IWorkspaceProviderConnections>());
+        registrations.AddSingleton(storage.GetRequiredService<IWorkspaceProviderConnectionReader>());
         CheckoutOrigin checkoutOrigin = originReader ?? new CheckoutOrigin(origin, token);
         checkoutOrigin.ExpectedPath = checkoutPath;
         registrations.AddSingleton<IWorkspaceCheckoutOriginReader>(checkoutOrigin);
@@ -1181,6 +1218,7 @@ public sealed class WorkspaceHostedCommitTests
             services.AddSingleton<ICapabilityAuthorization>(new CapabilityAuthorization(null));
             services.AddSingleton(Catalog);
             services.AddSingleton(storage.GetRequiredService<IWorkspaceProviderConnections>());
+            services.AddSingleton(storage.GetRequiredService<IWorkspaceProviderConnectionReader>());
             services.AddSingleton(host.GetRequiredService<IWorkspaceHostedCheckoutBinding>());
             services.AddSingleton(host.GetRequiredService<IWorkspaceHostedRepositories>());
         }

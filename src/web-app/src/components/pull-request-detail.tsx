@@ -183,6 +183,7 @@ export function PullRequestDetailPage({ gateway, repositoryId, identity, selecti
   const [detail, setDetail] = useState<RepositoryPullRequestDetail>()
   const [error, setError] = useState("")
   const [attempt, setAttempt] = useState(0)
+  // biome-ignore lint/correctness/useExhaustiveDependencies(attempt): Retry reopens the same pull request.
   useEffect(() => {
     const controller = new AbortController()
     setDetail(undefined)

@@ -11,7 +11,7 @@ import { DossierUpload, type DossierUploadDraft } from "./dossier-upload"
 import type { IndexGateway } from "./gateway"
 import type { IndexDocument, IndexFolder } from "./index-navigation"
 import { IndexLayout, type WorkspaceNavigation } from "./index-layout"
-import { IndexMarkdown as Markdown } from "./index-markdown"
+import { IndexMarkdown as Markdown, UploadedMarkdown } from "./index-markdown"
 
 type ContentTarget = { kind: "page"; link: DossierLink } | { kind: "source"; source: DossierSource }
 type Target = ContentTarget | { kind: "activity" | "uploads" }
@@ -226,6 +226,7 @@ function DossierTarget({ target, scope, revisionId, gateway, onSource, hideTitle
   const [error, setError] = useState("")
   const [attempt, setAttempt] = useState(0)
 
+  // biome-ignore lint/correctness/useExhaustiveDependencies(attempt): Retry reloads the same page or source.
   useEffect(() => {
     const abort = new AbortController()
     const args = { workspaceId, shortKey, dossierId, revisionId }
@@ -245,7 +246,7 @@ function DossierTarget({ target, scope, revisionId, gateway, onSource, hideTitle
   if (page) return <AuthoredPage page={page} onSource={onSource} hideTitle={hideTitle} />
   if (target.kind === "source" && markdown !== undefined) return <article className="space-y-4">
     <h2 className="wrap-anywhere text-lg font-semibold">{target.source.originalFileName}</h2>
-    <Markdown markdown={markdown} emptyMessage="This source is empty." />
+    <UploadedMarkdown markdown={markdown} emptyMessage="This source is empty." />
   </article>
   return <p role="status" className="text-sm text-muted-foreground">Loading dossier content…</p>
 }

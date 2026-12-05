@@ -134,6 +134,26 @@ public sealed class FindingTests
     }
 
     [Test, Property("Requirement", "finding-registration-policy")]
+    public async Task RegisterAsync_InvalidCatalogData_ReportsUnavailableWithoutCommit(CancellationToken cancellationToken)
+    {
+        // Arrange
+        var expected = new InvalidDataException("A retained provider identity is invalid.");
+        IWorkspaceCatalogQueryServiceMock catalog = IWorkspaceCatalogQueryService.Mock();
+        catalog.FindRepository(RepositoryId, cancellationToken).Throws(expected);
+        var subject = new FindingService(_storage, catalog, new FixedClock(RegisteredAt));
+
+        // Act
+        Func<Task> register = () => subject.RegisterAsync(Request, cancellationToken).AsTask();
+
+        // Assert
+        ReviewStorageException failure = (await Assert.That(register).ThrowsExactly<ReviewStorageException>())!;
+        await Assert.That(failure.Failure).IsEqualTo(ReviewStorageFailure.Unavailable);
+        await Assert.That(failure.InnerException).IsSameReferenceAs(expected);
+        await Assert.That(_storage.Commits).IsEmpty();
+        await Assert.That(_storage.Disposals).IsEqualTo(1);
+    }
+
+    [Test, Property("Requirement", "finding-registration-policy")]
     public async Task RegisterAsync_UnregisteredRepository_ReportsValidationWithoutCommit()
     {
         // Arrange

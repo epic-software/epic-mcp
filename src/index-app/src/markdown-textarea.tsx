@@ -1,4 +1,4 @@
-import { useEffect, useLayoutEffect, useRef, useState, type ComponentProps } from "react"
+import { useCallback, useEffect, useLayoutEffect, useRef, useState, type ComponentProps } from "react"
 import { Textarea } from "@epic/web-ui/components/textarea"
 import { applyMarkdownEdit, markdownForTextarea, resolveTextareaEdit, type TextSelection, type TextareaInput } from "./markdown-edit"
 
@@ -53,7 +53,7 @@ export function MarkdownTextarea({ value, pins = noPins, onValueChange, ...props
     }
   }, [value, pins])
 
-  function restore(direction: "undo" | "redo") {
+  const restore = useCallback((direction: "undo" | "redo") => {
     const element = node.current
     if (!element) return
     const current = model.current
@@ -69,7 +69,7 @@ export function MarkdownTextarea({ value, pins = noPins, onValueChange, ...props
     element.value = markdownForTextarea(entry.value)
     change.current(entry.value, entry.offsets)
     element.setSelectionRange(entry.selection.start, entry.selection.end)
-  }
+  }, [])
 
   useEffect(() => {
     const element = node.current!
@@ -86,7 +86,7 @@ export function MarkdownTextarea({ value, pins = noPins, onValueChange, ...props
     }
     element.addEventListener("beforeinput", beforeInput)
     return () => element.removeEventListener("beforeinput", beforeInput)
-  }, [])
+  }, [restore])
 
   return <>
     <Textarea {...props} ref={node} value={markdownForTextarea(value)}

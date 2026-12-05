@@ -34,11 +34,16 @@ internal sealed class WorkItemReader
     private const string UnknownAuthor = "Unknown";
 
     private readonly WorkItemTrackingHttpClient _client;
+    private readonly AdoOrganizationUrl _organization;
 
     /// <summary>
     /// Creates the reader on the work item client of one open connection.
     /// </summary>
-    internal WorkItemReader(WorkItemTrackingHttpClient client) => _client = client;
+    internal WorkItemReader(WorkItemTrackingHttpClient client, AdoOrganizationUrl organization)
+    {
+        _client = client;
+        _organization = organization;
+    }
 
     /// <summary>
     /// Reads the work item and its direct links.
@@ -111,17 +116,40 @@ internal sealed class WorkItemReader
     /// <summary>
     /// Reads the ids the root links to. A child keeps its role when another link names it as well.
     /// </summary>
-    private static (int[] Children, int[] Related) ReadLinks(WorkItem root, int rootId)
+    private (int[] Children, int[] Related) ReadLinks(WorkItem root, int rootId)
     {
         (bool IsChild, int Id)[] links = (root.Relations ?? [])
             .Select(relation => relation ?? throw AdoFailure.InvalidResponse())
-            .Where(relation => relation.Url?.Contains(WorkItemUrlSegment, StringComparison.OrdinalIgnoreCase) == true)
+            .Where(relation => IsWorkItemLink(relation.Rel) && IsInOrganization(relation.Url))
             .Select(relation => (relation.Rel == ChildLink, ReadLinkedId(relation.Url)))
             .ToArray();
         var seen = new HashSet<int> { rootId };
         int[] children = links.Where(link => link.IsChild && seen.Add(link.Id)).Select(link => link.Id).ToArray();
         int[] related = links.Where(link => !link.IsChild && seen.Add(link.Id)).Select(link => link.Id).ToArray();
         return (children, related);
+    }
+
+    private static bool IsWorkItemLink(string? relation) =>
+        relation?.StartsWith("System.LinkTypes.", StringComparison.Ordinal) == true
+        || relation?.StartsWith("Microsoft.VSTS.Common.", StringComparison.Ordinal) == true
+        || relation is "Microsoft.VSTS.TestCase.SharedStepReferencedBy-Forward"
+            or "Microsoft.VSTS.TestCase.SharedStepReferencedBy-Reverse"
+            or "Microsoft.VSTS.TestCase.SharedParameterReferencedBy-Forward"
+            or "Microsoft.VSTS.TestCase.SharedParameterReferencedBy-Reverse";
+
+    private bool IsInOrganization(string? url)
+    {
+        if (!Uri.TryCreate(url, UriKind.Absolute, out Uri? address)
+            || !address.AbsolutePath.Contains(WorkItemUrlSegment, StringComparison.OrdinalIgnoreCase))
+        {
+            return false;
+        }
+
+        string path = address.Host.Equals(AdoOrganizationUrl.CloudHost, StringComparison.OrdinalIgnoreCase)
+            ? address.Segments.ElementAtOrDefault(1) ?? string.Empty
+            : string.Empty;
+        var endpoint = new Uri(address.GetLeftPart(UriPartial.Authority) + "/" + path.Trim('/'));
+        return AdoOrganizationUrl.TryCreate(endpoint, out AdoOrganizationUrl? organization) && organization.Key == _organization.Key;
     }
 
     private static int ReadLinkedId(string url) =>

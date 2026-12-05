@@ -29,7 +29,7 @@ internal sealed class SqliteIndexDocumentStore(IDbContextFactory<IndexDbContext>
             MarkdownDocument document = upload.Document;
             var documents = new DocumentStore(db);
             UploadStoreResult result;
-            if (documents.FindReceipt(upload.UploadId) is { } retained)
+            if (documents.FindReceipt(workspace, upload.UploadId) is { } retained)
             {
                 result = new UploadStoreResult.Committed(Replay(upload, retained), false);
             }
@@ -70,7 +70,7 @@ internal sealed class SqliteIndexDocumentStore(IDbContextFactory<IndexDbContext>
         }
     }
 
-    // A repeated upload ID returns its saved receipt only for the same request; any other use of the ID is a conflict.
+    // Within one workspace, a repeated upload ID returns its saved receipt only for the same request.
     private static UploadReceipt Replay(AdmittedUpload upload, IndexUploadReceiptRow retained)
     {
         if (retained.RequestHash != upload.RequestHash)

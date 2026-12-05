@@ -1,0 +1,57 @@
+{
+  "$schema": "https://biomejs.dev/schemas/2.6.10/schema.json",
+  "files": {
+    "ignoreUnknown": true,
+    "includes": [
+      "src/web-app/**",
+      "src/index-app/**",
+      "src/web-ui/**",
+      "!!**/dist",
+      "!!**/dist-mcp",
+      "!!**/.vite",
+      "!!**/artifacts",
+      "!!**/coverage",
+      "!!**/playwright-report",
+      "!!**/test-results",
+      "!!src/web-app/data"
+    ]
+  },
+  "formatter": {
+    "enabled": false
+  },
+  "assist": {
+    "enabled": false
+  },
+  "linter": {
+    "includes": [
+      "**/*.{js,jsx,ts,tsx,cjs,mjs,cts,mts}"
+    ],
+    "rules": {
+      "preset": "none",
+      "correctness": {
+        "useExhaustiveDependencies": "error"
+      },
+      "nursery": {
+        "noMisusedPromises": "error",
+        "noUnsafeReturn": "warn"
+      },
+      "suspicious": {
+        "noExplicitAny": "warn"
+      }
+    }
+  },
+  "overrides": [
+    {
+      "includes": [
+        "src/web-app/src/components/reui/tree.tsx"
+      ],
+      "linter": {
+        "rules": {
+          "suspicious": {
+            "noExplicitAny": "off"
+          }
+        }
+      }
+    }
+  ]
+}

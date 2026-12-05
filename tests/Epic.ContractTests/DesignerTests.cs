@@ -20,9 +20,7 @@ using Epic.Workspace.Contracts.WorkItems;
 using Epic.Workspace.Data.Sql;
 using Microsoft.Data.Sqlite;
 using Microsoft.EntityFrameworkCore;
-using Microsoft.EntityFrameworkCore.Infrastructure;
 using Microsoft.EntityFrameworkCore.Metadata;
-using Microsoft.EntityFrameworkCore.Migrations;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Logging;
 using Microsoft.Extensions.Options;
@@ -195,6 +193,82 @@ public sealed class DesignerTests
         await Assert.That(saved.Locations).IsEmpty();
         await Assert.That((await app.Evidence.ReadUpdateAsync(s_workspace, saved.Update.Id, Cancellation)).Locations).IsEmpty();
         await Assert.That(app.Git.Captures).IsEqualTo(1);
+    }
+
+    [Test]
+    [EpicRequirement("designer-update-replay")]
+    public async Task RecordUpdate_TheSameIdentityIsIndependentInEachWorkspace()
+    {
+        // Arrange
+        await using Fixture app = await Fixture.CreateAsync(restrictWorkspace: false);
+        Guid other = await app.RegisterWorkspace();
+        RecordImplementationUpdate first = await PrepareAssessmentAsync(app);
+        RecordImplementationUpdate second = (await PrepareAssessmentAsync(app, other)) with
+        {
+            UpdateId = first.UpdateId,
+            Summary = "Another workspace records its own assessment."
+        };
+        ImplementationUpdateDetail saved = await app.Evidence.RecordUpdateAsync(first, "reviewer", Cancellation);
+
+        // Act
+        ImplementationUpdateDetail actual = await app.Evidence.RecordUpdateAsync(second, "reviewer", Cancellation);
+
+        // Assert
+        await Assert.That(actual.Update.Id).IsEqualTo(first.UpdateId);
+        await Assert.That(actual.Update.Summary).IsEqualTo(second.Summary);
+        await Assert.That((await app.Evidence.RecordUpdateAsync(first, "reviewer", Cancellation)).Update).IsEqualTo(saved.Update);
+        await Assert.That((await app.Evidence.RecordUpdateAsync(second, "reviewer", Cancellation)).Update).IsEqualTo(actual.Update);
+        await Assert.That((await app.Evidence.ReadUpdateAsync(other, first.UpdateId, Cancellation)).Update).IsEqualTo(actual.Update);
+        await Assert.That((await app.Evidence.ReadUpdateAsync(s_workspace, first.UpdateId, Cancellation)).Update).IsEqualTo(saved.Update);
+    }
+
+    /// <summary>
+    /// Keeps a retained assessment and its pinned excerpt addressable by the original operation identity.
+    /// </summary>
+    [Test]
+    [EpicRequirement("designer-update-replay")]
+    public async Task RecordUpdate_PreUpgradeUpdate_ReplaysTheOriginalAssessment()
+    {
+        // Arrange
+        await using Fixture app = await Fixture.CreateAsync(beforeWorkspaceIdentities: true);
+        RecordImplementationUpdate request = await PrepareAssessmentAsync(app);
+        CodeLocationInput location = request.Locations.Single();
+        const string actor = "reviewer";
+        const string excerpt = "The original reviewed code.";
+        string fingerprint = ImplementationUpdateFingerprint.Of(request, actor);
+        string update = request.UpdateId.ToString("D");
+        string source = request.GitRepositorySourceId.ToString("D");
+        long recorded = DateTimeOffset.UnixEpoch.UtcTicks;
+        await using (EpicDbContext previous = EpicDbContextFactory.Create(app.DatabasePath))
+        {
+            await previous.Database.ExecuteSqlAsync($"""
+                INSERT INTO DesignerImplementationUpdates
+                    (Id, WorkspaceId, StepId, RequirementId, GitRepositorySourceId, RefName, ReviewedOrganization,
+                     ReviewedLocator, ReviewedRepositoryName, ReviewedRequirementDescription, ReviewedStepDescription,
+                     Assessment, Summary, Gaps, RecordedAtUtc, RecordedBy, Sequence, Fingerprint)
+                    VALUES ({update}, {s_workspace.ToString("D")}, {request.StepId.ToString("D")}, {request.RequirementId}, {source},
+                            {request.RefName}, 'https://github.com/energy', 'energy/pricing', 'pricing', 'Record the price.', 'Build quote',
+                            'Implemented', {request.Summary}, NULL, {recorded}, {actor}, 1, {fingerprint});
+                INSERT INTO DesignerGitSourceBaselines (ImplementationUpdateId, GitRepositorySourceId, ScannedHeadCommit, ScannedAtUtc)
+                    VALUES ({update}, {source}, {Head}, {recorded});
+                INSERT INTO DesignerCodeLocations (ImplementationUpdateId, Position, GitRepositorySourceId, RelativePath,
+                                                  StartLine, EndLine, Excerpt, LastChangedCommit, Explanation)
+                    VALUES ({update}, 0, {source}, {location.RelativePath}, {location.StartLine}, {location.EndLine}, {excerpt},
+                            {LastChange}, {location.Explanation});
+                """, Cancellation);
+        }
+
+        // Act
+        await EpicDatabaseMigrator.ApplyAsync(app.DatabasePath, Cancellation);
+        ImplementationUpdateDetail replay = await app.Evidence.RecordUpdateAsync(request, actor, Cancellation);
+
+        // Assert
+        await Assert.That(replay.Update.Id).IsEqualTo(request.UpdateId);
+        await Assert.That(replay.Update.RecordedAtUtc).IsEqualTo(DateTimeOffset.UnixEpoch);
+        CodeLocationDetail retained = await Assert.That(replay.Locations).HasSingleItem();
+        await Assert.That(retained.Excerpt).IsEqualTo(excerpt);
+        await Assert.That((await app.Evidence.ReadUpdateAsync(s_workspace, request.UpdateId, Cancellation)).Update).IsEqualTo(replay.Update);
+        await Assert.That(app.Git.Captures).IsEqualTo(0);
     }
 
     /// <summary>
@@ -663,6 +737,22 @@ public sealed class DesignerTests
     }
 
     /// <summary>
+    /// Reports an unreadable retained narrative through the Designer storage contract.
+    /// </summary>
+    [Test]
+    [EpicRequirement("designer-stored-scenario-format")]
+    public async Task StoredScenarioNarrative_UnreadableDocument_IsAStorageFailure()
+    {
+        await using Fixture app = await Sut;
+        string domain = app.Definitions.SaveDomain(s_workspace, null, DomainInput(), Cancellation).Id;
+        app.Processes.SaveScenario(new(s_workspace, domain, "sell", "Sell", Narrative()), Cancellation);
+        StoredNarrative(app, "sell", "null");
+
+        await Assert.That(() => app.Processes.ListScenarios(s_workspace, domain, Cancellation)).ThrowsExactly<DesignerStorageException>();
+        await Assert.That(() => app.Traces.ReadScenarioTraceAsync(s_workspace, domain, "sell", Cancellation)).ThrowsExactly<DesignerStorageException>();
+    }
+
+    /// <summary>
     /// Pins the stored scenario narrative so a renamed member cannot orphan retained rows.
     /// </summary>
     [Test]
@@ -1128,16 +1218,9 @@ public sealed class DesignerTests
         string path = Path.Combine(directory.Path, "designer-upgrade.db");
         string workspace = Guid.NewGuid().ToString("D");
 
+        await SchemaUpgradeFixture.PrepareAsync(path, previousMigration, cancellationToken);
         await using (EpicDbContext previous = EpicDbContextFactory.Create(path))
         {
-            string[] migrations = [.. previous.Database.GetMigrations()];
-            IMigrator migrator = previous.GetService<IMigrator>();
-            await migrator.MigrateAsync(migrations[0], cancellationToken);
-            await previous.Database.OpenConnectionAsync(cancellationToken);
-            await EpicDatabaseMigrator.ApplyReviewsUtcUpgradeAsync(
-                previous, migrations, Array.IndexOf(migrations, _20261119120319_StoreReviewTimesInUtc.Id), cancellationToken);
-            await migrator.MigrateAsync(previousMigration, cancellationToken);
-
             previous.InsertWorkspace(workspace, WorkspaceCatalogScope.OrganizationId.ToString("D"), "designer", "Designer");
             await previous.Database.ExecuteSqlAsync($"""
                 INSERT INTO DesignerDomains (Id, WorkspaceId, Name, Purpose, Scope, Exclusions, Notes, ReviewStatus, Version)
@@ -1519,16 +1602,17 @@ public sealed class DesignerTests
         return (string)command.ExecuteScalar()!;
     }
 
-    private static async Task<RecordImplementationUpdate> PrepareAssessmentAsync(Fixture app)
+    private static async Task<RecordImplementationUpdate> PrepareAssessmentAsync(Fixture app, Guid? workspaceId = null)
     {
-        string domain = app.Definitions.SaveDomain(s_workspace, null, DomainInput(), Cancellation).Id;
+        Guid workspace = workspaceId ?? s_workspace;
+        string domain = app.Definitions.SaveDomain(workspace, null, DomainInput(), Cancellation).Id;
         var step = Guid.NewGuid();
-        ProcessFlowResult flow = app.Processes.SaveFlow(new(s_workspace, domain, Guid.NewGuid(), "Review", null, null,
+        ProcessFlowResult flow = app.Processes.SaveFlow(new(workspace, domain, Guid.NewGuid(), "Review", null, null,
             Steps: [new(step, "Quote", "Build quote", 0)]), Cancellation);
-        StepRequirementLinkReceipt linked = app.Requirements.LinkRequirement(new(s_workspace, step, "req-01", "Record the price."), Cancellation);
-        DesignerProvider provider = app.Sources.RegisterProvider(new(s_workspace, "github", new("https://github.com")), Cancellation);
-        GitSourceDetail source = await app.Sources.RegisterSourceAsync(new(s_workspace, provider.Id, "energy/pricing"), Cancellation);
-        return new(s_workspace, step, linked.Requirement.Id, source.Id, Main, Head, linked.Requirement.DescriptionVersion,
+        StepRequirementLinkReceipt linked = app.Requirements.LinkRequirement(new(workspace, step, "req-01", "Record the price."), Cancellation);
+        DesignerProvider provider = app.Sources.RegisterProvider(new(workspace, "github", new("https://github.com")), Cancellation);
+        GitSourceDetail source = await app.Sources.RegisterSourceAsync(new(workspace, provider.Id, "energy/pricing"), Cancellation);
+        return new(workspace, step, linked.Requirement.Id, source.Id, Main, Head, linked.Requirement.DescriptionVersion,
             (await Assert.That(flow.Steps).HasSingleItem()).DescriptionVersion, null, Guid.NewGuid(), ImplementationAssessment.Implemented, "Stores a quote.", null,
             [new("src/Pricing.cs", 1, 2, "Saves it.")]);
     }
@@ -1559,7 +1643,8 @@ public sealed class DesignerTests
         public Guid RepositoryId => repositoryId;
         public string DatabasePath => Path.Combine(directory.Path, "designer.db");
 
-        public static async Task<Fixture> CreateAsync(bool restrictWorkspace = true, TimeProvider? clock = null, bool withCheckout = false)
+        public static async Task<Fixture> CreateAsync(bool restrictWorkspace = true, TimeProvider? clock = null, bool withCheckout = false,
+            bool beforeWorkspaceIdentities = false)
         {
             var directory = new TemporaryDirectory();
             string file = Path.Combine(directory.Path, "designer.db");
@@ -1567,8 +1652,16 @@ public sealed class DesignerTests
             ServiceProvider? provider = null;
             try
             {
-                await EpicDatabaseMigrator.ApplyAsync(file, Cancellation);
-                await DesignerPersistence.VerifySchemaAsync(file, null, Cancellation);
+                if (beforeWorkspaceIdentities)
+                {
+                    await SchemaUpgradeFixture.PrepareAsync(file, SchemaUpgradeFixture.BeforeWorkspaceIdentities, Cancellation);
+                }
+                else
+                {
+                    await EpicDatabaseMigrator.ApplyAsync(file, Cancellation);
+                    await DesignerPersistence.VerifySchemaAsync(file, null, Cancellation);
+                }
+
                 var git = new GitReader();
                 var services = new ServiceCollection();
                 var queries = new DesignerQueryLog();

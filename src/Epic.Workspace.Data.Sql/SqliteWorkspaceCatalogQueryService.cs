@@ -10,7 +10,8 @@ namespace Epic.Workspace.Data.Sql;
 /// </summary>
 /// <remarks>
 /// Every member hides workspaces outside the operator's limit, and the repositories that belong only to
-/// them, as if they were not registered. Every member reads one committed state in its own transaction.
+/// them, as if they were not registered. An admitted checkout can supply the assignment for a metadata read.
+/// Every member reads one committed state in its own transaction.
 /// Instances hold no mutable state and are safe for concurrent calls.
 /// </remarks>
 public sealed class SqliteWorkspaceCatalogQueryService : IWorkspaceCatalogQueryService
@@ -78,14 +79,14 @@ public sealed class SqliteWorkspaceCatalogQueryService : IWorkspaceCatalogQueryS
             return [];
         }
 
-        return _unitOfWork.Read(
+        return _unitOfWork.ReadWithStorageOutcome(
             db => new RepositoryStore(db).ListCheckouts(workspaceId, organizationId, cancellationToken),
             cancellationToken);
     }
 
     /// <inheritdoc/>
     public RepositoryRegistration? FindRepository(Guid repositoryId, CancellationToken cancellationToken = default) =>
-        _unitOfWork.Read(
+        _unitOfWork.ReadWithStorageOutcome(
             db =>
             {
                 var repositories = new RepositoryStore(db);
@@ -98,6 +99,17 @@ public sealed class SqliteWorkspaceCatalogQueryService : IWorkspaceCatalogQueryS
                 return repositories.FindWithHostedRemotes(repositoryId, cancellationToken);
             },
             cancellationToken);
+
+    /// <inheritdoc/>
+    public RepositoryRegistration? FindAssignedRepository(RepositoryCheckout checkout, CancellationToken cancellationToken = default)
+    {
+        ArgumentNullException.ThrowIfNull(checkout);
+        cancellationToken.ThrowIfCancellationRequested();
+        return _access.Allows(checkout.WorkspaceId)
+            ? _unitOfWork.ReadWithStorageOutcome(db => new RepositoryStore(db)
+                .FindWithHostedRemotes(checkout.RepositoryId, cancellationToken), cancellationToken)
+            : null;
+    }
 
     // Gives the path-based constructor its contexts. A composed host uses the registered factory instead.
     private sealed class DatabaseFileContextFactory(string databasePath) : IDbContextFactory<WorkspaceDbContext>

@@ -8,15 +8,16 @@ namespace Epic.Workspace;
 public interface IWorkspaceRegistrationStorageService
 {
     /// <summary>
-    /// Resolves a checkout only when it belongs to the workspace and installation.
+    /// Tells setup whether the host permits a fresh workspace identity.
     /// </summary>
-    /// <returns>The retained absolute checkout path, or null when membership or a path is absent.</returns>
-    string? CheckoutPath(Guid organizationId, Guid workspaceId, Guid repositoryId);
+    bool CanCreateWorkspace { get; }
 
     /// <summary>
     /// Identifies the workspaces and review destinations available in this installation.
     /// </summary>
-    RegisteredWorkspace[] List(Guid organizationId);
+    /// <param name="organizationId">The installation organization.</param>
+    /// <param name="cancellationToken">Cancels enumeration of the registrations.</param>
+    RegisteredWorkspace[] List(Guid organizationId, CancellationToken cancellationToken = default);
 
     /// <summary>
     /// Commits the aggregate and checkout paths together and reconciles an identical retry.
@@ -27,4 +28,16 @@ public interface IWorkspaceRegistrationStorageService
     /// atomically. Reconcile a replay against retained registration data rather than newly generated candidate IDs.
     /// </remarks>
     bool TryRegister(Epic.Workspace.Domain.Workspace workspace, IReadOnlyDictionary<Guid, (string Path, string? ShortName)> checkouts, CancellationToken cancellationToken);
+}
+
+/// <summary>
+/// Lets local Git reads resolve a checkout without depending on setup or registration.
+/// </summary>
+public interface IWorkspaceCheckoutLookup
+{
+    /// <summary>
+    /// Resolves a checkout only when it belongs to the workspace and installation.
+    /// </summary>
+    /// <returns>The retained absolute checkout path, or null when membership or a path is absent.</returns>
+    string? CheckoutPath(Guid organizationId, Guid workspaceId, Guid repositoryId);
 }

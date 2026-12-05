@@ -14,7 +14,7 @@ import { indexDestination, indexKey, indexView, type IndexCatalog, type IndexDoc
 
 import { type IndexGateway } from "./gateway"
 import { IndexLayout, type WorkspaceNavigation } from "./index-layout"
-import { IndexMarkdown as Markdown } from "./index-markdown"
+import { UploadedMarkdown } from "./index-markdown"
 import { cleanMarkdown, documentTitle, MarkdownDropzone, prepareMarkdownUpload } from "./markdown-upload"
 import { attemptUpload, createUploadRequest, type UploadRequest, type UploadResult } from "./upload-attempt"
 import { DossierPanel } from "./dossier-panel"
@@ -49,7 +49,7 @@ function DocumentReader({ index, document, gateway }: { index: KnowledgeIndex; d
     </header>
     {error ? <Alert variant="destructive"><AlertDescription>{error}</AlertDescription></Alert>
       : markdown === undefined ? <p role="status" className="text-sm text-muted-foreground">Loading Markdown…</p>
-      : <Markdown markdown={cleanMarkdown(markdown)} emptyMessage="This document is empty." />}
+      : <UploadedMarkdown markdown={markdown} emptyMessage="This document is empty." />}
   </article>
 }
 

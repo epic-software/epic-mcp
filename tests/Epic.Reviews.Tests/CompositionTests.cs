@@ -1,9 +1,13 @@
 using System.Data.Common;
+using Epic.Reviews;
+using Epic.Reviews.Composition;
 using Epic.Reviews.Contracts;
 using Epic.Reviews.Data.Sql;
 using Epic.Testing;
+using Epic.Workspace.Contracts;
 using Microsoft.Data.Sqlite;
 using Microsoft.EntityFrameworkCore;
+using Microsoft.Extensions.DependencyInjection;
 
 namespace Epic.Reviews.Tests;
 
@@ -47,6 +51,48 @@ public sealed class CompositionTests
         await Assert.That(await command.ExecuteScalarAsync(scenario.Token)).IsEqualTo("wal");
         command.CommandText = "PRAGMA foreign_keys";
         await Assert.That(await command.ExecuteScalarAsync(scenario.Token)).IsEqualTo(1L);
+    }
+
+    /// <summary>
+    /// Composition applies the host limit before using the catalog or the configured assignment reader.
+    /// </summary>
+    [Test]
+    [EpicRequirement("reviews-composition-boundary")]
+    [Arguments(false, false)]
+    [Arguments(true, false)]
+    [Arguments(true, true)]
+    public async Task AssignmentReader_CompositionUsesCatalogByDefaultAndPreservesAnExplicitOverride(bool useOverride, bool registerAfterReviews)
+    {
+        // Arrange
+        await using ReviewsScenario scenario = await Sut;
+        var services = new ServiceCollection();
+        services.AddSingleton<IWorkspaceCatalogQueryService>(scenario.Catalog);
+        scenario.Catalog.Access = WorkspaceAccess.Only(ReviewsScenario.Workspace);
+        ScenarioCatalog expected = useOverride ? new ScenarioCatalog() : scenario.Catalog;
+        if (useOverride && !registerAfterReviews)
+        {
+            services.AddSingleton<IWorkspaceRepositoryAssignments>(expected);
+        }
+
+        services.AddReviewsCore(scenario.DatabasePath);
+        if (registerAfterReviews)
+        {
+            services.AddSingleton<IWorkspaceRepositoryAssignments>(expected);
+        }
+
+        await using ServiceProvider provider = services.BuildServiceProvider();
+
+        // Act
+        ReviewsWorkspaceAssignments actual = provider.GetRequiredService<ReviewsWorkspaceAssignments>();
+
+        // Assert
+        await Assert.That(actual.ListRepositories(ReviewsScenario.Workspace, cancellationToken: scenario.Token)).HasSingleItem();
+        await Assert.That(actual.ListRepositories(ReviewsScenario.ForeignWorkspace, cancellationToken: scenario.Token)).IsEmpty();
+        await Assert.That(expected.MembershipReads.Single()).IsEqualTo((ReviewsScenario.Workspace, (Guid?)null, scenario.Token));
+        if (useOverride)
+        {
+            await Assert.That(scenario.Catalog.MembershipReads).IsEmpty();
+        }
     }
 
     /// <summary>

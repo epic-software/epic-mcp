@@ -18,13 +18,22 @@ public sealed class WorkspaceRegistration(IWorkspaceRegistrationStorageService s
     /// Gives each setup view a stable identity for launch retries.
     /// </summary>
     /// <param name="create">True to issue a fresh setup draft even when workspaces already exist.</param>
+    /// <param name="cancellationToken">Cancels the catalog read before an entry is returned.</param>
     /// <returns>A setup entry with a new draft ID, or a resume entry without a draft ID. Reuse the returned ID for launch retries.</returns>
-    public WorkspaceEntry Entry(bool create = false)
+    public WorkspaceEntry Entry(bool create = false, CancellationToken cancellationToken = default)
     {
-        RegisteredWorkspace[] workspaces = Catalog();
+        cancellationToken.ThrowIfCancellationRequested();
+        bool canCreate = store.CanCreateWorkspace;
+        if (create && !canCreate)
+        {
+            throw new WorkspaceSetupException("This Epic host is limited to selected workspaces and cannot create another one.");
+        }
+
+        RegisteredWorkspace[] workspaces = Catalog(cancellationToken);
+        cancellationToken.ThrowIfCancellationRequested();
         var firstWorkspace = workspaces.Length == 0;
         RegisteredWorkspace? workspace = workspaces.Length == 1 ? workspaces[0] : null;
-        return create || firstWorkspace
+        return canCreate && (create || firstWorkspace)
             ? new("setup", firstWorkspace, Guid.NewGuid(), workspace, workspaces)
             : new("workspace", false, null, workspace, workspaces);
     }
@@ -32,7 +41,12 @@ public sealed class WorkspaceRegistration(IWorkspaceRegistrationStorageService s
     /// <summary>
     /// Lists registered workspace identities and their review destinations.
     /// </summary>
-    public RegisteredWorkspace[] Catalog() => store.List(LocalOrganizationId);
+    /// <param name="cancellationToken">Cancels the catalog read.</param>
+    public RegisteredWorkspace[] Catalog(CancellationToken cancellationToken = default)
+    {
+        cancellationToken.ThrowIfCancellationRequested();
+        return store.List(LocalOrganizationId, cancellationToken);
+    }
 
     /// <summary>
     /// Delegates platform folder navigation through the filesystem port.
@@ -95,7 +109,7 @@ public sealed class WorkspaceRegistration(IWorkspaceRegistrationStorageService s
             throw new WorkspaceSetupException("This setup was already used to launch a workspace. Open a new setup to create another one.");
         }
         // A successful retry may have built new in-memory IDs. Only the catalog owns the persisted IDs.
-        return Catalog().Single(item => item.Id == workspace.Id);
+        return Catalog(CancellationToken.None).Single(item => item.Id == workspace.Id);
     }
 }
 

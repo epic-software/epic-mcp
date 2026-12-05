@@ -51,6 +51,26 @@ public sealed class WorkspaceAccessTests
     }
 
     [Test]
+    public async Task Only_CollectionRemainsAnImmutableSnapshot()
+    {
+        // Arrange
+        Guid[] configured = [s_first];
+        var subject = WorkspaceAccess.Only(configured);
+
+        // Act
+        configured[0] = s_second;
+        if (subject.Workspaces is ICollection<Guid> collection)
+        {
+            await Assert.That(collection.Clear).ThrowsExactly<NotSupportedException>();
+        }
+
+        // Assert
+        await Assert.That(subject.Workspaces!).IsEquivalentTo([s_first], CollectionOrdering.Any);
+        await Assert.That(subject.Allows(s_first)).IsTrue();
+        await Assert.That(subject.Allows(s_second)).IsFalse();
+    }
+
+    [Test]
     public async Task Only_ExplicitWorkspaces_PermitsNothingElse()
     {
         // Arrange

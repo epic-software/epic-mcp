@@ -21,6 +21,7 @@ internal sealed class UpdateConfiguration : IEntityTypeConfiguration<UpdateRow>
         builder.HasKey(row => row.Id);
         builder.Property(row => row.Id).ValueGeneratedNever();
         builder.HasAlternateKey(row => new { row.Id, row.GitRepositorySourceId });
+        builder.HasIndex(row => new { row.WorkspaceId, row.RequestId }).IsUnique();
         builder.Property(row => row.RecordedAtUtc).HasConversion(DesignerDataModel.s_instant);
         builder.HasIndex(row => new { row.WorkspaceId, row.StepId, row.RequirementId, row.GitRepositorySourceId, row.RefName, row.Sequence }).IsUnique();
         builder.HasOne<StepRequirementRow>().WithMany().HasForeignKey(row => new { row.WorkspaceId, row.StepId, row.RequirementId })

@@ -57,7 +57,7 @@ public interface IPullRequestReviewService
 /// <param name="store">Retains review membership with the observed pull request.</param>
 /// <param name="origins">Reads the Git origin of a checkout.</param>
 /// <param name="pullRequests">Reads pull requests from the provider of that origin.</param>
-public sealed class PullRequestReviews(IWorkspaceCatalogQueryService catalog, IPullRequestReviewStorageService store,
+public sealed class PullRequestReviews(ReviewsWorkspaceAssignments catalog, IPullRequestReviewStorageService store,
     IGitOriginQueryService origins, IPullRequestQueryService pullRequests) : IPullRequestReviewService
 {
     /// <inheritdoc />
@@ -108,7 +108,7 @@ public sealed class PullRequestReviews(IWorkspaceCatalogQueryService catalog, IP
     }
 
     private RepositoryCheckout Resolve(Guid workspaceId, Guid repositoryId, CancellationToken cancellationToken) =>
-        catalog.ListRepositories(workspaceId, WorkspaceCatalogScope.OrganizationId, cancellationToken)
+        catalog.ListReviewCheckouts(workspaceId, WorkspaceCatalogScope.OrganizationId, cancellationToken)
             .SingleOrDefault(row => row.RepositoryId == repositoryId)
         ?? throw new PullRequestAccessException("The repository is not registered in this workspace.");
 

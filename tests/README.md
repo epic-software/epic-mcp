@@ -15,10 +15,12 @@
 | `./epic.ps1 test -Suite all` | Default .NET, integration, frontend, browser and installer suites | Full repository verification remains an explicit choice. |
 | `./epic.ps1 test -Suite web` | Frontend tests and production builds | Verify frontend changes without publishing hosts. |
 | `./epic.ps1 test -Suite browser` | Browser workflows | Verify rendered interaction through Playwright. |
+| `npm run test:web:lint` | Discarded Promise diagnostics | Verify Epic UI imports resolve to checkout source and the lint gate rejects discarded Promises while accepting awaited calls. |
 | `./epic.ps1 test -Suite scripts` | Installer and source-update acceptance | Exercise activation, rollback and backup behavior. |
 
 - `test` accepts `-Configuration Debug` or `-Configuration Release`. Debug is the default. Package preparation and process execution use the same configuration.
-- Module project references still build embedded frontend assets when their inputs change. A clean checkout needs the SDK pinned in `global.json`, Node 24 or later and PowerShell 7.
+- Module project references still build embedded frontend assets when their inputs change. A clean checkout needs the SDK pinned in `global.json`, Node 24 or later and PowerShell 7. Both app builds share the locked root install.
+- The [package smoke test](../scripts/release/smoke-package.mjs) reads both published app views, checks that their HTML contains shared layout styles, and reads their Mermaid resources.
 
 ## Suite ownership
 
@@ -36,12 +38,28 @@
 - `CompositionCases` lives in `tests/Fixtures` because both in-process wire tests and process tests use its independent expected values.
 - `RepositoryPaths` provides source discovery without bringing the process harness into structural tests.
 - Unit and connector tests exercise branching behavior at the owning service. SQLite contracts cover queries, transaction failures and migrations. Published tests cover representative user workflows, protocol wiring and process lifetime.
+- [Snapshot publication](Epic.ContractTests/SnapshotPublicationTests.cs) races two completed SQLite snapshots at the destination and checks that the sole winner's contents survive. A Unix publication failure reports the destination and native cause. A cleanup failure reports the remaining stage path while preserving the original backup error.
 - Each test owns its mutable inputs. Tests that need a clean SQLite database copy an empty schema prepared with the production migrator. Upgrade and recovery cases run the real migrations against their own files.
+- Reviews cases have separate setup and operation deadlines. The default one-minute operation budget allows for concurrent Windows CI runs, and cleanup releases only the case's SQLite pools.
+
+- An installed host with no permitted Workspace shows an unavailable view and lets the user switch to another enabled module.
+- [Workspace access contracts](Epic.ContractTests/WorkspaceAccessTests.cs) exercise the host limit and hosted metadata for both assignment readers.
+
+- Azure DevOps PR evidence reads both sides of provider continuation through the authenticated transport. It projects commit ID, author and comment and ignores unrelated metadata. Work item reports admit same-organization Shared Steps and Shared Parameters in either direction without following a second hop.
 
 ## Frontend recovery
 
 - A confirmed PR comment receipt survives stale detail and write responses. Definite tool rejection shows the reason and leaves the draft editable.
 - A successful Index catalog load clears a previous failure when the module becomes active again.
+
+## Host and workspace contracts
+
+- The HTTP UI uses the single loopback endpoint selected by its host setting. Published tests cover inherited listener configuration.
+- The registered Workspace open and create tools pass request cancellation through to registration storage.
+- Workspace catalog access reports database read failures as unavailable and identifies invalid retained registrations separately. Reviews translates both to its unavailable outcome.
+- Reviews composition uses the Workspace catalog by default. An explicit singleton assignment reader can be registered before or after Reviews composition. Reviews resolves it behind its own workspace access guard.
+- Workspace registration stops advancing checkout rows when cancellation arrives. A restricted host offers no setup draft, and a committed context link or unlink returns its resulting selection even if the request is canceled after commit. Reviews uses caller-supplied assignments only within the host's workspace allowlist for registration, review queries, decisions, publication, and retained pull requests.
+- Designer and Index isolate caller identities by workspace. SQLite contract tests verify independent writes and retries across workspaces, database rejection of duplicate revision IDs within one workspace, and rejection of revisions assigned to a different workspace from their dossier. Schema upgrade tests preserve dossier IDs, page pins, Designer updates and Index upload receipts, retry after a failed migration history write, preserve a later migration already committed by another preparer, and refuse a rebuild that would discard an extra populated column. [Deployment safeguards](../docs/security-configuration.md)
 
 ## Index SQL query contract
 

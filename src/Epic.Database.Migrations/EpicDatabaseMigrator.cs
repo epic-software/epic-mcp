@@ -27,6 +27,11 @@ public static class EpicDatabaseMigrator
         "FlagDecisions", "Flags", "FindingNotes", "FindingRegistrationReceipts", "Findings", "PullRequests",
     };
 
+    private static readonly HashSet<string> s_workspaceIdentityRebuiltTables = new(StringComparer.Ordinal)
+    {
+        "IndexDossiers", "IndexDossierRevisions", "IndexRecordings"
+    };
+
     // The complete history of the last build before the migrations were consolidated into one baseline.
     // A database behind this point must first be prepared by that build.
     private static readonly string[] s_supersededHistory =
@@ -99,6 +104,13 @@ public static class EpicDatabaseMigrator
                 applied = await SqliteSchemaValidationService.ReadHistoryAsync(connection, deadline.Token);
             }
 
+            int workspaceUpgradeIndex = Array.IndexOf(migrations, ScopeCallerIdentitiesToWorkspaces.Id);
+            if (applied.Length <= workspaceUpgradeIndex)
+            {
+                await ApplyWorkspaceIdentityUpgradeAsync(db, migrations, workspaceUpgradeIndex, deadline.Token);
+                applied = await SqliteSchemaValidationService.ReadHistoryAsync(connection, deadline.Token);
+            }
+
             if (applied.Length < migrations.Length)
             {
                 await db.Database.MigrateAsync(deadline.Token);
@@ -123,23 +135,137 @@ public static class EpicDatabaseMigrator
         }
     }
 
-    internal static async Task ApplyReviewsUtcUpgradeAsync(EpicDbContext db, string[] migrations, int upgradeIndex, CancellationToken cancellationToken)
+    /// <summary>
+    /// Advances the Reviews timestamps and adopts the old issue preview inside the same writer transaction.
+    /// </summary>
+    internal static Task ApplyReviewsUtcUpgradeAsync(EpicDbContext db, string[] migrations, int upgradeIndex, CancellationToken cancellationToken)
     {
+        const string migrationName = "Reviews UTC";
         string id = migrations[upgradeIndex];
+        IReadOnlyList<MigrationCommand> commands = BuildRebuildCommands(db, id, migrationName, builder =>
+        {
+            _20261119120319_StoreReviewTimesInUtc.ConvertLegacyTimestamps(builder);
+            _20261119120319_StoreReviewTimesInUtc.BuildAtomicUpgrade(builder);
+        });
+
+        return InRebuildTransactionAsync(db, ApplyAsync, cancellationToken);
+
+        async Task<bool> ApplyAsync(SqliteTransaction writer)
+        {
+            string[] applied = [.. await db.Database.GetAppliedMigrationsAsync(cancellationToken)];
+            bool legacyBeforeUtc = applied is [Baseline, LegacyIssue];
+            if (legacyBeforeUtc)
+            {
+                await VerifyIssuePreviewAsync(db, Baseline, cancellationToken);
+            }
+            else if (!NeedsRebuild(applied, migrations, upgradeIndex))
+            {
+                return false;
+            }
+
+            var connection = (SqliteConnection)db.Database.GetDbConnection();
+            await SqliteSchemaValidationService.VerifyProjectionAsync(
+                connection, ReadSchemaAfter(db, migrations[upgradeIndex - 1]), cancellationToken, writer, s_reviewsUtcRebuiltTables);
+
+            // Read legacy text like the SQLite DateTimeOffset reader, including Z and numeric offsets.
+            const string convertTimestamp = _20261119120319_StoreReviewTimesInUtc.LegacyUtcTicksFunction;
+            connection.CreateFunction<string, long>(convertTimestamp, static value =>
+                DateTimeOffset.TryParse(value, CultureInfo.InvariantCulture, DateTimeStyles.AssumeUniversal, out DateTimeOffset timestamp)
+                    ? timestamp.UtcTicks
+                    : throw new FormatException("A legacy Reviews timestamp could not be read."));
+            try
+            {
+                await ExecuteRebuildCommandsAsync(db, commands, cancellationToken);
+            }
+            finally
+            {
+                connection.CreateFunction<string, long>(convertTimestamp, null);
+            }
+
+            await VerifyAndRecordRebuildAsync(db, writer, id, migrationName, cancellationToken);
+            if (legacyBeforeUtc)
+            {
+                await RelabelIssuePreviewAsync(db, cancellationToken);
+            }
+
+            return true;
+        }
+    }
+
+    /// <summary>
+    /// Advances to workspace-scoped identities without targeting an older schema from a stale history read.
+    /// </summary>
+    internal static async Task ApplyWorkspaceIdentityUpgradeAsync(EpicDbContext db, string[] migrations, int upgradeIndex,
+        CancellationToken cancellationToken)
+    {
+        const string migrationName = "workspace identity";
+        string id = migrations[upgradeIndex];
+        IReadOnlyList<MigrationCommand> commands = BuildRebuildCommands(db, id, migrationName, ScopeCallerIdentitiesToWorkspaces.BuildAtomicUpgrade);
+        await InRebuildTransactionAsync(db, ApplyAsync, cancellationToken);
+
+        async Task<bool> ApplyAsync(SqliteTransaction writer)
+        {
+            string[] applied = await SqliteSchemaValidationService.ReadHistoryAsync(writer, cancellationToken);
+            if (!IsPrefix(applied, migrations))
+            {
+                throw new SqliteSchemaException();
+            }
+
+            // Prerequisites and the rebuild share the writer lock so a stale preparer can only move forward.
+            if (applied.Length > upgradeIndex)
+            {
+                return false;
+            }
+
+            await ApplyForwardMigrationsAsync(db, migrations[applied.Length..upgradeIndex], cancellationToken);
+            var connection = (SqliteConnection)db.Database.GetDbConnection();
+            await SqliteSchemaValidationService.VerifyProjectionAsync(
+                connection, ReadSchemaAfter(db, migrations[upgradeIndex - 1]), cancellationToken, writer, s_workspaceIdentityRebuiltTables);
+            await ExecuteRebuildCommandsAsync(db, commands, cancellationToken);
+            await VerifyAndRecordRebuildAsync(db, writer, id, migrationName, cancellationToken);
+            return true;
+        }
+    }
+
+    private static async Task ApplyForwardMigrationsAsync(EpicDbContext db, string[] pending, CancellationToken cancellationToken)
+    {
+        IMigrationsAssembly assembly = db.GetService<IMigrationsAssembly>();
+        IMigrationsSqlGenerator generator = db.GetService<IMigrationsSqlGenerator>();
+        IHistoryRepository history = db.GetService<IHistoryRepository>();
+        foreach (string id in pending)
+        {
+            Migration migration = assembly.CreateMigration(assembly.Migrations[id], db.Database.ProviderName!);
+            IReadOnlyList<MigrationCommand> commands = generator.Generate(migration.UpOperations, ReadMigrationModel(db, migration));
+            if (commands.Any(command => command.TransactionSuppressed))
+            {
+                throw new InvalidOperationException($"The prerequisite migration {id} needs its own schema preparation policy.");
+            }
+
+            await ExecuteRebuildCommandsAsync(db, commands, cancellationToken);
+            await db.Database.ExecuteSqlRawAsync(history.GetInsertScript(new HistoryRow(id, ProductInfo.GetVersion())), cancellationToken);
+        }
+    }
+
+    private static IReadOnlyList<MigrationCommand> BuildRebuildCommands(EpicDbContext db, string id, string name, Action<MigrationBuilder> build)
+    {
         string provider = db.Database.ProviderName!;
         IMigrationsAssembly assembly = db.GetService<IMigrationsAssembly>();
         Migration migration = assembly.CreateMigration(assembly.Migrations[id], provider);
         var builder = new MigrationBuilder(provider);
-        _20261119120319_StoreReviewTimesInUtc.ConvertLegacyTimestamps(builder);
-        _20261119120319_StoreReviewTimesInUtc.BuildAtomicUpgrade(builder);
+        build(builder);
         IReadOnlyList<MigrationCommand> commands = db.GetService<IMigrationsSqlGenerator>().Generate(builder.Operations, ReadMigrationModel(db, migration));
         // The SQLite provider emits these around DROP/RENAME. Any other suppression requires a fresh safety review.
         if (!commands.Where(command => command.TransactionSuppressed).Select(command => command.CommandText.Trim())
             .SequenceEqual(["PRAGMA foreign_keys = 0;", "PRAGMA foreign_keys = 1;"]))
         {
-            throw new InvalidOperationException("The SQLite provider generated unexpected transaction boundaries for the Reviews UTC migration.");
+            throw new InvalidOperationException($"The SQLite provider generated unexpected transaction boundaries for the {name} migration.");
         }
 
+        return commands;
+    }
+
+    private static async Task InRebuildTransactionAsync(EpicDbContext db, Func<SqliteTransaction, Task<bool>> apply, CancellationToken cancellationToken)
+    {
         // PRAGMA foreign_keys cannot be changed inside a transaction. This connection belongs to schema preparation.
         var connection = (SqliteConnection)db.Database.GetDbConnection();
         await using SqliteCommand foreignKeys = connection.CreateCommand();
@@ -158,66 +284,50 @@ public static class EpicDatabaseMigrator
             }
 
             await using IDbContextTransaction transaction = await db.Database.BeginTransactionAsync(cancellationToken);
-            string[] applied = [.. await db.Database.GetAppliedMigrationsAsync(cancellationToken)];
-            bool legacyBeforeUtc = applied is [Baseline, LegacyIssue];
-            if (legacyBeforeUtc)
+            if (await apply((SqliteTransaction)transaction.GetDbTransaction()))
             {
-                await VerifyIssuePreviewAsync(db, Baseline, cancellationToken);
+                await transaction.CommitAsync(cancellationToken);
             }
-            else if (applied.Length < upgradeIndex || !IsPrefix(applied, migrations))
-            {
-                throw new SqliteSchemaException();
-            }
-
-            if (!legacyBeforeUtc && applied.Length > upgradeIndex)
-            {
-                return; // Another preparer completed this upgrade while we waited for the writer.
-            }
-
-            var writer = (SqliteTransaction)transaction.GetDbTransaction();
-            await SqliteSchemaValidationService.VerifyProjectionAsync(
-                connection, ReadSchemaAfter(db, migrations[upgradeIndex - 1]), cancellationToken, writer, s_reviewsUtcRebuiltTables);
-
-            // Read legacy text like the SQLite DateTimeOffset reader, including Z and numeric offsets.
-            const string convertTimestamp = _20261119120319_StoreReviewTimesInUtc.LegacyUtcTicksFunction;
-            connection.CreateFunction<string, long>(convertTimestamp, static value =>
-                DateTimeOffset.TryParse(value, CultureInfo.InvariantCulture, DateTimeStyles.AssumeUniversal, out DateTimeOffset timestamp)
-                    ? timestamp.UtcTicks
-                    : throw new FormatException("A legacy Reviews timestamp could not be read."));
-            try
-            {
-                foreach (MigrationCommand command in commands.Where(command => !command.TransactionSuppressed))
-                {
-                    await db.Database.ExecuteSqlRawAsync(command.CommandText, cancellationToken);
-                }
-            }
-            finally
-            {
-                connection.CreateFunction<string, long>(convertTimestamp, null);
-            }
-
-            // Verify the target of this migration, not the latest model on branches with later migrations.
-            await SqliteSchemaValidationService.VerifyProjectionAsync(connection, ReadSchemaAfter(db, id), cancellationToken, writer);
-
-            // Verify the rebuilt graph before announcing this migration in history, not after committing it.
-            if (await db.Database.SqlQueryRaw<int>("SELECT 1 AS Value FROM pragma_foreign_key_check").AnyAsync(cancellationToken))
-            {
-                throw new SqliteSchemaException("The Reviews UTC migration would leave invalid foreign keys.");
-            }
-
-            string insertHistory = db.GetService<IHistoryRepository>().GetInsertScript(new HistoryRow(id, ProductInfo.GetVersion()));
-            await db.Database.ExecuteSqlRawAsync(insertHistory, cancellationToken);
-            if (legacyBeforeUtc)
-            {
-                await RelabelIssuePreviewAsync(db, cancellationToken);
-            }
-            await transaction.CommitAsync(cancellationToken);
         }
         finally
         {
             // Disposal in the try rolls back on failure before restoring this connection's policy.
             await db.Database.ExecuteSqlRawAsync("PRAGMA foreign_keys = 1;", CancellationToken.None);
         }
+    }
+
+    private static bool NeedsRebuild(string[] applied, string[] migrations, int upgradeIndex)
+    {
+        if (applied.Length < upgradeIndex || !IsPrefix(applied, migrations))
+        {
+            throw new SqliteSchemaException();
+        }
+
+        // Another preparer may have completed the upgrade while this connection waited for the writer.
+        return applied.Length == upgradeIndex;
+    }
+
+    private static async Task ExecuteRebuildCommandsAsync(EpicDbContext db, IReadOnlyList<MigrationCommand> commands, CancellationToken cancellationToken)
+    {
+        foreach (MigrationCommand command in commands.Where(command => !command.TransactionSuppressed))
+        {
+            await db.Database.ExecuteSqlRawAsync(command.CommandText, cancellationToken);
+        }
+    }
+
+    private static async Task VerifyAndRecordRebuildAsync(EpicDbContext db, SqliteTransaction writer, string id, string name,
+        CancellationToken cancellationToken)
+    {
+        var connection = (SqliteConnection)db.Database.GetDbConnection();
+        // Validate the target of this migration and its rebuilt graph before recording it in history.
+        await SqliteSchemaValidationService.VerifyProjectionAsync(connection, ReadSchemaAfter(db, id), cancellationToken, writer);
+        if (await db.Database.SqlQueryRaw<int>("SELECT 1 AS Value FROM pragma_foreign_key_check").AnyAsync(cancellationToken))
+        {
+            throw new SqliteSchemaException($"The {name} migration would leave invalid foreign keys.");
+        }
+
+        string insertHistory = db.GetService<IHistoryRepository>().GetInsertScript(new HistoryRow(id, ProductInfo.GetVersion()));
+        await db.Database.ExecuteSqlRawAsync(insertHistory, cancellationToken);
     }
 
     private static bool IsPrefix(string[] applied, string[] migrations) =>

@@ -21,6 +21,26 @@ public sealed class WorkspaceAppTests
         """{"extensions":{"io.modelcontextprotocol/ui":{"mimeTypes":["text/html;profile=mcp-app"]}}}""")!;
 
     [Test]
+    public async Task HttpUi_UsesOnlyTheValidatedListener(CancellationToken cancellationToken)
+    {
+        // Arrange
+        await using ServerProcess server = await ServerProcess.StartAsync("workspace", Sut, extra: new()
+        {
+            ["Kestrel__Endpoints__Other__Url"] = "http://127.0.0.2:0",
+            ["ASPNETCORE_URLS"] = "http://127.0.0.3:0",
+            ["ASPNETCORE_PREFERHOSTINGURLS"] = "true"
+        });
+
+        // Act
+        using HttpResponseMessage response = await server.Http.GetAsync("/", cancellationToken);
+
+        // Assert
+        await Assert.That(response.IsSuccessStatusCode).IsTrue();
+        await Assert.That(server.Http.BaseAddress!.Host).IsEqualTo("127.0.0.1");
+        await Assert.That(server.Errors.Where(line => line.Contains("Now listening on:", StringComparison.Ordinal))).HasSingleItem();
+    }
+
+    [Test]
     public async Task OpenEpic_DefaultWorkspaceIsDenied_KeepsIndexAccessible(CancellationToken cancellationToken)
     {
         // Arrange

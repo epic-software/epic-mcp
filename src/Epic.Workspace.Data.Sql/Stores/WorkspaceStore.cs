@@ -1,5 +1,4 @@
 using Epic.Workspace.Data.Sql.Rows;
-using Microsoft.EntityFrameworkCore;
 
 namespace Epic.Workspace.Data.Sql.Stores;
 
@@ -41,25 +40,33 @@ internal sealed class WorkspaceStore(WorkspaceDbContext db)
     /// </summary>
     /// <param name="organizationId">The organization to list for.</param>
     /// <param name="permitted">The only workspaces the host may see, or null when it may see all.</param>
+    /// <param name="cancellationToken">Cancels enumeration of the registrations.</param>
     /// <returns>
     /// The workspaces in name order, then identity order. The checkouts of each are in the order of their
     /// uppercase name. A workspace without checkouts is included.
     /// </returns>
-    internal RegisteredWorkspace[] ListRegistered(Guid organizationId, Guid[]? permitted) =>
-        InNameOrder(Visible(organizationId, permitted))
-            // Avoid materializing all checkouts before applying the workspace filter.
-            .AsSplitQuery()
-            .Select(row => new RegisteredWorkspace(
-                row.WorkspaceId,
-                row.Code,
-                row.Name,
-                row.Checkouts.OrderBy(checkout => checkout.CheckoutNameKey)
-                    .Select(checkout => new RegisteredRepository(
-                        checkout.RepositoryId,
-                        checkout.CheckoutName,
-                        checkout.Repository!.ShortName ?? checkout.CheckoutName))
-                    .ToArray()))
-            .ToArray();
+    internal RegisteredWorkspace[] ListRegistered(Guid organizationId, Guid[]? permitted, CancellationToken cancellationToken)
+    {
+        IQueryable<WorkspaceRow> visible = Visible(organizationId, permitted);
+        var workspaces = CancellableRows.Read(InNameOrder(visible)
+            .Select(row => new { row.WorkspaceId, row.Code, row.Name }), cancellationToken).ToArray();
+        var checkoutRows = db.WorkspaceRepositories
+            .Where(checkout => visible.Select(workspace => workspace.WorkspaceId).Contains(checkout.WorkspaceId))
+            .OrderBy(checkout => checkout.CheckoutNameKey)
+            .Select(checkout => new
+            {
+                checkout.WorkspaceId,
+                checkout.RepositoryId,
+                checkout.CheckoutName,
+                RepositoryName = checkout.Repository!.ShortName ?? checkout.CheckoutName
+            });
+        // A flat query exposes each checkout to the same cancellation checks as a workspace row.
+        ILookup<Guid, RegisteredRepository> checkouts = CancellableRows.Read(checkoutRows, cancellationToken)
+            .ToLookup(checkout => checkout.WorkspaceId,
+                checkout => new RegisteredRepository(checkout.RepositoryId, checkout.CheckoutName, checkout.RepositoryName));
+        return workspaces.Select(workspace => new RegisteredWorkspace(
+            workspace.WorkspaceId, workspace.Code, workspace.Name, checkouts[workspace.WorkspaceId].ToArray())).ToArray();
+    }
 
     /// <summary>
     /// Stages a new workspace after the writer has confirmed that its identity is free.

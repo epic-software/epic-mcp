@@ -48,7 +48,7 @@ internal sealed class DesignerSourcesSession(DesignerDbContext db) : IDesignerSo
         (from update in db.Set<UpdateRow>()
          join baseline in db.Set<BaselineRow>() on update.Id equals baseline.ImplementationUpdateId
          where update.WorkspaceId == workspaceId && update.GitRepositorySourceId == sourceId && update.RefName == refName
-         orderby baseline.ScannedAtUtc descending, update.Id descending
+         orderby baseline.ScannedAtUtc descending, update.RequestId descending
          select new GitSourceBaseline(baseline.GitRepositorySourceId, update.RefName, baseline.ScannedHeadCommit, baseline.ScannedAtUtc))
         .FirstOrDefault();
 }

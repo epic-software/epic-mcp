@@ -8,7 +8,7 @@ internal sealed class DossierPageLinkRow
     /// <summary>
     /// The saved composition that pins the subpage.
     /// </summary>
-    public required Guid RevisionId { get; init; }
+    public required Guid RevisionRowId { get; init; }
 
     /// <summary>
     /// The place of the subpage in the saved order, starting at 0.
@@ -18,7 +18,7 @@ internal sealed class DossierPageLinkRow
     /// <summary>
     /// The dossier that owns the composition and the page.
     /// </summary>
-    public required Guid DossierId { get; init; }
+    public required Guid DossierRowId { get; init; }
 
     /// <summary>
     /// The page revision the composition pins at this place.

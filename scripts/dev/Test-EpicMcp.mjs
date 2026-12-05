@@ -4,7 +4,7 @@ import { readFileSync } from "node:fs"
 import { createInterface } from "node:readline"
 import { pathToFileURL } from "node:url"
 
-export async function verifyMcp({ command, args, cwd, env }) {
+export async function verifyMcp({ command, args, cwd, env, verifyPackagedAssets = false }) {
   const child = spawn(command, args, {
     cwd,
     env,
@@ -133,11 +133,23 @@ export async function verifyMcp({ command, args, cwd, env }) {
 
     for (const uri of [workspace, ...(indexEnabled ? [index] : [])]) {
       const { contents } = await request("resources/read", { uri })
-      assert(contents.some(content => content.uri === uri && content.mimeType === "text/html;profile=mcp-app" && content.text),
-        "Missing app HTML for " + uri)
+      const appHtml = contents.find(content => content.uri === uri && content.mimeType === "text/html;profile=mcp-app")?.text
+      assert(appHtml, "Missing app HTML for " + uri)
+      if (verifyPackagedAssets) {
+        // AppLayout owns this utility. It must be compiled into both standalone views.
+        assert(appHtml.includes(String.raw`.flex-\[1_1_100\%\]`), "Missing shared layout styles for " + uri)
+      }
       if (uri === workspace && env.EPIC_WORKSPACE_UI) {
         assert.equal(contents.find(content => content.uri === uri).text,
           readFileSync(env.EPIC_WORKSPACE_UI, "utf8"), "Epic must serve the configured UI build.")
+      }
+    }
+    if (verifyPackagedAssets) {
+      for (const module of ["workspace", ...(indexEnabled ? ["index"] : [])]) {
+        const uri = "epic://" + module + "/mermaid.js"
+        const { contents } = await request("resources/read", { uri })
+        assert(contents.some(content => content.uri === uri && content.mimeType === "text/javascript" && content.text),
+          "Missing Mermaid renderer for " + module)
       }
     }
     for (const module of expectedViews) {

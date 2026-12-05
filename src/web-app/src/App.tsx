@@ -136,6 +136,7 @@ export function App({ gateway, workspace, workspaces, onSelectWorkspace, reviews
     document.title = `${page.title} | Epic workspace`
   }, [page.title])
 
+  // biome-ignore lint/correctness/useExhaustiveDependencies(pageId): Navigation resets the scroll even when two pages share a title.
   useEffect(() => {
     window.scrollTo({ top: 0, left: 0 })
   }, [pageId])
