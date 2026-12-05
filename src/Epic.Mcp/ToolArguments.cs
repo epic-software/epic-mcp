@@ -23,13 +23,13 @@ public static class ToolArguments
     private const string ExampleId = "3f2504e0-4f89-41d3-9a0c-0305e82c3301";
 
     /// <summary>
-    /// Lists every way the supplied arguments break the tool's input schema.
+    /// Lists argument shape errors the preflight can identify.
     /// </summary>
     /// <param name="inputSchema">The JSON Schema object the tool lists as its input schema.</param>
     /// <param name="arguments">The arguments of one call by name; null means none were sent.</param>
     /// <returns>
     /// One caller-readable sentence per problem, at most eight, in schema order for missing arguments and then
-    /// in call order. Empty when the arguments are acceptable. No sentence repeats an argument value.
+    /// in call order. Empty when the preflight identifies no errors. No sentence repeats an argument value.
     /// </returns>
     public static IReadOnlyList<string> Validate(JsonElement inputSchema, IEnumerable<KeyValuePair<string, JsonElement>>? arguments)
     {
