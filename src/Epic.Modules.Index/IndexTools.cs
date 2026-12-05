@@ -65,23 +65,23 @@ internal sealed partial class IndexTools(IndexCatalogs catalogs, IndexDocuments 
     /// </summary>
     [McpServerTool(Name = ReadName, ReadOnly = true, Destructive = false)]
     [Description("Reads the Markdown content of a completed Epic Index document.")]
-    public CallToolResult Read(Guid workspaceId, string shortKey, string documentId) =>
-        Run(IndexActions.Read, () => new { markdown = documents.ReadMarkdown(workspaceId, shortKey, documentId) });
+    public ValueTask<CallToolResult> Read(Guid workspaceId, string shortKey, string documentId, CancellationToken cancellationToken) =>
+        ReadAsync(async () => new { markdown = await documents.ReadMarkdownAsync(workspaceId, shortKey, documentId, cancellationToken) });
 
     /// <summary>
     /// Lists registered workspaces and indexes for navigation.
     /// </summary>
     [McpServerTool(Name = CatalogName, ReadOnly = true, Destructive = false)]
     [Description("Lists Epic workspaces and their indexes. Use index_sources with a workspace ID and index key to list folders and documents.")]
-    public CallToolResult Catalog() => Run(IndexActions.Read, () => catalogs.Catalog());
+    public ValueTask<CallToolResult> Catalog(CancellationToken cancellationToken) => ReadAsync(() => catalogs.CatalogAsync(cancellationToken));
 
     /// <summary>
     /// Lists folders and current document metadata in the selected index.
     /// </summary>
     [McpServerTool(Name = "index_sources", ReadOnly = true, Destructive = false)]
     [Description("Lists folders and current document metadata for one Epic Index.")]
-    public CallToolResult Sources(Guid workspaceId, string shortKey) =>
-        Run(IndexActions.Read, () => catalogs.Sources(workspaceId, shortKey));
+    public ValueTask<CallToolResult> Sources(Guid workspaceId, string shortKey, CancellationToken cancellationToken) =>
+        ReadAsync(() => catalogs.SourcesAsync(workspaceId, shortKey, cancellationToken));
 
     /// <summary>
     /// Starts an index in an existing workspace.
@@ -130,7 +130,8 @@ internal sealed partial class IndexTools(IndexCatalogs catalogs, IndexDocuments 
     /// </summary>
     [McpServerTool(Name = ReadSummaryName, ReadOnly = true, Destructive = false)]
     [Description("Reads the stored Markdown selected for an Epic Index summary. Use the request ID from the Index conversation message.")]
-    public CallToolResult ReadSummary(Guid requestId) => Run(IndexActions.Read, () => new { markdown = summaries.ReadSummary(requestId) });
+    public ValueTask<CallToolResult> ReadSummary(Guid requestId, CancellationToken cancellationToken) =>
+        ReadAsync(async () => new { markdown = await summaries.ReadSummaryAsync(requestId, cancellationToken) });
 
     /// <summary>
     /// Names the app operation that observes a saved summary.
@@ -142,19 +143,18 @@ internal sealed partial class IndexTools(IndexCatalogs catalogs, IndexDocuments 
     /// </summary>
     [McpServerTool(Name = RequestSummaryName, ReadOnly = false, Destructive = false)]
     [Description("Reserves an Index summary request for a stored Markdown document.")]
-    public CallToolResult RequestSummary(Guid workspaceId, string shortKey, string documentId, bool suggestTitle) =>
-        Run(IndexActions.Write, () =>
-        {
-            authorization.Demand(IndexActions.Read);
-            return summaries.RequestSummary(workspaceId, shortKey, documentId, suggestTitle);
-        });
+    public ValueTask<CallToolResult> RequestSummary(Guid workspaceId, string shortKey, string documentId, bool suggestTitle,
+        CancellationToken cancellationToken) =>
+        IndexToolEnvelope.Instance.RunAsync(authorization, [IndexActions.Write, IndexActions.Read], async () =>
+            ToolResults.Ok(await summaries.RequestSummaryAsync(workspaceId, shortKey, documentId, suggestTitle, cancellationToken)));
 
     /// <summary>
     /// Reports whether an agent completed the requested summary.
     /// </summary>
     [McpServerTool(Name = SummaryStatusName, ReadOnly = true, Destructive = false)]
     [Description("Checks whether a requested Index summary has been saved.")]
-    public CallToolResult SummaryStatus(Guid requestId) => Run(IndexActions.Read, () => summaries.SummaryStatus(requestId));
+    public ValueTask<CallToolResult> SummaryStatus(Guid requestId, CancellationToken cancellationToken) =>
+        ReadAsync(() => summaries.SummaryStatusAsync(requestId, cancellationToken));
 
     /// <summary>
     /// Names the operation that persists a generated description.
@@ -176,6 +176,9 @@ internal sealed partial class IndexTools(IndexCatalogs catalogs, IndexDocuments 
 
     private CallToolResult Run<T>(string action, Func<T> operation, string? summary = null) =>
         IndexToolEnvelope.Instance.Run(authorization, action, () => ToolResults.Ok(operation(), summary));
+
+    private ValueTask<CallToolResult> ReadAsync<T>(Func<Task<T>> operation) =>
+        IndexToolEnvelope.Instance.RunAsync(authorization, IndexActions.Read, async () => ToolResults.Ok(await operation()));
 
     private CallToolResult RunUpload<T>(Func<T> operation) =>
         IndexToolEnvelope.Instance.Run(authorization, IndexActions.Write, () => ToolResults.Ok(operation()), UploadFailure);

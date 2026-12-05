@@ -13,8 +13,8 @@ internal sealed partial class IndexTools
     /// </summary>
     [McpServerTool(Name = "index_dossier_list", ReadOnly = true, Destructive = false)]
     [Description("Lists saved dossiers in the selected Epic index. Use the returned dossier ID to open its main page.")]
-    public CallToolResult ListDossiers(Guid workspaceId, string shortKey) =>
-        Run(IndexActions.Read, () => new { dossiers = dossiers.ListDossiers(workspaceId, shortKey) });
+    public ValueTask<CallToolResult> ListDossiers(Guid workspaceId, string shortKey, CancellationToken cancellationToken) =>
+        ReadAsync(async () => new { dossiers = await dossiers.ListDossiersAsync(workspaceId, shortKey, cancellationToken) });
 
     /// <summary>
     /// Gives readers a stable entry page and only the metadata needed to choose further reads.
@@ -22,8 +22,9 @@ internal sealed partial class IndexTools
     /// <remarks>Null revision selects the current composition. Use the returned revision ID for subsequent page and source reads.</remarks>
     [McpServerTool(Name = "index_dossier_read", ReadOnly = true, Destructive = false)]
     [Description("Reads a dossier's executive summary, main page, ordered subpage links with reading guidance, and source metadata. Keep the returned revision ID for further page and source reads.")]
-    public CallToolResult ReadDossier(Guid workspaceId, string shortKey, Guid dossierId, Guid? revisionId = null) =>
-        Run(IndexActions.Read, () => dossiers.ReadDossier(workspaceId, shortKey, dossierId, revisionId));
+    public ValueTask<CallToolResult> ReadDossier(Guid workspaceId, string shortKey, Guid dossierId, Guid? revisionId = null,
+        CancellationToken cancellationToken = default) =>
+        ReadAsync(() => dossiers.ReadDossierAsync(workspaceId, shortKey, dossierId, revisionId, cancellationToken));
 
     /// <summary>
     /// Lets the reader inspect saved changes without fetching the authored page bodies.
@@ -31,25 +32,28 @@ internal sealed partial class IndexTools
     /// <remarks>Returns at most 25 revisions, newest first. The continuation sequence is exclusive; null starts with the latest revision.</remarks>
     [McpServerTool(Name = "index_dossier_activity", ReadOnly = true, Destructive = false)]
     [Description("Lists recent dossier revisions and the changes in each. Pass the returned nextBeforeSequence to read older revisions.")]
-    public CallToolResult ReadDossierActivity(Guid workspaceId, string shortKey, Guid dossierId, int? beforeSequence = null) =>
-        Run(IndexActions.Read, () => dossiers.ReadDossierActivity(workspaceId, shortKey, dossierId, beforeSequence));
+    public ValueTask<CallToolResult> ReadDossierActivity(Guid workspaceId, string shortKey, Guid dossierId, int? beforeSequence = null,
+        CancellationToken cancellationToken = default) =>
+        ReadAsync(() => dossiers.ReadDossierActivityAsync(workspaceId, shortKey, dossierId, beforeSequence, cancellationToken));
 
     /// <summary>
     /// Limits a page read to the exact dossier revision already selected by the caller.
     /// </summary>
     [McpServerTool(Name = "index_dossier_page_read", ReadOnly = true, Destructive = false)]
     [Description("Reads one authored page and its pinned claims from a saved dossier revision.")]
-    public CallToolResult ReadDossierPage(Guid workspaceId, string shortKey, Guid dossierId, Guid revisionId, Guid pageId) =>
-        Run(IndexActions.Read, () => dossiers.ReadDossierPage(workspaceId, shortKey, dossierId, revisionId, pageId));
+    public ValueTask<CallToolResult> ReadDossierPage(Guid workspaceId, string shortKey, Guid dossierId, Guid revisionId, Guid pageId,
+        CancellationToken cancellationToken) =>
+        ReadAsync(() => dossiers.ReadDossierPageAsync(workspaceId, shortKey, dossierId, revisionId, pageId, cancellationToken));
 
     /// <summary>
     /// Resolves raw evidence only if the selected revision attaches it.
     /// </summary>
     [McpServerTool(Name = "index_dossier_source_read", ReadOnly = true, Destructive = false)]
     [Description("Reads one original Markdown document attached to a saved dossier revision. " + ThirdPartyText.ToolDescription)]
-    public CallToolResult ReadDossierSource(Guid workspaceId, string shortKey, Guid dossierId, Guid revisionId, string documentId) =>
-        Run(IndexActions.Read, () => new DossierSourceResult(ThirdPartyText.Notice(DossierSourceResult.Source),
-            dossiers.ReadDossierSource(workspaceId, shortKey, dossierId, revisionId, documentId)));
+    public ValueTask<CallToolResult> ReadDossierSource(Guid workspaceId, string shortKey, Guid dossierId, Guid revisionId, string documentId,
+        CancellationToken cancellationToken) =>
+        ReadAsync(async () => new DossierSourceResult(ThirdPartyText.Notice(DossierSourceResult.Source),
+            await dossiers.ReadDossierSourceAsync(workspaceId, shortKey, dossierId, revisionId, documentId, cancellationToken)));
 
     /// <summary>
     /// Attaches original Markdown without exposing an upload before its dossier revision commits.
@@ -68,8 +72,8 @@ internal sealed partial class IndexTools
     /// </summary>
     [McpServerTool(Name = "index_dossier_edit", ReadOnly = true, Destructive = false)]
     [Description("Loads the current dossier composition into the Index editor.")]
-    public CallToolResult EditDossier(Guid workspaceId, string shortKey, Guid dossierId) =>
-        Run(IndexActions.Read, () => dossiers.EditDossier(workspaceId, shortKey, dossierId));
+    public ValueTask<CallToolResult> EditDossier(Guid workspaceId, string shortKey, Guid dossierId, CancellationToken cancellationToken) =>
+        ReadAsync(() => dossiers.EditDossierAsync(workspaceId, shortKey, dossierId, cancellationToken));
 
     /// <summary>
     /// Saves a complete composition and returns the same revision on an identical retry.

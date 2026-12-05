@@ -13,7 +13,12 @@ public sealed partial class IndexDossiers(IDossierStore store)
     /// <summary>
     /// Lists current dossier metadata without loading authored page bodies.
     /// </summary>
-    public IReadOnlyList<DossierEntry> ListDossiers(Guid workspaceId, string shortKey) => store.ListDossiers(workspaceId, shortKey);
+    /// <param name="workspaceId">The registered workspace that owns the index.</param>
+    /// <param name="shortKey">The workspace-relative index key.</param>
+    /// <param name="cancellationToken">Cancels the read.</param>
+    /// <returns>One entry per dossier, by title.</returns>
+    public Task<IReadOnlyList<DossierEntry>> ListDossiersAsync(Guid workspaceId, string shortKey, CancellationToken cancellationToken) =>
+        store.ListDossiersAsync(workspaceId, shortKey, cancellationToken);
 
     /// <summary>
     /// Validates a complete composition and commits it against its expected current revision.
@@ -72,33 +77,58 @@ public sealed partial class IndexDossiers(IDossierStore store)
     /// <param name="shortKey">The workspace-relative index key.</param>
     /// <param name="dossierId">The dossier to read.</param>
     /// <param name="revisionId">The saved revision, or null for the current revision.</param>
+    /// <param name="cancellationToken">Cancels the read.</param>
     /// <returns>The main page and navigation metadata pinned to the returned dossier revision.</returns>
-    public DossierRead ReadDossier(Guid workspaceId, string shortKey, Guid dossierId, Guid? revisionId)
+    public async Task<DossierRead> ReadDossierAsync(Guid workspaceId, string shortKey, Guid dossierId, Guid? revisionId,
+        CancellationToken cancellationToken)
     {
-        DossierOutline outline = store.ReadDossier(workspaceId, shortKey, dossierId, revisionId);
+        DossierOutline outline = await store.ReadDossierAsync(workspaceId, shortKey, dossierId, revisionId, cancellationToken).ConfigureAwait(false);
         return new(outline.Dossier, outline.ExecutiveSummary, RenderPage(outline.MainPage, outline.Statements), outline.Subpages, outline.Sources);
     }
 
     /// <summary>
     /// Reads one page from a saved composition and expands its pinned statement Markdown.
     /// </summary>
-    public DossierPageRead ReadDossierPage(Guid workspaceId, string shortKey, Guid dossierId, Guid revisionId, Guid pageId)
+    /// <param name="workspaceId">The owning workspace.</param>
+    /// <param name="shortKey">The workspace-relative index key.</param>
+    /// <param name="dossierId">The dossier that owns the page.</param>
+    /// <param name="revisionId">The saved revision that pins the page.</param>
+    /// <param name="pageId">The page to read, the main page or a subpage.</param>
+    /// <param name="cancellationToken">Cancels the read.</param>
+    /// <returns>The page with its statements expanded.</returns>
+    public async Task<DossierPageRead> ReadDossierPageAsync(Guid workspaceId, string shortKey, Guid dossierId, Guid revisionId, Guid pageId,
+        CancellationToken cancellationToken)
     {
-        (DossierPageSnapshot? page, DossierStatementDraft[]? statements) = store.ReadDossierPage(workspaceId, shortKey, dossierId, revisionId, pageId);
+        (DossierPageSnapshot page, DossierStatementDraft[] statements) =
+            await store.ReadDossierPageAsync(workspaceId, shortKey, dossierId, revisionId, pageId, cancellationToken).ConfigureAwait(false);
         return RenderPage(page, statements);
     }
 
     /// <summary>
     /// Decodes a verified upload only when it belongs to the selected saved composition.
     /// </summary>
-    public string ReadDossierSource(Guid workspaceId, string shortKey, Guid dossierId, Guid revisionId, string documentId) =>
-        MarkdownContent.Decode(store.ReadDossierSource(workspaceId, shortKey, dossierId, revisionId, new DocumentId(documentId)));
+    /// <param name="workspaceId">The owning workspace.</param>
+    /// <param name="shortKey">The workspace-relative index key.</param>
+    /// <param name="dossierId">The dossier that attaches the document.</param>
+    /// <param name="revisionId">The saved revision that attaches the document.</param>
+    /// <param name="documentId">The attached document.</param>
+    /// <param name="cancellationToken">Cancels the read.</param>
+    /// <returns>The Markdown text without a leading byte order mark.</returns>
+    public async Task<string> ReadDossierSourceAsync(Guid workspaceId, string shortKey, Guid dossierId, Guid revisionId, string documentId,
+        CancellationToken cancellationToken) =>
+        MarkdownContent.Decode(await store.ReadDossierSourceAsync(workspaceId, shortKey, dossierId, revisionId, new DocumentId(documentId),
+            cancellationToken).ConfigureAwait(false));
 
     /// <summary>
     /// Loads original Markdown and embed offsets for editing without duplicating expanded claims.
     /// </summary>
-    public DossierDraft EditDossier(Guid workspaceId, string shortKey, Guid dossierId) =>
-        store.EditDossier(workspaceId, shortKey, dossierId);
+    /// <param name="workspaceId">The owning workspace.</param>
+    /// <param name="shortKey">The workspace-relative index key.</param>
+    /// <param name="dossierId">The dossier to edit.</param>
+    /// <param name="cancellationToken">Cancels the read.</param>
+    /// <returns>The current composition as a draft.</returns>
+    public Task<DossierDraft> EditDossierAsync(Guid workspaceId, string shortKey, Guid dossierId, CancellationToken cancellationToken) =>
+        store.EditDossierAsync(workspaceId, shortKey, dossierId, cancellationToken);
 
     private static DossierPageRead RenderPage(DossierPageSnapshot page, DossierStatementDraft[] statements)
     {

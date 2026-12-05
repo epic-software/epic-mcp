@@ -42,16 +42,19 @@ public sealed partial class IndexDossiers
     /// <param name="shortKey">The workspace-relative index key.</param>
     /// <param name="dossierId">The dossier whose saved history is requested.</param>
     /// <param name="beforeSequence">A positive exclusive upper bound, or null for the newest revisions.</param>
+    /// <param name="cancellationToken">Cancels the read.</param>
     /// <returns>At most 25 revisions in descending sequence order and an optional continuation cursor.</returns>
     /// <exception cref="ArgumentOutOfRangeException">The cursor is zero or negative.</exception>
-    public DossierActivityResult ReadDossierActivity(Guid workspaceId, string shortKey, Guid dossierId, int? beforeSequence)
+    public async Task<DossierActivityResult> ReadDossierActivityAsync(Guid workspaceId, string shortKey, Guid dossierId, int? beforeSequence,
+        CancellationToken cancellationToken)
     {
         if (beforeSequence is <= 0)
         {
             throw new ArgumentOutOfRangeException(nameof(beforeSequence), "Choose a positive revision number.");
         }
 
-        DossierActivitySnapshot[] snapshots = store.ReadDossierActivity(workspaceId, shortKey, dossierId, beforeSequence, ActivityPageSize + 1);
+        DossierActivitySnapshot[] snapshots = await store.ReadDossierActivityAsync(workspaceId, shortKey, dossierId, beforeSequence,
+            ActivityPageSize + 1, cancellationToken).ConfigureAwait(false);
         DossierActivityEntry[] revisions = snapshots.Take(ActivityPageSize).Select((current, index) => new DossierActivityEntry(
             current.RevisionId, current.Sequence, current.CreatedAtUtc, Changes(current, snapshots.ElementAtOrDefault(index + 1)))).ToArray();
         return new(revisions, snapshots.Length > ActivityPageSize ? revisions[^1].Sequence : null);

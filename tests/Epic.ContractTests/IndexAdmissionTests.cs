@@ -71,8 +71,8 @@ public sealed class IndexAdmissionTests : IDisposable
         await Assert.That(act).ThrowsExactly<IndexConflictException>();
         await Assert.That(() => restarted.Documents.Upload(new(Guid.NewGuid(), new(workspace, "research"), folder.Id, "REPORT.MD", Encode("Other"), null, null), CancellationToken.None)).ThrowsExactly<UploadConflictException>();
         await Assert.That(() => restarted.Documents.Upload(new(Guid.NewGuid(), new(workspace, "research"), Guid.NewGuid(), "Other.md", Encode("Other"), null, null), CancellationToken.None)).ThrowsExactly<UploadConflictException>();
-        await Assert.That(restarted.Catalogs.Sources(workspace, "research").Folders).HasSingleItem();
-        await Assert.That(restarted.Catalogs.Sources(workspace, "research").Documents).HasSingleItem();
+        await Assert.That((await restarted.Catalogs.SourcesAsync(workspace, "research", CancellationToken.None)).Folders).HasSingleItem();
+        await Assert.That((await restarted.Catalogs.SourcesAsync(workspace, "research", CancellationToken.None)).Documents).HasSingleItem();
         await using EpicDbContext db = EpicDbContextFactory.Create(path);
         await Assert.That(await db.Database.SqlQueryRaw<int>("SELECT count(*) AS Value FROM IndexUploadReceipts").SingleAsync()).IsEqualTo(1);
     }
@@ -93,7 +93,7 @@ public sealed class IndexAdmissionTests : IDisposable
         IndexTestApplication restarted = Sut;
 
         // Act
-        DossierDraft edited = restarted.Dossiers.EditDossier(workspace, "research", saved.Id);
+        DossierDraft edited = await restarted.Dossiers.EditDossierAsync(workspace, "research", saved.Id, CancellationToken.None);
 
         // Assert
         await Assert.That(edited.Title).IsEqualTo("Dossier");
@@ -126,7 +126,7 @@ public sealed class IndexAdmissionTests : IDisposable
 
         // Assert
         await Assert.That(act).ThrowsExactly<ArgumentException>();
-        await Assert.That(documents.Dossiers.ListDossiers(workspace, "research")).IsEmpty();
+        await Assert.That(await documents.Dossiers.ListDossiersAsync(workspace, "research", CancellationToken.None)).IsEmpty();
         await using EpicDbContext db = EpicDbContextFactory.Create(path);
         await Assert.That(await db.Database.SqlQueryRaw<int>("SELECT count(*) AS Value FROM IndexDossierRevisions").SingleAsync()).IsEqualTo(0);
         await Assert.That(await db.Database.SqlQueryRaw<int>("SELECT count(*) AS Value FROM IndexStatementRevisions").SingleAsync()).IsEqualTo(0);

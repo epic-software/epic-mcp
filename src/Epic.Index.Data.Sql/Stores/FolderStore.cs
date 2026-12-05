@@ -3,6 +3,7 @@ using Epic.Index.Data.Sql.RowMappers;
 using Epic.Index.Data.Sql.Rows;
 using Epic.Index.Data.Sql.StoredFormats;
 using Epic.Index.Domain;
+using Microsoft.EntityFrameworkCore;
 
 namespace Epic.Index.Data.Sql.Stores;
 
@@ -39,10 +40,14 @@ internal sealed class FolderStore(IndexDbContext db)
     /// <summary>
     /// Lists the selected index's folders by name.
     /// </summary>
-    internal IndexFolder[] List(Guid workspace, string shortKey) => db.IndexFolders
+    /// <param name="workspace">The workspace that owns the index.</param>
+    /// <param name="shortKey">The workspace-relative index key.</param>
+    /// <param name="cancellationToken">Cancels the query.</param>
+    /// <returns>The folders in name order.</returns>
+    internal Task<IndexFolder[]> ListAsync(Guid workspace, string shortKey, CancellationToken cancellationToken) => db.IndexFolders
         .Where(row => row.WorkspaceId == workspace && row.IndexKey == shortKey)
         .OrderBy(row => row.Name).ThenBy(row => row.FolderId)
-        .Select(row => new IndexFolder(row.FolderId, row.WorkspaceId, row.IndexKey, row.Name)).ToArray();
+        .Select(row => new IndexFolder(row.FolderId, row.WorkspaceId, row.IndexKey, row.Name)).ToArrayAsync(cancellationToken);
 
     /// <summary>
     /// Stages a new folder.

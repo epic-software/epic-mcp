@@ -393,7 +393,7 @@ public sealed class WorkspaceAccessTests : IDisposable
         string hiddenDocument = Upload(open, arranged.Hidden, "Hidden.md");
         IndexTestApplication subject = OpenIndex(arranged.Path, WorkspaceAccess.Only(arranged.Permitted));
 
-        IndexCatalog catalog = subject.Catalogs.Catalog();
+        IndexCatalog catalog = await subject.Catalogs.CatalogAsync(CancellationToken.None);
 
         // Act
         Guid actual = (catalog.Workspaces.Single()).Id;
@@ -401,15 +401,15 @@ public sealed class WorkspaceAccessTests : IDisposable
         // Assert
         await Assert.That(actual).IsEqualTo(arranged.Permitted);
         await Assert.That((catalog.Indexes.Single()).WorkspaceId).IsEqualTo(arranged.Permitted);
-        IndexSources sources = subject.Catalogs.Sources(arranged.Permitted, "research");
+        IndexSources sources = await subject.Catalogs.SourcesAsync(arranged.Permitted, "research", CancellationToken.None);
         await Assert.That((sources.Folders.Single()).WorkspaceId).IsEqualTo(arranged.Permitted);
         await Assert.That((sources.Documents.Single()).Id).IsEqualTo(permittedDocument);
-        await Assert.That(() => subject.Catalogs.Sources(arranged.Hidden, "research")).ThrowsExactly<ArgumentException>();
-        await Assert.That(subject.Documents.ReadMarkdown(arranged.Permitted, "research", permittedDocument)).IsEqualTo("# Permitted.md\n");
-        await Assert.That(() => subject.Documents.ReadMarkdown(arranged.Hidden, "research", hiddenDocument)).ThrowsExactly<ArgumentException>();
+        await Assert.That(() => subject.Catalogs.SourcesAsync(arranged.Hidden, "research", CancellationToken.None)).ThrowsExactly<ArgumentException>();
+        await Assert.That(await subject.Documents.ReadMarkdownAsync(arranged.Permitted, "research", permittedDocument, CancellationToken.None)).IsEqualTo("# Permitted.md\n");
+        await Assert.That(() => subject.Documents.ReadMarkdownAsync(arranged.Hidden, "research", hiddenDocument, CancellationToken.None)).ThrowsExactly<ArgumentException>();
         await Assert.That(() => subject.Catalogs.CreateIndex(arranged.Hidden, "other", "Other", "", CancellationToken.None)).ThrowsExactly<ArgumentException>();
-        await Assert.That(() => subject.Dossiers.ListDossiers(arranged.Hidden, "research")).ThrowsExactly<ArgumentException>();
-        await Assert.That((open.Catalogs.Sources(arranged.Hidden, "research").Documents.Single()).Id).IsEqualTo(hiddenDocument);
+        await Assert.That(() => subject.Dossiers.ListDossiersAsync(arranged.Hidden, "research", CancellationToken.None)).ThrowsExactly<ArgumentException>();
+        await Assert.That(((await open.Catalogs.SourcesAsync(arranged.Hidden, "research", CancellationToken.None)).Documents.Single()).Id).IsEqualTo(hiddenDocument);
     }
 
     [Test]
@@ -418,20 +418,20 @@ public sealed class WorkspaceAccessTests : IDisposable
         // Arrange
         Arrangement arranged = await ArrangeAsync(_directory);
         IndexTestApplication open = OpenIndex(arranged.Path, WorkspaceAccess.Unrestricted);
-        Guid permitted = open.Summaries.RequestSummary(arranged.Permitted, "research", Upload(open, arranged.Permitted, "Permitted.md"), false).RequestId;
-        Guid hidden = open.Summaries.RequestSummary(arranged.Hidden, "research", Upload(open, arranged.Hidden, "Hidden.md"), false).RequestId;
+        Guid permitted = (await open.Summaries.RequestSummaryAsync(arranged.Permitted, "research", Upload(open, arranged.Permitted, "Permitted.md"), false, CancellationToken.None)).RequestId;
+        Guid hidden = (await open.Summaries.RequestSummaryAsync(arranged.Hidden, "research", Upload(open, arranged.Hidden, "Hidden.md"), false, CancellationToken.None)).RequestId;
         IndexTestApplication subject = OpenIndex(arranged.Path, WorkspaceAccess.Only(arranged.Permitted));
 
         // Act
-        var actual = subject.Summaries.ReadSummary(permitted);
+        var actual = await subject.Summaries.ReadSummaryAsync(permitted, CancellationToken.None);
 
         // Assert
         await Assert.That(actual).IsEqualTo("# Permitted.md\n");
-        await Assert.That(() => subject.Summaries.ReadSummary(hidden)).ThrowsExactly<ArgumentException>();
-        await Assert.That(() => subject.Summaries.SummaryStatus(hidden)).ThrowsExactly<ArgumentException>();
+        await Assert.That(() => subject.Summaries.ReadSummaryAsync(hidden, CancellationToken.None)).ThrowsExactly<ArgumentException>();
+        await Assert.That(() => subject.Summaries.SummaryStatusAsync(hidden, CancellationToken.None)).ThrowsExactly<ArgumentException>();
         await Assert.That(() => subject.Summaries.SaveSummary(hidden, ["Written by a limited host."], null)).ThrowsExactly<ArgumentException>();
-        await Assert.That(open.Summaries.SummaryStatus(hidden).Completed).IsFalse();
-        await Assert.That(open.Summaries.ReadSummary(hidden)).IsEqualTo("# Hidden.md\n");
+        await Assert.That((await open.Summaries.SummaryStatusAsync(hidden, CancellationToken.None)).Completed).IsFalse();
+        await Assert.That(await open.Summaries.ReadSummaryAsync(hidden, CancellationToken.None)).IsEqualTo("# Hidden.md\n");
     }
 
     [Test]

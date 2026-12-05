@@ -84,9 +84,11 @@ internal sealed class IndexDbContext(DbContextOptions<IndexDbContext> options) :
     /// Opens a SQLite read snapshot without taking the writer lock. The caller owns the transaction
     /// and enlists this context in it.
     /// </summary>
-    internal SqliteTransaction BeginDeferredTransaction()
+    /// <param name="cancellationToken">Cancels opening the connection.</param>
+    /// <returns>The deferred transaction, which the caller disposes.</returns>
+    internal async Task<SqliteTransaction> BeginDeferredTransactionAsync(CancellationToken cancellationToken)
     {
-        Database.OpenConnection();
+        await Database.OpenConnectionAsync(cancellationToken).ConfigureAwait(false);
         return ((SqliteConnection)Database.GetDbConnection()).BeginTransaction(deferred: true);
     }
 
