@@ -206,7 +206,7 @@ public sealed class IndexUploadTests : IDisposable
         CallToolResult denied = app.Tools(new CapabilityAuthorization("index.read"))
             .Upload(committedId, workspace, "research", folder, "Evidence.md", Encode(Markdown), null, null, CancellationToken.None);
         await Assert.That(denied.StructuredContent!.Value.GetProperty("writeOutcome").GetString()).IsEqualTo("Rejected");
-        await Assert.That(app.Catalogs.Catalog().Documents).HasSingleItem();
+        await Assert.That(app.Catalogs.Sources(workspace, "research").Documents).HasSingleItem();
     }
 
     [Test]
