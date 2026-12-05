@@ -69,7 +69,6 @@ export async function verifyMcp({ command, args, cwd, env, verifyPackagedAssets 
     ]
     assert(expectedViews.length, "The registration must select an Epic app view.")
 
-    const index = "ui://epic/index/app.html"
     const { tools } = await request("tools/list")
     const byName = new Map(tools.map(tool => [tool.name, tool]))
     for (const name of ["workspace_open", "create_workspace", "open_work_item", "settings_pages_list", "settings_page_get",
@@ -114,12 +113,8 @@ export async function verifyMcp({ command, args, cwd, env, verifyPackagedAssets 
 
     if (indexEnabled) {
       const indexOpen = byName.get("index_open")
-      assert.equal(indexOpen?._meta?.ui?.resourceUri, index)
-      if (epicOpen) {
-        assert.equal(indexOpen?._meta?.["openai/ui"], undefined, "Legacy Index clients can still call index_open.")
-      } else {
-        assert(isThreadEntrypoint(indexOpen), "Index must expose its legacy thread entrypoint.")
-      }
+      assert.equal(indexOpen?._meta?.ui?.resourceUri, undefined, "Index opens through the shared Epic app.")
+      assert.equal(indexOpen?._meta?.["openai/ui"], undefined, "Index has no second entry point.")
       for (const tool of tools.filter(tool => tool.name.startsWith("index_") && tool.name !== "index_open")) {
         assert.equal(tool._meta?.ui?.resourceUri, undefined, tool.name + " must return data without opening Index.")
         assert.equal(tool._meta?.["openai/outputTemplate"], undefined, tool.name + " must not attach a UI template.")
@@ -131,13 +126,15 @@ export async function verifyMcp({ command, args, cwd, env, verifyPackagedAssets 
       }
     }
 
-    for (const uri of [workspace, ...(indexEnabled ? [index] : [])]) {
+    const listed = await request("resources/list")
+    assert.deepEqual(listed.resources.filter(item => item.uri.startsWith("ui://")).map(item => item.uri), [workspace])
+    assert.deepEqual(listed.resources.filter(item => item.uri.endsWith("/mermaid.js")).map(item => item.uri), ["epic://workspace/mermaid.js"])
+    for (const uri of [workspace]) {
       const { contents } = await request("resources/read", { uri })
       const appHtml = contents.find(content => content.uri === uri && content.mimeType === "text/html;profile=mcp-app")?.text
       assert(appHtml, "Missing app HTML for " + uri)
       if (verifyPackagedAssets) {
-        // AppLayout owns this utility. It must be compiled into both standalone views.
-        assert(appHtml.includes(String.raw`.flex-\[1_1_100\%\]`), "Missing shared layout styles for " + uri)
+        assert(appHtml.includes("min-h-dvh"), "Missing Epic shell layout styles for " + uri)
       }
       if (uri === workspace && env.EPIC_WORKSPACE_UI) {
         assert.equal(contents.find(content => content.uri === uri).text,
@@ -145,7 +142,7 @@ export async function verifyMcp({ command, args, cwd, env, verifyPackagedAssets 
       }
     }
     if (verifyPackagedAssets) {
-      for (const module of ["workspace", ...(indexEnabled ? ["index"] : [])]) {
+      for (const module of ["workspace"]) {
         const uri = "epic://" + module + "/mermaid.js"
         const { contents } = await request("resources/read", { uri })
         assert(contents.some(content => content.uri === uri && content.mimeType === "text/javascript" && content.text),
@@ -185,7 +182,7 @@ export async function verifyMcp({ command, args, cwd, env, verifyPackagedAssets 
       }
     }
     if (indexEnabled) {
-      assert.equal((await call("index_open"))?.opened, true)
+      assert.equal((await call("index_open"))?.opened, false)
       assert(Array.isArray((await call("index_catalog"))?.workspaces), "Index could not read its catalog.")
     }
     if (reviewsEnabled) {

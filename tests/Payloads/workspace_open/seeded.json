@@ -1,0 +1,34 @@
+{
+  "mode": "workspace",
+  "firstWorkspace": false,
+  "draftId": null,
+  "workspace": {
+    "id": "10000000-0000-0000-0000-000000000010",
+    "code": "fixture-workspace",
+    "name": "Fixture workspace",
+    "repositories": [
+      {
+        "id": "10000000-0000-0000-0000-000000000001",
+        "name": "Fixture 10000000-0000-0000-0000-000000000001",
+        "shortKey": "fixture-0001"
+      }
+    ]
+  },
+  "workspaces": [
+    {
+      "id": "10000000-0000-0000-0000-000000000010",
+      "code": "fixture-workspace",
+      "name": "Fixture workspace",
+      "repositories": [
+        {
+          "id": "10000000-0000-0000-0000-000000000001",
+          "name": "Fixture 10000000-0000-0000-0000-000000000001",
+          "shortKey": "fixture-0001"
+        }
+      ]
+    }
+  ],
+  "reviewsAvailable": false,
+  "context": null,
+  "selectionSource": null
+}

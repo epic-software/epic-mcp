@@ -1,6 +1,6 @@
 import assert from "node:assert/strict"
 import { test } from "node:test"
-import { excerptLineLabel, findingCommentBody, findingCommentPlacement, findingSourceUrl } from "../src/lib/finding-comment.ts"
+import { excerptLineLabel, findingCommentBody, findingCommentPlacement, findingSourceUrl } from "../src/features/reviews/finding-comment.ts"
 import { reviewFindings } from "./review-fixtures.ts"
 
 const content = reviewFindings.contentRevisions[0]

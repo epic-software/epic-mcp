@@ -19,8 +19,9 @@ test("app-local copies from a per-app install invalidate an otherwise linked wor
   }
 
   const shared = ["@epic/web-ui", "./diagram-renderer", "diagram-renderer.ts"]
-  const index = ["@epic/index-ui", "./connected-index", "connected-index.tsx"]
-  for (const [source, definition] of [["src/web-ui", shared], ["src/index-app/src", index]]) {
+  {
+    const source = "src/web-ui"
+    const definition = shared
     const directory = join(checkout, source)
     await createPackage(directory, ...definition)
     const link = join(checkout, "node_modules", definition[0])
@@ -31,10 +32,8 @@ test("app-local copies from a per-app install invalidate an otherwise linked wor
   const invoke = () => spawnSync(process.execPath, [checker], { cwd: checkout, encoding: "utf8" })
   const healthy = invoke()
   assert.equal(healthy.status, 0, healthy.stderr)
-  await createPackage(join(checkout, "src/web-app/node_modules/@epic/index-ui"), ...index)
-  await createPackage(join(checkout, "src/index-app/node_modules/@epic/web-ui"), ...shared)
+  await createPackage(join(checkout, "src/web-app/node_modules/@epic/web-ui"), ...shared)
   const shadowed = invoke()
   assert.equal(shadowed.status, 1)
-  assert.match(shadowed.stderr, /src\/web-app\/src\/main\.tsx cannot use checkout source for @epic\/index-ui/)
-  assert.match(shadowed.stderr, /src\/index-app\/src\/main\.tsx cannot use checkout source for @epic\/web-ui/)
+  assert.match(shadowed.stderr, /src\/web-app\/src\/main\.tsx cannot use checkout source for @epic\/web-ui/)
 })

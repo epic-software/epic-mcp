@@ -1,16 +1,6 @@
-import type { ReviewGateway } from "./review-gateway.ts"
+import type { ReviewGateway } from "../features/reviews/review-gateway.ts"
 
-export interface WorkspaceIdentity {
-  id: string
-  code: string
-  name: string
-  repositories?: WorkspaceRepositoryIdentity[]
-}
-
-export interface WorkspaceRepositoryIdentity {
-  id: string
-  name: string
-}
+export type { WorkspaceIdentity, WorkspaceRepositoryIdentity } from "@epic/web-ui/contracts"
 
 export type RepositoryComparison = "workingTree" | "againstMain" | "previousCommit" | "againstCommit"
 export type ChangeLayer = "staged" | "unstaged" | "conflict" | "committed"
@@ -110,15 +100,23 @@ export interface SettingsPageDefinition {
   fields: SettingsFieldDefinition[]
 }
 
-export interface WorkspaceGateway extends ReviewGateway {
-  openExternalLink(url: string): Promise<void>
-  listSettingsPages(signal?: AbortSignal): Promise<SettingsPageDefinition[]>
-  getSettingsPage(pageId: string, signal?: AbortSignal): Promise<SettingsValues>
-  saveSettingsPage(pageId: string, values: SettingsValues, signal?: AbortSignal): Promise<SettingsValues>
+export interface WorkspaceChangesGateway {
   listRepositoryChanges(repositoryId: string, comparison: RepositoryComparison, signal?: AbortSignal, commit?: string): Promise<RepositoryChangeList>
   listRepositoryCommits(repositoryId: string, query?: string, signal?: AbortSignal): Promise<RepositoryCommit[]>
   readRepositoryPatch(repositoryId: string, file: ChangedFile, changes: RepositoryChangeList, signal?: AbortSignal): Promise<RepositoryPatch>
+}
+
+export interface WorkspaceSettingsGateway {
+  listSettingsPages(signal?: AbortSignal): Promise<SettingsPageDefinition[]>
+  getSettingsPage(pageId: string, signal?: AbortSignal): Promise<SettingsValues>
+  saveSettingsPage(pageId: string, values: SettingsValues, signal?: AbortSignal): Promise<SettingsValues>
+}
+
+export interface WorkspaceReviewGateway extends ReviewGateway {
+  openExternalLink(url: string): Promise<void>
   readReviewCatalog(signal?: AbortSignal): Promise<RepositoryReviewCatalog[]>
   readPullRequestDetail(repositoryId: string, identity: PullRequestIdentity, signal?: AbortSignal): Promise<RepositoryPullRequestDetail>
   reviewPullRequest(repositoryId: string, identity: PullRequestIdentity, signal?: AbortSignal): Promise<RepositoryReviewCatalog["pullRequests"][number]>
 }
+
+export type WorkspaceGateway = WorkspaceChangesGateway & WorkspaceSettingsGateway & WorkspaceReviewGateway

@@ -1,14 +1,14 @@
 import assert from "node:assert/strict"
 import { test } from "node:test"
 import { pullRequestDetailFixture } from "./pull-request-detail-fixture.ts"
-import { lineTotals, parsePullRequestRoute, pullRequestHref, pullRequestReviewState, reviewerVote } from "../src/viewmodels/pull-request-detail.ts"
+import { lineTotals, parsePullRequestRoute, pullRequestHref, pullRequestReviewState, reviewerVote } from "../src/features/reviews/pull-request-detail.ts"
 
 test("pull request routes preserve provider repository identities and opaque references", () => {
   const { identity } = pullRequestDetailFixture().summary
   const opaque = { repository: { provider: "alternate", organization: "https://code.example/team", nativeRepositoryId: "one/two" }, reference: "external:refs/reviews/42#comment" }
   for (const selected of [identity, opaque]) {
     const href = pullRequestHref("a/b with spaces", selected)
-    assert.deepEqual(parsePullRequestRoute(href.slice(1)), { repositoryId: "a/b with spaces", identity: selected })
+    assert.deepEqual(parsePullRequestRoute(href), { repositoryId: "a/b with spaces", identity: selected })
   }
   for (const route of ["repositories/a/pull-requests/42", "repositories/%zz/pull-requests/ado/team/repo/ref", "repositories/a/pull-requests/ado/team/%20/ref", "repositories/a/pull-requests/ado/team/repo/ref/extra"])
     assert.equal(parsePullRequestRoute(route), null)

@@ -1,0 +1,12 @@
+{
+  "workspaces": [
+    {
+      "id": "10000000-0000-0000-0000-000000000010",
+      "code": "fixture-workspace",
+      "name": "Fixture workspace"
+    }
+  ],
+  "indexes": [],
+  "folders": [],
+  "documents": []
+}

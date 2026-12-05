@@ -1,0 +1,44 @@
+import { useMemo, useState } from "react"
+import { page, type EpicFeature, type PageContext, type WorkspaceIdentity } from "@epic/web-ui/contracts"
+import { href } from "@epic/web-ui/router"
+import { Page } from "@epic/web-ui/chrome/page"
+import { createWorkspaceTools } from "./workspace-tools"
+import { createSettingsTools } from "./settings-tools"
+import { ChangesPage } from "./changes-page"
+import { changesPage, type ChangesNavigation } from "./repository-changes"
+import { SettingsPage } from "./settings-page"
+import { WorkspaceSetup } from "./workspace-setup"
+import { changesRoute, settingsRoute } from "./routes"
+
+const home = href(changesRoute, {})
+const settings = href(settingsRoute, {})
+
+function WorkspacePage({ context, showSettings }: { context: PageContext; showSettings?: boolean }) {
+  const { workspace, workspaceEntry, services, workspaceError, workspacePending, workspaces } = context
+  const gateway = useMemo(() => createWorkspaceTools(services.bridge, workspace?.id), [services.bridge, workspace?.id])
+  const settings = useMemo(() => createSettingsTools(services.bridge), [services.bridge])
+  if (showSettings) return <Page title="Settings"><SettingsPage gateway={settings} /></Page>
+  if (workspaceEntry?.mode === "setup") return <WorkspaceSetup key={workspaceEntry.draftId} entry={workspaceEntry}
+    gateway={gateway} onOpenWorkspace={context.selectWorkspace} onOpenWithoutLinking={context.openWithoutLinking} />
+  if (workspaceError) return <Page title="Workspace"><p className="p-6" role="alert">{workspaceError}</p></Page>
+  if (workspacePending) return <Page title="Workspace"><p className="p-6" role="status">Opening Epic workspace...</p></Page>
+  if (!workspace) return <Page title="Changes"><p className="p-6" role="status">{workspaces?.length
+    ? "Select a workspace to see repository changes." : "No workspace is available to this Epic host."}</p></Page>
+  return <WorkspaceChanges key={workspace.id} workspace={workspace} gateway={gateway} />
+}
+
+function WorkspaceChanges({ workspace, gateway }: { workspace: WorkspaceIdentity; gateway: ReturnType<typeof createWorkspaceTools> }) {
+  const [navigation, setNavigation] = useState<ChangesNavigation>()
+  const presentation = changesPage(workspace.repositories?.some(repository => repository.id === navigation?.repositoryId) ? navigation : undefined)
+  return <Page title={presentation.title} crumbs={presentation.breadcrumbs}>
+    <ChangesPage gateway={gateway} repositories={workspace.repositories ?? []} onNavigationChange={setNavigation} />
+  </Page>
+}
+
+export const workspaceFeature: EpicFeature = {
+  id: "workspace", view: "workspace", title: "Workspace", home,
+  pages: [
+    page(changesRoute, { nav: { label: "Changes", href: home } }, (_, context) => <WorkspacePage context={context} />),
+    page(settingsRoute, { nav: { label: "Settings", href: settings }, workspaceDestination: () => settings }, (_, context) => <WorkspacePage context={context} showSettings />),
+  ],
+}

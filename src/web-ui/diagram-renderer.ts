@@ -4,7 +4,7 @@ import type { Theme } from "./theme.ts"
 export type DiagramRenderer = Pick<typeof mermaid, "initialize" | "render">
 export type DiagramAppearance = Pick<MermaidConfig, "theme" | "look" | "themeVariables" | "themeCSS" | "flowchart">
 
-type ResourceReader = {
+export type ResourceReader = {
   readServerResource(request: { uri: string }): Promise<{
     contents: { uri: string; mimeType?: string; text?: string }[]
   }>

@@ -1,6 +1,6 @@
 import { useState } from "react"
-import { IndexApp } from "@epic/index-ui/index-app.tsx"
-import { createIndexGateway, type IndexGateway } from "@epic/index-ui/gateway.ts"
+import { IndexApp } from "../../../src/features/index/index-app.tsx"
+import { createIndexGateway, type IndexGateway } from "../../../src/features/index/gateway.ts"
 import { catalog, index, workspace } from "./index-data"
 
 export interface UploadOptions {
@@ -65,7 +65,7 @@ function createUploadFixture(options: UploadOptions) {
 
 export function Upload({ options }: { options: UploadOptions }) {
   const [{ uploadGateway, operations }] = useState(() => createUploadFixture(options))
-  return <><IndexApp gateway={uploadGateway} /><button onClick={() =>
+  return <><IndexApp gateway={uploadGateway} /><button type="button" onClick={() =>
     document.querySelector("output")!.textContent = JSON.stringify(operations())}>Inspect uploads</button>
     <output aria-label="Upload operations" /></>
 }

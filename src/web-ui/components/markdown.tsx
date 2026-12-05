@@ -28,13 +28,11 @@ if (purifier.isSupported) {
   })
 }
 
-export function Markdown({ markdown, emptyMessage, openLink, allowFragmentLinks = false }: {
+export function Markdown({ markdown, emptyMessage, openLink }: {
   markdown: string
   emptyMessage: string
   /** Opens an HTTP or HTTPS link through the MCP host. Without one, the reader gets the URL to copy. */
   openLink: ((url: string) => Promise<void>) | undefined
-  /** Lets "#..." links navigate natively. Keep this off where the location hash is the app's router. */
-  allowFragmentLinks?: boolean
 }) {
   const html = useMemo(() => purifier.isSupported ? purifier.sanitize(marked.parse(markdown, { async: false, renderer }), {
     ALLOWED_TAGS: ["a", "blockquote", "br", "code", "del", "em", "h1", "h2", "h3", "h4", "h5", "h6", "hr",
@@ -57,7 +55,6 @@ export function Markdown({ markdown, emptyMessage, openLink, allowFragmentLinks 
     if (event.defaultPrevented || event.button > 1 || !(event.target instanceof Element)) return
     const href = event.target.closest("a")?.getAttribute("href")?.trim()
     if (href === undefined) return
-    if (allowFragmentLinks && href.startsWith("#")) return
     event.preventDefault()
     setBlockedUrl(undefined)
     setLinkError(undefined)
@@ -72,6 +69,7 @@ export function Markdown({ markdown, emptyMessage, openLink, allowFragmentLinks 
 
   if (!html) return <p className="text-sm text-muted-foreground">{emptyMessage}</p>
   return <>
+    {/* biome-ignore lint/security/noDangerouslySetInnerHtml: DOMPurify sanitizes the marked output before rendering the preview. */}
     <div className="markdown-content" onClick={followLink} onAuxClick={followLink} dangerouslySetInnerHTML={{ __html: html }} />
     {linkError && <p role="alert" className="text-xs text-destructive">{linkError}</p>}
     {blockedUrl && <ExternalLinkFallback url={blockedUrl} />}

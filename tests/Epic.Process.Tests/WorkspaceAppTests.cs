@@ -16,7 +16,7 @@ public sealed class WorkspaceAppTests
 {
     private static string Sut => ServerProcess.PublishRoot;
 
-    private const string Uri = "ui://epic/workspace/v11/app.html";
+    private const string Uri = "ui://epic/workspace/v12/app.html";
     private static readonly ClientCapabilities s_apps = JsonSerializer.Deserialize<ClientCapabilities>(
         """{"extensions":{"io.modelcontextprotocol/ui":{"mimeTypes":["text/html;profile=mcp-app"]}}}""")!;
 

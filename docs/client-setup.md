@@ -114,7 +114,7 @@ Select which optional modules to load with the comma-separated `MCP_MODULES` var
 | `workspace-catalog` | Workspace and repository discovery. |
 | `designer` | Context definitions, scenarios, process flows, requirements, and implementation evidence. |
 
-The installer’s printed registration enables `reviews,index,workspace-catalog`. Add `designer` only if the selected package includes it and you want to test it. Use the app switcher to change views. Clients can request a view with `epic_open`, or set `MCP_DEFAULT_MODULE` to select the initial view. Existing integrations can still use `index_open` to open Index.
+The installer’s printed registration enables `reviews,index,workspace-catalog`. Add `designer` only if the selected package includes it and you want to test it. Use the app switcher to change views. Clients can request a view with `epic_open`, or set `MCP_DEFAULT_MODULE` to select the initial view. Use `epic_open` with `module: index` to open Index.
 
 ## Open the interface in a browser
 

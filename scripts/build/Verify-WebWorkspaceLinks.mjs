@@ -3,10 +3,8 @@ import { createRequire } from "node:module"
 import { resolve } from "node:path"
 
 const sharedUi = ["@epic/web-ui/diagram-renderer", "src/web-ui/diagram-renderer.ts"]
-const indexUi = ["@epic/index-ui/connected-index", "src/index-app/src/connected-index.tsx"]
 const consumers = [
-  ["src/web-app/src/main.tsx", [sharedUi, indexUi]],
-  ["src/index-app/src/main.tsx", [sharedUi]],
+  ["src/web-app/src/main.tsx", [sharedUi]],
 ]
 
 for (const [entry, packages] of consumers) {

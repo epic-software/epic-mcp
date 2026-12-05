@@ -150,6 +150,8 @@ jobs:
         if: runner.os == 'Linux'
         working-directory: .
         run: npm run test:web:lint
+      - name: Check unused web code and dependencies
+        run: npm run check:web:unused
       - name: Verify frontend workspace link recovery
         run: node --test scripts/tests/web-workspace-links.test.mjs
       - name: Test web apps
@@ -189,7 +191,7 @@ jobs:
             node --input-type=module -e $probe
           }
       - name: Test browser workflows
-        run: npm run test:browser --workspace workspace-shell
+        run: npm run test:browser --workspace epic-app
       - name: Retain failed browser traces
         if: failure()
         uses: actions/upload-artifact@v4

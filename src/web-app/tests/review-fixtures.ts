@@ -3,7 +3,7 @@ import type {
   ConcernContentRevisionViewModel,
   ReviewWorkspaceViewModel,
   SeverityTone,
-} from "../src/viewmodels/findings.ts"
+} from "../src/features/reviews/findings.ts"
 
 const owner = {
   repositoryId: "sample-commerce",

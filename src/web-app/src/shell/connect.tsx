@@ -1,0 +1,73 @@
+import { useEffect, useRef, useState } from "react"
+import { applyHostStyleVariables, type McpUiHostContext } from "@modelcontextprotocol/ext-apps"
+import { useApp } from "@modelcontextprotocol/ext-apps/react"
+
+import { ThemeProvider } from "@epic/web-ui/components/theme-provider"
+import { Button } from "@epic/web-ui/components/button"
+import { EpicShell } from "./epic-shell"
+import { readEpicLaunch, toolError, type EpicLaunch } from "./launch"
+
+export function ConnectEpic() {
+  const [launch, setLaunch] = useState<{ entry: EpicLaunch; revision: number }>()
+  const [launchError, setLaunchError] = useState("")
+  const [host, setHost] = useState<McpUiHostContext>()
+  const [displayError, setDisplayError] = useState("")
+  const requestedFullscreen = useRef(false)
+  const { app, isConnected, error } = useApp({
+    appInfo: { name: "epic", title: "Epic", version: "1.0.0" },
+    capabilities: { availableDisplayModes: ["inline", "fullscreen"] },
+    strict: true,
+    onAppCreated(app) {
+      app.addEventListener("toolresult", result => {
+        const entry = !result.isError && readEpicLaunch(result.structuredContent)
+        if (!entry) {
+          setLaunchError(result.isError ? toolError(result) : "Epic did not return an app entry.")
+          return
+        }
+        setLaunch(current => ({ entry, revision: (current?.revision ?? 0) + 1 }))
+        setLaunchError("")
+      })
+    },
+  })
+  useEffect(() => {
+    if (!app || !isConnected) return
+    const update = (change: McpUiHostContext) => setHost(current => ({ ...current, ...change }))
+    const context = app.getHostContext()
+    if (context) update(context)
+    app.addEventListener("hostcontextchanged", update)
+    return () => app.removeEventListener("hostcontextchanged", update)
+  }, [app, isConnected])
+
+  useEffect(() => {
+    if (host?.styles?.variables) applyHostStyleVariables(host.styles.variables)
+  }, [host?.styles?.variables])
+
+  useEffect(() => {
+    if (!app || requestedFullscreen.current) return
+    if (host?.displayMode === "fullscreen") { requestedFullscreen.current = true; return }
+    if (host?.displayMode !== "inline" || !host.availableDisplayModes?.includes("fullscreen")) return
+    requestedFullscreen.current = true
+    void app.requestDisplayMode({ mode: "fullscreen" }).then(({ mode }) => {
+      setHost(current => ({ ...current, displayMode: mode }))
+    }, () => {
+      // The manual control remains available if the host requires a click.
+    })
+  }, [app, host])
+
+  if (error) return <p className="p-6" role="alert">Could not connect to Epic: {error.message}</p>
+  if (launchError) return <p className="p-6" role="alert">{launchError}</p>
+  if (!isConnected || !app || !launch) return <p className="p-6" role="status">Opening Epic...</p>
+  const nextMode = host?.displayMode === "fullscreen" ? "inline" : "fullscreen"
+  const display = host?.availableDisplayModes?.includes(nextMode) && <Button variant="ghost" size="sm" onClick={async () => {
+    setDisplayError("")
+    try {
+      const result = await app.requestDisplayMode({ mode: nextMode })
+      setHost(current => ({ ...current, displayMode: result.mode }))
+    } catch { setDisplayError("The host could not change the display mode.") }
+  }}>{nextMode === "fullscreen" ? "Fullscreen" : "Exit fullscreen"}</Button>
+
+  return <ThemeProvider hostTheme={host?.theme}>
+    <EpicShell key={launch.revision} launch={launch.entry} bridge={app}
+      displayControl={<>{display}{displayError && <p role="status">{displayError}</p>}</>} />
+  </ThemeProvider>
+}

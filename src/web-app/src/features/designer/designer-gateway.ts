@@ -1,0 +1,30 @@
+import { createContext, useCallback, useContext, type SetStateAction } from "react"
+import { createToolClient, type ToolBridge } from "@epic/web-ui/tools"
+import { useToolRead } from "@epic/web-ui/tool-read"
+import { designerParsers, type DesignerResults } from "./designer-payloads.ts"
+
+type DesignerTool = keyof DesignerResults
+type Load<T> = { data: T; error?: never } | { data?: never; error: string }
+
+export const DesignerRefreshContext = createContext(0)
+
+export function callDesigner<K extends DesignerTool>(app: ToolBridge, name: K, args: Record<string, unknown>,
+  signal?: AbortSignal): Promise<DesignerResults[K]> {
+  return createToolClient(app).call(name, args, designerParsers[name], { signal })
+}
+
+export function useDesignerData<K extends DesignerTool>(app: ToolBridge, name: K, args: Record<string, unknown> = {},
+  { enabled = true, retainOnUnavailable = false } = {}) {
+  const refresh = useContext(DesignerRefreshContext)
+  const read = useToolRead(enabled ? [name, args] : null, signal => callDesigner(app, name, args, signal), {
+    revision: refresh,
+    keepLastOn: error => retainOnUnavailable && (error.kind !== "rejected" || error.code === "MOD101"),
+  })
+  const updateResult = useCallback((value: SetStateAction<Load<DesignerResults[K]> | undefined>) => {
+    const next = typeof value === "function" ? value(read.data === undefined ? undefined : { data: read.data }) : value
+    if (next?.data !== undefined) read.update(next.data)
+  }, [read.data, read.update])
+  const result: Load<DesignerResults[K]> | undefined = read.data !== undefined
+    ? { data: read.data } : read.error ? { error: read.error.message } : undefined
+  return [result, updateResult, read.data !== undefined ? read.error?.message : undefined] as const
+}

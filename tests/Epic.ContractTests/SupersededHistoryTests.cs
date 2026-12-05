@@ -158,7 +158,7 @@ public sealed class SupersededHistoryTests
             .IsEquivalentTo(db.Database.GetMigrations(), CollectionOrdering.Matching);
         string name = await db.Database.SqlQuery<string>(
             $"SELECT CheckoutName AS Value FROM WorkspaceRepositories WHERE RepositoryId = {CatalogSeed.Repository}").SingleAsync(cancellationToken);
-        await Assert.That(name).IsEqualTo("Fixture 0001");
+        await Assert.That(name).IsEqualTo($"Fixture {CatalogSeed.Repository:D}");
         string key = await db.Database.SqlQueryRaw<string>("""
             SELECT name AS Value FROM pragma_index_list('WorkspaceRepositories') WHERE name = 'LegacyCheckoutNames' AND "unique" = 1
             """).SingleAsync(cancellationToken);

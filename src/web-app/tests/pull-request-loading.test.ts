@@ -1,7 +1,7 @@
 import assert from "node:assert/strict"
 import { test } from "node:test"
 
-import { loadPullRequestDetail } from "../src/lib/pull-request-loading.ts"
+import { loadPullRequestDetail } from "../src/features/reviews/pull-request-loading.ts"
 import type { WorkspaceGateway } from "../src/lib/workspace-gateway.ts"
 import { pullRequestDetailFixture } from "./pull-request-detail-fixture.ts"
 

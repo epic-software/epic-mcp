@@ -1,7 +1,9 @@
+import { EpicChrome } from "@epic/web-ui/chrome/epic-chrome"
 import { useRef, useState } from "react"
-import { App } from "../../../src/App"
+import { ReviewSurface } from "../../../src/features/reviews/reviews-view"
+import { useHash } from "@epic/web-ui/router"
 import type { WorkspaceGateway } from "../../../src/lib/workspace-gateway"
-import type { FlagSummary, FlagVerdict } from "../../../src/lib/review-contracts"
+import type { FlagSummary, FlagVerdict } from "../../../src/features/reviews/review-contracts"
 import { hostedFlagSource } from "../flag-detail-fixtures"
 import { workspace } from "./index-data"
 import { evidence, finding, flag, receipt, revision } from "./review-data"
@@ -40,6 +42,7 @@ const details = {
 }
 
 export function FlagDetails({ options }: { options: FlagDetailOptions }) {
+  const hash = useHash()
   const reads = useRef(0)
   const commands = useRef<{ id: string; verdict: FlagVerdict; expectedRevisionId: string }[]>([])
   const retained = useRef<FlagSummary>(options.hostedCommit ? { ...reviewFlag, source: hostedFlagSource } : reviewFlag)
@@ -92,7 +95,9 @@ export function FlagDetails({ options }: { options: FlagDetailOptions }) {
     }
   })
   return <>
-    <App gateway={gateway} workspace={workspace} workspaces={[workspace]} onSelectWorkspace={() => {}} reviewsAvailable />
+    <EpicChrome home="#/workspace/review" navigation={[]}>
+      <ReviewSurface hash={hash || "#/workspace/review"} gateway={gateway} workspace={workspace} reviewsAvailable />
+    </EpicChrome>
     <output aria-label="Decision requests" hidden>{JSON.stringify(requests)}</output>
     <output aria-label="Opened link" hidden>{openedLink}</output>
   </>

@@ -1,6 +1,6 @@
 import assert from "node:assert/strict"
 import { test } from "node:test"
-import { changesPage, nextCommitIndex, patchRows } from "../src/lib/repository-changes.ts"
+import { changesPage, nextCommitIndex, patchRows } from "../src/features/workspace/repository-changes.ts"
 
 test("Changes uses the shared breadcrumb with repository name and current HEAD only", () => {
   const onSelect = () => {}

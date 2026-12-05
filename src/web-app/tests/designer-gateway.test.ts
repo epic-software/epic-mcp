@@ -1,8 +1,9 @@
+import { ToolError } from "@epic/web-ui/tools"
 import assert from "node:assert/strict"
 import { test } from "node:test"
 
-import { callDesigner } from "../src/designer/designer-gateway.ts"
-import type { DesignerResults } from "../src/designer/designer-payloads.ts"
+import { callDesigner } from "../src/features/designer/designer-gateway.ts"
+import type { DesignerResults } from "../src/features/designer/designer-payloads.ts"
 
 type Tool = keyof DesignerResults
 
@@ -137,21 +138,22 @@ test("a Designer result of the wrong kind is refused before any member is read",
     /designer_scenario_work_item_link: the result must be an object, received a list/)
 })
 
-test("an unreadable result of a Designer write is an ordinary error, neither a success nor a tool rejection", async () => {
+test("an unreadable result of a Designer write is an invalid response", async () => {
   const writes: Tool[] = ["designer_scenario_save", "designer_scenario_reorder", "designer_flow_save",
     "designer_scenario_work_item_link", "designer_scenario_work_item_unlink"]
   for (const tool of writes) {
     await assert.rejects(read(tool, { accepted: true }), error => {
       assert.ok(error instanceof Error)
       // A tool rejection has its own error type, which lets the app drop data the caller may no longer see.
-      assert.equal(error.constructor, Error, tool)
+      assert.ok(error instanceof ToolError, tool)
+      assert.equal(error.kind, "invalid-response", tool)
       assert.match(error.message, /^The Epic server returned unexpected data for /, tool)
       return true
     })
   }
 })
 
-test("a Designer rejection keeps the tool's message and a result without data keeps the general one", async () => {
+test("a Designer rejection keeps the tool's message and missing data identifies the invalid tool response", async () => {
   const rejected = call("designer_scenario_save", { isError: true, content: [{ type: "text", text: "The scenario changed." }],
     structuredContent: { writeOutcome: "Rejected" } })
   await assert.rejects(rejected, error => {
@@ -162,8 +164,9 @@ test("a Designer rejection keeps the tool's message and a result without data ke
   })
   await assert.rejects(call("designer_flow_read", { content: [] }), error => {
     assert.ok(error instanceof Error)
-    assert.equal(error.constructor, Error)
-    assert.equal(error.message, "Designer could not complete the request.")
+    assert.ok(error instanceof ToolError)
+    assert.equal(error.kind, "invalid-response")
+    assert.match(error.message, /unexpected data for designer_flow_read/)
     return true
   })
 })

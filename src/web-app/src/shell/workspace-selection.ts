@@ -1,0 +1,110 @@
+import { useCallback, useReducer, useRef } from "react"
+import type { WorkspaceContext, WorkspaceContextSelection, WorkspaceIdentity } from "@epic/web-ui/contracts"
+import { errorMessage } from "@epic/web-ui/tools"
+
+type Source = WorkspaceContextSelection["source"] | "explicit"
+type Scope = "thread" | "project"
+export type SwitchIntent =
+  | { kind: "open"; workspace: WorkspaceIdentity; scope: Scope }
+  | { kind: "set-default"; workspace: WorkspaceIdentity; scope: "project" }
+  | { kind: "use-default"; scope: "thread" }
+
+type Transition =
+  | { phase: "idle"; message?: string }
+  | { phase: "guarding"; intent: SwitchIntent; labels: readonly string[] }
+  | { phase: "linking"; intent: SwitchIntent }
+  | { phase: "confirming"; intent: Exclude<SwitchIntent, { kind: "use-default" }>; message?: string }
+  | { phase: "failed"; message: string }
+
+export interface SelectionState {
+  workspace?: WorkspaceIdentity
+  source?: Source
+  opened: boolean
+  transition: Transition
+}
+
+type SelectionEvent =
+  | { type: "transition"; transition: Transition }
+  | { type: "committed"; workspace?: WorkspaceIdentity; source: Source }
+
+export function selectionReducer(state: SelectionState, event: SelectionEvent): SelectionState {
+  return event.type === "committed"
+    ? { workspace: event.workspace, source: event.source, opened: true, transition: { phase: "idle" } }
+    : { ...state, transition: event.transition }
+}
+
+export function initialWorkspace(workspaces: readonly WorkspaceIdentity[] | undefined, requested?: string) {
+  return requested ? workspaces?.find(workspace => workspace.id === requested)
+    : workspaces?.length === 1 ? workspaces[0] : undefined
+}
+
+type Linking = {
+  linkWorkspaceContext: (workspaceId: string, context: WorkspaceContext, scope: Scope, signal?: AbortSignal, confirmed?: boolean) => Promise<WorkspaceContextSelection>
+  unlinkWorkspaceContext: (context: WorkspaceContext, scope: Scope) => Promise<WorkspaceContextSelection>
+}
+
+export function useWorkspaceSelection({ initial, context, workspaces, gateway, guards, onCommit }: {
+  initial: SelectionState
+  context?: WorkspaceContext
+  workspaces?: readonly WorkspaceIdentity[]
+  gateway: Linking
+  guards: () => readonly string[]
+  onCommit: (changed: boolean) => void
+}) {
+  const [state, dispatch] = useReducer(selectionReducer, initial)
+  const pending = useRef(false)
+  const idle = useCallback((message?: string) => dispatch({ type: "transition", transition: { phase: "idle", message } }), [])
+  function commit(workspace: WorkspaceIdentity | undefined, source: Source) {
+    onCommit(state.workspace?.id !== workspace?.id)
+    dispatch({ type: "committed", workspace, source })
+  }
+
+  async function run(intent: SwitchIntent, confirmed = false) {
+    if (pending.current) return
+    if (!context) {
+      if (intent.kind === "open") commit(intent.workspace, "explicit")
+      return
+    }
+    pending.current = true
+    dispatch({ type: "transition", transition: { phase: "linking", intent } })
+    try {
+      if (intent.kind === "use-default") {
+        const receipt = await gateway.unlinkWorkspaceContext(context, intent.scope)
+        commit(workspaces?.find(workspace => workspace.id === receipt.workspaceId), receipt.source)
+        return
+      }
+      const receipt = await gateway.linkWorkspaceContext(intent.workspace.id, context, intent.scope, undefined, confirmed)
+      if (receipt.requiresConfirmation && !confirmed) {
+        dispatch({ type: "transition", transition: { phase: "confirming", intent } })
+        return
+      }
+      if (receipt.requiresConfirmation || (intent.kind === "open" && receipt.workspaceId !== intent.workspace.id))
+        throw new Error("Epic confirmed a different workspace. The current workspace is still open.")
+      if (intent.kind === "open") commit(intent.workspace, receipt.source)
+      else idle("Project default updated.")
+    } catch (failure) {
+      const message = errorMessage(failure, "Could not link the workspace.")
+      dispatch({ type: "transition", transition: confirmed && intent.kind !== "use-default"
+        ? { phase: "confirming", intent, message } : { phase: "failed", message } })
+    } finally { pending.current = false }
+  }
+
+  async function begin(intent: SwitchIntent) {
+    if (state.transition.phase !== "idle" && state.transition.phase !== "failed") return
+    const changesWorkspace = intent.kind === "use-default" || (intent.kind === "open" && intent.workspace.id !== state.workspace?.id)
+    const labels = changesWorkspace ? guards() : []
+    if (labels.length) dispatch({ type: "transition", transition: { phase: "guarding", intent, labels } })
+    else await run(intent)
+  }
+
+  return {
+    ...state,
+    cancel: () => { if (!pending.current) idle() },
+    select: (workspace: WorkspaceIdentity) => begin({ kind: "open", workspace, scope: context?.threadId ? "thread" : "project" }),
+    setDefault: (workspace: WorkspaceIdentity) => begin({ kind: "set-default", workspace, scope: "project" }),
+    restoreDefault: () => begin({ kind: "use-default", scope: "thread" }),
+    discard: () => { if (state.transition.phase === "guarding") void run(state.transition.intent) },
+    confirm: () => { if (state.transition.phase === "confirming") void run(state.transition.intent, true) },
+    openWithoutLinking: (workspace?: WorkspaceIdentity) => { if (!pending.current) commit(workspace, "explicit") },
+  }
+}

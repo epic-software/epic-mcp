@@ -1,11 +1,11 @@
 import { useMemo, useState, useSyncExternalStore } from "react"
 import { createRoot } from "react-dom/client"
 import { ThemeProvider } from "@epic/web-ui/components/theme-provider"
-import { ReviewPage } from "@/components/review-page"
-import { useReviewFindings } from "@/hooks/use-review-findings"
-import { emptyReviewFilters, flagDetail, parseReviewRoute } from "@/lib/finding-navigation"
-import type { EvidenceRevision, FlagDetail, FlagSummary, FlagVerdict, ReviewSnapshot } from "@/lib/review-contracts"
-import type { ReviewGateway } from "@/lib/review-gateway"
+import { ReviewPage } from "../../src/features/reviews/review-page"
+import { useReviewFindings } from "../../src/features/reviews/use-review-findings"
+import { emptyReviewFilters, flagDetail, parseReviewRoute } from "../../src/features/reviews/finding-navigation"
+import type { EvidenceRevision, FlagDetail, FlagSummary, FlagVerdict, ReviewSnapshot } from "../../src/features/reviews/review-contracts"
+import type { ReviewGateway } from "../../src/features/reviews/review-gateway"
 import { localFlagSource } from "./flag-detail-fixtures"
 import "./finding-quickview.css"
 
@@ -84,23 +84,23 @@ function subscribeToRoute(onChange: () => void) {
 
 function FlagRefresh() {
   const [filters, setFilters] = useState(emptyReviewFilters)
-  const [grouping, setGrouping] = useState<import("@/viewmodels/findings").ReviewGrouping>("severity")
+  const [grouping, setGrouping] = useState<import("../../src/features/reviews/findings").ReviewGrouping>("severity")
   const [reads, setReads] = useState<string[]>([])
   const [decisions, setDecisions] = useState<Decision[]>([])
   const fixture = useMemo(() => createFixture(id => setReads(current => [...current, id]),
     command => setDecisions(current => [...current, command])), [])
   const hash = useSyncExternalStore(subscribeToRoute, () => window.location.hash)
-  const route = parseReviewRoute(hash.slice(1) || "review/flags")
+  const route = parseReviewRoute(hash || "#/workspace/review/flags")
   const feed = useReviewFindings(fixture.gateway, true, route?.record)
   const flag = route?.record ? flagDetail(feed.model, route.record.id) : null
   return <>
-    <button onClick={() => { fixture.revise(); void feed.refresh() }}>Refresh changed Flag</button>
-    <button onClick={() => { fixture.captureOverview(); void feed.refresh() }}>Capture overview</button>
-    <button onClick={() => fixture.revise(false)}>Revise Flag</button>
-    <button onClick={fixture.releaseOverview}>Deliver overview</button>
-    <button onClick={fixture.omit}>Move Flag to a later page</button>
-    <button onClick={fixture.deliver}>Deliver evidence</button>
-    <button onClick={fixture.fail}>Fail evidence</button>
+    <button type="button" onClick={() => { fixture.revise(); void feed.refresh() }}>Refresh changed Flag</button>
+    <button type="button" onClick={() => { fixture.captureOverview(); void feed.refresh() }}>Capture overview</button>
+    <button type="button" onClick={() => fixture.revise(false)}>Revise Flag</button>
+    <button type="button" onClick={fixture.releaseOverview}>Deliver overview</button>
+    <button type="button" onClick={fixture.omit}>Move Flag to a later page</button>
+    <button type="button" onClick={fixture.deliver}>Deliver evidence</button>
+    <button type="button" onClick={fixture.fail}>Fail evidence</button>
     <ReviewPage route={route} collection="flags" feed={feed}
       listView={{ filters, setFilters, grouping, setGrouping }} flag={flag} openLink={async () => {}} />
     <output aria-label="Flag FLG-51 listed">{String(feed.model.flags.some(item => item.displayId === "FLG-51"))}</output>

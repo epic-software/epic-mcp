@@ -129,3 +129,15 @@
 - [Shared source paths](Fixtures/RepositoryPaths.cs)
 - [Reviews business requirements](Epic.Reviews.Tests/Requirements/reviews-business-acceptance.json)
 - [CI workflow](../.github/workflows/ci.yml)
+
+## Frontend acceptance
+
+| Contract | Verification |
+| --- | --- |
+| Feature ownership and routes | `boundaries.test.ts` checks registry entries, import direction, scoped CSS and bridge ownership. `routes.test.ts` checks encoding and rejects malformed paths. |
+| Workspace selection and drafts | `workspace-selection.test.ts` checks launch selection and transitions. `epic-app.spec.ts` covers cross-view switches, link confirmation and draft retention. |
+| Read and write consistency | `tool-read.test.ts` checks stale responses and recovery. The gateway and browser suites cover transport failures, rejected writes and saved upload readback. |
+| Published app | `IndexModuleTests` checks that the Workspace host embeds the app and renderer. `Test-EpicMcp.mjs` checks published resources and Index launch. |
+| Frontend wire payloads | Both `WirePayloadTests` suites compare production MCP responses with `tests/Payloads`. `wire-payloads.test.ts` parses the same fixtures. |
+
+Set `EPIC_REGENERATE_WEB_PAYLOADS=1` for the .NET and integration suites when intentionally changing the captured wire contracts. Review the fixture diff and run all affected suites with the variable unset.

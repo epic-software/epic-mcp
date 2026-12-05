@@ -1,0 +1,83 @@
+import type { ReactNode } from "react"
+import { match, type Route, type RouteParams, type ViewId } from "../router/route.ts"
+import type { LinkBridge, MessageBridge, ToolBridge } from "../tools/tool-client.ts"
+import type { ResourceReader } from "../diagram-renderer.ts"
+
+export interface WorkspaceIdentity {
+  id: string
+  code: string
+  name: string
+  repositories?: WorkspaceRepositoryIdentity[]
+}
+
+export interface WorkspaceRepositoryIdentity {
+  id: string
+  name: string
+}
+
+export interface WorkspaceContext {
+  authority: string
+  threadId?: string | null
+  projectId?: string | null
+}
+
+export interface WorkspaceContextSelection {
+  workspaceId: string | null
+  source: "thread" | "project" | null
+  context: WorkspaceContext | null
+  requiresConfirmation?: boolean
+  requestedWorkspaceId?: string | null
+}
+
+export type WorkspaceEntry = ({ mode: "workspace" } | { mode: "setup"; firstWorkspace: boolean; draftId: string }) & {
+  workspace?: WorkspaceIdentity
+  workspaces: WorkspaceIdentity[]
+  reviewsAvailable: boolean
+  context?: WorkspaceContext
+  selectionSource?: "thread" | "project" | "explicit" | null
+}
+
+
+export type EpicBridge = ToolBridge & LinkBridge & MessageBridge & ResourceReader
+
+export interface PageContext {
+  workspace?: WorkspaceIdentity
+  workspaceEntry?: WorkspaceEntry
+  workspaces?: readonly WorkspaceIdentity[]
+  workspacePending: boolean
+  workspaceError?: string
+  workspaceUnavailable: boolean
+  reviewsAvailable: boolean
+  services: { bridge: EpicBridge }
+  setWorkspaceDestination?: (hash: string, destination: string) => void
+  selectWorkspace: (workspace: WorkspaceIdentity) => Promise<void>
+  openWithoutLinking: (workspace?: WorkspaceIdentity) => void
+}
+
+export interface EpicPage {
+  route: Route
+  nav?: { label: string; href: string }
+  needsWorkspace?: boolean
+  workspaceDestination?: (hash: string) => string
+  resolve(hash: string): ((context: PageContext) => ReactNode) | undefined
+}
+
+export interface EpicFeature {
+  id: string
+  view: ViewId
+  title?: string
+  home?: string
+  requires?: "reviews"
+  pages: readonly EpicPage[]
+}
+
+export function page<P extends Route>(route: P, options: Omit<EpicPage, "route" | "resolve">,
+  render: (params: RouteParams<P>, context: PageContext, hash: string) => ReactNode): EpicPage {
+  return {
+    route, ...options,
+    resolve(hash) {
+      const params = match(route, hash)
+      return params && (context => render(params, context, hash))
+    },
+  }
+}

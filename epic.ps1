@@ -97,10 +97,8 @@ See scripts/README.md for workflow guarantees, prerequisites and recovery.
       $oldDatabase = $env:EPIC_DATABASE
       try {
         $env:EPIC_DATABASE = Resolve-Database
-        $app = if ($Command -eq 'index') { 'index-app/start-index.mjs' } else { 'web-app/start-workspace.mjs' }
         & (Join-Path $repository 'scripts/build/Restore-WebDependencies.ps1')
-        $launch = @("src/$app", $hostDll)
-        if ($Command -eq 'designer') { $launch += 'designer' }
+        $launch = @("src/web-app/start-workspace.mjs", $hostDll, $Command)
         Invoke-Checked node $launch
       }
       finally { $env:EPIC_DATABASE = $oldDatabase }
@@ -115,13 +113,18 @@ See scripts/README.md for workflow guarantees, prerequisites and recovery.
       if ($Suite -in 'all', 'web', 'browser') {
         & (Join-Path $repository 'scripts/build/Restore-WebDependencies.ps1')
         if ($Suite -ne 'browser') {
+          Invoke-Checked npm @('run', 'lint:web')
+          Invoke-Checked npm @('run', 'test:web:lint')
+          Invoke-Checked npm @('run', 'check:web:unused')
+          Invoke-Checked node @('--test', 'scripts/tests/web-workspace-links.test.mjs')
+          Invoke-Checked npm @('run', 'typecheck', '--workspaces', '--if-present')
           Invoke-Checked npm @('test', '--workspaces', '--if-present')
         }
         Invoke-Checked npm @('run', 'build', '--workspaces', '--if-present')
       }
       if ($Suite -in 'all', 'browser') {
-        Invoke-Checked npm @('exec', '--workspace', 'workspace-shell', '--', 'playwright', 'install', 'chromium')
-        Invoke-Checked npm @('run', 'test:browser', '--workspace', 'workspace-shell')
+        Invoke-Checked npm @('exec', '--workspace', 'epic-app', '--', 'playwright', 'install', 'chromium')
+        Invoke-Checked npm @('run', 'test:browser', '--workspace', 'epic-app')
       }
       if ($Suite -in 'all', 'scripts') { & (Join-Path $repository 'scripts/tests/Test-Installer.ps1') }
     }

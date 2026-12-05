@@ -2,7 +2,7 @@ import { readFile } from "node:fs/promises"
 import { expect, test, type Page } from "@playwright/test"
 import { rolldown } from "rolldown"
 import { startMcpApp } from "../../../../scripts/browser/start-mcp-app.mjs"
-import type { ScenarioNarrative } from "../../src/designer/scenario-model"
+import type { ScenarioNarrative } from "../../src/features/designer/scenario-model"
 
 // Chromium quantizes the intersection of fractional CSS pixels.
 const fullViewportRatio = 0.99999
@@ -11,7 +11,7 @@ async function openEpicHomeWhileCatalogLoads(page: Page) {
   const app = page.frameLocator("iframe")
   await expect(page.locator("html")).toHaveAttribute("data-catalog-requested", "true")
   await expect(app.getByRole("status")).toHaveText("Loading Index…")
-  await app.getByRole("button", { name: "Epic home" }).click()
+  await app.getByRole("link", { name: "Epic home" }).click()
   await page.evaluate(() => window.dispatchEvent(new Event("release-index-catalog")))
 }
 
@@ -37,14 +37,14 @@ for (const outcome of ["cancel", "failed", "confirmed", "unlinked"]) {
       const dialog = app.getByRole("dialog")
       await expect(dialog).toBeVisible()
       await expect.poll(() => app.locator("body").evaluate(body => body.ownerDocument.location?.hash))
-        .toBe("#repositories/repository/pull-requests/github/owner/repository/number%3A42")
+        .toBe("#/workspace/repositories/repository/pull-requests/github/owner/repository/number%3A42")
       await dialog.getByRole("button", { name: outcome === "cancel" ? "Cancel" : outcome === "confirmed" ? "Link workspace" : "Open without linking", exact: true }).click()
       await expect(dialog).toHaveCount(0)
     }
     const committed = outcome === "confirmed" || outcome === "unlinked"
     await expect(app.getByRole("combobox", { name: "Switch workspace" })).toHaveText(committed ? "Alpha" : "Zulu")
     if (committed) {
-      await expect.poll(() => app.locator("body").evaluate(body => body.ownerDocument.location?.hash)).toBe("#repositories")
+      await expect.poll(() => app.locator("body").evaluate(body => body.ownerDocument.location?.hash)).toBe("#/workspace/repositories")
       await expect(pullRequest).toHaveCount(0)
     } else await expect(pullRequest).toBeVisible()
   })
@@ -93,17 +93,17 @@ test("the Workspace setup footer opens the configured home route", async ({ page
   await page.goto("/epic-app.html?profile=workspace-setup")
   const app = page.frameLocator("iframe[title=Epic]")
   await app.getByRole("link", { name: /proceed to empty epicness/i }).click()
-  await expect.poll(() => app.locator("body").evaluate(body => body.ownerDocument.location?.hash)).toBe("#changes")
+  await expect.poll(() => app.locator("body").evaluate(body => body.ownerDocument.location?.hash)).toBe("#/workspace/changes")
   await expect(app.getByRole("status")).toHaveText("No workspace is available to this Epic host.")
 })
 
 test("the Workspace header home link opens the configured home route", async ({ page }) => {
   await page.goto("/epic-app.html?profile=workspace-route")
   const app = page.frameLocator('iframe[title="Epic"]')
-  const home = app.getByRole("link", { name: "EPIC home", exact: true })
-  await expect(home).toHaveAttribute("href", "#changes")
+  const home = app.getByRole("link", { name: "Epic home", exact: true })
+  await expect(home).toHaveAttribute("href", "#/workspace/changes")
   await home.press("Enter")
-  await expect.poll(() => app.locator("body").evaluate(body => body.ownerDocument.location?.hash)).toBe("#changes")
+  await expect.poll(() => app.locator("body").evaluate(body => body.ownerDocument.location?.hash)).toBe("#/workspace/changes")
   await expect(app.getByText("Page not found", { exact: true })).toHaveCount(0)
 })
 
@@ -118,7 +118,7 @@ test("a held Finding reply cannot replace evidence after switching workspaces", 
   await app.getByRole("option", { name: "Alpha", exact: true }).click()
   await app.getByRole("dialog").getByRole("button", { name: "Link workspace", exact: true }).click()
   await expect(workspace).toHaveText("Alpha")
-  await app.locator("body").evaluate(body => { body.ownerDocument.defaultView!.location.hash = "#review/findings/scoped-finding" })
+  await app.locator("body").evaluate(body => { body.ownerDocument.defaultView!.location.hash = "#/workspace/review/findings/scoped-finding" })
   const currentEvidence = app.getByRole("heading", { name: "Alpha evidence", exact: true })
   await expect(currentEvidence).toBeVisible()
 
@@ -149,7 +149,7 @@ test("restoring a project default returns an archived Flag to Archive", async ({
   await expect(app.getByRole("button", { name: /a123456789012345678901234567890123456789/ })).toBeVisible()
   await app.getByRole("button", { name: "Use project default", exact: true }).click()
   await expect(app.getByRole("combobox", { name: "Switch workspace" })).toHaveText("Alpha")
-  await expect.poll(() => app.locator("body").evaluate(body => body.ownerDocument.location?.hash)).toBe("#review/archive")
+  await expect.poll(() => app.locator("body").evaluate(body => body.ownerDocument.location?.hash)).toBe("#/workspace/review/archive")
 })
 
 test("a definitive dossier upload rejection lets the user dismiss and replace the file", async ({ page }) => {
@@ -243,7 +243,7 @@ for (const mode of ["drop", "picker"]) {
   })
 }
 
-test("standalone index_open keeps the dossier available after malformed activity and allows a retry", async ({ page }) => {
+test("Index-only Epic keeps the dossier available after malformed activity and allows a retry", async ({ page }) => {
   await page.goto("/epic-app.html?profile=standalone-index")
   const app = page.frameLocator("iframe[title=Epic]")
   await app.getByRole("button", { name: "Research brief", exact: true }).click()
@@ -287,7 +287,7 @@ test("Designer uses the shared module selector and follows the active workspace"
   const breadcrumb = designer.getByRole("navigation", { name: "breadcrumb" })
   await expect(designer.getByRole("heading", { name: "GES Pricing" })).toBeVisible()
   await expect(context).toHaveText("GES Pricing")
-  await expect(breadcrumb.getByRole("combobox", { name: "Switch workspace" })).toHaveText("Zulu")
+  await expect(app.getByRole("combobox", { name: "Switch workspace" })).toHaveText("Zulu")
   await expect(breadcrumb.getByText("GES Pricing")).toBeVisible()
   await expect(designer).toHaveAttribute("data-workspace-id", "workspace-2")
   await expect(modules).toBeVisible()
@@ -303,7 +303,7 @@ test("Designer uses the shared module selector and follows the active workspace"
   await app.getByRole("option", { name: "Alpha" }).click()
   await modules.selectOption("designer")
   await expect(designer).toHaveAttribute("data-workspace-id", "workspace-1")
-  const designerWorkspaces = breadcrumb.getByRole("combobox", { name: "Switch workspace" })
+  const designerWorkspaces = app.getByRole("combobox", { name: "Switch workspace" })
   await expect(designerWorkspaces).toHaveText("Alpha")
   await expect(context).toBeEnabled()
   await expect(context).toHaveText("Select context definition")
@@ -321,9 +321,8 @@ test("Designer uses the shared module selector and follows the active workspace"
 test("Designer-only launch without workspaces prompts within the shared layout", { tag: "@requirement:designer-browser-module-navigation" }, async ({ page }) => {
   await page.goto("/epic-app.html?profile=designer-only")
   const app = page.frameLocator("iframe")
-  await expect(app.getByText("Create one in Workspace using the same database", { exact: false })).toBeVisible()
-  await expect(app.getByText("./epic.ps1 workspace -Database <absolute-path>", { exact: true })).toBeVisible()
-  await expect(app.getByRole("combobox", { name: "Context definition" })).toBeDisabled()
+  await expect(app.getByRole("status")).toHaveText("No workspace is available to this Epic host.")
+  await expect(app.getByRole("combobox", { name: "Context definition" })).toHaveCount(0)
   await expect(app.getByRole("combobox", { name: "Epic module" })).toHaveCount(0)
 })
 
@@ -343,7 +342,7 @@ test("Designer asks for an explicit workspace choice when the requested workspac
   await expect(app.getByRole("alert")).toHaveText("The requested workspace is unavailable.")
   await expect(selector).toHaveText("Select workspace")
   await expect(designer).not.toHaveAttribute("data-workspace-id", /.+/)
-  await expect(app.getByRole("combobox", { name: "Context definition" })).toBeDisabled()
+  await expect(app.getByRole("combobox", { name: "Context definition" })).toHaveCount(0)
   await expect(app.getByRole("button", { name: "Edit scenario" })).toHaveCount(0)
 
   await selector.click()
@@ -358,10 +357,10 @@ test("Designer refreshes scenario data and toggles the sidebar without losing th
   const app = page.frameLocator("iframe")
   const navigation = app.getByRole("navigation", { name: "Scenarios" })
   const refresh = app.getByRole("button", { name: "Refresh Designer" })
-  const theme = refresh.locator("xpath=following-sibling::button[1]")
+  const theme = app.getByRole("button", { name: /Switch to (light|dark) theme/ })
   const collapse = app.getByRole("button", { name: "Collapse sidebar" })
   const expand = app.getByRole("button", { name: "Expand sidebar" })
-  const main = app.getByRole("main")
+  const main = app.locator("[data-epic-page-content]")
 
   await expect(theme).toHaveAccessibleName(/Switch to (light|dark) theme/)
   await navigation.getByRole("button", { name: "External order", exact: true }).click()
@@ -903,10 +902,9 @@ test("Designer lets users select the full excerpt when the embedded launcher blo
   const viewUri = "ui://epic/designer"
   const path = "src/Orders.cs"
   const excerpt = "var first = true;\r\n" + "var record = \"example\";\n".repeat(500) + "return last;\r"
-  const view = await readFile(new URL("../../dist-mcp/workspace.html", import.meta.url), "utf8")
+  const view = await readFile(new URL("../../dist-mcp/epic.html", import.meta.url), "utf8")
   const data = {
-    epic_open: { enabledModules: ["designer"], module: "designer" },
-    designer_workspace_list: { workspaces: [{ id: "workspace", name: "Orders" }] },
+    epic_open: { enabledModules: ["designer"], module: "designer", workspaces: [{ id: "workspace", code: "orders", name: "Orders" }] },
     designer_domain_list: { domains: [{ id: "domain", name: "Order context", purpose: "Model orders." }] },
     designer_scenario_list: { scenarios: [{ id: "order", title: "Handle order", version: 0, processFlowId: "flow",
       narrative: { businessPurpose: "Handle an order.", startingFacts: { preconditions: [], assumptions: [] },
@@ -1182,29 +1180,24 @@ test("Epic home clicked while the catalog loads keeps the overview and Create in
   await expect(dialog.getByRole("combobox", { name: "Workspace" })).toHaveText("Zulu (ZUL)")
 })
 
-test("Epic home clicked while the catalog loads recovers when the workspace is absent", async ({ page }) => {
+test("an unavailable Index workspace leaves ownership unselected until the user chooses", async ({ page }) => {
   await page.goto("/epic-app.html?profile=stale-readonly&holdCatalog")
   const app = page.frameLocator("iframe")
   await openEpicHomeWhileCatalogLoads(page)
-  await app.getByRole("navigation", { name: "Indexes", exact: true }).getByRole("button", { name: "Guide", exact: true }).click()
-  await app.getByRole("button", { name: "Sources" }).click()
-  await expect(app.getByRole("heading", { name: "Sources" })).toBeVisible()
+  const selector = app.getByRole("combobox", { name: "Switch workspace" })
+  const guide = app.getByRole("button", { name: "Guide", exact: true })
+  await expect(selector).toHaveText("Select workspace")
+  await expect(guide).toHaveCount(0)
   await app.getByRole("button", { name: "Create index" }).click()
   const dialog = app.getByRole("dialog", { name: "Create index" })
   await expect(dialog.getByRole("combobox", { name: "Workspace" })).toHaveText("Choose a workspace")
   await expect(dialog.getByRole("button", { name: "Create index" })).toBeDisabled()
-})
-
-test("Epic home recovers read-only access to Guide from a stale workspace", async ({ page }) => {
-  await page.goto("/epic-app.html?profile=stale-readonly")
-  const app = page.frameLocator("iframe")
-  const guide = app.getByRole("navigation", { name: "Indexes", exact: true }).getByRole("button", { name: "Guide", exact: true })
-  await expect(app.getByRole("button", { name: "Create index" })).toBeEnabled()
-  await expect(guide).toHaveCount(0)
-  await app.getByRole("button", { name: "Epic home" }).click()
+  await dialog.getByRole("button", { name: "Cancel" }).click()
+  await selector.click()
+  await app.getByRole("option", { name: "Research" }).click()
   await expect(guide).toBeVisible()
   await guide.click()
-  await app.getByRole("button", { name: "Sources" }).click()
+  await app.getByRole("button", { name: "Sources", exact: true }).click()
   await expect(app.getByRole("heading", { name: "Sources" })).toBeVisible()
 })
 
@@ -1235,10 +1228,10 @@ for (const profile of ["scoped-index", "scoped-workspace", "linked-index"]) {
 
 for (const home of ["Dashboard", "Epic home"]) {
   test(`unlinked Index still asks for an owner after navigating to ${home}`, async ({ page }) => {
-    await page.goto("/epic-app.html?profile=narrow")
+    await page.goto("/epic-app.html?profile=narrow&unlinked")
     const app = page.frameLocator("iframe")
     await expect(app.getByRole("combobox", { name: "Switch workspace" })).toBeVisible()
-    await app.getByRole("button", { name: home, exact: true }).click()
+    await app.getByRole(home === "Dashboard" ? "button" : "link", { name: home, exact: true }).click()
     await app.getByRole("button", { name: "Create index" }).click()
     const dialog = app.getByRole("dialog", { name: "Create index" })
     await expect(dialog.getByRole("combobox", { name: "Workspace" })).toHaveText("Choose a workspace")
@@ -1272,20 +1265,27 @@ test("switching through Designer preserves workspace and dossier drafts", { tag:
   await expect(app.getByRole("textbox", { name: "Workspace name" })).toHaveValue("An unfinished workspace")
 })
 
-test("workspace and index navigation wait while a dossier draft is open", { tag: "@requirement:designer-browser-draft-retention" }, async ({ page }) => {
+test("workspace switching asks before discarding a dossier draft", { tag: "@requirement:designer-browser-draft-retention" }, async ({ page }) => {
   await page.goto("/epic-app.html?profile=draft-scope")
   const app = page.frameLocator("iframe")
   const modules = app.getByRole("combobox", { name: "Epic module" })
   await app.getByRole("button", { name: "Create dossier" }).click()
   await app.getByLabel("Dossier title").fill("Still editing Alpha")
-  await expect(app.getByRole("combobox", { name: "Switch workspace" })).toBeDisabled()
-  await expect(app.getByRole("button", { name: "Research index", exact: true })).toBeDisabled()
+  const workspaces = app.getByRole("combobox", { name: "Switch workspace" })
+  await workspaces.click()
+  await app.getByRole("option", { name: "Zulu" }).click()
+  const guard = app.getByRole("dialog", { name: "Discard drafts?" })
+  await expect(guard).toContainText("Index")
+  await guard.getByRole("button", { name: "Keep drafts" }).click()
+  await expect(app.getByLabel("Dossier title")).toHaveValue("Still editing Alpha")
   await modules.selectOption("workspace")
   await expect(app.getByRole("combobox", { name: "Epic module" })).toHaveValue("workspace")
   await modules.selectOption("index")
   await expect(app.getByLabel("Dossier title")).toHaveValue("Still editing Alpha")
-  await app.getByRole("button", { name: "Cancel", exact: true }).click()
-  await expect(app.getByRole("combobox", { name: "Switch workspace" })).toBeEnabled()
+  await workspaces.click()
+  await app.getByRole("option", { name: "Zulu" }).click()
+  await guard.getByRole("button", { name: "Discard drafts" }).click()
+  await expect(workspaces).toHaveText("Zulu")
   await app.getByRole("button", { name: "Create index" }).click()
   const dialog = app.getByRole("dialog", { name: "Create index" })
   await expect(dialog.getByRole("combobox", { name: "Workspace" })).toContainText("Zulu")
@@ -1298,4 +1298,45 @@ test("an installed host with no permitted Workspace keeps the module switcher", 
   await expect(app.getByRole("combobox", { name: "Switch workspace" })).toHaveCount(0)
   await app.getByRole("combobox", { name: "Epic module" }).selectOption("index")
   await expect(app.getByRole("button", { name: "Create index" })).toBeVisible()
+})
+
+test("a Designer draft survives a view change and blocks a workspace change until confirmed", { tag: "@requirement:designer-browser-draft-retention" }, async ({ page }) => {
+  await page.goto("/epic-app.html?profile=designer-scenarios")
+  const app = page.frameLocator("iframe")
+  const views = app.getByRole("combobox", { name: "Epic module" })
+  const workspaces = app.getByRole("combobox", { name: "Switch workspace" })
+  await app.getByRole("button", { name: "Edit scenario" }).click()
+  const draft = app.getByRole("dialog", { name: "Edit scenario" })
+  await draft.getByLabel("Title", { exact: true }).fill("Unfinished Designer draft")
+
+  await views.selectOption("index")
+  await expect(draft).toBeHidden()
+  await workspaces.click()
+  await app.getByRole("option", { name: "Alpha" }).click()
+  const guard = app.getByRole("dialog", { name: "Discard drafts?" })
+  await expect(guard).toContainText("Designer")
+  await guard.getByRole("button", { name: "Keep drafts" }).click()
+  await expect(workspaces).toHaveText("Zulu")
+
+  await views.selectOption("designer")
+  await expect(draft.getByLabel("Title", { exact: true })).toHaveValue("Unfinished Designer draft")
+  await views.selectOption("index")
+  await workspaces.click()
+  await app.getByRole("option", { name: "Alpha" }).click()
+  await guard.getByRole("button", { name: "Discard drafts" }).click()
+  await expect(workspaces).toHaveText("Alpha")
+  await views.selectOption("designer")
+  await expect(draft).toHaveCount(0)
+  await expect(app.getByRole("combobox", { name: "Context definition" })).toHaveText("Select context definition")
+})
+
+test("unknown Epic routes offer home and an unavailable Reviews route offers its enable page", async ({ page }) => {
+  const app = page.frameLocator("iframe")
+  await page.goto("/epic-app.html?profile=workspace-route&page=" + encodeURIComponent("#/workspace/domain"))
+  await expect(app.getByRole("link", { name: "Go to Workspace home" })).toHaveAttribute("href", "#/workspace/changes")
+  await app.getByRole("link", { name: "Go to Workspace home" }).click()
+  await expect(app.getByRole("heading", { name: "Changes" })).toBeVisible()
+  await page.goto("/epic-app.html?profile=workspace-route&noReviews&page=" + encodeURIComponent("#/workspace/review/flags"))
+  await expect(app.getByText("Enable the Reviews module to open this page.")).toBeVisible()
+  await expect(app.getByRole("link", { name: "Review", exact: true })).toHaveCount(0)
 })

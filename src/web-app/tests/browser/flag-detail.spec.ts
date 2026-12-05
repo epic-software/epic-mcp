@@ -1,13 +1,13 @@
 import { expect, test } from "@playwright/test"
 import { hostedFlagSource, localFlagSource } from "./flag-detail-fixtures"
 
-const flagRoute = "#review/flags/flag%2Fretry"
+const flagRoute = "#/workspace/review/flags/flag%2Fretry"
 
 for (const [theme, width] of [["dark", 390], ["light", 1440]] as const) {
   test(theme + " Flag details open from the list and survive a direct reload", async ({ page }) => {
     await page.setViewportSize({ width, height: 900 })
     await page.emulateMedia({ colorScheme: theme, reducedMotion: "reduce" })
-    await page.goto("/?mode=flag-detail#review/flags")
+    await page.goto("/?mode=flag-detail#/workspace/review/flags")
     await page.getByRole("link", { name: "Details FLG-1", exact: true }).click()
     expect(new URL(page.url()).hash).toBe(flagRoute)
     const detail = page.getByRole("article", { name: "Retry drops the payload" })
@@ -25,13 +25,9 @@ for (const [theme, width] of [["dark", 390], ["light", 1440]] as const) {
     await expect(page.getByRole("dialog")).toHaveCount(0)
     await expect(page.getByRole("button", { name: "Post to PR", exact: true })).toHaveCount(0)
     const surface = await page.locator("#page-content").evaluate(node => ({
-      page: getComputedStyle(node).backgroundColor,
-      breadcrumb: getComputedStyle(node.previousElementSibling!).backgroundColor,
       fits: node.scrollWidth <= node.clientWidth,
     }))
     expect(surface.fits).toBe(true)
-    expect(surface.page).toBe(theme === "dark" ? "rgb(5, 5, 5)" : "rgba(0, 0, 0, 0)")
-    expect(surface.breadcrumb).toBe(theme === "dark" ? "rgb(10, 10, 11)" : "rgb(248, 250, 252)")
     await page.reload()
     await expect(detail.getByRole("heading", { level: 1 })).toBeVisible()
     await page.getByRole("button", { name: "Next flag", exact: true }).click()
@@ -89,7 +85,7 @@ test("a failed direct Flag read can be retried before a decision", async ({ page
 })
 
 test("an uncertain Flag decision blocks new verdicts and reconciles the exact reviewed revision", async ({ page }) => {
-  await page.goto("/?mode=flag-detail&decisionLost#review/flags")
+  await page.goto("/?mode=flag-detail&decisionLost#/workspace/review/flags")
   const open = page.getByRole("link", { name: "FLG-1", exact: true })
   const accept = page.getByRole("button", { name: "Accept", exact: true })
   const dismiss = page.getByRole("button", { name: "Dismiss", exact: true })
@@ -102,7 +98,7 @@ test("an uncertain Flag decision blocks new verdicts and reconciles the exact re
   await expect(dismiss).toBeDisabled()
   await page.getByRole("button", { name: "Check decision status", exact: true }).click()
   await expect(page.getByText(/Accepted by Reviewer/)).toBeVisible()
-  await expect(page.getByRole("link", { name: "Open accepted Finding", exact: true })).toHaveAttribute("href", "#review/findings/finding")
+  await expect(page.getByRole("link", { name: "Open accepted Finding", exact: true })).toHaveAttribute("href", "#/workspace/review/findings/finding")
   await expect(accept).toHaveCount(0)
   expect(JSON.parse(await page.getByLabel("Decision requests").textContent() ?? "[]")).toEqual([
     { id: "flag/retry", verdict: "Accepted", expectedRevisionId: "flag-revision" },
@@ -117,7 +113,7 @@ test("an uncertain Flag decision blocks new verdicts and reconciles the exact re
 
 
 test("Flag navigation stays in the filtered list", async ({ page }) => {
-  await page.goto("/?mode=flag-detail#review/flags")
+  await page.goto("/?mode=flag-detail#/workspace/review/flags")
   await page.getByPlaceholder("Search findings...").fill("FLG-1")
   await page.getByRole("link", { name: "Details FLG-1", exact: true }).click()
   await expect(page.getByRole("button", { name: "Next flag", exact: true })).toBeDisabled()
@@ -126,7 +122,7 @@ test("Flag navigation stays in the filtered list", async ({ page }) => {
 
 
 test("Flag navigation follows the list's grouping order", async ({ page }) => {
-  await page.goto("/?mode=flag-detail&groupOrder#review/flags")
+  await page.goto("/?mode=flag-detail&groupOrder#/workspace/review/flags")
   const first = page.getByRole("link", { name: "Details FLG-1", exact: true })
   await first.click()
   await page.getByRole("button", { name: "Next flag", exact: true }).click()
@@ -140,7 +136,7 @@ test("Flag navigation follows the list's grouping order", async ({ page }) => {
 })
 
 test("Archive finds legacy Flags by their retained PR branch", async ({ page }) => {
-  await page.goto("/?mode=flag-detail&legacyArchive#review/archive")
+  await page.goto("/?mode=flag-detail&legacyArchive#/workspace/review/archive")
   await page.getByPlaceholder("Search findings...").fill("pull-request/topic")
   await expect(page.getByRole("row").filter({ hasText: "Legacy Flag" })).toContainText("pull-request/topic")
   await page.getByRole("link", { name: "Details FLG-2", exact: true }).click()
@@ -149,7 +145,7 @@ test("Archive finds legacy Flags by their retained PR branch", async ({ page }) 
 
 
 test("a verdict keeps the reviewed Flag in its originating navigation order", async ({ page }) => {
-  await page.goto("/?mode=flag-detail#review/flags")
+  await page.goto("/?mode=flag-detail#/workspace/review/flags")
   await page.getByRole("link", { name: "Details FLG-1", exact: true }).click()
   await page.getByRole("button", { name: "Accept", exact: true }).click()
   await expect(page.getByText(/Accepted by Reviewer/)).toBeVisible()

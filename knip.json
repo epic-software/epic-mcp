@@ -1,0 +1,15 @@
+{
+  "$schema": "./node_modules/knip/schema.json",
+  "ignoreBinaries": ["script"],
+  "workspaces": {
+    ".": {
+      "entry": ["scripts/dev/Trace-WorkspaceMcp.mjs", "scripts/browser/start-mcp-app.d.mts"]
+    },
+    "src/web-app": {
+      "entry": ["tests/browser/epic-app.ts", "tests/browser/finding-quickview.tsx", "tests/browser/flag-refresh.tsx", "tests/browser/requirement-reporter.ts"]
+    },
+    "src/web-ui": {
+      "entry": ["*.d.mts"]
+    }
+  }
+}

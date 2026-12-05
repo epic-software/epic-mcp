@@ -343,7 +343,7 @@ test("quickview controls compose evidence, navigate supplied versions and reset 
   await page.getByRole("button", { name: "Quickview FND-001", exact: true }).click()
   const sheet = page.getByRole("dialog")
   const preview = sheet.getByLabel("Suggested comment preview")
-  await expect(sheet.getByRole("link", { name: "Open finding", exact: true })).toHaveAttribute("href", "#review/findings/FND-001")
+  await expect(sheet.getByRole("link", { name: "Open finding", exact: true })).toHaveAttribute("href", "#/workspace/review/findings/FND-001")
   await expect(sheet.getByText("Current version", { exact: true })).toBeVisible()
   await expect(sheet.getByLabel("Lines:", { exact: true })).toHaveValue("46-47")
   await expect(preview.getByRole("heading", { name: "Related code" })).toBeVisible()

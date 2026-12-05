@@ -1,13 +1,12 @@
 import { AppBridge, PostMessageTransport } from "@modelcontextprotocol/ext-apps/app-bridge"
 import { hostedFlagSource } from "./flag-detail-fixtures"
-import type { Scenario, ScenarioNarrative } from "../../src/designer/scenario-model"
-import type { FindingDetail } from "../../src/lib/review-contracts"
-import { findingHref } from "../../src/lib/finding-navigation"
+import type { Scenario, ScenarioNarrative } from "../../src/features/designer/scenario-model"
+import type { FindingDetail } from "../../src/features/reviews/review-contracts"
+import { findingHref } from "../../src/features/reviews/finding-navigation"
 
 const params = new URLSearchParams(location.search)
 if (params.has("view")) {
-  if (params.get("view") === "index_open") await import("@epic/index-ui/main.tsx")
-  else await import("../../src/main")
+  await import("../../src/main")
 } else {
   const frame = document.createElement("iframe")
   frame.title = "Epic"
@@ -241,6 +240,9 @@ if (params.has("view")) {
         source: "thread", context: workspaceContext, requiresConfirmation: args?.confirmed !== true,
       } }
     }
+    if (name === "workspace_context_link") return { content: [], structuredContent: {
+      workspaceId: args?.workspaceId, source: "thread", context: workspaceContext, requiresConfirmation: false,
+    } }
     if (workspaceRoute && name === "workspace_context_unlink") return { content: [], structuredContent: {
       workspaceId: alpha.id, source: "project", context: workspaceContext,
     } }
@@ -420,16 +422,16 @@ if (params.has("view")) {
       return { content: [], structuredContent: result }
     }
     if (name === "designer_workspace_list") {
-      if (rejectCatalogRefresh) {
-        rejectCatalogRefresh = false
-        return { isError: true, content: [{ type: "text", text: "MOD101: Workspace catalog is unavailable." }] }
-      }
       return { content: [], structuredContent: { workspaces: profile === "designer-only" ? [] : workspaces } }
     }
     if (name === "index_catalog" && params.has("invalidIndexCatalog")) {
       return { content: [], structuredContent: { indexes, folders: [], documents: [] } }
     }
     if (name === "designer_domain_list") {
+      if (rejectCatalogRefresh) {
+        rejectCatalogRefresh = false
+        return { isError: true, content: [{ type: "text", text: "MOD101: Workspace catalog is unavailable." }] }
+      }
       const domains = !designer || params.has("noDesignerContexts") ? []
         : args?.workspaceId === zulu.id ? [{ id: "pricing", name: "GES Pricing", purpose: "Model pricing." }]
         : [
@@ -515,7 +517,7 @@ if (params.has("view")) {
       : workspaceSetup ? { enabledModules: ["workspace"], module: "workspace",
         workspaceEntry: { ...workspaceEntry, context: workspaceContext } }
       : workspaceRoute ? { enabledModules: ["workspace"], module: "workspace",
-        workspaceEntry: { ...openZulu, reviewsAvailable: true, context: workspaceContext, selectionSource: "thread" } }
+        workspaceEntry: { ...openZulu, reviewsAvailable: !params.has("noReviews"), context: workspaceContext, selectionSource: "thread" } }
       : profile === "scoped-workspace" ? { enabledModules: ["workspace", "index"], module: "workspace", workspaceEntry: openZulu }
       : designer ? {
         enabledModules: ["workspace", "index", "designer"], module: "designer", workspaceContext,
@@ -527,15 +529,17 @@ if (params.has("view")) {
           : scoped || profile === "multiple" || guideCatalog ? ["workspace", "index"] : ["index"],
         module: "index", workspaceContext, ...(profile === "scoped-index" && { workspaceId: zulu.id }),
         ...(staleReadonly && { workspaceId: "missing-workspace" }),
-        ...(profile === "linked-index" && { indexWorkspaceId: zulu.id }),
+        ...((standalone || profile === "draft-scope" || profile === "narrow" && !params.has("unlinked")) && { workspaceId: alpha.id }),
+        ...(profile === "linked-index" && { linkedWorkspaceId: zulu.id }),
       }
     await bridge.sendToolInput({ arguments: {} })
-    await bridge.sendToolResult({ content: [], structuredContent })
+    const launchWorkspaces = profile === "designer-only" ? [] : workspaces
+    await bridge.sendToolResult({ content: [], structuredContent: { workspaces: launchWorkspaces, ...structuredContent } })
   }
   const target = frame.contentWindow!
   await bridge.connect(new PostMessageTransport(target, target))
-  const route = lateFinding !== undefined ? findingHref(findingId)
-    : params.has("archiveFlag") ? "#review/flags/archived-flag"
-    : workspaceRoute ? "#repositories/repository/pull-requests/github/owner/repository/number%3A42" : ""
-  frame.src = "./epic-app.html?view=" + (standalone ? "index_open" : "epic_open") + route
+  const route = params.get("page") ?? (lateFinding !== undefined ? findingHref(findingId)
+    : params.has("archiveFlag") ? "#/workspace/review/flags/archived-flag"
+    : workspaceRoute ? "#/workspace/repositories/repository/pull-requests/github/owner/repository/number%3A42" : "")
+  frame.src = "./epic-app.html?view=epic_open" + route
 }

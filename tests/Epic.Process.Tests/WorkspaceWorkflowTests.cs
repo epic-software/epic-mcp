@@ -13,7 +13,7 @@ public sealed class WorkspaceWorkflowTests(ApplicationHost host)
     private McpClient Sut => host.Server.Client;
 
     [Test]
-    [Arguments("index", "indexWorkspaceId")]
+    [Arguments("index", "linkedWorkspaceId")]
     [Arguments("designer", "linkedWorkspaceId")]
     [EpicRequirement("designer-linked-workspace")]
     public async Task OpenEpic_UsesTheWorkspaceLinkedToTheThread(string module, string workspaceProperty, CancellationToken cancellationToken)

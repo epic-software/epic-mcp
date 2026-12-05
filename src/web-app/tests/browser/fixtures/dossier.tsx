@@ -1,10 +1,10 @@
 import { useState } from "react"
-import { DossierEditor } from "@epic/index-ui/dossier-editor.tsx"
-import { DossierUpload, type DossierUploadDraft } from "@epic/index-ui/dossier-upload.tsx"
-import { DossierPanel } from "@epic/index-ui/dossier-panel.tsx"
-import { newDossier, type DossierDraft, type DossierRead } from "@epic/index-ui/dossier-model.ts"
-import type { IndexGateway } from "@epic/index-ui/gateway.ts"
-import { uploadRefused } from "@epic/index-ui/upload-attempt.ts"
+import { DossierEditor } from "../../../src/features/index/dossier-editor.tsx"
+import { DossierUpload, type DossierUploadDraft } from "../../../src/features/index/dossier-upload.tsx"
+import { DossierPanel } from "../../../src/features/index/dossier-panel.tsx"
+import { newDossier, type DossierDraft, type DossierRead } from "../../../src/features/index/dossier-model.ts"
+import type { IndexGateway } from "../../../src/features/index/gateway.ts"
+import { uploadRefused } from "../../../src/features/index/upload-attempt.ts"
 import { catalog, index, indexes, workspace } from "./index-data"
 
 const navigation = { current: workspace, workspaces: [workspace], onSelect() {} }
@@ -49,7 +49,7 @@ export function Dossier() {
     activeIndex={index} indexes={indexes} catalog={catalog} gateway={gateway}
     uploads={new Map()} onUploadChange={() => {}}
     onHome={() => {}} onIndex={() => {}} onSources={() => {}} refreshCatalog={async () => {}} />
-    <button onClick={() => document.querySelector("output")!.textContent = JSON.stringify(saves)}>Inspect saves</button>
+    <button type="button" onClick={() => document.querySelector("output")!.textContent = JSON.stringify(saves)}>Inspect saves</button>
     <output aria-label="Saved baselines" /></>
 }
 

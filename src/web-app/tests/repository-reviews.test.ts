@@ -2,7 +2,7 @@ import assert from "node:assert/strict"
 import { test } from "node:test"
 
 import type { RepositoryReviewCatalog } from "../src/lib/workspace-gateway.ts"
-import { filterRepositoryReviews } from "../src/viewmodels/repository-reviews.ts"
+import { filterRepositoryReviews } from "../src/features/reviews/repository-reviews.ts"
 
 const repositories: RepositoryReviewCatalog[] = [
   {

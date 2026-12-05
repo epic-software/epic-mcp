@@ -1,6 +1,6 @@
 import assert from "node:assert/strict"
 import { test } from "node:test"
-import { mergeReviewMembership } from "../src/lib/review-membership.ts"
+import { mergeReviewMembership } from "../src/features/reviews/review-membership.ts"
 import type { RepositoryReviewCatalog } from "../src/lib/workspace-gateway.ts"
 
 test("review membership requires the checkout and every part of the provider identity", () => {

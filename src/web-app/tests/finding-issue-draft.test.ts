@@ -1,9 +1,9 @@
 import assert from "node:assert/strict"
 import { test } from "node:test"
-import { createFindingIssueDraft } from "../src/lib/finding-issue-draft.ts"
-import { ReviewWriteRejected } from "../src/lib/review-gateway.ts"
-import type { FindingIssueReceipt, FindingIssueTarget, OpenFindingIssue, RepositoryVisibility } from "../src/lib/review-contracts.ts"
-import type { ConcernContentRevisionViewModel } from "../src/viewmodels/findings.ts"
+import { createFindingIssueDraft } from "../src/features/reviews/finding-issue-draft.ts"
+import { ReviewWriteRejected } from "../src/features/reviews/review-gateway.ts"
+import type { FindingIssueReceipt, FindingIssueTarget, OpenFindingIssue, RepositoryVisibility } from "../src/features/reviews/review-contracts.ts"
+import type { ConcernContentRevisionViewModel } from "../src/features/reviews/findings.ts"
 
 const content: ConcernContentRevisionViewModel = {
   id: "revision", repositoryId: "repository", title: "Order handler dereferences null", shortDescription: "The handler reads the order before the null check.",
