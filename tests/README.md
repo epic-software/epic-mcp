@@ -43,7 +43,8 @@
 
 ## Frontend recovery
 
-- Switching Epic modules retains dirty Settings fields through revalidation. The shell shares one theme preference and host context across all modules.
+- Switching Epic modules or leaving the Settings route retains its drafts and pending saves. The form keeps drafts editable during refresh, reconciles untouched fields with the server, and enables a full-form save only after a successful refresh. Dirty-field detection uses the same normalization as saving.
+- The shell shares one theme preference and host context across all modules.
 
 - A confirmed PR comment receipt survives stale detail and write responses. Definite tool rejection shows the reason and leaves the draft editable.
 - A successful Index navigation load clears a previous failure when the module becomes active again. The navigation tool returns workspace and index metadata. Opening sources or recovering an upload lists folders and document metadata only for the selected workspace and index.

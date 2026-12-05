@@ -489,11 +489,31 @@ if (params.has("view")) {
       return { content: [], structuredContent: { dossiers: standalone ? [dossier] : [] } }
     }
     if (profile === "scoped-workspace" && name === "settings_pages_list") return { content: [], structuredContent: {
-      pages: [{ id: "fixture", title: "Test settings", fields: [{ id: "notes", label: "Notes", editor: "multiline", maximumLength: null, readOnly: false }] }],
+      pages: [{ id: "fixture", title: "Test settings", fields: [
+        { id: "notes", label: "Notes", editor: "multiline", maximumLength: null, readOnly: false },
+        { id: "url", label: "Service URL", editor: "url", maximumLength: null, readOnly: false },
+      ] }],
     } }
     if (profile === "scoped-workspace" && name === "settings_page_get") {
-      document.documentElement.dataset.settingsReads = String(Number(document.documentElement.dataset.settingsReads ?? 0) + 1)
-      return { content: [], structuredContent: { notes: "Saved settings" } }
+      const host = document.documentElement.dataset
+      const read = Number(host.settingsReads ?? 0) + 1
+      host.settingsReads = String(read)
+      if (host.settingsRefresh === "held") {
+        await new Promise<void>(resolve => window.addEventListener("release-settings-refresh", () => resolve(), { once: true }))
+      }
+      const values = host.savedSettings ? JSON.parse(host.savedSettings) : { notes: "Saved settings", url: host.settingsRefresh ? "https://fresh.example.test/" : null }
+      return { content: [], structuredContent: values }
+    }
+    if (profile === "scoped-workspace" && name === "settings_page_save") {
+      const host = document.documentElement.dataset
+      host.settingsWrites = String(Number(host.settingsWrites ?? 0) + 1)
+      if (params.has("settingsWriteRace")) {
+        await new Promise<void>(resolve => window.addEventListener("release-settings-save", () => resolve(), { once: true }))
+      }
+      const values = args?.values as Record<string, unknown> | undefined
+      if (!values) throw new Error("Missing settings values")
+      host.savedSettings = JSON.stringify(values)
+      return { content: [], structuredContent: values }
     }
     if (name === "workspace_open" && profile === "recovery") {
       return { isError: true, content: [{ type: "text", text: "Unexpected second attempt to open Workspace." }] }

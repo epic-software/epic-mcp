@@ -1181,3 +1181,48 @@ test("workspace and index navigation wait while a dossier draft is open", { tag:
   const dialog = app.getByRole("dialog", { name: "Create index" })
   await expect(dialog.getByRole("combobox", { name: "Workspace" })).toContainText("Zulu")
 })
+
+test("Settings reconciles untouched fields and retains a pending save across route visits", async ({ page }) => {
+  await page.goto("/epic-app.html?profile=scoped-workspace&settingsWriteRace")
+  const app = page.frameLocator("iframe")
+  const host = page.locator("html")
+  const notes = app.getByRole("textbox", { name: "Notes" })
+  const url = app.getByRole("textbox", { name: "Service URL" })
+  const save = app.getByRole("button", { name: "Save settings" })
+  const route = (hash: string) => app.locator("body").evaluate((_, next) => { location.hash = next }, hash)
+
+  await expect(app.getByRole("combobox", { name: "Epic module" })).toHaveValue("workspace")
+  await route("settings")
+  await expect(notes).toHaveValue("Saved settings")
+  await url.fill("https://edited.example.test/")
+  await url.fill("")
+  await notes.fill("My draft")
+  const previous = Number(await host.getAttribute("data-settings-reads"))
+  await page.evaluate(() => { document.documentElement.dataset.settingsRefresh = "held" })
+  await route("repositories")
+  await expect(notes).toBeHidden()
+  await route("settings")
+  await expect.poll(async () => Number(await host.getAttribute("data-settings-reads"))).toBeGreaterThan(previous)
+  await expect(notes).toHaveValue("My draft")
+  await expect(notes).toBeEditable()
+  await expect(save).toBeDisabled()
+  await page.evaluate(() => {
+    document.documentElement.dataset.settingsRefresh = "released"
+    window.dispatchEvent(new Event("release-settings-refresh"))
+  })
+  await expect(url).toHaveValue("https://fresh.example.test/")
+  await save.click()
+  await expect(host).toHaveAttribute("data-settings-writes", "1")
+
+  await route("repositories")
+  await expect(notes).toBeHidden()
+  await route("settings")
+  await expect(app.getByRole("button", { name: "Saving..." })).toBeDisabled()
+  await expect(notes).toBeDisabled()
+  await expect(host).toHaveAttribute("data-settings-writes", "1")
+  await page.evaluate(() => window.dispatchEvent(new Event("release-settings-save")))
+  await expect(app.getByText("Settings saved.")).toBeVisible()
+  expect(JSON.parse(await host.getAttribute("data-saved-settings") ?? "{}")).toEqual({
+    notes: "My draft", url: "https://fresh.example.test/",
+  })
+})
