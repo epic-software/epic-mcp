@@ -1,7 +1,8 @@
 import assert from "node:assert/strict"
 import { test } from "node:test"
+import { ProtocolErrorCode } from "@modelcontextprotocol/client"
 import { createIndexGateway } from "../src/gateway.ts"
-import { uploadRefusalOutcome } from "../src/upload-attempt.ts"
+import { attemptUpload, uploadRefusalOutcome } from "../src/upload-attempt.ts"
 
 test("the Index gateway calls its own MCP tools and sends the summary request through the host", async () => {
   const input = { workspaceId: "team", shortKey: "research", documentId: "abcdefgh", suggestTitle: true }
@@ -105,17 +106,40 @@ test("both upload tools distinguish refused sends, ruled-out commits and unknown
   }
 })
 
-test("a successful upload must acknowledge the requested operation and destination", async () => {
-  const request = { uploadId: "upload", workspaceId: "team", shortKey: "research", folderId: "folder", fileName: "Evidence.md" }
+test("a first pre-dispatch refusal releases the upload and preserves an already uncertain replay", async () => {
+  const request = { uploadId: "retained", contentBase64: "YQ==" }
+  for (const operation of ["upload", "dossierUpload"] as const) {
+    for (const code of [ProtocolErrorCode.ParseError, ProtocolErrorCode.InvalidRequest,
+      ProtocolErrorCode.MethodNotFound, ProtocolErrorCode.InvalidParams, ProtocolErrorCode.InternalError, "REQUEST_TIMEOUT"]) {
+      const cause = refusal("Host response", code)
+      const deny = () => { throw cause }
+      const gateway = gatewayAnswering([deny, deny])
+      const send = (args: typeof request) => gateway.call(operation, args)
+      const first = await attemptUpload(undefined, async () => request, send)
+      assert.equal(first.status, "failed")
+      assert.equal(first.request, typeof code === "number" && code !== ProtocolErrorCode.InternalError ? undefined : request)
+      assert.equal((first.error as Error).cause ?? first.error, cause)
+      const replay = await attemptUpload(request, async () => assert.fail("Prepared the file again"), send)
+      assert.equal(replay.status, "failed")
+      assert.equal(replay.request, request)
+    }
+  }
+})
+
+test("a successful upload must acknowledge the requested operation, destination and decoded byte count", async () => {
+  const request = { uploadId: "upload", workspaceId: "team", shortKey: "research", folderId: "folder", fileName: "Evidence.md",
+    contentBase64: Buffer.from("é\r\n").toString("base64") }
   const dossierRequest = { dossierId: "dossier", uploadRevisionId: "revision" }
   const receipt = {
     uploadId: request.uploadId, destination: { workspaceId: request.workspaceId, shortKey: request.shortKey },
-    documentId: "document", folderId: request.folderId, originalFileName: request.fileName, size: 12,
+    documentId: "document", folderId: request.folderId, originalFileName: request.fileName, size: 4,
   }
   const dossier = { id: dossierRequest.dossierId, revisionId: dossierRequest.uploadRevisionId, title: "Dossier", description: "" }
   const gateway = gatewayAnswering([
     () => ({ content: [], structuredContent: { receipt: { ...receipt, uploadId: "other" }, created: true } }),
     () => ({ content: [], structuredContent: { receipt: { ...receipt, folderId: "other" }, created: true } }),
+    () => ({ content: [], structuredContent: { receipt: { ...receipt, size: 3 }, created: true } }),
+    () => ({ content: [], structuredContent: { receipt: { ...receipt, size: 8 }, created: false } }),
     () => ({ content: [], structuredContent: { receipt, created: false } }),
     () => ({ content: [], structuredContent: { ...dossier, id: "other" } }),
     () => ({ content: [], structuredContent: { ...dossier, revisionId: "other" } }),
@@ -123,6 +147,13 @@ test("a successful upload must acknowledge the requested operation and destinati
   ])
   await assert.rejects(gateway.call("upload", request), /receipt for a different file upload/)
   await assert.rejects(gateway.call("upload", request), /receipt for a different file upload/)
+  const send = (args: typeof request) => gateway.call("upload", args)
+  const first = await attemptUpload(undefined, async () => request, send)
+  assert.equal(first.status, "failed")
+  assert.equal(first.request, request)
+  const replay = await attemptUpload(first.request, async () => assert.fail("Prepared the file again"), send)
+  assert.equal(replay.status, "failed")
+  assert.equal(replay.request, request)
   assert.deepEqual(await gateway.call("upload", request), { receipt, created: false })
   await assert.rejects(gateway.call("dossierUpload", dossierRequest), /revision for a different dossier upload/)
   await assert.rejects(gateway.call("dossierUpload", dossierRequest), /revision for a different dossier upload/)

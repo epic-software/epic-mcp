@@ -1,7 +1,6 @@
 import { useState } from "react"
 import { IndexApp } from "@epic/index-ui/index-app.tsx"
-import type { IndexGateway } from "@epic/index-ui/gateway.ts"
-import { uploadRefused } from "@epic/index-ui/upload-attempt.ts"
+import { createIndexGateway, type IndexGateway } from "@epic/index-ui/gateway.ts"
 import { catalog, index, workspace } from "./index-data"
 
 export interface UploadOptions {
@@ -27,6 +26,25 @@ function createUploadFixture(options: UploadOptions) {
   const requests: Record<string, unknown>[] = []
   let summaryRequests = 0
   let lastUploadId = ""
+  const transport = createIndexGateway({
+    getHostCapabilities: () => ({}),
+    async sendMessage() { throw new Error("Unexpected message") },
+    async openLink() { throw new Error("Unexpected navigation") },
+    async callServerTool({ arguments: args = {} }) {
+      requests.push(structuredClone(args))
+      lastUploadId = String(args.uploadId)
+      if (options.replay && requests.length === 1) throw new Error("Upload reply was lost.")
+      if (options.replay === "conflict" && requests.length === 2)
+        return { isError: true, content: [{ type: "text", text: "A document with that filename already exists in this folder." }],
+          structuredContent: { writeOutcome: "NotCommitted" } }
+      const size = atob(String(args.contentBase64)).length
+      return { content: [], structuredContent: { receipt: {
+        uploadId: args.uploadId, destination: { workspaceId: workspace.id, shortKey: index.shortKey },
+        documentId: uploaded.id, folderId: primaryFolder.id, originalFileName: args.fileName,
+        size: options.replay === "size" && requests.length === 2 ? size + 1 : size,
+      }, created: false } }
+    },
+  })
   const uploadGateway = {
     async call(operation: string, args: Record<string, unknown> = {}) {
       if (operation === "catalog") {
@@ -35,15 +53,7 @@ function createUploadFixture(options: UploadOptions) {
       }
       if (operation === "dossiers") return { dossiers: [] }
       if (operation === "read") return { markdown: args.shortKey === otherIndex.shortKey ? "Foreign bytes" : "Source bytes" }
-      if (operation === "upload") {
-        requests.push(structuredClone(args))
-        lastUploadId = String(args.uploadId)
-        if (options.replay && requests.length === 1) throw new Error("Upload reply was lost.")
-        if (options.replay === "conflict" && requests.length === 2)
-          throw uploadRefused("A document with that filename already exists in this folder.", "NotCommitted")
-        return { receipt: { uploadId: args.uploadId, destination: { workspaceId: workspace.id, shortKey: index.shortKey },
-          documentId: uploaded.id, folderId: primaryFolder.id, originalFileName: uploaded.originalFileName, size: 8 }, created: false }
-      }
+      if (operation === "upload") return transport.call("upload", args)
       throw new Error("Unexpected upload operation " + operation)
     },
     canMessage: true,

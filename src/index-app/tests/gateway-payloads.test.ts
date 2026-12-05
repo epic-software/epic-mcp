@@ -60,6 +60,7 @@ const operations: Record<string, (gateway: Gateway) => Promise<unknown>> = {
   index_folder_create: gateway => gateway.call("createFolder"),
   index_upload: gateway => gateway.call("upload", {
     uploadId: "upload", workspaceId: index.workspaceId, shortKey: index.shortKey, folderId: folder.id, fileName: "Evidence.md",
+    contentBase64: Buffer.from("Evidence").toString("base64"),
   }),
   index_document_summary_request: gateway => gateway.call("requestSummary"),
   index_document_summary_status: gateway => gateway.call("summaryStatus"),
