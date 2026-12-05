@@ -14,7 +14,7 @@ export interface FindingIssueActions {
   receipts: readonly FindingIssueReceipt[]
   onReadIssueTarget(id: string): Promise<FindingIssueTarget>
   onOpenIssue(command: OpenFindingIssue): Promise<FindingIssueReceipt>
-  onReadIssueAttempts(id: string): Promise<readonly FindingIssueReceipt[]>
+  onReadIssueAttempts(id: string, signal?: AbortSignal): Promise<readonly FindingIssueReceipt[]>
 }
 
 const audience = { Private: "People with access to this repository", Internal: "Enterprise members", Public: "Everyone" }
@@ -31,7 +31,7 @@ export function FindingIssueDialog(props: FindingIssueActions & { detail: Findin
     let previous: OpenFindingIssue | null = null
     try { previous = JSON.parse(sessionStorage.getItem(key) ?? "null") } catch { /* Storage is optional in embedded hosts. */ }
     return createFindingIssueDraft({ findingId: detail.finding.id, content: detail.content, previous,
-      readTarget: id => latest.current.onReadIssueTarget(id), readAttempts: id => latest.current.onReadIssueAttempts(id),
+      readTarget: id => latest.current.onReadIssueTarget(id), readAttempts: (id, signal) => latest.current.onReadIssueAttempts(id, signal),
       publish: command => latest.current.onOpenIssue(command),
       remember(command) {
         try {
@@ -41,6 +41,7 @@ export function FindingIssueDialog(props: FindingIssueActions & { detail: Findin
       },
     })
   }, [detail.finding.id, detail.content.id])
+  useEffect(() => draft.cancelHistoryRead, [draft])
   const state = useSyncExternalStore(draft.subscribe, draft.snapshot)
   const sending = state.phase === "sending"
   const repositoryUrl = state.repositoryUrl ?? state.target?.webUrl

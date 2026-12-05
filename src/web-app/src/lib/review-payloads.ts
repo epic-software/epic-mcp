@@ -40,9 +40,15 @@ const findingSummary = shape<FindingSummary>({
   updatedAt: text,
 })
 
-export const flagDecisionReceipt = shape<FlagDecisionReceipt>({
+const decisionReceipt = shape<FlagDecisionReceipt>({
   flagId: text, verdict: flagVerdict, findingId: nullable(text), decidedBy: text, decidedAt: text,
 })
+
+export const flagDecisionReceipt: Parser<FlagDecisionReceipt> = (value, path) => {
+  const receipt = decisionReceipt(value, path)
+  if (receipt.verdict === "Accepted") text(receipt.findingId, path ? path + ".findingId" : "findingId")
+  return receipt
+}
 
 const flagSummary = shape<FlagSummary>({
   id: text,
