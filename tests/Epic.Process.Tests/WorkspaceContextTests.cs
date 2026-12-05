@@ -23,7 +23,7 @@ public sealed class WorkspaceContextTests
         Guid second;
 
         // Assert
-        await using (ServerProcess server = await ServerProcess.StartAsync("workspace", Sut, extra: environment))
+        await using (ServerProcess server = await ServerProcess.StartAsync("workspace", Sut, extra: environment, capabilities: ServerProcess.AppsClient))
         {
             first = await Create(server, "First");
             second = await Create(server, "Second");
@@ -68,12 +68,10 @@ public sealed class WorkspaceContextTests
         await using ServerProcess server = await ServerProcess.StartAsync("workspace", Sut, extra: new() { ["MCP_ALLOWED_ACTIONS"] = allowed });
 
         // Act
-        CallToolResult result = await server.Client.CallToolAsync(tool, new Dictionary<string, object?>
-        {
-            ["workspaceId"] = Guid.NewGuid(),
-            ["scope"] = "thread",
-            ["context"] = Context("thread")
-        });
+        Dictionary<string, object?> arguments = tool == "workspace_context_resolve"
+            ? new() { ["context"] = Context("thread") }
+            : new() { ["workspaceId"] = Guid.NewGuid(), ["scope"] = "thread", ["context"] = Context("thread") };
+        CallToolResult result = await server.Client.CallToolAsync(tool, arguments);
 
         // Assert
         await Assert.That(result.IsError).IsTrue();
@@ -93,7 +91,7 @@ public sealed class WorkspaceContextTests
         Dictionary<string, object?> Edit(object values) => new() { ["pageId"] = "workspace.context", ["values"] = values };
 
         // Assert
-        await using (ServerProcess server = await ServerProcess.StartAsync("workspace", Sut, extra: environment))
+        await using (ServerProcess server = await ServerProcess.StartAsync("workspace", Sut, extra: environment, capabilities: ServerProcess.AppsClient))
         {
             first = await Create(server, "First");
             second = await Create(server, "Second");
@@ -110,7 +108,7 @@ public sealed class WorkspaceContextTests
                 await Assert.That((await server.Client.CallToolAsync("settings_page_save", Edit(invalid))).IsError).IsTrue();
             }
         }
-        await using (ServerProcess server = await ServerProcess.StartAsync("workspace", Sut, extra: environment))
+        await using (ServerProcess server = await ServerProcess.StartAsync("workspace", Sut, extra: environment, capabilities: ServerProcess.AppsClient))
         {
             await Assert.That((await Call(server, "settings_page_get", new() { ["pageId"] = "workspace.context" })).GetProperty("askBeforeLinking").GetBoolean()).IsTrue();
             var unlinkedContext = new { authority = "unlinked/account", threadId = "first", projectId = "unlinked-project" };
@@ -152,7 +150,7 @@ public sealed class WorkspaceContextTests
             await AssertOpened(await Open(server, "new"), second, "project");
         }
         environment["MCP_ALLOWED_ACTIONS"] = "workspace.read";
-        await using ServerProcess readOnly = await ServerProcess.StartAsync("workspace", Sut, extra: environment);
+        await using ServerProcess readOnly = await ServerProcess.StartAsync("workspace", Sut, extra: environment, capabilities: ServerProcess.AppsClient);
         await Assert.That((await Call(readOnly, "settings_page_get", new() { ["pageId"] = "workspace.context" })).GetProperty("askBeforeLinking").GetBoolean()).IsFalse();
         await Assert.That((await readOnly.Client.CallToolAsync("settings_page_save", Edit(new { askBeforeLinking = true }))).IsError).IsTrue();
     }

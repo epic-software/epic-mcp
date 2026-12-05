@@ -20,7 +20,11 @@ const extensions = new Map(Object.entries({
   html: "xml", xml: "xml", csproj: "xml", sql: "sql", py: "python", sh: "bash", bash: "bash",
 }))
 
-export function highlightCode(path, language, lines) {
+export interface CodeToken { text: string; className: string }
+
+type Child = ReturnType<typeof highlighter.highlight>["children"][number]
+
+export function highlightCode(path: string, language: string, lines: readonly string[]): CodeToken[][] {
   const declared = language.trim().toLowerCase().replace(/^c#$/, "csharp")
   const extension = path.split(/[./\\]/).at(-1)?.toLowerCase() ?? ""
   const inferred = extensions.get(extension)
@@ -30,13 +34,13 @@ export function highlightCode(path, language, lines) {
   if (!grammar || !highlighter.registered(grammar)) return plain()
 
   try {
-    const result = [[]]
+    const result: CodeToken[][] = [[]]
     const tree = highlighter.highlight(grammar, lines.join("\n"))
-    function append(node, classes) {
+    function append(node: Child, classes: string) {
       if (node.type === "text") {
         node.value.split("\n").forEach((text, index) => {
           if (index > 0) result.push([])
-          if (text) result.at(-1).push({ text, className: classes })
+          if (text) result[result.length - 1].push({ text, className: classes })
         })
       } else if (node.type === "element") {
         const own = node.properties.className

@@ -69,6 +69,8 @@
 
 ## Host and workspace contracts
 
+- `mcp-app-only-tools` keeps app-only tools out of discovery and refuses their direct calls for clients that do not advertise MCP Apps support. Clients with support receive the declared model and app visibility. Visibility does not grant capabilities. [Visibility tests](Epic.UnitTests/AppToolVisibilityTests.cs) · [Wire contracts](Epic.ContractTests/ToolBoundaryTests.cs)
+- `mcp-argument-errors` reports correctable argument shape failures before dispatch without repeating values. Calls compatible with the binder, including alternate enum spellings the converter accepts, reach the tool. A pre-dispatch refusal carries the Rejected outcome unless the tool declares a structured output schema. Unknown tools keep the SDK protocol error. [Argument tests](Epic.UnitTests/ToolArgumentsTests.cs) · [Wire contracts](Epic.ContractTests/ToolBoundaryTests.cs)
 - The HTTP UI uses the single loopback endpoint selected by its host setting. Published tests cover inherited listener configuration.
 - The registered Workspace open and create tools pass request cancellation through to registration storage.
 - Workspace catalog access reports database read failures as unavailable and identifies invalid retained registrations separately. Reviews translates both to its unavailable outcome.
@@ -98,6 +100,8 @@
 
 ## Prepared packages and IDE runs
 
+- Run `./epic.ps1 publish -Output artifacts/browser-package`, set `EPIC_PACKAGED_BROWSER_HOST` to that package's `Epic.Mcp.Host.dll`, and run `npm run test:published --workspace workspace-shell` to check the packaged Index in Chromium.
+
 - Run `./epic.ps1 test -Suite integration` first. The command prints its run directory.
 - Set `EPIC_TEST_PACKAGE_ROOT` to that run's absolute `packages` path in the test runner environment.
 - Select the matching build configuration. Run the selected process cases from the IDE, or use `dotnet test --project tests/Epic.Process.Tests/Epic.Process.Tests.csproj --no-build`.
@@ -115,7 +119,7 @@
 | `artifacts/integration/<run-id>/work/` | Isolated databases, workspaces, shutdown evidence and host logs. |
 | `artifacts/integration/<run-id>/packages/` | The prepared production and fixture packages, plus preparation metadata. |
 
-- CI runs integration on Windows and Ubuntu in parallel with the default .NET jobs. Frontend and browser jobs remain separate.
+- CI runs integration on Windows and Ubuntu in parallel with the default .NET jobs. Frontend and browser jobs remain separate. The Ubuntu browser job also opens the published Index over the stdio bridge and renders an uploaded diagram using its packaged resource.
 - Integration participates in the existing reusable verification workflow. Release packaging waits for that workflow to succeed.
 - CI retains timings, logs and TRX results for every integration run, plus workspaces on failure. Local run directories remain available for diagnosis and IDE execution.
 - Reviews business requirements remain in their existing canonical catalog. Method-level requirement metadata follows each case to its owning suite.

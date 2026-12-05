@@ -280,16 +280,19 @@ internal sealed class WireFixture : IAsyncDisposable
     /// Starts a host for the selected module and connects the client through its production tool registration.
     /// </summary>
     /// <remarks>Reviews uses local-only hosted verification. Supply <paramref name="source"/> or <paramref name="origins"/>
-    /// to substitute the pull request or Git origin boundary for a case.</remarks>
+    /// to substitute the pull request or Git origin boundary for a case. The host applies the production tool boundary;
+    /// supply <paramref name="capabilities"/> to connect as a client that declares them, such as MCP Apps support.</remarks>
     /// <returns>A started fixture whose host, client and database the caller owns through <see cref="DisposeAsync"/>.</returns>
-    internal static async Task<WireFixture> StartAsync(IMcpModule module, IPullRequestQueryService? source = null, IGitOriginQueryService? origins = null)
+    internal static async Task<WireFixture> StartAsync(IMcpModule module, IPullRequestQueryService? source = null, IGitOriginQueryService? origins = null,
+        ClientCapabilities? capabilities = null)
     {
         var input = new Pipe();
         var output = new Pipe();
         HostApplicationBuilder builder = Host.CreateApplicationBuilder();
         builder.Logging.ClearProviders();
         builder.Services.AddSingleton<ICapabilityAuthorization>(new Epic.Mcp.Host.CapabilityAuthorization(null));
-        IMcpServerBuilder mcp = builder.Services.AddMcpServer().WithStreamServerTransport(input.Reader.AsStream(), output.Writer.AsStream());
+        IMcpServerBuilder mcp = builder.Services.AddMcpServer().WithStreamServerTransport(input.Reader.AsStream(), output.Writer.AsStream())
+            .WithToolBoundary();
         var storage = new TemporaryDirectory();
         string path = Path.Combine(storage.Path, module.Id + ".db");
         if (module is Epic.Modules.Reviews.ReviewsModule)
@@ -337,7 +340,7 @@ internal sealed class WireFixture : IAsyncDisposable
         await host.StartAsync();
         using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(10));
         fixture.Client = await McpClient.CreateAsync(new StreamClientTransport(input.Writer.AsStream(), output.Reader.AsStream()),
-            cancellationToken: timeout.Token);
+            new McpClientOptions { Capabilities = capabilities }, cancellationToken: timeout.Token);
         return fixture;
     }
 

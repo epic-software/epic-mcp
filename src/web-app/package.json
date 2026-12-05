@@ -8,7 +8,8 @@
     "test": "node --test \"tests/*.test.ts\"",
     "build": "tsc --noEmit && vite build && node ../../scripts/build/Build-Mermaid.mjs dist-mcp",
     "typecheck": "tsc --noEmit",
-    "test:browser": "node ../../scripts/build/Build-Mermaid.mjs dist-mcp && playwright test --list --reporter=./tests/browser/requirement-reporter.ts && playwright test"
+    "test:browser": "node ../../scripts/build/Build-Mermaid.mjs dist-mcp && playwright test --list --reporter=./tests/browser/requirement-reporter.ts && playwright test",
+    "test:published": "playwright test --config playwright.published.config.ts"
   },
   "engines": {
     "node": ">=24.0.0"

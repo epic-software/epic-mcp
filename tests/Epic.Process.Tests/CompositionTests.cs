@@ -32,7 +32,7 @@ public sealed class CompositionTests
     public async Task Start_SelectedComposition_ExposesMatchingDiscoveryAndCapabilities(string selection, string[] modules)
     {
         // Arrange
-        await using ServerProcess server = await ServerProcess.StartAsync(selection, Sut);
+        await using ServerProcess server = await ServerProcess.StartAsync(selection, Sut, capabilities: ServerProcess.AppsClient);
 
         JsonElement probe = await server.ProbeAsync();
 

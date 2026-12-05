@@ -1,7 +1,7 @@
 import { Client } from "@modelcontextprotocol/client"
 import { StdioClientTransport } from "@modelcontextprotocol/client/stdio"
 import { rolldown } from "rolldown"
-import { startMcpApp } from "../../scripts/browser/start-mcp-app.mjs"
+import { startMcpApp } from "../../scripts/browser/start-mcp-app.mts"
 
 const designer = process.argv[3] === "designer"
 const context = process.env.EPIC_WORKSPACE_CONTEXT ? { context: JSON.parse(process.env.EPIC_WORKSPACE_CONTEXT) } : {}

@@ -27,6 +27,21 @@ public static class ToolResults
     /// <param name="message">Caller-readable message.</param>
     /// <returns>An error result with one text block.</returns>
     public static CallToolResult Error(string message) => new() { IsError = true, Content = [new TextContentBlock { Text = message }] };
+
+    /// <summary>
+    /// Returns a failure for a call whose current attempt was refused before it could commit.
+    /// </summary>
+    /// <param name="message">Caller-readable reason for the refusal.</param>
+    /// <returns>
+    /// An error result with one text block whose structured content states <c>writeOutcome: "Rejected"</c>, so a
+    /// caller can distinguish a refusal from an unknown outcome of this attempt.
+    /// </returns>
+    public static CallToolResult Rejected(string message) => new()
+    {
+        IsError = true,
+        Content = [new TextContentBlock { Text = message }],
+        StructuredContent = JsonSerializer.SerializeToElement(new { writeOutcome = "Rejected" }, ModuleContract.Json)
+    };
 }
 
 /// <summary>
