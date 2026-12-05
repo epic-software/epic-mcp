@@ -50,7 +50,7 @@
 ## Update guarantees and recovery
 
 - Download, checksum and bundle validation finish before activation.
-- The Windows installer checks the Authenticode signature of every Epic binary before it runs the packaged database tool. Each needs a valid, timestamped signature and all must name one publisher, which the installer prints. It does not compare that publisher with a fixed identity yet. Third-party files in the bundle are covered by the checksum only. Linux and macOS archives carry no publisher signature.
+- The Windows installer checks the Authenticode signature of every Epic binary before it runs the packaged database tool. Each needs a valid, timestamped signature from the publisher the installer names. Third-party files in the bundle are covered by the checksum only. Linux and macOS archives carry no publisher signature.
 - Database preparation runs against a SQLite backup in a temporary directory beside the database. A migration failure leaves the active database unchanged.
 - Source updates also initialize MCP and check Workspace, Reviews and Index against that candidate database.
 - Activation replaces the database and then the binary directory or development pointer. A caught activation failure restores the previous files.

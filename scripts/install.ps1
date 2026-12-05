@@ -187,16 +187,16 @@ try {
     }
     # The checksum comes from the same release as the archive, so it does not prove who built it.
     # The release pipeline signs every Epic binary (scripts/release/Get-EpicPackageFiles.ps1). Check them before one runs.
-    $publishers = @{}
+    # The signing job reads this publisher from here and refuses to release a bundle signed by another one.
+    $publisher = 'CN=Dimaros B.V., O=Dimaros B.V., L=Utrecht, S=Utrecht, C=NL'
     foreach ($binary in Get-ChildItem -LiteralPath $contents -Recurse -File -Force | Where-Object { $_.Name -match '^Epic\..+\.(dll|exe)$' }) {
       $signature = Get-AuthenticodeSignature -LiteralPath $binary.FullName
       $problem = if ($signature.Status -ne 'Valid' -or -not $signature.SignerCertificate) { "has no valid Authenticode signature ($($signature.Status))" }
         elseif (-not $signature.TimeStamperCertificate) { 'has a signature without a timestamp' }
+        elseif ($signature.SignerCertificate.Subject -cne $publisher) { "is signed by another publisher ($($signature.SignerCertificate.Subject))" }
       if ($problem) { throw "Signature verification failed: $($binary.Name) $problem. Nothing from the download was run." }
-      $publishers[$signature.SignerCertificate.Subject] = $true
     }
-    if ($publishers.Count -ne 1) { throw 'Signature verification failed: the Epic binaries are signed by more than one publisher. Nothing from the download was run.' }
-    Write-Host "Signed by: $($publishers.Keys)"
+    Write-Host "Signed by: $publisher"
     [IO.File]::WriteAllText((Join-Path $contents 'VERSION'), $Version + "`r`n")
     [IO.File]::WriteAllText((Join-Path $contents 'DATABASE'), $Database + "`r`n")
     Write-Host '[3/4] Preparing a database copy. Stop all clients using Epic before updating.'
