@@ -1,7 +1,7 @@
 import assert from "node:assert/strict"
 import { createHash } from "node:crypto"
 import { spawnSync } from "node:child_process"
-import { cpSync, existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, rmSync, symlinkSync, writeFileSync } from "node:fs"
+import { chmodSync, cpSync, existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, rmSync, statSync, symlinkSync, writeFileSync } from "node:fs"
 import { tmpdir } from "node:os"
 import { dirname, join, resolve } from "node:path"
 import { DatabaseSync } from "node:sqlite"
@@ -225,6 +225,12 @@ printf '%s\\n' "$@" > ${quote(claudeArgs)}
   }
   console.log("Passed POSIX terminal client menu, detection, manual fallback, skip, registration and no-clobber checks.")
 }
+// Windows file systems do not carry POSIX modes, so the mode checks run on POSIX hosts only.
+const checksModes = process.platform !== "win32"
+function privateToUser(...paths) {
+  if (!checksModes) return
+  for (const path of paths) assert.equal(statSync(path).mode & 0o077, 0, `${path} is open to other users`)
+}
 function preserved(previousHash) {
   assert.equal(hash(database), previousHash)
   assert.equal(readFileSync(join(current, "marker"), "utf8").trim(), "previous")
@@ -244,10 +250,14 @@ try {
     writeText(join(fixture, "libe_sqlite3.so"), "fixture native marker\n")
   }
   archive()
+  // Start from a permissive umask so the private modes below come from the installer.
+  if (checksModes) process.umask(0o022)
   run({ EPIC_DATABASE: posix(join(current, "epic.db")) }, /outside the epic-mcp installation directory/)
   run()
   assert.equal(readFileSync(join(current, "VERSION"), "utf8").trim(), state.version)
   assert(existsSync(database))
+  privateToUser(base, current, dirname(database), database)
+  if (checksModes) assert.equal(statSync(join(current, "Epic.Mcp.Host")).mode & 0o100, 0o100, "The host is not executable.")
   checkClientSetup()
   if (process.platform === "linux") checkClientMenu()
   const alternate = join(root, "alternate.db")
@@ -286,11 +296,17 @@ try {
   run({ EPIC_DATABASE: posix(future) }, /schema|migration/i)
   assert.equal(hash(future), futureHash)
   preserved(previousHash)
+  // An installation made before the installer set a umask is open to other users. The update closes it.
+  if (checksModes) {
+    chmodSync(base, 0o755)
+    chmodSync(database, 0o644)
+  }
   run()
   assert.equal(readFileSync(join(current, "VERSION"), "utf8").trim(), state.version)
   const backups = readdirSync(dirname(database)).filter(file => file.startsWith("epic.db.previous-"))
   assert.equal(backups.length, 1)
   assert.equal(hash(join(dirname(database), backups[0])), previousHash)
+  privateToUser(base, current, database, join(dirname(database), backups[0]))
   run({}, undefined, ["--beta"])
   assert.equal(readFileSync(join(current, "VERSION"), "utf8").trim(), "v0.0.3-beta.101")
   run({}, undefined, ["--version", "main-45-1"])
@@ -303,7 +319,8 @@ try {
   state.stableTransportError = true
   assert.doesNotMatch(run({}, /Could not reach GitHub/), /opt in/)
   assert.equal(readFileSync(join(current, "VERSION"), "utf8").trim(), "main-45-1")
-  console.log("Passed POSIX installer: release selection, setup, client registration output and config preservation, no-op, checksum, incomplete package, activation rollback, install lock, corrupt database, update and retained backup.")
+  console.log("Passed POSIX installer: release selection, setup, client registration output and config preservation, no-op, checksum, incomplete package, activation rollback, install lock, corrupt database, update and retained backup."
+    + (checksModes ? " Installed files, the database and its backup are private to the user." : ""))
 } finally {
   assert.equal(dirname(root), resolve(tmpdir()))
   assert.match(root.split(/[\\/]/).at(-1), /^epic-installer-/)

@@ -39,6 +39,7 @@ If you already use Epic on this Mac, follow [the update instructions](#update-an
 ```sh
 (
   set -e
+  umask 077
   test -n "$install_dir"
   command -v codex >/dev/null
   if codex mcp get epic >/dev/null 2>&1 || codex mcp get epic-macos-check >/dev/null 2>&1; then
