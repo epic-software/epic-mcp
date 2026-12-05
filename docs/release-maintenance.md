@@ -18,7 +18,7 @@ This page is for maintainers. To install Epic, start with the [quick start](../R
 2. Configure OIDC federation for the release environment. Use the subject format `repo:<owner>/<repository>:environment:production` and the audience `api://AzureADTokenExchange`. Restrict the `production` environment to the release branch and follow your deployment approval policy.
 3. Set `SIGNING_AZURE_CLIENT_ID`, `SIGNING_AZURE_TENANT_ID`, and `SIGNING_AZURE_SUBSCRIPTION_ID` on the environment. Configure the signing endpoint, account, and certificate profile for your deployment. No client secret is needed.
 
-Pin each action in the Windows signing job to a reviewed commit SHA so mutable tags cannot change the job that holds signing credentials. GitHub Actions signs Epic-owned Windows binaries. Third-party binaries retain their original signatures. Microsoft Artifact Signing does not provide Apple Developer ID signing or notarization.
+Pin each action in the release workflows to a reviewed commit SHA so mutable tags cannot change the steps that build, sign or publish packages. GitHub Actions signs Epic-owned Windows binaries. Third-party binaries retain their original signatures. Microsoft Artifact Signing does not provide Apple Developer ID signing or notarization.
 
 ## Configure release publishing
 

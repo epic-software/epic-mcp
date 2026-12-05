@@ -1,5 +1,5 @@
 import assert from "node:assert/strict"
-import { mkdtemp, rmdir, unlink, writeFile } from "node:fs/promises"
+import { mkdtemp, rm, rmdir, unlink, writeFile } from "node:fs/promises"
 import { request, type IncomingHttpHeaders } from "node:http"
 import { tmpdir } from "node:os"
 import { join } from "node:path"
@@ -72,31 +72,61 @@ test("the browser launcher rejects a missing UI override before starting the hos
   } finally { await rmdir(directory) }
 })
 
-test("the browser launcher serves the HTML override captured at startup", async () => {
+async function withUiOverride(run: (uiPath: string, viewUrl: string) => Promise<void>) {
   const directory = await mkdtemp(join(tmpdir(), "epic-launcher-"))
   const uiPath = join(directory, "workspace.html")
-  const html = "<p>Checkout HTML override</p>\r\n"
-  await writeFile(uiPath, html, "utf8")
   try {
+    await writeFile(uiPath, "<p>Checkout HTML override</p>\r\n", "utf8")
     const launch = await startMcpApp({ publishedHost: "Epic.Mcp.Host.dll", title: "Epic test", modules: "workspace",
       launchers: [{ name: "app_open" }], uiPath, Client: FakeClient, StdioClientTransport: FakeTransport,
       rolldown: fakeRolldown, bridgeEntry: import.meta.url })
     try {
-      await writeFile(uiPath, "<p>Changed after launch</p>", "utf8")
       const host = await send(launch.url)
-      const view = /data-view-url="([^"]+)"/.exec(host.body)?.[1]
-      assert.ok(view)
-
-      const response = await send(view)
-
-      assert.equal(response.status, 200)
-      assert.equal(response.headers["content-type"], "text/html; charset=utf-8")
-      assert.equal(response.body, html)
+      const viewUrl = /data-view-url="([^"]+)"/.exec(host.body)?.[1]
+      assert.ok(viewUrl)
+      await run(uiPath, viewUrl)
     } finally { await launch.stop() }
   } finally {
-    await unlink(uiPath)
+    await rm(uiPath, { force: true })
     await rmdir(directory)
   }
+}
+
+test("the browser launcher serves a rebuilt HTML override on reload", async () => {
+  await withUiOverride(async (uiPath, viewUrl) => {
+    assert.equal((await send(viewUrl)).body, "<p>Checkout HTML override</p>\r\n")
+    const rebuilt = "<p>Rebuilt HTML override</p>\r\n"
+    await writeFile(uiPath, rebuilt, "utf8")
+
+    const response = await send(viewUrl)
+
+    assert.equal(response.status, 200)
+    assert.equal(response.headers["content-type"], "text/html; charset=utf-8")
+    assert.equal(response.body, rebuilt)
+    assert.equal(response.headers["cache-control"], "no-store")
+  })
+})
+
+test("the browser launcher reports an override temporarily missing during a rebuild", async () => {
+  await withUiOverride(async (uiPath, viewUrl) => {
+    await unlink(uiPath)
+
+    const response = await send(viewUrl)
+
+    assert.equal(response.status, 503)
+    assert.equal(response.headers["content-type"], "text/plain; charset=utf-8")
+    assert.equal(response.body, "The UI override is temporarily unavailable.")
+    await writeFile(uiPath, "<p>Completed rebuild</p>", "utf8")
+    assert.equal((await send(viewUrl)).body, "<p>Completed rebuild</p>")
+  })
+})
+
+test("stopping the browser launcher releases its signal handlers", async () => {
+  const before = [process.listenerCount("SIGINT"), process.listenerCount("SIGTERM")]
+
+  await withUiOverride(async () => {})
+
+  assert.deepEqual([process.listenerCount("SIGINT"), process.listenerCount("SIGTERM")], before)
 })
 
 test("the browser launcher gives its bridge token only to the keyed link it printed", async () => {
