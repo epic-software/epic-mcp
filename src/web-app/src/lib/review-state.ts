@@ -149,9 +149,13 @@ export function createReviewState() {
       const issueHistory = owned.publicationHistoryUnavailable?.issues ? state.findingDetails[owned.summary.id]?.issues ?? [] : owned.issues
       const comments = mergeComments(owned.comments ?? [], readVersion)
       const publications = findingComments(owned.summary.id, comments)
-      const knownIssues = Object.values(state.issues).filter(issue => issue.findingId === owned.summary.id)
+      const issueReceipts = { ...state.issues }
+      for (const issue of owned.issues) {
+        if (issue.status === "Opened") issueReceipts[issue.operationKey] = issue
+      }
+      const knownIssues = Object.values(issueReceipts).filter(issue => issue.findingId === owned.summary.id)
       const issues = [...new Map([...knownIssues, ...issueHistory, ...knownIssues.filter(issue => issue.status === "Opened")].map(issue => [issue.operationKey, issue])).values()]
-      update({ comments, snapshot: withCommentSummaries(comments),
+      update({ comments, issues: issueReceipts, snapshot: withCommentSummaries(comments),
         findingDetails: { ...state.findingDetails, [owned.summary.id]: { ...owned, summary: findingSummary(owned.summary, comments),
           comments: publications, issues } } })
       return owned.publicationHistoryUnavailable?.comments ? undefined

@@ -12,7 +12,10 @@ export function useQuickviewDetail<T>(id: string | undefined, readDetail: (kind:
       const controller = new AbortController()
       currentRead = controller
       const signal = external ? AbortSignal.any([controller.signal, external]) : controller.signal
-      return { result: readDetail("Finding", id, signal), signal }
+      const result = readDetail("Finding", id, signal).then(() => {
+        if (!signal.aborted) setError("")
+      })
+      return { result, signal }
     }
     retry.current = signal => load(signal).result
     setError("")

@@ -74,6 +74,7 @@ function Quickview() {
     if (params.has("error")) throw new Error("Evidence unavailable")
     if (id !== "FND-001") return
     const read = ++commentHistoryReads.current
+    if (read === 1 && params.has("initialHistoryReadFails")) throw new Error("First history read failed")
     if (read === 2 && params.has("historyRetryRace")) {
       try {
         await new Promise<void>(resolve => window.addEventListener("release-comment-history-retry", () => resolve(), { once: true }))
