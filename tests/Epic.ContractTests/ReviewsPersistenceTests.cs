@@ -367,8 +367,17 @@ public sealed class ReviewsPersistenceTests : IDisposable
         SqliteFindingStorageService repository = await Sut;
         var service = new FindingService(repository, ReviewAdapters.Catalog(new ContextFactory(_directory)), TimeProvider.System);
         Reviews.Contracts.Findings.FindingResponse finding = await service.RegisterAsync(Request, Token);
-        var foreignRepository = Guid.NewGuid();
+        // The two repositories share a four-digit suffix. Both must still have a workspace association.
+        var foreignRepository = new Guid("20000000-0000-0000-0000-000000000001");
         await CatalogSeed.EnsureRepositoryAsync(Path.Combine(_directory.Path, "reviews.db"), foreignRepository, Token);
+        await using (EpicDbContext seedContext = Context(_directory))
+        {
+            int checkouts = await seedContext.Database.SqlQuery<int>($"""
+                SELECT count(*) AS Value FROM WorkspaceRepositories
+                WHERE WorkspaceId = {CatalogSeed.Workspace.ToString("D")}
+                """).SingleAsync(Token);
+            await Assert.That(checkouts).IsEqualTo(2);
+        }
         await service.RegisterAsync(Request with
         {
             OperationKey = "foreign-repository-operation",

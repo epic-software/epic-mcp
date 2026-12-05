@@ -1,5 +1,8 @@
 import assert from "node:assert/strict"
+import { randomUUID } from "node:crypto"
 import { request, type IncomingHttpHeaders } from "node:http"
+import { tmpdir } from "node:os"
+import { join } from "node:path"
 import { test } from "node:test"
 
 import { startMcpApp } from "../../../scripts/browser/start-mcp-app.mjs"
@@ -43,6 +46,16 @@ function send(url: string, options: { method?: string; headers?: Record<string, 
     outgoing.end(options.body)
   })
 }
+
+test("the browser launcher rejects a missing UI override before starting the host", async () => {
+  class UnstartedClient {
+    constructor() { throw new Error("The host must not start") }
+  }
+  await assert.rejects(startMcpApp({ publishedHost: "Epic.Mcp.Host.dll", title: "Epic test", modules: "workspace",
+    launchers: [{ name: "app_open" }], uiPath: join(tmpdir(), randomUUID(), "workspace.html"),
+    Client: UnstartedClient, StdioClientTransport: FakeTransport, rolldown: fakeRolldown, bridgeEntry: import.meta.url }),
+  /UI override must name a readable HTML file/)
+})
 
 test("the browser launcher gives its bridge token only to the keyed link it printed", async () => {
   delete process.env.EPIC_BROWSER_PORT

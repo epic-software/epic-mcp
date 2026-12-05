@@ -451,6 +451,7 @@ test("Designer preserves multiline narrative entries when editing the same list 
   const app = page.frameLocator("iframe")
   await app.getByRole("navigation", { name: "Scenarios" }).getByRole("button", { name: "External order", exact: true }).click()
   const original = ["Keep the header\r\n\r\nand footer together.", "Order data is available."]
+  const outcomes = ["Order verified.\r\nKeep the review record.", "Temporary outcome.", "Receipt sent.\rTrack delivery."]
   const savedNarrative = () => page.evaluate(() => JSON.parse(document.documentElement.dataset.savedNarrative ?? "{}") as ScenarioNarrative)
 
   await app.getByRole("button", { name: "Edit scenario" }).click()
@@ -463,6 +464,7 @@ test("Designer preserves multiline narrative entries when editing the same list 
   await expect(app.getByRole("heading", { name: "Revised external order", exact: true })).toBeVisible()
   const unchanged = await savedNarrative()
   expect(unchanged.startingFacts.preconditions).toEqual(original)
+  expect(unchanged.successfulOutcome).toEqual(outcomes)
   expect(unchanged.businessPurpose).toBe("Acquire an order.\r\nKeep the original.\rCheck the terms.")
   expect(unchanged.interaction.participant).toBe("External\r\ncustomer")
   expect(unchanged.interaction.trigger).toBe("Order\rreceived")
@@ -473,16 +475,16 @@ test("Designer preserves multiline narrative entries when editing the same list 
   await expect(newPrecondition).toBeFocused()
   await newPrecondition.fill("Verify the delivery point.\nKeep the checked reference.")
   await editor.getByRole("textbox", { name: "Precondition 2", exact: true }).fill("Order data has been checked.")
-  await editor.getByRole("button", { name: "Remove outcome 1" }).click()
+  await editor.getByRole("button", { name: "Remove outcome 2", exact: true }).click()
+  await expect(editor.getByLabel("Outcome 1", { exact: true })).toHaveValue(outcomes[0].replaceAll("\r\n", "\n"))
+  await expect(editor.getByLabel("Outcome 2", { exact: true })).toHaveValue(outcomes[2].replaceAll("\r", "\n"))
   await editor.getByRole("button", { name: "Add outcome" }).click()
-  await editor.getByLabel("Outcome 1", { exact: true }).fill("Order verified.")
-  await editor.getByRole("button", { name: "Add outcome" }).click()
-  await editor.getByLabel("Outcome 2", { exact: true }).fill("Receipt sent.")
+  await editor.getByLabel("Outcome 3", { exact: true }).fill("Record the delivery status.")
   await editor.getByRole("button", { name: "Save scenario" }).click()
   await expect(editor).toBeHidden()
   const updated = await savedNarrative()
   expect(updated.startingFacts.preconditions).toEqual([original[0], "Order data has been checked.", "Verify the delivery point.\nKeep the checked reference."])
-  expect(updated.successfulOutcome).toEqual(["Order verified.", "Receipt sent."])
+  expect(updated.successfulOutcome).toEqual([outcomes[0], outcomes[2], "Record the delivery status."])
 })
 
 test("Designer reorders scenarios by dragging in the sidebar and retains the result on reload", { tag: "@requirement:designer-browser-scenario-order" }, async ({ page }) => {

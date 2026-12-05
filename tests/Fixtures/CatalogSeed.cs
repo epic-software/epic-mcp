@@ -42,21 +42,27 @@ internal static class CatalogSeed
             Pooling = false
         }.ToString());
         await connection.OpenAsync(cancellationToken);
+        await using var transaction = (SqliteTransaction)await connection.BeginTransactionAsync(cancellationToken);
         await using SqliteCommand command = connection.CreateCommand();
+        command.Transaction = transaction;
         command.CommandText = """
-            INSERT OR IGNORE INTO Workspaces (WorkspaceId, OrganizationId, Code, Name)
-                VALUES ($workspace, $organization, 'fixture-workspace', 'Fixture workspace');
-            INSERT OR IGNORE INTO Repositories (RepositoryId, OrganizationId, Origin, ShortName)
-                VALUES ($repository, $organization, 'Local', $shortName);
-            INSERT OR IGNORE INTO WorkspaceRepositories (RepositoryId, WorkspaceId, OrganizationId, CheckoutName, CheckoutNameKey, CheckoutPath)
-                VALUES ($repository, $workspace, $organization, $checkout, $checkoutKey, NULL);
+            INSERT INTO Workspaces (WorkspaceId, OrganizationId, Code, Name)
+                VALUES ($workspace, $organization, 'fixture-workspace', 'Fixture workspace')
+                ON CONFLICT(WorkspaceId) DO NOTHING;
+            INSERT INTO Repositories (RepositoryId, OrganizationId, Origin, ShortName)
+                VALUES ($repository, $organization, 'Local', $shortName)
+                ON CONFLICT(RepositoryId) DO NOTHING;
+            INSERT INTO WorkspaceRepositories (RepositoryId, WorkspaceId, OrganizationId, CheckoutName, CheckoutNameKey, CheckoutPath)
+                VALUES ($repository, $workspace, $organization, $checkout, $checkoutKey, NULL)
+                ON CONFLICT(RepositoryId) DO NOTHING;
             """;
         command.Parameters.AddWithValue("$workspace", Workspace.ToString("D"));
         command.Parameters.AddWithValue("$organization", organization);
         command.Parameters.AddWithValue("$repository", repositoryId);
         command.Parameters.AddWithValue("$shortName", "fixture-" + suffix);
-        command.Parameters.AddWithValue("$checkout", "Fixture " + suffix);
-        command.Parameters.AddWithValue("$checkoutKey", "FIXTURE " + suffix.ToUpperInvariant());
+        command.Parameters.AddWithValue("$checkout", "Fixture " + repositoryId);
+        command.Parameters.AddWithValue("$checkoutKey", "FIXTURE " + repositoryId.ToUpperInvariant());
         await command.ExecuteNonQueryAsync(cancellationToken);
+        await transaction.CommitAsync(cancellationToken);
     }
 }
