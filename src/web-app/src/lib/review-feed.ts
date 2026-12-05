@@ -44,6 +44,7 @@ export function createReviewFeed(gateway: ReviewGateway) {
   async function readIssueAttempts(findingId: string, callerSignal?: AbortSignal) {
     const session = queries.requireSession()
     const signal = callerSignal ? AbortSignal.any([session, callerSignal]) : session
+    const readVersion = state.captureCommentRead()
     const observedRevision = () => {
       const current = state.getSnapshot()
       return {
@@ -60,7 +61,7 @@ export function createReviewFeed(gateway: ReviewGateway) {
         (after.summary && after.summary !== before.summary && after.summary !== revision)) {
       throw new DOMException("The Finding evidence changed. Check issue history again.", "AbortError")
     }
-    state.finding(detail)
+    if (queries.isCurrent(session)) state.finding(detail, readVersion)
     if (detail.publicationHistoryUnavailable?.issues) throw new Error("Issue history is unavailable.")
     return detail.issues
   }

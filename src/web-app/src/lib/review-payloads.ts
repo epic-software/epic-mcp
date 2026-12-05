@@ -1,4 +1,4 @@
-import { flag, list, nullable, number, oneOf, optional, PayloadMismatch, shape, text, type Parser } from "@epic/web-ui/payload"
+import { PayloadMismatch, flag, list, nullable, number, oneOf, optional, shape, text, type Parser } from "@epic/web-ui/payload"
 import type {
   Citation, CodeExcerpt, CommentPlacement, EvidenceRevision, ExecutionStatus, FindingCommentReceipt, FindingDetail,
   FindingIssueReceipt, FindingIssueReference, FindingIssueTarget, FindingSummary, FlagAttribution, FlagDecisionReceipt,
@@ -177,20 +177,40 @@ export const findingIssueTarget = shape<FindingIssueTarget>({
   repositoryName: text, webUrl: text, visibility, acceptsIssues: flag,
 })
 
-type FindingDetailPayload = Omit<FindingDetail, "comments" | "issues" | "publicationHistoryUnavailable">
-  & Partial<Pick<FindingDetail, "comments" | "issues">>
+type FindingDetailPayload = Omit<FindingDetail, "comments" | "issues" | "publicationHistoryUnavailable"> & {
+  comments?: unknown
+  issues?: unknown
+  publicationHistoryUnavailable?: unknown
+}
+const unvalidated: Parser<unknown> = value => value
 const findingDetailPayload = shape<FindingDetailPayload>({
   summary: findingSummary,
   initialRevision: evidenceRevision,
   currentRevision: evidenceRevision,
-  comments: optional(list(findingCommentReceipt)),
-  issues: optional(list(findingIssueReceipt)),
+  comments: unvalidated,
+  issues: unvalidated,
+  publicationHistoryUnavailable: unvalidated,
 })
+const commentHistory = list(findingCommentReceipt)
+const issueHistory = list(findingIssueReceipt)
+
+function readPublicationHistory<T>(parse: Parser<T[]>, value: unknown, path: string): T[] | undefined {
+  if (value === undefined) return undefined
+  try {
+    return parse(value, path)
+  } catch (error) {
+    // A receipt mismatch prevents confirmation of the history, while its evidence is still usable.
+    if (!(error instanceof PayloadMismatch)) throw error
+    return undefined
+  }
+}
+
 export const findingDetail: Parser<FindingDetail> = (value, path) => {
-  const detail = findingDetailPayload(value, path)
-  const { comments, issues } = detail
+  const { comments: rawComments, issues: rawIssues, publicationHistoryUnavailable: _clientState, ...detail } =
+    findingDetailPayload(value, path)
+  const comments = readPublicationHistory(commentHistory, rawComments, path ? path + ".comments" : "comments")
+  const issues = readPublicationHistory(issueHistory, rawIssues, path ? path + ".issues" : "issues")
   if (comments !== undefined && issues !== undefined) return { ...detail, comments, issues }
-  // Missing history must not hide valid evidence or be treated as a confirmed empty history.
   return { ...detail, comments: comments ?? [], issues: issues ?? [],
     publicationHistoryUnavailable: { comments: comments === undefined, issues: issues === undefined } }
 }

@@ -2,7 +2,7 @@ import assert from "node:assert/strict"
 import { test } from "node:test"
 
 import { createMcpWorkspaceGateway } from "../src/lib/mcp-workspace-gateway.ts"
-import { ReviewDecisionRejected } from "../src/lib/review-gateway.ts"
+import { ReviewDecisionRejected, ReviewWriteRejected } from "../src/lib/review-gateway.ts"
 test("workspace setup sends the selected folders with editable repository names and short keys", async () => {
   const root = "C:\\Repositories"
   const listing = { path: root, parent: "C:\\", folders: ["api", "web"].map((name) => ({ name, path: `${root}\\${name}` })) }
@@ -349,6 +349,24 @@ for (const [message, writeOutcome, definite] of [
     })
   })
 }
+
+test("only definite comment write failures expose a rejection to the composer", async () => {
+  for (const writeOutcome of ["Rejected", "Unknown", undefined]) {
+    const gateway = createMcpWorkspaceGateway({
+      async openLink() { throw new Error("Unexpected link") },
+      async callServerTool() {
+        return { isError: true, content: [{ type: "text", text: "Permission denied." }], structuredContent: { writeOutcome } }
+      },
+    }, "workspace")
+    await assert.rejects(gateway.postFindingComment({
+      operationKey: "operation", findingId: "finding", revisionId: "revision", body: "Comment", placement: null,
+    }), (error: Error) => {
+      assert.equal(error.message, "Permission denied.")
+      assert.equal(error instanceof ReviewWriteRejected, writeOutcome === "Rejected")
+      return true
+    })
+  }
+})
 
 test("a lost decision transport response remains uncertain", async () => {
   const failure = new Error("Connection lost")

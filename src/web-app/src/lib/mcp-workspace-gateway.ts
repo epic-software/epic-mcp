@@ -61,6 +61,11 @@ export interface WorkspaceSetupGateway {
   launchWorkspace: (draftId: string, name: string, repositories: WorkspaceRepositoryDraft[]) => Promise<WorkspaceIdentity>
 }
 
+function reviewWriteError(message: string, details?: unknown) {
+  return details && typeof details === "object" && "writeOutcome" in details && details.writeOutcome === "Rejected"
+    ? new ReviewWriteRejected(message) : new Error(message)
+}
+
 export function createMcpWorkspaceGateway(app: Pick<App, "callServerTool" | "openLink">, workspaceId?: string, reviewsAvailable = false): WorkspaceGateway & WorkspaceSetupGateway {
   // The parser is the only way server data gets its type: a result of another shape fails here, by name,
   // instead of somewhere in a component.
@@ -90,11 +95,9 @@ export function createMcpWorkspaceGateway(app: Pick<App, "callServerTool" | "ope
     decideFlag: (flagId, verdict, expectedRevisionId, signal) => scoped("workspace_flag_decide", { flagId, verdict, expectedRevisionId }, flagDecisionReceipt, signal,
       (message, details) => details && typeof details === "object" && "writeOutcome" in details && details.writeOutcome === "Rejected"
         ? new ReviewDecisionRejected(message) : new Error(message)),
-    postFindingComment: (command, signal) => scoped("reviews_finding_comment_post", { ...command }, findingCommentReceipt, signal),
+    postFindingComment: (command, signal) => scoped("reviews_finding_comment_post", { ...command }, findingCommentReceipt, signal, reviewWriteError),
     readFindingIssueTarget: (findingId, signal) => scoped("reviews_finding_issue_target", { findingId }, findingIssueTarget, signal),
-    openFindingIssue: (command, signal) => scoped("reviews_finding_issue_open", { ...command }, findingIssueReceipt, signal,
-      (message, details) => details && typeof details === "object" && "writeOutcome" in details && details.writeOutcome === "Rejected"
-        ? new ReviewWriteRejected(message) : new Error(message)),
+    openFindingIssue: (command, signal) => scoped("reviews_finding_issue_open", { ...command }, findingIssueReceipt, signal, reviewWriteError),
     readReviewOverview: (continuation = {}, signal) => scoped("workspace_findings_list", { ...continuation }, reviewSnapshot, signal),
     readFindingDetail: (findingId, signal) => scoped("reviews_finding_detail", { findingId }, findingDetail, signal),
     readFlagDetail: (flagId, signal) => scoped("reviews_flag_detail", { flagId }, flagDetail, signal),

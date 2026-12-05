@@ -40,10 +40,11 @@ export function createReviewQueries(gateway: ReviewReader, state: ReviewStateSto
     const combined = signal ? AbortSignal.any([active, signal]) : active
     combined.throwIfAborted()
     if (kind === "Finding") {
+      const readVersion = state.captureCommentRead()
       const detail = await gateway.readFindingDetail(id, combined)
       combined.throwIfAborted()
       if (!isCurrent(active)) throw cancelled()
-      state.finding(detail)
+      return state.finding(detail, readVersion)
     } else {
       const readVersion = state.captureFlagRead()
       const detail = await gateway.readFlagDetail(id, combined)

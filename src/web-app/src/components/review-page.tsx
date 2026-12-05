@@ -53,7 +53,7 @@ export interface ReviewPageFeed {
   refresh: () => Promise<unknown>
   loadMore: () => Promise<unknown>
   retryDetail: () => Promise<void>
-  readDetail: (kind: "Finding", id: string, signal?: AbortSignal) => Promise<void>
+  readDetail: (kind: "Finding", id: string, signal?: AbortSignal) => Promise<FindingCommentReceipt[] | undefined>
   decideFlag: (id: string, verdict: FlagVerdict, expectedRevisionId: string) => Promise<FlagDecisionReceipt>
   postComment: (command: PostFindingComment) => Promise<FindingCommentReceipt>
   readIssueTarget: FindingIssueActions["onReadIssueTarget"]

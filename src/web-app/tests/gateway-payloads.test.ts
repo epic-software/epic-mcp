@@ -150,16 +150,11 @@ const mismatches: [operation: string, path: string, value: unknown, message: Reg
   ["reviews_finding_detail", "currentRevision.evidence", undefined, /reviews_finding_detail: currentRevision\.evidence must be an object, received nothing/],
   ["reviews_finding_detail", "currentRevision.evidence.codeExcerpts.0.highlightedRanges", null, /codeExcerpts\[0\]\.highlightedRanges must be a list/],
   ["reviews_finding_detail", "currentRevision.evidence.reproduction.runs.0.outcome", "Passed", /reproduction\.runs\[0\]\.outcome must be one of Reproduced/],
-  ["reviews_finding_detail", "comments", null, /reviews_finding_detail: comments must be a list, received null/],
-  ["reviews_finding_detail", "issues", {}, /reviews_finding_detail: issues must be a list, received an object/],
-  ["reviews_finding_detail", "comments.0.status", "Sent", /comments\[0\]\.status must be one of Uncertain, Rejected, Posted/],
-  ["reviews_finding_detail", "issues.0.issue.number", "55", /issues\[0\]\.issue\.number must be a number/],
   ["reviews_flag_detail", "summary.decision.verdict", "Raised", /reviews_flag_detail: summary\.decision\.verdict must be one of Accepted, Dismissed/],
   ["reviews_flag_detail", "revision.presentation", undefined, /revision\.presentation must be an object, received nothing/],
   ["reviews_finding_comment_post", "placement.startLine", "3", /reviews_finding_comment_post: placement\.startLine must be a number/],
   ["reviews_finding_issue_target", "visibility", "Secret", /reviews_finding_issue_target: visibility must be one of Private, Internal, Public/],
   ["reviews_finding_comment_post", "comment", null, /reviews_finding_comment_post: comment must be an object, received null/],
-  ["reviews_finding_detail", "comments.0.comment", null, /comments\[0\]\.comment must be an object, received null/],
   ["reviews_finding_issue_open", "status", "Posted", /reviews_finding_issue_open: status must be one of Uncertain, Rejected, Opened/],
   ["reviews_catalog", "repositories.0.pullRequests", {}, /reviews_catalog: repositories\[0\]\.pullRequests must be a list, received an object/],
   ["reviews_pull_request_review", "identity.repository", "acme/repo", /reviews_pull_request_review: identity\.repository must be an object/],
@@ -194,16 +189,38 @@ test("empty publication histories are valid", async () => {
   assert.deepEqual(await operations.reviews_finding_detail(gatewayReturning({ reviews_finding_detail: detail })), detail)
 })
 
-for (const missing of [["comments"], ["issues"], ["comments", "issues"]]) {
-  test("Finding evidence survives missing history for " + missing.join(" and "), async () => {
-    const operation = "reviews_finding_detail"
-    const detail = damaged(operation, missing[0], undefined)
-    if (missing.length === 2) delete detail.issues
-    const actual = await operations[operation](gatewayReturning({ [operation]: detail }))
-    assert.deepEqual(actual, { ...detail, comments: detail.comments ?? [], issues: detail.issues ?? [],
-      publicationHistoryUnavailable: { comments: missing.includes("comments"), issues: missing.includes("issues") } })
-  })
+const unreadableHistories = {
+  comments: [["comments", undefined], ["comments", null], ["comments.0.status", "Sent"], ["comments.0.comment", null]],
+  issues: [["issues", undefined], ["issues", {}], ["issues.0.issue.number", "55"], ["issues.0.issue", null]],
+} satisfies Record<"comments" | "issues", [path: string, value: unknown][]>
+
+for (const history of ["comments", "issues"] as const) {
+  for (const [path, value] of unreadableHistories[history]) {
+    test(`Finding evidence and the other history survive an unreadable ${path} (${JSON.stringify(value)})`, async () => {
+      const operation = "reviews_finding_detail"
+      const detail = damaged(operation, path, value)
+      const actual = await operations[operation](gatewayReturning({ [operation]: detail }))
+      assert.deepEqual(actual, { ...detail, [history]: [],
+        publicationHistoryUnavailable: { comments: history === "comments", issues: history === "issues" } })
+    })
+  }
 }
+
+test("unreadable histories stay unavailable even when the response claims they are complete", async () => {
+  const operation = "reviews_finding_detail"
+  const detail = damaged(operation, "comments", undefined)
+  const result = { ...detail, issues: null, publicationHistoryUnavailable: { comments: false, issues: false } }
+  assert.deepEqual(await operations[operation](gatewayReturning({ [operation]: result })),
+    { ...detail, comments: [], issues: [], publicationHistoryUnavailable: { comments: true, issues: true } })
+})
+
+test("complete histories ignore response-supplied availability and preserve unrelated extensions", async () => {
+  const operation = "reviews_finding_detail"
+  const detail = { summary: finding, initialRevision: evidenceRevision, currentRevision: evidenceRevision,
+    comments: [comment], issues: [issue], extra: "future server field" }
+  const result = { ...detail, publicationHistoryUnavailable: { comments: true, issues: true } }
+  assert.deepEqual(await operations[operation](gatewayReturning({ [operation]: result })), detail)
+})
 
 test("an opened issue without its reference leaves the write outcome uncertain", async () => {
   const operation = "reviews_finding_issue_open"

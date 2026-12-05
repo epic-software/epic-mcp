@@ -797,6 +797,20 @@ test("Designer aligns the visualization and edit button with the scenario header
   await expect(completion).toBeInViewport({ ratio: fullViewportRatio })
 })
 
+test("a successful Index reload replaces the previous catalog error", async ({ page }) => {
+  await page.goto("/epic-app.html?profile=narrow&failFirstIndexCatalog")
+  const app = page.frameLocator("iframe[title=Epic]")
+  await expect(app.getByRole("alert")).toHaveText("Index is temporarily unavailable.")
+  await app.getByRole("combobox", { name: "Epic module" }).selectOption("workspace")
+  await expect(app.getByRole("heading", { name: "Create your first workspace" })).toBeVisible()
+  await page.evaluate(() => window.dispatchEvent(new Event("restore-index-catalog")))
+  await app.getByRole("combobox", { name: "Epic module" }).selectOption("index")
+  await app.getByRole("navigation", { name: "Indexes", exact: true }).getByRole("button", { name: "Guide", exact: true }).click()
+  await app.getByRole("button", { name: "Sources", exact: true }).click()
+  await expect(app.getByRole("heading", { name: "Sources", exact: true })).toBeVisible()
+  await expect(app.getByRole("alert")).toHaveCount(0)
+})
+
 test("a failed default Workspace launch still lets the caller open Index", async ({ page }) => {
   await page.goto("/epic-app.html?profile=recovery")
   const app = page.frameLocator("iframe")

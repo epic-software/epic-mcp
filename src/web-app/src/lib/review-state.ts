@@ -34,6 +34,8 @@ const initial = (): ReviewState => ({
 export function createReviewState() {
   let state = freeze(initial())
   let flagObservationVersion = 0
+  let commentVersion = 0
+  const commentObservations = new Map<string, number>()
   const flagObservations = new Map<string, { summary: FlagDetail["summary"]; version: number }>()
   const listeners = new Set<() => void>()
   const update = (next: Partial<ReviewState>) => {
@@ -44,10 +46,30 @@ export function createReviewState() {
     const receipt = state.decisions[flag.id]
     return receipt ? { ...flag, status: receipt.verdict, decision: receipt } : flag
   }
-  const findingSummary = (finding: FindingDetail["summary"]) => {
-    const posted = Object.values(state.comments).some(comment => comment.findingId === finding.id && comment.status === "Posted")
+  const findingSummary = (finding: FindingDetail["summary"], comments = state.comments) => {
+    const posted = Object.values(comments).some(comment => comment.findingId === finding.id && comment.status === "Posted")
     return posted ? { ...finding, hasPostedComment: true } : finding
   }
+  const mergeComments = (incoming: FindingCommentReceipt[], readVersion?: number) => {
+    const comments = { ...state.comments }
+    for (const receipt of incoming) {
+      const key = receipt.operationKey
+      const current = comments[key]
+      if (current?.status === "Posted") continue
+      // A late history read may describe the operation before its latest resend.
+      if (receipt.status !== "Posted" && readVersion !== undefined
+        && (commentObservations.get(key) ?? 0) > readVersion) continue
+      comments[key] = receipt
+      if (readVersion === undefined || current?.status !== receipt.status)
+        commentObservations.set(key, ++commentVersion)
+    }
+    return comments
+  }
+  const findingComments = (id: string, comments: ReviewState["comments"]) =>
+    Object.values(comments).filter(comment => comment.findingId === id)
+  const withCommentSummaries = (comments: ReviewState["comments"]): ReviewSnapshot => ({
+    ...state.snapshot, findings: { ...state.snapshot.findings, items: state.snapshot.findings.items.map(item => findingSummary(item, comments)) },
+  })
   const settled = (flags: FlagDetail["summary"][]) => {
     const decisions = { ...state.decisions }
     const decisionAttempts = { ...state.decisionAttempts }
@@ -86,14 +108,17 @@ export function createReviewState() {
     }))
   }
   const page = (snapshot: ReviewSnapshot): ReviewSnapshot => ({ ...snapshot,
-    findings: { ...snapshot.findings, items: snapshot.findings.items.map(findingSummary) },
+    findings: { ...snapshot.findings, items: snapshot.findings.items.map(item => findingSummary(item)) },
     flags: { ...snapshot.flags, items: snapshot.flags.items.map(flagSummary) } })
   return {
     captureFlagRead: () => flagObservationVersion,
+    captureCommentRead: () => commentVersion,
     getSnapshot: () => state as Immutable<ReviewState>,
     subscribe: (listener: () => void) => { listeners.add(listener); return () => { listeners.delete(listener) } },
     reset() {
       flagObservations.clear()
+      commentObservations.clear()
+      commentVersion = 0
       flagObservationVersion = 0
       update({ ...initial(), decisionAttempts: state.decisionAttempts })
     },
@@ -119,22 +144,22 @@ export function createReviewState() {
         flags: { items: append(state.snapshot.flags.items, incoming.flags.items), nextCursor: incoming.flags.nextCursor },
       } })
     },
-    finding(detail: FindingDetail) {
+    finding(detail: FindingDetail, readVersion: number) {
       const owned = structuredClone(detail)
-      const previous = state.findingDetails[owned.summary.id]
-      const history = owned.publicationHistoryUnavailable
-      const commentHistory = history?.comments ? previous?.comments ?? [] : owned.comments
-      const issueHistory = history?.issues ? previous?.issues ?? [] : owned.issues
-      const known = Object.values(state.comments).filter(comment => comment.findingId === owned.summary.id)
-      const comments = [...new Map([...commentHistory, ...known].map(comment => [comment.operationKey, comment])).values()]
+      const issueHistory = owned.publicationHistoryUnavailable?.issues ? state.findingDetails[owned.summary.id]?.issues ?? [] : owned.issues
+      const comments = mergeComments(owned.comments ?? [], readVersion)
+      const publications = findingComments(owned.summary.id, comments)
       const issueReceipts = { ...state.issues }
       for (const issue of owned.issues) {
         if (issue.status === "Opened") issueReceipts[issue.operationKey] = issue
       }
       const knownIssues = Object.values(issueReceipts).filter(issue => issue.findingId === owned.summary.id)
       const issues = [...new Map([...knownIssues, ...issueHistory, ...knownIssues.filter(issue => issue.status === "Opened")].map(issue => [issue.operationKey, issue])).values()]
-      update({ issues: issueReceipts,
-        findingDetails: { ...state.findingDetails, [owned.summary.id]: { ...owned, summary: findingSummary(owned.summary), comments, issues } } })
+      update({ comments, issues: issueReceipts, snapshot: withCommentSummaries(comments),
+        findingDetails: { ...state.findingDetails, [owned.summary.id]: { ...owned, summary: findingSummary(owned.summary, comments),
+          comments: publications, issues } } })
+      return owned.publicationHistoryUnavailable?.comments ? undefined
+        : owned.comments?.map(receipt => comments[receipt.operationKey])
     },
     issueOpened(receipt: FindingIssueReceipt) {
       const owned = structuredClone(receipt)
@@ -147,13 +172,11 @@ export function createReviewState() {
     },
     commented(receipt: FindingCommentReceipt) {
       const owned = structuredClone(receipt)
-      const comments = { ...state.comments, [owned.operationKey]: owned }
+      const comments = mergeComments([owned])
       const detail = state.findingDetails[owned.findingId]
-      const summary = (finding: FindingDetail["summary"]) => finding.id === owned.findingId && owned.status === "Posted" ? { ...finding, hasPostedComment: true } : finding
-      update({ comments,
-        snapshot: { ...state.snapshot, findings: { ...state.snapshot.findings, items: state.snapshot.findings.items.map(summary) } },
-        findingDetails: detail ? { ...state.findingDetails, [owned.findingId]: { ...detail, summary: summary(detail.summary),
-          comments: [...(detail.comments ?? []).filter(comment => comment.operationKey !== owned.operationKey), owned] } } : state.findingDetails,
+      update({ comments, snapshot: withCommentSummaries(comments),
+        findingDetails: detail ? { ...state.findingDetails, [owned.findingId]: { ...detail,
+          summary: findingSummary(detail.summary, comments), comments: findingComments(owned.findingId, comments) } } : state.findingDetails,
       })
     },
     flag(detail: FlagDetail, readVersion: number): boolean {
