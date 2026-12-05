@@ -2,7 +2,7 @@ import assert from "node:assert/strict"
 import { request, type IncomingHttpHeaders } from "node:http"
 import { test } from "node:test"
 
-import { startMcpApp } from "../../../scripts/browser/start-mcp-app.mjs"
+import { startMcpApp } from "../../../scripts/browser/start-mcp-app.mts"
 
 const viewUri = "ui://epic/app"
 

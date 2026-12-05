@@ -283,7 +283,7 @@ test("Finding detail rejects a successful reply for a different Finding", async 
 test("launch and setup share the Workspace identity decoder", () => {
   const identity = { id: "workspace", code: "W", name: "Workspace", repositories: [{ id: "repo", name: "Repository" }] }
   const entry = { mode: "workspace", reviewsAvailable: false, workspaces: [identity], workspace: identity }
-  assert.equal(parseToolResult("entry", workspaceEntry, entry).workspace, identity)
+  assert.deepEqual(parseToolResult("entry", workspaceEntry, entry).workspace, identity)
   const malformed = { ...identity, repositories: [{ id: "repo", name: 7 }] }
   assert.throws(() => parseToolResult("entry", workspaceEntry, { ...entry, workspaces: [malformed] }), /workspaces\[0\]\.repositories\[0\]\.name/)
   assert.throws(() => parseToolResult("entry", workspaceEntry, { ...entry, workspaces: [] }), /workspace must match an entry/)

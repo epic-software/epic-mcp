@@ -1,11 +1,36 @@
 import { randomBytes, timingSafeEqual } from "node:crypto"
 import { readFileSync } from "node:fs"
-import { createServer } from "node:http"
+import { createServer, type IncomingMessage, type Server, type ServerResponse } from "node:http"
 import { isAbsolute, resolve } from "node:path"
 import { fileURLToPath } from "node:url"
 
-export async function startMcpApp({ publishedHost, title, modules, launchers, resourceUris = [], uiPath,
-  Client, StdioClientTransport, rolldown, bridgeEntry }) {
+type LaunchTool = { name: string; arguments?: Record<string, unknown> }
+type BrowserTransport = { stderr: { pipe(destination: NodeJS.WritableStream): unknown } | null }
+type BrowserClient<T> = {
+  connect(transport: T): Promise<void>
+  close(): Promise<void>
+  listTools(): Promise<{ tools: { name: string; _meta?: Record<string, unknown> }[] }>
+  readResource(request: { uri: string }): Promise<{ contents: { uri: string; mimeType?: string; text?: unknown }[] }>
+  callTool(request: LaunchTool): Promise<unknown>
+}
+type LaunchOptions<T extends BrowserTransport> = {
+  publishedHost: string | undefined
+  title: string
+  modules: string
+  launchers: readonly LaunchTool[]
+  resourceUris?: readonly string[]
+  uiPath?: string
+  Client: new (info: { name: string; version: string }, options: { capabilities: { extensions: Record<string, { mimeTypes: string[] }> } }) => BrowserClient<NoInfer<T>>
+  StdioClientTransport: new (options: { command: string; args: string[]; stderr: "pipe"; env: Record<string, string> }) => T
+  rolldown(options: { input: string; platform: "browser"; resolve: { alias: Record<string, string> } }): Promise<{
+    generate(options: { format: "es"; codeSplitting: false }): Promise<{ output: { type: string; code?: string }[] }>
+    close(): Promise<void>
+  }>
+  bridgeEntry: string | URL
+}
+
+export async function startMcpApp<T extends BrowserTransport>({ publishedHost, title, modules, launchers, resourceUris = [], uiPath,
+  Client, StdioClientTransport, rolldown, bridgeEntry }: LaunchOptions<T>) {
   if (!publishedHost) throw new Error("Pass the path to the published Epic.Mcp.Host.dll.")
   if (uiPath && !isAbsolute(uiPath)) throw new Error("The UI override must be an absolute HTML path.")
   const hostPort = resolvePort(process.env.EPIC_BROWSER_PORT)
@@ -18,22 +43,23 @@ export async function startMcpApp({ publishedHost, title, modules, launchers, re
   const client = new Client({ name: title + " browser host", version: "1.0.0" }, {
     capabilities: { extensions: { "io.modelcontextprotocol/ui": { mimeTypes: [mimeType] } } },
   })
-  const env = { MCP_MODULES: modules }
+  const env: Record<string, string> = { MCP_MODULES: modules }
   for (const key of ["EPIC_DATABASE", "MCP_DEFAULT_MODULE", "MCP_ALLOWED_ACTIONS", "MCP_ALLOWED_WORKSPACES", "EPIC_ADO_PAT", "EPIC_GITHUB_TOKEN",
     "EPIC_PROVIDER_CREDENTIAL_SCOPES"]) {
-    if (process.env[key] !== undefined) env[key] = process.env[key]
+    const value = process.env[key]
+    if (value !== undefined) env[key] = value
   }
   const transport = new StdioClientTransport({
     command: "dotnet", args: [resolve(publishedHost)], stderr: "pipe", env,
   })
-  transport.stderr.pipe(process.stderr)
+  transport.stderr?.pipe(process.stderr)
 
   // The app view is served from a second loopback origin. A cross-origin frame cannot read the host page
   // or its bridge token, and unlike a sandboxed same-origin frame it keeps a real origin, which browsers
   // that refuse opaque-origin frames (such as the Claude desktop app's browser pane) still render.
   // Chromium warns that allow-scripts with allow-same-origin can escape the sandbox; that applies to a
   // same-origin frame, which this is not. The sandbox still blocks popups, modals and top navigation.
-  function hostPage(viewUrl) {
+  function hostPage(viewUrl: string) {
     return `<!doctype html><html lang="en" data-bridge-token="${token}" data-view-url="${viewUrl}">
   <meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
   <title>${title}</title>
@@ -44,13 +70,13 @@ export async function startMcpApp({ publishedHost, title, modules, launchers, re
   <script type="module" src="/host.js"></script></html>`
   }
 
-  function send(response, type, body) {
+  function send(response: ServerResponse, type: string, body: string) {
     response.setHeader("Content-Type", type)
     response.end(body)
   }
 
-  async function readJson(request) {
-    const chunks = []
+  async function readJson(request: IncomingMessage): Promise<unknown> {
+    const chunks: Buffer[] = []
     let size = 0
     for await (const chunk of request) {
       size += chunk.length
@@ -60,17 +86,21 @@ export async function startMcpApp({ publishedHost, title, modules, launchers, re
     return JSON.parse(Buffer.concat(chunks).toString())
   }
 
-  const authority = instance => "127.0.0.1:" + instance.address().port
-  const origin = instance => "http://" + authority(instance)
-  function listen(instance, port) {
-    return new Promise((ready, reject) => {
+  function authority(instance: Server | undefined) {
+    const address = instance?.address()
+    if (!address || typeof address === "string") throw new Error("The browser bridge is not listening.")
+    return "127.0.0.1:" + address.port
+  }
+  const origin = (instance: Server | undefined) => "http://" + authority(instance)
+  function listen(instance: Server, port: number) {
+    return new Promise<void>((ready, reject) => {
       instance.once("error", reject)
       instance.listen(port, "127.0.0.1", ready)
     })
   }
 
-  let server
-  let viewServer
+  let server: Server | undefined
+  let viewServer: Server | undefined
   let stopping = false
   async function stop() {
     if (stopping) return
@@ -87,22 +117,25 @@ export async function startMcpApp({ publishedHost, title, modules, launchers, re
     const { tools } = await client.listTools()
     const launch = launchers.find(candidate => tools.some(tool => tool.name === candidate.name))
     const open = tools.find(tool => tool.name === launch?.name)
-    const uri = open?._meta?.ui?.resourceUri
-    if (typeof uri !== "string" || !uri.startsWith("ui://")) {
+    const uri = record(open?._meta?.ui)?.resourceUri
+    if (!launch || typeof uri !== "string" || !uri.startsWith("ui://")) {
       throw new Error("The published server did not advertise " + title + ".")
     }
-    const allowedTools = new Set(tools.filter(tool => tool._meta?.ui?.visibility?.includes("app")
-      && (!tool._meta.ui.resourceUri || tool._meta.ui.resourceUri === uri)).map(tool => tool.name))
+    const allowedTools = new Set(tools.filter(tool => {
+      const ui = record(tool._meta?.ui)
+      return Array.isArray(ui?.visibility) && ui.visibility.includes("app") && (!ui.resourceUri || ui.resourceUri === uri)
+    }).map(tool => tool.name))
     const { contents } = await client.readResource({ uri })
-    const view = contents.find(item => item.uri === uri && item.mimeType === mimeType && typeof item.text === "string")
-    if (!view) throw new Error("Epic did not return HTML for " + title + ".")
+    const html = contents.find(item => item.uri === uri && item.mimeType === mimeType && typeof item.text === "string")?.text
+    if (typeof html !== "string") throw new Error("Epic did not return HTML for " + title + ".")
 
     const entry = fileURLToPath(new URL("./mcp-browser-host.mjs", import.meta.url))
     const bundle = await rolldown({ input: entry, platform: "browser",
       resolve: { alias: { "@modelcontextprotocol/ext-apps/app-bridge": fileURLToPath(bridgeEntry) } } })
     const { output } = await bundle.generate({ format: "es", codeSplitting: false })
     await bundle.close()
-    const script = output.find(item => item.type === "chunk").code
+    const script = output.find(item => item.type === "chunk")?.code
+    if (script === undefined) throw new Error("The browser bridge did not emit JavaScript.")
 
     viewServer = createServer((request, response) => {
       response.setHeader("Cache-Control", "no-store")
@@ -111,7 +144,7 @@ export async function startMcpApp({ publishedHost, title, modules, launchers, re
       if (request.headers.host !== authority(viewServer)) return response.writeHead(403).end()
       if (request.method !== "GET" || request.url !== "/view") return response.writeHead(404).end()
       response.setHeader("Content-Security-Policy", "default-src 'none'; script-src 'unsafe-inline'; style-src 'unsafe-inline'; font-src data:; img-src data:; connect-src 'none'; frame-ancestors " + origin(server) + "; base-uri 'none'; form-action 'none'")
-      return send(response, "text/html; charset=utf-8", uiPath ? readFileSync(uiPath, "utf8") : view.text)
+      return send(response, "text/html; charset=utf-8", uiPath ? readFileSync(uiPath, "utf8") : html)
     })
 
     server = createServer(async (request, response) => {
@@ -123,7 +156,7 @@ export async function startMcpApp({ publishedHost, title, modules, launchers, re
 
       try {
         if (request.method === "GET") {
-          const [path, query = ""] = request.url.split("?", 2)
+          const [path, query = ""] = request.url?.split("?", 2) ?? []
           if (path === "/") {
             if (!sameSecret(new URLSearchParams(query).get("key"), pageKey)) {
               response.statusCode = 403
@@ -141,12 +174,12 @@ export async function startMcpApp({ publishedHost, title, modules, launchers, re
           return response.writeHead(403).end()
         }
 
-        const params = await readJson(request)
+        const params = record(await readJson(request))
         let result
         if (request.url === "/launch") result = await client.callTool({ name: launch.name, arguments: launch.arguments ?? {} })
-        else if (request.url === "/tool" && allowedTools.has(params?.name)) {
-          result = await client.callTool({ name: params.name, arguments: params.arguments ?? {} })
-        } else if (request.url === "/resource" && resourceUris.includes(params?.uri)) {
+        else if (request.url === "/tool" && typeof params?.name === "string" && allowedTools.has(params.name)) {
+          result = await client.callTool({ name: params.name, arguments: record(params.arguments) ?? {} })
+        } else if (request.url === "/resource" && typeof params?.uri === "string" && resourceUris.includes(params.uri)) {
           result = await client.readResource({ uri: params.uri })
         } else return response.writeHead(404).end()
         return send(response, "application/json; charset=utf-8", JSON.stringify(result))
@@ -165,14 +198,18 @@ export async function startMcpApp({ publishedHost, title, modules, launchers, re
   }
 }
 
-function sameSecret(value, secret) {
+function record(value: unknown): Record<string, unknown> | undefined {
+  return value !== null && typeof value === "object" && !Array.isArray(value) ? value as Record<string, unknown> : undefined
+}
+
+function sameSecret(value: unknown, secret: string) {
   if (typeof value !== "string") return false
   const given = Buffer.from(value)
   const expected = Buffer.from(secret)
   return given.length === expected.length && timingSafeEqual(given, expected)
 }
 
-function resolvePort(value) {
+function resolvePort(value: string | undefined) {
   if (value === undefined || value === "") return 0
   const port = Number(value)
   if (!Number.isInteger(port) || port < 1 || port > 65535) {

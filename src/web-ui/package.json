@@ -3,20 +3,30 @@
   "private": true,
   "version": "0.1.0",
   "type": "module",
+  "scripts": {
+    "typecheck": "tsc --noEmit"
+  },
   "exports": {
     "./components/*": "./components/*.tsx",
     "./utils": "./utils.ts",
     "./theme": "./theme.ts",
     "./brand-font": "./brand-font.ts",
     "./diagram-renderer": "./diagram-renderer.ts",
-    "./code-highlighting": "./code-highlighting.mjs",
-    "./links": "./links.mjs",
-    "./payload": "./payload.mjs",
+    "./code-highlighting": "./code-highlighting.ts",
+    "./links": "./links.ts",
+    "./payload": "./payload.ts",
     "./theme.css": "./theme.css"
   },
   "dependencies": {
     "dompurify": "3.5.0",
     "marked": "16.4.2"
+  },
+  "devDependencies": {
+    "@types/react": "^19.3.0",
+    "@types/react-dom": "^19.3.0",
+    "mermaid": "12.3.0",
+    "typescript": "^7.0.2",
+    "vite": "^8.3.5"
   },
   "peerDependencies": {
     "@modelcontextprotocol/ext-apps": "2.0.4",

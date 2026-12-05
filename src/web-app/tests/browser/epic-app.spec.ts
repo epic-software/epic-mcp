@@ -1,7 +1,7 @@
 import { readFile } from "node:fs/promises"
 import { expect, test, type Page } from "@playwright/test"
 import { rolldown } from "rolldown"
-import { startMcpApp } from "../../../../scripts/browser/start-mcp-app.mjs"
+import { startMcpApp } from "../../../../scripts/browser/start-mcp-app.mts"
 import type { ScenarioNarrative } from "../../src/designer/scenario-model"
 
 // Chromium quantizes the intersection of fractional CSS pixels.
@@ -801,9 +801,9 @@ test("Designer lets users select the full excerpt when the embedded launcher blo
         _meta: { ui: name === "epic_open" ? { resourceUri: viewUri } : { visibility: ["app"] } } })) }
     }
     async readResource() { return { contents: [{ uri: viewUri, mimeType: "text/html;profile=mcp-app", text: view }] } }
-    async callTool({ name }: { name: keyof typeof data }) {
-      if (!(name in data)) throw new Error("Unexpected Designer tool " + name)
-      return { content: [], structuredContent: data[name] }
+    async callTool({ name }: { name: string }) {
+      if (!Object.hasOwn(data, name)) throw new Error("Unexpected Designer tool " + name)
+      return { content: [], structuredContent: data[name as keyof typeof data] }
     }
   }
 
