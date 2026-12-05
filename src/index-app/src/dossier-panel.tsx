@@ -52,6 +52,7 @@ export function DossierPanel({ sidebar, workspace, workspaceNavigation, activeIn
   const editing = Boolean(draft)
   useEffect(() => onEditingChange?.(editing), [editing, onEditingChange])
 
+  // biome-ignore lint/correctness/useExhaustiveDependencies(attempt): A retry reloads the same dossier list.
   useEffect(() => {
     const abort = new AbortController()
     void Promise.all(indexes.map(async (index): Promise<IndexDossiers> => {

@@ -119,9 +119,9 @@ function Quickview() {
         await heldCommentReceipt
         setCommentReceiptPending(false)
       }
-      if (delayedLookup) await delayedLookup
+      if (delayedLookup !== undefined) await delayedLookup
       signal?.throwIfAborted()
-      if (params.has("lookupRefused") || delayedLookup) throw new ReviewWriteRejected("Lookup access denied.")
+      if (params.has("lookupRefused") || delayedLookup !== undefined) throw new ReviewWriteRejected("Lookup access denied.")
       setPublications([...posted.values()])
     }
     return (read > 1 || !params.has("missingCommentHistory") && !params.has("historyMissingOnOpen")) ? [...posted.values()] : undefined

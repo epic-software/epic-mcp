@@ -2,6 +2,7 @@ import assert from "node:assert/strict"
 import { test } from "node:test"
 
 import { createMcpWorkspaceGateway } from "../src/lib/mcp-workspace-gateway.ts"
+import { McpReadError } from "../src/lib/mcp-read.ts"
 import { ReviewDecisionRejected, ReviewWriteRejected } from "../src/lib/review-gateway.ts"
 
 // Complete results as the server sends them: null members are written, never left out.
@@ -273,4 +274,10 @@ test("an unreadable membership result keeps provider browsing and reports a sepa
   const [repository] = await gateway.readReviewCatalog()
   assert.equal(repository.pullRequests.length, 1)
   assert.match(repository.reviewError ?? "", /reviews_list: reviews\[0\]\.identity must be an object, received nothing/)
+})
+
+test("Finding detail rejects a successful reply for a different Finding", async () => {
+  const result = damaged("reviews_finding_detail", "summary.id", "other-finding")
+  await assert.rejects(operations.reviews_finding_detail(gatewayReturning({ reviews_finding_detail: result })),
+    error => error instanceof McpReadError && error.kind === "invalid-response" && error.message.includes("summary.id"))
 })

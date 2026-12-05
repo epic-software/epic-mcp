@@ -37,7 +37,7 @@ internal sealed class AdoWorkItemReportService : IWorkItemReportService
                 {
                     WorkItemTrackingHttpClient client = await connection
                         .GetClientAsync<WorkItemTrackingHttpClient>(cancellationToken).ConfigureAwait(false);
-                    WorkItemReportContext context = await new WorkItemReader(client)
+                    WorkItemReportContext context = await new WorkItemReader(client, organization)
                         .ReadAsync(workItemId, cancellationToken).ConfigureAwait(false);
                     return new WorkItemReportDto(
                         workItemId,

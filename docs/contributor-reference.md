@@ -13,10 +13,10 @@
 
 ## Web lint
 
-- From the repository root, run `npm ci`, `npm ci --prefix src/web-app`, and `npm ci --prefix src/index-app` once per clean install. Biome uses the app dependencies to resolve imported types.
-- Run `npm run lint:web` to check Workspace, Index and shared UI together. Biome checks Promise handling and React hook dependencies, and reports unsafe type usage as warnings. TypeScript still checks both app builds.
-- Biome 2.6.10 resolves the Workspace `@/` alias. Promise inference across the installed `@epic/index-ui` and `@epic/web-ui` packages is incomplete.
-- The Ubuntu Node job reports Biome diagnostics before running tests. A tooling install or scan failure still lets the product checks run. Lint is read-only and the formatter and import organizer are disabled.
+- From the repository root, run `npm ci`, `npm ci --prefix src/web-app`, and `npm ci --prefix src/index-app` once per clean install. The linters use the installed app dependencies to resolve imports.
+- Run `npm run lint:web` to check Workspace, Index and shared UI. Biome checks misplaced Promises and React hook dependencies and warns about unsafe types. Oxlint uses the TypeScript projects for discarded Promises, including calls through installed Epic UI packages and Mermaid calls from shared UI source. The compiler still checks both app builds.
+- The Node test runner owns the Promise returned by `node:test` registration. Other Promise calls in test files still go through the rule.
+- The Ubuntu Node job blocks on lint errors before running app tests. Lint is read-only. The formatter and import organizer are disabled.
 
 ## .NET acceptance verification
 
@@ -34,4 +34,6 @@
 - Direct callers supply a separate assignment argument to `SqlitePullRequestReviewStorageService`, `SqliteFindingStorageService`, `FindingCommentService` and `FindingIssueService`. Pass the Workspace catalog for both arguments to use the default assignments.
 - `SqliteReviewQueryService`, `SqliteFindingPublicationTargetReader`, `SqliteFlagDecisionStorageService`, `FlagRegistrationService`, `PullRequestReviews` and `RepositoryPullRequests` take the `IWorkspaceRepositoryAssignments` port for their checkout reads. A composed host applies the Workspace catalog’s host limit to every reader. Register a custom reader as a singleton before composing Reviews.
 - A custom assignment outside the checkout's registered workspace can use an existing hosted identity for issue publication. Resolve an unpinned identity in the registered workspace first so the catalog can verify and retain the binding there.
+- Workspace registration adapters implement `CanCreateWorkspace` and accept a cancellation token in `List`. Checkout lookups use `IWorkspaceCheckoutLookup`. Read-only provider consumers use `IWorkspaceProviderConnectionReader`.
+- Explicit catalog implementations qualify `ListRepositories` with `IWorkspaceRepositoryAssignments`. Azure DevOps connection adapters implement `IAdoPullRequestCommitPages` when they support PR evidence paging. Work item adapters use only `IAdoConnection`.
 - The database tool can bridge a complete legacy history to the consolidated baseline. Older histories need the last matching pre-consolidation build first. See the [migration contract](../tests/Epic.ContractTests/SupersededHistoryTests.cs).

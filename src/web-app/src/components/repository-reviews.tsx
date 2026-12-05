@@ -133,6 +133,7 @@ export function RepositoryReviews({ gateway, onOpenPullRequest, reviewsAvailable
   const [query, setQuery] = useState("")
   const [filter, setFilter] = useState<RepositoryReviewFilter>("all")
 
+  // biome-ignore lint/correctness/useExhaustiveDependencies(attempt): Retry reloads the pull request catalog.
   useEffect(() => {
     const controller = new AbortController()
     setRepositories(undefined)

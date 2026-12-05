@@ -15,7 +15,7 @@ namespace Epic.Designer;
 /// <param name="providers">The provider connections of the workspace's organization.</param>
 /// <param name="git">The hosted Git reader that verifies a repository identity.</param>
 /// <param name="diagnostics">Receives diagnostic events, or null to report nothing.</param>
-public sealed class HostedSourceAccess(IWorkspaceProviderConnections providers, IHostedGitSourceReader git,
+public sealed class HostedSourceAccess(IWorkspaceProviderConnectionReader providers, IHostedGitSourceReader git,
     IDesignerDiagnostics? diagnostics = null)
 {
     /// <summary>

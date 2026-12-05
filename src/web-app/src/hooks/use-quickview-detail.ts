@@ -27,6 +27,8 @@ export function useQuickviewDetail<T>(id: string | undefined, missingRevision: s
     }
   }, [id, readDetail])
 
+  // biome-ignore lint/correctness/useExhaustiveDependencies(id): A different Finding needs an initial read even without a missing revision.
+  // biome-ignore lint/correctness/useExhaustiveDependencies(readDetail): The setup effect resets the read when its gateway changes.
   useEffect(() => {
     if (!load.current) return
     const previous = observed.current

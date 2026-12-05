@@ -22,11 +22,18 @@ public sealed class WorkspaceRegistration(IWorkspaceRegistrationStorageService s
     /// <returns>A setup entry with a new draft ID, or a resume entry without a draft ID. Reuse the returned ID for launch retries.</returns>
     public WorkspaceEntry Entry(bool create = false, CancellationToken cancellationToken = default)
     {
+        cancellationToken.ThrowIfCancellationRequested();
+        bool canCreate = store.CanCreateWorkspace;
+        if (create && !canCreate)
+        {
+            throw new WorkspaceSetupException("This Epic host is limited to selected workspaces and cannot create another one.");
+        }
+
         RegisteredWorkspace[] workspaces = Catalog(cancellationToken);
         cancellationToken.ThrowIfCancellationRequested();
         var firstWorkspace = workspaces.Length == 0;
         RegisteredWorkspace? workspace = workspaces.Length == 1 ? workspaces[0] : null;
-        return create || firstWorkspace
+        return canCreate && (create || firstWorkspace)
             ? new("setup", firstWorkspace, Guid.NewGuid(), workspace, workspaces)
             : new("workspace", false, null, workspace, workspaces);
     }

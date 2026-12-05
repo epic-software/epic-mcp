@@ -3,7 +3,7 @@ namespace Epic.Workspace;
 /// <summary>
 /// Keeps repository reads within the workspace that registered the checkout.
 /// </summary>
-public sealed class RepositoryChanges(IWorkspaceRegistrationStorageService registrations, IRepositoryDiffReader reader)
+public sealed class RepositoryChanges(IWorkspaceCheckoutLookup checkouts, IRepositoryDiffReader reader)
 {
     /// <summary>
     /// Resolves the checkout before listing local or committed changes.
@@ -77,7 +77,7 @@ public sealed class RepositoryChanges(IWorkspaceRegistrationStorageService regis
     private string Checkout(Guid workspaceId, Guid repositoryId, CancellationToken cancellationToken)
     {
         cancellationToken.ThrowIfCancellationRequested();
-        return registrations.CheckoutPath(WorkspaceRegistration.LocalOrganizationId, workspaceId, repositoryId)
+        return checkouts.CheckoutPath(WorkspaceRegistration.LocalOrganizationId, workspaceId, repositoryId)
             ?? throw new RepositoryChangesException("This repository has no checkout registered in the selected workspace.");
     }
 }

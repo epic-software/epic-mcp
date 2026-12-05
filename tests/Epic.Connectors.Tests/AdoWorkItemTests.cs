@@ -75,12 +75,16 @@ public sealed class AdoWorkItemTests : IDisposable
         using var cancellation = new CancellationTokenSource();
         _client.Signal = cancellation.Token;
         _client.Items[1] = Item(1, "User Story", Link(2), Link(6, "System.LinkTypes.Hierarchy-Reverse"),
-            Link(7, "System.LinkTypes.Related"), Link(3, "Microsoft.VSTS.Common.TestedBy-Forward"), new WorkItemRelation
+            Link(7, "System.LinkTypes.Related"), Link(3, "Microsoft.VSTS.Common.TestedBy-Forward"),
+            Link(9, "Microsoft.VSTS.TestCase.SharedStepReferencedBy-Forward"), Link(10, "Microsoft.VSTS.TestCase.SharedStepReferencedBy-Reverse"),
+            Link(11, "Microsoft.VSTS.TestCase.SharedParameterReferencedBy-Forward"), Link(12, "Microsoft.VSTS.TestCase.SharedParameterReferencedBy-Reverse"), new WorkItemRelation
             {
                 Rel = "AttachedFile",
                 Url = "https://dev.azure.com/example/_apis/wit/attachments/11111111-1111-1111-1111-111111111111",
                 Attributes = new Dictionary<string, object> { ["name"] = "spec.txt" }
-            }, new WorkItemRelation { Rel = "Hyperlink", Url = "https://example.com/context" });
+            }, new WorkItemRelation { Rel = "Hyperlink", Url = "https://dev.azure.com/example/_apis/wit/workItems/99" },
+            new WorkItemRelation { Rel = "System.LinkTypes.Related", Url = "https://dev.azure.com/foreign/_apis/wit/workItems/99" },
+            new WorkItemRelation { Rel = "Microsoft.VSTS.TestCase.SharedParameterReferencedBy-Forward", Url = "https://dev.azure.com/foreign/_apis/wit/workItems/99" });
         _client.Items[1].Fields["System.AssignedTo"] = new IdentityRef { DisplayName = "Reviewer" };
         _client.Items[1].Fields["System.Description"] = "<p>First paragraph</p><p>Second | paragraph</p>";
         _client.Items[1].Fields["System.CreatedDate"] = new DateTime(2026, 11, 5, 10, 0, 0, DateTimeKind.Utc);
@@ -90,6 +94,10 @@ public sealed class AdoWorkItemTests : IDisposable
         _client.Items[5] = TestCase(5);
         _client.Items[6] = Item(6, "Feature", Link(1), Link(5, "Microsoft.VSTS.Common.TestedBy-Forward"));
         _client.Items[7] = Item(7, "Bug", Link(1, "System.LinkTypes.Related"));
+        _client.Items[9] = Item(9, "Shared Steps");
+        _client.Items[10] = Item(10, "Shared Steps");
+        _client.Items[11] = Item(11, "Shared Parameter");
+        _client.Items[12] = Item(12, "Shared Parameter");
         _client.Items[8] = SharedSteps();
 
         // Act
@@ -99,9 +107,9 @@ public sealed class AdoWorkItemTests : IDisposable
         await Assert.That(report.WorkItemId).IsEqualTo(1);
         await Assert.That(report.Title).IsEqualTo("Item 1");
         await Assert.That(report.SourceUrl).IsEqualTo("https://dev.azure.com/example/Project/_workitems/edit/1");
-        await Assert.That(_client.Requests.Select(request => request.Ids)).IsEquivalentTo(new[] { new[] { 1 }, [2, 6, 7, 3], [8] }, CollectionOrdering.Matching);
+        await Assert.That(_client.Requests.Select(request => request.Ids)).IsEquivalentTo(new[] { new[] { 1 }, [2, 6, 7, 3, 9, 10, 11, 12], [8] }, CollectionOrdering.Matching);
         await Assert.That(_client.Requests.Select(request => request.Expand)).IsEquivalentTo(new WorkItemExpand?[] { WorkItemExpand.Relations, WorkItemExpand.Relations, WorkItemExpand.None }, CollectionOrdering.Matching);
-        await Assert.That(_client.CommentRequests.Where(request => request.Continuation is null).Select(request => request.Id).Order()).IsEquivalentTo(new[] { 1, 2, 3, 6, 7 }, CollectionOrdering.Matching);
+        await Assert.That(_client.CommentRequests.Where(request => request.Continuation is null).Select(request => request.Id).Order()).IsEquivalentTo(new[] { 1, 2, 3, 6, 7, 9, 10, 11, 12 }, CollectionOrdering.Matching);
 
         string markdown = report.Markdown;
         await Assert.That(markdown).StartsWith("# User Story 1: Item 1\r\n", StringComparison.Ordinal);
@@ -114,6 +122,10 @@ public sealed class AdoWorkItemTests : IDisposable
         await Assert.That(markdown).Contains("Expected: Page loads", StringComparison.Ordinal);
         await Assert.That(markdown).Contains("2. Sign in", StringComparison.Ordinal);
         await Assert.That(markdown).Contains("Shared steps: 8", StringComparison.Ordinal);
+        await Assert.That(markdown).Contains("Shared Steps 9: Item 9", StringComparison.Ordinal);
+        await Assert.That(markdown).Contains("Shared Steps 10: Item 10", StringComparison.Ordinal);
+        await Assert.That(markdown).Contains("Shared Parameter 11: Item 11", StringComparison.Ordinal);
+        await Assert.That(markdown).Contains("Shared Parameter 12: Item 12", StringComparison.Ordinal);
         await Assert.That(markdown).Contains("[spec.txt](https://dev.azure.com/example/_apis/wit/attachments/", StringComparison.Ordinal);
         await Assert.That(markdown).Contains("First paragraph\r\nSecond | paragraph", StringComparison.Ordinal);
         await Assert.That(markdown).Contains("**Author**, 2026-11-05 10:00", StringComparison.Ordinal);

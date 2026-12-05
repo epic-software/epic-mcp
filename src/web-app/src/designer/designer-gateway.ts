@@ -30,6 +30,7 @@ export function useDesignerData<K extends DesignerTool>(app: App, name: K, args:
   const refresh = useContext(DesignerRefreshContext)
   const currentRead = useRef<{ scope: typeof scope; controller: AbortController }>(null)
 
+  // biome-ignore lint/correctness/useExhaustiveDependencies(refresh): An explicit Designer refresh reloads the current scope.
   useEffect(() => {
     if (!enabled) return
     const controller = new AbortController()

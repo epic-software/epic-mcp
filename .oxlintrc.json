@@ -1,0 +1,30 @@
+{
+  "$schema": "./node_modules/oxlint/configuration_schema.json",
+  "categories": {
+    "correctness": "off"
+  },
+  "options": {
+    "typeAware": true
+  },
+  "ignorePatterns": [
+    "**/coverage/**",
+    "**/playwright-report/**",
+    "**/test-results/**",
+    "src/web-app/data/**"
+  ],
+  "rules": {
+    "typescript/no-floating-promises": [
+      "error",
+      {
+        "checkThenables": true,
+        "allowForKnownSafeCalls": [
+          {
+            "from": "package",
+            "name": "test",
+            "package": "node:test"
+          }
+        ]
+      }
+    ]
+  }
+}

@@ -226,6 +226,7 @@ function DossierTarget({ target, scope, revisionId, gateway, onSource, hideTitle
   const [error, setError] = useState("")
   const [attempt, setAttempt] = useState(0)
 
+  // biome-ignore lint/correctness/useExhaustiveDependencies(attempt): Retry reloads the same page or source.
   useEffect(() => {
     const abort = new AbortController()
     const args = { workspaceId, shortKey, dossierId, revisionId }

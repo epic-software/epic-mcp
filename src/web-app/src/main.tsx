@@ -1,4 +1,4 @@
-import { Activity, StrictMode, useEffect, useMemo, useRef, useState, type ReactNode } from "react"
+import { Activity, StrictMode, useEffect, useEffectEvent, useMemo, useRef, useState, type ReactNode } from "react"
 import { createRoot } from "react-dom/client"
 import { useApp } from "@modelcontextprotocol/ext-apps/react"
 import { applyHostStyleVariables } from "@modelcontextprotocol/ext-apps"
@@ -89,13 +89,14 @@ function ConnectedWorkspace({ app, entry, moduleControl, onOpenWorkspace }: {
     if (!workspace || !entry?.context) { commitWorkspace(workspace, undefined, navigation); return }
     await linkWorkspace({ workspace, scope: entry.context.threadId ? "thread" : "project", openWorkspace: true, navigation })
   }
+  const linkInitialWorkspace = useEffectEvent(linkWorkspace)
   useEffect(() => {
     if (entry?.mode !== "workspace" || !entry.workspace || !entry.context || entry.selectionSource) return
     const key = JSON.stringify([entry.workspace.id, entry.context])
     if (initialLink.current === key) return
     initialLink.current = key
-    void linkWorkspace({ workspace: entry.workspace, scope: entry.context.threadId ? "thread" : "project", openWorkspace: true })
-  }, [entry, gateway])
+    void linkInitialWorkspace({ workspace: entry.workspace, scope: entry.context.threadId ? "thread" : "project", openWorkspace: true })
+  }, [entry])
   useEffect(() => {
     const update = (change: McpUiHostContext) => setHost((current) => ({ ...current, ...change }))
     app.addEventListener("hostcontextchanged", update)
@@ -154,6 +155,10 @@ function ConnectedWorkspace({ app, entry, moduleControl, onOpenWorkspace }: {
   </>
   return <ThemeProvider hostTheme={host?.theme}>
     {entry.mode === "setup" ? <WorkspaceSetup key={entry.draftId} entry={entry} gateway={gateway} displayControl={renderControl()} onOpenWorkspace={openWorkspace} />
+      : !entry.workspace && entry.workspaces.length === 0 ? <div className="space-y-4 p-6">
+        {renderControl()}
+        <p role="status">No workspace is available to this Epic host.</p>
+      </div>
       : <WorkspaceDiagramRenderer.Provider value={loadDiagramRenderer}>
         <App key={workspaceId} gateway={gateway} workspace={entry.workspace} workspaces={entry.workspaces}
           onSelectWorkspace={openWorkspace} reviewsAvailable={entry.reviewsAvailable} renderDisplayControl={renderControl} />

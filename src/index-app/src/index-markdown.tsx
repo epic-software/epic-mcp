@@ -55,6 +55,7 @@ export function IndexMarkdown(props: { markdown: string; emptyMessage: string })
   const openLink = useContext(IndexLinkOpener)
   const { theme } = useTheme()
 
+  // biome-ignore lint/correctness/useExhaustiveDependencies(props.markdown): New Markdown replaces the diagram source nodes.
   useEffect(() => {
     if (!render) return
     const abort = new AbortController()

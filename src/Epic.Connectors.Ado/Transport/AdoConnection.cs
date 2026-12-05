@@ -11,9 +11,10 @@ namespace Epic.Connectors.Ado.Transport;
 /// The SDK finds its converters by reflection. A module is loaded into its own load context, so every call
 /// into the SDK that may reflect runs inside the load context of this assembly.
 /// </remarks>
-internal sealed class AdoConnection : IAdoConnection
+internal sealed class AdoConnection : IAdoConnection, IAdoPullRequestCommitPages
 {
     private readonly VssConnection _connection;
+    private readonly AdoCommitTransport _commits;
 
     /// <summary>
     /// Creates the connection. No request is sent and no client is resolved yet.
@@ -25,6 +26,7 @@ internal sealed class AdoConnection : IAdoConnection
         ArgumentNullException.ThrowIfNull(organization);
         ArgumentException.ThrowIfNullOrWhiteSpace(personalAccessToken);
         using AssemblyLoadContext.ContextualReflectionScope reflection = EnterOwnLoadContext();
+        _commits = new AdoCommitTransport(organization, personalAccessToken);
         _connection = new VssConnection(organization.Value, new VssBasicCredential(string.Empty, personalAccessToken));
     }
 
@@ -34,6 +36,11 @@ internal sealed class AdoConnection : IAdoConnection
         using AssemblyLoadContext.ContextualReflectionScope reflection = EnterOwnLoadContext();
         return await _connection.GetClientAsync<T>(cancellationToken).ConfigureAwait(false);
     }
+
+    /// <inheritdoc />
+    Task<AdoPullRequestCommitPage> IAdoPullRequestCommitPages.ReadCommitPageAsync(string project, string repository, int pullRequest,
+        string? continuationToken, CancellationToken cancellationToken) =>
+        _commits.ReadCommitPageAsync(project, repository, pullRequest, continuationToken, cancellationToken);
 
     /// <inheritdoc />
     public void Dispose() => _connection.Dispose();

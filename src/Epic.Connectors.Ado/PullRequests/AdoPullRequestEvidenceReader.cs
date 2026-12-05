@@ -71,16 +71,33 @@ internal sealed class AdoPullRequestEvidenceReader
 
     private async Task<IReadOnlyList<PullRequestCommitDto>> ReadCommitsAsync()
     {
-        List<GitCommitRef> commits = await _scope.Git.GetPullRequestCommitsAsync(
-            _scope.Project, _scope.Repository, _scope.Number, cancellationToken: _scope.CancellationToken).ConfigureAwait(false);
-        if (commits is null || commits.Any(commit => commit?.CommitId is null || commit.Author?.Name is null))
+        if (_scope.Connection is not IAdoPullRequestCommitPages pages)
         {
-            throw AdoFailure.InvalidResponse();
+            throw new PullRequestAccessException("This Azure DevOps connection cannot read pull request commits.", PullRequestFailureKind.UnsupportedOperation);
         }
 
-        return commits
-            .Select(commit => new PullRequestCommitDto(commit.CommitId, commit.Author.Name, commit.Comment ?? string.Empty))
-            .ToArray();
+        var commits = new List<PullRequestCommitDto>();
+        var seenTokens = new HashSet<string>(StringComparer.Ordinal);
+        string? continuation = null;
+        do
+        {
+            AdoPullRequestCommitPage page = await pages.ReadCommitPageAsync(
+                _scope.Project, _scope.Repository, _scope.Number, continuation, _scope.CancellationToken).ConfigureAwait(false);
+            if (page.Commits is null || page.Commits.Any(commit => commit?.Id is null || commit.Author is null))
+            {
+                throw AdoFailure.InvalidResponse();
+            }
+
+            commits.AddRange(page.Commits);
+            continuation = page.ContinuationToken;
+            if (continuation is not null && (page.Commits.Count == 0 || !seenTokens.Add(continuation)))
+            {
+                throw AdoFailure.InvalidResponse();
+            }
+        }
+        while (continuation is not null);
+
+        return commits;
     }
 
     private async Task<AdoThreadCounts> ReadThreadCountsAsync()
