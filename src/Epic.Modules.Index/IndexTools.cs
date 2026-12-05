@@ -184,18 +184,18 @@ internal sealed partial class IndexTools(IndexCatalogs catalogs, IndexDocuments 
     private static CallToolResult UploadFailure(string message, Exception error)
     {
         // A preflight refusal cannot settle an earlier send. Only the upload store's replay check can.
-        var outcome = error switch
+        if (error is not UploadConflictException)
         {
-            UploadConflictException => "NotCommitted",
-            CapabilityDeniedException or OperationBudgetExceededException or ArgumentException or FormatException or IndexConflictException => "Rejected",
-            _ => null
-        };
-        CallToolResult result = ToolResults.Error(message);
-        if (outcome is not null)
-        {
-            result.StructuredContent = JsonSerializer.SerializeToElement(new { writeOutcome = outcome }, ModuleContract.Json);
+            return WriteFailure(message, error);
         }
 
+        CallToolResult result = ToolResults.Error(message);
+        result.StructuredContent = JsonSerializer.SerializeToElement(new { writeOutcome = "NotCommitted" }, ModuleContract.Json);
         return result;
     }
+
+    private static CallToolResult WriteFailure(string message, Exception error) =>
+        error is CapabilityDeniedException or OperationBudgetExceededException or ArgumentException or FormatException or IndexConflictException
+            ? ToolResults.Rejected(message)
+            : ToolResults.Error(message);
 }
