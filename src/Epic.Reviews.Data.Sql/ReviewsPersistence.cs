@@ -23,12 +23,15 @@ public static class ReviewsPersistence
     /// <returns>The same service collection, so registrations can be chained.</returns>
     /// <exception cref="ArgumentNullException">The service collection is null.</exception>
     /// <exception cref="ArgumentException">The database path is null or blank.</exception>
-    /// <exception cref="InvalidOperationException">A custom assignment reader is registered with a nonsingleton lifetime.</exception>
+    /// <exception cref="InvalidOperationException">
+    /// A custom assignment reader already in the service collection has a nonsingleton lifetime.
+    /// </exception>
     /// <remarks>
     /// Every adapter gets its contexts from one registered factory, through one unit of work. Decision and
     /// registration policy belong to the application layer. Registration does not apply migrations; readiness
     /// checks require deployment to provision the schema. Timestamps use the caller-selected TimeProvider, or
-    /// TimeProvider.System when none was registered.
+    /// TimeProvider.System when none was registered. A custom assignment reader can be registered before or
+    /// after this call. Both registration orders require a singleton because Reviews holds the reader for the host's lifetime.
     /// </remarks>
     public static IServiceCollection AddReviewsPersistence(this IServiceCollection services, string databasePath)
     {
