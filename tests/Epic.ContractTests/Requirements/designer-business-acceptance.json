@@ -42,7 +42,7 @@
     },
     "designer-stored-scenario-format": {
       "suite": "contract",
-      "description": "A scenario narrative is stored under frozen member names in a fixed order, so renaming a member of the model cannot orphan a retained row. A retained narrative that lacks a list or an optional member still reads, with the list empty. Reordering, assigning a root and clearing a root preserve the exact stored document, including unknown members. The placement of a scenario is stored in columns of its row. A placement that an earlier build kept inside the narrative is moved to those columns by the migration, as specified by the placement upgrade contract."
+      "description": "A scenario narrative is stored under frozen member names in a fixed order, so renaming a member of the model cannot orphan a retained row. A retained narrative that lacks a list or an optional member still reads, with the list empty. An unreadable retained narrative reports storage unavailable in scenario lists and traces. Reordering, assigning a root and clearing a root preserve the exact stored document, including unknown members. The placement of a scenario is stored in columns of its row. A placement that an earlier build kept inside the narrative is moved to those columns by the migration, as specified by the placement upgrade contract."
     },
     "designer-update-replay": {
       "suite": "contract",

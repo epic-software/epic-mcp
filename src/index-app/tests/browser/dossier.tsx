@@ -3,7 +3,8 @@ import { DossierEditor } from "../../src/dossier-editor.tsx"
 import { DossierUpload, type DossierUploadDraft } from "../../src/dossier-upload.tsx"
 import { DossierPanel } from "../../src/dossier-panel.tsx"
 import { newDossier, type DossierDraft, type DossierRead } from "../../src/dossier-model.ts"
-import { DossierUploadRejected, DossierWriteRejected, type IndexGateway } from "../../src/gateway.ts"
+import { DossierWriteRejected, type IndexGateway } from "../../src/gateway.ts"
+import { uploadRefused } from "../../src/upload-attempt.ts"
 import { index, indexes, workspace } from "./index-data"
 
 const navigation = { current: workspace, workspaces: [workspace], onSelect() {} }
@@ -65,11 +66,14 @@ export function Dossier({ lostSave = false, lostRefusal = false }: { lostSave?: 
     <output aria-label="Saved baselines" /></>
 }
 
-export function PinnedDossier({ mixedEndings = false }: { mixedEndings?: boolean }) {
+export function PinnedDossier({ mixedEndings = false, twoPins = false }: { mixedEndings?: boolean; twoPins?: boolean }) {
   const [submitted, setSubmitted] = useState<DossierDraft>()
   const [initial] = useState<DossierDraft>(() => ({ ...initialDraft,
     mainPage: { ...initialDraft.mainPage, markdown: mixedEndings ? "A\rX\nB" : "A\r\nB",
-      embeds: [{ statementRevisionId: "claim-revision", offset: mixedEndings ? 4 : 3 }] },
+      embeds: [
+        ...(twoPins ? [{ statementRevisionId: "claim-revision", offset: 0 }] : []),
+        { statementRevisionId: "claim-revision", offset: mixedEndings ? 4 : 3 },
+      ] },
     statements: [{ id: "claim", revisionId: "claim-revision", markdown: "Pinned observation", sources: [] }],
   }))
   return <><DossierEditor initial={initial} documents={[]} onSave={async next => { setSubmitted(next); return dossierEntry(next) }}
@@ -86,7 +90,7 @@ export function DossierBatch({ rejectRetry = false }: { rejectRetry?: boolean })
       if (operation !== "dossierUpload") throw new Error("Unexpected operation")
       setAttempts(previous => [...previous, structuredClone(args)])
       if (args.fileName === "Retry.md") {
-        if (rejectRetry && attempts.length) throw new DossierUploadRejected("Upload access denied.")
+        if (rejectRetry && attempts.length) throw uploadRefused("Upload access denied.", "Rejected")
         throw new Error("Publication could not be confirmed")
       }
       setSaved(previous => [...previous, String(args.fileName)])

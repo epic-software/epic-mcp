@@ -1,5 +1,7 @@
 using System.ComponentModel;
+using System.Text.Json;
 using Epic.Index;
+using Epic.Index.Domain;
 using Epic.Mcp;
 using ModelContextProtocol.Protocol;
 using ModelContextProtocol.Server;
@@ -112,7 +114,7 @@ internal sealed partial class IndexTools(IndexCatalogs catalogs, IndexDocuments 
     [Description("Uploads one base64-encoded UTF-8 Markdown file to an Epic knowledge index folder. Reuse the upload ID for an identical retry. Returns a receipt and created flag; read index_sources for current metadata.")]
     public CallToolResult Upload(Guid uploadId, Guid workspaceId, string shortKey, Guid folderId, string fileName,
         string contentBase64, string? title, string? description, CancellationToken cancellationToken) =>
-        Run(IndexActions.Write, () => documents.Upload(new(uploadId, new(workspaceId, shortKey), folderId, fileName, contentBase64, title, description), cancellationToken));
+        RunUpload(() => documents.Upload(new(uploadId, new(workspaceId, shortKey), folderId, fileName, contentBase64, title, description), cancellationToken));
 
     /// <summary>
     /// Names the app operation that reserves a document summary.
@@ -175,4 +177,25 @@ internal sealed partial class IndexTools(IndexCatalogs catalogs, IndexDocuments 
 
     private CallToolResult Run<T>(string action, Func<T> operation, string? summary = null) =>
         IndexToolEnvelope.Instance.Run(authorization, action, () => ToolResults.Ok(operation(), summary));
+
+    private CallToolResult RunUpload<T>(Func<T> operation) =>
+        IndexToolEnvelope.Instance.Run(authorization, IndexActions.Write, () => ToolResults.Ok(operation()), UploadFailure);
+
+    private static CallToolResult UploadFailure(string message, Exception error)
+    {
+        // A preflight refusal cannot settle an earlier send. Only the upload store's replay check can.
+        var outcome = error switch
+        {
+            UploadConflictException => "NotCommitted",
+            CapabilityDeniedException or ArgumentException or FormatException or IndexConflictException => "Rejected",
+            _ => null
+        };
+        CallToolResult result = ToolResults.Error(message);
+        if (outcome is not null)
+        {
+            result.StructuredContent = JsonSerializer.SerializeToElement(new { writeOutcome = outcome }, ModuleContract.Json);
+        }
+
+        return result;
+    }
 }

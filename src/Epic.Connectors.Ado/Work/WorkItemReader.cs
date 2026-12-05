@@ -131,7 +131,11 @@ internal sealed class WorkItemReader
 
     private static bool IsWorkItemLink(string? relation) =>
         relation?.StartsWith("System.LinkTypes.", StringComparison.Ordinal) == true
-        || relation?.StartsWith("Microsoft.VSTS.Common.", StringComparison.Ordinal) == true;
+        || relation?.StartsWith("Microsoft.VSTS.Common.", StringComparison.Ordinal) == true
+        || relation is "Microsoft.VSTS.TestCase.SharedStepReferencedBy-Forward"
+            or "Microsoft.VSTS.TestCase.SharedStepReferencedBy-Reverse"
+            or "Microsoft.VSTS.TestCase.SharedParameterReferencedBy-Forward"
+            or "Microsoft.VSTS.TestCase.SharedParameterReferencedBy-Reverse";
 
     private bool IsInOrganization(string? url)
     {

@@ -64,11 +64,9 @@ public sealed class SqliteFlagStorageService(ReviewsUnitOfWork unitOfWork) : IFl
         string initialId = RegisterFlag.InitialRevisionId(flagId);
         if (row.RevisionId != initialId)
         {
-            ContentRevisionRow? initial = await db.ContentRevisions.FindAsync([row.RepositoryId, initialId], cancellationToken).ConfigureAwait(false);
-            if (initial is not null)
-            {
-                retained = retained with { RegistrationRevision = RevisionRowMapper.ToRevision(initial) };
-            }
+            ContentRevisionRow initial = await db.ContentRevisions.FindAsync([row.RepositoryId, initialId], cancellationToken).ConfigureAwait(false)
+                ?? throw new InvalidDataException("The original Flag registration revision is missing.");
+            retained = retained with { RegistrationRevision = RevisionRowMapper.ToRevision(initial) };
         }
 
         return new LoadedFlag(row, retained);
