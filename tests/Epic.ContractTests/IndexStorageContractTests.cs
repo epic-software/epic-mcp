@@ -1,4 +1,5 @@
 using System.Text;
+using System.Threading.RateLimiting;
 using Epic.Database.Migrations;
 using Epic.Index;
 using Epic.Index.Domain;
@@ -485,6 +486,20 @@ public sealed class IndexStorageContractTests : IDisposable
             .UploadDossierSource(s_workspace, Index, initial.Id, uploadRevisionId, "Evidence.md", content);
         await Assert.That(denied.IsError).IsTrue();
         await Assert.That(denied.StructuredContent!.Value.GetProperty("writeOutcome").GetString()).IsEqualTo("Rejected");
+
+        var limiter = new FixedWindowRateLimiter(new FixedWindowRateLimiterOptions
+        {
+            AutoReplenishment = false,
+            PermitLimit = 1,
+            Window = TimeSpan.FromMinutes(1)
+        });
+        using var authorization = new RateLimitedAuthorization(new CapabilityAuthorization("index.write"), limiter);
+        authorization.Demand("index.write");
+        CallToolResult exhausted = app.Tools(authorization)
+            .UploadDossierSource(s_workspace, Index, initial.Id, Guid.NewGuid(), "Other.md", content);
+        await Assert.That(exhausted.IsError).IsTrue();
+        await Assert.That(exhausted.StructuredContent!.Value.GetProperty("writeOutcome").GetString()).IsEqualTo("Rejected");
+        await Assert.That(dossiers.ReadDossier(s_workspace, Index, initial.Id, null).Dossier).IsEqualTo(committed);
         await Assert.That((store.Sources(s_workspace, Index).Folders.Single()).Name).IsEqualTo("Dossier sources");
         DossierSource source = await Assert.That(dossiers.ReadDossier(s_workspace, Index, initial.Id, null).Sources).HasSingleItem();
         await Assert.That(dossiers.ReadDossierSource(s_workspace, Index, initial.Id, uploadRevisionId, source.Id)).IsEqualTo(Evidence);
