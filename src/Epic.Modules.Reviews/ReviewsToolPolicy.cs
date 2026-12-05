@@ -103,7 +103,11 @@ internal static class ReviewsToolPolicy
     /// <param name="authorization">Caller permission and operation-budget policy.</param>
     /// <param name="actions">Ordinal capability actions; all must be permitted.</param>
     /// <param name="operation">The application operation to await once.</param>
-    /// <returns>The operation result, or an error result for a denied capability and for a business failure.</returns>
+    /// <returns>
+    /// The operation result, or an error result for a denied capability, a spent operation or publishing budget
+    /// and a business failure. A spent budget states <see cref="WriteOutcome.Rejected"/> with the wait the budget
+    /// names, because nothing was attempted and the same call can be repeated after that wait.
+    /// </returns>
     internal static async Task<CallToolResult> RunAsync(ICapabilityAuthorization authorization, IReadOnlyList<string> actions, Func<Task<CallToolResult>> operation)
     {
         try
@@ -118,6 +122,11 @@ internal static class ReviewsToolPolicy
         catch (CapabilityDeniedException)
         {
             return FailureResult(DeniedMessage, ModuleFailure.Validation);
+        }
+        catch (Exception error) when (error is PublishBudgetExceededException or OperationBudgetExceededException)
+        {
+            // A spent budget refuses the call before it reaches a provider, so a retry after the stated wait is safe.
+            return ToolResults.Rejected(error.Message);
         }
         catch (Exception error) when (Classify(error) is { } failure)
         {

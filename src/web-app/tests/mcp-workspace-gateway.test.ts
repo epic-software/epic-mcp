@@ -297,7 +297,7 @@ test("Finding comment publication forwards exact text placement operation key wo
     placement: { path: "src/file.cs", startLine: 3, endLine: 5, sourceRevision: "head" } }
   const receipt = { ...command, status: "Posted", comment: {
     pullRequest: { repository: { provider: "github", organization: "https://github.com/acme", nativeRepositoryId: "42" }, reference: "number:7" },
-    kind: 1, commentId: "17", threadId: null,
+    kind: "File", commentId: "17", threadId: null,
   }, message: null, postedAt: "2026-11-14T10:00:00Z" }
   const gateway = createMcpWorkspaceGateway({
     async openLink() { throw new Error("Unexpected link") },
