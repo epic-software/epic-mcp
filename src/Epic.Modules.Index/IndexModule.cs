@@ -24,7 +24,14 @@ public sealed class IndexModule : IMcpModule
 
     /// <inheritdoc/>
     public IReadOnlyCollection<McpFeature> Features =>
-        [.. IndexToolSurface.Features, new("resource", IndexAssets.PageName)];
+    [
+        .. IndexToolSurface.Features,
+        new("resource", IndexAssets.PageName),
+        new("resource", IndexResources.DocumentName),
+        new("resource", IndexResources.DossierName),
+        new("prompt", IndexPrompts.SummarizeDocumentName),
+        new("prompt", IndexPrompts.AuthorDossierName)
+    ];
 
     /// <inheritdoc/>
     public IReadOnlyCollection<ModuleCapability> Capabilities =>
@@ -56,7 +63,7 @@ public sealed class IndexModule : IMcpModule
     public void ConfigureMcp(IMcpServerBuilder server)
     {
         IndexToolSurface.Register(server);
-        server.WithResources(IndexAssets.CreateResources()).WithMcpApps();
+        server.WithResources(IndexAssets.CreateResources()).WithResources<IndexResources>().WithPrompts([typeof(IndexPrompts)]).WithMcpApps();
     }
 
     /// <inheritdoc/>
