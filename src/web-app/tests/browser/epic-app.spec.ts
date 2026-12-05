@@ -467,7 +467,7 @@ test("Designer preserves narrative line endings on an unrelated save", { tag: "@
 
   await editor.getByRole("button", { name: "Save scenario" }).click()
 
-  await expect(editor).toBeHidden()
+  await expect(page.frameLocator("iframe").getByRole("heading", { name: "Revised external order", exact: true })).toBeVisible()
   const narrative = await savedNarrative(page)
   expect(narrative.startingFacts.preconditions).toEqual(originalPreconditions)
   expect(narrative.successfulOutcome).toEqual(originalOutcomes)
@@ -511,6 +511,17 @@ test("Designer edits one precondition while preserving the other entry", { tag: 
   await expect(editor).toBeHidden()
   expect((await savedNarrative(page)).startingFacts.preconditions)
     .toEqual([originalPreconditions[0], "Order data has been checked."])
+})
+
+test("Designer appends a successful outcome without rewriting the existing outcomes", { tag: "@requirement:designer-browser-preserve-narrative-entries" }, async ({ page }) => {
+  const editor = await openMultilineScenarioEditor(page)
+  await editor.getByRole("button", { name: "Add outcome", exact: true }).click()
+  await editor.getByLabel("Outcome 4", { exact: true }).fill("Record the delivery status.")
+
+  await editor.getByRole("button", { name: "Save scenario" }).click()
+
+  await expect(editor).toBeHidden()
+  expect((await savedNarrative(page)).successfulOutcome).toEqual([...originalOutcomes, "Record the delivery status."])
 })
 
 test("Designer deletes one middle outcome while preserving the ordered neighbors", { tag: "@requirement:designer-browser-preserve-narrative-entries" }, async ({ page }) => {

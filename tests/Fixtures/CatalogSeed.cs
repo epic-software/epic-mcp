@@ -24,12 +24,9 @@ internal static class CatalogSeed
     internal static readonly Guid Workspace = new("10000000-0000-0000-0000-000000000010");
 
     /// <summary>
-    /// Inserts the fixture workspace, the repository and its checkout when they are absent.
+    /// Inserts the fixture workspace, repository and checkout when absent in the prepared database.
+    /// Uses the shared fixture <see cref="Repository"/> when no repository identity is supplied.
     /// </summary>
-    /// <param name="databasePath">A prepared Epic database.</param>
-    /// <param name="repository">Repository to register; the shared fixture repository when null.</param>
-    /// <param name="cancellationToken">Cancels the seeding.</param>
-    /// <returns>Completion after the rows exist.</returns>
     /// <exception cref="SqliteException">An unexpected constraint prevents seeding the complete fixture.</exception>
     internal static async Task EnsureRepositoryAsync(string databasePath, Guid? repository = null, CancellationToken cancellationToken = default)
     {

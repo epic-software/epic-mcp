@@ -36,7 +36,7 @@ async function fakeRolldown() {
 
 function send(url: string, options: { method?: string; headers?: Record<string, string>; body?: string } = {}) {
   return new Promise<{ status: number; headers: IncomingHttpHeaders; body: string }>((resolve, reject) => {
-    const outgoing = request(url, { method: options.method ?? "GET", headers: options.headers, agent: false }, response => {
+    const outgoing = request(url, { method: options.method ?? "GET", headers: options.headers, agent: false, signal: AbortSignal.timeout(5_000) }, response => {
       let body = ""
       response.setEncoding("utf8")
       response.on("data", chunk => { body += chunk })
@@ -72,7 +72,7 @@ test("the browser launcher rejects a missing UI override before starting the hos
   } finally { await rmdir(directory) }
 })
 
-test("the browser launcher serves the HTML override in place of the embedded view", async () => {
+test("the browser launcher serves the HTML override captured at startup", async () => {
   const directory = await mkdtemp(join(tmpdir(), "epic-launcher-"))
   const uiPath = join(directory, "workspace.html")
   const html = "<p>Checkout HTML override</p>\r\n"
@@ -82,6 +82,7 @@ test("the browser launcher serves the HTML override in place of the embedded vie
       launchers: [{ name: "app_open" }], uiPath, Client: FakeClient, StdioClientTransport: FakeTransport,
       rolldown: fakeRolldown, bridgeEntry: import.meta.url })
     try {
+      await writeFile(uiPath, "<p>Changed after launch</p>", "utf8")
       const host = await send(launch.url)
       const view = /data-view-url="([^"]+)"/.exec(host.body)?.[1]
       assert.ok(view)
