@@ -10,12 +10,19 @@ public sealed class IndexCatalogs(IIndexCatalogStore store)
     /// <summary>
     /// Lists the workspaces and indexes available for navigation.
     /// </summary>
-    public IndexCatalog Catalog() => store.Catalog();
+    /// <param name="cancellationToken">Cancels the read.</param>
+    /// <returns>The workspaces and indexes this host may serve.</returns>
+    public Task<IndexCatalog> CatalogAsync(CancellationToken cancellationToken) => store.CatalogAsync(cancellationToken);
 
     /// <summary>
     /// Lists source metadata in the selected workspace and index.
     /// </summary>
-    public IndexSources Sources(Guid workspaceId, string shortKey) => store.Sources(workspaceId, shortKey);
+    /// <param name="workspaceId">The registered workspace that owns the index.</param>
+    /// <param name="shortKey">The workspace-relative index key.</param>
+    /// <param name="cancellationToken">Cancels the read.</param>
+    /// <returns>The folders and document metadata of the index.</returns>
+    public Task<IndexSources> SourcesAsync(Guid workspaceId, string shortKey, CancellationToken cancellationToken) =>
+        store.SourcesAsync(workspaceId, shortKey, cancellationToken);
 
     /// <summary>
     /// Admits the index metadata before storing it.

@@ -43,7 +43,7 @@ public sealed class IndexQueryTests : IDisposable
         using var commands = new SqliteQueryPlan.Commands(path);
 
         // Act
-        DossierDraft edited = store.EditDossier(workspace, "research", draft.DossierId);
+        DossierDraft edited = await store.EditDossierAsync(workspace, "research", draft.DossierId, CancellationToken.None);
 
         // Assert
         await Assert.That(edited.Subpages.Length).IsEqualTo(count);
@@ -87,7 +87,7 @@ public sealed class IndexQueryTests : IDisposable
         using var commands = new SqliteQueryPlan.Commands(path);
 
         // Act
-        DossierActivitySnapshot[] activity = store.ReadDossierActivity(workspace, "research", subject.DossierId, beforeSequence, limit);
+        DossierActivitySnapshot[] activity = await store.ReadDossierActivityAsync(workspace, "research", subject.DossierId, beforeSequence, limit, CancellationToken.None);
 
         // Assert
         await Assert.That(activity.Select(revision => revision.Sequence)).IsEquivalentTo(expectedSequences, CollectionOrdering.Matching);
@@ -134,7 +134,7 @@ public sealed class IndexQueryTests : IDisposable
         new IndexDossiers(store).SaveDossier(workspace, "research", draft, CancellationToken.None);
 
         // Act
-        DossierOutline outline = store.ReadDossier(workspace, "research", draft.DossierId, null);
+        DossierOutline outline = await store.ReadDossierAsync(workspace, "research", draft.DossierId, null, CancellationToken.None);
 
         // Assert
         await Assert.That(outline.Subpages.Select(link => link.Title)).IsEquivalentTo(new[] { "Written", "Empty", "Blank", "Claim only" }, CollectionOrdering.Matching);
@@ -153,7 +153,7 @@ public sealed class IndexQueryTests : IDisposable
         IndexTestStore store = Sut;
 
         // Act
-        IReadOnlyList<IndexEntry> actual = store.Catalog().Indexes;
+        IReadOnlyList<IndexEntry> actual = (await store.CatalogAsync(CancellationToken.None)).Indexes;
 
         // Assert
         await Assert.That(actual).IsEmpty();

@@ -25,7 +25,7 @@ internal sealed class SqliteIndexDocumentStore(IDbContextFactory<IndexDbContext>
         {
             using IndexDbContext db = factory.CreateDbContext();
             using IDbContextTransaction transaction = db.Database.BeginTransaction();
-            Guid workspace = catalog.RequireWorkspace(upload.Destination.WorkspaceId);
+            Guid workspace = catalog.RequireWorkspace(upload.Destination.WorkspaceId, cancellationToken);
             MarkdownDocument document = upload.Document;
             var documents = new DocumentStore(db);
             UploadStoreResult result;
@@ -57,12 +57,13 @@ internal sealed class SqliteIndexDocumentStore(IDbContextFactory<IndexDbContext>
     }
 
     /// <inheritdoc/>
-    public byte[] ReadDocument(Guid workspaceId, string shortKey, DocumentId id)
+    public async Task<byte[]> ReadDocumentAsync(Guid workspaceId, string shortKey, DocumentId id, CancellationToken cancellationToken)
     {
         try
         {
-            using IndexDbContext db = factory.CreateDbContext();
-            return new DocumentStore(db).Read(catalog.RequireWorkspace(workspaceId), shortKey, id.Value);
+            await using IndexDbContext db = await factory.CreateDbContextAsync(cancellationToken).ConfigureAwait(false);
+            return await new DocumentStore(db).ReadAsync(catalog.RequireWorkspace(workspaceId, cancellationToken), shortKey, id.Value,
+                cancellationToken).ConfigureAwait(false);
         }
         catch (Exception error) when (IndexStorageFailures.Translate(error) is { } translated)
         {

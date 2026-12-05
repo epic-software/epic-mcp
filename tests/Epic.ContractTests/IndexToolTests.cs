@@ -1,0 +1,248 @@
+using System.Text;
+using System.Text.Json;
+using Epic.Database.Migrations;
+using Epic.Index;
+using Epic.Index.Domain;
+using Epic.Mcp;
+using Epic.Mcp.Host;
+using Epic.Modules.Index;
+using Epic.Workspace.Contracts;
+using Epic.Workspace.Data.Sql;
+using ModelContextProtocol.Protocol;
+
+namespace Epic.ContractTests;
+
+/// <summary>
+/// Calls the Index tools as registered and checks their results against the schemas they declare, the
+/// third-party notice, the bounded document reads and the text upload.
+/// </summary>
+[Property("Boundary", "Contract")]
+public sealed class IndexToolTests : IDisposable
+{
+    private const string Index = "research";
+    private const string Passage = "An exact passage.";
+    private static readonly Guid s_workspace = new("40000000-0000-0000-0000-0000000000ab");
+    private readonly TemporaryDirectory _directory = new();
+
+    private string Database => Path.Combine(_directory.Path, "epic.db");
+
+    /// <summary>
+    /// Releases the database directory.
+    /// </summary>
+    public void Dispose() => _directory.Dispose();
+
+    /// <summary>
+    /// The successful result of every Index tool has the shape its output schema declares.
+    /// </summary>
+    /// <param name="cancellationToken">Cancels the listing when the test run stops.</param>
+    [Test]
+    public async Task Tools_SeededIndex_MatchTheDeclaredOutputSchemas(CancellationToken cancellationToken)
+    {
+        // Arrange
+        IndexTestApplication.IndexToolCalls tools = await ArrangeAsync();
+        var declared = (await ToolSurface.ListAsync(new IndexModule(), cancellationToken: cancellationToken))
+            .ToDictionary(tool => tool.Name);
+        var results = new List<(string Name, CallToolResult Result)>();
+        CallToolResult Call(string name, object arguments)
+        {
+            CallToolResult result = tools.Call(name, arguments);
+            results.Add((name, result));
+            return result;
+        }
+
+        // Act
+        Call("index_open", new { });
+        Call("index_create", new { workspaceId = s_workspace, shortKey = "other", title = "Other" });
+        Guid folder = Member(Call("index_folder_create", new { workspaceId = s_workspace, shortKey = Index, name = "Sources" }), "id").GetGuid();
+        string document = Member(Member(Call("index_upload", new
+        {
+            uploadId = Guid.NewGuid(),
+            workspaceId = s_workspace,
+            shortKey = Index,
+            folderId = folder,
+            fileName = "Evidence.md",
+            contentText = "# Evidence\n" + Passage + "\n"
+        }), "receipt"), "documentId").GetString()!;
+        Call("index_catalog", new { });
+        Call("index_sources", new { workspaceId = s_workspace, shortKey = Index });
+        Call("index_document_read", new { workspaceId = s_workspace, shortKey = Index, documentId = document });
+        Guid request = Member(Call("index_document_summary_request",
+            new { workspaceId = s_workspace, shortKey = Index, documentId = document, suggestTitle = true }), "requestId").GetGuid();
+        Call("index_document_summary_read", new { requestId = request });
+        Call("index_document_summary_save", new { requestId = request, sentences = new[] { "Evidence for the claim." }, suggestedTitle = "Evidence" });
+        Call("index_document_summary_status", new { requestId = request });
+        DossierDraft draft = Draft(document);
+        Guid revision = Member(Call("index_dossier_save", new { workspaceId = s_workspace, shortKey = Index, draft }), "revisionId").GetGuid();
+        Call("index_dossier_list", new { workspaceId = s_workspace, shortKey = Index });
+        Call("index_dossier_read", new { workspaceId = s_workspace, shortKey = Index, dossierId = draft.DossierId });
+        Call("index_dossier_page_read", new
+        {
+            workspaceId = s_workspace,
+            shortKey = Index,
+            dossierId = draft.DossierId,
+            revisionId = revision,
+            pageId = draft.Subpages[0].Page.Id
+        });
+        Call("index_dossier_source_read", new { workspaceId = s_workspace, shortKey = Index, dossierId = draft.DossierId, revisionId = revision, documentId = document });
+        Call("index_dossier_edit", new { workspaceId = s_workspace, shortKey = Index, dossierId = draft.DossierId });
+        Call("index_dossier_upload", new
+        {
+            workspaceId = s_workspace,
+            shortKey = Index,
+            dossierId = draft.DossierId,
+            uploadRevisionId = Guid.NewGuid(),
+            fileName = "Notes.md",
+            contentText = "# Notes\n"
+        });
+        Call("index_dossier_activity", new { workspaceId = s_workspace, shortKey = Index, dossierId = draft.DossierId });
+
+        // Assert
+        await Assert.That(results.Select(result => result.Name).Distinct()).IsEquivalentTo(declared.Keys);
+        await Assert.That(results.SelectMany(result => ToolSurface.ResultProblems(declared[result.Name], result.Result))).IsEmpty();
+    }
+
+    /// <summary>
+    /// A long document is read in bounded parts that join to the whole text, and each part leads with the notice
+    /// that the text is third-party data.
+    /// </summary>
+    [Test]
+    public async Task Read_LongDocument_ReturnsBoundedPartsThatJoinToTheWholeText()
+    {
+        // Arrange
+        IndexTestApplication.IndexToolCalls tools = await ArrangeAsync();
+        string markdown = string.Concat(Enumerable.Range(0, 3000).Select(line => $"Line {line:D4} of the document.\n"));
+        string document = Upload(tools, Folder(tools), "Long.md", markdown);
+        var parts = new StringBuilder();
+        int? offset = 0;
+        var reads = 0;
+
+        // Act
+        while (offset is { } next)
+        {
+            CallToolResult result = tools.Call("index_document_read", new { workspaceId = s_workspace, shortKey = Index, documentId = document, offset = next });
+            JsonElement content = result.StructuredContent!.Value;
+            await Assert.That(content.EnumerateObject().First().Name).IsEqualTo("dataNotice");
+            string part = content.GetProperty("markdown").GetString()!;
+            await Assert.That(part.Length).IsLessThanOrEqualTo(TextWindow.DefaultLimit);
+            parts.Append(part);
+            JsonElement window = content.GetProperty("window");
+            offset = window.GetProperty("nextOffset").ValueKind == JsonValueKind.Null ? null : window.GetProperty("nextOffset").GetInt32();
+            reads++;
+        }
+
+        // Assert
+        await Assert.That(reads).IsGreaterThan(1);
+        await Assert.That(parts.ToString()).IsEqualTo(markdown);
+    }
+
+    /// <summary>
+    /// Text a model uploads is stored as UTF-8 without a byte order mark and reads back unchanged.
+    /// </summary>
+    [Test]
+    public async Task Upload_Text_StoresUtf8WithoutByteOrderMark()
+    {
+        // Arrange
+        IndexTestApplication.IndexToolCalls tools = await ArrangeAsync();
+        const string markdown = "# Résumé\r\nCafé 😀\n";
+
+        // Act
+        string document = Upload(tools, Folder(tools), "Text.md", markdown);
+
+        // Assert
+        IndexSources sources = await tools.Application.Catalogs.SourcesAsync(s_workspace, Index, CancellationToken.None);
+        await Assert.That(sources.Documents.Single().Size).IsEqualTo(Encoding.UTF8.GetByteCount(markdown));
+        await Assert.That(await tools.Application.Documents.ReadMarkdownAsync(s_workspace, Index, document, CancellationToken.None)).IsEqualTo(markdown);
+    }
+
+    /// <summary>
+    /// An upload that gives both content forms, neither, or text above the size limit is refused before anything is stored.
+    /// </summary>
+    /// <param name="form">Which content the call gives.</param>
+    [Test]
+    [Arguments("both")]
+    [Arguments("neither")]
+    [Arguments("oversized")]
+    public async Task Upload_InvalidContent_IsRejectedAndStoresNothing(string form)
+    {
+        // Arrange
+        IndexTestApplication.IndexToolCalls tools = await ArrangeAsync();
+        Guid folder = Folder(tools);
+        object arguments = form switch
+        {
+            "both" => new
+            {
+                uploadId = Guid.NewGuid(),
+                workspaceId = s_workspace,
+                shortKey = Index,
+                folderId = folder,
+                fileName = "A.md",
+                contentText = "A",
+                contentBase64 = Convert.ToBase64String("A"u8.ToArray())
+            },
+            "neither" => new { uploadId = Guid.NewGuid(), workspaceId = s_workspace, shortKey = Index, folderId = folder, fileName = "A.md" },
+            _ => new
+            {
+                uploadId = Guid.NewGuid(),
+                workspaceId = s_workspace,
+                shortKey = Index,
+                folderId = folder,
+                fileName = "A.md",
+                contentText = new string('a', (int)MarkdownDocument.MaximumSize + 1)
+            }
+        };
+
+        // Act
+        CallToolResult actual = tools.Call("index_upload", arguments);
+
+        // Assert
+        await Assert.That(actual.IsError).IsTrue();
+        await Assert.That(ToolResults.WriteOutcomeOf(actual)).IsEqualTo(WriteOutcome.Rejected);
+        await Assert.That((await tools.Application.Catalogs.SourcesAsync(s_workspace, Index, CancellationToken.None)).Documents).IsEmpty();
+    }
+
+    private async Task<IndexTestApplication.IndexToolCalls> ArrangeAsync()
+    {
+        await Epic.Testing.TestDatabase.CreateAsync(Database);
+        await using (EpicDbContext db = EpicDbContextFactory.Create(Database))
+        {
+            db.InsertWorkspace(s_workspace.ToString("D"), WorkspaceCatalogScope.OrganizationId.ToString("D"), "tools", "Tools");
+        }
+
+        var store = new IndexTestStore(Database, new SqliteWorkspaceCatalogQueryService(Database));
+        store.CreateIndex(new KnowledgeIndex(s_workspace, Index, "Research", ""), CancellationToken.None);
+        return new IndexTestApplication(store).Tools(new CapabilityAuthorization(null));
+    }
+
+    private static Guid Folder(IndexTestApplication.IndexToolCalls tools) =>
+        Member(tools.Call("index_folder_create", new { workspaceId = s_workspace, shortKey = Index, name = "Sources" }), "id").GetGuid();
+
+    private static string Upload(IndexTestApplication.IndexToolCalls tools, Guid folder, string fileName, string markdown) =>
+        Member(Member(tools.Call("index_upload", new
+        {
+            uploadId = Guid.NewGuid(),
+            workspaceId = s_workspace,
+            shortKey = Index,
+            folderId = folder,
+            fileName,
+            contentText = markdown
+        }), "receipt"), "documentId").GetString()!;
+
+    private static JsonElement Member(CallToolResult result, string name) =>
+        result.IsError == true
+            ? throw new InvalidOperationException(string.Join(" ", result.Content.OfType<TextContentBlock>().Select(block => block.Text)))
+            : result.StructuredContent!.Value.GetProperty(name);
+
+    private static JsonElement Member(JsonElement element, string name) => element.GetProperty(name);
+
+    // A main page that embeds one statement citing the uploaded document, and one subpage.
+    private static DossierDraft Draft(string document)
+    {
+        var statementRevision = Guid.NewGuid();
+        return new DossierDraft(Guid.NewGuid(), Guid.NewGuid(), null, "Dossier", "", "Summary",
+            new DossierPageDraft(Guid.NewGuid(), "Main", "Main body", [new DossierEmbedDraft(statementRevision, 4)]),
+            [new DossierLinkDraft(new DossierPageDraft(Guid.NewGuid(), "Details", "Subpage body"), "For details.")],
+            [document],
+            [new DossierStatementDraft(Guid.NewGuid(), statementRevision, "Claim",
+                [new SourceReferenceDraft("Evidence", "Evidence.md", Passage, new DateTimeOffset(2026, 12, 1, 0, 0, 0, TimeSpan.Zero), DocumentId: document)])]);
+    }
+}

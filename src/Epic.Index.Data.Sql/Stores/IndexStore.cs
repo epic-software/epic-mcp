@@ -2,6 +2,7 @@ using Epic.Index;
 using Epic.Index.Data.Sql.RowMappers;
 using Epic.Index.Data.Sql.Rows;
 using Epic.Index.Domain;
+using Microsoft.EntityFrameworkCore;
 
 namespace Epic.Index.Data.Sql.Stores;
 
@@ -22,6 +23,16 @@ internal sealed class IndexStore(IndexDbContext db)
         db.Indexes.Any(row => row.WorkspaceId == workspace && row.IndexKey == shortKey);
 
     /// <summary>
+    /// Tells a read whether a workspace has an index under a key.
+    /// </summary>
+    /// <param name="workspace">The workspace that owns the index.</param>
+    /// <param name="shortKey">The workspace-relative index key.</param>
+    /// <param name="cancellationToken">Cancels the query.</param>
+    /// <returns>True when the index is retained.</returns>
+    internal Task<bool> ExistsAsync(Guid workspace, string shortKey, CancellationToken cancellationToken) =>
+        db.Indexes.AnyAsync(row => row.WorkspaceId == workspace && row.IndexKey == shortKey, cancellationToken);
+
+    /// <summary>
     /// Finds the index of a workspace under a key.
     /// </summary>
     /// <param name="workspace">The workspace that owns the index.</param>
@@ -34,8 +45,9 @@ internal sealed class IndexStore(IndexDbContext db)
     /// Lists indexes by title.
     /// </summary>
     /// <param name="workspaces">The workspaces to list for, or null for every workspace.</param>
+    /// <param name="cancellationToken">Cancels the query.</param>
     /// <returns>The indexes in title order, then key order.</returns>
-    internal IndexEntry[] List(IReadOnlyCollection<Guid>? workspaces)
+    internal Task<IndexEntry[]> ListAsync(IReadOnlyCollection<Guid>? workspaces, CancellationToken cancellationToken)
     {
         IQueryable<IndexRow> indexes = db.Indexes;
         if (workspaces is not null)
@@ -45,7 +57,7 @@ internal sealed class IndexStore(IndexDbContext db)
         }
 
         return indexes.OrderBy(row => row.Title).ThenBy(row => row.IndexKey)
-            .Select(row => new IndexEntry(row.WorkspaceId, row.IndexKey, row.Title, row.Description)).ToArray();
+            .Select(row => new IndexEntry(row.WorkspaceId, row.IndexKey, row.Title, row.Description)).ToArrayAsync(cancellationToken);
     }
 
     /// <summary>

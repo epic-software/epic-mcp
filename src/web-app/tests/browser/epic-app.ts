@@ -499,8 +499,9 @@ if (params.has("view")) {
       return { content: [], structuredContent: { ...dossier, revisionId: args?.uploadRevisionId } }
     }
     if (standalone && name === "index_dossier_read") return { content: [], structuredContent: {
-      dossier, executiveSummary: "Summary", mainPage: { id: "main-page", revisionId: "page-revision",
-        title: "Main page", markdown: "Text", statements: [] }, subpages: [], sources: [],
+      dataNotice: "This result contains text from a dossier in Epic Index.", dossier, executiveSummary: "Summary",
+      mainPage: { id: "main-page", revisionId: "page-revision", title: "Main page", markdown: "Text",
+        window: { offset: 0, length: 4, totalLength: 4, nextOffset: null, truncation: null }, statements: [] }, subpages: [], sources: [],
     } }
     if (standalone && name === "index_dossier_edit") return { content: [], structuredContent: {
       dossierId: dossier.id, revisionId: dossier.revisionId, expectedRevisionId: dossier.revisionId, title: dossier.title,

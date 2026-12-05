@@ -17,16 +17,17 @@ namespace Epic.Index.Data.Sql;
 internal sealed class SqliteIndexSummaryStore(IDbContextFactory<IndexDbContext> factory, IWorkspaceCatalogQueryService catalog) : IIndexSummaryStore
 {
     /// <inheritdoc/>
-    public byte[] ReadSummarySource(Guid requestId)
+    public async Task<byte[]> ReadSummarySourceAsync(Guid requestId, CancellationToken cancellationToken)
     {
         try
         {
-            using IndexDbContext db = factory.CreateDbContext();
-            using SqliteTransaction transaction = db.BeginDeferredTransaction();
-            using IDbContextTransaction? enlistment = db.Database.UseTransaction(transaction);
-            SummaryRequest request = Find(new SummaryRequestStore(db), requestId);
-            byte[] bytes = new DocumentStore(db).Read(request.WorkspaceId, request.IndexKey, request.DocumentId);
-            transaction.Commit();
+            await using IndexDbContext db = await factory.CreateDbContextAsync(cancellationToken).ConfigureAwait(false);
+            await using SqliteTransaction transaction = await db.BeginDeferredTransactionAsync(cancellationToken).ConfigureAwait(false);
+            await using IDbContextTransaction? enlistment = await db.Database.UseTransactionAsync(transaction, cancellationToken).ConfigureAwait(false);
+            SummaryRequest request = Admit(await new SummaryRequestStore(db).FindAsync(requestId, cancellationToken).ConfigureAwait(false));
+            byte[] bytes = await new DocumentStore(db).ReadAsync(request.WorkspaceId, request.IndexKey, request.DocumentId, cancellationToken)
+                .ConfigureAwait(false);
+            await transaction.CommitAsync(cancellationToken).ConfigureAwait(false);
             return bytes;
         }
         catch (Exception error) when (IndexStorageFailures.Translate(error) is { } translated)
@@ -53,12 +54,12 @@ internal sealed class SqliteIndexSummaryStore(IDbContextFactory<IndexDbContext> 
     }
 
     /// <inheritdoc/>
-    public IndexSummaryStatus SummaryStatus(Guid requestId)
+    public async Task<IndexSummaryStatus> SummaryStatusAsync(Guid requestId, CancellationToken cancellationToken)
     {
         try
         {
-            using IndexDbContext db = factory.CreateDbContext();
-            SummaryRequest request = Find(new SummaryRequestStore(db), requestId);
+            await using IndexDbContext db = await factory.CreateDbContextAsync(cancellationToken).ConfigureAwait(false);
+            SummaryRequest request = Admit(await new SummaryRequestStore(db).FindAsync(requestId, cancellationToken).ConfigureAwait(false));
             return new IndexSummaryStatus(request.Completed, request.Title, request.Description);
         }
         catch (Exception error) when (IndexStorageFailures.Translate(error) is { } translated)
@@ -95,12 +96,11 @@ internal sealed class SqliteIndexSummaryStore(IDbContextFactory<IndexDbContext> 
         }
     }
 
-    private SummaryRequest Find(SummaryRequestStore requests, Guid requestId)
-    {
-        SummaryRequest? request = requests.Find(requestId);
+    private SummaryRequest Find(SummaryRequestStore requests, Guid requestId) => Admit(requests.Find(requestId));
+
+    private SummaryRequest Admit(SummaryRequest? request) =>
         // A request ID names no workspace, so it must not reach a document outside the operator's limit.
-        return request is not null && catalog.Access.Allows(request.WorkspaceId)
+        request is not null && catalog.Access.Allows(request.WorkspaceId)
             ? request
             : throw new ArgumentException("The Index summary request is unavailable or superseded.");
-    }
 }

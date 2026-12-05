@@ -109,7 +109,7 @@ public sealed class WorkItemIndexTests : IDisposable
         await Assert.That(documentId).Matches("^[0123456789abcdefghjkmnpqrstvwxyz]{8}$");
         await Assert.That(metadata.GetProperty("title").GetString()).IsEqualTo("Checkout");
         await Assert.That(metadata.GetProperty("description").GetString()).IsEqualTo("Work item dossier");
-        var markdown = Sut.Documents.ReadMarkdown(s_workspaceId, "research", documentId);
+        var markdown = await Sut.Documents.ReadMarkdownAsync(s_workspaceId, "research", documentId, CancellationToken.None);
         await Assert.That(markdown).IsEqualTo(Dossier.ReplaceLineEndings("\n"));
         await Assert.That(metadata.GetProperty("size").GetInt64()).IsEqualTo(Encoding.UTF8.GetByteCount(markdown));
         await Assert.That(markdown).DoesNotContain("\r");
