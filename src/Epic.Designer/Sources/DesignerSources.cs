@@ -66,15 +66,22 @@ public sealed class DesignerSources(IDesignerStore<IDesignerSourceReader, IDesig
     }
 
     /// <inheritdoc />
+    public Task<GitSourceInspection> InspectSourceAsync(Guid workspaceId, Guid sourceId, string refName,
+        CancellationToken cancellationToken) => InspectSourceAsync(workspaceId, sourceId, refName, null, cancellationToken);
+
+    /// <inheritdoc />
     public async Task<GitSourceInspection> InspectSourceAsync(Guid workspaceId, Guid sourceId, string refName,
-        CancellationToken cancellationToken)
+        IProgress<DesignerProgress>? progress, CancellationToken cancellationToken)
     {
         DesignerRules.RequireWorkspace(catalog, workspaceId, cancellationToken);
         refName = GitSourceInput.Ref(refName);
         GitRepositorySource source = store.Read(reader => DesignerRules.GetSource(reader, workspaceId, sourceId), cancellationToken);
+        progress?.Report(new(0, 2, "Checking access to the hosted repository."));
         (WorkspaceProviderConnection connection, ResolvedHostedRepository repository) =
             await access.ResolveAsync(source, cancellationToken).ConfigureAwait(false);
+        progress?.Report(new(1, 2, "Reading the branch head."));
         string commit = GitSourceInput.Commit(await git.ReadHeadAsync(connection, repository, refName, cancellationToken).ConfigureAwait(false));
+        progress?.Report(new(2, 2, "Read the branch head."));
         GitSourceBaseline? previous = store.Read(reader => reader.LatestScan(workspaceId, sourceId, refName), cancellationToken);
         return new(DesignerViews.Map(HostedSourceAccess.Current(source, repository)), previous is null ? null : DesignerViews.Map(previous), new(refName, commit, clock.GetUtcNow()));
     }
