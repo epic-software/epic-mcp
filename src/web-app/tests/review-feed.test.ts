@@ -25,6 +25,145 @@ const evidence: EvidenceRevision = { ...revision, evidence: { reporter: null, cl
   chainOfEvents: null, reproduction: null, citations: null }, presentation: { primaryCodeExcerptId: null, claimRationale: null, likelihood: null } }
 const unused = async (): Promise<never> => { throw new Error("Unexpected detail read") }
 
+const findingOverview = (summary: FindingSummary): ReviewSnapshot => ({
+  findings: { items: [summary], nextCursor: 10 }, flags: { items: [], nextCursor: null },
+})
+const oldFindingDetail = { summary: finding, initialRevision: evidence, currentRevision: evidence, comments: [], issues: [] } satisfies FindingDetail
+const nextFindingRevision = { ...revision, id: "next", title: "Updated concern" }
+const nextFindingDetail = {
+  ...oldFindingDetail, summary: { ...finding, revision: nextFindingRevision, updatedAt: "2026-11-12T12:00:00Z" }, currentRevision: { ...evidence, ...nextFindingRevision },
+} satisfies FindingDetail
+
+const projectedFinding = (feed: ReturnType<typeof createReviewFeed>) => {
+  const { snapshot, findingDetails } = feed.getSnapshot()
+  return reviewRows(projectReviews(snapshot.findings.items, [], Object.values(findingDetails)), "findings")[0].content
+}
+
+for (const operation of ["refresh", "loadMore"] as const) test(operation + " prevents a delayed Finding read from restoring superseded evidence", async () => {
+  const pending = deferred<FindingDetail>()
+  let current = finding
+  let reads = 0
+  const feed = createReviewFeed({ readReviewOverview: async () => findingOverview(current),
+    readFindingDetail: async () => ++reads === 1 ? pending.promise : nextFindingDetail, readFlagDetail: unused,
+    decideFlag: unused, postFindingComment: unused, readFindingIssueTarget: unused, openFindingIssue: unused })
+  try {
+    await feed.start()
+    const reading = feed.readDetail("Finding", finding.id)
+    current = nextFindingDetail.summary
+    await feed[operation]()
+    assert.equal(projectedFinding(feed).id, "next")
+    assert.equal(projectedFinding(feed).evidenceLoaded, false)
+    const observed: string[] = []
+    const unsubscribe = feed.subscribe(() => observed.push(projectedFinding(feed).id))
+    pending.resolve(oldFindingDetail)
+    await reading
+    unsubscribe()
+    assert.deepEqual(observed, ["next"])
+    assert.equal(projectedFinding(feed).evidenceLoaded, true)
+    assert.equal(reads, 2)
+  } finally { feed.dispose() }
+})
+
+for (const updatedAt of [nextFindingDetail.summary.updatedAt, finding.updatedAt]) {
+  test("a cached detail cannot hide a different Finding overview with updatedAt " + updatedAt, async () => {
+    const pending = deferred<ReviewSnapshot>()
+    let refresh = false
+    const feed = createReviewFeed({ readReviewOverview: async () => refresh ? pending.promise : findingOverview(finding),
+      readFindingDetail: async () => oldFindingDetail, readFlagDetail: unused, decideFlag: unused,
+      postFindingComment: unused, readFindingIssueTarget: unused, openFindingIssue: unused })
+    try {
+      await feed.start()
+      refresh = true
+      const refreshing = feed.refresh()
+      await feed.readDetail("Finding", finding.id)
+      pending.resolve(findingOverview({ ...nextFindingDetail.summary, updatedAt }))
+      await refreshing
+      assert.equal(projectedFinding(feed).id, nextFindingRevision.id)
+      assert.equal(projectedFinding(feed).evidenceLoaded, false)
+    } finally { feed.dispose() }
+  })
+}
+
+test("a failed pending selected Finding cannot hide its superseding revision", async () => {
+  const earlier = deferred<FindingDetail>()
+  let overview = finding
+  let reads = 0
+  let originalSignal: AbortSignal | undefined
+  const feed = createReviewFeed({ readReviewOverview: async () => findingOverview(overview),
+    readFindingDetail: async (_id, signal) => {
+      if (++reads !== 1) return nextFindingDetail
+      originalSignal = signal
+      return earlier.promise
+    },
+    readFlagDetail: unused, decideFlag: unused, postFindingComment: unused, readFindingIssueTarget: unused, openFindingIssue: unused })
+  try {
+    await feed.start()
+    const previous = feed.selectDetail({ kind: "Finding", id: finding.id })
+    overview = nextFindingDetail.summary
+    await feed.refresh()
+    assert.equal(originalSignal?.aborted, true)
+    earlier.reject(new Error("Earlier evidence unavailable"))
+    await previous
+    assert.equal(reads, 2)
+    assert.equal(feed.getSnapshot().selectedDetail.status, "ready")
+    assert.equal(projectedFinding(feed).id, nextFindingRevision.id)
+    assert.equal(projectedFinding(feed).evidenceLoaded, true)
+  } finally { feed.dispose() }
+})
+
+test("a delayed issue status read cannot roll back newer Finding detail", async () => {
+  const pending = deferred<FindingDetail>()
+  let reads = 0
+  const feed = createReviewFeed({ readReviewOverview: async () => findingOverview(finding),
+    readFindingDetail: async () => ++reads === 1 ? pending.promise : nextFindingDetail, readFlagDetail: unused,
+    decideFlag: unused, postFindingComment: unused, readFindingIssueTarget: unused, openFindingIssue: unused })
+  try {
+    await feed.start()
+    const checking = feed.readIssueAttempts(finding.id)
+    await feed.readDetail("Finding", finding.id)
+    pending.resolve(oldFindingDetail)
+    assert.deepEqual(await checking, [])
+    assert.equal(projectedFinding(feed).id, "next")
+    assert.equal(reads, 3)
+  } finally { feed.dispose() }
+})
+
+test("a delayed overview cannot evict newer Finding detail", async () => {
+  const pending = deferred<ReviewSnapshot>()
+  let first = true
+  const feed = createReviewFeed({ readReviewOverview: async () => {
+    if (!first) return pending.promise
+    first = false
+    return findingOverview(finding)
+  }, readFindingDetail: async () => nextFindingDetail, readFlagDetail: unused,
+  decideFlag: unused, postFindingComment: unused, readFindingIssueTarget: unused, openFindingIssue: unused })
+  try {
+    await feed.start()
+    const refreshing = feed.refresh()
+    await feed.readDetail("Finding", finding.id)
+    pending.resolve(findingOverview(finding))
+    await refreshing
+    assert.equal(feed.getSnapshot().snapshot.findings.items[0].revision.id, "next")
+    assert.equal(projectedFinding(feed).evidenceLoaded, true)
+  } finally { feed.dispose() }
+})
+
+test("an appended summary reloads obsolete evidence for the selected Finding", async () => {
+  let current = oldFindingDetail
+  const feed = createReviewFeed({ readReviewOverview: async () => findingOverview(current.summary),
+    readFindingDetail: async () => current, readFlagDetail: unused, decideFlag: unused, postFindingComment: unused,
+    readFindingIssueTarget: unused, openFindingIssue: unused })
+  try {
+    await feed.start()
+    await feed.selectDetail({ kind: "Finding", id: finding.id })
+    current = nextFindingDetail
+    await feed.loadMore()
+    assert.equal(feed.getSnapshot().selectedDetail.status, "ready")
+    assert.equal(projectedFinding(feed).id, "next")
+    assert.equal(projectedFinding(feed).evidenceLoaded, true)
+  } finally { feed.dispose() }
+})
+
 test("comment publication shares pending intent and preserves acknowledged status through stale reads", async () => {
   const delivery = deferred<FindingCommentReceipt>()
   const command: PostFindingComment = { findingId: finding.id, revisionId: revision.id, operationKey: "comment-operation", body: "Exact text", placement: null }
@@ -868,6 +1007,139 @@ test("a rejected decision replay supersedes the pending Flag read", async () => 
   } finally { feed.dispose() }
 })
 
+for (const timestamp of ["2026-11-12T12:00:00.1234002+01:00", "2026-11-12T12:00:00.123400100+01:00"]) {
+  test("Finding revision order retains full precision and reads a conflicting overlap again with " + timestamp, async () => {
+    const pending = deferred<FindingDetail>()
+    const old = { ...oldFindingDetail, summary: { ...finding, updatedAt: "2026-11-12T11:00:00.1234001Z" } }
+    const current = { ...nextFindingDetail, summary: { ...nextFindingDetail.summary, updatedAt: timestamp } }
+    let overview = old.summary
+    let reads = 0
+    const feed = createReviewFeed({
+      readReviewOverview: async () => findingOverview(overview), readFindingDetail: async () => ++reads === 1 ? pending.promise : current,
+      readFlagDetail: unused, decideFlag: unused, postFindingComment: unused, readFindingIssueTarget: unused, openFindingIssue: unused,
+    })
+    await feed.start()
+    const first = feed.readDetail("Finding", finding.id)
+    overview = current.summary
+    await feed.loadMore()
+    pending.resolve(old)
+    await first
+    assert.equal(reads, 2)
+    assert.equal(projectedFinding(feed).id, current.currentRevision.id)
+  })
+}
+
+test("a newer Finding detail within the same millisecond is accepted without another read", async () => {
+  const pending = deferred<FindingDetail>()
+  const newerOverview = { ...nextFindingDetail.summary, updatedAt: "2026-11-12T12:00:00.1234002+01:00" }
+  const newestRevision = { ...nextFindingRevision, id: "newest", title: "Latest concern" }
+  const newest: FindingDetail = {
+    ...nextFindingDetail,
+    summary: { ...newerOverview, revision: newestRevision, updatedAt: "2026-11-12T11:00:00.1234003Z" },
+    currentRevision: { ...evidence, ...newestRevision },
+  }
+  let overview = finding
+  let reads = 0
+  const feed = createReviewFeed({
+    readReviewOverview: async () => findingOverview(overview), readFindingDetail: async () => ++reads === 1 ? pending.promise : newest,
+    readFlagDetail: unused, decideFlag: unused, postFindingComment: unused, readFindingIssueTarget: unused, openFindingIssue: unused,
+  })
+  try {
+    await feed.start()
+    const reading = feed.readDetail("Finding", finding.id)
+    overview = newerOverview
+    await feed.loadMore()
+    assert.equal(projectedFinding(feed).id, newerOverview.revision.id)
+    pending.resolve(newest)
+    await reading
+    assert.equal(projectedFinding(feed).id, newestRevision.id)
+    assert.equal(projectedFinding(feed).evidenceLoaded, true)
+    assert.equal(reads, 1)
+  } finally { feed.dispose() }
+})
+
+test("a bookmarked Finding uses its pending detail when the first overview agrees", async () => {
+  const overview = deferred<ReviewSnapshot>()
+  const pending = deferred<FindingDetail>()
+  const signals: AbortSignal[] = []
+  const feed = createReviewFeed({
+    readReviewOverview: async () => overview.promise,
+    readFindingDetail: async (_id, signal) => { if (signal) signals.push(signal); return pending.promise },
+    readFlagDetail: unused, decideFlag: unused, postFindingComment: unused, readFindingIssueTarget: unused, openFindingIssue: unused,
+  })
+  const starting = feed.start()
+  const reading = feed.selectDetail({ kind: "Finding", id: finding.id })
+  overview.resolve(findingOverview(finding))
+  await starting
+  pending.resolve(oldFindingDetail)
+  await reading
+  assert.equal(signals.length, 1)
+  assert.equal(signals[0].aborted, false)
+  assert.equal(feed.getSnapshot().selectedDetail.status, "ready")
+})
+
+test("an explicit refresh restarts a bookmarked Finding read after the startup overview fails", async () => {
+  const firstOverview = deferred<ReviewSnapshot>()
+  const firstDetail = deferred<FindingDetail>()
+  const signals: AbortSignal[] = []
+  let overviewReads = 0
+  const feed = createReviewFeed({
+    readReviewOverview: async () => ++overviewReads === 1 ? firstOverview.promise : findingOverview(finding),
+    readFindingDetail: async (_id, signal) => {
+      if (signal) signals.push(signal)
+      return signals.length === 1 ? firstDetail.promise : oldFindingDetail
+    },
+    readFlagDetail: unused, decideFlag: unused, postFindingComment: unused, readFindingIssueTarget: unused, openFindingIssue: unused,
+  })
+  const starting = feed.start()
+  const reading = feed.selectDetail({ kind: "Finding", id: finding.id })
+  try {
+    firstOverview.reject(new Error("Overview unavailable"))
+    assert.equal(await starting, "failed")
+    assert.equal(await feed.refresh(), "loaded")
+    assert.equal(signals.length, 2)
+    assert.equal(signals[0].aborted, true)
+    assert.equal(feed.getSnapshot().selectedDetail.status, "ready")
+  } finally {
+    firstDetail.resolve(oldFindingDetail)
+    await reading
+    feed.dispose()
+  }
+})
+
+for (const claimArrivesFirst of [true, false]) test(`a confirmed issue link outlives an uncertain reply and revision change (claim first: ${claimArrivesFirst})`, async () => {
+  const issue: FindingIssueReceipt = {
+    findingId: finding.id, revisionId: revision.id, operationKey: "linked", status: "Opened",
+    title: "Known issue", body: "Evidence", confirmedVisibility: "Private", message: null, openedAt: finding.updatedAt,
+    issue: { repository: { provider: "github", organization: "acme", nativeRepositoryId: "repo" },
+      number: 42, issueId: "42", webUrl: "https://github.com/acme/repo/issues/42" },
+  }
+  const delivery = deferred<FindingIssueReceipt>()
+  const claim: FindingIssueReceipt = { ...issue, status: "Uncertain", issue: null, openedAt: null }
+  let detail: FindingDetail = { ...oldFindingDetail, issues: [issue] }
+  const feed = createReviewFeed({
+    readReviewOverview: async () => findingOverview(detail.summary), readFindingDetail: async () => detail,
+    readFlagDetail: unused, decideFlag: unused, postFindingComment: unused, readFindingIssueTarget: unused, openFindingIssue: async () => delivery.promise,
+  })
+  await feed.start()
+  const opening = feed.openFindingIssue(issue)
+  if (claimArrivesFirst) {
+    delivery.resolve(claim)
+    await opening
+  }
+  await feed.readDetail("Finding", finding.id)
+  if (!claimArrivesFirst) {
+    delivery.resolve(claim)
+    await opening
+  }
+  assert.deepEqual(feed.getSnapshot().findingDetails[finding.id].issues, [issue])
+  detail = { ...nextFindingDetail, publicationHistoryUnavailable: { comments: false, issues: true } }
+  await feed.loadMore()
+  assert.equal(feed.getSnapshot().findingDetails[finding.id], undefined)
+  await feed.readDetail("Finding", finding.id)
+  assert.deepEqual(feed.getSnapshot().findingDetails[finding.id].issues, [issue])
+})
+
 for (const cancelFirst of [true, false]) test("a delayed issue history read cannot restore older evidence, cancelled " + cancelFirst, async () => {
   const oldest = deferred<FindingDetail>()
   const latest = deferred<FindingDetail>()
@@ -876,7 +1148,7 @@ for (const cancelFirst of [true, false]) test("a delayed issue history read cann
   const newDetail = { ...oldDetail, summary: { ...finding, revision: { ...revision, id: currentRevision.id } }, currentRevision }
   const replies = [oldest, latest]
   const feed = createReviewFeed({
-    readReviewOverview: async () => snapshot([], null), readFindingDetail: async () => replies.shift()!.promise,
+    readReviewOverview: async () => snapshot([], null), readFindingDetail: async () => replies.shift()?.promise ?? newDetail,
     readFlagDetail: unused, decideFlag: unused, postFindingComment: unused, readFindingIssueTarget: unused, openFindingIssue: unused,
   })
   await feed.start()
@@ -887,6 +1159,7 @@ for (const cancelFirst of [true, false]) test("a delayed issue history read cann
   latest.resolve(newDetail)
   await second
   oldest.resolve(oldDetail)
-  await assert.rejects(first, { name: "AbortError" })
+  if (cancelFirst) await assert.rejects(first, { name: "AbortError" })
+  else assert.deepEqual(await first, [])
   assert.equal(feed.getSnapshot().findingDetails[finding.id].currentRevision.id, currentRevision.id)
 })

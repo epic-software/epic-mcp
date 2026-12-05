@@ -13,6 +13,7 @@ const params = new URLSearchParams(location.search)
 const initial = { ...reviewFindings.contentRevisions[0], codeExcerpts: reviewFindings.contentRevisions[0].codeExcerpts!.map(excerpt => ({ ...excerpt, commit: "4f8a2c1" })),
   citations: reviewFindings.contentRevisions[0].citations?.map(citation => ({ ...citation, url: params.get("citationUrl") })) ?? null }
 const current = { ...initial, id: "current-revision" }
+const refreshed = { ...current, id: "refreshed-revision", title: "Refreshed Finding evidence" }
 const model: ReviewWorkspaceViewModel = {
   ...reviewFindings,
   findings: reviewFindings.findings.map(finding => ({
@@ -68,6 +69,16 @@ function Quickview() {
   const [issueTargetReadCount, setIssueTargetReadCount] = useState(0)
   const issueTargetReads = useRef(0)
   const issueWrites = useRef(0)
+  const [revisionState, setRevisionState] = useState<"initial" | "summary" | "loaded">("initial")
+  const advancing = useRef(false)
+  useEffect(() => {
+    const advance = () => {
+      advancing.current = true
+      setRevisionState("summary")
+    }
+    window.addEventListener("advance-finding-evidence", advance)
+    return () => window.removeEventListener("advance-finding-evidence", advance)
+  }, [])
   const [commentHistoryAvailable, setCommentHistoryAvailable] = useState(!params.has("missingCommentHistory"))
   const [issueHistoryAvailable, setIssueHistoryAvailable] = useState(!params.has("missingIssueHistory"))
   const commentHistoryReads = useRef(0)
@@ -90,7 +101,12 @@ function Quickview() {
       }
       return
     }
+    if (advancing.current && params.has("holdRevisionReload")) {
+      await new Promise<void>(resolve => window.addEventListener("release-finding-evidence", () => resolve(), { once: true }))
+      advancing.current = false
+    }
     signal?.throwIfAborted()
+    setRevisionState(state => state === "summary" ? "loaded" : state)
     if (read === 1 && params.has("historyMissingOnOpen")) setCommentHistoryAvailable(false)
     if (read > 1) {
       setCommentHistoryAvailable(true)
@@ -173,15 +189,17 @@ function Quickview() {
   }
   const nextRevision = { ...current, id: "next-current-revision" }
   const liveModel = { ...model, commentPublications: publications, issuePublications: issues,
-    contentRevisions: retiredCommentEvidence ? [...model.contentRevisions, nextRevision]
-      : newEvidence ? model.contentRevisions.map(content => content.id === current.id
+    contentRevisions: revisionState !== "initial" ? [...model.contentRevisions, { ...refreshed,
+      codeExcerpts: revisionState === "summary" ? null : refreshed.codeExcerpts, evidenceLoaded: revisionState === "loaded" }]
+      : retiredCommentEvidence ? [...model.contentRevisions, nextRevision]
+        : newEvidence ? model.contentRevisions.map(content => content.id === current.id
         ? { ...content, title: "Refreshed Finding evidence" } : content) : model.contentRevisions,
-    findings: model.findings.map(finding => finding.id === "FND-001"
-      ? { ...finding,
-        currentContentRevisionId: retiredCommentEvidence ? nextRevision.id : finding.currentContentRevisionId,
-        publicationHistoryUnavailable: !commentHistoryAvailable || !issueHistoryAvailable
-          ? { comments: !commentHistoryAvailable, issues: !issueHistoryAvailable } : undefined }
-      : finding) }
+    findings: model.findings.map(finding => finding.id === "FND-001" ? {
+      ...finding,
+      currentContentRevisionId: revisionState !== "initial" ? refreshed.id : retiredCommentEvidence ? nextRevision.id : current.id,
+      ...(!commentHistoryAvailable || !issueHistoryAvailable
+        ? { publicationHistoryUnavailable: { comments: !commentHistoryAvailable, issues: !issueHistoryAvailable } } : {}),
+    } : finding) }
   const detail = route?.record?.kind === "Finding" ? findingDetail(liveModel, route.record.id) : null
   const feed: ReviewPageFeed = { model: liveModel, detailStatus: "ready", retryDetail: async () => {},
     overviewLoading: false, loadError: false, refreshFailedAfterDecision: false, refresh: async () => {}, hasMore: false, loadMore: async () => {},

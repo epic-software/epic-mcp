@@ -1,4 +1,4 @@
-import type { FindingCommentReceipt, FindingDetail, FindingIssueReceipt, FlagDecisionAttempt, FlagDecisionReceipt, FlagDetail, ReviewRecord, ReviewSnapshot } from "./review-contracts.ts"
+import type { FindingCommentReceipt, FindingDetail, FindingIssueReceipt, FindingSummary, FlagDecisionAttempt, FlagDecisionReceipt, FlagDetail, ReviewRecord, ReviewSnapshot } from "./review-contracts.ts"
 
 export type ReadStatus = "idle" | "loading" | "ready" | "failed"
 export type OverviewFailure = "initial" | "refresh" | "after-decision" | null
@@ -31,13 +31,55 @@ const initial = (): ReviewState => ({
   overview: { status: "idle", failure: null }, selectedDetail: { record: null, status: "idle" },
 })
 
+function compareTimestamp(left: string, right: string) {
+  const milliseconds = Date.parse(left) - Date.parse(right)
+  if (milliseconds !== 0) return milliseconds
+
+  // Date.parse drops fractional precision beyond milliseconds. Offset normalization leaves the fraction unchanged.
+  const fraction = (value: string) => (/\.(\d+)(?:Z|[+-]\d{2}:\d{2})$/i.exec(value)?.[1] ?? "").replace(/0+$/, "")
+  const current = fraction(left)
+  const previous = fraction(right)
+  return current < previous ? -1 : current > previous ? 1 : 0
+}
+
 export function createReviewState() {
   let state = freeze(initial())
-  let flagObservationVersion = 0
+  let observationVersion = 0
+  const findings = trackRevisions<FindingSummary>((incoming, observed) => compareTimestamp(incoming.updatedAt, observed.updatedAt))
+  const flags = trackRevisions<FlagDetail["summary"]>()
   let commentVersion = 0
   const commentObservations = new Map<string, number>()
-  const flagObservations = new Map<string, { summary: FlagDetail["summary"]; version: number }>()
   const listeners = new Set<() => void>()
+
+  function trackRevisions<T extends { id: string; revision: { id: string } }>(compareTime?: (incoming: T, observed: T) => number) {
+    const observations = new Map<string, { summary: T; version: number }>()
+    function newerThanRead(summary: T, readVersion: number) {
+      const observed = observations.get(summary.id)
+      if (!observed || observed.summary.revision.id === summary.revision.id) return
+      if (compareTime) {
+        const order = compareTime(summary, observed.summary)
+        if (order < 0) return observed.summary
+        if (order > 0) return
+        // Conflicting revisions with the same instant defer to a read started after the current observation.
+      }
+      return observed.version > readVersion ? observed.summary : undefined
+    }
+    function observe(summary: T) {
+      const previous = observations.get(summary.id)
+      const version = previous?.summary.revision.id === summary.revision.id ? previous.version : ++observationVersion
+      observations.set(summary.id, { summary, version })
+    }
+    return {
+      newerThanRead, observe, clear: () => observations.clear(),
+      reconcile: (summaries: T[], readVersion: number) => summaries.map(summary => {
+        const newer = newerThanRead(summary, readVersion)
+        if (newer) return newer
+        observe(summary)
+        return summary
+      }),
+    }
+  }
+
   const update = (next: Partial<ReviewState>) => {
     state = freeze({ ...state, ...next })
     listeners.forEach(listener => listener())
@@ -79,23 +121,13 @@ export function createReviewState() {
     }
     return { decisions, decisionAttempts }
   }
-  const newerFlagSummary = (summary: FlagDetail["summary"], readVersion: number) => {
-    const observed = flagObservations.get(summary.id)
-    // Revision IDs have no ordering; an older request cannot replace a later observed revision.
-    return observed && observed.version > readVersion && observed.summary.revision.id !== summary.revision.id
-      ? observed.summary : undefined
+  const retainedFindingDetails = (summaries: FindingSummary[]) => {
+    const revisions = new Map(summaries.map(summary => [summary.id, summary.revision.id]))
+    return Object.fromEntries(Object.entries(state.findingDetails).filter(([id, detail]) => {
+      const revision = revisions.get(id)
+      return revision === undefined || revision === detail.currentRevision.id
+    }))
   }
-  const observeFlag = (summary: FlagDetail["summary"]) => {
-    const observed = flagObservations.get(summary.id)
-    const version = observed?.summary.revision.id === summary.revision.id ? observed.version : ++flagObservationVersion
-    flagObservations.set(summary.id, { summary, version })
-  }
-  const reconcileFlagSummaries = (flags: FlagDetail["summary"][], readVersion: number) => flags.map(summary => {
-    const newer = newerFlagSummary(summary, readVersion)
-    if (newer) return newer
-    observeFlag(summary)
-    return summary
-  })
   const retainedFlagDetails = (flags: FlagDetail["summary"][]) => {
     const summaries = new Map(flags.map(flag => [flag.id, flagSummary(flag)]))
     return Object.fromEntries(Object.entries(state.flagDetails).flatMap(([id, detail]) => {
@@ -110,59 +142,65 @@ export function createReviewState() {
   const page = (snapshot: ReviewSnapshot): ReviewSnapshot => ({ ...snapshot,
     findings: { ...snapshot.findings, items: snapshot.findings.items.map(item => findingSummary(item)) },
     flags: { ...snapshot.flags, items: snapshot.flags.items.map(flagSummary) } })
+  const reconcilePage = (snapshot: ReviewSnapshot, readVersion: number): ReviewSnapshot => {
+    const owned = structuredClone(snapshot)
+    owned.findings.items = findings.reconcile(owned.findings.items, readVersion)
+    owned.flags.items = flags.reconcile(owned.flags.items, readVersion)
+    return owned
+  }
   return {
-    captureFlagRead: () => flagObservationVersion,
+    captureRead: () => observationVersion,
     captureCommentRead: () => commentVersion,
     getSnapshot: () => state as Immutable<ReviewState>,
     subscribe: (listener: () => void) => { listeners.add(listener); return () => { listeners.delete(listener) } },
     reset() {
-      flagObservations.clear()
+      findings.clear()
+      flags.clear()
+      observationVersion = 0
       commentObservations.clear()
       commentVersion = 0
-      flagObservationVersion = 0
       update({ ...initial(), decisionAttempts: state.decisionAttempts })
     },
     overview: (status: ReadStatus, failure: OverviewFailure = null) => update({ overview: { status, failure } }),
     select: (record: ReviewRecord | null, status: ReadStatus) => update({ selectedDetail: { record, status } }),
     replace(snapshot: ReviewSnapshot, readVersion: number) {
-      const owned = structuredClone(snapshot)
-      owned.flags.items = reconcileFlagSummaries(owned.flags.items, readVersion)
-      const findingDetails = Object.fromEntries(Object.entries(state.findingDetails).filter(([id, detail]) => {
-        const summary = owned.findings.items.find(item => item.id === id)
-        return !summary || summary.revision.id === detail.currentRevision.id
-      }))
-      update({ ...settled(owned.flags.items), snapshot: page(owned), findingDetails, flagDetails: retainedFlagDetails(owned.flags.items) })
+      const owned = reconcilePage(snapshot, readVersion)
+      update({ ...settled(owned.flags.items), snapshot: page(owned),
+        findingDetails: retainedFindingDetails(owned.findings.items), flagDetails: retainedFlagDetails(owned.flags.items) })
     },
     append(snapshot: ReviewSnapshot, readVersion: number) {
-      const owned = structuredClone(snapshot)
-      owned.flags.items = reconcileFlagSummaries(owned.flags.items, readVersion)
-      const incoming = page(owned)
+      const incoming = page(reconcilePage(snapshot, readVersion))
       const append = <T extends { id: string }>(current: T[], next: T[]) =>
         [...new Map([...current, ...next].map(item => [item.id, item])).values()]
-      update({ ...settled(incoming.flags.items), flagDetails: retainedFlagDetails(incoming.flags.items), snapshot: {
+      update({ ...settled(incoming.flags.items), findingDetails: retainedFindingDetails(incoming.findings.items),
+        flagDetails: retainedFlagDetails(incoming.flags.items), snapshot: {
         findings: { items: append(state.snapshot.findings.items, incoming.findings.items), nextCursor: incoming.findings.nextCursor },
         flags: { items: append(state.snapshot.flags.items, incoming.flags.items), nextCursor: incoming.flags.nextCursor },
       } })
     },
-    finding(detail: FindingDetail, readVersion: number) {
+    finding(detail: FindingDetail, readVersion: number, commentReadVersion: number): FindingDetail | undefined {
       const owned = structuredClone(detail)
+      if (findings.newerThanRead(owned.summary, readVersion)) return undefined
+      findings.observe(owned.summary)
       const issueHistory = owned.publicationHistoryUnavailable?.issues ? state.findingDetails[owned.summary.id]?.issues ?? [] : owned.issues
-      const comments = mergeComments(owned.comments ?? [], readVersion)
+      const comments = mergeComments(owned.comments ?? [], commentReadVersion)
       const publications = findingComments(owned.summary.id, comments)
       const issueReceipts = { ...state.issues }
       for (const issue of owned.issues) {
-        if (issue.status === "Opened") issueReceipts[issue.operationKey] = issue
+        if (issue.status === "Opened" && issueReceipts[issue.operationKey]?.status !== "Opened") {
+          issueReceipts[issue.operationKey] = issue
+        }
       }
       const knownIssues = Object.values(issueReceipts).filter(issue => issue.findingId === owned.summary.id)
       const issues = [...new Map([...knownIssues, ...issueHistory, ...knownIssues.filter(issue => issue.status === "Opened")].map(issue => [issue.operationKey, issue])).values()]
       update({ comments, issues: issueReceipts, snapshot: withCommentSummaries(comments),
         findingDetails: { ...state.findingDetails, [owned.summary.id]: { ...owned, summary: findingSummary(owned.summary, comments),
           comments: publications, issues } } })
-      return owned.publicationHistoryUnavailable?.comments ? undefined
-        : owned.comments?.map(receipt => comments[receipt.operationKey])
+      return { ...owned, comments: owned.comments?.map(receipt => comments[receipt.operationKey]) }
     },
     issueOpened(receipt: FindingIssueReceipt) {
       const owned = structuredClone(receipt)
+      if (state.issues[owned.operationKey]?.status === "Opened") return
       const issues = { ...state.issues, [owned.operationKey]: owned }
       const detail = state.findingDetails[owned.findingId]
       update({ issues,
@@ -181,8 +219,8 @@ export function createReviewState() {
     },
     flag(detail: FlagDetail, readVersion: number): boolean {
       const owned = structuredClone(detail)
-      if (newerFlagSummary(owned.summary, readVersion)) return false
-      observeFlag(owned.summary)
+      if (flags.newerThanRead(owned.summary, readVersion)) return false
+      flags.observe(owned.summary)
       update({ ...settled([owned.summary]), flagDetails: { ...state.flagDetails, [owned.summary.id]: { ...owned, summary: flagSummary(owned.summary) } } })
       return true
     },

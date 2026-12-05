@@ -16,7 +16,11 @@ export function createReviewQueries(gateway: ReviewReader, state: ReviewStateSto
   let startupOverview: Promise<ReadOutcome> | undefined
   let generation = 0
   let selected: { record: ReviewRecord; observation: { started: boolean; revisionId?: string }; controller: AbortController; promise: Promise<void> } | undefined
-  const flagRevision = (id: string) => state.getSnapshot().snapshot.flags.items.find(flag => flag.id === id)?.revision.id
+  function overviewRevision(record: ReviewRecord) {
+    const snapshot = state.getSnapshot().snapshot
+    const items = record.kind === "Flag" ? snapshot.flags.items : snapshot.findings.items
+    return items.find(item => item.id === record.id)?.revision.id
+  }
   function requireSession() {
     if (!session || session.signal.aborted) throw cancelled()
     return session.signal
@@ -35,24 +39,35 @@ export function createReviewQueries(gateway: ReviewReader, state: ReviewStateSto
     selected = undefined
     invalidatePage()
   }
-  async function readDetail(kind: "Finding" | "Flag", id: string, signal?: AbortSignal) {
+  async function readFindingDetail(id: string, signal?: AbortSignal) {
     const active = requireSession()
     const combined = signal ? AbortSignal.any([active, signal]) : active
-    combined.throwIfAborted()
-    if (kind === "Finding") {
-      const readVersion = state.captureCommentRead()
+    async function read() {
+      combined.throwIfAborted()
+      const readVersion = state.captureRead()
+      const commentReadVersion = state.captureCommentRead()
       const detail = await gateway.readFindingDetail(id, combined)
       combined.throwIfAborted()
       if (!isCurrent(active)) throw cancelled()
-      return state.finding(detail, readVersion)
-    } else {
-      const readVersion = state.captureFlagRead()
-      const detail = await gateway.readFlagDetail(id, combined)
-      combined.throwIfAborted()
-      if (!isCurrent(active)) throw cancelled()
-      if (!state.flag(detail, readVersion))
-        throw new SupersededFlagRead()
+      return state.finding(detail, readVersion, commentReadVersion)
     }
+    const detail = (await read()) ?? (await read())
+    if (!detail) throw new DOMException("The Finding evidence changed. Reload its current revision.", "AbortError")
+    return detail
+  }
+  async function readDetail(kind: "Finding" | "Flag", id: string, signal?: AbortSignal) {
+    if (kind === "Finding") {
+      const detail = await readFindingDetail(id, signal)
+      return detail.publicationHistoryUnavailable?.comments ? undefined : detail.comments
+    }
+    const active = requireSession()
+    const combined = signal ? AbortSignal.any([active, signal]) : active
+    combined.throwIfAborted()
+    const readVersion = state.captureRead()
+    const detail = await gateway.readFlagDetail(id, combined)
+    combined.throwIfAborted()
+    if (!isCurrent(active)) throw cancelled()
+    if (!state.flag(detail, readVersion)) throw new SupersededFlagRead()
   }
   async function selectDetail(record: ReviewRecord | null, restart = false): Promise<void> {
     if (!record) {
@@ -69,7 +84,7 @@ export function createReviewQueries(gateway: ReviewReader, state: ReviewStateSto
     const observation: { started: boolean; revisionId?: string } = { started: false }
     const read = () => {
       observation.started = true
-      observation.revisionId = record.kind === "Flag" ? flagRevision(record.id) : undefined
+      observation.revisionId = overviewRevision(record)
       return readDetail(record.kind, record.id, controller.signal)
     }
     // A bookmarked Flag must read after the overview captures its snapshot.
@@ -97,15 +112,23 @@ export function createReviewQueries(gateway: ReviewReader, state: ReviewStateSto
     if (!record) return
     if (record.kind === "Flag") {
       if (reason === "startup") return
-      const revisionId = flagRevision(record.id)
+      const revisionId = overviewRevision(record)
       if (reason === "user" && !revisionId) return selectDetail(record, true)
       if (current.flagDetails[record.id]) return
       if (selected) {
         if (!selected.observation.started || !revisionId || revisionId === selected.observation.revisionId) return
         return selectDetail(record, true)
       }
-    } else if (selected || reason === "pagination" || reason !== "user" && current.findingDetails[record.id]) {
-      return
+    } else {
+      const revisionId = overviewRevision(record)
+      if (selected) {
+        if (!selected.observation.started || !revisionId || revisionId === selected.observation.revisionId) return
+        // Keep the first read through startup, but let a user retry it after the first overview fails.
+        if (!selected.observation.revisionId && reason !== "user") return
+        return selectDetail(record, true)
+      }
+      if (reason !== "user" && current.findingDetails[record.id]) return
+      if (reason === "pagination" && !revisionId) return
     }
     return selectDetail(record)
   }
@@ -117,7 +140,7 @@ export function createReviewQueries(gateway: ReviewReader, state: ReviewStateSto
     const signal = AbortSignal.any([active, controller.signal])
     state.overview("loading")
     try {
-      const readVersion = state.captureFlagRead()
+      const readVersion = state.captureRead()
       const snapshot = await gateway.readReviewOverview({}, signal)
       if (signal.aborted || version !== generation || !isCurrent(active)) return "cancelled"
       state.replace(snapshot, readVersion)
@@ -150,7 +173,7 @@ export function createReviewQueries(gateway: ReviewReader, state: ReviewStateSto
     const signal = AbortSignal.any([active, controller.signal])
     state.overview("loading")
     try {
-      const readVersion = state.captureFlagRead()
+      const readVersion = state.captureRead()
       const snapshot = await gateway.readReviewOverview({
         findingCursor: current.snapshot.findings.nextCursor ?? 0, flagCursor: current.snapshot.flags.nextCursor ?? 0,
       }, signal)
@@ -165,5 +188,5 @@ export function createReviewQueries(gateway: ReviewReader, state: ReviewStateSto
       return "failed"
     }
   }
-  return { start, dispose, refresh, loadMore, readDetail, selectDetail, reloadSelectedFlag, requireSession, isCurrent, invalidatePage }
+  return { start, dispose, refresh, loadMore, readDetail, readFindingDetail, selectDetail, reloadSelectedFlag, requireSession, isCurrent, invalidatePage }
 }

@@ -41,27 +41,8 @@ export function createReviewFeed(gateway: ReviewGateway) {
   async function readFindingIssueTarget(findingId: string): Promise<FindingIssueTarget> {
     return gateway.readFindingIssueTarget(findingId, queries.requireSession())
   }
-  async function readIssueAttempts(findingId: string, callerSignal?: AbortSignal) {
-    const session = queries.requireSession()
-    const signal = callerSignal ? AbortSignal.any([session, callerSignal]) : session
-    const readVersion = state.captureCommentRead()
-    const observedRevision = () => {
-      const current = state.getSnapshot()
-      return {
-        detail: current.findingDetails[findingId]?.currentRevision.id,
-        summary: current.snapshot.findings.items.find(item => item.id === findingId)?.revision.id,
-      }
-    }
-    const before = observedRevision()
-    const detail = await gateway.readFindingDetail(findingId, signal)
-    signal.throwIfAborted()
-    const after = observedRevision()
-    const revision = detail.currentRevision.id
-    if ((after.detail && after.detail !== before.detail && after.detail !== revision) ||
-        (after.summary && after.summary !== before.summary && after.summary !== revision)) {
-      throw new DOMException("The Finding evidence changed. Check issue history again.", "AbortError")
-    }
-    if (queries.isCurrent(session)) state.finding(detail, readVersion)
+  async function readIssueAttempts(findingId: string, signal?: AbortSignal) {
+    const detail = await queries.readFindingDetail(findingId, signal)
     if (detail.publicationHistoryUnavailable?.issues) throw new Error("Issue history is unavailable.")
     return detail.issues
   }

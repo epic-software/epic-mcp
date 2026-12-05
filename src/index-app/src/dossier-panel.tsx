@@ -146,8 +146,8 @@ export function DossierPanel({ sidebar, workspace, workspaceNavigation, activeIn
     if (refreshed.status === "rejected") setError(message(refreshed.reason))
   }
 
-  if (draft) return <IndexLayout workspaceNavigation={workspaceCrumb}
-    crumbs={[{ title: draft.index.title, onSelect: () => onIndex(draft.index), disabled: busy },
+  if (draft) return <IndexLayout workspaceNavigation={{ ...workspaceCrumb, disabled: true }}
+    crumbs={[{ title: draft.index.title, onSelect: () => onIndex(draft.index), disabled: true },
       { title: draft.value.title || "Create dossier" }]}>
     <section className="mx-auto max-w-4xl px-5 py-6">
       <DossierEditor initial={draft.value} focusPageId={draft.focusPageId} documents={indexDocuments(catalog, draft.index).documents}

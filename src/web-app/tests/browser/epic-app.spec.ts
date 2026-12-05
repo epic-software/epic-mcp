@@ -414,7 +414,7 @@ test("Designer appends the first direct step after a child flow", { tag: "@requi
   await expect(app.getByRole("heading", { name: "Verify the child result" })).toBeVisible()
 })
 
-test("Designer preserves multiline narrative entries when editing other fields", { tag: "@requirement:designer-browser-preserve-narrative-entries" }, async ({ page }) => {
+test("Designer preserves multiline narrative entries when editing the same list or another field", { tag: "@requirement:designer-browser-preserve-narrative-entries" }, async ({ page }) => {
   await page.goto("/epic-app.html?profile=designer-scenarios&multilineNarrative=1")
   const app = page.frameLocator("iframe")
   await app.getByRole("navigation", { name: "Scenarios" }).getByRole("button", { name: "External order", exact: true }).click()
@@ -424,6 +424,9 @@ test("Designer preserves multiline narrative entries when editing other fields",
   await app.getByRole("button", { name: "Edit scenario" }).click()
   const editor = app.getByRole("dialog", { name: "Edit scenario" })
   await editor.getByLabel("Title", { exact: true }).fill("Revised external order")
+  const precondition = editor.getByRole("textbox", { name: "Precondition 1", exact: true })
+  await precondition.fill("Temporary edit.")
+  await precondition.fill(original[0].replaceAll("\r\n", "\n"))
   await editor.getByRole("button", { name: "Save scenario" }).click()
   await expect(app.getByRole("heading", { name: "Revised external order", exact: true })).toBeVisible()
   const unchanged = await savedNarrative()
@@ -433,11 +436,20 @@ test("Designer preserves multiline narrative entries when editing other fields",
   expect(unchanged.interaction.trigger).toBe("Order\rreceived")
 
   await app.getByRole("button", { name: "Edit scenario" }).click()
-  await editor.getByLabel("Successful outcome").fill("Order verified.\nReceipt sent.")
+  await editor.getByRole("button", { name: "Add precondition" }).click()
+  const newPrecondition = editor.getByRole("textbox", { name: "Precondition 3", exact: true })
+  await expect(newPrecondition).toBeFocused()
+  await newPrecondition.fill("Verify the delivery point.\nKeep the checked reference.")
+  await editor.getByRole("textbox", { name: "Precondition 2", exact: true }).fill("Order data has been checked.")
+  await editor.getByRole("button", { name: "Remove outcome 1" }).click()
+  await editor.getByRole("button", { name: "Add outcome" }).click()
+  await editor.getByLabel("Outcome 1", { exact: true }).fill("Order verified.")
+  await editor.getByRole("button", { name: "Add outcome" }).click()
+  await editor.getByLabel("Outcome 2", { exact: true }).fill("Receipt sent.")
   await editor.getByRole("button", { name: "Save scenario" }).click()
   await expect(editor).toBeHidden()
   const updated = await savedNarrative()
-  expect(updated.startingFacts.preconditions).toEqual(original)
+  expect(updated.startingFacts.preconditions).toEqual([original[0], "Order data has been checked.", "Verify the delivery point.\nKeep the checked reference."])
   expect(updated.successfulOutcome).toEqual(["Order verified.", "Receipt sent."])
 })
 
@@ -1094,17 +1106,20 @@ test("switching through Designer preserves workspace and dossier drafts", { tag:
   await expect(app.getByRole("textbox", { name: "Workspace name" })).toHaveValue("An unfinished workspace")
 })
 
-test("a different workspace scope waits for the open dossier draft", async ({ page }) => {
+test("workspace and index navigation wait while a dossier draft is open", { tag: "@requirement:designer-browser-draft-retention" }, async ({ page }) => {
   await page.goto("/epic-app.html?profile=draft-scope")
   const app = page.frameLocator("iframe")
   const modules = app.getByRole("combobox", { name: "Epic module" })
   await app.getByRole("button", { name: "Create dossier" }).click()
   await app.getByLabel("Dossier title").fill("Still editing Alpha")
+  await expect(app.getByRole("combobox", { name: "Switch workspace" })).toBeDisabled()
+  await expect(app.getByRole("button", { name: "Research index", exact: true })).toBeDisabled()
   await modules.selectOption("workspace")
   await expect(app.getByRole("combobox", { name: "Epic module" })).toHaveValue("workspace")
   await modules.selectOption("index")
   await expect(app.getByLabel("Dossier title")).toHaveValue("Still editing Alpha")
   await app.getByRole("button", { name: "Cancel", exact: true }).click()
+  await expect(app.getByRole("combobox", { name: "Switch workspace" })).toBeEnabled()
   await app.getByRole("button", { name: "Create index" }).click()
   const dialog = app.getByRole("dialog", { name: "Create index" })
   await expect(dialog.getByRole("combobox", { name: "Workspace" })).toContainText("Zulu")
