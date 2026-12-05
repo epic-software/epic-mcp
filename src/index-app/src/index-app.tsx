@@ -16,11 +16,10 @@ import { type IndexGateway } from "./gateway"
 import { IndexLayout, type WorkspaceNavigation } from "./index-layout"
 import { UploadedMarkdown } from "./index-markdown"
 import { cleanMarkdown, documentTitle, MarkdownDropzone, prepareMarkdownUpload } from "./markdown-upload"
-import { createUploadRequest } from "./upload-attempt"
+import { attemptUpload, createUploadRequest, type UploadRequest, type UploadResult } from "./upload-attempt"
 import { DossierPanel } from "./dossier-panel"
 import type { DossierUploadDraft } from "./dossier-upload"
 
-import type { UploadResult } from "./upload-attempt"
 type Action = "index" | "folder" | "upload"
 
 function errorMessage(error: unknown) {
@@ -71,6 +70,7 @@ export function IndexApp({ gateway, workspaceScope }: { gateway: IndexGateway; w
   const [action, setAction] = useState<Action>()
   const [editingDossier, setEditingDossier] = useState(false)
   const [dossierUploads, setDossierUploads] = useState<ReadonlyMap<string, DossierUploadDraft>>(() => new Map())
+  const [uploadRetries, setUploadRetries] = useState<ReadonlyMap<string, UploadRequest>>(() => new Map())
 
   function changeDossierUpload(key: string, draft: DossierUploadDraft | undefined) {
     setDossierUploads(current => {
@@ -108,6 +108,7 @@ export function IndexApp({ gateway, workspaceScope }: { gateway: IndexGateway; w
   }, [callIndex, setCatalog])
 
   const { indexes, dossierIndexes, index, workspace, folders, documents, activeDocument, trail } = useMemo(() => indexView(catalog, location), [catalog, location])
+  const uploadRetry = index && uploadRetries.get(indexKey(index))
 
   function openAction(next: Action, file?: File) {
     setUploadNotice("")
@@ -116,7 +117,7 @@ export function IndexApp({ gateway, workspaceScope }: { gateway: IndexGateway; w
     // A workspace displayed for browsing is not a choice of owner.
     const defaultOwner = ownerId ?? (catalog?.workspaces.length === 1 ? catalog.workspaces[0]?.id : undefined)
     setWorkspaceId(catalog?.workspaces.find(item => item.id === defaultOwner)?.id ?? "")
-    setUploadFolder(activeDocument?.folderId ?? folders[0]?.id ?? "")
+    setUploadFolder((next === "upload" ? uploadRetry?.folderId : undefined) ?? activeDocument?.folderId ?? folders[0]?.id ?? "")
     setAction(next)
   }
 
@@ -199,19 +200,29 @@ export function IndexApp({ gateway, workspaceScope }: { gateway: IndexGateway; w
         })
         updateCatalog(current => ({ ...current, folders: [...current.folders, saved] }))
       } else if (index) {
-        const picked = fields.get("file")
-        const file = picked instanceof File && picked.name ? picked : droppedFile
-        if (!file) throw new Error("Choose a Markdown file.")
-        const upload = await prepareMarkdownUpload(file)
-        const request = await createUploadRequest({
-          workspaceId: index.workspaceId, shortKey: index.shortKey, folderId: uploadFolder,
-          ...upload, description: "",
+        const key = indexKey(index)
+        const attempt = await attemptUpload(uploadRetry, async () => {
+          const picked = fields.get("file")
+          const file = picked instanceof File && picked.name ? picked : droppedFile
+          if (!file) throw new Error("Choose a Markdown file.")
+          return createUploadRequest({
+            workspaceId: index.workspaceId, shortKey: index.shortKey, folderId: uploadFolder,
+            ...await prepareMarkdownUpload(file), description: "",
+          })
+        }, request => callIndex("upload", request))
+        const retry = attempt.status === "failed" ? attempt.request : undefined
+        setUploadRetries(current => {
+          const next = new Map(current)
+          if (retry) next.set(key, retry)
+          else next.delete(key)
+          return next
         })
-        const result = await callIndex("upload", request)
+        if (attempt.status === "failed") throw attempt.error
+        const { result, request } = attempt
         setAction(undefined)
-        navigate({ view: "sources", key: indexKey(index), documentId: result.receipt.documentId })
+        navigate({ view: "sources", key, documentId: result.receipt.documentId })
         setUploadNotice("Markdown uploaded.")
-        const pending = { index, result, suggestTitle: !upload.title }
+        const pending = { index, result, suggestTitle: !request.title }
         setUnreadUpload(pending)
         void refreshUpload(pending)
         return
@@ -273,8 +284,8 @@ export function IndexApp({ gateway, workspaceScope }: { gateway: IndexGateway; w
         <Button variant="outline" size="sm" disabled={toolbarBusy} onClick={() => openAction("folder")}>
           <FolderPlus aria-hidden /><span className="sr-only sm:not-sr-only">New folder</span>
         </Button>
-        <Button size="sm" disabled={toolbarBusy || !folders.length} onClick={() => openAction("upload")}>
-          <Upload aria-hidden /><span className="sr-only sm:not-sr-only">Upload</span>
+        <Button size="sm" disabled={toolbarBusy || (!folders.length && !uploadRetry)} onClick={() => openAction("upload")}>
+          <Upload aria-hidden /><span className="sr-only sm:not-sr-only">{uploadRetry ? "Resume upload" : "Upload"}</span>
         </Button>
         {activeDocument && gateway.canMessage && <Button variant="outline" size="sm" disabled={toolbarBusy}
           onClick={() => void summarizeDocument(index, activeDocument)}>
@@ -315,7 +326,7 @@ export function IndexApp({ gateway, workspaceScope }: { gateway: IndexGateway; w
                   <h1 className="text-lg font-semibold">Sources</h1>
                   {index.description && <p className="mt-1 text-sm text-muted-foreground">{index.description}</p>}
                   {folders.length > 0 ? <div className="mt-5">
-                    <MarkdownDropzone disabled={toolbarBusy} onChoose={([file]) => openAction("upload", file)} />
+                    <MarkdownDropzone disabled={toolbarBusy || Boolean(uploadRetry)} onChoose={([file]) => openAction("upload", file)} />
                   </div> : <p className="mt-2 text-sm text-muted-foreground">Create a folder to start uploading Markdown.</p>}
                 </section>}
             </div>
@@ -330,7 +341,9 @@ export function IndexApp({ gateway, workspaceScope }: { gateway: IndexGateway; w
         <DialogHeader>
           <DialogTitle>{actionTitle}</DialogTitle>
           <DialogDescription>{action === "index" ? "Choose the workspace that will own this index."
-            : action === "folder" ? "Add a folder to the current index." : "Choose a folder and a UTF-8 Markdown file up to 10 MiB."}</DialogDescription>
+            : action === "folder" ? "Add a folder to the current index."
+              : uploadRetry ? "Epic has yet to confirm this upload. Retry to check the original request."
+                : "Choose a folder and a UTF-8 Markdown file up to 10 MiB."}</DialogDescription>
         </DialogHeader>
         <form onSubmit={submit} className="space-y-4">
           {action === "index" && <>
@@ -347,16 +360,16 @@ export function IndexApp({ gateway, workspaceScope }: { gateway: IndexGateway; w
           {action === "upload" && <>
             <div className="space-y-2">
               <Label htmlFor="upload-folder">Folder</Label>
-              <Select value={uploadFolder} onValueChange={setUploadFolder} disabled={busy}>
+              <Select value={uploadFolder} onValueChange={setUploadFolder} disabled={busy || Boolean(uploadRetry)}>
                 <SelectTrigger id="upload-folder" className="w-full"><SelectValue /></SelectTrigger>
                 <SelectContent>{folders.map((item) => <SelectItem key={item.id} value={item.id}>{item.name}</SelectItem>)}</SelectContent>
               </Select>
             </div>
-            <div className="space-y-2">
+            {uploadRetry ? <p className="break-all text-sm">{uploadRetry.fileName}</p> : <div className="space-y-2">
               <Label htmlFor="markdown-file">{droppedFile ? "Replace dropped file (optional)" : "Markdown file"}</Label>
               {droppedFile && <p className="break-all text-sm text-muted-foreground">{droppedFile.name}</p>}
               <Input id="markdown-file" type="file" name="file" accept=".md" required={!droppedFile} disabled={busy} />
-            </div>
+            </div>}
           </>}
           {action === "index" && <>
             <div className="space-y-2"><Label htmlFor="document-title">Title</Label>
@@ -366,8 +379,12 @@ export function IndexApp({ gateway, workspaceScope }: { gateway: IndexGateway; w
           </>}
           {actionError && <Alert variant="destructive" role="alert"><AlertDescription>{actionError}</AlertDescription></Alert>}
           <DialogFooter>
-            <Button type="button" variant="outline" disabled={busy} onClick={() => setAction(undefined)}>Cancel</Button>
-            <Button type="submit" disabled={busy || (action === "index" && !workspaceId)}>{busy ? "Saving…" : actionTitle}</Button>
+            <Button type="button" variant="outline" disabled={busy} onClick={() => setAction(undefined)}>
+              {action === "upload" && uploadRetry ? "Pause upload" : "Cancel"}
+            </Button>
+            <Button type="submit" disabled={busy || (action === "index" && !workspaceId)}>
+              {busy ? "Saving…" : action === "upload" && uploadRetry ? "Retry upload" : actionTitle}
+            </Button>
           </DialogFooter>
         </form>
       </DialogContent>

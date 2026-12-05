@@ -47,4 +47,10 @@ public interface IWorkspaceCatalogQueryService : IWorkspaceRepositoryAssignments
     /// <exception cref="WorkspaceStorageException">The repository registration could not be read from storage.</exception>
     /// <exception cref="InvalidDataException">The retained repository registration contains invalid data.</exception>
     RepositoryRegistration? FindRepository(Guid repositoryId, CancellationToken cancellationToken = default);
+
+    /// <summary>
+    /// Reads hosted metadata after the caller has admitted a checkout through its configured assignment reader.
+    /// </summary>
+    RepositoryRegistration? FindAssignedRepository(RepositoryCheckout checkout, CancellationToken cancellationToken = default) =>
+        Access.Allows(checkout.WorkspaceId) ? FindRepository(checkout.RepositoryId, cancellationToken) : null;
 }

@@ -464,12 +464,13 @@ public sealed class ReviewsStorageContractTests : IDisposable
     }
 
     /// <summary>
-    /// Keeps the readable history and posted indicator when the other receipt document is damaged.
+    /// Keeps readable history when receipts or the comment store fail, and retains posted status when readable.
     /// </summary>
     [Test, Property("Requirement", "review-storage-failures")]
-    [Arguments(true)]
-    [Arguments(false)]
-    public async Task FindFindingAsync_UnreadableHistory_PreservesEvidenceAndOtherReceipts(bool corruptComments)
+    [Arguments(true, false)]
+    [Arguments(false, false)]
+    [Arguments(true, true)]
+    public async Task FindFindingAsync_UnreadableHistory_PreservesEvidenceAndOtherReceipts(bool corruptComments, bool missingCommentStore)
     {
         Store store = await Sut;
         FindingResponse registered = await store.Findings.RegisterAsync(Golden(), Token);
@@ -496,7 +497,11 @@ public sealed class ReviewsStorageContractTests : IDisposable
         }, Token);
 
         const string malformed = "{";
-        if (corruptComments)
+        if (missingCommentStore)
+        {
+            await store.ExecuteAsync($"ALTER TABLE FindingCommentPublications RENAME TO UnreadableCommentPublications");
+        }
+        else if (corruptComments)
         {
             await store.ExecuteAsync($"UPDATE FindingCommentPublications SET ReceiptJson = {malformed}");
         }
@@ -510,8 +515,8 @@ public sealed class ReviewsStorageContractTests : IDisposable
         FindingDetail decoded = payload.Deserialize<FindingDetail>()!;
 
         await Assert.That(actual.CurrentRevision.Id).IsEqualTo("golden-r1");
-        await Assert.That(actual.Summary.HasPostedComment).IsTrue();
-        await Assert.That(decoded.Summary.HasPostedComment).IsTrue();
+        await Assert.That(actual.Summary.HasPostedComment).IsEqualTo(!missingCommentStore);
+        await Assert.That(decoded.Summary.HasPostedComment).IsEqualTo(!missingCommentStore);
         if (corruptComments)
         {
             await Assert.That(payload.TryGetProperty(nameof(FindingDetail.Comments), out _)).IsFalse();

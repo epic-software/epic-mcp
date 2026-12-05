@@ -87,8 +87,11 @@ public sealed partial class SqliteReviewQueryService(ReviewsUnitOfWork unitOfWor
                 ImmutableArray<FindingIssueReceipt> issues = await ReadHistoryAsync(
                     () => db.IssuePublicationStore.ListForFindingAsync(findingId, cancellationToken),
                     IssuePublicationRowMapper.ToReceipt, findingId, "issue").ConfigureAwait(false);
-                List<string> posted = await db.PublicationStore.ListPostedFindingIdsAsync([findingId], cancellationToken).ConfigureAwait(false);
-                bool hasPostedComment = posted.Count != 0;
+                bool hasPostedComment = comments.IsDefault
+                    ? !(await ReadHistoryAsync(
+                        () => db.PublicationStore.ListPostedFindingIdsAsync([findingId], cancellationToken),
+                        static id => id, findingId, "comment status").ConfigureAwait(false)).IsDefaultOrEmpty
+                    : comments.Any(comment => comment.Status == FindingCommentStatus.Posted);
                 return new FindingDetail(summary with { HasPostedComment = hasPostedComment }, initial, current)
                 {
                     Comments = comments,
