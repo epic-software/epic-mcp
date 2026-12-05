@@ -75,7 +75,7 @@ public sealed class CommentPublicationAcceptanceTests
             new("ado", "https://example.visualstudio.com", "{ABCDE123-1234-1234-1234-123456789ABC}"), "number:42");
         var canonical = new PullRequestLocatorDto(
             new("ado", "https://dev.azure.com/example", "abcde123-1234-1234-1234-123456789abc"), "number:42");
-        var acknowledgement = new CommentReferenceDto(canonical, CommentKind.General, "comment-7", "thread-10");
+        var acknowledgement = new CommentReferenceDto(canonical, CommentKind.General, "7", "10");
         _probe.Provider = "ado";
         _probe.Acknowledgement = acknowledgement;
         _probe.ReceiptMatches = (origin, expected, actual) =>
