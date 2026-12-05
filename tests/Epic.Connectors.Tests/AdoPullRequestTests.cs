@@ -551,7 +551,7 @@ public sealed class AdoPullRequestTests : IDisposable
                 return new SdkConnection(git, policy);
             }).PullRequests;
 
-    private sealed class SdkConnection(Git git, AdoTestPolicy? supplied) : IAdoConnection
+    private sealed class SdkConnection(Git git, AdoTestPolicy? supplied) : IAdoConnection, IAdoPullRequestCommitPages
     {
         private readonly AdoTestPolicy _policy = supplied ?? new();
         public async Task<T> GetClientAsync<T>(CancellationToken token) where T : VssHttpClientBase
@@ -563,6 +563,11 @@ public sealed class AdoPullRequestTests : IDisposable
                 : throw new InvalidOperationException("Unexpected SDK client.");
             return (T)client;
         }
+
+        public async Task<AdoPullRequestCommitPage> ReadCommitPageAsync(string project, string repository, int pullRequest,
+            string? continuationToken, CancellationToken cancellationToken) =>
+            AdoTestApi.ProjectCommits(await git.GetPullRequestCommitsAsync(project, repository, pullRequest, cancellationToken: cancellationToken));
+
         public void Dispose()
         {
             if (supplied is null)

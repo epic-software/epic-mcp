@@ -5,8 +5,8 @@ namespace Epic.Infra.Git;
 /// Lets the setup view browse checkout folders without granting direct filesystem access.
 /// </summary>
 /// <remarks>
-/// Only local drive paths are browsed. UNC, WebDAV and device paths are rejected before any
-/// filesystem call so a client-supplied path can never start an outbound SMB or WebDAV session.
+/// Direct UNC, WebDAV and device paths are rejected before filesystem access. Windows drive-letter
+/// paths can refer to an operator-mapped drive, and absolute POSIX paths can cross mount points.
 /// </remarks>
 public sealed class RepositoryFolderBrowser : IRepositoryFolders
 {
@@ -20,15 +20,15 @@ public sealed class RepositoryFolderBrowser : IRepositoryFolders
     /// <summary>
     /// Lists the immediate child directories of one location on the Epic host.
     /// </summary>
-    /// <param name="path">An absolute local directory, or null for the host's current directory.</param>
+    /// <param name="path">An absolute host directory, or null for the host's current directory.</param>
     /// <param name="cancellationToken">Cancels before and during child enumeration.</param>
     /// <returns>At most <see cref="MaximumFolders"/> immediate child directories; <c>Truncated</c> is true when more exist.</returns>
-    /// <exception cref="WorkspaceSetupException">The path is relative, not on a local drive, invalid or unavailable.</exception>
+    /// <exception cref="WorkspaceSetupException">The path is relative, uses an unsupported root, is invalid or is unavailable.</exception>
     public RepositoryFolderListing Read(string? path, CancellationToken cancellationToken)
     {
         cancellationToken.ThrowIfCancellationRequested();
         path ??= Directory.GetCurrentDirectory();
-        var located = RequireLocalFolder(path, "Enter an absolute folder path.", "Enter a folder on a local drive.");
+        var located = RequireHostFolder(path, "Enter an absolute folder path.", "Use a host folder path. Direct network and device paths are unsupported.");
 
         try
         {
@@ -60,7 +60,7 @@ public sealed class RepositoryFolderBrowser : IRepositoryFolders
     /// <inheritdoc/>
     public string NormalizeExistingFolder(string path)
     {
-        var normalized = RequireLocalFolder(path, "Select an absolute repository folder.", "Select a repository folder on a local drive.");
+        var normalized = RequireHostFolder(path, "Select an absolute repository folder.", "Select a host folder. Direct network and device paths are unsupported.");
         if (!Directory.Exists(normalized))
         {
             throw new WorkspaceSetupException("A selected repository folder is no longer available.");
@@ -70,14 +70,14 @@ public sealed class RepositoryFolderBrowser : IRepositoryFolders
     }
 
     /// <summary>
-    /// Normalizes a path and proves it names a local drive before any filesystem access.
+    /// Normalizes a host path and checks its root syntax before filesystem access.
     /// </summary>
     /// <param name="path">Caller-supplied path.</param>
     /// <param name="relativeMessage">Message when the path is not fully qualified.</param>
     /// <param name="remoteMessage">Message when the path is a UNC, WebDAV or device path.</param>
     /// <returns>The absolute path without a trailing separator except for a filesystem root.</returns>
     /// <exception cref="WorkspaceSetupException">The path is relative, remote, a device path or syntactically invalid.</exception>
-    private static string RequireLocalFolder(string? path, string relativeMessage, string remoteMessage)
+    private static string RequireHostFolder(string? path, string relativeMessage, string remoteMessage)
     {
         if (string.IsNullOrEmpty(path) || !Path.IsPathFullyQualified(path))
         {
@@ -98,7 +98,7 @@ public sealed class RepositoryFolderBrowser : IRepositoryFolders
         {
             throw new WorkspaceSetupException("Enter a valid folder path.");
         }
-        if (!IsLocalDriveRoot(Path.GetPathRoot(normalized)))
+        if (!IsHostPathRoot(Path.GetPathRoot(normalized)))
         {
             throw new WorkspaceSetupException(remoteMessage);
         }
@@ -106,8 +106,8 @@ public sealed class RepositoryFolderBrowser : IRepositoryFolders
         return normalized;
     }
 
-    // Windows local roots are "X:\"; every other platform has the single root "/".
-    private static bool IsLocalDriveRoot(string? root) => OperatingSystem.IsWindows()
+    // Windows drive-letter roots are "X:\"; every other platform has the single root "/".
+    private static bool IsHostPathRoot(string? root) => OperatingSystem.IsWindows()
         ? root is { Length: 3 } && char.IsAsciiLetter(root[0]) && root[1] == ':' && (root[2] == '\\' || root[2] == '/')
         : root == "/";
 }

@@ -335,6 +335,12 @@ public sealed class CommentPublicationAcceptanceTests
         await Assert.That(posted.Status).IsEqualTo(FindingCommentStatus.Posted);
         await Assert.That(_probe.Posts).HasSingleItem();
         await Assert.That(scenario.Catalog.MembershipReads).IsEmpty();
+
+        scenario.Catalog.Access = WorkspaceAccess.Only(ReviewsScenario.ForeignWorkspace);
+        ReviewSnapshot limited = await scenario.SnapshotAsync();
+        await Assert.That(limited.Flags.Items).IsEmpty();
+        await Assert.That(limited.Findings.Items).IsEmpty();
+        await Assert.That(await scenario.FlagAsync(raised.Id)).IsNull();
     }
 
     private static Task<FindingCommentReceipt> PostAsync(ReviewsScenario scenario, PostFindingComment command) =>
@@ -344,11 +350,7 @@ public sealed class CommentPublicationAcceptanceTests
     {
         services.AddSingleton<IPullRequestCommentService>(probe);
         services.AddSingleton<IGitOriginQueryService>(probe);
-        if (assignments is not null)
-        {
-            services.AddSingleton(assignments);
-        }
-    });
+    }, assignments: assignments);
 
     private static async Task<string> RegisterAsync(ReviewsScenario scenario, string provider, bool withPull = true)
     {

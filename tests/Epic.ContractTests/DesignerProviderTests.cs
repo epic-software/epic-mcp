@@ -875,15 +875,11 @@ public sealed class DesignerProviderTests
         public void Dispose() => _provider.Dispose();
     }
 
-    private sealed class SingleConnection(WorkspaceProviderConnection connection) : IWorkspaceProviderConnections
+    private sealed class SingleConnection(WorkspaceProviderConnection connection) : IWorkspaceProviderConnectionReader
     {
-        public WorkspaceProviderConnection[] List(Guid workspaceId, CancellationToken cancellationToken) => throw new NotSupportedException();
-
         public WorkspaceProviderConnection? Find(Guid workspaceId, Guid connectionId, CancellationToken cancellationToken) =>
             connection.WorkspaceId == workspaceId && connection.Id == connectionId ? connection : null;
 
-        public WorkspaceProviderConnection? Register(Guid workspaceId, string provider, Uri serviceUrl, CancellationToken cancellationToken) =>
-            throw new NotSupportedException();
     }
 
     private sealed class MetadataDiagnostics : IDesignerDiagnostics

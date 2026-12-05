@@ -19,7 +19,7 @@ public sealed partial class CapabilityActionTests
     /// </summary>
     private static readonly string[] s_toolOnlyActions = ["reviews.publish"];
 
-    [GeneratedRegex("""\.(Demand|Allows)\(\s*"m""", RegexOptions.CultureInvariant)]
+    [GeneratedRegex("""\.\s*(Demand|Allows)\s*\(\s*[$@]{0,2}\x22""", RegexOptions.CultureInvariant)]
     private static partial Regex LiteralDemand();
 
     [Test, Property("Requirement", "authorization")]
@@ -38,6 +38,13 @@ public sealed partial class CapabilityActionTests
 
         // Assert
         await Assert.That(offenders).IsEmpty();
+    }
+
+    [Test, Property("Requirement", "authorization")]
+    public async Task LiteralDemand_RecognizesCurrentCapabilityNames()
+    {
+        await Assert.That(LiteralDemand().IsMatch("""authorization.Demand("workspace.open")""")).IsTrue();
+        await Assert.That(LiteralDemand().IsMatch("authorization.Demand(WorkspaceActions.Read)")).IsFalse();
     }
 
     [Test, Property("Requirement", "authorization")]

@@ -155,6 +155,10 @@ function ConnectedWorkspace({ app, entry, moduleControl, onOpenWorkspace }: {
   </>
   return <ThemeProvider hostTheme={host?.theme}>
     {entry.mode === "setup" ? <WorkspaceSetup key={entry.draftId} entry={entry} gateway={gateway} displayControl={renderControl()} onOpenWorkspace={openWorkspace} />
+      : !entry.workspace && entry.workspaces.length === 0 ? <div className="space-y-4 p-6">
+        {renderControl()}
+        <p role="status">No workspace is available to this Epic host.</p>
+      </div>
       : <WorkspaceDiagramRenderer.Provider value={loadDiagramRenderer}>
         <App key={workspaceId} gateway={gateway} workspace={entry.workspace} workspaces={entry.workspaces}
           onSelectWorkspace={openWorkspace} reviewsAvailable={entry.reviewsAvailable} renderDisplayControl={renderControl} />

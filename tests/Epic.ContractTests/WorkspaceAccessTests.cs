@@ -108,13 +108,28 @@ public sealed class WorkspaceAccessTests : IDisposable
 
         // Assert
         await Assert.That(actual).IsEquivalentTo(new[] { arranged.Permitted }, CollectionOrdering.Matching);
-        await Assert.That(subject.CheckoutPath(s_organization, arranged.Permitted, arranged.PermittedRepository)).IsEqualTo("C:/checkouts/permitted");
-        await Assert.That(subject.CheckoutPath(s_organization, arranged.Hidden, arranged.HiddenRepository)).IsNull();
-        await Assert.That(open.GetRequiredService<IWorkspaceRegistrationStorageService>()
+        IWorkspaceCheckoutLookup checkouts = limited.GetRequiredService<IWorkspaceCheckoutLookup>();
+        await Assert.That(checkouts.CheckoutPath(s_organization, arranged.Permitted, arranged.PermittedRepository)).IsEqualTo("C:/checkouts/permitted");
+        await Assert.That(checkouts.CheckoutPath(s_organization, arranged.Hidden, arranged.HiddenRepository)).IsNull();
+        await Assert.That(open.GetRequiredService<IWorkspaceCheckoutLookup>()
             .CheckoutPath(s_organization, arranged.Hidden, arranged.HiddenRepository)).IsEqualTo("C:/checkouts/hidden");
         await Assert.That(() => subject.TryRegister(
             new WorkspaceAggregate(Guid.NewGuid(), s_organization, "another", "Another"), new Dictionary<Guid, (string, string?)>(), default)).ThrowsExactly<WorkspaceSetupException>();
         await Assert.That(open.GetRequiredService<IWorkspaceRegistrationStorageService>().List(s_organization).Length).IsEqualTo(2);
+    }
+
+    [Test]
+    public async Task Registration_EmptyAllowlist_OffersNoSetupDraft()
+    {
+        await ArrangeAsync(_directory);
+        await using ServiceProvider limited = Sut(WorkspaceAccess.Only());
+        var registration = new WorkspaceRegistration(limited.GetRequiredService<IWorkspaceRegistrationStorageService>(), new Epic.Infra.Git.RepositoryFolderBrowser());
+
+        WorkspaceEntry entry = registration.Entry();
+        await Assert.That(entry.Mode).IsEqualTo("workspace");
+        await Assert.That(entry.DraftId).IsNull();
+        await Assert.That(entry.Workspaces).IsEmpty();
+        await Assert.That(() => registration.Entry(create: true)).ThrowsExactly<WorkspaceSetupException>();
     }
 
     [Test]

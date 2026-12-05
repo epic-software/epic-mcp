@@ -66,18 +66,20 @@ public sealed class WorkspaceToolCancellationTests
         IWorkspaceRegistrationStorageService storage = provider.GetRequiredService<IWorkspaceRegistrationStorageService>();
         await Assert.That(() => storage.List(WorkspaceCatalogScope.OrganizationId, request.Token)).Throws<OperationCanceledException>();
         await Assert.That(probe.CheckoutQueries).IsEqualTo(1);
+        await Assert.That(probe.CheckoutReads).IsEqualTo(1);
     }
 
     private sealed class CheckoutQueryCancellation(string database, CancellationTokenSource request)
         : IObserver<DiagnosticListener>, IObserver<KeyValuePair<string, object?>>, IDisposable
     {
         internal int CheckoutQueries { get; private set; }
+        internal int CheckoutReads { get; private set; }
 
         public void OnNext(DiagnosticListener listener)
         {
             if (listener.Name == "Microsoft.EntityFrameworkCore")
             {
-                _subscription = listener.Subscribe(this, name => name == RelationalEventId.CommandExecuted.Name);
+                _subscription = listener.Subscribe(this, name => name == RelationalEventId.CommandExecuted.Name || name == RelationalEventId.DataReaderClosing.Name);
             }
         }
 
@@ -91,7 +93,11 @@ public sealed class WorkspaceToolCancellationTests
             {
                 CheckoutQueries++;
                 request.Cancel();
-                _subscription?.Dispose();
+            }
+            if (value.Value is DataReaderClosingEventData closing && closing.Command.Connection?.DataSource == database
+                && closing.Command.CommandText.Contains("WorkspaceRepositories", StringComparison.Ordinal))
+            {
+                CheckoutReads += closing.ReadCount;
             }
         }
 
@@ -111,7 +117,7 @@ public sealed class WorkspaceToolCancellationTests
             return [];
         }
 
-        public string? CheckoutPath(Guid organizationId, Guid workspaceId, Guid repositoryId) => throw new NotSupportedException();
+        public bool CanCreateWorkspace => true;
 
         public bool TryRegister(WorkspaceAggregate workspace, IReadOnlyDictionary<Guid, (string Path, string? ShortName)> checkouts,
             CancellationToken cancellationToken) => throw new NotSupportedException();
