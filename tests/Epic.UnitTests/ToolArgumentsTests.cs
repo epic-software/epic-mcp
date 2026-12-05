@@ -112,6 +112,65 @@ public sealed class ToolArgumentsTests
         await Assert.That(actual).IsEmpty();
     }
 
+    private const string ConstraintSchema = """
+        {
+          "type": "object",
+          "properties": {
+            "scope": { "type": "string", "enum": ["thread", "project"], "default": "thread" },
+            "comparison": { "type": ["string", "null"], "enum": ["Branch", "WorkingTree", null], "default": null },
+            "pageSize": { "type": "integer", "minimum": 1, "maximum": 100, "default": 25 },
+            "offset": { "type": "integer", "minimum": 0, "default": 0 },
+            "ratio": { "type": ["number", "null"], "maximum": 1.5, "default": null },
+            "request": { "type": "object", "properties": { "depth": { "type": "integer", "minimum": 1, "maximum": 3 } } }
+          }
+        }
+        """;
+
+    /// <summary>
+    /// Holds a call to the values and ranges the tool declares, which binding alone does not enforce.
+    /// </summary>
+    /// <param name="arguments">The arguments of one call as a JSON object.</param>
+    /// <param name="expected">The problems in order, joined with a space.</param>
+    [Test]
+    [Arguments("""{"scope":"workspace"}""", "'scope' must be one of: thread, project.")]
+    [Arguments("""{"comparison":""}""", "'comparison' must be one of: Branch, WorkingTree.")]
+    [Arguments("""{"pageSize":0}""", "'pageSize' must be between 1 and 100.")]
+    [Arguments("""{"pageSize":"101"}""", "'pageSize' must be between 1 and 100.")]
+    [Arguments("""{"offset":-1}""", "'offset' must be at least 0.")]
+    [Arguments("""{"ratio":2}""", "'ratio' must be at most 1.5.")]
+    [Arguments("""{"request":{"depth":4}}""", "'request.depth' must be between 1 and 3.")]
+    [Arguments("""{"scope":"workspace","pageSize":500}""", "'scope' must be one of: thread, project. 'pageSize' must be between 1 and 100.")]
+    public async Task Validate_ValueOutsideTheDeclaredConstraint_NamesWhatIsAllowed(string arguments, string expected)
+    {
+        // Arrange
+
+        // Act
+        IReadOnlyList<string> actual = Sut(ConstraintSchema, arguments);
+
+        // Assert
+        await Assert.That(string.Join(" ", actual)).IsEqualTo(expected);
+    }
+
+    /// <summary>
+    /// Passes every value inside the declared constraints, read as leniently as binding reads it.
+    /// </summary>
+    /// <param name="arguments">The arguments of one call as a JSON object.</param>
+    [Test]
+    [Arguments("""{"scope":"project","comparison":"Branch","pageSize":1,"offset":0,"ratio":1.5}""")]
+    [Arguments("""{"scope":" Project ","comparison":"workingtree","pageSize":"100","ratio":null}""")]
+    [Arguments("""{"scope":"1","comparison":null,"pageSize":100,"offset":2147483647,"ratio":-3}""")]
+    [Arguments("""{"scope":"thread, project","request":{"depth":3}}""")]
+    public async Task Validate_ValueInsideTheDeclaredConstraint_ReportsNoProblem(string arguments)
+    {
+        // Arrange
+
+        // Act
+        IReadOnlyList<string> actual = Sut(ConstraintSchema, arguments);
+
+        // Assert
+        await Assert.That(actual).IsEmpty();
+    }
+
     /// <summary>
     /// Tells a caller that a tool without parameters takes no arguments.
     /// </summary>

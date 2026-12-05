@@ -196,7 +196,7 @@ for (const mode of ["drop", "picker"]) {
   })
 }
 
-test("standalone index_open keeps the dossier available after malformed activity and allows a retry", async ({ page }) => {
+test("standalone index_app keeps the dossier available after malformed activity and allows a retry", async ({ page }) => {
   await page.goto("/epic-app.html?profile=standalone-index")
   const app = page.frameLocator("iframe[title=Epic]")
   await app.getByRole("button", { name: "Research brief", exact: true }).click()

@@ -39,6 +39,11 @@ public sealed class IndexDocuments(IIndexDocumentStore store)
     /// <summary>
     /// Decodes the verified original upload for display.
     /// </summary>
-    public string ReadMarkdown(Guid workspaceId, string shortKey, string documentId) =>
-        MarkdownContent.Decode(store.ReadDocument(workspaceId, shortKey, new DocumentId(documentId)));
+    /// <param name="workspaceId">The registered workspace that owns the index.</param>
+    /// <param name="shortKey">The workspace-relative index key.</param>
+    /// <param name="documentId">The document identity within the index.</param>
+    /// <param name="cancellationToken">Cancels the read.</param>
+    /// <returns>The Markdown text without a leading byte order mark.</returns>
+    public async Task<string> ReadMarkdownAsync(Guid workspaceId, string shortKey, string documentId, CancellationToken cancellationToken) =>
+        MarkdownContent.Decode(await store.ReadDocumentAsync(workspaceId, shortKey, new DocumentId(documentId), cancellationToken).ConfigureAwait(false));
 }

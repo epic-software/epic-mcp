@@ -6,7 +6,7 @@ import { findingHref } from "../../src/lib/finding-navigation"
 
 const params = new URLSearchParams(location.search)
 if (params.has("view")) {
-  if (params.get("view") === "index_open") await import("@epic/index-ui/standalone")
+  if (params.get("view") === "index_app") await import("@epic/index-ui/standalone")
   else await import("../../src/main")
 } else {
   const frame = document.createElement("iframe")
@@ -226,7 +226,7 @@ if (params.has("view")) {
   let failIndexCatalog = params.has("failFirstIndexCatalog")
   if (failIndexCatalog) window.addEventListener("restore-index-catalog", () => { failIndexCatalog = false }, { once: true })
   bridge.oncalltool = async ({ name, arguments: args }) => {
-    if (workspaceRoute && name === "workspace_context_link") {
+    if (workspaceRoute && name === "workspace_context_link_app") {
       if (params.has("linkFailure")) return { isError: true, content: [{ type: "text", text: "Workspace link failed." }] }
       return { content: [], structuredContent: {
         workspaceId: args?.confirmed && !params.has("linkMismatch") ? alpha.id : zulu.id,
@@ -236,7 +236,7 @@ if (params.has("view")) {
     if (workspaceRoute && name === "workspace_context_unlink") return { content: [], structuredContent: {
       workspaceId: alpha.id, source: "project", context: workspaceContext,
     } }
-    if (workspaceRoute && name === "workspace_findings_list") return { content: [], structuredContent: {
+    if (workspaceRoute && name === "reviews_findings_list") return { content: [], structuredContent: {
       findings: { items: lateFinding === undefined ? [] : [scopedFinding(args?.workspaceId).summary], nextCursor: null }, flags: {
         items: params.has("archiveFlag") && args?.workspaceId === zulu.id ? [archivedFlag] : [], nextCursor: null,
       },
@@ -493,16 +493,17 @@ if (params.has("view")) {
       if (args?.fileName === "Duplicate.md" || firstForFile && (firstForFile.uploadRevisionId !== args?.uploadRevisionId
         || args?.fileName === "Lost.md" && params.has("conflictOnReplay"))) {
         return { isError: true, content: [{ type: "text", text: "A document with that filename already exists in this folder." }],
-          structuredContent: { writeOutcome: "NotCommitted" } }
+          _meta: { "epic/writeOutcome": "NotCommitted" } }
       }
       if (args?.fileName === "Lost.md" && !firstForFile) return { content: [], structuredContent: { ...dossier, revisionId: null } }
       return { content: [], structuredContent: { ...dossier, revisionId: args?.uploadRevisionId } }
     }
     if (standalone && name === "index_dossier_read") return { content: [], structuredContent: {
-      dossier, executiveSummary: "Summary", mainPage: { id: "main-page", revisionId: "page-revision",
-        title: "Main page", markdown: "Text", statements: [] }, subpages: [], sources: [],
+      dataNotice: "This result contains text from a dossier in Epic Index.", dossier, executiveSummary: "Summary",
+      mainPage: { id: "main-page", revisionId: "page-revision", title: "Main page", markdown: "Text",
+        window: { offset: 0, length: 4, totalLength: 4, nextOffset: null, truncation: null }, statements: [] }, subpages: [], sources: [],
     } }
-    if (standalone && name === "index_dossier_edit") return { content: [], structuredContent: {
+    if (standalone && name === "index_dossier_draft_read") return { content: [], structuredContent: {
       dossierId: dossier.id, revisionId: dossier.revisionId, expectedRevisionId: dossier.revisionId, title: dossier.title,
       description: dossier.description, executiveSummary: "Summary",
       mainPage: { id: "main-page", title: "Main page", markdown: "Text", embeds: [] }, subpages: [], sourceIds: [], statements: [],
@@ -590,5 +591,5 @@ if (params.has("view")) {
   const route = lateFinding !== undefined ? findingHref(findingId)
     : params.has("archiveFlag") ? "#review/flags/archived-flag"
     : workspaceRoute ? "#repositories/repository/pull-requests/github/owner/repository/number%3A42" : ""
-  frame.src = "./epic-app.html?view=" + (standalone ? "index_open" : "epic_open") + route
+  frame.src = "./epic-app.html?view=" + (standalone ? "index_app" : "epic_open") + route
 }

@@ -1,5 +1,5 @@
 import { externalHttpUrl } from "@epic/web-ui/links"
-import { parseToolResult } from "@epic/web-ui/payload"
+import { parseToolResult, writeOutcome } from "@epic/web-ui/payload"
 import { ProtocolErrorCode } from "@modelcontextprotocol/client"
 import type { App } from "@modelcontextprotocol/ext-apps"
 import type { DossierDraft, DossierScope } from "./dossier-model.ts"
@@ -12,15 +12,17 @@ export class DossierWriteRejected extends Error {}
 
 type DocumentTarget = IndexScope & { documentId: string }
 type DossierRevisionTarget = DossierScope & { revisionId: string }
+// A part of a long text: the character position to start at and the most characters to return.
+type TextPart = { offset?: number; limit?: number }
 export type IndexRequests = {
   catalog: Record<string, never>
   sources: IndexScope
-  read: DocumentTarget
+  read: DocumentTarget & TextPart
   dossiers: IndexScope
-  dossier: DossierScope & { revisionId?: string }
+  dossier: DossierScope & { revisionId?: string } & TextPart
   dossierActivity: DossierScope & { beforeSequence?: number | null }
-  dossierPage: DossierRevisionTarget & { pageId: string }
-  dossierSource: DossierRevisionTarget & { documentId: string }
+  dossierPage: DossierRevisionTarget & { pageId: string } & TextPart
+  dossierSource: DossierRevisionTarget & { documentId: string } & TextPart
   dossierEdit: DossierScope
   dossierSave: IndexScope & { draft: DossierDraft }
   dossierUpload: DossierScope & { uploadRevisionId: string; folderId: string | null; fileName: string; contentBase64: string; title: string | null; executiveSummary: string | null }
@@ -40,7 +42,7 @@ const names: Record<keyof IndexResults, string> = {
   dossierActivity: "index_dossier_activity",
   dossierPage: "index_dossier_page_read",
   dossierSource: "index_dossier_source_read",
-  dossierEdit: "index_dossier_edit",
+  dossierEdit: "index_dossier_draft_read",
   dossierSave: "index_dossier_save",
   dossierUpload: "index_dossier_upload",
   create: "index_create",
@@ -49,6 +51,11 @@ const names: Record<keyof IndexResults, string> = {
   requestSummary: "index_document_summary_request",
   summaryStatus: "index_document_summary_status",
 }
+
+// The server returns a long text in parts. The view shows whole documents and pages, so it asks for the largest
+// part the server allows and reads on from each part's nextOffset until the text is complete.
+const largestPart = 50_000
+const partReads = new Set<keyof IndexResults>(["read", "dossier", "dossierPage", "dossierSource"])
 
 // A JSON-RPC reply carries a numeric error code. Timeouts and aborts keep their own errors.
 function refusedByHost(failure: unknown): failure is Error & { code: number } {
@@ -74,8 +81,9 @@ export function createIndexGateway(app: Pick<App, "callServerTool" | "getHostCap
   async function call<K extends keyof IndexResults>(operation: K, args: IndexRequests[NoInfer<K>], signal?: AbortSignal): Promise<IndexResults[K]> {
     const isUpload = operation === "upload" || operation === "dossierUpload"
     let result: Awaited<ReturnType<typeof app.callServerTool>>
+    const sent = partReads.has(operation) ? { limit: largestPart, ...args } : args
     try {
-      result = await app.callServerTool({ name: names[operation], arguments: args }, { signal, timeout: 60_000 })
+      result = await app.callServerTool({ name: names[operation], arguments: sent }, { signal, timeout: 60_000 })
     } catch (failure) {
       if (signal?.aborted || !refusedByHost(failure)) throw failure
       const message = refusalMessage(failure, reachedEpic)
@@ -87,12 +95,9 @@ export function createIndexGateway(app: Pick<App, "callServerTool" | "getHostCap
     reachedEpic = true
     if (result.isError) {
       const message = result.content.find((block) => block.type === "text")?.text ?? "Epic could not complete the Index operation."
-      const outcome = result.structuredContent
-      if (isUpload && outcome && typeof outcome === "object"
-        && "writeOutcome" in outcome && (outcome.writeOutcome === "Rejected" || outcome.writeOutcome === "NotCommitted"))
-        throw uploadRefused(message, outcome.writeOutcome)
-      if (operation === "dossierSave" && outcome && typeof outcome === "object"
-        && "writeOutcome" in outcome && outcome.writeOutcome === "Rejected") throw new DossierWriteRejected(message)
+      const outcome = writeOutcome(result)
+      if (isUpload && (outcome === "Rejected" || outcome === "NotCommitted")) throw uploadRefused(message, outcome)
+      if (operation === "dossierSave" && outcome === "Rejected") throw new DossierWriteRejected(message)
       throw new Error(message)
     }
     if (!result.structuredContent) throw new Error("The Epic server returned no Index data.")
@@ -110,7 +115,26 @@ export function createIndexGateway(app: Pick<App, "callServerTool" | "getHostCap
       if (dossier.id !== request.dossierId || dossier.revisionId !== request.uploadRevisionId)
         throw new Error("Epic returned a revision for a different dossier upload.")
     }
-    return parsed
+    return readOn(operation, args, parsed, signal)
+  }
+
+  // Joins the parts of a long text. The rest of a main page is read as a page of the same dossier revision.
+  async function readOn<K extends keyof IndexResults>(operation: K, args: IndexRequests[NoInfer<K>], first: IndexResults[K],
+    signal?: AbortSignal): Promise<IndexResults[K]> {
+    if (operation === "dossier") {
+      const view = first as IndexResults["dossier"]
+      const { nextOffset } = view.mainPage.window
+      if (nextOffset === null) return first
+      const { workspaceId, shortKey, dossierId } = args as IndexRequests["dossier"]
+      const rest = await call("dossierPage", { workspaceId, shortKey, dossierId, revisionId: view.dossier.revisionId,
+        pageId: view.mainPage.id, offset: nextOffset }, signal)
+      return { ...view, mainPage: { ...view.mainPage, markdown: view.mainPage.markdown + rest.markdown, window: rest.window } } as IndexResults[K]
+    }
+    if (operation !== "read" && operation !== "dossierPage" && operation !== "dossierSource") return first
+    const part = first as IndexResults["read" | "dossierPage" | "dossierSource"]
+    if (part.window.nextOffset === null) return first
+    const rest = await call(operation, { ...args, offset: part.window.nextOffset }, signal) as typeof part
+    return { ...part, markdown: part.markdown + rest.markdown, window: rest.window } as IndexResults[K]
   }
 
   async function requestSummary(args: IndexRequests["requestSummary"]) {

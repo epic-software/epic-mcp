@@ -12,9 +12,16 @@ public sealed class DesignerEvidence(IDesignerStore<IDesignerEvidenceReader, IDe
 {
     private const int HistoryPageSize = 25;
 
+    // Checking access, reading the head and reading the files; recording counts as the end of the last one.
+    private const int CaptureStages = 3;
+
+    /// <inheritdoc />
+    public Task<ImplementationUpdateDetail> RecordUpdateAsync(RecordImplementationUpdate request, string actor,
+        CancellationToken cancellationToken) => RecordUpdateAsync(request, actor, null, cancellationToken);
+
     /// <inheritdoc />
     public async Task<ImplementationUpdateDetail> RecordUpdateAsync(RecordImplementationUpdate request, string actor,
-        CancellationToken cancellationToken)
+        IProgress<DesignerProgress>? progress, CancellationToken cancellationToken)
     {
         DesignerRules.RequireWorkspace(catalog, request.WorkspaceId, cancellationToken);
         Assessment assessment = request.Assessment switch
@@ -28,6 +35,7 @@ public sealed class DesignerEvidence(IDesignerStore<IDesignerEvidenceReader, IDe
         actor = DesignerRules.Text(actor, "Review author");
         string fingerprint = ImplementationUpdateFingerprint.Of(request, actor);
         UpdateAdmission admitted = store.Read(reader => AdmitUpdate(reader, request), cancellationToken);
+        progress?.Report(new(0, CaptureStages, "Checking access to the hosted repository."));
         (WorkspaceProviderConnection connection, ResolvedHostedRepository repository) =
             await sources.ResolveAsync(admitted.Source, cancellationToken).ConfigureAwait(false);
         if (admitted.Replay is { } replay)
@@ -42,7 +50,7 @@ public sealed class DesignerEvidence(IDesignerStore<IDesignerEvidenceReader, IDe
             (baseline, locations) = request.PreviewId is { } id
                 ? previews.Read(id, request)
                 : await CaptureGitAsync(admitted.Source, connection, repository, request.RefName, request.ScannedHeadCommit,
-                    request.Locations, cancellationToken).ConfigureAwait(false);
+                    request.Locations, progress, cancellationToken).ConfigureAwait(false);
         }
         catch (DesignerConflictException)
         {
@@ -56,6 +64,7 @@ public sealed class DesignerEvidence(IDesignerStore<IDesignerEvidenceReader, IDe
             return Receipt(retained, admitted.Source, admitted.Requirement, admitted.Step);
         }
 
+        progress?.Report(new(CaptureStages, CaptureStages, "Recording the assessment."));
         (UpdateAdmission saved, ImplementationUpdate outcome) = DesignerRules.Validate(() => store.Write(writer =>
         {
             UpdateAdmission current = AdmitUpdate(writer, request);
@@ -87,7 +96,12 @@ public sealed class DesignerEvidence(IDesignerStore<IDesignerEvidenceReader, IDe
     }
 
     /// <inheritdoc />
-    public async Task<GitInspectionEvidence> InspectCodeAsync(InspectGitCode request, CancellationToken cancellationToken)
+    public Task<GitInspectionEvidence> InspectCodeAsync(InspectGitCode request, CancellationToken cancellationToken) =>
+        InspectCodeAsync(request, null, cancellationToken);
+
+    /// <inheritdoc />
+    public async Task<GitInspectionEvidence> InspectCodeAsync(InspectGitCode request, IProgress<DesignerProgress>? progress,
+        CancellationToken cancellationToken)
     {
         DesignerRules.RequireWorkspace(catalog, request.WorkspaceId, cancellationToken);
         string refName = GitSourceInput.Ref(request.RefName);
@@ -101,25 +115,29 @@ public sealed class DesignerEvidence(IDesignerStore<IDesignerEvidenceReader, IDe
         }
 
         GitRepositorySource source = store.Read(reader => DesignerRules.GetSource(reader, request.WorkspaceId, request.GitRepositorySourceId), cancellationToken);
+        progress?.Report(new(0, CaptureStages, "Checking access to the hosted repository."));
         (WorkspaceProviderConnection connection, ResolvedHostedRepository repository) =
             await sources.ResolveAsync(source, cancellationToken).ConfigureAwait(false);
         (GitSourceBaseline baseline, CodeLocation[] locations) = await CaptureGitAsync(source, connection, repository,
-            refName, commit, selections, cancellationToken).ConfigureAwait(false);
+            refName, commit, selections, progress, cancellationToken).ConfigureAwait(false);
         cancellationToken.ThrowIfCancellationRequested();
+        progress?.Report(new(CaptureStages, CaptureStages, "Read the selected ranges."));
         Guid previewId = previews.Remember(request.WorkspaceId, baseline, locations);
         return new(previewId, DesignerViews.Map(HostedSourceAccess.Current(source, repository)), DesignerViews.Map(baseline), locations.Select(MapLocation).ToArray());
     }
 
     private async Task<(GitSourceBaseline Baseline, CodeLocation[] Locations)> CaptureGitAsync(GitRepositorySource source,
         WorkspaceProviderConnection connection, ResolvedHostedRepository repository, string refName, string expectedCommit,
-        CodeLocationInput[] selections, CancellationToken cancellationToken)
+        CodeLocationInput[] selections, IProgress<DesignerProgress>? progress, CancellationToken cancellationToken)
     {
+        progress?.Report(new(1, CaptureStages, "Reading the branch head."));
         string head = GitSourceInput.Commit(await git.ReadHeadAsync(connection, repository, refName, cancellationToken).ConfigureAwait(false));
         if (head != expectedCommit)
         {
             throw new DesignerConflictException("The hosted ref moved. Inspect its current head before continuing.");
         }
 
+        progress?.Report(new(2, CaptureStages, "Reading the selected files."));
         var baseline = new GitSourceBaseline(source.Id, refName, head, clock.GetUtcNow());
         CodeLocation[] locations = selections.Length == 0 ? [] : await git.ReadLocationsAsync(connection, repository,
             baseline, selections, cancellationToken).ConfigureAwait(false);

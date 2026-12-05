@@ -8,10 +8,13 @@ namespace Epic.Mcp;
 /// </summary>
 /// <remarks>
 /// The check reports what argument binding would reject without saying why: a missing required argument, an
-/// argument the tool does not declare, and a value of the wrong JSON type at any depth. It does not enforce the
-/// <c>required</c> list of a nested object or reject its unknown members, because binding accepts both and the
-/// tool reports them in its own words. Enum values and unsupported schema rules are left to binding.
-/// Stateless and safe for concurrent use.
+/// argument the tool does not declare, and a value of the wrong JSON type at any depth. It also holds a call to
+/// the two constraints a tool declares in its schema and binding does not enforce: text that is none of the
+/// values an <c>enum</c> lists, and a number outside a declared <c>minimum</c> or <c>maximum</c>. Text that
+/// binding still reads as an enumeration member passes: another letter case, surrounding spaces, a number as
+/// text and a comma-separated list. It does not enforce the <c>required</c> list of a nested object or reject
+/// its unknown members, because binding accepts both and the tool reports them in its own words. Other schema
+/// rules are left to binding and the tool. Stateless and safe for concurrent use.
 /// </remarks>
 public static class ToolArguments
 {
@@ -113,6 +116,18 @@ public static class ToolArguments
             }
         }
 
+        if (hasChoices && value.ValueKind == JsonValueKind.String && Choices(choices) is { Length: > 0 } allowed
+            && !IsChoice(allowed, value.GetString()!))
+        {
+            problems.Add($"'{path}' must be one of: {string.Join(", ", allowed)}.");
+            return;
+        }
+
+        if (OutOfRange(schema, value) is { } range)
+        {
+            problems.Add($"'{path}' must be {range}.");
+            return;
+        }
 
         if (value.ValueKind == JsonValueKind.Object && schema.TryGetProperty("properties", out JsonElement properties)
             && properties.ValueKind == JsonValueKind.Object)
@@ -133,6 +148,47 @@ public static class ToolArguments
                 Check($"{path}[{index++}]", items, item, problems);
             }
         }
+    }
+
+    private static string[] Choices(JsonElement choices) =>
+        [.. choices.EnumerateArray().Where(choice => choice.ValueKind == JsonValueKind.String).Select(choice => choice.GetString()!)];
+
+    // Binding reads an enumeration member whatever its letter case, with surrounding spaces, from a number as text and from a list.
+    private static bool IsChoice(string[] allowed, string text)
+    {
+        string candidate = text.Trim();
+        return allowed.Contains(candidate, StringComparer.OrdinalIgnoreCase) || candidate.Contains(',', StringComparison.Ordinal)
+            || long.TryParse(candidate, NumberStyles.Integer, CultureInfo.InvariantCulture, out _);
+    }
+
+    // Returns the range a number must be in when it is outside it, or null when it is inside or the schema declares none.
+    private static string? OutOfRange(JsonElement schema, JsonElement value)
+    {
+        double number;
+        if (value.ValueKind == JsonValueKind.Number)
+        {
+            number = value.GetDouble();
+        }
+        else if (value.ValueKind != JsonValueKind.String
+            || !double.TryParse(value.GetString(), NumberStyles.Float, CultureInfo.InvariantCulture, out number))
+        {
+            return null;
+        }
+
+        JsonElement? minimum = schema.TryGetProperty("minimum", out JsonElement lower) && lower.ValueKind == JsonValueKind.Number ? lower : null;
+        JsonElement? maximum = schema.TryGetProperty("maximum", out JsonElement upper) && upper.ValueKind == JsonValueKind.Number ? upper : null;
+        if ((minimum is null || number >= minimum.Value.GetDouble()) && (maximum is null || number <= maximum.Value.GetDouble()))
+        {
+            return null;
+        }
+
+        return (minimum, maximum) switch
+        {
+            ({ } low, { } high) => $"between {low.GetRawText()} and {high.GetRawText()}",
+            ({ } low, null) => $"at least {low.GetRawText()}",
+            (null, { } high) => $"at most {high.GetRawText()}",
+            _ => null
+        };
     }
 
     private static bool TryReadTypes(JsonElement schema, out string[] types, out bool allowsNull)

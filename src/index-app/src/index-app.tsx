@@ -20,6 +20,8 @@ import { cleanMarkdown, documentTitle, MarkdownDropzone, prepareMarkdownUpload }
 import { attemptUpload, createUploadRequest, type UploadRequest } from "./upload-attempt"
 import { DossierPanel } from "./dossier-panel"
 import type { DossierUploadDraft } from "./dossier-upload"
+import { useModelContext } from "@epic/web-ui/components/model-context"
+import { indexPageContext } from "./model-context"
 
 type Action = "index" | "folder" | "upload"
 
@@ -116,6 +118,8 @@ export function IndexApp({ gateway, workspaceScope }: { gateway: IndexGateway; w
   const { indexes, dossierIndexes, index, workspace } = useMemo(() => indexView(catalog, location), [catalog, location])
   const indexSources = index && byIndex.get(indexKey(index))
   const { folders, documents, activeDocument, trail } = sourceView(index, location, indexSources)
+  // Tell the model which workspace, index and document are open, so the person need not repeat their identifiers.
+  useModelContext("page", indexPageContext({ location, workspace, index, document: activeDocument }))
   const activeSourceError = index && sourceErrors.get(indexKey(index))
   const sourceWorkspaceId = location.view === "sources" ? index?.workspaceId : undefined
   const sourceShortKey = location.view === "sources" ? index?.shortKey : undefined

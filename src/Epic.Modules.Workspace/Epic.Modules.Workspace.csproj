@@ -2,11 +2,13 @@
   <PropertyGroup>
     <Description>Loads the Workspace module and selects storage and provider implementations.</Description>
     <WorkspaceUiDir>$(MSBuildProjectDirectory)/../web-app</WorkspaceUiDir>
-    <!-- MCPEXP003: the MCP Apps extension API is experimental in ModelContextProtocol 2.3.0; this project uses it on purpose. -->
+    <EpicAppContentFile>$(WorkspaceUiDir)/dist-mcp/workspace.html</EpicAppContentFile>
+    <!-- MCPEXP003: the MCP Apps extension API is experimental in ModelContextProtocol 2.4.1; this project uses it on purpose. -->
     <NoWarn>$(NoWarn);MCPEXP003</NoWarn>
   </PropertyGroup>
   <Import Project="../../scripts/build/WebFrontend.targets" />
   <ItemGroup>
+    <InternalsVisibleTo Include="Epic.ContractTests" />
     <ProjectReference Include="../Epic.Infra.Git/Epic.Infra.Git.csproj" />
     <ProjectReference Include="../Epic.Workspace.Data.Providers/Epic.Workspace.Data.Providers.csproj" />
     <ProjectReference Include="../Epic.Workspace.Data.Sql/Epic.Workspace.Data.Sql.csproj" />

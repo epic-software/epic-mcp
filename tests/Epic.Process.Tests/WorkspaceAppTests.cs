@@ -16,7 +16,8 @@ public sealed class WorkspaceAppTests
 {
     private static string Sut => ServerProcess.PublishRoot;
 
-    private const string Uri = "ui://epic/workspace/v11/app.html";
+    // The version segment is the hash of the built view, so the tests follow the module's value.
+    private const string Uri = Epic.Modules.Workspace.WorkspaceModule.AppUri;
     private static readonly ClientCapabilities s_apps = JsonSerializer.Deserialize<ClientCapabilities>(
         """{"extensions":{"io.modelcontextprotocol/ui":{"mimeTypes":["text/html;profile=mcp-app"]}}}""")!;
 
@@ -55,7 +56,7 @@ public sealed class WorkspaceAppTests
         // Assert
         JsonElement entry = opened.StructuredContent!.Value;
         await Assert.That(entry.GetProperty("workspaceError").GetString()).IsEqualTo("Workspace access is not authorized.");
-        await Assert.That(entry.TryGetProperty("workspaceEntry", out _)).IsFalse();
+        await Assert.That(entry.GetProperty("workspaceEntry").ValueKind).IsEqualTo(JsonValueKind.Null);
         await Assert.That(index.IsError).IsNotEqualTo(true);
         await Assert.That(workspace.IsError).IsTrue();
     }
@@ -78,16 +79,15 @@ public sealed class WorkspaceAppTests
         await Assert.That(ui["visibility"]!.AsArray().Select(value => value!.GetValue<string>())).IsEquivalentTo(new[] { "model", "app" }, CollectionOrdering.Matching);
         JsonNode? entrypoint = await Assert.That(open.ProtocolTool.Meta!["openai/ui"]!["entrypoints"]!.AsArray()).HasSingleItem();
         await Assert.That(entrypoint!["type"]!.GetValue<string>()).IsEqualTo("thread");
-        McpClientTool create = await Assert.That(tools.Where(tool => tool.Name == "create_workspace")).HasSingleItem();
+        McpClientTool create = await Assert.That(tools.Where(tool => tool.Name == "workspace_create")).HasSingleItem();
         await Assert.That(create.ProtocolTool.Meta?["openai/ui"]).IsNull();
         JsonNode createUi = create.ProtocolTool.Meta!["ui"]!;
         await Assert.That(createUi["resourceUri"]!.GetValue<string>()).IsEqualTo(Uri);
         await Assert.That(createUi["visibility"]!.AsArray().Select(value => value!.GetValue<string>())).Contains("model");
         await Assert.That(createUi["visibility"]!.AsArray().Select(value => value!.GetValue<string>())).Contains("app");
-        await Assert.That(server.Client.ServerInstructions!).Contains("create_workspace");
-        await Assert.That(server.Client.ServerInstructions!).Contains("open_work_item");
-        await Assert.That(tools).DoesNotContain(tool => tool.Name == "workspace_work_item_read");
-        foreach (var reviewTool in new[] { "workspace_findings_list", "workspace_flag_decide", "reviews_finding_detail", "reviews_flag_detail", "reviews_finding_comment_post",
+        await Assert.That(server.Client.ServerInstructions!).Contains("workspace_create");
+        await Assert.That(server.Client.ServerInstructions!).Contains("workspace_work_item_read");
+        foreach (var reviewTool in new[] { "reviews_findings_list", "reviews_flag_decide", "reviews_finding_detail", "reviews_flag_detail", "reviews_finding_comment_post",
             "reviews_finding_issue_target", "reviews_finding_issue_open" })
         {
             await Assert.That(tools).DoesNotContain(tool => tool.Name == reviewTool);
@@ -95,11 +95,11 @@ public sealed class WorkspaceAppTests
             await Assert.That(error.ErrorCode).IsEqualTo(McpErrorCode.InvalidParams);
             await Assert.That(error.Message).Contains($"Unknown tool: '{reviewTool}'", StringComparison.Ordinal);
         }
-        McpClientTool workItem = await Assert.That(tools.Where(tool => tool.Name == "open_work_item")).HasSingleItem();
+        McpClientTool workItem = await Assert.That(tools.Where(tool => tool.Name == "workspace_work_item_read")).HasSingleItem();
         await Assert.That(workItem.ProtocolTool.Meta?["ui"]).IsNull();
         // A client without MCP Apps hands every listed tool to the model, so the app-only tools are neither listed nor callable.
-        await Assert.That(tools.Select(tool => tool.Name).Order(StringComparer.Ordinal)).IsEquivalentTo(new[] { "create_workspace", "epic_open", "open_work_item",
-            "workspace_context_link", "workspace_context_resolve", "workspace_context_unlink", "workspace_open" }, CollectionOrdering.Matching);
+        await Assert.That(tools.Select(tool => tool.Name).Order(StringComparer.Ordinal)).IsEquivalentTo(new[] { "epic_open", "workspace_context_link", "workspace_context_resolve",
+            "workspace_context_unlink", "workspace_create", "workspace_open", "workspace_work_item_read" }, CollectionOrdering.Matching);
         foreach (var appTool in new[] { "settings_pages_list", "settings_page_save", "workspace_browse_folders", "workspace_launch", "repository_changes_list" })
         {
             CallToolResult refused = await server.Client.CallToolAsync(appTool);
@@ -109,17 +109,22 @@ public sealed class WorkspaceAppTests
         }
 
         CallToolResult launch = await server.Client.CallToolAsync("workspace_open");
-        await Assert.That(((await Assert.That(launch.Content.Single()).IsTypeOf<TextContentBlock>())!).Text).StartsWith("No workspace is registered yet. This client cannot display the Epic workspace view.", StringComparison.Ordinal);
+        await Assert.That(((await Assert.That(launch.Content[0]).IsTypeOf<TextContentBlock>())!).Text).StartsWith("No workspace is registered yet. This client cannot display the Epic workspace view.", StringComparison.Ordinal);
         await Assert.That(launch.StructuredContent!.Value.GetProperty("mode").GetString()).IsEqualTo("setup");
         await Assert.That(launch.StructuredContent.Value.GetProperty("firstWorkspace").GetBoolean()).IsTrue();
         await Assert.That(launch.StructuredContent.Value.GetProperty("reviewsAvailable").GetBoolean()).IsFalse();
-        CallToolResult draft = await server.Client.CallToolAsync("create_workspace");
+        CallToolResult draft = await server.Client.CallToolAsync("workspace_create");
         await Assert.That(draft.StructuredContent!.Value.GetProperty("reviewsAvailable").GetBoolean()).IsFalse();
 
         McpClientResource resource = await Assert.That((await server.Client.ListResourcesAsync()).Where(item => item.Uri == Uri)).HasSingleItem();
         await Assert.That(resource.Uri).IsEqualTo(Uri);
         await Assert.That(resource.Title).IsEqualTo("Epic");
-        TextResourceContents contents = (await Assert.That((await server.Client.ReadResourceAsync(Uri)).Contents.Single()).IsTypeOf<TextResourceContents>())!;
+        await Assert.That(Uri).Matches(new Regex(@"^ui://epic/workspace/[0-9a-f]{16}/app\.html$"));
+        await Assert.That(Uri).DoesNotContain("0000000000000000");
+        ReadResourceResult view = await server.Client.ReadResourceAsync(Uri);
+        await Assert.That(view.TimeToLive).IsEqualTo(TimeSpan.FromDays(7));
+        await Assert.That(view.CacheScope).IsEqualTo(CacheScope.Public);
+        TextResourceContents contents = (await Assert.That(view.Contents.Single()).IsTypeOf<TextResourceContents>())!;
         await Assert.That(contents.Uri).IsEqualTo(Uri);
         await Assert.That(contents.MimeType).IsEqualTo("text/html;profile=mcp-app");
         await Assert.That(string.IsNullOrWhiteSpace(contents.Text)).IsFalse();
@@ -132,9 +137,9 @@ public sealed class WorkspaceAppTests
         await Assert.That(display["availableDisplayModes"]!.AsArray().Select(mode => mode!.GetValue<string>())).IsEquivalentTo(new[] { "inline", "fullscreen" }, CollectionOrdering.Matching);
 
         const string rendererUri = "epic://workspace/mermaid.js";
-        TextResourceContents renderer = (await Assert.That((await server.Client.ReadResourceAsync(rendererUri)).Contents.Single()).IsTypeOf<TextResourceContents>())!;
-        await Assert.That(renderer.MimeType).IsEqualTo("text/javascript");
-        await Assert.That(string.IsNullOrWhiteSpace(renderer.Text)).IsFalse();
+        McpProtocolException renderer = (await Assert.That(() => server.Client.ReadResourceAsync(rendererUri).AsTask()).ThrowsExactly<McpProtocolException>())!;
+        await Assert.That(renderer.ErrorCode).IsEqualTo(McpErrorCode.InvalidParams);
+        await Assert.That(renderer.Message).Contains("This client did not declare MCP Apps support, so the resource is not offered here.", StringComparison.Ordinal);
     }
 
     [Test]
@@ -151,7 +156,7 @@ public sealed class WorkspaceAppTests
         // Assert
         if (selection == "workspace")
         {
-            CallToolResult result = await server.Client.CallToolAsync("open_work_item", new Dictionary<string, object?> { ["workItemId"] = 42 });
+            CallToolResult result = await server.Client.CallToolAsync("workspace_work_item_read", new Dictionary<string, object?> { ["workItemId"] = 42 });
             await Assert.That(result.IsError).IsTrue();
             await Assert.That(((await Assert.That(result.Content.Single()).IsTypeOf<TextContentBlock>())!).Text).Contains("organization in Settings");
         }
@@ -193,7 +198,7 @@ public sealed class WorkspaceAppTests
             await Error(server, "browse_folders", "absolute folder path", ("path", "relative-folder"));
             await Error(server, "browse_folders", "could not open", ("path", Path.Combine(root, "missing")));
 
-            CallToolResult draft = await server.Client.CallToolAsync("create_workspace");
+            CallToolResult draft = await server.Client.CallToolAsync("workspace_create");
             await Assert.That(draft.StructuredContent!.Value.GetProperty("firstWorkspace").GetBoolean()).IsTrue();
             Guid draftId = draft.StructuredContent.Value.GetProperty("draftId").GetGuid();
 
@@ -249,7 +254,7 @@ public sealed class WorkspaceAppTests
                 await Assert.That(retained.GetProperty("shortName").GetString()).IsEqualTo(expected.shortKey);
             }
 
-            JsonElement next = (await server.Client.CallToolAsync("create_workspace")).StructuredContent!.Value;
+            JsonElement next = (await server.Client.CallToolAsync("workspace_create")).StructuredContent!.Value;
             await Assert.That(next.GetProperty("mode").GetString()).IsEqualTo("setup");
             await Assert.That(next.GetProperty("firstWorkspace").GetBoolean()).IsFalse();
             JsonElement second = await Call(server, "launch", ("draftId", next.GetProperty("draftId").GetGuid()), ("name", "Second workspace"), ("repositories", Array.Empty<object>()));
@@ -276,7 +281,7 @@ public sealed class WorkspaceAppTests
         IList<McpClientTool> tools = await first.Client.ListToolsAsync();
 
         // Assert
-        foreach (var reviewTool in new[] { "workspace_findings_list", "workspace_flag_decide", "reviews_finding_detail", "reviews_flag_detail", "reviews_finding_comment_post",
+        foreach (var reviewTool in new[] { "reviews_findings_list", "reviews_flag_decide", "reviews_finding_detail", "reviews_flag_detail", "reviews_finding_comment_post",
             "reviews_finding_issue_target", "reviews_finding_issue_open" })
         {
             McpClientTool tool = await Assert.That(tools.Where(tool => tool.Name == reviewTool)).HasSingleItem();
@@ -287,7 +292,7 @@ public sealed class WorkspaceAppTests
                 ? properties.EnumerateObject().Select(property => property.Name).Order(StringComparer.Ordinal).ToArray() : [];
             await Assert.That(arguments).IsEquivalentTo(reviewTool switch
             {
-                "workspace_flag_decide" => ["expectedRevisionId", "flagId", "verdict", "workspaceId"],
+                "reviews_flag_decide" => ["expectedRevisionId", "flagId", "verdict", "workspaceId"],
                 "reviews_finding_detail" => ["findingId", "workspaceId"],
                 "reviews_flag_detail" => ["flagId", "workspaceId"],
                 "reviews_finding_comment_post" => ["body", "findingId", "operationKey", "placement", "revisionId", "workspaceId"],
@@ -297,7 +302,7 @@ public sealed class WorkspaceAppTests
             }, CollectionOrdering.Matching);
         }
         await Assert.That((await Call(first, "open")).GetProperty("reviewsAvailable").GetBoolean()).IsTrue();
-        CallToolResult draft = await first.Client.CallToolAsync("create_workspace");
+        CallToolResult draft = await first.Client.CallToolAsync("workspace_create");
         await Assert.That(draft.StructuredContent!.Value.GetProperty("reviewsAvailable").GetBoolean()).IsTrue();
         Guid workspaceId = draft.StructuredContent.Value.GetProperty("draftId").GetGuid();
         var repositoryFolder = Path.Combine(PreparedPackages.WorkRoot, Guid.NewGuid().ToString("N"));
@@ -352,8 +357,8 @@ public sealed class WorkspaceAppTests
         string expectedRevisionId = reviewed.GetProperty("revision").GetProperty("id").GetString()!;
         await Assert.That(expectedRevisionId).IsEqualTo("source-revision");
         JsonElement[] results = await Task.WhenAll(
-            Call(first, "flag_decide", ("workspaceId", workspaceId), ("flagId", "reviewed-flag"), ("expectedRevisionId", expectedRevisionId), ("verdict", "Accepted")),
-            Call(second, "flag_decide", ("workspaceId", workspaceId), ("flagId", "reviewed-flag"), ("expectedRevisionId", expectedRevisionId), ("verdict", "Accepted"))).WaitAsync(TimeSpan.FromSeconds(30));
+            Call(first, "reviews_flag_decide", ("workspaceId", workspaceId), ("flagId", "reviewed-flag"), ("expectedRevisionId", expectedRevisionId), ("verdict", "Accepted")),
+            Call(second, "reviews_flag_decide", ("workspaceId", workspaceId), ("flagId", "reviewed-flag"), ("expectedRevisionId", expectedRevisionId), ("verdict", "Accepted"))).WaitAsync(TimeSpan.FromSeconds(30));
         var findingId = results[0].GetProperty("findingId").GetString();
         await Assert.That(string.IsNullOrWhiteSpace(findingId)).IsFalse();
         await Assert.That(results[1].GetProperty("findingId").GetString()).IsEqualTo(findingId);
@@ -367,7 +372,7 @@ public sealed class WorkspaceAppTests
             WHERE d.FlagId = 'reviewed-flag';
             """;
         await Assert.That(await command.ExecuteScalarAsync()).IsEqualTo(1L);
-        JsonElement overview = await Call(first, "findings_list", ("workspaceId", workspaceId));
+        JsonElement overview = await Call(first, "reviews_findings_list", ("workspaceId", workspaceId));
         JsonElement flag = await Assert.That(overview.GetProperty("flags").GetProperty("items").EnumerateArray()).HasSingleItem();
         await Assert.That(flag.GetProperty("decision").GetProperty("findingId").GetString()).IsEqualTo(findingId);
         await Assert.That(flag.GetProperty("status").GetString()).IsEqualTo("Accepted");
@@ -415,7 +420,7 @@ public sealed class WorkspaceAppTests
         };
 
         // Act
-        CallToolResult result = await server.Client.CallToolAsync("flags_register",
+        CallToolResult result = await server.Client.CallToolAsync("reviews_flag_register",
             new Dictionary<string, object?> { ["request"] = request }, cancellationToken: cancellationToken);
 
         // Assert
@@ -444,7 +449,7 @@ public sealed class WorkspaceAppTests
 
         // Act
         JsonElement capabilities = await server.Http.GetFromJsonAsync<JsonElement>("/api/capabilities", cancellationToken);
-        using HttpResponseMessage http = await server.ActionAsync("reviews.register", Epic.Testing.CompositionCases.ValidArguments("findings_register")["request"]!);
+        using HttpResponseMessage http = await server.ActionAsync("reviews.register", Epic.Testing.CompositionCases.ValidArguments("reviews_finding_register")["request"]!);
 
         // Assert
         await Assert.That(capabilities.GetProperty("actions").EnumerateArray()).IsEmpty();

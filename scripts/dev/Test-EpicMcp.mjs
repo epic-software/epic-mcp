@@ -4,7 +4,23 @@ import { readFileSync } from "node:fs"
 import { createInterface } from "node:readline"
 import { pathToFileURL } from "node:url"
 
-export async function verifyMcp({ command, args, cwd, env, verifyPackagedAssets = false }) {
+// The revision that opens a session with initialize, and the revision that sends its version and capabilities with every request.
+const handshakeRevision = "2025-11-25"
+const perRequestRevision = "2026-07-28"
+const clientInfo = { name: "epic-publish-check", version: "1.0.0" }
+const clientCapabilities = { extensions: { "io.modelcontextprotocol/ui": { mimeTypes: ["text/html;profile=mcp-app"] } } }
+
+export async function verifyMcp(options) {
+  // A session opened with initialize stays on that revision, so each revision is checked against its own host process.
+  let views = []
+  for (const protocolVersion of [handshakeRevision, perRequestRevision]) {
+    views = await verifyRevision({ ...options, protocolVersion })
+  }
+  console.log("Verified stdio on " + handshakeRevision + " and " + perRequestRevision + " and registered views: " + views.join(", ") + ".")
+}
+
+async function verifyRevision({ command, args, cwd, env, verifyPackagedAssets = false, protocolVersion }) {
+  const perRequest = protocolVersion === perRequestRevision
   const child = spawn(command, args, {
     cwd,
     env,
@@ -18,7 +34,7 @@ export async function verifyMcp({ command, args, cwd, env, verifyPackagedAssets 
   child.on("error", error => { failure = error.message })
   child.stdin.on("error", error => { failure ??= error.message })
   const deadline = setTimeout(() => {
-    failure = "Epic did not respond within 30 seconds."
+    failure = "Epic did not respond within 30 seconds on " + protocolVersion + "."
     child.kill()
   }, 30_000)
   const lines = createInterface({ input: child.stdout, crlfDelay: Infinity })
@@ -29,17 +45,42 @@ export async function verifyMcp({ command, args, cwd, env, verifyPackagedAssets 
     child.stdin.write(JSON.stringify({ jsonrpc: "2.0", ...message }) + "\n")
   }
 
+  // Without a session, every request states the revision, what the client can do and who it is.
+  const requestMeta = {
+    "io.modelcontextprotocol/protocolVersion": protocolVersion,
+    "io.modelcontextprotocol/clientCapabilities": clientCapabilities,
+    "io.modelcontextprotocol/clientInfo": clientInfo,
+  }
+
   async function request(method, params) {
     const id = ++nextId
-    send({ id, method, params })
+    send({ id, method, params: perRequest ? { ...params, _meta: requestMeta } : params })
     while (true) {
       const { value, done } = await responses.next()
       if (done) throw new Error(failure ?? "Epic closed stdio before replying to " + method)
       const message = JSON.parse(value)
       if (message.id !== id) continue
-      if (message.error) throw new Error(method + " failed. " + message.error.message)
+      if (message.error) throw new Error(method + " failed on " + protocolVersion + ". " + message.error.message)
+      if (perRequest) {
+        assert.equal(message.result?._meta?.["io.modelcontextprotocol/serverInfo"]?.name, "epic",
+          method + " must name the server in its result on " + protocolVersion + ".")
+      }
       return message.result
     }
+  }
+
+  // Returns what the server says about itself, whichever way the revision asks for it.
+  async function connect() {
+    if (perRequest) {
+      const discovered = await request("server/discover")
+      assert(discovered.supportedVersions?.includes(protocolVersion), "Epic must support " + protocolVersion + ".")
+      return discovered
+    }
+    const initialized = await request("initialize", { protocolVersion, capabilities: clientCapabilities, clientInfo })
+    assert.equal(initialized.protocolVersion, protocolVersion, "Epic must accept the " + protocolVersion + " handshake.")
+    assert.equal(initialized.serverInfo?.name, "epic", "Epic must name itself in the handshake.")
+    send({ method: "notifications/initialized" })
+    return initialized
   }
 
   async function call(name, args = {}) {
@@ -49,13 +90,8 @@ export async function verifyMcp({ command, args, cwd, env, verifyPackagedAssets 
   }
 
   try {
-    const init = await request("initialize", {
-      protocolVersion: "2025-11-25",
-      capabilities: { extensions: { "io.modelcontextprotocol/ui": { mimeTypes: ["text/html;profile=mcp-app"] } } },
-      clientInfo: { name: "epic-publish-check", version: "1.0.0" }
-    })
-    assert(init.capabilities?.tools && init.capabilities?.resources, "Epic must expose tools and app resources.")
-    send({ method: "notifications/initialized" })
+    const server = await connect()
+    assert(server.capabilities?.tools && server.capabilities?.resources, "Epic must expose tools and app resources.")
     const selected = new Set((env.MCP_MODULES ?? "workspace").split(",").map(module => module.trim()))
     const reviewsEnabled = selected.has("reviews")
     const indexEnabled = selected.has("index")
@@ -69,18 +105,22 @@ export async function verifyMcp({ command, args, cwd, env, verifyPackagedAssets 
     ]
     assert(expectedViews.length, "The registration must select an Epic app view.")
 
-    const index = "ui://epic/index/app.html"
     const { tools } = await request("tools/list")
     const byName = new Map(tools.map(tool => [tool.name, tool]))
-    for (const name of ["workspace_open", "create_workspace", "open_work_item", "settings_pages_list", "settings_page_get",
-      "settings_page_save", ...(reviewsEnabled ? ["findings_register", "flags_register", "workspace_findings_list"] : []),
-      ...(catalogEnabled ? ["workspace_catalog"] : []), ...(indexEnabled ? ["index_open", "index_catalog", "index_sources"] : [])]) {
+    // Each view URI carries the hash of its built content. Sixteen zeros mark a build that never hashed its view.
+    const isContentUri = (uri, view) => typeof uri === "string" && uri !== "ui://epic/" + view + "/0000000000000000/app.html" &&
+      new RegExp("^ui://epic/" + view + "/[0-9a-f]{16}/app\\.html$").test(uri)
+    // The standalone Index view is listed as a resource; the Index tools open no view of their own.
+    const index = indexEnabled ? (await request("resources/list")).resources.find(resource => resource.name === "index_app")?.uri : undefined
+    for (const name of ["workspace_open", "workspace_create", "workspace_work_item_read", "settings_pages_list", "settings_page_get",
+      "settings_page_save", ...(reviewsEnabled ? ["reviews_finding_register", "reviews_flag_register", "reviews_findings_list"] : []),
+      ...(catalogEnabled ? ["workspace_catalog"] : []), ...(indexEnabled ? ["index_catalog", "index_sources"] : [])]) {
       assert(byName.has(name), "Missing packaged tool " + name)
     }
     const epicOpen = byName.get("epic_open")
     const workspaceOpen = byName.get("workspace_open")
     const workspace = (epicOpen ?? workspaceOpen)?._meta?.ui?.resourceUri
-    assert(typeof workspace === "string" && workspace.startsWith("ui://"), "Missing packaged Epic app.")
+    assert(isContentUri(workspace, "workspace"), "Missing packaged Epic app, or its URI does not name the built view.")
     const isThreadEntrypoint = tool => tool?._meta?.["openai/ui"]?.entrypoints?.some(entry => entry.type === "thread")
     if (epicOpen) {
       assert.equal(epicOpen.title, "Open Epic")
@@ -89,11 +129,11 @@ export async function verifyMcp({ command, args, cwd, env, verifyPackagedAssets 
       assert(isThreadEntrypoint(workspaceOpen), "Workspace must expose its legacy thread entrypoint.")
     }
 
-    const create = byName.get("create_workspace")
+    const create = byName.get("workspace_create")
     assert.equal(create?._meta?.ui?.resourceUri, workspace)
     assert(create?._meta?.ui?.visibility?.includes("model"), "Workspace setup must be available to the agent.")
     if (!epicOpen && workspaceEnabled) assert(isThreadEntrypoint(create), "Workspace setup must expose its legacy thread entrypoint.")
-    assert(init.instructions?.includes("create_workspace") && init.instructions?.includes("open_work_item"),
+    assert(server.instructions?.includes("workspace_create") && server.instructions?.includes("workspace_work_item_read"),
       "Epic must advertise its agent tool selection instructions.")
 
     if (designerEnabled) {
@@ -113,19 +153,14 @@ export async function verifyMcp({ command, args, cwd, env, verifyPackagedAssets 
     }
 
     if (indexEnabled) {
-      const indexOpen = byName.get("index_open")
-      assert.equal(indexOpen?._meta?.ui?.resourceUri, index)
-      if (epicOpen) {
-        assert.equal(indexOpen?._meta?.["openai/ui"], undefined, "Legacy Index clients can still call index_open.")
-      } else {
-        assert(isThreadEntrypoint(indexOpen), "Index must expose its legacy thread entrypoint.")
-      }
-      for (const tool of tools.filter(tool => tool.name.startsWith("index_") && tool.name !== "index_open")) {
+      assert(isContentUri(index, "index"), "The Index app URI must name the built view.")
+      assert(epicOpen, "Index must open through the shared Epic launcher.")
+      for (const tool of tools.filter(tool => tool.name.startsWith("index_"))) {
         assert.equal(tool._meta?.ui?.resourceUri, undefined, tool.name + " must return data without opening Index.")
         assert.equal(tool._meta?.["openai/outputTemplate"], undefined, tool.name + " must not attach a UI template.")
         assert.equal(tool._meta?.["openai/ui"], undefined, tool.name + " must not be a native entrypoint.")
       }
-      for (const name of ["index_create", "index_folder_create", "index_upload", "index_dossier_edit", "index_dossier_upload"]) {
+      for (const name of ["index_create", "index_folder_create", "index_upload", "index_dossier_draft_read", "index_dossier_upload"]) {
         assert.deepEqual(byName.get(name)?._meta?.ui?.visibility, ["model", "app"],
           name + " must be available directly to the agent and the open app.")
       }
@@ -145,12 +180,11 @@ export async function verifyMcp({ command, args, cwd, env, verifyPackagedAssets 
       }
     }
     if (verifyPackagedAssets) {
-      for (const module of ["workspace", ...(indexEnabled ? ["index"] : [])]) {
-        const uri = "epic://" + module + "/mermaid.js"
-        const { contents } = await request("resources/read", { uri })
-        assert(contents.some(content => content.uri === uri && content.mimeType === "text/javascript" && content.text),
-          "Missing Mermaid renderer for " + module)
-      }
+      // Workspace serves the one renderer for every view.
+      const uri = "epic://workspace/mermaid.js"
+      const { contents } = await request("resources/read", { uri })
+      assert(contents.some(content => content.uri === uri && content.mimeType === "text/javascript" && content.text),
+        "Missing Mermaid renderer.")
     }
     for (const module of expectedViews) {
       if (!epicOpen) continue
@@ -185,7 +219,6 @@ export async function verifyMcp({ command, args, cwd, env, verifyPackagedAssets 
       }
     }
     if (indexEnabled) {
-      assert.equal((await call("index_open"))?.opened, true)
       assert(Array.isArray((await call("index_catalog"))?.workspaces), "Index could not read its catalog.")
     }
     if (reviewsEnabled) {
@@ -202,7 +235,7 @@ export async function verifyMcp({ command, args, cwd, env, verifyPackagedAssets 
         name + " must bind an opaque identity and reject an unknown checkout before accessing the provider.")
       }
     }
-    console.log("Verified stdio and registered views: " + expectedViews.join(", ") + ".")
+    return expectedViews
   } catch (error) {
     throw new Error(error.message + (diagnostics ? "\n" + diagnostics : ""), { cause: error })
   } finally {

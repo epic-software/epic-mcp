@@ -48,7 +48,7 @@ public sealed class CompositionTests
 
         await Assert.That(snapshot.Tools).IsEquivalentTo(modules.SelectMany(module => CompositionCases.Tools[module]).Order(StringComparer.Ordinal), CollectionOrdering.Matching);
         await Assert.That(snapshot.Resources).IsEquivalentTo(modules.SelectMany(module => CompositionCases.Resources[module]).Order(StringComparer.Ordinal), CollectionOrdering.Matching);
-        await Assert.That(snapshot.Prompts).IsEmpty();
+        await Assert.That(snapshot.Prompts).IsEquivalentTo(modules.SelectMany(module => CompositionCases.Prompts[module]).Order(StringComparer.Ordinal), CollectionOrdering.Matching);
         await Assert.That(snapshot.Declarations.Where(feature => feature.Kind == "tool").Select(feature => feature.Name).Order(StringComparer.Ordinal)).IsEquivalentTo(snapshot.Tools, CollectionOrdering.Matching);
         await Assert.That(snapshot.Declarations.Where(feature => feature.Kind == "resource").Select(feature => feature.Name).Order(StringComparer.Ordinal)).IsEquivalentTo(snapshot.Resources, CollectionOrdering.Matching);
         await Assert.That(snapshot.Declarations.Where(feature => feature.Kind == "prompt").Select(feature => feature.Name).Order(StringComparer.Ordinal)).IsEquivalentTo(snapshot.Prompts, CollectionOrdering.Matching);
@@ -152,7 +152,7 @@ public sealed class CompositionTests
             object input = action switch
             {
                 "reviews.read" => new { id = "unknown" },
-                "reviews.register" => CompositionCases.ValidArguments("findings_register")["request"]!,
+                "reviews.register" => CompositionCases.ValidArguments("reviews_finding_register")["request"]!,
                 "reviews.query" => new { },
                 _ => throw new InvalidOperationException($"Missing HTTP test input for {action}.")
             };
@@ -192,7 +192,7 @@ public sealed class CompositionTests
     }
 
     [Test, Property("Requirement", "disabled-calls")]
-    [Arguments("reviews.register", "findings_register")]
+    [Arguments("reviews.register", "reviews_finding_register")]
     public async Task PostAction_UnselectedCapability_ReturnsNotFound(string action, string tool)
     {
         // Arrange
@@ -221,7 +221,7 @@ public sealed class CompositionTests
         JsonProperty initialized = await Assert.That(result.GetProperty("initializationCounts").EnumerateObject()).HasSingleItem();
         await Assert.That(initialized.Name).IsEqualTo("workspace");
         await Assert.That(initialized.Value.GetInt32()).IsEqualTo(1);
-        CallToolResult setup = await server.Client.CallToolAsync("create_workspace");
+        CallToolResult setup = await server.Client.CallToolAsync("workspace_create");
         await Assert.That(setup.IsError == true).IsFalse();
         await Assert.That(setup.StructuredContent!.Value.GetProperty("mode").GetString()).IsEqualTo("setup");
     }

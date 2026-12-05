@@ -454,7 +454,7 @@ public sealed class RepositoryPullRequestPersistenceTests : IDisposable
     {
         private readonly RepositoryPullRequests _browsing = new(new SqliteWorkspaceCatalogQueryService(database), origin, source);
         private readonly SqlitePullRequestReviewStorageService _store = CreateReviewStore(database);
-        public Task<RepositoryPullRequestCatalog[]> ListAsync(Guid workspaceId, CancellationToken token) => _browsing.ListAsync(workspaceId, token);
+        public Task<RepositoryPullRequestCatalog[]> ListAsync(Guid workspaceId, CancellationToken token) => _browsing.ListAsync(workspaceId, null, token);
         public Task<PullRequestReviewReference[]> ReviewsAsync(Guid workspaceId) => _store.ListAsync(workspaceId, CancellationToken.None);
         public Task<PullRequestSummary> ReviewAsync(Guid workspaceId, string repositoryId, PullRequestLocatorDto identity, CancellationToken token) =>
             new PullRequestReviews(new SqliteWorkspaceCatalogQueryService(database), _store, origin, source).ReviewAsync(workspaceId, Guid.Parse(repositoryId), identity, token);

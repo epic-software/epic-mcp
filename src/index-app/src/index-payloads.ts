@@ -10,7 +10,10 @@ import type { UploadReceipt, UploadResult } from "./upload-attempt.ts"
 // Parsers for the Index tool results. Each one mirrors a type of the Index app, which mirrors the C# record
 // the tool returns: a member the server can leave empty is written as null, never left out.
 
-type Markdown = { markdown: string }
+/** Where one part of a long text lies in the whole text. The server sends long text in parts of at most 50000 characters. */
+export type TextWindow = { offset: number; length: number; totalLength: number; nextOffset: number | null; truncation: string | null }
+type Windowed = { window: TextWindow }
+type Markdown = { dataNotice: string; markdown: string } & Windowed
 type SummaryReservation = { requestId: string; suggestTitle: boolean }
 type SummaryStatus = { completed: boolean; title: string; description: string }
 
@@ -20,9 +23,9 @@ export type IndexResults = {
   sources: IndexSources
   read: Markdown
   dossiers: { dossiers: DossierEntry[] }
-  dossier: DossierRead
+  dossier: Omit<DossierRead, "mainPage"> & { dataNotice: string; mainPage: DossierPage & Windowed }
   dossierActivity: DossierActivityPage
-  dossierPage: DossierPage
+  dossierPage: DossierPage & Windowed & { dataNotice: string }
   dossierSource: Markdown
   dossierEdit: DossierDraft
   dossierSave: DossierEntry
@@ -34,7 +37,10 @@ export type IndexResults = {
   summaryStatus: SummaryStatus
 }
 
-const markdown = shape<Markdown>({ markdown: text })
+const textWindow = shape<TextWindow>({
+  offset: number, length: number, totalLength: number, nextOffset: nullable(number), truncation: nullable(text),
+})
+const markdown = shape<Markdown>({ dataNotice: text, markdown: text, window: textWindow })
 
 const knowledgeIndex = shape<KnowledgeIndex>({ workspaceId: text, shortKey: text, title: text, description: text })
 const folder = shape<IndexFolder>({ id: text, workspaceId: text, indexKey: text, name: text })
@@ -63,8 +69,14 @@ const statement = shape<DossierStatement>({
     publishedOn: nullable(text),
   })),
 })
-const page = shape<DossierPage>({ id: text, revisionId: text, title: text, markdown: text, statements: list(statement) })
-const dossier = shape<DossierRead>({
+const page = shape<DossierPage & Windowed>({
+  id: text, revisionId: text, title: text, markdown: text, window: textWindow, statements: list(statement),
+})
+const dossierPage = shape<IndexResults["dossierPage"]>({
+  dataNotice: text, id: text, revisionId: text, title: text, markdown: text, window: textWindow, statements: list(statement),
+})
+const dossier = shape<IndexResults["dossier"]>({
+  dataNotice: text,
   dossier: dossierEntry,
   executiveSummary: text,
   mainPage: page,
@@ -128,7 +140,7 @@ export const indexParsers: { [K in keyof IndexResults]: Parser<IndexResults[K]> 
   dossiers: shape<IndexResults["dossiers"]>({ dossiers: list(dossierEntry) }),
   dossier,
   dossierActivity,
-  dossierPage: page,
+  dossierPage,
   dossierSource: markdown,
   dossierEdit: dossierDraft,
   dossierSave: dossierEntry,

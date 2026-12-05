@@ -1,4 +1,5 @@
 using ModelContextProtocol.Extensions.Apps;
+using ModelContextProtocol.Protocol;
 using ModelContextProtocol.Server;
 
 namespace Epic.Modules.Index;
@@ -14,27 +15,31 @@ internal static class IndexAssets
     internal const string PageName = "index_app";
 
     /// <summary>
-    /// Lets the app launcher identify the reader without opening another resource.
+    /// Addresses the standalone reader resource. The version segment is the hash of
+    /// the built reader, so a host drops its cached reader exactly when the reader changes.
     /// </summary>
-    internal const string AppUri = "ui://epic/index/app.html";
+    internal const string AppUri = "ui://epic/index/" + AppContentVersion.Value + "/app.html";
+
+    // The reader URI carries the hash of the reader, so what a host cached under it never goes stale. A week outlasts
+    // any session and still fits the 32-bit millisecond count some clients read the hint into.
+    private static readonly TimeSpan s_pageLifetime = TimeSpan.FromDays(7);
 
     /// <summary>
-    /// Keeps the diagram renderer separate from the initial reader payload.
+    /// Serves the embedded reader through the module's MCP connection. The reader draws diagrams with the renderer that
+    /// Workspace serves, which is part of every composition.
     /// </summary>
-    internal const string DiagramRendererName = "index_diagram_renderer";
-
-    private const string DiagramRendererUri = "epic://index/mermaid.js";
-    private static readonly Lazy<string> DiagramRenderer = new(() => ReadAsset("mermaid.js"));
-
-    /// <summary>
-    /// Serves the same embedded assets through the module's MCP connection.
-    /// </summary>
-    internal static McpServerResource[] CreateResources() => [CreatePage(), CreateDiagramRenderer()];
+    /// <returns>The reader resource. Its read result is the same for every user and stays fresh for a week.</returns>
+    internal static McpServerResource[] CreateResources() => [CreatePage()];
 
     private static McpServerResource CreatePage()
     {
         var html = new Lazy<string>(() => ReadAsset("index.html"));
-        var resource = McpServerResource.Create(() => html.Value, new()
+        var resource = McpServerResource.Create(() => new ReadResourceResult
+        {
+            Contents = [new TextResourceContents { Uri = AppUri, MimeType = McpApps.HtmlMimeType, Text = html.Value }],
+            TimeToLive = s_pageLifetime,
+            CacheScope = CacheScope.Public
+        }, new()
         {
             Name = PageName,
             Title = "Epic Index",
@@ -45,15 +50,6 @@ internal static class IndexAssets
         McpApps.SetResourceUi(resource, new() { Csp = new() });
         return resource;
     }
-
-    private static McpServerResource CreateDiagramRenderer() =>
-        McpServerResource.Create(() => DiagramRenderer.Value, new()
-        {
-            Name = DiagramRendererName,
-            UriTemplate = DiagramRendererUri,
-            Description = "Mermaid renderer for Index Markdown.",
-            MimeType = "text/javascript"
-        });
 
     private static string ReadAsset(string name)
     {

@@ -77,7 +77,7 @@ public sealed class ModulePersistenceBoundaryTests : IDisposable
         // Assert
         await Assert.That(actual).IsEqualTo(finding);
         await Assert.That(await reviews.ListAsync(workspace, CancellationToken.None)).HasSingleItem();
-        await Assert.That(index.Catalog().Indexes).HasSingleItem();
+        await Assert.That((await index.CatalogAsync(CancellationToken.None)).Indexes).HasSingleItem();
         await using EpicDbContext current = Sut;
         await Assert.That(current.Database.HasPendingModelChanges()).IsFalse();
         foreach (string table in new[] { "ContentRevisions", "PullRequests", "Indexes" })

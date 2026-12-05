@@ -4,6 +4,9 @@ import type { Theme } from "./theme.ts"
 export type DiagramRenderer = Pick<typeof mermaid, "initialize" | "render">
 export type DiagramAppearance = Pick<MermaidConfig, "theme" | "look" | "themeVariables" | "themeCSS" | "flowchart">
 
+// Workspace serves the one renderer. It is part of every composition, so every Epic view reads it from here.
+export const diagramRendererUri = "epic://workspace/mermaid.js"
+
 type ResourceReader = {
   readServerResource(request: { uri: string }): Promise<{
     contents: { uri: string; mimeType?: string; text?: string }[]

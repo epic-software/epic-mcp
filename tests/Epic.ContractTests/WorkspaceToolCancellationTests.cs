@@ -21,7 +21,7 @@ public sealed class WorkspaceToolCancellationTests
 
     [Test]
     [Arguments("workspace_open")]
-    [Arguments("create_workspace")]
+    [Arguments("workspace_create")]
     public async Task InvokeAsync_CancellationDuringRegistrationRead_ReachesStorage(string tool, CancellationToken cancellationToken)
     {
         // Arrange
