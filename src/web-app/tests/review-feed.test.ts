@@ -975,3 +975,66 @@ test("a rejected decision replay supersedes the pending Flag read", async () => 
     assert.equal(feed.getSnapshot().flagDetails[flag.id].revision.id, "next")
   } finally { feed.dispose() }
 })
+
+for (const timestamp of ["2026-11-12T12:00:00.1234002+01:00", "2026-11-12T12:00:00.123400100+01:00"]) {
+  test("Finding revision order retains full precision and reads a conflicting overlap again with " + timestamp, async () => {
+    const pending = deferred<FindingDetail>()
+    const old = { ...oldFindingDetail, summary: { ...finding, updatedAt: "2026-11-12T11:00:00.1234001Z" } }
+    const current = { ...nextFindingDetail, summary: { ...nextFindingDetail.summary, updatedAt: timestamp } }
+    let overview = old.summary
+    let reads = 0
+    const feed = createReviewFeed({
+      readReviewOverview: async () => findingOverview(overview), readFindingDetail: async () => ++reads === 1 ? pending.promise : current,
+      readFlagDetail: unused, decideFlag: unused, postFindingComment: unused, readFindingIssueTarget: unused, openFindingIssue: unused,
+    })
+    await feed.start()
+    const first = feed.readDetail("Finding", finding.id)
+    overview = current.summary
+    await feed.loadMore()
+    pending.resolve(old)
+    await first
+    assert.equal(reads, 2)
+    assert.equal(projectedFinding(feed).id, current.currentRevision.id)
+  })
+}
+
+test("a bookmarked Finding uses its pending detail when the first overview agrees", async () => {
+  const overview = deferred<ReviewSnapshot>()
+  const pending = deferred<FindingDetail>()
+  const signals: AbortSignal[] = []
+  const feed = createReviewFeed({
+    readReviewOverview: async () => overview.promise,
+    readFindingDetail: async (_id, signal) => { if (signal) signals.push(signal); return pending.promise },
+    readFlagDetail: unused, decideFlag: unused, postFindingComment: unused, readFindingIssueTarget: unused, openFindingIssue: unused,
+  })
+  const starting = feed.start()
+  const reading = feed.selectDetail({ kind: "Finding", id: finding.id })
+  overview.resolve(findingOverview(finding))
+  await starting
+  pending.resolve(oldFindingDetail)
+  await reading
+  assert.equal(signals.length, 1)
+  assert.equal(signals[0].aborted, false)
+  assert.equal(feed.getSnapshot().selectedDetail.status, "ready")
+})
+
+test("a linked issue survives paginated evidence replacement with unavailable history", async () => {
+  const issue: FindingIssueReceipt = {
+    findingId: finding.id, revisionId: revision.id, operationKey: "linked", status: "Opened",
+    title: "Known issue", body: "Evidence", confirmedVisibility: "Private", message: null, openedAt: finding.updatedAt,
+    issue: { repository: { provider: "github", organization: "acme", nativeRepositoryId: "repo" },
+      number: 42, issueId: "42", webUrl: "https://github.com/acme/repo/issues/42" },
+  }
+  let detail: FindingDetail = { ...oldFindingDetail, issues: [issue] }
+  const feed = createReviewFeed({
+    readReviewOverview: async () => findingOverview(detail.summary), readFindingDetail: async () => detail,
+    readFlagDetail: unused, decideFlag: unused, postFindingComment: unused, readFindingIssueTarget: unused, openFindingIssue: unused,
+  })
+  await feed.start()
+  await feed.readDetail("Finding", finding.id)
+  detail = { ...nextFindingDetail, publicationHistoryUnavailable: { comments: false, issues: true } }
+  await feed.loadMore()
+  assert.equal(feed.getSnapshot().findingDetails[finding.id], undefined)
+  await feed.readDetail("Finding", finding.id)
+  assert.deepEqual(feed.getSnapshot().findingDetails[finding.id].issues, [issue])
+})

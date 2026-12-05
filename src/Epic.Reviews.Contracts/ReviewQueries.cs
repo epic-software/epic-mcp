@@ -129,13 +129,13 @@ public sealed record FindingDetail(FindingSummary Summary, EvidenceRevision Init
     /// Reconciles publication after closing the app or losing a write response. A default array means unreadable history.
     /// </summary>
     [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault)]
-    public ImmutableArray<FindingCommentReceipt> Comments { get; init; } = [];
+    public ImmutableArray<FindingCommentReceipt> Comments { get; init; }
 
     /// <summary>
     /// Shows every attempt to open an issue after closing the app. A default array means unreadable history.
     /// </summary>
     [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault)]
-    public ImmutableArray<FindingIssueReceipt> Issues { get; init; } = [];
+    public ImmutableArray<FindingIssueReceipt> Issues { get; init; }
 }
 
 /// <summary>

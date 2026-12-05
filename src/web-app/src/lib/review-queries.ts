@@ -122,7 +122,8 @@ export function createReviewQueries(gateway: ReviewReader, state: ReviewStateSto
     } else {
       const revisionId = overviewRevision(record)
       if (selected) {
-        if (!selected.observation.started || !revisionId || revisionId === selected.observation.revisionId) return
+        // With no baseline revision, validate the pending reply against the first overview when it arrives.
+        if (!selected.observation.started || !selected.observation.revisionId || !revisionId || revisionId === selected.observation.revisionId) return
         return selectDetail(record, true)
       }
       if (reason !== "user" && current.findingDetails[record.id]) return

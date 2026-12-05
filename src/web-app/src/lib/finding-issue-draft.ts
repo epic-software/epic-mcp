@@ -28,7 +28,6 @@ const unknown = "GitHub may have opened this issue. Check the recorded attempt o
 export function createFindingIssueDraft(source: IssueDraftSource) {
   let attempt = source.previous
   let followedOperationKey: string | null = null
-  let rejected: OpenFindingIssue | null = null
   let generation = 0
   const listeners = new Set<() => void>()
   let state: State = { phase: "closed", target: null, repositoryUrl: null, title: findingIssueTitle(source.content),
@@ -61,7 +60,6 @@ export function createFindingIssueDraft(source: IssueDraftSource) {
   async function apply(receipt: FindingIssueReceipt) {
     if (receipt.status === "Opened") return opened(receipt)
     if (receipt.status === "Rejected") {
-      rejected = attempt?.operationKey === receipt.operationKey ? attempt : null
       followedOperationKey = null
       remember(null)
       return loadTarget(receipt.message ?? "GitHub refused the issue. Review the destination and try again.")
@@ -126,8 +124,7 @@ export function createFindingIssueDraft(source: IssueDraftSource) {
     if (!canSubmit() || !state.target) return
     const { title, body } = state
     const confirmedVisibility = state.target.visibility
-    const operationKey = rejected && rejected.revisionId === source.content.id && rejected.title === title && rejected.body === body && rejected.confirmedVisibility === confirmedVisibility
-      ? rejected.operationKey : crypto.randomUUID()
+    const operationKey = crypto.randomUUID()
     const command = { findingId: source.findingId, revisionId: source.content.id, title, body, confirmedVisibility, operationKey }
     followedOperationKey = null
     remember(command)
@@ -157,7 +154,6 @@ export function createFindingIssueDraft(source: IssueDraftSource) {
           set({ phase: "uncertain", message: unknown })
           return
         }
-        rejected = command
         remember(null)
         await loadTarget(error.message)
         return
