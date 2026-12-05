@@ -128,6 +128,27 @@ test("manually adjusting a pin adds an undo step and preserves the earlier text 
   await expect(offset).toHaveValue("1")
 })
 
+test("removing one of two pins preserves text undo and redo for the surviving claim", async ({ page }) => {
+  await page.goto("/?mode=pinned-dossier&twoPins")
+  await page.getByText("Pinned claims", { exact: true }).click()
+  const offsets = page.getByRole("spinbutton", { name: "Offset" })
+  const markdown = page.getByRole("textbox", { name: "Markdown", exact: true })
+  await markdown.evaluate((node: HTMLTextAreaElement) => { node.focus(); node.setSelectionRange(0, 0) })
+  await page.keyboard.insertText("X")
+  await expect(markdown).toHaveValue("XA\nB")
+  await expect(offsets.nth(1)).toHaveValue("4")
+  await offsets.first().fill("2")
+  await page.getByRole("button", { name: "Remove pinned claim" }).first().click()
+  await expect(offsets).toHaveCount(1)
+  await markdown.press("ControlOrMeta+z")
+  await expect(markdown).toHaveValue("A\nB")
+  await expect(offsets).toHaveValue("3")
+  await markdown.press("ControlOrMeta+Shift+z")
+  await expect(markdown).toHaveValue("XA\nB")
+  await expect(offsets).toHaveValue("4")
+  await expect(offsets).toHaveCount(1)
+})
+
 test("removing an invalid Markdown file keeps the remaining dossier batch", async ({ page }) => {
   await page.goto("/?mode=dossier-batch")
   await page.getByRole("button", { name: /Drop Markdown files here or click to browse/ }).click()
@@ -267,6 +288,46 @@ test("a late upload read leaves the newer receipt recoverable without resending 
   expect(operations.sourceReads).toEqual(Array(4).fill({ workspaceId: "workspace", shortKey: "KB" }))
 })
 
+for (const replay of ["committed", "conflict", "size"]) {
+  test(`a document upload resumes the original request after a lost reply (${replay})`, async ({ page }) => {
+    await page.goto("/?mode=upload&replay=" + replay)
+    await page.getByRole("button", { name: "Sources", exact: true }).first().click()
+    await page.getByRole("button", { name: "Upload", exact: true }).click()
+    const dialog = page.getByRole("dialog", { name: "Upload Markdown" })
+    await dialog.getByLabel("Markdown file", { exact: true }).setInputFiles({
+      name: "Evidence.md", mimeType: "text/markdown", buffer: Buffer.from("# Evidence"),
+    })
+    await dialog.getByRole("button", { name: "Upload Markdown", exact: true }).click()
+    await expect(dialog.getByRole("alert")).toHaveText("Upload reply was lost.")
+    await dialog.getByRole("button", { name: "Pause upload" }).click()
+    await expect(dialog).toBeHidden()
+    await page.getByRole("button", { name: "Resume upload" }).click()
+    await expect(dialog.getByLabel("Markdown file", { exact: true })).toHaveCount(0)
+    await dialog.getByRole("button", { name: "Retry upload" }).click()
+    if (replay === "size") {
+      await expect(dialog.getByRole("alert")).toContainText("receipt for a different file upload")
+      await expect(dialog.getByLabel("Markdown file", { exact: true })).toHaveCount(0)
+      await dialog.getByRole("button", { name: "Retry upload" }).click()
+    }
+    if (replay === "conflict") {
+      await expect(dialog.getByRole("alert")).toContainText("filename already exists")
+      await dialog.getByLabel("Markdown file", { exact: true }).setInputFiles({
+        name: "Replacement.md", mimeType: "text/markdown", buffer: Buffer.from("# Replacement"),
+      })
+      await dialog.getByRole("button", { name: "Upload Markdown", exact: true }).click()
+    }
+    await expect(dialog).toBeHidden()
+    await expect(page.getByRole("heading", { name: "Current title", exact: true })).toBeVisible()
+    await page.getByRole("button", { name: "Inspect uploads" }).click()
+    const { requests } = JSON.parse(await page.getByLabel("Upload operations").innerText())
+    expect(requests[1]).toEqual(requests[0])
+    expect(requests.map((request: { fileName: string }) => request.fileName))
+      .toEqual(replay === "conflict" ? ["Evidence.md", "Evidence.md", "Replacement.md"]
+        : replay === "size" ? ["Evidence.md", "Evidence.md", "Evidence.md"] : ["Evidence.md", "Evidence.md"])
+    if (replay === "size") expect(requests[2]).toEqual(requests[0])
+  })
+}
+
 test("native IME composition preserves mixed endings and groups undo into one raw edit", async ({ page }) => {
   await page.goto("/")
   const editor = page.getByRole("textbox", { name: "Markdown" })
@@ -279,4 +340,42 @@ test("native IME composition preserves mixed endings and groups undo into one ra
   await editor.press("ControlOrMeta+z")
   await expect(page.getByLabel("Raw Markdown")).toHaveText('"A\\r\\n\\nB"')
   await session.detach()
+})
+
+for (const kind of ["create", "edit"]) test("reloading a lost dossier " + kind + " updates the reader", async ({ page }) => {
+  await page.goto("/?mode=dossier&lostSave")
+  if (kind === "create") {
+    await page.getByRole("button", { name: "Create dossier", exact: true }).click()
+    await page.getByLabel("Executive summary").fill("Confirmed summary")
+    await page.getByLabel("Page title").fill("Overview")
+  } else {
+    await page.getByRole("button", { name: "Design", exact: true }).click()
+    await page.getByRole("button", { name: "Edit dossier", exact: true }).click()
+  }
+  await page.getByLabel("Dossier title").fill("Confirmed after reload")
+  await page.getByRole("button", { name: "Save dossier", exact: true }).click()
+  await page.getByRole("button", { name: "Reload saved dossier" }).click()
+  await expect(page.getByLabel("Dossier title")).toHaveValue("Confirmed after reload")
+  await page.getByRole("button", { name: "Cancel", exact: true }).click()
+  await expect(page.getByRole("heading", { name: "Confirmed after reload", exact: true })).toBeVisible()
+})
+
+test("a scoped reload unlocks a refused first dossier save when no dossier exists", async ({ page }) => {
+  await page.goto("/?mode=dossier&lostRefusal")
+  await page.getByRole("button", { name: "Create dossier", exact: true }).click()
+  const title = page.getByLabel("Dossier title")
+  await title.fill("Refused draft")
+  await page.getByLabel("Executive summary").fill("Keep this summary")
+  await page.getByLabel("Page title").fill("Overview")
+  await page.getByRole("button", { name: "Save dossier", exact: true }).click()
+  await expect(title).toBeDisabled()
+  await page.getByRole("button", { name: "Retry exact save" }).click()
+  await expect(page.getByRole("alert")).toContainText("Title was refused")
+  await page.getByRole("button", { name: "Reload saved dossier" }).click()
+  await expect(title).toBeEditable()
+  await expect(title).toHaveValue("Refused draft")
+  await expect(page.getByLabel("Executive summary")).toHaveValue("Keep this summary")
+  await title.fill("Corrected draft")
+  await page.getByRole("button", { name: "Save dossier", exact: true }).click()
+  await expect(page.getByRole("heading", { name: "Corrected draft", exact: true })).toBeVisible()
 })

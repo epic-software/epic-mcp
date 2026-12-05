@@ -146,8 +146,12 @@ function ConnectedWorkspace({ app, entry, host, onDisplayModeChange, moduleContr
   </>
   return <>
     {entry.mode === "setup" ? <WorkspaceSetup key={entry.draftId} entry={entry} gateway={gateway} displayControl={renderControl()} onOpenWorkspace={openWorkspace} />
+      : !entry.workspace && entry.workspaces.length === 0 ? <div className="space-y-4 p-6">
+        {renderControl()}
+        <p role="status">No workspace is available to this Epic host.</p>
+      </div>
       : <App key={workspaceId} gateway={gateway} workspace={entry.workspace} workspaces={entry.workspaces}
-        onSelectWorkspace={openWorkspace} reviewsAvailable={entry.reviewsAvailable} renderDisplayControl={renderControl} />}
+          onSelectWorkspace={openWorkspace} reviewsAvailable={entry.reviewsAvailable} renderDisplayControl={renderControl} />}
     <Dialog open={!!pendingLink} onOpenChange={open => { if (!open && !linking) { setPendingLink(undefined); setLinkMessage("") } }}>
       <DialogContent showCloseButton={!linking} onEscapeKeyDown={event => { if (linking) event.preventDefault() }} onInteractOutside={event => { if (linking) event.preventDefault() }}>
         <DialogHeader><DialogTitle>Link {pendingLink?.workspace.name}?</DialogTitle>

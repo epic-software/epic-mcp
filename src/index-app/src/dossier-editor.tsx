@@ -13,6 +13,8 @@ import { DossierWriteRejected } from "./gateway"
 import { MarkdownTextarea } from "./markdown-textarea"
 import type { IndexDocument } from "./index-navigation"
 
+type ClaimEmbed = PageLinkDraft["page"]["embeds"][number]
+
 export function DossierEditor({ initial, focusPageId, documents, onSave, onSaved, onCancel, onReload }: {
   initial: DossierDraft
   focusPageId?: string
@@ -20,7 +22,7 @@ export function DossierEditor({ initial, focusPageId, documents, onSave, onSaved
   onSave: (draft: DossierDraft) => Promise<DossierEntry>
   onSaved: (receipt: DossierEntry) => void
   onCancel: () => void
-  onReload?: () => Promise<void>
+  onReload?: (attempt: DossierDraft) => Promise<"loaded" | "absent">
 }) {
   const [title, setTitle] = useState(initial.title)
   const [description, setDescription] = useState(initial.description)
@@ -32,6 +34,23 @@ export function DossierEditor({ initial, focusPageId, documents, onSave, onSaved
   const [receipt, setReceipt] = useState<DossierEntry>()
   const attempt = useRef<DossierDraft>(null)
   const [unconfirmed, setUnconfirmed] = useState(false)
+  const pinIdentities = useRef({ keys: new WeakMap<ClaimEmbed, number>(), next: 0 })
+
+  function pinKey(embed: ClaimEmbed) {
+    const identities = pinIdentities.current
+    const key = identities.keys.get(embed)
+    if (key !== undefined) return key
+    const assigned = identities.next++
+    identities.keys.set(embed, assigned)
+    return assigned
+  }
+
+  function withOffset(embed: ClaimEmbed, offset: number): ClaimEmbed {
+    if (embed.offset === offset) return embed
+    const updated = { ...embed, offset }
+    pinIdentities.current.keys.set(updated, pinKey(embed))
+    return updated
+  }
 
   function editPage(position: number, update: (value: PageLinkDraft) => PageLinkDraft) {
     setPages((current) => current.map((value, index) => index === position ? update(value) : value))
@@ -82,10 +101,14 @@ export function DossierEditor({ initial, focusPageId, documents, onSave, onSaved
   }
 
   async function reload() {
-    if (!onReload || saving) return
+    if (!onReload || !attempt.current || saving) return
     setSaving(true)
     try {
-      await onReload()
+      if (await onReload(attempt.current) === "absent") {
+        attempt.current = null
+        setUnconfirmed(false)
+        setError("No saved dossier was found. Review the draft and submit it again.")
+      }
     } catch (failure) {
       setError(failure instanceof Error ? failure.message : "Could not reload the saved dossier.")
     } finally { setSaving(false) }
@@ -146,14 +169,14 @@ export function DossierEditor({ initial, focusPageId, documents, onSave, onSaved
         <div className="space-y-2">
           <Label htmlFor={page.id + "-markdown"}>Markdown</Label>
           <MarkdownTextarea id={page.id + "-markdown"} className="min-h-32 font-mono" value={page.markdown}
-            offsets={page.embeds.map(embed => embed.offset)}
+            pins={page.embeds.map(embed => ({ key: pinKey(embed), offset: embed.offset }))}
             onValueChange={(markdown, offsets) => editPage(position, value => ({ ...value, page: {
-              ...value.page, markdown, embeds: value.page.embeds.map((embed, index) => ({ ...embed, offset: offsets[index] })),
+              ...value.page, markdown, embeds: value.page.embeds.map((embed, index) => withOffset(embed, offsets[index])),
             } }))} />
           {page.embeds.length > 0 && <details className="space-y-2 rounded-md border p-3">
             <summary className="cursor-pointer text-sm font-medium">Pinned claims</summary>
             <p className="text-xs text-muted-foreground">Claims follow the Markdown as you edit. You can also adjust their insertion offsets, which start at 0.</p>
-            {page.embeds.map((embed, embedIndex) => <div key={embedIndex} className="flex flex-wrap items-end gap-2">
+            {page.embeds.map((embed, embedIndex) => <div key={pinKey(embed)} className="flex flex-wrap items-end gap-2">
               <p className="min-w-0 flex-1 basis-48 wrap-anywhere text-sm">{initial.statements.find((claim) => claim.revisionId === embed.statementRevisionId)?.markdown}</p>
               <div className="space-y-1">
                 <Label htmlFor={page.id + "-offset-" + embedIndex}>Offset</Label>
@@ -161,7 +184,7 @@ export function DossierEditor({ initial, focusPageId, documents, onSave, onSaved
                   className="w-24" onChange={(event) => {
                     const offset = Number(event.target.value)
                     editPage(position, (value) => ({ ...value, page: {
-                      ...value.page, embeds: value.page.embeds.map((claim, index) => index === embedIndex ? { ...claim, offset } : claim),
+                      ...value.page, embeds: value.page.embeds.map((claim, index) => index === embedIndex ? withOffset(claim, offset) : claim),
                     } }))
                   }} required />
               </div>

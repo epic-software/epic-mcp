@@ -80,7 +80,7 @@ test("a request lost before dispatch can be retried with the same command after 
   assert.equal(saved(), null)
 })
 
-test("a definitive refusal refreshes the destination, preserves edits and allows retry", async () => {
+test("a definitive refusal refreshes the destination and gives a new submit a fresh key", async () => {
   let refused = true
   const { draft, commands } = scenario(command => refused ? { ...command, status: "Rejected", issue: null, message: "Refused", openedAt: null } : opened(command))
   await draft.start([])
@@ -90,7 +90,8 @@ test("a definitive refusal refreshes the destination, preserves edits and allows
   assert.equal(draft.snapshot().body, "My text")
   refused = false
   await draft.submit()
-  assert.deepEqual(commands[0], commands[1])
+  assert.notEqual(commands[0].operationKey, commands[1].operationKey)
+  assert.deepEqual({ ...commands[0], operationKey: commands[1].operationKey }, commands[1])
 })
 
 test("a refused exact resend keeps an earlier uncertain issue attempt", async () => {
@@ -190,4 +191,19 @@ test("a known same-key uncertain claim offers checks and never resends", async (
   setReceipts([opened(commands[0])])
   await draft.check()
   assert.equal(draft.snapshot().phase, "opened")
+})
+
+test("a different active claim blocks retry after a complete status check", async () => {
+  const { draft, commands, setReceipts } = scenario(() => { throw new Error("Response lost") })
+  await draft.start([])
+  await draft.submit()
+  await draft.check()
+  assert.equal(draft.canRetry(), true)
+
+  setReceipts([{ ...commands[0], operationKey: "competing", status: "Uncertain", issue: null,
+    message: "Another publication may have completed.", openedAt: null }])
+  await draft.check()
+  assert.equal(draft.snapshot().phase, "uncertain")
+  assert.equal(draft.snapshot().message, "Another publication may have completed.")
+  assert.equal(draft.canRetry(), false)
 })

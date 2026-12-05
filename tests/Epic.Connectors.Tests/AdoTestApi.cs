@@ -73,7 +73,7 @@ internal sealed class AdoTestApi : IDisposable
     /// <summary>
     /// Records which SDK clients a service asked for and whether it disposed the connection.
     /// </summary>
-    internal sealed class Connection(AdoTestApi api) : IAdoConnection
+    internal sealed class Connection(AdoTestApi api) : IAdoConnection, IAdoPullRequestCommitPages
     {
         internal List<Type> Clients { get; } = [];
         internal bool IsDisposed { get; private set; }
@@ -101,14 +101,22 @@ internal sealed class AdoTestApi : IDisposable
             string? continuationToken, CancellationToken cancellationToken)
         {
             CommitContinuations.Add(continuationToken);
-            return api.CommitPages is { } pages ? pages(continuationToken) : new(
-                await api.Git.GetPullRequestCommitsAsync(project, repository, pullRequest, cancellationToken: cancellationToken), null);
+            if (api.CommitTransport is { } transport)
+            {
+                return await transport.ReadCommitPageAsync(project, repository, pullRequest, continuationToken, cancellationToken);
+            }
+            return api.CommitPages is { } pages ? pages(continuationToken) : ProjectCommits(
+                await api.Git.GetPullRequestCommitsAsync(project, repository, pullRequest, cancellationToken: cancellationToken));
         }
 
         public void Dispose() => IsDisposed = true;
     }
 
     internal Func<string?, AdoPullRequestCommitPage>? CommitPages { get; set; }
+    internal IAdoPullRequestCommitPages? CommitTransport { get; set; }
+
+    internal static AdoPullRequestCommitPage ProjectCommits(IReadOnlyList<GitCommitRef>? commits) =>
+        new(commits?.Select(commit => new PullRequestCommitDto(commit?.CommitId!, commit?.Author?.Name!, commit?.Comment ?? string.Empty)).ToArray(), null);
 }
 
 /// <summary>
@@ -124,11 +132,6 @@ internal sealed class AdoTestConnection(params VssHttpClientBase[] clients) : IA
         cancellationToken.ThrowIfCancellationRequested();
         return clients.OfType<T>().Single();
     }
-
-    public async Task<AdoPullRequestCommitPage> ReadCommitPageAsync(string project, string repository, int pullRequest,
-        string? continuationToken, CancellationToken cancellationToken) =>
-        new(await clients.OfType<GitHttpClient>().Single().GetPullRequestCommitsAsync(project, repository, pullRequest,
-            cancellationToken: cancellationToken), null);
 
     public void Dispose() => IsDisposed = true;
 }

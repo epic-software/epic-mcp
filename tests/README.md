@@ -38,23 +38,33 @@
 - `CompositionCases` lives in `tests/Fixtures` because both in-process wire tests and process tests use its independent expected values.
 - `RepositoryPaths` provides source discovery without bringing the process harness into structural tests.
 - Unit and connector tests exercise branching behavior at the owning service. SQLite contracts cover queries, transaction failures and migrations. Published tests cover representative user workflows, protocol wiring and process lifetime.
+- [Snapshot publication](Epic.ContractTests/SnapshotPublicationTests.cs) races two completed SQLite snapshots at the destination and checks that the sole winner's contents survive. A Unix publication failure reports the destination and native cause. A cleanup failure reports the remaining stage path while preserving the original backup error.
 - Each test owns its mutable inputs. Tests that need a clean SQLite database copy an empty schema prepared with the production migrator. Upgrade and recovery cases run the real migrations against their own files.
 - Reviews cases have separate setup and operation deadlines. The default one-minute operation budget allows for concurrent Windows CI runs, and cleanup releases only the case's SQLite pools.
+
+- An installed host with no permitted Workspace shows an unavailable view and lets the user switch to another enabled module.
+- [Workspace access contracts](Epic.ContractTests/WorkspaceAccessTests.cs) exercise the host limit and hosted metadata for both assignment readers.
+
+- Azure DevOps PR evidence reads both sides of provider continuation through the authenticated transport. It projects commit ID, author and comment and ignores unrelated metadata. Work item reports admit same-organization Shared Steps and Shared Parameters in either direction without following a second hop.
 
 ## Frontend recovery
 
 - Review lists and details resolve against one indexed snapshot. Archive lists resolved Flags. Finding comments use the selected revision and its captured excerpt.
 
-- Dossier saves with unconfirmed outcomes hold the exact draft until a replay or explicit reload resolves it. Known initial refusals keep the form editable.
+- Dossier saves with unconfirmed outcomes keep the exact draft through failed reloads. A successful scoped list that confirms a first save is absent restores editing. When reload finds a saved revision, it updates the editor, reader and list together.
+- Retaining a pull request can navigate only the workspace and repository list visit that started the write.
 - Retaining an external pull request is a separate action from loading its details. Detail retries use the identity returned by retention.
 - An issue receipt with a durable uncertain status is checked through history. Exact resend requires an available history with no receipt for the unacknowledged attempt.
 
+- Switching Epic modules or leaving the Settings route retains its drafts and pending saves. The form keeps drafts editable during refresh, reconciles untouched fields with the server, and enables a full-form save only after a successful refresh. Dirty-field detection uses the same normalization as saving.
+- The shell shares one theme preference and host context across all modules.
 - An invalid nested Workspace launch leaves the enabled module switcher available so users can open Index.
-- Switching Epic modules retains dirty Settings fields through revalidation. The shell shares one theme preference and host context across all modules.
 
 - A confirmed PR comment receipt survives stale detail and write responses. Definite tool rejection shows the reason and leaves the draft editable.
 - A successful Index navigation load clears a previous failure when the module becomes active again. The navigation tool returns workspace and index metadata. Opening sources or recovering an upload lists folders and document metadata only for the selected workspace and index.
 - Each source upload receipt remains recoverable until an accepted read finds the document in that receipt's workspace, index, and folder. Newer reads and confirmed writes supersede earlier reads in the same index. Readback retries reuse the receipt, and automatic summarization follows the original creation outcome.
+- A successful scoped source refresh clears that index’s earlier error. Folder creation reconciles by folder ID when a refresh already saw the folder.
+- Dossiers open from their saved summary and pinned evidence if source metadata is unavailable. Source-dependent controls offer a retry. Editors show cached sources immediately and refresh the same index without replacing draft selections.
 - The dossier dashboard renders each index as its list finishes. A failed group retries its own list while the other groups keep their results and pending requests.
 
 ## Host and workspace contracts
@@ -110,8 +120,9 @@
 - CI retains timings, logs and TRX results for every integration run, plus workspaces on failure. Local run directories remain available for diagnosis and IDE execution.
 - Reviews business requirements remain in their existing canonical catalog. Method-level requirement metadata follows each case to its owning suite.
 - Frontend gateways require provider receipts for successful writes and an affirmative Designer unlink acknowledgement. Workspace review data keeps the verified commit link and derives review errors from membership. Index activity rejects invalid timestamps, including in the standalone app.
-- Markdown edits and undo preserve independent line breaks and claim offsets. Closing a gap between a bare CR and an LF keeps both breaks.
-- A definite refusal of a new dossier upload allows file removal or dismissal. An unreadable reply or a refusal of a replay keeps the exact pending request and remaining files available through dossier navigation. A paused picker upload can resume with the same request. The dossier upload tool marks only known refusals as rejected so storage or acknowledgement failures remain unconfirmed.
+- Markdown edits and undo preserve independent line breaks and claim offsets. Closing a gap between a bare CR and an LF keeps both breaks. Removing a pin preserves text undo and redo with the surviving claims' offsets.
+- Index document and dossier uploads retain the exact prepared request after an unconfirmed outcome. Retrying or resuming a picker upload reuses the request without reopening the file. On the first send and on replay, a document acknowledgement must identify the upload and match the prepared document's byte count. A dossier acknowledgement must identify the requested dossier and revision. A mismatched acknowledgement keeps the exact request available for recovery.
+- Both upload tools check for a committed replay before reporting a conflict as `NotCommitted`. That outcome allows replacement or removal, and a dossier batch can continue after the refused file is removed. `Rejected` releases an initial send only, including a definitive JSON-RPC refusal before dispatch. A refusal before replay lookup, such as a denied capability, leaves an earlier uncertain send unresolved.
 - Workspace confirmation must identify the selected workspace. Restoring a project default returns a review detail to its active collection.
 - The [Designer catalog](Epic.ContractTests/Requirements/designer-business-acceptance.json) also assigns browser rules to Playwright cases. Browser runs check unfiltered discovery first so missing and unknown requirement tags fail even when the requested run filters cases. Designer browser case titles identify which tests require a tag.
 - [Workspace access checks](Epic.Process.Tests/WorkspaceAccessTests.cs) cover launcher policy propagation and protection of existing context bindings.

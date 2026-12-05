@@ -24,7 +24,8 @@ if (params.has("view")) {
   const alpha = { id: "workspace-1", name: "Alpha", code: "ALP", repositories: [] }
   const zulu = { id: "workspace-2", name: "Zulu", code: "ZUL", repositories: [] }
   const workspaceRoute = profile === "workspace-route"
-  const retentionFixture = workspaceRoute && params.has("retentionRetry")
+  const retainedVisitRace = workspaceRoute && params.has("retainedVisitRace")
+  const retentionFixture = workspaceRoute && (params.has("retentionRetry") || retainedVisitRace)
   const retainedIdentity = { repository: { provider: "github", organization: "https://github.com/acme", nativeRepositoryId: "123" }, reference: "number:42" }
   const retainedSummary = { identity: retainedIdentity, title: "Retained pull request", number: 42, externalReference: null,
     createdBy: "Reporter", description: null, status: "Active", isDraft: false, webUrl: null,
@@ -219,7 +220,7 @@ if (params.has("view")) {
   bridge.onreadresource = async ({ uri }) => {
     if (uri !== "epic://workspace/mermaid.js") throw new Error("Unexpected resource: " + uri)
     document.body.dataset.diagramRendererReads = String(Number(document.body.dataset.diagramRendererReads ?? 0) + 1)
-    const renderer = await import("mermaid/dist/mermaid.min.js?raw")
+    const renderer = await import("../../dist-mcp/mermaid.js?raw")
     return { contents: [{ uri, mimeType: "text/javascript", text: renderer.default }] }
   }
   let failIndexCatalog = params.has("failFirstIndexCatalog")
@@ -264,6 +265,7 @@ if (params.has("view")) {
     } }
     if (retentionFixture && name === "reviews_pull_request_review") {
       document.documentElement.dataset.retentionCalls = String(++retentionCalls)
+      if (retainedVisitRace) await new Promise<void>(resolve => window.addEventListener("release-retention", () => resolve(), { once: true }))
       return { content: [], structuredContent: retainedSummary }
     }
     if (retentionFixture && name === "reviews_pull_request_detail") {
@@ -467,6 +469,15 @@ if (params.has("view")) {
       }
       sourceRequests.push({ workspaceId: args?.workspaceId, shortKey: args?.shortKey })
       document.documentElement.dataset.indexSourceReads = JSON.stringify(sourceRequests)
+      if (params.has("dossierSourceRecovery")) {
+        const read = sourceRequests.length
+        if (read === 1) return { isError: true, content: [{ type: "text", text: "Sources unavailable." }] }
+        if (read === 3) await new Promise<void>(resolve => window.addEventListener("release-dossier-sources", () => resolve(), { once: true }))
+        const folder = { id: "sources", workspaceId: String(args?.workspaceId), indexKey: String(args?.shortKey), name: "Sources" }
+        const documents = ["Cached", ...(read >= 3 ? ["New"] : [])].map(title =>
+          ({ id: title, folderId: folder.id, title, description: "", originalFileName: title + ".md" }))
+        return { content: [], structuredContent: { folders: [folder], documents } }
+      }
       return { content: [], structuredContent: { folders: [], documents: [] } }
     }
     if (!staleReadonly && name === "index_create" && typeof args?.workspaceId === "string") {
@@ -479,9 +490,10 @@ if (params.has("view")) {
       const firstForFile = dossierUploadRequests.find(request => request.fileName === args?.fileName)
       dossierUploadRequests.push({ ...args })
       document.documentElement.dataset.dossierUploadRequests = JSON.stringify(dossierUploadRequests)
-      if (args?.fileName === "Duplicate.md" || firstForFile && firstForFile.uploadRevisionId !== args?.uploadRevisionId) {
+      if (args?.fileName === "Duplicate.md" || firstForFile && (firstForFile.uploadRevisionId !== args?.uploadRevisionId
+        || args?.fileName === "Lost.md" && params.has("conflictOnReplay"))) {
         return { isError: true, content: [{ type: "text", text: "A document with that filename already exists in this folder." }],
-          structuredContent: { writeOutcome: "Rejected" } }
+          structuredContent: { writeOutcome: "NotCommitted" } }
       }
       if (args?.fileName === "Lost.md" && !firstForFile) return { content: [], structuredContent: { ...dossier, revisionId: null } }
       return { content: [], structuredContent: { ...dossier, revisionId: args?.uploadRevisionId } }
@@ -489,6 +501,11 @@ if (params.has("view")) {
     if (standalone && name === "index_dossier_read") return { content: [], structuredContent: {
       dossier, executiveSummary: "Summary", mainPage: { id: "main-page", revisionId: "page-revision",
         title: "Main page", markdown: "Text", statements: [] }, subpages: [], sources: [],
+    } }
+    if (standalone && name === "index_dossier_edit") return { content: [], structuredContent: {
+      dossierId: dossier.id, revisionId: dossier.revisionId, expectedRevisionId: dossier.revisionId, title: dossier.title,
+      description: dossier.description, executiveSummary: "Summary",
+      mainPage: { id: "main-page", title: "Main page", markdown: "Text", embeds: [] }, subpages: [], sourceIds: [], statements: [],
     } }
     if (standalone && name === "index_dossier_activity") return { content: [], structuredContent: {
       revisions: [{ revisionId: dossier.revisionId, sequence: 1, createdAtUtc: activityTime, changes: [{ kind: "dossierCreated", subject: null }] }],
@@ -510,11 +527,31 @@ if (params.has("view")) {
       return { content: [], structuredContent: { dossiers: standalone ? [dossier] : [] } }
     }
     if (profile === "scoped-workspace" && name === "settings_pages_list") return { content: [], structuredContent: {
-      pages: [{ id: "fixture", title: "Test settings", fields: [{ id: "notes", label: "Notes", editor: "multiline", maximumLength: null, readOnly: false }] }],
+      pages: [{ id: "fixture", title: "Test settings", fields: [
+        { id: "notes", label: "Notes", editor: "multiline", maximumLength: null, readOnly: false },
+        { id: "url", label: "Service URL", editor: "url", maximumLength: null, readOnly: false },
+      ] }],
     } }
     if (profile === "scoped-workspace" && name === "settings_page_get") {
-      document.documentElement.dataset.settingsReads = String(Number(document.documentElement.dataset.settingsReads ?? 0) + 1)
-      return { content: [], structuredContent: { notes: "Saved settings" } }
+      const host = document.documentElement.dataset
+      const read = Number(host.settingsReads ?? 0) + 1
+      host.settingsReads = String(read)
+      if (host.settingsRefresh === "held") {
+        await new Promise<void>(resolve => window.addEventListener("release-settings-refresh", () => resolve(), { once: true }))
+      }
+      const values = host.savedSettings ? JSON.parse(host.savedSettings) : { notes: "Saved settings", url: host.settingsRefresh ? "https://fresh.example.test/" : null }
+      return { content: [], structuredContent: values }
+    }
+    if (profile === "scoped-workspace" && name === "settings_page_save") {
+      const host = document.documentElement.dataset
+      host.settingsWrites = String(Number(host.settingsWrites ?? 0) + 1)
+      if (params.has("settingsWriteRace")) {
+        await new Promise<void>(resolve => window.addEventListener("release-settings-save", () => resolve(), { once: true }))
+      }
+      const values = args?.values as Record<string, unknown> | undefined
+      if (!values) throw new Error("Missing settings values")
+      host.savedSettings = JSON.stringify(values)
+      return { content: [], structuredContent: values }
     }
     if (name === "workspace_open" && profile === "recovery") {
       return { isError: true, content: [{ type: "text", text: "Unexpected second attempt to open Workspace." }] }
@@ -527,6 +564,8 @@ if (params.has("view")) {
   bridge.oninitialized = async () => {
     const structuredContent = profile === "none" ? { enabledModules: [], module: null }
       : profile === "recovery-invalid" ? { enabledModules: ["workspace", "index"], module: "workspace", workspaceEntry: { mode: "workspace" } }
+      : profile === "workspace-unavailable" ? { enabledModules: ["workspace", "index"], module: "workspace",
+        workspaceEntry: { ...openZulu, workspace: null, workspaces: [] } }
       : profile === "recovery" ? { enabledModules: ["workspace", "index"], module: "workspace", workspaceError: "Workspace capability denied." }
       : workspaceRoute ? { enabledModules: ["workspace"], module: "workspace",
         workspaceEntry: { ...openZulu, reviewsAvailable: true, context: workspaceContext, selectionSource: "thread" } }

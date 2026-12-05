@@ -22,6 +22,13 @@ internal static class ReviewsWorkspaceReads
         Guid repositoryId, CancellationToken cancellationToken) =>
         Read(() => catalog.FindRepository(repositoryId, cancellationToken));
 
+    /// <summary>
+    /// Resolves metadata for an admitted assignment with the Reviews read failure outcome.
+    /// </summary>
+    internal static RepositoryRegistration? FindReviewRepository(this IWorkspaceCatalogQueryService catalog,
+        RepositoryCheckout checkout, CancellationToken cancellationToken) =>
+        Read(() => catalog.FindAssignedRepository(checkout, cancellationToken));
+
     private static T Read<T>(Func<T> query)
     {
         try
