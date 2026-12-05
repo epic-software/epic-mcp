@@ -65,17 +65,18 @@ internal sealed class DossierRevisionStore(IndexDbContext db, DocumentStore docu
     /// <param name="dossierId">The dossier identity.</param>
     /// <param name="revisionId">The revision identity of the request.</param>
     /// <param name="requestHash">The hash of the request.</param>
-    /// <param name="conflict">The caller-readable message for an identity that another request used.</param>
+    /// <param name="conflict">Creates the conflict for an identity that another request used.</param>
     /// <returns>The entry the first request got, or null when the revision identity is unused.</returns>
     /// <exception cref="IndexConflictException">The identity was used for a different request, in this workspace.</exception>
     /// <remarks>A repeated identity returns its saved result only for the same request.</remarks>
-    internal DossierEntry? FindReplay(Guid workspace, string shortKey, Guid dossierId, Guid revisionId, string requestHash, string conflict)
+    internal DossierEntry? FindReplay(Guid workspace, string shortKey, Guid dossierId, Guid revisionId, string requestHash,
+        Func<IndexConflictException> conflict)
     {
         SavedDossier? replay = Find(workspace, shortKey, dossierId, revisionId);
         var reused = replay is null
             ? db.DossierRevisions.Any(row => row.WorkspaceId == workspace && row.RevisionId == revisionId)
             : replay.Revision.RequestHash != requestHash;
-        return reused ? throw new IndexConflictException(conflict) : replay?.Entry;
+        return reused ? throw conflict() : replay?.Entry;
     }
 
     /// <summary>

@@ -9,4 +9,4 @@ namespace Epic.Index.Domain;
 /// present it to callers can keep <see cref="InvalidOperationException"/> as an internal fault.
 /// </remarks>
 /// <param name="message">Caller-readable explanation of the conflict.</param>
-public sealed class IndexConflictException(string message) : Exception(message);
+public class IndexConflictException(string message) : Exception(message);

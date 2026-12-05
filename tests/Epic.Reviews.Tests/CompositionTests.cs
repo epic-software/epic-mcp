@@ -53,7 +53,7 @@ public sealed class CompositionTests
     }
 
     /// <summary>
-    /// A composed catalog supplies assignment reads unless the caller has chosen a separate reader.
+    /// Composition applies the host limit before using the catalog or the configured assignment reader.
     /// </summary>
     [Test]
     [EpicRequirement("reviews-composition-boundary")]
@@ -65,11 +65,11 @@ public sealed class CompositionTests
         await using ReviewsScenario scenario = await Sut;
         var services = new ServiceCollection();
         services.AddSingleton<IWorkspaceCatalogQueryService>(scenario.Catalog);
-        IWorkspaceRepositoryAssignments expected = scenario.Catalog;
+        scenario.Catalog.Access = WorkspaceAccess.Only(ReviewsScenario.Workspace);
+        ScenarioCatalog expected = useOverride ? new ScenarioCatalog() : scenario.Catalog;
         if (useOverride)
         {
-            expected = new ScenarioCatalog();
-            services.AddSingleton(expected);
+            services.AddSingleton<IWorkspaceRepositoryAssignments>(expected);
         }
 
         services.AddReviewsCore(scenario.DatabasePath);
@@ -79,7 +79,13 @@ public sealed class CompositionTests
         IWorkspaceRepositoryAssignments actual = provider.GetRequiredService<IWorkspaceRepositoryAssignments>();
 
         // Assert
-        await Assert.That(actual).IsSameReferenceAs(expected);
+        await Assert.That(actual.ListRepositories(ReviewsScenario.Workspace, cancellationToken: scenario.Token)).HasSingleItem();
+        await Assert.That(actual.ListRepositories(ReviewsScenario.ForeignWorkspace, cancellationToken: scenario.Token)).IsEmpty();
+        await Assert.That(expected.MembershipReads.Single()).IsEqualTo((ReviewsScenario.Workspace, (Guid?)null, scenario.Token));
+        if (useOverride)
+        {
+            await Assert.That(scenario.Catalog.MembershipReads).IsEmpty();
+        }
     }
 
     /// <summary>
