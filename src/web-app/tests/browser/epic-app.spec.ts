@@ -50,7 +50,7 @@ for (const outcome of ["cancel", "failed", "confirmed", "unlinked"]) {
   })
 }
 
-test("a held Finding reply cannot replace evidence after switching workspaces", async ({ page }) => {
+test("a workspace switch opens current Finding evidence while the previous read is pending", async ({ page }) => {
   await page.goto("/epic-app.html?profile=workspace-route&findingScopeRace")
   const app = page.frameLocator('iframe[title="Epic"]')
   const host = page.locator("html")
