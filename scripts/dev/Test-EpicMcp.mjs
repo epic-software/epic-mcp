@@ -4,7 +4,23 @@ import { readFileSync } from "node:fs"
 import { createInterface } from "node:readline"
 import { pathToFileURL } from "node:url"
 
-export async function verifyMcp({ command, args, cwd, env, verifyPackagedAssets = false }) {
+// The revision that opens a session with initialize, and the revision that sends its version and capabilities with every request.
+const handshakeRevision = "2025-11-25"
+const perRequestRevision = "2026-07-28"
+const clientInfo = { name: "epic-publish-check", version: "1.0.0" }
+const clientCapabilities = { extensions: { "io.modelcontextprotocol/ui": { mimeTypes: ["text/html;profile=mcp-app"] } } }
+
+export async function verifyMcp(options) {
+  // A session opened with initialize stays on that revision, so each revision is checked against its own host process.
+  let views = []
+  for (const protocolVersion of [handshakeRevision, perRequestRevision]) {
+    views = await verifyRevision({ ...options, protocolVersion })
+  }
+  console.log("Verified stdio on " + handshakeRevision + " and " + perRequestRevision + " and registered views: " + views.join(", ") + ".")
+}
+
+async function verifyRevision({ command, args, cwd, env, verifyPackagedAssets = false, protocolVersion }) {
+  const perRequest = protocolVersion === perRequestRevision
   const child = spawn(command, args, {
     cwd,
     env,
@@ -18,7 +34,7 @@ export async function verifyMcp({ command, args, cwd, env, verifyPackagedAssets 
   child.on("error", error => { failure = error.message })
   child.stdin.on("error", error => { failure ??= error.message })
   const deadline = setTimeout(() => {
-    failure = "Epic did not respond within 30 seconds."
+    failure = "Epic did not respond within 30 seconds on " + protocolVersion + "."
     child.kill()
   }, 30_000)
   const lines = createInterface({ input: child.stdout, crlfDelay: Infinity })
@@ -29,17 +45,42 @@ export async function verifyMcp({ command, args, cwd, env, verifyPackagedAssets 
     child.stdin.write(JSON.stringify({ jsonrpc: "2.0", ...message }) + "\n")
   }
 
+  // Without a session, every request states the revision, what the client can do and who it is.
+  const requestMeta = {
+    "io.modelcontextprotocol/protocolVersion": protocolVersion,
+    "io.modelcontextprotocol/clientCapabilities": clientCapabilities,
+    "io.modelcontextprotocol/clientInfo": clientInfo,
+  }
+
   async function request(method, params) {
     const id = ++nextId
-    send({ id, method, params })
+    send({ id, method, params: perRequest ? { ...params, _meta: requestMeta } : params })
     while (true) {
       const { value, done } = await responses.next()
       if (done) throw new Error(failure ?? "Epic closed stdio before replying to " + method)
       const message = JSON.parse(value)
       if (message.id !== id) continue
-      if (message.error) throw new Error(method + " failed. " + message.error.message)
+      if (message.error) throw new Error(method + " failed on " + protocolVersion + ". " + message.error.message)
+      if (perRequest) {
+        assert.equal(message.result?._meta?.["io.modelcontextprotocol/serverInfo"]?.name, "epic",
+          method + " must name the server in its result on " + protocolVersion + ".")
+      }
       return message.result
     }
+  }
+
+  // Returns what the server says about itself, whichever way the revision asks for it.
+  async function connect() {
+    if (perRequest) {
+      const discovered = await request("server/discover")
+      assert(discovered.supportedVersions?.includes(protocolVersion), "Epic must support " + protocolVersion + ".")
+      return discovered
+    }
+    const initialized = await request("initialize", { protocolVersion, capabilities: clientCapabilities, clientInfo })
+    assert.equal(initialized.protocolVersion, protocolVersion, "Epic must accept the " + protocolVersion + " handshake.")
+    assert.equal(initialized.serverInfo?.name, "epic", "Epic must name itself in the handshake.")
+    send({ method: "notifications/initialized" })
+    return initialized
   }
 
   async function call(name, args = {}) {
@@ -49,13 +90,8 @@ export async function verifyMcp({ command, args, cwd, env, verifyPackagedAssets 
   }
 
   try {
-    const init = await request("initialize", {
-      protocolVersion: "2025-11-25",
-      capabilities: { extensions: { "io.modelcontextprotocol/ui": { mimeTypes: ["text/html;profile=mcp-app"] } } },
-      clientInfo: { name: "epic-publish-check", version: "1.0.0" }
-    })
-    assert(init.capabilities?.tools && init.capabilities?.resources, "Epic must expose tools and app resources.")
-    send({ method: "notifications/initialized" })
+    const server = await connect()
+    assert(server.capabilities?.tools && server.capabilities?.resources, "Epic must expose tools and app resources.")
     const selected = new Set((env.MCP_MODULES ?? "workspace").split(",").map(module => module.trim()))
     const reviewsEnabled = selected.has("reviews")
     const indexEnabled = selected.has("index")
@@ -93,7 +129,7 @@ export async function verifyMcp({ command, args, cwd, env, verifyPackagedAssets 
     assert.equal(create?._meta?.ui?.resourceUri, workspace)
     assert(create?._meta?.ui?.visibility?.includes("model"), "Workspace setup must be available to the agent.")
     if (!epicOpen && workspaceEnabled) assert(isThreadEntrypoint(create), "Workspace setup must expose its legacy thread entrypoint.")
-    assert(init.instructions?.includes("create_workspace") && init.instructions?.includes("open_work_item"),
+    assert(server.instructions?.includes("create_workspace") && server.instructions?.includes("open_work_item"),
       "Epic must advertise its agent tool selection instructions.")
 
     if (designerEnabled) {
@@ -202,7 +238,7 @@ export async function verifyMcp({ command, args, cwd, env, verifyPackagedAssets 
         name + " must bind an opaque identity and reject an unknown checkout before accessing the provider.")
       }
     }
-    console.log("Verified stdio and registered views: " + expectedViews.join(", ") + ".")
+    return expectedViews
   } catch (error) {
     throw new Error(error.message + (diagnostics ? "\n" + diagnostics : ""), { cause: error })
   } finally {

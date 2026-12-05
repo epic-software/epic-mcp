@@ -17,5 +17,8 @@
     <ProjectReference Include="../Epic.Mcp/Epic.Mcp.csproj" />
     <PackageReference Include="ModelContextProtocol" />
     <PackageReference Include="ModelContextProtocol.Extensions.Apps" />
+    <PackageReference Include="OpenTelemetry.Extensions.Hosting" />
+    <PackageReference Include="OpenTelemetry.Exporter.OpenTelemetryProtocol" />
+    <InternalsVisibleTo Include="Epic.UnitTests" />
   </ItemGroup>
 </Project>

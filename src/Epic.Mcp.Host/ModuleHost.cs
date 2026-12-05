@@ -52,7 +52,9 @@ public static class ModuleHost
             builder.Services.AddSingleton<ICapabilityAuthorization>(authorization);
             builder.Services.AddSingleton(registry);
             builder.Services.AddSingleton<ICapabilityAvailability>(registry);
-            IMcpServerBuilder mcp = builder.Services.AddMcpServer().WithStdioServerTransport().WithToolBoundary();
+            // Traces leave only when the standard OTEL_* variables name an exporter; logs stay on standard error.
+            bool tracing = HostTelemetry.AddIfRequested(builder.Services, Environment.GetEnvironmentVariable, ServerIdentity.Create().Version);
+            IMcpServerBuilder mcp = builder.Services.AddEpicServer().WithStdioServerTransport();
             foreach (IMcpModule item in modules)
             {
                 try
@@ -68,6 +70,11 @@ public static class ModuleHost
             using IHost host = builder is WebApplicationBuilder application ? application.Build() : ((HostApplicationBuilder)builder).Build();
             ILogger logger = host.Services.GetRequiredService<ILoggerFactory>().CreateLogger("Epic.Mcp.Startup");
             logger.LogInformation("Capability policy: {Policy}", permissions.Policy);
+            if (tracing)
+            {
+                logger.LogInformation("Tracing: exporting over OTLP as configured by the OTEL_* environment variables");
+            }
+
             foreach (IMcpModule item in modules)
             {
                 try
@@ -83,9 +90,9 @@ public static class ModuleHost
                 }
             }
             registry.MarkReady();
-            if (host is WebApplication app)
+            if (host is WebApplication app && uiEndpoint is not null)
             {
-                UiEndpoints.Map(app, modules, registry, uiToken!);
+                UiEndpoints.Map(app, modules, registry, uiToken!, uiEndpoint.Address);
             }
 
             await host.StartAsync();
