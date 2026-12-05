@@ -107,7 +107,7 @@ test("an issue link read from history survives a new Finding revision with unava
     await feed.start()
     await feed.readDetail("Finding", finding.id)
     const updated = { ...evidence, id: "next" }
-    detail = { ...detail, summary: { ...finding, revision: updated }, currentRevision: updated, issues: [],
+    detail = { ...detail, summary: { ...finding, revision: { ...finding.revision, id: updated.id } }, currentRevision: updated, issues: [],
       publicationHistoryUnavailable: { comments: false, issues: true } }
     await feed.refresh()
     assert.equal(feed.getSnapshot().findingDetails[finding.id], undefined)
