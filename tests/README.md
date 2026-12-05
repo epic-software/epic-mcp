@@ -43,7 +43,8 @@
 
 ## Frontend recovery
 
-- Dossier saves with unconfirmed outcomes hold the exact draft until a replay or explicit reload resolves it. Known initial refusals keep the form editable.
+- Dossier saves with unconfirmed outcomes keep the exact draft through failed reloads. A successful scoped list that confirms a first save is absent restores editing. When reload finds a saved revision, it updates the editor, reader and list together.
+- Retaining a pull request can navigate only the workspace and repository list visit that started the write.
 - Retaining an external pull request is a separate action from loading its details. Detail retries use the identity returned by retention.
 - An issue receipt with a durable uncertain status is checked through history. Exact resend requires an available history with no receipt for the unacknowledged attempt.
 
@@ -52,6 +53,8 @@
 - A confirmed PR comment receipt survives stale detail and write responses. Definite tool rejection shows the reason and leaves the draft editable.
 - A successful Index navigation load clears a previous failure when the module becomes active again. The navigation tool returns workspace and index metadata. Opening sources or recovering an upload lists folders and document metadata only for the selected workspace and index.
 - Each source upload receipt remains recoverable until an accepted read finds the document in that receipt's workspace, index, and folder. Newer reads and confirmed writes supersede earlier reads in the same index. Readback retries reuse the receipt, and automatic summarization follows the original creation outcome.
+- A successful scoped source refresh clears that index’s earlier error. Folder creation reconciles by folder ID when a refresh already saw the folder.
+- Dossiers open from their saved summary and pinned evidence if source metadata is unavailable. Source-dependent controls offer a retry. Editors show cached sources immediately and refresh the same index without replacing draft selections.
 - The dossier dashboard renders each index as its list finishes. A failed group retries its own list while the other groups keep their results and pending requests.
 
 ## Host and workspace contracts

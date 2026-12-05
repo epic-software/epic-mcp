@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState } from "react"
+import { useEffect, useLayoutEffect, useRef, useState } from "react"
 import { AlertTriangle, Clock3, Ellipsis, ExternalLink, Folder, FolderGit2, GitPullRequest, Search, SlidersHorizontal } from "lucide-react"
 import { Markdown } from "@epic/web-ui/components/markdown"
 
@@ -131,10 +131,18 @@ export function RepositoryReviews({ gateway, onOpenPullRequest, reviewsAvailable
   const [error, setError] = useState("")
   const [attempt, setAttempt] = useState(0)
   const [retaining, setRetaining] = useState(false)
-  const retainingRef = useRef(false)
+  const listVisit = useRef<{ retaining: boolean }>(null)
   const [retentionError, setRetentionError] = useState("")
   const [query, setQuery] = useState("")
   const [filter, setFilter] = useState<RepositoryReviewFilter>("all")
+
+  // biome-ignore lint/correctness/useExhaustiveDependencies(gateway): A workspace change ends this list visit.
+  useLayoutEffect(() => {
+    listVisit.current = { retaining: false }
+    setRetaining(false)
+    setRetentionError("")
+    return () => { listVisit.current = null }
+  }, [gateway])
 
   // biome-ignore lint/correctness/useExhaustiveDependencies(attempt): Retry reloads the pull request catalog.
   useEffect(() => {
@@ -155,19 +163,21 @@ export function RepositoryReviews({ gateway, onOpenPullRequest, reviewsAvailable
   function clearFilters() { setQuery(""); setFilter("all") }
 
   async function review(selection: PullRequestSelection) {
-    if (retainingRef.current) return
-    retainingRef.current = true
+    const visit = listVisit.current
+    if (!visit || visit.retaining) return
+    visit.retaining = true
     setRetaining(true)
     setRetentionError("")
     const route = window.location.hash
+    const isCurrent = () => listVisit.current === visit && window.location.hash === route
     try {
       const retained = await retainPullRequest(gateway, selection)
-      if (window.location.hash === route) onOpenPullRequest(retained)
+      if (isCurrent()) onOpenPullRequest(retained)
     } catch (failure) {
-      setRetentionError(failure instanceof Error ? failure.message : "Could not retain the pull request.")
+      if (isCurrent()) setRetentionError(failure instanceof Error ? failure.message : "Could not retain the pull request.")
     } finally {
-      retainingRef.current = false
-      setRetaining(false)
+      visit.retaining = false
+      if (listVisit.current === visit) setRetaining(false)
     }
   }
 

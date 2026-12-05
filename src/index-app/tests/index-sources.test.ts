@@ -66,11 +66,13 @@ test("upload recovery retains the original receipt through a replay, failed read
   const failed = store.refresh(index)
   requests[0].reject(new Error("Sources unavailable"))
   await assert.rejects(failed, /Sources unavailable/)
+  assert.equal(store.getSnapshot().errors.get("workspace/KB"), "Sources unavailable")
 
   const wrong = store.refresh(index)
   const saved = document("first")
   requests[1].resolve({ ...sources, folders: [{ ...folder, workspaceId: "other" }], documents: [saved] })
   assert.deepEqual(await wrong, [])
+  assert.equal(store.getSnapshot().errors.has("workspace/KB"), false)
   assert.deepEqual(store.getSnapshot().pendingUploads, [pending])
 
   const readback = store.refresh(index)
@@ -97,4 +99,14 @@ test("a read in another index preserves the current source response and upload r
   assert.deepEqual(await first, [{ ...pending, document: saved }])
   assert.deepEqual(store.getSnapshot().pendingUploads, [])
   assert.equal(store.getSnapshot().byIndex.size, 2)
+})
+
+test("a folder acknowledgement updates the entry already seen by a refresh", async () => {
+  const { store, requests } = controlledSources()
+  const pending = store.refresh(index)
+  requests[0].resolve(sources)
+  await pending
+  const saved = { ...folder, name: "Confirmed folder" }
+  store.rememberFolder(index, saved)
+  assert.deepEqual(store.getSnapshot().byIndex.get("workspace/KB")?.folders, [saved])
 })

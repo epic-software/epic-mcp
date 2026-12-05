@@ -280,3 +280,41 @@ test("native IME composition preserves mixed endings and groups undo into one ra
   await expect(page.getByLabel("Raw Markdown")).toHaveText('"A\\r\\n\\nB"')
   await session.detach()
 })
+
+for (const kind of ["create", "edit"]) test("reloading a lost dossier " + kind + " updates the reader", async ({ page }) => {
+  await page.goto("/?mode=dossier&lostSave")
+  if (kind === "create") {
+    await page.getByRole("button", { name: "Create dossier", exact: true }).click()
+    await page.getByLabel("Executive summary").fill("Confirmed summary")
+    await page.getByLabel("Page title").fill("Overview")
+  } else {
+    await page.getByRole("button", { name: "Design", exact: true }).click()
+    await page.getByRole("button", { name: "Edit dossier", exact: true }).click()
+  }
+  await page.getByLabel("Dossier title").fill("Confirmed after reload")
+  await page.getByRole("button", { name: "Save dossier", exact: true }).click()
+  await page.getByRole("button", { name: "Reload saved dossier" }).click()
+  await expect(page.getByLabel("Dossier title")).toHaveValue("Confirmed after reload")
+  await page.getByRole("button", { name: "Cancel", exact: true }).click()
+  await expect(page.getByRole("heading", { name: "Confirmed after reload", exact: true })).toBeVisible()
+})
+
+test("a scoped reload unlocks a refused first dossier save when no dossier exists", async ({ page }) => {
+  await page.goto("/?mode=dossier&lostRefusal")
+  await page.getByRole("button", { name: "Create dossier", exact: true }).click()
+  const title = page.getByLabel("Dossier title")
+  await title.fill("Refused draft")
+  await page.getByLabel("Executive summary").fill("Keep this summary")
+  await page.getByLabel("Page title").fill("Overview")
+  await page.getByRole("button", { name: "Save dossier", exact: true }).click()
+  await expect(title).toBeDisabled()
+  await page.getByRole("button", { name: "Retry exact save" }).click()
+  await expect(page.getByRole("alert")).toContainText("Title was refused")
+  await page.getByRole("button", { name: "Reload saved dossier" }).click()
+  await expect(title).toBeEditable()
+  await expect(title).toHaveValue("Refused draft")
+  await expect(page.getByLabel("Executive summary")).toHaveValue("Keep this summary")
+  await title.fill("Corrected draft")
+  await page.getByRole("button", { name: "Save dossier", exact: true }).click()
+  await expect(page.getByRole("heading", { name: "Corrected draft", exact: true })).toBeVisible()
+})

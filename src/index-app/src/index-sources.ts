@@ -1,12 +1,16 @@
-import { indexKey, type IndexDocument, type IndexScope, type IndexSources } from "./index-navigation.ts"
+import { indexKey, type IndexDocument, type IndexFolder, type IndexScope, type IndexSources } from "./index-navigation.ts"
 import type { UploadResult } from "./upload-attempt.ts"
 
 type PendingUpload = { result: UploadResult; suggestTitle: boolean }
 type RecoveredUpload = PendingUpload & { document: IndexDocument }
-type SourceSnapshot = { byIndex: ReadonlyMap<string, IndexSources>; pendingUploads: readonly PendingUpload[] }
+type SourceSnapshot = {
+  byIndex: ReadonlyMap<string, IndexSources>
+  pendingUploads: readonly PendingUpload[]
+  errors: ReadonlyMap<string, string>
+}
 
 export function createIndexSources(read: (index: IndexScope, signal?: AbortSignal) => Promise<IndexSources>) {
-  let snapshot: SourceSnapshot = { byIndex: new Map(), pendingUploads: [] }
+  let snapshot: SourceSnapshot = { byIndex: new Map(), pendingUploads: [], errors: new Map() }
   const generations = new Map<string, number>()
   const listeners = new Set<() => void>()
 
@@ -28,6 +32,13 @@ export function createIndexSources(read: (index: IndexScope, signal?: AbortSigna
     if (sources) publish({ ...snapshot, byIndex: new Map(snapshot.byIndex).set(key, change(sources)) })
   }
 
+  function rememberFolder(index: IndexScope, folder: IndexFolder) {
+    update(index, current => ({
+      ...current,
+      folders: [...new Map([...current.folders, folder].map(item => [item.id, item])).values()],
+    }))
+  }
+
   function rememberUpload(pending: PendingUpload) {
     const key = indexKey(pending.result.receipt.destination)
     advance(key)
@@ -46,6 +57,8 @@ export function createIndexSources(read: (index: IndexScope, signal?: AbortSigna
       sources = await read(index, signal)
     } catch (error) {
       if (!current()) return
+      const message = error instanceof Error ? error.message : "Could not load Index sources."
+      publish({ ...snapshot, errors: new Map(snapshot.errors).set(key, message) })
       throw error
     }
     // A write or newer read supersedes only work for the same index.
@@ -61,12 +74,14 @@ export function createIndexSources(read: (index: IndexScope, signal?: AbortSigna
       if (document) recovered.push({ ...upload, document })
       else pendingUploads.push(upload)
     }
-    publish({ byIndex: new Map(snapshot.byIndex).set(key, sources), pendingUploads })
+    const errors = new Map(snapshot.errors)
+    errors.delete(key)
+    publish({ byIndex: new Map(snapshot.byIndex).set(key, sources), pendingUploads, errors })
     return recovered
   }
 
   return {
-    refresh, update, rememberUpload,
+    refresh, update, rememberFolder, rememberUpload,
     getSnapshot: () => snapshot,
     subscribe(listener: () => void) {
       listeners.add(listener)

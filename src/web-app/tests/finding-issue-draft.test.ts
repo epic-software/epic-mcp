@@ -191,3 +191,18 @@ test("a known same-key uncertain claim offers checks and never resends", async (
   await draft.check()
   assert.equal(draft.snapshot().phase, "opened")
 })
+
+test("a different active claim blocks retry after a complete status check", async () => {
+  const { draft, commands, setReceipts } = scenario(() => { throw new Error("Response lost") })
+  await draft.start([])
+  await draft.submit()
+  await draft.check()
+  assert.equal(draft.canRetry(), true)
+
+  setReceipts([{ ...commands[0], operationKey: "competing", status: "Uncertain", issue: null,
+    message: "Another publication may have completed.", openedAt: null }])
+  await draft.check()
+  assert.equal(draft.snapshot().phase, "uncertain")
+  assert.equal(draft.snapshot().message, "Another publication may have completed.")
+  assert.equal(draft.canRetry(), false)
+})

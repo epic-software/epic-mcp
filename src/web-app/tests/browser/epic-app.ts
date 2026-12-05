@@ -24,7 +24,8 @@ if (params.has("view")) {
   const alpha = { id: "workspace-1", name: "Alpha", code: "ALP", repositories: [] }
   const zulu = { id: "workspace-2", name: "Zulu", code: "ZUL", repositories: [] }
   const workspaceRoute = profile === "workspace-route"
-  const retentionFixture = workspaceRoute && params.has("retentionRetry")
+  const retainedVisitRace = workspaceRoute && params.has("retainedVisitRace")
+  const retentionFixture = workspaceRoute && (params.has("retentionRetry") || retainedVisitRace)
   const retainedIdentity = { repository: { provider: "github", organization: "https://github.com/acme", nativeRepositoryId: "123" }, reference: "number:42" }
   const retainedSummary = { identity: retainedIdentity, title: "Retained pull request", number: 42, externalReference: null,
     createdBy: "Reporter", description: null, status: "Active", isDraft: false, webUrl: null,
@@ -264,6 +265,7 @@ if (params.has("view")) {
     } }
     if (retentionFixture && name === "reviews_pull_request_review") {
       document.documentElement.dataset.retentionCalls = String(++retentionCalls)
+      if (retainedVisitRace) await new Promise<void>(resolve => window.addEventListener("release-retention", () => resolve(), { once: true }))
       return { content: [], structuredContent: retainedSummary }
     }
     if (retentionFixture && name === "reviews_pull_request_detail") {
@@ -467,6 +469,15 @@ if (params.has("view")) {
       }
       sourceRequests.push({ workspaceId: args?.workspaceId, shortKey: args?.shortKey })
       document.documentElement.dataset.indexSourceReads = JSON.stringify(sourceRequests)
+      if (params.has("dossierSourceRecovery")) {
+        const read = sourceRequests.length
+        if (read === 1) return { isError: true, content: [{ type: "text", text: "Sources unavailable." }] }
+        if (read === 3) await new Promise<void>(resolve => window.addEventListener("release-dossier-sources", () => resolve(), { once: true }))
+        const folder = { id: "sources", workspaceId: String(args?.workspaceId), indexKey: String(args?.shortKey), name: "Sources" }
+        const documents = ["Cached", ...(read >= 3 ? ["New"] : [])].map(title =>
+          ({ id: title, folderId: folder.id, title, description: "", originalFileName: title + ".md" }))
+        return { content: [], structuredContent: { folders: [folder], documents } }
+      }
       return { content: [], structuredContent: { folders: [], documents: [] } }
     }
     if (!staleReadonly && name === "index_create" && typeof args?.workspaceId === "string") {
@@ -489,6 +500,11 @@ if (params.has("view")) {
     if (standalone && name === "index_dossier_read") return { content: [], structuredContent: {
       dossier, executiveSummary: "Summary", mainPage: { id: "main-page", revisionId: "page-revision",
         title: "Main page", markdown: "Text", statements: [] }, subpages: [], sources: [],
+    } }
+    if (standalone && name === "index_dossier_edit") return { content: [], structuredContent: {
+      dossierId: dossier.id, revisionId: dossier.revisionId, expectedRevisionId: dossier.revisionId, title: dossier.title,
+      description: dossier.description, executiveSummary: "Summary",
+      mainPage: { id: "main-page", title: "Main page", markdown: "Text", embeds: [] }, subpages: [], sourceIds: [], statements: [],
     } }
     if (standalone && name === "index_dossier_activity") return { content: [], structuredContent: {
       revisions: [{ revisionId: dossier.revisionId, sequence: 1, createdAtUtc: activityTime, changes: [{ kind: "dossierCreated", subject: null }] }],

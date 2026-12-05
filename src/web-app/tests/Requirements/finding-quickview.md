@@ -39,7 +39,7 @@
 - Suggest the Finding title, description and rationale. The author may edit the exact title and body. Require explicit public audience confirmation.
 - When issue history is missing or unreadable, keep the Finding visible and check history before offering a new issue. Keep known linked issues available. The app derives availability from each history and ignores any availability marker supplied in the tool reply.
 - Lock the command during dispatch. A lost response retains its key, revision, title, body and audience. Check the recorded attempt with a read.
-- A definitive rejection reopens editing after refreshing the target. A rejection of an exact resend retains the original uncertain attempt until its receipt establishes an outcome. A successful issue links to GitHub. An uncertain claim blocks another write.
+- A definitive rejection reopens editing after refreshing the target. A rejection of an exact resend retains the original uncertain attempt until its receipt establishes an outcome. A successful issue links to GitHub. An active uncertain claim blocks another write even when it came from a different operation key.
 - Return focus to the opener after closing. Focus the title when editing starts and the result after publication.
 
 | Verification | Coverage |

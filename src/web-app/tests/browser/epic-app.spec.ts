@@ -1194,3 +1194,50 @@ test("workspace and index navigation wait while a dossier draft is open", { tag:
   const dialog = app.getByRole("dialog", { name: "Create index" })
   await expect(dialog.getByRole("combobox", { name: "Workspace" })).toContainText("Zulu")
 })
+
+test("a dossier opens when sources fail and the editor refreshes cached sources without losing selections", async ({ page }) => {
+  await page.goto("/epic-app.html?profile=standalone-index&dossierSourceRecovery")
+  const app = page.frameLocator("iframe[title=Epic]")
+  await app.getByRole("button", { name: "Research brief", exact: true }).click()
+  await expect(app.getByRole("heading", { name: "Research brief", exact: true })).toBeVisible()
+  await expect(app.getByText("Summary", { exact: true })).toBeVisible()
+  await expect(app.getByRole("alert")).toContainText("Sources unavailable.")
+  await app.getByRole("button", { name: "Retry sources" }).click()
+  await expect(app.getByRole("alert")).toHaveCount(0)
+
+  await app.getByRole("button", { name: "Edit dossier" }).click()
+  const cached = app.getByRole("checkbox", { name: "Cached.md" })
+  const fresh = app.getByRole("checkbox", { name: "New.md" })
+  await cached.check()
+  await expect(fresh).toHaveCount(0)
+  await page.evaluate(() => window.dispatchEvent(new Event("release-dossier-sources")))
+  await expect(fresh).toBeVisible()
+  await expect(cached).toBeChecked()
+})
+
+test("a retained pull request reply cannot navigate a different workspace on the repositories route", async ({ page }) => {
+  await page.goto("/epic-app.html?profile=workspace-route&retainedVisitRace")
+  const app = page.frameLocator("iframe")
+  const workspace = app.getByRole("combobox", { name: "Switch workspace" })
+  await expect(workspace).toHaveText("Zulu")
+  await app.locator("body").evaluate(() => { location.hash = "repositories" })
+  await app.getByRole("button", { name: "Review", exact: true }).click()
+  await expect(page.locator("html")).toHaveAttribute("data-retention-calls", "1")
+  await workspace.click()
+  await app.getByRole("option", { name: "Alpha", exact: true }).click()
+  await app.getByRole("dialog").getByRole("button", { name: "Link workspace", exact: true }).click()
+  await expect(workspace).toHaveText("Alpha")
+
+  await page.evaluate(() => new Promise<void>(resolve => {
+    const frame = document.querySelector("iframe")!.contentWindow!
+    const delivered = (event: MessageEvent) => {
+      if (event.data?.result?.structuredContent?.identity?.reference !== "number:42") return
+      frame.removeEventListener("message", delivered)
+      frame.setTimeout(resolve, 0)
+    }
+    frame.addEventListener("message", delivered)
+    window.dispatchEvent(new Event("release-retention"))
+  }))
+  await expect.poll(() => app.locator("body").evaluate(() => location.hash)).toBe("#repositories")
+  await expect(app.getByRole("heading", { name: "Repositories", exact: true })).toBeVisible()
+})

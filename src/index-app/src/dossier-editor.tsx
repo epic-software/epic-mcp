@@ -20,7 +20,7 @@ export function DossierEditor({ initial, focusPageId, documents, onSave, onSaved
   onSave: (draft: DossierDraft) => Promise<DossierEntry>
   onSaved: (receipt: DossierEntry) => void
   onCancel: () => void
-  onReload?: () => Promise<void>
+  onReload?: (attempt: DossierDraft) => Promise<"loaded" | "absent">
 }) {
   const [title, setTitle] = useState(initial.title)
   const [description, setDescription] = useState(initial.description)
@@ -82,10 +82,14 @@ export function DossierEditor({ initial, focusPageId, documents, onSave, onSaved
   }
 
   async function reload() {
-    if (!onReload || saving) return
+    if (!onReload || !attempt.current || saving) return
     setSaving(true)
     try {
-      await onReload()
+      if (await onReload(attempt.current) === "absent") {
+        attempt.current = null
+        setUnconfirmed(false)
+        setError("No saved dossier was found. Review the draft and submit it again.")
+      }
     } catch (failure) {
       setError(failure instanceof Error ? failure.message : "Could not reload the saved dossier.")
     } finally { setSaving(false) }

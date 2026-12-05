@@ -108,7 +108,9 @@ export function createFindingIssueDraft(source: IssueDraftSource) {
     try {
       const receipts = await source.readAttempts(source.findingId)
       if (current !== generation) return
-      const receipt = receipts.find(item => item.status === "Opened") ?? receipts.find(item => item.operationKey === operationKey)
+      const receipt = receipts.find(item => item.status === "Opened")
+        ?? receipts.find(item => item.status === "Uncertain")
+        ?? receipts.find(item => item.operationKey === operationKey)
       if (receipt) return apply(receipt)
       checkedWithoutClaim = attempt !== null && followedOperationKey === null
       const message = checkedWithoutClaim
