@@ -50,20 +50,42 @@ for (const outcome of ["cancel", "failed", "confirmed", "unlinked"]) {
   })
 }
 
-for (const outcome of ["cancel", "failed"]) {
-  test(`Workspace setup preserves the created workspace after a link is ${outcome}`, async ({ page }) => {
-    await page.goto("/epic-app.html?profile=workspace-setup" + (outcome === "failed" ? "&linkFailure" : ""))
-    const app = page.frameLocator("iframe[title=Epic]")
-    await app.getByRole("textbox", { name: "Workspace name" }).fill("Saved workspace")
-    await app.getByRole("button", { name: "Launch workspace" }).click()
-    if (outcome === "cancel") await app.getByRole("dialog").getByRole("button", { name: "Cancel" }).click()
-    else await expect(app.getByText("Workspace link failed.", { exact: true })).toBeVisible()
-    await expect(app.getByRole("button", { name: "Retry linking workspace" })).toBeEnabled()
-    await app.getByRole("button", { name: "Open without linking" }).click()
-    await expect(app.getByRole("combobox", { name: "Switch workspace" })).toHaveText("Saved workspace")
-    await expect(page.locator("body")).toHaveAttribute("data-workspace-launches", "1")
-  })
+const launchWorkspace = { draftId: "fixture-draft", name: "Saved workspace", repositories: [] }
+const linkSavedWorkspace = { workspaceId: "workspace-1", context: { authority: "test", threadId: "thread-1" }, scope: "thread" }
+
+async function setupWorkspace(page: Page, linkFailure = false) {
+  await page.goto("/epic-app.html?profile=workspace-setup" + (linkFailure ? "&linkFailure" : ""))
+  const app = page.frameLocator("iframe[title=Epic]")
+  await app.getByRole("textbox", { name: "Workspace name" }).fill("Saved workspace")
+  await app.getByRole("button", { name: "Launch workspace" }).click()
+  return app
 }
+
+test("Workspace setup retries a cancelled link without creating a second workspace", async ({ page }) => {
+  const app = await setupWorkspace(page)
+  const dialog = app.getByRole("dialog")
+  await dialog.getByRole("button", { name: "Cancel", exact: true }).click()
+
+  await app.getByRole("button", { name: "Retry linking workspace", exact: true }).click()
+  await dialog.getByRole("button", { name: "Link workspace", exact: true }).click()
+
+  await expect(app.getByRole("combobox", { name: "Switch workspace" })).toHaveText("Saved workspace")
+  await expect(page.locator("body")).toHaveAttribute("data-workspace-launches", JSON.stringify([launchWorkspace]))
+  const links = await page.locator("body").getAttribute("data-workspace-links")
+  expect(JSON.parse(links ?? "null")).toEqual([linkSavedWorkspace, linkSavedWorkspace, { ...linkSavedWorkspace, confirmed: true }])
+})
+
+test("Workspace setup opens the saved workspace after a failed link", async ({ page }) => {
+  const app = await setupWorkspace(page, true)
+  await expect(app.getByText("Workspace link failed.", { exact: true })).toBeVisible()
+
+  await app.getByRole("button", { name: "Open without linking", exact: true }).click()
+
+  await expect(app.getByRole("combobox", { name: "Switch workspace" })).toHaveText("Saved workspace")
+  await expect(page.locator("body")).toHaveAttribute("data-workspace-launches", JSON.stringify([launchWorkspace]))
+  const links = await page.locator("body").getAttribute("data-workspace-links")
+  expect(JSON.parse(links ?? "null")).toEqual([linkSavedWorkspace])
+})
 
 test("the Workspace setup footer opens the configured home route", async ({ page }) => {
   await page.goto("/epic-app.html?profile=workspace-setup")

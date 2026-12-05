@@ -97,6 +97,7 @@ export function IndexApp({ gateway, workspaceScope }: { gateway: IndexGateway; w
   const summarizedUploads = useRef(new Set<string>())
   const [unreadUpload, setUnreadUpload] = useState<{ index: KnowledgeIndex; result: UploadResult; suggestTitle: boolean }>()
 
+  // A slow read may finish after another view has loaded a newer catalog.
   const catalogRead = useRef(0)
   const readCatalog = useCallback(async (signal?: AbortSignal) => {
     const request = ++catalogRead.current

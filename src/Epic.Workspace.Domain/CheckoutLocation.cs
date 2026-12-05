@@ -60,7 +60,7 @@ public static class CheckoutLocation
     public static bool HasRemotePrefix(string path) => path.StartsWith(@"\\", StringComparison.Ordinal) || path.StartsWith("//", StringComparison.Ordinal);
 
     /// <summary>
-    /// Tests the root of a fully qualified, normalized checkout path.
+    /// Accepts a drive-letter root on Windows or the filesystem root on POSIX for a normalized checkout path.
     /// </summary>
     public static bool HasLocalRoot(string? root) => OperatingSystem.IsWindows()
             ? root is { Length: 3 } && char.IsAsciiLetter(root[0]) && root[1] == ':' && (root[2] == '\\' || root[2] == '/')

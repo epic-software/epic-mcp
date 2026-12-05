@@ -39,6 +39,7 @@ public static class WorkspacePersistence
         services.AddSingleton<WorkspaceUnitOfWork>();
         services.AddSingleton<IWorkspaceHostedRemoteStore>(provider =>
             new SqliteWorkspaceHostedRemoteStore(provider.GetRequiredService<WorkspaceUnitOfWork>(), limit));
+        // Both ports must apply the same authorization and checkout snapshot policy.
         services.AddSingleton<IWorkspaceHostedCheckoutReader>(provider => provider.GetRequiredService<IWorkspaceHostedRemoteStore>());
         services.AddSingleton<IWorkspaceProviderConnections>(provider =>
             new SqliteWorkspaceProviderConnections(provider.GetRequiredService<WorkspaceUnitOfWork>(), limit));

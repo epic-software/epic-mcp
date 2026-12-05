@@ -13,6 +13,6 @@ public static class IndexNameKey
     /// Writes the key of a name.
     /// </summary>
     /// <param name="name">The folder name or filename as it was admitted.</param>
-    /// <returns>The key that the row stores next to the name.</returns>
+    /// <returns>The ordinal key domain admission and storage lookups share.</returns>
     public static string Write(string name) => name.ToUpperInvariant();
 }

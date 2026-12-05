@@ -171,6 +171,7 @@ internal sealed class WorkspaceTools(WorkspaceRegistration registration,
             ? prompt
             : state + " " + McpAppDisplay.Unavailable("Epic workspace view", "./epic.ps1 workspace");
 
+    // The host capability registry describes composition without relying on the Reviews service registrations.
     private bool ReviewsAvailable => capabilities?.Exists("reviews.query") == true;
 
     private CallToolResult EntryResult(WorkspaceEntry entry, string summary, WorkspaceContextInput? context = null, string? selectionSource = null) =>

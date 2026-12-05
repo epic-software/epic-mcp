@@ -85,6 +85,8 @@ public interface IWorkspaceHostedCheckoutReader
     /// <summary>
     /// Reads the checkout path and retained remote state from the same authorized snapshot.
     /// </summary>
+    /// <returns>The authorized snapshot, or <see langword="null"/> if the checkout is missing, unavailable or outside this workspace.</returns>
+    /// <exception cref="WorkspaceStorageException">The retained checkout cannot be read.</exception>
     HostedCheckoutSnapshot? ReadCheckout(Guid workspaceId, Guid repositoryId, CancellationToken cancellationToken);
 }
 

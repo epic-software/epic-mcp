@@ -139,19 +139,37 @@ public sealed class SupersededHistoryTests
     /// Protects the baseline uniqueness guarantees before an old history is replaced.
     /// </summary>
     [Test]
-    public async Task Prepare_SupersededHistoryWithoutCheckoutNameIndex_KeepsTheOriginalHistory(CancellationToken cancellationToken)
+    [Arguments("missing")]
+    [Arguments("not-unique")]
+    [Arguments("reversed-columns")]
+    [Arguments("partial")]
+    [Arguments("expression")]
+    public async Task Prepare_SupersededHistoryWithDamagedCheckoutNameIndex_KeepsTheOriginalHistory(string damage, CancellationToken cancellationToken)
     {
         using var directory = new TemporaryDirectory();
         string path = Path.Combine(directory.Path, "epic.db");
         await using EpicDbContext db = EpicDbContextFactory.Create(path);
         await MigrateToBaselineAsync(db);
         await RecordAsync(db, s_superseded);
-        await db.Database.ExecuteSqlRawAsync(
-            "DROP INDEX IX_WorkspaceRepositories_WorkspaceId_CheckoutNameKey", cancellationToken);
+        const string index = "IX_WorkspaceRepositories_WorkspaceId_CheckoutNameKey";
+        await db.Database.ExecuteSqlRawAsync("DROP INDEX IX_WorkspaceRepositories_WorkspaceId_CheckoutNameKey", cancellationToken);
+        string? replacement = damage switch
+        {
+            "missing" => null,
+            "not-unique" => "CREATE INDEX IX_WorkspaceRepositories_WorkspaceId_CheckoutNameKey ON WorkspaceRepositories (WorkspaceId, CheckoutNameKey)",
+            "reversed-columns" => "CREATE UNIQUE INDEX IX_WorkspaceRepositories_WorkspaceId_CheckoutNameKey ON WorkspaceRepositories (CheckoutNameKey, WorkspaceId)",
+            "partial" => "CREATE UNIQUE INDEX IX_WorkspaceRepositories_WorkspaceId_CheckoutNameKey ON WorkspaceRepositories (WorkspaceId, CheckoutNameKey) WHERE CheckoutNameKey <> ''",
+            "expression" => "CREATE UNIQUE INDEX IX_WorkspaceRepositories_WorkspaceId_CheckoutNameKey ON WorkspaceRepositories (WorkspaceId, upper(CheckoutNameKey))",
+            _ => throw new ArgumentOutOfRangeException(nameof(damage))
+        };
+        if (replacement is not null)
+        {
+            await db.Database.ExecuteSqlRawAsync(replacement, cancellationToken);
+        }
 
         SqliteSchemaException error = (await Assert.That(() => Sut(path, cancellationToken).AsTask())
             .ThrowsExactly<SqliteSchemaException>())!;
-        await Assert.That(error.Message).Contains("WorkspaceRepositories_WorkspaceId_CheckoutNameKey", StringComparison.Ordinal);
+        await Assert.That(error.Message).Contains(index, StringComparison.Ordinal);
         await Assert.That(await db.Database.GetAppliedMigrationsAsync(cancellationToken))
             .IsEquivalentTo(s_superseded, CollectionOrdering.Matching);
     }

@@ -207,12 +207,23 @@ if (params.has("view")) {
     : undefined
   let failIndexCatalog = params.has("failFirstIndexCatalog")
   if (failIndexCatalog) window.addEventListener("restore-index-catalog", () => { failIndexCatalog = false }, { once: true })
+  const workspaceLaunches: unknown[] = []
+  const workspaceLinks: unknown[] = []
   bridge.oncalltool = async ({ name, arguments: args }) => {
     if (workspaceSetup && name === "workspace_launch") {
-      document.body.dataset.workspaceLaunches = String(Number(document.body.dataset.workspaceLaunches ?? 0) + 1)
-      return { content: [], structuredContent: { ...alpha, name: args?.name } }
+      if (!args || args.draftId !== "fixture-draft" || args.name !== "Saved workspace" || !Array.isArray(args.repositories))
+        throw new Error("Unexpected workspace launch destination.")
+      workspaceLaunches.push(args)
+      document.body.dataset.workspaceLaunches = JSON.stringify(workspaceLaunches)
+      return { content: [], structuredContent: { ...alpha, name: "Saved workspace" } }
     }
     if ((workspaceSetup || workspaceRoute) && name === "workspace_context_link") {
+      if (workspaceSetup) {
+        if (!args || args.workspaceId !== alpha.id || args.scope !== "thread")
+          throw new Error("Unexpected workspace link destination.")
+        workspaceLinks.push(args)
+        document.body.dataset.workspaceLinks = JSON.stringify(workspaceLinks)
+      }
       if (params.has("linkFailure")) return { isError: true, content: [{ type: "text", text: "Workspace link failed." }] }
       return { content: [], structuredContent: {
         workspaceId: args?.confirmed && !params.has("linkMismatch") ? alpha.id : zulu.id,
@@ -417,11 +428,19 @@ if (params.has("view")) {
       return { content: [], structuredContent: { domains } }
     }
     if (hangUploadRefresh && name === "index_document_read") return { content: [], structuredContent: { markdown: "Uploaded evidence" } }
-    if (hangUploadRefresh && name === "index_upload" && typeof args?.contentBase64 === "string") {
+    if (hangUploadRefresh && name === "index_upload") {
+      const expected = {
+        workspaceId: "workspace-1", shortKey: "GUIDE", folderId: "upload-folder",
+        fileName: "Evidence.md", contentBase64: "VXBsb2FkZWQgZXZpZGVuY2U=", title: null,
+        description: "", uploadId: "14974cb5-b691-88ea-9950-b1b0fe9c6a19",
+      }
+      if (!args || Object.keys(args).length !== Object.keys(expected).length
+        || Object.entries(expected).some(([key, value]) => args[key] !== value))
+        throw new Error("Unexpected Index upload request.")
       uploadedSource = true
       return { content: [], structuredContent: { created: true, receipt: {
-        uploadId: args.uploadId, destination: { workspaceId: args.workspaceId, shortKey: args.shortKey },
-        folderId: args.folderId, documentId: uploaded.id, originalFileName: args.fileName, size: atob(args.contentBase64).length,
+        uploadId: "14974cb5-b691-88ea-9950-b1b0fe9c6a19", destination: { workspaceId: "workspace-1", shortKey: "GUIDE" },
+        folderId: "upload-folder", documentId: "7k3m9q2d", originalFileName: "Evidence.md", size: 17,
       } } }
     }
     if (name === "index_catalog") {
