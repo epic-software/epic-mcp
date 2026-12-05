@@ -45,23 +45,25 @@ public sealed class ServerIdentityTests
     /// The build stamps the host assembly with the release it was given, or with the development version, and the
     /// host reports that instead of the SDK default of 1.0.0.
     /// </summary>
-    /// <remarks>The test reads EPIC_VERSION as the build did, so it holds when both run in the same environment.</remarks>
+    /// <remarks>
+    /// The expected version is read from the assembly, not from the environment, so the test holds when the build
+    /// and the test run with different values of EPIC_VERSION.
+    /// </remarks>
     [Test]
     public async Task Create_RunningHostAssembly_ReportsEpicWithTheStampedVersion()
     {
         // Arrange
         string stamped = typeof(ServerIdentity).Assembly.GetCustomAttribute<AssemblyInformationalVersionAttribute>()!.InformationalVersion;
-        string built = Environment.GetEnvironmentVariable("EPIC_VERSION") is { Length: > 0 } release ? release.TrimStart('v') : "0.0.0-dev";
 
         // Act
         Implementation actual = ServerIdentity.Create();
 
         // Assert
-        await Assert.That(stamped.Split('+')[0]).IsEqualTo(built);
         await Assert.That(actual.Name).IsEqualTo("epic");
         await Assert.That(actual.Title).IsEqualTo("Epic");
         await Assert.That(actual.Version).Matches(new Regex(@"^\d+\.\d+\.\d+"));
-        await Assert.That(actual.Version.Split('+')[0]).IsEqualTo(built);
+        await Assert.That(actual.Version).IsNotEqualTo("1.0.0");
+        await Assert.That(actual.Version.Split('+')[0]).IsEqualTo(stamped.Split('+')[0]);
         await Assert.That(actual.WebsiteUrl).IsEqualTo("https://github.com/epic-software/epic-mcp");
     }
 }
