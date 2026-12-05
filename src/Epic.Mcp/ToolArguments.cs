@@ -10,8 +10,8 @@ namespace Epic.Mcp;
 /// The check reports what argument binding would reject without saying why: a missing required argument, an
 /// argument the tool does not declare, and a value of the wrong JSON type at any depth. It does not enforce the
 /// <c>required</c> list of a nested object or reject its unknown members, because binding accepts both and the
-/// tool reports them in its own words. Schema parts the check does not understand are skipped, so it never
-/// rejects a call that binding accepts. Stateless and safe for concurrent use.
+/// tool reports them in its own words. Enum values and unsupported schema rules are left to binding.
+/// Stateless and safe for concurrent use.
 /// </remarks>
 public static class ToolArguments
 {
@@ -86,7 +86,7 @@ public static class ToolArguments
         bool hasChoices = schema.TryGetProperty("enum", out JsonElement choices) && choices.ValueKind == JsonValueKind.Array;
         if (hasChoices && value.ValueKind == JsonValueKind.Number)
         {
-            // Binding also accepts the number of a named choice; the tool rejects a number that names none.
+            // The string enum converter also accepts numeric JSON values.
             return;
         }
 
@@ -113,16 +113,6 @@ public static class ToolArguments
             }
         }
 
-        if (hasChoices && value.ValueKind == JsonValueKind.String)
-        {
-            string?[] names = [.. choices.EnumerateArray().Where(choice => choice.ValueKind == JsonValueKind.String).Select(choice => choice.GetString())];
-            if (names.Length > 0 && !names.Contains(value.GetString(), StringComparer.OrdinalIgnoreCase))
-            {
-                problems.Add($"'{path}' must be one of: {string.Join(", ", names)}.");
-            }
-
-            return;
-        }
 
         if (value.ValueKind == JsonValueKind.Object && schema.TryGetProperty("properties", out JsonElement properties)
             && properties.ValueKind == JsonValueKind.Object)

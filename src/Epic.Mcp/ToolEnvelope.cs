@@ -29,12 +29,12 @@ public static class ToolResults
     public static CallToolResult Error(string message) => new() { IsError = true, Content = [new TextContentBlock { Text = message }] };
 
     /// <summary>
-    /// Returns a failure for a call that was refused before its tool ran.
+    /// Returns a failure for a call whose current attempt was refused before it could commit.
     /// </summary>
     /// <param name="message">Caller-readable reason for the refusal.</param>
     /// <returns>
     /// An error result with one text block whose structured content states <c>writeOutcome: "Rejected"</c>, so a
-    /// caller that tracks writes knows nothing was committed.
+    /// caller can distinguish a refusal from an unknown outcome of this attempt.
     /// </returns>
     public static CallToolResult Rejected(string message) => new()
     {

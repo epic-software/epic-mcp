@@ -57,7 +57,7 @@ public sealed class ToolArgumentsTests
         "'workspaceId' must be a UUID string such as 3f2504e0-4f89-41d3-9a0c-0305e82c3301; got a number.")]
     [Arguments("""{"workspaceId":null,"verdict":"Accepted"}""",
         "'workspaceId' must be a UUID string such as 3f2504e0-4f89-41d3-9a0c-0305e82c3301, not null.")]
-    [Arguments("""{"workspaceId":"3f2504e0-4f89-41d3-9a0c-0305e82c3301","verdict":"Maybe"}""", "'verdict' must be one of: Accepted, Dismissed.")]
+    [Arguments("""{"workspaceId":"3f2504e0-4f89-41d3-9a0c-0305e82c3301","verdict":true}""", "'verdict' must be a string; got a boolean.")]
     [Arguments("""{"workspace_id":"3f2504e0-4f89-41d3-9a0c-0305e82c3301","verdict":"Accepted"}""",
         "'workspaceId' is required. 'workspace_id' is not a parameter of this tool. Its parameters are: workspaceId, pageSize, includeClosed, verdict, note, request, paths.")]
     [Arguments("""{"workspaceId":"3f2504e0-4f89-41d3-9a0c-0305e82c3301","verdict":"Accepted","pageSize":"many"}""",
@@ -95,6 +95,8 @@ public sealed class ToolArgumentsTests
     [Arguments("""{"workspaceId":"3f2504e0-4f89-41d3-9a0c-0305e82c3301","verdict":"Accepted"}""")]
     [Arguments("""{"workspaceId":"3F2504E0-4F89-41D3-9A0C-0305E82C3301","verdict":"dismissed"}""")]
     [Arguments("""{"workspaceId":"3f2504e0-4f89-41d3-9a0c-0305e82c3301","verdict":1}""")]
+    [Arguments("""{"workspaceId":"3f2504e0-4f89-41d3-9a0c-0305e82c3301","verdict":" Dismissed "}""")]
+    [Arguments("""{"workspaceId":"3f2504e0-4f89-41d3-9a0c-0305e82c3301","verdict":"1"}""")]
     [Arguments("""{"workspaceId":"3f2504e0-4f89-41d3-9a0c-0305e82c3301","verdict":"Accepted","pageSize":"25","includeClosed":true}""")]
     [Arguments("""{"workspaceId":"3f2504e0-4f89-41d3-9a0c-0305e82c3301","verdict":"Accepted","pageSize":null,"note":null,"request":null,"paths":null}""")]
     [Arguments("""{"workspaceId":"3f2504e0-4f89-41d3-9a0c-0305e82c3301","verdict":"Accepted","request":{"line":7,"unknownMember":true,"embeds":5,"title":null}}""")]
@@ -148,7 +150,7 @@ public sealed class ToolArgumentsTests
     public async Task Validate_RejectedValue_IsNotRepeatedInTheProblem()
     {
         // Arrange
-        const string arguments = """{"workspaceId":"secret-token-value","verdict":"secret-verdict","surprise":"secret-extra"}""";
+        const string arguments = """{"workspaceId":"secret-token-value","verdict":{"value":"secret-verdict"},"surprise":"secret-extra"}""";
 
         // Act
         IReadOnlyList<string> actual = Sut(Schema, arguments);

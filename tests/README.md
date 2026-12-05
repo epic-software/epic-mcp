@@ -58,6 +58,8 @@
 
 ## Host and workspace contracts
 
+- `mcp-app-only-tools` keeps app-only tools out of discovery and refuses their direct calls for clients that do not advertise MCP Apps support. Clients with support receive the declared model and app visibility. Visibility does not grant capabilities. [Visibility tests](Epic.UnitTests/AppToolVisibilityTests.cs) · [Wire contracts](Epic.ContractTests/ToolBoundaryTests.cs)
+- `mcp-argument-errors` reports correctable argument shape failures before dispatch without repeating values. Calls compatible with the binder, including alternate enum spellings the converter accepts, reach the tool. A pre-dispatch refusal carries the Rejected outcome unless the tool declares a structured output schema. Unknown tools keep the SDK protocol error. [Argument tests](Epic.UnitTests/ToolArgumentsTests.cs) · [Wire contracts](Epic.ContractTests/ToolBoundaryTests.cs)
 - The HTTP UI uses the single loopback endpoint selected by its host setting. Published tests cover inherited listener configuration.
 - The registered Workspace open and create tools pass request cancellation through to registration storage.
 - Workspace catalog access reports database read failures as unavailable and identifies invalid retained registrations separately. Reviews translates both to its unavailable outcome.

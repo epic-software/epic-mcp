@@ -1,5 +1,4 @@
 using System.ComponentModel;
-using System.Text.Json;
 using Epic.Index;
 using Epic.Index.Domain;
 using Epic.Mcp;
@@ -65,17 +64,11 @@ internal sealed partial class IndexTools
                 folderId, fileName, contentBase64, title, executiveSummary, cancellationToken)),
             DossierWriteFailure);
 
-    private static CallToolResult DossierWriteFailure(string message, Exception error)
-    {
-        CallToolResult result = ToolResults.Error(message);
-        // Only a known refusal establishes that a newly attempted write could not have committed.
-        if (error is CapabilityDeniedException or OperationBudgetExceededException or ArgumentException or FormatException or IndexConflictException)
-        {
-            result.StructuredContent = JsonSerializer.SerializeToElement(new { writeOutcome = "Rejected" }, ModuleContract.Json);
-        }
-
-        return result;
-    }
+    // Keep an unknown write outcome distinct from a definite refusal of the current attempt.
+    private static CallToolResult DossierWriteFailure(string message, Exception error) =>
+        error is CapabilityDeniedException or OperationBudgetExceededException or ArgumentException or FormatException or IndexConflictException
+            ? ToolResults.Rejected(message)
+            : ToolResults.Error(message);
 
     /// <summary>
     /// Returns authored Markdown and embed positions so editing preserves evidence links.

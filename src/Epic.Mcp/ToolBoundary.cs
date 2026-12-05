@@ -10,8 +10,8 @@ namespace Epic.Mcp;
 /// <remarks>
 /// Two rules hold for every module. A tool declared for the app view alone is neither listed to nor callable by
 /// a client that did not declare MCP Apps support, because such a client hands every listed tool to the model.
-/// Arguments that break the tool's input schema are answered with the reason, so the caller can correct them;
-/// the tool does not run and no operation permit is consumed.
+/// The filter reports missing or unknown arguments and incompatible JSON types when it can identify them
+/// before binding. These calls do not run the tool or consume an operation permit.
 /// </remarks>
 public static class ToolBoundary
 {
