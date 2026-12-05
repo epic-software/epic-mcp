@@ -213,7 +213,7 @@ export function IndexApp({ gateway, workspaceScope }: { gateway: IndexGateway; w
         const retry = attempt.status === "failed" ? attempt.request : undefined
         setUploadRetries(current => {
           const next = new Map(current)
-          if (retry) next.set(key, retry)
+          if (retry !== undefined) next.set(key, retry)
           else next.delete(key)
           return next
         })
