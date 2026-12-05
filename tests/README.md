@@ -40,7 +40,7 @@
 
 ## Index SQL query contract
 
-- Dossier activity reads use the requested limit and an exclusive sequence cursor, with attachments from each saved revision in filename and document identity order.
+- Dossier activity reads use the requested limit and an exclusive sequence cursor. The browser validates non-null activity timestamps before formatting them, with null reserved for unknown dates. Activity reads retain attachments from each saved revision in filename and document identity order.
 - Source lookups must search by revision identity so their cost follows the requested window instead of every attachment in the index. Workspace and index filters retain ownership checks.
 - Nonempty activity windows use five database reads, including workspace and head lookup. A cursor before the first revision uses only those two lookups.
 - [Index query checks](Epic.ContractTests/IndexQueryTests.cs) verify these rules for full, limited, older and empty windows against SQLite query plans.

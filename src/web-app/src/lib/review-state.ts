@@ -121,12 +121,20 @@ export function createReviewState() {
     },
     finding(detail: FindingDetail) {
       const owned = structuredClone(detail)
+      const previous = state.findingDetails[owned.summary.id]
+      const history = owned.publicationHistoryUnavailable
+      const commentHistory = history?.comments ? previous?.comments ?? [] : owned.comments
+      const issueHistory = history?.issues ? previous?.issues ?? [] : owned.issues
       const known = Object.values(state.comments).filter(comment => comment.findingId === owned.summary.id)
-      const comments = [...new Map([...(owned.comments ?? []), ...known].map(comment => [comment.operationKey, comment])).values()]
-      const knownIssues = Object.values(state.issues).filter(issue => issue.findingId === owned.summary.id)
-      const issues = [...new Map([...knownIssues, ...(owned.issues ?? []), ...knownIssues.filter(issue => issue.status === "Opened")].map(issue => [issue.operationKey, issue])).values()]
-      update({ findingDetails: { ...state.findingDetails, [owned.summary.id]: { ...owned, summary: findingSummary(owned.summary),
-        ...(comments.length ? { comments } : {}), ...(issues.length ? { issues } : {}) } } })
+      const comments = [...new Map([...commentHistory, ...known].map(comment => [comment.operationKey, comment])).values()]
+      const issueReceipts = { ...state.issues }
+      for (const issue of owned.issues) {
+        if (issue.status === "Opened") issueReceipts[issue.operationKey] = issue
+      }
+      const knownIssues = Object.values(issueReceipts).filter(issue => issue.findingId === owned.summary.id)
+      const issues = [...new Map([...knownIssues, ...issueHistory, ...knownIssues.filter(issue => issue.status === "Opened")].map(issue => [issue.operationKey, issue])).values()]
+      update({ issues: issueReceipts,
+        findingDetails: { ...state.findingDetails, [owned.summary.id]: { ...owned, summary: findingSummary(owned.summary), comments, issues } } })
     },
     issueOpened(receipt: FindingIssueReceipt) {
       const owned = structuredClone(receipt)

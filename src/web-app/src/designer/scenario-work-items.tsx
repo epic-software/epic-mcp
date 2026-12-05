@@ -8,12 +8,8 @@ import { Label } from "@/components/ui/label"
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select"
 import { openProviderLink } from "@/lib/mcp-workspace-gateway"
 import { callDesigner, useDesignerData } from "./designer-gateway"
+import type { WorkItem, WorkItemReference } from "./designer-payloads"
 import type { ScenarioScope } from "./scenario-model"
-
-type WorkItem = { displayKey: string; title: string; url: string; organization: string }
-export type WorkItemReference = { referenceId: string; item?: WorkItem | null }
-type WorkItemLinks = { references: WorkItemReference[] }
-type WorkItemProviders = { connections: { id: string; provider: string; serviceUrl: string }[] }
 
 function WorkItemLink({ app, item }: { app: App; item: WorkItem }) {
   const url = externalHttpUrl(item.url)
@@ -38,8 +34,8 @@ export function ReferencedWorkItems({ app, references }: { app: App; references?
 
 export function useScenarioWorkItems(app: App, scope: ScenarioScope, scenarioId: string, enabled: boolean) {
   const args = { ...scope, scenarioId }
-  const [result, setResult] = useDesignerData<WorkItemLinks>(app, "designer_scenario_work_item_list", args, { enabled })
-  const [providers] = useDesignerData<WorkItemProviders>(app, "designer_work_item_provider_list", { workspaceId: scope.workspaceId }, { enabled })
+  const [result, setResult] = useDesignerData(app, "designer_scenario_work_item_list", args, { enabled })
+  const [providers] = useDesignerData(app, "designer_work_item_provider_list", { workspaceId: scope.workspaceId }, { enabled })
   const connections = providers?.data?.connections ?? []
   const [selectedConnection, setSelectedConnection] = useState("")
   const providerConnectionId = selectedConnection || (connections.length === 1 ? connections[0].id : "")
@@ -68,7 +64,7 @@ export function useScenarioWorkItems(app: App, scope: ScenarioScope, scenarioId:
     if (!result?.data || !providerConnectionId || !locator.trim()) return
     const previous = result.data.references
     await save(async () => {
-      const reference = await callDesigner<WorkItemReference>(app, "designer_scenario_work_item_link", { ...args, providerConnectionId, locator })
+      const reference = await callDesigner(app, "designer_scenario_work_item_link", { ...args, providerConnectionId, locator })
       setLocator("")
       if (previous.some(row => row.referenceId === reference.referenceId)) {
         setResult(current => ({ data: { references: (current?.data?.references ?? previous)
@@ -78,7 +74,7 @@ export function useScenarioWorkItems(app: App, scope: ScenarioScope, scenarioId:
 
       // Only the service can place a new row among references with unavailable metadata.
       try {
-        setResult({ data: await callDesigner<WorkItemLinks>(app, "designer_scenario_work_item_list", args) })
+        setResult({ data: await callDesigner(app, "designer_scenario_work_item_list", args) })
       } catch {
         setError("Work item linked. Refresh Designer to reload the list.")
       }

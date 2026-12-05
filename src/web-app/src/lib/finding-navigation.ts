@@ -147,6 +147,7 @@ export function reviewRows(
     )
     .map((finding) => ({
       hasPostedComment: finding.hasPostedComment,
+      publicationHistoryUnavailable: finding.publicationHistoryUnavailable,
       commentPublications: model.commentPublications?.filter(comment => comment.findingId === finding.id),
       ...(model.issuePublications ? { issuePublications: model.issuePublications.filter(issue => issue.findingId === finding.id) } : {}),
       id: finding.id,
@@ -214,8 +215,9 @@ export function filterReviewRows(
 }
 
 export function reviewPublicationStatus(row: ReviewRowViewModel) {
-  return row.hasPostedComment || row.commentPublications?.some(comment => comment.status === "Posted")
-    ? "Posted" : row.remark?.publicationStatus ?? "Not posted"
+  if (row.hasPostedComment || row.commentPublications?.some(comment => comment.status === "Posted")) return "Posted"
+  if (row.publicationHistoryUnavailable?.comments) return "History unavailable"
+  return row.remark?.publicationStatus ?? "Not posted"
 }
 
 const toneOrder = { critical: 0, high: 1, medium: 2, low: 3, neutral: 4 }

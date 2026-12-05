@@ -1,0 +1,50 @@
+import { useState } from "react"
+import { DossierPanel } from "@epic/index-ui/dossier-panel.tsx"
+import { newDossier, type DossierDraft, type DossierRead } from "@epic/index-ui/dossier-model.ts"
+import type { IndexGateway } from "@epic/index-ui/gateway.ts"
+import { catalog, index, indexes, workspace } from "./index-data"
+
+const navigation = { current: workspace, workspaces: [workspace], onSelect() {} }
+const emptyDraft = newDossier()
+export const initialDraft: DossierDraft = { ...emptyDraft, title: "Design", executiveSummary: "Summary",
+  mainPage: { ...emptyDraft.mainPage, title: "Overview", markdown: "Body" } }
+export const dossierEntry = (draft: DossierDraft) => ({ id: draft.dossierId, revisionId: draft.revisionId, title: draft.title, description: draft.description })
+
+// One dossier whose first read after the first save fails.
+function createDossierFixture() {
+  let draft = initialDraft
+  let failRead = false
+  const saves: (string | null)[] = []
+  const entry = () => dossierEntry(draft)
+  const gateway = {
+    async call(operation: string, args: Record<string, unknown> = {}) {
+      if (operation === "dossiers") return { dossiers: [entry()] }
+      if (operation === "dossierEdit") return { ...draft, expectedRevisionId: draft.revisionId }
+      if (operation === "dossierSave") {
+        const next = args.draft as DossierDraft
+        if (next.expectedRevisionId !== draft.revisionId) throw new Error("Stale revision")
+        saves.push(next.expectedRevisionId)
+        draft = next
+        failRead = saves.length === 1
+        return entry()
+      }
+      if (operation === "dossier") {
+        if (failRead) { failRead = false; throw new Error("Read unavailable") }
+        return { dossier: entry(), executiveSummary: draft.executiveSummary,
+          mainPage: { ...draft.mainPage, revisionId: draft.revisionId, statements: [] }, subpages: [], sources: [] } satisfies DossierRead
+      }
+      throw new Error("Unexpected operation " + operation)
+    },
+    canMessage: false, requestSummary: async () => {}, openLink: async () => {},
+  } as unknown as IndexGateway
+  return { gateway, saves }
+}
+
+export function Dossier() {
+  const [{ gateway, saves }] = useState(createDossierFixture)
+  return <><DossierPanel sidebar={null} workspace={workspace} workspaceNavigation={navigation}
+    activeIndex={index} indexes={indexes} catalog={catalog} gateway={gateway}
+    onHome={() => {}} onIndex={() => {}} onSources={() => {}} refreshCatalog={async () => {}} />
+    <button onClick={() => document.querySelector("output")!.textContent = JSON.stringify(saves)}>Inspect saves</button>
+    <output aria-label="Saved baselines" /></>
+}

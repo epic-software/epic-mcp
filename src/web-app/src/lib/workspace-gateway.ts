@@ -95,7 +95,8 @@ export interface PullRequestReviewDetails {
 }
 
 
-export type SettingsValues = Record<string, string | boolean | null>
+// The owner of a settings page decides what its values are; the form narrows each value where it uses it.
+export type SettingsValues = Record<string, unknown>
 export interface SettingsFieldDefinition {
   id: string
   label: string

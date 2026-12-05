@@ -1,4 +1,4 @@
-import { useId, useRef, useState } from "react"
+import { useId, useRef, useState, useTransition } from "react"
 import { Check, ChevronDown, ChevronLeft, ChevronRight, ExternalLink, ListPlus, Pencil, Send } from "lucide-react"
 import { Markdown } from "@epic/web-ui/components/markdown"
 
@@ -11,30 +11,33 @@ import { DropdownMenu, DropdownMenuCheckboxItem, DropdownMenuContent, DropdownMe
 import { Input } from "@/components/ui/input"
 import { Label } from "@/components/ui/label"
 import { Textarea } from "@/components/ui/textarea"
+import { useExternalLink } from "@/hooks/use-external-link"
 import { excerptLineLabel, findingCommentBody, findingCommentPlacement, findingSourceUrl, type CommentIncludes } from "@/lib/finding-comment"
 import type { FindingCommentReceipt, PostFindingComment } from "@/lib/review-contracts"
 import { primaryCodeExcerpt } from "@/lib/finding-navigation"
 import type { ConcernContentRevisionViewModel, ReviewRowViewModel } from "@/viewmodels/findings"
 
-export function FindingQuickviewComment({ row, initialContent, openLink, onPostComment }: {
+export function FindingQuickviewComment({ row, initialContent, openLink, onPostComment, onReadHistory }: {
   row: ReviewRowViewModel
   initialContent?: ConcernContentRevisionViewModel
+  onReadHistory: () => Promise<void>
   openLink: (url: string) => Promise<void>
   onPostComment: (command: PostFindingComment) => Promise<FindingCommentReceipt>
 }) {
   const [showInitial, setShowInitial] = useState(false)
   const hasPreviousVersion = initialContent !== undefined && initialContent.id !== row.content.id
   const content = showInitial && hasPreviousVersion ? initialContent : row.content
-  return <FindingCommentVersion key={content.id} row={row} content={content} openLink={openLink} onPostComment={onPostComment}
+  return <FindingCommentVersion key={content.id} row={row} content={content} openLink={openLink} onPostComment={onPostComment} onReadHistory={onReadHistory}
     versionLabel={showInitial ? "Initial version" : "Current version"}
     previousDisabled={showInitial || !hasPreviousVersion}
     nextDisabled={!showInitial}
     onPrevious={() => setShowInitial(true)} onNext={() => setShowInitial(false)} />
 }
 
-function FindingCommentVersion({ row, content, openLink, onPostComment, versionLabel, previousDisabled, nextDisabled, onPrevious, onNext }: {
+function FindingCommentVersion({ row, content, openLink, onPostComment, onReadHistory, versionLabel, previousDisabled, nextDisabled, onPrevious, onNext }: {
   row: ReviewRowViewModel
   content: ConcernContentRevisionViewModel
+  onReadHistory: () => Promise<void>
   openLink: (url: string) => Promise<void>
   onPostComment: (command: PostFindingComment) => Promise<FindingCommentReceipt>
   versionLabel: string
@@ -47,13 +50,15 @@ function FindingCommentVersion({ row, content, openLink, onPostComment, versionL
   const headingId = useId()
   const postingId = useId()
   const [advanced, setAdvanced] = useState(false)
-  const [blockedLink, setBlockedLink] = useState(false)
-  const [blockedPullRequest, setBlockedPullRequest] = useState(false)
+  const sourceLink = useExternalLink(openLink)
+  const pullRequestLink = useExternalLink(openLink)
   const [editing, setEditing] = useState(false)
   const [posting, setPosting] = useState(false)
   const postingRef = useRef(false)
   const [attempt, setAttempt] = useState<{ command: PostFindingComment; receipt?: FindingCommentReceipt } | null>(null)
   const [postingError, setPostingError] = useState("")
+  const [checkingHistory, checkHistory] = useTransition()
+  const [historyReadFailed, setHistoryReadFailed] = useState(false)
   const excerpt = primaryCodeExcerpt(content)
   const currentRemark = content.id === row.content.id ? row.remark : null
   const [lines, setLines] = useState(excerpt ? currentRemark?.lineLabel || excerptLineLabel(excerpt) : "")
@@ -73,9 +78,12 @@ function FindingCommentVersion({ row, content, openLink, onPostComment, versionL
   const outcome = attempt?.command.body === body && JSON.stringify(attempt.command.placement) === JSON.stringify(placement) ? attempt.receipt : matching
   const posted = outcome?.status === "Posted"
   const hasPullRequest = row.owner.pullRequestNumber !== null
+  const needsHistory = row.publicationHistoryUnavailable?.comments && !posted && !uncertain
+  const canPost = hasPullRequest && !posting && !posted && !backendUncertain
+    && (Boolean(uncertain) || (!needsHistory && !lineError && Boolean(commentText.trim()) && body.length <= 65000))
 
   async function postComment() {
-    if (backendUncertain || postingRef.current || posted || !hasPullRequest || (!uncertain && (lineError || !commentText.trim() || body.length > 65000))) return
+    if (!canPost || postingRef.current) return
     const command: PostFindingComment = uncertain ? {
       findingId: uncertain.findingId, revisionId: uncertain.revisionId, operationKey: uncertain.operationKey,
       body: uncertain.body, placement: uncertain.placement,
@@ -163,7 +171,7 @@ function FindingCommentVersion({ row, content, openLink, onPostComment, versionL
             </DropdownMenuCheckboxItem>)}
           </DropdownMenuContent>
         </DropdownMenu>
-        <Button type="button" disabled={Boolean(backendUncertain) || posting || posted || !hasPullRequest || (!uncertain && (Boolean(lineError) || !commentText.trim() || body.length > 65000))}
+        <Button type="button" disabled={!canPost}
           onClick={() => void postComment()} aria-describedby={postingId}
           className="h-10 border border-emerald-600 bg-emerald-700 px-4 font-semibold text-white hover:bg-emerald-800 disabled:opacity-60">
           <Send aria-hidden="true" className="size-4" />
@@ -176,24 +184,28 @@ function FindingCommentVersion({ row, content, openLink, onPostComment, versionL
       {posted ? "Comment posted to PR. This receipt records publication. Open the pull request for current thread status." : !hasPullRequest ? "This Finding has no pull request." : backendUncertain
         ? "Posting may have completed. Check the pull request for this exact comment. Epic cannot confirm this attempt automatically and will not send it again."
         : uncertain ? "Publication is unconfirmed. Check the saved receipt using the same operation."
+        : needsHistory ? historyReadFailed ? "Could not reload comment history. Try again." : "Comment history is unavailable. Check it before posting."
         : "Leave Lines blank to post a general PR comment."}
     </p>
+    {hasPullRequest && needsHistory && <Button type="button" variant="outline" disabled={checkingHistory} onClick={() => {
+      setHistoryReadFailed(false)
+      checkHistory(async () => {
+        try { await onReadHistory() } catch { setHistoryReadFailed(true) }
+      })
+    }}>{checkingHistory ? "Checking comment history..." : "Retry comment history"}</Button>}
     {backendUncertain && pullRequestUrl && <div className="space-y-2">
-      <Button type="button" variant="outline" onClick={async () => {
-        setBlockedPullRequest(false)
-        try { await openLink(pullRequestUrl) } catch { setBlockedPullRequest(true) }
-      }}><ExternalLink aria-hidden="true" />Open pull request</Button>
-      {blockedPullRequest && <ExternalLinkFallback url={pullRequestUrl} />}
+      <Button type="button" variant="outline" onClick={() => pullRequestLink.open(pullRequestUrl)}><ExternalLink aria-hidden="true" />Open pull request</Button>
+      {pullRequestLink.blockedUrl !== null && <ExternalLinkFallback url={pullRequestUrl} />}
     </div>}
     {(postingError || outcome?.status === "Rejected" || outcome?.status === "Uncertain") && <p role="alert" className="text-xs text-destructive">{postingError || outcome?.message}</p>}
     {body.length > 65000 && <p role="alert" className="text-xs text-destructive">A PR comment must contain at most 65000 characters.</p>}
     {excerpt && <div className="min-w-0 space-y-2">
       {sourceUrl ? <Button type="button" variant="link" className="h-auto max-w-full justify-start p-0 text-left text-xs whitespace-normal text-foreground underline underline-offset-4"
-        onClick={async () => { setBlockedLink(false); try { await openLink(sourceUrl) } catch { setBlockedLink(true) } }}>
+        onClick={() => sourceLink.open(sourceUrl)}>
         <ExternalLink aria-hidden="true" className="size-4 shrink-0" />
         <span className="min-w-0 wrap-anywhere">{excerpt.path}{excerpt.firstLine !== null && `:${excerpt.firstLine} to ${excerpt.firstLine + excerpt.lines.length - 1}`}</span>
       </Button> : <p className="wrap-anywhere text-xs text-muted-foreground">{excerpt.path}{excerpt.firstLine !== null && `:${excerpt.firstLine} to ${excerpt.firstLine + excerpt.lines.length - 1}`}</p>}
-      {blockedLink && sourceUrl && <ExternalLinkFallback url={sourceUrl} />}
+      {sourceLink.blockedUrl !== null && sourceUrl && <ExternalLinkFallback url={sourceUrl} />}
     </div>}
   </section>
 }

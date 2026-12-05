@@ -609,18 +609,19 @@ test("Designer lets users select the full excerpt when the embedded launcher blo
     designer_scenario_list: { scenarios: [{ id: "order", title: "Handle order", version: 0, processFlowId: "flow",
       narrative: { businessPurpose: "Handle an order.", startingFacts: { preconditions: [], assumptions: [] },
         interaction: { participant: "Sales", trigger: "Receive order", informationUsed: [], actions: [] },
-        successfulOutcome: [], alternativeOutcomes: [], openQuestions: [], sourceSections: "" } }] },
+        successfulOutcome: [], alternativeOutcomes: [], openQuestions: [], sourceSections: "", placement: null, processDiagram: null } }] },
     designer_scenario_trace: {
-      flows: [{ id: "flow", name: "Order" }],
+      flows: [{ id: "flow", name: "Order", parentFlowId: null, position: null }],
       steps: [{ id: "step", processFlowId: "flow", label: "Read order", position: 0 }],
       requirements: [{ stepId: "step", requirement: { id: "ORDER-01", description: "Handle the order." }, latestUpdates: [{
         id: "update", source: { repositoryName: "Orders" }, assessment: "Implemented", summary: "Reads the order.",
         baseline: { refName: "refs/heads/main", scannedHeadCommit: "1".repeat(40), scannedAtUtc: "2026-11-28T11:00:00Z" },
+        gaps: null, earlierRequirementWording: false, earlierStepWording: false,
       }] }],
       evidenceUnavailable: false,
       requirementWorkItems: {},
     },
-    designer_implementation_update_read: { locations: [{ relativePath: path, startLine: 1, endLine: 502,
+    designer_implementation_update_read: { locations: [{ relativePath: path, archiveEntryPath: null, startLine: 1, endLine: 502,
       lastChangedCommit: "2".repeat(40), explanation: "The complete handler.", excerpt }] },
   }
 

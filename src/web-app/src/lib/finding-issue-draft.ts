@@ -8,7 +8,7 @@ export interface IssueDraftSource {
   findingId: string
   content: ConcernContentRevisionViewModel
   readTarget(id: string): Promise<FindingIssueTarget>
-  readAttempts(id: string): Promise<readonly FindingIssueReceipt[]>
+  readAttempts(id: string, signal?: AbortSignal): Promise<readonly FindingIssueReceipt[]>
   publish(command: OpenFindingIssue): Promise<FindingIssueReceipt>
   remember(command: OpenFindingIssue | null): void
   previous: OpenFindingIssue | null
@@ -30,6 +30,7 @@ export function createFindingIssueDraft(source: IssueDraftSource) {
   let followedOperationKey: string | null = null
   let rejected: OpenFindingIssue | null = null
   let generation = 0
+  let historyRead: AbortController | undefined
   const listeners = new Set<() => void>()
   let state: State = { phase: "closed", target: null, repositoryUrl: null, title: findingIssueTitle(source.content),
     body: findingIssueBody(source.content), confirmed: false, message: "", issue: null }
@@ -73,12 +74,36 @@ export function createFindingIssueDraft(source: IssueDraftSource) {
     set({ phase: "uncertain", repositoryUrl: receipt.repositoryUrl ?? state.target?.webUrl ?? state.repositoryUrl,
       message: receipt.message ?? unknown })
   }
-  async function start(receipts: readonly FindingIssueReceipt[]) {
+  function cancelHistoryRead() {
+    historyRead?.abort()
+    historyRead = undefined
+  }
+  async function readHistory() {
+    cancelHistoryRead()
+    const controller = new AbortController()
+    historyRead = controller
+    try {
+      return await source.readAttempts(source.findingId, controller.signal)
+    } finally {
+      if (historyRead === controller) historyRead = undefined
+    }
+  }
+  async function reloadIssueHistory() {
+    const current = ++generation
+    set({ phase: "loading", message: "" })
+    try {
+      const receipts = await readHistory()
+      if (current === generation) await start(receipts)
+    } catch {
+      if (current === generation) set({ phase: "unavailable", message: "Issue history is unavailable. Try again before opening an issue." })
+    }
+  }
+  async function start(receipts: readonly FindingIssueReceipt[], historyUnavailable = false) {
     const success = receipts.find(receipt => receipt.status === "Opened")
     if (success) return opened(success)
     const pending = receipts.find(receipt => receipt.status === "Uncertain")
     if (pending) await apply(pending)
-    if (!attempt && !followedOperationKey) return loadTarget()
+    if (!attempt && !followedOperationKey) return historyUnavailable ? reloadIssueHistory() : loadTarget()
     if (attempt) set({ phase: "uncertain", title: attempt.title, body: attempt.body, message: unknown })
     else if (!pending) set({ phase: "uncertain", message: unknown })
     await check()
@@ -96,7 +121,7 @@ export function createFindingIssueDraft(source: IssueDraftSource) {
     const current = ++generation
     set({ phase: "loading", message: "Checking the recorded attempt..." })
     try {
-      const receipts = await source.readAttempts(source.findingId)
+      const receipts = await readHistory()
       if (current !== generation) return
       const receipt = receipts.find(item => item.status === "Opened") ?? receipts.find(item => item.operationKey === operationKey)
       if (receipt) return apply(receipt)
@@ -150,6 +175,12 @@ export function createFindingIssueDraft(source: IssueDraftSource) {
   return { subscribe(listener: () => void) { listeners.add(listener); return () => { listeners.delete(listener) } },
     snapshot: () => state, canSubmit, canRetry: () => state.phase === "uncertain" && attempt !== null, start, check, retry, submit,
     edit(next: Partial<Pick<State, "title" | "body" | "confirmed">>) { if (state.phase === "draft") set(next) },
-    close() { if (state.phase !== "sending") { generation++; set({ phase: "closed" }) } },
+    cancelHistoryRead,
+    close() {
+      if (state.phase === "sending") return
+      generation++
+      cancelHistoryRead()
+      set({ phase: "closed" })
+    },
   }
 }

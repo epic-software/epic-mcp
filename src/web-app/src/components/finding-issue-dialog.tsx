@@ -1,5 +1,6 @@
-import { useEffect, useMemo, useRef, useState, useSyncExternalStore } from "react"
+import { useEffect, useMemo, useRef, useSyncExternalStore } from "react"
 import { ExternalLinkFallback } from "@epic/web-ui/components/external-link-fallback"
+import { useExternalLink } from "@/hooks/use-external-link"
 import { Button } from "@/components/ui/button"
 import { Dialog, DialogClose, DialogContent, DialogDescription, DialogTitle, DialogTrigger } from "@/components/ui/dialog"
 import { Input } from "@/components/ui/input"
@@ -13,7 +14,7 @@ export interface FindingIssueActions {
   receipts: readonly FindingIssueReceipt[]
   onReadIssueTarget(id: string): Promise<FindingIssueTarget>
   onOpenIssue(command: OpenFindingIssue): Promise<FindingIssueReceipt>
-  onReadIssueAttempts(id: string): Promise<readonly FindingIssueReceipt[]>
+  onReadIssueAttempts(id: string, signal?: AbortSignal): Promise<readonly FindingIssueReceipt[]>
 }
 
 const audience = { Private: "People with access to this repository", Internal: "Enterprise members", Public: "Everyone" }
@@ -22,7 +23,7 @@ export function FindingIssueDialog(props: FindingIssueActions & { detail: Findin
   const { detail, receipts } = props
   const latest = useRef(props)
   useEffect(() => { latest.current = props })
-  const [blockedLink, setBlockedLink] = useState("")
+  const link = useExternalLink(props.openLink)
   const title = useRef<HTMLInputElement>(null)
   const result = useRef<HTMLParagraphElement>(null)
   const draft = useMemo(() => {
@@ -30,7 +31,7 @@ export function FindingIssueDialog(props: FindingIssueActions & { detail: Findin
     let previous: OpenFindingIssue | null = null
     try { previous = JSON.parse(sessionStorage.getItem(key) ?? "null") } catch { /* Storage is optional in embedded hosts. */ }
     return createFindingIssueDraft({ findingId: detail.finding.id, content: detail.content, previous,
-      readTarget: id => latest.current.onReadIssueTarget(id), readAttempts: id => latest.current.onReadIssueAttempts(id),
+      readTarget: id => latest.current.onReadIssueTarget(id), readAttempts: (id, signal) => latest.current.onReadIssueAttempts(id, signal),
       publish: command => latest.current.onOpenIssue(command),
       remember(command) {
         try {
@@ -40,23 +41,22 @@ export function FindingIssueDialog(props: FindingIssueActions & { detail: Findin
       },
     })
   }, [detail.finding.id, detail.content.id])
+  useEffect(() => draft.cancelHistoryRead, [draft])
   const state = useSyncExternalStore(draft.subscribe, draft.snapshot)
   const sending = state.phase === "sending"
   const repositoryUrl = state.repositoryUrl ?? state.target?.webUrl
   const form = state.phase === "draft" || sending
+  const historyUnavailable = detail.finding.publicationHistoryUnavailable?.issues === true
   const existing = receipts.find(item => item.status === "Opened")?.issue ?? state.issue
   useEffect(() => {
     if (state.phase === "draft") title.current?.focus()
     if (state.phase === "opened") result.current?.focus()
   }, [state.phase])
-  async function openLink(url: string) {
-    try { await props.openLink(url) } catch { setBlockedLink(url) }
-  }
   return <Dialog open={state.phase !== "closed"} onOpenChange={open => {
-    if (open) { setBlockedLink(""); void draft.start(receipts) }
+    if (open) { link.clear(); void draft.start(receipts, historyUnavailable) }
     else draft.close()
   }}>
-    <DialogTrigger asChild><Button size="sm">{existing ? "View issue #" + existing.number : "Open issue"}</Button></DialogTrigger>
+    <DialogTrigger asChild><Button size="sm">{existing ? "View issue #" + existing.number : historyUnavailable ? "Check issue history" : "Open issue"}</Button></DialogTrigger>
     <DialogContent showCloseButton={false} className="max-h-[90dvh] overflow-y-auto">
       <DialogTitle>GitHub issue</DialogTitle>
       <DialogDescription>{state.target ? state.target.repositoryName : "Issue publication for this Finding"}</DialogDescription>
@@ -69,14 +69,17 @@ export function FindingIssueDialog(props: FindingIssueActions & { detail: Findin
         {(findingIssueTitleError(state.title) || findingIssueBodyError(state.body)) && <p role="alert">{findingIssueTitleError(state.title) || findingIssueBodyError(state.body)}</p>}
         {state.target?.visibility === "Public" && <label><input type="checkbox" disabled={sending} checked={state.confirmed}
           onChange={e => draft.edit({ confirmed: e.target.checked })} /> I confirm everyone can read this issue.</label>}
-        <Button disabled={!draft.canSubmit()} onClick={() => void draft.submit()}>{sending ? "Publishing..." : "Publish issue"}</Button>
+        {historyUnavailable && <p role="status">Issue history is unavailable. Check it before publishing.</p>}
+        <Button disabled={historyUnavailable || !draft.canSubmit()} onClick={() => void draft.submit()}>{sending ? "Publishing..." : "Publish issue"}</Button>
       </>}
+      {historyUnavailable && (state.phase === "unavailable" || state.phase === "draft") &&
+        <Button variant="outline" onClick={() => void draft.start(receipts, historyUnavailable)}>Retry issue history</Button>}
       {state.phase === "uncertain" && <><Button onClick={() => void draft.check()}>Check attempt</Button>
         {draft.canRetry() && <Button variant="outline" onClick={() => void draft.retry()}>Retry same attempt</Button>}
-        {repositoryUrl && <Button variant="outline" onClick={() => void openLink(repositoryUrl)}>Open repository</Button>}</>}
+        {repositoryUrl && <Button variant="outline" onClick={() => void link.open(repositoryUrl)}>Open repository</Button>}</>}
       {state.phase === "opened" && state.issue && <><p tabIndex={-1} ref={result} role="status">Issue #{state.issue.number} opened.</p>
-        <Button onClick={() => void openLink(state.issue!.webUrl)}>View issue #{state.issue.number}</Button></>}
-      {blockedLink && <ExternalLinkFallback url={blockedLink} />}
+        <Button onClick={() => void link.open(state.issue!.webUrl)}>View issue #{state.issue.number}</Button></>}
+      {link.blockedUrl && <ExternalLinkFallback url={link.blockedUrl} />}
       <DialogClose asChild><Button disabled={sending} variant="outline">Close</Button></DialogClose>
     </DialogContent>
   </Dialog>

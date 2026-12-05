@@ -230,9 +230,9 @@ function DossierTarget({ target, scope, revisionId, gateway, onSource, hideTitle
     const args = { workspaceId, shortKey, dossierId, revisionId }
     function fail(failure: unknown) { if (!abort.signal.aborted) setError(failure instanceof Error ? failure.message : "Could not load dossier content.") }
     setError("")
-    if (pageId) void call<DossierPage>("dossierPage", { ...args, pageId }, abort.signal)
+    if (pageId) void call("dossierPage", { ...args, pageId }, abort.signal)
       .then((result) => { if (!abort.signal.aborted) setPage(result) }, fail)
-    else void call<{ markdown: string }>("dossierSource", { ...args, documentId }, abort.signal)
+    else void call("dossierSource", { ...args, documentId }, abort.signal)
       .then((result) => { if (!abort.signal.aborted) setMarkdown(result.markdown) }, fail)
     return () => abort.abort()
   }, [call, workspaceId, shortKey, dossierId, revisionId, pageId, documentId, attempt])
