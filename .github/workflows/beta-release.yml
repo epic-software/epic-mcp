@@ -19,11 +19,11 @@ jobs:
           - { runner: macos-15, rid: osx-arm64 }
     runs-on: ${{ matrix.runner }}
     steps:
-      - uses: actions/checkout@v4
-      - uses: actions/setup-dotnet@v4
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+      - uses: actions/setup-dotnet@67a3573c9a986a3f9c594539f4ab511d57bb3ce9 # v4.3.1
         with:
           global-json-file: global.json
-      - uses: actions/setup-node@v4
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4.4.0
         with:
           node-version: 24
       - name: Publish
@@ -53,7 +53,7 @@ jobs:
             if ($LASTEXITCODE) { exit $LASTEXITCODE }
           }
           (Get-FileHash $archive -Algorithm SHA256).Hash.ToLowerInvariant() | Set-Content "$archive.sha256" -NoNewline
-      - uses: actions/upload-artifact@v4
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
         with:
           name: package-${{ matrix.rid }}
           path: artifacts/release/*
@@ -67,14 +67,14 @@ jobs:
       contents: read
       id-token: write
     steps:
-      - uses: actions/checkout@v4
-      - uses: actions/setup-dotnet@v4
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+      - uses: actions/setup-dotnet@67a3573c9a986a3f9c594539f4ab511d57bb3ce9 # v4.3.1
         with:
           global-json-file: global.json
-      - uses: actions/setup-node@v4
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4.4.0
         with:
           node-version: 24
-      - uses: actions/download-artifact@v4
+      - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4.3.0
         with:
           name: package-win-x64
           path: artifacts/unsigned
@@ -106,9 +106,13 @@ jobs:
         run: |
           $root = (Resolve-Path artifacts/package).Path
           $catalog = Join-Path $root 'signing-targets.txt'
+          # The installer accepts one publisher. A bundle it would refuse must not be released.
+          $publisher = [regex]::Match((Get-Content -LiteralPath scripts/install.ps1 -Raw), "\`$publisher = '([^']+)'").Groups[1].Value
+          if (-not $publisher) { throw 'scripts/install.ps1 names no publisher.' }
           foreach ($path in Get-Content -LiteralPath $catalog) {
             $signature = Get-AuthenticodeSignature -LiteralPath (Join-Path $root $path)
             if ($signature.Status -ne 'Valid' -or -not $signature.TimeStamperCertificate) { throw "Invalid or untimestamped signature: $path ($($signature.Status))" }
+            if ($signature.SignerCertificate.Subject -cne $publisher) { throw "The installer accepts publisher '$publisher', but $path is signed by '$($signature.SignerCertificate.Subject)'. Update scripts/install.ps1 first." }
           }
           Remove-Item -LiteralPath $catalog
           node scripts/release/smoke-package.mjs $root
@@ -117,7 +121,7 @@ jobs:
           $archive = Join-Path (Resolve-Path artifacts/signed) 'epic-win-x64.zip'
           Compress-Archive -Path "$root/*" -DestinationPath $archive
           (Get-FileHash $archive -Algorithm SHA256).Hash.ToLowerInvariant() | Set-Content "$archive.sha256" -NoNewline
-      - uses: actions/upload-artifact@v4
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
         with:
           name: signed-win-x64
           path: artifacts/signed/*
@@ -133,19 +137,19 @@ jobs:
     permissions:
       contents: read
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
         with:
           fetch-depth: 0
           persist-credentials: false
-      - uses: actions/setup-node@v4
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4.4.0
         with:
           node-version: 24
-      - uses: actions/download-artifact@v4
+      - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4.3.0
         with:
           path: release/unsigned
           pattern: package-*
           merge-multiple: true
-      - uses: actions/download-artifact@v4
+      - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4.3.0
         with:
           name: signed-win-x64
           path: release/signed

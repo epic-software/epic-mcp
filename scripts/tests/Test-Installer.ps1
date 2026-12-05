@@ -28,7 +28,8 @@ try {
   $env:CI = 'true'
   $bundle = Join-Path $root 'bundle.zip'
   Compress-Archive -Path (Join-Path $PackageRoot '*') -DestinationPath $bundle
-  $fixtureState = @{ Bundle = $bundle; Hash = ''; Version = ''; Downloads = 0; FailActivation = $false }
+  $fixtureState = @{ Bundle = $bundle; Hash = ''; Version = ''; Downloads = 0; FailActivation = $false
+    Unsigned = ''; Untimestamped = ''; OtherPublisher = ''; Verified = [Collections.Generic.List[string]]::new() }
   $fixtureState.Hash = (Get-FileHash -LiteralPath $bundle -Algorithm SHA256).Hash
   $fixtureState.Version = 'v0.0.1'
   $fixtureState.Downloads = 0
@@ -58,6 +59,24 @@ try {
     $fixtureState.Downloads++
     if ($Uri.EndsWith('.sha256')) { Set-Content -LiteralPath $OutFile -Value $fixtureState.Hash }
     else { Copy-Item -LiteralPath $fixtureState.Bundle -Destination $OutFile }
+  }
+  # Fixture packages are built here and are not signed. This stands in for the Windows signature check, like the
+  # download stand-ins above. Only a caller that defines the function before the installer starts can do that.
+  # It signs as the publisher the installer names, read from the installer the way the signing job reads it.
+  $expectedPublisher = [regex]::Match((Get-Content -LiteralPath $installer -Raw), "\`$publisher = '([^']+)'").Groups[1].Value
+  if (-not $expectedPublisher) { throw 'The installer names no publisher.' }
+  function Get-AuthenticodeSignature {
+    param($LiteralPath)
+    $path = ($LiteralPath -split '[\\/]\.install-[0-9a-f]{32}[\\/]contents[\\/]', 2)[1].Replace('\', '/')
+    $fixtureState.Verified.Add($path)
+    $name = Split-Path $path -Leaf
+    $signed = $name -ne $fixtureState.Unsigned
+    $subject = if ($name -eq $fixtureState.OtherPublisher) { 'CN=Another Publisher' } else { $expectedPublisher }
+    [pscustomobject]@{
+      Status = if ($signed) { 'Valid' } else { 'NotSigned' }
+      SignerCertificate = if ($signed) { [pscustomobject]@{ Subject = $subject } }
+      TimeStamperCertificate = if ($signed -and $name -ne $fixtureState.Untimestamped) { [pscustomobject]@{ Subject = 'CN=Fixture Timestamp' } }
+    }
   }
   function Move-Item {
     param($LiteralPath, $Destination)
@@ -168,6 +187,11 @@ try {
   & $installer
   if ((Get-Content -LiteralPath (Join-Path $installed 'VERSION') -Raw).Trim() -ne $fixtureState.Version) { throw 'Selected the wrong release.' }
   if (-not (Test-Path -LiteralPath $env:EPIC_DATABASE -PathType Leaf)) { throw 'Fresh install did not prepare its database.' }
+  $signingTargets = @(& (Join-Path $repository 'scripts/release/Get-EpicPackageFiles.ps1') -PackageRoot $PackageRoot |
+    Where-Object IsSigningTarget | Select-Object -ExpandProperty RelativePath)
+  if (-not $signingTargets.Count -or (($fixtureState.Verified | Sort-Object) -join "`n") -cne (($signingTargets | Sort-Object) -join "`n")) {
+    throw 'The installer did not check the signature of exactly the files the release pipeline signs.'
+  }
   $beforeNoOp = $fixtureState.Downloads
   Assert-ClientSetup
   Assert-ClientPathPrecedence
@@ -194,6 +218,20 @@ try {
   Assert-Preserved $databaseHash
   $fixtureState.Bundle = $bundle
   $fixtureState.Hash = $validHash
+  # The alternate database makes the packaged database tool fail, so a signature failure here shows the check ran first.
+  $fixtureState.Unsigned = 'Epic.Database.Migrations.exe'
+  Assert-Failure 'Signature verification failed: Epic\.Database\.Migrations\.exe .*NotSigned' { & $installer -Database $alternate }
+  Assert-Failure 'Signature verification failed' { & $installer }
+  Assert-Preserved $databaseHash
+  $fixtureState.Unsigned = ''
+  $fixtureState.Untimestamped = 'Epic.Mcp.Host.exe'
+  Assert-Failure 'Signature verification failed: Epic\.Mcp\.Host\.exe has a signature without a timestamp' { & $installer }
+  Assert-Preserved $databaseHash
+  $fixtureState.Untimestamped = ''
+  $fixtureState.OtherPublisher = 'Epic.Modules.Reviews.dll'
+  Assert-Failure 'Signature verification failed: Epic\.Modules\.Reviews\.dll is signed by another publisher \(CN=Another Publisher\)' { & $installer }
+  Assert-Preserved $databaseHash
+  $fixtureState.OtherPublisher = ''
   $fixtureState.FailActivation = $true
   Assert-Failure 'Activation failed' { & $installer }
   Assert-Preserved $databaseHash
@@ -229,7 +267,7 @@ try {
   & $installer -Version 'main-45-1'
   if ((Get-Content -LiteralPath (Join-Path $installed 'VERSION') -Raw).Trim() -ne 'main-45-1') { throw 'An exact legacy tag could not be installed.' }
   & (Join-Path $PSScriptRoot 'Test-Development.ps1') -PackageRoot $PackageRoot
-  Write-Host 'Passed PowerShell installer: release selection, setup, client registration output and config preservation, no-op, checksum, incomplete package, activation rollback, locked binaries, install lock, corrupt database, update and retained backup.'
+  Write-Host 'Passed PowerShell installer: release selection, setup, client registration output and config preservation, no-op, checksum, incomplete package, signature check, activation rollback, locked binaries, install lock, corrupt database, update and retained backup.'
 }
 finally {
   $env:CI = $originalCI

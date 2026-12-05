@@ -145,6 +145,35 @@ public sealed class DatabaseConnectionPolicyTests : IDisposable
         }
     }
 
+    /// <summary>
+    /// The database holds pull request text, so no other local account may read a database Epic creates.
+    /// </summary>
+    [Test]
+    public async Task Prepare_CreatesADatabaseAndFolderOnlyTheirOwnerCanRead()
+    {
+        // Arrange
+        string folder = Path.Combine(_directory.Path, "new-folder");
+        string path = Path.Combine(folder, "epic.db");
+
+        // Act
+        await EpicDatabaseMigrator.ApplyAsync(path);
+
+        // Assert
+        await Assert.That(File.Exists(path)).IsTrue();
+        if (OperatingSystem.IsWindows())
+        {
+            // A file under the user profile inherits an access list for that user, so there is no mode to check.
+            return;
+        }
+
+        await Assert.That(File.GetUnixFileMode(path)).IsEqualTo(UnixFileMode.UserRead | UnixFileMode.UserWrite);
+        await Assert.That(File.GetUnixFileMode(folder)).IsEqualTo(UnixFileMode.UserRead | UnixFileMode.UserWrite | UnixFileMode.UserExecute);
+        foreach (string sidecar in Directory.EnumerateFiles(folder))
+        {
+            await Assert.That(File.GetUnixFileMode(sidecar)).IsEqualTo(UnixFileMode.UserRead | UnixFileMode.UserWrite);
+        }
+    }
+
     private static ServiceProvider Compose(string path)
     {
         var services = new ServiceCollection();

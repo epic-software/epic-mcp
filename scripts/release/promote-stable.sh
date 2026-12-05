@@ -25,6 +25,10 @@ archives=(epic-win-x64.zip epic-linux-x64.tar.gz)
 if jq -e 'any(.assets[]; .name == "epic-osx-arm64.tar.gz" or .name == "epic-osx-arm64.tar.gz.sha256")' <<<"$beta_release" >/dev/null; then
   archives+=(epic-osx-arm64.tar.gz)
 fi
+# Older immutable betas have no installer assets either. If any is listed, require both installers and their checksums.
+if jq -e 'any(.assets[]; .name == "install.ps1" or .name == "install.ps1.sha256" or .name == "install.sh" or .name == "install.sh.sha256")' <<<"$beta_release" >/dev/null; then
+  archives+=(install.ps1 install.sh)
+fi
 assets=()
 for asset in "${archives[@]}"; do
   gh release download "$BETA_TAG" --pattern "$asset" --pattern "$asset.sha256"

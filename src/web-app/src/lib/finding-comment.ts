@@ -1,3 +1,4 @@
+import { externalHttpUrl } from "@epic/web-ui/links"
 import type { CodeExcerptViewModel, ConcernContentRevisionViewModel, ReviewOwnerViewModel } from "../viewmodels/findings.ts"
 import type { CommentPlacement } from "./review-contracts.ts"
 
@@ -45,9 +46,18 @@ export function findingCommentBody(content: ConcernContentRevisionViewModel, bod
     }).join("\n"))
   if (include.documentation && content.citations?.length)
     sections.push("### Documentation references\n\n" + content.citations.map(citation =>
-      `- ${citation.url ? `[${citation.title}](${citation.url})` : citation.reference}${citation.description ? `: ${citation.description}` : ""}`
+      `- ${citationLink(citation.title, citation.url) ?? citation.reference}${citation.description ? `: ${citation.description}` : ""}`
     ).join("\n"))
   return sections.join("\n\n")
+}
+
+// A citation is finding text, so its link follows the rule of the evidence view: absolute HTTP or HTTPS only.
+// The title cannot close the link text and the address cannot close the destination.
+function citationLink(title: string, href: string | null): string | null {
+  const url = href ? externalHttpUrl(href) : null
+  if (!url) return null
+  const text = title.replace(/[\\[\]]/g, character => "\\" + character).replace(/\s+/g, " ")
+  return `[${text}](${url.replace(/[()<>]/g, character => "%" + character.charCodeAt(0).toString(16).toUpperCase())})`
 }
 
 export function findingSourceUrl(owner: ReviewOwnerViewModel, excerpt: CodeExcerptViewModel | undefined): string | null {
