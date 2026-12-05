@@ -42,6 +42,9 @@ const delayedLookup = params.has("lateLookup")
 const heldCommentWrite = params.has("heldCommentRefusal")
   ? new Promise<void>(resolve => window.addEventListener("release-comment-write", () => resolve(), { once: true }))
   : undefined
+const heldCommentReceipt = params.has("heldCommentReceipt")
+  ? new Promise<void>(resolve => window.addEventListener("release-comment-receipt", () => resolve(), { once: true }))
+  : undefined
 function subscribeToRoute(onChange: () => void) {
   window.addEventListener("hashchange", onChange)
   return () => window.removeEventListener("hashchange", onChange)
@@ -53,6 +56,7 @@ function Quickview() {
   const [grouping, setGrouping] = useState<import("@/viewmodels/findings").ReviewGrouping>("severity")
   const [url, setUrl] = useState("")
   const [publications, setPublications] = useState<FindingCommentReceipt[]>([])
+  const [commentReceiptPending, setCommentReceiptPending] = useState(false)
   const [requests, setRequests] = useState<PostFindingComment[]>([])
   const posted = useRef(new Map<string, FindingCommentReceipt>()).current
   useEffect(() => {
@@ -110,6 +114,11 @@ function Quickview() {
     }
 
     if (posted.size) {
+      if (heldCommentReceipt !== undefined) {
+        setCommentReceiptPending(true)
+        await heldCommentReceipt
+        setCommentReceiptPending(false)
+      }
       if (delayedLookup) await delayedLookup
       signal?.throwIfAborted()
       if (params.has("lookupRefused") || delayedLookup) throw new ReviewWriteRejected("Lookup access denied.")
@@ -206,6 +215,7 @@ function Quickview() {
     <output aria-label="Opened source URL">{url}</output>
     <output aria-label="Comment requests">{JSON.stringify(requests)}</output>
     <output aria-label="External comment writes">{posted.size}</output>
+    <output aria-label="Comment receipt lookup">{commentReceiptPending ? "Pending" : "Idle"}</output>
   </>
 }
 createRoot(document.getElementById("root")!).render(<ThemeProvider><Quickview /></ThemeProvider>)
