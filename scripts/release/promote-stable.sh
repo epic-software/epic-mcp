@@ -20,6 +20,19 @@ if [[ -z "$published" && -n "$latest" && "$(printf '%s\n' "$latest" "$stable_tag
   echo "Cannot make $stable_tag the latest stable release after $latest." >&2; exit 1
 fi
 
+# Prints the hash a checksum file records for the archive $1. Releases before #101 hold only the hash.
+checksum_hash() {
+  local file=$1.sha256 content hash
+  content=$(<"$file") || return 1
+  hash=${content:0:64}
+  if [[ "$hash" =~ ^[0-9a-f]{64}$ ]] && [[ "$content" == "$hash" || "$content" == "$hash  ${1##*/}" ]]; then
+    printf '%s\n' "$hash"
+  else
+    echo "Unexpected checksum file format: $file" >&2
+    return 1
+  fi
+}
+
 archives=(epic-win-x64.zip epic-linux-x64.tar.gz)
 # Older immutable betas have no macOS assets. If either is listed, require the pair.
 if jq -e 'any(.assets[]; .name == "epic-osx-arm64.tar.gz" or .name == "epic-osx-arm64.tar.gz.sha256")' <<<"$beta_release" >/dev/null; then
@@ -28,9 +41,10 @@ fi
 assets=()
 for asset in "${archives[@]}"; do
   gh release download "$BETA_TAG" --pattern "$asset" --pattern "$asset.sha256"
-  expected=$(cat "$asset.sha256")
-  [[ "$expected" =~ ^[0-9a-f]{64}$ ]]
-  printf '%s  %s\n' "$expected" "$asset" | sha256sum --check
+  expected=$(checksum_hash "$asset")
+  # Publish the line sha256sum -c reads, also when the beta predates it.
+  printf '%s  %s\n' "$expected" "$asset" > "$asset.sha256"
+  sha256sum --check --strict "$asset.sha256"
   assets+=("$asset" "$asset.sha256")
 done
 if [[ -n "$published" ]]; then
@@ -40,7 +54,7 @@ if [[ -n "$published" ]]; then
   for asset in "${archives[@]}"; do
     gh release download "$stable_tag" --dir existing-stable --pattern "$asset" --pattern "$asset.sha256"
     cmp -s "$asset" "existing-stable/$asset" &&
-      cmp -s "$asset.sha256" "existing-stable/$asset.sha256" ||
+      [[ "$(checksum_hash "existing-stable/$asset")" == "$(checksum_hash "$asset")" ]] ||
       { echo "Existing stable release differs: $asset." >&2; exit 1; }
   done
   echo "Stable release $stable_tag already matches $BETA_TAG."

@@ -10,6 +10,17 @@ export BETA_TAG=v1.0.0-beta.1 BETA_BASE=2.0.0
 export other=bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb
 export annotation=cccccccccccccccccccccccccccccccccccccccc
 
+# Writes the checksum file of $1 in format $2: the sha256sum line, a bare hash (releases before #101) or another file's name.
+sidecar() {
+  local hash
+  hash=$(sha256sum "$1" | cut -d' ' -f1)
+  case "$2" in
+    sha256sum) printf '%s  %s\n' "$hash" "${1##*/}" > "$1.sha256" ;;
+    bare) printf '%s' "$hash" > "$1.sha256" ;;
+    misnamed) printf '%s  %s\n' "$hash" other.tar.gz > "$1.sha256" ;;
+  esac
+}
+
 # Keep these checks local: every GitHub and Git call goes through one of these fixtures.
 gh() {
   case "$1/$2" in
@@ -17,7 +28,7 @@ gh() {
       case "$scenario" in
         newer-beta) printf 'true\tv2.0.0-beta.1\n' ;;
         override-ancestry|older-stable) printf 'false\tv1.1.0\n' ;;
-        repeat-stable|different-assets) printf 'false\tv1.0.0\n' ;;
+        repeat-stable|repeat-bare-stable|different-assets) printf 'false\tv1.0.0\n' ;;
       esac ;;
     api/--method)
       [[ "$scenario" == tag-mismatch ]] && return 1
@@ -45,13 +56,17 @@ gh() {
     "api/repos/$GH_REPO/releases/tags/v1.0.0")
       echo '{"draft":false,"prerelease":false,"immutable":true}' ;;
     release/download)
-      local tag=$3 directory=. asset
+      local tag=$3 directory=. asset format=sha256sum
       shift 3
       if [[ "$1" == --dir ]]; then directory=$2; shift 2; fi
       asset=$2
+      case "$scenario/$tag" in
+        promote-bare-checksums/*|repeat-bare-stable/v1.0.0) format=bare ;;
+        misnamed-checksum/*) format=misnamed ;;
+      esac
       printf '%s\n' "$asset" > "$directory/$asset"
       if [[ "$scenario" != partial-mac-pair || "$asset" != epic-osx-arm64.tar.gz ]]; then
-        sha256sum "$directory/$asset" | cut -d' ' -f1 > "$directory/$asset.sha256"
+        sidecar "$directory/$asset" "$format"
       fi
       if [[ "$tag" == v1.0.0 && "$scenario" == different-assets && "$asset" == epic-osx-arm64.tar.gz ]]; then
         echo different > "$directory/$asset"
@@ -67,7 +82,7 @@ git() {
   echo "Unexpected git fixture call: $*" >&2
   return 90
 }
-export -f gh git
+export -f gh git sidecar
 
 run_case() (
   export scenario=$1
@@ -76,10 +91,13 @@ run_case() (
   mkdir -p release/unsigned release/signed
   for archive in release/signed/epic-win-x64.zip release/unsigned/epic-{linux-x64,osx-arm64}.tar.gz; do
     printf '%s\n' "$archive" > "$archive"
-    sha256sum "$archive" | cut -d' ' -f1 > "$archive.sha256"
+    sidecar "$archive" sha256sum
   done
   if [[ "$scenario" == missing-mac-checksum ]]; then
     rm release/unsigned/epic-osx-arm64.tar.gz.sha256
+  fi
+  if [[ "$scenario" == bare-beta-checksum ]]; then
+    sidecar release/unsigned/epic-linux-x64.tar.gz bare
   fi
   local outcome=passed
   bash "$scripts/$2" > output 2>&1 || outcome=failed
@@ -96,7 +114,12 @@ run_case() (
       grep -Fxq 'release/unsigned/epic-linux-x64.tar.gz' publish-call
       grep -Fxq 'release/unsigned/epic-linux-x64.tar.gz.sha256' publish-call
       grep -Fxq 'release/unsigned/epic-osx-arm64.tar.gz' publish-call
-      grep -Fxq 'release/unsigned/epic-osx-arm64.tar.gz.sha256' publish-call ;;
+      grep -Fxq 'release/unsigned/epic-osx-arm64.tar.gz.sha256' publish-call
+      (cd release/unsigned && sha256sum --check --strict epic-linux-x64.tar.gz.sha256 epic-osx-arm64.tar.gz.sha256) ;;
+    promote-bare-checksums)
+      grep -Fxq 'epic-win-x64.zip.sha256' publish-call
+      grep -Fxq 'epic-linux-x64.tar.gz.sha256' publish-call
+      sha256sum --check --strict epic-win-x64.zip.sha256 epic-linux-x64.tar.gz.sha256 ;;
     promote-with-mac)
       grep -Fxq 'epic-osx-arm64.tar.gz' publish-call
       grep -Fxq 'epic-osx-arm64.tar.gz.sha256' publish-call ;;
@@ -110,6 +133,7 @@ run_case() (
 
 run_case fresh-beta publish-beta.sh passed ''
 run_case missing-mac-checksum publish-beta.sh failed 'Missing release archive or checksum'
+run_case bare-beta-checksum publish-beta.sh failed 'Checksum file must hold "<sha256>  epic-linux-x64.tar.gz"'
 run_case tag-mismatch publish-beta.sh failed 'points to a different commit'
 run_case newer-beta publish-beta.sh passed 'Skipping candidate'
 run_case override-ancestry publish-beta.sh failed 'not an ancestor'
@@ -117,7 +141,10 @@ run_case off-main promote-stable.sh failed 'not reachable from main'
 run_case older-stable promote-stable.sh failed 'Cannot make'
 run_case promote-with-mac promote-stable.sh passed ''
 run_case promote-legacy promote-stable.sh passed ''
+run_case promote-bare-checksums promote-stable.sh passed ''
+run_case misnamed-checksum promote-stable.sh failed 'Unexpected checksum file format: epic-win-x64.zip.sha256'
 run_case partial-mac-pair promote-stable.sh failed 'epic-osx-arm64.tar.gz.sha256'
 run_case repeat-stable promote-stable.sh passed 'already matches'
+run_case repeat-bare-stable promote-stable.sh passed 'already matches'
 run_case different-assets promote-stable.sh failed 'Existing stable release differs'
 echo 'Release policy checks passed.'

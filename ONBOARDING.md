@@ -8,7 +8,7 @@ For the internal Alpha, check the [Alpha handoff](https://github.com/epic-softwa
 
 Sign in to GitHub and download your platform’s archive and its `.sha256` file from the same release. If using the authenticated GitHub CLI, specify the tag: `gh release download main-45-1 --repo epic-software/epic-mcp --pattern 'epic-win-x64.zip*'` (use `epic-linux-x64.tar.gz*` for Linux). A signed-in browser does not authenticate the raw installer commands.
 
-On Windows, compare the hash from `Get-FileHash -Algorithm SHA256 <archive>` with the sidecar. On Linux, compare `sha256sum <archive>` with the sidecar. Extract only if they match, then follow [manual Windows or Linux setup](docs/client-setup.md#prepare-a-fresh-database). Add `designer` to the module list if testing Designer on the candidate.
+On Windows, compare the hash from `Get-FileHash -Algorithm SHA256 <archive>` with the hash at the start of the sidecar. On Linux, run `sha256sum -c epic-linux-x64.tar.gz.sha256` in the download directory. Sidecars published before [#101](https://github.com/epic-software/epic-mcp/issues/101) was fixed, including `main-45-1` and `v0.0.1`, contain only the hash, and `sha256sum -c` rejects them with "no properly formatted checksum lines found". For those, compare `sha256sum epic-linux-x64.tar.gz` with the sidecar. Extract only if they match, then follow [manual Windows or Linux setup](docs/client-setup.md#prepare-a-fresh-database). Add `designer` to the module list if testing Designer on the candidate.
 
 ## Use the public installer
 

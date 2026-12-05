@@ -8,6 +8,7 @@ This page is for maintainers. To install Epic, start with the [quick start](../R
 - Start the [stable promotion workflow](../.github/workflows/production-release.yml) manually from main to promote packages from an immutable beta whose commit is reachable from main. Older betas may predate the Apple Silicon archive.
 - Use the separate [Apple Silicon package check](macos-package.md) to verify macOS packaging before a release.
 - Use the published checksum to verify the downloaded archive. A checksum distributed alongside a file detects corruption but does not, on its own, authenticate the publisher.
+- Each `.sha256` file holds one `<sha256>  <file name>` line, which `sha256sum -c` and `shasum -a 256 -c` read. Beta publishing rejects any other content. Promotion accepts the hash-only files of older betas and publishes the stable checksum in the standard format. The [release policy checks](../scripts/release/test-release-policy.sh) cover both.
 - Check Windows Authenticode signatures and timestamps. Do not publish an unsigned Windows bundle if signing fails. Linux release archives provide checksums, not a publisher signature.
 - Smoke-test startup and module discovery with a temporary database. Keep package checks separate from client acceptance and record the exact build tested.
 

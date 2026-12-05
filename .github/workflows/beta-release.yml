@@ -52,7 +52,9 @@ jobs:
             tar -czf $archive -C artifacts/package .
             if ($LASTEXITCODE) { exit $LASTEXITCODE }
           }
-          (Get-FileHash $archive -Algorithm SHA256).Hash.ToLowerInvariant() | Set-Content "$archive.sha256" -NoNewline
+          # One "<sha256>  <file name>" line ending in LF, the format sha256sum -c and shasum -a 256 -c read.
+          $hash = (Get-FileHash $archive -Algorithm SHA256).Hash.ToLowerInvariant()
+          [IO.File]::WriteAllText("$archive.sha256", "$hash  $name`n")
       - uses: actions/upload-artifact@v4
         with:
           name: package-${{ matrix.rid }}
@@ -116,7 +118,8 @@ jobs:
           New-Item -ItemType Directory -Force artifacts/signed | Out-Null
           $archive = Join-Path (Resolve-Path artifacts/signed) 'epic-win-x64.zip'
           Compress-Archive -Path "$root/*" -DestinationPath $archive
-          (Get-FileHash $archive -Algorithm SHA256).Hash.ToLowerInvariant() | Set-Content "$archive.sha256" -NoNewline
+          $hash = (Get-FileHash $archive -Algorithm SHA256).Hash.ToLowerInvariant()
+          [IO.File]::WriteAllText("$archive.sha256", "$hash  epic-win-x64.zip`n")
       - uses: actions/upload-artifact@v4
         with:
           name: signed-win-x64
