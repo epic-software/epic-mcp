@@ -56,7 +56,12 @@ try {
   function Invoke-WebRequest {
     param($Uri, $OutFile)
     $fixtureState.Downloads++
-    if ($Uri.EndsWith('.sha256')) { Set-Content -LiteralPath $OutFile -Value $fixtureState.Hash }
+    if ($Uri.EndsWith('.sha256')) {
+      # Releases now hold the sha256sum line (#101); older ones, like the main-* tags, hold a bare hash.
+      $hash = $fixtureState.Hash.ToLowerInvariant()
+      $line = if ($Uri -match '/download/main-') { $hash } else { "$hash  $([IO.Path]::GetFileNameWithoutExtension($Uri))`n" }
+      [IO.File]::WriteAllText($OutFile, $line)
+    }
     else { Copy-Item -LiteralPath $fixtureState.Bundle -Destination $OutFile }
   }
   function Move-Item {

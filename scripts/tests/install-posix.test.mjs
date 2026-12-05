@@ -25,8 +25,11 @@ if (process.argv[2] === "--curl") {
       : [{ draft: false, prerelease: true, tag_name: "v0.0.3-beta.101" }, { draft: false, prerelease: true, tag_name: "v0.0.3-beta.99" },
         { draft: true, prerelease: true, tag_name: "v0.0.9-beta.100" }, { draft: false, prerelease: false, tag_name: "v0.0.8-beta.100" }]
     writeText(output, JSON.stringify(releases))
-  } else if (url.endsWith(".sha256")) writeText(output, state.hash)
-  else cpSync(state.bundle, output)
+  } else if (url.endsWith(".sha256")) {
+    // Releases now hold the sha256sum line (#101); older ones, like the main-* tags, hold a bare hash.
+    const asset = url.split("/").at(-1).slice(0, -".sha256".length)
+    writeFileSync(output, url.includes("/download/main-") ? state.hash : `${state.hash}  ${asset}\n`)
+  } else cpSync(state.bundle, output)
   process.exit(0)
 }
 

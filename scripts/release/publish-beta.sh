@@ -40,6 +40,11 @@ for archive in "${archives[@]}"; do
     echo "Missing release archive or checksum: $archive" >&2
     exit 1
   fi
+  # Users verify with sha256sum -c, so require exactly the line it reads (#101).
+  if ! printf '%s  %s\n' "$(sha256sum "$archive" | cut -d' ' -f1)" "${archive##*/}" | cmp -s - "$archive.sha256"; then
+    echo "Checksum file must hold \"<sha256>  ${archive##*/}\" for the archive: $archive.sha256" >&2
+    exit 1
+  fi
   assets+=("$archive" "$archive.sha256")
 done
 
