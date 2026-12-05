@@ -11,6 +11,13 @@
 - Verify changed C# files with `dotnet format style Epic.slnx --no-restore --verify-no-changes --diagnostics IDE1006 IDE0011 IDE0005 IDE0008 --severity info --include <changed-files>`. Verify whitespace separately with `dotnet format whitespace`.
 - For browser behavior, install both frontend dependency sets, then run `npx playwright install chromium` and `npm run test:browser` in `src/web-app`. The fixtures exercise production components and the CI matrix runs them on Windows and Ubuntu.
 
+## Web lint
+
+- From the repository root, run `npm ci`, `npm ci --prefix src/web-app`, and `npm ci --prefix src/index-app` once per clean install. Biome uses the app dependencies to resolve imported types.
+- Run `npm run lint:web` to check Workspace, Index and shared UI together. Biome checks Promise handling and React hook dependencies, and reports unsafe type usage as warnings. TypeScript still checks both app builds.
+- Biome 2.6.10 resolves the Workspace `@/` alias. Promise inference across the installed `@epic/index-ui` and `@epic/web-ui` packages is incomplete.
+- The Ubuntu Node job reports Biome diagnostics before running tests. A tooling install or scan failure still lets the product checks run. Lint is read-only and the formatter and import organizer are disabled.
+
 ## .NET acceptance verification
 
 - Use `dotnet test --project tests/Epic.Reviews.Tests/Epic.Reviews.Tests.csproj -c Release` for the module-owned Reviews catalog. Use `./epic.ps1 test -Suite dotnet` for the default solution, `./epic.ps1 test -Suite integration` for published hosts and `./epic.ps1 test -Suite all` for all repository checks. See the [test execution contract](../tests/README.md).
