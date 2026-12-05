@@ -189,7 +189,9 @@ export function createReviewState() {
       const publications = findingComments(owned.summary.id, comments)
       const issueReceipts = { ...state.issues }
       for (const issue of owned.issues) {
-        if (issue.status === "Opened") issueReceipts[issue.operationKey] ??= issue
+        if (issue.status === "Opened" && issueReceipts[issue.operationKey]?.status !== "Opened") {
+          issueReceipts[issue.operationKey] = issue
+        }
       }
       const knownIssues = Object.values(issueReceipts).filter(issue => issue.findingId === owned.summary.id)
       const issues = [...new Map([...knownIssues, ...issueHistory, ...knownIssues.filter(issue => issue.status === "Opened")].map(issue => [issue.operationKey, issue])).values()]
@@ -200,6 +202,7 @@ export function createReviewState() {
     },
     issueOpened(receipt: FindingIssueReceipt) {
       const owned = structuredClone(receipt)
+      if (state.issues[owned.operationKey]?.status === "Opened") return
       const issues = { ...state.issues, [owned.operationKey]: owned }
       const detail = state.findingDetails[owned.findingId]
       update({ issues,

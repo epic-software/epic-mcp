@@ -1017,20 +1017,61 @@ test("a bookmarked Finding uses its pending detail when the first overview agree
   assert.equal(feed.getSnapshot().selectedDetail.status, "ready")
 })
 
-test("a linked issue survives paginated evidence replacement with unavailable history", async () => {
+test("an explicit refresh restarts a bookmarked Finding read after the startup overview fails", async () => {
+  const firstOverview = deferred<ReviewSnapshot>()
+  const firstDetail = deferred<FindingDetail>()
+  const signals: AbortSignal[] = []
+  let overviewReads = 0
+  const feed = createReviewFeed({
+    readReviewOverview: async () => ++overviewReads === 1 ? firstOverview.promise : findingOverview(finding),
+    readFindingDetail: async (_id, signal) => {
+      if (signal) signals.push(signal)
+      return signals.length === 1 ? firstDetail.promise : oldFindingDetail
+    },
+    readFlagDetail: unused, decideFlag: unused, postFindingComment: unused, readFindingIssueTarget: unused, openFindingIssue: unused,
+  })
+  const starting = feed.start()
+  const reading = feed.selectDetail({ kind: "Finding", id: finding.id })
+  try {
+    firstOverview.reject(new Error("Overview unavailable"))
+    assert.equal(await starting, "failed")
+    assert.equal(await feed.refresh(), "loaded")
+    assert.equal(signals.length, 2)
+    assert.equal(signals[0].aborted, true)
+    assert.equal(feed.getSnapshot().selectedDetail.status, "ready")
+  } finally {
+    firstDetail.resolve(oldFindingDetail)
+    await reading
+    feed.dispose()
+  }
+})
+
+for (const claimArrivesFirst of [true, false]) test(`a confirmed issue link outlives an uncertain reply and revision change (claim first: ${claimArrivesFirst})`, async () => {
   const issue: FindingIssueReceipt = {
     findingId: finding.id, revisionId: revision.id, operationKey: "linked", status: "Opened",
     title: "Known issue", body: "Evidence", confirmedVisibility: "Private", message: null, openedAt: finding.updatedAt,
     issue: { repository: { provider: "github", organization: "acme", nativeRepositoryId: "repo" },
       number: 42, issueId: "42", webUrl: "https://github.com/acme/repo/issues/42" },
   }
+  const delivery = deferred<FindingIssueReceipt>()
+  const claim: FindingIssueReceipt = { ...issue, status: "Uncertain", issue: null, openedAt: null }
   let detail: FindingDetail = { ...oldFindingDetail, issues: [issue] }
   const feed = createReviewFeed({
     readReviewOverview: async () => findingOverview(detail.summary), readFindingDetail: async () => detail,
-    readFlagDetail: unused, decideFlag: unused, postFindingComment: unused, readFindingIssueTarget: unused, openFindingIssue: unused,
+    readFlagDetail: unused, decideFlag: unused, postFindingComment: unused, readFindingIssueTarget: unused, openFindingIssue: async () => delivery.promise,
   })
   await feed.start()
+  const opening = feed.openFindingIssue(issue)
+  if (claimArrivesFirst) {
+    delivery.resolve(claim)
+    await opening
+  }
   await feed.readDetail("Finding", finding.id)
+  if (!claimArrivesFirst) {
+    delivery.resolve(claim)
+    await opening
+  }
+  assert.deepEqual(feed.getSnapshot().findingDetails[finding.id].issues, [issue])
   detail = { ...nextFindingDetail, publicationHistoryUnavailable: { comments: false, issues: true } }
   await feed.loadMore()
   assert.equal(feed.getSnapshot().findingDetails[finding.id], undefined)

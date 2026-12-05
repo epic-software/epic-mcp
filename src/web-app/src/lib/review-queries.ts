@@ -122,8 +122,9 @@ export function createReviewQueries(gateway: ReviewReader, state: ReviewStateSto
     } else {
       const revisionId = overviewRevision(record)
       if (selected) {
-        // With no baseline revision, validate the pending reply against the first overview when it arrives.
-        if (!selected.observation.started || !selected.observation.revisionId || !revisionId || revisionId === selected.observation.revisionId) return
+        if (!selected.observation.started || !revisionId || revisionId === selected.observation.revisionId) return
+        // Keep the first read through startup, but let a user retry it after the first overview fails.
+        if (!selected.observation.revisionId && reason !== "user") return
         return selectDetail(record, true)
       }
       if (reason !== "user" && current.findingDetails[record.id]) return
