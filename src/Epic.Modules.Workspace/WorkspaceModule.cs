@@ -78,8 +78,7 @@ public sealed class WorkspaceModule : IMcpModule, IMcpAppHost
     {
         services.AddSingleton(_appModules);
         services.AddWorkspacePersistence(EpicDatabase.ResolvePath(), WorkspaceAccess.FromEnvironment());
-        services.Configure<McpServerOptions>(options => options.ServerInstructions = string.Join("\r\n",
-            new[] { options.ServerInstructions, ToolSelectionInstructions }.Where(instruction => !string.IsNullOrWhiteSpace(instruction))));
+        services.AddServerInstructions(ToolSelectionInstructions);
         services.AddSingleton<ConfigurationCatalog>();
         services.AddSingleton<WorkItemReports>();
         services.AddSingleton<WorkspaceRegistration>();
