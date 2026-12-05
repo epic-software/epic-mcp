@@ -1,5 +1,5 @@
 import assert from "node:assert/strict"
-import { randomUUID } from "node:crypto"
+import { mkdtemp, rmdir, unlink, writeFile } from "node:fs/promises"
 import { request, type IncomingHttpHeaders } from "node:http"
 import { tmpdir } from "node:os"
 import { join } from "node:path"
@@ -48,13 +48,54 @@ function send(url: string, options: { method?: string; headers?: Record<string, 
 }
 
 test("the browser launcher rejects a missing UI override before starting the host", async () => {
+  const directory = await mkdtemp(join(tmpdir(), "epic-launcher-"))
+  const uiPath = join(directory, "workspace.html")
+  let hostConstructions = 0
   class UnstartedClient {
-    constructor() { throw new Error("The host must not start") }
+    constructor() {
+      hostConstructions++
+      throw new Error("The host must not start")
+    }
   }
-  await assert.rejects(startMcpApp({ publishedHost: "Epic.Mcp.Host.dll", title: "Epic test", modules: "workspace",
-    launchers: [{ name: "app_open" }], uiPath: join(tmpdir(), randomUUID(), "workspace.html"),
-    Client: UnstartedClient, StdioClientTransport: FakeTransport, rolldown: fakeRolldown, bridgeEntry: import.meta.url }),
-  /UI override must name a readable HTML file/)
+  try {
+    await assert.rejects(startMcpApp({ publishedHost: "Epic.Mcp.Host.dll", title: "Epic test", modules: "workspace",
+      launchers: [{ name: "app_open" }], uiPath, Client: UnstartedClient, StdioClientTransport: FakeTransport,
+      rolldown: fakeRolldown, bridgeEntry: import.meta.url }), failure => {
+      assert.ok(failure instanceof Error)
+      assert.match(failure.message, /UI override/)
+      const cause = failure.cause as NodeJS.ErrnoException
+      assert.equal(cause.code, "ENOENT")
+      assert.equal(cause.path, uiPath)
+      return true
+    })
+    assert.equal(hostConstructions, 0)
+  } finally { await rmdir(directory) }
+})
+
+test("the browser launcher serves the HTML override in place of the embedded view", async () => {
+  const directory = await mkdtemp(join(tmpdir(), "epic-launcher-"))
+  const uiPath = join(directory, "workspace.html")
+  const html = "<p>Checkout HTML override</p>\r\n"
+  await writeFile(uiPath, html, "utf8")
+  try {
+    const launch = await startMcpApp({ publishedHost: "Epic.Mcp.Host.dll", title: "Epic test", modules: "workspace",
+      launchers: [{ name: "app_open" }], uiPath, Client: FakeClient, StdioClientTransport: FakeTransport,
+      rolldown: fakeRolldown, bridgeEntry: import.meta.url })
+    try {
+      const host = await send(launch.url)
+      const view = /data-view-url="([^"]+)"/.exec(host.body)?.[1]
+      assert.ok(view)
+
+      const response = await send(view)
+
+      assert.equal(response.status, 200)
+      assert.equal(response.headers["content-type"], "text/html; charset=utf-8")
+      assert.equal(response.body, html)
+    } finally { await launch.stop() }
+  } finally {
+    await unlink(uiPath)
+    await rmdir(directory)
+  }
 })
 
 test("the browser launcher gives its bridge token only to the keyed link it printed", async () => {

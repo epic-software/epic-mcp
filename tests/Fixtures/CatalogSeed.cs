@@ -8,8 +8,8 @@ namespace Epic.Testing;
 /// </summary>
 /// <remarks>
 /// Finding registration admits only repositories the Workspace catalog knows. Tests that register Findings
-/// against a fresh database seed this repository first. The inserts are idempotent, so several host processes
-/// may seed the same database.
+/// against a fresh database seed this repository first. The inserts are atomic and idempotent by identity,
+/// so several host processes may seed the same database without losing a distinct checkout.
 /// </remarks>
 internal static class CatalogSeed
 {
@@ -30,6 +30,7 @@ internal static class CatalogSeed
     /// <param name="repository">Repository to register; the shared fixture repository when null.</param>
     /// <param name="cancellationToken">Cancels the seeding.</param>
     /// <returns>Completion after the rows exist.</returns>
+    /// <exception cref="SqliteException">An unexpected constraint prevents seeding the complete fixture.</exception>
     internal static async Task EnsureRepositoryAsync(string databasePath, Guid? repository = null, CancellationToken cancellationToken = default)
     {
         var organization = WorkspaceCatalogScope.OrganizationId.ToString("D");

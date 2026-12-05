@@ -10,6 +10,7 @@ export function startMcpApp(options: {
   modules: string
   launchers: ReadonlyArray<{ name: string; arguments?: Record<string, unknown> }>
   resourceUris?: string[]
+  /** Absolute path to a readable HTML override, captured when the launcher starts. */
   uiPath?: string
   Client: unknown
   StdioClientTransport: unknown

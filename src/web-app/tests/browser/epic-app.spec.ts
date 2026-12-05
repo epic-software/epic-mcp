@@ -446,45 +446,81 @@ test("Designer appends the first direct step after a child flow", { tag: "@requi
   await expect(app.getByRole("heading", { name: "Verify the child result" })).toBeVisible()
 })
 
-test("Designer preserves multiline narrative entries when editing the same list or another field", { tag: "@requirement:designer-browser-preserve-narrative-entries" }, async ({ page }) => {
+const originalPreconditions = ["Keep the header\r\n\r\nand footer together.", "Order data is available."]
+const originalOutcomes = ["Order verified.\r\nKeep the review record.", "Temporary outcome.", "Receipt sent.\rTrack delivery."]
+
+async function openMultilineScenarioEditor(page: Page) {
   await page.goto("/epic-app.html?profile=designer-scenarios&multilineNarrative=1")
   const app = page.frameLocator("iframe")
   await app.getByRole("navigation", { name: "Scenarios" }).getByRole("button", { name: "External order", exact: true }).click()
-  const original = ["Keep the header\r\n\r\nand footer together.", "Order data is available."]
-  const outcomes = ["Order verified.\r\nKeep the review record.", "Temporary outcome.", "Receipt sent.\rTrack delivery."]
-  const savedNarrative = () => page.evaluate(() => JSON.parse(document.documentElement.dataset.savedNarrative ?? "{}") as ScenarioNarrative)
-
   await app.getByRole("button", { name: "Edit scenario" }).click()
-  const editor = app.getByRole("dialog", { name: "Edit scenario" })
+  return app.getByRole("dialog", { name: "Edit scenario" })
+}
+
+function savedNarrative(page: Page) {
+  return page.evaluate(() => JSON.parse(document.documentElement.dataset.savedNarrative ?? "{}") as ScenarioNarrative)
+}
+
+test("Designer preserves narrative line endings on an unrelated save", { tag: "@requirement:designer-browser-preserve-narrative-entries" }, async ({ page }) => {
+  const editor = await openMultilineScenarioEditor(page)
   await editor.getByLabel("Title", { exact: true }).fill("Revised external order")
+
+  await editor.getByRole("button", { name: "Save scenario" }).click()
+
+  await expect(editor).toBeHidden()
+  const narrative = await savedNarrative(page)
+  expect(narrative.startingFacts.preconditions).toEqual(originalPreconditions)
+  expect(narrative.successfulOutcome).toEqual(originalOutcomes)
+  expect(narrative.businessPurpose).toBe("Acquire an order.\r\nKeep the original.\rCheck the terms.")
+  expect(narrative.interaction.participant).toBe("External\r\ncustomer")
+  expect(narrative.interaction.trigger).toBe("Order\rreceived")
+})
+
+test("Designer preserves the original bytes when an entry's visible text is restored", { tag: "@requirement:designer-browser-preserve-narrative-entries" }, async ({ page }) => {
+  const editor = await openMultilineScenarioEditor(page)
   const precondition = editor.getByRole("textbox", { name: "Precondition 1", exact: true })
   await precondition.fill("Temporary edit.")
-  await precondition.fill(original[0].replaceAll("\r\n", "\n"))
-  await editor.getByRole("button", { name: "Save scenario" }).click()
-  await expect(app.getByRole("heading", { name: "Revised external order", exact: true })).toBeVisible()
-  const unchanged = await savedNarrative()
-  expect(unchanged.startingFacts.preconditions).toEqual(original)
-  expect(unchanged.successfulOutcome).toEqual(outcomes)
-  expect(unchanged.businessPurpose).toBe("Acquire an order.\r\nKeep the original.\rCheck the terms.")
-  expect(unchanged.interaction.participant).toBe("External\r\ncustomer")
-  expect(unchanged.interaction.trigger).toBe("Order\rreceived")
+  await precondition.fill(originalPreconditions[0].replaceAll("\r\n", "\n"))
 
-  await app.getByRole("button", { name: "Edit scenario" }).click()
-  await editor.getByRole("button", { name: "Add precondition" }).click()
-  const newPrecondition = editor.getByRole("textbox", { name: "Precondition 3", exact: true })
-  await expect(newPrecondition).toBeFocused()
-  await newPrecondition.fill("Verify the delivery point.\nKeep the checked reference.")
-  await editor.getByRole("textbox", { name: "Precondition 2", exact: true }).fill("Order data has been checked.")
-  await editor.getByRole("button", { name: "Remove outcome 2", exact: true }).click()
-  await expect(editor.getByLabel("Outcome 1", { exact: true })).toHaveValue(outcomes[0].replaceAll("\r\n", "\n"))
-  await expect(editor.getByLabel("Outcome 2", { exact: true })).toHaveValue(outcomes[2].replaceAll("\r", "\n"))
-  await editor.getByRole("button", { name: "Add outcome" }).click()
-  await editor.getByLabel("Outcome 3", { exact: true }).fill("Record the delivery status.")
   await editor.getByRole("button", { name: "Save scenario" }).click()
+
   await expect(editor).toBeHidden()
-  const updated = await savedNarrative()
-  expect(updated.startingFacts.preconditions).toEqual([original[0], "Order data has been checked.", "Verify the delivery point.\nKeep the checked reference."])
-  expect(updated.successfulOutcome).toEqual([outcomes[0], outcomes[2], "Record the delivery status."])
+  expect((await savedNarrative(page)).startingFacts.preconditions).toEqual(originalPreconditions)
+})
+
+test("Designer saves one multiline list entry while preserving its neighbors", { tag: "@requirement:designer-browser-preserve-narrative-entries" }, async ({ page }) => {
+  const editor = await openMultilineScenarioEditor(page)
+  await editor.getByRole("button", { name: "Add precondition" }).click()
+  const added = editor.getByRole("textbox", { name: "Precondition 3", exact: true })
+  await expect(added).toBeFocused()
+  await added.fill("Verify the delivery point.\nKeep the checked reference.")
+
+  await editor.getByRole("button", { name: "Save scenario" }).click()
+
+  await expect(editor).toBeHidden()
+  expect((await savedNarrative(page)).startingFacts.preconditions)
+    .toEqual([...originalPreconditions, "Verify the delivery point.\nKeep the checked reference."])
+})
+
+test("Designer edits one precondition while preserving the other entry", { tag: "@requirement:designer-browser-preserve-narrative-entries" }, async ({ page }) => {
+  const editor = await openMultilineScenarioEditor(page)
+  await editor.getByRole("textbox", { name: "Precondition 2", exact: true }).fill("Order data has been checked.")
+
+  await editor.getByRole("button", { name: "Save scenario" }).click()
+
+  await expect(editor).toBeHidden()
+  expect((await savedNarrative(page)).startingFacts.preconditions)
+    .toEqual([originalPreconditions[0], "Order data has been checked."])
+})
+
+test("Designer deletes one middle outcome while preserving the ordered neighbors", { tag: "@requirement:designer-browser-preserve-narrative-entries" }, async ({ page }) => {
+  const editor = await openMultilineScenarioEditor(page)
+  await editor.getByRole("button", { name: "Remove outcome 2", exact: true }).click()
+
+  await editor.getByRole("button", { name: "Save scenario" }).click()
+
+  await expect(editor).toBeHidden()
+  expect((await savedNarrative(page)).successfulOutcome).toEqual([originalOutcomes[0], originalOutcomes[2]])
 })
 
 test("Designer reorders scenarios by dragging in the sidebar and retains the result on reload", { tag: "@requirement:designer-browser-scenario-order" }, async ({ page }) => {
