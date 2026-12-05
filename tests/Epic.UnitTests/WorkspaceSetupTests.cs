@@ -77,7 +77,7 @@ public sealed class WorkspaceSetupTests
     {
         private RegisteredWorkspace[] _workspaces = [];
         public string[] Paths { get; private set; } = [];
-        public string? CheckoutPath(Guid organizationId, Guid workspaceId, Guid repositoryId) => throw new NotSupportedException();
+        public bool CanCreateWorkspace => true;
         public Action<CancellationToken>? OnList { get; set; }
         public RegisteredWorkspace[] List(Guid organizationId, CancellationToken cancellationToken = default)
         {

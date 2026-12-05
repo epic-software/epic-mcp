@@ -49,6 +49,12 @@ public sealed class WorkspaceHostedCheckoutBinding(IWorkspaceCheckoutOriginReade
                 return false;
             }
 
+            string? currentOrigin = await origins.ReadAsync(checkout.Path, cancellationToken).ConfigureAwait(false);
+            if (!string.Equals(origin, currentOrigin, StringComparison.Ordinal))
+            {
+                return false;
+            }
+
             HostedBindOutcome outcome = remotes.TryBind(workspaceId, repositoryId, checkout, connection.Id, observed, cancellationToken);
             if (outcome != HostedBindOutcome.Changed)
             {

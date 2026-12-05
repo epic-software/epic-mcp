@@ -160,5 +160,10 @@ test("a Designer rejection keeps the tool's message and a result without data ke
     assert.equal(error.message, "The scenario changed.")
     return true
   })
-  await assert.rejects(call("designer_flow_read", { content: [] }), /^Error: Designer could not complete the request\.$/)
+  await assert.rejects(call("designer_flow_read", { content: [] }), error => {
+    assert.ok(error instanceof Error)
+    assert.equal(error.constructor, Error)
+    assert.equal(error.message, "Designer could not complete the request.")
+    return true
+  })
 })

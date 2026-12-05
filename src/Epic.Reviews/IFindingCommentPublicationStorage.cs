@@ -13,6 +13,12 @@ namespace Epic.Reviews;
 public interface IFindingCommentPublicationStorage
 {
     /// <summary>
+    /// Reads an exact non-rejected attempt without claiming another provider dispatch.
+    /// </summary>
+    Task<FindingCommentReceipt?> FindReplayAsync(PostFindingComment command, PullRequestLocatorDto target,
+        CancellationToken cancellationToken, PullRequestLocatorDto? observedTarget = null);
+
+    /// <summary>
     /// Claims the right to dispatch one publication, or answers with what was retained for its operation key.
     /// </summary>
     /// <param name="command">The publication intent.</param>

@@ -1,5 +1,6 @@
 import { externalHttpUrl } from "@epic/web-ui/links"
-import { parseToolResult, type Parser } from "@epic/web-ui/payload"
+import { parseToolResult, PayloadMismatch, type Parser } from "@epic/web-ui/payload"
+import { readMcpTool } from "./mcp-read.ts"
 import { ReviewDecisionRejected, ReviewWriteRejected } from "./review-gateway.ts"
 import { mergeReviewMembership } from "./review-membership.ts"
 import {
@@ -99,7 +100,14 @@ export function createMcpWorkspaceGateway(app: Pick<App, "callServerTool" | "ope
     readFindingIssueTarget: (findingId, signal) => scoped("reviews_finding_issue_target", { findingId }, findingIssueTarget, signal),
     openFindingIssue: (command, signal) => scoped("reviews_finding_issue_open", { ...command }, findingIssueReceipt, signal, reviewWriteError),
     readReviewOverview: (continuation = {}, signal) => scoped("workspace_findings_list", { ...continuation }, reviewSnapshot, signal),
-    readFindingDetail: (findingId, signal) => scoped("reviews_finding_detail", { findingId }, findingDetail, signal),
+    readFindingDetail: (findingId, signal) => {
+      if (!workspaceId) return Promise.reject(new Error("Select a workspace first."))
+      return readMcpTool(app, { name: "reviews_finding_detail", arguments: { workspaceId, findingId } }, (value, path) => {
+        const detail = findingDetail(value, path)
+        if (detail.summary.id !== findingId) throw new PayloadMismatch("summary.id must match the requested Finding")
+        return detail
+      }, signal)
+    },
     readFlagDetail: (flagId, signal) => scoped("reviews_flag_detail", { flagId }, flagDetail, signal),
     readReviewCatalog: async (signal) => {
       if (!reviewsAvailable) throw new Error("Enable the Reviews module to browse pull requests.")

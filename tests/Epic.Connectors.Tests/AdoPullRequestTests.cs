@@ -563,6 +563,11 @@ public sealed class AdoPullRequestTests : IDisposable
                 : throw new InvalidOperationException("Unexpected SDK client.");
             return (T)client;
         }
+
+        public async Task<AdoPullRequestCommitPage> ReadCommitPageAsync(string project, string repository, int pullRequest,
+            string? continuationToken, CancellationToken cancellationToken) =>
+            new(await git.GetPullRequestCommitsAsync(project, repository, pullRequest, cancellationToken: cancellationToken), null);
+
         public void Dispose()
         {
             if (supplied is null)

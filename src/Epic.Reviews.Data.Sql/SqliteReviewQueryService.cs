@@ -1,3 +1,4 @@
+using System.Collections.Immutable;
 using Epic.Reviews.Contracts;
 using Epic.Reviews.Data.Sql.RowMappers;
 using Epic.Reviews.Data.Sql.Rows;
@@ -23,7 +24,7 @@ namespace Epic.Reviews.Data.Sql;
 /// <param name="unitOfWork">Runs each read with its own context and the shared failure policy.</param>
 /// <param name="catalog">Resolves the repositories of the workspace the caller selected.</param>
 /// <param name="logger">Reports recoverable read-side damage when the host supplies logging.</param>
-public sealed class SqliteReviewQueryService(ReviewsUnitOfWork unitOfWork, IWorkspaceRepositoryAssignments catalog,
+public sealed partial class SqliteReviewQueryService(ReviewsUnitOfWork unitOfWork, IWorkspaceRepositoryAssignments catalog,
     ILogger<SqliteReviewQueryService>? logger = null) : IReviewQueryService
 {
     private const int MaximumPageSize = 100;
@@ -80,15 +81,18 @@ public sealed class SqliteReviewQueryService(ReviewsUnitOfWork unitOfWork, IWork
                 (ConcernContentRevision initialRevision, ConcernContentRevision currentRevision) = FindingRowMapper.ToRevisions(finding);
                 EvidenceRevision initial = EvidenceRevisionMapper.Map(initialRevision);
                 EvidenceRevision current = ReferenceEquals(initialRevision, currentRevision) ? initial : EvidenceRevisionMapper.Map(currentRevision);
-                List<FindingCommentPublicationRow> publications = await db.PublicationStore
-                    .ListForFindingAsync(findingId, cancellationToken)
-                    .ConfigureAwait(false);
-                bool hasPostedComment = publications.Any(publication => publication.Status == FindingCommentStatus.Posted);
-                List<FindingIssuePublicationRow> issues = await db.IssuePublicationStore.ListForFindingAsync(findingId, cancellationToken).ConfigureAwait(false);
+                ImmutableArray<FindingCommentReceipt> comments = await ReadHistoryAsync(
+                    () => db.PublicationStore.ListForFindingAsync(findingId, cancellationToken),
+                    PublicationRowMapper.ToReceipt, findingId, "comment").ConfigureAwait(false);
+                ImmutableArray<FindingIssueReceipt> issues = await ReadHistoryAsync(
+                    () => db.IssuePublicationStore.ListForFindingAsync(findingId, cancellationToken),
+                    IssuePublicationRowMapper.ToReceipt, findingId, "issue").ConfigureAwait(false);
+                bool hasPostedComment = summary.HasPostedComment
+                    || (!comments.IsDefaultOrEmpty && comments.Any(comment => comment.Status == FindingCommentStatus.Posted));
                 return new FindingDetail(summary with { HasPostedComment = hasPostedComment }, initial, current)
                 {
-                    Comments = [.. publications.Select(PublicationRowMapper.ToReceipt)],
-                    Issues = [.. issues.Select(IssuePublicationRowMapper.ToReceipt)]
+                    Comments = comments,
+                    Issues = issues
                 };
             },
             cancellationToken);
@@ -119,6 +123,24 @@ public sealed class SqliteReviewQueryService(ReviewsUnitOfWork unitOfWork, IWork
             },
             cancellationToken);
     }
+
+    private async Task<ImmutableArray<TReceipt>> ReadHistoryAsync<TRow, TReceipt>(
+        Func<Task<List<TRow>>> read, Func<TRow, TReceipt> map, string findingId, string history)
+    {
+        try
+        {
+            List<TRow> rows = await read().ConfigureAwait(false);
+            return [.. rows.Select(map)];
+        }
+        catch (Exception error) when (ReviewStorageFailures.Translate(error) is ReviewStorageException { Failure: ReviewStorageFailure.Unavailable })
+        {
+            PublicationHistoryUnreadable(_logger, findingId, history, error.GetType().Name);
+            return default;
+        }
+    }
+
+    [LoggerMessage(Level = LogLevel.Warning, Message = "Finding {FindingId} has unreadable {History} publication history ({FailureType}).")]
+    private static partial void PublicationHistoryUnreadable(ILogger logger, string findingId, string history, string failureType);
 
     private Task<T> InSnapshotAsync<T>(Guid workspaceId, Func<ReviewsDbContext, Dictionary<string, string>, Task<T>> read, CancellationToken cancellationToken)
     {

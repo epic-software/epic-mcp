@@ -737,6 +737,22 @@ public sealed class DesignerTests
     }
 
     /// <summary>
+    /// Reports an unreadable retained narrative through the Designer storage contract.
+    /// </summary>
+    [Test]
+    [EpicRequirement("designer-stored-scenario-format")]
+    public async Task StoredScenarioNarrative_UnreadableDocument_IsAStorageFailure()
+    {
+        await using Fixture app = await Sut;
+        string domain = app.Definitions.SaveDomain(s_workspace, null, DomainInput(), Cancellation).Id;
+        app.Processes.SaveScenario(new(s_workspace, domain, "sell", "Sell", Narrative()), Cancellation);
+        StoredNarrative(app, "sell", "null");
+
+        await Assert.That(() => app.Processes.ListScenarios(s_workspace, domain, Cancellation)).ThrowsExactly<DesignerStorageException>();
+        await Assert.That(() => app.Traces.ReadScenarioTraceAsync(s_workspace, domain, "sell", Cancellation)).ThrowsExactly<DesignerStorageException>();
+    }
+
+    /// <summary>
     /// Pins the stored scenario narrative so a renamed member cannot orphan retained rows.
     /// </summary>
     [Test]

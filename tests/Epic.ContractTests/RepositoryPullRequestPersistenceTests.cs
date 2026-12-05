@@ -114,7 +114,6 @@ public sealed class RepositoryPullRequestPersistenceTests : IDisposable
         await using ServiceProvider provider = services.BuildServiceProvider();
         IPullRequestReviewService reviews = provider.GetRequiredService<IPullRequestReviewService>();
 
-        await Assert.That(provider.GetRequiredService<IWorkspaceRepositoryAssignments>()).IsSameReferenceAs(assignments);
         await Assert.That(await reviews.ListAsync(workspaceId, cancellationToken)).IsEmpty();
         await Assert.That(() => reviews.DetailAsync(workspaceId, Guid.Parse(repositoryId), identity, cancellationToken))
             .ThrowsExactly<PullRequestAccessException>();

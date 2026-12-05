@@ -463,7 +463,7 @@ public sealed class ReviewsStorageContractTests : IDisposable
     }
 
     [Test, Property("Requirement", "review-storage-failures")]
-    public async Task FindFindingAsync_StoredCommentStatusOutsideTheFrozenNames_IsAStorageFailure()
+    public async Task FindFindingAsync_UnreadableCommentHistory_PreservesEvidenceAndIssueHistory()
     {
         // Arrange
         Store store = await Sut;
@@ -474,14 +474,16 @@ public sealed class ReviewsStorageContractTests : IDisposable
         // The check constraint is off for this connection only, the way a damaged file gets past it.
         await store.ExecuteAsync($"PRAGMA ignore_check_constraints = ON; UPDATE FindingCommentPublications SET Status = 'uncertain'");
 
-        // Act
-        Func<Task<FindingDetail?>> act = () => store.Query.FindFindingAsync(CatalogSeed.Workspace, registered.Id, Token);
+        FindingDetail? actual = await store.Query.FindFindingAsync(CatalogSeed.Workspace, registered.Id, Token);
 
-        // Assert
-        ReviewStorageException error = (await Assert.That(act).ThrowsExactly<ReviewStorageException>())!;
+        await Assert.That(actual).IsNotNull();
+        await Assert.That(actual!.CurrentRevision.Id).IsEqualTo("golden-r1");
+        await Assert.That(actual.Comments.IsDefault).IsTrue();
+        await Assert.That(actual.Issues.IsEmpty).IsTrue();
 
-        await Assert.That(error.Failure).IsEqualTo(ReviewStorageFailure.Unavailable);
-        await Assert.That(error.InnerException).IsTypeOf<InvalidDataException>();
+        System.Text.Json.JsonElement payload = System.Text.Json.JsonSerializer.SerializeToElement(actual);
+        await Assert.That(payload.TryGetProperty(nameof(FindingDetail.Comments), out _)).IsFalse();
+        await Assert.That(payload.GetProperty(nameof(FindingDetail.Issues)).GetArrayLength()).IsEqualTo(0);
     }
 
     [Test, Property("Requirement", "review-stored-formats")]

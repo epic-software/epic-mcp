@@ -21,6 +21,25 @@ public sealed class SqliteFindingCommentPublicationStorage(ReviewsUnitOfWork uni
     private const string UncertainCompletion = "The comment outcome may not have been recorded. Check the pull request before posting again with the same operation key.";
 
     /// <inheritdoc />
+    public Task<FindingCommentReceipt?> FindReplayAsync(PostFindingComment command, PullRequestLocatorDto target,
+        CancellationToken cancellationToken, PullRequestLocatorDto? observedTarget = null)
+    {
+        ArgumentNullException.ThrowIfNull(command);
+        byte[] fingerprint = RegistrationFingerprint.ForComment(command, target);
+        return unitOfWork.ReadAsync(async db =>
+        {
+            FindingCommentPublicationRow? row = await db.PublicationStore.FindAsync(command.OperationKey, cancellationToken).ConfigureAwait(false);
+            if (row is null)
+            {
+                return null;
+            }
+
+            FindingCommentReceipt receipt = ReadExactReceipt(row, command, target, observedTarget, fingerprint);
+            return receipt.Status == FindingCommentStatus.Rejected ? null : receipt;
+        }, cancellationToken);
+    }
+
+    /// <inheritdoc />
     public async Task<FindingCommentClaim> ClaimAsync(PostFindingComment command, PullRequestLocatorDto target, CancellationToken cancellationToken,
         PullRequestLocatorDto? observedTarget = null)
     {
@@ -32,12 +51,7 @@ public sealed class SqliteFindingCommentPublicationStorage(ReviewsUnitOfWork uni
             FindingCommentPublicationRow? row = await db.PublicationStore.FindAsync(command.OperationKey, cancellationToken).ConfigureAwait(false);
             if (row is not null)
             {
-                FindingCommentReceipt retained = PublicationRowMapper.ToReceipt(row);
-                if (!row.RequestFingerprint.AsSpan().SequenceEqual(fingerprint)
-                    && !MatchesClaim(row, command, target, retained, observedTarget))
-                {
-                    throw new ReviewConflictException("The comment operation key already belongs to different content or placement.");
-                }
+                FindingCommentReceipt retained = ReadExactReceipt(row, command, target, observedTarget, fingerprint);
 
                 if (retained.Status != FindingCommentStatus.Rejected)
                 {
@@ -73,6 +87,19 @@ public sealed class SqliteFindingCommentPublicationStorage(ReviewsUnitOfWork uni
         {
             throw translated;
         }
+    }
+
+    private static FindingCommentReceipt ReadExactReceipt(FindingCommentPublicationRow row, PostFindingComment command,
+        PullRequestLocatorDto target, PullRequestLocatorDto? observedTarget, byte[] fingerprint)
+    {
+        FindingCommentReceipt retained = PublicationRowMapper.ToReceipt(row);
+        if (!row.RequestFingerprint.AsSpan().SequenceEqual(fingerprint)
+            && !MatchesClaim(row, command, target, retained, observedTarget))
+        {
+            throw new ReviewConflictException("The comment operation key already belongs to different content or placement.");
+        }
+
+        return retained;
     }
 
     private static bool MatchesClaim(FindingCommentPublicationRow row, PostFindingComment command, PullRequestLocatorDto target,

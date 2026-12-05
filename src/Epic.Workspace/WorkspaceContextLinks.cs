@@ -6,7 +6,7 @@ namespace Epic.Workspace;
 /// <summary>
 /// Resolves chat overrides before project defaults without recording inherited choices.
 /// </summary>
-public sealed class WorkspaceContextLinks(IWorkspaceContextStorageService store, IWorkspaceRegistrationStorageService catalog)
+public sealed class WorkspaceContextLinks(IWorkspaceContextStorageService store, IWorkspaceCatalogQueryService catalog)
 {
     /// <summary>
     /// Preserves inheritance by reading without creating a chat binding.
@@ -42,14 +42,14 @@ public sealed class WorkspaceContextLinks(IWorkspaceContextStorageService store,
         WorkspaceContextReference reference = references.SingleOrDefault(item => item.Scope == scope)
             ?? throw new WorkspaceSetupException("The selected scope requires its external identifier.");
         cancellationToken.ThrowIfCancellationRequested();
-        if (!catalog.List(WorkspaceCatalogScope.OrganizationId, cancellationToken).Any(workspace => workspace.Id == workspaceId))
+        if (catalog.FindWorkspace(workspaceId, cancellationToken)?.OrganizationId != WorkspaceCatalogScope.OrganizationId)
         {
             throw new WorkspaceSetupException("The workspace is not registered in this installation.");
         }
         var binding = new WorkspaceContextBinding(WorkspaceCatalogScope.OrganizationId, workspaceId, reference);
         WorkspaceContextReference? project = scope == "thread" ? references.SingleOrDefault(item => item.Scope == "project") : null;
         store.Link(binding, project is null ? null : new(binding.OrganizationId, workspaceId, project), cancellationToken);
-        return Resolve(context, cancellationToken);
+        return Resolve(context, CancellationToken.None);
     }
 
     /// <summary>
@@ -64,7 +64,7 @@ public sealed class WorkspaceContextLinks(IWorkspaceContextStorageService store,
         WorkspaceContextReference reference = References(context).SingleOrDefault(item => item.Scope == scope)
             ?? throw new WorkspaceSetupException("The selected scope requires its external identifier.");
         store.Unlink(WorkspaceCatalogScope.OrganizationId, reference, cancellationToken);
-        return Resolve(context, cancellationToken);
+        return Resolve(context, CancellationToken.None);
     }
 
     private static WorkspaceContextReference[] References(WorkspaceContextInput context)

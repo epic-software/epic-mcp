@@ -21,13 +21,30 @@ try
             throw new ArgumentException("Copy needs an existing source and a new destination.");
         }
 
-        Directory.CreateDirectory(Path.GetDirectoryName(destinationPath)!);
-        using (var reader = new SqliteConnection(EpicDatabase.ConnectionString(sourcePath, SqliteOpenMode.ReadWrite)))
-        using (var writer = new SqliteConnection(EpicDatabase.ConnectionString(destinationPath)))
+        string directory = Path.GetDirectoryName(destinationPath)!;
+        Directory.CreateDirectory(directory);
+        string temporaryPath = Path.Combine(directory, $".epic-backup-{Guid.NewGuid():N}.db");
+        var backupConnection = new SqliteConnectionStringBuilder(EpicDatabase.ConnectionString(temporaryPath)) { Pooling = false };
+        try
         {
-            reader.Open();
-            writer.Open();
-            reader.BackupDatabase(writer);
+            using (var reader = new SqliteConnection(EpicDatabase.ConnectionString(sourcePath, SqliteOpenMode.ReadWrite)))
+            using (var writer = new SqliteConnection(backupConnection.ConnectionString))
+            {
+                reader.Open();
+                writer.Open();
+                reader.BackupDatabase(writer);
+            }
+
+            // Publish only the completed snapshot. The same-directory move claims the name without replacing a winner.
+            File.Move(temporaryPath, destinationPath);
+        }
+        catch (IOException error) when (File.Exists(destinationPath))
+        {
+            throw new ArgumentException("Copy needs an existing source and a new destination.", error);
+        }
+        finally
+        {
+            File.Delete(temporaryPath);
         }
 
         Console.WriteLine($"Copied database to {destinationPath}");

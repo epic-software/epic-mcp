@@ -50,6 +50,37 @@ for (const outcome of ["cancel", "failed", "confirmed", "unlinked"]) {
   })
 }
 
+test("the Workspace header home link opens the configured home route", async ({ page }) => {
+  await page.goto("/epic-app.html?profile=workspace-route")
+  const app = page.frameLocator('iframe[title="Epic"]')
+  const home = app.getByRole("link", { name: "EPIC home", exact: true })
+  await expect(home).toHaveAttribute("href", "#changes")
+  await home.press("Enter")
+  await expect.poll(() => app.locator("body").evaluate(body => body.ownerDocument.location?.hash)).toBe("#changes")
+  await expect(app.getByText("Page not found", { exact: true })).toHaveCount(0)
+})
+
+test("a held Finding reply cannot replace evidence after switching workspaces", async ({ page }) => {
+  await page.goto("/epic-app.html?profile=workspace-route&findingScopeRace")
+  const app = page.frameLocator('iframe[title="Epic"]')
+  const host = page.locator("html")
+  await expect(host).toHaveAttribute("data-pending-finding", "workspace-2")
+
+  const workspace = app.getByRole("combobox", { name: "Switch workspace" })
+  await workspace.click()
+  await app.getByRole("option", { name: "Alpha", exact: true }).click()
+  await app.getByRole("dialog").getByRole("button", { name: "Link workspace", exact: true }).click()
+  await expect(workspace).toHaveText("Alpha")
+  await app.locator("body").evaluate(body => { body.ownerDocument.defaultView!.location.hash = "#review/findings/scoped-finding" })
+  const currentEvidence = app.getByRole("heading", { name: "Alpha evidence", exact: true })
+  await expect(currentEvidence).toBeVisible()
+
+  await page.evaluate(() => window.dispatchEvent(new Event("release-late-finding")))
+  await expect(host).toHaveAttribute("data-released-finding", "workspace-2")
+  await expect(currentEvidence).toBeVisible()
+  await expect(app.getByRole("heading", { name: "Zulu evidence", exact: true })).toHaveCount(0)
+})
+
 test("a contradictory link confirmation keeps the current workspace and pull request", async ({ page }) => {
   await page.goto("/epic-app.html?profile=workspace-route&linkMismatch")
   const app = page.frameLocator("iframe[title=Epic]")

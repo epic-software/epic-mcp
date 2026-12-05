@@ -31,7 +31,7 @@ public sealed class CheckoutPathReadBackTests
         using var directory = new TemporaryDirectory();
         (ServiceProvider provider, Guid workspace, Guid repository) = await ArrangeAsync(directory, stored);
         await using ServiceProvider services = provider;
-        IWorkspaceRegistrationStorageService registrations = services.GetRequiredService<IWorkspaceRegistrationStorageService>();
+        IWorkspaceCheckoutLookup registrations = services.GetRequiredService<IWorkspaceCheckoutLookup>();
 
         // Act
         IReadOnlyList<RepositoryCheckout> actual = services.GetRequiredService<IWorkspaceCatalogQueryService>().ListRepositories(workspace);
@@ -64,7 +64,7 @@ public sealed class CheckoutPathReadBackTests
 
         // Assert
         await Assert.That(actual).IsEqualTo(stored);
-        await Assert.That(services.GetRequiredService<IWorkspaceRegistrationStorageService>()
+        await Assert.That(services.GetRequiredService<IWorkspaceCheckoutLookup>()
             .CheckoutPath(WorkspaceCatalogScope.OrganizationId, workspace, repository)).IsEqualTo(stored);
     }
 

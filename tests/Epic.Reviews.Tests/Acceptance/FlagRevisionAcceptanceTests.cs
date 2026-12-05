@@ -311,7 +311,7 @@ public sealed class FlagRevisionAcceptanceTests
     {
         // Arrange
         await using ReviewsScenario scenario = await Sut;
-        await RetryEvidence.RaiseAsync(scenario);
+        RegisteredFlag original = await RetryEvidence.RaiseAsync(scenario);
 
         // Act
         RegisteredFlag receipt = await RetryEvidence.ReviseAsync(scenario);
@@ -321,6 +321,7 @@ public sealed class FlagRevisionAcceptanceTests
         await Assert.That(receipt.Severity).IsEqualTo("High");
         await Assert.That(receipt.Status).IsEqualTo("Raised");
         await scenario.RestartAsync();
+        await Assert.That(await RetryEvidence.RaiseAsync(scenario)).IsEqualTo(original);
         await DecisionAssertions.RaisedAsync(scenario, RetryEvidence.FlagId, RetryEvidence.RevisionB);
         FlagDetail retained = (await Assert.That(await scenario.FlagAsync(RetryEvidence.FlagId)).IsTypeOf<FlagDetail>())!;
         await Assert.That(retained.Summary.RaisedBy.Name).IsEqualTo("Flag raiser");

@@ -121,6 +121,12 @@ internal sealed class WorkspaceTools(WorkspaceRegistration registration,
                 "No workspace is registered yet."), selection.Context, source);
         }
 
+        if (entry.Workspaces.Length == 0)
+        {
+            return EntryResult(entry, Summary(requestContext, "No workspace is available to this Epic host.",
+                "No workspace is available to this Epic host."), selection.Context, source);
+        }
+
         return EntryResult(entry, Summary(requestContext, "Epic workspace: " + entry.Workspace?.Name,
             entry.Workspace is { } selected ? $"Selected workspace: {selected.Name}." : "No workspace is selected."),
             selection.Context, source);

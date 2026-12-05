@@ -91,6 +91,7 @@ function FindingCommentVersion({ row, content, openLink, onPostComment, onCheckC
   const matchesAttempt = attempt && matchesDraft(attempt.command)
   const outcome = matchingPost ?? (matchesAttempt ? attemptReceipt : undefined)
   const posted = outcome?.status === "Posted"
+  const recoveredPost = attemptReceipt?.status === "Posted" && !matchesAttempt
   const failureMessage = !posted && (matchesAttempt || uncertain)
     ? (settlement ? undefined : attempt?.error) ?? outcome?.message : undefined
   const hasPullRequest = row.owner.pullRequestNumber !== null
@@ -235,6 +236,9 @@ function FindingCommentVersion({ row, content, openLink, onPostComment, onCheckC
       </div>
     </div>
     {lineError && <p id={`${linesId}-error`} role="alert" className="text-xs text-destructive">{lineError}</p>}
+    {recoveredPost && !posted && <p role="status" className="text-xs text-muted-foreground">
+      The previous comment was posted to the PR.
+    </p>}
     <p id={postingId} role={posted ? "status" : undefined} className="text-xs text-muted-foreground">
       {posted ? "Comment posted to PR. This receipt records publication. Open the pull request for current thread status." : !hasPullRequest ? "This Finding has no pull request." : backendUncertain
         ? "Posting may have completed. Check the pull request for this exact comment. Epic cannot confirm this attempt automatically and will not send it again."

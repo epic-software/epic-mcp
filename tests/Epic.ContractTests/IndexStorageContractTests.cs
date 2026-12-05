@@ -795,6 +795,19 @@ public sealed class IndexStorageContractTests : IDisposable
             ])
         ]);
 
+    [Test]
+    public async Task ReadDossier_OffsetOutsideMarkdownWithPinnedStatement_IsAStorageFailure()
+    {
+        (string path, IndexTestStore store) = await PrepareAsync(_directory);
+        DossierDraft draft = UncitedDraft();
+        Sut.SaveDossier(s_workspace, Index, draft, CancellationToken.None);
+        Guid statementRevisionId = draft.MainPage.Embeds!.Single().StatementRevisionId;
+        string embeds = $"[{{\"statementRevisionId\":\"{statementRevisionId:D}\",\"offset\":999999}}]";
+        await ExecuteAsync(path, $"UPDATE IndexRecordingRevisions SET Embeds = {embeds}");
+
+        await Assert.That(() => store.ReadDossier(s_workspace, Index, draft.DossierId, null)).ThrowsExactly<IndexStorageException>();
+    }
+
     // One page that embeds one statement with one source that cites no upload.
     private static DossierDraft UncitedDraft()
     {

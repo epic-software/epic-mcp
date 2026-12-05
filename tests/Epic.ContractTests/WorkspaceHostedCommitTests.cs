@@ -537,6 +537,34 @@ public sealed class WorkspaceHostedCommitTests
     }
 
     /// <summary>
+    /// A checkout that changes during provider identity resolution cannot retain the previous origin.
+    /// </summary>
+    [Test]
+    [EpicRequirement("designer-checkout-binding")]
+    public async Task InvokeAsync_CheckoutOriginChangesDuringVerification_LeavesCheckoutUnbound()
+    {
+        CancellationToken token = TestContext.Current!.Execution.CancellationToken;
+        using var directory = new TemporaryDirectory();
+        CheckoutOrigin? origin = null;
+        await using Arrangement arranged = await ArrangeBindingWorkflowAsync(directory, null, onOriginLookup: () =>
+        {
+            if (origin is not null)
+            {
+                origin.Url = "https://github.com/different/billing.git";
+            }
+        });
+        Guid sourceId = await RegisterHostedSourceAsync(arranged, token);
+        origin = arranged.Origin;
+
+        CallToolResult result = await RegisteredTools.InvokeAsync(new DesignerModule(), arranged.ConfigureDesigner, "designer_checkout_bind",
+            new { WorkspaceId = CatalogSeed.Workspace, RepositoryId = CatalogSeed.Repository, SourceId = sourceId }, token);
+
+        await Assert.That(result.IsError).IsTrue();
+        await Assert.That(origin.Reads).IsEqualTo(2);
+        await Assert.That(arranged.Catalog.FindRepository(CatalogSeed.Repository, token)!.HostedRepositories).IsEmpty();
+    }
+
+    /// <summary>
     /// The Flag detail wire response projects the URL retained after binding the checkout through Designer.
     /// </summary>
     [Test]
@@ -840,16 +868,24 @@ public sealed class WorkspaceHostedCommitTests
     }
 
     private static Task<Arrangement> ArrangeBindingWorkflowAsync(TemporaryDirectory directory, string? browserUrl,
-        Func<HttpResponseMessage>? readBranches = null) =>
+        Func<HttpResponseMessage>? readBranches = null, Action? onOriginLookup = null) =>
         ArrangeAsync(directory, "https://github.com/original/billing.git", null, s_gitHubEndpoint,
-            request => request.AbsoluteUri switch
+            request =>
             {
-                "https://api.github.com/repos/original/billing" or "https://api.github.com/repositories/42" =>
-                    GitHubRepository(42, "original", "billing"),
-                "https://api.github.com/repositories/42/branches?per_page=1" => readBranches?.Invoke() ?? GitHubBranches(),
-                "https://api.github.com/repositories/42/git/commits/" + Commit =>
-                    JsonResponse(new { sha = Commit, html_url = browserUrl }),
-                _ => throw new InvalidOperationException($"Unexpected provider route {request}.")
+                if (request.AbsoluteUri == "https://api.github.com/repos/original/billing")
+                {
+                    onOriginLookup?.Invoke();
+                }
+
+                return request.AbsoluteUri switch
+                {
+                    "https://api.github.com/repos/original/billing" or "https://api.github.com/repositories/42" =>
+                        GitHubRepository(42, "original", "billing"),
+                    "https://api.github.com/repositories/42/branches?per_page=1" => readBranches?.Invoke() ?? GitHubBranches(),
+                    "https://api.github.com/repositories/42/git/commits/" + Commit =>
+                        JsonResponse(new { sha = Commit, html_url = browserUrl }),
+                    _ => throw new InvalidOperationException($"Unexpected provider route {request}.")
+                };
             });
 
     private static HttpResponseMessage GitHubBranches() =>
@@ -970,6 +1006,7 @@ public sealed class WorkspaceHostedCommitTests
         new WorkspaceModule().ConfigureServices(registrations);
         registrations.AddSingleton(storage.GetRequiredService<IWorkspaceHostedRemoteStore>());
         registrations.AddSingleton(storage.GetRequiredService<IWorkspaceProviderConnections>());
+        registrations.AddSingleton(storage.GetRequiredService<IWorkspaceProviderConnectionReader>());
         CheckoutOrigin checkoutOrigin = originReader ?? new CheckoutOrigin(origin, token);
         checkoutOrigin.ExpectedPath = checkoutPath;
         registrations.AddSingleton<IWorkspaceCheckoutOriginReader>(checkoutOrigin);
@@ -1181,6 +1218,7 @@ public sealed class WorkspaceHostedCommitTests
             services.AddSingleton<ICapabilityAuthorization>(new CapabilityAuthorization(null));
             services.AddSingleton(Catalog);
             services.AddSingleton(storage.GetRequiredService<IWorkspaceProviderConnections>());
+            services.AddSingleton(storage.GetRequiredService<IWorkspaceProviderConnectionReader>());
             services.AddSingleton(host.GetRequiredService<IWorkspaceHostedCheckoutBinding>());
             services.AddSingleton(host.GetRequiredService<IWorkspaceHostedRepositories>());
         }

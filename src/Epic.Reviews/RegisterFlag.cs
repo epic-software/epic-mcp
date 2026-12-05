@@ -24,7 +24,10 @@ public sealed record RegisterFlag(
     [property: Description("Include the full review report if available.")] string? ReportMarkdown = null,
     [property: Description("Git branch where the concern was found, when known. Omit or use null for a detached checkout with no known branch.")] string? Branch = null)
 {
-    private const string InitialRevisionPrefix = "flag-";
+    /// <summary>
+    /// Identifies the immutable evidence of a Flag's original registration.
+    /// </summary>
+    public static string InitialRevisionId(FlagId id) => "flag-" + id.Value;
 
     /// <summary>
     /// Constructs the aggregate before its evidence can be persisted.
@@ -42,7 +45,7 @@ public sealed record RegisterFlag(
     {
         ArgumentNullException.ThrowIfNull(Evidence);
         var id = new FlagId(FlagId);
-        RevisionReference reference = RevisionReferences.For(repositoryKey, InitialRevisionPrefix + id.Value);
+        RevisionReference reference = RevisionReferences.For(repositoryKey, InitialRevisionId(id));
         ConcernContent content = EvidencePayloadMapper.ToContent(Evidence, Title, ShortDescription, Severity.ToString());
         var revision = new ConcernContentRevision(reference, FlagReport.SchemaVersion, content, FlagReport.ToBytes(ReportMarkdown));
         var source = new FlagSource(Branch, Commit);

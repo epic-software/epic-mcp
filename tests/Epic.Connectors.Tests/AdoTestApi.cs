@@ -95,8 +95,20 @@ internal sealed class AdoTestApi : IDisposable
             return (T)client;
         }
 
+        internal List<string?> CommitContinuations { get; } = [];
+
+        public async Task<AdoPullRequestCommitPage> ReadCommitPageAsync(string project, string repository, int pullRequest,
+            string? continuationToken, CancellationToken cancellationToken)
+        {
+            CommitContinuations.Add(continuationToken);
+            return api.CommitPages is { } pages ? pages(continuationToken) : new(
+                await api.Git.GetPullRequestCommitsAsync(project, repository, pullRequest, cancellationToken: cancellationToken), null);
+        }
+
         public void Dispose() => IsDisposed = true;
     }
+
+    internal Func<string?, AdoPullRequestCommitPage>? CommitPages { get; set; }
 }
 
 /// <summary>
@@ -112,6 +124,11 @@ internal sealed class AdoTestConnection(params VssHttpClientBase[] clients) : IA
         cancellationToken.ThrowIfCancellationRequested();
         return clients.OfType<T>().Single();
     }
+
+    public async Task<AdoPullRequestCommitPage> ReadCommitPageAsync(string project, string repository, int pullRequest,
+        string? continuationToken, CancellationToken cancellationToken) =>
+        new(await clients.OfType<GitHttpClient>().Single().GetPullRequestCommitsAsync(project, repository, pullRequest,
+            cancellationToken: cancellationToken), null);
 
     public void Dispose() => IsDisposed = true;
 }
