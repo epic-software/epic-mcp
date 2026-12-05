@@ -127,6 +127,15 @@ public sealed class IndexStorageContractTests : IDisposable
     }
 
     [Test]
+    public async Task CreateFolder_RejectsTheSameUnicodeNameKeyAsTheAggregate()
+    {
+        (string _, IndexTestStore store) = await PrepareAsync(_directory);
+        store.CreateFolder(s_workspace, Index, "Sales");
+
+        await Assert.That(() => store.CreateFolder(s_workspace, Index, "ſales")).ThrowsExactly<IndexConflictException>();
+    }
+
+    [Test]
     public async Task DeploymentModel_IdentityOfAnIndexRow_IsNeverGeneratedByTheStore()
     {
         // Arrange

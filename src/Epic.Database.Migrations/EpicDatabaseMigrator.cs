@@ -404,6 +404,7 @@ public static class EpicDatabaseMigrator
             // Adopt only a database that physically has the schema recorded by the consolidated baseline.
             await SqliteSchemaValidationService.VerifyProjectionAsync(
                 writer.Connection!, ReadSchemaAfter(db, baseline), cancellationToken, writer, s_reviewsUtcRebuiltTables);
+            await VerifyRetainedBaselineIndexesAsync(db, baseline, writer, cancellationToken);
             await db.Database.ExecuteSqlAsync(
                 $"""DELETE FROM "__EFMigrationsHistory" WHERE "MigrationId" IN (SELECT value FROM json_each({JsonSerializer.Serialize(s_supersededHistory)}));""",
                 cancellationToken);
@@ -438,11 +439,49 @@ public static class EpicDatabaseMigrator
     /// <summary>
     /// Lists the tables and columns a migration leaves behind, read from the model the migration itself recorded.
     /// </summary>
-    private static (string Table, string[] Columns)[] ReadSchemaAfter(EpicDbContext db, string migrationId)
+    private static (string Table, string[] Columns)[] ReadSchemaAfter(EpicDbContext db, string migrationId) =>
+        [.. ReadModelAfter(db, migrationId).Tables.Select(table => (table.Name, table.Columns.Select(column => column.Name).ToArray()))];
+
+    private static IRelationalModel ReadModelAfter(EpicDbContext db, string migrationId)
     {
         IMigrationsAssembly assembly = db.GetService<IMigrationsAssembly>();
         Migration migration = assembly.CreateMigration(assembly.Migrations[migrationId], db.Database.ProviderName!);
-        return [.. ReadMigrationModel(db, migration).GetRelationalModel().Tables.Select(table => (table.Name, table.Columns.Select(column => column.Name).ToArray()))];
+        return ReadMigrationModel(db, migration).GetRelationalModel();
+    }
+
+    private static async Task VerifyRetainedBaselineIndexesAsync(EpicDbContext db, string baseline, SqliteTransaction writer,
+        CancellationToken cancellationToken)
+    {
+        IRelationalModel model = ReadModelAfter(db, baseline);
+        await using SqliteCommand command = writer.Connection!.CreateCommand();
+        command.Transaction = writer;
+        command.CommandText = """
+            SELECT c.name
+            FROM pragma_index_list($table) i, pragma_index_info(i.name) c
+            WHERE i.name = $index AND i."unique" = 1 AND i.partial = 0
+            ORDER BY c.seqno
+            """;
+        SqliteParameter tableName = command.Parameters.Add("$table", SqliteType.Text);
+        SqliteParameter indexName = command.Parameters.Add("$index", SqliteType.Text);
+        foreach (ITable table in model.Tables.Where(table => !s_reviewsUtcRebuiltTables.Contains(table.Name)))
+        {
+            foreach (ITableIndex index in table.Indexes.Where(index => index.IsUnique))
+            {
+                tableName.Value = table.Name;
+                indexName.Value = index.Name;
+                var columns = new List<string?>();
+                await using SqliteDataReader reader = await command.ExecuteReaderAsync(cancellationToken);
+                while (await reader.ReadAsync(cancellationToken))
+                {
+                    columns.Add(reader.IsDBNull(0) ? null : reader.GetString(0));
+                }
+
+                if (!columns.SequenceEqual(index.Columns.Select(column => column.Name), StringComparer.Ordinal))
+                {
+                    throw new SqliteSchemaException($"Missing or incompatible unique database index {table.Name}.{index.Name}.");
+                }
+            }
+        }
     }
 
     internal static IModel ReadMigrationModel(EpicDbContext db, Migration migration)

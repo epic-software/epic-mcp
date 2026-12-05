@@ -97,15 +97,27 @@ export function IndexApp({ gateway, workspaceScope }: { gateway: IndexGateway; w
   const summarizedUploads = useRef(new Set<string>())
   const [unreadUpload, setUnreadUpload] = useState<{ index: KnowledgeIndex; result: UploadResult; suggestTitle: boolean }>()
 
+  const catalogRead = useRef(0)
+  const readCatalog = useCallback(async (signal?: AbortSignal) => {
+    const request = ++catalogRead.current
+    const isCurrent = () => !signal?.aborted && request === catalogRead.current
+    try {
+      const result = await callIndex("catalog", {}, signal)
+      if (!isCurrent()) return
+      setCatalog(result)
+      return result
+    } catch (error) {
+      if (isCurrent()) throw error
+    }
+  }, [callIndex, setCatalog])
+
   useEffect(() => {
     const abort = new AbortController()
-    void callIndex("catalog", {}, abort.signal).then((result) => {
-      if (!abort.signal.aborted) setCatalog(result)
-    }).catch((error: unknown) => {
-      if (!abort.signal.aborted) setCatalogState(current => ({ ...current, loadError: errorMessage(error) }))
+    void readCatalog(abort.signal).catch((error: unknown) => {
+      setCatalogState(current => ({ ...current, loadError: errorMessage(error) }))
     })
     return () => abort.abort()
-  }, [callIndex, setCatalog])
+  }, [readCatalog])
 
   const { indexes, dossierIndexes, index, workspace, folders, documents, activeDocument, trail } = useMemo(() => indexView(catalog, location), [catalog, location])
   const uploadRetry = index && uploadRetries.get(indexKey(index))
@@ -156,12 +168,13 @@ export function IndexApp({ gateway, workspaceScope }: { gateway: IndexGateway; w
 
   async function refreshUpload(pending: { index: KnowledgeIndex; result: UploadResult; suggestTitle: boolean }) {
     try {
-      const refreshed = await callIndex("catalog")
-      setCatalog(refreshed)
-      setUnreadUpload(undefined)
+      const refreshed = await readCatalog()
+      if (!refreshed) return
       const { receipt, created } = pending.result
       const saved = refreshed.documents.find(document => document.id === receipt.documentId && document.folderId === receipt.folderId)
-      if (created && gateway.canMessage && saved && !summarizedUploads.current.has(receipt.uploadId)) {
+      if (!saved) return
+      setUnreadUpload(current => current?.result.receipt.uploadId === receipt.uploadId ? undefined : current)
+      if (created && gateway.canMessage && !summarizedUploads.current.has(receipt.uploadId)) {
         summarizedUploads.current.add(receipt.uploadId)
         void summarizeDocument(pending.index, saved, pending.suggestTitle)
       }
@@ -224,7 +237,7 @@ export function IndexApp({ gateway, workspaceScope }: { gateway: IndexGateway; w
         setUploadNotice("Markdown uploaded.")
         const pending = { index, result, suggestTitle: !request.title }
         setUnreadUpload(pending)
-        void refreshUpload(pending)
+        await refreshUpload(pending)
         return
       }
       setAction(undefined)
@@ -274,7 +287,7 @@ export function IndexApp({ gateway, workspaceScope }: { gateway: IndexGateway; w
       activeIndex={index} indexes={dossierIndexes} catalog={catalog} gateway={gateway} onEditingChange={setEditingDossier}
       uploads={dossierUploads} onUploadChange={changeDossierUpload}
       onHome={openDashboard} onIndex={(item) => navigate({ view: "index", key: indexKey(item) })}
-      refreshCatalog={async () => setCatalog(await callIndex("catalog"))}
+      refreshCatalog={async () => { await readCatalog() }}
       onSources={(item) => navigate({ view: "sources", key: indexKey(item) })} />
     : <IndexLayout sidebar={indexRail} onHome={openDashboard} workspaceNavigation={workspaceNavigation}
       crumbs={index ? trail.map(({ title, destination }) => ({
@@ -320,7 +333,10 @@ export function IndexApp({ gateway, workspaceScope }: { gateway: IndexGateway; w
             </nav>
             <div className="min-w-0 px-5 py-6">
               {uploadNotice && <p role="status" className="mb-4 text-sm text-muted-foreground">{uploadNotice}</p>}
-              {unreadUpload && <Button type="button" variant="outline" onClick={() => void refreshUpload(unreadUpload)}>Refresh uploaded document</Button>}
+              {unreadUpload && <Button type="button" variant="outline" disabled={toolbarBusy} onClick={async () => {
+                setBusy(true)
+                try { await refreshUpload(unreadUpload) } finally { setBusy(false) }
+              }}>Refresh uploaded document</Button>}
               {activeDocument ? <DocumentReader key={indexKey(index) + "/" + activeDocument.id} index={index} document={activeDocument} gateway={gateway} />
                 : <section>
                   <h1 className="text-lg font-semibold">Sources</h1>

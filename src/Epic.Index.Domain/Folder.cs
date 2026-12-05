@@ -5,7 +5,7 @@ namespace Epic.Index.Domain;
 /// </summary>
 public sealed class Folder
 {
-    private readonly Dictionary<string, MarkdownDocument> _documents = new(StringComparer.OrdinalIgnoreCase);
+    private readonly Dictionary<string, MarkdownDocument> _documents = new(StringComparer.Ordinal);
 
     /// <summary>
     /// Keeps folder identity independent of its display name.
@@ -66,7 +66,7 @@ public sealed class Folder
     /// </summary>
     internal void AddDocument(MarkdownDocument document)
     {
-        if (!_documents.TryAdd(document.OriginalFileName, document))
+        if (!_documents.TryAdd(IndexNameKey.Write(document.OriginalFileName), document))
         {
             throw new IndexConflictException("A document with that filename already exists in this folder.");
         }

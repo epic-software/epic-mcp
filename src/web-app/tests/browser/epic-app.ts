@@ -23,6 +23,7 @@ if (params.has("view")) {
   const alpha = { id: "workspace-1", name: "Alpha", code: "ALP", repositories: [] }
   const zulu = { id: "workspace-2", name: "Zulu", code: "ZUL", repositories: [] }
   const workspaceRoute = profile === "workspace-route"
+  const workspaceSetup = profile === "workspace-setup"
   const workItemView = profile === "designer-work-items"
   const reorderView = profile === "designer-reorder"
   let rejectReorder = params.has("rejectFirstOrder")
@@ -197,10 +198,21 @@ if (params.has("view")) {
     const renderer = await import("../../dist-mcp/mermaid.js?raw")
     return { contents: [{ uri, mimeType: "text/javascript", text: renderer.default }] }
   }
+  const hangUploadRefresh = params.has("holdUploadRefresh")
+  const folder = { id: "upload-folder", workspaceId: alpha.id, indexKey: "GUIDE", name: "Evidence" }
+  const uploaded = { id: "7k3m9q2d", folderId: folder.id, title: "Evidence", description: "", originalFileName: "Evidence.md" }
+  let uploadedSource = false
+  const uploadRefresh = hangUploadRefresh
+    ? new Promise<void>(resolve => window.addEventListener("release-upload-catalog", () => resolve(), { once: true }))
+    : undefined
   let failIndexCatalog = params.has("failFirstIndexCatalog")
   if (failIndexCatalog) window.addEventListener("restore-index-catalog", () => { failIndexCatalog = false }, { once: true })
   bridge.oncalltool = async ({ name, arguments: args }) => {
-    if (workspaceRoute && name === "workspace_context_link") {
+    if (workspaceSetup && name === "workspace_launch") {
+      document.body.dataset.workspaceLaunches = String(Number(document.body.dataset.workspaceLaunches ?? 0) + 1)
+      return { content: [], structuredContent: { ...alpha, name: args?.name } }
+    }
+    if ((workspaceSetup || workspaceRoute) && name === "workspace_context_link") {
       if (params.has("linkFailure")) return { isError: true, content: [{ type: "text", text: "Workspace link failed." }] }
       return { content: [], structuredContent: {
         workspaceId: args?.confirmed && !params.has("linkMismatch") ? alpha.id : zulu.id,
@@ -404,7 +416,19 @@ if (params.has("view")) {
           ]
       return { content: [], structuredContent: { domains } }
     }
+    if (hangUploadRefresh && name === "index_document_read") return { content: [], structuredContent: { markdown: "Uploaded evidence" } }
+    if (hangUploadRefresh && name === "index_upload" && typeof args?.contentBase64 === "string") {
+      uploadedSource = true
+      return { content: [], structuredContent: { created: true, receipt: {
+        uploadId: args.uploadId, destination: { workspaceId: args.workspaceId, shortKey: args.shortKey },
+        folderId: args.folderId, documentId: uploaded.id, originalFileName: args.fileName, size: atob(args.contentBase64).length,
+      } } }
+    }
     if (name === "index_catalog") {
+      if (uploadedSource && uploadRefresh !== undefined) {
+        document.documentElement.dataset.uploadCatalogPending = "true"
+        await uploadRefresh
+      }
       if (failIndexCatalog) {
         return { isError: true, content: [{ type: "text", text: "Index is temporarily unavailable." }] }
       }
@@ -414,7 +438,7 @@ if (params.has("view")) {
       }
       return { content: [], structuredContent: {
         workspaces,
-        indexes, folders: [], documents: [],
+        indexes, folders: hangUploadRefresh ? [folder] : [], documents: uploadedSource ? [uploaded] : [],
       } }
     }
     if (!staleReadonly && name === "index_create" && typeof args?.workspaceId === "string") {
@@ -457,6 +481,8 @@ if (params.has("view")) {
       : profile === "workspace-unavailable" ? { enabledModules: ["workspace", "index"], module: "workspace",
         workspaceEntry: { ...openZulu, workspace: null, workspaces: [] } }
       : profile === "recovery" ? { enabledModules: ["workspace", "index"], module: "workspace", workspaceError: "Workspace capability denied." }
+      : workspaceSetup ? { enabledModules: ["workspace"], module: "workspace",
+        workspaceEntry: { ...workspaceEntry, context: workspaceContext } }
       : workspaceRoute ? { enabledModules: ["workspace"], module: "workspace",
         workspaceEntry: { ...openZulu, reviewsAvailable: true, context: workspaceContext, selectionSource: "thread" } }
       : profile === "scoped-workspace" ? { enabledModules: ["workspace", "index"], module: "workspace", workspaceEntry: openZulu }

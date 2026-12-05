@@ -39,6 +39,7 @@ public static class WorkspacePersistence
         services.AddSingleton<WorkspaceUnitOfWork>();
         services.AddSingleton<IWorkspaceHostedRemoteStore>(provider =>
             new SqliteWorkspaceHostedRemoteStore(provider.GetRequiredService<WorkspaceUnitOfWork>(), limit));
+        services.AddSingleton<IWorkspaceHostedCheckoutReader>(provider => provider.GetRequiredService<IWorkspaceHostedRemoteStore>());
         services.AddSingleton<IWorkspaceProviderConnections>(provider =>
             new SqliteWorkspaceProviderConnections(provider.GetRequiredService<WorkspaceUnitOfWork>(), limit));
         services.AddSingleton<IWorkspaceProviderConnectionReader>(provider =>

@@ -135,6 +135,27 @@ public sealed class SupersededHistoryTests
         await Assert.That(await db.Database.GetAppliedMigrationsAsync()).IsEquivalentTo(s_superseded, CollectionOrdering.Matching);
     }
 
+    /// <summary>
+    /// Protects the baseline uniqueness guarantees before an old history is replaced.
+    /// </summary>
+    [Test]
+    public async Task Prepare_SupersededHistoryWithoutCheckoutNameIndex_KeepsTheOriginalHistory(CancellationToken cancellationToken)
+    {
+        using var directory = new TemporaryDirectory();
+        string path = Path.Combine(directory.Path, "epic.db");
+        await using EpicDbContext db = EpicDbContextFactory.Create(path);
+        await MigrateToBaselineAsync(db);
+        await RecordAsync(db, s_superseded);
+        await db.Database.ExecuteSqlRawAsync(
+            "DROP INDEX IX_WorkspaceRepositories_WorkspaceId_CheckoutNameKey", cancellationToken);
+
+        SqliteSchemaException error = (await Assert.That(() => Sut(path, cancellationToken).AsTask())
+            .ThrowsExactly<SqliteSchemaException>())!;
+        await Assert.That(error.Message).Contains("WorkspaceRepositories_WorkspaceId_CheckoutNameKey", StringComparison.Ordinal);
+        await Assert.That(await db.Database.GetAppliedMigrationsAsync(cancellationToken))
+            .IsEquivalentTo(s_superseded, CollectionOrdering.Matching);
+    }
+
     [Test]
     [Arguments(false)]
     [Arguments(true)]

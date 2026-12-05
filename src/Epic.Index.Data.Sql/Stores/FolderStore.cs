@@ -1,7 +1,6 @@
 using Epic.Index;
 using Epic.Index.Data.Sql.RowMappers;
 using Epic.Index.Data.Sql.Rows;
-using Epic.Index.Data.Sql.StoredFormats;
 using Epic.Index.Domain;
 
 namespace Epic.Index.Data.Sql.Stores;
@@ -32,7 +31,7 @@ internal sealed class FolderStore(IndexDbContext db)
     /// <returns>True when the name is in use.</returns>
     internal bool IsNameUsed(Guid workspace, string shortKey, string name)
     {
-        var nameKey = StoredNameKey.Write(name);
+        var nameKey = IndexNameKey.Write(name);
         return db.IndexFolders.Any(row => row.WorkspaceId == workspace && row.IndexKey == shortKey && row.NameKey == nameKey);
     }
 
@@ -77,7 +76,7 @@ internal sealed class FolderStore(IndexDbContext db)
     /// </remarks>
     internal Guid FindOrAdd(Guid workspace, string shortKey, string name)
     {
-        var nameKey = StoredNameKey.Write(name);
+        var nameKey = IndexNameKey.Write(name);
         Guid? retained = db.IndexFolders
             .Where(row => row.WorkspaceId == workspace && row.IndexKey == shortKey && row.NameKey == nameKey)
             .Select(row => (Guid?)row.FolderId).SingleOrDefault();

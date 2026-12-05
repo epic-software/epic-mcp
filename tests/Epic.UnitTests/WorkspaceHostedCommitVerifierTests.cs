@@ -274,7 +274,7 @@ public sealed class WorkspaceHostedCommitVerifierTests
             return verifier.VerifyAsync(s_workspace, s_repository, commit, _token);
         }
 
-        private sealed class CheckoutStore(Fixture fixture, IReadOnlyList<HostedRepository> remotes) : IWorkspaceHostedRemoteStore
+        private sealed class CheckoutStore(Fixture fixture, IReadOnlyList<HostedRepository> remotes) : IWorkspaceHostedCheckoutReader
         {
             /// <summary>
             /// Returns the caller-scoped snapshot of the arranged hosted bindings.
@@ -289,12 +289,6 @@ public sealed class WorkspaceHostedCommitVerifierTests
                 fixture.Calls.Add("checkout");
                 return new HostedCheckoutSnapshot(Path, "retained-state") { HostedRepositories = remotes };
             }
-
-            /// <summary>
-            /// Fails if verification attempts to change the hosted binding.
-            /// </summary>
-            public HostedBindOutcome TryBind(Guid workspaceId, Guid repositoryId, HostedCheckoutSnapshot checkout, Guid connectionId,
-                HostedRemoteIdentity observed, CancellationToken cancellationToken) => throw Unexpected();
         }
 
         private sealed class ConnectionLookup(Fixture fixture) : IWorkspaceProviderConnectionReader

@@ -1,3 +1,4 @@
+import shell from "@/data/shell.json"
 import { useEffect, useState, type FormEvent, type ReactNode } from "react"
 import { ArrowRight, ArrowUp, Folder, FolderPlus, X } from "lucide-react"
 
@@ -87,16 +88,18 @@ function RepositoryFolderPicker({ gateway, onSelect }: { gateway: WorkspaceSetup
   )
 }
 
-export function WorkspaceSetup({ entry, gateway, displayControl, onOpenWorkspace }: {
+export function WorkspaceSetup({ entry, gateway, displayControl, onOpenWorkspace, onOpenWithoutLinking }: {
   entry: Extract<WorkspaceEntry, { mode: "setup" }>
   gateway: WorkspaceSetupGateway
   displayControl?: ReactNode
-  onOpenWorkspace: (workspace?: WorkspaceIdentity) => void
+  onOpenWorkspace: (workspace?: WorkspaceIdentity) => Promise<void>
+  onOpenWithoutLinking: (workspace: WorkspaceIdentity) => void
 }) {
   const [name, setName] = useState("")
   const [repositories, setRepositories] = useState<WorkspaceRepositoryDraft[]>([])
   const [pickerOpen, setPickerOpen] = useState(false)
   const [launching, setLaunching] = useState(false)
+  const [savedWorkspace, setSavedWorkspace] = useState<WorkspaceIdentity>()
   const [error, setError] = useState("")
 
   function addRepository(path: string) {
@@ -117,16 +120,18 @@ export function WorkspaceSetup({ entry, gateway, displayControl, onOpenWorkspace
 
   async function launch(event: FormEvent<HTMLFormElement>) {
     event.preventDefault()
-    if (launching || !complete) return
+    if (launching || savedWorkspace || !complete) return
     setLaunching(true)
     setError("")
     try {
       const workspace = await gateway.launchWorkspace(entry.draftId, name.trim(), repositories.map(repository => ({
         ...repository, name: repository.name.trim(), shortKey: repository.shortKey.trim(),
       })))
-      onOpenWorkspace(workspace)
+      setSavedWorkspace(workspace)
+      await onOpenWorkspace(workspace)
     } catch (failure) {
       setError(failure instanceof Error ? failure.message : "Epic could not launch the workspace.")
+    } finally {
       setLaunching(false)
     }
   }
@@ -142,7 +147,17 @@ export function WorkspaceSetup({ entry, gateway, displayControl, onOpenWorkspace
         <div aria-hidden="true" className="mt-5 font-brand text-sm tracking-[0.2em] text-primary">··· + ···</div>
         <h1 className="mt-4 text-xl font-light text-muted-foreground sm:text-2xl">{entry.firstWorkspace ? "Create your first workspace" : "Create a workspace"}</h1>
       </header>
-      <Dialog open={pickerOpen} onOpenChange={setPickerOpen}>
+      {savedWorkspace ? <div className="mt-8 space-y-4 text-center">
+        <p role="status">{savedWorkspace.name} is ready.</p>
+        <div className="flex flex-wrap justify-center gap-2">
+          <Button type="button" disabled={launching} onClick={async () => {
+            setLaunching(true)
+            try { await onOpenWorkspace(savedWorkspace) } finally { setLaunching(false) }
+          }}>Retry linking workspace</Button>
+          <Button type="button" variant="outline" disabled={launching}
+            onClick={() => onOpenWithoutLinking(savedWorkspace)}>Open without linking</Button>
+        </div>
+      </div> : <Dialog open={pickerOpen} onOpenChange={setPickerOpen}>
         <form className="mt-[clamp(1.75rem,5vh,3.5rem)] flex w-full max-w-[30.6rem] flex-col items-center gap-[clamp(1.5rem,4vh,3rem)]" onSubmit={launch}>
           <Card className="w-full gap-0 rounded-2xl border-border bg-card py-0 text-foreground shadow-[0_16px_48px_#00000040]">
             <CardContent className="px-4 sm:px-7">
@@ -202,13 +217,13 @@ export function WorkspaceSetup({ entry, gateway, displayControl, onOpenWorkspace
           </Button>
         </form>
         {pickerOpen && <RepositoryFolderPicker gateway={gateway} onSelect={addRepository} />}
-      </Dialog>
+      </Dialog>}
       <footer className="empty-epicness-glow mt-auto w-full pt-10 text-center font-mono text-xs tracking-[0.18em] text-muted-foreground">
-        <a href="#domain" className="inline-block rounded-sm px-2 py-1 underline-offset-4 hover:underline focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+        <a href={"#" + shell.brand.home} className="inline-block rounded-sm px-2 py-1 underline-offset-4 hover:underline focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
           onClick={event => {
             event.preventDefault()
-            window.location.hash = "#domain"
-            onOpenWorkspace(entry.workspace)
+            window.location.hash = shell.brand.home
+            void onOpenWorkspace(entry.workspace)
           }}>
           PROCEED TO EMPTY EPICNESS →
         </a>

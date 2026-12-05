@@ -50,7 +50,8 @@
 ## Frontend recovery
 
 - A confirmed PR comment receipt survives stale detail and write responses. Definite tool rejection shows the reason and leaves the draft editable.
-- A successful Index catalog load clears a previous failure when the module becomes active again.
+- A successful Index catalog load clears a previous failure when the module becomes active again. An older response cannot replace a newer catalog, and the upload refresh remains available until the catalog contains the confirmed document.
+- After Workspace setup saves a workspace, a failed or cancelled link offers retry and an option to open the saved workspace directly. The setup footer follows the configured home route.
 
 ## Host and workspace contracts
 
@@ -59,9 +60,11 @@
 - Workspace catalog access reports database read failures as unavailable and identifies invalid retained registrations separately. Reviews translates both to its unavailable outcome.
 - Reviews composition uses the Workspace catalog by default. An explicit singleton assignment reader can be registered before or after Reviews composition. Reviews resolves it behind its own workspace access guard.
 - Workspace registration stops advancing checkout rows when cancellation arrives. A restricted host offers no setup draft, and a committed context link or unlink returns its resulting selection even if the request is canceled after commit. Reviews uses caller-supplied assignments only within the host's workspace allowlist for registration, review queries, decisions, publication, and retained pull requests.
-- Designer and Index isolate caller identities by workspace. SQLite contract tests verify independent writes and retries across workspaces, database rejection of duplicate revision IDs within one workspace, and rejection of revisions assigned to a different workspace from their dossier. Schema upgrade tests preserve dossier IDs, page pins, Designer updates and Index upload receipts, retry after a failed migration history write, preserve a later migration already committed by another preparer, and refuse a rebuild that would discard an extra populated column. [Deployment safeguards](../docs/security-configuration.md)
+- Designer and Index isolate caller identities by workspace. SQLite contract tests verify independent writes and retries across workspaces, database rejection of duplicate revision IDs within one workspace, and rejection of revisions assigned to a different workspace from their dossier. Schema upgrade tests reject a superseded baseline with a missing retained unique index before replacing its history, preserve dossier IDs, page pins, Designer updates and Index upload receipts, retry after a failed migration history write, preserve a later migration already committed by another preparer, and refuse a rebuild that would discard an extra populated column. [Deployment safeguards](../docs/security-configuration.md)
 
 ## Index SQL query contract
+
+- Domain and SQLite compare folder names and filenames using the same invariant uppercase key.
 
 - Dossier activity reads use the requested limit and an exclusive sequence cursor. The browser validates non-null activity timestamps before formatting them, with null reserved for unknown dates. Activity reads retain attachments from each saved revision in filename and document identity order.
 - Source lookups must search by revision identity so their cost follows the requested window instead of every attachment in the index. Workspace and index filters retain ownership checks.

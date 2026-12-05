@@ -34,6 +34,17 @@ public sealed class KnowledgeIndexTests
     }
 
     [Test]
+    public async Task IndexNameKeys_ApplyThePersistedUnicodeCaseRuleToFoldersAndDocuments()
+    {
+        Folder folder = Sut.CreateFolder("Sales");
+        Sut.RegisterDocument(folder.Id, new DocumentId("7k3m9q2d"), "Sales.md", 8);
+
+        await Assert.That(() => Sut.CreateFolder("ſales")).ThrowsExactly<IndexConflictException>();
+        await Assert.That(() => Sut.RegisterDocument(folder.Id, new DocumentId("7k3m9q2e"), "ſales.md", 8))
+            .ThrowsExactly<IndexConflictException>();
+    }
+
+    [Test]
     public async Task Document_UsesCanonicalIdentityAndRetainsOriginalMetadata()
     {
         // Arrange

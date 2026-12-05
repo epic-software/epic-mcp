@@ -1,4 +1,6 @@
 using Epic.Workspace;
+using Epic.Workspace.Domain;
+
 namespace Epic.Infra.Git;
 
 /// <summary>
@@ -84,7 +86,7 @@ public sealed class RepositoryFolderBrowser : IRepositoryFolders
             throw new WorkspaceSetupException(relativeMessage);
         }
 
-        if (path.StartsWith(@"\\", StringComparison.Ordinal) || path.StartsWith("//", StringComparison.Ordinal))
+        if (CheckoutLocation.HasRemotePrefix(path))
         {
             throw new WorkspaceSetupException(remoteMessage);
         }
@@ -98,16 +100,11 @@ public sealed class RepositoryFolderBrowser : IRepositoryFolders
         {
             throw new WorkspaceSetupException("Enter a valid folder path.");
         }
-        if (!IsHostPathRoot(Path.GetPathRoot(normalized)))
+        if (!CheckoutLocation.HasLocalRoot(Path.GetPathRoot(normalized)))
         {
             throw new WorkspaceSetupException(remoteMessage);
         }
 
         return normalized;
     }
-
-    // Windows drive-letter roots are "X:\"; every other platform has the single root "/".
-    private static bool IsHostPathRoot(string? root) => OperatingSystem.IsWindows()
-        ? root is { Length: 3 } && char.IsAsciiLetter(root[0]) && root[1] == ':' && (root[2] == '\\' || root[2] == '/')
-        : root == "/";
 }
