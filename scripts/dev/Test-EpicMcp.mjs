@@ -105,9 +105,12 @@ async function verifyRevision({ command, args, cwd, env, verifyPackagedAssets = 
     ]
     assert(expectedViews.length, "The registration must select an Epic app view.")
 
-    const index = "ui://epic/index/app.html"
     const { tools } = await request("tools/list")
     const byName = new Map(tools.map(tool => [tool.name, tool]))
+    // Each view URI carries the hash of its built content. Sixteen zeros mark a build that never hashed its view.
+    const isContentUri = (uri, view) => typeof uri === "string" && uri !== "ui://epic/" + view + "/0000000000000000/app.html" &&
+      new RegExp("^ui://epic/" + view + "/[0-9a-f]{16}/app\\.html$").test(uri)
+    const index = byName.get("index_open")?._meta?.ui?.resourceUri
     for (const name of ["workspace_open", "create_workspace", "open_work_item", "settings_pages_list", "settings_page_get",
       "settings_page_save", ...(reviewsEnabled ? ["findings_register", "flags_register", "workspace_findings_list"] : []),
       ...(catalogEnabled ? ["workspace_catalog"] : []), ...(indexEnabled ? ["index_open", "index_catalog", "index_sources"] : [])]) {
@@ -116,7 +119,7 @@ async function verifyRevision({ command, args, cwd, env, verifyPackagedAssets = 
     const epicOpen = byName.get("epic_open")
     const workspaceOpen = byName.get("workspace_open")
     const workspace = (epicOpen ?? workspaceOpen)?._meta?.ui?.resourceUri
-    assert(typeof workspace === "string" && workspace.startsWith("ui://"), "Missing packaged Epic app.")
+    assert(isContentUri(workspace, "workspace"), "Missing packaged Epic app, or its URI does not name the built view.")
     const isThreadEntrypoint = tool => tool?._meta?.["openai/ui"]?.entrypoints?.some(entry => entry.type === "thread")
     if (epicOpen) {
       assert.equal(epicOpen.title, "Open Epic")
@@ -150,7 +153,7 @@ async function verifyRevision({ command, args, cwd, env, verifyPackagedAssets = 
 
     if (indexEnabled) {
       const indexOpen = byName.get("index_open")
-      assert.equal(indexOpen?._meta?.ui?.resourceUri, index)
+      assert(isContentUri(index, "index"), "The Index app URI must name the built view.")
       if (epicOpen) {
         assert.equal(indexOpen?._meta?.["openai/ui"], undefined, "Legacy Index clients can still call index_open.")
       } else {
@@ -181,12 +184,11 @@ async function verifyRevision({ command, args, cwd, env, verifyPackagedAssets = 
       }
     }
     if (verifyPackagedAssets) {
-      for (const module of ["workspace", ...(indexEnabled ? ["index"] : [])]) {
-        const uri = "epic://" + module + "/mermaid.js"
-        const { contents } = await request("resources/read", { uri })
-        assert(contents.some(content => content.uri === uri && content.mimeType === "text/javascript" && content.text),
-          "Missing Mermaid renderer for " + module)
-      }
+      // Workspace serves the one renderer for every view.
+      const uri = "epic://workspace/mermaid.js"
+      const { contents } = await request("resources/read", { uri })
+      assert(contents.some(content => content.uri === uri && content.mimeType === "text/javascript" && content.text),
+        "Missing Mermaid renderer.")
     }
     for (const module of expectedViews) {
       if (!epicOpen) continue

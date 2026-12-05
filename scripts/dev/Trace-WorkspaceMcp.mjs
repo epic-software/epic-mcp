@@ -52,10 +52,16 @@ function forward(source, destination, inspect, transform) {
   })
 }
 
+// The version segment is the hash of the built view, so match the Workspace view by shape, not by one build's value.
+const workspaceViewUri = /^ui:\/\/epic\/workspace\/[^/]+\/app\.html$/
+
 function replaceWorkspaceUi(message) {
   for (const content of message.result?.contents ?? []) {
-    if (content.uri === "ui://epic/workspace/v11/app.html" && content.mimeType === "text/html;profile=mcp-app") {
+    if (workspaceViewUri.test(content.uri) && content.mimeType === "text/html;profile=mcp-app") {
       content.text = readFileSync(workspaceUiPath, "utf8")
+      // The override changes while its URI stays, so the host must not keep it as it keeps a built view.
+      message.result.ttlMs = 0
+      message.result.cacheScope = "private"
     }
   }
   return message

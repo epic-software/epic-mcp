@@ -1,12 +1,11 @@
 import { createContext, useContext, useEffect, useRef } from "react"
 import { Markdown } from "@epic/web-ui/components/markdown"
 import { useTheme } from "@epic/web-ui/components/theme-provider"
-import { createMermaidRenderer, parseMermaidSvg, sizeMermaidSvg } from "@epic/web-ui/diagram-renderer"
+import { createMermaidRenderer, diagramRendererUri, parseMermaidSvg, sizeMermaidSvg } from "@epic/web-ui/diagram-renderer"
 import type { Theme } from "@epic/web-ui/theme"
 import type { App } from "@modelcontextprotocol/ext-apps"
 import { cleanMarkdown } from "./markdown-upload"
 
-const diagramRendererUri = "epic://index/mermaid.js"
 type RenderDiagram = ReturnType<typeof createIndexDiagramRenderer>
 
 export const IndexDiagramRenderer = createContext<RenderDiagram | undefined>(undefined)

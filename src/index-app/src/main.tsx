@@ -2,6 +2,7 @@ import { createRoot } from "react-dom/client"
 import { useApp } from "@modelcontextprotocol/ext-apps/react"
 import { ModuleErrorBoundary } from "@epic/web-ui/components/module-error-boundary"
 import { McpHostTheme, useMcpHostContext } from "@epic/web-ui/components/mcp-host-theme"
+import { ModelContextProvider, useModelContext } from "@epic/web-ui/components/model-context"
 import type { App } from "@modelcontextprotocol/ext-apps"
 import { initializeTheme } from "@epic/web-ui/theme"
 import { ConnectedIndex } from "./connected-index"
@@ -21,7 +22,13 @@ function IndexView() {
 
 function StandaloneIndex({ app }: { app: App }) {
   const [host] = useMcpHostContext(app)
-  return <McpHostTheme host={host}><ConnectedIndex app={app} /></McpHostTheme>
+  // The Index page reports what is open in it. The provider sends that to the model when the host takes it.
+  return <McpHostTheme host={host}><ModelContextProvider app={app}><IndexModuleContext /><ConnectedIndex app={app} /></ModelContextProvider></McpHostTheme>
+}
+
+function IndexModuleContext() {
+  useModelContext("module", { view: "Index" })
+  return null
 }
 
 initializeTheme()

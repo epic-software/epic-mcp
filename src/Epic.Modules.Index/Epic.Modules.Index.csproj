@@ -4,6 +4,7 @@
     <!-- MCPEXP003: the MCP Apps extension API is experimental in ModelContextProtocol 2.4.1; this project uses it on purpose. -->
     <NoWarn>$(NoWarn);MCPEXP003</NoWarn>
     <IndexUiDir>$(MSBuildProjectDirectory)/../index-app</IndexUiDir>
+    <EpicAppContentFile>$(IndexUiDir)/dist/index.html</EpicAppContentFile>
   </PropertyGroup>
   <Import Project="../../scripts/build/WebFrontend.targets" />
   <ItemGroup>
@@ -14,11 +15,10 @@
     <PackageReference Include="ModelContextProtocol" />
     <PackageReference Include="ModelContextProtocol.Extensions.Apps" />
     <EmbeddedResource Include="$(IndexUiDir)/dist/index.html" LogicalName="index.html" />
-    <EmbeddedResource Include="$(IndexUiDir)/dist/mermaid.js" LogicalName="mermaid.js" />
     <IndexUiSource Include="$(IndexUiDir)/src/**/*;$(IndexUiDir)/index.html;$(IndexUiDir)/vite.config.ts;$(IndexUiDir)/tsconfig.json;$(IndexUiDir)/package.json;@(EpicWebBuildInputs)" />
   </ItemGroup>
   <Target Name="BuildIndexUi" BeforeTargets="PrepareForBuild" DependsOnTargets="RestoreEpicWebDependencies"
-          Inputs="@(IndexUiSource)" Outputs="$(IndexUiDir)/dist/index.html;$(IndexUiDir)/dist/mermaid.js">
+          Inputs="@(IndexUiSource)" Outputs="$(IndexUiDir)/dist/index.html">
     <Exec WorkingDirectory="$(EpicWebRoot)" Command="npm run build --workspace @epic/index-ui" />
   </Target>
 </Project>

@@ -36,7 +36,7 @@ internal static class CompositionCases
         ["workspace"] = ["workspace_app", "workspace_diagram_renderer"],
         ["workspace-catalog"] = [],
         ["reviews"] = ["findings_recent"],
-        ["index"] = ["index_app", "index_diagram_renderer"]
+        ["index"] = ["index_app"]
     };
     internal static Dictionary<string, object?> ValidArguments(string tool) => tool switch
     {

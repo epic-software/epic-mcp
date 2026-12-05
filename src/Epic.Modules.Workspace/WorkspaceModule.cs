@@ -54,9 +54,9 @@ public sealed class WorkspaceModule : IMcpModule, IMcpAppHost
     /// <inheritdoc/>
     public string Id => ModuleId;
     /// <summary>
-    /// Prevents hosts from reusing a cached view that lacks Designer's process diagram.
+    /// Names the Epic view by the hash of its built content, so a host drops its cached view exactly when the view changes.
     /// </summary>
-    public const string AppUri = "ui://epic/workspace/v11/app.html";
+    public const string AppUri = "ui://epic/workspace/" + AppContentVersion.Value + "/app.html";
 
     /// <inheritdoc/>
     public string AppResourceUri => AppUri;
