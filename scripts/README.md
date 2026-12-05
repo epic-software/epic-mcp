@@ -43,15 +43,14 @@
 - The default database is the host's existing per-user `Epic/epic.db`. `EPIC_DATABASE` overrides it. The printed registration command includes its absolute path.
 - Run the downloaded script in a terminal to choose a client and set it up. `-Client` (Windows) or `--client` (Linux) with `codex`, `claude`, or `junie` prints manual setup, and `skip` installs only Epic. CI and redirected input/output default to printing the Codex command. See the [client setup guide](../docs/client-setup.md).
 - Keep the database outside the binary installation directory so replacing binaries cannot move or delete module data.
-- Linux commands remove carriage returns before invoking `sh` because repository text uses CRLF:
-
-```sh
-curl -fsSL https://raw.githubusercontent.com/epic-software/epic-mcp/main/scripts/install.sh | tr -d '\r' | sh
-```
+- Download the installer to a file and run that file, as the [public installer commands](../ONBOARDING.md#use-the-public-installer) do. Do not pipe the download into a shell: an interrupted transfer would run a truncated script.
+- The beta workflow adds `install.ps1` and `install.sh` with `.sha256` files, copied from the released commit, to each beta. Promotion copies them to the stable release. Older releases have none, so the bootstrap commands keep downloading from `main` until a stable release carries them.
+- The Linux installer gives only the current user access to its installation directory, the database and the retained database backups. It also removes group and other access from an existing installation directory, database and `<database>.previous-*` backups. It leaves the mode of an existing database directory unchanged.
 
 ## Update guarantees and recovery
 
 - Download, checksum and bundle validation finish before activation.
+- The Windows installer checks the Authenticode signature of every Epic binary before it runs the packaged database tool. Each needs a valid, timestamped signature from the publisher the installer names. Third-party files in the bundle are covered by the checksum only. Linux and macOS archives carry no publisher signature.
 - Database preparation runs against a SQLite backup in a temporary directory beside the database. A migration failure leaves the active database unchanged.
 - Source updates also initialize MCP and check Workspace, Reviews and Index against that candidate database.
 - Activation replaces the database and then the binary directory or development pointer. A caught activation failure restores the previous files.

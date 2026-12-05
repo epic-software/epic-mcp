@@ -45,7 +45,8 @@ try {
     if ($LASTEXITCODE -eq 0) { return }
   }
 
-  npm ci --include=dev --no-audit --no-fund
+  # Build and test need no package install script. The only locked one is the optional macOS file watcher.
+  npm ci --include=dev --ignore-scripts --no-audit --no-fund
   if ($LASTEXITCODE) { throw "npm ci failed with exit code $LASTEXITCODE." }
   $missing = $installOutputs.Where({ -not (Test-Path -LiteralPath $_ -PathType Leaf) }, 'First')
   if ($missing) { throw "npm ci did not install $missing." }

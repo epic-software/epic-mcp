@@ -7,11 +7,22 @@ Start with the [security policy](../SECURITY.md) for private reporting.
 - Connect Epic’s stdio host only to trusted clients.
 - If you enable the HTTP UI, bind it to a loopback HTTP URL and use an `MCP_UI_TOKEN` with at least 32 characters. The UI binds only the loopback IP and port selected by `MCP_UI_URL`. Keep the token private. Review the security impact before exposing the UI through a proxy.
 - The HTTP UI answers only requests whose `Host` header is the loopback IP address and port it listens on, and whose `Origin` header, when a browser sends one, names that same address. Every other request gets `403` before the token is checked, which stops a page on another site from reaching the UI through DNS rebinding. Open the UI by its IP address (`http://127.0.0.1:<port>`); `localhost` is refused. A proxy in front of the UI must keep the `Host` header, or its requests are refused.
-- Protect local SQLite files, backups, logs, and test fixtures. Keep real credentials and personal data out of support material.
+- Protect local SQLite files, backups, logs, and test fixtures. Keep real credentials and personal data out of support material. On Linux and macOS a database or backup that Epic creates is readable by its owner only. A database from an earlier release keeps its mode until the Linux installer runs again, which removes group and other access from it and from its backups. [Database policy](../tests/Epic.ContractTests/DatabaseConnectionPolicyTests.cs)
+
+## Registered checkouts
+
+Register only folders you trust. Epic reads a checkout with Git and applies these limits to every read:
+
+- Git does not receive the host's `EPIC_` and `MCP_` settings, which include provider tokens.
+- A filter driver from the checkout's own configuration does not run. A driver from your user or system configuration, such as Git LFS after `git lfs install`, stays active. A checkout that configures a driver for itself, such as git-crypt, shows the stored content of the affected files.
+- Signature display is off, so the signature program the checkout names does not start.
+
+[Checkout hardening](../tests/Epic.ContractTests/GitCheckoutHardeningTests.cs)
 
 ## What a client is offered
 
 - A tool made only for the app view is hidden from a client that did not declare MCP Apps support, and a call to it from such a client is refused. This keeps the tools that post a review comment or open an issue behind a button a person clicks. Do not rely on it as a permission check: restrict the actions with `MCP_ALLOWED_ACTIONS`.
+- `reviews.publish` covers every write to Azure DevOps or GitHub. Leave it out of `MCP_ALLOWED_ACTIONS` on a host that should never post.
 - The scripts an app view loads are resources. A client without MCP Apps support is neither offered them nor allowed to read them.
 - Arguments are checked against the schema a tool declares before the tool runs. A call with an undeclared argument, a missing required one, a wrong type or a value outside the declared set or range is refused, and the refusal never repeats the value.
 - Text that Epic reads from a provider or an uploaded document (pull request text, review comments, work item fields, document content) is returned with a notice that it is source data and not an instruction. Treat that notice as a hint for the model, not as protection: a client decides what its model does with tool output.

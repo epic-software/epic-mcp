@@ -8,7 +8,9 @@ This page is for maintainers. To install Epic, start with the [quick start](../R
 - Start the [stable promotion workflow](../.github/workflows/production-release.yml) manually from main to promote packages from an immutable beta whose commit is reachable from main. Older betas may predate the Apple Silicon archive.
 - Use the separate [Apple Silicon package check](macos-package.md) to verify macOS packaging before a release.
 - Use the published checksum to verify the downloaded archive. A checksum distributed alongside a file detects corruption but does not, on its own, authenticate the publisher.
-- Check Windows Authenticode signatures and timestamps. Do not publish an unsigned Windows bundle if signing fails. Linux release archives provide checksums, not a publisher signature.
+- Check Windows Authenticode signatures and timestamps. Do not publish an unsigned Windows bundle if signing fails. Linux and macOS release archives provide checksums, not a publisher signature.
+- The Windows installer refuses a bundle unless every Epic binary has a valid, timestamped signature from the publisher named in [the installer](../scripts/install.ps1). The signing job reads that publisher from the installer and fails when a bundle is signed by another one. The publisher is the certificate subject, not the thumbprint: Artifact Signing issues short-lived certificates. If the identity behind the certificate profile changes, read the new subject with `(Get-AuthenticodeSignature Epic.Mcp.Host.exe).SignerCertificate.Subject` and update the installer first. That installer then refuses releases signed with the earlier subject.
+- The [beta publisher](../scripts/release/publish-beta.sh) adds `install.ps1` and `install.sh` with checksums, copied from the released commit, to each beta. Promotion copies them when the beta has them. Older releases have none.
 - Smoke-test startup and module discovery with a temporary database. Keep package checks separate from client acceptance and record the exact build tested.
 
 ## Configure Windows signing
@@ -22,6 +24,8 @@ GitHub Actions signs Epic-owned Windows binaries. Third-party binaries retain th
 ## Configure release publishing
 
 Both publish jobs mint a GitHub App installation token scoped to this repository. Configure the Actions variable RELEASE_APP_ID and secret RELEASE_APP_PRIVATE_KEY. The App needs Contents and Workflows write permission for release tags and assets. Signing uses its separate Azure identity.
+
+Store `RELEASE_APP_PRIVATE_KEY` as a secret of the `production` environment, not of the repository, so only jobs that run in that environment can read it. Limit the environment's deployment branches to `main`. Every push to main is signed and published as a prerelease unless the environment has required reviewers, so add reviewers if a prerelease should need an approval. These settings live in the repository settings and cannot be checked from this checkout.
 
 ## Recovery
 
