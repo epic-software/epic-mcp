@@ -10,7 +10,6 @@ Start with the [security policy](../SECURITY.md) for private reporting.
 
 ## Tools that write for you
 
-- Tools declared for the app view alone, such as posting a pull request comment, opening an issue, deciding a Flag, registering folders and saving settings, are neither listed to nor callable by a client that did not declare MCP Apps support. Such a client hands every listed tool to the model. A client that does declare MCP Apps is trusted to keep these tools away from the model, as the extension requires. [Tool boundary](../tests/Epic.Process.Tests/WorkspaceAppTests.cs)
 - `reviews.publish` covers every write to Azure DevOps or GitHub. Leave it out of `MCP_ALLOWED_ACTIONS` on a host that should never post.
 
 ## Registered checkouts
