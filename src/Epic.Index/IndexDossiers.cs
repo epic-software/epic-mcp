@@ -52,11 +52,27 @@ public sealed partial class IndexDossiers(IDossierStore store)
     /// The storage transaction writes both payload and dossier revision. A null folder selects the default
     /// source folder. Reuse the upload revision ID only for the same request. A missing dossier summary
     /// must be supplied with the first attachment. Cancellation does not establish whether a commit occurred;
-    /// use the same revision ID when retrying an uncertain result.
+    /// use the same revision ID when retrying an uncertain result. The content is given once, as base64 bytes or as
+    /// text stored as UTF-8 without a byte order mark; both pass the same admission rules.
     /// </remarks>
+    /// <param name="workspaceId">The owning workspace.</param>
+    /// <param name="shortKey">The workspace-relative index key.</param>
+    /// <param name="dossierId">The dossier that attaches the upload.</param>
+    /// <param name="uploadRevisionId">The identity of the revision that attaches the upload; reused only to retry.</param>
+    /// <param name="folderId">The destination folder, or null for the default source folder.</param>
+    /// <param name="fileName">A Windows-safe filename ending in <c>.md</c>.</param>
+    /// <param name="contentBase64">The file bytes, base64-encoded; null when <paramref name="contentText"/> is given.</param>
+    /// <param name="contentText">The file content as text; null when <paramref name="contentBase64"/> is given.</param>
+    /// <param name="title">The document title, or null to use the filename without its extension.</param>
+    /// <param name="executiveSummary">The dossier summary, required when the dossier has none.</param>
+    /// <param name="cancellationToken">Cancels before and during storage.</param>
+    /// <returns>The new dossier revision, or the earlier one for an identical retry.</returns>
+    /// <exception cref="ArgumentException">The identities, filename, title or content are invalid, or both or neither content forms are given.</exception>
+    /// <exception cref="FormatException">The base64 content is not valid base64.</exception>
     /// <exception cref="UploadConflictException">The store ruled out a replay and could not admit the upload.</exception>
     public DossierEntry UploadDossierSource(Guid workspaceId, string shortKey, Guid dossierId, Guid uploadRevisionId,
-        Guid? folderId, string fileName, string contentBase64, string? title, string? executiveSummary, CancellationToken cancellationToken)
+        Guid? folderId, string fileName, string? contentBase64, string? contentText, string? title, string? executiveSummary,
+        CancellationToken cancellationToken)
     {
         cancellationToken.ThrowIfCancellationRequested();
         if (dossierId == Guid.Empty || uploadRevisionId == Guid.Empty)
@@ -64,7 +80,7 @@ public sealed partial class IndexDossiers(IDossierStore store)
             throw new ArgumentException("Supply valid dossier and upload revision identities.");
         }
 
-        var bytes = MarkdownContent.DecodeUpload(contentBase64);
+        var bytes = MarkdownContent.DecodeUpload(contentBase64, contentText);
         var document = MarkdownDocument.Create(DocumentId.New(), fileName, bytes.Length, title, null);
         var summary = string.IsNullOrWhiteSpace(executiveSummary) ? null : executiveSummary.Trim();
         return store.UploadDossierSource(workspaceId, shortKey, dossierId, uploadRevisionId, folderId, document, bytes, summary, cancellationToken);

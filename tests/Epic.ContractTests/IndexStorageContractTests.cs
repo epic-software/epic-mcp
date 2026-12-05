@@ -358,7 +358,7 @@ public sealed class IndexStorageContractTests : IDisposable
 
         DossierEntry Attach(IndexDossiers dossiers, Guid workspace, string markdown) =>
             dossiers.UploadDossierSource(workspace, Index, draft.DossierId, upload, null, "Evidence.md",
-                Convert.ToBase64String(Encoding.UTF8.GetBytes(markdown)), null, null, CancellationToken.None);
+                Convert.ToBase64String(Encoding.UTF8.GetBytes(markdown)), null, null, null, CancellationToken.None);
     }
 
     /// <summary>
@@ -444,7 +444,7 @@ public sealed class IndexStorageContractTests : IDisposable
         var uploadRevisionId = Guid.NewGuid();
         var content = Convert.ToBase64String(Encoding.UTF8.GetBytes(Evidence));
         DossierEntry Upload() => dossiers.UploadDossierSource(s_workspace, Index, initial.Id, uploadRevisionId,
-            null, "Evidence.md", content, null, null, CancellationToken.None);
+            null, "Evidence.md", content, null, null, null, CancellationToken.None);
         await using EpicDbContext db = EpicDbContextFactory.Create(path);
         await db.Database.ExecuteSqlRawAsync("""
             CREATE TRIGGER fail_attachment BEFORE INSERT ON IndexDossierSources
