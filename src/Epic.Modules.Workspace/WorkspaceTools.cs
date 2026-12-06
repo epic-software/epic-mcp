@@ -1,4 +1,6 @@
 using System.ComponentModel;
+using System.Text.Json;
+using System.Text.Json.Serialization;
 using Epic.Mcp;
 using Epic.Workspace;
 using ModelContextProtocol.Extensions.Apps;
@@ -49,7 +51,13 @@ internal sealed class WorkspaceTools(WorkspaceRegistration registration,
             bool canRecover = requested != WorkspaceModule.ModuleId && enabled.Length > 1
                 && McpAppDisplay.IsAvailable(requestContext.Server.ClientCapabilities);
             CallToolResult workspace = Envelope.Run(authorization, WorkspaceActions.Read, () =>
-                ReadWorkspace(requestContext, context, workspaceId, enabled, canRecover, cancellationToken));
+            {
+                WorkspaceOpening opening = ReadWorkspace(requestContext, context, workspaceId, cancellationToken);
+                return opening.Registered || !canRecover
+                    ? new WorkspaceLaunch(enabled, EntryResult(opening).StructuredContent).Result(opening.Summary)
+                    : new RecoveredLaunch(enabled, NotRegistered, opening.Context, workspaceId,
+                        CatalogSummaries(opening.Entry.Workspaces), ReviewsAvailable).Result(NotRegistered);
+            });
             if (workspace.IsError != true || !canRecover)
             {
                 return workspace;
@@ -57,12 +65,12 @@ internal sealed class WorkspaceTools(WorkspaceRegistration registration,
 
             // Permission and operation refusals must not include a catalog.
             string message = ((TextContentBlock)workspace.Content[0]).Text;
-            return ToolResults.Ok(new { enabledModules = enabled, module = selected, workspaceError = message, workspaceId }, message);
+            return new RefusedLaunch(enabled, message, workspaceId).Result(message);
         }
 
         if (selected is null)
         {
-            return ToolResults.Ok(new { enabledModules = enabled, module = selected },
+            return new NoViewLaunch(enabled).Result(
                 "No Epic app modules are enabled. Set MCP_MODULES to enable workspace, index, designer, or a comma-separated combination, then restart Epic.");
         }
 
@@ -87,17 +95,8 @@ internal sealed class WorkspaceTools(WorkspaceRegistration registration,
         bool designer = selected == "designer";
         string view = designer ? "Designer" : "Index";
         string launcher = designer ? "./epic.ps1 designer" : "./epic.ps1 index";
-        return ToolResults.Ok(new
-        {
-            enabledModules = enabled,
-            module = selected,
-            workspaceContext,
-            workspaces,
-            ReviewsAvailable,
-            workspaceId,
-            linkedWorkspaceId = selection?.WorkspaceId,
-            selectionSource = selection?.Source
-        }, McpAppDisplay.IsAvailable(requestContext.Server.ClientCapabilities)
+        return new ViewLaunch(enabled, selected, workspaceContext, workspaces, ReviewsAvailable, workspaceId,
+            selection?.WorkspaceId, selection?.Source).Result(McpAppDisplay.IsAvailable(requestContext.Server.ClientCapabilities)
             ? $"Epic {view} is open."
             : McpAppDisplay.Unavailable($"Epic {view} app", launcher) + $" The {view} data tools still work in this client.");
     }
@@ -110,38 +109,20 @@ internal sealed class WorkspaceTools(WorkspaceRegistration registration,
     [McpAppUi(ResourceUri = Uri, Visibility = [McpUiToolVisibility.Model, McpUiToolVisibility.App])]
     public CallToolResult Open(RequestContext<CallToolRequestParams> requestContext, CancellationToken cancellationToken,
         WorkspaceContextInput? context = null, Guid? workspaceId = null) =>
-        Envelope.Run(authorization, WorkspaceActions.Read, () => ReadWorkspace(requestContext, context, workspaceId, enabled: null, canRecover: false, cancellationToken));
+        Envelope.Run(authorization, WorkspaceActions.Read, () => EntryResult(ReadWorkspace(requestContext, context, workspaceId, cancellationToken)));
 
-    private CallToolResult ReadWorkspace(RequestContext<CallToolRequestParams> requestContext, WorkspaceContextInput? context,
-        Guid? workspaceId, string[]? enabled, bool canRecover, CancellationToken cancellationToken)
+    private const string NotRegistered = "The workspace is not registered in this installation.";
+
+    private WorkspaceOpening ReadWorkspace(RequestContext<CallToolRequestParams> requestContext, WorkspaceContextInput? context,
+        Guid? workspaceId, CancellationToken cancellationToken)
     {
         WorkspaceContextSelection selection = links.Resolve(WorkspaceRequestContext.Read(requestContext, context), cancellationToken);
         WorkspaceEntry entry = registration.Entry(cancellationToken: cancellationToken);
         Guid? selectedId = workspaceId ?? selection.WorkspaceId;
         cancellationToken.ThrowIfCancellationRequested();
-        if (selectedId is not null)
+        RegisteredWorkspace? workspace = selectedId is null ? null : entry.Workspaces.SingleOrDefault(item => item.Id == selectedId);
+        if (workspace is not null)
         {
-            RegisteredWorkspace? workspace = entry.Workspaces.SingleOrDefault(workspace => workspace.Id == selectedId);
-            if (workspace is null)
-            {
-                const string message = "The workspace is not registered in this installation.";
-                if (!canRecover)
-                {
-                    throw new WorkspaceSetupException(message);
-                }
-
-                return ToolResults.Ok(new
-                {
-                    enabledModules = enabled,
-                    module = WorkspaceModule.ModuleId,
-                    workspaceError = message,
-                    workspaceContext = selection.Context,
-                    workspaceId,
-                    workspaces = CatalogSummaries(entry.Workspaces),
-                    ReviewsAvailable
-                }, message);
-            }
-
             entry = entry with { Workspace = workspace };
         }
 
@@ -151,15 +132,62 @@ internal sealed class WorkspaceTools(WorkspaceRegistration registration,
                 ? Summary(requestContext, "No workspace is available to this Epic host.", "No workspace is available to this Epic host.")
                 : Summary(requestContext, "Epic workspace: " + entry.Workspace?.Name,
                     entry.Workspace is { } active ? $"Selected workspace: {active.Name}." : "No workspace is selected.");
-        CallToolResult result = EntryResult(entry, summary, selection.Context, workspaceId is not null ? "explicit" : selection.Source);
-        return enabled is null ? result : ToolResults.Ok(
-            new { enabledModules = enabled, module = WorkspaceModule.ModuleId, workspaceEntry = result.StructuredContent }, summary);
+        return new(entry, selection.Context, workspaceId is not null ? "explicit" : selection.Source, summary,
+            Registered: selectedId is null || workspace is not null);
     }
+
+    // The workspace_open result. A selected workspace that is not registered is a setup fault.
+    private CallToolResult EntryResult(WorkspaceOpening opening) => opening.Registered
+        ? EntryResult(opening.Entry, opening.Summary, opening.Context, opening.SelectionSource)
+        : throw new WorkspaceSetupException(NotRegistered);
+
+    /// <summary>
+    /// The Workspace entry an opening resolves to, for workspace_open and for the epic_open launch to shape.
+    /// </summary>
+    /// <param name="Entry">The entry with the selected workspace; the plain catalog entry when the selection is not registered.</param>
+    /// <param name="Context">The stable context the selection was resolved from.</param>
+    /// <param name="SelectionSource">Explicit, thread or project; null when nothing selected a workspace.</param>
+    /// <param name="Summary">The text for content-only clients.</param>
+    /// <param name="Registered">False when the explicit or linked workspace is not in the catalog.</param>
+    private sealed record WorkspaceOpening(WorkspaceEntry Entry, WorkspaceContextInput? Context, string? SelectionSource, string Summary, bool Registered);
 
     private static WorkspaceLaunchIdentity[] CatalogSummaries(RegisteredWorkspace[] catalog) =>
         catalog.Select(workspace => new WorkspaceLaunchIdentity(workspace.Id, workspace.Code, workspace.Name)).ToArray();
 
     private sealed record WorkspaceLaunchIdentity(Guid Id, string Code, string Name);
+
+    /// <summary>
+    /// The epic_open result: the enabled views, the opened view and what that view starts from.
+    /// </summary>
+    /// <remarks>
+    /// Every epic_open result is one of the launch records below, so the launch wire contract has one definition.
+    /// A launch writes each of its own members, null included, and no other member. Serialization uses the runtime type.
+    /// </remarks>
+    private abstract record EpicLaunch([property: JsonPropertyOrder(-2)] string[] EnabledModules, [property: JsonPropertyOrder(-1)] string? Module)
+    {
+        internal CallToolResult Result(string summary) => ToolResults.Ok<object>(this, summary);
+    }
+
+    // No Epic view is enabled.
+    private sealed record NoViewLaunch(string[] EnabledModules) : EpicLaunch(EnabledModules, null);
+
+    // Workspace opens with the entry workspace_open returns.
+    private sealed record WorkspaceLaunch(string[] EnabledModules, JsonElement? WorkspaceEntry)
+        : EpicLaunch(EnabledModules, WorkspaceModule.ModuleId);
+
+    // Index or Designer opens with the linked selection and, under workspace.read, the access-filtered catalog.
+    private sealed record ViewLaunch(string[] EnabledModules, string Module, WorkspaceContextInput? WorkspaceContext,
+        WorkspaceLaunchIdentity[]? Workspaces, bool ReviewsAvailable, Guid? WorkspaceId, Guid? LinkedWorkspaceId, string? SelectionSource)
+        : EpicLaunch(EnabledModules, Module);
+
+    // Workspace could not open its selection; the other views open with the access-filtered catalog.
+    private sealed record RecoveredLaunch(string[] EnabledModules, string WorkspaceError, WorkspaceContextInput? WorkspaceContext,
+        Guid? WorkspaceId, WorkspaceLaunchIdentity[] Workspaces, bool ReviewsAvailable)
+        : EpicLaunch(EnabledModules, WorkspaceModule.ModuleId);
+
+    // Workspace was refused; the other views open without a catalog.
+    private sealed record RefusedLaunch(string[] EnabledModules, string WorkspaceError, Guid? WorkspaceId)
+        : EpicLaunch(EnabledModules, WorkspaceModule.ModuleId);
 
     /// <summary>
     /// Opens setup for requests to open, initialize or create an Epic workspace.

@@ -9,6 +9,9 @@ namespace Epic.Process.Tests;
 [ParallelGroup("Published hosts")]
 public sealed class WirePayloadTests
 {
+    private static readonly ClientCapabilities s_apps = JsonSerializer.Deserialize<ClientCapabilities>(
+        """{"extensions":{"io.modelcontextprotocol/ui":{"mimeTypes":["text/html;profile=mcp-app"]}}}""")!;
+
     [Test]
     [Arguments(true, "workspace-readable")]
     [Arguments(false, "workspace-refused")]
@@ -33,6 +36,29 @@ public sealed class WirePayloadTests
         await WebPayload.MatchAsync("index_catalog", "seeded", catalog, cancellationToken);
         CallToolResult workspace = await host.Client.CallToolAsync("workspace_open", cancellationToken: cancellationToken);
         await WebPayload.MatchAsync("workspace_open", "seeded", workspace, cancellationToken);
+    }
+
+    [Test]
+    [Arguments(true)]
+    [Arguments(false)]
+    public async Task EpicOpen_DefaultWorkspaceCannotOpen_ProjectsTheRecoveryLaunch(bool readable, CancellationToken cancellationToken)
+    {
+        await using ServerProcess host = await ServerProcess.StartAsync("workspace,index", seedCatalog: true, capabilities: s_apps,
+            extra: new() { ["MCP_ALLOWED_ACTIONS"] = readable ? null : "index.read" });
+        if (!readable)
+        {
+            CallToolResult denied = await host.Client.CallToolAsync("epic_open", cancellationToken: cancellationToken);
+            await WebPayload.MatchAsync("epic_open", "recovered-access-denied", denied, cancellationToken);
+            return;
+        }
+
+        CallToolResult stale = await host.Client.CallToolAsync("epic_open",
+            new Dictionary<string, object?> { ["workspaceId"] = new Guid("10000000-0000-0000-0000-000000000042") },
+            cancellationToken: cancellationToken);
+        await WebPayload.MatchAsync("epic_open", "recovered-stale-workspace", stale, cancellationToken);
+        CallToolResult unresolved = await host.Client.CallToolAsync("epic_open",
+            new Dictionary<string, object?> { ["context"] = new { authority = "wire-tests" } }, cancellationToken: cancellationToken);
+        await WebPayload.MatchAsync("epic_open", "recovered-context-error", unresolved, cancellationToken);
     }
 
     [Test]
@@ -152,6 +178,7 @@ public sealed class WirePayloadTests
         await Capture("workspace_context_link", "confirmation", link);
         await Capture("workspace_context_link", "confirmed", new(link) { ["confirmed"] = true });
         await Capture("workspace_context_resolve", "seeded", new() { ["context"] = context });
+        await Capture("epic_open", "workspace-entry", new() { ["module"] = "workspace", ["context"] = context });
         JsonElement launched = await Capture("epic_open", "workspace-linked", new() { ["module"] = "index", ["context"] = context });
         await Assert.That(launched.GetProperty("linkedWorkspaceId").GetGuid()).IsEqualTo(workspaceId);
         await Capture("workspace_context_unlink", "seeded", new() { ["context"] = context, ["scope"] = "thread" });

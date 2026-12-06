@@ -1,0 +1,9 @@
+{
+  "enabledModules": [
+    "workspace",
+    "index"
+  ],
+  "module": "workspace",
+  "workspaceError": "Provide a stable thread or project identifier.",
+  "workspaceId": null
+}
