@@ -15,11 +15,11 @@ jobs:
         os: [windows-latest, ubuntu-latest]
     runs-on: ${{ matrix.os }}
     steps:
-      - uses: actions/checkout@v4
-      - uses: actions/setup-dotnet@v4
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+      - uses: actions/setup-dotnet@67a3573c9a986a3f9c594539f4ab511d57bb3ce9 # v4.3.1
         with:
           global-json-file: global.json
-      - uses: actions/setup-node@v4
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4.4.0
         with:
           node-version: 24
           cache: npm
@@ -49,7 +49,7 @@ jobs:
         run: ./epic.ps1 test -Suite dotnet
       - name: Retain .NET test evidence
         if: always()
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
         with:
           name: dotnet-test-evidence-${{ matrix.os }}
           path: |
@@ -64,11 +64,11 @@ jobs:
         os: [windows-latest, ubuntu-latest]
     runs-on: ${{ matrix.os }}
     steps:
-      - uses: actions/checkout@v4
-      - uses: actions/setup-dotnet@v4
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+      - uses: actions/setup-dotnet@67a3573c9a986a3f9c594539f4ab511d57bb3ce9 # v4.3.1
         with:
           global-json-file: global.json
-      - uses: actions/setup-node@v4
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4.4.0
         with:
           node-version: 24
           cache: npm
@@ -100,7 +100,7 @@ jobs:
         run: ./epic.ps1 test -Suite integration
       - name: Retain integration results and preparation timings
         if: always()
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
         with:
           name: integration-evidence-${{ matrix.os }}
           if-no-files-found: ignore
@@ -110,7 +110,7 @@ jobs:
             artifacts/integration/*/results/
       - name: Retain failed integration workspaces
         if: failure()
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
         with:
           name: integration-failed-workspaces-${{ matrix.os }}
           if-no-files-found: ignore
@@ -124,8 +124,8 @@ jobs:
     env:
       PLAYWRIGHT_BROWSERS_PATH: ${{ github.workspace }}/artifacts/playwright-browsers
     steps:
-      - uses: actions/checkout@v4
-      - uses: actions/setup-node@v4
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4.4.0
         with:
           node-version: 24
           cache: npm
@@ -137,7 +137,8 @@ jobs:
           node --test scripts/release/conventional-bump.test.mjs
           bash scripts/release/test-release-policy.sh
       - name: Install frontend workspaces
-        run: npm ci --no-audit --no-fund
+        # No locked package needs an install script here. Chromium is installed by the explicit steps below.
+        run: npm ci --ignore-scripts --no-audit --no-fund
       - name: Lint web source with Biome
         if: runner.os == 'Linux'
         working-directory: .
@@ -165,7 +166,7 @@ jobs:
           printf '%s\n' 'Acquire::Retries "3";' 'Acquire::http::Timeout "25";' 'Acquire::https::Timeout "25";' |
             sudo tee /etc/apt/apt.conf.d/90-epic-ci >/dev/null
       - name: Cache Playwright browser files
-        uses: actions/cache@v4
+        uses: actions/cache@0057852bfaa89a56745cba8c7296529d2fc39830 # v4.3.0
         with:
           path: ${{ env.PLAYWRIGHT_BROWSERS_PATH }}
           key: playwright-shell-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('package-lock.json') }}
@@ -192,7 +193,7 @@ jobs:
         run: npm run test:browser --workspace workspace-shell
       - name: Retain failed browser traces
         if: failure()
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
         with:
           name: browser-traces-${{ matrix.os }}
           path: artifacts/browser-regressions/**/trace.zip

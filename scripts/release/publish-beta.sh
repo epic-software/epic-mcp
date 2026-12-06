@@ -47,6 +47,14 @@ for archive in "${archives[@]}"; do
   fi
   assets+=("$archive" "$archive.sha256")
 done
+# Publish this commit's installers with the packages. A release URL, unlike a branch URL, cannot change later.
+mkdir -p release/installers
+for installer in install.ps1 install.sh; do
+  cp "$(dirname "$0")/../$installer" "release/installers/$installer"
+  # The same "<sha256>  <file name>" line as the archives, so sha256sum -c reads it.
+  printf '%s  %s\n' "$(sha256sum "release/installers/$installer" | cut -d' ' -f1)" "$installer" > "release/installers/$installer.sha256"
+  assets+=("release/installers/$installer" "release/installers/$installer.sha256")
+done
 
 tag="v$base-beta.$(( ${last:-0} + 1 ))"
 ensure_tag "$tag" "$SHA"

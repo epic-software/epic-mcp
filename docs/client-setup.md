@@ -77,6 +77,7 @@ The examples prepare a database and register it with Codex. Claude Code and Juni
 ```sh
 (
   set -e
+  umask 077
   epic_home="/absolute/path/to/extracted/epic"
   database="$HOME/.local/share/Epic/alpha-first-run.db"
   if [ -e "$database" ] || [ -L "$database" ]; then

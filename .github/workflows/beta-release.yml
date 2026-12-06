@@ -108,9 +108,13 @@ jobs:
         run: |
           $root = (Resolve-Path artifacts/package).Path
           $catalog = Join-Path $root 'signing-targets.txt'
+          # The installer accepts one publisher. A bundle it would refuse must not be released.
+          $publisher = [regex]::Match((Get-Content -LiteralPath scripts/install.ps1 -Raw), "\`$publisher = '([^']+)'").Groups[1].Value
+          if (-not $publisher) { throw 'scripts/install.ps1 names no publisher.' }
           foreach ($path in Get-Content -LiteralPath $catalog) {
             $signature = Get-AuthenticodeSignature -LiteralPath (Join-Path $root $path)
             if ($signature.Status -ne 'Valid' -or -not $signature.TimeStamperCertificate) { throw "Invalid or untimestamped signature: $path ($($signature.Status))" }
+            if ($signature.SignerCertificate.Subject -cne $publisher) { throw "The installer accepts publisher '$publisher', but $path is signed by '$($signature.SignerCertificate.Subject)'. Update scripts/install.ps1 first." }
           }
           Remove-Item -LiteralPath $catalog
           node scripts/release/smoke-package.mjs $root
