@@ -1,6 +1,7 @@
 import assert from "node:assert/strict"
 import { test } from "node:test"
-import { attemptUpload, createUploadRequest, uploadRefused, type UploadCommand } from "../src/features/index/upload-attempt.ts"
+import { ToolError } from "@epic/web-ui/tools"
+import { attemptUpload, createUploadRequest, type UploadCommand } from "../src/features/index/upload-attempt.ts"
 
 const command: UploadCommand = {
   workspaceId: "11111111-1111-1111-1111-111111111111", shortKey: "research",
@@ -46,10 +47,8 @@ test("a local preparation failure leaves no request to retry", async () => {
 
 test("only a refusal that rules out a prior commit releases a retried upload", async () => {
   const request = await createUploadRequest(command)
-  const refused = uploadRefused("Permission denied.", "Rejected")
-  const moduleUrl = new URL("../src/features/index/upload-attempt.ts?gateway-entry", import.meta.url)
-  const gateway: typeof import("../src/features/index/upload-attempt.ts") = await import(moduleUrl.href)
-  const conflict = gateway.uploadRefused("That filename already exists.", "NotCommitted")
+  const refused = new ToolError("write-rejected", "index_upload", "Permission denied.", { writeOutcome: "Rejected" })
+  const conflict = new ToolError("write-rejected", "index_upload", "That filename already exists.", { writeOutcome: "NotCommitted" })
   const unknown = new Error("Connection lost.")
   for (const [pending, error, retained] of [
     [undefined, refused, undefined],

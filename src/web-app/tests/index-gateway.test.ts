@@ -3,7 +3,7 @@ import assert from "node:assert/strict"
 import { test } from "node:test"
 import { ProtocolErrorCode } from "@modelcontextprotocol/client"
 import { createIndexGateway } from "../src/features/index/gateway.ts"
-import { attemptUpload, uploadRefusalOutcome } from "../src/features/index/upload-attempt.ts"
+import { attemptUpload } from "../src/features/index/upload-attempt.ts"
 
 test("the Index gateway calls its own MCP tools and sends the summary request through the host", async () => {
   const input = { workspaceId: "team", shortKey: "research", documentId: "abcdefgh", suggestTitle: true }
@@ -98,9 +98,9 @@ test("both upload tools distinguish refused sends, ruled-out commits and unknown
     ])
     for (const expected of ["Rejected", "NotCommitted", undefined, undefined]) {
       await assert.rejects(gateway.call(operation), (error) => {
-        assert.ok(error instanceof Error)
+        assert.ok(error instanceof ToolError)
         assert.equal(error.message, "Upload could not proceed.")
-        assert.equal(uploadRefusalOutcome(error), expected)
+        assert.equal(error.writeOutcome, expected)
         return true
       })
     }

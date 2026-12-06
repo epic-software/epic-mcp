@@ -1,6 +1,5 @@
-import { createToolClient, openExternalLink, ToolError, type LinkBridge, type MessageBridge, type ToolBridge } from "@epic/web-ui/tools"
+import { createToolClient, openExternalLink, type LinkBridge, type MessageBridge, type ToolBridge } from "@epic/web-ui/tools"
 import { indexParsers, type IndexResults } from "./index-payloads.ts"
-import { uploadRefused } from "./upload-attempt.ts"
 
 const names: Record<keyof IndexResults, string> = {
   catalog: "index_catalog",
@@ -27,13 +26,7 @@ export function createIndexGateway(app: ToolBridge & MessageBridge & LinkBridge)
   // The parser of the operation is the only way server data gets its type: a result of another shape fails
   // here, by name, instead of somewhere in a component.
   async function call<K extends keyof IndexResults>(operation: K, args: Record<string, unknown> = {}, signal?: AbortSignal): Promise<IndexResults[K]> {
-    const isUpload = operation === "upload" || operation === "dossierUpload"
-    const parsed = await client.call(names[operation], args, indexParsers[operation], { signal }).catch((failure: unknown) => {
-      if (isUpload && failure instanceof ToolError && failure.writeOutcome) {
-        throw uploadRefused(failure.message, failure.writeOutcome, { cause: failure.cause ?? failure })
-      }
-      throw failure
-    })
+    const parsed = await client.call(names[operation], args, indexParsers[operation], { signal })
     if (operation === "upload") {
       const { receipt } = parsed as IndexResults["upload"]
       const size = typeof args.contentBase64 === "string" ? atob(args.contentBase64).length : undefined

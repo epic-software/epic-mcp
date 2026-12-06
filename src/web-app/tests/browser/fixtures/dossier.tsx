@@ -4,7 +4,7 @@ import { DossierUpload, type DossierUploadDraft } from "../../../src/features/in
 import { DossierPanel } from "../../../src/features/index/dossier-panel.tsx"
 import { newDossier, type DossierDraft, type DossierRead } from "../../../src/features/index/dossier-model.ts"
 import type { IndexGateway } from "../../../src/features/index/gateway.ts"
-import { uploadRefused } from "../../../src/features/index/upload-attempt.ts"
+import { ToolError } from "@epic/web-ui/tools"
 import { catalog, index, indexes, workspace } from "./index-data"
 
 const navigation = { current: workspace, workspaces: [workspace], onSelect() {} }
@@ -77,7 +77,7 @@ export function DossierBatch({ rejectRetry = false }: { rejectRetry?: boolean })
       if (operation !== "dossierUpload") throw new Error("Unexpected operation")
       setAttempts(previous => [...previous, structuredClone(args)])
       if (args.fileName === "Retry.md") {
-        if (rejectRetry && attempts.length) throw uploadRefused("Upload access denied.", "Rejected")
+        if (rejectRetry && attempts.length) throw new ToolError("write-rejected", "index_dossier_upload", "Upload access denied.", { writeOutcome: "Rejected" })
         throw new Error("Publication could not be confirmed")
       }
       setSaved(previous => [...previous, String(args.fileName)])

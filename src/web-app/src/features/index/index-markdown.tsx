@@ -63,7 +63,7 @@ export function IndexMarkdown(props: { markdown: string; emptyMessage: string })
     return () => abort.abort()
   }, [render, theme, props.markdown])
 
-  // The Index app has no hash router, so "#" links keep their native "back to top" behaviour.
+  // Markdown blocks "#" links: the location hash is the Epic router.
   return <div ref={container} className="min-w-0 space-y-2">
     <Markdown {...props} openLink={openLink} />
   </div>
