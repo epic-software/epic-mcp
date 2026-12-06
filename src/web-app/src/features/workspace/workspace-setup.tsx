@@ -137,7 +137,7 @@ export function WorkspaceSetup({ entry, gateway, holdSelection, onOpenWorkspace,
   }
 
   return (
-    <main className="workspace-setup relative flex min-h-dvh flex-col items-center px-5 pt-[clamp(3.5rem,8vh,6.5rem)] pb-8 text-foreground">
+    <div className="workspace-setup relative flex flex-col items-center px-5 pt-[clamp(3.5rem,8vh,6.5rem)] pb-8 text-foreground">
       <DraftGuard label="Workspace setup" dirty={hasDraft} />
       <header className="w-full text-center">
         <p aria-label="Epic Prompt Builder" className="font-brand leading-none font-normal text-foreground [font-synthesis:none] [text-shadow:0_5px_var(--border)]">
@@ -228,6 +228,6 @@ export function WorkspaceSetup({ entry, gateway, holdSelection, onOpenWorkspace,
           PROCEED TO EMPTY EPICNESS →
         </a>
       </footer>
-    </main>
+    </div>
   )
 }

@@ -1,16 +1,16 @@
 import { useEffect, useState } from "react"
-import type { EpicFeature, EpicPage } from "@epic/web-ui/contracts"
+import type { EpicFeature, EpicPage, ResolvedPage } from "@epic/web-ui/contracts"
 import { navigateHash, routeView, useHash, type ViewId } from "@epic/web-ui/router"
 
 export type ViewFeature = EpicFeature & { enabled: boolean }
 export type EpicView = { id: ViewId; title: string; home: string; features: readonly ViewFeature[] }
-type Resolution = { page: EpicPage; render: NonNullable<ReturnType<EpicPage["resolve"]>>; feature: ViewFeature }
+export type Resolution = ResolvedPage & { page: EpicPage; feature: ViewFeature }
 
 export function resolvePage(view: EpicView, hash: string): Resolution | undefined {
   for (const feature of view.features) {
     for (const page of feature.pages) {
-      const render = page.resolve(hash)
-      if (render) return { page, render, feature }
+      const resolved = page.resolve(hash)
+      if (resolved) return { page, ...resolved, feature }
     }
   }
 }
@@ -54,7 +54,7 @@ export function useEpicRoutes(initialView: ViewId, views: readonly EpicView[]) {
       for (const view of views) {
         const current = view.id === active.id ? pageHash : routes[view.id]
         if (current === undefined) continue
-        next[view.id] = destinations.get(current) ?? resolvePage(view, current)?.page.workspaceDestination?.(current) ?? view.home
+        next[view.id] = destinations.get(current) ?? resolvePage(view, current)?.page.workspaceDestination ?? view.home
       }
       setRoutes(next)
       navigateHash(next[active.id] ?? active.home, true)

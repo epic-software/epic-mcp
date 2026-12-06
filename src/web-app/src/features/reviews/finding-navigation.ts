@@ -1,4 +1,4 @@
-import { href, match } from "@epic/web-ui/router"
+import { href } from "@epic/web-ui/router"
 import { archiveRoute, findingRoute, flagRoute, flagsRoute, reviewRoute } from "./routes.ts"
 import type {
   ConcernContentRevisionViewModel,
@@ -55,16 +55,6 @@ export const flagHref = (id: string) => href(flagRoute, { id })
 export const collectionHref = (collection: ReviewCollection) => href(
   collection === "findings" ? reviewRoute : collection === "flags" ? flagsRoute : archiveRoute, {},
 )
-
-export function parseReviewRoute(hash: string): { collection: ReviewCollection; record: ReviewRecord | null } | null {
-  if (match(reviewRoute, hash)) return { collection: "findings", record: null }
-  if (match(flagsRoute, hash)) return { collection: "flags", record: null }
-  if (match(archiveRoute, hash)) return { collection: "archive", record: null }
-  const finding = match(findingRoute, hash)
-  if (finding) return { collection: "findings", record: { kind: "Finding", id: finding.id } }
-  const flag = match(flagRoute, hash)
-  return flag ? { collection: "flags", record: { kind: "Flag", id: flag.id } } : null
-}
 
 function revision(
   model: ReviewWorkspaceViewModel,

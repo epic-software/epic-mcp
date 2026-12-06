@@ -44,7 +44,7 @@ export function createFindingIssueDraft(source: IssueDraftSource) {
   function opened(receipt: FindingIssueReceipt) {
     followedOperationKey = null
     remember(null)
-    set({ phase: "opened", issue: receipt.issue, message: "" })
+    set({ phase: "opened", issue: receipt.issue, title: suggested.title, body: suggested.body, confirmed: false, message: "" })
   }
   async function loadTarget(message = "") {
     const current = ++generation

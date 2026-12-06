@@ -9,7 +9,7 @@ function workspaceIdentity(value: unknown): WorkspaceIdentity | undefined {
   if (typeof id === "string" && typeof code === "string" && typeof name === "string") {
     return { id, code, name, repositories: Array.isArray(repositories)
       ? repositories.filter(repository => repository && typeof repository.id === "string" && typeof repository.name === "string")
-      : [] }
+      : undefined }
   }
 }
 
@@ -31,11 +31,11 @@ export interface EpicLaunch {
   workspaceError?: string
   workspaceContext?: WorkspaceContext
   workspaceId?: string
-  linkedWorkspaceId?: string
-  linkedSource?: "project" | "thread"
+  selectionSource?: "explicit" | "project" | "thread"
+  catalogError?: string
   workspaces?: WorkspaceIdentity[]
   reviewsAvailable: boolean
-  canLinkWorkspaces?: boolean
+  canLinkWorkspaces: boolean
 }
 
 function asRecord(value: unknown): Record<string, unknown> | undefined {
@@ -79,24 +79,26 @@ export function readEpicLaunch(value: unknown): EpicLaunch | undefined {
   const data = asRecord(value)
   if (!Array.isArray(data?.enabledModules)) {
     const workspaceEntry = readWorkspaceEntry(data)
-    if (workspaceEntry) return { enabledModules: ["workspace"], module: "workspace", workspaceEntry, workspaces: workspaceEntry.workspaces, reviewsAvailable: workspaceEntry.reviewsAvailable }
+    if (workspaceEntry) return { enabledModules: ["workspace"], module: "workspace", workspaceEntry, workspaces: workspaceEntry.workspaces, reviewsAvailable: workspaceEntry.reviewsAvailable, canLinkWorkspaces: workspaceEntry.canLinkWorkspaces }
     return
   }
 
   const enabledModules = data.enabledModules.filter(isViewId)
-  if (enabledModules.length === 0) return { enabledModules, module: null, reviewsAvailable: false }
+  if (typeof data.reviewsAvailable !== "boolean" || typeof data.canLinkWorkspaces !== "boolean") return
+  const capabilities = { reviewsAvailable: data.reviewsAvailable, canLinkWorkspaces: data.canLinkWorkspaces }
+  if (enabledModules.length === 0) return { enabledModules, module: null, ...capabilities }
   if (!isViewId(data.module) || !enabledModules.includes(data.module)) return
   const workspaceEntry = readWorkspaceEntry(data.workspaceEntry)
   return {
     enabledModules, module: data.module, workspaceEntry,
     workspaces: workspaceEntry?.workspaces ?? (Array.isArray(data.workspaces) ? data.workspaces.map(workspaceIdentity).filter((item): item is WorkspaceIdentity => Boolean(item)) : undefined),
-    reviewsAvailable: workspaceEntry?.reviewsAvailable ?? data.reviewsAvailable === true,
-    canLinkWorkspaces: workspaceEntry?.canLinkWorkspaces ?? data.canLinkWorkspaces === true,
+    ...capabilities,
+    catalogError: typeof data.catalogError === "string" ? data.catalogError : undefined,
     workspaceError: typeof data.workspaceError === "string" ? data.workspaceError : undefined,
     workspaceContext: workspaceContext(data.workspaceContext),
     workspaceId: typeof data.workspaceId === "string" ? data.workspaceId : undefined,
-    linkedWorkspaceId: typeof data.linkedWorkspaceId === "string" ? data.linkedWorkspaceId : undefined,
-    linkedSource: data.selectionSource === "project" || data.selectionSource === "thread" ? data.selectionSource : undefined,
+    selectionSource: data.selectionSource === "project" || data.selectionSource === "thread" || data.selectionSource === "explicit"
+      ? data.selectionSource : "workspaceError" in data && typeof data.workspaceId === "string" ? "explicit" : undefined,
   }
 }
 

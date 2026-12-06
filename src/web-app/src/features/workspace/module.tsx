@@ -6,7 +6,7 @@ import { Button } from "@epic/web-ui/components/button"
 import { createWorkspaceTools } from "./workspace-tools"
 import { createSettingsTools } from "./settings-tools"
 import { ChangesPage } from "./changes-page"
-import { changesPage, type ChangesNavigation } from "./repository-changes"
+import { changesBreadcrumbs, type ChangesNavigation } from "./repository-changes"
 import { SettingsPage } from "./settings-page"
 import { WorkspaceSetup } from "./workspace-setup"
 import { changesRoute, settingsRoute } from "./routes"
@@ -35,16 +35,16 @@ function WorkspacePage({ context, showSettings }: { context: PageContext; showSe
 
 function WorkspaceChanges({ workspace, gateway }: { workspace: WorkspaceIdentity; gateway: ReturnType<typeof createWorkspaceTools> }) {
   const [navigation, setNavigation] = useState<ChangesNavigation>()
-  const presentation = changesPage(workspace.repositories?.some(repository => repository.id === navigation?.repositoryId) ? navigation : undefined)
-  return <Page title={presentation.title} crumbs={presentation.breadcrumbs}>
+  const crumbs = changesBreadcrumbs(workspace.repositories?.some(repository => repository.id === navigation?.repositoryId) ? navigation : undefined)
+  return <Page title="Changes" crumbs={crumbs}>
     <ChangesPage gateway={gateway} repositories={workspace.repositories ?? []} onNavigationChange={setNavigation} />
   </Page>
 }
 
 export const workspaceFeature: EpicFeature = {
-  id: "workspace", view: "workspace", title: "Workspace", home,
+  view: "workspace", title: "Workspace", home,
   pages: [
     page(changesRoute, { nav: { label: "Changes", href: home } }, (_, context) => <WorkspacePage context={context} />),
-    page(settingsRoute, { nav: { label: "Settings", href: settings }, workspaceDestination: () => settings }, (_, context) => <WorkspacePage context={context} showSettings />),
+    page(settingsRoute, { nav: { label: "Settings", href: settings }, workspaceDestination: settings }, (_, context) => <WorkspacePage context={context} showSettings />),
   ],
 }

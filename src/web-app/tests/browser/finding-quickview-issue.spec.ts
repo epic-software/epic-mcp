@@ -1,4 +1,5 @@
-import { expect, test } from "@playwright/test"
+import { expect } from "@playwright/test"
+import { test } from "./fixtures/test"
 
 test("publish from Finding detail with the keyboard and see the linked result", async ({ page }) => {
   await page.goto("/finding-quickview.html?issueVisibility=Public#/workspace/review/findings/FND-001")
@@ -53,7 +54,7 @@ test("a lost publish response checks the retained attempt without a second write
 
 const findingInHost = `/epic-app.html?view=workspace&reviews&twoWorkspaces&findingDraft&page=${encodeURIComponent("#/workspace/review/findings/scoped-finding")}`
 
-test("an edited issue kept behind a closed dialog asks before a workspace switch", { tag: "@requirement:designer-browser-draft-retention" }, async ({ page }) => {
+test("an edited issue kept behind a closed dialog asks before a workspace switch", { tag: "@requirement:epic-shell-browser-draft-retention" }, async ({ page }) => {
   await page.goto(findingInHost)
   const app = page.frameLocator("iframe")
   const openIssue = app.getByRole("button", { name: "Open issue", exact: true })
@@ -63,7 +64,7 @@ test("an edited issue kept behind a closed dialog asks before a workspace switch
   await app.getByRole("button", { name: "Close", exact: true }).click()
   await expect(title).toHaveCount(0)
   await app.getByRole("combobox", { name: "Switch workspace" }).click()
-  await app.getByRole("option", { name: "Alpha", exact: true }).click()
+  await app.getByRole("option", { name: /^Alpha\b/ }).click()
   const guard = app.getByRole("dialog", { name: "Discard drafts?" })
   await expect(guard).toContainText("Reviews issue")
   await guard.getByRole("button", { name: "Keep drafts" }).click()
@@ -71,13 +72,13 @@ test("an edited issue kept behind a closed dialog asks before a workspace switch
   await expect(title).toHaveValue("Edited issue title")
 })
 
-test("an untouched issue form switches workspace without asking", { tag: "@requirement:designer-browser-draft-retention" }, async ({ page }) => {
+test("an untouched issue form switches workspace without asking", { tag: "@requirement:epic-shell-browser-draft-retention" }, async ({ page }) => {
   await page.goto(findingInHost)
   const app = page.frameLocator("iframe")
   await app.getByRole("button", { name: "Open issue", exact: true }).click()
   await expect(app.getByRole("textbox", { name: "Issue title" })).toBeVisible()
   await app.getByRole("combobox", { name: "Switch workspace" }).click()
-  await app.getByRole("option", { name: "Alpha", exact: true }).click()
+  await app.getByRole("option", { name: /^Alpha\b/ }).click()
   await expect(app.getByRole("button", { name: "Link workspace", exact: true })).toBeVisible()
   await expect(app.getByRole("dialog", { name: "Discard drafts?" })).toHaveCount(0)
 })

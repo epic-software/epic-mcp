@@ -21,11 +21,11 @@
         "sourceFlagId": "workflow-retry",
         "raisedBy": {
           "name": "Reviewer",
-          "raisedAt": "2026-01-01T00:00:00\u002B00:00",
+          "raisedAt": "2026-01-01T00:00:00+00:00",
           "flagDisplayId": "FLG-0001"
         },
-        "createdAt": "2026-01-01T00:00:00\u002B00:00",
-        "updatedAt": "2026-01-01T00:00:00\u002B00:00",
+        "createdAt": "2026-01-01T00:00:00+00:00",
+        "updatedAt": "2026-01-01T00:00:00+00:00",
         "hasPostedComment": false
       }
     ],
@@ -52,7 +52,7 @@
         "status": "Accepted",
         "raisedBy": {
           "name": "Reviewer",
-          "raisedAt": "2026-01-01T00:00:00\u002B00:00",
+          "raisedAt": "2026-01-01T00:00:00+00:00",
           "flagDisplayId": "FLG-0001"
         },
         "decision": {
@@ -60,7 +60,7 @@
           "verdict": "Accepted",
           "findingId": "finding-acceptance",
           "decidedBy": "Fixture reviewer",
-          "decidedAt": "2026-01-01T00:00:00\u002B00:00"
+          "decidedAt": "2026-01-01T00:00:00+00:00"
         },
         "source": {
           "branch": "feature/retry",

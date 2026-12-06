@@ -4,6 +4,7 @@ import { Page } from "@epic/web-ui/chrome/page"
 import type { AppBreadcrumb } from "@epic/web-ui/components/app-breadcrumbs"
 import type { PageContext, WorkspaceIdentity } from "@epic/web-ui/contracts"
 
+import type { CommentAttempt } from "./finding-quickview-comment"
 import { createReviewTools } from "./review-tools"
 import { RepositoryReviews } from "./repository-reviews.tsx"
 import { PullRequestDetailPage } from "./pull-request-detail.tsx"
@@ -11,29 +12,30 @@ import { pullRequestHref, pullRequestKey } from "./pull-request-detail"
 import type { PullRequestSelection } from "./pull-request-loading"
 import { ReviewDetailNavigation, ReviewPage } from "./review-page"
 import { useReviewFindings } from "./use-review-findings"
-import { collectionHref, emptyReviewFilters, findingDetail, flagDetail, listedRecordIds, parseReviewRoute, reviewRepositoryName, reviewRows } from "./finding-navigation"
-import { repositoriesHref, reviewHref } from "./routes"
+import { collectionHref, emptyReviewFilters, findingDetail, flagDetail, listedRecordIds, reviewRepositoryName, reviewRows } from "./finding-navigation"
+import { repositoriesHref, reviewHref, type ReviewLocation } from "./routes"
 import type { WorkspaceReviewGateway } from "./review-gateway"
 import type { ReviewCollection, ReviewGrouping } from "./findings"
-import type { PullRequestIdentity, ReviewRecord } from "./review-contracts"
-
-/** The Reviews page a route names, with its typed parameters. */
-export type ReviewLocation =
-  | { page: "repositories" }
-  | { page: "pull-request"; repositoryId: string; identity: PullRequestIdentity }
-  | { page: "review"; collection: ReviewCollection; record: ReviewRecord | null }
 
 type ReviewScopeProps = {
-  hash: string; gateway: WorkspaceReviewGateway; workspace?: WorkspaceIdentity; reviewsAvailable: boolean
+  hash: string; gateway: WorkspaceReviewGateway; workspace?: WorkspaceIdentity; location?: ReviewLocation
   setWorkspaceDestination?: PageContext["setWorkspaceDestination"]
 }
 
 /** The Flag list that Previous and Next follow while the reviewer moves between Flag pages. */
 type FlagVisit = { collection: ReviewCollection; ids: readonly string[] }
 
-function useReviewState({ hash, gateway, workspace, reviewsAvailable }: ReviewScopeProps) {
-  const reviewRoute = parseReviewRoute(hash)
-  const review = useReviewFindings(gateway, Boolean(reviewRoute && reviewsAvailable && workspace), reviewRoute?.record)
+function useReviewState({ hash, location, gateway, workspace }: ReviewScopeProps) {
+  const reviewRoute = location?.page === "review" ? location : undefined
+  const review = useReviewFindings(gateway, Boolean(reviewRoute && workspace), reviewRoute?.record)
+  const [pullRequestSelection, setPullRequestSelection] = useState<PullRequestSelection>()
+  const pullRequestPage = location?.page === "pull-request"
+  const [selectionPage, setSelectionPage] = useState(hash)
+  if (selectionPage !== hash) {
+    setSelectionPage(hash)
+    if (!pullRequestPage && pullRequestSelection) setPullRequestSelection(undefined)
+  }
+  const commentState = useState(() => new Map<string, CommentAttempt>())
   const [reviewFilters, setReviewFilters] = useState(emptyReviewFilters)
   const [reviewGrouping, setReviewGrouping] = useState<ReviewGrouping>("severity")
   const [flagVisit, setFlagVisit] = useState<FlagVisit>()
@@ -49,42 +51,35 @@ function useReviewState({ hash, gateway, workspace, reviewsAvailable }: ReviewSc
     const ids = listedRecordIds(reviewRows(review.model, collection), reviewFilters, reviewGrouping, "Flag")
     if (ids.length) setFlagVisit({ collection, ids })
   }
-  return { review, reviewRoute, reviewFilters, setReviewFilters, reviewGrouping, setReviewGrouping,
+  return { review, commentState, pullRequestSelection, setPullRequestSelection, reviewFilters, setReviewFilters, reviewGrouping, setReviewGrouping,
     flagVisit: record?.kind === "Flag" ? flagVisit : undefined }
 }
 
 const ReviewScope = createContext<(ReviewScopeProps & { state: ReturnType<typeof useReviewState> }) | null>(null)
 
-export function WorkspaceReviewScope({ context, hash, children }: { context: PageContext; hash: string; children: ReactNode }) {
-  const { services, workspace, reviewsAvailable, setWorkspaceDestination } = context
-  const gateway = useMemo(() => createReviewTools(services.bridge, workspace?.id, reviewsAvailable), [services.bridge, workspace?.id, reviewsAvailable])
-  const scope = { hash, gateway, workspace, reviewsAvailable, setWorkspaceDestination }
+export function WorkspaceReviewScope({ context, hash, location, children }: { context: PageContext; hash: string; location: unknown; children: ReactNode }) {
+  const { services, workspace, setWorkspaceDestination } = context
+  const gateway = useMemo(() => createReviewTools(services.bridge, workspace?.id), [services.bridge, workspace?.id])
+  return <ReviewProvider hash={hash} gateway={gateway} workspace={workspace} location={location as ReviewLocation | undefined}
+    setWorkspaceDestination={setWorkspaceDestination}>{children}</ReviewProvider>
+}
+
+export function ReviewProvider({ children, ...scope }: ReviewScopeProps & { children: ReactNode }) {
   const state = useReviewState(scope)
   return <ReviewScope.Provider value={{ ...scope, state }}>{children}</ReviewScope.Provider>
 }
 
-export function ReviewsView({ location }: { location: ReviewLocation }) {
+export function ReviewsView() {
   const scope = useContext(ReviewScope)
-  if (!scope) throw new Error("Reviews requires a Workspace scope.")
-  return <ReviewContent {...scope} location={location} />
+  if (!scope?.location) throw new Error("Reviews requires a matched page in a Workspace scope.")
+  return <ReviewContent {...scope} location={scope.location} />
 }
 
-/** Renders a review collection or record without the shell, for page fixtures. */
-export function ReviewSurface(scope: ReviewScopeProps) {
-  const state = useReviewState(scope)
-  const { reviewRoute } = state
-  return reviewRoute ? <ReviewContent {...scope} state={state} location={{ page: "review", ...reviewRoute }} /> : <ReviewNotFound />
-}
-
-function ReviewNotFound() {
-  return <Page title="Review page not found"><div className="p-6"><h1 className="text-xl font-semibold">Review page not found</h1></div></Page>
-}
-
-function ReviewContent({ hash, gateway, reviewsAvailable, setWorkspaceDestination, state, location }: ReviewScopeProps & {
+function ReviewContent({ hash, gateway, setWorkspaceDestination, state, location }: ReviewScopeProps & {
   state: ReturnType<typeof useReviewState>
   location: ReviewLocation
 }) {
-  const { review, flagVisit, reviewFilters, setReviewFilters, reviewGrouping, setReviewGrouping } = state
+  const { review, commentState, flagVisit, reviewFilters, setReviewFilters, reviewGrouping, setReviewGrouping, pullRequestSelection, setPullRequestSelection } = state
   const reviewRoute = location.page === "review" ? location : null
   const record = reviewRoute?.record
   const findingId = record?.kind === "Finding" ? record.id : null
@@ -98,10 +93,8 @@ function ReviewContent({ hash, gateway, reviewsAvailable, setWorkspaceDestinatio
   useEffect(() => { if (record) setWorkspaceDestination?.(hash, collectionHref(reviewCollection)) }, [hash, record, reviewCollection, setWorkspaceDestination])
 
   const pullRequestRoute = location.page === "pull-request" ? location : null
-  const [pullRequestSelection, setPullRequestSelection] = useState<PullRequestSelection>()
   const selectedPullRequest = pullRequestRoute && pullRequestSelection?.repositoryId === pullRequestRoute.repositoryId
     && pullRequestKey(pullRequestSelection.summary.identity) === pullRequestKey(pullRequestRoute.identity) ? pullRequestSelection : undefined
-  useEffect(() => { if (!pullRequestRoute) setPullRequestSelection(undefined) }, [pullRequestRoute])
 
   switch (location.page) {
     case "pull-request": {
@@ -113,7 +106,7 @@ function ReviewContent({ hash, gateway, reviewsAvailable, setWorkspaceDestinatio
       </Page>
     }
     case "repositories": return <Page title="Repositories">
-      <RepositoryReviews gateway={gateway} reviewsAvailable={reviewsAvailable} onOpenPullRequest={selection => {
+      <RepositoryReviews gateway={gateway} onOpenPullRequest={selection => {
         setPullRequestSelection(selection)
         navigateHash(pullRequestHref(selection.repositoryId, selection.summary.identity))
       }} />
@@ -121,7 +114,7 @@ function ReviewContent({ hash, gateway, reviewsAvailable, setWorkspaceDestinatio
     case "review": break
     default:
       location satisfies never
-      return <ReviewNotFound />
+      return null
   }
   const collectionTitle = reviewCollection === "flags" ? "Flags" : reviewCollection === "archive" ? "Archive" : "Findings"
   const repositoryName = detail?.finding.owner.repositoryName ?? flag?.owner.repositoryName
@@ -136,7 +129,7 @@ function ReviewContent({ hash, gateway, reviewsAvailable, setWorkspaceDestinatio
   ]
   return <Page title={title} crumbs={crumbs}
     actions={record && recordIds.length > 0 && <ReviewDetailNavigation {...record} ids={recordIds} />}>
-    <ReviewPage route={location} collection={reviewCollection} feed={review}
+    <ReviewPage commentState={commentState} route={location} collection={reviewCollection} feed={review}
       listView={{ filters: reviewFilters, setFilters: setReviewFilters, grouping: reviewGrouping, setGrouping: setReviewGrouping }}
       finding={detail} flag={flag} openLink={gateway.openExternalLink} />
   </Page>

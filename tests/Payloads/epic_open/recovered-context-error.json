@@ -1,7 +1,8 @@
 {
   "enabledModules": [
     "workspace",
-    "index"
+    "index",
+    "designer"
   ],
   "module": "workspace",
   "workspaceError": "Provide a stable thread or project identifier.",
@@ -15,5 +16,6 @@
     }
   ],
   "reviewsAvailable": false,
-  "canLinkWorkspaces": true
+  "canLinkWorkspaces": true,
+  "catalogError": null
 }

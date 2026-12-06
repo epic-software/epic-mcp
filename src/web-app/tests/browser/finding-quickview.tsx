@@ -1,8 +1,9 @@
+import { resolveReviewLocation } from "../review-route-fixture"
 import { useCallback, useEffect, useRef, useState, useSyncExternalStore } from "react"
 import { createRoot } from "react-dom/client"
 import { ThemeProvider } from "@epic/web-ui/components/theme-provider"
 import { ReviewPage, type ReviewPageFeed } from "../../src/features/reviews/review-page"
-import { emptyReviewFilters, findingDetail, parseReviewRoute } from "../../src/features/reviews/finding-navigation"
+import { emptyReviewFilters, findingDetail } from "../../src/features/reviews/finding-navigation"
 import type { FindingCommentReceipt, FindingIssueReceipt, FindingIssueTarget, OpenFindingIssue, PostFindingComment, RepositoryVisibility } from "../../src/features/reviews/review-contracts"
 import { ReviewWriteRejected } from "../../src/features/reviews/review-gateway"
 import type { ReviewWorkspaceViewModel } from "../../src/features/reviews/findings"
@@ -51,7 +52,8 @@ function subscribeToRoute(onChange: () => void) {
 }
 function Quickview() {
   const pageId = useSyncExternalStore(subscribeToRoute, () => location.hash || (params.has("flags") ? "#/workspace/review/flags" : "#/workspace/review"))
-  const route = parseReviewRoute(pageId)
+  const matched = resolveReviewLocation(pageId)
+  const route = matched?.page === "review" ? matched : undefined
   const [filters, setFilters] = useState(emptyReviewFilters)
   const [grouping, setGrouping] = useState<import("../../src/features/reviews/findings").ReviewGrouping>("severity")
   const [url, setUrl] = useState("")

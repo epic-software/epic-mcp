@@ -47,17 +47,15 @@ export interface PageContext {
   workspaces?: readonly WorkspaceIdentity[]
   workspacePending: boolean
   workspaceError?: string
+  catalogError?: string
+  requestedWorkspaceId?: string
   retryWorkspace?: () => void
   workspaceUnavailable: boolean
-  reviewsAvailable: boolean
+  active: boolean
+  leavePage: (apply: () => void) => void
   services: { bridge: EpicBridge }
   addWorkspace: (workspace: WorkspaceIdentity) => void
   discoverWorkspaces: (workspaces: WorkspaceIdentity[]) => void
-  indexWorkspace?: WorkspaceIdentity
-  indexWorkspaceChosen: boolean
-  indexWorkspaceUnavailable: boolean
-  setIndexWorkspaces: (workspaces: WorkspaceIdentity[]) => void
-  openIndexWorkspace: (workspaceId: string) => void
   setWorkspaceDestination?: (hash: string, destination: string) => void
   selectWorkspace: (workspace: WorkspaceIdentity) => Promise<void>
   /** Keeps the workspace selection until the work settles, for example a launch whose result will be opened. */
@@ -66,34 +64,41 @@ export interface PageContext {
 }
 
 export interface EpicPage {
-  route: Route
   nav?: { label: string; href: string }
   needsWorkspace?: boolean
-  workspaceDestination?: (hash: string) => string
-  resolve(hash: string): ((context: PageContext) => ReactNode) | undefined
+  missingWorkspace?: (context: PageContext) => ReactNode
+  workspaceDestination?: string
+  resolve(hash: string): ResolvedPage | undefined
+}
+
+export interface ResolvedPage {
+  location: unknown
+  render(context: PageContext): ReactNode
 }
 
 /** A host capability a feature needs. The shell maps each one to its availability. */
 export type FeatureRequirement = "reviews"
 
 export interface EpicFeature {
-  id: string
   view: ViewId
   title?: string
   home?: string
   requires?: FeatureRequirement
   /** Provides state to every page of the feature's view, so it survives navigation between those pages. */
-  Scope?: ComponentType<{ context: PageContext; hash: string; children: ReactNode }>
+  Scope?: ComponentType<{ context: PageContext; hash: string; location: unknown; children: ReactNode }>
   pages: readonly EpicPage[]
 }
 
-export function page<P extends Route>(route: P, options: Omit<EpicPage, "route" | "resolve">,
-  render: (params: RouteParams<P>, context: PageContext, hash: string) => ReactNode): EpicPage {
+export function page<P extends Route, Location = RouteParams<P>>(route: P, options: Omit<EpicPage, "resolve">,
+  render: (params: Location, context: PageContext, hash: string) => ReactNode,
+  location?: (params: RouteParams<P>) => Location): EpicPage {
   return {
-    route, ...options,
+    ...options,
     resolve(hash) {
       const params = match(route, hash)
-      return params && (context => render(params, context, hash))
+      if (!params) return
+      const resolved = location ? location(params) : params as Location
+      return { location: resolved, render: context => render(resolved, context, hash) }
     },
   }
 }

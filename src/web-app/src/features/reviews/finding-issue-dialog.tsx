@@ -50,7 +50,7 @@ export function FindingIssueDialog(props: FindingIssueActions & { detail: Findin
   const repositoryUrl = state.repositoryUrl ?? state.target?.webUrl
   const form = state.phase === "draft" || sending
   // An edited title or body outlives a closed dialog, so the guard follows the text until the issue opens.
-  const dirty = sending || (state.phase !== "opened" && draft.edited())
+  const dirty = sending || (!state.issue && draft.edited())
   const historyUnavailable = detail.finding.publicationHistoryUnavailable?.issues === true
   const existing = receipts.find(item => item.status === "Opened")?.issue ?? state.issue
   useEffect(() => {

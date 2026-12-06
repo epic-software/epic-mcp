@@ -24,6 +24,8 @@ public sealed class RepositoryChangesTests(ApplicationHost host)
         var otherCheckout = Directory.CreateDirectory(Path.Combine(root, "other-checkout")).FullName;
         await Git(otherCheckout, "init", "--template=", "-b", "other");
         await Git(checkout, "init", "--template=", "--object-format=sha1", "-b", "main");
+        Directory.CreateDirectory(Path.Combine(checkout, ".git", "info"));
+        await Write(checkout, ".git/info/attributes", "* -text\r\n");
         await Write(checkout, ".gitignore", "ignored.txt\r\n");
         await Write(checkout, "both.txt", "base line\r\n");
         await Write(checkout, "before.txt", "contents survive the rename\r\n");

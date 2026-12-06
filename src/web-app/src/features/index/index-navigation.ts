@@ -10,7 +10,7 @@ export type IndexCatalog = {
 }
 
 export type IndexLocation =
-  | { view: "home"; preferredWorkspaceId?: string }
+  | { view: "home" }
   | { view: "workspace"; workspaceId: string }
   | { view: "unavailable"; workspaceId: string }
   | { view: "index"; key: string }
@@ -59,11 +59,9 @@ export function indexDocuments(catalog: IndexCatalog, index: KnowledgeIndex) {
 export function indexView(catalog: IndexCatalog | undefined, location: IndexLocation) {
   const index = location.view === "sources" || location.view === "index"
     ? catalog?.indexes.find((item) => indexKey(item) === location.key) : undefined
-  const workspaceId = location.view === "home" ? location.preferredWorkspaceId
+  const workspaceId = location.view === "home" ? undefined
     : location.view === "workspace" || location.view === "unavailable" ? location.workspaceId : parseIndexKey(location.key).workspaceId
-  const requestedWorkspace = workspaceId ? catalog?.workspaces.find((item) => item.id === workspaceId) : undefined
-  // Only the dashboard falls back to another workspace. A routed key keeps the workspace it belongs to.
-  const workspace = requestedWorkspace ?? (location.view === "home" ? catalog?.workspaces[0] : undefined)
+  const workspace = workspaceId ? catalog?.workspaces.find(item => item.id === workspaceId) : undefined
   const missing = catalog !== undefined && (location.view === "unavailable" || ((location.view === "index" || location.view === "sources") && !index))
   const indexes = catalog?.indexes.filter((item) => item.workspaceId === workspace?.id) ?? []
   const dossierIndexes = missing ? [] : location.view === "index" && index ? [index] : indexes

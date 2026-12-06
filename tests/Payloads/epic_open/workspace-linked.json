@@ -22,8 +22,8 @@
     }
   ],
   "reviewsAvailable": true,
-  "workspaceId": null,
-  "linkedWorkspaceId": "10000000-0000-0000-0000-000000000041",
+  "workspaceId": "10000000-0000-0000-0000-000000000041",
   "selectionSource": "thread",
-  "canLinkWorkspaces": true
+  "canLinkWorkspaces": true,
+  "catalogError": null
 }

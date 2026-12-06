@@ -11,16 +11,16 @@
 | `dotnet test` | Projects in the root `Epic.slnx` | Default discovery cannot enter the process stage. |
 | `./epic.ps1 test` | The default .NET solution | One contributor entry point for normal checks and per-module TRX reports. |
 | `./epic.ps1 test -Suite dotnet` | The default .NET solution | Explicit selection of the same normal checks. |
-| `./epic.ps1 test -Suite integration` | Prepare packages and run `Epic.Process.Tests` | Verify the published executables through real host processes. |
+| `./epic.ps1 test -Suite integration` | Prepare packages and run `Epic.Process.Tests` | Verify the published executables and require a successful capture for every wire fixture. |
 | `./epic.ps1 test -Suite all` | Default .NET, integration, frontend, browser and installer suites | Full repository verification remains an explicit choice. |
-| `./epic.ps1 test -Suite web` | Frontend tests and production builds | Verify frontend changes without publishing hosts. |
+| `./epic.ps1 test -Suite web` | Frontend lint, unused-code checks, tests and production build | Verify frontend changes without publishing hosts. |
 | `./epic.ps1 test -Suite browser` | Browser workflows | Verify rendered interaction through Playwright. |
 | `npm run test:web:lint` | Discarded Promise diagnostics | Verify Epic UI imports resolve to checkout source and the lint gate rejects discarded Promises while accepting awaited calls. |
 | `./epic.ps1 test -Suite scripts` | Installer and source-update acceptance | Exercise activation, rollback and backup behavior. |
 
 - `test` accepts `-Configuration Debug` or `-Configuration Release`. Debug is the default. Package preparation and process execution use the same configuration.
-- Module project references still build embedded frontend assets when their inputs change. A clean checkout needs the SDK pinned in `global.json`, Node 24 or later and PowerShell 7. Both app builds share the locked root install.
-- The [package smoke test](../scripts/release/smoke-package.mjs) reads both published app views, checks that their HTML contains shared layout styles, and reads their Mermaid resources.
+- Module project references still build embedded frontend assets when their inputs change. A clean checkout needs the SDK pinned in `global.json`, Node 24 or later and PowerShell 7. The Epic app and shared UI use one locked root install.
+- The [package smoke test](../scripts/release/smoke-package.mjs) reads the published Epic app, checks its shared layout styles, and reads the shared Mermaid resource.
 
 ## Suite ownership
 

@@ -10,7 +10,7 @@ export type ResourceReader = {
   }>
 }
 
-export function createDiagramRendererLoader(app: ResourceReader, uri: string) {
+function createDiagramRendererLoader(app: ResourceReader, uri: string) {
   let pending: Promise<DiagramRenderer> | undefined
 
   async function load() {

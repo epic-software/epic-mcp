@@ -9,6 +9,7 @@
       "!!**/dist-mcp",
       "!!**/.vite",
       "!!**/artifacts",
+      "!!**/.claude",
       "!!**/coverage",
       "!!**/playwright-report",
       "!!**/test-results",

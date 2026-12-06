@@ -112,15 +112,8 @@ See scripts/README.md for workflow guarantees, prerequisites and recovery.
       }
       if ($Suite -in 'all', 'web', 'browser') {
         & (Join-Path $repository 'scripts/build/Restore-WebDependencies.ps1')
-        if ($Suite -ne 'browser') {
-          Invoke-Checked npm @('run', 'lint:web')
-          Invoke-Checked npm @('run', 'test:web:lint')
-          Invoke-Checked npm @('run', 'check:web:unused')
-          Invoke-Checked node @('--test', 'scripts/tests/web-workspace-links.test.mjs')
-          Invoke-Checked npm @('run', 'typecheck', '--workspaces', '--if-present')
-          Invoke-Checked npm @('test', '--workspaces', '--if-present')
-        }
-        Invoke-Checked npm @('run', 'build', '--workspaces', '--if-present')
+        if ($Suite -eq 'browser') { Invoke-Checked npm @('run', 'build', '--workspaces', '--if-present') }
+        else { Invoke-Checked npm @('run', 'check:web') }
       }
       if ($Suite -in 'all', 'browser') {
         Invoke-Checked npm @('exec', '--workspace', 'epic-app', '--', 'playwright', 'install', 'chromium')

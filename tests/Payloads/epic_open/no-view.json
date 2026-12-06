@@ -1,4 +1,6 @@
 {
   "enabledModules": [],
-  "module": null
+  "module": null,
+  "reviewsAvailable": false,
+  "canLinkWorkspaces": true
 }

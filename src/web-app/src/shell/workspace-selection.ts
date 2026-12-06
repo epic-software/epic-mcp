@@ -57,6 +57,7 @@ export function useWorkspaceSelection({ initial, context, workspaces, gateway, g
 }) {
   const [state, dispatch] = useReducer(selectionReducer, initial)
   const [holds, setHolds] = useState(0)
+  const launchAttempts = useRef(new Set<string>())
   const pending = useRef(false)
   const held = useRef(0)
   const mounted = useRef(false)
@@ -149,6 +150,9 @@ export function useWorkspaceSelection({ initial, context, workspaces, gateway, g
     linkLaunchSelection: (workspace: WorkspaceIdentity) => {
       const { state, context } = current.current
       if (!context || held.current || state.source || state.opened || state.transition.phase !== "idle" || state.workspace?.id !== workspace.id) return
+      const key = JSON.stringify([workspace.id, context.authority, context.projectId, context.threadId])
+      if (launchAttempts.current.has(key)) return
+      launchAttempts.current.add(key)
       void run({ kind: "open", workspace, scope: context.threadId ? "thread" : "project" })
     },
     setDefault: (workspace: WorkspaceIdentity) => begin({ kind: "set-default", workspace, scope: "project" }),

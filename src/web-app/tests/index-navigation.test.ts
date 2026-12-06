@@ -2,7 +2,7 @@ import assert from "node:assert/strict"
 import { test } from "node:test"
 import { routeView } from "@epic/web-ui/router"
 import { indexDestination, indexDocuments, indexKey, indexLocation, indexRoute, indexView, type IndexCatalog, type IndexLocation } from "../src/features/index/index-navigation.ts"
-import { indexHref, matchIndexRoute } from "../src/features/index/routes.ts"
+import { indexHref, indexPages } from "../src/features/index/routes.ts"
 
 const research = { workspaceId: "team", shortKey: "research", title: "Research", description: "" }
 const operations = { ...research, shortKey: "operations", title: "Operations" }
@@ -22,11 +22,11 @@ const catalog: IndexCatalog = {
   documents: [document, otherDocument],
 }
 
-test("the dashboard lists every index in the selected workspace", () => {
+test("the dashboard waits for a workspace choice", () => {
   const initial = indexView(catalog, { view: "home" })
-  assert.equal(initial.workspace?.id, "team")
-  assert.deepEqual(initial.indexes, [research, operations])
-  assert.deepEqual(initial.dossierIndexes, [research, operations])
+  assert.equal(initial.workspace, undefined)
+  assert.deepEqual(initial.indexes, [])
+  assert.deepEqual(initial.dossierIndexes, [])
   assert.equal(initial.index, undefined)
   assert.equal(initial.activeDocument, undefined)
 })
@@ -94,6 +94,8 @@ test("Index locations of the scoped workspace round-trip through the Index route
     { view: "sources", key: indexKey(research) },
     { view: "sources", key: indexKey(research), documentId: "a/b" },
   ]
+  const pages = indexPages(() => null)
+  const matchIndexRoute = (hash: string) => pages.find(page => page.resolve(hash))?.resolve(hash)?.location
   for (const location of locations) {
     const route = indexRoute(location, "team")
     assert.ok(route, location.view)
@@ -102,7 +104,7 @@ test("Index locations of the scoped workspace round-trip through the Index route
     assert.deepEqual(matchIndexRoute(hash), route, hash)
     assert.deepEqual(indexLocation(route, "team"), location, hash)
   }
-  assert.deepEqual(indexRoute({ view: "home", preferredWorkspaceId: "other" }, "team"), {})
+  assert.deepEqual(indexRoute({ view: "home" }, "team"), {})
   assert.equal(indexRoute(indexDestination("index", otherResearch), "team"), undefined)
   assert.deepEqual(indexLocation({ shortKey: "research" }, undefined), { view: "home" })
   assert.equal(matchIndexRoute("#/index/research"), undefined)

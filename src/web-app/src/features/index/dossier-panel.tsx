@@ -24,7 +24,7 @@ function scope(index: KnowledgeIndex, dossierId: string): DossierScope {
 
 type IndexDossiers = { index: KnowledgeIndex } & ({ dossiers: DossierEntry[] } | { error: string })
 
-export function DossierPanel({ sidebar, workspace, activeIndex, indexes, catalog, gateway, uploads, onUploadChange, keepUploading, onIndex, onSources, refreshCatalog, onEditingChange }: {
+export function DossierPanel({ sidebar, workspace, activeIndex, indexes, catalog, gateway, uploads, onUploadChange, keepUploading, onIndex, onSources, refreshCatalog, onEditingChange, onOpenChange }: {
   sidebar: ReactNode
   workspace: Workspace
   activeIndex?: KnowledgeIndex
@@ -37,6 +37,7 @@ export function DossierPanel({ sidebar, workspace, activeIndex, indexes, catalog
   onIndex: (index: KnowledgeIndex) => void
   onSources: (index: KnowledgeIndex) => void
   refreshCatalog: () => Promise<void>
+  onOpenChange?: (open: boolean) => void
   onEditingChange?: (editing: boolean) => void
 }) {
   const { call } = gateway
@@ -48,6 +49,8 @@ export function DossierPanel({ sidebar, workspace, activeIndex, indexes, catalog
   const [error, setError] = useState("")
 
   const editing = Boolean(draft)
+  const hasOpenDossier = Boolean(opened || draft || busy)
+  useEffect(() => { onOpenChange?.(hasOpenDossier); return () => onOpenChange?.(false) }, [hasOpenDossier, onOpenChange])
   useEffect(() => onEditingChange?.(editing), [editing, onEditingChange])
 
   const { data: loadedGroups, reload } = useToolRead(["index_dossier_list", indexes.map(indexKey)],

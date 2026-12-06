@@ -1,7 +1,7 @@
 import { createToolClient, openExternalLink, type LinkBridge, type MessageBridge, type ToolBridge } from "@epic/web-ui/tools"
 import { indexParsers, type IndexResults } from "./index-payloads.ts"
 
-const names: Record<keyof IndexResults, string> = {
+const names = {
   catalog: "index_catalog",
   read: "index_document_read",
   dossiers: "index_dossier_list",
@@ -17,7 +17,10 @@ const names: Record<keyof IndexResults, string> = {
   upload: "index_upload",
   requestSummary: "index_document_summary_request",
   summaryStatus: "index_document_summary_status",
-}
+} as const satisfies Record<keyof IndexResults, string>
+
+export const indexToolParsers = Object.fromEntries((Object.keys(names) as (keyof IndexResults)[])
+  .map(operation => [names[operation], indexParsers[operation]]))
 
 export function createIndexGateway(app: ToolBridge & MessageBridge & LinkBridge) {
   const canMessage = Boolean(app.getHostCapabilities()?.message?.text)
@@ -26,7 +29,7 @@ export function createIndexGateway(app: ToolBridge & MessageBridge & LinkBridge)
   // The parser of the operation is the only way server data gets its type: a result of another shape fails
   // here, by name, instead of somewhere in a component.
   async function call<K extends keyof IndexResults>(operation: K, args: Record<string, unknown> = {}, signal?: AbortSignal): Promise<IndexResults[K]> {
-    const parsed = await client.call(names[operation], args, indexParsers[operation], { signal })
+    const parsed = await client.call<IndexResults[keyof IndexResults]>(names[operation], args, indexToolParsers[names[operation]], { signal }) as IndexResults[K]
     if (operation === "upload") {
       const { receipt } = parsed as IndexResults["upload"]
       const size = typeof args.contentBase64 === "string" ? atob(args.contentBase64).length : undefined

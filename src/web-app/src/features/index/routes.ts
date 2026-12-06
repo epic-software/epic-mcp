@@ -1,4 +1,6 @@
-import { href, match, route } from "@epic/web-ui/router"
+import { page, type PageContext } from "@epic/web-ui/contracts"
+import type { ReactNode } from "react"
+import { href, route } from "@epic/web-ui/router"
 import type { IndexRoute } from "./index-navigation"
 
 export const indexHome = route("index", "")
@@ -12,12 +14,12 @@ export function indexHref({ workspaceId, shortKey, sources, documentId }: IndexR
   return documentId ? href(indexSource, { workspaceId, shortKey, documentId }) : href(indexSources, { workspaceId, shortKey })
 }
 
-export function matchIndexRoute(hash: string): IndexRoute | undefined {
-  if (match(indexHome, hash)) return {}
-  const details = match(indexDetails, hash)
-  if (details) return details
-  const sources = match(indexSources, hash)
-  if (sources) return { ...sources, sources: true }
-  const source = match(indexSource, hash)
-  if (source) return { ...source, sources: true }
+
+export function indexPages(render: (route: IndexRoute, context: PageContext, hash: string) => ReactNode) {
+  return [
+    page(indexHome, {}, render),
+    page(indexDetails, {}, render),
+    page(indexSources, {}, render, params => ({ ...params, sources: true })),
+    page(indexSource, {}, render, params => ({ ...params, sources: true })),
+  ]
 }

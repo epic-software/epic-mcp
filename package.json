@@ -2,6 +2,7 @@
   "name": "epic-web-tooling",
   "private": true,
   "scripts": {
+    "check:web": "npm run lint:web && npm run test:web:lint && npm run check:web:unused && node --test scripts/tests/web-workspace-links.test.mjs && npm run typecheck --workspaces --if-present && npm test --workspaces --if-present && npm run build --workspaces --if-present",
     "lint:web": "npm run lint:web:biome && npm run lint:web:promises",
     "lint:web:biome": "biome lint src/web-app src/web-ui",
     "lint:web:promises": "oxlint --ignore-path .gitignore src/web-app src/web-ui",

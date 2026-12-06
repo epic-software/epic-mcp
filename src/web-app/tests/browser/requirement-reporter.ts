@@ -2,18 +2,19 @@ import { readFileSync } from "node:fs"
 import type { FullConfig, Reporter, Suite } from "@playwright/test/reporter"
 
 const prefix = "@requirement:"
-const catalog = new URL("../../../../tests/Epic.ContractTests/Requirements/designer-business-acceptance.json", import.meta.url)
+const catalogs = ["designer-business-acceptance.json", "epic-shell-browser-acceptance.json"]
 
-export default class DesignerRequirementReporter implements Reporter {
+export default class BrowserRequirementReporter implements Reporter {
   private errors: string[] = []
 
   onBegin(_config: FullConfig, suite: Suite) {
-    const { requirements } = JSON.parse(readFileSync(catalog, "utf8")) as {
-      requirements: Record<string, { suite: string }>
-    }
-    const expected = new Set(Object.keys(requirements).filter(id => requirements[id].suite === "browser"))
+    const expected = new Set(catalogs.flatMap(file => {
+      const catalog = new URL("../../../../tests/Epic.ContractTests/Requirements/" + file, import.meta.url)
+      const { requirements } = JSON.parse(readFileSync(catalog, "utf8")) as { requirements: Record<string, { suite: string }> }
+      return Object.keys(requirements).filter(id => requirements[id].suite === "browser")
+    }))
     const covered = new Set<string>()
-    if (!expected.size) this.errors.push("The Designer catalog has no browser requirements.")
+    if (!expected.size) this.errors.push("The acceptance catalogs have no browser requirements.")
 
     for (const test of suite.allTests()) {
       const tags = test.tags.filter(tag => tag.startsWith(prefix))

@@ -1,13 +1,6 @@
-import { href, match } from "@epic/web-ui/router"
+import { href } from "@epic/web-ui/router"
 import { pullRequestRoute } from "./routes.ts"
 import type { PullRequestIdentity, PullRequestReviewDetails } from "./review-contracts.ts"
-
-export function parsePullRequestRoute(hash: string): { repositoryId: string; identity: PullRequestIdentity } | null {
-  const params = match(pullRequestRoute, hash)
-  if (!params) return null
-  const { repositoryId, provider, organization, nativeRepositoryId, reference } = params
-  return { repositoryId, identity: { repository: { provider, organization, nativeRepositoryId }, reference } }
-}
 
 export function pullRequestKey({ repository, reference }: PullRequestIdentity) {
   return [repository.provider, repository.organization, repository.nativeRepositoryId, reference].map(encodeURIComponent).join("/")

@@ -1,6 +1,7 @@
+import { resolveReviewLocation } from "../../review-route-fixture"
 import { EpicChrome } from "@epic/web-ui/chrome/epic-chrome"
 import { useRef, useState } from "react"
-import { ReviewSurface } from "../../../src/features/reviews/reviews-view"
+import { ReviewProvider, ReviewsView } from "../../../src/features/reviews/reviews-view"
 import { useHash } from "@epic/web-ui/router"
 import type { WorkspaceReviewGateway } from "../../../src/features/reviews/review-gateway"
 import type { FlagSummary, FlagVerdict } from "../../../src/features/reviews/review-contracts"
@@ -90,7 +91,8 @@ export function FlagDetails({ options }: { options: FlagDetailOptions }) {
   })
   return <>
     <EpicChrome home="#/workspace/review" navigation={[]}>
-      <ReviewSurface hash={hash || "#/workspace/review"} gateway={gateway} workspace={workspace} reviewsAvailable />
+      <ReviewProvider hash={hash || "#/workspace/review"} gateway={gateway} workspace={workspace}
+        location={resolveReviewLocation(hash || "#/workspace/review")}><ReviewsView /></ReviewProvider>
     </EpicChrome>
     <output aria-label="Decision requests" hidden>{JSON.stringify(requests)}</output>
     <output aria-label="Opened link" hidden>{openedLink}</output>
