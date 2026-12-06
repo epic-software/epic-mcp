@@ -1,10 +1,14 @@
 namespace Epic.Index;
 
 /// <summary>
-/// Projects the workspace destinations and their completed uploads.
+/// Projects the workspaces and indexes available for navigation.
 /// </summary>
-public sealed record IndexCatalog(IReadOnlyList<IndexWorkspace> Workspaces, IReadOnlyList<IndexEntry> Indexes,
-    IReadOnlyList<IndexFolder> Folders, IReadOnlyList<IndexDocument> Documents);
+public sealed record IndexCatalog(IReadOnlyList<IndexWorkspace> Workspaces, IReadOnlyList<IndexEntry> Indexes);
+
+/// <summary>
+/// Projects the folders and completed uploads of one index without loading document content.
+/// </summary>
+public sealed record IndexSources(IReadOnlyList<IndexFolder> Folders, IReadOnlyList<IndexDocument> Documents);
 
 /// <summary>
 /// Identifies the registered workspace that owns indexes.

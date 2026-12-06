@@ -12,17 +12,19 @@
     "./theme": "./theme.ts",
     "./brand-font": "./brand-font.ts",
     "./diagram-renderer": "./diagram-renderer.ts",
-    "./code-highlighting": "./code-highlighting.mjs",
-    "./links": "./links.mjs",
+    "./code-highlighting": "./code-highlighting.ts",
+    "./links": "./links.ts",
     "./contracts": "./contracts/epic-module.ts",
     "./chrome/*": "./chrome/*.tsx",
     "./router": "./router/route.ts",
     "./tools": "./tools/tool-client.ts",
     "./tool-read": "./tools/tool-read.ts",
-    "./payload": "./payload.mjs",
+    "./payload": "./payload.ts",
     "./theme.css": "./theme.css"
   },
   "devDependencies": {
+    "@types/react": "^19.3.0",
+    "@types/react-dom": "^19.3.0",
     "typescript": "^7.0.2",
     "vite": "^8.3.5"
   },

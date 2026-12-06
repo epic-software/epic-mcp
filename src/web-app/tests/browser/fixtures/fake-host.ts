@@ -40,6 +40,7 @@ const parsers: Record<string, Parser<unknown>> = {
   reviews_list: pullRequest.reviewMembership,
   reviews_pull_request_detail: pullRequest.pullRequestDetail,
   index_catalog: indexParsers.catalog,
+  index_sources: indexParsers.sources,
   index_create: indexParsers.create,
   index_document_read: indexParsers.read,
   index_dossier_activity: indexParsers.dossierActivity,

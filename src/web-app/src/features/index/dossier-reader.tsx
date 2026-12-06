@@ -1,5 +1,5 @@
 import { useToolRead } from "@epic/web-ui/tool-read"
-import { useMemo, useState } from "react"
+import { useMemo, useState, type ReactNode } from "react"
 import { FileText, Pencil } from "lucide-react"
 import { Alert, AlertDescription } from "@epic/web-ui/components/alert"
 import { Button } from "@epic/web-ui/components/button"
@@ -16,7 +16,7 @@ import { IndexMarkdown as Markdown, UploadedMarkdown } from "./index-markdown"
 type ContentTarget = { kind: "page"; link: DossierLink } | { kind: "source"; source: DossierSource }
 type Target = ContentTarget | { kind: "activity" | "uploads" }
 
-export function DossierReader({ view, indexTitle, scope, folders, documents, gateway, busy, error, upload, onUploadChange, keepUploading, onBack, onEdit, onNewPage, onUploaded }: {
+export function DossierReader({ view, indexTitle, scope, folders, documents, gateway, busy, error, sourceFeedback, upload, onUploadChange, keepUploading, onBack, onEdit, onNewPage, onUploaded }: {
   view: DossierRead
   indexTitle: string
   scope: DossierScope
@@ -25,6 +25,7 @@ export function DossierReader({ view, indexTitle, scope, folders, documents, gat
   gateway: IndexGateway
   busy: boolean
   error: string
+  sourceFeedback?: ReactNode
   upload?: DossierUploadDraft
   onUploadChange: (draft: DossierUploadDraft | undefined) => void
   keepUploading: () => boolean
@@ -67,6 +68,7 @@ export function DossierReader({ view, indexTitle, scope, folders, documents, gat
     <div className="@container mx-auto w-full max-w-6xl space-y-6 px-5 py-6 sm:px-6">
       <h1 className="sr-only">{view.dossier.title}</h1>
       {error && <Alert variant="destructive" role="alert"><AlertDescription>{error}</AlertDescription></Alert>}
+      {sourceFeedback}
       {selectedSection === "activity" ? <DossierActivity scope={scope} gateway={gateway} />
         : selectedSection === "uploads" ? <section aria-labelledby="dossier-uploads-heading" className="space-y-4">
           <h2 id="dossier-uploads-heading" className="text-xl font-semibold">Uploads &amp; sources</h2>
@@ -219,8 +221,8 @@ function DossierTarget({ target, scope, revisionId, gateway, onSource, hideTitle
   const { data, error, reload } = useToolRead(["dossierContent", workspaceId, shortKey, dossierId, revisionId, pageId, documentId],
     async signal => {
       const args = { workspaceId, shortKey, dossierId, revisionId }
-      if (pageId) return { page: await call("dossierPage", { ...args, pageId }, signal) }
-      const result = await call("dossierSource", { ...args, documentId }, signal)
+      if (target.kind === "page") return { page: await call("dossierPage", { ...args, pageId: target.link.pageId }, signal) }
+      const result = await call("dossierSource", { ...args, documentId: target.source.id }, signal)
       return { markdown: result.markdown }
     })
   const { page, markdown } = data ?? {}

@@ -28,6 +28,10 @@ internal sealed class IndexTestStore(string path, IWorkspaceCatalogQueryService 
         Use<IIndexCatalogStore, IndexCatalog>(store => store.Catalog());
 
     /// <inheritdoc/>
+    public IndexSources Sources(Guid workspaceId, string shortKey) =>
+        Use<IIndexCatalogStore, IndexSources>(store => store.Sources(workspaceId, shortKey));
+
+    /// <inheritdoc/>
     public void CreateIndex(KnowledgeIndex index, CancellationToken cancellationToken) =>
         Use<IIndexCatalogStore>(store => store.CreateIndex(index, cancellationToken));
 

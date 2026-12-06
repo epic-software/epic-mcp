@@ -61,11 +61,19 @@ internal sealed partial class IndexTools(IndexCatalogs catalogs, IndexDocuments 
         Run(IndexActions.Read, () => new { markdown = documents.ReadMarkdown(workspaceId, shortKey, documentId) });
 
     /// <summary>
-    /// Lists registered workspaces and their Index contents.
+    /// Lists registered workspaces and indexes for navigation.
     /// </summary>
     [McpServerTool(Name = CatalogName, ReadOnly = true, Destructive = false)]
-    [Description("Lists Epic workspaces and their Index contents. Select a workspace and index explicitly for subsequent operations.")]
+    [Description("Lists Epic workspaces and their indexes. Use index_sources with a workspace ID and index key to list folders and documents.")]
     public CallToolResult Catalog() => Run(IndexActions.Read, () => catalogs.Catalog());
+
+    /// <summary>
+    /// Lists folders and current document metadata in the selected index.
+    /// </summary>
+    [McpServerTool(Name = "index_sources", ReadOnly = true, Destructive = false)]
+    [Description("Lists folders and current document metadata for one Epic Index.")]
+    public CallToolResult Sources(Guid workspaceId, string shortKey) =>
+        Run(IndexActions.Read, () => catalogs.Sources(workspaceId, shortKey));
 
     /// <summary>
     /// Starts an index in an existing workspace.
@@ -91,10 +99,10 @@ internal sealed partial class IndexTools(IndexCatalogs catalogs, IndexDocuments 
     /// Content is base64-encoded UTF-8, limited to 10 MiB of decoded bytes. The filename must be a
     /// Windows-safe <c>.md</c> leaf name. Null title uses the filename stem; null description becomes empty.
     /// The original bytes, including any BOM and line endings, are retained. The result contains a durable
-    /// receipt and a creation flag; read the catalog separately for current title and description.
+    /// receipt and a creation flag; read the index's sources separately for current title and description.
     /// </remarks>
     [McpServerTool(Name = UploadName, ReadOnly = false, Destructive = false, Idempotent = true)]
-    [Description("Uploads one base64-encoded UTF-8 Markdown file to an Epic knowledge index folder. Reuse the upload ID for an identical retry. Returns a receipt and created flag; read index_catalog for current metadata.")]
+    [Description("Uploads one base64-encoded UTF-8 Markdown file to an Epic knowledge index folder. Reuse the upload ID for an identical retry. Returns a receipt and created flag; read index_sources for current metadata.")]
     public CallToolResult Upload(Guid uploadId, Guid workspaceId, string shortKey, Guid folderId, string fileName,
         string contentBase64, string? title, string? description, CancellationToken cancellationToken) =>
         RunUpload(() => documents.Upload(new(uploadId, new(workspaceId, shortKey), folderId, fileName, contentBase64, title, description), cancellationToken));
@@ -167,18 +175,18 @@ internal sealed partial class IndexTools(IndexCatalogs catalogs, IndexDocuments 
     private static CallToolResult UploadFailure(string message, Exception error)
     {
         // A preflight refusal cannot settle an earlier send. Only the upload store's replay check can.
-        var outcome = error switch
+        if (error is not UploadConflictException)
         {
-            UploadConflictException => "NotCommitted",
-            CapabilityDeniedException or ArgumentException or FormatException or IndexConflictException => "Rejected",
-            _ => null
-        };
-        CallToolResult result = ToolResults.Error(message);
-        if (outcome is not null)
-        {
-            result.StructuredContent = JsonSerializer.SerializeToElement(new { writeOutcome = outcome }, ModuleContract.Json);
+            return WriteFailure(message, error);
         }
 
+        CallToolResult result = ToolResults.Error(message);
+        result.StructuredContent = JsonSerializer.SerializeToElement(new { writeOutcome = "NotCommitted" }, ModuleContract.Json);
         return result;
     }
+
+    private static CallToolResult WriteFailure(string message, Exception error) =>
+        error is CapabilityDeniedException or OperationBudgetExceededException or ArgumentException or FormatException or IndexConflictException
+            ? ToolResults.Rejected(message)
+            : ToolResults.Error(message);
 }

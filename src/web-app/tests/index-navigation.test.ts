@@ -1,7 +1,7 @@
 import assert from "node:assert/strict"
 import { test } from "node:test"
 import { routeView } from "@epic/web-ui/router"
-import { indexDestination, indexDocuments, indexKey, indexLocation, indexRoute, indexView, type IndexCatalog, type IndexLocation } from "../src/features/index/index-navigation.ts"
+import { indexDestination, indexDocuments, indexKey, indexLocation, indexRoute, indexView, sourceView, type IndexCatalog, type IndexLocation } from "../src/features/index/index-navigation.ts"
 import { indexHref, matchIndexRoute } from "../src/features/index/routes.ts"
 
 const research = { workspaceId: "team", shortKey: "research", title: "Research", description: "" }
@@ -18,6 +18,8 @@ const catalog: IndexCatalog = {
     { id: "empty", code: "empty", name: "Empty" },
   ],
   indexes: [research, operations, otherResearch],
+}
+const sources = {
   folders: [reports, otherReports],
   documents: [document, otherDocument],
 }
@@ -28,7 +30,6 @@ test("the dashboard lists every index in the selected workspace", () => {
   assert.deepEqual(initial.indexes, [research, operations])
   assert.deepEqual(initial.dossierIndexes, [research, operations])
   assert.equal(initial.index, undefined)
-  assert.equal(initial.activeDocument, undefined)
 })
 
 test("workspace selection includes every owned index and allows workspaces with no indexes", () => {
@@ -51,11 +52,10 @@ test("selecting an index scopes its dossiers while retaining the owning workspac
   assert.equal(other.workspace?.id, "other")
   assert.deepEqual(other.dossierIndexes, [otherResearch])
   assert.deepEqual(other.indexes, [otherResearch])
-  assert.equal(other.activeDocument, undefined)
 })
 
 test("an empty catalog has no workspace or index to select", () => {
-  const empty = indexView({ workspaces: [], indexes: [], folders: [], documents: [] }, { view: "home" })
+  const empty = indexView({ workspaces: [], indexes: [] }, { view: "home" })
   assert.equal(empty.workspace, undefined)
   assert.equal(empty.index, undefined)
   assert.deepEqual(empty.indexes, [])
@@ -63,23 +63,21 @@ test("an empty catalog has no workspace or index to select", () => {
 })
 
 test("sources and editor attachments resolve within the owning index even when short keys match", () => {
-  assert.deepEqual(indexDocuments(catalog, research), { folders: [reports], documents: [document] })
-  assert.deepEqual(indexDocuments(catalog, otherResearch), { folders: [otherReports], documents: [otherDocument] })
-  const wrongDocument = indexView(catalog, { view: "sources", key: indexKey(research), documentId: otherDocument.id })
+  assert.deepEqual(indexDocuments(sources, research), { folders: [reports], documents: [document] })
+  assert.deepEqual(indexDocuments(sources, otherResearch), { folders: [otherReports], documents: [otherDocument] })
+  const wrongDocument = sourceView(research, { view: "sources", key: indexKey(research), documentId: otherDocument.id }, sources)
   assert.equal(wrongDocument.activeDocument, undefined)
 })
 
 test("source breadcrumbs return to the owning index or its upload view", () => {
-  const reader = indexView(catalog, { view: "sources", key: indexKey(research), documentId: document.id })
+  const reader = sourceView(research, { view: "sources", key: indexKey(research), documentId: document.id }, sources)
   assert.equal(reader.activeDocument, document)
-  assert.equal(reader.index, research)
   assert.deepEqual(reader.trail, [
     { title: "Research", destination: "index" },
     { title: "Sources", destination: "upload" },
     { title: "First report" },
   ])
-  const upload = indexView(catalog, indexDestination("upload", research))
-  assert.equal(upload.index, research)
+  const upload = sourceView(research, indexDestination("upload", research), sources)
   assert.equal(upload.activeDocument, undefined)
   const workspace = indexView(catalog, indexDestination("workspace", research))
   assert.equal(workspace.index, undefined)
@@ -120,7 +118,7 @@ test("a routed key the selected workspace does not own keeps that workspace and 
     assert.equal(unknown.missing, true)
     assert.deepEqual(unknown.indexes, [otherResearch])
     assert.deepEqual(unknown.dossierIndexes, [])
-    assert.deepEqual(unknown.trail, [])
+    assert.deepEqual(sourceView(unknown.index, { view, key: indexKey(otherResearch) }, sources).trail, [])
   }
   assert.equal(indexView(catalog, indexDestination("index", otherResearch)).missing, false)
   assert.equal(indexView(undefined, { view: "index", key: indexKey(otherResearch) }).missing, false)

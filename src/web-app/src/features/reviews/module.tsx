@@ -1,6 +1,6 @@
 import { page, type EpicFeature } from "@epic/web-ui/contracts"
 import { ReviewsView, WorkspaceReviewScope, type ReviewLocation } from "./reviews-view"
-import { archiveRoute, findingRoute, flagRoute, flagsRoute, pullRequestRoute, repositoriesRoute, reviewRoute, repositoriesHref, reviewHref } from "./routes"
+import { archiveFindingRoute, archiveRoute, findingRoute, flagRoute, flagsRoute, pullRequestRoute, repositoriesRoute, reviewRoute, repositoriesHref, reviewHref } from "./routes"
 import { collectionHref, parseReviewRoute } from "./finding-navigation"
 
 const render = (location: ReviewLocation) => <ReviewsView location={location} />
@@ -21,6 +21,8 @@ export const reviewsFeature: EpicFeature = {
     page(archiveRoute, { needsWorkspace: true, workspaceDestination }, () => render({ page: "review", collection: "archive", record: null })),
     page(findingRoute, { needsWorkspace: true, workspaceDestination },
       ({ id }) => render({ page: "review", collection: "findings", record: { kind: "Finding", id } })),
+    page(archiveFindingRoute, { needsWorkspace: true, workspaceDestination },
+      ({ id }) => render({ page: "review", collection: "archive", record: { kind: "Finding", id } })),
     page(flagRoute, { needsWorkspace: true, workspaceDestination },
       ({ id }) => render({ page: "review", collection: "flags", record: { kind: "Flag", id } })),
   ],

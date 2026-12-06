@@ -44,6 +44,7 @@ test("review routes preserve collection and encoded record identity and reject m
   })
   const id = "Finding / A#1"
   assert.deepEqual(parseReviewRoute(findingHref(id)), { collection: "findings", record: { kind: "Finding", id } })
+  assert.deepEqual(parseReviewRoute(findingHref(id, true)), { collection: "archive", record: { kind: "Finding", id } })
   assert.deepEqual(parseReviewRoute(flagHref(id)), { collection: "flags", record: { kind: "Flag", id } })
   assert.equal(collectionHref("findings"), "#/workspace/review")
   assert.equal(collectionHref("archive"), "#/workspace/review/archive")

@@ -79,7 +79,7 @@ public sealed class WirePayloadTests
     [Test]
     public async Task Index_CapturesTheDocumentAndDossierWorkflow(CancellationToken cancellationToken)
     {
-        await using ServerProcess host = await ServerProcess.StartAsync("index", seedCatalog: true);
+        await using ServerProcess host = await ServerProcess.StartAsync("index", seedCatalog: true, capabilities: s_apps);
         Dictionary<string, object?> scope = new() { ["workspaceId"] = CatalogSeed.Workspace, ["shortKey"] = "wire" };
         Dictionary<string, string> generated = new(StringComparer.OrdinalIgnoreCase);
         Guid uploadId = new("10000000-0000-0000-0000-000000000021");
@@ -117,6 +117,7 @@ public sealed class WirePayloadTests
         Dictionary<string, object?> document = new(scope) { ["documentId"] = documentId };
         await Capture("index_document_read", document);
         await Capture("index_catalog", new(), "populated");
+        await Capture("index_sources", scope);
         JsonElement summaryRequest = await CaptureGenerated("index_document_summary_request",
             new(document) { ["suggestTitle"] = false },
             value => value.GetProperty("requestId").GetGuid().ToString("D"), "10000000-0000-0000-0000-000000000027");
@@ -159,7 +160,7 @@ public sealed class WirePayloadTests
     [Test]
     public async Task Workspace_CapturesTheLaunchAndThreadSwitch(CancellationToken cancellationToken)
     {
-        await using ServerProcess host = await ServerProcess.StartAsync("workspace,index,reviews,workspace-catalog", seedCatalog: true);
+        await using ServerProcess host = await ServerProcess.StartAsync("workspace,index,reviews,workspace-catalog", seedCatalog: true, capabilities: s_apps);
         Dictionary<string, string> generated = new();
         var context = new { authority = "wire-tests", threadId = "thread", projectId = "project" };
         Task<JsonElement> Capture(string tool, string scenario, Dictionary<string, object?> arguments) =>

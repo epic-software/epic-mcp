@@ -12,6 +12,7 @@ function fixture(legacy, layout) {
     { name: "workspace_open", _meta: { ui: { resourceUri: app } } },
     { name: "create_workspace", _meta: { ui: { resourceUri: app, visibility: ["model"] } } },
     ...["open_work_item", "settings_pages_list", "settings_page_get", "settings_page_save", "index_catalog"].map(name => ({ name })),
+    ...(legacy ? [] : [{ name: "index_sources" }]),
     ...["index_create", "index_folder_create", "index_upload", "index_dossier_edit", "index_dossier_upload"].map(name =>
       ({ name, _meta: { ui: { visibility: ["model", "app"] } } })),
     legacy ? { name: "index_open", _meta: { ui: { resourceUri: index } } } : { name: "index_open" },

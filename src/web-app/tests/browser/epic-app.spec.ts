@@ -1,7 +1,7 @@
 import { readFile } from "node:fs/promises"
 import { expect, test, type Page } from "@playwright/test"
 import { rolldown } from "rolldown"
-import { startMcpApp } from "../../../../scripts/browser/start-mcp-app.mjs"
+import { startMcpApp } from "../../../../scripts/browser/start-mcp-app.mts"
 import type { ScenarioNarrative } from "../../src/features/designer/scenario-model"
 
 // Chromium quantizes the intersection of fractional CSS pixels.

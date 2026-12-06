@@ -135,7 +135,7 @@ function ReviewContent({ hash, gateway, reviewsAvailable, setWorkspaceDestinatio
     ...(recordLabel ? [{ title: recordLabel }] : []),
   ]
   return <Page title={title} crumbs={crumbs}
-    actions={record && recordIds.length > 0 && <ReviewDetailNavigation {...record} ids={recordIds} />}>
+    actions={record && recordIds.length > 0 && <ReviewDetailNavigation {...record} ids={recordIds} fromArchive={reviewCollection === "archive"} />}>
     <ReviewPage route={location} collection={reviewCollection} feed={review}
       listView={{ filters: reviewFilters, setFilters: setReviewFilters, grouping: reviewGrouping, setGrouping: setReviewGrouping }}
       finding={detail} flag={flag} openLink={gateway.openExternalLink} />

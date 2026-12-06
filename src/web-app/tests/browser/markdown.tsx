@@ -1,5 +1,5 @@
 import { useState } from "react"
-import { MarkdownTextarea } from "../../../src/features/index/markdown-textarea.tsx"
+import { MarkdownTextarea } from "../../src/features/index/markdown-textarea.tsx"
 
 export function Markdown() {
   const [value, setValue] = useState("A\r\n\nB")

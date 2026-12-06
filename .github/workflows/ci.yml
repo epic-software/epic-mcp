@@ -193,10 +193,25 @@ jobs:
           }
       - name: Test browser workflows
         run: npm run test:browser --workspace epic-app
+      - uses: actions/setup-dotnet@v4
+        if: runner.os == 'Linux'
+        with:
+          global-json-file: global.json
+      - name: Publish for the browser smoke test
+        if: runner.os == 'Linux'
+        shell: pwsh
+        run: ./epic.ps1 publish -Output artifacts/browser-package
+      - name: Render a diagram in the published Index
+        if: runner.os == 'Linux'
+        env:
+          EPIC_PACKAGED_BROWSER_HOST: ${{ github.workspace }}/artifacts/browser-package/Epic.Mcp.Host.dll
+        run: npm run test:published --workspace epic-app
       - name: Retain failed browser traces
         if: failure()
         uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
         with:
           name: browser-traces-${{ matrix.os }}
-          path: artifacts/browser-regressions/**/trace.zip
+          path: |
+            artifacts/browser-regressions/**/trace.zip
+            artifacts/published-browser/**/trace.zip
           if-no-files-found: ignore

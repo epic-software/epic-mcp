@@ -533,11 +533,7 @@ if (params.has("app")) {
     },
     index_catalog: async () => {
       if (params.has("invalidIndexCatalog")) {
-        return malformed({ content: [], structuredContent: { indexes, folders: [], documents: [] } })
-      }
-      if (uploadedSource && uploadRefresh !== undefined) {
-        document.documentElement.dataset.uploadCatalogPending = "true"
-        await uploadRefresh
+        return malformed({ content: [], structuredContent: { indexes } })
       }
       if (failIndexCatalog) {
         return { isError: true, content: [{ type: "text", text: "Index is temporarily unavailable." }] }
@@ -546,9 +542,19 @@ if (params.has("app")) {
         document.documentElement.dataset.catalogRequested = "true"
         await catalogRelease
       }
+      return { content: [], structuredContent: { workspaces, indexes } }
+    },
+    index_sources: async (args) => {
+      if (!indexes.some(index => index.workspaceId === args?.workspaceId && index.shortKey === args?.shortKey))
+        throw new Error("Missing Index source scope.")
+      const uploadScope = args?.workspaceId === folder.workspaceId && args?.shortKey === folder.indexKey
+      if (uploadScope && uploadedSource && uploadRefresh !== undefined) {
+        document.documentElement.dataset.uploadCatalogPending = "true"
+        await uploadRefresh
+      }
       return { content: [], structuredContent: {
-        workspaces,
-        indexes, folders: uploadFixture ? [folder] : [], documents: uploadedSource && uploadedVisible ? [uploaded] : [],
+        folders: uploadScope && uploadFixture ? [folder] : [],
+        documents: uploadScope && uploadedSource && uploadedVisible ? [uploaded] : [],
       } }
     },
     designer_workspace_list: () => ({ content: [], structuredContent: { workspaces: externalRegistration ? workspaces.slice(0, 1) : [] } }),

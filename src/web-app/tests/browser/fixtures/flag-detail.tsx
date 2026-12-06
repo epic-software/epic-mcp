@@ -5,7 +5,7 @@ import { useHash } from "@epic/web-ui/router"
 import type { WorkspaceReviewGateway } from "../../../src/features/reviews/review-gateway"
 import type { FlagSummary, FlagVerdict } from "../../../src/features/reviews/review-contracts"
 import { hostedFlagSource } from "../flag-detail-fixtures"
-import { workspace } from "./index-data"
+import { workspace } from "../index-data"
 import { evidence, finding, flag, receipt, revision } from "./review-data"
 
 export interface FlagDetailOptions {

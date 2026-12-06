@@ -1,4 +1,5 @@
 using System.Text;
+using System.Threading.RateLimiting;
 using Epic.Database.Migrations;
 using Epic.Index;
 using Epic.Index.Domain;
@@ -475,9 +476,9 @@ public sealed class IndexStorageContractTests : IDisposable
         await Assert.That(uncertain.IsError).IsTrue();
         await Assert.That(uncertain.StructuredContent).IsNull();
 
-        IndexCatalog catalog = store.Catalog();
-        await Assert.That(catalog.Folders).IsEmpty();
-        await Assert.That(catalog.Documents).IsEmpty();
+        IndexSources sources = store.Sources(s_workspace, Index);
+        await Assert.That(sources.Folders).IsEmpty();
+        await Assert.That(sources.Documents).IsEmpty();
         DossierRead retained = dossiers.ReadDossier(s_workspace, Index, initial.Id, null);
         await Assert.That(retained.Dossier).IsEqualTo(initial);
         await Assert.That(retained.Sources).IsEmpty();
@@ -499,7 +500,21 @@ public sealed class IndexStorageContractTests : IDisposable
             .UploadDossierSource(s_workspace, Index, initial.Id, uploadRevisionId, "Evidence.md", content);
         await Assert.That(denied.IsError).IsTrue();
         await Assert.That(denied.StructuredContent!.Value.GetProperty("writeOutcome").GetString()).IsEqualTo("Rejected");
-        await Assert.That((store.Catalog().Folders.Single()).Name).IsEqualTo("Dossier sources");
+
+        var limiter = new FixedWindowRateLimiter(new FixedWindowRateLimiterOptions
+        {
+            AutoReplenishment = false,
+            PermitLimit = 1,
+            Window = TimeSpan.FromMinutes(1)
+        });
+        using var authorization = new RateLimitedAuthorization(new CapabilityAuthorization("index.write"), limiter);
+        authorization.Demand("index.write");
+        CallToolResult exhausted = app.Tools(authorization)
+            .UploadDossierSource(s_workspace, Index, initial.Id, Guid.NewGuid(), "Other.md", content);
+        await Assert.That(exhausted.IsError).IsTrue();
+        await Assert.That(exhausted.StructuredContent!.Value.GetProperty("writeOutcome").GetString()).IsEqualTo("Rejected");
+        await Assert.That(dossiers.ReadDossier(s_workspace, Index, initial.Id, null).Dossier).IsEqualTo(committed);
+        await Assert.That((store.Sources(s_workspace, Index).Folders.Single()).Name).IsEqualTo("Dossier sources");
         DossierSource source = await Assert.That(dossiers.ReadDossier(s_workspace, Index, initial.Id, null).Sources).HasSingleItem();
         await Assert.That(dossiers.ReadDossierSource(s_workspace, Index, initial.Id, uploadRevisionId, source.Id)).IsEqualTo(Evidence);
     }
@@ -749,18 +764,22 @@ public sealed class IndexStorageContractTests : IDisposable
     }
 
     [Test]
-    public async Task Catalog_StoredFolderIdentityIsNotAGuid_IsAStorageFailure()
+    public async Task Sources_StoredFolderIdentityIsNotAGuid_FailsOnlyTheAffectedIndex()
     {
         // Arrange
         (string path, IndexTestStore store) = await PrepareAsync(_directory);
         store.CreateFolder(s_workspace, Index, "Sources");
-        await ExecuteAsync(path, $"UPDATE IndexFolders SET FolderId = {"not-a-guid"}");
+        store.CreateIndex(new KnowledgeIndex(s_workspace, "other", "Other", ""), CancellationToken.None);
+        Folder other = store.CreateFolder(s_workspace, "other", "Other sources");
+        await ExecuteAsync(path, $"UPDATE IndexFolders SET FolderId = {"not-a-guid"} WHERE IndexKey = {Index}");
 
         // Act
-        Func<IndexCatalog> act = () => store.Catalog();
+        Func<IndexSources> act = () => store.Sources(s_workspace, Index);
 
         // Assert
         await Assert.That(act).ThrowsExactly<IndexStorageException>();
+        await Assert.That(store.Catalog().Indexes.Count).IsEqualTo(2);
+        await Assert.That(store.Sources(s_workspace, "other").Folders.Select(folder => folder.Id)).IsEquivalentTo([other.Id]);
     }
 
     [Test]

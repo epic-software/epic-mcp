@@ -1,5 +1,5 @@
 import { href, match } from "@epic/web-ui/router"
-import { archiveRoute, findingRoute, flagRoute, flagsRoute, reviewRoute } from "./routes.ts"
+import { archiveFindingRoute, archiveRoute, findingRoute, flagRoute, flagsRoute, reviewRoute } from "./routes.ts"
 import type {
   ConcernContentRevisionViewModel,
   FindingDetailViewModel,
@@ -50,7 +50,7 @@ export function chainEvidence(content: ConcernContentRevisionViewModel) {
   return { steps, unlinkedExcerpts: excerpts.filter(excerpt => !linked.has(excerpt)) }
 }
 
-export const findingHref = (id: string) => href(findingRoute, { id })
+export const findingHref = (id: string, fromArchive = false) => href(fromArchive ? archiveFindingRoute : findingRoute, { id })
 export const flagHref = (id: string) => href(flagRoute, { id })
 export const collectionHref = (collection: ReviewCollection) => href(
   collection === "findings" ? reviewRoute : collection === "flags" ? flagsRoute : archiveRoute, {},
@@ -60,6 +60,8 @@ export function parseReviewRoute(hash: string): { collection: ReviewCollection; 
   if (match(reviewRoute, hash)) return { collection: "findings", record: null }
   if (match(flagsRoute, hash)) return { collection: "flags", record: null }
   if (match(archiveRoute, hash)) return { collection: "archive", record: null }
+  const archivedFinding = match(archiveFindingRoute, hash)
+  if (archivedFinding) return { collection: "archive", record: { kind: "Finding", id: archivedFinding.id } }
   const finding = match(findingRoute, hash)
   if (finding) return { collection: "findings", record: { kind: "Finding", id: finding.id } }
   const flag = match(flagRoute, hash)

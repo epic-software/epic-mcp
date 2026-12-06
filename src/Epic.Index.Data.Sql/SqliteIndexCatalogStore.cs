@@ -22,15 +22,34 @@ internal sealed class SqliteIndexCatalogStore(IDbContextFactory<IndexDbContext> 
         try
         {
             using IndexDbContext db = factory.CreateDbContext();
+            // Index rows are read directly, so apply the workspace limit to their query as well.
+            return new IndexCatalog(
+                catalog.ListWorkspaces().Select(row => new IndexWorkspace(row.Id, row.Code, row.Name)).ToArray(),
+                new IndexStore(db).List(catalog.Access.Workspaces));
+        }
+        catch (Exception error) when (IndexStorageFailures.Translate(error) is { } translated)
+        {
+            throw translated;
+        }
+    }
+
+    /// <inheritdoc/>
+    public IndexSources Sources(Guid workspaceId, string shortKey)
+    {
+        try
+        {
+            Guid workspace = catalog.RequireWorkspace(workspaceId);
+            using IndexDbContext db = factory.CreateDbContext();
             using SqliteTransaction transaction = db.BeginDeferredTransaction();
             using IDbContextTransaction? enlistment = db.Database.UseTransaction(transaction);
-            // These rows are not read through the catalog, so the operator's workspace limit is applied here.
-            IReadOnlyCollection<Guid>? permitted = catalog.Access.Workspaces;
-            var result = new IndexCatalog(
-                catalog.ListWorkspaces().Select(row => new IndexWorkspace(row.Id, row.Code, row.Name)).ToArray(),
-                new IndexStore(db).List(permitted),
-                new FolderStore(db).List(permitted),
-                new DocumentStore(db).List(permitted));
+            if (!new IndexStore(db).Exists(workspace, shortKey))
+            {
+                throw new ArgumentException("Choose an index in this workspace.");
+            }
+
+            var result = new IndexSources(
+                new FolderStore(db).List(workspace, shortKey),
+                new DocumentStore(db).List(workspace, shortKey));
             transaction.Commit();
             return result;
         }

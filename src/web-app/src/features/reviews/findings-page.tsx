@@ -516,7 +516,7 @@ export function FindingsPage({
                     </TableRow>
                     {!collapsed.has(group.key) &&
                       group.rows.map((row) => {
-                        const href = row.kind === "Flag" ? flagHref(row.id) : findingHref(row.id)
+                        const href = row.kind === "Flag" ? flagHref(row.id) : findingHref(row.id, collection === "archive")
                         const excerpt = primaryCodeExcerpt(row.content)
                         const lines = excerpt?.highlightedLineLabel || excerpt?.sourceLines || row.remark?.lineLabel
                         return <TableRow
@@ -655,7 +655,7 @@ export function FindingsPage({
             <span className="text-sm text-muted-foreground">Quickview</span>
             <WorkspaceDialogSelect />
             {selectedRow && <Button asChild variant="outline" size="sm" onClick={() => setQuickview(null)}>
-              <a href={findingHref(selectedRow.id)}>Open finding</a>
+              <a href={findingHref(selectedRow.id, collection === "archive")}>Open finding</a>
             </Button>}
             <SheetClose asChild>
               <Button type="button" variant="outline" size="icon" aria-label="Close quickview" className="ml-auto">

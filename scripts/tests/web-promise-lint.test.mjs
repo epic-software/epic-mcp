@@ -37,16 +37,14 @@ test("web lint rejects discarded Promises from the app and shared UI", async (t)
     'await render("graph TD", "dark", signal)',
     "",
   ]
-  await writeFile(probe, lines.join("\r\n"), { flag: "wx" })
-  t.after(() => unlink(probe))
-  await writeFile(sharedProbe, [
-    'import type { DiagramRenderer } from "./diagram-renderer.ts"',
-    'declare const renderer: DiagramRenderer',
-    'renderer.render("missing-await", "graph TD")',
-    'await renderer.render("handled", "graph TD")',
-    '',
-  ].join("\r\n"), { flag: "wx" })
-  t.after(() => unlink(sharedProbe))
+  const expected = new Map()
+  for (const { directory, lines, line } of probes) {
+    const name = `promise-lint-probe-${randomUUID()}.ts`
+    const probe = new URL(`${directory}/${name}`, root)
+    await writeFile(probe, [...lines, ""].join("\r\n"), { flag: "wx" })
+    t.after(() => unlink(probe))
+    expected.set(name, { code: "typescript(no-floating-promises)", severity: "error", line })
+  }
 
   const result = spawnSync(process.execPath, [npm, "run", "--silent", "lint:web:promises", "--", "--format=json"], {
     cwd: root,
@@ -56,17 +54,8 @@ test("web lint rejects discarded Promises from the app and shared UI", async (t)
   assert.equal(result.status, 1, result.stderr || result.stdout)
 
   const { diagnostics } = JSON.parse(result.stdout)
-  const probeDiagnostics = diagnostics.filter(({ filename }) => filename?.endsWith("/" + probeName) || filename?.endsWith("\\" + probeName))
-  assert.deepEqual(probeDiagnostics.map(({ code, labels, severity }) => ({
-    code,
-    severity,
-    line: labels[0].span.line,
-  })).sort((a, b) => a.line - b.line), [
-    { code: "typescript(no-floating-promises)", severity: "error", line: 8 },
-    { code: "typescript(no-floating-promises)", severity: "error", line: 9 },
-  ])
-  const sharedDiagnostics = diagnostics.filter(({ filename }) => filename?.endsWith(sharedProbeName))
-  assert.deepEqual(sharedDiagnostics.map(({ code, labels, severity }) => ({ code, severity, line: labels[0].span.line })), [
-    { code: "typescript(no-floating-promises)", severity: "error", line: 3 },
-  ])
+  for (const [name, diagnostic] of expected) {
+    const actual = diagnostics.filter(({ filename }) => filename?.endsWith(name))
+    assert.deepEqual(actual.map(({ code, labels, severity }) => ({ code, severity, line: labels[0].span.line })), [diagnostic])
+  }
 })

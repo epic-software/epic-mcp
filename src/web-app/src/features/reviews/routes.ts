@@ -6,6 +6,7 @@ export const reviewRoute = route("workspace", "review")
 export const flagsRoute = route("workspace", "review/flags")
 export const archiveRoute = route("workspace", "review/archive")
 export const findingRoute = route("workspace", "review/findings/:id")
+export const archiveFindingRoute = route("workspace", "review/archive/findings/:id")
 export const flagRoute = route("workspace", "review/flags/:id")
 
 export const repositoriesHref = href(repositoriesRoute, {})

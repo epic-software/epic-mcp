@@ -1,6 +1,6 @@
 import { useToolRead } from "@epic/web-ui/tool-read"
 import { DraftGuard } from "@epic/web-ui/chrome/leave-guard"
-import { useCallback, useEffect, useMemo, useRef, useState, type FormEvent } from "react"
+import { useCallback, useEffect, useMemo, useRef, useState, useSyncExternalStore, type FormEvent } from "react"
 import { BookOpen, ChevronRight, FileText, Folder, FolderPlus, LayoutDashboard, ListChecks, Plus, Upload } from "lucide-react"
 
 import { Alert, AlertDescription } from "@epic/web-ui/components/alert"
@@ -12,13 +12,13 @@ import { Label } from "@epic/web-ui/components/label"
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@epic/web-ui/components/select"
 import { Textarea } from "@epic/web-ui/components/textarea"
 
-import { indexDestination, indexKey, indexLocation, indexRoute, indexView, type IndexCatalog, type IndexDocument, type IndexLocation, type IndexRoute, type KnowledgeIndex } from "./index-navigation"
-
-import { type IndexGateway } from "./gateway"
+import { indexDestination, indexKey, indexLocation, indexRoute, indexView, sourceView, type IndexCatalog, type IndexDocument, type IndexLocation, type IndexRoute, type IndexScope, type KnowledgeIndex } from "./index-navigation"
+import type { IndexGateway } from "./gateway"
+import { createIndexSources } from "./index-sources"
 import { IndexLayout } from "./index-layout"
 import { UploadedMarkdown } from "./index-markdown"
 import { cleanMarkdown, documentTitle, MarkdownDropzone, prepareMarkdownUpload } from "./markdown-upload"
-import { attemptUpload, createUploadRequest, type UploadRequest, type UploadResult } from "./upload-attempt"
+import { attemptUpload, createUploadRequest, type UploadRequest } from "./upload-attempt"
 import { DossierPanel } from "./dossier-panel"
 import type { DossierUploadDraft } from "./dossier-upload"
 
@@ -60,8 +60,13 @@ export function IndexApp({ gateway, workspaceScope, chosen = true, workspaceUnav
   onCreatedWorkspace?: (workspaceId: string) => void
 }) {
   const { call: callIndex } = gateway
+  const sourceState = useMemo(() => createIndexSources((index, signal) =>
+    callIndex("sources", { workspaceId: index.workspaceId, shortKey: index.shortKey }, signal)), [callIndex])
+  const { byIndex, pendingUploads, errors: sourceErrors } = useSyncExternalStore(sourceState.subscribe, sourceState.getSnapshot)
   const [{ catalog, loadError }, setCatalogState] = useState<{ catalog?: IndexCatalog; loadError?: string }>({})
   const setCatalog = useCallback((catalog: IndexCatalog) => setCatalogState({ catalog }), [])
+  const catalogRead = useRef(0)
+  const sourceViewRead = useRef<AbortController | null>(null)
 
   function updateCatalog(update: (current: IndexCatalog) => IndexCatalog) {
     setCatalogState(current => current.catalog ? { ...current, catalog: update(current.catalog) } : current)
@@ -109,10 +114,9 @@ export function IndexApp({ gateway, workspaceScope, chosen = true, workspaceUnav
   const [actionError, setActionError] = useState("")
   const [uploadNotice, setUploadNotice] = useState("")
   const summarizedUploads = useRef(new Set<string>())
-  const [unreadUpload, setUnreadUpload] = useState<{ index: KnowledgeIndex; result: UploadResult; suggestTitle: boolean }>()
+  const summaryQueue = useRef(Promise.resolve())
 
   // A slow read may finish after another view has loaded a newer catalog.
-  const catalogRead = useRef(0)
   const readCatalog = useCallback(async (signal?: AbortSignal) => {
     const request = ++catalogRead.current
     const isCurrent = () => !signal?.aborted && request === catalogRead.current
@@ -132,11 +136,13 @@ export function IndexApp({ gateway, workspaceScope, chosen = true, workspaceUnav
     if (catalogResult.error) setCatalogState(current => ({ ...current, loadError: catalogResult.error?.message }))
   }, [catalogResult.error])
 
-
   const scopedCatalog = useMemo(() => !scopeId && catalog ? { ...catalog, workspaces: [] } : catalog, [catalog, scopeId])
-  const { indexes, dossierIndexes, index, missing, workspace, folders, documents, activeDocument, trail } = useMemo(
-    () => indexView(scopedCatalog, location), [scopedCatalog, location],
-  )
+  const { indexes, dossierIndexes, index, missing, workspace } = useMemo(() => indexView(scopedCatalog, location), [scopedCatalog, location])
+  const indexSources = index && byIndex.get(indexKey(index))
+  const { folders, documents, activeDocument, trail } = sourceView(index, location, indexSources)
+  const activeSourceError = index && sourceErrors.get(indexKey(index))
+  const sourceWorkspaceId = location.view === "sources" ? index?.workspaceId : undefined
+  const sourceShortKey = location.view === "sources" ? index?.shortKey : undefined
   const uploadRetry = index && uploadRetries.get(indexKey(index))
 
   function openAction(next: Action, file?: File) {
@@ -150,7 +156,7 @@ export function IndexApp({ gateway, workspaceScope, chosen = true, workspaceUnav
     setAction(next)
   }
 
-  async function summarizeDocument(targetIndex: KnowledgeIndex, document: IndexDocument, suggestTitle?: boolean) {
+  const summarizeDocument = useCallback(async (targetIndex: IndexScope, document: IndexDocument, suggestTitle?: boolean) => {
     setUploadNotice("")
     setSummarizing(true)
     try {
@@ -165,7 +171,7 @@ export function IndexApp({ gateway, workspaceScope, chosen = true, workspaceUnav
       for (let attempt = 0; attempt < 40; attempt++) {
         const status = await callIndex("summaryStatus", { requestId })
         if (status.completed) {
-          updateCatalog(current => ({
+          sourceState.update(targetIndex, current => ({
             ...current,
             documents: current.documents.map((item) => item.id === document.id && item.folderId === document.folderId
               ? { ...item, description: status.description, title: status.title } : item),
@@ -181,20 +187,39 @@ export function IndexApp({ gateway, workspaceScope, chosen = true, workspaceUnav
     } finally {
       setSummarizing(false)
     }
-  }
+  }, [callIndex, gateway, sourceState])
 
-  async function refreshUpload(pending: { index: KnowledgeIndex; result: UploadResult; suggestTitle: boolean }) {
-    try {
-      const refreshed = await readCatalog()
-      if (!refreshed) return
-      const { receipt, created } = pending.result
-      const saved = refreshed.documents.find(document => document.id === receipt.documentId && document.folderId === receipt.folderId)
-      if (!saved) return
-      setUnreadUpload(current => current?.result.receipt.uploadId === receipt.uploadId ? undefined : current)
-      if (created && gateway.canMessage && !summarizedUploads.current.has(receipt.uploadId)) {
-        summarizedUploads.current.add(receipt.uploadId)
-        void summarizeDocument(pending.index, saved, pending.suggestTitle)
+  const refreshSources = useCallback(async (targetIndex: IndexScope, signal?: AbortSignal) => {
+    const recovered = await sourceState.refresh(targetIndex, signal)
+    if (!recovered) return
+    for (const upload of recovered) {
+      const { receipt, created } = upload.result
+      const key = receipt.destination.workspaceId + "/" + receipt.uploadId
+      if (created && gateway.canMessage && !summarizedUploads.current.has(key)) {
+        summarizedUploads.current.add(key)
+        summaryQueue.current = summaryQueue.current.then(() =>
+          summarizeDocument(receipt.destination, upload.document, upload.suggestTitle))
       }
+    }
+  }, [gateway.canMessage, sourceState, summarizeDocument])
+
+  const readSourceView = useCallback(async (targetIndex: IndexScope) => {
+    sourceViewRead.current?.abort()
+    const abort = new AbortController()
+    sourceViewRead.current = abort
+    await refreshSources(targetIndex, abort.signal).catch(() => undefined)
+  }, [refreshSources])
+
+  useEffect(() => {
+    if (!sourceWorkspaceId || !sourceShortKey) return
+    void readSourceView({ workspaceId: sourceWorkspaceId, shortKey: sourceShortKey })
+    return () => sourceViewRead.current?.abort()
+  }, [readSourceView, sourceWorkspaceId, sourceShortKey])
+
+  async function refreshUpload(targetIndex: IndexScope) {
+    setUploadNotice("Markdown uploaded.")
+    try {
+      await refreshSources(targetIndex)
     } catch (error) {
       setUploadNotice("Markdown uploaded. " + errorMessage(error))
     }
@@ -225,14 +250,15 @@ export function IndexApp({ gateway, workspaceScope, chosen = true, workspaceUnav
         const saved = await callIndex("create", {
           workspaceId, shortKey: field("shortKey"), title: field("title"), description: field("description"),
         })
-        updateCatalog(current => ({ ...current, indexes: [...current.indexes, saved] }))
+        catalogRead.current++
+        updateCatalog(current => ({ ...current, indexes: [...current.indexes.filter(item => indexKey(item) !== indexKey(saved)), saved] }))
         if (saved.workspaceId !== scopeId || !chosen) onCreatedWorkspace?.(saved.workspaceId)
         navigate({ view: "workspace", workspaceId: saved.workspaceId })
       } else if (index && action === "folder") {
         const saved = await callIndex("createFolder", {
           workspaceId: index.workspaceId, shortKey: index.shortKey, name: field("name"),
         })
-        updateCatalog(current => ({ ...current, folders: [...current.folders, saved] }))
+        sourceState.rememberFolder(index, saved)
       } else if (index) {
         const key = indexKey(index)
         const attempt = await attemptUpload(uploadRetry, async () => {
@@ -254,11 +280,9 @@ export function IndexApp({ gateway, workspaceScope, chosen = true, workspaceUnav
         if (attempt.status === "failed") throw attempt.error
         const { result, request } = attempt
         setAction(undefined)
+        sourceState.rememberUpload({ result, suggestTitle: !request.title })
         navigate({ view: "sources", key, documentId: result.receipt.documentId })
-        setUploadNotice("Markdown uploaded.")
-        const pending = { index, result, suggestTitle: !request.title }
-        setUnreadUpload(pending)
-        await refreshUpload(pending)
+        await refreshUpload(result.receipt.destination)
         return
       }
       setAction(undefined)
@@ -303,17 +327,17 @@ export function IndexApp({ gateway, workspaceScope, chosen = true, workspaceUnav
     <span hidden ref={keepAnchor} />
     {catalog && workspace && !missing && location.view !== "sources" ? <DossierPanel key={visit}
       sidebar={indexRail} workspace={workspace}
-      activeIndex={index} indexes={dossierIndexes} catalog={catalog} gateway={gateway} onEditingChange={setEditingDossier}
+      activeIndex={index} indexes={dossierIndexes} sources={byIndex} gateway={gateway} onEditingChange={setEditingDossier}
       uploads={dossierUploads} onUploadChange={changeDossierUpload} keepUploading={keepUploading}
       onIndex={(item) => navigate({ view: "index", key: indexKey(item) })}
-      refreshCatalog={async () => { await readCatalog() }}
+      refreshSources={refreshSources} sourceErrors={sourceErrors}
       onSources={(item) => navigate({ view: "sources", key: indexKey(item) })} />
     : <IndexLayout sidebar={indexRail}
       crumbs={index ? trail.map(({ title, destination }) => ({
         title, onSelect: destination ? () => navigate(indexDestination(destination, index)) : undefined, disabled: toolbarBusy,
       })) : [{ title: missing ? "Index not found" : "Epic Indexes" }]}
       actions={index && <>
-        <Button variant="outline" size="sm" disabled={toolbarBusy} onClick={() => openAction("folder")}>
+        <Button variant="outline" size="sm" disabled={toolbarBusy || !indexSources} onClick={() => openAction("folder")}>
           <FolderPlus aria-hidden /><span className="sr-only sm:not-sr-only">New folder</span>
         </Button>
         <Button size="sm" disabled={toolbarBusy || (!folders.length && !uploadRetry)} onClick={() => openAction("upload")}>
@@ -327,6 +351,11 @@ export function IndexApp({ gateway, workspaceScope, chosen = true, workspaceUnav
       {loadError ? <div className="p-5"><Alert variant="destructive" role="alert"><AlertDescription>{loadError}</AlertDescription></Alert></div>
         : !catalog ? <p role="status" className="p-5 text-sm text-muted-foreground">Loading Index…</p>
         : index ? <>
+          {activeSourceError && <div className="space-y-3 px-5 py-4">
+            <Alert variant="destructive" role="alert"><AlertDescription>{activeSourceError}</AlertDescription></Alert>
+            <Button type="button" variant="outline" size="sm" onClick={() => void readSourceView(index)}>Try again</Button>
+          </div>}
+          {!indexSources && !activeSourceError && <p role="status" className="px-5 py-4 text-sm text-muted-foreground">Loading sources…</p>}
           <div className="grid lg:grid-cols-[minmax(10rem,15rem)_minmax(0,1fr)]">
             <nav aria-label="Source folders and documents" className="min-w-0 space-y-1 border-b bg-muted/20 p-3 lg:border-e lg:border-b-0">
               <h2 className="px-2 text-xs font-semibold text-muted-foreground">Folders</h2>
@@ -352,17 +381,18 @@ export function IndexApp({ gateway, workspaceScope, chosen = true, workspaceUnav
             </nav>
             <div className="min-w-0 px-5 py-6">
               {uploadNotice && <p role="status" className="mb-4 text-sm text-muted-foreground">{uploadNotice}</p>}
-              {unreadUpload && <Button type="button" variant="outline" disabled={toolbarBusy} onClick={async () => {
-                setBusy(true)
-                try { await refreshUpload(unreadUpload) } finally { setBusy(false) }
-              }}>Refresh uploaded document</Button>}
+              {pendingUploads.some(upload => indexKey(upload.result.receipt.destination) === indexKey(index)) &&
+                <Button type="button" variant="outline" disabled={toolbarBusy} onClick={async () => {
+                  setBusy(true)
+                  try { await refreshUpload(index) } finally { setBusy(false) }
+                }}>Refresh uploaded document</Button>}
               {activeDocument ? <DocumentReader key={indexKey(index) + "/" + activeDocument.id} index={index} document={activeDocument} gateway={gateway} />
                 : <section>
                   <h1 className="text-lg font-semibold">Sources</h1>
                   {index.description && <p className="mt-1 text-sm text-muted-foreground">{index.description}</p>}
                   {folders.length > 0 ? <div className="mt-5">
                     <MarkdownDropzone disabled={toolbarBusy || Boolean(uploadRetry)} onChoose={([file]) => openAction("upload", file)} />
-                  </div> : <p className="mt-2 text-sm text-muted-foreground">Create a folder to start uploading Markdown.</p>}
+                  </div> : indexSources && <p className="mt-2 text-sm text-muted-foreground">Create a folder to start uploading Markdown.</p>}
                 </section>}
             </div>
           </div>
