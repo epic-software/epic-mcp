@@ -82,10 +82,11 @@ function PullRequestReviewCard({ pull, onReview, openLink, reviewsAvailable }: {
   </Card>
 }
 
-function RepositoryReviewGroup({ repository, onReview, onRetry, openLink, reviewsAvailable }: {
+function RepositoryReviewGroup({ repository, onReview, onRetry, retrying, openLink, reviewsAvailable }: {
   repository: RepositoryReviewCatalog
   onReview: (pull: PullRequest) => void
   onRetry: () => void
+  retrying: boolean
   reviewsAvailable: boolean
   openLink: WorkspaceReviewGateway["openExternalLink"]
 }) {
@@ -109,14 +110,14 @@ function RepositoryReviewGroup({ repository, onReview, onRetry, openLink, review
       {!repository.loadError && <p className="shrink-0 text-sm text-muted-foreground">{repository.pullRequests.length} pull {repository.pullRequests.length === 1 ? "request" : "requests"}</p>}
     </header>
     {repository.reviewError && <Alert><AlertTitle>Review status unavailable</AlertTitle><AlertDescription>
-      <p>{repository.reviewError}</p><Button variant="outline" size="sm" className="mt-2" onClick={onRetry}>Try again</Button>
+      <p>{repository.reviewError}</p><Button variant="outline" size="sm" className="mt-2" disabled={retrying} onClick={onRetry}>{retrying ? "Trying again..." : "Try again"}</Button>
     </AlertDescription></Alert>}
     {repository.loadError ? <Alert variant="destructive">
       <AlertTriangle aria-hidden="true" />
       <AlertTitle>Pull requests unavailable</AlertTitle>
       <AlertDescription className="min-w-0 wrap-anywhere">
         <p>{repository.loadError}</p>
-        <Button variant="outline" size="sm" className="mt-2" onClick={onRetry}>Try again</Button>
+        <Button variant="outline" size="sm" className="mt-2" disabled={retrying} onClick={onRetry}>{retrying ? "Trying again..." : "Try again"}</Button>
       </AlertDescription>
     </Alert>
       : repository.pullRequests.length === 0 ? <p className="rounded-xl border border-dashed px-5 py-8 text-sm text-muted-foreground">No active pull requests.</p>
@@ -131,7 +132,7 @@ export function RepositoryReviews({ gateway, onOpenPullRequest, reviewsAvailable
   const [query, setQuery] = useState("")
   const [filter, setFilter] = useState<RepositoryReviewFilter>("all")
 
-  const { data: repositories, error, reload } = useToolRead(["reviews_catalog"], signal => gateway.readReviewCatalog(signal))
+  const { data: repositories, error, status, reload } = useToolRead(["reviews_catalog"], signal => gateway.readReviewCatalog(signal))
 
   const visible = filterRepositoryReviews(repositories ?? [], query, filter)
   const pullCount = visible.reduce((count, repository) => count + repository.pullRequests.length, 0)
@@ -183,7 +184,8 @@ export function RepositoryReviews({ gateway, onOpenPullRequest, reviewsAvailable
       <p className="text-sm text-muted-foreground">{repositories.length === 0 ? "No repositories are registered in this Workspace." : "Try another search or clear the filters."}</p>
       {filtered && <Button variant="outline" onClick={clearFilters}>Clear filters</Button>}
     </div> : <div className="space-y-8">
-      {visible.map(repository => <RepositoryReviewGroup key={JSON.stringify([repository.workspaceName, repository.repositoryId, repository.checkoutPath])} repository={repository} reviewsAvailable={reviewsAvailable} openLink={gateway.openExternalLink} onRetry={reload}
+      {visible.map(repository => <RepositoryReviewGroup key={JSON.stringify([repository.workspaceName, repository.repositoryId, repository.checkoutPath])} repository={repository} reviewsAvailable={reviewsAvailable} openLink={gateway.openExternalLink}
+        onRetry={reload} retrying={status === "loading"}
         onReview={pull => onOpenPullRequest({ repositoryId: repository.repositoryId, repositoryName: repository.repositoryName, summary: pull })} />)}
     </div>}
   </section>

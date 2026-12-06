@@ -250,6 +250,20 @@ if (params.has("app")) {
   const flag = decision !== undefined ? { ...archivedFlag, status: "Raised", decision: null } : archivedFlag
   let failWorkspaceRead = params.has("failWorkspaceRead")
   let activityReads = 0
+  // repositoryRetry: catalog reads cannot load one repository. After hold-repository-catalog, the next read waits for
+  // release-repository-catalog and then loads it.
+  const repositoryRetry = params.has("repositoryRetry")
+  let catalogRecovery: Promise<void> | undefined
+  if (repositoryRetry) window.addEventListener("hold-repository-catalog", () => { catalogRecovery = release("release-repository-catalog") }, { once: true })
+  async function retriedRepositories() {
+    const recovered = catalogRecovery !== undefined
+    if (recovered) {
+      document.documentElement.dataset.heldRepositoryCatalog = "true"
+      await catalogRecovery
+    }
+    return [{ workspaceName: zulu.name, repositoryName: "Repository", shortName: null, checkoutPath: null,
+      repositoryId: "repository", loadError: recovered ? null : "The provider is unavailable.", pullRequests: [] }]
+  }
 
   const bridge = fakeHost({ tools: {
     settings_pages_list: () => ({ content: [], structuredContent: { pages: [{ id: "workspace.context", title: "Workspace context",
@@ -356,8 +370,8 @@ if (params.has("app")) {
         },
       } }
     },
-    reviews_catalog: () => {
-      if (workspaceRoute) return { content: [], structuredContent: { repositories: [] } }
+    reviews_catalog: async () => {
+      if (workspaceRoute) return { content: [], structuredContent: { repositories: repositoryRetry ? await retriedRepositories() : [] } }
     },
     reviews_list: () => {
       if (workspaceRoute) return { content: [], structuredContent: { reviews: [] } }
