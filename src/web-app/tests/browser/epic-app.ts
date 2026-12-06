@@ -289,7 +289,7 @@ if (params.has("app")) {
       if (workspaceRoute && showFinding) {
         if (args?.findingId !== findingId) throw new Error("Unexpected Finding ID.")
         const detail = scopedFinding(args.workspaceId)
-        if (args.workspaceId === zulu.id && lateFinding) {
+        if (args.workspaceId === zulu.id && lateFinding !== undefined) {
           document.documentElement.dataset.pendingFinding = zulu.id
           await lateFinding
           document.documentElement.dataset.releasedFinding = zulu.id

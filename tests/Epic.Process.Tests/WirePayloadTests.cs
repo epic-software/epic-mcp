@@ -87,7 +87,9 @@ public sealed class WirePayloadTests
         var revision = new Dictionary<string, object?>(dossier) { ["revisionId"] = revisionId };
         await Capture("index_dossier_save", new(scope) { ["draft"] = draft });
         await Capture("index_dossier_list", scope);
-        await Capture("index_dossier_read", dossier);
+        await CaptureGenerated("index_dossier_read", dossier,
+            value => value.GetProperty("mainPage").GetProperty("revisionId").GetGuid().ToString("D"),
+            "10000000-0000-0000-0000-000000000028");
         await Capture("index_dossier_edit", dossier);
         await Capture("index_dossier_activity", dossier);
         await Capture("index_dossier_page_read", new(revision) { ["pageId"] = pageId });
@@ -118,11 +120,15 @@ public sealed class WirePayloadTests
             return WebPayload.Normalize(value, generated);
         });
         Guid workspaceId = draft.GetProperty("draftId").GetGuid();
-        await Capture("workspace_launch", "seeded", new()
+        await WebPayload.CaptureAsync(host.Client, "workspace_launch", "seeded", new()
         {
             ["draftId"] = workspaceId,
             ["name"] = "Second workspace",
             ["repositories"] = Array.Empty<object>()
+        }, cancellationToken, value =>
+        {
+            generated.Add(value.GetProperty("code").GetString()!, "00000000000000000041");
+            return WebPayload.Normalize(value, generated);
         });
         await Capture("settings_pages_list", "seeded", new());
         await Capture("settings_page_get", "seeded", new() { ["pageId"] = "workspace.context" });

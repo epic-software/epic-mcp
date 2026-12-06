@@ -107,7 +107,7 @@
 - Integration participates in the existing reusable verification workflow. Release packaging waits for that workflow to succeed.
 - CI retains timings, logs and TRX results for every integration run, plus workspaces on failure. Local run directories remain available for diagnosis and IDE execution.
 - Reviews business requirements remain in their existing canonical catalog. Method-level requirement metadata follows each case to its owning suite.
-- Frontend gateways require provider receipts for successful writes and an affirmative Designer unlink acknowledgement. Workspace review data keeps the verified commit link and derives review errors from membership. Index activity rejects invalid timestamps, including in the standalone app.
+- Frontend gateways require provider receipts for successful writes and an affirmative Designer unlink acknowledgement. Workspace review data keeps the verified commit link and derives review errors from membership. Index activity rejects invalid timestamps in the Epic app.
 - Markdown edits and undo preserve independent line breaks and claim offsets. Closing a gap between a bare CR and an LF keeps both breaks. Removing a pin preserves text undo and redo with the surviving claims' offsets.
 - Index document and dossier uploads retain the exact prepared request after an unconfirmed outcome. Retrying or resuming a picker upload reuses the request without reopening the file. On the first send and on replay, a document acknowledgement must identify the upload and match the prepared document's byte count. A dossier acknowledgement must identify the requested dossier and revision. A mismatched acknowledgement keeps the exact request available for recovery.
 - Both upload tools check for a committed replay before reporting a conflict as `NotCommitted`. That outcome allows replacement or removal, and a dossier batch can continue after the refused file is removed. `Rejected` releases an initial send only, including a definitive JSON-RPC refusal before dispatch. A refusal before replay lookup, such as a denied capability, leaves an earlier uncertain send unresolved.
@@ -135,9 +135,9 @@
 | Contract | Verification |
 | --- | --- |
 | Feature ownership and routes | `boundaries.test.ts` checks registry entries, import direction, scoped CSS and bridge ownership. `routes.test.ts` checks encoding and rejects malformed paths. |
-| Workspace selection and drafts | `workspace-selection.test.ts` checks launch selection and transitions. `epic-app.spec.ts` covers cross-view switches, link confirmation and draft retention. |
+| Workspace selection and drafts | `workspace-selection.test.ts` checks launch selection and transitions. `epic-app.spec.ts` covers cross-view switches, link confirmation and keep-or-discard decisions for setup, Designer, Index, and Reviews drafts. |
 | Read and write consistency | `tool-read.test.ts` checks stale responses and recovery. The gateway and browser suites cover transport failures, rejected writes and saved upload readback. |
 | Published app | `IndexModuleTests` checks that the Workspace host embeds the app and renderer. `Test-EpicMcp.mjs` checks published resources and Index launch. |
-| Frontend wire payloads | Both `WirePayloadTests` suites compare production MCP responses with `tests/Payloads`. `wire-payloads.test.ts` parses the same fixtures. |
+| Frontend wire payloads | The .NET suites compare MCP responses with `tests/Payloads` through registered tools. `wire-payloads.test.ts` checks every frontend tool has a fixture and parses each response. |
 
 Set `EPIC_REGENERATE_WEB_PAYLOADS=1` for the .NET and integration suites when intentionally changing the captured wire contracts. Review the fixture diff and run all affected suites with the variable unset.

@@ -22,8 +22,9 @@ try
         }
 
         string directory = Path.GetDirectoryName(destinationPath)!;
-        Directory.CreateDirectory(directory);
         string temporaryPath = Path.Combine(directory, $".epic-backup-{Guid.NewGuid():N}.db");
+        // The copy holds the same pull request text as the source, so it starts private as well.
+        EpicDatabase.CreatePrivateFile(temporaryPath);
         var backupConnection = new SqliteConnectionStringBuilder(EpicDatabase.ConnectionString(temporaryPath)) { Pooling = false };
         try
         {

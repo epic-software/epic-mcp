@@ -20,7 +20,7 @@ jobs:
     runs-on: macos-15
     timeout-minutes: 25
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
         with:
           ref: ${{ github.event.pull_request.head.sha || github.sha }}
           persist-credentials: false
@@ -29,10 +29,10 @@ jobs:
           sw_vers
           uname -m
           test "$(uname -m)" = arm64
-      - uses: actions/setup-dotnet@v4
+      - uses: actions/setup-dotnet@67a3573c9a986a3f9c594539f4ab511d57bb3ce9 # v4.3.1
         with:
           global-json-file: global.json
-      - uses: actions/setup-node@v4
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4.4.0
         with:
           node-version: 24
       - name: Publish Apple Silicon package
@@ -58,7 +58,7 @@ jobs:
           file -b libcoreclr.dylib | grep -E '^Mach-O 64-bit (dynamically linked shared library arm64|arm64 dynamically linked shared library)([,[:space:]]|$)'
       - name: Smoke-test the extracted MCP package
         run: node scripts/release/smoke-package.mjs artifacts/extracted
-      - uses: actions/upload-artifact@v4
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
         with:
           name: epic-osx-arm64-${{ github.event.pull_request.head.sha || github.sha }}-${{ github.run_attempt }}
           path: |

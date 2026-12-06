@@ -1,5 +1,8 @@
 <Project Sdk="Microsoft.NET.Sdk">
   <ItemGroup>
+    <InternalsVisibleTo Include="Epic.ContractTests" />
+  </ItemGroup>
+  <ItemGroup>
     <ProjectReference Include="../Epic.Workspace/Epic.Workspace.csproj" />
     <ProjectReference Include="../Epic.Workspace.Domain/Epic.Workspace.Domain.csproj" />
     <ProjectReference Include="../Epic.Reviews.Contracts/Epic.Reviews.Contracts.csproj" />
