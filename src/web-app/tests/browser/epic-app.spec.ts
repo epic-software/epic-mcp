@@ -1165,7 +1165,7 @@ test("a successful Index reload replaces the previous catalog error", async ({ p
   await expect(app.getByRole("alert")).toHaveCount(0)
 })
 
-test("a stale workspace on the default launch still lets the caller open an authorized Index", async ({ page }) => {
+test("a stale workspace on the default launch still lets the caller open an authorized Index and its Changes", async ({ page }) => {
   await page.goto("/epic-app.html?view=workspace&views=workspace,index&staleWorkspaceLaunch&researchIndex")
   const app = page.frameLocator("iframe")
   await expect(app.getByRole("alert")).toHaveText("The workspace is not registered in this installation.")
@@ -1176,6 +1176,10 @@ test("a stale workspace on the default launch still lets the caller open an auth
   await app.getByRole("option", { name: "Research", exact: true }).click()
   await expect(picker).toHaveText("Research")
   await expect(app.getByRole("navigation", { name: "Indexes", exact: true }).getByRole("button", { name: "Research index" })).toBeVisible()
+  await app.getByRole("combobox", { name: "Epic module" }).selectOption("workspace")
+  await expect(app.getByText("This workspace has no registered repositories.")).toBeVisible()
+  await expect(app.getByRole("alert")).toHaveCount(0)
+  await expect(page.locator("body")).toHaveAttribute("data-workspace-opened", "workspace-1")
 })
 
 async function arrangeIndexUpload(page: Page, readback: "holdUploadRefresh" | "omitUploadedDocument" | "uncertainUpload") {

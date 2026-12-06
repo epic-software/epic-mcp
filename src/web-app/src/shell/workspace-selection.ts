@@ -49,7 +49,7 @@ export function useWorkspaceSelection({ initial, context, workspaces, gateway, g
   workspaces?: readonly WorkspaceIdentity[]
   gateway: Linking
   guards: () => readonly string[]
-  onCommit: (changed: boolean) => void
+  onCommit: (changed: boolean, workspace?: WorkspaceIdentity) => void
 }) {
   const [state, dispatch] = useReducer(selectionReducer, initial)
   const [holds, setHolds] = useState(0)
@@ -66,7 +66,7 @@ export function useWorkspaceSelection({ initial, context, workspaces, gateway, g
   const idle = useCallback((message?: string) => dispatch({ type: "transition", transition: { phase: "idle", message } }), [])
   function commit(workspace: WorkspaceIdentity | undefined, source: Source) {
     if (!mounted.current) return
-    current.current.onCommit(current.current.state.workspace?.id !== workspace?.id)
+    current.current.onCommit(current.current.state.workspace?.id !== workspace?.id, workspace)
     dispatch({ type: "committed", workspace, source })
   }
 

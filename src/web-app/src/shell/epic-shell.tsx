@@ -40,10 +40,15 @@ function OpenedEpic({ launch, bridge, initialView, views, displayControl }: {
   const client = useMemo(() => createToolClient(bridge), [bridge])
   const gateway = useMemo(() => createWorkspaceLinkTools(bridge), [bridge])
   const context = launch.workspaceEntry?.context ?? launch.workspaceContext
-  const needsWorkspaceEntry = !launch.workspaceEntry && !launch.workspaceError
+  // A launch error describes the launch selection only. Once the user opens another workspace, the entry is read
+  // for that workspace by id, so a stale thread link or project default is not resolved again.
+  const [recoveredWorkspaceId, setRecoveredWorkspaceId] = useState<string>()
+  const launchError = recoveredWorkspaceId === undefined ? launch.workspaceError : undefined
+  const needsWorkspaceEntry = !launch.workspaceEntry && !launchError
     && (routes.active.id === "workspace" || routes.routes.workspace !== undefined)
-  const workspaceRead = useToolRead(needsWorkspaceEntry
-    ? ["workspace_open", context] : null, signal => client.call("workspace_open", { ...(context && { context }) }, value => {
+  const workspaceRead = useToolRead(needsWorkspaceEntry ? ["workspace_open", context, recoveredWorkspaceId] : null, signal => client.call("workspace_open", {
+    ...(context && { context }), ...(recoveredWorkspaceId && { workspaceId: recoveredWorkspaceId }),
+  }, value => {
     const entry = readWorkspaceEntry(value)
     if (!entry) throw new PayloadMismatch("expected a Workspace entry")
     return entry
@@ -66,11 +71,12 @@ function OpenedEpic({ launch, bridge, initialView, views, displayControl }: {
     workspaces,
     gateway,
     guards: activeDrafts,
-    onCommit: changed => {
+    onCommit: (changed, committed) => {
       if (changed) {
         routes.changeWorkspace(workspaceDestinations.current)
         workspaceDestinations.current.clear()
       }
+      if (launch.workspaceError && committed) setRecoveredWorkspaceId(committed.id)
     },
   })
   const { transition } = selection
@@ -78,7 +84,7 @@ function OpenedEpic({ launch, bridge, initialView, views, displayControl }: {
   const [discarded, setDiscarded] = useState<Partial<Record<ViewId, number>>>({})
   const workspace = workspaces?.find(item => item.id === selection.workspace?.id) ?? selection.workspace
   const available = workspace && !workspaces?.some(item => item.id === workspace.id) ? [...(workspaces ?? []), workspace] : workspaces
-  const workspaceError = launch.workspaceError ?? workspaceRead.error?.message
+  const workspaceError = launchError ?? workspaceRead.error?.message
   const workspaceEntry: WorkspaceEntry | undefined = selection.opened && entry?.mode === "setup"
     ? { ...entry, mode: "workspace", workspace, workspaces: [...(available ?? [])] } : entry
   const viewContext: PageContext = {

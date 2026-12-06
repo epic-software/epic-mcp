@@ -612,7 +612,11 @@ if (params.has("app")) {
     },
     workspace_open: (args) => {
       if (params.has("staleWorkspaceLaunch")) {
-        return { isError: true, content: [{ type: "text", text: "Unexpected second attempt to open Workspace." }] }
+        const picked = workspaces.find(workspace => workspace.id === args?.workspaceId)
+        if (!picked) return { isError: true, content: [{ type: "text", text: "Unexpected second attempt to open Workspace." }] }
+        document.body.dataset.workspaceOpened = picked.id
+        return { content: [], structuredContent: { mode: "workspace", workspace: picked, workspaces, reviewsAvailable: false,
+          context: args?.context, selectionSource: "explicit" } }
       }
       if (failWorkspaceRead) {
         failWorkspaceRead = false
