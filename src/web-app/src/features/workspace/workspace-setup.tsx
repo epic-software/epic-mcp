@@ -1,8 +1,9 @@
 import { DraftGuard } from "@epic/web-ui/chrome/leave-guard"
+import { flushSync } from "react-dom"
 import { useToolRead } from "@epic/web-ui/tool-read"
 import { href, navigate } from "@epic/web-ui/router"
 import { changesRoute } from "./routes"
-import { useEffect, useState, type FormEvent } from "react"
+import { useEffect, useRef, useState, type FormEvent } from "react"
 import { ArrowRight, ArrowUp, Folder, FolderPlus, X } from "lucide-react"
 
 import { Button } from "@epic/web-ui/components/button"
@@ -76,12 +77,18 @@ function RepositoryFolderPicker({ gateway, onSelect }: { gateway: WorkspaceSetup
   )
 }
 
-export function WorkspaceSetup({ entry, gateway, onOpenWorkspace, onOpenWithoutLinking }: {
+export function WorkspaceSetup({ entry, gateway, holdSelection, onOpenWorkspace, onOpenWithoutLinking }: {
   entry: Extract<WorkspaceEntry, { mode: "setup" }>
   gateway: WorkspaceSetupGateway
+  holdSelection: <T>(work: Promise<T>) => Promise<T>
   onOpenWorkspace: (workspace: WorkspaceIdentity) => Promise<void>
   onOpenWithoutLinking: (workspace?: WorkspaceIdentity) => void
 }) {
+  const mounted = useRef(true)
+  useEffect(() => {
+    mounted.current = true
+    return () => { mounted.current = false }
+  }, [])
   const [name, setName] = useState("")
   const [repositories, setRepositories] = useState<WorkspaceRepositoryDraft[]>([])
   const [pickerOpen, setPickerOpen] = useState(false)
@@ -112,10 +119,13 @@ export function WorkspaceSetup({ entry, gateway, onOpenWorkspace, onOpenWithoutL
     setLaunching(true)
     setError("")
     try {
-      const workspace = await gateway.launchWorkspace(entry.draftId, name.trim(), repositories.map(repository => ({
+      const workspace = await holdSelection(gateway.launchWorkspace(entry.draftId, name.trim(), repositories.map(repository => ({
         ...repository, name: repository.name.trim(), shortKey: repository.shortKey.trim(),
-      })))
-      setSavedWorkspace(workspace)
+      }))))
+      // A setup that was left during the launch no longer chooses the workspace.
+      if (!mounted.current) return
+      // The saved draft must leave the guard before the switch reads it.
+      flushSync(() => setSavedWorkspace(workspace))
       await onOpenWorkspace(workspace)
     } catch (failure) {
       setError(failure instanceof Error ? failure.message : "Epic could not launch the workspace.")

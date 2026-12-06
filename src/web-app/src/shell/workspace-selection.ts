@@ -1,4 +1,4 @@
-import { useCallback, useLayoutEffect, useReducer, useRef } from "react"
+import { useCallback, useLayoutEffect, useReducer, useRef, useState } from "react"
 import type { WorkspaceContext, WorkspaceContextSelection, WorkspaceIdentity } from "@epic/web-ui/contracts"
 import { errorMessage } from "@epic/web-ui/tools"
 
@@ -52,23 +52,27 @@ export function useWorkspaceSelection({ initial, context, workspaces, gateway, g
   onCommit: (changed: boolean) => void
 }) {
   const [state, dispatch] = useReducer(selectionReducer, initial)
+  const [holds, setHolds] = useState(0)
   const pending = useRef(false)
+  const held = useRef(0)
   const mounted = useRef(false)
   useLayoutEffect(() => {
     mounted.current = true
     return () => { mounted.current = false }
   }, [])
-  const current = useRef({ onCommit, workspaces })
-  useLayoutEffect(() => { current.current = { onCommit, workspaces } }, [onCommit, workspaces])
+  // A caller may keep an older render's functions across an await, so transitions read the latest values.
+  const current = useRef({ onCommit, workspaces, context, state })
+  useLayoutEffect(() => { current.current = { onCommit, workspaces, context, state } }, [onCommit, workspaces, context, state])
   const idle = useCallback((message?: string) => dispatch({ type: "transition", transition: { phase: "idle", message } }), [])
   function commit(workspace: WorkspaceIdentity | undefined, source: Source) {
     if (!mounted.current) return
-    current.current.onCommit(state.workspace?.id !== workspace?.id)
+    current.current.onCommit(current.current.state.workspace?.id !== workspace?.id)
     dispatch({ type: "committed", workspace, source })
   }
 
   async function run(intent: SwitchIntent, confirmed = false) {
     if (pending.current) return
+    const { context } = current.current
     if (intent.kind === "open-locally") {
       commit(intent.workspace, "explicit")
       return
@@ -101,21 +105,34 @@ export function useWorkspaceSelection({ initial, context, workspaces, gateway, g
     } finally { pending.current = false }
   }
 
-  async function begin(intent: SwitchIntent, savedSetup = false) {
-    if (pending.current || (state.transition.phase !== "idle" && state.transition.phase !== "failed")) return
+  async function begin(intent: SwitchIntent) {
+    const { state } = current.current
+    if (pending.current || held.current || (state.transition.phase !== "idle" && state.transition.phase !== "failed")) return
+    // Leaving Workspace setup changes what the Workspace view shows, even for the workspace already selected.
     const changesWorkspace = intent.kind === "use-default"
-      || (intent.kind === "open" && intent.workspace.id !== state.workspace?.id)
+      || (intent.kind === "open" && (!state.opened || intent.workspace.id !== state.workspace?.id))
       || (intent.kind === "open-locally" && (!state.opened || intent.workspace?.id !== state.workspace?.id))
-    const labels = changesWorkspace ? guards().filter(label => !savedSetup || label !== "Workspace setup") : []
+    const labels = changesWorkspace ? guards() : []
     if (labels.length) dispatch({ type: "transition", transition: { phase: "guarding", intent, labels } })
     else await run(intent)
   }
 
+  /** Refuses workspace changes until `work` settles, so a workspace launch cannot finish after a newer choice. */
+  async function hold<T>(work: Promise<T>) {
+    held.current++
+    setHolds(count => count + 1)
+    try { return await work } finally {
+      held.current--
+      setHolds(count => count - 1)
+    }
+  }
+
   return {
     ...state,
+    holding: holds > 0,
+    hold,
     cancel: () => { if (!pending.current) idle() },
-    select: (workspace: WorkspaceIdentity) => begin({ kind: "open", workspace, scope: context?.threadId ? "thread" : "project" }),
-    openSavedWorkspace: (workspace: WorkspaceIdentity) => begin({ kind: "open", workspace, scope: context?.threadId ? "thread" : "project" }, true),
+    select: (workspace: WorkspaceIdentity) => begin({ kind: "open", workspace, scope: current.current.context?.threadId ? "thread" : "project" }),
     setDefault: (workspace: WorkspaceIdentity) => begin({ kind: "set-default", workspace, scope: "project" }),
     restoreDefault: () => begin({ kind: "use-default", scope: "thread" }),
     discard: () => { if (state.transition.phase === "guarding") void run(state.transition.intent) },

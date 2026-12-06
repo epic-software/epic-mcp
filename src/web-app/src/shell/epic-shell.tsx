@@ -91,13 +91,14 @@ function OpenedEpic({ launch, bridge, initialView, views, displayControl }: {
     setWorkspaceDestination,
     selectWorkspace: workspace => {
       setRegistered(current => current.some(item => item.id === workspace.id) ? current : [...current, workspace])
-      return selection.openSavedWorkspace(workspace)
+      return selection.select(workspace)
     },
+    holdWorkspaceSelection: selection.hold,
     openWithoutLinking: selection.openWithoutLinking,
   }
   const linking = transition.phase === "linking"
   const switching = linking && transition.intent.kind !== "set-default"
-  const blocked = linking || transition.phase === "confirming" || transition.phase === "guarding"
+  const blocked = linking || transition.phase === "confirming" || transition.phase === "guarding" || selection.holding
   const pickWorkspace = (id: string) => {
     const next = available?.find(item => item.id === id)
     if (next && next.id !== workspace?.id) void selection.select(next)

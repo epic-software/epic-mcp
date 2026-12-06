@@ -52,6 +52,8 @@ export interface PageContext {
   services: { bridge: EpicBridge }
   setWorkspaceDestination?: (hash: string, destination: string) => void
   selectWorkspace: (workspace: WorkspaceIdentity) => Promise<void>
+  /** Keeps the workspace selection until the work settles, for example a launch whose result will be opened. */
+  holdWorkspaceSelection: <T>(work: Promise<T>) => Promise<T>
   openWithoutLinking: (workspace?: WorkspaceIdentity) => void
 }
 

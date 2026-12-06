@@ -241,6 +241,7 @@ if (params.has("app")) {
   }
   const release = (event: string) => new Promise<void>(resolve => window.addEventListener(event, () => resolve(), { once: true }))
   const heldLink = params.has("holdWorkspaceLink") ? release("release-workspace-link") : undefined
+  const heldLaunch = params.has("holdWorkspaceLaunch") ? release("release-workspace-launch") : undefined
   const heldSettings = params.has("holdSettingsSave") ? release("release-settings-save") : undefined
   const heldReorder = params.has("holdScenarioOrder") ? release("release-scenario-order") : undefined
   const heldScenarioSave = params.has("holdScenarioSave") ? release("release-scenario-save") : undefined
@@ -265,8 +266,12 @@ if (params.has("app")) {
         branch: "main", headCommit: null, baseRef: null, baseCommit: null, files: [], comparison: "workingTree", commit: null,
       } }
     },
-    workspace_launch: (args) => {
+    workspace_launch: async (args) => {
       if (workspaceSetup) {
+        if (heldLaunch !== undefined) {
+          document.documentElement.dataset.heldWorkspaceLaunch = "true"
+          await heldLaunch
+        }
         if (!args || args.draftId !== setupWorkspaceId || args.name !== "Saved workspace" || !Array.isArray(args.repositories))
           throw new Error("Unexpected workspace launch destination.")
         workspaceLaunches.push(args)
@@ -638,7 +643,9 @@ if (params.has("app")) {
       : params.has("missingDesignerWorkspace") || params.has("staleWorkspaceLaunch") || initial === "missing" ? "missing-workspace" : undefined
     const linkedWorkspaceId = params.get("linked") === "zulu" && !workspaceId ? zulu.id : undefined
     const workspaceEntryOverride = params.has("workspaceEmpty") ? { ...openZulu, workspace: null, workspaces: [] }
-      : workspaceSetup ? { ...workspaceEntry, context: workspaceContext }
+      : workspaceSetup ? { ...workspaceEntry, context: workspaceContext,
+        // create_workspace with exactly one registered workspace names it in the setup entry.
+        ...(params.has("oneWorkspaceSetup") ? { workspace: workspaces[0], workspaces: [workspaces[0]] } : {}) }
       : workspaceRoute ? { ...openZulu, reviewsAvailable: !params.has("noReviews"), context: workspaceContext, selectionSource: "thread" }
       : launchView === "workspace" && workspaceId === zulu.id ? openZulu : undefined
     await bridge.sendToolInput({ arguments: {} })
