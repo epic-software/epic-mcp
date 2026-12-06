@@ -3,7 +3,7 @@ import type { EpicFeature, EpicPage, ResolvedPage } from "@epic/web-ui/contracts
 import { navigateHash, routeView, useHash, type ViewId } from "@epic/web-ui/router"
 
 export type ViewFeature = EpicFeature & { enabled: boolean }
-export type EpicView = { id: ViewId; title: string; home: string; features: readonly ViewFeature[] }
+export type EpicView = { id: ViewId; title: string; home: string; usesWorkspaceEntry?: boolean; showsNavigation?: EpicFeature["showsNavigation"]; features: readonly ViewFeature[] }
 export type Resolution = ResolvedPage & { page: EpicPage; feature: ViewFeature }
 
 export function resolvePage(view: EpicView, hash: string): Resolution | undefined {

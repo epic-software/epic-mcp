@@ -1,4 +1,4 @@
-import type { SettingsPageDefinition, SettingsValues } from "../../lib/workspace-gateway.ts"
+import type { SettingsPageDefinition, SettingsValues } from "./workspace-contracts.ts"
 
 export function editableSettingsValues(page: SettingsPageDefinition, values: SettingsValues): SettingsValues {
   return Object.fromEntries(page.fields.filter(field => !field.readOnly).map(field => {

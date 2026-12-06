@@ -15,6 +15,7 @@
     "./code-highlighting": "./code-highlighting.ts",
     "./links": "./links.ts",
     "./contracts": "./contracts/epic-module.ts",
+    "./chrome/drafts": "./chrome/drafts.ts",
     "./chrome/*": "./chrome/*.tsx",
     "./router": "./router/route.ts",
     "./tools": "./tools/tool-client.ts",

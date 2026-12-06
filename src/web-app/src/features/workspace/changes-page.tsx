@@ -8,7 +8,8 @@ import { patchRows, type ChangesNavigation } from "./repository-changes"
 import { Badge } from "@epic/web-ui/components/badge"
 import { Button } from "@epic/web-ui/components/button"
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@epic/web-ui/components/select"
-import type { ChangedFile, ChangeLayer, RepositoryChangeList, RepositoryCommit, RepositoryComparison, RepositoryPatch, WorkspaceChangesGateway, WorkspaceRepositoryIdentity } from "../../lib/workspace-gateway"
+import type { ChangedFile, ChangeLayer, RepositoryChangeList, RepositoryCommit, RepositoryComparison, RepositoryPatch, WorkspaceChangesGateway } from "./workspace-contracts"
+import type { WorkspaceRepositoryIdentity } from "@epic/web-ui/contracts"
 import { cn } from "@epic/web-ui/utils"
 
 type Filter = "all" | "staged" | "unstaged"
@@ -31,13 +32,15 @@ const layerLabels: Record<ChangeLayer, string> = {
 }
 
 export function ChangesPage({ gateway, repositories, onNavigationChange }: { gateway: WorkspaceChangesGateway; repositories: WorkspaceRepositoryIdentity[]; onNavigationChange?: (navigation: ChangesNavigation | undefined) => void }) {
-  const [repositoryId, setRepositoryId] = useState(repositories[0]?.id ?? "")
+  const [requestedRepositoryId, setRepositoryId] = useState<string>()
+  const repository = repositories.find(item => item.id === requestedRepositoryId) ?? repositories[0]
+  const repositoryId = repository?.id ?? ""
   const [comparison, setComparison] = useState<RepositoryComparison>("workingTree")
   const [refresh, setRefresh] = useState(0)
   const [filter, setFilter] = useState<Filter>("all")
   const [commitSelection, setCommitSelection] = useState<{ repositoryId: string; commit: RepositoryCommit }>()
   const selectedCommit = commitSelection?.repositoryId === repositoryId ? commitSelection.commit : undefined
-  const repositoryName = repositories.find(repository => repository.id === repositoryId)?.name ?? "Repository"
+  const repositoryName = repository?.name ?? "Repository"
   const resetComparison = useCallback(() => { setComparison("workingTree"); setRefresh(value => value + 1) }, [])
   const headChanged = useCallback((headCommit: string | null | undefined, headError = false) => {
     onNavigationChange?.({ repositoryId, repositoryName, headCommit, headError, onSelect: resetComparison })

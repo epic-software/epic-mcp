@@ -154,7 +154,47 @@ test("the setup footer asks before leaving a draft when one workspace is registe
   await proceed.click()
   await guard.getByRole("button", { name: "Discard drafts" }).click()
   await expect(name).toHaveCount(0)
+  await expect(app.getByRole("heading", { name: "Changes", exact: true })).toBeVisible()
+  await expect(app.getByRole("alert")).toHaveCount(0)
   await expect(app.getByRole("combobox", { name: "Switch workspace" })).toHaveText("Research")
+  await expect(page.locator("body")).toHaveAttribute("data-context-links", /"workspaceId":"workspace-1".*"scope":"thread"/)
+})
+
+test("a workspace switch after setup keeps the Settings route", async ({ page }) => {
+  await page.goto("/epic-app.html?view=workspace&setup&twoWorkspaces")
+  const app = page.frameLocator("iframe")
+  const picker = app.getByRole("combobox", { name: "Switch workspace" })
+  await picker.click()
+  await app.getByRole("option", { name: "Alpha" }).click()
+  await expect(app.getByRole("heading", { name: "Changes", exact: true })).toBeVisible()
+  await app.getByRole("navigation", { name: "Epic pages" }).getByRole("link", { name: "Settings" }).click()
+  await expect(app.getByRole("heading", { name: "Settings", exact: true })).toBeVisible()
+  await picker.click()
+  await app.getByRole("option", { name: "Zulu" }).click()
+  await expect(picker).toHaveText("Zulu")
+  await expect(app.getByRole("heading", { name: "Settings", exact: true })).toBeVisible()
+})
+
+test("the folder picker keeps the last successful listing after a browse fails", async ({ page }) => {
+  await page.goto("/epic-app.html?view=workspace&setup&folderPicker")
+  const app = page.frameLocator("iframe")
+  await app.getByRole("button", { name: /add repository/i }).click()
+  const picker = app.getByRole("dialog", { name: "Select repository folder" })
+  const folder = picker.getByRole("button", { name: "private", exact: true })
+  await folder.click()
+  await expect(picker.getByRole("alert")).toContainText("Cannot read this folder.")
+  await expect(folder).toBeVisible()
+  await expect(picker.getByRole("button", { name: "Parent folder" })).toBeEnabled()
+  await picker.getByRole("button", { name: "Use this folder" }).click()
+  await expect(picker).toHaveCount(0)
+})
+
+test("opening Workspace after Index links the only workspace as an implicit choice", async ({ page }) => {
+  await page.goto("/epic-app.html?view=index&views=index,workspace&projectContext&implicitWorkspace")
+  const app = page.frameLocator("iframe")
+  await app.getByRole("combobox", { name: "Epic module" }).selectOption("workspace")
+  await expect(page.locator("body")).toHaveAttribute("data-context-links", /"workspaceId":"workspace-1".*"scope":"thread"/)
+  expect(await page.locator("body").getAttribute("data-workspace-opened")).toBeNull()
 })
 
 for (const source of ["none", "project"] as const) {
@@ -171,6 +211,25 @@ for (const source of ["none", "project"] as const) {
       ? [{ workspaceId: "workspace-1", context: { authority: "test", threadId: "thread-1" }, scope: "thread" }] : [])
   })
 }
+
+test("a refused launch link stays quiet and a user-requested link reports the refusal", {
+  tag: "@requirement:epic-shell-browser-workspace-link-errors",
+}, async ({ page }) => {
+  await page.goto("/epic-app.html?view=workspace&unlinkedLaunch=none&projectContext&holdWorkspaceLink&unavailableWorkspaceBinding")
+  const app = page.frameLocator("iframe")
+  const workspace = app.getByRole("combobox", { name: "Switch workspace" })
+  const setDefault = app.getByRole("button", { name: "Set project default" })
+  await expect(page.locator("html")).toHaveAttribute("data-held-workspace-link", "true")
+  await expect(setDefault).toBeDisabled()
+  await page.evaluate(() => window.dispatchEvent(new Event("release-workspace-link")))
+  await expect(setDefault).toBeEnabled()
+  await expect(workspace).toHaveText("Research")
+  await expect(app.getByRole("alert")).toHaveCount(0)
+
+  await setDefault.click()
+  await expect(app.getByRole("alert")).toContainText("The existing workspace binding is not available to this Epic host.")
+  await expect(workspace).toHaveText("Research")
+})
 
 test("the Workspace header home link opens the configured home route", async ({ page }) => {
   await page.goto(reviewsRoute)
@@ -626,6 +685,52 @@ test("Designer appends the first direct step after a child flow", { tag: "@requi
   await expect(app.getByRole("heading", { name: "Verify the child result" })).toBeVisible()
 })
 
+test("Designer retains process steps while browser history moves to another scenario", { tag: "@requirement:designer-browser-draft-retention" }, async ({ page }) => {
+  await page.goto(designerScenarios())
+  const app = page.frameLocator("iframe")
+  const scenarios = app.getByRole("navigation", { name: "Scenarios" })
+  await scenarios.getByRole("button", { name: "External order", exact: true }).click()
+  await app.getByRole("tab", { name: "Process", exact: true }).click()
+  await app.getByRole("tablist", { name: "Process views" }).getByRole("tab", { name: "Steps" }).click()
+  await app.getByRole("button", { name: "Edit steps" }).click()
+  const editor = app.getByRole("dialog", { name: "Edit process steps" })
+  const step = editor.getByLabel("Step 1", { exact: true })
+  const hash = () => app.locator("body").evaluate(body => body.ownerDocument.location.hash)
+  const editingHash = await hash()
+  await step.fill("Read the entire order")
+  await app.locator("body").evaluate(body => body.ownerDocument.defaultView?.history.back())
+  await expect.poll(hash).not.toBe(editingHash)
+  await expect(step).toHaveValue("Read the entire order")
+  await app.locator("body").evaluate(body => body.ownerDocument.defaultView?.history.forward())
+  await expect.poll(hash).toBe(editingHash)
+  await expect(step).toHaveValue("Read the entire order")
+})
+
+test("Designer protects process steps after browser Back to Index", { tag: "@requirement:designer-browser-draft-retention" }, async ({ page }) => {
+  await page.goto(designerScenarios())
+  const app = page.frameLocator("iframe")
+  const modules = app.getByRole("combobox", { name: "Epic module" })
+  const scenario = app.getByRole("navigation", { name: "Scenarios" }).getByRole("button", { name: "External order", exact: true })
+  await scenario.click()
+  await modules.selectOption("index")
+  await expect(app.getByRole("button", { name: "Create index" })).toBeVisible()
+  await modules.selectOption("designer")
+  await app.getByRole("tab", { name: "Process", exact: true }).click()
+  await app.getByRole("tablist", { name: "Process views" }).getByRole("tab", { name: "Steps" }).click()
+  await app.getByRole("button", { name: "Edit steps" }).click()
+  const step = app.getByRole("dialog", { name: "Edit process steps" }).getByLabel("Step 1", { exact: true })
+  await step.fill("Keep the hidden steps")
+  await app.locator("body").evaluate(body => body.ownerDocument.defaultView?.history.back())
+  await expect(modules).toHaveValue("index")
+  await app.getByRole("combobox", { name: "Switch workspace" }).click()
+  await app.getByRole("option", { name: "Alpha" }).click()
+  const guard = app.getByRole("dialog", { name: "Discard drafts?" })
+  await expect(guard).toContainText("Designer")
+  await guard.getByRole("button", { name: "Keep drafts" }).click()
+  await modules.selectOption("designer")
+  await expect(step).toHaveValue("Keep the hidden steps")
+})
+
 const originalPreconditions = ["Keep the header\r\n\r\nand footer together.", "Order data is available."]
 const originalOutcomes = ["Order verified.\r\nKeep the review record.", "Temporary outcome.", "Receipt sent.\rTrack delivery."]
 
@@ -1079,7 +1184,7 @@ test("Designer lets users select the full excerpt when the embedded launcher blo
   class FixtureTransport { stderr = { pipe() {} } }
 
   const launch = await startMcpApp({ publishedHost: "Epic.Mcp.Host.dll", title: "Designer clipboard test", modules: "designer",
-    launchers: [{ name: "epic_open" }], Client: DesignerClient, StdioClientTransport: FixtureTransport, rolldown,
+    launcher: { name: "epic_open" }, Client: DesignerClient, StdioClientTransport: FixtureTransport, rolldown,
     bridgeEntry: import.meta.resolve("@modelcontextprotocol/ext-apps/app-bridge") })
   try {
     await page.goto(launch.url)
@@ -1876,6 +1981,44 @@ test("Open finding asks only for an edited quickview comment", { tag: "@requirem
   await open.click()
   await guard.getByRole("button", { name: "Discard drafts" }).click()
   await expect(app.getByRole("button", { name: "Open issue", exact: true })).toBeVisible()
+})
+
+test("a closed issue editor retains its text through a module round trip", { tag: "@requirement:epic-shell-browser-draft-retention" }, async ({ page }) => {
+  const finding = encodeURIComponent("#/workspace/review/findings/scoped-finding")
+  await page.goto(reviewsRoute + "&findingDraft&views=workspace,index&page=" + finding)
+  const app = page.frameLocator("iframe")
+  const modules = app.getByRole("combobox", { name: "Epic module" })
+  const issue = app.getByRole("button", { name: "Open issue", exact: true })
+  const title = app.getByRole("textbox", { name: "Issue title" })
+  await issue.click()
+  await title.fill("Retain this closed draft")
+  await app.getByRole("button", { name: "Close", exact: true }).click()
+  await modules.selectOption("index")
+  await expect(app.getByRole("button", { name: "Create index" })).toBeVisible()
+  await modules.selectOption("workspace")
+  await app.getByRole("link", { name: "Settings", exact: true }).click()
+  const guard = app.getByRole("dialog", { name: "Discard drafts?" })
+  await expect(guard).toContainText("Reviews issue")
+  await guard.getByRole("button", { name: "Keep drafts" }).click()
+  await issue.click()
+  await expect(title).toHaveValue("Retain this closed draft")
+})
+
+test("a lost comment reply guards workspace changes from a Finding page", { tag: "@requirement:epic-shell-browser-draft-retention" }, async ({ page }) => {
+  await page.goto(reviewsRoute + "&findingDraft&lostComment")
+  const app = page.frameLocator("iframe")
+  await app.getByRole("button", { name: "Comment FND-1" }).click()
+  await app.getByRole("button", { name: "Edit comment", exact: true }).click()
+  await app.getByRole("textbox", { name: "Comment text" }).fill("Keep this exact attempt")
+  await app.getByRole("button", { name: "Post to PR" }).click()
+  await expect(app.getByRole("button", { name: "Check posting status" })).toBeVisible()
+  await app.getByRole("link", { name: "Open finding" }).click()
+  await expect(app.getByRole("button", { name: "Open issue", exact: true })).toBeVisible()
+  const guard = app.getByRole("dialog", { name: "Discard drafts?" })
+  await expect(guard).toHaveCount(0)
+  await app.getByRole("combobox", { name: "Switch workspace" }).click()
+  await app.getByRole("option", { name: /^Alpha\b/ }).click()
+  await expect(guard).toContainText("Reviews comment")
 })
 
 test("an edited issue stops guarding navigation after publication and close", { tag: "@requirement:epic-shell-browser-draft-retention" }, async ({ page }) => {

@@ -1,7 +1,7 @@
 import assert from "node:assert/strict"
 import test from "node:test"
 import { editableSettingsValues, settingsValidationError } from "../src/features/workspace/settings-values.ts"
-import type { SettingsPageDefinition } from "../src/lib/workspace-gateway.ts"
+import type { SettingsPageDefinition } from "../src/features/workspace/workspace-contracts.ts"
 
 const page: SettingsPageDefinition = { id: "connector.example", title: "Example", fields: [
   { id: "url", label: "Service URL", editor: "url", readOnly: false, maximumLength: null },

@@ -33,7 +33,7 @@ test("a disabled Reviews feature opens its gate without calling Reviews tools", 
       }
     })
   })
-  await page.goto("/epic-app.html?view=workspace&reviews&noReviews")
+  await page.goto("/epic-app.html?view=workspace&reviews&noReviews&twoWorkspaces")
   const app = page.frameLocator("iframe")
   await expect(app.getByText("Enable the Reviews module to open this page.")).toBeVisible()
   await app.getByRole("link", { name: "Settings", exact: true }).click()

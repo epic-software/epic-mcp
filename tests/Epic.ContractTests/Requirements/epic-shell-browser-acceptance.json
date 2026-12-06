@@ -2,7 +2,11 @@
   "requirements": {
     "epic-shell-browser-draft-retention": {
       "suite": "browser",
-      "description": "Switching views retains open drafts. Page links and workspace changes ask before discarding affected drafts. A page discard preserves workspace review state, loaded results, filters and pending decisions. Untouched suggestions and published issues never need discard confirmation. Workspace setup keeps its draft or saved registration and repository identities through catalog discovery. Setup has one main landmark and no page links. Index keeps same-owner uploads when creating an index, guards browse-only changes, and opens its dashboard from Epic home. Returning from a browse-only choice to the shared workspace keeps its inherited link. The launch link asks once per workspace and context."
+      "description": "Switching views retains open drafts. Page links and workspace changes ask before discarding affected drafts. A page discard preserves workspace review state, loaded results, filters and pending decisions. Untouched suggestions and published issues never need discard confirmation. Closed issue editors retain their draft through a view round trip. An unconfirmed comment submission guards workspace changes throughout Reviews and survives page navigation. Workspace setup keeps its draft or saved registration and repository identities through catalog discovery. Setup has one main landmark and no page links. Index remembers the owner of a newly created index, opens a different owner without prompting about the completed form, keeps same-owner uploads when creating an index, guards browse-only changes, and opens its dashboard from Epic home. Returning from a browse-only choice to the shared workspace keeps its inherited link. The launch link asks once per workspace and context. Switching workspaces after setup preserves Settings when it is open. If unlinking a chat leaves no project default, Index prompts for an owner. An active dossier batch continues across view changes and stops before its next file if discarded."
+    },
+    "epic-shell-browser-workspace-link-errors": {
+      "suite": "browser",
+      "description": "If the host refuses the automatic launch link, the selected workspace stays open without an alert. If the host refuses a link the user requests, Epic shows the refusal."
     }
   }
 }

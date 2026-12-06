@@ -2,7 +2,6 @@
 
 :root {
     color-scheme: light;
-    --app-header-height: 6rem;
     --radius: 0.5rem;
     --page-tint: radial-gradient(ellipse at 15% 0%, rgba(251, 146, 60, 0.06), transparent 65%);
     --canvas-vignette: radial-gradient(ellipse at center, transparent 0%, rgba(248, 250, 252, 0.9) 100%);
@@ -149,11 +148,6 @@
     --color-scenario-muted: var(--scenario-muted);
 }
 
-@media (min-width: 640px) {
-    :root {
-        --app-header-height: 3.5rem;
-    }
-}
 
 @layer base {
     * {

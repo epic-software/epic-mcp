@@ -1,5 +1,3 @@
-export type { WorkspaceIdentity, WorkspaceRepositoryIdentity } from "@epic/web-ui/contracts"
-
 export type RepositoryComparison = "workingTree" | "againstMain" | "previousCommit" | "againstCommit"
 export type ChangeLayer = "staged" | "unstaged" | "conflict" | "committed"
 

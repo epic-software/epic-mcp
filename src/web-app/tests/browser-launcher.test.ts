@@ -60,7 +60,7 @@ test("the browser launcher rejects a missing UI override before starting the hos
   }
   try {
     await assert.rejects(startMcpApp({ publishedHost: "Epic.Mcp.Host.dll", title: "Epic test", modules: "workspace",
-      launchers: [{ name: "app_open" }], uiPath, Client: UnstartedClient, StdioClientTransport: FakeTransport,
+      launcher: { name: "app_open" }, uiPath, Client: UnstartedClient, StdioClientTransport: FakeTransport,
       rolldown: fakeRolldown, bridgeEntry: import.meta.url }), failure => {
       assert.ok(failure instanceof Error)
       assert.match(failure.message, /UI override/)
@@ -79,7 +79,7 @@ async function withUiOverride(run: (uiPath: string, viewUrl: string) => Promise<
   try {
     await writeFile(uiPath, "<p>Checkout HTML override</p>\r\n", "utf8")
     const launch = await startMcpApp({ publishedHost: "Epic.Mcp.Host.dll", title: "Epic test", modules: "workspace",
-      launchers: [{ name: "app_open" }], uiPath, Client: FakeClient, StdioClientTransport: FakeTransport,
+      launcher: { name: "app_open" }, uiPath, Client: FakeClient, StdioClientTransport: FakeTransport,
       rolldown: fakeRolldown, bridgeEntry: import.meta.url })
     try {
       const host = await send(launch.url)
@@ -132,7 +132,7 @@ test("stopping the browser launcher releases its signal handlers", async () => {
 
 test("the browser launcher gives its bridge token only to the keyed link it printed", async () => {
   delete process.env.EPIC_BROWSER_PORT
-  const launch = await startMcpApp({ publishedHost: "Epic.Mcp.Host.dll", title: "Epic test", modules: "workspace", launchers: [{ name: "app_open" }],
+  const launch = await startMcpApp({ publishedHost: "Epic.Mcp.Host.dll", title: "Epic test", modules: "workspace", launcher: { name: "app_open" },
     Client: FakeClient, StdioClientTransport: FakeTransport, rolldown: fakeRolldown, bridgeEntry: import.meta.url })
   try {
     const origin = new URL(launch.url).origin
@@ -165,16 +165,15 @@ test("the browser launcher gives its bridge token only to the keyed link it prin
 })
 
 for (const module of ["workspace", "index"]) {
-  for (const unified of [false, true]) {
-    test("the browser launcher opens " + module + " with the " + (unified ? "unified" : "legacy") + " tool", async () => {
+    test("the browser launcher opens " + module + " through epic_open", async () => {
       const legacyName = module + "_open"
       const legacyArguments = module === "workspace" ? { context: { projectKey: "test-project" } } : {}
-      const selectedUri = unified ? "ui://epic/unified" : "ui://epic/legacy"
+      const selectedUri = "ui://epic/unified"
       class PackagedClient extends FakeClient {
         async listTools() {
           return { tools: [
             { name: legacyName, _meta: { ui: { resourceUri: "ui://epic/legacy" } } },
-            ...(unified ? [{ name: "epic_open", _meta: { ui: { resourceUri: "ui://epic/unified" } } }] : []),
+            { name: "epic_open", _meta: { ui: { resourceUri: selectedUri } } },
           ] }
         }
         async readResource({ uri }: { uri: string } = { uri: viewUri }) {
@@ -183,7 +182,7 @@ for (const module of ["workspace", "index"]) {
         }
       }
       const launch = await startMcpApp({ publishedHost: "Epic.Mcp.Host.dll", title: "Epic test", modules: module,
-        launchers: [{ name: "epic_open", arguments: { module, ...legacyArguments } }, { name: legacyName, arguments: legacyArguments }],
+        launcher: { name: "epic_open", arguments: { module, ...legacyArguments } },
         Client: PackagedClient, StdioClientTransport: FakeTransport, rolldown: fakeRolldown, bridgeEntry: import.meta.url })
       try {
         const origin = new URL(launch.url).origin
@@ -195,11 +194,10 @@ for (const module of ["workspace", "index"]) {
         } })
         assert.equal(result.status, 200)
         assert.deepEqual(JSON.parse(result.body), { structuredContent: {
-          name: unified ? "epic_open" : legacyName, arguments: unified ? { module, ...legacyArguments } : legacyArguments,
+          name: "epic_open", arguments: { module, ...legacyArguments },
         } })
       } finally { await launch.stop() }
     })
-  }
 }
 
 
@@ -222,7 +220,7 @@ for (const restriction of [undefined, "", "11111111-1111-1111-1111-111111111111"
     }
     try {
       const launch = await startMcpApp({ publishedHost: "Epic.Mcp.Host.dll", title: "Environment test", modules: "workspace",
-        launchers: [{ name: "app_open" }], Client: FakeClient, StdioClientTransport: CapturedTransport,
+        launcher: { name: "app_open" }, Client: FakeClient, StdioClientTransport: CapturedTransport,
         rolldown: fakeRolldown, bridgeEntry: import.meta.url })
       try {
         assert.deepEqual(environment, Object.fromEntries(Object.entries({ MCP_MODULES: "workspace", ...values })

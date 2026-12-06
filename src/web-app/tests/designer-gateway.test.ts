@@ -132,6 +132,16 @@ for (const [tool, path, value, message] of mismatches) {
   })
 }
 
+test("a refused Designer workspace list preserves the host's message", async () => {
+  const rejected = call("designer_workspace_list", { isError: true, content: [{ type: "text", text: "Workspace access is not authorized." }] })
+  await assert.rejects(rejected, error => {
+    assert.ok(error instanceof ToolError)
+    assert.equal(error.kind, "rejected")
+    assert.equal(error.message, "Workspace access is not authorized.")
+    return true
+  })
+})
+
 test("a Designer result of the wrong kind is refused before any member is read", async () => {
   await assert.rejects(read("designer_scenario_work_item_link", [reference]),
     /designer_scenario_work_item_link: the result must be an object, received a list/)
@@ -143,7 +153,6 @@ test("an unreadable result of a Designer write is an invalid response", async ()
   for (const tool of writes) {
     await assert.rejects(read(tool, { accepted: true }), error => {
       assert.ok(error instanceof Error)
-      // A tool rejection has its own error type, which lets the app drop data the caller may no longer see.
       assert.ok(error instanceof ToolError, tool)
       assert.equal(error.kind, "invalid-response", tool)
       assert.match(error.message, /^The Epic server returned unexpected data for /, tool)

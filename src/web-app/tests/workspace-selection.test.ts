@@ -16,14 +16,15 @@ const confirmationRequired: WorkspaceContextSelection = { ...linked(first.id), r
 const settle = () => new Promise(resolve => setImmediate(resolve))
 
 /** Renders the hook on First for a thread. Each link takes the next reply in order; `drafts` are the labels every guard check returns. */
-async function selection({ replies = [], drafts = [], opened = false, source = "thread" }: {
+async function selection({ replies = [], drafts = [], opened = false, source = "thread", inherited }: {
   replies?: (WorkspaceContextSelection | Error)[]
   drafts?: readonly string[]
   opened?: boolean
   source?: SelectionState["source"]
+  inherited?: WorkspaceContextSelection
 } = {}) {
   const links: { workspaceId: string; scope: string; confirmed?: boolean }[] = []
-  const commits: { changed: boolean; workspace?: WorkspaceIdentity }[] = []
+  const commits: { changed: boolean; workspace?: WorkspaceIdentity; discardDrafts?: true }[] = []
   let guardChecks = 0
   const gateway = {
     linkWorkspaceContext: async (workspaceId: string, _context: unknown, scope: string, _signal?: AbortSignal, confirmed?: boolean) => {
@@ -32,13 +33,18 @@ async function selection({ replies = [], drafts = [], opened = false, source = "
       if (!reply || reply instanceof Error) throw reply ?? new Error("Unexpected link.")
       return reply
     },
-    unlinkWorkspaceContext: async (): Promise<WorkspaceContextSelection> => { throw new Error("Unexpected unlink.") },
+    unlinkWorkspaceContext: async (): Promise<WorkspaceContextSelection> => {
+      if (!inherited) throw new Error("Unexpected unlink.")
+      return inherited
+    },
   }
   const guards = () => {
     guardChecks++
     return drafts
   }
-  const onCommit = (changed: boolean, workspace?: WorkspaceIdentity) => { commits.push({ changed, workspace }) }
+  const onCommit = (changed: boolean, workspace: WorkspaceIdentity | undefined, discardDrafts: boolean) => {
+    commits.push({ changed, workspace, ...(discardDrafts && { discardDrafts: true }) })
+  }
   const hook = await renderHook(() => useWorkspaceSelection({
     initial: { workspace: first, source, opened, transition: { phase: "idle" } },
     context, workspaces: [first, second], gateway, guards, onCommit,
@@ -59,7 +65,7 @@ test("the selection reducer changes only the transition until a commit replaces 
   for (const transition of [
     { phase: "guarding", intent: openSecond, labels: ["Designer"] },
     { phase: "linking", intent: openSecond },
-    { phase: "confirming", intent: openSecond },
+    { phase: "confirming", intent: openSecond, discardDrafts: false },
     { phase: "idle" },
     { phase: "linking", intent: openSecond },
     { phase: "failed", message: "Link unavailable." },
@@ -78,7 +84,7 @@ test("the selection reducer changes only the transition until a commit replaces 
 test("a switch that needs confirmation commits only after the confirmed link", async () => {
   const { hook, links, commits } = await selection({ replies: [confirmationRequired, linked(second.id)] })
   await act(() => hook.current.select(second))
-  assert.deepEqual(hook.current.transition, { phase: "confirming", intent: openSecond })
+  assert.deepEqual(hook.current.transition, { phase: "confirming", intent: openSecond, discardDrafts: false })
   assert.equal(hook.current.workspace, first)
   assert.deepEqual(commits, [])
   await act(async () => {
@@ -136,8 +142,19 @@ test("drafts are checked only for a workspace change, and discarding them lets t
     await settle()
   })
   assert.deepEqual(links.at(-1), { workspaceId: second.id, scope: "thread", confirmed: false })
-  assert.deepEqual(commits.at(-1), { changed: true, workspace: second })
+  assert.deepEqual(commits.at(-1), { changed: true, workspace: second, discardDrafts: true })
   assert.equal(hook.current.workspace, second)
+})
+
+test("confirming a draft discard clears it even when the project default is the open workspace", async () => {
+  const { hook, commits } = await selection({
+    drafts: ["Designer"], opened: true, inherited: { workspaceId: first.id, source: "project", context },
+  })
+  await act(() => hook.current.restoreDefault())
+  assert.equal(hook.current.transition.phase, "guarding")
+  await act(async () => { hook.current.discard(); await settle() })
+  assert.deepEqual(commits, [{ changed: false, workspace: first, discardDrafts: true }])
+  assert.equal(hook.current.source, "project")
 })
 
 test("a refused or failed link keeps the current workspace and a later attempt can still link", async () => {
@@ -154,7 +171,7 @@ test("a refused or failed link keeps the current workspace and a later attempt c
     hook.current.confirm()
     await settle()
   })
-  assert.deepEqual(hook.current.transition, { phase: "confirming", intent: openSecond, message: "Link unavailable." })
+  assert.deepEqual(hook.current.transition, { phase: "confirming", intent: openSecond, discardDrafts: false, message: "Link unavailable." })
   assert.equal(hook.current.workspace, first)
   assert.deepEqual(commits, [])
 
@@ -179,7 +196,7 @@ test("a link receipt for another workspace or one that still asks for confirmati
     hook.current.confirm()
     await settle()
   })
-  assert.deepEqual(hook.current.transition, { phase: "confirming", intent: openSecond, message: mismatch })
+  assert.deepEqual(hook.current.transition, { phase: "confirming", intent: openSecond, discardDrafts: false, message: mismatch })
   assert.equal(hook.current.workspace, first)
   assert.deepEqual(commits, [])
 })

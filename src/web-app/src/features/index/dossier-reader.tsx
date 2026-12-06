@@ -16,7 +16,7 @@ import { IndexMarkdown as Markdown, UploadedMarkdown } from "./index-markdown"
 type ContentTarget = { kind: "page"; link: DossierLink } | { kind: "source"; source: DossierSource }
 type Target = ContentTarget | { kind: "activity" | "uploads" }
 
-export function DossierReader({ view, indexTitle, scope, folders, documents, gateway, busy, error, sourceFeedback, upload, onUploadChange, keepUploading, onBack, onEdit, onNewPage, onUploaded }: {
+export function DossierReader({ view, indexTitle, scope, folders, documents, gateway, busy, error, sourceFeedback, upload, onUploadChange, uploadSignal, onBack, onEdit, onNewPage, onUploaded }: {
   view: DossierRead
   indexTitle: string
   scope: DossierScope
@@ -28,7 +28,7 @@ export function DossierReader({ view, indexTitle, scope, folders, documents, gat
   sourceFeedback?: ReactNode
   upload?: DossierUploadDraft
   onUploadChange: (draft: DossierUploadDraft | undefined) => void
-  keepUploading: () => boolean
+  uploadSignal?: AbortSignal
   onBack: () => void
   onEdit: () => void
   onNewPage: (parent: string | null) => void
@@ -58,7 +58,7 @@ export function DossierReader({ view, indexTitle, scope, folders, documents, gat
     onPage={openPage} onNewPage={() => onNewPage(selectedPage ?? null)} />
   const uploadBox = <DossierUpload scope={scope} folders={folders} gateway={gateway}
     needsSummary={!view.executiveSummary.trim()} disabled={busy} pending={upload}
-    onPendingChange={onUploadChange} onUploaded={onUploaded} keepUploading={keepUploading} />
+    onPendingChange={onUploadChange} onUploaded={onUploaded} uploadSignal={uploadSignal} />
 
   return <IndexLayout sidebar={sidebar}
     crumbs={[{ title: indexTitle, onSelect: onBack, disabled: navigationBusy }, { title: view.dossier.title }]}

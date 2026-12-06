@@ -23,7 +23,7 @@ function scope(index: KnowledgeIndex, dossierId: string): DossierScope {
 
 type IndexDossiers = { state: "loading" } | { state: "failed"; error: string } | { state: "ready"; dossiers: DossierEntry[] }
 
-export function DossierPanel({ sidebar, workspace, activeIndex, indexes, sources, gateway, uploads, onUploadChange, keepUploading, onIndex, onSources, refreshSources, sourceErrors, onEditingChange, onOpenChange }: {
+export function DossierPanel({ sidebar, workspace, activeIndex, indexes, sources, gateway, uploads, onUploadChange, uploadSignal, onIndex, onSources, refreshSources, sourceErrors, onEditingChange, onOpenChange }: {
   sidebar: ReactNode
   workspace: Workspace
   activeIndex?: KnowledgeIndex
@@ -32,7 +32,7 @@ export function DossierPanel({ sidebar, workspace, activeIndex, indexes, sources
   gateway: IndexGateway
   uploads: ReadonlyMap<string, DossierUploadDraft>
   onUploadChange: (key: string, draft: DossierUploadDraft | undefined) => void
-  keepUploading: () => boolean
+  uploadSignal?: AbortSignal
   onIndex: (index: KnowledgeIndex) => void
   onSources: (index: KnowledgeIndex) => void
   refreshSources: (index: IndexScope) => Promise<void>
@@ -220,7 +220,7 @@ export function DossierPanel({ sidebar, workspace, activeIndex, indexes, sources
     const uploadKey = indexKey(index) + "/" + view.dossier.id
     return <DossierReader key={uploadKey} view={view} indexTitle={index.title} scope={scope(index, view.dossier.id)}
       folders={folders} documents={documents} gateway={gateway} busy={busy} error={error} sourceFeedback={sourceFeedback(index)}
-      upload={uploads.get(uploadKey)} onUploadChange={(draft) => onUploadChange(uploadKey, draft)} keepUploading={keepUploading}
+      upload={uploads.get(uploadKey)} onUploadChange={(draft) => onUploadChange(uploadKey, draft)} uploadSignal={uploadSignal}
       onBack={() => onIndex(index)}
       onEdit={() => void edit(index, view.dossier)} onNewPage={(parent) => void edit(index, view.dossier, parent)}
       onUploaded={() => refreshDossier(index, view.dossier.id)} />

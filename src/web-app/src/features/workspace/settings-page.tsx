@@ -2,7 +2,7 @@ import { useToolRead } from "@epic/web-ui/tool-read"
 import { useState } from "react"
 import { Button } from "@epic/web-ui/components/button"
 import { SettingsPageForm } from "./settings-page-form"
-import type { WorkspaceSettingsGateway } from "../../lib/workspace-gateway"
+import type { WorkspaceSettingsGateway } from "./workspace-contracts"
 
 export function SettingsPage({ gateway }: { gateway: Pick<WorkspaceSettingsGateway, "listSettingsPages" | "getSettingsPage" | "saveSettingsPage"> }) {
   const [requested, setSelected] = useState("")

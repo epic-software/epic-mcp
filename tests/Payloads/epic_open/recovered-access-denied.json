@@ -6,6 +6,7 @@
   "module": "workspace",
   "workspaceError": "Workspace access is not authorized.",
   "workspaceId": null,
+  "selectionSource": null,
   "reviewsAvailable": false,
   "canLinkWorkspaces": false
 }

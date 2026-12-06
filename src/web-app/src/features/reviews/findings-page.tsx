@@ -1,7 +1,8 @@
 import { DraftGuard, followPage, PageNavigation } from "@epic/web-ui/chrome/leave-guard"
 import { WorkspaceDialogSelect } from "@epic/web-ui/components/app-breadcrumbs"
 import { navigateHash } from "@epic/web-ui/router"
-import { FindingQuickviewComment, type CommentAttempt } from "./finding-quickview-comment"
+import { FindingQuickviewComment } from "./finding-quickview-comment"
+import type { CommentAttempt } from "./comment-attempt"
 import type { FindingCommentReceipt, PostFindingComment } from "./review-contracts"
 import { useCallback, useContext, useRef, useState, type Dispatch, type SetStateAction } from "react"
 import { useQuickviewDetail } from "./use-quickview-detail"
@@ -652,11 +653,7 @@ export function FindingsPage({
           </p>
         </TabsContent>
       </Tabs>
-      <DraftGuard label="Reviews comment" dirty={guardComments && (commentDirty || [...commentAttempts.values()].some(attempt => {
-        const recorded = model.commentPublications?.find(receipt => receipt.operationKey === attempt.command.operationKey)
-        const status = recorded?.status ?? attempt.receipt?.status
-        return status === undefined
-      }))} />
+      <DraftGuard label="Reviews comment" dirty={guardComments && commentDirty} />
       <Sheet
         open={Boolean(selectedRow)}
         onOpenChange={(open) => {

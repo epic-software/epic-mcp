@@ -56,11 +56,11 @@ export function createIndexGateway(app: ToolBridge & MessageBridge & LinkBridge)
   // The parser of the operation is the only way server data gets its type: a result of another shape fails
   // here, by name, instead of somewhere in a component.
   async function call<K extends keyof IndexResults>(operation: K, args: IndexRequests[NoInfer<K>], signal?: AbortSignal): Promise<IndexResults[K]> {
-    const parsed = await client.call<IndexResults[keyof IndexResults]>(names[operation], args, indexToolParsers[names[operation]], { signal }).catch((failure: unknown) => {
+    const parsed = await client.call(names[operation], args, indexParsers[operation], { signal }).catch((failure: unknown) => {
       if (operation === "dossierSave" && failure instanceof ToolError && failure.writeOutcome === "Rejected")
         throw new DossierWriteRejected(failure.message, { cause: failure })
       throw failure
-    }) as IndexResults[K]
+    })
     if (operation === "upload") {
       const request = args as IndexRequests["upload"]
       const { receipt } = parsed as IndexResults["upload"]

@@ -51,25 +51,31 @@ internal sealed class WorkspaceTools(WorkspaceRegistration registration,
         {
             bool canRecover = requested != WorkspaceModule.ModuleId && enabled.Length > 1
                 && McpAppDisplay.IsAvailable(requestContext.Server.ClientCapabilities);
+            WorkspaceContextInput? recoveryContext = null;
             CallToolResult workspace = Envelope.Run(authorization, WorkspaceActions.Read, () =>
             {
+                WorkspaceContextInput? requestedContext = WorkspaceRequestContext.Read(requestContext, context);
+                WorkspaceOpening opening;
                 try
                 {
-                    WorkspaceOpening opening = ReadWorkspace(requestContext, context, workspaceId, cancellationToken);
-                    if (!opening.Registered && !canRecover)
-                    {
-                        throw new WorkspaceSetupException(NotRegistered);
-                    }
-
-                    return opening.Registered
-                        ? LaunchResult(new WorkspaceLaunch(enabled, EntryPayload(opening.Entry, opening.Context, opening.SelectionSource)), opening.Summary)
-                        : LaunchResult(new RecoveredLaunch(enabled, NotRegistered, opening.Context, workspaceId,
-                            CatalogSummaries(opening.Entry.Workspaces), null), NotRegistered);
+                    opening = ReadWorkspace(requestContext, requestedContext, workspaceId, cancellationToken);
                 }
-                catch (WorkspaceStorageException error) when (canRecover)
+                catch (WorkspaceStorageException)
                 {
-                    return ToolResults.Error(error.Message);
+                    // Context validation precedes storage, so this identity is safe to reuse after recovery.
+                    recoveryContext = requestedContext;
+                    throw;
                 }
+
+                if (!opening.Registered && !canRecover)
+                {
+                    throw new WorkspaceSetupException(NotRegistered);
+                }
+
+                return opening.Registered
+                    ? LaunchResult(new WorkspaceLaunch(enabled, EntryPayload(opening.Entry, opening.Context, opening.SelectionSource)), opening.Summary)
+                    : LaunchResult(new RecoveredLaunch(enabled, NotRegistered, opening.Context, workspaceId, opening.SelectionSource,
+                        CatalogSummaries(opening.Entry.Workspaces), null), NotRegistered);
             });
             if (workspace.IsError != true || !canRecover)
             {
@@ -80,10 +86,10 @@ internal sealed class WorkspaceTools(WorkspaceRegistration registration,
             string message = ((TextContentBlock)workspace.Content[0]).Text;
             if (!authorization.Allows(WorkspaceActions.Read))
             {
-                return LaunchResult(new RefusedLaunch(enabled, message, workspaceId), message);
+                return LaunchResult(new RefusedLaunch(enabled, message, workspaceId, ExplicitSource(workspaceId)), message);
             }
             (WorkspaceLaunchIdentity[]? workspaces, string? catalogError) = ReadLaunchCatalog(cancellationToken);
-            return LaunchResult(new RecoveredLaunch(enabled, message, null, workspaceId, workspaces, catalogError), message);
+            return LaunchResult(new RecoveredLaunch(enabled, message, recoveryContext, workspaceId, ExplicitSource(workspaceId), workspaces, catalogError), message);
         }
 
         if (selected is null)
@@ -121,9 +127,9 @@ internal sealed class WorkspaceTools(WorkspaceRegistration registration,
         bool designer = selected == "designer";
         string view = designer ? "Designer" : "Index";
         string launcher = designer ? "./epic.ps1 designer" : "./epic.ps1 index";
-        Guid? selectedId = workspaceId ?? selection?.WorkspaceId ?? (workspaces is [var only] && catalogError is null ? only.Id : null);
+        Guid? selectedId = workspaceId ?? selection?.WorkspaceId ?? WorkspaceCatalogScope.ImplicitWorkspace(catalogError is null ? workspaces : null)?.Id;
         return LaunchResult(new ViewLaunch(enabled, selected, workspaceContext, workspaces, selectedId,
-            workspaceId is not null ? "explicit" : selection?.Source, catalogError), McpAppDisplay.IsAvailable(requestContext.Server.ClientCapabilities)
+            ExplicitSource(workspaceId) ?? selection?.Source, catalogError), McpAppDisplay.IsAvailable(requestContext.Server.ClientCapabilities)
             ? $"Epic {view} is open."
             : McpAppDisplay.Unavailable($"Epic {view} app", launcher) + $" The {view} data tools still work in this client.");
     }
@@ -136,14 +142,16 @@ internal sealed class WorkspaceTools(WorkspaceRegistration registration,
     [McpAppUi(ResourceUri = Uri, Visibility = [McpUiToolVisibility.Model, McpUiToolVisibility.App])]
     public CallToolResult Open(RequestContext<CallToolRequestParams> requestContext, CancellationToken cancellationToken,
         WorkspaceContextInput? context = null, Guid? workspaceId = null) =>
-        Envelope.Run(authorization, WorkspaceActions.Read, () => EntryResult(ReadWorkspace(requestContext, context, workspaceId, cancellationToken)));
+        Envelope.Run(authorization, WorkspaceActions.Read, () => EntryResult(ReadWorkspace(requestContext, WorkspaceRequestContext.Read(requestContext, context), workspaceId, cancellationToken)));
+
+    private static string? ExplicitSource(Guid? workspaceId) => workspaceId.HasValue ? "explicit" : null;
 
     private const string NotRegistered = "The workspace is not registered in this installation.";
 
     private WorkspaceOpening ReadWorkspace(RequestContext<CallToolRequestParams> requestContext, WorkspaceContextInput? context,
         Guid? workspaceId, CancellationToken cancellationToken)
     {
-        WorkspaceContextSelection selection = links.Resolve(WorkspaceRequestContext.Read(requestContext, context), cancellationToken);
+        WorkspaceContextSelection selection = links.Resolve(context, cancellationToken);
         WorkspaceEntry entry = registration.Entry(cancellationToken: cancellationToken);
         Guid? selectedId = workspaceId ?? selection.WorkspaceId;
         cancellationToken.ThrowIfCancellationRequested();
@@ -159,7 +167,7 @@ internal sealed class WorkspaceTools(WorkspaceRegistration registration,
                 ? Summary(requestContext, "No workspace is available to this Epic host.", "No workspace is available to this Epic host.")
                 : Summary(requestContext, "Epic workspace: " + entry.Workspace?.Name,
                     entry.Workspace is { } active ? $"Selected workspace: {active.Name}." : "No workspace is selected.");
-        return new(entry, selection.Context, workspaceId is not null ? "explicit" : selection.Source, summary,
+        return new(entry, selection.Context, ExplicitSource(workspaceId) ?? selection.Source, summary,
             Registered: selectedId is null || workspace is not null);
     }
 
@@ -227,11 +235,11 @@ internal sealed class WorkspaceTools(WorkspaceRegistration registration,
 
     // Workspace could not open its selection or failed to read; the other views open with the access-filtered catalog.
     private sealed record RecoveredLaunch(string[] EnabledModules, string WorkspaceError, WorkspaceContextInput? WorkspaceContext,
-        Guid? WorkspaceId, WorkspaceLaunchIdentity[]? Workspaces, string? CatalogError)
+        Guid? WorkspaceId, string? SelectionSource, WorkspaceLaunchIdentity[]? Workspaces, string? CatalogError)
         : EpicLaunch(EnabledModules, WorkspaceModule.ModuleId);
 
     // Workspace read is refused; the other views open without a catalog.
-    private sealed record RefusedLaunch(string[] EnabledModules, string WorkspaceError, Guid? WorkspaceId)
+    private sealed record RefusedLaunch(string[] EnabledModules, string WorkspaceError, Guid? WorkspaceId, string? SelectionSource)
         : EpicLaunch(EnabledModules, WorkspaceModule.ModuleId);
 
     /// <summary>

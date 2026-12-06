@@ -1,4 +1,4 @@
-import type { ChangedFile } from "../../lib/workspace-gateway.ts"
+import type { ChangedFile } from "./workspace-contracts.ts"
 
 export interface ChangedFileNode {
   name: string

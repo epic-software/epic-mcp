@@ -17,7 +17,7 @@ type LaunchOptions<T extends BrowserTransport> = {
   publishedHost: string | undefined
   title: string
   modules: string
-  launchers: readonly LaunchTool[]
+  launcher: LaunchTool
   resourceUris?: readonly string[]
   uiPath?: string
   Client: new (info: { name: string; version: string }, options: { capabilities: { extensions: Record<string, { mimeTypes: string[] }> } }) => BrowserClient<NoInfer<T>>
@@ -29,7 +29,7 @@ type LaunchOptions<T extends BrowserTransport> = {
   bridgeEntry: string | URL
 }
 
-export async function startMcpApp<T extends BrowserTransport>({ publishedHost, title, modules, launchers, resourceUris = [], uiPath,
+export async function startMcpApp<T extends BrowserTransport>({ publishedHost, title, modules, launcher, resourceUris = [], uiPath,
   Client, StdioClientTransport, rolldown, bridgeEntry }: LaunchOptions<T>) {
   if (!publishedHost) throw new Error("Pass the path to the published Epic.Mcp.Host.dll.")
   if (uiPath && !isAbsolute(uiPath)) throw new Error("The UI override must be an absolute HTML path.")
@@ -118,10 +118,9 @@ export async function startMcpApp<T extends BrowserTransport>({ publishedHost, t
   try {
     await client.connect(transport)
     const { tools } = await client.listTools()
-    const launch = launchers.find(candidate => tools.some(tool => tool.name === candidate.name))
-    const open = tools.find(tool => tool.name === launch?.name)
+    const open = tools.find(tool => tool.name === launcher.name)
     const uri = record(open?._meta?.ui)?.resourceUri
-    if (!launch || typeof uri !== "string" || !uri.startsWith("ui://")) {
+    if (typeof uri !== "string" || !uri.startsWith("ui://")) {
       throw new Error("The published server did not advertise " + title + ".")
     }
     const allowedTools = new Set(tools.filter(tool => {
@@ -184,7 +183,7 @@ export async function startMcpApp<T extends BrowserTransport>({ publishedHost, t
 
         const params = record(await readJson(request))
         let result
-        if (request.url === "/launch") result = await client.callTool({ name: launch.name, arguments: launch.arguments ?? {} })
+        if (request.url === "/launch") result = await client.callTool({ name: launcher.name, arguments: launcher.arguments ?? {} })
         else if (request.url === "/tool" && typeof params?.name === "string" && allowedTools.has(params.name)) {
           result = await client.callTool({ name: params.name, arguments: record(params.arguments) ?? {} })
         } else if (request.url === "/resource" && typeof params?.uri === "string" && resourceUris.includes(params.uri)) {

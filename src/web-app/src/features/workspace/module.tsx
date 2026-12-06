@@ -42,7 +42,8 @@ function WorkspaceChanges({ workspace, gateway }: { workspace: WorkspaceIdentity
 }
 
 export const workspaceFeature: EpicFeature = {
-  view: "workspace", title: "Workspace", home,
+  view: "workspace", title: "Workspace", home, usesWorkspaceEntry: true,
+  showsNavigation: context => context.workspaceEntry?.mode !== "setup",
   pages: [
     page(changesRoute, { nav: { label: "Changes", href: home } }, (_, context) => <WorkspacePage context={context} />),
     page(settingsRoute, { nav: { label: "Settings", href: settings }, workspaceDestination: settings }, (_, context) => <WorkspacePage context={context} showSettings />),

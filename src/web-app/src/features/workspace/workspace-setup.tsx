@@ -1,5 +1,4 @@
-import { DraftGuard } from "@epic/web-ui/chrome/leave-guard"
-import { flushSync } from "react-dom"
+import { DraftMarker, useDraft } from "@epic/web-ui/chrome/leave-guard"
 import { useToolRead } from "@epic/web-ui/tool-read"
 import { href } from "@epic/web-ui/router"
 import { changesRoute } from "./routes"
@@ -11,9 +10,8 @@ import { Card, CardContent } from "@epic/web-ui/components/card"
 import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle, DialogTrigger } from "@epic/web-ui/components/dialog"
 import { Input } from "@epic/web-ui/components/input"
 import { Label } from "@epic/web-ui/components/label"
-import type { WorkspaceEntry } from "@epic/web-ui/contracts"
+import type { WorkspaceEntry, WorkspaceIdentity } from "@epic/web-ui/contracts"
 import type { WorkspaceRepositoryDraft, WorkspaceSetupGateway } from "./workspace-tools"
-import type { WorkspaceIdentity } from "../../lib/workspace-gateway"
 
 function WorkspaceFlask() {
   return (
@@ -35,10 +33,16 @@ function WorkspaceFlask() {
 function RepositoryFolderPicker({ gateway, onSelect }: { gateway: WorkspaceSetupGateway; onSelect: (path: string) => void }) {
   const [request, setRequest] = useState<{ path?: string }>({})
   const [address, setAddress] = useState("")
-  const { data: listing, error, status, reload } = useToolRead(["workspace_browse_folders", request.path],
+  const [lastListing, setLastListing] = useState<Awaited<ReturnType<WorkspaceSetupGateway["browseFolders"]>>>()
+  const { data, error, status, reload } = useToolRead(["workspace_browse_folders", request.path],
     signal => gateway.browseFolders(request.path, signal))
   const loading = status === "idle" || status === "loading"
-  useEffect(() => { if (listing) setAddress(listing.path) }, [listing])
+  const listing = data ?? lastListing
+  useEffect(() => {
+    if (!data) return
+    setLastListing(data)
+    setAddress(data.path)
+  }, [data])
 
   function navigate(path: string) {
     if (path === request.path) reload()
@@ -70,7 +74,7 @@ function RepositoryFolderPicker({ gateway, onSelect }: { gateway: WorkspaceSetup
         {error && <p role="alert" className="text-sm text-destructive">{error.message}</p>}
       </div>
       <DialogFooter>
-        <Button type="button" disabled={loading || !parent || !!error} onClick={() => { if (listing) onSelect(listing.path) }}
+        <Button type="button" disabled={loading || !parent} onClick={() => { if (listing) onSelect(listing.path) }}
           className="bg-action text-action-foreground hover:bg-action/90">Use this folder</Button>
       </DialogFooter>
     </DialogContent>
@@ -108,6 +112,7 @@ export function WorkspaceSetup({ entry, gateway, holdSelection, onOpenWorkspace,
   }
 
   const hasDraft = !savedWorkspace && Boolean(name.trim() || repositories.length)
+  const setDraftActive = useDraft("Workspace setup", hasDraft)
   const complete = Boolean(name.trim()) && repositories.every(repository => repository.name.trim() && repository.shortKey.trim())
 
   function updateRepository(path: string, change: Partial<Pick<WorkspaceRepositoryDraft, "name" | "shortKey">>) {
@@ -123,11 +128,9 @@ export function WorkspaceSetup({ entry, gateway, holdSelection, onOpenWorkspace,
       const workspace = await holdSelection(gateway.launchWorkspace(entry.draftId, name.trim(), repositories.map(repository => ({
         ...repository, name: repository.name.trim(), shortKey: repository.shortKey.trim(),
       }))))
-      // The saved draft must leave the guard before the switch reads it.
-      flushSync(() => {
-        setSavedWorkspace(workspace)
-        onWorkspaceRegistered(workspace)
-      })
+      setDraftActive(false)
+      setSavedWorkspace(workspace)
+      onWorkspaceRegistered(workspace)
       if (visible.current) await onOpenWorkspace(workspace)
     } catch (failure) {
       setError(failure instanceof Error ? failure.message : "Epic could not launch the workspace.")
@@ -138,7 +141,7 @@ export function WorkspaceSetup({ entry, gateway, holdSelection, onOpenWorkspace,
 
   return (
     <div className="workspace-setup relative flex flex-col items-center px-5 pt-[clamp(3.5rem,8vh,6.5rem)] pb-8 text-foreground">
-      <DraftGuard label="Workspace setup" dirty={hasDraft} />
+      <DraftMarker label="Workspace setup" dirty={hasDraft} />
       <header className="w-full text-center">
         <p aria-label="Epic Prompt Builder" className="font-brand leading-none font-normal text-foreground [font-synthesis:none] [text-shadow:0_5px_var(--border)]">
           <span aria-hidden="true" className="block text-6xl sm:text-[5.5rem]">EPIC</span>

@@ -5,7 +5,7 @@ import { ChevronsUpDown } from "lucide-react"
 import { Button } from "@epic/web-ui/components/button"
 import { Input } from "@epic/web-ui/components/input"
 import { nextCommitIndex } from "./repository-changes"
-import type { RepositoryCommit, WorkspaceChangesGateway } from "../../lib/workspace-gateway"
+import type { RepositoryCommit, WorkspaceChangesGateway } from "./workspace-contracts"
 import { cn } from "@epic/web-ui/utils"
 
 export function CommitCombobox({ gateway, repositoryId, value, onSelect }: {

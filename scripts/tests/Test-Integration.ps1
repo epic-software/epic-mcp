@@ -60,16 +60,16 @@ try {
   Invoke-Logged 'execution' 'dotnet' @('test', '--project', $project, '-c', $Configuration, '--no-build',
     '--report-trx', '--results-directory', $resultRoot, '--results-directory-layout', 'per-module')
   Invoke-Logged 'wire-contract-captures' 'dotnet' @('test', '--project', 'tests/Epic.ContractTests/Epic.ContractTests.csproj',
-    '-c', $Configuration, '--treenode-filter', '/*/*/*Wire*Tests/*')
+    '-c', $Configuration)
   Invoke-Logged 'wire-unit-captures' 'dotnet' @('test', '--project', 'tests/Epic.UnitTests/Epic.UnitTests.csproj',
-    '-c', $Configuration, '--treenode-filter', '/*/*/Finding*ToolTests/*')
+    '-c', $Configuration)
   $fixtureRoot = Join-Path $repository 'tests/Payloads'
   $fixtures = @(Get-ChildItem -LiteralPath $fixtureRoot -Recurse -Filter '*.json' -File | ForEach-Object {
     [IO.Path]::GetRelativePath($fixtureRoot, $_.FullName).Replace('\', '/')
   })
   $captures = @(Get-ChildItem -LiteralPath $env:EPIC_WEB_PAYLOAD_CAPTURE_DIR -Filter '*.log' -File | Get-Content | Sort-Object -Unique)
   $missing = @($fixtures | Where-Object { $_ -cnotin $captures })
-  if ($missing.Count) { throw ('Wire fixtures without a capture: ' + ($missing -join ', ')) }
+  if ($missing.Count) { throw ('Wire fixtures without a capture from the Process, Contract, and Unit suites: ' + ($missing -join ', ')) }
   $status = 'passed'
 }
 catch {

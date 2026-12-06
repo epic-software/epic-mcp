@@ -14,6 +14,6 @@ export function enabledViews(enabled: readonly ViewId[], available: Readonly<Rec
     const view = features.filter(feature => feature.view === id)
       .map(feature => ({ ...feature, enabled: !feature.requires || available[feature.requires] }))
     const home = view.find(feature => feature.home && feature.title)
-    return home?.home && home.title ? [{ id, title: home.title, home: home.home, features: view }] : []
+    return home?.home && home.title ? [{ id, title: home.title, home: home.home, usesWorkspaceEntry: home.usesWorkspaceEntry, showsNavigation: home.showsNavigation, features: view }] : []
   })
 }

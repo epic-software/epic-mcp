@@ -1,7 +1,7 @@
 import type { ToolBridge } from "@epic/web-ui/tools"
 import type { WorkspaceIdentity } from "@epic/web-ui/contracts"
-import type { RepositoryFolderListing, WorkspaceChangesGateway } from "../../lib/workspace-gateway.ts"
-import { repositoryChangeList, repositoryCommits, repositoryFolderListing, repositoryPatch, workspaceIdentity } from "../../lib/workspace-payloads.ts"
+import type { RepositoryFolderListing, WorkspaceChangesGateway } from "./workspace-contracts.ts"
+import { repositoryChangeList, repositoryCommits, repositoryFolderListing, repositoryPatch, workspaceIdentity } from "./workspace-payloads.ts"
 import { workspaceToolClient } from "../../lib/workspace-tool-client.ts"
 
 export interface WorkspaceRepositoryDraft {

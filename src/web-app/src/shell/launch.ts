@@ -1,4 +1,4 @@
-import type { ViewId } from "@epic/web-ui/router"
+import { isViewId, type ViewId } from "@epic/web-ui/router"
 import { PayloadMismatch } from "@epic/web-ui/payload"
 import { toolResultMessage, type ToolResult } from "@epic/web-ui/tools"
 import type { WorkspaceContext, WorkspaceIdentity, WorkspaceEntry } from "@epic/web-ui/contracts"
@@ -71,21 +71,22 @@ function workspaceEntry(value: unknown): WorkspaceEntry {
  */
 export const launchParsers = { workspace_open: workspaceEntry }
 
-function isViewId(value: unknown): value is ViewId {
-  return typeof value === "string" && /^[a-z][a-z0-9-]*$/.test(value)
+function launchCapabilities(data: Record<string, unknown> | undefined): Pick<EpicLaunch, "reviewsAvailable" | "canLinkWorkspaces"> | undefined {
+  if (typeof data?.reviewsAvailable !== "boolean" || typeof data.canLinkWorkspaces !== "boolean") return
+  return { reviewsAvailable: data.reviewsAvailable, canLinkWorkspaces: data.canLinkWorkspaces }
 }
 
 export function readEpicLaunch(value: unknown): EpicLaunch | undefined {
   const data = asRecord(value)
+  const capabilities = launchCapabilities(data)
+  if (!capabilities || !data) return
   if (!Array.isArray(data?.enabledModules)) {
     const workspaceEntry = readWorkspaceEntry(data)
-    if (workspaceEntry) return { enabledModules: ["workspace"], module: "workspace", workspaceEntry, workspaces: workspaceEntry.workspaces, reviewsAvailable: workspaceEntry.reviewsAvailable, canLinkWorkspaces: workspaceEntry.canLinkWorkspaces }
+    if (workspaceEntry) return { enabledModules: ["workspace"], module: "workspace", workspaceEntry, workspaces: workspaceEntry.workspaces, ...capabilities }
     return
   }
 
   const enabledModules = data.enabledModules.filter(isViewId)
-  if (typeof data.reviewsAvailable !== "boolean" || typeof data.canLinkWorkspaces !== "boolean") return
-  const capabilities = { reviewsAvailable: data.reviewsAvailable, canLinkWorkspaces: data.canLinkWorkspaces }
   if (enabledModules.length === 0) return { enabledModules, module: null, ...capabilities }
   if (!isViewId(data.module) || !enabledModules.includes(data.module)) return
   const workspaceEntry = readWorkspaceEntry(data.workspaceEntry)
@@ -98,7 +99,7 @@ export function readEpicLaunch(value: unknown): EpicLaunch | undefined {
     workspaceContext: workspaceContext(data.workspaceContext),
     workspaceId: typeof data.workspaceId === "string" ? data.workspaceId : undefined,
     selectionSource: data.selectionSource === "project" || data.selectionSource === "thread" || data.selectionSource === "explicit"
-      ? data.selectionSource : "workspaceError" in data && typeof data.workspaceId === "string" ? "explicit" : undefined,
+      ? data.selectionSource : undefined,
   }
 }
 

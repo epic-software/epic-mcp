@@ -13,6 +13,8 @@ export const findingRoute = route("workspace", "review/findings/:id")
 export const archiveFindingRoute = route("workspace", "review/archive/findings/:id")
 export const flagRoute = route("workspace", "review/flags/:id")
 
+export const collectionRoutes = { findings: reviewRoute, flags: flagsRoute, archive: archiveRoute } satisfies Record<ReviewCollection, typeof reviewRoute | typeof flagsRoute | typeof archiveRoute>
+
 export const repositoriesHref = href(repositoriesRoute, {})
 export const reviewHref = href(reviewRoute, {})
 
@@ -23,8 +25,8 @@ export type ReviewLocation =
 
 export function reviewPages(render: (location: ReviewLocation, context: PageContext) => ReactNode) {
   const options = { needsWorkspace: true }
-  const flags = href(flagsRoute, {})
-  const archive = href(archiveRoute, {})
+  const flags = href(collectionRoutes.flags, {})
+  const archive = href(collectionRoutes.archive, {})
   return [
     page(repositoriesRoute, { ...options, nav: { label: "Repositories", href: repositoriesHref }, workspaceDestination: repositoriesHref }, render,
       (): ReviewLocation => ({ page: "repositories" })),
@@ -32,11 +34,11 @@ export function reviewPages(render: (location: ReviewLocation, context: PageCont
       ({ repositoryId, provider, organization, nativeRepositoryId, reference }): ReviewLocation => ({
         page: "pull-request", repositoryId, identity: { repository: { provider, organization, nativeRepositoryId }, reference },
       })),
-    page(reviewRoute, { ...options, nav: { label: "Review", href: reviewHref }, workspaceDestination: reviewHref }, render,
+    page(collectionRoutes.findings, { ...options, nav: { label: "Review", href: reviewHref }, workspaceDestination: reviewHref }, render,
       (): ReviewLocation => ({ page: "review", collection: "findings", record: null })),
-    page(flagsRoute, { ...options, workspaceDestination: flags }, render,
+    page(collectionRoutes.flags, { ...options, workspaceDestination: flags }, render,
       (): ReviewLocation => ({ page: "review", collection: "flags", record: null })),
-    page(archiveRoute, { ...options, workspaceDestination: archive }, render,
+    page(collectionRoutes.archive, { ...options, workspaceDestination: archive }, render,
       (): ReviewLocation => ({ page: "review", collection: "archive", record: null })),
     page(findingRoute, { ...options, workspaceDestination: reviewHref }, render,
       ({ id }): ReviewLocation => ({ page: "review", collection: "findings", record: { kind: "Finding", id } })),

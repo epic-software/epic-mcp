@@ -1,6 +1,11 @@
 import { useSyncExternalStore } from "react"
 
-export type ViewId = string
+export const viewIds = ["workspace", "index", "designer"] as const
+export type ViewId = typeof viewIds[number]
+
+export function isViewId(value: unknown): value is ViewId {
+  return viewIds.some(id => id === value)
+}
 type PathKey<Path extends string> = Path extends `${infer First}/${infer Rest}` ? PathKey<First> | PathKey<Rest>
   : Path extends `:${infer Key}` ? Key : never
 export type Route<View extends ViewId = ViewId, Path extends string = string> = Readonly<{ view: View; path: Path }>
@@ -44,7 +49,8 @@ export function match<P extends Route>(page: P, hash: string): RouteParams<P> | 
 }
 
 export function routeView(hash: string) {
-  return /^#\/([^/]+)(?:\/|$)/.exec(hash)?.[1]
+  const id = /^#\/([^/]+)(?:\/|$)/.exec(hash)?.[1]
+  return isViewId(id) ? id : undefined
 }
 
 export function navigateHash(hash: string, replace = false) {

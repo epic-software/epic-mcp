@@ -50,6 +50,33 @@ public sealed class WorkspaceAppTests
     }
 
     [Test]
+    public async Task OpenEpic_UnreadableContextBindings_PreservesTheChatContext(CancellationToken cancellationToken)
+    {
+        await using ServerProcess server = await ServerProcess.StartAsync("workspace,index", seedCatalog: true, capabilities: ServerProcess.AppsClient);
+        string database = Path.ChangeExtension(server.ShutdownPath, ".db");
+        await using var connection = new SqliteConnection(new SqliteConnectionStringBuilder { DataSource = database }.ToString());
+        await connection.OpenAsync(cancellationToken);
+        await using SqliteCommand command = connection.CreateCommand();
+        command.CommandText = "ALTER TABLE WorkspaceContextBindings RENAME TO UnavailableBindings";
+        await command.ExecuteNonQueryAsync(cancellationToken);
+
+        var arguments = new Dictionary<string, object?>
+        {
+            ["context"] = new { authority = "wire-tests", threadId = "thread-17" },
+        };
+        CallToolResult recovered = await server.Client.CallToolAsync("epic_open", arguments, cancellationToken: cancellationToken);
+        CallToolResult unavailable = await server.Client.CallToolAsync("workspace_open", arguments, cancellationToken: cancellationToken);
+
+        await Assert.That(recovered.IsError).IsNotEqualTo(true);
+        JsonElement launch = recovered.StructuredContent!.Value;
+        await Assert.That(launch.GetProperty("workspaceContext").GetProperty("threadId").GetString()).IsEqualTo("thread-17");
+        await Assert.That(launch.GetProperty("workspaces").GetArrayLength()).IsEqualTo(1);
+        await Assert.That(unavailable.IsError).IsTrue();
+        await Assert.That(unavailable.Content.OfType<TextContentBlock>().Single().Text)
+            .IsEqualTo(launch.GetProperty("workspaceError").GetString());
+    }
+
+    [Test]
     public async Task HttpUi_UsesOnlyTheValidatedListener(CancellationToken cancellationToken)
     {
         // Arrange
