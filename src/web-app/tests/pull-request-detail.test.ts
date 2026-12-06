@@ -2,6 +2,7 @@ import assert from "node:assert/strict"
 import { test } from "node:test"
 import { pullRequestDetailFixture } from "./pull-request-detail-fixture.ts"
 import { lineTotals, parsePullRequestRoute, pullRequestHref, pullRequestReviewState, reviewerVote } from "../src/features/reviews/pull-request-detail.ts"
+import { repositoriesHref } from "../src/features/reviews/routes.ts"
 
 test("pull request routes preserve provider repository identities and opaque references", () => {
   const { identity } = pullRequestDetailFixture().summary
@@ -10,8 +11,16 @@ test("pull request routes preserve provider repository identities and opaque ref
     const href = pullRequestHref("a/b with spaces", selected)
     assert.deepEqual(parsePullRequestRoute(href), { repositoryId: "a/b with spaces", identity: selected })
   }
-  for (const route of ["repositories/a/pull-requests/42", "repositories/%zz/pull-requests/ado/team/repo/ref", "repositories/a/pull-requests/ado/team/%20/ref", "repositories/a/pull-requests/ado/team/repo/ref/extra"])
-    assert.equal(parsePullRequestRoute(route), null)
+  const pullRequests = `${repositoriesHref}/a/pull-requests`
+  for (const route of [
+    `${pullRequests}/42`,
+    `${repositoriesHref}/%E0%A4%A/pull-requests/ado/team/repo/ref`,
+    `${repositoriesHref}//pull-requests/ado/team/repo/ref`,
+    `${pullRequests}/ado/team/%20/ref`,
+    `${pullRequests}/ado/team/repo/%20%09`,
+    `${pullRequestHref("a", identity)}/extra`,
+  ])
+    assert.equal(parsePullRequestRoute(route), null, route)
 })
 
 test("required reviewer decisions remain pending even when every check has passed", () => {
