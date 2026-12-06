@@ -1,6 +1,7 @@
 import { useState } from "react"
 import { IndexApp } from "../../../src/features/index/index-app.tsx"
 import { createIndexGateway, type IndexGateway } from "../../../src/features/index/gateway.ts"
+import type { IndexRoute } from "../../../src/features/index/index-navigation.ts"
 import { catalog, index, workspace } from "./index-data"
 
 export interface UploadOptions {
@@ -66,7 +67,8 @@ function createUploadFixture(options: UploadOptions) {
 
 export function Upload({ options }: { options: UploadOptions }) {
   const [{ uploadGateway, operations }] = useState(() => createUploadFixture(options))
-  return <><IndexApp gateway={uploadGateway} workspaceScope={scope} route={{}} onRoute={() => {}} /><button type="button" onClick={() =>
+  const [route, setRoute] = useState<IndexRoute>({})
+  return <><IndexApp gateway={uploadGateway} workspaceScope={scope} route={route} onRoute={setRoute} /><button type="button" onClick={() =>
     document.querySelector("output")!.textContent = JSON.stringify(operations())}>Inspect uploads</button>
     <output aria-label="Upload operations" /></>
 }

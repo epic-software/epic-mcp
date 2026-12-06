@@ -3,14 +3,14 @@ import type { EpicBridge } from "@epic/web-ui/contracts"
 import { createIndexGateway } from "./gateway"
 import { createMermaidRenderer } from "@epic/web-ui/diagram-renderer"
 import { IndexDiagramRenderer, IndexLinkOpener } from "./index-markdown"
-import { IndexApp, type IndexAppRoute } from "./index-app"
-import type { IndexLocation } from "./index-navigation"
+import { IndexApp } from "./index-app"
+import type { IndexRoute } from "./index-navigation"
 
 export function ConnectedIndex({ app, workspaceId, route, onRoute }: {
   app: EpicBridge
   workspaceId?: string
-  route: IndexAppRoute
-  onRoute: (location: IndexLocation) => void
+  route: IndexRoute
+  onRoute: (route: IndexRoute) => void
 }) {
   const workspaceScope = useMemo(() => workspaceId ? { id: workspaceId } : undefined, [workspaceId])
   const gateway = useMemo(() => createIndexGateway(app), [app])

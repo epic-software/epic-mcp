@@ -12,7 +12,7 @@ import { Label } from "@epic/web-ui/components/label"
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@epic/web-ui/components/select"
 import { Textarea } from "@epic/web-ui/components/textarea"
 
-import { indexDestination, indexKey, indexView, type IndexCatalog, type IndexDocument, type IndexLocation, type KnowledgeIndex } from "./index-navigation"
+import { indexDestination, indexKey, indexLocation, indexRoute, indexView, type IndexCatalog, type IndexDocument, type IndexLocation, type IndexRoute, type KnowledgeIndex } from "./index-navigation"
 
 import { type IndexGateway } from "./gateway"
 import { IndexLayout } from "./index-layout"
@@ -45,13 +45,15 @@ function DocumentReader({ index, document, gateway }: { index: KnowledgeIndex; d
   </article>
 }
 
-export type IndexAppRoute = { shortKey?: string; sources?: boolean; documentId?: string }
+function routeKey(workspaceId: string | undefined, { shortKey, sources, documentId }: IndexRoute) {
+  return JSON.stringify([workspaceId ?? null, shortKey ?? null, Boolean(sources), documentId ?? null])
+}
 
 export function IndexApp({ gateway, workspaceScope, route, onRoute }: {
   gateway: IndexGateway
   workspaceScope?: { id: string }
-  route: IndexAppRoute
-  onRoute: (location: IndexLocation) => void
+  route: IndexRoute
+  onRoute: (route: IndexRoute) => void
 }) {
   const { call: callIndex } = gateway
   const [{ catalog, loadError }, setCatalogState] = useState<{ catalog?: IndexCatalog; loadError?: string }>({})
@@ -60,18 +62,10 @@ export function IndexApp({ gateway, workspaceScope, route, onRoute }: {
   function updateCatalog(update: (current: IndexCatalog) => IndexCatalog) {
     setCatalogState(current => current.catalog ? { ...current, catalog: update(current.catalog) } : current)
   }
-  const scopeLocation: IndexLocation = workspaceScope
-    ? route.shortKey ? route.sources
-      ? { view: "sources", key: workspaceScope.id + "/" + route.shortKey, documentId: route.documentId }
-      : { view: "index", key: workspaceScope.id + "/" + route.shortKey }
-      : { view: "workspace", workspaceId: workspaceScope.id }
-    : { view: "home" }
-  const routeKey = JSON.stringify(route)
-  const [{ location, visit, scope, ownerId, hashKey }, setNavigation] = useState<{
-    location: IndexLocation; visit: number; scope?: { id: string }; ownerId?: string; hashKey?: string
-  }>({
-    location: scopeLocation, visit: 0, scope: workspaceScope, ownerId: workspaceScope?.id, hashKey: routeKey,
-  })
+  // The route is the only source of the Index location. `visit` remounts the dossier panel for each navigation.
+  const shownKey = routeKey(workspaceScope?.id, route)
+  const [{ location, visit, key }, setShown] = useState(() => ({ location: indexLocation(route, workspaceScope?.id), visit: 0, key: shownKey }))
+  const [ownerId, setOwnerId] = useState(workspaceScope?.id)
   const [action, setAction] = useState<Action>()
   const [editingDossier, setEditingDossier] = useState(false)
   const [dossierUploads, setDossierUploads] = useState<ReadonlyMap<string, DossierUploadDraft>>(() => new Map())
@@ -87,8 +81,8 @@ export function IndexApp({ gateway, workspaceScope, route, onRoute }: {
   }
 
   const hasDraft = editingDossier || Boolean(action) || dossierUploads.size > 0 || uploadRetries.size > 0
-  if ((scope !== workspaceScope || hashKey !== routeKey) && !editingDossier && !action) {
-    setNavigation({ location: scopeLocation, visit: visit + 1, scope: workspaceScope, ownerId: workspaceScope?.id, hashKey: routeKey })
+  if (key !== shownKey && !editingDossier && !action) {
+    setShown({ location: indexLocation(route, workspaceScope?.id), visit: visit + 1, key: shownKey })
   }
   const [workspaceId, setWorkspaceId] = useState("")
   const [uploadFolder, setUploadFolder] = useState("")
@@ -192,10 +186,12 @@ export function IndexApp({ gateway, workspaceScope, route, onRoute }: {
   function navigate(next: IndexLocation, chosenOwnerId?: string) {
     setEditingDossier(false)
     setUploadNotice("")
-    setNavigation((current) => ({
-      ...current, location: next, visit: current.visit + 1, ownerId: chosenOwnerId ?? current.ownerId,
-    }))
-    onRoute(next)
+    if (chosenOwnerId) setOwnerId(chosenOwnerId)
+    const nextRoute = indexRoute(next, workspaceScope?.id)
+    if (!nextRoute) return
+    // The same hash brings no route change, so reopen the view here.
+    if (routeKey(workspaceScope?.id, nextRoute) === shownKey) setShown(current => ({ ...current, visit: current.visit + 1 }))
+    else onRoute(nextRoute)
   }
 
   const toolbarBusy = busy || summarizing || Boolean(action)

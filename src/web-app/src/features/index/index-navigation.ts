@@ -15,11 +15,36 @@ export type IndexLocation =
   | { view: "index"; key: string }
   | { view: "sources"; key: string; documentId?: string }
 
+/** The part of an Index location the hash holds: the scoped workspace completes it. */
+export type IndexRoute = { shortKey?: string; sources?: boolean; documentId?: string }
+
 export type IndexDestination = "workspace" | "index" | "upload"
 type IndexCrumb = { title: string; destination?: IndexDestination }
 
-export function indexKey(index: KnowledgeIndex) {
+export function indexKey(index: Pick<KnowledgeIndex, "workspaceId" | "shortKey">) {
   return index.workspaceId + "/" + index.shortKey
+}
+
+export function parseIndexKey(key: string) {
+  const separator = key.indexOf("/")
+  return { workspaceId: key.slice(0, separator), shortKey: key.slice(separator + 1) }
+}
+
+export function indexLocation(route: IndexRoute, workspaceId: string | undefined): IndexLocation {
+  if (!workspaceId) return { view: "home" }
+  if (!route.shortKey) return { view: "workspace", workspaceId }
+  const key = indexKey({ workspaceId, shortKey: route.shortKey })
+  if (!route.sources) return { view: "index", key }
+  return route.documentId ? { view: "sources", key, documentId: route.documentId } : { view: "sources", key }
+}
+
+/** The route of a location, or undefined for an index that the scoped workspace does not own. */
+export function indexRoute(location: IndexLocation, workspaceId: string | undefined): IndexRoute | undefined {
+  if (location.view === "home" || location.view === "workspace") return {}
+  const { workspaceId: owner, shortKey } = parseIndexKey(location.key)
+  if (owner !== workspaceId || !shortKey) return undefined
+  if (location.view === "index") return { shortKey }
+  return location.documentId ? { shortKey, sources: true, documentId: location.documentId } : { shortKey, sources: true }
 }
 
 export function indexDocuments(catalog: IndexCatalog, index: KnowledgeIndex) {

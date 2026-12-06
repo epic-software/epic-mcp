@@ -1,6 +1,8 @@
 import assert from "node:assert/strict"
 import { test } from "node:test"
-import { indexDestination, indexDocuments, indexKey, indexView, type IndexCatalog } from "../src/features/index/index-navigation.ts"
+import { routeView } from "@epic/web-ui/router"
+import { indexDestination, indexDocuments, indexKey, indexLocation, indexRoute, indexView, type IndexCatalog, type IndexLocation } from "../src/features/index/index-navigation.ts"
+import { indexHref, matchIndexRoute } from "../src/features/index/routes.ts"
 
 const research = { workspaceId: "team", shortKey: "research", title: "Research", description: "" }
 const operations = { ...research, shortKey: "operations", title: "Operations" }
@@ -83,4 +85,26 @@ test("source breadcrumbs return to the owning index or its upload view", () => {
   assert.equal(workspace.index, undefined)
   assert.deepEqual(workspace.indexes, [research, operations])
   assert.deepEqual(workspace.dossierIndexes, [research, operations])
+})
+
+test("Index locations of the scoped workspace round-trip through the Index routes", () => {
+  const locations: IndexLocation[] = [
+    { view: "workspace", workspaceId: "team" },
+    { view: "index", key: indexKey(research) },
+    { view: "sources", key: indexKey(research) },
+    { view: "sources", key: indexKey(research), documentId: "a/b" },
+  ]
+  for (const location of locations) {
+    const route = indexRoute(location, "team")
+    assert.ok(route, location.view)
+    const hash = indexHref(route)
+    assert.equal(routeView(hash), "index", hash)
+    assert.deepEqual(matchIndexRoute(hash), route, hash)
+    assert.deepEqual(indexLocation(route, "team"), location, hash)
+  }
+  assert.deepEqual(indexRoute({ view: "home", preferredWorkspaceId: "other" }, "team"), {})
+  assert.equal(indexRoute(indexDestination("index", otherResearch), "team"), undefined)
+  assert.deepEqual(indexLocation({ shortKey: "research" }, undefined), { view: "home" })
+  assert.equal(matchIndexRoute("#/index/research/extra"), undefined)
+  assert.equal(matchIndexRoute("#/designer/research"), undefined)
 })
