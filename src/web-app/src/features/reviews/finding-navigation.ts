@@ -253,6 +253,17 @@ export function groupReviewRows(
     : result
 }
 
+/** The ids of one record kind in the order the filtered and grouped list shows them. Previous and Next follow this order. */
+export function listedRecordIds(
+  rows: readonly ReviewRowViewModel[],
+  filters: ReviewFilters,
+  grouping: ReviewGrouping,
+  kind: ReviewRecord["kind"],
+): string[] {
+  return groupReviewRows(filterReviewRows(rows, filters), grouping).flatMap(group => group.rows)
+    .filter(row => row.kind === kind).map(row => row.id)
+}
+
 export function formatReviewTimestamp(value: string): string | null {
   const date = new Date(value)
   if (Number.isNaN(date.getTime())) return null

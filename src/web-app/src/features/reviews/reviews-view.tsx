@@ -11,7 +11,7 @@ import { pullRequestHref, pullRequestKey } from "./pull-request-detail"
 import type { PullRequestSelection } from "./pull-request-loading"
 import { ReviewDetailNavigation, ReviewPage } from "./review-page"
 import { useReviewFindings } from "./use-review-findings"
-import { collectionHref, emptyReviewFilters, filterReviewRows, findingDetail, flagDetail, groupReviewRows, parseReviewRoute, reviewRepositoryName, reviewRows } from "./finding-navigation"
+import { collectionHref, emptyReviewFilters, findingDetail, flagDetail, listedRecordIds, parseReviewRoute, reviewRepositoryName, reviewRows } from "./finding-navigation"
 import { repositoriesHref, reviewHref } from "./routes"
 import type { PullRequestIdentity, WorkspaceReviewGateway } from "../../lib/workspace-gateway"
 import type { ReviewCollection, ReviewGrouping } from "./findings"
@@ -28,12 +28,29 @@ type ReviewScopeProps = {
   setWorkspaceDestination?: PageContext["setWorkspaceDestination"]
 }
 
+/** The Flag list that Previous and Next follow while the reviewer moves between Flag pages. */
+type FlagVisit = { collection: ReviewCollection; ids: readonly string[] }
+
 function useReviewState({ hash, gateway, workspace, reviewsAvailable }: ReviewScopeProps) {
   const reviewRoute = parseReviewRoute(hash)
   const review = useReviewFindings(gateway, Boolean(reviewRoute && reviewsAvailable && workspace), reviewRoute?.record)
   const [reviewFilters, setReviewFilters] = useState(emptyReviewFilters)
   const [reviewGrouping, setReviewGrouping] = useState<ReviewGrouping>("severity")
-  return { review, reviewRoute, reviewFilters, setReviewFilters, reviewGrouping, setReviewGrouping }
+  const [flagVisit, setFlagVisit] = useState<FlagVisit>()
+  const record = reviewRoute?.record
+  const flag = record?.kind === "Flag" ? flagDetail(review.model, record.id) : null
+  // The scope sees every page of the view, so a visit ends on any page that is not a Flag, and starts from the list
+  // as it stands when a Flag page opens. A click that opens no page records nothing.
+  if (record?.kind !== "Flag") {
+    if (flagVisit) setFlagVisit(undefined)
+  } else if (flag && !flagVisit) {
+    // The visit keeps this order, so a verdict that moves the Flag to Archive leaves Previous and Next in place.
+    const collection = flag.decision ? "archive" : "flags"
+    const ids = listedRecordIds(reviewRows(review.model, collection), reviewFilters, reviewGrouping, "Flag")
+    if (ids.length) setFlagVisit({ collection, ids })
+  }
+  return { review, reviewRoute, reviewFilters, setReviewFilters, reviewGrouping, setReviewGrouping,
+    flagVisit: record?.kind === "Flag" ? flagVisit : undefined }
 }
 
 const ReviewScope = createContext<(ReviewScopeProps & { state: ReturnType<typeof useReviewState> }) | null>(null)
@@ -67,28 +84,18 @@ function ReviewContent({ hash, gateway, reviewsAvailable, setWorkspaceDestinatio
   state: ReturnType<typeof useReviewState>
   location: ReviewLocation
 }) {
-  const { review, reviewFilters, setReviewFilters, reviewGrouping, setReviewGrouping } = state
+  const { review, flagVisit, reviewFilters, setReviewFilters, reviewGrouping, setReviewGrouping } = state
   const reviewRoute = location.page === "review" ? location : null
   const record = reviewRoute?.record
   const findingId = record?.kind === "Finding" ? record.id : null
   const detail = findingId ? findingDetail(review.model, findingId) : null
   const flag = record?.kind === "Flag" ? flagDetail(review.model, record.id) : null
   const defaultFlagCollection = flag?.decision ? "archive" : "flags"
-  const flagVisit = record?.kind === "Flag" && review.visit?.kind === "Flag" ? review.visit : undefined
   const reviewCollection = findingId && review.model.archivedFindingIds.includes(findingId) ? "archive"
     : flagVisit?.collection ?? (flag ? defaultFlagCollection : reviewRoute?.collection ?? "findings")
-  const recordIds = flagVisit?.ids ?? (flag
-    ? groupReviewRows(filterReviewRows(reviewRows(review.model, reviewCollection), reviewFilters), reviewGrouping)
-      .flatMap(group => group.rows).filter(row => row.kind === "Flag").map(row => row.id)
-    : detail ? reviewRows(review.model, reviewCollection).filter(row => row.kind === "Finding").map(row => row.id) : [])
-  const { beginVisit, clearVisit } = review
+  const recordIds = flagVisit?.ids
+    ?? (detail ? reviewRows(review.model, reviewCollection).filter(row => row.kind === "Finding").map(row => row.id) : [])
   useEffect(() => { if (record) setWorkspaceDestination?.(hash, collectionHref(reviewCollection)) }, [hash, record, reviewCollection, setWorkspaceDestination])
-  useEffect(() => {
-    if (!record) clearVisit()
-  }, [record, clearVisit])
-  useEffect(() => {
-    if (flag && !flagVisit && recordIds.length) beginVisit({ kind: "Flag", collection: reviewCollection, ids: recordIds })
-  }, [flag, flagVisit, recordIds, reviewCollection, beginVisit])
 
   const pullRequestRoute = location.page === "pull-request" ? location : null
   const [pullRequestSelection, setPullRequestSelection] = useState<PullRequestSelection>()
@@ -131,7 +138,6 @@ function ReviewContent({ hash, gateway, reviewsAvailable, setWorkspaceDestinatio
     actions={record && recordIds.length > 0 && <ReviewDetailNavigation {...record} ids={recordIds} />}>
     <ReviewPage route={location} collection={reviewCollection} feed={review}
       listView={{ filters: reviewFilters, setFilters: setReviewFilters, grouping: reviewGrouping, setGrouping: setReviewGrouping }}
-      finding={detail} flag={flag} openLink={gateway.openExternalLink}
-      beginVisit={(kind, ids) => beginVisit({ kind, ids, collection: reviewCollection })} />
+      finding={detail} flag={flag} openLink={gateway.openExternalLink} />
   </Page>
 }

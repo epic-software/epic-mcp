@@ -24,7 +24,7 @@ export function useReviewFindings(gateway: ReviewGateway, enabled: boolean, reco
   const detailStatus = !record ? "idle" : state.selectedDetail.record?.id === id && state.selectedDetail.record?.kind === kind
     ? state.selectedDetail.status : "loading"
   return {
-    model, visit: state.visit, beginVisit: feed.beginVisit, clearVisit: feed.clearVisit,
+    model,
     detailStatus,
     overviewLoading: state.overview.status === "loading",
     loadError: state.overview.status === "failed",

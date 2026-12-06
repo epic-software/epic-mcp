@@ -92,7 +92,6 @@ export function createReviewFeed(gateway: ReviewGateway) {
     readFindingIssueTarget,
     openFindingIssue: issues.publish,
     readIssueAttempts,
-    beginVisit: state.beginVisit, clearVisit: state.clearVisit,
     getSnapshot: state.getSnapshot,
     subscribe: state.subscribe,
   }

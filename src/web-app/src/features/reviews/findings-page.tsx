@@ -79,6 +79,7 @@ import {
   formatReviewTimestamp,
   groupReviewRows,
   findingDetail,
+  listedRecordIds,
   primaryCodeExcerpt,
   reviewRows,
   reviewPublicationStatus,
@@ -141,7 +142,6 @@ export function FindingsPage({
   onReadDetail,
   openLink,
   onPostComment,
-  beginVisit,
 }: {
   model: ReviewWorkspaceViewModel
   collection: ReviewCollection
@@ -152,7 +152,6 @@ export function FindingsPage({
   onReadDetail: (kind: "Finding", id: string, signal?: AbortSignal) => Promise<FindingCommentReceipt[] | undefined>
   openLink: (url: string) => Promise<void>
   onPostComment: (command: PostFindingComment) => Promise<FindingCommentReceipt>
-  beginVisit?: (kind: "Finding" | "Flag", ids: string[]) => void
 }) {
   const [columns, setColumns] = useState({
     location: true,
@@ -171,7 +170,7 @@ export function FindingsPage({
   const groups = groupReviewRows(filtered, grouping)
   const allCollapsed =
     groups.length > 0 && groups.every((group) => collapsed.has(group.key))
-  const navigationRows = groups.flatMap(group => group.rows).filter(row => row.kind === "Finding")
+  const navigationIds = listedRecordIds(rows, filters, grouping, "Finding")
   // A publication status change can filter the row out while its quickview still needs the history retry.
   const selectedRow = quickview ? rows.find(row => row.kind === "Finding" && row.id === quickview.id) : undefined
   const selectedDetail = selectedRow ? findingDetail(model, selectedRow.id) : null
@@ -190,9 +189,9 @@ export function FindingsPage({
       return attempts
     })
   }, [selectedId])
-  const selectedPosition = navigationRows.findIndex(row => row.id === selectedRow?.id)
-  const previousRow = navigationRows[selectedPosition - 1]
-  const nextRow = selectedPosition >= 0 ? navigationRows[selectedPosition + 1] : undefined
+  const selectedPosition = selectedId ? navigationIds.indexOf(selectedId) : -1
+  const previousId = selectedPosition > 0 ? navigationIds[selectedPosition - 1] : undefined
+  const nextId = selectedPosition >= 0 ? navigationIds[selectedPosition + 1] : undefined
   const activeFilters = [
     filters.severity,
     filters.repositoryId,
@@ -531,8 +530,7 @@ export function FindingsPage({
                                 variant="link"
                                 className="h-auto max-w-full justify-start p-0 text-left font-mono text-xs font-semibold whitespace-normal wrap-anywhere text-foreground"
                               >
-                                <a href={href} onClick={() => beginVisit?.(row.kind, groups.flatMap(group => group.rows)
-                                  .filter(item => item.kind === row.kind).map(item => item.id))}>{row.displayId ?? row.id}</a>
+                                <a href={href}>{row.displayId ?? row.id}</a>
                               </Button>
                             </div>
                             {reviewPublicationStatus(row) !== "Not posted" && (
@@ -668,16 +666,16 @@ export function FindingsPage({
           <SheetHeader className="gap-4 border-b p-6 pr-12">
             {selectedPosition >= 0 && (
               <nav aria-label="Finding navigation" className="flex flex-wrap items-center justify-between gap-2 border-b pb-4">
-                <Button size="sm" variant="outline" disabled={!previousRow}
-                  onClick={() => previousRow && setQuickview({ id: previousRow.id, mode: quickview?.mode ?? "summary" })}>
+                <Button size="sm" variant="outline" disabled={!previousId}
+                  onClick={() => previousId && setQuickview({ id: previousId, mode: quickview?.mode ?? "summary" })}>
                   <ChevronLeft />
                   Previous finding
                 </Button>
                 <span role="status" className="text-xs tabular-nums text-muted-foreground">
-                  {selectedPosition + 1} of {navigationRows.length} findings
+                  {selectedPosition + 1} of {navigationIds.length} findings
                 </span>
-                <Button size="sm" variant="outline" disabled={!nextRow}
-                  onClick={() => nextRow && setQuickview({ id: nextRow.id, mode: quickview?.mode ?? "summary" })}>
+                <Button size="sm" variant="outline" disabled={!nextId}
+                  onClick={() => nextId && setQuickview({ id: nextId, mode: quickview?.mode ?? "summary" })}>
                   Next finding
                   <ChevronRight />
                 </Button>

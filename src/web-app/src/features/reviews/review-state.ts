@@ -1,4 +1,3 @@
-import type { ReviewCollection } from "./findings.ts"
 import type { FindingCommentReceipt, FindingDetail, FindingIssueReceipt, FindingSummary, FlagDecisionAttempt, FlagDecisionReceipt, FlagDetail, ReviewRecord, ReviewSnapshot } from "./review-contracts.ts"
 
 export type ReadStatus = "idle" | "loading" | "ready" | "failed"
@@ -6,10 +5,7 @@ export type OverviewFailure = "initial" | "refresh" | "after-decision" | null
 export type Immutable<T> = T extends readonly (infer U)[] ? readonly Immutable<U>[]
   : T extends object ? { readonly [K in keyof T]: Immutable<T[K]> } : T
 
-export type ReviewVisit = { kind: "Finding" | "Flag"; collection: ReviewCollection; ids: readonly string[] }
-
 interface ReviewState {
-  visit?: ReviewVisit
   snapshot: ReviewSnapshot
   findingDetails: Record<string, FindingDetail>
   flagDetails: Record<string, FlagDetail>
@@ -155,8 +151,6 @@ export function createReviewState() {
   return {
     captureRead: () => observationVersion,
     captureCommentRead: () => commentVersion,
-    beginVisit: (visit: ReviewVisit) => update({ visit }),
-    clearVisit: () => { if (state.visit) update({ visit: undefined }) },
     getSnapshot: () => state as Immutable<ReviewState>,
     subscribe: (listener: () => void) => { listeners.add(listener); return () => { listeners.delete(listener) } },
     reset() {

@@ -70,14 +70,13 @@ export interface ReviewListView {
   setGrouping: (grouping: ReviewGrouping) => void
 }
 
-export function ReviewPage({ route, collection, feed, listView, finding, flag, openLink, beginVisit }: {
+export function ReviewPage({ route, collection, feed, listView, finding, flag, openLink }: {
   route: ReturnType<typeof parseReviewRoute>
   collection: ReviewCollection
   feed: ReviewPageFeed
   listView: ReviewListView
   finding?: FindingDetailViewModel | null
   flag: ReviewRowViewModel | null
-  beginVisit?: (kind: "Finding" | "Flag", ids: string[]) => void
   openLink: (url: string) => Promise<void>
 }) {
   const { model, detailStatus, overviewLoading, loadError, refreshFailedAfterDecision } = feed
@@ -99,7 +98,6 @@ export function ReviewPage({ route, collection, feed, listView, finding, flag, o
           onReadDetail={feed.readDetail}
           openLink={openLink}
           onPostComment={feed.postComment}
-          beginVisit={beginVisit}
         />
         {feed.hasMore && <div className="px-6 pb-6"><p className="mb-2 text-xs text-muted-foreground">Filters apply to loaded reviews.</p><Button disabled={overviewLoading} onClick={() => void feed.loadMore()}>Load more reviews</Button></div>}
       </div>
