@@ -3,7 +3,7 @@ import { test } from "node:test"
 import { createToolRead } from "@epic/web-ui/tool-read"
 import { ToolError } from "@epic/web-ui/tools"
 
-test("a superseded read cannot replace newer data or a local write", async () => {
+test("a superseded read cannot replace newer data", async () => {
   const read = createToolRead<string>()
   let late: (value: string) => void = () => {}
   let oldSignal: AbortSignal | undefined
@@ -16,8 +16,21 @@ test("a superseded read cannot replace newer data or a local write", async () =>
   late("old workspace")
   await previous
   assert.equal(read.getSnapshot().data, "new workspace")
-  read.update("saved result")
-  assert.equal(read.getSnapshot().data, "saved result")
+})
+
+test("a local write cancels a read in flight so its late reply cannot replace the write", async () => {
+  const read = createToolRead<string>()
+  let late: (value: string) => void = () => {}
+  let readSignal: AbortSignal | undefined
+  const pending = read.load(signal => {
+    readSignal = signal
+    return new Promise(resolve => { late = resolve })
+  })
+  read.update("saved")
+  assert.equal(readSignal?.aborted, true)
+  late("stale read")
+  await pending
+  assert.deepEqual(read.getSnapshot(), { status: "ready", data: "saved" })
 })
 
 test("a transient rejection can retain the latest data and reload can repair it", async () => {
