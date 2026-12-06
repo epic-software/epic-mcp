@@ -210,6 +210,23 @@ test("a contradictory link confirmation keeps the current workspace and pull req
   await expect(app.getByRole("heading", { name: /Retained pull request/ }).first()).toBeVisible()
 })
 
+test("the link confirmation explains the project default for a chat and for a project", async ({ page }) => {
+  await page.goto("/epic-app.html?view=workspace&reviews&twoWorkspaces&archiveFlag")
+  const app = page.frameLocator("iframe")
+  const workspaces = app.getByRole("combobox", { name: "Switch workspace" })
+  await expect(workspaces).toHaveText("Zulu")
+  await workspaces.click()
+  await app.getByRole("option", { name: "Alpha", exact: true }).click()
+  const chat = app.getByRole("dialog", { name: "Link Alpha?" })
+  await expect(chat).toContainText("Link this chat to the workspace. Also use it as the project default if the project has no default yet.")
+  await chat.getByRole("button", { name: "Cancel", exact: true }).click()
+  await app.getByRole("button", { name: "Set project default", exact: true }).click()
+  const project = app.getByRole("dialog", { name: "Link Zulu?" })
+  await expect(project).toContainText("Use this workspace as the project default. Existing chat exceptions will keep their linked workspace.")
+  await project.getByRole("button", { name: "Cancel", exact: true }).click()
+  await expect(workspaces).toHaveText("Zulu")
+})
+
 test("restoring a project default returns an archived Flag to Archive", async ({ page }) => {
   await page.goto("/epic-app.html?view=workspace&reviews&twoWorkspaces&archiveFlag")
   const app = page.frameLocator("iframe[title=Epic]")

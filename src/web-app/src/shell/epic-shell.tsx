@@ -61,13 +61,14 @@ function OpenedEpic({ launch, bridge, initialView, views, displayControl }: {
   const setWorkspaceDestination = useCallback((hash: string, destination: string) => {
     workspaceDestinations.current.set(hash, destination)
   }, [])
+  const linkContext = entry?.context ?? context
   const selection = useWorkspaceSelection({
     initial: {
       workspace: launch.workspaceEntry?.workspace ?? initialWorkspace(launch.workspaces, launch.workspaceId ?? launch.linkedWorkspaceId),
       source: launch.workspaceEntry?.selectionSource ?? (launch.workspaceId ? "explicit" : launch.linkedSource),
       opened: false, transition: { phase: "idle" },
     },
-    context: entry?.context ?? context,
+    context: linkContext,
     workspaces,
     gateway,
     guards: activeDrafts,
@@ -191,8 +192,10 @@ function OpenedEpic({ launch, bridge, initialView, views, displayControl }: {
         {transition.phase === "confirming" && <><DialogHeader>
           <DialogTitle>Link {transition.intent.workspace.name}?</DialogTitle>
           <DialogDescription>{transition.intent.scope === "project"
-            ? "Use this workspace as the project default."
-            : "Use this workspace by default when Epic opens in this chat."}</DialogDescription>
+            ? "Use this workspace as the project default. Existing chat exceptions will keep their linked workspace."
+            : linkContext?.projectId
+              ? "Link this chat to the workspace. Also use it as the project default if the project has no default yet."
+              : "Use this workspace by default when Epic opens in this chat."}</DialogDescription>
         </DialogHeader>
         {transition.message && <p role="alert" className="text-sm text-destructive">{transition.message}</p>}
         <DialogFooter className="flex-wrap">
