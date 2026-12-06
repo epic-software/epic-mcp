@@ -87,7 +87,9 @@ public sealed class RepositoryChangesTests(ApplicationHost host)
             value => WebPayload.Normalize(value, new Dictionary<string, string>
             {
                 [baseSha] = "1111111111111111111111111111111111111111",
-                [value[0].GetProperty("shortSha").GetString()!] = "1111111"
+                [value[0].GetProperty("shortSha").GetString()!] = "1111111",
+                // Git writes the commit time with the runner's time zone offset.
+                [value[0].GetProperty("committedAt").GetString()!] = "2026-01-01T00:00:00+00:00"
             }));
         string shortSha = commitPage[0].GetProperty("shortSha").GetString()!;
         await Assert.That(shortSha.Length).IsGreaterThan(0);

@@ -1,5 +1,6 @@
 using System.Text.Json;
 using System.Text.Json.Nodes;
+using System.Text.RegularExpressions;
 using ModelContextProtocol.Client;
 using ModelContextProtocol.Protocol;
 
@@ -8,7 +9,7 @@ namespace Epic.Testing;
 /// <summary>
 /// Compares the tool payload with the fixture consumed by the frontend parser.
 /// </summary>
-internal static class WebPayload
+internal static partial class WebPayload
 {
     private static readonly JsonSerializerOptions FixtureJson = new() { WriteIndented = true };
 
@@ -52,8 +53,9 @@ internal static class WebPayload
     }
 
     /// <summary>
-    /// Replaces known generated values and ISO timestamps so snapshots are portable across runs.
+    /// Replaces known generated values and the date and time of ISO timestamps so snapshots are portable across runs.
     /// </summary>
+    /// <remarks>A timestamp keeps its offset designator (Z, +00:00 or none), so a changed offset still fails the comparison.</remarks>
     internal static JsonElement Normalize(JsonElement payload, IReadOnlyDictionary<string, string> replacements)
     {
         JsonNode node = JsonNode.Parse(payload.GetRawText())!;
@@ -64,14 +66,17 @@ internal static class WebPayload
             {
                 value.ReplaceWith(JsonValue.Create(replacement));
             }
-            else if (original.Length >= 20 && original[10] == 'T' && value.TryGetValue(out DateTimeOffset _))
+            else if (Timestamp().Match(original) is { Success: true } timestamp)
             {
-                value.ReplaceWith(JsonValue.Create("2026-01-01T00:00:00+00:00"));
+                value.ReplaceWith(JsonValue.Create("2026-01-01T00:00:00" + timestamp.Groups["offset"].Value));
             }
         }
 
         return JsonSerializer.SerializeToElement(node);
     }
+
+    [GeneratedRegex(@"^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}(?:\.\d+)?(?<offset>Z|[+-]\d{2}:\d{2})?$", RegexOptions.CultureInvariant)]
+    private static partial Regex Timestamp();
 
     private static IEnumerable<JsonValue> DescendantStrings(JsonNode? node) => node switch
     {
