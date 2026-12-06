@@ -2,21 +2,14 @@ import { realpathSync } from "node:fs"
 import { createRequire } from "node:module"
 import { resolve } from "node:path"
 
-const sharedUi = ["@epic/web-ui/diagram-renderer", "src/web-ui/diagram-renderer.ts"]
-const consumers = [
-  ["src/web-app/src/main.tsx", [sharedUi]],
-]
+const entry = "src/web-app/src/main.tsx"
+const name = "@epic/web-ui/diagram-renderer"
 
-for (const [entry, packages] of consumers) {
-  const local = createRequire(resolve(entry))
-  for (const [name, source] of packages) {
-    try {
-      const installed = realpathSync(local.resolve(name))
-      const checkout = realpathSync(resolve(source))
-      if (installed !== checkout) throw new Error("resolved to " + installed)
-    } catch (error) {
-      console.error(entry + " cannot use checkout source for " + name + ". " + error.message)
-      process.exitCode = 1
-    }
-  }
+try {
+  const installed = realpathSync(createRequire(resolve(entry)).resolve(name))
+  const checkout = realpathSync(resolve("src/web-ui/diagram-renderer.ts"))
+  if (installed !== checkout) throw new Error("resolved to " + installed)
+} catch (error) {
+  console.error(entry + " cannot use checkout source for " + name + ". " + error.message)
+  process.exitCode = 1
 }

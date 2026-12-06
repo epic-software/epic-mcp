@@ -19,15 +19,11 @@ test("app-local copies from a per-app install invalidate an otherwise linked wor
   }
 
   const shared = ["@epic/web-ui", "./diagram-renderer", "diagram-renderer.ts"]
-  {
-    const source = "src/web-ui"
-    const definition = shared
-    const directory = join(checkout, source)
-    await createPackage(directory, ...definition)
-    const link = join(checkout, "node_modules", definition[0])
-    await mkdir(dirname(link), { recursive: true })
-    await symlink(directory, link, "junction")
-  }
+  const directory = join(checkout, "src/web-ui")
+  await createPackage(directory, ...shared)
+  const link = join(checkout, "node_modules/@epic/web-ui")
+  await mkdir(dirname(link), { recursive: true })
+  await symlink(directory, link, "junction")
 
   const invoke = () => spawnSync(process.execPath, [checker], { cwd: checkout, encoding: "utf8" })
   const healthy = invoke()
