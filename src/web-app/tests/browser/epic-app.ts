@@ -243,6 +243,7 @@ if (params.has("app")) {
   const heldLink = params.has("holdWorkspaceLink") ? release("release-workspace-link") : undefined
   const heldSettings = params.has("holdSettingsSave") ? release("release-settings-save") : undefined
   const heldReorder = params.has("holdScenarioOrder") ? release("release-scenario-order") : undefined
+  const heldScenarioSave = params.has("holdScenarioSave") ? release("release-scenario-save") : undefined
   const decision = params.has("holdFlagDecision") ? release("release-flag-decision") : undefined
   const flag = decision !== undefined ? { ...archivedFlag, status: "Raised", decision: null } : archivedFlag
   let failWorkspaceRead = params.has("failWorkspaceRead")
@@ -399,7 +400,7 @@ if (params.has("app")) {
         return { content: [], structuredContent: { scenarios: ordered } }
       }
     },
-    designer_scenario_save: (args) => {
+    designer_scenario_save: async (args) => {
       if (designScenarios) {
         const request = args?.request as {
           workspaceId: string; domainId: string; id: string; title: string; narrative: ScenarioNarrative;
@@ -419,6 +420,10 @@ if (params.has("app")) {
         if (previous) scenarios[scenarios.indexOf(previous)] = saved
         else scenarios.push(saved)
         if (params.has("multilineNarrative")) document.documentElement.dataset.savedNarrative = JSON.stringify(saved.narrative)
+        if (heldScenarioSave !== undefined) {
+          document.documentElement.dataset.heldScenarioSave = "true"
+          await heldScenarioSave
+        }
         return { content: [], structuredContent: saved }
       }
     },

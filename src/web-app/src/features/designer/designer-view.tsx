@@ -1,11 +1,11 @@
-import { useRef, useState, type ComponentProps, type ReactNode } from "react"
+import { useEffect, useRef, useState, type ComponentProps, type ReactNode } from "react"
 import { RefreshCw } from "lucide-react"
 import { Button } from "@epic/web-ui/components/button"
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@epic/web-ui/components/select"
 import { Page } from "@epic/web-ui/chrome/page"
 import { DraftGuard } from "@epic/web-ui/chrome/leave-guard"
 import type { EpicBridge as App, WorkspaceIdentity } from "@epic/web-ui/contracts"
-import { navigate } from "@epic/web-ui/router"
+import { href, match, navigate, navigateHash, useHash } from "@epic/web-ui/router"
 import { callDesigner, DesignerRefreshContext, useDesignerData } from "./designer-gateway"
 import type { ContextDefinition } from "./designer-payloads"
 import { ScenarioNavigation } from "./scenario-navigation"
@@ -13,7 +13,7 @@ import { ScenarioEditor } from "./scenario-editor"
 import { ScenarioDetail } from "./scenario-detail"
 import { ScenarioDiagramProvider } from "./scenario-diagram"
 import { scenarioSections, type Scenario, type ScenarioPlacement, type ScenarioScope, type ScenarioSection } from "./scenario-model"
-import { designerContext, designerScenario } from "./routes"
+import { designerContext, designerHome, designerScenario } from "./routes"
 
 type DesignerViewProps = {
   app: App
@@ -22,6 +22,7 @@ type DesignerViewProps = {
   scenarioId?: string
 }
 type DesignerControls = Pick<ComponentProps<typeof Page>, "actions" | "sidebarControl">
+type ScenarioDraft = { id: string; scenario?: Scenario; placement?: ScenarioPlacement }
 
 export function DesignerView(props: DesignerViewProps) {
   const [refresh, setRefresh] = useState(0)
@@ -34,9 +35,17 @@ export function DesignerView(props: DesignerViewProps) {
 
 function DesignerWorkspace({ app, workspace, contextId, scenarioId, onRefresh }: DesignerViewProps & { onRefresh: () => void }) {
   const [sidebarExpanded, setSidebarExpanded] = useState(true)
+  // An open scenario editor keeps its page on screen when Epic home or Back routes elsewhere.
+  const [held, setHeld] = useState<{ contextId: string; scenarioId?: string }>()
   const [result, , refreshError] = useDesignerData(app, "designer_domain_list", { workspaceId: workspace.id }, { retainOnUnavailable: true })
   const contexts = result?.data?.domains ?? []
-  const active = contextId ? contexts.find(context => context.id === contextId) : contexts.length === 1 ? contexts[0] : undefined
+  const routed = contextId ? contexts.find(context => context.id === contextId) : contexts.length === 1 ? contexts[0] : undefined
+  const heldContext = held && contexts.find(context => context.id === held.contextId)
+  const active = heldContext ?? routed
+  const shownScenarioId = heldContext ? held.scenarioId : scenarioId
+  const hash = useHash()
+  const routedParams = match(designerScenario, hash) ?? match(designerContext, hash)
+  const routedId = routedParams ? routedParams.contextId : match(designerHome, hash) && contexts.length === 1 ? contexts[0].id : undefined
   const layout: DesignerControls = {
     sidebarControl: { expanded: sidebarExpanded, onToggle: () => setSidebarExpanded(expanded => !expanded) },
     actions: <Button type="button" variant="ghost" size="icon-sm" aria-label="Refresh Designer" title="Refresh Designer" onClick={onRefresh}>
@@ -54,8 +63,10 @@ function DesignerWorkspace({ app, workspace, contextId, scenarioId, onRefresh }:
     </Select>
   </aside>
 
-  if (active) return <DesignerContext key={active.id} app={app} context={active} scenarioId={scenarioId}
-    scope={{ workspaceId: workspace.id, domainId: active.id }} selector={selector} layout={layout} refreshError={refreshError} />
+  if (active) return <DesignerContext key={active.id} app={app} context={active} scenarioId={shownScenarioId}
+    scope={{ workspaceId: workspace.id, domainId: active.id }} selector={selector} layout={layout} refreshError={refreshError}
+    onEditing={editing => setHeld(editing ? { contextId: active.id, scenarioId: shownScenarioId } : undefined)}
+    routed={routedId === active.id} />
 
   const error = result?.error
   return <Page {...layout} title="Designer" sidebar={selector()}>
@@ -72,7 +83,7 @@ function DesignerWorkspace({ app, workspace, contextId, scenarioId, onRefresh }:
   </Page>
 }
 
-function DesignerContext({ app, context, scope, selector, layout, refreshError, scenarioId }: {
+function DesignerContext({ app, context, scope, selector, layout, refreshError, scenarioId, onEditing, routed }: {
   app: App
   context: ContextDefinition
   scope: ScenarioScope
@@ -80,10 +91,20 @@ function DesignerContext({ app, context, scope, selector, layout, refreshError, 
   layout: DesignerControls
   scenarioId?: string
   refreshError?: string
+  onEditing: (editing: boolean) => void
+  routed: boolean
 }) {
   const [result, setResult] = useDesignerData(app, "designer_scenario_list", scope)
   const scenarios = result?.data?.scenarios ?? []
-  const [editor, setEditor] = useState<{ id: string; scenario?: Scenario; placement?: ScenarioPlacement }>()
+  const [editor, setEditor] = useState<ScenarioDraft>()
+  const editing = Boolean(editor)
+  // True while the route names this context on screen. Activity runs effect cleanups when it hides Designer,
+  // and a workspace change unmounts it, so a late save cannot navigate from there.
+  const routedNow = useRef(false)
+  useEffect(() => {
+    routedNow.current = routed
+    return () => { routedNow.current = false }
+  }, [routed])
   const [orderStatus, setOrderStatus] = useState<{ kind: "saving" | "saved" } | { kind: "error"; message: string }>()
   const orderInFlight = useRef(false)
   const sections = scenarioSections(scenarios)
@@ -93,9 +114,18 @@ function DesignerContext({ app, context, scope, selector, layout, refreshError, 
     navigate(designerScenario, { contextId: context.id, scenarioId: id })
   }
 
+  function showScenario(id: string) {
+    navigateHash(href(designerScenario, { contextId: context.id, scenarioId: id }), true)
+  }
+
+  function edit(draft: ScenarioDraft | undefined) {
+    setEditor(draft)
+    onEditing(draft !== undefined)
+  }
+
   function create(section: ScenarioSection) {
     const position = Math.max(-1, ...section.scenarios.map(item => item.narrative.placement?.position ?? 0)) + 1
-    setEditor({ id: crypto.randomUUID(), placement: { section: section.title, sectionOrder: section.order, position } })
+    edit({ id: crypto.randomUUID(), placement: { section: section.title, sectionOrder: section.order, position } })
   }
 
   function updateScenarios(updated: Scenario[]) {
@@ -114,6 +144,8 @@ function DesignerContext({ app, context, scope, selector, layout, refreshError, 
 
   async function reorder(section: ScenarioSection, ordered: Scenario[]) {
     if (orderInFlight.current || editor) return
+    // Without a scenario in the route, the first scenario is shown, and the new order could replace it.
+    if (!scenarioId && scenario) showScenario(scenario.id)
     orderInFlight.current = true
     setOrderStatus({ kind: "saving" })
     try {
@@ -137,27 +169,31 @@ function DesignerContext({ app, context, scope, selector, layout, refreshError, 
 
   function saved(updated: Scenario) {
     updateScenario(updated)
-    selectScenario(updated.id)
-    setEditor(undefined)
+    edit(undefined)
+    // A save can finish after the user left this context. It then only updates the list.
+    if (routedNow.current) showScenario(updated.id)
   }
 
-  return <Page {...layout} title={scenario?.title ?? context.name} sidebar={<>{selector(Boolean(editor))}
+  // The editor stays non-modal for the shell's module and workspace controls. The Designer page behind it is inert.
+  return <Page {...layout} title={scenario?.title ?? context.name} sidebar={<div inert={editing}>{selector(editing)}
       {result?.data && <ScenarioNavigation sections={sections} selected={scenario?.id}
         onSelect={selectScenario} onCreate={create} onOrder={(section, ordered) => void reorder(section, ordered)}
-        editing={Boolean(editor)} savingOrder={orderStatus?.kind === "saving"} savedOrder={orderStatus?.kind === "saved"}
+        editing={editing} savingOrder={orderStatus?.kind === "saving"} savedOrder={orderStatus?.kind === "saved"}
         orderError={orderStatus?.kind === "error" ? orderStatus.message : undefined} />}
-    </>} crumbs={[{ title: context.name }, ...(scenario ? [{ title: scenario.title }] : [])]}>
-    {refreshError && <p role="alert" className="px-5 pt-4 text-sm text-destructive">{refreshError}</p>}
-    {scenario ? <ScenarioDetail key={scenario.id} app={app} scope={scope} scenario={scenario} onSaved={updateScenario}
-      onEdit={() => setEditor({ id: scenario.id, scenario })} />
-      : <section className="p-5 sm:p-6">
-          <h1 className="text-2xl font-semibold tracking-tight">{context.name}</h1>
-          {result?.error ? <p role="alert" className="mt-3 text-sm text-destructive">{result.error}</p>
-            : !result ? <p role="status" className="mt-3 text-sm text-muted-foreground">Loading scenarios…</p>
-            : scenarioId ? <p role="alert" className="mt-3 text-sm text-destructive">The requested scenario is unavailable.</p>
-            : <p className="mt-3 max-w-prose whitespace-pre-wrap text-sm text-muted-foreground">{context.purpose}</p>}
-        </section>}
-    <DraftGuard label="Designer" dirty={Boolean(editor)} />
-    {editor && <ScenarioEditor key={`editor-${editor.id}`} app={app} scope={scope} draft={editor} onClose={() => setEditor(undefined)} onSaved={saved} />}
+    </div>} crumbs={[{ title: context.name }, ...(scenario ? [{ title: scenario.title }] : [])]}>
+    <div inert={editing}>
+      {refreshError && <p role="alert" className="px-5 pt-4 text-sm text-destructive">{refreshError}</p>}
+      {scenario ? <ScenarioDetail key={scenario.id} app={app} scope={scope} scenario={scenario} onSaved={updateScenario}
+        onEdit={() => edit({ id: scenario.id, scenario })} />
+        : <section className="p-5 sm:p-6">
+            <h1 className="text-2xl font-semibold tracking-tight">{context.name}</h1>
+            {result?.error ? <p role="alert" className="mt-3 text-sm text-destructive">{result.error}</p>
+              : !result ? <p role="status" className="mt-3 text-sm text-muted-foreground">Loading scenarios…</p>
+              : scenarioId ? <p role="alert" className="mt-3 text-sm text-destructive">The requested scenario is unavailable.</p>
+              : <p className="mt-3 max-w-prose whitespace-pre-wrap text-sm text-muted-foreground">{context.purpose}</p>}
+          </section>}
+    </div>
+    <DraftGuard label="Designer" dirty={editing} />
+    {editor && <ScenarioEditor key={`editor-${editor.id}`} app={app} scope={scope} draft={editor} onClose={() => edit(undefined)} onSaved={saved} />}
   </Page>
 }
