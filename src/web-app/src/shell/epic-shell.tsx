@@ -1,5 +1,5 @@
 import { Activity, useCallback, useEffect, useEffectEvent, useLayoutEffect, useMemo, useRef, useState, type ReactNode } from "react"
-import type { EpicBridge, PageContext, WorkspaceEntry, WorkspaceIdentity } from "@epic/web-ui/contracts"
+import type { EpicBridge, FeatureRequirement, PageContext, WorkspaceEntry, WorkspaceIdentity } from "@epic/web-ui/contracts"
 import { navigateHash, routeView, type ViewId } from "@epic/web-ui/router"
 import { createToolClient } from "@epic/web-ui/tools"
 import { useToolRead } from "@epic/web-ui/tool-read"
@@ -15,11 +15,11 @@ import { PayloadMismatch } from "@epic/web-ui/payload"
 import { createWorkspaceLinkTools } from "./workspace-links"
 import { readWorkspaceEntry, type EpicLaunch } from "./launch"
 import { enabledViews } from "./registry"
-import { resolvePage, useEpicRoutes, type EpicView } from "./routes"
+import { resolvePage, useEpicRoutes, type EpicView, type ViewFeature } from "./routes"
 import { initialWorkspace, useWorkspaceSelection } from "./workspace-selection"
 
 export function EpicShell({ launch, bridge, displayControl }: { launch: EpicLaunch; bridge: EpicBridge; displayControl?: ReactNode }) {
-  const views = useMemo(() => enabledViews(launch.enabledModules), [launch.enabledModules])
+  const views = useMemo(() => enabledViews(launch.enabledModules, { reviews: launch.reviewsAvailable }), [launch.enabledModules, launch.reviewsAvailable])
   if (!launch.module || !views.length) return <p className="p-6" role="status">
     No Epic app modules are enabled. Set <code>MCP_MODULES</code> to enable <code>workspace</code>, <code>index</code>, <code>designer</code>, or a comma-separated combination, then restart Epic.
   </p>
@@ -29,7 +29,7 @@ export function EpicShell({ launch, bridge, displayControl }: { launch: EpicLaun
 function OpenedEpic({ launch, bridge, initialView, views, displayControl }: {
   launch: EpicLaunch; bridge: EpicBridge; initialView: ViewId; views: EpicView[]; displayControl?: ReactNode
 }) {
-  const routes = useEpicRoutes(initialView, views, launch.reviewsAvailable)
+  const routes = useEpicRoutes(initialView, views)
   // A new page in the same view starts at the top. A module switch leaves the scroll position alone.
   const shownPage = useRef({ view: routes.active.id, hash: routes.pageHash })
   useLayoutEffect(() => {
@@ -135,7 +135,7 @@ function OpenedEpic({ launch, bridge, initialView, views, displayControl }: {
   </>
   // Workspace setup has no pages to visit yet, and leaving it would drop the setup draft.
   const setup = routes.active.id === "workspace" && workspaceEntry?.mode === "setup"
-  const navigation = setup ? [] : routes.active.features.flatMap(feature => feature.requires === "reviews" && !launch.reviewsAvailable ? []
+  const navigation = setup ? [] : routes.active.features.flatMap(feature => !feature.enabled ? []
     : feature.pages.flatMap(({ nav }) => nav ? [{ ...nav, active: routes.pageHash === nav.href || routes.pageHash.startsWith(nav.href + "/") }] : []))
   const leavePage = (href: string) => {
     const view = routes.active.id
@@ -162,13 +162,14 @@ function OpenedEpic({ launch, bridge, initialView, views, displayControl }: {
         const active = view.id === routes.active.id
         const hash = active ? routes.pageHash : routes.routes[view.id]
         if (hash === undefined) return null
-        const { Scope } = view
-        const page = <RenderView view={view} hash={hash} context={viewContext} />
+        const page = <FeatureScopes features={view.features} context={viewContext} hash={hash}>
+          <RenderView view={view} hash={hash} context={viewContext} />
+        </FeatureScopes>
         return <Activity key={view.id} mode={active ? "visible" : "hidden"}>
           <DraftInteractionLocked.Provider value={switching}>
             <div className="flex min-w-0 flex-1 flex-col" inert={switching} data-epic-module={view.id} data-workspace-id={workspace?.id}>
               <ModuleErrorBoundary key={`${workspace?.id}/${discarded[view.id] ?? 0}`} name={view.title}>
-                {Scope ? <Scope context={viewContext} hash={hash}>{page}</Scope> : page}
+                {page}
               </ModuleErrorBoundary>
             </div>
           </DraftInteractionLocked.Provider>
@@ -209,12 +210,28 @@ function OpenedEpic({ launch, bridge, initialView, views, displayControl }: {
   </WorkspaceNavigation.Provider>
 }
 
+/** Feature scopes wrap the whole view, so their state outlives a page change within it. */
+function FeatureScopes({ features, context, hash, children }: {
+  features: readonly ViewFeature[]; context: PageContext; hash: string; children: ReactNode
+}) {
+  const [feature, ...rest] = features
+  if (!feature) return children
+  const inner = <FeatureScopes features={rest} context={context} hash={hash}>{children}</FeatureScopes>
+  const { Scope } = feature
+  return Scope && feature.enabled ? <Scope context={context} hash={hash}>{inner}</Scope> : inner
+}
+
+const requiredModules: Record<FeatureRequirement, string> = { reviews: "Reviews" }
+
 function RenderView({ view, hash, context }: { view: EpicView; hash: string; context: PageContext }) {
-  const resolved = resolvePage(view, hash, context.reviewsAvailable)
+  const resolved = resolvePage(view, hash)
   if (!resolved) return <Page title="Page not found">
     <p className="p-6">Page not found. <a className="underline" href={view.home}>Go to {view.title} home</a></p>
   </Page>
-  if (!resolved.enabled) return <Page title="Enable the Reviews module"><p className="p-6">Enable the Reviews module to open this page.</p></Page>
+  const { enabled, requires } = resolved.feature
+  if (!enabled && requires) return <Page title={`Enable the ${requiredModules[requires]} module`}>
+    <p className="p-6">Enable the {requiredModules[requires]} module to open this page.</p>
+  </Page>
   if (resolved.page.needsWorkspace && !context.workspace) {
     const message = context.workspaceUnavailable ? "The requested workspace is unavailable."
       : context.workspaces === undefined || context.workspaces.length === 0 ? "No workspace is available to this Epic host."

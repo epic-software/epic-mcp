@@ -1,23 +1,21 @@
-import { useEffect, useState, type ComponentType, type ReactNode } from "react"
-import type { EpicFeature, EpicPage, PageContext } from "@epic/web-ui/contracts"
+import { useEffect, useState } from "react"
+import type { EpicFeature, EpicPage } from "@epic/web-ui/contracts"
 import { navigateHash, routeView, useHash, type ViewId } from "@epic/web-ui/router"
 
-export type EpicView = {
-  id: ViewId; title: string; home: string; features: readonly EpicFeature[]
-  Scope?: ComponentType<{ context: PageContext; hash: string; children: ReactNode }>
-}
-type Resolution = { page: EpicPage; render: NonNullable<ReturnType<EpicPage["resolve"]>>; enabled: boolean }
+export type ViewFeature = EpicFeature & { enabled: boolean }
+export type EpicView = { id: ViewId; title: string; home: string; features: readonly ViewFeature[] }
+type Resolution = { page: EpicPage; render: NonNullable<ReturnType<EpicPage["resolve"]>>; feature: ViewFeature }
 
-export function resolvePage(view: EpicView, hash: string, reviewsAvailable: boolean): Resolution | undefined {
+export function resolvePage(view: EpicView, hash: string): Resolution | undefined {
   for (const feature of view.features) {
     for (const page of feature.pages) {
       const render = page.resolve(hash)
-      if (render) return { page, render, enabled: feature.requires !== "reviews" || reviewsAvailable }
+      if (render) return { page, render, feature }
     }
   }
 }
 
-export function useEpicRoutes(initialView: ViewId, views: readonly EpicView[], reviewsAvailable: boolean) {
+export function useEpicRoutes(initialView: ViewId, views: readonly EpicView[]) {
   const initial = views.find(view => view.id === initialView) ?? views[0]
   const hash = useHash()
   const [routes, setRoutes] = useState<Partial<Record<ViewId, string>>>(() => ({
@@ -56,7 +54,7 @@ export function useEpicRoutes(initialView: ViewId, views: readonly EpicView[], r
       for (const view of views) {
         const current = view.id === active.id ? pageHash : routes[view.id]
         if (current === undefined) continue
-        next[view.id] = destinations.get(current) ?? resolvePage(view, current, reviewsAvailable)?.page.workspaceDestination?.(current) ?? view.home
+        next[view.id] = destinations.get(current) ?? resolvePage(view, current)?.page.workspaceDestination?.(current) ?? view.home
       }
       setRoutes(next)
       navigateHash(next[active.id] ?? active.home, true)

@@ -113,7 +113,6 @@ export function ReviewPage({ route, collection, feed, listView, finding, flag, o
       {flag && <FlagDetailPage key={flag.id} flag={flag} detailStatus={detailStatus}
         attempt={feed.decisionAttempts[flag.id]} onDecide={feed.decideFlag} openLink={openLink} />}
       {record && !finding && !flag && detailStatus === "loading" && <p role="status" className="p-6">Loading {record.kind}...</p>}
-      {!route && <div className="p-6"><h1 className="text-xl font-semibold">Review page not found</h1></div>}
     </>
   )
 }

@@ -1,4 +1,4 @@
-import type { ReactNode } from "react"
+import type { ComponentType, ReactNode } from "react"
 import { match, type Route, type RouteParams, type ViewId } from "../router/route.ts"
 import type { LinkBridge, MessageBridge, ToolBridge } from "../tools/tool-client.ts"
 import type { ResourceReader } from "../diagram-renderer.ts"
@@ -65,12 +65,17 @@ export interface EpicPage {
   resolve(hash: string): ((context: PageContext) => ReactNode) | undefined
 }
 
+/** A host capability a feature needs. The shell maps each one to its availability. */
+export type FeatureRequirement = "reviews"
+
 export interface EpicFeature {
   id: string
   view: ViewId
   title?: string
   home?: string
-  requires?: "reviews"
+  requires?: FeatureRequirement
+  /** Provides state to every page of the feature's view, so it survives navigation between those pages. */
+  Scope?: ComponentType<{ context: PageContext; hash: string; children: ReactNode }>
   pages: readonly EpicPage[]
 }
 
