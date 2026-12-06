@@ -10,7 +10,7 @@ namespace Epic.Modules.Workspace;
 /// </summary>
 internal static class WorkspaceResource
 {
-    private static readonly Lazy<string> Html = new(() => WorkspaceAssets.Read("workspace.html"));
+    private static readonly Lazy<string> Html = new(() => WorkspaceAssets.Read("epic.html"));
 
     /// <summary>
     /// Publishes the embedded HTML without requiring external resource or connection origins.
@@ -50,7 +50,7 @@ internal static class WorkspaceResource
         {
             Name = "workspace_diagram_renderer",
             UriTemplate = "epic://workspace/mermaid.js",
-            Description = "Mermaid renderer for Workspace diagrams.",
+            Description = "Mermaid renderer for Epic diagrams.",
             MimeType = "text/javascript"
         });
 

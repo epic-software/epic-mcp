@@ -12,8 +12,16 @@ public sealed class ApplicationHost : IAsyncInitializer, IAsyncDisposable
     {
         ClientCapabilities? capabilities = JsonSerializer.Deserialize<ClientCapabilities>(
             """{"extensions":{"io.modelcontextprotocol/ui":{"mimeTypes":["text/html;profile=mcp-app"]}}}""");
-        Server = await ServerProcess.StartAsync("workspace,workspace-catalog,reviews,index,designer",
-            extra: new() { ["MCP_DEFAULT_MODULE"] = "designer" }, capabilities: capabilities, seedCatalog: true);
+        // The host's Git reads ignore the runner's global and system Git config, so exact patch fixtures match on every machine.
+        Directory.CreateDirectory(PreparedPackages.WorkRoot);
+        string gitConfig = Path.Combine(PreparedPackages.WorkRoot, Guid.NewGuid() + ".gitconfig");
+        await File.WriteAllTextAsync(gitConfig, "");
+        Server = await ServerProcess.StartAsync("workspace,workspace-catalog,reviews,index,designer", extra: new()
+        {
+            ["MCP_DEFAULT_MODULE"] = "designer",
+            ["GIT_CONFIG_GLOBAL"] = gitConfig,
+            ["GIT_CONFIG_NOSYSTEM"] = "1"
+        }, capabilities: capabilities, seedCatalog: true);
     }
 
     public ValueTask DisposeAsync() => Server.DisposeAsync();

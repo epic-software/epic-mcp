@@ -1,9 +1,9 @@
 import assert from "node:assert/strict"
 import { test } from "node:test"
 
-import { createMcpWorkspaceGateway } from "../src/lib/mcp-workspace-gateway.ts"
-import { McpReadError } from "../src/lib/mcp-read.ts"
-import { ReviewDecisionRejected, ReviewWriteRejected } from "../src/lib/review-gateway.ts"
+import { createMcpWorkspaceGateway } from "./workspace-test-gateway.ts"
+import { ToolError } from "@epic/web-ui/tools"
+import { ReviewDecisionRejected, ReviewWriteRejected } from "../src/features/reviews/review-gateway.ts"
 
 // Complete results as the server sends them: null members are written, never left out.
 const identity = { repository: { provider: "github", organization: "acme", nativeRepositoryId: "42" }, reference: "number:7" }
@@ -151,6 +151,7 @@ const mismatches: [operation: string, path: string, value: unknown, message: Reg
   ["reviews_finding_detail", "currentRevision.evidence", undefined, /reviews_finding_detail: currentRevision\.evidence must be an object, received nothing/],
   ["reviews_finding_detail", "currentRevision.evidence.codeExcerpts.0.highlightedRanges", null, /codeExcerpts\[0\]\.highlightedRanges must be a list/],
   ["reviews_finding_detail", "currentRevision.evidence.reproduction.runs.0.outcome", "Passed", /reproduction\.runs\[0\]\.outcome must be one of Reproduced/],
+  ["reviews_finding_detail", "summary.id", "other", /reviews_finding_detail: summary\.id must match the requested Finding/],
   ["reviews_flag_detail", "summary.decision.verdict", "Raised", /reviews_flag_detail: summary\.decision\.verdict must be one of Accepted, Dismissed/],
   ["reviews_flag_detail", "revision.presentation", undefined, /revision\.presentation must be an object, received nothing/],
   ["reviews_finding_comment_post", "placement.startLine", "3", /reviews_finding_comment_post: placement\.startLine must be a number/],
@@ -279,5 +280,5 @@ test("an unreadable membership result keeps provider browsing and reports a sepa
 test("Finding detail rejects a successful reply for a different Finding", async () => {
   const result = damaged("reviews_finding_detail", "summary.id", "other-finding")
   await assert.rejects(operations.reviews_finding_detail(gatewayReturning({ reviews_finding_detail: result })),
-    error => error instanceof McpReadError && error.kind === "invalid-response" && error.message.includes("summary.id"))
+    error => error instanceof ToolError && error.kind === "invalid-response" && error.message.includes("summary.id"))
 })

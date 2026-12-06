@@ -1,0 +1,277 @@
+import { expect, test, type Page } from "@playwright/test"
+
+// Records the tools the app calls through the test host, in order.
+async function recordToolCalls(page: Page) {
+  await page.addInitScript(() => {
+    if (window !== window.top) return
+    const calls: string[] = []
+    Object.assign(window, { toolCalls: calls })
+    window.addEventListener("message", event => {
+      const data = event.data as { method?: string; params?: { name?: string } } | undefined
+      if (data?.method === "tools/call") calls.push(String(data.params?.name))
+    })
+  })
+  return (name: string) => page.evaluate(tool => (window as unknown as { toolCalls: string[] }).toolCalls
+    .filter(call => call === tool).length, name)
+}
+
+type HostLog = { saves: { workspaceId: string; shortKey: string; title: string }[]; uploads: { fileName: string; workspaceId: string }[] }
+
+// Answers dossier saves on the test host and holds the upload of Held.md until release(). The host has no dossier save.
+async function interceptDossierWrites(page: Page) {
+  await page.addInitScript(() => {
+    if (window !== window.top) return
+    const log: HostLog = { saves: [], uploads: [] }
+    const held: MessageEvent[] = []
+    let released = false
+    const replayed = new WeakSet<MessageEvent>()
+    Object.assign(window, {
+      hostLog: log,
+      releaseHeld() {
+        released = true
+        for (const event of held.splice(0)) {
+          const copy = new MessageEvent("message", { data: event.data, source: event.source, origin: event.origin })
+          replayed.add(copy)
+          window.dispatchEvent(copy)
+        }
+      },
+    })
+    window.addEventListener("message", event => {
+      const data = event.data as { jsonrpc?: string; id?: number; method?: string; params?: { name?: string; arguments?: Record<string, unknown> } }
+      if (data?.jsonrpc !== "2.0" || data.method !== "tools/call" || replayed.has(event)) return
+      const args = data.params?.arguments ?? {}
+      if (data.params?.name === "index_dossier_upload") {
+        log.uploads.push({ fileName: String(args.fileName), workspaceId: String(args.workspaceId) })
+        if (args.fileName === "Held.md" && !released) {
+          event.stopImmediatePropagation()
+          held.push(event)
+        }
+      }
+      if (data.params?.name === "index_dossier_save") {
+        event.stopImmediatePropagation()
+        const draft = args.draft as { dossierId: string; revisionId: string; title: string; description?: string }
+        log.saves.push({ workspaceId: String(args.workspaceId), shortKey: String(args.shortKey), title: draft.title })
+        ;(event.source as Window).postMessage({ jsonrpc: "2.0", id: data.id, result: { content: [], structuredContent: {
+          id: draft.dossierId, revisionId: draft.revisionId, title: draft.title, description: draft.description ?? "",
+        } } }, "*")
+      }
+    }, true)
+  })
+  return {
+    log: () => page.evaluate(() => (window as unknown as { hostLog: HostLog }).hostLog),
+    release: () => page.evaluate(() => (window as unknown as { releaseHeld: () => void }).releaseHeld()),
+  }
+}
+
+async function dropFiles(page: Page, names: string[]) {
+  const zone = page.frameLocator("iframe[title=Epic]").getByRole("button", { name: /Drop Markdown files here or click to browse/ })
+  const files = await zone.evaluateHandle((element, fileNames) => {
+    const transfer = new (element.ownerDocument.defaultView as Window & typeof globalThis).DataTransfer()
+    for (const name of fileNames) transfer.items.add(new File(["# " + name], name))
+    return transfer
+  }, names)
+  await zone.dispatchEvent("drop", { dataTransfer: files })
+}
+
+function appHash(page: Page) {
+  return () => page.frameLocator("iframe[title=Epic]").locator("body").evaluate(body => body.ownerDocument.location.hash)
+}
+
+test("an Index navigation that changes the route reads each dossier list once", async ({ page }) => {
+  const calls = await recordToolCalls(page)
+  await page.goto("/epic-app.html?guide&initial=research")
+  const app = page.frameLocator("iframe[title=Epic]")
+  const rail = app.getByRole("navigation", { name: "Indexes", exact: true })
+  const settled = async () => {
+    await expect(app.getByText("0 dossiers")).toBeVisible()
+    await page.waitForTimeout(500)
+    return calls("index_dossier_list")
+  }
+  const start = await settled()
+
+  // The hash stays #/index, so this click shows what one panel mount reads.
+  await rail.getByRole("button", { name: "Dashboard", exact: true }).click()
+  const dashboard = await settled()
+  const mount = dashboard - start
+  expect(mount).toBeGreaterThan(0)
+
+  await rail.getByRole("button", { name: "Guide", exact: true }).click()
+  await expect.poll(appHash(page)).toBe("#/index/workspace-1/GUIDE")
+  const guide = await settled()
+  expect(guide - dashboard).toBe(mount)
+
+  await rail.getByRole("button", { name: "Dashboard", exact: true }).click()
+  await expect.poll(appHash(page)).toBe("#/index")
+  expect(await settled() - guide).toBe(mount)
+})
+
+test("Back to an index of the previous workspace keeps the selected workspace and finds no index", async ({ page }) => {
+  await page.goto("/epic-app.html?guide&collisionIndex&dossier&initial=research")
+  const app = page.frameLocator("iframe[title=Epic]")
+  const hash = appHash(page)
+  const picker = app.getByRole("combobox", { name: "Switch workspace" })
+  await expect(picker).toHaveText("Research")
+  await app.getByRole("button", { name: "Guide", exact: true }).click()
+  await expect.poll(hash).toBe("#/index/workspace-1/GUIDE")
+  await app.getByRole("button", { name: "Sources", exact: true }).click()
+  await expect.poll(hash).toBe("#/index/workspace-1/GUIDE/sources")
+  await picker.click()
+  await app.getByRole("option", { name: "Operations" }).click()
+  await expect(app.getByRole("button", { name: "Operations guide" })).toBeVisible()
+
+  await app.locator("body").evaluate(body => body.ownerDocument.defaultView?.history.back())
+  await expect.poll(hash).toBe("#/index/workspace-1/GUIDE")
+  await expect(picker).toHaveText("Operations")
+  await expect(app.getByRole("heading", { name: "Index not found" })).toBeVisible()
+  await expect(app.getByRole("region", { name: "Research dossiers" })).toHaveCount(0)
+  await expect(app.getByRole("button", { name: "Create dossier" })).toHaveCount(0)
+})
+
+test("Back during a dossier draft waits for Save and then shows the saved dossier, and Epic home asks first", async ({ page }) => {
+  const host = await interceptDossierWrites(page)
+  await page.goto("/epic-app.html?guide&dossier&initial=research")
+  const app = page.frameLocator("iframe[title=Epic]")
+  const hash = appHash(page)
+  await app.getByRole("button", { name: "Guide", exact: true }).click()
+  await expect.poll(hash).toBe("#/index/workspace-1/GUIDE")
+  await app.getByRole("button", { name: "Create dossier" }).click()
+  await app.getByLabel("Dossier title").fill("Saved after home")
+  await app.getByRole("link", { name: "Epic home", exact: true }).click()
+  const guard = app.getByRole("dialog", { name: "Discard drafts?" })
+  await guard.getByRole("button", { name: "Keep drafts" }).click()
+  expect(await hash()).toBe("#/index/workspace-1/GUIDE")
+  await app.locator("body").evaluate(body => body.ownerDocument.defaultView?.history.back())
+  await expect.poll(hash).toBe("#/index")
+  await expect(app.getByLabel("Dossier title")).toHaveValue("Saved after home")
+
+  await app.getByLabel("Executive summary").fill("Summary")
+  await app.getByLabel("Page title").first().fill("Overview")
+  await app.getByRole("button", { name: "Save dossier" }).click()
+  await expect.poll(async () => (await host.log()).saves).toEqual([{ workspaceId: "workspace-1", shortKey: "GUIDE", title: "Saved after home" }])
+  await expect(app.getByRole("button", { name: "Edit dossier" })).toBeVisible()
+  await expect(app.getByRole("button", { name: "Dashboard", exact: true })).toHaveCount(0)
+  expect(await hash()).toBe("#/index")
+})
+
+test("Discard drafts on a workspace switch stops a dossier batch before its next file", async ({ page }) => {
+  const host = await interceptDossierWrites(page)
+  await page.goto("/epic-app.html?guide&dossier&initial=research")
+  const app = page.frameLocator("iframe[title=Epic]")
+  await app.getByRole("button", { name: "Research brief", exact: true }).click()
+  await dropFiles(page, ["First.md", "Held.md", "Last.md"])
+  const sent = async () => (await host.log()).uploads.map(upload => upload.fileName)
+  await expect.poll(sent).toEqual(["First.md", "Held.md"])
+
+  const picker = app.getByRole("combobox", { name: "Switch workspace" })
+  await picker.click()
+  await app.getByRole("option", { name: "Operations" }).click()
+  const guard = app.getByRole("dialog", { name: "Discard drafts?" })
+  await expect(guard).toContainText("Index")
+  await guard.getByRole("button", { name: "Discard drafts" }).click()
+  await expect(picker).toHaveText("Operations")
+  await host.release()
+  // A further file would follow the released reply within milliseconds.
+  await page.waitForTimeout(500)
+  expect(await sent()).toEqual(["First.md", "Held.md"])
+})
+
+test("an index-only host without a workspace catalog lets Index choose among the index_catalog workspaces", async ({ page }) => {
+  const calls = await recordToolCalls(page)
+  await page.goto("/epic-app.html?view=index&views=index,designer&guide&noCatalog")
+  const app = page.frameLocator("iframe[title=Epic]")
+  const hash = appHash(page)
+  const create = app.getByRole("button", { name: "Create index" })
+  await expect(create).toBeEnabled()
+  expect(await calls("index_catalog")).toBeGreaterThan(0)
+  await app.getByRole("button", { name: "Guide", exact: true }).click()
+  await expect.poll(hash).toBe("#/index/workspace-1/GUIDE")
+  await expect(app.getByRole("region", { name: "Research dossiers" })).toBeVisible()
+
+  const workspaces = app.getByRole("combobox", { name: "Switch workspace" })
+  await expect(workspaces).toHaveText("Research")
+  await workspaces.click()
+  await app.getByRole("option", { name: "Operations" }).click()
+  await expect.poll(hash).toBe("#/index")
+  await expect(app.getByText("This workspace has no indexes yet.")).toBeVisible()
+  await create.click()
+  const dialog = app.getByRole("dialog", { name: "Create index" })
+  await expect(dialog.getByRole("combobox", { name: "Workspace" })).toHaveText("Operations (OPS)")
+  await dialog.getByLabel("Short key").fill("ops")
+  await dialog.getByLabel("Title").fill("Operations index")
+  await dialog.getByRole("button", { name: "Create index" }).click()
+  await expect(page.locator("html")).toHaveAttribute("data-saved-workspace", "workspace-2")
+  await expect(app.getByRole("button", { name: "Operations index", exact: true })).toBeVisible()
+})
+
+test("a failed default Workspace launch still lets the caller open Index", async ({ page }) => {
+  const calls = await recordToolCalls(page)
+  await page.goto("/epic-app.html?view=workspace&views=workspace,index&noCatalog&deniedWorkspace")
+  const app = page.frameLocator("iframe[title=Epic]")
+  await expect(app.getByRole("alert")).toHaveText("Workspace access is not authorized.")
+  await app.getByRole("combobox", { name: "Epic module" }).selectOption("index")
+  await expect(app.getByRole("button", { name: "Create index" })).toBeEnabled()
+  expect(await calls("index_catalog")).toBeGreaterThan(0)
+})
+
+test("Index honors an explicit second workspace without the Workspace catalog", async ({ page }) => {
+  await page.goto("/epic-app.html?view=index&noCatalog&guide&initial=zulu")
+  const app = page.frameLocator("iframe[title=Epic]")
+  await expect(app.getByRole("combobox", { name: "Switch workspace" })).toHaveText("Operations")
+  await expect(app.getByRole("button", { name: "Guide", exact: true })).toHaveCount(0)
+})
+
+for (const project of [false, true]) {
+  test(`Index can browse outside the Workspace catalog without linking in ${project ? "a project" : "an empty installation"}`, async ({ page }) => {
+    const calls = await recordToolCalls(page)
+    await page.goto(`/epic-app.html?view=index&views=index,workspace&foreignIndex&guide${project ? "&projectContext" : ""}`)
+    const app = page.frameLocator("iframe[title=Epic]")
+    const picker = app.getByRole("combobox", { name: "Switch workspace" })
+    const setDefault = app.getByRole("button", { name: "Set project default" })
+    if (project) await expect(setDefault).toBeVisible()
+    await picker.click()
+    await app.getByRole("option", { name: "Operations" }).click()
+    await expect(picker).toHaveText("Operations")
+    await expect(setDefault).toHaveCount(0)
+    expect(await calls("workspace_context_link")).toBe(0)
+  })
+}
+
+test("Discard drafts stops an upload still preparing its bytes", async ({ page }) => {
+  const host = await interceptDossierWrites(page)
+  await page.goto("/epic-app.html?guide&dossier&initial=research")
+  const app = page.frameLocator("iframe[title=Epic]")
+  await app.getByRole("button", { name: "Research brief", exact: true }).click()
+  await app.locator("body").evaluate(body => {
+    const frame = body.ownerDocument.defaultView as Window & typeof globalThis
+    const read = frame.File.prototype.arrayBuffer
+    frame.File.prototype.arrayBuffer = async function () {
+      body.dataset.preparingUpload = "true"
+      await new Promise<void>(resolve => frame.addEventListener("resume-prepare-upload", () => resolve(), { once: true }))
+      return read.call(this)
+    }
+  })
+  await dropFiles(page, ["Preparing.md"])
+  await expect(app.locator("body")).toHaveAttribute("data-preparing-upload", "true")
+  const picker = app.getByRole("combobox", { name: "Switch workspace" })
+  await picker.click()
+  await app.getByRole("option", { name: "Operations" }).click()
+  await app.getByRole("button", { name: "Discard drafts" }).click()
+  await expect(picker).toHaveText("Operations")
+  await app.locator("body").evaluate(body => body.ownerDocument.defaultView?.dispatchEvent(new Event("resume-prepare-upload")))
+  await page.waitForTimeout(300)
+  expect((await host.log()).uploads).toEqual([])
+})
+
+test("an Index reader Back to top link scrolls without changing the app route", async ({ page }) => {
+  await page.goto("/epic-app.html?guide&dossier&readerTopLink&initial=research")
+  const app = page.frameLocator("iframe[title=Epic]")
+  await app.getByRole("button", { name: "Research brief", exact: true }).click()
+  const link = app.getByRole("link", { name: "Back to top" })
+  await link.scrollIntoViewIfNeeded()
+  const scrollTop = () => app.locator("body").evaluate(body => body.ownerDocument.defaultView?.scrollY)
+  expect(await scrollTop()).toBeGreaterThan(0)
+  const hash = await appHash(page)()
+  await link.click()
+  await expect.poll(scrollTop).toBe(0)
+  expect(await appHash(page)()).toBe(hash)
+})

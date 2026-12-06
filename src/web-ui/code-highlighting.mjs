@@ -41,10 +41,10 @@ export function highlightCode(path, language, lines) {
       } else if (node.type === "element") {
         const own = node.properties.className
         const combined = Array.isArray(own) ? [classes, ...own].filter(Boolean).join(" ") : classes
-        node.children.forEach(child => append(child, combined))
+        for (const child of node.children) append(child, combined)
       }
     }
-    tree.children.forEach(node => append(node, ""))
+    for (const node of tree.children) append(node, "")
     return result
   } catch {
     return plain()

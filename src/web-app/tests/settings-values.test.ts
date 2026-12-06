@@ -1,6 +1,6 @@
 import assert from "node:assert/strict"
 import test from "node:test"
-import { editableSettingsValues, settingsValidationError } from "../src/lib/settings-values.ts"
+import { editableSettingsValues, settingsValidationError } from "../src/features/workspace/settings-values.ts"
 import type { SettingsPageDefinition } from "../src/lib/workspace-gateway.ts"
 
 const page: SettingsPageDefinition = { id: "connector.example", title: "Example", fields: [

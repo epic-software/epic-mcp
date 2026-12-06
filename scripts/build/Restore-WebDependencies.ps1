@@ -7,14 +7,11 @@ $installInputs = @(
   'package.json',
   'package-lock.json',
   'src/web-app/package.json',
-  'src/index-app/package.json',
-  'src/index-app/src/package.json',
   'src/web-ui/package.json',
   'scripts/build/Verify-WebWorkspaceLinks.mjs'
 )
 $installOutputs = @(
   'node_modules/.package-lock.json',
-  'node_modules/@epic/index-ui/package.json',
   'node_modules/@epic/web-ui/package.json',
   'node_modules/mermaid/dist/mermaid.core.mjs',
   'node_modules/rolldown/bin/cli.mjs',

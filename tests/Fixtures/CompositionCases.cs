@@ -34,9 +34,9 @@ internal static class CompositionCases
     internal static readonly IReadOnlyDictionary<string, string[]> Resources = new Dictionary<string, string[]>
     {
         ["workspace"] = ["workspace_app", "workspace_diagram_renderer"],
+        ["index"] = [],
         ["workspace-catalog"] = [],
         ["reviews"] = ["findings_recent"],
-        ["index"] = ["index_app", "index_diagram_renderer"]
     };
     internal static Dictionary<string, object?> ValidArguments(string tool) => tool switch
     {

@@ -1,0 +1,4 @@
+{
+  "state": "text",
+  "text": "diff --git a/both.txt b/both.txt\nnew file mode 100644\nindex 0000000..a71761e\n--- /dev/null\n\u002B\u002B\u002B b/both.txt\n@@ -0,0 \u002B1 @@\n\u002Bbase line\r\n"
+}

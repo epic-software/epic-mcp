@@ -8,7 +8,7 @@ using ModelContextProtocol.Server;
 namespace Epic.Modules.Index;
 
 /// <summary>
-/// Keeps tool visibility separate from the explicit Index app launcher.
+/// Keeps tool visibility separate from the legacy Index entry.
 /// </summary>
 internal static class IndexToolSurface
 {
@@ -63,7 +63,6 @@ internal static class IndexToolSurface
         {
             McpApps.SetAppUi(tool, new()
             {
-                ResourceUri = registration.Method.Name == nameof(IndexTools.Open) ? IndexAssets.AppUri : null,
                 Visibility = visibility
             });
         }

@@ -1,0 +1,74 @@
+{
+  "findings": {
+    "items": [
+      {
+        "id": "finding-acceptance",
+        "displayId": "FND-0001",
+        "scope": {
+          "repositoryId": "10000000-0000-0000-0000-000000000001",
+          "repositoryName": "fixture-0001",
+          "pullRequest": null
+        },
+        "revision": {
+          "id": "flag-revision",
+          "repositoryKey": "fixture-0001",
+          "title": "Retry loses the payload",
+          "description": "Retry starts with empty input.",
+          "severity": "Medium",
+          "reporter": null
+        },
+        "initialRevisionId": "flag-revision",
+        "sourceFlagId": "workflow-retry",
+        "raisedBy": {
+          "name": "Reviewer",
+          "raisedAt": "2026-01-01T00:00:00\u002B00:00",
+          "flagDisplayId": "FLG-0001"
+        },
+        "createdAt": "2026-01-01T00:00:00\u002B00:00",
+        "updatedAt": "2026-01-01T00:00:00\u002B00:00",
+        "hasPostedComment": false
+      }
+    ],
+    "nextCursor": null
+  },
+  "flags": {
+    "items": [
+      {
+        "id": "workflow-retry",
+        "displayId": "FLG-0001",
+        "scope": {
+          "repositoryId": "10000000-0000-0000-0000-000000000001",
+          "repositoryName": "fixture-0001",
+          "pullRequest": null
+        },
+        "revision": {
+          "id": "flag-revision",
+          "repositoryKey": "fixture-0001",
+          "title": "Retry loses the payload",
+          "description": "Retry starts with empty input.",
+          "severity": "Medium",
+          "reporter": null
+        },
+        "status": "Accepted",
+        "raisedBy": {
+          "name": "Reviewer",
+          "raisedAt": "2026-01-01T00:00:00\u002B00:00",
+          "flagDisplayId": "FLG-0001"
+        },
+        "decision": {
+          "flagId": "workflow-retry",
+          "verdict": "Accepted",
+          "findingId": "finding-acceptance",
+          "decidedBy": "Fixture reviewer",
+          "decidedAt": "2026-01-01T00:00:00\u002B00:00"
+        },
+        "source": {
+          "branch": "feature/retry",
+          "commit": "4f8a2c17cfc14e1dad44cf103ebc2edc19c74207",
+          "commitUrl": null
+        }
+      }
+    ],
+    "nextCursor": null
+  }
+}

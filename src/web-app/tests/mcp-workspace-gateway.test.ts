@@ -1,8 +1,9 @@
+import { ToolError } from "@epic/web-ui/tools"
 import assert from "node:assert/strict"
 import { test } from "node:test"
 
-import { createMcpWorkspaceGateway } from "../src/lib/mcp-workspace-gateway.ts"
-import { ReviewDecisionRejected, ReviewWriteRejected } from "../src/lib/review-gateway.ts"
+import { createMcpWorkspaceGateway } from "./workspace-test-gateway.ts"
+import { ReviewDecisionRejected, ReviewWriteRejected } from "../src/features/reviews/review-gateway.ts"
 test("workspace setup sends the selected folders with editable repository names and short keys", async () => {
   const root = "C:\\Repositories"
   const listing = { path: root, parent: "C:\\", folders: ["api", "web"].map((name) => ({ name, path: `${root}\\${name}` })) }
@@ -124,7 +125,7 @@ test("only HTTP and HTTPS destinations are passed to the MCP host", async () => 
       return {}
     },
   })
-  for (const url of ["javascript:alert(1)", "JaVaScRiPt:alert(1)", "data:text/html,hello", "file:///C:/notes.txt", "vscode://open", "/relative", "#settings", ""])
+  for (const url of ["javascript:alert(1)", "JaVaScRiPt:alert(1)", "data:text/html,hello", "file:///C:/notes.txt", "vscode://open", "/relative", "#/workspace/settings", ""])
     await assert.rejects(gateway.openExternalLink(url), /Only HTTP and HTTPS/)
   await gateway.openExternalLink("http://example.com/report")
   assert.deepEqual(calls, [{ url: "http://example.com/report" }])
@@ -375,7 +376,9 @@ test("a lost decision transport response remains uncertain", async () => {
     async callServerTool() { throw failure },
   }, "workspace")
   await assert.rejects(gateway.decideFlag("flag", "Accepted", "reviewed-revision"), error => {
-    assert.equal(error, failure)
+    assert.ok(error instanceof ToolError)
+    assert.equal(error.kind, "transport")
+    assert.equal(error.cause, failure)
     assert.equal(error instanceof ReviewDecisionRejected, false)
     return true
   })

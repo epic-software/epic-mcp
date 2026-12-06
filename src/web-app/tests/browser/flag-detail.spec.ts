@@ -1,13 +1,13 @@
-import { expect, test } from "@playwright/test"
+import { expect, test, type Page } from "@playwright/test"
 import { hostedFlagSource, localFlagSource } from "./flag-detail-fixtures"
 
-const flagRoute = "#review/flags/flag%2Fretry"
+const flagRoute = "#/workspace/review/flags/flag%2Fretry"
 
 for (const [theme, width] of [["dark", 390], ["light", 1440]] as const) {
   test(theme + " Flag details open from the list and survive a direct reload", async ({ page }) => {
     await page.setViewportSize({ width, height: 900 })
     await page.emulateMedia({ colorScheme: theme, reducedMotion: "reduce" })
-    await page.goto("/?mode=flag-detail#review/flags")
+    await page.goto("/?mode=flag-detail#/workspace/review/flags")
     await page.getByRole("link", { name: "Details FLG-1", exact: true }).click()
     expect(new URL(page.url()).hash).toBe(flagRoute)
     const detail = page.getByRole("article", { name: "Retry drops the payload" })
@@ -24,13 +24,21 @@ for (const [theme, width] of [["dark", 390], ["light", 1440]] as const) {
     await expect(detail.getByRole("button", { name: "Dismiss", exact: true })).toBeEnabled()
     await expect(page.getByRole("dialog")).toHaveCount(0)
     await expect(page.getByRole("button", { name: "Post to PR", exact: true })).toHaveCount(0)
-    const surface = await page.locator("#page-content").evaluate(node => ({
-      page: getComputedStyle(node).backgroundColor,
-      breadcrumb: getComputedStyle(node.previousElementSibling!).backgroundColor,
-      fits: node.scrollWidth <= node.clientWidth,
-    }))
+    const surface = await page.locator("#page-content").evaluate(node => {
+      const canvas = (element: Element | null) => {
+        for (; element; element = element.parentElement) {
+          const color = getComputedStyle(element).backgroundColor
+          if (color !== "rgba(0, 0, 0, 0)") return color
+        }
+      }
+      return {
+        page: canvas(node.querySelector("[data-epic-page-content]")),
+        breadcrumb: canvas(node.querySelector("nav[aria-label=breadcrumb]")),
+        fits: node.scrollWidth <= node.clientWidth,
+      }
+    })
     expect(surface.fits).toBe(true)
-    expect(surface.page).toBe(theme === "dark" ? "rgb(5, 5, 5)" : "rgba(0, 0, 0, 0)")
+    expect(surface.page).toBe(theme === "dark" ? "rgb(10, 10, 11)" : "rgb(248, 250, 252)")
     expect(surface.breadcrumb).toBe(theme === "dark" ? "rgb(10, 10, 11)" : "rgb(248, 250, 252)")
     await page.reload()
     await expect(detail.getByRole("heading", { level: 1 })).toBeVisible()
@@ -89,7 +97,7 @@ test("a failed direct Flag read can be retried before a decision", async ({ page
 })
 
 test("an uncertain Flag decision blocks new verdicts and reconciles the exact reviewed revision", async ({ page }) => {
-  await page.goto("/?mode=flag-detail&decisionLost#review/flags")
+  await page.goto("/?mode=flag-detail&decisionLost#/workspace/review/flags")
   const open = page.getByRole("link", { name: "FLG-1", exact: true })
   const accept = page.getByRole("button", { name: "Accept", exact: true })
   const dismiss = page.getByRole("button", { name: "Dismiss", exact: true })
@@ -102,7 +110,7 @@ test("an uncertain Flag decision blocks new verdicts and reconciles the exact re
   await expect(dismiss).toBeDisabled()
   await page.getByRole("button", { name: "Check decision status", exact: true }).click()
   await expect(page.getByText(/Accepted by Reviewer/)).toBeVisible()
-  await expect(page.getByRole("link", { name: "Open accepted Finding", exact: true })).toHaveAttribute("href", "#review/findings/finding")
+  await expect(page.getByRole("link", { name: "Open accepted Finding", exact: true })).toHaveAttribute("href", "#/workspace/review/findings/finding")
   await expect(accept).toHaveCount(0)
   expect(JSON.parse(await page.getByLabel("Decision requests").textContent() ?? "[]")).toEqual([
     { id: "flag/retry", verdict: "Accepted", expectedRevisionId: "flag-revision" },
@@ -117,16 +125,49 @@ test("an uncertain Flag decision blocks new verdicts and reconciles the exact re
 
 
 test("Flag navigation stays in the filtered list", async ({ page }) => {
-  await page.goto("/?mode=flag-detail#review/flags")
+  await page.goto("/?mode=flag-detail#/workspace/review/flags")
   await page.getByPlaceholder("Search findings...").fill("FLG-1")
   await page.getByRole("link", { name: "Details FLG-1", exact: true }).click()
   await expect(page.getByRole("button", { name: "Next flag", exact: true })).toBeDisabled()
   await expect(page.getByRole("navigation", { name: "Flag navigation" })).toHaveText("1 of 1")
 })
 
+// A modified click opens the Flag elsewhere and leaves this list in place.
+async function openFlagElsewhere(page: Page, name: string, modifier: "Control" | "Shift") {
+  const opened = page.context().waitForEvent("page")
+  await page.getByRole("link", { name, exact: true }).click({ modifiers: [modifier] })
+  await (await opened).close()
+  expect(new URL(page.url()).hash).toBe("#/workspace/review/flags")
+}
+
+for (const modifier of ["Control", "Shift"] as const) {
+  test(`Flag navigation follows the list a Flag opens from after a ${modifier}-click on a Flag ID`, async ({ page }) => {
+    await page.goto("/?mode=flag-detail#/workspace/review/flags")
+    const search = page.getByPlaceholder("Search findings...")
+    await search.fill("FLG-1")
+    await expect(page.getByRole("link", { name: "Details FLG-2", exact: true })).toHaveCount(0)
+    await openFlagElsewhere(page, "FLG-1", modifier)
+    await search.fill("")
+    await expect(page.getByRole("link", { name: "Details FLG-2", exact: true })).toBeVisible()
+    await page.getByRole("link", { name: "Retry drops the payload", exact: true }).click()
+    const navigation = page.getByRole("navigation", { name: "Flag navigation" })
+    await expect(navigation).toHaveText("1 of 2")
+    await expect(navigation.getByRole("button", { name: "Next flag", exact: true })).toBeEnabled()
+  })
+
+  test(`a Flag opened from Archive after a ${modifier}-click on a Flag ID names Archive`, async ({ page }) => {
+    await page.goto("/?mode=flag-detail&legacyArchive#/workspace/review/flags")
+    await openFlagElsewhere(page, "FLG-1", modifier)
+    await page.getByRole("tab", { name: /^Archive / }).click()
+    await page.getByRole("link", { name: "Details FLG-2", exact: true }).click()
+    await expect(page.getByRole("navigation", { name: "Flag navigation" })).toHaveText("1 of 1")
+    await expect(page.getByRole("navigation", { name: "breadcrumb" }).getByRole("link", { name: "Archive", exact: true })).toBeVisible()
+  })
+}
+
 
 test("Flag navigation follows the list's grouping order", async ({ page }) => {
-  await page.goto("/?mode=flag-detail&groupOrder#review/flags")
+  await page.goto("/?mode=flag-detail&groupOrder#/workspace/review/flags")
   const first = page.getByRole("link", { name: "Details FLG-1", exact: true })
   await first.click()
   await page.getByRole("button", { name: "Next flag", exact: true }).click()
@@ -140,7 +181,7 @@ test("Flag navigation follows the list's grouping order", async ({ page }) => {
 })
 
 test("Archive finds legacy Flags by their retained PR branch", async ({ page }) => {
-  await page.goto("/?mode=flag-detail&legacyArchive#review/archive")
+  await page.goto("/?mode=flag-detail&legacyArchive#/workspace/review/archive")
   await page.getByPlaceholder("Search findings...").fill("pull-request/topic")
   await expect(page.getByRole("row").filter({ hasText: "Legacy Flag" })).toContainText("pull-request/topic")
   await page.getByRole("link", { name: "Details FLG-2", exact: true }).click()
@@ -149,7 +190,7 @@ test("Archive finds legacy Flags by their retained PR branch", async ({ page }) 
 
 
 test("a verdict keeps the reviewed Flag in its originating navigation order", async ({ page }) => {
-  await page.goto("/?mode=flag-detail#review/flags")
+  await page.goto("/?mode=flag-detail#/workspace/review/flags")
   await page.getByRole("link", { name: "Details FLG-1", exact: true }).click()
   await page.getByRole("button", { name: "Accept", exact: true }).click()
   await expect(page.getByText(/Accepted by Reviewer/)).toBeVisible()

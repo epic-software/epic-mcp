@@ -46,15 +46,18 @@ public sealed class IndexModuleTests
     }
 
     [Test]
-    public async Task ModuleAssembly_OwnsReaderResourcesInsteadOfTheFeatureLibrary()
+    public async Task AppHost_IsTheOnlyModuleWithFrontendResources()
     {
         // Arrange
 
         // Act
-        IOrderedEnumerable<string> actual = Sut.GetManifestResourceNames().Order(StringComparer.Ordinal);
+        string[] indexResources = Sut.GetManifestResourceNames();
+        string[] workspaceResources = System.Reflection.Assembly.Load("Epic.Modules.Workspace").GetManifestResourceNames();
 
         // Assert
-        await Assert.That(actual).IsEquivalentTo(new[] { "index.html", "mermaid.js" }, CollectionOrdering.Matching);
+        await Assert.That(indexResources).IsEmpty();
+        await Assert.That(workspaceResources.Where(name => name.EndsWith(".html", StringComparison.Ordinal))).IsEquivalentTo(["epic.html"]);
+        await Assert.That(workspaceResources.Where(name => name.EndsWith("mermaid.js", StringComparison.Ordinal))).IsEquivalentTo(["mermaid.js"]);
         await Assert.That(System.Reflection.Assembly.Load("Epic.Index").GetManifestResourceNames()).IsEmpty();
     }
 

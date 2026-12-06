@@ -1,7 +1,7 @@
 import { expect, test } from "@playwright/test"
 
 test("publish from Finding detail with the keyboard and see the linked result", async ({ page }) => {
-  await page.goto("/finding-quickview.html?issueVisibility=Public#review/findings/FND-001")
+  await page.goto("/finding-quickview.html?issueVisibility=Public#/workspace/review/findings/FND-001")
   const trigger = page.getByRole("button", { name: "Open issue", exact: true })
   await trigger.focus()
   await page.keyboard.press("Enter")
@@ -26,7 +26,7 @@ test("publish from Finding detail with the keyboard and see the linked result", 
 })
 
 test("missing issue history keeps the Finding visible and retries before offering the issue form", async ({ page }) => {
-  await page.goto("/finding-quickview.html?missingIssueHistory#review/findings/FND-001")
+  await page.goto("/finding-quickview.html?missingIssueHistory#/workspace/review/findings/FND-001")
   await expect(page.getByRole("article")).toBeVisible()
   await expect(page.getByRole("button", { name: "Open reviewed code" })).toBeEnabled()
   await page.getByRole("button", { name: "Check issue history", exact: true }).click()
@@ -40,7 +40,7 @@ test("missing issue history keeps the Finding visible and retries before offerin
 })
 
 test("a lost publish response checks the retained attempt without a second write", async ({ page }) => {
-  await page.goto("/finding-quickview.html?issueResponseLost&issueVisibility=Internal#review/findings/FND-001")
+  await page.goto("/finding-quickview.html?issueResponseLost&issueVisibility=Internal#/workspace/review/findings/FND-001")
   await page.getByRole("button", { name: "Open issue", exact: true }).click()
   const dialog = page.getByRole("dialog")
   await expect(dialog).toContainText("Enterprise members")
@@ -49,4 +49,35 @@ test("a lost publish response checks the retained attempt without a second write
   await dialog.getByRole("button", { name: "Check attempt" }).click()
   await expect(dialog.getByRole("status")).toHaveText("Issue #55 opened.")
   expect(JSON.parse(await page.getByLabel("Issue requests").innerText())).toHaveLength(1)
+})
+
+const findingInHost = `/epic-app.html?view=workspace&reviews&twoWorkspaces&findingDraft&page=${encodeURIComponent("#/workspace/review/findings/scoped-finding")}`
+
+test("an edited issue kept behind a closed dialog asks before a workspace switch", { tag: "@requirement:designer-browser-draft-retention" }, async ({ page }) => {
+  await page.goto(findingInHost)
+  const app = page.frameLocator("iframe")
+  const openIssue = app.getByRole("button", { name: "Open issue", exact: true })
+  const title = app.getByRole("textbox", { name: "Issue title" })
+  await openIssue.click()
+  await title.fill("Edited issue title")
+  await app.getByRole("button", { name: "Close", exact: true }).click()
+  await expect(title).toHaveCount(0)
+  await app.getByRole("combobox", { name: "Switch workspace" }).click()
+  await app.getByRole("option", { name: "Alpha", exact: true }).click()
+  const guard = app.getByRole("dialog", { name: "Discard drafts?" })
+  await expect(guard).toContainText("Reviews issue")
+  await guard.getByRole("button", { name: "Keep drafts" }).click()
+  await openIssue.click()
+  await expect(title).toHaveValue("Edited issue title")
+})
+
+test("an untouched issue form switches workspace without asking", { tag: "@requirement:designer-browser-draft-retention" }, async ({ page }) => {
+  await page.goto(findingInHost)
+  const app = page.frameLocator("iframe")
+  await app.getByRole("button", { name: "Open issue", exact: true }).click()
+  await expect(app.getByRole("textbox", { name: "Issue title" })).toBeVisible()
+  await app.getByRole("combobox", { name: "Switch workspace" }).click()
+  await app.getByRole("option", { name: "Alpha", exact: true }).click()
+  await expect(app.getByRole("button", { name: "Link workspace", exact: true })).toBeVisible()
+  await expect(app.getByRole("dialog", { name: "Discard drafts?" })).toHaveCount(0)
 })

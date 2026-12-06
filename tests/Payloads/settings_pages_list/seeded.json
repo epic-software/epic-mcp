@@ -1,0 +1,48 @@
+{
+  "pages": [
+    {
+      "id": "connector.ado",
+      "title": "Azure DevOps",
+      "readAction": "connector.ado.settings.read",
+      "saveAction": "connector.ado.settings.write",
+      "fields": [
+        {
+          "id": "azureDevOpsOrganizationUrl",
+          "label": "Organization URL",
+          "editor": "url",
+          "readOnly": false,
+          "maximumLength": null
+        },
+        {
+          "id": "azureDevOpsCommentWritingStyle",
+          "label": "Comment writing style",
+          "editor": "multiline",
+          "readOnly": false,
+          "maximumLength": 1000
+        },
+        {
+          "id": "azureDevOpsPatConfigured",
+          "label": "Access token configured",
+          "editor": "status",
+          "readOnly": true,
+          "maximumLength": null
+        }
+      ]
+    },
+    {
+      "id": "workspace.context",
+      "title": "Workspace linking",
+      "readAction": "workspace.read",
+      "saveAction": "workspace.write",
+      "fields": [
+        {
+          "id": "askBeforeLinking",
+          "label": "Ask before linking a workspace to a chat or project",
+          "editor": "toggle",
+          "readOnly": false,
+          "maximumLength": null
+        }
+      ]
+    }
+  ]
+}

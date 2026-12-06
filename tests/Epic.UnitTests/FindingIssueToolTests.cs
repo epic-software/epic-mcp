@@ -26,13 +26,14 @@ public sealed class FindingIssueToolTests
         using var caller = new CancellationTokenSource();
         var probe = new Probe();
         var authorization = new Authorization();
-        var command = new OpenFindingIssue(Guid.NewGuid(), "finding", "revision", Guid.NewGuid(), "Exact title",
+        var command = new OpenFindingIssue(new Guid("10000000-0000-0000-0000-000000000010"), "finding", "revision", new Guid("10000000-0000-0000-0000-000000000042"), "Exact title",
             "Exact **text**\r\n\r\nEvidence.", RepositoryVisibility.Internal);
 
         // Act
         CallToolResult result = await InvokeAsync("reviews_finding_issue_open", Arguments(command), probe, authorization, caller.Token);
 
         // Assert
+        await WebPayload.MatchAsync("reviews_finding_issue_open", "opened", result, caller.Token);
         await Assert.That(probe.Command).IsEqualTo(command);
         await Assert.That(probe.Token).IsEqualTo(caller.Token);
         await Assert.That(authorization.Actions).IsEquivalentTo(new[] { "workspace.write", "reviews.publish" }, CollectionOrdering.Matching);
@@ -84,6 +85,7 @@ public sealed class FindingIssueToolTests
             probe, authorization, cancellationToken);
 
         // Assert
+        await WebPayload.MatchAsync("reviews_finding_issue_target", "available", result, cancellationToken);
         await Assert.That(probe.TargetRead).IsEqualTo((workspace, "finding"));
         await Assert.That(authorization.Actions).IsEquivalentTo(new[] { "workspace.write", "reviews.publish" }, CollectionOrdering.Matching);
         await Assert.That(result.StructuredContent!.Value.GetProperty("repositoryName").GetString()).IsEqualTo("Repository");

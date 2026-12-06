@@ -1,0 +1,9 @@
+{
+  "enabledModules": [
+    "workspace",
+    "index"
+  ],
+  "module": "workspace",
+  "workspaceError": "Workspace access is not authorized.",
+  "workspaceId": null
+}

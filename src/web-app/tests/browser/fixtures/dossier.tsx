@@ -1,13 +1,12 @@
 import { useState } from "react"
-import { DossierEditor } from "@epic/index-ui/dossier-editor.tsx"
-import { DossierUpload, type DossierUploadDraft } from "@epic/index-ui/dossier-upload.tsx"
-import { DossierPanel } from "@epic/index-ui/dossier-panel.tsx"
-import { newDossier, type DossierDraft, type DossierRead } from "@epic/index-ui/dossier-model.ts"
-import type { IndexGateway } from "@epic/index-ui/gateway.ts"
-import { uploadRefused } from "@epic/index-ui/upload-attempt.ts"
+import { DossierEditor } from "../../../src/features/index/dossier-editor.tsx"
+import { DossierUpload, type DossierUploadDraft } from "../../../src/features/index/dossier-upload.tsx"
+import { DossierPanel } from "../../../src/features/index/dossier-panel.tsx"
+import { newDossier, type DossierDraft, type DossierRead } from "../../../src/features/index/dossier-model.ts"
+import type { IndexGateway } from "../../../src/features/index/gateway.ts"
+import { ToolError } from "@epic/web-ui/tools"
 import { catalog, index, indexes, workspace } from "./index-data"
 
-const navigation = { current: workspace, workspaces: [workspace], onSelect() {} }
 const emptyDraft = newDossier()
 export const initialDraft: DossierDraft = { ...emptyDraft, title: "Design", executiveSummary: "Summary",
   mainPage: { ...emptyDraft.mainPage, title: "Overview", markdown: "Body" } }
@@ -45,11 +44,11 @@ function createDossierFixture() {
 
 export function Dossier() {
   const [{ gateway, saves }] = useState(createDossierFixture)
-  return <><DossierPanel sidebar={null} workspace={workspace} workspaceNavigation={navigation}
+  return <><DossierPanel sidebar={null} workspace={workspace}
     activeIndex={index} indexes={indexes} catalog={catalog} gateway={gateway}
-    uploads={new Map()} onUploadChange={() => {}}
-    onHome={() => {}} onIndex={() => {}} onSources={() => {}} refreshCatalog={async () => {}} />
-    <button onClick={() => document.querySelector("output")!.textContent = JSON.stringify(saves)}>Inspect saves</button>
+    uploads={new Map()} onUploadChange={() => {}} keepUploading={() => true}
+    onIndex={() => {}} onSources={() => {}} refreshCatalog={async () => {}} />
+    <button type="button" onClick={() => document.querySelector("output")!.textContent = JSON.stringify(saves)}>Inspect saves</button>
     <output aria-label="Saved baselines" /></>
 }
 
@@ -77,7 +76,7 @@ export function DossierBatch({ rejectRetry = false }: { rejectRetry?: boolean })
       if (operation !== "dossierUpload") throw new Error("Unexpected operation")
       setAttempts(previous => [...previous, structuredClone(args)])
       if (args.fileName === "Retry.md") {
-        if (rejectRetry && attempts.length) throw uploadRefused("Upload access denied.", "Rejected")
+        if (rejectRetry && attempts.length) throw new ToolError("write-rejected", "index_dossier_upload", "Upload access denied.", { writeOutcome: "Rejected" })
         throw new Error("Publication could not be confirmed")
       }
       setSaved(previous => [...previous, String(args.fileName)])
@@ -86,7 +85,7 @@ export function DossierBatch({ rejectRetry = false }: { rejectRetry?: boolean })
   } as unknown as IndexGateway
   return <><DossierUpload scope={{ workspaceId: workspace.id, shortKey: index.shortKey, dossierId: initialDraft.dossierId }}
     folders={[]} gateway={gateway} needsSummary={false} disabled={false}
-    pending={draft} onPendingChange={setDraft} onUploaded={async () => {}} />
+    pending={draft} onPendingChange={setDraft} onUploaded={async () => {}} keepUploading={() => true} />
     <output aria-label="Saved files">{JSON.stringify(saved)}</output>
     <output aria-label="Upload requests">{JSON.stringify(attempts)}</output></>
 }

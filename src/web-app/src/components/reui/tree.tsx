@@ -7,7 +7,7 @@ import { createContext, Fragment, useContext } from "react"
 import type { ItemInstance } from "@headless-tree/core"
 import { Slot } from "radix-ui"
 
-import { cn } from "@/lib/utils"
+import { cn } from "@epic/web-ui/utils"
 import { ChevronDown, Minus, Plus } from "lucide-react"
 
 type ToggleIconType = "chevron" | "plus-minus"

@@ -69,7 +69,6 @@ export async function verifyMcp({ command, args, cwd, env, verifyPackagedAssets 
     ]
     assert(expectedViews.length, "The registration must select an Epic app view.")
 
-    const index = "ui://epic/index/app.html"
     const { tools } = await request("tools/list")
     const byName = new Map(tools.map(tool => [tool.name, tool]))
     for (const name of ["workspace_open", "create_workspace", "open_work_item", "settings_pages_list", "settings_page_get",
@@ -112,13 +111,16 @@ export async function verifyMcp({ command, args, cwd, env, verifyPackagedAssets 
       }
     }
 
+    // Activation checks the selected build's advertised topology. Release smoke checks the current built assets.
+    const indexOpen = byName.get("index_open")
+    const indexApp = !verifyPackagedAssets && indexEnabled ? indexOpen?._meta?.ui?.resourceUri : undefined
     if (indexEnabled) {
-      const indexOpen = byName.get("index_open")
-      assert.equal(indexOpen?._meta?.ui?.resourceUri, index)
-      if (epicOpen) {
-        assert.equal(indexOpen?._meta?.["openai/ui"], undefined, "Legacy Index clients can still call index_open.")
+      if (indexApp) {
+        assert.equal(indexApp, "ui://epic/index/app.html", "The standalone Index app must own its resource.")
+        if (!epicOpen) assert(isThreadEntrypoint(indexOpen), "Index must expose its thread entrypoint.")
       } else {
-        assert(isThreadEntrypoint(indexOpen), "Index must expose its legacy thread entrypoint.")
+        assert.equal(indexOpen?._meta?.ui?.resourceUri, undefined, "Index opens through the shared Epic app.")
+        assert.equal(indexOpen?._meta?.["openai/ui"], undefined, "Index has no second entry point.")
       }
       for (const tool of tools.filter(tool => tool.name.startsWith("index_") && tool.name !== "index_open")) {
         assert.equal(tool._meta?.ui?.resourceUri, undefined, tool.name + " must return data without opening Index.")
@@ -131,13 +133,19 @@ export async function verifyMcp({ command, args, cwd, env, verifyPackagedAssets 
       }
     }
 
-    for (const uri of [workspace, ...(indexEnabled ? [index] : [])]) {
+    const listed = await request("resources/list")
+    const appResources = indexApp ? [workspace, indexApp] : [workspace]
+    const diagramResources = indexApp ? ["epic://workspace/mermaid.js", "epic://index/mermaid.js"] : ["epic://workspace/mermaid.js"]
+    assert.deepEqual(listed.resources.filter(item => item.uri.startsWith("ui://")).map(item => item.uri).sort(), [...appResources].sort())
+    assert.deepEqual(listed.resources.filter(item => item.uri.endsWith("/mermaid.js")).map(item => item.uri).sort(), [...diagramResources].sort())
+    for (const uri of appResources) {
       const { contents } = await request("resources/read", { uri })
       const appHtml = contents.find(content => content.uri === uri && content.mimeType === "text/html;profile=mcp-app")?.text
       assert(appHtml, "Missing app HTML for " + uri)
       if (verifyPackagedAssets) {
-        // AppLayout owns this utility. It must be compiled into both standalone views.
-        assert(appHtml.includes(String.raw`.flex-\[1_1_100\%\]`), "Missing shared layout styles for " + uri)
+        const markup = appHtml.replace(/<script\b[^>]*>[\s\S]*?<\/script>/gi, "")
+        assert(Array.from(markup.matchAll(/<style\b[^>]*>([\s\S]*?)<\/style>/gi)).some(([, css]) =>
+          /\.min-h-dvh\s*\{[^}]*\bmin-height\s*:\s*100dvh\b/.test(css)), "Missing Epic shell layout styles for " + uri)
       }
       if (uri === workspace && env.EPIC_WORKSPACE_UI) {
         assert.equal(contents.find(content => content.uri === uri).text,
@@ -145,11 +153,10 @@ export async function verifyMcp({ command, args, cwd, env, verifyPackagedAssets 
       }
     }
     if (verifyPackagedAssets) {
-      for (const module of ["workspace", ...(indexEnabled ? ["index"] : [])]) {
-        const uri = "epic://" + module + "/mermaid.js"
+      for (const uri of diagramResources) {
         const { contents } = await request("resources/read", { uri })
         assert(contents.some(content => content.uri === uri && content.mimeType === "text/javascript" && content.text),
-          "Missing Mermaid renderer for " + module)
+          "Missing Mermaid renderer for " + uri)
       }
     }
     for (const module of expectedViews) {
@@ -185,7 +192,7 @@ export async function verifyMcp({ command, args, cwd, env, verifyPackagedAssets 
       }
     }
     if (indexEnabled) {
-      assert.equal((await call("index_open"))?.opened, true)
+      assert.equal((await call("index_open"))?.opened, Boolean(indexApp))
       assert(Array.isArray((await call("index_catalog"))?.workspaces), "Index could not read its catalog.")
     }
     if (reviewsEnabled) {

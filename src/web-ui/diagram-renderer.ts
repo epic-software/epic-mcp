@@ -4,7 +4,7 @@ import type { Theme } from "./theme.ts"
 export type DiagramRenderer = Pick<typeof mermaid, "initialize" | "render">
 export type DiagramAppearance = Pick<MermaidConfig, "theme" | "look" | "themeVariables" | "themeCSS" | "flowchart">
 
-type ResourceReader = {
+export type ResourceReader = {
   readServerResource(request: { uri: string }): Promise<{
     contents: { uri: string; mimeType?: string; text?: string }[]
   }>
@@ -40,18 +40,25 @@ export function createDiagramRendererLoader(app: ResourceReader, uri: string) {
 
 let nextDiagramId = 0
 
-export function createMermaidRenderer(app: ResourceReader, uri: string, appearance?: (theme: Theme) => DiagramAppearance) {
-  const load = createDiagramRendererLoader(app, uri)
-  let configuredTheme: Theme | undefined
-  let pending = Promise.resolve()
+// Every Epic view renders diagrams with the Mermaid build the Workspace module serves.
+const epicDiagramRendererUri = "epic://workspace/mermaid.js"
+type Appearance = (theme: Theme) => DiagramAppearance
+type SharedMermaid = { load: () => Promise<DiagramRenderer>; pending: Promise<void>; configured?: { theme: Theme; appearance?: Appearance } }
+
+// One Mermaid instance per bridge, so a second view or a workspace switch does not read and evaluate it again.
+const sharedMermaid = new WeakMap<ResourceReader, SharedMermaid>()
+
+export function createMermaidRenderer(app: ResourceReader, appearance?: Appearance) {
+  const mermaid = sharedMermaid.get(app) ?? { load: createDiagramRendererLoader(app, epicDiagramRendererUri), pending: Promise.resolve() }
+  sharedMermaid.set(app, mermaid)
 
   return (source: string, theme: Theme, signal: AbortSignal) => {
-    // Mermaid uses shared configuration. Finish a render before switching themes.
-    const next = pending.then(async () => {
+    // Mermaid uses shared configuration. Finish a render before another theme or appearance configures it.
+    const next = mermaid.pending.then(async () => {
       if (signal.aborted) return
-      const renderer = await load()
+      const renderer = await mermaid.load()
       if (signal.aborted) return
-      if (configuredTheme !== theme) {
+      if (mermaid.configured?.theme !== theme || mermaid.configured.appearance !== appearance) {
         renderer.initialize({
           startOnLoad: false, securityLevel: "strict", htmlLabels: false, suppressErrorRendering: true,
           theme: theme === "dark" ? "dark" : "neutral",
@@ -59,7 +66,7 @@ export function createMermaidRenderer(app: ResourceReader, uri: string, appearan
           secure: ["secure", "securityLevel", "startOnLoad", "maxTextSize", "maxEdges", "suppressErrorRendering",
             "htmlLabels", "dompurifyConfig", "themeCSS"],
         })
-        configuredTheme = theme
+        mermaid.configured = { theme, appearance }
       }
 
       const staging = document.createElement("div")
@@ -72,7 +79,7 @@ export function createMermaidRenderer(app: ResourceReader, uri: string, appearan
         staging.remove()
       }
     })
-    pending = next.then(() => undefined, () => undefined)
+    mermaid.pending = next.then(() => undefined, () => undefined)
     return next
   }
 }

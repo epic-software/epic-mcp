@@ -47,7 +47,7 @@ internal sealed class BrowserAppProcess(ChildProcess process, HttpClient http, U
             string? line;
             while ((line = await process.StandardOutput.ReadLineAsync(deadline.Token)) is not null)
             {
-                const string Prefix = "Epic workspace: ";
+                const string Prefix = "Epic: ";
                 if (!line.StartsWith(Prefix, StringComparison.Ordinal))
                 {
                     continue;

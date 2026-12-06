@@ -1,0 +1,103 @@
+import { ProtocolErrorCode, SdkErrorCode } from "@modelcontextprotocol/client"
+import type { App } from "@modelcontextprotocol/ext-apps"
+import { externalHttpUrl } from "../links.mjs"
+import { parseToolResult, type Parser } from "../payload.mjs"
+
+export type ToolBridge = Pick<App, "callServerTool">
+export type LinkBridge = Pick<App, "openLink">
+export type MessageBridge = Pick<App, "getHostCapabilities" | "sendMessage">
+export type ToolResult = Awaited<ReturnType<App["callServerTool"]>>
+export type ToolFailureKind = "rejected" | "write-rejected" | "invalid-response" | "host-refused" | "transport"
+export type WriteOutcome = "Rejected" | "NotCommitted"
+
+export class ToolError extends Error {
+  readonly kind: ToolFailureKind
+  readonly tool: string
+  readonly code: string | undefined
+  readonly writeOutcome: WriteOutcome | undefined
+
+  constructor(kind: ToolFailureKind, tool: string, message: string, options?: ErrorOptions & { writeOutcome?: WriteOutcome }) {
+    super(message, options)
+    this.name = "ToolError"
+    this.kind = kind
+    this.tool = tool
+    this.code = /^(MOD\d+):/.exec(message)?.[1]
+    this.writeOutcome = options?.writeOutcome
+  }
+}
+
+export function errorMessage(failure: unknown, fallback: string) {
+  return failure instanceof Error ? failure.message : fallback
+}
+
+export function toolResultMessage(result: ToolResult) {
+  return result.content.find(block => block.type === "text")?.text
+}
+
+function writeOutcome(value: unknown): WriteOutcome | undefined {
+  if (value && typeof value === "object" && "writeOutcome" in value
+    && (value.writeOutcome === "Rejected" || value.writeOutcome === "NotCommitted")) return value.writeOutcome
+}
+
+function hostFailure(tool: string, failure: unknown, reachedServer: boolean) {
+  const code = failure instanceof Error && "code" in failure ? failure.code : undefined
+  if (code === SdkErrorCode.InvalidResult)
+    return new ToolError("invalid-response", tool, errorMessage(failure, "Invalid response from Epic."), { cause: failure })
+  if (typeof code !== "number")
+    return new ToolError("transport", tool, errorMessage(failure, "Could not reach Epic for " + tool + "."), { cause: failure })
+  const detail = errorMessage(failure, "").replace(/^MCP error -?\d+: /, "")
+  const lead = reachedServer
+    ? "The client did not complete this Epic request."
+    : "This client displayed Epic but did not run its first request. Use a client that fully supports MCP Apps."
+  const rejectedBeforeDispatch = code === ProtocolErrorCode.ParseError || code === ProtocolErrorCode.InvalidRequest
+    || code === ProtocolErrorCode.MethodNotFound || code === ProtocolErrorCode.InvalidParams
+  return new ToolError("host-refused", tool, detail ? lead + " Client message: " + detail : lead, {
+    cause: failure, writeOutcome: rejectedBeforeDispatch ? "Rejected" : undefined,
+  })
+}
+
+export interface ToolClient {
+  call<T>(tool: string, args: Record<string, unknown>, parse: Parser<T>, options?: { signal?: AbortSignal; timeout?: number }): Promise<T>
+}
+
+const clients = new WeakMap<ToolBridge, ToolClient>()
+
+export function createToolClient(bridge: ToolBridge): ToolClient {
+  const existing = clients.get(bridge)
+  if (existing) return existing
+  let reachedServer = false
+  const client: ToolClient = {
+    async call(tool, args, parse, { signal, timeout = 60_000 } = {}) {
+      signal?.throwIfAborted()
+      let result: ToolResult
+      try {
+        result = await bridge.callServerTool({ name: tool, arguments: args }, { signal, timeout })
+      } catch (failure) {
+        signal?.throwIfAborted()
+        if (failure instanceof Error && failure.name === "AbortError") throw failure
+        throw hostFailure(tool, failure, reachedServer)
+      }
+      signal?.throwIfAborted()
+      reachedServer = true
+      if (result.isError) {
+        const outcome = writeOutcome(result.structuredContent)
+        throw new ToolError(outcome ? "write-rejected" : "rejected", tool,
+          toolResultMessage(result) || "Epic could not complete " + tool + ".", { writeOutcome: outcome })
+      }
+      try {
+        return parseToolResult(tool, parse, result.structuredContent)
+      } catch (failure) {
+        throw new ToolError("invalid-response", tool, errorMessage(failure, "Invalid response from " + tool + "."), { cause: failure })
+      }
+    },
+  }
+  clients.set(bridge, client)
+  return client
+}
+
+export async function openExternalLink(bridge: LinkBridge, url: string) {
+  const target = externalHttpUrl(url)
+  if (!target) throw new Error("Only HTTP and HTTPS links can be opened.")
+  const result = await bridge.openLink({ url: target })
+  if (result.isError) throw new Error("The host could not open this link.")
+}

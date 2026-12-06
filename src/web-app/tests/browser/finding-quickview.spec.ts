@@ -343,7 +343,7 @@ test("quickview controls compose evidence, navigate supplied versions and reset 
   await page.getByRole("button", { name: "Quickview FND-001", exact: true }).click()
   const sheet = page.getByRole("dialog")
   const preview = sheet.getByLabel("Suggested comment preview")
-  await expect(sheet.getByRole("link", { name: "Open finding", exact: true })).toHaveAttribute("href", "#review/findings/FND-001")
+  await expect(sheet.getByRole("link", { name: "Open finding", exact: true })).toHaveAttribute("href", "#/workspace/review/findings/FND-001")
   await expect(sheet.getByText("Current version", { exact: true })).toBeVisible()
   await expect(sheet.getByLabel("Lines:", { exact: true })).toHaveValue("46-47")
   await expect(preview.getByRole("heading", { name: "Related code" })).toBeVisible()
@@ -531,6 +531,18 @@ for (const provider of ["ado", "github"]) test(provider + " backend publication 
   await page.getByRole("button", { name: "Comment FND-001", exact: true }).click()
   await expect(page.getByRole("button", { name: "Posting unconfirmed", exact: true })).toBeDisabled()
   expect(JSON.parse(await page.getByLabel("Comment requests").innerText())).toHaveLength(1)
+})
+
+test("a backend uncertain receipt for the suggested comment leaves no draft to guard", async ({ page }) => {
+  await page.goto("/finding-quickview.html?uncertain")
+  await page.getByRole("button", { name: "Comment FND-001", exact: true }).click()
+  await page.getByRole("button", { name: "Post to PR", exact: true }).click()
+  await expect(page.getByRole("button", { name: "Posting unconfirmed", exact: true })).toBeDisabled()
+  await expect(page.locator("[data-epic-draft]")).toHaveCount(0)
+  await page.getByRole("button", { name: "Close quickview", exact: true }).click()
+  await page.getByRole("button", { name: "Comment FND-001", exact: true }).click()
+  await expect(page.getByRole("button", { name: "Posting unconfirmed", exact: true })).toBeDisabled()
+  await expect(page.locator("[data-epic-draft]")).toHaveCount(0)
 })
 
 test("blocked PR verification retains a copyable destination for an uncertain publication", async ({ page }) => {

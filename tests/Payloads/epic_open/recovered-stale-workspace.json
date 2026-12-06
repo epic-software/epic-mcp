@@ -1,0 +1,19 @@
+{
+  "enabledModules": [
+    "workspace",
+    "index"
+  ],
+  "module": "workspace",
+  "workspaceError": "The workspace is not registered in this installation.",
+  "workspaceContext": null,
+  "workspaceId": "10000000-0000-0000-0000-000000000042",
+  "workspaces": [
+    {
+      "id": "10000000-0000-0000-0000-000000000010",
+      "code": "fixture-workspace",
+      "name": "Fixture workspace"
+    }
+  ],
+  "reviewsAvailable": false,
+  "canLinkWorkspaces": true
+}

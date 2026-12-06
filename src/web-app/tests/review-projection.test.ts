@@ -1,8 +1,8 @@
 import assert from "node:assert/strict"
 import { test } from "node:test"
-import { projectRevision, projectReviews } from "../src/lib/review-projection.ts"
-import { emptyReviewFilters, filterReviewRows, flagDetail, findingDetail, reviewRows } from "../src/lib/finding-navigation.ts"
-import type { EvidenceRevision, FindingDetail, FindingSummary, FlagDetail, FlagSummary } from "../src/lib/review-contracts.ts"
+import { projectRevision, projectReviews } from "../src/features/reviews/review-projection.ts"
+import { emptyReviewFilters, filterReviewRows, flagDetail, findingDetail, reviewRows } from "../src/features/reviews/finding-navigation.ts"
+import type { EvidenceRevision, FindingDetail, FindingSummary, FlagDetail, FlagSummary } from "../src/features/reviews/review-contracts.ts"
 
 const revision: EvidenceRevision = {
   id: "revision", repositoryKey: "authored-key", title: "Concern", description: "Consequence", severity: "High",

@@ -1,4 +1,4 @@
-import type { FlagReviewSource } from "../../src/lib/review-contracts"
+import type { FlagReviewSource } from "../../src/features/reviews/review-contracts"
 
 export const localFlagSource = {
   branch: "feature/retry",

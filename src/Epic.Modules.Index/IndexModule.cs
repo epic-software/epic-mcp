@@ -4,7 +4,6 @@ using Epic.Infra.Sqlite;
 using Epic.Mcp;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Logging;
-using ModelContextProtocol.Extensions.Apps;
 using ModelContextProtocol.Server;
 
 namespace Epic.Modules.Index;
@@ -24,7 +23,7 @@ public sealed class IndexModule : IMcpModule
 
     /// <inheritdoc/>
     public IReadOnlyCollection<McpFeature> Features =>
-        [.. IndexToolSurface.Features, new("resource", IndexAssets.PageName), new("resource", IndexAssets.DiagramRendererName)];
+        [.. IndexToolSurface.Features];
 
     /// <inheritdoc/>
     public IReadOnlyCollection<ModuleCapability> Capabilities =>
@@ -41,11 +40,7 @@ public sealed class IndexModule : IMcpModule
     }
 
     /// <inheritdoc/>
-    public void ConfigureMcp(IMcpServerBuilder server)
-    {
-        IndexToolSurface.Register(server);
-        server.WithResources(IndexAssets.CreateResources()).WithMcpApps();
-    }
+    public void ConfigureMcp(IMcpServerBuilder server) => IndexToolSurface.Register(server);
 
     /// <inheritdoc/>
     public ValueTask InitializeAsync(IServiceProvider services, CancellationToken cancellationToken) =>

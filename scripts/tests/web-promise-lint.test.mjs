@@ -9,16 +9,12 @@ const root = new URL("../../", import.meta.url)
 
 test("installed Epic UI imports resolve to checkout source", async () => {
   const workspace = createRequire(new URL("src/web-app/package.json", root))
-  const index = createRequire(new URL("src/index-app/package.json", root))
-  const indexGateway = await realpath(new URL("src/index-app/src/gateway.ts", root))
   const sharedRenderer = await realpath(new URL("src/web-ui/diagram-renderer.ts", root))
 
-  assert.equal(await realpath(workspace.resolve("@epic/index-ui/gateway.ts")), indexGateway)
   assert.equal(await realpath(workspace.resolve("@epic/web-ui/diagram-renderer")), sharedRenderer)
-  assert.equal(await realpath(index.resolve("@epic/web-ui/diagram-renderer")), sharedRenderer)
 })
 
-test("web lint rejects discarded Promises from both installed Epic UI packages", async (t) => {
+test("web lint rejects discarded Promises from the app and shared UI", async (t) => {
   const npm = process.env.npm_execpath
   assert.ok(npm, "Run this check using npm run test:web:lint.")
 
@@ -27,7 +23,7 @@ test("web lint rejects discarded Promises from both installed Epic UI packages",
   const sharedProbeName = `shared-${probeName}`
   const sharedProbe = new URL(`src/web-ui/${sharedProbeName}`, root)
   const lines = [
-    'import { encodeFile } from "@epic/index-ui/gateway.ts"',
+    'import { encodeFile } from "./features/index/gateway.ts"',
     'import { createMermaidRenderer } from "@epic/web-ui/diagram-renderer"',
     "",
     "declare const app: Parameters<typeof createMermaidRenderer>[0]",

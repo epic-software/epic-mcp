@@ -164,8 +164,8 @@ public sealed class McpWireTests(ReviewsWireHost host)
         // Arrange
         var provider = new ReviewProvider();
         await using WireFixture fixture = await WireFixture.StartAsync(new Epic.Modules.Reviews.ReviewsModule(), provider, provider);
-        var workspace = Guid.NewGuid();
-        var repository = Guid.NewGuid().ToString("D");
+        Guid workspace = new("10000000-0000-0000-0000-000000000044");
+        const string repository = "10000000-0000-0000-0000-000000000045";
         var organization = WorkspaceCatalogScope.OrganizationId.ToString("D");
         await using (EpicDbContext db = EpicDbContextFactory.Create(fixture.DatabasePath))
         {
@@ -183,6 +183,7 @@ public sealed class McpWireTests(ReviewsWireHost host)
 
         // Assert
         await Assert.That(catalog.IsError == true).IsFalse().Because(string.Concat(catalog.Content.OfType<TextContentBlock>().Select(block => block.Text)));
+        await Epic.Testing.WebPayload.MatchAsync("reviews_catalog", "seeded", catalog, CancellationToken.None);
         JsonElement providerRepository = await Assert.That(catalog.StructuredContent!.Value.GetProperty("repositories").EnumerateArray()).HasSingleItem();
         await Assert.That(providerRepository.GetProperty("repositoryId").GetString()).IsEqualTo(repository);
         await Assert.That((providerRepository.GetProperty("pullRequests").EnumerateArray().Single()).GetProperty("isLocal").GetBoolean()).IsFalse();
@@ -199,14 +200,17 @@ public sealed class McpWireTests(ReviewsWireHost host)
             CallToolResult reviewed = await fixture.Client.CallToolAsync("reviews_pull_request_review", arguments);
             await Assert.That(reviewed.IsError == true).IsFalse();
             await Assert.That(reviewed.StructuredContent!.Value.GetProperty("isLocal").GetBoolean()).IsTrue();
+            await Epic.Testing.WebPayload.MatchAsync("reviews_pull_request_review", "seeded", reviewed, CancellationToken.None);
         }
         CallToolResult listed = await fixture.Client.CallToolAsync("reviews_list", new Dictionary<string, object?> { ["workspaceId"] = workspace });
+        await Epic.Testing.WebPayload.MatchAsync("reviews_list", "seeded", listed, CancellationToken.None);
         JsonElement reference = await Assert.That(listed.StructuredContent!.Value.GetProperty("reviews").EnumerateArray()).HasSingleItem();
         await Assert.That(reference.GetProperty("repositoryId").GetString()).IsEqualTo(repository);
         await Assert.That(reference.GetProperty("identity").GetProperty("reference").GetString()).IsEqualTo("external:reviews/42");
         CallToolResult detail = await fixture.Client.CallToolAsync("reviews_pull_request_detail", arguments);
         await Assert.That(detail.IsError == true).IsFalse();
         await Assert.That(detail.StructuredContent!.Value.GetProperty("details").GetProperty("commentCount").GetInt32()).IsEqualTo(2);
+        await Epic.Testing.WebPayload.MatchAsync("reviews_pull_request_detail", "seeded", detail, CancellationToken.None);
         await using ReviewsDbContext retained = await fixture.Services.GetRequiredService<IDbContextFactory<ReviewsDbContext>>().CreateDbContextAsync();
         await Assert.That(await retained.Database.SqlQueryRaw<int>("SELECT count(*) AS Value FROM PullRequests").SingleAsync()).IsEqualTo(1);
         await Assert.That(await retained.Database.SqlQueryRaw<int>("SELECT count(*) AS Value FROM WorkspacePullRequestReviews").SingleAsync()).IsEqualTo(1);
@@ -282,7 +286,8 @@ internal sealed class WireFixture : IAsyncDisposable
     /// <remarks>Reviews uses local-only hosted verification. Supply <paramref name="source"/> or <paramref name="origins"/>
     /// to substitute the pull request or Git origin boundary for a case.</remarks>
     /// <returns>A started fixture whose host, client and database the caller owns through <see cref="DisposeAsync"/>.</returns>
-    internal static async Task<WireFixture> StartAsync(IMcpModule module, IPullRequestQueryService? source = null, IGitOriginQueryService? origins = null)
+    internal static async Task<WireFixture> StartAsync(IMcpModule module, IPullRequestQueryService? source = null, IGitOriginQueryService? origins = null,
+        Action<IServiceCollection>? configure = null)
     {
         var input = new Pipe();
         var output = new Pipe();
@@ -318,6 +323,7 @@ internal sealed class WireFixture : IAsyncDisposable
             module.ConfigureServices(builder.Services);
         }
 
+        configure?.Invoke(builder.Services);
         module.ConfigureMcp(mcp);
         IHost host = builder.Build();
         var fixture = new WireFixture(host, storage, path);
