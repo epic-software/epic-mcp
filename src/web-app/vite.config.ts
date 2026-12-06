@@ -1,4 +1,3 @@
-import { fileURLToPath, URL } from "node:url"
 import { defineConfig, type Plugin } from "vite"
 import react from "@vitejs/plugin-react"
 import tailwindcss from "@tailwindcss/vite"
@@ -25,7 +24,4 @@ function verifyEpicAsset(): Plugin {
 export default defineConfig({
   plugins: [react(), tailwindcss(), viteSingleFile({ outputFileName: "epic.html", removeViteModuleLoader: true }), verifyEpicAsset()],
   build: { outDir: "dist-mcp" },
-  resolve: {
-    alias: { "@": fileURLToPath(new URL("./src", import.meta.url)) },
-  },
 })

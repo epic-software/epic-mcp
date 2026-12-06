@@ -9,10 +9,7 @@
     "strict": true,
     "noEmit": true,
     "skipLibCheck": true,
-    "allowImportingTsExtensions": true,
-    "paths": {
-      "mermaid": ["../web-app/node_modules/mermaid"]
-    }
+    "allowImportingTsExtensions": true
   },
   "include": ["*.ts", "components", "tools", "router", "chrome", "contracts"]
 }
