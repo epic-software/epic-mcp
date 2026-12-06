@@ -29,7 +29,6 @@ const update = { id: "update", stepId: "step", requirementId: "ORDER-01",
   recordedBy: "Reviewer", sequence: 1, earlierRequirementWording: false, earlierStepWording: true }
 
 const valid: Record<Tool, unknown> = {
-  designer_workspace_list: { workspaces: [{ id: "workspace", name: "Orders" }] },
   designer_domain_list: { domains: [{ id: "pricing", workspaceId: "workspace", name: "Pricing", purpose: "Model pricing.", scope: "",
     exclusions: "", notes: "", reviewStatus: "Draft", version: 1 }] },
   designer_scenario_list: { scenarios: [scenario] },
@@ -94,7 +93,6 @@ test("a Designer call sends the tool name, its arguments and the caller's signal
 })
 
 const mismatches: [tool: Tool, path: string, value: unknown, message: RegExp][] = [
-  ["designer_workspace_list", "workspaces.0.name", null, /designer_workspace_list: workspaces\[0\]\.name must be text, received null/],
   ["designer_domain_list", "domains", {}, /designer_domain_list: domains must be a list, received an object/],
   ["designer_scenario_list", "scenarios.0.processFlowId", undefined, /designer_scenario_list: scenarios\[0\]\.processFlowId must be text, received nothing/],
   ["designer_scenario_list", "scenarios.0.narrative.placement.isGroupOverview", undefined, /narrative\.placement\.isGroupOverview must be true or false, received nothing/],

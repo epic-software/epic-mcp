@@ -64,7 +64,6 @@ public sealed class WirePayloadTests
         generated.Add(domain, "DOM-10000000-0000-0000-0000-000000000033");
         Dictionary<string, object?> scope = new() { ["workspaceId"] = workspace, ["domainId"] = domain };
         Dictionary<string, object?> scenario = new(scope) { ["scenarioId"] = "accept" };
-        await Capture("designer_workspace_list", new());
         await Capture("designer_domain_list", new() { ["workspaceId"] = workspace });
         await Capture("designer_scenario_save", new()
         {
