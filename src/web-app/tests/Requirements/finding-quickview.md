@@ -53,9 +53,9 @@
 
 ## Sources
 
-- [Review gateway](../../src/lib/review-gateway.ts)
-- [Review projection](../../src/lib/review-projection.ts)
-- [Quickview comment](../../src/components/finding-quickview-comment.tsx)
-- [Review state](../../src/lib/review-state.ts)
-- [Review queries](../../src/lib/review-queries.ts)
-- [Quickview detail lifecycle](../../src/hooks/use-quickview-detail.ts)
+- [Review gateway](../../src/features/reviews/review-gateway.ts)
+- [Review projection](../../src/features/reviews/review-projection.ts)
+- [Quickview comment](../../src/features/reviews/finding-quickview-comment.tsx)
+- [Review state](../../src/features/reviews/review-state.ts)
+- [Review queries](../../src/features/reviews/review-queries.ts)
+- [Quickview detail lifecycle](../../src/features/reviews/use-quickview-detail.ts)
