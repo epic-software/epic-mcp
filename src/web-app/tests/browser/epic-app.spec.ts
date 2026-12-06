@@ -453,7 +453,7 @@ test("Designer refreshes scenario data and toggles the sidebar without losing th
   const app = page.frameLocator("iframe")
   const navigation = app.getByRole("navigation", { name: "Scenarios" })
   const refresh = app.getByRole("button", { name: "Refresh Designer" })
-  const theme = app.getByRole("button", { name: /Switch to (light|dark) theme/ })
+  const theme = app.getByRole("banner").getByRole("button", { name: /Switch to/ })
   const collapse = app.getByRole("button", { name: "Collapse sidebar" })
   const expand = app.getByRole("button", { name: "Expand sidebar" })
   const main = app.locator("[data-epic-page-content]")
