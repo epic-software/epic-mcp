@@ -12,6 +12,7 @@
     "types": ["vite/client"],
     "strict": true,
     "skipLibCheck": true,
+    "noEmit": true,
     "allowImportingTsExtensions": true
   },
   "include": ["*.ts", "components", "tools", "router", "chrome", "contracts"]

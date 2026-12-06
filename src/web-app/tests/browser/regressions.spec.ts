@@ -264,10 +264,10 @@ for (const failRead of [false, true]) test("upload replay retains authoritative 
   await expect(page.getByRole("article")).toContainText("Foreign bytes")
 })
 
-test("a late upload read leaves the newer receipt recoverable without resending either upload", async ({ page }) => {
+test("a late background source read leaves both receipts recoverable without resending either upload", async ({ page }) => {
   await page.goto("/?mode=upload&overlapReads")
   await page.getByRole("button", { name: "Sources", exact: true }).first().click()
-  for (const name of ["First.md", "Second.md"]) {
+  async function upload(name: string) {
     await page.getByRole("button", { name: "Upload", exact: true }).click()
     await page.getByLabel("Markdown file", { exact: true }).setInputFiles({
       name, mimeType: "text/markdown", buffer: Buffer.from(name),
@@ -275,17 +275,26 @@ test("a late upload read leaves the newer receipt recoverable without resending 
     await page.getByRole("button", { name: "Upload Markdown", exact: true }).click()
     await expect(page.getByRole("dialog")).toHaveCount(0)
   }
+  async function inspect() {
+    await page.getByRole("button", { name: "Inspect uploads" }).click()
+    return JSON.parse(await page.getByLabel("Upload operations").innerText())
+  }
+  await upload("First.md")
+  await expect(page.getByText("Markdown uploaded. Sources unavailable", { exact: true })).toBeVisible()
+  await page.getByRole("button", { name: "Knowledge", exact: true }).first().click()
+  await page.getByRole("button", { name: "Sources", exact: true }).click()
+  await expect.poll(async () => (await inspect()).sourceReads.length).toBe(3)
+  await upload("Second.md")
   await expect(page.getByText("Markdown uploaded. Sources unavailable", { exact: true })).toBeVisible()
   await page.getByRole("button", { name: "Release earlier source read" }).click()
   const retry = page.getByRole("button", { name: "Refresh uploaded document" })
   await retry.click()
   await expect(page.getByRole("heading", { name: "Second.md", exact: true })).toBeVisible()
   await expect(retry).toHaveCount(0)
-  await page.getByRole("button", { name: "Inspect uploads" }).click()
-  const operations = JSON.parse(await page.getByLabel("Upload operations").innerText())
+  const operations = await inspect()
   expect(operations.writes).toBe(2)
   expect(operations.catalogReads).toBe(1)
-  expect(operations.sourceReads).toEqual(Array(4).fill({ workspaceId: "workspace", shortKey: "KB" }))
+  expect(operations.sourceReads).toEqual(Array(5).fill({ workspaceId: "workspace", shortKey: "KB" }))
 })
 
 for (const replay of ["committed", "conflict", "size"]) {

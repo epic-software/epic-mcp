@@ -252,7 +252,7 @@ public sealed class IndexUploadTests : IDisposable
             new(second, new(workspace, "research"), folder, "ſales.md", Encode("Other"), null, null), CancellationToken.None);
 
         await Assert.That(act).ThrowsExactly<UploadConflictException>();
-        IndexDocument document = await Assert.That(app.Catalogs.Catalog().Documents).HasSingleItem();
+        IndexDocument document = await Assert.That(app.Catalogs.Sources(workspace, "research").Documents).HasSingleItem();
         await Assert.That(document.OriginalFileName).IsEqualTo("Sales.md");
         await using EpicDbContext db = EpicDbContextFactory.Create(path);
         await Assert.That(await db.Database.SqlQueryRaw<int>("SELECT count(*) AS Value FROM IndexUploadReceipts").SingleAsync()).IsEqualTo(1);

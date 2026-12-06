@@ -138,7 +138,7 @@ public sealed class IndexStorageContractTests : IDisposable
         Func<Folder> act = () => store.CreateFolder(s_workspace, Index, "ſales");
 
         await Assert.That(act).ThrowsExactly<IndexConflictException>();
-        await Assert.That(store.Catalog().Folders.Select(folder => folder.Name)).IsEquivalentTo(new[] { "Sales" });
+        await Assert.That(store.Sources(s_workspace, Index).Folders.Select(folder => folder.Name)).IsEquivalentTo(new[] { "Sales" });
     }
 
     [Test]

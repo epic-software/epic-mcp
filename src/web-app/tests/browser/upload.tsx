@@ -66,10 +66,10 @@ function createUploadFixture(options: UploadOptions) {
         if (args.shortKey !== index.shortKey) throw new Error("Missing source index")
         primaryReads++
         const snapshot = structuredClone({ folders: [primaryFolder], documents: primaryDocuments })
-        if (primaryReads === 2 && options.overlapReads) {
+        if (primaryReads === 3 && options.overlapReads) {
           return new Promise<typeof snapshot>(resolve => { releaseEarlierRead = () => resolve(snapshot) })
         }
-        if ((primaryReads === 2 && options.failRead) || (primaryReads === 3 && options.overlapReads)) {
+        if ((primaryReads === 2 && (options.failRead || options.overlapReads)) || (primaryReads === 4 && options.overlapReads)) {
           throw new Error("Sources unavailable")
         }
         return snapshot
@@ -106,5 +106,5 @@ export function Upload({ options }: { options: UploadOptions }) {
   return <><IndexApp gateway={uploadGateway} workspaceScope={scope} route={route} onRoute={setRoute} /><button type="button" onClick={() =>
     document.querySelector("output")!.textContent = JSON.stringify(operations())}>Inspect uploads</button>
     <output aria-label="Upload operations" />
-    {options.overlapReads && <button onClick={releaseEarlierRead}>Release earlier source read</button>}</>
+    {options.overlapReads && <button type="button" onClick={releaseEarlierRead}>Release earlier source read</button>}</>
 }

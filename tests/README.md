@@ -20,7 +20,7 @@
 
 - `test` accepts `-Configuration Debug` or `-Configuration Release`. Debug is the default. Package preparation and process execution use the same configuration.
 - Module project references still build embedded frontend assets when their inputs change. A clean checkout needs the SDK pinned in `global.json`, Node 24 or later and PowerShell 7. Both app builds share the locked root install.
-- The [package smoke test](../scripts/release/smoke-package.mjs) reads both published app views, checks that their HTML contains shared layout styles, and reads their Mermaid resources.
+- The [package smoke test](../scripts/release/smoke-package.mjs) reads the published Epic app, checks its compiled layout styles, and reads its Mermaid resource.
 
 ## Suite ownership
 

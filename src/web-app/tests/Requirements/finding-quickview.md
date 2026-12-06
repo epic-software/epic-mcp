@@ -1,5 +1,7 @@
 # Finding quickview
 
+- An accepted Finding opened from an archived Flag retains Archive in the breadcrumb and as the return destination after a workspace switch.
+
 - Keep the comment controls beside the captured code so reviewers can assess placement and text together.
 - Offer Open finding, supplied initial and current versions, Advanced details, Lines, Include and Post to PR. Omit Side and Reviewed revision.
 - Name versions Initial version and Current version because the read contract supplies two snapshots without a complete revision sequence. Disable unavailable version directions.

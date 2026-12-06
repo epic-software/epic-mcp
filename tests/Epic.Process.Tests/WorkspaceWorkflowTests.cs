@@ -95,7 +95,8 @@ public sealed class WorkspaceWorkflowTests(ApplicationHost host)
     {
         // Arrange
         // Keep the populated feed independent of other cases that use the shared Application host.
-        await using ServerProcess server = await ServerProcess.StartAsync("workspace,reviews,workspace-catalog", seedCatalog: true);
+        await using ServerProcess server = await ServerProcess.StartAsync("workspace,reviews,workspace-catalog", seedCatalog: true,
+            capabilities: ServerProcess.AppsClient);
         McpClient client = server.Client;
         const string flag = "workflow-retry";
         var request = new
@@ -117,7 +118,7 @@ public sealed class WorkspaceWorkflowTests(ApplicationHost host)
         };
         CallToolResult draft = await client.CallToolAsync("create_workspace", cancellationToken: cancellationToken);
         Guid other = draft.StructuredContent!.Value.GetProperty("draftId").GetGuid();
-        await client.CallToolAsync("workspace_launch", new Dictionary<string, object?>
+        CallToolResult launched = await client.CallToolAsync("workspace_launch", new Dictionary<string, object?>
         {
             ["draftId"] = other,
             ["name"] = "Unrelated workspace",
@@ -132,7 +133,10 @@ public sealed class WorkspaceWorkflowTests(ApplicationHost host)
             new Dictionary<string, object?> { ["workspaceId"] = other }, cancellationToken: cancellationToken);
 
         // Assert
+        await Assert.That(launched.IsError).IsNotEqualTo(true);
         await Assert.That(saved.IsError).IsNotEqualTo(true);
+        await Assert.That(detail.IsError).IsNotEqualTo(true);
+        await Assert.That(unrelated.IsError).IsNotEqualTo(true);
         Dictionary<string, string> generated = new();
         JsonElement flagDetail = detail.StructuredContent!.Value;
         generated.Add(flagDetail.GetProperty("revision").GetProperty("id").GetString()!, "flag-revision");
